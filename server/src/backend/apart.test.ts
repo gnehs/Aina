@@ -416,7 +416,7 @@ describe.skipIf(!able)('without the locks nothing runs', () => {
       expect(await b.runner.problem()).toBe(said)
       const program = bytes(`export default { fetch: () => new Response('ran') }`)
       expect(await why(act(b.runner, unit(actor), 'return 1'))).toBe('unavailable')
-      expect((await b.runner.tryOut(codeOf(program), program)).ok).toBe(false)
+      expect(await why(b.runner.tryOut(codeOf(program), program))).toBe('unavailable')
       expect(left()).toEqual([])
     } finally {
       await b.stop()

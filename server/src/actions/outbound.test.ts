@@ -113,13 +113,13 @@ test('an address an admin opened is reached, and a redirect is checked like the 
   expect(await send(get(r.url('/a')))).toMatchObject({ problem: 'address_not_opened' })
 })
 
-test('a secret does not go over plain HTTP to the internet', async () => {
-  const { send } = outbound({ 'api.example.com': '93.184.215.14' })
+test('a secret does not go over plain HTTP to the internet, whether its answer is read here or passed on', async () => {
+  const { send, stream } = outbound({ 'api.example.com': '93.184.215.14' })
   const secret = { header: 'x-key', value: 'v', covers: () => true }
-  expect(await send(get('http://api.example.com/', { secret }))).toMatchObject({
-    problem: 'needs_https',
-    reached: false,
-  })
+  const request = get('http://api.example.com/', { secret })
+  for (const answer of [send(request), stream({ ...request, mayGo: () => true })]) {
+    expect(await answer).toMatchObject({ problem: 'needs_https', reached: false })
+  }
 })
 
 test('stopped or overdue while TLS is being agreed on, the connection is closed too', async () => {

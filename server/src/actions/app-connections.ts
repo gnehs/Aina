@@ -10,7 +10,7 @@ import type { IncomingHttpHeaders } from 'node:http'
 import type { Apps } from '../apps/service'
 import type { EnvAnswer, EnvCall, HeaderList, UnitKey } from '../backend/contract'
 import type { AppManifest } from '../core/apps'
-import { type AppConnection, connectionDetail, connectionOf } from '../core/connections'
+import { type AppConnection, type Connections, connectionDetail, connectionIn, connectionOf } from '../core/connections'
 import { fail } from '../core/errors'
 import { isHeaderName, overridesMethod, reservedHeader } from '../core/headers'
 import type { NodeId, ProjectId, UserId } from '../core/ids'
@@ -70,8 +70,22 @@ const passedOn = [
   'retry-after',
 ]
 
-/** A piece of one of these cannot be a piece of an answer that writes the request back. */
-const binaryType = /^(image|video|audio)\/|^application\/octet-stream\b/i
+/** A piece of one of these cannot be a piece of an answer that writes the request back. SVG is text. */
+const binaryType = /^\s*(video|audio|image(?!\/svg))\//i
+
+/** Those that write a key's letters as ASCII does. In any other it would not be found. */
+const likeAscii =
+  /^(utf-?8|us-ascii|ascii|latin-?1|iso-?8859-\d+|windows-\d+|cp125\d|koi8-[ru]|macintosh)$|^(big5(-hkscs)?|gbk|gb2312|gb18030|euc-(jp|kr|tw)|shift[_-]jis)$/i
+const charsets = (type: string) => [...type.matchAll(/charset[^=]*=\s*["']?([^"';,\s]*)/gi)].map((m) => m[1] ?? '')
+
+/** Whether the key would be found in this answer's body, wherever the other side wrote it back. */
+function searchable(status: number, headers: IncomingHttpHeaders): boolean {
+  const type = headers['content-type'] ?? ''
+  if (!charsets(type).every((name) => likeAscii.test(name))) return false
+  // A part may hold half of the key, and the next request the other half.
+  const part = status === 206 || (status !== 416 && headers['content-range'] !== undefined)
+  return !part || binaryType.test(type)
+}
 
 /** Where `path` leads on this connection, or null when it is not a path below its address. */
 function addressOf(origin: string, path: string): string | null {
@@ -95,10 +109,11 @@ function headersOut(list: HeaderList, keyHeader: string | undefined): Record<str
       return null
     }
     const low = name.toLowerCase()
-    // `accept-charset` could have the answer written in letters the key is not looked for in.
+    // It could have the answer written in letters the key is not looked for in, and so could `accept`.
     if (reservedHeader(low) || overridesMethod(low) || low === keyHeader || low === 'accept-charset') continue
     const before = out.get(low)
-    out.set(low, before === undefined ? value : `${before}, ${value}`)
+    const asked = low === 'accept' ? value.replace(/;\s*charset[^;,]*/gi, '') : value
+    out.set(low, before === undefined ? asked : `${before}, ${asked}`)
   }
   return Object.fromEntries(out)
 }
@@ -208,7 +223,8 @@ export function createAppConnections(deps: {
     if (typeof still === 'string') return refuse(still)
     // Packed, it could not be searched. Aina asked for it unpacked.
     if (!/^(identity)?$/i.test(sent.headers['content-encoding']?.trim() ?? '')) return refuse('bad_answer')
-    if (mask && sent.status === 206 && !binaryType.test(sent.headers['content-type'] ?? '')) return refuse('bad_answer')
+    if (!/^(chunked)?$/i.test(sent.headers['transfer-encoding']?.trim() ?? '')) return refuse('bad_answer')
+    if (mask && !searchable(sent.status, sent.headers)) return refuse('bad_answer')
 
     const shown = answerHeaders(sent.headers, (v) => mask?.starred(v) ?? v)
     const masked = mask ? mask.stream(sent.body) : sent.body
@@ -255,17 +271,59 @@ export function createAppConnections(deps: {
   const stands = (app: NodeId, name: string, c: AppConnection) =>
     aina.appConsents.stands(app, 'connect', name, connectionDetail(c))
 
+  /**
+   * What is still kept for connections as they are no longer declared. Declared again, it would count
+   * again, so whoever pasted or agreed can always see it and take it back. The live version may still
+   * use a key that the newest one does not ask for: taking that one back stops it.
+   */
+  function keptFrom(nodeId: NodeId, person: UserId, manages: boolean, live?: Connections, newest?: Connections) {
+    const declared = (name: string) => connectionOf(newest, name) ?? connectionOf(live, name)
+    const liveUses = (name: string, holder: KeyHolder): boolean => {
+      const c = connectionOf(live, name)
+      if (c?.key?.of !== (holder === 'project' ? 'project' : 'each') || !stands(nodeId, name, c)) return false
+      const state = stateOf(nodeId, name, holder, c)
+      return state === 'set' || state === 'read_only'
+    }
+    const mine = aina.appKeys.held(nodeId, person).filter((k) => declared(k.connection)?.key?.of !== 'each')
+    const shared = manages ? aina.appKeys.held(nodeId, 'project') : []
+    const agreed = manages ? aina.appConsents.list(nodeId, 'connect') : []
+    return [
+      ...mine.map((k) => ({
+        ...{ kept: 'mine' as const, name: k.connection, url: k.url },
+        liveUses: liveUses(k.connection, person),
+      })),
+      ...shared
+        .filter((k) => declared(k.connection)?.key?.of !== 'project')
+        .map((k) => ({
+          ...{ kept: 'shared' as const, name: k.connection, url: k.url },
+          liveUses: liveUses(k.connection, 'project'),
+        })),
+      ...agreed
+        .filter((a) => !declared(a.target))
+        .map((a) => ({
+          ...{ kept: 'consent' as const, name: a.target, url: connectionIn(a.detail).url },
+          liveUses: false,
+        })),
+    ]
+  }
+
   function list(h: Handle, nodeId: NodeId) {
     const person = humanOf(h)
+    const manages = person === h.project.owner
     const { live, newest } = deps.apps.connections(h, nodeId)
     const names = [...new Set([...Object.keys(newest ?? {}), ...Object.keys(live ?? {})])].sort()
+    const consents = new Map(aina.appConsents.list(nodeId, 'connect').map((a) => [a.target, a.detail]))
     return {
-      manages: person === h.project.owner,
+      manages,
+      kept: keptFrom(nodeId, person, manages, live, newest),
       connections: names.flatMap((name) => {
         const now = connectionOf(live, name)
         const c = connectionOf(newest, name) ?? now
         if (!c) return []
         const detail = connectionDetail(c)
+        const agreed = stands(nodeId, name, c)
+        const before = consents.get(name)
+        const state = c.key && stateOf(nodeId, name, c.key.of === 'each' ? person : 'project', c)
         return [
           {
             name,
@@ -273,14 +331,21 @@ export function createAppConnections(deps: {
             write: c.write,
             key: c.key,
             detail,
-            agreed: stands(nodeId, name, c),
+            agreed,
+            /** What the owner agreed to last, when that no longer counts for what is declared now. */
+            agreedBefore: !agreed && before !== undefined ? connectionIn(before) : null,
             /** What the live version still does, when the newest one declares something else. */
             live:
               now && connectionDetail(now) !== detail
                 ? { url: now.url, write: now.write, agreed: stands(nodeId, name, now) }
                 : null,
-            yourKey: c.key?.of === 'each' ? stateOf(nodeId, name, person, c) : null,
-            sharedKey: c.key?.of === 'project' ? stateOf(nodeId, name, 'project', c) : null,
+            yourKey: c.key?.of === 'each' ? state : null,
+            sharedKey: c.key?.of === 'project' ? state : null,
+            /** The address a stale key was pasted for. It is sent nowhere else. */
+            keyWasFor:
+              c.key && state === 'stale'
+                ? (aina.appKeys.get(nodeId, name, c.key.of === 'each' ? person : 'project')?.url ?? null)
+                : null,
             closed: closed(c),
           },
         ]

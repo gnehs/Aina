@@ -38,6 +38,19 @@ type Row = {
 }
 
 const written = (holder: KeyHolder) => (holder === 'project' ? '' : holder)
+const keyOf = (r: Row, holder: KeyHolder): AppKey => ({
+  nodeId: r.node_id,
+  projectId: r.project_id,
+  connection: r.connection,
+  holder,
+  url: r.url,
+  header: r.header,
+  prefix: r.prefix,
+  write: r.write === 1,
+  sealed: r.sealed,
+  updatedBy: r.updated_by,
+  updatedAt: r.updated_at,
+})
 
 /**
  * The keys people pasted for apps' connections (docs/decisions/28), sealed by store/vault.ts. They are not
@@ -51,21 +64,16 @@ export function createAppKeyTable(db: Db) {
         connection,
         written(holder),
       ])
-      return (
-        r && {
-          nodeId: r.node_id,
-          projectId: r.project_id,
-          connection: r.connection,
-          holder,
-          url: r.url,
-          header: r.header,
-          prefix: r.prefix,
-          write: r.write === 1,
-          sealed: r.sealed,
-          updatedBy: r.updated_by,
-          updatedAt: r.updated_at,
-        }
-      )
+      return r && keyOf(r, holder)
+    },
+    /** All of one holder's keys in an app, those of connections it no longer declares included. */
+    held(nodeId: NodeId, holder: KeyHolder): AppKey[] {
+      return db
+        .all<Row>('SELECT * FROM app_keys WHERE node_id = ? AND holder = ? ORDER BY connection', [
+          nodeId,
+          written(holder),
+        ])
+        .map((r) => keyOf(r, holder))
     },
     save(k: AppKey): void {
       db.run(

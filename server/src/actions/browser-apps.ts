@@ -50,7 +50,7 @@ export type AppTabDeps = {
   readonly tryOut: (
     tab: {
       readonly ticket: string
-      /** Both as they are when asked: a person may take over, or take access back, while an app's server works. */
+      /** Both as they are when asked: a person may take over, or take access back, while a write is worked out. */
       readonly session: () => Session | null
       readonly mayWrite: () => boolean
       readonly place: AppPlace

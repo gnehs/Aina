@@ -89,11 +89,10 @@ type Who = {
   /** null when it may be a proxy's, which many share. */
   readonly address: string | null
   /** The tab of its browser in which an agent tries the app out. */
-  readonly trial: Trial | null
+  readonly trial: Tab | null
   /** Turns the request into a WebSocket that speaks `protocol`. null where there can be none. */
   readonly upgrade: ((handler: LiveHandler, protocol: string) => boolean) | null
 }
-type Trial = Tab & { readonly mayWrite: () => boolean }
 type Standing = NonNullable<ReturnType<Apps['web']['at'] | Apps['web']['atLink']>>
 type Ground = Parameters<typeof framePolicy>[0]
 
@@ -374,10 +373,9 @@ export function createAppSite(deps: {
       const value = visit.by === 'member' ? web.me(visit.session, app, place.at.kind !== 'live') : nobody
       return json(JSON.stringify({ ok: true, value }))
     }
-    // A preview is refused further on, in the words everybody gets.
-    const held = trial !== null && !trial.mayWrite() && place.at.kind === 'live'
     if (request.method === 'PUT' && what === 'uploads' && visit.by === 'member') {
-      if (held) return failure('not_allowed', t.rules.held, 409)
+      // A preview is refused further on, in the words everybody gets.
+      if (trial?.mayWrite() === false && place.at.kind === 'live') return failure('not_allowed', t.rules.held, 409)
       return uploads.append(visit.session, request, { projectId: app.projectId, uploadId: more.join('/') })
     }
     if (request.method !== 'POST' || (what !== 'api' && what !== 'error')) {
@@ -407,7 +405,7 @@ export function createAppSite(deps: {
       const sent = deps.guestBudget.carry(ask.who.address, renderOutcome(outcome))
       return sent.ok ? json(sent.body, statusOf(outcome)) : slow(sent.retryAfterMs)
     }
-    const outcome = await act(def?.app ? def : null, visit.session, input, trial && { app: app.title, held })
+    const outcome = await act(def?.app ? def : null, visit.session, input, trial && app.title)
     return json(renderOutcome(outcome), statusOf(outcome))
   }
 
@@ -415,12 +413,12 @@ export function createAppSite(deps: {
     def: ActionDef | null,
     session: Session,
     input: Readonly<Record<string, unknown>> | null,
-    trial: { readonly app: string; readonly held: boolean } | null,
+    /** The app an agent tries out. */
+    tried: string | null,
   ): Promise<Outcome<unknown>> {
     if (!def) return { ok: false, error: { ...notFound, message: t.http.notFound } }
-    if (!trial || !mutates(def)) return deps.invoke(def, session, input)
-    if (trial.held) return { ok: false, error: { code: 'not_allowed', message: t.rules.held } }
-    return deps.invoke(def, session, input && { ...input, reason: t.trying(trial.app) })
+    if (tried === null || !mutates(def)) return deps.invoke(def, session, input)
+    return deps.invoke(def, session, input && { ...input, reason: t.trying(tried) })
   }
 
   /** To an app's page every address is a stranger's. Any page may read these, and none can without a token. */
@@ -521,7 +519,7 @@ export function createAppSite(deps: {
      * for one of the app's addresses, so the one with the live version opens no preview under it.
      */
     async tryOut(
-      { session, place, ...tab }: Trial & { readonly place: AppPlace },
+      { session, place, ...tab }: Tab & { readonly place: AppPlace },
       asked: {
         readonly method: string
         readonly path: string

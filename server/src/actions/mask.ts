@@ -1,109 +1,83 @@
+import { createFinder } from '../core/spelled'
 import { text } from '../core/text'
 
 /** Shorter than this, a value turns up in text by chance. */
 const shortest = 6
-const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const star = 42
 
 /** The part of a value's base64 that is the same wherever in a longer text the value stands. */
-const base64Middles = (value: string): string[] => {
-  const bytes = Buffer.from(value)
-  return [0, 1, 2].flatMap((before) => {
-    const written = Buffer.concat([Buffer.alloc(before), bytes]).toString('base64')
-    const after = (before + bytes.length) % 3
-    const middle = written.slice(before === 0 ? 0 : before + 1, after === 0 ? undefined : after === 1 ? -3 : -2)
-    return [middle, middle.replaceAll('+', '-').replaceAll('/', '_')]
+const base64Middles = (value: Uint8Array): Buffer[] =>
+  [0, 1, 2].map((before) => {
+    const written = Buffer.concat([Buffer.alloc(before), value]).toString('base64')
+    const after = (before + value.length) % 3
+    return Buffer.from(written.slice(before === 0 ? 0 : before + 1, after === 0 ? undefined : after === 1 ? -3 : -2))
   })
-}
 
 /**
- * As JSON is written by the libraries of other languages too: some escape `/`, and some write a few
- * characters as `\u0026` (Go `<>&`, .NET `'` and `+` as well).
+ * A Basic login is base64 already, and a service that echoes it may well show what it read, as UTF-8 or
+ * with a letter for each byte. The scheme is in the prefix, or was pasted along with the login.
  */
-const jsonForms = (value: string): string[] => {
-  const written = JSON.stringify(value).slice(1, -1)
-  const asCode = (c: string) => `\\u00${c.charCodeAt(0).toString(16).padStart(2, '0')}`
-  return [written, written.replaceAll('/', '\\/')].flatMap((w) => [
-    w,
-    w.replace(/[<>&]/g, asCode),
-    w.replace(/[<>&'+]/g, asCode),
-  ])
-}
-
-/** A Basic login is base64 already, and a service that echoes it may well show what it read. */
-const inside = (prefix: string, value: string): string[] => {
-  if (!/^basic\s*$/i.test(prefix)) return []
-  const login = Buffer.from(value, 'base64').toString('utf8')
-  return [login, login.slice(login.indexOf(':') + 1)]
+function logins(prefix: string, value: string): Buffer[] {
+  const written = `${prefix} ${value}`.match(/^\s*basic\s+(\S+)/i)?.[1]
+  if (!written) return []
+  const login = Buffer.from(written, 'base64')
+  return [login, Buffer.from(login.toString('latin1'))].flatMap((l) => [l, l.subarray(l.indexOf(':') + 1)])
 }
 
 /**
  * Takes a secret out of what another service answered, in the ways a service writes back what it was
- * sent. A service set on giving it away can always write it in another way: this is for accidents.
+ * sent (core/spelled.ts). A service set on giving it away can always write it in another way: this is for
+ * accidents.
  */
 export function createMask(prefix: string, value: string) {
   // Pasted with its scheme, as in `Bearer …`: a service may write back the token alone.
   const parts = value.split(/\s+/).filter((p) => p !== value && p.length >= 16)
-  const forms = [value, ...parts, ...inside(prefix, value)].flatMap((v) => [
-    v,
-    encodeURIComponent(v),
-    // As a form writes it, which also encodes what encodeURIComponent leaves.
-    new URLSearchParams([['', v]]).toString().slice(1),
-    ...jsonForms(v),
-    v.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
-    Buffer.from(v).toString('hex'),
-    ...base64Middles(v),
-  ])
-  const long = [...new Set(forms)].filter((f) => f.length >= shortest).sort((a, b) => b.length - a.length)
-  const found = new RegExp(long.map(escaped).join('|'), 'gi')
-  /** How much of the end of a cut text may be the start of the secret. */
-  const tail = (long[0]?.length ?? 1) - 1
+  const forms = [...[value, ...parts].map((v) => Buffer.from(v)), ...logins(prefix, value)]
+  const long = (list: Buffer[]) => list.filter((f) => f.length >= shortest)
+  const begin = createFinder(long(forms), long(forms.flatMap(base64Middles)))
 
-  /** Marks in `cover` every character of `said` that is part of the secret, wherever one of its forms starts. */
-  function mark(said: string, cover: Uint8Array): void {
-    if (!long.length) return
-    const next = new RegExp(found.source, 'gi')
-    for (let m = next.exec(said); m; m = next.exec(said)) {
-      cover.fill(1, m.index, m.index + m[0].length)
-      next.lastIndex = m.index + 1
-    }
+  /** With a star for each byte of it, so that a length that was said stays true. */
+  function starred(find: ReturnType<typeof begin>, said: Uint8Array, done: boolean): Uint8Array {
+    const { bytes, found } = find(said, done)
+    const out = new Uint8Array(bytes)
+    // What stands between letters as UTF-16 writes them stays, or the stars would be read as other letters.
+    for (let i = found.indexOf(1); i >= 0; i = found.indexOf(1, i + 1)) if (out[i]) out[i] = star
+    return out
   }
 
   return {
-    hide: (s: string) => (long.length ? s.replace(found, text.secrets.hidden) : s),
-    tail,
-    /** As `hide`, with a star for each character, so that a length that was said stays true. */
-    starred(said: string): string {
-      const cover = new Uint8Array(said.length)
-      mark(said, cover)
-      return starred(said, cover, said.length)
+    /** `cut`: there was more, so an end that may be the beginning of the secret is left out. */
+    hide(said: string, cut = false): string {
+      const { bytes, found } = begin()(Buffer.from(said), !cut)
+      const out: string[] = []
+      const read = Buffer.from(bytes)
+      for (let from = 0; from < read.length; ) {
+        const hidden = found[from] === 1
+        const next = found.indexOf(hidden ? 0 : 1, from)
+        const to = next < 0 ? read.length : next
+        out.push(hidden ? text.secrets.hidden : read.toString('utf8', from, to))
+        from = to
+      }
+      return out.join('')
     },
+    /** For a header as it is on the wire, one character for each byte. */
+    starred: (said: string): string =>
+      Buffer.from(starred(begin(), Buffer.from(said, 'latin1'), true)).toString('latin1'),
     /**
-     * The same for bytes as they arrive: as many come out as went in. The end of what has arrived is held
-     * back until more does, so a secret cut in two by the network is still found.
+     * The same for bytes as they arrive: as many come out as went in. Only an end that may be the beginning
+     * of the secret is held back until more arrives, so a secret cut in two by the network is still found.
      */
     stream(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
       const reader = body.getReader()
-      /** As it arrived, one character for each byte, and which of them are already known to be the secret. */
-      let held = ''
-      let known = new Uint8Array(0)
-      const give = (c: ReadableStreamDefaultController<Uint8Array>, said: string, cover: Uint8Array, upTo: number) =>
-        c.enqueue(Buffer.from(starred(said, cover, upTo), 'latin1'))
+      const find = begin()
       return new ReadableStream<Uint8Array>({
         async pull(c) {
           for (;;) {
-            const { value, done } = await reader.read()
-            if (done) {
-              if (held) give(c, held, known, held.length)
-              return c.close()
-            }
-            const said = held + Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('latin1')
-            const cover = new Uint8Array(said.length)
-            cover.set(known)
-            mark(said, cover)
-            const upTo = Math.max(0, said.length - tail)
-            held = said.slice(upTo)
-            known = cover.slice(upTo)
-            if (upTo) return give(c, said, cover, upTo)
+            const { value: piece, done } = await reader.read()
+            const out = starred(find, piece ?? new Uint8Array(0), done)
+            if (out.length) c.enqueue(out)
+            if (done) return c.close()
+            if (out.length) return
           }
         },
         cancel: (why) => reader.cancel(why),
@@ -112,15 +86,3 @@ export function createMask(prefix: string, value: string) {
   }
 }
 export type Mask = ReturnType<typeof createMask>
-
-/** The first `upTo` characters of `said`, with a star for each that `cover` marks. */
-function starred(said: string, cover: Uint8Array, upTo: number): string {
-  let out = ''
-  for (let from = 0; from < upTo; ) {
-    let end = from + 1
-    while (end < upTo && cover[end] === cover[from]) end++
-    out += cover[from] ? '*'.repeat(end - from) : said.slice(from, end)
-    from = end
-  }
-  return out
-}

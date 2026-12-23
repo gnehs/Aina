@@ -156,7 +156,7 @@ export function createBackendRoute(deps: { backends: Backends; pages: AppPages }
     url: URL
     place: AppPlace
     path: string
-    trial: (Tab & { readonly mayWrite: () => boolean }) | null
+    trial: Tab | null
   }): Promise<Response> {
     const { request, url, place, trial } = ask
     // Visitors of a link have no server side, and are answered like at an app that has none.

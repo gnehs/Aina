@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { mintSession, type Session } from '../core/actor'
+import { mintSession, type Session, type Stop } from '../core/actor'
 import { type AppPlace, pathOf } from '../core/app-places'
 import type { AppScope, ServerCaller, VisitorScope } from '../core/apps'
 import type { BuildId, LoginId, NodeId, ProjectId, UserId } from '../core/ids'
@@ -41,7 +41,12 @@ type Holder =
  * Only aina itself says that a request comes from one, so what a tab's page was given is worth nothing over
  * HTTP, and nothing in another tab.
  */
-export type Tab = { readonly ticket: string; readonly session: () => Session | null }
+export type Tab = {
+  readonly ticket: string
+  readonly session: () => Session | null
+  /** False while a person is in control of the tab, or paused it. */
+  readonly mayWrite: () => boolean
+}
 type Resolved<S = AppScope> = {
   readonly projectId: ProjectId
   readonly nodeId: NodeId
@@ -143,6 +148,10 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     return login ? sessionOfLogin(aina, login, { kind: 'web' }, now()) : null
   }
 
+  /** What has come of the session of `holder` since. */
+  const stopOf = (holder: Exclude<Holder, { kind: 'link' }>, tab: Tab | null): Stop | null =>
+    memberOf(holder, tab) === null ? 'ended' : tab?.mayWrite() === false ? 'held' : null
+
   function visit<A extends Resolved, V extends Resolved<VisitorScope>>(
     held: Held,
     place: AppPlace,
@@ -157,10 +166,13 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
       const visitor = mintVisitor<AppVisitor>({ kind: 'app', project, nodeId, link: place.at.link, scope })
       return { by: 'visitor', visitor, app }
     }
-    const who = memberOf(held.holder, tab)
+    const { holder } = held
+    const who = memberOf(holder, tab)
     const app = who && resolve.at(who, place)
     if (!who || !app || (held.build !== null && app.build.id !== held.build) || !stillReaches(held, app)) return null
-    const session = mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope)
+    // What a person began before they logged out is still done, as in Aina itself.
+    const stopped = tab ? () => stopOf(holder, tab) : undefined
+    const session = mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope, stopped)
     return { by: 'member', session, app }
   }
 
@@ -172,14 +184,13 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     return {
       build,
       from: holder.kind === 'login' ? `login ${holder.loginId}` : `tab ${holder.ticket}`,
-      enter(resolve) {
+      enter(resolve, broken) {
         const who = memberOf(holder, tab)
         const app = who && resolve(who)
-        return who && app
-          ? { app, session: mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope) }
-          : null
+        if (!who || !app) return null
+        const stopped = () => broken?.() ?? stopOf(holder, tab)
+        return { app, session: mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope, stopped) }
       },
-      stands: () => memberOf(holder, tab) !== null,
     }
   }
 
