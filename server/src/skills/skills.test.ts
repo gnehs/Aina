@@ -139,6 +139,8 @@ describe('what they mention exists', () => {
       expect(said).toContain('read_skill')
     }
     expect(actions.read).toContain('build-app')
+    // Whoever starts at get_app is given the call itself.
+    expect(text.apps.howTo('apps/x', true)).toContain('read_skill，參數 { "skill": "build-app" }')
     const others = ['react-dom', 'lucide-react', 'aina-dev', 'non-fast-forward']
     const names = spoken
       .map(([, word]) => word)
@@ -192,6 +194,40 @@ describe('code', () => {
       'nothing',
     )
   })
+})
+
+test('the statement app-data adds up with gives each person their own total', async () => {
+  const w = createWorld()
+  const { session } = w.user('小安')
+  const projectId = (await w.ok<{ id: string }>(session, 'projects.create', { name: '旅行' })).id
+  let nodeId = ''
+  const does = async (action: string, input: object) => {
+    const { basis } = await w.ok<{ basis: number }>(session, 'projects.get', { projectId })
+    return w.ok<{ id: string }>(session, action, { projectId, basis, ...(nodeId ? { nodeId } : {}), ...input })
+  }
+  nodeId = (await does('tree.create_node', { parentId: null, kind: 'database', title: '旅行' })).id
+  const name = { name: '名稱', type: 'text' }
+  const payer = { name: '付款人', type: 'relation', table: '旅伴' }
+  await does('database.change_tables', {
+    ops: [
+      { op: 'add', name: '旅伴', columns: [name] },
+      { op: 'add', name: '開銷', columns: [name, { name: '金額', type: 'number' }, payer] },
+    ],
+  })
+  const paid = (名稱: string, 金額: number, who: string) => ({ cells: { 名稱, 金額, 付款人: [who] } })
+  await does('database.write_tables', {
+    writes: [
+      { table: '旅伴', rows: [{ cells: { 名稱: '小安' } }, { cells: { 名稱: '小波' } }] },
+      { table: '開銷', rows: [paid('午餐', 300, '小安'), paid('車票', 500, '小波'), paid('晚餐', 700, '小安')] },
+    ],
+  })
+  const sql = skill('app-data').content.match(/= `\n([\s\S]*?)`/)?.[1]
+  const { rows } = await w.ok<{ rows: unknown[][] }>(session, 'database.sql', { projectId, sql })
+  expect(rows).toEqual([
+    ['小安', 1000],
+    ['小波', 500],
+  ])
+  w.close()
 })
 
 describe('build-app, followed to the letter', () => {
