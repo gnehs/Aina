@@ -39,10 +39,6 @@ export type ChangeRecord = {
   readonly rows: readonly RowChange[]
 }
 
-/**
- * Who may open an app. `renewed`: the same people, through a new link. `deleted`: nobody chose it, the app
- * was deleted. The link itself is not here.
- */
 export type AppSitesChange = {
   readonly change: 'app_sites'
   readonly node: string
@@ -52,6 +48,10 @@ export type AppSitesChange = {
   readonly how: 'chosen' | 'deleted'
 }
 
+/**
+ * Who may open an app. `renewed`: the same people, through a new link. `deleted`: nobody chose it, the app
+ * was deleted. The link itself is not here.
+ */
 export type AppAccessChange = {
   readonly change: 'app_access'
   readonly node: string

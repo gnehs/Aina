@@ -36,8 +36,8 @@ export const platformFiles = {
 /**
  * An app's own page. `hosts` is what this version declared and the owner agreed to (docs/decisions/46).
  * They are reached over https on the usual port, for pictures, sound, video and requests: never for code,
- * styles or fonts. `aina`: every host name Aina is at. `nonce`: for a server in development, which puts styles in the page as <style>. They are
- * held to the same addresses as every other.
+ * styles or fonts. `aina`: every host name Aina is at. `nonce`: for a server in development, which puts
+ * styles in the page as <style>. They are held to the same addresses as every other.
  */
 export function appPolicy(
   { origin, base }: Ground,
