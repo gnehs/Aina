@@ -101,6 +101,8 @@ export const changesIn = (e: Entry): readonly Change[] => (e.kind === 'one' ? [e
 const actorId = ({ actor }: Change) =>
   actor.kind === 'human' ? actor.userId : actor.kind === 'agent' ? actor.agentId : actor.source
 
+const share = (a: Change, b: Change) => a.rows.some((x) => b.rows.some((y) => x.key[0] === y.key[0]))
+
 /** Files uploaded one after another, and what Aina did for someone in many steps, saying why itself. */
 function sameWork(a: Change, b: Change): 'uploads' | 'reason' | null {
   if (a.kind !== b.kind || a.groupId !== b.groupId || actorId(a) !== actorId(b)) return null
@@ -113,7 +115,10 @@ export function entriesOf(changes: readonly Change[]): Entry[] {
   for (const change of changes) {
     const last = out.at(-1)
     const [before] = last ? changesIn(last).slice(-1) : []
-    const same = before && sameWork(before, change)
+    const work = before && sameWork(before, change)
+    // A second version of a file is not one more file.
+    const again = work === 'uploads' && last && changesIn(last).some((c) => share(c, change))
+    const same = again ? null : work
     if (!last || !before || !same || (last.kind !== 'one' && last.kind !== same)) out.push({ kind: 'one', change })
     else if (last.kind === 'one') out[out.length - 1] = { kind: same, changes: [last.change, change] }
     else out[out.length - 1] = { ...last, changes: [...last.changes, change] }

@@ -413,7 +413,7 @@ function FileRowView({
             <span className={narrow ? 'visually-hidden' : 'files-where'}>{file.folder || text.files.top}</span>
           ) : null}
           <span className="files-sub" aria-hidden="true">
-            {file && flat ? `${file.folder || text.files.top} · ` : ''}
+            {file && flat && narrow ? `${file.folder || text.files.top} · ` : ''}
             {count ?? size}
             {at ? ` · ${relativeTime(at)}` : ''}
           </span>

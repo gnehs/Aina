@@ -57,12 +57,14 @@ const change = (id: string, more: Partial<Change> = {}): Change =>
 
 test('uploads in a row and the steps of one thing Aina did are one line; what an agent says twice is not', () => {
   const upload = { action: 'files.upload' }
+  const file = (id: string) => ({ rows: [{ table: '_aina_files', key: [id], node: null, before: null, after: null }] })
   const sample = { reason: '建立範例專案' }
   const claim = { reason: '你說想看夜景', reasonIsClaim: true }
   const kinds = entriesOf([
     change('1'),
-    change('2', upload),
-    change('3', upload),
+    change('2', { ...upload, ...file('a') }),
+    change('3', { ...upload, ...file('b') }),
+    change('v2', { ...upload, ...file('a') }),
     change('4', { ...upload, groupId: 'g2' }),
     change('5', claim),
     change('6', claim),
@@ -70,5 +72,5 @@ test('uploads in a row and the steps of one thing Aina did are one line; what an
     change('8', sample),
     change('9', sample),
   ]).map((e) => (e.kind === 'one' ? e.change.id : `${e.kind} ${e.changes.map((c) => c.id).join('')}`))
-  expect(kinds).toEqual(['1', 'uploads 23', '4', '5', '6', 'reason 789'])
+  expect(kinds).toEqual(['1', 'uploads 23', 'v2', '4', '5', '6', 'reason 789'])
 })
