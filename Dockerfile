@@ -130,6 +130,12 @@ RUN cd ui/node_modules/lucide-react/dist && rm -rf cjs umd && find . -name '*.ma
 COPY app-kit/bin app-kit/bin
 RUN chmod 755 app-kit/bin/*
 
+# The big packages of the kit that move seldom, apart from the rest, as for the server: pnpm, the icons,
+# and the compiler and bundler programs.
+FROM app-kit AS kit-layers
+RUN mkdir -p /big/.bun && cd node_modules/.bun \
+	&& mv @pnpm+* lucide-react@* @typescript+* @rolldown+* /big/.bun/
+
 # The tools agents' commands use, and what the terminal program separates projects with: iproute2,
 # util-linux and procps. `bun run --cwd server test:terminal` runs the tests on this stage.
 FROM fonts AS terminal-tools
@@ -139,7 +145,8 @@ RUN aina-apt install -y --no-install-recommends curl ffmpeg git iproute2 \
 	&& ln -s /usr/local/bin/bun /usr/local/bin/node
 # Every project finds these without a network, and none can write to them (server/src/terminal/sandbox.ts).
 # Not the lockfile and the other packages' files, which change with dependencies that are not in the kit.
-COPY --from=app-kit /opt/aina/kit/node_modules /opt/aina/kit/node_modules
+COPY --from=kit-layers /big /opt/aina/kit/node_modules/
+COPY --from=kit-layers /opt/aina/kit/node_modules /opt/aina/kit/node_modules
 COPY --from=app-kit /opt/aina/kit/app-kit /opt/aina/kit/app-kit
 COPY --from=app-kit /opt/aina/kit/sdk /opt/aina/kit/sdk
 COPY --from=app-kit /opt/aina/kit/ui /opt/aina/kit/ui
