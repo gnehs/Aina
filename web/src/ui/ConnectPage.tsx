@@ -185,6 +185,7 @@ function Decide({
   /** Whether a press on「連接」is taken. Nothing looks different; the attribute is for what drives the page. */
   const [settled, setSettled] = useState(false)
   const meant = useRef(false)
+  const [early, setEarly] = useState(false)
   useEffect(
     () =>
       watchSettled((now) => {
@@ -211,6 +212,7 @@ function Decide({
     }
   }
   const connect = () => {
+    setEarly(!meant.current)
     if (!meant.current) return
     const agent: InputOf<'agents.approve_connection'>['agent'] = chosen ? { agentId: chosen.id } : { name }
     return decide('connect', async () => {
@@ -326,7 +328,15 @@ function Decide({
             {text.connect.notMine}
           </Button>
         </div>
-        <p className="aina-hint">{text.connect.asWhom(me?.displayName ?? '', absoluteTime(asked.expiresAt))}</p>
+        {/* In one place, so that saying it moves nothing: the card is centred, and any new line would shift the buttons. */}
+        <div className="connect-under">
+          <p className="aina-hint" data-behind={early || undefined}>
+            {text.connect.asWhom(me?.displayName ?? '', absoluteTime(asked.expiresAt))}
+          </p>
+          <p className="aina-hint connect-again" role="status">
+            {early ? text.connect.pressAgain : null}
+          </p>
+        </div>
       </Form>
     </Card>
   )
