@@ -1,8 +1,8 @@
-import { Button } from '@aina/ui'
-import { ArrowLeft, RotateCcw } from 'lucide-react'
+import { AinaIcon, Button } from '@aina/ui'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
+import '../../styles/history.css'
 import { isNodeKind, isReadOnly, type NodeId, type Project, type ProjectId, type RestorePointId } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { type NodeRoute, navigate } from '../../state/router'
@@ -11,6 +11,7 @@ import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { fillsMain, kindViews } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
+import { Waiting } from '../parts'
 
 const t = text.past
 type Past = Output<'timemachine.node_at'>
@@ -57,7 +58,13 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
     }
   }, [project.id, nodeId, at, attempt])
 
-  if (load.status === 'loading') return <p className="page muted late">{t.loading}</p>
+  if (load.status === 'loading') {
+    return (
+      <div className="page">
+        <Waiting of="text" count={5} />
+      </div>
+    )
+  }
   if (load.status === 'failed') {
     return (
       <div className="page past-failed">
@@ -90,7 +97,7 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
         <h1 id="page-title" className={fills ? 'visually-hidden' : 'page-title'}>
           {title}
         </h1>
-        {view ? <OnDemand key={past.kind} of={view} fallback={<p className="muted late">{t.loading}</p>} /> : null}
+        {view ? <OnDemand key={past.kind} of={view} fallback={<Waiting of="text" count={5} />} /> : null}
       </article>
     </div>
   )
@@ -104,7 +111,7 @@ function BackToNow({ now, here }: { now: NodeRoute; here: boolean }) {
   }
   return (
     <Button variant="ghost" onClick={onClick}>
-      <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
+      <AinaIcon name="alt-arrow-left" />
       {here ? t.back : t.backToProject}
     </Button>
   )
@@ -185,9 +192,8 @@ function PastBar({
       <div className="past-actions">
         <BackToNow now={now} here={here} />
         {isReadOnly(project) ? null : (
-          <Button variant="primary" disabled={busy} onClick={() => void restore()}>
-            <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
-            {busy ? t.restoring : t.restore}
+          <Button variant="primary" busy={busy} onClick={() => void restore()}>
+            {t.restore}
           </Button>
         )}
       </div>

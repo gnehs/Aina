@@ -1,0 +1,393 @@
+/* What changed, and the restore points: the panel, the list of a project's automations, and a page as it was. */
+
+.change-day + .change-day,
+.point-create + .change-day {
+  margin-top: 18px;
+}
+
+.change-day > h3 {
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--aina-ink-muted);
+}
+
+.change-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Undo stands at the upper right of every one, however long its words are. */
+.change {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0 12px;
+  padding-block: 12px;
+
+  & + & {
+    border-top: 1px solid var(--aina-line);
+  }
+  & > .avatar {
+    margin-top: 1px;
+  }
+  & > :is(.aina-button, .point-actions) {
+    margin: -3px -10px 0 0;
+  }
+}
+
+.change-text {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.change-title {
+  font-size: 14px;
+  line-height: 1.6;
+
+  & > a {
+    color: inherit;
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: var(--aina-line-strong);
+    text-underline-offset: 3px;
+
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+  }
+}
+
+.change-meta {
+  color: var(--aina-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.change-reason {
+  display: block;
+  margin-top: 4px;
+}
+
+.change-undone {
+  font-size: 13px;
+  line-height: 22px;
+  color: var(--aina-ink-muted);
+}
+
+.change-more {
+  display: block;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+
+  &:is(button) {
+    position: relative;
+    text-decoration: underline;
+    text-decoration-color: var(--aina-line-strong);
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--aina-ink);
+    }
+    @media (pointer: coarse) {
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -12px -8px;
+      }
+    }
+  }
+}
+
+.change-latest {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+}
+
+/* The blocks and cells themselves, as they stand in the page. */
+.change-blocks {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+  list-style: none;
+}
+
+.change-block {
+  display: grid;
+  gap: 2px;
+}
+
+.change-cell {
+  color: var(--aina-ink-muted);
+}
+
+.change-was {
+  display: grid;
+  grid-template-columns: 3em minmax(0, 1fr);
+  text-decoration: none;
+
+  &:is(del) {
+    color: var(--aina-ink-muted);
+  }
+}
+
+.change-block-label {
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--aina-ink-muted);
+}
+
+.change-words {
+  min-width: 0;
+
+  &[data-mark="heading"] {
+    font-weight: 600;
+  }
+  &:is([data-mark="bullet"], [data-mark="number"])::before {
+    content: "• " / "";
+  }
+  &:is([data-mark="todo"], [data-mark="done"])::before {
+    content: "" / "";
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-inline-end: 6px;
+    border: 1.5px solid var(--aina-line-control);
+    border-radius: 3px;
+    vertical-align: -1.5px;
+  }
+  &[data-mark="done"]::before {
+    border-color: var(--aina-accent);
+    background: var(--aina-accent);
+  }
+}
+
+/* Several changes on one line. */
+.change-steps {
+  & > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    color: var(--aina-ink-muted);
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+    &:hover {
+      color: var(--aina-ink);
+    }
+    & > svg {
+      width: 14px;
+      height: 14px;
+      color: var(--aina-icon);
+    }
+    @media (pointer: coarse) {
+      min-height: 44px;
+    }
+  }
+  &[open] > summary > svg {
+    rotate: 90deg;
+  }
+  & > ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  & li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 36px;
+    padding-block: 3px;
+    border-top: 1px solid var(--aina-line);
+
+    & > .aina-button {
+      margin-inline-end: -10px;
+    }
+  }
+}
+
+.history-failed {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+/* Undoing */
+
+.undo-preview {
+  display: grid;
+  gap: 4px;
+  max-height: 40vh;
+  margin: 0 0 8px;
+  padding: 0;
+  overflow-y: auto;
+  font-size: 14px;
+  list-style: none;
+
+  & li {
+    display: grid;
+    grid-template-columns: 2.4ch 1fr;
+    column-gap: 0.6em;
+  }
+}
+
+/* The number is real text, not a list marker, so it keeps half-width digits whatever font the marker would pick. */
+.undo-index {
+  font-variant-numeric: tabular-nums;
+  font-variant-east-asian: proportional-width;
+  font-feature-settings: "fwid" 0;
+  text-align: end;
+  color: var(--aina-ink-muted);
+}
+
+.undo-conflicts {
+  display: grid;
+  gap: 10px;
+  max-height: 46vh;
+  margin: 0 0 8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.undo-conflict {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-m);
+  font-size: 14px;
+
+  & legend {
+    padding: 0 4px;
+    font-weight: 500;
+  }
+
+  & label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  & .aina-error {
+    flex-basis: 100%;
+  }
+}
+
+/* Restore points */
+
+.point-create {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.point-actions {
+  display: flex;
+}
+
+.past-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.past-tree {
+  display: grid;
+  gap: 2px;
+  margin: 10px -8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.past-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 2px 8px;
+  border-radius: var(--aina-radius-s);
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+
+  &:is(a):hover {
+    background: var(--aina-hover);
+  }
+  &:is(span) {
+    color: var(--aina-ink-muted);
+  }
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+}
+
+/* One node as a restore point has it: the bar says so and stays in sight, the node's own view is below it. */
+
+.past[data-fills] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  block-size: 100%;
+}
+
+.past-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  background: var(--aina-paper-side);
+}
+
+.past-what {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  margin: 0;
+}
+
+.past-when {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.past-note {
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.past-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.past-failed {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+}
