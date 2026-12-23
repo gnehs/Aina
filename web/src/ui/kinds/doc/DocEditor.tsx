@@ -146,6 +146,14 @@ function writeTo(editor: Editor, next: readonly Block[]) {
   })
 }
 
+/** Puts the cursor on an empty line right below the block: the one there, or a new one. */
+function goBelow(editor: Editor, id: string) {
+  const next = editor.getNextBlock(id)
+  const empty = next?.type === 'paragraph' && Array.isArray(next.content) && next.content.length === 0
+  const line = empty ? next : editor.insertBlocks([{ type: 'paragraph' }], id, 'after')[0]
+  if (line) editor.setTextCursorPosition(line.id, 'start')
+}
+
 /** In the formatting toolbar while a picture is selected: the way to its settings without a pointer. */
 function ImageSettingsButton({ editor }: { editor: Editor }) {
   const Components = useComponentsContext()
@@ -232,6 +240,11 @@ export function DocEditor({
       busy: () => (editor.isFocused() ? topOf(editor, editor.getTextCursorPosition().block.id) : null),
       composing: () => composing.current || !!editor.prosemirrorView?.composing,
       write: apply,
+      cursor: () => {
+        const { $anchor } = editor.prosemirrorState.selection
+        return `${stable(normalize(editor.getTextCursorPosition().block))} ${$anchor.parentOffset}`
+      },
+      goBelow: (id) => goBelow(editor, id),
     }
     session.attach(surface)
     onEditor(editor)
@@ -241,8 +254,20 @@ export function DocEditor({
     }
   }, [editor, session, onEditor])
 
+  /**
+   * A picture, or any block with no text of its own, is selected as a whole, and what is typed would take its
+   * place. The words go below it instead; Backspace and Delete still take it out.
+   */
+  const typeBelow = () => {
+    if (!editable || !editor.isFocused() || editor.getSelection()) return
+    const { block } = editor.getTextCursorPosition()
+    if (docSchema.blockSchema[block.type].content === 'none') goBelow(editor, block.id)
+  }
+
   /** Tab nests only under a list item: Markdown has no indented paragraph, heading or table. */
   const onKeyDownCapture = (e: KeyboardEvent) => {
+    // 229 is a key the input method takes; the words it makes come after.
+    if ((e.key.length === 1 && !e.metaKey && !e.ctrlKey) || e.keyCode === 229) typeBelow()
     if (e.key !== 'Tab' || e.shiftKey) return
     const { block, prevBlock } = editor.getTextCursorPosition()
     // A selected picture cannot nest: Tab goes on to its button in the toolbar instead.
@@ -301,7 +326,11 @@ export function DocEditor({
           return at?.dataset.id ? topOf(editor, at.dataset.id) : null
         })
       }
+      // Words that come without a key: an emoji picker, dictation.
+      onBeforeInputCapture={typeBelow}
       onCompositionStartCapture={() => {
+        // Safari starts composing before it says which key was pressed.
+        typeBelow()
         composing.current = true
       }}
       onCompositionEndCapture={() => {

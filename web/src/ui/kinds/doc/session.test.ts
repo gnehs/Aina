@@ -242,6 +242,10 @@ class Person implements Surface {
   busy() {
     return this.typingIn
   }
+  cursor() {
+    return null
+  }
+  goBelow() {}
   composing() {
     return this.composingIn !== null
   }
