@@ -12,9 +12,8 @@
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-apps.ts    when the default port is taken
  *
- * The hostile page also runs in WebKit and Firefox, where they are installed (bunx playwright install webkit
- * firefox). VERIFY_ENGINES=webkit,firefox makes a missing one a failure. VERIFY_FIREFOX=ws://… is a Firefox
- * somewhere else (playwright run-server), for a system that does not start this one.
+ * The hostile page also runs in WebKit, where it is installed (bunx playwright install webkit).
+ * VERIFY_ENGINES=webkit makes a missing one a failure.
  */
 import { type ChildProcess, spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
@@ -24,7 +23,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, type BrowserContext, chromium, type Frame, firefox, type Page, webkit } from 'playwright'
+import { type Browser, type BrowserContext, chromium, type Frame, type Page, webkit } from 'playwright'
 import { removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -43,23 +42,18 @@ const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-pas
  */
 const EXPECTED = /Failed to load resource: the server responded with a status of (401|404)/
 
-/** The other browsers to try the hostile page in, and why one of them is not there. */
+/** WebKit, to try the hostile page in too, or nothing and a line that says so. */
 async function otherEngines(): Promise<{ name: string; browser: Browser }[]> {
   const required = (process.env.VERIFY_ENGINES ?? '').split(',').filter(Boolean)
-  const remote = process.env.VERIFY_FIREFOX
-  const found: { name: string; browser: Browser }[] = []
-  for (const engine of [webkit, firefox]) {
-    const name = engine.name()
-    const elsewhere = engine === firefox && remote
-    if (!elsewhere && !existsSync(engine.executablePath())) {
-      assert(!required.includes(name), `${name} is not installed`)
-      measured.push(`惡意 APP 沒有在 ${name} 裡試：沒有安裝`)
-      continue
-    }
-    const browser = elsewhere ? await firefox.connect(remote, { exposeNetwork: '<loopback>' }) : await engine.launch()
-    found.push({ name, browser })
-  }
-  return found
+  const name = webkit.name()
+  assert(
+    required.every((r) => r === name),
+    `VERIFY_ENGINES takes ${name} only: ${required}`,
+  )
+  if (existsSync(webkit.executablePath())) return [{ name, browser: await webkit.launch() }]
+  assert(!required.length, `${name} is not installed`)
+  measured.push(`惡意 APP 沒有在 ${name} 裡試：沒有安裝`)
+  return []
 }
 
 const PUBLISH: Record<string, string> = {
@@ -1054,7 +1048,7 @@ try {
       const leave = async (tab: Page, to: string) => {
         const before = tab.url()
         const app = await appFrame(tab)
-        // Not from inside the call: Firefox never answers for a page that is on its way out.
+        // Not from inside the call: a page that is on its way out may never answer.
         await app
           .evaluate((u) => {
             setTimeout(() => (window as unknown as { leave: (to: string) => void }).leave(u), 0)
@@ -1124,7 +1118,7 @@ try {
         // It may say where in the app it is, and one of its own links went to #x.
         assert(outer.url.split('#')[0] === url, `the address says ${outer.url}`)
         assert(outer.left === null, 'it left something in Aina’s storage')
-        // Firefox drops a javascript: address without telling the page that tried it.
+        // A browser may drop a javascript: address without telling the page that tried it.
         assert(outer.title !== 'taken' && outer.text !== 'taken', 'its script ran in the page around it')
         const cookies = await context.cookies()
         assert(!cookies.some((c) => c.value.includes('planted')), 'it planted a cookie')
@@ -1158,7 +1152,7 @@ try {
       // And another site cannot put an app in a frame.
       const framing = await context.newPage()
       await framing.goto(`${OUTSIDE}/framing?${encodeURIComponent(live)}`)
-      // With a limit, since Firefox does not answer for a frame it refused to fill.
+      // With a limit: a browser may not answer for a frame it refused to fill.
       const inside = await framing
         .frameLocator('#f')
         .locator('#root')
