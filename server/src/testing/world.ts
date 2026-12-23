@@ -97,6 +97,10 @@ export function createWorld(dir: string = tempDir('aina-world'), options: WorldO
     agent(owner: TestUser, name: string): TestAgent {
       return { id: aina.aina.createAgent({ owner: owner.id, name }), owner: owner.id }
     },
+    /** What a person chose for one agent in one project. */
+    letAgent(agent: TestAgent, project: ProjectId, access: AgentAccess): void {
+      aina.aina.setAgentProject(agent.id, project, access)
+    },
     /** What this person lets agents do in the project, 'write' until something else is said. */
     letAgents(user: TestUser, project: ProjectId, access: AgentAccess): void {
       aina.aina.setAgentAccess(user.id, project, access)

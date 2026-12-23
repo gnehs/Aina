@@ -318,7 +318,6 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     issueToken: (agentId, opts) =>
       issueAgentToken(aina, agentId, {
         ...(opts.name === null ? {} : { name: opts.name }),
-        ...(opts.projects === 'all' ? {} : { projects: opts.projects }),
         ...(opts.expiresAt === null ? {} : { expiresAt: opts.expiresAt }),
       }),
   }

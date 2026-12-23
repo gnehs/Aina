@@ -335,7 +335,6 @@ try {
     const issued = await call<{ token: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,
-      projects: [projectId],
       expiresAt: null,
     })
     const app = await get()

@@ -7,15 +7,18 @@ export function Fold({
   title,
   count,
   open,
+  onToggle,
   children,
 }: {
   title: ReactNode
-  count?: number
+  count?: number | string
   open?: boolean
+  /** With `open` kept up to date from here, it can be opened again after someone closed it. */
+  onToggle?: (open: boolean) => void
   children: ReactNode
 }) {
   return (
-    <details className="fold" open={open}>
+    <details className="fold" open={open} onToggle={(e) => onToggle?.(e.currentTarget.open)}>
       <summary>
         <AinaIcon name="alt-arrow-right" />
         {title}

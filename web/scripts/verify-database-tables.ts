@@ -388,7 +388,7 @@ try {
     shop = await createNode('database', '訂單系統')
     const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
-      ...{ agentId: agent.id, name: null, projects: [projectId], expiresAt: null },
+      ...{ agentId: agent.id, name: null, expiresAt: null },
     })
     token = issued.token
     mcp = await connect(issued.mcpUrl, token)

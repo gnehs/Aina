@@ -324,7 +324,7 @@ try {
 
   await step(page, 'AI 夥伴用 Markdown 插入一張，大小由伺服器補上；外部網址被退回', async () => {
     const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
-    const issue = { agentId, name: null, projects: 'all', expiresAt: null }
+    const issue = { agentId, name: null, expiresAt: null }
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
     mcp = await connect(`${BASE}/mcp`, token)
     const [file] = (await library()).filter((f) => f.name.startsWith('竹林-'))

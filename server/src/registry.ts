@@ -60,6 +60,8 @@ import {
   removePersonaAvatar,
   revokeAgent,
   revokeToken,
+  setAgentProjectAccess,
+  setAgentScope,
   updateAgent,
 } from './agents/actions'
 import {
@@ -308,6 +310,8 @@ export const actions: readonly ActionDef[] = [
   listAgents,
   createAgent,
   updateAgent,
+  setAgentScope,
+  setAgentProjectAccess,
   revokeAgent,
   removeAgentAvatar,
   removePersona,
@@ -615,6 +619,8 @@ export const contracted = {
   'agents.list': listAgents,
   'agents.create': createAgent,
   'agents.update': updateAgent,
+  'agents.set_scope': setAgentScope,
+  'agents.set_project_access': setAgentProjectAccess,
   'agents.revoke': revokeAgent,
   'agents.remove_avatar': removeAgentAvatar,
   'agents.remove_persona': removePersona,

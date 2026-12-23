@@ -1,5 +1,13 @@
 import type { WriteMeta } from '../changes/committer'
-import { type AgentAccess, type AtLeast, type GrantRole, type ProjectFacts, stricter } from '../core/access'
+import {
+  type AgentAccess,
+  type AgentScope,
+  type AtLeast,
+  type GrantRole,
+  ownAccess,
+  type ProjectFacts,
+  stricter,
+} from '../core/access'
 import { assertSession, type Session } from '../core/actor'
 import type { ChangeDetail } from '../core/change'
 import type { ConnectAnswer, ConnectDesk, Connection } from '../core/connect'
@@ -7,7 +15,7 @@ import { fail } from '../core/errors'
 import type { AgentId, PersonaId, ProjectId, TokenId, UserId } from '../core/ids'
 import { text } from '../core/text'
 import { isPast, isValidTime } from '../core/time'
-import type { Gate, Handle } from '../gate/gate'
+import { anyToken, type Gate, type Handle } from '../gate/gate'
 import type { AinaDb, TokenFacts } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import type { FaceBook, Faces } from './faces'
@@ -17,7 +25,7 @@ import { refuseSimilarName } from './similar'
 /** What issuing a token needs from auth/: the secret is made and hashed there, never here. */
 export type TokenIssuer = (
   agentId: AgentId,
-  opts: { name: string | null; projects: 'all' | readonly ProjectId[]; expiresAt: string | null },
+  opts: { name: string | null; expiresAt: string | null },
 ) => { readonly tokenId: TokenId; readonly token: string }
 
 export type SharingDeps = {
@@ -106,7 +114,21 @@ export function createSharing(deps: SharingDeps) {
         return {
           agentAccess: shut ? null : access,
           agents: listed
-            ? aina.agentsOf(id).map((a) => ({ id: a.id, name: a.name, system: a.system, ...seen.image(a.id) }))
+            ? aina.agentsOf(id).flatMap((a) => {
+                const own = ownAccess(a.projectScope, aina.agentProject(a.id, project.id))
+                const holds = shut ? 'private' : stricter(access, own)
+                // Kept from this project by its own person: nobody else is told it exists here.
+                if (holds === 'private' && id !== viewer.userId) return []
+                return [
+                  {
+                    id: a.id,
+                    name: a.name,
+                    system: a.system,
+                    access: holds === 'private' ? null : holds,
+                    ...seen.image(a.id),
+                  },
+                ]
+              })
             : [],
         }
       }
@@ -329,6 +351,10 @@ export function createSharing(deps: SharingDeps) {
           ...image(agent.id),
           canCreateProjects: agent.canCreateProjects,
           canBrowse: agent.canBrowse,
+          projectScope: agent.projectScope,
+          hasProjectList: agent.hasProjectList,
+          // Only projects the person still sees: a choice made about one they have left says nothing.
+          projects: aina.agentProjects(agent.id).filter((p) => names.has(p.projectId)),
           createdAt: agent.createdAt,
           personas: aina.personas.of(agent.id).map((p) => ({
             id: p.id,
@@ -352,6 +378,33 @@ export function createSharing(deps: SharingDeps) {
     ) {
       const agent = ownAgent(session, input.agentId)
       aina.updateAgent(agent.id, input)
+      return {}
+    },
+
+    /**
+     * Which projects the agent is for (docs/decisions/45). Kept to some for the first time, its list starts as
+     * those it really gets into now, so what it does today goes on. After that the list is as it was left.
+     */
+    setScope(session: Session, input: { agentId: AgentId; scope: AgentScope }) {
+      const agent = ownAgent(session, input.agentId)
+      if (agent.projectScope === input.scope) return {}
+      aina.transaction(() => {
+        if (input.scope === 'listed' && !agent.hasProjectList) {
+          const mine = gate.readable(session).map(({ project }) => project.id)
+          aina.listProjects(
+            agent.id,
+            mine.filter((id) => gate.holds(anyToken(agent), id, 'view')),
+          )
+        }
+        aina.setAgentScope(agent.id, input.scope)
+      })
+      return {}
+    },
+
+    /** What one agent may do in one project. It only ever narrows what holds for all agents. */
+    setProjectAccess(session: Session, input: { agentId: AgentId; projectId: ProjectId; access: AgentAccess }) {
+      const agent = ownAgent(session, input.agentId)
+      aina.setAgentProject(agent.id, readableBy(session, input.projectId).project.id, input.access)
       return {}
     },
 
@@ -381,20 +434,10 @@ export function createSharing(deps: SharingDeps) {
      * A new token for the agent. The secret is in this answer and nowhere else: aina.db keeps its hash,
      * and nothing of it goes into any log.
      */
-    issueToken(
-      session: Session,
-      input: {
-        agentId: AgentId
-        name: string | null
-        projects: 'all' | readonly ProjectId[]
-        expiresAt: string | null
-      },
-    ) {
+    issueToken(session: Session, input: { agentId: AgentId; name: string | null; expiresAt: string | null }) {
       const agent = ownAgent(session, input.agentId)
-      if (input.projects !== 'all') for (const p of input.projects) readableBy(session, p)
       checkExpiry(input.expiresAt)
-      const projects = input.projects === 'all' ? 'all' : [...new Set(input.projects)]
-      const issued = deps.issueToken(agent.id, { name: input.name, projects, expiresAt: input.expiresAt })
+      const issued = deps.issueToken(agent.id, { name: input.name, expiresAt: input.expiresAt })
       return { tokenId: issued.tokenId, token: issued.token, mcpUrl: deps.mcpUrl() }
     },
 
@@ -425,17 +468,30 @@ export function createSharing(deps: SharingDeps) {
     /** Connects the agent as a new one, or as one the caller already has, which keeps its name and settings. */
     approve(
       session: Session,
-      input: { code: string; agent: { agentId: AgentId } | { name: string }; expiresAt: string | null },
+      input: {
+        code: string
+        agent: { agentId: AgentId } | { name: string; projects: 'all' | readonly ProjectId[] }
+        expiresAt: string | null
+      },
     ) {
       const owner = humanOf(session).userId
       checkExpiry(input.expiresAt)
       return answered(
         session,
         deps.connect.approve(owner, input.code, ({ system }) => {
-          const agentId =
-            'agentId' in input.agent
-              ? ownAgent(session, input.agent.agentId).id
-              : aina.createAgent({ owner, name: input.agent.name })
+          /**
+           * A new agent gets its projects in the transaction that makes it, so it is never for all of them
+           * first. One connected again keeps what it had.
+           */
+          const create = ({ name, projects }: { name: string; projects: 'all' | readonly ProjectId[] }) => {
+            const id = aina.createAgent({ owner, name })
+            if (projects !== 'all') {
+              aina.setAgentScope(id, 'listed')
+              for (const p of projects) aina.setAgentProject(id, readableBy(session, p).project.id, 'write')
+            }
+            return id
+          }
+          const agentId = 'agentId' in input.agent ? ownAgent(session, input.agent.agentId).id : create(input.agent)
           aina.setAgentSystem(agentId, system)
           return { agentId, tokenName: system, tokenExpiresAt: input.expiresAt }
         }),

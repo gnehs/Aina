@@ -519,7 +519,6 @@ async function platform(browser: Browser) {
       const { token, mcpUrl } = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
         agentId: agent.id,
         name: null,
-        projects: [projectId],
         expiresAt: null,
       })
       const client = new Client({ name: 'aina-verify', version: '1.0.0' })

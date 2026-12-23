@@ -27,7 +27,7 @@ export type Project = Pick<
   Output<'projects.list'>['projects'][number],
   'id' | 'name' | 'icon' | 'role' | 'lifecycle' | 'draft' | 'agentAccess'
 > &
-  Partial<Pick<Output<'projects.list'>['projects'][number], 'createdByAgent' | 'ownerName'>>
+  Partial<Pick<Output<'projects.list'>['projects'][number], 'createdByAgent' | 'ownerName' | 'memberAgents'>>
 export type RestorePoint = Output<'timemachine.list_restore_points'>['points'][number]
 export type Change = Output<'history.list_changes'>['changes'][number]
 export type Login = Output<'account.list_logins'>['logins'][number]
@@ -76,6 +76,31 @@ export const agentAccesses: readonly AgentAccess[] = ['write', 'read', 'private'
 export function isPrivate(project: Project): boolean {
   const { agentAccess: set } = project
   return set?.mine === 'private' || set?.owner === 'private'
+}
+
+/**
+ * What holds for every agent of this person here, when that is less than writing: no setting for one of
+ * them gives more (docs/decisions/45). closed: the owner does not let members bring agents.
+ */
+export function agentLimit(project: Project): 'read' | 'private' | 'closed' | null {
+  if (project.role !== 'owner' && project.memberAgents === false) return 'closed'
+  const { agentAccess: set } = project
+  const both = [set?.mine, set?.owner]
+  return both.includes('private') ? 'private' : both.includes('read') ? 'read' : null
+}
+
+type Reach = Pick<Output<'agents.list'>['agents'][number], 'projectScope' | 'projects'>
+
+/** What a person chose for one agent in a project, before what holds for all of theirs. */
+export function chosenFor(agent: Reach, project: Project): AgentAccess {
+  const set = agent.projects.find((p) => p.projectId === project.id)
+  return set?.access ?? (agent.projectScope === 'all' ? 'write' : 'private')
+}
+
+/** Whether this one agent gets into the project, by everything that is set. */
+export function usableBy(agent: Reach, project: Project): boolean {
+  const limit = agentLimit(project)
+  return chosenFor(agent, project) !== 'private' && limit !== 'private' && limit !== 'closed'
 }
 
 /** Viewers see the content only, not its history: changes and restore points (spec §11). */

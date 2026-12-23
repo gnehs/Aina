@@ -65,7 +65,7 @@ describe('who may use the terminal', () => {
   })
 
   test('losing develop, the project or the token stops what the agent runs', async () => {
-    for (const take of ['read', 'private', 'owner', 'role', 'project', 'agent'] as const) {
+    for (const take of ['read', 'private', 'owner', 'role', 'project', 'agent', 'this agent', 'listed'] as const) {
       const { w, run, program, project, ann, bob, agent } = await desk()
       const { id } = valueIn(await run('sleep 60'))
       await someSweeps()
@@ -74,6 +74,8 @@ describe('who may use the terminal', () => {
         w.ok(who.session, 'members.set_agent_access', { projectId: project, access: to })
       if (take === 'read' || take === 'private') await access(bob, take)
       else if (take === 'owner') await access(ann, 'private')
+      else if (take === 'this agent') w.letAgent(agent, project, 'private')
+      else if (take === 'listed') w.aina.aina.setAgentScope(agent.id, 'listed')
       else if (take === 'role') w.grant(bob, project, 'use', ann)
       else if (take === 'project') await w.ok(bob.session, 'members.leave', { projectId: project })
       else await w.ok(bob.session, 'agents.revoke', { agentId: agent.id })

@@ -205,7 +205,7 @@ try {
       name: 'Rakazo',
     })
     const { id: projectId } = await call<{ id: string }>(page, 'projects.create', { name: '讀書會' })
-    const issue = { agentId, name: null, projects: 'all', expiresAt: null }
+    const issue = { agentId, name: null, expiresAt: null }
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
     const mcp = await connect(`${BASE}/mcp`, token)
     const input = { projectId, name: 'logo.png', reason: '上傳頭貼' }

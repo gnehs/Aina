@@ -121,3 +121,26 @@ test('the list of members names the agents that get in, and tells nobody else th
   ])
   w.close()
 })
+
+test('one agent kept out by its own person is named to that person only', async () => {
+  const { w, ann, ming, project, bring } = await world()
+  await bring(true)
+  const secret = w.agent(ming, '小明的秘書')
+  type Listed = { agents: { name: string; access: string | null }[] }
+  const mingsAsSeenBy = async (who: TestUser) => {
+    const r = await w.ok<{ members: Listed[] }>(who.session, 'members.list', { projectId: project })
+    return r.members[0]?.agents.map((a) => [a.name, a.access])
+  }
+  const other = ['小明的助理', 'write']
+  await w.ok(ming.session, 'agents.set_project_access', { agentId: secret.id, projectId: project, access: 'private' })
+  expect(await mingsAsSeenBy(ann)).toEqual([other])
+  expect(await mingsAsSeenBy(ming)).toEqual([other, ['小明的秘書', null]])
+  const answer = JSON.stringify(await w.ok(ann.session, 'members.list', { projectId: project }))
+  expect([answer.includes('小明的秘書'), answer.includes(secret.id)]).toEqual([false, false])
+  // Kept to some projects, and this one is not among them.
+  await w.ok(ming.session, 'agents.set_scope', { agentId: secret.id, scope: 'listed' })
+  expect(await mingsAsSeenBy(ann)).toEqual([other])
+  await w.ok(ming.session, 'agents.set_project_access', { agentId: secret.id, projectId: project, access: 'read' })
+  expect(await mingsAsSeenBy(ann)).toEqual([other, ['小明的秘書', 'read']])
+  w.close()
+})

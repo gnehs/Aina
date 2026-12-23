@@ -85,16 +85,12 @@ export async function openAgent(page: Page, name: string) {
   if ((await title.getAttribute('aria-expanded')) !== 'true') await title.click()
 }
 
-/** Issues a token in its dialog: all projects, or only `project`. What was issued is then in the agent's row. */
-export async function issueToken(page: Page, agent: string, token: { name: string; project?: string; days?: number }) {
+/** Issues a token in its dialog. What was issued is then in the agent's row. */
+export async function issueToken(page: Page, agent: string, token: { name: string; days?: number }) {
   await openAgent(page, agent)
   await agentRow(page, agent).getByRole('button', { name: '發 token', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: `發 token 給「${agent}」` })
   await dialog.getByLabel('token 名稱（選填）').fill(token.name)
-  if (token.project) {
-    await dialog.getByRole('radio', { name: '只限勾選的專案' }).check()
-    await dialog.getByRole('checkbox', { name: token.project }).check()
-  }
   if (token.days) await dialog.getByLabel('到期').selectOption(String(token.days))
   await dialog.getByRole('button', { name: '發 token', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })

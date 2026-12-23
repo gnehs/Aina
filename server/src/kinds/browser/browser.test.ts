@@ -457,6 +457,16 @@ describe('pause and take over', () => {
       ['its browser', (d) => d.allow(false), 'not_found'],
       ['changing the project', access('read'), 'forbidden'],
       ['the project', access('private'), 'not_found'],
+      [
+        'the project, for this agent alone',
+        (d) =>
+          d.w.ok(d.ann.session, 'agents.set_project_access', {
+            agentId: d.agent.id,
+            projectId: d.project,
+            access: 'private',
+          }),
+        'not_found',
+      ],
     ]
     for (const [what, take, code] of ways) {
       const d = await desk()

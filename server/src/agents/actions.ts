@@ -3,6 +3,7 @@
  * mint tokens, widen what it may do, or see another agent. Someone else's agent or token is not_found.
  */
 import { defineAction } from '../actions/define'
+import { agentAccesses, agentScopes } from '../core/access'
 import { idPrefix } from '../core/ids'
 import {
   AgentIdSchema,
@@ -63,6 +64,30 @@ export const updateAgent = defineAction({
   run: (ctx, input) => ctx.services.agents.update(ctx.session, input),
 })
 
+export const setAgentScope = defineAction({
+  name: 'agents.set_scope',
+  summary: text.actions.setAgentScope,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ agentId: AgentIdSchema, scope: z.enum(agentScopes) }),
+  example: { agentId: exampleAgent, scope: 'listed' },
+  run: (ctx, input) => ctx.services.agents.setScope(ctx.session, input),
+})
+
+export const setAgentProjectAccess = defineAction({
+  name: 'agents.set_project_access',
+  summary: text.actions.setAgentProjectAccess,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ agentId: AgentIdSchema, projectId: ProjectIdSchema, access: z.enum(agentAccesses) }),
+  example: { agentId: exampleAgent, projectId: exampleProject, access: 'read' },
+  run: (ctx, input) => ctx.services.agents.setProjectAccess(ctx.session, input),
+})
+
 export const revokeAgent = defineAction({
   name: 'agents.revoke',
   summary: text.actions.revokeAgent,
@@ -121,12 +146,10 @@ export const issueToken = defineAction({
   input: z.object({
     agentId: AgentIdSchema,
     name: TitleSchema.pipe(z.string().max(64)).nullable(),
-    /** 'all', or the only projects this token may reach. */
-    projects: z.union([z.literal('all'), z.array(ProjectIdSchema).min(1).max(100)]),
     /** ISO 8601, or null for a token that does not expire. */
     expiresAt: z.string().max(40).nullable(),
   }),
-  example: { agentId: exampleAgent, name: '筆電上的 Claude', projects: [exampleProject], expiresAt: null },
+  example: { agentId: exampleAgent, name: '筆電上的 Claude', expiresAt: null },
   run: (ctx, input) => ctx.services.agents.issueToken(ctx.session, input),
 })
 
@@ -163,12 +186,19 @@ export const approveConnection = defineAction({
   mutates: true,
   input: z.object({
     code: ConnectCodeSchema,
-    /** One of my agents, which keeps its name and what it may do, or a new one. */
-    agent: z.union([z.object({ agentId: AgentIdSchema }), z.object({ name: AgentNameSchema })]),
+    /** One of my agents, which keeps its name and what it may do, or a new one and what it is for. */
+    agent: z.union([
+      z.strictObject({ agentId: AgentIdSchema }),
+      z.strictObject({
+        name: AgentNameSchema,
+        /** 'all', or the only projects it is for, each of which I can see. */
+        projects: z.union([z.literal('all'), z.array(ProjectIdSchema).max(1000)]),
+      }),
+    ]),
     /** ISO 8601, or null for a token that does not expire. */
     expiresAt: z.string().max(40).nullable(),
   }),
-  example: { code: 'WDJB-MJHT', agent: { name: '絲揪' }, expiresAt: null },
+  example: { code: 'WDJB-MJHT', agent: { name: '絲揪', projects: 'all' }, expiresAt: null },
   run: (ctx, input) => ctx.services.agents.connections.approve(ctx.session, input),
 })
 

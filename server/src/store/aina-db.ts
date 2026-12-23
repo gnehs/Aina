@@ -1,4 +1,4 @@
-import type { AgentAccess, GrantRole, ProjectFacts } from '../core/access'
+import type { AgentAccess, AgentScope, GrantRole, ProjectFacts } from '../core/access'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
@@ -115,6 +115,9 @@ export type AgentFacts = {
   readonly canCreateProjects: boolean
   /** Whether it may use its person's browser, in the projects it may change. */
   readonly canBrowse: boolean
+  readonly projectScope: AgentScope
+  /** Whether it was ever kept to some projects, so that there is a list to go back to. */
+  readonly hasProjectList: boolean
   readonly revoked: boolean
   readonly createdAt: string
 }
@@ -125,12 +128,28 @@ type AgentRow = {
   system: string | null
   can_create_projects: number
   can_browse: number
+  project_scope: AgentScope
+  has_project_list: number
   revoked_at: string | null
   created_at: string
 }
-const agentCols = ['id', 'owner_id', 'name', 'system', 'can_create_projects', 'can_browse', 'revoked_at', 'created_at']
+const agentCols = [
+  'id',
+  'owner_id',
+  'name',
+  'system',
+  'can_create_projects',
+  'can_browse',
+  'project_scope',
+  'has_project_list',
+  'revoked_at',
+  'created_at',
+]
   .map((c) => `agents.${c}`)
   .join(', ')
+/** Kept to some projects, only what was chosen for those on its list counts. */
+const choicesOf = `SELECT project_id AS projectId, access FROM agent_projects JOIN agents ON agents.id = agent_id
+  WHERE agent_id = ? AND (project_scope = 'all' OR listed = 1)`
 const toAgent = (r: AgentRow): AgentFacts => ({
   id: r.id as AgentId,
   owner: r.owner_id as UserId,
@@ -138,6 +157,8 @@ const toAgent = (r: AgentRow): AgentFacts => ({
   system: r.system,
   canCreateProjects: r.can_create_projects === 1,
   canBrowse: r.can_browse === 1,
+  projectScope: r.project_scope,
+  hasProjectList: r.has_project_list === 1,
   revoked: r.revoked_at !== null,
   createdAt: r.created_at,
 })
@@ -1037,6 +1058,51 @@ export function createAinaDb(db: Db) {
       )
     },
 
+    setAgentScope(agent: AgentId, scope: AgentScope): void {
+      const listed = scope === 'listed' ? 1 : 0
+      db.run('UPDATE agents SET project_scope = ?, has_project_list = max(has_project_list, ?) WHERE id = ?', [
+        scope,
+        listed,
+        agent,
+      ])
+    },
+
+    /** Puts the projects on the agent's list. What was chosen for one of them stays. */
+    listProjects(agent: AgentId, projects: readonly ProjectId[]): void {
+      for (const project of projects) {
+        db.run(
+          `INSERT INTO agent_projects (agent_id, project_id, access, listed, at) VALUES (?, ?, 'write', 1, ?)
+           ON CONFLICT (agent_id, project_id) DO UPDATE SET listed = 1`,
+          [agent, project, now()],
+        )
+      }
+    },
+
+    /** What its person chose for this agent in this project, as far as it counts in its scope; null when nothing. */
+    agentProject(agent: AgentId, project: ProjectId): AgentAccess | null {
+      const r = db.get<{ access: AgentAccess }>(`${choicesOf} AND project_id = ?`, [agent, project])
+      return r?.access ?? null
+    },
+
+    agentProjects(agent: AgentId): { projectId: ProjectId; access: AgentAccess }[] {
+      return db.all<{ projectId: ProjectId; access: AgentAccess }>(`${choicesOf} ORDER BY project_id`, [agent])
+    },
+
+    /**
+     * The latest choice counts in both scopes. Which projects are on the list changes only while the agent is
+     * kept to it: one put there by choosing more than 'private', and taken off by choosing that.
+     */
+    setAgentProject(agent: AgentId, project: ProjectId, access: AgentAccess): void {
+      db.run(
+        `INSERT INTO agent_projects (agent_id, project_id, access, listed, at)
+         SELECT id, ?, ?, project_scope = 'listed' AND ? <> 'private', ? FROM agents WHERE id = ?
+         ON CONFLICT (agent_id, project_id) DO UPDATE SET access = excluded.access, at = excluded.at,
+           listed = CASE (SELECT project_scope FROM agents WHERE id = agent_id)
+                      WHEN 'listed' THEN excluded.listed ELSE listed END`,
+        [project, access, access, now(), agent],
+      )
+    },
+
     /** Candidates only: decide() still runs on each. Owned plus joined, oldest first. */
     projectIdsFor(user: UserId): ProjectId[] {
       return db
@@ -1066,6 +1132,14 @@ export function createAinaDb(db: Db) {
           ],
         )
         queueEvent(p.id, event)
+        // An agent kept to some projects has the ones it makes itself (docs/decisions/45).
+        if (p.createdByAgent !== null) {
+          db.run(
+            `INSERT INTO agent_projects (agent_id, project_id, access, listed, at)
+             SELECT id, ?, 'write', 1, ? FROM agents WHERE id = ? AND project_scope = 'listed'`,
+            [p.id, now(), p.createdByAgent],
+          )
+        }
       })
     },
 
@@ -1318,6 +1392,7 @@ export function createAinaDb(db: Db) {
         const at = now()
         db.run('UPDATE agents SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [at, id])
         db.run('UPDATE tokens SET revoked_at = ? WHERE agent_id = ? AND revoked_at IS NULL', [at, id])
+        db.run('DELETE FROM agent_projects WHERE agent_id = ?', [id])
         avatars.remove({ agent: id })
         personas.removeAllOf(id)
       })

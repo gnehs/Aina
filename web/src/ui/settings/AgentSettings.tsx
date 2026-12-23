@@ -2,7 +2,6 @@ import {
   AinaIcon,
   Badge,
   Button,
-  Checkbox,
   Dialog,
   DialogClose,
   Field,
@@ -20,6 +19,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
+import { type AgentAccess, agentAccesses, agentLimit, chosenFor, type Project, usableBy } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -258,6 +258,7 @@ function AgentSection({
               <p className="aina-meta" id={`${id}-meta`}>
                 {agent.system && agent.system !== agent.name ? `${agent.system} · ` : null}
                 {used ? text.agents.tokenUsed(relativeTime(used), null) : text.agents.neverConnected}
+                {agent.projectScope === 'listed' ? ` · ${text.agents.onlySome}` : null}
                 {agent.personas.length ? ` · ${text.agents.personas.count(agent.personas.length)}` : null}
               </p>
             </div>
@@ -290,6 +291,7 @@ function AgentSection({
       </div>
       <Personas agent={agent} busy={busy} run={run} />
       <div className="agent-more-of" id={`${id}-more-of`} hidden={!open && !issued}>
+        <Reach agent={agent} reload={reload} />
         <SwitchRow
           title={text.agents.canBrowse}
           hint={text.agents.canBrowseHint}
@@ -405,8 +407,102 @@ function Personas({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run 
   )
 }
 
-function tokenScope(t: Token): string {
-  if (t.projects === 'all') return text.agents.tokenAll
+/**
+ * Which projects this agent is for, and what it may do in each (docs/decisions/45). Shown as chosen from
+ * the press on; the listing follows once the server has it.
+ */
+function Reach({ agent, reload }: { agent: Agent; reload: () => Promise<void> }) {
+  const projects = useWorkspace((s) => s.projects)
+  const [asked, setAsked] = useState<{ scope?: Agent['projectScope']; access: ReadonlyMap<string, AgentAccess> }>({
+    access: new Map(),
+  })
+  const [open, setOpen] = useState(false)
+  /** What became of the list by the last change of scope made here. */
+  const [became, setBecame] = useState<string | null>(null)
+  const scope = asked.scope ?? agent.projectScope
+
+  const send = async (work: () => Promise<unknown>, done?: string) => {
+    try {
+      await work()
+      if (done) notify(done, { type: 'success' })
+      await reload()
+    } catch (error) {
+      reportFailure(error)
+    }
+    setAsked({ access: new Map() })
+  }
+  const setScope = (next: Agent['projectScope']) => {
+    setAsked((a) => ({ ...a, scope: next }))
+    setBecame(agent.hasProjectList ? text.agentReach.listRestored : text.agentReach.listStarted)
+    if (next === 'listed') setOpen(true)
+    void send(() => api.call('agents.set_scope', { agentId: agent.id, scope: next }), text.agents.updated)
+  }
+  const setAccess = (p: Project, access: AgentAccess) => {
+    setAsked((a) => ({ ...a, access: new Map(a.access).set(p.id, access) }))
+    setBecame(null)
+    void send(
+      () => api.call('agents.set_project_access', { agentId: agent.id, projectId: p.id, access }),
+      text.agentReach.saved(p.name),
+    )
+  }
+
+  return (
+    <div className="agent-reach">
+      <RadioGroup
+        label={text.agentReach.label}
+        value={scope}
+        onChange={setScope}
+        options={[
+          { value: 'all', label: text.agentReach.all },
+          { value: 'listed', label: text.agentReach.listed },
+        ]}
+      />
+      {scope === 'listed' ? (
+        <p className="aina-hint">
+          {became}
+          {text.agentReach.listedHint}
+        </p>
+      ) : null}
+      <Fold
+        title={text.agentReach.projects}
+        count={text.agentReach.usable(projects.filter((p) => usableBy(agent, p)).length)}
+        open={open}
+        onToggle={setOpen}
+      >
+        <p className="aina-hint">{text.agentReach.hint}</p>
+        <ul className="agent-reach-list" aria-label={`${agent.name}：${text.agentReach.projects}`}>
+          {projects.map((p) => {
+            const limit = agentLimit(p)
+            return (
+              <li key={p.id}>
+                <span>
+                  <bdi>{p.name}</bdi>
+                  {limit ? <span className="aina-hint">{text.agentReach.limit[limit]}</span> : null}
+                </span>
+                <select
+                  className="aina-input aina-select"
+                  aria-label={text.agentReach.of(p.name)}
+                  value={asked.access.get(p.id) ?? chosenFor(agent, p)}
+                  onChange={(e) => setAccess(p, e.currentTarget.value as AgentAccess)}
+                >
+                  {agentAccesses.map((a) => (
+                    <option key={a} value={a}>
+                      {text.agentAccess[a]}
+                    </option>
+                  ))}
+                </select>
+              </li>
+            )
+          })}
+        </ul>
+      </Fold>
+    </div>
+  )
+}
+
+/** Only tokens made before an agent had its own setting are for some projects. */
+function tokenScope(t: Token): string | null {
+  if (t.projects === 'all') return null
   return text.agents.tokenOnly(t.projects.map((p) => `「${p.name ?? text.agents.tokenUnknownProject}」`).join('、'))
 }
 
@@ -446,7 +542,7 @@ function Tokens({
                 }
                 meta={
                   <>
-                    {tokenScope(t)} ·{' '}
+                    {tokenScope(t) ? `${tokenScope(t)} · ` : null}
                     {t.expiresAt ? text.agents.tokenExpires(absoluteTime(t.expiresAt)) : text.agents.tokenNoExpiry}
                     <br />
                     {t.lastUsedAt
@@ -499,38 +595,17 @@ function IssueToken({
   run: Run
   onIssued: (issued: Output<'agents.issue_token'>) => void
 }) {
-  const id = useId()
-  const projects = useWorkspace((s) => s.projects)
-  const [scope, setScope] = useState<'all' | 'some'>('all')
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
-  const [problem, setProblem] = useState<string | null>(null)
-  const list = useRef<HTMLFieldSetElement>(null)
-
   const issue = (form: FormData) => {
     const days = Number(form.get('expiry') ?? 0)
-    const only = scope === 'all' ? ('all' as const) : projects.filter((p) => picked.has(p.id)).map((p) => p.id)
-    if (only !== 'all' && only.length === 0) {
-      setProblem(text.agents.scopePick)
-      list.current?.querySelector('input')?.focus()
-      return
-    }
     return run(async () => {
       const issued = await api.call('agents.issue_token', {
         agentId: agent.id,
         name: String(form.get('name') ?? '').trim() || null,
-        projects: only,
         expiresAt: days ? new Date(Date.now() + days * 86_400_000).toISOString() : null,
       })
       onIssued(issued)
       return null
     })
-  }
-  const pick = (projectId: string, on: boolean) => {
-    const next = new Set(picked)
-    if (on) next.add(projectId)
-    else next.delete(projectId)
-    setProblem(null)
-    setPicked(next)
   }
 
   return (
@@ -538,34 +613,6 @@ function IssueToken({
       <Field label={text.agents.tokenName}>
         <Input name="name" maxLength={64} autoComplete="off" placeholder={text.agents.tokenNamePlaceholder} />
       </Field>
-      <RadioGroup
-        label={text.agents.scope}
-        value={scope}
-        onChange={setScope}
-        options={[
-          { value: 'all', label: text.agents.scopeAll },
-          { value: 'some', label: text.agents.scopeSome },
-        ]}
-      />
-      {scope === 'some' ? (
-        <fieldset
-          ref={list}
-          className="token-projects"
-          aria-label={text.agents.scopeSome}
-          aria-describedby={problem ? `${id}-problem` : undefined}
-        >
-          {projects.map((p) => (
-            <Checkbox key={p.id} checked={picked.has(p.id)} onChange={(e) => pick(p.id, e.currentTarget.checked)}>
-              {p.name}
-            </Checkbox>
-          ))}
-          {problem ? (
-            <p className="aina-error" id={`${id}-problem`}>
-              {problem}
-            </p>
-          ) : null}
-        </fieldset>
-      ) : null}
       <Field label={text.agents.expiry}>
         <Select name="expiry" defaultValue="90">
           {expiryChoices.map((d) => (

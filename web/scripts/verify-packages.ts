@@ -238,7 +238,7 @@ try {
     const made = { projectId, basis, parentId: null, kind: 'app', title: '京都三天' }
     node = (await call<{ id: string }>(page, 'tree.create_node', made)).id
     const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
-    const asked = { agentId: agent.id, name: null, projects: [projectId], expiresAt: null }
+    const asked = { agentId: agent.id, name: null, expiresAt: null }
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', asked)
     mcp = await connect(issued.mcpUrl, issued.token)
     const { repo } = await refresh()

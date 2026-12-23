@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { AgentAccess } from '../core/access'
 import { bytesOf, filesClient, hangingAfter } from '../testing/files'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
@@ -378,34 +379,39 @@ test('links stop working the moment their maker loses access, and when they expi
   w.close()
 })
 
-test('a download on its way breaks off when the project is made private, and goes on when it is only read-only', async () => {
-  const { w, ann, projectId, files } = await setup()
-  const f = await files.upload('大.bin', 'x'.repeat(12 * 1024 * 1024))
-  const agent = w.agent(ann, 'Rakazo')
-  const session = w.agentSession(agent)
-  const { url } = await w.ok<Link>(session, 'files.download_url', { projectId, fileId: f.id })
-  for (const access of ['read', 'private'] as const) {
-    const [whole, part] = [await files.curl(url), await files.curl(url, { headers: { range: 'bytes=1-' } })]
-    expect([whole.status, part.status]).toEqual([200, 206])
-    for (const res of [whole, part]) {
-      w.letAgents(ann, projectId, 'write')
-      const reader = res.body?.getReader()
-      expect((await reader?.read())?.value?.length).toBeGreaterThan(0)
-      w.letAgents(ann, projectId, access)
-      await Bun.sleep(250)
-      const rest = async () => {
-        while (!(await reader?.read())?.done);
-        return 'all of it'
+test.each(['for all agents', 'for this agent alone'] as const)(
+  'a download on its way breaks off when the project is made private %s, and goes on when it is only read-only',
+  async (whom) => {
+    const { w, ann, projectId, files } = await setup()
+    const f = await files.upload('大.bin', 'x'.repeat(12 * 1024 * 1024))
+    const agent = w.agent(ann, 'Rakazo')
+    const session = w.agentSession(agent)
+    const set = (access: AgentAccess) =>
+      whom === 'for all agents' ? w.letAgents(ann, projectId, access) : w.letAgent(agent, projectId, access)
+    const { url } = await w.ok<Link>(session, 'files.download_url', { projectId, fileId: f.id })
+    for (const access of ['read', 'private'] as const) {
+      const [whole, part] = [await files.curl(url), await files.curl(url, { headers: { range: 'bytes=1-' } })]
+      expect([whole.status, part.status]).toEqual([200, 206])
+      for (const res of [whole, part]) {
+        set('write')
+        const reader = res.body?.getReader()
+        expect((await reader?.read())?.value?.length).toBeGreaterThan(0)
+        set(access)
+        await Bun.sleep(250)
+        const rest = async () => {
+          while (!(await reader?.read())?.done);
+          return 'all of it'
+        }
+        expect([access, await rest().catch(() => 'broken off')]).toEqual([
+          access,
+          access === 'read' ? 'all of it' : 'broken off',
+        ])
       }
-      expect([access, await rest().catch(() => 'broken off')]).toEqual([
-        access,
-        access === 'read' ? 'all of it' : 'broken off',
-      ])
+      set('write')
     }
-    w.letAgents(ann, projectId, 'write')
-  }
-  w.close()
-})
+    w.close()
+  },
+)
 
 test('fifteen minutes are for starting: a link in use lasts as long as bytes keep coming, and works once', async () => {
   let now = new Date()
