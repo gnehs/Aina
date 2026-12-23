@@ -133,6 +133,12 @@ const pages: Readonly<Record<string, Make>> = {
       '一直動',
       `<div id="b" style="width:80px;height:80px;background:#06c;position:absolute"></div><script>let n=0;setInterval(()=>{b.style.left=(n++%600)+'px'},16)</script>`,
     ),
+  /** Busy for half a second, then plain and still. */
+  '/stops': () =>
+    page(
+      '停下來',
+      `<div id="b" style="will-change:transform"></div><script>b.innerHTML=Array.from({length:200},(_,i)=>'<p style="background:hsl('+i*37%360+' 60% 80%)">'+'捲動的文字 '.repeat(20)+i+'</p>').join('');document.body.style.overflow='hidden';let y=0,on=true;(function f(){if(!on)return;y=(y+4)%4000;b.style.transform='translateY(-'+y+'px)';requestAnimationFrame(f)})();setTimeout(()=>{on=false;document.body.innerHTML='<div style="position:fixed;inset:0;background:#0a4"></div>'},600)</script>`,
+    ),
   '/slow-click': () =>
     page(
       '慢慢來',

@@ -27,6 +27,9 @@ export function createCast(send: Send, firstMs = 400) {
       everyNthFrame: 1,
       maxWidth: picture.width,
       maxHeight: picture.height,
+      // Or Chromium drops what it draws while three are on their way, the last one too: a page that stops then
+      // shows as it was before.
+      sendLastFrame: true,
     }).catch(() => undefined)
     if (mine !== turn) return
     waiting = setTimeout(() => void start(picture, Math.min(againMs * 2, 5_000)), againMs)
