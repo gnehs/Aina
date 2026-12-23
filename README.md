@@ -124,6 +124,8 @@ AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d
 
 AI 夥伴寫的 APP 就在 `AINA_ORIGIN` 底下的 `/app/<名稱>/`，不用另外設定網域、DNS 或憑證。反向代理要把 `/app/` 原樣轉送，也不要改掉 `Content-Security-Policy` 和 `Connection-Allowlist` 這兩個回應標頭：APP 靠它們和你的登入隔開。
 
+反向代理也要能轉送 WebSocket。Aina 的終端機和瀏覽器即時畫面、APP 開發中的即時更新都用它。Caddy 和 Traefik 預設就可以，nginx 要加 `proxy_http_version 1.1;`、`proxy_set_header Upgrade $http_upgrade;` 和 `proxy_set_header Connection "upgrade";`。沒有轉送時，開發中的 APP 打得開，但存檔後要自己重新整理。
+
 請用新版的瀏覽器：Chrome、Edge、Firefox，或 Safari 16.4 以上。
 
 以前設過 `AINA_APP_ORIGIN` 的話可以拿掉，現在沒有作用。舊的子網域網址不能用了，APP 不用重做，第一次打開會慢幾秒。

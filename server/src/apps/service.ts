@@ -598,8 +598,7 @@ export function createApps(deps: AppDeps) {
    * What stands at an app's address, for as long as one request: the handle in it says who may see it now.
    * null for everything they may not open, whatever the reason.
    */
-  function standing(h: Handle | LinkHandle, nodeId: NodeId, number: number | null) {
-    const view = h.view()
+  function standing(h: Handle | LinkHandle, nodeId: NodeId, number: number | null, view = h.view()) {
     const node = view.findNode(nodeId)
     const app = node && view.get(appsTable, { node_id: nodeId })
     if (!node || !app) return null
@@ -644,10 +643,12 @@ export function createApps(deps: AppDeps) {
     const live = at.kind === 'live'
     const h = gate.open(session, host.projectId, { mode: 'read', role: live ? 'view' : 'develop' })
     if (!h.ok || (live && !memberOpens(aina.apps.access(host.nodeId), h.value.role))) return null
-    if (at.kind === 'dev' && !hasTerminal(h.value.view())) return null
+    // Once for all of it: it goes through every node, and a page in development asks for hundreds of files.
+    const view = h.value.view()
+    if (at.kind === 'dev' && !hasTerminal(view)) return null
     const newest = at.kind === 'dev' ? builds.ready(storeOf(h.value), host.nodeId)[0] : null
     if (newest === undefined) return null
-    const app = standing(h.value, host.nodeId, at.kind === 'preview' ? at.number : (newest?.number ?? null))
+    const app = standing(h.value, host.nodeId, at.kind === 'preview' ? at.number : (newest?.number ?? null), view)
     const runs = appsRun(h.value.project.lifecycle)
     return app && { runs, app: { ...app, scope: scopeOf(host.projectId, app.build.manifest, !live) } }
   }

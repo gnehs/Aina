@@ -5,12 +5,14 @@
  */
 import { lstatSync, mkdirSync, statfsSync } from 'node:fs'
 import { join } from 'node:path'
+import { devLimits } from '../core/dev-limits'
+import { createRoom } from '../core/flow'
 import type { Refusal } from '../core/reach'
 import type { Lookup } from '../programs/dial'
 import { createReach, insideName, type OwnName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
 import { type CheckedOut, checkedOut, checkoutScript } from './checkout'
-import { createDevClient, type DevClient } from './dev'
+import { createDevClient, type DevClient, type DevLimits } from './dev'
 import { type Door, gitSettings, openDoor } from './door'
 import { answerBytes, type FileAnswer, type FileJob, readAnswer } from './files'
 import { createOutput, type Output } from './output'
@@ -51,6 +53,8 @@ export type HostConfig = Lookup & {
   /** How long the file helper may take for its answer, or for one piece. */
   readonly fileJobMs: number
   readonly mayOpen?: (address: string) => boolean
+  /** Other than what servers in development are held to. */
+  readonly dev?: Partial<DevLimits>
 }
 
 type Command = {
@@ -231,6 +235,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     p.door = door
     return { socket, close: door.close }
   }
+  const devRules: DevLimits = { ...devLimits, ...config.dev }
+  const devRoom = createRoom(devRules.room)
   /** Looking at an app starts nothing: where nothing runs there is no server. */
   async function devOf(project: string): Promise<DevClient> {
     const p = projects.get(project)
@@ -238,6 +244,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     if (!p || !place || p.closing) throw new TerminalFailure('no_server')
     p.dev ??= createDevClient({
       ...place.dev,
+      ...{ project, limits: devRules, room: devRoom, behind: server.behind },
       onSaid: (socket, data) => emit('dev_said', { project, socket, data }),
       onGone: (socket) => emit('dev_gone', { project, socket }),
     })
@@ -876,8 +883,12 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       if (last) e.end()
       return {}
     },
-    async dev_get({ project, path, accept }) {
-      return (await devOf(project)).get(path, accept)
+    async dev_get({ project, id, path, accept }) {
+      return (await devOf(project)).get(id, path, accept)
+    },
+    dev_drop({ project, id }) {
+      projects.get(project)?.dev?.drop(id)
+      return {}
     },
     async dev_open({ project, socket, path, protocol }) {
       await (await devOf(project)).open(socket, path, protocol)

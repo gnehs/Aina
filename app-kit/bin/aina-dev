@@ -100,5 +100,12 @@ await import('/src/main.tsx')
     },
   ],
 })
-await server.listen()
+await server.listen().catch((e) => {
+  console.error(
+    /already in use/.test(String(e))
+      ? '這個專案已經有另一個 APP 正在開發。一次只能開發一個：先停掉那個 aina-dev，再執行一次。'
+      : `開發伺服器沒有啟動：${e instanceof Error ? e.message : e}`,
+  )
+  process.exit(1)
+})
 console.log(`開發伺服器在執行：${name}。在 Aina 打開 /app/${name}/dev/`)

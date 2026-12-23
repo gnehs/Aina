@@ -79,6 +79,8 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
         opts.log(`${e.event}: ${why instanceof Error ? why.message : String(why)}`)
       }
     },
+    /** Bytes that aina has not taken yet. */
+    behind: () => client?.writableLength ?? 0,
     whenDisconnected(then: () => void) {
       onDisconnect = then
     },

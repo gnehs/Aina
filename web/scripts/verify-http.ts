@@ -462,6 +462,37 @@ try {
       await phone.context.close()
     })
 
+  if (!terminal.problem)
+    await step(page, '開發中的 APP：先打開畫面等著，啟動後自己出現，存檔馬上更新', async () => {
+      const node = idOf(await create('app', '搬家清單'))
+      const client = await connect(`${LOCAL}/mcp`, token)
+      const use = async <T>(name: string, args: Record<string, unknown>) =>
+        must(await tool<T>(client, name, { projectId, ...args }))
+      const { folder, devUrl } = await use<{ folder: string; devUrl: string }>('get_app', { nodeId: node })
+      const write = (path: string, content: string) =>
+        use('write_file', { path: `app/${folder}/src/${path}`, content, reason: '寫 APP' })
+      const tab = await ann.context.newPage()
+      await tab.goto(devUrl.replace(LOCAL, BASE))
+      await tab.getByText(`cd ~/app/${folder} && aina-dev`).waitFor()
+      assert(tab.frames().length === 1, 'the page is in a frame, so this shows nothing about plain HTTP')
+      // A command brings ~/app up to date first, which it is not once something in it was changed.
+      await use('run_command', { command: `ls ~/app/${folder}`, reason: '看程式' })
+      await write('words.ts', `export const words = '三個箱子'\n`)
+      await write(
+        'main.tsx',
+        `import { createRoot } from 'react-dom/client'\nimport { List } from './List'\ncreateRoot(document.getElementById('root')!).render(<List />)\n`,
+      )
+      await write('List.tsx', `import { words } from './words'\nexport const List = () => <h1>{words}</h1>\n`)
+      const dev = `cd ~/app/${folder} && aina-dev`
+      await use('run_command', { command: dev, waitSeconds: 0, timeout: 600, reason: '邊改邊看' })
+      await tab.getByRole('heading', { name: '三個箱子' }).waitFor({ timeout: 30_000 })
+      await write('words.ts', `export const words = '四個箱子'\n`)
+      await tab.getByRole('heading', { name: '四個箱子' }).waitFor()
+      await shot(tab, 'app-dev')
+      await tab.close()
+      await client.close()
+    })
+
   const remote = await call<{ problem: string | null }>(page, 'admin.browser', {})
   if (remote.problem) measured.push(`browser: skipped, ${remote.problem}`)
   else

@@ -4,20 +4,13 @@
  */
 import { chmodSync, rmSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
+import { devLimits as limits } from '../core/dev-limits'
+import { createAllowance, type Room } from '../core/flow'
 import { join as joined } from './bridge'
 import { TerminalFailure } from './protocol'
 
-export const devLimits = {
-  /** Answers asked for at once. The rest waits its turn. */
-  atOnce: 24,
-  waiting: 500,
-  /** The largest one, and the largest message about an update. */
-  bodyBytes: 16 * 1024 * 1024,
-  messageBytes: 1024 * 1024,
-  sockets: 20,
-  /** A first answer waits until Vite has gone through the packages. */
-  answerMs: 30_000,
-} as const
+export type DevLimits = { readonly [name in keyof typeof limits]: Wide<(typeof limits)[name]> }
+type Wide<T> = T extends number ? number : { readonly [name in keyof T]: Wide<T[name]> }
 
 const maxSpares = 16
 const spareMs = 2_000
@@ -73,7 +66,10 @@ const listening = (server: ReturnType<typeof createServer>, socket: string) =>
     })
   })
 
-/** Makes `dial` an address of this program's own, so what speaks HTTP and WebSocket here can be Bun's. */
+/**
+ * Makes `dial` an address of this program's own, so what speaks HTTP and WebSocket here can be Bun's. That
+ * keeps a message until its end has come, however long it is, so how much may come is counted here.
+ */
 export async function answerAt(socket: string, dial: () => Promise<Socket | null>) {
   const open = new Set<Socket>()
   const server = createServer({ pauseOnConnect: true }, async (from) => {
@@ -86,6 +82,10 @@ export async function answerAt(socket: string, dial: () => Promise<Socket | null
       from.destroy()
       return
     }
+    const may = createAllowance({ size: limits.bodyBytes + limits.behindBytes, perMs: limits.said.perMs })
+    to.on('data', (piece) => {
+      if (!may(piece.length)) to.destroy()
+    })
     joined(from, to)
     from.resume()
     to.resume()
@@ -108,74 +108,134 @@ export type DevAnswer = {
 export function createDevClient(o: {
   readonly socket: string
   readonly port: number
+  readonly project: string
+  readonly limits: DevLimits
+  /** For the answers of every project. */
+  readonly room: Room
+  /** Bytes on their way to aina that it has not taken yet. */
+  readonly behind: () => number
   readonly onSaid: (id: string, data: string) => void
   readonly onGone: (id: string) => void
 }) {
+  const { limits } = o
   const sockets = new Map<string, WebSocket>()
-  const turns: (() => void)[] = []
-  let busy = 0
+  const mayAllSay = {
+    bytes: createAllowance({ size: limits.saidInAll.bytes, perMs: limits.saidInAll.perMs }),
+    messages: createAllowance({ size: limits.saidInAll.messages, perMs: limits.saidInAll.perMs }),
+  }
   const host = `127.0.0.1:${o.port}`
 
-  async function inTurn<T>(work: () => Promise<T>): Promise<T> {
-    if (busy >= devLimits.atOnce) {
-      if (turns.length >= devLimits.waiting) throw new TerminalFailure('busy')
-      await new Promise<void>((r) => turns.push(r))
-    }
+  /** Those asked for, by the name aina gave each. */
+  const asked = new Map<string, AbortController>()
+  const turns = new Set<() => void>()
+  let busy = 0
+  function next() {
+    const [go] = turns
+    if (!go || busy >= limits.atOnce) return
+    turns.delete(go)
     busy++
+    go()
+  }
+
+  async function inTurn<T>(quit: AbortSignal, work: () => Promise<T>): Promise<T> {
+    let counted = false
+    const stepAside = () => {
+      if (!counted) return
+      counted = false
+      busy--
+      next()
+    }
+    await new Promise<void>((go, no) => {
+      turns.add(go)
+      quit.addEventListener('abort', () => turns.delete(go) && no(quit.reason), { once: true })
+      next()
+    })
+    counted = true
+    const slow = setTimeout(stepAside, limits.asideMs)
     try {
+      quit.throwIfAborted()
       return await work()
     } finally {
-      busy--
-      turns.shift()?.()
+      clearTimeout(slow)
+      stepAside()
     }
   }
 
   async function read(res: Response): Promise<Buffer> {
     const pieces: Uint8Array[] = []
+    const held: (() => void)[] = []
     let size = 0
-    for await (const piece of res.body ?? []) {
-      size += piece.length
-      if (size > devLimits.bodyBytes) throw new TerminalFailure('too_large')
-      pieces.push(piece)
+    try {
+      for await (const piece of res.body ?? []) {
+        size += piece.length
+        if (size > limits.bodyBytes) throw new TerminalFailure('too_large')
+        const back = o.room.take(o.project, piece.length)
+        if (!back) throw new TerminalFailure('busy')
+        held.push(back)
+        pieces.push(piece)
+      }
+      return Buffer.concat(pieces)
+    } finally {
+      for (const back of held) back()
     }
-    return Buffer.concat(pieces)
   }
 
   return {
-    get: (path: string, accept: string) =>
-      inTurn(async (): Promise<{ value: DevAnswer; body: Buffer }> => {
-        try {
+    async get(id: string, path: string, accept: string): Promise<{ value: DevAnswer; body: Buffer }> {
+      if (asked.size >= limits.inAll || asked.has(id) || o.behind() > limits.room.each) {
+        throw new TerminalFailure('busy')
+      }
+      const quit = new AbortController()
+      asked.set(id, quit)
+      try {
+        return await inTurn(quit.signal, async () => {
           const res = await fetch(`http://${host}${path}`, {
             unix: o.socket,
             redirect: 'manual',
             headers: { accept, host, 'accept-encoding': 'identity', connection: 'close' },
-            signal: AbortSignal.timeout(devLimits.answerMs),
+            signal: AbortSignal.any([quit.signal, AbortSignal.timeout(limits.answerMs)]),
           })
           const type = res.headers.get('content-type') ?? ''
           const lasting = /\bimmutable\b/.test(res.headers.get('cache-control') ?? '')
           return { value: { status: res.status, type, lasting }, body: await read(res) }
-        } catch (e) {
-          if (e instanceof TerminalFailure) throw e
-          throw new TerminalFailure('no_server')
-        }
-      }),
+        })
+      } catch (e) {
+        if (e instanceof TerminalFailure) throw e
+        throw new TerminalFailure('no_server')
+      } finally {
+        asked.delete(id)
+      }
+    },
+    /** Nobody waits for it any more. */
+    drop: (id: string) => asked.get(id)?.abort(),
 
     /** Answers once the server has taken it. */
     open(id: string, path: string, protocol: string): Promise<void> {
-      if (sockets.size >= devLimits.sockets || sockets.has(id)) throw new TerminalFailure('busy')
+      if (sockets.size >= limits.sockets || sockets.has(id)) throw new TerminalFailure('busy')
       const ws = new WebSocket(`ws+unix://${o.socket}:${path}`, { protocols: [protocol], headers: { host } })
       sockets.set(id, ws)
+      const maySay = {
+        bytes: createAllowance({ size: limits.said.bytes, perMs: limits.said.perMs }),
+        messages: createAllowance({ size: limits.said.messages, perMs: limits.said.perMs }),
+      }
+      const heard = (size: number) =>
+        size <= limits.messageBytes &&
+        o.behind() <= limits.behindBytes &&
+        [maySay, mayAllSay].every((may) => may.messages(1) && may.bytes(size))
       return new Promise((resolve, reject) => {
         let taken = false
-        const timer = setTimeout(() => ws.close(), devLimits.answerMs)
+        let over = false
+        const timer = setTimeout(() => ws.close(), limits.answerMs)
         ws.onopen = () => {
           clearTimeout(timer)
           taken = true
           resolve()
         }
         ws.onmessage = ({ data }) => {
-          if (typeof data !== 'string' || data.length > devLimits.messageBytes) return ws.close()
-          o.onSaid(id, data)
+          if (over) return
+          if (typeof data === 'string' && heard(Buffer.byteLength(data))) return o.onSaid(id, data)
+          over = true
+          ws.terminate()
         }
         ws.onclose = () => {
           clearTimeout(timer)
@@ -187,10 +247,13 @@ export function createDevClient(o: {
     },
     send(id: string, data: string) {
       const ws = sockets.get(id)
-      if (ws?.readyState === WebSocket.OPEN) ws.send(data)
+      if (ws?.readyState !== WebSocket.OPEN) return
+      if (ws.bufferedAmount > limits.behindBytes) return ws.terminate()
+      ws.send(data)
     },
     close: (id: string) => sockets.get(id)?.close(),
     closeAll() {
+      for (const quit of asked.values()) quit.abort()
       for (const ws of sockets.values()) ws.terminate()
     },
   }
