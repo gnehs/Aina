@@ -45,6 +45,8 @@ export const outsideHost = (raw: string, own: readonly string[]): OutsideHost | 
 export type ServerCaller = {
   /** The version the page was made of. */
   readonly build: BuildId
+  /** Which login, or which tab of an agent's: what ends for one of them goes on for the others. */
+  readonly from: string
   /**
    * Their Session as it stands now, narrowed to what `resolve` finds for them. null: they may no longer.
    * Asked each time, so what was taken back is gone for the very next call.
@@ -52,6 +54,8 @@ export type ServerCaller = {
   enter<A extends { readonly nodeId: NodeId; readonly scope: AppScope }>(
     resolve: (session: Session) => A | null,
   ): { readonly session: Session; readonly app: A } | null
+  /** Whether the login, or the agent's token and tab, they came with is still good. */
+  stands(): boolean
 }
 
 /** The app itself. `title` names its folder in the file library; null when agents may not know it. */
@@ -69,6 +73,11 @@ export type AppScope = {
   readonly files: boolean
   /** A build nobody has published yet only reads: there is no copy of the data for it to try things on. */
   readonly preview: boolean
+  /**
+   * For what an app's server does in the middle of a request, which can take minutes: whether that request may
+   * still go on. gate/ asks with every open, so also once more after a write was prepared.
+   */
+  readonly stands?: () => boolean
 }
 
 export function scopeOf(project: ProjectId, page: AppPage, manifest: AppManifest, preview: boolean): AppScope {

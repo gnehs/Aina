@@ -26,8 +26,9 @@ const KEYS = { ann: 'verify-only-immich-key-of-ann-0001', bob: 'verify-only-immi
 const work = mkdtempSync(join(tmpdir(), 'aina-app-backend-docker-'))
 const script = createScript({
   name: 'app-backend-docker',
-  // Refused on purpose: no consent, no key, a preview that writes, nothing that runs programs.
-  expected: /Failed to load resource: the server responded with a status of (409|500|502|503)/,
+  // Refused on purpose: no consent, no key, a preview that writes, nothing that runs programs, a login page's
+  // question who this is, and the request of a login that ended.
+  expected: /Failed to load resource: the server responded with a status of (401|404|409|500|502|503)/,
   pictures: {},
 })
 
@@ -76,6 +77,7 @@ function App() {
       <button onClick={async () => say(await api('/api/echo'), (got) => '照抄 ' + JSON.stringify(got))}>照抄</button>
       <button onClick={() => void api('/api/hold')}>停一下</button>
       <button onClick={async () => say(await api('/api/note', { method: 'POST' }), () => '記好了')}>記一筆</button>
+      <button onClick={async () => say(await api('/api/churn', { method: 'POST' }), () => '寫完了')}>一直寫</button>
       <button onClick={async () => say(await api('/api/boom'), () => '')}>弄壞</button>
       <p id="said" role="status">{said}</p>
     </main>
@@ -112,7 +114,11 @@ export default {
         // The script knows by this that the request is under way.
         await ask('/api/started')
         await new Promise((done) => setTimeout(done, 4_000))
-        await env.database('${notes}').insert({ 名稱: '一筆' })
+        await Promise.allSettled([env.database('${notes}').insert({ 名稱: '一筆' }), ask('/api/late')])
+        return Response.json({})
+      }
+      if (pathname === '/api/churn') {
+        for (let i = 0; i < 200; i++) await env.database('${notes}').insert({ 名稱: '第 ' + i + ' 筆' })
         return Response.json({})
       }
       if (pathname === '/api/hold') {
@@ -318,6 +324,7 @@ try {
     await desk.goto(BASE)
     projectId = (await call<{ id: string }>(desk, 'projects.create', { name: PROJECT })).id
     node = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'app', title: '相簿' })).id
+    await act('tree.create_node', { parentId: null, kind: 'browser', title: '瀏覽器' })
     notes = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'database', title: '筆記' })).id
     await join_(bob, 'bob', '小布')
     await join_(carol, 'carol', '小卡')
@@ -453,11 +460,32 @@ try {
     await opens(bob.page, live, '1 本相簿')
   })
 
+  await script.step(ann.page, '新版上線後畫面和後端一起換，換回上一版也一起回去', async () => {
+    const first = (await get()).live
+    const said = await push({
+      'src/main.tsx': page('新的相簿'),
+      'server/index.ts': server(notes).replace(
+        "return await ask('/api/albums')",
+        "return Response.json([{ id: 'ann-0', albumName: '第二版的後端' }])",
+      ),
+    })
+    assert(said.includes('建置成功'), said)
+    await act('apps.publish', { nodeId: node, buildId: (await get()).versions[0]?.buildId })
+    await press(bob.page, '照抄')
+    await shows(bob.page, 'updated')
+    const heading = async () => (await inner(bob.page)).getByRole('heading').innerText()
+    await opens(bob.page, live, '1 本相簿')
+    assert((await heading()) === '新的相簿' && (await albums(bob.page)) === '第二版的後端', await albums(bob.page))
+    await act('apps.publish', { nodeId: node, buildId: first?.buildId })
+    await opens(bob.page, live, '1 本相簿')
+    assert((await heading()) === '相簿' && (await albums(bob.page)) === '露營', await albums(bob.page))
+  })
+
   await script.step(ann.page, 'AI 夥伴用主人的金鑰看得到主人的相簿，上線版也只能 GET，看不到金鑰', async () => {
     type Read = { tab: string; page: string }
     const args = { projectId, reason: '看看相簿出不出得來' }
     const app = { nodeId: node, version: 'live' }
-    const { tab } = must(await tool<Read>(mcp, 'browser_open', { ...args, app }))
+    const { tab } = must(await tool<Read>(mcp, 'browser_open', { projectId, app }))
     const reads = (words: string) =>
       until(`the partner reads ${words}`, async () => {
         const { page: shown } = must(await tool<Read>(mcp, 'browser_read', { projectId, tab }))
@@ -482,55 +510,94 @@ try {
       assert(![echoed, network, info].join().includes(key), 'the partner saw a key')
   })
 
-  await script.step(ann.page, 'AI 夥伴的請求進行到一半，人按暫停或接手，後端就不能再寫', async () => {
-    type Read = { tab: string; page: string }
-    const args = { projectId, reason: '記一筆' }
-    const { tab } = must(await tool<Read>(mcp, 'browser_open', { ...args, app: { nodeId: node, version: 'live' } }))
-    const rows = async () => (await call<{ total: number }>(desk, 'database.query', { projectId, nodeId: notes })).total
-    const starts = () => asked().filter((a) => a.path === '/api/started').length
-    const control = (to: string) => call(desk, 'browser.control', { projectId, agentId, to })
-    const begin = async () => {
-      const shown = await until('the partner sees the button', async () => {
-        const { page: seen } = must(await tool<Read>(mcp, 'browser_read', { projectId, tab }))
-        return ref('記一筆', seen)
-      })
-      const before = starts()
-      must(await tool(mcp, 'browser_act', { ...args, tab, action: 'click', ref: shown }))
-      await until('the request is under way', async () => starts() > before)
-    }
-    await begin()
-    await until('the partner writes when nobody stops it', async () => (await rows()) === 1)
-    for (const [stop, on] of [
-      ['pause', 'resume'],
-      ['take', 'give_back'],
-    ] as const) {
+  /** What `POST api/note` does first, and last: it writes a row and asks Immich, four seconds later. */
+  const starts = () => asked().filter((a) => a.path === '/api/started').length
+  const late = () => asked().filter((a) => a.path === '/api/late').length
+  const rows = async () => (await call<{ total: number }>(desk, 'database.query', { projectId, nodeId: notes })).total
+
+  await script.step(
+    ann.page,
+    'AI 夥伴的請求進行到一半，人接手、暫停、關掉瀏覽器或作廢 token，後端就不能再寫也不能往外送',
+    async () => {
+      type Read = { tab: string; page: string }
+      const begin = async () => {
+        const app = { nodeId: node, version: 'live' }
+        const { tab } = must(await tool<Read>(mcp, 'browser_open', { projectId, app }))
+        const button = await until('the partner sees the button', async () => {
+          const { page: seen } = must(await tool<Read>(mcp, 'browser_read', { projectId, tab }))
+          return ref('記一筆', seen)
+        })
+        const before = starts()
+        must(await tool(mcp, 'browser_act', { projectId, reason: '記一筆', tab, action: 'click', ref: button }))
+        await until('the request is under way', async () => starts() > before)
+      }
+      const control = (to: string) => () => call(desk, 'browser.control', { projectId, agentId, to })
+      const browses = (canBrowse: boolean) => () =>
+        call(desk, 'agents.update', { agentId, name: 'Rakazo', canCreateProjects: true, canBrowse })
+      const revoke = async () => {
+        const { agents } = await call<{ agents: { id: string; tokens: { id: string }[] }[] }>(desk, 'agents.list', {})
+        const tokens = agents.find((a) => a.id === agentId)?.tokens ?? []
+        assert(tokens.length > 0, 'no token to take back')
+        for (const t of tokens) await call(desk, 'agents.revoke_token', { tokenId: t.id })
+      }
+
       await begin()
-      await control(stop)
-      await Bun.sleep(7_000)
-      assert((await rows()) === 1, `after ${stop} the backend still wrote for the partner`)
-      await control(on)
-    }
+      await until('it writes and asks when nobody stops it', async () => (await rows()) === 1 && late() === 1)
+      const ways: [string, () => Promise<unknown>, (() => Promise<unknown>) | null][] = [
+        ['take', control('take'), control('give_back')],
+        ['pause', control('pause'), control('resume')],
+        ['no browser', browses(false), browses(true)],
+        ['no token', revoke, null],
+      ]
+      for (const [what, stop, on] of ways) {
+        await begin()
+        await stop()
+        await Bun.sleep(6_000)
+        const after = [await rows(), late()]
+        assert(after.join() === '1,1', `after ${what} the backend still did something: rows, requests = ${after}`)
+        await on?.()
+      }
+    },
+  )
+
+  await script.step(ann.page, '同一個人兩個登入：一個登出，它的請求停下，另一個照常做完', async () => {
+    const second = await script.open(browser)
+    await second.page.goto(BASE)
+    await second.page.locator('input[name="username"]').fill('bob')
+    await second.page.locator('input[name="password"]').fill('correct horse battery')
+    await second.page.getByRole('button', { name: '登入', exact: true }).click()
+    const desk2 = await second.page.context().newPage()
+    await until('the second login is there', async () => {
+      await desk2.goto(BASE)
+      return call(desk2, 'account.me', {}).catch(() => null)
+    })
+    await opens(bob.page, live, '1 本相簿')
+    await opens(second.page, live, '1 本相簿')
+    const [before, sent, begun] = [await rows(), late(), starts()]
+    await press(bob.page, '記一筆')
+    await press(second.page, '記一筆')
+    await until('both are under way', async () => starts() === begun + 2)
+    await call(desk2, 'account.logout', {})
+    await shows(second.page, 'not_found')
+    await shows(bob.page, '記好了')
+    await Bun.sleep(2_000)
+    const after = [(await rows()) - before, late() - sent]
+    assert(after.join() === '1,1', `rows, requests = ${after}`)
+    await second.page.context().close()
   })
 
-  await script.step(ann.page, '新版上線後畫面和後端一起換，換回上一版也一起回去', async () => {
-    const first = (await get()).live
-    const said = await push({
-      'src/main.tsx': page('新的相簿'),
-      'server/index.ts': server(notes).replace(
-        "return await ask('/api/albums')",
-        "return Response.json([{ id: 'ann-0', albumName: '第二版的後端' }])",
-      ),
-    })
-    assert(said.includes('建置成功'), said)
-    await act('apps.publish', { nodeId: node, buildId: (await get()).versions[0]?.buildId })
-    await press(bob.page, '照抄')
-    await shows(bob.page, 'updated')
-    const heading = async () => (await inner(bob.page)).getByRole('heading').innerText()
+  await script.step(ann.page, '倒回時後端正在寫：程序都停了才動資料，之後沒有東西再寫進來', async () => {
+    const point = await call<{ id: string }>(desk, 'timemachine.create_restore_point', { projectId, name: '寫之前' })
+    const before = await rows()
+    await press(bob.page, '一直寫')
+    await until('it writes', async () => (await rows()) > before + 3)
+    await call(desk, 'timemachine.rewind', { projectId, pointId: point.id })
+    const { processes } = await backends()
+    assert(processes.length === 0, `still there when the rewind was done: ${JSON.stringify(processes)}`)
+    assert((await rows()) === before, `${await rows()} rows and not ${before}`)
+    await Bun.sleep(3_000)
+    assert((await rows()) === before, 'something wrote after the rewind')
     await opens(bob.page, live, '1 本相簿')
-    assert((await heading()) === '新的相簿' && (await albums(bob.page)) === '第二版的後端', await albums(bob.page))
-    await act('apps.publish', { nodeId: node, buildId: first?.buildId })
-    await opens(bob.page, live, '1 本相簿')
-    assert((await heading()) === '相簿' && (await albums(bob.page)) === '露營', await albums(bob.page))
   })
 
   await script.step(ann.page, '管理員關掉後端就停，畫面說原因；打開就恢復', async () => {
@@ -546,8 +613,11 @@ try {
   })
 
   await script.step(ann.page, '金鑰不在 /data 的任何檔案，也不在任何一個容器的紀錄', async () => {
-    const holding = async (words: string) =>
-      (await stack.exec('aina', ['grep', '-rlF', '--', words, '/data', '/tmp'])).out
+    // As one who may read every file: whatever it says instead of a path is a file it did not look into.
+    const holding = async (words: string) => {
+      const look = ['find', '/data', '/tmp', '-type', 'f', '-exec', 'grep', '-lF', '--', words, '{}', '+']
+      return (await stack.exec('aina', look, { rights: true })).out
+    }
     assert((await holding(PROJECT)).includes('/data/aina.db'), 'the search does not find what is there')
     for (const key of Object.values(KEYS)) {
       const where = await holding(key)

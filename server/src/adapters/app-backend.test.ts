@@ -3,16 +3,18 @@
  * address, and what the program can ask of Aina. The program runs in this process (testing/backend-runner.ts);
  * keeping programs apart is the runner's work and is tested with the real one.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import type { AppConnections, ConnectCaller } from '../actions/app-connections'
 import type { AppOverview } from '../apps/service'
 import { apiSignature } from '../auth/apps'
+import { sessionFromLogin } from '../auth/logins'
 import type { EnvCall } from '../backend/contract'
 import type { NodeId, ProjectId } from '../core/ids'
 import {
   type Checkout,
   checkout,
   createNode,
+  metaOf,
   type OpenedApp,
   openTo,
   overview,
@@ -23,12 +25,14 @@ import {
   visitor,
 } from '../testing/apps'
 import { createInProcessRunner } from '../testing/backend-runner'
+import { type AgentTab, createBrowserProgram } from '../testing/browser-program'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
 
 setDefaultTimeout(30_000)
 
 const backend = createInProcessRunner()
+const browser = createBrowserProgram()
 /** What the program asked the outside for, and something a test does in the middle of a request. */
 const outside: { caller: ConnectCaller; call: Extract<EnvCall, { kind: 'connect' }> }[] = []
 let meanwhile: (() => Promise<unknown>) | null = null
@@ -49,6 +53,7 @@ let agent: TestAgent
 let project: ProjectId
 let trips: NodeId
 let secret: NodeId
+let budget: NodeId
 let page: NodeId
 let plain: NodeId
 let repo: Checkout
@@ -81,6 +86,18 @@ export default {
         await env.weather.fetch('/now')
         return Response.json({ before, after: await code(env.database(trips).query()) })
       }
+      case '/api/work': {
+        await code(env.database(trips).insert({ 名稱: '之前' }))
+        await env.weather.fetch('/now')
+        await code(env.database(trips).insert({ 名稱: '之後' }))
+        await code(env.weather.fetch('/after'))
+        return new Response('做完了')
+      }
+      case '/api/sheet': {
+        const sheets = await env.sheetTabs('${budget}')
+        return Response.json({ did: await code(env.writeSheet('${budget}', sheets[0].name, 'A1', [[q.get('value')]])) })
+      }
+      case '/api/stream': return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('開始')) }))
       case '/api/out': {
         const send = () => env.weather.fetch('/v1', { method: request.method, body: request.method === 'POST' ? 'x' : undefined })
         return Response.json({ did: await code(send()) })
@@ -91,7 +108,7 @@ export default {
         return Response.json({ done: did.filter((d) => d === 'done').length, last: did.at(-1) })
       }
       case '/api/net': return Response.json({ said: await fetch('https://example.com').catch((e) => e.message) })
-      case '/api/boom': throw new Error('壞掉了')
+      case '/api/boom': throw new Error(q.get('said') ?? '壞掉了')
       case '/api/ids': return Response.json([newRowId(), links(['台北 (row_1)'])[0].name])
       default: return new Response('沒有這個路徑', { status: 404 })
     }
@@ -107,6 +124,30 @@ const write = async (files: Record<string, string>, of: NodeId = page) => {
   return overview(s.world, ann.session, project, of)
 }
 const open = async (who: TestUser, at = live) => visitor(s, s.world.login(who.id)).open(at)
+/** The agent opens the app in a tab of its browser, which loads the page. */
+const openTab = async (by: TestAgent, version: 'live' | 'preview' = 'live') => {
+  const wish = { projectId: project, app: { nodeId: page, version } }
+  await s.world.ok(s.world.agentSession(by), 'browser.open', wish)
+  const tab = browser.opened.at(-1)
+  if (!tab) throw new Error('nothing opened')
+  tab.token = metaOf((await browser.ask(tab, { path: '/' }))?.text ?? '')?.token
+  return tab
+}
+const fromTab = (tab: AgentTab, path: string, method = 'GET') => browser.ask(tab, { path: `/${path}`, method })
+const rowsNamed = async (name: string) => {
+  const { rows } = await s.world.ok<{ rows: { cells: { 名稱: string } }[] }>(ann.session, 'database.query', {
+    projectId: project,
+    nodeId: trips,
+  })
+  return rows.filter((r) => r.cells.名稱 === name).length
+}
+const until = async (holds: () => boolean) => {
+  for (let n = 0; !holds(); n++) {
+    if (n > 500) throw new Error('it never happened')
+    await Bun.sleep(10)
+  }
+}
+const askedFor = (what: string) => backend.asked.filter((a) => a.what === what)
 /** As the SDK's api() does it: no cookie, the page's token. */
 const api = (of: OpenedApp, path: string, init: RequestInit = {}, token = of.meta?.token) =>
   s.fetch(new URL(`${of.base}${path}`, s.site).href, {
@@ -130,7 +171,12 @@ const goLive = async (buildId: string | null | undefined, of = page) =>
   publish(s.world, ann, project, of, buildId ?? null)
 
 beforeAll(async () => {
-  s = serveWorld({ backendRunner: backend.runner, appConnections: connections, sweepMs: 50 })
+  s = serveWorld({
+    backendRunner: backend.runner,
+    appConnections: connections,
+    browserLink: browser.connect,
+    sweepMs: 50,
+  })
   const w = s.world
   ann = w.user('小安')
   bo = w.user('小博')
@@ -142,6 +188,8 @@ beforeAll(async () => {
   agent = w.agent(ann, '小幫手')
   trips = await createNode(w, ann.session, project, 'database', '行程')
   secret = await createNode(w, ann.session, project, 'database', '薪資')
+  budget = await createNode(w, ann.session, project, 'sheet', '預算')
+  await createNode(w, ann.session, project, 'browser', '測試')
   page = await createNode(w, ann.session, project, 'app', '行程地圖')
   plain = await createNode(w, ann.session, project, 'app', '沒後端')
   repo = await checkout(s, project, w.agentToken(agent))
@@ -149,7 +197,7 @@ beforeAll(async () => {
   const other = await overview(w, ann.session, project, plain)
   await write({ [`${other.folder}/src/main.tsx`]: "document.title = '無'" }, plain)
   app = await write({
-    [`${app.folder}/aina.json`]: JSON.stringify({ write: [trips] }),
+    [`${app.folder}/aina.json`]: JSON.stringify({ write: [trips, budget] }),
     [`${app.folder}/src/main.tsx`]: "document.title = '一'",
     [`${app.folder}/server/index.ts`]: program(),
   })
@@ -167,8 +215,11 @@ afterAll(async () => {
 beforeEach(() => {
   backend.off = null
   backend.failing = null
+  backend.ending = null
+  backend.onAsk = null
   meanwhile = null
   outside.length = 0
+  backend.asked.length = 0
 })
 
 describe('two people and the data', () => {
@@ -264,6 +315,30 @@ describe('what reaches the program', () => {
     expect((await get(`${a.base}api/rows`)).status).toBe(404)
   })
 
+  test('what a page was given is good at the address of its own app, and until its login ends', async () => {
+    const secret = s.world.login(ann.id)
+    const [a, other] = [
+      await visitor(s, secret).open(live),
+      (await overview(s.world, ann.session, project, plain)).live,
+    ]
+    const elsewhere = new URL(other?.url ?? '').pathname
+    const till = (a.meta?.now ?? 0) + 30 * 60_000
+    const mac = apiSignature(a.meta?.fileKey ?? '', '/api/rows', till)
+    const signed = (base: string) =>
+      s.fetch(new URL(`${base}api/rows?_aina=${a.meta?.page}.${till}.${mac}`, s.site).href, {
+        headers: { 'sec-fetch-site': 'cross-site' },
+      })
+    const withToken = (base: string) => api({ ...a, base }, 'api/rows')
+    const both = async (base: string) => [(await withToken(base)).status, (await signed(base)).status]
+    expect(await both(a.base)).toEqual([200, 200])
+    // Not 404, which is what someone who may open that app is told: here nobody is known at all.
+    expect(await both(elsewhere)).toEqual([401, 401])
+    const login = sessionFromLogin(s.world.aina.aina, secret, { kind: 'web' })
+    if (!login) throw new Error('no login')
+    await s.world.ok(login, 'account.logout', {})
+    expect(await both(a.base)).toEqual([401, 401])
+  })
+
   test('4 MB is the most that goes in', async () => {
     const a = await open(ann)
     const res = await api(a, 'api/headers', { method: 'POST', body: 'x'.repeat(4 * 1024 * 1024 + 1) })
@@ -308,6 +383,8 @@ describe('what its answer can do at Aina’s address', () => {
     expect(res.headers.get('access-control-allow-origin')).toBe('*')
     expect(res.headers.get('etag')).toBe('"a"')
     expect(res.headers.get('cache-control')).toBe('private, max-age=60')
+    // One address, and an answer for each person: a browser two people use must not mix them up.
+    expect(res.headers.get('vary')).toBe('authorization')
   })
 
   test('HTML and SVG cannot run with Aina’s origin, opened by hand or put in a page', async () => {
@@ -331,6 +408,33 @@ describe('what its answer can do at Aina’s address', () => {
       })
       expect(res.headers.get('content-disposition')).toBe('attachment')
     }
+    // Chromium shows what does not begin with a whole `attachment`.
+    for (const [said, sent] of [
+      ['attachment; filename="a.html"', 'attachment; filename="a.html"'],
+      [' Attachment', 'Attachment'],
+      ['attachment x', 'attachment'],
+      ['attachment/', 'attachment'],
+      ['attachment-x; filename="a.html"', 'attachment'],
+      ['inline', 'attachment'],
+    ]) {
+      const headers = JSON.stringify([['content-disposition', said]])
+      const res = await api(a, `api/answer?${new URLSearchParams({ headers })}`, {
+        headers: { 'sec-fetch-dest': 'document' },
+      })
+      expect([said, res.headers.get('content-disposition')]).toEqual([said, sent])
+    }
+  })
+
+  test('an answer the program packed itself is refused, since the page would get it packed', async () => {
+    const a = await open(ann)
+    const packed = (how: string) => answering(a, { headers: [['content-encoding', how]] })
+    for (const how of ['gzip', 'br', 'identity, gzip']) {
+      const res = await packed(how)
+      expect([how, res.status, res.headers.get('x-aina-error')]).toEqual([how, 502, 'bad_response'])
+      expect(await res.text()).toContain('content-encoding')
+    }
+    const plain = await packed('identity')
+    expect([plain.status, plain.headers.get('content-encoding'), await plain.text()]).toEqual([200, null, 'ok'])
   })
 
   test('a redirect stays inside the app', async () => {
@@ -368,6 +472,22 @@ describe('what its answer can do at Aina’s address', () => {
     const res = await api(await open(ann), 'api/boom')
     expect([res.status, res.headers.get('x-aina-error')]).toEqual([500, 'threw'])
     expect(await res.text()).not.toContain('壞掉了')
+  })
+
+  test('what the server writes down about the live version is where it broke, and never what it said', async () => {
+    const a = await open(ann)
+    const log = spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const res = await api(a, `api/boom?said=${encodeURIComponent('王小明的電話\n    at 0912 server.js:1:1')}`)
+      const id = (await res.text()).match(/編號 (\w+)/)?.[1] ?? 'none'
+      const said = log.mock.calls.map((c) => c.join(' ')).join('\n')
+      expect(said).toContain(id)
+      expect(said).toMatch(new RegExp(`${app.folder}/server/index\\.ts:\\d+:\\d+`))
+      expect(said).not.toContain('王小明')
+      expect(said).not.toContain('0912')
+    } finally {
+      log.mockRestore()
+    }
   })
 
   test('each way of not getting an answer says which it was', async () => {
@@ -415,17 +535,21 @@ describe('when something changes', () => {
   test('what is taken back in the middle of a request is gone for the next call', async () => {
     const b = await open(bo)
     meanwhile = () => s.world.ok(ann.session, 'members.remove', { projectId: project, userId: bo.id })
-    expect(await json(api(b, 'api/mid'))).toEqual({ before: 'done', after: 'not_found' })
+    // Nobody waits for the rest of it either.
+    expect((await api(b, 'api/mid')).status).toBe(404)
+    expect(backend.asked.map((a) => a.code)).toEqual([null, null, 'not_found'])
     expect((await api(b, 'api/rows')).status).toBe(404)
-    expect(backend.units().filter((u) => u.who === `u:${bo.id}`)).toEqual([])
+    expect(backend.units().filter((u) => u.who === bo.id)).toEqual([])
     s.world.grant(bo, project, 'use', ann)
   })
 
   test('a disabled account’s process ends, and its page gets nothing', async () => {
     const b = await open(bo)
     await api(b, 'api/rows')
+    const his = () => backend.units().filter((u) => u.who === bo.id).length
+    expect(his()).toBe(1)
     await s.world.ok(root.session, 'admin.set_disabled', { userId: bo.id, disabled: true })
-    expect(backend.units().filter((u) => u.who === `u:${bo.id}`)).toEqual([])
+    expect(his()).toBe(0)
     expect((await api(b, 'api/rows')).status).toBe(401)
     await s.world.ok(root.session, 'admin.set_disabled', { userId: bo.id, disabled: false })
   })
@@ -482,6 +606,267 @@ describe('when something changes', () => {
     await s.world.ok(ann.session, 'projects.retire', { projectId: project })
     expect(backend.units()).toEqual([])
     await s.world.ok(ann.session, 'projects.activate', { projectId: project })
+  })
+})
+
+describe('one person with two logins', () => {
+  const twice = async () => {
+    const logins = [s.world.login(ann.id), s.world.login(ann.id)]
+    const [first, second] = await Promise.all(logins.map((secret) => visitor(s, secret).open(live)))
+    if (!first || !second) throw new Error('nothing opened')
+    const logout = (n: number) => {
+      const session = sessionFromLogin(s.world.aina.aina, logins[n] ?? '', { kind: 'web' })
+      if (!session) throw new Error('already logged out')
+      return s.world.ok(session, 'account.logout', {})
+    }
+    return { first, second, logout }
+  }
+  const mine = () => backend.units().filter((u) => u.who === ann.id)
+
+  test('the one that logs out loses what is still coming, and the other goes on in the same process', async () => {
+    for (const [leaves, stays] of [
+      ['first', 'second'],
+      ['second', 'first'],
+    ] as const) {
+      await s.world.aina.backends.stopProject(project)
+      backend.ended.length = 0
+      const two = await twice()
+      // In this order: whoever came last must not be the only one that counts.
+      const streams = { first: await api(two.first, 'api/stream'), second: await api(two.second, 'api/stream') }
+      const [going, staying] = [streams[leaves].body?.getReader(), streams[stays].body?.getReader()]
+      for (const reader of [going, staying]) expect((await reader?.read())?.done).toBe(false)
+      expect(mine().length).toBe(1)
+
+      await two.logout(leaves === 'first' ? 0 : 1)
+      expect(
+        await going?.read().then(
+          (r) => r.done,
+          () => 'broken off',
+        ),
+      ).toBe('broken off')
+      expect((await api(two[leaves], 'api/rows')).status).toBe(401)
+      const more = await Promise.race([staying?.read().catch(() => 'broken off'), Bun.sleep(200).then(() => 'open')])
+      expect([leaves, more, mine().length, backend.ended]).toEqual([leaves, 'open', 1, []])
+      expect((await api(two[stays], 'api/rows')).status).toBe(200)
+
+      // Nobody is left in it.
+      await two.logout(stays === 'first' ? 0 : 1)
+      expect(mine()).toEqual([])
+      expect(
+        await staying?.read().then(
+          (r) => r.done,
+          () => 'broken off',
+        ),
+      ).toBe('broken off')
+    }
+  })
+
+  test('a request under way when its login ends can do nothing more', async () => {
+    const secret = s.world.login(ann.id)
+    const of = await visitor(s, secret).open(live)
+    const before = await rowsNamed('之後')
+    // Straight into the store, so that nothing but the next call of the program can notice.
+    meanwhile = async () => {
+      const { actor } = sessionFromLogin(s.world.aina.aina, secret, { kind: 'web' }) ?? {}
+      if (actor?.kind === 'human') s.world.aina.aina.deleteLogin(actor.loginId)
+    }
+    await api(of, 'api/work', { method: 'POST' })
+    await until(() => askedFor('GET weather').length === 2)
+    // Its person still may, so this is not about the project: the Session is made anew.
+    expect(askedFor('database.write_rows').map((a) => a.code)).toEqual([null, 'not_found'])
+    expect([outside.length, await rowsNamed('之後')]).toEqual([1, before])
+  })
+})
+
+describe('an agent that tries the live version out, in the middle of a request', () => {
+  test('left alone, it writes', async () => {
+    const tab = await openTab(agent)
+    expect((await fromTab(tab, 'api/work', 'POST'))?.text).toBe('做完了')
+    expect(await rowsNamed('之後')).toBe(1)
+    expect((await fromTab(tab, 'api/sheet?value=1', 'POST'))?.text).toBe('{"did":"done"}')
+  })
+
+  /** Straight into the store, so that nothing but the next call of the program can notice. */
+  const taken: [string, (agent: TestAgent) => void, code: string][] = [
+    ['a person takes over', (a) => s.world.aina.aina.setBrowserState(a.id, project, 'human'), 'not_allowed'],
+    ['it is paused', (a) => s.world.aina.aina.setBrowserState(a.id, project, 'paused'), 'not_allowed'],
+    [
+      'it may not use the browser any more',
+      (a) => s.world.aina.aina.updateAgent(a.id, { name: 'x', canCreateProjects: true, canBrowse: false }),
+      'not_found',
+    ],
+    [
+      'its token is taken back',
+      (a) => {
+        for (const t of s.world.aina.aina.tokensOf(a.id)) s.world.aina.aina.revokeToken(t.id)
+      },
+      'not_found',
+    ],
+  ]
+  test('its program sends nothing out but GET and HEAD, live version or not', async () => {
+    const tab = await openTab(agent)
+    expect((await fromTab(tab, 'api/out', 'POST'))?.text).toBe('{"did":"not_allowed"}')
+    expect(outside).toEqual([])
+    expect((await fromTab(tab, 'api/out'))?.text).toBe('{"did":"done"}')
+    expect(outside.map((o) => [o.call.method, o.caller.mode])).toEqual([['GET', 'preview']])
+  })
+
+  test('while a person is in control only requests that read get to the program', async () => {
+    const tab = await openTab(agent)
+    for (const [stop, go] of [
+      ['take', 'give_back'],
+      ['pause', 'resume'],
+    ] as const) {
+      const control = (to: string) =>
+        s.world.ok(ann.session, 'browser.control', { projectId: project, agentId: agent.id, to })
+      await control(stop)
+      const seen = backend.seen.length
+      const refused = await fromTab(tab, 'api/headers', 'POST')
+      expect([stop, refused?.status, refused?.headers.get('x-aina-error')]).toEqual([stop, 409, 'not_allowed'])
+      expect(backend.seen.length).toBe(seen)
+      expect((await fromTab(tab, 'api/headers'))?.status).toBe(200)
+      await control(go)
+      expect((await fromTab(tab, 'api/headers', 'POST'))?.status).toBe(200)
+    }
+  })
+
+  test('what a person does about it breaks off what it has under way, whatever the program is waiting for', async () => {
+    const { ok } = s.world
+    const control = (to: string) => (a: TestAgent) =>
+      ok(ann.session, 'browser.control', { projectId: project, agentId: a.id, to })
+    const ways: [string, (a: TestAgent) => Promise<unknown>, status: number][] = [
+      ['take', control('take'), 409],
+      ['pause', control('pause'), 409],
+      [
+        'browser',
+        (a) =>
+          ok(ann.session, 'agents.update', { agentId: a.id, name: 'x', canCreateProjects: true, canBrowse: false }),
+        404,
+      ],
+      [
+        'token',
+        async (a) => {
+          for (const t of s.world.aina.aina.tokensOf(a.id)) {
+            await ok(ann.session, 'agents.revoke_token', { tokenId: t.id })
+          }
+        },
+        404,
+      ],
+    ]
+    for (const [what, act, status] of ways) {
+      const by = s.world.agent(ann, what)
+      const tab = await openTab(by)
+      outside.length = 0
+      meanwhile = () => new Promise(() => undefined)
+      const answer = fromTab(tab, 'api/work', 'POST')
+      await until(() => outside.length === 1)
+      await act(by)
+      expect([what, (await answer)?.status]).toEqual([what, status])
+      expect([what, backend.units().filter((u) => u.who === `agent:${by.id}`)]).toEqual([what, []])
+    }
+  })
+
+  for (const [what, take, code] of taken) {
+    test(`${what}: nothing more is written or sent in its name`, async () => {
+      const by = s.world.agent(ann, what)
+      const tab = await openTab(by)
+      const before = await rowsNamed('之後')
+      meanwhile = async () => take(by)
+      await fromTab(tab, 'api/work', 'POST')
+      await until(() => askedFor('GET weather').length === 2)
+      expect(backend.asked.filter((a) => a.what !== 'apps.versions')).toEqual([
+        { what: 'database.write_rows', code: null },
+        { what: 'GET weather', code: null },
+        { what: 'database.write_rows', code },
+        { what: 'GET weather', code },
+      ])
+      expect(outside.length).toBe(1)
+      expect(await rowsNamed('之後')).toBe(before)
+    })
+
+    test(`${what} while a sheet is worked out: it is not written`, async () => {
+      const by = s.world.agent(ann, what)
+      const tab = await openTab(by)
+      backend.onAsk = (asked) => asked === 'sheet.edit_range' && take(by)
+      await fromTab(tab, `api/sheet?value=${encodeURIComponent(what)}`, 'POST')
+      await until(() => askedFor('sheet.edit_range').length > 0)
+      expect(askedFor('sheet.edit_range')).toEqual([{ what: 'sheet.edit_range', code: 'not_found' }])
+      const sheet = await s.world.ok(ann.session, 'sheet.read', { projectId: project, nodeId: budget })
+      expect(JSON.stringify(sheet)).not.toContain(what)
+    })
+  }
+})
+
+describe('a rewind', () => {
+  // It was closed to them when the app was deleted above.
+  beforeAll(() => openTo(s.world, ann, project, page, 'members'))
+
+  const point = async () =>
+    (
+      await s.world.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', {
+        projectId: project,
+        name: '之前',
+      })
+    ).id
+  /** A request in the middle of its work, until `go`. */
+  const working = async () => {
+    const go = Promise.withResolvers<void>()
+    meanwhile = () => go.promise
+    const answer = api(await open(ann), 'api/work', { method: 'POST' })
+    await until(() => outside.length === 1)
+    return { answer, go: () => go.resolve() }
+  }
+
+  test('waits until every process has ended, and nothing they ask for or that is new gets through', async () => {
+    const [id, before] = [await point(), await rowsNamed('之前')]
+    const { answer, go } = await working()
+    expect(await rowsNamed('之前')).toBe(before + 1)
+    const ended = Promise.withResolvers<void>()
+    backend.ending = ended.promise
+    let done = false
+    const rewinding = s.world.ok(ann.session, 'timemachine.rewind', { projectId: project, pointId: id }).then(() => {
+      done = true
+    })
+    // The process is still there, and its request is over all the same.
+    const cut = await answer
+    expect([cut.status, cut.headers.get('x-aina-error')]).toEqual([503, 'busy'])
+    go()
+    await until(() => askedFor('GET weather').length === 2)
+    expect(askedFor('database.write_rows').map((a) => a.code)).toEqual([null, 'not_found'])
+    expect(askedFor('GET weather').map((a) => a.code)).toEqual([null, 'not_found'])
+    const seen = backend.seen.length
+    expect((await api(await open(bo), 'api/rows')).status).toBe(503)
+    expect([backend.seen.length, done, await rowsNamed('之前')]).toEqual([seen, false, before + 1])
+    ended.resolve()
+    await rewinding
+    expect([await rowsNamed('之前'), backend.units()]).toEqual([before, []])
+    expect((await api(await open(bo), 'api/rows')).status).toBe(200)
+  })
+
+  test('does nothing when it is not certain that they have', async () => {
+    const [id, before] = [await point(), await rowsNamed('之前')]
+    const { answer, go } = await working()
+    backend.ending = Promise.reject(new Error('no answer'))
+    const refused = await s.world.invoke(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
+    expect(refused.ok).toBe(false)
+    go()
+    await answer
+    expect(await rowsNamed('之前')).toBe(before + 1)
+  })
+
+  test('ends the processes of a version that was replaced and may still finish', async () => {
+    const { live: now, versions } = await overview(s.world, ann.session, project, page)
+    const other = versions.find((v) => v.buildId !== now?.buildId)
+    const [id, before] = [await point(), await rowsNamed('之前')]
+    const { answer, go } = await working()
+    expect(await goLive(other?.buildId)).toMatchObject({ ok: true })
+    expect(backend.units().length).toBe(1)
+    await s.world.ok(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
+    expect([(await answer).status, backend.units()]).toEqual([503, []])
+    go()
+    await until(() => askedFor('GET weather').length === 2)
+    expect(askedFor('database.write_rows').map((a) => a.code)).toEqual([null, 'not_found'])
+    expect(await rowsNamed('之前')).toBe(before)
   })
 })
 

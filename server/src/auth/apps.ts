@@ -36,12 +36,12 @@ type Holder =
   | { readonly kind: 'tab'; readonly ticket: string }
   | { readonly kind: 'link' }
 /**
- * A tab in which an agent tries the app out (actions/browser-apps.ts), and the agent as it is right now, or
- * null when it may no longer.
+ * A tab in which an agent tries the app out (actions/browser-apps.ts), and the agent as it is whenever that is
+ * asked, or null once it may no longer. A request to an app's server takes long enough for it to change.
  * Only aina itself says that a request comes from one, so what a tab's page was given is worth nothing over
  * HTTP, and nothing in another tab.
  */
-export type Tab = { readonly ticket: string; readonly session: Session | null }
+export type Tab = { readonly ticket: string; readonly session: () => Session | null }
 type Resolved<S = AppScope> = {
   readonly projectId: ProjectId
   readonly nodeId: NodeId
@@ -138,7 +138,7 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
 
   /** null: the login ended, or this is asked from somewhere else than where the keys were given. */
   function memberOf(holder: Exclude<Holder, { kind: 'link' }>, tab: Tab | null): Session | null {
-    if (holder.kind === 'tab') return tab?.ticket === holder.ticket ? tab.session : null
+    if (holder.kind === 'tab') return tab?.ticket === holder.ticket ? tab.session() : null
     const login = tab ? undefined : aina.loginsOf(holder.userId).find((l) => l.id === holder.loginId)
     return login ? sessionOfLogin(aina, login, { kind: 'web' }, now()) : null
   }
@@ -171,6 +171,7 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     page.usedAt = time()
     return {
       build,
+      from: holder.kind === 'login' ? `login ${holder.loginId}` : `tab ${holder.ticket}`,
       enter(resolve) {
         const who = memberOf(holder, tab)
         const app = who && resolve(who)
@@ -178,6 +179,7 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
           ? { app, session: mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope) }
           : null
       },
+      stands: () => memberOf(holder, tab) !== null,
     }
   }
 

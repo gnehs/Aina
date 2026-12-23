@@ -93,7 +93,7 @@ type Who = {
   /** Turns the request into a WebSocket that speaks `protocol`. null where there can be none. */
   readonly upgrade: ((handler: LiveHandler, protocol: string) => boolean) | null
 }
-type Trial = Tab & { readonly mayWrite: boolean }
+type Trial = Tab & { readonly mayWrite: () => boolean }
 type Standing = NonNullable<ReturnType<Apps['web']['at'] | Apps['web']['atLink']>>
 type Ground = Parameters<typeof framePolicy>[0]
 
@@ -375,7 +375,7 @@ export function createAppSite(deps: {
       return json(JSON.stringify({ ok: true, value }))
     }
     // A preview is refused further on, in the words everybody gets.
-    const held = trial !== null && !trial.mayWrite && place.at.kind === 'live'
+    const held = trial !== null && !trial.mayWrite() && place.at.kind === 'live'
     if (request.method === 'PUT' && what === 'uploads' && visit.by === 'member') {
       if (held) return failure('not_allowed', t.rules.held, 409)
       return uploads.append(visit.session, request, { projectId: app.projectId, uploadId: more.join('/') })
@@ -517,7 +517,7 @@ export function createAppSite(deps: {
 
     /**
      * The same addresses for an agent that tries the app out in its browser (docs/decisions/17): nobody logs
-     * in, because aina itself says which agent the tab belongs to. `session` null: it may no longer. A tab is
+     * in, because aina itself says which agent the tab belongs to. `session` gives null: it may no longer. A tab is
      * for one of the app's addresses, so the one with the live version opens no preview under it.
      */
     async tryOut(
@@ -530,7 +530,8 @@ export function createAppSite(deps: {
       body: Buffer,
     ): Promise<{ response: Response; build: Build | null }> {
       const url = URL.parse(`${deps.siteUrl()}${asked.path}`)
-      const mine = url && isAppAddress(`${deps.siteUrl()}${pathOf(place)}`, url.href) ? session : null
+      const own = url !== null && isAppAddress(`${deps.siteUrl()}${pathOf(place)}`, url.href)
+      const mine = own ? session : () => null
       const { method } = asked
       const request = new Request(url?.href ?? deps.siteUrl(), {
         method,
@@ -538,7 +539,7 @@ export function createAppSite(deps: {
         ...(method === 'GET' || method === 'HEAD' ? {} : { body: new Uint8Array(body) }),
       })
       return sent(request, deps.siteUrl(), {
-        ...{ login: () => mine, address: null, upgrade: null },
+        ...{ login: mine, address: null, upgrade: null },
         trial: { ...tab, session: mine },
       })
     },

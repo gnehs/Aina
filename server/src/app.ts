@@ -597,10 +597,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     personas: createPersonas({ aina, now }),
   })
   const run = createInvoke({ aina, gate, services })
-  /** A process of an app's server ends as soon as something a person did means it should, not at the next sweep. */
+  /**
+   * A process of an app's server ends as soon as something a person did means it should, not at the next sweep,
+   * and before they are told that it is done.
+   */
   const invoke: Invoke = async (def, session, ...asked) => {
     const outcome = await run(def, session, ...asked)
-    if (outcome.ok && mutates(def) && !session.app) backends.settle()
+    if (outcome.ok && mutates(def) && !session.app) await backends.settle()
     return outcome
   }
   const starters = createStarters({

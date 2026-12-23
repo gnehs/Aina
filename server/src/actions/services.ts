@@ -114,7 +114,7 @@ export type ServiceDeps = {
   readonly files: Files['project']
   readonly exports: Exports['project']
   readonly apps: Apps['project']
-  readonly backends: Pick<Backends, 'stopProject'>
+  readonly backends: Pick<Backends, 'whileStopped'>
   readonly appConnections: AppConnectionsService
   readonly browser: Browser
   readonly terminal: Terminal
@@ -223,14 +223,11 @@ export const draftLimit = 5
 export function createServices(deps: ServiceDeps) {
   const { aina, stores, gate, snapshots, tables, credentials, faces } = deps
 
-  /** Whatever runs by itself in a project stops in the very step that archives it. */
+  /** Whatever runs by itself in a project stops in the very step that archives it. The servers of its apps: app.ts. */
   const setLifecycle = (id: ProjectId, to: ProjectLifecycle, event: ChangeRecord) =>
     aina.transaction(() => {
       aina.setLifecycle(id, to, event)
-      if (to === 'retired') {
-        deps.automation.archived(id)
-        deps.backends.stopProject(id)
-      }
+      if (to === 'retired') deps.automation.archived(id)
     })
 
   const lifecycle = {
@@ -853,12 +850,15 @@ export function createServices(deps: ServiceDeps) {
         read,
       ),
     /** What runs by itself waits afterwards for a person to start it again: it may have acted already. */
-    rewind(h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) {
+    async rewind(h: Handle<'manage', 'owner'>, meta: WriteMeta, id: RestorePointId) {
       const startAgain = deps.automation.rewinding(h.project.id)
-      // The data goes back under whatever a program has in memory.
-      deps.backends.stopProject(h.project.id)
       try {
-        return snapshots.rewind(h, meta, id)
+        return await deps.backends.whileStopped(h.project.id, () => {
+          // Asked again: ending what runs takes a moment.
+          const again = gate.open(h.session, h.project.id, { mode: h.mode, role: h.minimum })
+          if (!again.ok) throw new Abort(again.error)
+          return snapshots.rewind(again.value, meta, id)
+        })
       } catch (e) {
         startAgain()
         throw e

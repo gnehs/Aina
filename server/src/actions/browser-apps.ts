@@ -50,9 +50,10 @@ export type AppTabDeps = {
   readonly tryOut: (
     tab: {
       readonly ticket: string
-      readonly session: Session | null
+      /** Both as they are when asked: a person may take over, or take access back, while an app's server works. */
+      readonly session: () => Session | null
+      readonly mayWrite: () => boolean
       readonly place: AppPlace
-      readonly mayWrite: boolean
     },
     asked: AppRequest,
     body: Buffer,
@@ -116,11 +117,15 @@ export function createAppTabs(deps: AppTabDeps) {
     ): Promise<{ head: AppAnswer; body: Buffer } | null> {
       const v = visits.get(ticket)
       if (!v || v.profile !== profile) return null
-      const state = deps.browsing(v.agentId, v.projectId)
-      const session = state === null ? null : deps.resume(v.grantee)
+      const state = () => deps.browsing(v.agentId, v.projectId)
       const { response, build } = await deps.tryOut(
-        // While the person is in control nothing may be written in the agent's name, and a paused agent rests.
-        { ticket, session, place: v.place, mayWrite: state === 'on' },
+        {
+          ticket,
+          place: v.place,
+          session: () => (state() === null ? null : deps.resume(v.grantee)),
+          // While the person is in control nothing may be written in the agent's name, and a paused agent rests.
+          mayWrite: () => state() === 'on',
+        },
         asked,
         body,
       )

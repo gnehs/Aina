@@ -272,7 +272,8 @@ export interface Sdk {
    * 例如 api('/api/albums?page=2')。沒有 cookie；送給後端的標頭只留 accept、accept-language、content-type、range 和 if- 開頭的幾個，
    * 其他要傳的東西放在查詢字串或內容裡。內容最多 4 MB。
    * 回應帶 x-aina-error 標頭時是平台回的，不是你的後端：updated（APP 換版了，請人重新整理）、busy、timeout、
-   * crashed、threw（後端丟出錯誤，預覽時訊息裡有原始碼的行號）、unavailable、not_found。
+   * crashed、threw（後端丟出錯誤，預覽時訊息裡有原始碼的行號）、bad_response（狀態碼或標頭不能用，或後端自己壓縮了內容）、
+   * bad_redirect（轉址到這個 APP 外面）、unavailable、not_found。
    * 內容是 { ok: false, error: { code, message } }，message 可以直接顯示。
    */
   api(path: string, init?: RequestInit): Promise<Response>
@@ -306,6 +307,7 @@ export interface Sdk {
  * 沒有網路，全域的 fetch 不能用。後端看到的路徑沒有 /app/<名稱>，一定是 /api/ 開頭。
  * 只轉譯和打包，不做型別檢查。import '@aina/sdk' 只有型別、links 和 newRowId；要問 Aina 的事都用 env。
  * GET 和 HEAD 的請求只能讀資料，要寫入就用 POST、PUT、PATCH 或 DELETE。預覽版只能讀。
+ * 回應不要自己壓縮：帶 content-encoding（identity 除外）的回應，前端會收到 502 bad_response。
  */
 export type Backend = {
   fetch?(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response>

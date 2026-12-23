@@ -122,7 +122,7 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
     const d = decideFor(session.actor, project)
     const { app } = session
     if (!d.allow || app === null) return d
-    if (app.project !== project.id) return { allow: false }
+    if (app.project !== project.id || app.stands?.() === false) return { allow: false }
     return {
       allow: true,
       role: meet(d.role, appCeiling(app)),
