@@ -26,6 +26,8 @@
 名字用你平常的稱呼，系統寫你在哪個工具或平台上執行。
 ```
 
+> 2026-12-24：prompt 改成先給 MCP 網址，支援 OAuth 的 Agent 直接連，不支援的才讀 `connect.md`。原因和新的文字在[決定 43](43-mcp-oauth.md#邀請文字先給-mcp-網址2026-12-24)。
+
 prompt 裡沒有任何秘密，貼到哪裡都沒關係。步驟放在 `connect.md`，之後改流程時，已經複製出去的 prompt 還能用。
 
 ## 兩種 Agent，同一個確認頁
@@ -41,7 +43,7 @@ prompt 裡沒有任何秘密，貼到哪裡都沒關係。步驟放在 `connect.
 
 ## Agent 的步驟
 
-`connect.md` 由伺服器依打開它的網址產生（`server/src/core/connect-guide.ts`），只用 `sh` 和 `curl`：
+`connect.md` 由伺服器依打開它的網址產生（`server/src/core/connect-guide.ts`）。2026-12-24 起，它最前面先請 Agent 選連接方式，能走 OAuth 的跳過下面這些步驟。裝置授權只用 `sh` 和 `curl`：
 
 1. `POST /api/connect` 送出 `name` 和 `system`，拿到連結、代碼和申請密碼。申請密碼存在只有自己讀得到的檔案，不印出來。
 2. 把連結和代碼給使用者。

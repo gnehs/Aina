@@ -251,7 +251,7 @@ test('the trip holds together: relations, the summed expenses, what the doc show
     projectId: welcome?.id,
     nodeId: wt.byTitle('開始使用'),
   })
-  expect(guide.markdown).toContain('請連到我的 Aina：http://localhost:3000')
+  expect(guide.markdown).toContain('連到我的 Aina：http://localhost:3000/mcp')
   expect(guide.markdown).toContain(`/p/${projectId}/n/${t.byTitle('行程總覽')}`)
   // The agent is asked into the trip and nothing else.
   expect(guide.markdown).toContain('它可以改你所有的專案，私人的除外')

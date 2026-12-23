@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createConnections } from '../auth/connect'
 import { createLimits, loginLimits } from '../auth/limits'
+import { connectPrompt } from '../core/connect'
 import { text } from '../core/text'
 import { type Browser, browser, site } from '../testing/browser'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
@@ -572,5 +573,27 @@ describe('/connect.md', () => {
     // An address Aina is not opened at gets no instructions, so none name an address of a stranger's.
     expect((await read('evil.example')).status).toBe(403)
     w.close()
+  })
+
+  test('an agent whose platform does OAuth has the address, and where to read on, before any command', async () => {
+    const w = createWorld()
+    const guide = await (await w.aina.http({ origins: [site] }).request(`${site}/connect.md`)).text()
+    const beforeCommands = guide.slice(0, guide.indexOf('```sh'))
+    const oauth = beforeCommands.split('\n').find((line) => line.startsWith('1. ')) ?? ''
+    expect(oauth).toContain('OAuth')
+    expect(oauth).toContain(`${site}/mcp`)
+    // What it skips to is after the last command.
+    const rest = guide.slice(guide.lastIndexOf('```'))
+    for (const part of ['連上之後', 'Aina 可以做什麼']) {
+      expect(beforeCommands).toContain(`「${part}」`)
+      expect(rest).toContain(`\n## ${part}\n`)
+    }
+    for (const needed of ['reason', 'set_avatar', 'introduce', '只讀', '私人']) expect(rest).toContain(needed)
+    w.close()
+  })
+
+  test('the words a person pastes give the MCP address first, then the guide, both where they open Aina', () => {
+    const addresses = connectPrompt('https://aina.example.com').match(/https?:[\w:/.-]+/g)
+    expect(addresses).toEqual(['https://aina.example.com/mcp', 'https://aina.example.com/connect.md'])
   })
 })

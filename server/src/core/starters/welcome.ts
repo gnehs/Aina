@@ -64,7 +64,7 @@ export function welcomeDoc({ site, isAdmin, browser, terminal, here, trip }: Wel
 
 ## 1. 把 AI 夥伴接上來
 
-複製這段話，貼給你的 AI 夥伴（例如 Claude Code 或 Codex，它要能執行指令）：
+複製這段話，貼給你的 AI 夥伴（例如 Claude Code 或 Codex，它要支援 MCP 的 OAuth，或能執行指令）：
 
 ${code(connectPrompt(site))}
 
@@ -72,9 +72,9 @@ ${code(connectPrompt(site))}
 
 接著會這樣：
 
-1. 它給你一個連結和一組代碼。
-2. 打開連結，確認代碼和它說的一樣，按「連接」。它可以改你所有的專案，私人的除外。
-3. 畫面寫「連上了」，回到這裡做下一步。
+1. 它請你打開 Aina 的確認頁，有的會直接幫你打開。
+2. 頁面上有代碼時，確認和它說的一樣；沒有代碼時，確認「同意後會回到」的是它的網站。再按「連接」。它可以改你所有的專案，私人的除外。
+3. 它說連上了，就回到這裡做下一步。
 
 不想給 AI 夥伴改或看到的專案，打開它的「成員與分享」，把「所有 AI 夥伴」改成「只讀」或「私人」。
 

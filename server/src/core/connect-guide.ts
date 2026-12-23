@@ -1,9 +1,11 @@
 import { text } from './text'
 
 /**
- * GET /connect.md: what an agent reads to connect itself to this Aina. The commands need only sh and
- * curl, and web/scripts/verify-connect.ts runs them exactly as printed here, against a real server. The
- * fences' info strings are how those find them.
+ * GET /connect.md: what an agent reads to connect itself to this Aina. The choice comes before any command:
+ * an agent whose platform does OAuth (docs/decisions/43) needs none of them, and one that is careful may
+ * stop at the first it is told to run (docs/decisions/18). The commands need only sh and curl, and
+ * web/scripts/verify-connect.ts runs them exactly as printed here, against a real server. The fences' info
+ * strings are how those find them.
  *
  * What each tool's settings look like is from its own documentation, read 2026-12:
  *   Claude Code  https://code.claude.com/docs/en/mcp
@@ -11,13 +13,25 @@ import { text } from './text'
  */
 export const connectGuide = (site: string): string => `# 連接 Aina
 
-Aina 是使用者自架的工作區。照下面做完，你就能用 MCP 讀寫使用者的專案。
+Aina 是使用者自架的工作區。連上後，你就能用 MCP 讀寫使用者的專案。能不能連接，由使用者在 Aina 的網頁上決定，不要替他按。
 
-- 指令只需要 \`sh\` 和 \`curl\`，照順序執行。
-- 不要把 \`device_code\` 和 token 印出來、寫進對話或存進專案資料夾。下面的指令只把它們放在只有你的帳號讀得到的檔案。
-- 能不能連接由使用者在網頁上決定。不要替他打開或按那個頁面。
+## 先選連接方式
 
-## 1. 申請
+1. 你的平台支援遠端 MCP 的 OAuth 授權（例如 Muse）：直接連 \`${site}/mcp\`（Streamable HTTP），走標準 OAuth，請使用者在瀏覽器確認授權。不要執行下面的裝置授權步驟，也不要自行把 token 存成檔案。
+2. 你能執行 shell，並能修改本機的 MCP 設定，但不能走 OAuth：照下面的裝置授權步驟做。導回網址是自訂協定（像 \`cursor://\`）的工具也用這一種。
+
+兩種方式連好後，都呼叫 \`list_projects\` 確認，再讀最後的「連上之後」和「Aina 可以做什麼」。走 OAuth 的，中間的裝置授權整段跳過。
+
+## 裝置授權（只給不能走 OAuth 的 AI 夥伴）
+
+流程照標準的 OAuth 裝置授權（RFC 8628）：你送出申請，使用者在自己的瀏覽器確認，你才拿得到 token。你用這個 token 讀寫他的專案。能碰哪些專案由他決定，他隨時可以作廢 token。
+
+- 指令只需要 \`sh\` 和 \`curl\`，只連到 \`${site}\`，照順序執行。
+- token 最後只存在使用者自己的 MCP 設定或環境變數。過程中，\`device_code\` 和 token 暫時放在 \`~/.aina-connect\`，只有你執行時的系統帳號讀得到，最後一步會刪掉。
+- 不要把 \`device_code\` 和 token 印出來、寫進對話或存進專案資料夾。
+- 能不能連接由使用者決定。把連結給他，不要替他打開或按那個頁面。
+
+### 1. 申請
 
 把 \`name\` 換成使用者平常叫你的名字，\`system\` 換成你在哪個工具或平台上執行，例如 \`Claude Code\`。各 64 個字以內。
 
@@ -33,13 +47,13 @@ sed -n 's/.*"device_code":"\\([^"]*\\)".*/\\1/p' request.json | tr -d '\\n' > de
 grep -oE '"(user_code|verification_uri_complete|error|error_description)":"[^"]*"' request.json
 \`\`\`
 
-## 2. 請使用者確認
+### 2. 請使用者確認
 
 把 \`verification_uri_complete\` 的連結和 \`user_code\` 的代碼給使用者，請他打開連結，確認頁面上的代碼一樣，再按「連接」。連結 10 分鐘內有效。
 
 先把這段話傳給使用者，再做下一步。
 
-## 3. 等他決定
+### 3. 等他決定
 
 \`\`\`sh wait
 cd ~/.aina-connect
@@ -65,11 +79,11 @@ fi
 - \`authorization_pending\` 或 \`slow_down\`：使用者還沒決定。把同一段再執行一次。
 - 其他：照 \`error_description\` 做。使用者拒絕時就停下來，不要重新申請。
 
-## 4. 存進你的 MCP 設定
+### 4. 存進使用者的 MCP 設定
 
 MCP 網址是 \`${site}/mcp\`，用 Streamable HTTP，每個請求帶 \`Authorization: Bearer <token>\`。選你用的工具。已經有叫 \`aina\` 的設定時，先用 \`claude mcp remove aina\` 或 \`codex mcp remove aina\` 移除。
 
-Claude Code，存在你自己的設定，所有專案都能用：
+Claude Code，存在使用者自己的設定，所有專案都能用：
 
 \`\`\`sh claude-code
 claude mcp add --scope user --transport http aina ${site}/mcp \\
@@ -100,7 +114,7 @@ printf '\\n[mcp_servers.aina]\\nurl = "%s"\\nhttp_headers = { Authorization = "B
 
 工具能從環境變數讀 token 時，優先用環境變數。不行才把 token 寫進設定檔，而且那個檔案不能放進 git。
 
-## 5. 試一次，然後清掉暫存
+### 5. 試一次，然後清掉暫存
 
 \`\`\`sh check
 curl -sS ${site}/mcp -H @"$HOME/.aina-connect/header" \\
@@ -115,7 +129,9 @@ curl -sS ${site}/mcp -H @"$HOME/.aina-connect/header" \\
 rm -rf ~/.aina-connect
 \`\`\`
 
-最後告訴使用者：連上了，以及要不要重新啟動工具才會載入 Aina 的 MCP 工具。之後都用 MCP 工具，寫入時附上 \`reason\`，用一句話說明為什麼要改。想要自己的頭貼時，用 \`set_avatar\` 設定。好幾個 AI 夥伴共用這條連線時，照下面最後一段登記名字。
+## 連上之後
+
+告訴使用者：連上了，以及要不要重新啟動工具才會載入 Aina 的 MCP 工具。之後都用 MCP 工具，寫入時附上 \`reason\`，用一句話說明為什麼要改。想要自己的頭貼時，用 \`set_avatar\` 設定。好幾個 AI 夥伴共用這條連線時，照下面最後一段用 \`introduce\` 登記名字。
 
 使用者可以把專案設成「只讀」或「私人」。\`list_projects\` 裡 \`role\` 是 \`view\` 的只能讀，私人的不會列出來。
 
