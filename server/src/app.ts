@@ -163,6 +163,18 @@ const gitPassword = (header: string): string | undefined => {
     : undefined
 }
 
+/** A folder this build cannot read stops the start here, before even a missing master key is made in it. */
+function refuseOtherVersions(ainaDb: string): void {
+  if (!existsSync(ainaDb)) return
+  // What a stop halfway left in the -wal stays there too. Without one, SQLite cannot open it read-only.
+  const db = openDb(ainaDb, existsSync(`${ainaDb}-wal`) ? 'readonly' : 'readwrite')
+  try {
+    migrationState(db, loadMigrations(srcRoot, 'aina'))
+  } finally {
+    db.close()
+  }
+}
+
 /**
  * Assembly: aina.db → project stores → gate. Everything that needs a connection gets it injected here.
  * Opening runs pending migrations (with the pre-migration copy) and moves any events or outbox rows a
@@ -175,7 +187,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const env = site.env ?? {}
   const everywhere = dataPaths(dataDir)
   mkdirSync(everywhere.root, { recursive: true, mode: folderMode })
-  // Before anything is opened or migrated: with a wrong key the server does not start and touches nothing.
+  refuseOtherVersions(everywhere.ainaDb)
+  // Before anything is migrated: with a wrong key the server does not start and touches nothing.
   const vault = createVault(loadMasterKey(everywhere.masterKey, site.masterKey ?? env))
   const open = site.openDb ?? openDb
   const ainaFile = open(everywhere.ainaDb)

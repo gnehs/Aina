@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from 'bun:test'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { openAina } from '../app'
+import { text } from '../core/text'
 import { openDb } from '../store/sqlite'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { lockPath, readLock, verifyLock } from './lock'
@@ -39,8 +41,42 @@ test('a database whose applied migration changed refuses to open', () => {
   const db = openDb(join(root, 'log.db'))
   migrate(db, loadMigrations(root, 'log'), () => 'unused')
   writeFileSync(join(dir, '0001_a.sql'), 'CREATE TABLE a (x TEXT, y TEXT);')
-  expect(() => migrate(db, loadMigrations(root, 'log'), () => 'unused')).toThrow('was changed after release')
+  expect(() => migrate(db, loadMigrations(root, 'log'), () => 'unused')).toThrow(
+    text.cli.otherVersion(db.path, 'log 1 a'),
+  )
   db.close()
+})
+
+test('a folder another version made stops the start with the reason, and nothing in it changes', () => {
+  const [root, dir] = [tempDir(), tempDir()]
+  const set = join(root, 'migrations', 'aina')
+  mkdirSync(set, { recursive: true })
+  writeFileSync(join(set, '0001_init.sql'), 'CREATE TABLE users (id TEXT PRIMARY KEY, notes_project_id TEXT);')
+  writeFileSync(join(set, '0002_logins.sql'), 'ALTER TABLE users ADD COLUMN username TEXT;')
+  const file = join(dir, 'aina.db')
+  const db = openDb(file)
+  migrate(db, loadMigrations(root, 'aina'), () => 'unused')
+  db.run("INSERT INTO users VALUES ('usr_ann', 'prj_notes', 'ann')")
+  // As it is after a stop halfway, with the last writes still in the -wal.
+  const halfway = tempDir()
+  for (const end of ['', '-wal']) copyFileSync(`${file}${end}`, join(halfway, `aina.db${end}`))
+  db.close()
+
+  for (const [folder, files] of [
+    [dir, ['aina.db']],
+    [halfway, ['aina.db', 'aina.db-wal']],
+  ] as const) {
+    const held = () => files.map((f) => readFileSync(join(folder, f)).toString('base64'))
+    const before = held()
+    expect(() => openAina(folder)).toThrow(text.cli.otherVersion(join(folder, 'aina.db'), 'aina 1 init'))
+    expect(held()).toEqual(before)
+    // The -shm is SQLite's own index of the -wal and holds nothing.
+    expect(
+      readdirSync(folder)
+        .filter((f) => !f.endsWith('-shm'))
+        .sort(),
+    ).toEqual([...files])
+  }
 })
 
 test('an upgrade copies the database to pre-migration first and keeps the newest three', () => {
