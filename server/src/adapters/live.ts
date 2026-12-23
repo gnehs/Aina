@@ -11,6 +11,8 @@ import type { Terminal } from '../actions/terminal'
 import type { DevUpdates } from '../actions/terminal-dev'
 import type { Session } from '../core/actor'
 import { findSteps, longest } from '../core/browse-view'
+import { devLimits } from '../core/dev-limits'
+import { createAllowance } from '../core/flow'
 import type { ProjectId } from '../core/ids'
 import type { HangUp } from '../core/live'
 import { ProjectIdSchema, z } from '../core/schema'
@@ -19,6 +21,8 @@ import { ProjectIdSchema, z } from '../core/schema'
 export type LiveSocket = {
   send(data: string | Uint8Array): number
   close(code?: number, reason?: string): void
+  /** Bytes sent that the browser has not taken yet. */
+  getBufferedAmount(): number
 }
 export type LiveHandler = {
   open(socket: LiveSocket): void
@@ -153,7 +157,19 @@ export async function openDevLive(
     ended ??= why
     socket?.close(liveClosed[ended].code, liveClosed[ended].reason)
   }
-  const updates = await listen({ said: (data) => (socket ? socket.send(data) : waiting.push(data)), end })
+  // Someone who takes less than is said gets no growing pile of old updates: the page starts over instead.
+  const said = (data: string) => {
+    if (!socket) return void waiting.push(data)
+    if (ended) return
+    if (socket.getBufferedAmount() > devLimits.behindBytes) return end('closing')
+    socket.send(data)
+  }
+  const { told } = devLimits
+  const may = {
+    bytes: createAllowance({ size: told.bytes, perMs: told.perMs }),
+    messages: createAllowance({ size: told.messages, perMs: told.perMs }),
+  }
+  const updates = await listen({ said, end })
   if (!updates) return null
   const stillAllowed = () => {
     let why: HangUp = 'not_allowed'
@@ -175,7 +191,9 @@ export async function openDevLive(
       timer = setInterval(stillAllowed, recheckMs)
     },
     message(data) {
-      if (typeof data === 'string' && stillAllowed()) updates.send(data)
+      if (ended || typeof data !== 'string') return
+      if (!may.messages(1) || !may.bytes(Buffer.byteLength(data))) return end('closing')
+      if (stillAllowed()) updates.send(data)
     },
     close() {
       if (timer) clearInterval(timer)

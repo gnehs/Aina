@@ -132,9 +132,11 @@ export type Requests = {
   git_give: { in: OnExchange & { readonly last: boolean }; out: Empty }
   /** What the server an app is developed with says to a GET. */
   dev_get: {
-    in: On & { readonly path: string; readonly accept: string }
+    in: On & { readonly id: string; readonly path: string; readonly accept: string }
     out: { readonly status: number; readonly type: string; readonly lasting: boolean }
   }
+  /** Whoever asked that is gone. */
+  dev_drop: { in: On & { readonly id: string }; out: Empty }
   /** Listens to that server for updates. `socket` is a name for it, new each time, so none is told before it is known. */
   dev_open: { in: OnSocket & { readonly path: string; readonly protocol: string }; out: Empty }
   dev_send: { in: OnSocket & { readonly data: string }; out: Empty }

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
-import type { DevServers } from '../actions/terminal-dev'
+import type { DevServers, Unsaid } from '../actions/terminal-dev'
 import { devStart, forPage, isDevProtocol } from '../apps/dev'
 import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
@@ -10,7 +10,9 @@ import type { Limits } from '../auth/limits'
 import type { Session } from '../core/actor'
 import { isAppAddress } from '../core/app-tab'
 import { type AppPlace, appsPath, pathOf, placeAt } from '../core/apps'
+import { devLimits } from '../core/dev-limits'
 import { notFound, type Outcome } from '../core/errors'
+import { createRoom } from '../core/flow'
 import type { BuildId } from '../core/ids'
 import { FileIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
@@ -30,6 +32,7 @@ import {
   appProblemPage,
   pageStyle,
 } from './pages'
+import { inPieces } from './pieces'
 import { renderOutcome, statusOf } from './render'
 
 const t = text.apps
@@ -134,7 +137,7 @@ export function createAppSite(deps: {
   guestBudget: GuestBudget
   registry: Registry
   files: Files['web']
-  dev: Pick<DevServers, 'get' | 'listen'>
+  dev: Pick<DevServers, 'there' | 'get' | 'listen'>
   /** The address the tabs of agents are at. */
   siteUrl: string
 }) {
@@ -202,9 +205,11 @@ export function createAppSite(deps: {
     const app = person && web.at(person, place)
     if (!app) return closed()
     if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
-    if (place.at.kind === 'dev' && !(await runs(app, ground.base))) {
-      const waiting = { title: t.page.devTitle, body: t.page.devBody(app.folder), home: false, again: true }
-      return notice(appProblemPage(waiting), 503)
+    if (place.at.kind === 'dev' && !(await runs(app, ground.base, request.signal))) {
+      const [title, body] = (await deps.dev.there())
+        ? [t.page.devTitle, t.page.devBody(app.folder)]
+        : [t.page.devOffTitle, t.page.devOffBody]
+      return notice(appProblemPage({ title, body, home: false, again: true }), 503)
     }
     const opened = (await app.ready()) ? pages.open(person, place, app.build.id, who.trial) : null
     if (opened) return itself(app, place, ground, opened)
@@ -234,8 +239,16 @@ export function createAppSite(deps: {
   }
 
   /** Whether the server in the project's terminal is there, and is for this app and not another. */
-  const runs = async (app: Standing, base: string) =>
-    (await deps.dev.get(app.projectId, `${base}${devStart[1]}`, '*/*'))?.status === 200
+  async function runs(app: Standing, base: string, quit: AbortSignal): Promise<boolean> {
+    const said = await deps.dev.get(app.projectId, `${base}${devStart[1]}`, '*/*', quit)
+    return typeof said === 'object' && said?.status === 200
+  }
+  /** For what servers in development said and browsers have not read yet. */
+  const devRoom = createRoom(devLimits.room)
+  const refused: Readonly<Record<Unsaid, { readonly message: string; readonly status: number }>> = {
+    too_large: { message: t.page.devTooLarge, status: 413 },
+    busy: { message: t.page.devBusy, status: 503 },
+  }
 
   /** A module, a style or a picture from the server in development, or its updates. */
   async function fromDev({ request, url, place, who }: Ask, app: Standing, key: string): Promise<Response> {
@@ -257,15 +270,22 @@ export function createAppSite(deps: {
       handler.close()
       return failure('invalid', text.errors.invalid, 426)
     }
-    const said = await deps.dev.get(app.projectId, path, request.headers.get('accept') ?? '*/*')
+    const said = await deps.dev.get(app.projectId, path, request.headers.get('accept') ?? '*/*', request.signal)
     // Asked again: the answer took its time, and access may have been taken back meanwhile.
     if (!said || !pages.program(key, place, web, null)) return missing
-    const { type, body } = forPage(said, base, keyed)
+    const unsaid = (why: Unsaid) => failure(why, refused[why].message, refused[why].status)
+    if (typeof said === 'string') return unsaid(said)
+    const page = forPage(said, base, keyed)
+    if (!page) return unsaid('too_large')
     // Where a redirect leads is the project's word, and is not passed on.
     const passed = said.status === 200 || (said.status >= 400 && said.status < 600)
     const status = passed ? said.status : 502
     const keep = said.lasting ? 'private, max-age=31536000, immutable' : 'no-store'
-    return new Response(body, { status, headers: { 'content-type': type, 'cache-control': keep } })
+    const headers = { 'content-type': page.type, 'cache-control': keep }
+    if (request.method === 'HEAD') return new Response(null, { status, headers })
+    const back = devRoom.take(app.projectId, page.body.length)
+    if (!back) return unsaid('busy')
+    return new Response(inPieces(page.body, back, devLimits.quietMs), { status, headers })
   }
 
   /** What a visitor's page asks for: counted by the time it takes, once all of it is here. */

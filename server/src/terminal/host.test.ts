@@ -129,7 +129,8 @@ describe.skipIf(!able)('the terminal program', () => {
   })
 
   describe('the server an app is developed with', () => {
-    const get = (project: string, path = '/') => ask('dev_get', { project, path, accept: '*/*' })
+    const get = (project: string, path = '/') =>
+      ask('dev_get', { project, id: Bun.randomUUIDv7(), path, accept: '*/*' })
     /** Listens where apps are developed, or at another port, until everything of the project is stopped. */
     async function serve(project: string, body: string, port = 'process.env.AINA_DEV_PORT') {
       const file = `serve-${Bun.randomUUIDv7()}.ts`
@@ -213,6 +214,52 @@ describe.skipIf(!able)('the terminal program', () => {
       expect(of('dev_gone')).toHaveLength(20)
     })
 
+    test('one that says too much is hung up on, and nobody else waits for it', async () => {
+      await sh(B, 'true')
+      await serve(
+        A,
+        `fetch: (r, s) => s.upgrade(r) ? undefined : new Response('no'), websocket: { backpressureLimit: 1 << 30,
+        open(ws) { setInterval(() => { while (ws.readyState === 1 && ws.getBufferedAmount() < 4e6) ws.send('x'.repeat(2e5)) }, 1) } }`,
+      )
+      const flood = ['f1', 'f2', 'f3', 'f4', 'f5']
+      for (const socket of flood) await ask('dev_open', { project: A, socket, path: '/', protocol: 'vite-hmr' })
+      const began = performance.now()
+      await ask('list', { project: B })
+      expect(performance.now() - began).toBeLessThan(1000)
+      const said = (socket: string) =>
+        t.events.flatMap((e) => (e.event === 'dev_said' && e.value.socket === socket ? [e.value.data.length] : []))
+      const gone = () => flood.filter((f) => t.events.some((e) => e.event === 'dev_gone' && e.value.socket === f))
+      for (let i = 0; i < 200 && gone().length < 5; i++) await Bun.sleep(25)
+      expect(gone()).toEqual(flood)
+      for (const f of flood) expect(said(f).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1 << 20)
+      await stop(A)
+    })
+
+    test('one message that never ends is not kept until it does', async () => {
+      await write(
+        'endless.ts',
+        `import { createHash } from 'node:crypto'
+        import { createServer } from 'node:http'
+        const server = createServer()
+        server.on('upgrade', (r, s) => {
+          const key = createHash('sha1').update(r.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+          s.write(['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade', 'Sec-WebSocket-Protocol: vite-hmr',
+            'Sec-WebSocket-Accept: ' + key, '', ''].join('\\r\\n'))
+          s.write(Buffer.from([0x81, 127, 0, 0, 0, 1, 0, 0, 0, 0]))
+          const more = () => { while (s.writable && s.write(Buffer.alloc(1 << 16, 'x'))); }
+          s.on('drain', more).on('error', () => {})
+          setTimeout(more, 100)
+        })
+        server.listen(Number(process.env.AINA_DEV_PORT), '127.0.0.1', () => console.log('serving'))`,
+      )
+      await until(A, await begin(A, 'bun endless.ts'), 'serving')
+      await ask('dev_open', { project: A, socket: 'endless', path: '/', protocol: 'vite-hmr' })
+      const gone = () => t.events.some((e) => e.event === 'dev_gone' && e.value.socket === 'endless')
+      for (let i = 0; i < 200 && !gone(); i++) await Bun.sleep(25)
+      expect(gone()).toBe(true)
+      await stop(A)
+    })
+
     test('aina-dev serves the app it is run in, under the path Aina shows it at', async () => {
       const at = 'app/apps/demo'
       for (const [name, body] of Object.entries({
@@ -240,6 +287,12 @@ describe.skipIf(!able)('the terminal program', () => {
       for (let i = 0; i < 100 && !heard().includes('/src/main.css'); i++) await Bun.sleep(50)
       expect(heard()).toContain('/src/main.css')
       expect((await sh(A, `ls -A ~/${at}`)).out.split('\n').sort()).toEqual(['aina.json', 'src'])
+      // One app at a time. The second says so, in words and not with what threw.
+      await ask('write_file', { project: A, path: 'app/apps/second/aina.json' }, Buffer.from('{}'))
+      const second = await sh(A, 'cd ~/app/apps/second && aina-dev')
+      expect(second.code).toBe(1)
+      expect(second.out).toContain('另一個 APP')
+      expect(second.out.split('\n').length).toBeLessThan(4)
       await stop(A)
     }, 60_000)
   })
@@ -658,6 +711,53 @@ time.sleep(4)'`,
         .filter((n) => n.startsWith('prj_'))
         .sort(),
     ).toEqual([A, B, D])
+  })
+})
+
+describe.skipIf(!able)('answers of a server an app is developed with', () => {
+  const stuck = `Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.AINA_DEV_PORT), idleTimeout: 60,
+    fetch: async (r) => { if (r.url.endsWith('/stuck')) await Bun.sleep(60_000); return new Response('here') } })
+    console.log('serving')`
+  async function serving(dev: NonNullable<HostConfig['dev']>) {
+    const t = await started({ dev })
+    const { begin, until } = toolsFor(t.link)
+    await t.link.ask('write_file', { project: A, path: 's.ts' }, Buffer.from(stuck))
+    await until(A, await begin(A, 'bun s.ts'), 'serving')
+    let n = 0
+    const get = (path: string, id = String(++n)) => t.link.ask('dev_get', { project: A, id, path, accept: '*/*' })
+    return {
+      t,
+      get,
+      async took(answer: Promise<unknown>) {
+        const began = performance.now()
+        await answer
+        return performance.now() - began
+      },
+    }
+  }
+
+  test('so many are asked for at once, and one that is stuck does not keep the rest waiting', async () => {
+    const { t, get, took } = await serving({ atOnce: 2, asideMs: 700, inAll: 5, answerMs: 2500 })
+    const began = performance.now()
+    const held = [failure(get('/stuck')), failure(get('/stuck'))]
+    const third = await took(get('/quick'))
+    expect([third > 500, third < 2000]).toEqual([true, true])
+    const more = Array.from({ length: 4 }, () => failure(get('/stuck')))
+    expect((await Promise.all(more)).filter((r) => r === 'busy')).toEqual(['busy'])
+    expect(await Promise.all(held)).toEqual(['no_server', 'no_server'])
+    expect(performance.now() - began).toBeGreaterThan(2400)
+    await t.stop()
+  })
+
+  test('one nobody waits for any more gives its place up at once', async () => {
+    const { t, get, took } = await serving({ atOnce: 1, asideMs: 20_000 })
+    const [first, second] = [failure(get('/stuck', 'one')), failure(get('/stuck', 'two'))]
+    const third = took(get('/quick'))
+    await Bun.sleep(200)
+    for (const id of ['two', 'one']) await t.link.ask('dev_drop', { project: A, id })
+    expect(await third).toBeLessThan(3000)
+    expect([await first, await second]).toEqual(['no_server', 'no_server'])
+    await t.stop()
   })
 })
 

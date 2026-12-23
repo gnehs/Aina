@@ -1,7 +1,20 @@
 /** An app as it is being written: who sees it, what gets through of what the project's own server says, and when it ends. */
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
+import { connect } from 'node:net'
 import type { NodeId, ProjectId } from '../core/ids'
-import { createNode, openTo, overview, publish, type ServedWorld, says, serveWorld, visitor } from '../testing/apps'
+import { TerminalFailure } from '../terminal/protocol'
+import {
+  type Checkout,
+  checkout,
+  createNode,
+  openTo,
+  overview,
+  publish,
+  type ServedWorld,
+  says,
+  serveWorld,
+  visitor,
+} from '../testing/apps'
 import { type FakeProgram, fakeProgram } from '../testing/fake-terminal'
 import { until } from '../testing/live-server'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -18,6 +31,9 @@ let project: ProjectId
 let other: ProjectId
 let page: NodeId
 let terminal: NodeId
+/** A database the app may read, as long as it declares it. */
+let list: NodeId
+let repo: Checkout
 let dev: string
 /** Where the live version is. */
 let own: string
@@ -38,11 +54,32 @@ const files: Record<string, { type: string; body: string; status?: number; lasti
   'src/broken.ts': { type: 'text/html', body: 'why', status: 500 },
 }
 const paths = () => program.calls.flatMap((c) => (c.name === 'dev_get' ? [c.input] : []))
+const keyedOf = (body: string) => body.match(/src="([^"]+)@vite\/client"/)?.[1] ?? ''
 /** The page in its frame, and where its modules are. */
 async function opened(who: TestUser) {
   const app = await browser(who).open(dev)
-  const [, keyed = ''] = app.body.match(/src="([^"]+)@vite\/client"/) ?? []
+  const keyed = keyedOf(app.body)
   return { ...app, keyed, get: (path: string) => app.file(`${keyed}${path}`) }
+}
+/** A connection that asks for something and reads no further than how it was answered. */
+function unread(path: string) {
+  const c = connect(s.port, 'localhost')
+  const seen = { status: null as number | null, leave: () => c.destroy() }
+  c.on('error', () => undefined)
+  c.once('data', (d: Buffer) => {
+    seen.status = Number(d.toString().split(' ')[1])
+    c.pause()
+  })
+  const headers = { host: `localhost:${s.port}`, ...says.asking }
+  const lines = Object.entries(headers).map(([name, value]) => `${name}: ${value}`)
+  c.write(`GET ${path} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`)
+  return seen
+}
+/** Pushes a version that reads these. */
+async function declare(read: readonly NodeId[]) {
+  repo.write({ [`apps/${own.split('/')[2]}/aina.json`]: JSON.stringify({ read, write: read }) })
+  const pushed = await repo.push('改宣告')
+  if (pushed.code !== 0) throw new Error(pushed.out)
 }
 function updates(keyed: string, protocol = 'vite-hmr') {
   const url = `${s.site.replace('http', 'ws')}${keyed}?token=t`
@@ -68,15 +105,14 @@ beforeAll(async () => {
   w.grant(vi, project, 'use', ann)
   page = await createNode(w, ann.session, project, 'app', '旅行')
   terminal = await createNode(w, ann.session, project, 'terminal', '終端機')
-  const app = await overview(
-    w,
-    w.agentSession(w.agent(ann, 'R', { grants: [{ project, role: 'develop' }] })),
-    project,
-    page,
-  )
-  await publish(w, ann, project, page, app.versions[0]?.buildId ?? '')
+  await overview(w, w.agentSession(w.agent(ann, 'R', { grants: [{ project, role: 'develop' }] })), project, page)
+  list = await createNode(w, ann.session, project, 'database', '景點')
+  repo = await checkout(s, project, w.agentToken(w.agent(ann, 'S', { grants: [{ project, role: 'develop' }] })))
   dev = new URL((await overview(w, ann.session, project, page)).devUrl ?? '').pathname
   own = dev.replace(/dev\/$/, '')
+  await declare([list])
+  const [newest] = (await overview(w, ann.session, project, page)).versions
+  await publish(w, ann, project, page, newest?.buildId ?? '')
 })
 beforeEach(() => {
   program.dev.clear()
@@ -151,7 +187,9 @@ test('the server is told a path and what kind of answer is wanted, and nothing o
     accept: 'text/css',
     cookie: 'aina_login=secret',
   })
-  expect(paths()).toEqual([{ project, path: `${dev}src/%40x.ts?import&t=1`, accept: 'text/css' }])
+  expect(paths().map(({ id, ...said }) => said)).toEqual([
+    { project, path: `${dev}src/%40x.ts?import&t=1`, accept: 'text/css' },
+  ])
 })
 
 test('without a server they are told how to start one', async () => {
@@ -255,6 +293,122 @@ test('the updates end with the server, and with the terminal program', async () 
   program.drop()
   await until(() => live.every((l) => l.closed === 1001))
   program.restart()
+})
+
+test('it ends when the person logs out, on that computer only', async () => {
+  const secret = s.world.login(bo.id)
+  const gone = await visitor(s, secret).open(dev)
+  const keyed = keyedOf(gone.body)
+  const app = await opened(bo)
+  const live = [updates(keyed), updates(app.keyed)]
+  await until(() => live.every((l) => l.said.length > 0))
+  const out = await visitor(s, secret).request('/api/actions/account.logout', {
+    method: 'POST',
+    headers: { origin: s.site, 'content-type': 'application/json' },
+    body: '{}',
+  })
+  expect(out.status).toBe(200)
+  expect([(await gone.ask('me')).status, (await gone.file(`${keyed}@vite/client`)).status]).toEqual([401, 404])
+  await until(() => live[0]?.closed === 4401)
+  expect([(await app.ask('me')).status, live[1]?.closed]).toEqual([200, null])
+  live[1]?.ws.close()
+})
+
+test('what it was given to work with ends after two hours, however busy it is; its modules go on', async () => {
+  const app = await opened(bo)
+  for (let i = 0; i < 11; i++) {
+    s.advance(10 * 60_000)
+    expect([i, await app.renew()]).toEqual([i, 200])
+  }
+  s.advance(11 * 60_000)
+  expect([(await app.ask('me')).status, await app.renew()]).toEqual([401, 401])
+  expect((await app.get('@vite/client')).status).toBe(200)
+})
+
+test('it writes nothing: the server refuses, whatever the page asks for', async () => {
+  const app = await opened(ann)
+  const { basis } = await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
+  const said = await app.api('database.write_rows', { nodeId: list, basis, rows: [{ cells: {} }] })
+  expect([said.status, ((await said.json()) as { error: { code: string } }).error.code]).toEqual([409, 'not_allowed'])
+})
+
+test('after a push the open page goes on, and what the new version no longer declares is gone at once', async () => {
+  const same = browser(bo)
+  const page = await same.open(dev)
+  const app = { ...page, keyed: keyedOf(page.body), get: (path: string) => page.file(`${keyedOf(page.body)}${path}`) }
+  const live = updates(app.keyed)
+  await until(() => live.said.length > 0)
+  const read = async () => (await app.api('database.query', { nodeId: list })).status
+  expect(await read()).toBe(200)
+  await declare([])
+  expect((await app.get('@vite/client')).status).toBe(200)
+  expect((await app.ask('me')).status).toBe(200)
+  expect(await read()).toBe(404)
+  // Whoever watches is asked again every second.
+  await Bun.sleep(1200)
+  live.ws.send('ping')
+  await until(() => program.calls.some((c) => c.name === 'dev_send' && c.input.data === 'ping'))
+  expect(live.closed).toBeNull()
+  live.ws.close()
+  // The key too, so a browser keeps the packages it has loaded.
+  expect(keyedOf((await same.open(dev)).body)).toBe(app.keyed)
+  await declare([list])
+})
+
+test('while the terminal cannot be used it says so, and asks nobody to run anything', async () => {
+  program.drop()
+  const page = await browser(bo).open(dev)
+  program.restart()
+  expect(page.status).toBe(503)
+  expect(page.body).toContain('終端機現在不能用')
+  expect(page.body).not.toContain('aina-dev')
+  await until(async () => (await browser(bo).open(dev)).status === 200)
+})
+
+test('an answer that grows too large with its addresses is refused, and so is one that was', async () => {
+  const app = await opened(bo)
+  program.dev.set(project, () => ({ type: 'text/javascript', body: dev.repeat(300_000) }))
+  expect((await app.get('x.js')).status).toBe(413)
+  program.dev.set(project, () => {
+    throw new TerminalFailure('too_large')
+  })
+  expect((await app.get('x.js')).status).toBe(413)
+})
+
+test('answers nobody reads take a share of the room and no more, and give it back', async () => {
+  const app = await opened(bo)
+  program.dev.set(project, () => ({ type: 'image/png', body: new Uint8Array(7 << 20) }))
+  const slow = Array.from({ length: 12 }, (_, i) => unread(`${app.keyed}${i}.png`))
+  await until(() => slow.every((c) => c.status !== null))
+  expect(slow.map((c) => c.status).sort()).toEqual([...Array(6).fill(200), ...Array(6).fill(503)])
+  for (const c of slow) c.leave()
+  await until(async () => {
+    const [a, b] = [unread(`${app.keyed}a.png`), unread(`${app.keyed}b.png`)]
+    await until(() => a.status !== null && b.status !== null)
+    a.leave()
+    b.leave()
+    return a.status === 200 && b.status === 200
+  })
+})
+
+test('when the browser gives up on an answer, so does the program', async () => {
+  const app = await opened(bo)
+  program.dev.set(project, () => new Promise(() => undefined))
+  const waiting = unread(`${app.keyed}slow.js`)
+  await until(() => paths().some((p) => String(p.path).endsWith('slow.js')))
+  const asked = paths().findLast((p) => String(p.path).endsWith('slow.js'))
+  waiting.leave()
+  await until(() => program.calls.some((c) => c.name === 'dev_drop' && c.input.id === asked?.id))
+})
+
+test('a page that talks without end is hung up on, and one that is told more than it takes', async () => {
+  const app = await opened(bo)
+  const live = updates(app.keyed)
+  await until(() => live.said.length > 0)
+  for (let i = 0; i < 40; i++) live.ws.send('x'.repeat(60_000))
+  await until(() => live.closed === 1001)
+  const sent = program.calls.filter((c) => c.name === 'dev_send').map((c) => String(c.input.data).length)
+  expect(sent.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1 << 20)
 })
 
 test('when the project is deleted its updates end, and its address is one that never was', async () => {

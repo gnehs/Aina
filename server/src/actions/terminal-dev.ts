@@ -4,6 +4,7 @@
  */
 import type { ProjectId } from '../core/ids'
 import type { HangUp } from '../core/live'
+import { ProgramFailure } from '../programs/wire'
 import type { Link } from '../terminal/link'
 
 export type DevAnswer = {
@@ -13,6 +14,8 @@ export type DevAnswer = {
   readonly lasting: boolean
   readonly body: Buffer
 }
+/** There is an answer, and it is more than may be passed on: by itself, or with the others there are now. */
+export type Unsaid = 'too_large' | 'busy'
 type Sink = { said(data: string): void; end(why: HangUp): void }
 type Watched = { readonly project: ProjectId; readonly sink: Sink }
 export type DevUpdates = { send(data: string): void; close(): void }
@@ -31,11 +34,24 @@ export function createDevServers(o: {
   }
 
   return {
-    /** null: nothing answers there. */
-    async get(project: ProjectId, path: string, accept: string): Promise<DevAnswer | null> {
+    /** Whether there is a program to ask at all. */
+    there: async () => (await o.link()) !== null,
+
+    /** null: nothing answers there. `quit`: nobody waits for it any more. */
+    async get(project: ProjectId, path: string, accept: string, quit: AbortSignal): Promise<DevAnswer | Unsaid | null> {
       const link = await o.link()
-      const answer = await link?.ask('dev_get', { project, path, accept }).catch(() => null)
-      return answer ? { ...answer.value, body: answer.body } : null
+      if (!link || quit.aborted) return null
+      const id = crypto.randomUUID()
+      const drop = () => quietly('giving up on a dev server', link.ask('dev_drop', { project, id }))
+      quit.addEventListener('abort', drop, { once: true })
+      try {
+        const { value, body } = await link.ask('dev_get', { project, id, path, accept })
+        return { ...value, body }
+      } catch (e) {
+        return e instanceof ProgramFailure && (e.code === 'too_large' || e.code === 'busy') ? e.code : null
+      } finally {
+        quit.removeEventListener('abort', drop)
+      }
     },
 
     /** Resolves once the server has taken it. null: it did not. */

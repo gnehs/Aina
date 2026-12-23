@@ -177,9 +177,16 @@ put(here());
 
 /**
  * An app moved by itself and its login did not come along: whoever holds the frame puts it in again. A page
- * that waits for something says after how many milliseconds.
+ * that waits for something says after how many milliseconds. On plain HTTP it may be in no frame, since
+ * browsers do not say there what a request is for, and then it loads by itself.
  */
-export const appHopScript = `setTimeout(function(){parent.postMessage({aina:'load',path:location.pathname+location.search+location.hash},location.origin)},Number(document.currentScript.dataset.after||0))`
+export const appHopScript = `(function(){
+var after=document.currentScript.dataset.after;
+setTimeout(function(){
+  if(parent!==window)parent.postMessage({aina:'load',path:location.pathname+location.search+location.hash},location.origin);
+  else if(after)location.reload();
+},Number(after||0));
+})();`
 
 const bare = (title: string, head: string, body: string, attributes = '') => `<!doctype html>
 <html lang="zh-Hant-TW"${attributes}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

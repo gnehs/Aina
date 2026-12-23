@@ -14,6 +14,11 @@ export const pageLimits = {
   graceMs: minute / 2,
   /** A page that asked for nothing for this long loads again instead. */
   idleMs: 12 * 60 * minute,
+  /**
+   * What a page in development was given ends this long after it was opened, used or not: the project's own
+   * programs can read it there. The page loads again and has new ones.
+   */
+  devMs: 2 * 60 * minute,
   /** The furthest ahead a page may date the address of a file. */
   fileMs: 60 * minute,
   /** Pages and program keys kept for one login, or for one app's link. The oldest go first. */
@@ -51,7 +56,8 @@ export type AppVisit<A, V> =
   | { readonly by: 'member'; readonly session: Session; readonly app: A }
   | { readonly by: 'visitor'; readonly visitor: Visitor; readonly app: V }
 
-type Held = { readonly holder: Holder; readonly base: string; readonly build: BuildId }
+/** `build` null: whatever is there, as at the address of an app in development. */
+type Held = { readonly holder: Holder; readonly base: string; readonly build: BuildId | null }
 type Page = Held & {
   readonly id: string
   /** Signs the addresses of files. The page has it too, so an address costs no request. */
@@ -61,6 +67,7 @@ type Page = Held & {
   changedAt: number
   expiresAt: number
   usedAt: number
+  readonly endsAt: number
 }
 
 /** What an app's page is given to work with. */
@@ -135,12 +142,12 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     }
     const who = memberOf(held.holder, tab)
     const app = who && resolve.at(who, place)
-    if (!who || !app || app.build.id !== held.build) return null
+    if (!who || !app || (held.build !== null && app.build.id !== held.build)) return null
     const session = mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope)
     return { by: 'member', session, app }
   }
 
-  function hold(held: Held): { keys: PageKeys; program: string } {
+  function hold(held: Held, lastsMs = Number.POSITIVE_INFINITY): { keys: PageKeys; program: string } {
     tidy(held)
     const page: Page = {
       ...held,
@@ -151,6 +158,7 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
       changedAt: time(),
       expiresAt: time() + pageLimits.tokenMs,
       usedAt: time(),
+      endsAt: time() + lastsMs,
     }
     pages.set(page.id, page)
     byToken.set(page.token, page)
@@ -177,13 +185,15 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     open(
       { actor, via }: Session,
       place: AppPlace,
-      build: BuildId,
+      newest: BuildId,
       tab: Tab | null,
     ): { keys: PageKeys; program: string } | null {
       const base = pathOf(place)
+      const build = place.at.kind === 'dev' ? null : newest
       if (tab) return hold({ holder: { kind: 'tab', ticket: tab.ticket }, base, build })
       if (actor.kind !== 'human' || via.kind !== 'web') return null
-      return hold({ holder: { kind: 'login', loginId: actor.loginId, userId: actor.userId }, base, build })
+      const holder = { kind: 'login', loginId: actor.loginId, userId: actor.userId } as const
+      return hold({ holder, base, build }, place.at.kind === 'dev' ? pageLimits.devMs : undefined)
     },
 
     /** The same for whoever has the link. null: as many as there may be are looking already. */
@@ -202,7 +212,7 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
       tab: Tab | null,
     ): AppVisit<A, V> | null {
       const page = byToken.get(token)
-      if (!page || !current(page, token) || time() >= page.expiresAt) return null
+      if (!page || !current(page, token) || time() >= Math.min(page.expiresAt, page.endsAt)) return null
       const found = visit(page, place, resolve, tab)
       if (found) page.usedAt = time()
       return found
@@ -220,7 +230,7 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     ): PageKeys | null {
       const page = byToken.get(token)
       if (!page) return null
-      if (!current(page, token) || time() - page.usedAt > pageLimits.idleMs) {
+      if (!current(page, token) || time() - page.usedAt > pageLimits.idleMs || time() >= page.endsAt) {
         drop(page)
         return null
       }
@@ -256,7 +266,7 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
       const page = pages.get(at.page)
       if (!page || time() >= at.until || at.until > time() + pageLimits.fileMs) return null
       if (!same(at.mac, fileSignature(page.fileKey, at.file, at.version, at.until))) return null
-      if (time() - page.usedAt > pageLimits.idleMs) return null
+      if (time() - page.usedAt > pageLimits.idleMs || time() >= page.endsAt) return null
       return visit(page, place, resolve, tab)
     },
   }

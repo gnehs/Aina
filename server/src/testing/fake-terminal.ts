@@ -19,6 +19,8 @@ const limits = {
   ...{ idleMinutes: 30, defaultMinutes: 10, maxMinutes: 60 },
 }
 
+type DevSaid = { type: string; body: string | Uint8Array; status?: number; lasting?: boolean }
+
 /** Stands in for the terminal program. A command writes what `says` answers; one with `sleep` in it runs on. */
 export function fakeProgram() {
   const commands = new Map<string, { project: string; info: CommandInfo; output: Buffer }>()
@@ -36,7 +38,7 @@ export function fakeProgram() {
     repo: 'ready' as CheckedOut,
     movedAt: 0,
     /** What the server an app is developed with says at a path, by project. */
-    dev: new Map<string, (path: string) => { type: string; body: string; status?: number; lasting?: boolean }>(),
+    dev: new Map<string, (path: string) => DevSaid | Promise<DevSaid>>(),
     /** Where a command's git comes in, when a test has one (work-in-place.test.ts). */
     door: null as Door | null,
     says: (command: string): string => `ran ${command}\n`,
@@ -141,10 +143,6 @@ export function fakeProgram() {
         return { value: { last: true }, body: files.get(String(i.transfer)) ?? raise('internal') }
       case 'checkout':
         return { value: { state: self.repo, movedAt: self.movedAt } }
-      case 'dev_get': {
-        const { body, ...said } = (self.dev.get(String(i.project)) ?? raise('no_server'))(String(i.path))
-        return { value: { status: 200, lasting: false, ...said }, body: Buffer.from(body) }
-      }
       case 'dev_open':
         if (!self.dev.has(String(i.project))) raise('no_server')
         tell({ event: 'dev_said', value: { project: String(i.project), socket: String(i.socket), data: 'hello' } })
@@ -167,6 +165,10 @@ export function fakeProgram() {
       if (sent.length) await exchange(i).give(sent)
       if (i.last) exchange(i).end()
       return { value: {} }
+    }
+    if (name === 'dev_get') {
+      const { body, ...said } = await (self.dev.get(String(i.project)) ?? raise('no_server'))(String(i.path))
+      return { value: { status: 200, lasting: false, ...said }, body: Buffer.from(body) }
     }
     return usual(name, i, sent)
   }
