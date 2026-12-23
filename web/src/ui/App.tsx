@@ -1,4 +1,5 @@
 import { Button } from '@aina/ui'
+import '../styles/auth.css'
 import { useEffect } from 'react'
 import { connectPath } from '../state/connect'
 import { sharePath } from '../state/router'
@@ -92,10 +93,11 @@ function ShellToCome() {
 function Offline() {
   useTryAgain(true, workspace.boot)
   return (
-    <main className="login">
-      <div className="login-card">
-        <h1 className="login-title">{text.boot.offlineTitle}</h1>
-        <p className="login-lead">{text.boot.offlineBody}</p>
+    <main className="entry">
+      <div className="entry-paper">
+        <img className="entry-brand" src="/icon.png" alt="" width={40} height={40} />
+        <h1 className="entry-title">{text.boot.offlineTitle}</h1>
+        <p className="entry-lead">{text.boot.offlineBody}</p>
         <Button variant="primary" wide onClick={() => void workspace.boot()}>
           {text.boot.retry}
         </Button>

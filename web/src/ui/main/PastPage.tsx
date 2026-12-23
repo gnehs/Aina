@@ -93,7 +93,7 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
         here={here}
         onLookedAgain={(basis) => setLoad({ status: 'ready', past: { ...past, basis } })}
       />
-      <article className={fills ? 'page-fill' : 'page'} aria-labelledby="page-title">
+      <article className={fills ? 'page-fill' : 'page'} data-kind={past.kind} aria-labelledby="page-title">
         <h1 id="page-title" className={fills ? 'visually-hidden' : 'page-title'}>
           {title}
         </h1>

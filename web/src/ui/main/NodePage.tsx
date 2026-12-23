@@ -33,7 +33,7 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
   }
 
   return (
-    <article className="page" aria-labelledby="page-title">
+    <article className="page" data-kind={node.kind} aria-labelledby="page-title">
       {editing ? (
         <InlineRename
           className="page-title-input"
