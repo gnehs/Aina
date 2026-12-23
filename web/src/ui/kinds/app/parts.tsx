@@ -16,6 +16,8 @@ import { text } from '../../../text'
 import { iconOfKind } from '../../icons'
 import { Confirm } from '../../share/parts'
 import { Packages } from './Packages'
+import { notAgreed } from './reach'
+import { SiteList } from './Sites'
 import type { AppStore, Version } from './store'
 
 const t = text.app
@@ -85,9 +87,10 @@ export function useChoosing(store: AppStore) {
   const { app: shown } = store.get()
   const running = shown?.versions.find((v) => v.live)
   const access = shown?.access
+  const missing = shown && asking ? notAgreed(shown, asking) : []
 
   /** Someone else may have written since this was read. The choice is still theirs to make: ask for the clock again. */
-  const choose = async (version: Version | null) => {
+  const choose = async (version: Version | null, agree: readonly string[] = []) => {
     const { app } = store.get()
     if (!app) return
     const { projectId, nodeId } = store
@@ -96,6 +99,10 @@ export function useChoosing(store: AppStore) {
     const isFirst = version !== null && !app.versions.some((v) => v.published)
     const send = (basis: number) => api.commit('apps.publish', { projectId, nodeId, basis, buildId })
     try {
+      // Agreed first, so the version is never live for a moment without what its owner just said yes to.
+      if (version && agree.length) {
+        await api.call('apps.agree_sites', { projectId, nodeId, buildId: version.buildId, sites: [...agree] })
+      }
       await send(app.basis).catch(async (e) => {
         if (failureOf(e).code !== 'conflict') throw e
         const now = await api.call('apps.get', { projectId, nodeId })
@@ -135,8 +142,11 @@ export function useChoosing(store: AppStore) {
   return {
     busy,
     ignore,
-    /** A version that was live once was agreed to then, so going back is one press. */
-    publish: (v: Version) => (v.published ? void choose(v) : setAsking(v)),
+    /**
+     * A version that was live once was agreed to then, so going back is one press, unless it asks for a site
+     * that is not agreed to now.
+     */
+    publish: (v: Version) => (v.published && !(shown && notAgreed(shown, v).length) ? void choose(v) : setAsking(v)),
     takeDown: () => setTakingDown(true),
     dialogs: (
       <>
@@ -152,10 +162,21 @@ export function useChoosing(store: AppStore) {
                 </AlertDialogDescription>
                 <Uses version={asking} than={running} />
                 <Packages now={asking.packages} live={running?.packages} />
+                {asking.sites.length ? (
+                  <>
+                    <p className="aina-label">{t.sites.asks}</p>
+                    <SiteList sites={asking.sites} fresh={missing} />
+                  </>
+                ) : null}
                 <div className="aina-inline" data-end="">
                   <AlertDialogClose className="aina-button">{t.cancel}</AlertDialogClose>
-                  <Button variant="primary" disabled={busy} onClick={() => void choose(asking)}>
-                    {t.publish}
+                  {missing.length ? (
+                    <Button disabled={busy} onClick={() => void choose(asking)}>
+                      {t.sites.publishWithout}
+                    </Button>
+                  ) : null}
+                  <Button variant="primary" disabled={busy} onClick={() => void choose(asking, missing)}>
+                    {missing.length ? t.sites.agreeAndPublish : t.publish}
                   </Button>
                 </div>
               </>

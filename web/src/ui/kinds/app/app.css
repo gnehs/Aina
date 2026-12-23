@@ -104,6 +104,48 @@
   margin-block-start: 8px;
 }
 
+.app-sites {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  & .app-uses-name {
+    display: grid;
+    flex: 1;
+    min-inline-size: 0;
+  }
+}
+
+.app-visitor-sites {
+  min-inline-size: 0;
+  margin: 14px 0 18px;
+  padding: 0;
+  border: 0;
+
+  & legend {
+    padding: 0;
+  }
+
+  & label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 44px;
+  }
+
+  & .app-uses-name {
+    flex: 1;
+    min-inline-size: 0;
+  }
+}
+
 /* The details column is narrow: everything stacks. */
 .app-details {
   display: grid;

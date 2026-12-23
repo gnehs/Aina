@@ -89,6 +89,7 @@ export function describe(c: Change, { page, byId }: Reading = {}): string {
   const ran = describeTerminal(c.detail) ?? describeAutomation(c.detail)
   if (ran !== null) return ran
   if (c.detail?.change === 'app_access') return d.appAccess(c.detail)
+  if (c.detail?.change === 'app_sites') return d.appSites(c.detail)
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
   if (c.detail?.change === 'restored') return d.restoredFrom(c.detail.title, c.detail.name, absoluteTime(c.detail.at))
   const node = nodeOf(c)

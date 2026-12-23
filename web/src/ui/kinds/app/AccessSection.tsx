@@ -13,9 +13,11 @@ import { text } from '../../../text'
 import { iconOfKind } from '../../icons'
 import { Confirm, CopyField } from '../../share/parts'
 import { type AccessControl, type AccessLevel, accessLevels, type Exposed } from './access'
+import { VisitorSiteList } from './Sites'
 import { type AppStore, useAppState } from './store'
 
 const t = text.app.access
+const sites = text.app.sites
 
 function ExposedIcon({ kind }: Pick<Exposed, 'kind'>) {
   if (kind === 'file' || kind === 'own')
@@ -56,6 +58,12 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
   const { closesTo } = access
   const showsOwn = access.exposes.some((item) => (item.kind === 'own' || item.kind === 'file') && !item.added)
   const [opening, setOpening] = useState(false)
+  /** The outside sites ticked for visitors, in the dialog that asks. A new one is not ticked by itself. */
+  const [ticked, setTicked] = useState<readonly string[]>([])
+  const askToOpen = () => {
+    setTicked(access.visitorSites)
+    setOpening(true)
+  }
   const [replacing, setReplacing] = useState(false)
   /** What it goes to once the link is closed for good, while that is asked about. */
   const [closing, setClosing] = useState<Exclude<AccessLevel, 'link'> | null>(null)
@@ -82,7 +90,7 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
   }
   /** Showing things to people without an account is asked about first, and so is ending their link. */
   const choose = (level: AccessLevel) => {
-    if (level === 'link') setOpening(true)
+    if (level === 'link') askToOpen()
     else if (access.level === 'link') setClosing(level)
     else void act(() => control.set(level))
   }
@@ -112,10 +120,20 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
       )}
       {access.asksForMore ? (
         <div className="app-more-shown">
-          <p className="app-more-shown-title">{t.moreTitle}</p>
-          <p>{t.moreBody}</p>
+          {access.exposes.some((item) => item.added) ? (
+            <>
+              <p className="app-more-shown-title">{t.moreTitle}</p>
+              <p>{t.moreBody}</p>
+            </>
+          ) : null}
+          {access.newSites.length ? (
+            <>
+              <p className="app-more-shown-title">{sites.moreTitle}</p>
+              <p>{sites.moreBody(access.newSites)}</p>
+            </>
+          ) : null}
           <div className="app-actions">
-            <Button small disabled={busy} onClick={() => setOpening(true)}>
+            <Button small disabled={busy} onClick={askToOpen}>
               {t.moreLook}
             </Button>
           </div>
@@ -125,6 +143,18 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
         <div className="app-link">
           <p className="app-version-meta">{t.linkNote}</p>
           {owner && control.live && !showsOwn ? <p className="app-version-meta">{t.ownHidden}</p> : null}
+          {owner && control.reaches.length ? (
+            <>
+              <p className="app-version-meta">
+                {access.visitorSites.length ? sites.visitorsSome(access.visitorSites) : sites.visitorsNone}
+              </p>
+              <div className="app-actions">
+                <Button small variant="ghost" disabled={busy} onClick={askToOpen}>
+                  {sites.visitorsChange}
+                </Button>
+              </div>
+            </>
+          ) : null}
           {access.link ? <CopyField label={t.link} value={access.link} copyLabel={text.app.copy} /> : null}
           {closesTo ? (
             <div className="app-actions">
@@ -155,9 +185,29 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
           <AlertDialogDescription className="aina-dialog-description">{t.openBody}</AlertDialogDescription>
           <ExposedList items={access.exposes} live={control.live} />
           <p className="app-version-meta">{t.openRisk}</p>
+          {control.reaches.length ? (
+            <VisitorSiteList
+              sites={control.reaches}
+              given={access.visitorSites}
+              ticked={ticked}
+              onTick={(site, on) => setTicked((now) => (on ? [...now, site] : now.filter((s) => s !== site)))}
+            />
+          ) : null}
           <div className="aina-inline" data-end="">
             <AlertDialogClose className="aina-button">{text.app.cancel}</AlertDialogClose>
-            <Button variant="primary" disabled={busy} onClick={() => void act(() => control.set('link'))}>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() =>
+                void act(() =>
+                  control.set('link', {
+                    shown: control.reaches,
+                    // One that was taken back while this was open is not on the list any more.
+                    ticked: control.reaches.filter((site) => ticked.includes(site)),
+                  }),
+                )
+              }
+            >
               {t.open}
             </Button>
           </div>

@@ -9,6 +9,7 @@ import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
 import { addressOf } from './address'
 import { OpenLink, useChoosing } from './parts'
+import { SitesSection } from './Sites'
 import { requestIn } from './standing'
 import { type Opened, useAppState, useOpened, type Version } from './store'
 
@@ -131,6 +132,7 @@ function Body({ store, developer, owner }: Opened) {
         ) : null}
       </section>
       {access ? <AccessSection control={access} owner={owner} store={store} /> : null}
+      <SitesSection store={store} owner={owner} />
 
       {developer ? (
         <>
