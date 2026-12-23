@@ -203,10 +203,8 @@ try {
   await step(page, 'an agent sets its own with one tool, and its person takes it away', async () => {
     const { id: agentId } = await call<{ id: string }>(page, 'agents.create', {
       name: 'Rakazo',
-      canCreateProjects: false,
     })
     const { id: projectId } = await call<{ id: string }>(page, 'projects.create', { name: '讀書會' })
-    await call(page, 'agents.set_grant', { agentId, projectId, role: 'develop' })
     const issue = { agentId, name: null, projects: 'all', expiresAt: null }
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
     const mcp = await connect(`${BASE}/mcp`, token)
