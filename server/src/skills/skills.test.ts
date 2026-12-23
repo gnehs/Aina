@@ -139,6 +139,9 @@ describe('what they mention exists', () => {
       expect(said).toContain('read_skill')
     }
     expect(actions.read).toContain('build-app')
+    for (const name of instructions.match(/[a-z]+(-[a-z]+)+/g) ?? [])
+      expect(skillNames).toContain(name as Skill['name'])
+    for (const tool of instructions.match(/[a-z]+(_[a-z]+)+/g) ?? []) expect(registry.byTool(tool)).toBeDefined()
     // Whoever starts at get_app is given the call itself.
     expect(text.apps.howTo('apps/x', true)).toContain('read_skill，參數 { "skill": "build-app" }')
     const others = ['react-dom', 'lucide-react', 'aina-dev', 'non-fast-forward']

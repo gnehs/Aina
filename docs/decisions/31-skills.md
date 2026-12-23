@@ -44,6 +44,8 @@ MCP 的 `instructions`、`howTo` 和 `AGENTS.md` 各有一句話指到它。
 - 沒有用 MCP 的 resources 或 prompts，因為不是每個 client 都會拿給模型看。工具每個 client 都有。
 - 沒有給人看的頁面，也沒有不用登入的網址。
 
+**`instructions` 也直接介紹 Aina（2026-12-24 補充）。** 原本只有「先用 read_skill 讀做法」一句。沒去讀的 AI 夥伴不知道有哪些內容種類，該用資料庫的也建成試算表。現在它寫每一種放什麼、像表格的內容先考慮資料庫。同一段文字也接在 `connect.md` 最後，因為剛連上的那次對話通常還沒載入 MCP。`create_node` 的說明有短的版本，給不把 `instructions` 交給模型的 client。
+
 ## 權限
 
 - 內容是固定的，跟專案、身分無關。有登入或有 token 就能讀，沒有任何專案權限也可以。
