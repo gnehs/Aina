@@ -91,6 +91,14 @@ export function SectionTree({
 
   const focusRow = (key: string) => handleRef.current?.api.focus(key)
 
+  /** The row that keeps the focus when `key` goes with all that is in it: the next one, or the one above. */
+  const besides = (key: string): string => {
+    const at = model.visible.findIndex((r) => r.key === key)
+    const inside = (k: string | null | undefined): boolean => !!k && (k === key || inside(model.meta.get(k)?.parentKey))
+    const next = model.visible.slice(at).find((r) => !inside(r.key)) ?? model.visible[at - 1]
+    return next?.key ?? key
+  }
+
   const activate = (key: string) => {
     const ref = parseKey(key)
     const projectId = model.meta.get(key)?.projectId
@@ -109,6 +117,8 @@ export function SectionTree({
     const ref = parseKey(key)
     const project = projectOf(key)
     const editable = project && !isReadOnly(project)
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z')
+      return !(e.target instanceof HTMLInputElement) && workspace.undoRemove()
     switch (e.key) {
       case 'Enter':
         activate(key)
@@ -131,7 +141,10 @@ export function SectionTree({
         if (ref.kind === 'node' && editable) workspace.startRename(ref.id, 'tree')
         return true
       case 'Delete':
-        if (ref.kind === 'node' && editable) void workspace.remove(ref.id)
+        if (ref.kind === 'node' && editable) {
+          focusRow(besides(key))
+          void workspace.remove(ref.id)
+        }
         return true
       case 'ContextMenu':
         openMenu(key, e.target as HTMLElement)
