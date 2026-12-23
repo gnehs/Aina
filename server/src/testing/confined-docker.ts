@@ -17,7 +17,7 @@ const targets = process.env.AINA_TEST_TARGET ? [process.env.AINA_TEST_TARGET] : 
  * the packages of apps/packages/real.test.ts.
  */
 const withAll = [
-  ...['src/isolate/', 'src/imports/', 'src/exports/', 'src/apps/build.test.ts'],
+  ...['src/isolate/', 'src/imports/', 'src/exports/', 'src/account/avatar/', 'src/apps/build.test.ts'],
   ...[
     'src/apps/packages/packages.test.ts',
     'src/apps/packages/mirror.test.ts',

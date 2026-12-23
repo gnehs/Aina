@@ -1,5 +1,6 @@
 /** What every feature that needs a child answers, as JSON. For a machine without locks (no-locks.ts). */
 import { readdirSync } from 'node:fs'
+import { writePng } from '../account/avatar/png'
 import { isolates } from '../isolate/pool'
 import { checkout, createNode, overview, serveWorld } from './apps'
 import { filesClient } from './files'
@@ -11,8 +12,9 @@ const ann = w.user('小安')
 const projectId = await w.createProject(ann)
 const files = filesClient(w, ann, projectId)
 const basis = async () => ({ basis: (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis })
-const said = async (action: string, input: object) => {
-  const r = await w.invoke(ann.session, action, { projectId, ...input })
+const said = (action: string, input: object) => saidOf(action, { projectId, ...input })
+const saidOf = async (action: string, input: object) => {
+  const r = await w.invoke(ann.session, action, input)
   if (!r.ok) return r.error.code === 'invalid' ? r.error.issues[0]?.message : r.error.message
   return (r.value as { calculation?: { message: string } }).calculation?.message ?? 'ok'
 }
@@ -21,6 +23,7 @@ const node = async (kind: string) => {
   return (await w.ok<{ id: string }>(ann.session, 'tree.create_node', input)).id
 }
 const [sheet, database, doc] = [await node('sheet'), await node('database'), await node('doc')]
+const onePixel = writePng(1, new Uint8Array([200, 80, 40, 255])).toString('base64')
 const file = await files.upload('a.csv', 'a,b\n1,2\n')
 
 /** An app that uses a package, pushed as an agent pushes it, to an Aina that has an npm to ask. */
@@ -51,6 +54,7 @@ const answers = {
   sql: await said('database.sql', { sql: 'SELECT 1' }),
   doc: await said('doc.insert_blocks', { ...(await basis()), nodeId: doc, afterBlockId: null, markdown: '**a**' }),
   build: pushed.out,
+  avatar: await saidOf('account.set_avatar', { image: onePixel }),
   // Nothing of this needs a child.
   tree: await said('tree.create_node', { ...(await basis()), parentId: null, kind: 'doc', title: 'x' }),
 }

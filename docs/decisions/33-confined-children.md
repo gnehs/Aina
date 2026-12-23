@@ -1,6 +1,6 @@
 # 關住處理內容的子程序（2026-12-22）
 
-匯入、匯出、APP 建置、SQL、公式和文件的 Markdown 都在 aina 的子程序裡處理別人的內容。以前子程序只有時間和記憶體的上限，和 aina 是同一個系統使用者，所以 ExcelJS、mammoth、jsdom、esbuild 或 SQLite 只要有一個漏洞，一個檔案就能讀到整個 `/data`，再從網路送出去。這是[隔離邊界總表](../architecture/isolation.md)的 G1。
+匯入、匯出、APP 建置、SQL、公式、文件的 Markdown 和頭貼（決定 42）都在 aina 的子程序裡處理別人的內容。以前子程序只有時間和記憶體的上限，和 aina 是同一個系統使用者，所以 ExcelJS、mammoth、jsdom、esbuild 或 SQLite 只要有一個漏洞，一個檔案就能讀到整個 `/data`，再從網路送出去。這是[隔離邊界總表](../architecture/isolation.md)的 G1。
 
 ## 決定
 
