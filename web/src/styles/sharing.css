@@ -368,3 +368,12 @@ textarea.input.mono {
   justify-self: start;
   margin-top: 4px;
 }
+
+/* The picture an agent chose. Its gray ring tells it from a person's. */
+.agent-picture {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  outline: 2px solid #7f8c84;
+}

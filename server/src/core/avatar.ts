@@ -23,6 +23,8 @@ export type PicturedActor =
 /** Pixels as red, green, blue and alpha, row after row, `side` by `side`. */
 export type Square = { readonly side: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 
+export type Color = readonly [red: number, green: number, blue: number]
+
 export const avatarPolicy = {
   /** Every avatar is this wide and high. */
   side: 256,
@@ -39,16 +41,18 @@ export const avatarPolicy = {
 /** Where a picture with see-through parts lies: `margin` of the whole is left on each side of it. */
 const margin = 0.14
 /** Behind a picture that is mostly dark, and behind one that is mostly light. The same in both themes. */
-const behindDark = [0xee, 0xf2, 0xea] as const
-const behindLight = [0x27, 0x33, 0x2c] as const
+const behindDark: Color = [0xee, 0xf2, 0xea]
+const behindLight: Color = [0x27, 0x33, 0x2c]
 /** A few soft pixels at an edge do not make a picture see-through. */
 const seeThroughShare = 0.01
+/** With more of its edge covered than this, the picture was cut there, and room around it would show the cut. */
+const cutShare = 0.3
 
 /**
  * The square as an avatar: opaque, on the ground it needs. Only what the circle shows counts, so an icon whose
- * corners alone are see-through fills it. null: there is nothing to see.
+ * corners alone are see-through fills it, and so does a part of a larger picture. null: there is nothing to see.
  */
-export function onGround({ side, rgba }: Square): Square | null {
+export function onGround({ side, rgba }: Square): (Square & { readonly ground: Color }) | null {
   const centre = (side - 1) / 2
   let inside = 0
   let seeThrough = 0
@@ -67,10 +71,11 @@ export function onGround({ side, rgba }: Square): Square | null {
   }
   if (weight === 0) return null
   const ground = light / weight < 128 ? behindDark : behindLight
-  const whole = seeThrough / inside > seeThroughShare ? Math.round(side / (1 - 2 * margin)) : side
+  const roomy = seeThrough / inside > seeThroughShare && coveredEdge({ side, rgba }) <= cutShare
+  const whole = roomy ? Math.round(side / (1 - 2 * margin)) : side
   const before = Math.floor((whole - side) / 2)
   const out = new Uint8ClampedArray(whole * whole * 4)
-  for (let at = 0; at < out.length; at += 4) out.set([...ground, 255], at)
+  for (let at = 0; at < out.length; at++) out[at] = at % 4 === 3 ? 255 : (ground[at % 4] ?? 0)
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
       const from = (y * side + x) * 4
@@ -79,5 +84,16 @@ export function onGround({ side, rgba }: Square): Square | null {
       for (let c = 0; c < 3; c++) out[to + c] = (rgba[from + c] ?? 0) * a + (ground[c] ?? 0) * (1 - a)
     }
   }
-  return { side: whole, rgba: out }
+  return { side: whole, rgba: out, ground }
+}
+
+/** How much of the outermost pixels, all the way round, hides what is behind it. */
+function coveredEdge({ side, rgba }: Square): number {
+  let covered = 0
+  for (let i = 0; i < side; i++) {
+    for (const pixel of [i, (side - 1) * side + i, i * side, i * side + side - 1]) {
+      if ((rgba[pixel * 4 + 3] ?? 0) >= 250) covered++
+    }
+  }
+  return covered / (side * 4)
 }

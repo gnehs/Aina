@@ -10,12 +10,19 @@ import { ssoFailureText } from '../../state/sso'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
+import { AvatarSection } from './AvatarSection'
 
 type Security = Output<'account.security'>
 
-/** Name and time zone. */
+/** Picture, name and time zone. */
 export function ProfileSettings() {
-  return <ProfileSection />
+  const me = useWorkspace((s) => s.me)
+  return (
+    <>
+      {me ? <AvatarSection me={me} /> : null}
+      <ProfileSection />
+    </>
+  )
 }
 
 /** How the person logs in: password, passkeys and the identity service. */
