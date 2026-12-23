@@ -1,0 +1,138 @@
+/* 設定 → 個人資料: the person's picture, and the dialog that crops one (ui/settings/AvatarCrop.tsx). */
+.avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.avatar-large {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  font-size: 26px;
+}
+
+.avatar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  & .field-hint {
+    flex-basis: 100%;
+    margin: 0;
+  }
+}
+
+.avatar-crop {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) auto;
+  gap: 16px 28px;
+  justify-content: center;
+}
+
+.avatar-stage {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--aina-accent);
+    outline-offset: 3px;
+  }
+
+  & canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* What the circle leaves out: its shadow, as far as the square goes. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: 0 0 0 200px rgb(0 0 0 / 0.55);
+    pointer-events: none;
+  }
+}
+
+.avatar-previews {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  & li {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+  }
+
+  & canvas {
+    border-radius: 50%;
+  }
+}
+
+.avatar-zoom {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  grid-column: 1;
+  font-size: 14px;
+
+  & input {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    margin: 0;
+    accent-color: var(--aina-accent);
+  }
+}
+
+.avatar-how {
+  grid-column: 1 / -1;
+  margin: 0 0 16px;
+}
+
+.avatar-empty {
+  margin: 10px 0 0;
+  font-size: 14px;
+
+  &:empty {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .avatar-actions .button {
+    min-height: 44px;
+  }
+
+  .avatar-crop {
+    grid-template-columns: minmax(0, 320px);
+  }
+
+  .avatar-previews {
+    flex-direction: row;
+    align-items: end;
+  }
+}

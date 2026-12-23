@@ -200,7 +200,11 @@ function AgentSection({
     <section className="account-section agent-section" aria-labelledby={`${id}-title`}>
       <div className="agent-head">
         <span className="item-icon" aria-hidden="true">
-          <Bot size={18} strokeWidth={1.75} />
+          {agent.image ? (
+            <img className="agent-picture" src={agent.image} alt="" width={32} height={32} />
+          ) : (
+            <Bot size={18} strokeWidth={1.75} />
+          )}
         </span>
         {renaming ? (
           <form
@@ -237,6 +241,21 @@ function AgentSection({
               {text.agents.rename}
             </button>
           )}
+          {agent.image ? (
+            <button
+              type="button"
+              className="button small ghost"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await api.call('agents.remove_avatar', { agentId: agent.id })
+                  return text.agents.avatarRemoved(agent.name)
+                })
+              }
+            >
+              {text.agents.removeAvatar}
+            </button>
+          ) : null}
           <button type="button" className="button small danger" disabled={busy} onClick={() => setConfirming(true)}>
             {text.agents.revoke}
           </button>

@@ -16,7 +16,7 @@
 PNG、JPEG、WebP，每邊最多 4096 像素。檔案庫裡的檔案最多 10 MB，網頁裁好的圖最多 512 KB。
 
 - 照中間裁成正方形，縮成 256×256，存成 WebP。
-- 圓形裡看得到透明的圖，四周各留 14%，底下墊一個顏色：圖偏暗墊 `#eef2ea`，偏亮墊 `#27332c`，兩個主題相同。只有四個角透明的圖不留。規則在 `core/avatar.ts`，網頁的預覽用同一份，所以看到的就是存下的。
+- 圓形裡看得到透明的圖，四周各留 14%，底下墊一個顏色：圖偏暗墊 `#eef2ea`，偏亮墊 `#27332c`，兩個主題相同。只有四個角透明的圖不留。邊緣有三成以上被圖蓋住時也不留，例如放大之後只取一部分的圖，不然切口會露在圓形裡。規則在 `core/avatar.ts`，網頁的預覽用同一份，所以看到的就是存下的。
 - SVG 不收：Bun 的解碼器不認得，Aina 也不為它加一個算圖的程式。
 - GIF 和 AVIF 不收。會動的 WebP，AI 夥伴送來時退回；人在網頁上裁切時用的是第一格。
 
@@ -64,3 +64,12 @@ PNG、JPEG、WebP，每邊最多 4096 像素。檔案庫裡的檔案最多 10 MB
 ## 上限
 
 每個人和每個 AI 夥伴連續換 10 次之後，每 6 分鐘一次，失敗的也算，因為每一次都要解碼。移除不算。同時解碼的數量、每次 15 秒和 512 MB 的上限在 `isolate/pool.ts`。
+
+## 畫面
+
+![調整頭貼](assets/avatars-crop.png)
+![個人資料](assets/avatars-profile.png)
+![AI 夥伴頁的移除頭貼](assets/avatars-agent.png)
+![透明的圖，深色](assets/avatars-crop-dark.png)
+![手機](assets/avatars-crop-mobile.png)
+![手機深色](assets/avatars-crop-mobile-dark.png)

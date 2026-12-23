@@ -73,6 +73,12 @@ test('an icon that is see-through only at its corners fills the circle', async (
   like(r.pixel(128, 4), [200, 80, 40])
 })
 
+test('a part cut out of a see-through picture fills the circle, so the cut does not show', async () => {
+  const r = await remake(painted(400, (_, y) => (y < 120 ? [0, 0, 0, 0] : [30, 30, 60, 255])))
+  like(r.pixel(2, 200), [30, 30, 60])
+  like(r.pixel(128, 20), [0xee, 0xf2, 0xea])
+})
+
 test('what is not a PNG, JPEG or WebP is refused, whatever it calls itself', async () => {
   const { format } = text.avatars.unreadable
   expect(await refusal(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'))).toBe(format)
