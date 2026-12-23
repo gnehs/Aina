@@ -16,7 +16,10 @@ export function Budget() {
   const [error, setError] = useState<Error | null>(null)
   useEffect(() => {
     const load = () => {
-      sql('SELECT 類別, SUM(金額) AS 金額, COUNT(*) AS 筆數 FROM 花費 GROUP BY 類別').then(setSpent, setError)
+      sql('SELECT 類別, SUM(金額) AS 金額, COUNT(*) AS 筆數 FROM 花費 GROUP BY 類別 ORDER BY 金額 DESC').then(
+        setSpent,
+        setError,
+      )
       sql('SELECT 日期, SUM(金額) AS 金額 FROM 花費 GROUP BY 日期').then(setDaily, setError)
     }
     load()

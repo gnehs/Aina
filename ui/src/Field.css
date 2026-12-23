@@ -73,6 +73,7 @@
   }
   .aina-item-actions > .aina-input {
     width: auto;
+    max-width: min(100%, 24ch);
   }
   .aina-textarea {
     padding-block: 6px;
