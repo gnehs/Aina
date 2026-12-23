@@ -272,26 +272,16 @@ test('a restore point made before a migration goes through it when it is read or
   w.close()
 })
 
-test('a full-copy point from the previous engine is converted on open; one without its file leaves the list', async () => {
-  const { w, ann, projectId, store, create, rename } = await setup()
-  const a = await create('第一天')
-  const s = store()
-  s.db.checkpoint()
-  const [old, gone] = [newId.restorePoint(), newId.restorePoint()]
-  const legacy = join(s.paths.snapshots, `${old}.db`)
-  s.db.vacuumInto(legacy)
-  const by = JSON.stringify({ kind: 'human', userId: ann.id, name: '小安' })
-  const insert =
-    'INSERT INTO restore_points (id, at, clock, kind, cause, name, by, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  s.log.run(insert, [old, '2026-12-01T00:00:00.000Z', 1, 'manual', 'manual', '舊的', by, sha256File(legacy)])
-  s.log.run(insert, [gone, '2026-12-02T00:00:00.000Z', 1, 'manual', 'manual', '不見的', by, 'x'])
-  await rename(a, '抵達京都')
+test('a listed point without its content leaves the list on open', async () => {
+  const { w, ann, projectId, store, point } = await setup()
+  const kept = await point()
+  store().log.run(
+    `INSERT INTO restore_points (id, at, clock, kind, cause, name, by, sha256)
+     SELECT ?, at, clock, kind, cause, '不見的', by, 'x' FROM restore_points WHERE id = ?`,
+    [newId.restorePoint(), kept.id],
+  )
+  expect(await points(w, ann, projectId)).toHaveLength(2)
   w.reopen()
-
-  expect((await points(w, ann, projectId)).map((p) => p.id)).toEqual([old])
-  expect(existsSync(legacy)).toBe(false)
-  expect(await w.ok(ann.session, 'timemachine.tree_at', { projectId, pointId: old })).toMatchObject({
-    tree: [{ title: '第一天' }],
-  })
+  expect((await points(w, ann, projectId)).map((p) => p.id)).toEqual([kept.id])
   w.close()
 })

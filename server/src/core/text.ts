@@ -348,9 +348,7 @@ export const text = {
     otherVersion: (path: string, migration: string) =>
       `${path} 是另一個版本的 Aina 建立的，這個版本打不開，也沒有改動它（對不上的 migration：${migration}）。請換回原本的版本，或換一個新的資料夾`,
     pendingMigrations: '資料庫需要升級。請先用新版本啟動一次伺服器，再執行這個指令',
-    legacyRestorePoints: (project: string, converted: number, lost: number) =>
-      `專案 ${project}：${converted} 個舊格式的還原點已轉成新格式` +
-      (lost ? `，${lost} 個找不到檔案或內容不符，已從清單移除` : ''),
+    lostRestorePoints: (project: string, lost: number) => `專案 ${project}：${lost} 個還原點找不到內容，已從清單移除`,
     scheduleFailed: (project: string) => `專案 ${project} 的自動還原點排程失敗：`,
     resetLinkUsage: '用法：bun run --cwd server reset-link <帳號名稱>',
     resetLinkFor: (username: string, hours: number) =>

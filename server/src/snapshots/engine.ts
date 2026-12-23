@@ -1,4 +1,3 @@
-import { existsSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { WriteMeta } from '../changes/committer'
 import type { ActorSnapshot } from '../core/actor'
@@ -12,16 +11,7 @@ import { failpoint } from '../store/failpoint'
 import { removeDbFiles, sha256File } from '../store/files'
 import type { ProjectStore } from '../store/project-store'
 import { type Db, openDb } from '../store/sqlite'
-import {
-  type Extracted,
-  ensurePointSchema,
-  extract,
-  extractSlowly,
-  ingest,
-  pageSizeOf,
-  storedPointIds,
-  sweep,
-} from './points'
+import { type Extracted, ensurePointSchema, extract, extractSlowly, ingest, storedPointIds, sweep } from './points'
 
 export type RestorePointKind = 'manual' | 'auto'
 export type RestorePointCause =
@@ -66,42 +56,22 @@ const liveRows = (store: ProjectStore) =>
 
 /**
  * Brings points.db in line with the list in log.db when a project's files open:
- *   - a point log.db lists but points.db lacks, stored as a full copy `snapshots/<id>.db` by the
- *     previous engine, is converted; a full copy is a database image, so its recorded hash still holds
- *   - a listed point with neither is unreachable and leaves the list
+ *   - a point log.db lists but points.db lacks is unreachable and leaves the list
  *   - points.db entries log.db does not list (a crash between the two writes) are swept
- * Every step is safe to repeat, so a crash in the middle is finished by the next open.
+ * Every step is safe to repeat, so a crash in the middle is finished by the next open. Returns how many
+ * points left the list.
  */
-export function recoverPoints(
-  store: ProjectStore,
-  now: () => Date = () => new Date(),
-): { converted: number; lost: number } {
+export function recoverPoints(store: ProjectStore, now: () => Date = () => new Date()): number {
   ensurePointSchema(store.points)
   const stored = new Set(storedPointIds(store.points))
-  let converted = 0
-  let lost = 0
-  for (const row of liveRows(store)) {
-    if (stored.has(row.id)) continue
-    const legacy = join(store.paths.snapshots, `${row.id}.db`)
-    if (existsSync(legacy)) {
-      const pageSize = pageSizeOf(legacy)
-      const sha = ingest(store.points, row.id, legacy, pageSize, Math.floor(statSync(legacy).size / pageSize))
-      if (sha === row.sha256) {
-        stored.add(row.id)
-        converted++
-        continue
-      }
-    }
+  const lost = liveRows(store).filter((row) => !stored.has(row.id))
+  for (const row of lost) {
     store.log.run('UPDATE restore_points SET deleted_at = ? WHERE id = ?', [now().toISOString(), row.id])
-    lost++
-  }
-  for (const f of readdirSync(store.paths.snapshots)) {
-    if (/^rp_.*\.db(-wal|-shm)?$/.test(f)) rmSync(join(store.paths.snapshots, f), { force: true })
   }
   const live = new Set<string>(liveRows(store).map((r) => r.id))
   if (storedPointIds(store.points).some((id) => !live.has(id))) sweep(store.points, live)
   store.points.checkpoint()
-  return { converted, lost }
+  return lost.length
 }
 
 /**
