@@ -3,7 +3,7 @@
  * with a fixed seed, down to the order in which steps of the network and timers happen; the seed is in
  * the test's name.
  */
-import { afterAll, describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, onTestFinished, test } from 'bun:test'
 import {
   type CellValue,
   type Column,
@@ -236,6 +236,10 @@ describe('one table, step by step', () => {
   }, 30_000)
 
   test('what a full database refuses is told, holds nothing else up, and is undone here', async () => {
+    // Full much sooner. That the server holds to the real size is in its own database.test.ts.
+    const size = limits.size
+    onTestFinished(() => void Object.assign(limits, { size }))
+    Object.assign(limits, { size: 2_000_000 })
     const { server, through, a, id, cell, close } = await named('清水寺')
     const name = columnOf(a, 'col_name')
     const fill = (count: number) => {
@@ -247,13 +251,13 @@ describe('one table, step by step', () => {
       )
       return ids
     }
-    const first = fill(900)
+    const first = fill(90)
     await through(a.save())
     expect(a.snapshot().save.kind).toBe('saved')
-    const more = fill(150)
+    const more = fill(15)
     await through(a.save())
     const [refused] = a.snapshot().refused
-    expect(refused).toMatchObject({ rows: 150, cells: 150, partly: false, step: { deed: 'paste' } })
+    expect(refused).toMatchObject({ rows: 15, cells: 15, partly: false, step: { deed: 'paste' } })
     expect(refused?.message).toContain('2,000 萬字')
     expect(a.snapshot().save).toMatchObject({ kind: 'failed' })
     expect(a.unsaved()).toBe(true)
@@ -264,7 +268,7 @@ describe('one table, step by step', () => {
     await through(a.save())
     const names = async () => (await server()).rows.map((r) => String(r.cells.col_name)).filter((s) => s.length < 100)
     expect(await names()).toEqual(['音羽山清水寺', '嵐山'])
-    expect((await server()).total).toBe(902)
+    expect((await server()).total).toBe(92)
     expect(a.snapshot().refused).toHaveLength(1)
 
     // The newest first: the row, what is in it, the other cell, and then what never left.
@@ -273,22 +277,22 @@ describe('one table, step by step', () => {
     }
     expect(cell(a)).toBe('清水寺')
     expect(await through(a.undo())).toMatchObject({ kind: 'dropped', step: { deed: 'paste' } })
-    expect(a.snapshot()).toMatchObject({ refused: [], total: 901, save: { kind: 'saved' } })
+    expect(a.snapshot()).toMatchObject({ refused: [], total: 91, save: { kind: 'saved' } })
     expect(a.unsaved()).toBe(false)
     expect(more.map((x) => a.row(x))).toEqual(more.map(() => null))
 
     // Once there is room, asking again is enough.
-    const last = fill(150)
+    const last = fill(15)
     await through(a.save())
     expect(a.snapshot().refused).toHaveLength(1)
-    for (const x of first.slice(0, 200)) a.remove(x)
+    for (const x of first.slice(0, 20)) a.remove(x)
     await through(a.save())
     a.again()
     await through(a.save())
     expect(a.snapshot()).toMatchObject({ refused: [], save: { kind: 'saved' } })
-    expect((await server()).rows.filter((r) => last.includes(r.id))).toHaveLength(150)
+    expect((await server()).rows.filter((r) => last.includes(r.id))).toHaveLength(15)
     close()
-  }, 60_000)
+  })
 
   test('one refused thing among many that waited together is found, and the rest are saved', async () => {
     const { server, through, net, a, id, close } = await named('清水寺')
