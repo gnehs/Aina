@@ -93,6 +93,8 @@ describe('proxy', () => {
     stops.push(() => s.stop(true))
     return { port: s.port ?? 0, seen }
   }
+  /** Where Aina is when the test is not about that. */
+  const elsewhere: OwnName = { host: '192.0.2.77', port: 1 }
   type Rules = Lookup & {
     allowPrivate?: string[]
     own?: readonly OwnName[]
@@ -104,7 +106,7 @@ describe('proxy', () => {
     inner?: { host: string; socket: string }
   }
   const start = async (rules: Rules): Promise<ProxyServer> => {
-    const reach = createReach({ allowPrivate: [], own: [], ...rules })
+    const reach = createReach({ allowPrivate: [], own: [elsewhere], ...rules })
     const p = await startProxy({
       ...reach.lookup,
       policy: reach.policy({ sites: rules.sites ?? (() => null), opened: rules.opened ?? (() => []) }),
@@ -320,6 +322,18 @@ describe('proxy', () => {
       expect(aina.seen).toEqual([])
     })
 
+    test('nothing at all while nobody said where Aina is', async () => {
+      const a = origin()
+      const at = `nas.test:${a.port}`
+      const refused: unknown[] = []
+      const rules: Rules = { ...anyway, opened: () => [{ host: 'nas.test', ports: [a.port] }] }
+      const get = `GET http://${at}/ HTTP/1.1\r\nHost: x\r\n\r\n`
+      expect(await raw(await proxy(rules), get)).toContain('inside')
+      const untold = await proxy({ ...rules, own: [], onRefused: (...r) => refused.push(r) })
+      expect(await raw(untold, get)).toStartWith('HTTP/1.1 403')
+      expect(refused).toEqual([[at, 'aina']])
+    })
+
     test('never where Aina answers, however the address is written, nor when its name cannot be looked up', async () => {
       let where: () => string[] = () => ['10.1.2.3']
       const own = ownNames('http://aina.test:3000', 'http://[fd12:0::5]:3000')
@@ -453,7 +467,7 @@ describe('proxy', () => {
         expect(await raw(port, tunnel(host))).toStartWith('HTTP/1.1 403')
         expect(refused.pop()).toEqual([host, 'not_opened'])
       }
-      expect(asked).toEqual(['github.test', 'files.pypi.test', 'odd.test'])
+      expect(asked.filter((h) => h !== elsewhere.host)).toEqual(['github.test', 'files.pypi.test', 'odd.test'])
     })
   })
 

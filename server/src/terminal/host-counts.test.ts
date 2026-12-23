@@ -97,11 +97,10 @@ async function started({ limits, minFreeMb, env, sandbox: other, ...over }: Over
   }
   const logged: string[] = []
   const host = await startHost(config, sandbox, (m) => logged.push(m))
+  /** Where Aina is. The program reaches nothing until it is told. */
+  const told = () => ({ set: {}, origins: 'http://192.0.2.77' })
   const connected = () =>
-    createLink(
-      { socket: config.socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} },
-      () => undefined,
-    )
+    createLink({ socket: config.socket, ownSocket: '', workspaces: '', told, env: {} }, () => undefined)
   const link = connected()
   stops.push(async () => {
     await link.stop()

@@ -97,7 +97,8 @@ export function createReach(
       return {
         trusts: (t) => opts.allowPrivate.includes(`${t.host}:${t.port}`),
         byName(t) {
-          if (t.host === insideName || [...own.values()].some((o) => o.host === t.host)) return 'aina'
+          // Not told where Aina is, it could not keep anyone away from it: then nothing is reached.
+          if (!told || t.host === insideName || [...own.values()].some((o) => o.host === t.host)) return 'aina'
           if (listed(t) || may.opened().some((a) => opens(a, t, null))) return null
           const ip = parseIp(t.host)
           return ip && !isPublicIp(ip) ? (mayOpen(t.host) ? 'not_opened' : 'never') : 'not_listed'
