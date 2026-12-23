@@ -77,6 +77,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           </IconButton>
         </Bar>
       ) : null}
+      {app.backendOff ? <Bar words={app.backendOff} /> : null}
       {asked?.requested ? (
         <Request
           asked={asked}
@@ -156,11 +157,11 @@ function linkedWords(linked: Linked, asked: number): string {
 }
 
 /** One line above the app, only when there is something to say. */
-function Bar({ words, children }: { words: string; children: ReactNode }) {
+function Bar({ words, children }: { words: string; children?: ReactNode }) {
   return (
     <div className="app-bar" role="status">
       <p>{words}</p>
-      <div className="app-actions">{children}</div>
+      {children ? <div className="app-actions">{children}</div> : null}
     </div>
   )
 }

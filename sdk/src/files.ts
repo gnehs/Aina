@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ChangeReceipt } from '../../server/src/registry'
-import { inLine, versions } from './basis'
 import { ApiError, call, sendPiece, toAinaError } from './client'
+import { page } from './page-data'
 import type { AinaError, AppFiles, FileInfo, FilesState, ListOptions, UploadOptions } from './types'
 
 /** How many files are on their way at once. The rest of a large selection waits its turn here. */
@@ -34,6 +34,7 @@ const sawAll = (files: readonly FileInfo[], at: number) => {
   for (const f of files) saw(f.id, at)
 }
 
+const { inLine, versions } = page.basis
 const now = async () => (await versions({})).basis
 
 async function write<T>(ids: readonly string[], sent: Promise<{ value: T; change?: ChangeReceipt }>): Promise<T> {

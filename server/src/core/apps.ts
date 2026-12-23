@@ -1,4 +1,4 @@
-import type { ActorSnapshot } from './actor'
+import type { ActorSnapshot, Session } from './actor'
 import type { BuildId, NodeId, ProjectId } from './ids'
 import { z } from './schema'
 import { defineTable, type RowOf, type RowRule } from './table'
@@ -33,6 +33,23 @@ const isOutsideHost = (raw: string): raw is OutsideHost => hostName.test(raw) &&
  */
 export const outsideHost = (raw: string, own: readonly string[]): OutsideHost | null =>
   isOutsideHost(raw) && !own.includes(raw) ? raw : null
+
+/**
+ * Whose page a request to an app's server came from (auth/apps.ts). Unlike a visit to a page, it says so
+ * also once another version is live, so the page can be told that it is the old one, and what is under way
+ * can be finished.
+ */
+export type ServerCaller = {
+  /** The version the page was made of. */
+  readonly build: BuildId
+  /**
+   * Their Session as it stands now, narrowed to what `resolve` finds for them. null: they may no longer.
+   * Asked each time, so what was taken back is gone for the very next call.
+   */
+  enter<A extends { readonly nodeId: NodeId; readonly scope: AppScope }>(
+    resolve: (session: Session) => A | null,
+  ): { readonly session: Session; readonly app: A } | null
+}
 
 /** The app itself. `title` names its folder in the file library; null when agents may not know it. */
 export type AppPage = { readonly id: NodeId; readonly title: string | null }
@@ -178,6 +195,8 @@ export type AppBuild = {
   readonly issues: readonly BuildIssue[]
   readonly packages: readonly UsedPackage[]
   readonly manifest: AppManifest | null
+  /** The hash of the program `server/index.ts` was bundled into. null: this version has no server side. */
+  readonly server: string | null
   /** It has been live, or was about to be: it is never cleaned up. */
   readonly kept: boolean
   readonly requested: { readonly at: string; readonly note: string; readonly by: ActorSnapshot } | null

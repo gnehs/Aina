@@ -1,0 +1,274 @@
+/**
+ * An app with a server side, in headless Chromium: two people read and write one database through it, a
+ * preview can only read, a new version takes page and program live together, and going back returns both.
+ * The server runs the programs with the in-process stand-in (server/src/testing/serve-with-backend.ts).
+ *
+ *   bun run --cwd web verify     build, then check
+ *   VERIFY_PORT=4000 bun scripts/verify-app-backend.ts    when the default port is taken
+ */
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { chromium, type Frame, type Page } from 'playwright'
+import { assert, call, createScript, removeSamples, setupLink, startServer, stopServer } from './harness'
+
+const PORT = Number(process.env.VERIFY_PORT ?? 9800)
+const BASE = `http://localhost:${PORT}`
+const work = mkdtempSync(join(tmpdir(), 'aina-verify-app-backend-'))
+const script = createScript({
+  name: 'app-backend',
+  // A preview's write is refused, and the old page is told there is a new version.
+  expected: /Failed to load resource: the server responded with a status of (403|404|409|503)|ERR_CONNECTION_REFUSED/,
+  pictures: {},
+})
+
+const main = `
+import { api, apiUrl } from '@aina/sdk'
+import '@aina/sdk/style.css'
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+
+function App() {
+  const [rows, setRows] = useState<string[]>([])
+  const [said, setSaid] = useState('')
+  const load = async () => {
+    const res = await api('/api/orders')
+    if (res.ok) setRows(await res.json())
+  }
+  useEffect(() => { void load() }, [])
+  const add = async () => {
+    const res = await api('/api/orders', { method: 'POST', body: '便當' })
+    const got = await res.json()
+    setSaid(res.ok ? got.did : got.error.code + ' ' + got.error.message)
+    await load()
+  }
+  return (
+    <main>
+      <h1>訂餐</h1>
+      <img id="badge" src={apiUrl('/api/badge')} alt="標誌" width="40" height="40" />
+      <button onClick={add}>加一筆</button>
+      <p id="said">{said}</p>
+      <ul>{rows.map((r, i) => <li key={i}>{r}</li>)}</ul>
+    </main>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)
+`
+
+const server = (orders: string, version: string) => `
+const orders = '${orders}'
+const badge = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>'
+export default {
+  async fetch(request, env) {
+    const { pathname } = new URL(request.url)
+    if (pathname === '/api/badge') return new Response(badge, { headers: { 'content-type': 'image/svg+xml' } })
+    if (pathname !== '/api/orders') return new Response('', { status: 404 })
+    if (request.method === 'GET') {
+      const { rows } = await env.database(orders).query()
+      return Response.json(rows.map((r) => r.cells['名稱']))
+    }
+    const me = await env.me()
+    try {
+      await env.database(orders).insert({ 名稱: me.name + ' 點了' + (await request.text()) + '${version}' })
+      return Response.json({ did: '點好了' })
+    } catch (e) {
+      return Response.json({ did: e.code })
+    }
+  },
+}
+`
+
+const git = (cwd: string, args: string[]) =>
+  new Promise<void>((resolve, reject) => {
+    const env = {
+      PATH: process.env.PATH ?? '',
+      HOME: work,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_AUTHOR_NAME: 'Agent',
+      GIT_AUTHOR_EMAIL: 'agent@example.test',
+      GIT_COMMITTER_NAME: 'Agent',
+      GIT_COMMITTER_EMAIL: 'agent@example.test',
+    }
+    const proc = spawn('git', args, { cwd, env, stdio: ['ignore', 'ignore', 'pipe'] })
+    let said = ''
+    proc.stderr.on('data', (b: Buffer) => {
+      said += b.toString()
+    })
+    proc.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`git ${args[0]}: ${said}`))))
+  })
+
+let running = startServer(join(work, 'data'), PORT, {}, undefined, 'server/src/testing/serve-with-backend.ts')
+try {
+  const setup = await setupLink(running)
+  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const refused: string[] = []
+  const ann = await script.open(browser)
+  const bob = await script.open(browser)
+  for (const who of [ann, bob]) {
+    who.context.on('response', (r) => {
+      if (r.status() === 401) refused.push(`${r.request().method()} ${r.url().replace(/\?.*/, '')}`)
+    })
+  }
+  const { page } = ann
+  let projectId = ''
+  let node = ''
+  let live = ''
+  let orders = ''
+  let folder = ''
+  const clone = join(work, 'clone')
+
+  const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
+  const act = async <T>(name: string, input: object) =>
+    call<T>(page, name, { projectId, basis: await basis(), ...input })
+  type App = {
+    repo: string
+    folder: string
+    live: { url: string; number: number } | null
+    versions: { buildId: string; number: number; previewUrl: string; server: boolean }[]
+  }
+  const get = () => call<App>(page, 'apps.get', { projectId, nodeId: node })
+  const push = async (files: Record<string, string>) => {
+    for (const [path, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(clone, folder, path)), { recursive: true })
+      writeFileSync(join(clone, folder, path), body)
+    }
+    await git(clone, ['add', '-A'])
+    await git(clone, ['commit', '-qm', '改'])
+    await git(clone, ['push', '-q', 'origin', 'main'])
+  }
+  const inner = async (tab: Page): Promise<Frame> => {
+    const frame = await (await tab.waitForSelector('iframe')).contentFrame()
+    assert(frame, 'no app in a frame')
+    return frame
+  }
+  const shows = async (tab: Page, words: string) => (await inner(tab)).getByText(words).first().waitFor()
+  const add = async (tab: Page) => (await inner(tab)).getByRole('button', { name: '加一筆' }).click()
+  const open = async (tab: Page, url: string) => {
+    await tab.goto(url)
+    await (await inner(tab)).getByRole('heading', { name: '訂餐' }).waitFor()
+  }
+
+  await script.step(page, '準備：一個資料庫、一個有後端的 APP，兩個人', async () => {
+    await page.goto(setup)
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="displayName"]').fill('小安')
+    await page.getByRole('button', { name: '建立並登入' }).click()
+    await removeSamples(page)
+    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: '團訂' })).id
+    orders = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'database', title: '訂單' })).id
+    node = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'app', title: '訂餐' })).id
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
+    const { token } = await call<{ token: string }>(page, 'agents.issue_token', {
+      agentId: agent.id,
+      name: null,
+      projects: [projectId],
+      expiresAt: null,
+    })
+    const app = await get()
+    folder = app.folder
+    await git(work, ['clone', '-q', app.repo.replace('://', `://agent:${token}@`), clone])
+    await push({
+      'aina.json': JSON.stringify({ write: [orders] }),
+      'src/main.tsx': main,
+      'server/index.ts': server(orders, ''),
+    })
+    const { versions } = await get()
+    assert(versions[0]?.server && versions[0].number === 2, JSON.stringify(versions))
+    await act('apps.publish', { nodeId: node, buildId: versions[0].buildId })
+    await call(page, 'apps.set_access', {
+      projectId,
+      nodeId: node,
+      level: 'members',
+      buildId: versions[0].buildId,
+      shown: [orders],
+    })
+    live = (await get()).live?.url ?? ''
+
+    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
+    await bob.page.goto(`${BASE}${invite.path}`)
+    await bob.page.locator('input[name="displayName"]').fill('小布')
+    await bob.page.locator('input[name="password"]').fill('correct horse battery')
+    await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(bob.page)
+    await call(page, 'members.add', { projectId, username: 'bob', role: 'use' })
+  })
+
+  await script.step(page, '兩個人透過後端寫同一個資料庫，看得到彼此的', async () => {
+    await open(page, `${BASE}/p/${projectId}/n/${node}`)
+    await open(bob.page, live)
+    // The signed address of a picture loads inside the page that has no origin.
+    const wide = await (await inner(page))
+      .locator('#badge')
+      .evaluate(async (img: HTMLImageElement) => (await img.decode(), img.naturalWidth))
+    assert(wide === 40, `the picture is ${wide} wide`)
+    await add(page)
+    await shows(page, '小安 點了便當')
+    await open(bob.page, live)
+    await shows(bob.page, '小安 點了便當')
+    await add(bob.page)
+    await shows(bob.page, '小布 點了便當')
+    await open(page, `${BASE}/p/${projectId}/n/${node}`)
+    await shows(page, '小布 點了便當')
+    await script.shot(page, 'two-people')
+  })
+
+  await script.step(page, '預覽版的後端只能讀；上線後畫面和後端一起換，舊畫面被告知重新整理', async () => {
+    await push({ 'server/index.ts': server(orders, '（新版）') })
+    const { versions } = await get()
+    const next = versions[0]
+    assert(next && next.number === 3 && next.server, JSON.stringify(versions))
+    const preview = await script.open(browser, { state: await ann.context.storageState() })
+    await open(preview.page, next.previewUrl)
+    await shows(preview.page, '小布 點了便當')
+    await add(preview.page)
+    await shows(preview.page, 'not_allowed')
+    await preview.context.close()
+    // Bob's page is still of the version before.
+    await act('apps.publish', { nodeId: node, buildId: next.buildId })
+    await add(bob.page)
+    await shows(bob.page, 'updated APP 有新版本了')
+    await open(bob.page, live)
+    await add(bob.page)
+    await shows(bob.page, '小布 點了便當（新版）')
+  })
+
+  await script.step(page, '換回上一版，後端也一起回去', async () => {
+    const { versions } = await get()
+    const before = versions.find((v) => v.number === 2)
+    assert(before, JSON.stringify(versions))
+    await act('apps.publish', { nodeId: node, buildId: before.buildId })
+    await open(bob.page, live)
+    const count = async () => (await inner(bob.page)).getByText('小布 點了便當', { exact: true }).count()
+    await shows(bob.page, '小布 點了便當')
+    const had = await count()
+    await add(bob.page)
+    await shows(bob.page, '點好了')
+    for (let i = 0; i < 50 && (await count()) === had; i++) await bob.page.waitForTimeout(100)
+    assert((await count()) === had + 1, 'the old program wrote the old words')
+  })
+
+  await script.step(page, '沒有執行程式的伺服器：節點寫原因，api() 回沒有開', async () => {
+    // The real server on the same data: nothing here runs programs.
+    // Pages left open ask again while there is no server, which the console reports.
+    await bob.context.close()
+    await page.goto('about:blank')
+    await stopServer(running)
+    running = startServer(join(work, 'data'), PORT, {})
+    await running.ready
+    await open(page, `${BASE}/p/${projectId}/n/${node}`)
+    await page.getByRole('status').filter({ hasText: '這台 Aina 沒有開終端機服務' }).waitFor()
+    await add(page)
+    await shows(page, 'unavailable')
+    await script.shot(page, 'no-runner')
+  })
+
+  if (refused.length) console.log(refused.join('\n'))
+  await browser.close()
+} finally {
+  await stopServer(running)
+  rmSync(work, { recursive: true, force: true })
+}
+script.finish()

@@ -4,13 +4,14 @@ import { remakeAvatar } from './account/avatar/remake'
 import { createAddresses } from './actions/addresses'
 import { createAutomation } from './actions/automation'
 import { createAvatars } from './actions/avatars'
+import { type AppConnections, absentRunner, createBackends, noConnections } from './actions/backends'
 import { type BrowserDeps, createBrowser } from './actions/browser'
-import type { ActionDef } from './actions/define'
+import { type ActionDef, mutates } from './actions/define'
 import { createDeletion, nothing } from './actions/deletion'
 import { createExports } from './actions/exports'
 import { createFaces, viewerOf } from './actions/faces'
 import { createFiles, type FileLimits } from './actions/files'
-import { createInvoke, createVisitorInvoke, visibleTo } from './actions/invoke'
+import { createInvoke, createVisitorInvoke, type Invoke, visibleTo } from './actions/invoke'
 import { allowedPrivately, createOutbound, type OutboundOptions } from './actions/outbound'
 import { createPersonas } from './actions/personas'
 import { createSecrets } from './actions/secrets'
@@ -40,6 +41,7 @@ import { createSsoNow } from './auth/sso-now'
 import { issueAgentToken, issueScimToken } from './auth/tokens'
 import { visitorOf } from './auth/view-links'
 import { createWebAuth } from './auth/web'
+import type { BackendRunner } from './backend/contract'
 import { findChromium } from './browser/launch'
 import { createLink } from './browser/link'
 import type { Session } from './core/actor'
@@ -138,6 +140,10 @@ export type SiteOptions = {
   browser?: Env
   /** Another way to the browser program. Tests give one that answers by itself. */
   browserLink?: BrowserDeps['connect']
+  /** What runs the server side of apps. Without one nothing does, and a version that has one cannot go live. */
+  backendRunner?: BackendRunner
+  /** The outside sites apps may ask. */
+  appConnections?: AppConnections
   /** The same two for the terminal. */
   terminal?: Env
   terminalLink?: TerminalDeps['connect']
@@ -260,6 +266,16 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     hasFolder,
     metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
     pictured: (session) => (viewerOf(session) ? faces.of(session).actor : null),
+    backend: { problem: () => backends.problem(), tryOut: (code, source) => backends.tryOut(code, source) },
+  })
+  const backends = createBackends({
+    runner: site.backendRunner ?? absentRunner,
+    connections: site.appConnections ?? noConnections,
+    apps: apps.web,
+    // There by the time a request can come in.
+    invoke: () => invoke,
+    action: (name) => registry.byName(name),
+    sweepMs: site.sweepMs ?? 5_000,
   })
   try {
     stores.drainEvents()
@@ -470,6 +486,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       stores: stores.forget,
       files: files.forget,
       apps: apps.forget,
+      backends: backends.stopProject,
       browser: browser.forget,
       terminal: terminal.forget,
       automation: automation.forget,
@@ -554,6 +571,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     files: files.project,
     exports: exported.project,
     apps: apps.project,
+    backends,
     browser,
     terminal,
     addresses,
@@ -567,7 +585,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     avatars,
     personas: createPersonas({ aina, now }),
   })
-  const invoke = createInvoke({ aina, gate, services })
+  const run = createInvoke({ aina, gate, services })
+  /** A process of an app's server ends as soon as something a person did means it should, not at the next sweep. */
+  const invoke: Invoke = async (def, session, ...asked) => {
+    const outcome = await run(def, session, ...asked)
+    if (outcome.ok && mutates(def) && !session.app) backends.settle()
+    return outcome
+  }
   const starters = createStarters({
     aina,
     deletion,
@@ -628,6 +652,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     guestBudget,
     registry,
     files: files.web,
+    backends,
     dev: terminal.dev,
     siteUrl,
     siteHosts,
@@ -649,6 +674,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     browser,
     terminal,
     automation,
+    backends,
     pointSchedule,
     deletion,
     sweepUploads: async () => {
@@ -713,6 +739,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     close() {
       deletion.close()
       automation.close()
+      backends.stop().catch((e) => console.error(text.cli.backendStopFailed, e))
       browser.close()
       terminal.close()
       stores.closeAll()

@@ -64,7 +64,8 @@ export async function build(
     if (!r.ok) return stopped(r)
     const { value } = r
     if (!value.ok) return { ...value, ...(value.damaged && { again: true }) }
-    const bytes = value.files.reduce((sum, f) => sum + (f.base64.length * 3) / 4, 0)
+    const program = value.server ? Buffer.byteLength(value.server.source) : 0
+    const bytes = value.files.reduce((sum, f) => sum + (f.base64.length * 3) / 4, program)
     return bytes > buildLimits.outputBytes ? { ok: false, issues: [about(text.apps.build.tooLarge)] } : value
   }
   const result = await once()

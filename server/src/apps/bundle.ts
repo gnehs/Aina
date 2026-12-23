@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import { dirname, join, posix } from 'node:path'
 import * as esbuild from 'esbuild-wasm/esm/browser'
 import { exports as exported } from 'resolve.exports'
@@ -10,10 +11,11 @@ import type { Plan } from './packages/lockfile'
 import { type Asked, Damaged, type Found, type Modules, openModules } from './packages/modules'
 import { given, packageOf } from './packages/names'
 import { stoppedIn } from './packages/refused'
-import { approved, esbuildWasm, pageStart, reactRoot, solar } from './platform'
+import { approved, esbuildWasm, noFetch, pageStart, reactRoot, serverSdk, serverStart, solar } from './platform'
 
 /**
- * Turns an app's source into static files, inside the child process (build-child.ts).
+ * Turns an app's source into static files, and `server/index.ts` into one program if it has that, inside the
+ * child process (build-child.ts). Both are only parsed and joined here; the program is run elsewhere.
  *
  * Nothing in the repo runs. esbuild only parses and joins, and this build of it is WebAssembly with no
  * file system, so it cannot read the disk whatever the source says: every path it wants comes to the
@@ -37,6 +39,8 @@ export type BundleResult =
       readonly ok: true
       readonly files: readonly OutputFile[]
       readonly map: string
+      /** The program of the app's server, one ES module (server/src/backend/contract.ts). null: it has none. */
+      readonly server: { readonly source: string; readonly map: string } | null
       /** The npm packages that are in those files. */
       readonly packages: readonly UsedPackage[]
       /** What will not work when it runs, though it could be built. */
@@ -52,6 +56,12 @@ export type BundleResult =
 const t = text.apps.build
 /** What the browser loads first: error reports, so an app that fails on its first line is still heard of. */
 const first = { path: 'start', namespace: 'aina' }
+/** What the runner of a server loads: the app's handlers, with `env` made for them (sdk/src/backend.ts). */
+const serverFirst = { path: 'server', namespace: 'aina' }
+type Target = 'browser' | 'server'
+export const serverEntry = (root: string) => `${root}/server/index.ts`
+/** A program is one file of code: what only a page can use has no place in it. */
+const forPagesOnly: ReadonlySet<esbuild.Loader> = new Set(['file', 'css', 'local-css'])
 
 /** The other parts of React: react-dom/server, react/compiler-runtime. null when it has no such part. */
 function partOfReact(specifier: string): string | null {
@@ -230,21 +240,29 @@ type Findings = {
   readonly stopped: Map<string, readonly string[]>
 }
 
-function sources(input: BundleInput, modules: Modules | null, icons: string, found: Findings): esbuild.Plugin {
+function sources(
+  target: Target,
+  input: BundleInput,
+  modules: Modules | null,
+  icons: string,
+  found: Findings,
+): esbuild.Plugin {
+  const server = target === 'server'
   const files = new Map(input.files.map((f) => [f.path, f]))
   const own = shared(files)
   const pick = (path: string) => extensions.map((e) => path + e).find((p) => files.has(p))
 
   const local = (path: string, importer: string): esbuild.OnResolveResult => {
-    const target = posix.normalize(posix.join(posix.dirname(importer), path))
-    if (target.startsWith('..')) return refuse(t.outside(path))
-    if (!target.startsWith(`${input.root}/`) && !target.startsWith('packages/')) return refuse(t.otherApp(path))
-    const hit = pick(target)
+    const wanted = posix.normalize(posix.join(posix.dirname(importer), path))
+    if (wanted.startsWith('..')) return refuse(t.outside(path))
+    if (!wanted.startsWith(`${input.root}/`) && !wanted.startsWith('packages/')) return refuse(t.otherApp(path))
+    const hit = pick(wanted)
     return hit ? { path: hit, namespace: 'repo' } : refuse(t.missing(path))
   }
 
   const platform = (path: string): esbuild.OnResolveResult => {
-    const file = approved[path] ?? partOfReact(path)
+    if (server && path !== '@aina/sdk') return refuse(text.apps.backend.pageOnly(packageOf(path)))
+    const file = server ? serverSdk : (approved[path] ?? partOfReact(path))
     if (!file) return refuse(t.givenPart(path, packageOf(path)))
     return { path: file, namespace: 'platform', sideEffects: keepsUnused(file) }
   }
@@ -256,6 +274,7 @@ function sources(input: BundleInput, modules: Modules | null, icons: string, fou
   }
 
   const bare = (path: string, importer: string, asked: Asked): esbuild.OnResolveResult => {
+    if (server && isBuiltin(path)) return { path, external: true }
     const name = packageOf(path)
     if (given.has(name)) return platform(path)
     // Like Node: the folder the file is in, then the root of the repo.
@@ -284,6 +303,7 @@ function sources(input: BundleInput, modules: Modules | null, icons: string, fou
       return refusePackage(text.apps.packages.remote(id, a.path))
     }
     const path = asked === 'css' ? bareName(a.path) : a.path
+    if (server && isBuiltin(path)) return { path, external: true }
     const hit = modules.fromPackage(a.importer, path, asked)
     if (hit.in !== 'nowhere') return packaged(hit, a.path.slice(path.length))
     found.why.set(`${a.importer}\0${a.path}`, hit.why)
@@ -292,7 +312,7 @@ function sources(input: BundleInput, modules: Modules | null, icons: string, fou
 
   /** What a script gets of a file it cannot read is its address. A style sheet finds it from where it is itself. */
   function asAddress<R extends esbuild.OnResolveResult | undefined>(asked: Asked, hit: R) {
-    if (asked === 'css' || (hit?.namespace !== 'repo' && hit?.namespace !== 'npm')) return hit
+    if (server || asked === 'css' || (hit?.namespace !== 'repo' && hit?.namespace !== 'npm')) return hit
     const by = hit.namespace === 'npm' ? packageLoaders : loaders
     if (by[extensionOf(hit.path ?? '')] !== 'file') return hit
     return { ...hit, namespace: addressed[asked][hit.namespace] }
@@ -302,10 +322,12 @@ function sources(input: BundleInput, modules: Modules | null, icons: string, fou
     name: 'aina',
     setup(b) {
       b.onResolve({ filter: /.*/ }, (a) => {
-        if (a.kind === 'entry-point') return first
+        if (a.path === noFetch) return { path: noFetch, namespace: 'platform' }
+        if (a.kind === 'entry-point') return server ? serverFirst : first
         if (a.namespace === first.namespace) {
           if (a.path === 'page') return { path: pageStart, namespace: 'platform' }
-          return { path: `${input.root}/src/main.tsx`, namespace: 'repo' }
+          if (a.path === 'shim') return { path: serverStart, namespace: 'platform' }
+          return { path: server ? serverEntry(input.root) : `${input.root}/src/main.tsx`, namespace: 'repo' }
         }
         const next = onward.get(a.namespace)
         if (next) return { path: a.path, namespace: next }
@@ -342,6 +364,7 @@ function sources(input: BundleInput, modules: Modules | null, icons: string, fou
         if (!file) return { errors: [{ text: t.missing(a.path) }] }
         found.loaded.add(a.path)
         if (!loader) return { errors: [{ text: t.fileType(ext || a.path) }] }
+        if (server && forPagesOnly.has(loader)) return { errors: [{ text: text.apps.backend.fileType(ext) }] }
         const contents = file.encoding === 'utf8' ? file.content : Buffer.from(file.content, 'base64')
         const head = typeof contents === 'string' ? contents : contents.subarray(0, 60).toString('latin1')
         if (head.startsWith(lfsPointer)) return { errors: [{ text: t.lfs }] }
@@ -352,15 +375,21 @@ function sources(input: BundleInput, modules: Modules | null, icons: string, fou
         if (!file) return { errors: [{ text: t.missing(a.path) }] }
         const ext = extensionOf(file.file)
         const loader = packageLoaders[ext]
-        if (!loader) return refusePackage(text.apps.packages.fileType(file.id, ext || file.file))
+        if (!loader || (server && forPagesOnly.has(loader))) {
+          return refusePackage(text.apps.packages.fileType(file.id, ext || file.file))
+        }
         if (loader === 'file') return { contents: file.bytes, loader }
         const contents = Buffer.from(file.bytes).toString('utf8')
-        const stopped = stoppedIn(file.id, contents)
+        const stopped = server ? [] : stoppedIn(file.id, contents)
         if (stopped.length) found.stopped.set(a.path, stopped)
         return { contents, loader: file.file.endsWith('.module.css') ? 'local-css' : loader }
       })
       b.onLoad({ filter: /.*/, namespace: 'nothing' }, () => ({ contents: 'module.exports = {}', loader: 'js' }))
-      b.onLoad({ filter: /.*/, namespace: first.namespace }, () => ({ contents: "import 'page'\nimport 'main'" }))
+      b.onLoad({ filter: /.*/, namespace: first.namespace }, () => ({
+        contents: server
+          ? "import app from 'main'\nimport { serveBackend } from 'shim'\nexport default serveBackend(app)"
+          : "import 'page'\nimport 'main'",
+      }))
       b.onLoad({ filter: /.*/, namespace: 'platform' }, (a) => {
         if (a.path === solar) return { contents: icons, loader: 'js' }
         const contents = readGiven(a.path).toString('utf8')
@@ -383,7 +412,8 @@ function issueOf(m: esbuild.Message, found: Findings): BuildIssue {
   const inPackage = m.location?.file.startsWith('npm:')
   const [, wanted] = m.text.match(/^Could not resolve "(.+)"$/) ?? []
   const why = m.detail === named ? m.text : inPackage && wanted ? found.why.get(`${placeOf(m)}\0${wanted}`) : undefined
-  const message = why ?? noExport(m.text) ?? m.text
+  const noDefault = /^No matching export in "repo:.+\/server\/index\.ts" for import "default"$/.test(m.text)
+  const message = why ?? noExport(m.text) ?? (noDefault ? text.apps.backend.noDefault : m.text)
   // Nobody can mend a line of someone else's package, so it is only named.
   if (inPackage) return at(null, why ?? text.apps.packages.broken(placeOf(m) ?? '', message))
   return {
@@ -410,11 +440,11 @@ const failedMessages = (e: unknown): readonly esbuild.Message[] | null =>
 export const maxIssues = 20
 
 /** How much of what was built came from each package, and which of their warnings are about a part that stayed. */
-function fromPackages(meta: esbuild.Metafile, plan: Plan | undefined, stopped: Findings['stopped']) {
+function fromPackages(metas: readonly esbuild.Metafile[], plan: Plan | undefined, stopped: Findings['stopped']) {
   const known = new Map(plan?.packages.map((p) => [p.id, p]))
   const used = new Map<string, UsedPackage>()
   const said = new Set<string>()
-  for (const output of Object.values(meta.outputs)) {
+  for (const output of metas.flatMap((meta) => Object.values(meta.outputs))) {
     for (const [input, { bytesInOutput }] of Object.entries(output.inputs)) {
       const path = input.match(/^npm:(.*?)(?:[?#].*)?$/)?.[1]
       const p = path && known.get(path.match(/^(@[^/]+\/)?[^/(]+/)?.[0] ?? '')
@@ -446,63 +476,107 @@ async function drawnWrong(wrong: readonly WrongIcon[], input: BundleInput, found
   )
 }
 
-export async function bundle(input: BundleInput): Promise<BundleResult> {
-  const entry = `${input.root}/src/main.tsx`
-  if (!input.files.some((f) => f.path === entry)) return { ok: false, issues: [at(entry, t.noEntry)] }
-  const icons = iconsIn(input.files)
-  const modules = input.packages && openModules(input.packages.plan, input.packages.tarballs)
+/** What both builds of an app share. */
+const common = {
+  bundle: true,
+  write: false,
+  outdir: '/',
+  format: 'esm',
+  target: 'es2023',
+  jsx: 'automatic',
+  // What a package's author asked to stay with their work, and the credit for the icons.
+  legalComments: 'eof',
+  charset: 'utf8',
+  sourcemap: 'external',
+  sourcesContent: false,
+  metafile: true,
+  logLevel: 'silent',
+  tsconfigRaw: '{}',
+} as const satisfies esbuild.BuildOptions
+
+type Built = esbuild.BuildResult<{ write: false; metafile: true }>
+type Attempt =
+  | { readonly ok: true; readonly built: Built; readonly stopped: Findings['stopped'] }
+  | { readonly ok: false; readonly issues: readonly BuildIssue[]; readonly damaged?: string }
+
+async function attempt(target: Target, input: BundleInput, icons: ReturnType<typeof iconsIn>): Promise<Attempt> {
+  const modules = input.packages && openModules(input.packages.plan, input.packages.tarballs, target)
   const found: Findings = { loaded: new Set(), why: new Map(), stopped: new Map() }
   let damaged: string | null = null
-  const plugin = sources(input, modules, drawings(icons.names), found)
-  let built: esbuild.BuildResult<{ write: false; metafile: true }>
+  const drawn = target === 'browser' ? drawings(icons.names) : ''
+  const plugins = [sources(target, input, modules, drawn, found)]
+  const options: esbuild.BuildOptions =
+    target === 'browser'
+      ? {
+          entryPoints: { app: first.path },
+          // Next to the script and the style sheet, wherever those are served from.
+          publicPath: './',
+          entryNames: '[name]-[hash]',
+          assetNames: 'assets/[name]-[hash]',
+          platform: 'browser',
+          minify: true,
+          // Packages written for more than browsers look for these; without them the first line that does stops the app.
+          define: {
+            'process.env.NODE_ENV': '"production"',
+            ...(modules && { 'process.env': '{}', global: 'globalThis' }),
+          },
+        }
+      : {
+          entryPoints: { server: serverFirst.path },
+          platform: 'node',
+          // Not minified: what the program throws is read by whoever wrote it.
+          define: { 'process.env.NODE_ENV': '"production"' },
+          inject: [noFetch],
+        }
+  let built: Built
   try {
-    built = await esbuild.build({
-      entryPoints: { app: first.path },
-      bundle: true,
-      write: false,
-      outdir: '/',
-      // Next to the script and the style sheet, wherever those are served from.
-      publicPath: './',
-      entryNames: '[name]-[hash]',
-      assetNames: 'assets/[name]-[hash]',
-      format: 'esm',
-      platform: 'browser',
-      target: 'es2023',
-      jsx: 'automatic',
-      minify: true,
-      // What a package's author asked to stay with their work, and the credit for the icons.
-      legalComments: 'eof',
-      charset: 'utf8',
-      sourcemap: 'external',
-      sourcesContent: false,
-      metafile: true,
-      logLevel: 'silent',
-      tsconfigRaw: '{}',
-      // Packages written for more than browsers look for these; without them the first line that does stops the app.
-      define: {
-        'process.env.NODE_ENV': '"production"',
-        ...(modules && { 'process.env': '{}', global: 'globalThis' }),
-      },
-      plugins: [plugin],
-    })
+    built = (await esbuild.build({ ...common, ...options, plugins })) as Built
   } catch (e) {
     const messages = failedMessages(e)
     // Not about the source: running out of stack, for one. What it left behind goes with this process.
     if (!messages) throw e
     for (const m of messages) if (m.detail instanceof Damaged) damaged = m.detail.id
     if (damaged) return { ok: false, issues: [at(null, text.apps.packages.damaged(damaged))], damaged }
-    const wrong = await drawnWrong(icons.wrong, input, found)
+    const wrong = target === 'browser' ? await drawnWrong(icons.wrong, input, found) : []
     return { ok: false, issues: [...wrong, ...issuesOf(messages, found)].slice(0, maxIssues) }
   }
-  const wrong = await drawnWrong(icons.wrong, input, found)
-  if (wrong.length) return { ok: false, issues: wrong.slice(0, maxIssues) }
-  const files = built.outputFiles.map((f) => ({ path: f.path.replace(/^\/+/, ''), contents: f.contents }))
+  const wrong = target === 'browser' ? await drawnWrong(icons.wrong, input, found) : []
+  return wrong.length ? { ok: false, issues: wrong.slice(0, maxIssues) } : { ok: true, built, stopped: found.stopped }
+}
+
+const outputsOf = (built: Built) =>
+  (built.outputFiles ?? []).map((f) => ({ path: f.path.replace(/^\/+/, ''), contents: f.contents }))
+const mapIn = (files: ReturnType<typeof outputsOf>) =>
+  Buffer.from(files.find((f) => f.path.endsWith('.js.map'))?.contents ?? '').toString('utf8')
+
+export async function bundle(input: BundleInput): Promise<BundleResult> {
+  const entry = `${input.root}/src/main.tsx`
+  if (!input.files.some((f) => f.path === entry)) return { ok: false, issues: [at(entry, t.noEntry)] }
+  const icons = iconsIn(input.files)
+  const page = await attempt('browser', input, icons)
+  const has = input.files.some((f) => f.path === serverEntry(input.root))
+  const server = has ? await attempt('server', input, icons) : null
+  if (!page.ok || (server && !server.ok)) {
+    const failed = [page, server].filter((a) => a !== null).filter((a) => !a.ok)
+    const damaged = failed.find((a) => a.damaged)?.damaged
+    const issues = failed.flatMap((a) => a.issues)
+    // The same line of a shared file is wrong for both.
+    const once = [...new Map(issues.map((i) => [JSON.stringify(i), i])).values()].slice(0, maxIssues)
+    return { ok: false, issues: once, ...(damaged && { damaged }) }
+  }
+  const files = outputsOf(page.built)
+  const program = server?.ok ? outputsOf(server.built) : null
+  const metafiles = [page.built.metafile, ...(server?.ok ? [server.built.metafile] : [])]
   return {
     ok: true,
     files: files
       .filter((f) => !f.path.endsWith('.map'))
       .map((f) => ({ path: f.path, base64: Buffer.from(f.contents).toString('base64') })),
-    map: Buffer.from(files.find((f) => f.path.endsWith('.js.map'))?.contents ?? '').toString('utf8'),
-    ...fromPackages(built.metafile, input.packages?.plan, found.stopped),
+    map: mapIn(files),
+    server: program && {
+      source: Buffer.from(program.find((f) => f.path.endsWith('.js'))?.contents ?? '').toString('utf8'),
+      map: mapIn(program),
+    },
+    ...fromPackages(metafiles, input.packages?.plan, page.stopped),
   }
 }

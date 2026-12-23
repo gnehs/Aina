@@ -70,6 +70,16 @@ export type AppDeps = {
   readonly metaFor: (session: Session, action: string, reason: string | null) => WriteMeta
   /** Who did something, with the pictures this caller may see. null: a caller that learns names only. */
   readonly pictured: (session: Session) => ((a: ActorSnapshot) => PicturedActor) | null
+  /** Whatever runs the server side of apps (server/src/backend/contract.ts), as far as building needs it. */
+  readonly backend: {
+    /** null: it runs programs. Otherwise why nothing runs here. */
+    problem(): Promise<string | null>
+    /** Loads a program once. `again`: it could not be tried now, which says nothing about the program. */
+    tryOut(
+      code: string,
+      source: Uint8Array,
+    ): Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string; readonly again?: boolean }>
+  }
 }
 
 /** Progress of a push, as text for whoever ran it. */
@@ -166,6 +176,20 @@ export function createApps(deps: AppDeps) {
 
   const running = new Set<string>()
 
+  const codeOf = (source: string) => createHash('sha256').update(source).digest('hex')
+  /**
+   * Why a program cannot go out, or null. Where nothing runs programs there is nothing to try it in: the
+   * build stands, and publishing tries again.
+   */
+  async function tried(server: { code: string; source: string | Uint8Array; map: string | null }) {
+    if (await deps.backend.problem()) return null
+    const source = typeof server.source === 'string' ? Buffer.from(server.source) : server.source
+    const r = await deps.backend.tryOut(server.code, source)
+    if (r.ok) return null
+    if (r.again) return { again: true as const, message: text.apps.backend.busy }
+    return { again: false as const, message: text.apps.backend.load(serverPlaces(r.detail, server.map)) }
+  }
+
   /** Builds an app at `head` unless its newest build is already of the same source. null: nothing to do. */
   function buildApp(h: Handle, meta: WriteMeta, app: AppRow, head: string): Promise<AppBuild | null> {
     const node = app.node_id as NodeId
@@ -214,7 +238,16 @@ export function createApps(deps: AppDeps) {
           return builds.add(store, { ...facts, input: '' }, { issues })
         }
         if (!manifest.ok || !built.ok) return failed(issues)
-        return builds.add(store, { ...facts, input }, { ...built, manifest: manifest.manifest })
+        const server = built.server && { ...built.server, code: codeOf(built.server.source) }
+        const trial = server && (await tried(server))
+        if (trial) {
+          const file = `${folderOf(app)}/server/index.ts`
+          const said = [{ ...issue(trial.message), file }]
+          if (!trial.again) return failed(said)
+          waits.set(node, deps.now().getTime() + waitMs)
+          return builds.add(store, { ...facts, input: '' }, { issues: said })
+        }
+        return builds.add(store, { ...facts, input }, { ...built, server, manifest: manifest.manifest })
       } finally {
         running.delete(node)
       }
@@ -419,8 +452,13 @@ export function createApps(deps: AppDeps) {
           const n = view.findNode(id)
           return { nodeId: id, title: n?.title ?? null, kind: n?.kind ?? null }
         })
-      const versions = (opens ? ready : []).slice(0, 50).map((b) => ({
+      const shown = (opens ? ready : []).slice(0, 50)
+      /** Only asked for an app that has a server side: any other never waits for whatever runs those. */
+      const backendOff = shown.some((b) => b.server) ? await deps.backend.problem() : null
+      const versions = shown.map((b) => ({
         ...describeBuild(b, who),
+        /** Whether it has a server side (`server/index.ts`). */
+        server: b.server !== null,
         live: b.id === app.live,
         read: nodes(b.manifest.read),
         write: nodes(b.manifest.write),
@@ -447,6 +485,8 @@ export function createApps(deps: AppDeps) {
         /** Where its files are in the library now. People move and rename it, so the code never names it. */
         filesFolder: view.folderOfApp(nodeId),
         head: headOf(view),
+        /** Why the server side of this app does not run here, when it has one. */
+        backendOff,
         // The first build begins a moment after this answer: `catching` still reads what to build.
         building: running.has(nodeId) || (opens && !latest && buildable(session, h.project.id, nodeId) !== null),
         latest: latest && {
@@ -587,7 +627,7 @@ export function createApps(deps: AppDeps) {
     },
 
     /** A version about to go live, kept from now on; and the number of the one that is live. */
-    release(h: Handle<'write'>, nodeId: NodeId, buildId: BuildId | null) {
+    async release(h: Handle<'write'>, nodeId: NodeId, buildId: BuildId | null) {
       const store = storeOf(h)
       const app = appOf(h.view(), nodeId)
       const numberOf = (id: string | null) => (id ? (builds.find(store, id)?.number ?? null) : null)
@@ -595,6 +635,14 @@ export function createApps(deps: AppDeps) {
       const next = builds.find(store, buildId)
       if (!next || next.nodeId !== nodeId || !isReady(next)) {
         return fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
+      }
+      if (next.server) {
+        // A page whose server does not run would be half an app, so it does not go live at all.
+        const off = await deps.backend.problem()
+        if (off) return fail.notAllowed(off)
+        const source = builds.server(store, next.id)
+        const trial = await tried({ code: next.server, source, map: builds.serverMap(store, next.id) })
+        if (trial) return fail.notAllowed(trial.message)
       }
       builds.keep(store, next.id, iso())
       return { next, before: numberOf(app.live) }
@@ -750,13 +798,24 @@ export function createApps(deps: AppDeps) {
    * What stands at an app's address, for as long as one request: the handle in it says who may see it now.
    * null for everything they may not open, whatever the reason.
    */
-  function standing(h: Handle | LinkHandle, nodeId: NodeId, number: number | null, view = h.view()) {
+  function standing(
+    h: Handle | LinkHandle,
+    nodeId: NodeId,
+    number: number | null,
+    view = h.view(),
+    /** The version a server program was started from: that one, for as long as the app is still there. */
+    running?: BuildId,
+  ) {
     const node = view.findNode(nodeId)
     const app = node && view.get(appsTable, { node_id: nodeId })
     if (!node || !app) return null
     const store = storeOf(h)
-    const found = number === null ? builds.find(store, app.live ?? '') : builds.numbered(store, nodeId, number)
-    if (!found || found.nodeId !== nodeId || !isReady(found)) return null
+    // Nothing live, or no such number: nothing of it runs any more either.
+    const now = number === null ? builds.find(store, app.live ?? '') : builds.numbered(store, nodeId, number)
+    const found = now && running ? builds.find(store, running) : now
+    if (!now || !found || found.nodeId !== nodeId || !isReady(found)) return null
+    // A preview is of one version.
+    if (number !== null && found.id !== now.id) return null
     return {
       projectId: h.project.id,
       nodeId,
@@ -764,6 +823,15 @@ export function createApps(deps: AppDeps) {
       folder: folderOf(app),
       build: found,
       file: (path: string) => builds.file(store, found.id, path),
+      /** The program of its server, when it has one (backend/contract.ts). */
+      program: found.server
+        ? {
+            code: found.server,
+            source: () => Promise.resolve(builds.server(store, found.id)),
+            /** What it said, with the places turned back into the source's. */
+            places: (said: string) => serverPlaces(said, builds.serverMap(store, found.id)),
+          }
+        : null,
       files: () => builds.fileNames(store, found.id),
       /** An error from someone's browser, its places turned back into the source's. */
       report(e: { message: string; stack: string; path: string }): void {
@@ -779,7 +847,7 @@ export function createApps(deps: AppDeps) {
    * In development it is whatever runs in the project's terminal, for who may run commands there. What it may
    * read is what the newest build declares, since only a build is checked.
    */
-  function standingFor(session: Session, { label, at }: AppPlace) {
+  function standingFor(session: Session, { label, at }: AppPlace, running?: BuildId) {
     const host = aina.apps.host(label)
     if (!host || at.kind === 'link') return null
     const live = at.kind === 'live'
@@ -790,7 +858,8 @@ export function createApps(deps: AppDeps) {
     if (at.kind === 'dev' && !hasTerminal(view)) return null
     const newest = at.kind === 'dev' ? builds.ready(storeOf(h.value), host.nodeId)[0] : null
     if (newest === undefined) return null
-    const app = standing(h.value, host.nodeId, at.kind === 'preview' ? at.number : (newest?.number ?? null), view)
+    const number = at.kind === 'preview' ? at.number : (newest?.number ?? null)
+    const app = standing(h.value, host.nodeId, number, view, running)
     if (!app) return null
     // The app's folder is called this, and agents see the library: a title kept from them stays out of it.
     const hidden = [view.node(app.nodeId), ...view.ancestors(app.nodeId)].some((n) => n.agent_hidden === 1)
@@ -804,6 +873,14 @@ export function createApps(deps: AppDeps) {
     /** For someone with an account. null as well for an app that is stopped because its project is archived. */
     at(session: Session, place: AppPlace) {
       const found = standingFor(session, place)
+      return found?.runs ? found.app : null
+    },
+    /**
+     * The same for a request that began on version `running`, which may have been replaced since: what is
+     * under way is finished with what that version declared.
+     */
+    during(session: Session, place: AppPlace, running: BuildId) {
+      const found = standingFor(session, place, running)
       return found?.runs ? found.app : null
     },
     /** Whether they may open it and it is only stopped, which is the one reason they are told. */
@@ -875,25 +952,44 @@ export type { AppPlace }
 const withoutKeys = (s: string) =>
   s.replace(/(\/link\/)[\w-]{32}/g, '$1…').replace(/(_aina\/(?:p|file)\/)[^\s"'<>()/]+(?:[^\s"'<>()]*(?=\/))?/g, '$1…')
 
+/** A place in one of the platform's maps, as whoever wrote the app knows the file. null: not in the map. */
+function sourcePlace(source: SourceMap, line: string, column: string): string | null {
+  const e = source.findEntry(Number(line) - 1, Number(column) - 1)
+  if (!('originalSource' in e) || !e.originalSource) return null
+  const file = e.originalSource
+    .replace(/^(?:repo|npm):/, '')
+    .replace(/^platform:.*\/node_modules\//, '')
+    .replace(/^platform:.*\/sdk\/src\//, '@aina/sdk/')
+  return `${file}:${e.originalLine + 1}:${e.originalColumn + 1}`
+}
+const mapOf = (map: string | null): SourceMap | null => {
+  if (map === null) return null
+  try {
+    return new SourceMap(JSON.parse(map))
+  } catch {
+    return null
+  }
+}
+
+/** The same for what a program of an app's server says, which calls its file `server.js` (backend/contract.ts). */
+export function serverPlaces(said: string, map: string | null): string {
+  const source = mapOf(map)
+  if (!source) return said
+  return said.replace(
+    /(?:file:\/\/)?[^\s()'"]*\bserver\.js:(\d+):(\d+)/g,
+    (whole, line, column) => sourcePlace(source, line, column) ?? whole,
+  )
+}
+
 /**
  * `https://…/app/trip/_aina/p/…/app-HASH.js:1:2345` → `apps/trip/src/main.tsx:12:5`. The map stays on the server; where the
  * platform's own packages are on its disk is cut out.
  */
 export function originalPlaces(stack: string, map: string | null): string {
-  if (map === null) return stack
-  let source: SourceMap
-  try {
-    source = new SourceMap(JSON.parse(map))
-  } catch {
-    return stack
-  }
-  return stack.replace(/(?:https?:\/\/[^\s()]+)?\/app-[A-Z0-9]+\.js:(\d+):(\d+)/g, (whole, line, column) => {
-    const e = source.findEntry(Number(line) - 1, Number(column) - 1)
-    if (!('originalSource' in e) || !e.originalSource) return whole
-    const file = e.originalSource
-      .replace(/^(?:repo|npm):/, '')
-      .replace(/^platform:.*\/node_modules\//, '')
-      .replace(/^platform:.*\/sdk\/src\//, '@aina/sdk/')
-    return `${file}:${e.originalLine + 1}:${e.originalColumn + 1}`
-  })
+  const source = mapOf(map)
+  if (!source) return stack
+  return stack.replace(
+    /(?:https?:\/\/[^\s()]+)?\/app-[A-Z0-9]+\.js:(\d+):(\d+)/g,
+    (whole, line, column) => sourcePlace(source, line, column) ?? whole,
+  )
 }
