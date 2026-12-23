@@ -726,7 +726,7 @@ describe('the settings of the server', () => {
     const asked = await change('off')
     expect([asked.saved, asked.warnings.map((x) => x.id)]).toEqual([false, ['browsersClose']])
     expect((await change('off', ['browsersClose'])).saved).toBe(true)
-    expect(messageOf(await act('browser.open', { url: 'https://shop.test' }))).toContain('管理員關閉了瀏覽器')
+    expect(messageOf(await act('browser.open', { url: 'https://shop.test' }))).toContain('還沒啟用瀏覽器')
     await change('on')
     expect(codeOf(await act('browser.open', { url: 'https://shop.test' }))).toBe('ok')
     w.close()

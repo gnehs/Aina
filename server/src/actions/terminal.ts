@@ -662,6 +662,7 @@ export function createTerminal(deps: TerminalDeps) {
     const seen = deps.faces.of(h.session)
     const base = {
       problem: problem && text.terminal.notReady[problem],
+      why: problem,
       kind: known?.kind ?? null,
       ...outline(desk, seen),
     }
