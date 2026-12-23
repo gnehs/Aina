@@ -185,6 +185,20 @@ export function closeSettings() {
   }
 }
 
+/**
+ * Shows a link to somewhere on this Aina in place, as pressing its way there would. false for every
+ * other address, which the caller opens like any link.
+ */
+export function openHere(href: string): boolean {
+  if (!href.startsWith('/') || href.startsWith('//')) return false
+  const url = new URL(href, location.origin)
+  const to = sectionOfPath(url.pathname)
+  if (to !== null) openSettings(to)
+  else if (parseRoute(url.pathname).name !== 'home') navigate(parseRoute(url.pathname, url.search))
+  else return false
+  return true
+}
+
 export const getRoute = () => current
 
 const subscribe = (l: () => void) => {

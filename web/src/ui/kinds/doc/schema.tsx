@@ -14,6 +14,7 @@ import { isNodeKind, type NodeId, type ProjectId } from '../../../domain'
 import { navigate } from '../../../state/router'
 import { nodeById } from '../../../state/workspace'
 import { text } from '../../../text'
+import { copyText } from '../../clipboard'
 import { iconOfKind } from '../../icons'
 import '../../../styles/import.css'
 import { parseStoredImage } from './blocks'
@@ -161,6 +162,46 @@ const imageBlock = createReactBlockSpec(imageConfig, {
 })
 
 /**
+ * A code block with a button that copies it, for readers too: what a doc puts in one is mostly there to
+ * be pasted somewhere else.
+ */
+const plainCode = defaultBlockSpecs.codeBlock
+const drawCode = plainCode.implementation.render
+const codeBlock: typeof plainCode = {
+  ...plainCode,
+  implementation: {
+    ...plainCode.implementation,
+    render(...args) {
+      // BlockNote's own code block always has one; the type allows for blocks that do not.
+      if (!drawCode) throw new Error('the code block cannot be drawn')
+      const view = drawCode.apply(this, args)
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'button small doc-code-copy'
+      button.contentEditable = 'false'
+      button.textContent = text.doc.copyCode
+      // Keeps the cursor and the keyboard where they are.
+      button.addEventListener('mousedown', (e) => e.preventDefault())
+      button.addEventListener('click', () => {
+        // Asked of the page now: ProseMirror may have redrawn the text since the block was made.
+        const code = button.closest('[data-content-type="codeBlock"]')?.querySelector('pre code')
+        void copyText(code?.textContent ?? '').then((done) => {
+          button.textContent = done === 'failed' ? text.doc.copyFailed : text.doc.copied
+          setTimeout(() => {
+            button.textContent = text.doc.copyCode
+          }, 2000)
+        })
+      })
+      view.dom.append(button)
+      return {
+        ...view,
+        ignoreMutation: (m) => button.contains(m.target) || (view.ignoreMutation?.(m) ?? false),
+      }
+    },
+  },
+}
+
+/**
  * Only what Markdown can hold (decision 15-1): no toggles, video, audio or files, no underline or
  * colours. Block colour and alignment props remain in BlockNote's specs; the toolbar offers neither.
  */
@@ -170,6 +211,7 @@ const { underline: _u, textColor: _c, backgroundColor: _b, ...keptStyles } = def
 export const docSchema = BlockNoteSchema.create({
   blockSpecs: {
     ...kept,
+    codeBlock,
     heading: createHeadingBlockSpec({ allowToggleHeadings: false }),
     image: imageBlock(),
     embed: embedBlock(),

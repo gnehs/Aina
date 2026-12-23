@@ -442,3 +442,16 @@ img.ProseMirror-separator {
   font-size: 0.8125rem;
   white-space: nowrap;
 }
+
+.doc-editor [data-content-type="codeBlock"] {
+  position: relative;
+  margin-block: 3px;
+}
+
+.doc-code-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  white-space: nowrap;
+  user-select: none;
+}
