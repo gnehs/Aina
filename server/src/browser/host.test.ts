@@ -360,15 +360,16 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
+  /** The size a JPEG says it has, in its start-of-frame part. */
+  const dots = (jpeg: Buffer) => {
+    for (let i = 2; i < jpeg.length; i += 2 + jpeg.readUInt16BE(i + 2)) {
+      if ([0xc0, 0xc1, 0xc2].includes(jpeg[i + 1] ?? 0)) return [jpeg.readUInt16BE(i + 7), jpeg.readUInt16BE(i + 5)]
+    }
+    return []
+  }
+
   test('sends pictures as sharp as the page is large', async () => {
     const tab = await owner('/menu')
-    /** The size a JPEG says it has, in its start-of-frame part. */
-    const dots = (jpeg: Buffer) => {
-      for (let i = 2; i < jpeg.length; i += 2 + jpeg.readUInt16BE(i + 2)) {
-        if ([0xc0, 0xc1, 0xc2].includes(jpeg[i + 1] ?? 0)) return [jpeg.readUInt16BE(i + 7), jpeg.readUInt16BE(i + 5)]
-      }
-      return []
-    }
     for (const [width, height, sharp] of [
       [900, 620, false],
       [1500, 940, false],
@@ -381,6 +382,23 @@ describe.skipIf(!exe)('browser program', () => {
         return !!last && String(dots(last.body)) === String([width * times, height * times])
       })
     }
+    await link.ask('close_tab', { profile, lane: null, tab })
+  })
+
+  test('pictures asked to be light stay so for somebody who comes as the last one leaves', async () => {
+    const tab = await owner('/menu')
+    const size = { width: 1100, height: 700, sharp: true, touch: false }
+    await link.ask('resize', { profile, tab, size })
+    const shown = () => String(dots(events.findLast((e) => e.name === 'frame')?.body ?? Buffer.alloc(0)))
+    await link.ask('watch', { profile, tab, light: true })
+    await eventually(() => shown() === '1100,700')
+    await Promise.all([link.ask('unwatch', { profile, tab }), link.ask('watch', { profile, tab, light: true })])
+    // Long enough for a size set too late to be seen.
+    await Bun.sleep(700)
+    expect(shown()).toBe('1100,700')
+    await link.ask('unwatch', { profile, tab })
+    await link.ask('watch', { profile, tab })
+    await eventually(() => shown() === '2200,1400')
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 

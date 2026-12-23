@@ -15,6 +15,7 @@ import { devLimits } from '../core/dev-limits'
 import { createAllowance } from '../core/flow'
 import type { ProjectId } from '../core/ids'
 import type { HangUp } from '../core/live'
+import { paceChoices } from '../core/pace'
 import { ProjectIdSchema, z } from '../core/schema'
 
 /** What Bun's ServerWebSocket is to this file. */
@@ -75,7 +76,13 @@ const want = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('run'), code: z.string().min(1).max(100_000) }),
 ])
 const browserCommand = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('watch'), tab: z.string().max(16).nullable(), film: z.boolean().optional() }),
+  z.object({
+    type: z.literal('watch'),
+    tab: z.string().max(16).nullable(),
+    film: z.boolean().optional(),
+    pace: z.enum(paceChoices).optional(),
+  }),
+  z.object({ type: z.literal('pace'), choice: z.enum(paceChoices) }),
   z.object({ type: z.literal('film_over'), why: z.enum(['stuck', 'failed']) }),
   z.object({ type: z.literal('drawn') }),
   z.object({ type: z.literal('input'), input }),

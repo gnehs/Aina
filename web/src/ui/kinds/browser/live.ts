@@ -3,6 +3,7 @@ import type { DeskState, FrameHead, LiveCommand, LiveMessage } from '../../../..
 import type { DevtoolsAnswer, DevtoolsWant } from '../../../../../server/src/browser/devtools-types'
 import type { HumanInput, Spot } from '../../../../../server/src/browser/protocol'
 import type { FindStep, Found, Under } from '../../../../../server/src/core/browse-view'
+import { type PaceChoice, paceChoices } from '../../../../../server/src/core/pace'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
 import { type LinkState, LiveSocket, sharedViews, useShared } from '../live-socket'
@@ -19,10 +20,28 @@ export type LiveState = {
   readonly point: Point | null
   readonly dialog: Dialog | null
   readonly chooser: { readonly tab: string; readonly multiple: boolean } | null
+  /** What the person picked for the pictures on this device. */
+  readonly choice: PaceChoice
+  /** How they are made now. null: not heard yet. */
+  readonly pace: { readonly light: boolean; readonly own: boolean } | null
+}
+
+/** Each device has its own: a phone far away and a computer beside the server need different things. */
+const CHOICE_KEY = 'aina.browser.pictures'
+const kept = (): PaceChoice => {
+  try {
+    const value = localStorage.getItem(CHOICE_KEY)
+    return paceChoices.find((x) => x === value) ?? 'auto'
+  } catch {
+    return 'auto'
+  }
 }
 
 export class LiveView {
-  private state: LiveState = { link: 'connecting', desk: null, frame: null, point: null, dialog: null, chooser: null }
+  private state: LiveState = {
+    ...{ link: 'connecting', desk: null, frame: null, point: null, dialog: null, chooser: null },
+    ...{ choice: kept(), pace: null },
+  }
   /** The last press asked for a new tab behind this one. */
   openBehind = false
   /** The developer tools of a tab have something new. */
@@ -79,14 +98,23 @@ export class LiveView {
   /** The tab to show, or none while nobody looks: then the server stops making pictures of it. */
   watch(tab: string | null) {
     if (tab !== this.tab) {
-      this.set({ frame: null, point: null, dialog: null, chooser: null })
+      this.set({ frame: null, point: null, dialog: null, chooser: null, pace: null })
       this.onUnder({ cursor: 'default', link: null })
     }
     this.tab = tab
     this.askFor(tab)
   }
   private askFor(tab: string | null) {
-    this.send({ type: 'watch', tab, film: this.films })
+    this.send({ type: 'watch', tab, film: this.films, pace: this.state.choice })
+  }
+  choose(choice: PaceChoice) {
+    try {
+      localStorage.setItem(CHOICE_KEY, choice)
+    } catch {
+      // Not kept, and it still counts for as long as the page is open.
+    }
+    this.set({ choice })
+    this.send({ type: 'pace', choice })
   }
   private mayFilm(can: boolean) {
     this.films = can
@@ -195,6 +223,9 @@ export class LiveView {
         return
       case 'devtools_new':
         this.onDevtools(m.tab)
+        return
+      case 'pace':
+        if (m.tab === this.tab) this.set({ pace: { light: m.light, own: m.own } })
         return
     }
   }

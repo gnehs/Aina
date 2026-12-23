@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { Browser, BrowserContext, CDPSession, Frame, Page } from 'playwright'
+import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Frame, Page } from 'playwright'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -228,7 +228,13 @@ export function createScript(script: {
 
   async function open(
     browser: Browser,
-    opts: { mobile?: boolean; dark?: boolean; state?: Awaited<ReturnType<BrowserContext['storageState']>> } = {},
+    opts: {
+      mobile?: boolean
+      dark?: boolean
+      state?: Awaited<ReturnType<BrowserContext['storageState']>>
+      /** Over the above, for a screen of another size or kind. */
+      screen?: Pick<BrowserContextOptions, 'viewport' | 'deviceScaleFactor' | 'hasTouch' | 'isMobile'>
+    } = {},
   ): Promise<Viewer> {
     const mobile = opts.mobile ?? false
     const context = await browser.newContext({
@@ -240,6 +246,7 @@ export function createScript(script: {
       locale: 'zh-TW',
       timezoneId: 'Asia/Taipei',
       ...(opts.state ? { storageState: opts.state } : {}),
+      ...opts.screen,
     })
     await context.addInitScript(() => {
       document.addEventListener('securitypolicyviolation', (e) => {

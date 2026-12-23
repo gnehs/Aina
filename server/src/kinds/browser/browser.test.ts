@@ -1,5 +1,5 @@
 /** Who may use the browser and when, against a browser program that answers at once or when told to. */
-import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from 'bun:test'
 import type { LiveMessage, LiveSink } from '../../actions/browser'
 import type { AgentSeen } from '../../browser/devtools-types'
 import type { Link } from '../../browser/link'
@@ -629,6 +629,68 @@ describe('watching live', () => {
     w.close()
   })
 
+  /** Two screens of one person on an agent's tab, and what each was last told of its pictures. */
+  async function twoScreens() {
+    const { w, ann, project, agent, program } = await desk()
+    const profile = `${ann.id}/${project}`
+    const [near, far] = [sink(), sink()].map((x) => {
+      const viewer = w.aina.browser.live(ann.session, project, x.s)
+      if (!viewer) throw new Error('nobody may look')
+      return { ...viewer, frames: x.frames, told: () => x.got.findLast((m) => m.type === 'pace') }
+    })
+    if (!near || !far) throw new Error('two screens')
+    program.tell({ event: 'tabs', value: { profile, running: true, tabs: [tabOf(agent.id)] } })
+    const asked = () => program.calls.findLast((c) => c.name === 'pace')?.input
+    const frame = () =>
+      program.tell(
+        { event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, age: 0 } },
+        Buffer.from('x'),
+      )
+    return { near, far, asked, frame, profile }
+  }
+  const pace = (light: boolean, own: boolean) => ({ type: 'pace', tab: 't1', light, own }) as const
+
+  test('pictures of a tab are as light as the screen that needs it most wants them, and all of them hear it', async () => {
+    const { near, far, asked, profile } = await twoScreens()
+    near.command({ type: 'watch', tab: 't1' })
+    await Bun.sleep(5)
+    expect(near.told()).toEqual(pace(false, false))
+    // One comes that wants them light from the start.
+    far.command({ type: 'watch', tab: 't1', pace: 'light' })
+    await Bun.sleep(5)
+    expect(asked()).toEqual({ profile, tab: 't1', light: true })
+    expect([near.told(), far.told()]).toEqual([pace(true, false), pace(true, true)])
+    // It changes its mind, twice.
+    far.command({ type: 'pace', choice: 'sharp' })
+    expect([near.told(), far.told()]).toEqual([pace(false, false), pace(false, false)])
+    far.command({ type: 'pace', choice: 'light' })
+    expect(near.told()).toEqual(pace(true, false))
+    // It looks elsewhere, comes back, and is closed: each time the other one is sharp again.
+    for (const go of [() => far.command({ type: 'watch', tab: null }), () => far.close()]) {
+      go()
+      expect(asked()).toEqual({ profile, tab: 't1', light: false })
+      expect(near.told()).toEqual(pace(false, false))
+      far.command({ type: 'watch', tab: 't1', pace: 'light' })
+      await Bun.sleep(5)
+    }
+  })
+
+  test('a screen that falls behind is noticed also when the clock of the server is set back', async () => {
+    const { near, frame } = await twoScreens()
+    near.command({ type: 'watch', tab: 't1' })
+    await Bun.sleep(5)
+    try {
+      setSystemTime(new Date(Date.now() - 3_600_000))
+      // A picture that never arrives.
+      frame()
+      for (const until = performance.now() + 15_000; !near.told()?.light && performance.now() < until; )
+        await Bun.sleep(100)
+      expect(near.told()).toEqual(pace(true, true))
+    } finally {
+      setSystemTime()
+    }
+  })
+
   test('a copy of a tab is beside it from the first moment, not at the end until the program tells of it', async () => {
     const { w, ann, project, program } = await desk()
     const profile = `${ann.id}/${project}`
@@ -651,7 +713,7 @@ describe('watching live', () => {
     viewer?.command({ type: 'watch', tab: 't1' })
     await Bun.sleep(5)
     const frame = (n: string) =>
-      program.tell({ event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800 } }, Buffer.from(n))
+      program.tell({ event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, age: 0 } }, Buffer.from(n))
     for (const n of ['1', '2', '3', '4']) frame(n)
     expect(mine.frames).toEqual(['1'])
     viewer?.command({ type: 'drawn' })

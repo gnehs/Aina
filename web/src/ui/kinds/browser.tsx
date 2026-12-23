@@ -449,6 +449,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
           {compact ? <TabList {...strip} /> : null}
           <MoreMenu
             tab={tab}
+            pictures={{ choice: state.choice, pace: state.pace, onChoose: (choice) => live.choose(choice) }}
             control={control}
             compact={compact}
             keys={!coarse}

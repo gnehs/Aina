@@ -7,11 +7,14 @@ import {
   MenuItem,
   MenuItemIcon,
   MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
   MenuSeparator,
   MenuTrigger,
 } from '@ui-sdk/react/menu'
 import type { RefObject } from 'react'
 import { zoomSteps } from '../../../../../server/src/core/browse-view'
+import { type PaceChoice, paceChoices } from '../../../../../server/src/core/pace'
 import { text } from '../../../text'
 import { SearchIcon } from '../../parts'
 import { isMac, shortcutLabel } from './shortcuts'
@@ -34,7 +37,15 @@ export type PageActions = {
   readonly find: () => void
 }
 
+/** How sharp and how often the pictures of the page are, on this device. */
+export type Pictures = {
+  readonly choice: PaceChoice
+  readonly pace: { readonly light: boolean; readonly own: boolean } | null
+  readonly onChoose: (choice: PaceChoice) => void
+}
+
 export function MoreMenu({
+  pictures,
   tab,
   control,
   compact,
@@ -50,6 +61,7 @@ export function MoreMenu({
   onWide,
   onClear,
 }: {
+  pictures: Pictures
   tab: Tab | undefined
   /** The page in front is the person's to work. */
   control: boolean
@@ -186,6 +198,7 @@ export function MoreMenu({
             {keys ? <span className="menu-shortcut">F12</span> : null}
           </MenuItem>
         ) : null}
+        {opened ? <PictureChoice {...pictures} /> : null}
         {canClear ? (
           <>
             <MenuSeparator className="aina-menu-separator" />
@@ -199,5 +212,34 @@ export function MoreMenu({
         ) : null}
       </MenuContent>
     </Menu>
+  )
+}
+
+function PictureChoice({ choice, pace, onChoose }: Pictures) {
+  const p = t.pictures
+  const now = !pace?.light ? null : pace.own ? (choice === 'auto' ? p.lowered : null) : p.loweredElsewhere
+  return (
+    <>
+      <MenuSeparator className="aina-menu-separator" />
+      <MenuRadioGroup
+        value={choice}
+        onValueChange={(value) => onChoose(paceChoices.find((x) => x === value) ?? 'auto')}
+        aria-label={p.label}
+      >
+        <p className="browser-pictures-label" aria-hidden="true">
+          {p.label}
+        </p>
+        {paceChoices.map((x) => (
+          <MenuRadioItem key={x} value={x} className="aina-menu-item">
+            <span className="browser-no-icon" />
+            {p[x]}
+            <MenuItemIndicator className="browser-more-check">
+              <AinaIcon name="check" width={16} height={16} />
+            </MenuItemIndicator>
+          </MenuRadioItem>
+        ))}
+      </MenuRadioGroup>
+      {now ? <p className="browser-pictures-now">{now}</p> : null}
+    </>
   )
 }
