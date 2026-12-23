@@ -1,6 +1,8 @@
 /** Who wrote what beside the text: what agents changed since the doc was last looked at. */
+
 import { Button } from '@aina/ui'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { shownAgent } from '../../../../../server/src/core/actor'
 import { api } from '../../../api/client'
 import type { NodeId, ProjectId } from '../../../domain'
 import { failureOf, notify, reportFailure } from '../../../state/feedback'
@@ -94,11 +96,11 @@ export function News({ unseen, onJump }: { unseen: readonly Run[]; onJump: (run:
   const [next] = unseen
   if (!next) return null
   const by = next.change.actor
-  const others = new Set(unseen.map((r) => r.change.actor.agentId)).size - 1
+  const others = new Set(unseen.map((r) => shownAgent(r.change.actor).id)).size - 1
   return (
     <button type="button" className="doc-news" onClick={() => onJump(next)}>
       <ActorAvatar actor={by} />
-      <span className="doc-news-words">{t.news(by.name, others, unseen.length)}</span>
+      <span className="doc-news-words">{t.news(shownAgent(by).name, others, unseen.length)}</span>
     </button>
   )
 }
@@ -126,7 +128,7 @@ function AgentNote({ run, projectId, nodeId, session, onDismiss }: Doc & { run: 
   }
   const who = (
     <>
-      {actor.name}
+      {shownAgent(actor).name}
       <span className="visually-hidden">{t.of(actor.onBehalfOf.name)}</span>
     </>
   )

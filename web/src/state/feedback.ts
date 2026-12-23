@@ -1,4 +1,5 @@
 import { toast } from '@ui-sdk/react/toast'
+import { shownAgent } from '../../../server/src/core/actor'
 import { failureOf } from '../api/failure'
 import type { ActorSnapshot } from '../domain'
 import { text } from '../text'
@@ -9,8 +10,10 @@ export function actorName(actor: ActorSnapshot): string {
   switch (actor.kind) {
     case 'human':
       return actor.name
-    case 'agent':
-      return text.actor.agentFor(text.agents.label(actor.name, actor.system ?? null), actor.onBehalfOf.name)
+    case 'agent': {
+      const { name, system } = shownAgent(actor)
+      return text.actor.agentFor(text.agents.label(name, system), actor.onBehalfOf.name)
+    }
     case 'automation':
       return text.actor.automation(actor.source)
   }

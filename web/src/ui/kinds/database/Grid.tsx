@@ -1,6 +1,7 @@
 // biome-ignore-all lint/a11y/useSemanticElements: rows are placed as they scroll by, which a table element cannot do
 // biome-ignore-all lint/a11y/useAriaPropsSupportedByRole: a row header in a grid is a cell and carries its place
 // biome-ignore-all lint/a11y/useFocusableInteractive: one cell at a time is in the tab order, never a row or a spacer
+
 import { AinaIcon } from '@aina/ui'
 import {
   type CSSProperties,
@@ -19,6 +20,7 @@ import {
   useState,
 } from 'react'
 import { flushSync } from 'react-dom'
+import { shownAgent } from '../../../../../server/src/core/actor'
 import {
   type Column,
   type Sort,
@@ -130,7 +132,7 @@ const Row = memo(function Row({
   to: number
 }) {
   const number = editable ? t.rowMenu(index + 1) : String(index + 1)
-  const gutterLabel = by ? `${number}，${t.fresh.row(by.name)}` : number
+  const gutterLabel = by ? `${number}，${t.fresh.row(shownAgent(by).name)}` : number
   return (
     <div
       role="row"
@@ -148,7 +150,7 @@ const Row = memo(function Row({
         aria-colindex={1}
         aria-haspopup={editable ? 'menu' : undefined}
         aria-label={gutterLabel}
-        title={by ? t.fresh.row(by.name) : undefined}
+        title={by ? t.fresh.row(shownAgent(by).name) : undefined}
       >
         {by && lead ? <ActorAvatar actor={by} size={20} /> : <span aria-hidden="true">{index + 1}</span>}
       </div>
@@ -696,8 +698,11 @@ export function Grid(props: GridProps) {
     const row = rows[activeIndex]
     if (row) visible[activeIndex < from ? 'unshift' : 'push']({ row, index: activeIndex })
   }
-  const leads = (id: string, index: number) =>
-    props.fresh?.get(id)?.agentId !== props.fresh?.get(rows[index - 1]?.id ?? '')?.agentId
+  const whose = (id: string) => {
+    const by = props.fresh?.get(id)
+    return by && shownAgent(by).id
+  }
+  const leads = (id: string, index: number) => whose(id) !== whose(rows[index - 1]?.id ?? '')
   const activeIn = (row: string) => (active.row === row ? active.col : null)
 
   return (

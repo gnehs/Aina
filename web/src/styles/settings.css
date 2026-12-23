@@ -438,6 +438,70 @@
   }
 }
 
+/* The AI partners behind a connection, each on a branch from the middle of its picture. */
+.agent-tree {
+  /* How far before its row the line runs. */
+  --line: -34px;
+
+  padding: 0 0 10px 54px;
+
+  & > ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  & li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding-block: 4px;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset-block: 0 50%;
+      inset-inline-start: var(--line);
+      width: 28px;
+      border: solid var(--aina-line-strong);
+      border-width: 0 0 1px 1px;
+      border-end-start-radius: 12px;
+    }
+
+    /* The line goes straight on past every branch but the last. */
+    &:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: var(--line);
+      border-inline-start: 1px solid var(--aina-line-strong);
+    }
+
+    /* Up to the picture above, which stands in the middle of a row with more lines than these. */
+    &:first-child::before {
+      top: -16px;
+    }
+  }
+
+  & h4 {
+    margin: 0;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.45;
+  }
+
+  & .link-button {
+    font-size: 13px;
+
+    @media (pointer: coarse) {
+      padding-block: 12px;
+    }
+  }
+}
+
 /* Under the name of the one it is about. */
 .agent-more-of,
 .agent-asks {
@@ -871,5 +935,15 @@
   .agent-more-of,
   .agent-asks {
     padding-inline-start: 0;
+  }
+
+  .agent-tree {
+    --line: -24px;
+
+    padding-inline-start: 44px;
+
+    & li::before {
+      width: 18px;
+    }
   }
 }

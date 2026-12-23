@@ -1,4 +1,5 @@
 import { AinaIcon, Button } from '@aina/ui'
+import { shownAgent } from '../../../../server/src/core/actor'
 import './database/database.css'
 import '../../styles/files.css'
 import { createMenuController } from '@ui-sdk/react/menu'
@@ -132,7 +133,9 @@ function News({ fresh, onOpen }: { fresh: Fresh; onOpen: () => void }) {
   return (
     <p className="db-news">
       <ActorAvatar actor={fresh.by} size={20} />
-      <span className="db-news-words">{t.fresh.said(fresh.by.name, fresh.others, fresh.added, fresh.changed)}</span>
+      <span className="db-news-words">
+        {t.fresh.said(shownAgent(fresh.by).name, fresh.others, fresh.added, fresh.changed)}
+      </span>
       <Button small variant="ghost" onClick={onOpen}>
         {t.fresh.see}
       </Button>

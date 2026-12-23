@@ -8,6 +8,7 @@ import {
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { shownAgent } from '../../../../server/src/core/actor'
 import { api } from '../../api/client'
 import type { ActionError, Input } from '../../api/contract'
 import { type Change, isReadOnly, type NodeId, type Project } from '../../domain'
@@ -186,7 +187,8 @@ function useWho() {
     if (actor.kind === 'human') return actor.name
     if (actor.kind === 'automation') return text.actor.automation(actor.source)
     const { userId, name } = actor.onBehalfOf
-    return text.history.agentOf(text.agents.label(actor.name, actor.system ?? null), userId === me ? null : `${name} `)
+    const agent = shownAgent(actor)
+    return text.history.agentOf(text.agents.label(agent.name, agent.system), userId === me ? null : `${name} `)
   }
 }
 

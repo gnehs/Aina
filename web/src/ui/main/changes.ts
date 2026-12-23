@@ -1,3 +1,4 @@
+import { shownAgent } from '../../../../server/src/core/actor'
 import type { Change } from '../../domain'
 
 /** What a block looks like in the document, drawn beside its words. */
@@ -99,7 +100,7 @@ export type Entry =
 export const changesIn = (e: Entry): readonly Change[] => (e.kind === 'one' ? [e.change] : e.changes)
 
 const actorId = ({ actor }: Change) =>
-  actor.kind === 'human' ? actor.userId : actor.kind === 'agent' ? actor.agentId : actor.source
+  actor.kind === 'human' ? actor.userId : actor.kind === 'agent' ? shownAgent(actor).id : actor.source
 
 const share = (a: Change, b: Change) => a.rows.some((x) => b.rows.some((y) => x.key[0] === y.key[0]))
 

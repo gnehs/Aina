@@ -1,9 +1,11 @@
 // biome-ignore-all lint/a11y/useSemanticElements: a table cannot draw only the rows in view, so the grid is built from roles
 // biome-ignore-all lint/a11y/useFocusableInteractive: the grid takes the focus and names the active row
 // biome-ignore-all lint/a11y/useKeyWithClickEvents: the grid takes the keys
+
 import { AinaIcon } from '@aina/ui'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { actorShortName } from '../../../../server/src/core/actor'
 import { actorName } from '../../state/feedback'
 import type { AppFolder } from '../../state/files'
 import { useWorkspace } from '../../state/workspace'
@@ -427,7 +429,9 @@ function FileRowView({
           {file?.updatedBy ? (
             <>
               <ActorAvatar actor={file.updatedBy} />
-              <span title={actorName(file.updatedBy)}>{'name' in file.updatedBy ? file.updatedBy.name : ''}</span>
+              <span title={actorName(file.updatedBy)}>
+                {file.updatedBy.kind === 'automation' ? '' : actorShortName(file.updatedBy)}
+              </span>
             </>
           ) : null}
         </span>
