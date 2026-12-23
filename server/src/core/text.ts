@@ -1087,6 +1087,19 @@ export const text = {
     },
   },
 
+  skills: {
+    /** Every client sends this with every connection, so it is one line. */
+    instructions: '要做 APP，或第一次在 Aina 做事，先用 read_skill 讀做法。',
+    actions: {
+      read: '讀 Aina 的做法說明：做 APP、讀寫資料、畫面、除錯，以及怎麼在 Aina 做事。做 APP 之前先讀 build-app。skill 是名稱，不給就列出全部；file 是那一份內文連到的附檔。',
+    },
+    issues: {
+      fileNeedsSkill: '要讀附檔時，skill 也要給',
+      noFile: (skill: string, files: readonly string[], home: string | undefined) =>
+        (files.length ? `${skill} 的附檔只有：${files.join('、')}` : `${skill} 沒有附檔`) +
+        (home ? `。這個檔案在 ${home}` : ''),
+    },
+  },
   apps: {
     actions: {
       get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點',
@@ -1109,24 +1122,21 @@ export const text = {
       slow: '打開得太頻繁了，請過一會兒再試',
     },
     /** Shown to agents with every get_app: how to write an app here. */
-    /** `here`: whether the terminal is on, so the code can be written in it. */
+    /** `here`: whether the terminal is on, so the code can be written in it. The rest is in the skill. */
     howTo: (dir: string, here: boolean) =>
-      `${
+      `先呼叫 read_skill，參數 { "skill": "build-app" }，照回傳的步驟做。元件、讀寫資料和除錯的說明也用它讀。${
         here
-          ? `直接在 Aina 裡改：repo 在工作資料夾的 ~/app，不用 clone、登入或安裝套件。用 read_file 和 edit_file 改 app/${dir}/，再用 run_command 跑 cd ~/app && bun run typecheck，然後 git add、git commit、git push。要讓人邊看邊改，用 run_command 跑 cd ~/app/${dir} && aina-dev（waitSeconds 填 0，timeout 填 3600），再請他打開 devUrl。你自己的電腦有開發環境時，也可以 git clone 出去改（帳號隨意填，密碼是你的 Aina token）`
-          : `先 git clone（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/`
-      }。完整說明在 repo 根目錄的 AGENTS.md。git push 之後平台會自動建置，push 的輸出和 get_app 都看得到結果。讀寫資料用 @aina/sdk，畫面用 components 列的 @aina/ui 元件，要用到的節點編號先寫進 ${dir}/aina.json。上傳的檔案放在這個 APP 自己的檔案庫資料夾，不用宣告，用 files.upload。資料庫的表用 database('節點編號').table('表名') 讀、寫和監看，React 用 useRows({ database, table })，好幾張表要一起成功或失敗用 writeTables，錯誤的 code 是 conflict 就重讀再試；有哪些表和欄位先用 list_tables 查。建置成功後自己先試：browser_open 的 app 填這個節點和 version: preview，再用 browser_devtools 看主控台，有錯就修（要主人先允許你用瀏覽器）。上線要由人按，做好後用 request_app_publish 說明改了什麼`,
-    /** Also with every get_app: the components an app's screen is made of. */
-    uiCatalog: (lines: string, example: string) =>
+          ? `repo 在工作資料夾的 ~/app，不用 clone、登入或安裝套件。用 read_file 和 edit_file 改 app/${dir}/，用 run_command 檢查型別和 git push。要讓人邊看邊改，用 run_command 跑 cd ~/app/${dir} && aina-dev，再請他打開 devUrl`
+          : `git clone 到你自己的電腦（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/`
+      }`,
+    /** The file `components.md` of the skill app-ui: what an app's screen is made of. */
+    uiCatalog: (lines: string) =>
       `import { … } from '@aina/ui'。樣式會自己載入，深色、手機和鍵盤都處理好了，不用另外寫 CSS。
 圖示從 lucide-react 引用，直接放進元件，大小不用給：import { Plus } from 'lucide-react'。名稱和元件相同時（List、Table、Menu）用 ListIcon 這種寫法。
 要換主色，在自己的 CSS 寫 :root { --aina-accent: light-dark(#0f766e, #5eead4); --aina-accent-ink: light-dark(#ffffff, #042f2e) }。自己的樣式永遠蓋得過元件的。
 每個 props 的說明在 types/aina-ui.d.ts。
 
-${lines}
-
-儀表板的完整範例：
-${example}`,
+${lines}`,
     /** The reason in the record, when an agent tries out a page and the page writes. */
     trying: (title: string) => `在瀏覽器裡測試 APP「${title}」`,
     issues: {

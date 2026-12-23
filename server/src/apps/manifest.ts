@@ -6,7 +6,7 @@ import type { ReadView } from '../gate/view'
 
 const t = text.apps.build
 const ids = z.array(NodeIdSchema).max(100).default([])
-const ManifestSchema = z.strictObject({ read: ids, write: ids, files: z.boolean().default(false) })
+export const ManifestSchema = z.strictObject({ read: ids, write: ids, files: z.boolean().default(false) })
 
 type Parsed = { ok: true; manifest: AppManifest } | { ok: false; issues: BuildIssue[] }
 

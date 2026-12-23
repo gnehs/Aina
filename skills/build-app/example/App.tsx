@@ -1,0 +1,160 @@
+import { database, me, type QueryOptions, type Row, useRows } from '@aina/sdk'
+import {
+  Button,
+  ConfirmDialog,
+  Dialog,
+  DialogClose,
+  EmptyState,
+  Field,
+  Form,
+  IconButton,
+  Inline,
+  Input,
+  List,
+  ListItem,
+  Loading,
+  Notice,
+  Page,
+  Select,
+  Stack,
+  toast,
+} from '@aina/ui'
+import { BookOpen, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+
+const library = 'nd_…'
+const books = database(library).table('書')
+const states = ['想讀', '在讀', '讀完']
+const newestFirst: QueryOptions = { sort: [{ column: '讀完日', direction: 'desc' }], limit: 500 }
+
+const today = () => new Date().toLocaleDateString('sv')
+
+/** 寫入，失敗時回傳可以直接給人看的原因。 */
+const tryTo = (write: Promise<unknown>): Promise<string | null> =>
+  write.then(
+    () => null,
+    (e) => (e instanceof Error ? e.message : String(e)),
+  )
+
+function AddBook({ onAdded }: { onAdded: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  // 失敗時對話框不關，輸入的內容都留著。
+  async function add(data: FormData) {
+    const 名稱 = String(data.get('title')).trim()
+    const 作者 = String(data.get('author')).trim() || null
+    const failed = await tryTo(books.insert({ 名稱, 作者, 狀態: '想讀' }))
+    setProblem(failed)
+    if (failed) return
+    setOpen(false)
+    onAdded()
+  }
+  const button = (
+    <Button variant="primary">
+      <Plus />
+      加一本
+    </Button>
+  )
+  return (
+    <Dialog trigger={button} title="加一本書" open={open} onOpenChange={setOpen} onClosed={() => setProblem(null)}>
+      <Form onSubmit={add}>
+        <Field label="書名">
+          <Input name="title" required />
+        </Field>
+        <Field label="作者（可不填）">
+          <Input name="author" />
+        </Field>
+        {problem && <Notice tone="danger">{problem}</Notice>}
+        <Inline end>
+          <DialogClose>取消</DialogClose>
+          <Button type="submit" variant="primary">
+            加入書單
+          </Button>
+        </Inline>
+      </Form>
+    </Dialog>
+  )
+}
+
+function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onChanged: () => void }) {
+  const { 名稱, 作者, 狀態, 讀完日 } = row.cells
+  const name = String(名稱 ?? '沒有書名')
+  const [busy, setBusy] = useState(false)
+  async function save(write: Promise<unknown>) {
+    setBusy(true)
+    const failed = await tryTo(write)
+    setBusy(false)
+    if (failed) toast(failed, { type: 'error' })
+    onChanged()
+  }
+  const move = (to: string) => save(books.update(row.rowId, { 狀態: to, 讀完日: to === '讀完' ? today() : null }))
+  return (
+    <ListItem
+      title={name}
+      meta={[作者, 讀完日 && `${讀完日} 讀完`].filter(Boolean).join('・')}
+      actions={
+        canWrite ? (
+          <>
+            <Select
+              aria-label={`${name}的狀態`}
+              value={String(狀態 ?? '')}
+              disabled={busy}
+              onChange={(e) => void move(e.currentTarget.value)}
+            >
+              {!狀態 && <option value="">未設定</option>}
+              {states.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </Select>
+            <ConfirmDialog
+              trigger={
+                <IconButton label={`刪除${name}`} disabled={busy}>
+                  <Trash2 />
+                </IconButton>
+              }
+              title={`刪除「${name}」？`}
+              confirm="刪除"
+              danger
+              onConfirm={() => void save(books.remove(row.rowId))}
+            />
+          </>
+        ) : (
+          狀態
+        )
+      }
+    />
+  )
+}
+
+export function App() {
+  const { data, error, refresh } = useRows({ database: library, table: '書' }, newestFirst)
+  const [canWrite, setCanWrite] = useState(false)
+  useEffect(() => {
+    void me().then((m) => setCanWrite(m.canWrite))
+  }, [])
+  return (
+    <Page title="我的書單" actions={canWrite && <AddBook onAdded={refresh} />}>
+      <Stack>
+        {error && <Notice tone="danger">{error.message}</Notice>}
+        {!data && !error && <Loading />}
+        {data?.total === 0 && (
+          <EmptyState icon={<BookOpen />} title="還沒有書">
+            {canWrite && '加入第一本想讀的書。'}
+          </EmptyState>
+        )}
+        {data && data.total > data.rows.length && (
+          <Notice>
+            共 {data.total} 本，這裡只列出 {data.rows.length} 本。
+          </Notice>
+        )}
+        {data && data.total > 0 && (
+          <List label="書單">
+            {data.rows.map((row) => (
+              <Book key={row.rowId} row={row} canWrite={canWrite} onChanged={refresh} />
+            ))}
+          </List>
+        )}
+      </Stack>
+    </Page>
+  )
+}

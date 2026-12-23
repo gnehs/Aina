@@ -112,6 +112,8 @@ COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
 COPY ui ui
 COPY --from=prod-deps /app/ui/node_modules ui/node_modules
 COPY --from=build /app/web/dist web/dist
+# What agents read with the read_skill tool.
+COPY skills skills
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN mkdir /data && chown 1000:1000 /data
 VOLUME /data
@@ -138,6 +140,8 @@ COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
 COPY ui ui
 COPY --from=prod-deps /app/ui/node_modules ui/node_modules
 COPY --from=build /app/web/dist web/dist
+# What agents read with the read_skill tool.
+COPY skills skills
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN mkdir /data && chown 1000:1000 /data
 VOLUME /data

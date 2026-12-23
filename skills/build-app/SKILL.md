@@ -1,0 +1,137 @@
+---
+name: build-app
+description: 從零做出一個 APP 到請人上線的完整步驟，附能直接改的範例。要做或要改 APP 時先讀這份。
+---
+
+# 做一個 APP
+
+下面做一個「書單」。換成你的題目照做，順序不要換：先有資料庫的編號，才寫得了程式。每段 JSON 就是要給那個工具的參數，不用先查工具的說明。
+
+使用者沒說清楚的事，挑最可能的一種做，最後告訴他。動手前先決定三件事：他最常做的動作、他最想看到的數字或清單、數字的單位（幣別、公斤）。
+
+## 1. 看專案裡有什麼
+
+用 `get_project` 看樹，用 `list_tables` 看現有的資料表。人已經有那份資料就接著用，不要另外建一份。
+
+- 你的角色要是 `develop` 才能推程式。不是就停下來，請使用者調整。
+- 寫入都要附 `reason`，樹和資料庫的寫入還要附 `basis`：第一次用 `get_project` 回的，之後用上一次回應的 `change.rev`。新節點的編號在回應的 `value.id`。
+
+## 2. 建資料庫
+
+```json create_node
+{ "projectId": "prj_…", "basis": 0, "parentId": null, "kind": "database", "title": "書單資料", "reason": "書單 APP 的資料" }
+```
+
+新的資料庫有一張空的「資料表 1」。加上自己的表，同時把它刪掉：
+
+```json change_tables
+{
+  "projectId": "prj_…",
+  "nodeId": "nd_…",
+  "basis": 0,
+  "reason": "書單 APP 要的資料表",
+  "ops": [
+    {
+      "op": "add",
+      "name": "書",
+      "columns": [
+        { "name": "名稱", "type": "text" },
+        { "name": "作者", "type": "text" },
+        { "name": "狀態", "type": "select", "options": ["想讀", "在讀", "讀完"] },
+        { "name": "讀完日", "type": "date" }
+      ]
+    },
+    { "op": "delete", "table": "資料表 1" }
+  ]
+}
+```
+
+- 一個 APP 一個資料庫。自己還有其他資料的東西（人、店家、地點）另開一張表，用 `relation` 欄連過去，不要用文字重複寫。同一次新增的表可以直接互相關聯。
+- 第一欄是那一列的名字，關聯和搜尋都顯示它。放人看得懂的文字，不要放編號。
+- 算得出來的數字（合計、餘額）不要存成欄位，在畫面上算。
+- 人也會直接看和改這些表，所以用中文命名。
+- 不要放假資料，人要自己刪。
+
+## 3. 建 APP，拿到程式
+
+```json create_node
+{ "projectId": "prj_…", "basis": 0, "parentId": null, "kind": "app", "title": "我的書單", "reason": "使用者要一個書單 APP" }
+```
+
+```json get_app
+{ "projectId": "prj_…", "nodeId": "nd_…" }
+```
+
+記下 `folder`，下面寫成 `apps/…`。`howTo` 叫你 `git clone` 時，這台 Aina 沒有終端機，改照最後一節做。否則專案的樹上要有一個終端機節點，沒有才建：
+
+```json create_node
+{ "projectId": "prj_…", "basis": 0, "parentId": null, "kind": "terminal", "title": "終端機", "reason": "寫 APP 用" }
+```
+
+repo 會自動放進 `~/app`。寫檔之前一定先讀這個檔案，它是這個 repo 的規則，讀它也會讓 `~/app` 更新到有你的新 APP：
+
+```json read_file
+{ "projectId": "prj_…", "path": "app/AGENTS.md" }
+```
+
+比較舊的 repo，`AGENTS.md` 和 `types/` 可能過期，以附檔 [AGENTS.md](AGENTS.md) 和 `app-data`、`app-ui` 的型別為準。
+
+## 4. 寫程式
+
+讀附檔，照它的寫法改，再用 `write_file` 存到 `app/apps/…/` 底下：
+
+| 檔案 | 附檔 |
+|---|---|
+| `aina.json` | [example/aina.json](example/aina.json) |
+| `src/App.tsx` | [example/App.tsx](example/App.tsx) |
+| `src/main.tsx` | [example/main.tsx](example/main.tsx)，照抄。元件和 `createRoot` 分開，邊改邊看才不會整頁重來 |
+
+範例只有一張表、一個清單。要合計、關聯或好幾張表，先讀 `app-data`。畫面不只一個清單和一個表單，先讀 `app-ui`。
+
+## 5. 檢查，推上去
+
+```json run_command
+{ "projectId": "prj_…", "command": "cd ~/app && bun run typecheck && git add -A && git commit -m 書單第一版 && git push", "reason": "檢查並推送" }
+```
+
+「建置成功，是第 N 版」就是結果，第 1 版是空的範本。失敗會附檔案、行號和改法，修好再推。欄位和資料表的名稱打錯，型別檢查和建置都不會說，所以推之前再對一次 `list_tables`。
+
+## 6. 看過畫面
+
+```json browser_open
+{ "projectId": "prj_…", "app": { "nodeId": "nd_…", "version": "preview" }, "read": true }
+```
+
+樹上要有瀏覽器節點（`kind` 是 `browser`），沒有才建。工具表裡沒有 `browser_open`，就是主人沒有允許你用瀏覽器：跳過，最後告訴使用者畫面你沒看過。看到問題時讀 `debug-app`。
+
+使用者想邊看邊改時，讀 `debug-app` 的「邊改邊看」。
+
+## 7. 請人上線
+
+```json request_app_publish
+{
+  "projectId": "prj_…",
+  "nodeId": "nd_…",
+  "note": "列出所有的書，可以新增、改狀態、刪除。會讀寫「書單資料」。",
+  "reason": "第一版做好了"
+}
+```
+
+`note` 會顯示在人按上線的地方，寫他看得到的改變和會動到哪些資料。你不能自己上線，也不用等。告訴使用者：
+
+1. 打開 APP 節點，先預覽，再按上線。預覽只能讀，按鈕要上線後才能試。
+2. 上線後只有擁有者和開發者打得開。要給別人用，請擁有者改 APP 節點的「開放」。
+3. 你沒有親自試過的部分。
+
+## 沒有終端機時
+
+在你自己的電腦做第 4 和第 5 步。MCP 用的 token 放在環境變數 `AINA_TOKEN`，這樣寫不會把它存進 repo 或鑰匙圈。之後 `git push` 也用它，所以開新的 shell 要再設一次。`REPO` 是 `get_app` 的 `repo`：
+
+```sh clone
+git clone \
+  -c credential.helper= \
+  -c credential.helper='!f() { echo username=agent; echo "password=$AINA_TOKEN"; }; f' \
+  "$REPO" aina-app
+```
+
+檔案在 `aina-app/apps/…/`。先 `pnpm install` 才有型別可以檢查。你也沒有電腦可用時，把這件事告訴使用者。

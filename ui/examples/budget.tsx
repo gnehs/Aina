@@ -1,53 +1,45 @@
 import { sql, useRows, watch } from '@aina/sdk'
-import {
-  BarChart,
-  type ChartData,
-  formatNumber,
-  Grid,
-  LineChart,
-  Notice,
-  Page,
-  Progress,
-  Section,
-  Stack,
-  Stat,
-} from '@aina/ui'
+import { BarChart, formatNumber, Grid, LineChart, Notice, Page, Progress, Section, Stack, Stat } from '@aina/ui'
 import { useEffect, useState } from 'react'
 
 const expenses = 'nd_花費' // 欄位：名稱、日期、類別、金額
 const budgets = 'nd_預算' // 欄位：類別、金額
 
+type Answer = Awaited<ReturnType<typeof sql>>
 const amount = (value: unknown) => (typeof value === 'number' ? value : 0)
 
 export function Budget() {
-  const spent = useRows(expenses, { limit: 500 })
   const plan = useRows(budgets)
-  const [daily, setDaily] = useState<ChartData>(null)
+  // 花費可能有好幾千筆，所以由 SQL 加總，不讀出每一列自己加。
+  const [spent, setSpent] = useState<Answer | null>(null)
+  const [daily, setDaily] = useState<Answer | null>(null)
+  const [error, setError] = useState<Error | null>(null)
   useEffect(() => {
-    const load = () =>
-      void sql('SELECT 日期, SUM(金額) AS 金額 FROM 花費 GROUP BY 日期').then(setDaily, () => setDaily([]))
+    const load = () => {
+      sql('SELECT 類別, SUM(金額) AS 金額, COUNT(*) AS 筆數 FROM 花費 GROUP BY 類別').then(setSpent, setError)
+      sql('SELECT 日期, SUM(金額) AS 金額 FROM 花費 GROUP BY 日期').then(setDaily, setError)
+    }
     load()
     return watch([expenses], load)
   }, [])
 
-  const rows = spent.data?.rows ?? []
-  const total = rows.reduce((sum, r) => sum + amount(r.cells.金額), 0)
+  const kinds = spent?.rows ?? []
+  const total = kinds.reduce((sum, [, money]) => sum + amount(money), 0)
   const allowed = plan.data?.rows.reduce((sum, r) => sum + amount(r.cells.金額), 0) ?? 0
-  const spentOn = (kind: unknown) =>
-    rows.filter((r) => r.cells.類別 === kind).reduce((sum, r) => sum + amount(r.cells.金額), 0)
-  const problem = spent.error ?? plan.error
+  const spentOn = (kind: unknown) => amount(kinds.find(([name]) => name === kind)?.[1])
+  const problem = error ?? plan.error
 
   return (
     <Page title="旅行預算" width="wide">
       <Stack>
         {problem ? <Notice tone="danger">{problem.message}</Notice> : null}
         <Grid>
-          <Stat label="總花費" value={spent.data && total} format="money" />
-          <Stat label="還能花" value={plan.data && spent.data && allowed - total} format="money" />
-          <Stat label="筆數" value={spent.data?.total} />
+          <Stat label="總花費" value={spent && total} format="money" />
+          <Stat label="還能花" value={plan.data && spent && allowed - total} format="money" />
+          <Stat label="筆數" value={spent && kinds.reduce((sum, [, , count]) => sum + amount(count), 0)} />
         </Grid>
         <Grid size="large">
-          <BarChart title="各類花費" data={spent.data} x="類別" y="金額" format="money" />
+          <BarChart title="各類花費" data={spent} x="類別" y="金額" format="money" />
           <LineChart title="每天花費" data={daily} x="日期" y="金額" format="money" />
         </Grid>
         <Section title="各類預算">

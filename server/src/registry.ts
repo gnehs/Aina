@@ -209,6 +209,7 @@ import {
   setProjectIcon,
 } from './projects/actions'
 import { search } from './search/actions'
+import { readSkill } from './skills/actions'
 import {
   createRestorePoint,
   deleteRestorePoint,
@@ -252,6 +253,7 @@ export const actions: readonly ActionDef[] = [
   rewind,
   deleteRestorePoint,
   search,
+  readSkill,
   me,
   logout,
   listLogins,
@@ -556,6 +558,7 @@ export const contracted = {
   'timemachine.rewind': rewind,
   'timemachine.delete_restore_point': deleteRestorePoint,
   'search.query': search,
+  'skills.read': readSkill,
   'account.me': me,
   'account.logout': logout,
   'account.list_logins': listLogins,

@@ -383,7 +383,6 @@ type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; m
 type Overview = {
   repo: string
   folder: string
-  components: string
   latest: { number: number; ok: boolean; issues: { text: string }[] } | null
   live: { url: string } | null
   versions: { buildId: string }[]
@@ -485,7 +484,7 @@ async function platform(browser: Browser) {
       await visit('light', await publish(), (p) => p.getByText('小安，你好'), 'app-start')
     })
 
-    await step(page, 'AI 夥伴照 get_app 給的範例推送儀表板，真的資料庫的數字都對', async () => {
+    await step(page, 'AI 夥伴照 skill 給的範例推送儀表板，真的資料庫的數字都對', async () => {
       const add = async (title: string, rows: Record<string, unknown>[]) => {
         const nodeId = await create('database', title)
         const ops = [{ op: 'add', name: '金額', type: 'number' }]
@@ -525,12 +524,17 @@ async function platform(browser: Browser) {
       const got = (await client.callTool({ name: 'get_app', arguments: { projectId, nodeId: node } })) as {
         content: { text: string }[]
       }
+      const told = (await client.callTool({
+        name: 'read_skill',
+        arguments: { skill: 'app-ui', file: 'dashboard.tsx' },
+      })) as typeof got
       await client.close()
       const app = JSON.parse(got.content.map((c) => c.text).join('')) as Outcome<Overview>
       assert(app.ok, 'get_app failed')
-      const { components, repo, folder } = app.value
-      const example = components.split('儀表板的完整範例：\n')[1]
-      assert(example, 'no example in get_app')
+      const { repo, folder } = app.value
+      const skill = JSON.parse(told.content.map((c) => c.text).join('')) as Outcome<{ content: string }>
+      assert(skill.ok, 'read_skill failed')
+      const example = skill.value.content
 
       const clone = join(work, 'clone')
       await git(work, 'clone', '-q', repo.replace('://', `://agent:${token}@`), clone)

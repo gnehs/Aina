@@ -7,6 +7,7 @@ import type { Session } from '../core/actor'
 import { notFound, type Outcome } from '../core/errors'
 import { Picture } from '../core/picture'
 import { z } from '../core/schema'
+import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { renderOutcome } from './render'
 
@@ -23,7 +24,10 @@ export type McpDeps = {
 }
 
 export function createMcpServer(deps: McpDeps, session: Session): Server {
-  const server = new Server({ name: 'aina', version: '0.0.0' }, { capabilities: { tools: {} } })
+  const server = new Server(
+    { name: 'aina', version: '0.0.0' },
+    { capabilities: { tools: {} }, instructions: text.skills.instructions },
+  )
   const visible = deps.registry.actions.filter((a) => a.mcp && deps.visible(a, session))
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
