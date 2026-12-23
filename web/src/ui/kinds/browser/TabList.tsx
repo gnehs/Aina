@@ -7,6 +7,7 @@ import { text } from '../../../text'
 import { AgentAvatar, agentFaceOf } from '../../parts'
 import type { DeskAgent } from './Cards'
 import { groupsOf, standingOf } from './group'
+import { type Move, useReorder } from './reorder'
 import { hostOf } from './shown-url'
 import { type Tab, TabIcon } from './TabIcon'
 import { type TabActions, titleOf } from './TabStrip'
@@ -30,6 +31,19 @@ export function TabList({
 }) {
   const [open, setOpen] = useState(false)
   const { groups, own } = groupsOf(row, agents)
+  const [said, setSaid] = useState('')
+  // Only its grip drags, so that the rest of the list scrolls under a finger.
+  const reorder = useReorder({
+    axis: 'y',
+    grip: '.browser-list-grip',
+    keys: '.browser-list-grip',
+    holds: false,
+    onMove: ({ tab, before, at, of }: Move) => {
+      const x = row.find((y) => y.id === tab)
+      if (x) setSaid(t.moved(titleOf(x), at, of))
+      actions.move(tab, before)
+    },
+  })
   const done = (act: () => void) => () => {
     act()
     setOpen(false)
@@ -37,7 +51,16 @@ export function TabList({
   const list = (tabs: readonly Tab[], agent: DeskAgent | null) => (
     <ul>
       {tabs.map((x) => (
-        <li key={x.id} data-shown={x.id === shown || undefined} data-group={agent ? '' : undefined}>
+        <li
+          key={x.id}
+          data-tab={x.id}
+          data-lane={x.lane ?? ''}
+          data-shown={x.id === shown || undefined}
+          data-group={agent ? '' : undefined}
+        >
+          <button type="button" className="browser-list-grip" aria-label={t.moveOf(titleOf(x))}>
+            <AinaIcon name="hamburger-menu" width={18} height={18} />
+          </button>
           <button
             type="button"
             className="browser-list-pick"
@@ -75,7 +98,10 @@ export function TabList({
             <AinaIcon name="close" />
           </DialogClose>
         </header>
-        <div className="browser-list-body">
+        <p className="visually-hidden" role="status">
+          {said}
+        </p>
+        <div ref={reorder.ref} className="browser-list-body" data-scrolls="">
           {groups.map(({ agent, tabs }) => {
             const standing = standingOf(agent)
             return (

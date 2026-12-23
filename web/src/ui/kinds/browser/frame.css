@@ -1,6 +1,32 @@
 /* The frame around a page: tabs, toolbar, an agent's bar, and what stands in for a page. Laid out like any
    browser's, in Aina's own colors. */
 
+/* Dragging tabs about. The one in the hand follows the pointer, the others step aside. */
+
+.browser-tabs ul,
+.browser-list-body ul {
+  position: relative;
+}
+
+.browser-tab-pick {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+[data-sorting] [data-tab] {
+  transition: translate 160ms var(--aina-ease-out);
+}
+
+[data-sorting] [data-tab][data-lifted] {
+  transition: none;
+}
+
+[data-sorting],
+[data-sorting] * {
+  cursor: grabbing !important;
+}
+
 /* The row of tabs */
 
 .browser-tabs {
@@ -870,6 +896,35 @@
   }
 }
 
+.browser-list-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  inline-size: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--aina-radius-l);
+  background: none;
+  color: var(--aina-ink-muted);
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.browser-list-body li[data-lifted] {
+  position: relative;
+  z-index: 3;
+  box-shadow: var(--aina-shadow-pop);
+}
+
+.browser-tab[data-lifted] {
+  z-index: 3;
+  border-radius: var(--round) var(--round) 0 0;
+  background: var(--aina-paper);
+}
+
 .browser-list-title {
   flex: 1;
   font-size: 16px;
@@ -889,7 +944,7 @@
   flex: 1;
   min-inline-size: 0;
   min-block-size: 58px;
-  padding: 8px 4px 8px 14px;
+  padding: 8px 4px 8px 0;
   border: 0;
   background: none;
   color: var(--aina-ink);

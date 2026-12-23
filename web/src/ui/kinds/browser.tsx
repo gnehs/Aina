@@ -6,6 +6,7 @@ import type { DeskState } from '../../../../server/src/actions/browser'
 import type { DevtoolsWant } from '../../../../server/src/browser/devtools-types'
 import type { PageSize } from '../../../../server/src/browser/protocol'
 import type { FindStep } from '../../../../server/src/core/browse-view'
+import { movedBefore } from '../../../../server/src/core/tab-row'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
 import { refreshBrowsers } from '../../state/browsers'
@@ -32,7 +33,7 @@ import { hostOf } from './browser/shown-url'
 import type { Tab } from './browser/TabIcon'
 import { TabList } from './browser/TabList'
 import { type TabActions, TabStrip } from './browser/TabStrip'
-import { afterClosing, arrange } from './browser/tab-order'
+import { afterClosing } from './browser/tab-order'
 import { Wipe } from './browser/Wipe'
 
 const t = text.browser
@@ -66,11 +67,15 @@ function BrowserPane({ projectId, retired }: { projectId: ProjectId; retired: bo
   return <Pane live={live} projectId={projectId} retired={retired} />
 }
 
+/** Tabs are numbered as they open, wherever they stand. */
+const newest = (tabs: readonly Tab[]): Tab | undefined =>
+  tabs.toSorted((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))).at(-1)
+
 /** The person's pick, else whatever needs them, else where an agent works, else the newest. */
 function shownTab(desk: DeskState, picked: string | null): Tab | undefined {
   const of = (want: (a: DeskAgent) => boolean) => {
     const ids = new Set(desk.agents.filter(want).map((a) => a.agentId))
-    return desk.tabs.findLast((x) => x.lane !== null && ids.has(x.lane))
+    return newest(desk.tabs.filter((x) => x.lane !== null && ids.has(x.lane)))
   }
   const asked = desk.agents.flatMap((a) => a.approvals)[0]?.tab
   return (
@@ -78,7 +83,7 @@ function shownTab(desk: DeskState, picked: string | null): Tab | undefined {
     desk.tabs.find((x) => x.id === asked) ??
     of((a) => a.help !== null || a.state === 'human') ??
     of((a) => a.acting) ??
-    desk.tabs.at(-1)
+    newest(desk.tabs)
   )
 }
 
@@ -108,12 +113,20 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     if (linked) live.watch(onScreen && !blank ? tabId : null)
   }, [live, tabId, onScreen, linked, blank])
 
-  const [order, setOrder] = useState<readonly string[]>([])
+  // A move shows at once, over whatever the server has said so far, until the server says the same.
+  const [moves, setMoves] = useState<readonly { readonly tab: string; readonly before: string | null }[]>([])
   const row = useMemo(() => {
     const byId = new Map((desk?.tabs ?? []).map((x) => [x.id, x]))
-    return arrange(order, desk?.tabs ?? []).flatMap((id) => byId.get(id) ?? [])
-  }, [desk?.tabs, order])
-  if (row.length !== order.length || row.some((x, i) => x.id !== order[i])) setOrder(row.map((x) => x.id))
+    const ids = moves.reduce((all, m) => movedBefore(all, m.tab, m.before), [...byId.keys()] as readonly string[])
+    return ids.flatMap((id) => byId.get(id) ?? [])
+  }, [desk?.tabs, moves])
+  if (moves.length && desk?.tabs.every((x, i) => x.id === row[i]?.id)) setMoves([])
+  // One the server never comes to agree with, because another screen moved it since, is given up.
+  useEffect(() => {
+    if (!moves.length) return
+    const timer = setTimeout(() => setMoves([]), 3000)
+    return () => clearTimeout(timer)
+  }, [moves])
 
   // Each tab has its own, as in any browser. Those of a tab that is not in front keep collecting.
   const [logs] = useState(() => new DevtoolsLogs(live))
@@ -216,7 +229,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     void run(async () => {
       await api.call('browser.control', { projectId, agentId: a.agentId, to })
       if (to !== 'take') return
-      const own = desk?.tabs.findLast((x) => x.lane === a.agentId)
+      const own = newest(desk?.tabs.filter((x) => x.lane === a.agentId) ?? [])
       if (own && tab?.lane !== a.agentId) setPicked(own.id)
     })
 
@@ -276,6 +289,13 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     },
     reload: (x) => (x.id === tabId ? live.go('reload') : void visit(x.url, { into: x, show: false })),
     duplicate: (x) => void visit(x.url || null, { beside: x.id }),
+    move: (id, before) => {
+      setMoves((all) => [...all, { tab: id, before }])
+      void api.call('browser.move_tab', { projectId, tab: id, before }).catch((error: unknown) => {
+        setMoves([])
+        reportFailure(error)
+      })
+    },
   }
 
   const [finding, setFinding] = useState<{ tab: string; url: string } | null>(null)
@@ -463,7 +483,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
                   <HelpCard
                     key={`${a.agentId}-help`}
                     agent={{ ...a, help: a.help }}
-                    host={hostOf(desk.tabs.findLast((x) => x.lane === a.agentId)?.url ?? '')}
+                    host={hostOf(newest(desk.tabs.filter((x) => x.lane === a.agentId))?.url ?? '')}
                     busy={busy}
                     onTake={() => steer(a, 'take')}
                     onDismiss={() => steer(a, 'dismiss')}

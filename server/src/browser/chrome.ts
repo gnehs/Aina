@@ -11,6 +11,7 @@ import { hideAppKeys, isAppAddress, isNextOf } from '../core/app-tab'
 import { type FindStep, type Found, longest } from '../core/browse-view'
 import { cleanName } from '../core/filename'
 import type { Refusal } from '../core/reach'
+import { movedBefore, placed } from '../core/tab-row'
 import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/proxy'
 import { act, entryBeside, inspect, shortcut } from './acting'
 import { type AppAnswer, type AppTicket, createAppRequests } from './app-requests'
@@ -295,6 +296,18 @@ export function createChrome(opts: ChromeOptions) {
           .map(({ id, lane, url, pending, title }) => ({ id, lane, url: pending ?? url, title })),
       }),
     )
+  }
+
+  /** The map's own order is the order of the row. */
+  function inOrder(ids: readonly TabId[]) {
+    const row = ids.flatMap((id) => tabs.get(id) ?? [])
+    tabs.clear()
+    for (const t of row) tabs.set(t.id, t)
+  }
+  function addTab(t: Tab) {
+    const ids = placed([...tabs.values()], t)
+    tabs.set(t.id, t)
+    inOrder(ids)
   }
 
   const laneOf = (id: LaneId): Lane => {
@@ -834,7 +847,7 @@ export function createChrome(opts: ChromeOptions) {
     t.size = opener.size
     t.opener = opener.id
     travel.openedAt(t)
-    tabs.set(t.id, t)
+    addTab(t)
     void adopt(t, target, session, cdp)
     tabsChanged()
   }
@@ -1150,7 +1163,7 @@ export function createChrome(opts: ChromeOptions) {
           if (mine.length >= most) throw new BrowserFailure('too_many_tabs', String(most))
           t = makeTab(`t${nextTab++}`, lane, '', '')
           t.app = app
-          tabs.set(t.id, t)
+          addTab(t)
         } else {
           t = tabOf(id, lane)
           // What a tab is for is settled when it opens: nothing it did before may meet a page an agent made.
@@ -1202,7 +1215,7 @@ export function createChrome(opts: ChromeOptions) {
         // Laid out like the one the person has now, not redone once they see it.
         t.size = mine.findLast((x) => x.size)?.size ?? null
         if (mine.some((x) => x.id === beside)) t.opener = beside
-        tabs.set(t.id, t)
+        addTab(t)
         try {
           if (url !== null) await travel.sendTo(t, url)
           return infoOf(t)
@@ -1219,6 +1232,12 @@ export function createChrome(opts: ChromeOptions) {
         await travel.sendTo(t, url)
       }
       return infoOf(t)
+    },
+
+    /** The person puts a tab elsewhere in the row. */
+    move(id: TabId, before: TabId | null) {
+      inOrder(movedBefore([...tabs.keys()], id, before))
+      tabsChanged()
     },
 
     async find(id: TabId, text: string, step: FindStep): Promise<Found> {

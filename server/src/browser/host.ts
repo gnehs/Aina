@@ -193,6 +193,10 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       chromes.get(i.profile)?.answerApp(i.ask, i.head, body)
       return {}
     },
+    move_tab: async (i) => {
+      chromeOf(i.profile).move(i.tab, i.before)
+      return {}
+    },
     close_tab: async (i) => {
       await chromeOf(i.profile).closeTab(i.tab, i.lane)
       return {}

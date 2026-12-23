@@ -629,6 +629,19 @@ describe('watching live', () => {
     w.close()
   })
 
+  test('a copy of a tab is beside it from the first moment, not at the end until the program tells of it', async () => {
+    const { w, ann, project, program } = await desk()
+    const profile = `${ann.id}/${project}`
+    const tabs = ['t1', 't2', 't3'].map((id) => tabOf('owner', id))
+    const row = async () =>
+      (await w.ok<{ tabs: TabInfo[] }>(ann.session, 'browser.state', { projectId: project })).tabs.map((t) => t.id)
+    expect(await row()).toEqual([])
+    program.tell({ event: 'tabs', value: { profile, running: true, tabs } })
+    program.answers.visit = () => ({ ...tabOf('owner', 't4'), opener: 't1' })
+    await w.ok(ann.session, 'browser.visit', { projectId: project, tab: null, url: null, beside: 't1' })
+    expect(await row()).toEqual(['t1', 't4', 't2', 't3'])
+  })
+
   test('keeps only the newest picture for a slow screen, and takes input only in control', async () => {
     const { w, ann, project, agent, control, program } = await desk()
     const mine = sink()

@@ -319,6 +319,17 @@ export const browserCloseTab = defineAction({
   run: ({ handle, services }, i) => services.browser.person.closeTab(handle, i.tab),
 })
 
+export const browserMoveTab = defineAction({
+  ...own,
+  name: 'browser.move_tab',
+  summary: said.moveTab,
+  role: 'view',
+  mutates: true,
+  input: z.object({ ...project, tab: TabSchema, before: TabSchema.nullable() }),
+  example: { projectId: exampleProject, tab: 't2', before: 't1' },
+  run: ({ handle, services }, i) => services.browser.person.moveTab(handle, i.tab, i.before),
+})
+
 export const browserAttach = defineAction({
   ...own,
   name: 'browser.attach',

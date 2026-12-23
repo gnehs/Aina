@@ -2310,7 +2310,12 @@ export const text = {
     untitled: '新分頁',
     closeTab: (title: string) => `關閉分頁「${title}」`,
     newTab: '新分頁',
+    moveHint: '拖動可以換順序，也可以按 Alt、Shift 和左右方向鍵。',
+    moveOf: (title: string) => `移動分頁「${title}」，拖動或按上下方向鍵`,
+    moved: (title: string, at: number, of: number) => `「${title}」移到第 ${at} 個，共 ${of} 個`,
     tabMenu: {
+      moveLeft: '往左移',
+      moveRight: '往右移',
       label: '分頁選單',
       reload: '重新整理',
       duplicate: '複製分頁',
