@@ -234,6 +234,29 @@ try {
     await frame.getByRole('heading', { name: '今天喝了多少水' }).waitFor()
   })
 
+  await step(tab ?? page, '還在載入時存檔，或一打開就出錯，改好後畫面都會跟上', async () => {
+    assert(tab && frame, 'no page')
+    const title = '今天喝了多少水'
+    const save = (before: string, shown: string) =>
+      write(`${folder}/src/App.tsx`, `${before}\n${app.replace('今天喝水', shown)}`)
+    await save('await new Promise((done) => setTimeout(done, 3000))', '第一版')
+    // Vite has seen the file by then, so the reload gets this version.
+    await frame.getByRole('heading', { name: '第一版' }).waitFor()
+    const asked = tab.waitForResponse((r) => r.url().includes('/src/App.tsx'))
+    await tab.reload()
+    await asked
+    await save('', '第二版')
+    await frame.getByRole('heading', { name: '第二版' }).waitFor()
+    const seen = tab.waitForEvent('console', (m) => m.text().includes('Failed to reload'))
+    await save("throw new Error('ERR_FIRST')", '第三版')
+    await seen
+    const failed = tab.waitForEvent('pageerror')
+    await tab.reload()
+    await failed
+    await save('', title)
+    await frame.getByRole('heading', { name: title }).waitFor()
+  })
+
   await step(tab ?? page, 'APP 和它自己的 iframe 都連不到外站、Aina 和 WebRTC', async () => {
     assert(tab && frame, 'no page')
     await write(`${folder}/src/hostile.ts`, hostile)

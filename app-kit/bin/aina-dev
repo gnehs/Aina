@@ -133,7 +133,22 @@ injectIntoGlobalHook(window)
 Reflect.deleteProperty(window, 'SharedWorker')
 window.$RefreshReg$ = () => {}
 window.$RefreshSig$ = () => (type) => type
-await import('/src/main.tsx')
+// Vite drops an update to a module that has not run yet, and one that failed to run never takes any. Either way
+// the page would go on showing the app as it was.
+let settled = false
+let missed = false
+const changed = () => {
+  if (settled) location.reload()
+  else missed = true
+}
+import.meta.hot.on('vite:beforeUpdate', changed)
+try {
+  await import('/src/main.tsx')
+  import.meta.hot.off('vite:beforeUpdate', changed)
+} finally {
+  settled = true
+  if (missed) location.reload()
+}
 `
       },
     },
