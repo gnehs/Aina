@@ -296,7 +296,7 @@ export function createLinux(opts: {
           return steps.enter(uid, holder, argv, within)
         },
         diskKb: () => folderKb(tools.du, home, system),
-        started: (pid) => started.add(pid),
+        started: ({ pid }) => started.add(pid),
         script(name, text) {
           const file = join(run, name)
           writeFileSync(file, text, { mode: 0o640 })

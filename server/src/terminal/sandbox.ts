@@ -16,6 +16,9 @@ export type Within = { readonly cwd: string; readonly env: Readonly<Record<strin
 /** What this program really starts. On the way in it still is root, so `within` is not the project's yet. */
 export type Start = Within & { readonly argv: readonly string[] }
 
+/** `exited` comes when it was collected. Until then the system gives its number to nobody else, afterwards it may. */
+export type First = { readonly pid: number; readonly exited: Promise<unknown> }
+
 /** One project's place: its folder, its user and its only way out. */
 export type Place = {
   readonly home: string
@@ -28,7 +31,7 @@ export type Place = {
   /** What the folder takes on the disk, also the parts the project closed to itself. */
   diskKb(): Promise<number>
   /** Told the first process of each command. Where projects have no user of their own, all there is to go by. */
-  started(pid: number): void
+  started(first: First): void
   /** Leaves a text where the project can read it, so it does not show in the list of processes. */
   script(name: string, text: string): string
   dropScript(name: string): void

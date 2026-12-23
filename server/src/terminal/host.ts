@@ -427,7 +427,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       }
       drained = Promise.all([pour(child.stdout), pour(child.stderr)]).catch(() => undefined)
     }
-    place.started(proc.pid)
+    place.started(proc)
 
     const info: CommandInfo = {
       id,
@@ -488,7 +488,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       })
       still()
       const child = Bun.spawn([...argv], { cwd, env, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
-      place.started(child.pid)
+      place.started(child)
       p.helpers.add(child.pid)
       p.checkoutPid = child.pid
       // First politely, or git leaves the lock it holds on the repo, and nothing works there any more.
@@ -525,7 +525,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     // Not in the project's folder: Bun reads settings from where it is started.
     const { argv, cwd, env } = await place.enter([...config.self, '--files', place.home], { cwd: '/', env: {} })
     const child = Bun.spawn([...argv], { cwd, env, stdin: 'pipe', stdout: 'pipe', stderr: 'ignore', detached: true })
-    place.started(child.pid)
+    place.started(child)
     p.helpers.add(child.pid)
     void child.exited.finally(() => p.helpers.delete(child.pid))
     const reader = child.stdout.getReader()
