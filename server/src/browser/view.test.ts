@@ -67,6 +67,7 @@ function startOddSite(secretPort: number) {
       }) as unknown as string,
     )
   let agains = 0
+  let lasts = 0
   const made: Readonly<Record<string, () => Response | Promise<Response>>> = {
     '/slow': async () => {
       await Bun.sleep(60_000)
@@ -98,6 +99,8 @@ function startOddSite(secretPort: number) {
       )
     },
     '/icon-after': () => icon('/i/ok.png?after'),
+    // Another icon each time, so it is always fetched.
+    '/icon-last': () => icon(`/i/ok.png?last${++lasts}`),
     '/i/late.png': async () => {
       await Bun.sleep(400)
       return image(pngOf(red))
@@ -405,16 +408,34 @@ describe.skipIf(!exe)('around the page', () => {
     }
   })
 
+  /** Icons are fetched in turn: once one asked for after theirs is there, theirs would be as well. */
+  const expectNoIcon = async (paths: string[]) => {
+    const opened: { path: string; id: string }[] = []
+    for (const path of paths) {
+      const { id } = await visit(path)
+      opened.push({ path, id })
+      await until(id, loaded)
+    }
+    expect(await iconOf('/icon-last')).not.toBeNull()
+    for (const { path, id } of opened) {
+      expect([path, (await tabNow(id))?.icon]).toEqual([path, null])
+      await close(id)
+    }
+  }
+
   test('an icon never leads inside the network and never runs', async () => {
-    const paths = ['inside', 'sent-inside', 'script', 'html', 'huge', 'endless']
-    for (const path of paths) expect([path, await iconOf(`/icon-${path}`)]).toEqual([path, null])
+    await expectNoIcon(['inside', 'sent-inside', 'script', 'html', 'huge', 'endless'].map((path) => `/icon-${path}`))
+    // Each was asked for by the one that draws them, which has none of the person's cookies.
+    const asked = odd.hits.filter((h) => h.cookie === null).map((h) => h.path)
+    expect(asked).toEqual(
+      expect.arrayContaining(['/i/away.png', '/i/script.svg', '/i/page.png', '/i/huge.png', '/i/endless.png']),
+    )
     expect(sites.secret.hits).toEqual([])
     expect(odd.hits.some((h) => h.path === '/ran')).toBe(false)
-    expect(await iconOf('/icon-png')).not.toBeNull()
   })
 
   test('the address of an icon has a length', async () => {
-    for (const path of ['/icon-long', '/icon-long-data']) expect([path, await iconOf(path)]).toEqual([path, null])
+    await expectNoIcon(['/icon-long', '/icon-long-data'])
   })
 
   test('a page that loads again and again leaves one request behind, not one each time', async () => {
