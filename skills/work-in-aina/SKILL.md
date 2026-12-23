@@ -17,6 +17,7 @@ description: 用 Aina 的工具時怎麼選內容種類、寫 reason、處理版
 | 要跑程式、轉檔、算大量資料 | 終端機 | `run_command`、`read_file`、`write_file` |
 | 每天定時或收到通知才做的事 | 自動化 | `save_trigger`、`list_runs` |
 
+- 看起來像表格的內容先考慮資料庫。會一筆一筆增加，或之後要篩選、統計，就用資料庫。使用者指名要試算表就用試算表。
 - 動手前先 `get_project` 看樹，再用 `search` 找有沒有現成的。接著改原本那一份，不要另外做一份新的。
 - 有關係的資料放同一個資料庫的不同張表，不要一張表一個資料庫。
 - 別人給的 Excel、CSV、Word 用 `preview_import` 看結果，再 `import_file`。不要自己讀出來再一格一格寫。

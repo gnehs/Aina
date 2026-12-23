@@ -117,7 +117,8 @@ export const text = {
     retireProject: '封存一個專案：停止運作，內容變成唯讀，仍然可以搜尋和檢視。封存前自動建立還原點。',
     activateProject: '把草稿留下成正式專案，或取消封存。',
     deleteProject: '網頁用：擁有者永久刪除一個已封存的專案，連同還原點。name 要和專案名稱相同。救不回來。',
-    createNode: '在專案的樹裡建立一個節點。',
+    createNode:
+      '在專案的樹裡建立一個節點。kind 照內容選：database 放每一筆欄位都相同的資料，例如名單、開銷、待辦；sheet 放要用公式互相計算，或版面要自己排的表格；doc 放給人讀的文字；app 是有自己畫面的網頁；browser 和 terminal 是瀏覽器和終端機。看起來像表格的內容先考慮 database。',
     renameNode: '改一個節點的標題。',
     setNodeIcon:
       '換一個節點的圖示。icon 是 Solar 圖示組的英文名稱，例如 home、map-point、suitcase；沒有那個名稱時會列出相近的。不能用 emoji。null 表示用種類的預設圖示。',
@@ -1125,8 +1126,26 @@ export const text = {
   },
 
   skills: {
-    /** Every client sends this with every connection, so it is one line. */
-    instructions: '要做 APP，或第一次在 Aina 做事，先用 read_skill 讀做法。你可以用 set_avatar 設定自己的頭貼。',
+    /**
+     * What Aina is and which kind of content to pick. Clients give it to the model when they connect, and
+     * /connect.md ends with it. Most agents read nothing else before they create something, so the choice
+     * is here and not only in the skill. Claude Code cuts it at 4,096 characters.
+     */
+    instructions: `Aina 是使用者自架的工作區。你和使用者在同一個專案裡改同一份內容，每次修改都有紀錄。
+
+動手前先選對放哪裡：
+
+- 資料庫：每一筆欄位都相同的資料，例如名單、訂位、開銷、待辦、庫存。可以篩選、用 SQL 統計、讓幾張表互相關聯，也能用月曆、時間軸和圖庫看。APP 的資料也放這裡。
+- 試算表：格子之間要用公式互相計算，或版面要自己排，例如預算試算、報價單。
+- 文件：給人讀的文字。裡面可以嵌入試算表和資料庫。
+- 檔案庫：圖片、PDF 和其他成品檔。
+- APP：你寫的網頁，需要自己的畫面或操作時才做。
+
+看起來像表格的內容先考慮資料庫。會一筆一筆增加，或之後要篩選、統計，就用資料庫。使用者只說「做個表格」時也這樣選，並告訴他你選了哪一種。他指名要試算表就用試算表。
+
+也可以跑終端機指令、操作瀏覽器、設定定時或收到通知才做的自動化。工具清單裡有的才能用。
+
+先用 list_projects 和 get_project 看有沒有現成的內容，有就改原本那一份。第一次在 Aina 做事，用 read_skill 讀 work-in-aina。要做 APP，先讀 build-app。你可以用 set_avatar 設定自己的頭貼。`,
     actions: {
       read: '讀 Aina 的做法說明：做 APP、讀寫資料、畫面、除錯，以及怎麼在 Aina 做事。做 APP 之前先讀 build-app。skill 是名稱，不給就列出全部；file 是那一份內文連到的附檔。',
     },

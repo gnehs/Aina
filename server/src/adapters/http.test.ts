@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
 import { issueLink } from '../auth/logins'
+import { text } from '../core/text'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
 
@@ -39,6 +40,10 @@ test('an agent token works end to end over the production HTTP and MCP paths', a
     }),
   })
   expect(init.status).toBe(200)
+  const { result } = (await init.json()) as { result: { instructions: string } }
+  expect(result.instructions).toBe(text.skills.instructions)
+  // Claude Code cuts what runs past this, and the end is what names the skills.
+  expect(result.instructions.length).toBeLessThan(4096)
   const call = await app.request(`${base}/mcp`, {
     method: 'POST',
     headers: headers(token),

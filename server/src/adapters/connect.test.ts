@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createConnections } from '../auth/connect'
 import { createLimits, loginLimits } from '../auth/limits'
+import { text } from '../core/text'
 import { type Browser, browser, site } from '../testing/browser'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
@@ -564,6 +565,7 @@ describe('/connect.md', () => {
     expect(lan.type).toBe('text/markdown; charset=utf-8')
     expect(lan.body).toContain('http://192.0.2.5:3000/api/connect')
     expect(lan.body).toContain('http://192.0.2.5:3000/mcp')
+    expect(lan.body).toContain(text.skills.instructions)
     const domain = await read('aina.example.com')
     expect(domain.body).toContain('https://aina.example.com/mcp')
     expect(domain.body).not.toContain('http://')
