@@ -1,3 +1,4 @@
+import { shownAgent } from '../../../../server/src/core/actor'
 import './parts.css'
 import { AinaIcon } from '@aina/ui'
 import { type CSSProperties, type ReactNode, useState } from 'react'
@@ -131,7 +132,11 @@ export function PersonAvatar({ person, size = 28, beside }: Shown & { person: Fa
 }
 
 /** Small and beside its name, an agent does not have to say whose it is. */
-type AgentShown = (Shown & { agent: AgentFace }) | { agent: Face; size: 16 | 20 | 24; beside: true }
+type AgentShown =
+  | (Shown & { agent: AgentFace })
+  | { agent: Face; size: 16 | 20 | 24; beside: true }
+  /** Listed under its own connection, which already says whose it is. */
+  | { agent: Face; size: 28; beside: true }
 
 /**
  * An agent: a grey ring, and whose it is at the lower right where there is room. Smaller than 28 the ring is
@@ -179,7 +184,8 @@ export function ActorAvatar({ actor, size = 20 }: { actor: PicturedActor; size?:
       return <PersonAvatar person={{ ...actor, id: actor.userId }} size={size} beside />
     case 'agent': {
       const { onBehalfOf: owner } = actor
-      const agent = { ...actor, id: actor.agentId, owner: { ...owner, id: owner.userId } }
+      // `image` is already the one of whoever is shown (actions/faces.ts).
+      const agent = { ...actor, ...shownAgent(actor), owner: { ...owner, id: owner.userId } }
       return <AgentAvatar agent={agent} size={size} beside />
     }
     case 'automation':

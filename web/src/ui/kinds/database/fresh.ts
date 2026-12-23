@@ -2,7 +2,9 @@
  * What agents did to a table since this person last left it: the rows to mark, for a day at most. The marks stay
  * until the table is closed, so what is new does not vanish while it is being read.
  */
+
 import { useEffect, useMemo, useState } from 'react'
+import { shownAgent } from '../../../../../server/src/core/actor'
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
 import type { NodeId, ProjectId } from '../../../domain'
@@ -83,7 +85,7 @@ export function useFresh(
     return {
       rows: new Map(here.map(([id, m]) => [id, m.by])),
       by: first[1].by,
-      others: new Set(here.map(([, m]) => m.by.agentId)).size - 1,
+      others: new Set(here.map(([, m]) => shownAgent(m.by).id)).size - 1,
       added,
       changed: here.length - added,
     }

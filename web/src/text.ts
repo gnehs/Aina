@@ -2154,6 +2154,14 @@ export const text = {
       cleared: '已清除，不會再叫醒它',
       allowed: (name: string) => `允許「${name}」叫醒`,
     },
+    /** Several AI partners behind one connection. */
+    personas: {
+      count: (n: number) => `${n} 個 AI 夥伴`,
+      under: (name: string) => `「${name}」底下的 AI 夥伴`,
+      showAll: (n: number) => `顯示全部 ${n} 個`,
+      showFew: '收合',
+      removeBody: '修改紀錄上的名字會留著，它的頭貼會刪掉。它之後可以用同樣的名字再登記。',
+    },
     name: '名稱',
     namePlaceholder: '例如：Rakazo',
     reach: 'AI 夥伴可以改你所有的專案。不想給它改或看到的，在專案的「成員與分享」改成「只讀」或「私人」。',

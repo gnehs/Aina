@@ -267,6 +267,7 @@ function AgentSection({
               <p className="aina-meta" id={`${id}-meta`}>
                 {agent.system && agent.system !== agent.name ? `${agent.system} · ` : null}
                 {used ? text.agents.tokenUsed(relativeTime(used), null) : text.agents.neverConnected}
+                {agent.personas.length ? ` · ${text.agents.personas.count(agent.personas.length)}` : null}
               </p>
               {open || wakeOf(agent, wakes)?.url ? null : (
                 <button
@@ -306,6 +307,7 @@ function AgentSection({
           </>
         )}
       </div>
+      <Personas agent={agent} busy={busy} run={run} />
       <WakeAsks agent={agent} wakes={wakes} reload={reload} />
       <div className="agent-more-of" id={`${id}-more-of`} hidden={!open && !issued}>
         <SwitchRow
@@ -355,6 +357,81 @@ function AgentSection({
 }
 
 type Run = (work: () => Promise<string | null>) => Promise<void>
+
+/** How many stand under a connection before the rest are asked for. */
+const fewPersonas = 5
+
+/** The AI partners behind one connection, as a tree under it (docs/decisions/44). */
+function Personas({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run }) {
+  const id = useId()
+  const [all, setAll] = useState(false)
+  const [removing, setRemoving] = useState<Agent['personas'][number] | null>(null)
+  const t = text.agents.personas
+  const { personas } = agent
+  if (personas.length === 0) return null
+  return (
+    <div className="agent-tree">
+      <ul id={id} aria-label={t.under(agent.name)}>
+        {(all ? personas : personas.slice(0, fewPersonas)).map((p) => (
+          <li key={p.id}>
+            <AgentAvatar agent={p} size={28} beside />
+            <div className="agent-words">
+              <h4>{p.name}</h4>
+              <p className="aina-meta">{text.agents.tokenUsed(relativeTime(p.lastUsedAt), null)}</p>
+            </div>
+            <MoreMenu label={text.settings.more(p.name)}>
+              {p.image ? (
+                <MenuItem
+                  disabled={busy}
+                  onSelect={() =>
+                    void run(async () => {
+                      await api.call('agents.remove_persona_avatar', { personaId: p.id })
+                      return text.agents.avatarRemoved(p.name)
+                    })
+                  }
+                >
+                  <AinaIcon name="user-circle" />
+                  {text.agents.removeAvatar}
+                </MenuItem>
+              ) : null}
+              <MenuItem danger disabled={busy} onSelect={() => setRemoving(p)}>
+                <AinaIcon name="trash-bin-minimalistic" />
+                {text.agents.revoke}
+              </MenuItem>
+            </MoreMenu>
+          </li>
+        ))}
+      </ul>
+      {personas.length > fewPersonas ? (
+        <button
+          type="button"
+          className="link-button"
+          aria-expanded={all}
+          aria-controls={id}
+          onClick={() => setAll(!all)}
+        >
+          {all ? t.showFew : t.showAll(personas.length)}
+        </button>
+      ) : null}
+      <Confirm
+        open={removing !== null}
+        title={text.agents.revokeTitle(removing?.name ?? '')}
+        body={t.removeBody}
+        confirm={text.agents.revokeConfirm}
+        danger
+        onClose={() => setRemoving(null)}
+        onConfirm={() => {
+          setRemoving(null)
+          if (!removing) return
+          void run(async () => {
+            await api.call('agents.remove_persona', { personaId: removing.id })
+            return text.agents.revoked(removing.name)
+          })
+        }}
+      />
+    </div>
+  )
+}
 
 function tokenScope(t: Token): string {
   if (t.projects === 'all') return text.agents.tokenAll
