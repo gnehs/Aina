@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import { existsSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { AgentAccess } from '../core/access'
 import type { NodeId, ProjectId } from '../core/ids'
 import { type Checkout, checkout, createNode, overview, runGit, type ServedWorld, serveWorld } from '../testing/apps'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
@@ -132,6 +133,8 @@ describe('who may reach a repo', () => {
     const kept = await w.createProject(ann, '私人的')
     w.letAgents(ann, kept, 'private')
     const elsewhere = await w.createProject(ann, '別的')
+    const narrowed = w.agent(ann, '少看一個')
+    w.letAgent(narrowed, project, 'private')
     const limited = w.agentToken(bo, { projects: [elsewhere] })
     const told = async (r: Response) => [r.status, await r.text()]
     const missing = await told(await info(w.unknownProjectId(), token))
@@ -140,6 +143,7 @@ describe('who may reach a repo', () => {
       [project, w.agentToken(theirs)],
       [kept, w.agentToken(w.agent(ann, '自己的'))],
       [project, limited],
+      [project, w.agentToken(narrowed)],
       ['prj_../../etc', token],
     ] as const) {
       expect(await told(await info(id, auth))).toEqual(missing)
@@ -173,53 +177,59 @@ describe('who may reach a repo', () => {
   })
 })
 
-test('a pull and a push on their way stop when the project is made private', async () => {
-  const w = s.world
-  const p = await w.createProject(ann, '搬到一半')
-  const helper = w.agentToken(w.agent(ann, '幫手'))
-  await createNode(w, ann.session, p, 'app', 'x')
-  const repo = await checkout(s, p, helper)
-  repo.write({ 'big.bin': crypto.getRandomValues(new Uint8Array(60_000)) })
-  for (let i = 0; i < 60; i++) repo.write({ [`big/${i}.bin`]: crypto.getRandomValues(new Uint8Array(60_000)) })
-  expect((await repo.push()).code).toBe(0)
-  const head = (await repo.git('rev-parse', 'main')).out.trim()
-  const app = w.aina.http()
-  const ask = (service: string, body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>) =>
-    app.request(`${s.site}/git/${p}.git/${service}`, {
+test.each(['for all agents', 'for this agent alone'] as const)(
+  'a pull and a push on their way stop when the project is made private %s',
+  async (whom) => {
+    const w = s.world
+    const p = await w.createProject(ann, '搬到一半')
+    const agent = w.agent(ann, '幫手')
+    const helper = w.agentToken(agent)
+    const set = (access: AgentAccess) =>
+      whom === 'for all agents' ? w.letAgents(ann, p, access) : w.letAgent(agent, p, access)
+    await createNode(w, ann.session, p, 'app', 'x')
+    const repo = await checkout(s, p, helper)
+    repo.write({ 'big.bin': crypto.getRandomValues(new Uint8Array(60_000)) })
+    for (let i = 0; i < 60; i++) repo.write({ [`big/${i}.bin`]: crypto.getRandomValues(new Uint8Array(60_000)) })
+    expect((await repo.push()).code).toBe(0)
+    const head = (await repo.git('rev-parse', 'main')).out.trim()
+    const app = w.aina.http()
+    const ask = (service: string, body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>) =>
+      app.request(`${s.site}/git/${p}.git/${service}`, {
+        method: 'POST',
+        headers: { authorization: `Basic ${Buffer.from(`x:${helper}`).toString('base64')}` },
+        body,
+      })
+
+    const pull = await ask('git-upload-pack', Buffer.concat([pkt(`want ${head}\n`), flush, pkt('done\n')]))
+    expect(pull.status).toBe(200)
+    const reader = pull.body?.getReader()
+    await reader?.read()
+    set('private')
+    await Bun.sleep(250)
+    const rest = async () => {
+      while (!(await reader?.read())?.done);
+      return 'all of it'
+    }
+    expect(await rest().catch(() => 'broken off')).toBe('broken off')
+
+    set('write')
+    let sent = 0
+    const endless = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (++sent === 5) set('read')
+        if (sent > 200) c.close()
+        else c.enqueue(new Uint8Array(1024))
+      },
+    })
+    const missing = await app.request(`${s.site}/git/${w.unknownProjectId()}.git/git-receive-pack`, {
       method: 'POST',
       headers: { authorization: `Basic ${Buffer.from(`x:${helper}`).toString('base64')}` },
-      body,
     })
-
-  const pull = await ask('git-upload-pack', Buffer.concat([pkt(`want ${head}\n`), flush, pkt('done\n')]))
-  expect(pull.status).toBe(200)
-  const reader = pull.body?.getReader()
-  await reader?.read()
-  w.letAgents(ann, p, 'private')
-  await Bun.sleep(250)
-  const rest = async () => {
-    while (!(await reader?.read())?.done);
-    return 'all of it'
-  }
-  expect(await rest().catch(() => 'broken off')).toBe('broken off')
-
-  w.letAgents(ann, p, 'write')
-  let sent = 0
-  const endless = new ReadableStream<Uint8Array>({
-    pull(c) {
-      if (++sent === 5) w.letAgents(ann, p, 'read')
-      if (sent > 200) c.close()
-      else c.enqueue(new Uint8Array(1024))
-    },
-  })
-  const missing = await app.request(`${s.site}/git/${w.unknownProjectId()}.git/git-receive-pack`, {
-    method: 'POST',
-    headers: { authorization: `Basic ${Buffer.from(`x:${helper}`).toString('base64')}` },
-  })
-  const push = await ask('git-receive-pack', endless)
-  expect([push.status, await push.text()]).toEqual([missing.status, await missing.text()])
-  expect(sent).toBeLessThan(20)
-})
+    const push = await ask('git-receive-pack', endless)
+    expect([push.status, await push.text()]).toEqual([missing.status, await missing.text()])
+    expect(sent).toBeLessThan(20)
+  },
+)
 
 describe('what a push may not bring', () => {
   let repo: Checkout

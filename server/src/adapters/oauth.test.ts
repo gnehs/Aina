@@ -92,7 +92,7 @@ async function oauthWorld(dir?: string) {
   }
   const web = personAt(ann)
   const approve = async (code: string) => {
-    const input = { code, agent: { name: 'Rakazo' }, expiresAt: null }
+    const input = { code, agent: { name: 'Rakazo', projects: 'all' }, expiresAt: null }
     return (await (await web.action('agents.approve_connection', input)).json()) as Approved
   }
   const returned = (answer: Approved) => new URL(answer.value.returnUrl ?? 'none:').searchParams

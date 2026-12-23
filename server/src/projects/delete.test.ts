@@ -208,6 +208,7 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   await w.ok(ann.session, 'automation.pause_all', { projectId: project, paused: true })
   await w.ok(ann.session, 'members.set_agent_access', { projectId: project, access: 'read' })
   aina.terminal.setPaused(agent.id, project, true)
+  aina.setAgentProject(agent.id, project, 'write')
   return {
     project,
     agent,

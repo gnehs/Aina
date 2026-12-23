@@ -174,6 +174,33 @@ test('schema.sql in docs is what the migrations produce', () => {
   expect(readFileSync(schemaDocPath(srcRoot), 'utf8')).toBe(renderSchemaDoc(srcRoot))
 })
 
+test('tokens already made for some projects come out of the upgrade no wider', () => {
+  const db = openDb(join(tempDir(), 'aina.db'))
+  const all = loadMigrations(srcRoot, 'aina')
+  migrate(
+    db,
+    all.filter((m) => m.file < 'migrations/aina/0006'),
+    () => 'unused',
+  )
+  db.exec(`
+    INSERT INTO users (id, username, name, is_admin, created_at) VALUES ('usr_a', 'ann', '小安', 0, 'T');
+    INSERT INTO agents (id, owner_id, name, created_at) VALUES ('agt_a', 'usr_a', 'Rakazo', 'T');
+    INSERT INTO projects (id, name, owner_id, lifecycle, created_at) VALUES ('prj_x', '旅行', 'usr_a', 'active', 'T');
+    INSERT INTO tokens (id, agent_id, hash, project_scope, created_at)
+      VALUES ('tok_some', 'agt_a', 'h1', 'listed', 'T'), ('tok_none', 'agt_a', 'h2', 'listed', 'T');
+    INSERT INTO token_projects (token_id, project_id) VALUES ('tok_some', 'prj_x');
+  `)
+  migrate(db, all, () => 'unused')
+  expect(db.all('SELECT id, project_scope FROM tokens ORDER BY id')).toEqual([
+    { id: 'tok_none', project_scope: 'listed' },
+    { id: 'tok_some', project_scope: 'listed' },
+  ])
+  expect(db.all('SELECT * FROM token_projects')).toEqual([{ token_id: 'tok_some', project_id: 'prj_x' }])
+  expect(db.all('SELECT id, project_scope FROM agents')).toEqual([{ id: 'agt_a', project_scope: 'all' }])
+  expect(db.all('SELECT * FROM agent_projects')).toEqual([])
+  db.close()
+})
+
 test('rebuilding the table of avatars keeps every picture', () => {
   const dir = tempDir()
   const db = openDb(join(dir, 'aina.db'))

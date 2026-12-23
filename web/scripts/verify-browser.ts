@@ -577,7 +577,6 @@ try {
       await call<{ token: string }>(page, 'agents.issue_token', {
         agentId,
         name: null,
-        projects: 'all',
         expiresAt: null,
       })
     ).token

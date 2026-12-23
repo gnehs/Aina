@@ -90,7 +90,7 @@ test('tokens issued in the same millisecond list newest first', async () => {
     name: 'Rakazo',
   })
   for (const n of names) {
-    await w.ok(ann.session, 'agents.issue_token', { agentId, name: n, projects: 'all', expiresAt: null })
+    await w.ok(ann.session, 'agents.issue_token', { agentId, name: n, expiresAt: null })
   }
   const { agents } = await w.ok<{ agents: { tokens: { name: string }[] }[] }>(ann.session, 'agents.list', {})
   expect(agents[0]?.tokens.map((t) => t.name)).toEqual([...names].reverse())

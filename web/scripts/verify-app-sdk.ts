@@ -211,7 +211,6 @@ try {
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', {
       agentId: agent.id,
       name: null,
-      projects: [projectId],
       expiresAt: null,
     })
     type App = { repo: string; folder: string; versions: { buildId: string; number: number }[] }

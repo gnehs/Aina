@@ -2,7 +2,9 @@ import { afterEach, expect, test } from 'bun:test'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentSessionFromToken } from '../auth/session'
+import { issueAgentToken } from '../auth/tokens'
 import type { Session } from '../core/actor'
+import type { AgentId, ProjectId } from '../core/ids'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
 
@@ -39,15 +41,20 @@ async function agentWorld() {
 }
 
 const issue = (w: World, u: TestUser, input: Record<string, unknown>) =>
-  w.ok<Issued>(u.session, 'agents.issue_token', { name: null, projects: 'all', expiresAt: null, ...input })
+  w.ok<Issued>(u.session, 'agents.issue_token', { name: null, expiresAt: null, ...input })
 
-test('a new agent may do everything by default, and a token made for one project works there and nowhere else', async () => {
+/** A token of the kind that could once be made, for some projects only. Those already out stay as they are. */
+const madeForSome = (w: World, agentId: string, projects: ProjectId[]) =>
+  issueAgentToken(w.aina.aina, agentId as AgentId, { name: '筆電', projects })
+
+test('a token already made for one project works there and nowhere else, and no new one is made', async () => {
   const { w, ann, travel, money, agentId } = await agentWorld()
-  const issued = await issue(w, ann, { agentId, name: '筆電', projects: [travel] })
-  expect(issued.token).toMatch(/^aina_/)
-  expect(issued.mcpUrl).toBe('https://aina.example/mcp')
+  expect((await issue(w, ann, { agentId })).mcpUrl).toBe('https://aina.example/mcp')
+  expect(
+    await w.invoke(ann.session, 'agents.issue_token', { agentId, name: null, projects: [travel], expiresAt: null }),
+  ).toMatchObject({ error: { code: 'invalid' } })
 
-  const agent = asAgent(w, issued.token)
+  const agent = asAgent(w, madeForSome(w, agentId, [travel]).token)
   if (!agent) throw new Error('token did not authenticate')
   expect(await w.ok(agent, 'projects.get', { projectId: travel })).toMatchObject({ project: { role: 'develop' } })
   expect(await w.http(agent, 'projects.get', { projectId: money })).toEqual(
@@ -61,9 +68,9 @@ test('a new agent may do everything by default, and a token made for one project
       name: 'Rakazo',
       canCreateProjects: true,
       canBrowse: true,
-      tokens: [
-        expect.objectContaining({ name: '筆電', projects: [{ id: travel, name: '旅行安排' }], lastUsedAt: null }),
-      ],
+      tokens: expect.arrayContaining([
+        expect.objectContaining({ name: '筆電', projects: [{ id: travel, name: '旅行安排' }] }),
+      ]),
     }),
   ])
   w.close()
@@ -71,7 +78,7 @@ test('a new agent may do everything by default, and a token made for one project
 
 test('the token secret is shown once and stored nowhere: not in aina.db, logs, or any listing', async () => {
   const { w, ann, travel, agentId } = await agentWorld()
-  const issued = await issue(w, ann, { agentId, projects: [travel] })
+  const issued = await issue(w, ann, { agentId })
   const agent = asAgent(w, issued.token)
   if (!agent) throw new Error('token did not authenticate')
   await w.ok(agent, 'tree.create_node', {
@@ -100,7 +107,7 @@ test('nobody touches another person’s agent', async () => {
   const shared = await w.createProject(ann, '共用')
   await w.ok(ann.session, 'members.add', { projectId: shared, username: 'ming', role: 'develop' })
   for (const [name, input] of [
-    ['agents.issue_token', { agentId, name: null, projects: 'all', expiresAt: null }],
+    ['agents.issue_token', { agentId, name: null, expiresAt: null }],
     ['agents.update', { agentId, name: 'x', canCreateProjects: true, canBrowse: true }],
     ['agents.revoke', { agentId }],
   ] as const) {
@@ -130,35 +137,15 @@ test('revoking a token or the agent refuses its very next call', async () => {
 test('a token expires at its time; a past or malformed expiry is refused when issuing', async () => {
   const { w, ann, agentId } = await agentWorld()
   for (const expiresAt of ['2001-01-01T00:00:00Z', '下週']) {
-    expect(
-      await w.invoke(ann.session, 'agents.issue_token', { agentId, name: null, projects: 'all', expiresAt }),
-    ).toMatchObject({ ok: false, error: { code: 'invalid', issues: [{ path: 'expiresAt' }] } })
+    expect(await w.invoke(ann.session, 'agents.issue_token', { agentId, name: null, expiresAt })).toMatchObject({
+      ok: false,
+      error: { code: 'invalid', issues: [{ path: 'expiresAt' }] },
+    })
   }
   const soon = new Date(Date.now() + 60_000).toISOString()
   const issued = await issue(w, ann, { agentId, expiresAt: soon })
   expect(asAgent(w, issued.token)).not.toBeNull()
   expect(agentSessionFromToken(w.aina.aina, issued.token, { kind: 'mcp' }, new Date(Date.now() + 120_000))).toBeNull()
-  w.close()
-})
-
-test('a token limited to some projects cannot list a project its person cannot see', async () => {
-  const { w, ann, agentId } = await agentWorld()
-  const other = w.user('陌生人', { username: 'stranger' })
-  const theirs = await w.createProject(other, '別人的')
-  const a = await w.http(ann.session, 'agents.issue_token', {
-    agentId,
-    name: null,
-    projects: [theirs],
-    expiresAt: null,
-  })
-  const b = await w.http(ann.session, 'agents.issue_token', {
-    agentId,
-    name: null,
-    projects: [w.unknownProjectId()],
-    expiresAt: null,
-  })
-  expect(a).toEqual(b)
-  expect(a.status).toBe(404)
   w.close()
 })
 

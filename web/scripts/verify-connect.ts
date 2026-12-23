@@ -56,6 +56,9 @@ const PUBLISH: Record<string, string> = {
   'settings-connected': 'connect-agent-listed',
   existing: 'connect-existing',
   'confirm-mobile-dark': 'connect-confirm-mobile-dark',
+  'confirm-listed': 'connect-confirm-listed',
+  'agent-list-started': 'connect-agent-projects',
+  'existing-listed': 'connect-existing-listed',
 }
 
 function assert(cond: unknown, message: string): asserts cond {
@@ -212,6 +215,22 @@ function agentWith(prompt: string, home: string, shell: 'sh' | 'zsh') {
       return { link, code, secret }
     },
   }
+}
+
+/** Issues a token for one project only, as earlier versions of Aina did. Nothing offers that any more. */
+function limitedToken(agentId: string, projectId: string) {
+  const issue = `
+    import { issueAgentToken } from './src/auth/tokens.ts'
+    import { createAinaDb } from './src/store/aina-db.ts'
+    import { openDb } from './src/store/sqlite.ts'
+    const [db, agent, project] = process.argv.slice(-3)
+    issueAgentToken(createAinaDb(openDb(db)), agent, { projects: [project] })
+  `
+  const made = spawnSync('bun', ['-e', issue, join(work, 'data/aina.db'), agentId, projectId], {
+    cwd: join(REPO, 'server'),
+    encoding: 'utf8',
+  })
+  assert(made.status === 0, `an old token: ${made.stderr}`)
 }
 
 const codexToken = (home: string): string => {
@@ -434,6 +453,8 @@ try {
     await ann.getByRole('button', { name: '接到原本那一個' }).click()
     await ann.getByText('接到原本的「絲揪」').waitFor()
     await ann.getByText('名稱和設定都不變').waitFor()
+    await ann.getByText('它可以改你所有的專案，私人的除外。').waitFor()
+    assert((await ann.getByText('舊 token').count()) === 0, 'none of its tokens is for some projects')
     await ann.getByText('更多', { exact: true }).click()
     assert((await ann.getByLabel('接到').inputValue()) === had.id, 'the list says which one too')
     assert((await ann.getByText('瀏覽器登入過的網站').count()) === 0, 'it says nothing of a browser that is off')
@@ -526,6 +547,143 @@ try {
     await phone.context().close()
   })
 
+  await step('僅允許部分專案：只有勾的看得到；之後在設定頁改，馬上生效', async () => {
+    const work = (await call<{ id: string }>(ann, 'projects.create', { name: '工作' })).id
+    const muse = agentWith(prompt, 'muse', 'sh')
+    const asked = await muse.request('Muse', 'Muse')
+    codes.push(asked.code)
+    await ann.goto(asked.link)
+    await ann.getByRole('radio', { name: '僅允許部分專案' }).check()
+    await ann.getByText('它只能用你勾的專案').waitFor()
+    await ann.getByText('所有 AI 夥伴設成私人').waitFor()
+    await pressConnect(ann)
+    await ann.getByRole('alert').filter({ hasText: '至少勾一個專案' }).waitFor()
+    await ann.getByRole('checkbox', { name: TRAVEL }).check()
+    await checkLooks(ann)
+    await shot(ann, 'confirm-listed', true)
+    const phone = await open(browser, { scheme: 'dark', mobile: true })
+    await phone.context().addCookies(await ann.context().cookies())
+    await phone.goto(asked.link)
+    await phone.getByRole('radio', { name: '僅允許部分專案' }).check()
+    await phone.getByRole('checkbox', { name: TRAVEL }).check()
+    await checkLooks(phone)
+    await shot(phone, 'confirm-listed-mobile-dark', true)
+
+    const waiting = muse.step('wait')
+    await pressConnect(ann)
+    assert((await waiting).trim() === 'connected', 'connected')
+    await muse.step('codex')
+    const client = new Client({ name: 'aina-verify', version: '1.0.0' })
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${codexToken(muse.path)}` } },
+      }),
+    )
+    const listed = async () => JSON.stringify(await client.callTool({ name: 'list_projects', arguments: {} }))
+    const first = await listed()
+    assert(first.includes(TRAVEL) && !first.includes('工作'), `only what was ticked: ${first}`)
+
+    await ann.goto(`${BASE}/agents`)
+    const card = agentCard(ann).filter({ hasText: 'Muse' })
+    await card.getByText('只能用部分專案').waitFor()
+    await card.getByRole('heading').getByRole('button').click()
+    await card.getByText('能用 1 個').waitFor()
+    await card.getByText('各專案的權限').click()
+    // The same page in another window, which is never touched, shows what is changed here.
+    const beside = await ann.context().newPage()
+    await beside.goto(`${BASE}/agents`)
+    const cardBeside = agentCard(beside).filter({ hasText: 'Muse' })
+    await cardBeside.getByRole('heading').getByRole('button').click()
+    await cardBeside.getByText('能用 1 個').waitFor()
+    await card.getByRole('combobox', { name: '「工作」的權限' }).selectOption('read')
+    await ann.getByText('已更新「工作」的權限').first().waitFor()
+    assert((await listed()).includes('工作'), 'added without connecting again')
+    const refused = await client.callTool({
+      name: 'create_node',
+      arguments: { projectId: work, basis: 0, parentId: null, kind: 'doc', title: 'x', reason: '測試' },
+    })
+    assert(JSON.stringify(refused).includes('forbidden'), `read only: ${JSON.stringify(refused)}`)
+    await cardBeside.getByText('能用 2 個').waitFor()
+    await call(ann, 'members.set_agent_access', { projectId: work, access: 'private' })
+    await card.getByText('能用 1 個').waitFor()
+    await cardBeside.getByText('能用 1 個').waitFor()
+    assert(!(await listed()).includes('工作'), 'private to all agents, this one too')
+    await call(ann, 'members.set_agent_access', { projectId: work, access: 'write' })
+    await cardBeside.getByText('能用 2 個').waitFor()
+    await beside.close()
+
+    // To all and back: the list opens by itself, and is the one it had.
+    await card.getByRole('radio', { name: '允許全部專案' }).check()
+    await card.getByText('能用 2 個').waitFor()
+    const later = '裝潢'
+    await call(ann, 'projects.create', { name: later })
+    await card.getByText('能用 3 個').waitFor()
+    assert((await listed()).includes(later), 'all of them')
+    await card.getByText('各專案的權限').click()
+    await card.getByRole('list', { name: 'Muse：各專案的權限' }).waitFor({ state: 'hidden' })
+    await card.getByRole('radio', { name: '僅允許部分專案' }).check()
+    await card.getByRole('list', { name: 'Muse：各專案的權限' }).waitFor()
+    await card.getByText('已經改回上次的清單。不給的改成「私人」。之後新增的專案它看不到').waitFor()
+    await card.getByText('能用 2 個').waitFor()
+    assert((await card.getByRole('combobox', { name: `「${later}」的權限` }).inputValue()) === 'private', 'not on it')
+    const restored = await listed()
+    assert(
+      restored.includes(TRAVEL) && restored.includes('工作') && !restored.includes(later),
+      `as it was: ${restored}`,
+    )
+    await client.close()
+
+    // Kept to some for the first time, what it gets into now goes on.
+    const other = agentCard(ann).filter({ hasText: '絲揪' })
+    await other.getByRole('heading').getByRole('button').click()
+    await other.getByText('能用 3 個').waitFor()
+    await other.getByRole('radio', { name: '僅允許部分專案' }).check()
+    await other.getByText('現在能用的專案，它都還能用。不給的改成「私人」').waitFor()
+    await other.getByText('能用 3 個').waitFor()
+    const chosenOf = (name: string) => other.getByRole('combobox', { name: `「${name}」的權限` }).inputValue()
+    for (let i = 0; i < 40 && (await chosenOf(MONEY)) !== 'private'; i++) await ann.waitForTimeout(100)
+    const chosen = [await chosenOf(MONEY), await chosenOf(TRAVEL)]
+    assert(chosen.join() === 'private,write', `what is private stays off: ${chosen}`)
+    await other.scrollIntoViewIfNeeded()
+    await checkLooks(ann)
+    for (let i = 0; i < 100 && (await ann.getByText('已更新 AI 夥伴').count()); i++) await ann.waitForTimeout(100)
+    await shot(ann, 'agent-list-started')
+    await other.getByRole('radio', { name: '允許全部專案' }).check()
+    await other.getByText('現在能用的專案，它都還能用').waitFor({ state: 'detached' })
+    await other.getByRole('heading').getByRole('button').click()
+
+    await card.getByRole('list', { name: 'Muse：各專案的權限' }).scrollIntoViewIfNeeded()
+    await checkLooks(ann)
+    await shot(ann, 'agent-projects')
+    await phone.goto(`${BASE}/agents`)
+    const small = agentCard(phone).filter({ hasText: 'Muse' })
+    await small.getByRole('heading').getByRole('button').click()
+    await small.getByText('各專案的權限').click()
+    await small.getByRole('list', { name: 'Muse：各專案的權限' }).scrollIntoViewIfNeeded()
+    await checkLooks(phone)
+    await shot(phone, 'agent-projects-mobile-dark')
+
+    // Connected again: the page says what it really gets, and that an old token's limit is not the new one's.
+    const { agents } = await call<{ agents: { id: string; name: string }[] }>(ann, 'agents.list', {})
+    limitedToken(agents.find((a) => a.name === 'Muse')?.id ?? '', work)
+    const again = await agentWith(prompt, 'muse-again', 'sh').request('Muse', 'Muse')
+    codes.push(again.code)
+    for (const [page, name] of [
+      [ann, 'existing-listed'],
+      [phone, 'existing-listed-mobile-dark'],
+    ] as const) {
+      await page.goto(again.link)
+      await page.getByRole('button', { name: '接到原本那一個' }).click()
+      await page.getByText('它只能用原本設定的 2 個專案。').waitFor()
+      await page.getByText('這次的新連接不受那把 token 限制').waitFor()
+      await checkLooks(page)
+      await shot(page, name, true)
+    }
+    await phone.context().close()
+    await ann.getByRole('button', { name: '這不是我的' }).click()
+    await heading(ann).filter({ hasText: '已經拒絕' }).waitFor()
+  })
+
   await step('只收 MCP 網址的工具：確認頁寫會回到哪裡，按「連接」後回到工具，換到 token 就能用', async () => {
     const visits: { url: URL; referer: string | null }[] = []
     const tool = Bun.serve({
@@ -590,6 +748,8 @@ try {
     assert((await ann.getByText('代碼', { exact: false }).count()) === 0, 'no code to compare')
     codes.push(codeAt(ann))
     const itsAddress = ann.url()
+    await ann.getByRole('radio', { name: '允許全部專案' }).waitFor()
+    await ann.getByRole('radio', { name: '僅允許部分專案' }).waitFor()
     await inEveryLight('tool-confirm')
 
     // The second click of a double click, on a window that was just closed over the page, is not taken,
@@ -654,7 +814,7 @@ try {
   })
 
   await step('代碼不在伺服器紀錄裡，也沒有跟著 Referer 送到別的網站', async () => {
-    assert(codes.length === 8 && codes.every(Boolean), `${codes.length} codes`)
+    assert(codes.length === 10 && codes.every(Boolean), `${codes.length} codes`)
     for (const code of codes) {
       assert(!referers.some((r) => r.includes(code) && !r.startsWith(`${BASE}/`)), `${code} left in a Referer`)
       assert(!serverLog.includes(code), `${code} was in the server's log`)

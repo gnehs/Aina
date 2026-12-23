@@ -71,6 +71,18 @@ export function stricter(a: AgentAccess, b: AgentAccess): AgentAccess {
   return agentAccesses.indexOf(a) <= agentAccesses.indexOf(b) ? a : b
 }
 
+/**
+ * Which projects one agent is for, on top of what its person and the owner let all agents do
+ * (docs/decisions/45). 'all': every project, and what is set for one only narrows it. 'listed': only
+ * those something was set for; any other, ones made later included, does not exist for it.
+ */
+export const agentScopes = ['all', 'listed'] as const
+export type AgentScope = (typeof agentScopes)[number]
+
+/** What one agent has of one project by its own settings. `set` is what its person chose for that project. */
+export const ownAccess = (scope: AgentScope, set: AgentAccess | null): AgentAccess =>
+  set ?? (scope === 'all' ? 'write' : 'private')
+
 /** What a session may see inside one project. Computed once per handle, applied by every read. */
 export type Visibility = {
   /** Agents, automations and apps never see nodes marked agent_hidden, or anything under them. */
@@ -97,6 +109,8 @@ export type DecideInput = {
   readonly principalGrant: GrantRole | null
   /** What the principal, and what the project's owner, let agents do here. Only agents are bound by it. */
   readonly agentAccess: { readonly principal: AgentAccess; readonly owner: AgentAccess }
+  /** The agent's own scope, and what its person set for it here. Not looked at for anyone else. */
+  readonly ownProjects: { readonly scope: AgentScope; readonly set: AgentAccess | null }
   /** False when the principal is disabled, or the agent or token is revoked. */
   readonly principalActive: boolean
 }
@@ -105,10 +119,10 @@ export type DecideInput = {
  * The whole authorization policy. Gate loads the facts, this decides. Server admins are not an input:
  * an admin sees another person's project exactly as much as any other member does.
  *
- * An agent holds the least of its person's role, 'develop', and what its person and the owner let agents
- * do. A member's agent gets in only while the owner lets members bring agents, and a token made for some
- * projects opens no other. Nothing is stored per agent, so whatever a person changes holds for all of
- * theirs from the next request on.
+ * An agent holds the least of its person's role, 'develop', what its person and the owner let agents do,
+ * and what its person set for this agent alone. A member's agent gets in only while the owner lets members
+ * bring agents, and a token made for some projects opens no other. Whatever a person changes holds from the
+ * next request on.
  */
 export function decide(input: DecideInput): Decision {
   const { actor, project } = input
@@ -123,7 +137,8 @@ export function decide(input: DecideInput): Decision {
     case 'agent': {
       if (actor.tokenProjects !== 'all' && !actor.tokenProjects.has(project.id)) return deny
       if (principalRole !== 'owner' && !project.memberAgents) return deny
-      const ceiling = agentCeiling[stricter(input.agentAccess.principal, input.agentAccess.owner)]
+      const own = ownAccess(input.ownProjects.scope, input.ownProjects.set)
+      const ceiling = agentCeiling[stricter(stricter(input.agentAccess.principal, input.agentAccess.owner), own)]
       return ceiling === null ? deny : allow(meet(principalRole, ceiling), true)
     }
     case 'automation':

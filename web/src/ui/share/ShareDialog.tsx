@@ -246,9 +246,10 @@ function PersonGroup({
                 <span className="share-name">{a.name}</span>
                 {a.system ? <span className="share-about">{a.system}</span> : null}
               </span>
-              {self || agentAccess === null ? null : (
+              {/* One's own are under the setting that covers them all: only one that gets less says so. */}
+              {(self ? a.access === agentAccess : a.access === null) ? null : (
                 <span className="share-actions">
-                  <span className="share-role">{text.agentAccess[agentAccess]}</span>
+                  <span className="share-role">{a.access ? text.agentAccess[a.access] : t.agentShut}</span>
                 </span>
               )}
             </li>

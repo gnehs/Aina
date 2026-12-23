@@ -428,8 +428,7 @@ try {
     assert(agent.ok, `agent: ${JSON.stringify(agent)}`)
     const agentId = agent.value.id ?? agent.value.agent?.id
     const issued = JSON.parse(
-      (await call(ann.page, 'agents.issue_token', { agentId, name: 'verify', projects: [projectId], expiresAt: null }))
-        .body,
+      (await call(ann.page, 'agents.issue_token', { agentId, name: 'verify', expiresAt: null })).body,
     )
     assert(issued.ok, `token: ${JSON.stringify(issued)}`)
     const token: string = issued.value.token ?? issued.value.secret

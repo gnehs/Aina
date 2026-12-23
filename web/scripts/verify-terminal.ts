@@ -163,7 +163,7 @@ try {
 
   await step(page, 'AI 夥伴寫程式並執行，輸出一邊寫一邊出現，中文和顏色都對', async () => {
     agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
-    const issue = { agentId, name: null, projects: 'all', expiresAt: null }
+    const issue = { agentId, name: null, expiresAt: null }
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
     mcp = await connect(`${BASE}/mcp`, token)
     await use('write_file', { path: 'areas.py', content: PROGRAM, reason: '寫整理展區的程式' })

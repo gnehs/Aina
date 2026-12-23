@@ -105,7 +105,7 @@ try {
     ;({ id: projectId } = await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' }))
     const token = async (name: string) => {
       const { id: agentId } = await call<{ id: string }>(page, 'agents.create', { name })
-      const issue = { agentId, name: null, projects: 'all', expiresAt: null }
+      const issue = { agentId, name: null, expiresAt: null }
       return (await call<{ token: string }>(page, 'agents.issue_token', issue)).token
     }
     await token('Claude Code')

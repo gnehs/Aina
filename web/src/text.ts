@@ -1934,6 +1934,28 @@ export const text = {
 
   /** What a person set for their agents in a project. */
   agentAccess: { write: '可以寫入', read: '只讀', private: '私人' } as Record<AgentAccess, string>,
+  /** Which projects one agent is for (docs/decisions/45). */
+  agentReach: {
+    label: '能用哪些專案',
+    all: '允許全部專案',
+    listed: '僅允許部分專案',
+    pick: '至少勾一個專案',
+    projects: '各專案的權限',
+    of: (project: string) => `「${project}」的權限`,
+    usable: (n: number) => `能用 ${n} 個`,
+    hint: '「私人」的專案它看不到，和不存在一樣。',
+    /** Said once, where the scope was just changed. */
+    listStarted: '現在能用的專案，它都還能用。',
+    listRestored: '已經改回上次的清單。',
+    listedHint: '不給的改成「私人」。之後新增的專案它看不到，要用再回來加。',
+    /** Why a project gives less than what is chosen for this one agent. */
+    limit: {
+      read: '所有 AI 夥伴設成只讀',
+      private: '所有 AI 夥伴設成私人',
+      closed: '擁有者沒開放成員的 AI 夥伴',
+    },
+    saved: (project: string) => `已更新「${project}」的權限`,
+  },
   agentAccessHints: {
     write: '能改內容、寫 APP，也能用終端機和瀏覽器。',
     read: '看得到，不能改，也不能用終端機和瀏覽器。',
@@ -1994,6 +2016,7 @@ export const text = {
     agentsOf: (name: string) => `${name}的 AI 夥伴`,
     agentAccessLabel: '所有 AI 夥伴',
     agentAccessMine: '你的 AI 夥伴',
+    agentShut: '看不到',
     agentAccessAll: '成員帶進來的也不能超過這裡。',
     agentAccessSet: {
       write: 'AI 夥伴現在可以寫入',
@@ -2111,6 +2134,10 @@ export const text = {
     namesake: (name: string) => `你已經有一個「${name}」。換電腦或重新安裝的話，`,
     useNamesake: '接到原本那一個',
     reach: '它可以改你所有的專案，私人的除外。',
+    reachListed: '它只能用你勾的專案，沒勾的和之後新增的都看不到。',
+    reachKept: (n: number) =>
+      n ? `它只能用原本設定的 ${n} 個專案。` : '照原本的設定，它現在沒有能用的專案。連上後到「設定 → AI 夥伴」加。',
+    limitedToken: '它有只限部分專案的舊 token，這次的新連接不受那把 token 限制。',
     reachBrowser: '也能用你在 Aina 瀏覽器登入過的網站。',
     more: '更多',
     connect: '連接',
@@ -2146,7 +2173,9 @@ export const text = {
     },
     name: '名稱',
     namePlaceholder: '例如：Rakazo',
-    reach: 'AI 夥伴可以改你所有的專案。不想給它改或看到的，在專案的「成員與分享」改成「只讀」或「私人」。',
+    reach:
+      'AI 夥伴預設可以改你所有的專案。只想限制其中一個，打開它設定；要限制全部，在專案的「成員與分享」改成「只讀」或「私人」。',
+    onlySome: '只能用部分專案',
     canBrowse: '可以用瀏覽器',
     canBrowseHint: '用你在 Aina 瀏覽器登入過的網站。你可以隨時看畫面、暫停或接手。',
     canCreate: '可以主動建立專案',
@@ -2168,7 +2197,6 @@ export const text = {
     tokensTitle: 'Token',
     tokensHint: '給 AI 工具連到 Aina 用。照 prompt 連接的會自己拿到。',
     tokenUnnamed: '沒有名稱的 token',
-    tokenAll: '所有專案',
     tokenOnly: (names: string) => `只限${names}`,
     tokenUnknownProject: '你看不到的專案',
     tokenExpires: (when: string) => `${when} 到期`,
@@ -2183,10 +2211,6 @@ export const text = {
     issueTitle: (name: string) => `發 token 給「${name}」`,
     tokenName: 'token 名稱（選填）',
     tokenNamePlaceholder: '例如：筆電上的 Claude',
-    scope: '能用在哪些專案',
-    scopeAll: '所有專案，私人的除外',
-    scopeSome: '只限勾選的專案',
-    scopePick: '至少勾一個專案',
     expiry: '到期',
     expiryNever: '不會到期',
     expiryDays: (n: number) => `${n} 天後`,

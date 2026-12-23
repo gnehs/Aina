@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   type AgentAccess,
   agentAccesses,
+  agentScopes,
   atLeast,
   type DecideInput,
   decide,
@@ -50,11 +51,13 @@ const input = (actor: Actor, o: Partial<Omit<DecideInput, 'actor'>> = {}): Decid
   project: project(),
   principalGrant: null,
   agentAccess: { principal: 'write', owner: 'write' },
+  ownProjects: { scope: 'all', set: null },
   principalActive: true,
   ...o,
 })
 const both = (access: AgentAccess) => ({ principal: access, owner: access })
 const broughtIn = { project: project(true) }
+const listed = (set: AgentAccess | null): DecideInput['ownProjects'] => ({ scope: 'listed', set })
 const roleOf = (i: DecideInput) => {
   const d = decide(i)
   return d.allow ? d.role : 'deny'
@@ -91,6 +94,18 @@ describe('decide: named cases', () => {
       }),
       'deny',
     ],
+    ['agent kept to some projects, this one not', input(agent(owner), { ownProjects: listed(null) }), 'deny'],
+    [
+      'agent kept to some projects, this one among them',
+      input(agent(owner), { ownProjects: listed('write') }),
+      'develop',
+    ],
+    ['agent with this one read', input(agent(owner), { ownProjects: listed('read') }), 'view'],
+    [
+      'what is set for one agent loosens nothing',
+      input(agent(owner), { ownProjects: listed('write'), agentAccess: both('private') }),
+      'deny',
+    ],
     ['agent token scoped to another project', input(agent(owner, [elsewhere])), 'deny'],
     ['agent token scoped to this project', input(agent(owner, [here])), 'develop'],
     ['agent token scoped to a private project', input(agent(owner, [here]), { agentAccess: both('private') }), 'deny'],
@@ -119,10 +134,18 @@ describe('decide: properties over every combination', () => {
         for (const principalGrant of grants)
           for (const own of agentAccesses)
             for (const ofOwner of agentAccesses)
-              for (const principalActive of [true, false]) {
-                const agentAccess = { principal: own, owner: ofOwner }
-                all.push({ actor, project: project(memberAgents), principalGrant, agentAccess, principalActive })
-              }
+              for (const principalActive of [true, false])
+                for (const scope of agentScopes)
+                  for (const set of [null, ...agentAccesses]) {
+                    all.push({
+                      actor,
+                      project: project(memberAgents),
+                      principalGrant,
+                      agentAccess: { principal: own, owner: ofOwner },
+                      ownProjects: { scope, set },
+                      principalActive,
+                    })
+                  }
 
   const principalRole = (i: DecideInput): Role | null => {
     const p = principalOf(i.actor)
@@ -163,7 +186,17 @@ describe('decide: properties over every combination', () => {
 
   test('what is set for agents changes nothing for people and automations', () => {
     const others = all.filter((i) => i.actor.kind !== 'agent')
-    expect(others.filter((i) => roleOf(i) !== roleOf({ ...i, agentAccess: both('write') }))).toEqual([])
+    const unbound = { agentAccess: both('write'), ownProjects: { scope: 'all', set: null } } as const
+    expect(others.filter((i) => roleOf(i) !== roleOf({ ...i, ...unbound }))).toEqual([])
+  })
+
+  test("one agent's own settings only ever narrow what it would hold without them", () => {
+    const wider = all.filter((i) => {
+      const without = decide({ ...i, ownProjects: { scope: 'all', set: null } })
+      const d = decide(i)
+      return d.allow && (!without.allow || !atLeast(without.role, d.role))
+    })
+    expect(wider).toEqual([])
   })
 
   test("a member's agent gets in only while the project lets members bring agents", () => {

@@ -63,7 +63,7 @@ try {
     await removeSamples(page)
     ;({ id: projectId } = await call<{ id: string }>(page, 'projects.create', { name: PROJECT }))
     const { id: agentId } = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
-    const issue = { agentId, name: null, projects: 'all', expiresAt: null }
+    const issue = { agentId, name: null, expiresAt: null }
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
     const mcp = await connect(`${BASE}/mcp`, token)
     agent = async (name, args = {}) => {

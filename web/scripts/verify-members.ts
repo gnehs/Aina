@@ -396,7 +396,7 @@ try {
     await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
     await createAgent(ming.page, mingsAgent)
     const { agents } = JSON.parse((await call(ming.page, 'agents.list', {})).body).value
-    const wanted = { agentId: agents[0]?.id, name: null, projects: 'all', expiresAt: null }
+    const wanted = { agentId: agents[0]?.id, name: null, expiresAt: null }
     const issued = JSON.parse((await call(ming.page, 'agents.issue_token', wanted)).body).value
     mingMcp = await connect(issued.mcpUrl, issued.token)
     assert(!(await mingSees()), 'the project does not exist for his agent')
@@ -443,9 +443,9 @@ try {
     await mingMcp.close()
   })
 
-  await step('小安建立 AI 夥伴，發只限這個專案的 token', async () => {
+  await step('小安建立 AI 夥伴，發 token', async () => {
     await createAgent(ann.page, AGENT)
-    await issueToken(ann.page, AGENT, { name: '筆電上的 Claude', project: PROJECT, days: 30 })
+    await issueToken(ann.page, AGENT, { name: '筆電上的 Claude', days: 30 })
     const issued = agentRow(ann.page, AGENT).getByRole('region', { name: `新的 token：${AGENT}` })
     await issued.waitFor()
     token = await issued.getByRole('textbox', { name: 'Token' }).inputValue()
@@ -545,7 +545,6 @@ try {
     const tokens = section.getByRole('list', { name: `${AGENT}：Token` })
     const row = tokens.getByRole('listitem').filter({ hasText: '筆電上的 Claude' })
     await row.getByText(/最近使用：.*MCP · .*aina-verify/).waitFor()
-    await row.getByText(`只限「${PROJECT}」`).waitFor()
     await row.scrollIntoViewIfNeeded()
     await shot(ann.page, 'agents-tokens')
     await row.getByRole('button', { name: '作廢 token「筆電上的 Claude」' }).click()

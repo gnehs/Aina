@@ -106,6 +106,10 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
         principal: aina.agentAccess(principal, project.id),
         owner: aina.agentAccess(project.owner, project.id),
       },
+      ownProjects: {
+        scope: agent?.projectScope ?? 'all',
+        set: actor.kind === 'agent' ? aina.agentProject(actor.agentId, project.id) : null,
+      },
       principalActive: there && aina.user(principal)?.disabled === false,
     })
   }

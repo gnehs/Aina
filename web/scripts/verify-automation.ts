@@ -112,7 +112,7 @@ try {
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
     const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
-    const issue = { agentId, name: null, projects: 'all', expiresAt: null }
+    const issue = { agentId, name: null, expiresAt: null }
     mcp = await connect(`${BASE}/mcp`, (await call<{ token: string }>(page, 'agents.issue_token', issue)).token)
   })
 

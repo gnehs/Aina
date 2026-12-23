@@ -52,13 +52,13 @@ function personAt(w: World, user: TestUser): Browser {
 }
 
 type Decision = {
-  agent?: { agentId: string } | { name: string }
+  agent?: { agentId: string } | { name: string; projects?: unknown }
   expiresAt?: string | null
 }
 const approve = (b: Browser, code: string, decision: Decision = {}) =>
   b.action('agents.approve_connection', {
     code,
-    agent: { name: '絲揪' },
+    agent: { name: '絲揪', projects: 'all' },
     expiresAt: null,
     ...decision,
   })
@@ -280,9 +280,9 @@ describe('what an agent says about itself', () => {
   test('the person can give another name, held to the same rule', async () => {
     const { w, ann, agent, web } = await connectWorld()
     const { user_code: code } = await agent.asked()
-    const bad = await approve(web, code, { agent: { name: 'a\u202eb' } })
+    const bad = await approve(web, code, { agent: { name: 'a\u202eb', projects: 'all' } })
     expect(bad.status).toBe(422)
-    await approve(web, code, { agent: { name: '小秘書' } })
+    await approve(web, code, { agent: { name: '小秘書', projects: 'all' } })
     expect(await agentsOf(w, ann)).toMatchObject([{ name: '小秘書', system: 'Rakazo' }])
     w.close()
   })
@@ -491,7 +491,7 @@ describe('only a person at their browser approves', () => {
   test('another site cannot approve with the person’s cookie, or send requests from their browser', async () => {
     const { w, ann, agent, web } = await connectWorld()
     const { user_code: code } = await agent.asked()
-    const input = { code, agent: { name: '絲揪' }, expiresAt: null }
+    const input = { code, agent: { name: '絲揪', projects: 'all' }, expiresAt: null }
     for (const headers of [{ origin: 'https://evil.example' }, {}] as Record<string, string>[]) {
       expect((await web.action('agents.approve_connection', input, headers)).status).toBe(403)
     }
@@ -513,6 +513,51 @@ describe('only a person at their browser approves', () => {
     const { w } = await connectWorld()
     const res = await browser(w).open('/connect/WDJB-MJHT')
     expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+    w.close()
+  })
+})
+
+describe('the projects chosen on the confirm page', () => {
+  const some = (projects: unknown) => ({ agent: { name: '絲揪', projects } })
+
+  test('are all the agent has from the moment it exists, either way of connecting', async () => {
+    const { w, ann, agent, web, travel, money } = await connectWorld()
+    const { user_code: code, device_code: secret } = await agent.asked()
+    expect((await approve(web, code, some([travel]))).status).toBe(200)
+    // Before any token was picked up, the agent is already kept to them.
+    expect(await agentsOf(w, ann)).toMatchObject([
+      { projectScope: 'listed', projects: [{ projectId: travel, access: 'write' }] },
+    ])
+    const token = (await agent.collect(secret)).access_token ?? ''
+    expect((await agent.bearer(token, 'projects.get', { projectId: travel })).status).toBe(200)
+    expect((await agent.bearer(token, 'projects.get', { projectId: money })).status).toBe(404)
+    w.close()
+  })
+
+  test('must be ones the person sees: otherwise no agent is made and the request still waits', async () => {
+    const { w, ann, agent, web, travel } = await connectWorld()
+    const theirs = await w.createProject(w.user('阿寶'), '別人的')
+    const { user_code: code, device_code: secret } = await agent.asked()
+    const kept = await approve(web, code, some([travel, theirs]))
+    const none = await approve(web, code, some([travel, w.unknownProjectId()]))
+    expect([kept.status, await kept.text()]).toEqual([404, await none.text()])
+    expect(await agentsOf(w, ann)).toEqual([])
+    expect(await agent.collect(secret)).toMatchObject({ error: 'authorization_pending' })
+    w.close()
+  })
+
+  test('are not asked for an agent connected again, which keeps its own', async () => {
+    const { w, ann, agent, web, travel, money } = await connectWorld()
+    const mine = w.agent(ann, '絲揪')
+    await w.ok(ann.session, 'agents.set_scope', { agentId: mine.id, scope: 'listed' })
+    await w.ok(ann.session, 'agents.set_project_access', { agentId: mine.id, projectId: money, access: 'private' })
+    const { user_code: code } = await agent.asked()
+    const widened = await approve(web, code, { agent: { agentId: mine.id, projects: 'all' } as { agentId: string } })
+    expect(widened.status).toBe(422)
+    expect((await approve(web, code, { agent: { agentId: mine.id } })).status).toBe(200)
+    expect(await agentsOf(w, ann)).toMatchObject([
+      { projectScope: 'listed', projects: expect.arrayContaining([{ projectId: travel, access: 'write' }]) },
+    ])
     w.close()
   })
 })

@@ -187,8 +187,10 @@ export const text = {
     listAgents: '列出我的 AI 夥伴和還有效的 token。',
     createAgent: '建立一個 AI 夥伴。它可以寫入我的專案、使用瀏覽器和建立專案。',
     updateAgent: '改 AI 夥伴的名稱，以及能不能使用瀏覽器和建立專案。',
+    setAgentScope: '設定一個 AI 夥伴能用全部專案，還是只能用列出的專案。',
+    setAgentProjectAccess: '設定一個 AI 夥伴在一個專案可以寫入、只讀或看不到。只會比「所有 AI 夥伴」的設定更嚴。',
     revokeAgent: '撤銷一個 AI 夥伴：它所有的 token 立刻失效，不能復原。',
-    issueToken: '替 AI 夥伴發一把 token，可以限定專案、設到期時間和取名。明文只在這次回應出現。',
+    issueToken: '替 AI 夥伴發一把 token，可以設到期時間和取名。明文只在這次回應出現。',
     revokeToken: '撤銷一把 token，下一個請求就失效。',
     openConnection: '用代碼找出一個 AI 夥伴的連接申請：它自稱的名字和系統、來源位址，以及處理到哪裡。',
     approveConnection:

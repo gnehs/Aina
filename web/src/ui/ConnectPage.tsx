@@ -1,9 +1,10 @@
-import { Button, ButtonLink, Field, Form, Input, Select } from '@aina/ui'
+import { Button, ButtonLink, Checkbox, Field, Form, Input, RadioGroup, Select } from '@aina/ui'
 import '../styles/auth.css'
 import '../styles/connect.css'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { Input as InputOf, Output } from '../api/contract'
+import { agentLimit, type Project, usableBy } from '../domain'
 import { codeInAddress, goToConnect, useConnectCode } from '../state/connect'
 import { failureOf, reportFailure } from '../state/feedback'
 import { settingsPaths } from '../state/router'
@@ -181,6 +182,12 @@ function Decide({
   const [agentId, setAgentId] = useState<Agent['id'] | null>(null)
   const [name, setName] = useState(asked.name)
   const [days, setDays] = useState(0)
+  /** Which projects a new agent is for. One carried on keeps its own. */
+  const [scope, setScope] = useState<'all' | 'listed'>('all')
+  const [picked, setPicked] = useState<ReadonlySet<Project['id']>>(new Set())
+  const [unpicked, setUnpicked] = useState(false)
+  const projects = useWorkspace((s) => s.projects)
+  const list = useRef<HTMLFieldSetElement>(null)
   const [busy, setBusy] = useState<'connect' | 'refuse' | null>(null)
   /** Whether a press on「連接」is taken. Nothing looks different; the attribute is for what drives the page. */
   const [settled, setSettled] = useState(false)
@@ -201,6 +208,11 @@ function Decide({
 
   const namesake = agents.find((a) => sameName(a.name, name))
   const chosen = agents.find((a) => a.id === agentId)
+  const reach = () => {
+    if (chosen?.projectScope === 'listed')
+      return text.connect.reachKept(projects.filter((p) => usableBy(chosen, p)).length)
+    return chosen || scope === 'all' ? text.connect.reach : text.connect.reachListed
+  }
 
   const decide = async (what: typeof busy, work: () => Promise<Connection>) => {
     setBusy(what)
@@ -214,7 +226,15 @@ function Decide({
   const connect = () => {
     setEarly(!meant.current)
     if (!meant.current) return
-    const agent: InputOf<'agents.approve_connection'>['agent'] = chosen ? { agentId: chosen.id } : { name }
+    const only = projects.filter((p) => picked.has(p.id)).map((p) => p.id)
+    if (!chosen && scope === 'listed' && only.length === 0) {
+      setUnpicked(true)
+      list.current?.querySelector('input')?.focus()
+      return
+    }
+    const agent: InputOf<'agents.approve_connection'>['agent'] = chosen
+      ? { agentId: chosen.id }
+      : { name, projects: scope === 'all' ? 'all' : only }
     return decide('connect', async () => {
       const approved = await api.call('agents.approve_connection', {
         code: asked.code,
@@ -286,10 +306,36 @@ function Decide({
           </div>
         )}
 
+        {chosen ? null : (
+          <>
+            <RadioGroup
+              label={text.agentReach.label}
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: 'all', label: text.agentReach.all },
+                { value: 'listed', label: text.agentReach.listed },
+              ]}
+            />
+            {scope === 'listed' ? (
+              <ProjectChecks
+                ref={list}
+                projects={projects}
+                picked={picked}
+                problem={unpicked && picked.size === 0}
+                onPick={setPicked}
+              />
+            ) : null}
+          </>
+        )}
+
         <p className="connect-reach">
-          {text.connect.reach}
+          {reach()}
           {chosen?.canBrowse === false ? null : text.connect.reachBrowser}
         </p>
+        {chosen?.tokens.some((t) => t.projects !== 'all') ? (
+          <p className="connect-reach">{text.connect.limitedToken}</p>
+        ) : null}
 
         <Fold title={text.connect.more}>
           <div className="connect-more">
@@ -339,6 +385,55 @@ function Decide({
         </div>
       </Form>
     </Card>
+  )
+}
+
+/** The person's projects, to pick the ones a new agent is for. */
+function ProjectChecks({
+  ref,
+  projects,
+  picked,
+  problem,
+  onPick,
+}: {
+  ref: React.Ref<HTMLFieldSetElement>
+  projects: readonly Project[]
+  picked: ReadonlySet<Project['id']>
+  problem: boolean
+  onPick: (picked: ReadonlySet<Project['id']>) => void
+}) {
+  const id = useId()
+  return (
+    <fieldset
+      ref={ref}
+      className="connect-projects"
+      aria-label={text.agentReach.listed}
+      aria-describedby={problem ? id : undefined}
+    >
+      {projects.map((p) => {
+        const limit = agentLimit(p)
+        return (
+          <Checkbox
+            key={p.id}
+            checked={picked.has(p.id)}
+            hint={limit ? text.agentReach.limit[limit] : undefined}
+            onChange={(e) => {
+              const next = new Set(picked)
+              if (e.currentTarget.checked) next.add(p.id)
+              else next.delete(p.id)
+              onPick(next)
+            }}
+          >
+            {p.name}
+          </Checkbox>
+        )
+      })}
+      {problem ? (
+        <p className="aina-error" id={id} role="alert">
+          {text.agentReach.pick}
+        </p>
+      ) : null}
+    </fieldset>
   )
 }
 

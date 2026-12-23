@@ -722,7 +722,6 @@ try {
     const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
       agentId,
       name: null,
-      projects: [projectId],
       expiresAt: null,
     })
     const client = await connect(issued.mcpUrl, issued.token)

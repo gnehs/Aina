@@ -106,7 +106,7 @@ try {
     await removeSamples(page)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '讀書' })).id
     const agentId = (await call<{ id: string }>(page, 'agents.create', { name: 'Momo' })).id
-    const issue = { agentId, name: null, projects: [projectId], expiresAt: null }
+    const issue = { agentId, name: null, expiresAt: null }
     const { token, mcpUrl } = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', issue)
     mcp = await connect(mcpUrl, token)
     assert(mcp.getInstructions()?.includes('read_skill'), 'a new connection is not told of the skills')
