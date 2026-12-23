@@ -10,6 +10,7 @@ import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { ResetNotice } from './account/ResetNotice'
+import { CommandPalette } from './CommandPalette'
 import { useIsWide } from './hooks'
 import { IconPicker } from './IconPicker'
 import { Main } from './main/Main'
@@ -24,7 +25,6 @@ const exportDialog = chunk(() => import('./ExportDialog'))
 const linkDialog = chunk(() => import('./share/LinkDialog'))
 const importDialog = chunk(() => import('./import/ImportDialog'))
 const historyPanel = chunk(() => import('./HistoryPanel'))
-const commandPalette = chunk(() => import('./CommandPalette'))
 const uploadTray = chunk(() => import('./files/UploadTray'))
 const newProjectDialog = chunk(() => import('./NewProjectDialog'))
 const settingsDialog = chunk(() => import('./settings/SettingsDialog'))
@@ -106,7 +106,7 @@ export default function Shell() {
       <Panel of={historyPanel} name="history" />
       <Panel of={exportDialog} name="export" />
       <Panel of={linkDialog} name="link" />
-      <Panel of={commandPalette} name="palette" />
+      <CommandPalette />
       <Panel of={newProjectDialog} name="newProject" />
       <OnOpen of={settingsDialog} open={useSettingsSection() !== null} props={{}} onClose={closeSettings} />
       <ResetNotice />
