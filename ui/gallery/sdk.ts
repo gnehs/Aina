@@ -40,11 +40,17 @@ const sdk: Pick<Sdk.Sdk, 'useRows' | 'watch' | 'sql'> = {
     refresh: () => {},
   }),
   watch: () => () => {},
-  async sql() {
-    const days = new Map<string, number>()
-    for (const s of spent) days.set(s.日期, (days.get(s.日期) ?? 0) + s.金額)
-    const rows = [...days].map(([d, n]): (string | number | null)[] => [d, n])
-    return { columns: ['日期', '金額'], rows, total: rows.length, more: false }
+  /** The example asks two things: the money of each kind, and of each day. */
+  async sql(query) {
+    const by = query.includes('GROUP BY 類別') ? '類別' : '日期'
+    const sums = new Map<string, { money: number; count: number }>()
+    for (const s of spent) {
+      const { money, count } = sums.get(s[by]) ?? { money: 0, count: 0 }
+      sums.set(s[by], { money: money + s.金額, count: count + 1 })
+    }
+    const rows = [...sums].map(([name, { money, count }]): (string | number | null)[] => [name, money, count])
+    if (by === '類別') rows.sort((a, b) => Number(b[1]) - Number(a[1]))
+    return { columns: [by, '金額', '筆數'], rows, total: rows.length, more: false }
   },
 }
 export const { useRows, watch, sql } = sdk
