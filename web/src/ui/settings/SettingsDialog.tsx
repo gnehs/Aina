@@ -1,27 +1,20 @@
 import '../../styles/auth.css'
 import '../../styles/settings.css'
+import { AinaIcon } from '@aina/ui'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react'
 import {
-  AppWindow,
-  Bot,
-  HardDrive,
-  KeyRound,
-  Link2,
-  LockKeyhole,
-  type LucideIcon,
-  MonitorSmartphone,
-  Network,
-  ScrollText,
-  ShieldCheck,
-  SquareTerminal,
-  UserRound,
-  Users,
-  X,
-} from 'lucide-react'
-import { type ComponentType, useEffect, useRef, useState } from 'react'
-import { closeSettings, openSettings, type SettingsSection, useSettingsSection } from '../../state/router'
+  backToSettingsList,
+  closeSettings,
+  enterSettings,
+  openSettings,
+  type SettingsSection,
+  useSettingsListed,
+  useSettingsSection,
+} from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { useIsWide } from '../hooks'
 import { type Chunk, chunk, OnDemand } from '../OnDemand'
 import { Waiting } from '../parts'
 import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSettings'
@@ -36,65 +29,85 @@ type ServerPages = typeof import('./ServerSettings')
 const serverPage = (name: keyof ServerPages) =>
   chunk<object>(() => import('./ServerSettings').then((m) => ({ default: m[name] })))
 
-type Section = { readonly id: SettingsSection; readonly icon: LucideIcon; readonly of: Chunk }
+type Section = { readonly id: SettingsSection; readonly icon: ReactNode; readonly of: Chunk }
 
 const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: readonly Section[] }[] = [
   {
     id: 'account',
     sections: [
-      { id: 'profile', icon: UserRound, of: here(ProfileSettings) },
-      { id: 'login', icon: KeyRound, of: here(LoginSettings) },
-      { id: 'devices', icon: MonitorSmartphone, of: here(DeviceSettings) },
-      { id: 'agents', icon: Bot, of: agentSettings },
-      { id: 'secrets', icon: LockKeyhole, of: secretSettings },
+      { id: 'profile', icon: <AinaIcon name="user-rounded" />, of: here(ProfileSettings) },
+      { id: 'login', icon: <AinaIcon name="key-minimalistic" />, of: here(LoginSettings) },
+      { id: 'devices', icon: <AinaIcon name="devices" />, of: here(DeviceSettings) },
+      { id: 'agents', icon: <AinaIcon name="bot" />, of: agentSettings },
+      { id: 'secrets', icon: <AinaIcon name="lock-keyhole" />, of: secretSettings },
     ],
   },
   {
     id: 'admin',
     sections: [
-      { id: 'people', icon: Users, of: peopleSettings },
-      { id: 'site', icon: ShieldCheck, of: signInSettings },
-      { id: 'address', icon: Link2, of: serverPage('AddressSettings') },
-      { id: 'storage', icon: HardDrive, of: serverPage('StorageSettings') },
-      { id: 'browser', icon: AppWindow, of: serverPage('BrowserSettings') },
-      { id: 'terminal', icon: SquareTerminal, of: serverPage('TerminalSettings') },
-      { id: 'network', icon: Network, of: serverPage('NetworkSettings') },
-      { id: 'other', icon: ScrollText, of: serverPage('OtherSettings') },
+      { id: 'people', icon: <AinaIcon name="users-group-rounded" />, of: peopleSettings },
+      { id: 'site', icon: <AinaIcon name="shield-check" />, of: signInSettings },
+      { id: 'address', icon: <AinaIcon name="globe" />, of: serverPage('AddressSettings') },
+      { id: 'storage', icon: <AinaIcon name="folder" />, of: serverPage('StorageSettings') },
+      { id: 'browser', icon: <AinaIcon name="window-frame" />, of: serverPage('BrowserSettings') },
+      { id: 'terminal', icon: <AinaIcon name="code-square" />, of: serverPage('TerminalSettings') },
+      { id: 'network', icon: <AinaIcon name="routing" />, of: serverPage('NetworkSettings') },
+      { id: 'other', icon: <AinaIcon name="clipboard-list" />, of: serverPage('OtherSettings') },
     ],
   },
 ]
 
-/** Everything about the account and, for an admin, the server, in one dialog with its sections at the side. */
+/**
+ * Everything about the account and, for an admin, the server, in one dialog. The sections are at the side.
+ * Where there is no room for both, they are a list that leads to one at a time.
+ */
 export default function SettingsDialog() {
   const section = useSettingsSection()
+  const listed = useSettingsListed()
+  const wide = useIsWide()
   const isAdmin = useWorkspace((s) => s.me?.isAdmin ?? false)
   // What stays on screen while the dialog fades out.
-  const [last, setLast] = useState<SettingsSection>(section ?? 'profile')
+  const [last, setLast] = useState({ section: section ?? 'profile', listed })
   useEffect(() => {
-    if (section) setLast(section)
-  }, [section])
-  const wanted = section ?? last
+    if (section) setLast({ section, listed })
+  }, [section, listed])
+  const now = section ? { section, listed } : last
   const allowed = groups.filter((g) => g.id !== 'admin' || isAdmin)
   const all = allowed.flatMap((g) => g.sections)
-  const shown = all.find((s) => s.id === wanted) ?? all[0]
+  const shown = all.find((s) => s.id === now.section) ?? all[0]
+  const shownId = shown?.id
+  const listOnly = !wide && now.listed
 
   /** Whoever opened it with the keys goes on from the section it shows. Anyone else is not shown a ring for it. */
   const byKeyboard = document.activeElement?.matches(':focus-visible') ?? false
 
   const body = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLElement>(null)
-  const shownId = shown?.id
+  const title = useRef<HTMLHeadingElement>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new section starts at its top
   useEffect(() => {
     body.current?.scrollTo(0, 0)
-    nav.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [shownId])
+
+  // One of the two is gone from the screen now, and the keys may have been in it.
+  const before = useRef({ listOnly, shownId })
+  useEffect(() => {
+    const was = before.current
+    before.current = { listOnly, shownId }
+    if (was.listOnly === listOnly) return
+    if (!listOnly) title.current?.focus()
+    else nav.current?.querySelector<HTMLElement>(`[data-section="${was.shownId}"]`)?.focus()
+  }, [listOnly, shownId])
 
   if (!shown) return null
   return (
     <Dialog open={section !== null} onOpenChange={(open) => (open ? undefined : closeSettings())}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog settings" initialFocus={byKeyboard ? '[aria-current]' : 'content'}>
+      <DialogContent
+        className="aina-dialog settings"
+        data-shows={listOnly ? 'list' : 'section'}
+        initialFocus={byKeyboard ? (listOnly ? '.settings-link' : '[aria-current]') : 'content'}
+      >
         <div className="settings-side">
           <DialogTitle className="settings-title">{text.settings.title}</DialogTitle>
           <nav className="settings-nav" aria-label={text.settings.sections} ref={nav}>
@@ -109,11 +122,13 @@ export default function SettingsDialog() {
                       <button
                         type="button"
                         className="settings-link"
-                        aria-current={s.id === shown.id ? 'page' : undefined}
-                        onClick={() => openSettings(s.id)}
+                        data-section={s.id}
+                        aria-current={s.id === shown.id && !listOnly ? 'page' : undefined}
+                        onClick={() => (listOnly ? enterSettings(s.id) : openSettings(s.id))}
                       >
-                        <s.icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                        {s.icon}
                         {text.settings.section[s.id]}
+                        <AinaIcon name="alt-arrow-right" className="settings-go" />
                       </button>
                     </li>
                   ))}
@@ -122,11 +137,26 @@ export default function SettingsDialog() {
             ))}
           </nav>
         </div>
-        <div className="settings-body" ref={body}>
-          <OnDemand key={shown.id} of={shown.of} fallback={<Waiting />} />
+        <div className="settings-main">
+          <div className="settings-head">
+            <button
+              type="button"
+              className="aina-icon-button settings-back"
+              aria-label={text.settings.back}
+              onClick={backToSettingsList}
+            >
+              <AinaIcon name="alt-arrow-left" />
+            </button>
+            <h2 ref={title} tabIndex={-1}>
+              {text.settings.section[shown.id]}
+            </h2>
+          </div>
+          <div className="settings-body" ref={body}>
+            {listOnly ? null : <OnDemand key={shown.id} of={shown.of} fallback={<Waiting />} />}
+          </div>
         </div>
         <DialogClose className="aina-icon-button settings-close" type="button" aria-label={text.settings.close}>
-          <X size={18} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="close" />
         </DialogClose>
       </DialogContent>
     </Dialog>

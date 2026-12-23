@@ -1,57 +1,61 @@
-/* The settings dialog: sections at the side, or in a row on top when it fills a narrow screen. */
+/*
+ * The settings dialog: sections at the side, and one line for one setting. Where there is no room for both,
+ * the sections are a list of their own that leads to one of them at a time.
+ */
 
 .aina-dialog.settings {
   display: grid;
-  grid-template: minmax(0, 1fr) / 212px minmax(0, 1fr);
-  width: min(960px, calc(100vw - 48px));
-  height: min(720px, calc(100dvh - 48px));
+  grid-template: minmax(0, 1fr) / 220px minmax(0, 1fr);
+  width: min(920px, calc(100vw - 48px));
+  height: min(680px, calc(100dvh - 48px));
+  max-height: none;
   padding: 0;
   overflow: hidden;
-  background: var(--aina-paper);
   /* It holds the focus itself when opened with a pointer, and a ring around all of it points at nothing. */
   outline: none;
 }
 
 .settings-side {
-  display: flex;
-  flex-direction: column;
+  --aina-on: var(--aina-paper-side);
+  --aina-hover: color-mix(in oklab, var(--aina-ink) 5%, var(--aina-on));
   min-block-size: 0;
-  padding: 18px 10px;
-  border-inline-end: 1px solid var(--aina-line);
+  padding: 20px 10px;
   background: var(--aina-paper-side);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .settings-title {
-  padding: 0 10px 14px;
-  font-size: 16px;
+  padding: 0 10px 16px;
+  font-size: 18px;
   font-weight: 600;
+  line-height: 1.4;
 }
 
 .settings-nav {
   display: grid;
-  gap: 18px;
+  gap: 20px;
 }
 
 .settings-links {
   display: grid;
-  gap: 2px;
+  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .settings-group-title {
-  padding: 0 10px 4px;
+  padding: 0 10px 6px;
   font-size: 12px;
-  font-weight: 500;
-  color: var(--aina-ink-muted);
+  font-weight: 600;
+  color: var(--aina-ink-subtle);
 }
 
 .settings-link {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   min-height: 34px;
   padding: 0 10px;
@@ -61,17 +65,27 @@
   color: var(--aina-ink);
   font-size: 14px;
   text-align: start;
-  white-space: nowrap;
   cursor: pointer;
 
   & svg {
     flex: none;
-    color: var(--aina-icon-strong);
+    width: 18px;
+    height: 18px;
+    color: var(--aina-icon);
+  }
+
+  & .settings-go {
+    display: none;
   }
 
   &[aria-current] {
     background: var(--aina-paper-raised);
     font-weight: 500;
+    box-shadow: 0 0 0 1px var(--aina-line);
+
+    & svg {
+      color: var(--aina-accent);
+    }
   }
 
   @media (hover: hover) {
@@ -81,34 +95,432 @@
   }
 }
 
+.settings-main {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 64px;
+  padding: 0 60px 0 32px;
+
+  & h2 {
+    min-width: 0;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.4;
+
+    &:focus {
+      outline: none;
+    }
+  }
+}
+
+.settings-back {
+  display: none;
+}
+
 .settings-body {
-  min-inline-size: 0;
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+  padding: 0 32px 40px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 24px 32px 40px;
+  scrollbar-gutter: stable;
 }
 
 .settings-close {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: 16px;
+  right: 16px;
 }
 
-/* One surface: sections are told apart by a line, not by cards inside the dialog. */
-.settings .account-section {
-  & + .account-section {
-    margin-top: 28px;
-    padding-top: 28px;
+/* A part of a page, on the same ground as the rest: a line under its title, and one between its settings. */
+
+.settings-section {
+  min-width: 0;
+
+  /* What the page opens with stands right under its title. */
+  &:first-child > .setting-row:first-child {
+    padding-top: 6px;
+  }
+}
+
+.settings-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--aina-line);
+
+  & h3 {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  & > div > p {
+    max-width: 42em;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--aina-ink-muted);
+    text-wrap: pretty;
+  }
+
+  & > .aina-button {
+    flex: none;
+  }
+
+  & + .aina-notice {
+    margin-top: 14px;
+  }
+}
+
+.settings-none {
+  padding: 14px 0;
+  font-size: 14px;
+  color: var(--aina-ink-muted);
+}
+
+.setting-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.setting-value {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.setting-more {
+  display: block;
+  margin-top: 4px;
+}
+
+.setting-edit {
+  gap: 6px;
+  flex: 0 1 280px;
+  min-width: 0;
+
+  & > div {
+    display: flex;
+    gap: 6px;
+
+    & > .aina-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    & > .aina-button {
+      flex: none;
+    }
+  }
+
+  & > .aina-error:empty {
+    display: none;
+  }
+}
+
+.setting-rename {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  & > .aina-input {
+    flex: 1 1 180px;
+    width: auto;
+  }
+}
+
+.avatar-row {
+  justify-content: flex-start;
+  gap: 12px 18px;
+
+  & > .setting-words {
+    flex: 1;
+
+    & > span {
+      font-size: 14px;
+      font-weight: 500;
+    }
+  }
+}
+
+.settings-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+
+  & > li {
+    display: grid;
+    gap: 2px;
+    padding: 11px 0;
+    overflow-wrap: anywhere;
+
+    & + li {
+      border-top: 1px solid var(--aina-line);
+    }
+  }
+}
+
+/* A field that finds its answer in a long list */
+
+.combo {
+  position: relative;
+  flex: 0 1 280px;
+  min-width: 0;
+
+  & > .aina-input {
+    padding-inline-end: 36px;
+    text-overflow: ellipsis;
+  }
+}
+
+.combo-open {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--aina-icon);
+  cursor: pointer;
+
+  & > svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.combo-list {
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(340px, var(--available-height, 340px));
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.combo-item {
+  content-visibility: auto;
+  contain-intrinsic-block-size: 32px;
+
+  & > small {
+    margin-inline-start: auto;
+    font-size: 12px;
+    color: var(--aina-ink-muted);
+    text-align: end;
+  }
+
+  & > .combo-check {
+    display: grid;
+    order: -1;
+  }
+
+  & > .combo-check > svg {
+    width: 16px;
+    height: 16px;
+    color: var(--aina-accent);
+  }
+}
+
+.combo-none {
+  padding: 10px 8px;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+}
+
+/* The person's agents (ui/settings/AgentSettings.tsx) */
+
+.agent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-section {
+  & + & {
+    border-top: 1px solid var(--aina-line);
+  }
+}
+
+.agent-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 68px;
+  padding-block: 12px;
+  isolation: isolate;
+
+  &::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 4px -10px;
+    border-radius: var(--aina-radius-m);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:has(.aina-item-title:hover)::before {
+      background: var(--aina-hover);
+    }
+  }
+
+  & > .aina-icon-button {
+    position: relative;
+  }
+}
+
+.agent-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+
+  & > :is(h3, p) {
+    margin: 0;
+    font: inherit;
+  }
+  & > p {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+}
+
+.agent-open {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-inline-end: -8px;
+  color: var(--aina-icon);
+
+  [data-open] > & {
+    rotate: 180deg;
+  }
+}
+
+/* Under the name of the one it is about. */
+.agent-more-of,
+.agent-asks {
+  padding-inline-start: 54px;
+}
+
+.agent-asks {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+
+.agent-more-of {
+  padding-bottom: 14px;
+
+  & > .setting-row:first-child {
     border-top: 1px solid var(--aina-line);
   }
 
-  &:first-child > :first-child {
-    margin-inline-end: 40px;
+  & .aina-list {
+    padding-inline-start: 2px;
   }
 }
 
-.settings-body > .muted:not(:first-child) {
-  margin-top: 28px;
+.agent-tokens {
+  border-top: 1px solid var(--aina-line);
+}
+
+.agent-since {
+  padding-top: 10px;
+  border-top: 1px solid var(--aina-line);
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+}
+
+.agent-connect {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 16px 18px 4px;
+  border-radius: var(--aina-radius-l);
+  background: var(--aina-paper-side);
+
+  & > p {
+    font-size: 14px;
+  }
+}
+
+.agent-prompt {
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+
+  .agent-connect > & {
+    padding-top: 0;
+  }
+}
+
+.agent-by-hand {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 2px 0 14px;
+
+  & > .aina-field {
+    width: min(420px, 100%);
+  }
+}
+
+.token-projects {
+  display: grid;
+  gap: 2px;
+  margin: -8px 0 0;
+  padding: 0;
+  padding-inline-start: 26px;
+  border: 0;
+}
+
+.issued-token {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  margin: 6px 0 14px;
+  padding: 16px 18px;
+  border-radius: var(--aina-radius-l);
+  background: var(--aina-accent-soft);
+  scroll-margin: 24px;
+
+  & h4 {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  & > div {
+    width: 100%;
+  }
+
+  & > div > :is(h4, p) {
+    margin: 0;
+  }
+
+  & > div > p {
+    font-size: 13px;
+  }
+
+  &:focus {
+    outline: none;
+  }
 }
 
 /* The server's settings (ui/settings/server-form.tsx) */
@@ -198,61 +610,113 @@
 
 @media (max-width: 767px) {
   .aina-dialog.settings {
-    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     width: 100vw;
     height: 100dvh;
-    max-height: none;
     border: 0;
     border-radius: 0;
+    box-shadow: none;
+
+    &[data-shows="list"] > .settings-main,
+    &[data-shows="section"] > .settings-side {
+      display: none;
+    }
   }
 
   .settings-side {
-    padding: max(14px, env(safe-area-inset-top)) 0 0;
-    border-inline-end: 0;
-    border-block-end: 1px solid var(--aina-line);
-    overflow: visible;
+    padding: max(12px, env(safe-area-inset-top)) 8px max(24px, env(safe-area-inset-bottom));
+    background: var(--aina-paper-raised);
   }
 
   .settings-title {
-    padding: 4px 16px 10px;
+    padding: 6px 12px 22px;
+    font-size: 22px;
   }
 
   .settings-nav {
-    display: flex;
-    gap: 6px;
-    padding: 0 10px 10px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .settings-links {
-    display: flex;
-  }
-
-  .settings-group {
-    display: flex;
-    align-items: center;
+    gap: 26px;
   }
 
   .settings-group-title {
-    padding: 0 6px 0 8px;
-    white-space: nowrap;
+    padding-inline: 12px;
+    font-size: 13px;
   }
 
   .settings-link {
-    min-height: 40px;
+    gap: 14px;
+    min-height: 50px;
+    padding: 0 12px;
+    font-size: 16px;
     outline-offset: -2px;
+
+    & svg {
+      width: 22px;
+      height: 22px;
+      color: var(--aina-icon-strong);
+    }
+
+    & .settings-go {
+      display: block;
+      width: 16px;
+      height: 16px;
+      margin-inline-start: auto;
+      color: var(--aina-icon);
+    }
+
+    &:active {
+      background: var(--aina-hover);
+    }
+  }
+
+  .settings-head {
+    min-height: calc(56px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 60px 0 6px;
+  }
+
+  .settings-back {
+    display: inline-grid;
+    width: 44px;
+    height: 44px;
   }
 
   .settings-body {
-    padding: 20px 16px max(32px, env(safe-area-inset-bottom));
+    gap: 32px;
+    padding: 6px 20px max(32px, env(safe-area-inset-bottom));
+    scrollbar-gutter: auto;
   }
 
   .settings-close {
-    top: max(10px, env(safe-area-inset-top));
+    top: max(6px, env(safe-area-inset-top));
+    right: 6px;
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .setting-row:has(> :is(.setting-edit, .combo)) {
+    flex-direction: column;
+    align-items: stretch;
+
+    & > :is(.setting-edit, .combo) {
+      flex: none;
+    }
   }
 
-  .settings .account-section:first-child > :first-child {
-    margin-inline-end: 0;
+  .avatar-row {
+    flex-wrap: wrap;
+
+    & > .setting-words {
+      flex: 1 1 60%;
+    }
+  }
+
+  .settings-section-head {
+    flex-wrap: wrap;
+  }
+
+  .agent-more-of,
+  .agent-asks {
+    padding-inline-start: 0;
   }
 }

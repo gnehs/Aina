@@ -30,7 +30,15 @@ test('a login link gives a cookie that calls actions; without it the caller is n
   expect(me.status).toBe(200)
   expect(await me.json()).toEqual({
     ok: true,
-    value: { id: ann.id, username: 'ann', displayName: '小安', isAdmin: false, timezone: 'UTC', notice: null },
+    value: {
+      id: ann.id,
+      username: 'ann',
+      canLogIn: false,
+      displayName: '小安',
+      isAdmin: false,
+      timezone: 'UTC',
+      notice: null,
+    },
   })
   const anonymous = await b.action('account.me', {}, { origin: site, cookie: '' })
   expect(anonymous.status).toBe(401)
@@ -219,6 +227,7 @@ test('a fresh folder makes a setup link; it creates one admin and no second one'
     value: {
       id: expect.any(String),
       username: 'ann',
+      canLogIn: false,
       displayName: '小安',
       isAdmin: true,
       timezone: 'Asia/Taipei',

@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -7,7 +7,6 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { Check, Copy } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
@@ -97,11 +96,7 @@ export function CopyField({
           <input className="aina-input mono" id={id} value={value} readOnly onFocus={select} />
         )}
         <Button data-copied={state === 'copied' || undefined} onClick={() => void copy()}>
-          {state === 'copied' ? (
-            <Check size={15} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
-          )}
+          <AinaIcon name={state === 'copied' ? 'check' : 'copy'} />
           {copyLabel}
         </Button>
       </div>

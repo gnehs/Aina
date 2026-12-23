@@ -130,52 +130,6 @@
   }
 }
 
-/* Agents page */
-
-.agent-section {
-  & .lead {
-    margin-top: -10px;
-  }
-}
-
-.agent-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-
-  & h2 {
-    flex: 1 1 160px;
-    min-width: 0;
-    font-size: 16px;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-}
-
-.agent-head-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.agent-rename {
-  display: flex;
-  flex: 1 1 240px;
-  gap: 6px;
-
-  & .aina-input {
-    flex: 1;
-    min-width: 0;
-  }
-}
-
-.agent-block {
-  display: grid;
-  gap: 8px;
-  padding-top: 14px;
-  border-top: 1px solid var(--aina-line);
-}
-
 .token-form {
   display: grid;
   gap: 12px;
@@ -184,51 +138,6 @@
   padding: 14px;
   border-radius: var(--aina-radius-m);
   background: var(--aina-paper-side);
-}
-
-.token-scope {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-
-  & legend {
-    margin-bottom: 6px;
-    padding: 0;
-  }
-}
-
-.token-projects {
-  display: grid;
-  gap: 6px;
-  padding-inline-start: 26px;
-}
-
-.issued-token {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid color-mix(in oklab, var(--aina-accent) 40%, var(--aina-paper));
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-accent-soft);
-  scroll-margin: 72px;
-
-  &:focus-visible {
-    outline: 2px solid var(--aina-accent);
-    outline-offset: 2px;
-  }
-}
-
-.issued-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.issued-warning {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--aina-ink);
 }
 
 .copy-field {
@@ -271,7 +180,9 @@ textarea.aina-input.mono {
   resize: vertical;
   white-space: pre;
   overflow-x: auto;
-  line-height: 1.5;
+  line-height: 1.6;
+  padding-block: 9px;
+  field-sizing: content;
 }
 
 .copy-status {
@@ -285,16 +196,12 @@ textarea.aina-input.mono {
 }
 
 @media (max-width: 480px) {
-  .copy-row {
+  .copy-row:has(> textarea) {
     flex-direction: column;
     align-items: stretch;
 
-    & .aina-input {
+    & > .aina-input {
       flex: none;
-    }
-
-    & .aina-button {
-      align-self: flex-end;
     }
   }
 }
