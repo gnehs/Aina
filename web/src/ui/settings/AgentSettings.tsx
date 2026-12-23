@@ -10,7 +10,7 @@ import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { AgentAvatar, faceOf, SwitchRow } from '../parts'
+import { AgentAvatar, faceOf, SwitchRow, Waiting } from '../parts'
 import { Confirm, CopyField, expiryChoices } from '../share/parts'
 import { AgentWake, type Wakes } from './AgentWake'
 
@@ -60,7 +60,7 @@ export default function AgentSettings() {
     <>
       <ConnectAgent reload={reload} />
       {listing === null ? (
-        <p className="muted">{text.agents.loading}</p>
+        <Waiting />
       ) : listing.agents.length === 0 ? (
         <p className="muted">{text.agents.empty}</p>
       ) : (

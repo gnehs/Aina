@@ -7,6 +7,7 @@ import type { FileInfo } from '../../state/files'
 import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { Waiting } from '../parts'
 import { imageBlockFor, textOf } from './doc/blocks'
 import { DocEditor, jumpToBlock } from './doc/DocEditor'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
@@ -127,7 +128,7 @@ function Doc({ shown }: { shown: Shown }) {
     }
   })
 
-  if (state.phase === 'loading') return <p className="muted">{text.doc.loading}</p>
+  if (state.phase === 'loading') return <Waiting of="text" />
   if (state.phase === 'missing') return <p className="muted">{text.doc.gone}</p>
   if (state.phase === 'failed')
     return (

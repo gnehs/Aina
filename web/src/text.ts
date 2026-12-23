@@ -1236,7 +1236,6 @@ export const text = {
     copyCode: '複製',
     copied: '已複製',
     copyFailed: '請選取文字複製',
-    loading: '正在打開文件…',
     loadFailed: '文件讀取失敗。',
     retry: '重試',
     gone: '這份文件已經不在了，或你沒有權限看。',
@@ -1414,7 +1413,6 @@ export const text = {
       network: '內網和 DNS',
       other: '紀錄和其他',
     },
-    loading: '讀取中…',
     profileTitle: '個人資料',
     displayName: '顯示名稱',
     username: '帳號名稱',
@@ -1656,7 +1654,6 @@ export const text = {
   },
 
   admin: {
-    loading: '讀取中…',
     addresses: {
       title: '開放的內網位址',
       lead: 'AI 夥伴和自動化預設連不到內部網路。加在這裡的位址才連得到，立刻生效。',
@@ -2043,7 +2040,6 @@ export const text = {
     /** How an agent is named wherever a person reads it. Both parts are its own words. */
     label: (name: string, system: string | null) =>
       system === null || system === name ? name : `${name} on ${system}`,
-    loading: '讀取中…',
     byHand: '手動建立',
     createLead: '給不能照上面做的工具用。建立後，從它的詳細資訊發 token。',
     details: '詳細資訊和 token',

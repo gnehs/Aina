@@ -9,6 +9,7 @@ import { openSettings, settingsPaths } from '../../state/router'
 import { ssoFailureText, takeTried } from '../../state/sso'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
+import { Waiting } from '../parts'
 import { CopyField } from './AdminSettings'
 import {
   Confirm,
@@ -36,7 +37,7 @@ export default function SignInSettings() {
   return (
     <>
       <PasswordSection />
-      {listing ? <SsoForm listing={listing} onSaved={setListing} /> : <p className="muted">{text.admin.loading}</p>}
+      {listing ? <SsoForm listing={listing} onSaved={setListing} /> : <Waiting />}
       {sso ? <SsoSection sso={sso} onChange={setStatus} /> : null}
     </>
   )
