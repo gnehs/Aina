@@ -426,7 +426,7 @@ try {
     await details.getByRole('button', { name: '允許', exact: true }).click()
     await page.locator('.aina-toast').first().waitFor()
     await dismissToasts(page)
-    await details.getByRole('checkbox', { name: /192\.168\.50\.20/ }).click()
+    await details.getByRole('switch', { name: /192\.168\.50\.20/ }).click()
     await page.waitForFunction(
       () => document.querySelector<HTMLInputElement>('.terminal-details input[type="checkbox"]')?.checked,
     )

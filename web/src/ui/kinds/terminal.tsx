@@ -1,6 +1,5 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import './terminal/terminal.css'
-import { Check, CircleAlert, LoaderCircle, Plus, Square, SquareTerminal, X } from 'lucide-react'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
@@ -11,6 +10,8 @@ import { text } from '../../text'
 import { useCovered } from '../hooks'
 import { useDetails } from '../main/Details'
 import { AgentAvatar } from '../parts'
+import { Alone, NotReady } from './Alone'
+import { Spin } from './Spin'
 import { keyOf, noticeOf, type Refused } from './terminal/blocked'
 import { type Command, shownOf, type TerminalView, tabsOf, useTerminal, useTerminalState } from './terminal/live'
 import { CommandScreen } from './terminal/Screen'
@@ -62,36 +63,25 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
       if (kind === 'shell') view.pick(null)
     })
 
-  if (link === 'ended') return <p className="terminal-alone muted">{t.ended}</p>
-  if (!desk) {
-    return (
-      <p className="terminal-alone muted" role="status">
-        <span className="late">{link === 'lost' ? t.lost : t.loading}</span>
-      </p>
-    )
-  }
-  if (desk.problem) {
-    return (
-      <div className="terminal-alone" role="status">
-        <h2>{t.unavailable}</h2>
-        <p className="muted">{desk.problem}</p>
-      </div>
-    )
-  }
+  if (link === 'ended') return <Alone title={t.ended} />
+  if (!desk) return <Alone title={link === 'lost' ? t.lost : t.loading} late news={link === 'lost'} />
+  if (desk.problem) return <NotReady of="terminal" why={desk.why} problem={desk.problem} />
   const { inside } = desk
   if (!inside) {
     return (
-      <div className="terminal-alone" role="status">
-        {desk.running.length ? (
-          <span className="avatars">
-            {desk.running.map((a) => (
-              <AgentAvatar key={a.id} agent={a} size={40} beside />
-            ))}
-          </span>
-        ) : null}
-        <h2>{desk.running.length ? t.runningBy(desk.running.map((a) => a.name)) : t.quiet}</h2>
-        <p className="muted">{t.developersOnly}</p>
-      </div>
+      <Alone
+        mark={
+          desk.running.length ? (
+            <span className="avatars">
+              {desk.running.map((a) => (
+                <AgentAvatar key={a.id} agent={a} size={40} beside />
+              ))}
+            </span>
+          ) : null
+        }
+        title={desk.running.length ? t.runningBy(desk.running.map((a) => a.name)) : t.quiet}
+        body={t.developersOnly}
+      />
     )
   }
 
@@ -99,16 +89,14 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
   const shown = shownOf(tabs, picked)
   if (!shown) {
     return (
-      <div className="terminal-alone">
-        <h2>{t.emptyTitle}</h2>
-        <p className="muted">{t.emptyBody}</p>
+      <Alone title={t.emptyTitle} body={t.emptyBody}>
         {retired ? null : (
           <Button variant="primary" disabled={busy} onClick={openShell}>
-            <SquareTerminal size={16} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="programming" />
             {t.openShell}
           </Button>
         )}
-      </div>
+      </Alone>
     )
   }
 
@@ -118,7 +106,7 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
         <Tabs tabs={tabs} shown={shown.id} onPick={(id) => view.pick(id)} />
         {retired ? null : (
           <IconButton label={t.openShell} title={t.openShell} disabled={busy} onClick={openShell}>
-            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="add" />
           </IconButton>
         )}
       </div>
@@ -138,10 +126,10 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
 
 function Mark({ command }: { command: Command }) {
   const { end } = command
-  if (!end) return <LoaderCircle className="terminal-mark" data-now="running" size={14} strokeWidth={2} aria-hidden />
-  if (end.code === 0) return <Check className="terminal-mark" data-now="done" size={14} strokeWidth={2} aria-hidden />
-  if (end.why === 'stopped') return <Square className="terminal-mark" size={12} strokeWidth={2} aria-hidden />
-  return <CircleAlert className="terminal-mark" data-now="failed" size={14} strokeWidth={2} aria-hidden />
+  if (!end) return <Spin size={14} className="terminal-mark" />
+  if (end.code === 0) return <AinaIcon name="check" className="terminal-mark" data-now="done" width={14} height={14} />
+  if (end.why === 'stopped') return <AinaIcon name="stop" className="terminal-mark" width={12} height={12} />
+  return <AinaIcon name="danger-circle" className="terminal-mark" data-now="failed" width={14} height={14} />
 }
 
 /** Picked by pressing, not by moving to it: each brings its output from the server. */
@@ -184,7 +172,7 @@ function Tabs({ tabs, shown, onPick }: { tabs: readonly Command[]; shown: string
           onClick={() => onPick(c.id)}
         >
           {c.kind === 'shell' ? (
-            <SquareTerminal className="terminal-mark" size={14} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="programming" className="terminal-mark" width={14} height={14} />
           ) : (
             <Mark command={c} />
           )}
@@ -225,16 +213,14 @@ function Bar({
       <div className="terminal-bar-text">
         {shell ? <strong>{t.shell}</strong> : <code>{c.text}</code>}
         <span className="muted" role={lost ? 'status' : undefined}>
-          {lost ? t.lost : [shell ? t.shellNote : c.by, t.status(c), c.reason].filter(Boolean).join('，')}
+          {lost
+            ? t.lost
+            : [shell ? t.shellNote : c.by, t.status(c), c.reason && `「${c.reason}」`].filter(Boolean).join('，')}
         </span>
       </div>
       {c.end ? null : (
         <Button small disabled={busy} onClick={onStop}>
-          {shell ? (
-            <X size={15} strokeWidth={1.75} aria-hidden="true" />
-          ) : (
-            <Square size={13} strokeWidth={2} aria-hidden="true" />
-          )}
+          {shell ? <AinaIcon name="close" /> : <AinaIcon name="stop" />}
           {shell ? t.closeShell : t.stop}
         </Button>
       )}
@@ -283,7 +269,7 @@ function Blocked({
   }
   return (
     <div className="terminal-blocked" role="status">
-      <CircleAlert size={16} strokeWidth={1.75} aria-hidden="true" />
+      <AinaIcon name="danger-circle" width={16} height={16} />
       <span>{t.blockedNow(site, notice.waiting.length - 1)}</span>
       <span className="terminal-blocked-actions">
         <Button small disabled={busy} onClick={() => void allow()}>
@@ -295,7 +281,7 @@ function Blocked({
           </Button>
         )}
         <IconButton label={t.dismiss} onClick={dismiss}>
-          <X size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="close" />
         </IconButton>
       </span>
     </div>

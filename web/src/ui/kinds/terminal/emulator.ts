@@ -39,7 +39,7 @@ const light: ITheme = {
   ...{ scrollbarSliderActiveBackground: '#7a877f' },
 }
 const dark: ITheme = {
-  ...{ background: '#171d19', foreground: '#e4eae5', cursor: '#e4eae5', cursorAccent: '#171d19' },
+  ...{ background: '#0f1411', foreground: '#e4eae5', cursor: '#e4eae5', cursorAccent: '#0f1411' },
   ...{ selectionBackground: '#2c4a39', black: '#3a463f', red: '#f07a70', green: '#6cc78c', yellow: '#e9b45a' },
   ...{ blue: '#78a8f2', magenta: '#ee93bd', cyan: '#5fc4cd', white: '#b4c0b8', brightBlack: '#a3afa7' },
   ...{ brightRed: '#f59a92', brightGreen: '#8cd8a6', brightYellow: '#f1c87f', brightBlue: '#9dbff6' },

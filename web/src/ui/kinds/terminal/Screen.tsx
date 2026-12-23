@@ -1,5 +1,4 @@
-import { Button } from '@aina/ui'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy } from 'lucide-react'
+import { AinaIcon, Button } from '@aina/ui'
 import { useEffect, useRef, useState } from 'react'
 import { notify } from '../../../state/feedback'
 import { text } from '../../../text'
@@ -16,10 +15,10 @@ const keys = [
   { name: 'Tab', send: '\t' },
   { name: 'Ctrl+C', send: '\x03' },
   { name: 'Ctrl+D', send: '\x04' },
-  { name: t.keys.left, send: '\x1b[D', Icon: ArrowLeft },
-  { name: t.keys.up, send: '\x1b[A', Icon: ArrowUp },
-  { name: t.keys.down, send: '\x1b[B', Icon: ArrowDown },
-  { name: t.keys.right, send: '\x1b[C', Icon: ArrowRight },
+  { name: t.keys.left, send: '\x1b[D', icon: <AinaIcon name="arrow-left" /> },
+  { name: t.keys.up, send: '\x1b[A', icon: <AinaIcon name="arrow-up" /> },
+  { name: t.keys.down, send: '\x1b[B', icon: <AinaIcon name="arrow-down" /> },
+  { name: t.keys.right, send: '\x1b[C', icon: <AinaIcon name="arrow-right" /> },
 ] as const
 
 const READABLE = 'aina-terminal-readable'
@@ -119,7 +118,7 @@ export function CommandScreen({
       {/* A finger scrolls, so it cannot select. */}
       {coarse && !typing ? (
         <Button className="terminal-copy" small onClick={() => void copy()}>
-          <Copy size={14} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="copy" />
           {t.copyAll}
         </Button>
       ) : null}
@@ -172,7 +171,7 @@ export function CommandScreen({
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => view.send({ type: 'input', id, data: k.send })}
             >
-              {'Icon' in k ? <k.Icon size={16} strokeWidth={1.75} aria-hidden="true" /> : k.name}
+              {'icon' in k ? k.icon : k.name}
             </Button>
           ))}
         </fieldset>

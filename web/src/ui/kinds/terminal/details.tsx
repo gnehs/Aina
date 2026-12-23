@@ -1,6 +1,5 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import './terminal.css'
-import { Pause, Play, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
@@ -8,7 +7,7 @@ import { reportFailure } from '../../../state/feedback'
 import { useRoute } from '../../../state/router'
 import { text } from '../../../text'
 import { absoluteTime, relativeTime } from '../../format'
-import { AgentAvatar, agentFaceOf } from '../../parts'
+import { AgentAvatar, agentFaceOf, SwitchRow } from '../../parts'
 import { Confirm } from '../../share/parts'
 import { isAllowed, keyOf, type Refused as RefusedOne } from './blocked'
 import { type Inside, type TerminalView, tabsOf, useTerminal, useTerminalState } from './live'
@@ -67,9 +66,14 @@ function Body({ view }: { view: TerminalView }) {
             {older.map((c) => (
               <li key={c.id}>
                 <button type="button" onClick={() => view.pick(c.id)}>
+                  {c.agent ? (
+                    <AgentAvatar agent={c.agent} size={20} beside />
+                  ) : (
+                    <AinaIcon name="programming" width={20} height={20} />
+                  )}
                   <code>{t.tabName(c)}</code>
                   <span className="muted">
-                    {t.status(c)}，
+                    {[c.agent ? c.by : '', t.status(c)].filter(Boolean).map((x) => `${x}，`)}
                     <time dateTime={c.startedAt} title={absoluteTime(c.startedAt)}>
                       {relativeTime(c.startedAt)}
                     </time>
@@ -89,7 +93,9 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   const id = useId()
   return (
     <section aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
+      <h3 id={id} className="block-title">
+        {title}
+      </h3>
       {children}
     </section>
   )
@@ -142,11 +148,7 @@ function Agents({ inside, view, busy, change }: Parts) {
                   )
                 }
               >
-                {a.paused ? (
-                  <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-                ) : (
-                  <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
-                )}
+                {a.paused ? <AinaIcon name="play" /> : <AinaIcon name="pause" />}
               </IconButton>
             ) : null}
           </li>
@@ -182,7 +184,7 @@ function Sites({ inside, view, busy, change }: Parts) {
                   disabled={busy}
                   onClick={() => void change(() => set(site, false))}
                 >
-                  <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                  <AinaIcon name="close" />
                 </IconButton>
               ) : null}
             </li>
@@ -292,20 +294,16 @@ function Addresses({ inside, view, busy, change }: Parts) {
           return (
             <li key={a.id}>
               {inside.mayAllow ? (
-                <label className="check-row compact">
-                  <input
-                    type="checkbox"
-                    checked={a.allowed}
-                    disabled={busy}
-                    onChange={(e) => {
-                      const allowed = e.currentTarget.checked
-                      void change(() =>
-                        api.call('terminal.set_address', { projectId: view.projectId, addressId: a.id, allowed }),
-                      )
-                    }}
-                  />
-                  <span>{name}</span>
-                </label>
+                <SwitchRow
+                  title={name}
+                  checked={a.allowed}
+                  disabled={busy}
+                  onChange={(allowed) =>
+                    void change(() =>
+                      api.call('terminal.set_address', { projectId: view.projectId, addressId: a.id, allowed }),
+                    )
+                  }
+                />
               ) : (
                 <span className="terminal-list-name">{name}</span>
               )}
