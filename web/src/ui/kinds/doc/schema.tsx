@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import {
   BlockNoteSchema,
   createHeadingBlockSpec,
@@ -8,15 +8,14 @@ import {
   imageParse,
 } from '@blocknote/core'
 import { createReactBlockSpec } from '@blocknote/react'
-import { AppWindow, ExternalLink, Image as ImageIcon, LayoutDashboard } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../../api/client'
-import { isNodeKind, type NodeId, type ProjectId } from '../../../domain'
+import type { NodeId, ProjectId } from '../../../domain'
 import { navigate } from '../../../state/router'
 import { nodeById } from '../../../state/workspace'
 import { text } from '../../../text'
 import { copyText } from '../../clipboard'
-import { iconOfKind } from '../../icons'
+import { NodeIcon } from '../../icons'
 import '../../../styles/import.css'
 import { parseStoredImage } from './blocks'
 import { StoredImage } from './images'
@@ -54,14 +53,11 @@ function useTableName(kind: string, projectId: string | undefined, nodeId: strin
 function EmbedCard({ kind, target, view }: { kind: string; target: string; view: string }) {
   const node = nodeById(target)
   const table = useTableName(kind, node?.projectId, target, view)
-  const Icon = isNodeKind(kind) ? iconOfKind(kind) : kind === 'dashboard' ? LayoutDashboard : AppWindow
   const title = node?.title ?? text.doc.embed.untitled
   const name = table && table !== title ? `${title}・${table}` : title
   return (
     <div className="doc-embed" contentEditable={false} data-embed-kind={kind}>
-      <span className="doc-embed-icon" aria-hidden="true">
-        <Icon size={18} strokeWidth={1.75} />
-      </span>
+      <NodeIcon kind={kind} icon={node?.icon ?? null} size={18} />
       <span className="doc-embed-text">
         <span className="doc-embed-title">{name}</span>
         <span className="doc-embed-meta">
@@ -125,7 +121,7 @@ function ImageLink({ url, name }: { url: string; name: string }) {
   return (
     <a className="doc-image-link" href={url} target="_blank" rel="noopener noreferrer nofollow" contentEditable={false}>
       <span className="doc-embed-icon" aria-hidden="true">
-        <ImageIcon size={18} strokeWidth={1.75} />
+        <AinaIcon name="gallery" />
       </span>
       <span className="doc-embed-text">
         <span className="doc-embed-title">{name || t.external}</span>
@@ -133,7 +129,7 @@ function ImageLink({ url, name }: { url: string; name: string }) {
           {host} · {t.hint}
         </span>
       </span>
-      <ExternalLink className="doc-image-open" size={16} strokeWidth={1.75} aria-hidden="true" />
+      <AinaIcon className="doc-image-open" name="square-top-down" />
     </a>
   )
 }
@@ -178,7 +174,8 @@ const codeBlock: typeof plainCode = {
       const view = drawCode.apply(this, args)
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = 'button small doc-code-copy'
+      button.className = 'aina-button doc-code-copy'
+      button.dataset.small = 'true'
       button.contentEditable = 'false'
       button.textContent = text.doc.copyCode
       // Keeps the cursor and the keyboard where they are.

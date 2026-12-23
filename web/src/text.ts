@@ -1242,6 +1242,7 @@ export const text = {
   },
   doc: {
     label: '文件內容',
+    leave: '按 Esc 再按 Tab 離開編輯器',
     copyCode: '複製',
     copied: '已複製',
     copyFailed: '請選取文字複製',
@@ -1275,6 +1276,7 @@ export const text = {
       jump: '到這一段',
     },
     image: {
+      label: '圖片',
       insert: '插入圖片',
       /** The library folder pasted and dropped pictures go to. */
       folder: '文件圖片',
@@ -1315,7 +1317,7 @@ export const text = {
     },
     /** Wording over BlockNote's zh-TW dictionary, in the words the rest of Aina uses. */
     editor: {
-      placeholder: '輸入文字，或輸入「/」插入標題、清單、表格…',
+      placeholder: '輸入文字，或輸入「/」插入標題、清單、圖片…',
       heading: '標題',
       list: '清單',
       items: {

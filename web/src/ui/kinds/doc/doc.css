@@ -1,35 +1,86 @@
 /* The doc editor. Loaded with the doc chunk only. Every colour is an opaque Aina token. */
 
-.doc {
-  margin: 8px 0 40px;
+/*
+ * One column of 680, about 42 Chinese characters. With room for notes beside it the column stands where it
+ * does whether there are any or not, so one that appears moves nothing.
+ */
+.page:has(> .doc) {
+  --side: 48px;
+  --start: var(--side);
+  position: relative;
+  max-width: 776px;
+  padding-block-start: 48px;
+
+  & > .page-title,
+  & > .page-title-input {
+    margin-block-end: 16px;
+    font-size: 34px;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
 }
 
-.page:has(> .doc) {
-  position: relative;
+.doc {
+  --code: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
+  --heading-1: 26px;
+  --heading-2: 21px;
+  --heading-3: 18px;
+}
+
+@container main (min-width: 1000px) {
+  .page:has(> .doc) {
+    --side: max(250px, (100cqi - 680px) / 2);
+    --start: calc(100cqi - 680px - var(--side));
+    max-width: none;
+    padding-inline: var(--start) var(--side);
+  }
+}
+
+@container main (max-width: 600px) {
+  .page:has(> .doc) {
+    --side: 20px;
+    padding-block-start: 42px;
+
+    & > .page-title,
+    & > .page-title-input {
+      font-size: 27px;
+    }
+  }
+  .doc {
+    --heading-1: 23px;
+    --heading-2: 20px;
+    --heading-3: 17px;
+  }
+}
+
+/* Where the first words will be. */
+.doc[aria-busy="true"] {
+  padding-block-start: 12px;
 }
 
 /* Quiet states sit in the page's top margin, so nothing comes between the title and the text. */
 .doc-status-row {
   position: absolute;
-  inset-block-start: 14px;
-  inset-inline-end: 48px;
+  inset-block-start: 10px;
+  inset-inline-end: var(--side);
   display: flex;
   align-items: center;
   gap: 12px;
-}
+  min-height: 28px;
 
-/* A problem needs reading and a button, so it takes a row of its own. */
-.doc-status-row:has(> [data-state="offline"], > [data-state="failed"], > [data-state="conflict"]) {
-  position: static;
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 4px;
-}
-
-@container main (max-width: 600px) {
-  .doc-status-row {
+  /* A problem starts where the text does. On a phone it needs two lines, so there it takes a row. */
+  &:has(> :is([data-state="offline"], [data-state="failed"], [data-state="conflict"])) {
+    inset-inline-start: var(--start);
+    justify-content: space-between;
+  }
+  @container main (max-width: 776px) {
     inset-block-start: 4px;
-    inset-inline-end: 20px;
+
+    &:has(> :is([data-state="offline"], [data-state="failed"], [data-state="conflict"])) {
+      position: static;
+      margin-block-end: 12px;
+    }
   }
 }
 
@@ -40,53 +91,241 @@
   margin: 0;
   font-size: 13px;
   color: var(--aina-ink-muted);
+
+  &[data-state="offline"],
+  &[data-state="failed"] {
+    color: var(--aina-danger);
+  }
+  &[data-state="conflict"] {
+    color: var(--aina-warning);
+  }
 }
 
-.doc-status[data-state="offline"],
-.doc-status[data-state="failed"] {
-  color: var(--aina-danger);
-}
+/* The text. BlockNote sets its own sizes and spaces with longer selectors than it needs. */
 
-.doc-status[data-state="conflict"] {
-  color: var(--aina-warning);
-}
-
-/* BlockNote's editor area: flush with the page's text column. */
 .doc-editor .bn-container {
   --bn-font-family: var(--aina-font);
+  --bn-quote-color: var(--aina-ink-muted);
+  --bn-quote-border-color: var(--aina-line-strong);
+  --bn-divider-border-color: var(--aina-line-strong);
+  --bn-block-selection-background: transparent;
+  --bn-block-selection-border-color: var(--aina-accent);
 }
 
 .doc-editor .bn-editor {
   padding-inline: 0;
   background: transparent;
   font-size: 16px;
-  line-height: 1.7;
 }
 
-/* Headings sized to the page title above them rather than BlockNote's poster sizes. Level 1 is the
-   default, which BlockNote does not write as an attribute. */
-.doc-editor .bn-block-content[data-content-type="heading"] {
-  --level: 1.875em;
-  &[data-level="2"] {
-    --level: 1.5em;
-  }
-  &[data-level="3"] {
-    --level: 1.25em;
-  }
-  &[data-level="4"],
-  &[data-level="5"],
-  &[data-level="6"] {
-    --level: 1.0625em;
-  }
-}
-
-/* The side menu (drag handle, +) sits in the gutter on wide screens. */
+/* The side menu (drag handle, +) sits in the gutter on wide screens, clear of an agent's line. */
 @container main (min-width: 601px) {
   .doc-editor .bn-editor {
-    margin-inline-start: -54px;
-    padding-inline-start: 54px;
+    margin-inline-start: -74px;
+    padding-inline-start: 74px;
   }
 }
+@container main (min-width: 780px) {
+  .doc-editor .bn-side-menu {
+    margin-inline-end: 22px;
+  }
+}
+
+.doc-editor .bn-block-outer {
+  line-height: 1.85;
+  transition: none;
+}
+
+.doc-editor .bn-block-content {
+  padding-block: 6px;
+  transition: none;
+  text-spacing-trim: trim-start;
+
+  /* Chinese has no italics, and an empty line asks for words in them. */
+  &:has(.ProseMirror-trailingBreak:only-child)::after {
+    font-style: normal;
+    color: var(--aina-ink-subtle);
+  }
+}
+
+.doc-editor .bn-block-content[data-content-type="heading"] {
+  --level: var(--heading-1);
+  padding-block: 28px 6px;
+  line-height: 1.4;
+
+  &[data-level="2"] {
+    --level: var(--heading-2);
+  }
+  &[data-level="3"] {
+    --level: var(--heading-3);
+    padding-block: 20px 4px;
+  }
+  &:is([data-level="4"], [data-level="5"], [data-level="6"]) {
+    --level: 16px;
+    padding-block: 16px 2px;
+  }
+  & > * {
+    font-weight: 600;
+  }
+}
+.doc-editor .bn-editor > .bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"] {
+  padding-block-start: 6px;
+}
+
+.doc-editor .bn-inline-content {
+  & a {
+    color: var(--aina-accent);
+    text-decoration: underline 1px color-mix(in oklab, var(--aina-accent) 45%, var(--aina-paper));
+    text-underline-offset: 4px;
+
+    @media (hover: hover) {
+      &:hover {
+        text-decoration-color: var(--aina-accent);
+      }
+    }
+  }
+  & strong {
+    font-weight: 600;
+  }
+  & s {
+    color: var(--aina-ink-muted);
+  }
+  & code {
+    padding: 0.15em 0.4em;
+    border-radius: 5px;
+    background: var(--aina-paper-side);
+    font-family: var(--code);
+    font-size: 0.875em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+}
+
+/* Lists. Every marker takes the same 26, so the words of one kind stand under those of another. */
+
+.doc-editor .bn-block-content[data-content-type$="ListItem"] {
+  padding-block: 2px;
+}
+
+.doc-editor .bn-block-content:is([data-content-type="bulletListItem"], [data-content-type="numberedListItem"])::before {
+  justify-content: flex-start;
+  min-width: 26px;
+  padding-inline: 0 6px;
+  color: var(--aina-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.doc-editor .bn-block-content[data-content-type="bulletListItem"]::before {
+  padding-inline-start: 6px;
+}
+
+.doc-editor .bn-block-group .bn-block-group {
+  margin-inline-start: 26px;
+
+}
+/* No line down a nested list: the indent says it, and a line at the side of the text is an agent's. */
+.doc-editor .bn-block-group .bn-block-group > .bn-block-outer:not([data-prev-depth-changed])::before {
+  content: none;
+}
+
+.doc-editor .bn-block-content[data-content-type="checkListItem"] {
+  & > div:has(> input) {
+    height: 1.85em;
+  }
+  & > div > input {
+    display: grid;
+    width: 18px;
+    height: 18px;
+    margin: calc((1.85em - 18px) / 2) 8px 0 0;
+    font-size: 16px;
+  }
+  &[data-checked="true"] .bn-inline-content {
+    color: var(--aina-ink-muted);
+    text-decoration: line-through 1px var(--aina-icon);
+  }
+}
+
+.doc-editor [data-content-type="quote"] blockquote {
+  margin-block: 4px;
+  padding: 2px 0 2px 18px;
+  border-inline-start-width: 3px;
+}
+
+.doc-editor [data-content-type="divider"] hr {
+  margin-block: 14px;
+}
+
+.doc-editor .bn-editor [data-content-type="table"] {
+  --edge: var(--aina-line-strong);
+  padding-block: 4px;
+
+  /* Its handles need a margin of 9 and 22; this puts the table itself at the edge of the text. */
+  & .tableWrapper {
+    width: calc(100% + 31px);
+    margin-inline: -9px -22px;
+    margin-block-end: -12px;
+
+    @container main (max-width: 600px) {
+      width: calc(100% + 29px);
+      margin-inline-end: -20px;
+    }
+  }
+  & table {
+    font-size: 15px;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+  }
+  & :is(th, td) {
+    padding: 7px 12px;
+    border-color: var(--edge);
+  }
+  & th {
+    background: var(--aina-paper-side);
+    font-weight: 600;
+  }
+}
+
+.doc-editor .bn-block-content[data-content-type="codeBlock"] {
+  margin-block: 8px;
+  padding: 0;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+  color: var(--aina-ink);
+
+  & > pre {
+    padding: 14px 18px;
+    font-size: 14px;
+    line-height: 1.7;
+    tab-size: 2;
+  }
+  & code {
+    font-family: var(--code);
+  }
+  /* A touch screen always shows the button, so the first line leaves it its corner. */
+  @media (hover: none) {
+    & > pre {
+      padding-block-start: 52px;
+    }
+  }
+  & > div > select {
+    color: var(--aina-ink-muted);
+  }
+}
+
+.doc-code-copy {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  white-space: nowrap;
+  user-select: none;
+}
+/* Out of the way of the code until it is wanted, where there is a pointer to want it with. */
+@media (hover: hover) {
+  :not(:hover) > .doc-code-copy:not(:focus-visible) {
+    clip-path: inset(50%);
+  }
+}
+
+/* Cards in the text: what is embedded, and pictures on other sites. */
 
 .doc-embed,
 .doc-image-link {
@@ -94,33 +333,34 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--aina-line);
+  margin-block: 2px;
+  padding: 10px 14px;
+  border: 1px solid var(--aina-line-strong);
   border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-raised);
+  background: var(--aina-paper);
   color: var(--aina-ink);
+  line-height: 1.5;
   text-decoration: none;
   user-select: none;
 }
 
-.doc-image-link:hover {
-  background: var(--aina-hover);
+@media (hover: hover) {
+  .doc-image-link:hover {
+    background: var(--aina-hover);
+  }
 }
 
-.doc-image-link:focus-visible {
-  outline: 2px solid var(--aina-accent);
-  outline-offset: 2px;
-}
-
-.doc-embed-icon {
-  display: grid;
-  place-items: center;
+.doc-image-link .aina-icon {
   flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--aina-radius-s);
-  background: var(--aina-paper-side);
+  width: 18px;
+  height: 18px;
   color: var(--aina-icon-strong);
+
+  &.doc-image-open {
+    width: 16px;
+    height: 16px;
+    color: var(--aina-icon);
+  }
 }
 
 .doc-embed-text {
@@ -131,6 +371,7 @@
 
 .doc-embed-title {
   overflow: hidden;
+  font-size: 15px;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -144,9 +385,138 @@
   white-space: nowrap;
 }
 
-.doc-image-open {
-  flex: none;
-  color: var(--aina-icon);
+/* Pictures */
+
+.doc-image {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 6px 0;
+
+  & img,
+  & .doc-image-room {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--aina-radius-m);
+  }
+  /* The rule above says how one is displayed, which would bring back one that is only being asked for. */
+  & img[hidden] {
+    display: none;
+  }
+  & .doc-image-room {
+    background: var(--aina-paper-side);
+  }
+  & figcaption {
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--aina-ink-muted);
+  }
+}
+
+.doc-image-edit {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--aina-line-strong);
+  border-radius: var(--aina-radius-s);
+  background: var(--aina-paper-raised);
+  color: var(--aina-icon-strong);
+  cursor: pointer;
+
+  & > .aina-icon {
+    width: 16px;
+    height: 16px;
+  }
+  @media (pointer: coarse) {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--aina-radius-m);
+  }
+}
+
+/* Out of the way for a pointer until it is over the picture; a touch screen has no hover to show it with. */
+@media (hover: hover) {
+  .doc-image:not(:hover) .doc-image-edit:not(:focus-visible) {
+    clip-path: inset(50%);
+  }
+}
+
+.doc-image-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
+  color: var(--aina-ink-muted);
+  font-size: 14px;
+  line-height: 1.5;
+  user-select: none;
+
+  & > .aina-icon {
+    width: 18px;
+    height: 18px;
+    color: var(--aina-icon);
+  }
+}
+
+.doc-image .doc-image-newer {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--aina-line-strong);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-raised);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* The menus BlockNote draws, at the size of Aina's own. */
+
+.doc-editor .bn-suggestion-menu {
+  padding: 4px;
+
+  & .bn-suggestion-menu-item:not(.bn-suggestion-menu-item-small) {
+    min-height: 34px;
+    padding: 0 10px 0 8px;
+    border-radius: var(--aina-radius-s);
+  }
+  & .bn-mt-suggestion-menu-item-section[data-position="left"] {
+    margin-inline-end: 10px;
+    padding: 0;
+    background: none;
+    color: var(--aina-icon-strong);
+  }
+  & .bn-mt-suggestion-menu-item-section svg {
+    width: 18px;
+    height: 18px;
+  }
+  & .bn-mt-suggestion-menu-item-title {
+    font-weight: 400;
+  }
+  & .mantine-Badge-root {
+    padding: 0;
+    background: none;
+    color: var(--aina-ink-muted);
+    font: 400 12px / 1 var(--aina-font);
+    letter-spacing: 0;
+    text-transform: none;
+  }
 }
 
 /* A block from a search hit, and a block in conflict. */
@@ -228,78 +598,6 @@
   .doc-editor .bn-block-outer.doc-jumped > .bn-block > .bn-block-content {
     transition: none;
   }
-}
-
-.doc-add-image {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.doc-image {
-  position: relative;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0;
-}
-
-.doc-image img,
-.doc-image-room {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  border-radius: var(--aina-radius-m);
-}
-
-/* The rule above says how one is displayed, which would bring back one that is only being asked for. */
-.doc-image img[hidden] {
-  display: none;
-}
-
-.doc-image-room {
-  background: var(--aina-paper-side);
-}
-
-.doc-image figcaption {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--aina-ink-muted);
-}
-
-.doc-image-edit {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-end: 8px;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--aina-line-strong);
-  border-radius: var(--aina-radius-s);
-  background: var(--aina-paper-raised);
-  color: var(--aina-icon-strong);
-  cursor: pointer;
-}
-
-/* Out of the way for a pointer until it is over the picture; a touch screen has no hover to show it with. */
-@media (hover: hover) {
-  .doc-image:not(:hover) .doc-image-edit:not(:focus-visible) {
-    clip-path: inset(50%);
-  }
-}
-
-.doc-image-quiet {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 12px;
-  border: 1px dashed var(--aina-line-strong);
-  border-radius: var(--aina-radius-m);
-  color: var(--aina-ink-muted);
-  font-size: 14px;
-  user-select: none;
 }
 
 .doc-uploads {
@@ -425,50 +723,4 @@ img.ProseMirror-separator {
 
 .ProseMirror-focused .ProseMirror-gapcursor {
   display: block;
-}
-
-/* Placeholder text colour for the rules placeholder.ts adds. */
-.doc-editor .bn-block-content::after {
-  color: var(--aina-ink-subtle);
-}
-
-.doc-image .doc-image-newer {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-start: 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 4px 4px 4px 10px;
-  border: 1px solid var(--aina-line-strong);
-  border-radius: var(--aina-radius-s);
-  background: var(--aina-paper-raised);
-  font-size: 0.8125rem;
-  white-space: nowrap;
-}
-
-.doc-editor .bn-inline-content a {
-  color: var(--aina-accent);
-}
-
-.doc-editor [data-content-type="codeBlock"] {
-  position: relative;
-  margin-block: 3px;
-}
-
-.doc-code-copy {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  white-space: nowrap;
-  user-select: none;
-}
-
-/* BlockNote's own size for a to-do's box would stretch ours. Its line is 24px. */
-.doc-editor .bn-block-content[data-content-type="checkListItem"] > div > input {
-  display: grid;
-  width: 18px;
-  height: 18px;
-  margin-block: 3px;
 }

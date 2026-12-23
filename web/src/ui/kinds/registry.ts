@@ -16,6 +16,7 @@ export const kindViews: Record<NodeKind, Chunk> = {
 
 /** What a kind adds to the details column. Most add nothing. */
 export const kindDetails: Partial<Record<NodeKind, Chunk>> = {
+  doc: chunk(() => import('./doc/details')),
   app: chunk(() => import('./app/details')),
   browser: chunk(() => import('./browser/details')),
   terminal: chunk(() => import('./terminal/details')),
