@@ -55,8 +55,12 @@ export const decodeClientId = (clientId: string): OAuthClient | null => {
   }
 }
 
+/** A tool may name more than one kind of address at once; the ones Aina takes are kept, and one is enough. */
 const RegistrationSchema = z.object({
-  redirect_uris: z.array(RedirectUriSchema).min(1),
+  redirect_uris: z
+    .array(z.unknown())
+    .transform((all) => all.flatMap((uri) => RedirectUriSchema.safeParse(uri).data ?? []))
+    .pipe(z.array(z.string()).min(1)),
   client_name: z.unknown().optional(),
 })
 

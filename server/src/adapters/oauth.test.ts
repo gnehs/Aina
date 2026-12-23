@@ -216,9 +216,21 @@ describe('registration', () => {
       '/cb',
     ]
     for (const uri of bad) {
-      const res = await tool.register({ redirect_uris: [callback, uri] })
+      const res = await tool.register({ redirect_uris: [uri] })
       const answer = (await res.json()) as Answer
       expect([uri, res.status, answer.error]).toEqual([uri, 400, 'invalid_redirect_uri'])
+    }
+    w.close()
+  })
+
+  test('keeps the addresses it takes out of those sent together, as Cursor sends them', async () => {
+    const { w, tool } = await oauthWorld()
+    const kept = ['https://www.cursor.com/agents/mcp/oauth/callback', 'http://localhost:8787/callback']
+    const res = await tool.register({ redirect_uris: ['cursor://anysphere.cursor-mcp/oauth/callback', ...kept] })
+    const answer = (await res.json()) as { client_id: string; redirect_uris: string[] }
+    expect([res.status, answer.redirect_uris]).toEqual([201, kept])
+    for (const redirect_uri of kept) {
+      expect((await tool.authorize({ client_id: answer.client_id, redirect_uri })).code).toBeDefined()
     }
     w.close()
   })
