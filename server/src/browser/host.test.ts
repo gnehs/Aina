@@ -83,6 +83,12 @@ describe.skipIf(!exe)('browser program', () => {
       .split('\n')
       .filter((l) => l.includes(`--user-data-dir=${dir}`))
 
+  /** The helpers of a Chromium that closed notice a moment after it. One that stays is a failure. */
+  const noneLeft = async () => {
+    for (let i = 0; i < 40 && chromiums().length; i++) await Bun.sleep(50)
+    expect(chromiums()).toEqual([])
+  }
+
   /** Set while a test runs, and left set by one that failed or ran out of time. */
   let unfinished: object | null = null
   const test = (name: string, work: () => Promise<void> | void, ms?: number) =>
@@ -115,7 +121,7 @@ describe.skipIf(!exe)('browser program', () => {
   afterAll(async () => {
     await link.stop()
     await sites.stop()
-    expect(chromiums()).toEqual([])
+    await noneLeft()
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -570,7 +576,7 @@ describe.skipIf(!exe)('browser program', () => {
     expect((await read(t.id)).text).toContain('已登入')
     await Bun.sleep(300)
     await link.ask('sleep', { profile })
-    expect(chromiums()).toEqual([])
+    await noneLeft()
     expect((await read(t.id)).text).toContain('已登入')
 
     const main = chromiums().find((l) => !l.includes('--type='))
@@ -598,7 +604,7 @@ describe.skipIf(!exe)('browser program', () => {
     await open('/')
     expect(chromiums().length).toBeGreaterThan(0)
     await link.stop()
-    expect(chromiums()).toEqual([])
+    await noneLeft()
     link = start()
     await open('/')
   })
