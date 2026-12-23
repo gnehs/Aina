@@ -1275,6 +1275,22 @@ export const text = {
       keepTheirs: '改用對方的',
       jump: '到這一段',
     },
+    /** What agents changed since the doc was last left. */
+    marks: {
+      label: 'AI 夥伴改了什麼',
+      news: (who: string, others: number, places: number) =>
+        `${latinEnd(who)}${others ? `和其他 ${others} 個 AI 夥伴` : ''}剛改了下面 ${places} 處`,
+      of: (owner: string) => `，${owner}的 AI 夥伴，`,
+      added: (blocks: number) => (blocks === 1 ? '加了這段' : `加了 ${blocks} 段`),
+      changed: (blocks: number) => (blocks === 1 ? '改了這段' : `改了 ${blocks} 段`),
+      sameChange: '，同一次修改',
+      /** In quotes: these are the agent's own words. */
+      reason: (reason: string) => `「${reason}」`,
+      undo: (places: number) => (places === 1 ? '撤銷' : `撤銷這 ${places} 處`),
+      show: '看修改',
+      notUndone: '沒有撤銷：這裡後來又改過',
+      notUndoneBody: '到修改紀錄按「撤銷」，可以一段一段選要還原還是保留。',
+    },
     image: {
       label: '圖片',
       insert: '插入圖片',

@@ -25,7 +25,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { dismissToasts, removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -479,6 +479,48 @@ try {
       `both kept:\n${md}`,
     )
     await shot(page, 'agent-edit')
+  })
+
+  await step('開著的文件標出 AI 夥伴改的段落、理由和時間，人打的不標；旁註可以撤銷，撤銷不了會說', async () => {
+    const page = ann.page
+    assert(mcp, 'the agent of the step before')
+    const agent = mcp
+    const marked = page.locator('.doc-editor .bn-block-outer[data-vein]')
+    const note = (reason: string) => page.locator('.doc-note').filter({ hasText: reason })
+    await note('五天行程用七日券比較划算').waitFor({ timeout: 8000 })
+    const words = (await marked.allTextContents()).join('｜')
+    assert((await marked.count()) === 2, `the two blocks the agent wrote are marked: ${words}`)
+    assert(words.includes('第二天去嵐山') && words.includes('七日券'), `the right two: ${words}`)
+    const said = await note('使用者說第二天想去嵐山').textContent()
+    assert(said?.includes(AGENT) && said.includes('加了這段') && said.includes('剛剛'), `who, what and when: ${said}`)
+
+    const add = async (markdown: string, reason: string) => {
+      const doc = await tool<DocRead>(agent, 'read_doc', { projectId, nodeId: docId })
+      const after = doc.blocks.find((b) => doc.markdown.slice(b.start, b.end).startsWith('第二天去嵐山'))
+      const to = { projectId, nodeId: docId, basis: doc.basis }
+      const made = { ...to, afterBlockId: after?.id, markdown, reason }
+      return (await tool<{ written: { id: string }[] }>(agent, 'insert_doc', made)).written.map((b) => b.id)
+    }
+    await add('記得帶雨傘。', '那天可能下雨')
+    await note('那天可能下雨').getByRole('button', { name: '撤銷' }).click()
+    await page.locator('.doc-editor').getByText('記得帶雨傘。').waitFor({ state: 'detached', timeout: 8000 })
+    await note('那天可能下雨').waitFor({ state: 'detached' })
+    assert(!(await read()).markdown.includes('雨傘'), 'undone on the server')
+
+    const blockIds = await add('早餐在旅館。\n\n午餐在車站。', '補上兩餐')
+    await note('補上兩餐').waitFor({ timeout: 8000 })
+    await caretAtEnd(page, '午餐在車站')
+    const n = saves.length
+    await page.keyboard.type('買便當')
+    await waitForSave(page, n)
+    await page.waitForFunction(() => document.querySelectorAll('.bn-block-outer[data-vein]').length === 3)
+    await note('補上兩餐').getByRole('button', { name: '撤銷' }).click()
+    await page.getByText('沒有撤銷：這裡後來又改過').waitFor()
+    assert((await read()).markdown.includes('午餐在車站。買便當'), 'what the person wrote is kept')
+    const { basis } = await read()
+    await tool(agent, 'delete_doc_blocks', { projectId, nodeId: docId, basis, blockIds, reason: '收拾' })
+    await page.locator('.doc-editor').getByText('午餐在車站').waitFor({ state: 'detached', timeout: 8000 })
+    await dismissToasts(page)
   })
 
   await step('修改紀錄看得出哪個 AI 夥伴改了哪一塊，撤銷後回到原本', async () => {

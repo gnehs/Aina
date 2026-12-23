@@ -76,6 +76,16 @@ export type DocState = {
   readonly stranded: { readonly why: Stranded; readonly text: string } | null
   /** Bumps when the server's content arrives, so a fresh editor can be built from it. */
   readonly loaded: number
+  /** The version of the doc that is known here, or -1 before it was read. */
+  readonly basis: number
+}
+
+/** What the server has, block by block in order, by the version each was last written in. */
+export type Versions = {
+  readonly basis: number
+  readonly blocks: readonly { readonly id: string; readonly rev: number }[]
+  /** The versions that were saved from this session. */
+  readonly own: ReadonlySet<number>
 }
 
 /** What a session needs from around it, so its timing can be tested without a network or a clock. */
@@ -126,7 +136,15 @@ export class DocSession {
   private readonly who = new Map<string, string>()
   /** Every picture the server has held for this doc while it was open here. */
   private readonly held = new Set<string>()
-  private state: DocState = { phase: 'loading', save: { kind: 'idle' }, clashes: [], stranded: null, loaded: 0 }
+  private readonly own = new Set<number>()
+  private state: DocState = {
+    phase: 'loading',
+    save: { kind: 'idle' },
+    clashes: [],
+    stranded: null,
+    loaded: 0,
+    basis: nothingYet.basis,
+  }
   private readonly listeners = new Set<() => void>()
 
   constructor(private readonly link: Link) {}
@@ -145,6 +163,7 @@ export class DocSession {
   private know(synced: Synced) {
     const before = this.synced.clashes
     this.synced = synced
+    if (synced.basis !== this.state.basis) this.set({ basis: synced.basis })
     if (synced.clashes === before) return
     const had = new Set(before.map((c) => c.id))
     this.set({ clashes: synced.clashes.map((c) => ({ ...c, who: this.who.get(c.id) ?? null })) })
@@ -155,6 +174,11 @@ export class DocSession {
   /** The blocks to build an editor from. */
   document(): Block[] {
     return this.surface.read()
+  }
+
+  versions(): Versions {
+    const { basis, order, server } = this.synced
+    return { basis, blocks: order.map((id) => ({ id, rev: server.get(id)?.rev ?? 0 })), own: this.own }
   }
 
   attach(surface: Surface) {
@@ -223,7 +247,7 @@ export class DocSession {
               return b ? [[id, known(remote.revs[i] ?? 0, b)] as const] : []
             }),
           )
-          this.synced = { ...nothingYet, basis: remote.basis, server, order: [...remote.ids] }
+          this.know({ ...nothingYet, basis: remote.basis, server, order: [...remote.ids] })
           this.surface.write(remote.ids.flatMap((id) => remote.blocks.get(id) ?? []))
         } else this.take(remote)
         const kept = this.state.stranded
@@ -314,6 +338,7 @@ export class DocSession {
       this.set({ save: { kind: 'saving' } })
       this.synced = sending(this.synced, save)
       const rev = await write(this.synced.basis, save)
+      if (rev !== null) this.own.add(rev)
       this.retries = 0
       const next = rev === null ? this.synced : saved(this.synced, save, rev)
       if (next !== this.synced) this.know(next)
@@ -376,7 +401,7 @@ export class DocSession {
   discard() {
     this.synced = nothingYet
     this.surface = new Detached([])
-    this.set({ phase: 'loading', save: { kind: 'idle' }, clashes: [], stranded: null })
+    this.set({ phase: 'loading', save: { kind: 'idle' }, clashes: [], stranded: null, basis: nothingYet.basis })
     void this.load()
   }
 
