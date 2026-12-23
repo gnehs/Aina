@@ -3,6 +3,7 @@
 // so on Bun's single thread no other request can interleave inside it. That is what makes
 // "one writer per project" true without a lock.
 import { constants, Database } from 'bun:sqlite'
+import { closeSync, existsSync, openSync } from 'node:fs'
 
 export type Param = string | number | null | Uint8Array
 
@@ -32,6 +33,15 @@ export interface Db {
 }
 
 /**
+ * A database holds everything of a project or of the whole server, so only its owner reads it, whatever
+ * UMASK says. SQLite would make it 0644, and gives -wal and -shm what the file itself has. One that is
+ * already there stays as it is.
+ */
+function makeOwn(path: string): void {
+  if (!existsSync(path)) closeSync(openSync(path, 'a', 0o600))
+}
+
+/**
  * readwrite: a live database in WAL mode.
  * scratch: a file only this connection touches (a restore point being prepared). Rollback journal,
  * so closing it leaves no -wal or -shm behind and the file alone is the database.
@@ -43,6 +53,7 @@ export function openDb(
   mode: 'readwrite' | 'scratch' | 'readonly' = 'readwrite',
   layout?: { pageSize: number; incrementalVacuum: boolean },
 ): Db {
+  if (mode !== 'readonly') makeOwn(path)
   const db = mode === 'readonly' ? new Database(path, { readonly: true }) : new Database(path, { create: true })
   if (layout && (db.query('SELECT count(*) AS n FROM sqlite_schema').get() as { n: number }).n === 0) {
     db.run(`PRAGMA page_size = ${layout.pageSize}`)
@@ -95,7 +106,13 @@ export function openDb(
       return db.inTransaction
     },
     vacuumInto(target) {
-      db.query('VACUUM INTO ?').run(target)
+      // It takes no file that is already there, not even an empty one. Nothing else runs in between.
+      const before = process.umask(0o077)
+      try {
+        db.query('VACUUM INTO ?').run(target)
+      } finally {
+        process.umask(before)
+      }
     },
     checkpoint() {
       const r = db.query('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number; log: number; checkpointed: number }

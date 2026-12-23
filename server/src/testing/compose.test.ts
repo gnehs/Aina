@@ -6,7 +6,8 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { filledIn, repoRoot, type Service, serviceOf } from './compose'
+import { firstUser, lastUser, probeA, probeB } from '../terminal/users'
+import { composeText, filledIn, readmeLines, readmeRuns, repoRoot, type Service, serviceOf, volumesOf } from './compose'
 import { rightsOf } from './docker'
 
 const [aina, browser] = [serviceOf('aina'), serviceOf('browser')]
@@ -85,20 +86,64 @@ test('the list of system calls is a list of what is allowed, with only the four 
   }
 })
 
-test('both programs are told where Aina is, in the same words as aina itself', () => {
-  for (const name of ['browser', 'terminal']) {
-    const { environment } = serviceOf(name)
-    expect(environment?.AINA_ORIGIN).toBe(aina.environment?.AINA_ORIGIN)
-    expect(filledIn(environment?.AINA_ORIGIN ?? '', { AINA_PORT: '8080' })).toBe('http://localhost:8080')
+const all = ['aina', 'browser', 'terminal']
+
+test('where Aina is stands in one place, and whoever changes it there tells all three', () => {
+  const text = composeText()
+  // Also as a comment: someone would take the # away, and only one of the three would hear of it.
+  const places = text.match(/^[ #]*AINA_ORIGIN: .*$/gm) ?? []
+  expect(places).toHaveLength(1)
+  for (const name of all) {
+    const of = (file: string, env = {}) => filledIn(serviceOf(name, file).environment?.AINA_ORIGIN ?? '', env)
+    expect(of(text)).toBe('http://localhost:3000')
+    expect(of(text, { AINA_PORT: '8080' })).toBe('http://localhost:8080')
+    expect(of(text, { AINA_ORIGIN: 'https://aina.example.com' })).toBe('https://aina.example.com')
+    expect(of(text.replace(places[0] ?? '', '  AINA_ORIGIN: "https://edited.example.com"'))).toBe(
+      'https://edited.example.com',
+    )
   }
 })
 
+test('PUID and PGID are set once, for aina, the browser and both sockets', () => {
+  // Each mention asks .env, so none can be another number than the rest.
+  const mentions = composeText().match(/(?<=\$\{)P[UG]ID[^}]*(?=\})/g) ?? []
+  expect(new Set(mentions)).toEqual(new Set(['PUID:-1000', 'PGID:-1000']))
+  const env = { PUID: '99', PGID: '100', UMASK: '002' }
+  const told = Object.entries(aina.environment ?? {}).map(([k, v]) => [k, filledIn(v, env)])
+  expect(Object.fromEntries(told)).toMatchObject(env)
+  expect(filledIn(browser.user ?? '', env)).toBe('99:100')
+  // The terminal reads it from the folders it is given: it has to be root, and is nobody's number.
+  expect(serviceOf('terminal').user).toBeUndefined()
+  // An owner here would be asked about by compose each time it changes. aina gives them away when it starts.
+  for (const name of ['browser-socket', 'terminal-socket']) {
+    expect(volumesOf()[name]).toEqual({
+      driver: 'local',
+      driver_opts: { type: 'tmpfs', device: 'tmpfs', o: 'mode=0700' },
+    })
+  }
+  for (const name of ['browser', 'terminal']) {
+    expect(serviceOf(name).depends_on).toEqual({ aina: { condition: 'service_healthy' } })
+  }
+})
+
+test('no project’s number can be aina’s: the start script refuses all of them', () => {
+  const script = readFileSync(join(repoRoot, 'docker-entrypoint.sh'), 'utf8')
+  const [, from, to] = script.match(/-ge (\d+) \] && \[ "\$2" -le (\d+) \]/) ?? []
+  expect(Number(from)).toBeLessThanOrEqual(Math.min(probeA, probeB, firstUser))
+  expect(Number(to)).toBeGreaterThanOrEqual(lastUser)
+  // Those are the numbers the README tells people not to use.
+  expect(readFileSync(join(repoRoot, 'README.md'), 'utf8')).toContain(`${from} 到 ${to}`)
+})
+
 test('the README gives those who start aina without compose the same rights', () => {
-  const ways = readFileSync(join(repoRoot, 'README.md'), 'utf8')
-    .replaceAll('\\\n', ' ')
-    .split('\n')
-    .filter((line) => line.includes('--cap-drop'))
-  expect(ways.length).toBeGreaterThan(0)
+  const runs = readmeRuns()
+  // What goes into Unraid's own field.
+  const fields = readmeLines().filter((line) => line.startsWith('--'))
+  expect([runs.length, fields.length]).toEqual([2, 2])
   const words = rightsOf(aina).join(' ')
-  for (const line of ways) expect(line.replace(/\s+/g, ' ')).toContain(words)
+  for (const line of [...runs, ...fields]) expect(line).toContain(words)
+  // With Chromium in it, it needs what the browser's container has for it as well.
+  const seccomp = /--init --shm-size 1g --security-opt seccomp=(\S+)\/browser-seccomp\.json/
+  expect(runs.find((line) => line.endsWith(' aina-single'))).toMatch(seccomp)
+  expect(fields.find((line) => line.includes('seccomp='))?.match(seccomp)?.[1]).toStartWith('/')
 })

@@ -53,7 +53,7 @@ import { createSnapshots, recoverPoints } from './snapshots/engine'
 import { createPointSchedule } from './snapshots/schedule'
 import type { AddressUse } from './store/addresses'
 import { type AinaDb, createAinaDb } from './store/aina-db'
-import { dataPaths, pathsOfExisting } from './store/paths'
+import { dataPaths, folderMode, pathsOfExisting } from './store/paths'
 import { createProjectStores } from './store/project-store'
 import { createServerSecrets } from './store/server-secrets'
 import { openDb } from './store/sqlite'
@@ -202,7 +202,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   /** One for everybody without an account, whichever kind of link they came with. */
   const guestBudget = site.guestBudget ?? createGuestBudget()
   const everywhere = dataPaths(dataDir)
-  mkdirSync(everywhere.root, { recursive: true })
+  mkdirSync(everywhere.root, { recursive: true, mode: folderMode })
   // Before anything is opened or migrated: with a wrong key the server does not start and touches nothing.
   const vault = createVault(loadMasterKey(everywhere.masterKey, site.masterKey ?? {}))
   const ainaFile = openDb(everywhere.ainaDb)

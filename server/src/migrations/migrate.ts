@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { sha256Text } from '../store/files'
+import { folderMode } from '../store/paths'
 import type { Db } from '../store/sqlite'
 
 /**
@@ -120,13 +121,13 @@ const keepCopies = 3
  */
 export function preMigrationCopier(root: string, label: string, now: () => Date = () => new Date()) {
   return (db: Db, applied: readonly Applied[]): string => {
-    mkdirSync(root, { recursive: true })
+    mkdirSync(root, { recursive: true, mode: folderMode })
     const stamp = now()
       .toISOString()
       .replace(/[-:]/g, '')
       .replace(/\.\d+Z$/, 'Z')
     const dir = join(root, `${stamp}-${label}`)
-    mkdirSync(dir, { recursive: true })
+    mkdirSync(dir, { recursive: true, mode: folderMode })
     const file = join(dir, `${label}.db`)
     db.vacuumInto(file)
     writeFileSync(join(dir, 'migrations.json'), `${JSON.stringify(applied, null, 2)}\n`)
