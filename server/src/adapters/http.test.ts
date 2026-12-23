@@ -73,8 +73,8 @@ test('every route that can change state refuses a browser from another site, or 
   expect(writes).toContain('/auth/reset/:token')
   expect(writes).toContain('/auth/login/:token')
   expect(writes).toContain('/auth/sso/start')
-  // An agent without a token yet is no browser and names no site. It reads and sets no cookie there.
-  const forAgents = ['/api/connect', '/api/connect/token']
+  // An agent or a tool without a token yet is no browser and names no site. No cookie is read or set there.
+  const forAgents = ['/api/connect', '/api/connect/token', '/oauth/register', '/mcp']
   expect(writes).toEqual(expect.arrayContaining(forAgents))
   expect(writes).toContain(webhook)
   for (const path of writes.filter((path) => path !== webhook)) {
