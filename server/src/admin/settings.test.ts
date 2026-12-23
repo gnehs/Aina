@@ -111,7 +111,7 @@ describe('who may', () => {
       ['小安', 'Client secret', '更換了'],
       ['小安', 'Client secret', '更換了'],
       ['小安', '單一檔案', '從「100 MB」改回環境變數或預設'],
-      ['小安', '單一檔案', '從「2048 MB」改成「100 MB」'],
+      ['小安', '單一檔案', '從「2 GB」改成「100 MB」'],
     ])
     const everything = JSON.stringify(value) + JSON.stringify(w.aina.aina.settings.changes(100))
     expect(everything).not.toContain('test-only-secret')
@@ -188,7 +188,7 @@ describe('which value counts', () => {
     before.close()
     const w = world(dir)
     const { row, update, listed, recorded } = await admin(w)
-    expect(await row('files.max_mb')).toMatchObject({ value: '2048', from: 'stored', otherwise: '2048 MB' })
+    expect(await row('files.max_mb')).toMatchObject({ value: '2048', from: 'stored', otherwise: '2 GB' })
     const wrong = async () => (await listed()).problems.length
     expect(await wrong()).toBe(4)
     expect((await update({ 'files.max_mb': null })).value.saved).toBe(true)

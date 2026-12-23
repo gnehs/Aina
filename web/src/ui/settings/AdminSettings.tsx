@@ -1,19 +1,37 @@
-import { Button } from '@aina/ui'
-import { Check, Copy } from 'lucide-react'
-import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
+import {
+  AinaIcon,
+  Badge,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogClose,
+  Field,
+  Form,
+  Inline,
+  Input,
+  List,
+  ListItem,
+  MenuItem,
+  MenuSeparator,
+} from '@aina/ui'
+import '../../styles/sharing.css'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { copyText } from '../clipboard'
 import { absoluteTime, relativeTime } from '../format'
 import { faceOf, PersonAvatar, Waiting } from '../parts'
+import { CopyField } from '../share/parts'
+import { MoreMenu, Section } from './parts'
 
 type Listing = Output<'admin.list_users'>
 type User = Listing['users'][number]
-type Issued = { readonly label: string; readonly url: string; readonly expiresAt: string; readonly hint?: string }
+/** A link that is shown this once. */
+type Issued = { readonly url: string; readonly expiresAt: string }
 
+const t = text.admin
 const urlOf = (path: string) => new URL(path, location.origin).href
 
 /** Invites and accounts. Never any project content. */
@@ -29,72 +47,170 @@ export function PeopleSettings() {
   useEffect(() => {
     void reload()
   }, [reload])
+  const run = async (work: () => Promise<string>) => {
+    try {
+      notify(await work(), { type: 'success' })
+      await reload()
+    } catch (error) {
+      reportFailure(error)
+    }
+  }
 
+  if (!listing) return <Waiting />
+  const { invites, resetLinks } = listing
   return (
     <>
-      <InviteSection listing={listing} reload={reload} />
-      <UsersSection listing={listing} reload={reload} />
-      <ResetLinksSection listing={listing} reload={reload} />
+      <Section lead={t.usersLead} label={t.usersTitle} action={<Invite reload={reload} />}>
+        <Users users={listing.users} reload={reload} />
+      </Section>
+      {invites.length ? (
+        <Section title={t.pendingTitle}>
+          <List label={t.pendingTitle}>
+            {invites.map((i) => (
+              <ListItem
+                key={i.id}
+                icon={<AinaIcon name="link-round" />}
+                title={
+                  <>
+                    {t.pendingFor(i.username)} {i.isAdmin ? <Badge tone="accent">{t.isAdmin}</Badge> : null}{' '}
+                    {i.expired ? <Badge>{t.expired}</Badge> : null}
+                  </>
+                }
+                meta={t.pendingMeta(i.createdBy, absoluteTime(i.expiresAt))}
+                actions={
+                  <Revoke
+                    of={t.pendingFor(i.username)}
+                    onRevoke={() =>
+                      void run(async () => {
+                        await api.call('admin.revoke_invite', { inviteId: i.id })
+                        return t.revoked
+                      })
+                    }
+                  />
+                }
+              />
+            ))}
+          </List>
+        </Section>
+      ) : null}
+      {resetLinks.length ? (
+        <Section title={t.resetsTitle}>
+          <List label={t.resetsTitle}>
+            {resetLinks.map((l) => (
+              <ListItem
+                key={l.id}
+                icon={<AinaIcon name="key-minimalistic" />}
+                title={t.resetsFor(l.displayName)}
+                meta={t.resetsMeta(l.createdBy, absoluteTime(l.expiresAt))}
+                actions={
+                  <Revoke
+                    of={t.resetsFor(l.displayName)}
+                    onRevoke={() =>
+                      void run(async () => {
+                        await api.call('admin.revoke_reset_link', { linkId: l.id })
+                        return t.resetRevoked
+                      })
+                    }
+                  />
+                }
+              />
+            ))}
+          </List>
+        </Section>
+      ) : null}
     </>
   )
 }
 
-/** A read-only value with a copy button. */
-export function CopyField({ label, value, copyLabel }: { label: string; value: string; copyLabel: string }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const id = useId()
-  const copy = async () => {
-    setState((await copyText(value)) === 'copied' ? 'copied' : 'failed')
-    setTimeout(() => setState('idle'), 2000)
-  }
+function Revoke({ of, onRevoke }: { of: string; onRevoke: () => void }) {
   return (
-    <div className="aina-field">
-      <label className="aina-label" htmlFor={id}>
-        {label}
-      </label>
-      <div className="link-row">
-        <input className="aina-input" id={id} value={value} readOnly onFocus={(e) => e.currentTarget.select()} />
-        <Button onClick={() => void copy()}>
-          {state === 'copied' ? (
-            <Check size={15} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
-          )}
-          {state === 'copied' ? text.admin.copied : state === 'failed' ? text.agents.copyFailed : copyLabel}
-        </Button>
-      </div>
+    <Button variant="ghost" danger aria-label={t.revokeOf(of)} onClick={onRevoke}>
+      {t.revoke}
+    </Button>
+  )
+}
+
+/** The link, ready to be sent. It is nowhere else once this is closed. */
+function IssuedLink({ label, issued, children }: { label: string; issued: Issued; children?: ReactNode }) {
+  return (
+    <div className="issued-link">
+      <CopyField label={label} value={issued.url} copyLabel={t.copy} />
+      <p>{t.linkExpires(absoluteTime(issued.expiresAt))}</p>
+      {children}
+      <Inline end>
+        <DialogClose variant="primary">{t.done}</DialogClose>
+      </Inline>
     </div>
   )
 }
 
-function IssuedLink({ issued }: { issued: Issued }) {
-  return (
-    <div className="link-result" role="status">
-      <CopyField label={issued.label} value={issued.url} copyLabel={text.admin.copy} />
-      {issued.hint ? <p>{issued.hint}</p> : null}
-      <p>{text.admin.linkExpires(absoluteTime(issued.expiresAt))}</p>
-    </div>
-  )
-}
-
-function InviteSection({ listing, reload }: { listing: Listing | null; reload: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false)
+function Invite({ reload }: { reload: () => Promise<void> }) {
+  const [open, setOpen] = useState(false)
   const [issued, setIssued] = useState<Issued | null>(null)
-  const id = useId()
-
-  const create = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const formEl = e.currentTarget
-    const form = new FormData(formEl)
+  const create = async (form: FormData) => {
     const username = String(form.get('username') ?? '').trim()
-    setBusy(true)
     try {
       const r = await api.call('admin.create_invite', {
         username: username || null,
         isAdmin: form.get('isAdmin') === 'on',
       })
-      setIssued({ label: text.admin.inviteReady, url: urlOf(r.path), expiresAt: r.expiresAt })
-      formEl.reset()
+      setIssued({ url: urlOf(r.path), expiresAt: r.expiresAt })
+      await reload()
+    } catch (error) {
+      reportFailure(error)
+    }
+  }
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>{t.invite}</Button>
+      <Dialog
+        title={issued ? t.inviteReadyTitle : t.inviteTitle}
+        description={issued ? null : t.inviteLead}
+        open={open}
+        onOpenChange={setOpen}
+        onClosed={() => setIssued(null)}
+      >
+        {issued ? (
+          <IssuedLink label={t.inviteReady} issued={issued} />
+        ) : (
+          <Form onSubmit={create}>
+            <Field label={t.inviteUsername} hint={t.inviteUsernameHint}>
+              <Input
+                name="username"
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}"
+              />
+            </Field>
+            <Checkbox name="isAdmin" hint={t.inviteAdminHint}>
+              {t.inviteAdmin}
+            </Checkbox>
+            <Inline end>
+              <DialogClose>{text.agents.cancel}</DialogClose>
+              <Button type="submit" variant="primary">
+                {t.createInvite}
+              </Button>
+            </Inline>
+          </Form>
+        )}
+      </Dialog>
+    </>
+  )
+}
+
+function Users({ users, reload }: { users: readonly User[]; reload: () => Promise<void> }) {
+  const me = useWorkspace((s) => s.me)
+  const [busy, setBusy] = useState(false)
+  const [reset, setReset] = useState<(Issued & { readonly name: string }) | null>(null)
+  const [resetOpen, setResetOpen] = useState(false)
+
+  const run = async (work: () => Promise<string | null>) => {
+    setBusy(true)
+    try {
+      const done = await work()
+      if (done) notify(done, { type: 'success' })
       await reload()
     } catch (error) {
       reportFailure(error)
@@ -103,224 +219,89 @@ function InviteSection({ listing, reload }: { listing: Listing | null; reload: (
     }
   }
 
-  const revoke = async (inviteId: Listing['invites'][number]['id']) => {
-    try {
-      await api.call('admin.revoke_invite', { inviteId })
-      notify(text.admin.revoked, { type: 'success' })
-      await reload()
-    } catch (error) {
-      reportFailure(error)
-    }
-  }
-
-  return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.admin.inviteTitle}</h2>
-      <p className="lead">{text.admin.inviteLead}</p>
-      <form className="account-form" onSubmit={(e) => void create(e)}>
-        <div className="aina-field">
-          <label className="aina-label" htmlFor={`${id}-username`}>
-            {text.admin.inviteUsername}
-          </label>
-          <input
-            className="aina-input"
-            id={`${id}-username`}
-            name="username"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}"
-            aria-describedby={`${id}-username-hint`}
-          />
-          <small className="aina-hint" id={`${id}-username-hint`}>
-            {text.admin.inviteUsernameHint}
-          </small>
-        </div>
-        <label className="check-row">
-          <input type="checkbox" name="isAdmin" />
-          <span>{text.admin.inviteAdmin}</span>
-        </label>
-        <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={busy}>
-            {text.admin.createInvite}
-          </Button>
-        </div>
-      </form>
-      {issued ? <IssuedLink issued={issued} /> : null}
-      <h3 className="aina-label">{text.admin.pendingTitle}</h3>
-      {listing === null ? (
-        <Waiting />
-      ) : listing.invites.length === 0 ? (
-        <p className="muted">{text.admin.pendingEmpty}</p>
-      ) : (
-        <ul className="item-list" aria-label={text.admin.pendingTitle}>
-          {listing.invites.map((i) => (
-            <li key={i.id} className="item">
-              <span className="item-main">
-                <span className="item-title">
-                  {text.admin.pendingFor(i.username)}
-                  {i.isAdmin ? <span className="badge">{text.admin.isAdmin}</span> : null}
-                  {i.expired ? <span className="badge muted">{text.admin.expired}</span> : null}
-                </span>
-                <span className="item-meta">{text.admin.pendingMeta(i.createdBy, absoluteTime(i.expiresAt))}</span>
-              </span>
-              <span className="item-actions">
-                <Button small onClick={() => void revoke(i.id)}>
-                  {text.admin.revoke}
-                </Button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  )
-}
-
-function UsersSection({ listing, reload }: { listing: Listing | null; reload: () => Promise<void> }) {
-  const me = useWorkspace((s) => s.me)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [issued, setIssued] = useState<Issued | null>(null)
-  const id = useId()
-
-  const run = async (user: User, work: () => Promise<string | null>) => {
-    setBusy(user.id)
-    try {
-      const done = await work()
-      if (done) notify(done, { type: 'success' })
-      await reload()
-    } catch (error) {
-      reportFailure(error)
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  const reset = (u: User) =>
-    run(u, async () => {
+  const issueReset = (u: User) =>
+    run(async () => {
       const r = await api.call('admin.create_reset_link', { userId: u.id })
-      setIssued({
-        label: text.admin.resetReady(u.displayName),
-        url: urlOf(r.path),
-        expiresAt: r.expiresAt,
-        hint: text.admin.resetHint,
-      })
+      setReset({ name: u.displayName, url: urlOf(r.path), expiresAt: r.expiresAt })
+      setResetOpen(true)
       return null
     })
   const toggleAdmin = (u: User) =>
-    run(u, async () => {
+    run(async () => {
       await api.call('admin.set_admin', { userId: u.id, isAdmin: !u.isAdmin })
-      return text.admin.adminDone(u.displayName, !u.isAdmin)
+      return t.adminDone(u.displayName, !u.isAdmin)
     })
   const toggleDisabled = (u: User) =>
-    run(u, async () => {
+    run(async () => {
       await api.call('admin.set_disabled', { userId: u.id, disabled: !u.disabled })
-      return u.disabled ? text.admin.enabledDone(u.displayName) : text.admin.disabledDone(u.displayName)
+      return u.disabled ? t.enabledDone(u.displayName) : t.disabledDone(u.displayName)
     })
-
   /** The identity service turned this account off and could turn it on again; from now on only an admin can. */
   const keepDisabled = (u: User) =>
-    run(u, async () => {
+    run(async () => {
       await api.call('admin.set_disabled', { userId: u.id, disabled: true })
-      return text.admin.keptDisabled(u.displayName)
+      return t.keptDisabled(u.displayName)
     })
 
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.admin.usersTitle}</h2>
-      <p className="lead">{text.admin.usersLead}</p>
-      {issued ? <IssuedLink issued={issued} /> : null}
-      {listing === null ? (
-        <Waiting />
-      ) : (
-        <ul className="item-list" aria-label={text.admin.usersTitle}>
-          {listing.users.map((u) => {
-            const self = u.username === me?.username
-            return (
-              <li key={u.id} className="item">
-                <PersonAvatar person={faceOf(u)} size={32} beside />
-                <span className="item-main">
-                  <span className="item-title">
-                    {u.displayName}
-                    {self ? <span className="badge muted">{text.admin.you}</span> : null}
-                    {u.isAdmin ? <span className="badge">{text.admin.isAdmin}</span> : null}
-                    {u.disabled ? (
-                      <span className="badge danger">
-                        {u.disabledBy === 'idp' ? text.admin.disabledByIdp : text.admin.disabled}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="item-meta">
-                    {u.username} · {text.admin.methods(u.hasPassword, u.passkeys, u.sso)} ·{' '}
-                    {text.admin.lastSeen(u.lastSeenAt ? relativeTime(u.lastSeenAt) : null)}
-                  </span>
-                </span>
-                <span className="item-actions">
+    <>
+      <List label={t.usersTitle}>
+        {users.map((u) => {
+          const self = u.username === me?.username
+          return (
+            <ListItem
+              key={u.id}
+              icon={<PersonAvatar person={faceOf(u)} size={32} beside />}
+              title={
+                <>
+                  {u.displayName} {self ? <Badge>{t.you}</Badge> : null}{' '}
+                  {u.isAdmin ? <Badge tone="accent">{t.isAdmin}</Badge> : null}{' '}
+                  {u.disabled ? (
+                    <Badge tone="danger">{u.disabledBy === 'idp' ? t.disabledByIdp : t.disabled}</Badge>
+                  ) : null}
+                </>
+              }
+              meta={`${u.username} · ${t.methods(u.hasPassword, u.passkeys, u.sso)} · ${t.lastSeen(u.lastSeenAt ? relativeTime(u.lastSeenAt) : null)}`}
+              actions={
+                <MoreMenu label={text.settings.more(u.displayName)}>
                   {u.disabled ? null : (
-                    <Button small disabled={busy !== null} onClick={() => void reset(u)}>
-                      {text.admin.resetLink}
-                    </Button>
+                    <MenuItem disabled={busy} onSelect={() => void issueReset(u)}>
+                      <AinaIcon name="key-minimalistic" />
+                      {t.resetLink}
+                    </MenuItem>
                   )}
-                  <Button small disabled={busy !== null} onClick={() => void toggleAdmin(u)}>
-                    {u.isAdmin ? text.admin.removeAdmin : text.admin.makeAdmin}
-                  </Button>
+                  <MenuItem disabled={busy} onSelect={() => void toggleAdmin(u)}>
+                    <AinaIcon name="shield-check" />
+                    {u.isAdmin ? t.removeAdmin : t.makeAdmin}
+                  </MenuItem>
                   {u.disabledBy === 'idp' ? (
-                    <Button small disabled={busy !== null} onClick={() => void keepDisabled(u)}>
-                      {text.admin.keepDisabled}
-                    </Button>
+                    <MenuItem disabled={busy} onSelect={() => void keepDisabled(u)}>
+                      <AinaIcon name="lock-keyhole" />
+                      {t.keepDisabled}
+                    </MenuItem>
                   ) : null}
                   {self ? null : (
-                    <Button small danger={!u.disabled} disabled={busy !== null} onClick={() => void toggleDisabled(u)}>
-                      {u.disabled ? text.admin.enable : text.admin.disable}
-                    </Button>
+                    <>
+                      <MenuSeparator />
+                      <MenuItem danger={!u.disabled} disabled={busy} onSelect={() => void toggleDisabled(u)}>
+                        <AinaIcon name={u.disabled ? 'check' : 'forbidden-circle'} />
+                        {u.disabled ? t.enable : t.disable}
+                      </MenuItem>
+                    </>
                   )}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </section>
-  )
-}
-
-/** Reset links nobody has used yet. Any admin can revoke one; the account's record notes it. */
-function ResetLinksSection({ listing, reload }: { listing: Listing | null; reload: () => Promise<void> }) {
-  const id = useId()
-  const revoke = async (linkId: Listing['resetLinks'][number]['id']) => {
-    try {
-      await api.call('admin.revoke_reset_link', { linkId })
-      notify(text.admin.resetRevoked, { type: 'success' })
-      await reload()
-    } catch (error) {
-      reportFailure(error)
-    }
-  }
-  return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.admin.resetsTitle}</h2>
-      {listing === null ? (
-        <Waiting />
-      ) : listing.resetLinks.length === 0 ? (
-        <p className="muted">{text.admin.resetsEmpty}</p>
-      ) : (
-        <ul className="item-list" aria-label={text.admin.resetsTitle}>
-          {listing.resetLinks.map((l) => (
-            <li key={l.id} className="item">
-              <span className="item-main">
-                <span className="item-title">{text.admin.resetsFor(l.displayName)}</span>
-                <span className="item-meta">{text.admin.resetsMeta(l.createdBy, absoluteTime(l.expiresAt))}</span>
-              </span>
-              <span className="item-actions">
-                <Button small onClick={() => void revoke(l.id)}>
-                  {text.admin.revoke}
-                </Button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+                </MoreMenu>
+              }
+            />
+          )
+        })}
+      </List>
+      <Dialog title={reset ? t.resetReady(reset.name) : ''} open={resetOpen} onOpenChange={setResetOpen}>
+        {reset ? (
+          <IssuedLink label={t.resetLinkLabel} issued={reset}>
+            <p>{t.resetHint}</p>
+          </IssuedLink>
+        ) : null}
+      </Dialog>
+    </>
   )
 }

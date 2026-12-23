@@ -1,9 +1,12 @@
-import { Button } from '@aina/ui'
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Button, ConfirmDialog, Notice, Select, Textarea, Input as TextInput } from '@aina/ui'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
+import { Fold, SettingRow, SwitchRow } from '../parts'
+import { Section } from './parts'
+import { TimeZonePicker } from './TimeZonePicker'
 
 export type Listing = Output<'admin.server_settings'>
 export type Setting = Listing['settings'][number]
@@ -69,6 +72,8 @@ export function useSaving(onSaved: (now: Listing) => void) {
     asked,
     attempt,
     save,
+    /** What this page can tell by itself that the server would not take. */
+    refuse: (wrong: Readonly<Record<string, string>>) => setErrors(wrong),
     clear: (id: string) => setErrors(({ [id]: _, ...rest }) => rest),
     /** The same change again, now that the person has read what it does. */
     agree: () => (asked ? save({ ...asked.update, accept: asked.warnings.map((w) => w.id) }) : Promise.resolve(false)),
@@ -93,42 +98,49 @@ export function useFirstWrong(errors: Readonly<Record<string, string>>) {
 /** What is wrong with the settings as a whole: a stored value nobody can use, or one that cannot be read. */
 export function Problems({ listing }: { listing: Listing }) {
   return listing.problems.map((p) => (
-    <p key={p} className="notice-box warn">
+    <Notice key={p} tone="warning">
       {p}
-    </p>
+    </Notice>
   ))
 }
 
 /** What saving would do, before it is done. */
 export function Confirm({ saving, onSaved }: { saving: Saving; onSaved: () => void }) {
-  const id = useId()
-  const box = useRef<HTMLElement>(null)
   const { asked } = saving
+  // What stays on screen while the dialog fades out.
+  const [last, setLast] = useState<Warnings>([])
   useEffect(() => {
-    if (asked) box.current?.focus()
+    if (asked) setLast(asked.warnings)
   }, [asked])
-  if (!asked) return null
   return (
-    <section className="notice-box warn setting-confirm" ref={box} tabIndex={-1} aria-labelledby={id}>
-      <strong id={id}>{t.confirmTitle}</strong>
-      <ul>
-        {asked.warnings.map((w) => (
-          <li key={w.id}>{w.text}</li>
-        ))}
-      </ul>
-      <div className="form-actions">
-        <Button
-          danger
-          disabled={saving.busy}
-          onClick={() => void saving.agree().then((ok) => (ok ? onSaved() : undefined))}
-        >
-          {t.confirm}
-        </Button>
-        <Button disabled={saving.busy} onClick={saving.disagree}>
-          {t.confirmCancel}
-        </Button>
-      </div>
-    </section>
+    <ConfirmDialog
+      open={asked !== null}
+      onOpenChange={(open) => (open ? undefined : saving.disagree())}
+      title={t.confirmTitle}
+      description={(asked?.warnings ?? last).map((w) => (
+        <span key={w.id} className="setting-warning">
+          {w.text}
+        </span>
+      ))}
+      confirm={t.confirm}
+      danger
+      onConfirm={() => void saving.agree().then((ok) => (ok ? onSaved() : undefined))}
+    />
+  )
+}
+
+/** What was changed and not saved, at the lower edge for as long as there is something. */
+export function SaveBar({ save, busy, onDrop }: { save: string; busy: boolean; onDrop: () => void }) {
+  return (
+    <div className="settings-save">
+      <p role="status">{t.unsaved}</p>
+      <Button disabled={busy} onClick={onDrop}>
+        {t.drop}
+      </Button>
+      <Button type="submit" variant="primary" busy={busy}>
+        {save}
+      </Button>
+    </div>
   )
 }
 
@@ -139,141 +151,198 @@ type FieldProps = {
   readonly saving: Saving
   /** Back to what it is without this page. */
   readonly onReset: () => void
+  /** A switch counts at once. Without this it waits with the rest of its form. */
+  readonly onSwitch?: (value: string) => void
   readonly onBlur?: (value: string) => void
-  /** Shown below the field. */
+  /** Shown below the setting. */
   readonly children?: ReactNode
 }
 
 const plain = { autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } as const
-const zones = Intl.supportedValuesOf('timeZone')
 
 /** One setting: its name, where its value comes from, and the control its kind asks for. */
-export function SettingField({ item, value, onChange, saving, onReset, onBlur, children }: FieldProps) {
-  const id = useId()
+export function SettingField({ item, value, onChange, saving, onReset, onSwitch, onBlur, children }: FieldProps) {
   const error = saving.errors[item.id]
-  const hint = [
-    item.help,
-    item.min !== null && item.max !== null ? `${t.range(item.min, item.max)}${item.unit ? ` ${item.unit}` : ''}` : null,
-    item.kind === 'number' && item.from !== 'default' ? t.standard(item.standard) : null,
-    item.kind === 'origins' ? t.onePerLine : null,
-    item.applies,
-  ].filter(Boolean)
-  const shared = {
-    id,
-    name: item.id,
-    'aria-describedby': `${id}-hint${error ? ` ${id}-error` : ''}`,
-    'aria-invalid': error ? (true as const) : undefined,
-  }
+  const says = [item.help, item.kind === 'origins' ? t.onePerLine : null, item.applies]
+    .flatMap((said) => (said ? `${said}。` : []))
+    .join('')
+  const hint =
+    says || item.from !== 'default' ? (
+      <>
+        {says}
+        <Source item={item} disabled={saving.busy} onReset={onReset} />
+      </>
+    ) : null
   const change = (next: string | null) => {
     if (error) saving.clear(item.id)
     onChange(next)
   }
-  const isSwitch = item.kind === 'switch'
-  const label = isSwitch ? (
-    <label className="check-row">
-      <input
-        type="checkbox"
-        {...shared}
-        checked={value === 'on'}
-        onChange={(e) => change(e.currentTarget.checked ? 'on' : 'off')}
-      />
-      <span>{item.label}</span>
-    </label>
-  ) : (
-    <label className="aina-label" htmlFor={id}>
-      {item.label}
-    </label>
-  )
+  if (item.kind === 'switch')
+    return (
+      <>
+        <SwitchRow
+          title={item.label}
+          hint={hint}
+          checked={value === 'on'}
+          disabled={saving.busy}
+          onChange={(on) => (onSwitch ?? change)(on ? 'on' : 'off')}
+        />
+        {children}
+      </>
+    )
   return (
-    <div className="aina-field">
-      <div className="setting-head">
-        {label}
-        <Source item={item} disabled={saving.busy} onReset={onReset} />
-      </div>
-      {isSwitch ? null : item.kind === 'secret' ? (
-        <SecretControl item={item} value={value} onChange={change} shared={shared} />
-      ) : item.kind === 'choice' ? (
-        <select
-          className="aina-input aina-select"
-          {...shared}
-          value={value}
-          onChange={(e) => change(e.currentTarget.value)}
-        >
+    <>
+      <SettingRow title={item.label} hint={hint}>
+        {(tied) => {
+          const shared: Shared = {
+            ...tied,
+            name: item.id,
+            'aria-invalid': error ? (true as const) : undefined,
+            'aria-errormessage': error ? `${tied.id}-error` : undefined,
+          }
+          return (
+            <div className="setting-control" data-kind={item.kind}>
+              <Control item={item} value={value} onChange={change} shared={shared} {...(onBlur ? { onBlur } : {})} />
+              {error ? (
+                <p className="aina-error" id={`${tied.id}-error`}>
+                  {error}
+                </p>
+              ) : null}
+            </div>
+          )
+        }}
+      </SettingRow>
+      {children}
+    </>
+  )
+}
+
+type Shared = {
+  readonly id: string
+  readonly name: string
+  readonly 'aria-describedby': string | undefined
+  readonly 'aria-invalid': true | undefined
+  readonly 'aria-errormessage': string | undefined
+}
+type ControlProps = Pick<FieldProps, 'item' | 'value' | 'onChange' | 'onBlur'> & { readonly shared: Shared }
+
+function Control({ item, value, onChange, onBlur, shared }: ControlProps) {
+  switch (item.kind) {
+    case 'secret':
+      return <SecretControl item={item} value={value} onChange={onChange} shared={shared} />
+    case 'choice':
+      return (
+        <Select {...shared} value={value} onChange={(e) => onChange(e.currentTarget.value)}>
           {item.options?.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
-        </select>
-      ) : item.kind === 'timezone' ? (
-        <select
-          className="aina-input aina-select"
-          {...shared}
-          value={value}
-          onChange={(e) => change(e.currentTarget.value)}
-        >
-          <option value="">{t.timezoneOfServer}</option>
-          {(value && !zones.includes(value) ? [value, ...zones] : zones).map((z) => (
-            <option key={z} value={z}>
-              {z}
-            </option>
-          ))}
-        </select>
-      ) : item.kind === 'origins' ? (
-        <textarea
-          className="aina-input setting-lines"
+        </Select>
+      )
+    case 'timezone':
+      return <TimeZonePicker tied={shared} value={value} none={t.timezoneOfServer} onChange={onChange} />
+    case 'origins':
+      return (
+        <Textarea
           {...shared}
           {...plain}
-          rows={3}
+          rows={2}
           value={value.replaceAll(',', '\n')}
-          onChange={(e) => change(e.currentTarget.value.replaceAll('\n', ','))}
+          onChange={(e) => onChange(e.currentTarget.value.replaceAll('\n', ','))}
         />
-      ) : item.kind === 'number' ? (
+      )
+    case 'number':
+      return isSize(item) ? (
+        <SizeControl value={value} onChange={onChange} shared={shared} />
+      ) : (
         <span className="setting-number">
-          <input
-            className="aina-input"
+          <TextInput
             {...shared}
             {...plain}
             inputMode="numeric"
             value={value}
-            onChange={(e) => change(e.currentTarget.value)}
+            onChange={(e) => onChange(e.currentTarget.value)}
           />
           {item.unit}
         </span>
-      ) : (
-        <input
-          className="aina-input"
+      )
+    default:
+      return (
+        <TextInput
           {...shared}
           {...plain}
           {...(item.kind === 'url' ? { inputMode: 'url' as const } : {})}
           value={value}
-          onChange={(e) => change(e.currentTarget.value)}
+          onChange={(e) => onChange(e.currentTarget.value)}
           onBlur={(e) => onBlur?.(e.currentTarget.value)}
         />
-      )}
-      {error ? (
-        <small className="aina-error" id={`${id}-error`}>
-          {error}
-        </small>
-      ) : null}
-      <small className="aina-hint" id={`${id}-hint`}>
-        {hint.join('。')}
-      </small>
-      {children}
-    </div>
+      )
+  }
+}
+
+/** The server keeps sizes in whole megabytes, which nobody thinks in once there are thousands of them. */
+const isSize = (item: Setting) => item.unit === 'MB'
+type Size = { readonly written: string; readonly unit: 'MB' | 'GB' }
+const sizeOf = (mb: string): Size => {
+  const gb = Number(mb) / 1024
+  return gb >= 1 && Number(gb.toFixed(2)) === gb ? { written: String(gb), unit: 'GB' } : { written: mb, unit: 'MB' }
+}
+/** As the server keeps it. What is no number stays as it was typed, for the form to refuse. */
+const mbOf = ({ written, unit }: Size): string => {
+  const n = Number(written)
+  return written.trim() && Number.isFinite(n) ? String(Math.round(unit === 'GB' ? n * 1024 : n)) : written
+}
+const sayMb = (mb: number) => {
+  const { written, unit } = sizeOf(String(mb))
+  return `${written} ${unit}`
+}
+
+function SizeControl({ value, onChange, shared }: Pick<ControlProps, 'value' | 'onChange' | 'shared'>) {
+  const [entered, setEntered] = useState(() => sizeOf(value))
+  // The server's own value is back after a reset, or after what was entered was dropped.
+  const size = mbOf(entered) === value ? entered : sizeOf(value)
+  const enter = (next: Size) => {
+    setEntered(next)
+    onChange(mbOf(next))
+  }
+  return (
+    <span className="setting-number">
+      <TextInput
+        {...shared}
+        {...plain}
+        inputMode="decimal"
+        value={size.written}
+        onChange={(e) => enter({ ...size, written: e.currentTarget.value })}
+      />
+      <Select
+        aria-label={t.unit}
+        value={size.unit}
+        onChange={(e) => enter({ ...size, unit: e.currentTarget.value === 'GB' ? 'GB' : 'MB' })}
+      >
+        <option value="MB">MB</option>
+        <option value="GB">GB</option>
+      </Select>
+    </span>
   )
 }
 
 /** Where the value comes from, and the way back when it was changed here. */
 function Source({ item, disabled, onReset }: { item: Setting; disabled: boolean; onReset: () => void }) {
   if (item.from === 'default') return null
-  if (item.from === 'env') return <small className="setting-source">{t.fromEnv(item.envName ?? '')}</small>
-  if (item.from === 'unknown') return <small className="setting-source">{t.fromUnknown}</small>
+  if (item.from === 'env')
+    return (
+      <span className="setting-source">
+        {t.fromEnv(item.envName ?? '')}
+        {item.kind === 'number' ? <span>{t.standard(item.standard)}</span> : null}
+      </span>
+    )
+  if (item.from === 'unknown') return <span className="setting-source">{t.fromUnknown}</span>
   const { otherwise, otherwiseFrom } = item
   const back =
     otherwiseFrom === 'env' || otherwiseFrom === 'default' ? t.backTo[otherwiseFrom](otherwise) : t.backToUnknown
   return (
-    <small className="setting-source">
+    <span className="setting-source">
       {t.fromHere}
       <button
         type="button"
@@ -284,14 +353,12 @@ function Source({ item, disabled, onReset }: { item: Setting; disabled: boolean;
       >
         {back}
       </button>
-    </small>
+    </span>
   )
 }
 
-type SecretProps = Pick<FieldProps, 'item' | 'value' | 'onChange'> & { readonly shared: { readonly id: string } }
-
 /** A secret is only ever said to be there: it can be replaced or taken away, never read. */
-function SecretControl({ item, value, onChange, shared }: SecretProps) {
+function SecretControl({ item, value, onChange, shared }: ControlProps) {
   const isSet = item.value !== ''
   const [replacing, setReplacing] = useState(false)
   const keep = () => {
@@ -306,15 +373,11 @@ function SecretControl({ item, value, onChange, shared }: SecretProps) {
     const none = value === ''
     return (
       <div className="setting-secret">
-        <span {...shared} tabIndex={-1}>
+        <output {...shared} tabIndex={-1}>
           {none ? t.secretNoneNow : t.secretSet}
-        </span>
-        {none ? null : (
-          <Button small onClick={() => setReplacing(true)}>
-            {t.secretReplace}
-          </Button>
-        )}
-        <Button small onClick={none ? keep : () => onChange('')}>
+        </output>
+        {none ? null : <Button onClick={() => setReplacing(true)}>{t.secretReplace}</Button>}
+        <Button variant="ghost" onClick={none ? keep : () => onChange('')}>
           {none ? t.secretKeep : t.secretNone}
         </Button>
       </div>
@@ -322,8 +385,7 @@ function SecretControl({ item, value, onChange, shared }: SecretProps) {
   }
   return (
     <div className="setting-secret">
-      <input
-        className="aina-input"
+      <TextInput
         type="password"
         {...shared}
         {...plain}
@@ -331,7 +393,11 @@ function SecretControl({ item, value, onChange, shared }: SecretProps) {
         value={value === item.value ? '' : value}
         onChange={(e) => onChange(replacing ? e.currentTarget.value : e.currentTarget.value || null)}
       />
-      {replacing ? <Button onClick={keep}>{t.secretKeep}</Button> : null}
+      {replacing ? (
+        <Button variant="ghost" onClick={keep}>
+          {t.secretKeep}
+        </Button>
+      ) : null}
     </div>
   )
 }
@@ -342,9 +408,22 @@ export const changed = (items: readonly Setting[], edits: Edits): Record<string,
     Object.entries(edits).filter(([id, value]) => items.find((i) => i.id === id)?.value !== value),
   ) as Record<string, string>
 
+/** Sizes the server would refuse, said in the units they are entered in. */
+const wrongSizes = (items: readonly Setting[], changes: Readonly<Record<string, string>>) =>
+  Object.fromEntries(
+    items.flatMap((item) => {
+      const value = changes[item.id]
+      const { min, max } = item
+      if (value === undefined || !isSize(item) || min === null || max === null) return []
+      const fits = /^\d+$/.test(value) && Number(value) >= min && Number(value) <= max
+      return fits ? [] : [[item.id, t.sizeWrong(sayMb(min), sayMb(max))]]
+    }),
+  )
+
 type FormProps = {
+  /** What the form is, said above it, or only to who cannot see that it is all there is on its page. */
   readonly title: string
-  readonly lead?: string
+  readonly alone?: boolean
   readonly items: readonly Setting[]
   readonly onSaved: (now: Listing) => void
   /** What belongs below a field, by setting. */
@@ -353,13 +432,16 @@ type FormProps = {
 }
 
 /** The settings of one page in one form: saved together, since some only make sense together. */
-export function SettingsForm({ title, lead, items, onSaved, below, onLeave }: FormProps) {
-  const id = useId()
+export function SettingsForm({ title, alone = false, items, onSaved, below, onLeave }: FormProps) {
   const [edits, setEdits] = useState<Edits>({})
   const saving = useSaving(onSaved)
   const form = useFirstWrong(saving.errors)
   const changes = changed(items, edits)
-  const drop = () => setEdits({})
+  const drop = () => {
+    saving.refuse({})
+    setEdits({})
+  }
+  const forget = (id: SettingId) => setEdits(({ [id]: _, ...rest }) => rest)
   const field = (item: Setting) => (
     <SettingField
       key={item.id}
@@ -370,10 +452,9 @@ export function SettingsForm({ title, lead, items, onSaved, below, onLeave }: Fo
         setEdits(({ [item.id]: _, ...rest }) => (value === null ? rest : { ...rest, [item.id]: value }))
       }
       onReset={() =>
-        void saving
-          .save({ changes: { [item.id]: null } })
-          .then((ok) => (ok ? setEdits(({ [item.id]: _, ...rest }) => rest) : undefined))
+        void saving.save({ changes: { [item.id]: null } }).then((ok) => (ok ? forget(item.id) : undefined))
       }
+      onSwitch={(value) => void saving.save({ changes: { [item.id]: value } })}
       {...(onLeave ? { onBlur: (value: string) => onLeave(item.id, value) } : {})}
     >
       {below?.[item.id]}
@@ -381,32 +462,22 @@ export function SettingsForm({ title, lead, items, onSaved, below, onLeave }: Fo
   )
   const advanced = items.filter((i) => i.advanced)
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{title}</h2>
-      {lead ? <p className="lead">{lead}</p> : null}
+    <Section {...(alone ? { label: title } : { title })}>
       <form
-        className="account-form"
         ref={form}
-        aria-labelledby={`${id}-title`}
+        aria-label={title}
         onSubmit={(e) => {
           e.preventDefault()
-          void saving.save({ changes }).then((ok) => (ok ? drop() : undefined))
+          const wrong = wrongSizes(items, changes)
+          if (Object.keys(wrong).length) saving.refuse(wrong)
+          else void saving.save({ changes }).then((ok) => (ok ? drop() : undefined))
         }}
       >
         {items.filter((i) => !i.advanced).map(field)}
-        {advanced.length ? (
-          <details className="setting-advanced">
-            <summary>{t.advanced}</summary>
-            <div>{advanced.map(field)}</div>
-          </details>
-        ) : null}
+        {advanced.length ? <Fold title={t.advanced}>{advanced.map(field)}</Fold> : null}
         <Confirm saving={saving} onSaved={drop} />
-        <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={saving.busy || !Object.keys(changes).length}>
-            {t.save}
-          </Button>
-        </div>
+        {Object.keys(changes).length ? <SaveBar save={t.save} busy={saving.busy} onDrop={drop} /> : null}
       </form>
-    </section>
+    </Section>
   )
 }

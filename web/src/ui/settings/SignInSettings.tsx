@@ -1,5 +1,4 @@
-import { Button } from '@aina/ui'
-import { LogIn, PlugZap } from 'lucide-react'
+import { AinaIcon, Button, MenuItem, Notice } from '@aina/ui'
 import { useEffect, useId, useRef, useState } from 'react'
 import { CeremonyError, startSso } from '../../api/auth'
 import { api } from '../../api/client'
@@ -9,14 +8,16 @@ import { openSettings, settingsPaths } from '../../state/router'
 import { ssoFailureText, takeTried } from '../../state/sso'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { Waiting } from '../parts'
-import { CopyField } from './AdminSettings'
+import { Fold, SettingRow, SwitchRow, Waiting } from '../parts'
+import { CopyField } from '../share/parts'
+import { MoreMenu, Section } from './parts'
 import {
   Confirm,
   changed,
   type Edits,
   type Listing,
   Problems,
+  SaveBar,
   type Setting,
   SettingField,
   useFirstWrong,
@@ -38,7 +39,12 @@ export default function SignInSettings() {
     <>
       <PasswordSection />
       {listing ? <SsoForm listing={listing} onSaved={setListing} /> : <Waiting />}
-      {sso ? <SsoSection sso={sso} onChange={setStatus} /> : null}
+      {sso ? (
+        <>
+          <SsoOnly sso={sso} onChange={setStatus} />
+          <Scim sso={sso} onChange={setStatus} />
+        </>
+      ) : null}
     </>
   )
 }
@@ -117,60 +123,50 @@ function SsoForm({ listing, onSaved }: { listing: Listing; onSaved: (now: Listin
     />
   )
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.admin.ssoTitle}</h2>
-      <p className="lead">{text.admin.ssoLead}</p>
+    <Section title={text.admin.ssoTitle} lead={text.admin.ssoLead}>
       <Problems listing={listing} />
       {draft?.tried && !tested ? <TriedResult tried={draft.tried} /> : null}
       <form
-        className="account-form"
         ref={form}
-        aria-labelledby={`${id}-title`}
+        aria-label={text.admin.ssoTitle}
         onSubmit={(e) => {
           e.preventDefault()
           void saving.save({ changes, draft: draft?.id ?? null }).then((ok) => (ok ? start() : undefined))
         }}
       >
-        <CopyField
-          label={text.admin.ssoCallback}
-          value={new URL('/auth/sso/callback', location.origin).href}
-          copyLabel={text.admin.copyEndpoint}
-        />
+        <div className="setting-row" data-copies="">
+          <CopyField
+            label={text.admin.ssoCallback}
+            value={new URL('/auth/sso/callback', location.origin).href}
+            copyLabel={text.admin.copyEndpoint}
+          />
+        </div>
         {items.filter((i) => !i.advanced).map(field)}
-        <details className="setting-advanced">
-          <summary>{t.groups}</summary>
-          <div>{items.filter((i) => i.advanced).map(field)}</div>
-        </details>
-        {tested ? (
-          <p className={tested.ok ? 'notice-box' : 'notice-box warn'} role="status">
-            {tested.message}
-          </p>
-        ) : null}
-        <Confirm saving={saving} onSaved={start} />
-        <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={saving.busy || !isDirty}>
-            {t.ssoSave}
-          </Button>
-          {issuer ? (
+        <Fold title={t.groups}>{items.filter((i) => i.advanced).map(field)}</Fold>
+        {issuer ? (
+          <div className="setting-test">
+            {tested ? (
+              <Notice tone={tested.ok ? 'success' : 'warning'}>
+                {tested.message}
+                {tested.draft ? <p id={`${id}-try`}>{t.ssoTryHint}</p> : null}
+              </Notice>
+            ) : null}
             <Button disabled={saving.busy} onClick={() => void test()}>
-              <PlugZap size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="plug-circle" />
               {saving.busy ? t.ssoTesting : t.ssoTest}
             </Button>
-          ) : null}
-          {tested?.draft ? (
-            <Button aria-describedby={`${id}-try`} onClick={() => void tryOut(tested.draft ?? '')}>
-              <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
-              {t.ssoTry}
-            </Button>
-          ) : null}
-        </div>
-        {tested?.draft ? (
-          <small className="aina-hint" id={`${id}-try`}>
-            {t.ssoTryHint}
-          </small>
+            {tested?.draft ? (
+              <Button aria-describedby={`${id}-try`} onClick={() => void tryOut(tested.draft ?? '')}>
+                <AinaIcon name="login-2" />
+                {t.ssoTry}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
+        <Confirm saving={saving} onSaved={start} />
+        {isDirty ? <SaveBar save={t.ssoSave} busy={saving.busy} onDrop={start} /> : null}
       </form>
-    </section>
+    </Section>
   )
 }
 
@@ -183,36 +179,22 @@ function TriedResult({ tried }: { tried: NonNullable<Draft['tried']> }) {
   }, [])
   const name = tried.displayName ?? tried.username
   return (
-    <div className="notice-box" role="status" ref={box}>
-      <strong>{name ? t.ssoTried(name) : t.ssoTriedNobody}</strong>
-      <p>
+    <div ref={box} className="setting-tried">
+      <Notice tone="success" title={name ? t.ssoTried(name) : t.ssoTriedNobody}>
         {t.ssoTriedAccount[tried.account]}
         {tried.member === null ? null : t.ssoTriedMember(tried.member)}
         {tried.admin === null ? null : t.ssoTriedAdmin(tried.admin)}
         {t.ssoTriedSave}
-      </p>
+      </Notice>
     </div>
   )
 }
 
 type SsoStatus = NonNullable<Output<'admin.sso'>['sso']>
 
-/** Who else can get in, and who no longer can, once SSO works. */
-function SsoSection({ sso, onChange }: SsoPart) {
-  const id = useId()
-  return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.admin.ssoWho}</h2>
-      <SsoOnly sso={sso} onChange={onChange} />
-      <Scim sso={sso} onChange={onChange} />
-    </section>
-  )
-}
-
 /** Whether passwords count, for everyone. */
 function PasswordSection() {
   const [settings, setSettings] = useState<Output<'admin.settings'> | null>(null)
-  const id = useId()
   useEffect(() => {
     api.call('admin.settings', {}).then(setSettings, (error: unknown) => reportFailure(error))
   }, [])
@@ -225,24 +207,15 @@ function PasswordSection() {
     }
   }
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{text.admin.siteTitle}</h2>
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={settings?.passwordLogin ?? true}
-          disabled={settings === null}
-          onChange={(e) => void toggle(e.currentTarget.checked)}
-          aria-describedby={`${id}-hint`}
-        />
-        <span>
-          {text.admin.passwordLogin}
-          <small className="aina-hint" id={`${id}-hint`}>
-            {text.admin.passwordLoginHint}
-          </small>
-        </span>
-      </label>
-    </section>
+    <Section>
+      <SwitchRow
+        title={text.admin.passwordLogin}
+        hint={text.admin.passwordLoginHint}
+        checked={settings?.passwordLogin ?? true}
+        disabled={settings === null}
+        onChange={(on) => void toggle(on)}
+      />
+    </Section>
   )
 }
 
@@ -250,7 +223,6 @@ type SsoPart = { sso: SsoStatus; onChange: (s: Output<'admin.sso'>) => void }
 
 function SsoOnly({ sso, onChange }: SsoPart) {
   const [busy, setBusy] = useState(false)
-  const id = useId()
   /** What this admin still has to do before SSO-only may be turned on. */
   const needs = sso.only || sso.confirmed ? null : sso.linked ? 'login' : 'link'
   const toggle = async (only: boolean) => {
@@ -274,41 +246,31 @@ function SsoOnly({ sso, onChange }: SsoPart) {
     }
   }
   return (
-    <>
-      <label className="check-row">
-        <input
-          type="checkbox"
-          checked={sso.only}
-          disabled={busy || needs !== null}
-          onChange={(e) => void toggle(e.currentTarget.checked)}
-          aria-describedby={`${id}-hint`}
-        />
-        <span>
-          {text.admin.ssoOnly}
-          <small className="aina-hint" id={`${id}-hint`}>
-            {text.admin.ssoOnlyHint}
-            {needs === null
-              ? null
-              : needs === 'link'
-                ? text.admin.ssoLinkFirst(sso.name)
-                : text.admin.ssoConfirm(sso.name)}
-          </small>
-        </span>
-      </label>
-      {needs === 'link' ? (
-        <div className="form-actions">
-          <Button onClick={() => openSettings('login')}>{text.admin.ssoOpenSettings}</Button>
-        </div>
-      ) : needs === 'login' ? (
-        <div className="form-actions">
-          <Button disabled={busy} onClick={() => void confirm()}>
-            <LogIn size={16} strokeWidth={1.75} aria-hidden="true" />
-            {text.admin.ssoConfirmLogin(sso.name)}
-          </Button>
-        </div>
-      ) : null}
-      {sso.unlinked.length ? <p className="notice-box warn">{text.admin.ssoUnlinked(sso.unlinked)}</p> : null}
-    </>
+    <Section title={text.admin.ssoWho}>
+      <SwitchRow
+        title={text.admin.ssoOnly}
+        hint={text.admin.ssoOnlyHint}
+        checked={sso.only}
+        disabled={busy || needs !== null}
+        onChange={(only) => void toggle(only)}
+      />
+      {needs === null ? null : (
+        <Notice
+          action={
+            needs === 'link' ? (
+              <Button onClick={() => openSettings('login')}>{text.admin.ssoOpenSettings}</Button>
+            ) : (
+              <Button disabled={busy} onClick={() => void confirm()}>
+                {text.admin.ssoConfirmLogin(sso.name)}
+              </Button>
+            )
+          }
+        >
+          {needs === 'link' ? text.admin.ssoLinkFirst(sso.name) : text.admin.ssoConfirm(sso.name)}
+        </Notice>
+      )}
+      {sso.unlinked.length ? <Notice tone="warning">{text.admin.ssoUnlinked(sso.unlinked)}</Notice> : null}
+    </Section>
   )
 }
 
@@ -335,44 +297,54 @@ function Scim({ sso, onChange }: SsoPart) {
       notify(text.admin.tokenRevoked, { type: 'success' })
     })
   return (
-    <>
-      <h3 className="aina-label">{text.admin.scimTitle}</h3>
-      {scim.refused.length ? <p className="notice-box warn">{text.admin.scimRefused(scim.refused)}</p> : null}
+    <Section title={text.admin.scimTitle}>
+      {scim.refused.length ? <Notice tone="warning">{text.admin.scimRefused(scim.refused)}</Notice> : null}
       {scim.token?.limited ? (
-        <p className="notice-box warn">{text.admin.scimLimited(scim.token.createdBy, sso.name)}</p>
+        <Notice tone="warning">{text.admin.scimLimited(scim.token.createdBy, sso.name)}</Notice>
       ) : null}
       {!scim.token ? (
-        <p className="notice-box warn">{text.admin.scimMissing(sso.name)}</p>
+        <Notice tone="warning">{text.admin.scimMissing(sso.name)}</Notice>
       ) : scim.token.lastUsedAt ? (
-        <p className="notice-box">
-          {text.admin.scimActive(relativeTime(scim.token.lastUsedAt), scim.people, scim.waiting)}
-        </p>
+        <Notice>{text.admin.scimActive(relativeTime(scim.token.lastUsedAt), scim.people, scim.waiting)}</Notice>
       ) : (
-        <p className="notice-box warn">{text.admin.scimWaiting(sso.name)}</p>
+        <Notice tone="warning">{text.admin.scimWaiting(sso.name)}</Notice>
       )}
-      <CopyField label={text.admin.scimEndpoint} value={scim.endpoint} copyLabel={text.admin.copyEndpoint} />
+      <div className="setting-row" data-copies="">
+        <CopyField label={text.admin.scimEndpoint} value={scim.endpoint} copyLabel={text.admin.copyEndpoint} />
+      </div>
+      <SettingRow
+        title={text.admin.scimToken}
+        hint={
+          scim.token
+            ? `${text.admin.scimTokenMeta(scim.token.createdBy, absoluteTime(scim.token.createdAt))}${text.admin.replaceTokenHint}`
+            : text.admin.scimTokenHint
+        }
+      >
+        {(tied) => {
+          const label = scim.token ? text.admin.replaceToken : text.admin.issueToken
+          return (
+            <span className="setting-actions">
+              <Button {...tied} aria-label={label} disabled={busy} onClick={() => void issue()}>
+                {label}
+              </Button>
+              {scim.token ? (
+                <MoreMenu label={text.settings.more(text.admin.scimToken)}>
+                  <MenuItem danger disabled={busy} onSelect={() => void revoke()}>
+                    <AinaIcon name="trash-bin-minimalistic" />
+                    {text.admin.revokeToken}
+                  </MenuItem>
+                </MoreMenu>
+              ) : null}
+            </span>
+          )
+        }}
+      </SettingRow>
       {token ? (
-        <div className="link-result" role="status">
-          <CopyField label={text.admin.scimToken} value={token} copyLabel={text.admin.copyToken} />
+        <div className="issued-token" role="status">
+          <CopyField label={text.admin.newScimToken} value={token} copyLabel={text.admin.copyToken} />
           <p>{text.admin.scimTokenOnce}</p>
         </div>
       ) : null}
-      {scim.token ? (
-        <p className="aina-hint">
-          {text.admin.scimTokenMeta(scim.token.createdBy, absoluteTime(scim.token.createdAt))}{' '}
-          {text.admin.replaceTokenHint}
-        </p>
-      ) : null}
-      <div className="form-actions">
-        <Button disabled={busy} onClick={() => void issue()}>
-          {scim.token ? text.admin.replaceToken : text.admin.issueToken}
-        </Button>
-        {scim.token ? (
-          <Button danger disabled={busy} onClick={() => void revoke()}>
-            {text.admin.revokeToken}
-          </Button>
-        ) : null}
-      </div>
-    </>
+    </Section>
   )
 }

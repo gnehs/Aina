@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from 'react'
+import { List, ListItem, Notice } from '@aina/ui'
+import { type ReactNode, useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { reportFailure } from '../../state/feedback'
@@ -6,6 +7,7 @@ import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { Waiting } from '../parts'
 import { OpenAddresses } from './OpenAddresses'
+import { Section } from './parts'
 import { type Listing, Problems, type Setting, SettingsForm, useServerSettings } from './server-form'
 
 const t = text.server
@@ -17,11 +19,10 @@ function usePage(page: Setting['page']) {
     ? { listing, setListing, items: listing.settings.filter((i) => i.page === page) }
     : { listing, setListing, items: null }
 }
-const Loading = () => <Waiting />
 
 export function AddressSettings() {
   const { listing, setListing, items } = usePage('address')
-  if (!items) return <Loading />
+  if (!items) return <Waiting />
   return (
     <>
       <Problems listing={listing} />
@@ -43,7 +44,7 @@ function AddressForm(props: { listing: Listing; items: readonly Setting[]; onSav
   return (
     <SettingsForm
       title={t.addressTitle}
-      lead={t.addressLead}
+      alone
       items={items}
       onSaved={(now) => {
         setPreview(null)
@@ -54,15 +55,15 @@ function AddressForm(props: { listing: Listing; items: readonly Setting[]; onSav
       }}
       below={{
         trusted_proxies: (
-          <div className="notice-box" role="status">
-            <p>{t.seenAs(here.known ? here.address : null)}</p>
-            {preview ? (
-              <p>
-                <strong>{t.seenAsWith(preview.known ? preview.address : null)}</strong>
-              </p>
-            ) : null}
-            <p>{t.seenAsWhy}</p>
-          </div>
+          <Notice
+            title={
+              preview
+                ? t.seenAsWith(preview.known ? preview.address : null)
+                : t.seenAs(here.known ? here.address : null)
+            }
+          >
+            {t.seenAsWhy}
+          </Notice>
         ),
       }}
     />
@@ -71,11 +72,11 @@ function AddressForm(props: { listing: Listing; items: readonly Setting[]; onSav
 
 export function StorageSettings() {
   const { listing, setListing, items } = usePage('files')
-  if (!items) return <Loading />
+  if (!items) return <Waiting />
   return (
     <>
       <Problems listing={listing} />
-      <SettingsForm title={t.storageTitle} items={items} onSaved={setListing} />
+      <SettingsForm title={t.storageTitle} alone items={items} onSaved={setListing} />
     </>
   )
 }
@@ -85,7 +86,7 @@ export function BrowserSettings() {
   return (
     <>
       <BrowserStatus listing={listing} />
-      {items ? <SettingsForm title={t.browserLimits} items={items} onSaved={setListing} /> : <Loading />}
+      {items ? <SettingsForm title={t.browserLimits} alone items={items} onSaved={setListing} /> : <Waiting />}
     </>
   )
 }
@@ -95,7 +96,7 @@ export function TerminalSettings() {
   return (
     <>
       <TerminalStatus listing={listing} />
-      {items ? <SettingsForm title={t.terminalLimits} items={items} onSaved={setListing} /> : <Loading />}
+      {items ? <SettingsForm title={t.terminalLimits} alone items={items} onSaved={setListing} /> : <Waiting />}
     </>
   )
 }
@@ -106,7 +107,7 @@ export function NetworkSettings() {
     <>
       {listing ? <Problems listing={listing} /> : null}
       <OpenAddresses />
-      {items ? <SettingsForm title={t.networkTitle} items={items} onSaved={setListing} /> : <Loading />}
+      {items ? <SettingsForm title={t.networkTitle} items={items} onSaved={setListing} /> : <Waiting />}
     </>
   )
 }
@@ -116,14 +117,13 @@ export function OtherSettings() {
   return (
     <>
       <ChangesSection />
-      {listing ? <StartupSection startup={listing.startup} /> : <Loading />}
+      {listing ? <StartupSection startup={listing.startup} /> : <Waiting />}
     </>
   )
 }
 
 /** Whether the agents' browser can run here, and what draws its pages. Asked again after a change. */
 function BrowserStatus({ listing }: { listing: Listing | null }) {
-  const id = useId()
   const [status, setStatus] = useState<Output<'admin.browser'> | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a saved setting may have changed it
   useEffect(() => {
@@ -132,35 +132,39 @@ function BrowserStatus({ listing }: { listing: Listing | null }) {
   const words = text.browser.admin
   const graphics = status?.graphics
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{words.title}</h2>
-      <p className="lead">{words.lead}</p>
+    <Section lead={words.lead} label={words.title}>
       {listing ? <Problems listing={listing} /> : null}
       {status === null ? (
-        <Loading />
+        <Waiting />
       ) : status.ready ? (
-        <>
-          <p>
-            {words.ready}，{words.running(status.running)}。
-          </p>
+        <Status words={`${words.ready}，${words.running(status.running)}。`}>
           {graphics ? (
             <p>
               {words.drawing}：{words.drawingBy[graphics.using]}
               {graphics.device ? words.device(graphics.device) : ''}。{words.note[graphics.note]}
+              {words.screenNote}
             </p>
           ) : null}
-          <p className="aina-hint">{words.screenNote}</p>
-        </>
+        </Status>
       ) : (
-        <p>{status.problem}</p>
+        <Notice tone="warning">{status.problem}</Notice>
       )}
-    </section>
+    </Section>
+  )
+}
+
+/** That a program works, and what it is doing. */
+function Status({ words, children }: { words: string; children?: ReactNode }) {
+  return (
+    <div className="settings-status">
+      <p>{words}</p>
+      {children}
+    </div>
   )
 }
 
 /** Whether agents can run commands here. Asked again after a change. */
 function TerminalStatus({ listing }: { listing: Listing | null }) {
-  const id = useId()
   const [status, setStatus] = useState<Output<'admin.terminal'> | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a saved setting may have changed it
   useEffect(() => {
@@ -168,82 +172,75 @@ function TerminalStatus({ listing }: { listing: Listing | null }) {
   }, [listing])
   const words = text.terminal.admin
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{words.title}</h2>
-      <p className="lead">{words.lead}</p>
+    <Section lead={words.lead} label={words.title}>
       {listing ? <Problems listing={listing} /> : null}
       {status === null ? (
-        <Loading />
+        <Waiting />
       ) : status.problem ? (
-        <>
-          <p>{status.problem}</p>
-          {status.detail ? <p className="aina-hint">{status.detail}</p> : null}
-        </>
+        <Notice tone="warning" title={status.problem}>
+          {status.detail}
+        </Notice>
       ) : (
-        <>
-          <p>
-            {words.ready}，{words.running(status.running)}。
-          </p>
-          {status.kind === 'macos' ? <p className="aina-hint">{text.terminal.macNote}</p> : null}
-        </>
+        <Status words={`${words.ready}，${words.running(status.running)}。`}>
+          {status.kind === 'macos' ? <p>{text.terminal.macNote}</p> : null}
+        </Status>
       )}
-    </section>
+    </Section>
   )
 }
 
 /** Who changed what on this server. A secret's content is never in it. */
 function ChangesSection() {
-  const id = useId()
   const [changes, setChanges] = useState<Output<'admin.setting_changes'>['changes'] | null>(null)
   useEffect(() => {
     api.call('admin.setting_changes', {}).then((r) => setChanges(r.changes), reportFailure)
   }, [])
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t.changesTitle}</h2>
-      <p className="lead">{t.changesLead}</p>
+    <Section title={t.changesTitle} lead={t.changesLead}>
       {changes === null ? (
-        <Loading />
+        <Waiting />
       ) : changes.length === 0 ? (
-        <p className="muted">{t.changesEmpty}</p>
+        <p className="settings-none">{t.changesEmpty}</p>
       ) : (
-        <ul className="item-list" aria-label={t.changesTitle}>
+        <List label={t.changesTitle}>
           {changes.map((c) => (
-            <li key={c.id} className="item">
-              <span className="item-main">
-                <span className="item-title">{c.label}</span>
-                <span>{c.what}</span>
-                <span className="item-meta">{t.changeBy(c.by, absoluteTime(c.at))}</span>
-              </span>
-            </li>
+            <ListItem
+              key={c.id}
+              title={
+                <>
+                  {c.label} <span className="setting-what">{c.what}</span>
+                </>
+              }
+              meta={t.changeBy(c.by, absoluteTime(c.at))}
+            />
           ))}
-        </ul>
+        </List>
       )}
-    </section>
+    </Section>
   )
 }
 
 function StartupSection({ startup }: { startup: Listing['startup'] }) {
-  const id = useId()
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t.startupTitle}</h2>
-      <p className="lead">{t.startupLead}</p>
-      <ul className="item-list" aria-labelledby={`${id}-title`}>
+    <Section title={t.startupTitle} lead={t.startupLead}>
+      <List label={t.startupTitle}>
         {startup.map((s) => (
-          <li key={s.id} className="item">
-            <span className="item-main">
-              <span className="item-title">{s.label}</span>
-              {s.values.map((v) => (
-                <span key={v.name} className="setting-startup">
-                  {v.name} = {v.value}
-                </span>
-              ))}
-              <span className="item-meta">{s.why}</span>
-            </span>
-          </li>
+          <ListItem
+            key={s.id}
+            title={s.label}
+            meta={
+              <>
+                {s.why}
+                {s.values.map((v) => (
+                  <code key={v.name} className="setting-startup">
+                    {v.name} = {v.value}
+                  </code>
+                ))}
+              </>
+            }
+          />
         ))}
-      </ul>
-    </section>
+      </List>
+    </Section>
   )
 }

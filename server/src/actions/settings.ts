@@ -97,7 +97,8 @@ const changesShown = 100
 export function sayValue(id: SettingId, written: string): string {
   const { type } = settingRow(id)
   if (!written) return words.emptyValue
-  if (type.kind === 'number') return `${written} ${words.units[type.unit]}`
+  if (type.kind === 'number')
+    return type.unit === 'mb' ? words.megabytes(Number(written)) : `${written} ${words.units[type.unit]}`
   if (type.kind === 'switch') return written === 'on' ? words.switches.on : words.switches.off
   if (type.kind === 'choice') return words.choices[written as keyof typeof words.choices]
   return written.replaceAll(',', '、')
