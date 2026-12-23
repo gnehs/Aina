@@ -199,7 +199,7 @@ Agent 還沒有 token 時用下面三個位址連接（決定 18）。它們不�
 | `GET /.well-known/oauth-protected-resource`、`…/oauth-protected-resource/mcp` | RFC 9728 |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414。其他 `/.well-known/…` 一律 404 |
 | `POST /oauth/register` | RFC 7591。JSON `redirect_uris`（`https:` 或本機的 `http:`）、`client_name`（選填）。回 201 和 `client_id`。登記的內容就在 `client_id` 裡，伺服器不存。不合的回 400 `invalid_redirect_uri` 或 `invalid_client_metadata`。內容最大 6 KB |
-| `GET /oauth/authorize` | `response_type=code`、`client_id`、`redirect_uri`、`state`、`code_challenge`、`code_challenge_method=S256`。302 到 `/connect/代碼`。`client_id` 或 `redirect_uri` 不對時回 400 的網頁，其他錯誤帶 `error`、`state`、`iss` 導回 `redirect_uri` |
+| `GET /oauth/authorize` | `response_type=code`、`client_id`、`redirect_uri`、`state`、`code_challenge`、`code_challenge_method=S256`。302 到 `/connect/代碼`。申請有問題時回 400 的網頁（太多次是 429 加 `Retry-After`），不導回 `redirect_uri`。`redirect_uri` 的主機和 Aina 任何一個網址相同、或 `Sec-Fetch-Dest` 不是 `document` 時也一樣。使用者同意後才導回 |
 | `POST /api/connect/token` | 表單 `grant_type=authorization_code`、`code`、`client_id`、`redirect_uri`、`code_verifier`。成功的回應同上。對不上、過期或用過都是 400 `invalid_grant`。內容最大 6 KB |
 
 連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。次數限制的鍵和數字在 `auth/limits.ts`。

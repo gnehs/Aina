@@ -167,11 +167,13 @@ export const linkInvalidPage = page(
   `<h1 class="entry-title">${esc(text.auth.linkInvalidTitle)}</h1><p class="entry-lead">${esc(text.auth.linkInvalid)}</p>`,
 )
 
-/** For a connection address that names no tool Aina can send the browser back to (docs/decisions/43). */
-export const badConnectionPage = page(
-  text.connect.badLinkTitle,
-  `<h1 class="entry-title">${esc(text.connect.badLinkTitle)}</h1><p class="entry-lead">${esc(text.connect.badLink)}</p>`,
-)
+/** What is wrong with an authorization address (docs/decisions/43). Nobody is sent on from it. */
+export const connectionErrorPage = (why: string): string =>
+  page(
+    text.connect.badLinkTitle,
+    `<h1 class="entry-title">${esc(text.connect.badLinkTitle)}</h1><p class="entry-lead">${esc(why)}</p>
+<p class="entry-small">${esc(text.connect.tryAgain)}</p>`,
+  )
 
 /** The page around an app that was opened by itself (adapters/app-policy.ts). It holds the address, and puts the app in. */
 export const appFrameScript = `(function(){
