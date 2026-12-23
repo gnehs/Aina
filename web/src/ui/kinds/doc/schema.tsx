@@ -64,7 +64,8 @@ function EmbedCard({ kind, target, view }: { kind: string; target: string; view:
       <span className="doc-embed-text">
         <span className="doc-embed-title">{name}</span>
         <span className="doc-embed-meta">
-          {text.doc.embed.kind[kind] ?? kind} · {node ? text.doc.embed.later : text.doc.embed.missing}
+          {text.doc.embed.kind[kind] ?? kind}
+          {node ? null : ` · ${text.doc.embed.missing}`}
         </span>
       </span>
       {node ? (

@@ -73,6 +73,15 @@ export function createStarters(deps: StarterDeps) {
     if (building.length) aina.setStarterState(userId, [])
   }
 
+  /** `base`, or with a number after it when this person already sees a project called that. */
+  async function freeName(session: Session, base: string) {
+    const { projects } = await call<{ projects: { name: string }[] }>(session, 'projects.list', {})
+    const taken = new Set(projects.map((p) => p.name))
+    let name = base
+    for (let n = 2; taken.has(name); n++) name = `${base} ${n}`
+    return name
+  }
+
   async function project(session: Session, userId: UserId, name: string, icon: string): Promise<ProjectId> {
     const id = newId.project()
     aina.setStarterState(userId, [...aina.starterState(userId).building, id])
@@ -105,20 +114,32 @@ export function createStarters(deps: StarterDeps) {
     const tab = 'sheet1'
     const style = (extra: object) => ({ vt: 2, tb: 3, ...extra })
     const head = style({ bl: 1, bg: { rgb: '#eef0f2' }, cl: { rgb: '#1f2933' }, ht: 2 })
+    /** A thin line around a block, so two of one color do not read as one. */
+    const line = { s: 1, cl: { rgb: '#7b8794' } }
     const styled: Record<number, Record<number, { s: object }>> = {}
     const look = (r: number, c: number, s: object) => {
       styled[r] = { ...styled[r], [c]: { s } }
     }
     for (let c = 0; c < grid.header.length; c++) look(0, c, head)
     for (const b of grid.blocks) {
-      const s = style({ bg: { rgb: b.color }, cl: { rgb: '#1f2933' }, ht: 2 })
-      for (let r = b.row; r < b.row + b.rows; r++) look(r, b.col, s)
+      for (let r = b.row; r < b.row + b.rows; r++) {
+        const bd = {
+          l: line,
+          r: line,
+          ...(r === b.row ? { t: line } : {}),
+          ...(r === b.row + b.rows - 1 ? { b: line } : {}),
+        }
+        look(r, b.col, style({ bg: { rgb: b.color }, cl: { rgb: '#1f2933' }, ht: 2, bd }))
+      }
     }
-    for (let c = 0; c < 2; c++) {
-      look(grid.expensesAt, c, style({ bl: 1 }))
-      look(grid.expensesAt + 1, c, head)
-      look(grid.expensesAt + grid.expenses.length - 2, c, style({ bl: 1 }))
-    }
+    for (let r = 1; r <= grid.body.length; r++) look(r, 0, style({ n: { pattern: 'hh:mm' } }))
+    grid.expenses.forEach((_, i) => {
+      const total = i === grid.expenses.length - 2
+      const bold = i === 0 || total ? { bl: 1 } : {}
+      const r = grid.expensesAt + i
+      look(r, 0, i === 1 ? head : style(bold))
+      look(r, 1, i === 1 ? head : style({ ...bold, n: { pattern: '#,##0' } }))
+    })
     const merges = grid.blocks
       .filter((b) => b.rows > 1)
       .map((b) => ({ startRow: b.row, endRow: b.row + b.rows - 1, startColumn: b.col, endColumn: b.col }))
@@ -159,7 +180,7 @@ export function createStarters(deps: StarterDeps) {
     })
   }
 
-  /** The database with its three tables and their views; answers the view of the booking calendar. */
+  /** The database with its three tables and their views; answers the table of bookings, shown as a calendar. */
   async function database(session: Session, projectId: ProjectId, nodeId: string, plan: trip.TravelPlan) {
     const before = await call<{ tables: { name: string }[] }>(session, 'database.table_names', { projectId, nodeId })
     await write(session, projectId, 'database.change_tables', {
@@ -190,14 +211,25 @@ export function createStarters(deps: StarterDeps) {
       ).viewId
     await view(trip.tableNames.places, text.starters.gallery, 'gallery')
     const calendar = await view(trip.tableNames.bookings, text.starters.calendar, 'calendar')
+    // In front of the others, so a link to the table opens the calendar.
+    await write(session, projectId, 'database.change_view', {
+      nodeId,
+      table: trip.tableNames.bookings,
+      change: { op: 'move', viewId: calendar, after: null },
+    })
     await view(trip.tableNames.plan, text.starters.calendar, 'calendar')
-    return calendar
+    const { tables } = await call<{ tables: { id: string; name: string }[] }>(session, 'database.table_names', {
+      projectId,
+      nodeId,
+    })
+    return tables.find((t) => t.name === trip.tableNames.bookings)?.id ?? fail.notFound()
   }
 
   async function travel(session: Session, userId: UserId) {
     const timeZone = aina.user(userId)?.timezone ?? 'UTC'
     const plan = trip.travelPlan(dayIn(timeZone, deps.now()))
-    const id = await project(session, userId, trip.travelName, trip.travelIcon)
+    const name = await freeName(session, trip.travelName)
+    const id = await project(session, userId, name, trip.travelIcon)
     const names = trip.nodeNames
     const icons = trip.nodeIcons
     const overview = await node(session, id, 'doc', names.overview, icons.overview)
@@ -205,26 +237,19 @@ export function createStarters(deps: StarterDeps) {
     const data = await node(session, id, 'database', names.data, icons.data)
     const app = await node(session, id, 'app', names.app, icons.app)
     await schedule(session, id, sheet, plan)
-    const calendar = await database(session, id, data, plan)
+    const bookings = await database(session, id, data, plan)
     try {
       const table = trip.tableNames.plan
-      await deps.apps.start(session, id, app, (dir) => travelAppFiles(dir, data, table))
+      await deps.apps.start(session, id, app, (dir) => travelAppFiles(dir, data, table), reason)
     } catch (e) {
       // Without git here the APP keeps the template; the rest of the trip is whole all the same.
       deps.log('the sample APP was not written:', e)
     }
-    await fill(
-      session,
-      id,
-      overview,
-      trip.overview(plan, {
-        calendar: `aina://database/${data}?view=${calendar}`,
-        schedule: `aina://sheet/${sheet}`,
-        app: `aina://app/${app}`,
-      }),
-    )
     const at = (n: string) => `/p/${id}/n/${n}`
+    const paths = { calendar: `${at(data)}?table=${bookings}`, data: at(data), schedule: at(sheet), app: at(app) }
+    await fill(session, id, overview, trip.overview(plan, paths))
     const links: Trip = {
+      name,
       project: `/p/${id}`,
       overview: at(overview),
       schedule: at(sheet),
@@ -236,7 +261,8 @@ export function createStarters(deps: StarterDeps) {
 
   /** The welcome project is made first, so it stands first, and written last, so it can link to the trip. */
   async function welcomeProject(session: Session, userId: UserId, makeTrip: () => Promise<Trip | null>) {
-    const id = await project(session, userId, welcome.welcomeName, welcome.welcomeIcon)
+    const name = await freeName(session, welcome.welcomeName)
+    const id = await project(session, userId, name, welcome.welcomeIcon)
     const doc = await node(session, id, 'doc', welcome.welcomeDocName, welcome.welcomeDocIcon)
     failpoint('starter.between')
     const links = await makeTrip()

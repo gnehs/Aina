@@ -460,7 +460,13 @@ export function createApps(deps: AppDeps) {
      * Writes a new app's first source instead of the template's (actions/starters.ts). Nothing is built or
      * published: that happens when someone opens it, and going live stays a person's decision.
      */
-    async start(session: Session, id: ProjectId, nodeId: NodeId, source: (dir: string) => readonly RepoFile[]) {
+    async start(
+      session: Session,
+      id: ProjectId,
+      nodeId: NodeId,
+      source: (dir: string) => readonly RepoFile[],
+      reason: string,
+    ) {
       await inTurn(id, async () => {
         const h = asDeveloper(session, id)
         if (!h) return fail.notFound()
@@ -473,7 +479,7 @@ export function createApps(deps: AppDeps) {
         for (const f of source(app.dir)) files.set(f.path, f)
         const message = t.git.templateCommit(folderOf(app))
         const to = await repo.add(head, [...files.values()], message)
-        moveMain(h, deps.metaFor(session, 'apps.push', message), head, to, 1, message)
+        moveMain(h, deps.metaFor(session, 'apps.push', reason), head, to, 1, message)
       })
     },
 

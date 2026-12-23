@@ -443,6 +443,10 @@ img.ProseMirror-separator {
   white-space: nowrap;
 }
 
+.doc-editor .bn-inline-content a {
+  color: var(--accent);
+}
+
 .doc-editor [data-content-type="codeBlock"] {
   position: relative;
   margin-block: 3px;
