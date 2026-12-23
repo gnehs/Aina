@@ -657,12 +657,16 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
       .split('\n')
       .find((l) => name.test(l))
       ?.match(/\[(e\d+)\]/)?.[1] ?? ''
-  /** Has the page do something, by typing and pressing as an agent does. The page's answer. */
-  async function order(tab: string, what: object): Promise<string> {
+  /** Has the page do something, by typing and pressing as an agent does. */
+  async function start(tab: string, what: object) {
     const at = await textOf(tab)
     const typed = { type: 'type', ref: refOf(at, /命令/), text: JSON.stringify(what) }
     await ask('browser.act', { tab, action: 'type', ref: typed.ref, text: typed.text })
     await ask('browser.act', { tab, action: 'click', ref: refOf(at, /刪除全部/) })
+  }
+  /** Same, and the page's answer. */
+  async function order(tab: string, what: object): Promise<string> {
+    await start(tab, what)
     let said = ''
     await settled(async () => {
       said = await textOf(tab)
@@ -700,9 +704,13 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(t.url).toBe(m.previewUrl)
     await settled(async () => (await textOf(t.tab)).includes('hello Rakazo'))
     expect(await order(t.tab, { do: 'me' })).toContain(`"id":"${m.agent.id}","name":"Rakazo","preview":true`)
-    await order(t.tab, { do: 'fail' }).catch(() => undefined)
-    const seen = await browse<{ console: string }>('devtools', { tab: t.tab, show: 'console', level: 'error' })
-    expect(seen.console).toContain('壞掉了')
+    // The page never says how it ended.
+    await start(t.tab, { do: 'fail' })
+    let seen = { console: '' }
+    await settled(async () => {
+      seen = await browse<{ console: string }>('devtools', { tab: t.tab, show: 'console', level: 'error' })
+      return seen.console.includes('壞掉了')
+    })
     expect(seen.console).toMatch(new RegExp(`${m.app.folder}/src/main\\.tsx:\\d+:\\d+`))
     expect(seen.console).not.toMatch(/app-[A-Z0-9]+\.js/)
     // What the platform does around the app puts nothing there for the agent to look into.
