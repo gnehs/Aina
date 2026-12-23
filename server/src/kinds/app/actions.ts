@@ -41,6 +41,21 @@ export const requestPublish = defineAction({
   run: ({ handle, meta, services }, input) => services.apps.requestPublish(handle, meta, input.nodeId, input.note),
 })
 
+export const ignoreRequest = defineAction({
+  name: 'apps.ignore_request',
+  summary: t.actions.ignoreRequest,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ ...target, buildId: BuildIdSchema }),
+  example: { projectId: exampleProject, nodeId: exampleNode, buildId: exampleBuild },
+  run: ({ handle, services }, input) => services.apps.ignoreRequest(handle, input.nodeId, input.buildId),
+})
+
 /** Going live, going back to an older version and taking down are one thing: choosing what is live. */
 export const publish = defineAction({
   name: 'apps.publish',

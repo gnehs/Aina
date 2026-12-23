@@ -115,8 +115,23 @@ export function useChoosing(store: AppStore) {
     setTakingDown(false)
   }
 
+  /** The version stays in the list and can still go live, so this asks nothing first. */
+  const ignore = async ({ buildId }: Version) => {
+    const { projectId, nodeId } = store
+    setBusy(true)
+    try {
+      await api.call('apps.ignore_request', { projectId, nodeId, buildId })
+      if (store.get().preview === buildId) store.show(null)
+    } catch (e) {
+      reportFailure(e)
+    }
+    await store.load()
+    setBusy(false)
+  }
+
   return {
     busy,
+    ignore,
     /** A version that was live once was agreed to then, so going back is one press. */
     publish: (v: Version) => (v.published ? void choose(v) : setAsking(v)),
     takeDown: () => setTakingDown(true),

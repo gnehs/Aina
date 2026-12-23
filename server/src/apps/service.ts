@@ -516,6 +516,18 @@ export function createApps(deps: AppDeps) {
       return { buildId: latest.id, number: latest.number, url: `${deps.siteUrl()}/p/${h.project.id}/n/${nodeId}` }
     },
 
+    /** The owner will not put this version live. One asked for since then, which they have not seen, still waits. */
+    ignoreRequest(h: Handle<'write', 'owner'>, nodeId: NodeId, buildId: BuildId) {
+      appOf(h.view(), nodeId)
+      const store = storeOf(h)
+      const build = builds.find(store, buildId)
+      if (!build || build.nodeId !== nodeId || !isReady(build)) {
+        return fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
+      }
+      builds.dropRequests(store, nodeId, build.number)
+      return { number: build.number }
+    },
+
     /** A version about to go live, kept from now on; and the number of the one that is live. */
     release(h: Handle<'write'>, nodeId: NodeId, buildId: BuildId | null) {
       const store = storeOf(h)

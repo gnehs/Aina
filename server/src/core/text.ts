@@ -1141,6 +1141,7 @@ export const text = {
     actions: {
       get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點',
       requestPublish: '請人把一個建置成功的版本上線。只有人能按上線，這個工具只是在 APP 節點上留下你的說明',
+      ignoreRequest: '忽略請人上線的請求。版本還在，之後仍然可以上線',
       publish: '把一個版本上線、換回舊版，或下線',
       versions: '讀取節點最後改變的版本，用來發現資料有變',
       setAccess: '改一個 APP 開放給誰：只有擁有者和能開發的人、專案成員，或有連結的人。立刻生效',

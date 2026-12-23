@@ -1264,6 +1264,41 @@ try {
     await tab.close()
   })
 
+  await step(page, '連續請人上線：只看得到最新的請求；忽略或上線後，舊的請求不會再出現', async () => {
+    const { folder } = await refresh()
+    const ask = async (title: string) => {
+      await push({ [`${folder}/src/main.tsx`]: tripsApp(trips, title) }, title)
+      const { latest } = await refresh()
+      assert(mcp, 'no MCP client')
+      must(await tool(mcp, 'request_app_publish', { projectId, nodeId: node, note: title, reason: title }))
+      return latest?.number ?? 0
+    }
+    const older = await ask('更早的')
+    await ask('被忽略的')
+    const asks = page.getByRole('region', { name: /請你把.*上線/ })
+    const inList = details.locator('.app-version-asked')
+    await page.goto(nodeUrl())
+    await openDetails()
+    await version(page, older).waitFor()
+    await asks.getByRole('button', { name: `忽略第 ${older + 1} 版的上線請求` }).click()
+    await asks.waitFor({ state: 'detached' })
+    assert((await inList.count()) === 0, 'an ignored request is still among the versions')
+
+    await ask('先請的')
+    const newer = await ask('後請的')
+    await page.getByRole('region', { name: `請你把第 ${newer} 版上線` }).waitFor()
+    assert((await asks.count()) === 1, `${await asks.count()} requests above the app`)
+    assert((await inList.allInnerTexts()).join().includes('後請的'), (await inList.allInnerTexts()).join())
+    assert((await inList.count()) === 1, `${await inList.count()} requests among the versions`)
+
+    await shot(page, 'request-again')
+    await asks.getByRole('button', { name: `把第 ${newer} 版上線` }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
+    await liveIs(newer)
+    await asks.waitFor({ state: 'detached' })
+    assert((await inList.count()) === 0, 'an older request came back among the versions')
+  })
+
   await (mcp as Client | null)?.close()
   await browser.close()
 } finally {

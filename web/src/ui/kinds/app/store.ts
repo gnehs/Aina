@@ -14,10 +14,6 @@ import { useWorkspace } from '../../../state/workspace'
 export type App = Output<'apps.get'>
 export type Version = App['versions'][number]
 
-/** The version an agent waits to see live. */
-export const requestIn = (app: App): Version | undefined =>
-  app.versions.find((v) => v.requested && !v.live && !v.published)
-
 const POLL_MS = 4000
 const BUILDING_POLL_MS = 1000
 

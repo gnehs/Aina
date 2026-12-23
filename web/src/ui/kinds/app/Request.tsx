@@ -18,6 +18,7 @@ export function Request(p: {
   busy: boolean
   onPublish: () => void
   onPreview: (on: boolean) => void
+  onIgnore: () => void
 }) {
   const { asked, app, previewing } = p
   const { requested } = asked
@@ -37,6 +38,9 @@ export function Request(p: {
               {previewing ? t.endPreview : t.preview}
             </Button>
           ) : null}
+          <Button variant="ghost" disabled={p.busy} aria-label={t.ignoreOf(n)} onClick={p.onIgnore}>
+            {t.ignore}
+          </Button>
         </>
       }
     >

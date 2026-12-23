@@ -176,6 +176,14 @@ export const builds = {
       id,
     ])
   },
+  /** Takes back what was asked of this version and of every one before it, or an older request would show instead. */
+  dropRequests(store: ProjectStore, node: NodeId, upTo: number): void {
+    store.log.run(
+      `UPDATE app_builds SET requested_at = NULL, requested_note = NULL, requested_by = NULL
+       WHERE node_id = ? AND number <= ?`,
+      [node, upTo],
+    )
+  },
 
   /** Where a built file is, or null when the build has no such file: only names the build recorded are looked at. */
   file(store: ProjectStore, id: BuildId, path: string): string | null {

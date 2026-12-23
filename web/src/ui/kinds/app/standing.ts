@@ -20,3 +20,14 @@ export function standingOf(app: Facts, developer: boolean): Standing | null {
   if (!app.latest.ok) return 'failed'
   return app.untouched ? 'template' : 'ready'
 }
+
+/**
+ * The version an agent waits to see live. Only the newest request counts, and putting that version or a newer
+ * one live answers every request before it. Versions come newest first.
+ */
+export const requestIn = <V extends Pick<App['versions'][number], 'requested' | 'published'>>(app: {
+  readonly versions: readonly V[]
+}): V | undefined => {
+  const last = app.versions.find((v) => v.requested || v.published)
+  return last?.published ? undefined : last
+}
