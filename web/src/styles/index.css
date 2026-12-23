@@ -1,6 +1,7 @@
 @import "@ui-sdk/core/layer.css";
 @import "@aina/ui/tokens.css";
 @import "@aina/ui/check.css";
+@import "@aina/ui/select.css";
 
 /*
  * The values are in @aina/ui, shared with the apps people make. These are the names the screens here
@@ -320,7 +321,7 @@ textarea:where(:not([class*="aina-"])) {
   padding: 0 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-s);
-  background: var(--paper);
+  background-color: var(--paper);
   color: var(--ink);
   transition: border-color 120ms ease;
 
@@ -337,6 +338,11 @@ textarea:where(:not([class*="aina-"])) {
   &[aria-invalid] {
     border-color: var(--danger);
   }
+}
+
+/* Room for the arrow (@aina/ui/select.css). */
+select.input {
+  padding-inline-end: 28px;
 }
 
 @media (pointer: coarse) {

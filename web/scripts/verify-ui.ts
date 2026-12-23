@@ -348,6 +348,61 @@ async function gallery(browser: Browser) {
     await phone.context().close()
   })
 
+  await step(page, '下拉選單：鍵盤打開、移動、打字找、Esc 只關清單，選了照常通知', async () => {
+    const frame = await show(page, 'fields')
+    const group = frame.getByRole('combobox', { name: '分組' })
+    const open = () => group.evaluate((el) => el.matches(':open'))
+    const chosen = () => group.evaluate((el: HTMLSelectElement) => el.value)
+    // Enter is the browser's: on a select it sends the form, as it did before.
+    for (const key of ['Space', 'ArrowDown']) {
+      await group.focus()
+      await keys.press(key)
+      await page.waitForTimeout(150)
+      assert(await open(), `${key} did not open it`)
+      await keys.press('Escape')
+      assert(!(await open()), 'Escape did not close it')
+    }
+    await keys.press('Space')
+    await keys.press('ArrowDown')
+    await keys.press('Enter')
+    await frame.locator('[data-picked]', { hasText: 'c' }).waitFor()
+    assert((await chosen()) === 'c', `the disabled choice was not skipped: ${await chosen()}`)
+    assert(!(await open()), 'choosing did not close it')
+    await keys.press('Space')
+    await keys.type('tok')
+    await keys.press('Enter')
+    await frame.locator('[data-picked]', { hasText: 't' }).waitFor()
+
+    const many = frame.getByRole('combobox', { name: '很多項' })
+    await many.focus()
+    await keys.press('Space')
+    await page.waitForTimeout(200)
+    const seen = await many.evaluate((el: HTMLSelectElement) => {
+      const r = el.selectedOptions[0]?.getBoundingClientRect()
+      return r ? r.top >= 0 && r.bottom <= innerHeight : false
+    })
+    assert(seen, 'the chosen one is not in view when the list opens')
+    await page.screenshot({ path: join(OUT, 'light-select-many.png') })
+    await keys.press('Escape')
+
+    const buttons = await show(page, 'buttons')
+    await buttons.getByRole('button', { name: '對話框', exact: true }).focus()
+    await keys.press('Enter')
+    const dialog = buttons.getByRole('dialog', { name: '新增花費' })
+    const kind = dialog.getByRole('combobox', { name: '類別' })
+    await dialog.waitFor()
+    await kind.focus()
+    await keys.press('Space')
+    await page.waitForTimeout(200)
+    await page.screenshot({ path: join(OUT, 'light-select-dialog.png') })
+    await keys.press('Escape')
+    await page.waitForTimeout(250)
+    assert(!(await kind.evaluate((el) => el.matches(':open'))), 'the list is still open')
+    assert(await dialog.isVisible(), 'Escape on the list closed the dialog too')
+    await keys.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+  })
+
   await step(page, '選檔：收下合的，不合的說明原因', async () => {
     const frame = await show(page, 'fields')
     const pick = async (names: string[]) => {

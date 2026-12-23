@@ -120,6 +120,12 @@
     font-size: 13px;
   }
 
+  /* As wide as its longest level, whichever is chosen. */
+  & select.input {
+    inline-size: 9em;
+    padding-inline-end: 24px;
+  }
+
   & input.input {
     flex: 0 1 200px;
   }

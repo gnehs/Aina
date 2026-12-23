@@ -100,18 +100,6 @@
   color: var(--ink-muted);
 }
 
-.select {
-  appearance: none;
-  padding-inline-end: 28px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--icon) 50%),
-    linear-gradient(135deg, var(--icon) 50%, transparent 50%);
-  background-position:
-    calc(100% - 14px) 50%,
-    calc(100% - 9px) 50%;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
-}
-
 .item-list {
   display: grid;
   margin: 0;

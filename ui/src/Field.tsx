@@ -1,9 +1,11 @@
 import './base.css'
 import './Field.css'
 import './check.css'
+import './select.css'
 import { Field as BaseField, FieldControl, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/react/field'
 import { type CSSProperties, createContext, type ReactElement, useContext, useId, useRef } from 'react'
 import { cx } from './cx'
+import { keepEscapeToTheList } from './select-escape'
 import type {
   CheckboxProps,
   DateInputProps,
@@ -14,6 +16,8 @@ import type {
   SelectProps,
   TextareaProps,
 } from './types'
+
+keepEscapeToTheList()
 
 export function Form({ onSubmit, className, ...rest }: FormProps) {
   const sending = useRef(false)
