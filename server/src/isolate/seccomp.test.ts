@@ -5,13 +5,24 @@ import { filterFor, type Processor } from './seccomp'
 const machine: Readonly<Record<Processor, number>> = { x64: 0xc000003e, arm64: 0xc00000b7 }
 const allowed = 0x7fff0000
 
+/** The steps in the program's bytes, read once for the many calls it is asked about. */
+function read(program: Uint8Array) {
+  const bytes = new DataView(program.buffer, program.byteOffset, program.byteLength)
+  return Array.from({ length: program.length / 8 }, (_, at) => ({
+    code: bytes.getUint16(at * 8, true),
+    ifTrue: bytes.getUint8(at * 8 + 2),
+    ifFalse: bytes.getUint8(at * 8 + 3),
+    value: bytes.getUint32(at * 8 + 4, true),
+  }))
+}
+
 /** What the kernel would answer. Throws where the kernel would not take the program at all. */
-function answer(program: Uint8Array, architecture: number, call: number, args: readonly number[]): number {
-  const steps = new DataView(program.buffer, program.byteOffset, program.byteLength)
+function answer(steps: ReturnType<typeof read>, architecture: number, call: number, args: readonly number[]): number {
   let held = 0
-  for (let at = 0; at < program.length / 8; at++) {
-    const [code, value] = [steps.getUint16(at * 8, true), steps.getUint32(at * 8 + 4, true)]
-    const [ifTrue, ifFalse] = [steps.getUint8(at * 8 + 2), steps.getUint8(at * 8 + 3)]
+  for (let at = 0; at < steps.length; at++) {
+    const step = steps[at]
+    if (!step) break
+    const { code, ifTrue, ifFalse, value } = step
     if (code === 0x06) return value
     if (code === 0x05) at += value
     else if (code === 0x15) at += held === value ? ifTrue : ifFalse
@@ -33,7 +44,7 @@ const asked = [0, 1, 2, 9, 15, pid, pid + 1, 0x10000, 0x53564d41, 0x7ffeffff, 0x
 
 /** Every call that gets through, and with which arguments. */
 function through(processor: Processor, threads: readonly number[]): string[] {
-  const program = filterFor(processor, pid, threads)
+  const program = read(filterFor(processor, pid, threads))
   const ask = (call: number, args: readonly number[]) => answer(program, machine[processor], call, args)
   return numbers.flatMap((call) => asked.flatMap((a) => (ask(call, [a, a]) === allowed ? [`${call} ${a}`] : [])))
 }
@@ -57,7 +68,7 @@ describe.each(['x64', 'arm64'] as const)('%s', (processor) => {
   test('every thread may be asked about and stopped, and no other', () => {
     const [affinity, tkill] = processor === 'x64' ? [204, 200] : [123, 130]
     for (const n of [20, 126, 300, 900]) {
-      const program = filterFor(processor, pid, crowd(n))
+      const program = read(filterFor(processor, pid, crowd(n)))
       const may = (call: number, id: number) => answer(program, machine[processor], call, [id]) === allowed
       for (const call of [affinity, tkill]) {
         expect(crowd(n).every((id) => may(call, id))).toBe(true)
@@ -67,7 +78,7 @@ describe.each(['x64', 'arm64'] as const)('%s', (processor) => {
   })
 
   test('a call made as another kind of processor ends the process', () => {
-    const program = filterFor(processor, pid, crowd(300))
+    const program = read(filterFor(processor, pid, crowd(300)))
     for (const other of [0x40000003, 0x40000028, machine[processor === 'x64' ? 'arm64' : 'x64']])
       expect(answer(program, other, 3, [])).toBe(0x80000000)
   })
