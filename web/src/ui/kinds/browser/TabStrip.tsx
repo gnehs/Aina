@@ -2,7 +2,7 @@ import { AinaIcon, IconButton } from '@aina/ui'
 /** The row of tabs, as in any browser: they share the room, and none moves away under the pointer. */
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { type MouseEvent, useMemo, useState } from 'react'
+import { type MouseEvent, useCallback, useMemo, useState } from 'react'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
 import { AgentAvatar, agentFaceOf } from '../../parts'
@@ -44,6 +44,13 @@ export function TabStrip({
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   /** While tabs are being closed one after another their width stays, so the next × comes under the pointer. */
   const [held, setHeld] = useState<number | null>(null)
+  // React learns of a pointer that leaves from the element it was over. The tab just closed is no longer
+  // there to say so, and the tabs would stay narrow.
+  const strip = useCallback((nav: HTMLElement) => {
+    const left = () => setHeld(null)
+    nav.addEventListener('pointerleave', left)
+    return () => nav.removeEventListener('pointerleave', left)
+  }, [])
   const [inMenu, setInMenu] = useState(false)
 
   const closing = (e: MouseEvent<HTMLElement>, x: Tab) => {
@@ -115,7 +122,7 @@ export function TabStrip({
       aria-label={t.tabs}
       data-held={held !== null || undefined}
       style={held === null ? undefined : ({ '--tab-w': `${held}px` } as React.CSSProperties)}
-      onPointerLeave={() => setHeld(null)}
+      ref={strip}
     >
       <ul>
         {groups.flatMap(({ agent, tabs }) => {
