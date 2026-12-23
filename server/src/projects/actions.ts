@@ -46,7 +46,8 @@ export const listProjects = defineAction({
 
 /**
  * Asked every two seconds by every open page. `list` changes when `projects.list` would answer differently.
- * A tree read at a `basis` below its number here is out of date.
+ * A tree read at a `basis` below its number here is out of date. `faces` changes with the avatars the person
+ * may see, and `images` comes along when it is not what the page sent.
  */
 export const projectVersions = defineAction({
   name: 'projects.versions',
@@ -55,9 +56,9 @@ export const projectVersions = defineAction({
   humanOnly: true,
   scope: 'account',
   mutates: false,
-  input: z.object({ trees: z.array(ProjectIdSchema) }),
+  input: z.object({ trees: z.array(ProjectIdSchema), faces: z.string().optional() }),
   example: { trees: ['prj_01JEXAMPLE0000000000000000'] },
-  run: (ctx, input) => ctx.services.projects.versions(ctx.session, input.trees),
+  run: (ctx, input) => ctx.services.projects.versions(ctx.session, input.trees, input.faces),
 })
 
 export const getProject = defineAction({

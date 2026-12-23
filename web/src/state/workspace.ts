@@ -47,6 +47,8 @@ export type WorkspaceState = {
   readonly guest: boolean
   /** Known a moment before `ready`, while the projects are still being read. */
   readonly me: Me | null
+  /** The picture each person and AI partner has now, where it may differ from what came with a name. */
+  readonly faces: Readonly<Record<string, string | null>>
   readonly projects: readonly Project[]
   readonly trees: Readonly<Record<string, TreeState>>
   /** Row keys (`p:<id>` or `n:<id>`) open in the sidebar. Kept on this device. */
@@ -77,6 +79,7 @@ let state: WorkspaceState = {
   expired: false,
   guest: false,
   me: null,
+  faces: {},
   projects: [],
   trees: {},
   expanded: readExpanded(),
@@ -146,6 +149,24 @@ export const projectById = (id: ProjectId) => state.projects.find((p) => p.id ==
 
 /** The version the list on the screen was read at, in `projects.versions`' terms; null when it was read for itself. */
 let listed: string | null = null
+
+/** What `projects.versions` last said the avatars were. */
+let facesAt = ''
+
+/**
+ * A name read earlier carries the address its picture had then. These say what it is now, for every id
+ * that has had one since the page opened; null: it has none any more.
+ */
+function tookFaces(images: Readonly<Record<string, string>>) {
+  set((s) => {
+    const gone = Object.keys(s.faces).map((id) => [id, null] as const)
+    const faces = { ...Object.fromEntries(gone), ...images }
+    const own = s.me && faces[s.me.id]
+    if (!s.me || own === undefined || own === (s.me.image ?? null)) return { faces }
+    const { image: _, ...me } = s.me
+    return { faces, me: own ? { ...me, image: own } : me }
+  })
+}
 
 /** One at a time, so a slow answer never puts back a list from before a project was made. */
 const readProjects = latest(async () => {
@@ -283,8 +304,10 @@ const catchUp = (projectId: ProjectId, changedAt: number) =>
 /** One small question about everything on the screen; only what changed is read. */
 const readChanged = latest(async () => {
   const trees = state.projects.map((p) => p.id).filter((id) => readyTree(id))
-  const now = await api.call('projects.versions', { trees })
+  const now = await api.call('projects.versions', { trees, faces: facesAt })
   if (state.status !== 'ready') return
+  facesAt = now.faces
+  if (now.images) tookFaces(now.images)
   for (const id of trees) void catchUp(id, now.trees[id] ?? 0)
   if (now.list === listed) return
   await readProjects()
@@ -384,13 +407,14 @@ export const workspace = {
     try {
       await api.call('account.logout', {})
     } finally {
-      set({ status: 'signed-out', expired: false, me: null, projects: [], trees: {}, renaming: null })
+      facesAt = ''
+      set({ status: 'signed-out', expired: false, me: null, faces: {}, projects: [], trees: {}, renaming: null })
     }
   },
 
   /** After the person edits their own profile. */
   setMe(me: Me) {
-    set({ me })
+    set((s) => ({ me, faces: { ...s.faces, [me.id]: me.image ?? null } }))
   },
 
   async refreshProjects() {

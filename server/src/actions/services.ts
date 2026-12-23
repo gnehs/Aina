@@ -48,7 +48,7 @@ import type { Avatars } from './avatars'
 import type { Browser } from './browser'
 import type { Deletion } from './deletion'
 import type { Exports } from './exports'
-import type { FaceBook, Faces } from './faces'
+import { avatarPath, type FaceBook, type Faces, viewerOf } from './faces'
 import type { Files } from './files'
 import type { Personas } from './personas'
 import type { Secrets } from './secrets'
@@ -344,12 +344,19 @@ export function createServices(deps: ServiceDeps) {
      * How the list and the trees someone has on the screen are now, in as few bytes as it takes to see that
      * one of them changed. Only the projects asked about are opened; one they cannot read is left out.
      */
-    versions(session: Session, trees: readonly ProjectId[]) {
+    versions(session: Session, trees: readonly ProjectId[], facesKnown?: string) {
       const asked = new Set(trees)
       const open = gate.readable(session).filter((h) => asked.has(h.project.id))
+      const viewer = viewerOf(session)
+      const seen = [...(viewer ? aina.avatars.seenBy(viewer) : [])]
+      const faces = Bun.hash(JSON.stringify(seen.toSorted())).toString(36)
       return {
         list: Bun.hash(JSON.stringify(projects.list(session))).toString(36),
         trees: Object.fromEntries(open.map((h) => [h.project.id, h.view().treeChangedAt()])),
+        faces,
+        ...(faces !== facesKnown && {
+          images: Object.fromEntries(seen.map(([id, hash]) => [id, avatarPath(id, hash)])),
+        }),
       }
     },
   }
