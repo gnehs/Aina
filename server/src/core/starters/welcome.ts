@@ -44,7 +44,7 @@ const code = (body: string) => `\`\`\`text\n${body}\n\`\`\``
 export function welcomeDoc({ site, isAdmin, browser, terminal, here, trip }: WelcomeFacts): string {
   const tripName = trip?.name ?? travelName
   const more = [
-    `- ${link('文件', trip?.overview)}：寫計畫和筆記，可以嵌入資料庫和試算表。`,
+    `- ${link('文件', trip?.overview)}：寫計畫和筆記，AI 夥伴可以在裡面嵌入資料庫和試算表。`,
     `- ${link('試算表', trip?.schedule)}：排時間表、算花費，支援公式。`,
     `- ${link('資料庫', trip?.data)}：一筆一筆的資料，可以用表格、月曆、時間軸和圖庫看。`,
     `- ${link('檔案庫', here.files)}：放照片和文件；Excel、CSV、Word 可以匯入成試算表、資料庫或文件。`,
