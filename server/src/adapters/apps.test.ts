@@ -309,6 +309,10 @@ describe('the page around an app opened by itself', () => {
     new Function(...Object.keys(around), appFrameScript)(...Object.values(around))
     const open = (url: string, source: unknown = inside) => hear({ source, data: { aina: 'open', url } })
     open('https://example.com/', {})
+    // The person's focus is beside the app: whatever they pressed was not in it.
+    around.document.activeElement = {} as typeof frame
+    open('https://beside.example.com/')
+    around.document.activeElement = frame
     for (const own of ['https://nas.local/', 'http://other.aina.test/', 'javascript:alert(1)']) open(own)
     expect(shown).toEqual([])
     open('https://example.com/a b')
