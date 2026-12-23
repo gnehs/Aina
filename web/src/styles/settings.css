@@ -208,7 +208,7 @@
 
 .setting-edit {
   gap: 6px;
-  flex: 0 1 280px;
+  flex: 0 0 min(280px, 50%);
   min-width: 0;
 
   & > div {
@@ -278,7 +278,7 @@
 
 .combo {
   position: relative;
-  flex: 0 1 280px;
+  flex: 0 0 min(280px, 50%);
   min-width: 0;
 
   & > .aina-input {
@@ -450,6 +450,7 @@
 
 .agent-connect {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   margin-top: 14px;
   padding: 16px 18px 4px;
@@ -463,6 +464,7 @@
 
 .agent-prompt {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding-top: 14px;
 
@@ -525,40 +527,86 @@
 
 /* The server's settings (ui/settings/server-form.tsx) */
 
-.setting-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 12px;
+.settings-section > :is(.aina-notice, .setting-tried) {
+  margin-block: 14px;
 }
 
-.setting-source {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 8px;
+.settings-section > form > .aina-notice {
+  margin-bottom: 14px;
+}
+
+.settings-status {
+  display: grid;
+  gap: 4px;
+  padding-top: 14px;
+  font-size: 14px;
+
+  & > p + p {
+    font-size: 13px;
+    color: var(--aina-ink-muted);
+  }
+}
+
+.setting-control {
+  display: grid;
+  flex: 0 0 min(280px, 50%);
+  gap: 6px;
   min-width: 0;
-  font-size: 12px;
-  color: var(--aina-ink-muted);
-  overflow-wrap: anywhere;
+
+  & .aina-input {
+    width: 100%;
+  }
+
+  &[data-kind="number"] {
+    flex: none;
+    justify-items: end;
+    max-width: 200px;
+  }
+
+  &[data-kind="secret"] {
+    flex: 0 1 auto;
+  }
 }
 
-.aina-input.setting-lines {
-  padding-block: 7px;
-  font: inherit;
-  line-height: 1.5;
+/* Addresses and what is copied somewhere else are too long to stand beside their name. */
+.setting-row:has(> [data-kind="origins"]) {
+  flex-direction: column;
+  align-items: stretch;
+
+  & > .setting-control {
+    flex: none;
+  }
+}
+
+.setting-row[data-copies] > .copy-field {
+  flex: 1;
+}
+
+.setting-control textarea.aina-input {
+  min-height: 0;
+  padding-block: 8px;
+  line-height: 1.6;
   resize: vertical;
+  field-sizing: content;
 }
 
 .setting-number {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
   font-size: 14px;
   color: var(--aina-ink-muted);
 
-  & .aina-input {
-    width: 12ch;
+  & > .aina-input {
+    width: 9ch;
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & > .aina-select {
+    width: auto;
+    text-align: start;
   }
 }
 
@@ -566,46 +614,103 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  min-height: 36px;
+  justify-content: flex-end;
+  gap: 6px;
 
-  & .aina-input {
+  & > output {
+    margin-inline-end: 6px;
+    font-size: 14px;
+    color: var(--aina-ink-muted);
+  }
+
+  & > .aina-input {
     flex: 1 1 200px;
+    width: 280px;
     min-width: 0;
   }
 }
 
-.setting-advanced {
-  & > summary {
-    padding: 4px 0;
-    font-size: 14px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  & > div {
-    display: grid;
-    gap: 14px;
-    padding-top: 10px;
-  }
+.setting-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
 }
 
-.setting-confirm {
-  display: grid;
-  gap: 8px;
-
-  & ul {
-    display: grid;
-    gap: 4px;
-    margin: 0;
-    padding-inline-start: 18px;
-  }
+.setting-what {
+  font-weight: 400;
+  color: var(--aina-ink-muted);
 }
 
 .setting-startup {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  display: block;
+  margin-top: 4px;
   font-size: 13px;
+  color: var(--aina-ink);
   overflow-wrap: anywhere;
+}
+
+.setting-warning {
+  display: block;
+
+  & + & {
+    margin-top: 10px;
+  }
+}
+
+.setting-test {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 0 4px;
+  border-top: 1px solid var(--aina-line);
+
+  & > .aina-notice {
+    flex: 1 1 100%;
+  }
+}
+
+.setting-checks {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  & > .aina-error:empty {
+    display: none;
+  }
+}
+
+.issued-link {
+  display: grid;
+  gap: 14px;
+
+  & > p {
+    font-size: 13px;
+    color: var(--aina-ink-muted);
+  }
+}
+
+/* What was changed and not saved stays in sight, whatever is scrolled. */
+.settings-save {
+  position: sticky;
+  z-index: 1;
+  bottom: -40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -32px -40px;
+  padding: 12px 32px;
+  border-top: 1px solid var(--aina-line);
+  background: var(--aina-paper-raised);
+
+  & > p {
+    flex: 1;
+    font-size: 14px;
+    color: var(--aina-ink-muted);
+  }
 }
 
 @media (max-width: 767px) {
@@ -685,6 +790,12 @@
     scrollbar-gutter: auto;
   }
 
+  .settings-save {
+    bottom: calc(-1 * max(32px, env(safe-area-inset-bottom)));
+    margin: 0 -20px calc(-1 * max(32px, env(safe-area-inset-bottom)));
+    padding: 10px 20px max(10px, env(safe-area-inset-bottom));
+  }
+
   .settings-close {
     top: max(6px, env(safe-area-inset-top));
     right: 6px;
@@ -694,13 +805,17 @@
 }
 
 @media (max-width: 480px) {
-  .setting-row:has(> :is(.setting-edit, .combo)) {
+  .setting-row:has(> :is(.setting-edit, .combo, .setting-control:not([data-kind="number"]))) {
     flex-direction: column;
     align-items: stretch;
 
-    & > :is(.setting-edit, .combo) {
+    & > :is(.setting-edit, .combo, .setting-control) {
       flex: none;
     }
+  }
+
+  .setting-secret {
+    justify-content: flex-start;
   }
 
   .avatar-row {

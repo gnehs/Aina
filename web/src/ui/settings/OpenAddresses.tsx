@@ -1,18 +1,34 @@
-import { Button } from '@aina/ui'
-import { type FormEvent, useEffect, useId, useState } from 'react'
+import {
+  AinaIcon,
+  Button,
+  Checkbox,
+  Dialog,
+  DialogClose,
+  Field,
+  Form,
+  Inline,
+  Input,
+  List,
+  ListItem,
+  MenuItem,
+  Notice,
+} from '@aina/ui'
+import { useEffect, useId, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { Waiting } from '../parts'
+import { MoreMenu, Section } from './parts'
 
 type Address = Output<'admin.list_open_addresses'>['addresses'][number]
 const uses = ['browser', 'terminal', 'automation'] as const
 type Use = Pick<Address, (typeof uses)[number]>
+const t = text.admin.addresses
 
 /** Splits on anything people put between numbers. null when a part is not a port. */
-export function readPorts(raw: string): number[] | null {
+function readPorts(raw: string): number[] | null {
   const parts = raw.split(/[\s,，、;；]+/).filter(Boolean)
   const ports = parts.map(Number)
   return ports.every((p) => Number.isInteger(p) && p >= 1 && p <= 65535) ? ports : null
@@ -20,12 +36,10 @@ export function readPorts(raw: string): number[] | null {
 
 /** Addresses inside the network that agents may reach. Nothing is listed until an admin adds it. */
 export function OpenAddresses() {
-  const id = useId()
-  const t = text.admin.addresses
   const [addresses, setAddresses] = useState<readonly Address[] | null>(null)
-  const [portsWrong, setPortsWrong] = useState(false)
-  const [useMissing, setUseMissing] = useState(false)
   const [busy, setBusy] = useState(false)
+  /** The one whose use is being changed, or a new one. */
+  const [editing, setEditing] = useState<Address | 'new' | null>(null)
   useEffect(() => {
     api.call('admin.list_open_addresses', {}).then((r) => setAddresses(r.addresses), reportFailure)
   }, [])
@@ -35,19 +49,75 @@ export function OpenAddresses() {
     try {
       setAddresses((await ask).addresses)
       notify(done, { type: 'success' })
-      return true
+      setEditing(null)
     } catch (error) {
       reportFailure(error)
-      return false
     } finally {
       setBusy(false)
     }
   }
 
-  const open = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const formEl = e.currentTarget
-    const form = new FormData(formEl)
+  return (
+    <Section title={t.title} lead={t.lead} action={<Button onClick={() => setEditing('new')}>{t.add}</Button>}>
+      {addresses === null ? (
+        <Waiting />
+      ) : addresses.length === 0 ? (
+        <p className="settings-none">{t.empty}</p>
+      ) : (
+        <List label={t.title}>
+          {addresses.map((a) => (
+            <ListItem
+              key={a.id}
+              icon={<AinaIcon name="server" />}
+              title={
+                <>
+                  {a.host} <span className="setting-what">{t.portsOf(a.ports)}</span>
+                </>
+              }
+              meta={`${t.usedByList(uses.filter((u) => a[u]).map((u) => t.uses[u]))} · ${t.meta(a.addedBy, absoluteTime(a.at))}`}
+              actions={
+                <MoreMenu label={text.settings.more(a.host)}>
+                  <MenuItem onSelect={() => setEditing(a)}>
+                    <AinaIcon name="pen" />
+                    {t.changeUse}
+                  </MenuItem>
+                  <MenuItem
+                    danger
+                    disabled={busy}
+                    onSelect={() => void change(api.call('admin.close_address', { addressId: a.id }), t.closed)}
+                  >
+                    <AinaIcon name="close" />
+                    {t.close}
+                  </MenuItem>
+                </MoreMenu>
+              }
+            />
+          ))}
+        </List>
+      )}
+      <Dialog
+        title={editing === 'new' || editing === null ? t.addTitle : t.changeUseOf(editing.host)}
+        open={editing !== null}
+        onOpenChange={(open) => (open ? undefined : setEditing(null))}
+      >
+        {editing ? <AddressForm of={editing} change={change} /> : null}
+      </Dialog>
+    </Section>
+  )
+}
+
+function AddressForm({
+  of,
+  change,
+}: {
+  of: Address | 'new'
+  change: (ask: Promise<{ addresses: Address[] }>, done: string) => Promise<void>
+}) {
+  const id = useId()
+  const [portsWrong, setPortsWrong] = useState(false)
+  const [useMissing, setUseMissing] = useState(false)
+
+  const submit = (form: FormData, formEl: HTMLFormElement) => {
     const ports = readPorts(String(form.get('ports') ?? ''))
     setPortsWrong(ports === null)
     if (ports === null) {
@@ -62,126 +132,57 @@ export function OpenAddresses() {
       formEl.querySelector<HTMLInputElement>('[name=browser]')?.focus()
       return
     }
-    const input = {
-      host: String(form.get('host') ?? ''),
-      ports,
-      ...use,
-    }
-    if (await change(api.call('admin.open_address', input), t.opened)) formEl.reset()
-  }
-
-  const setUse = (a: Address, use: Partial<Use>) => {
-    const { browser, terminal, automation } = { ...a, ...use }
-    const input = { addressId: a.id, browser, terminal, automation }
-    return change(api.call('admin.set_address_use', input), text.admin.saved)
+    return of === 'new'
+      ? change(api.call('admin.open_address', { host: String(form.get('host') ?? ''), ports, ...use }), t.opened)
+      : change(api.call('admin.set_address_use', { addressId: of.id, ...use }), text.admin.saved)
   }
 
   return (
-    <section className="account-section" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{t.title}</h2>
-      <p className="lead">{t.lead}</p>
-      {addresses === null ? (
-        <Waiting />
-      ) : addresses.length === 0 ? (
-        <p className="muted">{t.empty}</p>
-      ) : (
-        <ul className="item-list" aria-label={t.title}>
-          {addresses.map((a) => (
-            <li key={a.id} className="item">
-              <span className="item-main">
-                <span className="item-title">
-                  {a.host}
-                  <span className="badge muted">{t.portsOf(a.ports)}</span>
-                </span>
-                <span className="item-meta">{t.meta(a.addedBy, absoluteTime(a.at))}</span>
-              </span>
-              <span className="item-actions">
-                {uses.map((use) => (
-                  <label key={use} className="check-row compact">
-                    <input
-                      type="checkbox"
-                      checked={a[use]}
-                      disabled={busy}
-                      onChange={(e) => void setUse(a, { [use]: e.currentTarget.checked })}
-                    />
-                    <span>{t.uses[use]}</span>
-                  </label>
-                ))}
-                <Button
-                  small
-                  disabled={busy}
-                  aria-label={t.closeOf(a.host)}
-                  onClick={() => void change(api.call('admin.close_address', { addressId: a.id }), t.closed)}
-                >
-                  {t.close}
-                </Button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form className="account-form" onSubmit={(e) => void open(e)} aria-labelledby={`${id}-title`}>
-        <div className="aina-field">
-          <label className="aina-label" htmlFor={`${id}-host`}>
-            {t.host}
-          </label>
-          <input
-            className="aina-input"
-            id={`${id}-host`}
-            name="host"
-            required
-            maxLength={255}
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-describedby={`${id}-host-hint`}
-          />
-          <small className="aina-hint" id={`${id}-host-hint`}>
-            {t.hostHint}
-          </small>
-        </div>
-        <div className="aina-field">
-          <label className="aina-label" htmlFor={`${id}-ports`}>
-            {t.ports}
-          </label>
-          <input
-            className="aina-input"
-            id={`${id}-ports`}
-            name="ports"
-            autoComplete="off"
-            aria-invalid={portsWrong || undefined}
-            aria-describedby={`${id}-ports-hint`}
-            onChange={() => setPortsWrong(false)}
-          />
-          <small className={portsWrong ? 'aina-error' : 'aina-hint'} id={`${id}-ports-hint`} aria-live="polite">
-            {portsWrong ? t.portsWrong : t.portsHint}
-          </small>
-        </div>
-        <fieldset className="check-group" aria-describedby={`${id}-warning ${id}-use-wrong`}>
-          <legend className="aina-label">{t.usedBy}</legend>
-          {uses.map((use) => (
-            <label key={use} className="check-row">
-              <input type="checkbox" name={use} onChange={() => setUseMissing(false)} />
-              <span>
-                {t.uses[use]}
-                <small className="aina-hint">{t.reach[use]}</small>
-              </span>
-            </label>
-          ))}
-          <small className="aina-hint" id={`${id}-warning`}>
-            {t.warning}
-          </small>
-          <small className="aina-error" id={`${id}-use-wrong`} aria-live="polite">
-            {useMissing ? t.usedByWrong : null}
-          </small>
-        </fieldset>
-        <div className="form-actions">
-          <Button type="submit" variant="primary" disabled={busy}>
-            {t.open}
-          </Button>
-        </div>
-      </form>
-    </section>
+    <Form onSubmit={submit} aria-label={t.title}>
+      {of === 'new' ? (
+        <>
+          <Field label={t.host} hint={t.hostHint}>
+            <Input
+              name="host"
+              required
+              maxLength={255}
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </Field>
+          <Field label={t.ports} hint={t.portsHint} error={portsWrong ? t.portsWrong : null}>
+            <Input name="ports" autoComplete="off" onChange={() => setPortsWrong(false)} />
+          </Field>
+        </>
+      ) : null}
+      <fieldset className="setting-checks" aria-describedby={`${id}-warning ${id}-missing`}>
+        <legend className="aina-label">{t.usedBy}</legend>
+        {uses.map((use) => (
+          <Checkbox
+            key={use}
+            name={use}
+            defaultChecked={of !== 'new' && of[use]}
+            hint={t.reach[use]}
+            onChange={() => setUseMissing(false)}
+          >
+            {t.uses[use]}
+          </Checkbox>
+        ))}
+        <p className="aina-error" id={`${id}-missing`} role="alert">
+          {useMissing ? t.usedByWrong : null}
+        </p>
+      </fieldset>
+      <div id={`${id}-warning`}>
+        <Notice tone="warning">{t.warning}</Notice>
+      </div>
+      <Inline end>
+        <DialogClose>{text.agents.cancel}</DialogClose>
+        <Button type="submit" variant="primary">
+          {of === 'new' ? t.open : text.agents.save}
+        </Button>
+      </Inline>
+    </Form>
   )
 }

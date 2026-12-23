@@ -27,7 +27,7 @@ import { absoluteTime, relativeTime } from '../format'
 import { SettingRow, Waiting } from '../parts'
 import { AvatarRow } from './AvatarSection'
 import { EditRow, MoreMenu, Section } from './parts'
-import { TimeZoneRow } from './TimeZoneRow'
+import { TimeZonePicker } from './TimeZonePicker'
 
 type Security = Output<'account.security'>
 type Passkey = Security['passkeys'][number]
@@ -64,7 +64,15 @@ export function ProfileSettings() {
           </output>
         )}
       </SettingRow>
-      <TimeZoneRow value={me.timezone} onChange={(timezone) => void save({ timezone }).catch(reportFailure)} />
+      <SettingRow title={text.settings.timezone}>
+        {(tied) => (
+          <TimeZonePicker
+            tied={tied}
+            value={me.timezone}
+            onChange={(timezone) => void save({ timezone }).catch(reportFailure)}
+          />
+        )}
+      </SettingRow>
     </Section>
   )
 }

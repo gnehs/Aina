@@ -7,11 +7,14 @@ import { SettingRow } from '../parts'
 /** A part of a settings page. Without a title it is the first thing on the page, whose title is above it. */
 export function Section({
   title,
+  label,
   lead,
   action,
   children,
 }: {
   title?: ReactNode
+  /** Its name for who cannot see that it is the first or the only one. */
+  label?: string
   lead?: ReactNode
   /** What starts something new here. It stands at the end of the title. */
   action?: ReactNode
@@ -19,7 +22,11 @@ export function Section({
 }) {
   const id = useId()
   return (
-    <section className="settings-section" aria-labelledby={title ? id : undefined}>
+    <section
+      className="settings-section"
+      aria-labelledby={title ? id : undefined}
+      aria-label={title ? undefined : label}
+    >
       {title || lead || action ? (
         <div className="settings-section-head">
           <div>

@@ -10,6 +10,11 @@ const usageOf = (command: string) => `用法：${inDocker} ${command}\n不是用
 const broughtBy = (via: string | null) => (via ? `（${via} 用到的）` : ' ')
 const needsScript = (scripted: boolean) => (scripted ? '。它要執行安裝腳本才會產生，平台不執行套件的腳本' : '')
 
+const megabytes = (mb: number) => {
+  const gb = mb / 1024
+  return gb >= 1 && Number(gb.toFixed(2)) === gb ? `${gb} GB` : `${mb} MB`
+}
+
 export const text = {
   errors: {
     notFound: '找不到',
@@ -281,7 +286,7 @@ export const text = {
     },
   },
   scim: {
-    unauthorized: 'SCIM token 無效或已撤銷。請管理員在 Aina 的「設定 → 登入和 SSO」重新產生',
+    unauthorized: 'SCIM token 無效或已作廢。請管理員在 Aina 的「設定 → 登入和 SSO」重新產生',
     notFound: '找不到',
     exists: '名冊裡已經有這個 externalId',
     lastAdmin: '這是最後一位啟用中的管理員，所以沒有停用。請先在 Aina 設定另一位管理員，下次同步就會停用',
@@ -471,6 +476,8 @@ export const text = {
       next_start: '下次啟動才用新的',
     },
     units: { mb: 'MB', minutes: '分鐘', browsers: '個', commands: '個', processes: '個' },
+    /** In GB where that says exactly the same. */
+    megabytes,
     choices: { off: '不用', auto: '自動選', intel: 'Intel', nvidia: 'NVIDIA' },
     switches: { on: '開', off: '關' },
     problems: {
@@ -489,11 +496,11 @@ export const text = {
       choice: (options: string) => `要填其中一個：${options}`,
       secret: '太長，或有看不見的字元',
       longerThanMost: (max: number) => `不能超過「指令最多能跑多久」（${max} 分鐘）`,
-      largerThanProject: (max: number) => `不能超過每個專案的檔案總量（${max} MB）`,
+      largerThanProject: (max: number) => `不能超過每個專案的檔案總量（${megabytes(max)}）`,
       clientId: '有身分服務的網址，就要有 Client ID',
       secretForNewIssuer: '換了身分服務，請重新填 client secret。沒有的話選「沒有 secret」',
       withoutCurrent: (origin: string) => `要包含你現在用的網址 ${origin}，不然存了就打不開`,
-      moreThanFree: (free: number) => `磁碟現在只剩 ${free} MB，這樣會停止所有指令`,
+      moreThanFree: (free: number) => `磁碟現在只剩 ${megabytes(free)}，這樣會停止所有指令`,
       noProgram: '這台伺服器沒有這個服務，要先照使用說明加上',
       badEnv: (name: string) => `不能改回去：環境變數 ${name} 的值看不懂`,
       lockedOut: '這樣改之後，你自己就沒有方式能登入了',
