@@ -315,10 +315,14 @@
   & code {
     font-family: var(--code);
   }
-  /* A touch screen always shows the button, so the first line leaves it its corner. */
-  @media (hover: none) {
+  /* The words leave the button its corner: beside them, or above them where lines are short. */
+  & > pre {
+    padding-inline-end: 88px;
+  }
+  @media (max-width: 767px) {
     & > pre {
       padding-block-start: 52px;
+      padding-inline-end: 18px;
     }
   }
   & > div > select {
@@ -326,18 +330,13 @@
   }
 }
 
+/* Always there: copying what is in one is the first thing the welcome doc asks for. */
 .doc-code-copy {
   position: absolute;
   inset-block-start: 8px;
   inset-inline-end: 8px;
   white-space: nowrap;
   user-select: none;
-}
-/* Out of the way of the code until it is wanted, where there is a pointer to want it with. */
-@media (hover: hover) {
-  :not(:hover) > .doc-code-copy:not(:focus-visible) {
-    clip-path: inset(50%);
-  }
 }
 
 /* What an agent changed (parts.css). Blocks of one change share one line, from the first words to the last. */
