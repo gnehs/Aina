@@ -1,8 +1,10 @@
-import { expect, test } from 'bun:test'
+import { afterAll, expect, test } from 'bun:test'
 import { codeInAddress, goToConnect, isConnectPage } from './connect'
 
 /** As much of a browser as going to an address touches. */
 const at = { pathname: '/connect' }
+const before = { location: globalThis.location, history: globalThis.history }
+afterAll(() => Object.assign(globalThis, before))
 Object.assign(globalThis, {
   location: at,
   history: { pushState: (_: unknown, __: string, to: string) => Object.assign(at, { pathname: to }) },

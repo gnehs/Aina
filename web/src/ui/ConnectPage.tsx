@@ -7,6 +7,7 @@ import type { Input as InputOf, Output } from '../api/contract'
 import { codeInAddress, goToConnect, useConnectCode } from '../state/connect'
 import { failureOf, reportFailure } from '../state/feedback'
 import { settingsPaths } from '../state/router'
+import { watchSettled } from '../state/settled'
 import { useWorkspace } from '../state/workspace'
 import { text } from '../text'
 import { absoluteTime, relativeTime } from './format'
@@ -181,6 +182,17 @@ function Decide({
   const [name, setName] = useState(asked.name)
   const [days, setDays] = useState(0)
   const [busy, setBusy] = useState<'connect' | 'refuse' | null>(null)
+  /** Whether a press on「連接」is taken. Nothing looks different; the attribute is for what drives the page. */
+  const [settled, setSettled] = useState(false)
+  const meant = useRef(false)
+  useEffect(
+    () =>
+      watchSettled((now) => {
+        meant.current = now
+        setSettled(now)
+      }),
+    [],
+  )
 
   useEffect(() => {
     api.call('agents.list', {}).then((r) => setAgents(r.agents), reportFailure)
@@ -199,6 +211,7 @@ function Decide({
     }
   }
   const connect = () => {
+    if (!meant.current) return
     const agent: InputOf<'agents.approve_connection'>['agent'] = chosen ? { agentId: chosen.id } : { name }
     return decide('connect', async () => {
       const approved = await api.call('agents.approve_connection', {
@@ -305,7 +318,7 @@ function Decide({
           </div>
         </Fold>
 
-        <div className="connect-actions">
+        <div className="connect-actions" data-settled={settled || undefined}>
           <Button type="submit" variant="primary" wide busy={busy === 'connect'} disabled={busy === 'refuse'}>
             {text.connect.connect}
           </Button>

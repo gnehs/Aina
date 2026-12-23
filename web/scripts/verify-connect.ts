@@ -31,7 +31,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, chromium, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { pressConnect, removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -322,7 +322,7 @@ try {
   await step('按下「連接」，等著的 AI 夥伴自己連上，存進 Codex 和 Claude Code 的設定', async () => {
     const waiting = first.step('wait')
     await guest.waitForTimeout(1000)
-    await guest.getByRole('button', { name: '連接', exact: true }).click()
+    await pressConnect(guest)
     await heading(guest)
       .filter({ hasText: /正在連線|連上了/ })
       .waitFor()
@@ -439,7 +439,7 @@ try {
     assert((await ann.getByText('瀏覽器登入過的網站').count()) === 0, 'it says nothing of a browser that is off')
     await shot(ann, 'existing', true)
     const waiting = second.step('wait')
-    await ann.getByRole('button', { name: '連接', exact: true }).click()
+    await pressConnect(ann)
     assert((await waiting).trim() === 'connected', 'connected again')
     const checked = await second.step('check')
     assert(checked.includes(TRAVEL) && !checked.includes(MONEY), 'what it had, and no more')
@@ -558,7 +558,6 @@ try {
         code_challenge: createHash('sha256').update(verifier).digest('base64url'),
         code_challenge_method: 'S256',
       })}`
-    const connect = ann.getByRole('button', { name: '連接', exact: true })
     const looks = async (name: string) => {
       await checkLooks(ann)
       await shot(ann, name, true)
@@ -593,7 +592,14 @@ try {
     const itsAddress = ann.url()
     await inEveryLight('tool-confirm')
 
-    await connect.click()
+    // The second click of a double click, on a window that was just closed over the page, is not taken.
+    await ann.evaluate(() => {
+      window.dispatchEvent(new Event('focus'))
+      document.querySelector<HTMLButtonElement>('.connect-actions button[type=submit]')?.click()
+    })
+    await ann.waitForTimeout(1000)
+    assert(ann.url() === itsAddress, `a press at once does nothing: ${ann.url()}`)
+    await pressConnect(ann)
     await ann.waitForURL(`${redirect}?**`)
     const back = visits.find((v) => v.url.pathname === '/callback')
     assert(back, 'the browser came back to the tool')
@@ -633,7 +639,7 @@ try {
     await ann.goto(asked.link)
     await heading(ann).filter({ hasText: '遲到的 on Codex' }).waitFor()
     writeFileSync(clockFile, String(10 * 60_000))
-    await ann.getByRole('button', { name: '連接', exact: true }).click()
+    await pressConnect(ann)
     await heading(ann).filter({ hasText: '找不到這個申請' }).waitFor()
     assert(ann.url() === asked.link, `said at that address: ${ann.url()}`)
     const told = await late.step('wait')

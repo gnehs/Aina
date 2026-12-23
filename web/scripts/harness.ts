@@ -290,3 +290,9 @@ export function createScript(script: {
   }
   return { out, step, open, openTab, shot, measured, finish }
 }
+
+/** 「連接」is taken only once the confirm page has been in front for a moment (web/src/state/settled.ts). */
+export async function pressConnect(page: Page): Promise<void> {
+  await page.locator('[data-settled]').waitFor()
+  await page.getByRole('button', { name: '連接', exact: true }).click()
+}
