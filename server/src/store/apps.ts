@@ -18,6 +18,9 @@ type AccessRow =
   | { level: 'members'; link: null; agreed: null; closes_to: null }
   | { level: 'link'; link: string; agreed: string; closes_to: ClosedLevel }
 
+/** What an agreement from before something could be listed says of it: its owner was not shown it. */
+const notShown: Agreed = { nodes: [], library: false, own: false }
+
 /** The part of aina.db for apps: the name each has in its address, and who may open it. */
 export function createAppTables(db: Db) {
   const hostOf = (node: NodeId) => {
@@ -46,7 +49,8 @@ export function createAppTables(db: Db) {
       const r = db.get<AccessRow>('SELECT level, link, agreed, closes_to FROM app_access WHERE node_id = ?', [node])
       if (!r) return { level: 'private' }
       if (r.level === 'members') return { level: 'members' }
-      return { level: 'link', link: r.link, agreed: JSON.parse(r.agreed) as Agreed, closesTo: r.closes_to }
+      const agreed = { ...notShown, ...(JSON.parse(r.agreed) as Partial<Agreed>) }
+      return { level: 'link', link: r.link, agreed, closesTo: r.closes_to }
     },
     setAccess(project: ProjectId, node: NodeId, to: AppAccess): void {
       if (to.level === 'private') {

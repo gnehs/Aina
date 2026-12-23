@@ -6,7 +6,7 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { File } from 'lucide-react'
+import { File, FolderOpen } from 'lucide-react'
 import { useState } from 'react'
 import { reportFailure } from '../../../state/feedback'
 import { text } from '../../../text'
@@ -16,25 +16,33 @@ import { type AccessControl, type AccessLevel, accessLevels, type Exposed } from
 
 const t = text.app.access
 
+const iconOf = ({ kind }: Exposed) => (kind === 'file' ? File : kind === 'own' ? FolderOpen : iconOfKind(kind))
+
 function ExposedList({ items, live }: { items: readonly Exposed[]; live: boolean }) {
   if (!live) return <p className="app-uses-none">{t.notLive}</p>
-  if (!items.length) return <p className="app-uses-none">{t.exposesNothing}</p>
   return (
     <>
-      <p className="field-label">{t.exposes}</p>
-      <ul className="app-uses">
-        {items.map((item) => {
-          const Icon = item.kind === 'file' ? File : iconOfKind(item.kind)
-          return (
-            <li key={`${item.kind}${item.id}`}>
-              <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
-              <span className="app-uses-name">{item.name}</span>
-              <span className="muted">{t.kinds[item.kind]}</span>
-              {item.added ? <span className="app-uses-added">{t.added}</span> : null}
-            </li>
-          )
-        })}
-      </ul>
+      {items.length ? (
+        <>
+          <p className="field-label">{t.exposes}</p>
+          <ul className="app-uses">
+            {items.map((item) => {
+              const Icon = iconOf(item)
+              return (
+                <li key={`${item.kind}${item.id}`}>
+                  <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <span className="app-uses-name">{item.name}</span>
+                  <span className="muted">{t.kinds[item.kind]}</span>
+                  {item.added ? <span className="app-uses-added">{t.added}</span> : null}
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      ) : (
+        <p className="app-uses-none">{t.exposesNothing}</p>
+      )}
+      {items.some((item) => item.kind === 'own') ? null : <p className="app-uses-none">{t.ownLater}</p>}
     </>
   )
 }
@@ -43,6 +51,7 @@ function ExposedList({ items, live }: { items: readonly Exposed[]; live: boolean
 export function AccessSection({ control, owner }: { control: AccessControl; owner: boolean }) {
   const { access } = control
   const { closesTo } = access
+  const showsOwn = access.exposes.some((item) => (item.kind === 'own' || item.kind === 'file') && !item.added)
   const [opening, setOpening] = useState(false)
   const [replacing, setReplacing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -98,6 +107,7 @@ export function AccessSection({ control, owner }: { control: AccessControl; owne
       {access.level === 'link' ? (
         <div className="app-link">
           <p className="app-version-meta">{t.linkNote}</p>
+          {owner && control.live && !showsOwn ? <p className="app-version-meta">{t.ownHidden}</p> : null}
           {access.link ? <CopyField label={t.link} value={access.link} copyLabel={text.app.copy} /> : null}
           {closesTo ? (
             <div className="app-actions">

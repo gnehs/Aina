@@ -1567,7 +1567,10 @@ export const text = {
       exposesNothing: '這個 APP 不讀這個專案的任何資料。',
       notLive: '這個 APP 還沒有上線。上線後，它要讀的資料會先列給你看，你同意之後訪客才看得到。',
       added: '新增',
-      kinds: { database: '資料庫', doc: '文件', sheet: '試算表', file: '檔案' },
+      kinds: { database: '資料庫', doc: '文件', sheet: '試算表', file: '檔案', own: '檔案' },
+      /** The list has none of the app's own files yet. */
+      ownLater: '這個 APP 還沒有存過自己的檔案。之後存的檔案訪客看不到，要你回來看過、同意才行。',
+      ownHidden: '訪客看不到這個 APP 自己存的檔案。',
       open: '開放',
       link: '公開連結',
       linkNote: '拿到這個連結的人不用登入，只能看、不能改。',
@@ -1580,7 +1583,7 @@ export const text = {
         members: '關閉連結後，專案成員還是打得開。',
       },
       moreTitle: '訪客還看不到新加的資料',
-      moreBody: '上線的版本多用了一些資料。你看過、同意之後，有連結的人才看得到。',
+      moreBody: '這個 APP 多用了一些資料，或開始存自己的檔案。你看過、同意之後，有連結的人才看得到。',
       moreLook: '看看是哪些',
     },
     errorMeta: (n: number | null, times: number, when: string) =>

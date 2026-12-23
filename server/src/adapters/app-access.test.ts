@@ -161,7 +161,8 @@ describe('someone who has the link', () => {
       { kind: 'doc', id: doc, name: '說明', added: false },
       { kind: 'sheet', id: sheet, name: '預算', added: false },
       { kind: 'database', id: trips, name: '行程', added: false },
-      { kind: 'file', id: 'all', name: '檔案庫的所有檔案，包含之後加入的', added: false },
+      { kind: 'own', id: 'own', name: '這個 APP 自己的檔案，包含之後加入的', added: false },
+      { kind: 'file', id: 'all', name: '檔案庫的所有檔案，包含這個 APP 自己的資料夾和之後加入的', added: false },
     ])
     // The list the owner saw has to be of the version that is live, and have all of it.
     const shown = access.exposes.map((x) => x.id)
@@ -198,6 +199,7 @@ describe('someone who has the link', () => {
       ['doc.read', { nodeId: doc }, '第一天'],
       ['sheet.read', { nodeId: sheet, tab: '工作表1', range: 'A1:B1' }, '2'],
       ['files.list', {}, '地圖.txt'],
+      ['files.list_own', {}, '"files":[]'],
       ['apps.versions', { nodeIds: [trips] }, trips],
     ] as const
     expect(answers.map(([name]) => name as string).sort()).toEqual([...visitorReads.keys()].sort())
@@ -468,14 +470,22 @@ describe('what was closed stays closed', () => {
   })
 })
 
-test('what visitors may reach is named one by one: files an app keeps for itself are not among it', () => {
+test('what visitors may reach is named one by one, and each thing only when the owner was shown it', () => {
   const agreed = agreedTo([
     { kind: 'doc', id: doc, name: '說明' },
     { kind: 'file', id: 'all', name: '檔案庫' },
   ])
-  const scope = visitorScope(project, { read: [doc, sheet], write: [trips], files: true }, agreed)
+  const scope = visitorScope(project, page, { read: [doc, sheet], write: [trips], files: true }, agreed)
   // Whoever gives an app more to reach finds out here whether visitors get it. They do not by themselves.
   expect(scope).toStrictEqual({ project, page: null, nodes: new Map([[doc, 'read']]), files: true, preview: true })
+  const files = agreedTo([{ kind: 'own', id: 'own', name: '它的檔案' }])
+  expect(visitorScope(project, page, { read: [doc], write: [], files: true }, files)).toStrictEqual({
+    project,
+    page: { id: page, title: null },
+    nodes: new Map(),
+    files: false,
+    preview: true,
+  })
 })
 
 describe('what visitors ask for is counted by the time it takes', () => {
@@ -538,7 +548,7 @@ describe('what visitors ask for is counted by the time it takes', () => {
     const another = await createNode(s.world, ann.session, project, 'app', '另一個')
     for (const nodeId of [page, another]) {
       const { link } = await openTo(s.world, ann, project, nodeId, 'link')
-      const scope = visitorScope(project, { read: [], write: [], files: false }, agreedTo([]))
+      const scope = visitorScope(project, nodeId, { read: [], write: [], files: false }, agreedTo([]))
       const who = mintVisitor({ project, nodeId, link: link?.split('/').at(-2) ?? '', scope })
       expect(await invoke('it', who, { projectId: project })).toMatchObject({ ok: true })
     }

@@ -253,7 +253,10 @@ export interface Sdk {
    * 別人改的是不相干的格子，或這些格子是這個頁面自己寫的，就能一直寫下去。同時寫同一張試算表會自動排隊。
    */
   writeSheet(id: NodeId, tab: string, range: string, values: SheetValue[][]): Promise<void>
-  /** 這個 APP 自己的檔案：列出、上傳、改名、刪除。 */
+  /**
+   * 這個 APP 自己的檔案：列出、上傳、改名、刪除。
+   * 用公開連結打開的訪客只能列出，而且要擁有者同意過，不然是 not_found。
+   */
   files: AppFiles
   /** 整個檔案庫，只能讀。aina.json 要有 "files": true。只要自己的檔案就用 files.list，不用宣告。 */
   listFiles(options?: ListOptions): Promise<{ files: FileInfo[]; total: number }>

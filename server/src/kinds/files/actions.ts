@@ -66,6 +66,36 @@ const target = { ...project, basis: BasisSchema }
 /** The file as whoever asks is told of it: an app hears of places inside its own folder. */
 const told = (view: ReadView, f: FileInfo): FileInfo => ({ ...f, folder: placeFor(view, f.folder) })
 
+/** What someone is told of a file who has an app's link: not who uploaded it. */
+const toVisitors = ({ updatedBy: _, deletedAt: __, ...file }: FileInfo) => file
+
+const OwnFiles = z.object({
+  ...project,
+  folder: FolderSchema.optional(),
+  query: z.string().max(200).optional(),
+  limit: z.number().int().min(1).max(1000).optional(),
+  offset: z.number().int().min(0).optional(),
+  since: BasisSchema.optional(),
+})
+
+function ownFiles(view: ReadView, input: z.output<typeof OwnFiles>) {
+  const own = view.appFolder() ?? fail.notFound()
+  const basis = view.basis()
+  if (input.since === basis) return { basis, unchanged: true as const }
+  const from = input.offset ?? 0
+  const all =
+    own.path === null
+      ? []
+      : listLibrary(view, { deleted: false, folder: under(own.path, input.folder ?? ''), query: input.query ?? '' })
+  const mine = all.filter((f) => own.holds(f.folder))
+  return {
+    basis,
+    unchanged: false as const,
+    total: mine.length,
+    files: mine.slice(from, from + (input.limit ?? 200)).map((f) => told(view, f)),
+  }
+}
+
 export const listOwnFiles = defineAction({
   name: 'files.list_own',
   summary: text.files.actions.listOwn,
@@ -74,31 +104,18 @@ export const listOwnFiles = defineAction({
   scope: 'project',
   effect: 'read',
   role: 'view',
-  input: z.object({
-    ...project,
-    folder: FolderSchema.optional(),
-    query: z.string().max(200).optional(),
-    limit: z.number().int().min(1).max(1000).optional(),
-    offset: z.number().int().min(0).optional(),
-    since: BasisSchema.optional(),
-  }),
+  input: OwnFiles,
   example: { projectId: exampleProject, folder: '照片' },
+  run: ownFiles,
+})
+
+/** `files.list_own` for whoever has the app's link. Until its owner agrees they are not told that there are any. */
+export const ownFilesForVisitors = visitorRead({
+  input: OwnFiles,
+  example: listOwnFiles.example,
   run(view, input) {
-    const own = view.appFolder() ?? fail.notFound()
-    const basis = view.basis()
-    if (input.since === basis) return { basis, unchanged: true as const }
-    const from = input.offset ?? 0
-    const all =
-      own.path === null
-        ? []
-        : listLibrary(view, { deleted: false, folder: under(own.path, input.folder ?? ''), query: input.query ?? '' })
-    const mine = all.filter((f) => own.holds(f.folder))
-    return {
-      basis,
-      unchanged: false as const,
-      total: mine.length,
-      files: mine.slice(from, from + (input.limit ?? 200)).map((f) => told(view, f)),
-    }
+    const own = ownFiles(view, input)
+    return own.unchanged ? own : { ...own, files: own.files.map(toVisitors) }
   },
 })
 
@@ -195,7 +212,7 @@ export const filesForVisitors = visitorRead({
     return {
       basis: view.basis(),
       total: all.length,
-      files: all.slice(from, from + (input.limit ?? 200)).map(({ updatedBy: _, deletedAt: __, ...file }) => file),
+      files: all.slice(from, from + (input.limit ?? 200)).map(toVisitors),
     }
   },
 })
