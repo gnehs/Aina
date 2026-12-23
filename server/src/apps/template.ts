@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { buildLimits, packageLimits, pushLimits } from './limits'
@@ -350,3 +351,24 @@ export const templateFor = (dirs: readonly string[], empty: boolean): RepoFile[]
   ...(empty ? rootFiles() : []),
   ...dirs.flatMap(appFiles),
 ]
+
+const hashed = (type: 'blob' | 'tree', body: Buffer) =>
+  createHash('sha1').update(`${type} ${body.length}\0`).update(body).digest()
+
+/** Git's own name for the folder of an app as the template leaves it, to tell it from one somebody wrote in. */
+export function folderHash(dir: string): string {
+  const treeOf = (folder: string): Buffer => {
+    const rows = new Map<string, Buffer>()
+    for (const { path, content } of appFiles(dir)) {
+      if (!path.startsWith(folder)) continue
+      const [name = '', ...deeper] = path.slice(folder.length).split('/')
+      const entry = deeper.length ? `40000 ${name}\0` : `100644 ${name}\0`
+      const hash = deeper.length ? treeOf(`${folder}${name}/`) : hashed('blob', Buffer.from(content))
+      // Git sorts a folder as if its name ended in a slash.
+      rows.set(deeper.length ? `${name}/` : name, Buffer.concat([Buffer.from(entry), hash]))
+    }
+    const sorted = [...rows].toSorted(([a], [b]) => (a < b ? -1 : 1))
+    return hashed('tree', Buffer.concat(sorted.map(([, row]) => row)))
+  }
+  return treeOf(`apps/${dir}/`).toString('hex')
+}

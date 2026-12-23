@@ -122,6 +122,7 @@ describe('who may open an app', () => {
         closesTo: null,
         exposes: [],
         asksForMore: false,
+        onlyYou: false,
       })
     }
     for (const who of [ann, di]) expect((await loginOf(who).open(live)).status).toBe(200)

@@ -77,7 +77,9 @@ function App() {
   return (
     <Page title="今天" description={countdown}>
       <Stack>
-        {person && !person.canWrite ? <Notice>現在是預覽，只能看。按「上線」之後就能打勾。</Notice> : null}
+        {person && !person.canWrite ? (
+          <Notice>{person.preview ? '現在是預覽，只能看。按「上線」之後就能打勾。' : '你只能看，不能打勾。'}</Notice>
+        ) : null}
         <Tabs
           label="日期"
           value={active}

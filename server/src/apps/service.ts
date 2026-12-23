@@ -45,7 +45,7 @@ import { askingFor, npmAt } from './packages/npm'
 import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
 import { inspect } from './receive'
-import { type RepoFile, templateFor } from './template'
+import { folderHash, type RepoFile, templateFor } from './template'
 
 const t = text.apps
 type AppRow = { readonly node_id: string; readonly dir: string; readonly live: string | null }
@@ -281,13 +281,19 @@ export function createApps(deps: AppDeps) {
     })
   }
 
-  /** Starts whatever builds the head is missing (after a rewind, or a stop in the middle of one). */
-  async function catchUp(session: Session, id: ProjectId, app: AppRow): Promise<void> {
+  /** What a visit by this person may build the app from. null: they may not, there is nothing yet, or npm is awaited. */
+  const buildable = (session: Session, id: ProjectId, node: NodeId) => {
     const h = asDeveloper(session, id)
     const head = h && headOf(h.view())
-    if (!h || !head) return
+    return h && head && (waits.get(node) ?? 0) <= deps.now().getTime() ? { h, head } : null
+  }
+
+  /** Starts whatever builds the head is missing (after a rewind, or a stop in the middle of one). */
+  async function catchUp(session: Session, id: ProjectId, app: AppRow): Promise<void> {
     const node = app.node_id as NodeId
-    if ((waits.get(node) ?? 0) > deps.now().getTime()) return
+    const from = buildable(session, id, node)
+    if (!from) return
+    const { h, head } = from
     if (isCurrent(builds.latest(storeOf(h), node), (await inputsOf(repoOf(id), head, app)).asked)) return
     await buildApp(h, deps.metaFor(session, 'apps.build', null), app, head)
   }
@@ -329,6 +335,9 @@ export function createApps(deps: AppDeps) {
       closesTo: owner && link ? link.closesTo : null,
       exposes,
       asksForMore: exposes.some((item) => item.added),
+      /** To the owner: nobody else can open it, or could once it is live. */
+      onlyYou:
+        owner && access.level === 'private' && !aina.memberGrants(h.project.id).some((m) => atLeast(m.role, 'develop')),
     }
   }
 
@@ -410,12 +419,15 @@ export function createApps(deps: AppDeps) {
         /** Where its files are in the library now. People move and rename it, so the code never names it. */
         filesFolder: view.folderOfApp(nodeId),
         head: headOf(view),
-        building: running.has(nodeId),
+        // The first build begins a moment after this answer: `catching` still reads what to build.
+        building: running.has(nodeId) || (opens && !latest && buildable(session, h.project.id, nodeId) !== null),
         latest: latest && {
           ...describeBuild(latest, who),
           ok: isReady(latest),
           issues: latest.issues.map((i) => ({ ...i, text: issueLine(i) })),
         },
+        /** Nobody has written anything yet: the newest build is of what Aina put in. */
+        untouched: latest !== null && latest.input.startsWith(`${folderHash(app.dir)}:`),
         live: live && {
           ...describeBuild(live, who),
           url: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'live' } })}`,
@@ -497,7 +509,8 @@ export function createApps(deps: AppDeps) {
       const app = appOf(h.view(), nodeId)
       const store = storeOf(h)
       const latest = builds.latest(store, nodeId)
-      if (!latest || !isReady(latest)) return fail.notAllowed(t.issues.nothingToPublish)
+      if (!latest) return fail.notAllowed(t.issues.notBuiltYet)
+      if (!isReady(latest)) return fail.notAllowed(t.issues.nothingToPublish)
       if (latest.id === app.live) return fail.notAllowed(t.issues.alreadyLive)
       builds.request(store, latest.id, { at: iso(), note, by: meta.actor })
       return { buildId: latest.id, number: latest.number, url: `${deps.siteUrl()}/p/${h.project.id}/n/${nodeId}` }
