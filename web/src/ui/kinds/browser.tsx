@@ -1,7 +1,6 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import './browser/browser.css'
 import './browser/frame.css'
-import { ArrowLeft, ArrowRight, Keyboard, RotateCw, X } from 'lucide-react'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { DeskState } from '../../../../server/src/actions/browser'
 import type { DevtoolsWant } from '../../../../server/src/browser/devtools-types'
@@ -15,6 +14,7 @@ import { useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
+import { Alone, NotReady } from './Alone'
 import { AgentBar } from './browser/AgentBar'
 import { ApprovalCard, ChooserCard, type DeskAgent, DialogCard, HelpCard } from './browser/Cards'
 import { DevTools } from './browser/DevTools'
@@ -28,6 +28,7 @@ import { PageMenu } from './browser/PageMenu'
 import { type ControlTo, statusOf } from './browser/Side'
 import { Stage } from './browser/Stage'
 import { isMac, type Shortcut, shortcutOf } from './browser/shortcuts'
+import { hostOf } from './browser/shown-url'
 import type { Tab } from './browser/TabIcon'
 import { TabList } from './browser/TabList'
 import { type TabActions, TabStrip } from './browser/TabStrip'
@@ -355,22 +356,9 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     return () => window.removeEventListener('keydown', listen, true)
   }, [])
 
-  if (state.link === 'ended') return <p className="browser-alone muted">{t.ended}</p>
-  if (!desk) {
-    return (
-      <p className="browser-alone muted" role="status">
-        <span className="late">{state.link === 'lost' ? t.lost : t.loading}</span>
-      </p>
-    )
-  }
-  if (!desk.ready) {
-    return (
-      <div className="browser-alone" role="status">
-        <h2>{t.unavailable}</h2>
-        <p className="muted">{desk.problem}</p>
-      </div>
-    )
-  }
+  if (state.link === 'ended') return <Alone title={t.ended} />
+  if (!desk) return <Alone title={state.link === 'lost' ? t.lost : t.loading} late news={state.link === 'lost'} />
+  if (!desk.ready) return <NotReady of="browser" why={desk.why} problem={desk.problem} />
 
   const allowed = desk.agents.filter((a) => a.state !== null)
   const waitingWords = allowed.flatMap((a) => [
@@ -407,10 +395,10 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
           {(tab ? control : !retired) && !compact ? (
             <>
               <IconButton label={t.back} title={t.back} disabled={!tab?.back} onClick={page.back}>
-                <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />
+                <AinaIcon name="arrow-left" />
               </IconButton>
               <IconButton label={t.forward} title={t.forward} disabled={!tab?.forward} onClick={page.forward}>
-                <ArrowRight size={18} strokeWidth={1.75} aria-hidden="true" />
+                <AinaIcon name="arrow-right" />
               </IconButton>
               <IconButton
                 label={tab?.loading ? t.stop : t.reload}
@@ -418,11 +406,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
                 disabled={!tab || blank}
                 onClick={tab?.loading ? page.stop : page.reload}
               >
-                {tab?.loading ? (
-                  <X size={18} strokeWidth={1.75} aria-hidden="true" />
-                ) : (
-                  <RotateCw size={16} strokeWidth={1.75} aria-hidden="true" />
-                )}
+                {tab?.loading ? <AinaIcon name="close" /> : <AinaIcon name="restart" />}
               </IconButton>
             </>
           ) : null}
@@ -439,7 +423,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
           />
           {control && coarse && !blank && !trouble ? (
             <IconButton label={t.keyboard} title={t.keyboard} onClick={() => field.current?.focus()}>
-              <Keyboard size={18} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="keyboard" />
             </IconButton>
           ) : null}
           {compact ? <TabList {...strip} /> : null}
@@ -479,6 +463,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
                   <HelpCard
                     key={`${a.agentId}-help`}
                     agent={{ ...a, help: a.help }}
+                    host={hostOf(desk.tabs.findLast((x) => x.lane === a.agentId)?.url ?? '')}
                     busy={busy}
                     onTake={() => steer(a, 'take')}
                     onDismiss={() => steer(a, 'dismiss')}
@@ -490,6 +475,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
                 key={ap.id}
                 agent={a}
                 approval={ap}
+                app={desk.tabs.find((x) => x.id === ap.tab)?.app ?? null}
                 busy={busy}
                 shown={ap.tab === tabId}
                 onSee={() => setPicked(ap.tab)}
@@ -503,7 +489,11 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
             )),
           ])}
           {control && state.dialog ? (
-            <DialogCard dialog={state.dialog} onAnswer={(accept, answer) => live.answer(accept, answer)} />
+            <DialogCard
+              dialog={state.dialog}
+              host={hostOf(tab?.url ?? '')}
+              onAnswer={(accept, answer) => live.answer(accept, answer)}
+            />
           ) : null}
           {control && state.chooser ? (
             <ChooserCard

@@ -1,6 +1,5 @@
-import { IconButton } from '@aina/ui'
+import { AinaIcon, IconButton } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
-import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { type FindStep, type Found, longest, mostFound } from '../../../../../server/src/core/browse-view'
 import { text } from '../../../text'
@@ -81,13 +80,13 @@ export function FindBar({
         disabled={!found?.count}
         onClick={() => void go('previous')}
       >
-        <ChevronUp size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="alt-arrow-up" />
       </IconButton>
       <IconButton small label={t.next} title={t.next} disabled={!found?.count} onClick={() => void go('next')}>
-        <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="alt-arrow-down" />
       </IconButton>
       <IconButton small label={t.close} title={t.close} onClick={onClose}>
-        <X size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="close" />
       </IconButton>
     </search>
   )

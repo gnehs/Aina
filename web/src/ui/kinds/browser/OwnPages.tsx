@@ -1,10 +1,10 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 /** What stands where a page would: a new tab, and a page that did not open. */
 import { isComposing } from '@ui-sdk/core'
-import { CircleAlert, Search, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import type { Trouble } from '../../../../../server/src/core/browse-view'
 import { text } from '../../../text'
+import { SearchIcon } from '../../parts'
 import { destination } from './address'
 import { hostOf } from './shown-url'
 
@@ -20,7 +20,7 @@ export function NewTab({ onGo }: { onGo: (url: string) => void }) {
           if (words.trim()) onGo(destination(words))
         }}
       >
-        <Search size={18} strokeWidth={1.75} aria-hidden="true" />
+        <SearchIcon size={18} />
         <input
           type="text"
           inputMode="url"
@@ -44,11 +44,10 @@ export function NewTab({ onGo }: { onGo: (url: string) => void }) {
 
 export function ErrorPage({ trouble, onRetry }: { trouble: Trouble; onRetry: (() => void) | null }) {
   const { title, body } = t.trouble[trouble.kind]
-  const Icon = trouble.kind === 'certificate' ? TriangleAlert : CircleAlert
   const host = hostOf(trouble.url)
   return (
     <div className="browser-trouble" role="status">
-      <Icon size={40} strokeWidth={1.25} aria-hidden="true" />
+      <AinaIcon name={trouble.kind === 'certificate' ? 'danger-triangle' : 'danger-circle'} width={32} height={32} />
       <h2>{title}</h2>
       {host ? <p className="browser-trouble-host">{host}</p> : null}
       <p>{body}</p>

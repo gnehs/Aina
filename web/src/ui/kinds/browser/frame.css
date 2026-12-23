@@ -1,22 +1,6 @@
 /* The frame around a page: tabs, toolbar, an agent's bar, and what stands in for a page. Laid out like any
    browser's, in Aina's own colors. */
 
-[data-group="0"] {
-  --group: light-dark(#6a56c2, #ab9bf0);
-}
-[data-group="1"] {
-  --group: light-dark(#a2459c, #d892d3);
-}
-[data-group="2"] {
-  --group: light-dark(#2f7d5b, #74c79f);
-}
-[data-group="3"] {
-  --group: light-dark(#b0521f, #eda277);
-}
-[data-group="4"] {
-  --group: light-dark(#2f6bd0, #78a8f2);
-}
-
 /* The row of tabs */
 
 .browser-tabs {
@@ -52,7 +36,7 @@
   min-inline-size: 38px;
   block-size: 34px;
   padding-block-end: 4px;
-  font-size: 12.5px;
+  font-size: 13px;
 
   [data-held] & {
     flex-shrink: 0;
@@ -107,7 +91,7 @@
   block-size: 30px;
   padding: 0 4px 0 11px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--aina-radius-m);
   background: none;
   color: var(--aina-ink-muted);
   text-align: start;
@@ -129,6 +113,24 @@
 
   & .browser-spin {
     color: var(--aina-accent);
+  }
+}
+
+/* The agent stands over the lower corner of what the tab shows, which stays to be seen beside it. */
+.browser-tab-icon {
+  position: relative;
+  flex: none;
+  inline-size: 26px;
+  block-size: 25px;
+
+  & > :first-child {
+    position: absolute;
+    inset: 0 auto auto 0;
+  }
+
+  & > .avatar {
+    position: absolute;
+    inset: auto 0 0 auto;
   }
 }
 
@@ -201,7 +203,7 @@
   position: absolute;
   z-index: -1;
   inset: 0 1px 4px;
-  border-radius: 8px;
+  border-radius: var(--aina-radius-m);
 }
 
 .browser-tab:not([data-shown]) {
@@ -273,7 +275,7 @@
   }
 }
 
-/* An agent's group: its name in front, one line under all of it */
+/* An agent's group: its name in front, one line under all of it. The color says it is an agent's, the picture whose. */
 
 .browser-group {
   flex: none;
@@ -294,8 +296,8 @@
     block-size: 24px;
     padding: 0 8px 0 4px;
     border: 0;
-    border-radius: 7px;
-    background: color-mix(in oklab, var(--group) 22%, var(--strip));
+    border-radius: var(--aina-radius-s);
+    background: var(--aina-leaf-soft);
     color: var(--aina-ink);
     font-size: 12px;
     font-weight: 600;
@@ -303,7 +305,7 @@
     cursor: default;
 
     &:hover {
-      background: color-mix(in oklab, var(--group) 32%, var(--strip));
+      background: color-mix(in oklab, var(--aina-leaf) 30%, var(--aina-leaf-soft));
     }
 
     &:focus-visible {
@@ -323,15 +325,15 @@
   color: var(--aina-ink-muted);
 
   :is([data-standing="paused"], [data-standing="waiting"]) & {
-    color: var(--aina-warning);
+    color: var(--aina-leaf-ink);
   }
 }
 
 .browser-tab[data-group] {
-  box-shadow: inset 0 -2px 0 var(--group);
+  box-shadow: inset 0 -2px 0 var(--aina-leaf);
 
   &[data-shown] {
-    box-shadow: inset 0 2px 0 var(--group);
+    box-shadow: inset 0 2px 0 var(--aina-leaf);
   }
 }
 
@@ -399,7 +401,7 @@
   border-radius: 13px;
   background: none;
   color: var(--aina-ink-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   white-space: nowrap;
 
   & svg {
@@ -598,6 +600,15 @@
   &[data-standing="human"] {
     background: var(--aina-accent-soft);
   }
+
+  &[data-aina-on="leaf"] {
+    border-color: var(--aina-leaf-line);
+    background: var(--aina-on);
+
+    & .aina-button:not(:hover, :active) {
+      background: var(--aina-paper);
+    }
+  }
 }
 
 .browser-bar-text {
@@ -607,6 +618,7 @@
   gap: 0 10px;
   min-inline-size: 0;
   line-height: 1.5;
+  text-wrap: balance;
 
   & strong {
     font-weight: 600;
@@ -681,7 +693,7 @@
 
 .browser-found {
   padding-inline: 8px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--aina-ink-muted);
@@ -788,8 +800,8 @@
   border: 2px solid var(--aina-icon-strong);
   border-radius: 5px;
   color: var(--aina-ink);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -822,10 +834,6 @@
     font-size: 14px;
     font-weight: 600;
 
-    & svg {
-      color: color-mix(in oklab, var(--group) 80%, var(--aina-ink));
-    }
-
     & .muted {
       font-weight: 400;
     }
@@ -852,7 +860,7 @@
     background: var(--aina-paper);
 
     &[data-group] {
-      border-inline-start: 4px solid var(--group);
+      border-inline-start: 4px solid var(--aina-leaf);
     }
 
     &[data-shown] {
@@ -909,7 +917,7 @@
   }
 
   & small {
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--aina-ink-muted);
   }
 }

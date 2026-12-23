@@ -1,9 +1,11 @@
 /** The address, short while it is only read and whole while it is worked on. */
+import { AinaIcon } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
-import { AppWindow, LoaderCircle, LockKeyhole, Search, Settings2, TriangleAlert } from 'lucide-react'
 import { type RefObject, useRef, useState } from 'react'
 import { text } from '../../../text'
+import { SearchIcon } from '../../parts'
+import { Spin } from '../Spin'
 import { destination } from './address'
 import { hostOf, shownUrl } from './shown-url'
 import type { Tab } from './TabIcon'
@@ -68,11 +70,11 @@ export function Omnibox({
     >
       {spins && tab?.loading ? (
         <span className="browser-omni-icon">
-          <LoaderCircle size={16} strokeWidth={1.75} className="spin browser-spin" aria-hidden="true" />
+          <Spin className="browser-spin" />
         </span>
       ) : draft !== null || !tab || !url ? (
         <span className="browser-omni-icon">
-          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <SearchIcon />
         </span>
       ) : (
         <SiteInfo tab={tab} connection={connectionOf(tab)} />
@@ -142,24 +144,38 @@ function connectionOf(tab: Tab): Connection {
 
 function SiteInfo({ tab, connection }: { tab: Tab; connection: Connection }) {
   const s = t.site
-  const Icon = connection === 'open' ? TriangleAlert : connection === 'app' ? AppWindow : Settings2
   const [title, body] = {
     secure: [s.secure, s.secureBody],
     open: [s.open, s.openBody],
     none: [s.none, ''],
     app: [s.app, s.appBody],
   }[connection]
-  const Mark = connection === 'secure' ? LockKeyhole : Icon
   return (
     <Popover>
       <PopoverTrigger className="browser-site" data-connection={connection} aria-label={s.label} title={s.label}>
-        <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon
+          name={connection === 'open' ? 'danger-triangle' : connection === 'app' ? 'window-frame' : 'tuning-2'}
+          width={16}
+          height={16}
+        />
         {connection === 'open' ? <span>{s.notSecure}</span> : null}
       </PopoverTrigger>
       <PopoverContent className="aina-popover browser-site-info" side="bottom" align="start" sideOffset={8}>
         {hostOf(tab.url) && connection !== 'app' ? <p className="browser-site-host">{hostOf(tab.url)}</p> : null}
         <div className="browser-site-fact" data-connection={connection}>
-          <Mark size={17} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon
+            name={
+              connection === 'open'
+                ? 'danger-triangle'
+                : connection === 'app'
+                  ? 'window-frame'
+                  : connection === 'secure'
+                    ? 'lock-keyhole-minimalistic'
+                    : 'global'
+            }
+            width={16}
+            height={16}
+          />
           <div>
             <PopoverTitle className="browser-site-title">{title}</PopoverTitle>
             {body ? <p className="muted">{body}</p> : null}

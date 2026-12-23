@@ -1,7 +1,6 @@
-import { IconButton } from '@aina/ui'
+import { AinaIcon, IconButton } from '@aina/ui'
 /** All tabs on a phone, where a row of them has no room. */
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
-import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
@@ -35,24 +34,24 @@ export function TabList({
     act()
     setOpen(false)
   }
-  const list = (tabs: readonly Tab[], hue?: number) => (
+  const list = (tabs: readonly Tab[], agent: DeskAgent | null) => (
     <ul>
       {tabs.map((x) => (
-        <li key={x.id} data-shown={x.id === shown || undefined} data-group={hue}>
+        <li key={x.id} data-shown={x.id === shown || undefined} data-group={agent ? '' : undefined}>
           <button
             type="button"
             className="browser-list-pick"
             aria-current={x.id === shown ? 'true' : undefined}
             onClick={done(() => actions.pick(x.id))}
           >
-            <TabIcon tab={x} projectId={projectId} />
+            <TabIcon tab={x} projectId={projectId} agent={agent} />
             <span>
               <strong>{titleOf(x)}</strong>
               {hostOf(x.url) ? <small>{hostOf(x.url)}</small> : null}
             </span>
           </button>
           <IconButton label={t.closeTab(titleOf(x))} onClick={() => actions.close([x.id])}>
-            <X size={18} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="close" />
           </IconButton>
         </li>
       ))}
@@ -69,28 +68,28 @@ export function TabList({
           <DialogTitle className="browser-list-title">{t.tabCount(row.length)}</DialogTitle>
           {canAdd ? (
             <IconButton label={t.newTab} onClick={done(actions.add)}>
-              <Plus size={20} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="add" />
             </IconButton>
           ) : null}
           <DialogClose className="aina-icon-button" aria-label={t.closeList}>
-            <X size={20} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="close" />
           </DialogClose>
         </header>
         <div className="browser-list-body">
-          {groups.map(({ agent, hue, tabs }) => {
+          {groups.map(({ agent, tabs }) => {
             const standing = standingOf(agent)
             return (
-              <section key={agent.agentId} data-group={hue}>
+              <section key={agent.agentId}>
                 <h3>
                   <AgentAvatar agent={agentFaceOf(agent)} size={24} beside />
                   {agent.name}
                   <span className="muted">{t.group[standing]}</span>
                 </h3>
-                {list(tabs, hue)}
+                {list(tabs, agent)}
               </section>
             )
           })}
-          {own.length ? list(own) : null}
+          {own.length ? list(own, null) : null}
         </div>
       </DialogContent>
     </Dialog>

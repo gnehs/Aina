@@ -126,37 +126,39 @@
   }
 }
 
-.browser-alone {
-  place-self: center;
-  max-inline-size: 440px;
-  padding: 24px;
-  text-align: center;
-
-  & h2 {
-    font-size: 17px;
-  }
-}
-
-/* What waits for the person */
+/* What waits for the person. On the agents' color when one asks, on a plain ground when the page does. */
 
 .browser-card {
   display: flex;
-  gap: 10px;
-  padding: 12px;
+  gap: 14px;
+  padding: 14px 16px;
   border-block-end: 1px solid var(--aina-line);
-  background: color-mix(in oklab, var(--aina-warning) 9%, var(--aina-paper));
+  background: var(--aina-on);
   font-size: 14px;
+  line-height: 1.5;
+
+  &[data-aina-on="leaf"] {
+    border-color: var(--aina-leaf-line);
+
+    & .aina-button[data-variant="default"]:not(:hover, :active) {
+      background: var(--aina-paper);
+    }
+  }
 
   & h2 {
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 600;
   }
-}
 
-.browser-card-icon {
-  flex: none;
-  color: var(--aina-warning);
-  margin-block-start: 2px;
+  & > svg {
+    flex: none;
+    margin-block-start: 2px;
+    color: var(--aina-icon-strong);
+  }
+
+  & .muted {
+    font-size: 13px;
+  }
 }
 
 .browser-card-body {
@@ -164,6 +166,16 @@
   gap: 8px;
   flex: 1;
   min-inline-size: 0;
+  max-inline-size: 640px;
+}
+
+/* An agent's own words, and a page's: as long as they like, in a room that does not grow. */
+.browser-words,
+.browser-said {
+  max-block-size: 160px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .browser-card-actions {
@@ -171,14 +183,23 @@
   flex-wrap: wrap;
   gap: 6px;
 
+  margin-block-start: 4px;
+
   & .aina-input {
     flex: 1 1 200px;
+  }
+
+  @media (max-width: 767px) {
+    & .aina-button {
+      flex: 1 1 auto;
+      min-block-size: 44px;
+    }
   }
 }
 
 .browser-facts {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: 4.5em minmax(0, 1fr);
   gap: 2px 12px;
   margin: 0;
 
@@ -187,16 +208,23 @@
   }
 
   & dd {
+    max-block-size: 7.5em;
     margin: 0;
+    overflow-y: auto;
     overflow-wrap: anywhere;
+  }
+
+  & .browser-fact-site {
+    font-weight: 600;
   }
 }
 
-.browser-said {
-  max-block-size: 160px;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+/* Above it is what Aina saw, below it what the agent says. */
+.browser-says {
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--aina-leaf-line);
+  font-size: 13px;
+  color: var(--aina-ink-muted);
 }
 
 .browser-chooser {
@@ -219,7 +247,7 @@
   }
 
   & .muted {
-    font-size: 12.5px;
+    font-size: 13px;
   }
 }
 
@@ -248,7 +276,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13.5px;
+  font-size: 14px;
 
   & li {
     display: flex;
@@ -275,31 +303,25 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 13.5px;
+  font-size: 14px;
   line-height: 1.5;
 
   & li {
-    padding-inline-start: 10px;
-    border-inline-start: 2px solid var(--aina-line-strong);
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    gap: 10px;
     overflow-wrap: anywhere;
   }
 
-  & li:is([data-kind="held"], [data-kind="help"], [data-kind="asked"], [data-kind="captcha"]) {
-    border-color: var(--aina-warning);
-  }
-
-  & li:is([data-kind="taken"], [data-kind="approved"], [data-kind="paused"], [data-kind="returned"]) {
-    border-color: var(--aina-accent);
+  & li > svg {
+    color: var(--aina-icon);
   }
 }
 
-.browser-why {
-  color: var(--aina-ink-muted);
-}
-
+.browser-log .browser-words,
 .browser-when {
-  font-size: 12px;
-  color: var(--aina-ink-subtle);
+  font-size: 13px;
+  color: var(--aina-ink-muted);
 }
 
 .browser-foot {
@@ -309,7 +331,7 @@
   margin-block-start: 24px;
   padding-block-start: 12px;
   border-block-start: 1px solid var(--aina-line);
-  font-size: 12.5px;
+  font-size: 13px;
 
   & .aina-button[data-variant="ghost"] {
     margin-inline-start: -9px;

@@ -1,28 +1,39 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 /** What waits for the person: an agent asking for help or approval, or the page itself asking something. */
 import { isComposing } from '@ui-sdk/core'
-import { FileUp, MessageSquare } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import type { DeskState } from '../../../../../server/src/actions/browser'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
 import { reportFailure } from '../../../state/feedback'
 import { useLibrary } from '../../../state/files'
+import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
-import { AgentAvatar, agentFaceOf } from '../../parts'
+import { AgentAvatar, agentFaceOf, faceOf } from '../../parts'
 import type { Dialog } from './live'
+import type { Tab } from './TabIcon'
 
 const t = text.browser
 export type DeskAgent = DeskState['agents'][number]
 type Approval = DeskAgent['approvals'][number]
 
-function Card({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
+/** `agent`: it asks. Without one the page does, and gets neither a face nor the color of the agents. */
+function Card({
+  agent,
+  icon,
+  title,
+  children,
+}: {
+  agent?: DeskAgent
+  icon?: ReactNode
+  title: string
+  children: ReactNode
+}) {
   const id = useId()
+  const me = useWorkspace((s) => s.me)
   return (
-    <section className="browser-card" aria-labelledby={id}>
-      <span className="browser-card-icon" aria-hidden="true">
-        {icon}
-      </span>
+    <section className="browser-card" data-aina-on={agent ? 'leaf' : 'side'} aria-labelledby={id}>
+      {agent && me ? <AgentAvatar agent={{ ...agentFaceOf(agent), owner: faceOf(me) }} beside /> : icon}
       <div className="browser-card-body">
         <h2 id={id}>{title}</h2>
         {children}
@@ -33,21 +44,22 @@ function Card({ icon, title, children }: { icon: ReactNode; title: string; child
 
 export function HelpCard({
   agent,
+  host,
   busy,
   onTake,
   onDismiss,
 }: {
   agent: DeskAgent & { help: NonNullable<DeskAgent['help']> }
+  /** The site its tab is on, as Aina sees it. Empty: none. */
+  host: string
   busy: boolean
   onTake: () => void
   onDismiss: () => void
 }) {
   return (
-    <Card
-      icon={<AgentAvatar agent={agentFaceOf(agent)} size={24} beside />}
-      title={`${t.needs.help(agent.name)}：${t.helpWhy[agent.help.why]}`}
-    >
-      <p>{agent.help.message}</p>
+    <Card agent={agent} title={`${t.needs.help(agent.name)}：${t.helpWhy[agent.help.why]}`}>
+      <p className="browser-words">「{agent.help.message}」</p>
+      {host ? <p className="muted">{t.helpAt(host)}</p> : null}
       <div className="browser-card-actions">
         <Button variant="primary" disabled={busy} onClick={onTake}>
           {t.take}
@@ -63,6 +75,7 @@ export function HelpCard({
 export function ApprovalCard({
   agent,
   approval: a,
+  app,
   busy,
   shown,
   onSee,
@@ -70,6 +83,8 @@ export function ApprovalCard({
 }: {
   agent: DeskAgent
   approval: Approval
+  /** The app it tries out in that tab, which is on no site. */
+  app: Tab['app']
   busy: boolean
   /** Its tab is the one on screen. */
   shown: boolean
@@ -77,17 +92,19 @@ export function ApprovalCard({
   onDecide: (decision: 'approve' | 'reject' | 'take') => void
 }) {
   return (
-    <Card
-      icon={<AgentAvatar agent={agentFaceOf(agent)} size={24} beside />}
-      title={t.approvalTitle(agent.name, t.approvalKind[a.kind])}
-    >
+    <Card agent={agent} title={t.approvalTitle(agent.name)}>
       <dl className="browser-facts">
-        <dt>{t.approvalPage}</dt>
+        <dt>{t.approvalSite}</dt>
+        <dd className="browser-fact-site">{app ? t.approvalApp(app.title) : (a.host ?? t.approvalNoSite)}</dd>
+        <dt>{t.approvalButton}</dt>
+        <dd>「{a.button}」</dd>
+      </dl>
+      <p className="browser-says">{t.approvalSays(agent.name)}</p>
+      <dl className="browser-facts">
+        <dt>{t.approvalDoes}</dt>
         <dd>
-          <strong>{t.approvalButton(a.button, a.host)}</strong>
+          {t.approvalKind[a.kind]}：{a.what}
         </dd>
-        <dt>{t.approvalSays}</dt>
-        <dd>{a.what}</dd>
         {a.target ? (
           <>
             <dt>{t.approvalTarget}</dt>
@@ -124,9 +141,11 @@ export function ApprovalCard({
 
 export function DialogCard({
   dialog,
+  host,
   onAnswer,
 }: {
   dialog: Dialog
+  host: string
   onAnswer: (accept: boolean, answer: string) => void
 }) {
   const [answer, setAnswer] = useState(dialog.preset)
@@ -135,7 +154,7 @@ export function DialogCard({
     onAnswer(true, answer)
   }
   return (
-    <Card icon={<MessageSquare size={18} strokeWidth={1.75} />} title={t.dialogTitle}>
+    <Card icon={<AinaIcon name="chat-square" width={18} height={18} />} title={t.dialogTitle(host)}>
       <p className="browser-said">{dialog.message}</p>
       <form className="browser-card-actions" onSubmit={submit}>
         {dialog.kind === 'prompt' ? (
@@ -195,7 +214,7 @@ export function ChooserCard({
     }
   }
   return (
-    <Card icon={<FileUp size={18} strokeWidth={1.75} />} title={t.chooserTitle}>
+    <Card icon={<AinaIcon name="file-send" width={18} height={18} />} title={t.chooserTitle}>
       <p className="muted">{t.chooserHint}</p>
       <form className="browser-chooser" onSubmit={(e) => void send(e)}>
         <input
