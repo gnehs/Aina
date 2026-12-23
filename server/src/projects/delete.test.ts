@@ -209,6 +209,15 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   await w.ok(ann.session, 'members.set_agent_access', { projectId: project, access: 'read' })
   aina.terminal.setPaused(agent.id, project, true)
   aina.setAgentProject(agent.id, project, 'write')
+  aina.appConsents.agree({
+    nodeId: page,
+    projectId: project,
+    kind: 'connect',
+    target: mark,
+    detail: mark,
+    agreedBy: ann.id,
+    at: new Date().toISOString(),
+  })
   return {
     project,
     agent,
