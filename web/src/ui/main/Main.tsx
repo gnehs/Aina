@@ -10,8 +10,7 @@ import {
   type Project,
   type TreeNode,
 } from '../../domain'
-import { baseOf } from '../../state/files'
-import { type FilesRoute, filesRoute, hrefOf, navigate, type Route } from '../../state/router'
+import { navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { InlineRename } from '../InlineRename'
@@ -22,6 +21,7 @@ import { iconPicker, rowMenu, setPanel } from '../overlays'
 import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
 import { EmptyHero } from './EmptyHero'
+import { FileCrumbs } from './FileCrumbs'
 import { NodePage } from './NodePage'
 import { NoProjects } from './NoProjects'
 import { PastPage } from './PastPage'
@@ -229,35 +229,6 @@ function Crumbs({
       ) : null}
     </ol>
   )
-}
-
-function FileCrumbs({ route }: { route: FilesRoute }) {
-  const parts = route.folder.split('/').filter(Boolean)
-  const steps = ['', ...parts.map((_, i) => parts.slice(0, i + 1).join('/'))].map((folder) => ({
-    to: filesRoute(route.projectId, folder),
-    label: folder ? baseOf(folder) : text.files.title,
-  }))
-  if (route.trash) steps.push({ to: filesRoute(route.projectId, '', { trash: true }), label: text.files.trash })
-  return steps.map(({ to, label }, i) => {
-    const last = i === steps.length - 1
-    return (
-      <li key={hrefOf(to)} className={last ? undefined : i === steps.length - 2 ? 'crumb-up' : 'crumb-mid'}>
-        {last ? (
-          <span aria-current="page">{label}</span>
-        ) : (
-          <a
-            href={hrefOf(to)}
-            onClick={(e) => {
-              e.preventDefault()
-              navigate(to)
-            }}
-          >
-            {label}
-          </a>
-        )}
-      </li>
-    )
-  })
 }
 
 /** The name and icon of a node that fills the main area: with no large title below, they are edited here. */

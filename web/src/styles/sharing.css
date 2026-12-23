@@ -334,3 +334,53 @@ textarea.input.mono {
   min-block-size: 28px;
   font-size: 13px;
 }
+
+/* View links */
+
+.link-dialog {
+  width: min(520px, calc(100vw - 24px));
+}
+
+.link-also {
+  display: block;
+  margin-top: 8px;
+}
+
+.link-list {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-item {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.link-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.link-name {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.link-close {
+  margin-inline-end: auto;
+}
+
+.link-create {
+  justify-self: start;
+  margin-top: 4px;
+}

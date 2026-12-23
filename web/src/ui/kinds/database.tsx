@@ -94,7 +94,8 @@ function usePolling(session: TableSession | null) {
 }
 
 function Status({ state, editable, onRetry }: { state: TableState; editable: boolean; onRetry: () => void }) {
-  if (!editable) return <p className="db-status">{t.readOnly}</p>
+  const guest = useWorkspace((s) => s.guest)
+  if (!editable) return guest ? null : <p className="db-status">{t.readOnly}</p>
   const { save } = state
   return (
     <p className="db-status" role="status" data-state={save.kind}>

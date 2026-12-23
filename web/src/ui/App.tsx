@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { connectPath } from '../state/connect'
+import { sharePath } from '../state/router'
 import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
@@ -16,8 +17,18 @@ function appAddress(to: string | null): string {
 const shell = chunk(() => import('./Shell'))
 const connectPage = chunk(() => import('./ConnectPage'))
 const loginPage = chunk(() => import('./LoginPage'))
+const guestPage = chunk(() => import('./guest/GuestPage'))
 
 export function App() {
+  return (
+    <>
+      {location.pathname === sharePath ? <OnDemand of={guestPage} fallback={<Boot />} /> : <Workspace />}
+      <Toasts />
+    </>
+  )
+}
+
+function Workspace() {
   const status = useWorkspace((s) => s.status)
 
   useEffect(() => {
@@ -30,23 +41,18 @@ export function App() {
     else if (status === 'ready') announceSsoFailure()
   }, [status, passingThrough])
 
-  return (
-    <>
-      {passingThrough ? (
-        <Boot />
-      ) : status === 'ready' && location.pathname === connectPath ? (
-        <OnDemand key="connect" of={connectPage} fallback={<Boot />} />
-      ) : status === 'ready' ? (
-        <OnDemand key="shell" of={shell} fallback={<Boot />} />
-      ) : status === 'signed-out' ? (
-        <OnDemand key="login" of={loginPage} fallback={<Boot />} />
-      ) : status === 'offline' ? (
-        <Offline />
-      ) : (
-        <Boot />
-      )}
-      <Toasts />
-    </>
+  return passingThrough ? (
+    <Boot />
+  ) : status === 'ready' && location.pathname === connectPath ? (
+    <OnDemand key="connect" of={connectPage} fallback={<Boot />} />
+  ) : status === 'ready' ? (
+    <OnDemand key="shell" of={shell} fallback={<Boot />} />
+  ) : status === 'signed-out' ? (
+    <OnDemand key="login" of={loginPage} fallback={<Boot />} />
+  ) : status === 'offline' ? (
+    <Offline />
+  ) : (
+    <Boot />
   )
 }
 

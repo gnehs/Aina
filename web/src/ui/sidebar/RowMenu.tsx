@@ -18,6 +18,7 @@ import {
   FileInput,
   Folder,
   History,
+  Link,
   Pencil,
   Plus,
   SmilePlus,
@@ -34,10 +35,12 @@ import { text } from '../../text'
 import { iconOfKind } from '../icons'
 import {
   canExport,
+  canLink,
   iconPicker,
   leaveDetails,
   openExport,
   openHistory,
+  openLink,
   type RowMenuPayload,
   rowMenu,
   setPanel,
@@ -135,6 +138,8 @@ export function RowMenu() {
       openHistory({ projectId: project.id, nodeId: node ? node.id : null })
     } else if (value === 'export' && node && canExport(node.kind)) {
       openExport({ projectId: project.id, nodeId: node.id, kind: node.kind, name: node.title })
+    } else if (value === 'link' && node) {
+      openLink({ projectId: project.id, nodeId: node.id, name: node.title })
     } else if (value === 'delete' && node) {
       void workspace.remove(node.id)
     } else if (value === 'retire') {
@@ -254,6 +259,14 @@ export function RowMenu() {
                     <Download size={16} strokeWidth={1.75} />
                   </MenuItemIcon>
                   {text.nodeMenu.export}
+                </MenuItem>
+              ) : null}
+              {target.node && canLink(target.node.kind) && can(target.project, 'owner') ? (
+                <MenuItem value="link" className="menu-item">
+                  <MenuItemIcon className="menu-icon">
+                    <Link size={16} strokeWidth={1.75} />
+                  </MenuItemIcon>
+                  {text.links.menu}
                 </MenuItem>
               ) : null}
               {!target.node && (canRetire(target.project) || canActivate(target.project)) ? (

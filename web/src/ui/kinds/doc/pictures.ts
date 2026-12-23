@@ -24,9 +24,6 @@ export const PICTURE_TYPES: readonly string[] = [
   'image/x-icon',
 ]
 
-export const contentPath = (projectId: ProjectId, fileId: string, version: number) =>
-  `/api/files/content/${encodeURIComponent(projectId)}/${fileId}/${version}`
-
 /** As a browser shows it, a photo's turn applied. Empty when it cannot be read: the picture still goes in. */
 export async function sizeOf(source: Blob | string): Promise<PixelSize> {
   try {

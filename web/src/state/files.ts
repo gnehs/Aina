@@ -448,7 +448,3 @@ export const library = {
     if (done) notify(text.files.versionRestored(version, done.value.version), { type: 'success' })
   },
 }
-
-/** One version's bytes; `?download` saves instead of showing. It answers only to someone who may see the file. */
-export const contentUrl = (projectId: ProjectId, fileId: string, version: number) =>
-  `/api/files/content/${projectId}/${fileId}/${version}`

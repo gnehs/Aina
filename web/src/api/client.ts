@@ -1,6 +1,8 @@
+import { actionUrl } from './address'
+import { patiently } from './busy'
 import type { ActionError, ActionName, ChangeReceipt, Input, Output } from './contract'
 
-/** Failures the HTTP layer adds on top of the actions' own: no login, a refused Origin, no answer at all. */
+/** Failures the HTTP layer adds on top of the actions' own: no login, a refused Origin, no answer. */
 type TransportError =
   | { readonly code: 'unauthenticated'; readonly message: string }
   | { readonly code: 'bad_origin'; readonly message: string }
@@ -50,7 +52,7 @@ async function send<A extends ActionName>(
 ): Promise<{ value: Output<A>; change?: ChangeReceipt }> {
   let res: Response
   try {
-    res = await fetch(`/api/actions/${action}`, {
+    res = await patiently(actionUrl(action), {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...as },
       credentials: 'same-origin',

@@ -88,7 +88,39 @@ export function parseRoute(path: string, search = ''): Route {
   return { name: 'home' }
 }
 
+/**
+ * A view link's own address, `/share#<secret>`. Everything after the `#` stays in the browser, so the secret
+ * and the page being read are in no server's log and in no Referer.
+ */
+export const sharePath = '/share'
+let shared: { readonly secret: string; readonly projectId: ProjectId } | null = null
+
+/** The secret in the address, and what of a page follows it. */
+function partsOfLink(): { secret: string; page: string } {
+  const [, secret = '', page = ''] = /^#([^/?]*)(.*)$/s.exec(location.hash) ?? []
+  return { secret, page }
+}
+export const secretInAddress = () => partsOfLink().secret
+
+/** From here on, addresses are the link's: pages of the one project it shows, after its secret. */
+export function followLink(secret: string, projectId: ProjectId) {
+  shared = { secret, projectId }
+  refresh()
+}
+
+function readAddress(): Route {
+  if (!shared) return parseRoute(location.pathname, location.search)
+  const [path = '', search = ''] = partsOfLink().page.split('?')
+  return parseRoute(`/p/${encodeURIComponent(shared.projectId)}${path}`, search)
+}
+
 export function hrefOf(route: Route): string {
+  if (!shared) return pathOf(route)
+  const page = pathOf(route).slice(`/p/${encodeURIComponent(shared.projectId)}`.length)
+  return `${sharePath}#${shared.secret}${page}`
+}
+
+function pathOf(route: Route): string {
   switch (route.name) {
     case 'home':
       return '/'
@@ -113,7 +145,7 @@ export function hrefOf(route: Route): string {
 
 const listeners = new Set<() => void>()
 let section = sectionOfPath(location.pathname)
-let current = parseRoute(location.pathname, location.search)
+let current = readAddress()
 const notify = () => {
   for (const l of listeners) l()
 }
@@ -130,7 +162,7 @@ function goBack() {
 const refresh = () => {
   goingBack = false
   section = sectionOfPath(location.pathname)
-  if (section === null) current = parseRoute(location.pathname, location.search)
+  if (section === null) current = readAddress()
   notify()
 }
 window.addEventListener('popstate', refresh)
@@ -143,7 +175,7 @@ export function navigate(route: Route, { replace = false } = {}) {
     return
   }
   const href = hrefOf(route)
-  if (href === location.pathname + location.search) return
+  if (href === location.pathname + location.search + (shared ? location.hash : '')) return
   if (replace) history.replaceState(null, '', href)
   else history.pushState(null, '', href)
   refresh()

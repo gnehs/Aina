@@ -24,7 +24,7 @@ export function FilesCard({ project }: { project: Project }) {
   useEffect(() => {
     let live = true
     api.call('files.list', { projectId: project.id, limit: 1 }).then(
-      (r) => live && !r.unchanged && setSummary(text.files.summary(r.total, fileSize(r.usage.usedBytes))),
+      (r) => live && !r.unchanged && setSummary(text.files.summary(r.total, fileSize(r.usage?.usedBytes ?? 0))),
       () => live && setSummary(''),
     )
     return () => {

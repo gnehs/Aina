@@ -15,11 +15,12 @@ import {
   refOf,
   sameValue,
 } from '../../../../../server/src/kinds/database/model'
+import { contentUrl } from '../../../api/address'
 import { api } from '../../../api/client'
 import type { NodeId, ProjectId } from '../../../domain'
 import { notify } from '../../../state/feedback'
-import { contentUrl, type FileInfo, useLibrary } from '../../../state/files'
-import { workspace } from '../../../state/workspace'
+import { type FileInfo, useLibrary } from '../../../state/files'
+import { useWorkspace, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { FileIcon } from '../../files/fileIcon'
 import { type EditorProps, useEditing } from './editing'
@@ -53,6 +54,9 @@ export const filesIn = (value: CellValue | null | undefined, column: Column): Re
 const CHIPS = 20
 
 export function RowChips({ value, column }: { value: CellValue | undefined; column: Column }) {
+  const guest = useWorkspace((s) => s.guest)
+  // Someone with a link is not told which rows have something here, so every one of them says it.
+  if (guest && column.to === null) return <span className="db-unseen">{t.noAccess}</span>
   if (value === undefined) return null
   if (column.to === null) return <span className="db-unseen">{t.unseen}</span>
   if (isBlank(value, column)) return null

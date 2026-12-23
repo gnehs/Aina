@@ -18,6 +18,7 @@ type Panels = {
   newProject: boolean
   history: boolean
   export: boolean
+  link: boolean
   drawer: boolean
   details: boolean
 }
@@ -26,6 +27,7 @@ let panels: Panels = {
   newProject: false,
   history: false,
   export: false,
+  link: false,
   drawer: false,
   details: false,
 }
@@ -66,6 +68,17 @@ export function openExport(target: ExportTarget) {
   setPanel('export', true)
 }
 
+export type LinkTarget = { readonly projectId: ProjectId; readonly nodeId: NodeId; readonly name: string }
+let linkTarget: LinkTarget | null = null
+
+/** What a view link of its own can show the content of. */
+export const canLink = (kind: string) => kind === 'sheet' || kind === 'database' || kind === 'doc'
+
+export function openLink(target: LinkTarget) {
+  linkTarget = target
+  setPanel('link', true)
+}
+
 let afterDetails: (() => void) | null = null
 
 /**
@@ -91,6 +104,7 @@ const subscribe = (l: () => void) => {
 
 export const usePanel = (name: keyof Panels): boolean => useSyncExternalStore(subscribe, () => panels[name])
 export const useExportTarget = (): ExportTarget | null => useSyncExternalStore(subscribe, () => exportTarget)
+export const useLinkTarget = (): LinkTarget | null => useSyncExternalStore(subscribe, () => linkTarget)
 export const useHistoryTarget = (): HistoryTarget | null => useSyncExternalStore(subscribe, () => historyTarget)
 
 const PINNED_KEY = 'aina-details'
