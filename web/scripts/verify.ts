@@ -13,7 +13,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
-import { call, removeSamples } from './harness'
+import { atRest, call, removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -176,7 +176,7 @@ async function openHistory(page: Page) {
   const panel = page.getByRole('dialog', { name: /修改紀錄/ })
   await panel.waitFor()
   // A press while it still slides in scrolls it, to reach what is not on the screen yet.
-  await panel.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)))
+  await atRest(panel)
 }
 /** From the project, since a document's own restore points only offer to look at that document. */
 async function openRestorePoints(page: Page, run: Run, project: string) {
@@ -593,10 +593,8 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       const menu = page.getByRole('menu')
       await menu.waitFor()
       // A menu pressed before its opening animation has drawn closes without one, and no layer changes hands.
-      await menu.evaluate(async (el) => {
-        while (el.matches('[data-starting-style]')) await new Promise(requestAnimationFrame)
-        await Promise.all(el.getAnimations().map((a) => a.finished))
-      })
+      await page.waitForFunction(() => !document.querySelector('[role="menu"][data-starting-style]'))
+      await atRest(menu)
       await page.getByRole('menuitem', { name: item, exact: true }).click()
       const dialog = page.getByRole('dialog', { name: title })
       await dialog.waitFor()

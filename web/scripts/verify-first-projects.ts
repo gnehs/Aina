@@ -19,6 +19,7 @@ import { leavesAfterDays } from '../../server/src/core/starters/travel'
 import { firstTasks } from '../../server/src/core/starters/welcome'
 import {
   assert,
+  atRest,
   call,
   checkIconsOpaque,
   checkNoOverflow,
@@ -210,7 +211,7 @@ await step(page, '在旅行安排的首頁看到它改了什麼，撤銷那一�
   await page.getByRole('menuitem', { name: '修改紀錄' }).click()
   const history = page.getByRole('dialog', { name: /修改紀錄/ })
   await history.getByText('照主人的話，加平安神宮並排進第二天下午').first().waitFor()
-  await history.evaluate((el) => Promise.allSettled(el.getAnimations().map((a) => a.finished)))
+  await atRest(history)
   await shot(page, 'undo')
   await history
     .getByRole('button', { name: /^撤銷：/ })

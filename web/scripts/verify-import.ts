@@ -16,7 +16,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { atRest, removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -455,7 +455,7 @@ try {
     const sheet = m.getByRole('dialog').filter({ has: m.locator('.import-form') })
     await sheet.locator('.import-table.columns').waitFor()
     // It grows into place, which a busy machine takes longer over than reading the file.
-    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    await atRest(sheet)
     const box = await sheet.boundingBox()
     same('full screen', [box?.width, box?.height], [390, 844])
     const small = await sheet.evaluate((root) =>
