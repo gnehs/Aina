@@ -14,6 +14,7 @@ import type { Session, Via } from '../core/actor'
 import type { Outcome } from '../core/errors'
 import { type AgentId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
 import { nodesTable } from '../core/nodes'
+import { quickDb } from './quick-db'
 import { tempDir } from './tmp'
 
 export type TestUser = { readonly id: UserId; readonly session: Session }
@@ -54,7 +55,7 @@ function siteOf({ origins, sso, fileLimits = {}, ...rest }: WorldOptions): SiteO
  * gate, committer and outbox. Sessions come from the same auth functions the adapters use.
  */
 export function createWorld(dir: string = tempDir('aina-world'), options: WorldOptions = {}) {
-  const site = siteOf(options)
+  const site = { openDb: quickDb, ...siteOf(options) }
   let aina: Aina = openAina(dir, site)
   const web: Via = { kind: 'web' }
 

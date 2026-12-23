@@ -41,8 +41,8 @@ type Journal = { op_id: string; expected_sha256: string; event: string }
  * returns swept space. The cache and its spill threshold are capped: with the defaults the first
  * restore point of a 1 GiB project held about 450 MiB of dirty pages in its one transaction.
  */
-export function openPointsDb(path: string): Db {
-  const points = openDb(path, 'readwrite', { pageSize: 65536, incrementalVacuum: true })
+export function openPointsDb(path: string, open = openDb): Db {
+  const points = open(path, 'readwrite', { pageSize: 65536, incrementalVacuum: true })
   points.run('PRAGMA cache_size = -8192')
   points.run('PRAGMA cache_spill = 128')
   return points
@@ -51,7 +51,13 @@ export function openPointsDb(path: string): Db {
 /** Runs once each time a project's files are opened, after the journal is reconciled. Injected by app.ts. */
 export type OnOpen = (store: ProjectStore) => void
 
-export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migrate: Migrator; onOpen?: OnOpen }) {
+export function createProjectStores(deps: {
+  paths: DataPaths
+  aina: AinaDb
+  migrate: Migrator
+  onOpen?: OnOpen
+  openDb: typeof openDb
+}) {
   type Open = ProjectStore & { close(): void; drop(): void }
   const open = new Map<ProjectId, Open>()
   const opens = new Map<ProjectId, number>()
@@ -81,15 +87,15 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
   function openStore(id: ProjectId): Open {
     const p = deps.paths.project(id)
     for (const d of [p.dir, p.snapshots, p.blobs, p.incoming]) mkdirSync(d, { recursive: true, mode: folderMode })
-    const log = openDb(p.logDb)
+    const log = deps.openDb(p.logDb)
     deps.migrate(log, 'log', `${id}-log`)
     reconcile(id, log)
     // After reconciling, nothing in incoming/ is needed: a prepared file either became data.db or was aborted.
     for (const f of readdirSync(p.incoming)) rmSync(join(p.incoming, f), { force: true, recursive: true })
-    let db = openDb(p.dataDb)
+    let db = deps.openDb(p.dataDb)
     deps.migrate(db, 'project', `${id}-data`)
     db.run('INSERT OR IGNORE INTO _aina_meta (id, project_id, clock, floor) VALUES (1, ?, 0, 0)', [id])
-    const points = openPointsDb(join(p.snapshots, 'points.db'))
+    const points = openPointsDb(join(p.snapshots, 'points.db'), deps.openDb)
 
     // Whoever still holds this store after its project was deleted is told what a new call would be.
     let dropped = false
@@ -131,7 +137,7 @@ export function createProjectStores(deps: { paths: DataPaths; aina: AinaDb; migr
         failpoint('swap.before_rename')
         replaceFile(prepared, p.dataDb)
         failpoint('swap.after_rename')
-        db = openDb(p.dataDb)
+        db = deps.openDb(p.dataDb)
         finishJournal(log, j)
       },
       close() {

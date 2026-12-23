@@ -25,7 +25,8 @@ const secret = /\.db(-wal|-shm|-journal)?$|^master\.key$/
 /** A project with a file in it, a restore point, and the project taken back to that point. */
 async function used(umask: number) {
   process.umask(umask)
-  const w = createWorld()
+  // Opened the way a real server opens them (testing/quick-db.ts).
+  const w = createWorld(tempDir('aina-world'), { openDb: undefined })
   const ann = w.user('小安')
   const projectId = await w.createProject(ann)
   await filesClient(w, ann, projectId).upload('a.txt', '內容')

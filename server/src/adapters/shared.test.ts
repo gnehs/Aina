@@ -536,13 +536,14 @@ describe('when a link stops', () => {
       expect(await visit(t.w, link.url)).not.toBeNull()
       await t.write('tree.delete_node', { nodeId })
       expect(await visit(t.w, link.url)).toBeNull()
-      const read = { projectId: t.p, limit: 1 }
-      const { changes } = await t.w.ok<{ changes: { detail: unknown; actor: unknown }[] }>(
+      // The page and its link go in the same moment, and either may be listed first.
+      const read = { projectId: t.p, limit: 2 }
+      const { changes } = await t.w.ok<{ changes: { detail: { change: string } | null; actor: unknown }[] }>(
         t.ann.session,
         'history.list_changes',
         read,
       )
-      expect(changes).toMatchObject([
+      expect(changes.filter((c) => c.detail?.change === 'link_closed')).toMatchObject([
         {
           actor: { kind: 'human', userId: t.ming.id },
           detail: { change: 'link_closed', node: t.doc, title: '行程', how: 'deleted' },
@@ -657,9 +658,10 @@ describe('making and closing links', () => {
     await t.close(link.id)
     const agent = t.w.agentSession(t.w.agent(t.ann, 'Rakazo', { grants: [{ project: t.p, role: 'develop' }] }))
     const read = (who: Session) =>
-      t.w.ok<{ changes: { detail: unknown }[] }>(who, 'history.list_changes', { projectId: t.p, limit: 2 })
+      t.w.ok<{ changes: { detail: Record<string, unknown> | null }[] }>(who, 'history.list_changes', { projectId: t.p })
     const mine = await read(t.ann.session)
-    expect(mine.changes.map((c) => c.detail)).toEqual([
+    const links = mine.changes.map((c) => c.detail).filter((d) => String(d?.change).startsWith('link_'))
+    expect(links).toEqual([
       { change: 'link_closed', node: t.doc, title: '行程', how: 'chosen' },
       { change: 'link_opened', node: t.doc, title: '行程', library: false },
     ])
