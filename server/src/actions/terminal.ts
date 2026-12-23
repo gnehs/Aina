@@ -1130,6 +1130,8 @@ export function createTerminal(deps: TerminalDeps) {
       if (session.actor.kind !== 'human') return fail.notFound()
       const seen = deps.faces.of(session)
       return {
+        /** Whether this Aina has a terminal at all. One that is only out of reach for a while still counts. */
+        offered: link !== null && !isOff(),
         projects: gate.readable(session).flatMap((h) => {
           const { running } = outline(desks.get(h.project.id), seen)
           return running.length ? [{ projectId: h.project.id, nodeId: terminalNode(h)?.id ?? null, running }] : []

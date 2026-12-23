@@ -305,3 +305,22 @@ test('no sharing or agent action is an MCP tool, and agents get not_found for al
   }
   w.close()
 })
+
+test("the list says whose a project is, to people and only of someone else's", async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const zhe = w.user('阿哲', { username: 'zhe' })
+  const projectId = await w.createProject(ann, '旅行')
+  await w.ok(ann.session, 'members.add', { projectId, username: 'zhe', role: 'use' })
+  await w.ok(ann.session, 'members.set_member_agents', { projectId, allowed: true })
+  const ownerIn = async (session: TestUser['session']) => {
+    const { projects } = await w.ok<{ projects: { id: string; ownerName?: string }[] }>(session, 'projects.list', {})
+    return projects.find((p) => p.id === projectId)
+  }
+  expect((await ownerIn(zhe.session))?.ownerName).toBe('小安')
+  expect(await ownerIn(ann.session)).not.toHaveProperty('ownerName')
+  const seenByAgent = await ownerIn(w.agentSession(w.agent(zhe, 'Momo')))
+  expect(seenByAgent).toBeDefined()
+  expect(seenByAgent).not.toHaveProperty('ownerName')
+  w.close()
+})
