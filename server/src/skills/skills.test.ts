@@ -187,7 +187,6 @@ describe('code', () => {
     const said = typecheck({
       ...Object.fromEntries(pieces),
       'apps/books/src/App.tsx': example('App.tsx'),
-      'apps/books/src/main.tsx': example('main.tsx'),
     })
     expect(said).toBe('')
     expect(typecheck({ 'apps/books/src/main.tsx': "import { nothing } from '@aina/sdk'\nnothing()\n" })).toContain(
@@ -293,8 +292,7 @@ describe('build-app, followed to the letter', () => {
       } else if (step.about === 'run_command') {
         const to = (path: string) => join(clone, app?.folder ?? '', path)
         writeFileSync(to('aina.json'), withIds(example('aina.json'), project, node.database ?? ''))
-        for (const file of ['App.tsx', 'main.tsx'])
-          writeFileSync(to(`src/${file}`), withIds(example(file), project, node.database ?? ''))
+        writeFileSync(to('src/App.tsx'), withIds(example('App.tsx'), project, node.database ?? ''))
         const pushed = await sh(pushOf(step), clone)
         expect(pushed).toContain('建置成功，是第 2 版')
       } else await callTool(step)
@@ -329,8 +327,8 @@ describe('read_skill', () => {
     expect((await ask({})).value.skills?.map((s) => s.skill)).toEqual([...skillNames])
     const { value } = await ask({ skill: 'build-app' })
     expect(value.content).toStartWith('# 做一個 APP')
-    expect(value.files).toContain('example/main.tsx')
-    expect((await ask({ skill: 'build-app', file: 'example/main.tsx' })).value.content).toBe(example('main.tsx'))
+    expect(value.files).toContain('example/App.tsx')
+    expect((await ask({ skill: 'build-app', file: 'example/App.tsx' })).value.content).toBe(example('App.tsx'))
     expect((await ask({ skill: 'app-data', file: 'aina-sdk.d.ts' })).value.content).toContain(
       "declare module '@aina/sdk'",
     )
@@ -355,7 +353,7 @@ describe('read_skill', () => {
       ...paths.map((file) => ({ skill: 'build-app', file })),
       { skill: '../docs' },
       { skill: '__proto__' },
-      { file: 'example/main.tsx' },
+      { file: 'example/App.tsx' },
     ]) {
       const said = await mcp.call('read_skill', input)
       expect(said.isError).toBe(true)

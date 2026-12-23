@@ -84,7 +84,8 @@ repo 會自動放進 `~/app`。寫檔之前一定先讀這個檔案，它是這�
 |---|---|
 | `aina.json` | [example/aina.json](example/aina.json) |
 | `src/App.tsx` | [example/App.tsx](example/App.tsx) |
-| `src/main.tsx` | [example/main.tsx](example/main.tsx)，照抄。元件和 `createRoot` 分開，邊改邊看才不會整頁重來 |
+
+`src/main.tsx` 只負責把 `App` 放上畫面，不用改。比較舊的 APP 把畫面也寫在裡面，改成 `App.tsx` 時要一起換掉。
 
 範例只有一張表、一個清單。要合計、關聯或好幾張表，先讀 `app-data`。畫面不只一個清單和一個表單，先讀 `app-ui`。
 
