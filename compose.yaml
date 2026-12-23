@@ -41,7 +41,7 @@ services:
       AINA_BROWSER_SOCKET: /run/aina-browser/b.sock
       # The same for the `terminal` service.
       AINA_TERMINAL_SOCKET: /run/aina-terminal/t.sock
-      # Log in with an identity service such as Pocket ID. The README has the steps. Keep the
+      # Log in with an identity service such as Pocket ID. docs/guide/accounts.md has the steps. Keep the
       # secret in an .env file beside this one, or mount it and set AINA_OIDC_CLIENT_SECRET_FILE.
       # AINA_OIDC_ISSUER: "https://id.example.com"
       # AINA_OIDC_CLIENT_ID: "${AINA_OIDC_CLIENT_ID}"
@@ -59,7 +59,7 @@ services:
     stop_grace_period: 20s
 
   # Chromium for agents, off until asked for: COMPOSE_PROFILES=browser docker compose up -d --build
-  # The README ("瀏覽器") has the steps and the checks. It sees browser profiles and nothing else of
+  # docs/guide/browser.md has the steps and the checks. It sees browser profiles and nothing else of
   # /data, and is not on Aina's network.
   browser:
     profiles: [browser]
@@ -117,7 +117,7 @@ services:
     stop_grace_period: 15s
 
   # Where agents' commands run, off until asked for: COMPOSE_PROFILES=terminal (or browser,terminal).
-  # The README ("終端機") has the steps and the checks. It sees the projects' work folders and nothing
+  # docs/guide/terminal.md has the steps and the checks. It sees the projects' work folders and nothing
   # else of /data, and is not on Aina's network.
   terminal:
     profiles: [terminal]

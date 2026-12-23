@@ -210,12 +210,12 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，只有 `bun run --c
 | G9 | 已補上：`verify-apps.ts` 的「惡意 APP」步驟在 Chromium、WebKit、Firefox 都跑。沒裝 WebKit 和 Firefox 時只跑 Chromium，結果會寫明 | main | 升級瀏覽器或改 `app-policy.ts` 的人 | 加 `VERIFY_ENGINES=webkit,firefox` 再跑，少一個就失敗 | 三種瀏覽器都拿不到 Aina 的資料 |
 | G10 | 終端機和瀏覽器不知道 Aina 的網址時，不會停用。改網址後有沒有立刻擋住，也沒有測試 | main 和 `settings` | `settings` | 沒有收到任何網址時，啟動檢查不過 | C20，和「沒有網址時不執行指令」 |
 | G11 | APP 後端還沒做 | 決定 28 | 之後的分支 | 照決定 28 | C11 到 C13 |
-| G12 | Aina 的公開別名認不出來（`programs/reach.ts` 的 `byAddress`）。CONNECT 裡面也不檢查，同一個 CDN 上的其他網站可能連得到（推測） | main | 不修，寫進 README | 改 README | 不用 |
-| G13 | README 有幾處和實際不同，見下面 | main | 改 README 的人 | 改文字 | 不用 |
+| G12 | Aina 的公開別名認不出來（`programs/reach.ts` 的 `byAddress`）。CONNECT 裡面也不檢查，同一個 CDN 上的其他網站可能連得到（推測） | main | 不修，寫在[終端機的說明](../guide/terminal.md#可以連到哪裡) | 不用 | 不用 |
+| G13 | 已改好：README 有幾處和實際不同，見下面 | main | 不用 | 不用 | 不用 |
 
 ### README 和實際不符的地方
 
-這次沒有改 README。
+2026-12-23 重寫 README 時都改了。詳細的說明搬到 `docs/guide/`，下面的行號是舊的。
 
 | 位置 | 寫的是 | 實際上 |
 |---|---|---|

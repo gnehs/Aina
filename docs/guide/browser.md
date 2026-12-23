@@ -1,0 +1,86 @@
+# 瀏覽器
+
+AI 夥伴透過 MCP 操作真的 Chromium，你在「瀏覽器」節點上即時看、暫停、接手和核准。每個人在每個專案有自己的瀏覽器和登入狀態，別人看不到畫面，管理員也一樣。要用的人先在「設定 → AI 夥伴」替那個 AI 夥伴打開「可以用瀏覽器」。
+
+> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的 1–6 和 9 都通過。**顯示卡（7、8）還沒有在真的卡上試過**，第一次啟動請照「檢查」做一遍。
+
+## 用 compose 啟動
+
+要 Docker 26 以上。瀏覽器是另一個容器，看得到的只有 `/data/users` 和一個 socket，看不到資料庫和專案。
+
+```sh
+COMPOSE_PROFILES=browser AINA_ORIGIN=http://192.168.1.10:3000 docker compose up -d --build
+```
+
+- `/data` 掛的是主機路徑（例如 Unraid）時，把 `browser` 服務的第一個 volume 改成 `- /mnt/cache/appdata/aina/users:/profiles`，舊版 Docker 也適用。
+- `deploy/browser-seccomp.json` 是 Docker 預設的清單，加上 Chromium 自己的沙箱要用的四個系統呼叫（`clone`、`unshare`、`setns`、`chroot`）。少了它 Chromium 不會啟動，畫面會說是沙箱的問題。不要改用 `seccomp=unconfined`、`privileged` 或 `--no-sandbox`，網頁裡的惡意程式就靠沙箱擋。
+- 主機關掉了 user namespace 也會有同樣的訊息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
+- Chromium 的安全更新要重新建置才會拿到：`docker compose build --pull --no-cache browser`，建議每個月做一次。
+
+## 一個容器
+
+不用 compose 時，`docker build --target single -t aina-single .` 會做出含 Chromium 的映像。啟動時加 `--init --shm-size 1g --security-opt seccomp=deploy/browser-seccomp.json`。這種跑法隔離比較弱：瀏覽器程式和 Aina 是同一個系統使用者，只靠 Chromium 的沙箱隔開。開發機直接執行也一樣，它會找系統上的 Chromium 或 Playwright 裝的那一份。
+
+找不到 Chromium 時 Aina 照常運作，瀏覽器節點和管理員設定會說明原因。
+
+## 設定
+
+有 `browser` 服務時設在那個服務，一個容器時設在 Aina。
+
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `AINA_BROWSER_MAX`、`AINA_BROWSER_MAX_PER_PERSON` | `4`、`2` | 同時開著的瀏覽器，全部和每個人。 |
+| `AINA_BROWSER_MEMORY_MB` | `4096` | 一個瀏覽器所有分頁加起來的記憶體上限，超過就關閉，分頁會留著。一個 YouTube 分頁約 1 GB。全部瀏覽器加起來另外受 `browser` 服務的 `mem_limit`（8 GB）限制，記憶體小的主機兩個都調低。 |
+| `AINA_BROWSER_IDLE_MINUTES` | `10` | 沒有人看也沒有 AI 夥伴用多久就關閉。再打開時恢復分頁。 |
+| `AINA_BROWSER_ALLOW_PRIVATE` | 空 | 通常不用設：內網位址由管理員在「設定」的「瀏覽器和終端機」開放。這裡的 `主機:埠`（用逗號分隔）不受那份清單的限制，連伺服器自己和 Aina 都能開，只給測試或特殊情況用。 |
+| `AINA_DNS` | 空 | 主機或路由器用 Surge、Clash 這類代理工具、把網站解析成 `198.18.x.x` 假位址時才需要，例如 `1.1.1.1`，多個用逗號分隔。Aina 會向它查真的位址，確認是公開網站才連。瀏覽器打開的網站名稱會送到這個 DNS 伺服器。沒有設定時，這種網路上的網站一律打不開。以前叫 `AINA_BROWSER_DNS`，舊名稱還能用。 |
+| `AINA_BROWSER_GPU` | `off` | `off`、`auto`、`intel` 或 `nvidia`，見下面。 |
+| `AINA_CHROMIUM` | 空 | Chromium 的位置，映像已經設好。 |
+
+## 顯示卡加速
+
+加速的是網頁本身的繪製（Intel 另外包括影片解碼）。傳到你畫面上的影像由 Chromium 用 CPU 壓成 JPEG，**不會因此變快**。一般網頁差別不大，大量動畫或影片時才有感。**沒有顯示卡加速時，網頁沒有 WebGL**（3D 和部分地圖）：Linux 的 Chromium 用 CPU 畫 WebGL 時，繪圖程序進不了沙箱，所以關掉。NVIDIA 沒有影片解碼，因為 Linux 的 Chromium 解影片走 VA-API。
+
+顯示卡找不到、沒有用上或一直當掉時，會自動改用 CPU，瀏覽器照常能用。不需要也不要加 `privileged`、`--disable-gpu-sandbox` 或整個 `/dev/dri`。
+
+**Intel（例如 UHD 730）**
+
+1. 主機上要有 `/dev/dri/renderD128`。Unraid 沒有的話，在 `/boot/config/modprobe.d/` 確認沒有停用 `i915`，再重開。
+2. 有兩張卡時，確認哪一個是 Intel：`cat /sys/class/drm/renderD128/device/vendor`，`0x8086` 是 Intel，`0x10de` 是 NVIDIA。不是 128 就設 `RENDER_NODE=/dev/dri/renderD129`。
+3. 啟動：
+
+   ```sh
+   COMPOSE_PROFILES=browser RENDER_GID=$(stat -c %g /dev/dri/renderD128) \
+     docker compose -f compose.yaml -f compose.gpu-intel.yaml up -d --build
+   ```
+
+**NVIDIA（例如 RTX 5060 Ti）**
+
+1. 主機先裝驅動和 NVIDIA Container Toolkit。Unraid 在 Apps 裝「Nvidia-Driver」外掛，兩樣都有。主機上 `nvidia-smi` 要看得到卡。
+2. 啟動：
+
+   ```sh
+   COMPOSE_PROFILES=browser \
+     docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d --build
+   ```
+
+兩張都有時建議先用 Intel：省電，影片解碼也有，5060 Ti 留給別的工作。
+
+## 檢查
+
+在主機上照順序做，每一步都附上應該看到的結果。
+
+1. `docker compose --profile browser ps`：`aina` 是 healthy，`browser` 是 running。
+2. `docker compose logs browser`：有 `browser program ready: /usr/lib/chromium/chromium`。
+3. `docker compose exec browser ls /data`：應該失敗，因為這個容器裡沒有 `/data`。
+4. 在 Aina 建立「瀏覽器」節點，自己開 `https://example.com`，看得到畫面。每個網站都說打不開時，先看容器有沒有 DNS：`docker compose exec browser getent hosts example.com`。看到沙箱的訊息就回頭檢查 seccomp 和 user namespace。
+5. 開 `http://<NAS 的 IP>` 和 `http://169.254.169.254`：兩個都要被拒絕。
+6. 沙箱：開著一個網頁時，在主機上執行下面兩行。第一行要是 `0`。第二行的 `gpu-process` 和 `renderer` 都要是 `2`（Docker 一層，Chromium 自己一層），是 `1` 就代表那個程序沒有進沙箱。
+
+   ```sh
+   docker compose top browser | grep -c -- '--no-sandbox\|--disable-gpu-sandbox'
+   docker compose exec browser sh -c 'for p in /proc/[0-9]*; do t=$(tr "\0" " " <$p/cmdline | grep -oE "type=(gpu-process|rendere[r])"); [ -n "$t" ] && echo "$t $(grep Seccomp_filters $p/status)"; done'
+   ```
+7. 顯示卡（有設才做）：開一個網頁，等 10 秒，`docker compose logs browser | grep graphics`。用上了會是 `using gpu`、`gpu_compositing enabled` 和卡的名稱，這是 Chromium 自己回報的。是 `using cpu` 就看 `note`：`no_device` 是裝置沒掛進來，`not_used` 是驅動不通，`not_sandboxed` 是驅動能用但繪圖程序進不了沙箱，`gpu_crashed` 是當掉後退回 CPU。管理員設定裡也看得到。
+8. Intel 影片解碼：`docker compose exec browser vainfo --display drm --device /dev/dri/renderD128` 要列出 `VAEntrypointVLD`，而且上一步的 `video_decode` 是 `enabled`。
+9. `docker compose stop browser`，再到主機 `ps aux | grep -c '[c]hromium'`：要是 `0`。

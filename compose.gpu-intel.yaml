@@ -1,4 +1,4 @@
-# Draw the agents' pages with an Intel graphics chip. Not tried on real hardware yet; the README has the checks.
+# Draw the agents' pages with an Intel graphics chip. Not tried on real hardware yet; docs/guide/browser.md has the checks.
 #   COMPOSE_PROFILES=browser RENDER_GID=$(stat -c %g /dev/dri/renderD128) \
 #     docker compose -f compose.yaml -f compose.gpu-intel.yaml up -d --build
 services:
@@ -13,4 +13,4 @@ services:
       # The render node only, not the whole of /dev/dri. With two cards, check which one is Intel's.
       - "${RENDER_NODE:-/dev/dri/renderD128}:${RENDER_NODE:-/dev/dri/renderD128}"
     group_add:
-      - "${RENDER_GID:?the group that owns the render node, see the README}"
+      - "${RENDER_GID:?the group that owns the render node, see docs/guide/browser.md}"

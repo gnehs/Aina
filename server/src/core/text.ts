@@ -290,11 +290,11 @@ export const text = {
               no_seccomp: '主機的核心沒有 seccomp。請換成有編入 CONFIG_SECCOMP_FILTER 的核心，或把 Aina 裝在虛擬機器裡',
               seccomp_refused: `容器不准子程序加上自己的 seccomp 限制（錯誤碼 ${detail}）。請拿掉 compose.yaml 裡自訂的 seccomp 設定，用 Docker 內建的`,
               sandbox_refused: `macOS 不讓子程序進入沙盒（${detail}）。如果 Aina 本身已經在沙盒裡執行，請改在外面執行`,
-              unsupported: `不支援這種系統（${detail}）。請用 README 的映像`,
+              unsupported: `不支援這種系統（${detail}）。請用使用說明裡的映像`,
               no_list: `子程序的執行緒太多，做不出限制的清單（${detail}）。請回報給 Aina 的開發者`,
               leak: `子程序關上之後還是做得到這些事：${detail}。請回報給 Aina 的開發者`,
             }[why]
-          }。詳細說明在 README「子程序的隔離」。`,
+          }。詳細說明在使用說明「子程序的隔離」。`,
   },
   cli: {
     undeclaredProxy: (address: string) =>
@@ -1205,15 +1205,15 @@ ${example}`,
       admin: '終端機能不能用、為什麼，以及它的上限。',
     },
     notReady: {
-      off: '這台伺服器沒有開啟終端機。請管理員照 README「終端機」一節開啟；只用單一容器的裝法隔不開專案，所以不提供',
-      no_program: '終端機服務沒有回應，所以現在不能用。請管理員照 README「終端機」一節檢查 terminal 服務有沒有啟動',
+      off: '這台伺服器沒有開啟終端機。請管理員照使用說明「終端機」一節開啟；只用單一容器的裝法隔不開專案，所以不提供',
+      no_program: '終端機服務沒有回應，所以現在不能用。請管理員照使用說明「終端機」一節檢查 terminal 服務有沒有啟動',
       closed: '伺服器正在關閉，請稍後再試',
       system: '終端機沒有通過啟動時的隔離檢查，所以不提供。請管理員看 terminal 服務的紀錄',
       no_users:
-        '終端機服務換不了使用者，隔不開專案，所以不提供。請管理員照 README「終端機」一節設定容器的 cap_add，不要用一般使用者執行它',
-      no_network: '終端機服務不能替專案建立自己的網路，所以不提供。請管理員照 README「終端機」一節設定容器的 seccomp',
+        '終端機服務換不了使用者，隔不開專案，所以不提供。請管理員照使用說明「終端機」一節設定容器的 cap_add，不要用一般使用者執行它',
+      no_network: '終端機服務不能替專案建立自己的網路，所以不提供。請管理員照使用說明「終端機」一節設定容器的 seccomp',
       not_apart: '終端機有一項隔離檢查沒有通過，所以不提供。請管理員看 terminal 服務的紀錄，裡面寫了是哪一項',
-      missing_tools: '終端機服務缺少必要的工具，所以不提供。請管理員改用 README 的映像',
+      missing_tools: '終端機服務缺少必要的工具，所以不提供。請管理員改用使用說明裡的映像',
     },
     failures: {
       not_ready: '終端機現在不能用。請稍後再試，還是不行就請管理員看 terminal 服務的紀錄',
@@ -1367,7 +1367,7 @@ ${example}`,
       off: '這台伺服器沒有開啟瀏覽器功能（AINA_BROWSER=off）',
       no_chromium: '伺服器上找不到 Chromium，所以瀏覽器不能用。請管理員安裝，或用 AINA_CHROMIUM 指定位置',
       no_program:
-        '瀏覽器服務沒有回應，所以瀏覽器現在不能用。請管理員照 README「瀏覽器」一節檢查 browser 服務有沒有啟動',
+        '瀏覽器服務沒有回應，所以瀏覽器現在不能用。請管理員照使用說明「瀏覽器」一節檢查 browser 服務有沒有啟動',
     },
     rules: {
       urlOrApp: 'url 和 app 要給一個，而且只能給一個',
@@ -1390,7 +1390,7 @@ ${example}`,
     failures: {
       no_chromium: '伺服器上找不到 Chromium，所以瀏覽器不能用。請管理員安裝',
       no_sandbox:
-        '這台伺服器不讓 Chromium 啟動自己的沙箱，所以瀏覽器不能用。Aina 不會關掉沙箱。請管理員照 README「瀏覽器」一節設定容器的 seccomp',
+        '這台伺服器不讓 Chromium 啟動自己的沙箱，所以瀏覽器不能用。Aina 不會關掉沙箱。請管理員照使用說明「瀏覽器」一節設定容器的 seccomp',
       busy: '同時開著的瀏覽器已經到上限。請等別的瀏覽器閒置關閉，大約一分鐘後再試',
       crashed: '瀏覽器中途關閉了。分頁會保留，請再試一次；頁面會重新載入，填到一半的內容要重填',
       crash_loop: '瀏覽器在兩分鐘內當掉太多次，先停用一下。請兩分鐘後再試，或換一個網頁',
@@ -1403,7 +1403,7 @@ ${example}`,
       closed_address: (host: string) =>
         `不能連到 ${host}：這是內網的位址，還沒有開放。需要的話，請管理員在「設定」的「瀏覽器和終端機」開放它`,
       stand_in_address: (host: string) =>
-        `不能連到 ${host}：伺服器所在的網路有 Surge、Clash 這類代理工具，把網站換成了假位址，Aina 沒辦法確認它是不是公開的網站。請管理員設定 AINA_DNS（例如 1.1.1.1）再重新啟動，見 README「瀏覽器」`,
+        `不能連到 ${host}：伺服器所在的網路有 Surge、Clash 這類代理工具，把網站換成了假位址，Aina 沒辦法確認它是不是公開的網站。請管理員設定 AINA_DNS（例如 1.1.1.1）再重新啟動，見使用說明「瀏覽器」`,
       app_tab: '這個分頁只用來測試一個自己寫的 APP，不能打開別的網址，一般分頁也不能變成這種分頁。請開新的分頁',
       unreachable: (what: string) => (what ? `打不開 ${what}，請確認網址` : '沒有上一頁可以返回'),
       stale_ref: '這個編號已經失效，頁面換過或更新過了。請重新用 browser_read 取得新的編號',
