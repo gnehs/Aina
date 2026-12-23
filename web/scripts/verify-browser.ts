@@ -33,7 +33,7 @@ import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { dismissToasts, removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -363,11 +363,6 @@ async function connect(url: string, token: string): Promise<Client> {
   return client
 }
 
-async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.toast-close').all()) await close.click().catch(() => {})
-  await page.locator('.toast').first().waitFor({ state: 'detached' })
-}
-
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
 type ToolText = { content: { type: string; text: string }[] }
 
@@ -556,7 +551,7 @@ try {
   const log = page.locator('#node-details .browser-log')
   const detailsOf = (p: Page) => p.getByRole('button', { name: '詳細資訊', exact: true })
 
-  await step(page, '小安建立瀏覽器節點，還沒有 AI 夥伴能用時詳細資訊說去哪裡允許', async () => {
+  await step(page, '小安建立瀏覽器節點，還沒有 AI 夥伴時詳細資訊寫明誰能用', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
@@ -571,12 +566,12 @@ try {
     await page.keyboard.press('Enter')
     paneUrl = page.url()
     await detailsOf(page).click()
-    await page.getByText('AI 夥伴要先在設定裡允許，才能用瀏覽器。').waitFor()
+    await page.getByText('沒有 AI 夥伴能在這裡用瀏覽器。').waitFor()
     await shot(page, 'empty')
     await detailsOf(page).click()
   })
 
-  await step(page, 'AI 夥伴預設沒有瀏覽器工具，本人在設定裡允許後才有', async () => {
+  await step(page, 'AI 夥伴預設有瀏覽器工具，本人在設定裡關掉就沒有，再打開就回來', async () => {
     agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
     token = (
       await call<{ token: string }>(page, 'agents.issue_token', {
@@ -587,21 +582,20 @@ try {
       })
     ).token
     mcp = await connect(`${BASE}/mcp`, token)
-    const names = async () => (await client().listTools()).tools.map((t) => t.name)
-    assert(!(await names()).includes('browser_open'), 'listed before it was allowed')
+    const listed = async () => (await client().listTools()).tools.some((t) => t.name === 'browser_open')
+    assert(await listed(), 'not there without anyone allowing it')
     await openSettings(page, 'AI 夥伴')
-    const allow = settingsDialog(page).getByRole('checkbox', { name: `可以用「${PROJECT}」的瀏覽器` })
-    assert(!(await allow.isChecked()), 'on by default')
-    await allow.click()
-    // For a moment the toast is there twice: once more for screen readers.
-    await page.getByText(`已允許使用「${PROJECT}」的瀏覽器`).first().waitFor()
+    const allow = settingsDialog(page).getByRole('checkbox', { name: '可以用瀏覽器' })
+    assert(await allow.isChecked(), 'off by default')
+    for (const on of [false, true]) {
+      await allow.click()
+      for (let i = 0; i < 40 && (await listed()) !== on; i++) await page.waitForTimeout(50)
+      assert((await listed()) === on, `turned ${on ? 'on' : 'off'}, and the tools did not follow`)
+    }
     await allow.scrollIntoViewIfNeeded()
     await dismissToasts(page)
     await shot(page, 'settings')
     await closeSettings(page)
-    await mcp.close()
-    mcp = await connect(`${BASE}/mcp`, token)
-    assert((await names()).includes('browser_open'), 'still not listed')
   })
 
   await step(page, 'AI 夥伴打開網頁，畫面即時出現，按的位置有標記', async () => {
