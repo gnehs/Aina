@@ -62,25 +62,14 @@
   }
 }
 
-.connect-projects {
+/* What pressing the button gives, so it reads as text and not as a note beside something else. */
+.connect-reach {
+  font-size: 14px;
+}
+
+.connect-more {
   display: grid;
-  gap: 4px;
-  max-height: 260px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  list-style: none;
-
-  & li {
-    display: grid;
-    gap: 4px;
-    padding: 4px 2px;
-  }
-
-  & .role-select {
-    margin-inline-start: 26px;
-  }
+  gap: 16px;
 }
 
 .connect-actions {

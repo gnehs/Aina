@@ -1,5 +1,4 @@
-import { beforeEach, expect, setSystemTime, test } from 'bun:test'
-import type { ProjectId } from '../domain'
+import { beforeEach, expect, test } from 'bun:test'
 
 /** As much of a browser as this module touches: an address, and what it keeps between pages. */
 function memory(): Storage {
@@ -23,7 +22,6 @@ async function visit(address: string) {
 }
 
 beforeEach(() => {
-  setSystemTime()
   Object.assign(globalThis, {
     location: at,
     history: {
@@ -32,12 +30,9 @@ beforeEach(() => {
         Object.assign(at, { pathname: to.split('?')[0], search: to.slice(to.split('?')[0]?.length), hash: '' }),
     },
     sessionStorage: memory(),
-    localStorage: memory(),
     window: { addEventListener: (_: string, l: () => void) => (hashChanged = l) },
   })
 })
-
-const trip = 'prj_1' as ProjectId
 
 test('the code leaves the address at once and is still there after a trip to log in', async () => {
   await visit('/connect?x=1#WDJB-MJHT')
@@ -54,27 +49,4 @@ test('another link opened in the same tab takes over; what follows # on other pa
   expect(sessionStorage.getItem('aina-connect-code')).toBe('BCDF-GHJK')
   await visit('/settings#ZZZZ-ZZZZ')
   expect(sessionStorage.getItem('aina-connect-code')).toBe('BCDF-GHJK')
-})
-
-test('the project to tick comes from this browser, for this person, for an hour', async () => {
-  const connect = await visit('/connect')
-  expect(connect.connectProject('ann')).toBeNull()
-  connect.rememberConnectProject('ann', trip)
-  expect(connect.connectProject('ann')).toBe(trip)
-  expect(connect.connectProject('bob')).toBeNull()
-  setSystemTime(Date.now() + 61 * 60_000)
-  expect(connect.connectProject('ann')).toBeNull()
-})
-
-test('no address can tick a project', async () => {
-  const connect = await visit('/connect?project=prj_1&userId=ann#WDJB-MJHT')
-  expect(connect.connectProject('ann')).toBeNull()
-})
-
-test('something else under the same name in storage is as good as nothing', async () => {
-  const connect = await visit('/connect')
-  for (const junk of ['{', 'null', '[]', '"x"', '{"userId":"ann"}']) {
-    localStorage.setItem('aina-connect-project', junk)
-    expect(connect.connectProject('ann')).toBeNull()
-  }
 })

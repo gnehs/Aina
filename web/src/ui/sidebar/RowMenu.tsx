@@ -5,6 +5,9 @@ import {
   MenuGroupLabel,
   MenuItem,
   MenuItemIcon,
+  MenuItemIndicator,
+  MenuRadioGroup,
+  MenuRadioItem,
   MenuSeparator,
   MenuSub,
   MenuSubContent,
@@ -13,6 +16,8 @@ import {
 import {
   Archive,
   ArchiveRestore,
+  Bot,
+  Check,
   ChevronRight,
   Download,
   FileInput,
@@ -26,7 +31,16 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react'
-import { can, canSeeHistory, isReadOnly, NODE_KINDS, type NodeKind, type Project } from '../../domain'
+import {
+  type AgentAccess,
+  agentAccesses,
+  can,
+  canSeeHistory,
+  isReadOnly,
+  NODE_KINDS,
+  type NodeKind,
+  type Project,
+} from '../../domain'
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
 import { automationRoute, filesRoute, navigate } from '../../state/router'
@@ -102,6 +116,44 @@ export async function changeLifecycle(project: Project, to: 'retired' | 'active'
   } else {
     notify(text.projectMenu.activated(project.name), { type: 'success' })
   }
+}
+
+/** The same setting as in the project's 成員與分享, where the owner's own limit is explained. */
+function AgentAccessMenu({ project }: { project: Project }) {
+  return (
+    <MenuSub>
+      <MenuSubTrigger className="menu-item">
+        <MenuItemIcon className="menu-icon">
+          <Bot size={16} strokeWidth={1.75} />
+        </MenuItemIcon>
+        {text.share.agentsTitle}
+        <ChevronRight className="menu-sub-chevron" size={14} aria-hidden="true" />
+      </MenuSubTrigger>
+      <MenuSubContent className="menu">
+        <MenuRadioGroup<AgentAccess>
+          name="agent-access"
+          aria-label={text.share.agentsTitle}
+          value={project.agentAccess?.mine ?? 'write'}
+          onValueChange={(access) => {
+            void workspace.setAgentAccess(project, access).then((done) => {
+              if (done) notify(text.share.agentAccessSet[access], { type: 'success' })
+            })
+          }}
+        >
+          {agentAccesses.map((a) => (
+            <MenuRadioItem key={a} value={a} closeOnSelect className="menu-item">
+              <span className="menu-icon menu-check" aria-hidden="true">
+                <MenuItemIndicator>
+                  <Check size={16} strokeWidth={2} />
+                </MenuItemIndicator>
+              </span>
+              {text.agentAccess[a]}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuSubContent>
+    </MenuSub>
+  )
 }
 
 export function RowMenu() {
@@ -204,6 +256,7 @@ export function RowMenu() {
                   {text.automation.title}
                 </MenuItem>
               ) : null}
+              {target.node ? null : <AgentAccessMenu project={target.project} />}
               {!readOnly && target.node ? (
                 <>
                   <MenuItem value="rename" className="menu-item">

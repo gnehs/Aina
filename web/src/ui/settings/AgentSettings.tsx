@@ -5,13 +5,11 @@ import { Bot, KeyRound } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import type { Project } from '../../domain'
-import { connectProject } from '../../state/connect'
 import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { Confirm, CopyField, expiryChoices, type GrantRole, grantRoles, maxRoleIn, RoleSelect } from '../share/parts'
+import { Confirm, CopyField, expiryChoices } from '../share/parts'
 import { AgentWake, type Wakes } from './AgentWake'
 
 type Listing = Output<'agents.list'>
@@ -19,7 +17,6 @@ type Agent = Listing['agents'][number]
 type Token = Agent['tokens'][number]
 type Issued = Output<'agents.issue_token'> & { readonly agentId: string; readonly agentName: string }
 
-const roleOf = (r: string) => text.roles[r] ?? r
 /** Someone who just gave the prompt to an agent is waiting to see it here. */
 const refreshMs = 5000
 
@@ -60,6 +57,7 @@ export default function AgentSettings() {
   return (
     <>
       <ConnectAgent reload={reload} />
+      <p className="field-hint">{text.agents.reach}</p>
       {listing === null ? (
         <p className="muted">{text.agents.loading}</p>
       ) : listing.agents.length === 0 ? (
@@ -85,10 +83,6 @@ export default function AgentSettings() {
 /** The prompt names the address Aina is open at here, since that is one the person can open its link at. */
 function ConnectAgent({ reload }: { reload: () => Promise<void> }) {
   const id = useId()
-  const me = useWorkspace((s) => s.me)
-  const projects = useWorkspace((s) => s.projects)
-  const from = connectProject(me?.id ?? '')
-  const project = projects.find((p) => p.id === from)
   return (
     <section className="account-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{text.connect.title}</h2>
@@ -100,7 +94,6 @@ function ConnectAgent({ reload }: { reload: () => Promise<void> }) {
           copyLabel={text.connect.copyPrompt}
           multiline
         />
-        {project ? <p className="field-hint">{text.connect.willTick(project.name)}</p> : null}
       </div>
       <details className="agent-more">
         <summary>{text.agents.byHand}</summary>
@@ -121,7 +114,7 @@ function CreateAgent({ reload }: { reload: () => Promise<void> }) {
     if (!name) return
     setBusy(true)
     try {
-      await api.call('agents.create', { name, canCreateProjects: form.get('canCreate') === 'on' })
+      await api.call('agents.create', { name })
       notify(text.agents.created(name), { type: 'success' })
       formEl.reset()
       await reload()
@@ -151,13 +144,6 @@ function CreateAgent({ reload }: { reload: () => Promise<void> }) {
           }}
         />
       </div>
-      <label className="check-row">
-        <input type="checkbox" name="canCreate" />
-        <span>
-          {text.agents.canCreate}
-          <small className="field-hint">{text.agents.canCreateHint}</small>
-        </span>
-      </label>
       <div className="form-actions">
         <button type="submit" className="button primary" disabled={busy}>
           {text.agents.create}
@@ -202,9 +188,10 @@ function AgentSection({
       setBusy(false)
     }
   }
-  const update = (input: { name: string; canCreateProjects: boolean }) =>
+  const update = (change: { name?: string; canCreateProjects?: boolean; canBrowse?: boolean }) =>
     run(async () => {
-      await api.call('agents.update', { agentId: agent.id, ...input })
+      const { id: agentId, name, canCreateProjects, canBrowse } = agent
+      await api.call('agents.update', { agentId, name, canCreateProjects, canBrowse, ...change })
       setRenaming(false)
       return text.agents.updated
     })
@@ -221,7 +208,7 @@ function AgentSection({
             onSubmit={(e) => {
               e.preventDefault()
               const name = String(new FormData(e.currentTarget).get('name') ?? '').trim()
-              if (name) void update({ name, canCreateProjects: agent.canCreateProjects })
+              if (name) void update({ name })
             }}
           >
             <input
@@ -259,9 +246,21 @@ function AgentSection({
       <label className="check-row">
         <input
           type="checkbox"
+          checked={agent.canBrowse}
+          disabled={busy}
+          onChange={(e) => void update({ canBrowse: e.currentTarget.checked })}
+        />
+        <span>
+          {text.agents.canBrowse}
+          <small className="field-hint">{text.agents.canBrowseHint}</small>
+        </span>
+      </label>
+      <label className="check-row">
+        <input
+          type="checkbox"
           checked={agent.canCreateProjects}
           disabled={busy}
-          onChange={(e) => void update({ name: agent.name, canCreateProjects: e.currentTarget.checked })}
+          onChange={(e) => void update({ canCreateProjects: e.currentTarget.checked })}
         />
         <span>
           {text.agents.canCreate}
@@ -269,7 +268,6 @@ function AgentSection({
         </span>
       </label>
 
-      <Grants agent={agent} busy={busy} run={run} />
       <details className="agent-more">
         <summary>{text.agents.details}</summary>
         <p className="field-hint">{text.agents.since(absoluteTime(agent.createdAt))}</p>
@@ -299,116 +297,6 @@ function AgentSection({
 
 type Run = (work: () => Promise<string | null>) => Promise<void>
 
-function Grants({ agent, busy, run }: { agent: Agent; busy: boolean; run: Run }) {
-  const id = useId()
-  const projects = useWorkspace((s) => s.projects)
-  const [projectId, setProjectId] = useState('')
-  const [role, setRole] = useState<GrantRole>('use')
-  const granted = new Set<string>(agent.grants.map((g) => g.projectId))
-  const open = projects.filter((p) => !granted.has(p.id) && p.lifecycle !== 'retired')
-  const chosen = open.find((p) => p.id === projectId)
-  const max = chosen ? maxRoleIn(chosen) : 'develop'
-  const effectiveRole = grantRoles.indexOf(role) > grantRoles.indexOf(max) ? max : role
-
-  const set = (pid: Project['id'], name: string, r: GrantRole | null) =>
-    run(async () => {
-      await api.call('agents.set_grant', { agentId: agent.id, projectId: pid, role: r })
-      return r === null ? text.agents.grantRemoved(name) : text.agents.granted(name)
-    })
-
-  return (
-    <div className="agent-block">
-      <h3 className="field-label">{text.agents.grantsTitle}</h3>
-      {agent.grants.length === 0 ? (
-        <p className="muted">{open.length === 0 ? text.agents.nothingToGrant : text.agents.grantsEmpty}</p>
-      ) : (
-        <ul className="item-list" aria-label={`${agent.name}：${text.agents.grantsTitle}`}>
-          {agent.grants.map((g) => {
-            const project = projects.find((p) => p.id === g.projectId)
-            return (
-              <li key={g.projectId} className="item">
-                <span className="item-main">
-                  <span className="item-title">{g.projectName}</span>
-                  {g.effectiveRole === null ? (
-                    <span className="item-meta">{text.agents.grantShutOut}</span>
-                  ) : g.effectiveRole !== g.role ? (
-                    <span className="item-meta">{text.agents.grantLimited(roleOf(g.effectiveRole))}</span>
-                  ) : null}
-                  {g.role === 'view' ? null : (
-                    <label className="grant-browser">
-                      <input
-                        type="checkbox"
-                        checked={g.browser}
-                        disabled={busy}
-                        aria-label={text.browser.allowOf(g.projectName)}
-                        onChange={(e) => {
-                          const allowed = e.currentTarget.checked
-                          void run(async () => {
-                            await api.call('agents.set_browser', { agentId: agent.id, projectId: g.projectId, allowed })
-                            return (allowed ? text.browser.allowed : text.browser.disallowed)(g.projectName)
-                          })
-                        }}
-                      />
-                      {text.browser.allow}
-                    </label>
-                  )}
-                </span>
-                <span className="item-actions">
-                  <RoleSelect
-                    value={g.role}
-                    label={text.agents.roleFor(g.projectName)}
-                    disabled={busy}
-                    max={project ? maxRoleIn(project) : g.role}
-                    onChange={(r) => void set(g.projectId, g.projectName, r)}
-                  />
-                  <button
-                    type="button"
-                    className="button small"
-                    disabled={busy}
-                    aria-label={text.agents.removeGrant(g.projectName)}
-                    onClick={() => void set(g.projectId, g.projectName, null)}
-                  >
-                    {text.share.remove}
-                  </button>
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      {agent.grants.some((g) => g.role !== 'view') ? <p className="field-hint">{text.browser.allowHint}</p> : null}
-      {open.length === 0 ? null : (
-        <form
-          className="share-add-row"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (chosen) void set(chosen.id, chosen.name, effectiveRole).then(() => setProjectId(''))
-          }}
-        >
-          <select
-            className="input select"
-            aria-label={`${agent.name}：${text.agents.project}`}
-            id={`${id}-project`}
-            value={projectId}
-            onChange={(e) => setProjectId(e.currentTarget.value)}
-          >
-            <option value="">{text.agents.chooseProject}</option>
-            {open.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <RoleSelect value={effectiveRole} label={`${agent.name}：${text.share.role}`} max={max} onChange={setRole} />
-          <button type="submit" className="button" disabled={busy || !chosen}>
-            {text.agents.grant}
-          </button>
-        </form>
-      )}
-    </div>
-  )
-}
-
 function tokenScope(t: Token): string {
   if (t.projects === 'all') return text.agents.tokenAll
   return text.agents.tokenOnly(t.projects.map((p) => `「${p.name ?? text.agents.tokenUnknownProject}」`).join('、'))
@@ -426,6 +314,7 @@ function Tokens({
   onIssued: (issued: Output<'agents.issue_token'>) => void
 }) {
   const id = useId()
+  const projects = useWorkspace((s) => s.projects)
   const [scope, setScope] = useState<'all' | 'some'>('all')
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [problem, setProblem] = useState<string | null>(null)
@@ -435,9 +324,8 @@ function Tokens({
     const formEl = e.currentTarget
     const form = new FormData(formEl)
     const days = Number(form.get('expiry') ?? 0)
-    const projects =
-      scope === 'all' ? ('all' as const) : agent.grants.filter((g) => picked.has(g.projectId)).map((g) => g.projectId)
-    if (projects !== 'all' && projects.length === 0) {
+    const only = scope === 'all' ? ('all' as const) : projects.filter((p) => picked.has(p.id)).map((p) => p.id)
+    if (only !== 'all' && only.length === 0) {
       setProblem(text.agents.scopePick)
       return
     }
@@ -446,7 +334,7 @@ function Tokens({
       const issued = await api.call('agents.issue_token', {
         agentId: agent.id,
         name: String(form.get('name') ?? '').trim() || null,
-        projects,
+        projects: only,
         expiresAt: days ? new Date(Date.now() + days * 86_400_000).toISOString() : null,
       })
       formEl.reset()
@@ -533,33 +421,24 @@ function Tokens({
             <span>{text.agents.scopeAll}</span>
           </label>
           <label className="check-row">
-            <input
-              type="radio"
-              name={`${id}-scope`}
-              checked={scope === 'some'}
-              disabled={agent.grants.length === 0}
-              onChange={() => setScope('some')}
-            />
-            <span>
-              {text.agents.scopeSome}
-              {agent.grants.length === 0 ? <small className="field-hint">{text.agents.scopeNeedsGrant}</small> : null}
-            </span>
+            <input type="radio" name={`${id}-scope`} checked={scope === 'some'} onChange={() => setScope('some')} />
+            <span>{text.agents.scopeSome}</span>
           </label>
           {scope === 'some' ? (
             <div className="token-projects">
-              {agent.grants.map((g) => (
-                <label key={g.projectId} className="check-row">
+              {projects.map((p) => (
+                <label key={p.id} className="check-row">
                   <input
                     type="checkbox"
-                    checked={picked.has(g.projectId)}
+                    checked={picked.has(p.id)}
                     onChange={(e) => {
                       const next = new Set(picked)
-                      if (e.currentTarget.checked) next.add(g.projectId)
-                      else next.delete(g.projectId)
+                      if (e.currentTarget.checked) next.add(p.id)
+                      else next.delete(p.id)
                       setPicked(next)
                     }}
                   />
-                  <span>{g.projectName}</span>
+                  <span>{p.name}</span>
                 </label>
               ))}
             </div>

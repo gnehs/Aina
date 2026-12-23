@@ -1,9 +1,9 @@
 import type { TreeReorderMessage } from '@ui-sdk/core'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
 import { usePart, usePrimitive } from '@ui-sdk/react/primitive'
-import { ChevronRight, Folder, MoreHorizontal, Plus } from 'lucide-react'
+import { ChevronRight, Folder, Lock, MoreHorizontal, Plus } from 'lucide-react'
 import { createContext, type DragEvent, type PointerEvent, useContext, useMemo, useRef, useState } from 'react'
-import { isReadOnly, type Project, type TreeNode } from '../../domain'
+import { isPrivate, isReadOnly, type Project, type TreeNode } from '../../domain'
 import { useBrowserActivity } from '../../state/browsers'
 import { notify } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
@@ -292,6 +292,8 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
   const readOnly = !project || isReadOnly(project)
   const name = node ? node.title : (project?.name ?? '')
   const isRenaming = !!node && renaming?.id === node.id && renaming.where === 'tree'
+  const locked = !node && !!project && isPrivate(project)
+  const said = locked ? text.sidebar.privateBadge(name) : name
   const now = useMark(meta.projectId, node?.kind ?? null, meta.expanded)
 
   return usePart(
@@ -300,7 +302,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
     { value: rowKey },
     {
       className: 'tree-row',
-      'aria-label': now ? now.label(name) : name,
+      'aria-label': now ? now.label(said) : said,
       ...dataAttrs({
         'data-row-key': rowKey,
         'data-kind': node ? node.kind : 'project',
@@ -364,6 +366,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
               {now.badge}
             </span>
           ) : null}
+          {locked ? <Lock className="tree-lock" size={13} strokeWidth={2} aria-hidden="true" /> : null}
           {project?.lifecycle === 'draft' && !node ? (
             <span className="tree-badge">{text.sidebar.draftBadge}</span>
           ) : null}

@@ -763,6 +763,12 @@ select.input {
   -webkit-user-select: text;
 }
 
+/* Beside the name, and still there when the row's buttons take the place of its badges. */
+.tree-lock {
+  flex: none;
+  color: var(--icon);
+}
+
 .tree-badge {
   flex: none;
   font-size: 11px;
@@ -1854,6 +1860,10 @@ select.input {
   display: grid;
   place-items: center;
   color: var(--icon);
+}
+
+.menu-check {
+  width: 16px;
 }
 
 .menu-shortcut {

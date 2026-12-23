@@ -263,12 +263,12 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
-| `members.list` | `{ projectId }` | `{ you, owner, memberAgents, agentAccess: { mine, owner }, members: [{ userId, username, displayName, role }] }`。成員都看得到。`agentAccess.mine` 是你自己的設定，`owner` 是擁有者的 |
+| `members.list` | `{ projectId }` | `{ you, owner, memberAgents, members: [{ userId, username, displayName, role }] }`。成員都看得到。AI 夥伴的設定在 `projects.list` 的 `agentAccess: { mine, owner }`，只給人 |
 | `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完全相同，不存在和停用的帳號回同一個 `not_allowed`。十分鐘內試錯 10 個名稱後，所有加成員都先退回 |
 | `members.set_role`、`members.remove` | `{ projectId, userId, role? }` | 同 `members.list`。下一個請求生效，包括這個人的 Agent |
 | `members.leave` | `{ projectId }` | `{}`。擁有者不能離開，要先移交 |
 | `members.transfer` | `{ projectId, userId }` | `{}`。對方要已經是成員；原擁有者改成「開發」 |
-| `members.set_agent_access` | `{ projectId, access: 'write' \| 'read' \| 'private' }` | 同 `members.list`。任何成員都能設定，管他自己全部的 AI 夥伴；擁有者的設定管專案裡所有的 AI 夥伴。實際權限取兩者較嚴的（[決定 41](../../decisions/41-agent-access.md)） |
+| `members.set_agent_access` | `{ projectId, access: 'write' \| 'read' \| 'private' }` | `{ agentAccess: { mine, owner } }`。任何成員都能設定，管他自己全部的 AI 夥伴；擁有者的設定管專案裡所有的 AI 夥伴。實際權限取兩者較嚴的（[決定 41](../../decisions/41-agent-access.md)） |
 | `members.set_member_agents` | `{ projectId, allowed }` | 同 `members.list`。擁有者決定成員能不能帶自己的 Agent，預設關。關掉時成員的 Agent 下一個請求就被拒，再打開就回來 |
 | `members.notices` | `{}` | `{ notices: [{ projectId, projectName, role, addedBy, at }] }`：別人把你加進、你還沒按「知道了」的專案。移交後原擁有者自己的那筆不算 |
 | `members.dismiss_notice` | `{ projectId }` | `{}` |

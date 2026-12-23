@@ -4,6 +4,7 @@ import type { SampleKind } from '../../../server/src/core/starters'
 import { ApiError, actAs, api, onSignedOut } from '../api/client'
 import type { ChangeReceipt, Input, Output } from '../api/contract'
 import {
+  type AgentAccess,
   childrenOf,
   descendantIds,
   type Me,
@@ -316,7 +317,7 @@ export const workspace = {
   /** What a view link shows now, in place of what it showed before. */
   showShared(r: Output<'shared.get'>) {
     const { projectId: id, name, icon } = r
-    const project: Project = { id, name, icon, role: 'view', lifecycle: 'active', memberAgents: false, draft: null }
+    const project: Project = { id, name, icon, role: 'view', lifecycle: 'active', draft: null }
     const nodes = r.tree.map((n) => nodeFromWire(r.projectId, n))
     set({
       guest: true,
@@ -411,6 +412,17 @@ export const workspace = {
     } catch (error) {
       reportFailure(error)
       return undefined
+    }
+  },
+
+  async setAgentAccess(project: Project, access: AgentAccess): Promise<boolean> {
+    try {
+      await api.call('members.set_agent_access', { projectId: project.id, access })
+      await workspace.refreshProjects()
+      return true
+    } catch (error) {
+      reportFailure(error)
+      return false
     }
   },
 

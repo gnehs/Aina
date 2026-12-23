@@ -1,10 +1,10 @@
-import type { Role } from '../../server/src/core/access'
+import type { AgentAccess, Role } from '../../server/src/core/access'
 import type { ActorSnapshot } from '../../server/src/core/actor'
 import type { NodeId, ProjectId, RestorePointId } from '../../server/src/core/ids'
 import type { RestorableKind, NodeKind as ServerNodeKind } from '../../server/src/core/kinds'
 import type { Output } from './api/contract'
 
-export type { ActorSnapshot, NodeId, ProjectId, RestorePointId, Role }
+export type { ActorSnapshot, AgentAccess, NodeId, ProjectId, RestorePointId, Role }
 
 /** The kinds the web can show. The type check below fails if the server gains or loses one. */
 export const NODE_KINDS = ['doc', 'sheet', 'database', 'app', 'browser', 'terminal'] as const
@@ -25,7 +25,7 @@ export type Me = Output<'account.me'>
 /** As much of a project as the screens use. A view link says no more than this of the one it shows. */
 export type Project = Pick<
   Output<'projects.list'>['projects'][number],
-  'id' | 'name' | 'icon' | 'role' | 'lifecycle' | 'memberAgents' | 'draft'
+  'id' | 'name' | 'icon' | 'role' | 'lifecycle' | 'draft' | 'agentAccess'
 >
 export type RestorePoint = Output<'timemachine.list_restore_points'>['points'][number]
 export type Change = Output<'history.list_changes'>['changes'][number]
@@ -66,6 +66,15 @@ const asRole = (r: string): Role => (r in roleRank ? (r as Role) : 'view')
 
 export function can(project: Project, need: Role): boolean {
   return roleRank[asRole(project.role)] >= roleRank[need]
+}
+
+/** What a person can set for their agents in a project, the widest first (docs/decisions/41). */
+export const agentAccesses: readonly AgentAccess[] = ['write', 'read', 'private']
+
+/** No agent of this person sees it, whether they or the owner made it so. */
+export function isPrivate(project: Project): boolean {
+  const { agentAccess: set } = project
+  return set?.mine === 'private' || set?.owner === 'private'
 }
 
 /** Viewers see the content only, not its history: changes and restore points (spec §11). */
