@@ -345,6 +345,8 @@ export const text = {
       `給 ${username} 的一次性登入連結，${minutes} 分鐘內有效，只能用一次：`,
     noSuchUser: (username: string) => `找不到啟用中的帳號「${username}」`,
     noDatabase: (path: string) => `找不到 ${path}。請先啟動一次伺服器`,
+    otherVersion: (path: string, migration: string) =>
+      `${path} 是另一個版本的 Aina 建立的，這個版本打不開，也沒有改動它（對不上的 migration：${migration}）。請換回原本的版本，或換一個新的資料夾`,
     pendingMigrations: '資料庫需要升級。請先用新版本啟動一次伺服器，再執行這個指令',
     legacyRestorePoints: (project: string, converted: number, lost: number) =>
       `專案 ${project}：${converted} 個舊格式的還原點已轉成新格式` +

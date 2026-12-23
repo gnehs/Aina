@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { text } from '../core/text'
 import { sha256Text } from '../store/files'
 import { folderMode } from '../store/paths'
 import type { Db } from '../store/sqlite'
@@ -105,9 +106,7 @@ export function migrationState(db: Db, migrations: readonly Migration[]) {
   const known = new Map(migrations.map((m) => [`${m.set}#${m.version}`, m]))
   for (const a of applied) {
     const m = known.get(`${a.set_name}#${a.version}`)
-    if (!m)
-      throw new Error(`${db.path}: has migration ${a.set_name} ${a.version} (${a.name}) that this build does not know`)
-    if (m.sha256 !== a.sha256) throw new Error(`${db.path}: applied migration ${m.file} was changed after release`)
+    if (m?.sha256 !== a.sha256) throw new Error(text.cli.otherVersion(db.path, `${a.set_name} ${a.version} ${a.name}`))
   }
   const done = new Set(applied.map((a) => `${a.set_name}#${a.version}`))
   return { applied, pending: migrations.filter((m) => !done.has(`${m.set}#${m.version}`)) }
