@@ -1,11 +1,10 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 /**
  * The developer tools under the page: its console and its requests. Everything in here was written by the
  * website, so all of it is shown as plain text: never as HTML, and never as a link to press.
  */
 import './devtools.css'
 import { isComposing } from '@ui-sdk/core'
-import { ArrowLeft, Ban, ChevronRight, CircleX, TriangleAlert, X } from 'lucide-react'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type {
   ConsoleEntry,
@@ -152,11 +151,11 @@ export function DevTools({
             {t.keep}
           </label>
           <IconButton label={t.clear} title={t.clear} onClick={clear}>
-            <Ban size={16} strokeWidth={1.75} aria-hidden="true" />
+            <AinaIcon name="forbidden-circle" />
           </IconButton>
         </div>
         <IconButton label={t.close} title={t.close} onClick={onClose}>
-          <X size={17} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="close" />
         </IconButton>
       </header>
       <div role="tabpanel" aria-labelledby={`devtools-${view}`} className="devtools-body">
@@ -307,9 +306,9 @@ const Message = memo(function Message({ entry: e, ask }: { entry: ConsoleEntry; 
     >
       <span className="devtools-mark">
         {e.level === 'error' ? (
-          <CircleX size={14} strokeWidth={2} role="img" aria-label={t.levelOf.error} />
+          <AinaIcon name="close-circle" width={14} height={14} label={t.levelOf.error} />
         ) : e.level === 'warning' ? (
-          <TriangleAlert size={14} strokeWidth={2} role="img" aria-label={t.levelOf.warning} />
+          <AinaIcon name="danger-triangle" width={14} height={14} label={t.levelOf.warning} />
         ) : null}
       </span>
       <div className="devtools-words">
@@ -359,7 +358,7 @@ function ObjectView({ text: said, kind, object, ask }: { text: string; kind: str
   return (
     <span className="devtools-object">
       <button type="button" aria-expanded={open} data-kind={kind} onClick={() => void toggle()}>
-        <ChevronRight size={12} strokeWidth={2.25} aria-hidden="true" />
+        <AinaIcon name="alt-arrow-right" width={12} height={12} />
         {said}
       </button>
       {open && inside === 'gone' ? <span className="devtools-note">{t.gone}</span> : null}
@@ -398,7 +397,7 @@ function Prompt({ ask, onRan }: { ask: Ask; onRan: () => void }) {
   }
   return (
     <div className="devtools-prompt">
-      <ChevronRight size={14} strokeWidth={2.25} aria-hidden="true" />
+      <AinaIcon name="alt-arrow-right" width={14} height={14} />
       <textarea
         aria-label={t.run}
         placeholder={t.runHint}
@@ -559,7 +558,7 @@ function Detail({ request: r, ask, onClose }: { request: RequestEntry; ask: Ask;
     <div className="devtools-detail">
       <header>
         <IconButton label={t.back} title={t.back} onClick={onClose}>
-          <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="arrow-left" />
         </IconButton>
         <strong>{nameOf(r.url)}</strong>
       </header>

@@ -709,7 +709,10 @@ try {
       waitSeconds: 0,
     })
     const card = page.locator('.browser-card')
-    await card.getByText('「確認付款」，在 localhost').waitFor()
+    // What Aina saw of the page stands before anything the agent says about it.
+    const seen = card.getByRole('term').filter({ hasText: '網站' }).locator('..')
+    await seen.getByRole('definition').getByText('「確認付款」', { exact: true }).waitFor()
+    assert((await seen.getByRole('definition').first().innerText()).startsWith('localhost'), 'not told which site')
     await shot(page, 'approval')
     const answer = use<{ state: string }>('request_approval', { approvalId: asked.approvalId, waitSeconds: 20 })
     await card.getByRole('button', { name: '核准這一次' }).click()

@@ -1,8 +1,10 @@
 /** Which projects have an agent in the browser, and which agents wait for the person, who is told. */
+import { createElement } from 'react'
 import { api } from '../api/client'
 import type { Output } from '../api/contract'
 import type { NodeId } from '../domain'
 import { text } from '../text'
+import { AgentAvatar } from '../ui/parts'
 import { createActivity } from './activity'
 import { notify, takeBack } from './feedback'
 import { getRoute, navigate } from './router'
@@ -31,6 +33,7 @@ function tellNeeds(projects: readonly BrowserActivity[]) {
       notify(text.browser.needs[n.kind](n.agent.name), {
         id: noticeOf(n.id),
         type: 'warning',
+        data: createElement(AgentAvatar, { agent: n.agent, beside: true }),
         description: text.browser.needsBody(p.projectName, n.message),
         duration: Number.POSITIVE_INFINITY,
         ...(nodeId

@@ -1,4 +1,5 @@
 /** The ⋮ at the end of the toolbar: what there is no button for. */
+import { AinaIcon } from '@aina/ui'
 import {
   Menu,
   MenuCheckboxItem,
@@ -9,23 +10,10 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from '@ui-sdk/react/menu'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  EllipsisVertical,
-  Minus,
-  Monitor,
-  Plus,
-  RotateCw,
-  Search,
-  SquareTerminal,
-  Trash2,
-  X,
-} from 'lucide-react'
 import type { RefObject } from 'react'
 import { zoomSteps } from '../../../../../server/src/core/browse-view'
 import { text } from '../../../text'
+import { SearchIcon } from '../../parts'
 import { isMac, shortcutLabel } from './shortcuts'
 import type { Tab } from './TabIcon'
 
@@ -86,22 +74,28 @@ export function MoreMenu({
   const key = (k: string) => (keys ? <span className="menu-shortcut">{shortcutLabel(k, isMac())}</span> : null)
   const zoom = tab?.zoom ?? 1
   const nav = [
-    { value: 'back', label: t.back, Icon: ArrowLeft, off: !tab?.back, run: page.back },
-    { value: 'forward', label: t.forward, Icon: ArrowRight, off: !tab?.forward, run: page.forward },
+    { value: 'back', label: t.back, icon: <AinaIcon name="arrow-left" />, off: !tab?.back, run: page.back },
+    {
+      value: 'forward',
+      label: t.forward,
+      icon: <AinaIcon name="arrow-right" />,
+      off: !tab?.forward,
+      run: page.forward,
+    },
     tab?.loading
-      ? { value: 'stop', label: t.stop, Icon: X, off: false, run: page.stop }
-      : { value: 'reload', label: t.reload, Icon: RotateCw, off: !opened, run: page.reload },
+      ? { value: 'stop', label: t.stop, icon: <AinaIcon name="close" />, off: false, run: page.stop }
+      : { value: 'reload', label: t.reload, icon: <AinaIcon name="restart" />, off: !opened, run: page.reload },
   ]
   return (
     <Menu>
       <MenuTrigger ref={trigger} className="aina-icon-button" aria-label={t.more.label} title={t.more.label}>
-        <EllipsisVertical size={17} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="menu-dots-vertical" />
       </MenuTrigger>
       <MenuContent className="aina-menu browser-more" align="end" sideOffset={4} aria-label={m.label}>
         {compact && control ? (
           <>
             <div className="browser-more-nav">
-              {nav.map(({ value, label, Icon, off, run }) => (
+              {nav.map(({ value, label, icon, off, run }) => (
                 <MenuItem
                   key={value}
                   value={value}
@@ -111,9 +105,7 @@ export function MoreMenu({
                   disabled={off}
                   onSelect={run}
                 >
-                  <MenuItemIcon className="aina-menu-icon">
-                    <Icon size={18} strokeWidth={1.75} />
-                  </MenuItemIcon>
+                  <MenuItemIcon className="aina-menu-icon">{icon}</MenuItemIcon>
                 </MenuItem>
               ))}
             </div>
@@ -123,7 +115,7 @@ export function MoreMenu({
         {canAdd ? (
           <MenuItem value="new" className="aina-menu-item" onSelect={onAdd}>
             <MenuItemIcon className="aina-menu-icon">
-              <Plus size={16} strokeWidth={1.75} />
+              <AinaIcon name="add" />
             </MenuItemIcon>
             {t.newTab}
           </MenuItem>
@@ -140,7 +132,7 @@ export function MoreMenu({
               disabled={zoom <= lowest}
               onSelect={() => page.zoom(zoomFrom(zoom, 'out'))}
             >
-              <Minus size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="minus" />
             </MenuItem>
             <MenuItem
               value="zoom-reset"
@@ -161,14 +153,14 @@ export function MoreMenu({
               disabled={zoom >= highest}
               onSelect={() => page.zoom(zoomFrom(zoom, 'in'))}
             >
-              <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="add" />
             </MenuItem>
           </div>
         ) : null}
         {control && opened ? (
           <MenuItem value="find" className="aina-menu-item" onSelect={page.find}>
             <MenuItemIcon className="aina-menu-icon">
-              <Search size={16} strokeWidth={1.75} />
+              <SearchIcon />
             </MenuItemIcon>
             {m.find}
             {key('F')}
@@ -177,18 +169,18 @@ export function MoreMenu({
         {wide !== null ? (
           <MenuCheckboxItem value="wide" className="aina-menu-item" checked={wide} onCheckedChange={onWide}>
             <MenuItemIcon className="aina-menu-icon">
-              <Monitor size={16} strokeWidth={1.75} />
+              <AinaIcon name="monitor" />
             </MenuItemIcon>
             {m.wide}
             <MenuItemIndicator className="browser-more-check">
-              <Check size={16} strokeWidth={2} aria-hidden="true" />
+              <AinaIcon name="check" width={16} height={16} />
             </MenuItemIndicator>
           </MenuCheckboxItem>
         ) : null}
         {opened ? (
           <MenuItem value="devtools" className="aina-menu-item" onSelect={onTools}>
             <MenuItemIcon className="aina-menu-icon">
-              {toolsOpen ? <X size={16} strokeWidth={1.75} /> : <SquareTerminal size={16} strokeWidth={1.75} />}
+              <AinaIcon name={toolsOpen ? 'close' : 'code-square'} />
             </MenuItemIcon>
             {toolsOpen ? t.devtools.close : m.devtools}
             {keys ? <span className="menu-shortcut">F12</span> : null}
@@ -199,7 +191,7 @@ export function MoreMenu({
             <MenuSeparator className="aina-menu-separator" />
             <MenuItem value="clear" className="aina-menu-item" onSelect={onClear}>
               <MenuItemIcon className="aina-menu-icon">
-                <Trash2 size={16} strokeWidth={1.75} />
+                <AinaIcon name="trash-bin-minimalistic" />
               </MenuItemIcon>
               {m.clear}
             </MenuItem>

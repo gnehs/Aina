@@ -94,7 +94,7 @@
   min-inline-size: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 18px;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -240,13 +240,13 @@
   &[data-type="command"] .devtools-mark::before {
     content: "›";
     color: var(--aina-accent);
-    font-weight: 700;
+    font-weight: 600;
   }
 
   &[data-type="result"]:not([data-level="error"]) .devtools-mark::before {
     content: "‹";
     color: var(--aina-ink-subtle);
-    font-weight: 700;
+    font-weight: 600;
   }
 }
 
@@ -398,7 +398,7 @@ p.devtools-prompt {
 
 @media (pointer: fine) {
   .devtools-prompt textarea {
-    font-size: 12.5px;
+    font-size: 13px;
   }
 }
 

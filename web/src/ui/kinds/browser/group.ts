@@ -15,14 +15,12 @@ export const standingOf = (a: DeskAgent): Standing =>
           ? 'acting'
           : 'idle'
 
-/** Colors, as numbered in browser.css. */
-const hues = 5
-export type Group = { readonly agent: DeskAgent; readonly hue: number; readonly tabs: readonly Tab[] }
+export type Group = { readonly agent: DeskAgent; readonly tabs: readonly Tab[] }
 
 /** The agents' groups first, then the person's own tabs. */
 export function groupsOf(row: readonly Tab[], agents: readonly DeskAgent[]) {
   const groups = agents
-    .map((agent, i): Group => ({ agent, hue: i % hues, tabs: row.filter((x) => x.lane === agent.agentId) }))
+    .map((agent): Group => ({ agent, tabs: row.filter((x) => x.lane === agent.agentId) }))
     .filter((g) => g.tabs.length)
   return { groups, own: row.filter((x) => x.lane === null) }
 }

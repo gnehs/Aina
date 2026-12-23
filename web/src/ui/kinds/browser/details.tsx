@@ -1,6 +1,5 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import './browser.css'
-import { Trash2 } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
@@ -69,7 +68,7 @@ function Body({ live, projectId }: { live: LiveView; projectId: ProjectId }) {
         <p className="muted">{t.fieldHint}</p>
         <p className="muted">{t.guardNote}</p>
         <Button small variant="ghost" onClick={() => setWiping(true)}>
-          <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="trash-bin-minimalistic" />
           {t.wipe}
         </Button>
       </div>

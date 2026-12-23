@@ -1,13 +1,14 @@
-import { IconButton } from '@aina/ui'
-import { Hand, Pause, Play } from 'lucide-react'
+import { AinaIcon, IconButton } from '@aina/ui'
 import type { DeskState } from '../../../../../server/src/actions/browser'
+import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { absoluteTime, relativeTime } from '../../format'
-import { AgentAvatar, agentFaceOf } from '../../parts'
+import { AgentAvatar, agentFaceOf, faceOf, PersonAvatar } from '../../parts'
 import type { DeskAgent } from './Cards'
 import { standingOf } from './group'
 
 const t = text.browser
+type Entry = DeskState['log'][number]
 export type ControlTo = 'pause' | 'resume' | 'take' | 'give_back' | 'dismiss'
 
 export const statusOf = (a: DeskAgent) => t.status[standingOf(a)](a.name)
@@ -30,7 +31,7 @@ export function AgentList({
           <span className="browser-agent-name">{statusOf(a)}</span>
           {a.state === 'on' ? (
             <IconButton label={t.pauseOf(a.name)} title={t.pause} disabled={busy} onClick={() => onControl(a, 'pause')}>
-              <Pause size={16} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="pause" />
             </IconButton>
           ) : (
             <IconButton
@@ -39,11 +40,7 @@ export function AgentList({
               disabled={busy}
               onClick={() => onControl(a, a.state === 'human' ? 'give_back' : 'resume')}
             >
-              {a.state === 'human' ? (
-                <Hand size={16} strokeWidth={1.75} aria-hidden="true" />
-              ) : (
-                <Play size={16} strokeWidth={1.75} aria-hidden="true" />
-              )}
+              {a.state === 'human' ? <AinaIcon name="hand" /> : <AinaIcon name="play" />}
             </IconButton>
           )}
         </li>
@@ -52,24 +49,48 @@ export function AgentList({
   )
 }
 
+/** What the agent did, and between it what the person did and what happened by itself. */
+const byPerson: ReadonlySet<Entry['kind']> = new Set([
+  'approved',
+  'rejected',
+  'paused',
+  'resumed',
+  'taken',
+  'returned',
+  'allowed',
+  'disallowed',
+  'wiped',
+])
+
 export function Log({ desk }: { desk: DeskState }) {
+  const me = useWorkspace((s) => s.me)
   if (desk.log.length === 0) return <p className="muted">{t.logEmpty}</p>
-  const several = desk.agents.length > 1
   return (
     <ol className="browser-log">
       {desk.log.map((e) => {
+        const own = byPerson.has(e.kind)
         const agent = desk.agents.find((a) => a.agentId === e.agentId)
         return (
           <li key={e.id} data-kind={e.kind}>
-            <p>{t.entry[e.kind](e.label ?? '', e.host ?? '')}</p>
-            {e.reason ? <p className="browser-why">{e.reason}</p> : null}
-            <p className="browser-when">
-              {several && agent ? `${agent.name}，` : ''}
-              {e.host && e.kind !== 'open' && e.kind !== 'refused_address' ? `${e.host}，` : ''}
-              <time dateTime={e.at} title={absoluteTime(e.at)}>
-                {relativeTime(e.at)}
-              </time>
-            </p>
+            {own && me ? (
+              <PersonAvatar person={faceOf(me)} size={20} beside />
+            ) : agent ? (
+              <AgentAvatar agent={agentFaceOf(agent)} size={20} beside />
+            ) : (
+              <AinaIcon name="global" width={20} height={20} />
+            )}
+            <div>
+              <p>{t.entry[e.kind](e.label ?? '', e.host ?? '')}</p>
+              {e.reason ? <p className="browser-words">「{e.reason}」</p> : null}
+              <p className="browser-when">
+                {[own ? '' : agent?.name, e.kind === 'open' || e.kind === 'refused_address' ? '' : e.host]
+                  .filter(Boolean)
+                  .map((x) => `${x}，`)}
+                <time dateTime={e.at} title={absoluteTime(e.at)}>
+                  {relativeTime(e.at)}
+                </time>
+              </p>
+            </div>
           </li>
         )
       })}

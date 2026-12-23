@@ -1,6 +1,5 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 /** Over an agent's tab, always: whose hands are on it, and the way to stop them. */
-import { Hand, Pause, Play } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { text } from '../../../text'
 import { AgentAvatar, agentFaceOf } from '../../parts'
@@ -41,7 +40,11 @@ export function AgentBar({
     </Button>
   )
   return (
-    <div className="browser-bar" data-standing={standingOf(agent)}>
+    <div
+      className="browser-bar"
+      data-standing={standingOf(agent)}
+      data-aina-on={agent.state === 'paused' ? 'leaf' : undefined}
+    >
       <AgentAvatar agent={agentFaceOf(agent)} size={24} beside />
       <p className="browser-bar-text">
         <strong>{statusOf(agent)}</strong>
@@ -49,15 +52,9 @@ export function AgentBar({
         {hint ? <span className="muted">{hint}</span> : null}
       </p>
       <div className="browser-bar-actions">
-        {agent.state === 'on'
-          ? button('pause', t.pause, t.pauseOf(agent.name), <Pause size={15} strokeWidth={1.75} aria-hidden="true" />)
-          : null}
-        {agent.state === 'paused'
-          ? button('resume', t.resume, t.resumeOf(agent.name), <Play size={15} strokeWidth={1.75} aria-hidden="true" />)
-          : null}
-        {!human && !retired
-          ? button('take', t.take, t.takeOf(agent.name), <Hand size={15} strokeWidth={1.75} aria-hidden="true" />)
-          : null}
+        {agent.state === 'on' ? button('pause', t.pause, t.pauseOf(agent.name), <AinaIcon name="pause" />) : null}
+        {agent.state === 'paused' ? button('resume', t.resume, t.resumeOf(agent.name), <AinaIcon name="play" />) : null}
+        {!human && !retired ? button('take', t.take, t.takeOf(agent.name), <AinaIcon name="hand" />) : null}
         {human ? (
           <Button
             ref={giveBack}

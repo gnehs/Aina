@@ -1,8 +1,7 @@
-import { IconButton } from '@aina/ui'
+import { AinaIcon, IconButton } from '@aina/ui'
 /** The row of tabs, as in any browser: they share the room, and none moves away under the pointer. */
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { Copy, Plus, RotateCw, X } from 'lucide-react'
 import { type MouseEvent, useMemo, useState } from 'react'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
@@ -60,7 +59,7 @@ export function TabStrip({
     setFolded(next)
   }
 
-  const tabOf = (x: Tab, owner: string | null, hue: number | undefined) => {
+  const tabOf = (x: Tab, agent: DeskAgent | null) => {
     const title = titleOf(x)
     return (
       <li
@@ -68,7 +67,7 @@ export function TabStrip({
         ref={x.id === shown ? reveal : undefined}
         className="browser-tab"
         data-shown={x.id === shown || undefined}
-        data-group={hue}
+        data-group={agent ? '' : undefined}
         onContextMenu={(e) => {
           e.preventDefault()
           void tabMenu.open({ payload: x, anchor: { x: e.clientX, y: e.clientY } })
@@ -87,9 +86,9 @@ export function TabStrip({
             aria-current={x.id === shown ? 'true' : undefined}
             onClick={() => actions.pick(x.id)}
           >
-            <TabIcon tab={x} projectId={projectId} />
+            <TabIcon tab={x} projectId={projectId} agent={agent} />
             <span className="browser-tab-title">{title}</span>
-            {owner ? <span className="visually-hidden">{owner}</span> : null}
+            {agent ? <span className="visually-hidden">{agent.name}</span> : null}
           </TooltipTrigger>
           {inMenu ? null : (
             <TooltipContent className="browser-tab-card" side="bottom" align="start" sideOffset={6}>
@@ -104,7 +103,7 @@ export function TabStrip({
           aria-label={t.closeTab(title)}
           onClick={(e) => closing(e, x)}
         >
-          <X size={14} strokeWidth={2} aria-hidden="true" />
+          <AinaIcon name="close" width={14} height={14} />
         </button>
       </li>
     )
@@ -119,11 +118,11 @@ export function TabStrip({
       onPointerLeave={() => setHeld(null)}
     >
       <ul>
-        {groups.flatMap(({ agent, hue, tabs }) => {
+        {groups.flatMap(({ agent, tabs }) => {
           const standing = standingOf(agent)
           const open = !folded.has(agent.agentId)
           return [
-            <li key={agent.agentId} className="browser-group" data-group={hue} data-standing={standing}>
+            <li key={agent.agentId} className="browser-group" data-standing={standing}>
               <button
                 type="button"
                 aria-expanded={open}
@@ -137,10 +136,10 @@ export function TabStrip({
               </button>
             </li>,
             // The one in front stays: a page with no tab would belong to nobody.
-            ...tabs.filter((x) => open || x.id === shown).map((x) => tabOf(x, agent.name, hue)),
+            ...tabs.filter((x) => open || x.id === shown).map((x) => tabOf(x, agent)),
           ]
         })}
-        {own.map((x) => tabOf(x, null, undefined))}
+        {own.map((x) => tabOf(x, null))}
         {row.length === 0 ? (
           <li className="browser-tab" data-shown="">
             <span className="browser-tab-pick">
@@ -151,7 +150,7 @@ export function TabStrip({
       </ul>
       {canAdd ? (
         <IconButton className="browser-add" label={t.newTab} title={t.newTab} onClick={actions.add}>
-          <Plus size={17} strokeWidth={1.75} aria-hidden="true" />
+          <AinaIcon name="add" />
         </IconButton>
       ) : null}
       <TabMenu own={own} canAdd={canAdd} actions={actions} onOpen={setInMenu} />
@@ -182,11 +181,23 @@ function TabMenu({
         at < 0
           ? []
           : [
-              { value: 'reload', icon: RotateCw, label: m.reload, off: !x.url, run: () => actions.reload(x) },
-              { value: 'duplicate', icon: Copy, label: m.duplicate, off: !canAdd, run: () => actions.duplicate(x) },
+              {
+                value: 'reload',
+                icon: <AinaIcon name="restart" />,
+                label: m.reload,
+                off: !x.url,
+                run: () => actions.reload(x),
+              },
+              {
+                value: 'duplicate',
+                icon: <AinaIcon name="copy" />,
+                label: m.duplicate,
+                off: !canAdd,
+                run: () => actions.duplicate(x),
+              },
             ],
       close: [
-        { value: 'close', icon: X, label: m.close, off: false, run: ids([x]) },
+        { value: 'close', icon: <AinaIcon name="close" />, label: m.close, off: false, run: ids([x]) },
         ...(at < 0
           ? []
           : [
@@ -219,7 +230,7 @@ function TabMenu({
             ) : (
               <MenuItem key={item.value} value={item.value} className="aina-menu-item" disabled={item.off}>
                 <MenuItemIcon className="aina-menu-icon">
-                  {item.icon ? <item.icon size={16} strokeWidth={1.75} /> : <span className="browser-no-icon" />}
+                  {item.icon ?? <span className="browser-no-icon" />}
                 </MenuItemIcon>
                 {item.label}
               </MenuItem>
