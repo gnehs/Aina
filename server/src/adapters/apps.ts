@@ -147,6 +147,8 @@ export function createAppSite(deps: {
   dev: Pick<DevServers, 'there' | 'get' | 'listen'>
   /** The address the tabs of agents are at. */
   siteUrl: () => string
+  /** Every host name Aina is opened at. */
+  siteHosts: () => readonly string[]
 }) {
   const { apps, pages } = deps
   const { web } = apps
@@ -192,7 +194,7 @@ export function createAppSite(deps: {
       // The page around the app loads it from here once more, and that is the one that counts.
       if (alone) return { body: html(appFramePage(app.title, ground.base), 200), policy: framePolicy(ground) }
       if (!mayOpen(ask)) return tooMuch()
-      const opened = pages.openLink(place, app.build.id)
+      const opened = pages.openLink(place, app)
       return opened ? itself(app, place, ground, opened) : problem(t.access.full, t.access.fullBody, 503)
     }
     const person = who.login()
@@ -218,7 +220,7 @@ export function createAppSite(deps: {
         : [t.page.devOffTitle, t.page.devOffBody]
       return notice(appProblemPage({ title, body, home: false, again: true }), 503)
     }
-    const opened = pages.open(person, place, app.build.id, who.trial)
+    const opened = pages.open(person, place, app, who.trial)
     return opened ? itself(app, place, ground, opened) : closed()
   }
 
@@ -240,7 +242,8 @@ export function createAppSite(deps: {
       nonce,
       meta: { ...opened.keys, base: ground.base, now: pages.now() },
     })
-    return { body: html(page, 200), policy: appPolicy(ground, [], nonce ?? undefined), build: app.build }
+    const policy = appPolicy(ground, app.sites, deps.siteHosts(), nonce ?? undefined)
+    return { body: html(page, 200), policy, build: app.build }
   }
 
   /** Whether the server in the project's terminal is there, and is for this app and not another. */

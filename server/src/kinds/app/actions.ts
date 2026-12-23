@@ -1,5 +1,5 @@
 import { defineAction } from '../../actions/define'
-import { accessLevels, appsTable } from '../../core/apps'
+import { accessLevels, appsTable, maxSites } from '../../core/apps'
 import { fail } from '../../core/errors'
 import { idPrefix } from '../../core/ids'
 import { BasisSchema, BuildIdSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
@@ -95,6 +95,10 @@ export const setAccess = defineAction({
     buildId: BuildIdSchema.nullable().default(null),
     /** The ids of `access.exposes` in apps.get, as they were on the screen. */
     shown: z.array(z.string().max(100)).max(1000).default([]),
+    /** For `link`: the outside sites visitors may reach too. None unless the owner ticked them. */
+    visitorSites: z.array(z.string().max(253)).max(maxSites).default([]),
+    /** The outside sites that could be ticked, as they were on the screen: these are not asked about again. */
+    shownSites: z.array(z.string().max(253)).max(maxSites).default([]),
   }),
   example: { projectId: exampleProject, nodeId: exampleNode, level: 'link', buildId: exampleBuild, shown: [] },
   run: ({ handle, meta, services }, { nodeId, level, ...seen }) =>
@@ -140,4 +144,35 @@ export const nodeVersions = defineAction({
       ...input.nodeIds.map((id) => [id, view.changedAt(id)] as const),
     ]),
   }),
+})
+
+export const agreeSites = defineAction({
+  name: 'apps.agree_sites',
+  summary: t.actions.agreeSites,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ ...target, buildId: BuildIdSchema, sites: z.array(z.string().max(253)).min(1).max(maxSites) }),
+  example: { projectId: exampleProject, nodeId: exampleNode, buildId: exampleBuild, sites: ['tiles.example.com'] },
+  run: ({ handle, meta, services }, { nodeId, buildId, sites }) =>
+    services.appSites.agree(handle, meta, nodeId, buildId, sites),
+})
+
+export const withdrawSite = defineAction({
+  name: 'apps.withdraw_site',
+  summary: t.actions.withdrawSite,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ ...target, site: z.string().max(253) }),
+  example: { projectId: exampleProject, nodeId: exampleNode, site: 'tiles.example.com' },
+  run: ({ handle, meta, services }, { nodeId, site }) => services.appSites.withdraw(handle, meta, nodeId, site),
 })

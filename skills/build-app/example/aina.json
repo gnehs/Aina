@@ -1,5 +1,6 @@
 {
   "read": [],
   "write": ["nd_…"],
-  "files": false
+  "files": false,
+  "sites": []
 }

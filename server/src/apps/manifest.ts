@@ -1,17 +1,24 @@
-import type { AppManifest, BuildIssue } from '../core/apps'
-import type { NodeId } from '../core/ids'
+import { type AppManifest, type BuildIssue, maxSites, outsideHost } from '../core/apps'
 import { explainIssues, NodeIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import type { ReadView } from '../gate/view'
 
 const t = text.apps.build
 const ids = z.array(NodeIdSchema).max(100).default([])
-export const ManifestSchema = z.strictObject({ read: ids, write: ids, files: z.boolean().default(false) })
+export const ManifestSchema = z.strictObject({
+  read: ids,
+  write: ids,
+  files: z.boolean().default(false),
+  sites: z.array(z.string().max(253)).max(maxSites).default([]),
+})
 
 type Parsed = { ok: true; manifest: AppManifest } | { ok: false; issues: BuildIssue[] }
 
-/** Reads aina.json against the project as whoever pushed it sees it, so it can only name what they can. */
-export function readManifest(file: string, source: string | null, view: ReadView): Parsed {
+/**
+ * Reads aina.json against the project as whoever pushed it sees it, so it can only name what they can.
+ * `own`: the host names Aina is at, which are not outside sites.
+ */
+export function readManifest(file: string, source: string | null, view: ReadView, own: readonly string[]): Parsed {
   const issue = (message: string, line: number | null = null): BuildIssue => ({
     file,
     line,
@@ -33,7 +40,7 @@ export function readManifest(file: string, source: string | null, view: ReadView
       issues: explainIssues(parsed.error.issues).map((i) => issue(t.manifestShape(i.path, i.message))),
     }
   }
-  const { read, write, files } = parsed.data
+  const { read, write, files, sites } = parsed.data
   const lines = source.split('\n')
   const at = (id: string) => lines.findIndex((l) => l.includes(id)) + 1
   const issues = [...new Set([...read, ...write])].flatMap((id) => {
@@ -41,7 +48,10 @@ export function readManifest(file: string, source: string | null, view: ReadView
     if (kind === undefined) return [issue(t.nodeMissing(id), at(id))]
     return write.includes(id) && kind !== 'database' && kind !== 'sheet' ? [issue(t.notWritable(id), at(id))] : []
   })
+  for (const site of new Set(sites)) {
+    if (!outsideHost(site, own)) issues.push(issue(t.badSite(site), at(site)))
+  }
   if (issues.length) return { ok: false, issues }
-  const unique = (list: readonly NodeId[]) => [...new Set(list)]
-  return { ok: true, manifest: { read: unique(read), write: unique(write), files } }
+  const unique = <T>(list: readonly T[]) => [...new Set(list)]
+  return { ok: true, manifest: { read: unique(read), write: unique(write), files, sites: unique(sites) } }
 }

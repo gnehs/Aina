@@ -1,4 +1,5 @@
 import { frameSandbox } from '../core/app-frame'
+import { type OutsideHost, outsideHost } from '../core/apps'
 
 /**
  * The headers that keep an app in. Every answer under /app/ gets one of these policies, and an app's own
@@ -9,14 +10,6 @@ import { frameSandbox } from '../core/app-frame'
  * and keeps no worker that would outlive a rollback.
  */
 export type Policy = Readonly<Record<string, string>>
-
-declare const checked: unique symbol
-/** The name of a host outside Aina that an app may reach over https. Only `outsideHost` makes one. */
-export type OutsideHost = string & { readonly [checked]: true }
-const hostName = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/
-const isOutsideHost = (raw: string): raw is OutsideHost => hostName.test(raw)
-/** null: not a plain host name, so nothing of it may end up in a header. */
-export const outsideHost = (raw: string): OutsideHost | null => (isOutsideHost(raw) ? raw : null)
 
 /** Where an app is served from: Aina's origin as this person's browser has it, and the app's own path on it. */
 export type Ground = { readonly origin: string; readonly base: string }
@@ -41,13 +34,20 @@ export const platformFiles = {
 } as const
 
 /**
- * An app's own page. `hosts` is what this version declared and an owner agreed to; nothing can be
- * agreed to yet, so callers pass none. `nonce`: for a server in development, which puts styles in the
- * page as <style>. They are held to the same addresses as every other.
+ * An app's own page. `hosts` is what this version declared and the owner agreed to (docs/decisions/46).
+ * They are reached over https on the usual port, for pictures, sound, video and requests: never for code,
+ * styles or fonts. `aina`: every host name Aina is at. `nonce`: for a server in development, which puts styles in the page as <style>. They are
+ * held to the same addresses as every other.
  */
-export function appPolicy({ origin, base }: Ground, hosts: readonly OutsideHost[], nonce?: string): Policy {
+export function appPolicy(
+  { origin, base }: Ground,
+  hosts: readonly OutsideHost[],
+  aina: readonly string[],
+  nonce?: string,
+): Policy {
   const own = `${origin}${base}`
-  const outside = hosts.map((h) => `https://${h}`)
+  // Checked once more where they go into the header.
+  const outside = hosts.filter((h) => outsideHost(h, aina) !== null).map((h) => `https://${h}`)
   const from = (...sources: string[]) => [own, ...sources].join(' ')
   return {
     ...everywhere,

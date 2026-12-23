@@ -102,7 +102,7 @@ test('only those who see the person or the agent get the picture; for others the
   expect(avatars.serve(ann.session, of, hash)).not.toBeNull()
   expect(avatars.serve(session, of, hash)).toBeNull()
   const page = { id: 'nd_1' as NodeId, title: '小工具' }
-  const app = scopeOf(w.unknownProjectId(), page, { read: [], write: [], files: false }, false)
+  const app = scopeOf(w.unknownProjectId(), page, { read: [], write: [], files: false, sites: [] }, false)
   expect(avatars.serve({ ...ann.session, app }, of, hash)).toBeNull()
 
   // The person leaves, and the pictures go with the project.

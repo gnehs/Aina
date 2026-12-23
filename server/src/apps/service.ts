@@ -16,6 +16,8 @@ import {
   type Exposed,
   isReady,
   mainBranch,
+  type OutsideHost,
+  outsideHost,
   type ReadyBuild,
   scopeOf,
   visitorScope,
@@ -57,6 +59,8 @@ export type AppDeps = {
   readonly paths: DataPaths
   /** It follows Aina's own addresses, which an admin may change. */
   readonly siteUrl: () => string
+  /** The name of every host it is opened at. */
+  readonly siteHosts: () => readonly string[]
   readonly now: () => Date
   /** Where npm is asked. Only tests have another place. */
   readonly npm?: string | undefined
@@ -106,6 +110,18 @@ export function createApps(deps: AppDeps) {
     return view.get(appsTable, { node_id: nodeId }) ?? fail.notFound()
   }
   const visibleApps = (view: ReadView): AppRow[] => view.list(appsTable)
+
+  /** The outside sites the owner agreed this app may reach, that count now. */
+  const agreedSites = (node: NodeId): string[] =>
+    aina.appConsents
+      .list(node, 'site')
+      .map((c) => c.target)
+      .filter((site) => aina.appConsents.stands(node, 'site', site, ''))
+  /** Where a version's pages may go: what it declares and the owner agreed to (docs/decisions/46). */
+  const reachable = (node: NodeId, manifest: AppManifest): OutsideHost[] => {
+    const agreed = new Set(agreedSites(node))
+    return manifest.sites.flatMap((site) => (agreed.has(site) ? (outsideHost(site, deps.siteHosts()) ?? []) : []))
+  }
 
   // ---- building ----
 
@@ -188,6 +204,7 @@ export function createApps(deps: AppDeps) {
           manifestFile,
           files.find((f) => f.path === manifestFile)?.content ?? null,
           h.view(),
+          deps.siteHosts(),
         )
         const built = planned.ok ? await build(owner, source, planned.plan, packagesFor(h.project.id)) : planned
         const issues = [...(manifest.ok ? [] : manifest.issues), ...(built.ok ? [] : built.issues)]
@@ -323,6 +340,11 @@ export function createApps(deps: AppDeps) {
     const access = aina.apps.access(nodeId)
     const link = access.level === 'link' ? access : null
     const owner = h.role === 'owner'
+    const reaches = live ? reachable(nodeId, live.manifest) : []
+    const { sites: ticked = [], sitesShown = [] } = link?.agreed ?? {}
+    const visitorSites = reaches.filter((site) => ticked.includes(site))
+    // Who let visitors reach none is not asked about new ones.
+    const newSites = owner && ticked.length ? reaches.filter((site) => !sitesShown.includes(site)) : []
     const exposes = (owner && live ? exposed(h.view(), nodeId, live.manifest) : []).map((item) => ({
       ...item,
       /** Visitors do not get it until the owner agrees. */
@@ -334,7 +356,11 @@ export function createApps(deps: AppDeps) {
       link: owner && link ? `${deps.siteUrl()}${pathOf({ label, at: { kind: 'link', link: link.link } })}` : null,
       closesTo: owner && link ? link.closesTo : null,
       exposes,
-      asksForMore: exposes.some((item) => item.added),
+      /** The outside sites visitors with the link can reach. */
+      visitorSites: owner ? visitorSites : [],
+      /** Those the owner has not been asked about for visitors. */
+      newSites,
+      asksForMore: exposes.some((item) => item.added) || newSites.length > 0,
       /** To the owner: nobody else can open it, or could once it is live. */
       onlyYou:
         owner && access.level === 'private' && !aina.memberGrants(h.project.id).some((m) => atLeast(m.role, 'develop')),
@@ -399,6 +425,8 @@ export function createApps(deps: AppDeps) {
         read: nodes(b.manifest.read),
         write: nodes(b.manifest.write),
         files: b.manifest.files,
+        /** The outside sites it asks to reach. Which of them it may is `sites.agreed`. */
+        sites: b.manifest.sites,
         /** From npm, with the bytes of this version that are theirs. Largest first. */
         packages: b.packages,
         previewUrl: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'preview', number: b.number } })}`,
@@ -433,6 +461,8 @@ export function createApps(deps: AppDeps) {
           url: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'live' } })}`,
         },
         versions,
+        /** Outside sites the owner agreed to. A version reaches those of them that it names and no others. */
+        sites: { agreed: opens ? agreedSites(nodeId) : [] },
         access: describeAccess(h, nodeId, label, live),
         runtimeErrors: (opens ? builds.errors(store, nodeId) : []).map((e) => ({
           ...e,
@@ -470,12 +500,26 @@ export function createApps(deps: AppDeps) {
     },
 
     /** The live version, and what of the project it shows to whoever may open it. Abort when the node is no app. */
-    showing(h: Handle, nodeId: NodeId): { readonly buildId: BuildId | null; readonly exposes: readonly Exposed[] } {
+    showing(
+      h: Handle,
+      nodeId: NodeId,
+    ): { readonly buildId: BuildId | null; readonly exposes: readonly Exposed[]; readonly sites: readonly string[] } {
       const live = builds.find(storeOf(h), appOf(h.view(), nodeId).live ?? '')
       return live && isReady(live)
-        ? { buildId: live.id, exposes: exposed(h.view(), nodeId, live.manifest) }
-        : { buildId: null, exposes: [] }
+        ? { buildId: live.id, exposes: exposed(h.view(), nodeId, live.manifest), sites: live.manifest.sites }
+        : { buildId: null, exposes: [], sites: [] }
     },
+
+    /** What a version of this app asks to reach, for its owner to agree to. */
+    sitesOf(h: Handle, nodeId: NodeId, buildId: BuildId): readonly string[] {
+      appOf(h.view(), nodeId)
+      const build = builds.find(storeOf(h), buildId)
+      if (!build || build.nodeId !== nodeId || !isReady(build)) {
+        return fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
+      }
+      return build.manifest.sites
+    },
+    agreedSites,
 
     /**
      * Writes a new app's first source instead of the template's (actions/starters.ts). Nothing is built or
@@ -750,7 +794,8 @@ export function createApps(deps: AppDeps) {
     const hidden = [view.node(app.nodeId), ...view.ancestors(app.nodeId)].some((n) => n.agent_hidden === 1)
     const page = { id: app.nodeId, title: hidden ? null : app.title }
     const runs = appsRun(h.value.project.lifecycle)
-    return { runs, app: { ...app, scope: scopeOf(host.projectId, page, app.build.manifest, !live) } }
+    const sites = reachable(host.nodeId, app.build.manifest)
+    return { runs, app: { ...app, sites, scope: scopeOf(host.projectId, page, app.build.manifest, !live) } }
   }
 
   const web = {
@@ -768,7 +813,10 @@ export function createApps(deps: AppDeps) {
       const host = aina.apps.host(place.label)
       const h = host && place.at.kind === 'link' ? gate.openLink(host.projectId, host.nodeId, place.at.link) : null
       const app = h && standing(h, h.nodeId, null)
-      return app && { ...app, scope: visitorScope(app.projectId, app.nodeId, app.build.manifest, h.agreed) }
+      if (!app) return app
+      const ticked = h.agreed.sites ?? []
+      const sites = reachable(app.nodeId, app.build.manifest).filter((site) => ticked.includes(site))
+      return { ...app, sites, scope: visitorScope(app.projectId, app.nodeId, app.build.manifest, h.agreed) }
     },
     me(session: Session, at: { projectId: ProjectId; build: ReadyBuild }, preview: boolean) {
       const { actor } = session

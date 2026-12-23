@@ -91,7 +91,7 @@ test('a write through an app has nowhere to say a name, and is not asked for one
   })
   await introduce('絲揪')
   const page = { id, title: '小工具' }
-  const app = scopeOf(project, page, { read: [], write: [id], files: false }, false)
+  const app = scopeOf(project, page, { read: [], write: [id], files: false, sites: [] }, false)
   const through = mintSession(session.actor, { kind: 'app', appId: id }, app)
   const upload = { projectId: project, name: 'a.txt', size: 1, reason }
   expect(await w.invoke(through, 'files.start_own_upload', upload)).toMatchObject({ ok: true })

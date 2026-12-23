@@ -102,7 +102,7 @@ beforeAll(async () => {
   repo = await checkout(s, project, w.agentToken(agent))
   folder = (await app()).folder
   await repo.git('pull', '-q', '--rebase')
-  live = (await release({ read: [doc, sheet], write: [trips], files: true })).live?.url ?? ''
+  live = (await release({ read: [doc, sheet], write: [trips], files: true, sites: [] })).live?.url ?? ''
 })
 afterAll(async () => {
   await s.close()
@@ -121,6 +121,8 @@ describe('who may open an app', () => {
         link: null,
         closesTo: null,
         exposes: [],
+        visitorSites: [],
+        newSites: [],
         asksForMore: false,
         onlyYou: false,
       })
@@ -295,7 +297,7 @@ describe('someone who has the link', () => {
 
   test('a version that declares more shows them no more until the owner has seen it', async () => {
     const link = await linkTo()
-    const more = await release({ read: [doc, sheet, salaries], write: [trips], files: true })
+    const more = await release({ read: [doc, sheet, salaries], write: [trips], files: true, sites: [] })
     expect(more.access).toMatchObject({ level: 'link', asksForMore: true })
     expect(more.access.exposes.filter((x) => x.added).map((x) => x.name)).toEqual(['薪資'])
     const v = await anyone().open(link)
@@ -308,7 +310,7 @@ describe('someone who has the link', () => {
     // Kept from AI partners is kept from them.
     s.world.hide(ann, project, salaries)
     expect((await v.api('database.query', { nodeId: salaries })).status).toBe(404)
-    await release({ read: [doc, sheet], write: [trips], files: true })
+    await release({ read: [doc, sheet], write: [trips], files: true, sites: [] })
     expect((await app()).access.asksForMore).toBe(false)
   })
 
@@ -322,7 +324,7 @@ describe('someone who has the link', () => {
       expect(access.exposes.filter((x) => x.added).map((x) => x.id)).toEqual([pay])
     }
     const pay = await createNode(s.world, ann.session, project, 'database', '獎金')
-    await release({ read: [doc, sheet, pay], write: [trips], files: true })
+    await release({ read: [doc, sheet, pay], write: [trips], files: true, sites: [] })
     await open('private')
     const { id: pointId } = await run<{ id: string }>('timemachine.create_restore_point')
     await act('tree.delete_node', { nodeId: pay })
@@ -342,7 +344,7 @@ describe('someone who has the link', () => {
     await act('tree.delete_node', { nodeId: pay })
     await run('timemachine.rewind', { pointId })
     await shut('rewind')
-    await release({ read: [doc, sheet], write: [trips], files: true })
+    await release({ read: [doc, sheet], write: [trips], files: true, sites: [] })
   })
 
   test('gets a file as it is now, and no version from before', async () => {
@@ -366,11 +368,11 @@ describe('someone who has the link', () => {
     const file = await filesClient(s.world, ann, project, s.site).upload('祕密.txt', '不給看')
     const before = await anyone().open(link)
     expect((await s.fetch(before.fileUrl(file.id, file.version))).status).toBe(200)
-    await release({ read: [doc, sheet], write: [trips], files: false })
+    await release({ read: [doc, sheet], write: [trips], files: false, sites: [] })
     const v = await anyone().open(link)
     expect((await v.api('files.list', {})).status).toBe(404)
     for (const page of [before, v]) expect((await s.fetch(page.fileUrl(file.id, file.version))).status).toBe(404)
-    await release({ read: [doc, sheet], write: [trips], files: true })
+    await release({ read: [doc, sheet], write: [trips], files: true, sites: [] })
   })
 
   test('opens it with everybody else at the same address, and all of them keep looking at it', async () => {
@@ -404,11 +406,12 @@ describe('someone who has the link', () => {
     const build = (await app()).live?.buildId ?? fail('nothing live')
     const pages = createAppPages(s.world.aina.aina, () => new Date(time))
     const place = { label: 'x', at: { kind: 'link', link: 'y'.repeat(32) } } as const
-    for (let i = 0; i < pageLimits.visitors; i++) expect(pages.openLink(place, build)).not.toBeNull()
-    expect(pages.openLink(place, build)).toBeNull()
-    expect(pages.openLink({ ...place, label: 'z' }, build)).not.toBeNull()
+    for (let i = 0; i < pageLimits.visitors; i++)
+      expect(pages.openLink(place, { build: { id: build }, sites: [] })).not.toBeNull()
+    expect(pages.openLink(place, { build: { id: build }, sites: [] })).toBeNull()
+    expect(pages.openLink({ ...place, label: 'z' }, { build: { id: build }, sites: [] })).not.toBeNull()
     time += pageLimits.presentMs
-    expect(pages.openLink(place, build)).not.toBeNull()
+    expect(pages.openLink(place, { build: { id: build }, sites: [] })).not.toBeNull()
   })
 })
 
@@ -508,11 +511,11 @@ test('what visitors may reach is named one by one, and each thing only when the 
     { kind: 'doc', id: doc, name: '說明' },
     { kind: 'file', id: 'all', name: '檔案庫' },
   ])
-  const scope = visitorScope(project, page, { read: [doc, sheet], write: [trips], files: true }, agreed)
+  const scope = visitorScope(project, page, { read: [doc, sheet], write: [trips], files: true, sites: [] }, agreed)
   // Whoever gives an app more to reach finds out here whether visitors get it. They do not by themselves.
   expect(scope).toStrictEqual({ project, page: null, nodes: new Map([[doc, 'read']]), files: true, preview: true })
   const files = agreedTo([{ kind: 'own', id: 'own', name: '它的檔案' }])
-  expect(visitorScope(project, page, { read: [doc], write: [], files: true }, files)).toStrictEqual({
+  expect(visitorScope(project, page, { read: [doc], write: [], files: true, sites: [] }, files)).toStrictEqual({
     project,
     page: { id: page, title: null },
     nodes: new Map(),
@@ -591,7 +594,7 @@ describe('what visitors ask for is counted by the time it takes', () => {
     const another = await createNode(s.world, ann.session, project, 'app', '另一個')
     for (const nodeId of [page, another]) {
       const { link } = await openTo(s.world, ann, project, nodeId, 'link')
-      const scope = visitorScope(project, nodeId, { read: [], write: [], files: false }, agreedTo([]))
+      const scope = visitorScope(project, nodeId, { read: [], write: [], files: false, sites: [] }, agreedTo([]))
       const who = mintVisitor<AppVisitor>({ kind: 'app', project, nodeId, link: link?.split('/').at(-2) ?? '', scope })
       expect(await invoke('it', who, { projectId: project })).toMatchObject({ ok: true })
     }

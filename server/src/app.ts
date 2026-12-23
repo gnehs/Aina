@@ -235,6 +235,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const origins = () => settings.value('origins')
   const openAt = (set: readonly string[]) => (set.length ? set : localOrigins(port))
   const siteUrl = () => publicUrl(origins(), port)
+  /** Every host name Aina is opened at. No app may be let out to one of them. */
+  const siteHosts = () => openAt(origins()).map((origin) => new URL(origin).hostname)
   /** What aina and the programs beside it may never connect to. */
   const siteNames = () => origins().join(',') || siteUrl()
   /** Made again only when the addresses changed. */
@@ -252,6 +254,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     gate,
     paths,
     siteUrl,
+    siteHosts,
     now,
     npm: site.npm,
     hasFolder,
@@ -624,6 +627,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     files: files.web,
     dev: terminal.dev,
     siteUrl,
+    siteHosts,
   })
   const webAuth = createWebAuth(aina, { rp, limits, argon2, sso })
 

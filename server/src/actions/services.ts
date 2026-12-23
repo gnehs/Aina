@@ -42,6 +42,7 @@ import type { PersonaFacts } from '../store/personas'
 import type { ProjectStores } from '../store/project-store'
 import type { Addresses } from './addresses'
 import { createAppAccess } from './app-access'
+import { createAppSites } from './app-sites'
 import type { Automation } from './automation'
 import type { Avatars } from './avatars'
 import type { Browser } from './browser'
@@ -874,6 +875,7 @@ export function createServices(deps: ServiceDeps) {
   })
 
   const appAccess = createAppAccess({ aina, stores, apps: deps.apps })
+  const appSites = createAppSites({ aina, stores, apps: deps.apps })
 
   return {
     project: {
@@ -889,6 +891,7 @@ export function createServices(deps: ServiceDeps) {
       exports: deps.exports,
       apps: deps.apps,
       appAccess,
+      appSites,
       browser: deps.browser.project,
       terminal: deps.terminal.project,
       automation: deps.automation.project,

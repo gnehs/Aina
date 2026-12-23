@@ -43,6 +43,15 @@ export type ChangeRecord = {
  * Who may open an app. `renewed`: the same people, through a new link. `deleted`: nobody chose it, the app
  * was deleted. The link itself is not here.
  */
+export type AppSitesChange = {
+  readonly change: 'app_sites'
+  readonly node: string
+  readonly title: string
+  readonly agreed: readonly string[]
+  readonly withdrawn: readonly string[]
+  readonly how: 'chosen' | 'deleted'
+}
+
 export type AppAccessChange = {
   readonly change: 'app_access'
   readonly node: string
@@ -126,6 +135,7 @@ export type ChangeDetail =
   /** Which version of a web page is live now, and which was. null: none. */
   | { readonly change: 'app_published'; readonly number: number | null; readonly before: number | null }
   | AppAccessChange
+  | AppSitesChange
   /** A command that ended. `code`: null when it did not end by itself; `why` is why (terminal/protocol.ts). */
   | {
       readonly change: 'terminal_command'
@@ -207,6 +217,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   app_published: 'everyone',
   // An agent may not know the title, nor who else looks at the project.
   app_access: 'people',
+  app_sites: 'people',
   terminal_command: 'developers',
   terminal_shell: 'developing_people',
   terminal_paused: 'developing_people',

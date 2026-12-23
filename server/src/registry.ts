@@ -96,7 +96,17 @@ import { runExport, saveExport } from './exports/actions'
 import { listChanges, undo } from './history/actions'
 import { importFile, importRows, importSource, importTables, previewImport, previewRows } from './imports/actions'
 import { importsTable } from './imports/tables'
-import { getApp, ignoreRequest, nodeVersions, publish, renewLink, requestPublish, setAccess } from './kinds/app/actions'
+import {
+  agreeSites,
+  getApp,
+  ignoreRequest,
+  nodeVersions,
+  publish,
+  renewLink,
+  requestPublish,
+  setAccess,
+  withdrawSite,
+} from './kinds/app/actions'
 import { initApp } from './kinds/app/init'
 import {
   browserAct,
@@ -377,6 +387,8 @@ export const actions: readonly ActionDef[] = [
   publish,
   setAccess,
   renewLink,
+  agreeSites,
+  withdrawSite,
   nodeVersions,
   browserOpen,
   browserRead,
@@ -686,6 +698,8 @@ export const contracted = {
   'apps.publish': publish,
   'apps.set_access': setAccess,
   'apps.renew_link': renewLink,
+  'apps.agree_sites': agreeSites,
+  'apps.withdraw_site': withdrawSite,
   'apps.versions': nodeVersions,
   'browser.open': browserOpen,
   'browser.read': browserRead,

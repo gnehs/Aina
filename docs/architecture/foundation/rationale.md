@@ -447,7 +447,7 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 **APP 的網址改成路徑（決定 26）**
 
 450. **`/app/` 底下的回應只有一個出口。** `adapters/apps.ts` 內部傳的是「內容加標頭政策」，不是 `Response`，只有 `handle` 把兩者合起來。漏掉標頭因此是型別錯誤。host 不對時由 `sealed` 蓋同一份。測試對每一種路徑、方法和標頭組合都打一次。
-451. **標頭由一個函式產生，外部網站的名稱是 branded type。** `appPolicy(ground, hosts)` 產生 CSP 和 `Connection-Allowlist`。`OutsideHost` 只有 `outsideHost()` 造得出來，所以沒檢查過的字串進不了標頭。
+451. **標頭由一個函式產生，外部網站的名稱是 branded type。** `appPolicy(ground, hosts, aina)` 產生 CSP 和 `Connection-Allowlist`，`aina` 是 Aina 所有網址的主機名稱，一個都不放行。`OutsideHost` 只有 `outsideHost()` 造得出來，所以沒檢查過的字串進不了標頭。
 452. **憑證放記憶體，不進 `aina.db`。** 每 15 分鐘換一次，寫進資料庫只會多一堆很快過期的列。重新啟動時頁面自己重新載入。`app_sessions` 整張表拿掉，`app_hosts` 留著，名稱沿用。
 453. **換憑證時，舊的還能用 30 秒。** 換的那一刻可能有請求在路上。過了之後又有人拿舊的來換，表示有兩個人拿著同一份，兩份一起作廢。
 454. **檔案的簽章由頁面自己算。** `fileUrl()` 是同步的，已經寫好的 APP 直接放進 `<img src>`。頁面拿到自己的一把金鑰，用它簽 `檔案/版本/期限`。`crypto.subtle` 是非同步的，所以 `sdk/src/sign.ts` 有一份同步的 HMAC-SHA256，和 `node:crypto` 比對過 200 種長度。
