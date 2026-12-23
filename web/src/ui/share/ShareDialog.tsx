@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { Button, RadioGroup } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
 import {
   Dialog,
@@ -20,6 +20,7 @@ import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { IconPickerBody } from '../IconPicker'
 import { ProjectIcon } from '../icons'
+import { faceOf, PersonAvatar, SwitchRow } from '../parts'
 import { DeleteProject } from './DeleteProject'
 import { ProjectLinks } from './links'
 import { Confirm, type GrantRole, RoleSelect } from './parts'
@@ -136,9 +137,7 @@ export default function ShareDialog({
           ) : (
             <ul className="item-list" aria-label={text.share.membersTitle}>
               <li className="item">
-                <span className="avatar" aria-hidden="true">
-                  {listing.owner.displayName.slice(0, 1)}
-                </span>
+                <PersonAvatar person={faceOf(listing.owner)} size={36} beside />
                 <span className="item-main">
                   <span className="item-title">
                     {listing.owner.displayName}
@@ -155,9 +154,7 @@ export default function ShareDialog({
                 const self = m.userId === listing.you.userId
                 return (
                   <li key={m.userId} className="item">
-                    <span className="avatar" aria-hidden="true">
-                      {m.displayName.slice(0, 1)}
-                    </span>
+                    <PersonAvatar person={faceOf(m)} size={36} beside />
                     <span className="item-main">
                       <span className="item-title">
                         {m.displayName}
@@ -248,8 +245,8 @@ function AgentsSection({
   busy: boolean
   setMemberAgents: (allowed: boolean) => Promise<void>
 }) {
-  const id = useId()
-  const [saving, setSaving] = useState(false)
+  /** Shown as chosen from the press on; the project follows once the server has it. */
+  const [chosen, setChosen] = useState<AgentAccess | null>(null)
   const owner = project.role === 'owner'
   const { mine, owner: ofOwner } = project.agentAccess ?? { mine: 'write', owner: 'write' }
   if (listing === null) return null
@@ -257,48 +254,30 @@ function AgentsSection({
     return <p className="aina-hint">{text.share.memberAgentsClosed(listing.owner.displayName)}</p>
   }
   const set = async (access: AgentAccess) => {
-    setSaving(true)
+    if (chosen) return
+    setChosen(access)
     if (await workspace.setAgentAccess(project, access)) notify(text.share.agentAccessSet[access], { type: 'success' })
-    setSaving(false)
+    setChosen(null)
   }
   return (
     <>
-      <div className="aina-field">
-        <label className="aina-label" htmlFor={`${id}-access`}>
-          {owner ? text.share.agentAccessLabel : text.share.agentAccessMine}
-        </label>
-        <select
-          className="aina-input aina-select role-select"
-          id={`${id}-access`}
-          value={mine}
-          disabled={saving}
-          aria-describedby={`${id}-hint`}
-          onChange={(e) => void set(e.currentTarget.value as AgentAccess)}
-        >
-          {agentAccesses.map((a) => (
-            <option key={a} value={a}>
-              {text.agentAccess[a]}
-            </option>
-          ))}
-        </select>
-        <small className="aina-hint" id={`${id}-hint`}>
-          {text.agentAccessHints[mine]}
-          {owner || ofOwner === 'write' ? null : text.share.ownerLimits(text.agentAccess[ofOwner])}
-        </small>
-      </div>
+      <RadioGroup<AgentAccess>
+        label={owner ? text.share.agentAccessLabel : text.share.agentAccessMine}
+        value={chosen ?? mine}
+        onChange={(access) => void set(access)}
+        options={agentAccesses.map((a) => ({ value: a, label: text.agentAccess[a], hint: text.agentAccessHints[a] }))}
+      />
+      {owner || ofOwner === 'write' ? null : (
+        <p className="aina-hint">{text.share.ownerLimits(text.agentAccess[ofOwner])}</p>
+      )}
       {owner ? (
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={listing.memberAgents}
-            disabled={busy}
-            onChange={(e) => void setMemberAgents(e.currentTarget.checked)}
-          />
-          <span>
-            {text.share.memberAgentsLabel}
-            <small className="aina-hint">{text.share.memberAgentsHint}</small>
-          </span>
-        </label>
+        <SwitchRow
+          title={text.share.memberAgentsLabel}
+          hint={text.share.memberAgentsHint}
+          checked={listing.memberAgents}
+          disabled={busy}
+          onChange={(allowed) => void setMemberAgents(allowed)}
+        />
       ) : null}
     </>
   )
@@ -412,12 +391,12 @@ function SettingsSection({ project }: { project: Project }) {
         {text.share.settingsTitle}
       </h2>
       <form className="share-settings" onSubmit={(e) => void submit(e)}>
-        <div className="aina-field share-icon-field">
+        <div className="aina-field">
           <span className="aina-label" aria-hidden="true">
             {text.share.icon}
           </span>
           <Popover controller={picker}>
-            <PopoverTrigger className="aina-button share-icon-button" aria-label={text.share.changeIcon}>
+            <PopoverTrigger className="aina-button" aria-label={text.share.changeIcon}>
               <ProjectIcon project={{ icon }} size={18} />
             </PopoverTrigger>
             <PopoverContent className="aina-popover icon-picker" side="bottom" align="start" sideOffset={6}>
@@ -431,7 +410,7 @@ function SettingsSection({ project }: { project: Project }) {
             </PopoverContent>
           </Popover>
         </div>
-        <div className="aina-field share-name-field">
+        <div className="aina-field">
           <label className="aina-label" htmlFor={`${id}-name`}>
             {text.share.name}
           </label>

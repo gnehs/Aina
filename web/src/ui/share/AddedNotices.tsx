@@ -3,6 +3,7 @@ import { api } from '../../api/client'
 import { notify, takeBack } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { faceOf, PersonAvatar } from '../parts'
 
 const noticeOf = (projectId: string) => `added ${projectId}`
 
@@ -32,6 +33,7 @@ export function AddedNotices() {
             id: noticeOf(n.projectId),
             description: text.share.addedNoticeBody(text.roles[n.role] ?? n.role),
             duration: Number.POSITIVE_INFINITY,
+            data: <PersonAvatar person={faceOf(n.addedBy)} beside />,
             action: {
               label: text.share.addedNoticeAck,
               onAction: () => void api.call('members.dismiss_notice', { projectId: n.projectId }).catch(() => {}),

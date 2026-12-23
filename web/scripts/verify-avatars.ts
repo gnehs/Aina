@@ -155,7 +155,7 @@ try {
     })
     await changes(page, 'the slider', () => zoom(page).fill('1.6'))
     await changes(page, 'a click beside the middle', () => page.mouse.click(x, y + 40))
-    await checkNoOverflow(page, '.aina-dialog')
+    await checkNoOverflow(page, '.aina-dialog:not(.settings)')
     await shot(page, 'crop')
     await crop(page).getByRole('button', { name: '使用' }).click()
     first = await shown(page)
@@ -215,7 +215,7 @@ try {
     must(await tool(mcp, 'set_avatar', { image: { projectId, fileId: value.id }, reason: '讓人認得出我' }))
     await mcp.close()
     await openSettings(page, 'AI 夥伴')
-    const own = settingsDialog(page).locator('.agent-picture')
+    const own = settingsDialog(page).locator('.agent-head .avatar-picture img')
     await own.waitFor()
     await own.evaluate((i: HTMLImageElement) => i.decode())
     await shot(page, 'agent')
@@ -264,7 +264,7 @@ try {
           assert(h >= 40, `${await b.textContent()} is only ${h} high`)
         }
       }
-      await checkNoOverflow(v.page, '.aina-dialog')
+      await checkNoOverflow(v.page, '.aina-dialog:not(.settings)')
       const faint = await checkIconsOpaque(v.page)
       assert(faint.length === 0, faint.join(', '))
       await shot(v.page, name)

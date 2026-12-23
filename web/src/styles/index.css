@@ -521,6 +521,9 @@ textarea:where(:not([class*="aina-"])) {
 
 .tree-badge {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   color: var(--aina-ink-muted);
   white-space: nowrap;
@@ -866,31 +869,12 @@ textarea:where(:not([class*="aina-"])) {
   margin-bottom: 32px;
 }
 
+/* What is drawn begins a little inside its square; this brings it under the first letter of the name. */
 .page-icon {
-  justify-self: start;
   display: grid;
-  place-items: center;
-  width: 64px;
-  height: 64px;
-  margin-inline-start: -6px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--aina-radius-m);
-  background: transparent;
-  cursor: pointer;
-  transition: transform 120ms var(--aina-ease-out);
-
-  &.static {
-    cursor: default;
-  }
-
-  &:active:not(:disabled, .static) {
-    transform: scale(0.96);
-  }
-
-  &:disabled {
-    cursor: default;
-  }
+  justify-content: start;
+  margin-inline-start: -2px;
+  padding-block: 12px 4px;
 }
 
 .page-title {
@@ -1694,6 +1678,10 @@ textarea:where(:not([class*="aina-"])) {
   gap: 6px 12px;
   padding: 10px 8px;
 
+  & > .avatar {
+    align-self: flex-start;
+  }
+
   & + & {
     border-top: 1px solid var(--aina-line);
   }
@@ -2030,7 +2018,7 @@ span.past-node {
   font-size: 14px;
 }
 
-.stranded textarea.input.mono {
+.stranded textarea.aina-input.mono {
   field-sizing: content;
   min-height: 4lh;
   max-height: 40vh;

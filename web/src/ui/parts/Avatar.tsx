@@ -1,10 +1,9 @@
 import './parts.css'
+import { AinaIcon } from '@aina/ui'
 import { type CSSProperties, type ReactNode, useState } from 'react'
+import type { AgentFace, Face, Image, PicturedActor } from '../../../../server/src/core/avatar'
 import { text } from '../../text'
 import { agentArt, firstOf, HALVES, hueOf, LEAF, type Leaf } from './avatar-art'
-
-/** `image` is the address of a picture of their own; without one, or when it does not load, one is drawn. */
-export type Pictured = { readonly id: string; readonly name: string; readonly image?: string | null }
 
 type Shown = {
   /** Pixels, the ring of an agent not counted. */
@@ -48,7 +47,7 @@ function Frame({
 }
 
 /** Their own picture over the drawn one, which shows until it is there and when it never comes. */
-function Picture({ image, drawn }: { image?: string | null; drawn: ReactNode }) {
+function Picture({ image, drawn }: Image & { drawn: ReactNode }) {
   const [missing, setMissing] = useState<string>()
   return (
     <>
@@ -60,12 +59,12 @@ function Picture({ image, drawn }: { image?: string | null; drawn: ReactNode }) 
   )
 }
 
-function Person({ person }: { person: Pictured }) {
+function Person({ person }: { person: Face }) {
   const letter = firstOf(person.name)
   const hue = hueOf(person.id)
   return (
     <Picture
-      image={person.image}
+      {...person}
       drawn={
         <svg viewBox="0 0 64 64" aria-hidden="true">
           <rect
@@ -91,12 +90,12 @@ function Person({ person }: { person: Pictured }) {
 
 const place = (l: Leaf) => `translate(${l.x} ${l.y}) rotate(${l.turn}) scale(${l.size})`
 
-function Agent({ id, image }: { id: string; image?: string | null }) {
-  const { ground, inks, arrangement, turn } = agentArt(id)
+function Agent({ agent }: { agent: Face }) {
+  const { ground, inks, arrangement, turn } = agentArt(agent.id)
   const { first, second, half, dot } = arrangement
   return (
     <Picture
-      image={image}
+      {...agent}
       drawn={
         <svg viewBox="0 0 64 64" aria-hidden="true">
           <rect width="64" height="64" fill={ground} />
@@ -123,7 +122,7 @@ function Agent({ id, image }: { id: string; image?: string | null }) {
 }
 
 /** A person. Never with a ring: that is what tells an agent apart. */
-export function PersonAvatar({ person, size = 28, beside }: Shown & { person: Pictured }) {
+export function PersonAvatar({ person, size = 28, beside }: Shown & { person: Face }) {
   return (
     <Frame size={size} label={person.name} beside={beside}>
       <Person person={person} />
@@ -131,31 +130,67 @@ export function PersonAvatar({ person, size = 28, beside }: Shown & { person: Pi
   )
 }
 
+/** Small and beside its name, an agent does not have to say whose it is. */
+type AgentShown = (Shown & { agent: AgentFace }) | { agent: Face; size: 20 | 24; beside: true }
+
 /**
  * An agent: a grey ring, and whose it is at the lower right where there is room. Smaller than 28 the ring is
  * all that tells it from a person, so its name, an AiTag or a tooltip has to be near.
  */
-export function AgentAvatar({ agent, owner, size = 32, beside }: Shown & { agent: Pictured; owner: Pictured }) {
+export function AgentAvatar({ agent, size = 32, beside }: AgentShown) {
+  const owner = 'owner' in agent ? agent.owner : null
   return (
     <Frame
       size={size}
-      label={text.avatar.agent(agent.name, owner.name)}
+      label={owner ? text.avatar.agent(agent.name, owner.name) : agent.name}
       beside={beside}
       agent
-      owner={size >= ROOM_FOR_OWNER ? <Person person={owner} /> : null}
+      owner={owner && size >= ROOM_FOR_OWNER ? <Person person={owner} /> : null}
     >
-      <Agent id={agent.id} image={agent.image} />
+      <Agent agent={agent} />
     </Frame>
   )
 }
 
 /** An agent where people without an account can see it: neither its name nor whose it is. */
-export function GuestAgentAvatar({ id, image, size = 20, beside }: Shown & Omit<Pictured, 'name'>) {
+export function GuestAgentAvatar({ id, size = 20, beside }: Shown & { id: string }) {
   return (
     <Frame size={size} label={text.avatar.guest} beside={beside} agent>
-      <Agent id={id} image={image} />
+      <Agent agent={{ id, name: '' }} />
     </Frame>
   )
+}
+
+/** Somebody Aina does not know yet: a plug where a picture would be, and at the lower right whom it asks. */
+export function StrangerAvatar({ asks, size = 56 }: { asks: Face; size?: number }) {
+  return (
+    <Frame size={size} label="" beside owner={<Person person={asks} />}>
+      <span className="avatar-blank">
+        <AinaIcon name="plug-circle" />
+      </span>
+    </Frame>
+  )
+}
+
+/** Who did something, beside their name. What ran by itself has no face. */
+export function ActorAvatar({ actor, size = 20 }: { actor: PicturedActor; size?: number }) {
+  switch (actor.kind) {
+    case 'human':
+      return <PersonAvatar person={{ ...actor, id: actor.userId }} size={size} beside />
+    case 'agent': {
+      const { onBehalfOf: owner } = actor
+      const agent = { ...actor, id: actor.agentId, owner: { ...owner, id: owner.userId } }
+      return <AgentAvatar agent={agent} size={size} beside />
+    }
+    case 'automation':
+      return (
+        <Frame size={size} label="" beside>
+          <span className="avatar-blank">
+            <AinaIcon name="bolt" />
+          </span>
+        </Frame>
+      )
+  }
 }
 
 /** Beside the name of an agent in a list of people. */

@@ -1,15 +1,19 @@
 import { Button } from '@aina/ui'
 import '../../styles/avatar.css'
-import { lazy, Suspense, useId, useRef, useState } from 'react'
+import { type ComponentProps, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Me } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { chunk } from '../OnDemand'
+import { OnOpen } from '../OnOpen'
+import { faceOf, PersonAvatar } from '../parts'
+import type AvatarCrop from './AvatarCrop'
 import { base64Of, NotAPicture, openPicture, type Picture } from './picture'
 
 const t = text.settings.avatar
-const AvatarCrop = lazy(() => import('./AvatarCrop'))
+const avatarCrop = chunk<ComponentProps<typeof AvatarCrop>>(() => import('./AvatarCrop'))
 
 /** The person's own picture: pick one and crop it, change it, or take it away. */
 export function AvatarSection({ me }: { me: Me }) {
@@ -29,6 +33,8 @@ export function AvatarSection({ me }: { me: Me }) {
       setBusy(false)
     }
   }
+
+  const onClose = () => setPicture(null)
 
   const pick = (file: File | undefined) => {
     if (file) void during(async () => setPicture(await openPicture(file)))
@@ -53,13 +59,7 @@ export function AvatarSection({ me }: { me: Me }) {
     <section className="account-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{t.title}</h2>
       <div className="avatar-row">
-        {me.image ? (
-          <img className="avatar-large" src={me.image} alt="" width={64} height={64} />
-        ) : (
-          <span className="avatar avatar-large" aria-hidden="true">
-            {[...me.displayName][0]}
-          </span>
-        )}
+        <PersonAvatar person={faceOf(me)} size={64} beside />
         <div className="avatar-actions">
           <input
             ref={input}
@@ -85,11 +85,7 @@ export function AvatarSection({ me }: { me: Me }) {
           <p className="aina-hint">{t.hint}</p>
         </div>
       </div>
-      {picture ? (
-        <Suspense>
-          <AvatarCrop picture={picture} onClose={() => setPicture(null)} />
-        </Suspense>
-      ) : null}
+      {picture ? <OnOpen of={avatarCrop} open props={{ picture, onClose }} onClose={onClose} /> : null}
     </section>
   )
 }

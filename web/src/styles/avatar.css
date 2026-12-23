@@ -5,14 +5,6 @@
   gap: 16px;
 }
 
-.avatar-large {
-  flex: none;
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  font-size: 26px;
-}
-
 .avatar-actions {
   display: flex;
   flex-wrap: wrap;

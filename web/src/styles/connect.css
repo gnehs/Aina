@@ -88,7 +88,7 @@
   max-width: 520px;
 
   /* A long address wraps instead of hiding its end, and the box grows with it. */
-  & textarea.input.mono {
+  & textarea.aina-input.mono {
     min-block-size: calc(3lh + 18px);
     padding-block: 8px;
     field-sizing: content;

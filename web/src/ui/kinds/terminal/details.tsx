@@ -1,6 +1,6 @@
 import { Button, IconButton } from '@aina/ui'
 import './terminal.css'
-import { Bot, Pause, Play, X } from 'lucide-react'
+import { Pause, Play, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
@@ -8,6 +8,7 @@ import { reportFailure } from '../../../state/feedback'
 import { useRoute } from '../../../state/router'
 import { text } from '../../../text'
 import { absoluteTime, relativeTime } from '../../format'
+import { AgentAvatar, agentFaceOf } from '../../parts'
 import { Confirm } from '../../share/parts'
 import { isAllowed, keyOf, type Refused as RefusedOne } from './blocked'
 import { type Inside, type TerminalView, tabsOf, useTerminal, useTerminalState } from './live'
@@ -125,7 +126,7 @@ function Agents({ inside, view, busy, change }: Parts) {
       <ul className="terminal-list">
         {inside.agents.map((a) => (
           <li key={a.agentId}>
-            <Bot size={16} strokeWidth={1.75} aria-hidden="true" />
+            <AgentAvatar agent={agentFaceOf(a)} size={24} beside />
             <span className="terminal-list-name">
               {t.agentName(a.name, a.owner)}
               {a.paused ? <span className="muted">{t.paused}</span> : null}

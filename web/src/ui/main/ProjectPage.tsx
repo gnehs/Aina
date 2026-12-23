@@ -22,7 +22,7 @@ export function ProjectPage({ project, nodes }: { project: Project; nodes: reado
   return (
     <article className="page" aria-labelledby="page-title">
       <div className="page-head">
-        <span className="page-icon static">
+        <span className="page-icon">
           <ProjectIcon project={project} size={30} />
         </span>
         <h1 id="page-title" className="page-title">

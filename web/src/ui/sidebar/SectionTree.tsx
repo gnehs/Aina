@@ -19,6 +19,7 @@ import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { preloadKind } from '../kinds/registry'
 import { rowMenu, setPanel } from '../overlays'
+import { AgentAvatar } from '../parts'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
 import { placeFor, type Zone, zoneAt } from './file-drop'
 import { holdToDrag } from './long-press'
@@ -271,11 +272,17 @@ function useMark(projectId: string, kind: string | null, expanded: boolean) {
   if (browser && here('browser')) {
     const is = browser.needs.length ? 'needs' : browser.acting.length ? 'acting' : 'others'
     if (is !== 'others' || !running) {
-      return { is, badge: text.browser.badge[is], label: text.browser.badgeLabel[is] } as const
+      const who = is === 'needs' ? browser.needs[0]?.agent : browser.acting[0]
+      return { is, who, badge: text.browser.badge[is], label: text.browser.badgeLabel[is] } as const
     }
   }
   if (running && here('terminal')) {
-    return { is: 'acting', badge: text.terminal.badge, label: text.terminal.badgeLabel } as const
+    return {
+      is: 'acting',
+      who: running.running[0],
+      badge: text.terminal.badge,
+      label: text.terminal.badgeLabel,
+    } as const
   }
   return null
 }
@@ -363,7 +370,8 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
             <span className="tree-label">{name}</span>
           )}
           {now ? (
-            <span className="tree-badge" data-now={now.is}>
+            <span className="tree-badge" data-now={now.is} title={now.who?.name}>
+              {now.who ? <AgentAvatar agent={now.who} size={20} beside /> : null}
               {now.badge}
             </span>
           ) : null}

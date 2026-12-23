@@ -29,6 +29,7 @@ import { text } from '../text'
 import { absoluteTime, pointTitle, relativeTime } from './format'
 import { NodeIcon } from './icons'
 import { setPanel } from './overlays'
+import { ActorAvatar } from './parts'
 
 type Load = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; points: RestorePoint[] }
 type PastTree = Output<'timemachine.tree_at'>['tree']
@@ -164,7 +165,7 @@ export function TimeMachine({ project, node }: { project: Project; node: TreeNod
                       <span className="point-summary">{text.timeMachine.cause[p.cause]}</span>
                     ) : null}
                     <span className="point-meta">
-                      {actorName(p.by)} · <time dateTime={p.at}>{relativeTime(p.at)}</time>
+                      <ActorAvatar actor={p.by} /> {actorName(p.by)} · <time dateTime={p.at}>{relativeTime(p.at)}</time>
                       <span className="point-abs">（{absoluteTime(p.at)}）</span>
                     </span>
                   </span>

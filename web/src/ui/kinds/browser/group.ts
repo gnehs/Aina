@@ -1,5 +1,4 @@
 /** An agent's tabs stand together under its name, like a group of tabs in any browser. */
-import { Bot, CircleAlert, Hand, type LucideIcon, MousePointerClick, Pause } from 'lucide-react'
 import type { DeskAgent } from './Cards'
 import type { Tab } from './TabIcon'
 
@@ -15,14 +14,6 @@ export const standingOf = (a: DeskAgent): Standing =>
         : a.acting
           ? 'acting'
           : 'idle'
-
-export const standingIcon: { readonly [S in Standing]: LucideIcon } = {
-  human: Hand,
-  paused: Pause,
-  waiting: CircleAlert,
-  acting: MousePointerClick,
-  idle: Bot,
-}
 
 /** Colors, as numbered in browser.css. */
 const hues = 5

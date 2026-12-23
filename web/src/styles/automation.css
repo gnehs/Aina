@@ -17,7 +17,11 @@
 .automation-ask {
   align-items: flex-end;
 
-  & > :first-child {
+  & > .avatar {
+    align-self: flex-start;
+  }
+
+  & > :is(div, fieldset) {
     display: grid;
     flex: 1 1 280px;
     gap: 6px;

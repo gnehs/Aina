@@ -1,8 +1,9 @@
 import { IconButton } from '@aina/ui'
-import { Bot, Hand, Pause, Play } from 'lucide-react'
+import { Hand, Pause, Play } from 'lucide-react'
 import type { DeskState } from '../../../../../server/src/actions/browser'
 import { text } from '../../../text'
 import { absoluteTime, relativeTime } from '../../format'
+import { AgentAvatar, agentFaceOf } from '../../parts'
 import type { DeskAgent } from './Cards'
 import { standingOf } from './group'
 
@@ -25,7 +26,7 @@ export function AgentList({
     <ul className="browser-agents">
       {agents.map((a) => (
         <li key={a.agentId}>
-          <Bot size={16} strokeWidth={1.75} aria-hidden="true" />
+          <AgentAvatar agent={agentFaceOf(a)} size={24} beside />
           <span className="browser-agent-name">{statusOf(a)}</span>
           {a.state === 'on' ? (
             <IconButton label={t.pauseOf(a.name)} title={t.pause} disabled={busy} onClick={() => onControl(a, 'pause')}>

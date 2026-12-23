@@ -8,7 +8,7 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { absoluteTime, relativeTime } from '../format'
-import { PersonAvatar } from '../parts'
+import { faceOf, PersonAvatar } from '../parts'
 
 type Listing = Output<'admin.list_users'>
 type User = Listing['users'][number]
@@ -239,7 +239,7 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
             const self = u.username === me?.username
             return (
               <li key={u.id} className="item">
-                <PersonAvatar person={{ id: u.id, name: u.displayName }} size={32} beside />
+                <PersonAvatar person={faceOf(u)} size={32} beside />
                 <span className="item-main">
                   <span className="item-title">
                     {u.displayName}
