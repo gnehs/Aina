@@ -376,7 +376,7 @@ describe('embeds (decision 15-1 section 3)', () => {
     expect(JSON.stringify(b)).not.toContain('薪資')
     expect(toMarkdown(b ? [b] : []).markdown).toBe('![](aina://sheet/nd_unseen)\n')
   })
-  test('a title kept from before is refused, not stored', () => {
+  test('a title in the block itself is refused, not stored', () => {
     const props = { kind: 'sheet', target: 'nd_1', view: '', title: '薪資' }
     expect(checkBlock({ id: 'e', type: 'embed', props, children: [] }).ok).toBe(false)
   })
