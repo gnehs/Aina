@@ -509,7 +509,8 @@ try {
       const got = await arriving
       const out = new ExcelJS.Workbook()
       await out.xlsx.readFile(await got.path())
-      const close = dialog.getByRole('button', { name: '關閉', exact: true })
+      // Not the one in the corner: that is there from the start, and goes with a dialog that closes by itself.
+      const close = dialog.locator('.aina-dialog-body').getByRole('button', { name: '關閉', exact: true })
       if (await close.isVisible()) await close.click()
       await dialog.waitFor({ state: 'hidden' })
       return [got.suggestedFilename(), out.worksheets.map((w) => w.name).join()].join('：')

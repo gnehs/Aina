@@ -130,7 +130,8 @@ async function download(page: Page, title: string) {
 /** Closes the list of what was left behind, when there is one. */
 async function close(page: Page, title: string) {
   const dialog = dialogOf(page, title)
-  const button = dialog.getByRole('button', { name: '關閉', exact: true })
+  // Not the one in the corner: that is there from the start, and goes with a dialog that closes by itself.
+  const button = dialog.locator('.aina-dialog-body').getByRole('button', { name: '關閉', exact: true })
   if (await button.isVisible()) await button.click()
   await dialog.waitFor({ state: 'hidden' })
 }
