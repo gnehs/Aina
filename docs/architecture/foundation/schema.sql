@@ -684,6 +684,14 @@ CREATE INDEX hook_events_old ON hook_events (at);
 -- 開放的內網位址多一個用途。
 ALTER TABLE open_addresses ADD COLUMN automation INTEGER NOT NULL DEFAULT 0 CHECK (automation IN (0, 1));
 
+-- migrations/aina/0020_starter_projects.sql
+-- The sample projects an account is given the first time it opens Aina (docs/decisions/40). Kept on the
+-- account: the projects themselves are like any other. Accounts from before this get nothing added.
+ALTER TABLE users ADD COLUMN starter_given INTEGER NOT NULL DEFAULT 0;
+UPDATE users SET starter_given = 1;
+-- JSON array of the projects being filled right now. One still there later was left half made.
+ALTER TABLE users ADD COLUMN starter_building TEXT NOT NULL DEFAULT '[]';
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================
