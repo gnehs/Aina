@@ -389,11 +389,24 @@ try {
     await p.mouse.click(hand.x, hand.y)
     await until(p, 'eleven', async () => (await tabs.count()) === 11)
     assert((await tabs.nth(4).innerText()) === fifth, 'the next one did not come up')
-    await p.mouse.click(hand.x, hand.y)
-    await until(p, 'ten', async () => (await tabs.count()) === 10)
     const held = (await tabs.first().boundingBox())?.width ?? 0
     assert(boxes[0] && Math.abs(held - boxes[0].width) < 0.6, `the width jumped to ${held}`)
+    // The hand leaves the moment the second one is gone, before the browser has seen what is under it now.
+    const gone = tabs.nth(4).evaluate(
+      (tab) =>
+        new Promise<void>((done) => {
+          const watch = new MutationObserver(() => {
+            if (tab.isConnected) return
+            watch.disconnect()
+            done()
+          })
+          watch.observe(tab.parentElement as Element, { childList: true })
+        }),
+    )
+    await p.mouse.click(hand.x, hand.y)
+    await gone
     await p.mouse.move(400, 500)
+    await until(p, 'ten', async () => (await tabs.count()) === 10)
     await until(p, 'wider tabs', async () => ((await tabs.first().boundingBox())?.width ?? 0) > held + 4)
 
     await tabs.last().click({ button: 'middle' })
