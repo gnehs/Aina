@@ -11,6 +11,7 @@ import { startHost } from '../terminal/host'
 import { createLink, type Link } from '../terminal/link'
 import { createLinux } from '../terminal/linux'
 import { createMacos } from '../terminal/macos'
+import { createNode } from '../testing/apps'
 import { alive, toolsFor } from '../testing/terminal'
 import { createWorld } from '../testing/world'
 
@@ -64,6 +65,8 @@ test.skipIf(!able)('its commands end and its working folder goes, and another pr
   ]
   const pids: number[] = []
   for (const id of [first, second, other]) {
+    // Without one, aina ends what runs there the next time it looks, once a second.
+    await createNode(w, ann.session, id, 'terminal', '終端機')
     await sh(id, 'mkdir -p deep/er && echo hi > deep/er/x && ln -s / deep/root')
     const run = await begin(id, 'echo pid $$; exec sleep 300')
     pids.push(Number((await until(id, run, 'pid ')).match(/pid (\d+)/)?.[1]))
