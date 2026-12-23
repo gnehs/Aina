@@ -30,15 +30,11 @@ import type { DocSession, Surface } from './session'
 
 const t = text.doc.editor
 
-const groupOf = (key: string) =>
-  key.startsWith('heading')
-    ? t.groups.headings
-    : key === 'image'
-      ? t.groups.media
-      : key === 'emoji'
-        ? t.groups.other
-        : t.groups.basic
-const GROUP_ORDER: readonly string[] = [t.groups.headings, t.groups.basic, t.groups.media, t.groups.other]
+/** The slash menu, in this order. What is not here is not offered. */
+const MENU = [
+  ...['heading', 'heading_2', 'heading_3', 'bullet_list', 'numbered_list', 'check_list', 'table', 'image'],
+  ...['quote', 'code_block', 'divider', 'paragraph', 'emoji'],
+]
 
 const placeholderText = { heading: t.heading, bulletListItem: t.list, numberedListItem: t.list, checkListItem: t.list }
 
@@ -46,10 +42,7 @@ const dictionary = {
   ...zhTW,
   placeholders: { ...zhTW.placeholders, default: t.placeholder, ...placeholderText },
   slash_menu: Object.fromEntries(
-    Object.entries(zhTW.slash_menu).map(([key, item]) => [
-      key,
-      { ...item, title: t.items[key] ?? item.title, group: groupOf(key) },
-    ]),
+    Object.entries(zhTW.slash_menu).map(([key, item]) => [key, { ...item, title: t.items[key] ?? item.title }]),
   ) as typeof zhTW.slash_menu,
 }
 
@@ -371,20 +364,14 @@ export function DocEditor({
             triggerCharacter="/"
             getItems={async (query) =>
               filterSuggestionItems(
-                getDefaultReactSlashMenuItems(editor)
-                  .map((item, i) => ({ item, i }))
-                  .sort(
-                    (a, b) =>
-                      GROUP_ORDER.indexOf(a.item.group ?? '') - GROUP_ORDER.indexOf(b.item.group ?? '') || a.i - b.i,
-                  )
-                  .map(({ item }) =>
-                    'key' in item && item.key === 'image'
-                      ? {
-                          ...item,
-                          onItemClick: () => onPickPicture(topOf(editor, editor.getTextCursorPosition().block.id)),
-                        }
-                      : item,
-                  ),
+                MENU.flatMap((key) => {
+                  const item = getDefaultReactSlashMenuItems(editor).find((i) => 'key' in i && i.key === key)
+                  if (!item) return []
+                  const { subtext: _words, group: _heading, ...plain } = item
+                  if (key !== 'image') return plain
+                  const pick = () => onPickPicture(topOf(editor, editor.getTextCursorPosition().block.id))
+                  return { ...plain, onItemClick: pick }
+                }),
                 query,
               )
             }
