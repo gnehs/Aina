@@ -4,6 +4,8 @@
  * so the save and merge rules (sync.ts) can be read, and tested, without an editor.
  */
 
+import { MAX_START } from '../../../../../server/src/kinds/doc/syntax'
+
 export type Json = { readonly [key: string]: unknown }
 export type Block = Json & { readonly id: string; readonly type: string }
 
@@ -24,6 +26,10 @@ export const isList = (b: { type: string }) => LISTS.has(b.type)
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
+/** What no text of a doc may hold: every control character but tabs and line breaks. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is taken out.
+export const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g
+
 type Run = { readonly text: string; readonly styles: unknown; readonly href: string | null }
 
 const runsOf = (content: readonly unknown[], href: string | null = null): Run[] =>
@@ -31,6 +37,7 @@ const runsOf = (content: readonly unknown[], href: string | null = null): Run[] 
     c.type === 'link' && Array.isArray(c.content)
       ? runsOf(c.content, String(c.href))
       : String(c.text)
+          .replace(CONTROL, '')
           .split(/(\n)/)
           .filter(Boolean)
           .map((text) => ({ text, styles: c.styles, href })),
@@ -160,52 +167,116 @@ function plainProps(props: unknown): { props: unknown; changed: boolean } {
   return { props: out, changed }
 }
 
-/** A block with colours and alignment put back to plain, or the same block when it has none. */
+const EMPTY_PROPS = { colspan: 1, rowspan: 1, ...DEFAULT_PROPS }
+
+/**
+ * A table with every cell by itself and no widths: a pasted table may have merged cells, column widths or
+ * a header column, none of which Markdown can write. A merged cell's words stay in its first place.
+ */
+function plainTable(content: Record<string, unknown> & { rows: unknown[] }): Record<string, unknown> {
+  const rows = content.rows.filter(isObject)
+  const grid: unknown[][] = rows.map(() => [])
+  for (const [r, row] of rows.entries()) {
+    let c = 0
+    for (const cell of Array.isArray(row.cells) ? row.cells : []) {
+      while (grid[r]?.[c]) c++
+      const props = isObject(cell) && isObject(cell.props) ? cell.props : {}
+      const down = Number(props.rowspan) || 1
+      const across = Number(props.colspan) || 1
+      for (let y = r; y < Math.min(rows.length, r + down); y++) {
+        for (let x = c; x < c + across; x++) {
+          const line = grid[y]
+          if (!line) continue
+          const own = y === r && x === c && isObject(cell)
+          line[x] = own
+            ? { ...cell, props: { ...(plainProps(props).props as object), colspan: 1, rowspan: 1 } }
+            : { type: 'tableCell', content: [], props: { ...EMPTY_PROPS } }
+        }
+      }
+      c += across
+    }
+  }
+  const width = Math.max(0, ...grid.map((row) => row.length))
+  const { headerCols: _, headerRows, ...rest } = content
+  return {
+    ...rest,
+    columnWidths: Array.from({ length: width }, () => null),
+    ...(headerRows ? { headerRows: 1 } : {}),
+    rows: rows.map((row, r) => ({
+      ...row,
+      cells: Array.from(
+        { length: width },
+        (_, x) => grid[r]?.[x] ?? { type: 'tableCell', content: [], props: { ...EMPTY_PROPS } },
+      ),
+    })),
+  }
+}
+
+/**
+ * A numbered item whose number is no list's (`20261224. 聖誕夜`) as the line it was typed as. The server
+ * takes no list that starts there, and refused the save of the whole doc.
+ */
+function dated(b: Block): Block {
+  const start = b.type === 'numberedListItem' && isObject(b.props) ? Number(b.props.start) : 0
+  if (!(start > MAX_START)) return b
+  const words = { type: 'text', text: `${start}. `, styles: {} }
+  return {
+    ...b,
+    type: 'paragraph',
+    props: { ...DEFAULT_PROPS },
+    content: joined([words, ...(Array.isArray(b.content) ? b.content : [])]),
+  }
+}
+
+/** A block with colours, alignment and what a table cannot keep put back to plain; itself when it has none. */
 function plain(b: Block): Block {
   const own = plainProps(b.props)
   let changed = own.changed
   let content = b.content
   if (isObject(b.content) && Array.isArray(b.content.rows)) {
-    const rows = b.content.rows.map((r: unknown) => {
-      if (!isObject(r) || !Array.isArray(r.cells)) return r
-      return {
-        ...r,
-        cells: r.cells.map((c: unknown) => {
-          if (!isObject(c)) return c
-          const p = plainProps(c.props)
-          changed ||= p.changed
-          return { ...c, props: p.props }
-        }),
-      }
-    })
-    content = { ...b.content, rows }
+    const table = plainTable({ ...b.content, rows: b.content.rows })
+    if (stable(table) !== stable(b.content)) {
+      content = table
+      changed = true
+    }
   }
-  const kids = Array.isArray(b.children) ? (b.children as Block[]) : []
-  const children = kids.map(plain)
-  if (children.some((c, i) => c !== kids[i])) changed = true
-  return changed ? { ...b, props: own.props, content, children } : b
+  return changed ? { ...b, props: own.props, content } : b
+}
+
+/** Levels of list, the top one counted, and what an item may hold besides more items (decision 15-1). */
+export const MAX_LIST_DEPTH = 6
+export const NESTABLE: ReadonlySet<string> = new Set(['paragraph', 'codeBlock'])
+const holds = (parent: Block, child: Block) => isList(parent) && (isList(child) || NESTABLE.has(child.type))
+
+/**
+ * The block as it can stand `depth` levels down, followed by what has to come out from under it: what it
+ * may not hold, and what would be too deep.
+ */
+function fitted(b: Block, depth: number): Block[] {
+  const p = plain(dated(b))
+  const kids = Array.isArray(p.children) ? (p.children as Block[]) : []
+  if (!kids.length) return [p]
+  const inside: Block[] = []
+  const after: Block[] = []
+  for (const kid of kids) {
+    for (const x of fitted(kid, depth + 1)) {
+      // What follows something lifted out is lifted out with it, to keep the order.
+      if (!after.length && depth < MAX_LIST_DEPTH && holds(p, x)) inside.push(x)
+      else after.push(x)
+    }
+  }
+  const same = !after.length && inside.every((x, i) => x === kids[i])
+  return same ? [p] : [{ ...p, children: inside }, ...after]
 }
 
 /**
- * The document in shapes Markdown can hold: colours and alignment (which can arrive by paste) back to
- * plain, and blocks nested under something other than a list item lifted out to follow it. Returns the
- * same array when nothing needed changing.
+ * The document in shapes Markdown can hold, whatever a paste or a drag made of it: colours, alignment,
+ * column widths and merged cells back to plain, and blocks nested where Markdown has no nesting lifted
+ * out to follow. Returns the same array when nothing needed changing.
  */
 export function coerce(doc: readonly Block[]): readonly Block[] {
-  let changed = false
-  const out: Block[] = []
-  for (const b of doc) {
-    const p = plain(b)
-    const kids = Array.isArray(p.children) ? (p.children as Block[]) : []
-    if (!isList(p) && kids.length) {
-      out.push({ ...p, children: [] }, ...coerce(kids))
-      changed = true
-    } else {
-      out.push(p)
-      if (p !== b) changed = true
-    }
-  }
-  return changed ? out : doc
+  const out = doc.flatMap((b) => fitted(b, 1))
+  return out.length === doc.length && out.every((b, i) => b === doc[i]) ? doc : out
 }
 
 /** An image kept in the project's library: `aina://file/<id>/<version>`, as server/src/kinds/doc/blocks.ts. */

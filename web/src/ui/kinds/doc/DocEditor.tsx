@@ -1,28 +1,46 @@
 import { AinaIcon } from '@aina/ui'
 import '@blocknote/mantine/style.css'
-import { filterSuggestionItems } from '@blocknote/core/extensions'
+import { filterSuggestionItems, TableHandlesExtension } from '@blocknote/core/extensions'
 import { zhTW } from '@blocknote/core/locales'
 import { BlockNoteView, type Theme } from '@blocknote/mantine'
 import {
+  AddButton,
   BasicTextStyleButton,
   BlockTypeSelect,
   CreateLinkButton,
+  DeleteButton,
+  DragHandleMenu,
   FormattingToolbar,
   FormattingToolbarController,
   getDefaultReactSlashMenuItems,
   NestBlockButton,
+  RemoveBlockItem,
+  SideMenu,
+  SideMenuController,
+  type SideMenuProps,
   SuggestionMenuController,
+  TableHandle,
+  TableHandleMenu,
+  type TableHandleMenuProps,
+  type TableHandleProps,
+  TableHandlesController,
+  TableRowHeaderItem,
   UnnestBlockButton,
+  useBlockNoteEditor,
   useComponentsContext,
   useCreateBlockNote,
+  useDictionary,
+  useExtensionState,
   useSelectedBlocks,
 } from '@blocknote/react'
 import { MantineProvider } from '@mantine/core'
+import { columnResizingPluginKey } from '@tiptap/pm/tables'
 import { type ClipboardEvent, type DragEvent, type KeyboardEvent, useContext, useEffect, useMemo, useRef } from 'react'
 import { openHere } from '../../../state/router'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
-import { type Block, coerce, isList, normalize, parseStoredImage, stable } from './blocks'
+import { type Block, coerce, isList, MAX_LIST_DEPTH, NESTABLE, normalize, parseStoredImage, stable } from './blocks'
+import { dates } from './dates'
 import { ImageSettings } from './images'
 import { placeholders } from './placeholder'
 import { docSchema, type DocEditor as Editor } from './schema'
@@ -179,24 +197,95 @@ function followLink(event: Pick<MouseEvent, 'target' | 'metaKey' | 'ctrlKey' | '
   return true
 }
 
-/** Blocks a list item may hold besides further list items (decision 15-1). */
-const NESTABLE = new Set(['paragraph', 'codeBlock'])
+/** Whether the block under the cursor may go under the item above it: the only nesting Markdown has. */
+function canNest(editor: Editor): boolean {
+  const { block, prevBlock } = editor.getTextCursorPosition()
+  let depth = 1
+  for (let up = editor.getParentBlock(block); up; up = editor.getParentBlock(up)) depth++
+  return !!prevBlock && isList(prevBlock) && (isList(block) || NESTABLE.has(block.type)) && depth < MAX_LIST_DEPTH
+}
+
+function NestWhereAllowed({ editor }: { editor: Editor }) {
+  // Read for the sake of being drawn again as the selection moves.
+  useSelectedBlocks(editor)
+  return canNest(editor) ? <NestBlockButton /> : null
+}
+
+/** BlockNote's menus without what Markdown cannot write: colours, a header column, column widths. */
+function AinaDragMenu() {
+  const t = useDictionary()
+  return (
+    <DragHandleMenu>
+      <RemoveBlockItem>{t.drag_handle.delete_menuitem}</RemoveBlockItem>
+      <TableRowHeaderItem>{t.drag_handle.header_row_menuitem}</TableRowHeaderItem>
+    </DragHandleMenu>
+  )
+}
+
+const AinaSideMenu = (props: SideMenuProps) => <SideMenu {...props} dragHandleMenu={AinaDragMenu} />
+
+/** The same switch as in the drag handle's menu, on the first row's own menu. */
+function HeaderRowItem({ orientation }: TableHandleMenuProps) {
+  const Components = useComponentsContext()
+  const editor = useBlockNoteEditor(docSchema)
+  const handle = useExtensionState(TableHandlesExtension, {
+    selector: (s) => (s?.block ? { id: s.block.id, row: s.rowIndex } : undefined),
+  })
+  const block = handle && editor.getBlock(handle.id)
+  if (!Components || orientation !== 'row' || handle?.row !== 0 || block?.type !== 'table') return null
+  const on = !!block.content.headerRows
+  return (
+    <Components.Generic.Menu.Item
+      className="bn-menu-item"
+      checked={on}
+      onClick={() => editor.updateBlock(block, { content: { ...block.content, headerRows: on ? undefined : 1 } })}
+    >
+      {editor.dictionary.drag_handle.header_row_menuitem}
+    </Components.Generic.Menu.Item>
+  )
+}
+
+function AinaTableMenu({ orientation = 'row' }: Partial<TableHandleMenuProps>) {
+  return (
+    <TableHandleMenu orientation={orientation}>
+      <DeleteButton orientation={orientation} />
+      {orientation === 'row' ? (
+        <>
+          <AddButton orientation="row" side="above" />
+          <AddButton orientation="row" side="below" />
+        </>
+      ) : (
+        <>
+          <AddButton orientation="column" side="left" />
+          <AddButton orientation="column" side="right" />
+        </>
+      )}
+      <HeaderRowItem orientation={orientation} />
+    </TableHandleMenu>
+  )
+}
+
+const AinaTableHandle = (props: TableHandleProps) => <TableHandle {...props} tableHandleMenu={AinaTableMenu} />
 
 export function DocEditor({
   session,
   editable,
+  mirror,
   onEditor,
   onPictures,
   onPickPicture,
 }: {
   session: DocSession
   editable: boolean
-  onEditor: (editor: Editor | null) => void
+  /** Shows these blocks instead of being the session's editor: the Markdown editor's preview. */
+  mirror?: readonly Block[]
+  onEditor?: (editor: Editor | null) => void
   /** Picture files pasted or let go here, to go after the block `after`. */
-  onPictures: (files: File[], after: string | null) => void
-  onPickPicture: (after: string) => void
+  onPictures?: (files: File[], after: string | null) => void
+  onPickPicture?: (after: string) => void
 }) {
-  const initial = useMemo(() => session.document(), [session])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what a mirror starts with; it is written to after.
+  const initial = useMemo(() => mirror ?? session.document(), [session])
   const editor = useCreateBlockNote(
     {
       schema: docSchema,
@@ -206,7 +295,7 @@ export function DocEditor({
       // Both of these write inline <style> elements, which the CSP blocks; doc.css and placeholder.ts
       // carry the same rules instead.
       disableExtensions: ['placeholder'],
-      extensions: [placeholders(placeholderText, t.placeholder), veins],
+      extensions: [placeholders(placeholderText, t.placeholder), veins, dates],
       domAttributes: { editor: { 'aria-label': text.doc.label, 'aria-description': text.doc.leave } },
       _tiptapOptions: { injectCSS: false },
       ...(initial.length ? { initialContent: editorBlocks(initial) } : {}),
@@ -216,7 +305,15 @@ export function DocEditor({
   const composing = useRef(false)
   const applying = useRef(false)
 
+  const mirrored = mirror !== undefined
   useEffect(() => {
+    if (mirror) writeTo(editor, mirror)
+  }, [editor, mirror])
+
+  useEffect(() => {
+    // A table's columns take no width by dragging: Markdown has nowhere to write it (decision 47).
+    editor._tiptapEditor.unregisterPlugin(columnResizingPluginKey)
+    if (mirrored) return
     const apply = (next: readonly Block[]) => {
       applying.current = true
       try {
@@ -242,12 +339,12 @@ export function DocEditor({
       goBelow: (id) => goBelow(editor, id),
     }
     session.attach(surface)
-    onEditor(editor)
+    onEditor?.(editor)
     return () => {
-      onEditor(null)
+      onEditor?.(null)
       session.detach()
     }
-  }, [editor, session, onEditor])
+  }, [editor, session, onEditor, mirrored])
 
   /**
    * A picture, or any block with no text of its own, is selected as a whole, and what is typed would take its
@@ -265,7 +362,7 @@ export function DocEditor({
     if ((e.key.length === 1 && !e.metaKey && !e.ctrlKey) || e.keyCode === 229) typeBelow()
     // On a button in or beside the text, Tab goes to the next one.
     if (e.key !== 'Tab' || e.shiftKey || !editor.isFocused()) return
-    const { block, prevBlock } = editor.getTextCursorPosition()
+    const { block } = editor.getTextCursorPosition()
     // A selected picture cannot nest: Tab goes on to its button in the toolbar instead.
     const button = block.type === 'image' ? e.currentTarget.querySelector<HTMLElement>('.doc-toolbar-image') : null
     if (button) {
@@ -275,8 +372,7 @@ export function DocEditor({
       return
     }
     if (block.type === 'table' || block.type === 'codeBlock') return
-    const ok = !!prevBlock && isList(prevBlock) && (isList(block) || NESTABLE.has(block.type))
-    if (!ok) {
+    if (!canNest(editor)) {
       e.preventDefault()
       e.stopPropagation()
     }
@@ -295,7 +391,7 @@ export function DocEditor({
     if (files.length && !page?.body.textContent?.trim()) {
       e.preventDefault()
       e.stopPropagation()
-      onPictures(files, after())
+      onPictures?.(files, after())
       return
     }
     if (!page?.querySelector('img') || e.type !== 'paste') return
@@ -342,11 +438,15 @@ export function DocEditor({
           theme={{ light: theme, dark: theme }}
           formattingToolbar={false}
           slashMenu={false}
+          sideMenu={false}
+          tableHandles={false}
           filePanel={false}
           onChange={() => {
-            if (!applying.current && !composing.current) session.changed()
+            if (!mirrored && !applying.current && !composing.current) session.changed()
           }}
-          onSelectionChange={() => session.released()}
+          onSelectionChange={() => {
+            if (!mirrored) session.released()
+          }}
         >
           <FormattingToolbarController
             formattingToolbar={() => (
@@ -356,13 +456,15 @@ export function DocEditor({
                 <BasicTextStyleButton basicTextStyle="italic" key="italic" />
                 <BasicTextStyleButton basicTextStyle="strike" key="strike" />
                 <BasicTextStyleButton basicTextStyle="code" key="code" />
-                <NestBlockButton key="nest" />
+                <NestWhereAllowed editor={editor} key="nest" />
                 <UnnestBlockButton key="unnest" />
                 <CreateLinkButton key="link" />
                 <ImageSettingsButton editor={editor} key="image" />
               </FormattingToolbar>
             )}
           />
+          <SideMenuController sideMenu={AinaSideMenu} />
+          <TableHandlesController tableHandle={AinaTableHandle} />
           <SuggestionMenuController
             triggerCharacter="/"
             getItems={async (query) =>
@@ -372,7 +474,7 @@ export function DocEditor({
                   if (!item) return []
                   const { subtext: _words, group: _heading, ...plain } = item
                   if (key !== 'image') return plain
-                  const pick = () => onPickPicture(topOf(editor, editor.getTextCursorPosition().block.id))
+                  const pick = () => onPickPicture?.(topOf(editor, editor.getTextCursorPosition().block.id))
                   return { ...plain, onItemClick: pick }
                 }),
                 query,

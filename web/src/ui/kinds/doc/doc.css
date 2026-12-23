@@ -820,3 +820,72 @@ img.ProseMirror-separator {
 .ProseMirror-focused .ProseMirror-gapcursor {
   display: block;
 }
+
+/* The Markdown editor (decision 47): the source and, beside it, what it makes. */
+.page[data-kind="doc"]:has(.doc-markdown) {
+  --side: clamp(20px, 3cqi, 40px);
+  --start: var(--side);
+  max-width: none;
+}
+
+.doc-markdown {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 32px;
+}
+
+.doc-markdown-panes {
+  display: none;
+}
+
+.doc-source {
+  field-sizing: content;
+  width: 100%;
+  min-block-size: 60dvh;
+  padding: 14px 16px;
+  border: 1px solid var(--aina-line-strong);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper);
+  color: var(--aina-ink);
+  font: 14px / 1.75 var(--code);
+  tab-size: 2;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+.doc-preview-note {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--aina-warning);
+  overflow-wrap: anywhere;
+}
+
+/* Room for one column only: a tab for each. */
+@container main (max-width: 760px) {
+  .doc-markdown {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+
+    &[data-pane="write"] .doc-preview,
+    &[data-pane="preview"] .doc-source {
+      display: none;
+    }
+  }
+  .doc-markdown-panes {
+    display: flex;
+    gap: 4px;
+
+    & [aria-pressed="true"] {
+      background: var(--aina-accent-soft);
+    }
+  }
+  .doc-source {
+    /* Anything smaller and iOS zooms in on it. */
+    font-size: 16px;
+  }
+}
+
+.doc-markdown-toggle[aria-pressed="true"] {
+  background: var(--aina-accent-soft);
+}
