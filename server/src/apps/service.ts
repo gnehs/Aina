@@ -271,7 +271,7 @@ export function createApps(deps: AppDeps) {
       if (fresh.length === 0) return
       // Asked for again: the project may be gone since, and this makes its folder.
       repoOf(id).init()
-      const message = t.git.templateCommit(fresh.map(folderOf).join('、'))
+      const message = t.git.templateCommit
       const files = templateFor(
         fresh.map((a) => a.dir),
         head === null,
@@ -427,7 +427,7 @@ export function createApps(deps: AppDeps) {
           issues: latest.issues.map((i) => ({ ...i, text: issueLine(i) })),
         },
         /** Nobody has written anything yet: the newest build is of what Aina put in. */
-        untouched: latest !== null && latest.input.startsWith(`${folderHash(app.dir)}:`),
+        untouched: latest?.input.startsWith(`${folderHash(app.dir)}:`) ?? false,
         live: live && {
           ...describeBuild(live, who),
           url: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'live' } })}`,
@@ -498,7 +498,7 @@ export function createApps(deps: AppDeps) {
         repo.init()
         const files = new Map(templateFor([app.dir], head === null).map((f) => [f.path, f]))
         for (const f of source(app.dir)) files.set(f.path, f)
-        const message = t.git.templateCommit(folderOf(app))
+        const message = t.git.templateCommit
         const to = await repo.add(head, [...files.values()], message)
         moveMain(h, deps.metaFor(session, 'apps.push', reason), head, to, 1, message)
       })

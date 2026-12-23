@@ -1,12 +1,16 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import './app/app.css'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { copyText } from '../clipboard'
 import { useDetails } from '../main/Details'
+import { ActorAvatar, Ask } from '../parts'
+import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
 import { OpenLink, useChoosing } from './app/parts'
-import { type App, type Opened, useAppState, useOpened, type Version } from './app/store'
+import { type Standing, standingOf } from './app/standing'
+import { type App, type Opened, requestIn, useAppState, useOpened, type Version } from './app/store'
 
 export { ahead } from './app/store'
 
@@ -20,8 +24,8 @@ export default function View() {
   return opened ? <Stage key={opened.store.nodeId} {...opened} /> : null
 }
 
-function Stage({ store, developer, owner }: Opened) {
-  const { app, failed, preview } = useAppState(store)
+function Stage({ store, project, developer, owner }: Opened) {
+  const { app, failed, preview, firstLive } = useAppState(store)
   const title = useWorkspace((s) => {
     const tree = s.trees[store.projectId]
     return (tree?.status === 'ready' ? tree.nodes.find((n) => n.id === store.nodeId)?.title : null) ?? app?.title ?? ''
@@ -38,58 +42,125 @@ function Stage({ store, developer, owner }: Opened) {
     return (
       <div className="app-stage">
         {failed ? (
-          <Note title={t.loadFailed}>
-            <Button small onClick={() => void store.load()}>
-              {t.retry}
-            </Button>
-          </Note>
+          <Alone title={t.loadFailed}>
+            <Button onClick={() => void store.load()}>{t.retry}</Button>
+          </Alone>
         ) : (
-          <Note title={t.loading} late />
+          <Alone title={t.loading} late />
         )}
       </div>
     )
   }
 
   const src = addressOf(app, preview)
-  const shown = preview?.buildId ?? app.live?.buildId
+  const standing = standingOf(app, developer)
   const broken = developer && !app.building && app.latest !== null && !app.latest.ok
-  const problems = (
-    <Button small onClick={() => details.setOpen(true)}>
-      {t.seeProblems}
-    </Button>
-  )
+  const asked = owner ? requestIn(app) : undefined
+  const openToOthers = () => {
+    store.say({ firstLive: false, toAccess: true })
+    details.setOpen(true)
+  }
 
   return (
     <div className="app-stage">
-      {preview ? (
-        <div className="app-bar" role="status">
-          <p>{t.previewing(preview.number ?? 0)}</p>
+      {asked?.requested ? (
+        <Request
+          asked={asked}
+          app={app}
+          previewing={preview?.buildId === asked.buildId}
+          busy={choosing.busy}
+          onPublish={() => choosing.publish(asked)}
+          onPreview={(on) => store.show(on ? asked.buildId : null)}
+        />
+      ) : null}
+      {preview && preview.buildId !== asked?.buildId ? (
+        <Bar words={t.previewing(preview.number ?? 0)}>
           <Button small onClick={() => store.show(null)}>
             {app.live ? t.backToLive : t.endPreview}
           </Button>
-        </div>
+        </Bar>
+      ) : firstLive && app.live && app.access.level === 'private' ? (
+        <Bar words={t.firstLive(app.live.number ?? 0, app.access.onlyYou)}>
+          <Button small onClick={openToOthers}>
+            {t.openToOthers}
+          </Button>
+          <IconButton label={t.dismiss} onClick={() => store.say({ firstLive: false })}>
+            <AinaIcon name="close" />
+          </IconButton>
+        </Bar>
       ) : src && broken ? (
-        <div className="app-bar" role="status">
-          <p>{t.buildFailed}</p>
-          {problems}
-        </div>
+        <Bar words={t.standing.failed}>
+          <Button small onClick={() => details.setOpen(true)}>
+            {t.seeProblems}
+          </Button>
+        </Bar>
       ) : null}
       {src ? (
         // A new version and another preview are each a new frame, so nothing of the one before stays.
-        <Frame key={`${src} ${shown}`} src={src} title={title} />
+        <Frame key={`${src} ${preview?.buildId ?? app.live?.buildId}`} src={src} title={title} />
+      ) : standing === 'template' ? (
+        <Template project={project.name} title={title} />
       ) : (
         <Nothing
-          app={app}
-          developer={developer}
+          standing={standing ?? 'empty'}
+          newest={developer ? app.versions[0] : undefined}
+          // The strip above has the two buttons then.
+          asked={asked !== undefined}
+          broken={broken}
           owner={owner}
           busy={choosing.busy}
           onPublish={choosing.publish}
           onPreview={(v) => store.show(v.buildId)}
-          onDetails={() => details.setOpen(true)}
-          problems={broken ? problems : null}
+          onProblems={() => details.setOpen(true)}
         />
       )}
       {choosing.dialogs}
+    </div>
+  )
+}
+
+/** An agent asks the owner to put a version live: who, why, and who can open it after. */
+function Request(p: {
+  asked: Version
+  app: App
+  previewing: boolean
+  busy: boolean
+  onPublish: () => void
+  onPreview: (on: boolean) => void
+}) {
+  const { asked, app, previewing } = p
+  const { requested } = asked
+  if (!requested) return null
+  const n = asked.number ?? 0
+  return (
+    <Ask
+      avatar={requested.actor ? <ActorAvatar actor={requested.actor} size={40} /> : null}
+      title={t.asks(requested.by, n)}
+      actions={
+        <>
+          <Button variant="primary" disabled={p.busy} aria-label={t.publishOf(n)} onClick={p.onPublish}>
+            {t.publish}
+          </Button>
+          {asked.previewUrl ? (
+            <Button aria-label={previewing ? undefined : t.previewOf(n)} onClick={() => p.onPreview(!previewing)}>
+              {previewing ? t.endPreview : t.preview}
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <p className="app-asked-note">「{requested.note}」</p>
+      <p role="status">{previewing ? t.asksPreviewing : t.opensTo(app.access, !app.live)}</p>
+    </Ask>
+  )
+}
+
+/** One line above the app, only when there is something to say. */
+function Bar({ words, children }: { words: string; children: ReactNode }) {
+  return (
+    <div className="app-bar" role="status">
+      <p>{words}</p>
+      <div className="app-actions">{children}</div>
     </div>
   )
 }
@@ -136,75 +207,75 @@ function Frame({ src, title }: { src: string; title: string }) {
       />
       {state === 'loading' ? (
         <div className="app-cover">
-          <Note title={t.loading} late />
+          <Alone title={t.loading} late />
         </div>
       ) : state === 'failed' ? (
         <div className="app-cover">
-          <Note title={t.frameFailed}>
-            <Button small onClick={again}>
-              {t.retry}
-            </Button>
+          <Alone title={t.frameFailed}>
+            <Button onClick={again}>{t.retry}</Button>
             <OpenLink href={src}>{t.openInTab}</OpenLink>
-          </Note>
+          </Alone>
         </div>
       ) : null}
     </div>
   )
 }
 
-/** Why there is no page to show, and what this person can do about it. */
+/** Why there is no app to show, and what this person can do about it. */
 function Nothing(p: {
-  app: App
-  developer: boolean
+  standing: Standing
+  newest: Version | undefined
+  asked: boolean
+  broken: boolean
   owner: boolean
   busy: boolean
   onPublish: (v: Version) => void
   onPreview: (v: Version) => void
-  onDetails: () => void
-  problems: ReactNode
+  onProblems: () => void
 }) {
-  const { app, developer, owner } = p
-  const newest = app.versions[0]
-  const takenDown = app.versions.some((v) => v.published)
-  if (!developer) {
-    const open = app.access.level !== 'private'
-    return <Note title={!open ? t.notOpenTitle : takenDown ? t.takenDown : t.notLiveTitle} />
-  }
-  if (!newest) {
-    if (app.building) return <Note title={t.building} />
-    return p.problems ? (
-      <Note title={t.buildFailed}>{p.problems}</Note>
-    ) : (
-      <Note title={t.noVersions}>
-        <Button small onClick={p.onDetails}>
-          {t.agentTitle}
-        </Button>
-      </Note>
+  const { standing, newest, broken } = p
+  const title = standing === 'ready' ? t.ready(newest?.number ?? 0) : t.standing[standing]
+  if (standing === 'building') {
+    return (
+      <Alone title={title} body={t.buildingBody}>
+        <progress aria-label={title} />
+      </Alone>
     )
   }
+  // A version from before the build that failed is no news: only what was live once is offered again.
+  const publish = p.owner && !p.asked && newest && standing !== 'failed' ? newest : null
   return (
-    <Note title={takenDown ? t.takenDown : t.notLiveTitle} body={p.problems ? t.buildFailed : undefined}>
-      {owner ? (
-        <Button small variant="primary" disabled={p.busy} onClick={() => p.onPublish(newest)}>
-          {t.publishNewest}
+    <Alone title={title} body={!broken ? null : standing === 'failed' ? t.failedAsk : t.standing.failed}>
+      {publish ? (
+        <Button variant="primary" disabled={p.busy} onClick={() => p.onPublish(publish)}>
+          {t.publishOf(publish.number ?? 0)}
         </Button>
       ) : null}
-      {newest.previewUrl ? (
-        <Button small onClick={() => p.onPreview(newest)}>
-          {t.previewNewest}
-        </Button>
+      {broken ? <Button onClick={p.onProblems}>{t.seeProblems}</Button> : null}
+      {newest?.previewUrl && !p.asked ? (
+        <Button onClick={() => p.onPreview(newest)}>{t.previewOf(newest.number ?? 0)}</Button>
       ) : null}
-      {p.problems}
-    </Note>
+    </Alone>
   )
 }
 
-function Note({ title, body, late, children }: { title: string; body?: string; late?: boolean; children?: ReactNode }) {
+/** Nobody has written it yet: the words to hand to an agent, which name the app. */
+function Template({ project, title }: { project: string; title: string }) {
+  const words = t.prompt(project, title)
+  const [said, setSaid] = useState('')
   return (
-    <div className={late ? 'app-note late' : 'app-note'}>
-      <p className="app-note-title">{title}</p>
-      {body ? <p className="muted">{body}</p> : null}
-      {children ? <div className="app-actions">{children}</div> : null}
-    </div>
+    <Alone title={t.standing.template}>
+      <blockquote className="app-prompt">{words}</blockquote>
+      <Button
+        variant="primary"
+        onClick={async () => setSaid((await copyText(words)) === 'copied' ? t.promptCopied : text.agents.copyFailed)}
+      >
+        <AinaIcon name="copy" />
+        {t.promptCopy}
+      </Button>
+      <p className="app-prompt-said" role="status">
+        {said || t.promptBody}
+      </p>
+    </Alone>
   )
 }
