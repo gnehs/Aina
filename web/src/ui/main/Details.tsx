@@ -111,7 +111,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
       }
     >
       <DetailsBody node={node} project={project} />
-      {more ? <OnDemand of={more} fallback={null} /> : null}
+      {more ? <OnDemand of={more} fallback={null} quiet /> : null}
     </DetailsPanel>
   )
 }

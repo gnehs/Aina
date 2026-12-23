@@ -18,44 +18,47 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { type ComponentType, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { type ComponentType, useEffect, useRef, useState } from 'react'
 import { closeSettings, openSettings, type SettingsSection, useSettingsSection } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
+import { type Chunk, chunk, OnDemand } from '../OnDemand'
 import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSettings'
 
-const AgentSettings = lazy(() => import('./AgentSettings'))
-const SecretSettings = lazy(() => import('./SecretSettings'))
-const SignInSettings = lazy(() => import('./SignInSettings'))
-const PeopleSettings = lazy(() => import('./AdminSettings').then((m) => ({ default: m.PeopleSettings })))
+const agentSettings = chunk(() => import('./AgentSettings'))
+const secretSettings = chunk(() => import('./SecretSettings'))
+const signInSettings = chunk(() => import('./SignInSettings'))
+const peopleSettings = chunk<object>(() => import('./AdminSettings').then((m) => ({ default: m.PeopleSettings })))
+/** One that comes with the dialog. */
+const here = (ready: ComponentType): Chunk => ({ load: async () => ({ default: ready }), ready })
 type ServerPages = typeof import('./ServerSettings')
 const serverPage = (name: keyof ServerPages) =>
-  lazy(() => import('./ServerSettings').then((m) => ({ default: m[name] })))
+  chunk<object>(() => import('./ServerSettings').then((m) => ({ default: m[name] })))
 
-type Section = { readonly id: SettingsSection; readonly icon: LucideIcon; readonly component: ComponentType }
+type Section = { readonly id: SettingsSection; readonly icon: LucideIcon; readonly of: Chunk }
 
 const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: readonly Section[] }[] = [
   {
     id: 'account',
     sections: [
-      { id: 'profile', icon: UserRound, component: ProfileSettings },
-      { id: 'login', icon: KeyRound, component: LoginSettings },
-      { id: 'devices', icon: MonitorSmartphone, component: DeviceSettings },
-      { id: 'agents', icon: Bot, component: AgentSettings },
-      { id: 'secrets', icon: LockKeyhole, component: SecretSettings },
+      { id: 'profile', icon: UserRound, of: here(ProfileSettings) },
+      { id: 'login', icon: KeyRound, of: here(LoginSettings) },
+      { id: 'devices', icon: MonitorSmartphone, of: here(DeviceSettings) },
+      { id: 'agents', icon: Bot, of: agentSettings },
+      { id: 'secrets', icon: LockKeyhole, of: secretSettings },
     ],
   },
   {
     id: 'admin',
     sections: [
-      { id: 'people', icon: Users, component: PeopleSettings },
-      { id: 'site', icon: ShieldCheck, component: SignInSettings },
-      { id: 'address', icon: Link2, component: serverPage('AddressSettings') },
-      { id: 'storage', icon: HardDrive, component: serverPage('StorageSettings') },
-      { id: 'browser', icon: AppWindow, component: serverPage('BrowserSettings') },
-      { id: 'terminal', icon: SquareTerminal, component: serverPage('TerminalSettings') },
-      { id: 'network', icon: Network, component: serverPage('NetworkSettings') },
-      { id: 'other', icon: ScrollText, component: serverPage('OtherSettings') },
+      { id: 'people', icon: Users, of: peopleSettings },
+      { id: 'site', icon: ShieldCheck, of: signInSettings },
+      { id: 'address', icon: Link2, of: serverPage('AddressSettings') },
+      { id: 'storage', icon: HardDrive, of: serverPage('StorageSettings') },
+      { id: 'browser', icon: AppWindow, of: serverPage('BrowserSettings') },
+      { id: 'terminal', icon: SquareTerminal, of: serverPage('TerminalSettings') },
+      { id: 'network', icon: Network, of: serverPage('NetworkSettings') },
+      { id: 'other', icon: ScrollText, of: serverPage('OtherSettings') },
     ],
   },
 ]
@@ -84,7 +87,6 @@ export default function SettingsDialog() {
   }, [shownId])
 
   if (!shown) return null
-  const Body = shown.component
   return (
     <Dialog open={section !== null} onOpenChange={(open) => (open ? undefined : closeSettings())}>
       <DialogBackdrop className="dialog-backdrop" />
@@ -117,9 +119,7 @@ export default function SettingsDialog() {
           </nav>
         </div>
         <div className="settings-body" ref={body}>
-          <Suspense fallback={<p className="muted">{text.settings.loading}</p>}>
-            <Body key={shown.id} />
-          </Suspense>
+          <OnDemand key={shown.id} of={shown.of} fallback={<p className="muted">{text.settings.loading}</p>} />
         </div>
         <DialogClose className="icon-button settings-close" type="button" aria-label={text.settings.close}>
           <X size={18} strokeWidth={1.75} aria-hidden="true" />

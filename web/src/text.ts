@@ -66,6 +66,16 @@ export const text = {
     retry: '再試一次',
   },
 
+  /** A screen whose code did not come. */
+  trouble: {
+    title: '現在打不開',
+    unreachable: '連不上伺服器，恢復後會自己打開。',
+    gone: 'Aina 更新過了，重新載入就能打開。',
+    unsaved: '還有內容沒存到伺服器，重新載入會遺失。先回到那一頁處理。',
+    retry: '再試一次',
+    reload: '重新載入',
+  },
+
   login: {
     title: '登入 Aina',
     lead: 'Aina 用一次性的登入連結登入，不用密碼。',

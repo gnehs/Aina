@@ -1,21 +1,19 @@
 import { Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
-import { lazy, Suspense } from 'react'
 import { workspace } from '../state/workspace'
 import { text } from '../text'
+import { chunk, OnDemand } from './OnDemand'
 import { iconPicker } from './overlays'
 
 export type IconGridProps = { readonly chosen: string | null; readonly onPick: (icon: string | null) => void }
 
-const IconGrid = lazy(() => import('./IconGrid'))
+const iconGrid = chunk<IconGridProps>(() => import('./IconGrid'))
 
 /** What an icon popover holds. The names and their search are fetched when one first opens. */
 export function IconPickerBody(props: IconGridProps) {
   return (
     <>
       <PopoverTitle className="popover-title">{text.icons.label}</PopoverTitle>
-      <Suspense fallback={<div className="icon-grid-wait" aria-busy="true" />}>
-        <IconGrid {...props} />
-      </Suspense>
+      <OnDemand of={iconGrid} props={props} fallback={<div className="icon-grid-wait" aria-busy="true" />} />
     </>
   )
 }

@@ -111,7 +111,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
           </MenuTrigger>
         ) : null}
-        {mark ? <OnDemand key={node?.id} of={mark} fallback={null} /> : null}
+        {mark ? <OnDemand key={node?.id} of={mark} fallback={null} quiet /> : null}
         {project && node ? <DetailsButton /> : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}
       </header>
