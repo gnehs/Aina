@@ -394,6 +394,8 @@ describe('the authorization address', () => {
       `https://${new URL(site).host.toUpperCase()}:443/app/x/`,
       'https://NAS.example:443/app/x/',
       'http://LOCALHOST:3000/app/x/',
+      'https://nas.example./app/x/',
+      'https://nas.example.:443/app/x/',
     ]
     for (const uri of own) {
       const clientId = await tool.registered(uri, 'Claude')
