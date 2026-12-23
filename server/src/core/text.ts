@@ -300,7 +300,7 @@ export const text = {
     unreadable: {
       format: '頭貼只收 PNG、JPEG 和 WebP',
       size: '這張圖太大，每一邊最多 4096 像素。請先縮小',
-      broken: '這張圖打不開，檔案可能壞了。請換一張，或重新存檔再試',
+      broken: '這張圖打不開，可能檔案壞了，或是會動的圖。請換一張，或重新存檔再試',
       blank: '這張圖是全透明的，沒有東西可以顯示',
       busy: '現在要處理的圖太多，請稍後再試',
       heavy: (bytes: number) => `這個檔案太大，頭貼的圖最多 ${bytes / 1024 / 1024} MB`,
