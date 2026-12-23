@@ -5,6 +5,7 @@ import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
+import { Waiting } from '../parts'
 
 type Address = Output<'admin.list_open_addresses'>['addresses'][number]
 const uses = ['browser', 'terminal', 'automation'] as const
@@ -80,7 +81,7 @@ export function OpenAddresses() {
       <h2 id={`${id}-title`}>{t.title}</h2>
       <p className="lead">{t.lead}</p>
       {addresses === null ? (
-        <p className="muted">{text.admin.loading}</p>
+        <Waiting />
       ) : addresses.length === 0 ? (
         <p className="muted">{t.empty}</p>
       ) : (

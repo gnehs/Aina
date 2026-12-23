@@ -4,6 +4,7 @@ import type { Output } from '../../api/contract'
 import { reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
+import { Waiting } from '../parts'
 import { OpenAddresses } from './OpenAddresses'
 import { type Listing, Problems, type Setting, SettingsForm, useServerSettings } from './server-form'
 
@@ -16,7 +17,7 @@ function usePage(page: Setting['page']) {
     ? { listing, setListing, items: listing.settings.filter((i) => i.page === page) }
     : { listing, setListing, items: null }
 }
-const Loading = () => <p className="muted">{text.admin.loading}</p>
+const Loading = () => <Waiting />
 
 export function AddressSettings() {
   const { listing, setListing, items } = usePage('address')

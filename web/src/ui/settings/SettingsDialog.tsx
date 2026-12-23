@@ -23,6 +23,7 @@ import { closeSettings, openSettings, type SettingsSection, useSettingsSection }
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { type Chunk, chunk, OnDemand } from '../OnDemand'
+import { Waiting } from '../parts'
 import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSettings'
 
 const agentSettings = chunk(() => import('./AgentSettings'))
@@ -122,7 +123,7 @@ export default function SettingsDialog() {
           </nav>
         </div>
         <div className="settings-body" ref={body}>
-          <OnDemand key={shown.id} of={shown.of} fallback={<p className="muted">{text.settings.loading}</p>} />
+          <OnDemand key={shown.id} of={shown.of} fallback={<Waiting />} />
         </div>
         <DialogClose className="aina-icon-button settings-close" type="button" aria-label={text.settings.close}>
           <X size={18} strokeWidth={1.75} aria-hidden="true" />

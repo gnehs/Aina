@@ -8,7 +8,7 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { absoluteTime, relativeTime } from '../format'
-import { faceOf, PersonAvatar } from '../parts'
+import { faceOf, PersonAvatar, Waiting } from '../parts'
 
 type Listing = Output<'admin.list_users'>
 type User = Listing['users'][number]
@@ -150,7 +150,7 @@ function InviteSection({ listing, reload }: { listing: Listing | null; reload: (
       {issued ? <IssuedLink issued={issued} /> : null}
       <h3 className="aina-label">{text.admin.pendingTitle}</h3>
       {listing === null ? (
-        <p className="muted">{text.admin.loading}</p>
+        <Waiting />
       ) : listing.invites.length === 0 ? (
         <p className="muted">{text.admin.pendingEmpty}</p>
       ) : (
@@ -232,7 +232,7 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
       <p className="lead">{text.admin.usersLead}</p>
       {issued ? <IssuedLink issued={issued} /> : null}
       {listing === null ? (
-        <p className="muted">{text.admin.loading}</p>
+        <Waiting />
       ) : (
         <ul className="item-list" aria-label={text.admin.usersTitle}>
           {listing.users.map((u) => {
@@ -301,7 +301,7 @@ function ResetLinksSection({ listing, reload }: { listing: Listing | null; reloa
     <section className="account-section" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{text.admin.resetsTitle}</h2>
       {listing === null ? (
-        <p className="muted">{text.admin.loading}</p>
+        <Waiting />
       ) : listing.resetLinks.length === 0 ? (
         <p className="muted">{text.admin.resetsEmpty}</p>
       ) : (

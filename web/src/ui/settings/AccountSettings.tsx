@@ -11,6 +11,7 @@ import { ssoFailureText } from '../../state/sso'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
+import { Waiting } from '../parts'
 import { AvatarSection } from './AvatarSection'
 
 type Security = Output<'account.security'>
@@ -47,7 +48,7 @@ export function LoginSettings() {
     void reload()
   }, [reload])
 
-  if (!security) return <p className="muted">{text.settings.loading}</p>
+  if (!security) return <Waiting />
   return (
     <>
       <PasswordSection security={security} onChange={setSecurity} />
@@ -517,7 +518,7 @@ function DevicesSection() {
       <h2 id={`${id}-title`}>{text.settings.devicesTitle}</h2>
       <p className="lead">{text.account.devicesDescription}</p>
       {logins === null ? (
-        <p className="muted">{text.settings.loading}</p>
+        <Waiting />
       ) : (
         <ul className="device-list">
           {logins.map((l) => (
@@ -563,7 +564,7 @@ function SecurityLogSection() {
       <h2 id={`${id}-title`}>{text.settings.logTitle}</h2>
       <p className="lead">{text.settings.logLead}</p>
       {events === null ? (
-        <p className="muted">{text.settings.loading}</p>
+        <Waiting />
       ) : events.length === 0 ? (
         <p className="muted">{text.settings.logEmpty}</p>
       ) : (
