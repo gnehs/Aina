@@ -7,7 +7,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSyn
 import { join, relative, resolve, sep } from 'node:path'
 import { cleanName } from '../core/filename'
 import type { OpenedAddress } from '../core/reach'
-import type { SettingTexts } from '../core/settings'
+import type { GivenSettings } from '../core/settings'
 import { nothingTold, type Told } from '../programs/config'
 import { treeMemory } from '../programs/processes'
 import { createReach } from '../programs/reach'
@@ -25,7 +25,7 @@ export type HostConfig = {
   readonly allowPrivate: readonly string[]
   readonly maxDownloadBytes: number
   /** What the program's own environment says of the settings. */
-  readonly given: SettingTexts
+  readonly given: GivenSettings
   /** The settings, with what aina told last. */
   readonly read: (told: Told) => Live
   readonly words: { readonly hidden: string; readonly captcha: string }

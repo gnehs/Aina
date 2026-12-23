@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs'
 import {
+  type GivenSettings,
   givenBy,
   isSettingId,
   meaning,
+  programOf,
   type SettingId,
   type SettingTexts,
   type SettingValue,
@@ -14,8 +16,23 @@ import type { AinaDb } from './aina-db'
 import type { ServerSecrets } from './server-secrets'
 import type { SettingChanger } from './settings'
 
-export type SettingFrom = 'stored' | 'env' | 'default'
-export type SettingNow = { readonly text: string; readonly from: SettingFrom }
+/** `unknown`: of a program with an environment of its own, which nobody could ask. The text is aina's guess. */
+export type SettingFrom = 'stored' | 'env' | 'default' | 'unknown'
+export type SettingNow = {
+  readonly text: string
+  readonly from: SettingFrom
+  /** The variable that says it. Only `from` the environment. */
+  readonly name: string | null
+}
+export type SettingsAfter = <I extends SettingId>(id: I) => SettingValue<I>
+
+/** What the programs beside aina have in an environment of their own. null: they have aina's. */
+export type Beside = Readonly<Record<'browser' | 'terminal', GivenSettings | 'unknown' | null>>
+/** As much as can be told without asking them: whether they have one. */
+export const besideOf = (env: Readonly<Record<string, string | undefined>>): Beside => ({
+  browser: env.AINA_BROWSER_SOCKET?.trim() ? 'unknown' : null,
+  terminal: env.AINA_TERMINAL_SOCKET?.trim() ? 'unknown' : null,
+})
 
 /** In the settings table a secret only says whether there is one; it is itself in server_secrets. */
 const kept = 'set'
@@ -39,12 +56,15 @@ export function createServerSettings(deps: {
   const { aina, secrets } = deps
   const read = givenBy(deps.env, 'aina', (path) => readFileSync(path, 'utf8'))
   // The programs' own settings too: started from here, they get this environment.
-  const elsewhere = { ...givenBy(deps.env, 'browser').values, ...givenBy(deps.env, 'terminal').values }
-  const given: SettingTexts = { ...elsewhere, ...read.values, ...deps.given }
+  const all = [givenBy(deps.env, 'browser'), givenBy(deps.env, 'terminal'), read]
+  const given: SettingTexts = Object.assign({}, ...all.map((g) => g.values), deps.given)
+  const names: GivenSettings['names'] = Object.assign({}, ...all.map((g) => g.names))
   const defaultOf = (id: SettingId) => deps.defaults?.[id] ?? settingRow(id).default
 
   let stored: ReadonlyMap<SettingId, string> = new Map()
   let problems: string[] = []
+  /** Stored, and not as it is used: nobody can read it, or it is out of its range. */
+  let broken: ReadonlySet<SettingId> = new Set()
   /** Asked several times in each request, so read once. */
   const meanings = new Map<SettingId, unknown>()
   const listeners = new Set<() => void>()
@@ -77,13 +97,17 @@ export function createServerSettings(deps: {
   function load() {
     const next = new Map<SettingId, string>()
     const wrong: string[] = []
+    const unusable = new Set<SettingId>()
     for (const [key, written] of aina.settings.stored()) {
       if (!isSettingId(key)) continue
       const { text, problem } = settle(key, written)
       if (text !== null) next.set(key, text)
-      if (problem) wrong.push(problem)
+      if (!problem) continue
+      wrong.push(problem)
+      unusable.add(key)
     }
     stored = next
+    broken = unusable
     problems = wrong
     meanings.clear()
   }
@@ -93,34 +117,57 @@ export function createServerSettings(deps: {
   /** What it goes back to when nothing is stored. */
   const underneath = (id: SettingId): SettingNow => {
     const env = given[id]
-    return env === undefined ? { text: defaultOf(id), from: 'default' } : { text: env, from: 'env' }
+    if (env === undefined) return { text: defaultOf(id), from: 'default', name: null }
+    return { text: env, from: 'env', name: names[id] ?? settingRow(id).env[0] ?? null }
   }
-  const nowOf = (id: SettingId): SettingNow => {
-    const set = stored.get(id)
-    return set === undefined ? underneath(id) : { text: set, from: 'stored' }
+  /** What pages stored, over what is there without them. */
+  const over = (under: (id: SettingId) => SettingNow) => {
+    const now = (id: SettingId): SettingNow => {
+      const set = stored.get(id)
+      return set === undefined ? under(id) : { text: set, from: 'stored', name: null }
+    }
+    return {
+      underneath: under,
+      /** A secret's text is the secret. Only what uses it may ask for it. */
+      now,
+      /** What it would be after `changes`; null in there: as if nobody had set it. */
+      after:
+        (changes: ReadonlyMap<SettingId, string | null>): SettingsAfter =>
+        (id) => {
+          const change = changes.get(id)
+          return meaning(id, change === undefined ? now(id).text : (change ?? under(id).text))
+        },
+    }
   }
+  const own = over(underneath)
   const tell = () => {
     for (const l of listeners) l()
   }
 
   return {
-    /** A secret's text is the secret. Only what uses it may ask for it. */
-    now: nowOf,
+    ...own,
     value<I extends SettingId>(id: I): SettingValue<I> {
-      if (!meanings.has(id)) meanings.set(id, meaning(id, nowOf(id).text))
+      if (!meanings.has(id)) meanings.set(id, meaning(id, own.now(id).text))
       return meanings.get(id) as SettingValue<I>
     },
-    /** What it would be after `changes`; null in there: as if nobody had set it. */
-    after:
-      (changes: ReadonlyMap<SettingId, string | null>) =>
-      <I extends SettingId>(id: I): SettingValue<I> => {
-        const change = changes.get(id)
-        return meaning(id, change === undefined ? nowOf(id).text : (change ?? underneath(id).text))
-      },
-    underneath,
+    /** The same as an admin has to see it: a program's settings are over what that program's environment says. */
+    beside: (programs: Beside) =>
+      over((id) => {
+        const program = programOf(id)
+        const said = program && programs[program]
+        if (!said) return underneath(id)
+        if (said === 'unknown') return { ...underneath(id), from: 'unknown', name: null }
+        const text = said.values[id]
+        return text === undefined
+          ? { text: settingRow(id).default, from: 'default', name: null }
+          : { text, from: 'env', name: said.names[id] ?? null }
+      }),
     /** The environment variable that keeps it from going back, because it cannot be read. */
     unreadable: (id: SettingId): string | null => read.problems.find((p) => p.id === id)?.name ?? null,
-    isSet: (id: SettingId): boolean => stored.has(id),
+    /** Also when what is stored cannot be used: it can be taken away all the same. */
+    isSet: (id: SettingId): boolean => stored.has(id) || broken.has(id),
+    /** What is stored for it is not what is used. Of a secret: the master key no longer opens it. */
+    isBroken: (id: SettingId): boolean => broken.has(id),
     /** What pages set of what one of the programs uses. Those have an environment of their own for the rest. */
     storedFor: (by: 'browser' | 'terminal'): SettingTexts =>
       Object.fromEntries([...stored].filter(([id]) => settingRow(id).by.includes(by))),
@@ -128,15 +175,24 @@ export function createServerSettings(deps: {
     unreadableEnv: () => read.problems.filter((p) => !stored.has(p.id) && deps.given?.[p.id] === undefined),
     problems: (): readonly string[] => problems,
 
-    /** `null` forgets what was stored. Values are the texts `read` gave. All in one transaction, each with its record. */
-    save(changes: ReadonlyMap<SettingId, string | null>, by: SettingChanger, at: string): void {
+    /**
+     * `null` forgets what was stored. Values are the texts `read` gave. All in one transaction, each with
+     * its record, in which `was` says what counted before.
+     */
+    save(
+      changes: ReadonlyMap<SettingId, string | null>,
+      by: SettingChanger,
+      at: string,
+      was: (id: SettingId) => SettingNow = own.now,
+    ): void {
       aina.transaction(() => {
         for (const [id, value] of changes) {
-          const before = nowOf(id)
+          const { text, from } = was(id)
+          const before = from === 'unknown' || broken.has(id) ? null : text
           if (value === null) aina.settings.remove(id)
           else aina.settings.save(id, isSecret(id) && value ? kept : value)
           if (!isSecret(id)) {
-            const note = { key: id, before: before.text, after: value, at }
+            const note = { key: id, before, after: value, at }
             aina.settings.note({ ...note, change: value === null ? 'reset' : 'set' }, by)
             continue
           }

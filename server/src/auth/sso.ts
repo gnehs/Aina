@@ -43,6 +43,10 @@ export function ssoConfigOf(value: <I extends SettingId>(id: I) => SettingValue<
   }
 }
 
+/** Whether both ask the same of whoever logs in, whatever the button is called. */
+export const sameSso = (a: SsoConfig | null, b: SsoConfig | null): boolean =>
+  a !== null && b !== null && JSON.stringify({ ...a, name: '' }) === JSON.stringify({ ...b, name: '' })
+
 export const ssoPolicy = {
   /** How long someone may take at the identity service. */
   flowMs: 10 * 60_000,
@@ -93,6 +97,8 @@ export type Tried = {
   readonly displayName: string | null
   /** Whose account that person's identity opens: the admin's own, someone else's or nobody's. */
   readonly account: 'mine' | 'other' | 'none'
+  /** Whether they are in the group that may join. null when there is none. */
+  readonly member: boolean | null
   /** Whether they are in the admin group. null when there is none. */
   readonly admin: boolean | null
 }
@@ -332,6 +338,7 @@ export function createSso(
       username: identity.username ?? null,
       displayName: identity.name ?? null,
       account: holder === undefined ? 'none' : holder === from.login.userId ? 'mine' : 'other',
+      member: config.group === null ? null : inGroup(identity, config.group),
       admin: config.adminGroup === null ? null : inGroup(identity, config.adminGroup),
     })
     return { secret: null }

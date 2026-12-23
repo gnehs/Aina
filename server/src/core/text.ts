@@ -1,6 +1,7 @@
 import type { RunProblem } from './automation'
 
 const settingsCommand = 'bun run --cwd server settings'
+const settingsInDocker = 'docker compose exec aina bun server/src/cli.ts settings'
 
 /** Every user-facing string, in Taiwanese Traditional Chinese. Code and log identifiers stay in English. */
 const broughtBy = (via: string | null) => (via ? `（${via} 用到的）` : ' ')
@@ -22,9 +23,9 @@ export const text = {
     unknownAction: '沒有這個動作',
     badOrigin: '請求的來源網站不符，已拒絕。請從 Aina 的網址操作',
     localOnly: (port: number) =>
-      `這台 Aina 還沒有設定網址，只接受在伺服器這台機器上用 http://localhost:${port} 開啟。要從別的裝置或網域開啟，請在伺服器執行 ${settingsCommand} set origins http://192.168.1.10:${port}（換成你在瀏覽器輸入的網址），或設定環境變數 AINA_ORIGIN 再重新啟動。`,
+      `這台 Aina 還沒有設定網址，只接受在伺服器這台機器上用 http://localhost:${port} 開啟。要從別的裝置或網域開啟，請在伺服器執行 ${settingsCommand} set origins http://192.168.1.10:${port}（換成你在瀏覽器輸入的網址），或設定環境變數 AINA_ORIGIN 再重新啟動。用 Docker 時是 ${settingsInDocker} set origins http://192.168.1.10:${port}`,
     unknownHost: (first: string) =>
-      `這個網址不在 Aina 的網址清單裡。請用 ${first} 開啟，再到「設定 → 網址和代理」把你在瀏覽器輸入的網址加進去。進不去的話，在伺服器執行 ${settingsCommand} set origins <網址>,<網址>（環境變數是 AINA_ORIGIN）。`,
+      `這個網址不在 Aina 的網址清單裡。請用 ${first} 開啟，再到「設定 → 網址和代理」把你在瀏覽器輸入的網址加進去。進不去的話，在伺服器執行 ${settingsCommand} set origins <網址>,<網址>（環境變數是 AINA_ORIGIN）。用 Docker 時是 ${settingsInDocker} set origins <網址>,<網址>`,
   },
   rules: {
     lifecycleTransition: (from: string, to: string) =>
@@ -438,7 +439,9 @@ export const text = {
     /** In the record of changes, after the setting's name. */
     said: {
       set: (before: string, after: string) => `從「${before}」改成「${after}」`,
+      setOnly: (after: string) => `改成「${after}」`,
       reset: (before: string) => `從「${before}」改回環境變數或預設`,
+      resetUnusable: '清掉不能用的值，改回環境變數或預設',
       replaced: '更換了',
       cleared: '清除了',
       opened: (address: string) => `開放 ${address}`,
@@ -485,12 +488,21 @@ export const text = {
       onlyInBrowser: '這個動作要在瀏覽器裡做',
       ssoRejected: '身分服務不接受這組 client ID 和 secret',
       draftGone: '試登入的設定已經過期，請重新測試一次',
+      ssoChanged: '剛才有人改了 SSO 的設定，所以沒有存。請重新整理，看過現在的設定再改一次',
+      tryGroupFirst: '你靠群組登入，改了可能登不進來。先按「測試連線」試登入一次，確認你在新的群組裡',
+      notInGroup: '剛才試登入的身分不在這個群組裡，存了你就登不進來',
     },
     /** What a change does that is easy to miss. It is saved once these are agreed to. */
     warnings: {
       passkeys: (people: number, keys: number, from: string, to: string | null) =>
         `passkey 只能用在「${from}」。改了之後${to ? `要用「${to}」的` : '不能用 passkey'}，現有的 ${keys} 個（${people} 人）都不能用，要重新新增`,
-      withoutWayIn: (names: readonly string[]) => `這些人會沒有方式能登入，要給他們重設連結：${names.join('、')}`,
+      withoutWayIn: (names: readonly string[], byGroup: readonly string[]) =>
+        [
+          ...(names.length ? [`這些人會沒有方式能登入，要給他們重設連結：${names.join('、')}`] : []),
+          ...(byGroup.length ? [`這些人只能靠群組登入，不在新的群組裡就進不來：${byGroup.join('、')}`] : []),
+        ].join('。'),
+      adminsFollow: (group: string, names: readonly string[]) =>
+        `這些管理員下次用 SSO 登入時，不在「${group}」群組裡就不再是管理員：${names.join('、')}`,
       ssoOnlyEnds: '「只能用 SSO 登入」會先關掉。用新設定登入一次之後再打開',
       ssoOff: (people: number) => `SSO 登入會關掉。有 ${people} 人連結了 SSO`,
       insecureIssuer: '網址是 HTTP。中間的網路可以冒充身分服務，登入任何人的帳號',
@@ -546,6 +558,8 @@ export const text = {
       soon: '執行中的伺服器一秒內會用新的值，不用重新啟動。',
       nothing: '沒有在畫面改過的項目，不用改。',
       from: { stored: '在畫面改的', env: '環境變數', default: '預設' },
+      notHere: (program: 'browser' | 'terminal') =>
+        `這裡看不到${program === 'browser' ? '瀏覽器' : '終端機'}服務自己的環境變數，實際的值請看畫面`,
       set: '已設定',
       others: '這幾項在畫面有自己的開關，這裡只能 reset：',
       startup: '只能在啟動前用環境變數設定：',
@@ -1290,6 +1304,8 @@ ${example}`,
       never: '這個位址不能開放：它是伺服器自己、連結本機的位址，或雲端主機放憑證的地方',
     },
     already: '這個位址和埠已經在清單裡了',
+    uses: { browser: '瀏覽器', terminal: '終端機', automation: '自動化' },
+    openTo: (where: string, uses: readonly string[]) => (uses.length ? `${where}（給${uses.join('、')}）` : where),
     tooMany: (max: number) => `最多 ${max} 筆，請改用網段`,
   },
   secrets: {

@@ -31,7 +31,7 @@ import { firstRunSetupLink } from './auth/logins'
 import { registrationOptions, relyingParty, verifyRegistration } from './auth/passkeys'
 import { checkPassword, createArgon2Queue } from './auth/passwords'
 import { agentSessionFromToken } from './auth/session'
-import { type SsoOptions, ssoConfigOf, ssoPolicy } from './auth/sso'
+import { type SsoOptions, sameSso, ssoConfigOf, ssoPolicy } from './auth/sso'
 import { createSsoNow } from './auth/sso-now'
 import { issueAgentToken, issueScimToken } from './auth/tokens'
 import { visitorOf } from './auth/view-links'
@@ -59,7 +59,7 @@ import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths, folderMode, pathsOfExisting } from './store/paths'
 import { createProjectStores } from './store/project-store'
 import { createServerSecrets } from './store/server-secrets'
-import { createServerSettings, type ServerSettings } from './store/server-settings'
+import { besideOf, createServerSettings, type ServerSettings } from './store/server-settings'
 import { openDb } from './store/sqlite'
 import { createVault, loadMasterKey, type Vault } from './store/vault'
 import { createLink as createTerminalLink } from './terminal/link'
@@ -254,7 +254,9 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const limits = createLimits(loginLimits, () => now().getTime())
   const connections = createConnections(aina, { limits, now })
   const argon2 = createArgon2Queue()
-  const sso = createSsoNow(aina, () => ssoConfigOf(settings.value), {
+  // Without the secret it was given, SSO is as good as not set up, and so closes no other way in.
+  const ssoConfig = () => (settings.isBroken('sso.client_secret') ? null : ssoConfigOf(settings.value))
+  const sso = createSsoNow(aina, ssoConfig, {
     limits,
     log: (message) => console.warn(message),
     ...(site.ssoTiming ? { timing: site.ssoTiming } : {}),
@@ -460,7 +462,16 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         const config = ssoConfigOf(after)
         return config ? sso.begin(config, changes, loginId) : fail.notFound()
       },
-      read: sso.draft,
+      read(id, loginId) {
+        const draft = sso.draft(id, loginId)
+        return (
+          draft && {
+            changes: draft.changes,
+            tried: draft.tried,
+            madeWith: (after) => sameSso(draft.sso.config, ssoConfigOf(after)),
+          }
+        )
+      },
       drop: sso.drop,
     },
     browser,
@@ -469,12 +480,16 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     openAt,
     startup: () => startupValues(env, { AINA_DATA: paths.root, PORT: String(port) }),
     freeBytes: () => freeBytes(paths.workspaces),
-    async given() {
+    async beside() {
+      const own = besideOf(env)
       const [b, t] = await Promise.all([
-        env.AINA_BROWSER_SOCKET ? soon(browser.account.status()) : null,
-        env.AINA_TERMINAL_SOCKET ? soon(terminal.account.status()) : null,
+        own.browser && soon(browser.account.status()),
+        own.terminal && soon(terminal.account.status()),
       ])
-      return { browser: b?.given ?? null, terminal: t?.given ?? null }
+      return {
+        browser: own.browser && (b?.given ?? own.browser),
+        terminal: own.terminal && (t?.given ?? own.terminal),
+      }
     },
   })
   const services = createServices({

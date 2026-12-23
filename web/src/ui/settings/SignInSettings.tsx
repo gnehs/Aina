@@ -190,6 +190,7 @@ function TriedResult({ tried }: { tried: NonNullable<Draft['tried']> }) {
       <strong>{name ? t.ssoTried(name) : t.ssoTriedNobody}</strong>
       <p>
         {t.ssoTriedAccount[tried.account]}
+        {tried.member === null ? null : t.ssoTriedMember(tried.member)}
         {tried.admin === null ? null : t.ssoTriedAdmin(tried.admin)}
         {t.ssoTriedSave}
       </p>

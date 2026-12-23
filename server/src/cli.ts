@@ -8,6 +8,7 @@ import type { UserId } from './core/ids'
 import { UsernameSchema } from './core/schema'
 import { text } from './core/text'
 import type { AinaDb } from './store/aina-db'
+import { besideOf } from './store/server-settings'
 
 type Command = (args: readonly string[]) => number
 const config = configFromEnv()
@@ -58,7 +59,9 @@ const commands: Readonly<Record<string, Command>> = {
     (username, token, base) => [text.cli.resetLinkFor(username, resetHours), linkUrl.reset(base, token)],
   ),
   settings(args) {
-    const done = inAinaDb(config.dataDir, process.env, (aina, settings) => settingsCommand(args, aina, settings))
+    const done = inAinaDb(config.dataDir, process.env, (aina, settings) =>
+      settingsCommand(args, aina, settings, besideOf(process.env)),
+    )
     if (!done.ok) {
       console.error(done.message)
       return 1

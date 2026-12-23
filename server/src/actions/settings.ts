@@ -12,9 +12,8 @@ import { fail } from '../core/errors'
 import type { LoginId, UserId } from '../core/ids'
 import {
   isSettingId,
+  programOf,
   type SettingId,
-  type SettingTexts,
-  type SettingValue,
   settingIds,
   settingRow,
   settingWords,
@@ -25,7 +24,8 @@ import {
 import { text } from '../core/text'
 import { activeAdmin, ssoOnly } from '../store/account-state'
 import type { AinaDb } from '../store/aina-db'
-import type { ServerSettings, SettingNow } from '../store/server-settings'
+import type { JoinedBy } from '../store/identities'
+import type { Beside, ServerSettings, SettingsAfter } from '../store/server-settings'
 import type { SettingChange, SettingChanger } from '../store/settings'
 import type { Browser } from './browser'
 import type { RequestFrom } from './define'
@@ -33,7 +33,6 @@ import type { Terminal } from './terminal'
 
 /** null: back to what it is without a page. */
 export type SettingChanges = ReadonlyMap<SettingId, string | null>
-export type SettingsAfter = <I extends SettingId>(id: I) => SettingValue<I>
 export type WarningId = keyof typeof text.settings.warnings
 export type Warning = { readonly id: WarningId; readonly text: string }
 
@@ -45,13 +44,20 @@ export type SsoTried = {
   readonly username: string | null
   readonly displayName: string | null
   readonly account: 'mine' | 'other' | 'none'
+  readonly member: boolean | null
   readonly admin: boolean | null
+}
+export type SsoDraft = {
+  readonly changes: SettingChanges
+  readonly tried: SsoTried | null
+  /** Whether these ask of a login what the draft's did: only then does `tried` say anything about them. */
+  madeWith(after: SettingsAfter): boolean
 }
 /** SSO with settings that are not saved (auth/sso-now.ts). `origin` is where the person has Aina open. */
 export type SsoTrial = {
   probe(after: SettingsAfter, origin: string): Promise<SsoProbe>
   begin(after: SettingsAfter, changes: SettingChanges, loginId: LoginId): string
-  read(draft: string, loginId: LoginId): { readonly changes: SettingChanges; readonly tried: SsoTried | null } | null
+  read(draft: string, loginId: LoginId): SsoDraft | null
   drop(draft: string): void
 }
 
@@ -67,8 +73,8 @@ export type SettingsAdminDeps = {
   readonly openAt: (origins: readonly string[]) => readonly string[]
   /** What the environment and this process say of what only the start decides. A secret is null. */
   readonly startup: () => readonly { readonly name: string; readonly value: string | null }[]
-  /** What the programs beside aina have in an environment of their own. null: they have aina's. */
-  readonly given: () => Promise<Readonly<Record<'browser' | 'terminal', SettingTexts | null>>>
+  /** What the programs beside aina say of their own environment. */
+  readonly beside: () => Promise<Beside>
   /** Free space where projects work, in bytes. */
   readonly freeBytes: () => number
 }
@@ -82,6 +88,8 @@ export function endSsoOnly(aina: AinaDb, changes: SettingChanges, by: SettingCha
   aina.setSetting('sso_only', '')
   aina.settings.note({ key: 'login.sso_only', change: 'set', before: 'on', after: 'off', at }, by)
 }
+const ssoGroups = ['sso.group', 'sso.admin_group'] as const
+const noPrograms: Beside = { browser: null, terminal: null }
 const isSecret = (id: SettingId) => settingRow(id).type.kind === 'secret'
 const changesShown = 100
 
@@ -99,9 +107,14 @@ const otherLabel = (key: string) => (words.others as Readonly<Record<string, str
 function sayChange({ key, change, before, after }: SettingChange): string {
   const { said } = words
   if (change === 'replaced' || change === 'cleared') return said[change]
-  if (key === 'network.open_address') return after === null ? said.closed(before ?? '') : said.opened(after)
+  if (key === 'network.open_address') {
+    if (after === null) return said.closed(before ?? '')
+    return before === null ? said.opened(after) : said.set(before, after)
+  }
   const say = (v: string | null) =>
     v === null ? '' : isSettingId(key) ? sayValue(key, v) : v === 'on' ? words.switches.on : words.switches.off
+  // Of a value nobody could use, or that of a program nobody could ask, there is nothing to say.
+  if (before === null) return change === 'reset' ? said.resetUnusable : said.setOnly(say(after))
   return change === 'reset' ? said.reset(say(before)) : said.set(say(before), say(after))
 }
 
@@ -134,8 +147,9 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
   const onlyReal = (changes: Map<SettingId, string | null>) => {
     for (const [id, to] of changes) {
       const now = settings.now(id)
-      const same = to === null ? now.from !== 'stored' : now.from === 'stored' && now.text === to
-      if (same && !(isSecret(id) && to)) changes.delete(id)
+      const same = to === null ? !settings.isSet(id) : now.from === 'stored' && now.text === to
+      // What cannot be used is still there: saying again what is used in its place is a change.
+      if (same && !settings.isBroken(id) && !(isSecret(id) && to)) changes.delete(id)
     }
     return changes
   }
@@ -146,6 +160,9 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
    */
   function guardSecret(changes: SettingChanges, after: SettingsAfter) {
     const to = after('sso.issuer')
+    if (to && !usable(changes)) {
+      problem('sso.client_secret', text.settings.unreadableSecret(settingWords['sso.client_secret'].label))
+    }
     if (!to || !after('sso.client_secret') || changes.get('sso.client_secret')) return
     const stored = changes.get('sso.client_secret') === undefined && settings.now('sso.client_secret').from === 'stored'
     const meantFor = stored ? settings.now('sso.issuer').text : settings.underneath('sso.issuer').text
@@ -158,17 +175,43 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
     const [from, to] = [deps.rpId(deps.openAt(settings.value('origins'))), deps.rpId(deps.openAt(after('origins')))]
     return { from, to, still: from !== null && from === to }
   }
+  /** SSO needs its secret: one that cannot be opened is as good as no SSO, until another is given. */
+  const usable = (changes: SettingChanges) =>
+    !settings.isBroken('sso.client_secret') || changes.has('sso.client_secret')
+  const issuerOf = (after: SettingsAfter, changes: SettingChanges) =>
+    usable(changes) && after('sso.client_id') ? after('sso.issuer') : null
+
+  /**
+   * Whether what let this person in still does, as far as can be known without them. Aina does not know
+   * who is in a group until they log in: one that is new here may leave anyone out (auth/sso.ts, stillMeets).
+   */
+  function stillIn(joinedBy: JoinedBy | null, after: SettingsAfter): boolean {
+    const known = settings.value('sso.issuer') === after('sso.issuer')
+    const [group, admins] = [settings.value('sso.group'), settings.value('sso.admin_group')]
+    const sameGroup = known && group === after('sso.group')
+    const sameAdmins = known && admins === after('sso.admin_group')
+    if (joinedBy === 'group') return after('sso.group') === null || sameGroup
+    // They may be in through either of the two.
+    if (joinedBy === 'admin_group') return after('sso.admin_group') === null || (sameAdmins && (sameGroup || !group))
+    return true
+  }
+  /** The same, from a login that was tried with these settings. */
+  const showedTheyMay = (joinedBy: JoinedBy | null, { account, member, admin }: SsoTried) =>
+    account === 'mine' &&
+    (joinedBy === 'group' ? member !== false : joinedBy !== 'admin_group' || admin !== false || member === true)
+
   /** Whether the account could log in by itself once this is saved. SSO-only ends with a new connection. */
-  function canGetIn(userId: UserId, after: SettingsAfter, only: boolean): boolean {
-    const issuer = after('sso.client_id') ? after('sso.issuer') : null
-    if (issuer && aina.identities.ofUser(issuer, userId)) return true
+  function canGetIn(userId: UserId, after: SettingsAfter, issuer: string | null, only: boolean): boolean {
+    const linked = issuer && aina.identities.ofUser(issuer, userId)
+    if (linked && stillIn(linked.joinedBy, after)) return true
     if (only) return false
     if (passkeysWork(after).still && aina.passkeysOf(userId).length > 0) return true
     return aina.user(userId)?.hasPassword === true && aina.setting('password_login') === 'on'
   }
 
-  async function check(changes: SettingChanges, me: UserId, from: RequestFrom | null): Promise<Warning[]> {
-    const after = settings.after(changes)
+  type Asked = { readonly changes: SettingChanges; readonly draft: SsoDraft | null; readonly programs: Beside }
+  async function check({ changes, draft, programs }: Asked, me: UserId, from: RequestFrom | null): Promise<Warning[]> {
+    const after = settings.beside(programs).after(changes)
     const warnings: Warning[] = []
     const w = words.warnings
     const touches = (...ids: readonly SettingId[]) => ids.some((id) => changes.has(id))
@@ -191,8 +234,8 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
       warnings.push({ id: 'proxiesUnknown', text: w.proxiesUnknown })
     }
 
-    const issuerNow = settings.value('sso.client_id') ? settings.value('sso.issuer') : null
-    const issuerAfter = after('sso.client_id') ? after('sso.issuer') : null
+    const issuerNow = issuerOf(settings.value, new Map())
+    const issuerAfter = issuerOf(after, changes)
     const only = ssoOnly(aina, issuerNow)
     if (touches(...ssoConnection)) {
       guardSecret(changes, after)
@@ -210,15 +253,43 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
     if (touches('sso.issuer') && issuerAfter && !isSafeIssuer(issuerAfter)) {
       warnings.push({ id: 'insecureIssuer', text: w.insecureIssuer })
     }
-    if (touches('origins', ...ssoConnection)) {
+    const tried = draft?.madeWith(after) ? draft.tried : null
+    if (touches('origins', ...ssoConnection, ...ssoGroups)) {
       const onlyAfter = only && !touches(...ssoConnection)
+      const before = (id: UserId) => canGetIn(id, settings.value, issuerNow, only)
       const shutOut = aina
         .users()
-        .filter((u) => !u.disabled && canGetIn(u.id, settings.value, only) && !canGetIn(u.id, after, onlyAfter))
-      if (shutOut.some((u) => u.id === me)) {
+        .filter((u) => !u.disabled && before(u.id) && !canGetIn(u.id, after, issuerAfter, onlyAfter))
+      const linkOf = (id: UserId) => (issuerAfter ? aina.identities.ofUser(issuerAfter, id) : null)
+      const mine = shutOut.some((u) => u.id === me) ? linkOf(me) : null
+      const shown = mine !== null && tried !== null && showedTheyMay(mine.joinedBy, tried)
+      if (mine && !shown) {
+        const group = ssoGroups.find((id) => changes.has(id)) ?? 'sso.group'
+        problem(group, tried ? words.problems.notInGroup : words.problems.tryGroupFirst)
+      }
+      const others = shutOut.filter((u) => u.id !== me || !shown)
+      if (others.some((u) => u.id === me)) {
         problem(changes.has('origins') ? 'origins' : 'sso.issuer', words.problems.lockedOut)
       }
-      if (shutOut.length) warnings.push({ id: 'withoutWayIn', text: w.withoutWayIn(shutOut.map((u) => u.name)) })
+      if (others.length) {
+        const names = (linked: boolean) => others.filter((u) => (linkOf(u.id) !== null) === linked).map((u) => u.name)
+        warnings.push({ id: 'withoutWayIn', text: w.withoutWayIn(names(false), names(true)) })
+      }
+    }
+    const adminGroup = after('sso.admin_group')
+    if (issuerAfter && adminGroup && (adminGroup !== settings.value('sso.admin_group') || issuerAfter !== issuerNow)) {
+      const showed = tried?.account === 'mine' && tried.admin === true
+      const admins = aina
+        .users()
+        .filter((u) => activeAdmin(aina, u.id) && aina.identities.ofUser(issuerAfter, u.id) && !(showed && u.id === me))
+      if (admins.length)
+        warnings.push({
+          id: 'adminsFollow',
+          text: w.adminsFollow(
+            adminGroup,
+            admins.map((u) => u.name),
+          ),
+        })
     }
 
     if (changes.has('browser.on') && !after('browser.on') && settings.value('browser.on')) {
@@ -242,30 +313,18 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
   const seenWith = (from: RequestFrom | null, value: SettingsAfter): ClientAddress =>
     clientAddress(from?.headers ?? new Headers(), from?.connection ?? null, value('trusted_proxies'))
 
-  /** What counts for a setting of a program beside aina: its own environment, where a page set nothing. */
-  const nowFor = (id: SettingId, told: Readonly<Record<'browser' | 'terminal', SettingTexts | null>>): SettingNow => {
-    const now = settings.now(id)
-    const { by } = settingRow(id)
-    const user = by.includes('aina') ? null : by.find((b) => b !== 'aina')
-    const given = user && now.from !== 'stored' ? told[user] : null
-    if (!given) return now
-    const own = given[id]
-    return own === undefined ? { text: settingRow(id).default, from: 'default' } : { text: own, from: 'env' }
-  }
-
   async function list(session: Session, from: RequestFrom | null) {
     adminOf(session)
-    const told = await deps.given()
+    const { now: nowOf, underneath } = settings.beside(await deps.beside())
     const seen = seenWith(from, settings.value)
     return {
       problems: [
         ...settings.problems(),
-        ...(settings.value('sso.issuer') && !settings.value('sso.client_id') ? [words.ssoIncomplete] : []),
+        ...(settings.value('sso.issuer') && !issuerOf(settings.value, new Map()) ? [words.ssoIncomplete] : []),
       ],
       settings: settingIds.map((id) => {
-        const { page, type, applies, env, advanced } = settingRow(id)
-        const now = nowFor(id, told)
-        const under = now.from === 'stored' ? settings.underneath(id) : now
+        const { page, type, applies, advanced } = settingRow(id)
+        const [now, under] = [nowOf(id), underneath(id)]
         const secret = isSecret(id)
         return {
           id,
@@ -285,13 +344,14 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
           value: secret ? (now.text ? 'set' : '') : now.text,
           /** What it is when nobody says anything, in words. */
           standard: sayValue(id, settingRow(id).default),
-          from: now.from,
+          from: settings.isSet(id) ? ('stored' as const) : now.from,
           /** What it goes back to, in words. */
           otherwise: secret ? (under.text ? words.secretSet : words.emptyValue) : sayValue(id, under.text),
           otherwiseFrom: under.from,
           /** Only when it is not at once. */
           applies: applies === 'now' ? null : words.applies[applies],
-          env,
+          /** The environment variable it comes from, or would go back to. */
+          envName: under.name,
         }
       }),
       startup: startupShown(),
@@ -317,6 +377,22 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
   })
   const originOf = (from: RequestFrom | null) => from?.origin ?? fail.notAllowed(words.problems.onlyInBrowser)
 
+  /** Everything SSO goes by, to tell whether someone changed it while an identity service was asked. */
+  const ssoNow = () =>
+    JSON.stringify([
+      ...settingIds.filter((id) => id.startsWith('sso.')).map((id) => settings.now(id)),
+      aina.setting('sso_only'),
+    ])
+  /**
+   * What was found out holds for what was asked about. With another admin's change in between, one's
+   * identity service would be saved, or asked, with the other's secret.
+   */
+  function sameSsoAs(before: string) {
+    settings.follow()
+    if (ssoNow() !== before) fail.notAllowed(words.problems.ssoChanged)
+  }
+  const ofSso = (changes: SettingChanges) => [...changes.keys()].some((id) => id.startsWith('sso.'))
+
   return {
     list,
 
@@ -328,14 +404,19 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
       const actor = adminOf(session)
       const draft = input.draft === null ? null : deps.trial.read(input.draft, actor.loginId)
       if (input.draft !== null && !draft) fail.notAllowed(words.problems.draftGone)
+      // The draft is what it was tried as: over other settings it would be something nobody tried.
+      if (draft && !draft.madeWith(settings.after(draft.changes))) fail.notAllowed(words.problems.ssoChanged)
       const changes = onlyReal(new Map([...(draft?.changes ?? []), ...readChanges(input.changes)]))
-      const warnings = await check(changes, actor.userId, from)
+      const before = ssoNow()
+      const programs = [...changes.keys()].some(programOf) ? await deps.beside() : noPrograms
+      const warnings = await check({ changes, draft, programs }, actor.userId, from)
       if (warnings.some((w) => !input.accept.includes(w.id))) return { saved: false as const, warnings, now: null }
       // The checks may have waited for the identity service. An admin who no longer is one saves nothing.
       adminOf(session)
       aina.transaction(() => {
+        if (ofSso(changes)) sameSsoAs(before)
         const at = new Date().toISOString()
-        settings.save(changes, byName(actor), at)
+        settings.save(changes, byName(actor), at, settings.beside(programs).now)
         endSsoOnly(aina, changes, byName(actor), at)
       })
       if (input.draft !== null) deps.trial.drop(input.draft)
@@ -358,15 +439,18 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
     ) {
       const actor = adminOf(session)
       const origin = originOf(from)
-      const before = input.draft === null ? null : deps.trial.read(input.draft, actor.loginId)
-      const changes = new Map([...(before?.changes ?? []), ...readChanges(input.changes)])
+      const earlier = input.draft === null ? null : deps.trial.read(input.draft, actor.loginId)
+      if (earlier && !earlier.madeWith(settings.after(earlier.changes))) fail.notAllowed(words.problems.ssoChanged)
+      const changes = new Map([...(earlier?.changes ?? []), ...readChanges(input.changes)])
       if ([...changes.keys()].some((id) => !id.startsWith('sso.'))) fail.notFound()
+      const before = ssoNow()
       const after = settings.after(changes)
       if (!after('sso.issuer')) problem('sso.issuer', words.problems.empty)
       if (!after('sso.client_id')) problem('sso.client_id', words.problems.clientId)
       guardSecret(changes, after)
       const { issuer, client } = await deps.trial.probe(after, origin)
       const ok = issuer === 'ok' && client !== 'rejected'
+      sameSsoAs(before)
       return {
         ok,
         message:

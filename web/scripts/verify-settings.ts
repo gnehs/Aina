@@ -189,6 +189,7 @@ try {
     idp.signIn(ann)
     await sso.getByRole('button', { name: '試登入一次' }).click()
     await sso.getByText('試登入成功：ann').waitFor()
+    await sso.getByText(/他.*在可以自己加入的群組裡/).waitFor()
     assert(page.url() === `${BASE}/admin/login`, page.url())
     assert((await sso.getByLabel('Client ID', { exact: true }).inputValue()) === clientId, 'what was entered is back')
     await sso.getByText('試登入成功：ann').scrollIntoViewIfNeeded()
@@ -233,6 +234,18 @@ try {
       assert(refused.includes('not_found'), `${name}: ${refused}`)
     }
     await other.context.close()
+  })
+
+  await step(page, '換加入的群組：先列出只能靠群組登入的人，不同意就不存', async () => {
+    await page.reload()
+    await openSettings(page, '登入和 SSO')
+    await sso.getByText('群組', { exact: true }).click()
+    await sso.getByLabel('可以自己加入的群組', { exact: true }).fill('neighbours')
+    await sso.getByRole('button', { name: '儲存 SSO 設定' }).click()
+    await sso.getByText(/這些人只能靠群組登入/).scrollIntoViewIfNeeded()
+    await shot(page, 'sso-group')
+    await sso.getByRole('button', { name: '先不要' }).click()
+    assert(command().includes(family.name), 'nothing was saved')
   })
 
   await step(page, '瀏覽器：關掉立刻生效，再打開也是', async () => {

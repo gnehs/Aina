@@ -1746,7 +1746,9 @@ export const text = {
     standard: (value: string) => `預設 ${value}`,
     fromEnv: (name: string) => `現在的值來自環境變數 ${name}`,
     fromHere: '在這裡改過',
-    backTo: (value: string, env: boolean) => `改回${env ? '環境變數' : '預設'}（${value}）`,
+    fromUnknown: '這個服務有自己的環境變數，現在連不上，所以不知道實際的值',
+    backTo: { env: (value: string) => `改回環境變數（${value}）`, default: (value: string) => `改回預設（${value}）` },
+    backToUnknown: '改回環境變數或預設',
     backOf: (back: string, label: string) => `${back}：${label}`,
     onePerLine: '一行一個',
     timezoneOfServer: '用容器的時區',
@@ -1780,6 +1782,8 @@ export const text = {
       other: '這個身分連結的是別人的帳號。',
       none: '這個身分還沒有連結帳號。儲存後可以到「登入方式」連結。',
     },
+    ssoTriedMember: (member: boolean) =>
+      member ? '他在可以自己加入的群組裡。' : '他不在可以自己加入的群組裡，不能靠群組登入。',
     ssoTriedAdmin: (admin: boolean) =>
       admin ? '他在管理員群組裡。' : '他不在管理員群組裡，用 SSO 登入後不會是管理員。',
     ssoTriedSave: '確認沒問題就儲存。',

@@ -257,8 +257,11 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
 /** Where the value comes from, and the way back when it was changed here. */
 function Source({ item, disabled, onReset }: { item: Setting; disabled: boolean; onReset: () => void }) {
   if (item.from === 'default') return null
-  if (item.from === 'env') return <small className="setting-source">{t.fromEnv(item.env[0] ?? '')}</small>
-  const back = t.backTo(item.otherwise, item.otherwiseFrom === 'env')
+  if (item.from === 'env') return <small className="setting-source">{t.fromEnv(item.envName ?? '')}</small>
+  if (item.from === 'unknown') return <small className="setting-source">{t.fromUnknown}</small>
+  const { otherwise, otherwiseFrom } = item
+  const back =
+    otherwiseFrom === 'env' || otherwiseFrom === 'default' ? t.backTo[otherwiseFrom](otherwise) : t.backToUnknown
   return (
     <small className="setting-source">
       {t.fromHere}

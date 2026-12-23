@@ -8,7 +8,7 @@
 
 import type { FindStep, Found, Trouble, Under } from '../core/browse-view'
 import type { OpenedAddress } from '../core/reach'
-import type { SettingTexts } from '../core/settings'
+import type { GivenSettings } from '../core/settings'
 import type { Told } from '../programs/config'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
 import type { AppAnswer, AppRequest, AppTicket } from './app-requests'
@@ -202,7 +202,7 @@ export type Requests = {
       readonly problem: 'no_address' | null
       readonly graphics: GraphicsReport
       /** What the program's own environment says of the settings. */
-      readonly given: SettingTexts
+      readonly given: GivenSettings
     }
   }
   /** The settings as an admin has them now. What runs is not closed for it. */
