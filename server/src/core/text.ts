@@ -274,8 +274,19 @@ export const text = {
   /** What an agent asking to be connected is told. How to connect is in core/connect-guide.ts. */
   connect: {
     busy: (seconds: number) => `現在的連接申請太多，請 ${seconds} 秒後再試`,
-    wrongGrant: 'grant_type 要填 urn:ietf:params:oauth:grant-type:device_code',
+    wrongGrant: 'grant_type 要填 authorization_code 或 urn:ietf:params:oauth:grant-type:device_code',
     noSecret: '缺少 device_code',
+    noGrant: '要有 code、client_id、redirect_uri 和 code_verifier',
+    invalidGrant: '這個授權碼不能用：過期了、用過了，或和申請時的內容對不上。請從頭連接一次',
+    badRedirect: 'redirect_uris 至少要有一個，只收 https:// 和本機的 http://，不能有帳號密碼或 #',
+    badClient: '登記的內容要是 JSON 物件，名稱和網址加起來不能太長',
+    badResponseType: 'response_type 只收 code',
+    badChallenge: '要用 PKCE：code_challenge_method 填 S256，並附 code_challenge',
+    repeated: '同一個參數不能出現兩次',
+    longState: 'state 太長了',
+    /** On Aina's own page, when there is nowhere it is safe to send the browser back to. */
+    badLinkTitle: '沒辦法連接',
+    badLink: '這個連接網址不完整或認不得。請回到那個工具，重新按一次「連接」。',
     why: {
       waiting: '使用者還沒決定。5 秒後再問一次',
       slow_down: '問得太快。間隔再多 5 秒',
