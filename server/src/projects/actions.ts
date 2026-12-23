@@ -40,6 +40,22 @@ export const listProjects = defineAction({
   run: (ctx) => ({ projects: ctx.services.projects.list(ctx.session) }),
 })
 
+/**
+ * Asked every two seconds by every open page. `list` changes when `projects.list` would answer differently.
+ * A tree read at a `basis` below its number here is out of date.
+ */
+export const projectVersions = defineAction({
+  name: 'projects.versions',
+  summary: text.actions.projectVersions,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: false,
+  input: z.object({ trees: z.array(ProjectIdSchema) }),
+  example: { trees: ['prj_01JEXAMPLE0000000000000000'] },
+  run: (ctx, input) => ctx.services.projects.versions(ctx.session, input.trees),
+})
+
 export const getProject = defineAction({
   name: 'projects.get',
   summary: text.actions.getProject,

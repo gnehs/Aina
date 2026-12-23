@@ -112,6 +112,7 @@ export const text = {
   actions: {
     createProject: '建立一個新專案。人建立的直接是使用中；有建立權限的 AI 夥伴建立的是草稿，擁有者是 AI 夥伴的主人。',
     listProjects: '列出你看得到的專案。role 是 view 的只能讀。',
+    projectVersions: '專案列表和樹的版本，畫面用它得知別人改了什麼',
     getProject: '取得一個專案的資訊和整棵樹。回傳的 basis 是之後寫入要帶的版本。',
     retireProject: '封存一個專案：停止運作，內容變成唯讀，仍然可以搜尋和檢視。封存前自動建立還原點。',
     activateProject: '把草稿留下成正式專案，或取消封存。',

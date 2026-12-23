@@ -369,6 +369,7 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 - **新節點的初始內容**：`registerNodeInit(kind, (tx, nodeId) => …)`，在 `registry.ts` 註冊，`tree.create_node` 在同一個交易裡呼叫。
 - **紀錄要寫給人看的說明**：`tx.detail({ change: '<種類>', … })`，`history.list_changes` 回傳在 `detail`。種類先加進 `core/change.ts` 的 `ChangeDetail`，並在 `detailAudience` 寫誰讀得到：只談這個節點內容的（試算表的 `sheet`：改了哪些格、插入或刪除哪些列欄）給 `everyone`，看得到這筆修改的 Agent 就讀得到；會帶出別的節點或成員的給 `people`。只有「開發」以上才該知道的給 `developers`（Agent 也算）或 `developing_people`（不含 Agent，例如誰暫停了它、它連得到哪些網站）。
 - **編輯器問「變了沒」**：`view.changedAt(nodeId)` 回這個節點最後被改的版本（含倒回）。
+- **樹變了沒**：`view.treeChangedAt()` 回樹最後被改的版本，只給看得到全部節點的人；其他讀者拿到的是 `basis()`。網頁每 2 秒用 `projects.versions` 問一次。
 
 ## 瀏覽器
 

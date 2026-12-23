@@ -1146,7 +1146,7 @@ async function conflictFlow(browser: Browser, dataDir: string, step: Step, conso
   const a = await newContext(browser, run)
   const b = await newContext(browser, run)
   try {
-    await step('兩個瀏覽器：一邊改名後，另一邊用舊版本改會看到衝突說明', async () => {
+    await step('兩個瀏覽器：一邊正在打名字時另一邊先改名，送出會看到衝突說明', async () => {
       for (const s of [a, b]) {
         await s.page.goto(loginLink(dataDir))
         await openLoginLink(s.page)
@@ -1157,12 +1157,14 @@ async function conflictFlow(browser: Browser, dataDir: string, step: Step, conso
         await s.page.getByRole('treeitem', { name: '搬家D亮', exact: true }).first().click()
         await row(s.page, '待辦D亮')
       }
-      await renameInTree(a.page, '待辦D亮', 'A 改的名字')
-      await settle(a.page)
       const r = await row(b.page, '待辦D亮')
       await r.focus()
       await b.page.keyboard.press('F2')
       const input = b.page.getByRole('navigation', { name: '側邊欄' }).getByRole('textbox', { name: '名稱' })
+      await input.waitFor()
+      // The tree follows others by itself, except under a name being typed.
+      await renameInTree(a.page, '待辦D亮', 'A 改的名字')
+      await settle(a.page)
       await input.fill('B 改的名字')
       await input.press('Enter')
       await b.page.getByText('別人剛改過').waitFor()
