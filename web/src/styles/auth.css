@@ -113,20 +113,7 @@
   }
 }
 
-.notice-box {
-  padding: 8px 12px;
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-side);
-  color: var(--aina-ink-muted);
-  font-size: 13px;
-
-  &.warn {
-    background: color-mix(in oklab, var(--aina-warning) 12%, var(--aina-paper));
-    color: color-mix(in oklab, var(--aina-warning) 80%, var(--aina-ink));
-  }
-}
-
-/* The sections of the settings dialog (styles/settings.css) */
+/* Rows and forms from before @aina/ui. The automation screens and the details of the terminal and apps have them still. */
 
 .account-section {
   display: grid;
@@ -144,21 +131,10 @@
   }
 }
 
-.account-form {
-  display: grid;
-  gap: 14px;
-  max-width: 420px;
-}
-
 .form-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.aina-hint {
-  font-size: 12px;
-  color: var(--aina-ink-muted);
 }
 
 .item-list {
@@ -202,17 +178,6 @@
   overflow-wrap: anywhere;
 }
 
-.item > .rename {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 8px;
-
-  > .aina-input {
-    flex: 1 1 12rem;
-  }
-}
-
 .item-actions {
   display: flex;
   flex-wrap: wrap;
@@ -246,22 +211,6 @@
   &.danger {
     background: var(--aina-danger-soft);
     color: var(--aina-danger);
-  }
-}
-
-.link-row {
-  display: flex;
-  gap: 6px;
-
-  & .aina-input {
-    flex: 1;
-    min-width: 0;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 13px;
-  }
-
-  & .aina-button {
-    flex: none;
   }
 }
 

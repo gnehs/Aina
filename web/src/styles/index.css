@@ -1597,55 +1597,6 @@ textarea:where(:not([class*="aina-"])) {
   margin: 8px 14px 4px;
 }
 
-/* Devices */
-
-.device-list {
-  display: grid;
-  margin: 0 0 8px;
-  padding: 0;
-  list-style: none;
-}
-
-.device {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: 2px 12px;
-  padding: 10px 0;
-
-  & + & {
-    border-top: 1px solid var(--aina-line);
-  }
-}
-
-.device-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-weight: 500;
-}
-
-.device-current {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--aina-accent-soft);
-  color: color-mix(in oklab, var(--aina-accent) 80%, var(--aina-ink));
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.device .aina-button {
-  grid-area: 1 / 2 / span 2;
-}
-
-.device-meta {
-  grid-column: 1;
-  font-size: 13px;
-  color: var(--aina-ink-muted);
-  overflow-wrap: anywhere;
-}
-
 /* Text that could not be saved, above whatever page is open (Stranded.tsx). */
 .stranded {
   width: min(100% - 40px, 720px);

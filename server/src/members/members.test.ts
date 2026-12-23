@@ -126,7 +126,7 @@ test('looking up usernames by adding members is slowed after ten misses, and the
   const { w, ann, ming, project } = await sharedWorld()
   for (let i = 0; i < 10; i++) {
     const miss = await w.http(ann.session, 'members.add', { projectId: project, username: `nobody${i}`, role: 'view' })
-    expect(JSON.parse(miss.body).error.message).toContain('找不到')
+    expect(JSON.parse(miss.body).error.message).toContain('沒有這個帳號')
   }
   const held = await w.http(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'view' })
   expect(held.status).toBe(409)

@@ -10,6 +10,7 @@ import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { ResetNotice } from './account/ResetNotice'
+import { WayIn } from './account/WayIn'
 import { CommandPalette } from './CommandPalette'
 import { useIsWide } from './hooks'
 import { IconPicker } from './IconPicker'
@@ -120,6 +121,7 @@ export default function Shell() {
       <Panel of={newProjectDialog} name="newProject" />
       <OnOpen of={settingsDialog} open={useSettingsSection() !== null} props={{}} onClose={closeSettings} />
       <ResetNotice />
+      <WayIn />
     </div>
   )
 }

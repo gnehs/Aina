@@ -56,7 +56,9 @@ export function welcomeDoc({ site, isAdmin, browser, terminal, here, trip }: Wel
       ? `- ${link('邀請家人朋友', '/admin')}：建立邀請連結，再到專案的「成員與分享」加他們。`
       : '- 邀請家人朋友：到專案的「成員與分享」加人。沒有帳號的人，請管理員邀請。',
   ]
-  return `帶你的 AI 夥伴上線，讓它做第一件看得到的事。大約五分鐘。
+  /** Whoever was invited is here for a project of someone else's, which may not be shared with them yet. */
+  const waiting = '等邀你的人把你加進專案，它會出現在左邊的「與我共用」。等的時候可以先做下面的事。\n\n'
+  return `${isAdmin ? '' : waiting}帶你的 AI 夥伴上線，讓它做第一件看得到的事。大約五分鐘。
 
 還沒有 AI 夥伴，或想自己先看看？直接跳到最後一段，之後隨時回來。
 

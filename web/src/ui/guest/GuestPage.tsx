@@ -1,7 +1,6 @@
-import { Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton } from '@aina/ui'
 import '../../styles/guest.css'
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
-import { ChevronRight, Folder, Menu as MenuIcon, X } from 'lucide-react'
 import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useState } from 'react'
 import { ancestorsOf, childrenOf, isNodeKind, type NodeId, type Project, type TreeNode } from '../../domain'
 import { type FilesRoute, filesRoute, hrefOf, navigate, type Route, useRoute } from '../../state/router'
@@ -123,7 +122,7 @@ function Reader({ link }: { link: Extract<LinkState, { status: 'open' }> }) {
               aria-expanded={drawer}
               onClick={() => setDrawer(true)}
             >
-              <MenuIcon size={19} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="hamburger-menu" />
             </IconButton>
           ) : null}
           <nav className="breadcrumb guest-crumbs" aria-label={text.main.breadcrumb}>
@@ -143,14 +142,14 @@ function Reader({ link }: { link: Extract<LinkState, { status: 'open' }> }) {
       </div>
     </main>
   )
-  if (!roams) return <div className="shell">{page}</div>
+  if (!roams) return <div className="shell guest">{page}</div>
   return wide ? (
-    <div className="shell guest-split">
+    <div className="shell guest guest-split">
       {pages()}
       {page}
     </div>
   ) : (
-    <div className="shell">
+    <div className="shell guest">
       {page}
       <Drawer open={drawer} onOpenChange={setDrawer} side="left">
         <DrawerBackdrop className="drawer-backdrop" />
@@ -244,7 +243,7 @@ function Pages({
                     setFolded(next)
                   }}
                 >
-                  <ChevronRight size={14} strokeWidth={2} aria-hidden="true" />
+                  <AinaIcon name="alt-arrow-right" />
                 </button>
               ) : (
                 <span className="tree-chevron" aria-hidden="true" data-leaf="" />
@@ -269,7 +268,7 @@ function Pages({
   )
   const onFiles = route.name === 'files'
   return (
-    <nav className="sidebar" aria-label={t.pages}>
+    <nav className="sidebar guest-nav" aria-label={t.pages}>
       {root && !onGo ? null : (
         <div className="guest-head">
           {root ? null : (
@@ -280,7 +279,7 @@ function Pages({
           )}
           {onGo ? (
             <IconButton className="guest-close" label={t.closePages} onClick={onGo}>
-              <X size={18} strokeWidth={1.75} aria-hidden="true" />
+              <AinaIcon name="close" />
             </IconButton>
           ) : null}
         </div>
@@ -291,7 +290,7 @@ function Pages({
             <span className="tree-chevron" aria-hidden="true" data-leaf="" />
             <To route={filesRoute(project.id)} current={onFiles} className="guest-link" onGo={onGo}>
               <span className="tree-icon">
-                <Folder size={16} strokeWidth={1.75} aria-hidden="true" />
+                <AinaIcon name="folder" />
               </span>
               <span className="tree-label">{text.files.title}</span>
             </To>
