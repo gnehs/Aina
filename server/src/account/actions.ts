@@ -1,6 +1,7 @@
 import { defineAction } from '../actions/define'
 import { avatarPolicy } from '../core/avatar'
-import { idPrefix, type PersonaId } from '../core/ids'
+import type { PersonaId } from '../core/ids'
+import { Picture } from '../core/picture'
 import {
   AgentNameSchema,
   DisplayNameSchema,
@@ -129,6 +130,13 @@ export const introduce = defineAction({
   run: (ctx, input) => ctx.services.personas.introduce(ctx.session, input.name),
 })
 
+/** Parts of the picture's width and height, and how far in. Left out: the middle, the whole square. */
+const focus = z.strictObject({
+  x: z.number().min(0).max(1).optional(),
+  y: z.number().min(0).max(1).optional(),
+  zoom: z.number().min(1).max(avatarPolicy.maxZoom).optional(),
+})
+
 /** An agent's own picture, or with `as` a persona's. The one thing about itself it decides (decision 42). */
 export const setAgentAvatar = defineAction({
   name: 'account.set_agent_avatar',
@@ -137,20 +145,38 @@ export const setAgentAvatar = defineAction({
   scope: 'account',
   mutates: true,
   availableTo: (actor) => actor.kind === 'agent',
-  input: z.object({ image: z.object({ projectId: ProjectIdSchema, fileId: FileIdSchema }).nullable() }),
-  example: {
-    image: {
-      projectId: `${idPrefix.project}01JEXAMPLE0000000000000000`,
-      fileId: `${idPrefix.file}01JEXAMPLE0000000000000000`,
-    },
-  },
+  input: z.object({
+    image: z.union([z.object({ projectId: ProjectIdSchema, fileId: FileIdSchema }), z.literal('upload'), z.null()]),
+    focus: focus.optional(),
+  }),
+  example: { image: 'upload', focus: { x: 0.5, y: 0.3, zoom: 1.5 } },
   async run(ctx, input) {
     const { actor } = ctx.meta
     const persona = actor.kind === 'agent' && actor.persona ? (actor.persona.id as PersonaId) : null
-    if (input.image === null) ctx.services.avatars.remove(ctx.session, persona)
-    else await ctx.services.avatars.setFromFile(ctx.session, input.image, persona)
-    return {}
+    if (input.image === null) {
+      ctx.services.avatars.remove(ctx.session, persona)
+      return {}
+    }
+    if (input.image === 'upload') {
+      const link = ctx.services.avatars.uploadLink(ctx.session, persona, input.focus)
+      return { ...link, note: text.avatars.uploadNote }
+    }
+    const webp = await ctx.services.avatars.setFromFile(ctx.session, input.image, persona, input.focus)
+    return { picture: new Picture('image/webp', webp) }
   },
+})
+
+/** Who this connection is and who is registered behind it: never another's. */
+export const whoami = defineAction({
+  name: 'account.whoami',
+  summary: text.personas.actions.whoami,
+  mcp: { tool: 'whoami' },
+  scope: 'account',
+  mutates: false,
+  availableTo: (actor) => actor.kind === 'agent',
+  input: z.object({ name: AgentNameSchema.optional(), connection: z.literal(true).optional() }),
+  example: {},
+  run: (ctx, input) => ctx.services.personas.whoami(ctx.session, input),
 })
 
 export const security = defineAction({

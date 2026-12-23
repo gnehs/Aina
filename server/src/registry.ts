@@ -19,6 +19,7 @@ import {
   start,
   unlinkSso,
   updateProfile,
+  whoami,
 } from './account/actions'
 import type { ActionDef, VisitorRead } from './actions/define'
 import { registerFileRefs } from './actions/file-refs'
@@ -277,6 +278,7 @@ export const actions: readonly ActionDef[] = [
   setAvatar,
   setAgentAvatar,
   introduce,
+  whoami,
   security,
   setPassword,
   removePassword,
@@ -587,6 +589,7 @@ export const contracted = {
   'account.update_profile': updateProfile,
   'account.set_avatar': setAvatar,
   'account.set_agent_avatar': setAgentAvatar,
+  'account.whoami': whoami,
   'account.introduce': introduce,
   'account.security': security,
   'account.set_password': setPassword,

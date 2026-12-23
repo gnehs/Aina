@@ -5,6 +5,7 @@
  */
 import type { Session } from '../core/actor'
 import { fail, type Issue } from '../core/errors'
+import { Picture } from '../core/picture'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
 import type { AinaDb } from '../store/aina-db'
@@ -45,6 +46,33 @@ export function namedPersona(
 
 export function createPersonas({ aina, now }: { aina: AinaDb; now: () => Date }) {
   return {
+    /**
+     * This connection and the personas behind it. A name, one of theirs or the connection's own, also gets
+     * the picture that stands beside it. `connection` asks for the connection's own, which a persona with
+     * the same name would otherwise stand in front of.
+     */
+    whoami({ actor }: Session, { name, connection }: { name?: string | undefined; connection?: true | undefined }) {
+      if (actor.kind !== 'agent') return fail.notFound()
+      const own = aina.agent(actor.agentId) ?? fail.notFound()
+      const personas = aina.personas.of(actor.agentId)
+      const answer = {
+        connection: { id: actor.agentId, name: own.name, avatar: aina.avatars.of({ agent: actor.agentId }) !== null },
+        personas: personas.map((p) => ({
+          id: p.id,
+          name: p.name,
+          avatar: aina.avatars.of({ persona: p.id }) !== null,
+        })),
+      }
+      if (name === undefined && !connection) return answer
+      const persona = connection ? undefined : personas.find((p) => p.name === name)
+      if (!connection && !persona && name !== own.name) {
+        const names = personas.map((p) => p.name)
+        return fail.invalid([{ path: 'name', message: text.personas.unknown(name ?? '', names) }])
+      }
+      const webp = aina.avatars.of(persona ? { persona: persona.id } : { agent: actor.agentId })
+      return webp ? { ...answer, picture: new Picture('image/webp', webp) } : answer
+    },
+
     /** The same name again is the same persona: a bot may say it in every conversation. */
     introduce({ actor }: Session, name: string) {
       if (actor.kind !== 'agent') return fail.notFound()

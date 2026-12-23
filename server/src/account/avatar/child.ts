@@ -1,12 +1,12 @@
 /** The child process that opens the pictures people and agents send as avatars (remake.ts). */
-import { avatarPolicy, onGround } from '../../core/avatar'
+import { avatarPolicy, type Focus, onGround } from '../../core/avatar'
 import { imageSizeOf } from '../../core/image-size'
 import { readGiven } from '../../isolate/files'
 import { serve } from '../../isolate/serve'
 import { readPng, writePng } from './png'
-import { middle } from './shrink'
+import { cut } from './shrink'
 
-export type Source = { readonly path: string } | { readonly base64: string }
+export type Source = ({ readonly path: string } | { readonly base64: string }) & { readonly focus?: Focus | undefined }
 /** format: another kind than PNG, JPEG and WebP. size: a side is too long. broken: it does not open. blank: nothing to see. */
 export type Refusal = 'format' | 'size' | 'broken' | 'blank'
 export type Remade = { readonly ok: true; readonly webp: string } | { readonly ok: false; readonly why: Refusal }
@@ -28,7 +28,7 @@ async function remake(source: Source): Promise<Remade> {
   } catch {
     return { ok: false, why: 'broken' }
   }
-  const avatar = onGround(middle(readPng(plain), side))
+  const avatar = onGround(cut(readPng(plain), side, source.focus))
   if (!avatar) return { ok: false, why: 'blank' }
   const webp = await new Bun.Image(writePng(avatar.side, avatar.rgba)).resize(side, side).webp({ quality: 88 }).bytes()
   return { ok: true, webp: Buffer.from(webp).toString('base64') }

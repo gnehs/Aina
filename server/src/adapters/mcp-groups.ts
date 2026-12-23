@@ -34,6 +34,7 @@ export const toolGroups: Readonly<Record<string, readonly string[]>> = {
     'undo',
     'read_skill',
     'introduce',
+    'whoami',
   ],
   docs: ['read_doc', 'edit_doc', 'insert_doc', 'replace_doc_block', 'delete_doc_blocks', ...library, ...exporting],
   data: [
@@ -96,7 +97,6 @@ export const toolGroups: Readonly<Record<string, readonly string[]>> = {
     'list_restore_points',
     'tree_at_restore_point',
     'set_avatar',
-    'create_upload_url',
   ],
 }
 

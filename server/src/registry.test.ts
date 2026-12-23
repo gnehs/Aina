@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ActionDef } from './actions/define'
+import { mutates } from './actions/define'
 import { visibleTo, wireSchema } from './actions/invoke'
 import { statusOf } from './adapters/render'
 import type { Outcome } from './core/errors'
@@ -91,6 +92,33 @@ test("an agent's MCP tool list holds only tools its role ceiling can ever use", 
       await w.invoke(agent, a.name, { ...liveInput(a, w.unknownProjectId()), reason: '契約測試' }),
     )
   }
+  w.close()
+})
+
+test('every write an agent can make over MCP says which persona it counted for', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const project = await w.createProject(ann)
+  const { id } = w.agent(ann, 'Rakazo')
+  w.aina.aina.updateAgent(id, { name: 'Rakazo', canCreateProjects: true, canBrowse: true })
+  const session = w.agentSession({ id, owner: ann.id })
+  const persona = await w.ok<{ id: string }>(session, 'account.introduce', { name: '記帳絲揪', reason: '登記' })
+  const writing = actions.filter((a) => a.mcp && mutates(a) && visibleTo(a, session, w.aina.aina))
+  expect(writing.length).toBeGreaterThan(20)
+  const mcp = await w.mcp(session)
+  const signed: unknown[] = []
+  for (const def of writing) {
+    // introduce takes no `as`: it is the connection that registers a name.
+    const own = def.name === 'account.introduce'
+    const sent = { ...liveInput(def, project), reason: '契約測試', ...(!own && { as: '記帳絲揪' }) }
+    const { as } = JSON.parse((await mcp.call(def.mcp?.tool ?? '', sent)).text) as Outcome<unknown>
+    signed.push([def.name, as])
+  }
+  const persons = { id: persona.id, name: '記帳絲揪' }
+  expect(signed).toEqual(
+    writing.map((def) => [def.name, def.name === 'account.introduce' ? { id, name: 'Rakazo' } : persons]),
+  )
+  await mcp.close()
   w.close()
 })
 

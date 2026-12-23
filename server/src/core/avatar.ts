@@ -36,7 +36,51 @@ export const avatarPolicy = {
   maxCroppedBytes: 512 * 1024,
   /** Far more than 256 by 256 takes. */
   maxStoredBytes: 256 * 1024,
+  /** How far a picture can be zoomed into. */
+  maxZoom: 5,
+  /** How long a one-time upload address waits to be used. */
+  linkMs: 15 * 60_000,
+  /** How long a picture sent to such an address may take to arrive. */
+  receiveMs: 60_000,
 } as const
+
+export type Size = { readonly width: number; readonly height: number }
+/** The square that is kept: its middle in the picture's own pixels, and how far in. */
+export type Crop = {
+  readonly x: number
+  readonly y: number
+  /** 1: as much of the picture as a square can hold. */
+  readonly zoom: number
+}
+/** The same, as parts of the picture's width and height. What is left out is the middle, not zoomed. */
+export type Focus = {
+  readonly x?: number | undefined
+  readonly y?: number | undefined
+  readonly zoom?: number | undefined
+}
+
+/** How wide and high the square is. */
+export const sideOf = ({ width, height }: Size, { zoom }: Crop) => Math.min(width, height) / zoom
+
+const within = (n: number, least: number, most: number) => Math.min(most, Math.max(least, n))
+
+/** The nearest one that lies inside the picture: past an edge it rests against it, so nothing is left blank. */
+export function fitted(size: Size, crop: Crop): Crop {
+  const zoom = within(crop.zoom, 1, avatarPolicy.maxZoom)
+  const half = sideOf(size, { ...crop, zoom }) / 2
+  return { x: within(crop.x, half, size.width - half), y: within(crop.y, half, size.height - half), zoom }
+}
+
+/** The square a focus asks for, in whole pixels. */
+export function squareOf(size: Size, { x = 0.5, y = 0.5, zoom = 1 }: Focus = {}) {
+  const crop = fitted(size, { x: x * size.width, y: y * size.height, zoom })
+  const side = Math.max(1, Math.round(sideOf(size, crop)))
+  return {
+    side,
+    left: within(Math.floor(crop.x - side / 2), 0, size.width - side),
+    top: within(Math.floor(crop.y - side / 2), 0, size.height - side),
+  }
+}
 
 /** Where a picture with see-through parts lies: `margin` of the whole is left on each side of it. */
 const margin = 0.14

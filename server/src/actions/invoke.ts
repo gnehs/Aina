@@ -1,7 +1,7 @@
 import { commit, type WriteMeta, type WriteTx } from '../changes/committer'
 import { atLeast, ceilingOf } from '../core/access'
 import { assertSession, principalOf, type Session } from '../core/actor'
-import { Abort, internalError, invalid, notFound, type Outcome } from '../core/errors'
+import { Abort, type ActingAs, internalError, invalid, notFound, type Outcome } from '../core/errors'
 import type { ProjectId } from '../core/ids'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
 import { text } from '../core/text'
@@ -122,7 +122,14 @@ export function createInvoke(deps: {
     const mustName = !followUp && !session.app && !(def.scope === 'account' && def.namesCaller)
     const named = mutates(def) ? namedPersona(deps.aina, session, wire.as, mustName) : null
     if (named && 'issue' in named) return { error: invalid([named.issue], def.example) }
-    return { input, meta: writeMetaFor(deps.aina, session, def.name, wire, named?.persona) }
+    const meta = writeMetaFor(deps.aina, session, def.name, wire, named?.persona)
+    // An app's page speaks for no persona, and is told nothing about the agent trying it out.
+    const { actor } = meta
+    const as: ActingAs | undefined =
+      mutates(def) && actor.kind === 'agent' && !session.app
+        ? { id: actor.persona?.id ?? actor.agentId, name: actor.persona?.name ?? actor.name }
+        : undefined
+    return { input, meta, as }
   }
 
   /** What was open to others and is deleted now is closed for good, all of it from one look at the tree. */
@@ -142,7 +149,14 @@ export function createInvoke(deps: {
     return target.success && deps.aina.wasDeleted(target.data.projectId)
   }
 
-  return async (def, session, raw, from = null, followUp = false) => {
+  async function answer(
+    def: ActionDef,
+    session: Session,
+    raw: unknown,
+    from: RequestFrom | null,
+    followUp: boolean,
+    signed: (as: ActingAs | undefined) => void,
+  ): Promise<Outcome<unknown>> {
     /**
      * Asked once more when a call that waited for something has its answer, or an error to tell about: what
      * was taken from the caller meanwhile is not told to them any more. Set once the project was opened. Not
@@ -152,9 +166,14 @@ export function createInvoke(deps: {
     try {
       assertSession(session)
       if (!visibleTo(def, session, deps.aina)) return { ok: false, error: notFound }
+      const check = () => {
+        const v = validate(def, session, raw, followUp)
+        if (!v.error) signed(v.as)
+        return v
+      }
 
       if (def.scope === 'account') {
-        const v = validate(def, session, raw, followUp)
+        const v = check()
         if (v.error) return { ok: false, error: v.error }
         return {
           ok: true,
@@ -165,7 +184,7 @@ export function createInvoke(deps: {
       // A projectId that is not even well formed names no project; validation explains it.
       const target = projectKeys.safeParse(raw)
       if (!target.success) {
-        const v = validate(def, session, raw, followUp)
+        const v = check()
         return { ok: false, error: v.error ?? invalid([{ path: 'projectId', message: text.issues.required }]) }
       }
       const { projectId } = target.data
@@ -173,13 +192,18 @@ export function createInvoke(deps: {
         return { ok: false, error: { code: 'not_allowed', message: text.apps.rules.previewReadOnly } }
       }
       if (!mutates(def) || session.actor.kind !== 'human') {
-        still = () => deps.gate.open(session, projectId, { mode: 'read', role: def.role })
+        still = () => {
+          const now = deps.gate.open(session, projectId, { mode: 'read', role: def.role })
+          // Told like a new call, which is refused before anything says whom it is from.
+          if (!now.ok) signed(undefined)
+          return now
+        }
       }
       switch (def.effect) {
         case 'read': {
           const h = deps.gate.open(session, projectId, { mode: 'read', role: def.role })
           if (!h.ok) return h
-          const v = validate(def, session, raw, followUp)
+          const v = check()
           if (v.error) return { ok: false, error: v.error }
           const scoped = { ...v.input, projectId }
           const { project, role } = h.value
@@ -191,7 +215,7 @@ export function createInvoke(deps: {
           const need = { mode: 'write', role: def.role } as const
           const early = deps.gate.open(session, projectId, need)
           if (!early.ok) return early
-          const v = validate(def, session, raw, followUp)
+          const v = check()
           if (v.error) return { ok: false, error: v.error }
           const { basis } = writeKeys.parse(v.input)
           const args = { ...v.input, projectId, basis }
@@ -235,7 +259,7 @@ export function createInvoke(deps: {
         case 'platform': {
           const h = deps.gate.open(session, projectId, { mode: def.mode, role: def.role })
           if (!h.ok) return h
-          const v = validate(def, session, raw, followUp)
+          const v = check()
           if (v.error) return { ok: false, error: v.error }
           const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project, from }
           const value = await def.run(ctx, { ...v.input, projectId })
@@ -245,13 +269,25 @@ export function createInvoke(deps: {
         }
       }
     } catch (e) {
-      if (def.scope === 'project' && deletedMeanwhile(raw)) return { ok: false, error: notFound }
+      if (def.scope === 'project' && deletedMeanwhile(raw)) {
+        signed(undefined)
+        return { ok: false, error: notFound }
+      }
       const now = still()
       if (!now.ok) return now
       if (e instanceof Abort) return { ok: false, error: e.error }
       log(`invoke ${def.name}: unexpected error`, e)
       return { ok: false, error: internalError }
     }
+  }
+
+  /** Whom the write counted for is said here, the one place every surface goes through. */
+  return async (def, session, raw, from = null, followUp = false) => {
+    let as: ActingAs | undefined
+    const outcome = await answer(def, session, raw, from, followUp, (signed) => {
+      as = signed
+    })
+    return as ? { ...outcome, as } : outcome
   }
 }
 
