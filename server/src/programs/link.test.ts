@@ -84,6 +84,94 @@ describe('a message over the limit', () => {
   })
 })
 
+describe('told to rest', () => {
+  type Asking = { hello: { in: { readonly text: string }; out: { readonly text: string } }; who: Requests['slow'] }
+  /** What it was told first on each connection, and what it answers `who` with. */
+  async function told(delay = 0) {
+    const socket = socketPath()
+    const greeted: string[] = []
+    const server = await serveProgram<Asking, Events>({
+      socket,
+      handlers: {
+        hello: async ({ text }) => {
+          await Bun.sleep(delay)
+          greeted.push(text)
+          return { text }
+        },
+        who: () => ({ text: greeted.at(-1) ?? '' }),
+      },
+      onGone: async () => undefined,
+      log: () => undefined,
+    })
+    stops.push(() => server.close())
+    const now = { says: 'first', closed: 0 }
+    const greeting = () => [{ name: 'hello' as const, input: { text: now.says } }]
+    const link = createLink<Asking, Events>(
+      { socket, ownSocket: '', entry: 'test', env: {}, greeting },
+      () => undefined,
+      () => now.closed++,
+    )
+    stops.push(() => link.stop())
+    return { link, greeted, now }
+  }
+
+  test('and woken at once, the first thing asked is answered, each time', async () => {
+    const { link, now } = await told()
+    await link.ask('who', {})
+    for (let i = 1; i <= 30; i++) {
+      now.says = `after ${i}`
+      link.rest()
+      expect(link.connected).toBe(false)
+      link.wake()
+      expect((await link.ask('who', {})).value).toEqual({ text: `after ${i}` })
+      expect(now.closed).toBe(i)
+    }
+  })
+
+  test('while it is still being reached, that connection is not used, and the next one is told what holds then', async () => {
+    const { link, now } = await told(100)
+    const early = failure(link.ask('who', {}))
+    await Bun.sleep(30)
+    link.rest()
+    expect(await early).toBe('crashed')
+    expect([link.connected, await failure(link.ask('who', {}))]).toEqual([false, 'crashed'])
+    now.says = 'second'
+    link.wake()
+    expect((await link.ask('who', {})).value).toEqual({ text: 'second' })
+  })
+
+  test('a program of aina’s own ends, and the next one is there for the first thing asked', async () => {
+    const ownSocket = socketPath()
+    const entry = join(ownSocket, '..', 'program.ts')
+    await Bun.write(
+      entry,
+      `import { serveProgram, untilStopped } from '${join(import.meta.dir, 'serve.ts')}'
+      const socket = ${JSON.stringify(ownSocket)}
+      const server = await serveProgram({
+        socket,
+        handlers: { who: () => ({ text: String(process.pid) }) },
+        onGone: () => Bun.sleep(150),
+        log: () => undefined,
+      })
+      untilStopped({
+        stop: async () => server.close(),
+        kill: () => undefined,
+        whenDisconnected: server.whenDisconnected,
+      })`,
+    )
+    const env = { PATH: process.env.PATH ?? '' }
+    const link = createLink<Pick<Asking, 'who'>, Events>({ socket: null, ownSocket, entry, env }, () => undefined)
+    stops.push(() => link.stop())
+    const seen = new Set<string>()
+    for (let i = 0; i < 3; i++) {
+      seen.add((await link.ask('who', {})).value.text)
+      link.rest()
+      link.wake()
+    }
+    expect(seen.size).toBe(3)
+  }, 30_000)
+})
+
 describe('what cannot be understood', () => {
   const frame = (header: string) => {
     const lengths = Buffer.alloc(8)
