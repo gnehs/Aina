@@ -888,6 +888,11 @@ export const text = {
       notAPictureToPerson: () => '有圖片不在這個專案的檔案庫，或不是能顯示的圖片格式。把那張圖片拿掉，再重新上傳',
       lang: '程式碼的語言只能用英文字母、數字和 + # . _ -，最多 32 個字元',
       columnWidth: '表格不能設欄寬，Markdown 表達不了',
+      startTooBig: '清單的編號最多到 1000000',
+      wouldDrop: (near: string) =>
+        `這段 Markdown 有些內容文件存不下，寫進去會不見，例如沒有文字的連結。請換一種寫法。大約在這一行：${near}`,
+      rowTooWide: (near: string) => `表格這一列的格子比標題列多，多的會不見。請補上標題列的格子，或刪掉多的：${near}`,
+      codeInLink: (near: string) => `連結文字不能是行內程式碼。請拿掉反引號，或把網址寫在旁邊：${near}`,
       childrenOnlyInLists: '只有清單項目底下可以有子區塊（縮排）',
       tooDeep: '清單最多巢狀 6 層',
       duplicateId: '同一個區塊裡的子區塊編號重複了',

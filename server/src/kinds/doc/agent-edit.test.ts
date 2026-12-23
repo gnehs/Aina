@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { dataPaths } from '../../store/paths'
+import { openDb } from '../../store/sqlite'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 import type { DocBlock } from './blocks'
@@ -53,7 +55,7 @@ async function setup() {
     if (!r.ok) throw new Error(JSON.stringify(r.error))
     return r
   }
-  return { w, read, blocks, fill, call, edit }
+  return { w, target, read, blocks, fill, call, edit }
 }
 
 const untouched = (r: { ok: boolean; value?: unknown; change?: unknown }) => {
@@ -219,6 +221,45 @@ describe('an edit that reaches into the space between blocks', () => {
     expect((await read()).blocks.map((b) => b.id)).toEqual(['a', 'b', 'c'])
     w.close()
   })
+})
+
+test('a doc saved before addresses stood in angle brackets is read and edited the same', async () => {
+  const { w, target, read, blocks, fill, call, edit } = await setup()
+  const link = { type: 'link', href: 'https://a.b/x_y', content: say('https://a.b/x_y') }
+  const doc = [
+    { ...p('a', ''), content: [...say('重點', { bold: true }), ...say(' 看 '), link, ...say('，說明')] } as DocBlock,
+    li('b', '別項'),
+    { ...li('c', ''), content: [link] } as DocBlock,
+  ]
+  await fill(doc)
+  const { markdown } = await read()
+  const db = openDb(dataPaths(w.dir).project(target.projectId).dataDb)
+  db.run("UPDATE _aina_doc_blocks SET md = replace(replace(md, '<https', 'https'), 'x_y>', 'x_y')")
+  expect(db.get<{ n: number }>("SELECT count(*) AS n FROM _aina_doc_blocks WHERE md LIKE '%<%'")).toEqual({ n: 0 })
+  db.close()
+  expect((await read()).markdown).toBe(markdown)
+  untouched(await call('doc.replace_block', { blockId: 'a', markdown: '**重點** 看 <https://a.b/x_y>，說明' }))
+  await edit('說明', '說明文字')
+  await edit('別項', '另一項')
+  const now = await blocks()
+  expect(now[0]).toEqual({
+    ...doc[0],
+    content: [...say('重點', { bold: true }), ...say(' 看 '), link, ...say('，說明文字')],
+  } as DocBlock)
+  expect(now[2]).toEqual(doc[2] as DocBlock)
+})
+
+test('an agent finds the sentence it just wrote, its bare address included', async () => {
+  const { w, blocks, fill, call, edit } = await setup()
+  await fill([p('a', '開頭')])
+  const wrote = ['票價看 https://a.b/票價_2026?a=1&b=2 這一頁', '地圖 https://a.b/map', '**記得** https://a.b/x 先訂']
+  await call('doc.insert_blocks', {
+    afterBlockId: 'a',
+    markdown: `${wrote[0]}\n\n- ${wrote[1]}\n\n| 欄 |\n| --- |\n| ${wrote[2]} |`,
+  })
+  for (const sentence of wrote) await edit(sentence, `${sentence} 改過`)
+  expect(JSON.stringify(await blocks()).match(/改過/g)).toHaveLength(3)
+  w.close()
 })
 
 test('random docs: writing back is no change, and an edit changes only the block it names', async () => {

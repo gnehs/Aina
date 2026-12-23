@@ -275,6 +275,8 @@ test('Markdown, HTML and plain text become docs with nothing in them that could 
   )
   expect(await s.doc(md.nodeId)).toBe('別頁 壞\n\n圖\n\n* [x] 完成\n')
   expect(said(md.lost)).toEqual(['最前面的屬性設定', '不能開的連結，留下文字', '不在檔案裡的圖片'])
+  const dated = await s.run('b.md', '20261224. 聖誕夜\n\n- 甲\n')
+  expect(await s.doc(dated.nodeId)).toBe('20261224\\. 聖誕夜\n\n* 甲\n')
   const html = await s.run(
     'a.html',
     '<title>t</title><style>p{}</style><script>alert(1)</script><h1 onclick="x()">你好</h1><iframe src="https://x.test"></iframe><p><a href="data:text/html,x">連</a><img src=x onerror=alert(1)></p>',

@@ -22,7 +22,11 @@ const markdownCases: Record<string, string> = {
   quote: '> 引言第一行\n',
   quoteMultiPara: '> 第一段\n>\n> 第二段\n',
   link: '看 [Aina](https://example.com/aina) 這裡\n',
-  autolink: '<https://example.com>\n',
+  autolink: '<https://a.b/x>，說明\n',
+  bareAddress: '看 https://a.b/wiki/x_(y)?a=1&b=2 這裡\n',
+  capitalAddress: '看 <HTTPS://A.B/x> 這裡\n',
+  bareAddressAtEnd: '看 https://a.b/x\n',
+  bareAddressBeforeBreak: '看 https://a.b/x  \n第二行\n',
   inlineMarks: '**粗體** *斜體* ~~刪除~~ `code` ***粗斜***\n',
   hardBreak: '第一行\\\n第二行\n',
   hardBreakSpaces: '第一行  \n第二行\n',
@@ -53,7 +57,6 @@ const normalizations: Record<string, string> = {
   quoteMultiPara: '> 第一段\\\n> 第二段\n',
   divider: '上\n\n***\n\n下\n',
   emptyParagraphs: '段一\n\n段二\n',
-  autolink: 'https://example.com\n',
   imageWithTitle: '![東京鐵塔](https://example.com/tower.png)\n',
   table:
     '| 日期         | 地點         |\n| ---------- | ---------- |\n| 1/12       | 京都         |\n| 1/13       | 大阪         |\n',
@@ -183,12 +186,84 @@ describe('list items with non-list children', () => {
   })
 })
 
-describe('what Aina refuses instead of losing (decision 15-1 section 1)', () => {
-  test('underline and colour HTML is refused with a reason, not turned into plain text', () => {
-    const r = parseMarkdown('<u>底線</u> 和 <span style="color:red">紅</span>\n')
-    expect(r.ok).toBe(false)
-    if (!r.ok) expect(r.issues.map((i) => i.message).join('')).toContain('underline')
+describe('nothing is dropped without a word (decision 47)', () => {
+  /** The parser alone drops each of these, or what is between them. */
+  for (const md of [
+    'List<int> 和 <T>\n',
+    '<!-- 備註 -->\n',
+    '<script>alert(1)</script>\n',
+    '<u>底線</u> 和 <span style="color:red">紅</span>\n',
+    '<details>\n\n收起來的字\n\n</details>\n',
+  ]) {
+    test(`HTML stays as the words it is: ${JSON.stringify(md)}`, () => {
+      const { md1, b1 } = roundTrip(md)
+      expect(md1.replace(/\\/g, '').replace(/\n+/g, '\n')).toBe(md.replace(/\n+/g, '\n'))
+      expect(b1.every((b) => b.type === 'paragraph')).toBe(true)
+    })
+  }
+  test('code keeps its angle brackets as they are', () => {
+    const md = '`a<b>` 和\n\n```html\n<div>\n```\n'
+    expect(roundTrip(md).md1).toBe(md)
   })
+  for (const md of ['| a | b |\n| --- | --- |\n| 1 | 2 | 3 |\n', '[](https://a.b)\n', '[]()\n']) {
+    test(`what the parser would leave out is refused: ${JSON.stringify(md)}`, () => {
+      expect(parseMarkdown(md).ok).toBe(false)
+    })
+  }
+  test.each([
+    ['| a | b |\n| --- | --- |\n| 1 | 2 | ✓ |\n', '| 1 | 2 | ✓ |', '格子比標題列多'],
+    ['| a |\n| --- |\n| 1 | — |\n', '| 1 | — |', '格子比標題列多'],
+    ['好\n\n見 [`foo()`](https://a.b/x)\n', '[`foo()`](https://a.b/x)', '連結文字不能是行內程式碼'],
+  ])('a refusal names the place and the reason: %j', (md, near, why) => {
+    const r = parseMarkdown(md)
+    const message = r.ok ? '' : r.issues[0]?.message
+    expect(message).toContain(why)
+    expect(message).toContain(near)
+  })
+  test.each([
+    ['[https://a.b/x](https://a.b/x)\n', 'https://a.b/x\n'],
+    ['看 https://a.b/x\\\n第二行\n', '看 https://a.b/x  \n第二行\n'],
+    ['**看 https://a.b/x** https://a.b/x. 完\n', '**看 <https://a.b/x>** <https://a.b/x>. 完\n'],
+    ['20261224. 聖誕夜\n', '20261224\\. 聖誕夜\n'],
+    ['```ts\nList<int>\n- ```\n```js\n```\n', '````ts\nList<int>\n- ```\n```js\n````\n'],
+    ['\\``<b>`\n', '\\``<b>`\n'],
+  ])('what says everything is taken: %j', (md, written) => {
+    expect(roundTrip(md).md1).toBe(written)
+  })
+  test.each([
+    ['https://a.b/圖/一.png', 'https://a.b/%E5%9C%96/%E4%B8%80.png'],
+    ['https://例え.jp/a.png', 'https://xn--r8jz45g.jp/a.png'],
+    ['https://a.b/a.png#片段', 'https://a.b/a.png#%E7%89%87%E6%AE%B5'],
+    ['https://a.b/x/../a.png', 'https://a.b/a.png'],
+    ['https://a.b:443/a.png', 'https://a.b/a.png'],
+    ['<https://a.b/圖 \\(1\\).png>', 'https://a.b/%E5%9C%96%20(1).png'],
+  ])('another site’s picture is taken however its address is written: %s', (written, url) => {
+    expect(parse(`前\n\n![圖](${written} "題")\n\n後\n`)[1]).toMatchObject({
+      type: 'image',
+      props: { url, name: '圖' },
+    })
+    if (written.startsWith('<')) return
+    const figure = `<figure><img alt="圖" src="${written}"><figcaption>說明</figcaption></figure>\n`
+    expect(parse(figure)[0]).toMatchObject({ type: 'image', props: { url, caption: '說明' } })
+  })
+  test('a picture whose name says its caption again is taken', () => {
+    const twice = '<figure><img alt="字" src="https://a.b/i.png"><figcaption>字</figcaption></figure>\n'
+    expect(parse(twice)[0]).toMatchObject({ type: 'image', props: { caption: '字' } })
+  })
+  test('a picture’s address cut short at a space is still refused', () => {
+    expect(parseMarkdown('![圖](https://a.b/圖 一.png)\n').ok).toBe(false)
+  })
+  test('a caption keeps its braille, which stands in its address encoded', () => {
+    const caption = encodeURIComponent('盲文\u2800\u2801')
+    const md = `![圖](aina://file/fl_01JEXAMPLE0000000000000000/1?caption=${caption})\n\na\\<b https://a.b/x<c\n`
+    expect(parse(md)[0]).toMatchObject({ props: { caption: '盲文\u2800\u2801' } })
+  })
+  test('a table of one row can be read back (it was taken for a header column)', () => {
+    expect(parse('| a | b |\n| --- | --- |\n').map((b) => b.type)).toEqual(['table'])
+  })
+})
+
+describe('what Aina refuses instead of losing (decision 15-1 section 1)', () => {
   test('a javascript: link is refused, where BlockNote would silently keep only its text', () => {
     const r = parseMarkdown('[點我](javascript:alert(1))\n')
     expect(r).toMatchObject({ ok: false, issues: [{ path: '0.content.0.href' }] })
@@ -304,6 +379,22 @@ const kept: Record<string, unknown> = {
     { type: 'link', href: 'https://a.b', content: [{ type: 'text', text: '粗連結', styles: { bold: true } }] },
   ]),
   listItemHardBreak: bullet('第一行\n第二行'),
+  emptyItemOverCode: bullet('外', [
+    { ...bullet('', [{ ...p('x'), type: 'codeBlock', props: { language: 'ts' } }]), content: [] },
+    bullet('後'),
+  ]),
+  addressBeforeWords: p([
+    { type: 'link', href: 'https://a.b/x_y', content: [{ type: 'text', text: 'https://a.b/x_y', styles: {} }] },
+    { type: 'text', text: '，說明', styles: {} },
+  ]),
+  addressIsNoLink: p('https://a.b/x*y*，不是連結'),
+  looksSideBySide: p([
+    { type: 'text', text: '斜', styles: { italic: true } },
+    { type: 'text', text: '粗', styles: { bold: true } },
+    { type: 'text', text: '刪', styles: { strike: true } },
+    { type: 'text', text: '`', styles: {} },
+    { type: 'text', text: '<b>', styles: { code: true } },
+  ]),
   checkInBullet: bullet('外', [{ ...bullet('裡'), type: 'checkListItem', props: { ...p('').props, checked: true } }]),
   emoji: p('旅行 ✈️🏯 開心'),
   embed: {
@@ -346,6 +437,14 @@ describe('block checks', () => {
       expect(md === '' ? [] : stripIds(parse(md))).not.toEqual(stripIds([r.block]))
     })
   }
+  test.each(['bold', 'italic', 'strike'])('a %s run that ends in a backslash and a space keeps its look', (style) => {
+    const run = (text: string, styles = {}) => ({ type: 'text', text, styles })
+    const r = checkBlock(p([run('C:\\ ', { [style]: true }), run('後')]))
+    if (!r.ok) throw new Error(JSON.stringify(r.issues))
+    expect(parse(toMarkdown([r.block]).markdown)[0]).toMatchObject({
+      content: [run('C:\\', { [style]: true }), run(' 後')],
+    })
+  })
   test('a refusal says where and why in words', () => {
     const r = checkBlock(refused.alignCenter)
     expect(r).toMatchObject({ ok: false, issues: [{ path: 'props.textAlignment' }] })
