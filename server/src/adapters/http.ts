@@ -49,7 +49,7 @@ import { contentPolicy, createFileRoutes, fileNotFound, fileResponse, linkGone }
 import { gitLoginRequired } from './git'
 import type { GuestBudget } from './guest-budget'
 import { type LiveHandler, openBrowserLive, openTerminalLive } from './live'
-import { handleMcpRequest, type McpDeps } from './mcp'
+import { handleMcpRequest, type McpDeps, readGroups } from './mcp'
 import {
   connectionErrorPage,
   invitePage,
@@ -165,6 +165,15 @@ const forAgents: ReadonlySet<string> = new Set(['/api/connect', '/api/connect/to
 const connectForm = z.object({ name: AgentNameSchema, system: AgentSystemSchema })
 /** RFC 8628 §3.4. The token endpoint goes by the grant: this one, or an authorization code. */
 const deviceGrant = 'urn:ietf:params:oauth:grant-type:device_code'
+
+/**
+ * The query of an MCP address that picks groups of tools. It is part of which resource that is, and a
+ * client holds the metadata to the exact address it was given (RFC 9728, 3.1 and 3.3).
+ */
+function toolsQuery(request: Request): string {
+  const url = new URL(request.url)
+  return url.searchParams.has('tools') ? url.search : ''
+}
 const filled = z.string().min(1)
 const codeGrant = z.object({ code: filled, client_id: filled, redirect_uri: filled, code_verifier: filled })
 /** What an agent reads when there is no token for it: OAuth's word for why, and what to do about it. */
@@ -588,7 +597,8 @@ export function createHttpApp(deps: {
   /** What a tool that was given only the MCP address reads to get a token (docs/decisions/43). */
   app.get(`${protectedResourcePath}/:of{mcp}?`, (c) => {
     const site = siteOf(c.req.raw)
-    return oauth({ resource: `${site}/mcp`, authorization_servers: [site], bearer_methods_supported: ['header'] })
+    const resource = `${site}/mcp${toolsQuery(c.req.raw)}`
+    return oauth({ resource, authorization_servers: [site], bearer_methods_supported: ['header'] })
   })
   app.get(authorizationServerPath, (c) => {
     const site = siteOf(c.req.raw)
@@ -761,15 +771,18 @@ export function createHttpApp(deps: {
   app.get('/api/terminal/live/:projectId', (c) => live(c, (s, id) => openTerminalLive(deps.terminal, s, id)))
 
   app.all('/mcp', async (c) => {
+    const asked = readGroups(c.req.raw)
+    if ('refused' in asked) return asked.refused
     const who = identify(c, 'mcp')
     if ('error' in who) {
       // RFC 9728 §5.1: where a client starts when it has no token, or one that is no good any more.
-      const where = `${siteOf(c.req.raw)}${protectedResourcePath}/mcp`
+      const where = `${siteOf(c.req.raw)}${protectedResourcePath}/mcp${toolsQuery(c.req.raw)}`
       const invalid = c.req.header('authorization') ? ', error="invalid_token"' : ''
       who.error.headers.set('www-authenticate', `Bearer resource_metadata="${where}"${invalid}`)
       return who.error
     }
-    return (await takeBody(c, bodyLimit.mcp)) ?? handleMcpRequest(deps, who.session, c.req.raw)
+    const refused = await takeBody(c, bodyLimit.mcp)
+    return refused ?? handleMcpRequest(deps, who.session, c.req.raw, asked.selection)
   })
 
   /** git sends the token as the password. Cookies open nothing here, so no page can push for its visitor. */

@@ -150,8 +150,11 @@ export const writeMetaShape = {
   task_id: TaskIdSchema.optional(),
   model: z.string().min(1).max(200).optional(),
   dry_run: z.boolean().optional(),
-  /** Who is writing, where several share one connection (docs/decisions/44). Every write tool lists it. */
-  as: AgentNameSchema.optional().describe(text.personas.asHint),
+  /**
+   * Who is writing, where several share one connection (docs/decisions/44). Every write tool lists it and
+   * none describes it: the instructions and the refusal without it both say what to put.
+   */
+  as: AgentNameSchema.optional(),
 }
 
 /** zod issues → "哪裡錯、怎麼改" (spec §12). */

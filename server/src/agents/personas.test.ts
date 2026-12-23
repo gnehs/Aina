@@ -52,7 +52,10 @@ test('`as` is for agents, for a registered name, and asked for once a connection
   // A connection with no personas is as it was.
   expect(await add(session, '沒有名字')).toMatchObject({ ok: true })
   expect((await changes())[0]?.actor).not.toHaveProperty('persona')
+  // Alone on the connection: told to leave the name out, not to register one.
   expect(await add(session, 'x', { as: '絲揪' })).toMatchObject(asRefused(text.personas.unknown('絲揪', [])))
+  expect(text.personas.unknown('絲揪', [])).toContain('拿掉 as 再送一次')
+  expect(text.personas.unknown('絲揪', ['記帳'])).not.toContain('拿掉 as')
 
   await introduce('絲揪')
   expect(await add(session, 'x')).toMatchObject(asRefused(text.personas.required(['絲揪'])))

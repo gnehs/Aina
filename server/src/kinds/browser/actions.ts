@@ -33,6 +33,7 @@ export const browserOpen = defineAction({
   name: 'browser.open',
   summary: said.open,
   mcp: { tool: 'browser_open' },
+  impact: 'destroys',
   mutates: false,
   input: z.object({
     ...project,
@@ -187,6 +188,7 @@ export const requestHelp = defineAction({
   name: 'browser.request_help',
   summary: said.requestHelp,
   mcp: { tool: 'request_help' },
+  impact: 'adds',
   mutates: false,
   input: z.object({
     ...project,
@@ -204,6 +206,7 @@ export const requestApproval = defineAction({
   name: 'browser.request_approval',
   summary: said.requestApproval,
   mcp: { tool: 'request_approval' },
+  impact: 'adds',
   mutates: false,
   input: z.object({
     ...project,

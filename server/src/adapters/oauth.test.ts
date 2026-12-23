@@ -106,58 +106,62 @@ async function oauthWorld(dir?: string) {
   return { w, ann, web, tool, approve, returned, granted, wait: (ms: number) => (at += ms) }
 }
 
-test('a tool given only the MCP address registers, gets approved and calls a tool, all through the official SDK', async () => {
-  const { w, web, tool, approve } = await oauthWorld()
-  const kept: { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; verifier?: string; to?: URL } = {}
-  const provider: OAuthClientProvider = {
-    redirectUrl: callback,
-    clientMetadata: { client_name: 'Rakazo', redirect_uris: [callback] },
-    state: () => 'state-of-the-tool',
-    clientInformation: () => kept.client,
-    saveClientInformation: (client) => {
-      kept.client = client
-    },
-    tokens: () => kept.tokens,
-    saveTokens: (tokens) => {
-      kept.tokens = tokens
-    },
-    redirectToAuthorization: (url) => {
-      kept.to = url
-    },
-    saveCodeVerifier: (v) => {
-      kept.verifier = v
-    },
-    codeVerifier: () => kept.verifier ?? '',
-  }
-  const transport = () =>
-    new StreamableHTTPClientTransport(new URL(`${site}/mcp`), { authProvider: provider, fetch: tool.fetch })
-  const first = transport()
-  await expect(new Client({ name: 'rakazo', version: '1' }).connect(first)).rejects.toBeInstanceOf(UnauthorizedError)
+// With groups of tools picked in the address, that whole address is the resource the SDK holds Aina to.
+test.each(['/mcp', '/mcp?tools=data,app'])(
+  'a tool given only the MCP address %s registers, gets approved and calls a tool, all through the official SDK',
+  async (address) => {
+    const { w, web, tool, approve } = await oauthWorld()
+    const kept: { client?: OAuthClientInformationMixed; tokens?: OAuthTokens; verifier?: string; to?: URL } = {}
+    const provider: OAuthClientProvider = {
+      redirectUrl: callback,
+      clientMetadata: { client_name: 'Rakazo', redirect_uris: [callback] },
+      state: () => 'state-of-the-tool',
+      clientInformation: () => kept.client,
+      saveClientInformation: (client) => {
+        kept.client = client
+      },
+      tokens: () => kept.tokens,
+      saveTokens: (tokens) => {
+        kept.tokens = tokens
+      },
+      redirectToAuthorization: (url) => {
+        kept.to = url
+      },
+      saveCodeVerifier: (v) => {
+        kept.verifier = v
+      },
+      codeVerifier: () => kept.verifier ?? '',
+    }
+    const transport = () =>
+      new StreamableHTTPClientTransport(new URL(`${site}${address}`), { authProvider: provider, fetch: tool.fetch })
+    const first = transport()
+    await expect(new Client({ name: 'rakazo', version: '1' }).connect(first)).rejects.toBeInstanceOf(UnauthorizedError)
 
-  const opened = await tool.fetch(kept.to ?? '', { headers: { 'sec-fetch-mode': 'navigate' } })
-  expect(opened.status).toBe(302)
-  const code = opened.headers.get('location')?.split('/connect/')[1] ?? ''
-  const seen = await (await web.action('agents.open_connection', { code })).json()
-  expect(seen).toMatchObject({
-    value: {
-      name: 'Rakazo',
-      system: 'Rakazo',
-      returnsTo: { host: 'rakazo.example', path: '/oauth/callback' },
-      stage: 'waiting',
-    },
-  })
-  const back = new URL((await approve(code)).value.returnUrl ?? '')
-  expect(back.origin + back.pathname).toBe(callback)
-  expect(Object.fromEntries(back.searchParams)).toMatchObject({ state: 'state-of-the-tool', iss: site })
+    const opened = await tool.fetch(kept.to ?? '', { headers: { 'sec-fetch-mode': 'navigate' } })
+    expect(opened.status).toBe(302)
+    const code = opened.headers.get('location')?.split('/connect/')[1] ?? ''
+    const seen = await (await web.action('agents.open_connection', { code })).json()
+    expect(seen).toMatchObject({
+      value: {
+        name: 'Rakazo',
+        system: 'Rakazo',
+        returnsTo: { host: 'rakazo.example', path: '/oauth/callback' },
+        stage: 'waiting',
+      },
+    })
+    const back = new URL((await approve(code)).value.returnUrl ?? '')
+    expect(back.origin + back.pathname).toBe(callback)
+    expect(Object.fromEntries(back.searchParams)).toMatchObject({ state: 'state-of-the-tool', iss: site })
 
-  await first.finishAuth(back.searchParams.get('code') ?? '')
-  const client = new Client({ name: 'rakazo', version: '1' })
-  await client.connect(transport())
-  const result = await client.callTool({ name: 'list_projects', arguments: {} })
-  expect(JSON.stringify(result.content)).toContain('旅行安排')
-  await client.close()
-  w.close()
-})
+    await first.finishAuth(back.searchParams.get('code') ?? '')
+    const client = new Client({ name: 'rakazo', version: '1' })
+    await client.connect(transport())
+    const result = await client.callTool({ name: 'list_projects', arguments: {} })
+    expect(JSON.stringify(result.content)).toContain('旅行安排')
+    await client.close()
+    w.close()
+  },
+)
 
 test('the OAuth addresses and parameters /connect.md gives lead from discovery to list_projects', async () => {
   const { w, tool, approve, returned } = await oauthWorld()
@@ -236,6 +240,15 @@ describe('discovery', () => {
       headers: { authorization: 'Bearer aina_nothing' },
     })
     expect([other.status, other.headers.get('www-authenticate')]).toEqual([401, null])
+    w.close()
+  })
+
+  test('an address that picks groups of tools is its own resource, to the letter (RFC 9728, 3.3)', async () => {
+    const { w, tool } = await oauthWorld()
+    const res = await tool.fetch(`${site}/mcp?tools=data,app`, { method: 'POST' })
+    const metadata = `${site}/.well-known/oauth-protected-resource/mcp?tools=data,app`
+    expect([res.status, res.headers.get('www-authenticate')]).toEqual([401, `Bearer resource_metadata="${metadata}"`])
+    expect(await (await tool.fetch(metadata)).json()).toMatchObject({ resource: `${site}/mcp?tools=data,app` })
     w.close()
   })
 

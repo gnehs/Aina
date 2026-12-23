@@ -136,6 +136,7 @@ export const insertBlocks = defineAction({
   name: 'doc.insert_blocks',
   summary: text.doc.actions.insert,
   mcp: { tool: 'insert_doc' },
+  impact: 'adds',
   scope: 'project',
   effect: 'write',
   role: 'use',

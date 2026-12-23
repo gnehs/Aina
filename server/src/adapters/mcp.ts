@@ -1,7 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import type { ActionDef } from '../actions/define'
+import { type ActionDef, mutates } from '../actions/define'
 import { type Invoke, wireSchema } from '../actions/invoke'
 import type { Session } from '../core/actor'
 import { notFound, type Outcome } from '../core/errors'
@@ -9,12 +9,16 @@ import { Picture } from '../core/picture'
 import { z } from '../core/schema'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
+import { groupsWith, type Selection, selectTools, toolGroups } from './mcp-groups'
+import { listedSchema } from './mcp-schema'
 import { renderOutcome } from './render'
 
 /**
  * The MCP tool table, derived from the registry. Only actions this session may use are listed
  * (spec §12). Validation is not done by the SDK: arguments go to invoke unchanged, so MCP and HTTP
  * report errors the same way.
+ *
+ * The address may ask for some groups of them only (mcp-groups.ts).
  */
 export type McpDeps = {
   readonly registry: Registry
@@ -23,27 +27,53 @@ export type McpDeps = {
   readonly visible: (def: ActionDef, session: Session) => boolean
 }
 
-export function createMcpServer(deps: McpDeps, session: Session): Server {
+/** What a client may tell a person, or ask them about, before it calls the tool. */
+function annotationsOf(def: ActionDef, tool: string) {
+  const readOnlyHint = def.impact === undefined && !mutates(def)
+  return {
+    title: text.mcp.titles[tool],
+    readOnlyHint,
+    ...(readOnlyHint ? {} : { destructiveHint: def.impact !== 'adds' }),
+  }
+}
+
+export function createMcpServer(deps: McpDeps, session: Session, selection: Selection | null = null): Server {
   const server = new Server(
     { name: 'aina', version: '0.0.0' },
-    { capabilities: { tools: {} }, instructions: text.skills.instructions },
+    {
+      capabilities: { tools: {} },
+      instructions: selection
+        ? `${text.skills.instructions}\n\n${text.mcp.grouped(selection.groups)}`
+        : text.skills.instructions,
+    },
   )
   const visible = deps.registry.actions.filter((a) => a.mcp && deps.visible(a, session))
+  const listed = (tool: string) => !selection || selection.tools.has(tool)
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: visible.map((a) => ({
-      name: a.mcp?.tool ?? a.name,
-      description: a.summary,
-      inputSchema: z.toJSONSchema(wireSchema(a), { io: 'input' }) as { type: 'object' },
-    })),
+    tools: visible.flatMap((a) => {
+      const tool = a.mcp?.tool ?? a.name
+      if (!listed(tool)) return []
+      return {
+        name: tool,
+        description: a.summary,
+        inputSchema: listedSchema(z.toJSONSchema(wireSchema(a), { io: 'input' })),
+        annotations: annotationsOf(a, tool),
+      }
+    }),
   }))
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const def = deps.registry.byTool(request.params.name)
-    const outcome =
-      def && visible.includes(def)
-        ? await deps.invoke(def, session, request.params.arguments ?? {})
-        : { ok: false as const, error: notFound }
+    const tool = request.params.name
+    const def = deps.registry.byTool(tool)
+    // Decided from the name and what the session may see at all, before any argument is read, so
+    // being told how to list a tool says nothing about a project.
+    const outcome: Outcome<unknown> =
+      !def || !visible.includes(def)
+        ? { ok: false, error: notFound }
+        : !listed(tool)
+          ? { ok: false, error: { code: 'not_allowed', message: text.mcp.notListed(tool, groupsWith(tool)) } }
+          : await deps.invoke(def, session, request.params.arguments ?? {})
     const { rest, picture } = withoutPicture(outcome)
     return {
       content: [
@@ -64,9 +94,26 @@ function withoutPicture(outcome: Outcome<unknown>): { rest: Outcome<unknown>; pi
   return picture instanceof Picture ? { rest: { ...outcome, value }, picture } : { rest: outcome, picture: null }
 }
 
+/**
+ * The groups the address asks for, or the answer to one that names none there is. Read before who is
+ * asking: a person should not be sent to approve a connection that is then refused.
+ */
+export function readGroups(request: Request): { selection: Selection | null } | { refused: Response } {
+  const asked = selectTools(new URL(request.url).searchParams.getAll('tools'))
+  if ('selection' in asked) return asked
+  const message = text.mcp.noGroup(asked.unknown, Object.keys(toolGroups))
+  const error = { code: -32602, message }
+  return { refused: Response.json({ jsonrpc: '2.0', id: null, error }, { status: 400 }) }
+}
+
 /** Streamable HTTP, stateless: one server and transport per request, identity already resolved. */
-export async function handleMcpRequest(deps: McpDeps, session: Session, request: Request): Promise<Response> {
-  const server = createMcpServer(deps, session)
+export async function handleMcpRequest(
+  deps: McpDeps,
+  session: Session,
+  request: Request,
+  selection: Selection | null,
+): Promise<Response> {
+  const server = createMcpServer(deps, session, selection)
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
   await server.connect(transport)
   try {

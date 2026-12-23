@@ -552,6 +552,7 @@ export const restoreFiles = defineAction({
   name: 'files.restore',
   summary: text.files.actions.restore,
   mcp: { tool: 'restore_files' },
+  impact: 'adds',
   scope: 'project',
   effect: 'write',
   role: 'use',

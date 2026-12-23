@@ -11,6 +11,7 @@
     "schema:doc": "bun src/migrations/schema-doc-cli.ts",
     "settings": "bun src/cli.ts settings",
     "settings:doc": "bun src/testing/settings-doc-cli.ts",
+    "tools:size": "bun src/testing/tool-list-cli.ts",
     "test:terminal": "bun src/testing/terminal-docker.ts",
     "test:isolation": "bun src/testing/isolation-cli.ts",
     "test:confined": "bun src/testing/confined-docker.ts"
