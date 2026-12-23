@@ -24,10 +24,10 @@ import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { AgentAvatar, Fold, faceOf, SettingRow, SwitchRow, Waiting } from '../parts'
+import { AgentAvatar, Fold, faceOf, SettingRow, SwitchRow } from '../parts'
 import { Confirm, CopyField, expiryChoices } from '../share/parts'
-import { AgentWake, WakeAsks, type Wakes } from './AgentWake'
-import { MoreMenu, Section } from './parts'
+import { AgentWake, WakeAsks, type Wakes, wakeOf } from './AgentWake'
+import { MoreMenu, Reading, Section, useReading } from './parts'
 
 type Listing = Output<'agents.list'>
 type Agent = Listing['agents'][number]
@@ -46,17 +46,15 @@ export default function AgentSettings() {
   const [listing, setListing] = useState<Listing | null>(null)
   const [wakes, setWakes] = useState<Wakes>({ agents: [], triggers: [] })
   const [issued, setIssued] = useState<Issued | null>(null)
-  const reload = useCallback(async () => {
-    try {
+  const reading = useReading(
+    useCallback(async () => {
       const [agents, wake] = await Promise.all([api.call('agents.list', {}), api.call('agents.wakes', {})])
       setListing(agents)
       setWakes(wake)
-    } catch (error) {
-      reportFailure(error)
-    }
-  }, [])
+    }, []),
+  )
+  const reload = reading.again
   useEffect(() => {
-    void reload()
     const refresh = () => {
       if (document.visibilityState !== 'visible') return
       api.call('agents.list', {}).then(setListing, () => {
@@ -69,11 +67,11 @@ export default function AgentSettings() {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [reload])
+  }, [])
 
   const [connecting, setConnecting] = useState(false)
   const agents = listing?.agents.toReversed() ?? []
-  if (listing === null) return <Waiting />
+  if (listing === null) return <Reading of={reading} />
   if (agents.length === 0)
     return (
       <Section title={text.connect.title} lead={text.connect.lead}>
@@ -173,6 +171,7 @@ function AgentSection({
   const me = useWorkspace((s) => s.me)
   const [open, setOpen] = useState(alone)
   const [renaming, setRenaming] = useState(false)
+  const [addressing, setAddressing] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const label = text.agents.label(agent.name, agent.system)
@@ -246,6 +245,7 @@ function AgentSection({
               <h3>
                 <button
                   type="button"
+                  id={`${id}-name`}
                   className="aina-item-title"
                   aria-expanded={open}
                   aria-controls={`${id}-more-of`}
@@ -259,6 +259,16 @@ function AgentSection({
                 {agent.system && agent.system !== agent.name ? `${agent.system} · ` : null}
                 {used ? text.agents.tokenUsed(relativeTime(used), null) : text.agents.neverConnected}
               </p>
+              {open || wakeOf(agent, wakes)?.url ? null : (
+                <button
+                  type="button"
+                  className="link-button agent-address"
+                  aria-describedby={`${id}-name`}
+                  onClick={() => setAddressing(true)}
+                >
+                  {text.agents.wake.give}
+                </button>
+              )}
             </div>
             <AinaIcon name="alt-arrow-down" className="agent-open" />
             <MoreMenu id={`${id}-more`} label={text.settings.more(agent.name)}>
@@ -294,16 +304,23 @@ function AgentSection({
           hint={text.agents.canBrowseHint}
           checked={agent.canBrowse}
           disabled={busy}
-          onChange={(canBrowse) => void update({ canBrowse })}
+          onChange={(canBrowse) => update({ canBrowse })}
         />
         <SwitchRow
           title={text.agents.canCreate}
           hint={text.agents.canCreateHint}
           checked={agent.canCreateProjects}
           disabled={busy}
-          onChange={(canCreateProjects) => void update({ canCreateProjects })}
+          onChange={(canCreateProjects) => update({ canCreateProjects })}
         />
-        <AgentWake agent={agent} name={label} wakes={wakes} reload={reload} />
+        <AgentWake
+          agent={agent}
+          name={label}
+          wakes={wakes}
+          reload={reload}
+          editing={addressing}
+          onEdit={setAddressing}
+        />
         <Tokens agent={agent} busy={busy} run={run} onIssued={onIssued} />
         {issued ? <IssuedToken issued={issued} onDone={() => onIssued(null)} /> : null}
         <p className="agent-since">{text.agents.since(absoluteTime(agent.createdAt))}</p>

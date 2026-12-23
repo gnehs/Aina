@@ -150,7 +150,7 @@ function AccountMenu({ me }: { me: Me | null }) {
       setPanel('drawer', false)
       openSettings('profile')
     } else if (value === 'signout') {
-      leaveSafely(me?.canLogIn !== false, () => void signOut())
+      void leaveSafely(() => void signOut())
     }
   }
   return (

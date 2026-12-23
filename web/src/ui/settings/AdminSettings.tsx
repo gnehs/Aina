@@ -15,16 +15,16 @@ import {
   MenuSeparator,
 } from '@aina/ui'
 import '../../styles/sharing.css'
-import { type ReactNode, useCallback, useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { faceOf, PersonAvatar, Waiting } from '../parts'
-import { CopyField } from '../share/parts'
-import { MoreMenu, Section } from './parts'
+import { faceOf, PersonAvatar } from '../parts'
+import { CopyField, usernamePattern } from '../share/parts'
+import { MoreMenu, Reading, Section, useReading } from './parts'
 
 type Listing = Output<'admin.list_users'>
 type User = Listing['users'][number]
@@ -37,16 +37,8 @@ const urlOf = (path: string) => new URL(path, location.origin).href
 /** Invites and accounts. Never any project content. */
 export function PeopleSettings() {
   const [listing, setListing] = useState<Listing | null>(null)
-  const reload = useCallback(async () => {
-    try {
-      setListing(await api.call('admin.list_users', {}))
-    } catch (error) {
-      reportFailure(error)
-    }
-  }, [])
-  useEffect(() => {
-    void reload()
-  }, [reload])
+  const reading = useReading(useCallback(async () => setListing(await api.call('admin.list_users', {})), []))
+  const reload = reading.again
   const run = async (work: () => Promise<string>) => {
     try {
       notify(await work(), { type: 'success' })
@@ -56,7 +48,7 @@ export function PeopleSettings() {
     }
   }
 
-  if (!listing) return <Waiting />
+  if (!listing) return <Reading of={reading} />
   const { invites, resetLinks } = listing
   return (
     <>
@@ -181,7 +173,7 @@ function Invite({ reload }: { reload: () => Promise<void> }) {
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}"
+                pattern={usernamePattern}
               />
             </Field>
             <Checkbox name="isAdmin" hint={t.inviteAdminHint}>

@@ -1,28 +1,26 @@
 import { List, ListItem, Notice } from '@aina/ui'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import { reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
-import { Waiting } from '../parts'
 import { OpenAddresses } from './OpenAddresses'
-import { Section } from './parts'
+import { Reading, Section, useReading } from './parts'
 import { type Listing, Problems, type Setting, SettingsForm, useServerSettings } from './server-form'
 
 const t = text.server
 
 /** Loads the settings for a page. Which page a setting is on, the server says. */
 function usePage(page: Setting['page']) {
-  const [listing, setListing] = useServerSettings()
+  const { listing, ...rest } = useServerSettings()
   return listing
-    ? { listing, setListing, items: listing.settings.filter((i) => i.page === page) }
-    : { listing, setListing, items: null }
+    ? { ...rest, listing, items: listing.settings.filter((i) => i.page === page) }
+    : { ...rest, listing, items: null }
 }
 
 export function AddressSettings() {
-  const { listing, setListing, items } = usePage('address')
-  if (!items) return <Waiting />
+  const { listing, setListing, items, reading } = usePage('address')
+  if (!items) return <Reading of={reading} />
   return (
     <>
       <Problems listing={listing} />
@@ -71,8 +69,8 @@ function AddressForm(props: { listing: Listing; items: readonly Setting[]; onSav
 }
 
 export function StorageSettings() {
-  const { listing, setListing, items } = usePage('files')
-  if (!items) return <Waiting />
+  const { listing, setListing, items, reading } = usePage('files')
+  if (!items) return <Reading of={reading} />
   return (
     <>
       <Problems listing={listing} />
@@ -82,42 +80,50 @@ export function StorageSettings() {
 }
 
 export function BrowserSettings() {
-  const { listing, setListing, items } = usePage('browser')
+  const { listing, setListing, items, reading } = usePage('browser')
   return (
     <>
       <BrowserStatus listing={listing} />
-      {items ? <SettingsForm title={t.browserLimits} alone items={items} onSaved={setListing} /> : <Waiting />}
+      {items ? (
+        <SettingsForm title={t.browserLimits} alone items={items} onSaved={setListing} />
+      ) : (
+        <Reading of={reading} />
+      )}
     </>
   )
 }
 
 export function TerminalSettings() {
-  const { listing, setListing, items } = usePage('terminal')
+  const { listing, setListing, items, reading } = usePage('terminal')
   return (
     <>
       <TerminalStatus listing={listing} />
-      {items ? <SettingsForm title={t.terminalLimits} alone items={items} onSaved={setListing} /> : <Waiting />}
+      {items ? (
+        <SettingsForm title={t.terminalLimits} alone items={items} onSaved={setListing} />
+      ) : (
+        <Reading of={reading} />
+      )}
     </>
   )
 }
 
 export function NetworkSettings() {
-  const { listing, setListing, items } = usePage('network')
+  const { listing, setListing, items, reading } = usePage('network')
   return (
     <>
       {listing ? <Problems listing={listing} /> : null}
       <OpenAddresses />
-      {items ? <SettingsForm title={t.networkTitle} items={items} onSaved={setListing} /> : <Waiting />}
+      {items ? <SettingsForm title={t.networkTitle} items={items} onSaved={setListing} /> : <Reading of={reading} />}
     </>
   )
 }
 
 export function OtherSettings() {
-  const [listing] = useServerSettings()
+  const { listing, reading } = useServerSettings()
   return (
     <>
       <ChangesSection />
-      {listing ? <StartupSection startup={listing.startup} /> : <Waiting />}
+      {listing ? <StartupSection startup={listing.startup} /> : <Reading of={reading} />}
     </>
   )
 }
@@ -125,17 +131,17 @@ export function OtherSettings() {
 /** Whether the agents' browser can run here, and what draws its pages. Asked again after a change. */
 function BrowserStatus({ listing }: { listing: Listing | null }) {
   const [status, setStatus] = useState<Output<'admin.browser'> | null>(null)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a saved setting may have changed it
-  useEffect(() => {
-    api.call('admin.browser', {}).then(setStatus, reportFailure)
-  }, [listing])
+  const reading = useReading(
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a saved setting may have changed it
+    useCallback(async () => setStatus(await api.call('admin.browser', {})), [listing]),
+  )
   const words = text.browser.admin
   const graphics = status?.graphics
   return (
     <Section lead={words.lead} label={words.title}>
       {listing ? <Problems listing={listing} /> : null}
       {status === null ? (
-        <Waiting />
+        <Reading of={reading} />
       ) : status.ready ? (
         <Status words={`${words.ready}，${words.running(status.running)}。`}>
           {graphics ? (
@@ -166,16 +172,16 @@ function Status({ words, children }: { words: string; children?: ReactNode }) {
 /** Whether agents can run commands here. Asked again after a change. */
 function TerminalStatus({ listing }: { listing: Listing | null }) {
   const [status, setStatus] = useState<Output<'admin.terminal'> | null>(null)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a saved setting may have changed it
-  useEffect(() => {
-    api.call('admin.terminal', {}).then(setStatus, reportFailure)
-  }, [listing])
+  const reading = useReading(
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a saved setting may have changed it
+    useCallback(async () => setStatus(await api.call('admin.terminal', {})), [listing]),
+  )
   const words = text.terminal.admin
   return (
     <Section lead={words.lead} label={words.title}>
       {listing ? <Problems listing={listing} /> : null}
       {status === null ? (
-        <Waiting />
+        <Reading of={reading} />
       ) : status.problem ? (
         <Notice tone="warning" title={status.problem}>
           {status.detail}
@@ -192,13 +198,13 @@ function TerminalStatus({ listing }: { listing: Listing | null }) {
 /** Who changed what on this server. A secret's content is never in it. */
 function ChangesSection() {
   const [changes, setChanges] = useState<Output<'admin.setting_changes'>['changes'] | null>(null)
-  useEffect(() => {
-    api.call('admin.setting_changes', {}).then((r) => setChanges(r.changes), reportFailure)
-  }, [])
+  const reading = useReading(
+    useCallback(async () => setChanges((await api.call('admin.setting_changes', {})).changes), []),
+  )
   return (
     <Section title={t.changesTitle} lead={t.changesLead}>
       {changes === null ? (
-        <Waiting />
+        <Reading of={reading} />
       ) : changes.length === 0 ? (
         <p className="settings-none">{t.changesEmpty}</p>
       ) : (

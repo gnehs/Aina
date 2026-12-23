@@ -1,5 +1,5 @@
 import './parts.css'
-import { type ReactNode, useId } from 'react'
+import { type ReactNode, useId, useState } from 'react'
 
 type Named = {
   title: ReactNode
@@ -30,7 +30,22 @@ export function SwitchRow({
   onChange,
   disabled,
   ...named
-}: Named & { checked: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+}: Named & {
+  checked: boolean
+  /** A switch goes over when it is pressed. Return the promise of the change, and it stays there until that is settled. */
+  onChange: (on: boolean) => unknown
+  disabled?: boolean
+}) {
+  const [going, setGoing] = useState<boolean | null>(null)
+  const change = async (on: boolean) => {
+    if (going !== null) return
+    setGoing(on)
+    try {
+      await onChange(on)
+    } finally {
+      setGoing(null)
+    }
+  }
   return (
     <SettingRow {...named}>
       {(tied) => (
@@ -40,9 +55,10 @@ export function SwitchRow({
           // biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says itself whether it is checked
           role="switch"
           className="aina-switch"
-          checked={checked}
-          disabled={disabled}
-          onChange={(e) => onChange(e.currentTarget.checked)}
+          checked={going ?? checked}
+          // The one being changed keeps the focus, where whoever set it aside means the others.
+          disabled={disabled && going === null}
+          onChange={(e) => void change(e.currentTarget.checked)}
         />
       )}
     </SettingRow>

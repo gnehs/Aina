@@ -31,7 +31,7 @@ export function DeleteProject({ project, onDeleted }: { project: Project; onDele
   }
   const label = archived ? text.share.deleteOpen : text.projectMenu.retire
   return (
-    <>
+    <section aria-label={text.share.deleteTitle}>
       <SettingRow
         title={text.share.deleteTitle}
         hint={archived ? text.share.deleteLead : text.share.deleteArchiveFirst}
@@ -55,7 +55,7 @@ export function DeleteProject({ project, onDeleted }: { project: Project; onDele
           <TypeName project={project} onDeleted={onDeleted} />
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </section>
   )
 }
 

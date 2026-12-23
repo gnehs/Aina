@@ -189,6 +189,19 @@
   color: var(--aina-ink-muted);
 }
 
+.settings-unread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 14px 0;
+  font-size: 14px;
+
+  & > p {
+    margin: 0;
+  }
+}
+
 .setting-actions {
   display: flex;
   flex: none;
@@ -381,8 +394,20 @@
     }
   }
 
-  & > .aina-icon-button {
+  /* Above the name, which can be pressed anywhere in the row. */
+  & > .aina-icon-button,
+  & .agent-address {
     position: relative;
+  }
+}
+
+.agent-address {
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+
+  @media (pointer: coarse) {
+    padding-block: 12px;
+    margin-block: -6px -12px;
   }
 }
 
@@ -470,6 +495,13 @@
 
   .agent-connect > & {
     padding-top: 0;
+  }
+
+  /* It is a message to paste, not code: it reads in lines that fit. */
+  & > .copy-field textarea.aina-input.mono {
+    font-family: inherit;
+    font-size: 14px;
+    white-space: pre-wrap;
   }
 }
 

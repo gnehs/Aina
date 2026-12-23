@@ -1,5 +1,5 @@
 import { AinaIcon, Button, MenuItem, Notice } from '@aina/ui'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { CeremonyError, startSso } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -8,9 +8,9 @@ import { openSettings, settingsPaths } from '../../state/router'
 import { ssoFailureText, takeTried } from '../../state/sso'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
-import { Fold, SettingRow, SwitchRow, Waiting } from '../parts'
+import { Fold, SettingRow, SwitchRow } from '../parts'
 import { CopyField } from '../share/parts'
-import { MoreMenu, Section } from './parts'
+import { MoreMenu, Reading, Section, useReading } from './parts'
 import {
   Confirm,
   changed,
@@ -27,18 +27,19 @@ import {
 
 /** How people may log in to this server. */
 export default function SignInSettings() {
-  const [listing, setListing] = useServerSettings()
+  const { listing, setListing, reading } = useServerSettings()
   const [status, setStatus] = useState<Output<'admin.sso'> | null>(null)
   // What is saved decides what SSO-only and SCIM say.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again after each save
-  useEffect(() => {
-    api.call('admin.sso', {}).then(setStatus, reportFailure)
-  }, [listing])
+  const statusReading = useReading(
+    // biome-ignore lint/correctness/useExhaustiveDependencies: asked again after each save
+    useCallback(async () => setStatus(await api.call('admin.sso', {})), [listing]),
+  )
   const sso = status?.sso ?? null
   return (
     <>
       <PasswordSection />
-      {listing ? <SsoForm listing={listing} onSaved={setListing} /> : <Waiting />}
+      {listing ? <SsoForm listing={listing} onSaved={setListing} /> : <Reading of={reading} />}
+      {listing && !status && statusReading.failed ? <Reading of={statusReading} /> : null}
       {sso ? (
         <>
           <SsoOnly sso={sso} onChange={setStatus} />
@@ -195,9 +196,7 @@ type SsoStatus = NonNullable<Output<'admin.sso'>['sso']>
 /** Whether passwords count, for everyone. */
 function PasswordSection() {
   const [settings, setSettings] = useState<Output<'admin.settings'> | null>(null)
-  useEffect(() => {
-    api.call('admin.settings', {}).then(setSettings, (error: unknown) => reportFailure(error))
-  }, [])
+  const reading = useReading(useCallback(async () => setSettings(await api.call('admin.settings', {})), []))
   const toggle = async (passwordLogin: boolean) => {
     try {
       setSettings(await api.call('admin.update_settings', { passwordLogin }))
@@ -206,6 +205,7 @@ function PasswordSection() {
       reportFailure(error)
     }
   }
+  if (!settings && reading.failed) return <Reading of={reading} />
   return (
     <Section>
       <SwitchRow
@@ -213,7 +213,7 @@ function PasswordSection() {
         hint={text.admin.passwordLoginHint}
         checked={settings?.passwordLogin ?? true}
         disabled={settings === null}
-        onChange={(on) => void toggle(on)}
+        onChange={toggle}
       />
     </Section>
   )
@@ -252,7 +252,7 @@ function SsoOnly({ sso, onChange }: SsoPart) {
         hint={text.admin.ssoOnlyHint}
         checked={sso.only}
         disabled={busy || needs !== null}
-        onChange={(only) => void toggle(only)}
+        onChange={toggle}
       />
       {needs === null ? null : (
         <Notice

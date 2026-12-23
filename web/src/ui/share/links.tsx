@@ -1,5 +1,5 @@
 import { Badge, Button, Checkbox, ConfirmDialog, Dialog, DialogClose, Form, Inline } from '@aina/ui'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { NodeId, Project, ProjectId } from '../../domain'
@@ -7,7 +7,8 @@ import { notify, reportFailure } from '../../state/feedback'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { SettingRow, Waiting } from '../parts'
+import { SettingRow } from '../parts'
+import { Reading, useReading } from '../settings/parts'
 import { CopyField } from './parts'
 
 type ViewLink = Output<'links.list'>['links'][number]
@@ -30,12 +31,12 @@ export function useViewLinks(projectId: ProjectId, open: boolean) {
       setBusy(false)
     }
   }, [])
-  useEffect(() => {
-    if (open) void run(() => api.call('links.list', { projectId }))
-  }, [open, projectId, run])
+  const read = useCallback(async () => setLinks((await api.call('links.list', { projectId })).links), [projectId])
+  const reading = useReading(open ? read : null)
 
   return {
     links,
+    reading,
     busy,
     async create(nodeId: NodeId | null, library: boolean) {
       if (!(await run(() => api.call('links.open', { projectId, nodeId, library })))) return false
@@ -105,11 +106,11 @@ export function ProjectLinks({ project, open }: { project: Project; open: boolea
   }
   const whole = on.links?.some((l) => l.nodeId === null) ?? true
   return (
-    <section className="share-links" aria-label={t.title}>
+    <section aria-label={t.title}>
       <SettingRow title={t.title} hint={t.lead}>
         {(tied) =>
           on.links === null ? (
-            <Waiting />
+            <Reading of={on.reading} />
           ) : whole ? null : (
             <Button {...tied} aria-label={t.create} onClick={() => setMaking(true)}>
               {t.create}
