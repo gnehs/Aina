@@ -110,8 +110,11 @@
     & > .aina-dialog-close {
       grid-column: 2;
       align-self: start;
+      /* As far down once the title sticks as before. */
+      top: 16px;
       margin: 16px -8px 0 0;
       [data-presentation="sheet"] > & {
+        top: 18px;
         margin-top: 18px;
       }
     }
