@@ -403,10 +403,14 @@ try {
 
   await step(page, 'APP：在 Aina 裡和自己的分頁都打得開', async () => {
     await page.goto(await create('app', '搬家進度'))
-    await page.getByRole('button', { name: '上線最新版' }).click()
+    // An app nobody has written yet is not offered in the middle, only among its versions.
+    await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await page
+      .locator('#node-details')
+      .getByRole('button', { name: /^把第 .* 版上線$/ })
+      .click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await page.frameLocator('.app-frame iframe').getByText('小安，你好').waitFor()
-    await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     const details = page.locator('#node-details')
     const field = details.locator('.copy-field').first()
     await copies(
