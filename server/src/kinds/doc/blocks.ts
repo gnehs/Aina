@@ -73,7 +73,7 @@ export const escapeAlt = (s: string) => s.replace(/\s+/g, ' ').replace(/[\\[\]`<
 
 /**
  * A library picture's Markdown line. What Markdown has no syntax for rides on the address, so an agent
- * that moves the line keeps it: `?width=480&size=1200x800`, and the caption older docs may hold.
+ * that moves the line keeps it: `?width=480&size=1200x800`, and the caption an imported picture came with.
  */
 export function imageMarkdown(p: ImageProps): string {
   const query = [
@@ -106,7 +106,7 @@ export function parseImageSource(source: string) {
   return props
 }
 
-/** An image is a file in the library or an address on the web. New writes may only add the first (pictures.ts). */
+/** What a picture may be written as. Only one of the library gets into a doc: imports make a link of any other, and pictures.ts refuses it. */
 export function isSafeImageUrl(url: string): boolean {
   if (parseFileUrl(url)) return true
   return url.length <= 2000 && !unsafeUrl(url) && /^https?:\/\/[^/]/i.test(url)

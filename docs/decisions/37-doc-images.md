@@ -15,12 +15,12 @@
 
 沒有 migration。沿用 `image` 區塊：`url` 是 `aina://file/<檔案編號>/<版本>`，`name` 是替代文字，`previewWidth` 是顯示寬度，`naturalWidth` 和 `naturalHeight` 是原圖大小，用來在載入前留好位置。
 
-Markdown 寫成 `![替代文字](aina://file/fl_…/1?width=480&size=1200x800)`。`width`、`size`、`caption`（舊資料的說明文字）都可以省略。AI 夥伴寫入時省略 `size`，伺服器讀檔案補上。
+Markdown 寫成 `![替代文字](aina://file/fl_…/1?width=480&size=1200x800)`。`width`、`size`、`caption`（匯入時帶來的說明文字）都可以省略。AI 夥伴寫入時省略 `size`，伺服器讀檔案補上。
 
 ## 規則
 
 - 寫入時，文件原本沒有的圖片網址一定要指向本專案檔案庫裡某個版本的圖片（PNG、JPEG、GIF、WebP、AVIF、BMP、ICO，即檔案庫會直接顯示的圖片格式）。SVG、外部網址、`data:` 一律退回。
-- 文件原本就有的網址照舊通過，包括以前存下的外部網址（仍然只顯示成連結卡片）。
+- 文件原本就有的圖片照舊通過，即使檔案已經刪除。
 - 版本檢查照舊以段落為單位。倒回和撤銷只還原區塊，不經過這條規則。
 - 匯出：`docx` 和 `md` 帶出圖片。帶出文件記下的那一版，和畫面一致；檔案已刪除的不帶出。Word 放不進的格式照舊列在遺失清單。
 - 匯入 Markdown 或 Word 時，外部圖片變成連結，檔案裡的圖片照舊存進檔案庫。

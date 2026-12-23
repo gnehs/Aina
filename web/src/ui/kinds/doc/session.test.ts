@@ -611,7 +611,7 @@ describe('when there is no right to save any more', () => {
 })
 
 describe('a doc nobody typed in', () => {
-  /** Text in more runs than it needs, as a file brought in used to leave it; the editor joins them. */
+  /** Text in more runs than it needs, as anything but the editor may write; the editor joins them. */
   const split = (): Block => ({
     ...block('a', '', [], 'paragraph'),
     content: ['one ', 'two'].map((text) => ({ type: 'text', text, styles: {} })),

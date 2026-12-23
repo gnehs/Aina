@@ -23,15 +23,15 @@ test('a new picture goes after its place, takes an empty line, and stays ahead o
   expect(ids(insertedAfter(doc, 'gone', picture))).toEqual(['a', 'b', 'c', 'p', 'end'])
 })
 
-test('a picture from another site becomes a link the server takes; one already held there stays', () => {
+test('a picture from another site becomes a link the server takes', () => {
   const doc = [picture, web('https://example.com/a.png', '外面'), web('data:image/png;base64,AAAA'), web('')]
-  const [kept, link, dropped, empty] = linkedExternal(doc, new Set())
+  const [kept, link, dropped, empty] = linkedExternal(doc)
   expect(kept).toBe(picture)
   expect(link).toMatchObject({ type: 'paragraph', content: [{ type: 'link', href: 'https://example.com/a.png' }] })
   expect([dropped?.content, empty?.content]).toEqual([[], []])
   for (const b of [kept, link, dropped, empty]) expect(parseBlock(JSON.stringify(b)).ok).toBe(true)
-  const held = [web('https://example.com/a.png')]
-  expect(linkedExternal(held, new Set(['https://example.com/a.png']))).toBe(held)
+  const library = [picture]
+  expect(linkedExternal(library)).toBe(library)
 })
 
 test('a picture the library does not have is left as its alt text', () => {

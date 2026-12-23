@@ -120,23 +120,17 @@ export async function writeDocx(out: Writable, title: string, doc: Doc, siteUrl:
     const { url, name, caption } = block.props
     const label = caption || name
     const source = doc.images[block.id]
-    const asText = (link: string | null) => [
-      new Paragraph({
-        children: link
-          ? [new ExternalHyperlink({ link, children: [new TextRun({ text: label || link, style: 'Hyperlink' })] })]
-          : [new TextRun({ text: label, italics: true })],
-      }),
-    ]
+    const asText = () => [new Paragraph({ children: [new TextRun({ text: label, italics: true })] })]
     if (!source) {
-      lost.add(parseFileUrl(url) ? t.missingImage : t.webImage, label || url)
-      return asText(parseFileUrl(url) ? null : url)
+      lost.add(t.missingImage, label || url)
+      return asText()
     }
     const data = readGiven(source.path)
     const found = imageSizeOf(data)
     // Word takes no WebP or AVIF.
     if (!found || found.type === 'webp' || found.type === 'avif') {
       lost.add(t.imageType, source.name)
-      return asText(null)
+      return asText()
     }
     // At most the width of the text on the page, keeping the shape.
     const width = Math.min(600, block.props.previewWidth ?? found.width)
@@ -320,7 +314,7 @@ export async function writeMarkdown(out: Writable, name: string, doc: Doc, siteU
     if (block.type !== 'image') return { block, md }
     const source = doc.images[block.id]
     if (!source) {
-      lost.add(parseFileUrl(block.props.url) ? t.missingImage : t.webImage, block.props.caption || block.props.name)
+      lost.add(t.missingImage, block.props.caption || block.props.name)
       return { block, md }
     }
     let path = byFile.get(source.path)
