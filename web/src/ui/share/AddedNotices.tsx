@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { api } from '../../api/client'
 import { notify, takeBack } from '../../state/feedback'
+import { navigate } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { faceOf, PersonAvatar } from '../parts'
@@ -9,8 +10,8 @@ const noticeOf = (projectId: string) => `added ${projectId}`
 
 /**
  * Tells the person which projects someone added them to since they last looked, by whom and with what role:
- * when the page loads, and whenever a project comes. A notice stays until they press the acknowledge button;
- * leaving is in the project's sharing dialog.
+ * when the page loads, and whenever a project comes. A notice stays until they open the project from it or close
+ * it, and then does not come back; leaving is in the project's sharing dialog.
  */
 export function AddedNotices() {
   const told = useRef(new Set<string>())
@@ -35,8 +36,12 @@ export function AddedNotices() {
             duration: Number.POSITIVE_INFINITY,
             data: <PersonAvatar person={faceOf(n.addedBy)} beside />,
             action: {
-              label: text.share.addedNoticeAck,
-              onAction: () => void api.call('members.dismiss_notice', { projectId: n.projectId }).catch(() => {}),
+              label: text.share.openAdded,
+              onAction: () => navigate({ name: 'project', projectId: n.projectId }),
+            },
+            onDismiss: ({ reason }) => {
+              if (reason === 'imperative') return
+              void api.call('members.dismiss_notice', { projectId: n.projectId }).catch(() => {})
             },
           })
         }

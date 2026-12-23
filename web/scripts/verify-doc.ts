@@ -787,7 +787,8 @@ try {
         await page.waitForTimeout(4000)
         assert(await card.isVisible(), 'still there after the app noticed')
         await page
-          .getByRole('button', { name: '知道了' })
+          .locator('.aina-toast', { hasText: '把你加進了' })
+          .locator('.aina-icon-button')
           .click({ timeout: 1000 })
           .catch(() => {})
         await shot(page, 'stranded')

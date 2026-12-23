@@ -2006,7 +2006,7 @@ export const text = {
       `你的 AI 夥伴還進不來。需要的話，請${owner}在這裡打開「成員可以帶自己的 AI 夥伴進來」。`,
     addedNotice: (by: string, project: string) => `${by}把你加進了「${project}」`,
     addedNoticeBody: (role: string) => `你的角色是「${role}」。不想參加的話，在專案的「成員與分享」可以離開。`,
-    addedNoticeAck: '知道了',
+    openAdded: '打開',
   },
 
   /** View links, as the owner makes and closes them. */
