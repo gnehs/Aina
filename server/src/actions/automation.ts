@@ -565,6 +565,9 @@ export function createAutomation(deps: {
               name: agent.name,
               system: agent.system,
               owner: aina.user(agent.owner)?.name ?? '',
+              yours: agent.owner === principalOf(h.session.actor),
+              /** Without an address nothing can wake it, whatever is agreed to. */
+              hasAddress: aina.secrets.wake(agent.id) !== null,
             }))
           : [],
       }

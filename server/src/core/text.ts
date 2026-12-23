@@ -405,7 +405,7 @@ export const text = {
       'files.max_mb': { label: '單一檔案', help: '反向代理的請求大小上限也要夠大。已經在檔案庫裡的不受影響' },
       'files.project_mb': {
         label: '每個專案的檔案總量',
-        help: '算磁碟上實際的大小，包括舊版本和垃圾桶。內容相同的只算一次',
+        help: '算磁碟上實際的大小，包括舊版本和已刪除的檔案。內容相同的只算一次',
       },
       'browser.on': { label: '提供瀏覽器', help: '讓 AI 夥伴和人在專案裡用瀏覽器' },
       'browser.max': { label: '同時開著的瀏覽器', help: '所有人加起來' },

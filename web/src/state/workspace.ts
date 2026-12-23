@@ -551,6 +551,7 @@ export const workspace = {
     if (!done) return
     const others = gone.size - 1
     notify(others > 0 ? text.toast.deletedWithChildren(node.title, others) : text.toast.deleted(node.title), {
+      description: text.toast.deletedLater,
       duration: 8000,
       action: { label: text.toast.restore, onAction: () => void workspace.restore(node, shown) },
     })

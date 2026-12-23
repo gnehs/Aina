@@ -37,6 +37,14 @@ export function dayOf(iso: string, now = new Date()): string {
   return days <= 0 ? text.history.today : days === 1 ? text.history.yesterday : calendarDay.format(at)
 }
 
+/** When something still to come is due: by name within two days, then by date. */
+export function comingTime(iso: string, now = new Date()): string {
+  const at = new Date(iso)
+  const days = -daysBefore(at, now)
+  if (days > 1) return absoluteTime(iso)
+  return `${days === 1 ? text.time.tomorrow : text.history.today} ${clock.format(at)}`
+}
+
 /** When under that heading: how long ago within the hour, then the time on the clock. */
 export function timeInDay(iso: string, now = Date.now()): string {
   return now - new Date(iso).getTime() < 3_600_000 ? relativeTime(iso, now) : clock.format(new Date(iso))

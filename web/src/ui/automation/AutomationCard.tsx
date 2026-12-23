@@ -1,4 +1,4 @@
-import { ChevronRight, Zap } from 'lucide-react'
+import { AinaIcon } from '@aina/ui'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { can, isReadOnly, type Project } from '../../domain'
@@ -18,7 +18,10 @@ export function AutomationCard({ project }: { project: Project }) {
     let live = true
     api.call('automation.list', { projectId: project.id }).then(
       ({ triggers }) => {
-        const stuck = triggers.filter((t) => t.standing !== null || t.lastRun?.state === 'failed').length
+        // One that someone switched off is as they want it.
+        const off = (t: (typeof triggers)[number]) =>
+          t.paused === 'person' || t.paused === 'agent' || t.standing?.code === 'project_paused'
+        const stuck = triggers.filter((t) => !off(t) && (t.standing || t.lastRun?.state === 'failed')).length
         if (live) setSummary(triggers.length ? text.automation.card(triggers.length, stuck) : null)
       },
       () => live && setSummary(null),
@@ -43,11 +46,11 @@ export function AutomationCard({ project }: { project: Project }) {
           navigate(route)
         }}
       >
-        <Zap size={20} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="bolt" />
         <span className="files-card-text">
           <span className="node-card-name">{summary}</span>
         </span>
-        <ChevronRight className="files-card-go" size={16} strokeWidth={1.75} aria-hidden="true" />
+        <AinaIcon name="alt-arrow-right" className="files-card-go" />
       </a>
     </section>
   )

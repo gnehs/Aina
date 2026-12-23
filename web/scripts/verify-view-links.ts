@@ -168,7 +168,7 @@ try {
     await page.getByRole('treeitem', { name: '行程' }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: '檢視連結…' }).click()
     const dialog = page.getByRole('dialog', { name: '「行程」的檢視連結' })
-    await dialog.getByText('包括以後加的、移進來的和從垃圾桶救回來的').waitFor()
+    await dialog.getByText('包括以後加的、移進來的和救回來的').waitFor()
     const hidden = /資料庫裡隱藏的欄位和篩掉的列，試算表裡隱藏的工作表、欄和列/
     await dialog.getByText(hidden).waitFor()
     await shot(page, 'page-dialog-before')

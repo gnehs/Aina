@@ -1,7 +1,6 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/automation.css'
-import { Clock, Webhook } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -10,11 +9,13 @@ import { notify, reportFailure } from '../../state/feedback'
 import { useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { absoluteTime } from '../format'
+import { dataAttrs } from '../dom'
+import { absoluteTime, comingTime } from '../format'
 import { EmptyHero } from '../main/EmptyHero'
 import { RecentChanges } from '../main/RecentChanges'
-import { AgentAvatar } from '../parts'
+import { AgentAvatar, Fold, Waiting } from '../parts'
 import { Secrets } from './Secrets'
+import { SidePanel } from './SidePanel'
 import { scheduleText } from './schedule'
 import { TriggerDetails } from './TriggerDetails'
 import { TriggerForm } from './TriggerForm'
@@ -34,21 +35,21 @@ export default function AutomationPage() {
     route.name === 'automation' ? s.projects.find((p) => p.id === route.projectId) : null,
   )
   if (!project) return null
+  if (can(project, 'develop')) return <Automations key={project.id} project={project} />
   return (
     <div className="main-scroll">
-      {can(project, 'develop') ? (
-        <Automations key={project.id} project={project} />
-      ) : (
-        <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
-      )}
+      <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
     </div>
   )
 }
 
+const PANEL = 'automation-details'
+const rowId = (id: string) => `trigger-${id}`
+
 function Automations({ project }: { project: Project }) {
-  const [listing, setListing] = useState<Listing | null>(null)
+  const [listing, setListing] = useState<Listing | 'failed' | null>(null)
   const [editing, setEditing] = useState<Trigger | 'new' | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const readOnly = isReadOnly(project)
   const add = useRef<HTMLButtonElement>(null)
@@ -56,14 +57,20 @@ function Automations({ project }: { project: Project }) {
   const load = useCallback(async () => {
     setListing(await api.call('automation.list', { projectId: project.id }))
   }, [project.id])
+  const start = useCallback(() => {
+    load().catch((error) => {
+      setListing((was) => was ?? 'failed')
+      reportFailure(error)
+    })
+  }, [load])
   useEffect(() => {
-    load().catch(reportFailure)
+    start()
     const timer = setInterval(() => {
       // The next round asks again; one that failed is no news.
       if (!document.hidden) load().catch(() => {})
     }, againMs)
     return () => clearInterval(timer)
-  }, [load])
+  }, [load, start])
 
   const act: Act = async (work, done) => {
     setBusy(true)
@@ -80,129 +87,171 @@ function Automations({ project }: { project: Project }) {
     }
   }
 
-  if (!listing) {
+  const triggers = listing && listing !== 'failed' ? listing.triggers : []
+  const found = triggers.find((v) => v.id === chosen) ?? null
+  // Kept while a drawer slides away with it.
+  const [shown, setShown] = useState<Trigger | null>(null)
+  if (found && found !== shown) setShown(found)
+
+  if (!listing || listing === 'failed') {
     return (
-      <p className="page muted late" role="status">
-        {text.main.loading}
-      </p>
+      <div className="main-scroll">
+        <div className="page">
+          {listing ? (
+            <>
+              <p role="status">{t.loadFailed}</p>
+              <p>
+                <Button onClick={start}>{t.tryAgain}</Button>
+              </p>
+            </>
+          ) : (
+            <Waiting count={4} />
+          )}
+        </div>
+      </div>
     )
   }
   if (editing) {
     return (
-      <TriggerForm
-        project={project}
-        listing={listing}
-        trigger={editing === 'new' ? null : editing}
-        onClose={(saved) => {
-          setEditing(null)
-          if (saved) setOpen(saved)
-          load().catch(reportFailure)
-          requestAnimationFrame(() => add.current?.focus())
-        }}
-      />
+      <div className="main-scroll">
+        <TriggerForm
+          project={project}
+          listing={listing}
+          trigger={editing === 'new' ? null : editing}
+          onClose={(saved) => {
+            setEditing(null)
+            if (!saved) return void requestAnimationFrame(() => add.current?.focus())
+            setChosen(saved)
+            load().then(
+              () => requestAnimationFrame(() => document.getElementById(rowId(saved))?.focus()),
+              reportFailure,
+            )
+          }}
+        />
+      </div>
     )
   }
-  const { triggers } = listing
+  const close = () => {
+    setChosen(null)
+    if (chosen) document.getElementById(rowId(chosen))?.focus()
+  }
   return (
-    <article className="page automation" aria-labelledby="page-title">
-      <div className="automation-head">
-        <h1 id="page-title" className="page-title">
-          {t.title}
-        </h1>
-        {readOnly ? null : (
-          <div className="automation-head-actions">
-            {triggers.length ? (
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    () => api.call('automation.pause_all', { projectId: project.id, paused: !listing.paused }),
-                    listing.paused ? t.resumedAll : t.pausedAll,
-                  )
-                }
-              >
-                {listing.paused ? t.resumeAll : t.pauseAll}
-              </Button>
-            ) : null}
-            <Button ref={add} variant="primary" onClick={() => setEditing('new')}>
-              {t.add}
-            </Button>
+    <>
+      <div className="main-scroll">
+        <article className="page automation" aria-labelledby="page-title">
+          <div className="automation-head">
+            <h1 id="page-title" className="page-title">
+              {t.title}
+            </h1>
+            {readOnly || !triggers.length ? null : (
+              <div className="automation-head-actions">
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(
+                      () => api.call('automation.pause_all', { projectId: project.id, paused: !listing.paused }),
+                      listing.paused ? t.resumedAll : t.pausedAll,
+                    )
+                  }
+                >
+                  <AinaIcon name={listing.paused ? 'play' : 'pause'} />
+                  {listing.paused ? t.resumeAll : t.pauseAll}
+                </Button>
+                <Button ref={add} variant="primary" onClick={() => setEditing('new')}>
+                  {t.add}
+                </Button>
+              </div>
+            )}
           </div>
-        )}
+
+          {listing.paused || readOnly ? (
+            <div className="aina-notice" data-tone="neutral">
+              <p>{readOnly ? t.readOnly : t.allPaused}</p>
+            </div>
+          ) : null}
+          {readOnly ? null : <Asks project={project} listing={listing} act={act} busy={busy} />}
+
+          {triggers.length === 0 ? (
+            <div className="automation-empty">
+              <p>{t.empty}</p>
+              {readOnly ? null : (
+                <Button ref={add} variant="primary" onClick={() => setEditing('new')}>
+                  {t.add}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <ul className="automation-list" aria-label={t.title}>
+              {triggers.map((trigger) => (
+                <TriggerRow
+                  key={trigger.id}
+                  project={project}
+                  trigger={trigger}
+                  open={chosen === trigger.id}
+                  onOpen={(o) => setChosen(o ? trigger.id : null)}
+                  act={act}
+                  busy={busy}
+                  readOnly={readOnly}
+                />
+              ))}
+            </ul>
+          )}
+
+          {readOnly ? null : <Secrets of={project} manages={listing.manages} />}
+          {listing.sites.length ? (
+            <section className="block" aria-labelledby="sec-sites">
+              <h2 id="sec-sites" className="automation-section">
+                {t.sites}
+              </h2>
+              <p className="automation-about">{t.sitesHint}</p>
+              <ul className="item-list" aria-labelledby="sec-sites">
+                {listing.sites.map((site) => (
+                  <li key={site} className="item automation-site">
+                    <AinaIcon name="global" />
+                    <span className="item-main">{site}</span>
+                    {listing.manages ? (
+                      <Button
+                        small
+                        variant="ghost"
+                        disabled={busy}
+                        aria-label={t.siteRemoveOf(site)}
+                        onClick={() =>
+                          void act(
+                            () => api.call('automation.set_site', { projectId: project.id, site, allowed: false }),
+                            t.siteRemoved(site),
+                          )
+                        }
+                      >
+                        {t.siteRemove}
+                      </Button>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          <div className="block">
+            <Fold title={text.history.title}>
+              <RecentChanges project={project} about="automation" />
+            </Fold>
+          </div>
+        </article>
       </div>
-
-      {listing.paused ? (
-        <div className="aina-notice" data-tone="neutral">
-          <p>{t.allPaused}</p>
-        </div>
-      ) : null}
-      {readOnly ? (
-        <div className="aina-notice" data-tone="neutral">
-          <p>{t.readOnly}</p>
-        </div>
-      ) : (
-        <Asks project={project} listing={listing} act={act} busy={busy} />
-      )}
-
-      {triggers.length === 0 ? (
-        <p className="muted">{t.empty}</p>
-      ) : (
-        <ul className="item-list" aria-label={t.title}>
-          {triggers.map((trigger) => (
-            <TriggerItem
-              key={trigger.id}
-              project={project}
-              trigger={trigger}
-              open={open === trigger.id}
-              onOpen={(o) => setOpen(o ? trigger.id : null)}
-              onEdit={() => setEditing(trigger)}
-              act={act}
-              busy={busy}
-              readOnly={readOnly}
-            />
-          ))}
-        </ul>
-      )}
-
-      {readOnly ? null : <Secrets of={project} manages={listing.manages} />}
-      {listing.sites.length ? (
-        <section className="block" aria-labelledby="sec-sites">
-          <h2 id="sec-sites" className="block-title">
-            {t.sites}
-          </h2>
-          <p className="aina-hint">{t.sitesHint}</p>
-          <ul className="item-list" aria-labelledby="sec-sites">
-            {listing.sites.map((site) => (
-              <li key={site} className="item">
-                <span className="item-main">
-                  <span className="item-title">{site}</span>
-                </span>
-                {listing.manages ? (
-                  <Button
-                    small
-                    disabled={busy}
-                    aria-label={t.siteRemoveOf(site)}
-                    onClick={() =>
-                      void act(
-                        () => api.call('automation.set_site', { projectId: project.id, site, allowed: false }),
-                        t.siteRemoved(site),
-                      )
-                    }
-                  >
-                    {t.siteRemove}
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      <details className="block">
-        <summary className="block-title">{t.history}</summary>
-        <RecentChanges project={project} about="automation" />
-      </details>
-    </article>
+      <SidePanel id={PANEL} open={found !== null} title={shown?.name ?? ''} onClose={close}>
+        {shown ? (
+          <TriggerDetails
+            key={shown.id}
+            project={project}
+            trigger={shown}
+            act={act}
+            busy={busy}
+            readOnly={readOnly}
+            onEdit={() => setEditing(shown)}
+          />
+        ) : null}
+      </SidePanel>
+    </>
   )
 }
 
@@ -334,12 +383,37 @@ const agentOf = (action: Extract<Trigger['action'], { kind: 'wake' }>) =>
 export const whatOf = ({ action }: Trigger) =>
   action.kind === 'wake' ? t.wakes(agentOf(action)) : t.calls(action.method, URL.parse(action.url)?.host ?? action.url)
 
-function TriggerItem({
+const pausedCodes: readonly string[] = ['paused', 'project_paused']
+/** Someone was asked and has not said yet: nothing is wrong. */
+const askedCodes: readonly string[] = ['needs_consent', 'needs_site']
+
+/** What keeps it from running, or what went wrong the last time. That it is switched off, its switch says. */
+export function Trouble({ trigger }: { trigger: Trigger }) {
+  const { standing, lastRun, yours } = trigger
+  if (standing && pausedCodes.includes(standing.code)) return null
+  const asked = standing !== null && askedCodes.includes(standing.code)
+  const words = standing
+    ? standing.code === 'agent_no_address' && yours
+      ? t.noAddress
+      : standing.message
+    : lastRun?.state === 'failed' && lastRun.problem
+      ? t.lastFailed(absoluteTime(lastRun.endedAt ?? lastRun.createdAt), lastRun.problem.message)
+      : null
+  if (words === null) return null
+  return (
+    <span className="automation-trouble" {...dataAttrs({ 'data-asked': asked })}>
+      <AinaIcon name={asked ? 'clock-circle' : 'danger-circle'} />
+      <span>{words}</span>
+    </span>
+  )
+}
+
+/** What it is, when it runs next, and whether it is on. The rest is beside the list. */
+function TriggerRow({
   project,
   trigger,
   open,
   onOpen,
-  onEdit,
   act,
   busy,
   readOnly,
@@ -348,80 +422,55 @@ function TriggerItem({
   trigger: Trigger
   open: boolean
   onOpen: (open: boolean) => void
-  onEdit: () => void
   act: Act
   busy: boolean
   readOnly: boolean
 }) {
-  const { source, action, standing, lastRun, paused } = trigger
-  const Icon = source.kind === 'cron' ? Clock : Webhook
-  const [next] = source.kind === 'cron' ? source.next : []
-  const id = `trigger-${trigger.id}`
+  const { source, action, standing, paused } = trigger
+  const [next] = source.kind === 'cron' && !standing ? source.next : []
   return (
-    <li className="automation-item">
-      <div className="item">
-        <span className="item-icon" aria-hidden="true">
-          <Icon size={16} strokeWidth={1.75} />
+    <li className="automation-item" {...dataAttrs({ 'data-open': open, 'data-off': paused !== null })}>
+      <AinaIcon name={source.kind === 'cron' ? 'alarm' : 'bolt'} />
+      <span className="automation-words">
+        <button
+          type="button"
+          id={rowId(trigger.id)}
+          className="automation-name"
+          aria-expanded={open}
+          aria-controls={open ? PANEL : undefined}
+          onClick={() => onOpen(!open)}
+        >
+          {trigger.name}
+        </button>
+        <span className="automation-what">
+          {whenOf(trigger)} ·{' '}
+          {action.kind === 'wake' && action.agent ? <AgentAvatar agent={action.agent} size={20} beside /> : null}{' '}
+          {whatOf(trigger)}
         </span>
-        <span className="item-main">
-          <button
-            type="button"
-            className="automation-name"
-            aria-expanded={open}
-            aria-controls={open ? id : undefined}
-            onClick={() => onOpen(!open)}
-          >
-            {trigger.name}
-          </button>
-          <span className="item-meta">
-            {whenOf(trigger)} ·{' '}
-            {action.kind === 'wake' && action.agent ? <AgentAvatar agent={action.agent} size={20} beside /> : null}{' '}
-            {whatOf(trigger)}
-          </span>
-          {standing && standing.code !== 'paused' && standing.code !== 'project_paused' ? (
-            <span className="item-meta automation-problem">{standing.message}</span>
-          ) : lastRun?.problem && lastRun.state === 'failed' ? (
-            <span className="item-meta automation-problem">
-              {t.lastFailed(absoluteTime(lastRun.endedAt ?? lastRun.createdAt), lastRun.problem.message)}
-            </span>
-          ) : next && !standing ? (
-            <span className="item-meta">{t.next(absoluteTime(next))}</span>
-          ) : null}
-        </span>
-        <label className="check-row compact">
-          <input
-            type="checkbox"
-            checked={paused === null}
-            disabled={busy || readOnly}
-            aria-label={t.enabledOf(trigger.name)}
-            onChange={(e) => {
-              const on = e.currentTarget.checked
-              void act(
-                () =>
-                  api.call('automation.set_paused', {
-                    projectId: project.id,
-                    triggerIds: [trigger.id],
-                    paused: !on,
-                  }),
-                on ? t.resumed(trigger.name) : t.paused(trigger.name),
-              )
-            }}
-          />
-          <span>{t.enabled}</span>
-        </label>
-      </div>
-      {open ? (
-        <div id={id} className="automation-details">
-          <TriggerDetails
-            project={project}
-            trigger={trigger}
-            act={act}
-            busy={busy}
-            readOnly={readOnly}
-            onEdit={onEdit}
-          />
-        </div>
-      ) : null}
+        <Trouble trigger={trigger} />
+      </span>
+      {next ? <span className="automation-next">{t.next(comingTime(next))}</span> : null}
+      <input
+        type="checkbox"
+        // biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says itself whether it is checked
+        role="switch"
+        className="aina-switch"
+        checked={paused === null}
+        disabled={busy || readOnly}
+        aria-label={t.enabledOf(trigger.name)}
+        onChange={(e) => {
+          const on = e.currentTarget.checked
+          void act(
+            () =>
+              api.call('automation.set_paused', {
+                projectId: project.id,
+                triggerIds: [trigger.id],
+                paused: !on,
+              }),
+            on ? t.resumed(trigger.name) : t.paused(trigger.name),
+          )
+        }}
+      />
     </li>
   )
 }

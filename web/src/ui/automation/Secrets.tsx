@@ -1,6 +1,5 @@
-import { Button } from '@aina/ui'
+import { AinaIcon, Button } from '@aina/ui'
 import '../../styles/automation.css'
-import { KeyRound } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
@@ -70,19 +69,16 @@ export function Secrets({ of, manages = true }: { of: Project | 'me'; manages?: 
   if (!manages && !names.length) return null
   return (
     <section className={projectId ? 'block secrets' : 'account-section secrets'} aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} className={projectId ? 'block-title' : undefined}>
+      <h2 id={`${id}-title`} className={projectId ? 'automation-section' : undefined}>
         {projectId ? t.projectTitle : t.myTitle}
       </h2>
-      <p className="aina-hint">{!manages ? t.memberHint : projectId ? t.projectHint : t.myHint}</p>
-      {manages ? <p className="aina-hint">{t.risk}</p> : null}
+      <p className="automation-about">{!manages ? t.memberHint : projectId ? t.projectHint : t.myHint}</p>
       {manages ? (
         secrets.length ? (
           <ul className="item-list" aria-labelledby={`${id}-title`}>
             {secrets.map((s) => (
               <li key={s.id} className="item">
-                <span className="item-icon" aria-hidden="true">
-                  <KeyRound size={16} strokeWidth={1.75} />
-                </span>
+                <AinaIcon name="key-minimalistic" />
                 <span className="item-main">
                   <span className="item-title">
                     {s.name}
@@ -92,15 +88,15 @@ export function Secrets({ of, manages = true }: { of: Project | 'me'; manages?: 
                   <Uses secret={s} />
                 </span>
                 <span className="item-actions">
-                  <Button small aria-label={t.editOf(s.name)} onClick={() => setEditing(s)}>
+                  <Button small variant="ghost" aria-label={t.editOf(s.name)} onClick={() => setEditing(s)}>
                     {t.edit}
                   </Button>
-                  <Button small danger aria-label={t.removeOf(s.name)} onClick={() => setRemoving(s)}>
+                  <Button small variant="ghost" danger aria-label={t.removeOf(s.name)} onClick={() => setRemoving(s)}>
                     {t.remove}
                   </Button>
                 </span>
                 {editing !== 'new' && editing?.id === s.id ? (
-                  <SecretForm secret={s} onSave={save} onClose={() => setEditing(null)} />
+                  <SecretForm secret={s} main={!projectId} onSave={save} onClose={() => setEditing(null)} />
                 ) : null}
               </li>
             ))}
@@ -116,7 +112,7 @@ export function Secrets({ of, manages = true }: { of: Project | 'me'; manages?: 
         </ul>
       )}
       {!manages ? null : editing === 'new' ? (
-        <SecretForm secret={null} onSave={save} onClose={() => setEditing(null)} />
+        <SecretForm secret={null} main={!projectId} onSave={save} onClose={() => setEditing(null)} />
       ) : (
         <div className="form-actions">
           <Button small onClick={() => setEditing('new')}>
@@ -158,10 +154,13 @@ function Uses({ secret }: { secret: Secret }) {
 
 function SecretForm({
   secret,
+  main,
   onSave,
   onClose,
 }: {
   secret: Secret | null
+  /** The automations' page has its own main button. */
+  main: boolean
   onSave: (values: Values) => Promise<void>
   onClose: () => void
 }) {
@@ -309,11 +308,14 @@ function SecretForm({
           {wrong('prefix')}
         </div>
       ) : null}
+      <p className="automation-about">{t.risk}</p>
       <div className="form-actions">
-        <Button type="submit" variant="primary" disabled={busy}>
+        <Button type="submit" variant={main ? 'primary' : 'default'} disabled={busy}>
           {t.save}
         </Button>
-        <Button onClick={onClose}>{t.cancel}</Button>
+        <Button variant="ghost" onClick={onClose}>
+          {t.cancel}
+        </Button>
       </div>
     </form>
   )
