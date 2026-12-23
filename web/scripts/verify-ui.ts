@@ -170,6 +170,7 @@ async function gallery(browser: Browser) {
         await page.waitForTimeout(600)
         const found = await untidy(frame)
         assert(!found.length, `${at}: ${found.join(', ')}`)
+        if (at === 'budget') assert(!(await frame.getByText('找不到欄位').count()), 'the example misses a column')
         const tall = await frame.evaluate(() => document.documentElement.scrollHeight)
         const size = views[view].viewport
         await page.setViewportSize({ width: size.width, height: Math.max(size.height, tall) })
