@@ -1,3 +1,4 @@
+import { AinaIcon } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
 import {
   Autocomplete,
@@ -6,7 +7,6 @@ import {
   AutocompleteItem,
   AutocompleteList,
 } from '@ui-sdk/react/autocomplete'
-import { X } from 'lucide-react'
 import type { ProjectId } from '../../domain'
 import { beginEdit, type FileInfo, library } from '../../state/files'
 import { text } from '../../text'
@@ -67,7 +67,7 @@ export function TagEditor({
                 aria-label={text.files.tagRemove(t)}
                 onClick={() => library.tag(beginEdit(projectId), files, { remove: [t] })}
               >
-                <X size={12} strokeWidth={2.25} aria-hidden="true" />
+                <AinaIcon name="close" />
               </button>
             )}
           </span>

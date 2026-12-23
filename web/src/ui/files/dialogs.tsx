@@ -1,3 +1,4 @@
+import { AinaIcon } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -15,12 +16,12 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/react/dialog'
-import { FolderPlus, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { folderProblem } from '../../../../server/src/core/filename'
 import type { ProjectId } from '../../domain'
 import { type FileInfo, inFolder, joinPath, parentOf } from '../../state/files'
 import { text } from '../../text'
+import { SearchIcon } from '../parts'
 import { FileIcon } from './fileIcon'
 import type { Row } from './rows'
 import { addTags, TagEditor } from './Tags'
@@ -80,7 +81,7 @@ export function MoveDialog({
           onAction={(value) => onMove(value.slice(2))}
         >
           <div className="command-search">
-            <Search size={17} strokeWidth={1.75} aria-hidden="true" />
+            <SearchIcon />
             <CommandInput
               className="command-input"
               aria-label={text.files.moveTitle(whatOf(moving))}
@@ -99,7 +100,7 @@ export function MoveDialog({
             ))}
             {canCreate && created ? (
               <CommandItem value={`n:${created}`} label={created} className="command-item">
-                <FolderPlus className="command-icon" size={16} strokeWidth={1.75} aria-hidden="true" />
+                <AinaIcon name="add-folder" className="command-icon" width={16} height={16} />
                 <span className="command-text">{text.files.moveCreate(created)}</span>
               </CommandItem>
             ) : null}
