@@ -49,6 +49,7 @@ import type {
   TerminalEvent,
   Usage,
 } from '../terminal/protocol'
+import type { FaceBook, Faces } from './faces'
 import type { Files } from './files'
 import { type FinishUpload, receiveFile } from './receiving'
 import { eventRecord } from './services'
@@ -155,6 +156,7 @@ export type TerminalDeps = {
   readonly aina: AinaDb
   readonly stores: ProjectStores
   readonly gate: Gate
+  readonly faces: FaceBook
   readonly files: Files
   readonly finishUpload: FinishUpload
   readonly resume: (grantee: Grantee) => Session | null
@@ -644,8 +646,8 @@ export function createTerminal(deps: TerminalDeps) {
   const runningOf = (desk: Desk | undefined) => [...(desk?.commands.values() ?? [])].filter(isRunning)
 
   /** Someone who only takes part learns who is working here, and no more. */
-  const outline = (desk: Desk | undefined) => ({
-    running: [...new Set(runningOf(desk).flatMap((c) => (c.tag.agent ? [nameOf(c.tag)] : [])))],
+  const outline = (desk: Desk | undefined, seen: Faces) => ({
+    running: [...new Set(runningOf(desk).flatMap((c) => c.tag.agent ?? []))].flatMap((id) => seen.agent(id) ?? []),
   })
 
   async function state(h: Handle) {
@@ -657,10 +659,11 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   function shown(h: Handle, userId: UserId, desk: Desk, problem: TerminalNotReady | null) {
+    const seen = deps.faces.of(h.session)
     const base = {
       problem: problem && text.terminal.notReady[problem],
       kind: known?.kind ?? null,
-      ...outline(desk),
+      ...outline(desk, seen),
     }
     if (!atLeast(h.role, 'develop')) return { ...base, inside: null }
     const owner = h.role === 'owner'
@@ -677,7 +680,8 @@ export function createTerminal(deps: TerminalDeps) {
               kind: info.kind,
               text: info.text,
               by: nameOf(tag),
-              agentId: tag.agent,
+              /** null: a person's own shell. */
+              agent: tag.agent && seen.agent(tag.agent),
               reason: tag.meta.reason,
               startedAt: info.startedAt,
               end: info.end,
@@ -690,6 +694,7 @@ export function createTerminal(deps: TerminalDeps) {
         agents: gate.agentsIn(desk.projectId, 'develop').map((agent) => ({
           agentId: agent.id,
           name: agent.name,
+          ...seen.image(agent.id),
           owner: agent.owner === userId ? null : (aina.user(agent.owner)?.name ?? ''),
           paused: aina.terminal.paused(agent.id, desk.projectId),
           mayPause: owner || agent.owner === userId,
@@ -1122,9 +1127,10 @@ export function createTerminal(deps: TerminalDeps) {
     /** For the badges in the tree: where agents run something right now. */
     overview(session: Session) {
       if (session.actor.kind !== 'human') return fail.notFound()
+      const seen = deps.faces.of(session)
       return {
         projects: gate.readable(session).flatMap((h) => {
-          const { running } = outline(desks.get(h.project.id))
+          const { running } = outline(desks.get(h.project.id), seen)
           return running.length ? [{ projectId: h.project.id, nodeId: terminalNode(h)?.id ?? null, running }] : []
         }),
       }

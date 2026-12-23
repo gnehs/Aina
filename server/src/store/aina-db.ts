@@ -17,6 +17,7 @@ import type { ProjectLifecycle } from '../core/lifecycle'
 import { createAddressTable } from './addresses'
 import { createAppTables } from './apps'
 import { createAutomationTables } from './automation'
+import { createAvatarTable } from './avatars'
 import { projectRows } from './belongings'
 import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
@@ -411,9 +412,12 @@ export function createAinaDb(db: Db) {
   /** One transaction, joining the caller's when one is already open. */
   const transaction = <T>(fn: () => T): T => (db.inTransaction ? fn() : db.tx(fn))
 
+  const avatars = createAvatarTable(db)
+
   return {
     db,
     transaction,
+    avatars,
     /** SSO links, and the directory an identity service keeps over SCIM (store/identities.ts). */
     ...createIdentityTables(db, transaction),
     /** Where agent-made web pages are opened, and who is using them (store/apps.ts). */
@@ -1305,13 +1309,14 @@ export function createAinaDb(db: Db) {
       db.run('UPDATE agents SET system = ? WHERE id = ?', [system, id])
     },
 
-    /** Revoking an agent is final: every token it holds stops working. */
+    /** Revoking an agent is final: its picture goes and every token it holds stops working. */
     revokeAgent(id: AgentId): void {
       transaction(() => {
         const at = now()
         db.run('UPDATE agents SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL', [at, id])
         db.run('UPDATE tokens SET revoked_at = ? WHERE agent_id = ? AND revoked_at IS NULL', [at, id])
         db.run('DELETE FROM agent_wakes WHERE agent_id = ?', [id])
+        avatars.remove({ agent: id })
       })
     },
 

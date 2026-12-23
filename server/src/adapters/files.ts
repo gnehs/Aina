@@ -36,7 +36,8 @@ const inlineTypes: ReadonlySet<string> = new Set([
   'application/pdf',
 ])
 
-const contentPolicy = "default-src 'none'; frame-ancestors 'self'; sandbox"
+/** For a file someone sent: even opened as a page it runs and loads nothing. */
+export const contentPolicy = "default-src 'none'; frame-ancestors 'self'; sandbox"
 
 /** RFC 6266: a plain ASCII name for old clients, the real one in UTF-8. */
 export function contentDisposition(kind: 'inline' | 'attachment', name: string): string {

@@ -1,6 +1,7 @@
 import { type Context, Hono, type MiddlewareHandler } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import { type Automation, automationPolicy } from '../actions/automation'
+import type { Avatars } from '../actions/avatars'
 import type { Browser } from '../actions/browser'
 import type { RequestFrom } from '../actions/define'
 import type { Exports } from '../actions/exports'
@@ -34,7 +35,7 @@ import type { LinkVisitor } from '../core/visitor'
 import type { Registry } from '../registry'
 import { type AppSite, isAppPath } from './apps'
 import { bodyLimit, withinBodyLimit } from './body'
-import { createFileRoutes, fileNotFound, fileResponse, linkGone } from './files'
+import { contentPolicy, createFileRoutes, fileNotFound, fileResponse, linkGone } from './files'
 import { gitLoginRequired } from './git'
 import type { GuestBudget } from './guest-budget'
 import { type LiveHandler, openBrowserLive, openTerminalLive } from './live'
@@ -180,6 +181,7 @@ export function createHttpApp(deps: {
   /** The address SCIM resources name themselves by. */
   siteUrl: () => string
   files: Files['web']
+  avatars: Pick<Avatars, 'serve'>
   exports: Exports['web']
   /** The apps agents write, under /app/ (adapters/apps.ts). */
   apps: AppSite
@@ -609,6 +611,23 @@ export function createHttpApp(deps: {
     c.header('content-type', 'image/png')
     c.header('cache-control', 'no-store')
     return c.body(new Uint8Array(png))
+  })
+  /**
+   * The picture of someone this person can see (docs/decisions/42). The address changes with the picture, so
+   * it is kept for good. Aina made the file itself (account/avatar/), and still it is never opened as a page.
+   */
+  app.get('/api/avatars/:of/:hash', (c) => {
+    const who = identify(c, 'web')
+    if ('error' in who) return who.error
+    const webp = deps.avatars.serve(who.session, c.req.param('of'), c.req.param('hash'))
+    if (!webp) return failure('not_found', text.errors.notFound, 404)
+    c.header('content-type', 'image/webp')
+    c.header('content-security-policy', contentPolicy)
+    c.header('x-content-type-options', 'nosniff')
+    c.header('cross-origin-resource-policy', 'same-origin')
+    c.header('cache-control', 'private, max-age=31536000, immutable')
+    c.header('vary', 'Cookie, Authorization')
+    return c.body(new Uint8Array(webp))
   })
   app.get('/api/terminal/live/:projectId', (c) => live(c, (s, id) => openTerminalLive(deps.terminal, s, id)))
 

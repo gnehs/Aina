@@ -1,10 +1,14 @@
 import { defineAction } from '../actions/define'
+import { avatarPolicy } from '../core/avatar'
+import { idPrefix } from '../core/ids'
 import {
   DisplayNameSchema,
+  FileIdSchema,
   LoginIdSchema,
   NewPasswordSchema,
   PasskeyIdSchema,
   PasswordSchema,
+  ProjectIdSchema,
   TimeZoneSchema,
   z,
 } from '../core/schema'
@@ -85,6 +89,50 @@ export const updateProfile = defineAction({
   input: ProfileInput,
   example: { displayName: '小安', timezone: 'Asia/Taipei' },
   run: (ctx, input) => ctx.services.profile.update(ctx.session, input),
+})
+
+export const setAvatar = defineAction({
+  name: 'account.set_avatar',
+  summary: text.avatars.actions.setOwn,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  /** The picture the page cropped, as base64. null takes the avatar away. */
+  input: z.object({
+    image: z
+      .base64()
+      .max(Math.ceil(avatarPolicy.maxCroppedBytes / 3) * 4)
+      .nullable(),
+  }),
+  example: { image: null },
+  async run(ctx, input) {
+    if (input.image === null) ctx.services.avatars.remove(ctx.session)
+    else await ctx.services.avatars.setCropped(ctx.session, input.image)
+    return ctx.services.me(ctx.session)
+  },
+})
+
+/** An agent's own picture. It is the one thing about itself an agent decides (docs/decisions/42). */
+export const setAgentAvatar = defineAction({
+  name: 'account.set_agent_avatar',
+  summary: text.avatars.actions.setAgent,
+  mcp: { tool: 'set_avatar' },
+  scope: 'account',
+  mutates: true,
+  availableTo: (actor) => actor.kind === 'agent',
+  input: z.object({ image: z.object({ projectId: ProjectIdSchema, fileId: FileIdSchema }).nullable() }),
+  example: {
+    image: {
+      projectId: `${idPrefix.project}01JEXAMPLE0000000000000000`,
+      fileId: `${idPrefix.file}01JEXAMPLE0000000000000000`,
+    },
+  },
+  async run(ctx, input) {
+    if (input.image === null) ctx.services.avatars.remove(ctx.session)
+    else await ctx.services.avatars.setFromFile(ctx.session, input.image)
+    return {}
+  },
 })
 
 export const security = defineAction({

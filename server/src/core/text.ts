@@ -290,6 +290,23 @@ export const text = {
     externalIdFixed: 'externalId 建立後不能改',
     method: '不支援這個方法',
   },
+  avatars: {
+    actions: {
+      setOwn: '換掉或移除自己的頭貼',
+      setAgent:
+        '設定你自己的頭貼，人看到你的名字時旁邊就是這張圖。先用 create_upload_url 把一張 PNG、JPEG 或 WebP 放進檔案庫，再把 projectId 和 fileId 給這個工具；image 給 null 是移除。圖會裁成中間的正方形、縮成 256×256、顯示成圓形，背景透明的圖四周會留白。Aina 存的是重新做的圖，設好之後檔案庫裡那個檔案可以刪掉。',
+      removeAgent: '移除自己的 AI 夥伴的頭貼',
+    },
+    unreadable: {
+      format: '頭貼只收 PNG、JPEG 和 WebP',
+      size: '這張圖太大，每一邊最多 4096 像素。請先縮小',
+      broken: '這張圖打不開，檔案可能壞了。請換一張，或重新存檔再試',
+      blank: '這張圖是全透明的，沒有東西可以顯示',
+      busy: '現在要處理的圖太多，請稍後再試',
+      heavy: (bytes: number) => `這個檔案太大，頭貼的圖最多 ${bytes / 1024 / 1024} MB`,
+    },
+    tooOften: (minutes: number) => `換頭貼太頻繁，請 ${minutes} 分鐘後再試`,
+  },
   isolate: {
     /** Said by everything that opens or computes other people's content. */
     off: '這台伺服器關不住處理檔案、公式和程式的子程序，所以這個功能停用。請管理員看 Aina 的啟動紀錄，裡面有原因和修法',
@@ -299,7 +316,7 @@ export const text = {
     ) =>
       why === 'crashed'
         ? `檢查子程序有沒有關住時，子程序沒有回應（${detail}）。下次用到時會再檢查一次，在那之前不處理任何內容。`
-        : `已停用匯入、匯出、APP 建置、SQL、公式計算和文件的 Markdown，其他功能照常。原因：${
+        : `已停用匯入、匯出、APP 建置、SQL、公式計算、文件的 Markdown 和換頭貼，其他功能照常。原因：${
             {
               no_seccomp: '主機的核心沒有 seccomp。請換成有編入 CONFIG_SECCOMP_FILTER 的核心，或把 Aina 裝在虛擬機器裡',
               seccomp_refused: `容器不准子程序加上自己的 seccomp 限制（錯誤碼 ${detail}）。請拿掉 compose.yaml 裡自訂的 seccomp 設定，用 Docker 內建的`,

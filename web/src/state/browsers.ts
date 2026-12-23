@@ -28,7 +28,7 @@ function tellNeeds(projects: readonly BrowserActivity[]) {
       told.add(n.id)
       if (watching) continue
       const { nodeId } = p
-      notify(text.browser.needs[n.kind](n.agent), {
+      notify(text.browser.needs[n.kind](n.agent.name), {
         id: noticeOf(n.id),
         type: 'warning',
         description: text.browser.needsBody(p.projectName, n.message),

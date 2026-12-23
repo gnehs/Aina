@@ -80,7 +80,7 @@ function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
   if (!inside) {
     return (
       <div className="terminal-alone" role="status">
-        <h2>{desk.running.length ? t.runningBy(desk.running) : t.quiet}</h2>
+        <h2>{desk.running.length ? t.runningBy(desk.running.map((a) => a.name)) : t.quiet}</h2>
         <p className="muted">{t.developersOnly}</p>
       </div>
     )

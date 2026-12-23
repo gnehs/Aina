@@ -52,7 +52,7 @@ describe('who may use the terminal', () => {
   test('someone who only takes part learns who is running something, and nothing else', async () => {
     const { w, run, state, as, cat } = await desk()
     await run('sleep 9; echo secret')
-    expect(await state(cat)).toMatchObject({ running: ['Rakazo'], inside: null })
+    expect(await state(cat)).toMatchObject({ running: [{ name: 'Rakazo' }], inside: null })
     for (const [action, input] of [
       ['terminal.open_shell', { cols: 80, rows: 24 }],
       ['terminal.stop', { id: null }],

@@ -45,6 +45,7 @@ import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
 import { type AppTabDeps, type AppTabInfo, type AppWish, createAppTabs } from './browser-apps'
 import { devtoolsText } from './browser-devtools'
+import type { FaceBook } from './faces'
 import type { Files } from './files'
 import { type FinishUpload, receiveFile } from './receiving'
 import { writeMetaFor } from './services'
@@ -123,6 +124,7 @@ export type DeskState = {
   readonly agents: readonly {
     readonly agentId: AgentId
     readonly name: string
+    readonly image?: string
     readonly state: BrowserState | null
     readonly acting: boolean
     readonly help: { readonly why: Help['why']; readonly message: string } | null
@@ -201,6 +203,7 @@ type Viewer = {
 export type BrowserDeps = {
   readonly aina: AinaDb
   readonly gate: Gate
+  readonly faces: FaceBook
   readonly files: Files
   readonly apps: AppTabDeps['apps']
   /** A page's own address, answered as the agent whose tab it is. */
@@ -382,6 +385,7 @@ export function createBrowser(deps: BrowserDeps) {
 
   const state = (desk: Desk): DeskState => {
     const now = Date.now()
+    const { image } = deps.faces.seenBy(desk.userId)
     const agents = aina.agentsOf(desk.userId).flatMap((agent) => {
       const state = browsing(agent.id, desk.projectId)
       if (state === null) return []
@@ -390,6 +394,7 @@ export function createBrowser(deps: BrowserDeps) {
         {
           agentId: agent.id,
           name: agent.name,
+          ...image(agent.id),
           state,
           acting: lane !== undefined && isActing(lane, now),
           help: lane?.help ? { why: lane.help.why, message: lane.help.message } : null,
@@ -1101,20 +1106,23 @@ export function createBrowser(deps: BrowserDeps) {
       const { actor } = session
       if (actor.kind !== 'human') return fail.notFound()
       const now = Date.now()
+      const faces = deps.faces.of(session)
       return {
         projects: gate.readable(session).flatMap((h) => {
           const desk = desks.get(`${actor.userId}/${h.project.id}`)
           const lanes = [...(desk?.lanes.values() ?? [])]
-          const named = (l: Lane) => aina.agent(l.agentId)?.name ?? ''
-          const acting = lanes.filter((l) => isActing(l, now)).map(named)
-          const needs = lanes.flatMap((l) => [
-            ...(l.help && browsing(l.agentId, h.project.id) === 'on'
-              ? [{ id: `${l.agentId}:${l.help.at}`, agent: named(l), kind: 'help' as const, message: l.help.message }]
-              : []),
-            ...[...l.approvals.values()]
-              .filter((a) => a.state === 'waiting' && !expired(a))
-              .map((a) => ({ id: a.id, agent: named(l), kind: 'approval' as const, message: a.what })),
-          ])
+          const acting = lanes.flatMap((l) => (isActing(l, now) ? (faces.agent(l.agentId) ?? []) : []))
+          const needs = lanes.flatMap((l) => {
+            const agent = faces.agent(l.agentId)
+            if (!agent) return []
+            const asked = [...l.approvals.values()].filter((a) => a.state === 'waiting' && !expired(a))
+            return [
+              ...(l.help && browsing(l.agentId, h.project.id) === 'on'
+                ? [{ id: `${l.agentId}:${l.help.at}`, agent, kind: 'help' as const, message: l.help.message }]
+                : []),
+              ...asked.map((a) => ({ id: a.id, agent, kind: 'approval' as const, message: a.what })),
+            ]
+          })
           const others = othersIn(h.project.id, actor.userId)
           return acting.length || needs.length || others.length
             ? [

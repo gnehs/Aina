@@ -23,6 +23,8 @@ export type Screen = {
   write(bytes: Uint8Array, is: Pick<FrameHead, 'gap' | 'old'>, done: () => void): void
 }
 
+const idsOf = (agents: TerminalDesk['running'] | undefined) => agents?.map((a) => a.id).join()
+
 type State = {
   readonly link: LinkState
   readonly desk: TerminalDesk | null
@@ -47,7 +49,7 @@ class TerminalView {
       },
       text: (m) => {
         const { state } = m as { state: TerminalDesk }
-        if (state.running.join() !== this.state.desk?.running.join()) terminalActivity.refresh()
+        if (idsOf(state.running) !== idsOf(this.state.desk?.running)) terminalActivity.refresh()
         this.set({ desk: state, blocked: keepPlaces(this.state.blocked, state.inside?.blocked ?? []) })
       },
       bytes: (head, bytes) => this.draw(head as FrameHead, bytes),

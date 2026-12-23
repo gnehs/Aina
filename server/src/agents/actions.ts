@@ -66,6 +66,18 @@ export const revokeAgent = defineAction({
   run: (ctx, input) => ctx.services.agents.revoke(ctx.session, input.agentId),
 })
 
+export const removeAgentAvatar = defineAction({
+  name: 'agents.remove_avatar',
+  summary: text.avatars.actions.removeAgent,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ agentId: AgentIdSchema }),
+  example: { agentId: exampleAgent },
+  run: (ctx, input) => ctx.services.agents.removeAvatar(ctx.session, input.agentId),
+})
+
 export const issueToken = defineAction({
   name: 'agents.issue_token',
   summary: text.actions.issueToken,

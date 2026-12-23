@@ -338,7 +338,10 @@ describe('where children cannot be locked in', () => {
     const live = await startLiveServer(dir, {}, withoutLocks)
     try {
       expect((await fetch(`${live.base}/healthz`)).status).toBe(200)
-      await until(() => live.log().includes('已停用匯入、匯出、APP 建置、SQL、公式計算和文件的 Markdown'), 60_000)
+      await until(
+        () => live.log().includes('已停用匯入、匯出、APP 建置、SQL、公式計算、文件的 Markdown 和換頭貼'),
+        60_000,
+      )
       expect(live.log()).toContain(process.platform === 'linux' ? '容器不准子程序' : 'macOS 不讓子程序進入沙盒')
     } finally {
       live.proc.kill()
