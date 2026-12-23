@@ -176,6 +176,11 @@ export function createConnections(aina: AinaDb, opts: { readonly limits: Limits;
     if (stage.kind === 'approved') return stage.agent.agentId
     return stage.kind === 'connected' ? (aina.token(stage.tokenId)?.agentId ?? null) : null
   }
+  const returnsTo = (reply: Reply): Connection['returnsTo'] => {
+    if (reply.kind !== 'return') return null
+    const { host, pathname } = new URL(reply.redirectUri)
+    return { host, path: pathname }
+  }
   const shown = (r: Request): Connection => ({
     ...r.claim,
     code: shownCode(r.code),
@@ -184,7 +189,7 @@ export function createConnections(aina: AinaDb, opts: { readonly limits: Limits;
     expiresAt: new Date(r.expiresAt).toISOString(),
     stage: r.stage.kind,
     agentId: agentOf(r.stage),
-    returnsTo: r.reply.kind === 'return' ? new URL(r.reply.redirectUri).host : null,
+    returnsTo: returnsTo(r.reply),
   })
 
   /** The request behind a code: open to everyone while it waits, then only to whoever dealt with it. */

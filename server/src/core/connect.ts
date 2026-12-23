@@ -16,10 +16,11 @@ export type Connection = ConnectClaim & {
   /** Which agent it became. null until the person says yes: before that the request may only claim to be one. */
   readonly agentId: AgentId | null
   /**
-   * The site the browser goes back to on approval, for a tool that asked through the authorization address
-   * (docs/decisions/43). Such a request has no code to compare. null for an agent that asked with a prompt.
+   * Where the browser goes back to on approval, for a tool that asked through the authorization address
+   * (docs/decisions/43): the site, and the path, since one site may hold anyone's pages. Such a request has
+   * no code to compare. null for an agent that asked with a prompt.
    */
-  readonly returnsTo: string | null
+  readonly returnsTo: { readonly host: string; readonly path: string } | null
 }
 
 /** What approving answers. */
