@@ -39,7 +39,8 @@ function linuxCard(asked: 'auto' | 'intel' | 'nvidia'): 'intel' | 'nvidia' | nul
     }
   })
   if (existsSync('/dev/nvidiactl')) present.push(vendors.nvidia)
-  const order = asked === 'auto' ? (['intel', 'nvidia'] as const) : [asked]
+  // NVIDIA first: on a UHD 730 the GPU process cannot enter its sandbox, it seems for the threads Mesa's driver starts.
+  const order = asked === 'auto' ? (['nvidia', 'intel'] as const) : [asked]
   return order.find((v) => present.includes(vendors[v])) ?? null
 }
 

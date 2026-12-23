@@ -74,7 +74,7 @@ RENDER_GID=109
 
 **Intel**
 
-試過的 UHD 730 用不了：繪圖程序進不了沙箱，Aina 會改用 CPU。其他 Intel 顯示卡還沒試過，照「檢查」的 7 看結果。
+試過的 UHD 730 目前用不了：繪圖程序進不了沙箱，Aina 會改用 CPU。原因看起來是 Intel 的 Mesa 驅動一載入就開背景執行緒。試過的設定都避不開。其他 Intel 顯示卡還沒試過，但用的是同一套驅動。以後 Mesa 或 Chromium 更新了可以再試，照「檢查」的 7 看結果。
 
 1. 主機上要有 `/dev/dri/renderD128`。Unraid 沒有的話，在 `/boot/config/modprobe.d/` 確認沒有停用 `i915`，再重開。
 2. 有兩張卡時，確認哪一個是 Intel：`cat /sys/class/drm/renderD128/device/vendor`，`0x8086` 是 Intel，`0x10de` 是 NVIDIA。不是 128 就設 `RENDER_NODE=/dev/dri/renderD129`。
@@ -95,7 +95,7 @@ RENDER_GID=109
      docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d --build
    ```
 
-兩張都有時用 NVIDIA，只把它掛進容器。兩張都掛進來時，「自動選」會先試 Intel，不行就直接改用 CPU，不會再試 NVIDIA，所以要在設定選「NVIDIA」。
+兩張都有時用 NVIDIA，「自動選」也會先選它。
 
 ## 檢查
 

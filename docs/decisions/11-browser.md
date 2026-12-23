@@ -143,7 +143,16 @@ CDP 截圖串流夠快，不需要 VNC 或 WebRTC。
 | UHD 730 | EGL | 進不去 | 改用 CPU |
 
 - **兩種卡都用 EGL（`--use-angle=gl-egl`）。** NVIDIA 原本用 Vulkan，沙箱進不去，顯示卡等於從來沒有用上。
-- **UHD 730 目前用不了。** 原因還沒查，不為它放寬沙箱。
+- **兩張都在時，「自動選」先選 NVIDIA。** 原本先選 Intel，結果是改用 CPU。
+- **UHD 730 目前用不了，也不為它放寬沙箱。** 原因看起來是 Intel 的 Mesa 驅動（25.0.7）一載入就開背景執行緒，而 Chromium 的繪圖程序要在還沒有這些執行緒時才進得了沙箱。那個容器裡有每個人的登入狀態，所以寧可用 CPU。`compose.gpu-intel.yaml` 留著，等新版的 Mesa 或 Chromium 再試。在 UHD 730 上試過、都不行的：
+
+  | 試法 | 繪圖程序的沙箱 | 顯示卡 |
+  |---|---|---|
+  | 拿掉影片解碼的旗標 | 進不去 | 能用 |
+  | 關掉著色器快取、glthread、Gallium 執行緒（分開關和一起關） | 進不去 | 能用 |
+  | 上面全部關掉，再限制成一顆 CPU | 進不去，還剩 `sh0` 和 `traceq0` 兩條執行緒 | 能用 |
+  | 改用 Vulkan | 進不去 | 只有部分能用 |
+  | 讓沙箱先啟動（有、沒有預載驅動） | 正常 | 驅動載不進來 |
 
 - **加速的範圍。** 網頁的合成、光柵化和 WebGL；Intel 另有 VA-API 影片解碼。CDP screencast 的 JPEG 編碼在 CPU，不會變快。
 - **看 Chromium 自己的回報，不看旗標。** 啟動後問 `SystemInfo.getInfo`，`gpu_compositing` 是 `enabled` 才算用上，之後每 5 秒再看一次。結果寫進伺服器紀錄，管理員設定也看得到。
