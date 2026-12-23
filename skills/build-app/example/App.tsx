@@ -19,7 +19,7 @@ import {
   Stack,
   toast,
 } from '@aina/ui'
-import { BookOpen, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 const library = 'nd_…'
@@ -137,11 +137,7 @@ export function App() {
       <Stack>
         {error && <Notice tone="danger">{error.message}</Notice>}
         {!data && !error && <Loading />}
-        {data?.total === 0 && (
-          <EmptyState icon={<BookOpen />} title="還沒有書">
-            {canWrite && '加入第一本想讀的書。'}
-          </EmptyState>
-        )}
+        {data?.total === 0 && <EmptyState title="還沒有書">{canWrite && '加入第一本想讀的書。'}</EmptyState>}
         {data && data.total > data.rows.length && (
           <Notice>
             共 {data.total} 本，這裡只列出 {data.rows.length} 本。

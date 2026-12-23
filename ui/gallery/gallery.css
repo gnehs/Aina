@@ -1,0 +1,18 @@
+.states {
+  display: grid;
+  grid-template-columns: 6.5em repeat(5, minmax(108px, 1fr));
+  align-items: center;
+  gap: 12px 16px;
+  padding: 18px;
+  & > div {
+    min-width: 0;
+  }
+  overflow-x: auto;
+  border-radius: var(--aina-radius-l);
+  background: var(--aina-on);
+  box-shadow: 0 0 0 1px var(--aina-line);
+  @media (max-width: 767px) {
+    margin-inline: -16px;
+    border-radius: 0;
+  }
+}

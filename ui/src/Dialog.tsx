@@ -9,18 +9,29 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@ui-sdk/react/dialog'
-import { Button } from './Button'
+import { Button, IconButton } from './Button'
+import { Close } from './glyphs'
+import { text } from './text'
 import type { ButtonProps, DialogProps } from './types'
 
 export function Dialog({ trigger, open, onOpenChange, onClosed, title, description, wide, children }: DialogProps) {
   return (
-    <Base open={open} onOpenChange={(o) => onOpenChange?.(o)} onOpenChangeComplete={(o) => !o && onClosed?.()}>
+    <Base
+      open={open}
+      onOpenChange={(o) => onOpenChange?.(o)}
+      onOpenChangeComplete={(o) => !o && onClosed?.()}
+      presentation="auto"
+    >
       {trigger ? <DialogTrigger render={trigger} /> : null}
       <DialogBackdrop className="aina-backdrop" />
       <DialogContent className="aina-dialog" data-wide={wide || undefined}>
         <DialogTitle className="aina-dialog-title">{title}</DialogTitle>
         {description ? <DialogDescription className="aina-dialog-description">{description}</DialogDescription> : null}
         <div className="aina-dialog-body">{children}</div>
+        {/* Last, so opening it puts the focus in the first field; the style sheet puts it at the top. */}
+        <BaseClose render={<IconButton label={text.closeDialog} className="aina-dialog-close" />}>
+          <Close />
+        </BaseClose>
       </DialogContent>
     </Base>
   )

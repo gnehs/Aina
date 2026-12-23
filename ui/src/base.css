@@ -20,6 +20,7 @@
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     text-autospace: normal;
+    text-spacing-trim: trim-start;
   }
 
   :where([class*="aina-"], [class*="aina-"] *) {
@@ -31,10 +32,24 @@
     outline-offset: 2px;
   }
 
+  /* Nothing moves or grows, and what opens still fades, so it does not jump into view. */
   @media (prefers-reduced-motion: reduce) {
-    [class*="aina-"] {
+    [class*="aina-"],
+    [class*="aina-"]::before {
       transition-duration: 1ms !important;
       animation-duration: 1ms !important;
+    }
+    .aina-spin {
+      animation-duration: 2.4s !important;
+    }
+    .aina-backdrop,
+    .aina-dialog:not([data-presentation="sheet"]),
+    .aina-menu,
+    .aina-popover,
+    .aina-toast {
+      scale: none !important;
+      translate: none !important;
+      transition: opacity 120ms ease !important;
     }
   }
 }

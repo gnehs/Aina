@@ -1,167 +1,4 @@
 @layer aina {
-  .aina-tabs {
-    display: flex;
-    gap: 2px;
-    margin-bottom: 14px;
-    border-bottom: 1px solid var(--aina-line);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-  }
-  .aina-tab {
-    position: relative;
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    min-height: 34px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--aina-radius-s) var(--aina-radius-s) 0 0;
-    background: transparent;
-    color: var(--aina-ink-muted);
-    font: 400 13.5px / 1.6 var(--aina-font);
-    cursor: pointer;
-
-    & svg {
-      flex: none;
-      width: 16px;
-      height: 16px;
-      stroke-width: 1.75;
-      color: var(--aina-icon);
-    }
-    &:focus-visible {
-      outline-offset: -2px;
-    }
-    &[aria-selected="true"] {
-      color: var(--aina-ink);
-      font-weight: 600;
-      & svg {
-        color: var(--aina-accent);
-      }
-      /* A border, so it still shows where colors are forced. */
-      &::after {
-        content: "";
-        position: absolute;
-        inset-inline: 8px;
-        inset-block-end: 0;
-        border-block-end: 2px solid var(--aina-accent);
-      }
-    }
-    @media (hover: hover) and (pointer: fine) {
-      &:hover:not([aria-selected="true"]) {
-        background: var(--aina-hover);
-      }
-    }
-    @media (pointer: coarse) {
-      min-height: 44px;
-    }
-  }
-
-  .aina-table-box {
-    container: aina-table / inline-size;
-  }
-  .aina-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: var(--aina-text-control);
-
-    & :is(th, td) {
-      padding: 8px 12px 8px 0;
-      border-bottom: 1px solid var(--aina-line);
-      text-align: start;
-      vertical-align: middle;
-      overflow-wrap: anywhere;
-      &:last-child {
-        padding-inline-end: 0;
-      }
-      &[data-number] {
-        text-align: end;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-      }
-    }
-    & thead th {
-      font-size: var(--aina-text-tiny);
-      font-weight: 600;
-      color: var(--aina-ink-muted);
-      white-space: nowrap;
-    }
-    & tbody th {
-      font-weight: 500;
-    }
-
-    /* A card for each row, each value next to the name of its column. */
-    @container aina-table (max-width: 520px) {
-      &,
-      & tbody,
-      & tr {
-        display: block;
-      }
-      & thead {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
-      }
-      & tr {
-        padding: 10px 0;
-        border-bottom: 1px solid var(--aina-line);
-      }
-      & tbody :is(th, td) {
-        display: flex;
-        gap: 16px;
-        justify-content: space-between;
-        padding: 2px 0;
-        border: 0;
-        text-align: end;
-        &::before {
-          content: attr(data-label);
-          flex: none;
-          color: var(--aina-ink-muted);
-        }
-      }
-      & tbody th {
-        font-weight: 600;
-        text-align: start;
-        &::before {
-          content: none;
-        }
-      }
-    }
-  }
-  /* Two columns stay readable at any width. */
-  .aina-table[data-columns="2"] {
-    @container aina-table (max-width: 520px) {
-      & {
-        display: table;
-      }
-      & thead {
-        display: table-header-group;
-        position: static;
-      }
-      & tbody {
-        display: table-row-group;
-      }
-      & tr {
-        display: table-row;
-      }
-      & tbody :is(th, td) {
-        display: table-cell;
-        padding: 8px 12px 8px 0;
-        border-bottom: 1px solid var(--aina-line);
-        text-align: start;
-        &[data-number] {
-          text-align: end;
-        }
-        &::before {
-          content: none;
-        }
-      }
-    }
-  }
-
   .aina-list {
     display: grid;
     margin: 0;
@@ -174,23 +11,39 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 12px;
-    padding: 12px 0;
+    min-height: 48px;
+    padding: 9px 0;
+    isolation: isolate;
     & + & {
       border-top: 1px solid var(--aina-line);
+    }
+    /* The ground of a row that can be pressed, a little wider than its words. */
+    &::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: 0 -8px;
+      border-radius: var(--aina-radius-m);
+      transition: background-color 120ms ease;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:has(button.aina-item-title:hover)::before {
+        background: var(--aina-hover);
+      }
+    }
+    &:has(button.aina-item-title:active)::before {
+      background: var(--aina-press);
     }
   }
   .aina-item-icon {
     display: grid;
     place-items: center;
     flex: none;
-    width: 32px;
-    height: 32px;
-    border-radius: var(--aina-radius-m);
-    background: var(--aina-paper-side);
+    min-width: 20px;
     color: var(--aina-icon-strong);
     & svg {
-      width: 18px;
-      height: 18px;
+      width: 20px;
+      height: 20px;
       stroke-width: 1.75;
     }
   }
@@ -223,12 +76,7 @@
     &:focus-visible::after {
       outline: 2px solid var(--aina-accent);
       outline-offset: -2px;
-      border-radius: var(--aina-radius-s);
-    }
-    @media (hover: hover) and (pointer: fine) {
-      &:hover {
-        color: var(--aina-accent);
-      }
+      border-radius: var(--aina-radius-m);
     }
   }
   .aina-item-actions {
@@ -251,9 +99,10 @@
     gap: 6px;
     padding: 14px;
     border: 1px solid var(--aina-line);
-    border-radius: var(--aina-radius-m);
-    background: var(--aina-paper);
+    border-radius: var(--aina-radius-l);
+    background: var(--aina-on);
     font-size: var(--aina-text-control);
+    transition: background-color 120ms ease;
     & > .aina-item-title {
       font-weight: 600;
       overflow-wrap: anywhere;
@@ -282,8 +131,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 1px 8px;
-    border-radius: 999px;
+    padding: 1px 7px;
+    border-radius: 5px;
     background: var(--aina-hover);
     color: var(--aina-ink-muted);
     font-size: var(--aina-text-tiny);
@@ -306,62 +155,8 @@
     --aina-tone: var(--aina-danger);
   }
   .aina-badge:not([data-tone="neutral"]) {
-    background: color-mix(in oklab, var(--aina-tone) 14%, var(--aina-paper));
+    background: color-mix(in oklab, var(--aina-tone) 13%, var(--aina-on));
     color: color-mix(in oklab, var(--aina-tone) 75%, var(--aina-ink));
-  }
-
-  .aina-progress {
-    display: grid;
-    gap: 6px;
-    font-size: var(--aina-text-control);
-  }
-  .aina-progress-text {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 12px;
-    & > :first-child {
-      flex: 1;
-    }
-    & > :last-child {
-      color: var(--aina-ink-muted);
-      font-variant-numeric: tabular-nums;
-    }
-    & > strong {
-      font-weight: 600;
-      color: var(--aina-danger);
-    }
-  }
-  .aina-progress-track {
-    height: 6px;
-    overflow: hidden;
-    border-radius: 3px;
-    background: var(--aina-line);
-    forced-color-adjust: none;
-    & > div {
-      height: 100%;
-      border-radius: inherit;
-      background: var(--aina-accent);
-      transition: width 200ms linear;
-    }
-    [data-over] > & > div {
-      background: var(--aina-danger);
-    }
-    &:not([aria-valuenow]) > div {
-      width: 30%;
-      animation: aina-slide 1.4s ease-in-out infinite alternate;
-    }
-    @media (forced-colors: active) {
-      background: Canvas;
-      outline: 1px solid CanvasText;
-      & > div {
-        background: Highlight;
-      }
-    }
-  }
-  @keyframes aina-slide {
-    to {
-      translate: 233% 0;
-    }
   }
 
   .aina-notice {
@@ -385,7 +180,7 @@
       color: var(--aina-ink);
     }
     &:not([data-tone="neutral"]) {
-      background: color-mix(in oklab, var(--aina-tone) 12%, var(--aina-paper));
+      background: color-mix(in oklab, var(--aina-tone) 11%, var(--aina-on));
       color: color-mix(in oklab, var(--aina-tone) 60%, var(--aina-ink));
     }
   }
@@ -394,10 +189,10 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 32px 16px;
+    padding: 28px 16px;
     color: var(--aina-ink-muted);
     font-size: var(--aina-text-control);
-    animation: aina-appear 1ms 400ms backwards;
+    animation: aina-appear 120ms 150ms ease backwards;
     & svg {
       width: 16px;
       height: 16px;
@@ -406,57 +201,28 @@
   }
   @keyframes aina-appear {
     from {
-      visibility: hidden;
+      opacity: 0;
     }
   }
+  /* Stands where the content would, in its place and to its left edge: one line and what to do. */
   .aina-empty {
     display: grid;
-    justify-items: center;
-    gap: 8px;
-    padding: 48px 24px;
-    border: 1px dashed var(--aina-line-strong);
-    border-radius: var(--aina-radius-l);
-    text-align: center;
+    justify-items: start;
+    gap: 4px;
+    padding: 14px 0;
     & > .aina-heading {
       margin: 0;
-      font-size: var(--aina-text-heading);
-      font-weight: 600;
+      font-size: var(--aina-text);
+      font-weight: 400;
+      color: var(--aina-ink-muted);
     }
     & > div {
       max-width: 34em;
       font-size: var(--aina-text-control);
       color: var(--aina-ink-muted);
     }
-  }
-  .aina-empty-icon {
-    display: grid;
-    place-items: center;
-    width: 52px;
-    height: 52px;
-    margin-bottom: 4px;
-    border-radius: 14px;
-    background: var(--aina-hover);
-    color: var(--aina-icon-strong);
-    & svg {
-      width: 26px;
-      height: 26px;
-      stroke-width: 1.75;
-    }
-  }
-
-  .aina-drop {
-    display: grid;
-    justify-items: center;
-    gap: 8px;
-    padding: 24px 16px;
-    border: 1px dashed var(--aina-line-strong);
-    border-radius: var(--aina-radius-m);
-    color: var(--aina-ink-muted);
-    font-size: var(--aina-text-control);
-    text-align: center;
-    &[data-dragging] {
-      border-color: var(--aina-accent);
-      background: var(--aina-accent-soft);
+    & > :is(button, a) {
+      margin-top: 8px;
     }
   }
 }

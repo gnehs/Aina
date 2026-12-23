@@ -1,5 +1,5 @@
 import './base.css'
-import './Data.css'
+import './Tabs.css'
 import { Tabs as Base, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import type { TabsProps } from './types'
 

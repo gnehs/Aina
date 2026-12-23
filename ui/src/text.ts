@@ -6,6 +6,7 @@ export const text = {
   chooseFile: '選擇檔案',
   wrongFile: (names: string) => `不收這種檔案：${names}`,
   oneFile: '一次只收一個檔案',
+  closeDialog: '關閉',
   toasts: '通知',
   closeToast: '關閉通知',
   over: (percent: string) => `超過 ${percent}`,

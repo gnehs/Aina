@@ -1,10 +1,10 @@
 import './base.css'
-import './Data.css'
+import './FileDrop.css'
 import './Field.css'
 import { FileInput, FileInputDropzone, FileInputTrigger } from '@ui-sdk/react/file-input'
-import Upload from 'lucide-react/icons/upload'
 import { useState } from 'react'
 import { Button } from './Button'
+import { Upload } from './glyphs'
 import { text } from './text'
 import type { FileDropProps } from './types'
 

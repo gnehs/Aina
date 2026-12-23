@@ -35,9 +35,7 @@ export function ConfirmDialog({
         ) : null}
         <div className="aina-dialog-body aina-inline" data-end="">
           <AlertDialogClose render={<Button autoFocus />}>{text.cancel}</AlertDialogClose>
-          <AlertDialogClose
-            render={<Button variant={danger ? 'default' : 'primary'} danger={danger} onClick={onConfirm} />}
-          >
+          <AlertDialogClose render={<Button variant="primary" danger={danger} onClick={onConfirm} />}>
             {confirm}
           </AlertDialogClose>
         </div>

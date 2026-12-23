@@ -20,12 +20,12 @@ const icon = readFileSync(new URL('./icon.png', import.meta.url)).toString('base
 
 /** Served at /auth/page.css. A file, not a <style> element, so the CSP needs no 'unsafe-inline'. */
 export const pageStyle = `
-:root{color-scheme:light dark;--paper:light-dark(#fff,#191919);--paper-sidebar:light-dark(#f8f7f4,#202020);
---paper-raised:light-dark(#fff,#262626);--ink:light-dark(#2b2a27,#e7e6e2);--ink-muted:light-dark(#6f6d68,#a19f9a);
---ink-subtle:light-dark(#97958f,#7d7b76);--line:light-dark(#e8e6e1,#303030);--line-strong:light-dark(#d6d3cc,#3e3e3e);
---accent:light-dark(#2f6bd0,#78a8f2);--accent-ink:light-dark(#fff,#10213d);
---accent-soft:color-mix(in oklab,var(--accent) 13%,var(--paper));--danger:light-dark(#c8423a,#f07a70);
---danger-soft:color-mix(in oklab,var(--danger) 13%,var(--paper));--warning:light-dark(#8a5300,#e9b45a);
+:root{color-scheme:light dark;--paper:light-dark(#fff,#171d19);--paper-sidebar:light-dark(#eef2ea,#0f1411);
+--paper-raised:light-dark(#fff,#1f2722);--ink:light-dark(#19241d,#e4eae5);--ink-muted:light-dark(#55625a,#a3afa7);
+--ink-subtle:light-dark(#616e66,#8b998f);--line:light-dark(#e3e8df,#28312b);--line-strong:light-dark(#c9d2c5,#3a463f);
+--line-control:light-dark(#7f8c84,#6b7a70);--accent:light-dark(#17734a,#79cf9b);--accent-ink:light-dark(#fff,#06200f);
+--accent-soft:color-mix(in oklab,var(--accent) 13%,var(--paper));--danger:light-dark(#b93a32,#f08a80);
+--danger-soft:color-mix(in oklab,var(--danger) 11%,var(--paper));--warning:light-dark(#8f5a00,#e6b45c);
 --warning-soft:color-mix(in oklab,var(--warning) 12%,var(--paper));
 --font:"PingFang TC","Noto Sans TC","Microsoft JhengHei",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 accent-color:var(--accent)}
@@ -34,20 +34,20 @@ html,body{margin:0;min-height:100%}
 body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);background:var(--paper-sidebar);-webkit-font-smoothing:antialiased}
 h1,h2,p{margin:0}
 .login{display:grid;place-items:center;min-height:100dvh;padding:24px}
-.login-card{display:grid;gap:14px;width:min(460px,100%);padding:36px 28px 28px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 1px 2px rgb(0 0 0/.04)}
+.login-card{display:grid;gap:14px;width:min(460px,100%);padding:36px 28px 28px;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:0 1px 2px rgb(0 0 0/.04)}
 .login-brand{justify-self:center;width:48px;height:48px;background:url(data:image/png;base64,${icon}) center/contain no-repeat}
 .login-title{justify-self:center;font-size:20px;font-weight:700}
 .login-lead{font-size:14px;color:var(--ink-muted)}
 .form{display:grid;gap:16px}
 .field{display:grid;gap:6px}
-.field-label{font-size:13px;font-weight:500;color:var(--ink-muted)}
+.field-label{font-size:13px;font-weight:500}
 .field-hint{font-size:12px;color:var(--ink-muted)}
 .field-error{font-size:13px;color:var(--danger)}
-.input{width:100%;min-height:38px;padding:0 10px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
+.input{width:100%;min-height:38px;padding:0 12px;border:1px solid var(--line-control);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px}
 .input:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .input[aria-invalid]{border-color:var(--danger)}
 .input[readonly]{background:var(--paper-sidebar);color:var(--ink-muted)}
-.button{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:40px;padding:0 12px;border:1px solid var(--line-strong);border-radius:6px;background:var(--paper-raised);color:var(--ink);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:40px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper-raised);color:var(--ink);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 .button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .button:disabled{cursor:default;opacity:1;color:var(--ink-subtle);background:var(--paper)}
 @media (hover:hover) and (pointer:fine){.button:hover:not(:disabled){background:color-mix(in oklab,var(--ink) 5%,var(--paper))}

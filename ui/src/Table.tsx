@@ -1,5 +1,5 @@
 import './base.css'
-import './Data.css'
+import './Table.css'
 import type { TableProps } from './types'
 
 export function Table<Item>({ label, columns, rows, rowKey, empty }: TableProps<Item>) {

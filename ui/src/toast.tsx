@@ -10,20 +10,16 @@ import {
   ToastRegion,
   ToastTitle,
 } from '@ui-sdk/react/toast'
-import CircleAlert from 'lucide-react/icons/circle-alert'
-import CircleCheck from 'lucide-react/icons/circle-check'
-import Info from 'lucide-react/icons/info'
-import TriangleAlert from 'lucide-react/icons/triangle-alert'
-import X from 'lucide-react/icons/x'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button, IconButton } from './Button'
+import { CheckCircle, Close, DangerCircle, DangerTriangle, InfoCircle } from './glyphs'
 import { text } from './text'
 import type { ToastOptions } from './types'
 
-const icons = { success: CircleCheck, warning: TriangleAlert, error: CircleAlert } as const
+const icons = { success: CheckCircle, warning: DangerTriangle, error: DangerCircle } as const
 const iconOf = (type: string | undefined) =>
-  type === 'success' || type === 'warning' || type === 'error' ? icons[type] : Info
+  type === 'success' || type === 'warning' || type === 'error' ? icons[type] : InfoCircle
 
 /** Its own queue, so a page that shows toasts of its own never shows these twice. */
 let toaster: Toaster<ReactNode> | null = null
@@ -34,7 +30,7 @@ function start() {
   const host = document.createElement('div')
   document.body.append(host)
   createRoot(host).render(
-    <ToastRegion toaster={made} className="aina-toasts" side="top" maxVisible={3} aria-label={text.toasts}>
+    <ToastRegion toaster={made} className="aina-toasts" side="bottom" maxVisible={3} aria-label={text.toasts}>
       {(item) => {
         const Icon = iconOf(item.type)
         return (
@@ -46,7 +42,7 @@ function start() {
             </div>
             {item.action ? <ToastAction render={<Button small />} /> : null}
             <ToastClose render={<IconButton small label={text.closeToast} />}>
-              <X />
+              <Close />
             </ToastClose>
           </Toast>
         )
@@ -58,5 +54,8 @@ function start() {
 
 export function toast(title: string, options: ToastOptions = {}) {
   toaster ??= start()
-  toaster(title, options)
+  toaster(title, {
+    ...options,
+    duration: options.type === 'error' ? Number.POSITIVE_INFINITY : options.action ? 8000 : 5000,
+  })
 }

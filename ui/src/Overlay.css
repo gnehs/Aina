@@ -3,60 +3,164 @@
     position: fixed;
     inset: 0;
     background: var(--aina-backdrop);
-    transition: opacity 180ms ease;
+    transition: opacity 220ms ease;
     &:is([data-starting-style], [data-ending-style]) {
       opacity: 0;
     }
+    &[data-ending-style] {
+      transition-duration: 150ms;
+    }
+    /* Over a sheet it follows the finger, so it may not lag behind. */
+    &:has(+ * > [data-presentation="sheet"]) {
+      transition: none;
+    }
   }
+  /*
+   * One box that scrolls, with its head and its last row of buttons staying in view. On a phone it is a
+   * sheet from below: ui-sdk moves it with the finger, and only its shape is said here.
+   */
   .aina-dialog {
+    --aina-pad: 22px;
     position: fixed;
     inset: 0;
-    width: min(440px, calc(100vw - 32px));
+    width: min(560px, calc(100vw - 32px));
     height: fit-content;
     max-height: calc(100dvh - 48px);
     margin: auto;
-    padding: 22px;
+    padding: var(--aina-pad);
     overflow: auto;
-    border: 1px solid var(--aina-line);
-    border-radius: var(--aina-radius-l);
+    overscroll-behavior: contain;
+    border: 0;
+    border-radius: var(--aina-radius-xl);
     background: var(--aina-paper-raised);
     color: var(--aina-ink);
     box-shadow: var(--aina-shadow-dialog);
     font-size: var(--aina-text);
     transition:
-      opacity 160ms ease,
-      scale 180ms var(--aina-ease-out);
+      opacity 220ms var(--aina-ease-out),
+      scale 220ms var(--aina-ease-out);
     &:is([data-starting-style], [data-ending-style]) {
       opacity: 0;
-      scale: 0.97;
+      scale: 0.98;
+    }
+    &[data-ending-style] {
+      transition-duration: 150ms;
     }
     &[data-wide] {
-      width: min(640px, calc(100vw - 32px));
+      width: min(760px, calc(100vw - 32px));
+    }
+    &[role="alertdialog"] {
+      width: min(420px, calc(100vw - 32px));
+    }
+    &[data-presentation="sheet"] {
+      --aina-pad: 18px;
+      position: relative;
+      inset: auto;
+      width: 100%;
+      max-height: min(92dvh, var(--available-height, 92dvh));
+      margin: 0;
+      padding-top: 26px;
+      padding-bottom: max(var(--aina-pad), env(safe-area-inset-bottom));
+      border-radius: 20px 20px 0 0;
+      opacity: 1;
+      scale: none;
+      transition: none;
+      /* The bar that says it can be pulled down. */
+      &::before {
+        content: "";
+        position: absolute;
+        z-index: 2;
+        top: 8px;
+        left: 50%;
+        width: 36px;
+        height: 4px;
+        margin-left: -18px;
+        border-radius: 2px;
+        background: var(--aina-line-strong);
+      }
+    }
+    @media (forced-colors: active) {
+      outline: 1px solid CanvasText;
+    }
+  }
+  /* With a button to close it, the title and that button stay at the top while the rest scrolls under. */
+  .aina-dialog:has(> .aina-dialog-close) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-top: 0;
+    & > * {
+      grid-column: 1 / -1;
+    }
+    & > .aina-dialog-title,
+    & > .aina-dialog-close {
+      position: sticky;
+      z-index: 1;
+      top: 0;
+      grid-row: 1;
+    }
+    & > .aina-dialog-title {
+      grid-column: 1 / -1;
+      margin-inline: calc(-1 * var(--aina-pad));
+      padding: 20px 60px 8px var(--aina-pad);
+      background: var(--aina-paper-raised);
+      [data-presentation="sheet"] > & {
+        padding-top: 26px;
+      }
+    }
+    & > .aina-dialog-close {
+      grid-column: 2;
+      align-self: start;
+      margin: 16px -8px 0 0;
+      [data-presentation="sheet"] > & {
+        margin-top: 18px;
+      }
+    }
+    & > .aina-dialog-description {
+      margin-top: 0;
+    }
+    & > .aina-dialog-title + .aina-dialog-body {
+      margin-top: 8px;
     }
   }
   .aina-dialog-title {
     margin: 0;
-    font-size: 17px;
+    font-size: var(--aina-text-dialog);
     font-weight: 600;
     line-height: 1.4;
+    overflow-wrap: anywhere;
     & + .aina-dialog-body {
       margin-top: 16px;
     }
-  }
-  .aina-dialog .aina-inline[data-end] {
-    margin-top: 4px;
   }
   .aina-dialog-description {
     margin: 6px 0 18px;
     font-size: var(--aina-text-control);
     color: var(--aina-ink-muted);
   }
+  /* The row of buttons at the end stays in view while what is above it scrolls under. */
+  .aina-dialog .aina-inline[data-end]:last-child {
+    position: sticky;
+    z-index: 1;
+    bottom: calc(-1 * var(--aina-pad));
+    margin: 4px calc(-1 * var(--aina-pad)) calc(-1 * var(--aina-pad));
+    padding: 12px var(--aina-pad) var(--aina-pad);
+    background: var(--aina-paper-raised);
+    [data-presentation="sheet"] & {
+      padding-bottom: max(var(--aina-pad), env(safe-area-inset-bottom));
+      margin-bottom: calc(-1 * max(var(--aina-pad), env(safe-area-inset-bottom)));
+      bottom: calc(-1 * max(var(--aina-pad), env(safe-area-inset-bottom)));
+      & > * {
+        flex: 1 1 0;
+        min-height: 44px;
+      }
+    }
+  }
 
   .aina-menu,
   .aina-popover {
     padding: 5px;
-    border: 1px solid var(--aina-line);
-    border-radius: var(--aina-radius-m);
+    border: 0;
+    border-radius: 11px;
     background: var(--aina-paper-raised);
     color: var(--aina-ink);
     box-shadow: var(--aina-shadow-pop);
@@ -64,11 +168,17 @@
     outline: none;
     transform-origin: var(--transform-origin);
     transition:
-      opacity 120ms ease,
-      scale 140ms var(--aina-ease-out);
+      opacity 160ms var(--aina-ease-out),
+      scale 160ms var(--aina-ease-out);
     &:is([data-starting-style], [data-ending-style]) {
       opacity: 0;
-      scale: 0.97;
+      scale: 0.96;
+    }
+    &[data-ending-style] {
+      transition-duration: 110ms;
+    }
+    @media (forced-colors: active) {
+      outline: 1px solid CanvasText;
     }
   }
   .aina-menu {
@@ -93,25 +203,28 @@
     border-radius: var(--aina-radius-s);
     outline: none;
     cursor: default;
-    & svg {
+    & > svg,
+    & > .aina-menu-icon > svg {
       flex: none;
       width: 16px;
       height: 16px;
       stroke-width: 1.75;
-      color: var(--aina-icon);
+      color: var(--aina-icon-strong);
     }
     &[data-highlighted] {
       background: var(--aina-hover);
     }
     &[data-destructive] {
       &,
-      & svg {
+      & > svg,
+      & > .aina-menu-icon > svg {
         color: var(--aina-danger);
       }
     }
     &[data-disabled] {
       &,
-      & svg {
+      & > svg,
+      & > .aina-menu-icon > svg {
         color: var(--aina-ink-subtle);
       }
     }
@@ -124,6 +237,11 @@
         outline-offset: -2px;
       }
     }
+  }
+  .aina-menu-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
   }
   .aina-menu-label {
     padding: 6px 8px 4px;
@@ -139,35 +257,48 @@
 
   .aina-toasts {
     position: fixed;
-    top: max(12px, env(safe-area-inset-top));
-    left: 50%;
-    translate: -50% 0;
-    display: grid;
-    gap: 8px;
-    width: min(380px, calc(100vw - 24px));
-    margin: 0;
-    padding: 0;
-    list-style: none;
+    right: max(20px, env(safe-area-inset-right));
+    bottom: max(20px, env(safe-area-inset-bottom));
+    width: min(360px, calc(100vw - 24px));
     pointer-events: none;
+    & > ol {
+      display: flex;
+      flex-direction: column-reverse;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    @media (max-width: 767px) {
+      right: 50%;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      translate: 50% 0;
+    }
   }
   .aina-toast {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 12px 12px 12px 14px;
-    border: 1px solid var(--aina-line);
-    border-radius: var(--aina-radius-m);
+    padding: 11px 10px 11px 14px;
+    border: 0;
+    border-radius: 12px;
     background: var(--aina-paper-raised);
     color: var(--aina-ink);
     box-shadow: var(--aina-shadow-pop);
     font-size: var(--aina-text-control);
     pointer-events: auto;
     transition:
-      opacity 200ms ease,
-      translate 240ms var(--aina-ease-out);
+      opacity 260ms var(--aina-ease-out),
+      translate 260ms var(--aina-ease-out);
     &:is([data-starting-style], [data-ending-style]) {
       opacity: 0;
-      translate: 0 -8px;
+      translate: 0 14px;
+    }
+    &[data-ending-style] {
+      transition-duration: 160ms;
+    }
+    @media (forced-colors: active) {
+      outline: 1px solid CanvasText;
     }
     & > svg {
       flex: none;

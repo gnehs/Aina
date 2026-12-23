@@ -4,11 +4,12 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 32px;
-    padding: 0 12px;
+    position: relative;
+    min-height: 34px;
+    padding: 0 14px;
     border: 1px solid var(--aina-line-strong);
-    border-radius: var(--aina-radius-s);
-    background: var(--aina-paper-raised);
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-on);
     color: var(--aina-ink);
     font: 500 var(--aina-text-control) / 1.6 var(--aina-font);
     text-decoration: none;
@@ -33,8 +34,9 @@
     }
     &:is(:disabled, [aria-disabled]) {
       cursor: default;
+      border-color: var(--aina-line);
       color: var(--aina-ink-subtle);
-      background: var(--aina-paper);
+      background: var(--aina-paper-side);
       & svg {
         color: var(--aina-ink-subtle);
       }
@@ -44,15 +46,29 @@
         background: var(--aina-hover);
       }
     }
+    &:active:not(:disabled, [aria-disabled]) {
+      background: var(--aina-press);
+    }
+    /* While busy the ring stands where the icon was. */
+    & > .aina-spin ~ svg {
+      display: none;
+    }
+    /* 44px to a finger, whatever is drawn. */
     @media (pointer: coarse) {
       min-height: 40px;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -3px -1px;
+      }
     }
   }
 
   .aina-button[data-variant="primary"]:not(:disabled) {
-    border-color: var(--aina-accent);
+    border-color: transparent;
     background: var(--aina-accent);
     color: var(--aina-accent-ink);
+    font-weight: 600;
     & svg {
       color: var(--aina-accent-ink);
     }
@@ -61,28 +77,48 @@
         background: color-mix(in oklab, var(--aina-accent) 88%, var(--aina-ink));
       }
     }
+    &:active:not([aria-disabled]) {
+      background: color-mix(in oklab, var(--aina-accent) 80%, var(--aina-ink));
+    }
   }
   .aina-button[data-variant="ghost"] {
     border-color: transparent;
     background: transparent;
   }
-  .aina-button[data-variant="subtle"] {
-    border-color: var(--aina-line);
-    background: var(--aina-paper);
+  .aina-button:is([data-variant="ghost"], [data-variant="subtle"]):not(:disabled, [aria-disabled]) {
     color: var(--aina-ink-muted);
   }
-  .aina-button[data-danger]:not(:disabled, [aria-disabled]) {
+  .aina-button[data-variant="subtle"] {
+    border-color: var(--aina-line);
+  }
+  .aina-button[data-danger]:not(:disabled, [aria-disabled], [data-variant="primary"]) {
     color: var(--aina-danger);
     & svg {
       color: var(--aina-danger);
     }
   }
+  /* Only where the question itself is asked: the last button before it happens. */
+  .aina-button[data-variant="primary"][data-danger]:not(:disabled) {
+    background: var(--aina-danger);
+    color: var(--aina-danger-ink);
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: color-mix(in oklab, var(--aina-danger) 88%, var(--aina-ink));
+      }
+    }
+    &:active {
+      background: color-mix(in oklab, var(--aina-danger) 80%, var(--aina-ink));
+    }
+  }
   .aina-button[data-small] {
     min-height: 28px;
-    padding: 0 9px;
+    padding: 0 10px;
     font-size: var(--aina-text-small);
     @media (pointer: coarse) {
       min-height: 36px;
+      &::after {
+        inset: -5px -1px;
+      }
     }
   }
   .aina-button[data-wide] {
@@ -94,13 +130,14 @@
     display: inline-grid;
     place-items: center;
     flex: none;
-    width: 30px;
-    height: 30px;
+    position: relative;
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: 0;
-    border-radius: var(--aina-radius-s);
+    border-radius: var(--aina-radius-m);
     background: transparent;
-    color: var(--aina-icon);
+    color: var(--aina-icon-strong);
     cursor: pointer;
     touch-action: manipulation;
     transition:
@@ -115,6 +152,7 @@
     &[data-small] {
       width: 24px;
       height: 24px;
+      border-radius: var(--aina-radius-s);
       & svg {
         width: 15px;
         height: 15px;
@@ -126,12 +164,12 @@
     }
     &:disabled {
       cursor: default;
-      color: var(--aina-line-strong);
+      color: var(--aina-icon);
     }
     @media (hover: hover) and (pointer: fine) {
       &:hover:not(:disabled) {
-        background: var(--aina-hover-side);
-        color: var(--aina-icon-strong);
+        background: var(--aina-hover);
+        color: var(--aina-ink);
       }
     }
     @media (pointer: coarse) {
@@ -139,6 +177,11 @@
       &[data-small] {
         width: 40px;
         height: 40px;
+      }
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -2px;
       }
     }
   }

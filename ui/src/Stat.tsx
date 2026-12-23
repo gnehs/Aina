@@ -1,10 +1,10 @@
 import './base.css'
 import './Chart.css'
 import './Data.css'
-import ArrowDown from 'lucide-react/icons/arrow-down'
-import ArrowUp from 'lucide-react/icons/arrow-up'
+import './Progress.css'
 import { useId } from 'react'
 import { formatNumber } from './format'
+import { ArrowDown, ArrowUp } from './glyphs'
 import { text } from './text'
 import type { ProgressProps, StatProps } from './types'
 

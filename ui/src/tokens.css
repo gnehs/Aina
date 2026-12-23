@@ -5,29 +5,26 @@
  */
 @layer aina {
   :root {
-    --aina-paper: light-dark(#ffffff, #191919);
-    --aina-paper-side: light-dark(#f8f7f4, #202020);
-    --aina-paper-raised: light-dark(#ffffff, #262626);
-    --aina-ink: light-dark(#2b2a27, #e7e6e2);
-    --aina-ink-muted: light-dark(#6f6d68, #a19f9a);
-    --aina-ink-subtle: light-dark(#97958f, #7d7b76);
-    --aina-icon: light-dark(#8a8883, #8f8d88);
-    --aina-icon-strong: light-dark(#5d5b56, #b9b7b2);
-    --aina-line: light-dark(#e8e6e1, #303030);
-    --aina-line-strong: light-dark(#d6d3cc, #3e3e3e);
-    --aina-hover: color-mix(in oklab, var(--aina-ink) 5%, var(--aina-paper));
-    --aina-hover-side: color-mix(in oklab, var(--aina-ink) 6%, var(--aina-paper-side));
-    --aina-press: color-mix(in oklab, var(--aina-ink) 10%, var(--aina-paper-side));
-    --aina-current: color-mix(in oklab, var(--aina-ink) 9%, var(--aina-paper-side));
-    --aina-accent: light-dark(#2f6bd0, #78a8f2);
-    --aina-accent-ink: light-dark(#ffffff, #10213d);
-    --aina-accent-soft: color-mix(in oklab, var(--aina-accent) 13%, var(--aina-paper));
-    --aina-danger: light-dark(#c8423a, #f07a70);
-    --aina-danger-soft: color-mix(in oklab, var(--aina-danger) 13%, var(--aina-paper));
-    --aina-warning: light-dark(#b26a00, #e9b45a);
-    --aina-success: light-dark(#2f8a4c, #6cc78c);
-    --aina-backdrop: rgb(0 0 0 / 0.32);
-    --aina-scrollbar: light-dark(#cfccc5, #4a4a4a);
+    --aina-paper: light-dark(#ffffff, #171d19);
+    --aina-paper-side: light-dark(#eef2ea, #0f1411);
+    --aina-paper-raised: light-dark(#ffffff, #1f2722);
+    --aina-ink: light-dark(#19241d, #e4eae5);
+    --aina-ink-muted: light-dark(#55625a, #a3afa7);
+    --aina-ink-subtle: light-dark(#616e66, #8b998f);
+    --aina-icon: light-dark(#7a877f, #8b998f);
+    --aina-icon-strong: light-dark(#4c5a51, #b4c0b8);
+    --aina-line: light-dark(#e3e8df, #28312b);
+    --aina-line-strong: light-dark(#c9d2c5, #3a463f);
+    /* The edge of a field: the only line that has to be seen for the thing to be found. */
+    --aina-line-control: light-dark(#7f8c84, #6b7a70);
+    --aina-accent: light-dark(#17734a, #79cf9b);
+    --aina-accent-ink: light-dark(#ffffff, #06200f);
+    --aina-danger: light-dark(#b93a32, #f08a80);
+    --aina-danger-ink: light-dark(#ffffff, #2b0906);
+    --aina-warning: light-dark(#8f5a00, #e6b45c);
+    --aina-success: light-dark(#17734a, #79cf9b);
+    --aina-backdrop: light-dark(rgb(25 36 29 / 0.28), rgb(0 0 0 / 0.55));
+    --aina-scrollbar: light-dark(#c9d2c5, #3a463f);
 
     --aina-font:
       "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
@@ -37,20 +34,67 @@
     --aina-text-small: 13px;
     --aina-text-tiny: 12px;
     --aina-text-heading: 16px;
-    --aina-text-title: 26px;
+    --aina-text-dialog: 18px;
+    --aina-text-title: 30px;
 
     --aina-space-1: 4px;
     --aina-space-2: 8px;
     --aina-space-3: 12px;
     --aina-space-4: 18px;
     --aina-space-5: 28px;
+    --aina-space-6: 44px;
 
     --aina-radius-s: 6px;
     --aina-radius-m: 8px;
-    --aina-radius-l: 12px;
-    --aina-shadow-pop: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.12);
-    --aina-shadow-dialog: 0 2px 4px rgb(0 0 0 / 0.08), 0 24px 60px rgb(0 0 0 / 0.22);
+    --aina-radius-l: 14px;
+    --aina-radius-xl: 18px;
+    --aina-shadow-pop:
+      0 0 0 1px light-dark(rgb(25 36 29 / 0.08), #36423b), 0 2px 6px rgb(12 24 16 / 0.08),
+      0 12px 32px rgb(12 24 16 / 0.14);
+    --aina-shadow-dialog:
+      0 0 0 1px light-dark(rgb(25 36 29 / 0.08), #36423b), 0 2px 6px rgb(12 24 16 / 0.08),
+      0 24px 60px rgb(12 24 16 / 0.2);
+
     --aina-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --aina-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --aina-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  @media (max-width: 767px) {
+    :root {
+      --aina-text-title: 26px;
+    }
+  }
+
+  /*
+   * What lies on a surface is mixed from that surface. A container on another one than the page says which
+   * with data-aina-on, and rows, buttons and the gaps around pictures inside it follow.
+   */
+  :root,
+  [data-aina-on],
+  .aina-dialog,
+  .aina-menu,
+  .aina-popover,
+  .aina-toast,
+  .aina-nav {
+    --aina-hover: color-mix(in oklab, var(--aina-ink) 5%, var(--aina-on));
+    --aina-press: color-mix(in oklab, var(--aina-ink) 10%, var(--aina-on));
+    --aina-accent-soft: color-mix(in oklab, var(--aina-accent) 13%, var(--aina-on));
+    --aina-danger-soft: color-mix(in oklab, var(--aina-danger) 11%, var(--aina-on));
+  }
+  :root,
+  [data-aina-on="paper"] {
+    --aina-on: var(--aina-paper);
+  }
+  [data-aina-on="side"],
+  .aina-nav {
+    --aina-on: var(--aina-paper-side);
+  }
+  [data-aina-on="raised"],
+  .aina-dialog,
+  .aina-menu,
+  .aina-popover,
+  .aina-toast {
+    --aina-on: var(--aina-paper-raised);
   }
 
   /* For whoever embeds an app and knows better than the system which one it should be. */

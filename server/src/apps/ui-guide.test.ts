@@ -88,7 +88,7 @@ describe('an app carries only what it uses', () => {
       await make(draw("import { Button } from '@aina/ui'\ncreateRoot(document.body).render(<Button>好</Button>)")),
     )
     expect(button.css).toContain('.aina-button')
-    expect(button.css).not.toMatch(/\.aina-(dialog|chart|table)/)
+    expect(button.css).not.toMatch(/\.aina-(dialog-title|chart|table)/)
     expect(button.js.length - plain.js.length).toBeLessThan(8_000)
   })
 

@@ -40,8 +40,8 @@
   .aina-title {
     margin: 0;
     font-size: var(--aina-text-title);
-    font-weight: 700;
-    line-height: 1.3;
+    font-weight: 600;
+    line-height: 1.25;
     overflow-wrap: anywhere;
   }
   .aina-lead {
@@ -69,7 +69,6 @@
 
   .aina-nav {
     padding: 18px 10px;
-    border-inline-end: 1px solid var(--aina-line);
     background: var(--aina-paper-side);
 
     & > .aina-heading {
@@ -89,7 +88,6 @@
     @media (max-width: 767px) {
       min-width: 0;
       padding: 10px 0;
-      border-inline-end: 0;
       border-block-end: 1px solid var(--aina-line);
       & > .aina-heading {
         position: absolute;
@@ -132,16 +130,16 @@
       color: var(--aina-icon-strong);
     }
     &[aria-current] {
-      background: var(--aina-current);
-      font-weight: 500;
+      background: var(--aina-paper-raised);
+      font-weight: 600;
     }
-    @media (hover: hover) {
+    @media (hover: hover) and (pointer: fine) {
       &:hover:not([aria-current]) {
-        background: var(--aina-hover-side);
+        background: var(--aina-hover);
       }
     }
     @media (pointer: coarse) {
-      min-height: 40px;
+      min-height: 44px;
     }
   }
 

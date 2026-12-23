@@ -1,0 +1,17 @@
+@layer aina {
+  .aina-drop {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 24px 16px;
+    border: 1px dashed var(--aina-line-strong);
+    border-radius: var(--aina-radius-m);
+    color: var(--aina-ink-muted);
+    font-size: var(--aina-text-control);
+    text-align: center;
+    &[data-dragging] {
+      border-color: var(--aina-accent);
+      background: var(--aina-accent-soft);
+    }
+  }
+}

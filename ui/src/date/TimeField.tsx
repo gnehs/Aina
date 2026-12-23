@@ -3,9 +3,9 @@ import '../Field.css'
 import '../Overlay.css'
 import './date.css'
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover'
-import Clock from 'lucide-react/icons/clock'
 import { type ComponentProps, type KeyboardEvent, useCallback, useRef, useState } from 'react'
 import { cx } from '../cx'
+import { Clock } from '../glyphs'
 import { text } from '../text'
 import { useCoarse } from './coarse'
 import { halfHours, within } from './day'
@@ -79,7 +79,7 @@ export function TimeField({ className, boxClassName, ...rest }: TimeFieldProps) 
             title={t.times}
             disabled={rest.disabled || rest.readOnly}
           >
-            <Clock aria-hidden="true" />
+            <Clock />
           </PopoverTrigger>
           <PopoverContent
             className="aina-popover aina-time-popup"
