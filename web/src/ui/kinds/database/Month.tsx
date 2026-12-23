@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 /** The rows on a calendar, by one date column. */
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
@@ -142,14 +143,9 @@ export function Month({
   )
   const add = (day: string) =>
     editable ? (
-      <button
-        type="button"
-        className="icon-button db-day-add"
-        aria-label={t.addOn(showDate(day))}
-        onClick={() => onAdd(day)}
-      >
+      <IconButton className="db-day-add" label={t.addOn(showDate(day))} onClick={() => onAdd(day)}>
         <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-      </button>
+      </IconButton>
     ) : null
 
   return (
@@ -158,29 +154,19 @@ export function Month({
         <h2 className="db-laid-title" aria-live="polite">
           {t.month(month)}
         </h2>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={text.database.edit.previousMonth}
-          onClick={() => setMonth(monthFrom(month, -1))}
-        >
+        <IconButton label={text.database.edit.previousMonth} onClick={() => setMonth(monthFrom(month, -1))}>
           <ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={text.database.edit.nextMonth}
-          onClick={() => setMonth(monthFrom(month, 1))}
-        >
+        </IconButton>
+        <IconButton label={text.database.edit.nextMonth} onClick={() => setMonth(monthFrom(month, 1))}>
           <ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" />
-        </button>
-        <button type="button" className="button small" onClick={() => show(now)}>
+        </IconButton>
+        <Button small onClick={() => show(now)}>
           {text.database.edit.today}
-        </button>
+        </Button>
         {nearest ? (
-          <button type="button" className="button small ghost" onClick={() => show(nearest)}>
+          <Button small variant="ghost" onClick={() => show(nearest)}>
             {t.nearest(nearest)}
-          </button>
+          </Button>
         ) : null}
         <Undated rows={undated} columns={columns} onOpen={onOpen} />
       </div>
@@ -230,8 +216,8 @@ export function Month({
               {list.length > cut ? (
                 <Popover presentation="popover">
                   <PopoverTrigger className="db-day-more">{t.moreOn(list.length - cut)}</PopoverTrigger>
-                  <PopoverContent className="popover db-popover" sideOffset={4}>
-                    <PopoverTitle className="popover-title">{showDate(day)}</PopoverTitle>
+                  <PopoverContent className="aina-popover db-popover" sideOffset={4}>
+                    <PopoverTitle className="aina-popover-title">{showDate(day)}</PopoverTitle>
                     <RowList rows={list.map((x) => x.row)} columns={columns} onOpen={onOpen} />
                   </PopoverContent>
                 </Popover>

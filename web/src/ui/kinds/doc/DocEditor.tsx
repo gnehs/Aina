@@ -49,23 +49,23 @@ const dictionary = {
 /** Aina's own colour tokens, which already switch between light and dark. */
 const theme: Theme = {
   textColor: {
-    primary: 'var(--ink)',
-    menu: 'var(--ink)',
-    muted: 'var(--ink-muted)',
-    placeholder: 'var(--ink-subtle)',
+    primary: 'var(--aina-ink)',
+    menu: 'var(--aina-ink)',
+    muted: 'var(--aina-ink-muted)',
+    placeholder: 'var(--aina-ink-subtle)',
   },
   backgroundColor: {
-    editor: 'var(--paper)',
-    menu: 'var(--paper-raised)',
-    hovered: 'var(--hover-main)',
-    selected: 'var(--accent-soft)',
+    editor: 'var(--aina-paper)',
+    menu: 'var(--aina-paper-raised)',
+    hovered: 'var(--aina-hover)',
+    selected: 'var(--aina-accent-soft)',
   },
-  border: { color: 'var(--line)', colorStrong: 'var(--line-strong)' },
-  focusRing: { color: 'var(--focus)' },
-  accent: { color: 'var(--accent)' },
-  fontFamily: { default: 'var(--font)' },
-  radius: { small: 'var(--radius-s)', medium: 'var(--radius-m)', large: 'var(--radius-l)' },
-  shadow: { default: 'var(--shadow-pop)' },
+  border: { color: 'var(--aina-line)', colorStrong: 'var(--aina-line-strong)' },
+  focusRing: { color: 'var(--aina-accent)' },
+  accent: { color: 'var(--aina-accent)' },
+  fontFamily: { default: 'var(--aina-font)' },
+  radius: { small: 'var(--aina-radius-s)', medium: 'var(--aina-radius-m)', large: 'var(--aina-radius-l)' },
+  shadow: { default: 'var(--aina-shadow-pop)' },
 }
 
 /** The top-level block that holds `id`. */

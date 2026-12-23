@@ -1,3 +1,4 @@
+import { IconButton } from '@aina/ui'
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Menu as MenuIcon, MoreHorizontal, Plus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
@@ -79,14 +80,9 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
     <main className="main" id="main">
       <header className="titlebar">
         {showMenuButton ? (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={text.sidebar.open}
-            onClick={() => setPanel('drawer', true)}
-          >
+          <IconButton label={text.sidebar.open} onClick={() => setPanel('drawer', true)}>
             <MenuIcon size={19} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </IconButton>
         ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
           {project ? <Crumbs project={project} crumbs={crumbs} node={place} route={route} /> : null}
@@ -95,7 +91,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
           <MenuTrigger
             controller={rowMenu}
             payload={{ key: projectKey(project.id), mode: 'page-add' }}
-            className="icon-button titlebar-more"
+            className="aina-icon-button titlebar-more"
             aria-label={text.main.addNode}
           >
             <Plus size={19} strokeWidth={1.75} aria-hidden="true" />
@@ -105,7 +101,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
           <MenuTrigger
             controller={rowMenu}
             payload={{ key: projectKey(project.id), mode: 'all' }}
-            className="icon-button titlebar-more"
+            className="aina-icon-button titlebar-more"
             aria-label={text.nodeMenu.actions(project.name)}
           >
             <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />

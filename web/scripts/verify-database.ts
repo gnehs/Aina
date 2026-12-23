@@ -171,13 +171,13 @@ const dismissNotice = (page: Page) =>
 
 /** One at a time: closing a toast brings out the one behind it. */
 async function dismissToasts(page: Page) {
-  const close = page.locator('.toast .toast-close')
+  const close = page.locator('.aina-toast > .aina-icon-button')
   await until('the toasts gone', async () => {
     await close
       .first()
       .click({ timeout: 500 })
       .catch(() => {})
-    return (await page.locator('.toast').count()) === 0
+    return (await page.locator('.aina-toast').count()) === 0
   })
 }
 
@@ -616,7 +616,7 @@ try {
     await retype('標籤', '文字')
     await until('retyped', async () => (await header(page, '標籤').getAttribute('aria-label')) === '標籤，文字欄')
     assert((await cellText(page, 1, '標籤')) === '神社、免費', `kept as words: ${await cellText(page, 1, '標籤')}`)
-    await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+    await page.locator('.aina-toast').getByRole('button', { name: '復原' }).click()
     await until('back', async () => (await header(page, '標籤').getAttribute('aria-label')) === '標籤，多選欄')
     assert((await cellText(page, 1, '標籤')) === '神社免費', 'the options are back')
     await dismissToasts(page)
@@ -632,7 +632,7 @@ try {
       points.points.some((p) => p.cause === 'before_schema_change'),
       'a restore point from before it',
     )
-    await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+    await page.locator('.aina-toast').getByRole('button', { name: '復原' }).click()
     await header(page, '預算').waitFor()
     await until('the budget', async () => (await cellText(page, 2, '預算')) === '2,800')
     await page.locator('.db-foot .db-summary').waitFor()
@@ -668,11 +668,11 @@ try {
     await shot(page, 'row-menu')
     await pick(page, '刪除這一列')
     await until('the row gone', async () => (await cellText(page, 3, '名稱')) === '二條城')
-    await page.locator('.toast').getByText('已刪除「清水寺」').waitFor()
+    await page.locator('.aina-toast').getByText('已刪除「清水寺」').waitFor()
     await saved(page)
     const left = await query()
     assert(left.total === 6, `gone on the server: ${left.total}`)
-    await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+    await page.locator('.aina-toast').getByRole('button', { name: '復原' }).click()
     await until('the row back', async () => (await cellText(page, 3, '名稱')) === '清水寺')
     assert((await query()).total === 7, 'back on the server')
     await dismissToasts(page)
@@ -980,7 +980,7 @@ try {
   /** Without loading the page anew, which would forget what this tab still has to save. */
   const openFromSidebar = (page: Page, title: string) =>
     page.getByRole('navigation', { name: '側邊欄' }).getByText(title, { exact: true }).click()
-  const undoToast = (page: Page) => page.locator('.toast').getByRole('button', { name: '復原' })
+  const undoToast = (page: Page) => page.locator('.aina-toast').getByRole('button', { name: '復原' })
   const same = (what: string, got: unknown, want: unknown) =>
     assert(JSON.stringify(got) === JSON.stringify(want), `${what}: ${JSON.stringify(got)}`)
   /** Someone with a password of their own, who may edit this project. */
@@ -1179,7 +1179,7 @@ try {
     await (await cell(page, 1, '日期')).click()
     await field.fill('過幾天')
     await elsewhere()
-    await page.locator('.toast').getByText('「過幾天」沒有存進去').waitFor()
+    await page.locator('.aina-toast').getByText('「過幾天」沒有存進去').waitFor()
     same('the old date stays', (await it.cells())[0]?.日期, '2025-12-31')
     await dismissToasts(page)
     await panel(page).waitFor({ state: 'detached' })
@@ -1266,7 +1266,7 @@ try {
     for (const w of ['清水寺', '小安', '日期', '2026-04-01']) assert(words.includes(w), `${w}: ${words}`)
     await until('the row is back meanwhile', async () => (await cellText(page, 1, '名稱')) === '清水寺')
     same('and was not deleted', (await it.cells()).length, 2)
-    await page.locator('.toast').waitFor({ state: 'detached' })
+    await page.locator('.aina-toast').waitFor({ state: 'detached' })
     await shot(page, 'conflict-deleted')
     await card.getByRole('button', { name: '留著' }).click()
     await card.waitFor({ state: 'detached' })

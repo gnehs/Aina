@@ -44,7 +44,7 @@ export function Packages({ now, live }: { now: readonly UsedPackage[]; live: rea
   const first = !live
   return (
     <>
-      <p className="field-label">{first ? t.title : t.changes}</p>
+      <p className="aina-label">{first ? t.title : t.changes}</p>
       <Rows rows={rows.slice(0, SHOWN)} first={first} />
       {rows.length > SHOWN ? (
         <details className="app-more app-packages-more">

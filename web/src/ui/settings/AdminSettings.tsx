@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { Check, Copy } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react'
 import { api } from '../../api/client'
@@ -7,6 +8,7 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { absoluteTime, relativeTime } from '../format'
+import { PersonAvatar } from '../parts'
 
 type Listing = Output<'admin.list_users'>
 type User = Listing['users'][number]
@@ -46,20 +48,20 @@ export function CopyField({ label, value, copyLabel }: { label: string; value: s
     setTimeout(() => setState('idle'), 2000)
   }
   return (
-    <div className="field">
-      <label className="field-label" htmlFor={id}>
+    <div className="aina-field">
+      <label className="aina-label" htmlFor={id}>
         {label}
       </label>
       <div className="link-row">
-        <input className="input" id={id} value={value} readOnly onFocus={(e) => e.currentTarget.select()} />
-        <button type="button" className="button" onClick={() => void copy()}>
+        <input className="aina-input" id={id} value={value} readOnly onFocus={(e) => e.currentTarget.select()} />
+        <Button onClick={() => void copy()}>
           {state === 'copied' ? (
             <Check size={15} strokeWidth={2} aria-hidden="true" />
           ) : (
             <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
           )}
           {state === 'copied' ? text.admin.copied : state === 'failed' ? text.agents.copyFailed : copyLabel}
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -116,12 +118,12 @@ function InviteSection({ listing, reload }: { listing: Listing | null; reload: (
       <h2 id={`${id}-title`}>{text.admin.inviteTitle}</h2>
       <p className="lead">{text.admin.inviteLead}</p>
       <form className="account-form" onSubmit={(e) => void create(e)}>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-username`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-username`}>
             {text.admin.inviteUsername}
           </label>
           <input
-            className="input"
+            className="aina-input"
             id={`${id}-username`}
             name="username"
             autoComplete="off"
@@ -131,7 +133,7 @@ function InviteSection({ listing, reload }: { listing: Listing | null; reload: (
             pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}"
             aria-describedby={`${id}-username-hint`}
           />
-          <small className="field-hint" id={`${id}-username-hint`}>
+          <small className="aina-hint" id={`${id}-username-hint`}>
             {text.admin.inviteUsernameHint}
           </small>
         </div>
@@ -140,13 +142,13 @@ function InviteSection({ listing, reload }: { listing: Listing | null; reload: (
           <span>{text.admin.inviteAdmin}</span>
         </label>
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             {text.admin.createInvite}
-          </button>
+          </Button>
         </div>
       </form>
       {issued ? <IssuedLink issued={issued} /> : null}
-      <h3 className="field-label">{text.admin.pendingTitle}</h3>
+      <h3 className="aina-label">{text.admin.pendingTitle}</h3>
       {listing === null ? (
         <p className="muted">{text.admin.loading}</p>
       ) : listing.invites.length === 0 ? (
@@ -164,9 +166,9 @@ function InviteSection({ listing, reload }: { listing: Listing | null; reload: (
                 <span className="item-meta">{text.admin.pendingMeta(i.createdBy, absoluteTime(i.expiresAt))}</span>
               </span>
               <span className="item-actions">
-                <button type="button" className="button small" onClick={() => void revoke(i.id)}>
+                <Button small onClick={() => void revoke(i.id)}>
                   {text.admin.revoke}
-                </button>
+                </Button>
               </span>
             </li>
           ))}
@@ -237,9 +239,7 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
             const self = u.username === me?.username
             return (
               <li key={u.id} className="item">
-                <span className="avatar" aria-hidden="true">
-                  {u.displayName.slice(0, 1)}
-                </span>
+                <PersonAvatar person={{ id: u.id, name: u.displayName }} size={32} beside />
                 <span className="item-main">
                   <span className="item-title">
                     {u.displayName}
@@ -258,42 +258,22 @@ function UsersSection({ listing, reload }: { listing: Listing | null; reload: ()
                 </span>
                 <span className="item-actions">
                   {u.disabled ? null : (
-                    <button
-                      type="button"
-                      className="button small"
-                      disabled={busy !== null}
-                      onClick={() => void reset(u)}
-                    >
+                    <Button small disabled={busy !== null} onClick={() => void reset(u)}>
                       {text.admin.resetLink}
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    type="button"
-                    className="button small"
-                    disabled={busy !== null}
-                    onClick={() => void toggleAdmin(u)}
-                  >
+                  <Button small disabled={busy !== null} onClick={() => void toggleAdmin(u)}>
                     {u.isAdmin ? text.admin.removeAdmin : text.admin.makeAdmin}
-                  </button>
+                  </Button>
                   {u.disabledBy === 'idp' ? (
-                    <button
-                      type="button"
-                      className="button small"
-                      disabled={busy !== null}
-                      onClick={() => void keepDisabled(u)}
-                    >
+                    <Button small disabled={busy !== null} onClick={() => void keepDisabled(u)}>
                       {text.admin.keepDisabled}
-                    </button>
+                    </Button>
                   ) : null}
                   {self ? null : (
-                    <button
-                      type="button"
-                      className={u.disabled ? 'button small' : 'button small danger'}
-                      disabled={busy !== null}
-                      onClick={() => void toggleDisabled(u)}
-                    >
+                    <Button small danger={!u.disabled} disabled={busy !== null} onClick={() => void toggleDisabled(u)}>
                       {u.disabled ? text.admin.enable : text.admin.disable}
-                    </button>
+                    </Button>
                   )}
                 </span>
               </li>
@@ -333,9 +313,9 @@ function ResetLinksSection({ listing, reload }: { listing: Listing | null; reloa
                 <span className="item-meta">{text.admin.resetsMeta(l.createdBy, absoluteTime(l.expiresAt))}</span>
               </span>
               <span className="item-actions">
-                <button type="button" className="button small" onClick={() => void revoke(l.id)}>
+                <Button small onClick={() => void revoke(l.id)}>
                   {text.admin.revoke}
-                </button>
+                </Button>
               </span>
             </li>
           ))}

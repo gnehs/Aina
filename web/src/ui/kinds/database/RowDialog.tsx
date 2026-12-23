@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 /** One row with all its columns, for the views that show only a part of it. */
 import { isComposing } from '@ui-sdk/core'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
@@ -78,9 +79,9 @@ export function RowDialog({
         onClose()
       }}
     >
-      <DialogBackdrop className="dialog-backdrop" />
+      <DialogBackdrop className="aina-backdrop" />
       <DialogContent
-        className="dialog db-row-dialog"
+        className="aina-dialog db-row-dialog"
         onKeyDownCapture={(e) => {
           // The first Escape is about what is being edited; the next one closes the row.
           if (e.key !== 'Escape' || !field || isComposing(e)) return
@@ -92,7 +93,7 @@ export function RowDialog({
       >
         {open && row ? (
           <>
-            <DialogTitle className="dialog-title">{titleOf(row, columns)}</DialogTitle>
+            <DialogTitle className="aina-dialog-title">{titleOf(row, columns)}</DialogTitle>
             <div className="db-row-fields" ref={list}>
               {columns.map((column) => {
                 const value = row.cells[column.id] ?? null
@@ -152,14 +153,14 @@ export function RowDialog({
                 )
               })}
             </div>
-            <div className="dialog-actions db-row-actions">
+            <div className="aina-inline db-row-actions" data-end="">
               {editable ? (
-                <button type="button" className="button ghost db-remove" onClick={() => onDelete(row.id)}>
+                <Button className="db-remove" variant="ghost" onClick={() => onDelete(row.id)}>
                   <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
                   {t.row.delete}
-                </button>
+                </Button>
               ) : null}
-              <DialogClose className="button">{t.views.close}</DialogClose>
+              <DialogClose className="aina-button">{t.views.close}</DialogClose>
             </div>
           </>
         ) : null}

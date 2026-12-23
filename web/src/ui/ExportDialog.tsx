@@ -119,7 +119,7 @@ function ExportForm({ target }: { target: ExportTarget }) {
 
   if (done)
     return (
-      <div className="form">
+      <div className="aina-form">
         <p role="status">
           {t.started(done.name)}
           {t.leftOut}
@@ -188,7 +188,7 @@ function ExportForm({ target }: { target: ExportTarget }) {
         />
       ) : null}
       {error ? (
-        <p className="field-error" role="alert">
+        <p className="aina-error" role="alert">
           {error}
         </p>
       ) : null}

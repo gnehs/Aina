@@ -23,8 +23,8 @@
   display: grid;
   gap: 2px;
   padding: 12px 14px;
-  border-radius: var(--radius-m);
-  background: color-mix(in oklab, var(--warning) 12%, var(--paper));
+  border-radius: var(--aina-radius-m);
+  background: color-mix(in oklab, var(--aina-warning) 12%, var(--aina-paper));
 
   & output {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -35,7 +35,7 @@
 
   & p {
     font-size: 14px;
-    color: color-mix(in oklab, var(--warning) 80%, var(--ink));
+    color: color-mix(in oklab, var(--aina-warning) 80%, var(--aina-ink));
   }
 }
 
@@ -81,7 +81,7 @@
 .connect-link {
   justify-self: center;
   font-size: 14px;
-  color: var(--accent);
+  color: var(--aina-accent);
 }
 
 .connect-steps {
@@ -109,7 +109,7 @@
     margin-bottom: 14px;
   }
 
-  & > .field-hint {
+  & > .aina-hint {
     margin-bottom: 12px;
   }
 }

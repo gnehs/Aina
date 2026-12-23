@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { notify } from '../../../state/feedback'
@@ -112,20 +113,15 @@ export function CommandScreen({
 
   return (
     <>
-      <button
-        type="button"
-        className="button small terminal-readable"
-        aria-pressed={readable.on}
-        onClick={readable.toggle}
-      >
+      <Button className="terminal-readable" small aria-pressed={readable.on} onClick={readable.toggle}>
         {t.readable}
-      </button>
+      </Button>
       {/* A finger scrolls, so it cannot select. */}
       {coarse && !typing ? (
-        <button type="button" className="button small terminal-copy" onClick={() => void copy()}>
+        <Button className="terminal-copy" small onClick={() => void copy()}>
           <Copy size={14} strokeWidth={1.75} aria-hidden="true" />
           {t.copyAll}
-        </button>
+        </Button>
       ) : null}
       <div
         ref={box}
@@ -168,17 +164,16 @@ export function CommandScreen({
           tabIndex={-1}
         >
           {keys.map((k) => (
-            <button
+            <Button
               key={k.name}
-              type="button"
-              className="button small"
+              small
               aria-label={k.name}
               // Pressed without taking the focus, or the keyboard would close.
               onPointerDown={(e) => e.preventDefault()}
               onClick={() => view.send({ type: 'input', id, data: k.send })}
             >
               {'Icon' in k ? <k.Icon size={16} strokeWidth={1.75} aria-hidden="true" /> : k.name}
-            </button>
+            </Button>
           ))}
         </fieldset>
       ) : null}

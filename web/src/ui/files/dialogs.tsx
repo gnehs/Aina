@@ -67,9 +67,9 @@ export function MoveDialog({
     created !== null && !problem && !folders.includes(created) && !paths.some((p) => inFolder(created, p))
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog palette" initialFocus="auto">
+    <Dialog presentation="auto" open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog palette" initialFocus="auto">
         <DialogTitle className="visually-hidden">{text.files.moveTitle(whatOf(moving))}</DialogTitle>
         <Command
           className="command"
@@ -133,16 +133,19 @@ export function MergeDialog({ merge, onClose }: { merge: Merge | null; onClose: 
         last.current = null
       }}
     >
-      <AlertDialogBackdrop className="dialog-backdrop" />
-      <AlertDialogContent className="dialog">
-        <AlertDialogTitle className="dialog-title">{shown ? text.files.mergeTitle(shown.to) : ''}</AlertDialogTitle>
-        <AlertDialogDescription className="dialog-description">
+      <AlertDialogBackdrop className="aina-backdrop" />
+      <AlertDialogContent className="aina-dialog">
+        <AlertDialogTitle className="aina-dialog-title">
+          {shown ? text.files.mergeTitle(shown.to) : ''}
+        </AlertDialogTitle>
+        <AlertDialogDescription className="aina-dialog-description">
           {shown ? text.files.mergeBody(shown.from, shown.to) : ''}
         </AlertDialogDescription>
-        <div className="dialog-actions">
-          <AlertDialogClose className="button">{text.files.mergeCancel}</AlertDialogClose>
+        <div className="aina-inline" data-end="">
+          <AlertDialogClose className="aina-button">{text.files.mergeCancel}</AlertDialogClose>
           <AlertDialogClose
-            className="button primary"
+            className="aina-button"
+            data-variant="primary"
             onClick={() => {
               agreed.current = true
             }}
@@ -175,11 +178,11 @@ export function TagDialog({
     if (!open) setDraft('')
   }, [open])
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog" initialFocus="content">
-        <DialogTitle className="dialog-title">{text.files.tagTitle(what)}</DialogTitle>
-        <DialogDescription className="dialog-description">{text.files.tagHint}</DialogDescription>
+    <Dialog presentation="auto" open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog" initialFocus="content">
+        <DialogTitle className="aina-dialog-title">{text.files.tagTitle(what)}</DialogTitle>
+        <DialogDescription className="aina-dialog-description">{text.files.tagHint}</DialogDescription>
         <TagEditor
           projectId={projectId}
           files={files}
@@ -188,8 +191,8 @@ export function TagDialog({
           draft={draft}
           onDraft={setDraft}
         />
-        <div className="dialog-actions tag-done">
-          <DialogClose className="button primary" onClick={() => addTags(projectId, files, draft)}>
+        <div className="aina-inline tag-done" data-end="">
+          <DialogClose className="aina-button" data-variant="primary" onClick={() => addTags(projectId, files, draft)}>
             {text.files.done}
           </DialogClose>
         </div>

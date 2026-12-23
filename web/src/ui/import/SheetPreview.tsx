@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { useState } from 'react'
 import type { Output } from '../../api/contract'
 import { text } from '../../text'
@@ -16,15 +17,9 @@ export function SheetPreview({ tabs }: { tabs: Tabs }) {
         <fieldset className="import-tabs">
           <legend className="visually-hidden">{t.tabs}</legend>
           {tabs.map((x) => (
-            <button
-              key={x.name}
-              type="button"
-              className="button small"
-              aria-pressed={x === tab}
-              onClick={() => setName(x.name)}
-            >
+            <Button key={x.name} small aria-pressed={x === tab} onClick={() => setName(x.name)}>
               {x.name}
-            </button>
+            </Button>
           ))}
         </fieldset>
       ) : null}

@@ -391,11 +391,11 @@ try {
     assert(!(await text(late.page)).includes('連不上'), 'it says the server is away')
     // Then the page inside, which waits the same way with the rest of the screen already there.
     await late.page.getByRole('link', { name: '花費' }).waitFor()
-    await late.page.locator('.toast', { hasText: '現在看的人太多，3 秒後會自動再試' }).waitFor()
+    await late.page.locator('.aina-toast', { hasText: '現在看的人太多，3 秒後會自動再試' }).waitFor()
     await shot(late.page, 'guest-busy-inside')
     await late.page.getByText('伏見稻荷').waitFor()
     await late.page.getByText('還沒讀到，等一下會再試').waitFor()
-    await late.page.locator('.toast').waitFor({ state: 'hidden', timeout: 2000 })
+    await late.page.locator('.aina-toast').waitFor({ state: 'hidden', timeout: 2000 })
     await shot(late.page, 'guest-busy-picture')
     assert(!(await late.page.locator('.doc-image img').isVisible()), 'a broken picture shows below the words')
     await late.page.waitForFunction(() => {

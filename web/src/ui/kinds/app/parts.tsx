@@ -1,3 +1,4 @@
+import { Button, ButtonLink } from '@aina/ui'
 /** What the main area and the details column share: the link to a new tab, and putting a version live. */
 import {
   AlertDialog,
@@ -22,17 +23,11 @@ const t = text.app
 /** Opens in its own tab: this page stays to come back to. */
 export function OpenLink({ href, label, children }: { href: string; label?: string; children: string }) {
   return (
-    <a
-      className="button small"
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={label && `${label}${t.newTab}`}
-    >
+    <ButtonLink small href={href} target="_blank" rel="noopener noreferrer" aria-label={label && `${label}${t.newTab}`}>
       {children}
       <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
       {label ? null : <span className="visually-hidden">{t.newTab}</span>}
-    </a>
+    </ButtonLink>
   )
 }
 
@@ -47,7 +42,7 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
   ]
   return (
     <>
-      <p className="field-label">{t.asksFor}</p>
+      <p className="aina-label">{t.asksFor}</p>
       <ul className="app-uses">
         {rows.map((u) => {
           const Icon = iconOfKind(u.kind ?? '')
@@ -120,19 +115,19 @@ export function useChoosing(store: AppStore) {
     dialogs: (
       <>
         <AlertDialog open={asking !== null} onOpenChange={(o) => !o && setAsking(null)}>
-          <AlertDialogBackdrop className="dialog-backdrop" />
-          <AlertDialogContent className="dialog confirm">
+          <AlertDialogBackdrop className="aina-backdrop" />
+          <AlertDialogContent className="aina-dialog">
             {asking ? (
               <>
-                <AlertDialogTitle className="dialog-title">{t.publishTitle(asking.number ?? 0)}</AlertDialogTitle>
-                <AlertDialogDescription className="dialog-description">{t.publishBody}</AlertDialogDescription>
+                <AlertDialogTitle className="aina-dialog-title">{t.publishTitle(asking.number ?? 0)}</AlertDialogTitle>
+                <AlertDialogDescription className="aina-dialog-description">{t.publishBody}</AlertDialogDescription>
                 <Uses version={asking} than={running} />
                 <Packages now={asking.packages} live={running?.packages} />
-                <div className="dialog-actions">
-                  <AlertDialogClose className="button">{t.cancel}</AlertDialogClose>
-                  <button type="button" className="button primary" disabled={busy} onClick={() => void choose(asking)}>
+                <div className="aina-inline" data-end="">
+                  <AlertDialogClose className="aina-button">{t.cancel}</AlertDialogClose>
+                  <Button variant="primary" disabled={busy} onClick={() => void choose(asking)}>
                     {t.publish}
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : null}

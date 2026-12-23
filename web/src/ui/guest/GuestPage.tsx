@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import '../../styles/guest.css'
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { ChevronRight, Folder, Menu as MenuIcon, X } from 'lucide-react'
@@ -41,9 +42,9 @@ export default function GuestPage() {
         </div>
       ) : (
         <EmptyHero title={text.boot.offlineTitle} body={text.boot.offlineBody}>
-          <button type="button" className="button primary" onClick={() => void openLink()}>
+          <Button variant="primary" onClick={() => void openLink()}>
             {text.boot.retry}
-          </button>
+          </Button>
         </EmptyHero>
       )}
     </main>
@@ -116,16 +117,14 @@ function Reader({ link }: { link: Extract<LinkState, { status: 'open' }> }) {
       {roams || (node && fillsMain(node.kind)) ? (
         <header className="titlebar">
           {roams && !wide ? (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t.openPages}
+            <IconButton
+              label={t.openPages}
               aria-haspopup="dialog"
               aria-expanded={drawer}
               onClick={() => setDrawer(true)}
             >
               <MenuIcon size={19} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           ) : null}
           <nav className="breadcrumb guest-crumbs" aria-label={text.main.breadcrumb}>
             <Crumbs project={project} nodes={nodes} node={node} files={files} />
@@ -280,9 +279,9 @@ function Pages({
             </p>
           )}
           {onGo ? (
-            <button type="button" className="icon-button guest-close" aria-label={t.closePages} onClick={onGo}>
+            <IconButton className="guest-close" label={t.closePages} onClick={onGo}>
               <X size={18} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           ) : null}
         </div>
       )}

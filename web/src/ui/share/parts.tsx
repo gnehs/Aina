@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -32,7 +33,7 @@ export function RoleSelect({
 }) {
   return (
     <select
-      className="input select role-select"
+      className="aina-input aina-select role-select"
       id={id}
       aria-label={label}
       value={value}
@@ -79,13 +80,13 @@ export function CopyField({
   const select = (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => e.currentTarget.select()
   return (
     <div className="copy-field">
-      <label className={labelled ? 'visually-hidden' : 'field-label'} htmlFor={id}>
+      <label className={labelled ? 'visually-hidden' : 'aina-label'} htmlFor={id}>
         {label}
       </label>
       <div className="copy-row">
         {multiline ? (
           <textarea
-            className="input mono"
+            className="aina-input mono"
             id={id}
             value={value}
             readOnly
@@ -93,21 +94,16 @@ export function CopyField({
             onFocus={select}
           />
         ) : (
-          <input className="input mono" id={id} value={value} readOnly onFocus={select} />
+          <input className="aina-input mono" id={id} value={value} readOnly onFocus={select} />
         )}
-        <button
-          type="button"
-          className="button"
-          data-copied={state === 'copied' || undefined}
-          onClick={() => void copy()}
-        >
+        <Button data-copied={state === 'copied' || undefined} onClick={() => void copy()}>
           {state === 'copied' ? (
             <Check size={15} strokeWidth={2} aria-hidden="true" />
           ) : (
             <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
           )}
           {copyLabel}
-        </button>
+        </Button>
       </div>
       <span className="copy-status" role="status">
         {state === 'copied' ? text.agents.copied : state === 'failed' ? text.agents.copyFailed : ''}
@@ -136,17 +132,17 @@ export function Confirm({
 }) {
   return (
     <AlertDialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <AlertDialogBackdrop className="dialog-backdrop" />
-      <AlertDialogContent className="dialog confirm">
-        <AlertDialogTitle className="dialog-title">{title}</AlertDialogTitle>
-        <AlertDialogDescription className="dialog-description">{body}</AlertDialogDescription>
-        <div className="dialog-actions">
-          <AlertDialogClose className="button" autoFocus>
+      <AlertDialogBackdrop className="aina-backdrop" />
+      <AlertDialogContent className="aina-dialog">
+        <AlertDialogTitle className="aina-dialog-title">{title}</AlertDialogTitle>
+        <AlertDialogDescription className="aina-dialog-description">{body}</AlertDialogDescription>
+        <div className="aina-inline" data-end="">
+          <AlertDialogClose className="aina-button" autoFocus>
             {text.share.cancel}
           </AlertDialogClose>
-          <button type="button" className={danger ? 'button danger' : 'button primary'} onClick={onConfirm}>
+          <Button variant="primary" danger={danger} onClick={onConfirm}>
             {confirm}
-          </button>
+          </Button>
         </div>
       </AlertDialogContent>
     </AlertDialog>

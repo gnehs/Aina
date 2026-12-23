@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import './app/app.css'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspace } from '../../state/workspace'
@@ -36,9 +37,9 @@ function Stage({ store, developer, owner }: Opened) {
       <div className="app-stage">
         {failed ? (
           <Note title={t.loadFailed}>
-            <button type="button" className="button small" onClick={() => void store.load()}>
+            <Button small onClick={() => void store.load()}>
               {t.retry}
-            </button>
+            </Button>
           </Note>
         ) : (
           <Note title={t.loading} late />
@@ -51,9 +52,9 @@ function Stage({ store, developer, owner }: Opened) {
   const shown = preview?.buildId ?? app.live?.buildId
   const broken = developer && !app.building && app.latest !== null && !app.latest.ok
   const problems = (
-    <button type="button" className="button small" onClick={() => details.setOpen(true)}>
+    <Button small onClick={() => details.setOpen(true)}>
       {t.seeProblems}
-    </button>
+    </Button>
   )
 
   return (
@@ -61,9 +62,9 @@ function Stage({ store, developer, owner }: Opened) {
       {preview ? (
         <div className="app-bar" role="status">
           <p>{t.previewing(preview.number ?? 0)}</p>
-          <button type="button" className="button small" onClick={() => store.show(null)}>
+          <Button small onClick={() => store.show(null)}>
             {app.live ? t.backToLive : t.endPreview}
-          </button>
+          </Button>
         </div>
       ) : src && broken ? (
         <div className="app-bar" role="status">
@@ -138,9 +139,9 @@ function Frame({ src, title }: { src: string; title: string }) {
       ) : state === 'failed' ? (
         <div className="app-cover">
           <Note title={t.frameFailed}>
-            <button type="button" className="button small" onClick={again}>
+            <Button small onClick={again}>
               {t.retry}
-            </button>
+            </Button>
             <OpenLink href={src}>{t.openInTab}</OpenLink>
           </Note>
         </div>
@@ -173,23 +174,23 @@ function Nothing(p: {
       <Note title={t.buildFailed}>{p.problems}</Note>
     ) : (
       <Note title={t.noVersions}>
-        <button type="button" className="button small" onClick={p.onDetails}>
+        <Button small onClick={p.onDetails}>
           {t.agentTitle}
-        </button>
+        </Button>
       </Note>
     )
   }
   return (
     <Note title={takenDown ? t.takenDown : t.notLiveTitle} body={p.problems ? t.buildFailed : undefined}>
       {owner ? (
-        <button type="button" className="button small primary" disabled={p.busy} onClick={() => p.onPublish(newest)}>
+        <Button small variant="primary" disabled={p.busy} onClick={() => p.onPublish(newest)}>
           {t.publishNewest}
-        </button>
+        </Button>
       ) : null}
       {newest.previewUrl ? (
-        <button type="button" className="button small" onClick={() => p.onPreview(newest)}>
+        <Button small onClick={() => p.onPreview(newest)}>
           {t.previewNewest}
-        </button>
+        </Button>
       ) : null}
       {p.problems}
     </Note>

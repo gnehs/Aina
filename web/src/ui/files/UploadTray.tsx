@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import { Progress, ProgressIndicator, ProgressTrack } from '@ui-sdk/react/progress'
 import { ChevronDown, ChevronUp, CircleAlert, CircleCheck, RotateCcw, WifiOff, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -48,28 +49,17 @@ export default function UploadTray() {
       </p>
       <header className="uploads-head">
         <span className="uploads-summary">{summary}</span>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={open ? t.collapse : t.expand}
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
+        <IconButton label={open ? t.collapse : t.expand} aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? (
             <ChevronDown size={18} strokeWidth={1.75} aria-hidden="true" />
           ) : (
             <ChevronUp size={18} strokeWidth={1.75} aria-hidden="true" />
           )}
-        </button>
+        </IconButton>
         {running ? null : (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t.close}
-            onClick={() => dropUploads(uploads.map((u) => u.id))}
-          >
+          <IconButton label={t.close} onClick={() => dropUploads(uploads.map((u) => u.id))}>
             <X size={18} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </IconButton>
         )}
       </header>
       {running ? (
@@ -90,19 +80,15 @@ export default function UploadTray() {
           {running || failed.length ? (
             <div className="uploads-foot">
               {failed.length ? (
-                <button type="button" className="button small" onClick={() => retryUploads(failed.map((u) => u.id))}>
+                <Button small onClick={() => retryUploads(failed.map((u) => u.id))}>
                   <RotateCcw size={14} strokeWidth={1.75} aria-hidden="true" />
                   {t.retryAll(failed.length)}
-                </button>
+                </Button>
               ) : null}
               {running ? (
-                <button
-                  type="button"
-                  className="button ghost small"
-                  onClick={() => dropUploads(active.map((u) => u.id))}
-                >
+                <Button variant="ghost" small onClick={() => dropUploads(active.map((u) => u.id))}>
                   {t.cancelAll}
-                </button>
+                </Button>
               ) : null}
             </div>
           ) : null}
@@ -162,24 +148,17 @@ function UploadRow({ upload: u }: { upload: Upload }) {
         ) : null}
       </span>
       {u.status === 'failed' ? (
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t.retryName(u.name)}
-          onClick={() => retryUploads([u.id])}
-        >
+        <IconButton label={t.retryName(u.name)} onClick={() => retryUploads([u.id])}>
           <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </IconButton>
       ) : null}
       {u.status === 'done' ? null : (
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={u.status === 'failed' ? t.dismiss(u.name) : t.cancel(u.name)}
+        <IconButton
+          label={u.status === 'failed' ? t.dismiss(u.name) : t.cancel(u.name)}
           onClick={() => dropUploads([u.id])}
         >
           <X size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </IconButton>
       )}
     </li>
   )

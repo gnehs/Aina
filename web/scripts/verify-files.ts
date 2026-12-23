@@ -317,8 +317,8 @@ const drawn = (page: Page) =>
   })
 
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.toast-close').all()) await close.click().catch(() => {})
-  await page.locator('.toast').first().waitFor({ state: 'detached' })
+  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
+  await page.locator('.aina-toast').first().waitFor({ state: 'detached' })
 }
 
 type FileInfo = {
@@ -822,7 +822,7 @@ try {
     await row('換算.py').click()
     await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.press('Delete')
-    await page.locator('.toast').getByText('已刪除 2 個檔案').waitFor()
+    await page.locator('.aina-toast').getByText('已刪除 2 個檔案').waitFor()
     await page.getByRole('heading', { name: '這個資料夾還是空的' }).waitFor()
     await page.getByRole('button', { name: '復原' }).click()
     await row('換算.py').waitFor()
@@ -913,7 +913,7 @@ try {
     await byBob('files.tag', { fileIds: [await idOf('旁邊的.txt')], add: [tag] })
     await row('旁邊的.txt').getByText(tag, { exact: true }).waitFor()
   }
-  const toast = (words: string | RegExp) => page.locator('.toast').filter({ hasText: words })
+  const toast = (words: string | RegExp) => page.locator('.aina-toast').filter({ hasText: words })
   const fromMenu = async (name: string, action: string) => {
     await row(name).hover()
     await row(name)
@@ -1182,7 +1182,7 @@ try {
     await row('旅行照').locator('.files-cell-size').getByText('14 個檔案').waitFor()
     const folders = new Set((await listed()).filter((f) => f.name.endsWith('.bin')).map((f) => f.folder))
     assert([...folders].join() === '旅行照', `one folder: ${[...folders].join('、')}`)
-    assert(!(await page.locator('.toast').count()), 'and no message about a conflict')
+    assert(!(await page.locator('.aina-toast').count()), 'and no message about a conflict')
   })
 
   await step(page, '「在資料夾裡顯示」和指令面板會清掉擋住的篩選並選取檔案', async () => {

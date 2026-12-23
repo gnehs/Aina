@@ -42,8 +42,8 @@ export default function ImportDialog() {
         if (!open && request) void giveUp(request)
       }}
     >
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog import" initialFocus="content">
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog import" initialFocus="content">
         {shown.target.kind === 'new' ? (
           <NewImport key={shown.key} request={shown} into={shown.target} onWriting={setWriting} />
         ) : (

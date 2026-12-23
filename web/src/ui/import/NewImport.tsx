@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
 import { DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { type ReactNode, useId, useRef, useState } from 'react'
@@ -178,7 +179,7 @@ export function NewImport({
       }}
     >
       <header className="import-head">
-        <DialogTitle className="dialog-title">{added ? t.rowsTitle(added.title) : t.title}</DialogTitle>
+        <DialogTitle className="aina-dialog-title">{added ? t.rowsTitle(added.title) : t.title}</DialogTitle>
         <DialogDescription className="import-muted">{t.fileName(file.name)}</DialogDescription>
       </header>
 
@@ -187,12 +188,12 @@ export function NewImport({
           <div className="import-options">
             {added?.choice}
             {added ? null : (
-              <label className="field import-title">
-                <span className="field-label" id={titleId}>
+              <label className="aina-field import-title">
+                <span className="aina-label" id={titleId}>
                   {t.pageTitle}
                 </span>
                 <input
-                  className="input"
+                  className="aina-input"
                   aria-labelledby={titleId}
                   value={name}
                   maxLength={200}
@@ -204,8 +205,8 @@ export function NewImport({
               </label>
             )}
             {answer && !added && answer.choices.length > 1 ? (
-              <fieldset className="field">
-                <legend className="field-label">{t.as}</legend>
+              <fieldset className="aina-field">
+                <legend className="aina-label">{t.as}</legend>
                 <span className="import-segmented">
                   {answer.choices.map((c) => (
                     <label key={c}>
@@ -252,14 +253,9 @@ export function NewImport({
                     if (checked) setViewed(x.name)
                   }}
                 />
-                <button
-                  type="button"
-                  className="button small"
-                  aria-pressed={x.name === (viewed ?? shown.tab)}
-                  onClick={() => setViewed(x.name)}
-                >
+                <Button small aria-pressed={x.name === (viewed ?? shown.tab)} onClick={() => setViewed(x.name)}>
                   {x.name}
-                </button>
+                </Button>
               </span>
             ))}
           </fieldset>
@@ -270,9 +266,9 @@ export function NewImport({
           <p className="callout warning import-problem" role="alert">
             {refused ?? preview.error ?? problem ?? none ?? (elsewhere ? t.fixTab(elsewhere.name) : null)}
             {preview.retry && !problem && !refused ? (
-              <button type="button" className="button small" onClick={preview.again}>
+              <Button small onClick={preview.again}>
                 {t.retry}
-              </button>
+              </Button>
             ) : null}
           </p>
         ) : null}
@@ -310,13 +306,11 @@ export function NewImport({
 
       <footer className="import-foot">
         {writing ? <Working label={t.importing} /> : null}
-        <DialogClose className="button" disabled={writing}>
+        <DialogClose className="aina-button" disabled={writing}>
           {t.cancel}
         </DialogClose>
         {origin === 'upload' && !added ? (
-          <button
-            type="button"
-            className="button"
+          <Button
             disabled={writing}
             onClick={() => {
               closeImport(key)
@@ -324,11 +318,11 @@ export function NewImport({
             }}
           >
             {t.keepOnly}
-          </button>
+          </Button>
         ) : null}
-        <button type="submit" className="button primary" disabled={!ready || writing}>
+        <Button type="submit" variant="primary" disabled={!ready || writing}>
           {t.submit}
-        </button>
+        </Button>
       </footer>
     </form>
   )

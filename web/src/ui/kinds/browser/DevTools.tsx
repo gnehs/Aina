@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 /**
  * The developer tools under the page: its console and its requests. Everything in here was written by the
  * website, so all of it is shown as plain text: never as HTML, and never as a link to press.
@@ -125,7 +126,7 @@ export function DevTools({
         </div>
         <div className="devtools-tools">
           <input
-            className="input"
+            className="aina-input"
             type="search"
             aria-label={t.filter}
             placeholder={t.filter}
@@ -134,7 +135,7 @@ export function DevTools({
           />
           {view === 'console' ? (
             <select
-              className="input"
+              className="aina-input aina-select"
               aria-label={t.level}
               value={level}
               onChange={(e) => setLevel(e.currentTarget.value as Level)}
@@ -150,13 +151,13 @@ export function DevTools({
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.currentTarget.checked)} />
             {t.keep}
           </label>
-          <button type="button" className="icon-button" aria-label={t.clear} title={t.clear} onClick={clear}>
+          <IconButton label={t.clear} title={t.clear} onClick={clear}>
             <Ban size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </IconButton>
         </div>
-        <button type="button" className="icon-button" aria-label={t.close} title={t.close} onClick={onClose}>
+        <IconButton label={t.close} title={t.close} onClick={onClose}>
           <X size={17} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </IconButton>
       </header>
       <div role="tabpanel" aria-labelledby={`devtools-${view}`} className="devtools-body">
         {view === 'console' ? (
@@ -276,9 +277,9 @@ function Console({
       >
         {flooded ? <p className="devtools-note">{t.flooded}</p> : null}
         {earlier > 0 ? (
-          <button type="button" className="button small ghost" onClick={() => setMost(most + drawn * 2)}>
+          <Button small variant="ghost" onClick={() => setMost(most + drawn * 2)}>
             {t.earlier(earlier)}
-          </button>
+          </Button>
         ) : null}
         {entries.length ? (
           <ul>
@@ -455,9 +456,9 @@ function Network({
       <div className="devtools-note">
         <p>{filtered ? t.noMatch : t.emptyNetwork}</p>
         {onReload && !filtered ? (
-          <button type="button" className="button small" onClick={onReload}>
+          <Button small onClick={onReload}>
             {text.browser.reload}
-          </button>
+          </Button>
         ) : null}
       </div>
     )
@@ -466,9 +467,9 @@ function Network({
     <div className="devtools-network" data-detail={shown ? '' : undefined}>
       <div className="devtools-requests">
         {earlier > 0 ? (
-          <button type="button" className="button small ghost" onClick={() => setMost(most + drawn * 2)}>
+          <Button small variant="ghost" onClick={() => setMost(most + drawn * 2)}>
             {t.earlier(earlier)}
-          </button>
+          </Button>
         ) : null}
         <table>
           <thead>
@@ -557,9 +558,9 @@ function Detail({ request: r, ask, onClose }: { request: RequestEntry; ask: Ask;
   return (
     <div className="devtools-detail">
       <header>
-        <button type="button" className="icon-button" aria-label={t.back} title={t.back} onClick={onClose}>
+        <IconButton label={t.back} title={t.back} onClick={onClose}>
           <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </IconButton>
         <strong>{nameOf(r.url)}</strong>
       </header>
       <h3>{t.general}</h3>
@@ -580,9 +581,9 @@ function Detail({ request: r, ask, onClose }: { request: RequestEntry; ask: Ask;
           <ContentView title={t.responseContent} content={contents.response} mime={r.mime} />
         </>
       ) : (
-        <button type="button" className="button small" disabled={asking || r.state === 'pending'} onClick={read}>
+        <Button small disabled={asking || r.state === 'pending'} onClick={read}>
           {t.showContent}
-        </button>
+        </Button>
       )}
       <Headers title={t.responseHeaders} headers={told?.responseHeaders} />
       <Headers title={t.requestHeaders} headers={told?.requestHeaders} />

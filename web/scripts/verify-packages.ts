@@ -340,7 +340,7 @@ document.title = [dayjs().format(), version, ${small.map((_, i) => `p${i}`).join
       const said3 = await asks.innerText()
       for (const part of ['1.0.0 → 1.1.0', '換版本', '移除', 'jszip', '其他 1 個和上線版相同'])
         assert(said3.includes(part), part)
-      await checkNoOverflow(phone.page, '.dialog')
+      await checkNoOverflow(phone.page, '.aina-dialog')
       const icons = await checkIconsOpaque(phone.page)
       assert(icons.length === 0, icons.join())
       await shot(phone.page, 'changes-open-mobile-dark')

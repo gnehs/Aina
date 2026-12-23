@@ -1,3 +1,4 @@
+import { IconButton } from '@aina/ui'
 /** The row of tabs, as in any browser: they share the room, and none moves away under the pointer. */
 import { createMenuController, Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
@@ -149,15 +150,9 @@ export function TabStrip({
         ) : null}
       </ul>
       {canAdd ? (
-        <button
-          type="button"
-          className="icon-button browser-add"
-          aria-label={t.newTab}
-          title={t.newTab}
-          onClick={actions.add}
-        >
+        <IconButton className="browser-add" label={t.newTab} title={t.newTab} onClick={actions.add}>
           <Plus size={17} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </IconButton>
       ) : null}
       <TabMenu own={own} canAdd={canAdd} actions={actions} onOpen={setInMenu} />
     </nav>
@@ -212,18 +207,18 @@ function TabMenu({
         for (const item of [...page, ...close]) if (item.value === value) item.run()
       }}
     >
-      <MenuContent<Tab> className="menu" align="start" sideOffset={2} aria-label={m.label}>
+      <MenuContent<Tab> className="aina-menu" align="start" sideOffset={2} aria-label={m.label}>
         {({ payload }) => {
           if (!payload) return null
           const { page, close } = itemsOf(payload)
           return [...page, null, ...close].map((item) =>
             item === null ? (
               page.length ? (
-                <MenuSeparator key="line" className="menu-separator" />
+                <MenuSeparator key="line" className="aina-menu-separator" />
               ) : null
             ) : (
-              <MenuItem key={item.value} value={item.value} className="menu-item" disabled={item.off}>
-                <MenuItemIcon className="menu-icon">
+              <MenuItem key={item.value} value={item.value} className="aina-menu-item" disabled={item.off}>
+                <MenuItemIcon className="aina-menu-icon">
                   {item.icon ? <item.icon size={16} strokeWidth={1.75} /> : <span className="browser-no-icon" />}
                 </MenuItemIcon>
                 {item.label}

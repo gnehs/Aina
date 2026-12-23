@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import {
   BlockNoteSchema,
   createHeadingBlockSpec,
@@ -69,9 +70,8 @@ function EmbedCard({ kind, target, view }: { kind: string; target: string; view:
         </span>
       </span>
       {node ? (
-        <button
-          type="button"
-          className="button small"
+        <Button
+          small
           onClick={() =>
             navigate({
               ...{ name: 'node', projectId: node.projectId as ProjectId, nodeId: node.id as NodeId },
@@ -80,7 +80,7 @@ function EmbedCard({ kind, target, view }: { kind: string; target: string; view:
           }
         >
           {text.doc.embed.open}
-        </button>
+        </Button>
       ) : null}
     </div>
   )

@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 /** Over an agent's tab, always: whose hands are on it, and the way to stop them. */
 import { Hand, Pause, Play } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
@@ -35,10 +36,10 @@ export function AgentBar({
   const standing = standingOf(agent)
   const Icon = standingIcon[standing]
   const button = (to: ControlTo, label: string, whole: string, icon: ReactNode) => (
-    <button type="button" className="button small" disabled={busy} aria-label={whole} onClick={() => onControl(to)}>
+    <Button small disabled={busy} aria-label={whole} onClick={() => onControl(to)}>
       {icon}
       {label}
-    </button>
+    </Button>
   )
   return (
     <div className="browser-bar" data-standing={standing}>
@@ -61,16 +62,16 @@ export function AgentBar({
           ? button('take', t.take, t.takeOf(agent.name), <Hand size={15} strokeWidth={1.75} aria-hidden="true" />)
           : null}
         {human ? (
-          <button
-            type="button"
+          <Button
             ref={giveBack}
-            className="button small primary"
+            small
+            variant="primary"
             disabled={busy}
             aria-label={t.giveBackTo(agent.name)}
             onClick={() => onControl('give_back')}
           >
             {t.giveBack}
-          </button>
+          </Button>
         ) : null}
       </div>
     </div>

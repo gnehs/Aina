@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
@@ -116,17 +117,16 @@ export function Confirm({ saving, onSaved }: { saving: Saving; onSaved: () => vo
         ))}
       </ul>
       <div className="form-actions">
-        <button
-          type="button"
-          className="button danger"
+        <Button
+          danger
           disabled={saving.busy}
           onClick={() => void saving.agree().then((ok) => (ok ? onSaved() : undefined))}
         >
           {t.confirm}
-        </button>
-        <button type="button" className="button" disabled={saving.busy} onClick={saving.disagree}>
+        </Button>
+        <Button disabled={saving.busy} onClick={saving.disagree}>
           {t.confirmCancel}
-        </button>
+        </Button>
       </div>
     </section>
   )
@@ -180,12 +180,12 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
       <span>{item.label}</span>
     </label>
   ) : (
-    <label className="field-label" htmlFor={id}>
+    <label className="aina-label" htmlFor={id}>
       {item.label}
     </label>
   )
   return (
-    <div className="field">
+    <div className="aina-field">
       <div className="setting-head">
         {label}
         <Source item={item} disabled={saving.busy} onReset={onReset} />
@@ -193,7 +193,12 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
       {isSwitch ? null : item.kind === 'secret' ? (
         <SecretControl item={item} value={value} onChange={change} shared={shared} />
       ) : item.kind === 'choice' ? (
-        <select className="input select" {...shared} value={value} onChange={(e) => change(e.currentTarget.value)}>
+        <select
+          className="aina-input aina-select"
+          {...shared}
+          value={value}
+          onChange={(e) => change(e.currentTarget.value)}
+        >
           {item.options?.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
@@ -201,7 +206,12 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
           ))}
         </select>
       ) : item.kind === 'timezone' ? (
-        <select className="input select" {...shared} value={value} onChange={(e) => change(e.currentTarget.value)}>
+        <select
+          className="aina-input aina-select"
+          {...shared}
+          value={value}
+          onChange={(e) => change(e.currentTarget.value)}
+        >
           <option value="">{t.timezoneOfServer}</option>
           {(value && !zones.includes(value) ? [value, ...zones] : zones).map((z) => (
             <option key={z} value={z}>
@@ -211,7 +221,7 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
         </select>
       ) : item.kind === 'origins' ? (
         <textarea
-          className="input setting-lines"
+          className="aina-input setting-lines"
           {...shared}
           {...plain}
           rows={3}
@@ -221,7 +231,7 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
       ) : item.kind === 'number' ? (
         <span className="setting-number">
           <input
-            className="input"
+            className="aina-input"
             {...shared}
             {...plain}
             inputMode="numeric"
@@ -232,7 +242,7 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
         </span>
       ) : (
         <input
-          className="input"
+          className="aina-input"
           {...shared}
           {...plain}
           {...(item.kind === 'url' ? { inputMode: 'url' as const } : {})}
@@ -242,11 +252,11 @@ export function SettingField({ item, value, onChange, saving, onReset, onBlur, c
         />
       )}
       {error ? (
-        <small className="field-error" id={`${id}-error`}>
+        <small className="aina-error" id={`${id}-error`}>
           {error}
         </small>
       ) : null}
-      <small className="field-hint" id={`${id}-hint`}>
+      <small className="aina-hint" id={`${id}-hint`}>
         {hint.join('。')}
       </small>
       {children}
@@ -300,20 +310,20 @@ function SecretControl({ item, value, onChange, shared }: SecretProps) {
           {none ? t.secretNoneNow : t.secretSet}
         </span>
         {none ? null : (
-          <button type="button" className="button small" onClick={() => setReplacing(true)}>
+          <Button small onClick={() => setReplacing(true)}>
             {t.secretReplace}
-          </button>
+          </Button>
         )}
-        <button type="button" className="button small" onClick={none ? keep : () => onChange('')}>
+        <Button small onClick={none ? keep : () => onChange('')}>
           {none ? t.secretKeep : t.secretNone}
-        </button>
+        </Button>
       </div>
     )
   }
   return (
     <div className="setting-secret">
       <input
-        className="input"
+        className="aina-input"
         type="password"
         {...shared}
         {...plain}
@@ -321,11 +331,7 @@ function SecretControl({ item, value, onChange, shared }: SecretProps) {
         value={value === item.value ? '' : value}
         onChange={(e) => onChange(replacing ? e.currentTarget.value : e.currentTarget.value || null)}
       />
-      {replacing ? (
-        <button type="button" className="button" onClick={keep}>
-          {t.secretKeep}
-        </button>
-      ) : null}
+      {replacing ? <Button onClick={keep}>{t.secretKeep}</Button> : null}
     </div>
   )
 }
@@ -396,9 +402,9 @@ export function SettingsForm({ title, lead, items, onSaved, below, onLeave }: Fo
         ) : null}
         <Confirm saving={saving} onSaved={drop} />
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={saving.busy || !Object.keys(changes).length}>
+          <Button type="submit" variant="primary" disabled={saving.busy || !Object.keys(changes).length}>
             {t.save}
-          </button>
+          </Button>
         </div>
       </form>
     </section>

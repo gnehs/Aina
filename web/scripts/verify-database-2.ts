@@ -164,13 +164,13 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
 
 /** One at a time: closing a toast brings out the one behind it. */
 async function dismissToasts(page: Page) {
-  const close = page.locator('.toast .toast-close')
+  const close = page.locator('.aina-toast > .aina-icon-button')
   await until('the toasts gone', async () => {
     await close
       .first()
       .click({ timeout: 500 })
       .catch(() => {})
-    return (await page.locator('.toast').count()) === 0
+    return (await page.locator('.aina-toast').count()) === 0
   })
 }
 
@@ -397,7 +397,7 @@ try {
     await deleteRow(page, 1)
     await saved(page)
     assert((await query(costs)).rows[0]?.cells.地點?.toString().startsWith('嵐山'), 'the link is gone with it')
-    await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+    await page.locator('.aina-toast').getByRole('button', { name: '復原' }).click()
     await until('the row and its link', async () => (await cellText(page, 1, '開銷・地點')) === '門票')
     const back = (await query(costs)).rows[0]?.cells.地點
     assert(Array.isArray(back) && back.length === 2, JSON.stringify(back))
@@ -747,7 +747,7 @@ try {
       await onView(page, '表格')
       await onView(other.page, '表格')
       await grid(other.page).waitFor()
-      await page.locator('.toast').getByRole('button', { name: '復原' }).click()
+      await page.locator('.aina-toast').getByRole('button', { name: '復原' }).click()
       await page.reload()
       await goToView(page, '圖庫檢視')
       await page.reload()
@@ -781,7 +781,7 @@ try {
     const before = JSON.stringify((await query(trip)).rows)
     await (await cell(page, 8, '名稱')).focus()
     await page.keyboard.press('ControlOrMeta+v')
-    await page.locator('.toast').getByText('已貼上 6 格').waitFor()
+    await page.locator('.aina-toast').getByText('已貼上 6 格').waitFor()
     await saved(page)
     const { rows } = await query(trip)
     for (const [a, b] of [
@@ -792,10 +792,10 @@ try {
         assert(rows[a]?.cells[c] === rows[b]?.cells[c], `${c} of ${b}: ${JSON.stringify(rows[b])}`)
     }
     await page.keyboard.press('ControlOrMeta+z')
-    await page.locator('.toast').getByText('已復原「貼上」').waitFor()
+    await page.locator('.aina-toast').getByText('已復原「貼上」').waitFor()
     assert(JSON.stringify((await query(trip)).rows) === before, 'all of it back at once')
     await page.keyboard.press('ControlOrMeta+Shift+z')
-    await page.locator('.toast').getByText('已重做「貼上」').waitFor()
+    await page.locator('.aina-toast').getByText('已重做「貼上」').waitFor()
     await page.keyboard.press('ControlOrMeta+z')
     await until('undone again', async () => JSON.stringify((await query(trip)).rows) === before)
     await dismissToasts(page)
@@ -921,7 +921,7 @@ try {
     await act('database.write_rows', { nodeId: trip, rows: [{ rowId: stops[2], cells: { 名稱: '嵐山小火車' } }] })
     await until('shown here', async () => (await cellText(page, 3, '名稱')) === '嵐山小火車')
     await page.keyboard.press('ControlOrMeta+z')
-    await page.locator('.toast').getByText('「修改」不能復原').waitFor()
+    await page.locator('.aina-toast').getByText('「修改」不能復原').waitFor()
     await shot(page, 'refused')
     assert((await stop(2)).名稱 === '嵐山小火車', 'left alone')
     await page.keyboard.press('ControlOrMeta+z')
@@ -939,7 +939,7 @@ try {
       await grid(page).waitFor()
       await page.locator('.db-body [aria-rowindex="2"] .db-gutter').tap()
       await pick(page, '複製這一列')
-      await page.locator('.toast').getByText('已複製這一列').waitFor()
+      await page.locator('.aina-toast').getByText('已複製這一列').waitFor()
       await page.locator('.db-body [aria-rowindex="8"] .db-gutter').tap()
       await pick(page, '從這一列開始貼上…')
       const box = page.getByRole('dialog', { name: '貼上' }).getByRole('textbox')
@@ -1064,7 +1064,7 @@ try {
     await openPanel(page, 1, '挑')
     await panel(page).getByRole('combobox').fill('店 201')
     await page.getByRole('option', { name: '店 201' }).click()
-    await page.locator('.toast').getByText('一格最多 200 個').waitFor()
+    await page.locator('.aina-toast').getByText('一格最多 200 個').waitFor()
     await page.keyboard.press('Escape')
     await dismissToasts(page)
     const held = async () => (await call<{ total: number }>(page, 'files.list', { projectId, limit: 1 })).total
@@ -1079,7 +1079,7 @@ try {
           buffer: Buffer.from(String(i)),
         })),
       )
-    await page.locator('.toast').getByText('一格最多 200 個').waitFor()
+    await page.locator('.aina-toast').getByText('一格最多 200 個').waitFor()
     await shot(page, 'too-many')
     assert((await held()) === before, 'nothing went up')
     await dismissToasts(page)
@@ -1151,7 +1151,7 @@ try {
     await page.keyboard.press('ControlOrMeta+z')
     await until('the edit undone', async () => (await query(full)).rows[0]?.cells.名稱 === '第一章', 20000)
     await page.keyboard.press('ControlOrMeta+z')
-    await page.locator('.toast').getByText('已丟掉沒存到的「貼上」').waitFor()
+    await page.locator('.aina-toast').getByText('已丟掉沒存到的「貼上」').waitFor()
     await card.waitFor({ state: 'detached' })
     await saved(page)
     assert((await query(full)).total === 997, 'none of it was there')

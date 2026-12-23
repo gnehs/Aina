@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -101,10 +102,10 @@ function LinkItem({ link, on }: { link: ViewLink; on: ViewLinks }) {
           {name}
           {link.library ? <span className="badge muted">{t.withLibrary}</span> : null}
         </span>
-        <CloseLink link={link} name={name} on={on} className="button small danger" />
+        <CloseLink link={link} name={name} on={on} className="aina-button" data-small="" data-danger="" />
       </div>
-      {page ? null : <p className="field-hint">{t.projectShows}</p>}
-      {link.library ? <p className="field-hint">{t.libraryShows}</p> : null}
+      {page ? null : <p className="aina-hint">{t.projectShows}</p>}
+      {link.library ? <p className="aina-hint">{t.libraryShows}</p> : null}
       <CopyField label={t.urlOf(name)} value={link.url} copyLabel={t.copy} labelled />
     </li>
   )
@@ -123,8 +124,8 @@ export function ProjectLinks({ project, open }: { project: Project; open: boolea
       <h2 id="share-links" className="share-title">
         {t.title}
       </h2>
-      <p className="field-hint">{t.lead}</p>
-      <p className="field-hint">{t.also}</p>
+      <p className="aina-hint">{t.lead}</p>
+      <p className="aina-hint">{t.also}</p>
       {on.links === null ? (
         <p className="muted">{t.loading}</p>
       ) : (
@@ -138,18 +139,18 @@ export function ProjectLinks({ project, open }: { project: Project; open: boolea
           ) : null}
           {on.links.some((l) => l.nodeId === null) ? null : (
             <form className="share-add" onSubmit={submit}>
-              <h3 className="field-label">{t.projectTitle}</h3>
-              <p className="field-hint">{t.projectShows}</p>
+              <h3 className="aina-label">{t.projectTitle}</h3>
+              <p className="aina-hint">{t.projectShows}</p>
               <label className="check-row">
                 <input type="checkbox" checked={library} onChange={(e) => setLibrary(e.currentTarget.checked)} />
                 <span>
                   {t.library}
-                  <small className="field-hint">{t.libraryHint}</small>
+                  <small className="aina-hint">{t.libraryHint}</small>
                 </span>
               </label>
-              <button type="submit" className="button primary link-create" disabled={on.busy}>
+              <Button type="submit" className="link-create" variant="primary" disabled={on.busy}>
                 {t.create}
-              </button>
+              </Button>
             </form>
           )}
         </>

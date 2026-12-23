@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
@@ -33,7 +34,8 @@ export function DetailsButton({ hint = text.details.hint }: { hint?: string }) {
   return (
     <Tooltip>
       <TooltipTrigger
-        className="button ghost titlebar-action"
+        className="aina-button titlebar-action"
+        data-variant="ghost"
         aria-label={text.details.title}
         aria-expanded={open}
         aria-controls={open ? ID : undefined}
@@ -60,9 +62,9 @@ export function DetailsPanel({ actions, children }: { actions?: ReactNode; child
   const buttons = (
     <div className="panel-buttons">
       {actions}
-      <button type="button" className="icon-button" aria-label={text.details.close} onClick={() => setOpen(false)}>
+      <IconButton label={text.details.close} onClick={() => setOpen(false)}>
         <X size={18} strokeWidth={1.75} aria-hidden="true" />
-      </button>
+      </IconButton>
     </div>
   )
   if (beside) {
@@ -102,7 +104,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
           <MenuTrigger
             controller={rowMenu}
             payload={{ key: nodeKey(node.id), mode: 'page' }}
-            className="icon-button"
+            className="aina-icon-button"
             aria-label={text.nodeMenu.actions(node.title)}
           >
             <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -138,9 +140,9 @@ function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
       <ImportSource node={node} project={project} />
       {isReadOnly(project) ? null : (
         <Field label={text.details.icon}>
-          <button
-            type="button"
-            className="button ghost small"
+          <Button
+            variant="ghost"
+            small
             disabled={node.pending}
             onClick={(e) =>
               void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: e.currentTarget })
@@ -148,7 +150,7 @@ function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
           >
             <NodeIcon kind={node.kind} icon={node.icon} size={16} />
             {text.nodeMenu.changeIcon}
-          </button>
+          </Button>
         </Field>
       )}
     </dl>

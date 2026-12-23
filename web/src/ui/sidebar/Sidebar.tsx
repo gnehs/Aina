@@ -1,13 +1,15 @@
+import { IconButton } from '@aina/ui'
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { ChevronDown, ChevronRight, LogOut, Plus, Search, Settings, X } from 'lucide-react'
 import { useMemo } from 'react'
-import { type Project, type SidebarSection, sectionOf } from '../../domain'
+import { type Me, type Project, type SidebarSection, sectionOf } from '../../domain'
 import { reportFailure } from '../../state/feedback'
 import { navigate, openSettings, type Route } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { setPanel } from '../overlays'
+import { PersonAvatar } from '../parts'
 import { nodeKey, projectKey } from './rows'
 import { SectionTree } from './SectionTree'
 
@@ -31,13 +33,13 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
   }, [projects])
 
   return (
-    <nav className="sidebar" aria-label={text.sidebar.label}>
+    <nav className="sidebar" data-aina-on="side" aria-label={text.sidebar.label}>
       <div className="sidebar-header">
-        <AccountMenu name={me?.displayName ?? ''} />
+        <AccountMenu me={me} />
         <div className="sidebar-header-actions">
           <Tooltip>
             <TooltipTrigger
-              className="icon-button"
+              className="aina-icon-button"
               aria-label={text.sidebar.search}
               onClick={() => setPanel('palette', true)}
             >
@@ -48,9 +50,9 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
             </TooltipContent>
           </Tooltip>
           {onClose ? (
-            <button type="button" className="icon-button" aria-label={text.sidebar.close} onClick={onClose}>
+            <IconButton label={text.sidebar.close} onClick={onClose}>
               <X size={18} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           ) : null}
         </div>
       </div>
@@ -67,7 +69,8 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
             </h2>
             <Tooltip>
               <TooltipTrigger
-                className="icon-button small"
+                className="aina-icon-button"
+                data-small=""
                 aria-label={text.sidebar.newProject}
                 onClick={() => setPanel('newProject', true)}
               >
@@ -130,7 +133,8 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
   )
 }
 
-function AccountMenu({ name }: { name: string }) {
+function AccountMenu({ me }: { me: Me | null }) {
+  const name = me?.displayName ?? ''
   const onAction = async (value: string) => {
     if (value === 'settings') {
       setPanel('drawer', false)
@@ -147,22 +151,20 @@ function AccountMenu({ name }: { name: string }) {
   return (
     <Menu onAction={(v) => void onAction(v)}>
       <MenuTrigger className="account-button" aria-label={`${text.account.menu}：${name}`}>
-        <span className="avatar" aria-hidden="true">
-          {name.slice(0, 1)}
-        </span>
+        {me ? <PersonAvatar person={{ id: me.id, name }} size={24} beside /> : null}
         <span className="account-name">{name}</span>
         <ChevronDown size={14} strokeWidth={2} aria-hidden="true" className="account-chevron" />
       </MenuTrigger>
-      <MenuContent className="menu" align="start" sideOffset={4}>
-        <MenuItem value="settings" className="menu-item">
-          <MenuItemIcon className="menu-icon">
+      <MenuContent className="aina-menu" align="start" sideOffset={4}>
+        <MenuItem value="settings" className="aina-menu-item">
+          <MenuItemIcon className="aina-menu-icon">
             <Settings size={16} strokeWidth={1.75} />
           </MenuItemIcon>
           {text.settings.title}
         </MenuItem>
-        <MenuSeparator className="menu-separator" />
-        <MenuItem value="signout" className="menu-item">
-          <MenuItemIcon className="menu-icon">
+        <MenuSeparator className="aina-menu-separator" />
+        <MenuItem value="signout" className="aina-menu-item">
+          <MenuItemIcon className="aina-menu-icon">
             <LogOut size={16} strokeWidth={1.75} />
           </MenuItemIcon>
           {text.account.signOut}

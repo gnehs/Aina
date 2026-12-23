@@ -233,16 +233,25 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
 /** Notifications must never sit over a control: every visible control is checked against every toast. */
 async function assertNothingCovered(page: Page) {
   const covered = await page.evaluate(() => {
-    const toasts = [...document.querySelectorAll('.toast')].map((t) => t.getBoundingClientRect())
+    const toasts = [...document.querySelectorAll('.aina-toast')].map((t) => t.getBoundingClientRect())
     const hits: string[] = []
     const modal = document.querySelector('[aria-modal="true"]')
     for (const el of document.querySelectorAll('button, a[href], [role="treeitem"], input')) {
-      if (el.closest('.toast, .toast-region') || !el.checkVisibility()) continue
+      if (el.closest('.aina-toast, .aina-toasts') || !el.checkVisibility()) continue
       if (modal && !modal.contains(el)) continue
-      const r = el.getBoundingClientRect()
-      if (!r.width || !r.height) continue
+      let { left, right, top, bottom } = el.getBoundingClientRect()
+      // Only the part that shows: a list scrolled up leaves its first rows where the page has something else.
+      for (let box = el.parentElement; box; box = box.parentElement) {
+        if (getComputedStyle(box).overflowY === 'visible') continue
+        const b = box.getBoundingClientRect()
+        left = Math.max(left, b.left)
+        right = Math.min(right, b.right)
+        top = Math.max(top, b.top)
+        bottom = Math.min(bottom, b.bottom)
+      }
+      if (right <= left || bottom <= top) continue
       for (const t of toasts) {
-        if (r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top)
+        if (left < t.right && right > t.left && top < t.bottom && bottom > t.top)
           hits.push(
             `${el.tagName.toLowerCase()} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 20)}"`,
           )
@@ -254,10 +263,12 @@ async function assertNothingCovered(page: Page) {
   assert(covered.hits.length === 0, `notifications cover controls: ${covered.hits.join(', ')}`)
 }
 
-async function shot(page: Page, run: Run, name: string) {
+type Rect = { x: number; y: number; width: number; height: number }
+
+async function shot(page: Page, run: Run, name: string, clip?: Rect) {
   const dir = join(OUT, run.name)
   mkdirSync(dir, { recursive: true })
-  await page.screenshot({ path: join(dir, `${name}.png`) })
+  await page.screenshot({ path: join(dir, `${name}.png`), clip })
 }
 
 async function renameInTree(page: Page, name: string, to: string) {
@@ -585,7 +596,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       await page.getByRole('menuitem', { name: item, exact: true }).click()
       const dialog = page.getByRole('dialog', { name: title })
       await dialog.waitFor()
-      await page.waitForFunction(() => !document.querySelector('.menu'))
+      await page.waitForFunction(() => !document.querySelector('.aina-menu'))
       const at = await dialog.evaluate((el) => ({
         inert: el.closest('[inert]') !== null,
         focused: el.contains(document.activeElement),
@@ -642,13 +653,13 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     const sheet = await row(page, n.sheet)
     await sheet.focus()
     await page.keyboard.press('Delete')
-    await page.locator('.toast').getByText(`已刪除「${n.sheet}」`).first().waitFor()
+    await page.locator('.aina-toast').getByText(`已刪除「${n.sheet}」`).first().waitFor()
     assert(
       (await page.getByRole('treeitem', { name: n.sheet, exact: true }).count()) === 0,
       'deleted row left the tree',
     )
     await page.getByRole('button', { name: '復原', exact: true }).last().click()
-    await page.locator('.toast').getByText(`已復原「${n.sheet}」`).first().waitFor()
+    await page.locator('.aina-toast').getByText(`已復原「${n.sheet}」`).first().waitFor()
     await row(page, n.sheet)
     await shot(page, run, '11-restored')
   })
@@ -665,7 +676,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       const r = await row(page, name)
       await r.focus()
       await page.keyboard.press('Delete')
-      await page.locator('.toast').getByText(`已刪除「${name}」`).first().waitFor()
+      await page.locator('.aina-toast').getByText(`已刪除「${name}」`).first().waitFor()
       await closeSidebar(page, run)
     }
     await openNode(n.database)
@@ -723,7 +734,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await nameIt(`附件${tag}`)
     assert(page.url() !== home, 'the new child is on screen')
     await choose('刪除')
-    await page.locator('.toast').getByText(`已刪除「附件${tag}」`).first().waitFor()
+    await page.locator('.aina-toast').getByText(`已刪除「附件${tag}」`).first().waitFor()
     await stayedOn(page, n.doc)
     if (!(await page.locator('#node-details').isVisible())) await openDetails(page)
     await shot(page, run, '12-details')
@@ -755,7 +766,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     const sheet = await row(page, n.sheet)
     await sheet.focus()
     await page.keyboard.press('Delete')
-    await page.locator('.toast').getByText(`已刪除「${n.sheet}」`).first().waitFor()
+    await page.locator('.aina-toast').getByText(`已刪除「${n.sheet}」`).first().waitFor()
     await settle(page)
   })
 
@@ -857,7 +868,9 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     assert(!fullWidth, 'no full-width digits anywhere on the page')
     await page.waitForTimeout(300)
     await assertNothingCovered(page)
-    await shot(page, run, '16-group-undo')
+    // What it shows is right of the sidebar; with it, the picture is over the limit for docs.
+    const x = run.mobile ? 0 : 265
+    await shot(page, run, '16-group-undo', { x, y: 0, width: run.width - x, height: run.height })
     await dialog.getByRole('button', { name: '取消' }).click()
     await dialog.waitFor({ state: 'hidden' })
     const latest = changes.locator('.change').first()
@@ -1093,7 +1106,7 @@ async function newcomerFlow(browser: Browser, run: Run, host: Page, step: Step, 
       await page.getByRole('heading', { name, level: 1 }).waitFor()
       await call(host, 'members.remove', { projectId, userId })
       await page.getByRole('heading', { name: '找不到這個頁面' }).waitFor()
-      await page.locator('.toast', { hasText: name }).waitFor({ state: 'detached' })
+      await page.locator('.aina-toast', { hasText: name }).waitFor({ state: 'detached' })
       await openSidebar(page, run)
       assert((await inTree.count()) === 0, 'gone from the sidebar')
       await closeSidebar(page, run)
@@ -1145,7 +1158,7 @@ async function conflictFlow(browser: Browser, dataDir: string, step: Step, conso
 }
 
 /**
- * Notifications show one at a time and must each come forward and leave the page, closed or timed
+ * Notifications show three at a time, and each must come forward and leave the page, closed or timed
  * out. The page clock is faked and paused, so timers move only when the step moves them: a hidden or
  * unfocused headless page cannot stall the check, and nothing waits out a real five seconds.
  */
@@ -1154,11 +1167,11 @@ async function notificationFlow(browser: Browser, dataDir: string, step: Step, c
   assert(run, 'desktop run')
   const s = await newContext(browser, run)
   const { page } = s
-  const names = ['通知一', '通知二', '通知三']
-  const shown = () => page.locator('.toast:not([data-ending-style]) .toast-title').allTextContents()
+  const names = ['通知一', '通知二', '通知三', '通知四']
+  const shown = () => page.locator('.aina-toast:not([data-ending-style]) .aina-toast-title').allTextContents()
   const away = () => page.mouse.move(run.width - 5, run.height - 5)
   try {
-    await step('通知一次一則：關閉的那則離開畫面，排隊的下一則輪到', async () => {
+    await step('通知一次最多三則：關閉的那則離開畫面，排隊的下一則輪到', async () => {
       await page.clock.install()
       await page.goto(loginLink(dataDir))
       await openLoginLink(page)
@@ -1174,24 +1187,23 @@ async function notificationFlow(browser: Browser, dataDir: string, step: Step, c
       }
       await away()
       await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100)
-      assert((await shown()).join() === '已建立「通知三」', `only the newest shows: ${await shown()}`)
+      const read = async () => (await shown()).map((t) => t.slice(6, 7)).join('')
+      assert((await read()) === '四三二', `the newest three show: ${await shown()}`)
 
-      const front = page.locator('.toast').filter({ hasText: '已建立「通知三」' })
+      const front = page.locator('.aina-toast').filter({ hasText: '已建立「通知四」' })
       await front.getByRole('button', { name: '關閉通知' }).click()
       await page.clock.runFor(1000)
       assert((await front.count()) === 0, 'the closed notification left the page')
-      assert((await shown()).join() === '已建立「通知二」', `the next one came forward: ${await shown()}`)
+      assert((await read()) === '三二一', `the next one came forward: ${await shown()}`)
     })
 
-    await step('通知時間到自己離開：游標停在上面時等待，移開後每一則都輪到並離開', async () => {
-      await page.locator('.toast').hover()
+    await step('通知時間到自己離開：游標停在上面時等待，移開後每一則都離開', async () => {
+      await page.locator('.aina-toast').first().hover()
       await page.clock.runFor(20000)
-      assert((await shown()).join() === '已建立「通知二」', `held under the pointer: ${await shown()}`)
+      assert((await shown()).length === 3, `held under the pointer: ${await shown()}`)
       await away()
       await page.clock.runFor(6000)
-      assert((await shown()).join() === '已建立「通知一」', `timed out, the last one came forward: ${await shown()}`)
-      await page.clock.runFor(6000)
-      const left = await page.locator('.toast').count()
+      const left = await page.locator('.aina-toast').count()
       assert(left === 0, `every notification timed out and left the page: ${left} still there`)
     })
   } finally {

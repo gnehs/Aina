@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -33,20 +34,18 @@ export function ResetNotice() {
 
   return (
     <AlertDialog open onOpenChange={(open) => (open ? undefined : void dismiss(false))}>
-      <AlertDialogBackdrop className="dialog-backdrop" />
-      <AlertDialogContent className="dialog">
-        <AlertDialogTitle className="dialog-title">{text.settings.noticeTitle}</AlertDialogTitle>
-        <AlertDialogDescription className="dialog-description">
+      <AlertDialogBackdrop className="aina-backdrop" />
+      <AlertDialogContent className="aina-dialog">
+        <AlertDialogTitle className="aina-dialog-title">{text.settings.noticeTitle}</AlertDialogTitle>
+        <AlertDialogDescription className="aina-dialog-description">
           {text.settings.noticeBody(text.settings.logBy(notice.by), absoluteTime(notice.at))}
         </AlertDialogDescription>
         {notice.device || notice.ip ? <p className="muted">{text.settings.logFrom(notice.device, notice.ip)}</p> : null}
-        <div className="dialog-actions">
-          <button type="button" className="button" onClick={() => void dismiss(true)}>
-            {text.settings.noticeSeeLog}
-          </button>
-          <button type="button" className="button primary" onClick={() => void dismiss(false)}>
+        <div className="aina-inline" data-end="">
+          <Button onClick={() => void dismiss(true)}>{text.settings.noticeSeeLog}</Button>
+          <Button variant="primary" onClick={() => void dismiss(false)}>
             {text.settings.noticeOk}
-          </button>
+          </Button>
         </div>
       </AlertDialogContent>
     </AlertDialog>

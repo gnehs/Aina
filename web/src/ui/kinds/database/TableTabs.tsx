@@ -1,3 +1,4 @@
+import { IconButton } from '@aina/ui'
 /** The tables of a database, side by side as the sheets of a workbook are: going to one, making one, and naming, copying, moving and deleting it. */
 import { createMenuController, Menu, MenuContent, MenuSeparator } from '@ui-sdk/react/menu'
 import { ArrowLeft, ArrowRight, ChevronDown, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
@@ -134,10 +135,8 @@ export function TableTabs({
         {drop && drop.before === null ? <span className="db-tabs-end" aria-hidden="true" /> : null}
       </div>
       {editable ? (
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t.add}
+        <IconButton
+          label={t.add}
           title={tables.length >= limits.tables ? t.full(limits.tables) : t.add}
           disabled={tables.length >= limits.tables}
           onClick={() => {
@@ -148,7 +147,7 @@ export function TableTabs({
           }}
         >
           <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-        </button>
+        </IconButton>
       ) : null}
       <Menu
         controller={menu}
@@ -165,7 +164,7 @@ export function TableTabs({
         }}
       >
         <MenuContent<string>
-          className="menu"
+          className="aina-menu"
           align="start"
           sideOffset={4}
           aria-label={t.menu(tables.find((x) => x.id === menu.getPayload())?.name ?? '')}
@@ -186,7 +185,7 @@ export function TableTabs({
                 <Item value="right" icon={ArrowRight} disabled={i === tables.length - 1}>
                   {t.right}
                 </Item>
-                <MenuSeparator className="menu-separator" />
+                <MenuSeparator className="aina-menu-separator" />
                 <Item value="delete" icon={Trash2} destructive disabled={tables.length === 1}>
                   {t.delete}
                 </Item>

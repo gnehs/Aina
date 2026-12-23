@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 /** The rows as bars from one date to another. */
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { type CSSProperties, type PointerEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -173,9 +174,9 @@ export function Timeline({
             </label>
           ))}
         </fieldset>
-        <button type="button" className="button small" onClick={() => setFocus({ day: now })}>
+        <Button small onClick={() => setFocus({ day: now })}>
           {text.database.edit.today}
-        </button>
+        </Button>
         <Undated rows={undated} columns={columns} onOpen={onOpen} />
       </div>
       <div className="db-lines-scroll" ref={scroller} onScroll={() => flushSync(measure)}>
@@ -236,14 +237,9 @@ export function Timeline({
                     {title}
                   </button>
                   {out ? (
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label={t.goToDate(title, span)}
-                      onClick={() => setFocus({ day: a })}
-                    >
+                    <IconButton label={t.goToDate(title, span)} onClick={() => setFocus({ day: a })}>
                       <Arrow size={16} strokeWidth={1.75} aria-hidden="true" />
-                    </button>
+                    </IconButton>
                   ) : null}
                 </div>
                 {b >= from && a <= focus.day + REACH ? (

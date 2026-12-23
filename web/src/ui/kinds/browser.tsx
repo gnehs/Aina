@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import './browser/browser.css'
 import './browser/frame.css'
 import { ArrowLeft, ArrowRight, Keyboard, RotateCw, X } from 'lucide-react'
@@ -405,30 +406,14 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
         <div className="browser-tools" data-compact={compact || undefined}>
           {(tab ? control : !retired) && !compact ? (
             <>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t.back}
-                title={t.back}
-                disabled={!tab?.back}
-                onClick={page.back}
-              >
+              <IconButton label={t.back} title={t.back} disabled={!tab?.back} onClick={page.back}>
                 <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t.forward}
-                title={t.forward}
-                disabled={!tab?.forward}
-                onClick={page.forward}
-              >
+              </IconButton>
+              <IconButton label={t.forward} title={t.forward} disabled={!tab?.forward} onClick={page.forward}>
                 <ArrowRight size={18} strokeWidth={1.75} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={tab?.loading ? t.stop : t.reload}
+              </IconButton>
+              <IconButton
+                label={tab?.loading ? t.stop : t.reload}
                 title={tab?.loading ? t.stop : t.reload}
                 disabled={!tab || blank}
                 onClick={tab?.loading ? page.stop : page.reload}
@@ -438,7 +423,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
                 ) : (
                   <RotateCw size={16} strokeWidth={1.75} aria-hidden="true" />
                 )}
-              </button>
+              </IconButton>
             </>
           ) : null}
           <Omnibox
@@ -453,15 +438,9 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
             onLeave={toPage}
           />
           {control && coarse && !blank && !trouble ? (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t.keyboard}
-              title={t.keyboard}
-              onClick={() => field.current?.focus()}
-            >
+            <IconButton label={t.keyboard} title={t.keyboard} onClick={() => field.current?.focus()}>
               <Keyboard size={18} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           ) : null}
           {compact ? <TabList {...strip} /> : null}
           <MoreMenu
@@ -583,9 +562,9 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
               {linked ? (
                 <>
                   {t.crashed}{' '}
-                  <button type="button" className="button small" onClick={() => live.watch(tab.id)}>
+                  <Button small onClick={() => live.watch(tab.id)}>
                     {t.reopen}
-                  </button>
+                  </Button>
                 </>
               ) : (
                 t.lost
@@ -616,9 +595,9 @@ function Asleep({ onReopen }: { onReopen: () => void }) {
     return () => clearTimeout(timer)
   }, [])
   return late ? (
-    <button type="button" className="button small" onClick={onReopen}>
+    <Button small onClick={onReopen}>
       {t.reopen}
-    </button>
+    </Button>
   ) : (
     <span className="late">{t.starting}</span>
   )

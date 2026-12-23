@@ -1,3 +1,4 @@
+import { Button, ButtonLink } from '@aina/ui'
 import '../styles/auth.css'
 import '../styles/sharing.css'
 import '../styles/connect.css'
@@ -105,13 +106,13 @@ function AskCode({ missing }: { missing: 'gone' | 'late' | null }) {
     <Card>
       <Heading>{missing ? text.connect.missing[missing].title : text.connect.codeTitle}</Heading>
       <p className="login-lead">{missing ? text.connect.missing[missing].body : text.connect.codeLead}</p>
-      <form className="form auth-form" onSubmit={submit}>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-code`}>
+      <form className="aina-form auth-form" onSubmit={submit}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-code`}>
             {text.connect.code}
           </label>
           <input
-            className="input connect-code-input"
+            className="aina-input connect-code-input"
             id={`${id}-code`}
             name="code"
             required
@@ -123,9 +124,9 @@ function AskCode({ missing }: { missing: 'gone' | 'late' | null }) {
             placeholder="XXXX-XXXX"
           />
         </div>
-        <button type="submit" className="button primary wide">
+        <Button type="submit" variant="primary" wide>
           {text.connect.codeSubmit}
-        </button>
+        </Button>
       </form>
       <a className="connect-link" href="/">
         {text.connect.open}
@@ -201,23 +202,23 @@ function Decide({
         {text.connect.wants}
       </Heading>
       <div className="connect-code">
-        <span className="field-label">{text.connect.code}</span>
+        <span className="aina-label">{text.connect.code}</span>
         <output>{asked.code}</output>
         <p>{text.connect.compare}</p>
       </div>
-      <p className="field-hint">
+      <p className="aina-hint">
         {text.connect.claimed}
         {text.connect.asked(relativeTime(asked.requestedAt), asked.ip)}
       </p>
 
-      <form className="form connect-form" onSubmit={connect}>
+      <form className="aina-form connect-form" onSubmit={connect}>
         {chosen ? (
-          <div className="field">
-            <label className="field-label" htmlFor={`${id}-agent`}>
+          <div className="aina-field">
+            <label className="aina-label" htmlFor={`${id}-agent`}>
               {text.connect.whichAgent}
             </label>
             <select
-              className="input select"
+              className="aina-input aina-select select"
               id={`${id}-agent`}
               value={chosen.id}
               aria-describedby={`${id}-keeps`}
@@ -229,17 +230,17 @@ function Decide({
                 </option>
               ))}
             </select>
-            <small className="field-hint" id={`${id}-keeps`}>
+            <small className="aina-hint" id={`${id}-keeps`}>
               {text.connect.keeps}
             </small>
           </div>
         ) : (
-          <div className="field">
-            <label className="field-label" htmlFor={`${id}-name`}>
+          <div className="aina-field">
+            <label className="aina-label" htmlFor={`${id}-name`}>
               {text.agents.name}
             </label>
             <input
-              className="input"
+              className="aina-input"
               id={`${id}-name`}
               value={name}
               onChange={(e) => setName(e.currentTarget.value)}
@@ -249,7 +250,7 @@ function Decide({
               aria-describedby={namesake ? `${id}-namesake` : undefined}
             />
             {namesake ? (
-              <small className="field-hint" id={`${id}-namesake`}>
+              <small className="aina-hint" id={`${id}-namesake`}>
                 {text.connect.namesake(namesake.name)}
               </small>
             ) : null}
@@ -266,7 +267,7 @@ function Decide({
           <div className="connect-more">
             {agents.length > 0 ? (
               <fieldset className="connect-group">
-                <legend className="field-label">{text.connect.connectAs}</legend>
+                <legend className="aina-label">{text.connect.connectAs}</legend>
                 <label className="check-row">
                   <input type="radio" name={`${id}-as`} checked={!existing} onChange={() => setExisting(false)} />
                   <span>{text.connect.asNew}</span>
@@ -277,12 +278,12 @@ function Decide({
                 </label>
               </fieldset>
             ) : null}
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-expiry`}>
+            <div className="aina-field">
+              <label className="aina-label" htmlFor={`${id}-expiry`}>
                 {text.agents.expiry}
               </label>
               <select
-                className="input select"
+                className="aina-input aina-select select"
                 id={`${id}-expiry`}
                 value={days}
                 onChange={(e) => setDays(Number(e.currentTarget.value))}
@@ -298,14 +299,14 @@ function Decide({
         </details>
 
         <div className="connect-actions">
-          <button type="submit" className="button primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             {text.connect.connect}
-          </button>
-          <button type="button" className="button" disabled={busy} onClick={refuse}>
+          </Button>
+          <Button disabled={busy} onClick={refuse}>
             {text.connect.notMine}
-          </button>
+          </Button>
         </div>
-        <p className="field-hint">{text.connect.asWhom(me?.displayName ?? '', absoluteTime(asked.expiresAt))}</p>
+        <p className="aina-hint">{text.connect.asWhom(me?.displayName ?? '', absoluteTime(asked.expiresAt))}</p>
       </form>
     </Card>
   )
@@ -323,14 +324,8 @@ function Decided({ found }: { found: Connection }) {
         {body}
       </p>
       <div className="connect-actions">
-        {found.stage === 'refused' ? null : (
-          <a className="button" href={settingsPaths.agents}>
-            {text.connect.manage}
-          </a>
-        )}
-        <a className="button" href="/">
-          {text.connect.open}
-        </a>
+        {found.stage === 'refused' ? null : <ButtonLink href={settingsPaths.agents}>{text.connect.manage}</ButtonLink>}
+        <ButtonLink href="/">{text.connect.open}</ButtonLink>
       </div>
     </Card>
   )

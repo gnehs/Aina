@@ -148,7 +148,7 @@ function BrowserStatus({ listing }: { listing: Listing | null }) {
               {graphics.device ? words.device(graphics.device) : ''}。{words.note[graphics.note]}
             </p>
           ) : null}
-          <p className="field-hint">{words.screenNote}</p>
+          <p className="aina-hint">{words.screenNote}</p>
         </>
       ) : (
         <p>{status.problem}</p>
@@ -176,14 +176,14 @@ function TerminalStatus({ listing }: { listing: Listing | null }) {
       ) : status.problem ? (
         <>
           <p>{status.problem}</p>
-          {status.detail ? <p className="field-hint">{status.detail}</p> : null}
+          {status.detail ? <p className="aina-hint">{status.detail}</p> : null}
         </>
       ) : (
         <>
           <p>
             {words.ready}，{words.running(status.running)}。
           </p>
-          {status.kind === 'macos' ? <p className="field-hint">{text.terminal.macNote}</p> : null}
+          {status.kind === 'macos' ? <p className="aina-hint">{text.terminal.macNote}</p> : null}
         </>
       )}
     </section>

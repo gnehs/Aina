@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import './doc/doc.css'
 import { ImagePlus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -76,16 +77,16 @@ function ClashCard({ clash, session, onJump }: { clash: OpenClash; session: DocS
       </div>
       <div className="doc-clash-actions">
         {clash.mine ? (
-          <button type="button" className="button small ghost" onClick={onJump}>
+          <Button small variant="ghost" onClick={onJump}>
             {t.jump}
-          </button>
+          </Button>
         ) : null}
-        <button type="button" className="button small" onClick={() => session.resolve(clash.id, 'theirs')}>
+        <Button small onClick={() => session.resolve(clash.id, 'theirs')}>
           {t.keepTheirs}
-        </button>
-        <button type="button" className="button small primary" onClick={() => session.resolve(clash.id, 'mine')}>
+        </Button>
+        <Button small variant="primary" onClick={() => session.resolve(clash.id, 'mine')}>
           {t.keepMine}
-        </button>
+        </Button>
       </div>
     </li>
   )
@@ -132,9 +133,9 @@ function Doc({ shown }: { shown: Shown }) {
     return (
       <p className="muted">
         {text.doc.loadFailed}{' '}
-        <button type="button" className="button small" onClick={() => void session.load()}>
+        <Button small onClick={() => void session.load()}>
           {text.doc.retry}
-        </button>
+        </Button>
       </p>
     )
 
@@ -167,19 +168,19 @@ function Doc({ shown }: { shown: Shown }) {
           <p className="doc-status" role="status" data-state={state.clashes.length ? 'conflict' : state.save.kind}>
             {status}
             {state.save.kind === 'failed' || state.save.kind === 'offline' ? (
-              <button type="button" className="button small ghost" onClick={() => session.retry()}>
+              <Button small variant="ghost" onClick={() => session.retry()}>
                 {text.doc.save.retry}
-              </button>
+              </Button>
             ) : null}
           </p>
         ) : at || guest ? null : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}
         {editable ? (
-          <button type="button" className="button small ghost doc-add-image" onClick={() => insertAt(cursor())}>
+          <Button className="doc-add-image" small variant="ghost" onClick={() => insertAt(cursor())}>
             <ImagePlus size={16} strokeWidth={1.75} aria-hidden="true" />
             {text.doc.image.insert}
-          </button>
+          </Button>
         ) : null}
       </div>
       {at ? null : <PendingPictures uploads={pending} />}

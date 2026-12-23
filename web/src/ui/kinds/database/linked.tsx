@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 /** Cells that hold rows of a table or files of the library: showing them, and choosing them. */
 import { isComposing } from '@ui-sdk/core'
 import { Command, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
@@ -129,14 +130,9 @@ function Held({ items }: { items: readonly { ref: Ref; body: ReactNode; onRemove
         <li key={ref.id}>
           {body}
           {onRemove ? (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={text.database.edit.removeOption(ref.name || text.database.untitled)}
-              onClick={onRemove}
-            >
+            <IconButton label={text.database.edit.removeOption(ref.name || text.database.untitled)} onClick={onRemove}>
               <X size={16} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           ) : null}
         </li>
       ))}
@@ -186,9 +182,9 @@ export function LinkedRows({
       {rows.length > shown ? (
         <div className="db-held-more">
           <p className="db-note">{t.showing(shown, rows.length)}</p>
-          <button type="button" className="button small" onClick={() => setShown(shown + MORE)}>
+          <Button small onClick={() => setShown(shown + MORE)}>
             {t.showMore}
-          </button>
+          </Button>
         </div>
       ) : null}
       {column.inverseOf ? (
@@ -304,7 +300,7 @@ export function RelationPanel(
         })}
       />
       <Command query={query} onQueryChange={setQuery} filter={false} onAction={pick}>
-        <CommandInput className="input" aria-label={label} placeholder={label} maxLength={100} />
+        <CommandInput className="aina-input" aria-label={label} placeholder={label} maxLength={100} />
         <CommandList className="db-options" aria-label={column.name}>
           {rows.map((r) => (
             <CommandItem key={r.id} value={r.id} label={r.name || text.database.untitled} className="db-option">
@@ -377,7 +373,7 @@ export function FilePanel(
           onRemove: () => toggle(ref.id),
         }))}
       />
-      <label className="button db-upload" htmlFor={input}>
+      <label className="aina-button db-upload" htmlFor={input}>
         <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
         {t.upload}
       </label>
@@ -395,7 +391,7 @@ export function FilePanel(
         }}
       />
       <Command query={query} onQueryChange={setQuery} filter={false} onAction={pick}>
-        <CommandInput className="input" aria-label={t.searchFiles} placeholder={t.searchFiles} maxLength={100} />
+        <CommandInput className="aina-input" aria-label={t.searchFiles} placeholder={t.searchFiles} maxLength={100} />
         <CommandList className="db-options" aria-label={column.name}>
           {matching.slice(0, SHOWN).map((f) => (
             <CommandItem key={f.id} value={f.id} label={f.name} className="db-option">

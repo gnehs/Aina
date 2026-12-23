@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import { createFileInputController, FileInput } from '@ui-sdk/react/file-input'
 import {
   Menu,
@@ -40,7 +41,7 @@ const sortKeys = Object.keys(text.files.sortBy) as SortKey[]
 
 function Tick() {
   return (
-    <MenuItemIndicator className="menu-icon" keepMounted>
+    <MenuItemIndicator className="aina-menu-icon" keepMounted>
       <Check size={15} strokeWidth={2.25} aria-hidden="true" />
     </MenuItemIndicator>
   )
@@ -86,16 +87,16 @@ export function Toolbar({
   return (
     <div className="files-bar">
       {trash ? (
-        <button type="button" className="button ghost" onClick={() => onTrash(false)}>
+        <Button variant="ghost" onClick={() => onTrash(false)}>
           <ArrowLeft size={16} strokeWidth={1.75} aria-hidden="true" />
           {text.files.back}
-        </button>
+        </Button>
       ) : null}
       <div className="files-search">
         <Search size={16} strokeWidth={1.75} aria-hidden="true" />
         <input
           type="search"
-          className="input"
+          className="aina-input"
           aria-label={text.files.search}
           placeholder={text.files.search}
           value={filter.query}
@@ -104,14 +105,9 @@ export function Toolbar({
           onChange={(e) => onFilter({ ...filter, query: e.target.value })}
         />
         {filter.query ? (
-          <button
-            type="button"
-            className="icon-button small"
-            aria-label={text.files.clearSearch}
-            onClick={() => onFilter({ ...filter, query: '' })}
-          >
+          <IconButton small label={text.files.clearSearch} onClick={() => onFilter({ ...filter, query: '' })}>
             <X size={14} strokeWidth={2} aria-hidden="true" />
-          </button>
+          </IconButton>
         ) : null}
       </div>
 
@@ -121,7 +117,8 @@ export function Toolbar({
         }}
       >
         <MenuTrigger
-          className="button ghost files-tool"
+          className="aina-button files-tool"
+          data-variant="ghost"
           aria-label={active ? text.files.filterActive(active) : text.files.filter}
           data-active={active ? '' : undefined}
         >
@@ -129,14 +126,14 @@ export function Toolbar({
           <span className="files-tool-label">{text.files.filter}</span>
           {active ? <span className="files-tool-count">{active}</span> : null}
         </MenuTrigger>
-        <MenuContent className="menu files-filter-menu" align="end" sideOffset={4}>
+        <MenuContent className="aina-menu files-filter-menu" align="end" sideOffset={4}>
           <MenuGroup>
-            <MenuGroupLabel className="menu-label">{text.files.filterType}</MenuGroupLabel>
+            <MenuGroupLabel className="aina-menu-label">{text.files.filterType}</MenuGroupLabel>
             {families.map((f) => (
               <MenuCheckboxItem
                 key={f}
                 value={`family:${f}`}
-                className="menu-item"
+                className="aina-menu-item"
                 checked={filter.family === f}
                 onCheckedChange={(on) => onFilter({ ...filter, family: on ? f : null })}
               >
@@ -145,15 +142,15 @@ export function Toolbar({
               </MenuCheckboxItem>
             ))}
           </MenuGroup>
-          <MenuSeparator className="menu-separator" />
+          <MenuSeparator className="aina-menu-separator" />
           <MenuGroup>
-            <MenuGroupLabel className="menu-label">{text.files.filterTags}</MenuGroupLabel>
+            <MenuGroupLabel className="aina-menu-label">{text.files.filterTags}</MenuGroupLabel>
             {tags.length ? (
               tags.map((t) => (
                 <MenuCheckboxItem
                   key={t}
                   value={`tag:${t}`}
-                  className="menu-item"
+                  className="aina-menu-item"
                   checked={filter.tags.includes(t)}
                   onCheckedChange={(on) =>
                     onFilter({ ...filter, tags: on ? [...filter.tags, t] : filter.tags.filter((x) => x !== t) })
@@ -169,8 +166,8 @@ export function Toolbar({
           </MenuGroup>
           {active ? (
             <>
-              <MenuSeparator className="menu-separator" />
-              <MenuItem value="clear" className="menu-item">
+              <MenuSeparator className="aina-menu-separator" />
+              <MenuItem value="clear" className="aina-menu-item">
                 {text.files.clearFilter}
               </MenuItem>
             </>
@@ -179,10 +176,14 @@ export function Toolbar({
       </Menu>
 
       <Menu>
-        <MenuTrigger className="button ghost files-tool files-sort-menu" aria-label={text.files.sort}>
+        <MenuTrigger
+          className="aina-button files-tool files-sort-menu"
+          data-variant="ghost"
+          aria-label={text.files.sort}
+        >
           <ArrowUpDown size={16} strokeWidth={1.75} aria-hidden="true" />
         </MenuTrigger>
-        <MenuContent className="menu" align="end" sideOffset={4}>
+        <MenuContent className="aina-menu" align="end" sideOffset={4}>
           <MenuRadioGroup
             value={sort.key}
             onValueChange={(value) => {
@@ -190,24 +191,24 @@ export function Toolbar({
               if (key) onSort({ ...sort, key })
             }}
           >
-            <MenuGroupLabel className="menu-label">{text.files.sort}</MenuGroupLabel>
+            <MenuGroupLabel className="aina-menu-label">{text.files.sort}</MenuGroupLabel>
             {sortKeys.map((k) => (
-              <MenuRadioItem key={k} value={k} className="menu-item">
+              <MenuRadioItem key={k} value={k} className="aina-menu-item">
                 <Tick />
                 {text.files.sortBy[k]}
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
-          <MenuSeparator className="menu-separator" />
+          <MenuSeparator className="aina-menu-separator" />
           <MenuRadioGroup
             value={sort.descending ? 'down' : 'up'}
             onValueChange={(value) => onSort({ ...sort, descending: value === 'down' })}
           >
-            <MenuRadioItem value="up" className="menu-item">
+            <MenuRadioItem value="up" className="aina-menu-item">
               <Tick />
               {text.files.ascending}
             </MenuRadioItem>
-            <MenuRadioItem value="down" className="menu-item">
+            <MenuRadioItem value="down" className="aina-menu-item">
               <Tick />
               {text.files.descending}
             </MenuRadioItem>
@@ -218,31 +219,31 @@ export function Toolbar({
       {trash || guest ? null : (
         <>
           <Menu onAction={more}>
-            <MenuTrigger className="button ghost files-tool" aria-label={text.files.more}>
+            <MenuTrigger className="aina-button files-tool" data-variant="ghost" aria-label={text.files.more}>
               <MoreHorizontal size={17} strokeWidth={1.75} aria-hidden="true" />
             </MenuTrigger>
-            <MenuContent className="menu" align="end" sideOffset={4}>
+            <MenuContent className="aina-menu" align="end" sideOffset={4}>
               {readOnly ? null : (
                 <>
                   {coarse ? null : (
-                    <MenuItem value="folder" className="menu-item">
-                      <MenuItemIcon className="menu-icon">
+                    <MenuItem value="folder" className="aina-menu-item">
+                      <MenuItemIcon className="aina-menu-icon">
                         <FolderUp size={16} strokeWidth={1.75} />
                       </MenuItemIcon>
                       {text.files.upload.folder}
                     </MenuItem>
                   )}
-                  <MenuItem value="new-folder" className="menu-item">
-                    <MenuItemIcon className="menu-icon">
+                  <MenuItem value="new-folder" className="aina-menu-item">
+                    <MenuItemIcon className="aina-menu-icon">
                       <FolderPlus size={16} strokeWidth={1.75} />
                     </MenuItemIcon>
                     {text.files.newFolder}
                   </MenuItem>
-                  <MenuSeparator className="menu-separator" />
+                  <MenuSeparator className="aina-menu-separator" />
                 </>
               )}
-              <MenuItem value="trash" className="menu-item">
-                <MenuItemIcon className="menu-icon">
+              <MenuItem value="trash" className="aina-menu-item">
+                <MenuItemIcon className="aina-menu-icon">
                   <Trash2 size={16} strokeWidth={1.75} />
                 </MenuItemIcon>
                 {text.files.trash}
@@ -250,10 +251,10 @@ export function Toolbar({
             </MenuContent>
           </Menu>
           {readOnly ? null : (
-            <button type="button" className="button primary" onClick={() => files.open()}>
+            <Button variant="primary" onClick={() => files.open()}>
               <Upload size={16} strokeWidth={1.75} aria-hidden="true" />
               {text.files.upload.files}
-            </button>
+            </Button>
           )}
         </>
       )}
@@ -296,31 +297,31 @@ export function SelectionBar({
 }) {
   return (
     <section className="files-bar files-selection" aria-label={text.files.selected(count)}>
-      <button type="button" className="icon-button" aria-label={text.files.clearSelection} onClick={onClear}>
+      <IconButton label={text.files.clearSelection} onClick={onClear}>
         <X size={17} strokeWidth={1.75} aria-hidden="true" />
-      </button>
+      </IconButton>
       <span className="files-selected" role="status">
         {text.files.selected(count)}
       </span>
       {readOnly ? null : trash ? (
-        <button type="button" className="button" onClick={onRestore}>
+        <Button onClick={onRestore}>
           <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />
           {text.files.restore}
-        </button>
+        </Button>
       ) : (
         <>
-          <button type="button" className="button" onClick={onMove}>
+          <Button onClick={onMove}>
             <FolderInput size={16} strokeWidth={1.75} aria-hidden="true" />
             {text.files.moveShort}
-          </button>
-          <button type="button" className="button" onClick={onTag}>
+          </Button>
+          <Button onClick={onTag}>
             <Tag size={16} strokeWidth={1.75} aria-hidden="true" />
             {text.files.field.tags}
-          </button>
-          <button type="button" className="button danger" onClick={onDelete}>
+          </Button>
+          <Button danger onClick={onDelete}>
             <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
             {text.files.delete}
-          </button>
+          </Button>
         </>
       )}
     </section>

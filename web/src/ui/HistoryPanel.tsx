@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { ArrowLeft, History, X } from 'lucide-react'
 import { useState } from 'react'
@@ -50,19 +51,19 @@ function Panel({ target: { nodeId, file }, project }: { target: HistoryTarget; p
                 : (file?.name ?? node?.title ?? project.name)}
             </span>
           </DrawerTitle>
-          <DrawerClose className="icon-button" aria-label={text.history.close}>
+          <DrawerClose className="aina-icon-button" aria-label={text.history.close}>
             <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </DrawerClose>
         </div>
         <div className="panel-body">
-          <button type="button" className="button ghost small panel-step" onClick={() => setPoints(!points)}>
+          <Button className="panel-step" variant="ghost" small onClick={() => setPoints(!points)}>
             {points ? (
               <ArrowLeft size={14} strokeWidth={1.75} aria-hidden="true" />
             ) : (
               <History size={14} strokeWidth={1.75} aria-hidden="true" />
             )}
             {points ? text.history.back : text.history.toPoints}
-          </button>
+          </Button>
           {points ? (
             <TimeMachine project={project} node={node && isRestorable(node.kind) ? node : null} />
           ) : (

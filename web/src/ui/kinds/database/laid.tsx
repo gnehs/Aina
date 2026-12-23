@@ -24,12 +24,12 @@ export function Undated({ rows, columns, onOpen }: Pick<LaidProps, 'rows' | 'col
   if (rows.length === 0) return null
   return (
     <Popover presentation="auto">
-      <PopoverTrigger className="button small ghost db-undated">
+      <PopoverTrigger className="aina-button db-undated" data-small="" data-variant="ghost">
         {t.views.undated(rows.length)}
         <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent className="popover db-popover" align="end" sideOffset={6}>
-        <PopoverTitle className="popover-title">{t.views.undated(rows.length)}</PopoverTitle>
+      <PopoverContent className="aina-popover db-popover" align="end" sideOffset={6}>
+        <PopoverTitle className="aina-popover-title">{t.views.undated(rows.length)}</PopoverTitle>
         <RowList rows={rows} columns={columns} onOpen={onOpen} />
       </PopoverContent>
     </Popover>

@@ -402,7 +402,7 @@ function FileRowView({
       <span role="gridcell" className="files-cell-more" data-own-press="">
         <MenuTrigger
           controller={fileMenu}
-          className="icon-button"
+          className="aina-icon-button"
           tabIndex={-1}
           aria-label={text.files.actionsOf(row.name)}
           payload={row.key}

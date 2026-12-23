@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 /** Copying cells out of the table and pasting into it, with what did not fit put before the person. */
 import {
   Dialog,
@@ -219,11 +220,11 @@ function optionsIn(missed: readonly Miss[]): ReadonlyMap<string, ReadonlySet<str
 /** Where there is no paste command to give: on a phone, and from a menu, since a page may not read the clipboard by itself. */
 function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => void; onPaste: (clip: Clip) => void }) {
   return (
-    <Dialog open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog db-pasting" initialFocus="textarea">
+    <Dialog presentation="auto" open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog db-pasting" initialFocus="textarea">
         <form
-          className="form"
+          className="aina-form"
           onSubmit={(e) => {
             e.preventDefault()
             const typed = String(new FormData(e.currentTarget).get('cells') ?? '')
@@ -232,12 +233,12 @@ function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => v
           }}
         >
           <div>
-            <DialogTitle className="dialog-title">{t.title}</DialogTitle>
-            <DialogDescription className="dialog-description">{t.hint}</DialogDescription>
+            <DialogTitle className="aina-dialog-title">{t.title}</DialogTitle>
+            <DialogDescription className="aina-dialog-description">{t.hint}</DialogDescription>
           </div>
           <textarea
             name="cells"
-            className="input db-paste-box"
+            className="aina-input db-paste-box"
             aria-label={t.box}
             placeholder={t.box}
             rows={5}
@@ -249,11 +250,11 @@ function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => v
               onPaste(clip)
             }}
           />
-          <div className="dialog-actions">
-            <DialogClose className="button">{t.cancel}</DialogClose>
-            <button type="submit" className="button primary">
+          <div className="aina-inline" data-end="">
+            <DialogClose className="aina-button">{t.cancel}</DialogClose>
+            <Button type="submit" variant="primary">
               {t.submit}
-            </button>
+            </Button>
           </div>
         </form>
       </DialogContent>
@@ -281,11 +282,13 @@ function Missed({
   const { placed = 0, missed = [], cut } = report ?? {}
   const options = [...optionsIn(missed).values()].reduce((n, names) => n + names.size, 0)
   return (
-    <Dialog open={report !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog db-pasting">
-        <DialogTitle className="dialog-title">{t.missedTitle(missed.length + (cut?.words.length ?? 0))}</DialogTitle>
-        <DialogDescription className="dialog-description">
+    <Dialog presentation="auto" open={report !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog db-pasting">
+        <DialogTitle className="aina-dialog-title">
+          {t.missedTitle(missed.length + (cut?.words.length ?? 0))}
+        </DialogTitle>
+        <DialogDescription className="aina-dialog-description">
           {placed ? t.missedHint(placed) : t.missedAll}
         </DialogDescription>
         <ul className="db-missed">
@@ -299,11 +302,9 @@ function Missed({
           {missed.length > SHOWN ? <li>{t.more(missed.length - SHOWN)}</li> : null}
           {cut?.words.length ? <li>{t.cut(cut.columns, cut.words.slice(0, 20).join('、'))}</li> : null}
         </ul>
-        <div className="dialog-actions">
+        <div className="aina-inline" data-end="">
           {options && report ? (
-            <button
-              type="button"
-              className="button"
+            <Button
               disabled={busy}
               onClick={() => {
                 setBusy(true)
@@ -311,9 +312,11 @@ function Missed({
               }}
             >
               {t.addOptions(options)}
-            </button>
+            </Button>
           ) : null}
-          <DialogClose className="button primary">{t.close}</DialogClose>
+          <DialogClose className="aina-button" data-variant="primary">
+            {t.close}
+          </DialogClose>
         </div>
       </DialogContent>
     </Dialog>

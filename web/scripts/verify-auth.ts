@@ -170,12 +170,12 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
 /** One notification shows at a time and older ones wait their turn, so close each as it comes forward. */
 async function dismissToasts(page: Page) {
   for (let left = 10; left > 0; left--) {
-    const front = await page.$('.toast:not([data-ending-style])')
+    const front = await page.$('.aina-toast:not([data-ending-style])')
     if (!front) break
-    await (await front.$('.toast-close'))?.click()
+    await (await front.$('.aina-icon-button'))?.click()
     await front.waitForElementState('hidden')
   }
-  assert((await page.locator('.toast').count()) === 0, 'every notification closed and left the page')
+  assert((await page.locator('.aina-toast').count()) === 0, 'every notification closed and left the page')
 }
 
 async function signedIn(page: Page) {

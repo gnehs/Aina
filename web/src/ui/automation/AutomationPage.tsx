@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/automation.css'
 import { Clock, Webhook } from 'lucide-react'
@@ -110,9 +111,8 @@ function Automations({ project }: { project: Project }) {
         {readOnly ? null : (
           <div className="automation-head-actions">
             {triggers.length ? (
-              <button
-                type="button"
-                className="button ghost"
+              <Button
+                variant="ghost"
                 disabled={busy}
                 onClick={() =>
                   void act(
@@ -122,22 +122,22 @@ function Automations({ project }: { project: Project }) {
                 }
               >
                 {listing.paused ? t.resumeAll : t.pauseAll}
-              </button>
+              </Button>
             ) : null}
-            <button ref={add} type="button" className="button primary" onClick={() => setEditing('new')}>
+            <Button ref={add} variant="primary" onClick={() => setEditing('new')}>
               {t.add}
-            </button>
+            </Button>
           </div>
         )}
       </div>
 
       {listing.paused ? (
-        <div className="notice">
+        <div className="aina-notice" data-tone="neutral">
           <p>{t.allPaused}</p>
         </div>
       ) : null}
       {readOnly ? (
-        <div className="notice">
+        <div className="aina-notice" data-tone="neutral">
           <p>{t.readOnly}</p>
         </div>
       ) : (
@@ -170,7 +170,7 @@ function Automations({ project }: { project: Project }) {
           <h2 id="sec-sites" className="block-title">
             {t.sites}
           </h2>
-          <p className="field-hint">{t.sitesHint}</p>
+          <p className="aina-hint">{t.sitesHint}</p>
           <ul className="item-list" aria-labelledby="sec-sites">
             {listing.sites.map((site) => (
               <li key={site} className="item">
@@ -178,9 +178,8 @@ function Automations({ project }: { project: Project }) {
                   <span className="item-title">{site}</span>
                 </span>
                 {listing.manages ? (
-                  <button
-                    type="button"
-                    className="button small"
+                  <Button
+                    small
                     disabled={busy}
                     aria-label={t.siteRemoveOf(site)}
                     onClick={() =>
@@ -191,7 +190,7 @@ function Automations({ project }: { project: Project }) {
                     }
                   >
                     {t.siteRemove}
-                  </button>
+                  </Button>
                 ) : null}
               </li>
             ))}
@@ -218,7 +217,8 @@ function Asks({ project, listing, act, busy }: { project: Project; listing: List
     <>
       {stopped.length ? (
         <form
-          className="notice automation-ask"
+          className="aina-notice automation-ask"
+          data-tone="neutral"
           onSubmit={(e) => {
             e.preventDefault()
             void act(
@@ -250,22 +250,21 @@ function Asks({ project, listing, act, busy }: { project: Project; listing: List
               </label>
             ))}
           </fieldset>
-          <button type="submit" className="button small" disabled={busy || chosen.length === 0}>
+          <Button type="submit" small disabled={busy || chosen.length === 0}>
             {t.reopen(chosen.length)}
-          </button>
+          </Button>
         </form>
       ) : null}
       {sites.map((site) => (
-        <div key={site} className="notice">
+        <div key={site} className="aina-notice" data-tone="neutral">
           <p>
             {t.askSite(
               site,
               triggers.filter((v) => v.siteWanted === site).map((v) => v.name),
             )}
           </p>
-          <button
-            type="button"
-            className="button small"
+          <Button
+            small
             disabled={busy}
             aria-label={t.allowSiteOf(site)}
             onClick={() =>
@@ -276,7 +275,7 @@ function Asks({ project, listing, act, busy }: { project: Project; listing: List
             }
           >
             {t.allow}
-          </button>
+          </Button>
         </div>
       ))}
       {waking.map((v) => (
@@ -305,19 +304,19 @@ export function WakeAsk({
       allowed ? t.wakeAllowed : t.wakeRefused,
     )
   return (
-    <div className="notice automation-ask">
+    <div className="aina-notice automation-ask" data-tone="neutral">
       <div>
         <p>{t.askWake(trigger.savedBy.name, trigger.name, agentOf(trigger.action) ?? '', from)}</p>
         <p>{whenOf(trigger)}</p>
         <blockquote>{trigger.action.message}</blockquote>
       </div>
       <span className="item-actions">
-        <button type="button" className="button small" disabled={busy} onClick={() => answer(true)}>
+        <Button small disabled={busy} onClick={() => answer(true)}>
           {t.allow}
-        </button>
-        <button type="button" className="button small ghost" disabled={busy} onClick={() => answer(false)}>
+        </Button>
+        <Button small variant="ghost" disabled={busy} onClick={() => answer(false)}>
           {t.refuse}
-        </button>
+        </Button>
       </span>
     </div>
   )

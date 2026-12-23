@@ -1,3 +1,4 @@
+import { Button, ButtonLink } from '@aina/ui'
 import { Download, Eye, FolderInput, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { contentUrl } from '../../api/address'
@@ -70,38 +71,38 @@ export function FileDetails(props: Props) {
       <div className="file-actions">
         {single && !trash ? (
           <>
-            <button type="button" className="button small" onClick={() => actions.preview(only)}>
+            <Button small onClick={() => actions.preview(only)}>
               <Eye size={15} strokeWidth={1.75} aria-hidden="true" />
               {text.files.preview}
-            </button>
-            <a className="button small" href={`${contentUrl(project.id, single.id, single.version)}?download`} download>
+            </Button>
+            <ButtonLink small href={`${contentUrl(project.id, single.id, single.version)}?download`} download>
               <Download size={15} strokeWidth={1.75} aria-hidden="true" />
               {text.files.download}
-            </a>
+            </ButtonLink>
           </>
         ) : null}
         {readOnly ? null : trash ? (
-          <button type="button" className="button small" onClick={() => actions.restore(rows)}>
+          <Button small onClick={() => actions.restore(rows)}>
             <RotateCcw size={15} strokeWidth={1.75} aria-hidden="true" />
             {text.files.restore}
-          </button>
+          </Button>
         ) : (
           <>
             {rows.length === 1 ? (
-              <button type="button" className="button small" onClick={() => actions.rename(only)}>
+              <Button small onClick={() => actions.rename(only)}>
                 <Pencil size={15} strokeWidth={1.75} aria-hidden="true" />
                 {text.files.rename}
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className="button small" onClick={() => actions.move(rows)}>
+            <Button small onClick={() => actions.move(rows)}>
               <FolderInput size={15} strokeWidth={1.75} aria-hidden="true" />
               {text.files.moveShort}
-            </button>
+            </Button>
             {inside.length ? (
-              <button type="button" className="button small danger" onClick={() => actions.remove(rows)}>
+              <Button small danger onClick={() => actions.remove(rows)}>
                 <Trash2 size={15} strokeWidth={1.75} aria-hidden="true" />
                 {text.files.delete}
-              </button>
+              </Button>
             ) : null}
           </>
         )}
@@ -197,7 +198,7 @@ function Versions({ project, file, readOnly }: { project: Project; file: FileInf
                 </span>
               </span>
               <a
-                className="icon-button"
+                className="aina-icon-button"
                 href={`${contentUrl(project.id, file.id, v.version)}?download`}
                 download
                 aria-label={text.files.versionDownload(v.version)}
@@ -205,14 +206,14 @@ function Versions({ project, file, readOnly }: { project: Project; file: FileInf
                 <Download size={16} strokeWidth={1.75} aria-hidden="true" />
               </a>
               {v.version === file.version || readOnly ? null : (
-                <button
-                  type="button"
-                  className="button ghost small"
+                <Button
+                  variant="ghost"
+                  small
                   aria-label={text.files.versionRestoreOf(v.version)}
                   onClick={() => void library.restoreVersion(beginEdit(project.id), file, v.version)}
                 >
                   {text.files.versionRestore}
-                </button>
+                </Button>
               )}
             </li>
           ))}

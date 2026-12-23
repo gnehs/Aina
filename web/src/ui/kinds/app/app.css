@@ -13,8 +13,8 @@
   justify-content: space-between;
   gap: 6px 12px;
   padding: 6px 12px;
-  border-block-end: 1px solid var(--line);
-  background: var(--accent-soft);
+  border-block-end: 1px solid var(--aina-line);
+  background: var(--aina-accent-soft);
   font-size: 13px;
 }
 
@@ -36,7 +36,7 @@
   position: absolute;
   inset: 0;
   display: grid;
-  background: var(--paper);
+  background: var(--aina-paper);
 }
 
 .app-stage > .app-note {
@@ -72,8 +72,8 @@
   gap: 5px;
   padding: 2px 9px;
   border-radius: 999px;
-  background: color-mix(in oklab, var(--warning) 14%, var(--paper));
-  color: var(--warning);
+  background: color-mix(in oklab, var(--aina-warning) 14%, var(--aina-paper));
+  color: var(--aina-warning);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
@@ -128,8 +128,8 @@
   display: grid;
   gap: 6px;
   padding: 12px;
-  border-radius: var(--radius-m);
-  background: var(--accent-soft);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-accent-soft);
 }
 
 .app-request-title {
@@ -145,7 +145,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 
   & progress {
     inline-size: 80px;
@@ -159,7 +159,7 @@
 
 .app-failed-title {
   font-weight: 600;
-  color: var(--danger);
+  color: var(--aina-danger);
 }
 
 .app-failed {
@@ -172,8 +172,8 @@
     gap: 8px;
     margin: 0;
     padding: 12px 14px;
-    border-radius: var(--radius-m);
-    background: var(--danger-soft);
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-danger-soft);
     list-style: none;
   }
 
@@ -184,7 +184,7 @@
 
   & code {
     font-size: 12.5px;
-    color: var(--ink-muted);
+    color: var(--aina-ink-muted);
   }
 
   & p {
@@ -204,7 +204,7 @@
   padding: 10px 0;
 
   & + & {
-    border-block-start: 1px solid var(--line);
+    border-block-start: 1px solid var(--aina-line);
   }
 
   & .app-actions {
@@ -223,7 +223,7 @@
 .app-version-was {
   font-size: 12px;
   font-weight: 400;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .app-version-message {
@@ -233,7 +233,7 @@
 .app-version-meta,
 .app-hint {
   font-size: 12.5px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .app-newtab {
@@ -265,8 +265,8 @@
     padding: 10px 12px;
     max-block-size: 220px;
     overflow: auto;
-    border-radius: var(--radius-m);
-    background: var(--hover-main);
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-hover);
     font-size: 12px;
     line-height: 1.5;
   }
@@ -287,7 +287,7 @@
 
   & svg {
     flex: none;
-    color: var(--icon-strong);
+    color: var(--aina-icon-strong);
   }
 }
 
@@ -305,8 +305,8 @@
 }
 
 @media (pointer: coarse) {
-  .app-stage .button,
-  .app-details .button {
+  .app-stage .aina-button,
+  .app-details .aina-button {
     min-block-size: 44px;
   }
 
@@ -352,5 +352,5 @@
 .app-packages-note {
   margin: 8px 0 18px;
   font-size: 13px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }

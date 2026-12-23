@@ -134,9 +134,9 @@ function Shown({ projectId, block, editor }: { projectId: ProjectId; block: Imag
       {editable && newer ? (
         <p className="doc-image-newer">
           <span>{t.newer}</span>
-          <button type="button" className="button small" onClick={() => void takeNewVersion(newer)}>
+          <Button small onClick={() => void takeNewVersion(newer)}>
             {t.useNew}
-          </button>
+          </Button>
         </p>
       ) : null}
       {block.props.caption ? <figcaption>{block.props.caption}</figcaption> : null}
@@ -159,12 +159,12 @@ export function PendingPictures({ uploads }: { uploads: readonly Upload[] }) {
         <li key={u.id}>
           <p>{t.failedUpload(u.name, u.problem ?? '')}</p>
           <Inline>
-            <button type="button" className="button small" onClick={() => retryUploads([u.id])}>
+            <Button small onClick={() => retryUploads([u.id])}>
               {t.retry}
-            </button>
-            <button type="button" className="button small ghost" onClick={() => dropUploads([u.id])}>
+            </Button>
+            <Button small variant="ghost" onClick={() => dropUploads([u.id])}>
               {t.remove}
-            </button>
+            </Button>
           </Inline>
         </li>
       ))}

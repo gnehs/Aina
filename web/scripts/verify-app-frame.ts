@@ -276,7 +276,7 @@ try {
     assert((await page.locator('iframe').count()) === 1, 'one frame')
     assert((await frame.getAttribute('title')) === APP, 'the title is the node name')
     await assertFills(page, false)
-    await page.locator('.toast').first().waitFor({ state: 'detached', timeout: 15000 })
+    await page.locator('.aina-toast').first().waitFor({ state: 'detached', timeout: 15000 })
     await shot(page, 'live')
   })
 
@@ -404,7 +404,7 @@ try {
     const drawer = m.locator('#node-details')
     await drawer.locator('.app-version[data-version="2"]').waitFor()
     await iconsOpaque(m)
-    for (const b of await drawer.locator('.app-details .button').all()) {
+    for (const b of await drawer.locator('.app-details .aina-button').all()) {
       const size = await b.boundingBox()
       assert(!size || size.height >= 44, `a ${size?.height}px button on a phone`)
     }
@@ -444,7 +444,7 @@ try {
     await page.getByRole('button', { name: '上線最新版' }).waitFor()
     await shot(page, 'taken-down')
     await bob.page.locator('.app-note').getByText('已下線', { exact: true }).waitFor({ timeout: 15000 })
-    assert((await bob.page.locator('.app-stage .button').count()) === 0, 'a viewer has a button')
+    assert((await bob.page.locator('.app-stage .aina-button').count()) === 0, 'a viewer has a button')
     await shot(bob.page, 'taken-down-viewer')
     await bob.context.close()
   })

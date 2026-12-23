@@ -517,8 +517,8 @@ function RowActions({
     Icon: LucideIcon,
     more?: { shortcut?: string; destructive?: boolean },
   ) => (
-    <MenuItem key={value} value={value} className="menu-item" destructive={more?.destructive ?? false}>
-      <MenuItemIcon className="menu-icon">
+    <MenuItem key={value} value={value} className="aina-menu-item" destructive={more?.destructive ?? false}>
+      <MenuItemIcon className="aina-menu-icon">
         <Icon size={16} strokeWidth={1.75} />
       </MenuItemIcon>
       {label}
@@ -535,7 +535,7 @@ function RowActions({
         if (!open && (at === document.body || at?.closest('.files-cell-more'))) focusList()
       }}
     >
-      <MenuContent<string> className="menu" align="start" sideOffset={4} finalFocus=".files-grid">
+      <MenuContent<string> className="aina-menu" align="start" sideOffset={4} finalFocus=".files-grid">
         {(state) => {
           const rows = rowsOf(state.payload)
           const only = rows.length === 1 ? rows[0] : undefined
@@ -568,7 +568,7 @@ function RowActions({
               {history && only?.kind === 'file' && !trash ? item('history', text.history.title, History) : null}
               {readOnly || trash ? null : (
                 <>
-                  <MenuSeparator className="menu-separator" />
+                  <MenuSeparator className="aina-menu-separator" />
                   {item('delete', text.files.delete, Trash2, { shortcut: 'Del', destructive: true })}
                 </>
               )}

@@ -164,9 +164,9 @@ async function signedIn(page: Page) {
 }
 
 async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.toast button').all()) await close.click().catch(() => {})
+  for (const close of await page.locator('.aina-toast button').all()) await close.click().catch(() => {})
   await page
-    .locator('.toast')
+    .locator('.aina-toast')
     .first()
     .waitFor({ state: 'detached' })
     .catch(() => {})
@@ -329,7 +329,7 @@ try {
   await step('小明下次打開時看到誰把他加進哪個專案，按知道了就不再出現', async () => {
     await ming.page.reload()
     await signedIn(ming.page)
-    const notice = ming.page.locator('.toast').filter({ hasText: `小安把你加進了「${PROJECT}」` })
+    const notice = ming.page.locator('.aina-toast').filter({ hasText: `小安把你加進了「${PROJECT}」` })
     await notice.waitFor()
     await notice.getByText('你的角色是「檢視」').waitFor()
     await shot(ming.page, 'ming-added-notice')
@@ -338,7 +338,7 @@ try {
     await ming.page.reload()
     await signedIn(ming.page)
     await ming.page.waitForTimeout(800)
-    assert((await ming.page.locator('.toast').filter({ hasText: '把你加進了' }).count()) === 0, 'notice gone')
+    assert((await ming.page.locator('.aina-toast').filter({ hasText: '把你加進了' }).count()) === 0, 'notice gone')
   })
 
   await step('小明看得到專案，但不能改', async () => {

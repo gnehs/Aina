@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import './app.css'
 import { ExternalLink } from 'lucide-react'
 import { text } from '../../../text'
@@ -36,27 +37,26 @@ function Body({ store, developer, owner }: Opened) {
   }
   const previewButton = (v: Version) =>
     developer && v.previewUrl ? (
-      <button
-        type="button"
-        className="button small"
+      <Button
+        small
         aria-label={t.previewOf(v.number ?? 0)}
         aria-pressed={preview?.buildId === v.buildId}
         onClick={() => look(v)}
       >
         {t.preview}
-      </button>
+      </Button>
     ) : null
   const publishButton = (v: Version, primary = false) =>
     owner && !v.live ? (
-      <button
-        type="button"
-        className={primary ? 'button small primary' : 'button small'}
+      <Button
+        small
+        variant={primary ? 'primary' : 'default'}
         disabled={choosing.busy}
         aria-label={v.published ? t.goBackOf(v.number ?? 0) : t.publishOf(v.number ?? 0)}
         onClick={() => choosing.publish(v)}
       >
         {v.published ? t.goBack : t.publish}
-      </button>
+      </Button>
     ) : null
 
   const rows = (list: readonly Version[]) => (
@@ -77,7 +77,7 @@ function Body({ store, developer, owner }: Opened) {
               {publishButton(v)}
               {developer && v.previewUrl ? (
                 <a
-                  className="icon-button app-newtab"
+                  className="aina-icon-button app-newtab"
                   href={v.previewUrl}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -107,9 +107,9 @@ function Body({ store, developer, owner }: Opened) {
           <div className="app-actions">
             <OpenLink href={addressOf(app, null) ?? ''}>{t.openInTab}</OpenLink>
             {owner ? (
-              <button type="button" className="button small ghost" disabled={choosing.busy} onClick={choosing.takeDown}>
+              <Button small variant="ghost" disabled={choosing.busy} onClick={choosing.takeDown}>
                 {t.takeDown}
-              </button>
+              </Button>
             ) : null}
           </div>
         ) : null}

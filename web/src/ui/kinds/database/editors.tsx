@@ -1,3 +1,4 @@
+import { Button, ButtonLink } from '@aina/ui'
 /**
  * Editing one cell. On a desktop, words, numbers and addresses are typed right in the cell; dates and
  * options open beside it. On touch screens every kind opens as a sheet with room to type. Whatever way
@@ -129,25 +130,25 @@ export function TypedPanel(props: EditorProps) {
       }}
     >
       {column.type === 'text' ? (
-        <textarea id={id} className="input db-panel-text" rows={5} aria-label={t.title(column.name)} {...field} />
+        <textarea id={id} className="aina-input db-panel-text" rows={5} aria-label={t.title(column.name)} {...field} />
       ) : (
-        <input id={id} className="input" aria-label={t.title(column.name)} {...field} />
+        <input id={id} className="aina-input" aria-label={t.title(column.name)} {...field} />
       )}
       {wrong ? (
-        <p className="field-error" role="alert">
+        <p className="aina-error" role="alert">
           {t.bad[column.type]}
         </p>
       ) : null}
       <div className="db-panel-actions">
         {column.type === 'url' && typeof value === 'string' ? (
-          <a className="button ghost" href={value} target="_blank" rel="noopener noreferrer">
+          <ButtonLink variant="ghost" href={value} target="_blank" rel="noopener noreferrer">
             <ExternalLink size={16} strokeWidth={1.75} aria-hidden="true" />
             {t.open}
-          </a>
+          </ButtonLink>
         ) : null}
-        <button type="submit" className="button primary">
+        <Button type="submit" variant="primary">
           {t.done}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -201,7 +202,7 @@ export function DatePanel(props: EditorProps) {
     <div className="db-panel db-date" data-editor="" onKeyDown={onKeyDown}>
       <div className="db-date-fields">
         <input
-          className="input"
+          className="aina-input"
           aria-label={t.date}
           aria-invalid={wrong || undefined}
           aria-describedby={wrong ? `${id}-wrong` : undefined}
@@ -224,7 +225,6 @@ export function DatePanel(props: EditorProps) {
         />
         {timed ? (
           <TimeField
-            className="input"
             boxClassName="db-time"
             aria-label={t.time}
             value={time || '09:00'}
@@ -236,7 +236,7 @@ export function DatePanel(props: EditorProps) {
         ) : null}
       </div>
       {wrong ? (
-        <p className="field-error" id={`${id}-wrong`} role="alert">
+        <p className="aina-error" id={`${id}-wrong`} role="alert">
           {t.bad.date}
         </p>
       ) : null}
@@ -262,13 +262,12 @@ export function DatePanel(props: EditorProps) {
       </label>
       <div className="db-panel-actions">
         {day ? (
-          <button type="button" className="button small ghost" onClick={() => commit(null)}>
+          <Button small variant="ghost" onClick={() => commit(null)}>
             {t.clear}
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
-          className="button small"
+        <Button
+          small
           onClick={() => {
             setTyped(null)
             setDay(today())
@@ -276,10 +275,10 @@ export function DatePanel(props: EditorProps) {
           }}
         >
           {t.today}
-        </button>
-        <button type="button" className="button small primary" onClick={() => finish('stay', false)}>
+        </Button>
+        <Button small variant="primary" onClick={() => finish('stay', false)}>
           {t.done}
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -360,7 +359,7 @@ export function ChoicePanel(
         filter="contains"
         onAction={(v) => (v.startsWith('new:') ? create() : toggle(v))}
       >
-        <CommandInput className="input" aria-label={t.search} placeholder={t.search} maxLength={100} />
+        <CommandInput className="aina-input" aria-label={t.search} placeholder={t.search} maxLength={100} />
         <CommandEmpty className="db-choice-empty">{column.options.length ? t.noMatch : t.noOptions}</CommandEmpty>
         <CommandList className="db-options" aria-label={column.name}>
           {column.options.map((o) => (

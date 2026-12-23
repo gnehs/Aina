@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { TimeField } from '@aina/ui/date'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
@@ -122,7 +123,7 @@ export function TriggerForm({
   })
   const problem = (name: string) =>
     problems[name] ? (
-      <small className="field-error" id={`${id}-${name}-problem`}>
+      <small className="aina-error" id={`${id}-${name}-problem`}>
         {problems[name]}
       </small>
     ) : null
@@ -132,13 +133,13 @@ export function TriggerForm({
       <h1 id={`${id}-title`} className="page-title">
         {trigger ? f.editTitle : f.newTitle}
       </h1>
-      <div className="field">
-        <label className="field-label" htmlFor={`${id}-name`}>
+      <div className="aina-field">
+        <label className="aina-label" htmlFor={`${id}-name`}>
           {f.name}
         </label>
         <input
           ref={first}
-          className="input"
+          className="aina-input"
           required
           maxLength={100}
           autoComplete="off"
@@ -160,12 +161,12 @@ export function TriggerForm({
           ))}
         </div>
         {on === 'webhook' ? (
-          <p className="field-hint">{f.webhookHint}</p>
+          <p className="aina-hint">{f.webhookHint}</p>
         ) : (
           <>
             <div className="automation-row">
               <select
-                className="input select"
+                className="aina-input aina-select"
                 aria-label={f.repeat}
                 value={picked.preset}
                 onChange={(e) => {
@@ -181,7 +182,7 @@ export function TriggerForm({
               </select>
               {picked.preset === 'weekly' ? (
                 <select
-                  className="input select"
+                  className="aina-input aina-select"
                   aria-label={f.weekday}
                   value={picked.weekday}
                   onChange={(e) => setPicked({ ...picked, weekday: Number(e.currentTarget.value) })}
@@ -195,7 +196,7 @@ export function TriggerForm({
               ) : null}
               {picked.preset === 'custom' ? (
                 <input
-                  className="input mono"
+                  className="aina-input mono"
                   aria-label={f.cron}
                   required
                   maxLength={200}
@@ -207,7 +208,6 @@ export function TriggerForm({
                 />
               ) : picked.preset === 'hourly' ? null : (
                 <TimeField
-                  className="input"
                   aria-label={f.time}
                   required
                   value={picked.time}
@@ -215,7 +215,7 @@ export function TriggerForm({
                 />
               )}
               <select
-                className="input select"
+                className="aina-input aina-select"
                 aria-label={f.timezone}
                 value={timezone}
                 onChange={(e) => setTimezone(e.currentTarget.value)}
@@ -228,10 +228,10 @@ export function TriggerForm({
                 ))}
               </select>
             </div>
-            {picked.preset === 'custom' ? <p className="field-hint">{f.cronHint}</p> : null}
+            {picked.preset === 'custom' ? <p className="aina-hint">{f.cronHint}</p> : null}
             {problem('cron')}
             {problem('timezone')}
-            <p className="field-hint" aria-live="polite">
+            <p className="aina-hint" aria-live="polite">
               {next === null ? f.cronWrong : next.length ? f.nextTimes(next.map(absoluteTime)) : ''}
             </p>
           </>
@@ -250,12 +250,12 @@ export function TriggerForm({
         </div>
         {does === 'wake' ? (
           <>
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-agentId`}>
+            <div className="aina-field">
+              <label className="aina-label" htmlFor={`${id}-agentId`}>
                 {f.agent}
               </label>
               <select
-                className="input select"
+                className="aina-input aina-select"
                 required
                 defaultValue={action?.kind === 'wake' ? (action.agentId ?? '') : (listing.agents[0]?.id ?? '')}
                 {...field('agentId', true)}
@@ -267,17 +267,17 @@ export function TriggerForm({
                   </option>
                 ))}
               </select>
-              <small className="field-hint" id={`${id}-agentId-hint`}>
+              <small className="aina-hint" id={`${id}-agentId-hint`}>
                 {f.agentHint}
               </small>
               {problem('agentId')}
             </div>
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-message`}>
+            <div className="aina-field">
+              <label className="aina-label" htmlFor={`${id}-message`}>
                 {t.message}
               </label>
               <textarea
-                className="input"
+                className="aina-input"
                 required
                 rows={4}
                 maxLength={8_000}
@@ -290,13 +290,13 @@ export function TriggerForm({
           </>
         ) : (
           <>
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-url`}>
+            <div className="aina-field">
+              <label className="aina-label" htmlFor={`${id}-url`}>
                 {t.url}
               </label>
               <div className="automation-url">
                 <select
-                  className="input select"
+                  className="aina-input aina-select"
                   aria-label={f.method}
                   value={method}
                   onChange={(e) => setMethod(e.currentTarget.value)}
@@ -306,7 +306,7 @@ export function TriggerForm({
                   ))}
                 </select>
                 <input
-                  className="input"
+                  className="aina-input"
                   type="url"
                   required
                   maxLength={2_000}
@@ -318,14 +318,14 @@ export function TriggerForm({
               </div>
               {problem('url')}
             </div>
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-secretId`}>
+            <div className="aina-field">
+              <label className="aina-label" htmlFor={`${id}-secretId`}>
                 {t.secret}
               </label>
               {/* Keyed by what there is to choose: the names arrive after the form. */}
               <select
                 key={secrets.length}
-                className="input select"
+                className="aina-input aina-select"
                 defaultValue={call?.secretId ?? ''}
                 {...field('secretId', true)}
               >
@@ -336,7 +336,7 @@ export function TriggerForm({
                   </option>
                 ))}
               </select>
-              <small className="field-hint" id={`${id}-secretId-hint`}>
+              <small className="aina-hint" id={`${id}-secretId-hint`}>
                 {f.secretHint}
               </small>
               {problem('secretId')}
@@ -350,12 +350,12 @@ export function TriggerForm({
                   </label>
                 ) : null}
                 {on === 'webhook' && forward ? null : (
-                  <div className="field">
-                    <label className="field-label" htmlFor={`${id}-body`}>
+                  <div className="aina-field">
+                    <label className="aina-label" htmlFor={`${id}-body`}>
                       {f.body}
                     </label>
                     <textarea
-                      className="input mono"
+                      className="aina-input mono"
                       rows={4}
                       maxLength={64_000}
                       spellCheck={false}
@@ -368,12 +368,12 @@ export function TriggerForm({
                 )}
               </>
             )}
-            <div className="field">
-              <label className="field-label" htmlFor={`${id}-headers`}>
+            <div className="aina-field">
+              <label className="aina-label" htmlFor={`${id}-headers`}>
                 {f.headers}
               </label>
               <textarea
-                className="input mono"
+                className="aina-input mono"
                 rows={2}
                 spellCheck={false}
                 defaultValue={Object.entries(call?.headers ?? {})
@@ -382,7 +382,7 @@ export function TriggerForm({
                 placeholder="X-Source: aina"
                 {...field('headers', true)}
               />
-              <small className="field-hint" id={`${id}-headers-hint`}>
+              <small className="aina-hint" id={`${id}-headers-hint`}>
                 {f.headersHint}
               </small>
               {problem('headers')}
@@ -392,12 +392,10 @@ export function TriggerForm({
       </fieldset>
 
       <div className="form-actions">
-        <button type="submit" className="button primary" disabled={busy}>
+        <Button type="submit" variant="primary" disabled={busy}>
           {f.save}
-        </button>
-        <button type="button" className="button" onClick={() => onClose(null)}>
-          {f.cancel}
-        </button>
+        </Button>
+        <Button onClick={() => onClose(null)}>{f.cancel}</Button>
       </div>
     </form>
   )

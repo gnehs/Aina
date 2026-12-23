@@ -27,8 +27,8 @@
   & blockquote {
     margin: 0;
     padding-inline-start: 10px;
-    border-inline-start: 2px solid var(--line-strong);
-    color: var(--ink);
+    border-inline-start: 2px solid var(--aina-line-strong);
+    color: var(--aina-ink);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -48,7 +48,7 @@
 }
 
 .automation-item + .automation-item {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--aina-line);
 }
 
 .automation-name {
@@ -71,7 +71,7 @@
 }
 
 .automation-problem {
-  color: var(--danger);
+  color: var(--aina-danger);
 }
 
 .automation-details {
@@ -97,7 +97,7 @@
   font-size: 14px;
 
   & li + li {
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--aina-line);
   }
 
   & summary {
@@ -111,18 +111,18 @@
   }
 
   & .badge {
-    background: var(--hover-main);
-    color: var(--ink-muted);
+    background: var(--aina-hover);
+    color: var(--aina-ink-muted);
   }
 
   & .badge[data-state="done"] {
-    background: color-mix(in oklab, var(--success) 14%, var(--paper));
-    color: color-mix(in oklab, var(--success) 75%, var(--ink));
+    background: color-mix(in oklab, var(--aina-success) 14%, var(--aina-paper));
+    color: color-mix(in oklab, var(--aina-success) 75%, var(--aina-ink));
   }
 
   & .badge[data-state="failed"] {
-    background: var(--danger-soft);
-    color: var(--danger);
+    background: var(--aina-danger-soft);
+    color: var(--aina-danger);
   }
 }
 
@@ -140,8 +140,8 @@
     width: 100%;
     max-height: 260px;
     padding: 10px 12px;
-    border-radius: var(--radius-m);
-    background: var(--paper-sidebar);
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-paper-side);
     font-size: 13px;
     white-space: pre-wrap;
     overflow: auto;
@@ -178,7 +178,7 @@
   flex-wrap: wrap;
   gap: 8px;
 
-  & > .input {
+  & > .aina-input {
     flex: 1 1 130px;
     width: auto;
     min-width: 0;
@@ -206,8 +206,8 @@
   gap: 14px;
   max-width: 460px;
   padding: 14px;
-  border-radius: var(--radius-m);
-  background: var(--paper-sidebar);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper-side);
 }
 
 .secret-uses {

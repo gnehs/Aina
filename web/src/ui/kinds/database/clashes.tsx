@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import { useState } from 'react'
 import { type CellValue, type Column, cellText } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
@@ -27,9 +28,9 @@ export function CellClashCard({ clash, session }: { clash: CellClash; session: T
         <>
           <CopyField label={c.mine} value={mine} copyLabel={c.copy} multiline />
           <div className="db-clash-actions">
-            <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
+            <Button small onClick={() => session.resolve(clash, 'theirs')}>
               {c.dismiss}
-            </button>
+            </Button>
           </div>
         </>
       ) : (
@@ -45,12 +46,12 @@ export function CellClashCard({ clash, session }: { clash: CellClash; session: T
             </div>
           </dl>
           <div className="db-clash-actions">
-            <button type="button" className="button small" onClick={() => session.resolve(clash, 'theirs')}>
+            <Button small onClick={() => session.resolve(clash, 'theirs')}>
               {c.keepTheirs}
-            </button>
-            <button type="button" className="button small primary" onClick={() => session.resolve(clash, 'mine')}>
+            </Button>
+            <Button small variant="primary" onClick={() => session.resolve(clash, 'mine')}>
               {c.keepMine}
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -81,12 +82,12 @@ export function RowClashCard({
         ))}
       </dl>
       <div className="db-clash-actions">
-        <button type="button" className="button small" onClick={onKeep}>
+        <Button small onClick={onKeep}>
           {c.keepRow}
-        </button>
-        <button type="button" className="button small db-danger" onClick={onDelete}>
+        </Button>
+        <Button variant="primary" danger small onClick={onDelete}>
           {c.deleteRow}
-        </button>
+        </Button>
       </div>
     </li>
   )
@@ -108,16 +109,16 @@ export function RefusedCard({ refusal, session }: { refusal: Refusal; session: T
       </p>
       <div className="db-clash-actions">
         {cells ? (
-          <button type="button" className="button small" onClick={() => void copy()}>
+          <Button small onClick={() => void copy()}>
             {c.copy}
-          </button>
+          </Button>
         ) : null}
-        <button type="button" className="button small" onClick={() => session.abandon(step)}>
+        <Button small onClick={() => session.abandon(step)}>
           {c.drop}
-        </button>
-        <button type="button" className="button small primary" onClick={() => session.again(step)}>
+        </Button>
+        <Button small variant="primary" onClick={() => session.again(step)}>
           {c.retry}
-        </button>
+        </Button>
         <span className="db-clash-said" role="status">
           {copied === null ? '' : copied ? c.copied : c.copyFailed}
         </span>

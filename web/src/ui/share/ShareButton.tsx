@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/sharing.css'
 import { Users } from 'lucide-react'
@@ -15,10 +16,10 @@ export function ShareButton({ project }: { project: Project }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" className="button small share-button" onClick={() => setOpen(true)}>
+      <Button className="share-button" small onClick={() => setOpen(true)}>
         <Users size={14} strokeWidth={1.75} aria-hidden="true" />
         {text.share.open}
-      </button>
+      </Button>
       <OnOpen
         of={shareDialog}
         open={open}

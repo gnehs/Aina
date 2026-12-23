@@ -1,3 +1,4 @@
+import { Button } from '@aina/ui'
 import '../../styles/sharing.css'
 import '../../styles/connect.css'
 import { isComposing } from '@ui-sdk/core'
@@ -93,7 +94,7 @@ function ConnectAgent({ reload }: { reload: () => Promise<void> }) {
           copyLabel={text.connect.copyPrompt}
           multiline
         />
-        <p className="field-hint">{text.agents.reach}</p>
+        <p className="aina-hint">{text.agents.reach}</p>
       </div>
       <details className="agent-more">
         <summary>{text.agents.byHand}</summary>
@@ -126,13 +127,13 @@ function CreateAgent({ reload }: { reload: () => Promise<void> }) {
   }
   return (
     <form className="account-form" onSubmit={(e) => void submit(e)}>
-      <p className="field-hint">{text.agents.createLead}</p>
-      <div className="field">
-        <label className="field-label" htmlFor={`${id}-name`}>
+      <p className="aina-hint">{text.agents.createLead}</p>
+      <div className="aina-field">
+        <label className="aina-label" htmlFor={`${id}-name`}>
           {text.agents.name}
         </label>
         <input
-          className="input"
+          className="aina-input"
           id={`${id}-name`}
           name="name"
           required
@@ -145,9 +146,9 @@ function CreateAgent({ reload }: { reload: () => Promise<void> }) {
         />
       </div>
       <div className="form-actions">
-        <button type="submit" className="button primary" disabled={busy}>
+        <Button type="submit" variant="primary" disabled={busy}>
           {text.agents.create}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -216,7 +217,7 @@ function AgentSection({
             }}
           >
             <input
-              className="input"
+              className="aina-input"
               name="name"
               aria-label={text.agents.name}
               defaultValue={agent.name}
@@ -225,26 +226,26 @@ function AgentSection({
               // biome-ignore lint/a11y/noAutofocus: the person just asked to rename this agent
               autoFocus
             />
-            <button type="submit" className="button small primary" disabled={busy}>
+            <Button type="submit" small variant="primary" disabled={busy}>
               {text.agents.save}
-            </button>
-            <button type="button" className="button small" onClick={() => setRenaming(false)}>
+            </Button>
+            <Button small onClick={() => setRenaming(false)}>
               {text.agents.cancel}
-            </button>
+            </Button>
           </form>
         ) : (
           <h2 id={`${id}-title`}>{text.agents.label(agent.name, agent.system)}</h2>
         )}
         <span className="agent-head-actions">
           {renaming ? null : (
-            <button type="button" className="button small ghost" onClick={() => setRenaming(true)}>
+            <Button small variant="ghost" onClick={() => setRenaming(true)}>
               {text.agents.rename}
-            </button>
+            </Button>
           )}
           {agent.image ? (
-            <button
-              type="button"
-              className="button small ghost"
+            <Button
+              small
+              variant="ghost"
               disabled={busy}
               onClick={() =>
                 void run(async () => {
@@ -254,11 +255,11 @@ function AgentSection({
               }
             >
               {text.agents.removeAvatar}
-            </button>
+            </Button>
           ) : null}
-          <button type="button" className="button small danger" disabled={busy} onClick={() => setConfirming(true)}>
+          <Button small danger disabled={busy} onClick={() => setConfirming(true)}>
             {text.agents.revoke}
-          </button>
+          </Button>
         </span>
       </div>
       <p className="lead">{used ? text.agents.tokenUsed(relativeTime(used), null) : text.agents.neverConnected}</p>
@@ -271,7 +272,7 @@ function AgentSection({
         />
         <span>
           {text.agents.canBrowse}
-          <small className="field-hint">{text.agents.canBrowseHint}</small>
+          <small className="aina-hint">{text.agents.canBrowseHint}</small>
         </span>
       </label>
       <label className="check-row">
@@ -283,13 +284,13 @@ function AgentSection({
         />
         <span>
           {text.agents.canCreate}
-          <small className="field-hint">{text.agents.canCreateHint}</small>
+          <small className="aina-hint">{text.agents.canCreateHint}</small>
         </span>
       </label>
 
       <details className="agent-more">
         <summary>{text.agents.details}</summary>
-        <p className="field-hint">{text.agents.since(absoluteTime(agent.createdAt))}</p>
+        <p className="aina-hint">{text.agents.since(absoluteTime(agent.createdAt))}</p>
         <Tokens agent={agent} busy={busy} run={run} onIssued={onIssued} />
       </details>
       {issued ? <IssuedToken issued={issued} onDone={() => onIssued(null)} /> : null}
@@ -366,7 +367,7 @@ function Tokens({
 
   return (
     <div className="agent-block">
-      <h3 className="field-label">{text.agents.tokensTitle}</h3>
+      <h3 className="aina-label">{text.agents.tokensTitle}</h3>
       {agent.tokens.length === 0 ? (
         <p className="muted">{text.agents.tokensEmpty}</p>
       ) : (
@@ -395,9 +396,9 @@ function Tokens({
                   </span>
                 </span>
                 <span className="item-actions">
-                  <button
-                    type="button"
-                    className="button small danger"
+                  <Button
+                    small
+                    danger
                     disabled={busy}
                     aria-label={text.agents.revokeTokenOf(name)}
                     onClick={() =>
@@ -408,7 +409,7 @@ function Tokens({
                     }
                   >
                     {text.agents.revokeToken}
-                  </button>
+                  </Button>
                 </span>
               </li>
             )
@@ -417,15 +418,15 @@ function Tokens({
       )}
 
       <form className="token-form" onSubmit={(e) => void issue(e)} aria-labelledby={`${id}-issue`}>
-        <h4 id={`${id}-issue`} className="field-label">
+        <h4 id={`${id}-issue`} className="aina-label">
           {text.agents.issueTitle}
         </h4>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-name`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-name`}>
             {text.agents.tokenName}
           </label>
           <input
-            className="input"
+            className="aina-input"
             id={`${id}-name`}
             name="name"
             maxLength={64}
@@ -434,7 +435,7 @@ function Tokens({
           />
         </div>
         <fieldset className="token-scope" aria-describedby={problem ? `${id}-problem` : undefined}>
-          <legend className="field-label">{text.agents.scope}</legend>
+          <legend className="aina-label">{text.agents.scope}</legend>
           <label className="check-row">
             <input type="radio" name={`${id}-scope`} checked={scope === 'all'} onChange={() => setScope('all')} />
             <span>{text.agents.scopeAll}</span>
@@ -463,16 +464,16 @@ function Tokens({
             </div>
           ) : null}
           {problem ? (
-            <p className="field-error" id={`${id}-problem`}>
+            <p className="aina-error" id={`${id}-problem`}>
               {problem}
             </p>
           ) : null}
         </fieldset>
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-expiry`}>
+        <div className="aina-field">
+          <label className="aina-label" htmlFor={`${id}-expiry`}>
             {text.agents.expiry}
           </label>
-          <select className="input select" id={`${id}-expiry`} name="expiry" defaultValue="90">
+          <select className="aina-input aina-select select" id={`${id}-expiry`} name="expiry" defaultValue="90">
             {expiryChoices.map((d) => (
               <option key={d ?? 0} value={d ?? 0}>
                 {d ? text.agents.expiryDays(d) : text.agents.expiryNever}
@@ -481,9 +482,9 @@ function Tokens({
           </select>
         </div>
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             {text.agents.issue}
-          </button>
+          </Button>
         </div>
       </form>
     </div>
@@ -520,13 +521,11 @@ function IssuedToken({ issued, onDone }: { issued: Issued; onDone: () => void })
       <CopyField label={text.agents.token} value={issued.token} copyLabel={text.agents.copyToken} />
       <div>
         <CopyField label={text.agents.configJson} value={config} copyLabel={text.agents.copyConfig} multiline />
-        <small className="field-hint">{text.agents.configHint}</small>
+        <small className="aina-hint">{text.agents.configHint}</small>
       </div>
       <CopyField label={text.agents.claudeCode} value={command} copyLabel={text.agents.copyCommand} />
       <div className="form-actions">
-        <button type="button" className="button" onClick={onDone}>
-          {text.agents.done}
-        </button>
+        <Button onClick={onDone}>{text.agents.done}</Button>
       </div>
     </section>
   )

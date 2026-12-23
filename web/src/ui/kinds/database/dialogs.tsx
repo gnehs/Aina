@@ -1,3 +1,4 @@
+import { Button, IconButton } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -37,9 +38,9 @@ export function RelateDialog({
   onRelate: (column: Column, table: string) => void
 }) {
   return (
-    <Dialog open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog">
+    <Dialog presentation="auto" open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog">
         {column ? <RelateForm key={column.id} column={column} targets={targets} onRelate={onRelate} /> : null}
       </DialogContent>
     </Dialog>
@@ -55,22 +56,22 @@ function RelateForm({
   const table = chosen ?? (targets.find((c) => c.id === column.target) ?? targets[0])?.id ?? ''
   return (
     <form
-      className="form"
+      className="aina-form"
       onSubmit={(e) => {
         e.preventDefault()
         onRelate(column, table)
       }}
     >
       <div>
-        <DialogTitle className="dialog-title">{t.links.relateTitle(column.name)}</DialogTitle>
-        <DialogDescription className="dialog-description">{t.links.relateHint}</DialogDescription>
+        <DialogTitle className="aina-dialog-title">{t.links.relateTitle(column.name)}</DialogTitle>
+        <DialogDescription className="aina-dialog-description">{t.links.relateHint}</DialogDescription>
       </div>
       <TableSelect choices={targets} value={table} onChange={setChosen} />
-      <div className="dialog-actions">
-        <DialogClose className="button">{t.links.cancel}</DialogClose>
-        <button type="submit" className="button primary">
+      <div className="aina-inline" data-end="">
+        <DialogClose className="aina-button">{t.links.cancel}</DialogClose>
+        <Button type="submit" variant="primary">
           {t.links.relate}
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -114,12 +115,12 @@ export function ConfirmChange({
   const kept = effect ? effect.filled - effect.lost - effect.rewritten : 0
   return (
     <AlertDialog open={pending !== null} onOpenChange={(o) => (o ? undefined : onCancel())}>
-      <AlertDialogBackdrop className="dialog-backdrop" />
-      <AlertDialogContent className="dialog confirm">
+      <AlertDialogBackdrop className="aina-backdrop" />
+      <AlertDialogContent className="aina-dialog">
         {pending && effect && words ? (
           <>
-            <AlertDialogTitle className="dialog-title">{words.title}</AlertDialogTitle>
-            <AlertDialogDescription className="dialog-description">
+            <AlertDialogTitle className="aina-dialog-title">{words.title}</AlertDialogTitle>
+            <AlertDialogDescription className="aina-dialog-description">
               {[
                 effect.lost ? words.lost : '',
                 effect.rewritten ? c.rewritten(effect.rewritten) : '',
@@ -142,16 +143,11 @@ export function ConfirmChange({
               </div>
             ) : null}
             <p className="dialog-reassure">{c.restorePoint}</p>
-            <div className="dialog-actions">
-              <AlertDialogClose className="button">{c.cancel}</AlertDialogClose>
-              <button
-                type="button"
-                className={effect.lost ? 'button db-danger' : 'button primary'}
-                disabled={busy}
-                onClick={() => onConfirm(pending)}
-              >
+            <div className="aina-inline" data-end="">
+              <AlertDialogClose className="aina-button">{c.cancel}</AlertDialogClose>
+              <Button variant="primary" danger={effect.lost > 0} disabled={busy} onClick={() => onConfirm(pending)}>
                 {words.submit}
-              </button>
+              </Button>
             </div>
           </>
         ) : null}
@@ -172,9 +168,9 @@ export function OptionsDialog({
   onSave: (column: Column, options: Extract<ColumnOp, { op: 'set_options' }>['options']) => void
 }) {
   return (
-    <Dialog open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
-      <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog">
+    <Dialog presentation="auto" open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
+      <DialogBackdrop className="aina-backdrop" />
+      <DialogContent className="aina-dialog">
         {column ? <OptionsForm key={column.id} column={column} onSave={onSave} /> : null}
       </DialogContent>
     </Dialog>
@@ -199,7 +195,7 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
     })
   return (
     <form
-      className="form"
+      className="aina-form"
       onSubmit={(e) => {
         e.preventDefault()
         const names = list.map((d) => d.name.trim())
@@ -211,8 +207,8 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
       }}
     >
       <div>
-        <DialogTitle className="dialog-title">{o.title(column.name)}</DialogTitle>
-        <DialogDescription className="dialog-description">{o.description}</DialogDescription>
+        <DialogTitle className="aina-dialog-title">{o.title(column.name)}</DialogTitle>
+        <DialogDescription className="aina-dialog-description">{o.description}</DialogDescription>
       </div>
       {list.length === 0 ? <p className="muted">{o.empty}</p> : null}
       <ul className="db-option-list">
@@ -220,7 +216,7 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
           <li key={d.key}>
             <span className="db-chip db-swatch" data-color={d.color} aria-hidden="true" />
             <input
-              className="input"
+              className="aina-input"
               aria-label={o.name(i + 1)}
               value={d.name}
               maxLength={100}
@@ -230,7 +226,7 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
               onChange={(e) => patch(d.key, { name: e.currentTarget.value })}
             />
             <select
-              className="input select"
+              className="aina-input aina-select"
               aria-label={o.color(d.name)}
               value={d.color}
               onChange={(e) => patch(d.key, { color: optionColors.find((c) => c === e.currentTarget.value) ?? 'gray' })}
@@ -241,43 +237,27 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={o.up(d.name)}
-              disabled={i === 0}
-              onClick={() => swap(i, -1)}
-            >
+            <IconButton label={o.up(d.name)} disabled={i === 0} onClick={() => swap(i, -1)}>
               <ArrowUp size={16} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={o.down(d.name)}
-              disabled={i === list.length - 1}
-              onClick={() => swap(i, 1)}
-            >
+            </IconButton>
+            <IconButton label={o.down(d.name)} disabled={i === list.length - 1} onClick={() => swap(i, 1)}>
               <ArrowDown size={16} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={o.remove(d.name)}
-              onClick={() => setList(list.filter((x) => x.key !== d.key))}
-            >
+            </IconButton>
+            <IconButton label={o.remove(d.name)} onClick={() => setList(list.filter((x) => x.key !== d.key))}>
               <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </IconButton>
           </li>
         ))}
       </ul>
       {wrong ? (
-        <p className="field-error" id={errorId} role="alert">
+        <p className="aina-error" id={errorId} role="alert">
           {o.duplicate}
         </p>
       ) : null}
-      <button
-        type="button"
-        className="button small subtle db-start"
+      <Button
+        className="db-start"
+        small
+        variant="subtle"
         onClick={() =>
           setList([
             ...list,
@@ -287,12 +267,12 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
       >
         <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
         {o.add}
-      </button>
-      <div className="dialog-actions">
-        <DialogClose className="button">{o.cancel}</DialogClose>
-        <button type="submit" className="button primary">
+      </Button>
+      <div className="aina-inline" data-end="">
+        <DialogClose className="aina-button">{o.cancel}</DialogClose>
+        <Button type="submit" variant="primary">
           {o.save}
-        </button>
+        </Button>
       </div>
     </form>
   )

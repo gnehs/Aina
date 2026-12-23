@@ -195,7 +195,7 @@ await step(ann.page, '名稱對了就刪掉：回到首頁，小明開著的頁�
   await section(ann.page).getByRole('button', { name: '刪除專案…' }).click()
   await question(ann.page).getByLabel(`輸入「${PROJECT}」來確認`).fill(PROJECT)
   await ann.page.keyboard.press('Enter')
-  await ann.page.locator('.toast').getByText(`已刪除「${PROJECT}」`).first().waitFor()
+  await ann.page.locator('.aina-toast').getByText(`已刪除「${PROJECT}」`).first().waitFor()
   await ann.page.waitForURL((u) => u.pathname === '/')
   assert((await ann.page.locator('nav').getByText(PROJECT).count()) === 0, 'the list has it no more')
   await shot(ann.page, 'deleted')

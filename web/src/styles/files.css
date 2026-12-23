@@ -29,11 +29,11 @@
   & > svg {
     position: absolute;
     inset-inline-start: 10px;
-    color: var(--icon);
+    color: var(--aina-icon);
     pointer-events: none;
   }
 
-  & .input {
+  & .aina-input {
     padding-inline: 33px;
 
     &::-webkit-search-cancel-button {
@@ -41,7 +41,7 @@
     }
   }
 
-  & .icon-button {
+  & .aina-icon-button {
     position: absolute;
     inset-inline-end: 4px;
   }
@@ -51,10 +51,10 @@
   padding-inline: 9px;
 
   &[data-active] {
-    color: var(--accent);
+    color: var(--aina-accent);
 
     & svg {
-      color: var(--accent);
+      color: var(--aina-accent);
     }
   }
 }
@@ -63,8 +63,8 @@
   min-inline-size: 18px;
   padding-inline: 5px;
   border-radius: 9px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--aina-accent);
+  color: var(--aina-accent-ink);
   font-size: 11px;
   line-height: 18px;
   text-align: center;
@@ -83,10 +83,10 @@
 .menu-note {
   padding: 4px 10px 8px;
   font-size: 13px;
-  color: var(--ink-subtle);
+  color: var(--aina-ink-subtle);
 }
 
-.files-bar > .button.primary {
+.files-bar > .aina-button[data-variant="primary"] {
   margin-inline-start: 6px;
 }
 
@@ -112,10 +112,10 @@
 .files-notice {
   margin: 0 16px 8px;
   padding: 8px 12px;
-  border-radius: var(--radius-s);
-  background: var(--hover-main);
+  border-radius: var(--aina-radius-s);
+  background: var(--aina-hover);
   font-size: 13px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 @container files (max-width: 640px) {
@@ -142,7 +142,7 @@
   .files-search {
     flex-basis: 100%;
   }
-  .files-bar > .button.primary {
+  .files-bar > .aina-button[data-variant="primary"] {
     margin-inline-start: auto;
   }
   /* On a phone it comes in at the bottom instead, so ticking a row never moves the rows. */
@@ -150,9 +150,9 @@
     order: 1;
     gap: 4px;
     padding-block-end: max(8px, env(safe-area-inset-bottom));
-    border-block-start: 1px solid var(--line);
+    border-block-start: 1px solid var(--aina-line);
 
-    & .button > svg {
+    & .aina-button > svg {
       display: none;
     }
   }
@@ -185,9 +185,9 @@
 .files-head {
   flex: none;
   min-block-size: 32px;
-  border-block-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--aina-line);
   font-size: 12px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .files-sort {
@@ -217,40 +217,40 @@
   position: absolute;
   inset-inline: 0;
   inset-block-start: 0;
-  border-block-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--aina-line);
   font-size: 14px;
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
 
   &[data-selected] {
-    background: var(--accent-soft);
+    background: var(--aina-accent-soft);
   }
 
   &[data-drop] {
-    background: var(--accent-soft);
-    box-shadow: inset 0 0 0 2px var(--accent);
+    background: var(--aina-accent-soft);
+    box-shadow: inset 0 0 0 2px var(--aina-accent);
   }
 }
 
 /* The grid holds the focus; the row it is on wears the ring. Inset, or the scroller would cut it. */
 .files-grid:focus-visible .files-row[data-active] {
-  box-shadow: inset 0 0 0 2px var(--focus);
+  box-shadow: inset 0 0 0 2px var(--aina-accent);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .files-row:hover:not([data-selected], [data-drop]) {
-    background: var(--hover-main);
+    background: var(--aina-hover);
   }
   .files-sort:hover {
-    background: var(--hover-main);
-    color: var(--ink);
+    background: var(--aina-hover);
+    color: var(--aina-ink);
   }
   .files-row:not(:hover, [data-selected]) .files-cell-check .files-check:not(:checked) {
     visibility: hidden;
   }
   /* Clipped, not hidden: what its menu opened gives focus back to it, and to a column header if it cannot take it. */
-  .files-row:not(:hover, [data-selected]) .files-cell-more .icon-button:not([data-open], :focus) {
+  .files-row:not(:hover, [data-selected]) .files-cell-more .aina-icon-button:not([data-open], :focus) {
     clip-path: inset(50%);
   }
   /* Once something is ticked, every box shows, so more can be ticked without hunting for them. */
@@ -308,7 +308,7 @@
 .files-where {
   overflow: hidden;
   font-size: 12px;
-  color: var(--ink-subtle);
+  color: var(--aina-ink-subtle);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -316,7 +316,7 @@
 .files-sub {
   display: none;
   font-size: 12px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
   white-space: nowrap;
 }
 
@@ -325,7 +325,7 @@
   align-items: center;
   gap: 4px;
   min-inline-size: 0;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
   font-size: 12px;
 
   & > span:last-child {
@@ -348,8 +348,8 @@
   max-inline-size: 12em;
   padding: 0 7px;
   border-radius: 999px;
-  background: color-mix(in oklab, var(--ink) 8%, var(--paper));
-  color: var(--ink-muted);
+  background: color-mix(in oklab, var(--aina-ink) 8%, var(--aina-paper));
+  color: var(--aina-ink-muted);
   font-size: 12px;
   line-height: 20px;
   overflow: hidden;
@@ -357,8 +357,8 @@
   white-space: nowrap;
 
   &[data-partial] {
-    background: var(--paper);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
+    background: var(--aina-paper);
+    box-shadow: inset 0 0 0 1px var(--aina-line-strong);
   }
 }
 
@@ -370,12 +370,12 @@
 .files-rename {
   inline-size: min(420px, 100%);
   padding: 2px 6px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--aina-accent);
   border-radius: 4px;
-  background: var(--paper);
+  background: var(--aina-paper);
   font-size: 14px;
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--aina-accent-soft);
   user-select: text;
   -webkit-user-select: text;
 }
@@ -384,7 +384,7 @@
 .files-cell-time {
   overflow: hidden;
   font-size: 13px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -421,7 +421,7 @@
     display: block;
   }
   & .files-scroll {
-    border-block-start: 1px solid var(--line);
+    border-block-start: 1px solid var(--aina-line);
   }
 }
 
@@ -449,7 +449,7 @@
   & p {
     max-inline-size: 30em;
     font-size: 14px;
-    color: var(--ink-muted);
+    color: var(--aina-ink-muted);
   }
 }
 
@@ -460,8 +460,8 @@
   align-items: end;
   justify-items: center;
   padding-block-end: 28px;
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-m);
+  border: 2px solid var(--aina-accent);
+  border-radius: var(--aina-radius-m);
   pointer-events: none;
 
   & p {
@@ -469,19 +469,19 @@
     align-items: center;
     gap: 10px;
     padding: 10px 16px;
-    border-radius: var(--radius-m);
-    background: var(--paper-raised);
-    box-shadow: var(--shadow-pop);
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-paper-raised);
+    box-shadow: var(--aina-shadow-pop);
     font-size: 14px;
 
     & svg {
       flex: none;
-      color: var(--accent);
+      color: var(--aina-accent);
     }
 
     & span {
       font-size: 13px;
-      color: var(--ink-muted);
+      color: var(--aina-ink-muted);
     }
   }
 }
@@ -539,7 +539,7 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--icon-strong);
+  color: var(--aina-icon-strong);
   cursor: pointer;
 }
 
@@ -547,20 +547,20 @@
   inline-size: 7em;
   block-size: 26px;
   padding: 0 8px;
-  border: 1px dashed var(--line-strong);
+  border: 1px dashed var(--aina-line-strong);
   border-radius: 999px;
   background: transparent;
   font-size: 13px;
 
   &::placeholder {
-    color: var(--ink-subtle);
+    color: var(--aina-ink-subtle);
   }
 
   &:focus-visible {
     border-style: solid;
-    border-color: var(--accent);
+    border-color: var(--aina-accent);
     outline: none;
-    box-shadow: 0 0 0 3px var(--accent-soft);
+    box-shadow: 0 0 0 3px var(--aina-accent-soft);
   }
 }
 
@@ -569,7 +569,7 @@
   max-block-size: 240px;
   overflow-y: auto;
 
-  &:not(:has(.menu-item)) {
+  &:not(:has(.aina-menu-item)) {
     display: none;
   }
 }
@@ -608,7 +608,7 @@
   font-size: 13px;
 
   & + & {
-    border-block-start: 1px solid var(--line);
+    border-block-start: 1px solid var(--aina-line);
   }
 }
 
@@ -628,8 +628,8 @@
 .version-current {
   padding-inline: 6px;
   border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--aina-accent-soft);
+  color: var(--aina-accent);
   font-size: 11px;
   line-height: 18px;
 }
@@ -648,15 +648,15 @@
   margin: auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  background: var(--paper-raised);
-  color: var(--ink);
-  box-shadow: var(--shadow-dialog);
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-l);
+  background: var(--aina-paper-raised);
+  color: var(--aina-ink);
+  box-shadow: var(--aina-shadow-dialog);
   outline: none;
   transition:
     opacity 160ms ease,
-    scale 180ms var(--ease-out);
+    scale 180ms var(--aina-ease-out);
 
   &[data-starting-style],
   &[data-ending-style] {
@@ -671,7 +671,7 @@
   gap: 12px;
   flex: none;
   padding: 8px 8px 8px 16px;
-  border-block-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--aina-line);
 }
 
 .preview-title {
@@ -688,14 +688,14 @@
   flex: none;
   font-size: 13px;
   font-weight: 400;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .preview-body {
   display: grid;
   flex: 1;
   min-block-size: 0;
-  background: var(--paper);
+  background: var(--aina-paper);
 }
 
 .preview-image,
@@ -709,7 +709,7 @@
 
 /* A transparent picture stays readable in the dark theme. */
 .preview-image {
-  background: var(--white);
+  background: #ffffff;
 }
 
 .preview-video {
@@ -750,7 +750,7 @@
     tab-size: 4;
 
     &:focus-visible {
-      outline: 2px solid var(--focus);
+      outline: 2px solid var(--aina-accent);
       outline-offset: -2px;
     }
   }
@@ -759,10 +759,10 @@
 .preview-cut {
   flex: none;
   padding: 8px 20px;
-  border-block-end: 1px solid var(--line);
-  background: var(--hover-main);
+  border-block-end: 1px solid var(--aina-line);
+  background: var(--aina-hover);
   font-size: 13px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .preview-message {
@@ -773,7 +773,7 @@
   padding: 24px;
   text-align: center;
 
-  & .button {
+  & .aina-button {
     margin-block-start: 8px;
   }
 }
@@ -811,10 +811,9 @@
   inline-size: min(360px, calc(100vw - 32px));
   max-block-size: min(420px, 60dvh);
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  background: var(--paper-raised);
-  box-shadow: var(--shadow-pop);
+  border-radius: var(--aina-radius-l);
+  background: var(--aina-paper-raised);
+  box-shadow: var(--aina-shadow-pop);
 }
 
 .uploads-head {
@@ -840,7 +839,7 @@
   block-size: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--line);
+  background: var(--aina-line);
 }
 
 .uploads-total .progress-track {
@@ -850,7 +849,7 @@
 
 .progress-bar {
   block-size: 100%;
-  background: var(--accent);
+  background: var(--aina-accent);
   transition: inline-size 200ms linear;
 }
 
@@ -861,7 +860,7 @@
   padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-block-start: 1px solid var(--line);
+  border-block-start: 1px solid var(--aina-line);
   list-style: none;
 }
 
@@ -873,7 +872,7 @@
   padding: 7px 6px 7px 14px;
 
   & + & {
-    border-block-start: 1px solid var(--line);
+    border-block-start: 1px solid var(--aina-line);
   }
 }
 
@@ -916,7 +915,7 @@
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
   font-variant-numeric: tabular-nums;
 
   & svg {
@@ -925,18 +924,18 @@
 }
 
 .upload[data-status="done"] .upload-state svg {
-  color: var(--success);
+  color: var(--aina-success);
 }
 
 .upload[data-status="failed"] .upload-state {
-  color: var(--danger);
+  color: var(--aina-danger);
 }
 
 .uploads-more {
   padding: 8px 14px;
-  border-block-start: 1px solid var(--line);
+  border-block-start: 1px solid var(--aina-line);
   font-size: 13px;
-  color: var(--ink-muted);
+  color: var(--aina-ink-muted);
 }
 
 .uploads-foot {
@@ -944,7 +943,7 @@
   gap: 6px;
   flex: none;
   padding: 8px 12px;
-  border-block-start: 1px solid var(--line);
+  border-block-start: 1px solid var(--aina-line);
 }
 
 @media (max-width: 520px) {
