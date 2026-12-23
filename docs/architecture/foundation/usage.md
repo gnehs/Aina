@@ -188,7 +188,7 @@ Agent 還沒有 token 時用下面三個位址連接（決定 18）。它們不�
 | 位址 | 用途 |
 |---|---|
 | `GET /connect.md` | 給 Agent 讀的步驟。裡面的網址就是讀它時用的網址 |
-| `POST /api/connect` | 表單 `name`、`system`。回 RFC 8628 的 `device_code`、`user_code`、`verification_uri`、`verification_uri_complete`、`expires_in`、`interval`。欄位不對回 400 `invalid_request`，太多次回 429 加 `Retry-After` |
+| `POST /api/connect` | 表單 `name`、`system`。回 RFC 8628 的 `device_code`、`user_code`、`verification_uri`、`verification_uri_complete`、`expires_in`、`interval`。`verification_uri_complete` 是這個申請自己的網址 `/connect/代碼`。欄位不對回 400 `invalid_request`，太多次回 429 加 `Retry-After` |
 | `POST /api/connect/token` | 表單 `grant_type`、`device_code`。回 `access_token`、`token_type`、`mcp_url`，有到期日時加 `expires_in`。其他回 400：`authorization_pending`、`slow_down`、`access_denied`、`expired_token`（也包括不存在）、`invalid_grant`（已經交出過） |
 
 只拿得到 MCP 網址的工具走 OAuth 的授權碼加 PKCE（決定 43）。下面的網址都是打開 Aina 的那一個。`/mcp` 和 `/oauth/register` 和上面一樣，沒有 `Origin` 也收，`Origin` 不對時拒絕。
@@ -199,9 +199,8 @@ Agent 還沒有 token 時用下面三個位址連接（決定 18）。它們不�
 | `GET /.well-known/oauth-protected-resource`、`…/oauth-protected-resource/mcp` | RFC 9728 |
 | `GET /.well-known/oauth-authorization-server` | RFC 8414。其他 `/.well-known/…` 一律 404 |
 | `POST /oauth/register` | RFC 7591。JSON `redirect_uris`（`https:` 或本機的 `http:`）、`client_name`（選填）。回 201 和 `client_id`。登記的內容就在 `client_id` 裡，伺服器不存。不合的回 400 `invalid_redirect_uri` 或 `invalid_client_metadata`。內容最大 6 KB |
-| `GET /oauth/authorize` | `response_type=code`、`client_id`、`redirect_uri`、`state`、`code_challenge`、`code_challenge_method=S256`。302 到 `/connect#代碼`。`client_id` 或 `redirect_uri` 不對時回 400 的網頁，其他錯誤帶 `error`、`state`、`iss` 導回 `redirect_uri` |
+| `GET /oauth/authorize` | `response_type=code`、`client_id`、`redirect_uri`、`state`、`code_challenge`、`code_challenge_method=S256`。302 到 `/connect/代碼`。`client_id` 或 `redirect_uri` 不對時回 400 的網頁，其他錯誤帶 `error`、`state`、`iss` 導回 `redirect_uri` |
 | `POST /api/connect/token` | 表單 `grant_type=authorization_code`、`code`、`client_id`、`redirect_uri`、`code_verifier`。成功的回應同上。對不上、過期或用過都是 400 `invalid_grant`。內容最大 6 KB |
-
 
 連結無效、已用過、過期，或建立管理員時已經有帳號，回應都是同一個 404 頁面，逐位元組相同。次數限制的鍵和數字在 `auth/limits.ts`。
 

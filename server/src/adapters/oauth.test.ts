@@ -54,7 +54,11 @@ function toolAt(w: World) {
       headers: { 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'cross-site' },
     })
     const location = res.headers.get('location')
-    return { res, location, code: location?.startsWith(`${site}/connect#`) ? location.split('#')[1] : undefined }
+    return {
+      res,
+      location,
+      code: location?.startsWith(`${site}/connect/`) ? location.slice(`${site}/connect/`.length) : undefined,
+    }
   }
   const exchange = async (clientId: string, code: string, fields: Fields = {}, headers: Fields = {}) => {
     const grant = { grant_type: 'authorization_code', client_id: clientId, redirect_uri: callback }
@@ -131,7 +135,7 @@ test('a tool given only the MCP address registers, gets approved and calls a too
 
   const opened = await tool.fetch(kept.to ?? '', { headers: { 'sec-fetch-mode': 'navigate' } })
   expect(opened.status).toBe(302)
-  const code = opened.headers.get('location')?.split('#')[1] ?? ''
+  const code = opened.headers.get('location')?.split('/connect/')[1] ?? ''
   const seen = await (await web.action('agents.open_connection', { code })).json()
   expect(seen).toMatchObject({
     value: { name: 'Rakazo', system: 'Rakazo', returnsTo: 'rakazo.example', stage: 'waiting' },

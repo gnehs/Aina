@@ -1,7 +1,7 @@
 import { Button } from '@aina/ui'
 import '../styles/auth.css'
 import { useEffect } from 'react'
-import { connectPath } from '../state/connect'
+import { isConnectPage } from '../state/connect'
 import { sharePath } from '../state/router'
 import { announceSsoFailure } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
@@ -40,7 +40,7 @@ function Workspace() {
     void workspace.boot()
   }, [])
   useEffect(() => {
-    if (known && location.pathname !== connectPath && location.pathname !== '/open-app') void preload(shell)
+    if (known && !isConnectPage(location.pathname) && location.pathname !== '/open-app') void preload(shell)
   }, [known])
   // Someone opened an app and had to log in first. Now that they are, they go back to it.
   const passingThrough = status === 'ready' && location.pathname === '/open-app'
@@ -51,7 +51,7 @@ function Workspace() {
 
   return passingThrough ? (
     <Boot />
-  ) : status === 'ready' && location.pathname === connectPath ? (
+  ) : status === 'ready' && isConnectPage(location.pathname) ? (
     <Screen key="connect" of={connectPage} />
   ) : status === 'ready' ? (
     <OnDemand key="shell" of={shell} fallback={<ShellToCome />} />

@@ -4,7 +4,7 @@ import '../styles/connect.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { Input as InputOf, Output } from '../api/contract'
-import { setConnectCode, useConnectCode } from '../state/connect'
+import { codeInAddress, goToConnect, useConnectCode } from '../state/connect'
 import { failureOf, reportFailure } from '../state/feedback'
 import { settingsPaths } from '../state/router'
 import { useWorkspace } from '../state/workspace'
@@ -21,17 +21,21 @@ const pollMs = 2000
 /**
  * Where a person decides on an agent that asked to be connected (docs/decisions/18), or a tool that sent
  * the browser here by the authorization address (docs/decisions/43). Either way the link leads here, and
- * what is asked for is read by its code, once the person is logged in.
+ * what is asked for is read by the code in the address, once the person is logged in.
  */
 export default function ConnectPage() {
   const code = useConnectCode()
+  return code === null ? <AskCode missing={null} onCode={goToConnect} /> : <Requested key={code} code={code} />
+}
+
+/** The one request this address names. */
+function Requested({ code }: { code: string }) {
   const [found, setFound] = useState<Connection | null>(null)
   const [missing, setMissing] = useState(false)
 
   /** true when the request is still there for this person. `quiet`: nobody asked, and it is asked again soon. */
   const load = useCallback(
     async ({ quiet = false } = {}): Promise<boolean> => {
-      if (code === null) return false
       try {
         setFound(await api.call('agents.open_connection', { code }))
         setMissing(false)
@@ -42,7 +46,6 @@ export default function ConnectPage() {
           return true
         }
         setMissing(true)
-        setConnectCode(null)
         return false
       }
     },
@@ -50,22 +53,25 @@ export default function ConnectPage() {
   )
 
   useEffect(() => {
-    if (code === null) return
-    setFound(null)
     void load()
-  }, [code, load])
+  }, [load])
 
   /** The agent picks its token up within seconds of the approval. */
-  const waiting = found?.stage === 'approved'
+  const waiting = found?.stage === 'approved' && !missing
   useEffect(() => {
     if (!waiting) return
     const timer = setInterval(() => void load({ quiet: true }), pollMs)
     return () => clearInterval(timer)
   }, [waiting, load])
 
-  if (code === null) {
+  if (missing) {
     const late = found?.returnsTo ? 'lateTool' : 'late'
-    return <AskCode missing={missing ? (waiting ? late : 'gone') : null} />
+    // The same code typed again goes to the address the page is at already, so it is only asked for again.
+    const again = (typed: string) => {
+      goToConnect(typed)
+      if (codeInAddress() === code) void load()
+    }
+    return <AskCode missing={found?.stage === 'approved' ? late : 'gone'} onCode={again} />
   }
   if (found === null) {
     return (
@@ -99,10 +105,16 @@ function Heading({ children }: { children: React.ReactNode }) {
   )
 }
 
-function AskCode({ missing }: { missing: keyof typeof text.connect.missing | null }) {
+function AskCode({
+  missing,
+  onCode,
+}: {
+  missing: keyof typeof text.connect.missing | null
+  onCode: (typed: string) => void
+}) {
   const submit = (form: FormData) => {
     const typed = String(form.get('code') ?? '').trim()
-    if (typed) setConnectCode(typed)
+    if (typed) onCode(typed)
   }
   return (
     <Card>

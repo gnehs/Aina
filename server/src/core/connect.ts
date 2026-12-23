@@ -28,6 +28,11 @@ export type Approval = Connection & {
   readonly returnUrl: string | null
 }
 
+/** A code as it is shown and put in addresses: WDJB-MJHT. */
+export const shownCode = (code: string): string => `${code.slice(0, 4)}-${code.slice(4)}`
+/** However it was typed: small letters, spaces, no dash. */
+export const plainCode = (typed: string): string => typed.toUpperCase().replace(/[^A-Z]/g, '')
+
 /** The agent a request was connected to, and the token it will get. No token exists until it is picked up. */
 export type ApprovedAgent = {
   readonly agentId: AgentId

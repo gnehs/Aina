@@ -1,52 +1,22 @@
-import { beforeEach, expect, test } from 'bun:test'
+import { expect, test } from 'bun:test'
+import { codeInAddress, goToConnect, isConnectPage } from './connect'
 
-/** As much of a browser as this module touches: an address, and what it keeps between pages. */
-function memory(): Storage {
-  const kept = new Map<string, string>()
-  return {
-    getItem: (k: string) => kept.get(k) ?? null,
-    setItem: (k: string, v: string) => void kept.set(k, v),
-    removeItem: (k: string) => void kept.delete(k),
-  } as Storage
-}
-const at = { pathname: '/connect', search: '', hash: '' }
-let hashChanged = () => {}
-let loads = 0
-
-/** Opens an address as a new page would, with what this browser kept. */
-async function visit(address: string) {
-  const url = new URL(address, 'http://aina.test')
-  Object.assign(at, { pathname: url.pathname, search: url.search, hash: url.hash })
-  loads += 1
-  return (await import(`./connect?${loads}`)) as typeof import('./connect')
-}
-
-beforeEach(() => {
-  Object.assign(globalThis, {
-    location: at,
-    history: {
-      state: null,
-      replaceState: (_: unknown, __: string, to: string) =>
-        Object.assign(at, { pathname: to.split('?')[0], search: to.slice(to.split('?')[0]?.length), hash: '' }),
-    },
-    sessionStorage: memory(),
-    window: { addEventListener: (_: string, l: () => void) => (hashChanged = l) },
-  })
+/** As much of a browser as going to an address touches. */
+const at = { pathname: '/connect' }
+Object.assign(globalThis, {
+  location: at,
+  history: { pushState: (_: unknown, __: string, to: string) => Object.assign(at, { pathname: to }) },
 })
 
-test('the code leaves the address at once and is still there after a trip to log in', async () => {
-  await visit('/connect?x=1#WDJB-MJHT')
-  expect(at).toEqual({ pathname: '/connect', search: '?x=1', hash: '' })
-  expect(sessionStorage.getItem('aina-connect-code')).toBe('WDJB-MJHT')
-  await visit('/connect')
-  expect(sessionStorage.getItem('aina-connect-code')).toBe('WDJB-MJHT')
-})
-
-test('another link opened in the same tab takes over; what follows # on other pages is not a code', async () => {
-  await visit('/connect#WDJB-MJHT')
-  at.hash = '#BCDF-GHJK'
-  hashChanged()
-  expect(sessionStorage.getItem('aina-connect-code')).toBe('BCDF-GHJK')
-  await visit('/settings#ZZZZ-ZZZZ')
-  expect(sessionStorage.getItem('aina-connect-code')).toBe('BCDF-GHJK')
+test('the address alone says which request: /connect none, and a typed code goes to its own', () => {
+  expect(codeInAddress()).toBeNull()
+  goToConnect(' wdjb mjht ')
+  expect(at.pathname).toBe('/connect/WDJB-MJHT')
+  expect(codeInAddress()).toBe('WDJB-MJHT')
+  expect(['/connect', '/connect/WDJB-MJHT', '/connect.md', '/connections'].map(isConnectPage)).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ])
 })

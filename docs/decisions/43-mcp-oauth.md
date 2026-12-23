@@ -24,7 +24,7 @@
 | `GET /.well-known/oauth-authorization-server` | RFC 8414 |
 | 其他 `/.well-known/…` | 404，不再回 Aina 的首頁 |
 | `POST /oauth/register` | RFC 7591 |
-| `GET /oauth/authorize` | 記下申請，導到 `/connect#代碼` |
+| `GET /oauth/authorize` | 記下申請，導到 `/connect/代碼` |
 | `POST /api/connect/token` | 多收 `grant_type=authorization_code` |
 
 所有網址都用這個請求打開 Aina 的那一個（`siteOf`），和 `connect.md` 相同。

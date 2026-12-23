@@ -473,7 +473,7 @@ describe('what keeps a page in', () => {
       ['GET', `/api/terminal/live/${project}`],
       ['POST', '/api/actions/account.me'],
       // The page where a person lets an AI partner in, and what its button sends.
-      ['GET', '/connect'],
+      ['GET', '/connect/WDJB-MJHT'],
       ['POST', '/api/actions/agents.open_connection'],
       ['POST', '/api/actions/agents.approve_connection'],
       ['POST', '/mcp'],

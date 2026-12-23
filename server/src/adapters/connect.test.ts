@@ -93,7 +93,7 @@ test('an agent asks, its person approves in the browser, and the token reaches e
   const asked = (await res.json()) as Asked
   expect(asked).toMatchObject({ verification_uri: `${site}/connect`, expires_in: 600, interval: 5 })
   expect(asked.user_code).toMatch(/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/)
-  expect(asked.verification_uri_complete).toBe(`${site}/connect#${asked.user_code}`)
+  expect(asked.verification_uri_complete).toBe(`${site}/connect/${asked.user_code}`)
 
   expect(await agent.collect(asked.device_code)).toMatchObject({ error: 'authorization_pending' })
   const opened = await (await web.action('agents.open_connection', { code: asked.user_code })).json()
@@ -509,7 +509,7 @@ describe('only a person at their browser approves', () => {
 
   test('no other site may put the page in a frame', async () => {
     const { w } = await connectWorld()
-    const res = await browser(w).open('/connect')
+    const res = await browser(w).open('/connect/WDJB-MJHT')
     expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
     w.close()
   })
