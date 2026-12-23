@@ -86,8 +86,9 @@ const unescaped = (s: string) =>
     .replaceAll('&gt;', '>')
     .replaceAll('&amp;', '&')
 
-/** What `bun test --reporter=junit` wrote. */
+/** What `bun test --reporter=junit` wrote. All of it: a test missing from half a report would seem never run. */
 export function readReport(xml: string): Seen[] {
+  if (!/<testsuites[\s\S]*<\/testsuites>\s*$/.test(xml)) throw new Error('bun test left no whole report')
   return [...xml.matchAll(/<testcase ([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g)].map(([, given = '', , inside = '']) => {
     const attribute = (name: string) => unescaped(given.match(new RegExp(`(?:^| )${name}="([^"]*)"`))?.[1] ?? '')
     const state = /<(failure|error)/.test(inside) ? 'failed' : /<skipped/.test(inside) ? 'skipped' : 'passed'
