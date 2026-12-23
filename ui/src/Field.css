@@ -71,6 +71,9 @@
     flex: 1 1 160px;
     width: auto;
   }
+  .aina-item-actions > .aina-input {
+    width: auto;
+  }
   .aina-textarea {
     padding-block: 6px;
     resize: vertical;
