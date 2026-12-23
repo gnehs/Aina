@@ -234,6 +234,45 @@ function Checks() {
   )
 }
 
+function Selects() {
+  const [picked, setPicked] = useState('')
+  return (
+    <Grid>
+      <Field label="分組">
+        <Select defaultValue="b" onChange={(e) => setPicked(e.currentTarget.value)}>
+          <optgroup label="京都旅行">
+            <option value="a">花費</option>
+            <option value="b">行程</option>
+            <option value="off" disabled>
+              不能選的
+            </option>
+          </optgroup>
+          <optgroup label="打包">
+            <option value="c">行李</option>
+            <option value="t">Tokyo 備案</option>
+            <option value="long">很長很長的名字：清單裡換行，關著的框裡到箭頭前面為止，不會撐破版面</option>
+          </optgroup>
+        </Select>
+      </Field>
+      <Field label="很多項">
+        <Select defaultValue="40">
+          {Array.from({ length: 200 }, (_, i) => String(i + 1)).map((n) => (
+            <option key={n} value={n}>
+              第 {n} 天
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="停用">
+        <Select disabled>
+          <option>不能改</option>
+        </Select>
+      </Field>
+      <p data-picked="">{picked}</p>
+    </Grid>
+  )
+}
+
 function Fields() {
   const [split, setSplit] = useState<'even' | 'one'>('even')
   const [files, setFiles] = useState<string[]>([])
@@ -296,6 +335,9 @@ function Fields() {
       </Section>
       <Section title="核取和單選">
         <Checks />
+      </Section>
+      <Section title="下拉選單">
+        <Selects />
       </Section>
       <Section title="檔案">
         <Stack>

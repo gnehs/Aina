@@ -74,6 +74,13 @@
   flex: 0 1 auto;
 }
 
+/* A select the browser lets us style is as wide as what it shows, not its longest choice. */
+@media (pointer: fine) {
+  .role-select {
+    width: 240px;
+  }
+}
+
 .share-add {
   display: grid;
   gap: 6px;

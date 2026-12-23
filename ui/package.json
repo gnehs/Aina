@@ -10,6 +10,8 @@
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens.css",
     "./check.css": "./src/check.css",
+    "./select.css": "./src/select.css",
+    "./select-escape": "./src/select-escape.ts",
     "./solar.svg": "./src/solar.svg"
   },
   "scripts": {

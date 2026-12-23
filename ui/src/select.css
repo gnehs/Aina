@@ -1,0 +1,139 @@
+/*
+ * The one look of a select. It stays the browser's own: the closed box is drawn everywhere, and where the
+ * browser can style the open list too (appearance: base-select) and there is a fine pointer, the list looks
+ * like Aina's menus. Elsewhere, and on phones, the system draws the list. Like check.css, it reaches
+ * .aina-select and every native one under data-aina-controls. No images: apps run under a strict policy.
+ */
+@layer aina {
+  :where(.aina-select),
+  :where([data-aina-controls])
+    :where(select:not([class*="aina-"], [class*="univer-"], [class*="univer-"] *, [multiple], [size])) {
+    appearance: none;
+    box-sizing: border-box;
+    min-height: 34px;
+    padding: 0 28px 0 10px;
+    border: 1px solid var(--aina-line-strong);
+    border-radius: var(--aina-radius-s);
+    background-color: var(--aina-paper);
+    background-image:
+      linear-gradient(45deg, transparent 50%, var(--aina-icon) 50%),
+      linear-gradient(135deg, var(--aina-icon) 50%, transparent 50%);
+    background-position:
+      calc(100% - 14px) 50%,
+      calc(100% - 9px) 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+    color: var(--aina-ink);
+    font: 400 16px / 1.6 var(--aina-font);
+
+    &:disabled {
+      background-color: var(--aina-paper-side);
+      color: var(--aina-ink-muted);
+    }
+    @media (pointer: fine) {
+      font-size: var(--aina-text-control);
+    }
+    @media (pointer: coarse) {
+      min-height: 42px;
+    }
+    /* The gradients are the arrow, and forced colors drop them. */
+    @media (forced-colors: active) {
+      appearance: auto;
+      padding-inline-end: 10px;
+    }
+
+    @supports (appearance: base-select) {
+      @media (pointer: fine) {
+        &,
+        &::picker(select) {
+          appearance: base-select;
+        }
+        & {
+          display: inline-flex;
+          align-items: center;
+          /* Words longer than the box stop before the arrow. */
+          overflow: clip;
+          overflow-clip-margin: content-box;
+          white-space: nowrap;
+          text-align: start;
+        }
+        &::picker-icon {
+          display: none;
+        }
+        &::picker(select) {
+          box-sizing: border-box;
+          min-width: anchor-size(width);
+          max-width: min(420px, 100vw - 16px);
+          max-height: min(360px, 45dvh);
+          margin-block: 4px;
+          padding: 5px;
+          overflow-y: auto;
+          overscroll-behavior: contain;
+          border: 1px solid var(--aina-line);
+          border-radius: var(--aina-radius-m);
+          background: var(--aina-paper-raised);
+          color: var(--aina-ink);
+          box-shadow: var(--aina-shadow-pop);
+          font: 400 var(--aina-text-control) / 1.5 var(--aina-font);
+          scrollbar-color: var(--aina-scrollbar) transparent;
+        }
+        & option {
+          display: flex;
+          flex: none;
+          align-items: center;
+          gap: 12px;
+          box-sizing: border-box;
+          min-height: 32px;
+          padding: 4px 8px;
+          border-radius: var(--aina-radius-s);
+          background: transparent;
+          color: var(--aina-ink);
+          white-space: normal;
+          overflow-wrap: anywhere;
+          /* The ground marks where the keys are, as in the menus: the page's focus ring stays off. */
+          outline: none !important;
+          cursor: default;
+        }
+        & option:is(:hover, :focus) {
+          background: var(--aina-hover);
+        }
+        & option:disabled {
+          background: transparent;
+          color: var(--aina-ink-subtle);
+        }
+        /* The tick keeps its room on the others, so no row is wider when it is chosen. */
+        & option::checkmark {
+          content: "";
+          order: 1;
+          flex: none;
+          box-sizing: border-box;
+          width: 6px;
+          height: 11px;
+          margin: -3px 4px 0 auto;
+          border: solid var(--aina-icon-strong);
+          border-width: 0 2px 2px 0;
+          rotate: 45deg;
+        }
+        & optgroup {
+          color: var(--aina-ink-subtle);
+          font-size: var(--aina-text-tiny);
+          font-weight: 600;
+        }
+        & optgroup option {
+          font-size: var(--aina-text-control);
+          font-weight: 400;
+          padding-inline-start: 16px;
+        }
+        @media (forced-colors: active) {
+          & option:is(:hover, :focus) {
+            outline: 2px solid Highlight !important;
+            outline-offset: -2px;
+          }
+          & option::checkmark {
+            border-color: CanvasText;
+          }
+        }
+      }
+    }
+  }
+}
