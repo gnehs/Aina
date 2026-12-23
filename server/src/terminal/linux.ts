@@ -18,10 +18,19 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { parseStat } from '../programs/processes'
+import {
+  apartProblem,
+  createSteps,
+  findTools,
+  lookAround,
+  type Start,
+  system,
+  systemPath,
+  type Tools,
+} from '../programs/linux-steps'
+import { endUser, everyone } from '../programs/linux-users'
 import { startProxy } from '../programs/proxy'
 import { answerAt, takeSpares } from './dev'
-import { apartProblem, createSteps, findTools, lookAround, system, systemPath, type Tools } from './linux-steps'
 import type { Problem } from './protocol'
 import {
   bridgePort,
@@ -31,32 +40,13 @@ import {
   kitPnpm,
   kitTools,
   linkKit,
-  type OwnProcess,
   type Place,
   type Sandbox,
-  type Start,
   signal,
 } from './sandbox'
 import { isProjectUser, probeA, probeB, userFor } from './users'
 
 const uidFile = '.last-uid'
-
-type Held = OwnProcess & { readonly uid: number }
-/** Everything on the machine with its user. Read from `status`: what `ls` shows for /proc a process can hide. */
-function everyone(): Held[] {
-  return readdirSync('/proc').flatMap((pid) => {
-    if (!/^\d+$/.test(pid)) return []
-    try {
-      const status = readFileSync(`/proc/${pid}/status`, 'utf8')
-      const kb = (name: string) => Number(status.match(new RegExp(`^${name}:\\s+(\\d+)`, 'm'))?.[1] ?? 0)
-      const { parent, session } = parseStat(readFileSync(`/proc/${pid}/stat`, 'utf8'))
-      return [{ pid: Number(pid), parent, session, uid: kb('Uid'), memoryKb: kb('RssAnon') + kb('RssShmem') }]
-    } catch {
-      return []
-    }
-  })
-}
-const ofUser = (uid: number) => everyone().filter((p) => p.uid === uid)
 
 const withoutTools = (detail: string): Sandbox => ({
   kind: 'linux',
@@ -90,25 +80,7 @@ export function createLinux(opts: {
   const runNow = ({ argv, cwd, env }: Start) =>
     Bun.spawnSync([...argv], { cwd, env, stdio: ['ignore', 'ignore', 'ignore'] })
 
-  /** Whether nothing of that user is left. */
-  async function endUser(uid: number): Promise<boolean> {
-    // `kill -1` as that user is one step for the kernel, so nothing can start faster than it dies.
-    for (let i = 0; i < 40 && ofUser(uid).length > 0; i++) {
-      runNow(steps.user(uid, [tools.sh, '-c', 'kill -9 -1']))
-      await Bun.sleep(25)
-    }
-    const left = ofUser(uid)
-    if (left.length) {
-      opts.log(`terminal: user ${uid} still runs ${left.map((p) => p.pid).join(', ')}`)
-      return false
-    }
-    if (!existsSync('/dev/shm')) return true
-    for (const name of readdirSync('/dev/shm')) {
-      const file = join('/dev/shm', name)
-      if (lstatSync(file, { throwIfNoEntry: false })?.uid === uid) rmSync(file, { recursive: true, force: true })
-    }
-    return true
-  }
+  const endProjectUser = (uid: number) => endUser(uid, { tools, steps }, (m) => opts.log(`terminal: ${m}`))
 
   function prepare() {
     mkdirSync(opts.workspaces, { recursive: true })
@@ -228,7 +200,7 @@ export function createLinux(opts: {
           }
           if (problem) return no(problem, seen.err || seen.out)
         } finally {
-          await endUser(probeA)
+          await endProjectUser(probeA)
         }
         return null
       } catch (e) {
@@ -239,7 +211,7 @@ export function createLinux(opts: {
     async open(project, exit, given) {
       const uid = userOf(project)
       const home = realpathSync(join(opts.workspaces, project))
-      await endUser(uid)
+      await endProjectUser(uid)
       const run = join(opts.runtime, `${uid}`)
       rmSync(run, { recursive: true, force: true })
       mkdirSync(run, { mode: 0o750 })
@@ -336,7 +308,7 @@ export function createLinux(opts: {
           open.delete(uid)
           for (let i = 0; i < 20 && processes().length > 0; i++) {
             for (const p of processes()) if (p.uid !== uid) signal(p.pid, 'SIGKILL')
-            await endUser(uid)
+            await endProjectUser(uid)
           }
           shut()
           rmSync(run, { recursive: true, force: true })
@@ -349,7 +321,7 @@ export function createLinux(opts: {
       const dir = join(opts.workspaces, project)
       const uid = lstatSync(dir, { throwIfNoEntry: false })?.uid
       // What still runs could put links where this deletes as root.
-      if (uid !== undefined && isProjectUser(uid) && !(await endUser(uid))) return false
+      if (uid !== undefined && isProjectUser(uid) && !(await endProjectUser(uid))) return false
       rmSync(dir, { recursive: true, force: true })
       return true
     },

@@ -1,6 +1,7 @@
 /** Where a project's commands run. One way for Linux (linux.ts), a weaker one for a Mac (macos.ts). */
 import { existsSync, lstatSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Start, Within } from '../programs/linux-steps'
 import type { ProxyOptions } from '../programs/proxy'
 import { npmUrl } from './door'
 import type { Problem } from './protocol'
@@ -11,11 +12,6 @@ export type OwnProcess = {
   readonly session: number
   readonly memoryKb: number
 }
-
-/** Where a program stands and what it is told. */
-export type Within = { readonly cwd: string; readonly env: Readonly<Record<string, string>> }
-/** What this program really starts. On the way in it still is root, so `within` is not the project's yet. */
-export type Start = Within & { readonly argv: readonly string[] }
 
 /** `exited` comes when it was collected. Until then the system gives its number to nobody else, afterwards it may. */
 export type First = { readonly pid: number; readonly exited: Promise<unknown> }

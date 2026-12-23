@@ -47,10 +47,25 @@ export const layers: readonly Layer[] = [
   { name: 'browser', paths: ['browser/'], mayImport: ['core', 'programs'] },
   // The terminal program and aina's end of its socket. It runs what agents write, so it knows projects by id only.
   { name: 'terminal', paths: ['terminal/'], mayImport: ['core', 'programs'] },
+  // The program that runs the server side of apps, and aina's end of its socket (docs/decisions/28). It
+  // runs what agents write, so it knows an app and a person by name only.
+  { name: 'backend', paths: ['backend/'], mayImport: ['core', 'programs'] },
   {
     name: 'actions',
     paths: ['actions/'],
-    mayImport: ['core', 'store', 'gate', 'fts', 'changes', 'snapshots', 'apps', 'browser', 'terminal', 'programs'],
+    mayImport: [
+      'core',
+      'store',
+      'gate',
+      'fts',
+      'changes',
+      'snapshots',
+      'apps',
+      'browser',
+      'terminal',
+      'backend',
+      'programs',
+    ],
   },
   // Runs SQL agents write. It may open a database, but only one in memory (restrictedSymbols).
   { name: 'sql', paths: ['sql/'], mayImport: ['core', 'store', 'isolate'] },
