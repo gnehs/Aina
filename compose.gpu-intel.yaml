@@ -1,4 +1,5 @@
-# Draw the agents' pages with an Intel graphics chip. Not tried on real hardware yet; docs/guide/browser.md has the checks.
+# Draw the agents' pages with an Intel graphics chip. On the one tried, a UHD 730, the GPU process could not
+# enter its sandbox, so Aina uses the CPU there; docs/guide/browser.md has the checks.
 #   COMPOSE_PROFILES=browser RENDER_GID=$(stat -c %g /dev/dri/renderD128) \
 #     docker compose -f compose.yaml -f compose.gpu-intel.yaml up -d --build
 services:
