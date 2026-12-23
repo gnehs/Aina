@@ -21,10 +21,11 @@ const server = Bun.spawn([...test, `--parallel=${atOnce}`, `--timings=${times}`,
   cwd: join(root, 'server'),
   stdio: ['ignore', 'inherit', 'inherit'],
 })
-// One process each: web/'s sheet editor tests do not pass by themselves yet. What these say is held back until
-// the server's is over, or the two would be mixed.
+// Files that share nothing here too (web/'s used to pass only after one another). What these say is held back
+// until the server's is over, or the two would be mixed.
+const beside = Math.min(3, Math.ceil(atOnce / 4))
 const others = ['web', 'ui', 'sdk'].map((name) => {
-  const run = Bun.spawn(test, { cwd: join(root, name), stdio: ['ignore', 'pipe', 'pipe'] })
+  const run = Bun.spawn([...test, `--parallel=${beside}`], { cwd: join(root, name), stdio: ['ignore', 'pipe', 'pipe'] })
   const said = Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()])
   return { name, run, said }
 })
