@@ -23,6 +23,7 @@ export function hostConfig(env: Env, opts: { users: string; socket: string }): H
   return {
     ...opts,
     chromium: findChromium(env.AINA_CHROMIUM || null),
+    h264: env.AINA_H264 || null,
     allowPrivate: list(env.AINA_BROWSER_ALLOW_PRIVATE),
     maxDownloadBytes,
     words: text.browser.page,

@@ -7,7 +7,7 @@
  * over). Every change of that raises the lane's `turn`; an answer from an earlier turn is thrown away,
  * so nothing seen or done while the person was in control ever reaches the agent.
  */
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentLook, DevtoolsAnswer, DevtoolsWant } from '../browser/devtools-types'
@@ -165,15 +165,22 @@ export type LiveMessage =
   | { readonly type: 'devtools'; readonly ask: number; readonly answer: DevtoolsAnswer | null }
   /** The developer tools have something new: time to ask for it. */
   | { readonly type: 'devtools_new'; readonly tab: TabId }
-export type FrameHead = { readonly tab: TabId; readonly width: number; readonly height: number }
+export type FrameHead = {
+  readonly tab: TabId
+  readonly width: number
+  readonly height: number
+  /** The picture is H.264, and `next` needs every one before it since a `key`. Left out: a JPEG. */
+  readonly film?: 'key' | 'next'
+}
 export type LiveSink = {
   tell(message: LiveMessage): void
-  show(head: FrameHead, jpeg: Uint8Array): void
+  show(head: FrameHead, picture: Uint8Array): void
   /** The person may not watch any more. */
   end(why: HangUp): void
 }
 export type LiveCommand =
-  | { readonly type: 'watch'; readonly tab: TabId | null }
+  /** `film`: this screen can show H.264. */
+  | { readonly type: 'watch'; readonly tab: TabId | null; readonly film?: boolean | undefined }
   | { readonly type: 'drawn' }
   | { readonly type: 'input'; readonly input: HumanInput }
   | {
@@ -196,8 +203,12 @@ type Viewer = {
   tab: TabId | null
   /** Tabs whose developer tools are open, also while another one is in front. */
   readonly tools: Set<TabId>
-  /** A picture is on its way to the screen; the newest one after it waits here, older ones are dropped. */
-  drawing: boolean
+  /** What its film is known by in the browser program. */
+  readonly id: string
+  /** Pictures go as H.264. Once one cannot be made they are JPEGs, until the screen asks for a tab again. */
+  film: boolean
+  /** Pictures on their way to the screen. The newest one that finds no room waits here, older ones are dropped. */
+  drawing: number
   next: { head: FrameHead; jpeg: Uint8Array } | null
 }
 
@@ -236,6 +247,9 @@ export function shownUrl(url: string): string {
   if (/[=&]/.test(u.hash) && secretParam.test(u.hash)) u.hash = ''
   return u.href
 }
+
+/** Pictures of a film are small, so the next ones leave before the first is on the screen: a far screen stays smooth. */
+const filmsAhead = 3
 
 const isWaiting = (a: Approval) => a.state === 'waiting' || a.state === 'approved'
 
@@ -501,12 +515,21 @@ export function createBrowser(deps: BrowserDeps) {
 
   function show(v: Viewer, head: FrameHead, jpeg: Uint8Array) {
     const { tab, width, height } = head
-    if (v.drawing) {
+    if (v.drawing >= (v.film ? filmsAhead : 1)) {
       v.next = { head: { tab, width, height }, jpeg }
       return
     }
-    v.drawing = true
-    v.sink.show({ tab, width, height }, jpeg)
+    v.drawing++
+    if (v.film) void showFilm(v, { tab, width, height }, jpeg)
+    else v.sink.show({ tab, width, height }, jpeg)
+  }
+  /** What became part of the film is sent whatever happened since: the next one builds on it. */
+  async function showFilm(v: Viewer, head: FrameHead, jpeg: Uint8Array) {
+    const made = await link?.ask('film', { viewer: v.id }, jpeg).catch(() => null)
+    if (made && made.value.key !== null)
+      return v.sink.show({ ...head, film: made.value.key ? 'key' : 'next' }, made.body)
+    v.film = false
+    v.sink.show(head, jpeg)
   }
 
   // ——— Files ———
@@ -1182,7 +1205,10 @@ export function createBrowser(deps: BrowserDeps) {
     if (actor.kind !== 'human' || !grantee || !allowed(session)) return null
     const desk = deskOf(actor.userId, projectId)
     desk.grantee = grantee
-    const viewer: Viewer = { sink, grantee, tab: null, tools: new Set(), drawing: false, next: null }
+    const viewer: Viewer = {
+      ...{ sink, grantee, tab: null, tools: new Set() },
+      ...{ id: randomUUID(), film: false, drawing: 0, next: null },
+    }
     desk.viewers.add(viewer)
     void check().then(async () => {
       if (!desk.tabs.length) await loadTabs(desk)
@@ -1197,7 +1223,7 @@ export function createBrowser(deps: BrowserDeps) {
       const { tab } = viewer
       viewer.tab = null
       viewer.next = null
-      viewer.drawing = false
+      viewer.drawing = 0
       if (tab !== null && watchers(tab) === 0) void quietly(link?.ask('unwatch', { profile: desk.key, tab }))
     }
     const watch = async (id: TabId | null) => {
@@ -1236,14 +1262,15 @@ export function createBrowser(deps: BrowserDeps) {
           case 'watch':
             // The same tab again is how a page asks for a browser that closed to come back.
             if (c.tab !== tab) leave()
-            viewer.drawing = false
+            viewer.film = c.film ?? false
+            viewer.drawing = 0
             viewer.next = null
             void watch(c.tab)
             return
           case 'drawn': {
             const { next } = viewer
             viewer.next = null
-            viewer.drawing = false
+            viewer.drawing = Math.max(0, viewer.drawing - 1)
             if (next) show(viewer, next.head, next.jpeg)
             return
           }

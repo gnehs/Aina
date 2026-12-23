@@ -6,6 +6,7 @@ import type { FindStep, Found, Under } from '../../../../../server/src/core/brow
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
 import { type LinkState, LiveSocket, sharedViews, useShared } from '../live-socket'
+import { canFilm, Film } from './film'
 
 export type Dialog = Extract<LiveMessage, { type: 'dialog' }>
 export type Point = { readonly id: number; readonly tab: string; readonly x: number; readonly y: number }
@@ -33,6 +34,12 @@ export class LiveView {
   private canvas: HTMLCanvasElement | null = null
   private tab: string | null = null
   private points = 0
+  /** Whether this browser can show H.264, as far as is known. */
+  private films = false
+  private readonly film = new Film(
+    (head, picture) => this.paint(head, picture, picture.displayWidth, picture.displayHeight),
+    () => this.mayFilm(false),
+  )
   /** Questions on their way, by number: what is under the pointer, what is selected. */
   private readonly asked = new Map<number, (answer: Extract<LiveMessage, { ask: number }> | null) => void>()
   private asks = 0
@@ -43,11 +50,17 @@ export class LiveView {
       ask: () => api.call('browser.state', { projectId }),
       link: (link) => {
         this.set(link === 'ended' ? { link, frame: null, dialog: null, chooser: null } : { link })
-        if (link === 'open' && this.tab !== null) this.send({ type: 'watch', tab: this.tab })
+        if (link !== 'open') this.film.close()
+        else if (this.tab !== null) this.askFor(this.tab)
       },
       text: (m) => this.hear(m as LiveMessage),
-      bytes: (head, jpeg) => void this.draw(head as FrameHead, jpeg),
+      bytes: (head, picture) => {
+        const h = head as FrameHead
+        if (h.film) this.film.add(h, picture)
+        else void this.draw(h, picture)
+      },
     })
+    void canFilm.then((can) => can && this.mayFilm(true))
   }
 
   readonly get = () => this.state
@@ -67,7 +80,14 @@ export class LiveView {
       this.onUnder({ cursor: 'default', link: null })
     }
     this.tab = tab
-    this.send({ type: 'watch', tab })
+    this.askFor(tab)
+  }
+  private askFor(tab: string | null) {
+    this.send({ type: 'watch', tab, film: this.films })
+  }
+  private mayFilm(can: boolean) {
+    this.films = can
+    if (this.tab !== null) this.askFor(this.tab)
   }
 
   send(command: LiveCommand) {
@@ -137,6 +157,7 @@ export class LiveView {
 
   close() {
     this.socket.close()
+    this.film.close()
     this.listeners.clear()
   }
 
@@ -178,21 +199,26 @@ export class LiveView {
   private async draw(head: FrameHead, jpeg: Uint8Array<ArrayBuffer>) {
     try {
       const picture = await createImageBitmap(new Blob([jpeg], { type: 'image/jpeg' }))
-      const { canvas } = this
-      if (canvas && head.tab === this.tab) {
-        if (canvas.width !== picture.width || canvas.height !== picture.height) {
-          canvas.width = picture.width
-          canvas.height = picture.height
-        }
-        canvas.getContext('2d', { alpha: false })?.drawImage(picture, 0, 0)
-        const { frame } = this.state
-        if (frame?.tab !== head.tab || frame.width !== head.width || frame.height !== head.height) {
-          this.set({ frame: head })
-        }
-      }
+      this.paint(head, picture, picture.width, picture.height)
       picture.close()
     } catch {
       // A broken picture: the next one replaces it.
+      this.send({ type: 'drawn' })
+    }
+  }
+
+  private paint(head: FrameHead, picture: CanvasImageSource, width: number, height: number) {
+    const { canvas } = this
+    if (canvas && head.tab === this.tab) {
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width
+        canvas.height = height
+      }
+      canvas.getContext('2d', { alpha: false })?.drawImage(picture, 0, 0)
+      const { frame } = this.state
+      if (frame?.tab !== head.tab || frame.width !== head.width || frame.height !== head.height) {
+        this.set({ frame: head })
+      }
     }
     // Only now may the next one come, so a slow screen skips pictures instead of falling behind.
     this.send({ type: 'drawn' })

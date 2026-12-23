@@ -15,6 +15,7 @@ import { createReach } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
 import { type Chrome, createChrome } from './chrome'
 import type { Live } from './config'
+import { createFilms } from './film'
 import { createGraphics } from './graphics'
 import { type BrowserEvent, BrowserFailure, type EventName, type Events, type Requests } from './protocol'
 
@@ -23,6 +24,8 @@ export type HostConfig = {
   /** Holds one folder per person: `<user>/browser/<project>`. */
   readonly users: string
   readonly chromium: string | null
+  /** The program that makes H.264 of pictures, where there is one. */
+  readonly h264: string | null
   readonly allowPrivate: readonly string[]
   readonly maxDownloadBytes: number
   /** What the program's own environment says of the settings. */
@@ -39,6 +42,7 @@ const inUseMs = 60_000
 export async function startHost(config: HostConfig, log: (message: string) => void = console.error) {
   let live = config.read(nothingTold)
   let graphics = createGraphics(live.graphics, log)
+  const films = config.h264 ? createFilms(config.h264, log) : null
   const chromes = new Map<string, Chrome>()
   const incoming = join(config.users, '.incoming')
   rmSync(incoming, { recursive: true, force: true })
@@ -217,6 +221,10 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       await chromeOf(i.profile).unwatch(i.tab)
       return {}
     },
+    film: async (i, jpeg) => {
+      const made = graphics.films ? await films?.picture(i.viewer, jpeg) : null
+      return made ? { value: { key: made.key }, body: made.body } : { key: null }
+    },
     input: async (i) => {
       await chromeOf(i.profile).input(i.tab, i.input)
       return {}
@@ -282,6 +290,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     socket: config.socket,
     handlers,
     async onGone() {
+      films?.stop()
       await closeAll()
       chromes.clear()
     },
@@ -289,6 +298,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   })
 
   const tick = setInterval(() => {
+    films?.sweep()
     const running = [...chromes.values()].filter((c) => c.running)
     if (!running.length) return
     for (const c of running) {
@@ -312,10 +322,12 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       clearInterval(tick)
       clearInterval(minutely)
       server.close()
+      films?.stop()
       await closeAll()
     },
     /** For the last moment of the process, when nothing can be waited for. */
     kill() {
+      films?.stop()
       for (const c of chromes.values()) c.kill()
     },
   }

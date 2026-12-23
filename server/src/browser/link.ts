@@ -19,7 +19,7 @@ export type LinkOptions = {
 
 const passed = [
   ...['PATH', 'HOME', 'TMPDIR', 'XDG_RUNTIME_DIR', 'FONTCONFIG_PATH', 'LIBVA_DRIVER_NAME'],
-  ...['AINA_CHROMIUM', 'AINA_BROWSER_ALLOW_PRIVATE', 'AINA_PORT'],
+  ...['AINA_CHROMIUM', 'AINA_H264', 'AINA_BROWSER_ALLOW_PRIVATE', 'AINA_PORT'],
 ]
 
 export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: Buffer) => void) {

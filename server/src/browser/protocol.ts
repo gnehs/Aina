@@ -258,6 +258,11 @@ export type Requests = {
   touch: { in: { profile: ProfileKey }; out: object }
   watch: { in: { profile: ProfileKey; tab: TabId }; out: object }
   unwatch: { in: { profile: ProfileKey; tab: TabId }; out: object }
+  /**
+   * A picture for one watching person, a JPEG, made into the next one of their film (film.ts). `key` null:
+   * there is no film, and the JPEG is what to show.
+   */
+  film: { in: { viewer: string }; out: { key: boolean | null } }
   input: { in: { profile: ProfileKey; tab: TabId; input: HumanInput }; out: object }
   /**
    * The right button going down, and what a menu for that place offers. null: the page showed a menu of
