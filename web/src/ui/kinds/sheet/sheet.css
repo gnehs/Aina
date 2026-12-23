@@ -25,6 +25,26 @@
   }
 }
 
+/* Univer puts the formula bar and the tabs in after the grid is drawn, which would move it. This is their room. */
+.sheet-host [data-u-comp="workbench-layout"] {
+  & header:empty {
+    block-size: 28px;
+  }
+
+  & footer:empty {
+    block-size: 36px;
+  }
+}
+
+.sheet-host [data-u-comp="app-layout"] header:empty {
+  block-size: 40px;
+}
+
+/* On a phone Univer draws its full ribbon until it knows it holds a sheet, then a bar of this height. */
+.sheet-host [data-u-comp="headerbar"]:has(> [data-u-comp="mobile-ribbon"]) {
+  block-size: 48px;
+}
+
 .sheet-overlay {
   position: absolute;
   inset: 0;
