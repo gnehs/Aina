@@ -95,7 +95,11 @@ export function createAppPreviews(deps: AppPreviewDeps) {
       const now = await openable(job).catch(() => null)
       const answer =
         now && same(now.as, as)
-          ? await deps.tryOut({ ticket, session: now.session, place: found.place, mayWrite: false }, request, body)
+          ? await deps.tryOut(
+              { ticket, session: () => deps.resume(job.grantee), place: found.place, mayWrite: () => false },
+              request,
+              body,
+            )
           : null
       const content = answer && (await bytesOf(answer.response, policy.maxAnswerBytes))
       const head = content ? { status: answer.response.status, headers: [...answer.response.headers] } : null

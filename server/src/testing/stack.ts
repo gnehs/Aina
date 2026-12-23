@@ -104,9 +104,9 @@ export async function startStack(o: {
         const at = (await must('port', full(name), String(port))).split(':').at(-1)
         return { host, port: Number(at), log: follow(name) }
       },
-      /** `rights`: also what no program there has, to look at others' processes. */
+      /** `rights`: also what no program there has, to look at others' processes and files. */
       exec: (part: Part, argv: readonly string[], more: { rights?: boolean } = {}) =>
-        docker(['exec', ...(more.rights ? ['--privileged'] : []), full(part), ...argv]),
+        docker(['exec', ...(more.rights ? ['--privileged', '-u', '0'] : []), full(part), ...argv]),
       halt: (part: Part) => must('stop', full(part)),
       stop,
     }

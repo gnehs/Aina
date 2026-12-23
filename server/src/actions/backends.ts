@@ -18,10 +18,11 @@ import {
   type UnitKey,
 } from '../backend/contract'
 import { principalOf, type Session } from '../core/actor'
-import type { AppPlace } from '../core/app-places'
+import { type AppPlace, pathOf } from '../core/app-places'
 import type { ServerCaller } from '../core/apps'
 import { notFound } from '../core/errors'
 import type { ProjectId } from '../core/ids'
+import { untilCut } from '../core/streams'
 import { text } from '../core/text'
 import type { AppConnections } from './app-connections'
 import type { ActionDef } from './define'
@@ -36,6 +37,12 @@ export type { BackendAnswer, HeaderList }
 type ServedApps = Pick<Apps['web'], 'at' | 'during' | 'me'>
 type ServedApp = NonNullable<ReturnType<ServedApps['at']>>
 
+/**
+ * Why a request is broken off: they may not open the app any more, a person took over the agent's tab, or its
+ * process ends for a reason that is not theirs.
+ */
+type Cut = 'not_found' | 'held' | 'busy'
+
 export type Served =
   | { readonly ok: true; readonly answer: BackendAnswer }
   | {
@@ -44,13 +51,15 @@ export type Served =
       readonly why: RunFailureCode | 'not_found' | 'updated' | 'held'
       /** What the program said, with places in its source. Only for those who may develop the app. */
       readonly detail: string
+      /** Only those places, which is all that may be written down: what it said can hold anybody's data. */
+      readonly places: readonly string[]
     }
 
 export type BackendAsk = {
   readonly caller: ServerCaller
   readonly place: AppPlace
   /** The tab of an agent's browser the request came from. */
-  readonly trial: { readonly mayWrite: boolean } | null
+  readonly trial: { readonly mayWrite: () => boolean } | null
   readonly request: BackendRequest
 }
 
@@ -58,15 +67,29 @@ export type BackendAsk = {
 const mostOutgoing = 100
 /** How long an old version may take to finish what it has in hand (decision 28). */
 const drainMs = 30_000
-/** Longer than any run lasts: a request of 5 minutes and what comes after it. */
+/** How long whoever caused an end waits for it. */
+const waitMs = 5_000
+/** Longer than `waitUntil` has once an answer is out. */
 const forgetMs = 6 * 60_000
 
-type Running = {
+/** The requests of one login, or one tab of an agent's, at one address: those that read, or the others. */
+type Visit = {
+  /** Whether they are still wanted, and if so whether by the version that is there now. */
+  readonly standing: () => 'keep' | 'drain' | Cut
+  /** Aborted with a `Cut`. Nothing they ask of aina is answered afterwards. */
+  readonly cut: AbortController
+  /** Answers that are not all out. */
+  open: number
+  /** When one of them last did anything. */
+  at: number
+}
+/** One process, which all logins of a person share. It is there at least as long as they are. */
+type Process = {
   readonly key: UnitKey
   readonly projectId: ProjectId
-  /** Whether what it runs is still wanted, asked as the one who ran it last. */
-  readonly standing: () => 'keep' | 'drain' | 'stop'
-  readonly at: number
+  readonly visits: Map<string, Visit>
+  /** What the runner was told last: to give it nothing new and let it finish, or to end it now. */
+  told: 'drain' | 'end' | null
 }
 
 export function createBackends(deps: {
@@ -79,42 +102,74 @@ export function createBackends(deps: {
   sweepMs: number
 }) {
   const { runner, apps } = deps
-  const running = new Map<string, Running>()
+  const processes = new Map<string, Process>()
+  /** Projects nothing may start in now, by how many ask for that. */
+  const closed = new Map<ProjectId, number>()
 
   const keyOf = (k: UnitKey) => `${k.app} ${k.code} ${k.who} ${k.mode}`
-  function end(which: (entry: Running) => 'drain' | 'stop' | null): void {
-    for (const [id, entry] of running) {
-      const verdict = which(entry)
-      if (!verdict) continue
-      running.delete(id)
-      runner
-        .end((unit) => keyOf(unit) === id, verdict === 'drain' ? drainMs : 0)
-        .catch((e) => console.error('backend: could not end a process', e))
+  const failedToEnd = (e: unknown) => console.error('backend: could not end a process', e)
+
+  /** Their requests are over for aina at once, whatever the program still does with them. */
+  function cutOff(p: Process, why: (visit: Visit) => Cut | null): void {
+    for (const [id, visit] of p.visits) {
+      const cut = why(visit)
+      if (!cut) continue
+      p.visits.delete(id)
+      visit.cut.abort(cut)
     }
+  }
+
+  /** Resolves when nothing of them runs any more. Rejects when that is not certain: the next sweep tries again. */
+  async function stopped(which: readonly Process[]): Promise<void> {
+    if (!which.length) return
+    const ids = new Set(which.map((p) => keyOf(p.key)))
+    for (const p of which) p.told = 'end'
+    try {
+      await runner.end((unit) => ids.has(keyOf(unit)), 0)
+    } finally {
+      for (const p of which) p.told = null
+    }
+    for (const p of which) if (!p.visits.size && processes.get(keyOf(p.key)) === p) processes.delete(keyOf(p.key))
   }
 
   /**
-   * Ends the processes nobody should have any more: the app is taken down, replaced, in the trash, in an
-   * archived or deleted project, or closed to the one it runs for. What it asks for is refused in any case.
+   * Breaks off the requests of whoever may not go on, and ends the processes nobody is left in or whose
+   * version was replaced: the app is taken down, in the trash, in an archived or deleted project, or closed to
+   * them, or their login ended. Resolves when what had to end at once has ended, or takes too long to: nobody's
+   * work waits for that, since what it asks for is refused already.
    */
-  function settle(projectId?: ProjectId): void {
-    end((entry) => {
-      if (projectId && entry.projectId !== projectId) return null
-      if (Date.now() - entry.at > forgetMs) {
-        running.delete(keyOf(entry.key))
-        return null
-      }
-      const standing = entry.standing()
-      return standing === 'keep' ? null : standing
-    })
-  }
-  const timer = setInterval(() => {
+  async function settle(): Promise<void> {
     try {
-      settle()
+      const left: Process[] = []
+      const old = Date.now() - forgetMs
+      for (const p of processes.values()) {
+        for (const [id, visit] of p.visits) if (!visit.open && visit.at < old) p.visits.delete(id)
+        let current = false
+        cutOff(p, (visit) => {
+          const standing = visit.standing()
+          if (standing === 'keep') current = true
+          return standing === 'keep' || standing === 'drain' ? null : standing
+        })
+        if (p.told === 'end') continue
+        if (!p.visits.size) left.push(p)
+        else if (current) p.told = null
+        else if (p.told === null) {
+          p.told = 'drain'
+          runner.end((unit) => keyOf(unit) === keyOf(p.key), drainMs).catch(failedToEnd)
+        }
+      }
+      if (left.length) await Promise.race([stopped(left).catch(failedToEnd), Bun.sleep(waitMs)])
     } catch (e) {
-      console.error('backend: could not look after what runs', e)
+      console.error('backend: could not end what should not run any more', e)
     }
-  }, deps.sweepMs)
+  }
+  /** Everything of a project ends at once: when it is rewound or deleted. Rejects when it is not certain to have. */
+  async function stopProject(projectId: ProjectId): Promise<void> {
+    const theirs = [...processes.values()].filter((p) => p.projectId === projectId)
+    for (const p of theirs) cutOff(p, () => 'busy')
+    await stopped(theirs)
+  }
+  const timer = setInterval(() => void settle(), deps.sweepMs)
   timer.unref()
 
   const failed = (code: string, message: string): EnvAnswer => ({ kind: 'failed', code, message })
@@ -123,14 +178,13 @@ export function createBackends(deps: {
     session: Session,
     app: ServedApp,
     call: Extract<EnvCall, { kind: 'action' }>,
-    run: { reading: boolean; held: boolean; preview: boolean },
+    run: { reading: boolean; preview: boolean },
   ): Promise<EnvAnswer> {
     if (call.name === 'me') return { kind: 'value', value: { value: apps.me(session, app, run.preview) } }
     const def = deps.action(call.name)
     if (!def?.app) return failed('not_found', text.apps.http.notFound)
     const writes = mutates(def)
     if (writes && run.reading) return failed('not_allowed', t.readOnly)
-    if (writes && run.held) return failed('not_allowed', text.apps.rules.held)
     const fields =
       typeof call.input === 'object' && call.input !== null && !Array.isArray(call.input) ? call.input : null
     const input = fields && {
@@ -149,13 +203,17 @@ export function createBackends(deps: {
   }
 
   async function serve({ caller, place, trial, request }: BackendAsk): Promise<Served> {
-    const no = (why: Exclude<Served, { ok: true }>['why'], detail = ''): Served => ({ ok: false, why, detail })
+    const no = (why: Exclude<Served, { ok: true }>['why'], detail = '', places: string[] = []): Served => ({
+      ok: false,
+      ...{ why, detail, places },
+    })
     const first = caller.enter((session) => apps.at(session, place))
     if (!first) return no('not_found')
     const { app, session } = first
     const { program } = app
     if (app.build.id !== caller.build) return no(program ? 'updated' : 'not_found')
     if (!program) return no('not_found')
+    if (closed.has(app.projectId)) return no('busy')
 
     const { actor } = session
     const agent = actor.kind === 'agent'
@@ -163,26 +221,46 @@ export function createBackends(deps: {
     const who = agent ? `agent:${actor.agentId}` : principalOf(actor)
     const key: UnitKey = { app: app.nodeId, code: program.code, who, mode }
     const reading = request.method === 'GET' || request.method === 'HEAD'
-    const held = trial !== null && !trial.mayWrite && mode === 'live'
-    // Its program could send something out without writing anything here.
-    if (held && !reading) return no('held')
+    // Not only writes here: its program could send something out. Asked again for every call it makes.
+    const held = () => !reading && mode === 'live' && trial !== null && !trial.mayWrite()
+    if (held()) return no('held')
 
     const id = keyOf(key)
+    const process = processes.get(id) ?? { key, projectId: app.projectId, visits: new Map(), told: null }
+    processes.set(id, process)
+    const visitId = `${caller.from} ${pathOf(place)} ${reading}`
     const standing = () => {
       const now = caller.enter((s) => apps.at(s, place))
-      if (!now) return 'stop'
+      if (!now) return 'not_found'
+      if (held()) return 'held'
       return now.app.program?.code === key.code ? 'keep' : 'drain'
     }
-    const mark = () => running.set(id, { key, projectId: app.projectId, standing, at: Date.now() })
-    mark()
+    const visit = process.visits.get(visitId) ?? { standing, cut: new AbortController(), open: 0, at: 0 }
+    process.visits.set(visitId, visit)
+    const cut = visit.cut.signal
+    visit.open++
+    visit.at = Date.now()
+    let open = true
+    const over = () => {
+      if (!open) return
+      open = false
+      visit.open--
+      visit.at = Date.now()
+    }
+    /** For what waits in the middle of a call, such as a write that is worked out first. */
+    const stands = () => !cut.aborted && caller.stands() && !held()
 
     let outgoing = 0
     const env: Env = async (call, signal) => {
       // Asked again for every call: what was taken back meanwhile is gone.
-      const now = caller.enter((s) => apps.during(s, place, caller.build))
-      if (!now) return failed('not_found', notFound.message)
-      mark()
-      if (call.kind === 'action') return act(now.session, now.app, call, { reading, held, preview: mode !== 'live' })
+      const now = caller.enter((s) => {
+        const app = apps.during(s, place, caller.build)
+        return app && { ...app, scope: { ...app.scope, stands } }
+      })
+      if (!now || cut.aborted) return failed('not_found', notFound.message)
+      if (held()) return failed('not_allowed', text.apps.rules.held)
+      visit.at = Date.now()
+      if (call.kind === 'action') return act(now.session, now.app, call, { reading, preview: mode !== 'live' })
       outgoing++
       if (outgoing > mostOutgoing) return failed('not_allowed', t.tooManyOut(mostOutgoing))
       const method = call.method.toUpperCase()
@@ -200,16 +278,25 @@ export function createBackends(deps: {
           mode: agent ? 'preview' : mode,
         },
         call,
-        signal,
+        AbortSignal.any([signal, cut]),
       )
     }
 
     const unit: Unit = { ...key, source: () => program.source() }
     try {
-      return { ok: true, answer: await runner.fetch(unit, request, env) }
+      const signal = AbortSignal.any([request.signal, cut])
+      const answer = await runner.fetch(unit, { ...request, signal }, env)
+      // At once when it was cut in the meantime.
+      if (!cut.aborted) return { ok: true, answer: { ...answer, body: untilCut(answer.body, cut, over) } }
+      answer.body.cancel().catch(() => undefined)
+      return no(cut.reason)
     } catch (e) {
+      over()
+      if (cut.aborted) return no(cut.reason)
       if (!(e instanceof RunFailure)) throw e
-      return no(e.code, program.places(e.detail))
+      // Numbers alone, each looked up in the program's own map: nothing else of what it said comes along.
+      const at = e.detail.match(/\bserver\.js:\d{1,9}:\d{1,9}\b/g) ?? []
+      return no(e.code, program.places(e.detail), [...new Set(at)].slice(0, 5).map(program.places))
     }
   }
 
@@ -225,13 +312,26 @@ export function createBackends(deps: {
       }
     },
     settle,
-    /** Everything of a project ends at once: before it is rewound or archived, and when it is deleted. */
-    stopProject(projectId: ProjectId): void {
-      end((entry) => (entry.projectId === projectId ? 'stop' : null))
+    stopProject,
+    /**
+     * Does `work` while nothing of the project runs, and nothing starts. What a process has in memory is from
+     * before: when it is not certain that every one has ended, this rejects and `work` is not done.
+     */
+    async whileStopped<T>(projectId: ProjectId, work: () => T): Promise<T> {
+      closed.set(projectId, (closed.get(projectId) ?? 0) + 1)
+      try {
+        await stopProject(projectId)
+        return work()
+      } finally {
+        const others = (closed.get(projectId) ?? 1) - 1
+        if (others) closed.set(projectId, others)
+        else closed.delete(projectId)
+      }
     },
     async stop(): Promise<void> {
       clearInterval(timer)
-      running.clear()
+      for (const p of processes.values()) cutOff(p, () => 'busy')
+      processes.clear()
       await runner.stop()
     },
     close(): void {

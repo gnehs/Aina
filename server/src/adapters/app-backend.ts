@@ -89,15 +89,19 @@ function passed(answer: BackendAnswer, request: Request, base: string, path: str
   if (!Number.isInteger(status) || status < 200 || status > 599) return refuse('bad_response', t.badAnswer)
   const headers = new Headers()
   let location: string | null = null
+  let packed = false
   try {
     for (const [name, value] of answer.headers) {
       const n = name.toLowerCase()
       if (n === 'location') location = value
+      // This header does not go out, and without it the page would read the packed bytes as they are.
+      else if (n === 'content-encoding' && !/^\s*(identity)?\s*$/i.test(value)) packed = true
       else if (answered.has(n)) headers.append(n, value)
     }
   } catch {
     return refuse('bad_response', t.badAnswer)
   }
+  if (packed) return refuse('bad_response', t.packedAnswer)
   const redirect = status >= 300 && status < 400 && status !== 304
   const to = location === null ? null : withinApp(location, base, path)
   if (redirect && !to) return refuse('bad_redirect', t.badRedirect)
@@ -108,7 +112,7 @@ function passed(answer: BackendAnswer, request: Request, base: string, path: str
   headers.set('access-control-expose-headers', exposed)
   if (shownAsPage.has(request.headers.get('sec-fetch-dest') ?? '')) {
     const said = headers.get('content-disposition') ?? ''
-    headers.set('content-disposition', /^\s*attachment\b/i.test(said) ? said : 'attachment')
+    headers.set('content-disposition', /^\s*attachment\s*(;|$)/i.test(said) ? said : 'attachment')
   }
   const bodiless = request.method === 'HEAD' || status === 204 || status === 205 || status === 304
   if (bodiless) drop(answer.body)
@@ -137,7 +141,7 @@ export function createBackendRoute(deps: { backends: Backends; pages: AppPages }
         const status = no.why === 'crashed' ? 502 : 500
         if (place.at.kind !== 'live') return platformFailure(no.why, t.broken(no.detail || no.why), status)
         const id = crypto.randomUUID().slice(0, 8)
-        console.error(`apps: the server of ${place.label} ${no.why} (${id})`, no.detail)
+        console.error(`apps: the server of ${place.label} ${no.why} (${id})`, no.places.join(', '))
         return platformFailure(no.why, t.broke(id), status)
       }
     }
@@ -152,7 +156,7 @@ export function createBackendRoute(deps: { backends: Backends; pages: AppPages }
     url: URL
     place: AppPlace
     path: string
-    trial: (Tab & { readonly mayWrite: boolean }) | null
+    trial: (Tab & { readonly mayWrite: () => boolean }) | null
   }): Promise<Response> {
     const { request, url, place, trial } = ask
     // Visitors of a link have no server side, and are answered like at an app that has none.

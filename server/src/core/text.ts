@@ -1329,6 +1329,7 @@ export const text = {
       updated: 'APP 有新版本了，請重新整理',
       tooLarge: '送給後端的內容超過 4 MB',
       badAnswer: '後端回了一個不能用的回應',
+      packedAnswer: '後端的回應不能自己壓縮（content-encoding）。直接回原本的內容',
       badRedirect: '後端只能轉址到自己這個 APP 裡面',
       readOnly: 'GET 和 HEAD 的請求只能讀，要寫入或送出就用 POST、PUT、PATCH 或 DELETE',
       agentReads: 'AI 夥伴和預覽版只能向外部網站送 GET 和 HEAD',
