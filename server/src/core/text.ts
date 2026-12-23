@@ -73,8 +73,10 @@ export const text = {
     ownerCannotLeave: '擁有者不能離開專案。請先把擁有權移交給其他成員',
     projectSettingsOwnerOnly: '只有擁有者能改專案的名稱和圖示。AI 夥伴只能改它自己建立、還是草稿的專案',
     connectionLookupsThrottled: (seconds: number) => `代碼試了太多次，請 ${seconds} 秒後再試`,
+    draftNext: (limit: number) =>
+      `草稿只有主人和他的 AI 夥伴看得到，不用啟用就能照常做（get_project、create_node），只是 APP 還不能開放給有連結的人。把 url 原樣交給主人，打開按「啟用」（他改內容或加成員也會啟用）。你不能啟用、加成員或讓 APP 上線；草稿最多 ${limit} 個。`,
     draftLimit: (limit: number) =>
-      `這個 AI 夥伴已經有 ${limit} 個草稿專案，到上限了。請主人先留下或封存其中一些，或改用現有的專案`,
+      `這個 AI 夥伴已經有 ${limit} 個草稿專案，到上限了。請主人先啟用或封存其中一些，或改用現有的專案`,
     similarProjects: (list: string) =>
       `你看得到的專案裡已經有相似的：${list}。請優先使用現有的專案；確定要另外建立，再呼叫一次並帶 ignoreSimilar: true`,
     deleteArchivedOnly: '要先封存專案才能刪除',
@@ -115,7 +117,7 @@ export const text = {
     projectVersions: '專案列表和樹的版本，畫面用它得知別人改了什麼',
     getProject: '取得一個專案的資訊和整棵樹。回傳的 basis 是之後寫入要帶的版本。',
     retireProject: '封存一個專案：停止運作，內容變成唯讀，仍然可以搜尋和檢視。封存前自動建立還原點。',
-    activateProject: '把草稿留下成正式專案，或取消封存。',
+    activateProject: '啟用草稿專案，或取消封存。',
     deleteProject: '網頁用：擁有者永久刪除一個已封存的專案，連同還原點。name 要和專案名稱相同。救不回來。',
     createNode:
       '在專案的樹裡建立一個節點。kind：每一筆欄位都相同的資料用 database（看起來像表格的先考慮它），要公式或自己排版面用 sheet，給人讀的文字用 doc，要自己的畫面用 app；browser 和 terminal 是瀏覽器和終端機。',
@@ -1250,13 +1252,14 @@ export const text = {
   apps: {
     actions: {
       get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點',
-      requestPublish: '請人把一個建置成功的版本上線。只有人能按上線，這個工具只是在 APP 節點上留下你的說明',
+      requestPublish: '請人把一個建置成功的版本上線。只有人能按上線，回傳要交給使用者的連結',
       ignoreRequest: '忽略請人上線的請求。版本還在，之後仍然可以上線',
       publish: '把一個版本上線、換回舊版，或下線',
       versions: '讀取節點最後改變的版本，用來發現資料有變',
       setAccess: '改一個 APP 開放給誰：只有擁有者和能開發的人、專案成員，或有連結的人。立刻生效',
       renewLink: '更換給訪客的連結。舊的立刻失效',
     },
+    handOver: '把 url 原樣交給使用者，打開可以預覽再按「上線」。只有專案擁有者能按，你不能自己上線，也不用等。',
     access: {
       projectNotActive: '專案要在使用中才能開放連結',
       otherVersion: '上線的版本剛剛換了，請重新打開這一頁，看過它會露出的資料再開放',

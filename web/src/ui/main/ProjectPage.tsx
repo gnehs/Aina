@@ -6,7 +6,7 @@ import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { can, childrenOf, isNodeKind, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
 import { useBrowserActivity } from '../../state/browsers'
-import { hrefOf, navigate, type Route } from '../../state/router'
+import { hrefOf, navigate, type Route, useRoute } from '../../state/router'
 import { terminalActivity } from '../../state/terminals'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -117,6 +117,17 @@ export function ProjectPage({
 function Standing({ project }: { project: Project }) {
   const retired = project.lifecycle === 'retired'
   const only = !can(project, 'use')
+  const route = useRoute()
+  // Came to turn the draft on, and it is on already.
+  const already = route.name === 'project' && route.draft && project.lifecycle === 'active'
+  if (already) {
+    return (
+      <div className="home-standing" role="status">
+        <AinaIcon name="check" />
+        <p>{text.main.alreadyActive}</p>
+      </div>
+    )
+  }
   if (!retired && !only) return null
   return (
     <div className="home-standing">

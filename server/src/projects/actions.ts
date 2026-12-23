@@ -14,7 +14,10 @@ export const createProject = defineAction({
   /** Agents get a list of similar projects they can already see instead of a new draft, unless ignoreSimilar. */
   input: z.object({ name: TitleSchema, ignoreSimilar: z.boolean().optional() }),
   example: { name: '旅行安排' },
-  run: (ctx, input) => ctx.services.projects.create(ctx.session, ctx.meta, input),
+  run: (ctx, input) => {
+    const made = ctx.services.projects.create(ctx.session, ctx.meta, input)
+    return ctx.services.projects.created(made, ctx.from?.site ?? null)
+  },
 })
 
 /** Another copy of a sample project, from 「新增專案」. */

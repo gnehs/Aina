@@ -27,6 +27,7 @@ import {
   type UserId,
 } from '../core/ids'
 import { canTransition, isNameOf, type ProjectLifecycle } from '../core/lifecycle'
+import { draftLink } from '../core/links'
 import type { SampleKind } from '../core/starters'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
@@ -283,6 +284,12 @@ export function createServices(deps: ServiceDeps) {
   }
 
   const projects = {
+    /** A new project as its creator is answered. An agent also gets what to hand its person, and what to do next. */
+    created(facts: ProjectFacts, site: string | null) {
+      if (!facts.createdByAgent) return facts
+      return { ...facts, url: draftLink(site ?? deps.siteUrl(), facts.id), next: text.rules.draftNext(draftLimit) }
+    },
+
     /** Humans create active projects; agents with the permission create drafts owned by their person. */
     create(
       session: Session,

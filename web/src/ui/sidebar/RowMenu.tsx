@@ -27,7 +27,7 @@ import {
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
 import { useOfferedKinds } from '../../state/offered'
-import { automationRoute, filesRoute, navigate } from '../../state/router'
+import { automationRoute, filesRoute, linkAnswered, navigate } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
@@ -100,13 +100,15 @@ const canActivate = (p: Project) => p.lifecycle !== 'active' && can(p, 'owner')
 
 export async function changeLifecycle(project: Project, to: 'retired' | 'active') {
   if (!(await workspace.setLifecycle(project, to))) return
+  linkAnswered()
   if (to === 'retired') {
     notify(text.projectMenu.retired(project.name), {
       type: 'success',
       action: { label: text.projectMenu.activate, onAction: () => void changeLifecycle(project, 'active') },
     })
   } else {
-    notify(text.projectMenu.activated(project.name), { type: 'success' })
+    const said = project.lifecycle === 'draft' ? text.projectMenu.draftKept : text.projectMenu.activated
+    notify(said(project.name), { type: 'success' })
   }
 }
 

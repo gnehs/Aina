@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { requestIn, standingOf } from './standing'
+import { linkedRequest, requestIn, standingOf } from './standing'
 
 const none = {
   live: null,
@@ -41,4 +41,28 @@ test('only the newest request waits, and a version put live since then answers i
   expect(waiting(asked(3), { ...quiet(2), published: true }, asked(1))).toBe(3)
   expect(waiting({ ...asked(3), published: true }, asked(2))).toBeUndefined()
   expect(waiting(quiet(4), { ...quiet(3), published: true }, asked(2))).toBeUndefined()
+})
+
+test('a handed-out address says what became of the request it names', () => {
+  const asked = { at: '', note: '', by: '' }
+  const v = (number: number, more: 'asked' | 'published' | null = null) => ({
+    number,
+    requested: more === 'asked' ? asked : null,
+    published: more === 'published',
+  })
+  const owner = { archived: false, owner: true }
+  const of = (versions: ReturnType<typeof v>[], live: number | null = null) => ({
+    live: live === null ? null : { number: live },
+    versions,
+  })
+  expect(linkedRequest(of([v(2), v(1, 'asked')]), 1, owner)).toBeNull()
+  expect(linkedRequest(of([v(2, 'asked'), v(1, 'asked')]), 1, owner)).toEqual({ state: 'replaced', by: 2 })
+  expect(linkedRequest(of([v(1, 'published')], 1), 1, owner)).toEqual({ state: 'live' })
+  expect(linkedRequest(of([v(2, 'published'), v(1)], 2), 1, owner)).toEqual({ state: 'passed', by: 2 })
+  expect(linkedRequest(of([v(1, 'published')]), 1, owner)).toEqual({ state: 'wasLive' })
+  expect(linkedRequest(of([v(1)]), 1, owner)).toEqual({ state: 'gone' })
+  expect(linkedRequest(of([v(3, 'asked')]), 999, owner)).toEqual({ state: 'unknown', by: 3 })
+  expect(linkedRequest(of([v(1)], 1), 999, owner)).toEqual({ state: 'unknown', by: null })
+  expect(linkedRequest(of([]), 1, { archived: false, owner: false })).toEqual({ state: 'notOwner' })
+  expect(linkedRequest(of([v(1, 'asked')]), 1, { archived: true, owner: false })).toEqual({ state: 'archived' })
 })

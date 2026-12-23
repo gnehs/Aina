@@ -160,9 +160,10 @@ export const text = {
   projectMenu: {
     retire: '封存專案',
     activate: '取消封存',
-    keepDraft: '留下這份草稿',
+    keepDraft: '啟用',
     retired: (name: string) => `已封存「${name}」，內容變成唯讀`,
     activated: (name: string) => `「${name}」恢復使用中`,
+    draftKept: (name: string) => `已啟用「${name}」`,
   },
 
   icons: {
@@ -261,7 +262,8 @@ export const text = {
     notFoundBody: '它可能已經被刪除，或你沒有權限看。',
     backTo: (project: string) => `回到「${project}」`,
     backHome: '回到首頁',
-    draftNotice: '這是草稿。留下它，它就會變成正式專案。',
+    draftNotice: '這是草稿。啟用後就是正式專案。',
+    alreadyActive: '這個專案已經啟用了，不用再按。',
     retiredNotice: '這個專案已封存，內容是唯讀的。',
   },
 
@@ -1625,6 +1627,18 @@ export const text = {
     promptCopy: '複製這句話',
     promptCopied: '已複製，貼給 AI 夥伴，再接著說你要什麼',
     promptBody: '寫好後它會請你上線，在這裡就看得到。',
+    /** What became of the request an agent's address names, when there is nothing left to press. */
+    linked: {
+      archived: '這個專案已封存，要先取消封存才能上線。',
+      live: (n: number) => `第 ${n} 版已經上線了。`,
+      notOwner: '只有專案擁有者能讓 APP 上線。',
+      replaced: (n: number, by: number) => `這個連結要你上線第 ${n} 版，後來改成第 ${by} 版。`,
+      passed: (n: number, by: number) => `第 ${n} 版不用上線了，現在上線的是更新的第 ${by} 版。`,
+      wasLive: (n: number) => `第 ${n} 版上線過，現在不是上線版。`,
+      gone: (n: number) => `第 ${n} 版的上線請求已經取消了。`,
+      unknown: (n: number, waiting: number | null) =>
+        `沒有第 ${n} 版的上線請求。${waiting === null ? '' : `現在等你上線的是第 ${waiting} 版。`}`,
+    },
     previewing: (n: number) => `正在預覽第 ${n} 版，只能看、不能寫入`,
     backToLive: '回到上線版',
     endPreview: '結束預覽',

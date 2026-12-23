@@ -1,7 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { type ActionDef, mutates } from '../actions/define'
+import { type ActionDef, mutates, type RequestFrom } from '../actions/define'
 import { type Invoke, wireSchema } from '../actions/invoke'
 import type { Session } from '../core/actor'
 import { notFound, type Outcome } from '../core/errors'
@@ -37,7 +37,12 @@ function annotationsOf(def: ActionDef, tool: string) {
   }
 }
 
-export function createMcpServer(deps: McpDeps, session: Session, selection: Selection | null = null): Server {
+export function createMcpServer(
+  deps: McpDeps,
+  session: Session,
+  selection: Selection | null = null,
+  from: RequestFrom | null = null,
+): Server {
   const server = new Server(
     { name: 'aina', version: '0.0.0' },
     {
@@ -73,7 +78,7 @@ export function createMcpServer(deps: McpDeps, session: Session, selection: Sele
         ? { ok: false, error: notFound }
         : !listed(tool)
           ? { ok: false, error: { code: 'not_allowed', message: text.mcp.notListed(tool, groupsWith(tool)) } }
-          : await deps.invoke(def, session, request.params.arguments ?? {})
+          : await deps.invoke(def, session, request.params.arguments ?? {}, from)
     const { rest, picture } = withoutPicture(outcome)
     return {
       content: [
@@ -112,8 +117,9 @@ export async function handleMcpRequest(
   session: Session,
   request: Request,
   selection: Selection | null,
+  from: RequestFrom,
 ): Promise<Response> {
-  const server = createMcpServer(deps, session, selection)
+  const server = createMcpServer(deps, session, selection, from)
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
   await server.connect(transport)
   try {

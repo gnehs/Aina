@@ -11,6 +11,7 @@ import {
 import { useState } from 'react'
 import { api } from '../../../api/client'
 import { failureOf, notify, reportFailure } from '../../../state/feedback'
+import { linkAnswered } from '../../../state/router'
 import { text } from '../../../text'
 import { iconOfKind } from '../../icons'
 import { Confirm } from '../../share/parts'
@@ -103,6 +104,7 @@ export function useChoosing(store: AppStore) {
         return send(now.basis)
       })
       store.show(null)
+      linkAnswered()
       // Who can open it now is said above the app, with the way to let others in.
       if (isFirst && app.access.level === 'private') store.say({ firstLive: true })
       else notify(version ? t.published(version.number ?? 0) : t.tookDown, { type: 'success' })
@@ -122,6 +124,7 @@ export function useChoosing(store: AppStore) {
     try {
       await api.call('apps.ignore_request', { projectId, nodeId, buildId })
       if (store.get().preview === buildId) store.show(null)
+      linkAnswered()
     } catch (e) {
       reportFailure(e)
     }

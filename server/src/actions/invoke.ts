@@ -235,7 +235,7 @@ export function createInvoke(deps: {
           if (!h.ok) return h
           const v = validate(def, session, raw, followUp)
           if (v.error) return { ok: false, error: v.error }
-          const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project }
+          const ctx = { handle: h.value, view: h.value.view(), meta: v.meta, services: deps.services.project, from }
           const value = await def.run(ctx, { ...v.input, projectId })
           if (def.mutates) closeGone(projectId, v.meta)
           const now = still()

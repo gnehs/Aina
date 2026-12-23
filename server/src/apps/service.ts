@@ -24,6 +24,7 @@ import type { PicturedActor } from '../core/avatar'
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type BuildId, type NodeId, newId, type ProjectId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
+import { publishLink } from '../core/links'
 import { whileAllowed } from '../core/streams'
 import { text } from '../core/text'
 import { type Gate, type Handle, type LinkHandle, storeOf, type WriteHandle } from '../gate/gate'
@@ -504,7 +505,14 @@ export function createApps(deps: AppDeps) {
     },
 
     /** Leaves word on the newest version that it is ready for a person to publish. */
-    requestPublish(h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, nodeId: NodeId, note: string) {
+    /** `site`: where the caller opened Aina, for the address to hand to its person. */
+    requestPublish(
+      h: Handle<'write', AtLeast<'develop'>>,
+      meta: WriteMeta,
+      nodeId: NodeId,
+      note: string,
+      site: string | null,
+    ) {
       const app = appOf(h.view(), nodeId)
       const store = storeOf(h)
       const latest = builds.latest(store, nodeId)
@@ -512,7 +520,12 @@ export function createApps(deps: AppDeps) {
       if (!isReady(latest)) return fail.notAllowed(t.issues.nothingToPublish)
       if (latest.id === app.live) return fail.notAllowed(t.issues.alreadyLive)
       builds.request(store, latest.id, { at: iso(), note, by: meta.actor })
-      return { buildId: latest.id, number: latest.number, url: `${deps.siteUrl()}/p/${h.project.id}/n/${nodeId}` }
+      return {
+        buildId: latest.id,
+        number: latest.number,
+        url: publishLink(site ?? deps.siteUrl(), h.project.id, nodeId, latest.number),
+        next: t.handOver,
+      }
     },
 
     /** The owner will not put this version live. One asked for since then, which they have not seen, still waits. */

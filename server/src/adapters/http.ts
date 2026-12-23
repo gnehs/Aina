@@ -446,6 +446,7 @@ export function createHttpApp(deps: {
       origin: c.req.header('origin') ?? null,
       headers: c.req.raw.headers,
       connection: c.env?.requestIP?.(c.req.raw)?.address ?? null,
+      site: siteOf(c.req.raw),
     }
     const outcome = def ? await deps.invoke(def, who.session, body, from) : { ok: false as const, error: notFound }
     return json(renderOutcome(outcome), statusOf(outcome))
@@ -782,7 +783,14 @@ export function createHttpApp(deps: {
       return who.error
     }
     const refused = await takeBody(c, bodyLimit.mcp)
-    return refused ?? handleMcpRequest(deps, who.session, c.req.raw, asked.selection)
+    if (refused) return refused
+    const from: RequestFrom = {
+      origin: null,
+      headers: c.req.raw.headers,
+      connection: c.env?.requestIP?.(c.req.raw)?.address ?? null,
+      site: siteOf(c.req.raw),
+    }
+    return handleMcpRequest(deps, who.session, c.req.raw, asked.selection, from)
   })
 
   /** git sends the token as the password. Cookies open nothing here, so no page can push for its visitor. */
