@@ -1,4 +1,4 @@
-import { placeAt } from '../core/apps'
+import { placeAt } from '../core/app-places'
 import { text } from '../core/text'
 
 const MiB = 1024 * 1024

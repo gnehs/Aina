@@ -3,7 +3,7 @@
  * what of a request reaches it, and what its page holds that an agent does not read. Aina and the browser
  * program both go by this file and by nothing else, so a change of where apps are is a change here.
  */
-import { pathOf, placeAt, platformPath } from './apps'
+import { pathOf, placeAt, platformPath } from './app-places'
 
 /** Where an app is, with a slash at the end. Under it is the app's, but for the addresses it has beside the live one. */
 export type AppBase = string

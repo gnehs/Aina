@@ -8,7 +8,7 @@
  */
 import { parseTrustedProxies, type TrustedProxies } from './client-address'
 import { parseIp } from './ip'
-import { text } from './text'
+import { settingValueWords as words } from './text-programs'
 
 export type SettingPage = 'login' | 'address' | 'files' | 'browser' | 'terminal' | 'network'
 /** Who acts on it. The two programs may run in containers of their own, with an environment of their own. */
@@ -51,8 +51,6 @@ type Row<V> = {
   readonly advanced?: true
 }
 const row = <V>(r: Row<V>): Row<V> => r
-
-const words = text.settings.problems
 
 const onOff: Type<boolean> = {
   kind: 'switch',
@@ -440,10 +438,6 @@ export type GivenSettings = {
   readonly names: Readonly<Partial<Record<SettingId, string>>>
 }
 
-/** Every setting has its words, or this does not compile. */
-export const settingWords: Readonly<Record<SettingId, { readonly label: string; readonly help: string }>> =
-  text.settings.items
-
 export const settingIds = Object.keys(serverSettings) as SettingId[]
 export const isSettingId = (id: string): id is SettingId => Object.hasOwn(serverSettings, id)
 /** The row, for whoever handles settings one like the other. */
@@ -555,5 +549,3 @@ export const startupSettings = {
   { readonly env: readonly string[]; readonly shown: boolean; readonly secret?: readonly string[] }
 >
 export type StartupId = keyof typeof startupSettings
-export const startupWords: Readonly<Record<StartupId, { readonly label: string; readonly why: string }>> =
-  text.settings.startup

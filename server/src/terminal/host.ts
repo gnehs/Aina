@@ -9,7 +9,7 @@ import { devLimits } from '../core/dev-limits'
 import { createRoom } from '../core/flow'
 import type { Refusal } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
-import { text } from '../core/text'
+import { terminalWords } from '../core/text-programs'
 import { announcer, nothingTold, type Told } from '../programs/config'
 import type { Lookup } from '../programs/dial'
 import { createReach, insideName } from '../programs/reach'
@@ -166,7 +166,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   const announce = announcer(log, () => {
     const why = problem()
     return why
-      ? `terminal program: not offered, ${why.problem} ${why.detail || text.terminal.notReady[why.problem]}`
+      ? `terminal program: not offered, ${why.problem} ${why.detail || terminalWords.notReady[why.problem]}`
       : 'terminal program ready'
   })
 

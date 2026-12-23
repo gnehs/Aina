@@ -1,5 +1,5 @@
 /** Settings of the browser part. How it was started decides some; the settings pages decide the rest. */
-import { text } from '../core/text'
+import { browserWords } from '../core/text-programs'
 import { type Env, list, type Network, programSettings, type Told } from '../programs/config'
 import type { HostConfig } from './host'
 import { findChromium } from './launch'
@@ -26,7 +26,7 @@ export function hostConfig(env: Env, opts: { users: string; socket: string }): H
     h264: env.AINA_H264 || null,
     allowPrivate: list(env.AINA_BROWSER_ALLOW_PRIVATE),
     maxDownloadBytes,
-    words: text.browser.page,
+    words: browserWords.page,
     given: settings.given,
     read(told: Told): Live {
       const { value, network } = settings.read(told)

@@ -5,10 +5,10 @@ import { join, posix } from 'node:path'
 import { commit, type WriteMeta } from '../changes/committer'
 import { type AtLeast, atLeast, memberOpens } from '../core/access'
 import { type ActorSnapshot, principalOf, type Session } from '../core/actor'
+import { type AppPlace, pathOf } from '../core/app-places'
 import {
   type AppBuild,
   type AppManifest,
-  type AppPlace,
   appRepoTable,
   appsTable,
   type BuildIssue,
@@ -16,7 +16,6 @@ import {
   type Exposed,
   isReady,
   mainBranch,
-  pathOf,
   type ReadyBuild,
   scopeOf,
   visitorScope,

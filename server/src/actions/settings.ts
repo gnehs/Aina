@@ -10,15 +10,14 @@ import type { Actor, Session } from '../core/actor'
 import { type ClientAddress, clientAddress } from '../core/client-address'
 import { fail } from '../core/errors'
 import type { LoginId, UserId } from '../core/ids'
+import { settingWords, startupWords } from '../core/setting-words'
 import {
   isSettingId,
   programOf,
   type SettingId,
   settingIds,
   settingRow,
-  settingWords,
   startupSettings,
-  startupWords,
   togetherWrong,
 } from '../core/settings'
 import { text } from '../core/text'

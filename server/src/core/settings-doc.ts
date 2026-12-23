@@ -1,12 +1,5 @@
-import {
-  type SettingPage,
-  serverSettings,
-  settingIds,
-  settingRow,
-  settingWords,
-  startupSettings,
-  startupWords,
-} from './settings'
+import { settingWords, startupWords } from './setting-words'
+import { type SettingPage, serverSettings, settingIds, settingRow, startupSettings } from './settings'
 import { text } from './text'
 
 const { docs, pages, units, switches, choices, applies } = text.settings

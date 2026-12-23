@@ -8,7 +8,7 @@ import { join, relative, resolve, sep } from 'node:path'
 import { cleanName } from '../core/filename'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
-import { text } from '../core/text'
+import { browserWords } from '../core/text-programs'
 import { announcer, nothingTold, type Told } from '../programs/config'
 import { treeMemory } from '../programs/processes'
 import { createReach } from '../programs/reach'
@@ -59,7 +59,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     if (!config.chromium) return 'browser program: no Chromium found'
     const why = problem()
     return why
-      ? `browser program: not offered, ${why} ${text.browser.notReady[why]}`
+      ? `browser program: not offered, ${why} ${browserWords.notReady[why]}`
       : `browser program ready: ${config.chromium}`
   })
   const policy = reach.policy({ sites: () => null, opened: () => opened })

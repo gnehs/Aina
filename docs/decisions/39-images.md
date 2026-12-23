@@ -22,7 +22,7 @@
 
 **Debian 和 Alpine 套件每週更新，不用人動手。** `publish` 除了推送時，每週一也自己跑。`deploy/publish.sh` 把 `DEBIAN_SNAPSHOT` 和 `ALPINE_REFRESH` 設成最近的星期一（UTC），所以同一週的建置共用同樣的層，下一週的第一次建置拿到新的安全修補（Chromium 在內）。日期寫在 `aina` 和 `aina-single` 的 label `io.github.aina.packages-date`。自己建置時用 `Dockerfile` 裡寫死的兩個日期。Bun 的版本和基礎映像的 digest 仍然寫在 `Dockerfile` 裡，升 Bun 時手動改三個 `ARG`（`docker buildx imagetools inspect oven/bun:<版本>-alpine` 和 `-slim`）。
 
-**不讓瀏覽器和終端機白白重建。** compose 看映像的 digest 決定要不要重新建立容器，寫 commit 的 label 和 provenance 每次建置都不同。所以只有 `aina` 和 `aina-single` 帶這些；`aina-browser`、`aina-terminal`、`aina-browser-gpu` 不帶，內容沒變就是同一個 digest，裡面開著的網頁和正在跑的指令不受更新影響。
+**不讓瀏覽器和終端機白白重建。** compose 看映像的 digest 決定要不要重新建立容器，寫 commit 的 label 和 provenance 每次建置都不同。所以只有 `aina` 和 `aina-single` 帶這些；`aina-browser`、`aina-terminal`、`aina-browser-gpu` 不帶，內容沒變就是同一個 digest，裡面開著的網頁和正在跑的指令不受更新影響。為了讓內容真的不變，這兩個程式不打包 `core/text.ts`，只帶自己用到的幾句（`core/text-programs.ts`），不然改任何一句介面文字都會讓它們重開。
 
 **compose 要的檔案放在 `aina-deploy` 映像裡。** NAS 上不用放原始碼。它是獨立的映像，改 `compose.yaml` 不會動到其他映像。
 
