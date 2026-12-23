@@ -165,7 +165,7 @@ async function gallery(browser: Browser) {
   for (const view of Object.keys(views) as View[]) {
     const page = await open(browser, view)
     await step(page, `展示頁 ${view}：每一頁都畫得出來，圖示不透明，沒有東西超出畫面`, async () => {
-      for (const at of ['buttons', 'fields', 'data', 'charts', 'budget']) {
+      for (const at of ['buttons', 'fields', 'dates', 'data', 'charts', 'budget']) {
         const frame = await show(page, at)
         await page.waitForTimeout(600)
         const found = await untidy(frame)

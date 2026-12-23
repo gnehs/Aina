@@ -49,7 +49,11 @@ export type InputProps = ComponentProps<'input'>
 export type TextareaProps = ComponentProps<'textarea'>
 /** 就是原生的 select，裡面放 <option>。 */
 export type SelectProps = ComponentProps<'select'>
-/** 值是 2026-04-01，time 時是 2026-04-01T09:30，和 @aina/sdk 讀寫的日期一樣。沒選是空字串。 */
+/**
+ * 值是 2026-04-01，time 時是 2026-04-01T09:30，和 @aina/sdk 讀寫的日期一樣。沒選是空字串。
+ * 可以直接打字。用滑鼠時按欄位右邊的按鈕（或 Alt+下鍵）開 Aina 的月曆；觸控裝置用系統自己的日期選單。
+ * value、defaultValue、onChange、name、required、min、max、disabled、ref 都和原生的 input 一樣。
+ */
 export type DateInputProps = Omit<ComponentProps<'input'>, 'type'> & {
   /** 連時間一起選。 */
   time?: boolean

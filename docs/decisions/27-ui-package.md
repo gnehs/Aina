@@ -69,6 +69,26 @@ Aina 還沒有的只有 `Switch` 和儀表板那幾個，用現成的變數畫�
 
 一組資料用主色。好幾組時依固定順序用 `--aina-series-1` 到 `6`，淺色和深色各選一套，用 dataviz 的檢查程式確認過色盲分得出相鄰的顏色。淺色有四個顏色和白底的對比不到 3:1，所以旁邊一定有名稱，也一定換得成表格。
 
+## 日期和時間（2026-12-23）
+
+值、打字、表單和驗證還是原生的 input，換掉的是挑日期的那個面板。`DateInput` 給 APP 的介面沒有變。
+
+- 用滑鼠時，藏起瀏覽器的日曆按鈕，換成欄位右邊的按鈕（或 Alt+下鍵），打開 Aina 的月曆。選了就寫回同一個 input 並發出 `input`、`change`，受控、非受控和 `FormData` 都照舊。
+- 月曆只有 `ui/src/date/DateCalendar.tsx` 一份，資料庫的日期格用的是同一個。一週從星期一開始，和原本的日期格一樣。年和月可以直接跳。今天是外框，選中的是實心，不只靠顏色。
+- 時間是原生的 `type="time"`，任何分鐘都打得進去，旁邊可以從每 30 分鐘的清單選。清單的上下鍵是自己寫的十行，不用 `@ui-sdk/react` 的 Listbox：它會讓每個用日期欄的 APP 多下載約 15 KB。
+- 手指是主要指標時（`pointer: coarse`），不放我們的按鈕，點欄位開系統自己的日期和時間選單。欄位上的圖示只是圖。資料庫的日期格照舊用月曆。
+- 日期是字串（`2026-04-01`），不經過 UTC，換時區不會差一天。
+- Aina 自己的畫面從 `@aina/ui/date` 拿 `DateCalendar`、`TimeField`。這個入口不給 APP。
+- 只有用到 `DateInput` 的 APP 多下載月曆和浮層：比原生的日期欄多約 65 KB 的程式、1.8 KB 的樣式（gzip，平台建置量的）。大部分是浮層。
+- `DateInput` 包在 `<label>` 裡時，讀屏念欄位名稱會連按鈕的「打開月曆」一起念。用 `Field` 不會。
+- 瀏覽器檢查在 Chromium 和 WebKit。Firefox 沒有驗證過。
+
+![APP 裡的日期和時間](assets/dates-app-datetime.png)
+![深色](assets/dates-app-datetime-dark.png)
+![資料庫的日期格](assets/dates-database-cell.png)
+![靠邊會翻面](assets/dates-gallery-edge.png)
+![手機](assets/dates-app-phone.png)
+
 ## 樣式怎麼和別人的並存
 
 - class 一律 `aina-` 開頭，變數一律 `--aina-` 開頭。BlockNote 是 `bn-`，Univer 是 `univer-`，Mantine 是 `mantine-` 和 `m_`。

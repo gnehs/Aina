@@ -8,6 +8,7 @@
   ],
   "exports": {
     ".": "./src/index.ts",
+    "./date": "./src/date/index.ts",
     "./tokens.css": "./src/tokens.css",
     "./check.css": "./src/check.css",
     "./select.css": "./src/select.css",

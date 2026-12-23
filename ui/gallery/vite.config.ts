@@ -21,6 +21,7 @@ export default defineConfig({
   plugins: [solar, react()],
   resolve: {
     alias: {
+      '@aina/ui/date': new URL('../src/date/index.ts', import.meta.url).pathname,
       '@aina/ui': new URL('../src/index.ts', import.meta.url).pathname,
       '@aina/sdk': new URL('./sdk.ts', import.meta.url).pathname,
     },

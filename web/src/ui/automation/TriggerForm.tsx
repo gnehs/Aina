@@ -1,3 +1,4 @@
+import { TimeField } from '@aina/ui/date'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
@@ -205,9 +206,8 @@ export function TriggerForm({
                   {...field('cron')}
                 />
               ) : picked.preset === 'hourly' ? null : (
-                <input
+                <TimeField
                   className="input"
-                  type="time"
                   aria-label={f.time}
                   required
                   value={picked.time}

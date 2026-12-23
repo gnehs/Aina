@@ -344,6 +344,10 @@ textarea:where(:not([class*="aina-"])) {
 select.input {
   padding-inline-end: 28px;
 }
+/* Room for the button of a date or time field (@aina/ui/date). */
+.aina-date > .input {
+  padding-inline-end: 34px;
+}
 
 @media (pointer: coarse) {
   .input {
