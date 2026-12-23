@@ -61,7 +61,7 @@ export function AgentList({
 
 export function Log({ desk }: { desk: DeskState }) {
   if (desk.log.length === 0) return <p className="muted">{t.logEmpty}</p>
-  const several = desk.agents.filter((a) => a.state !== null).length > 1
+  const several = desk.agents.length > 1
   return (
     <ol className="browser-log">
       {desk.log.map((e) => {

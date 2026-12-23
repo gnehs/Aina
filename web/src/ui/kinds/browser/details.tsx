@@ -40,15 +40,14 @@ function Body({ live, projectId }: { live: LiveView; projectId: ProjectId }) {
       setBusy(false)
     }
   }
-  const allowed = desk.agents.filter((a) => a.state !== null)
   return (
     <div className="browser-details">
       {others.length ? <p className="browser-note">{t.others(others)}</p> : null}
-      {allowed.length ? (
+      {desk.agents.length ? (
         <>
           <h3 className="block-title">{t.agents}</h3>
           <AgentList
-            agents={allowed}
+            agents={desk.agents}
             busy={busy}
             onControl={(a, to) => void run(() => api.call('browser.control', { projectId, agentId: a.agentId, to }))}
           />

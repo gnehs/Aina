@@ -53,12 +53,6 @@
   list-style: disc;
 }
 
-.share-subtitle {
-  margin-top: 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
 .share-section .avatar {
   width: 32px;
   height: 32px;
@@ -135,14 +129,6 @@
   align-items: center;
   gap: 5px;
   color: var(--ink);
-
-  & svg {
-    color: var(--icon-strong);
-  }
-}
-
-.share-connect {
-  justify-self: start;
 
   & svg {
     color: var(--icon-strong);
@@ -331,15 +317,6 @@ textarea.input.mono {
 
 .share-section .item-main {
   flex-basis: 140px;
-}
-
-.grant-browser {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  inline-size: fit-content;
-  min-block-size: 28px;
-  font-size: 13px;
 }
 
 /* View links */

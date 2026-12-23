@@ -4,14 +4,13 @@ import '../styles/connect.css'
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { Input, Output } from '../api/contract'
-import type { Project, ProjectId } from '../domain'
-import { connectProject, forgetConnectProject, setConnectCode, useConnectCode } from '../state/connect'
+import { setConnectCode, useConnectCode } from '../state/connect'
 import { failureOf, reportFailure } from '../state/feedback'
 import { settingsPaths } from '../state/router'
 import { useWorkspace } from '../state/workspace'
 import { text } from '../text'
 import { absoluteTime, relativeTime } from './format'
-import { expiryChoices, type GrantRole, maxRoleIn, RoleSelect } from './share/parts'
+import { expiryChoices } from './share/parts'
 
 type Connection = Output<'agents.open_connection'>
 type Agent = Output<'agents.list'>['agents'][number]
@@ -144,9 +143,6 @@ function AgentLabel({ name, system }: { name: string; system: string }) {
   )
 }
 
-/** Projects this person may let an agent into. The server decides again; this only leaves out what it refuses. */
-const shareable = (p: Project) => p.lifecycle !== 'retired' && (p.role === 'owner' || p.memberAgents)
-
 /** The same name however it is typed: full width, half width, large and small letters. */
 const sameName = (a: string, b: string) =>
   a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase()
@@ -162,17 +158,10 @@ function Decide({
 }) {
   const id = useId()
   const me = useWorkspace((s) => s.me)
-  const projects = useWorkspace((s) => s.projects)
   const [agents, setAgents] = useState<readonly Agent[]>([])
   const [existing, setExisting] = useState(false)
   const [agentId, setAgentId] = useState<Agent['id'] | null>(null)
   const [name, setName] = useState(asked.name)
-  const [from] = useState(() => connectProject(me?.id ?? ''))
-  const [roles, setRoles] = useState<ReadonlyMap<ProjectId, GrantRole>>(
-    () => new Map(projects.filter((p) => p.id === from && shareable(p)).map((p) => [p.id, 'view'])),
-  )
-  const [browser, setBrowser] = useState(false)
-  const [canCreate, setCanCreate] = useState(false)
   const [days, setDays] = useState(0)
   const [busy, setBusy] = useState(false)
 
@@ -182,43 +171,23 @@ function Decide({
 
   const namesake = agents.find((a) => sameName(a.name, name))
   const chosen = existing ? (agents.find((a) => a.id === agentId) ?? namesake ?? agents[0]) : undefined
-  const inAlready = new Set<string>(chosen?.grants.map((g) => g.projectId))
-  const offered = projects.filter((p) => shareable(p) && !inAlready.has(p.id))
-  const picked = offered.flatMap((p) => {
-    const role = roles.get(p.id)
-    return role ? [{ projectId: p.id, role }] : []
-  })
-  const mayBrowse = picked.some((g) => g.role !== 'view')
-  const cameFrom = offered.find((p) => p.id === from)
-
-  const setRole = (projectId: ProjectId, role: GrantRole | null) => {
-    const next = new Map(roles)
-    if (role) next.set(projectId, role)
-    else next.delete(projectId)
-    setRoles(next)
-  }
 
   const decide = async (work: () => Promise<Connection>) => {
     setBusy(true)
     try {
       onDecided(await work())
-      forgetConnectProject()
     } catch (error) {
-      // Not found is the request as often as a project, and only the first changes what is on screen.
       if (failureOf(error).code !== 'not_found' || (await reload())) reportFailure(error)
       setBusy(false)
     }
   }
   const connect = (e: FormEvent) => {
     e.preventDefault()
-    const agent: Input<'agents.approve_connection'>['agent'] = chosen
-      ? { agentId: chosen.id }
-      : { name, canCreateProjects: canCreate }
+    const agent: Input<'agents.approve_connection'>['agent'] = chosen ? { agentId: chosen.id } : { name }
     void decide(() =>
       api.call('agents.approve_connection', {
         code: asked.code,
         agent,
-        grants: picked.map((g) => ({ ...g, browser: browser && g.role !== 'view' })),
         expiresAt: days ? new Date(Date.now() + days * 86_400_000).toISOString() : null,
       }),
     )
@@ -242,21 +211,7 @@ function Decide({
       </p>
 
       <form className="form connect-form" onSubmit={connect}>
-        {agents.length > 0 ? (
-          <fieldset className="connect-group">
-            <legend className="field-label">{text.connect.connectAs}</legend>
-            <label className="check-row">
-              <input type="radio" name={`${id}-as`} checked={!existing} onChange={() => setExisting(false)} />
-              <span>{text.connect.asNew}</span>
-            </label>
-            <label className="check-row">
-              <input type="radio" name={`${id}-as`} checked={existing} onChange={() => setExisting(true)} />
-              <span>{text.connect.asExisting}</span>
-            </label>
-          </fieldset>
-        ) : null}
-
-        {existing && chosen ? (
+        {chosen ? (
           <div className="field">
             <label className="field-label" htmlFor={`${id}-agent`}>
               {text.connect.whichAgent}
@@ -265,6 +220,7 @@ function Decide({
               className="input select"
               id={`${id}-agent`}
               value={chosen.id}
+              aria-describedby={`${id}-keeps`}
               onChange={(e) => setAgentId(agents.find((a) => a.id === e.currentTarget.value)?.id ?? null)}
             >
               {agents.map((a) => (
@@ -273,8 +229,8 @@ function Decide({
                 </option>
               ))}
             </select>
-            <small className="field-hint">
-              {text.connect.keeps(chosen.grants.map((g) => `${g.projectName}（${text.roles[g.role] ?? g.role}）`))}
+            <small className="field-hint" id={`${id}-keeps`}>
+              {text.connect.keeps}
             </small>
           </div>
         ) : (
@@ -290,84 +246,56 @@ function Decide({
               required
               maxLength={64}
               autoComplete="off"
+              aria-describedby={namesake ? `${id}-namesake` : undefined}
             />
-            {namesake ? <small className="field-hint">{text.connect.namesake(namesake.name)}</small> : null}
+            {namesake ? (
+              <small className="field-hint" id={`${id}-namesake`}>
+                {text.connect.namesake(namesake.name)}
+              </small>
+            ) : null}
           </div>
         )}
 
-        <fieldset className="connect-group">
-          <legend className="field-label">{existing ? text.connect.moreProjects : text.connect.projects}</legend>
-          {cameFrom ? <p className="field-hint">{text.connect.preticked(cameFrom.name)}</p> : null}
-          {offered.length === 0 ? <p className="muted">{text.connect.noProjects}</p> : null}
-          <ul className="connect-projects">
-            {offered.map((p) => {
-              const role = roles.get(p.id)
-              return (
-                <li key={p.id}>
-                  <label className="check-row">
-                    <input
-                      type="checkbox"
-                      checked={role !== undefined}
-                      onChange={(e) => setRole(p.id, e.currentTarget.checked ? 'view' : null)}
-                    />
-                    <span>{p.name}</span>
-                  </label>
-                  {role ? (
-                    <RoleSelect
-                      value={role}
-                      label={text.agents.roleFor(p.name)}
-                      max={maxRoleIn(p)}
-                      onChange={(r) => setRole(p.id, r)}
-                    />
-                  ) : null}
-                </li>
-              )
-            })}
-          </ul>
-        </fieldset>
+        <p className="connect-reach">
+          {text.connect.reach}
+          {chosen?.canBrowse === false ? null : text.connect.reachBrowser}
+        </p>
 
-        <fieldset className="connect-group">
-          <legend className="field-label">{text.connect.more}</legend>
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={browser && mayBrowse}
-              disabled={!mayBrowse}
-              onChange={(e) => setBrowser(e.currentTarget.checked)}
-            />
-            <span>
-              {text.browser.allow}
-              <small className="field-hint">{mayBrowse ? text.browser.allowHint : text.connect.browserNeeds}</small>
-            </span>
-          </label>
-          {existing ? null : (
-            <label className="check-row">
-              <input type="checkbox" checked={canCreate} onChange={(e) => setCanCreate(e.currentTarget.checked)} />
-              <span>
-                {text.agents.canCreate}
-                <small className="field-hint">{text.agents.canCreateHint}</small>
-              </span>
-            </label>
-          )}
-        </fieldset>
-
-        <div className="field">
-          <label className="field-label" htmlFor={`${id}-expiry`}>
-            {text.agents.expiry}
-          </label>
-          <select
-            className="input select"
-            id={`${id}-expiry`}
-            value={days}
-            onChange={(e) => setDays(Number(e.currentTarget.value))}
-          >
-            {expiryChoices.map((d) => (
-              <option key={d ?? 0} value={d ?? 0}>
-                {d ? text.agents.expiryDays(d) : text.agents.expiryNever}
-              </option>
-            ))}
-          </select>
-        </div>
+        <details className="agent-more">
+          <summary>{text.connect.more}</summary>
+          <div className="connect-more">
+            {agents.length > 0 ? (
+              <fieldset className="connect-group">
+                <legend className="field-label">{text.connect.connectAs}</legend>
+                <label className="check-row">
+                  <input type="radio" name={`${id}-as`} checked={!existing} onChange={() => setExisting(false)} />
+                  <span>{text.connect.asNew}</span>
+                </label>
+                <label className="check-row">
+                  <input type="radio" name={`${id}-as`} checked={existing} onChange={() => setExisting(true)} />
+                  <span>{text.connect.asExisting}</span>
+                </label>
+              </fieldset>
+            ) : null}
+            <div className="field">
+              <label className="field-label" htmlFor={`${id}-expiry`}>
+                {text.agents.expiry}
+              </label>
+              <select
+                className="input select"
+                id={`${id}-expiry`}
+                value={days}
+                onChange={(e) => setDays(Number(e.currentTarget.value))}
+              >
+                {expiryChoices.map((d) => (
+                  <option key={d ?? 0} value={d ?? 0}>
+                    {d ? text.agents.expiryDays(d) : text.agents.expiryNever}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </details>
 
         <div className="connect-actions">
           <button type="submit" className="button primary" disabled={busy}>

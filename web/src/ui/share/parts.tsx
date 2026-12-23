@@ -8,14 +8,11 @@ import {
 } from '@ui-sdk/react/alert-dialog'
 import { Check, Copy } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { can, type Project } from '../../domain'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 
 export const grantRoles = ['view', 'use', 'develop'] as const
 export type GrantRole = (typeof grantRoles)[number]
-/** The highest role an agent can be given in a project: the person's own, and never above develop. */
-export const maxRoleIn = (p: Project): GrantRole => (can(p, 'develop') ? 'develop' : can(p, 'use') ? 'use' : 'view')
 /** Days a token may last; null for one that does not expire. */
 export const expiryChoices = [null, 7, 30, 90] as const
 
@@ -26,17 +23,13 @@ export function RoleSelect({
   label,
   id,
   disabled,
-  max = 'develop',
 }: {
   value: GrantRole
   onChange: (role: GrantRole) => void
   label?: string
   id?: string
   disabled?: boolean
-  /** The highest role offered: an agent can never be given more than its person holds. */
-  max?: GrantRole
 }) {
-  const offered = grantRoles.slice(0, grantRoles.indexOf(max) + 1)
   return (
     <select
       className="input select role-select"
@@ -46,7 +39,7 @@ export function RoleSelect({
       disabled={disabled}
       onChange={(e) => onChange(e.currentTarget.value as GrantRole)}
     >
-      {offered.map((r) => (
+      {grantRoles.map((r) => (
         <option key={r} value={r}>
           {text.roles[r]}：{text.roleHints[r]}
         </option>
