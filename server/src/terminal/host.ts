@@ -17,7 +17,7 @@ import { type Handlers, serveProgram } from '../programs/serve'
 import { type CheckedOut, checkedOut, checkoutScript } from './checkout'
 import type { Live } from './config'
 import { createDevClient, type DevClient, type DevLimits } from './dev'
-import { type Door, gitSettings, openDoor } from './door'
+import { type Door, gitSettings, npmSettings, openDoor } from './door'
 import { answerBytes, type FileAnswer, type FileJob, readAnswer } from './files'
 import { createOutput, type Output } from './output'
 import {
@@ -54,6 +54,8 @@ export type HostConfig = Omit<Lookup, 'realDns'> & {
   readonly self: readonly string[]
   /** What a command's git reads once that command has ended. */
   readonly gitExpired: string
+  /** What a command reads that wants more of npm than its packages. */
+  readonly npmOnlyPackages: string
   /** How long the file helper may take for its answer, or for one piece. */
   readonly fileJobMs: number
   readonly mayOpen?: (address: string) => boolean
@@ -84,7 +86,7 @@ type Project = {
   door: Door | null
   dev: DevClient | null
   /** A key for each command that runs, to what aina noted about it (door.ts). */
-  readonly keys: Map<string, string>
+  readonly keys: Map<string, { readonly tag: string; readonly say: (note: string) => void }>
   /** ~/app is there and has this commit; null: it is only known to be there; undefined: not even that. */
   current: string | null | undefined
   /** When ~/app last went forward. 0: never. */
@@ -252,9 +254,12 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     const socket = join(config.runtime, `d${++doors}.sock`)
     const door = openDoor({
       socket,
-      tagOf: (key) => p.keys.get(key) ?? null,
-      ask: (request) => emit('git', { project: p.id, ...request }),
+      tagOf: (key) => p.keys.get(key)?.tag ?? null,
+      git: (request) => emit('git', { project: p.id, ...request }),
+      npm: (request) => emit('npm', { project: p.id, ...request }),
+      say: (key, note) => p.keys.get(key)?.say(note),
       expired: config.gitExpired,
+      onlyPackages: config.npmOnlyPackages,
     })
     p.door = door
     return { socket, close: door.close }
@@ -281,17 +286,28 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   }
 
   /** For as long as something runs in someone's name: a key for its git, and what its shell is told first. */
-  function inNameOf(p: Project, place: Place, id: string, { tag, author }: Someone) {
+  function inNameOf(p: Project, place: Place, id: string, { tag, author }: Someone, print: (text: string) => void) {
     const key = crypto.randomUUID()
     const settings = `${id}.git`
+    const proxy = place.env.http_proxy ?? ''
+    const said = new Set<string>()
+    const packages = `${id}.npm`
     const told = {
-      GIT_CONFIG_SYSTEM: place.script(settings, gitSettings(key, place.env.http_proxy ?? '')),
+      pnpm_config_npmrc_auth_file: place.script(packages, npmSettings(key, proxy)),
+      GIT_CONFIG_SYSTEM: place.script(settings, gitSettings(key, proxy)),
       GIT_AUTHOR_NAME: author.name,
       GIT_AUTHOR_EMAIL: author.email,
       GIT_COMMITTER_NAME: author.name,
       GIT_COMMITTER_EMAIL: author.email,
     }
-    p.keys.set(key, tag)
+    p.keys.set(key, {
+      tag,
+      /** Once each: pnpm asks again for what it did not get. */
+      say(note) {
+        if (!said.has(note)) print(`\r\n[Aina] ${note}\r\n`)
+        said.add(note)
+      },
+    })
     return {
       /** In the script and not in what the program is started with: that everyone on the machine can read. */
       exports: Object.entries(told)
@@ -301,6 +317,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         p.keys.delete(key)
         p.door?.expire(key)
         place.dropScript(settings)
+        place.dropScript(packages)
       },
     }
   }
@@ -403,7 +420,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       tell()
     }
 
-    const name = inNameOf(p, place, id, input)
+    const name = inNameOf(p, place, id, input, (text) => add(Buffer.from(text)))
     const file = `${id}.sh`
     const typed = kind === 'shell'
     const script = place.script(file, `${name.exports}${typed ? shellRc : `${prelude}${input.text}\n`}`)
@@ -503,7 +520,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     { who, head, until, still }: { who: Someone; head: string | null; until: number; still: () => void },
   ): Promise<CheckedOut> {
     const id = `checkout-${crypto.randomUUID().slice(0, 8)}`
-    const name = inNameOf(p, place, id, who)
+    const name = inNameOf(p, place, id, who, () => undefined)
     const file = `${id}.sh`
     try {
       const script = place.script(file, `${name.exports}${checkoutScript(head)}`)
@@ -908,18 +925,24 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       dropTransfer(transfer)
       return {}
     },
-    async git_take({ project, exchange }) {
+    async door_take({ project, exchange }) {
       const piece = await exchangeOf(project, exchange).take()
       return piece ? { value: { last: false }, body: piece } : { last: true }
     },
-    git_answer({ project, exchange, status, type }) {
-      exchangeOf(project, exchange).head(status, type)
+    door_answer({ project, exchange, status, type, note }) {
+      const e = exchangeOf(project, exchange)
+      if (note) projects.get(project)?.keys.get(e.key)?.say(note)
+      e.head(status, type)
       return {}
     },
-    async git_give({ project, exchange, last }, body) {
+    async door_give({ project, exchange, last }, body) {
       const e = exchangeOf(project, exchange)
       if (body.length) await e.give(body)
       if (last) e.end()
+      return {}
+    },
+    door_drop({ project, exchange }) {
+      exchangeOf(project, exchange).drop()
       return {}
     },
     async dev_get({ project, id, path, accept }) {

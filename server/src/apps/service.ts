@@ -38,6 +38,7 @@ import { endGit, gitStream, type Repo, repoAt } from './git'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
 import { lockfileName, type Plan } from './packages/lockfile'
+import { createMirror } from './packages/mirror'
 import { askingFor, npmAt } from './packages/npm'
 import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
@@ -105,6 +106,8 @@ export function createApps(deps: AppDeps) {
   // ---- building ----
 
   const npm = askingFor({ ask: npmAt(deps.npm), now: () => deps.now().getTime() })
+  /** npm for the commands of projects, which know it as `base`. Counted with what builds ask for. */
+  const npmAs = (base: string) => createMirror({ npm, base })
   const packagesFor = createPackageStore({ dir: deps.paths.packages, npm })
 
   /**
@@ -807,7 +810,7 @@ export function createApps(deps: AppDeps) {
     await locks.get(id)
   }
 
-  return { project, code, web, inStep, follow, forget }
+  return { project, code, web, npmAs, inStep, follow, forget }
 }
 export type Apps = ReturnType<typeof createApps>
 export type AppOverview = Awaited<ReturnType<Apps['project']['overview']>>

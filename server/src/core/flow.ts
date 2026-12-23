@@ -41,3 +41,21 @@ export function createRoom({ all, each }: { readonly all: number; readonly each:
   }
 }
 export type Room = ReturnType<typeof createRoom>
+
+/** Runs at most so many at once, in the order they came. */
+export function turns(most: number) {
+  let busy = 0
+  const waiting: (() => void)[] = []
+  return async <T>(work: () => Promise<T>): Promise<T> => {
+    // Who waited is handed a place that was never free in between.
+    if (busy >= most) await new Promise<void>((go) => waiting.push(go))
+    else busy++
+    try {
+      return await work()
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else busy--
+    }
+  }
+}

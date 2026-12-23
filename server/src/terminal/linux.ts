@@ -28,6 +28,7 @@ import {
   commonEnv,
   devPort,
   folderKb,
+  kitPnpm,
   kitTools,
   linkKit,
   type OwnProcess,
@@ -307,7 +308,7 @@ export function createLinux(opts: {
             `${home}/.local/bin`,
             `${home}/.bun/bin`,
             systemPath,
-            ...(opts.kit ? [join(opts.kit, '.bin'), kitTools(opts.kit)] : []),
+            ...(opts.kit ? [join(opts.kit, '.bin'), kitTools(opts.kit), kitPnpm(opts.kit)] : []),
           ].join(':'),
         },
         async enter(argv, within) {

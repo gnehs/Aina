@@ -2,6 +2,7 @@
 import { existsSync, lstatSync, symlinkSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ProxyOptions } from '../programs/proxy'
+import { npmUrl } from './door'
 import type { Problem } from './protocol'
 
 export type OwnProcess = {
@@ -87,6 +88,8 @@ export function commonEnv(
     LANG: 'C.UTF-8',
     TERM: 'xterm-256color',
     TMPDIR: `${home}/.tmp`,
+    // Where pnpm keeps its locks. Without it they are in /tmp, which a Mac's projects do not have.
+    XDG_RUNTIME_DIR: `${home}/.tmp`,
     AINA_DEV_PORT: String(devPort),
     http_proxy: proxy,
     https_proxy: proxy,
@@ -100,6 +103,19 @@ export function commonEnv(
     // The folder is the only thing they can write, and nothing outside it is theirs to break.
     PIP_BREAK_SYSTEM_PACKAGES: '1',
     PIP_DISABLE_PIP_VERSION_CHECK: '1',
+    pnpm_config_registry: npmUrl,
+    // Fewer than the door hands on at once, so git still gets through (door.ts).
+    pnpm_config_network_concurrency: '6',
+    // By itself it waits a minute between tries, with nothing on the screen.
+    pnpm_config_fetch_retry_mintimeout: '1000',
+    pnpm_config_fetch_retry_maxtimeout: '5000',
+    // Beside the project, where a file is linked and not copied, and nobody else's.
+    pnpm_config_store_dir: `${home}/.local/share/pnpm/store`,
+    pnpm_config_update_notifier: 'false',
+    // The pnpm of this machine, whichever one a repo would rather have fetched and run.
+    pnpm_config_pm_on_fail: 'ignore',
+    // What a package wants to run while it is installed is left out and said, and is no failure.
+    pnpm_config_strict_dep_builds: 'false',
     // Bun looks no further than a folder it may not list, as the one above every project's is.
     ...(kit ? { NODE_PATH: kit } : {}),
     ...(timeZone ? { TZ: timeZone } : {}),
@@ -129,6 +145,8 @@ export function familyOf<P extends OwnProcess>(roots: ReadonlySet<number>, all: 
 
 /** The platform's own commands for the project, beside the packages they need. */
 export const kitTools = (kit: string) => join(kit, '..', 'bin')
+/** Where its pnpm is: one program, which is also what everything about packages was tried with. */
+export const kitPnpm = (kit: string) => join(kit, '@pnpm', `exe.${process.platform}-${process.arch}`)
 
 export async function folderKb(du: string, dir: string, { cwd, env }: Within): Promise<number> {
   const job = Bun.spawn([du, '-skx', dir], { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'ignore' })

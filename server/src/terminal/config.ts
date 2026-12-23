@@ -37,6 +37,7 @@ export function hostConfig(
     fileJobMs: 30_000,
     allowPrivate: list(env.AINA_TERMINAL_ALLOW_PRIVATE),
     gitExpired: text.terminal.gitExpired,
+    npmOnlyPackages: text.terminal.npm.onlyPackages,
     explain: (host, why) => text.terminal.refused[why](host),
     given: settings.given,
     read(told: Told): Live {

@@ -236,8 +236,10 @@ APP 開在 \`<Aina 的網址>/app/<名稱>/\`，預覽多一段 \`preview/<第�
 
 ## 可以用什麼
 
-- 現成的：\`react\`、\`react-dom\`、\`@aina/sdk\`、\`@aina/ui\`、\`lucide-react\`。版本由平台決定（React ${reactVersion}），不看 package.json。
-- 其他 npm 套件：平台照 repo 根目錄的 \`package.json\` 和 \`pnpm-lock.yaml\` 下載並打包，不執行任何 script。Aina 的終端機目前還不能安裝套件，在那裡做的 APP 先用現成的。
+- 現成的：\`react\`、\`react-dom\`、\`@aina/sdk\`、\`@aina/ui\`、\`lucide-react\`。版本由平台決定（React ${reactVersion}），不看 package.json 和 lockfile，自己裝別的版本也不會用到。
+- 其他 npm 套件：在 repo 根目錄執行 \`pnpm add <套件名稱>\`，把 \`package.json\` 和 \`pnpm-lock.yaml\` 一起提交。平台只照 lockfile 下載並打包，\`aina-dev\` 用的也是同一份，兩邊版本不會不同。
+  - Aina 的終端機裡可以直接裝，不用開放網站，也不用登入。只能下載套件，不能發佈或搜尋。沒裝成功時，輸出裡 \`[Aina]\` 開頭的那一行會說原因。
+  - 平台不執行任何 script。pnpm 也預設略過套件的安裝腳本，給瀏覽器用的套件幾乎都不需要。
   - 只能用 npm 上公開的、給瀏覽器用的套件。要 Node 內建模組的、原生模組、git 或本機路徑的都不行，建置錯誤會說是哪一個。
   - 套件的 CSS 自己引用：\`import 'leaflet/dist/leaflet.css'\`。字型和圖片會一起打包。
   - 圖表、表格、對話框和日期先看 \`@aina/ui\` 有沒有。套件越少，APP 開得越快，上線的人也要看過清單。
@@ -254,14 +256,14 @@ npm 套件最多 ${packageLimits.packages} 個（含它們用到的）、壓縮�
 
 ## 流程
 
-1. 有 \`run_command\` 可以用時，直接在 Aina 裡改：這個 repo 就在 \`~/app\`，\`git pull\` 和 \`git push\` 不用登入，也不用安裝套件。沒有時，從 \`get_app\` 的 \`repo\` clone 到自己的電腦。以 \`get_app\` 的 \`howTo\` 為準。
+1. 有 \`run_command\` 可以用時，直接在 Aina 裡改：這個 repo 就在 \`~/app\`，\`git pull\`、\`git push\` 和 \`pnpm add\` 都不用登入。沒有時，從 \`get_app\` 的 \`repo\` clone 到自己的電腦。以 \`get_app\` 的 \`howTo\` 為準。
 2. 改程式，\`bun run typecheck\`，\`git commit\`，\`git push\`。push 的輸出會寫建置結果，錯誤附檔案和行號。
    要讓人邊看邊改時，在 \`~/app/apps/<名稱>\` 跑 \`aina-dev\`，再請他打開 \`get_app\` 的 \`devUrl\`。存檔後他的畫面馬上更新，資料只能讀。改了 \`aina.json\` 要先 push 才算數。設定都是平台的，不要另外寫 \`vite.config\`。
 3. 用 MCP 的 \`get_app\` 看版本、建置錯誤，和 APP 執行時的錯誤。
 4. 自己先試。主人允許你用瀏覽器時，\`browser_open\` 的 \`app\` 填 \`{ "nodeId": "這個 APP 的編號", "version": "preview" }\`，用 \`browser_read\` 看畫面，用 \`browser_devtools\` 看主控台和請求。錯誤的位置是 repo 裡的檔案和行號。有錯就回到第 2 步。
 5. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼。上線一定要由人按。
 
-平台建置時不檢查型別，所以推送前先跑 \`bun run typecheck\`。在自己的電腦上要先 \`pnpm install\`；在 \`~/app\` 不用。
+平台建置時不檢查型別，所以推送前先跑 \`bun run typecheck\`。在自己的電腦上要先 \`pnpm install\`。在 \`~/app\` 只用現成的套件時不用；\`git pull\` 之後多了別人加的套件才要。
 `
 
 const rootFiles = (): RepoFile[] => [

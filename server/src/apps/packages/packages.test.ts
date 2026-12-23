@@ -369,7 +369,7 @@ describe('the platform believes the lockfile, and only npm’s files that match 
     expect(await messages({ ...repo, ...secrets })).toContain('npm 上沒有 made-up-')
     expect(npm.asked).toHaveLength(askLimits.unknown)
     const mirror = createMirror({ npm: npmFor, base: 'http://aina.internal/npm/' })
-    expect((await mirror('prj', 'left', null)).status).toBe(429)
+    expect((await mirror('prj', 'left', null)).status).toBe(403)
     expect(await refused({ ...npm.repo({ left: '1.0.0' }), ...use })).toMatchObject({
       again: true,
       issues: [{ message: t.spent.unknown(60) }],

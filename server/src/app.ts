@@ -62,6 +62,7 @@ import { createServerSecrets } from './store/server-secrets'
 import { besideOf, createServerSettings, type ServerSettings } from './store/server-settings'
 import { openDb } from './store/sqlite'
 import { createVault, loadMasterKey, type Vault } from './store/vault'
+import { npmUrl } from './terminal/door'
 import { createLink as createTerminalLink } from './terminal/link'
 
 const MB = 1024 * 1024
@@ -385,6 +386,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       const session = resumeSession(aina, grantee, now(), { kind: 'git' })
       return session && git(session, request, projectId, path)
     },
+    npm: apps.npmAs(npmUrl),
     resume: (grantee) => resumeSession(aina, grantee, now()),
     finishUpload,
     connect:

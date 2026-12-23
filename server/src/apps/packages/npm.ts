@@ -72,19 +72,3 @@ export function askingFor(o: { readonly ask: AskNpm; readonly now: () => number 
   }
 }
 export type NpmFor = ReturnType<typeof askingFor>
-
-/** Runs at most so many at once, in the order they came. */
-export function turns(most: number) {
-  let busy = 0
-  const waiting: (() => void)[] = []
-  return async <T>(work: () => Promise<T>): Promise<T> => {
-    if (busy >= most) await new Promise<void>((go) => waiting.push(go))
-    busy++
-    try {
-      return await work()
-    } finally {
-      busy--
-      waiting.shift()?.()
-    }
-  }
-}
