@@ -227,6 +227,14 @@ const settle = async (page: Page) => {
   await page.waitForTimeout(350)
 }
 
+/** What slides in is outside of the screen until it is there. What turns for ever is not waited for. */
+const arrived = (page: Page) =>
+  page.evaluate(async () => {
+    const ending = document.getAnimations().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
+    const late = new Promise((resolve) => setTimeout(resolve, 2000))
+    await Promise.race([Promise.allSettled(ending.map((a) => a.finished)), late])
+  })
+
 async function check(page: Page, l: Language, width: number, screen: string) {
   const here = all.get(`${l} ${width}`) ?? new Map<string, Finding>()
   all.set(`${l} ${width}`, here)
@@ -319,6 +327,7 @@ async function pressEach(page: Page, l: Language, width: number, screen: string,
     )
     if (!pressed) continue
     await page.waitForTimeout(250)
+    await arrived(page)
     const opened = (await page.locator(layer).filter({ visible: true }).count()) > 0
     if (!opened && (await page.locator('body').innerText()) === before) continue
     await check(page, l, width, `${screen} pressed ${i}`)
