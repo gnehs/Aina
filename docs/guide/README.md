@@ -45,4 +45,4 @@ This is still missing:
 - Copies of a project to try things in.
 - Built-in HTTPS. For an encrypted connection, put Aina behind a reverse proxy or a VPN.
 
-Plans for later are in the [v0.2](../v0.2.md) and [v0.3](../v0.3.md) requirements. Both are drafts, in Chinese.
+Ideas for later are under [“還在想” in the v0.3 requirements](../v0.3.md#ideas) (in Chinese). None of them is decided yet.
