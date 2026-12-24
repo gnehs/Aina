@@ -73,7 +73,7 @@ for (const target of targets) {
     await context([...product, 'deploy', 'server', 'sdk', 'ui', 'web', 'app-kit', 'skills']),
   )
   const Dockerfile = `FROM ${image}\nCOPY . /app\nWORKDIR /app/server\n`
-  await build(`${image}-tests`, [], await context(['server', 'compose.yaml', guideFolder], { Dockerfile }))
+  await build(`${image}-tests`, [], await context(['server', 'compose.yaml', guideFolder('en')], { Dockerfile }))
   console.log(`\n${target}`)
   const run = Bun.spawn(
     [

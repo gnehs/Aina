@@ -1,6 +1,7 @@
 /** Links between the documents people read: the file is there, and so is the heading. */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, normalize } from 'node:path'
+import { targets } from './documents'
 import { repo } from './modules'
 
 /** Only what follows the current version. A link to a tag names a file as it was then. */
@@ -43,12 +44,25 @@ const readmes = () => readdirSync(repo).filter((f) => /^README(\.[\w-]+)?\.md$/.
 /** Links from the program into the guide are in its own files, whole. */
 const programs = ['web/src/ui/settings/ServerSettings.tsx', 'deploy/release-notes.sh']
 
+/** What Aina 0.1 and 0.2 and pages elsewhere link to, from when these documents were in Chinese. */
+const published = [
+  'README.md#開始使用',
+  'docs/guide/agents.md#連接-ai-夥伴',
+  'docs/guide/data.md#備份',
+  'docs/guide/install.md#從別的裝置連線要列出網址',
+  'docs/guide/install.md#用-docker-啟動',
+  'docs/guide/install.md#用發佈好的映像',
+  'docs/guide/install.md#檔案的擁有者',
+  'docs/guide/install.md#更新-composeyaml',
+  'docs/guide/install.md#升級',
+  'docs/guide/install.md#cloudflare',
+  'docs/guide/terminal.md#app-的後端',
+]
+
 export function brokenLinks(): string[] {
   const linked = [...readmes(), ...guides()].flatMap((from) => {
     const content = outsideFences(readFileSync(join(repo, from), 'utf8'))
-    return [...content.matchAll(/\]\(([^)\s]+)[^)]*\)|(?:href|src)="([^"]+)"/g)].map(
-      (m) => [from, m[1] ?? m[2] ?? ''] as const,
-    )
+    return [...content.matchAll(targets)].map((m) => [from, m[2] ?? m[4] ?? ''] as const)
   })
   const said = programs.flatMap((from) =>
     [
@@ -57,7 +71,8 @@ export function brokenLinks(): string[] {
       ),
     ].map(([url]) => [from, url] as const),
   )
-  return [...linked, ...said].flatMap(([from, link]) => {
+  const old = published.map((link) => ['a link from before', `/${link}`] as const)
+  return [...linked, ...said, ...old].flatMap(([from, link]) => {
     if (/^[a-z]+:/i.test(link) && !ours.test(link)) return []
     const [path = '', anchor] = link.replace(ours, '/').split('#')
     const to = path.startsWith('/') ? path.slice(1) : path ? normalize(join(dirname(from), path)) : from

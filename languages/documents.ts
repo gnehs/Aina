@@ -3,15 +3,20 @@
  * read before they install Aina in English first (docs/decisions/59).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { type Language, languages } from '../server/src/core/languages'
+import { dirname, join, relative } from 'node:path'
+import { type Language, languageNames, languages } from '../server/src/core/languages'
 import { repo } from './modules'
+import { toSimplified } from './zh-cn'
+
+/** Where one document is, in each language. */
+export type Paths = Readonly<Record<Language, string>>
 
 export type Family = {
   readonly name: string
   readonly original: Language
-  /** Where each document of it is, in each language. */
-  readonly documents: () => readonly Readonly<Record<Language, string>>[]
+  readonly documents: () => readonly Paths[]
+  /** The first line of each, with links to the same document in the other languages. */
+  readonly switched?: true
   /** Not translated yet: what is missing is no problem until this is gone. What is there is still checked. */
   readonly pending?: true
 }
@@ -39,7 +44,7 @@ export const families: readonly Family[] = [
   {
     name: 'guide',
     original: 'en',
-    pending: true,
+    switched: true,
     documents: () => [
       inEach(readmeIn),
       ...readdirSync(join(repo, 'docs/guide'))
@@ -52,3 +57,43 @@ export const families: readonly Family[] = [
 
 export const readDocument = (path: string): string | null =>
   existsSync(join(repo, path)) ? readFileSync(join(repo, path), 'utf8') : null
+
+export function switchIn(l: Language, paths: Paths): string {
+  const readme = paths[l].startsWith('README')
+  const names = (['en', 'zh-TW', 'ja', 'zh-CN'] as const).map((other) => {
+    const to = relative(dirname(paths[l]), paths[other])
+    if (other === l) return languageNames[l]
+    return readme ? `<a href="${to}">${languageNames[other]}</a>` : `[${languageNames[other]}](${to})`
+  })
+  return readme ? `<p align="center">${names.join(' · ')}</p>` : names.join(' · ')
+}
+
+/** Every link and picture of a document, with what stands around its address. */
+export const targets = /(\]\()([^)\s]+)|((?:href|src)=")([^"]+)/g
+
+/**
+ * A document in zh-CN, made from the one in zh-TW: it links to the zh-CN ones, whose headings are simplified
+ * too. What is not translated, such as docs/decisions, keeps its address.
+ */
+export function simplifiedDocument(chinese: string, paths: Paths, { switched }: Family): string {
+  if (!switched) return toSimplified(chinese)
+  const links: string[] = []
+  const rest = chinese
+    .slice(chinese.indexOf('\n'))
+    .replaceAll('AINA_LANGUAGE=zh-TW', 'AINA_LANGUAGE=zh-CN')
+    .replace(targets, (_, md = '', a = '', html = '', b = '') => `${md}${html}<${links.push(a || b) - 1}>`)
+  return (
+    switchIn('zh-CN', paths) +
+    toSimplified(rest).replace(/(\]\(|(?:href|src)=")<(\d+)>/g, (_, before, n) => before + inSimplified(links[n] ?? ''))
+  )
+}
+
+function inSimplified(link: string): string {
+  if (link.includes('docs/decisions/') || link.includes('../decisions/')) return link
+  const [path = '', anchor] = link.split('#')
+  const to = path
+    .replace('README.zh-TW.md', 'README.zh-CN.md')
+    .replace('/zh-TW/', '/zh-CN/')
+    .replace(/^(https:\/\/aina\.gnehs\.net\/)/, '$1zh-hans/')
+  return anchor === undefined ? to : `${to}#${toSimplified(anchor)}`
+}

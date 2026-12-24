@@ -1,46 +1,56 @@
-# 資料和備份
+English · [繁體中文](zh-TW/data.md) · [日本語](ja/data.md) · [简体中文](zh-CN/data.md)
 
-## 資料在哪裡
+<a id="資料和備份"></a>
 
-整個 `/data` 是唯一的資料卷。
+# Data and backups
 
-| 路徑 | 內容 |
+<a id="資料在哪裡"></a>
+
+## Where your data is
+
+`/data` is the only data volume, and everything is in it.
+
+| Path | Contents |
 |---|---|
-| `aina.db` | 帳號、頭貼、登入、token、專案清單和權限，還有自動化（包括 webhook 收到的內容和對方的回應，最多留 30 天）和加密過的密鑰 |
-| `master.key` | 主金鑰，見下面的「主金鑰」。不要刪 |
-| `projects/<專案編號>/data.db` | 專案的樹和內容 |
-| `projects/<專案編號>/log.db` | 專案的修改紀錄 |
-| `projects/<專案編號>/snapshots/` | 資料時光機的還原點 |
-| `projects/<專案編號>/blobs/` | 檔案庫的檔案本體，檔名是內容的雜湊。還原點和舊版本會用到，不要自己刪。刪除檔案目前不會空出空間 |
-| `projects/<專案編號>/app.git/` | 專案裡所有 APP 的程式碼，一個 git repo |
-| `projects/<專案編號>/app-builds/` | 建好的 APP，每一版一個資料夾 |
-| `projects/<專案編號>/uploads/` | 上傳到一半的檔案。24 小時沒有動靜就自動刪除 |
-| `packages/` | APP 用到的 npm 套件，原樣存著的壓縮檔。所有專案共用，最多 2 GB，最久沒用的先刪。刪掉只是下次重新下載，不用備份 |
-| `users/<帳號編號>/browser/<專案編號>/` | 那個人在那個專案的瀏覽器：登入狀態、分頁清單、網站圖示、各網站的縮放和下載中的檔案。拿到它就等於拿到那些網站的登入，備份要收好。不在還原點裡。刪掉只會讓瀏覽器變回全新的 |
-| `workspaces/<專案編號>/` | 專案在終端機裡的工作資料夾。擁有者是那個專案自己的系統使用者（編號 20000 到 39999），不要改。不在還原點裡。封存專案後會留著，刪除專案時才一起刪。終端機沒開時先留著，開了會補刪 |
-| `pre-migration/` | 升級前自動複製的資料庫，見[升級](install.md#升級) |
-| `*.db-wal`、`*.db-shm` | SQLite 的暫存檔，只在伺服器執行中出現。正常關閉時伺服器把內容寫回 `.db` 並刪掉它們。它們和 `.db` 是一組，不要單獨刪除 |
+| `aina.db` | Accounts, avatars, sessions, tokens, the list of projects and who can use them, automations (including what webhooks received and how the other side responded, kept for at most 30 days) and encrypted secrets |
+| `master.key` | The master key. See “The master key” below. Don’t delete it |
+| `projects/<project id>/data.db` | The project’s pages and their contents |
+| `projects/<project id>/log.db` | The project’s history |
+| `projects/<project id>/snapshots/` | The project’s restore points |
+| `projects/<project id>/blobs/` | The contents of files in Files, named by a hash of their contents. Restore points and old versions need them, so don’t delete them yourself. Deleting a file doesn’t free up space for now |
+| `projects/<project id>/app.git/` | The code of all apps in the project, in one Git repo |
+| `projects/<project id>/app-builds/` | Built apps, one folder per version |
+| `projects/<project id>/uploads/` | Unfinished uploads. Deleted automatically after 24 hours without activity |
+| `packages/` | The npm packages that apps use, stored as the original archives. Shared by all projects, 2 GB at most, and the least recently used go first. If you delete them, they’re simply downloaded again the next time, so there’s no need to back them up |
+| `users/<account id>/browser/<project id>/` | One person’s browser in one project: signed-in sites, tabs, site icons, the zoom of each site and downloads in progress. Whoever has this folder is signed in to those sites, so keep backups of it safe. It isn’t part of restore points. Deleting it only gives that person a brand-new browser |
+| `workspaces/<project id>/` | The project’s working folder in the terminal. It belongs to the project’s own system user (20000 to 39999), so don’t change the owner. It isn’t part of restore points. It stays when the project is archived, and is deleted together with the project. If the terminal is off at that moment, it’s deleted once the terminal is back on |
+| `pre-migration/` | Databases copied automatically before an upgrade. See [Upgrading](install.md#upgrading) |
+| `*.db-wal`, `*.db-shm` | SQLite’s temporary files, there only while the server is running. On a clean shutdown, the server writes their contents back into the `.db` and deletes them. They belong together with the `.db`, so don’t delete them on their own |
 
-擁有者可以從專案選單的「刪除專案…」刪除已封存的專案。上面每個資料夾裡屬於它的東西都會刪掉，連同它的自動化、密鑰和還原點，救不回來。升級前複製的 `aina.db`（最近 3 份）和你自己做的備份不會動。
+The owner can delete an archived project with “Delete project…” in the project menu. Everything that belongs to it in the folders above is deleted, along with its automations, secrets and restore points, and can’t be recovered. The copies of `aina.db` made before upgrades (the latest 3) and backups you made yourself aren’t touched.
 
-### 主金鑰
+<a id="主金鑰"></a>
 
-Aina 替你保管的密碼和密鑰會先用主金鑰加密，再存進 `aina.db`。主金鑰在 `/data/master.key`，第一次啟動自動產生，只有執行伺服器的使用者能讀。
+### The master key
 
-- **弄丟就解不開。** 帳號和專案內容不受影響，但每一個密鑰都要重新填。伺服器會照常啟動，並在紀錄列出要重填的設定。
-- **不小心刪掉時，先停止伺服器，把備份的 `master.key` 放回去再啟動。** 找不到檔案時伺服器會產生一把新的，之後填的密鑰就用新的加密。
-- **拿到整份 `/data` 備份的人也拿到主金鑰。** 不要這樣的話，用 `AINA_MASTER_KEY_FILE` 或 `AINA_MASTER_KEY` 從別處提供，並自己留一份。請在第一次啟動前設好；已經在用的話，把 `master.key` 的內容原樣搬過去。
-- 主金鑰擋的是只拿到 `aina.db` 的人。能讀整個 `/data` 的人，它擋不住。
+Aina encrypts the passwords and secrets it keeps for you with the master key before storing them in `aina.db`. The master key is in `/data/master.key`. It’s created on the first start, and only the user that runs the server can read it.
 
-## 備份
+- **If you lose it, nothing can be decrypted.** Accounts and project contents aren’t affected, but every secret has to be entered again. The server still starts, and lists in its log which settings you have to enter again.
+- **If you deleted it by accident, stop the server first, put `master.key` back from your backup, then start it.** If the file isn’t there, the server creates a new key, and secrets you enter from then on are encrypted with the new one.
+- **Whoever gets a backup of all of `/data` also gets the master key.** If you don’t want that, provide the key from elsewhere with `AINA_MASTER_KEY_FILE` or `AINA_MASTER_KEY`, and keep a copy yourself. Set this up before the first start. If you’re already using Aina, move the contents of `master.key` over exactly as they are.
+- The master key protects against someone who has only `aina.db`. It doesn’t protect against someone who can read all of `/data`.
 
-Aina 不做備份功能，沒有 `aina backup` 指令。備份靠你自己，或靠 RAID 之類的底層做法。有三件事要知道：
+<a id="備份"></a>
 
-- **要先停止容器再複製。** 伺服器執行時，資料庫的一部分內容還在 `-wal` 暫存檔裡，其他程式複製出來的 `.db` 和 `-wal` 可能不是同一個時間點，還原後資料庫會壞掉。停止容器時伺服器會等進行中的請求結束（最多 6 秒），把每個 `-wal` 的內容寫回 `.db`，再關閉資料庫，所以正常關閉後資料夾裡沒有 `-wal` 和 `-shm`，只複製 `.db` 就完整。如果停止後還看到 `-wal`，表示伺服器不是正常關閉（被強制結束、斷電、當機），這時 `-wal` 裡可能有還沒寫回的資料，要和同名的 `.db` 一起複製，不要刪掉。
-- **還原點和原始資料在同一顆硬碟。** 硬碟壞了，兩者一起沒有。還原點不是備份，要把 `/data` 複製到別顆硬碟或別台機器。
-- **主金鑰要一起備份。** 複製整個 `/data` 就包含了。用環境變數給的話，要另外留一份。
+## Backups
 
-備份，資料卷是 Docker 的具名卷時：
+Aina has no backup feature, and there’s no `aina backup` command. Backups are up to you, or to something underneath such as RAID. There are three things to know:
+
+- **Stop the container before you copy.** While the server is running, part of a database is still in its temporary `-wal` file. If another program copies the `.db` and the `-wal`, they may be from different moments, and the restored database would be corrupt. When you stop the container, the server waits for requests in progress to finish (up to 6 seconds), writes each `-wal` back into its `.db`, and closes the databases. So after a clean shutdown there’s no `-wal` or `-shm` in the folder, and copying the `.db` files is enough. If you still see a `-wal` after stopping, the server didn’t shut down cleanly (it was killed, or the power or the machine failed). The `-wal` may then hold data that hasn’t been written back, so copy it together with the `.db` of the same name, and don’t delete it.
+- **Restore points are on the same disk as the data.** If the disk fails, both are gone. Restore points aren’t backups, so copy `/data` to another disk or another machine.
+- **Back up the master key too.** If you copy all of `/data`, it’s included. If you provide it through an environment variable, keep a separate copy.
+
+To back up when the data is in a named Docker volume:
 
 ```sh
 docker compose stop aina
@@ -49,13 +59,13 @@ docker run --rm -v aina_aina-data:/data:ro -v "$(pwd)":/backup alpine \
 docker compose start aina
 ```
 
-具名卷的實際名稱用 `docker volume ls` 查，Compose 預設是 `<資料夾名稱>_aina-data`。如果 `/data` 掛的是主機路徑，停止容器後直接 `tar czf aina-backup.tar.gz -C /mnt/cache/appdata/aina .` 就行。
+Run `docker volume ls` to find the volume’s actual name. Compose uses `<folder name>_aina-data` by default. If `/data` is mounted from a path on the host, stop the container and just run `tar czf aina-backup.tar.gz -C /mnt/cache/appdata/aina .`.
 
-還原：
+To restore:
 
-1. 停止並移除舊容器：`docker compose down`。不要加 `-v`。
-2. 準備一個空的資料夾或新的卷。舊資料夾先改名留著。
-3. 把備份解開到那裡：
+1. Stop and remove the old container with `docker compose down`. Don’t add `-v`.
+2. Prepare an empty folder or a new volume. Rename the old folder and keep it for now.
+3. Unpack the backup there:
 
    ```sh
    docker volume create aina-restored
@@ -63,5 +73,5 @@ docker compose start aina
      tar xzf /backup/aina-backup.tar.gz -C /data
    ```
 
-4. 在 [`compose.override.yaml`](install.md#自己的修改放在-composeoverrideyaml) 讓 `aina` 的 `/data`（和 `browser`、`terminal` 的兩個資料夾）指向這個卷或資料夾，再 `docker compose up -d`。擁有者不對時，容器啟動會依 `PUID` 和 `PGID` 自動修正，專案的工作資料夾由終端機修正。
-5. 用 `login-link` 登入，確認專案都在。
+4. In [`compose.override.yaml`](install.md#keep-your-changes-in-composeoverrideyaml), point `/data` of `aina` (and the two folders of `browser` and `terminal`) to this volume or folder, then run `docker compose up -d`. If the owner is wrong, the container fixes it from `PUID` and `PGID` when it starts, and the terminal fixes the projects’ working folders.
+5. Sign in with `login-link` and check that all your projects are there.

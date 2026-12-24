@@ -59,7 +59,7 @@ const places: Readonly<Record<PlaceName, Place>> = {
 export const buildPlace = ({ name, platform }: Images, place: PlaceName) =>
   buildImage({
     tag: `${name}:in-${place}`,
-    from: [...product, 'compose.yaml', guideFolder],
+    from: [...product, 'compose.yaml', guideFolder('en')],
     dockerfile: places[place].dockerfile(name),
     platform,
   })

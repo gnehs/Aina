@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { languages } from './core/languages'
 import { serverSettings, startupSettings } from './core/settings'
 import { withSettingsDoc } from './core/settings-doc'
+import { guideFolder } from './testing/compose'
 
 const root = join(import.meta.dir, '..', '..')
 const listed = new Set<string>(
@@ -76,9 +78,9 @@ test('the environment is taken in the programs’ entries only, never picked fro
   }
 })
 
-test('the guide lists them as they are (bun run --cwd server settings:doc)', () => {
-  const guide = read('docs/guide/install.md')
-  expect(guide).toBe(withSettingsDoc(guide))
+test.each(languages)('the guide in %s lists them as they are (bun run --cwd server settings:doc)', (l) => {
+  const guide = read(`${guideFolder(l)}/install.md`)
+  expect(guide).toBe(withSettingsDoc(guide, l))
 })
 
 test('the scan finds what it is there to find', () => {

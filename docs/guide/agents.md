@@ -1,108 +1,126 @@
-# AI 夥伴和自動化
+English · [繁體中文](zh-TW/agents.md) · [日本語](ja/agents.md) · [简体中文](zh-CN/agents.md)
 
-## 連接 AI 夥伴
+<a id="ai-夥伴和自動化"></a>
 
-支援 MCP 的 OAuth 授權，或能執行指令的 AI 夥伴（例如 Claude Code、Codex），貼一段話就能連上：
+# Agents and automation
 
-1. 打開「設定 → AI 夥伴」，複製那段話，貼給 AI 夥伴。已經有 AI 夥伴時，先按「連接另一個」。
-2. AI 夥伴會請你打開 Aina 的確認頁。它給了你代碼，就確認頁面上的一樣；走 OAuth 的沒有代碼，確認「同意後會回到」的是它的網站。
-3. 按「連接」。AI 夥伴幾秒內就會連上。只想給它幾個專案的話，先在「能用哪些專案」選「僅允許部分專案」，再勾專案。
+<a id="連接-ai-夥伴"></a>
 
-- 連結 10 分鐘內有效。代碼不一樣，或不是你叫 AI 夥伴連的，就按「這不是我的」。
-- 換電腦或重新安裝時，按「接到原本那一個」，原本的設定（包括能用哪些專案）會留著。
-- AI 夥伴要連得到你開 Aina 的網址。它在別台機器上時，不能用 `localhost`。
-- 要停用時，在「設定 → AI 夥伴」從它的「⋯」移除，或打開它，只作廢其中一把 token。
+## Connecting an agent
 
-### 只能填 MCP 網址的工具
+If your agent supports OAuth for MCP, or can run commands (such as Claude Code and Codex), pasting a short prompt is all it takes:
 
-有些工具的連接設定只收一個 MCP 網址：
+1. Open “Settings → Agents”, copy the prompt and paste it to your agent. If you already have an agent, press “Connect another” first.
+2. Your agent asks you to open a page in Aina. If it gave you a code, check that the page shows the same one. With OAuth there’s no code, so check that the site under “After you allow it, you go back to” is the agent’s own.
+3. Press “Connect”. The agent is connected within a few seconds. To give it only some of your projects, first choose “Only some projects” under “Projects it can use” and check them.
 
-1. 在工具裡貼上「設定 → AI 夥伴」列出的 MCP 網址（`https://你的網址/mcp`），按連接。
-2. 瀏覽器會打開 Aina 的確認頁。沒登入就先登入。
-3. 確認「同意後會回到」的網站是那個工具的，需要時選「能用哪些專案」，按「連接」。不是你剛剛按連接的工具，就不要同意。
-4. 瀏覽器回到工具，就連上了。
+- The link works for 10 minutes. If the code is different, or you didn’t ask an agent to connect, press “This isn’t mine”.
+- If you switched computers or reinstalled the agent, choose “connect as that one”. Its settings stay as they were, including which projects it can use.
+- Your agent has to be able to reach the address you open Aina at. If it runs on another machine, that can’t be `localhost`.
+- To stop an agent, remove it from its “⋯” menu under “Settings → Agents”, or open it and revoke just one of its tokens.
 
-- 工具的伺服器要連得到這個網址。它在別台機器上時，不能用 `localhost`。
-- 同一個主機用 `http://` 和 `https://` 都打得開時，填 `https://` 的 MCP 網址，`http://` 的那一個工具會拒絕。
-- 前面有反向代理、VPN 或 WAF 限制路徑時，要讓工具連得到 `/mcp`、`/.well-known/`、`/oauth/register` 和 `/api/connect/token`。你自己的瀏覽器要能打開整個 Aina。
-- 前面是 Cloudflare，而 AI 夥伴回報 403 加 error 1010：照[安裝說明的 Cloudflare 一節](install.md#cloudflare)放行。
-- 工具要支援 MCP 的 OAuth，導回網址是 `https://`，或是本機的 `http://`。用自訂協定（像 `cursor://`）的工具連不了，改用上面貼一段話的方式。
-- 重新連接會是一個新的 AI 夥伴。要接到原本那一個，在確認頁打開「更多」，在「接到」選它。
+<a id="只能填-mcp-網址的工具"></a>
 
-其他不能執行指令的工具：在「設定 → AI 夥伴 → 手動建立」建立 AI 夥伴，再打開它，按「發 token」。
+### Tools that only take an MCP URL
 
-### 好幾個 bot 共用一條連線
+Some tools ask for nothing but an MCP URL:
 
-有些平台（例如 Rakazo）連一次，上面的每個 bot 都能用。讓它們在 Aina 各有名字和頭貼：
+1. In the tool, paste the MCP URL shown under “Settings → Agents” (`https://<your address>/mcp`) and press the connect button.
+2. Your browser opens a page in Aina. Sign in if you aren’t signed in yet.
+3. Check that the site under “After you allow it, you go back to” belongs to that tool. Choose “Projects it can use” if you want to, then press “Connect”. If it isn’t the tool you were just connecting, don’t allow it.
+4. The browser goes back to the tool, and it’s connected.
 
-1. 照上面的方法連一次。
-2. 請每個 bot 在 Aina「登記自己的名字」。它們用 `introduce` 登記，之後每次修改附上名字，不用你核准。
-3. 要頭貼的話，把圖給那個 bot，請它設成自己的。
+- The tool’s servers have to be able to reach this URL. If they’re on another machine, it can’t be `localhost`.
+- If the same host answers on both `http://` and `https://`, use the `https://` MCP URL. Tools refuse the `http://` one.
+- If a reverse proxy, VPN or WAF in front limits paths, let the tool reach `/mcp`, `/.well-known/`, `/oauth/register` and `/api/connect/token`. Your own browser has to be able to open all of Aina.
+- If you use Cloudflare and your agent reports a 403 with error 1010, let it through as described in [the Cloudflare section of the installation guide](install.md#cloudflare).
+- The tool has to support OAuth for MCP, and its redirect URL has to be `https://`, or `http://` on the local machine. Tools with a custom scheme (such as `cursor://`) can’t connect this way. Paste the prompt instead, as described above.
+- Connecting again creates a new agent. To use the existing one, open “More” on the confirmation page and choose it under “Connect as”.
 
-「設定 → AI 夥伴」的那條連線下面會列出它們，修改紀錄寫「記帳絲揪 on Rakazo」。不用的從「⋯」移除。
+For other tools that can’t run commands, create an agent under “Settings → Agents → Add by hand”, then open it and press “Create token”.
 
-名字只用來分辨是誰做的：同一條連線裡的 bot 可以冒用彼此，能碰什麼也完全相同。要分開權限，就讓它們各自連一條。
+<a id="好幾個-bot-共用一條連線"></a>
 
-### 讓工具清單短一點
+### Several bots on one connection
 
-AI 夥伴連上時，每個工具的說明都會進它的 context。只做某一類工作的，可以在 MCP 網址後面加 `?tools=`，只列出需要的幾組，用逗號分開，例如 `https://你的網址/mcp?tools=data,app`。
+On some platforms, such as Rakazo, you connect once and every bot there can use it. To give each of them a name and an avatar in Aina:
 
-| 組 | 有什麼 |
+1. Connect once, as described above.
+2. Ask each bot to “register your name” in Aina. It registers with `introduce` and adds its name to every change from then on. You don’t have to approve anything.
+3. If you want it to have an avatar, give the bot a picture and ask it to use it as its own.
+
+They’re listed under that connection in “Settings → Agents”, and the history says, for example, “Budget Bot on Rakazo”. Remove the ones you no longer need from their “⋯” menu.
+
+Names only tell you who did what. Bots on the same connection can use each other’s names, and they can all reach exactly the same things. If they should have different permissions, connect each one separately.
+
+<a id="讓工具清單短一點"></a>
+
+### A shorter list of tools
+
+When an agent connects, the description of every tool goes into its context. For an agent that does only one kind of work, add `?tools=` to the MCP URL and list only the groups it needs, separated by commas, such as `https://<your address>/mcp?tools=data,app`.
+
+| Group | What’s in it |
 |---|---|
-| `core` | 專案、節點、搜尋、修改紀錄和做法說明。每一組都會附上 |
-| `docs` | 文件、匯出和上傳圖片 |
-| `data` | 資料庫、試算表、匯入匯出和上傳要匯入的檔案 |
-| `files` | 檔案庫和匯入匯出 |
-| `app` | 做 APP：`get_app`、終端機和瀏覽器。要讀寫資料庫再加 `data` |
-| `terminal` | 終端機 |
-| `browser` | 瀏覽器 |
-| `automation` | 自動化和密鑰 |
-| `manage` | 專案改名和圖示、節點圖示、封存、還原點、頭貼和上傳頭貼的圖 |
+| `core` | Projects, nodes, search, history and skills. Always included |
+| `docs` | Documents, exporting and uploading images |
+| `data` | Databases, spreadsheets, importing, exporting and uploading files to import |
+| `files` | Files, importing and exporting |
+| `app` | Building apps: `get_app`, the terminal and the browser. Add `data` to read and write databases |
+| `terminal` | The terminal |
+| `browser` | The browser |
+| `automation` | Automation and secrets |
+| `manage` | Renaming projects and changing their icons, node icons, archiving, restore points, avatars and uploading them |
 
-不加就是全部。分組只決定列出什麼，不是權限：能做什麼照下一節。組名打錯時會連不上，回應列出可以用的名稱。改了網址要重新連接；走 OAuth 的工具可能要再同意一次。
+Without it, all tools are listed. Groups only decide what’s listed. They aren’t permissions: what an agent may do is up to the next section. With a misspelled group the agent can’t connect, and the response lists the names you can use. After you change the URL, connect again. Tools that use OAuth may ask you to allow them once more.
 
-## 決定它能碰什麼
+<a id="決定它能碰什麼"></a>
 
-AI 夥伴預設可以改你所有的專案。有兩個地方可以限制：
+## Deciding what an agent can touch
 
-- **全部的 AI 夥伴**：打開那個專案的「成員與分享」，改「所有 AI 夥伴」。
-- **其中一個 AI 夥伴**：打開「設定 → AI 夥伴」裡的它。「能用哪些專案」選全部或部分，「各專案的權限」逐一設定。
+By default, an agent can change all your projects. There are two places to limit that:
 
-兩個地方用的是同一組選項：
+- **For all agents:** open “Sharing” in the project and change “All agents”.
+- **For one agent:** open it under “Settings → Agents”. “Projects it can use” is all of them or only some, and “Access in each project” sets them one by one.
 
-| 選項 | AI 夥伴能做什麼 |
+Both places have the same options:
+
+| Option | What an agent can do |
 |---|---|
-| 可以寫入（預設） | 改內容、寫 APP、用終端機和瀏覽器 |
-| 只讀 | 看得到，不能改，也不能用終端機和瀏覽器 |
-| 私人 | 完全看不到，也不知道有這個專案 |
+| Can edit (default) | Change contents, write apps, use the terminal and the browser |
+| Read-only | See everything, but change nothing, and not use the terminal or the browser |
+| Private | See nothing, not even that the project exists |
 
-- 改了馬上生效，正在跑的指令和開著的瀏覽器分頁會停下來。從指令裡脫離、留在背景的程式不會停，要停就在「終端機」按「停止全部程式」。
-- 兩個地方不一樣時，取比較嚴的。對某一個 AI 夥伴設「可以寫入」，放寬不了「所有 AI 夥伴」的「只讀」或「私人」。
-- 「僅允許部分專案」的 AI 夥伴，看不到沒勾的和之後新增的專案。它自己建立的專案會自動算進去。
-- 在設定頁第一次改成「僅允許部分專案」時，它現在能用的專案先照舊，之後新增的才看不到。要拿掉哪個，把它設成「私人」。改成全部再改回來，清單還是原來那些專案。
-- 這類 AI 夥伴仍然能用你的個人密鑰。
-- 以前發的「只限勾選的專案」token 照舊只能用那些專案。現在不能再發這種 token，重新連接拿到的新 token 照這個 AI 夥伴的設定，不受舊的限制。
-- 別人的專案裡，你只能管自己的 AI 夥伴，而且擁有者要先打開「成員可以帶自己的 AI 夥伴進來」。擁有者的設定管所有人的。
-- AI 夥伴能用你在 Aina 瀏覽器登入過的網站。不想要的話，在「設定 → AI 夥伴」打開它，關掉「可以用瀏覽器」。送出、付款、刪除這類按鈕一律先問你。
-- 貼金鑰、決定誰能打開 APP、開關 APP 能連的網站、開放連結、改成員、刪除專案，還有倒回還原點，AI 夥伴做不到，只有人能做。你自己的 AI 夥伴做的 APP 會自動上線，你會收到通知，可以一鍵換回上一版。想每次自己按，在專案的「分享」關掉「AI 夥伴的新版自動上線」。其他成員的 AI 夥伴改過的，一律等你按。
+- Changes apply right away. Running commands and open browser tabs are stopped. Programs that detached from a command and stayed in the background keep running. To stop those, press “Stop all programs” in the terminal.
+- If the two places differ, the stricter one counts. Setting one agent to “Can edit” doesn’t override “Read-only” or “Private” under “All agents”.
+- An agent set to “Only some projects” can’t see projects you didn’t check, or projects you add later. Projects it creates itself are included automatically.
+- When you first switch an agent to “Only some projects” on the settings page, it keeps the projects it can use at that moment, and only projects added later are hidden. To take one away, set it to “Private”. If you switch to all projects and back again, the list is the same as before.
+- Such an agent can still use your personal secrets.
+- Older tokens that were limited to selected projects still work only for those projects. You can’t create such tokens anymore. If you connect again, the new token follows this agent’s settings and not the old limit.
+- In other people’s projects, you can only manage your own agents, and the owner has to turn on “Members can bring their own agents” first. What the owner sets applies to everyone’s agents.
+- Agents can use sites you’ve signed in to in Aina’s browser. If you don’t want that, open the agent under “Settings → Agents” and turn off “Can use the browser”. Buttons that send, pay or delete something always ask you first.
+- Only people can paste keys, decide who can open an app, turn an app’s sites on or off, share a link, change members, delete projects or roll back to a restore point. Agents can’t do any of these. Apps made by your own agents are published automatically. You get a notification and can bring the previous version back with one press. If you’d rather press the button yourself every time, turn off “Publish agents’ new versions automatically” under “Sharing” in the project. Anything another member’s agent has changed always waits for you.
 
-## 請它做事
+<a id="請它做事"></a>
 
-不用教它怎麼用 Aina。做 APP 和整理資料的做法內建在 MCP 裡，跟著 Aina 的版本更新。說「幫我做一個旅行記帳 APP」，它會自己去讀，做好就上線，把網址給你。
+## Giving it work
 
-## 自動化
+You don’t have to teach your agent how to use Aina. Instructions for building apps and organizing data come with the MCP connection and are updated together with Aina. Say “Make me a budget app for my trip”, and your agent reads them on its own, publishes the app when it’s done and gives you the address.
 
-從專案選單打開「自動化」。要有「開發」權限才看得到。
+<a id="自動化"></a>
 
-- **排程**用 cron，每個排程有自己的時區，預設 `Asia/Taipei`。上一次還沒跑完就跳過；伺服器關機時錯過的，開機後最多補一次。
-- **Webhook** 的網址是 `<「設定 → 網址和代理」的第一個網址>/hooks/<編號>/<密鑰>`。前面有反向代理、VPN 或 WAF 時，要讓對方服務連得到 `/hooks/`，其他路徑可以照舊擋住。網址本身就是密鑰，別讓代理把完整路徑寫進別人看得到的紀錄。一次最多 256 KB，每分鐘 60 次。
-- **做什麼**有兩種。**呼叫網址**：方法、網址、標頭和內容由建立的人寫，可以帶一個專案密鑰。送到新的網站要專案擁有者核准。**執行 APP**：執行上線版本的後端，用最後儲存的人的權限，不超過「使用」。APP 沒上線、它要連的服務被關掉，或他失去「開發」權限時不會跑，畫面會寫原因。
-- **執行 APP 失敗不會自動再試**，因為不知道做到哪裡。收到的內容會留著，修好 APP 後可以按「重播」。
-- **自動化不會通知 AI 夥伴**。要它定期做事，用它自己平台的排程；平台沒有排程的話就做不到。
-- **AI 夥伴也能設自動化**，清單和執行紀錄會寫是哪一個設的。它設的用你的權限執行，所以撤銷 AI 夥伴不會停掉它們。要停就關掉清單上的開關，或按「全部暫停」；AI 夥伴不能重新開啟你關掉的。
-- **執行紀錄**每個自動化留最近 100 筆，最多 30 天。
-- **封存或倒回專案**會停掉它的自動化，之後由你勾選要重新開啟的。
+## Automation
 
-**密鑰**放在「設定 → 密鑰」（只有你的 AI 夥伴能用），或專案的「自動化」頁最下面（由專案擁有者設定）。每個密鑰只會送往你列出的網站，回應裡出現密鑰會遮掉。Aina 擋不住的有兩件：能用密鑰的 AI 夥伴可以對那些網站做密鑰允許的任何事；對方把密鑰改寫成別的樣子傳回來，Aina 認不出來。請用權限最小的密鑰。
+Open “Automation” from the project menu. You need the Developer role to see it.
 
-自動化預設連不到內部網路。要連的話，管理員在「設定 → 內網和 DNS」開放位址並勾選「平台代發」（自動化、密鑰和 APP 的連接用同一個）。`AINA_AUTOMATION_ALLOW_PRIVATE`（`主機:埠`，用逗號分隔）不受那份清單限制，只給測試或特殊情況用。
+- **Schedules** use cron. Each has its own time zone, `Asia/Taipei` by default. If the previous run hasn’t finished, the next one is skipped. Runs missed while the server was off are made up for with one run at most after it starts.
+- **Webhooks** have the URL `<the first address under “Settings → Address and proxy”>/hooks/<id>/<secret>`. If there’s a reverse proxy, VPN or WAF in front, let the other service reach `/hooks/`. You can keep the other paths blocked. The URL itself is a secret, so don’t let the proxy write the full path to logs others can read. A request can be at most 256 KB, and there can be 60 a minute.
+- **What they do** is one of two things. **Call a URL**: whoever creates it writes the method, URL, headers and body, and can include one project secret. Sending to a new site needs the project owner’s approval. **Run an app**: this runs the backend of the live version with the permissions of whoever last saved the automation, and never more than the User role. It doesn’t run if the app isn’t published, if a service it connects to has been turned off, or if that person is no longer a Developer. The page says why.
+- **Failed app runs aren’t retried automatically**, because there’s no telling how far they got. What was received is kept, so after fixing the app you can press “Replay”.
+- **Automations don’t notify agents.** To have an agent do something regularly, use the scheduler of its own platform. If the platform doesn’t have one, it can’t be done.
+- **Agents can set up automations too.** The list and the run history say which agent did. These run with your permissions, so removing the agent doesn’t stop them. To stop them, turn off the switch in the list or press “Pause all”. Agents can’t turn on again what you’ve turned off.
+- **The run history** keeps the latest 100 runs of each automation, for at most 30 days.
+- **Archiving or rolling back a project** stops its automations. Afterwards, you check the ones to turn on again.
+
+**Secrets** are kept under “Settings → Secrets” (only your own agents can use these), or at the bottom of a project’s “Automation” page (set by the project owner). Each secret is sent only to the sites you list, and is masked if it appears in a response. There are two things Aina can’t prevent: an agent that can use a secret can do anything on those sites that the secret allows, and Aina doesn’t recognize a secret that the other side sends back in a different form. Use secrets with as few permissions as possible.
+
+By default, automations can’t reach the internal network. To allow it, an admin allows the address under “Settings → Internal network and DNS” and checks “Requests by Aina” (automations, secrets and app connections share this one). `AINA_AUTOMATION_ALLOW_PRIVATE` (`host:port`, separated by commas) isn’t limited by that list. It’s only for tests and special cases.

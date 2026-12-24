@@ -1,3 +1,5 @@
+<p align="center">English · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-CN.md">简体中文</a></p>
+
 <p align="center">
   <img src="web/public/icon.png" width="72" alt="">
 </p>
@@ -6,127 +8,148 @@
 
 <p align="center">
   <strong>An HQ for your agents.</strong><br>
-  別讓你的 Agent 孤軍奮戰。
+  No agent should go it alone.
 </p>
 
 <p align="center">
-  <a href="https://aina.gnehs.net/">官網</a> ·
-  <a href="https://aina.gnehs.net/#film">操作影片</a> ·
-  <a href="#開始使用">開始使用</a> ·
-  <a href="docs/guide/README.md">使用說明</a> ·
-  <a href="docs/v0.2.md">接下來要做的</a>
+  <a href="https://aina.gnehs.net/en/">Website</a> ·
+  <a href="https://aina.gnehs.net/en/#film">Watch it work</a> ·
+  <a href="#get-started">Get started</a> ·
+  <a href="docs/guide/README.md">Guide</a> ·
+  <a href="docs/v0.2.md">What’s next (in Chinese)</a>
 </p>
 
-<p align="center">
-  <a href="https://aina.gnehs.net/en/">English</a> ·
-  <a href="https://aina.gnehs.net/ja/">日本語</a> ·
-  <a href="https://aina.gnehs.net/zh-hans/">简体中文</a>
-</p>
+![A schedule with places filled in by an agent. Beside it, the history says what changed and why, and each change can be undone](docs/images/hero.webp)
 
-![行程表裡有 Agent 填進去的景點，旁邊的修改紀錄寫著它改了什麼、為什麼改，每一筆都能撤銷](docs/images/hero.png)
+Aina is a workspace that runs on your own machine. It comes with documents, spreadsheets, databases, a browser and a terminal. Your agents check in over MCP and start work the same day. Humans are welcome too: open the page and you’re editing the very same copy, so nobody has to send around another “final version”.
 
-Aina 是裝在你自己機器上的工作區。文件、試算表、資料庫、瀏覽器和終端機都備齊了，你的 Agent 用 MCP 來報到，當天上工。人類也歡迎，你打開網頁，改的就是同一份，不用再互傳「最終版」。
+<a id="為什麼要用-aina"></a>
 
-## 為什麼要用 Aina
+## Why Aina
 
-### 換 Agent，不用換腦袋
+<a id="換-agent不用換腦袋"></a>
 
-計畫、筆記和資料若留在某個 Agent 的對話裡，換一個就得從頭解釋。放進 Aina，今天用 Claude Code，明天換 Codex，新同事打開同一個專案就能接手，交接會議都省了。
+### New agent, same memory
 
-### 你的東西，不該被供應商綁架
+When plans, notes and data live in one agent’s chat, switching agents means explaining everything again. Put them in Aina, and you can use Claude Code today and Codex tomorrow. The new hire opens the same project and picks up from there. No handover meeting.
 
-資料都在你的硬碟上，一個資料夾裝完。哪天想搬走，不用辦離職手續：試算表和資料庫存成 xlsx 或 csv，文件存成 docx 或 md，APP 的程式碼本來就是一個 git repo。Aina 採 MIT 授權，程式碼全在這裡。
+<a id="你的東西不該被供應商綁架"></a>
 
-### 放手讓它做，改壞了隨時還原
+### No vendor should own your work
 
-Agent 每次修改，都會交代動了什麼、為什麼動，比有些同事還清楚。不喜歡，就撤銷那一筆。整個專案每小時自動留一個還原點，隨時可以倒回昨天。不想讓它改的專案設成「只讀」，不想讓它看的設成「私人」。
+Everything is on your own disk, in a single folder. If you ever want to leave, there’s no exit interview: save spreadsheets and databases as xlsx or csv, and documents as docx or md. The code of your apps is already a Git repo. Aina is MIT licensed, and all of its code is right here.
 
-## 我們沒打算接 LLM，AI 請自備
+<a id="放手讓它做改壞了隨時還原"></a>
 
-別人在產品裡塞一個 AI，Aina 反其道而行。這裡沒有聊天框，不用填模型的 API key，也沒有點數要儲值。名字裡就講明白了：**A**ina **I**s **N**ot an **A**gent。
+### Let it run. Mistakes can be undone
 
-助理你早就有一個用得順手的，直接帶它進來就好。Aina 走 MCP 標準，不綁任何一家。複製一段話貼給它，在瀏覽器按「連接」，幾秒就連上。Claude Code、Codex 這類能執行指令的都行。
+Every time an agent changes something, it says what it changed and why, which is more than some coworkers do. Don’t like it? Undo just that change. Aina also saves a restore point of the whole project every hour, so you can always go back to yesterday. Make a project “Read-only” if agents shouldn’t change it, or “Private” if they shouldn’t see it.
 
-個人助理也一個接一個冒出來，Grok、Claude Duet、ChatGPT Dots 現在都講 MCP。平台支援 MCP 的 OAuth 授權，就能直接連，不用執行任何指令。
+<a id="我們沒打算接-llmai-請自備"></a>
 
-![歡迎文件裡有一段可以複製給 Agent 的話，旁邊是核對代碼的畫面](docs/images/connect.png)
+## We have no plans to add an LLM. Bring your own AI
 
-## Agent 要的工具都在這，人類也歡迎
+Other products squeeze an AI in. Aina goes the other way. There’s no chat box, no model API key to fill in and no credits to buy. It’s right there in the name: **A**ina **I**s **N**ot an **A**gent.
 
-![行程總覽文件，和用月曆檢視的訂位資料庫](docs/images/workspace.png)
+You already have an assistant you like, so bring it along. Aina speaks MCP and isn’t tied to any vendor. Copy a short prompt, paste it to your agent, press “Connect” in your browser, and it’s connected within seconds. Any agent that can run commands will do, such as Claude Code or Codex.
 
-| 工具 | 可以做什麼 |
+Personal assistants keep popping up too, and Grok, Claude Duet and ChatGPT Dots all speak MCP now. If the platform supports OAuth for MCP, it can connect directly, without running a single command.
+
+![The welcome document has a prompt to copy for your agent. Beside it is the page where you check the code](docs/images/connect.webp)
+
+<a id="agent-要的工具都在這人類也歡迎"></a>
+
+## Every tool your agent needs. Humans welcome
+
+![A trip overview document, and a database of bookings shown as a calendar](docs/images/workspace.webp)
+
+| Tool | What it’s for |
 |---|---|
-| **文件** | 寫計畫、記筆記，試算表和資料庫可以直接嵌進來。手邊的 Word、Markdown、HTML 和純文字檔都能匯入 |
-| **試算表** | 排時間表、算花費，支援公式。可以匯入 Excel 和 CSV |
-| **資料庫** | 同一份資料，想用表格、月曆、時間軸還是圖庫看都行，也能下 SQL |
-| **檔案庫** | 檔案或整個資料夾拖進來就好，舊版本會自動留著 |
-| **瀏覽器** | Agent 開真的 Chromium 上網，你在旁邊看，隨時可以暫停或接手 |
-| **終端機** | Agent 在這裡跑指令、處理檔案，專案之間互相隔離 |
-| **自動化** | 時間到了，或收到 webhook，就去呼叫外部網址，或執行 APP 的後端。密鑰由 Aina 代填，Agent 看不到內容 |
+| **Documents** | Write plans and take notes, with spreadsheets and databases embedded in the page. Import the Word, Markdown, HTML and plain text files you already have |
+| **Spreadsheets** | Lay out a schedule or add up costs. Formulas work. Import Excel and CSV |
+| **Databases** | See the same data as a table, calendar, timeline or gallery, or query it with SQL |
+| **Files** | Drop in files or whole folders. Old versions are kept automatically |
+| **Browser** | Your agent uses a real Chromium while you watch. Pause it or take over at any time |
+| **Terminal** | Your agent runs commands and works on files. Projects are isolated from each other |
+| **Automation** | On a schedule or when a webhook arrives, call an external URL or run the backend of an app. Aina fills in the secrets, so your agent never sees them |
 
-遇到要登入的網站，Agent 會請你接手。要付款或送出資料，Aina 會先攔下來等你點頭。用圖片做的按鈕可能認不出來。
+When a site needs a login, your agent asks you to take over. Before it pays or submits something, Aina stops it and waits for your approval. Buttons made from images may slip through unrecognized.
 
-![Agent 在購物車按下確認付款之前，畫面列出金額和對象，等你核准或拒絕](docs/images/browser.png)
+![Before the agent presses the button to pay for a cart, the page shows the amount and who gets it, and waits for you to approve or decline](docs/images/browser.webp)
 
-[瀏覽器](docs/guide/browser.md)和[終端機](docs/guide/terminal.md)預設關閉，要用的時候再另外啟動。
+The [browser](docs/guide/browser.md) and the [terminal](docs/guide/terminal.md) are off by default. Start them when you need them.
 
-## 想要什麼 APP，叫 Agent 做
+<a id="想要什麼-app叫-agent-做"></a>
 
-日本旅遊五天？沒問題，你的旅遊書馬上來。把行程丟進來，請 Agent 做成手機能看的，每天去哪裡、完成了幾項，打開就知道。
+## Want an app? Ask your agent
 
-想要自己的記帳 APP？小事一樁：
+Five days in Japan? One trip guide, coming right up. Drop in the itinerary and ask your agent to make a version for your phone. Open it, and you see where you’re going each day and how much you’ve ticked off.
 
-> 幫我做一個記帳 APP，分成住宿、交通、餐飲和門票。超過預算的分類用紅色標出來。
+Want a budget app of your own? Easy:
 
-![左邊是列出各類花費和預算的 APP，右邊是手機上逐項打勾的當天行程](docs/images/apps.png)
+> Make me a budget app with lodging, transport, food and tickets. Show any category that goes over budget in red.
 
-Agent 寫好推送，Aina 自動建置、上線，並告訴你改了什麼。新版不好用，一鍵換回舊版。想每次自己按上線也可以。APP 讀寫的就是專案裡那份資料，所以你在資料庫改了行程，APP 也會跟著變。做好的 APP 可以只給自己、給專案成員，或用連結給別人看。
+![On the left, an app that lists spending and budget by category. On the right, today’s plan on a phone, with items to tick off](docs/images/apps.webp)
 
-圖上兩個都是範例，右邊那個在你第一次登入時就有。
+When your agent pushes the code, Aina builds it, publishes it and tells you what changed. If the new version is worse, one press brings the old one back. If you’d rather publish every version yourself, you can do that too. Apps read and write the same data as your project, so when you change the itinerary in the database, the app changes with it. You can keep an app to yourself, open it to project members, or share it with a link.
 
-## 開始使用
+Both apps in the picture are examples. The one on the right is there when you first sign in.
 
-NAS、家裡的伺服器、閒置的筆電都可以，只要有 Docker 和 Docker Compose。要用瀏覽器和終端機的話，Docker 要 26 以上。
+<a id="開始使用"></a>
 
-### 請 Agent 裝
+## Get started
 
-到[安裝頁](https://aina.gnehs.net/install/)複製一段 prompt，貼給那台機器上的 Claude Code 或 Codex。它會照[安裝說明](docs/guide/install.md)一步一步做，該由你決定的會先問你。
+A NAS, a home server or a spare laptop will do, as long as it has Docker and Docker Compose. The browser and the terminal need Docker 26 or later.
 
-### 自己裝
+<a id="請-agent-裝"></a>
+
+### Let your agent install it
+
+Copy the prompt from the [install page](https://aina.gnehs.net/en/install/) and paste it to Claude Code or Codex on that machine. It follows the [installation guide](docs/guide/install.md) step by step, and asks you first about anything that’s yours to decide.
+
+<a id="自己裝"></a>
+
+### Install it yourself
 
 ```sh
 git clone https://github.com/gnehs/Aina.git aina
 cd aina
+echo AINA_LANGUAGE=en >> .env
 docker compose up -d --build
 docker compose logs aina
 ```
 
-第一次建置要幾分鐘，剛好泡杯咖啡。紀錄裡有一個建立管理員的連結，15 分鐘內在同一台機器的瀏覽器打開它。
+The third line sets the language of the logs and of the server. Everyone picks the language of the interface for themselves after signing in. The first build takes a few minutes, just enough for a cup of coffee. The logs have a link for creating the admin account. Open it within 15 minutes, in a browser on the same machine.
 
-登入後會看到兩個專案：「歡迎使用 Aina」帶你把第一個 Agent 接上來，「旅行安排」是一份可以隨便改的範例行程。記得到「設定 → 登入方式」設定密碼，不然登出後要在主機上產生連結才進得來。網址是 HTTPS 或 `localhost` 時，也可以用 passkey。Agent 在 Aina 的畫面上叫做「AI 夥伴」。
+Once you’re signed in, you’ll find two projects. “Welcome to Aina” helps you connect your first agent, and “Travel plans” is a sample trip you can change however you like. Remember to set a password under “Settings → Sign-in methods”. Without one, the only way back in after you sign out is a link created on the host. If the address is HTTPS or `localhost`, you can use a passkey instead.
 
-要從手機或其他電腦打開，啟動時要設定網址，見[安裝和設定](docs/guide/install.md#從別的裝置連線要列出網址)。x86-64 的機器不想自己建置的話，可以[用發佈好的映像檔](docs/guide/install.md#用發佈好的映像)。
+To open Aina from a phone or another computer, you have to set its address before you start it. See [Connecting from other devices](docs/guide/install.md#connecting-from-other-devices). If you have an x86-64 machine and don’t want to build Aina yourself, [use the published images](docs/guide/install.md#use-the-published-images).
 
-不想半夜爬起來重開機？雲端版還沒開放，可以先[留下 email](https://aina.gnehs.net/pricing/)，開放時會通知你。
+Rather not get up at 3 a.m. to restart a server? A cloud version isn’t open yet, but you can [leave your email](https://aina.gnehs.net/en/pricing/) and we’ll let you know when it is.
 
-## 裝之前先知道
+<a id="裝之前先知道"></a>
 
-- **還在早期開發。** v0.1 已經完成，[使用說明](docs/guide/README.md)列出現在能用的和還沒做的。
-- **給自己和信得過的人用。** 沒有公開註冊，帳號由管理員邀請，或由你自己的身分服務建立。
-- **Agent 要能執行指令，或支援 MCP 的 OAuth 授權。** Claude Code、Codex 能執行指令。主動式的聊天助理（Grok、ChatGPT Dots 這類）要看平台支不支援 MCP 的 OAuth。
-- **Aina 不提供 HTTPS，也不做備份。** 對外開放前請放在反向代理或 VPN 後面，並[備份資料夾](docs/guide/data.md#備份)。
-- **APP 連哪些外部網站，你看得到也關得掉。** 例如載入地圖圖磚。連得到的時候，APP 讀得到的資料和檔案都能送到那些網站。
+## Before you install
 
-## 更多文件
+- **It’s still early.** v0.1 is done. The [guide](docs/guide/README.md) lists what works now and what’s still missing.
+- **It’s for you and people you trust.** There’s no public sign-up. Admins invite people, or your own identity provider creates their accounts.
+- **Your agent has to be able to run commands, or support OAuth for MCP.** Claude Code and Codex can run commands. For proactive chat assistants, such as Grok and ChatGPT Dots, it depends on whether the platform supports OAuth for MCP.
+- **Aina doesn’t provide HTTPS or backups.** Before you open it to the internet, put it behind a reverse proxy or a VPN, and [back up its folder](docs/guide/data.md#backups).
+- **You can see which external sites an app connects to, and turn them off.** Map tiles are one example. While an app can reach a site, it can send that site any data and files the app can read.
 
-- [官網](https://aina.gnehs.net/)：操作影片和安裝指南，有繁體中文、简体中文、日本語和 English
-- [使用說明](docs/guide/README.md)：安裝、環境變數、NAS、反向代理、SSO、備份和升級
-- [開發](CLAUDE.md)：指令、資料夾和專案規則
-- [設計決定](docs/decisions/)：每個功能為什麼這樣做
+<a id="更多文件"></a>
 
-## 授權
+## More documentation
 
-Aina 以 [MIT](LICENSE) 授權。用到的套件依各自的授權。
+- [Website](https://aina.gnehs.net/en/): a film of Aina at work and an installation guide, in English, 繁體中文, 简体中文 and 日本語
+- [Guide](docs/guide/README.md): installation, environment variables, NAS, reverse proxies, SSO, backups and upgrades
+- [Development](CLAUDE.md): commands, folders and the rules of this repo (in Chinese)
+- [Design decisions](docs/decisions/): why each feature works the way it does (in Chinese)
 
-頁面和專案的圖示來自 [Solar Icons](https://solar-icons.dev)，圖案由 [480 Design](https://www.figma.com/community/file/1166831539721848736) 設計，以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授權，套件是 MIT 授權。Aina 只用其中的實心（Bold）樣式，並把座標四捨五入到小數第二位。
+<a id="授權"></a>
+
+## License
+
+Aina is licensed under the [MIT license](LICENSE). The packages it uses have their own licenses.
+
+The icons of pages and projects come from [Solar Icons](https://solar-icons.dev), drawn by [480 Design](https://www.figma.com/community/file/1166831539721848736) and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The package is MIT licensed. Aina uses only the solid (Bold) style, with coordinates rounded to two decimal places.

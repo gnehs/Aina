@@ -1,4 +1,28 @@
 {
+  "README.zh-TW.md": {
+    "": "cf09cc89.973f1a61"
+  },
+  "docs/guide/zh-TW/README.md": {
+    "": "2894490c.8a1f9053"
+  },
+  "docs/guide/zh-TW/accounts.md": {
+    "": "2a03f47f.e8432680"
+  },
+  "docs/guide/zh-TW/agents.md": {
+    "": "85b983ed.54c6dee5"
+  },
+  "docs/guide/zh-TW/browser.md": {
+    "": "d8dd5702.c6c04167"
+  },
+  "docs/guide/zh-TW/data.md": {
+    "": "ca080358.d9730df8"
+  },
+  "docs/guide/zh-TW/install.md": {
+    "": "d4892381.4c54c127"
+  },
+  "docs/guide/zh-TW/terminal.md": {
+    "": "c59b0518.33dfd20d"
+  },
   "languages/en/skills/app-data/SKILL.md": {
     "": "eb2f5daa.1b93f5b8"
   },

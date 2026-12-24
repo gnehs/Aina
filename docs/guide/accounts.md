@@ -1,92 +1,112 @@
-# 帳號和登入
+English · [繁體中文](zh-TW/accounts.md) · [日本語](ja/accounts.md) · [简体中文](zh-CN/accounts.md)
 
-## 管理員能做什麼
+<a id="帳號和登入"></a>
 
-管理員在介面上看不到別人的專案內容，但這不是安全邊界。管理員可以產生任何帳號的重設連結，用它設新的密碼或 passkey，登入那個帳號，看到那個人看得到的所有東西。架設和管理伺服器的人本來就能讀 `/data` 裡的資料庫，Aina 擋不住，也不假裝擋得住。
+# Accounts and sign-in
 
-Aina 做的是留下紀錄：
+<a id="管理員能做什麼"></a>
 
-- 每個帳號在「設定 → 登入裝置」有一份帳號安全紀錄，記下誰在什麼時候產生或作廢重設連結、用重設連結重設、新增或移除密碼和 passkey、連結或解除 SSO、停用或啟用帳號、設為或取消管理員，以及刪除專案。只有本人看得到，管理員不能修改或刪除。
-- 帳號被重設後，本人下次登入會看到通知，說是哪個管理員產生的連結。
-- 重設會清掉原本的密碼、所有 passkey、SSO 連結和所有登入，所以本人一定會發現自己被登出。
-- 「設定 → 帳號和邀請」列出所有還沒用掉的重設連結和邀請，任何管理員都能作廢。產生連結的人不再是管理員或被停用後，他產生的連結和邀請就不能用。
+## What admins can do
 
-## 別人看得到你的什麼
+The interface doesn’t show admins what’s in other people’s projects, but that isn’t a security boundary. An admin can create a reset link for any account, use it to set a new password or passkey, sign in to that account, and see everything that person can see. Whoever installs and runs the server can read the databases in `/data` anyway. Aina can’t prevent that, and doesn’t pretend to.
 
-同一台伺服器上登入的人，加成員時找得到所有啟用中帳號的顯示名稱、帳號名稱和頭貼。看不到 email、你是不是管理員和你什麼時候上線。停用的帳號不會列出。
+What Aina does is keep a record:
 
-## 只用 passkey 登入
+- Every account has an account security log under “Settings → Devices”. It says who did what and when: created or revoked a reset link, reset the account with one, added or removed a password or passkey, linked or unlinked SSO, disabled or enabled the account, made the person an admin or took that away, and deleted a project. Only the person can see it, and admins can’t change or delete it.
+- After an account is reset, the person sees a notice at their next sign-in that names the admin who created the link.
+- A reset clears the old password, all passkeys, the SSO link and all sessions, so the person will certainly notice that none of their sessions work anymore.
+- “Settings → Accounts and invites” lists all reset links and invites that haven’t been used yet, and any admin can revoke them. Once someone is no longer an admin or has been disabled, the links and invites they created stop working.
 
-「設定 → 登入和 SSO」的「允許用密碼登入」可以關掉，之後只能用 passkey 和伺服器指令印出的一次性連結登入。要關掉，Aina 的網址必須是 HTTPS（或 `localhost`），而且每個啟用中的帳號都要先有 passkey，或已經連結 SSO，否則「設定 → 登入和 SSO」會列出還沒有的人並拒絕。關掉後，邀請和重設連結也只能設 passkey。
+<a id="別人看得到你的什麼"></a>
 
-密碼在比對前會做 Unicode 正規化（NFKC），所以用輸入法打出的全形英數字和半形是同一個密碼。
+## What others can see about you
 
-## 用 Pocket ID 登入（SSO 和 SCIM）
+When adding members, anyone signed in to the same server can find the display name, username and avatar of every active account. They can’t see your email, whether you’re an admin, or when you’re online. Disabled accounts aren’t listed.
 
-下面用 Pocket ID v3 說明。其他支援 OIDC 的身分服務照同樣的方式設定，只是畫面不同。
+<a id="只用-passkey-登入"></a>
 
-### 登入
+## Signing in with passkeys only
 
-1. 在 Pocket ID 的 OIDC Clients 新增一個 client。Callback URL 填 `<Aina 的網址>/auth/sso/callback`，例如 `https://aina.example.com/auth/sso/callback`。「設定 → 登入和 SSO」有你現在這個網址的，可以複製。Aina 有好幾個網址時，每個會用來登入的都要填一個。
-2. 記下 client ID 和 client secret。secret 只顯示一次。
-3. 在這個 client 的 Access 分頁決定誰可以登入（選群組或所有使用者）。新的 client 預設誰都不能登入。
-4. 在 Aina 的「設定 → 登入和 SSO」填身分服務的網址、client ID、client secret 和按鈕上的名稱，不用重新啟動。「群組」裡有兩項：可以自己加入的群組（例如 `family`）和管理員群組（例如 `aina-admins`）。群組填 Pocket ID 群組的 Name，不是 Friendly Name。
-   - **測試連線**：看 Aina 連不連得到，client 有沒有被接受。
-   - **試登入一次**：用還沒存的設定真的登入一次，回來會說你是誰、有沒有連到帳號、在不在管理員群組。不會建立帳號，也不會改變你現在的登入。
-   - 沒問題再儲存。換另一個身分服務時，client secret 要重新填，免得把原本的送到別的網站。
-5. 已經有 Aina 帳號的人先用原本的方式登入，到「設定 → 登入方式」按「連結 Pocket ID」。
+You can turn off “Allow password sign-in” under “Settings → Sign-in and SSO”. After that, people can sign in only with a passkey, or with a one-time link printed by the server command. To turn it off, Aina’s address has to be HTTPS (or `localhost`), and every active account needs a passkey or a linked SSO identity first. Otherwise “Settings → Sign-in and SSO” refuses and lists who is still missing one. Once it’s off, invites and reset links can only be used to set a passkey.
 
-要知道的事：
+Passwords go through Unicode normalization (NFKC) before they’re compared. Full-width letters and digits typed with an input method count as the same password as regular ones.
 
-- **Aina 用身分服務的網址加 `sub` 認人，不看 email，也不看帳號名稱。** 帳號名稱相同的人第一次用 SSO 登入時，會得到一個新帳號（例如 `ann-2`），不會進到原本的 `ann`。所以既有的人要自己連結，不能直接從登入頁進來。
-- **靠群組自動建立的帳號，每次用 SSO 登入都要還在群組裡。** 離開群組的人會看到「這個身分不能登入」。帳號不會因此停用：已經登入的裝置、密碼、passkey 和 AI 夥伴都還有效，要靠 SCIM 或手動停用。靠 SCIM 名冊建立的帳號也一樣，離開名冊就不能再用 SSO 登入。
-- 用邀請、重設連結，或自己在「設定 → 登入方式」連結的人不看群組，因為有人明確允許他。離開群組的人要留下來時，給他一個重設連結，請他選 SSO。
-- 填了管理員群組後，SSO 登入會讓管理員身分和群組一致，包括取消。最後一位啟用中的管理員不會被取消。**第一次用 SSO 登入前，先把自己放進那個群組。**
-- 還沒有任何帳號時，只有管理員群組的人可以用 SSO 建立第一個帳號。
-- Aina 的伺服器和瀏覽器都要連得到同一個身分服務的網址。
-- 身分服務請用 HTTPS。用 HTTP 時，同一個網路上的人可以冒充身分服務，登入任何帳號。啟動紀錄會警告，`localhost` 除外。
+<a id="用-pocket-id-登入sso-和-scim"></a>
 
-### SCIM：移除的人自動停用
+## Signing in with Pocket ID (SSO and SCIM)
 
-只設 SSO 的話，在 Pocket ID 移除的人只是不能再用 SSO 登入。他已經登入的瀏覽器、密碼、passkey 和 AI 夥伴都還有效，要到 Aina 的「設定 → 帳號和邀請」手動停用。設好 SCIM 就會自動停用。
+These steps use Pocket ID v3. Other identity providers that support OIDC are set up the same way, only their screens look different.
 
-1. 在 Aina 的「設定 → 登入和 SSO」最下面按「產生 token」，複製 SCIM 網址和 token。token 只顯示一次。
-2. 在 Pocket ID 的 Administration → Configuration → Features 開啟 SCIM。
-3. 在 client 的 SCIM 分頁貼上網址和 token，啟用，按 Sync now。
-4. 回到 Aina 的「設定 → 登入和 SSO」，會看到最近一次同步的時間和名冊人數。
+<a id="登入"></a>
 
-Pocket ID 每小時同步一次，有人變動時約 5 分鐘後同步。同步之後：
+### Setting up sign-in
 
-- 被移除、停用或離開允許群組的人，Aina 帳號立刻停用，所有登入和 AI 夥伴都失效。專案留著。
-- 重新加回來的人，同一個帳號會恢復，但不會恢復管理員身分。他下次用 SSO 登入時，在管理員群組裡才會再是管理員，或由別的管理員設定。
-- 管理員在 Aina 停用的帳號不會被 SCIM 恢復。已經由身分服務停用的帳號，在「設定 → 帳號和邀請」按「改由管理員停用」也一樣。
-- 停用帳號時，還沒用掉的重設連結和一次性登入連結一起作廢，恢復後也不能再用。
-- 本人解除 SSO 連結，或改連別的身分，原本的身分被移除時帳號仍然會停用。
-- 用重設連結重設過的帳號，和以前連結的身分完全切斷，SCIM 不再管它。要讓 SCIM 繼續管，重設時選 SSO，或之後到「設定 → 登入方式」重新連結。
-- 最後一位啟用中的管理員不會被停用。Aina 對這個請求回 409，「設定 → 登入和 SSO」會顯示。先設定另一位管理員，下次同步就會停用。
-- 名冊裡的人第一次用 SSO 登入時不用邀請。名冊不會自己建立帳號。
-- SCIM 的群組只存起來給 Pocket ID 核對，不給任何權限。
+1. In Pocket ID, add a client under OIDC Clients. For the Callback URL, enter `<Aina’s address>/auth/sso/callback`, such as `https://aina.example.com/auth/sso/callback`. “Settings → Sign-in and SSO” shows the one for your current address, ready to copy. If Aina has several addresses, enter one for each address people sign in at.
+2. Note the client ID and the client secret. The secret is shown only once.
+3. On the client’s Access tab, decide who can sign in (choose groups or all users). By default, nobody can sign in to a new client.
+4. In Aina, enter the identity provider’s URL, the client ID, the client secret and the name for the button under “Settings → Sign-in and SSO”. No restart is needed. Under “Groups” there are two settings: the group that can join on its own (such as `family`) and the admin group (such as `aina-admins`). Enter the Name of the Pocket ID group, not its Friendly Name.
+   - **Test connection** tells you whether Aina can reach the provider and whether the client is accepted.
+   - **Try signing in** runs a real sign-in with the settings you haven’t saved yet. It then tells you who you are, whether that’s linked to an account, and whether you’re in the admin group. It doesn’t create an account or change your current session.
+   - If everything looks right, save. When you switch to another identity provider, you have to enter the client secret again, so that the old one is never sent to a different site.
+5. If you already have an Aina account, sign in the way you always do first, then press “Link Pocket ID” under “Settings → Sign-in methods”.
 
-**管理員離開時，重新產生 token。** 產生 token 的人看過它，可能還留著。他被停用或不再是管理員之後，那把 token 只能停用帳號，不能恢復帳號，也不能讓新的人進名冊，Aina 對這些請求回 403。「設定 → 登入和 SSO」會提醒你重新產生，再貼到 Pocket ID。
+Things to know:
 
-token 只能用在產生它時的身分服務。換了身分服務之後要重新產生。
+- **Aina recognizes people by the identity provider’s URL plus `sub`, not by email or username.** Someone who signs in with SSO for the first time with a username that already exists gets a new account (such as `ann-2`), not the existing `ann`. So existing people have to link their accounts themselves, and can’t just come in from the sign-in page.
+- **People whose account was created automatically through a group have to be in that group at every SSO sign-in.** Those who have left see “This identity can’t sign in to this Aina”. Their account isn’t disabled by that: devices already signed in, passwords, passkeys and agents keep working until SCIM or an admin disables the account. The same goes for accounts created from the SCIM list: people who leave the list can no longer sign in with SSO.
+- Groups don’t matter for people who came in with an invite or a reset link, or who linked SSO themselves under “Settings → Sign-in methods”, because someone allowed them explicitly. To keep someone who has left the group, give them a reset link and ask them to choose SSO.
+- Once you’ve set an admin group, every SSO sign-in makes admin rights match the group, and that includes taking them away. The last active admin always stays one. **Put yourself in that group before you sign in with SSO for the first time.**
+- While there are no accounts at all, only people in the admin group can create the first one through SSO.
+- Both the Aina server and your browser have to be able to reach the identity provider at the same URL.
+- Use HTTPS for the identity provider. With HTTP, someone on the same network could impersonate it and sign in to any account. The startup log warns about this, except for `localhost`.
 
-Pocket ID 連到 Aina 用的網址也要列在「設定 → 網址和代理」，否則 Aina 回 403。例如 Pocket ID 在容器裡、Aina 直接跑在主機上時，SCIM 網址是 `http://host.docker.internal:3000/scim/v2`，清單要有 `http://localhost:3000` 和 `http://host.docker.internal:3000`。第一個要是你在瀏覽器用的網址。
+<a id="scim移除的人自動停用"></a>
 
-### 只允許 SSO 登入
+### SCIM: disabling people you remove
 
-「設定 → 登入和 SSO」可以打開「只允許 SSO 登入」，密碼和 passkey 就都不能登入。打開前，你自己要在同一個瀏覽器用 SSO 登入過，而且在 15 分鐘內。
+With SSO alone, people you remove from Pocket ID can no longer sign in with SSO, and that’s all. The browsers they’re signed in with, their password, passkeys and agents all keep working until you disable the account by hand under “Settings → Accounts and invites”. With SCIM, that happens automatically.
 
-打開後，已經登入的裝置不會被登出，包括之前用密碼或 passkey 登入的。那些登入會繼續有效，直到 30 天沒用或登入滿 180 天。想早點結束：
+1. In Aina, press “Create token” at the bottom of “Settings → Sign-in and SSO”, and copy the SCIM URL and the token. The token is shown only once.
+2. In Pocket ID, turn on SCIM under Administration → Configuration → Features.
+3. On the client’s SCIM tab, paste the URL and the token, enable it, and press Sync now.
+4. Back in Aina, “Settings → Sign-in and SSO” shows the time of the last sync and how many people are on the list.
 
-- 每個人在「設定 → 登入裝置」按「登出其他所有裝置」。
-- 管理員在帳號清單停用一個帳號再啟用，會登出那個人的所有裝置，也會作廢他還沒用掉的連結。
+Pocket ID syncs every hour, and about 5 minutes after someone changes. After a sync:
 
-Aina 沒有一次登出所有人的功能。
+- People who were removed, disabled or left the allowed groups have their Aina account disabled right away. All their sessions and agents stop working. Their projects stay.
+- People who are added back get the same account back, but not their admin rights. They become an admin again only if they’re in the admin group the next time they sign in with SSO, or if another admin makes them one.
+- SCIM doesn’t enable accounts that an admin disabled in Aina. The same goes for an account the identity provider already disabled, once an admin presses “Keep disabled” under “Settings → Accounts and invites”.
+- When an account is disabled, its unused reset links and one-time sign-in links are revoked too. They don’t work again after the account is enabled.
+- If someone unlinks SSO or links a different identity, their account is still disabled when the original identity is removed.
+- An account that was reset with a reset link is cut off completely from the identity it was linked to, and SCIM no longer manages it. To keep it managed by SCIM, choose SSO during the reset, or link it again later under “Settings → Sign-in methods”.
+- The last active admin is never disabled. Aina answers that request with 409, and “Settings → Sign-in and SSO” shows it. Make someone else an admin first, and the next sync disables the account.
+- People on the list don’t need an invite for their first SSO sign-in. The list doesn’t create accounts by itself.
+- SCIM groups are stored only so that Pocket ID can compare them. They don’t give anyone any rights.
 
-身分服務壞掉時，用伺服器指令 `login-link` 產生的一次性連結登入，再到「設定 → 登入和 SSO」關掉。把整套 SSO 改回（`settings reset sso`），密碼和 passkey 也會恢復；用環境變數設的話，要拿掉 `AINA_OIDC_ISSUER` 再重新啟動。改 SSO 的連線設定會先關掉「只允許 SSO 登入」，用新設定登入一次之後再打開。
+**When an admin leaves, create a new token.** Whoever created the token has seen it and may still have it. After they’re disabled or no longer an admin, that token can only disable accounts. It can’t enable accounts or put new people on the list, and Aina answers those requests with 403. “Settings → Sign-in and SSO” reminds you to create a new token, which you then paste into Pocket ID.
 
-### 在本機試 Pocket ID
+A token works only with the identity provider that was set when it was created. After you switch providers, create a new one.
 
-- Pocket ID 的 `APP_URL` 要和瀏覽器打開它的網址完全相同，passkey 才能用。只能是 HTTPS 或 `http://localhost:1411`。
-- Aina 直接跑在主機上時，身分服務的網址填 `http://localhost:1411` 可以用。Aina 也在容器裡時不行，因為容器裡的 `localhost` 是容器自己。這時請給 Pocket ID 一個兩邊都連得到的 HTTPS 網址。
+The address Pocket ID uses to reach Aina also has to be listed under “Settings → Address and proxy”. Otherwise Aina answers with 403. For example, if Pocket ID runs in a container and Aina runs directly on the host, the SCIM URL is `http://host.docker.internal:3000/scim/v2`, and the list needs both `http://localhost:3000` and `http://host.docker.internal:3000`. Put the address you use in your browser first.
+
+<a id="只允許-sso-登入"></a>
+
+### Allowing only SSO
+
+You can turn on “Allow only SSO sign-in” under “Settings → Sign-in and SSO”. Passwords and passkeys can then no longer be used to sign in. Before you turn it on, you have to have signed in with SSO yourself, in the same browser, within the last 15 minutes.
+
+After you turn it on, devices that are already signed in stay signed in, including those that used a password or passkey. Those sessions keep working until they’ve been unused for 30 days, or until 180 days after sign-in. To end them sooner:
+
+- Everyone can press “Sign out other devices” under “Settings → Devices”.
+- An admin can disable an account in the list of accounts and enable it again. This signs out all of that person’s devices, and also revokes their unused links.
+
+Aina has no way to sign everyone out at once.
+
+If the identity provider breaks down, sign in with a one-time link created with the server command `login-link`, then turn the setting off under “Settings → Sign-in and SSO”. Resetting all SSO settings (`settings reset sso`) brings back passwords and passkeys as well. If SSO is set with environment variables, remove `AINA_OIDC_ISSUER` and restart. Changing how Aina connects to SSO turns “Allow only SSO sign-in” off first. Sign in once with the new settings, then turn it on again.
+
+<a id="在本機試-pocket-id"></a>
+
+### Trying Pocket ID on your own machine
+
+- Pocket ID’s `APP_URL` has to be exactly the address you open it at in your browser, or passkeys won’t work. It can only be HTTPS or `http://localhost:1411`.
+- If Aina runs directly on the host, `http://localhost:1411` works as the identity provider’s URL. If Aina runs in a container too, it doesn’t, because `localhost` inside a container is the container itself. In that case, give Pocket ID an HTTPS address that both sides can reach.

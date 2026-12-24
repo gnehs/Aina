@@ -1,70 +1,83 @@
-# 瀏覽器
+English · [繁體中文](zh-TW/browser.md) · [日本語](ja/browser.md) · [简体中文](zh-CN/browser.md)
 
-AI 夥伴透過 MCP 操作真的 Chromium，你在「瀏覽器」節點上即時看、暫停、接手和核准。每個人在每個專案有自己的瀏覽器和登入狀態，別人看不到畫面，管理員也一樣。AI 夥伴在它能寫入的專案裡就能用，也用得到你登入過的網站。不想給的話，在「設定 → AI 夥伴」關掉它的「用瀏覽器」。
+<a id="瀏覽器"></a>
 
-> 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的 1–6 和 10 都通過。**顯示卡（7–9）只試過兩張**：RTX 5060 Ti 能用，UHD 730 進不了沙箱，會改用 CPU。用顯示卡編碼畫面（8）在 5060 Ti 上編得出來，但第一版在 Mac 的 Chrome 上播不出來，修正後還沒有在這張卡上重試。第一次啟動請照「檢查」做一遍。
+# Browser
 
-## 用 compose 啟動
+Agents control a real Chromium over MCP. You watch it live on the browser page in a project, where you can pause it, take over and approve. Everyone has their own browser and their own signed-in sites in each project. Nobody else can see the picture, not even admins. An agent can use the browser in every project it can edit, including the sites you’ve signed in to. If you don’t want that, turn off “Can use the browser” for it under “Settings → Agents”.
 
-要 Docker 26 以上。瀏覽器是另一個容器，看得到的只有 `/data/users` 和一個 socket，看不到資料庫和專案。
+> The container has been run for real on Ubuntu 24.04 (Docker 29) on arm64, and passed steps 1–6 and 10 under “Checks” below. **Graphics cards (7–9) have been tried with only two models**: an RTX 5060 Ti works, and a UHD 730 can’t get into the sandbox, so Aina uses the CPU instead. Encoding the picture on the graphics card (8) works on the 5060 Ti, but the first version couldn’t be played in Chrome on a Mac. It has been fixed, but not yet tried again on this card. Go through “Checks” once after the first start.
 
-在 `.env` 加一行 `COMPOSE_PROFILES=browser`，再啟動：
+<a id="用-compose-啟動"></a>
+
+## Starting it with Compose
+
+You need Docker 26 or later. The browser is a separate container. All it can see is `/data/users` and one socket, not your databases or projects.
+
+Add the line `COMPOSE_PROFILES=browser` to `.env`, then start it:
 
 ```sh
-docker compose pull && docker compose up -d   # 用發佈好的映像
-docker compose up -d --build                  # 從原始碼建置
+docker compose pull && docker compose up -d   # published images
+docker compose up -d --build                  # build from source
 ```
 
-- `/data` 掛的是主機路徑（例如 Unraid）時，在 [`compose.override.yaml`](install.md#自己的修改放在-composeoverrideyaml) 把 `browser` 的 `/profiles` 指到它的 `users` 資料夾，舊版 Docker 也適用。
-- `deploy/browser-seccomp.json` 是 Docker 預設的清單，加上 Chromium 自己的沙箱要用的四個系統呼叫（`clone`、`unshare`、`setns`、`chroot`）。少了它 Chromium 不會啟動，畫面會說是沙箱的問題。不要改用 `seccomp=unconfined`、`privileged` 或 `--no-sandbox`，網頁裡的惡意程式就靠沙箱擋。
-- 瀏覽器服務要知道哪些網址是 Aina 的，才擋得住。Aina 連上時會把現在的網址告訴它，在畫面改過也會。在那之前沒有 `AINA_ORIGIN`，或有一個網址讀不懂時，不提供瀏覽器，啟動紀錄會寫 `not offered, no_address`。每個網址都要以 `http://` 或 `https://` 開頭。
-- 從 Aina 拿掉的網址，在瀏覽器服務重新啟動之前還是連不到，因為它可能仍然通到 Aina。終端機、自動化和密鑰也一樣，自動化和密鑰看的是 `aina` 服務。
-- 主機關掉了 user namespace 也會有同樣的訊息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
-- Chromium 的安全更新：發佈好的映像每週一更新一次，跑[升級](install.md#升級)的指令就拿得到。自己建置時見同一節的 `--build-arg`。
+- If `/data` is mounted from a path on the host (on Unraid, for example), point `/profiles` of `browser` to its `users` folder in [`compose.override.yaml`](install.md#keep-your-changes-in-composeoverrideyaml). This also works with older versions of Docker.
+- `deploy/browser-seccomp.json` is Docker’s default list plus the four system calls that Chromium’s own sandbox needs (`clone`, `unshare`, `setns`, `chroot`). Without it, Chromium doesn’t start, and the page says there’s a problem with the sandbox. Don’t use `seccomp=unconfined`, `privileged` or `--no-sandbox` instead. The sandbox is what holds back malicious code in web pages.
+- The browser service has to know which addresses are Aina’s, or it can’t block them. Aina tells it the current ones when it connects, and again when you change them on screen. Until then, if `AINA_ORIGIN` isn’t set or one of its addresses can’t be understood, the browser isn’t offered, and the startup log says `not offered, no_address`. Every address has to start with `http://` or `https://`.
+- Addresses you remove from Aina stay blocked until the browser service restarts, because they may still lead to Aina. The same goes for the terminal, automations and secrets. For automations and secrets, it’s the `aina` service that has to restart.
+- You also get the sandbox message if the host has turned off user namespaces. On Debian and its relatives, check `sysctl kernel.unprivileged_userns_clone`. On Ubuntu, check `sysctl kernel.apparmor_restrict_unprivileged_userns`.
+- Security updates for Chromium: published images are updated every Monday, and the commands under [Upgrading](install.md#upgrading) get you the latest. If you build your own, see `--build-arg` in the same section.
 
-## 一個容器
+<a id="一個容器"></a>
 
-不用 compose 時，用含 Chromium 的映像：
+## A single container
 
-用發佈好的映像時不用建置：下面的 `docker build` 省略，最後的 `aina-single` 換成 `ghcr.io/gnehs/aina-single:main`，`seccomp=` 用從 [`aina-deploy`](install.md#用發佈好的映像) 取出的 `deploy/browser-seccomp.json`。
+Without Compose, use the image that includes Chromium.
+
+If you use the published image, there’s nothing to build: skip the `docker build` below, replace the final `aina-single` with `ghcr.io/gnehs/aina-single:main`, and for `seccomp=` use the `deploy/browser-seccomp.json` you took out of [`aina-deploy`](install.md#use-the-published-images).
 
 ```sh
 docker build --target single -t aina-single .
 docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
-  -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -e PUID=1000 -e PGID=1000 -v aina-data:/data \
+  -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -e AINA_LANGUAGE=en \
+  -e PUID=1000 -e PGID=1000 -v aina-data:/data \
   --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID \
   --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 \
   --init --shm-size 1g --security-opt seccomp=./deploy/browser-seccomp.json \
   aina-single
 ```
 
-`seccomp=` 後面是這個檔案在主機上的路徑，在 repo 以外的地方執行時請寫完整路徑。
+`seccomp=` takes the path of this file on the host. Outside the repo, write the full path.
 
-這種跑法隔離比較弱：瀏覽器程式和 Aina 是同一個系統使用者，只靠 Chromium 的沙箱隔開。開發機直接執行也一樣，它會找系統上的 Chromium 或 Playwright 裝的那一份。
+Isolation is weaker this way: the browser program and Aina are the same system user, and only Chromium’s sandbox separates them. The same is true when you run Aina directly on a development machine, where it looks for the system’s Chromium or the one Playwright installed.
 
-找不到 Chromium 時 Aina 照常運作，瀏覽器節點和管理員設定會說明原因。
+If Chromium isn’t found, Aina works as usual, and the browser page and the admin settings say why.
 
-## 設定
+<a id="設定"></a>
 
-在「設定 → 瀏覽器」改，範圍和預設見[全部的設定](install.md#全部的設定)。
+## Settings
 
-- 關掉瀏覽器會關閉正在開的，分頁留著，再打開時恢復。
-- 調低記憶體上限不會關掉正在用的瀏覽器，等它下次啟動才算。
-- 一個瀏覽器的記憶體是所有分頁加起來的，一個 YouTube 分頁約 1 GB。全部瀏覽器加起來另外受 `browser` 服務的 `mem_limit`（8 GB）限制，那個只能改 `compose.yaml`。記憶體小的主機兩個都調低。
-- **DNS**（「設定 → 內網和 DNS」）：主機或路由器用 Surge、Clash 這類代理工具、把網站解析成 `198.18.x.x` 假位址時才需要，例如 `1.1.1.1`。Aina 會向它查真的位址，確認是公開網站才連。瀏覽器打開的網站名稱會送到這個 DNS 伺服器。沒有設定時，這種網路上的網站一律打不開。終端機用同一個。
-- `AINA_BROWSER_ALLOW_PRIVATE`（`主機:埠`，用逗號分隔）不受內網位址清單的限制，連伺服器自己和 Aina 都能開。只給測試用，所以不在畫面上。
+Change these under “Settings → Browser”. For ranges and defaults, see [All settings](install.md#all-settings).
 
-## 顯示卡加速
+- Turning the browser off closes the browsers that are open. The tabs are kept, and come back when you turn it on again.
+- Lowering the memory limit doesn’t close browsers in use. It counts from their next start.
+- The memory of a browser is all its tabs together, and one YouTube tab takes about 1 GB. All browsers together are also limited by the `mem_limit` of the `browser` service (8 GB), which you can change only in `compose.yaml`. On a host with little memory, lower both.
+- **DNS** (“Settings → Internal network and DNS”): you need this only if the host or router runs a proxy tool such as Surge or Clash that resolves sites to fake `198.18.x.x` addresses. Enter, for example, `1.1.1.1`. Aina asks it for the real address, and connects only after making sure it’s a public site. The names of sites opened in the browser are sent to this DNS server. Without this setting, no site opens on such a network. The terminal uses the same one.
+- `AINA_BROWSER_ALLOW_PRIVATE` (`host:port`, separated by commas) isn’t limited by the list of internal addresses, and can even open the server itself and Aina. It’s only for tests, which is why it isn’t on screen.
 
-加速的是網頁本身的繪製（Intel 另外包括影片解碼）。傳到你畫面上的影像仍然由 Chromium 用 CPU 壓成 JPEG，但顯示卡省下的 CPU 讓 Aina 能傳更多張：有用上顯示卡時每秒最多 60 張，高解析螢幕 30 張，沒有時 20 張。網路或裝置跟不上時會跳過一些畫面，不會越來越慢。
+<a id="顯示卡加速"></a>
 
-用 NVIDIA 而且用 HTTPS（或 `localhost`）打開 Aina 時，畫面會再由顯示卡編成 H.264，流量少很多。用 HTTP 打開時瀏覽器不提供需要的解碼功能，所以仍然傳 JPEG。容器的 `NVIDIA_DRIVER_CAPABILITIES` 要有 `compute` 和 `video`，`compose.gpu-nvidia.yaml` 已經寫好，自己寫設定的要加上。編碼或播放做不到時會自動改回 JPEG，紀錄裡會有 `film:` 開頭的一行：編不出來記在 `browser`，觀看的裝置播不出來記在 `aina`。
+## Graphics acceleration
 
-一般網頁差別不大，捲動、動畫或影片時才有感。**沒有顯示卡加速時，網頁沒有 WebGL**（3D 和部分地圖）：Linux 的 Chromium 用 CPU 畫 WebGL 時，繪圖程序進不了沙箱，所以關掉。NVIDIA 沒有影片解碼，因為 Linux 的 Chromium 解影片走 VA-API。
+This speeds up drawing the web pages themselves (and on Intel, decoding video). Chromium still uses the CPU to compress the picture sent to you as JPEG, but the CPU time that the graphics card saves lets Aina send more frames: up to 60 per second with a graphics card in use, 30 on high-resolution screens, and 20 without one. When the network or your device can’t keep up, some frames are skipped, so it never falls further and further behind.
 
-顯示卡找不到、沒有用上或一直當掉時，會自動改用 CPU，瀏覽器照常能用。不需要也不要加 `privileged`、`--disable-gpu-sandbox` 或整個 `/dev/dri`。
+With NVIDIA, and with Aina opened over HTTPS (or on `localhost`), the graphics card also encodes the picture as H.264, which uses much less bandwidth. Over HTTP, browsers don’t offer the decoder this needs, so the picture is still sent as JPEG. The container’s `NVIDIA_DRIVER_CAPABILITIES` has to include `compute` and `video`. `compose.gpu-nvidia.yaml` already does, so add them if you write your own configuration. If encoding or playing doesn’t work, Aina goes back to JPEG by itself, and the log has a line that starts with `film:`. Encoding problems are logged by `browser`, and problems playing it on the viewer’s device by `aina`.
 
-用發佈好的映像時（只有 amd64），不用下面啟動的指令，把設定寫進 `.env`，之後照常用 `docker compose pull && docker compose up -d`：
+For ordinary pages there’s little difference. You notice it with scrolling, animations and video. **Without graphics acceleration, web pages have no WebGL** (used for 3D and some maps). When Chromium on Linux draws WebGL with the CPU, its graphics process can’t get into the sandbox, so WebGL is turned off. NVIDIA has no video decoding, because Chromium on Linux decodes video through VA-API.
+
+If the graphics card isn’t found, isn’t used or keeps crashing, Aina switches to the CPU by itself and the browser keeps working. You don’t need `privileged`, `--disable-gpu-sandbox` or all of `/dev/dri`, and shouldn’t add them.
+
+If you use the published images (amd64 only), skip the start commands below. Put the settings in `.env`, and use `docker compose pull && docker compose up -d` as always:
 
 ```sh
 COMPOSE_PROFILES=browser
@@ -72,51 +85,53 @@ COMPOSE_FILE=compose.yaml:compose.gpu-intel.yaml
 RENDER_GID=109
 ```
 
-- `COMPOSE_PROFILES` 在 `.env` 只能有一行，終端機也要時寫 `browser,terminal`。
-- `RENDER_GID` 換成 `stat -c %g /dev/dri/renderD128` 印出的數字。NVIDIA 改用 `compose.gpu-nvidia.yaml`，不用這一行。
-- 有 `compose.override.yaml` 時，一定要加在 `COMPOSE_FILE` 的最後面，見[這裡](install.md#自己的修改放在-composeoverrideyaml)。
+- `.env` can have only one `COMPOSE_PROFILES` line. If you want the terminal as well, write `browser,terminal`.
+- Replace the value of `RENDER_GID` with the number that `stat -c %g /dev/dri/renderD128` prints. For NVIDIA, use `compose.gpu-nvidia.yaml` and leave this line out.
+- If you have a `compose.override.yaml`, it has to come last in `COMPOSE_FILE`. See [Keep your changes in compose.override.yaml](install.md#keep-your-changes-in-composeoverrideyaml).
 
 **Intel**
 
-試過的 UHD 730 目前用不了：繪圖程序進不了沙箱，Aina 會改用 CPU。原因看起來是 Intel 的 Mesa 驅動一載入就開背景執行緒。試過的設定都避不開。其他 Intel 顯示卡還沒試過，但用的是同一套驅動。以後 Mesa 或 Chromium 更新了可以再試，照「檢查」的 7 看結果。
+The UHD 730 we tried doesn’t work for now: its graphics process can’t get into the sandbox, so Aina uses the CPU. The cause seems to be that Intel’s Mesa driver starts background threads as soon as it’s loaded, and none of the settings we tried avoid that. Other Intel graphics cards haven’t been tried, but use the same driver. It’s worth trying again after an update of Mesa or Chromium. Step 7 under “Checks” shows the result.
 
-1. 主機上要有 `/dev/dri/renderD128`。Unraid 沒有的話，在 `/boot/config/modprobe.d/` 確認沒有停用 `i915`，再重開。
-2. 有兩張卡時，確認哪一個是 Intel：`cat /sys/class/drm/renderD128/device/vendor`，`0x8086` 是 Intel，`0x10de` 是 NVIDIA。不是 128 就設 `RENDER_NODE=/dev/dri/renderD129`。
-3. 啟動：
+1. The host needs `/dev/dri/renderD128`. If it’s missing on Unraid, make sure `i915` isn’t disabled in `/boot/config/modprobe.d/`, then reboot.
+2. If you have two cards, find out which one is Intel with `cat /sys/class/drm/renderD128/device/vendor`. `0x8086` is Intel and `0x10de` is NVIDIA. If it isn’t 128, set `RENDER_NODE=/dev/dri/renderD129`.
+3. Start it:
 
    ```sh
    COMPOSE_PROFILES=browser RENDER_GID=$(stat -c %g /dev/dri/renderD128) \
      docker compose -f compose.yaml -f compose.gpu-intel.yaml up -d --build
    ```
 
-**NVIDIA（例如 RTX 5060 Ti）**
+**NVIDIA (such as the RTX 5060 Ti)**
 
-1. 主機先裝驅動和 NVIDIA Container Toolkit。Unraid 在 Apps 裝「Nvidia-Driver」外掛，兩樣都有。主機上 `nvidia-smi` 要看得到卡。
-2. 啟動：
+1. Install the driver and the NVIDIA Container Toolkit on the host. On Unraid, the “Nvidia-Driver” plugin in Apps has both. `nvidia-smi` on the host has to show the card.
+2. Start it:
 
    ```sh
    COMPOSE_PROFILES=browser \
      docker compose -f compose.yaml -f compose.gpu-nvidia.yaml up -d --build
    ```
 
-兩張都有時用 NVIDIA，「自動選」也會先選它。
+If you have both cards, use NVIDIA. “Automatic” tries it first too.
 
-## 檢查
+<a id="檢查"></a>
 
-在主機上照順序做，每一步都附上應該看到的結果。
+## Checks
 
-1. `docker compose --profile browser ps`：`aina` 是 healthy，`browser` 是 running。
-2. `docker compose logs browser`：有 `browser program ready: /usr/lib/chromium/chromium`。
-3. `docker compose exec browser ls /data`：應該失敗，因為這個容器裡沒有 `/data`。
-4. 在 Aina 建立「瀏覽器」節點，自己開 `https://example.com`，看得到畫面。每個網站都說打不開時，先看容器有沒有 DNS：`docker compose exec browser getent hosts example.com`。看到沙箱的訊息就回頭檢查 seccomp 和 user namespace。
-5. 開 `http://<NAS 的 IP>` 和 `http://169.254.169.254`：兩個都要被拒絕。
-6. 沙箱：開著一個網頁時，在主機上執行下面兩行。第一行要是 `0`。第二行的 `gpu-process` 和 `renderer` 都要是 `2`（Docker 一層，Chromium 自己一層），是 `1` 就代表那個程序沒有進沙箱。
+Do these in order on the host. Each step says what you should see.
+
+1. `docker compose --profile browser ps`: `aina` is healthy and `browser` is running.
+2. `docker compose logs browser`: there’s a line `browser program ready: /usr/lib/chromium/chromium`.
+3. `docker compose exec browser ls /data`: this should fail, because there’s no `/data` in this container.
+4. Add a browser page to a project in Aina and open `https://example.com` yourself. You should see the page. If no site opens at all, first check whether the container has DNS: `docker compose exec browser getent hosts example.com`. If you see a message about the sandbox, go back and check seccomp and user namespaces.
+5. Open `http://<the IP of your NAS>` and `http://169.254.169.254`. Both have to be refused.
+6. The sandbox: with a web page open, run these two lines on the host. The first has to print `0`. In the second, `gpu-process` and `renderer` both have to be `2` (one layer from Docker, one from Chromium itself). `1` means that process isn’t in the sandbox.
 
    ```sh
    docker compose top browser | grep -c -- '--no-sandbox\|--disable-gpu-sandbox'
    docker compose exec browser sh -c 'for p in /proc/[0-9]*; do t=$(tr "\0" " " <$p/cmdline | grep -oE "type=(gpu-process|rendere[r])"); [ -n "$t" ] && echo "$t $(grep Seccomp_filters $p/status)"; done'
    ```
-7. 顯示卡（有設才做）：開一個網頁，等 10 秒，`docker compose logs browser | grep graphics`。用上了會是 `using gpu`、`gpu_compositing enabled` 和卡的名稱，這是 Chromium 自己回報的。是 `using cpu` 就看 `note`：`no_device` 是裝置沒掛進來，`not_used` 是驅動不通，`not_sandboxed` 是驅動能用但繪圖程序進不了沙箱，`gpu_crashed` 是當掉後退回 CPU。管理員設定裡也看得到。
-8. NVIDIA 編碼畫面：用 HTTPS 看著一個一直在動的網頁，看滿兩分鐘再到主機上執行 `nvidia-smi`，程序清單裡要還有 `/opt/aina/h264`。剛打開就看不算數：改傳 JPEG 以後，它閒置一分鐘才會結束。`docker compose logs aina browser | grep film:` 也要沒有東西。
-9. Intel 影片解碼：`docker compose exec browser vainfo --display drm --device /dev/dri/renderD128` 要列出 `VAEntrypointVLD`，而且第 7 步的 `video_decode` 是 `enabled`。
-10. `docker compose stop browser`，再到主機 `ps aux | grep -c '[c]hromium'`：要是 `0`。
+7. The graphics card (only if you set one up): open a web page, wait 10 seconds, and run `docker compose logs browser | grep graphics`. If it’s in use, you see `using gpu`, `gpu_compositing enabled` and the name of the card, as reported by Chromium itself. If you see `using cpu`, look at `note`: `no_device` means the device isn’t mounted into the container, `not_used` means the driver doesn’t work, `not_sandboxed` means the driver works but the graphics process can’t get into the sandbox, and `gpu_crashed` means Aina went back to the CPU after a crash. The admin settings show this too.
+8. Encoding with NVIDIA: watch a page that keeps moving over HTTPS for a full two minutes, then run `nvidia-smi` on the host. `/opt/aina/h264` still has to be in the list of processes. Looking right after you open the page doesn’t count, because after Aina goes back to JPEG, that process stays for another minute before it ends. `docker compose logs aina browser | grep film:` also has to print nothing.
+9. Decoding video with Intel: `docker compose exec browser vainfo --display drm --device /dev/dri/renderD128` has to list `VAEntrypointVLD`, and `video_decode` in step 7 has to be `enabled`.
+10. Run `docker compose stop browser`, then `ps aux | grep -c '[c]hromium'` on the host. It has to print `0`.

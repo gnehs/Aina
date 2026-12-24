@@ -1,5 +1,7 @@
+import type { Language } from './languages'
 import { choiceName, settingWords, startupWords } from './setting-words'
 import { type SettingPage, serverSettings, settingIds, settingRow, startupSettings } from './settings'
+import { inLanguage } from './speaking'
 import { text } from './text'
 
 const { docs, pages, units, switches, applies } = text.settings
@@ -22,8 +24,8 @@ function standard(id: (typeof settingIds)[number]): string {
   return value
 }
 
-/** The list of settings in docs/guide/install.md: `bun run --cwd server settings:doc` puts it between the marks. */
-export function renderSettingsDoc(): string {
+/** The list of settings in the guide's install.md, in the current language. */
+function renderSettingsDoc(): string {
   const onPage = (page: SettingPage) =>
     settingIds
       .filter((id) => serverSettings[id].page === page)
@@ -47,9 +49,9 @@ export function renderSettingsDoc(): string {
 }
 
 const [begin, end] = ['<!-- settings:doc -->', '<!-- /settings:doc -->']
-/** The same document with the list between the marks made anew. */
-export function withSettingsDoc(guide: string): string {
+/** The same document with the list between the marks made anew, which `bun run --cwd server settings:doc` does. */
+export function withSettingsDoc(guide: string, language: Language): string {
   const [from, to] = [guide.indexOf(begin), guide.indexOf(end)]
   if (from < 0 || to < from) throw new Error(`the guide has no ${begin} … ${end}`)
-  return `${guide.slice(0, from + begin.length)}\n\n${renderSettingsDoc()}\n\n${guide.slice(to)}`
+  return `${guide.slice(0, from + begin.length)}\n\n${inLanguage(language, renderSettingsDoc)}\n\n${guide.slice(to)}`
 }

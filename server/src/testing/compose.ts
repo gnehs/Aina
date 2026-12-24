@@ -1,6 +1,7 @@
 /** What compose.yaml says about one service, for tests of the rights it gives and for running with them. */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Language } from '../core/languages'
 
 export const repoRoot = join(import.meta.dir, '..', '..', '..')
 
@@ -34,17 +35,19 @@ export const composeText = () => readFileSync(join(repoRoot, 'compose.yaml'), 'u
 type File = { readonly services: Record<string, Service>; readonly volumes: Record<string, unknown> }
 export const volumesOf = () => (Bun.YAML.parse(composeText()) as File).volumes
 
-export const guideFolder = 'docs/guide'
+export const guideFolder = (l: Language) => (l === 'en' ? 'docs/guide' : `docs/guide/${l}`)
 /** The guide with each command on one line. */
-export const guideLines = () =>
-  readdirSync(join(repoRoot, guideFolder))
-    .map((name) => readFileSync(join(repoRoot, guideFolder, name), 'utf8'))
+export const guideLines = (l: Language) =>
+  readdirSync(join(repoRoot, guideFolder(l)))
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => readFileSync(join(repoRoot, guideFolder(l), name), 'utf8'))
     .join('\n')
     .replaceAll('\\\n', ' ')
     .split('\n')
     .map((line) => line.trim().replace(/\s+/g, ' '))
 /** The commands of the guide that start aina: every container but those that only pack or unpack a backup. */
-export const guideRuns = () => guideLines().filter((line) => line.startsWith('docker run ') && !/ alpine\b/.test(line))
+export const guideRuns = (l: Language) =>
+  guideLines(l).filter((line) => line.startsWith('docker run ') && !/ alpine\b/.test(line))
 
 export function serviceOf(name: string, text = composeText()): Service {
   const service = (Bun.YAML.parse(text) as File).services[name]
