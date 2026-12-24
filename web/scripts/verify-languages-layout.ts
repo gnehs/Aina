@@ -151,7 +151,9 @@ function look(): { found: Finding[]; seenAny: boolean } {
   const shows = (el: Element) => {
     const r = el.getBoundingClientRect()
     const box = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
-    for (let up = el.parentElement; up && getComputedStyle(up).position !== 'fixed'; up = up.parentElement) {
+    // Nothing around it cuts what is fixed to the screen.
+    for (let at = el; getComputedStyle(at).position !== 'fixed' && at.parentElement; at = at.parentElement) {
+      const up = at.parentElement
       const { overflowX, overflowY } = getComputedStyle(up)
       const edge = up.getBoundingClientRect()
       if (overflowX !== 'visible') {
@@ -212,8 +214,10 @@ async function catches(page: Page) {
     add('button', 'Much too long for a button this small', { width: '60px' })
     add('p', 'Runs off the right of the screen', { position: 'fixed', top: '90px', left: `${innerWidth - 40}px` })
     const beside: Partial<CSSStyleDeclaration> = { position: 'fixed', top: '140px', width: '90px', zIndex: '9' }
-    add('button', 'Planted', { ...beside, left: '40px' })
-    add('button', 'On top', { ...beside, left: '100px' })
+    // Right of the sidebar, which would lie on top.
+    const from = Math.max(0, document.querySelector('main')?.getBoundingClientRect().left ?? 0)
+    add('button', 'Planted', { ...beside, left: `${from + 40}px` })
+    add('button', 'On top', { ...beside, left: `${from + 100}px` })
     document.querySelector('main')?.prepend(planted)
   })
   const kinds = new Set(
