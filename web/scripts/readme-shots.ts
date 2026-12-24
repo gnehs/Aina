@@ -41,7 +41,12 @@ const webWords: Readonly<Record<Language, WebWords>> = { 'zh-TW': zhTW, en, ja, 
 
 type Tree = { basis: number; tree: { id: string; title: string }[] }
 type Rows = { basis: number; rows: { cells: Record<string, string> }[] }
-type App = { repo: string; folder: string; latest: { state: string } | null; versions: { buildId: string }[] }
+type App = {
+  repo: string
+  folder: string
+  live: { url: string; number: number } | null
+  versions: { buildId: string }[]
+}
 type Layer = { png: Buffer; css: string }
 
 const asked = process.argv.slice(2)
@@ -149,17 +154,17 @@ async function takeIn(l: Language) {
       }
       throw new Error('the agent got no token')
     }
-    /** Publishes the newest version of an app once it is built, and says where it opens. */
-    async function publish(at: { projectId: string; nodeId: string }, version: number): Promise<string> {
+    /** Where an app opens with this version of it live. What the person's own agent pushes goes live by itself. */
+    async function openedAt(at: { projectId: string; nodeId: string }, version: number): Promise<string> {
       for (let i = 0; i < 300; i++) {
-        const { versions } = await call<App>(page, 'apps.get', at)
-        if (versions.length >= version) break
-        await page.waitForTimeout(200)
+        const { live, versions } = await call<App>(page, 'apps.get', at)
+        if (live?.number === version) return live.url
+        if (version === 1 && versions[0]) {
+          const { basis } = await call<Tree>(page, 'projects.get', { projectId: at.projectId })
+          await call(page, 'apps.publish', { ...at, basis, buildId: versions[0].buildId })
+        } else await page.waitForTimeout(200)
       }
-      const { versions } = await call<App>(page, 'apps.get', at)
-      const { basis } = await call<Tree>(page, 'projects.get', { projectId: at.projectId })
-      await call(page, 'apps.publish', { ...at, basis, buildId: versions[0]?.buildId })
-      return (await call<{ live: { url: string } }>(page, 'apps.get', at)).live.url
+      throw new Error(`version ${version} is not live`)
     }
 
     await page.goto(await setupLink(server))
@@ -274,7 +279,7 @@ async function takeIn(l: Language) {
       storageState: await context.storageState(),
     })
     const small = await phone.newPage()
-    await small.goto(await publish({ projectId, nodeId: node(travel.pages.app) }, 1))
+    await small.goto(await openedAt({ projectId, nodeId: node(travel.pages.app) }, 1))
     const frame = small.frameLocator('iframe')
     await frame.getByRole('checkbox').first().click()
     await frame.getByText('1 / 4').waitFor()
@@ -322,6 +327,8 @@ async function takeIn(l: Language) {
       const env = {
         PATH: process.env.PATH ?? '',
         HOME: work,
+        // Or the git of a Mac keeps the token in a keychain, which is not in this home, and asks about it.
+        GIT_CONFIG_NOSYSTEM: '1',
         GIT_TERMINAL_PROMPT: '0',
         GIT_AUTHOR_NAME: say.helper,
         GIT_AUTHOR_EMAIL: 'agent@example.test',
@@ -341,6 +348,7 @@ async function takeIn(l: Language) {
     writeFileSync(
       join(clone, folder, 'src/main.tsx'),
       `import { createRoot } from 'react-dom/client'\n${example}
+document.documentElement.lang = '${l}'
 const root = document.getElementById('root')
 if (root) createRoot(root).render(<Budget />)
 `,
@@ -350,7 +358,7 @@ if (root) createRoot(root).render(<Budget />)
     await git('-C', clone, 'push', 'origin', 'main')
     const wide = await context.newPage()
     await wide.setViewportSize({ width: 1280, height: 900 })
-    await wide.goto(await publish(app, 2))
+    await wide.goto(await openedAt(app, 2))
     await wide.frameLocator('iframe').getByText('$21,600').waitFor()
     await wide.waitForTimeout(700)
     const budget = await wide.screenshot()
@@ -401,7 +409,7 @@ if (root) createRoot(root).render(<Budget />)
       ]),
       put('connect', 760, [
         { png: welcomeDoc, css: 'left:48px; top:48px; width:1000px' },
-        { png: card, css: 'right:48px; bottom:40px; width:370px' },
+        { png: card, css: 'right:48px; bottom:40px; max-width:370px; max-height:690px' },
       ]),
       put('workspace', 760, [
         { png: doc, css: 'left:48px; top:48px; width:880px' },
