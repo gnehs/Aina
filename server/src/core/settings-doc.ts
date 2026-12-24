@@ -1,9 +1,9 @@
-import { settingWords, startupWords } from './setting-words'
+import { choiceName, settingWords, startupWords } from './setting-words'
 import { type SettingPage, serverSettings, settingIds, settingRow, startupSettings } from './settings'
 import { text } from './text'
 
-const { docs, pages, units, switches, choices, applies } = text.settings
-const names = (env: readonly string[]) => env.map((name) => `\`${name}\``).join('、')
+const { docs, pages, units, switches, applies } = text.settings
+const names = (env: readonly string[]) => text.joins.list(env.map((name) => `\`${name}\``))
 const cell = (words: string) => words.replaceAll('|', '\\|') || docs.none
 const table = (head: readonly string[], rows: readonly (readonly string[])[]) =>
   [head, head.map(() => '---'), ...rows.map((r) => r.map(cell))].map((r) => `| ${r.join(' | ')} |`).join('\n')
@@ -11,14 +11,14 @@ const table = (head: readonly string[], rows: readonly (readonly string[])[]) =>
 function range(id: (typeof settingIds)[number]): string {
   const { type } = settingRow(id)
   if (type.kind === 'number') return `${type.min}–${type.max} ${units[type.unit]}`
-  if (type.kind === 'switch') return `${switches.on}、${switches.off}`
-  if (type.kind === 'choice') return type.options.map((o) => choices[o as keyof typeof choices]).join('、')
+  if (type.kind === 'switch') return text.joins.list([switches.on, switches.off])
+  if (type.kind === 'choice') return text.joins.list(type.options.map(choiceName))
   return '—'
 }
 function standard(id: (typeof settingIds)[number]): string {
   const { type, default: value } = settingRow(id)
   if (type.kind === 'switch') return value === 'on' ? switches.on : switches.off
-  if (type.kind === 'choice') return choices[value as keyof typeof choices]
+  if (type.kind === 'choice') return choiceName(value)
   return value
 }
 

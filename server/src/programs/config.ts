@@ -8,6 +8,7 @@ import {
   settingRow,
   settingsOf,
 } from '../core/settings'
+import { setServerLanguage } from '../core/speaking'
 import { type OwnName, ownNames } from './reach'
 
 export type Env = Readonly<Record<string, string | undefined>>
@@ -55,6 +56,8 @@ export function programSettings(env: Env, by: Exclude<SettingUser, 'aina'>) {
     given,
     read(told: Told): { value: <I extends SettingId>(id: I) => SettingValue<I>; network: Network } {
       const value = under(told.set)
+      // Its log, and whatever it says that nobody asked for.
+      setServerLanguage(value('language'))
       return { value, network: { own: everyOwnName(env, told.origins), realDns: value('network.dns') } }
     },
   }

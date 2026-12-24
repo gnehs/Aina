@@ -122,7 +122,7 @@ export const isFileId = (s: string) => /^fl_[0-9A-Za-z]{1,40}$/.test(s)
 export type Unread = 'format' | 'tooLong' | 'option' | 'none' | 'many' | 'unseen'
 export type Read =
   | { readonly ok: true; readonly value: CellValue | null }
-  | { readonly ok: false; readonly reason: Unread; readonly got: string }
+  | { readonly ok: false; readonly reason: Unread; readonly got: readonly string[] }
 
 export const filterOps = [
   'eq',
@@ -159,7 +159,7 @@ const ok = (value: CellValue | null): Read => ({ ok: true, value })
 const bad = (raw: unknown, reason: Unread = 'format'): Read => ({
   ok: false,
   reason,
-  got: Array.isArray(raw) ? raw.join('、') : String(raw),
+  got: (Array.isArray(raw) ? raw : [raw]).map(String),
 })
 
 const collator = new Intl.Collator('zh-TW', { numeric: true, sensitivity: 'base' })

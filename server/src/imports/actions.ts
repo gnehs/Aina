@@ -6,6 +6,7 @@ import { fail } from '../core/errors'
 import { cleanName } from '../core/filename'
 import { type FileId, idPrefix, type NodeId, newId, type UserId } from '../core/ids'
 import { imageSizeOf } from '../core/image-size'
+import { say } from '../core/saying'
 import { BasisSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import { writeAll } from '../kinds/database/describe'
@@ -414,7 +415,7 @@ export const importTables = defineAction({
       startTable(tx, table, columns, rows)
       return { table: table.name, tableId: table.id, rows: rows.length }
     })
-    const said = made.map((m) => text.database.describe.importTable(file, m.table, m.rows))
+    const said = made.map((m) => say('database', 'importTable', file, m.table, m.rows))
     writeAll(tx, said, [])
     return { nodeId, tables: made, lost }
   },

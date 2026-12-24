@@ -69,14 +69,14 @@ export function Plot({
   const shown = active === null ? null : Math.min(active, last)
 
   const say = (i: number) =>
-    [
+    text.joins.details([
       fullLabel(points, points.keys[i] ?? ''),
       ...points.series.map((s) => {
         const v = s.values[i] ?? null
         const said = v === null ? text.noValue : formatNumber(v, format)
         return points.series.length > 1 ? `${s.name} ${said}` : said
       }),
-    ].join('，')
+    ])
 
   const point = (e: PointerEvent<HTMLDivElement>) => {
     const from = e.clientX - e.currentTarget.getBoundingClientRect().left

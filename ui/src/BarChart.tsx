@@ -121,9 +121,9 @@ function Bars({ points: given, format }: { points: Points; format: NumberFormat 
         <p className="aina-chart-note">
           {text.chart.rest(
             formatNumber(rest.count),
-            points.series
-              .map((s, i) => `${many ? `${s.name} ` : ''}${formatNumber(rest.sums[i] ?? 0, format)}`)
-              .join('、'),
+            text.joins.list(
+              points.series.map((s, i) => `${many ? `${s.name} ` : ''}${formatNumber(rest.sums[i] ?? 0, format)}`),
+            ),
           )}
         </p>
       ) : null}

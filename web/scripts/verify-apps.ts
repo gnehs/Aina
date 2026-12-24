@@ -1052,7 +1052,7 @@ try {
     const state = await ann.context.storageState()
     const others = await otherEngines()
     for (const { name, browser: engine } of [{ name: 'chromium', browser }, ...others]) {
-      const context = await engine.newContext({ storageState: state })
+      const context = await engine.newContext({ storageState: state, locale: 'zh-TW' })
       await tryOut(name, context, at, bad)
       await context.close()
     }
@@ -1250,7 +1250,7 @@ try {
   })
 
   await step(page, '拿掉小布之後，他正開著的 APP 下一次讀取就被擋', async () => {
-    const context = await browser.newContext()
+    const context = await browser.newContext({ locale: 'zh-TW' })
     const p = await context.newPage()
     await p.goto(live)
     await signIn(p)

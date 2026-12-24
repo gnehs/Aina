@@ -200,7 +200,7 @@ export function readValue(v: Value | undefined, column: Column, where: () => str
   // A code column keeps what the cell shows; a number in it was never one.
   const r = readCell(column.type === 'date' ? plain(v) : typeof v === 'object' ? valueText(v) : plain(v), column)
   if (r.ok) return r.value
-  lost.add(problems[r.reason](column.name), `${where()}：${r.got.slice(0, 40)}`)
+  lost.add(problems[r.reason](column.name), text.joins.labelled(where(), text.joins.list(r.got).slice(0, 40)))
   return null
 }
 

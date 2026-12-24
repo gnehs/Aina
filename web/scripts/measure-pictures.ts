@@ -114,7 +114,11 @@ const pick = (a: number[], q: number) =>
 try {
   const setup = await setupLink(server)
   const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 })
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 2,
+    locale: 'zh-TW',
+  })
   await context.addInitScript(probe)
   const p: Page = await context.newPage()
   p.setDefaultTimeout(60_000)

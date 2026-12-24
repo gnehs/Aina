@@ -43,7 +43,7 @@ prompt 裡沒有任何秘密，貼到哪裡都沒關係。步驟放在 `connect.
 
 ## Agent 的步驟
 
-`connect.md` 由伺服器依打開它的網址產生（`server/src/core/connect-guide.ts`）。2026-12-24 起，它最前面先請 Agent 選連接方式，能走 OAuth 的跳過下面這些步驟。裝置授權只用 `sh` 和 `curl`：
+`connect.md` 由伺服器依打開它的網址產生（指令在 `server/src/core/connect-guide.ts`，文字在 `connect-words.ts`）。2026-12-24 起，它最前面先請 Agent 選連接方式，能走 OAuth 的跳過下面這些步驟。裝置授權只用 `sh` 和 `curl`：
 
 1. `POST /api/connect` 送出 `name` 和 `system`，拿到連結、代碼和申請密碼。申請密碼存在只有自己讀得到的檔案，不印出來。
 2. 把連結和代碼給使用者。

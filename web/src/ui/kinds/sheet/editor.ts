@@ -20,11 +20,8 @@ import {
   WorkbookCopyPermission,
   WorkbookViewPermission,
 } from '@univerjs/preset-sheets-core'
-import coreZhTW from '@univerjs/preset-sheets-core/locales/zh-TW'
 import { UniverSheetsDataValidationPreset } from '@univerjs/preset-sheets-data-validation'
-import dvZhTW from '@univerjs/preset-sheets-data-validation/locales/zh-TW'
 import { UniverSheetsNotePreset } from '@univerjs/preset-sheets-note'
-import noteZhTW from '@univerjs/preset-sheets-note/locales/zh-TW'
 import {
   AuthzIoLocalService,
   createUniver,
@@ -33,7 +30,6 @@ import {
   type IPresetPlugin,
   IResourceManagerService,
   LocaleType,
-  mergeLocales,
   UserManagerService,
 } from '@univerjs/presets'
 import '@univerjs/preset-sheets-core/lib/index.css'
@@ -43,7 +39,8 @@ import { capture, portOf } from '../../../../../server/src/kinds/sheet/wire'
 import { ApiError, api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
 import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
-import { notify, reportFailure } from '../../../state/feedback'
+import { language } from '../../../language'
+import { notify, reportFailure, whyOf } from '../../../state/feedback'
 import { readScreen } from '../../../state/past'
 import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
@@ -53,6 +50,9 @@ import { pasteOverride } from './paste'
 import { type Failure, SheetSync } from './sync'
 import { theme } from './theme'
 import { addLosses, earlierEditsSent, holdPage, type Place, placeOf, signedInAt } from './unsaved'
+import { sheetWords } from './words'
+
+const univerLanguage = ({ 'zh-TW': 'ZH_TW', en: 'EN_US', ja: 'JA_JP', 'zh-CN': 'ZH_CN' } as const)[language]
 
 /** How often an open sheet asks whether someone else changed it. */
 const POLL_MS = 2000
@@ -153,9 +153,9 @@ function boot({ container, mobile, readOnly }: Options): Univer {
       : p,
   )
   return createUniver({
-    locale: LocaleType.ZH_TW,
+    locale: LocaleType[univerLanguage],
     theme,
-    locales: { [LocaleType.ZH_TW]: mergeLocales(coreZhTW, dvZhTW, noteZhTW) },
+    locales: { [LocaleType[univerLanguage]]: sheetWords.get() },
     presets: [core, UniverSheetsDataValidationPreset(), UniverSheetsNotePreset()],
     override: readOnly
       ? [
@@ -486,12 +486,9 @@ function failureKind(error: unknown): Failure {
       return { kind: 'internal', message: f.message }
     case 'conflict':
       return { kind: 'refused', why: { code: 'conflict' }, final: false }
-    case 'invalid': {
-      const message = f.issues.map((i) => i.message).join('；') || f.message
-      return { kind: 'refused', why: { code: 'refused', message }, final: false }
-    }
+    case 'invalid':
     case 'not_allowed':
-      return { kind: 'refused', why: { code: 'refused', message: f.message }, final: false }
+      return { kind: 'refused', why: { code: 'refused', message: whyOf(f) }, final: false }
     default:
       // The sheet is gone, or this person may not write any more: nothing they send will be taken.
       return { kind: 'refused', why: { code: 'refused', message: f.message }, final: true }

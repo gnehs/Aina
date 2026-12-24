@@ -945,7 +945,7 @@ export function createBrowser(deps: BrowserDeps) {
         let files: string | null = null
         if (input.action.type === 'upload') {
           const given = await handOver(h, desk, input.action.fileIds)
-          files = given.names.join('、')
+          files = text.joins.list(given.names)
           action = { type: 'upload', ref: input.action.ref, files: given.ids }
         } else action = input.action
         // Spent before it is used: whatever happens next, the same approval never presses twice.

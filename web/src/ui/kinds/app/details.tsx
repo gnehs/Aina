@@ -81,7 +81,7 @@ function Body({ store, developer, owner }: Opened) {
             {v.requested && v.buildId === asked?.buildId ? (
               <div className="app-version-asked">
                 <p>{(owner ? t.asks : t.asksOwner)(v.requested.by, n)}</p>
-                <p>「{v.requested.note}」</p>
+                <p>{text.joins.quoted(v.requested.note)}</p>
               </div>
             ) : null}
             <div className="app-actions">
@@ -110,7 +110,7 @@ function Body({ store, developer, owner }: Opened) {
     <div className="app-details">
       <section aria-labelledby="app-live">
         <h3 id="app-live" className="block-title">
-          {live ? `${t.liveTitle}：${t.version(live.number ?? 0)}` : t.liveTitle}
+          {live ? text.joins.labelled(t.liveTitle, t.version(live.number ?? 0)) : t.liveTitle}
         </h3>
         <p className="app-version-meta">
           {live?.actor ? <ActorAvatar actor={live.actor} /> : null}{' '}

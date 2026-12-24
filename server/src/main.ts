@@ -5,16 +5,22 @@ import { isSafeIssuer } from './actions/settings'
 import { isUpload } from './adapters/body'
 import type { LiveHandler } from './adapters/live'
 import { webApp } from './adapters/static'
-import { configFromEnv, openAina } from './app'
+import { configFromEnv, languageIn, openAina } from './app'
 import { loginPolicy } from './auth/logins'
+import { setServerLanguage } from './core/speaking'
 import { text } from './core/text'
 import { isolates } from './isolate/pool'
 
 /** The one process: API, MCP and the built web app (web/dist) on one port. */
 const config = configFromEnv()
+// What keeps it from starting is said in the environment's language, everything after in the setting's.
+setServerLanguage(languageIn(process.env))
 const webDist = join(import.meta.dir, '..', '..', 'web', 'dist')
 
 const aina = openAina(config.dataDir, { ...config, env: process.env })
+const speakAsSet = () => setServerLanguage(aina.settings.value('language'))
+speakAsSet()
+aina.settings.onChange(speakAsSet)
 // Requests are handled after this module has run, so `app` exists by the first one; it needs the
 // port actually bound (PORT=0 picks one) to know this machine's own addresses.
 const server = Bun.serve({

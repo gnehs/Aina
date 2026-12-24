@@ -45,7 +45,8 @@ function linked(row: MappedRow, columns: readonly Column[], lost: ReturnType<typ
     const words = cells[c.id]
     if (words === undefined) continue
     const { ids, missed } = matchNames(String(words), c)
-    for (const { name, reason } of missed) lost.add(problems[reason](c.name), `${row.number}：${name.slice(0, 40)}`)
+    for (const { name, reason } of missed)
+      lost.add(problems[reason](c.name), text.joins.labelled(String(row.number), name.slice(0, 40)))
     if (ids.length) cells[c.id] = ids
     else delete cells[c.id]
   }

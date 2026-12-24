@@ -132,8 +132,7 @@ function AgentNote({ run, projectId, nodeId, session, onDismiss }: Doc & { run: 
       <span className="visually-hidden">{t.of(actor.onBehalfOf.name)}</span>
     </>
   )
-  if (nth > 1)
-    return <Note avatar={<ActorAvatar actor={actor} size={20} />} who={who} when={`${what(run)}${t.sameChange}`} />
+  if (nth > 1) return <Note avatar={<ActorAvatar actor={actor} size={20} />} who={who} when={t.sameChange(what(run))} />
   return (
     <Note
       avatar={<ActorAvatar actor={actor} size={32} />}

@@ -18,6 +18,7 @@ import { appsPath } from '../core/app-places'
 import { clientAddress, type TrustedProxies } from '../core/client-address'
 import { connectGuide } from '../core/connect-guide'
 import { notFound } from '../core/errors'
+import { isLanguage, type Language, wantedLanguage } from '../core/languages'
 import {
   authorizationPath,
   authorizationServerPath,
@@ -40,6 +41,7 @@ import {
   UsernameSchema,
   z,
 } from '../core/schema'
+import { currentLanguage, inLanguage, speak, speaking } from '../core/speaking'
 import { text } from '../core/text'
 import type { LinkVisitor } from '../core/visitor'
 import type { Registry } from '../registry'
@@ -191,6 +193,13 @@ const connectErrors = {
 const stateLength = 2048
 const passwordForm = z.object({ password: NewPasswordSchema })
 
+/** The same, in the language of this request for as long as the socket is open. */
+const heardIn = (h: LiveHandler): LiveHandler => ({
+  open: speaking((s) => h.open(s)),
+  message: speaking((data) => h.message(data)),
+  close: speaking(() => h.close()),
+})
+
 /**
  * One generic route for every action, the MCP endpoint, and the thin login endpoints that run before
  * there is a Session. This file knows wire formats only: no business rules, no database.
@@ -210,6 +219,8 @@ export function createHttpApp(deps: {
   directories: Directories
   /** Ends what still runs for whoever may not go on, as every action that changes something does. */
   settle: () => Promise<void>
+  /** `of`: what this session's person chose, null when they never did. `server`: for whom nothing else says. */
+  language: { of: (session: Session) => Language | null; server: () => Language }
   /** The address SCIM resources name themselves by. */
   siteUrl: () => string
   files: Files['web']
@@ -233,7 +244,18 @@ export function createHttpApp(deps: {
     json(JSON.stringify({ ok: false, error: { code, message } }), status)
   const html = (body: string, status: number) =>
     new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
-  const linkInvalid = () => html(linkInvalidPage, 404)
+  const linkInvalid = () => html(linkInvalidPage(), 404)
+  /** Whom this turned out to be from. Until then a request is in the language its browser asks for. */
+  const speakTo = <S extends Session | null>(session: S): S => {
+    const language = session && deps.language.of(session)
+    if (language) speak(language)
+    return session
+  }
+  /** For what is fetched by an address that names its language, as `l`. */
+  const askedLanguage = (c: Context<Env>): Language => {
+    const asked = c.req.query('l')
+    return isLanguage(asked) ? asked : currentLanguage()
+  }
 
   let warnedProxy = false
   const clientOf = (c: Context<Env>): Client => {
@@ -321,12 +343,12 @@ export function createHttpApp(deps: {
   const identify = (c: Context<Env>, surface: 'web' | 'mcp'): Who => {
     const request = c.req.raw
     if (request.headers.has('authorization')) {
-      const session = deps.authenticate(request, surface)
+      const session = speakTo(deps.authenticate(request, surface))
       return session ? { session } : { error: failure('unauthenticated', text.errors.unauthenticated, 401) }
     }
     const loginCookie = names(request).login
     const secret = surface === 'web' ? getCookie(c, loginCookie) : undefined
-    const session = secret ? deps.auth.session(secret) : null
+    const session = speakTo(secret ? deps.auth.session(secret) : null)
     if (!session) {
       const res = failure('unauthenticated', text.errors.unauthenticated, 401)
       if (secret) res.headers.append('set-cookie', clearCookie(loginCookie))
@@ -340,6 +362,15 @@ export function createHttpApp(deps: {
     }
     return { session }
   }
+
+  app.use('*', (c, next) =>
+    inLanguage(wantedLanguage(c.req.header('accept-language')) ?? deps.language.server(), async () => {
+      await next()
+      if (!c.res.headers.get('content-type')?.startsWith('text/html') || isAppPath(c.req.path)) return
+      c.res.headers.set('content-language', currentLanguage())
+      c.res.headers.append('vary', 'Accept-Language, Cookie')
+    }),
+  )
 
   app.use('*', async (c, next) => {
     await next()
@@ -366,11 +397,15 @@ export function createHttpApp(deps: {
     if (allowed && isAppPath(c.req.path)) {
       const login = () => {
         const secret = getCookie(c, names(c.req.raw).login)
-        return secret ? deps.auth.session(secret) : null
+        return speakTo(secret ? deps.auth.session(secret) : null)
       }
       const client = clientOf(c)
       const address = client.ip
-      return deps.apps.handle(c.req.raw, siteOf(c.req.raw), { login, address, upgrade: c.env?.upgrade ?? null })
+      return deps.apps.handle(c.req.raw, siteOf(c.req.raw), {
+        login,
+        address,
+        upgrade: c.env?.upgrade ? (h, protocol) => c.env.upgrade?.(heardIn(h), protocol) ?? false : null,
+      })
     }
     if (c.req.path === '/healthz' || allowed) return next()
     const [first] = deps.config.origins()
@@ -521,12 +556,18 @@ export function createHttpApp(deps: {
     }),
   )
 
-  /** What an agent reads to connect itself (docs/decisions/18). Its addresses are the ones it was read at. */
+  /**
+   * What an agent reads to connect itself (docs/decisions/18). Its addresses are the ones it was read at. The
+   * agent does not say what language it reads, so the words it was given have it in the address.
+   */
   app.get('/connect.md', (c) =>
-    c.body(connectGuide(siteOf(c.req.raw)), 200, {
-      'content-type': 'text/markdown; charset=utf-8',
-      'cache-control': 'no-store',
-    }),
+    inLanguage(askedLanguage(c), () =>
+      c.body(connectGuide(siteOf(c.req.raw)), 200, {
+        'content-type': 'text/markdown; charset=utf-8',
+        'content-language': currentLanguage(),
+        'cache-control': 'no-store',
+      }),
+    ),
   )
 
   /** OAuth's device authorization (RFC 8628), with what the agent says about itself in place of a client id. */
@@ -546,8 +587,8 @@ export function createHttpApp(deps: {
     if (refused) return refused
     const parsed = connectForm.safeParse(await formOf(c))
     if (!parsed.success) {
-      const why = explainIssues(parsed.error.issues).map((i) => `${i.path}：${i.message}`)
-      return oauthError('invalid_request', why.join('；'))
+      const why = explainIssues(parsed.error.issues).map((i) => text.joins.labelled(i.path, i.message))
+      return oauthError('invalid_request', text.joins.clauses(why))
     }
     const r = deps.connections.request(parsed.data, clientOf(c).ip)
     if (!r.ok) {
@@ -740,7 +781,8 @@ export function createHttpApp(deps: {
     if ('error' in who) return who.error
     const handler = open(who.session, c.req.param('projectId') ?? '')
     if (!handler) return failure('not_found', text.errors.notFound, 404)
-    if (c.env?.upgrade?.(handler)) return new Response(null)
+    // What it says later is not said in this request any more.
+    if (c.env?.upgrade?.(heardIn(handler))) return new Response(null)
     handler.close()
     return failure('invalid', text.errors.invalid, 426)
   }
@@ -883,7 +925,7 @@ export function createHttpApp(deps: {
   const asset = (body: string, type: string) => () =>
     new Response(body, { headers: { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-cache' } })
   app.get(pageAssets.style, asset(pageStyle, 'text/css'))
-  app.get(pageAssets.script, asset(pageScript, 'text/javascript'))
+  app.get(pageAssets.script, (c) => inLanguage(askedLanguage(c), () => asset(pageScript(), 'text/javascript')()))
 
   app.get('/auth/methods', (c) => {
     c.header('cache-control', 'no-store')
@@ -1102,6 +1144,13 @@ export function createHttpApp(deps: {
   })
 
   app.get('/healthz', (c) => c.text('ok'))
+  // The page itself comes in the language its person chose. A view link's looks at no login.
+  app.get('/*', (c, next) => {
+    const secret =
+      c.req.path.startsWith('/assets/') || c.req.path === sharedPage ? null : getCookie(c, names(c.req.raw).login)
+    speakTo(secret ? deps.auth.session(secret) : null)
+    return next()
+  })
   for (const h of deps.staticFiles) app.get('/*', h)
   return app
 }

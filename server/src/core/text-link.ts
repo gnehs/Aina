@@ -1,8 +1,10 @@
+import type { Words } from './languages'
+
 /**
  * What a person is asked before an app takes them out of Aina, and what the console says when nobody is
  * asked (docs/decisions/26). The web app and the page around an app opened by itself say the same.
  */
-export const linkText = {
+const link = {
   title: '要打開外部網站嗎？',
   to: '會連到',
   address: '完整網址',
@@ -23,3 +25,14 @@ export const linkText = {
     quiet: 'Aina 沒有打開連結：剛剛問過，過幾秒再試。',
   },
 } as const
+
+/**
+ * What a person pastes to an agent to connect it. `origin` is where they open this Aina. The MCP address
+ * comes first: an agent that can use OAuth needs nothing else, the guide and the name are for the others.
+ */
+const prompt = (origin: string): string =>
+  `請用 MCP 連到我的 Aina：${origin}/mcp\n支援 OAuth 就直接連，我會在瀏覽器確認。\n不支援再讀 ${origin}/connect.md?l=zh-TW，照裡面的步驟申請。名字用你平常的稱呼，系統寫你在哪個工具或平台上執行。`
+
+/** Said by the web app and by the server's own pages, so web/src/text.ts has them too. */
+export const linkWords = { linkText: link, connectPrompt: prompt }
+export type LinkWords = Words<typeof linkWords>

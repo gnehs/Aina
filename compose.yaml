@@ -5,6 +5,7 @@
 #   PUID=1000
 #   PGID=1000
 #   COMPOSE_PROFILES=browser,terminal
+#   AINA_LANGUAGE=en
 #
 # The rest is set at each service below. docs/guide/install.md says what everything is.
 
@@ -20,6 +21,9 @@ x-shared: &shared
   # used, so X-Forwarded-Proto is not needed.
   AINA_ORIGIN: "${AINA_ORIGIN:-http://localhost:${AINA_PORT:-3000}}"
   AINA_PORT: "${AINA_PORT:-3000}"
+  # Of the logs, the server commands and whoever has not chosen one: zh-TW, en, ja or zh-CN. An admin can
+  # change it later in Aina's settings.
+  AINA_LANGUAGE: "${AINA_LANGUAGE:-}"
 
 services:
   aina:

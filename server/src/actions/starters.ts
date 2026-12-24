@@ -8,12 +8,14 @@ import { assertSession, type Session } from '../core/actor'
 import { fail } from '../core/errors'
 import { type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
 import type { NodeKind } from '../core/kinds'
+import { currentLanguage } from '../core/speaking'
 import type { SampleKind } from '../core/starters'
 import { dayIn } from '../core/starters/dates'
 import * as trip from '../core/starters/travel'
 import { travelAppFiles } from '../core/starters/travel-app'
 import * as welcome from '../core/starters/welcome'
-import { text } from '../core/text'
+import { type StarterWords, starterWords } from '../core/starters/words'
+import { connectPrompt, text } from '../core/text'
 import type { AinaDb } from '../store/aina-db'
 import { failpoint } from '../store/failpoint'
 import type { Deletion } from './deletion'
@@ -46,7 +48,7 @@ type Trip = NonNullable<welcome.WelcomeFacts['trip']>
 
 export function createStarters(deps: StarterDeps) {
   const { aina, call } = deps
-  const reason = text.starters.reason
+  const reason = () => text.starters.reason
 
   /** One at a time for each person, so two tabs never make two of anything. */
   const queues = new Map<UserId, Promise<unknown>>()
@@ -85,7 +87,7 @@ export function createStarters(deps: StarterDeps) {
   async function project(session: Session, userId: UserId, name: string, icon: string): Promise<ProjectId> {
     const id = newId.project()
     aina.setStarterState(userId, [...aina.starterState(userId).building, id])
-    deps.createProject(session, writeMetaFor(aina, session, 'projects.create', { reason }), { name }, id)
+    deps.createProject(session, writeMetaFor(aina, session, 'projects.create', { reason: reason() }), { name }, id)
     await call(session, 'projects.set_icon', { projectId: id, icon })
     return id
   }
@@ -93,7 +95,7 @@ export function createStarters(deps: StarterDeps) {
   /** A write on the project as it is now. */
   async function write<T = unknown>(session: Session, projectId: ProjectId, action: string, input: object) {
     const { basis } = await call<{ basis: number }>(session, 'projects.get', { projectId })
-    return call<T>(session, action, { ...input, projectId, basis, reason })
+    return call<T>(session, action, { ...input, projectId, basis, reason: reason() })
   }
 
   async function node(session: Session, projectId: ProjectId, kind: NodeKind, title: string, icon: string) {
@@ -109,8 +111,7 @@ export function createStarters(deps: StarterDeps) {
   const fill = (session: Session, projectId: ProjectId, nodeId: string, markdown: string) =>
     write(session, projectId, 'doc.insert_blocks', { nodeId, afterBlockId: null, markdown })
 
-  async function schedule(session: Session, projectId: ProjectId, nodeId: string, plan: trip.TravelPlan) {
-    const grid = trip.scheduleGrid(plan)
+  async function schedule(session: Session, projectId: ProjectId, nodeId: string, grid: trip.ScheduleGrid) {
     const tab = 'sheet1'
     const style = (extra: object) => ({ vt: 2, tb: 3, ...extra })
     const head = style({ bl: 1, bg: { rgb: '#eef0f2' }, cl: { rgb: '#1f2933' }, ht: 2 })
@@ -147,7 +148,7 @@ export function createStarters(deps: StarterDeps) {
     const cells = Object.entries(styled).flatMap(([r, row]) =>
       Object.entries(row).map(([c, cell]) => [tab, Number(r), Number(c), cell]),
     )
-    const widths = grid.header.map((_, c) => [c, { w: c === 0 ? 110 : 132 }] as const)
+    const widths = grid.widths.map((w, c) => [c, { w }] as const)
     await write(session, projectId, 'sheet.apply', {
       nodeId,
       mutations: [
@@ -181,15 +182,22 @@ export function createStarters(deps: StarterDeps) {
   }
 
   /** The database with its three tables and their views; answers the table of bookings, shown as a calendar. */
-  async function database(session: Session, projectId: ProjectId, nodeId: string, plan: trip.TravelPlan) {
+  async function database(
+    session: Session,
+    projectId: ProjectId,
+    nodeId: string,
+    plan: trip.TravelPlan,
+    w: StarterWords['travel'],
+  ) {
+    const columns = trip.tablesOf(w)
     const before = await call<{ tables: { name: string }[] }>(session, 'database.table_names', { projectId, nodeId })
     await write(session, projectId, 'database.change_tables', {
       nodeId,
       ops: [
         ...(['places', 'bookings', 'plan'] as const).map((key) => ({
           op: 'add',
-          name: trip.tableNames[key],
-          columns: trip.tableColumns[key],
+          name: w.tables[key],
+          columns: columns[key],
         })),
         ...before.tables.map((t) => ({ op: 'delete', table: t.name })),
       ],
@@ -197,7 +205,7 @@ export function createStarters(deps: StarterDeps) {
     for (const key of ['places', 'bookings', 'plan'] as const) {
       await write(session, projectId, 'database.write_rows', {
         nodeId,
-        table: trip.tableNames[key],
+        table: w.tables[key],
         rows: plan.rows[key].map((cells) => ({ cells })),
       })
     }
@@ -209,45 +217,47 @@ export function createStarters(deps: StarterDeps) {
           change: { op: 'add', name, type },
         })
       ).viewId
-    await view(trip.tableNames.places, text.starters.gallery, 'gallery')
-    const calendar = await view(trip.tableNames.bookings, text.starters.calendar, 'calendar')
+    await view(w.tables.places, text.starters.gallery, 'gallery')
+    const calendar = await view(w.tables.bookings, text.starters.calendar, 'calendar')
     // In front of the others, so a link to the table opens the calendar.
     await write(session, projectId, 'database.change_view', {
       nodeId,
-      table: trip.tableNames.bookings,
+      table: w.tables.bookings,
       change: { op: 'move', viewId: calendar, after: null },
     })
-    await view(trip.tableNames.plan, text.starters.calendar, 'calendar')
+    await view(w.tables.plan, text.starters.calendar, 'calendar')
     const { tables } = await call<{ tables: { id: string; name: string }[] }>(session, 'database.table_names', {
       projectId,
       nodeId,
     })
-    return tables.find((t) => t.name === trip.tableNames.bookings)?.id ?? fail.notFound()
+    return tables.find((t) => t.name === w.tables.bookings)?.id ?? fail.notFound()
   }
 
   async function travel(session: Session, userId: UserId) {
     const timeZone = aina.user(userId)?.timezone ?? 'UTC'
-    const plan = trip.travelPlan(dayIn(timeZone, deps.now()))
-    const name = await freeName(session, trip.travelName)
+    const language = currentLanguage()
+    const words = starterWords[language]
+    const w = words.travel
+    const plan = trip.travelPlan(dayIn(timeZone, deps.now()), words)
+    const name = await freeName(session, w.name)
     const id = await project(session, userId, name, trip.travelIcon)
-    const names = trip.nodeNames
+    const names = w.pages
     const icons = trip.nodeIcons
     const overview = await node(session, id, 'doc', names.overview, icons.overview)
     const sheet = await node(session, id, 'sheet', names.schedule, icons.schedule)
     const data = await node(session, id, 'database', names.data, icons.data)
     const app = await node(session, id, 'app', names.app, icons.app)
-    await schedule(session, id, sheet, plan)
-    const bookings = await database(session, id, data, plan)
+    await schedule(session, id, sheet, trip.scheduleGrid(plan, w))
+    const bookings = await database(session, id, data, plan, w)
     try {
-      const table = trip.tableNames.plan
-      await deps.apps.start(session, id, app, (dir) => travelAppFiles(dir, data, table), reason)
+      await deps.apps.start(session, id, app, (dir) => travelAppFiles(dir, data, words, language), reason())
     } catch (e) {
       // Without git here the APP keeps the template; the rest of the trip is whole all the same.
       deps.log('the sample APP was not written:', e)
     }
     const at = (n: string) => `/p/${id}/n/${n}`
     const paths = { calendar: `${at(data)}?table=${bookings}`, data: at(data), schedule: at(sheet), app: at(app) }
-    await fill(session, id, overview, trip.overview(plan, paths))
+    await fill(session, id, overview, trip.overview(plan, w, paths))
     const links: Trip = {
       name,
       project: `/p/${id}`,
@@ -261,22 +271,26 @@ export function createStarters(deps: StarterDeps) {
 
   /** The welcome project is made first, so it stands first, and written last, so it can link to the trip. */
   async function welcomeProject(session: Session, userId: UserId, makeTrip: () => Promise<Trip | null>) {
-    const name = await freeName(session, welcome.welcomeName)
+    const words = starterWords[currentLanguage()]
+    const name = await freeName(session, words.welcome.name)
     const id = await project(session, userId, name, welcome.welcomeIcon)
-    const doc = await node(session, id, 'doc', welcome.welcomeDocName, welcome.welcomeDocIcon)
+    const doc = await node(session, id, 'doc', words.welcome.page, welcome.welcomeDocIcon)
     failpoint('starter.between')
     const links = await makeTrip()
     await fill(
       session,
       id,
       doc,
-      welcome.welcomeDoc({
-        site: deps.siteUrl(),
-        isAdmin: aina.user(userId)?.isAdmin === true,
-        ...deps.has,
-        here: { files: `/p/${id}/files`, automation: `/p/${id}/automation` },
-        trip: links,
-      }),
+      welcome.welcomeDoc(
+        {
+          prompt: connectPrompt(deps.siteUrl()),
+          isAdmin: aina.user(userId)?.isAdmin === true,
+          ...deps.has,
+          here: { files: `/p/${id}/files`, automation: `/p/${id}/automation` },
+          trip: links,
+        },
+        words,
+      ),
     )
     return { projectId: id, nodeId: doc } satisfies Opening
   }

@@ -160,7 +160,13 @@ function pickTab(model: SheetModel, name: string | undefined): TabModel {
   const tab = name === undefined ? model.tabs[0] : model.tabs.find((t) => t.name === name)
   if (!tab) {
     return fail.invalid([
-      { path: 'tab', message: text.sheet.noTab(name ?? '', model.tabs.map((t) => `「${t.name}」`).join('、')) },
+      {
+        path: 'tab',
+        message: text.sheet.noTab(
+          name ?? '',
+          model.tabs.map((t) => t.name),
+        ),
+      },
     ])
   }
   return tab

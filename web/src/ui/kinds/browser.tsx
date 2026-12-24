@@ -430,7 +430,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     <section ref={pane} className="browser-pane" aria-label={t.label}>
       <div className="browser-main">
         <p className="visually-hidden" role="status">
-          {[agent ? statusOf(agent) : '', ...waitingWords].filter(Boolean).join('。')}
+          {t.announced([agent ? statusOf(agent) : '', ...waitingWords].filter(Boolean))}
         </p>
 
         {compact ? null : <TabStrip {...strip} />}

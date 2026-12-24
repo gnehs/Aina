@@ -1,13 +1,19 @@
 import { isNodeKind, type NodeId, type NodeKind, type ProjectId } from '../../domain'
 import { type Chunk, chunk } from '../OnDemand'
+import { docWords } from './doc/words'
+import { sheetWords } from './sheet/words'
+
+/** An editor from a package, and that package's words in the language of the page. */
+const withWords = async <T>(view: Promise<T>, words: { bring: () => Promise<void> }): Promise<T> =>
+  (await Promise.all([view, words.bring()]))[0]
 
 /**
  * One chunk per kind, loaded when a node of that kind opens. Heavy editors (the spreadsheet alone is
  * 1.4 MB compressed) must never land in the shell's own bundle: add them here, not as static imports.
  */
 export const kindViews: Record<NodeKind, Chunk> = {
-  doc: chunk(() => import('./doc')),
-  sheet: chunk(() => import('./sheet')),
+  doc: chunk(() => withWords(import('./doc'), docWords)),
+  sheet: chunk(() => withWords(import('./sheet'), sheetWords)),
   database: chunk(() => import('./database')),
   app: chunk(() => import('./app')),
   browser: chunk(() => import('./browser')),

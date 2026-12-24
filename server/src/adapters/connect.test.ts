@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createConnections } from '../auth/connect'
 import { createLimits, loginLimits } from '../auth/limits'
-import { connectPrompt } from '../core/connect'
-import { text } from '../core/text'
+import { connectWords } from '../core/connect-words'
+import { type Language, languages } from '../core/languages'
+import { inLanguage } from '../core/speaking'
+import { connectPrompt, text } from '../core/text'
 import { type Browser, browser, site } from '../testing/browser'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
@@ -637,8 +639,43 @@ describe('/connect.md', () => {
     w.close()
   })
 
-  test('the words a person pastes give the MCP address first, then the guide, both where they open Aina', () => {
-    const addresses = connectPrompt('https://aina.example.com').match(/https?:[\w:/.-]+/g)
-    expect(addresses).toEqual(['https://aina.example.com/mcp', 'https://aina.example.com/connect.md'])
+  test.each(languages)('the words a person pastes in %s give the MCP address, then the guide in that language', (l) => {
+    const addresses = inLanguage(l, () => connectPrompt('https://aina.example.com')).match(/https?:[\w:/.?=-]+/g)
+    expect(addresses).toEqual(['https://aina.example.com/mcp', `https://aina.example.com/connect.md?l=${l}`])
+  })
+
+  test('is in the language its address asks for, else in the reader’s, with the same commands in all', async () => {
+    const w = createWorld()
+    const app = w.aina.http({ origins: [site] })
+    const read = async (query: string, accept: string) => {
+      const res = await app.request(`${site}/connect.md${query}`, { headers: { 'accept-language': accept } })
+      return { language: res.headers.get('content-language'), body: await res.text() }
+    }
+    /** Every command, address and field name in it, without the two places to fill in. */
+    const codeOf = (guide: string, l: Language) => {
+      const { yourName, yourSystem } = connectWords[l]
+      const fences = guide.match(/```[\s\S]*?```/g) ?? []
+      const spans = guide.replace(/```[\s\S]*?```/g, '').match(/`[^`]+`/g) ?? []
+      return {
+        fences: fences.map((f) => f.replace(`'name=${yourName}'`, 'NAME').replace(`'system=${yourSystem}'`, 'SYSTEM')),
+        spans: spans.toSorted(),
+      }
+    }
+    const original = codeOf((await read('?l=zh-TW', 'en')).body, 'zh-TW')
+    expect(original.fences).toHaveLength(7)
+    expect(original.fences[0]).toContain('--data-urlencode NAME')
+    for (const l of languages) {
+      const { language, body } = await read(`?l=${l}`, 'zh-TW')
+      expect(language).toBe(l)
+      expect(codeOf(body, l)).toEqual(original)
+      expect(body).toEndWith(`\n\n${inLanguage(l, () => text.skills.instructions)}\n`)
+      // Where the start sends whoever uses OAuth: the last two sections, by name.
+      for (const part of [...body.matchAll(/^## (.+)$/gm)].slice(-2)) {
+        expect(body.slice(0, body.indexOf('```'))).toMatch(new RegExp(`[「“]${part[1]}[」”]`))
+      }
+    }
+    const inJapanese = await read('?l=ja', 'en')
+    for (const query of ['', '?l=', '?l=fr']) expect(await read(query, 'ja')).toEqual(inJapanese)
+    w.close()
   })
 })

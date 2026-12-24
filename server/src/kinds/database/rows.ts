@@ -71,7 +71,7 @@ export function columnOrFail<C extends Column>(
     if (ref !== column.id) view.depend(dbColumnsTable, { node_id: nodeId, column_id: column.id })
     return column
   }
-  const names = columns.map((c) => c.name).join('、')
+  const names = text.joins.list(columns.map((c) => c.name))
   return fail.invalid([{ path, message: text.database.issues.noColumn(ref, names) }])
 }
 
@@ -84,25 +84,24 @@ export function readOrFail(raw: unknown, column: Column, path: string): CellValu
 
 function unread(r: Extract<Read, { ok: false }>, column: Column): string {
   const t = text.database.issues
+  const got = text.joins.list(r.got)
   switch (r.reason) {
     case 'option':
-      return t.noOption(column.name, r.got, column.options.map((o) => o.name).join('、'))
+      return t.noOption(column.name, got, text.joins.list(column.options.map((o) => o.name)))
     case 'tooLong':
       return isLink(column) ? t.tooManyLinks(column.name) : t.tooLong(column.name)
     case 'unseen':
       return t.noTarget(column.name)
     case 'none':
-      return column.type === 'file'
-        ? t.noFile(column.name, r.got)
-        : t.noLinked(column.name, column.to?.label ?? '', r.got)
+      return column.type === 'file' ? t.noFile(column.name, got) : t.noLinked(column.name, column.to?.label ?? '', got)
     case 'many': {
-      const ids = refsNamed(column, r.got).map((x) => x.id)
+      const ids = refsNamed(column, got).map((x) => x.id)
       return column.type === 'file'
-        ? t.manyFiles(column.name, r.got, ids)
-        : t.manyLinked(column.name, column.to?.label ?? '', r.got, ids)
+        ? t.manyFiles(column.name, got, ids)
+        : t.manyLinked(column.name, column.to?.label ?? '', got, ids)
     }
     case 'format':
-      return t.badValue[column.type](column.name, r.got)
+      return t.badValue[column.type](column.name, got)
   }
 }
 

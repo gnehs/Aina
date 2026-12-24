@@ -55,6 +55,7 @@ test('an invite opens a form, makes an account, and works once', async () => {
       canLogIn: true,
       displayName: '阿寶',
       isAdmin: false,
+      language: null,
       timezone: 'Asia/Taipei',
       notice: null,
     },

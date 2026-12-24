@@ -93,8 +93,19 @@ export class RuleViolation extends Abort {
   }
 }
 
-export const notFound: ActionError = Object.freeze({ code: 'not_found', message: text.errors.notFound })
-export const internalError: ActionError = Object.freeze({ code: 'internal', message: text.errors.internal })
+/** One object for everyone; its message is in the language of whoever it is read out to. */
+export const notFound: ActionError = Object.freeze({
+  code: 'not_found',
+  get message() {
+    return text.errors.notFound
+  },
+})
+export const internalError: ActionError = Object.freeze({
+  code: 'internal',
+  get message() {
+    return text.errors.internal
+  },
+})
 
 export const fail = {
   notFound: (): never => {

@@ -24,7 +24,7 @@ function fit(icon: Icon, word: string): number | null {
   return icon.tags.some((t) => t.startsWith(word)) ? 6 : null
 }
 
-/** A Chinese word stands for any of its English ones; an earlier one in the list fits better. */
+/** A Chinese or Japanese word stands for any of its English ones; an earlier one in the list fits better. */
 function meaningsOf(word: string): readonly string[] {
   if (/^[\x20-\x7e]*$/.test(word)) return [word]
   const exact = iconWords.filter((w) => w.said.includes(word))
@@ -32,7 +32,7 @@ function meaningsOf(word: string): readonly string[] {
   return [...new Set(near.flatMap((w) => w.means))]
 }
 
-/** The icons that match every word of a query, in English or Chinese, best first. */
+/** The icons that match every word of a query, in any of Aina's languages, best first. */
 export function searchIcons(query: string): readonly Icon[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean).map(meaningsOf)
   if (!words.length) return []

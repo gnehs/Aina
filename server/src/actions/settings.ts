@@ -10,7 +10,7 @@ import type { Actor, Session } from '../core/actor'
 import { type ClientAddress, clientAddress } from '../core/client-address'
 import { fail } from '../core/errors'
 import type { LoginId, UserId } from '../core/ids'
-import { settingWords, startupWords } from '../core/setting-words'
+import { choiceName, settingWords, startupWords } from '../core/setting-words'
 import {
   isSettingId,
   programOf,
@@ -100,7 +100,7 @@ export function sayValue(id: SettingId, written: string): string {
     return type.unit === 'mb' ? words.megabytes(Number(written)) : `${written} ${words.units[type.unit]}`
   if (type.kind === 'switch') return written === 'on' ? words.switches.on : words.switches.off
   if (type.kind === 'choice') return words.choices[written as keyof typeof words.choices]
-  return written.replaceAll(',', '、')
+  return text.joins.list(written.split(','))
 }
 const otherLabel = (key: string) => (words.others as Readonly<Record<string, string>>)[key] ?? key
 /** What happened to it, in words. Of a secret nothing was written down but that. */
@@ -335,10 +335,7 @@ export function createSettingsAdmin(deps: SettingsAdminDeps) {
           unit: type.kind === 'number' ? words.units[type.unit] : null,
           min: type.kind === 'number' ? type.min : null,
           max: type.kind === 'number' ? type.max : null,
-          options:
-            type.kind === 'choice'
-              ? type.options.map((value) => ({ value, label: words.choices[value as keyof typeof words.choices] }))
-              : null,
+          options: type.kind === 'choice' ? type.options.map((value) => ({ value, label: choiceName(value) })) : null,
           advanced: advanced === true,
           /** Of a secret only whether there is one: `set` or nothing. */
           value: secret ? (now.text ? 'set' : '') : now.text,

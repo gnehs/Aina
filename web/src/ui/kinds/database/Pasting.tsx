@@ -300,7 +300,7 @@ function Missed({
             </li>
           ))}
           {missed.length > SHOWN ? <li>{t.more(missed.length - SHOWN)}</li> : null}
-          {cut?.words.length ? <li>{t.cut(cut.columns, cut.words.slice(0, 20).join('、'))}</li> : null}
+          {cut?.words.length ? <li>{t.cut(cut.columns, text.joins.list(cut.words.slice(0, 20)))}</li> : null}
         </ul>
         <Inline end>
           {options && report ? (

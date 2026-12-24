@@ -1,4 +1,6 @@
 /** The built web app (web/dist) as files, served after every API route. */
+import { languages, original } from '../core/languages'
+import { currentLanguage } from '../core/speaking'
 import type { StaticHandler } from './http'
 
 type Context = Parameters<StaticHandler>[0]
@@ -19,16 +21,25 @@ const cached = (value: string) => (_path: string, c: Context) => c.header('cache
  * page: a tab from before an update must not take HTML for a script. The build puts a `.br` and a `.gz`
  * next to each (web/vite.config.ts); browsers accept `br` only over HTTPS or on localhost.
  *
- * Everything else is the page itself, checked again on every visit, so an update shows on the next one.
+ * Everything else is the page itself, in the language of the request (web/languages.ts makes one for each).
+ * It is checked again on every visit, so an update shows on the next one.
  */
 export function webApp(serve: ServeStatic, root: string): StaticHandler[] {
   const assets = serve({ root, precompressed: true, onFound: cached('public, max-age=31536000, immutable') })
+  const pages = new Map(
+    languages.map((l) => {
+      const path = l === original ? 'index.html' : `index.${l}.html`
+      return [l, serve({ root, path, onFound: cached('no-cache') })] as const
+    }),
+  )
+  const page: StaticHandler = (c, next) => pages.get(currentLanguage())?.(c, next) ?? next()
   return [
     async (c, next) => {
       if (!c.req.path.startsWith('/assets/')) return next()
       return (await assets(c, async () => {})) ?? c.notFound()
     },
+    (c, next) => (c.req.path === '/' ? page(c, next) : next()),
     serve({ root, onFound: cached('no-cache') }),
-    serve({ root, path: 'index.html', onFound: cached('no-cache') }),
+    page,
   ]
 }

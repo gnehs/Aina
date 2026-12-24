@@ -192,7 +192,7 @@ function AccountMenu({ me }: { me: Me | null }) {
   }
   return (
     <Menu onAction={onAction}>
-      <MenuTrigger className="account-button" aria-label={`${text.account.menu}：${name}`}>
+      <MenuTrigger className="account-button" aria-label={text.joins.labelled(text.account.menu, name)}>
         {me ? <PersonAvatar person={faceOf(me)} size={24} beside /> : null}
         <span className="account-name">{name}</span>
         <AinaIcon name="alt-arrow-down" />

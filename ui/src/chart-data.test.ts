@@ -248,7 +248,13 @@ test('numbers and dates are written the way they are in Taiwan', () => {
     'n',
   )
   expect(fullLabel(p, '2026-04-01')).toBe('2026年4月1日')
+  expect(['2026', '2026-04', '2026-04-01 09:30'].map((key) => fullLabel(p, key))).toEqual([
+    '2026年',
+    '2026年4月',
+    '2026年4月1日 09:30',
+  ])
   expect(axisLabel(p, '2026-04-01')).toBe('4/1')
+  expect(axisLabel(p, '2026-04')).toBe('4月')
 })
 
 describe('labels under a chart', () => {

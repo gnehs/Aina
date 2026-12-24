@@ -742,6 +742,9 @@ export const workspace = {
     set({ jump: null })
   },
 
+  /** Once every write made so far has been answered. */
+  written: () => Promise.all(queues.values()),
+
   /** Undo runs through the same queue; the caller handles undo_conflict, which needs the person's choices. */
   undo(projectId: ProjectId, input: Omit<Input<'history.undo'>, 'projectId'>) {
     return enqueue(projectId, async () => {

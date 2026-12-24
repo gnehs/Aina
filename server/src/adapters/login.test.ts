@@ -36,6 +36,7 @@ test('a login link gives a cookie that calls actions; without it the caller is n
       canLogIn: false,
       displayName: '小安',
       isAdmin: false,
+      language: null,
       timezone: 'UTC',
       notice: null,
     },
@@ -231,6 +232,7 @@ test('a fresh folder makes a setup link; it creates one admin and no second one'
       displayName: '小安',
       isAdmin: true,
       timezone: 'Asia/Taipei',
+      language: null,
       notice: null,
     },
   })

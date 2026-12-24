@@ -726,6 +726,10 @@ CREATE INDEX app_notices_project ON app_notices(project_id);
 ALTER TABLE app_keys ADD COLUMN declared_write INTEGER NOT NULL DEFAULT 0 CHECK (declared_write IN (0, 1));
 UPDATE app_keys SET declared_write = write;
 
+-- migrations/aina/0010_user_language.sql
+-- 介面語言（決定 59）。NULL 是沒有選過：網頁跟著瀏覽器，AI 夥伴讀到的跟著伺服器的預設語言。
+ALTER TABLE users ADD COLUMN language TEXT;
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================

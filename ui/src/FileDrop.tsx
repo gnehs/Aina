@@ -24,7 +24,7 @@ export function FileDrop({ onFiles, accept, multiple = false, disabled, children
       }}
       onReject={(rejected) => {
         const wrong = rejected.filter((r) => r.reasons.includes('file-type'))
-        setProblem(wrong.length ? text.wrongFile(wrong.map((r) => r.file.name).join('、')) : text.oneFile)
+        setProblem(wrong.length ? text.wrongFile(text.joins.list(wrong.map((r) => r.file.name))) : text.oneFile)
       }}
     >
       <FileInputDropzone className="aina-drop">

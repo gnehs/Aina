@@ -15,6 +15,7 @@ import {
 } from '@ui-sdk/react/calendar'
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight } from '../glyphs'
+import { pageLanguage } from '../language'
 import { keepEscapeToTheList } from '../select-escape'
 import { text } from '../text'
 import { localDay, within } from './day'
@@ -60,7 +61,7 @@ export function DateCalendar({ value, min, max, onPick, again }: DateCalendarPro
       min={min || undefined}
       max={max || undefined}
       today={today}
-      locale="zh-TW"
+      locale={pageLanguage()}
       weekStartsOn={1}
       weekdayFormat="narrow"
       deselectable={again}

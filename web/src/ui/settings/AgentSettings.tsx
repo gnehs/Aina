@@ -470,7 +470,7 @@ function Reach({ agent, reload }: { agent: Agent; reload: () => Promise<void> })
         onToggle={setOpen}
       >
         <p className="aina-hint">{text.agentReach.hint}</p>
-        <ul className="agent-reach-list" aria-label={`${agent.name}：${text.agentReach.projects}`}>
+        <ul className="agent-reach-list" aria-label={text.joins.labelled(agent.name, text.agentReach.projects)}>
           {projects.map((p) => {
             const limit = agentLimit(p)
             return (
@@ -503,7 +503,7 @@ function Reach({ agent, reload }: { agent: Agent; reload: () => Promise<void> })
 /** Only tokens made before an agent had its own setting are for some projects. */
 function tokenScope(t: Token): string | null {
   if (t.projects === 'all') return null
-  return text.agents.tokenOnly(t.projects.map((p) => `「${p.name ?? text.agents.tokenUnknownProject}」`).join('、'))
+  return text.agents.tokenOnly(t.projects.map((p) => p.name))
 }
 
 function Tokens({
@@ -528,7 +528,7 @@ function Tokens({
         )}
       </SettingRow>
       {agent.tokens.length ? (
-        <List label={`${agent.name}：${text.agents.tokensTitle}`}>
+        <List label={text.joins.labelled(agent.name, text.agents.tokensTitle)}>
           {agent.tokens.map((t) => {
             const name = t.name ?? text.agents.tokenUnnamed
             return (
@@ -654,9 +654,7 @@ function IssuedToken({ issued, onDone }: { issued: Issued; onDone: () => void })
   return (
     <section ref={ref} tabIndex={-1} className="issued-token" aria-labelledby={`${id}-title`}>
       <div>
-        <h4 id={`${id}-title`}>
-          {text.agents.issuedTitle}：{issued.agentName}
-        </h4>
+        <h4 id={`${id}-title`}>{text.joins.labelled(text.agents.issuedTitle, issued.agentName)}</h4>
         <p>{text.agents.issuedOnce}</p>
       </div>
       <CopyField label={text.agents.mcpUrl} value={issued.mcpUrl} copyLabel={text.agents.copyUrl} />

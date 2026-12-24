@@ -23,9 +23,7 @@ export function SheetPreview({ tabs }: { tabs: Tabs }) {
           ))}
         </fieldset>
       ) : null}
-      <p className="import-muted">
-        {tab.name}：{t.tabSize(tab.rows, tab.columns)}
-      </p>
+      <p className="import-muted">{text.joins.labelled(tab.name, t.tabSize(tab.rows, tab.columns))}</p>
       {tab.sample.length ? (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: the keyboard has to be able to scroll the table
         <section className="import-scroll" tabIndex={0} aria-label={t.sheetPreview(tab.name)}>

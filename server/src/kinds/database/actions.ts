@@ -7,6 +7,7 @@
 import { defineAction, type ReadView } from '../../actions/define'
 import { fail } from '../../core/errors'
 import { idPrefix, type NodeId } from '../../core/ids'
+import { say } from '../../core/saying'
 import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog, writeAll } from './describe'
@@ -87,7 +88,7 @@ function readFilter(
   const { ops } = typeSpecs[column.type]
   if (!ops.includes(f.op)) {
     fail.invalid([
-      { path: `${path}.op`, message: t.noOp(column.name, text.database.types[column.type], ops.join('、')) },
+      { path: `${path}.op`, message: t.noOp(column.name, text.database.types[column.type], text.joins.list(ops)) },
     ])
   }
   if (!opNeedsValue(f.op)) return { ...at, op: f.op }
@@ -162,7 +163,7 @@ export const queryTable = defineAction({
       const kinds = summariesOf(column.type)
       if (!kinds.includes(s.kind)) {
         fail.invalid([
-          { path: `summaries.${i}.kind`, message: text.database.issues.noSummary(column.name, kinds.join('、')) },
+          { path: `summaries.${i}.kind`, message: text.database.issues.noSummary(column.name, text.joins.list(kinds)) },
         ])
       }
       return { column: column.name, kind: s.kind, value: summarize(found, column, s.kind) }
@@ -412,7 +413,7 @@ export const setView = defineAction({
     for (const [part, ids] of Object.entries(columnsNamed(input.config))) {
       const id = ids.find((x) => !known.has(x))
       if (id !== undefined) {
-        const names = columns.map((c) => c.name).join('、')
+        const names = text.joins.list(columns.map((c) => c.name))
         fail.invalid([{ path: `config.${part}`, message: text.database.issues.noColumn(id, names) }])
       }
     }
@@ -433,7 +434,7 @@ export const setView = defineAction({
     if (config.length > limits.view) fail.invalid([{ path: 'config', message: text.database.issues.viewTooBig }])
     tx.put(dbViewsTable, { ...stored, config })
     const log = changeLog(table.name)
-    log.structure(text.database.describe.view(stored.name))
+    log.structure(say('database', 'view', stored.name))
     log.write(tx)
     return { saved: true as const }
   },
@@ -481,16 +482,16 @@ export const changeView = defineAction({
       const config = JSON.stringify(newConfig(change.type, loadColumns(tx, table)))
       const { name, type } = change
       tx.put(dbViewsTable, { node_id: nodeId, table_id: table.id, view_id: viewId, name, type, config, pos })
-      log.structure(t.describe.addView(change.name))
+      log.structure(say('database', 'addView', change.name))
       return done(viewId)
     }
     const stored = loadView(tx, table, change.viewId)
     if (change.op === 'rename') {
       tx.put(dbViewsTable, { ...stored, name: change.name })
-      log.structure(t.describe.renameView(stored.name, change.name))
+      log.structure(say('database', 'renameView', stored.name, change.name))
     } else if (change.op === 'delete') {
       tx.del(dbViewsTable, { node_id: nodeId, view_id: stored.view_id })
-      log.structure(t.describe.removeView(stored.name))
+      log.structure(say('database', 'removeView', stored.name))
     } else {
       const others = views.filter((v) => v.view_id !== stored.view_id)
       const { after } = change
@@ -498,7 +499,7 @@ export const changeView = defineAction({
       if (after !== null && at === 0) fail.invalid([{ path: 'change.after', message: t.issues.noView }])
       const [pos = ''] = keysBetween(others[at - 1]?.pos ?? null, others[at]?.pos ?? null, 1)
       tx.put(dbViewsTable, { ...stored, pos })
-      log.structure(t.describe.moveView(stored.name))
+      log.structure(say('database', 'moveView', stored.name))
     }
     return done(stored.view_id)
   },

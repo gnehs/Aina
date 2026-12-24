@@ -149,7 +149,7 @@ export function MoreMenu({
             <MenuItem
               value="zoom-reset"
               label={m.zoomReset}
-              aria-label={`${Math.round(zoom * 100)}%，${m.zoomReset}`}
+              aria-label={text.joins.details([`${Math.round(zoom * 100)}%`, m.zoomReset])}
               className="aina-menu-item browser-zoom-now"
               closeOnSelect={false}
               onSelect={() => page.zoom(1)}

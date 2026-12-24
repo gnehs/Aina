@@ -126,7 +126,7 @@ function filterOf<T>(filter: string | null, attributes: Readonly<Record<string, 
   const m = filter.match(/^\s*([A-Za-z]+)\s+eq\s+("(?:[^"\\]|\\.)*")\s*$/i)
   const read = Object.entries(attributes).find(([name]) => name.toLowerCase() === m?.[1]?.toLowerCase())
   if (!m || !read)
-    throw new ScimError(400, 'invalidFilter', text.scim.invalidFilter(Object.keys(attributes).join('、')))
+    throw new ScimError(400, 'invalidFilter', text.scim.invalidFilter(text.joins.list(Object.keys(attributes))))
   const wanted = unquote(m[2] ?? '', 'invalidFilter')
   // userName is case-insensitive (RFC 7643 §4.1.1); ids are not.
   const fold = (s: string | null) => (read[0] === 'userName' ? (s?.toLowerCase() ?? null) : s)

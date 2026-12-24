@@ -22,6 +22,5 @@ export function refuseSimilarName(gate: Gate, session: Session, name: string, se
       const shared = [...mine].filter((t) => theirs.has(t)).length
       return theirs.size > 0 && shared / Math.min(mine.size, theirs.size) >= 0.5
     })
-  if (similar.length)
-    fail.notAllowed(text.rules.similarProjects(similar.map((p) => `「${p.name}」（${p.id}）`).join('、')))
+  if (similar.length) fail.notAllowed(text.rules.similarProjects(similar))
 }

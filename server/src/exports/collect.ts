@@ -70,7 +70,7 @@ export async function collect(from: Source, wanted: Wanted): Promise<Collected> 
   }
   const possible: readonly ExportFormat[] = formatsOf[kind]
   if (!possible.includes(wanted.format)) {
-    fail.invalid([{ path: 'format', message: t.issues.format(possible.join('、')) }])
+    fail.invalid([{ path: 'format', message: t.issues.format(text.joins.list(possible)) }])
   }
   if (wanted.tab !== undefined && !(kind === 'sheet' && wanted.format === 'csv')) {
     fail.invalid([{ path: 'tab', message: t.issues.tabOnlyInCsv }])
@@ -91,7 +91,8 @@ async function sheet({ view, owner, lost }: Source, node: NodeRow, wanted: Wante
     wanted.tab === undefined
       ? (model.tabs.find((tab) => tab.settings.hidden !== 1) ?? model.tabs[0])
       : model.tabs.find((tab) => tab.name === wanted.tab)
-  if (csv && !chosen) fail.invalid([{ path: 'tab', message: t.issues.noTab(model.tabs.map((x) => x.name).join('、')) }])
+  if (csv && !chosen)
+    fail.invalid([{ path: 'tab', message: t.issues.noTab(text.joins.list(model.tabs.map((x) => x.name))) }])
   const tabs = csv && chosen ? [chosen] : model.tabs
   const formulas = tabs.some((tab) => [...tab.cells.values()].some((c) => c.f !== undefined || c.si !== undefined))
   if (formulas && (await fillValues(model, owner))) lost.add(t.lost.notCalculated)

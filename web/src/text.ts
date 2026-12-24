@@ -1,5 +1,5 @@
-import { connectPrompt } from '../../server/src/core/connect'
-import { linkText } from '../../server/src/core/text-link'
+import type { Words } from '../../server/src/core/languages'
+import { linkWords } from '../../server/src/core/text-link'
 import type { AgentAccess, NodeKind, SecurityActor, SecurityEventKind } from './domain'
 
 const kindName: Record<NodeKind, string> = {
@@ -54,10 +54,35 @@ type CommandEnd = {
   readonly code: number | null
   readonly why: keyof typeof commandEnded | 'exited'
 }
+/** What draws the pages of the agents' browser, and why it is not what was asked for. */
+type DrawnBy = {
+  readonly using: 'unknown' | 'cpu' | 'gpu'
+  readonly device: string | null
+  readonly note: 'none' | 'no_device' | 'not_used' | 'not_sandboxed' | 'gpu_crashed'
+}
 const firstLine = (command: string) => command.trim().split('\n')[0] ?? ''
+
+const undoing = { undo: '復原', redo: '重做' } as const
 
 export const text = {
   appName: 'Aina',
+
+  /** For code that puts words together: what stands between them is the language's. */
+  joins: {
+    list: (items: readonly string[]) => items.join('、'),
+    /** Things that are each a sentence, or could be, such as what is wrong with several fields. */
+    clauses: (said: readonly string[]) => said.join('；'),
+    /** Whole sentences, one after another. */
+    passage: (sentences: readonly string[]) => sentences.join(''),
+    /** What there is to say of one thing. */
+    details: (said: readonly string[]) => said.join('，'),
+    /** The same, before something that is an element of its own, such as a time. */
+    leading: (said: readonly string[]) => said.map((s) => `${s}，`).join(''),
+    labelled: (label: string, value: string) => `${label}：${value}`,
+    aside: (words: string, more: string) => `${words}（${more}）`,
+    quoted: (words: string) => `「${words}」`,
+  },
+
   kindName,
   newNodeName: (kind: NodeKind) => `新${spaced(kindName[kind])}`,
   unknownKind: '還不支援的內容',
@@ -269,7 +294,7 @@ export const text = {
     viewOnly: '你只能檢視',
     topNodes: '頁面',
     more: '其他頁面',
-    pages: (n: number) => `${n.toLocaleString()} 頁`,
+    pages: (n: number) => `${n.toLocaleString('zh-TW')} 頁`,
     emptyProject: '還沒有內容。',
     addFirst: '新增第一頁',
     save: {
@@ -303,6 +328,8 @@ export const text = {
     add: '匯入檔案…',
     fromLibrary: '匯入成頁面…',
     intoDatabase: '匯入資料…',
+    /** The server's own sentence for it (server/src/core/text.ts), which tells a busy server from a file it cannot read. */
+    serverBusy: '伺服器正在處理很多其他工作，這次沒有匯入。請稍後再試一次',
     onlyStored: '沒有匯入，檔案放在檔案庫',
     onlyStoredRows: '資料庫只能匯入 Excel 或 CSV，檔案放在檔案庫',
     onlyStoredBody: '一次匯入一個 Excel、CSV、Word、Markdown、HTML 或純文字檔。',
@@ -351,12 +378,15 @@ export const text = {
     headerNone: '沒有標題列',
     headerAt: (row: number) => `第 ${row} 列`,
     tabs: '工作表',
-    tabSize: (rows: number, columns: number) => `${rows.toLocaleString()} 列 × ${columns.toLocaleString()} 欄`,
+    tabSize: (rows: number, columns: number) =>
+      `${rows.toLocaleString('zh-TW')} 列 × ${columns.toLocaleString('zh-TW')} 欄`,
     emptyTab: '這個工作表是空的。',
     sheetPreview: (name: string) => `「${name}」前幾格`,
     tablePreview: '資料預覽',
     rowCount: (total: number, shown: number) =>
-      total > shown ? `共 ${total.toLocaleString()} 列，下面是前 ${shown} 列` : `共 ${total.toLocaleString()} 列`,
+      total > shown
+        ? `共 ${total.toLocaleString('zh-TW')} 列，下面是前 ${shown} 列`
+        : `共 ${total.toLocaleString('zh-TW')} 列`,
     include: (column: string) => `匯入「${column}」這一欄`,
     columnName: (column: string) => `「${column}」的欄位名稱`,
     columnType: (column: string) => `「${column}」的類型`,
@@ -369,7 +399,7 @@ export const text = {
 
     lost: (n: number) => `有 ${n} 種東西不會帶過來`,
     lostKept: (n: number) => `沒有帶過來的東西（${n}）`,
-    lostCount: (n: number) => `${n.toLocaleString()} 處`,
+    lostCount: (n: number) => `${n.toLocaleString('zh-TW')} 處`,
     lostWhere: (where: readonly string[], more: boolean) => `${where.join('、')}${more ? '…' : ''}`,
 
     fileColumn: (name: string) => `檔案的「${name}」放到`,
@@ -382,7 +412,7 @@ export const text = {
     matchHint: '比對欄相同的列會更新，沒有的新增。匯入前會先自動建立還原點。',
     matchNone: '沒有可以比對的欄位。先把檔案的一欄對到文字、數字或日期欄位。',
     counts: (added: number, updated: number, unchanged: number) =>
-      `新增 ${added.toLocaleString()} 列、更新 ${updated.toLocaleString()} 列、${unchanged.toLocaleString()} 列不變`,
+      `新增 ${added.toLocaleString('zh-TW')} 列、更新 ${updated.toLocaleString('zh-TW')} 列、${unchanged.toLocaleString('zh-TW')} 列不變`,
     noMapping: '還沒有任何一欄對到欄位。',
     changed: '資料剛被別人改過，上面的數字已經更新，請再確認一次。',
     rowsDone: '匯入完成',
@@ -436,7 +466,7 @@ export const text = {
     choiceKeep: '保留現在的',
     conflictSubmit: '照這樣撤銷',
     untitledRow: '（沒有標題）',
-    agentOf: (agent: string, owner: string | null) => `${agent}，${owner ?? '你'}的 AI 夥伴`,
+    agentOf: (agent: string, owner: string | null) => `${agent}，${owner === null ? '你' : `${owner} `}的 AI 夥伴`,
     /** What opens the changes that one line stands for. */
     steps: (n: number) => `${n} 筆修改`,
     uploads: '看是哪些檔案',
@@ -444,9 +474,11 @@ export const text = {
       /** Where something was changed: a page, a table of it, or both. */
       where: (page: string | null, table: string | null) =>
         page && table ? `在「${page}」的「${table}」` : page || table ? `在「${page || table}」` : '',
+      /** Several of the lines below, for one change. */
+      several: (said: readonly string[]) => said.join('；'),
       create: (title: string) => `建立「${title}」`,
       imported: (name: string, amount: number, kind: NodeKind) =>
-        `從「${name}」匯入（${amount.toLocaleString()} ${kind === 'sheet' ? '格' : kind === 'database' ? '列' : '段'}）`,
+        `從「${name}」匯入（${amount.toLocaleString('zh-TW')} ${kind === 'sheet' ? '格' : kind === 'database' ? '列' : '段'}）`,
       rename: (from: string, to: string) => `把「${from}」改名為「${to}」`,
       move: (title: string) => `搬移「${title}」`,
       delete: (title: string) => `刪除「${title}」`,
@@ -462,11 +494,11 @@ export const text = {
       rows: (n: number) => `改了 ${n} 個地方`,
       sheetCells: (tab: string, ranges: readonly string[], all: boolean) =>
         `改了${tab ? `「${tab}」的 ` : ' '}${ranges.join('、')}${all ? '' : ' 等'}`,
-      sheetMany: (n: number) => `，共 ${n.toLocaleString()} 格`,
+      sheetMany: (n: number) => `，共 ${n.toLocaleString('zh-TW')} 格`,
       sheetOther: '改了格式或設定',
       fileAdded: (name: string) => `上傳「${name}」`,
       filesAdded: (n: number, folder: string | null) =>
-        `上傳 ${n.toLocaleString()} 個檔案${folder ? `到「${folder}」` : ''}`,
+        `上傳 ${n.toLocaleString('zh-TW')} 個檔案${folder ? `到「${folder}」` : ''}`,
       appFolderMade: (folder: string) => `APP 第一次存檔案，建立資料夾「${folder}」`,
       fileVersion: (name: string, version: number) => `上傳「${name}」的第 ${version} 版`,
       fileVersionRestored: (name: string) => `取回「${name}」的舊版`,
@@ -719,11 +751,11 @@ export const text = {
     title: '檔案',
     openFor: (project: string) => `打開「${project}」的檔案`,
     menu: '檔案',
-    howMany: (n: number) => (n ? `${n.toLocaleString()} 個` : '還沒有檔案'),
+    howMany: (n: number) => (n ? `${n.toLocaleString('zh-TW')} 個` : '還沒有檔案'),
     trash: '已刪除的檔案',
     list: '檔案清單',
     cut: (shown: number, total: number) =>
-      `這個專案有 ${total.toLocaleString()} 個檔案，這裡只列出前 ${shown.toLocaleString()} 個。用 ⌘K 可以搜尋全部檔名。`,
+      `這個專案有 ${total.toLocaleString('zh-TW')} 個檔案，這裡只列出前 ${shown.toLocaleString('zh-TW')} 個。用 ⌘K 可以搜尋全部檔名。`,
 
     upload: {
       files: '上傳檔案',
@@ -753,7 +785,7 @@ export const text = {
       running: (done: number, total: number) => `正在上傳，完成 ${done}／${total}`,
       finished: (done: number) => `${done} 個檔案上傳完成`,
       finishedWithFailures: (done: number, failed: number) => `${done} 個完成，${failed} 個失敗`,
-      more: (n: number) => `還有 ${n.toLocaleString()} 個檔案`,
+      more: (n: number) => `還有 ${n.toLocaleString('zh-TW')} 個檔案`,
       progressOf: (name: string) => `「${name}」的上傳進度`,
       total: '全部檔案的上傳進度',
       openFolder: (name: string) => `在資料夾裡顯示「${name}」`,
@@ -786,11 +818,11 @@ export const text = {
     columns: { name: '名稱', size: '大小', updatedBy: '更新者', updatedAt: '修改時間', actions: '動作' },
     select: (name: string) => `選取「${name}」`,
     selectAll: '選取全部',
-    selected: (n: number) => `已選 ${n.toLocaleString()} 個`,
+    selected: (n: number) => `已選 ${n.toLocaleString('zh-TW')} 個`,
     clearSelection: '取消選取',
-    count: (n: number) => `${n.toLocaleString()} 個檔案`,
+    count: (n: number) => `${n.toLocaleString('zh-TW')} 個檔案`,
     actionsOf: (name: string) => `「${name}」的動作`,
-    found: (n: number) => (n ? `找到 ${n.toLocaleString()} 個檔案` : '沒有符合的檔案'),
+    found: (n: number) => (n ? `找到 ${n.toLocaleString('zh-TW')} 個檔案` : '沒有符合的檔案'),
 
     empty: '還沒有檔案',
     emptyFolder: '這個資料夾是空的',
@@ -809,8 +841,8 @@ export const text = {
     delete: '刪除',
     restore: '復原',
     details: '詳細資訊',
-    deletedMany: (n: number) => `已刪除 ${n.toLocaleString()} 個檔案`,
-    restoredMany: (n: number) => `已復原 ${n.toLocaleString()} 個檔案`,
+    deletedMany: (n: number) => `已刪除 ${n.toLocaleString('zh-TW')} 個檔案`,
+    restoredMany: (n: number) => `已復原 ${n.toLocaleString('zh-TW')} 個檔案`,
     versionRestored: (from: number, to: number) => `已取回第 ${from} 版，現在是第 ${to} 版`,
 
     top: '最上層',
@@ -819,7 +851,7 @@ export const text = {
     moveCreate: (path: string) => `新增「${path}」並搬過去`,
     moveNone: '沒有符合的資料夾',
     whatOne: (name: string) => `「${name}」`,
-    whatMany: (n: number) => ` ${n.toLocaleString()} 個項目`,
+    whatMany: (n: number) => ` ${n.toLocaleString('zh-TW')} 個項目`,
 
     tagTitle: (what: string) => `${what}的標籤`,
     tagHint: '在這裡加的標籤會加到選取的每個檔案。',
@@ -1015,6 +1047,8 @@ export const text = {
         `${latinEnd(who)}${others ? `和其他 ${others} 個 AI 夥伴` : ''}剛${[added ? `加了 ${added} 列` : '', changed ? `改了 ${changed} 列` : ''].filter(Boolean).join('、')}`,
       see: '看修改',
       row: (who: string) => `${latinEnd(who)}剛改過`,
+      /** `number` is what the row is called without it. */
+      rowOf: (number: string, who: string) => `${number}，${latinEnd(who)}剛改過`,
     },
     row: {
       above: '在上面新增一列',
@@ -1039,9 +1073,9 @@ export const text = {
       copyFailed: '沒辦法複製，請改用鍵盤的複製。',
       nothing: '剪貼簿裡沒有可以貼上的文字。',
       nowhere: '要貼上的那一列已經不在這裡了，所以沒有貼上。',
-      tooMany: (n: number) => `一次最多貼 ${n.toLocaleString()} 列。更多的話，把檔案拖進來匯入。`,
+      tooMany: (n: number) => `一次最多貼 ${n.toLocaleString('zh-TW')} 列。更多的話，把檔案拖進來匯入。`,
       tooLong: '內容太多，一次貼不完。把檔案拖進來匯入會比較快。',
-      full: (n: number) => `貼上後會超過一張資料表 ${n.toLocaleString()} 列的上限。`,
+      full: (n: number) => `貼上後會超過一張資料表 ${n.toLocaleString('zh-TW')} 列的上限。`,
       lookupFailed: '讀不到關聯或檔案的清單，所以還沒有貼上。請稍後再試。',
       missedTitle: (n: number) => `${n} 格沒有貼上`,
       missedHint: (n: number) => `其他 ${n} 格已經貼好。沒貼的格子保持原樣。`,
@@ -1085,8 +1119,8 @@ export const text = {
       waiting: '還有修改沒存到，現在不能復原。',
       waitingHint: '存好之後再試一次。',
       dropped: (deed: string) => `已丟掉沒存到的「${deed}」`,
-      refused: (deed: string, what: string) => `「${deed}」不能${what}`,
-      refusedPartly: (deed: string, what: string) => `「${deed}」只${what}了一部分`,
+      refused: (deed: string, which: 'undo' | 'redo') => `「${deed}」不能${undoing[which]}`,
+      refusedPartly: (deed: string, which: 'undo' | 'redo') => `「${deed}」只${undoing[which]}了一部分`,
       refusedWhy: (who: string) => `${who || '有人'}後來改過同一列或同一個設定，所以沒有動它。`,
       partly: (who: string) => `有一部分${who || '有人'}後來改過，那些沒有動。`,
       unsure: (deed: string) => `「${deed}」沒有收到伺服器的回覆，不確定做了沒有，不能在這裡復原。請到修改紀錄看看。`,
@@ -1143,8 +1177,9 @@ export const text = {
           ? `這一格已經有 ${has} 個，再放 ${more} 個就超過了，所以沒有上傳。`
           : `一次放 ${more} 個太多了，所以沒有上傳。`,
       uploadedFull: (name: string) => `「${name}」上傳好了，但那一格已經放滿 200 個。檔案在檔案庫裡。`,
-      count: (n: number) => `${n.toLocaleString()} 列`,
-      showing: (n: number, total: number) => `共 ${total.toLocaleString()} 列，先列出 ${n.toLocaleString()} 列`,
+      count: (n: number) => `${n.toLocaleString('zh-TW')} 列`,
+      showing: (n: number, total: number) =>
+        `共 ${total.toLocaleString('zh-TW')} 列，先列出 ${n.toLocaleString('zh-TW')} 列`,
       showMore: '再列出一些',
       uploadedLate: (name: string) => `「${name}」上傳好了，但那一格已經不在了。檔案在檔案庫裡。`,
       relateTitle: (column: string) => `「${column}」連到哪張資料表？`,
@@ -1302,8 +1337,8 @@ export const text = {
     },
     refused: {
       title: (deed: string, where: string) => `「${deed}」沒有存到：${where}`,
-      cells: (n: number) => `${n.toLocaleString()} 格`,
-      rows: (n: number) => `${n.toLocaleString()} 列`,
+      cells: (n: number) => `${n.toLocaleString('zh-TW')} 格`,
+      rows: (n: number) => `${n.toLocaleString('zh-TW')} 列`,
       partly: '其中一部分已經存好，剩下這些還沒有。',
       rest: '這些內容只在這個畫面上，重新整理就會不見。其他修改照常儲存。',
       copy: '複製沒存到的內容',
@@ -1355,7 +1390,7 @@ export const text = {
       of: (owner: string) => `，${owner}的 AI 夥伴，`,
       added: (blocks: number) => (blocks === 1 ? '加了這段' : `加了 ${blocks} 段`),
       changed: (blocks: number) => (blocks === 1 ? '改了這段' : `改了 ${blocks} 段`),
-      sameChange: '，同一次修改',
+      sameChange: (what: string) => `${what}，同一次修改`,
       /** In quotes: these are the agent's own words. */
       reason: (reason: string) => `「${reason}」`,
       undo: (places: number) => (places === 1 ? '撤銷' : `撤銷這 ${places} 處`),
@@ -1369,9 +1404,9 @@ export const text = {
       write: '編寫',
       preview: '預覽',
       source: 'Markdown 原文',
-      literal: (places: number, first: string) =>
-        `有 ${places} 段的寫法文件存不下，會照原文當一般文字存：${first.length > 60 ? `${first.slice(0, 60)}…` : first}`,
-      codeInLink: '。連結文字不能是行內程式碼',
+      /** `codeInLink`: the first has code in the words of a link, which is why. */
+      literal: (places: number, first: string, codeInLink: boolean) =>
+        `有 ${places} 段的寫法文件存不下，會照原文當一般文字存：${first.length > 60 ? `${first.slice(0, 60)}…` : first}${codeInLink ? '。連結文字不能是行內程式碼' : ''}`,
     },
     image: {
       label: '圖片',
@@ -1530,6 +1565,7 @@ export const text = {
       agents: 'AI 夥伴',
       secrets: '密鑰',
       people: '帳號和邀請',
+      general: '一般',
       site: '登入和 SSO',
       address: '網址和代理',
       storage: '檔案',
@@ -1541,6 +1577,8 @@ export const text = {
     displayName: '顯示名稱',
     username: '帳號名稱',
     usernameFixed: '用來登入，不能改。',
+    language: '語言',
+    languageOfBrowser: '跟著瀏覽器',
     timezone: '時區',
     zones: {
       open: '看全部的時區',
@@ -1693,7 +1731,7 @@ export const text = {
     },
     newTab: '（在新分頁開啟）',
     /** Before an app takes the person to another website. */
-    leave: linkText,
+    leave: linkWords.linkText,
     /** Why there is no app on screen, or null where the app is. */
     standing: {
       closed: '還沒有開放給你看',
@@ -2028,7 +2066,7 @@ export const text = {
     ssoCallback: '在身分服務填這個 callback 網址',
     ssoOnly: '只允許 SSO 登入',
     ssoOnlyHint:
-      '密碼和 passkey 都不能再登入，伺服器指令產生的一次性連結永遠可以用。已經登入的裝置不會被登出，要的話停用再啟用那個帳號。',
+      '密碼和 passkey 都不能再登入，伺服器指令產生的一次性連結永遠可以用。已經登入的裝置會保持登入，要的話停用再啟用那個帳號。',
     ssoConfirm: (name: string) => `開啟前要確認你自己進得來：先用 ${name} 登入一次，再於 15 分鐘內開啟。`,
     ssoLinkFirst: (name: string) => `開啟前要確認你自己進得來：先到「登入方式」連結 ${name}，再用它登入一次。`,
     ssoOpenSettings: '到「登入方式」連結',
@@ -2080,6 +2118,8 @@ export const text = {
     backToUnknown: '改回環境變數或預設',
     backOf: (back: string, label: string) => `${back}：${label}`,
     onePerLine: '一行一個',
+    /** What there is to know of one setting. Where its value comes from follows on the same line. */
+    hints: (said: readonly string[]) => said.map((s) => `${s}。`).join(''),
     timezoneOfServer: '用容器的時區',
     secretSet: '已設定',
     secretReplace: '更換',
@@ -2106,6 +2146,7 @@ export const text = {
       guide: '看使用說明',
       limits: 'APP 後端的開關和上限',
     },
+    generalTitle: '語言',
     networkTitle: 'DNS 和時區',
     ssoTest: '測試連線',
     ssoTesting: '測試中…',
@@ -2319,7 +2360,7 @@ export const text = {
     title: '連接 AI 夥伴',
     lead: '把這段話貼給 AI 夥伴。它會請你打開 Aina 的確認頁，按「連接」就連上了。',
     promptLabel: '貼給 AI 夥伴的話',
-    prompt: connectPrompt,
+    prompt: linkWords.connectPrompt,
     copyPrompt: '複製',
     logInFirst: '登入後就能確認要不要連接 AI 夥伴。',
     codeTitle: '確認 AI 夥伴的連接',
@@ -2340,22 +2381,22 @@ export const text = {
         body: '在工具裡重新按一次「連接」，確認時打開「更多」，在「接到」選剛才那一個，設定都還在。',
       },
     },
-    wants: ' 想連到你的 Aina',
+    wants: (name: string) => `${name} 想連到你的 Aina`,
     compare: '和 AI 夥伴給你的代碼不一樣，就不要連接。',
-    claimed: '名字和系統是 AI 夥伴自己回報的。',
     /** For a tool that has no code to compare: where approving sends the browser is what to check. */
     returnsTo: '同意後會回到',
     /** 「連接」was pressed before the page had been in front long enough to take it. */
     pressAgain: '請再按一次',
     returnsToCheck: '不是你剛剛按「連接」的工具，就不要同意。',
-    claimedByTool: '名稱是工具自己填的。',
-    asked: (when: string, ip: string | null) => `${when}申請${ip ? `，來自 ${ip}` : ''}。`,
+    asked: (byTool: boolean, when: string, ip: string | null) =>
+      `${byTool ? '名稱是工具自己填的。' : '名字和系統是 AI 夥伴自己回報的。'}${when}申請${ip ? `，來自 ${ip}` : ''}。`,
     connectAs: '接到',
     asNew: '新的 AI 夥伴',
     /** For an agent of theirs that is connected again, from another computer say. */
     carriesOn: (name: string) => `接到原本的「${name}」`,
     keeps: '名稱和設定都不變。',
-    namesake: (name: string) => `你已經有一個「${name}」。換電腦或重新安裝的話，`,
+    /** `button` says useNamesake. */
+    namesake: (name: string, button: string) => `你已經有一個「${name}」。換電腦或重新安裝的話，${button}`,
     useNamesake: '接到原本那一個',
     reach: '它可以改你所有的專案，私人的除外。',
     reachListed: '它只能用你勾的專案，沒勾的和之後新增的都看不到。',
@@ -2368,12 +2409,18 @@ export const text = {
     notMine: '這不是我的',
     asWhom: (name: string, until: string) => `以「${name}」的身分連接。申請到 ${until} 為止有效。`,
     decided: {
-      approved: { title: ' 正在連線', body: '你已經同意，它幾秒內會自己連上。可以關掉這一頁。' },
-      connected: { title: ' 連上了', body: '回到 AI 夥伴那邊繼續。' },
-      refused: { title: '已經拒絕', body: '這個申請不能再用了，AI 夥伴什麼都沒拿到。' },
+      approved: {
+        title: (name: string) => `${name} 正在連線`,
+        body: '你已經同意，它幾秒內會自己連上。可以關掉這一頁。',
+      },
+      connected: { title: (name: string) => `${name} 連上了`, body: '回到 AI 夥伴那邊繼續。' },
+      refused: { title: () => '已經拒絕', body: '這個申請不能再用了，AI 夥伴什麼都沒拿到。' },
     },
     /** Approved, and the browser was sent back to the tool, which fetches its token from there. */
-    returning: { title: ' 可以回去了', body: '回到那個工具看看。沒有完成的話，在工具裡重新按一次「連接」。' },
+    returning: {
+      title: (name: string) => `${name} 可以回去了`,
+      body: '回到那個工具看看。沒有完成的話，在工具裡重新按一次「連接」。',
+    },
     addressOnly: '只能填網址的工具，貼上這個 MCP 網址再按「連接」。',
     manage: '看 AI 夥伴設定',
     open: '打開 Aina',
@@ -2421,8 +2468,9 @@ export const text = {
     tokensTitle: 'Token',
     tokensHint: '給 AI 工具連到 Aina 用。照 prompt 連接的會自己拿到。',
     tokenUnnamed: '沒有名稱的 token',
-    tokenOnly: (names: string) => `只限${names}`,
-    tokenUnknownProject: '你看不到的專案',
+    /** null is a project the person cannot see. */
+    tokenOnly: (names: readonly (string | null)[]) =>
+      `只限${names.map((n) => `「${n ?? '你看不到的專案'}」`).join('、')}`,
     tokenExpires: (when: string) => `${when} 到期`,
     tokenNoExpiry: '不會到期',
     tokenExpired: '已過期',
@@ -2678,6 +2726,8 @@ export const text = {
       ms: (n: number) => (n < 1000 ? `${Math.round(n)} 毫秒` : `${(n / 1000).toFixed(2)} 秒`),
     },
 
+    /** For a screen reader: what the agents are doing, and what each waits for. */
+    announced: (said: readonly string[]) => said.join('。'),
     needs: {
       help: (name: string) => `${name} 請你幫忙`,
       approval: (name: string) => `${name} 等你核准`,
@@ -2777,23 +2827,18 @@ export const text = {
     admin: {
       title: '瀏覽器',
       lead: 'AI 夥伴用的 Chromium 在這台伺服器上執行。',
-      ready: '可以使用',
-      running: (n: number) => (n ? `現在開著 ${n} 個` : '現在沒有開著的'),
-      drawing: '網頁繪圖',
-      drawingBy: {
-        unknown: '還不知道，第一次打開瀏覽器後才會確認',
-        cpu: 'CPU',
-        gpu: '顯示卡',
+      ready: (running: number) => `可以使用，${running ? `現在開著 ${running} 個` : '現在沒有開著的'}。`,
+      drawing: (d: DrawnBy) => {
+        const by = { unknown: '還不知道，第一次打開瀏覽器後才會確認', cpu: 'CPU', gpu: '顯示卡' }[d.using]
+        const note = {
+          none: '',
+          no_device: '找不到顯示卡裝置，已改用 CPU。',
+          not_used: '顯示卡沒有用上，已改用 CPU。請檢查驅動程式。',
+          not_sandboxed: '用這張顯示卡時，Chromium 的繪圖程序無法進入沙箱，為了安全已改用 CPU。',
+          gpu_crashed: '顯示卡程序一直當掉，已改用 CPU。重新啟動瀏覽器服務會再試一次。',
+        }[d.note]
+        return `網頁繪圖：${by}${d.device ? `（${d.device}）` : ''}。${note}這只加速網頁本身的繪圖。傳到你畫面上的影像仍由 CPU 壓縮。`
       },
-      device: (name: string) => `（${name}）`,
-      note: {
-        none: '',
-        no_device: '找不到顯示卡裝置，已改用 CPU。',
-        not_used: '顯示卡沒有用上，已改用 CPU。請檢查驅動程式。',
-        not_sandboxed: '用這張顯示卡時，Chromium 的繪圖程序無法進入沙箱，為了安全已改用 CPU。',
-        gpu_crashed: '顯示卡程序一直當掉，已改用 CPU。重新啟動瀏覽器服務會再試一次。',
-      },
-      screenNote: '這只加速網頁本身的繪圖。傳到你畫面上的影像仍由 CPU 壓縮。',
     },
   },
 
@@ -2986,7 +3031,15 @@ export const text = {
     tabs: '指令和 shell',
     openShell: '開一個 shell',
     shell: '我的 shell',
-    shellNote: '其他成員看不到。同專案的程式和你的 shell 用同一個系統帳號，不要在這裡輸入密碼。',
+    /** Beside what is running: whose it is, how it goes and why. `status` is empty for an open shell. */
+    bar: (c: { shell: boolean; by: string; status: string; reason: string | null }) =>
+      [
+        c.shell ? '其他成員看不到。同專案的程式和你的 shell 用同一個系統帳號，不要在這裡輸入密碼。' : c.by,
+        c.status,
+        c.reason && `「${c.reason}」`,
+      ]
+        .filter(Boolean)
+        .join('，'),
     closeShell: '關閉',
     stop: '停止',
     tabName: (c: { kind: 'command' | 'shell'; text: string }) =>
@@ -3066,10 +3119,12 @@ export const text = {
     admin: {
       title: '終端機',
       lead: 'AI 夥伴和有「開發」權限的成員，可以在這台伺服器上隔離的地方跑指令。',
-      ready: '可以使用',
-      running: (n: number) => (n ? `現在有 ${n} 個專案在跑指令` : '現在沒有在跑的指令'),
+      ready: (running: number) => `可以使用，${running ? `現在有 ${running} 個專案在跑指令` : '現在沒有在跑的指令'}。`,
       limits: (l: { commands: number; memoryMb: number; diskMb: number; maxMinutes: number }) =>
         `每個專案同時 ${l.commands} 個指令，記憶體 ${megabytes(l.memoryMb)}，工作資料夾 ${megabytes(l.diskMb)}，一個指令最長 ${l.maxMinutes} 分鐘。`,
     },
   },
 }
+
+/** What a translation has to have (docs/decisions/59). The build puts the reader's language in place of `text`. */
+export type WebWords = Words<typeof text>

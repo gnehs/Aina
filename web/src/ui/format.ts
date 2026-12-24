@@ -1,12 +1,13 @@
 import type { RestorePoint } from '../domain'
+import { language, monthStyle } from '../language'
 import { text } from '../text'
 
-const absolute = new Intl.DateTimeFormat('zh-TW', {
-  month: 'numeric',
+const absolute = new Intl.DateTimeFormat(language, {
+  month: monthStyle,
   day: 'numeric',
   hour: '2-digit',
   minute: '2-digit',
-  hour12: false,
+  hourCycle: 'h23',
 })
 
 export function relativeTime(iso: string, now = Date.now()): string {
@@ -25,8 +26,8 @@ export function absoluteTime(iso: string): string {
   return absolute.format(new Date(iso))
 }
 
-const calendarDay = new Intl.DateTimeFormat('zh-TW', { month: 'long', day: 'numeric', weekday: 'short' })
-const clock = new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
+const calendarDay = new Intl.DateTimeFormat(language, { month: 'long', day: 'numeric', weekday: 'short' })
+const clock = new Intl.DateTimeFormat(language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const daysBefore = (at: Date, now: Date) =>
   Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000)
 

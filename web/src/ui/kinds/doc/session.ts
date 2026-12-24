@@ -1,4 +1,4 @@
-import { failureOf } from '../../../api/failure'
+import { failureOf, whyOf } from '../../../api/failure'
 import { newId } from '../../new-id'
 import { type Block, droppedPictures, imageUrls, insertedAfter, linkedExternal, textOf } from './blocks'
 import {
@@ -382,8 +382,7 @@ export class DocSession {
       return
     }
     if (f.code === 'forbidden' || f.code === 'read_only') this.strand('readOnly')
-    const why = f.code === 'invalid' ? f.issues.map((i) => i.message).join('；') || f.message : f.message
-    this.set({ save: { kind: 'failed', message: why } })
+    this.set({ save: { kind: 'failed', message: whyOf(f) } })
   }
 
   /** Keeps what was not saved where the person can still read and copy it. */

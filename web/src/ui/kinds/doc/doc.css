@@ -1,7 +1,6 @@
 /* The doc editor. Loaded with the doc chunk only. Every colour is an opaque Aina token. */
 
 .doc {
-  --code: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
   --heading-1: 26px;
   --heading-2: 21px;
   --heading-3: 18px;
@@ -164,7 +163,7 @@
     padding: 0.15em 0.4em;
     border-radius: 5px;
     background: var(--aina-paper-side);
-    font-family: var(--code);
+    font-family: var(--mono);
     font-size: 0.875em;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
@@ -277,7 +276,7 @@
     tab-size: 2;
   }
   & code {
-    font-family: var(--code);
+    font-family: var(--mono);
   }
   /* The words leave the button its corner: beside them, or above them where lines are short. */
   & > pre {
@@ -851,7 +850,7 @@ img.ProseMirror-separator {
   border-radius: var(--aina-radius-m);
   background: var(--aina-paper);
   color: var(--aina-ink);
-  font: 14px / 1.75 var(--code);
+  font: 14px / 1.75 var(--mono);
   tab-size: 2;
   resize: vertical;
   overflow-wrap: anywhere;

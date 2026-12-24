@@ -339,7 +339,7 @@ export const whenOf = ({ source }: Trigger) =>
 export function useWho() {
   const me = useWorkspace((s) => s.me?.id)
   return ({ name, owner }: Trigger['savedBy']): string =>
-    owner ? text.history.agentOf(name, owner.id === me ? null : `${owner.name} `) : name
+    owner ? text.history.agentOf(name, owner.id === me ? null : owner.name) : name
 }
 
 export const whatOf = ({ action }: Trigger) =>

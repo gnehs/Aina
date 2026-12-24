@@ -25,6 +25,7 @@ import {
   type UserId,
   type ViewLinkId,
 } from './ids'
+import { translated } from './speaking'
 import { text } from './text'
 
 export { z }
@@ -123,8 +124,8 @@ const passwordLength = (p: string) => [...p.normalize('NFKC')].length
  */
 export const NewPasswordSchema = z
   .string()
-  .refine((p) => passwordLength(p) >= passwordRules.min, { message: text.auth.passwordTooShort(passwordRules.min) })
-  .refine((p) => passwordLength(p) <= passwordRules.max, { message: text.auth.passwordTooLong(passwordRules.max) })
+  .refine((p) => passwordLength(p) >= passwordRules.min, { error: () => text.auth.passwordTooShort(passwordRules.min) })
+  .refine((p) => passwordLength(p) <= passwordRules.max, { error: () => text.auth.passwordTooLong(passwordRules.max) })
 
 /** A password being checked. Bounded so a huge body cannot make argon2id hash megabytes. */
 export const PasswordSchema = z
@@ -162,10 +163,11 @@ export function explainIssues(issues: readonly z.core.$ZodIssue[]): Issue[] {
   return issues.map((issue) => ({ path: issue.path.map(String).join('.') || '(root)', message: explain(issue) }))
 }
 
-const authored = /[\u3400-\u9fff]/
+/** Zod's own sentences are never shown, so whatever message there is one of ours. */
+z.config({ localeError: () => '' })
 
 function explain(issue: z.core.$ZodIssue): string {
-  if (authored.test(issue.message)) return issue.message
+  if (issue.message) return translated(issue.message)
   switch (issue.code) {
     case 'invalid_type':
       return issue.input === undefined ? text.issues.required : text.issues.expected(issue.expected)
@@ -176,12 +178,10 @@ function explain(issue: z.core.$ZodIssue): string {
     case 'invalid_format':
       return text.issues.invalidFormat
     case 'unrecognized_keys':
-      return issue.keys.map(text.issues.unknownKey).join('；')
+      return text.joins.clauses(issue.keys.map(text.issues.unknownKey))
     case 'invalid_value':
-      return text.issues.invalidValue(issue.values.map(String).join('、'))
-    case 'custom':
-      return issue.message || text.issues.generic
+      return text.issues.invalidValue(text.joins.list(issue.values.map(String)))
     default:
-      return issue.message || text.issues.generic
+      return text.issues.generic
   }
 }

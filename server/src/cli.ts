@@ -1,31 +1,34 @@
 // Server commands: `bun run --cwd server <command> [args]`. One entry point, one table of commands.
 
 import { settingsCommand } from './actions/settings-command'
-import { configFromEnv, inAinaDb, linkUrl, publicUrl } from './app'
+import { configFromEnv, inAinaDb, languageIn, linkUrl, publicUrl } from './app'
 import { issueResetLink } from './auth/invites'
 import { issueLink, loginPolicy } from './auth/logins'
 import type { UserId } from './core/ids'
 import { UsernameSchema } from './core/schema'
+import { setServerLanguage } from './core/speaking'
 import { text } from './core/text'
 import type { AinaDb } from './store/aina-db'
 import { besideOf } from './store/server-settings'
 
 type Command = (args: readonly string[]) => number
 const config = configFromEnv()
+// Until the database is open and says otherwise.
+setServerLanguage(languageIn(process.env))
 
 const linkMinutes = loginPolicy.linkMs / 60_000
 const resetHours = loginPolicy.resetLinkMs / 3_600_000
 
 /** A one-time link for an active account named on the command line. */
 function linkCommand(
-  usage: string,
+  usage: () => string,
   issue: (aina: AinaDb, userId: UserId) => string,
   print: (username: string, token: string, base: string) => string[],
 ): Command {
   return (args) => {
     const [given] = args
     if (!given) {
-      console.error(usage)
+      console.error(usage())
       return 2
     }
     const username = UsernameSchema.safeParse(given)
@@ -49,12 +52,12 @@ function linkCommand(
 
 const commands: Readonly<Record<string, Command>> = {
   'login-link': linkCommand(
-    text.cli.loginLinkUsage,
+    () => text.cli.loginLinkUsage,
     (aina, userId) => issueLink(aina, { purpose: 'login', userId }),
     (username, token, base) => [text.cli.loginLinkFor(username, linkMinutes), linkUrl.login(base, token)],
   ),
   'reset-link': linkCommand(
-    text.cli.resetLinkUsage,
+    () => text.cli.resetLinkUsage,
     (aina, userId) => issueResetLink(aina, userId, null).token,
     (username, token, base) => [text.cli.resetLinkFor(username, resetHours), linkUrl.reset(base, token)],
   ),

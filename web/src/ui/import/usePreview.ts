@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { text as serverText } from '../../../../server/src/core/text'
-import { failureOf } from '../../state/feedback'
+import { failureOf, whyOf } from '../../state/feedback'
 import { text } from '../../text'
 
 /** Why a call failed, to show where the person is. */
 export function reasonOf(error: unknown): string {
   const f = failureOf(error)
-  if (f.code === 'invalid') return f.issues.map((i) => i.message).join('；') || f.message
   if (f.code === 'network') return text.boot.offlineBody
   if (f.code === 'not_found') return text.toast.notFoundBody
-  return f.message
+  return whyOf(f)
 }
 
 /**
@@ -18,7 +16,7 @@ export function reasonOf(error: unknown): string {
  */
 const worthAsking = (error: unknown) => {
   const f = failureOf(error)
-  return f.code === 'network' || f.code === 'internal' || f.message === serverText.imports.unreadable.busy
+  return f.code === 'network' || f.code === 'internal' || f.message === text.imports.serverBusy
 }
 
 /**

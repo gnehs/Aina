@@ -1,6 +1,7 @@
 import { defineAction } from '../actions/define'
 import { avatarPolicy } from '../core/avatar'
 import type { PersonaId } from '../core/ids'
+import { languages } from '../core/languages'
 import { Picture } from '../core/picture'
 import {
   AgentNameSchema,
@@ -79,7 +80,11 @@ export const endLogin = defineAction({
   run: (ctx, input) => ({ logins: ctx.services.logins.end(ctx.session, input.loginId) }),
 })
 
-const ProfileInput = z.object({ displayName: DisplayNameSchema, timezone: TimeZoneSchema })
+const ProfileInput = z.object({
+  displayName: DisplayNameSchema,
+  timezone: TimeZoneSchema,
+  language: z.enum(languages).nullable().optional(),
+})
 
 export const updateProfile = defineAction({
   name: 'account.update_profile',

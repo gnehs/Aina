@@ -57,8 +57,8 @@ export function HelpCard({
   onDismiss: () => void
 }) {
   return (
-    <Card agent={agent} title={`${t.needs.help(agent.name)}：${t.helpWhy[agent.help.why]}`}>
-      <p className="browser-words">「{agent.help.message}」</p>
+    <Card agent={agent} title={text.joins.labelled(t.needs.help(agent.name), t.helpWhy[agent.help.why])}>
+      <p className="browser-words">{text.joins.quoted(agent.help.message)}</p>
       {host ? <p className="muted">{t.helpAt(host)}</p> : null}
       <div className="browser-card-actions">
         <Button variant="primary" disabled={busy} onClick={onTake}>
@@ -97,14 +97,12 @@ export function ApprovalCard({
         <dt>{t.approvalSite}</dt>
         <dd className="browser-fact-site">{app ? t.approvalApp(app.title) : (a.host ?? t.approvalNoSite)}</dd>
         <dt>{t.approvalButton}</dt>
-        <dd>「{a.button}」</dd>
+        <dd>{text.joins.quoted(a.button)}</dd>
       </dl>
       <p className="browser-says">{t.approvalSays(agent.name)}</p>
       <dl className="browser-facts">
         <dt>{t.approvalDoes}</dt>
-        <dd>
-          {t.approvalKind[a.kind]}：{a.what}
-        </dd>
+        <dd>{text.joins.labelled(t.approvalKind[a.kind], a.what)}</dd>
         {a.target ? (
           <>
             <dt>{t.approvalTarget}</dt>

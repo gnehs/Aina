@@ -9,6 +9,7 @@
       "!**/dist",
       "!experiments",
       "!web/out",
+      "!languages/zh-CN",
       "!!data"
     ]
   },

@@ -1,7 +1,7 @@
 import { AinaIcon } from '@aina/ui'
 import '@blocknote/mantine/style.css'
+import type { Dictionary } from '@blocknote/core'
 import { filterSuggestionItems, TableHandlesExtension } from '@blocknote/core/extensions'
-import { zhTW } from '@blocknote/core/locales'
 import { BlockNoteView, type Theme } from '@blocknote/mantine'
 import {
   AddButton,
@@ -46,6 +46,7 @@ import { placeholders } from './placeholder'
 import { docSchema, type DocEditor as Editor } from './schema'
 import type { DocSession, Surface } from './session'
 import { veins } from './veins'
+import { docWords } from './words'
 
 const t = text.doc.editor
 
@@ -57,13 +58,14 @@ const MENU = [
 
 const placeholderText = { heading: t.heading, bulletListItem: t.list, numberedListItem: t.list, checkListItem: t.list }
 
-const dictionary = {
-  ...zhTW,
-  placeholders: { ...zhTW.placeholders, default: t.placeholder, ...placeholderText },
+/** BlockNote's own words, with Aina's over them. */
+const dictionaryOf = (words: Dictionary): Dictionary => ({
+  ...words,
+  placeholders: { ...words.placeholders, default: t.placeholder, ...placeholderText },
   slash_menu: Object.fromEntries(
-    Object.entries(zhTW.slash_menu).map(([key, item]) => [key, { ...item, title: t.items[key] ?? item.title }]),
-  ) as typeof zhTW.slash_menu,
-}
+    Object.entries(words.slash_menu).map(([key, item]) => [key, { ...item, title: t.items[key] ?? item.title }]),
+  ) as Dictionary['slash_menu'],
+})
 
 /** Aina's own colour tokens, which already switch between light and dark. */
 const theme: Theme = {
@@ -289,6 +291,7 @@ export function DocEditor({
 }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: what a mirror starts with; it is written to after.
   const initial = useMemo(() => mirror ?? session.document(), [session])
+  const dictionary = useMemo(() => dictionaryOf(docWords.get()), [])
   const editor = useCreateBlockNote(
     {
       schema: docSchema,

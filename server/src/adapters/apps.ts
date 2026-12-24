@@ -18,7 +18,9 @@ import { devLimits } from '../core/dev-limits'
 import { notFound, type Outcome } from '../core/errors'
 import { createRoom } from '../core/flow'
 import type { BuildId } from '../core/ids'
+import { isLanguage } from '../core/languages'
 import { FileIdSchema, z } from '../core/schema'
+import { currentLanguage, inLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { backendMethods, createBackendRoute, platformFailure } from './app-backend'
@@ -140,10 +142,10 @@ const html = (body: string, status: number) =>
   })
 const inert = (body: Response): Answer => ({ body, policy: inertPolicy })
 const nothing = () => inert(failure('not_found', t.http.notFound, 404))
-const fixed: Readonly<Record<string, readonly [body: string, type: string]>> = {
-  [platformFiles.style]: [pageStyle, 'text/css'],
+const fixed: Readonly<Record<string, readonly [body: () => string, type: string]>> = {
+  [platformFiles.style]: [() => pageStyle, 'text/css'],
   [platformFiles.frame]: [appFrameScript, 'text/javascript'],
-  [platformFiles.hop]: [appHopScript, 'text/javascript'],
+  [platformFiles.hop]: [() => appHopScript, 'text/javascript'],
 }
 
 export const isAppPath = (path: string) => path === appsPath.slice(0, -1) || path.startsWith(appsPath)
@@ -232,8 +234,8 @@ export function createAppSite(deps: {
         return notice(appEnterPage(`${origin}/open-app?${new URLSearchParams({ to })}`), 200)
       }
       // From inside the frame no login comes along, so that says nothing about whether there is one.
-      if (site === 'cross-site') return notice(appHopPage, 200)
-      return notice(appLoginPage, 401)
+      if (site === 'cross-site') return notice(appHopPage(), 200)
+      return notice(appLoginPage(), 401)
     }
     const closed = () =>
       person && web.archived(person, place)
@@ -487,7 +489,8 @@ export function createAppSite(deps: {
     const file = fixed[url.pathname]
     if (get && file) {
       const headers = { 'content-type': `${file[1]}; charset=utf-8`, 'cache-control': 'no-cache' }
-      return inert(new Response(file[0], { headers }))
+      const asked = url.searchParams.get('l')
+      return inert(new Response(inLanguage(isLanguage(asked) ? asked : currentLanguage(), file[0]), { headers }))
     }
     const asked = placeAt(url.pathname)
     if (!asked) return get && !/\.[a-z0-9]+$/i.test(url.pathname) ? missing(request, origin, url, who) : nothing()

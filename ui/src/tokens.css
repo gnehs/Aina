@@ -66,6 +66,28 @@
   }
 
   /*
+   * Chinese and Japanese draw the same character differently, so a page that says its language gets that
+   * language's font. One that says none, or Traditional Chinese, keeps the one above. English has the
+   * system's own letters first.
+   */
+  :root:lang(en) {
+    --aina-font:
+      -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei",
+      sans-serif;
+  }
+  :root:lang(ja) {
+    --aina-font:
+      "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", Meiryo, -apple-system, BlinkMacSystemFont,
+      "Segoe UI", system-ui, sans-serif;
+  }
+  :root:lang(zh-CN),
+  :root:lang(zh-Hans) {
+    --aina-font:
+      "PingFang SC", "Noto Sans SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+      sans-serif;
+  }
+
+  /*
    * What lies on a surface is mixed from that surface. A container on another one than the page says which
    * with data-aina-on, and rows, buttons and the gaps around pictures inside it follow.
    */

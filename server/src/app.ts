@@ -48,13 +48,15 @@ import type { BackendRunner } from './backend/contract'
 import { createBackendRunner } from './backend/runner'
 import { findChromium } from './browser/launch'
 import { createLink } from './browser/link'
-import type { Session } from './core/actor'
+import { isSession, principalOf, type Session } from './core/actor'
 import { clientAddress, type TrustedProxies } from './core/client-address'
 import { Abort, fail } from './core/errors'
 import type { TokenId } from './core/ids'
+import { type Language, original } from './core/languages'
 import type { OpenedAddress } from './core/reach'
 import { settingWords } from './core/setting-words'
-import { isSettingId, type SettingTexts, startupSettings } from './core/settings'
+import { givenBy, isSettingId, meaning, type SettingTexts, startupSettings } from './core/settings'
+import { currentLanguage, inLanguage } from './core/speaking'
 import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
@@ -85,6 +87,9 @@ function testNpm(at: string | undefined, production: boolean): string | undefine
   if (at && !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(at)) throw new Error(text.cli.badNpm)
   return at || undefined
 }
+
+/** The server's language as far as the environment says, for before its settings can be read. */
+export const languageIn = (env: Env): Language => meaning('language', givenBy(env, 'aina').values.language ?? original)
 
 /** What must be known before aina.db is opened. All other settings are in core/settings.ts. */
 export function configFromEnv(env: Env = process.env) {
@@ -613,13 +618,21 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     avatars,
     personas: createPersonas({ aina, now }),
   })
+  /**
+   * docs/decisions/59: people read what they chose, and null leaves it to their browser. Everything else reads
+   * what the person it belongs to chose, wherever its own connection says it comes from.
+   */
+  const languageOf = ({ actor }: Session): Language | null =>
+    aina.user(principalOf(actor))?.language ?? (actor.kind === 'human' ? null : settings.value('language'))
   const run = createInvoke({ aina, gate, services })
   /**
    * A process of an app's server ends as soon as something a person did means it should, not at the next sweep,
    * and before they are told that it is done.
    */
   const invoke: Invoke = async (def, session, ...asked) => {
-    const outcome = await run(def, session, ...asked)
+    // Whoever is no session is for `run` to refuse.
+    const language = isSession(session) ? languageOf(session) : null
+    const outcome = await inLanguage(language ?? currentLanguage(), () => run(def, session, ...asked))
     if (outcome.ok && mutates(def) && !session.app) await backends.settle()
     return outcome
   }
@@ -745,6 +758,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         connections,
         directories: createDirectory(aina, () => ssoConfigOf(settings.value), now),
         settle: backends.settle,
+        language: { of: languageOf, server: () => settings.value('language') },
         siteUrl,
         files: files.web,
         avatars,
@@ -853,13 +867,13 @@ export function inAinaDb<T>(
   const db = openDb(path)
   try {
     const aina = createAinaDb(db)
+    const spoken = (settings: ServerSettings) => inLanguage(settings.value('language'), () => fn(aina, settings))
     return db.tx(() =>
       migrationState(db, loadMigrations(srcRoot, 'aina')).pending.length > 0
         ? { ok: false as const, message: text.cli.pendingMigrations }
         : {
             ok: true as const,
-            value: fn(
-              aina,
+            value: spoken(
               createServerSettings({
                 aina,
                 secrets: createServerSecrets(db, sealedVault),

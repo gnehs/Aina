@@ -6,8 +6,12 @@
  * the sender is the side that may have been broken into. This side reads two numbers and some JSON.
  */
 
+import type { Language } from '../core/languages'
+
 /** What the server says. A job's body is its input as JSON; an answer's is what was asked for. */
-export type ToChild = { readonly type: 'job'; readonly job: string } | { readonly type: 'answer'; readonly ok: boolean }
+export type ToChild =
+  | { readonly type: 'job'; readonly job: string; readonly language: Language }
+  | { readonly type: 'answer'; readonly ok: boolean }
 
 export type FromChild =
   /** It has locked itself in and may be given work. */

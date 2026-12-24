@@ -12,15 +12,19 @@ import {
   ListItem,
   MenuItem,
   Notice,
+  Select,
 } from '@aina/ui'
 import { useCallback, useEffect, useId, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { type Language, languageNames, languages } from '../../../../server/src/core/languages'
 import { CeremonyError, createPasskey, passkeySupport, startSso, syncPasskeys, syncUserDetails } from '../../api/auth'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { Login, Me, SecurityEvent } from '../../domain'
-import { failureOf, notify, reportFailure } from '../../state/feedback'
+import { language as shown } from '../../language'
+import { failureOf, notify, reportFailure, whyOf } from '../../state/feedback'
 import { ssoFailureText } from '../../state/sso'
+import { reloadSaved } from '../../state/unsaved'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
@@ -32,7 +36,7 @@ import { TimeZonePicker } from './TimeZonePicker'
 type Security = Output<'account.security'>
 type Passkey = Security['passkeys'][number]
 
-/** Picture, name and time zone. */
+/** Picture, name, language and time zone. */
 export function ProfileSettings() {
   const me = useWorkspace((s) => s.me)
   if (!me) return null
@@ -64,6 +68,7 @@ export function ProfileSettings() {
           </output>
         )}
       </SettingRow>
+      <LanguageRow me={me} />
       <SettingRow title={text.settings.timezone}>
         {(tied) => (
           <TimeZonePicker
@@ -74,6 +79,48 @@ export function ProfileSettings() {
         )}
       </SettingRow>
     </Section>
+  )
+}
+
+/** The page is in one language from its first moment to its last, so another one loads it again (docs/decisions/59). */
+function LanguageRow({ me }: { me: Me }) {
+  const [busy, setBusy] = useState(false)
+
+  const choose = async (language: Language | null) => {
+    setBusy(true)
+    try {
+      const { displayName, timezone } = me
+      workspace.setMe(await api.call('account.update_profile', { displayName, timezone, language }))
+      if (language === shown) return notify(text.settings.profileSaved, { type: 'success' })
+      await workspace.written()
+      if (!(await reloadSaved())) notify(text.trouble.unsaved, { type: 'warning' })
+    } catch (error) {
+      reportFailure(error)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <SettingRow title={text.settings.language}>
+      {(tied) => (
+        <div className="setting-control">
+          <Select
+            {...tied}
+            value={me.language ?? ''}
+            disabled={busy}
+            onChange={(e) => void choose(languages.find((l) => l === e.currentTarget.value) ?? null)}
+          >
+            <option value="">{text.settings.languageOfBrowser}</option>
+            {languages.map((l) => (
+              <option key={l} value={l} lang={l}>
+                {languageNames[l]}
+              </option>
+            ))}
+          </Select>
+        </div>
+      )}
+    </SettingRow>
   )
 }
 
@@ -151,8 +198,7 @@ function PasswordRow({ security, onChange }: { security: Security; onChange: (s:
       const f = failureOf(err)
       if (f.code !== 'not_allowed' && f.code !== 'invalid') return reportFailure(err)
       const of = has && f.code === 'not_allowed' ? 'current' : 'new'
-      const why = (f.code === 'invalid' && f.issues.map((i) => i.message).join('；')) || f.message
-      flushSync(() => setRefused({ of, why }))
+      flushSync(() => setRefused({ of, why: whyOf(f) }))
       formEl.querySelector<HTMLInputElement>(`[name=${of}Password]`)?.focus()
     }
   }
@@ -171,7 +217,7 @@ function PasswordRow({ security, onChange }: { security: Security; onChange: (s:
   return (
     <SettingRow
       title={text.settings.passwordTitle}
-      hint={security.passwordLogin ? about : `${about}${text.settings.passwordOffSite}`}
+      hint={security.passwordLogin ? about : text.joins.passage([about, text.settings.passwordOffSite])}
     >
       {(tied) => (
         <span className="setting-actions">
