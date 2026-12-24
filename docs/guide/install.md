@@ -409,18 +409,18 @@ Aina 每次啟動都會實際試一次。鎖不住時，**這六項功能會停�
 APP 的後端在終端機容器裡執行，靠 Linux 核心的 Landlock 隔開不同的人。核心沒有 Landlock 時**只有後端不執行，其他功能照常**。在主機上執行：
 
 ```sh
-uname -r
-cat /sys/kernel/security/lsm
+perl -e '$r=syscall(444,0,0,1); print $r>0 ? "landlock OK, ABI $r\n" : "landlock NO: $!\n"'
 ```
 
-第一行要是 5.13 以上，第二行要有 `landlock`，例如 `lockdown,capability,landlock,yama,apparmor`。不符合時：
+它只問核心支援到哪一版，不改任何設定，amd64 和 arm64 都能用。
 
 | 看到什麼 | 怎麼修 |
 |---|---|
-| 版本比 5.13 舊 | 更新主機的系統。更新不了就把 Aina 裝在虛擬機器裡，裡面用新的 Linux |
-| 版本夠，但沒有 `landlock` | 執行 `grep CONFIG_SECURITY_LANDLOCK /boot/config-$(uname -r)`，沒有這個檔案就用 `zgrep CONFIG_SECURITY_LANDLOCK /proc/config.gz`。是 `=y` 就把 `landlock` 加進開機參數 `lsm=` 的清單，原本的項目都要留著，再重新開機。不是 `=y` 就代表核心沒有編入，把 Aina 裝在虛擬機器裡 |
+| `landlock OK, ABI` 加一個數字 | 核心有開，不用做什麼 |
+| `landlock NO: Function not implemented` | 核心沒有編進 Landlock，或比 5.13 舊。改開機參數沒有用。更新主機的系統，更新後還是一樣就把 Aina 裝在虛擬機器裡，裡面用新的 Linux |
+| `landlock NO: Operation not supported` | 核心有 Landlock，但開機時沒有開。把 `landlock` 加進開機參數 `lsm=` 的清單，原本的項目都要留著，再重新開機。原本的項目用 `cat /sys/kernel/security/lsm` 看 |
 
-NAS 的核心常常比較舊，或沒有編入 Landlock，安裝前先查。啟動之後以紀錄為準：`docker compose logs terminal | grep 'backend program'` 有 `backend program ready` 就是可以執行。不能執行時畫面上會看到什麼，見[終端機](terminal.md#app-的後端)。
+NAS 的核心常常比較舊，或沒有編入 Landlock，安裝前先查。啟動之後，管理員在「設定 → 終端機」的「APP 的後端」看得到能不能執行和原因。其他人會看到什麼，見[終端機](terminal.md#app-的後端)。
 
 ## 升級
 

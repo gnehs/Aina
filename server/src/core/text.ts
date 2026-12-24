@@ -1689,6 +1689,7 @@ ${lines}`,
       setAddress: '網頁用：允許或不再允許這個專案的指令連到一個管理員開放的內網位址。',
       overview: '網頁用：哪些專案有 AI 夥伴正在跑指令。',
       admin: '終端機能不能用、為什麼，以及它的上限。',
+      adminBackend: 'APP 的後端能不能執行，不能的話為什麼。',
     },
     notReady: terminalWords.notReady,
     failures: {

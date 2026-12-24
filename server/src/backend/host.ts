@@ -29,6 +29,8 @@ export type Live = {
   readonly afterMs: number
   readonly scheduledMs: number
   readonly timeZone: string | null
+  /** Bytes kept here for one person, of their requests and of answers their processes have not read yet. */
+  readonly keptEach: number
 }
 export type HostConfig = {
   readonly socket: string
@@ -48,8 +50,6 @@ const callsAtOnce = 32
 const maxBehind = 64 * 1024 * 1024
 /** What one person may have waiting. */
 const waitingEach = 200
-/** What is kept here for one person, of their requests and of answers their processes have not read yet. */
-const keptEach = 64 * 1024 * 1024
 /** What the requests of everyone may come to that no process has yet. */
 const keptBodies = 128 * 1024 * 1024
 const maxOutput = 64 * 1024
@@ -231,7 +231,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     // While the locks are being tried, what was found before may no longer hold.
     if (why && !testing) return finish(run, { code: 'unavailable', detail: why })
     // This one is among `runs` already.
-    const tooMuch = keptFor(run.share) > keptEach || sum([...runs.values()].map(bytesOf)) > keptBodies
+    const tooMuch = keptFor(run.share) > live.keptEach || sum([...runs.values()].map(bytesOf)) > keptBodies
     if (ending.has(run.key) || line.of(run.share) >= waitingEach || (bytesOf(run) && tooMuch)) {
       return finish(run, { code: 'busy', detail: '' })
     }
@@ -728,7 +728,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     env_answer({ call, answer }) {
       const found = callOf(call)
       if (!found) return {}
-      if (answer.kind === 'value' && keptFor(found.p.share) > keptEach) {
+      if (answer.kind === 'value' && keptFor(found.p.share) > live.keptEach) {
         refuse(found.p, found.call, 'busy', backendWords.answersUnread)
       } else found.p.box?.send({ t: 'answer', call: found.call, answer })
       if (answer.kind !== 'response') found.p.calls.delete(found.call)
