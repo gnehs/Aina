@@ -30,15 +30,18 @@
   gap: 12px;
   min-height: 28px;
 
-  /* A problem starts where the text does. On a phone it needs two lines, so there it takes a row. */
-  &:has(> :is([data-state="offline"], [data-state="failed"], [data-state="conflict"])) {
+  /*
+   * A problem starts where the text does. On a phone it needs two lines, so there it takes a row. Marked on the
+   * row and not found with `:has`: the browser then styles the whole page again at every save (decision 47).
+   */
+  &[data-trouble] {
     inset-inline-start: var(--start);
     justify-content: space-between;
   }
   @container main (max-width: 776px) {
     inset-block-start: 4px;
 
-    &:has(> :is([data-state="offline"], [data-state="failed"], [data-state="conflict"])) {
+    &[data-trouble] {
       position: static;
       margin-block-end: 12px;
     }
