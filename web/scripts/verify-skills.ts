@@ -44,7 +44,12 @@ const { open, shot, step, finish } = createScript({
   pictures: {},
 })
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-skills-'))
-const server = startServer(join(work, 'data'), PORT, { AINA_TERMINAL: 'macos' })
+const server = startServer(join(work, 'data'), PORT, {
+  AINA_TERMINAL: 'macos',
+  // Her agent opens one for each language, and none has been idle for long.
+  AINA_BROWSER_MAX: '4',
+  AINA_BROWSER_MAX_PER_PERSON: '4',
+})
 const asked = process.argv.slice(2).filter(isLanguage)
 
 /** What the example and the server say, and a title that takes more than a line on a phone. */
