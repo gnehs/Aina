@@ -1,5 +1,5 @@
 @layer aina {
-  .aina-day {
+  .aina-datebar-day {
     display: grid;
     justify-items: center;
     align-content: center;

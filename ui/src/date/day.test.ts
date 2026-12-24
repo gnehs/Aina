@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from 'bun:test'
 import { addDays } from '@ui-sdk/core/date'
-import { localDay, within } from './day'
+import { daysOf, localDay, within } from './day'
 
 const zone = process.env.TZ
 afterAll(() => {
@@ -37,4 +37,14 @@ test('a pick is kept within min and max, with or without a time', () => {
   expect(within('2026-05-21', '2026-04-10', '2026-05-20')).toBe('2026-05-20')
   expect(within('2026-04-10T09:00', '2026-04-10T10:30')).toBe('2026-04-10T10:30')
   expect(within('2026-04-10T09:00')).toBe('2026-04-10T09:00')
+})
+
+test('a date strip fills the days of a short span and lists only the given days of a long one', () => {
+  expect(daysOf(['2026-04-02T09:00', undefined, '2026-03-30', '2026-03-30', '待定'])).toEqual([
+    '2026-03-30',
+    '2026-03-31',
+    '2026-04-01',
+    '2026-04-02',
+  ])
+  expect(daysOf(['2026-01-01', '2026-06-30'])).toEqual(['2026-01-01', '2026-06-30'])
 })

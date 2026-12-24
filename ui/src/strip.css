@@ -14,14 +14,14 @@
       scrollbar-width: thin;
     }
   }
-  .aina-choices {
+  .aina-pills {
     min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
   }
   /* A radio or a checkbox that looks like the label around it, and still takes the keys and the press. */
-  .aina-choices input {
+  .aina-pills input {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -32,7 +32,7 @@
     cursor: pointer;
     outline: none;
   }
-  .aina-choice {
+  .aina-pill {
     position: relative;
     flex: none;
     border: 1px solid var(--aina-line);

@@ -31,7 +31,7 @@ export function DateBar({ label, dates, value, onChange }: DateBarProps) {
   }, [picked, days.length])
 
   return (
-    <fieldset className="aina-choices aina-datebar">
+    <fieldset className="aina-pills aina-datebar">
       <legend className="aina-sr">{label}</legend>
       <div className="aina-strip" ref={strip}>
         {days.map((day, i) => {
@@ -40,7 +40,12 @@ export function DateBar({ label, dates, value, onChange }: DateBarProps) {
           const newMonth = !before || before.slice(0, 7) !== day.slice(0, 7)
           const spoken = text.date.spoken(month, date, text.date.weekdays[weekday] ?? '', day === today)
           return (
-            <label key={day} className="aina-choice aina-day" data-day={day} data-today={day === today || undefined}>
+            <label
+              key={day}
+              className="aina-pill aina-datebar-day"
+              data-day={day}
+              data-today={day === today || undefined}
+            >
               <input
                 type="radio"
                 name={name}
