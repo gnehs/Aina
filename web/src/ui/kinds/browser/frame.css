@@ -266,7 +266,10 @@
   }
 }
 
+/* With its margin no taller than a tab, or the row grows and the tabs no longer reach the toolbar. */
 .browser-add {
+  inline-size: 30px;
+  block-size: 30px;
   margin-block-end: 4px;
   border-radius: 50%;
 

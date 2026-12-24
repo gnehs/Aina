@@ -14,6 +14,7 @@ import {
   assert,
   call,
   checkIconsOpaque,
+  checkTabJoined,
   createScript,
   removeSamples,
   setupLink,
@@ -40,7 +41,12 @@ const site = Bun.serve({
   },
 })
 
-const { step, open, shot, finish } = createScript({
+const {
+  step,
+  open,
+  shot: take,
+  finish,
+} = createScript({
   name: 'browser-tabs',
   expected: /Failed to load resource: the server responded with a status of 401/,
   pictures: {
@@ -53,6 +59,11 @@ const { step, open, shot, finish } = createScript({
     'phone-menu-light': 'browser-tabs-phone-menu',
   },
 })
+/** Every picture is also a look at where the tab meets the toolbar. */
+const shot = async (p: Page, name: string) => {
+  await checkTabJoined(p)
+  await take(p, name)
+}
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-browser-tabs-'))
 const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port}` })
@@ -300,6 +311,7 @@ try {
     const tablet = await pageFor({ width: 1024, height: 1000 })
     for (let i = 0; i < 16; i++) await call(p, 'browser.visit', { projectId, tab: null, url: null })
     await until(tablet, 'all the tabs', async () => (await tablet.locator('.browser-tab').count()) === 19)
+    await checkTabJoined(tablet)
     const row = tablet.locator('.browser-tabs ul')
     await row.evaluate((el) => el.scrollTo({ left: 0 }))
     const before = await titles(tablet)
