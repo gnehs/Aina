@@ -649,6 +649,56 @@ test('Aina moved on the settings page takes its apps along: every address they a
   }
 })
 
+test('someone with a link is told no name of Aina’s but the one they use, and an agent is told none', async () => {
+  const { settings } = s.world.aina
+  const names = (to: string | null) =>
+    settings.save(new Map([['origins', to]]), { userId: ann.id, name: '擁有者安安' }, new Date().toISOString())
+  const others = ['192.0.2.77', 'nas-internal.lan']
+  const path = await linkTo()
+  try {
+    names([s.site, ...others.map((name) => `http://${name}:8096`)].join(','))
+    // The page around the app, the app, what it asks for, and every way to be told no.
+    const guest = anyone()
+    const own = await guest.open(path)
+    const gone = path.replace(/link\/[^/]+/, `link/${'x'.repeat(32)}`)
+    const answers = {
+      around: await guest.request(path, { headers: says.opening }),
+      app: await guest.request(path, { headers: says.framing }),
+      silent: await guest.request(path),
+      script: await own.file(own.script()),
+      me: await own.ask('me'),
+      refused: await own.ask('apps.get'),
+      gone: await guest.request(gone, { headers: says.opening }),
+      goneInFrame: await guest.request(gone, { headers: says.framing }),
+      live: await guest.request(live, { headers: says.opening }),
+      liveInFrame: await guest.request(live, { headers: says.framing }),
+      moved: await guest.request(live, { headers: says.moving }),
+    }
+    expect([answers.around.status, answers.app.status, answers.script.status, answers.gone.status]).toEqual([
+      ...[200, 200, 200],
+      404,
+    ])
+    for (const [what, res] of Object.entries(answers)) {
+      const said = `${JSON.stringify([...res.headers])}${await res.text()}`
+      for (const name of others) expect([what, name, said.includes(name)]).toEqual([what, name, false])
+    }
+
+    // Who is logged in is kept from every one of them, inside Aina and in the page around the app.
+    const all = ['localhost', ...others]
+    const { ownHosts } = await app()
+    expect(ownHosts).toEqual(all)
+    const around = await (await loginOf(ann).request(live, { headers: says.opening })).text()
+    expect(around).toContain(`data-own="${all.join(' ')}"`)
+
+    const told = await s.world.mcp(s.world.agentSession(agent))
+    const { isError, text } = await told.call('get_app', { projectId: project, nodeId: page })
+    expect([isError, text.includes(page)]).toEqual([false, true])
+    for (const word of ['ownHosts', ...others]) expect([word, text.includes(word)]).toEqual([word, false])
+  } finally {
+    names(null)
+  }
+})
+
 function fail(why: string): never {
   throw new Error(why)
 }

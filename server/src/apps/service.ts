@@ -463,8 +463,8 @@ export function createApps(deps: AppDeps) {
         versions,
         /** Outside sites the owner agreed to. A version reaches those of them that it names and no others. */
         sites: { agreed: opens ? agreedSites(nodeId) : [] },
-        /** Every host name Aina is at. No link of an app's opens one of them (docs/decisions/26). */
-        ownHosts: deps.siteHosts(),
+        /** Every host name Aina is at, for the page around the app: no link of an app's opens one of them (docs/decisions/26). */
+        ...(session.actor.kind === 'human' && { ownHosts: deps.siteHosts() }),
         access: describeAccess(h, nodeId, label, live),
         runtimeErrors: (opens ? builds.errors(store, nodeId) : []).map((e) => ({
           ...e,

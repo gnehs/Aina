@@ -117,7 +117,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           key={`${src} ${preview?.buildId ?? app.live?.buildId} ${reachedBy(app, preview ?? app.versions.find((v) => v.live) ?? null)}`}
           src={src}
           title={title}
-          own={app.ownHosts}
+          own={app.ownHosts ?? []}
         />
       ) : standing === 'template' ? (
         <Template project={project.name} title={title} />
