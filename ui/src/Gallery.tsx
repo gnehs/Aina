@@ -12,7 +12,7 @@ function Slide({ image }: { image: GalleryImage }) {
   const [failed, setFailed] = useState(!image.src)
   if (failed)
     return (
-      <p className="aina-slide-none">
+      <p className="aina-lightbox-slide-none">
         <Picture />
         {t.failed(image.alt ?? '')}
       </p>
@@ -80,7 +80,7 @@ function Lightbox({
       >
         {images.map((image, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: two places may show the same picture
-          <div key={i} className="aina-slide" inert={i !== at}>
+          <div key={i} className="aina-lightbox-slide" inert={i !== at}>
             <Slide image={image} />
           </div>
         ))}

@@ -65,6 +65,7 @@ import {
 import { type ComponentType, Fragment, type ReactNode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Budget } from '../examples/budget'
+import { FirstParts } from './first-parts'
 import './gallery.css'
 
 const tones: readonly Tone[] = ['neutral', 'accent', 'success', 'warning', 'danger']
@@ -844,6 +845,7 @@ const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentTyp
   fields: { name: '表單', icon: SquarePen, body: Fields },
   dates: { name: '日期', icon: CalendarDays, body: Dates },
   data: { name: '資料和狀態', icon: ListIcon, body: Data },
+  first: { name: '行程和照片', icon: Plane, body: FirstParts },
   charts: { name: '圖表', icon: ChartColumn, body: Charts },
   budget: { name: '旅行預算', icon: LayoutDashboard, body: Budget },
 }

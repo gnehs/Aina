@@ -107,7 +107,7 @@
     overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
-  .aina-slide {
+  .aina-lightbox-slide {
     display: grid;
     flex: 0 0 100%;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
@@ -121,7 +121,7 @@
       object-fit: contain;
     }
   }
-  .aina-slide-none {
+  .aina-lightbox-slide-none {
     display: grid;
     justify-items: center;
     gap: 8px;

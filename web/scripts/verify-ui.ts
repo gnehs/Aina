@@ -165,7 +165,7 @@ async function gallery(browser: Browser) {
   for (const view of Object.keys(views) as View[]) {
     const page = await open(browser, view)
     await step(page, `展示頁 ${view}：每一頁都畫得出來，圖示不透明，沒有東西超出畫面`, async () => {
-      for (const at of ['buttons', 'fields', 'dates', 'data', 'charts', 'budget']) {
+      for (const at of ['buttons', 'fields', 'dates', 'data', 'first', 'charts', 'budget']) {
         const frame = await show(page, at)
         await page.waitForTimeout(600)
         const found = await untidy(frame)
@@ -280,6 +280,53 @@ async function gallery(browser: Browser) {
     await frame.getByRole('tab', { name: '清單' }).focus()
     await keys.press('ArrowRight')
     await frame.getByText('地圖的內容').waitFor()
+  })
+
+  await step(page, '篩選列和日期列：方向鍵選、一行不換、日期列自己選一天', async () => {
+    const phone = await open(browser, 'phone-light')
+    const frame = await show(phone, 'first')
+    const said = (at: string) => frame.locator(`p[${at}]`).textContent()
+    assert((await said('data-day')) === '2026-03-29', `DateBar picked ${await said('data-day')}`)
+    await frame.getByRole('radio', { name: /^全部/ }).first().focus()
+    await phone.keyboard.press('ArrowRight')
+    await frame.getByText('景點／待訂').waitFor()
+    await frame.getByRole('checkbox', { name: '取消' }).focus()
+    await phone.keyboard.press('Space')
+    await frame.getByText('景點／待訂、取消').waitFor()
+    await frame.getByRole('radio', { name: '3 月 29 日 星期日' }).focus()
+    await phone.keyboard.press('ArrowRight')
+    assert((await said('data-day')) === '2026-03-30', `ArrowRight gave ${await said('data-day')}`)
+    for (const strip of await frame.locator('.aina-strip').all()) {
+      const tops = await strip
+        .locator('.aina-pill')
+        .evaluateAll((all) => new Set(all.map((e) => (e as HTMLElement).offsetTop)).size)
+      assert(tops <= 1, 'a strip wrapped')
+    }
+    await phone.context().close()
+  })
+
+  await step(page, '圖片格：手機一排兩張，看大圖用鍵盤和滑動換張，Escape 關掉回到原本那張', async () => {
+    const phone = await open(browser, 'phone-dark')
+    const frame = await show(phone, 'first')
+    const thumbs = frame.getByRole('list', { name: '旅行照片' }).getByRole('button')
+    const [a, b] = [await thumbs.nth(0).boundingBox(), await thumbs.nth(1).boundingBox()]
+    assert(a && b && a.y === b.y && b.x > a.x, 'not two to a row')
+    await thumbs.nth(1).focus()
+    await phone.keyboard.press('Enter')
+    const dialog = frame.getByRole('dialog', { name: '旅行照片' })
+    await dialog.getByText('2 / 6').waitFor()
+    await phone.keyboard.press('ArrowRight')
+    await dialog.getByText('3 / 6').waitFor()
+    await dialog.locator('.aina-lightbox-track').evaluate((el) => el.scrollTo({ left: el.clientWidth * 3 }))
+    await dialog.getByText('4 / 6').waitFor()
+    await dialog.getByText('讀不到圖片：讀不到的照片').waitFor()
+    await dialog.locator('.aina-lightbox-track').evaluate((el) => el.scrollTo({ left: el.clientWidth }))
+    await dialog.getByText('2 / 6').waitFor()
+    await phone.screenshot({ path: join(OUT, 'phone-dark-lightbox.png') })
+    await phone.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert((await focused(frame)) === '看大圖：竹林', `focus went to ${await focused(frame)}`)
+    await phone.context().close()
   })
 
   await step(page, '核取和單選：Tab、空白鍵、方向鍵，焦點看得到，停用的改不了，三種狀態畫得不一樣', async () => {
