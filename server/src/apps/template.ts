@@ -79,7 +79,7 @@ Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上�
 
 APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公開 API，把網站寫在 \`sites\`，例如 \`["tiles.example.com", "api.example.com"]\`。
 
-封面來自固定的圖片主機時，把那個主機寫進 \`sites\`，例如 \`["covers.example.com"]\`。寫圖片網址裡的主機，不是那個服務的首頁。資料庫存圖片的網址，畫面用 \`<img src={網址}>\`，之後新增的資料也會有封面。主機不固定的圖片，先存進檔案庫再用。
+封面來自固定的圖片主機時，把那個主機寫進 \`sites\`，例如 \`["covers.example.com"]\`。寫圖片網址裡的主機，不是那個服務的首頁。資料庫存圖片的網址，畫面用 \`<Image src={網址} alt="書名" />\`，之後新增的資料也會有封面。主機不固定的圖片，先存進檔案庫再用。
 
 - 寫確切的主機名稱，小寫，最多 ${maxSites} 個。不含 \`https://\`、路徑和埠，不收 \`*\`、IP、\`localhost\` 和 Aina 自己。每個子網域都要列。
 - 這一版上線後就連得到新寫的網站，不用問人，擁有者會看到新增了哪些。上線之前，預覽和 \`aina-dev\` 都連不到。
@@ -213,20 +213,20 @@ await database(trip).writeTables([
 | 上傳 | \`await files.upload(file, { folder: '照片', onProgress })\`，回傳的 \`id\` 寫進檔案欄 |
 | 列出，並自動更新 | \`useFiles({ folder: '照片' })\` |
 | 改名、刪除 | \`files.rename(id, name)\`、\`files.remove(id)\` |
-| 顯示、下載 | \`<img src={fileUrl(photo)}>\`、\`<a href={fileUrl(photo, { download: true })}>\` |
+| 顯示一張 | \`<Image src={fileUrl(photo)} alt={photo.name} />\`，從 \`@aina/ui\` 引用。很多張用 \`Gallery\` |
+| 下載 | \`<ButtonLink href={fileUrl(photo, { download: true })}>下載</ButtonLink>\` |
 
 選照片、上傳、寫進一列，再列出來：
 
 \`\`\`tsx
 import { database, fileUrl, files, links, type Me, me, useRows } from '@aina/sdk'
-import '@aina/sdk/style.css'
-import { type ChangeEvent, useEffect, useState } from 'react'
-import { createRoot } from 'react-dom/client'
+import { FileDrop, Gallery, Loading, Notice, Page, Progress, Stack } from '@aina/ui'
+import { useEffect, useState } from 'react'
 
 // 寫在 aina.json 的 write。「照片」是檔案欄。
 const trips = 'nd_…'
 
-function App() {
+export function App() {
   const { data, error, refresh } = useRows(trips)
   const [person, setPerson] = useState<Me | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
@@ -235,16 +235,14 @@ function App() {
     void me().then(setPerson)
   }, [])
 
-  const add = async (e: ChangeEvent<HTMLInputElement>) => {
-    const input = e.currentTarget
-    const [photo] = input.files ?? []
+  const add = async ([photo]: File[]) => {
     if (!photo) return
     setProblem('')
     setProgress(0)
     try {
       const saved = await files.upload(photo, {
         folder: '照片',
-        onProgress: (sent, total) => setProgress(total ? sent / total : 1),
+        onProgress: (sent, total) => setProgress(total ? (sent / total) * 100 : 100),
       })
       await database(trips).insert({ 名稱: photo.name, 照片: [saved.id] })
       refresh()
@@ -252,37 +250,29 @@ function App() {
       setProblem(e instanceof Error ? e.message : String(e))
     }
     setProgress(null)
-    input.value = ''
   }
 
+  const photos = data?.rows.flatMap((row) =>
+    links(row.cells['照片']).map((photo) => ({ src: fileUrl(photo), alt: String(row.cells['名稱'] ?? photo.name) })),
+  )
   return (
-    <main>
-      <h1>相片牆</h1>
-      {person?.canWrite ? (
-        <label>
-          加照片 <input type="file" accept="image/*" disabled={progress !== null} onChange={add} />
-        </label>
-      ) : null}
-      {progress === null ? null : <progress value={progress} aria-label="上傳進度" />}
-      {problem || error ? <p className="error" role="alert">{problem || error?.message}</p> : null}
-      <ul>
-        {data?.rows.map((row) => (
-          <li key={row.rowId}>
-            {row.cells['名稱']}
-            {links(row.cells['照片']).map((photo) => (
-              <img key={photo.id} src={fileUrl(photo)} alt={photo.name} width={240} loading="lazy" />
-            ))}
-          </li>
-        ))}
-      </ul>
-    </main>
+    <Page title="相片牆">
+      <Stack>
+        {person?.canWrite ? (
+          <FileDrop accept="image/*" disabled={progress !== null} onFiles={add}>
+            把照片拖到這裡
+          </FileDrop>
+        ) : null}
+        {progress === null ? null : <Progress label="上傳進度" value={progress} />}
+        {problem || error ? <Notice tone="danger">{problem || error?.message}</Notice> : null}
+        {photos ? <Gallery label="照片" images={photos} /> : error ? null : <Loading of="cards" />}
+      </Stack>
+    </Page>
   )
 }
-
-createRoot(document.getElementById('root')!).render(<App />)
 \`\`\`
 
-- 一次選很多個就 \`await Promise.all([...input.files].map((f) => files.upload(f)))\`，SDK 會排隊。
+- 一次選很多個就 \`await Promise.all(photos.map((f) => files.upload(f)))\`，\`FileDrop\` 加 \`multiple\`，SDK 會排隊。
 - 同名的檔案兩個都留著，後來的叫「名稱 (2)」。要換掉原本的內容就加 \`replace: true\`，舊版本人還看得到。
 - 取消用 \`AbortController\`，把 \`signal\` 傳給 \`upload\`。
 - 資料夾的名稱和位置會被人改，程式裡只用子資料夾，不要寫死外層的名稱。
