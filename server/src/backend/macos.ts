@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, wr
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { connected, folderUse, listenFor, type Sandbox, talk } from './sandbox'
+import { connected, folderUse, listenFor, type Sandbox } from './sandbox'
 
 const quoted = (path: string) => JSON.stringify(path)
 
@@ -98,7 +98,7 @@ export function createMacos(opts: {
         })
         running.add(child)
         const { pid } = child
-        const send = talk(await connected(child, listening, listener), listener)
+        const send = await connected(child, listening, listener)
         return {
           file,
           send,

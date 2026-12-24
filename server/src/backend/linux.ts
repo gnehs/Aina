@@ -30,7 +30,7 @@ import {
 } from '../programs/linux-steps'
 import { endUser, everyone, type Held } from '../programs/linux-users'
 import { refusedCalls } from './filter'
-import { connected, type Ended, listenFor, NotStarted, type Sandbox, talk } from './sandbox'
+import { connected, type Ended, listenFor, NotStarted, type Sandbox } from './sandbox'
 import { createSpent, type Seen, tick } from './spent'
 import { createUsers, firstBackendUser, lastBackendUser, otherUser } from './users'
 
@@ -344,7 +344,7 @@ export function createLinux(opts: {
         child = Bun.spawn([...argv], { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', detached: true })
         // Every step ends by becoming the next one, so this stays the pid of the program.
         const { pid } = child
-        const send = talk(await connected(child, listening, listener), listener)
+        const send = await connected(child, listening, listener)
         const used = () => {
           const own = timesOf(pid)
           if (!own) return null

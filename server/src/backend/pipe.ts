@@ -29,6 +29,8 @@ export type ToProcess =
   | { readonly t: 'piece'; readonly call: number; readonly last: boolean; readonly failed: boolean }
 
 export type FromProcess =
+  /** Our own code is there and has nothing of the app yet. Once, before anything else. */
+  | { readonly t: 'ready' }
   /** `error`: the program could not be loaded, or has nothing to call. */
   | { readonly t: 'loaded'; readonly error: string | null }
   | { readonly t: 'head'; readonly run: string; readonly status: number; readonly headers: HeaderList }
@@ -103,6 +105,7 @@ export const isTaken = (m: FromProcess) => readSaid(m) !== null
 /** null: nothing a process of ours says. */
 export function readSaid(m: Readonly<Record<string, unknown>>): FromProcess | null {
   const { t, run, call } = m
+  if (t === 'ready') return { t }
   if (t === 'loaded') {
     return m.error === null || short(m.error, maxDetail) ? { t, error: m.error } : null
   }
