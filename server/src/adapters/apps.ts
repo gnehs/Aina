@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Backends } from '../actions/backends'
+import type { AppTabDeps } from '../actions/browser-apps'
 import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
@@ -90,6 +91,8 @@ type Who = {
   readonly address: string | null
   /** The tab of its browser in which an agent tries the app out. */
   readonly trial: Tab | null
+  /** The page is opened for its picture alone (docs/decisions/52): the app's server does not run for it. */
+  readonly picture?: true
   /** Turns the request into a WebSocket that speaks `protocol`. null where there can be none. */
   readonly upgrade: ((handler: LiveHandler, protocol: string) => boolean) | null
 }
@@ -488,6 +491,7 @@ export function createAppSite(deps: {
     if (site === 'same-origin' || site === 'same-site') return nothing()
     const from = request.headers.get('origin')
     if (from !== null && from !== 'null') return held(platformFailure('bad_origin', t.http.badOrigin, 403))
+    if (who.picture) return held(platformFailure('unavailable', text.apps.backend.notForPicture, 503))
     return held(shared(await backend({ request, url, place, path, trial: who.trial })))
   }
 
@@ -520,7 +524,7 @@ export function createAppSite(deps: {
      * is, as when a person's browser breaks a request off.
      */
     async tryOut(
-      { session, place, gone, ...tab }: Tab & { readonly place: AppPlace; readonly gone: AbortSignal },
+      { session, place, gone, picture, ...tab }: Parameters<AppTabDeps['tryOut']>[0],
       asked: {
         readonly method: string
         readonly path: string
@@ -541,6 +545,7 @@ export function createAppSite(deps: {
       return sent(request, deps.siteUrl(), {
         ...{ login: mine, address: null, upgrade: null },
         trial: { ...tab, session: mine },
+        ...(picture && { picture }),
       })
     },
 

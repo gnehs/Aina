@@ -9,6 +9,7 @@ import type { AppAnswer, AppRequest } from '../browser/app-requests'
 import type { Link } from '../browser/link'
 import { type BrowserEvent, BrowserFailure, type Requests } from '../browser/protocol'
 import { checkout, createNode, metaOf, overview, publish, serveWorld } from '../testing/apps'
+import { createInProcessRunner } from '../testing/backend-runner'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestUser } from '../testing/world'
 
@@ -27,6 +28,9 @@ function shooter() {
     /** What the last page was told when it tried to write. */
     wrote: '',
     write: null as object | null,
+    /** What the page asks the app's server, and what it was told. */
+    server: [] as readonly { readonly method: string; readonly path: string }[],
+    served: [] as string[],
     connect: (onEvent: typeof tell): Link => {
       tell = onEvent
       return link
@@ -53,6 +57,10 @@ function shooter() {
     if (self.write) {
       const write = { method: 'POST', path: `${base}_aina/api/database.write_rows`, headers }
       self.wrote = (await ask(app, write, JSON.stringify(self.write))).body.toString()
+    }
+    self.served = []
+    for (const { method, path } of self.server) {
+      self.served.push((await ask(app, { method, path: `${base}${path}`, headers })).body.toString())
     }
     await self.meanwhile?.()
     self.taken++
@@ -81,9 +89,10 @@ function shooter() {
 
 describe('the picture of an app on a card', () => {
   const browser = shooter()
+  const backend = createInProcessRunner()
   let m: Awaited<ReturnType<typeof made>>
   async function made() {
-    const s = serveWorld({ browserLink: browser.connect })
+    const s = serveWorld({ browserLink: browser.connect, backendRunner: backend.runner })
     const w = s.world
     const ann = w.user('小安')
     const bob = w.user('阿寶')
@@ -106,7 +115,7 @@ describe('the picture of an app on a card', () => {
       const now = await overview(w, session, project, app)
       await publish(w, ann, project, app, now.versions[0]?.buildId ?? null)
     }
-    return { s, w, ann, bob, project, app, trips, agent: session, push }
+    return { s, w, ann, bob, project, app, trips, repo, agent: session, push }
   }
   beforeAll(async () => {
     m = await made()
@@ -217,5 +226,28 @@ describe('the picture of an app on a card', () => {
     await card(m.ann)
     expect(await settled(m.ann)).toMatchObject({ picture: null, pending: false })
     browser.busy = false
+  })
+
+  test('the server of an app is not run for it', async () => {
+    const { w, ann, project } = m
+    const app = await createNode(w, ann.session, project, 'app', '有後端')
+    const { folder } = await overview(w, ann.session, project, app)
+    await m.repo.git('pull', '-q', '--rebase')
+    m.repo.write({
+      [`${folder}/src/main.tsx`]: `document.body.append('有後端')`,
+      [`${folder}/server/index.ts`]: `export default { fetch: () => new Response('執行了') }`,
+    })
+    const pushed = await m.repo.push('有後端')
+    if (pushed.code !== 0) throw new Error(pushed.out)
+    await publish(w, ann, project, app, (await overview(w, ann.session, project, app)).versions[0]?.buildId ?? null)
+    browser.server = [
+      { method: 'GET', path: 'api/' },
+      { method: 'POST', path: 'api/' },
+    ]
+    const picture = () =>
+      w.ok<AppPreview>(ann.session, 'apps.preview', { projectId: project, nodeId: app, dark: false })
+    for (let i = 0; i < 500 && (await picture()).pending; i++) await Bun.sleep(10)
+    expect(browser.served).toEqual([expect.stringContaining('unavailable'), expect.stringContaining('unavailable')])
+    expect([backend.seen, backend.units()]).toEqual([[], []])
   })
 })
