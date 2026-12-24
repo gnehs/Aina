@@ -7,6 +7,7 @@ import { visibleTo, wireSchema } from './actions/invoke'
 import { statusOf } from './adapters/render'
 import type { Outcome } from './core/errors'
 import { idPrefix } from './core/ids'
+import { text } from './core/text'
 import { actions } from './registry'
 import { cleanupTempDirs } from './testing/tmp'
 import { createWorld } from './testing/world'
@@ -402,5 +403,56 @@ test('every action that changes something is refused in a read-only project, and
   // The rest may be called, and changes nothing either.
   for (const def of inIt) if (!changing.includes(def)) await w.invoke(agent, def.name, sent(def, kept))
   expect(await state()).toEqual(before)
+  w.close()
+})
+
+test('a write refused for what it left out comes with an example that has all of it, in the tool list too', async () => {
+  const w = createWorld()
+  const ann = w.user('小安')
+  const projectId = await w.createProject(ann)
+  const agents = ['夥伴甲', '夥伴乙'].map((name) => {
+    const made = w.agent(ann, name)
+    w.aina.aina.updateAgent(made.id, { name, canCreateProjects: true, canBrowse: true })
+    return w.agentSession(made)
+  })
+  // One has registered the name it writes under, one has none and is not to be shown `as`.
+  const [named, alone] = agents as [(typeof agents)[number], (typeof agents)[number]]
+  await w.ok(named, 'account.introduce', { name: '絲揪', reason: '登記' })
+
+  for (const [session, signs] of [
+    [named, true],
+    [alone, false],
+  ] as const) {
+    const mcp = await w.mcp(session)
+    const listed = new Map((await mcp.list()).map((t) => [t.name, t.inputSchema as { required?: string[] }]))
+    const writes = actions.filter((d) => d.mcp && mutates(d) && visibleTo(d, session, w.aina.aina))
+    // `introduce` goes last: what it registers changes what every write after it needs.
+    const registers = (d: ActionDef) => Number(d.scope === 'account' && d.namesCaller === true)
+    for (const def of writes.toSorted((a, b) => registers(a) - registers(b))) {
+      expect([def.name, listed.get(def.mcp?.tool ?? '')?.required]).toEqual([
+        def.name,
+        expect.arrayContaining(['reason']),
+      ])
+      const signed = signs && !(def.scope === 'account' && def.namesCaller)
+      const first = await w.invoke(session, def.name, def.scope === 'project' ? { projectId } : {})
+      // The few that take no more than the project are refused for `reason` alone.
+      if (first.ok || first.error.code !== 'invalid') throw new Error(`${def.name}: ${JSON.stringify(first)}`)
+      const example = first.error.example as Record<string, unknown>
+      const said = first.error.issues.map((i) => i.path)
+      expect([def.name, said.includes('reason'), said.includes('as')]).toEqual([def.name, true, signed])
+      expect([def.name, typeof example.reason, 'as' in example]).toEqual([def.name, 'string', signed])
+
+      const again = await w.invoke(session, def.name, { ...example, ...('projectId' in example && { projectId }) })
+      const refusedFor = again.ok || again.error.code !== 'invalid' ? [] : again.error.issues
+      const leftOut = refusedFor.filter((i) => ['reason', 'as'].includes(i.path) || i.message === text.issues.required)
+      expect([def.name, leftOut]).toEqual([def.name, []])
+    }
+    await mcp.close()
+  }
+  // A person writes with neither.
+  const bare = await w.invoke(ann.session, 'tree.create_node', { projectId })
+  expect(bare).toMatchObject({ ok: false, error: { code: 'invalid' } })
+  if (!bare.ok && bare.error.code === 'invalid')
+    expect(Object.keys(bare.error.example as object)).not.toContain('reason')
   w.close()
 })

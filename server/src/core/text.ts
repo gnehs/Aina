@@ -1319,6 +1319,11 @@ export const text = {
       removeKey: '網頁用：移除一把金鑰。',
     },
   },
+  /** What stands in an example for the words that are the caller's own. */
+  examples: {
+    reason: '用一句話說明為什麼要改',
+    name: '你登記的名字',
+  },
   /** What `list_changes` adds to an answer that does not have all of it. */
   history: {
     more: '這裡沒有全部。要接著看，把 next 填進 cursor、其他欄位照舊再查一次',
