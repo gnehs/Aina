@@ -3,6 +3,7 @@
  * `aina-dev`, run in an app's folder: Vite, set up so that Aina shows the app at /app/<name>/dev/ while it is
  * being written. Aina makes the page itself and takes only the modules, styles and updates from here.
  */
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, realpathSync, watchFile } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import react from '@vitejs/plugin-react'
@@ -73,6 +74,36 @@ function shared() {
   return found
 }
 
+/**
+ * The source of the app's server as it is now, for Aina to build and run apart from this terminal (decision
+ * 28). `have`: the hash Aina has, and then the files are not sent again.
+ */
+function serverSource(have) {
+  const files = []
+  const add = (path) => {
+    const content = readFileSync(join(repo, path))
+    const text = content.includes(0) ? null : content.toString('utf8')
+    const utf8 = text !== null && Buffer.from(text).equals(content)
+    files.push({ path, encoding: utf8 ? 'utf8' : 'base64', content: utf8 ? text : content.toString('base64') })
+  }
+  const walk = (dir) => {
+    for (const entry of readdirSync(join(repo, dir), { withFileTypes: true })) {
+      const path = `${dir}/${entry.name}`
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
+      // A link is left out, as a push refuses one.
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile()) add(path)
+    }
+  }
+  if (existsSync(join(root, 'server/index.ts'))) {
+    walk(`apps/${name}`)
+    if (existsSync(packages)) walk('packages')
+    for (const path of ['package.json', 'pnpm-lock.yaml']) if (existsSync(join(repo, path))) add(path)
+  }
+  const hash = createHash('sha256').update(JSON.stringify(files)).digest('hex')
+  return { hash, files: hash === have ? null : files }
+}
+
 const server = await createServer({
   root,
   // As a build: nothing in the repo changes how it is made.
@@ -108,6 +139,14 @@ const server = await createServer({
     {
       name: 'aina',
       enforce: 'pre',
+      configureServer({ middlewares }) {
+        middlewares.use((req, res, next) => {
+          const url = new URL(req.url, 'http://app.invalid')
+          if (url.pathname !== `/app/${name}/dev/@aina/server`) return next()
+          res.setHeader('content-type', 'application/json')
+          res.end(JSON.stringify(serverSource(url.searchParams.get('have'))))
+        })
+      },
       async resolveId(id, importer) {
         if (id === `/${start}` || id === start) return `\0${start}`
         const called = id
