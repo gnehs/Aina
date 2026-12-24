@@ -36,6 +36,8 @@ const script = createScript({
   // And what WebKit says of a javascript: link, and of every page that keeps other windows apart.
   expected:
     /Aina 沒有打開連結|example\.test|javascript:|status of 401|focus-without-user-activation|execute a script because|cross-origin isolated/,
+  // WebKit leaves the login out when it asks for this one, whatever the page says (docs/decisions/55).
+  expectedFrom: /\/app\/[^/]+\/_aina\/manifest\.webmanifest$/,
   pictures: { dialog: 'app-links-dialog', alone: 'app-links-alone', 'mobile-dark': 'app-links-mobile-dark' },
 })
 const run = (cwd: string, command: string, args: readonly string[]) =>

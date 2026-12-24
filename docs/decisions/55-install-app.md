@@ -34,6 +34,7 @@ AI 夥伴做的 APP 可以加到手機的主畫面或電腦的 Dock，有自己�
 
 量到的事決定了下面的做法：
 
+- **WebKit 抓 manifest 不帶登入**，頁面要求它帶也一樣，還會附上 `Origin`（用 Playwright 的 WebKit 量的，真的 Safari 沒有另外量）。所以要登入的 APP，Safari 拿不到 manifest，名稱和圖示靠頁面上的 `<title>` 和 `apple-touch-icon`，打開的是加入時的網址。上面 iPhone 那一欄就是這樣走完的。用分享連結打開的拿得到。
 - **iPhone 抓 manifest 裡的圖示時不帶登入**，抓不到就改用網站根目錄的圖示，也就是 Aina 的。manifest 裡直接放圖（`data:`）它也不用。只有頁面上的 `apple-touch-icon` 直接放圖才對。
 - **Aina 已經裝成獨立視窗時，Chromium 把 APP 的網址當成 Aina 的一部分**，網址列只提供「在 Aina 中開啟」。APP 那一頁呼叫 `navigator.install()` 仍然會跳出這個 APP 的安裝視窗。不支援它的瀏覽器，說明畫面寫了解法：先移除 Aina，裝好 APP，再把 Aina 裝回來。
 
