@@ -177,9 +177,17 @@ const readProjects = latest(async () => {
   if (state.status === 'ready') tookProjects(projects)
 })
 
+type Naming = { readonly id: ProjectId; readonly shown: Partial<Pick<Project, 'name' | 'icon'>> }
+/** The projects as the server last said them, and the names and icons on their way there, oldest first. */
+let projectsSaid: readonly Project[] = []
+let namings: readonly Naming[] = []
+const named = () => namings.reduce((all, w) => all.map((p) => (p.id === w.id ? { ...p, ...w.shown } : p)), projectsSaid)
+
 /** What the person can open now. Nothing read of a project before it came or after it went is kept. */
-function tookProjects(projects: readonly Project[]) {
-  if (JSON.stringify(projects) === JSON.stringify(state.projects)) return
+function tookProjects(said: readonly Project[]) {
+  if (JSON.stringify(said) === JSON.stringify(projectsSaid)) return
+  projectsSaid = said
+  const projects = named()
   const had = new Set<string>(state.projects.map((p) => p.id))
   const has = new Set<string>(projects.map((p) => p.id))
   const kept = Object.entries(state.trees).filter(([id, t]) => has.has(id) && (had.has(id) || t.status === 'ready'))
@@ -213,21 +221,29 @@ async function lastWriterOf(projectId: ProjectId, nodes: readonly (string | null
 
 type Sent<T> = { value: T; change?: ChangeReceipt }
 
-/** A project's name or icon: shown at once, and read again whatever the server answered. */
-async function writeProject(
-  id: ProjectId,
-  shown: Partial<Pick<Project, 'name' | 'icon'>>,
-  send: () => Promise<unknown>,
-  retry: () => void,
-): Promise<void> {
-  set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...shown } : p)) }))
-  try {
-    await send()
-    set((s) => ({ revision: s.revision + 1 }))
-  } catch (error) {
-    reportFailure(error, retry)
+/** A project's name or icon: shown at once, sent in turn like a node's, and on failure shown without it. */
+async function writeProject(write: Naming, send: () => Promise<unknown>, retry: () => void): Promise<void> {
+  namings = [...namings, write]
+  set({ projects: named() })
+  const answered = (saved: boolean) => {
+    // Signed out meanwhile: the list is empty, or the next login reads its own.
+    if (!namings.includes(write)) return
+    namings = namings.filter((w) => w !== write)
+    if (saved) projectsSaid = projectsSaid.map((p) => (p.id === write.id ? { ...p, ...write.shown } : p))
+    set({ projects: named() })
   }
-  await workspace.refreshProjects()
+  await enqueue(write.id, async () => {
+    try {
+      await send()
+      answered(true)
+      set((s) => ({ revision: s.revision + 1 }))
+    } catch (error) {
+      answered(false)
+      reportFailure(error, retry)
+    }
+  })
+  // What was written is settled above; a list that cannot be read now is left to the next look.
+  await readProjects().catch(() => {})
 }
 
 /** Puts back what was just deleted. Anything else done to a tree is then the last thing, and this forgets it. */
@@ -399,6 +415,8 @@ export const workspace = {
       // A new account is given its sample projects here, which a list read meanwhile lacks. Aina opens without them too.
       const [given, first] = await Promise.all([api.call('account.start', {}).catch(() => null), list()])
       const { projects } = given?.open || !first.projects.length ? await list() : first
+      projectsSaid = projects
+      namings = []
       set({ status: 'ready', expired: false, me, projects })
       // Someone who came with an address of their own stays there.
       if (given?.open && location.pathname === '/') {
@@ -427,6 +445,8 @@ export const workspace = {
       await api.call('account.logout', {})
     } finally {
       facesAt = ''
+      projectsSaid = []
+      namings = []
       set({ status: 'signed-out', expired: false, me: null, faces: {}, projects: [], trees: {}, renaming: null })
     }
   },
@@ -588,8 +608,7 @@ export const workspace = {
       const project = projectById(ref.id)
       if (!project || trimmed === project.name) return
       return writeProject(
-        ref.id,
-        { name: trimmed },
+        { id: ref.id, shown: { name: trimmed } },
         () => api.call('projects.rename', { projectId: ref.id, name: trimmed }),
         () => void workspace.rename(key, name),
       )
@@ -611,8 +630,7 @@ export const workspace = {
       const project = projectById(ref.id)
       if (!project || icon === project.icon) return
       return writeProject(
-        ref.id,
-        { icon },
+        { id: ref.id, shown: { icon } },
         () => api.call('projects.set_icon', { projectId: ref.id, icon }),
         () => void workspace.setIcon(key, icon),
       )

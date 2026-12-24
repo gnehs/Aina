@@ -13,22 +13,28 @@ const server = {
   /** Actions whose answers wait until `let go`. */
   slow: new Map<string, Promise<void>>(),
   refuses: false,
+  /** The names given to the project, as they came in. */
+  names: [] as string[],
+  offline: false,
 }
 const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
 const project = { id: projectId, name: '旅行', icon: null, role: 'owner', lifecycle: 'active', draft: null }
 
-function answer(action: string, input: { nodeId?: string; title?: string }) {
+function answer(action: string, input: { nodeId?: string; title?: string; name?: string }) {
   switch (action) {
     case 'account.me':
       return { value: { id: 'ann', username: 'ann' } }
     case 'account.start':
       return { value: { open: null } }
     case 'projects.list':
-      return { value: { projects: [project] } }
+      return { value: { projects: [{ ...project, name: server.names.at(-1) ?? project.name }] } }
     case 'projects.versions':
       return { value: { list: 'same', trees: { [projectId]: server.rev } } }
     case 'projects.get':
       return { value: { basis: server.rev, tree: server.nodes } }
+    case 'projects.rename':
+      server.names.push(input.name ?? '')
+      return { value: {} }
     case 'tree.rename_node': {
       server.nodes = server.nodes.map((n) => (n.id === input.nodeId ? { ...n, title: input.title ?? '' } : n))
       return { value: { title: input.title }, change: { rev: ++server.rev, changeId: 'c', rows: [{}] } }
@@ -45,10 +51,13 @@ const globals = {
   fetch: async (path: string, init: { body: string }) => {
     const action = path.replace('/api/actions/', '')
     server.asked.push(action)
+    if (server.offline) throw new TypeError('Failed to fetch')
     if (server.refuses && action === 'tree.rename_node') {
       await server.slow.get(action)
       return Response.json({ ok: false, error: { code: 'internal', message: '' } })
     }
+    // A name counts when it gets there, which for one held back is later.
+    if (action === 'projects.rename') await server.slow.get(action)
     const body = JSON.stringify({ ok: true, ...answer(action, JSON.parse(init.body)) })
     await server.slow.get(action)
     return new Response(body)
@@ -75,7 +84,8 @@ afterAll(() => {
   }
 })
 beforeEach(async () => {
-  Object.assign(server, { nodes: [node('a', '行程')], slow: new Map(), refuses: false })
+  Object.assign(server, { nodes: [node('a', '行程')], slow: new Map(), refuses: false, names: [], offline: false })
+  await mods.workspace.refreshProjects()
   server.rev++
   await mods.workspace.loadTree(projectId)
   await look()
@@ -155,4 +165,31 @@ test('while a name is typed or a row dragged the tree stays, and catches up afte
   letGo()
   await look()
   expect(titles()).toEqual(['行程', '住宿'])
+})
+
+const projectName = () => mods.getWorkspace().projects[0]?.name
+
+test('a project named while offline has its old name back at once, and the same name can be given again', async () => {
+  server.offline = true
+  await mods.workspace.rename('p:prj', '東京')
+  expect(projectName()).toBe('旅行')
+  server.offline = false
+  await mods.workspace.rename('p:prj', '東京')
+  expect(server.names).toEqual(['東京'])
+  expect(projectName()).toBe('東京')
+})
+
+test('two names in a row for a project arrive in that order, and the list read in between does not undo them', async () => {
+  const save = holdBack('projects.rename')
+  const first = mods.workspace.rename('p:prj', '東京')
+  await soon()
+  // Only the first is held back: sent beside it, the second would get there before it.
+  server.slow.delete('projects.rename')
+  const second = mods.workspace.rename('p:prj', '大阪')
+  await mods.workspace.refreshProjects()
+  expect(projectName()).toBe('大阪')
+  await save()
+  await Promise.all([first, second])
+  expect(server.names).toEqual(['東京', '大阪'])
+  expect(projectName()).toBe('大阪')
 })
