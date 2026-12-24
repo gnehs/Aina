@@ -367,6 +367,12 @@ await step(
       }
     }
     for (const [where, found] of all) console.log(`  ${where}: ${found.size} found, with the usual ones`)
+    // What Traditional Chinese has as well is not of the languages, and still said: once, with its first words.
+    const usual = new Map<string, string>()
+    for (const width of widths)
+      for (const f of all.get(`zh-TW ${width}`)?.values() ?? [])
+        if (!usual.has(`${width} ${f.kind} ${f.at}`)) usual.set(`${width} ${f.kind} ${f.at}`, f.words)
+    for (const [key, words] of usual) console.log(`  USUAL ${key}: ${words}`)
     for (const line of worthALook) console.log(`  LOOK  ${line}`)
     for (const line of wrong) console.log(`  WRONG ${line}`)
     assert(wrong.length === 0, `${wrong.length} do not fit, listed above`)
