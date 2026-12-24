@@ -135,7 +135,7 @@ APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公�
 沒有人打開 APP 時，由 Aina 的自動化執行上線版的後端。時間和網址用 \`save_trigger\` 設定（\`"kind": "app"\`），不寫在 \`aina.json\`。
 
 - 排程呼叫 \`scheduled(controller, env, ctx)\`，\`controller.cron\` 是五欄的 cron。錯過很多次也只補一次，所以算「上次之後的」，不要假設每次都有跑到。
-- webhook 是 \`POST /api/hooks/<hook>\` 的請求，\`fetch\` 自己分辨路徑。Aina 已經驗過簽章，標頭只剩 \`content-type\` 和 \`idempotency-key\`，其他標頭要用到的資訊得在內容裡。重播時編號相同，用它判斷處理過沒有。回 2xx 才算成功，其他記成失敗。
+- webhook 是 \`POST /api/hooks/<hook>\` 的請求，\`fetch\` 自己分辨路徑。人在 Aina 要求簽章時，這裡收到的都驗過；沒要求時，知道網址的人都能送。標頭只剩 \`content-type\` 和 \`idempotency-key\`，其他標頭要用到的資訊得在內容裡。重播時編號相同，用它判斷處理過沒有。回 2xx 才算成功，其他記成失敗。
 - 上線版的 \`/api/hooks/\` 只收自動化送來的，你的畫面呼叫不到。在預覽版可以用 \`api('/api/hooks/<hook>', { method: 'POST' })\` 試，但不能寫入。
 - 權限是最後儲存那個自動化的人，不超過「使用」和 \`aina.json\`。\`env.me()\` 是他，不是送資料來的人。\`"key": "each"\` 的連接一律丟出 \`not_connected\`，要用 \`project\`。
 - 做到一半失敗不會自動再試。寫成重做一次也不會重複的樣子。\`list_runs\` 看結果，\`get_run\` 看錯誤訊息。
