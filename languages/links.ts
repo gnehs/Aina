@@ -67,7 +67,7 @@ export function brokenLinks(): string[] {
   const said = programs.flatMap((from) =>
     [
       ...readFileSync(join(repo, from), 'utf8').matchAll(
-        /https:\/\/github\.com\/gnehs\/Aina\/blob\/main\/[^\s'"`)>$]+/g,
+        /https:\/\/github\.com\/gnehs\/Aina\/blob\/main\/[^\s|'"`)>$]+/g,
       ),
     ].map(([url]) => [from, url] as const),
   )
