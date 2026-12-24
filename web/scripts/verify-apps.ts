@@ -852,14 +852,11 @@ try {
     await inApp(bob.page).getByText('小布', { exact: true }).waitFor()
     assert(bob.page.url() === `${live}?from=chat`, bob.page.url())
 
-    // The page itself notices when its login is gone, and says what to do. Doing it leads back to the app.
+    // The page itself notices when its login is gone, and leads to where people log in and back to the app.
     const second = await bob.context.newPage()
     await second.goto(BASE)
     await second.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(second, 'account.logout', {})
-    await inApp(bob.page).getByRole('heading', { name: '需要登入' }).waitFor()
-    await shot(bob.page, 'logged-out')
-    await bob.page.reload()
     await bob.page.getByLabel('密碼').waitFor()
     assert(bob.page.url().startsWith(`${BASE}/open-app?`), bob.page.url())
     await signIn(bob.page)
