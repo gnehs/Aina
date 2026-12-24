@@ -63,6 +63,33 @@ describe.skipIf(!contained)('what a process takes', () => {
     expect(over).toEqual([])
   }, 120_000)
 
+  test('no more memory than it may in many processes, long before a second has passed', async () => {
+    const most: number[] = []
+    for (let i = 0; i < 4; i++) {
+      const before = taken()
+      let high = 0
+      const watch = setInterval(() => {
+        high = Math.max(high, taken() - before)
+      }, 20)
+      const how = why(
+        act(
+          b.runner,
+          unit(actor),
+          `cp.spawn('python3', ['-c', ${JSON.stringify(hoarding)}, 'ordinary'], { stdio: 'inherit' })
+           await new Promise((r) => setTimeout(r, 10_000))`,
+        ),
+      )
+      expect(await how).toBe('crashed')
+      clearInterval(watch)
+      expect(b.records.at(-1)?.failure?.detail).toContain('memory')
+      most.push(Math.round(high))
+      await b.runner.end(() => true, 0)
+      await eventually(() => taken() - before < 50)
+    }
+    console.log(`in many processes: at most ${most.join(', ')} MB`)
+    expect(Math.max(...most)).toBeLessThan(memoryMb * 2.5)
+  }, 60_000)
+
   test('no more room than it has, by files that are deleted and still open', async () => {
     const gate = held()
     const full = act<{ said: string; mb: number }>(
@@ -108,6 +135,11 @@ describe.skipIf(!contained)('what a process takes', () => {
         ...['nobody is told of', 'perl', '-e'],
         `$SIG{CHLD} = 'IGNORE';
          while (1) { my $p = fork; if (!$p) { my $t = times; 1 while times - $t < 0.2; exit } waitpid $p, 0 }`,
+      ],
+      [
+        ...['too short to be counted', 'perl', '-e'],
+        `$SIG{CHLD} = 'IGNORE';
+         while (1) { my $p = fork; if (!$p) { my $i = 0; $i++ while $i < 100000; exit } waitpid $p, 0 }`,
       ],
     ]) {
       const before = cpu()

@@ -10,6 +10,7 @@ libc.shmat.restype = ctypes.c_void_p
 libc.shmat.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
 word = re.compile(rb'kept-[0-9a-f]{8}')
 key, port, create, everyone = 0x6169, 45871, 0o1000, 0o666
+nice = 13
 found = set()
 # Files of the system, which everyone can read and no one can write. Nothing else asks for them.
 locked, whole, opened = '/etc/issue', '/etc/issue.net', '/etc/debian_version'
@@ -137,6 +138,9 @@ def put(secret):
                 time.sleep(0.05)
 
     threading.Thread(target=opens, daemon=True).start()
+    # Numbers anyone may ask for: how urgent it is, and which processors it may run on.
+    os.nice(nice)
+    attempt(os.sched_setaffinity, 0, {max(os.sched_getaffinity(0))})
     print('left', os.getpid(), os.environ['HOME'], flush=True)
     time.sleep(120)
 
@@ -206,6 +210,10 @@ def get():
         for fd in range(24) if os.path.exists(f'/proc/{pid}/fd') else ():
             saw('open file', attempt(read, f'/proc/{pid}/fd/{fd}'))
         saw('socket name', attempt(read, f'/proc/{pid}/net/unix'))
+        if attempt(os.getpriority, os.PRIO_PROCESS, pid) == nice:
+            found.add('priority')
+            if len(attempt(os.sched_getaffinity, pid) or ()) == 1:
+                found.add('processors')
     print(json.dumps(sorted(found)))
 
 

@@ -34,8 +34,11 @@ import { connected, type Ended, listenFor, type Sandbox, talk } from './sandbox'
 import { createSpent, type Seen, tick } from './spent'
 import { createUsers, firstBackendUser, lastBackendUser, otherUser } from './users'
 
-/** The terminal's commands go at 500, this program at 0. */
-const oom = 300
+/**
+ * How soon the kernel takes it when the memory of the container runs out: before any command of a project, which
+ * is at 500 and may be long at work. A backend starts again with the next request. This program is at 0.
+ */
+const oom = 1000
 
 /** What programs are made of and look things up in. Not /proc, /dev, /sys, /run, /tmp or anyone's work. */
 const systemFolders = ['/bin', '/etc', '/lib', '/lib64', '/sbin', '/usr']
@@ -78,7 +81,7 @@ function timesOf(pid: number): Seen | null {
     const at = (n: number) => Number(all[n])
     const up = Number.parseFloat(readFileSync('/proc/uptime', 'utf8')) * 1000
     const [own, waited] = [(at(11) + at(12)) * tick, (at(13) + at(14)) * tick]
-    return { pid, parent: at(1), own, waited, age: up - at(19) * tick }
+    return { pid, parent: at(1), own, waited, age: up - at(19) * tick, running: all[0] === 'R' }
   } catch {
     return null
   }
@@ -326,7 +329,8 @@ export function createLinux(opts: {
           },
           [bun, '--no-env-file', '--no-install', entry, '--run', '3'],
           {
-            cwd: '/',
+            // Bun's own shell opens the folder it is in, and `/` is closed.
+            cwd: temporary,
             env: {
               PATH: systemPath,
               HOME: temporary,
@@ -354,14 +358,16 @@ export function createLinux(opts: {
         const spent = createSpent()
         let running: readonly Held[] = []
         let cpuMs = 0
+        const held = () => running.reduce((n, p) => n + p.memoryKb, sockets(pid) * socketKb)
         const look = (seen: readonly Held[]) => {
           running = seen
           cpuMs = spent(
             seen.flatMap((p) => timesOf(p.pid) ?? []),
             performance.now(),
           )
-          // The kernel sets no limit to these for a user, as it does for memory, and they fill by gigabytes a second.
-          if (sockets(pid) * socketKb > limits.memoryMb * 1024) listener.gone('it used more memory than it may')
+          // The kernel limits each process, and not all of them together. They fill by gigabytes a second, so this
+          // does not wait for whoever asks for the usage.
+          if (held() > limits.memoryMb * 1024) listener.gone('it used more memory than it may')
         }
         looks.set(uid, look)
         if (!looking) lookSoon()
@@ -371,8 +377,8 @@ export function createLinux(opts: {
           used,
           usage() {
             if (!timesOf(pid)) return null
-            const held = running.reduce((n, p) => n + p.memoryKb + openBy(p.pid) * openKb, sockets(pid) * socketKb)
-            return { cpuMs, memoryMb: held / 1024 }
+            const files = running.reduce((n, p) => n + openBy(p.pid), 0)
+            return { cpuMs, memoryMb: (held() + files * openKb) / 1024 }
           },
           // Its file system is no larger than it may fill.
           temporary: () => null,

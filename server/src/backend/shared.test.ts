@@ -147,7 +147,8 @@ describe.skipIf(!contained)('what two could share', () => {
           'message queue',
           'network',
         ],
-        ...['pipe in /dev/shm', `pipe in ${one.home}`, 'posix queue', 'semaphore', 'shared memory'],
+        ...['pipe in /dev/shm', `pipe in ${one.home}`, 'posix queue', 'priority', 'processors'],
+        ...['semaphore', 'shared memory'],
         ...['socket in /dev/shm', `socket in ${one.home}`, 'socket name', 'terminal'],
       ])
     } finally {
@@ -174,12 +175,35 @@ describe.skipIf(!contained)('what two could share', () => {
     await left.gone()
   }, 120_000)
 
-  test('a command of a project finds nothing a backend left for it, but the programs it starts and the files it opens', async () => {
+  test('a command of a project finds nothing a backend left for it, but the programs it starts, how they are run and the files it opens', async () => {
     const left = await leave.backend('usr_one', put())
-    expect(await find.terminal('', get(left))).toEqual(['cmdline', 'comm', 'files it opens'])
+    expect(await find.terminal('', get(left))).toEqual(['cmdline', 'comm', 'files it opens', 'priority', 'processors'])
     await left.gone()
     expect(await find.terminal('', get(left))).toEqual([])
   }, 120_000)
+
+  test('a backend asks how it is run itself, and not how others are', async () => {
+    const asks = `import ctypes, os
+c = ctypes.CDLL('libc.so.6', use_errno=True)
+room = ctypes.create_string_buffer(256)
+def tells(pid):
+    asked = [lambda: os.getpgid(pid), lambda: os.getsid(pid), lambda: os.getpriority(os.PRIO_PROCESS, pid),
+             lambda: os.sched_getaffinity(pid), lambda: os.sched_getscheduler(pid), lambda: os.sched_getparam(pid),
+             lambda: os.sched_rr_get_interval(pid), lambda: got(c.syscall(numbers[0], pid, room, 48, 0)),
+             lambda: got(c.syscall(numbers[1], 1, pid))]
+    return sum(can(f) for f in asked)
+def got(n):
+    if n < 0: raise OSError(ctypes.get_errno(), '')
+def can(f):
+    try: f(); return True
+    except OSError: return False
+numbers = (315, 252) if os.uname().machine == 'x86_64' else (275, 31)
+print(tells(0), tells(1))`
+    const ran = Bun.spawnSync(['python3', '-c', asks])
+    expect(ran.stdout.toString()).toBe('9 9\n')
+    const code = `return cp.execFileSync('python3', ['-c', ${JSON.stringify(asks)}], { encoding: 'utf8' })`
+    expect(await act<string>(b.runner, unit(actor), code)).toBe('9 0\n')
+  }, 60_000)
 
   test('of all there is on the machine, a backend can write only to its own folder and to devices that keep nothing', async () => {
     const { folders, others } = everything()

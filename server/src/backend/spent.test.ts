@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { createSpent, type Seen } from './spent'
 
-const p = (pid: number, parent: number, own: number, waited = 0, age = 60_000): Seen => ({
-  ...{ pid, parent, own, waited, age },
+const p = (pid: number, parent: number, own: number, waited = 0, age = 60_000, running = true): Seen => ({
+  ...{ pid, parent, own, waited, age, running },
 })
 
 test('what a process waited for counts once', () => {
@@ -19,6 +19,25 @@ test('what nobody waited for counts, as fast as it went when it was seen', () =>
   // Half of the time it was there it was busy.
   expect(spent([p(1, 0, 100)], 1_000)).toBe(100 + 250 + 500)
   expect(spent([p(1, 0, 100)], 2_000)).toBe(850)
+})
+
+test('one too young to have been counted counts by whether it ran, unless someone waited for it', () => {
+  const after = (young: Seen, told = 0) => {
+    const spent = createSpent()
+    spent([p(1, 0, 100), young], 0)
+    return spent([p(1, 0, 100, told)], 100)
+  }
+  expect(after(p(2, 1, 0, 0, 3))).toBe(200)
+  expect(after(p(2, 1, 0, 0, 3, false))).toBe(100)
+  expect(after(p(2, 1, 0, 0, 3), 40)).toBe(140)
+  // There for long and doing nothing: only seen as it ended.
+  expect(after(p(2, 1, 0, 0, 500))).toBe(100)
+})
+
+test('a swarm of them counts for no more than the processors there are', () => {
+  const spent = createSpent(4)
+  spent([p(1, 0, 0, 0, 60_000, false), ...Array.from({ length: 40 }, (_, i) => p(i + 2, 1, 0, 0, 3))], 0)
+  expect(spent([p(1, 0, 0, 0, 60_000, false)], 100)).toBeCloseTo(400)
 })
 
 test('one that ended with those it had started is told to the one above', () => {
