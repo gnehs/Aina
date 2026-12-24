@@ -457,6 +457,8 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
     await control('give_back')
     expect(await media()).toMatchObject(phone)
     await resize('desktop')
-    expect(await media()).toMatchObject(desktop)
+    // Where there is no mouse, as in a container, Chromium says so again of a page that was a phone.
+    const { hover: _, ...again } = desktop
+    expect(await media()).toMatchObject(again)
   })
 })
