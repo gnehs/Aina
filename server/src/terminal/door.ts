@@ -22,7 +22,10 @@ const npmWaiting = 200
 
 const inConfig = (s: string) => `"${s.replace(/["\\]/g, '\\$&')}"`
 
-/** What a command's git reads in place of the system's settings. */
+/**
+ * What a command's git reads in place of the system's settings. The empty helper takes back the one Apple's git
+ * brings along: it would put a command's sign-ins in the keychain of whoever runs Aina, and ask them on the screen.
+ */
 export const gitSettings = (key: string, proxy: string) => `[http ${inConfig(`http://${insideName}/`)}]
 	extraHeader = ${inConfig(`${keyHeader}: ${key}`)}
 	proxy = ${inConfig(proxy)}
@@ -32,6 +35,8 @@ export const gitSettings = (key: string, proxy: string) => `[http ${inConfig(`ht
 	rebase = true
 [core]
 	quotePath = false
+[credential]
+	helper =
 `
 
 /**
