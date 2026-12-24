@@ -44,7 +44,8 @@ export const families: readonly Family[] = [
     name: 'skills',
     original: 'zh-TW',
     pending: true,
-    documents: () => under('skills').map(translated),
+    documents: () => [...under('skills'), 'server/src/apps/agents-guide.md'].map(translated),
+    same: (_, content) => [...content.matchAll(/\{\{\w+\}\}/g)].map(String).toSorted().join(' '),
   },
   {
     name: 'types',

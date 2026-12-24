@@ -21,7 +21,7 @@
     "": "ca080358.fe82d881"
   },
   "docs/guide/ja/install.md": {
-    "": "bb3142e9.93dcacc8"
+    "": "d5ca6ead.4136a464"
   },
   "docs/guide/ja/terminal.md": {
     "": "c59b0518.c673c0a0"
@@ -42,7 +42,7 @@
     "": "ca080358.d9730df8"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "bb3142e9.4c54c127"
+    "": "d5ca6ead.0949b3c0"
   },
   "docs/guide/zh-TW/terminal.md": {
     "": "c59b0518.33dfd20d"
@@ -120,7 +120,7 @@
     "text.avatars.actions": "62caeed1.1778c804",
     "text.avatars.unreadable": "40ec1f71.9ad72062",
     "text.browser": "d6971aae.f24ed0a7",
-    "text.browser.actions": "b7d4f174.89d8832d",
+    "text.browser.actions": "6f41bd14.840a409f",
     "text.browser.devtools": "c464f3b4.eb2dca2c",
     "text.browser.devtools.from": "f9a3ac7e.1ad75ea7",
     "text.browser.failures": "68f1a86a.5d0709b8",
@@ -316,7 +316,7 @@
     "text.avatars.actions": "62caeed1.652e27d9",
     "text.avatars.unreadable": "40ec1f71.e87980fe",
     "text.browser": "d6971aae.d476a648",
-    "text.browser.actions": "b7d4f174.fc614ce8",
+    "text.browser.actions": "6f41bd14.10bc8a9d",
     "text.browser.devtools": "c464f3b4.5ad666b0",
     "text.browser.devtools.from": "f9a3ac7e.99ef0eef",
     "text.browser.failures": "68f1a86a.34cbe1f8",
@@ -639,7 +639,7 @@
     "browser.devtools.from": "b7304c76.b7304c76",
     "browser.devtools.levelOf": "eb88e8bc.4134de64",
     "browser.devtools.levels": "85b0d99d.99980120",
-    "browser.entry": "0448351f.f606ef81",
+    "browser.entry": "37763875.15e482fa",
     "browser.find": "d86e3684.f6d60dc3",
     "browser.group": "05a2a298.9e800633",
     "browser.helpWhy": "f9ae83bd.37fd730b",
@@ -862,7 +862,7 @@
     "browser.devtools.from": "b7304c76.b7304c76",
     "browser.devtools.levelOf": "eb88e8bc.bdb6b6e3",
     "browser.devtools.levels": "85b0d99d.11135976",
-    "browser.entry": "0448351f.061ec9fa",
+    "browser.entry": "37763875.8237c81a",
     "browser.find": "d86e3684.c3a3e613",
     "browser.group": "05a2a298.cb59825a",
     "browser.helpWhy": "f9ae83bd.325be291",

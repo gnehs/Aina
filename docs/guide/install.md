@@ -412,6 +412,7 @@ By default, an app can connect only to Aina. If it declares other sites, such as
 
 - The connections come straight from the computer or phone that opened the app, not through the server. The other side sees its IP address.
 - If the person who opened the app has signed in to that site, the app may also be able to send it requests in that person’s name.
+- When an agent tries the app out in its browser, it can reach the same sites. The server makes those connections, without any sign-in.
 - When you turn off a site, newly opened pages can’t reach it anymore. Pages that are already open reload the next time they read or write data, and can still reach it until then. To stop them at once, close them.
 - Visitors with the link can’t reach external sites by default. When you share the link, you can check the sites to allow one by one.
 - If the reverse proxy adds a `Content-Security-Policy` of its own, apps can’t connect to these sites.

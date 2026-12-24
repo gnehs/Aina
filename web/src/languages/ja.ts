@@ -2961,6 +2961,7 @@ export const text: WebWords = {
       press: (l: string) => (l ? `「${l}」でキーを押した` : 'キーを押した'),
       back: () => '前のページに戻った',
       reload: () => 'ページを再読み込み',
+      resize: (l: string) => (l === 'phone' ? 'スマートフォンのサイズに変更' : 'パソコンのサイズに変更'),
       upload: (l: string) => `${l}をアップロード`,
       screenshot: () => '画面を見た',
       devtools: () => '開発者ツールを読んだ',

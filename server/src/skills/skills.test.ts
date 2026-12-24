@@ -84,7 +84,7 @@ describe.each(languages)('in %s', (l) => {
   }
 
   /** The skills, and the AGENTS.md they send the reader to. */
-  const read = [...all, { name: 'AGENTS.md', content: agentsGuide }]
+  const read = [...all, { name: 'AGENTS.md', content: agentsGuide() }]
   /** What those write in `code`, as [skill, words] pairs. */
   const spoken = read.flatMap((s) => [...proseOf(s).matchAll(/`([^`]+)`/g)].map((m) => [s.name, m[1] ?? ''] as const))
 
@@ -167,7 +167,7 @@ describe.each(languages)('in %s', (l) => {
     })
 
     test('fields of aina.json, all of them', () => {
-      const shown = agentsGuide.match(/^```json\n([\s\S]*?)^```$/m)?.[1] ?? ''
+      const shown = agentsGuide().match(/^```json\n([\s\S]*?)^```$/m)?.[1] ?? ''
       const example = skill('build-app').files.get('example/aina.json') ?? ''
       for (const file of [shown.replaceAll(/nd_[^"]*/g, 'nd_…'), example]) {
         const given = JSON.parse(withIds(file, '', exampleId(idPrefix.node)))
@@ -179,7 +179,7 @@ describe.each(languages)('in %s', (l) => {
     test('skills', () => {
       const { instructions, actions } = text.skills
       for (const said of [
-        agentsGuide,
+        agentsGuide(),
         instructions,
         text.apps.howTo('apps/x', true),
         text.apps.howTo('apps/x', false),
@@ -356,11 +356,12 @@ describe.each(languages)('in %s', (l) => {
       expect(now).toMatchObject({ live: { number: 2 }, latest: { number: 2, ok: true, requested: null } })
       // What the example writes fits the columns the guide makes.
       const table = tableOf(all)
-      const [title, author, state] = table.columns
+      const [title, author, state, chapter] = table.columns
       const cells = {
         [title?.name ?? '']: 'Kafka',
         [author?.name ?? '']: null,
         [state?.name ?? '']: state?.options?.[0],
+        [chapter?.name ?? '']: 3,
       }
       const { basis: at } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
       await w.ok(ann.session, 'database.write_rows', {

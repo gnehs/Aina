@@ -25,7 +25,7 @@ const root = join(import.meta.dir, '..', '..', '..')
 
 /** Files a skill hands out that are kept somewhere else, so there is one of each. */
 const kept: { readonly [name in SkillName]?: () => Readonly<Record<string, string>> } = {
-  'build-app': () => ({ 'AGENTS.md': agentsGuide }),
+  'build-app': () => ({ 'AGENTS.md': agentsGuide() }),
   'app-data': () => ({ 'aina-sdk.d.ts': sdkDeclaration() }),
   'app-ui': () => ({
     'components.md': uiCatalog(),

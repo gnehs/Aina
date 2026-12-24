@@ -6,6 +6,7 @@ import {
   DialogClose,
   EmptyState,
   Field,
+  FilterBar,
   Form,
   IconButton,
   Inline,
@@ -13,7 +14,9 @@ import {
   List,
   ListItem,
   Loading,
+  LoadMore,
   Notice,
+  NumberStepper,
   Page,
   Select,
   Stack,
@@ -77,8 +80,9 @@ function AddBook({ onAdded }: { onAdded: () => void }) {
 }
 
 function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onChanged: () => void }) {
-  const { 名称, 作者, 状态, 读完日 } = row.cells
+  const { 名称, 作者, 状态, 读到第几章, 读完日 } = row.cells
   const name = String(名称 ?? '没有书名')
+  const chapter = Number(读到第几章 ?? 0)
   const [busy, setBusy] = useState(false)
   async function save(write: Promise<unknown>) {
     setBusy(true)
@@ -91,10 +95,18 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
   return (
     <ListItem
       title={name}
-      meta={[作者, 读完日 && `${读完日} 读完`].filter(Boolean).join('・')}
+      meta={[作者, 状态 === '在读' && `读到第 ${chapter} 章`, 读完日 && `${读完日} 读完`].filter(Boolean).join('・')}
       actions={
         canWrite ? (
           <>
+            {状态 === '在读' && (
+              <NumberStepper
+                aria-label={`${name}读到第几章`}
+                min={0}
+                value={chapter}
+                onSave={(n) => books.update(row.rowId, { 读到第几章: n })}
+              />
+            )}
             <Select
               aria-label={`${name}的状态`}
               value={String(状态 ?? '')}
@@ -129,26 +141,39 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
 export function App() {
   const { data, error, refresh } = useRows({ database: library, table: '书' }, newestFirst)
   const [canWrite, setCanWrite] = useState(false)
+  const [state, setState] = useState<string | null>(null)
+  const [count, setCount] = useState(50)
   useEffect(() => {
     void me().then((m) => setCanWrite(m.canWrite))
   }, [])
+  // 先筛再切，筛选才不会漏掉还没列出来的。
+  const found = data?.rows.filter((row) => !state || row.cells['状态'] === state) ?? []
   return (
     <Page title="我的书单" actions={canWrite && <AddBook onAdded={refresh} />}>
       <Stack>
         {error && <Notice tone="danger">{error.message}</Notice>}
         {!data && !error && <Loading />}
         {data?.total === 0 && <EmptyState title="还没有书">{canWrite && '加入第一本想读的书。'}</EmptyState>}
-        {data && data.total > data.rows.length && (
-          <Notice>
-            共 {data.total} 本，这里只列出 {data.rows.length} 本。
-          </Notice>
-        )}
         {data && data.total > 0 && (
-          <List label="书单">
-            {data.rows.map((row) => (
-              <Book key={row.rowId} row={row} canWrite={canWrite} onChanged={refresh} />
-            ))}
-          </List>
+          <>
+            <FilterBar label="状态" data={data} column="状态" value={state} onChange={setState} />
+            {found.length === 0 && <EmptyState title={`没有${state}的书`} />}
+            <List label="书单">
+              {found.slice(0, count).map((row) => (
+                <Book key={row.rowId} row={row} canWrite={canWrite} onChanged={refresh} />
+              ))}
+            </List>
+            <LoadMore
+              shown={Math.min(count, found.length)}
+              total={found.length}
+              onLoadMore={() => setCount(count + 50)}
+            />
+            {data.total > data.rows.length && (
+              <Notice>
+                全部有 {data.total} 本，这里只找得到最近的 {data.rows.length} 本。
+              </Notice>
+            )}
+          </>
         )}
       </Stack>
     </Page>
