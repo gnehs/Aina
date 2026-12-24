@@ -97,11 +97,12 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     return chrome
   }
 
+  // Without the card: a picture is taken once, and needs no more than a page does.
+  const uncarded = createGraphics('off', () => undefined)
   const shooter = createShooter({
     users: config.users,
     exe: config.chromium ?? '',
-    // Without the card: the picture is taken once, and needs no more than a page does.
-    graphics: () => createGraphics('off', log).flags(),
+    graphics: () => uncarded.flags(),
     timeZone: () => live.timeZone,
     maxMemoryMb: () => live.maxMemoryMb,
     asks: (ask, app, request, body) => emit('shot_request', { ask, app, request }, body),
