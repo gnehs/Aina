@@ -30,6 +30,8 @@ const words = {
     list: (items: readonly string[]) => items.join('、'),
     /** Things that are each a sentence, or could be. */
     clauses: (said: readonly string[]) => said.join('；'),
+    /** Whole sentences, each without the mark at its end. */
+    sentences: (said: readonly string[]) => said.join('。'),
     labelled: (label: string, value: string) => `${label}：${value}`,
   },
   errors: {
@@ -1343,14 +1345,58 @@ const words = {
       removeKey: '網頁用：移除一把金鑰。',
     },
   },
-  /** What stands in an example for the words that are the caller's own. */
+  /** What the examples of actions are about. A refused write comes with one. */
   examples: {
+    /** In place of the words that are the caller's own. */
     reason: '用一句話說明為什麼要改',
     name: '你登記的名字',
+    person: '小安',
+    agent: '絲揪',
+    bookkeeper: '記帳絲揪',
+    /** 8 characters or more. */
+    password: '一段夠長的新密碼123',
+    phone: '手機',
+    laptop: '筆電上的 Claude',
+    trigger: '每天早上查票價',
+    versionNote: '新增一欄合計，手機上改成卡片',
+    signIn: '請登入訂位網站',
+    order: '訂購一盞立燈',
+    columns: { name: '名稱', date: '日期', budget: '預算', number: '編號', item: '品項' },
+    tables: { orders: '訂單', lines: '明細' },
+    place: '伏見稻荷大社',
+    item: '抹茶',
+    view: '行程月曆',
+    rowSearch: '清水',
+    paragraphBefore: '第二天去嵐山。',
+    paragraph: '第二天去奈良。',
+    heading: '## 第三天\n',
+    photos: '照片',
+    picture: '清水寺.jpg',
+    contracts: '合約',
+    lease: '租約',
+    signedLease: '租約（已簽）.pdf',
+    signed: '已簽',
+    unsigned: '待簽',
+    contractsOfYear: '合約/2026',
+    contractsMoved: '法務/合約',
+    reports: '報告/2026',
+    report: '七月.pdf',
+    photo: '照片.jpg',
+    /** The first sheet of a new spreadsheet, as `sheet.firstTab` names it. */
+    tab: '工作表1',
+    lodging: '住宿',
+    trip: '旅行安排',
+    renamedTrip: '東京賞櫻',
+    page: '行程',
+    renamedPage: '京都行程',
+    search: '飯店',
+    restorePoint: '改版前',
   },
   /** What `list_changes` adds to an answer that does not have all of it. */
   history: {
     more: '這裡沒有全部。要接著看，把 next 填進 cursor、其他欄位照舊再查一次',
+    longText: (start: string, length: number) => `${start}…（共 ${length} 字）`,
+    longList: (length: number) => `…（共 ${length} 項）`,
     shortened: '有的內容太長，只給開頭。要看某一列的完整內容，用 changeId 加上 row（那一列的 table 和 key）再查',
   },
   apps: {
@@ -1439,6 +1485,12 @@ const words = {
           ? `repo 在工作資料夾的 ~/app，不用 clone 或登入。用 read_file 和 edit_file 改 app/${dir}/，用 run_command 檢查型別和 git push。要用別的 npm 套件，在 ~/app 執行 pnpm add。要讓人邊看邊改，用 run_command 跑 cd ~/app/${dir} && aina-dev，再請他打開 devUrl`
           : `git clone 到你自己的電腦（帳號隨意填，密碼是你的 Aina token），再改 ${dir}/`
       }`,
+    /** Comments at the top of files a new repo begins with. */
+    files: {
+      sdk: '由 Aina 放進來，給編輯器和 tsc 用。改這個檔案不會改變 SDK。',
+      ui: '由 Aina 放進來，給編輯器和 tsc 用。改這個檔案不會改變元件。',
+      packages: '加在根目錄的套件，每個 APP 都能用。',
+    },
     /** The file `components.md` of the skill app-ui: what an app's screen is made of. */
     uiCatalog: (lines: string) =>
       `import { … } from '@aina/ui'。樣式會自己載入，深色、手機和鍵盤都處理好了，不用另外寫 CSS。

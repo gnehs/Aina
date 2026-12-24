@@ -3,6 +3,8 @@ import type { ProjectFacts, Role } from '../core/access'
 import type { Actor, ActorSnapshot, Session } from '../core/actor'
 import type { ProjectId, Rev, UserId } from '../core/ids'
 import type { BasisSchema, z } from '../core/schema'
+import { translatedAmong } from '../core/speaking'
+import { text } from '../core/text'
 import type { LinkScope } from '../core/visitor'
 import type { Handle, Mode } from '../gate/gate'
 import type { FilesShown, ReadView } from '../gate/view'
@@ -47,7 +49,10 @@ type Common<S extends ObjectSchema> = {
    */
   readonly impact?: 'adds' | 'destroys'
   readonly input: S
-  /** A valid wire input. Shown in errors and checked by the contract test. */
+  /**
+   * A valid wire input, checked by the contract test. Its words are from `text.examples`, each on its own, and
+   * `exampleOf` says it in the language of whoever is told.
+   */
   readonly example: z.input<S>
 }
 
@@ -187,6 +192,20 @@ export function defineAction(def: ActionDef): ActionDef {
 export function visitorRead<S extends ObjectSchema, O>(def: VisitorRead<S, O>): VisitorRead<S, O> {
   return Object.freeze(def)
 }
+
+const exampleWord = translatedAmong(text.examples)
+const said = (value: unknown): unknown =>
+  typeof value === 'string'
+    ? exampleWord(value)
+    : Array.isArray(value)
+      ? value.map(said)
+      : value !== null && typeof value === 'object'
+        ? Object.fromEntries(Object.entries(value).map(([k, v]) => [exampleWord(k), said(v)]))
+        : value
+
+/** An action's example as the one who asked reads it, the names of columns too. */
+export const exampleOf = ({ example }: Pick<ActionDef | VisitorRead, 'example'>) =>
+  said(example) as Record<string, unknown>
 
 export function mutates(def: ActionDef): boolean {
   if (def.scope === 'account') return def.mutates

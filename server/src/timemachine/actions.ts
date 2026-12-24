@@ -23,7 +23,7 @@ export const createRestorePoint = defineAction({
   role: 'develop',
   mutates: true,
   input: z.object({ projectId: ProjectIdSchema, name: z.string().trim().min(1).max(100).optional() }),
-  example: { projectId: exampleProject, name: '改版前' },
+  example: { projectId: exampleProject, name: text.examples.restorePoint },
   run: (ctx, input) => ctx.services.restorePoints.create(ctx.handle, ctx.meta, input.name ?? null),
 })
 

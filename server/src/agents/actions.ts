@@ -149,7 +149,7 @@ export const issueToken = defineAction({
     /** ISO 8601, or null for a token that does not expire. */
     expiresAt: z.string().max(40).nullable(),
   }),
-  example: { agentId: exampleAgent, name: '筆電上的 Claude', expiresAt: null },
+  example: { agentId: exampleAgent, name: text.examples.laptop, expiresAt: null },
   run: (ctx, input) => ctx.services.agents.issueToken(ctx.session, input),
 })
 
@@ -198,7 +198,7 @@ export const approveConnection = defineAction({
     /** ISO 8601, or null for a token that does not expire. */
     expiresAt: z.string().max(40).nullable(),
   }),
-  example: { code: 'WDJB-MJHT', agent: { name: '絲揪', projects: 'all' }, expiresAt: null },
+  example: { code: 'WDJB-MJHT', agent: { name: text.examples.agent, projects: 'all' }, expiresAt: null },
   run: (ctx, input) => ctx.services.agents.connections.approve(ctx.session, input),
 })
 

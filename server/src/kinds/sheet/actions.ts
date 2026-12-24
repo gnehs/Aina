@@ -291,7 +291,7 @@ export const readSheet = defineAction({
     tab: z.string().min(1).max(100).optional(),
     range: z.string().min(2).max(40).optional(),
   }),
-  example: { projectId: exampleProject, nodeId: exampleNode, tab: '工作表1', range: 'A1:D10' },
+  example: { projectId: exampleProject, nodeId: exampleNode, tab: text.examples.tab, range: 'A1:D10' },
   async run(view, input, { payer }) {
     const basis = view.basis()
     const model = loadSheet(view, input.nodeId)
@@ -410,9 +410,9 @@ export const editSheet = defineAction({
     projectId: exampleProject,
     basis: 0,
     nodeId: exampleNode,
-    tab: '工作表1',
+    tab: text.examples.tab,
     range: 'B2:C2',
-    values: [['住宿', '=SUM(D2:D9)']],
+    values: [[text.examples.lodging, '=SUM(D2:D9)']],
   },
   prepare(view, input, { principal }) {
     return prepareEdit(view, input.nodeId, input.tab, principal, (tab) => {
@@ -474,7 +474,7 @@ export const editStructure = defineAction({
     projectId: exampleProject,
     basis: 0,
     nodeId: exampleNode,
-    tab: '工作表1',
+    tab: text.examples.tab,
     op: 'insert',
     at: '5',
     count: 1,

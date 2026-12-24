@@ -28,9 +28,9 @@ const parts = (r: BundleResult) => {
 afterAll(cleanupTempDirs)
 
 const ui = join(import.meta.dir, '../../../ui')
-const examples = uiEntries.flatMap((e) => (e.example ? [e.example] : []))
+const examples = uiEntries().flatMap((e) => (e.example ? [e.example] : []))
 const icons = [...new Set(examples.join().match(/<(\w+) \/>/g) ?? [])].map((t) => t.slice(1, -3))
-const names = uiEntries.map((e) => e.name)
+const names = uiEntries().map((e) => e.name)
 /** Every example on one page, with nothing but what an agent would write around them. */
 const everyExample = `import { fileUrl, useRows } from '@aina/sdk'
 import { ${names.join(', ')} } from '@aina/ui'
@@ -49,8 +49,8 @@ test('everything exported is described, and every whole component has a use and 
     (n ?? '').split(',').flatMap((x) => x.trim() || []),
   )
   expect(names.toSorted()).toEqual(listed.toSorted())
-  for (const e of uiEntries.filter((e) => !e.use)) expect(examples.join('\n')).toMatch(new RegExp(`${e.name}|Menu`))
-  expect(uiCatalog.length).toBeLessThan(7_000)
+  for (const e of uiEntries().filter((e) => !e.use)) expect(examples.join('\n')).toMatch(new RegExp(`${e.name}|Menu`))
+  expect(uiCatalog().length).toBeLessThan(7_000)
 })
 
 test('the examples and the starting page build, and pass the type check a new repo comes with', async () => {
@@ -59,7 +59,7 @@ test('the examples and the starting page build, and pass the type check a new re
   const repo = [
     ...templateFor(['trip'], true),
     { path: 'apps/every/src/main.tsx', content: everyExample },
-    { path: 'apps/budget/src/main.tsx', content: dashboardExample },
+    { path: 'apps/budget/src/main.tsx', content: dashboardExample() },
     {
       path: 'apps/wrong/src/main.tsx',
       content: 'import { Button } from \'@aina/ui\'\nexport const x = <Button kind="a" />\n',

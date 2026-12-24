@@ -9,7 +9,7 @@ import type { Visitor } from '../core/visitor'
 import type { Gate } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
-import { type ActionDef, mutates, type RequestFrom, type VisitorRead } from './define'
+import { type ActionDef, exampleOf, mutates, type RequestFrom, type VisitorRead } from './define'
 import { namedPersona } from './personas'
 import { type createServices, writeMetaFor } from './services'
 
@@ -116,8 +116,8 @@ export function createInvoke(deps: {
    * With several names there is no telling which is the caller's, and the refusal lists them.
    */
   function exampleFor(def: ActionDef, { actor, app }: Session, given: unknown): unknown {
-    if (!mutates(def) || actor.kind === 'human') return def.example
-    const example = { ...(def.example as object), reason: text.examples.reason }
+    if (!mutates(def) || actor.kind === 'human') return exampleOf(def)
+    const example = { ...exampleOf(def), reason: text.examples.reason }
     if (actor.kind !== 'agent' || app || (def.scope === 'account' && def.namesCaller)) return example
     const names = deps.aina.personas.of(actor.agentId).map((p) => p.name)
     const [first] = names
@@ -339,7 +339,7 @@ export function createVisitorInvoke(deps: {
       if (!read || !open) return { ok: false, error: notFound }
       const parsed = split(read, raw, [])
       const issues = parsed.record ? parsed.issues : notAnObject()
-      if (issues.length || !parsed.input) return { ok: false, error: invalid(issues, read.example) }
+      if (issues.length || !parsed.input) return { ok: false, error: invalid(issues, exampleOf(read)) }
       if (parsed.input.projectId !== visitor.project) return { ok: false, error: notFound }
       const input = { ...parsed.input, projectId: visitor.project }
       const ctx = { project: open.project, role: 'view', payer: visitors, shows: open.shows } as const

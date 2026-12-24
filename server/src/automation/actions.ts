@@ -69,7 +69,7 @@ export const saveTrigger = defineAction({
   }),
   example: {
     projectId: exampleProject,
-    name: '每天早上查票價',
+    name: text.examples.trigger,
     source: { kind: 'cron', cron: '0 7 * * *', timezone: 'Asia/Taipei' },
     action: { kind: 'call', method: 'GET', url: 'https://api.example.com/fares' },
   },

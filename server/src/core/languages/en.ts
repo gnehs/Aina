@@ -30,6 +30,8 @@ const words = {
     list: (items: readonly string[]) => items.join(', '),
     /** Things that are each a sentence, or could be. */
     clauses: (said: readonly string[]) => said.join('. ').replaceAll('.. ', '. '),
+    /** Whole sentences, each without the mark at its end. */
+    sentences: (said: readonly string[]) => said.join('. '),
     labelled: (label: string, value: string) => `${label}: ${value}`,
   },
   errors: {
@@ -161,7 +163,8 @@ const words = {
     deleteNode: 'Delete a node. The nodes under it disappear with it. restore_node brings it back.',
     restoreNode: 'Restore a deleted node, along with the nodes under it.',
     listChanges:
-      'List a project’s history, newest first. Set kind to content for changes to contents only, or to event for events only, such as commands that ran and apps that were published.',
+      'List a project’s history, newest first. Each change is a summary: its id (which undo takes as it is), when, who, what they did, why, which nodes it touched and how many rows of each table changed. To see values before and after, call it again with changeId or groupId. Set kind to content for changes to contents only, or to event for events only, such as commands that ran and apps that were published. When the answer has next, put it in cursor and keep the other fields to get older ones.',
+    readChanges: 'For the web app: the history, with every row before and after.',
     recentChanges:
       'For the web app: recent changes, along with new names and icons of the project, whom apps were opened to and which sites they were allowed to reach.',
     undo: 'Undo one change or a whole group from one task. Places that have changed since aren’t overwritten: you get the conflicts back and choose for each one.',
@@ -1544,6 +1547,61 @@ When several agents share this connection (such as several bots on the same plat
       removeKey: 'For the web app: remove a key.',
     },
   },
+  /** What the examples of actions are about. A refused write comes with one. */
+  examples: {
+    /** In place of the words that are the caller's own. */
+    reason: 'Say in one sentence why you’re changing this',
+    name: 'The name you introduced yourself with',
+    person: 'Ann',
+    agent: 'Juno',
+    bookkeeper: 'Juno the bookkeeper',
+    /** 8 characters or more. */
+    password: 'a-long-enough-new-password-123',
+    phone: 'Phone',
+    laptop: 'Claude on my laptop',
+    trigger: 'Check fares every morning',
+    versionNote: 'Added a total column, and rows are cards on phones',
+    signIn: 'Please sign in to the booking site',
+    order: 'Order one floor lamp',
+    columns: { name: 'Name', date: 'Date', budget: 'Budget', number: 'Number', item: 'Item' },
+    tables: { orders: 'Orders', lines: 'Order lines' },
+    place: 'Fushimi Inari Shrine',
+    item: 'Matcha',
+    view: 'Trip calendar',
+    rowSearch: 'Kiyomizu',
+    paragraphBefore: 'Day 2: go to Arashiyama.',
+    paragraph: 'Day 2: go to Nara.',
+    heading: '## Day 3\n',
+    photos: 'Photos',
+    picture: 'kiyomizu-dera.jpg',
+    contracts: 'Contracts',
+    lease: 'lease',
+    signedLease: 'Lease (signed).pdf',
+    signed: 'signed',
+    unsigned: 'to sign',
+    contractsOfYear: 'Contracts/2026',
+    contractsMoved: 'Legal/Contracts',
+    reports: 'Reports/2026',
+    report: 'July.pdf',
+    photo: 'Photo.jpg',
+    /** The first sheet of a new spreadsheet, as `sheet.firstTab` names it. */
+    tab: 'Sheet1',
+    lodging: 'Lodging',
+    trip: 'Trip plans',
+    renamedTrip: 'Cherry blossoms in Tokyo',
+    page: 'Itinerary',
+    renamedPage: 'Kyoto itinerary',
+    search: 'hotel',
+    restorePoint: 'Before the redesign',
+  },
+  /** What `list_changes` adds to an answer that does not have all of it. */
+  history: {
+    more: 'This isn’t all of it. To go on, call it again with next as cursor and the other fields unchanged',
+    longText: (start: string, length: number) => `${start}… (${length} characters in all)`,
+    longList: (length: number) => `… (${length} items in all)`,
+    shortened:
+      'Some values were too long, so only their beginning is here. To read one row in full, call it with changeId and row (that row’s table and key)',
+  },
   apps: {
     /** The server side of apps (docs/decisions/28). */
     backend: {
@@ -1641,6 +1699,12 @@ When several agents share this connection (such as several bots on the same plat
           ? `The repo is at ~/app in the working folder, with no need to clone or sign in. Change app/${dir}/ with read_file and edit_file, and use run_command to check types and git push. To use other npm packages, run pnpm add in ~/app. To let someone watch while you make changes, use run_command to run cd ~/app/${dir} && aina-dev, then ask them to open devUrl`
           : `git clone it to your own computer (any username, with your Aina token as the password), then change ${dir}/`
       }`,
+    /** Comments at the top of files a new repo begins with. */
+    files: {
+      sdk: 'Put here by Aina for editors and tsc. Changing this file does not change the SDK.',
+      ui: 'Put here by Aina for editors and tsc. Changing this file does not change the components.',
+      packages: 'Every app can use a package added at the root.',
+    },
     /** The file `components.md` of the skill app-ui: what an app's screen is made of. */
     uiCatalog: (lines: string) =>
       `import { … } from '@aina/ui'. The styles load by themselves. Dark mode, phones and keyboards are all taken care of, so you don’t need to write CSS for them.
@@ -1728,6 +1792,16 @@ ${lines}`,
         `The package “${name}” hasn’t been added. Run pnpm add ${name} in the root of the repo, and commit package.json and pnpm-lock.yaml together`,
       noLockfile: (name: string) =>
         `Using “${name}” needs a pnpm-lock.yaml. Run pnpm add ${name} in the root of the repo, and commit package.json and the pnpm-lock.yaml in the root together. Only that file counts, not bun.lock or package-lock.json`,
+      /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
+      styles: {
+        html: 'An app’s security policy blocks style="…" in this HTML string once it’s on the page, so the style has no effect. Use a class and put the style in a CSS file. For a value worked out at run time, set el.style after creating the element, such as el.style.color = color',
+        element:
+          'An app’s security policy blocks a <style> of your own (in JSX, in an HTML string or from createElement) once it’s on the page. Put the styles in a CSS file and import it',
+        attribute:
+          "An app’s security policy blocks setAttribute('style', …). Use a class, or set el.style, such as el.style.width = width",
+      },
+      alsoAt: (count: number, places: readonly string[]) =>
+        `. The same thing is in ${count} more place${count === 1 ? '' : 's'}: ${places.join(', ')}${count > places.length ? ' and others' : ''}`,
       noIcon: (name: string, near: readonly string[]) =>
         `There’s no icon “${name}”. ${near.length ? `Similar ones: ${near.join(', ')}` : 'The names are the same as for project icons, such as map-point'}`,
       fileType: (ext: string) => `${ext} files can’t be imported`,

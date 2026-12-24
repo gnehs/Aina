@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { maxSites } from '../core/apps'
+import { currentLanguage } from '../core/speaking'
+import { text } from '../core/text'
 import { connectLimits } from './connect'
+import { document } from './documents'
 import { buildLimits, packageLimits, pushLimits } from './limits'
 import { lucideVersion, uiDeclaration } from './ui-guide'
 
@@ -14,22 +17,21 @@ import { lucideVersion, uiDeclaration } from './ui-guide'
 export type RepoFile = { readonly path: string; readonly content: string }
 
 const sdk = join(import.meta.dir, '..', '..', '..', 'sdk')
-const sdkTypes = join(sdk, 'src', 'types.ts')
 const sdkPackage: { dependencies: { react: string } } = JSON.parse(readFileSync(join(sdk, 'package.json'), 'utf8'))
 const reactVersion = sdkPackage.dependencies.react
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`
 const MB = 1024 * 1024
 
-/** The SDK's own types as a declaration file, with what it exports. */
+/** The SDK's own types as a declaration file, with what it exports, in the language of now. */
 export function sdkDeclaration(): string {
-  const types = readFileSync(sdkTypes, 'utf8')
+  const types = document(currentLanguage(), 'sdk/src/types.ts')
   const body = types.slice(types.indexOf('*/') + 2).trim()
   const names = [...(body.match(/export interface Sdk \{[\s\S]*?\n\}/)?.[0] ?? '').matchAll(/^ {2}(\w+)[(:]/gm)].map(
     (m) => m[1],
   )
   const indented = body.replace(/^(?=.)/gm, '  ')
   const values = names.map((n) => `  export const ${n}: Sdk['${n}']`).join('\n')
-  return `// 由 Aina 放進來，給編輯器和 tsc 用。改這個檔案不會改變 SDK。\ndeclare module '@aina/sdk' {\n${indented}\n\n${values}\n}\n\ndeclare module '@aina/sdk/style.css'\ndeclare module '*.css'\ndeclare module '*.png'\ndeclare module '*.jpg'\ndeclare module '*.webp'\ndeclare module '*.svg'\n`
+  return `// ${text.apps.files.sdk}\ndeclare module '@aina/sdk' {\n${indented}\n\n${values}\n}\n\ndeclare module '@aina/sdk/style.css'\ndeclare module '*.css'\ndeclare module '*.png'\ndeclare module '*.jpg'\ndeclare module '*.webp'\ndeclare module '*.svg'\n`
 }
 
 /**
@@ -368,7 +370,7 @@ const rootFiles = (): RepoFile[] => [
   // Read by pnpm where the code is written, never by the platform.
   {
     path: 'pnpm-workspace.yaml',
-    content: `packages:\n  - apps/*\n  - packages/*\n# 加在根目錄的套件，每個 APP 都能用。\nignoreWorkspaceRootCheck: true\n`,
+    content: `packages:\n  - apps/*\n  - packages/*\n# ${text.apps.files.packages}\nignoreWorkspaceRootCheck: true\n`,
   },
   {
     path: 'tsconfig.json',

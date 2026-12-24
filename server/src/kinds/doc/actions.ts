@@ -114,8 +114,8 @@ export const replaceSpan = defineAction({
     projectId: exampleProject,
     basis: 0,
     nodeId: exampleNode,
-    find: '第二天去嵐山。',
-    replace: '第二天去奈良。',
+    find: text.examples.paragraphBefore,
+    replace: text.examples.paragraph,
   },
   async prepare(view, input, ctx): Promise<Edit> {
     docNode(view, input.nodeId)
@@ -141,7 +141,13 @@ export const insertBlocks = defineAction({
   effect: 'write',
   role: 'use',
   input: z.object({ ...target, afterBlockId: BlockIdSchema.nullable(), markdown: MarkdownSchema.min(1) }),
-  example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, afterBlockId: null, markdown: '## 第三天\n' },
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    nodeId: exampleNode,
+    afterBlockId: null,
+    markdown: text.examples.heading,
+  },
   async prepare(view, input, ctx) {
     docNode(view, input.nodeId)
     if (input.afterBlockId !== null) indexOfBlock(loadDoc(view, input.nodeId), input.afterBlockId, 'afterBlockId')
@@ -171,7 +177,7 @@ export const replaceBlock = defineAction({
     basis: 0,
     nodeId: exampleNode,
     blockId: exampleBlock,
-    markdown: '第二天去奈良。',
+    markdown: text.examples.paragraph,
   },
   async prepare(view, input, ctx): Promise<Edit> {
     docNode(view, input.nodeId)
@@ -274,7 +280,7 @@ export const putBlocks = defineAction({
           id: exampleBlock,
           type: 'paragraph',
           props: { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' },
-          content: [{ type: 'text', text: '第一天去伏見稻荷。', styles: {} }],
+          content: [],
           children: [],
         }),
       },

@@ -105,7 +105,7 @@ export const listOwnFiles = defineAction({
   effect: 'read',
   role: 'view',
   input: OwnFiles,
-  example: { projectId: exampleProject, folder: '照片' },
+  example: { projectId: exampleProject, folder: text.examples.photos },
   run: ownFiles,
 })
 
@@ -137,7 +137,12 @@ export const startOwnUpload = defineAction({
     /** Whether a file of that name gets a new version instead of a neighbour. */
     replace: z.boolean().optional(),
   }),
-  example: { projectId: exampleProject, folder: '照片', name: '清水寺.jpg', size: 120_000 },
+  example: {
+    projectId: exampleProject,
+    folder: text.examples.photos,
+    name: text.examples.picture,
+    size: 120_000,
+  },
   run: ({ handle, meta, services }, input) =>
     services.files.startOwnUpload(handle, meta, {
       folder: input.folder ?? '',
@@ -209,7 +214,7 @@ export const listFiles = defineAction({
   role: 'view',
   mutates: false,
   input: listInput,
-  example: { projectId: exampleProject, folder: '合約', query: '租約' },
+  example: { projectId: exampleProject, folder: text.examples.contracts, query: text.examples.lease },
   run({ view, handle, services }, input) {
     const found = listed(view, input)
     if (found.unchanged) return found
@@ -317,7 +322,12 @@ export const uploadUrl = defineAction({
       .optional(),
     curl: CurlSchema,
   }),
-  example: { projectId: exampleProject, folder: '報告/2026', name: '七月.pdf', maxBytes: 5_000_000 },
+  example: {
+    projectId: exampleProject,
+    folder: text.examples.reports,
+    name: text.examples.report,
+    maxBytes: 5_000_000,
+  },
   run({ view, handle, meta, services }, input) {
     const folder = input.folder ?? ''
     const existing = liveAt(view, folder, input.name)
@@ -354,7 +364,7 @@ export const startUpload = defineAction({
     name: z.string().max(4000),
     size: z.number().int().nonnegative(),
   }),
-  example: { projectId: exampleProject, folder: '', name: '照片.jpg', size: 120_000 },
+  example: { projectId: exampleProject, folder: '', name: text.examples.photo, size: 120_000 },
   run({ handle, meta, services }, input) {
     const folder = cleanFolder(input.folder)
     const problem = folderProblem(folder)
@@ -462,7 +472,7 @@ export const renameFile = defineAction({
   effect: 'write',
   role: 'use',
   input: z.object({ ...target, fileId: FileIdSchema, name: NameSchema }),
-  example: { projectId: exampleProject, basis: 0, fileId: exampleFile, name: '租約（已簽）.pdf' },
+  example: { projectId: exampleProject, basis: 0, fileId: exampleFile, name: text.examples.signedLease },
   run(tx, input) {
     const file = { ...liveFile(tx, input.fileId), name: input.name }
     tx.put(filesTable, file)
@@ -487,7 +497,12 @@ export const moveFiles = defineAction({
   effect: 'write',
   role: 'use',
   input: z.object({ ...target, fileIds: FileIdsSchema, folder: FolderSchema }),
-  example: { projectId: exampleProject, basis: 0, fileIds: [exampleFile], folder: '合約/2026' },
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    fileIds: [exampleFile],
+    folder: text.examples.contractsOfYear,
+  },
   run(tx, input) {
     // The table's rule says the same, but asks once per file for every file of that name: with a
     // thousand files called index.html, a million rows.
@@ -509,7 +524,12 @@ export const moveFolder = defineAction({
   effect: 'write',
   role: 'use',
   input: z.object({ ...target, from: FolderSchema, to: FolderSchema }),
-  example: { projectId: exampleProject, basis: 0, from: '合約', to: '法務/合約' },
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    from: text.examples.contracts,
+    to: text.examples.contractsMoved,
+  },
   run(tx, input) {
     const { from, to } = input
     const moved = (folder: string) => {
@@ -544,7 +564,13 @@ export const tagFiles = defineAction({
     add: z.array(TagSchema).max(nameRules.tags).optional(),
     remove: z.array(z.string().max(200)).max(nameRules.tags).optional(),
   }),
-  example: { projectId: exampleProject, basis: 0, fileIds: [exampleFile], add: ['已簽'], remove: ['待簽'] },
+  example: {
+    projectId: exampleProject,
+    basis: 0,
+    fileIds: [exampleFile],
+    add: [text.examples.signed],
+    remove: [text.examples.unsigned],
+  },
   run: (tx, input) =>
     each(tx, input.fileIds, liveFile, (f) => {
       const kept = readTags(f).filter((t) => !input.remove?.includes(t))
