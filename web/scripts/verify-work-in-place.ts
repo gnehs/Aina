@@ -149,6 +149,8 @@ try {
     await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '健康' })).id
+    // Here its owner publishes each version: what goes live by itself is verify-next-steps.ts's.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
     const issue = { agentId, name: null, expiresAt: null }
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
@@ -245,10 +247,10 @@ try {
     )
   })
 
-  await step(page, '請人上線。工具裡沒有上線，指令也連不到 Aina 其他地方', async () => {
+  await step(page, '請人上線。由擁有者上線的專案裡沒有版本自己上線，指令也連不到 Aina 其他地方', async () => {
     assert(mcp, 'no MCP client')
     const { tools } = await mcp.listTools()
-    assert(!tools.some((t) => /publish/.test(t.name) && t.name !== 'request_app_publish'), 'it can publish')
+    assert(!tools.some((t) => /publish/.test(t.name) && t.name !== 'publish_app'), 'it can publish')
     for (const url of [
       `http://localhost:${PORT}/healthz`,
       'http://aina.internal/healthz',
@@ -257,7 +259,7 @@ try {
       const { output } = await run(`curl -s -m 5 -o /dev/null -w '%{http_code}' ${url} || true`)
       assert(!output.startsWith('2'), `${url} answered ${output}`)
     }
-    await use('request_app_publish', { nodeId: node, note: '記錄今天喝了幾杯水。', reason: '做好了' })
+    await use('publish_app', { nodeId: node, note: '記錄今天喝了幾杯水。', reason: '做好了' })
     await page.goto(`http://localhost:${PORT}/p/${projectId}/n/${node}`)
     const column = await details(page)
     const asks = page.getByRole('region', { name: new RegExp(`${AGENT} 請你把第 \\d 版上線`) })

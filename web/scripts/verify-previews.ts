@@ -169,6 +169,8 @@ try {
     await page.getByRole('button', { name: '建立並登入' }).click()
     await removeSamples(page)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '新家佈置' })).id
+    // What goes live here is what the owner puts live.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     for (const [kind, title] of [
       ['browser', '瀏覽器'],
       ['terminal', '終端機'],

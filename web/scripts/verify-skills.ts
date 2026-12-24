@@ -1,8 +1,8 @@
 /**
  * What an agent is told about building an app, done for real, in a project's terminal (macOS's sandbox-exec)
  * with nothing but MCP tools: every call shown in build-app goes out as it is written, with the ids filled in
- * and the example written to ~/app. The agent looks at the result in its browser, 小安 watches it being
- * changed as debug-app says, puts it live, and uses it on a phone and on a desktop.
+ * and the example written to ~/app. Pushing puts it live, the agent looks at the result in its browser, 小安
+ * watches it being changed as debug-app says, and uses what is live on a phone and on a desktop.
  *
  * Pictures go to web/out/skills/. Exits non-zero on any failed step or console error.
  *
@@ -98,7 +98,7 @@ try {
     return out
   }
 
-  await step(page, 'an agent reads build-app and follows it, up to asking for the app to go live', async () => {
+  await step(page, 'an agent reads build-app and follows it, and what it pushes is live', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
@@ -128,7 +128,7 @@ try {
           await use('write_file', { projectId, path: `app/${folder}/${to}`, content, reason: '寫書單' })
         }
       }
-      if (fence.about === 'run_command') assert(out.output.includes('建置成功，是第 2 版'), out.output)
+      if (fence.about === 'run_command') assert(out.output.includes('第 2 版上線了'), out.output)
       if (fence.about === 'browser_open') {
         const ask = { projectId, tab: out.tab }
         let seen = ''
@@ -139,7 +139,7 @@ try {
         assert(seen.includes('還沒有書') && !seen.includes('加一本'), `the preview shows ${seen}`)
       }
     }
-    assert(done.includes('browser_open') && done.at(-1) === 'request_app_publish', done.join())
+    assert(done.includes('browser_open') && done.at(-1) === 'publish_app', done.join())
   })
 
   await step(page, 'debug-app: she watches it change before it is pushed', async () => {
@@ -161,11 +161,8 @@ try {
     await use('check_command', { projectId, id, stop: true })
   })
 
-  type Overview = { versions: { buildId: string }[]; live: { url: string } | null }
+  type Overview = { live: { url: string } | null }
   const about = { projectId, nodeId: nodes.app }
-  const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
-  const newest = (await call<Overview>(page, 'apps.get', about)).versions[0]
-  await call(page, 'apps.publish', { ...about, basis, buildId: newest?.buildId })
   const live = (await call<Overview>(page, 'apps.get', about)).live?.url ?? ''
 
   const phone = (await open(browser, { mobile: true, dark: true, state: await context.storageState() })).page

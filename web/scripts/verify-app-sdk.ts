@@ -189,6 +189,8 @@ try {
     await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
+    // What goes live here is what the owner puts live.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     trips = await create('database', '行程')
     const places = await create('database', '地點')
     const hidden = await create('database', '薪資')

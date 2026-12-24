@@ -629,6 +629,8 @@ try {
     await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    // Here its owner publishes each version: what goes live by itself is verify-next-steps.ts's.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     trips = await create('database', '行程')
     await call(page, 'database.change_schema', {
       projectId,
@@ -700,7 +702,7 @@ try {
   await step(page, 'AI 夥伴請人上線；預覽看得到資料但不能寫，預覽的網址和上線的不同', async () => {
     assert(mcp, 'no MCP client')
     must(
-      await tool(mcp, 'request_app_publish', {
+      await tool(mcp, 'publish_app', {
         projectId,
         nodeId: node,
         note: '列出所有行程和預算，下面可以新增一筆。',
@@ -1269,7 +1271,7 @@ try {
       await push({ [`${folder}/src/main.tsx`]: tripsApp(trips, title) }, title)
       const { latest } = await refresh()
       assert(mcp, 'no MCP client')
-      must(await tool(mcp, 'request_app_publish', { projectId, nodeId: node, note: title, reason: title }))
+      must(await tool(mcp, 'publish_app', { projectId, nodeId: node, note: title, reason: title }))
       return latest?.number ?? 0
     }
     const older = await ask('更早的')

@@ -264,6 +264,8 @@ try {
     await page.getByRole('button', { name: '建立並登入' }).click()
     await removeSamples(page)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
+    // What goes live here is what the owner puts live.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
     const made = { projectId, basis: await basis(), parentId: null, kind: 'app', title: '歌單' }
     node = (await call<{ id: string }>(page, 'tree.create_node', made)).id
