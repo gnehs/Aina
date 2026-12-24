@@ -303,4 +303,5 @@ export async function runProcess(at: string): Promise<void> {
   socket.on('data', read)
   socket.on('error', () => process.exit(0))
   socket.on('close', () => process.exit(0))
+  send({ t: 'ready' })
 }

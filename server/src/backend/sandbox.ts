@@ -84,7 +84,10 @@ export type Sandbox = {
   check(): Promise<Obstacle | null>
   /** How many processes there can be at once now, whatever is set. Known once it was checked. */
   most(): number
-  /** Resolves once the process has connected, before it has been told anything. Rejects with `NotStarted` when `left` has to be told. */
+  /**
+   * Resolves once our own code runs in it and it is shut off, before it has anything of the app. Rejects with
+   * `NotStarted` when `left` has to be told.
+   */
   start(
     o: { readonly source: Uint8Array; readonly limits: ProcessLimits; readonly timeZone: string | null },
     listener: Listener,
@@ -191,13 +194,16 @@ export function talk(socket: Socket, listener: Listener) {
   }
 }
 
-/** Follows a child's output and end, and waits until it connects. Rejects when it does not. */
+/**
+ * Follows a child's output and end, and waits until our own code in it says that it is there (boot.ts). Rejects
+ * when it does not. Resolves with the way to talk to it.
+ */
 export async function connected(
   child: Bun.Subprocess<'ignore', 'pipe', 'pipe'>,
   listening: Awaited<ReturnType<typeof listenFor>>,
   listener: Listener,
   ms = 10_000,
-): Promise<Socket> {
+): Promise<ReturnType<typeof talk>> {
   let tail = ''
   const pour = async (from: ReadableStream<Uint8Array>) => {
     const text = new TextDecoder()
@@ -220,8 +226,29 @@ export async function connected(
   })
   const late = Promise.withResolvers<never>()
   const timer = setTimeout(() => late.reject(new Error('it did not start in time')), ms)
+  const ready = Promise.withResolvers<void>()
+  let begun = false
+  const talking = listening.connected.then(async (socket) => {
+    const send = talk(socket, {
+      ...listener,
+      said(m, body) {
+        if (begun) return listener.said(m, body)
+        if (m.t !== 'ready') throw new Error('it did not begin with that')
+        begun = true
+        ready.resolve()
+      },
+      broken() {
+        if (begun) listener.broken()
+        else ready.reject(new Error('it said what no process of ours says'))
+      },
+    })
+    await ready.promise
+    return send
+  })
+  // When it ended first.
+  talking.catch(() => undefined)
   try {
-    return await Promise.race([listening.connected, ended.then((how) => Promise.reject(new Error(how))), late.promise])
+    return await Promise.race([talking, ended.then((how) => Promise.reject(new Error(how))), late.promise])
   } finally {
     clearTimeout(timer)
     listening.server.close()

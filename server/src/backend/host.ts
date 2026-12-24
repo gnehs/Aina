@@ -485,6 +485,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       }
       return
     }
+    if (m.t === 'ready') return lied()
     if (m.t === 'log') return printed(p, m.run, m.text)
     if (m.t === 'env_pull' || m.t === 'env_cancel') {
       const c = p.calls.get(m.call)
@@ -541,6 +542,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
 
   // ——— Trying the locks and the limits ———
 
+  function failedTrial(detail: string): Obstacle {
+    const found = detail.match(/\b(no_network|not_apart):/)?.[1] as 'no_network' | 'not_apart' | undefined
+    return { problem: found ?? 'cannot_start', detail }
+  }
   /** Opens one process with the limits as they are now, which also looks around from inside. */
   async function look(limits: ProcessLimits): Promise<Obstacle | null> {
     const { source, done } = sandbox.trial()
@@ -560,9 +565,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       )
       box.send({ t: 'load', file: box.file })
       const error = await loaded.promise
-      if (error === null) return null
-      const found = error.match(/\b(no_network|not_apart):/)?.[1] as 'no_network' | 'not_apart' | undefined
-      return { problem: found ?? 'cannot_start', detail: error }
+      return error === null ? null : failedTrial(error)
     } finally {
       clearTimeout(timer)
       try {
@@ -574,12 +577,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   }
   /** Also getting ready to try, or clearing up after it, may go wrong: with no room left, for one. */
   const trial = (limits: ProcessLimits) =>
-    look(limits).catch(
-      (e): Obstacle => ({
-        problem: 'cannot_start',
-        detail: e instanceof Error ? e.message : String(e),
-      }),
-    )
+    look(limits).catch((e) => failedTrial(e instanceof Error ? e.message : String(e)))
 
   function tryLimits(): Promise<void> {
     const wantedNow = JSON.stringify(live.process)
