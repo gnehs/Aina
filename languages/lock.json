@@ -1,6 +1,30 @@
 {
+  "README.ja.md": {
+    "": "cf09cc89.79f1b317"
+  },
   "README.zh-TW.md": {
     "": "cf09cc89.973f1a61"
+  },
+  "docs/guide/ja/README.md": {
+    "": "2894490c.4650bc36"
+  },
+  "docs/guide/ja/accounts.md": {
+    "": "2a03f47f.b541750e"
+  },
+  "docs/guide/ja/agents.md": {
+    "": "85b983ed.84351b55"
+  },
+  "docs/guide/ja/browser.md": {
+    "": "d8dd5702.5d4faf14"
+  },
+  "docs/guide/ja/data.md": {
+    "": "ca080358.fe82d881"
+  },
+  "docs/guide/ja/install.md": {
+    "": "bb3142e9.93dcacc8"
+  },
+  "docs/guide/ja/terminal.md": {
+    "": "c59b0518.c673c0a0"
   },
   "docs/guide/zh-TW/README.md": {
     "": "2894490c.8a1f9053"
@@ -18,7 +42,7 @@
     "": "ca080358.d9730df8"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "d4892381.4c54c127"
+    "": "bb3142e9.4c54c127"
   },
   "docs/guide/zh-TW/terminal.md": {
     "": "c59b0518.33dfd20d"
