@@ -141,7 +141,7 @@ export function createAppTabs(deps: AppTabDeps) {
       body: Buffer,
     ): Promise<{ head: AppAnswer; body: Buffer } | null> {
       const v = visits.get(ticket)
-      if (!v || v.profile !== profile) return null
+      if (!v || v.profile !== profile || v.page.signal.aborted) return null
       const gone = v.page.signal
       const state = () => (gone.aborted ? null : deps.browsing(v.agentId, v.projectId))
       const { response, build } = await deps.tryOut(
@@ -174,7 +174,24 @@ export function createAppTabs(deps: AppTabDeps) {
       leave((v, ticket) => v.profile === profile && v.listed && !tickets.has(ticket))
       if (!running) leave((v) => v.profile === profile, true)
     },
-    closed: (profile: ProfileKey, tab: TabId) => leave((v) => v.profile === profile && v.tab === tab),
+    /**
+     * Closes a tab. Its page is refused before the browser program is asked, which can take long to answer or
+     * never do so, and may ask again only if the tab could not be closed. `by`: whose tab it has to be.
+     */
+    async closing(at: { profile: ProfileKey; tab: TabId; by: AgentId | null }, close: () => Promise<unknown>) {
+      const those = [...visits.values()].filter(
+        (v) => v.profile === at.profile && v.tab === at.tab && (at.by === null || v.agentId === at.by),
+      )
+      for (const v of those) v.page.abort()
+      if (those.length) deps.settle()
+      try {
+        await close()
+      } catch (e) {
+        for (const v of those) if (v.page.signal.aborted) v.page = new AbortController()
+        throw e
+      }
+      leave((v) => those.includes(v))
+    },
     forget: (ticket: string) => leave((_, t) => t === ticket),
     forgetAgent: (profile: ProfileKey, agentId: AgentId) =>
       leave((v) => v.profile === profile && v.agentId === agentId),
