@@ -3,8 +3,10 @@ import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuTrigger }
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { useMemo } from 'react'
 import { type Me, nodeKey, type Project, projectKey, type SidebarSection, sectionOf } from '../../domain'
-import { reportFailure } from '../../state/feedback'
+import { notify, reportFailure } from '../../state/feedback'
+import { useInstalled } from '../../state/install'
 import { navigate, openSettings, type Route } from '../../state/router'
+import { reloadSaved } from '../../state/unsaved'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { leaveSafely } from '../account/WayIn'
@@ -135,6 +137,10 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
   )
 }
 
+async function reload() {
+  if (!(await reloadSaved())) notify(text.trouble.unsaved, { type: 'warning' })
+}
+
 async function signOut() {
   try {
     await workspace.signOut()
@@ -146,10 +152,16 @@ async function signOut() {
 
 function AccountMenu({ me }: { me: Me | null }) {
   const name = me?.displayName ?? ''
+  const installed = useInstalled()
   const onAction = (value: string) => {
     if (value === 'settings') {
       setPanel('drawer', false)
       openSettings('profile')
+    } else if (value === 'install') {
+      setPanel('drawer', false)
+      setPanel('install', true)
+    } else if (value === 'reload') {
+      void reload()
     } else if (value === 'signout') {
       void leaveSafely(() => void signOut())
     }
@@ -168,6 +180,22 @@ function AccountMenu({ me }: { me: Me | null }) {
           </MenuItemIcon>
           {text.settings.title}
         </MenuItem>
+        {/* A window of its own has no reload button, and nothing left to install. */}
+        {installed ? (
+          <MenuItem value="reload" className="aina-menu-item">
+            <MenuItemIcon className="aina-menu-icon">
+              <AinaIcon name="refresh" />
+            </MenuItemIcon>
+            {text.account.reload}
+          </MenuItem>
+        ) : (
+          <MenuItem value="install" className="aina-menu-item">
+            <MenuItemIcon className="aina-menu-icon">
+              <AinaIcon name="monitor-smartphone" />
+            </MenuItemIcon>
+            {text.account.install}
+          </MenuItem>
+        )}
         <MenuSeparator className="aina-menu-separator" />
         <MenuItem value="signout" className="aina-menu-item">
           <MenuItemIcon className="aina-menu-icon">

@@ -119,6 +119,31 @@ export const text = {
     endedLogin: (device: string) => `已登出「${device}」`,
     logoutOthers: '登出其他裝置',
     loggedOutOthers: (n: number) => (n ? `已登出其他 ${n} 個裝置` : '沒有其他登入中的裝置'),
+    install: '安裝 Aina…',
+    reload: '重新載入',
+  },
+
+  install: {
+    title: '安裝 Aina',
+    description: '從主畫面或桌面打開，有自己的視窗。',
+    now: '安裝到這個裝置',
+    devices: '裝置',
+    device: { iphone: 'iPhone、iPad', android: 'Android', computer: '電腦' },
+    steps: {
+      iphone: [
+        '用 Safari 打開下面的網址。',
+        '按「分享」。沒看到的話，先按網址旁邊的選單。',
+        '選「加入主畫面」。沒看到的話，先按「檢視較多」。',
+        '按「加入」。',
+      ],
+      android: ['用 Chrome 打開下面的網址。', '按右上角的「⋮」。', '選「加到主畫面」，再照畫面上的指示做。'],
+      computer: ['Chrome 或 Edge：按網址列右邊的安裝圖示。', 'Mac 的 Safari：在選單列選「檔案」，再選「加入 Dock」。'],
+    },
+    loginAgain: '第一次從主畫面打開時，要再登入一次。',
+    androidPlain: 'Aina 現在用 HTTP 打開，只能加成捷徑，會在瀏覽器裡打開。改用 HTTPS 才有自己的視窗。',
+    computerPlain: 'Aina 現在用 HTTP 打開，Chrome 和 Edge 不會出現安裝圖示。改用 HTTPS 就有。',
+    address: 'Aina 的網址',
+    copy: '複製',
   },
 
   nodeMenu: {

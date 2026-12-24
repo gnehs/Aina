@@ -19,6 +19,7 @@ type Panels = {
   history: boolean
   export: boolean
   link: boolean
+  install: boolean
   share: boolean
   deleteProject: boolean
   drawer: boolean
@@ -30,6 +31,7 @@ let panels: Panels = {
   history: false,
   export: false,
   link: false,
+  install: false,
   share: false,
   deleteProject: false,
   drawer: false,

@@ -1,0 +1,6 @@
+.install-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding-inline-start: 1.5em;
+}
