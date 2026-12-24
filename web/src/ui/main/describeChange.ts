@@ -1,7 +1,7 @@
 import type { Change, NodeId } from '../../domain'
 import { nodeById } from '../../state/workspace'
 import { text } from '../../text'
-import { absoluteTime } from '../format'
+import { absoluteTime, shownAddress } from '../format'
 import { type Entry, plainBlock, rangesOf } from './changes'
 
 type Row = Change['rows'][number]['after']
@@ -40,6 +40,12 @@ export const nodeOf = (c: Change) => {
 export function describeReach(detail: Change['detail']): string | null {
   const d = text.history.describe
   switch (detail?.change) {
+    case 'app_reach':
+      return d.appReach({
+        ...detail,
+        opened: detail.opened.map(shownAddress),
+        closed: detail.closed.map(shownAddress),
+      })
     case 'app_access':
       return d.appAccess(detail)
     case 'app_sites':
@@ -107,6 +113,7 @@ export function describe(c: Change, { page, byId }: Reading = {}): string {
   if (ran !== null) return ran
   if (c.detail?.change === 'renamed') return d.projectRenamed(c.detail.from, c.detail.to)
   if (c.detail?.change === 'icon') return d.projectIcon
+  if (c.detail?.change === 'apps_auto_publish') return d.appsAutoPublish(c.detail.on)
   const reach = describeReach(c.detail)
   if (reach !== null) return reach
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
@@ -146,7 +153,10 @@ export function describe(c: Change, { page, byId }: Reading = {}): string {
       return c.detail?.change === 'app_pushed' ? d.appPushed(c.detail.message) : d.rows(c.rows.length)
     case 'apps.publish':
       return c.detail?.change === 'app_published'
-        ? d.appPublished(node?.title ?? text.history.untitledRow, c.detail)
+        ? d.appPublished(node?.title ?? text.history.untitledRow, {
+            ...c.detail,
+            opened: c.detail.opened?.map(shownAddress) ?? [],
+          })
         : d.rows(c.rows.length)
     case 'sheet.apply':
     case 'sheet.edit_range':

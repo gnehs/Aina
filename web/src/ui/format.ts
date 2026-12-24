@@ -52,6 +52,9 @@ export function timeInDay(iso: string, now = Date.now()): string {
 
 const units = ['B', 'KB', 'MB', 'GB', 'TB'] as const
 
+/** An address as it is said in a sentence: `http://` stays, as it tells that what goes there is not encrypted. */
+export const shownAddress = (address: string): string => address.replace(/^https:\/\//, '')
+
 export function fileSize(bytes: number): string {
   const step = Math.min(bytes < 1 ? 0 : Math.floor(Math.log2(bytes) / 10), units.length - 1)
   const n = bytes / 1024 ** step

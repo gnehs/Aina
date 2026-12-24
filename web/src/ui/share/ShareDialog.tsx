@@ -82,6 +82,11 @@ export default function ShareDialog({
       await api.call('members.set_member_agents', { projectId: project.id, allowed })
       return allowed ? t.memberAgentsOn : t.memberAgentsOff
     })
+  const setAutoPublish = (on: boolean) =>
+    run(async () => {
+      await api.call('apps.set_auto_publish', { projectId: project.id, on })
+      return on ? t.autoPublishOn : t.autoPublishOff
+    })
   const ask = (what: Pending) => {
     setPending(what)
     setAsking(true)
@@ -170,13 +175,22 @@ export default function ShareDialog({
         )}
 
         {owner && listing ? (
-          <SwitchRow
-            title={t.memberAgentsLabel}
-            hint={t.memberAgentsHint}
-            checked={listing.memberAgents}
-            disabled={busy}
-            onChange={setMemberAgents}
-          />
+          <div>
+            <SwitchRow
+              title={t.memberAgentsLabel}
+              hint={t.memberAgentsHint}
+              checked={listing.memberAgents}
+              disabled={busy}
+              onChange={setMemberAgents}
+            />
+            <SwitchRow
+              title={t.autoPublishLabel}
+              hint={t.autoPublishHint}
+              checked={listing.appsAutoPublish}
+              disabled={busy}
+              onChange={setAutoPublish}
+            />
+          </div>
         ) : null}
         {owner ? (
           <>

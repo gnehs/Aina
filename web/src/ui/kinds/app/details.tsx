@@ -8,10 +8,9 @@ import { CopyField } from '../../share/parts'
 import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
 import { addressOf, startOf } from './address'
-import { ConnectionsSection } from './Connections'
 import { InstallApp } from './InstallApp'
 import { OpenLink, useChoosing } from './parts'
-import { SitesSection } from './Sites'
+import { ReachSection } from './ReachSection'
 import { requestIn } from './standing'
 import { type Opened, useAppState, useOpened, type Version } from './store'
 
@@ -135,8 +134,7 @@ function Body({ store, developer, owner }: Opened) {
         ) : null}
       </section>
       {access ? <AccessSection control={access} owner={owner} store={store} /> : null}
-      <SitesSection store={store} owner={owner} />
-      <ConnectionsSection store={store} owner={owner} />
+      <ReachSection store={store} owner={owner} />
 
       {developer ? (
         <>
@@ -178,7 +176,7 @@ function Body({ store, developer, owner }: Opened) {
                 {versions.length > RECENT ? (
                   <Fold title={t.older(versions.length - RECENT)}>{rows(versions.slice(RECENT))}</Fold>
                 ) : null}
-                <p className="app-hint">{owner ? t.previewHint : t.ownerPublishes}</p>
+                <p className="app-hint">{owner ? t.previewHint : t.ownerPublishes(app.autoPublish)}</p>
               </>
             ) : (
               <p className="app-version-meta">{t.standing.empty}</p>

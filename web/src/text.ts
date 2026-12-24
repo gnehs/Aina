@@ -487,12 +487,23 @@ export const text = {
       rowsMoved: '調整列的順序',
       moreTables: (n: number) => `另外 ${n} 張資料表`,
       appPushed: (message: string) => `推送 APP 程式：${message.split('\n')[0]}`,
-      appPublished: (name: string, d: { number: number | null; before: number | null }) =>
-        d.number === null
+      appPublished: (name: string, d: { number: number | null; before: number | null; opened: readonly string[] }) =>
+        (d.number === null
           ? `把「${name}」下線`
           : d.before !== null && d.number < d.before
             ? `把「${name}」回到第 ${d.number} 版`
-            : `把「${name}」的第 ${d.number} 版上線`,
+            : `把「${name}」的第 ${d.number} 版上線`) + (d.opened.length ? `，新增連到 ${d.opened.join('、')}` : ''),
+      appReach: (d: {
+        title: string
+        opened: readonly string[]
+        closed: readonly string[]
+        how: 'chosen' | 'deleted'
+      }) => {
+        if (d.how === 'deleted') return `「${d.title}」刪除了，不再能連到 ${d.closed.join('、')}`
+        if (d.opened.length) return `讓「${d.title}」連到 ${d.opened.join('、')}`
+        return `不讓「${d.title}」連到 ${d.closed.join('、')}`
+      },
+      appsAutoPublish: (on: boolean) => `${on ? '打開' : '關掉'}「AI 夥伴的新版自動上線」`,
       appSites: (d: {
         title: string
         agreed: readonly string[]
@@ -1704,7 +1715,8 @@ export const text = {
     promptLabel: '貼給 AI 夥伴的話',
     promptCopy: '複製這句話',
     promptCopied: '已複製，貼給 AI 夥伴，再接著說你要什麼',
-    promptBody: '寫好後它會請你上線，在這裡就看得到。',
+    promptBody: (auto: boolean) =>
+      auto ? '寫好後會自己上線，在這裡就看得到。' : '寫好後它會請你上線，在這裡就看得到。',
     /** What became of the request an agent's address names, when there is nothing left to press. */
     linked: {
       archived: '這個專案已封存，要先取消封存才能上線。',
@@ -1742,7 +1754,8 @@ export const text = {
     wasLive: '曾經上線',
     ignore: '忽略',
     ignoreOf: (n: number) => `忽略第 ${n} 版的上線請求`,
-    ownerPublishes: '上線由專案擁有者決定。預覽只能讀資料，不能寫入。',
+    ownerPublishes: (auto: boolean) =>
+      `${auto ? '擁有者的 AI 夥伴推上來的版本會自己上線，其他的由擁有者決定。' : '上線由專案擁有者決定。'}預覽只能讀資料，不能寫入。`,
     previewHint: '預覽只能讀資料，不能寫入。',
     publishTitle: (n: number) => `把第 ${n} 版上線？`,
     /** Who can open it once this version is live. `first`: nothing of it is live now. */
@@ -1758,9 +1771,7 @@ export const text = {
     publishBody: '它用打開的人自己的權限讀寫資料，修改紀錄會寫明是誰、透過這個 APP。',
     asksFor: '它會用到',
     asksForNothing: '它不讀寫這個專案的其他資料。',
-    /** When it asks to reach something its owner has not agreed to (decisions 28 and 46). */
-    agreeAndPublish: '同意並上線',
-    publishWithout: '上線，先不連',
+    opens: '上線後新增連到',
     ownFiles: '檔案庫裡它自己的資料夾',
     reads: '讀取',
     writes: '讀取和寫入',
@@ -1784,14 +1795,35 @@ export const text = {
     dismiss: '關閉這則提示',
     cancel: '取消',
     errors: '打開時發生的錯誤',
+    /** What an agent put live, told to the app's owner until they have seen it (decision 54). */
+    notice: {
+      toast: (app: string, n: number) => `「${app}」第 ${n} 版上線了`,
+      by: (who: string) => `${who} 上線的`,
+      title: (who: string, n: number) => `${who} 把第 ${n} 版上線了`,
+      opened: '這一版新增連到：',
+      openedShort: (hosts: string) => `，新增連到 ${hosts}`,
+      look: '看看',
+      seen: '知道了',
+    },
+    /** The addresses an APP asks to reach, in its details. */
+    reach: {
+      title: '連到哪裡',
+      state: { open: '可以連', closed: '已關掉，之後的新版也不會打開', new: '上線後會連', off: '沒有打開' },
+      never: '上線後也不要連',
+      neverOf: (host: string) => `上線後也不要連到 ${host}`,
+      warning: 'APP 讀得到的資料和檔案，都能送到打開的網址。打開的人登入過那裡的話，APP 也可能用他的身分送出請求。',
+      ownerDecides: '開或關由專案擁有者決定。',
+      closeTitle: (host: string) => `不讓 APP 連到 ${host}？`,
+      closeBody:
+        '之後的新版就算要連這裡，也不會再打開，要你自己打開。有連結的訪客也會連不到。已經開著的畫面下一次讀寫資料時會重新載入，在那之前仍然連得到，要立刻停掉就關掉那個畫面。',
+      close: '不讓它連',
+    },
     connect: {
-      title: '連接',
-      asks: '它的後端要連到這些服務',
-      notAgreed: '還沒同意',
-      waiting: '這個 APP 要連到別的服務，等你同意',
-      waitingMoved: '這個 APP 要改連別的網址，等你同意',
+      /** Under the address in the dialog that puts a version live. */
+      asked: (name: string, write: boolean) => `後端服務 ${name}，${write ? '讀取和修改' : '只讀取'}`,
+      changedPaste: '這個 APP 的連接改過了，要重貼金鑰',
       connectYours: (host: string) => `連接你的 ${host}，這個 APP 才看得到你的資料`,
-      yoursMoved: '這個 APP 改連別的網址了，看過再決定要不要貼金鑰',
+      connectShared: (host: string) => `放一把 ${host} 的金鑰給大家用，這個 APP 才看得到資料`,
       look: '看看',
       connect: '連接',
       reads: '只讀取',
@@ -1799,41 +1831,43 @@ export const text = {
       keys: { each: '每個人用自己的金鑰', project: '大家用擁有者放的金鑰', none: '不用金鑰' },
       header: (header: string, prefix: string) =>
         `金鑰放在 ${header} 標頭${prefix ? `，前面加「${prefix.trim()}」` : ''}`,
-      /** What an owner agrees to, and what someone pasting a key agrees to (decision 28). */
+      /** What someone pasting a key lets the app do (decision 28). */
       consent: {
-        each: (host: string, write: boolean) =>
-          `這個 APP 會用你的金鑰${write ? '讀取和修改' : '讀取'} ${host}。它看不到金鑰，但看得到用金鑰讀到的內容。能改這個 APP 的人，可以讓它把內容存進專案。`,
-        project: (host: string, write: boolean) =>
-          `這個 APP 會用你放的金鑰${write ? '讀取和修改' : '讀取'} ${host}。打得開 APP 的人都是用這把金鑰，看得到它讀到的內容。能改這個 APP 的人，可以讓它把內容存進專案。`,
-        none: (host: string, write: boolean) =>
-          `這個 APP 會${write ? '讀取和修改' : '讀取'} ${host}，不用金鑰。能改這個 APP 的人，可以讓它把專案裡它讀得到的資料送到那裡。`,
+        each: (host: string) =>
+          `貼上後，這個 APP 會用你的金鑰連 ${host}。它看不到金鑰，但看得到用金鑰讀到的內容。能改這個 APP 的人，可以讓它把內容存進專案。`,
+        project: (host: string) =>
+          `貼上後，打得開 APP 的人都是用這把金鑰連 ${host}，看得到它讀到的內容。能改這個 APP 的人，可以讓它把內容存進專案。`,
       },
-      narrow: (host: string, write: boolean) =>
-        `請到 ${host} 替這個 APP 另外建一把${write ? '只有它需要的權限' : '只能讀取'}的金鑰，有問題就到那裡撤銷。`,
+      opensByPasting: {
+        closed: '你之前關掉了這個網址，貼上金鑰會重新打開。',
+        new: '貼上金鑰會先打開這個網址，預覽也連得到。',
+      },
+      narrow: (host: string) => `請到 ${host} 替這個 APP 另外建一把金鑰，只給它需要的權限，有問題就到那裡撤銷。`,
       onlyHere: '只貼在這一欄，不要貼進 APP 的畫面裡。',
-      agree: '同意',
-      agreed: '擁有者已同意',
-      withdraw: '收回同意',
-      waitingOwner: '等專案擁有者同意',
+      mayTitle: '這把金鑰讓 APP',
+      mayRead: '只能讀取',
+      mayWrite: '也能修改',
+      mayWarning:
+        '選「也能修改」的話，之後的新版不用再問你，就能用這把金鑰新增、修改或刪除那邊的東西。送出去的收不回來。',
+      may: { read: '（只能讀取）', write: '（也能修改）' },
       yourKey: (host: string) => `你的 ${host} 金鑰`,
       sharedKey: (host: string) => `給大家用的 ${host} 金鑰`,
+      ownerClosed: '擁有者關掉了這個網址',
+      notYet: '這個網址打開後才能貼金鑰',
       /** The agent chose the name, so it may say anything. The address is what counts. */
       name: (name: string) => `AI 夥伴取的名稱：${name}`,
       called: (host: string, name: string) => `${host}（${name}）`,
+      changed: '這個連接改過了，要重貼。',
       moved: {
-        was: '原本是',
+        was: '原本的金鑰是貼給',
         now: '現在改成',
-        agree: (host: string) => `確定 ${host} 是你的服務再同意。`,
         paste: (host: string) => `確定 ${host} 是你的服務再貼。原本的金鑰不會送到新的網址。`,
       },
-      agreedBefore: (write: boolean, keys: string, header: string) =>
-        `網址沒變，設定改了。上次同意的是：${[write ? '讀取和修改' : '只讀取', keys, header].filter(Boolean).join('，')}。`,
-      withdrawBefore: '收回上次的同意',
       kept: {
-        title: '還留著的',
+        title: '還留著的金鑰',
         lead: '最新版沒有要用這些。之後 AI 夥伴寫回同樣的設定，就會直接算數。不需要就移除。',
         liveUses: '上線版還在用。移除後，上線版就連不到這裡。',
-        what: { mine: '你的金鑰', shared: '你放給大家用的金鑰', consent: '你同意過的連接' },
+        what: { mine: '你的金鑰', shared: '你放給大家用的金鑰' },
       },
       save: '儲存金鑰',
       replace: '更換',
@@ -1841,15 +1875,12 @@ export const text = {
       cancel: '取消',
       set: { yours: '已貼上你的金鑰', shared: '已放好給大家用的金鑰' },
       none: { shared: '擁有者還沒放金鑰' },
-      stale: '連接的設定改過了，原本的金鑰不能用，請重新貼一次。',
-      readOnly: '原本的金鑰是在只讀取時貼的。要讓 APP 修改，請重新貼一次。',
-      live: (url: string, write: boolean, agreed: boolean) =>
+      stale: (url: string) => `這個連接改過了，要重貼。原本的金鑰是貼給 ${url} 的。`,
+      live: (url: string, write: boolean, open: boolean) =>
         `上線版用的是 ${url}（${write ? '讀取和修改' : '只讀取'}），${
-          agreed
-            ? '現在照常能連。同意上面的新設定後，要把新版上線，APP 才連得到。'
-            : '現在連不到。把新版上線後，才用上面這一組。'
+          open ? '現在照常能連。要用新的設定，得先上線新版。' : '現在連不到。上線新版後，才用新的設定。'
         }`,
-      closed: '這是內網位址。要管理員先在「設定」把它開放給「平台代發」。',
+      blocked: '這是內網位址。要管理員先在「設定」把它開放給「平台代發」。',
     },
     access: {
       title: '開放',
@@ -1884,21 +1915,7 @@ export const text = {
       moreLook: '看看是哪些',
     },
     sites: {
-      title: '外部網站',
-      asks: '它要連到這些外部網站',
       warning: 'APP 讀得到的資料和檔案，都能送到這些網站。打開的人登入過這些網站的話，APP 也可能用他的身分送出請求。',
-      agreed: '已同意',
-      notAgreed: '還沒同意',
-      unused: '已同意，目前的版本沒有用到',
-      ownerDecides: '要由專案擁有者同意，APP 才連得到。',
-      agree: '同意',
-      agreeOf: (site: string) => `同意連到 ${site}`,
-      agreeTitle: (site: string) => `讓 APP 連到 ${site}？`,
-      withdraw: '收回',
-      withdrawOf: (site: string) => `收回連到 ${site} 的同意`,
-      withdrawTitle: (site: string) => `不讓 APP 連到 ${site}？`,
-      withdrawBody:
-        '新打開的畫面馬上連不到。已經開著的畫面下一次讀寫資料時會重新載入，在那之前仍然連得到，要立刻停掉就關掉它。',
       visitors: '有連結的人打開時，也讓它連到這些網站',
       /** Beside one that visitors do not reach, among others that they do. */
       notGiven: '訪客還連不到',
@@ -2217,6 +2234,11 @@ export const text = {
     ownerLimits: (access: string) => `擁有者設成「${access}」，比較嚴的算數。`,
     memberAgentsLabel: '成員可以帶自己的 AI 夥伴進來',
     memberAgentsHint: '權限不超過那位成員。關掉後馬上進不來。',
+    autoPublishLabel: 'AI 夥伴的新版自動上線',
+    autoPublishHint:
+      '開著：你的 AI 夥伴推上來、建置成功就上線，再通知你。關掉：每一版都等你按上線。成員和他們的 AI 夥伴改過的版本，一律等你按。',
+    autoPublishOn: '之後推上來的新版會自己上線',
+    autoPublishOff: '之後的新版要你按才會上線',
     memberAgentsOn: '成員現在可以帶自己的 AI 夥伴進來',
     memberAgentsOff: '成員的 AI 夥伴現在進不來了',
     memberAgentsClosed: (owner: string) =>

@@ -34,6 +34,13 @@
   white-space: pre-wrap;
 }
 
+/* One host to a line, so a new one is not missed among the others. */
+.app-notice-opened {
+  margin: 0;
+  padding-inline-start: 1.2em;
+  overflow-wrap: anywhere;
+}
+
 .app-frame {
   position: relative;
   flex: 1;
@@ -135,26 +142,40 @@
   margin-block-start: 8px;
 }
 
-.app-sites {
+/* One address to an item, with its switch, and under it what the app's server does there. */
+.app-reach {
   display: grid;
-  gap: 8px;
+  margin: 0;
   padding: 0;
   list-style: none;
+  overflow-wrap: anywhere;
 
-  & li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  & > li {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+    padding-block-end: 10px;
   }
 
-  & .app-uses-name {
-    display: grid;
-    flex: 1;
-    min-inline-size: 0;
+  & > li + li {
+    border-block-start: 1px solid var(--aina-line);
+  }
+
+  & > li > :is(.setting-row, .app-connection) {
+    justify-self: stretch;
+  }
+
+  & .setting-row {
+    padding-block-end: 0;
+  }
+
+  & .app-reach-said {
+    padding-block-start: 10px;
   }
 }
 
-.app-visitor-sites {
+.app-visitor-sites,
+.app-key-may {
   min-inline-size: 0;
   margin: 14px 0 18px;
   padding: 0;
@@ -212,11 +233,6 @@
   gap: 6px;
 }
 
-/* In the dialog that puts a version live, as a list of its own kind among the others. */
-.app-connections-asked {
-  margin: 6px 0 18px;
-}
-
 /* The host is what tells one service from another: the scheme before it only qualifies it. */
 .app-connection-address {
   color: var(--aina-ink-muted);
@@ -225,6 +241,17 @@
     color: var(--aina-ink);
     font-size: 14px;
     font-weight: 600;
+  }
+}
+
+/* In the form that pastes a key, spaced like its other fields. */
+.app-key-may {
+  & {
+    margin: 0;
+  }
+
+  & small {
+    display: block;
   }
 }
 
@@ -458,6 +485,10 @@
 
 .app-uses-name {
   overflow-wrap: anywhere;
+
+  & small {
+    display: block;
+  }
 }
 
 .app-uses-added {
