@@ -536,12 +536,25 @@ export const text: WebWords = {
       rowsMoved: '行の順序を変更',
       moreTables: (n: number) => `ほか${n}件のテーブル`,
       appPushed: (message: string) => `アプリのコードをプッシュ：${message.split('\n')[0]}`,
-      appPublished: (name: string, d: { number: number | null; before: number | null }) =>
-        d.number === null
+      appPublished: (name: string, d: { number: number | null; before: number | null; opened: readonly string[] }) =>
+        (d.number === null
           ? `「${name}」の公開を停止`
           : d.before !== null && d.number < d.before
             ? `「${name}」をバージョン${d.number}に戻した`
-            : `「${name}」のバージョン${d.number}を公開`,
+            : `「${name}」のバージョン${d.number}を公開`) +
+        (d.opened.length ? `（新しい接続先：${d.opened.join('、')}）` : ''),
+      appReach: (d: {
+        title: string
+        opened: readonly string[]
+        closed: readonly string[]
+        how: 'chosen' | 'deleted'
+      }) => {
+        if (d.how === 'deleted') return `「${d.title}」が削除され、${d.closed.join('、')}に接続できなくなりました`
+        if (d.opened.length) return `「${d.title}」が${d.opened.join('、')}に接続できるように変更`
+        return `「${d.title}」が${d.closed.join('、')}に接続できないように変更`
+      },
+      appsAutoPublish: (on: boolean) =>
+        `「AIエージェントの新しいバージョンを自動で公開」を${on ? 'オン' : 'オフ'}に変更`,
       appSites: (d: {
         title: string
         agreed: readonly string[]
@@ -1813,7 +1826,10 @@ export const text: WebWords = {
     promptLabel: 'AIエージェントに渡す文章',
     promptCopy: 'この文章をコピー',
     promptCopied: 'コピーしました。AIエージェントに貼り付けて、作りたいものを続けて書いてください',
-    promptBody: 'できあがるとAIエージェントが公開を依頼し、ここに表示されます。',
+    promptBody: (auto: boolean) =>
+      auto
+        ? 'できあがると自動で公開され、ここに表示されます。'
+        : 'できあがるとAIエージェントが公開を依頼し、ここに表示されます。',
     /** What became of the request an agent's address names, when there is nothing left to press. */
     linked: {
       archived: 'このプロジェクトはアーカイブ済みです。公開するには、先にアーカイブを解除してください。',
@@ -1854,8 +1870,8 @@ export const text: WebWords = {
     wasLive: '以前の公開版',
     ignore: '無視',
     ignoreOf: (n: number) => `バージョン${n}の公開依頼を無視`,
-    ownerPublishes:
-      '公開するかどうかはプロジェクトのオーナーが決めます。プレビューではデータの読み取りだけができます。',
+    ownerPublishes: (auto: boolean) =>
+      `${auto ? 'オーナーのAIエージェントがプッシュしたバージョンは自動で公開されます。それ以外はオーナーが決めます。' : '公開するかどうかはプロジェクトのオーナーが決めます。'}プレビューではデータの読み取りだけができ、書き込みはできません。`,
     previewHint: 'プレビューではデータの読み取りだけができ、書き込みはできません。',
     publishTitle: (n: number) => `バージョン${n}を公開しますか？`,
     /** Who can open it once this version is live. `first`: nothing of it is live now. */
@@ -1875,9 +1891,7 @@ export const text: WebWords = {
       'アプリは、開いた人自身の権限でデータを読み書きします。変更履歴には、だれがこのアプリを通して変更したかが残ります。',
     asksFor: 'このアプリが使うもの',
     asksForNothing: 'このプロジェクトのほかのデータは読み書きしません。',
-    /** When it asks to reach something its owner has not agreed to (decisions 28 and 46). */
-    agreeAndPublish: '同意して公開',
-    publishWithout: '接続せずに公開',
+    opens: '公開すると新たに接続する先',
     ownFiles: 'ファイルライブラリにある専用フォルダ',
     reads: '読み取り',
     writes: '読み取りと書き込み',
@@ -1902,14 +1916,42 @@ export const text: WebWords = {
     dismiss: 'この通知を閉じる',
     cancel: 'キャンセル',
     errors: '開いたときに起きたエラー',
+    /** What an agent put live, told to the app's owner until they have seen it (decision 54). */
+    notice: {
+      toast: (app: string, n: number) => `「${app}」のバージョン${n}が公開されました`,
+      by: (who: string) => `${who}が公開しました`,
+      title: (who: string, n: number) => `${who}がバージョン${n}を公開しました`,
+      opened: 'このバージョンで増えた接続先：',
+      openedShort: (hosts: string) => `。新しい接続先：${hosts}`,
+      look: '見る',
+      seen: 'OK',
+    },
+    /** The addresses an app asks to reach, in its details. */
+    reach: {
+      title: '接続先',
+      state: {
+        open: '接続できます',
+        closed: 'オフにしました。新しいバージョンでもオンになりません',
+        new: '公開すると接続します',
+        off: 'オンになっていません',
+      },
+      never: '公開後も接続しない',
+      neverOf: (host: string) => `公開後も${host}に接続しない`,
+      warning:
+        'アプリが読めるデータやファイルは、すべてオンの接続先に送ることができます。開いた人が接続先にログイン済みの場合、アプリがその人としてリクエストを送ることもあります。',
+      ownerDecides: 'オンとオフは、プロジェクトのオーナーが決めます。',
+      closeTitle: (host: string) => `アプリが${host}に接続できないようにしますか？`,
+      closeBody:
+        '新しいバージョンがここに接続しようとしても、自動でオンにはなりません。オンに戻せるのはあなただけです。リンクで開いたゲストも接続できなくなります。開いたままの画面は、次にデータを読み書きするときに再読み込みされます。それまでは接続できるので、すぐに止めるには画面を閉じてください。',
+      close: 'オフにする',
+    },
     connect: {
-      title: '接続',
-      asks: 'バックエンドが次のサービスに接続します',
-      notAgreed: '未同意',
-      waiting: 'このアプリは別のサービスへの接続を求めています。あなたの同意が必要です',
-      waitingMoved: 'このアプリは接続先のURLの変更を求めています。あなたの同意が必要です',
+      /** Under the address in the dialog that puts a version live. */
+      asked: (name: string, write: boolean) =>
+        `バックエンドのサービス：${name}（${write ? '読み取りと変更' : '読み取りのみ'}）`,
+      changedPaste: 'このアプリの接続が変わりました。キーをもう一度貼り付けてください',
       connectYours: (host: string) => `あなたの${host}を接続すると、このアプリがあなたのデータを表示できます`,
-      yoursMoved: 'このアプリの接続先のURLが変わりました。確認してから、キーを貼り付けるか決めてください',
+      connectShared: (host: string) => `全員で使う${host}のキーを登録すると、このアプリがデータを表示できます`,
       look: '確認',
       connect: '接続',
       reads: '読み取りのみ',
@@ -1917,42 +1959,45 @@ export const text: WebWords = {
       keys: { each: '各自のキーを使用', project: 'オーナーが登録したキーを全員で使用', none: 'キー不要' },
       header: (header: string, prefix: string) =>
         `キーは${header}ヘッダーに入れます${prefix ? `（先頭に「${prefix.trim()}」を付加）` : ''}`,
-      /** What an owner agrees to, and what someone pasting a key agrees to (decision 28). */
+      /** What someone pasting a key lets the app do (decision 28). */
       consent: {
-        each: (host: string, write: boolean) =>
-          `このアプリは、あなたのキーで${host}を${write ? '読み取り、変更します' : '読み取ります'}。アプリにキーは見えませんが、キーで読み取った内容は見えます。このアプリを変更できる人は、その内容をプロジェクトに保存させることができます。`,
-        project: (host: string, write: boolean) =>
-          `このアプリは、あなたが登録したキーで${host}を${write ? '読み取り、変更します' : '読み取ります'}。アプリを開ける人は全員このキーを使い、読み取った内容を見られます。このアプリを変更できる人は、その内容をプロジェクトに保存させることができます。`,
-        none: (host: string, write: boolean) =>
-          `このアプリは、キーなしで${host}を${write ? '読み取り、変更します' : '読み取ります'}。このアプリを変更できる人は、アプリが読めるプロジェクトのデータをそこへ送らせることができます。`,
+        each: (host: string) =>
+          `貼り付けると、このアプリはあなたのキーで${host}に接続します。アプリにキーは見えませんが、キーで読み取った内容は見えます。このアプリを変更できる人は、その内容をプロジェクトに保存させることができます。`,
+        project: (host: string) =>
+          `貼り付けると、アプリを開ける人は全員このキーで${host}に接続し、読み取った内容を見られます。このアプリを変更できる人は、その内容をプロジェクトに保存させることができます。`,
       },
-      narrow: (host: string, write: boolean) =>
-        `${host}で、このアプリ専用に${write ? '必要な権限だけの' : '読み取り専用の'}キーを別に作ってください。問題があれば、そこで無効にできます。`,
+      opensByPasting: {
+        closed: 'この接続先は以前あなたがオフにしました。キーを貼り付けると、またオンになります。',
+        new: 'キーを貼り付けると、公開前でもこの接続先がオンになり、プレビューからも接続できます。',
+      },
+      narrow: (host: string) =>
+        `${host}で、このアプリ専用に必要な権限だけのキーを別に作ってください。問題があれば、そこで無効にできます。`,
       onlyHere: 'この欄にだけ貼り付けてください。アプリの画面には貼り付けないでください。',
-      agree: '同意',
-      agreed: 'オーナーが同意済み',
-      withdraw: '同意を取り消す',
-      waitingOwner: 'プロジェクトのオーナーの同意待ち',
+      mayTitle: 'このキーでアプリができること',
+      mayRead: '読み取りのみ',
+      mayWrite: '変更も可',
+      mayWarning:
+        '「変更も可」を選ぶと、今後の新しいバージョンも、あなたに確認せずにこのキーで追加、変更、削除ができます。送信したものは取り消せません。',
+      may: { read: '（読み取りのみ）', write: '（変更も可）' },
       yourKey: (host: string) => `あなたの${host}のキー`,
       sharedKey: (host: string) => `全員で使う${host}のキー`,
+      ownerClosed: 'オーナーがこの接続先をオフにしました',
+      notYet: 'キーを貼り付けられるのは、この接続先がオンになってからです',
       /** The agent chose the name, so it may say anything. The address is what counts. */
       name: (name: string) => `AIエージェントが付けた名前：${name}`,
       called: (host: string, name: string) => `${host}（${name}）`,
+      changed: 'この接続が変わりました。キーをもう一度貼り付けてください。',
       moved: {
-        was: '変更前',
-        now: '変更後',
-        agree: (host: string) => `${host}があなたのサービスだと確認してから同意してください。`,
+        was: '以前のキーの接続先',
+        now: '現在の接続先',
         paste: (host: string) =>
           `${host}があなたのサービスだと確認してから貼り付けてください。以前のキーが新しいURLに送られることはありません。`,
       },
-      agreedBefore: (write: boolean, keys: string, header: string) =>
-        `URLは同じですが、設定が変わりました。前回同意した内容：${[write ? '読み取りと変更' : '読み取りのみ', keys, header].filter(Boolean).join('、')}。`,
-      withdrawBefore: '前回の同意を取り消す',
       kept: {
-        title: '残っているもの',
+        title: '残っているキー',
         lead: '最新版では使っていません。AIエージェントが同じ設定に戻すと、そのまま有効になります。不要なら削除してください。',
         liveUses: '公開版ではまだ使っています。削除すると、公開版はここに接続できなくなります。',
-        what: { mine: 'あなたのキー', shared: '全員用に登録したキー', consent: '同意した接続' },
+        what: { mine: 'あなたのキー', shared: '全員用に登録したキー' },
       },
       save: 'キーを保存',
       replace: '変更',
@@ -1960,16 +2005,15 @@ export const text: WebWords = {
       cancel: 'キャンセル',
       set: { yours: 'あなたのキーを登録済み', shared: '全員で使うキーを登録済み' },
       none: { shared: 'オーナーがまだキーを登録していません' },
-      stale: '接続の設定が変わったため、以前のキーは使えません。もう一度貼り付けてください。',
-      readOnly:
-        '以前のキーは、読み取りのみのときに登録したものです。アプリが変更できるようにするには、もう一度貼り付けてください。',
-      live: (url: string, write: boolean, agreed: boolean) =>
+      stale: (url: string) =>
+        `この接続が変わりました。キーをもう一度貼り付けてください。以前のキーは${url}用のものです。`,
+      live: (url: string, write: boolean, open: boolean) =>
         `公開版の接続先は${url}（${write ? '読み取りと変更' : '読み取りのみ'}）です。${
-          agreed
-            ? '現在も接続できます。上の新しい設定に同意したあと、新しいバージョンを公開しないとアプリは接続できません。'
-            : '現在は接続できません。新しいバージョンを公開すると、上の設定を使います。'
+          open
+            ? '現在も接続できます。新しい設定を使うには、先に新しいバージョンを公開してください。'
+            : '現在は接続できません。新しいバージョンを公開すると、新しい設定を使います。'
         }`,
-      closed:
+      blocked:
         'これは内部ネットワークのアドレスです。先に管理者が「設定」で「Ainaからの送信」に許可する必要があります。',
     },
     access: {
@@ -2020,22 +2064,8 @@ export const text: WebWords = {
       moreLook: '内容を確認',
     },
     sites: {
-      title: '外部サイト',
-      asks: '次の外部サイトに接続します',
       warning:
         'アプリが読めるデータやファイルは、すべてこれらのサイトに送ることができます。開いた人がサイトにログイン済みの場合、アプリがその人としてリクエストを送ることもあります。',
-      agreed: '同意済み',
-      notAgreed: '未同意',
-      unused: '同意済み（現在のバージョンでは未使用）',
-      ownerDecides: 'アプリが接続するには、プロジェクトのオーナーの同意が必要です。',
-      agree: '同意',
-      agreeOf: (site: string) => `${site}への接続に同意`,
-      agreeTitle: (site: string) => `アプリが${site}に接続することを許可しますか？`,
-      withdraw: '取り消す',
-      withdrawOf: (site: string) => `${site}への接続の同意を取り消す`,
-      withdrawTitle: (site: string) => `アプリが${site}に接続できないようにしますか？`,
-      withdrawBody:
-        '新しく開く画面は、すぐに接続できなくなります。開いたままの画面は、次にデータを読み書きするときに再読み込みされます。それまでは接続できるので、すぐに止めるには画面を閉じてください。',
       visitors: 'リンクで開いた人の画面でも、これらのサイトに接続する',
       /** Beside one that visitors do not reach, among others that they do. */
       notGiven: 'ゲストは接続不可',
@@ -2366,9 +2396,20 @@ export const text: WebWords = {
     addTitle: 'メンバーを追加',
     addLead: (role: string, may: string) =>
       `${role}：${may}。アカウントのない人は、先に管理者に招待してもらってください。`,
-    usernameWrong: (typed: string) =>
-      `「${typed}」というアカウントはありません。表示名ではなくアカウント名を入力してください（例：haruka）`,
-    username: 'アカウント名',
+    pickOne: (typed: string) =>
+      `「${typed}」というアカウントはありません。リストから選ぶか、アカウント名をすべて入力してください`,
+    who: '名前またはアカウント名',
+    whoHint: '選択または検索',
+    showPeople: 'リストを開く',
+    picked: (name: string, username: string) => `${name}（${username}）`,
+    searching: '検索中…',
+    found: (n: number) => `${count(n)}人見つかりました`,
+    searchFailed: 'リストを読み込めませんでした。もう一度入力するか、アカウント名をすべて入力してください',
+    nobodyElse: 'このサーバーにはまだほかの人がいません。先に管理者に招待してもらってください',
+    noMatch: '見つかりません。アカウントのない人は、先に管理者に招待してもらってください',
+    alreadyMember: 'メンバーです',
+    alreadyIn: (name: string) => `${name}さんはすでにメンバーです。ロールは下のリストで変更できます`,
+    moreHidden: 'ほかにもいます。入力すると探せます',
     role: 'ロール',
     add: '追加',
     added: (name: string, role: string) => `${name}さんを追加しました。ロールは「${role}」です`,
@@ -2386,6 +2427,11 @@ export const text: WebWords = {
     ownerLimits: (access: string) => `オーナーの設定は「${access}」です。厳しいほうが適用されます。`,
     memberAgentsLabel: 'メンバーのAIエージェントを許可',
     memberAgentsHint: '権限はそのメンバーを超えません。オフにすると、すぐに使えなくなります。',
+    autoPublishLabel: 'AIエージェントの新しいバージョンを自動で公開',
+    autoPublishHint:
+      'オン：あなたのAIエージェントがプッシュしたバージョンは、ビルドに成功するとすぐ公開され、あとで通知が届きます。オフ：どのバージョンも、あなたが公開するまで待ちます。メンバーやそのAIエージェントが変更したバージョンは、どちらの場合もあなたの公開を待ちます。',
+    autoPublishOn: '今後プッシュされる新しいバージョンは、自動で公開されます',
+    autoPublishOff: '今後の新しいバージョンは、あなたが公開するまで待ちます',
     memberAgentsOn: 'メンバーのAIエージェントを許可しました',
     memberAgentsOff: 'メンバーのAIエージェントは使えなくなりました',
     memberAgentsClosed: (owner: string) =>
