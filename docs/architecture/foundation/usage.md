@@ -275,7 +275,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
 | `members.list` | `{ projectId }` | `{ you, owner, memberAgents, members: [{ userId, username, displayName, role }] }`。成員都看得到。AI 夥伴的設定在 `projects.list` 的 `agentAccess: { mine, owner }`，只給人 |
-| `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完整（大小寫不分），不存在和停用的帳號回同一個 `not_allowed` |
+| `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完整（大小寫不分），不存在和停用的帳號回同一個 `not_allowed`。已經是成員的退回，改角色用 `members.set_role` |
 | `members.set_role`、`members.remove` | `{ projectId, userId, role? }` | 同 `members.list`。下一個請求生效，包括這個人的 Agent |
 | `members.leave` | `{ projectId }` | `{}`。擁有者不能離開，要先移交 |
 | `members.transfer` | `{ projectId, userId }` | `{}`。對方要已經是成員；原擁有者改成「開發」 |

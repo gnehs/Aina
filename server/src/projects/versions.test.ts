@@ -84,8 +84,9 @@ test('avatars come along only when the ones this person may see have changed', a
   const first = await ask()
   expect(first.images).toEqual({})
   expect(await ask(first.faces)).not.toHaveProperty('images')
-  // Someone she shares nothing with changes theirs, which is none of her business.
+  // Someone she shares nothing with and whose account is off changes theirs: none of her business.
   const bob = w.user('阿寶')
+  w.aina.aina.disableUser(bob.id)
   const set = (user: typeof ann) =>
     w.aina.aina.avatars.set({ user: user.id }, { hash: 'h'.repeat(64), webp: new Uint8Array(1), at: '' })
   set(bob)

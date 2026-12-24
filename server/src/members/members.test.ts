@@ -221,6 +221,18 @@ test('two people with one display name are each added as themselves', async () =
   w.close()
 })
 
+test('adding someone already in is refused and leaves their role alone', async () => {
+  const { w, ann, ming, project } = await sharedWorld()
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
+  expect(
+    await w.invoke(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'view' }),
+  ).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
+  expect(await w.ok(ming.session, 'projects.get', { projectId: project })).toMatchObject({
+    project: { role: 'develop' },
+  })
+  w.close()
+})
+
 test('nobody but a signed-in person can look people up', async () => {
   const { w, ann, ming, project } = await sharedWorld()
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
@@ -319,7 +331,7 @@ test('an agent reading the log over MCP learns nothing about members or other ag
   const { w, ann, ming, project } = await sharedWorld()
   await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
   const mings = w.agent(ming, '小明的私人助理')
-  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
+  await w.ok(ann.session, 'members.set_role', { projectId: project, userId: ming.id, role: 'develop' })
   await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
   await w.ok(w.agentSession(mings), 'projects.get', { projectId: project })
   await w.ok(ming.session, 'members.set_agent_access', { projectId: project, access: 'read' })
