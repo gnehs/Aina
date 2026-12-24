@@ -7,7 +7,7 @@ import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { useDetails } from '../main/Details'
 import { Alone } from './Alone'
-import { addressOf, frameAllow, frameMessage, frameSandbox } from './app/address'
+import { addressOf, frameAllow, frameMessage, frameSandbox, startOf } from './app/address'
 import { needOf } from './app/connections-need'
 import { useLeave } from './app/Leave'
 import { OpenLink, useChoosing } from './app/parts'
@@ -132,6 +132,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           // And when the owner agrees to a site or takes one back, since its headers then differ.
           key={`${src} ${preview?.buildId ?? app.live?.buildId} ${reachedBy(app, preview ?? app.versions.find((v) => v.live) ?? null)}`}
           src={src}
+          alone={preview ? src : startOf(src)}
           title={title}
           own={app.ownHosts ?? []}
         />
@@ -181,7 +182,9 @@ function Bar({ words, children }: { words: string; children?: ReactNode }) {
   )
 }
 
-function Frame({ src, title, own }: { src: string; title: string; own: readonly string[] }) {
+/** `alone`: where the same version opens by itself. */
+function Frame(p: { src: string; alone: string; title: string; own: readonly string[] }) {
+  const { src, title, own } = p
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
   /** Where in the app its page is. The frame itself says so, and goes there again when it is put in anew. */
@@ -200,6 +203,8 @@ function Frame({ src, title, own }: { src: string; title: string; own: readonly 
       const said = frameMessage(e.data, src, location.href)
       if (!said) return
       if (said.aina === 'open') return ask(said.url)
+      // Aina notices by itself, and asks them to log in where they are.
+      if (said.aina === 'login') return
       at.current = said.path
       if (said.aina === 'load') again()
     }
@@ -231,7 +236,7 @@ function Frame({ src, title, own }: { src: string; title: string; own: readonly 
         <div className="app-cover">
           <Alone title={t.frameFailed}>
             <Button onClick={again}>{t.retry}</Button>
-            <OpenLink href={src}>{t.openInTab}</OpenLink>
+            <OpenLink href={p.alone}>{t.openInTab}</OpenLink>
           </Alone>
         </div>
       ) : null}

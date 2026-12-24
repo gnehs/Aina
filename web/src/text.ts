@@ -1670,6 +1670,16 @@ export const text = {
     liveTitle: '上線版',
     live: '上線中',
     openInTab: '在新分頁開啟',
+    install: {
+      press: '加到主畫面…',
+      title: '把 APP 加到主畫面',
+      description: '有自己的圖示和名稱，打開就是最新的上線版。',
+      address: 'APP 的網址',
+      link: '不用登入的網址',
+      linkNote: '給有連結的人用。連結會留在對方的裝置上，更換或關閉連結後就打不開。',
+      afterAina:
+        '這台裝置已經裝了 Aina 的話，Chrome 和 Edge 不會讓你再裝 APP。先移除 Aina，裝好 APP，再把 Aina 裝回來。',
+    },
     newTab: '（在新分頁開啟）',
     /** Before an app takes the person to another website. */
     leave: linkText,

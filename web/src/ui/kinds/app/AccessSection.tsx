@@ -13,6 +13,7 @@ import { text } from '../../../text'
 import { iconOfKind } from '../../icons'
 import { Confirm, CopyField } from '../../share/parts'
 import { type AccessControl, type AccessLevel, accessLevels, type Exposed } from './access'
+import { startOf } from './address'
 import { VisitorSiteList } from './Sites'
 import { type AppStore, useAppState } from './store'
 
@@ -155,7 +156,7 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
               </div>
             </>
           ) : null}
-          {access.link ? <CopyField label={t.link} value={access.link} copyLabel={text.app.copy} /> : null}
+          {access.link ? <CopyField label={t.link} value={startOf(access.link)} copyLabel={text.app.copy} /> : null}
           {closesTo ? (
             <div className="app-actions">
               <Button small disabled={busy} onClick={() => setReplacing(true)}>
