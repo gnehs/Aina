@@ -127,8 +127,21 @@ APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公�
 - 還沒同意或沒貼金鑰時，\`fetch\` 會丟出 \`not_agreed\` 或 \`not_connected\`。畫面要說得出要去哪裡處理。
 - 你的分頁由主人接手或暫停時，後端的 \`fetch\` 一律丟出 \`held\`，GET 也一樣。GET 的請求照常讀得到 Aina 的資料。分頁關掉時，它還沒做完的請求就停了，\`waitUntil\` 也是。
 - 內網位址要管理員先開放給「平台代發」。同一台主機上的服務，用主機的區網 IP 和對外的埠。
-- 後端跟著預覽和上線一起換。預覽版不能寫入，往外只能 GET 和 HEAD。你自己的瀏覽器在上線版也只能往外 GET 和 HEAD。\`aina-dev\` 的畫面呼叫不到後端，推送後用預覽試。
+- 後端跟著預覽和上線一起換。預覽版不能寫入，往外只能 GET 和 HEAD。你自己的瀏覽器在上線版也只能往外 GET 和 HEAD。\`aina-dev\` 的畫面也叫得到後端：跑的是終端機裡現在的 \`server/\` 和 \`packages/\`，存檔後下一個請求就是新的，權限和預覽一樣。\`connect\`、\`read\` 和 \`write\` 看最近一次建置成功的版本，改了要先推送。
 - 後端在終端機服務裡執行。\`get_app\` 的 \`backendOff\` 有字時，這台 Aina 跑不了後端，有後端的版本也不能上線。
+
+會寫 Cloudflare Workers 的話，差在這裡：
+
+| Workers | 這裡 |
+|---|---|
+| \`export default { fetch, scheduled }\`、\`ctx.waitUntil\` | 一樣。\`waitUntil\` 最多 30 秒 |
+| KV、D1 | 沒有。用 \`env.database()\` 和 \`env.sql\` |
+| R2 | 沒有。用檔案庫，後端只能 \`env.listFiles\` |
+| \`env\` 裡的 Secrets | 沒有。用 \`connect\`，金鑰由 Aina 加上 |
+| 全域的 \`fetch\` | 沒有網路。用 \`env.<名稱>.fetch\` |
+| \`wrangler.toml\` 的 cron | 不寫在設定檔。排程和 webhook 在 Aina 的自動化設定 |
+| \`wrangler dev\`、\`wrangler tail\` | \`aina-dev\`，以及 MCP 的 \`call_app\` 和 \`get_app_logs\` |
+| WebSocket、Durable Objects | 沒有 |
 
 ### 排程和 webhook
 

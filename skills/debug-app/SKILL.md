@@ -1,6 +1,6 @@
 ---
 name: debug-app
-description: APP 建置失敗、打開是空白、讀不到或寫不進資料時怎麼查，怎麼自己試畫面，以及怎麼讓人邊看邊改。
+description: APP 建置失敗、打開是空白、後端出錯、讀不到或寫不進資料時怎麼查，怎麼自己試畫面，以及怎麼讓人邊看邊改。
 ---
 
 # APP 出問題時
@@ -51,6 +51,22 @@ description: APP 建置失敗、打開是空白、讀不到或寫不進資料時
 
 算錢、分帳、日期這類計算放在不 import SDK 的檔案，用 `bun test` 測，測試檔放在 `~/app` 外面。
 
+## 後端出問題時
+
+1. 用 `call_app` 打那個路徑，看狀態和回應。預覽和開發中出錯時，回應就寫了檔案和行號。不用開瀏覽器。
+2. 用 `get_app_logs` 看那一次印了什麼。要找別人遇到的錯誤，設 `failedOnly`：上線版別人的請求只給狀態和出錯的位置，照位置用自己的請求重現。
+3. 改完推送，用 `call_app` 再打一次。還沒推送的程式用 `version` 填 `dev`，先在終端機啟動 `aina-dev`（見下一節）。
+
+```json call_app
+{ "projectId": "prj_…", "nodeId": "nd_…", "path": "/api/albums", "version": "dev" }
+```
+
+```json get_app_logs
+{ "projectId": "prj_…", "nodeId": "nd_…", "limit": 5 }
+```
+
+`call_app` 打的是預覽，寫入一定失敗。回應是 `not_agreed` 或 `not_connected` 時，請擁有者在 APP 節點同意或貼金鑰。`console` 不要印出個人資料。
+
 ## 邊改邊看
 
 使用者想看著畫面跟你一起改時用：
@@ -61,7 +77,7 @@ description: APP 建置失敗、打開是空白、讀不到或寫不進資料時
 
 輸出說「開發伺服器在執行」後，把 `get_app` 的 `devUrl` 給他。還沒說就用 `check_command` 接著看。之後每次存檔他的畫面就會更新。
 
-- 只有「開發」以上的人打得開，你的瀏覽器也打不開。你自己要看就推送，再看 `preview`。
+- 只有「開發」以上的人打得開，你的瀏覽器也打不開。你自己要看畫面就推送，再看 `preview`；後端用 `call_app` 就能試。
 - 資料只能讀，範圍是最近一次建置成功的 `aina.json`。改了它要先推送。
 - 一個專案一次只能開發一個 APP，最多 60 分鐘，到了再啟動一次。看輸出和停止都用 `check_command`。
 - 它說「請在 APP 的資料夾裡執行」時，`~/app` 還沒有這個 APP。先用 `run_command` 跑 `git pull`。
