@@ -50,8 +50,9 @@ async function staying(b: Started, who: string, app = 'nod_app', first = '') {
      return 'let go'`,
     gate.env,
   )
-  const call = await eventually(() => gate.calls[0])
-  if (call.kind !== 'action') throw new Error('not what was asked')
+  // One that fails before says so here, and not past the test: that would go on to the next without its `finally`.
+  const call = await Promise.race([eventually(() => gate.calls[0]), done.then(() => undefined)])
+  if (call?.kind !== 'action') throw new Error('not what was asked')
   const here = call.input as { pid: number; uid: number; home: string }
   // Of root, with the program in it. Its files lie elsewhere.
   const folder = join(b.dir, 'run', `${here.uid}`)
@@ -373,8 +374,12 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
   })
 
   test('a loop, a hoard of memory and a swarm of processes hurt no one else and leave nothing', async () => {
-    // The swarm keeps all processors busy for a second, and is to be there when it is looked at.
     const tight = await startedBackend({ answerMs: 8_000, process: { memoryMb: 320, cpuSeconds: 6 } }, { aina: AINA })
+    let most = 0
+    const watch = setInterval(() => {
+      const each = Map.groupBy(left(), (p) => p.uid).values()
+      most = Math.max(most, ...[...each].map((of) => of.length))
+    }, 10)
     try {
       expect(await tight.runner.problem()).toBeNull()
       const loop = why(act(tight.runner, unit(actor, 'usr_one', 'nod_loop'), 'for (;;) {}'))
@@ -386,26 +391,17 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
            for (;;) all.push(new Uint8Array(16 * 1024 * 1024).fill(1))`,
         ),
       )
-      const swarm = staying(
-        tight,
-        'usr_one',
-        'nod_swarm',
-        `// Shells that double without end, and then as many programs that stay as can be started.
-         const start = (...a) => cp.spawn(...a, { stdio: 'ignore' }).on('error', () => {})
-         start('sh', ['-c', 'b() { b | b & }; b'])
-         await new Promise((r) => setTimeout(r, 500))
-         // More than once: the shells may still have taken all there is.
-         for (let i = 0; i < 300; i++) {
-           if (i % 100 === 0) await new Promise((r) => setTimeout(r, 150))
-           start('sleep', ['60'])
-         }
-         await new Promise((r) => setTimeout(r, 150))`,
+      const swarm = why(
+        act(
+          tight.runner,
+          unit(actor, 'usr_one', 'nod_swarm'),
+          `// Shells that double without end, until its CPU time is used up or the time for an answer is.
+           cp.spawn('sh', ['-c', 'b() { b | b & }; b'], { stdio: 'ignore' }).on('error', () => {})
+           await new Promise(() => {})`,
+        ),
       )
-      const swarmed = await swarm
-      // It did start many, and no more than the kernel let it.
-      const many = everyone().filter((p) => p.uid === swarmed.uid).length
-      expect(many).toBeGreaterThan(20)
-      expect(many).toBeLessThanOrEqual(64)
+      // It does start many.
+      await eventually(() => most > 20)
       // Meanwhile.
       const from = Date.now()
       expect(await act<number>(tight.runner, unit(actor, 'usr_two', 'nod_fine'), 'return 1')).toBe(1)
@@ -413,11 +409,13 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
       expect(Date.now() - from).toBeLessThan(5_000)
       expect(['crashed', 'timeout']).toContain(await loop)
       expect(['threw', 'crashed']).toContain(await hoard)
-      // Its CPU time may be used up by now.
-      await swarmed.letGo().catch(() => undefined)
+      expect(['crashed', 'timeout']).toContain(await swarm)
+      // No more than the kernel let it.
+      expect(most).toBeLessThanOrEqual(64)
       await tight.runner.end(() => true, 0)
       expect(left()).toEqual([])
     } finally {
+      clearInterval(watch)
       await tight.stop()
     }
   }, 60_000)
