@@ -807,6 +807,7 @@ const words = {
     },
   },
   sheet: {
+    unnamedTab: 'Sheet',
     firstTab: 'Sheet1',
     strandedContent:
       'Contents were written in these rows or columns afterwards. Taking them out would leave those contents with no place',

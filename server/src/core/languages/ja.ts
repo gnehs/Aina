@@ -796,6 +796,7 @@ const words = {
     },
   },
   sheet: {
+    unnamedTab: 'シート',
     firstTab: 'シート1',
     strandedContent: 'この行や列には、そのあとで内容が書き込まれています。取り除くと、その内容の置き場所がなくなります',
     notSheet: 'このノードはスプレッドシートではありません',
