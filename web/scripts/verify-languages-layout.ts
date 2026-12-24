@@ -147,11 +147,29 @@ function look(): { found: Finding[]; seenAny: boolean } {
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
     return r.width > 4 && r.height > 4 && !!top && (el.contains(top) || top.contains(el))
   })
+  // What shows of it: the rest may have scrolled away under the header or the button beside the strip it is in.
+  const shows = (el: Element) => {
+    const r = el.getBoundingClientRect()
+    const box = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+    for (let up = el.parentElement; up && getComputedStyle(up).position !== 'fixed'; up = up.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(up)
+      const edge = up.getBoundingClientRect()
+      if (overflowX !== 'visible') {
+        box.left = Math.max(box.left, edge.left)
+        box.right = Math.min(box.right, edge.right)
+      }
+      if (overflowY !== 'visible') {
+        box.top = Math.max(box.top, edge.top)
+        box.bottom = Math.min(box.bottom, edge.bottom)
+      }
+    }
+    return box
+  }
   for (const [i, a] of controls.entries()) {
-    const p = a.getBoundingClientRect()
+    const p = shows(a)
     for (const b of controls.slice(i + 1)) {
       if (a.contains(b) || b.contains(a)) continue
-      const q = b.getBoundingClientRect()
+      const q = shows(b)
       const wide = Math.min(p.right, q.right) - Math.max(p.left, q.left)
       const high = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top)
       if (wide > 3 && high > 3)
@@ -181,8 +199,8 @@ async function check(page: Page, l: Language, width: number, screen: string) {
 }
 
 /**
- * That the check finds what it is for, on this very page: a button with words too long for it, and a page that
- * is made too wide. Once it found nothing at all, since it looked at an empty layer.
+ * That the check finds what it is for, on this very page: a button with words too long for it, words off the
+ * screen, and a button on top of another. Once it found nothing at all, since it looked at an empty layer.
  */
 async function catches(page: Page) {
   await page.evaluate(() => {
@@ -193,12 +211,16 @@ async function catches(page: Page) {
       Object.assign((planted.lastElementChild as HTMLElement).style, { whiteSpace: 'nowrap', ...style })
     add('button', 'Much too long for a button this small', { width: '60px' })
     add('p', 'Runs off the right of the screen', { position: 'fixed', top: '90px', left: `${innerWidth - 40}px` })
+    const beside: Partial<CSSStyleDeclaration> = { position: 'fixed', top: '140px', width: '90px', zIndex: '9' }
+    add('button', 'Planted', { ...beside, left: '40px' })
+    add('button', 'On top', { ...beside, left: '100px' })
     document.querySelector('main')?.prepend(planted)
   })
   const kinds = new Set(
-    (await page.evaluate(look)).found.filter((f) => /too long|Runs off/.test(f.words)).map((f) => f.kind),
+    (await page.evaluate(look)).found.filter((f) => /too long|Runs off|Planted/.test(f.words)).map((f) => f.kind),
   )
-  assert(kinds.has('spills') && kinds.has('outside'), `what was planted is not found, only ${[...kinds].join()}`)
+  const missed = (['spills', 'outside', 'overlaps'] as const).filter((kind) => !kinds.has(kind))
+  assert(missed.length === 0, `planted and not found: ${missed.join()}`)
 }
 
 const layer = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
