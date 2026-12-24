@@ -76,11 +76,6 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
       first = preview
     },
     say: (next: Partial<Pick<State, 'firstLive' | 'toAccess' | 'toConnections'>>) => set(next),
-    /** What an action on a connection answered, which is newer than any read on its way. */
-    connected(connections: Connections) {
-      latest++
-      set({ connections })
-    },
     subscribe(listener: () => void) {
       listeners.add(listener)
       if (listeners.size === 1) {

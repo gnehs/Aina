@@ -1,66 +1,41 @@
-/** The 「連接」 of an APP's details: where it may call, with whose key, and the keys people paste. */
+/** A service an APP's server side calls: whose key it goes with, and the keys people paste. */
 import { Button } from '@aina/ui'
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { api } from '../../../api/client'
 import { failureOf, reportFailure } from '../../../state/feedback'
 import { text } from '../../../text'
-import { changedAt, hostOf, moveAsks, movedFrom } from './connections-need'
-import { type AppStore, type Connection, type Connections, useAppState, type Version } from './store'
+import { shownAddress } from '../../format'
+import { hostOf, movedFrom } from './connections-need'
+import type { AppStore, Connection, Connections } from './store'
 
 const t = text.app.connect
 
-type Act = (work: () => Promise<Connections>) => Promise<void>
+/** Runs an action on the app, then reads the app and its connections again. */
+export type Act = (work: () => Promise<unknown>) => Promise<void>
 
-export function ConnectionsSection({ store, owner }: { store: AppStore; owner: boolean }) {
-  const { connections, toConnections } = useAppState(store)
-  const [busy, setBusy] = useState(false)
-  const section = useRef<HTMLElement>(null)
-  const shown = Boolean(connections?.connections.length || connections?.kept.length)
-  useEffect(() => {
-    if (!toConnections || !shown) return
-    section.current?.focus()
-    store.say({ toConnections: false })
-  }, [toConnections, shown, store])
-  if (!connections || !shown) return null
-
-  const act: Act = async (work) => {
-    setBusy(true)
-    try {
-      store.connected(await work())
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <section ref={section} tabIndex={-1} aria-labelledby="app-connect">
-      <h3 id="app-connect" className="block-title">
-        {t.title}
-      </h3>
-      {connections.connections.length ? (
-        <ul className="app-connections">
-          {connections.connections.map((c) => (
-            <Row key={c.name} store={store} connection={c} owner={owner} busy={busy} act={act} />
-          ))}
-        </ul>
-      ) : null}
-      {connections.kept.length ? <Kept store={store} kept={connections.kept} busy={busy} act={act} /> : null}
-    </section>
-  )
-}
-
-/** An address, with its host as what is read first. */
-function Address({ url }: { url: string }) {
+/** An address, with its host as what is read first. `https://` goes without saying (format.ts). */
+export function Address({ url }: { url: string }) {
   const host = hostOf(url)
   return (
     <code className="app-connection-address">
-      {url.slice(0, -host.length)}
+      {shownAddress(url).slice(0, -host.length)}
       <strong>{host}</strong>
     </code>
   )
 }
 
-/** Keys and consent left from connections the app no longer declares: they can only be taken back. */
-function Kept({ store, kept, busy, act }: Omit<RowProps, 'connection' | 'owner'> & { kept: Connections['kept'] }) {
+/** Keys left from connections the app no longer declares: they can only be taken back. */
+export function Kept({
+  store,
+  kept,
+  busy,
+  act,
+}: {
+  store: AppStore
+  kept: Connections['kept']
+  busy: boolean
+  act: Act
+}) {
   const id = useId()
   return (
     <div className="app-kept">
@@ -69,28 +44,28 @@ function Kept({ store, kept, busy, act }: Omit<RowProps, 'connection' | 'owner'>
       <ul className="app-connections">
         {kept.map((k) => {
           const target = { projectId: store.projectId, nodeId: store.nodeId, name: k.name }
-          const press = k.kept === 'consent' ? t.withdraw : t.remove
-          const work = () =>
-            k.kept === 'consent'
-              ? api.call('apps.withdraw_connection', target)
-              : api.call('apps.remove_connection_key', { ...target, whose: k.kept })
+          const about = `${id}-${k.kept}-${k.name}`
           return (
             <li key={`${k.kept} ${k.name}`} className="app-connection" data-kept={`${k.kept} ${k.name}`}>
               <p>
                 <Address url={k.url} />
               </p>
               <p className="app-version-meta">{t.name(k.name)}</p>
-              {k.liveUses ? <p id={`${id}-${k.kept}-${k.name}`}>{t.kept.liveUses}</p> : null}
+              {k.liveUses ? <p id={about}>{t.kept.liveUses}</p> : null}
               <div className="app-actions">
                 <p>{t.kept.what[k.kept]}</p>
                 <Button
                   small
                   disabled={busy}
-                  aria-describedby={k.liveUses ? `${id}-${k.kept}-${k.name}` : undefined}
-                  aria-label={`${press}：${t.kept.what[k.kept]} ${t.called(hostOf(k.url), k.name)}`}
-                  onClick={() => void act(work).catch(reportFailure)}
+                  aria-describedby={k.liveUses ? about : undefined}
+                  aria-label={`${t.remove}：${t.kept.what[k.kept]} ${t.called(hostOf(k.url), k.name)}`}
+                  onClick={() =>
+                    void act(() => api.call('apps.remove_connection_key', { ...target, whose: k.kept })).catch(
+                      reportFailure,
+                    )
+                  }
                 >
-                  {press}
+                  {t.remove}
                 </Button>
               </div>
             </li>
@@ -101,215 +76,94 @@ function Kept({ store, kept, busy, act }: Omit<RowProps, 'connection' | 'owner'>
   )
 }
 
-type MovedProps = { id: string; was: string; now: string; asks: ReturnType<typeof moveAsks> }
+type Props = { store: AppStore; connection: Connection; owner: boolean; busy: boolean; act: Act }
 
-/** Said right where someone agrees or pastes: only they can tell whether the new address is theirs. */
-function Moved({ id, was, now, asks }: MovedProps) {
+/** One connection, under the address it goes to. */
+export function Service({ store, connection: c, owner, busy, act }: Props) {
+  const host = hostOf(c.url)
   return (
-    <div className="callout warning app-moved" id={id}>
-      <dl>
-        <dt>{t.moved.was}</dt>
-        <dd>
-          <Address url={was} />
-        </dd>
-        <dt>{t.moved.now}</dt>
-        <dd>
-          <Address url={now} />
-        </dd>
-      </dl>
-      {asks ? <p>{t.moved[asks](hostOf(now))}</p> : null}
+    <div className="app-connection" data-connection={c.name}>
+      <p className="app-connection-title">
+        {t.name(c.name)}
+        <span className="badge">{c.write ? t.writes : t.reads}</span>
+      </p>
+      <p className="app-version-meta">{t.keys[c.key?.of ?? 'none']}</p>
+      {c.key ? <p className="app-version-meta">{t.header(c.key.header, c.key.prefix)}</p> : null}
+      {c.blocked ? <p className="app-version-meta">{t.blocked}</p> : null}
+      {c.live ? (
+        <p className="app-version-meta">{t.live(shownAddress(c.live.url), c.live.write, c.live.reach === 'open')}</p>
+      ) : null}
+      {c.key ? <Key store={store} connection={c} owner={owner} busy={busy} act={act} host={host} /> : null}
     </div>
   )
 }
 
-/** Where it leads, what may be done there and with whose key: all that agreeing is about. */
-function Facts({
-  connection: c,
-  children,
-}: {
-  connection: Pick<Connection, 'name' | 'url' | 'write' | 'key'>
-  children?: ReactNode
-}) {
-  return (
-    <>
-      <p className="app-connection-title">
-        <Address url={c.url} />
-        <span className="badge">{c.write ? t.writes : t.reads}</span>
-        {children}
-      </p>
-      <p className="app-version-meta">{t.name(c.name)}</p>
-      <p className="app-version-meta">{t.keys[c.key?.of ?? 'none']}</p>
-      {c.key ? <p className="app-version-meta">{t.header(c.key.header, c.key.prefix)}</p> : null}
-    </>
-  )
-}
-
-/** The address is the same, and something else about it is not. */
-function Before({ id, was }: { id: string; was: NonNullable<ReturnType<typeof changedAt>> }) {
-  const header = was.key ? t.header(was.key.header, was.key.prefix) : ''
-  return <p id={id}>{t.agreedBefore(was.write, t.keys[was.key?.of ?? 'none'], header)}</p>
-}
-
-/** What a version connects to, as its owner is asked before it goes live. */
-export function AskedConnections({ connections }: { connections: Version['connects'] }) {
-  const id = useId()
-  return (
-    <ul className="app-connections app-connections-asked">
-      {connections.map((c) => {
-        const { agreedBefore: before } = c
-        const changed = changedAt(c)
-        const at = `${id}-${c.name}`
-        return (
-          <li key={c.name} className="app-connection" data-connection={c.name}>
-            <Facts connection={c}>{c.agreed ? null : <span className="app-uses-added">{t.notAgreed}</span>}</Facts>
-            <p>{t.consent[c.key?.of ?? 'none'](hostOf(c.url), c.write)}</p>
-            {before && before.url !== c.url ? <Moved id={at} was={before.url} now={c.url} asks="agree" /> : null}
-            {changed ? <Before id={at} was={changed} /> : null}
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
-type RowProps = { store: AppStore; connection: Connection; owner: boolean; busy: boolean; act: Act }
-
-function Row({ store, connection: c, owner, busy, act }: RowProps) {
-  const target = { projectId: store.projectId, nodeId: store.nodeId, name: c.name }
-  const kind = c.key?.of ?? 'none'
-  const host = hostOf(c.url)
-  const called = t.called(host, c.name)
-  const id = useId()
-  const was = movedFrom(c)
-  const { agreedBefore: before } = c
-  const changed = changedAt(c)
-  const press = (work: () => Promise<Connections>) => void act(work).catch(reportFailure)
-  const pastes = c.key?.of === 'each' || (c.key?.of === 'project' && owner)
-  const state = c.key?.of === 'each' ? c.yourKey : c.sharedKey
-  const whose = c.key?.of === 'project' ? 'shared' : 'mine'
-  // A key can always be taken back, agreed to or not.
-  const remove =
-    pastes && state && state !== 'none' ? (
-      <Button
-        small
-        variant="ghost"
-        disabled={busy}
-        aria-label={`${t.remove}：${called}`}
-        onClick={() => press(() => api.call('apps.remove_connection_key', { ...target, whose }))}
-      >
-        {t.remove}
-      </Button>
-    ) : null
-  return (
-    <li className="app-connection" data-connection={c.name}>
-      <Facts connection={c} />
-      {c.closed ? <p className="app-version-meta">{t.closed}</p> : null}
-      {c.live ? <p className="app-version-meta">{t.live(c.live.url, c.live.write, c.live.agreed)}</p> : null}
-      {/* Said to whoever is about to agree: the owner, and then whoever pastes a key. */}
-      {(owner && !c.agreed) || (c.agreed && pastes && state !== 'set') ? <p>{t.consent[kind](host, c.write)}</p> : null}
-      {!c.agreed ? (
-        <>
-          {owner ? null : <p>{t.waitingOwner}</p>}
-          {was ? (
-            <Moved id={id} was={was} now={c.url} asks={moveAsks(c, owner)} />
-          ) : owner && changed ? (
-            <Before id={id} was={changed} />
-          ) : null}
-          {owner || remove ? (
-            <div className="app-actions">
-              {owner ? (
-                <Button
-                  small
-                  variant="primary"
-                  disabled={busy}
-                  aria-describedby={was || before ? id : undefined}
-                  aria-label={`${t.agree}：${called}`}
-                  onClick={() => press(() => api.call('apps.agree_connection', { ...target, detail: c.detail }))}
-                >
-                  {t.agree}
-                </Button>
-              ) : null}
-              {owner && before ? (
-                <Button
-                  small
-                  variant="ghost"
-                  disabled={busy}
-                  aria-label={`${t.withdrawBefore}：${called}`}
-                  onClick={() => press(() => api.call('apps.withdraw_connection', target))}
-                >
-                  {t.withdrawBefore}
-                </Button>
-              ) : null}
-              {remove}
-            </div>
-          ) : null}
-        </>
-      ) : (
-        <>
-          {c.key ? (
-            <Key store={store} connection={c} pastes={pastes} busy={busy} act={act}>
-              {remove}
-            </Key>
-          ) : null}
-          <div className="app-actions">
-            <p className="app-version-meta">{t.agreed}</p>
-            {owner ? (
-              <Button
-                small
-                variant="ghost"
-                disabled={busy}
-                aria-label={`${t.withdraw}：${called}`}
-                onClick={() => press(() => api.call('apps.withdraw_connection', target))}
-              >
-                {t.withdraw}
-              </Button>
-            ) : null}
-          </div>
-        </>
-      )}
-    </li>
-  )
-}
-
 /** Whether there is a key, and the field to paste one into. What was pasted is never shown again. */
-function Key({
-  store,
-  connection: c,
-  pastes,
-  busy,
-  act,
-  children,
-}: Omit<RowProps, 'owner'> & { pastes: boolean; children: ReactNode }) {
+function Key({ store, connection: c, owner, busy, act, host }: Props & { host: string }) {
   const id = useId()
   const [replacing, setReplacing] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const shared = c.key?.of === 'project'
   const state = shared ? c.sharedKey : c.yourKey
-  const host = hostOf(c.url)
-  const was = movedFrom(c)
-  if (!pastes) return <p>{state === 'set' || state === 'read_only' ? t.set.shared : t.none.shared}</p>
+  const set = state === 'set' || state === 'read_only'
+  if (shared && !owner) return <p>{set ? t.set.shared : t.none.shared}</p>
 
-  if (state === 'set' && !replacing) {
+  const whose = shared ? 'shared' : 'mine'
+  const target = { projectId: store.projectId, nodeId: store.nodeId, name: c.name }
+  // A key can always be taken back, wherever it may go now.
+  const remove =
+    state && state !== 'none' ? (
+      <Button
+        small
+        variant="ghost"
+        disabled={busy}
+        aria-label={`${t.remove}：${t.called(host, c.name)}`}
+        onClick={() =>
+          void act(() => api.call('apps.remove_connection_key', { ...target, whose })).catch(reportFailure)
+        }
+      >
+        {t.remove}
+      </Button>
+    ) : null
+
+  const said: ReactNode = set ? (
+    <p>
+      {shared ? t.set.shared : t.set.yours}
+      {c.write ? t.may[state === 'read_only' ? 'read' : 'write'] : null}
+    </p>
+  ) : null
+  // Only the owner opens an address, and pasting does.
+  const waits = !owner && c.reach !== 'open'
+  if ((set && !replacing) || waits) {
     return (
       <>
-        <p>{shared ? t.set.shared : t.set.yours}</p>
+        {said}
+        {waits ? <p>{c.reach === 'closed' ? t.ownerClosed : t.notYet}</p> : null}
         <div className="app-actions">
-          <Button small aria-label={`${t.replace}：${t.called(host, c.name)}`} onClick={() => setReplacing(true)}>
-            {t.replace}
-          </Button>
-          {children}
+          {set && !waits ? (
+            <Button small aria-label={`${t.replace}：${t.called(host, c.name)}`} onClick={() => setReplacing(true)}>
+              {t.replace}
+            </Button>
+          ) : null}
+          {remove}
         </div>
       </>
     )
   }
+
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const form = e.currentTarget
-    const value = String(new FormData(form).get('value') ?? '')
-    const target = { projectId: store.projectId, nodeId: store.nodeId, name: c.name, detail: c.detail }
+    const data = new FormData(form)
+    const input = {
+      ...target,
+      detail: c.detail,
+      value: String(data.get('value') ?? ''),
+      write: data.get('may') === 'write',
+    }
     setProblem(null)
     try {
-      await act(() => api.call('apps.set_connection_key', { ...target, value }))
+      await act(() => api.call('apps.set_connection_key', input))
       form.reset()
       setReplacing(false)
     } catch (error) {
@@ -318,14 +172,34 @@ function Key({
       setProblem(failure.issues?.[0]?.message ?? failure.message)
     }
   }
+  const was = movedFrom(c)
   return (
     <form onSubmit={(e) => void submit(e)} autoComplete="off">
-      {was ? (
-        <Moved id={`${id}-moved`} was={was} now={c.url} asks="paste" />
-      ) : state === 'stale' ? (
-        <p>{t.stale}</p>
+      {state === 'stale' && c.keyWasFor !== null ? (
+        <div id={`${id}-stale`}>
+          {was ? (
+            <div className="callout warning app-moved">
+              <p>{t.changed}</p>
+              <dl>
+                <dt>{t.moved.was}</dt>
+                <dd>
+                  <Address url={was} />
+                </dd>
+                <dt>{t.moved.now}</dt>
+                <dd>
+                  <Address url={c.url} />
+                </dd>
+              </dl>
+              <p>{t.moved.paste(host)}</p>
+            </div>
+          ) : (
+            <p>{t.stale(shownAddress(c.keyWasFor))}</p>
+          )}
+        </div>
       ) : null}
-      {state === 'read_only' ? <p>{t.readOnly}</p> : null}
+      {/* What pasting does, said right where it is done. */}
+      <p>{t.consent[shared ? 'project' : 'each'](host)}</p>
+      {owner && c.reach !== 'open' ? <p>{t.opensByPasting[c.reach]}</p> : null}
       <div className="aina-field">
         <label className="aina-label" htmlFor={id}>
           {shared ? t.sharedKey(host) : t.yourKey(host)}
@@ -341,7 +215,9 @@ function Key({
           // A password manager would take it for the reader's login to Aina.
           autoComplete="new-password"
           aria-invalid={problem !== null || undefined}
-          aria-describedby={[problem && `${id}-problem`, was && `${id}-moved`, `${id}-hint`].filter(Boolean).join(' ')}
+          aria-describedby={[problem && `${id}-problem`, state === 'stale' && `${id}-stale`, `${id}-hint`]
+            .filter(Boolean)
+            .join(' ')}
         />
         {problem ? (
           <small className="aina-error" id={`${id}-problem`} role="alert">
@@ -349,10 +225,26 @@ function Key({
           </small>
         ) : null}
         <small className="aina-hint" id={`${id}-hint`}>
-          {t.narrow(host, c.write)}
+          {t.narrow(host)}
           {t.onlyHere}
         </small>
       </div>
+      {c.write ? (
+        <fieldset className="app-key-may" aria-describedby={`${id}-may`}>
+          <legend className="aina-label">{t.mayTitle}</legend>
+          <label>
+            <input type="radio" name="may" value="read" defaultChecked />
+            {t.mayRead}
+          </label>
+          <label>
+            <input type="radio" name="may" value="write" />
+            {t.mayWrite}
+          </label>
+          <small className="aina-hint" id={`${id}-may`}>
+            {t.mayWarning}
+          </small>
+        </fieldset>
+      ) : null}
       <div className="app-actions">
         <Button small type="submit" variant="primary" disabled={busy}>
           {t.save}
@@ -362,7 +254,7 @@ function Key({
             {t.cancel}
           </Button>
         ) : null}
-        {children}
+        {remove}
       </div>
     </form>
   )

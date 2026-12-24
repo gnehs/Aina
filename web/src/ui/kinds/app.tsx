@@ -10,6 +10,7 @@ import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox, startOf } from './app/address'
 import { needOf } from './app/connections-need'
 import { useLeave } from './app/Leave'
+import { Published } from './app/Published'
 import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
 import { reachedBy } from './app/reach'
@@ -69,8 +70,7 @@ function Stage({ store, project, developer, owner }: Opened) {
     details.setOpen(true)
   }
 
-  // Previewing it, they may want it to connect before it is live.
-  const need = needOf(connections, owner, asked !== undefined && !preview)
+  const need = needOf(connections, owner)
   const toConnections = () => {
     store.say({ toConnections: true })
     details.setOpen(true)
@@ -92,6 +92,15 @@ function Stage({ store, project, developer, owner }: Opened) {
             {need.press}
           </Button>
         </Bar>
+      ) : null}
+      {app.notice ? (
+        <Published
+          notice={app.notice}
+          store={store}
+          busy={choosing.busy}
+          onBack={choosing.goBack}
+          onTakeDown={choosing.takeDown}
+        />
       ) : null}
       {asked?.requested ? (
         <Request
@@ -129,7 +138,7 @@ function Stage({ store, project, developer, owner }: Opened) {
       {src ? (
         // A new version and another preview are each a new frame, so nothing of the one before stays.
         <Frame
-          // And when the owner agrees to a site or takes one back, since its headers then differ.
+          // And when the owner opens a site or closes one, since its headers then differ.
           key={`${src} ${preview?.buildId ?? app.live?.buildId} ${reachedBy(app, preview ?? app.versions.find((v) => v.live) ?? null)}`}
           src={src}
           alone={preview ? src : startOf(src)}
@@ -137,7 +146,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           own={app.ownHosts ?? []}
         />
       ) : standing === 'template' ? (
-        <Template project={project.name} title={title} />
+        <Template project={project.name} title={title} auto={app.autoPublish} />
       ) : (
         <Nothing
           standing={standing ?? 'empty'}
@@ -284,7 +293,7 @@ function Nothing(p: {
 }
 
 /** Nobody has written it yet: the words to hand to an agent, which name the app. */
-function Template({ project, title }: { project: string; title: string }) {
+function Template({ project, title, auto }: { project: string; title: string; auto: boolean }) {
   const words = t.prompt(project, title)
   const [said, setSaid] = useState('')
   return (
@@ -298,7 +307,7 @@ function Template({ project, title }: { project: string; title: string }) {
         {t.promptCopy}
       </Button>
       <p className="app-prompt-said" role="status">
-        {said || t.promptBody}
+        {said || t.promptBody(auto)}
       </p>
     </Alone>
   )

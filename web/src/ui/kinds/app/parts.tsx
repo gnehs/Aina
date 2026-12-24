@@ -10,15 +10,14 @@ import {
 } from '@ui-sdk/react/alert-dialog'
 import { useState } from 'react'
 import { api } from '../../../api/client'
-import { failureOf, notify, reportFailure } from '../../../state/feedback'
+import { failureOf, notify, reportFailure, takeBack } from '../../../state/feedback'
 import { linkAnswered } from '../../../state/router'
 import { text } from '../../../text'
+import { shownAddress } from '../../format'
 import { iconOfKind } from '../../icons'
+import { appNoticeId } from '../../share/AppNotices'
 import { Confirm } from '../../share/parts'
-import { AskedConnections } from './Connections'
 import { Packages } from './Packages'
-import { notAgreed } from './reach'
-import { SiteList } from './Sites'
 import type { AppStore, Version } from './store'
 
 const t = text.app
@@ -80,6 +79,34 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
   )
 }
 
+/** The addresses that putting this version live opens to the app, with what its server does at each. */
+function Opens({ version }: { version: Version }) {
+  if (!version.opens.length) return null
+  return (
+    <>
+      <p className="aina-label">{t.opens}</p>
+      <ul className="app-uses">
+        {version.opens.map((address) => (
+          <li key={address}>
+            <AinaIcon name="global" />
+            <span className="app-uses-name">
+              <span>{shownAddress(address)}</span>
+              {version.connects
+                .filter((c) => c.url === address)
+                .map((c) => (
+                  <small key={c.name} className="muted">
+                    {t.connect.asked(c.name, c.write)}
+                  </small>
+                ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="app-version-meta">{t.sites.warning}</p>
+    </>
+  )
+}
+
 /** Putting a version live and taking the app down, with the questions asked before each. */
 export function useChoosing(store: AppStore) {
   const [chosen, setAsking] = useState<Version | null>(null)
@@ -88,19 +115,11 @@ export function useChoosing(store: AppStore) {
   const { app: shown } = store.get()
   const running = shown?.versions.find((v) => v.live)
   const access = shown?.access
-  // As it stands now: something may have been agreed to or taken back since the dialog opened.
+  // As it stands now: what it would open may have changed since the dialog opened.
   const asking = chosen && (shown?.versions.find((v) => v.buildId === chosen.buildId) ?? chosen)
-  /** What of it the owner has not agreed to: outside sites for its pages, services for its server side. */
-  const missingOf = (v: Version) => ({
-    sites: shown ? notAgreed(shown, v) : [],
-    connections: v.connects.filter((c) => !c.agreed),
-  })
-  const asksMore = ({ sites, connections }: ReturnType<typeof missingOf>) => sites.length + connections.length > 0
-  const missing = asking ? missingOf(asking) : { sites: [], connections: [] }
-  const more = asksMore(missing)
 
   /** Someone else may have written since this was read. The choice is still theirs to make: ask for the clock again. */
-  const choose = async (version: Version | null, agree?: ReturnType<typeof missingOf>) => {
+  const choose = async (version: Pick<Version, 'buildId' | 'number'> | null) => {
     const { app } = store.get()
     if (!app) return
     const { projectId, nodeId } = store
@@ -109,13 +128,6 @@ export function useChoosing(store: AppStore) {
     const isFirst = version !== null && !app.versions.some((v) => v.published)
     const send = (basis: number) => api.commit('apps.publish', { projectId, nodeId, basis, buildId })
     try {
-      // Agreed first, so the version is never live for a moment without what its owner just said yes to.
-      if (version && agree?.sites.length) {
-        await api.call('apps.agree_sites', { projectId, nodeId, buildId: version.buildId, sites: agree.sites })
-      }
-      for (const { name, detail } of agree?.connections ?? []) {
-        await api.call('apps.agree_connection', { projectId, nodeId, name, detail })
-      }
       await send(app.basis).catch(async (e) => {
         if (failureOf(e).code !== 'conflict') throw e
         const now = await api.call('apps.get', { projectId, nodeId })
@@ -123,6 +135,8 @@ export function useChoosing(store: AppStore) {
         if (now.live?.buildId !== app.live?.buildId) throw e
         return send(now.basis)
       })
+      // Whoever chooses what is live has seen what was put there.
+      takeBack(appNoticeId(nodeId))
       store.show(null)
       linkAnswered()
       // Who can open it now is said above the app, with the way to let others in.
@@ -156,10 +170,12 @@ export function useChoosing(store: AppStore) {
     busy,
     ignore,
     /**
-     * A version that was live once was agreed to then, so going back is one press, unless it asks to reach
-     * something that is not agreed to now.
+     * Going back to a version that was live is one press, unless going live would open an address to it that
+     * is not open now.
      */
-    publish: (v: Version) => (v.published && !asksMore(missingOf(v)) ? void choose(v) : setAsking(v)),
+    publish: (v: Version) => (v.published && !v.opens.length ? void choose(v) : setAsking(v)),
+    /** One press back to what was live before what an agent put there: the notice said all there is to say. */
+    goBack: (v: Pick<Version, 'buildId' | 'number'>) => void choose(v),
     takeDown: () => setTakingDown(true),
     dialogs: (
       <>
@@ -175,27 +191,11 @@ export function useChoosing(store: AppStore) {
                 </AlertDialogDescription>
                 <Uses version={asking} than={running} />
                 <Packages now={asking.packages} live={running?.packages} />
-                {asking.sites.length ? (
-                  <>
-                    <p className="aina-label">{t.sites.asks}</p>
-                    <SiteList sites={asking.sites} fresh={missing.sites} />
-                  </>
-                ) : null}
-                {asking.connects.length ? (
-                  <>
-                    <p className="aina-label">{t.connect.asks}</p>
-                    <AskedConnections connections={asking.connects} />
-                  </>
-                ) : null}
+                <Opens version={asking} />
                 <div className="aina-inline" data-end="">
                   <AlertDialogClose className="aina-button">{t.cancel}</AlertDialogClose>
-                  {more ? (
-                    <Button disabled={busy} onClick={() => void choose(asking)}>
-                      {t.publishWithout}
-                    </Button>
-                  ) : null}
-                  <Button variant="primary" disabled={busy} onClick={() => void choose(asking, missing)}>
-                    {more ? t.agreeAndPublish : t.publish}
+                  <Button variant="primary" disabled={busy} onClick={() => void choose(asking)}>
+                    {t.publish}
                   </Button>
                 </div>
               </>

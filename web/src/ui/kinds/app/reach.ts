@@ -1,28 +1,26 @@
-/** Which outside sites a version asks for, and which of those its owner agreed to (docs/decisions/46). */
+/** Where an app may go, as the screen says it (docs/decisions/54). */
 import type { App, Version } from './store'
 
-export const notAgreed = (app: App, version: Pick<Version, 'sites'>) =>
-  version.sites.filter((site) => !app.sites.agreed.includes(site))
+const ofSite = (site: string) => `https://${site}`
 
 /** Where a version's pages may go now. */
-export const reachedBy = (app: App, version: Pick<Version, 'sites'> | null) =>
-  version?.sites.filter((site) => app.sites.agreed.includes(site)) ?? []
+export const reachedBy = (app: Pick<App, 'reach'>, version: Pick<Version, 'sites'> | null) =>
+  version?.sites.filter((site) => app.reach.open.includes(ofSite(site))) ?? []
 
-export type SiteRow = {
-  readonly site: string
-  readonly agreed: boolean
-  /** A version that names it, which agreeing is about. null: none of those looked at does. */
-  readonly version: Version | null
-}
+/** `new`: going live opens it. `off`: nobody opened it, and going live does not. */
+export type Reach = 'open' | 'closed' | 'new' | 'off'
+export type ReachRow = { readonly address: string; readonly reach: Reach }
 
-/** Every site the versions on show ask for, then those agreed to that none of them names any more. */
-export function siteRows(app: App, versions: readonly (Version | null | undefined)[]): SiteRow[] {
-  const asked = new Map<string, Version>()
-  for (const v of versions) for (const site of v?.sites ?? []) if (!asked.has(site)) asked.set(site, v as Version)
-  const rest = app.sites.agreed.filter((site) => !asked.has(site))
-  return [...asked.keys(), ...rest].map((site) => ({
-    site,
-    agreed: app.sites.agreed.includes(site),
-    version: asked.get(site) ?? null,
+type Named = Pick<Version, 'sites' | 'connects' | 'opens'>
+
+/** Every address the versions looked at name, then those the owner closed that none of them names. */
+export function reachRows(app: Pick<App, 'reach'>, versions: readonly (Named | null | undefined)[]): ReachRow[] {
+  const looked = versions.filter((v): v is Named => Boolean(v))
+  const named = looked.flatMap((v) => [...v.sites.map(ofSite), ...v.connects.map((c) => c.url)])
+  const opening = new Set(looked.flatMap((v) => v.opens))
+  const { open, closed } = app.reach
+  return [...new Set([...named, ...closed])].map((address) => ({
+    address,
+    reach: open.includes(address) ? 'open' : closed.includes(address) ? 'closed' : opening.has(address) ? 'new' : 'off',
   }))
 }

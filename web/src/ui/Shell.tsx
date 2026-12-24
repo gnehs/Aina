@@ -23,6 +23,7 @@ import { type Chunk, chunk, preload } from './OnDemand'
 import { OnOpen } from './OnOpen'
 import { hasLeft, setPanel, toggleSidebar, usePanel, useSidebarAway } from './overlays'
 import { AddedNotices } from './share/AddedNotices'
+import { AppNotices } from './share/AppNotices'
 import { ProjectDialogs } from './share/ShareButton'
 import { RowMenu } from './sidebar/RowMenu'
 import { Sidebar } from './sidebar/Sidebar'
@@ -144,6 +145,7 @@ export default function Shell() {
       <RowMenu />
       <ProjectDialogs />
       <AddedNotices />
+      <AppNotices />
       <IconPicker />
       <OnOpen of={uploadTray} open={uploading} props={{}} />
       <OnOpen

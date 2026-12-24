@@ -346,8 +346,8 @@ export const whatOf = ({ action }: Trigger) =>
   action.kind === 'app' ? t.runsApp(action.title) : t.calls(action.method, URL.parse(action.url)?.host ?? action.url)
 
 const pausedCodes: readonly string[] = ['paused', 'project_paused']
-/** Someone was asked and has not said yet: nothing is wrong. */
-const askedCodes: readonly string[] = ['needs_site', 'app_needs_consent']
+/** Someone has yet to say yes, or said no: nothing is broken. */
+const askedCodes: readonly string[] = ['needs_site', 'app_shut_off']
 
 /** What keeps it from running, or what went wrong the last time. That it is switched off, its switch says. */
 export function Trouble({ trigger }: { trigger: Trigger }) {
