@@ -125,6 +125,12 @@ test('a push from a command is one from outside: same record, same build, and st
   )
 }, 30_000)
 
+test('a command leaves no sign-in in the keychain of whoever runs Aina', async () => {
+  const { git } = await inside()
+  // An empty helper last: git asks and tells none of those named before it.
+  expect((await git('config', '--get-all', 'credential.helper')).out).toMatch(/^(.+\n)*\n$/)
+}, 30_000)
+
 test('what someone pushed meanwhile is refused, pulled and kept', async () => {
   const { git, command, commit, gitOf, as, bob, clone } = await inside()
   const shell = gitOf((valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }).id)

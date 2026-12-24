@@ -142,7 +142,9 @@ async function sourceOf(t: Trial, title: string, nodeId: string): Promise<AppFil
   await mcp.close()
   const clone = join(dir, 'clone')
   rmSync(clone, { recursive: true, force: true })
-  const got = spawnSync('git', ['clone', '-q', repo.replace('://', `://agent:${connection(t).token}@`), clone])
+  // Without the helper, or this computer's keychain would keep the sign-in of a server that is gone in an hour.
+  const from = repo.replace('://', `://agent:${connection(t).token}@`)
+  const got = spawnSync('git', ['-c', 'credential.helper=', 'clone', '-q', from, clone])
   assert(got.status === 0, `${title}: ${got.stderr}`)
   const at = join(clone, folder)
   const files = readdirSync(at, { recursive: true, encoding: 'utf8' })

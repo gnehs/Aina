@@ -29,7 +29,7 @@ const [A, B, C] = [idOf(1), idOf(2), idOf(3)]
 type Ask = Events['git']
 
 const git = (cwd: string, ...args: string[]) => {
-  const env = { PATH: process.env.PATH ?? '', HOME: '/nonexistent', GIT_CONFIG_GLOBAL: '/dev/null' }
+  const env = { PATH: process.env.PATH ?? '', HOME: '/nonexistent', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
   const r = Bun.spawnSync(['git', '-c', 'user.name=外面', '-c', 'user.email=out@localhost', ...args], { cwd, env })
   if (!r.success) throw new Error(`git ${args[0]}: ${r.stderr}`)
   return r.stdout.toString().trim()
