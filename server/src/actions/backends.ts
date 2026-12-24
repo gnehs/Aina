@@ -206,7 +206,7 @@ export function createBackends(deps: {
     const input = fields && {
       ...fields,
       projectId: app.projectId,
-      ...(writes && session.actor.kind !== 'human' && { reason: reasons[session.actor.kind](app.title) }),
+      ...(writes && session.actor.kind !== 'human' && { reason: reasons[session.actor.kind] }),
     }
     const outcome = await deps.invoke()(def, session, input)
     if (!outcome.ok) {
@@ -325,8 +325,7 @@ export function createBackends(deps: {
       if (!(e instanceof RunFailure)) throw e
       // Numbers alone, each looked up in the program's own map: nothing else of what it said comes along.
       const at = e.detail.match(/\bserver\.js:\d{1,9}:\d{1,9}\b/g) ?? []
-      // The runner is `busy` only for what it has not begun.
-      const began = e.code !== 'busy'
+      const began = e.code !== 'busy' && e.code !== 'unavailable'
       return no(e.code, began, program.places(e.detail), [...new Set(at)].slice(0, 5).map(program.places))
     }
     return { ok: true as const, unit, env, cut, over, failure }

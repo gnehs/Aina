@@ -1,7 +1,7 @@
 import type { AgentAccess, GrantRole } from './access'
 import type { ActorSnapshot, Via } from './actor'
 import type { AccessLevel } from './apps'
-import type { ChangeId } from './ids'
+import type { ChangeId, NodeId } from './ids'
 import type { ProjectLifecycle } from './lifecycle'
 import type { Row } from './table'
 
@@ -166,6 +166,8 @@ export type ChangeDetail =
   | {
       readonly change: 'trigger'
       readonly name: string
+      /** The app it runs. An agent that cannot see the app is not told of the trigger either. */
+      readonly app?: NodeId
       readonly did: 'created' | 'changed' | 'deleted' | 'paused' | 'resumed' | 'address'
     }
   | { readonly change: 'automation_paused'; readonly paused: boolean }

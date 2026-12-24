@@ -28,7 +28,8 @@ export function automationCaller(duty: Duty, build: BuildId, stands: () => boole
   const ended = () => (stands() ? null : 'ended')
   return {
     build,
-    from: `trigger ${duty.triggerId}`,
+    // With the person: what one who took it over runs has nothing to do with the one before.
+    from: `trigger ${duty.triggerId} ${duty.person}`,
     enter(resolve, broken) {
       if (!stands()) return null
       const who = automationSession(duty)

@@ -42,7 +42,7 @@ beforeEach(() => {
 test('it runs as whoever answers for it, in a process of its own and with nobody’s own key', async () => {
   expect(await run()).toEqual({ ok: true })
   expect(await x.rows()).toEqual(['0 7 * * * 1234：小安可寫', '0 7 * * * 1234之後：done'])
-  expect(x.backend.ticks).toEqual([{ ...at, share: x.ann.id, who: 'trigger trg_one' }])
+  expect(x.backend.ticks).toEqual([{ ...at, share: x.ann.id, who: `trigger trg_one ${x.ann.id}` }])
   expect(x.outside.map((o) => [o.caller.person, o.caller.mode])).toEqual([[null, 'live']])
   // The history says what did it and through which app, and never that she did it herself.
   const { changes } = await x.w.ok<{ changes: { actor: object; via: object; reason: string }[] }>(
@@ -53,7 +53,7 @@ test('it runs as whoever answers for it, in a process of its own and with nobody
   expect(changes[0]).toMatchObject({
     actor: { kind: 'automation', source: 'cron', authorizedBy: x.ann.id },
     via: { kind: 'app', appId: x.nodeId },
-    reason: '自動化執行 APP「行程整理」',
+    reason: '自動化執行 APP',
   })
 })
 
@@ -74,7 +74,7 @@ test('once it may not go on, nothing it asks for is answered and its process end
   stands = false
   // The program still waits: whoever waits for the run is told all the same.
   expect(await running).toMatchObject({ ok: false, why: 'not_found' })
-  await until(() => x.backend.units().every((u) => u.who !== 'trigger trg_one'))
+  await until(() => x.backend.units().every((u) => !u.who.startsWith('trigger trg_one')))
   go.resolve()
   await until(() => wrote().length === 2)
   expect(wrote()).toEqual([null, 'not_found'])

@@ -27,6 +27,7 @@ export type TriggerView = {
   standing: { code: string } | null
   source: { kind: string; next?: string[] }
   savedBy: SetBy
+  lastRun: RunView | null
 }
 
 export const second = 1_000

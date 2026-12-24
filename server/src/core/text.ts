@@ -1387,10 +1387,13 @@ export const text = {
 每個 props 的說明在 types/aina-ui.d.ts。
 
 ${lines}`,
-    /** The reason in the record, when an agent tries out a page and the page writes. */
-    trying: (title: string) => `在瀏覽器裡測試 APP「${title}」`,
+    /**
+     * The reason in the record, when an agent tries out a page and the page writes. Which app stands beside it,
+     * as `via`, and is named only to those who may see it.
+     */
+    trying: '在瀏覽器裡測試 APP',
     /** The reason of what an app changed when a schedule or a webhook ran it. */
-    byItself: (title: string) => `自動化執行 APP「${title}」`,
+    byItself: '自動化執行 APP',
     issues: {
       notAnApp: '這個節點不是 APP',
       noBuild: '找不到這個版本，或它沒有建置成功',

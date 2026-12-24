@@ -99,7 +99,7 @@ export type RunFailureCode =
   | 'crashed'
   /** The program threw, or has no such handler. */
   | 'threw'
-  /** Nothing runs programs here, or it cannot keep them apart. */
+  /** Nothing runs programs here, or not now, or it cannot keep them apart. The program was not begun. */
   | 'unavailable'
 export class RunFailure extends Error {
   constructor(

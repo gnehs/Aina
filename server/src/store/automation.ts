@@ -1,5 +1,5 @@
 import type { By, PausedBy, RunProblem, RunSource, RunState, TriggerAction, TriggerSource } from '../core/automation'
-import type { ProjectId, RunId, TriggerId, UserId } from '../core/ids'
+import type { NodeId, ProjectId, RunId, TriggerId, UserId } from '../core/ids'
 import type { ProjectRows } from './belongings'
 import type { Db, Param } from './sqlite'
 
@@ -42,6 +42,8 @@ export type Run = {
   readonly source: RunSource
   /** Who ran it by hand, or who had set up what ran by itself. null: skipped, or from before that was kept. */
   readonly by: By | null
+  /** Every app it was for, or did something in: what it holds may be that app's. */
+  readonly apps: readonly NodeId[]
   readonly scheduledFor: string | null
   readonly late: boolean
   readonly eventId: string | null
@@ -59,7 +61,7 @@ export type Run = {
 }
 export type NewRun = Pick<
   Run,
-  'id' | 'triggerId' | 'projectId' | 'source' | 'by' | 'scheduledFor' | 'late' | 'eventId'
+  'id' | 'triggerId' | 'projectId' | 'source' | 'by' | 'apps' | 'scheduledFor' | 'late' | 'eventId'
 > & {
   readonly content: Uint8Array | null
   readonly contentType: string | null
@@ -131,12 +133,20 @@ const toTrigger = (r: TriggerRow): Trigger => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 })
+/** What the column `by` holds: whom, with the apps beside it. Neither is there for what a stored run never had. */
+type Told = Partial<By> & { readonly apps?: readonly NodeId[] }
+const told = (by: By | null, apps: readonly NodeId[]) =>
+  by || apps.length ? JSON.stringify({ ...by, ...(apps.length && { apps }) }) : null
+function readTold(stored: string | null): Pick<Run, 'by' | 'apps'> {
+  const { apps = [], ...by } = JSON.parse(stored ?? '{}') as Told
+  return { apps, by: by.kind ? (by as By) : null }
+}
 const toRun = (r: RunRow): Run => ({
   id: r.id,
   triggerId: r.trigger_id,
   projectId: r.project_id,
   source: r.source,
-  by: r.by === null ? null : (JSON.parse(r.by) as By),
+  ...readTold(r.by),
   scheduledFor: r.scheduled_for,
   late: r.late === 1,
   eventId: r.event_id,
@@ -222,15 +232,19 @@ export function createAutomationTables(db: Db) {
         `INSERT INTO runs (id, trigger_id, project_id, source, by, scheduled_for, late, event_id, content, content_type,
            state, next_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)`,
         [
-          ...[r.id, r.triggerId, r.projectId, r.source, r.by && JSON.stringify(r.by), r.scheduledFor],
+          ...[r.id, r.triggerId, r.projectId, r.source, told(r.by, r.apps), r.scheduledFor],
           ...[r.late ? 1 : 0, r.eventId, r.content, r.contentType, r.at, r.at],
         ],
       )
     },
     /** A run that never was. One right after another for the same reason is counted in the first's row. */
-    addSkipped(r: Pick<Run, 'id' | 'triggerId' | 'projectId' | 'scheduledFor'>, problem: RunProblem, at: string): void {
+    addSkipped(
+      r: Pick<Run, 'id' | 'triggerId' | 'projectId' | 'apps' | 'scheduledFor'>,
+      problem: RunProblem,
+      at: string,
+    ): void {
       const last = runs('trigger_id = ?', [r.triggerId], 'ORDER BY id DESC LIMIT 1')[0]
-      if (last?.state === 'skipped' && last.problem === problem) {
+      if (last?.state === 'skipped' && last.problem === problem && `${last.apps}` === `${r.apps}`) {
         db.run('UPDATE runs SET times = times + 1, scheduled_for = ?, ended_at = ? WHERE id = ?', [
           r.scheduledFor,
           at,
@@ -239,11 +253,13 @@ export function createAutomationTables(db: Db) {
         return
       }
       db.run(
-        `INSERT INTO runs (id, trigger_id, project_id, source, scheduled_for, state, problem, created_at, ended_at)
-         VALUES (?, ?, ?, 'cron', ?, 'skipped', ?, ?, ?)`,
-        [r.id, r.triggerId, r.projectId, r.scheduledFor, problem, at, at],
+        `INSERT INTO runs (id, trigger_id, project_id, source, by, scheduled_for, state, problem, created_at, ended_at)
+         VALUES (?, ?, ?, 'cron', ?, ?, 'skipped', ?, ?, ?)`,
+        [r.id, r.triggerId, r.projectId, told(null, r.apps), r.scheduledFor, problem, at, at],
       )
     },
+    setApps: (r: Run, apps: readonly NodeId[]) =>
+      db.run('UPDATE runs SET by = ? WHERE id = ?', [told(r.by, apps), r.id]),
     run: (id: RunId): Run | null => runs('id = ?', [id])[0] ?? null,
     content: (id: RunId): Uint8Array | null =>
       db.get<{ content: Uint8Array | null }>('SELECT content FROM runs WHERE id = ?', [id])?.content ?? null,

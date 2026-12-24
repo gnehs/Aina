@@ -205,6 +205,8 @@ export function createAutomation(deps: {
   const nextOf = (t: Pick<Trigger, 'on'>, after = deps.now()): string | null =>
     t.on.source === 'cron' ? (nextTime(t.on.cron, t.on.timezone, after)?.toISOString() ?? null) : null
 
+  const appsOf = ({ action }: Trigger): readonly NodeId[] => (action.kind === 'app' ? [action.nodeId] : [])
+
   // ── Runs ─────────────────────────────────────────────────────────────────────────────────────────
 
   /** Moves a schedule on and makes its run in one step, however many times were missed. */
@@ -212,7 +214,7 @@ export function createAutomation(deps: {
     const at = deps.now()
     aina.transaction(() => {
       store.setNext(t.id, nextOf(t, at))
-      const run = { id: newId.run(), triggerId: t.id, projectId: t.projectId, scheduledFor: t.nextAt }
+      const run = { id: newId.run(), triggerId: t.id, projectId: t.projectId, apps: appsOf(t), scheduledFor: t.nextAt }
       const why: RunProblem | null = store.openRuns(t.id) ? 'still_running' : standing(t)
       if (why) return store.addSkipped(run, why, at.toISOString())
       const late = t.nextAt !== null && at.getTime() - Date.parse(t.nextAt) > automationPolicy.lateMs
@@ -225,11 +227,20 @@ export function createAutomation(deps: {
 
   function start() {
     if (stopping) return
-    const busy = (of: { kind: string; project?: ProjectId }) =>
-      [...sending.values()].filter((s) => s.kind === of.kind && (!of.project || s.project === of.project)).length
-    for (const { id, projectId, kind } of store.ready(isoNow())) {
-      if (busy({ kind }) >= automationPolicy.sending) continue
-      if (busy({ kind, project: projectId }) >= automationPolicy.sendingPerProject || !store.begin(id)) continue
+    const busy = (of: { kind: string; projectId?: ProjectId }) =>
+      [...sending.values()].filter((s) => s.kind === of.kind && (!of.projectId || s.project === of.projectId)).length
+    const ready = store.ready(isoNow())
+    for (;;) {
+      const free = ready
+        .filter((r) => busy({ kind: r.kind }) < automationPolicy.sending)
+        .map((r) => ({ r, its: busy(r) }))
+        .filter(({ its }) => its < automationPolicy.sendingPerProject)
+      // The project with the least going on comes first, so that no two of them can keep every place.
+      const next = free.reduce<(typeof free)[number] | null>((a, b) => (a && a.its <= b.its ? a : b), null)
+      if (!next) return
+      const { id, projectId, kind } = next.r
+      ready.splice(ready.indexOf(next.r), 1)
+      if (!store.begin(id)) continue
       const stop = new AbortController()
       const done = attempt(id, stop.signal)
         .finally(() => sending.delete(id))
@@ -257,6 +268,8 @@ export function createAutomation(deps: {
     if (!run || !t) return
     const why = standing(t)
     if (why) return store.end(id, { ...failed(why), at: isoNow() })
+    // It may do something else by now than when this came.
+    if (appsOf(t).some((app) => !run.apps.includes(app))) store.setApps(run, [...run.apps, ...appsOf(t)])
     failpoint('run.begun')
     const content = run.hasContent ? store.content(run.id) : null
     const stands = () => {
@@ -384,7 +397,8 @@ export function createAutomation(deps: {
       aina.transaction(() => {
         if (eventId) store.addEvent(t.id, eventId, iso)
         store.addRun({
-          ...{ id: newId.run(), triggerId: t.id, projectId: t.projectId, source: 'webhook', by: t.savedBy },
+          ...{ id: newId.run(), triggerId: t.id, projectId: t.projectId, source: 'webhook' },
+          ...{ by: t.savedBy, apps: appsOf(t) },
           ...{ scheduledFor: null, late: false, eventId, at: iso },
           content: body.length ? body : null,
           contentType: headers.get('content-type')?.slice(0, 200) ?? null,
@@ -404,8 +418,17 @@ export function createAutomation(deps: {
     return value
   }
   /** Of an app an agent cannot see, it is not told that anything runs it. People are, so that they can end it. */
-  const shownTo = (h: Handle, t: Trigger): boolean =>
-    t.action.kind !== 'app' || h.session.actor.kind === 'human' || h.view().findNode(t.action.nodeId) !== null
+  const mayKnow = (h: Handle, apps: readonly NodeId[]): boolean =>
+    h.session.actor.kind === 'human' || apps.every((app) => h.view().findNode(app) !== null)
+  const shownTo = (h: Handle, t: Trigger): boolean => mayKnow(h, appsOf(t))
+  /** Newest first. What it did for an app the reader cannot see is left out, whatever it does now. */
+  const runsFor = (h: Handle, t: Trigger, limit: number, before: RunId | null = null) =>
+    h.session.actor.kind === 'human'
+      ? store.runsOf(t.id, limit, before)
+      : store
+          .runsOf(t.id, -1, before)
+          .filter((r) => mayKnow(h, r.apps))
+          .slice(0, limit)
   const triggerIn = (h: Handle, id: TriggerId): Trigger => {
     const t = store.trigger(id)
     return t && t.projectId === h.project.id && shownTo(h, t) ? t : fail.notFound()
@@ -447,7 +470,7 @@ export function createAutomation(deps: {
   type Shape = ReturnType<typeof shape>
   function shape(h: Handle, t: Trigger) {
     const why = standing(t)
-    const [last] = store.runsOf(t.id, 1, null)
+    const [last] = runsFor(h, t, 1)
     return {
       id: t.id,
       name: t.name,
@@ -515,7 +538,7 @@ export function createAutomation(deps: {
 
   type Developing<M extends 'read' | 'write' = 'write'> = Handle<M, AtLeast<'develop'>>
   const detailOf = (t: Trigger, did: 'created' | 'changed' | 'deleted' | 'paused' | 'resumed' | 'address') =>
-    ({ change: 'trigger', name: t.name, did }) as const
+    ({ change: 'trigger', name: t.name, did, ...(t.action.kind === 'app' && { app: t.action.nodeId }) }) as const
 
   const project = {
     async list(h: Handle) {
@@ -607,7 +630,7 @@ export function createAutomation(deps: {
     run(h: Developing, meta: WriteMeta, input: { triggerId: TriggerId; runId?: RunId | undefined }) {
       const t = triggerIn(h, input.triggerId)
       const earlier = input.runId ? store.run(input.runId) : null
-      if (input.runId && earlier?.triggerId !== t.id) return fail.notFound()
+      if (input.runId && (earlier?.triggerId !== t.id || !mayKnow(h, earlier.apps))) return fail.notFound()
       const why = standing(t)
       if (why) return fail.notAllowed(text.automation.problems[why])
       const at = deps.now()
@@ -621,6 +644,7 @@ export function createAutomation(deps: {
           projectId: t.projectId,
           source,
           by: byOf(h.session, meta.actor),
+          apps: [...new Set([...(earlier?.apps ?? []), ...appsOf(t)])],
           at: at.toISOString(),
         },
         ...{ scheduledFor: null, late: false, eventId: earlier?.eventId ?? null },
@@ -634,14 +658,14 @@ export function createAutomation(deps: {
     runs(h: Handle, input: { triggerId: TriggerId; before?: RunId | undefined; limit?: number | undefined }) {
       const t = triggerIn(h, input.triggerId)
       const limit = input.limit ?? 20
-      const rows = store.runsOf(t.id, limit + 1, input.before ?? null)
+      const rows = runsFor(h, t, limit + 1, input.before)
       return { runs: rows.slice(0, limit).map(shapeRun), more: rows.length > limit }
     },
 
     /** One run with what it received and what came back. */
     runDetail(h: Handle, id: RunId) {
       const run = store.run(id)
-      if (!run || run.projectId !== h.project.id) return fail.notFound()
+      if (!run || run.projectId !== h.project.id || !mayKnow(h, run.apps)) return fail.notFound()
       triggerIn(h, run.triggerId)
       const content = store.content(id)
       return {

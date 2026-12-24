@@ -340,7 +340,7 @@ describe('who answers a page an agent tries out', () => {
     expect((await put(now, uploadId, 1, 'b')).body.value).toMatchObject({ name: '筆記.txt', version: 1 })
     expect(await listed()).toEqual(['行程地圖/筆記.txt'])
     const history = JSON.stringify(await w.ok(m.ann.session, 'history.list_changes', { projectId: m.project }))
-    expect(history).toContain('在瀏覽器裡測試 APP「行程地圖」')
+    expect(history).toContain('在瀏覽器裡測試 APP')
     // The token it began with is asked about before the file is listed, as for any upload.
     const { agent, session } = await another('要走的')
     const at = await open(session, 'live')
@@ -701,7 +701,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await ask('browser.act', { ...press, approvalId })
     await settled(async () => (await m.rows()).includes('清水寺'))
     const history = JSON.stringify(await m.s.world.ok(annSession(), 'history.list_changes', { projectId: project }))
-    expect(history).toContain('在瀏覽器裡測試 APP「行程地圖」')
+    expect(history).toContain('在瀏覽器裡測試 APP')
     expect(history).toContain('Rakazo')
   })
 

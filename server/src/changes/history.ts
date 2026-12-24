@@ -2,7 +2,8 @@ import { atLeast } from '../core/access'
 import type { ActorSnapshot, Via } from '../core/actor'
 import { type Audience, type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
-import type { ChangeId } from '../core/ids'
+import type { ChangeId, NodeId } from '../core/ids'
+import { NodeIdSchema } from '../core/schema'
 import { type AnyTable, type Cell, type Row, sameContent, type TableResolver } from '../core/table'
 import { text } from '../core/text'
 import { type Handle, storeOf, type WriteHandle } from '../gate/gate'
@@ -124,6 +125,9 @@ const mayRead: Readonly<Record<Audience, (h: Handle) => boolean>> = {
   people: isPerson,
 }
 
+/** People may know of every app that runs something, so that they can end it. */
+const mayKnowApp = (h: Handle, id: NodeId) => isPerson(h) || h.view().findNode(id) !== null
+
 /**
  * The detail this handle may read, by who its kind is for (core/change.ts detailAudience). An
  * unrecognised detail is for people.
@@ -131,7 +135,10 @@ const mayRead: Readonly<Record<Audience, (h: Handle) => boolean>> = {
 function detailFor(h: Handle, stored: string | null): { detail: ChangeDetail | null; withheld: boolean } {
   const detail = readDetail(parse(stored))
   const audience = detail ? detailAudience[detail.change] : 'people'
-  return mayRead[audience](h) ? { detail, withheld: false } : { detail: null, withheld: stored !== null }
+  const app = detail?.change === 'trigger' ? detail.app : undefined
+  return mayRead[audience](h) && (app === undefined || mayKnowApp(h, app))
+    ? { detail, withheld: false }
+    : { detail: null, withheld: stored !== null }
 }
 
 /** Logged rows as this handle may have them. A row on a node it sees can name others it does not. */
@@ -157,15 +164,18 @@ export function listChanges(h: Handle, tables: TableResolver, opts: { limit: num
     if (wanted && !rows.some((r) => r.tbl === wanted.table && r.row_key === wanted.key)) continue
     const { detail, withheld } = detailFor(h, c.detail)
     if (c.kind === 'event' && withheld) continue
+    const via = JSON.parse(c.via) as Via
+    const app = via.kind === 'app' ? NodeIdSchema.safeParse(via.appId) : null
     out.push({
       id: c.id,
       kind: c.kind,
       rev: c.rev,
       at: c.at,
       actor: JSON.parse(c.actor) as ActorSnapshot,
-      via: JSON.parse(c.via) as Via,
+      via,
       action: c.action,
-      reason: c.reason,
+      // Reasons named the app until version 0.2.
+      reason: app && !(app.success && mayKnowApp(h, app.data)) ? null : c.reason,
       reasonIsClaim: c.reason_is_claim === 1,
       model: c.model,
       taskId: c.task_id,

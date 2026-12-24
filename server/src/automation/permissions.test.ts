@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { daily, day, hour, setup, stopServices, webhook } from '../testing/automation'
+import { daily, day, hour, second, setup, stopServices, webhook } from '../testing/automation'
 import { cleanupTempDirs } from '../testing/tmp'
 
 afterEach(() => {
@@ -117,6 +117,33 @@ test('what an agent set up goes on as its person when the agent is shut out, unt
   const before = x.service.received.length
   await x.pass(day)
   expect(x.service.received).toHaveLength(before)
+  x.w.close()
+})
+
+test('no two projects keep every place: one that comes free goes to whoever has the least going on', async () => {
+  const x = await setup()
+  const names = ['一', '二', '三']
+  const go: (() => void)[] = []
+  x.service.answers(() => new Promise((done) => go.push(() => done(new Response('ok')))))
+  for (const [i, name] of names.entries()) {
+    const project = i === 0 ? x.projectId : await x.w.createProject(x.ann, name)
+    const site = { projectId: project, site: `svc.example.com:${x.service.port}`, allowed: true }
+    await x.w.ok(x.ann.session, 'automation.set_site', site)
+    const t = await x.save(x.ann.session, { name, source: webhook, action: x.call(`/${i}`) }, project)
+    // The third comes last, behind everything the others have waiting.
+    for (let n = 0; n < (i < 2 ? 8 : 1); n++) expect((await x.post(t.url, '{}')).status).toBe(200)
+    x.skip(second)
+  }
+  const sent = () => x.service.received.map((r) => r.path)
+  x.w.aina.automation.tick()
+  while (sent().length < 8) await Bun.sleep(5)
+  expect(sent()).not.toContain('/2')
+  go[0]?.()
+  while (sent().length < 9) await Bun.sleep(5)
+  expect(sent().at(-1)).toBe('/2')
+  x.service.answers(() => new Response('ok'))
+  for (const end of go) end()
+  await x.w.aina.automation.idle()
   x.w.close()
 })
 

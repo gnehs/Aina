@@ -261,7 +261,7 @@ test('nothing runs while anything it needs is missing, and the reason is there t
     expect(await standing(id)).toBeNull()
   }
   // Hers went on while only he was missing.
-  expect(x.backend.ticks.map((k) => k.who)).toEqual([`trigger ${t.id}`])
+  expect(x.backend.ticks.map((k) => k.who)).toEqual([`trigger ${t.id} ${x.ann.id}`])
 
   // Where programs cannot be kept apart nothing runs, and what arrives is kept for later.
   x.backend.off = '這裡隔不開程式'
@@ -271,7 +271,34 @@ test('nothing runs while anything it needs is missing, and the reason is there t
   })
   expect((await post(hook.url, '晚點再來', { 'x-event-id': 'later' })).status).toBe(200)
   await round()
-  expect((await said(hook.id))[0]).toEqual(['failed', 'app_unavailable', 1])
+  expect((await said(hook.id))[0]).toEqual(['waiting', 'app_unavailable', 1])
+  // As after a restart, where the program that runs them is there a moment after aina is.
+  x.backend.failing = null
+  await pass(11 * second)
+  expect((await said(hook.id))[0]).toEqual(['done', null, 2])
+  // What broke off once it had begun may have done something: never twice.
+  x.backend.failing = 'crashed'
+  await act('automation.run', { triggerId: t.id })
+  await round()
+  expect((await said(t.id))[0]).toEqual(['failed', 'app_crashed', 1])
+})
+
+test('whoever takes one over has nothing to do with whoever had it before', async () => {
+  const bo = x.w.user('小波三')
+  x.w.grant(bo, x.projectId, 'develop', x.ann)
+  const t = await save(webhook, { hook: 'taken' }, bo.session)
+  await post(t.url ?? '', '他的')
+  await round()
+  await save(webhook, { hook: 'taken' }, undefined, t.id)
+  await post(t.url ?? '', '不回應')
+  x.w.aina.automation.tick()
+  await until(async () => (await said(t.id))[0]?.[0] === 'sending' && x.backend.units().length > 0)
+  await x.w.ok(x.ann.session, 'admin.set_disabled', { userId: bo.id, disabled: true })
+  // Longer than it takes to notice who may no longer go on.
+  await Bun.sleep(300)
+  expect((await said(t.id))[0]).toEqual(['sending', null, 1])
+  await act('automation.set_paused', { triggerIds: [t.id], paused: true })
+  await x.w.aina.automation.idle()
 })
 
 test('an agent may set one up for an app it can see, and is told of no other', async () => {
@@ -303,6 +330,41 @@ test('an agent may set one up for an app it can see, and is told of no other', a
   ] as const) {
     expect(await x.w.invoke(x.bot, name, { ...at, ...more })).toMatchObject({ ok: false, error: { code: 'not_found' } })
   }
+})
+
+test('of an app an agent cannot see, it reads neither what an automation did for it nor that one ever ran it', async () => {
+  const t = await save(webhook, { hook: 'secret' })
+  await post(t.url ?? '', '薪水 50000')
+  await round()
+  const [run] = await runs(t.id)
+  const history = async (who: Session) => {
+    const { changes } = await x.w.ok<{ changes: { action: string; reason: string | null }[] }>(
+      who,
+      'history.list_changes',
+      { projectId: x.projectId, limit: 5 },
+    )
+    return changes
+  }
+  const seen = async () => JSON.stringify([await history(x.bot), await listed(x.bot)])
+  expect(await seen()).toContain('自己跑')
+  x.w.hide(x.ann, x.projectId, x.nodeId)
+  expect(await seen()).not.toMatch(/自己跑|行程整理/)
+  expect((await history(x.ann.session)).map((c) => c.action)).toContain('automation.save')
+  // From now on it does something the agent may know of. What it did before stays what it was.
+  const call = { kind: 'call', method: 'POST', url: 'https://svc.example.com/in' }
+  await act('automation.save', { triggerId: t.id, name: '改成通知', source: webhook, action: call })
+  const [now] = await listed(x.bot)
+  expect([now?.id, now?.lastRun]).toEqual([t.id, null])
+  const mine = { projectId: x.projectId }
+  expect(await x.w.ok(x.bot, 'automation.runs', { ...mine, triggerId: t.id })).toEqual({ runs: [], more: false })
+  for (const [name, input] of [
+    ['automation.run_detail', { runId: run?.id }],
+    ['automation.run', { triggerId: t.id, runId: run?.id, reason: '測試' }],
+  ] as const) {
+    expect(await x.w.invoke(x.bot, name, { ...mine, ...input })).toMatchObject({ error: { code: 'not_found' } })
+  }
+  expect((await detail(run?.id)).response).toContain('/api/hooks/secret')
+  x.w.hide(x.ann, x.projectId, x.nodeId, false)
 })
 
 test('what is saved has to fit together', async () => {

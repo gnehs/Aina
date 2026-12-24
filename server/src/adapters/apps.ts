@@ -408,7 +408,7 @@ export function createAppSite(deps: {
       const sent = deps.guestBudget.carry(ask.who.address, renderOutcome(outcome))
       return sent.ok ? json(sent.body, statusOf(outcome)) : slow(sent.retryAfterMs)
     }
-    const outcome = await act(def?.app ? def : null, visit.session, input, trial && app.title)
+    const outcome = await act(def?.app ? def : null, visit.session, input, trial !== null)
     return json(renderOutcome(outcome), statusOf(outcome))
   }
 
@@ -416,12 +416,12 @@ export function createAppSite(deps: {
     def: ActionDef | null,
     session: Session,
     input: Readonly<Record<string, unknown>> | null,
-    /** The app an agent tries out. */
-    tried: string | null,
+    /** An agent tries the app out. */
+    tried: boolean,
   ): Promise<Outcome<unknown>> {
     if (!def) return { ok: false, error: { ...notFound, message: t.http.notFound } }
-    if (tried === null || !mutates(def)) return deps.invoke(def, session, input)
-    return deps.invoke(def, session, input && { ...input, reason: t.trying(tried) })
+    if (!tried || !mutates(def)) return deps.invoke(def, session, input)
+    return deps.invoke(def, session, input && { ...input, reason: t.trying })
   }
 
   /** To an app's page every address is a stranger's. Any page may read these, and none can without a token. */
