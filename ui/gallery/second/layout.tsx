@@ -102,7 +102,7 @@ export function Layouts() {
           </Inline>
           <Inline>
             <Avatar name="有照片" src={picture('#7a4a86')} />
-            <Avatar name="讀不到" src="/nothing-here.png" />
+            <Avatar name="讀不到" src="data:image/png;base64,AAAA" />
             <Avatar name="小照片" src={picture('#33508c')} small />
           </Inline>
         </Stack>
