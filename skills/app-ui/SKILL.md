@@ -29,6 +29,7 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 | 在清單上直接改數量 | `NumberStepper` 加 `onSave`，放在 `ListItem` 的 `actions` |
 | 一筆的明細、小計、送出前再看一次 | `DetailList`。很多筆用 `Table` |
 | 做到第幾步 | `Steps` |
+| 要填好幾類東西：預約、報名、申請 | 分成幾步，一步只問一類，最後一步用 `DetailList` 列出全部。上面放 `Steps` |
 | 不是每個人都要看的長文字 | `Collapsible` |
 | 小標籤、小標題 | `Badge`、`Section`，不要自己做 |
 
@@ -139,5 +140,5 @@ export function Books({ rows }: { rows: Row[] }) {
 
 - 畫面上每個人的名字前面都有 `Avatar`。
 - 會超過 50 筆的 `List` 都切過，下面有 `LoadMore`。一次畫出 500 筆在手機上會卡。
-- 篩選是 `FilterBar`，起訖是 `DateRangeInput`，直接改的數量是 `NumberStepper`，沒有拿別的拼。
+- 篩選是 `FilterBar`，起訖是 `DateRangeInput`，數量和人數是 `NumberStepper`，沒有拿別的拼。
 - 短的數字卡放在 `<Grid phoneColumns={2}>` 裡。
