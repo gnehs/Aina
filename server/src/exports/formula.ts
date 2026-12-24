@@ -1,4 +1,5 @@
 /** Formulas as a file must spell them: shared ones written out, newer functions marked, renamed tabs followed. */
+import { text } from '../core/text'
 import { columnIndex } from '../kinds/sheet/a1'
 import { columnName } from '../kinds/sheet/wire'
 
@@ -75,7 +76,7 @@ export function tabNames(names: readonly string[]): string[] {
   }
   return names.map((name) => {
     const bare = name.replace(/[[\]:*?/\\]|\p{Cc}/gu, '_').replace(/^'+|'+$/g, '')
-    const base = clip(bare.toWellFormed(), 31).replace(/'+$/, '') || '工作表'
+    const base = clip(bare.toWellFormed(), 31).replace(/'+$/, '') || text.sheet.unnamedTab
     let free = base
     for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${clip(base, 31 - ` (${n})`.length)} (${n})`
     taken.add(free.toLowerCase())

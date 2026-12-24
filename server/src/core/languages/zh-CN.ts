@@ -677,6 +677,7 @@ const words = {
   },
   sheet: {
     firstTab: '工作表1',
+    unnamedTab: '工作表',
     strandedContent: '这些行或列在那之后被写进了内容，拿掉它们会让那些内容找不到位置',
     notSheet: '这个节点不是电子表格',
     noTab: (name: string, tabs: readonly string[]) =>
