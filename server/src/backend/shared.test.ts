@@ -5,7 +5,7 @@
  * for one that is closed. Only in the container: `bun run --cwd server test:terminal`.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
-import { chmodSync, chownSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, chownSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { createSteps, findTools, systemPath, type Tools } from '../programs/linux-steps'
 import { everyone } from '../programs/linux-users'
@@ -204,6 +204,37 @@ print(tells(0), tells(1))`
     expect(ran.stdout.toString()).toBe('9 9\n')
     const code = `return cp.execFileSync('python3', ['-c', ${JSON.stringify(asks)}], { encoding: 'utf8' })`
     expect(await act<string>(b.runner, unit(actor), code)).toBe('9 0\n')
+  }, 60_000)
+
+  test('of the files and programs of others a backend learns at most that they are there and how large, and never what is in them', async () => {
+    // As open as a command can make them, and still running.
+    const id = await b.begin(
+      project,
+      `chmod 755 ~; mkdir -m 755 ~/pass; head -c 4242 /dev/zero > ~/pass/file; chmod 644 ~/pass/file; echo "left $$ $(realpath ~)"; exec sleep 60`,
+    )
+    const [, pid, home] = (await b.until(project, id, 'left ')).match(/left (\d+) (\S+)/) ?? []
+    // Someone else who is no backend gets at the file: nothing but the locks is in the way.
+    expect(statSync(`${home}/pass/file`).size).toBe(4242)
+    const learned = await act<unknown>(
+      b.runner,
+      unit(actor),
+      `${canDo}
+       const size = (path) => { try { return fs.statSync(path).size } catch (e) { return e.code } }
+       return {
+         size: size('${home}/pass/file'),
+         read: await can(() => fs.readFileSync('${home}/pass/file')),
+         list: await can(() => fs.readdirSync('${home}/pass')),
+         there: await can(() => fs.statSync('/proc/${pid}')),
+         arguments: await can(() => fs.readFileSync('/proc/${pid}/cmdline')),
+         opened: await can(() => fs.readdirSync('/proc/${pid}/fd')),
+       }`,
+    )
+    const [none, closed] = ['ENOENT', 'EACCES']
+    expect(learned).toEqual(
+      rooted
+        ? { size: none, read: none, list: none, there: none, arguments: none, opened: none }
+        : { size: 4242, read: closed, list: closed, there: 'yes', arguments: closed, opened: closed },
+    )
   }, 60_000)
 
   test('of all there is on the machine, a backend can write only to its own folder and to devices that keep nothing', async () => {
