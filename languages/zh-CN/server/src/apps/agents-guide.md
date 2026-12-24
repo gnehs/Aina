@@ -43,7 +43,7 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 
 封面来自固定的图片主机时，把那个主机写进 `sites`，例如 `["covers.example.com"]`。写图片网址里的主机，不是那个服务的首页。数据库存图片的网址，画面用 `<Image src={网址} alt="书名" />`，之后添加的数据也会有封面。主机不固定的图片，先存进文件库再用。
 
-- 写确切的主机名称，小写，最多 {{sites}} 个。不含 `https://`、路径和端口，不收 `*`、IP、`localhost` 和 Aina 自己。每个子域名都要行。
+- 写确切的主机名称，小写，最多 {{sites}} 个。不含 `https://`、路径和端口，不收 `*`、IP、`localhost` 和 Aina 自己。每个子域名都要列。
 - 这一版上线后就连得到新写的网站，不用问人，所有者会看到添加了哪些。上线之前，预览和 `aina-dev` 都连不到。
 - 所有者可以关掉任何一个，`get_app` 的 `reach.closed` 是关掉的。关掉的改写在 `connect`、换名称或推新版都不会再打开，要用就跟他说为什么。
 - 只走 https 的 443 端口，只能用在图片、影音和 `fetch`。程序、样式和字体仍然要放进 repo。不能用 WebSocket。
@@ -112,7 +112,7 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 
 没有人打开 APP 时，由 Aina 的自动化运行上线版的后端。时间和网址用 `save_trigger` 设置（`"kind": "app"`），不写在 `aina.json`。
 
-- 定时任务调用 `scheduled(controller, env, ctx)`，`controller.cron` 是五列的 cron。错过很多次也只补一次，所以算“上次之后的”，不要假设每次都有跑到。
+- 定时任务调用 `scheduled(controller, env, ctx)`，`controller.cron` 是五个字段的 cron。错过很多次也只补一次，所以算“上次之后的”，不要假设每次都有跑到。
 - webhook 是 `POST /api/hooks/<hook>` 的请求，`fetch` 自己分辨路径。人在 Aina 要求签名时，这里收到的都验过；没要求时，知道网址的人都能送。标头只剩 `content-type` 和 `idempotency-key`，其他标头要用到的信息得在内容里。重放时编号相同，用它判断处理过没有。回 2xx 才算成功，其他记成失败。
 - 上线版的 `/api/hooks/` 只收自动化送来的，你的画面调用不到。在预览版可以用 `api('/api/hooks/<hook>', { method: 'POST' })` 试，但不能写入。
 - 权限是最后保存那个自动化的人，不超过“使用”和 `aina.json`。`env.me()` 是他，不是送数据来的人。`"key": "each"` 的连接一律丢出 `not_connected`，要用 `project`。
@@ -239,7 +239,7 @@ export function App() {
 - 取消用 `AbortController`，把 `signal` 传给 `upload`。
 - 文件夹的名称和位置会被人改，程序里只用子文件夹，不要写死外层的名称。
 - SVG 和 HTML 只能下载，不能显示。
-- 用公开链接打开的访客，要所有者同意过才读得到这个 APP 的文件。APP 存了第一个文件之后才行得出来给他同意，所以他要回 APP 的“开放”再看一次。在那之前 `useFiles` 的 `error.code` 是 `not_found`，文件列是空的。画面写“文件还没有开放”，不要当成坏掉。
+- 用公开链接打开的访客，要所有者同意过才读得到这个 APP 的文件。APP 存了第一个文件之后才列得出来给他同意，所以他要回 APP 的“开放”再看一次。在那之前 `useFiles` 的 `error.code` 是 `not_found`，文件列是空的。画面写“文件还没有开放”，不要当成坏掉。
 
 ## 电子表格
 

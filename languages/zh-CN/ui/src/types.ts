@@ -274,7 +274,7 @@ export type LoadingProps = {
   children?: ReactNode
 }
 
-/** number 是 12,345，money 是 $12,345（一律是台币），percent 是 45%（值就是 45）。其他单位给函数：(n) => `${n} 公里`。 */
+/** number 是 12,345，money 是 NT$12,345（一律是台币），percent 是 45%（值就是 45）。其他单位给函数：(n) => `${n} 公里`。 */
 export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => string)
 export type GridProps = {
   /** small（默认）放 Stat 和小卡片，large 放图表。宽度不够会自己换行，手机上是一列。 */
@@ -357,7 +357,7 @@ export type PageProps = {
 }
 export type SectionProps = { title: ReactNode; actions?: ReactNode; children: ReactNode }
 export type NavProps = {
-  /** 读屏念的名称，也显示在侧列上方。 */
+  /** 读屏念的名称，也显示在侧栏上方。 */
   label: string
   /** NavItem。 */
   children: ReactNode
@@ -382,13 +382,13 @@ export type AinaIconProps = Omit<ComponentProps<'svg'>, 'name' | 'children'> & {
 
 /** 组件自己的字、日期和数字默认是台湾的繁体中文。APP 用简体中文写时，程序第一行写 document.documentElement.lang = 'zh-CN'（英文 'en'，日文 'ja'）。 */
 export interface Ui {
-  /** 页面的外框：标题、右边的按钮、侧列和内容。每个 APP 的最外层都用它。
+  /** 页面的外框：标题、右边的按钮、侧栏和内容。每个 APP 的最外层都用它。
    * @example <Page title="花费" actions={<Button variant="primary">添加</Button>}>…</Page> */
   Page(props: PageProps): ReactElement
   /** 页面里的一段，有小标题。
    * @example <Section title="本月">…</Section> */
   Section(props: SectionProps): ReactElement
-  /** 切换页面的侧列，放进 Page 的 nav，里面是 NavItem。
+  /** 切换页面的侧栏，放进 Page 的 nav，里面是 NavItem。
    * @example <Nav label="行程"><NavItem current onClick={() => {}}><CalendarDays />全部</NavItem></Nav> */
   Nav(props: NavProps): ReactElement
   NavItem(props: NavItemProps): ReactElement
@@ -469,10 +469,10 @@ export interface Ui {
   /** 标签页，换内容不换页。
    * @example <Tabs label="查看" items={[{ value: 'list', label: '列表', content: <p>…</p> }, { value: 'map', label: '地图', content: <p>…</p> }]} /> */
   Tabs<Value extends string>(props: TabsProps<Value>): ReactElement
-  /** 筛选行，固定一行可左右滑。null（多选是空数组）是“全部”，自己筛：rows.filter((r) => !kind || r.cells['类别'] === kind)。
+  /** 筛选栏，固定一行可左右滑。null（多选是空数组）是“全部”，自己筛：rows.filter((r) => !kind || r.cells['类别'] === kind)。
    * @example <FilterBar label="类别" data={data} column="类别" value={null} onChange={(kind) => console.log(kind)} /> */
   FilterBar<Value extends string = string>(props: FilterBarProps<Value>): ReactElement
-  /** 日期行：连续几天选一天，星期在上、日期在下。
+  /** 日期栏：连续几天选一天，星期在上、日期在下。
    * @example <DateBar label="日期" dates={data?.rows.map((r) => r.cells['日期']) ?? []} value="" onChange={(day) => console.log(day)} /> */
   DateBar(props: DateBarProps): ReactElement
   /** 表格，手机上每行变成卡片。
@@ -532,7 +532,7 @@ export interface Ui {
    * @example <Card title={<><Avatar small name="小美" /> 小美</>}><DetailList><DetailRow label="门票 × 2">$1,000</DetailRow><DetailRow label="合计" strong>$1,000</DetailRow></DetailList></Card> */
   DetailList(props: DetailListProps): ReactElement
   DetailRow(props: DetailRowProps): ReactElement
-  /** 超过 50 条的列表先行 50 条，下面放它。有筛选时先筛再 slice，total 给筛完的条数。
+  /** 超过 50 条的列表先列 50 条，下面放它。有筛选时先筛再 slice，total 给筛完的条数。
    * @example <LoadMore shown={50} total={120} onLoadMore={() => {}} /> */
   LoadMore(props: LoadMoreProps): ReactElement | null
   /** 人的头像，没有照片也能用。画面上列出人时，每个名字前面都放：ListItem 的 icon，或表格的第一列。

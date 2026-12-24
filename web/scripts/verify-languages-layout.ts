@@ -61,7 +61,7 @@ type Finding = {
 }
 
 /** Runs in the page. `at` says which element without saying its words, so that languages can be compared. */
-function look(): { found: Finding[]; texts: number } {
+function look(): { found: Finding[]; seenAny: boolean } {
   const found: Finding[] = []
   let texts = 0
   const seen = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
@@ -162,7 +162,7 @@ function look(): { found: Finding[]; texts: number } {
         )
     }
   }
-  return { found, texts }
+  return { found, seenAny: texts + controls.length > 0 }
 }
 
 const all = new Map<string, Map<string, Finding>>()
@@ -174,10 +174,29 @@ const settle = async (page: Page) => {
 async function check(page: Page, l: Language, width: number, screen: string) {
   const here = all.get(`${l} ${width}`) ?? new Map<string, Finding>()
   all.set(`${l} ${width}`, here)
-  const { found, texts } = await page.evaluate(look)
+  const { found, seenAny } = await page.evaluate(look)
   // Or it looked at the wrong thing, and would say that all is well.
-  assert(texts > 0, `${screen}: no words to look at`)
+  assert(seenAny, `${screen}: nothing to look at`)
   for (const f of found) here.set(`${screen}: ${f.kind} ${f.at}`, f)
+}
+
+/**
+ * That the check finds what it is for, on this very page: a button with words too long for it, and a page that
+ * is made too wide. Once it found nothing at all, since it looked at an empty layer.
+ */
+async function catches(page: Page) {
+  await page.evaluate(() => {
+    const planted = document.createElement('div')
+    planted.id = 'planted'
+    planted.innerHTML =
+      '<button style="width:60px;white-space:nowrap">Much too long for a button this small</button>' +
+      '<p style="position:absolute;left:calc(100vw - 40px);white-space:nowrap">Runs off the right of the screen</p>'
+    document.querySelector('main')?.prepend(planted)
+  })
+  const kinds = new Set(
+    (await page.evaluate(look)).found.filter((f) => /too long|Runs off/.test(f.words)).map((f) => f.kind),
+  )
+  assert(kinds.has('spills') && kinds.has('outside'), `what was planted is not found, only ${[...kinds].join()}`)
 }
 
 const layer = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
@@ -284,6 +303,9 @@ async function lookAt(l: Language, port: number) {
         if (!screen.startsWith('welcome')) await pressEach(mine, l, width, screen, go)
       }
       await mine.goto(base + (paths.project ?? '/'))
+      await settle(mine)
+      await catches(mine)
+      await mine.reload()
       await settle(mine)
       await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
       await settle(mine)

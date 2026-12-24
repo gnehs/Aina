@@ -65,7 +65,7 @@ The server is running when the output shows an address that ends in `/dev/`. The
 - Only people with the Developer role or higher can open it. Your own browser can’t. To look at the screen yourself, push and open `preview`. You can try the backend with `call_app`.
 - It can only read data, and only what `aina.json` of the last successful build declares. If you change that file, push first.
 - A project can only have one app in development at a time, for at most 60 minutes. After that, start it again. Use `check_command` to see the output and to stop it.
-- If it stops right away and the output has `cd ~/app/apps/` as an example, `~/app` doesn’t have this app yet. Run `git pull` with `run_command` first.
+- If the output says there’s no such directory, or to run it in the folder of an app, `~/app` doesn’t have this app yet. Run `git pull` with `run_command` first.
 - You still have to push when you’re done. What goes live is the code you pushed, not this screen.
 
 ## When something is wrong with the backend
