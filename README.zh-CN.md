@@ -109,7 +109,7 @@ docker compose logs aina
 
 ## 装之前先知道
 
-- **还在早期开发。** v0.1 已经完成，[使用说明](docs/guide/zh-CN/README.md)列出现在能用的和还没做的。
+- **还在早期开发。** v0.3 已经完成，[使用说明](docs/guide/zh-CN/README.md)列出现在能用的和还没做的。
 - **给自己和信得过的人用。** 没有公开注册，账号由管理员邀请，或由你自己的身份服务创建。
 - **Agent 要能运行命令，或支持 MCP 的 OAuth 授权。** Claude Code、Codex 能运行命令。主动式的聊天助理（Grok、ChatGPT Dots 这类）要看平台支不支持 MCP 的 OAuth。
 - **Aina 不提供 HTTPS，也不做备份。** 对外开放前请放在反向代理或 VPN 后面，并[备份文件夹](docs/guide/zh-CN/data.md#备份)。
