@@ -1360,19 +1360,26 @@ export function createAinaDb(db: Db) {
       ])
     },
 
-    /** Other people the user shares a project with (as owner or member), for picking a name to add. */
-    coMembers(userId: UserId): UserFacts[] {
+    /**
+     * Everyone else whose account is on, for picking who to add to a project. Those the user is in most
+     * projects with (as owner or member) come first, then those who most lately joined one of them.
+     */
+    peopleFor(userId: UserId): UserFacts[] {
       return db
         .all<UserRow>(
           `WITH mine AS (
              SELECT id AS project_id FROM projects WHERE owner_id = ?1
              UNION SELECT project_id FROM members WHERE user_id = ?1
-           ), people AS (
-             SELECT owner_id AS user_id FROM projects WHERE id IN (SELECT project_id FROM mine)
-             UNION SELECT user_id FROM members WHERE project_id IN (SELECT project_id FROM mine)
+           ), seats AS (
+             SELECT owner_id AS user_id, created_at AS joined_at FROM projects
+              WHERE id IN (SELECT project_id FROM mine)
+             UNION ALL SELECT user_id, created_at FROM members WHERE project_id IN (SELECT project_id FROM mine)
+           ), together AS (
+             SELECT user_id, count(*) AS shared, max(joined_at) AS latest FROM seats GROUP BY user_id
            )
-           SELECT ${userCols} FROM users WHERE id IN (SELECT user_id FROM people) AND id != ?1 AND disabled_at IS NULL
-           ORDER BY name, id`,
+           SELECT ${userCols} FROM users LEFT JOIN together ON together.user_id = users.id
+           WHERE id != ?1 AND disabled_at IS NULL
+           ORDER BY coalesce(shared, 0) DESC, latest DESC, name, id`,
           [userId],
         )
         .map(toUser)

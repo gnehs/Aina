@@ -1,18 +1,18 @@
-import { AinaIcon, Badge, Button, ConfirmDialog, Dialog, Form, MenuItem } from '@aina/ui'
-import { isComposing } from '@ui-sdk/core'
-import { type ReactNode, useCallback, useEffect, useId, useState } from 'react'
+import { AinaIcon, Badge, ConfirmDialog, Dialog, MenuItem } from '@aina/ui'
+import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { Project } from '../../domain'
-import { failureOf, notify, reportFailure } from '../../state/feedback'
+import { notify, reportFailure } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { AgentAvatar, faceOf, PersonAvatar, SwitchRow } from '../parts'
 import { MoreMenu, Reading, useReading } from '../settings/parts'
+import { AddMember } from './AddMember'
 import { AgentAccessChoice } from './AgentAccessChoice'
 import { ProjectLinks } from './links'
-import { type GrantRole, RoleSelect, usernamePattern } from './parts'
+import { type GrantRole, RoleSelect } from './parts'
 
 type Listing = Output<'members.list'>
 type Member = Listing['members'][number]
@@ -124,7 +124,14 @@ export default function ShareDialog({
   return (
     <Dialog title={t.open} open={open} onOpenChange={onOpenChange}>
       <div className="share">
-        {owner ? <AddMember projectId={project.id} disabled={busy} onAdded={reload} /> : null}
+        {owner ? (
+          <AddMember
+            projectId={project.id}
+            members={new Set(listing ? [listing.owner.userId, ...listing.members.map((m) => m.userId)] : [])}
+            disabled={busy}
+            onAdded={reload}
+          />
+        ) : null}
 
         {listing === null ? (
           <Reading of={reading} />
@@ -267,102 +274,5 @@ function PersonGroup({
       ) : null}
       {self ? <div className="share-mine">{mine}</div> : null}
     </li>
-  )
-}
-
-function AddMember({
-  projectId,
-  disabled,
-  onAdded,
-}: {
-  projectId: Project['id']
-  disabled: boolean
-  onAdded: () => Promise<void>
-}) {
-  const id = useId()
-  const [people, setPeople] = useState<Output<'members.candidates'>['people']>([])
-  const [role, setRole] = useState<GrantRole>('view')
-  const [refused, setRefused] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    api.call('members.candidates', {}).then(
-      (r) => setPeople(r.people),
-      () => setPeople([]),
-    )
-  }, [])
-
-  const submit = async (form: FormData, formEl: HTMLFormElement) => {
-    const username = String(form.get('username') ?? '').trim()
-    if (!username) return
-    const again = (why: string) => {
-      setRefused(why)
-      formEl.querySelector<HTMLInputElement>('[name=username]')?.focus()
-    }
-    // Most often the name they go by, which no account has: there is nothing to look up.
-    if (!new RegExp(`^${usernamePattern}$`).test(username)) return again(t.usernameWrong(username))
-    setBusy(true)
-    setRefused(null)
-    try {
-      const r = await api.call('members.add', { projectId, username, role })
-      const added = r.members.find((m) => m.username === username.toLowerCase())
-      notify(t.added(added?.displayName ?? username, said(role).name), { type: 'success' })
-      formEl.reset()
-      await workspace.refreshProjects()
-      await onAdded()
-    } catch (error) {
-      const failure = failureOf(error)
-      if (failure.code === 'not_allowed') again(failure.message)
-      else reportFailure(error)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Form className="share-add" aria-label={t.addTitle} onSubmit={submit}>
-      <div className="share-add-row">
-        <div className="share-add-box" data-wrong={refused !== null || undefined}>
-          <input
-            name="username"
-            aria-label={t.username}
-            aria-describedby={`${id}-about`}
-            aria-invalid={refused !== null || undefined}
-            aria-errormessage={refused ? `${id}-refused` : undefined}
-            placeholder={t.username}
-            list={`${id}-people`}
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            required
-            onChange={() => setRefused(null)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
-            }}
-          />
-          <datalist id={`${id}-people`}>
-            {people.map((p) =>
-              p.username ? (
-                <option key={p.userId} value={p.username}>
-                  {p.displayName}
-                </option>
-              ) : null,
-            )}
-          </datalist>
-          <RoleSelect value={role} label={t.role} onChange={setRole} />
-        </div>
-        <Button type="submit" variant="primary" disabled={busy || disabled}>
-          {t.add}
-        </Button>
-      </div>
-      <p className="aina-error" id={`${id}-refused`} role="alert">
-        {refused}
-      </p>
-      {refused ? null : (
-        <p className="aina-hint" id={`${id}-about`}>
-          {t.addLead(said(role).name, said(role).hint)}
-        </p>
-      )}
-    </Form>
   )
 }

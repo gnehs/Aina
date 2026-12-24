@@ -171,7 +171,7 @@ export const memberCandidates = defineAction({
   humanOnly: true,
   scope: 'account',
   mutates: false,
-  input: z.object({}),
-  example: {},
-  run: (ctx) => ({ people: ctx.services.members.candidates(ctx.session) }),
+  input: z.object({ query: z.string().max(80).optional() }),
+  example: { query: 'ming' },
+  run: (ctx, input) => ctx.services.members.candidates(ctx.session, input.query),
 })

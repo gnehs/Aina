@@ -82,7 +82,7 @@ test('what cannot be opened changes nothing and is not kept', async () => {
   w.close()
 })
 
-test('only those who see the person or the agent get the picture; for others there is none', async () => {
+test('a person’s picture is for anyone signed in, an agent’s for those who share a project with its person', async () => {
   const { w, ann, ming, stranger, agent, session, seenAs, setAgents } = await setup()
   await setAgents([20, 160, 90])
   const mine = (await setOwn(w, ann, cropped())).image ?? ''
@@ -90,11 +90,13 @@ test('only those who see the person or the agent get the picture; for others the
   const agents1 = agents[0]?.image ?? ''
   expect(agents1).toContain(agent.id)
 
+  expect((await seenAs(ming)(agents1)).status).toBe(200)
+  const refused = await seenAs(stranger)(agents1)
+  const madeUp = await seenAs(stranger)(`/api/avatars/${stranger.id}/${'0'.repeat(64)}`)
+  expect([refused.status, await refused.text()]).toEqual([404, await madeUp.text()])
+  // Whoever signs in can find anyone to add them to a project, and is shown who they are (docs/decisions/60).
   for (const image of [mine, agents1]) {
     expect((await seenAs(ming)(image)).status).toBe(200)
-    const refused = await seenAs(stranger)(image)
-    const madeUp = await seenAs(stranger)(`/api/avatars/${stranger.id}/${'0'.repeat(64)}`)
-    expect([refused.status, await refused.text()]).toEqual([404, await madeUp.text()])
     // Someone with a link has no login, and neither has curl.
     expect((await w.aina.http().request(`http://localhost:3000${image}`)).status).toBe(401)
   }
@@ -109,8 +111,11 @@ test('only those who see the person or the agent get the picture; for others the
 
   // The person leaves, and the pictures go with the project.
   await w.ok(ming.session, 'members.leave', { projectId: await onlyProject(w, ming) })
-  expect((await seenAs(ming)(mine)).status).toBe(404)
+  expect((await seenAs(ming)(mine)).status).toBe(200)
   expect((await seenAs(ming)(agents1)).status).toBe(404)
+  // A turned-off account is nobody to add: only those who already work with it still see it.
+  w.aina.aina.disableUser(ann.id)
+  expect((await seenAs(stranger)(mine)).status).toBe(404)
   w.close()
 })
 const onlyProject = async (w: World, who: TestUser) => {

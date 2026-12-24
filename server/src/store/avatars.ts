@@ -44,8 +44,10 @@ export function createAvatarTable(db: Db) {
       )
     },
     /**
-     * The avatars this person may see, as who it is → its hash: their own, those of the people they share a
-     * project with, and those of the agents of all of them, personas included. An admin sees every person's.
+     * The avatars this person may see, as who it is → its hash: their own, those of every person whose
+     * account is on (anyone signed in can find them to add them to a project), those of the people they
+     * share a project with, and those of the agents of the latter, personas included. An admin sees every
+     * person's.
      */
     seenBy(viewer: UserId): ReadonlyMap<string, string> {
       const rows = db.all<{ id: string; hash: string }>(
@@ -59,6 +61,7 @@ export function createAvatarTable(db: Db) {
          )
          SELECT user_id AS id, hash FROM avatars
           WHERE user_id IN (SELECT user_id FROM people)
+             OR user_id IN (SELECT id FROM users WHERE disabled_at IS NULL)
              OR (user_id IS NOT NULL AND EXISTS (SELECT 1 FROM users WHERE id = ?1 AND is_admin = 1))
          UNION ALL
          SELECT agent_id, hash FROM avatars
