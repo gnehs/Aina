@@ -182,14 +182,15 @@ function optionNames(type: PlainType, values: readonly Value[]): string[] {
   return [...names.values()]
 }
 
-export const problems: { readonly [R in Unread]: (column: string) => string } = {
-  format: t.lost.wrongType,
-  tooLong: t.lost.tooLong,
-  option: t.lost.noOption,
-  none: t.lost.noLinked,
-  many: t.lost.manyLinked,
-  unseen: t.lost.noTarget,
-}
+const problems = {
+  format: 'wrongType',
+  tooLong: 'tooLong',
+  option: 'noOption',
+  none: 'noLinked',
+  many: 'manyLinked',
+  unseen: 'noTarget',
+} as const satisfies Record<Unread, keyof typeof t.lost>
+export const problemWith = (why: Unread, column: string): string => t.lost[problems[why]](column)
 
 /** One value for one column, or null with what was lost said. `where` is the cell in the file. */
 export function readValue(v: Value | undefined, column: Column, where: () => string, lost: Losses): CellValue | null {
@@ -200,7 +201,7 @@ export function readValue(v: Value | undefined, column: Column, where: () => str
   // A code column keeps what the cell shows; a number in it was never one.
   const r = readCell(column.type === 'date' ? plain(v) : typeof v === 'object' ? valueText(v) : plain(v), column)
   if (r.ok) return r.value
-  lost.add(problems[r.reason](column.name), text.joins.labelled(where(), text.joins.list(r.got).slice(0, 40)))
+  lost.add(problemWith(r.reason, column.name), text.joins.labelled(where(), text.joins.list(r.got).slice(0, 40)))
   return null
 }
 

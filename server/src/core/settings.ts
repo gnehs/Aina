@@ -31,7 +31,7 @@ type Type<V> = {
    * What the environment says, where that is read otherwise: most of it was accepted before there were
    * pages. null: it cannot be meant. undefined: it says nothing about this.
    */
-  readonly given?: (raw: string) => string | null | undefined
+  readonly given?: (raw: string, name: string) => string | null | undefined
 } & (
   | { readonly kind: 'switch' | 'text' | 'url' | 'origins' | 'proxies' | 'servers' | 'timezone' | 'secret' }
   | { readonly kind: 'number'; readonly unit: SettingUnit; readonly min: number; readonly max: number }
@@ -200,12 +200,12 @@ const backendRow = <V>(r: Omit<Row<V>, 'page' | 'by'>): Row<V> => row({ page: 't
 const both = ['browser', 'terminal'] as const
 
 /**
- * The environment names it as systems do too: `ja_JP.UTF-8`. One of theirs that Aina does not speak, or `C`,
- * was not meant for Aina and says nothing.
+ * The environment names it as systems do too: `ja_JP.UTF-8`. What the system says was not meant for Aina, so one
+ * that Aina does not speak says nothing. In AINA_LANGUAGE it is a mistake.
  */
 const language: Type<Language> = {
   ...choice(languages),
-  given: (raw) => languageOf(raw) ?? (/^(c|posix)$|[_.]/i.test(raw) ? undefined : null),
+  given: (raw, name) => languageOf(raw) ?? (name === 'AINA_LANGUAGE' ? null : undefined),
 }
 
 export const serverSettings = {
@@ -563,7 +563,7 @@ export function givenBy(
     if (!name || !users.includes(by)) continue
     const written = env[name]?.trim() ?? ''
     const raw = name.endsWith('_FILE') ? readFile(written).trim() : written
-    const read = type.given ? type.given(raw) : textOf(type.read(raw))
+    const read = type.given ? type.given(raw, name) : textOf(type.read(raw))
     if (read === undefined) continue
     if (read === null) problems.push({ id, name, raw })
     else {

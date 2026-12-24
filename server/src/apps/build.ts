@@ -16,13 +16,13 @@ const worker = isolate<BuildJobs>({
   folders: platformFolders,
 })
 
-const why: Record<FailureReason, string> = {
-  timeout: text.apps.build.timeout(buildLimits.timeoutMs / 1000),
-  crashed: text.apps.build.crashed,
-  failed: text.apps.build.tooComplex,
-  busy: text.apps.build.busy,
-  too_large: text.apps.build.tooLarge,
-  unconfined: text.isolate.off,
+const why: Readonly<Record<FailureReason, () => string>> = {
+  timeout: () => text.apps.build.timeout(buildLimits.timeoutMs / 1000),
+  crashed: () => text.apps.build.crashed,
+  failed: () => text.apps.build.tooComplex,
+  busy: () => text.apps.build.busy,
+  too_large: () => text.apps.build.tooLarge,
+  unconfined: () => text.isolate.off,
 }
 const about = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
 
@@ -33,7 +33,7 @@ type Again = {
 }
 const stopped = (r: { readonly why: FailureReason }) => ({
   ok: false as const,
-  issues: [about(why[r.why])],
+  issues: [about(why[r.why]())],
   ...((r.why === 'busy' || r.why === 'unconfined') && { again: true as const }),
 })
 

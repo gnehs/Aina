@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { languages } from './core/languages'
-import { serverSettings, startupSettings } from './core/settings'
+import { givenBy, serverSettings, startupSettings } from './core/settings'
 import { withSettingsDoc } from './core/settings-doc'
 import { guideFolder } from './testing/compose'
 
@@ -81,6 +81,18 @@ test('the environment is taken in the programs’ entries only, never picked fro
 test.each(languages)('the guide in %s lists them as they are (bun run --cwd server settings:doc)', (l) => {
   const guide = read(`${guideFolder(l)}/install.md`)
   expect(guide).toBe(withSettingsDoc(guide, l))
+})
+
+test('a system that speaks a language Aina does not starts all the same; AINA_LANGUAGE has to be one of hers', () => {
+  const given = (env: Record<string, string>) => {
+    const { values, problems } = givenBy(env, 'aina')
+    return problems[0]?.name ?? values.language ?? null
+  }
+  for (const LANG of ['fr', 'fr_FR.UTF-8', 'fr@euro', 'C', 'C.UTF-8', 'POSIX']) expect(given({ LANG })).toBeNull()
+  expect(given({ LANG: 'ja_JP.UTF-8' })).toBe('ja')
+  expect(given({ LANG: 'ja_JP.UTF-8', LC_ALL: 'en_US.UTF-8' })).toBe('en')
+  expect(given({ LANG: 'ja_JP.UTF-8', AINA_LANGUAGE: 'zh-CN' })).toBe('zh-CN')
+  for (const AINA_LANGUAGE of ['fr', 'fr_FR']) expect(given({ AINA_LANGUAGE })).toBe('AINA_LANGUAGE')
 })
 
 test('the scan finds what it is there to find', () => {

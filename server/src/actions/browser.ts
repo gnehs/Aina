@@ -47,6 +47,7 @@ import {
 import { Picture } from '../core/picture'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
+import { inLanguage, serverLanguage } from '../core/speaking'
 import { placed } from '../core/tab-row'
 import { text } from '../core/text'
 import { anyToken, type Gate, type Handle } from '../gate/gate'
@@ -664,7 +665,11 @@ export function createBrowser(deps: BrowserDeps) {
     return about.preview ? text.browser.downloadPreview : null
   }
 
-  function onDownload(desk: Desk, d: Events['download']) {
+  /** What becomes of it is written down for the person whose browser it is, in their language. */
+  const onDownload = (desk: Desk, d: Events['download']) =>
+    inLanguage(aina.user(desk.userId)?.language ?? serverLanguage(), () => keepDownload(desk, d))
+
+  function keepDownload(desk: Desk, d: Events['download']) {
     const agentId = d.lane === 'owner' ? null : (d.lane as AgentId)
     const lane = agentId && desk.lanes.get(agentId)
     const host = hostOf(desk.tabs.find((t) => t.id === d.tab)?.url ?? '')

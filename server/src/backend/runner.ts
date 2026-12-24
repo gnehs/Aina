@@ -33,10 +33,10 @@ const passed = ['PATH', 'HOME', 'TMPDIR', 'AINA_PORT', 'AINA_TERMINAL', 'AINA_BA
 const longestGraceMs = 45_000
 
 /** Where nothing runs programs: every ask says why. */
-export function absentRunner(why: string): Runner {
-  const no = () => Promise.reject(new RunFailure('unavailable', why))
+export function absentRunner(why: () => string): Runner {
+  const no = () => Promise.reject(new RunFailure('unavailable', why()))
   return {
-    problem: async () => why,
+    problem: async () => why(),
     tryOut: no,
     fetch: no,
     scheduled: no,
@@ -73,8 +73,8 @@ const failure = (f: RunFailed) => new RunFailure(f.code, f.detail)
 export function createBackendRunner(env: Environment | null, opts: { told: () => Told }): Runner {
   const terminal = env?.AINA_TERMINAL_SOCKET?.trim()
   const socket = env?.AINA_BACKEND_SOCKET?.trim() || (terminal ? join(dirname(terminal), 'b.sock') : null)
-  if (!env || (!socket && process.platform !== 'darwin')) return absentRunner(backendWords.absent)
-  if (!socket && env.AINA_TERMINAL !== 'macos') return absentRunner(backendWords.mac)
+  if (!env || (!socket && process.platform !== 'darwin')) return absentRunner(() => backendWords.absent)
+  if (!socket && env.AINA_TERMINAL !== 'macos') return absentRunner(() => backendWords.mac)
 
   const runs = new Map<string, Run>()
   const listeners = new Set<(run: RunRecord) => void>()

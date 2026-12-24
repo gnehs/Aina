@@ -16,7 +16,7 @@ import { type Lost, losses } from '../imports/shape'
 import { isolate } from '../isolate/pool'
 import { limits } from '../kinds/database/model'
 import { addressed, addVersion, CurlSchema, downloadCommand } from '../kinds/files/actions'
-import { liveIn } from '../kinds/files/library'
+import { folderOfNoApp, liveIn } from '../kinds/files/library'
 import type { ExportJobs } from './child'
 import { collect, spool, type Wanted } from './collect'
 import { exportName } from './filename'
@@ -115,8 +115,9 @@ export const saveExport = defineAction({
   run(tx, input, { name, lost, ...body }) {
     tx.node(input.nodeId)
     // Always a new file: an export never becomes a version of something a person put there.
-    const free = createNamer(liveIn(tx, t.folder).map((f) => f.name))(name)
-    const file = { file_id: newId.file(), folder: t.folder, name: free, version: 0, tags: '[]', deleted_at: null }
+    const folder = folderOfNoApp(tx, t.folder)
+    const free = createNamer(liveIn(tx, folder).map((f) => f.name))(name)
+    const file = { file_id: newId.file(), folder, name: free, version: 0, tags: '[]', deleted_at: null }
     return { file: addVersion(tx, file, body), lost }
   },
 })

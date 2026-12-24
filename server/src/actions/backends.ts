@@ -23,6 +23,7 @@ import { type AppPlace, pathOf } from '../core/app-places'
 import type { ServerCaller } from '../core/apps'
 import { fail, notFound } from '../core/errors'
 import type { NodeId, ProjectId } from '../core/ids'
+import { speaking } from '../core/speaking'
 import { untilCut } from '../core/streams'
 import { text } from '../core/text'
 import type { AppConnections } from './app-connections'
@@ -308,7 +309,8 @@ export function createBackends(deps: {
     const broken = (): Stop | null => (!cut.aborted ? null : cut.reason === 'held' ? 'held' : 'ended')
 
     let outgoing = 0
-    const env: Env = async (call, signal) => {
+    // The program asks over a connection of everybody's: said to it in the language of who this run is for.
+    const env: Env = speaking(async (call, signal) => {
       // Asked again for every call: what was taken back meanwhile is gone.
       const now = caller.enter((s) => apps.during(s, place, caller.build), broken)
       if (!now || cut.aborted) return failed('not_found', notFound.message)
@@ -343,7 +345,7 @@ export function createBackends(deps: {
       if (!out.signal.aborted) return answer
       if (answer.kind === 'response') answer.body.cancel().catch(() => undefined)
       return failed('held', t.heldOut)
-    }
+    })
 
     const unit: Unit = { ...key, share: principalOf(actor), source: () => program.source() }
     /** Why it came to nothing. */

@@ -20,7 +20,7 @@ import { text as server } from '../../server/src/core/text'
 import { text as en } from '../src/languages/en'
 import { text as ja } from '../src/languages/ja'
 import { text as zhCN } from '../src/languages/zh-CN'
-import { settingsPaths } from '../src/state/router'
+import type { settingsPaths } from '../src/state/router'
 import { type WebWords, text as zhTW } from '../src/text'
 import { assert, call, createScript, setupLink, startServer, stopServer } from './harness'
 
@@ -30,6 +30,23 @@ const words: Record<Language, WebWords> = { 'zh-TW': zhTW, en, ja, 'zh-CN': zhCN
 const asked = process.argv.slice(2).filter(isLanguage)
 /** Traditional Chinese first: the others are held against it. */
 const checked = asked.length ? (['zh-TW', ...asked.filter((l) => l !== 'zh-TW')] as const) : languages
+/** As the router has them, whose file needs a browser to load. The type has the addresses too. */
+const sections: typeof settingsPaths = {
+  profile: '/settings',
+  login: '/settings/login',
+  devices: '/settings/devices',
+  agents: '/agents',
+  secrets: '/settings/secrets',
+  people: '/admin',
+  general: '/admin/general',
+  site: '/admin/login',
+  address: '/admin/address',
+  storage: '/admin/files',
+  browser: '/admin/browser',
+  terminal: '/admin/terminal',
+  network: '/admin/network',
+  other: '/admin/other',
+}
 const widths = [1280, 390] as const
 const { step, openTab, shot, measured, finish } = createScript({
   name: 'languages-layout',
@@ -121,7 +138,7 @@ function look(): Finding[] {
 
 const all = new Map<string, Map<string, Finding>>()
 const settle = async (page: Page) => {
-  await page.waitForLoadState('networkidle').catch(() => undefined)
+  await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => undefined)
   await page.waitForTimeout(350)
 }
 
@@ -213,7 +230,7 @@ for (const l of checked) {
       const mine = await openTab(context)
       const screens = {
         ...paths,
-        ...Object.fromEntries(Object.entries(settingsPaths).map(([s, p]) => [`settings-${s}`, p])),
+        ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
       }
       for (const [screen, path] of Object.entries(screens)) {
         await mine.goto(BASE + path)
