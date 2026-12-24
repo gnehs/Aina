@@ -10,6 +10,9 @@ type Picture = { readonly width: number; readonly height: number; readonly quali
 export function createCast(send: Send, firstMs = 400) {
   let turn = 0
   let waiting: ReturnType<typeof setTimeout> | null = null
+  /** When the picture shown last was drawn, and how many older ones came since. */
+  let drawnLast = Number.NEGATIVE_INFINITY
+  let older = 0
   const settle = () => {
     if (waiting) clearTimeout(waiting)
     waiting = null
@@ -37,8 +40,21 @@ export function createCast(send: Send, firstMs = 400) {
 
   return {
     start: (picture: Picture) => start(picture),
-    /** A picture arrived. */
-    seen: settle,
+    /**
+     * A picture arrived. Whether to show it: Chromium encodes the three on their way at the same time, and on a
+     * busy machine an older one is ready after a newer one. Of a page that stopped, that one would stay.
+     */
+    seen(drawn: number): boolean {
+      // No more than the two others can be late. After that it is the clock, which was set back.
+      if (drawn < drawnLast && older < 2) {
+        older++
+        return false
+      }
+      drawnLast = drawn
+      older = 0
+      settle()
+      return true
+    },
     async stop() {
       turn++
       settle()
