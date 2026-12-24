@@ -21,7 +21,7 @@ export type Cells = { [column: string]: CellValue | null }
 export type Row = {
   rowId: string
   cells: { [column: string]: CellValue | undefined }
-  /** 别的表连过来的字段，一格最多给 20 个名称。超过时这里是那一格的总数，全部的列到那张表查。 */
+  /** 别的表连过来的字段，一格最多给 20 个名称。超过时这里是那一格的总数，全部的行，到那张表查。 */
   totals?: { [column: string]: number }
 }
 export type ColumnInfo = {
