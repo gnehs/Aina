@@ -95,6 +95,9 @@ import { join } from 'node:path'
 const kept: string[] = [JSON.stringify(process.env)]
 
 export default {
+  async scheduled(controller, env) {
+    await env.database('${notes}').insert({ 名稱: '定時 ' + controller.cron })
+  },
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url)
     const ask = async (path: string, init?: RequestInit) => {
@@ -640,6 +643,35 @@ try {
   await script.step(ann.page, '終端機服務停掉：APP 說後端現在不能執行，畫面照常打開', async () => {
     await stack.halt('terminal')
     await opens(bob.page, live, '終端機服務沒有回應')
+  })
+
+  await script.step(ann.page, '重開錯過的排程，終端機比 aina 晚開也會自己補跑，只跑一次', async () => {
+    type Run = { state: string; attempts: number; endedAt: string | null; problem: { code: string } | null }
+    // Two minutes on at most, once a day: it comes up once, while nothing runs.
+    const at = new Date(Math.ceil(Date.now() / 60_000 + 0.5) * 60_000)
+    const source = { kind: 'cron', cron: `${at.getUTCMinutes()} ${at.getUTCHours()} * * *`, timezone: 'UTC' }
+    const { id } = await call<{ id: string }>(desk, 'automation.save', {
+      ...{ projectId, name: '每天記一筆', source, action: { kind: 'app', nodeId: node } },
+    })
+    const runs = async () => (await call<{ runs: Run[] }>(desk, 'automation.runs', { projectId, triggerId: id })).runs
+    const before = await rows()
+    assert((await runs()).length === 0, 'it ran before its time')
+    // A page that is open would go on asking aina while it is not there.
+    for (const p of [ann.page, bob.page, carol.page, desk]) await p.goto('about:blank')
+    await stack.halt('aina')
+    await Bun.sleep(at.getTime() - Date.now() + 5_000)
+    await stack.says(await stack.resume('aina'), 'listening on')
+    await desk.goto(BASE)
+    await Bun.sleep(12_000)
+    const [waiting] = await runs()
+    assert(
+      waiting && waiting.attempts > 0 && waiting.endedAt === null,
+      `without the terminal: ${JSON.stringify(waiting)}`,
+    )
+    await stack.says(await stack.resume('terminal'), 'backend program ready')
+    const [done] = await until('it ran', async () => (await runs())[0]?.state === 'done' && runs(), 120_000)
+    assert(done && done.attempts > 1 && done.problem === null, JSON.stringify(done))
+    assert((await runs()).length === 1 && (await rows()) === before + 1, `${await rows()} rows after ${before}`)
   })
 
   await browser.close()
