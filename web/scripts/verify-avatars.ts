@@ -174,7 +174,8 @@ try {
 
   await step(page, 'the keyboard alone does all of it', async () => {
     const before = await picture(page).getAttribute('src')
-    await profile(page).getByRole('button', { name: '換圖片' }).focus()
+    // It cannot be pressed until the picture is back on the server too, a moment after it shows.
+    await profile(page).getByRole('button', { name: '換圖片', disabled: false }).focus()
     const chooser = page.waitForEvent('filechooser')
     await page.keyboard.press('Enter')
     await (await chooser).setFiles(png(photo))
