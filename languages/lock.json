@@ -77,8 +77,26 @@
   "languages/ja/sdk/src/types.ts": {
     "": "b29b248a.60eee0cc"
   },
+  "languages/ja/server/src/apps/agents-guide.md": {
+    "": "cff25917.acdd65bf"
+  },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "eb2f5daa.44613bf6"
+  },
+  "languages/ja/skills/app-ui/SKILL.md": {
+    "": "c0cb267b.45f57ff4"
+  },
+  "languages/ja/skills/build-app/SKILL.md": {
+    "": "3483caf4.9a5af2d2"
+  },
+  "languages/ja/skills/build-app/example/App.tsx": {
+    "": "22be8c9d.d54a5352"
+  },
+  "languages/ja/skills/build-app/example/aina.json": {
+    "": "81c1b3b8.81c1b3b8"
+  },
+  "languages/ja/skills/debug-app/SKILL.md": {
+    "": "1062128c.0eeb65bc"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
     "": "23434fc8.53453486"
