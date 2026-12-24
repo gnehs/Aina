@@ -11,7 +11,20 @@ import type { DateRangeInputProps } from './types'
 const t = text.dateRange
 
 export function DateRangeInput(props: DateRangeInputProps) {
-  const { label, startName, endName, value, defaultValue, onChange, min, max, required, disabled } = props
+  const {
+    label,
+    startLabel = t.start,
+    endLabel = t.end,
+    startName,
+    endName,
+    value,
+    defaultValue,
+    onChange,
+    min,
+    max,
+    required,
+    disabled,
+  } = props
   const id = useId()
   const inField = useContext(InField)
   const box = useRef<HTMLDivElement>(null)
@@ -43,9 +56,9 @@ export function DateRangeInput(props: DateRangeInputProps) {
     onChange?.(range)
   }
 
-  const side = (which: 'start' | 'end', name: string | undefined) => (
+  const side = (which: 'start' | 'end', name: string | undefined, called: string) => (
     <div className="aina-range-side" data-side={which}>
-      <label htmlFor={`${id}-${which}`}>{t[which]}</label>
+      <label htmlFor={`${id}-${which}`}>{called}</label>
       <DateInput
         id={`${id}-${which}`}
         name={name}
@@ -65,8 +78,8 @@ export function DateRangeInput(props: DateRangeInputProps) {
     <div ref={box} className="aina-range" role="group" aria-labelledby={!inField && label ? `${id}-label` : undefined}>
       {/* The two fields have their own names; the Field around names the pair. */}
       <InField value={false}>
-        {side('start', startName)}
-        {side('end', endName)}
+        {side('start', startName, startLabel)}
+        {side('end', endName, endLabel)}
       </InField>
     </div>
   )

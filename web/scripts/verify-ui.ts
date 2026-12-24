@@ -361,6 +361,24 @@ async function gallery(browser: Browser) {
     assert((await form.getByLabel('開始').inputValue()) === '', 'the reset kept the date')
   })
 
+  await step(page, '清單上的數字加減：改了就存，打字停下來才存，存不進去會回到原樣並說原因', async () => {
+    const frame = await show(page, 'controls')
+    const row = (name: string) => frame.getByRole('listitem').filter({ hasText: name })
+    const saved = frame.locator('#stock-saved')
+    const battery = row('電池')
+    // The second press comes while the first is being written: both arrive, in order.
+    await battery.getByRole('button', { name: '減少' }).click({ clickCount: 2 })
+    await saved.filter({ hasText: /^電池 11、電池 10$/ }).waitFor()
+    const field = battery.getByRole('spinbutton')
+    await field.fill('')
+    await field.pressSequentially('30', { delay: 200 })
+    await saved.filter({ hasText: /^電池 11、電池 10、電池 30$/ }).waitFor()
+    assert((await field.inputValue()) === '30', 'the number went back')
+    await row('紙杯').getByRole('button', { name: '增加' }).click()
+    await row('紙杯').getByRole('alert').filter({ hasText: '你只能看，不能改' }).waitFor()
+    assert((await row('紙杯').getByRole('spinbutton').inputValue()) === '5', 'what was not saved stayed')
+  })
+
   await step(page, '可搜尋的選單：打字選、多選進 FormData、重複的選項只列一次，對話框裡 Esc 先關清單', async () => {
     const frame = await show(page, 'search')
     const box = (name: string) => frame.getByRole('combobox', { name, exact: true })

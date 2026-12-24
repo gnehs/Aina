@@ -1,6 +1,7 @@
 @layer aina {
   .aina-stepper {
     display: flex;
+    flex-wrap: wrap;
     justify-self: start;
     gap: 4px;
     width: 11em;
@@ -14,6 +15,9 @@
       text-align: center;
       font-variant-numeric: tabular-nums;
       appearance: textfield;
+    }
+    & > .aina-error {
+      flex: 1 0 100%;
     }
     & > input::-webkit-inner-spin-button,
     & > input::-webkit-outer-spin-button {

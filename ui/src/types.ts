@@ -196,8 +196,9 @@ export type ListItemProps = {
   title: ReactNode
   /** 標題下面的小字。 */
   meta?: ReactNode
+  /** AinaIcon，一列是一個人時放 Avatar。 */
   icon?: ReactNode
-  /** 右邊的按鈕、Badge 或 Menu。 */
+  /** 右邊的按鈕、Badge、Menu，或改了就存的 NumberStepper。 */
   actions?: ReactNode
   /** 按整列要做的事。 */
   onClick?: () => void
@@ -248,8 +249,8 @@ export type GalleryProps = {
   empty?: ReactNode
 }
 export type LoadingProps = {
-  /** 畫出內容形狀的灰塊：清單、卡片、數字卡或一段文字。沒給時是轉圈和字。 */
-  of?: 'list' | 'cards' | 'stats' | 'text'
+  /** 畫出內容形狀的灰塊：清單（預設）、卡片、數字卡或一段文字。spinner 是轉圈和字，給按下去才開始的事。 */
+  of?: 'list' | 'cards' | 'stats' | 'text' | 'spinner'
   /** 幾塊，預設 3。 */
   count?: number
   children?: ReactNode
@@ -410,7 +411,7 @@ export interface Ui {
   /** 下拉選單，裡面放 option。
    * @example <Select name="kind"><option>餐飲</option><option>交通</option></Select> */
   Select(props: SelectProps): ReactElement
-  /** 日期，值是 2026-04-01。time 連時間一起選。
+  /** 一天，值是 2026-04-01。time 連時間一起選。兩天的起訖用 DateRangeInput。
    * @example <DateInput name="date" defaultValue="2026-04-01" /> */
   DateInput(props: DateInputProps): ReactElement
   /** 核取，旁邊有字。
@@ -458,8 +459,8 @@ export interface Ui {
   /** 表格，手機上每列變成卡片。
    * @example <Table label="花費" columns={[{ label: '名稱', cell: (r) => r.cells['名稱'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
   Table<Item>(props: TableProps<Item>): ReactElement
-  /** 清單，裡面是 ListItem：標題、小字、圖示和右邊的動作。
-   * @example <List label="待辦"><ListItem title="訂機票" meta="4 月 1 日" actions={<Badge tone="success">完成</Badge>} /></List> */
+  /** 清單，裡面是 ListItem：標題、小字、圖示和右邊的動作。一列是一個人時 icon 放 Avatar。
+   * @example <List label="旅伴"><ListItem icon={<Avatar name="小美" />} title="小美" meta="4 月 1 日加入" actions={<Badge tone="success">已付</Badge>} /></List> */
   List(props: ListProps): ReactElement
   ListItem(props: ListItemProps): ReactElement
   /** 時間軸：行程和紀錄，裡面是 TimelineItem。
@@ -469,8 +470,8 @@ export interface Ui {
   /** 固定比例的圖片，載入中有底色，讀不到時有替代的樣子。
    * @example <Image src={fileUrl(file)} alt="清水寺" /> */
   Image(props: ImageProps): ReactElement
-  /** 圖片格：手機一排兩張以上，點了看大圖，可以左右換張。
-   * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '清水寺' }]} /> */
+  /** 圖片格：手機一排兩張以上，點了看大圖，可以左右換張。caption 是照片下面看得到的字。
+   * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '傍晚的清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
   /** 卡片。好幾張放進 Grid。
    * @example <Card title="京都" meta="4 天" onClick={() => {}} /> */
@@ -498,8 +499,8 @@ export interface Ui {
   /** 留在畫面上的說明、警告或錯誤。
    * @example <Notice tone="danger">讀不到資料，請再試一次。</Notice> */
   Notice(props: NoticeProps): ReactElement
-  /** 讀取中，of 畫出灰塊。只用在第一次載入（data 還是 null 時），重新讀取時留著原本的內容。
-   * @example <Loading of="list" /> */
+  /** 讀取中，照內容的形狀畫出灰塊。只用在第一次載入（data 還是 null 時），重新讀取時留著原本的內容。
+   * @example <Loading of="cards" /> */
   Loading(props: LoadingProps): ReactElement
   /** 還沒有內容時，放在內容會出現的地方：一句話，加上第一步的按鈕。
    * @example <EmptyState title="還沒有花費" action={<Button><Plus />記一筆</Button>} /> */
@@ -512,11 +513,11 @@ export interface Ui {
    * @example <DetailList><DetailRow label="合計">$9</DetailRow></DetailList> */
   DetailList(props: DetailListProps): ReactElement
   DetailRow(props: DetailRowProps): ReactElement
-  /** 清單接著載入，limit 最多 500。
+  /** 超過 50 筆的清單先列 50 筆，下面放它。有篩選時先篩再 slice，total 給篩完的筆數。
    * @example <LoadMore shown={50} total={120} onLoadMore={() => {}} /> */
   LoadMore(props: LoadMoreProps): ReactElement | null
-  /** 人的頭貼。
-   * @example <Avatar name="小美" /> */
+  /** 人的頭貼，沒有照片也能用。畫面上列出人時，每個名字前面都放：ListItem 的 icon，或表格的第一欄。
+   * @example <Table label="訂單" columns={[{ label: '誰', cell: (name) => <><Avatar small name={name} /> {name}</> }]} rows={['小美', '阿明']} rowKey={(name) => name} /> */
   Avatar(props: AvatarProps): ReactElement
   /** 二到四選一。大塊內容用 Tabs。
    * @example <SegmentedControl label="檢視" options={[{ value: 'a', label: '地圖' }]} /> */
@@ -524,11 +525,11 @@ export interface Ui {
   /** 超過十項或多選用它，否則 Select。
    * @example <SearchSelect name="who" options={['小美']} /> */
   SearchSelect(props: SearchSelectProps): ReactElement
-  /** 起訖日期。一天用 DateInput。
-   * @example <DateRangeInput startName="from" endName="to" /> */
+  /** 從哪天到哪天，結束不會早於開始。不要放兩個 DateInput，兩格的名稱可以改。
+   * @example <DateRangeInput startLabel="出發" endLabel="回來" value={{ start: '', end: '' }} onChange={({ start, end }) => console.log(start, end)} /> */
   DateRangeInput(props: DateRangeInputProps): ReactElement
-  /** 加減整數。金額用 Input。
-   * @example <NumberStepper name="n" /> */
+  /** 數量和人數，兩邊有加減按鈕，也能直接打。放在清單的一列時用 onSave，改了就存。金額用 Input。
+   * @example <NumberStepper aria-label="電池的數量" min={0} value={12} onSave={async (n) => console.log(n)} /> */
   NumberStepper(props: NumberStepperProps): ReactElement
   /** 星星評分，可 readOnly。
    * @example <Rating label="評分" name="score" /> */
@@ -612,6 +613,9 @@ export type DateRange = { start: string; end: string }
 export type DateRangeInputProps = {
   /** 這一組的名稱。放在 Field 裡時不用給。 */
   label?: string
+  /** 兩格各自的名稱，預設「開始」「結束」。照人的說法改，例如「出發」「回來」。 */
+  startLabel?: string
+  endLabel?: string
   /** 在 Form 裡取開始和結束用的名稱。 */
   startName?: string
   endName?: string
@@ -624,7 +628,13 @@ export type DateRangeInputProps = {
   disabled?: boolean
 }
 /** 就是原生的 type="number"：value、defaultValue、onChange、name、min、max、step 都一樣，兩邊多了加減按鈕。 */
-export type NumberStepperProps = Omit<ComponentProps<'input'>, 'type'>
+export type NumberStepperProps = Omit<ComponentProps<'input'>, 'type'> & {
+  /**
+   * 清單上改了馬上存：value 給那一列現在的數字，這裡回傳寫入的 Promise，不用 onChange 和儲存的按鈕。
+   * 按加減馬上呼叫，打字停下來才呼叫，前一次寫完才寫下一次。失敗時數字會回去，並在下面顯示原因。
+   */
+  onSave?: (value: number) => Promise<unknown>
+}
 export type RatingProps = {
   /** 這一組的名稱。放在 Field 裡時不用給。 */
   label?: string

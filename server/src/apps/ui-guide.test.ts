@@ -50,7 +50,7 @@ test('everything exported is described, and every whole component has a use and 
   )
   expect(names.toSorted()).toEqual(listed.toSorted())
   for (const e of uiEntries.filter((e) => !e.use)) expect(examples.join('\n')).toMatch(new RegExp(`${e.name}|Menu`))
-  expect(uiCatalog.length).toBeLessThan(6_000)
+  expect(uiCatalog.length).toBeLessThan(7_000)
 })
 
 test('the examples and the starting page build, and pass the type check a new repo comes with', async () => {

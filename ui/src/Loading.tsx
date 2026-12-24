@@ -4,8 +4,8 @@ import { Spinner } from './glyphs'
 import { text } from './text'
 import type { LoadingProps } from './types'
 
-export function Loading({ of, count = 3, children = text.loading }: LoadingProps) {
-  if (!of)
+export function Loading({ of = 'list', count = 3, children = text.loading }: LoadingProps) {
+  if (of === 'spinner')
     return (
       <div className="aina-loading" role="status">
         <Spinner />
