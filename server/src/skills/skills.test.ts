@@ -306,7 +306,7 @@ describe('build-app, followed to the letter', () => {
     const now = await overview(w, ann.session, project, node.app as NodeId)
     expect(now).toMatchObject({ live: { number: 2 }, latest: { number: 2, ok: true, requested: null } })
     // What the example writes fits the columns the guide makes.
-    const cells = { 名稱: '海邊的卡夫卡', 作者: null, 狀態: '想讀' }
+    const cells = { 名稱: '海邊的卡夫卡', 作者: null, 狀態: '想讀', 讀到第幾章: 3 }
     const { basis: at } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
     await w.ok(ann.session, 'database.write_rows', {
       projectId: project,
