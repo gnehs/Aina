@@ -13,7 +13,21 @@ export const text = {
   noValue: '—',
   change: (up: boolean, by: string) => `${up ? '多' : '少'} ${by}`,
   same: '一樣',
+  filter: {
+    all: '全部',
+  },
+  image: {
+    failed: (alt: string) => (alt ? `讀不到圖片：${alt}` : '讀不到圖片'),
+    open: (name: string) => `看大圖：${name}`,
+    position: (n: number, of: number) => `${n} / ${of}`,
+    previous: '上一張',
+    next: '下一張',
+  },
   date: {
+    weekdays: ['日', '一', '二', '三', '四', '五', '六'],
+    week: (day: string) => `週${day}`,
+    spoken: (m: number, d: number, weekday: string, today: boolean) =>
+      `${m} 月 ${d} 日 星期${weekday}${today ? '，今天' : ''}`,
     open: '打開月曆',
     calendar: '月曆',
     previousMonth: '上個月',

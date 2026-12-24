@@ -1,0 +1,56 @@
+@layer aina {
+  .aina-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 28px 16px;
+    color: var(--aina-ink-muted);
+    font-size: var(--aina-text-control);
+    animation: aina-appear 120ms 150ms ease backwards;
+    & svg {
+      width: 16px;
+      height: 16px;
+      color: var(--aina-icon);
+    }
+  }
+  /* Grey blocks where the content will stand. Both come after 150 ms, so what is quick never flashes. */
+  .aina-skeleton {
+    display: grid;
+    gap: 10px;
+    animation: aina-appear 160ms 150ms ease backwards;
+    &[data-of="cards"] {
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 18px;
+    }
+    &[data-of="stats"] {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+      gap: var(--aina-space-3);
+    }
+  }
+  .aina-skeleton-block {
+    height: 38px;
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-paper-side);
+    [data-of="text"] > & {
+      height: 16px;
+      border-radius: 5px;
+      &:last-child {
+        width: 60%;
+      }
+    }
+    [data-of="cards"] > & {
+      height: 132px;
+      border-radius: var(--aina-radius-l);
+    }
+    [data-of="stats"] > & {
+      height: 92px;
+      border-radius: var(--aina-radius-l);
+    }
+  }
+  @keyframes aina-appear {
+    from {
+      opacity: 0;
+    }
+  }
+}

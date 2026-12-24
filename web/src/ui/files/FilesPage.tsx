@@ -1,4 +1,4 @@
-import { AinaIcon, Button } from '@aina/ui'
+import { AinaIcon, Button, Loading } from '@aina/ui'
 import { createFileInputController } from '@ui-sdk/react/file-input'
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator } from '@ui-sdk/react/menu'
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
@@ -32,7 +32,6 @@ import { DetailsPanel, useDetails } from '../main/Details'
 import { EmptyHero } from '../main/EmptyHero'
 import { Stranded } from '../main/Stranded'
 import { leaveDetails, openHistory } from '../overlays'
-import { Waiting } from '../parts'
 import { type Merge, MergeDialog, MoveDialog, TagDialog, whatOf } from './dialogs'
 import { carriesFiles, readDrop, readPicked } from './drop'
 import { type FileActions, FileDetails } from './FileDetails'
@@ -76,7 +75,13 @@ function LibraryPage({ project, route }: { project: Project; route: FilesRoute }
     return (
       <div className="main-scroll">
         <div className="files-wait">
-          {state.status === 'failed' ? <p role="status">{text.main.loadFailed}</p> : <Waiting count={8} />}
+          {state.status === 'failed' ? (
+            <p role="status">{text.main.loadFailed}</p>
+          ) : (
+            <Loading of="list" count={8}>
+              {text.main.loading}
+            </Loading>
+          )}
         </div>
       </div>
     )

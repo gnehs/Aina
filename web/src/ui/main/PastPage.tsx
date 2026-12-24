@@ -1,4 +1,4 @@
-import { AinaIcon, Button } from '@aina/ui'
+import { AinaIcon, Button, Loading } from '@aina/ui'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -11,7 +11,6 @@ import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { fillsMain, kindViews } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
-import { Waiting } from '../parts'
 
 const t = text.past
 type Past = Output<'timemachine.node_at'>
@@ -61,7 +60,9 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
   if (load.status === 'loading') {
     return (
       <div className="page">
-        <Waiting of="text" count={5} />
+        <Loading of="text" count={5}>
+          {text.main.loading}
+        </Loading>
       </div>
     )
   }
@@ -97,7 +98,17 @@ export function PastPage({ project, now, at }: { project: Project; now: NodeRout
         <h1 id="page-title" className={fills ? 'visually-hidden' : 'page-title'}>
           {title}
         </h1>
-        {view ? <OnDemand key={past.kind} of={view} fallback={<Waiting of="text" count={5} />} /> : null}
+        {view ? (
+          <OnDemand
+            key={past.kind}
+            of={view}
+            fallback={
+              <Loading of="text" count={5}>
+                {text.main.loading}
+              </Loading>
+            }
+          />
+        ) : null}
       </article>
     </div>
   )

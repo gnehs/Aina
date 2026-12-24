@@ -1,5 +1,5 @@
 import '../styles/auth.css'
-import { AinaIcon, Button, Field, Form, IconButton, Input } from '@aina/ui'
+import { AinaIcon, Button, Field, Form, IconButton, Input, Loading } from '@aina/ui'
 import { useEffect, useRef, useState } from 'react'
 import {
   CeremonyError,
@@ -16,7 +16,7 @@ import { clearSsoFailure, ssoFailure, ssoFailureText } from '../state/sso'
 import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { copyText } from './clipboard'
-import { Fold, Waiting } from './parts'
+import { Fold } from './parts'
 
 function messageOf(error: unknown): string {
   if (!(error instanceof CeremonyError)) return text.signIn.failed
@@ -168,7 +168,9 @@ export default function LoginPage() {
           <p className="entry-lead">{text.connect.logInFirst}</p>
         ) : null}
         {methods === null ? (
-          <Waiting count={4} />
+          <Loading of="list" count={4}>
+            {text.main.loading}
+          </Loading>
         ) : (
           <>
             {methods.password ? (

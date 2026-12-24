@@ -1,4 +1,4 @@
-import { AinaIcon, Button } from '@aina/ui'
+import { AinaIcon, Button, Loading } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -20,7 +20,7 @@ import { text } from '../../text'
 import { absoluteTime, dayOf, relativeTime, timeInDay } from '../format'
 import { ProjectIcon } from '../icons'
 import { setPanel } from '../overlays'
-import { ActorAvatar, Waiting } from '../parts'
+import { ActorAvatar } from '../parts'
 import { changesIn, type Entry, entriesOf, groupsOf, plainBlock } from './changes'
 import {
   describe,
@@ -479,7 +479,9 @@ export function RecentChanges({
   return (
     <section aria-label={text.history.title}>
       {changes === null ? (
-        <Waiting count={5} />
+        <Loading of="list" count={5}>
+          {text.main.loading}
+        </Loading>
       ) : changes === 'failed' ? (
         <div className="history-failed">
           <p className="muted">{text.history.loadFailed}</p>

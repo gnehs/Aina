@@ -297,8 +297,8 @@ function instrument() {
     return [...host.querySelectorAll('canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200 && drawn(c))
   }
   const spinner = () =>
-    [...document.querySelectorAll('.main .muted, .main .waiting, .main .late, .main .app-note, .boot')].some(
-      (e) => seen(e) && (e.matches('.waiting') || /載入|讀取中|正在打開/.test(e.textContent ?? '')),
+    [...document.querySelectorAll('.main .muted, .main .aina-skeleton, .main .late, .main .app-note, .boot')].some(
+      (e) => seen(e) && (e.matches('.aina-skeleton') || /載入|讀取中|正在打開/.test(e.textContent ?? '')),
     )
   const something = () => {
     const main = document.querySelector('.main-body')

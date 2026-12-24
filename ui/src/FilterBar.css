@@ -1,0 +1,22 @@
+@layer aina {
+  .aina-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 0 13px;
+    border-radius: 999px;
+    font-size: var(--aina-text-control);
+    @media (pointer: coarse) {
+      min-height: 40px;
+    }
+  }
+  .aina-chip-count {
+    color: var(--aina-ink-muted);
+    font-size: var(--aina-text-tiny);
+    font-variant-numeric: tabular-nums;
+    .aina-chip:has(input:checked) & {
+      color: var(--aina-accent-ink);
+    }
+  }
+}

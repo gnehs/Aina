@@ -147,6 +147,29 @@ export type TabsProps<Value extends string> = {
   defaultValue?: Value
   onChange?: (value: Value) => void
 }
+/** 一個篩選的選項。只給字串時，值和顯示的字相同。 */
+export type FilterOption<Value extends string> = Value | { value: Value; label?: ReactNode; count?: number }
+export type FilterBarProps<Value extends string> = {
+  /** 讀屏念的名稱，例如「類別」。 */
+  label: string
+} & (
+  | { options: readonly FilterOption<Value>[]; data?: never; column?: never }
+  /** 選項和數量從資料的這一欄算出來。data 和圖表收的相同。 */
+  | { data: ChartData; column: string; options?: never }
+) &
+  (
+    | { multiple?: false; value: Value | null; onChange: (value: Value | null) => void }
+    | { multiple: true; value: readonly Value[]; onChange: (value: Value[]) => void }
+  )
+export type DateBarProps = {
+  /** 讀屏念的名稱，例如「日期」。 */
+  label: string
+  /** 2026-04-01 這種字串，直接給每一列的日期欄：順序和重複不管，空的略過。列出最早到最晚的每一天。 */
+  dates: readonly unknown[]
+  /** 選中的那一天。空字串或不在清單裡時，自己選今天（沒有今天就選第一天）並呼叫 onChange。 */
+  value: string
+  onChange: (date: string) => void
+}
 export type Column<Item> = {
   label: string
   cell: (item: Item) => ReactNode
@@ -179,6 +202,24 @@ export type ListItemProps = {
   /** 按整列要做的事。 */
   onClick?: () => void
 }
+export type TimelineProps = {
+  /** 讀屏念的名稱。 */
+  label: string
+  /** TimelineItem，照給的順序排。 */
+  children: ReactNode
+}
+export type TimelineItemProps = {
+  /** 09:30、2026-04-01 或 2026-04-01T09:30，直接給日期欄的值。其他字照原樣顯示。 */
+  time?: ReactNode
+  title: ReactNode
+  meta?: ReactNode
+  /** 放在線上的圖示，沒給時是圓點。 */
+  icon?: ReactNode
+  actions?: ReactNode
+  /** 按標題要做的事。 */
+  onClick?: () => void
+  children?: ReactNode
+}
 export type CardProps = {
   title?: ReactNode
   meta?: ReactNode
@@ -188,6 +229,31 @@ export type CardProps = {
   onClick?: () => void
 }
 export type BadgeProps = { tone?: Tone; children: ReactNode }
+
+export type ImageProps = Omit<ComponentProps<'img'>, 'src' | 'alt'> & {
+  /** 圖片網址。沒有或讀不到時顯示替代的樣子。 */
+  src?: string | null
+  /** 圖片裡是什麼。純裝飾給空字串。 */
+  alt: string
+  /** 寬比高，預設 4/3，超出的部分裁掉。 */
+  ratio?: string
+}
+export type GalleryImage = { src: string; alt?: string; caption?: ReactNode }
+export type GalleryProps = {
+  /** 讀屏念的名稱，例如「旅行照片」。 */
+  label: string
+  /** 網址，或附說明的圖片。 */
+  images: readonly (string | GalleryImage)[]
+  /** 沒有任何圖片時顯示。 */
+  empty?: ReactNode
+}
+export type LoadingProps = {
+  /** 畫出內容形狀的灰塊：清單、卡片、數字卡或一段文字。沒給時是轉圈和字。 */
+  of?: 'list' | 'cards' | 'stats' | 'text'
+  /** 幾塊，預設 3。 */
+  count?: number
+  children?: ReactNode
+}
 
 /** number 是 12,345，money 是 $12,345，percent 是 45%（值就是 45）。其他單位給函式：(n) => `${n} 公里`。 */
 export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => string)
@@ -381,6 +447,12 @@ export interface Ui {
   /** 分頁，換內容不換頁。
    * @example <Tabs label="檢視" items={[{ value: 'list', label: '清單', content: <p>…</p> }, { value: 'map', label: '地圖', content: <p>…</p> }]} /> */
   Tabs<Value extends string>(props: TabsProps<Value>): ReactElement
+  /** 篩選列，固定一行可左右滑。null（多選是空陣列）是「全部」，自己篩：rows.filter((r) => !kind || r.cells['類別'] === kind)。
+   * @example <FilterBar label="類別" data={data} column="類別" value={null} onChange={(kind) => console.log(kind)} /> */
+  FilterBar<Value extends string = string>(props: FilterBarProps<Value>): ReactElement
+  /** 日期列：連續幾天選一天，星期在上、日期在下。
+   * @example <DateBar label="日期" dates={data?.rows.map((r) => r.cells['日期']) ?? []} value="" onChange={(day) => console.log(day)} /> */
+  DateBar(props: DateBarProps): ReactElement
   /** 表格，手機上每列變成卡片。
    * @example <Table label="花費" columns={[{ label: '名稱', cell: (r) => r.cells['名稱'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
   Table<Item>(props: TableProps<Item>): ReactElement
@@ -388,6 +460,16 @@ export interface Ui {
    * @example <List label="待辦"><ListItem title="訂機票" meta="4 月 1 日" actions={<Badge tone="success">完成</Badge>} /></List> */
   List(props: ListProps): ReactElement
   ListItem(props: ListItemProps): ReactElement
+  /** 時間軸：行程和紀錄，裡面是 TimelineItem。
+   * @example <Timeline label="行程"><TimelineItem time="09:00" title="清水寺" meta="門票 500 日圓" /></Timeline> */
+  Timeline(props: TimelineProps): ReactElement
+  TimelineItem(props: TimelineItemProps): ReactElement
+  /** 固定比例的圖片，載入中有底色，讀不到時有替代的樣子。
+   * @example <Image src={fileUrl(file)} alt="清水寺" /> */
+  Image(props: ImageProps): ReactElement
+  /** 圖片格：手機一排兩張以上，點了看大圖，可以左右換張。
+   * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '清水寺' }]} /> */
+  Gallery(props: GalleryProps): ReactElement
   /** 卡片。好幾張放進 Grid。
    * @example <Card title="京都" meta="4 天" onClick={() => {}} /> */
   Card(props: CardProps): ReactElement
@@ -414,9 +496,9 @@ export interface Ui {
   /** 留在畫面上的說明、警告或錯誤。
    * @example <Notice tone="danger">讀不到資料，請再試一次。</Notice> */
   Notice(props: NoticeProps): ReactElement
-  /** 讀取中。很快就好的話不會閃出來。
-   * @example <Loading /> */
-  Loading(props: { children?: ReactNode }): ReactElement
+  /** 讀取中，of 畫出灰塊。只用在第一次載入（data 還是 null 時），重新讀取時留著原本的內容。
+   * @example <Loading of="list" /> */
+  Loading(props: LoadingProps): ReactElement
   /** 還沒有內容時，放在內容會出現的地方：一句話，加上第一步的按鈕。
    * @example <EmptyState title="還沒有花費" action={<Button><Plus />記一筆</Button>} /> */
   EmptyState(props: EmptyStateProps): ReactElement

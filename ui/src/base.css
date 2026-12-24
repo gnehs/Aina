@@ -53,6 +53,17 @@
     }
   }
 
+  /* Read out and not seen. */
+  .aina-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   /* A row of buttons. Here and not with the layouts: dialogs write it by hand. */
   .aina-inline {
     display: flex;

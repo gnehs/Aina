@@ -1,0 +1,28 @@
+@layer aina {
+  .aina-image {
+    position: relative;
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-paper-side);
+    & img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+  .aina-image-none {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--aina-icon);
+    & svg {
+      width: min(32px, 60%);
+      height: auto;
+    }
+  }
+}

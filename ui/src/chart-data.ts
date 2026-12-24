@@ -15,7 +15,7 @@ export type Reading =
 
 const isoDate = /^\d{4}(-\d{2}(-\d{2}([T ]\d{2}:\d{2})?)?)?$/
 /** Links arrive as 「名稱 (編號)」. */
-const plain = (s: string) => s.replace(/ \([a-z]+_\w+\)$/, '')
+export const plain = (s: string) => s.replace(/ \([a-z]+_\w+\)$/, '')
 
 const labelOf = (v: unknown): string => {
   if (Array.isArray(v)) return v.map((x) => plain(String(x))).join('、') || text.chart.blank
@@ -23,7 +23,7 @@ const labelOf = (v: unknown): string => {
   return String(v)
 }
 
-function table(data: NonNullable<ChartData>) {
+export function table(data: NonNullable<ChartData>) {
   if (!('columns' in data)) return { has: (c: string) => data.some((r) => c in r), rows: [...data], total: null }
   const names = data.columns.map((c) => (typeof c === 'string' ? c : c.name))
   const isList = (r: unknown): r is readonly unknown[] => Array.isArray(r)

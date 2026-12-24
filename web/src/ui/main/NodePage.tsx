@@ -1,7 +1,8 @@
+import { Loading } from '@aina/ui'
 import { isNodeKind, isReadOnly, nodeKey, type Project, type TreeNode } from '../../domain'
+import { text } from '../../text'
 import { fillsMain, kindViews } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
-import { Waiting } from '../parts'
 import { PageTitle } from './PageTitle'
 import { writeIn } from './writing'
 
@@ -20,7 +21,9 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
           of={view}
           fallback={
             <div className="page-fill-waiting">
-              <Waiting count={8} />
+              <Loading of="list" count={8}>
+                {text.main.loading}
+              </Loading>
             </div>
           }
         />
@@ -36,7 +39,17 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
         canRename={!readOnly}
         onEnterNew={() => writeIn(node.id)}
       />
-      {view ? <OnDemand key={node.kind} of={view} fallback={<Waiting of="text" count={5} />} /> : null}
+      {view ? (
+        <OnDemand
+          key={node.kind}
+          of={view}
+          fallback={
+            <Loading of="text" count={5}>
+              {text.main.loading}
+            </Loading>
+          }
+        />
+      ) : null}
     </article>
   )
 }

@@ -1,4 +1,4 @@
-import { AinaIcon, Button } from '@aina/ui'
+import { AinaIcon, Button, Loading } from '@aina/ui'
 import { shownAgent } from '../../../../server/src/core/actor'
 import './database/database.css'
 import '../../styles/files.css'
@@ -33,7 +33,7 @@ import { Preview as FilePreview, type Previewed } from '../files/Preview'
 import { useMediaQuery } from '../hooks'
 import { SaveStatus } from '../main/SaveStatus'
 import { openHistory } from '../overlays'
-import { ActorAvatar, Waiting } from '../parts'
+import { ActorAvatar } from '../parts'
 import { type CellActions, CellPanel } from './database/CellPanel'
 import { CellClashCard, RefusedCard, RowClashCard } from './database/clashes'
 import { type Dates, today } from './database/dates'
@@ -1033,7 +1033,13 @@ function useFileDropOnDatabase(editable: boolean, onDrop: (data: DataTransfer, a
 function Blank({ says, onRetry }: { says?: string | undefined; onRetry?: (() => void) | undefined }) {
   return (
     <div className="db-blank-page">
-      {says === undefined ? <Waiting count={8} /> : <p>{says}</p>}
+      {says === undefined ? (
+        <Loading of="list" count={8}>
+          {text.main.loading}
+        </Loading>
+      ) : (
+        <p>{says}</p>
+      )}
       {onRetry ? (
         <Button small onClick={onRetry}>
           {t.retry}

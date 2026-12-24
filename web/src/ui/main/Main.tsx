@@ -1,4 +1,4 @@
-import { AinaIcon, Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton, Loading } from '@aina/ui'
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { useEffect, useRef } from 'react'
 import {
@@ -22,7 +22,6 @@ import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain, kindMarks } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel, setSidebarAway, useSidebarAway } from '../overlays'
-import { Waiting } from '../parts'
 import { HIDE_KEYS, HIDE_SHORTCUT } from '../sidebar/Sidebar'
 import { Switcher } from '../sidebar/Switcher'
 import { Details, DetailsButton } from './Details'
@@ -157,7 +156,9 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
             of={route.name === 'files' ? filesPage : automationPage}
             fallback={
               <div className="page">
-                <Waiting count={6} />
+                <Loading of="list" count={6}>
+                  {text.main.loading}
+                </Loading>
               </div>
             }
           />
@@ -177,7 +178,9 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
                 </EmptyHero>
               ) : tree?.status !== 'ready' ? (
                 <div className="page" aria-busy="true">
-                  <Waiting of={route.name === 'node' ? 'text' : 'cards'} count={6} />
+                  <Loading of={route.name === 'node' ? 'text' : 'cards'} count={6}>
+                    {text.main.loading}
+                  </Loading>
                 </div>
               ) : route.name === 'node' ? (
                 at ? (

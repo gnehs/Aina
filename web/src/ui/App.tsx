@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { Button, Loading } from '@aina/ui'
 import '../styles/auth.css'
 import { useEffect } from 'react'
 import { isConnectPage } from '../state/connect'
@@ -8,7 +8,6 @@ import { useWorkspace, workspace } from '../state/workspace'
 import { text } from '../text'
 import { useTryAgain } from './hooks'
 import { type Chunk, chunk, OnDemand, preload } from './OnDemand'
-import { Waiting } from './parts/Waiting'
 import { Toasts } from './Toasts'
 
 /** An app's address on this Aina, or Aina itself for anything else someone may have put in the link. */
@@ -84,7 +83,9 @@ function ShellToCome() {
   return (
     <div className="boot" data-shell="" aria-busy="true">
       <div className="boot-paper">
-        <Waiting of="text" count={5} />
+        <Loading of="text" count={5}>
+          {text.main.loading}
+        </Loading>
       </div>
     </div>
   )

@@ -1,4 +1,4 @@
-import { AinaIcon, ButtonLink, IconButton } from '@aina/ui'
+import { AinaIcon, ButtonLink, IconButton, Loading } from '@aina/ui'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react'
 import { contentUrl } from '../../api/address'
@@ -6,7 +6,6 @@ import type { ProjectId } from '../../domain'
 import type { FileInfo } from '../../state/files'
 import { text } from '../../text'
 import { fileSize } from '../format'
-import { Waiting } from '../parts'
 import { FileName } from './FileList'
 import { FileIcon } from './fileIcon'
 
@@ -194,7 +193,9 @@ function TextPreview({ url, size, onError }: { url: string; size: number; onErro
   if (content === null) {
     return (
       <div className="preview-wait">
-        <Waiting of="text" count={6} />
+        <Loading of="text" count={6}>
+          {text.main.loading}
+        </Loading>
       </div>
     )
   }

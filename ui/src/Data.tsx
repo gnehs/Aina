@@ -1,8 +1,6 @@
 import './base.css'
 import './Data.css'
 import type { ReactNode } from 'react'
-import { Spinner } from './glyphs'
-import { text } from './text'
 import type { BadgeProps, CardProps, EmptyStateProps, ListItemProps, ListProps, NoticeProps } from './types'
 
 function Title({ onClick, children }: { onClick?: () => void; children: ReactNode }) {
@@ -64,15 +62,6 @@ export function Notice({ tone = 'neutral', title, children, action }: NoticeProp
         {children}
       </div>
       {action}
-    </div>
-  )
-}
-
-export function Loading({ children = text.loading }: { children?: ReactNode }) {
-  return (
-    <div className="aina-loading" role="status">
-      <Spinner />
-      {children}
     </div>
   )
 }
