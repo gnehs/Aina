@@ -8,7 +8,7 @@ import {
   type ProjectFacts,
   stricter,
 } from '../core/access'
-import { assertSession, type Session } from '../core/actor'
+import { assertSession, principalOf, type Session } from '../core/actor'
 import type { ChangeDetail } from '../core/change'
 import type { ConnectAnswer, ConnectDesk, Connection } from '../core/connect'
 import { fail } from '../core/errors'
@@ -263,17 +263,15 @@ export function createSharing(deps: SharingDeps) {
   }
 
   /**
-   * Project name and icon. People: only the owner. Agents: only the draft they created themselves
-   * (spec §3), so an agent never renames a project someone else depends on.
+   * Project name and icon: the owner, in person or through any agent of theirs, draft or not
+   * (docs/decisions/41). Gate already held that agent to write access here; a developer member and their
+   * agents are refused.
    */
   const settings = {
     canEdit(h: Handle<'write', AtLeast<'develop'>>) {
       const actor = h.session.actor
       const project = aina.project(h.project.id) ?? fail.notFound()
-      const allowed =
-        actor.kind === 'human'
-          ? h.role === 'owner'
-          : actor.kind === 'agent' && project.lifecycle === 'draft' && project.createdByAgent === actor.agentId
+      const allowed = actor.kind !== 'automation' && principalOf(actor) === project.owner
       if (!allowed) fail.notAllowed(text.rules.projectSettingsOwnerOnly)
       return project
     },

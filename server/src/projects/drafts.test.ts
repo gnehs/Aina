@@ -120,17 +120,10 @@ test('sharing a draft keeps it', async () => {
   w.close()
 })
 
-test('an agent renames and retires only the draft it created', async () => {
+test('an agent retires only the draft it created', async () => {
   const { w, ann, agent } = await draftWorld()
   const other = w.agentSession(w.agent(ann, '另一個'))
   const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '測試' })
-  expect(await w.invoke(other, 'projects.rename', { projectId: draft.id, name: '改名', reason: '試' })).toMatchObject({
-    ok: false,
-    error: { code: 'not_allowed' },
-  })
-  expect(
-    await w.ok(agent, 'projects.rename', { projectId: draft.id, name: '京都五日', reason: '名稱更清楚' }),
-  ).toMatchObject({ name: '京都五日' })
   expect(await w.invoke(other, 'projects.retire_draft', { projectId: draft.id, reason: '試' })).toMatchObject({
     ok: false,
     error: { code: 'not_allowed' },
@@ -138,11 +131,93 @@ test('an agent renames and retires only the draft it created', async () => {
   expect(await w.ok(agent, 'projects.retire_draft', { projectId: draft.id, reason: '不需要了' })).toMatchObject({
     lifecycle: 'retired',
   })
-  expect(await w.invoke(ann.session, 'projects.activate', { projectId: draft.id })).toMatchObject({ ok: true })
-  expect(await w.invoke(agent, 'projects.rename', { projectId: draft.id, name: '再改', reason: '試' })).toMatchObject({
-    ok: false,
-    error: { code: 'not_allowed' },
+  w.close()
+})
+
+test('every agent of the owner renames a project and changes its icon, draft or active, with its reason on record', async () => {
+  const { w, ann, agent } = await draftWorld()
+  const other = w.agentSession(w.agent(ann, '另一個'))
+  const draft = await w.ok<Project>(agent, 'projects.create', { name: '京都行程', reason: '測試' })
+  const made = await w.createProject(ann, '旅行安排')
+  expect(await w.ok(other, 'projects.rename', { projectId: draft.id, name: '京都五日', reason: '草稿' })).toMatchObject(
+    {
+      name: '京都五日',
+      lifecycle: 'draft',
+    },
+  )
+  expect(await w.ok(other, 'projects.set_icon', { projectId: made, icon: 'suitcase', reason: '好認' })).toMatchObject({
+    icon: 'suitcase',
+    lifecycle: 'active',
   })
+  expect(await w.ok(agent, 'projects.rename', { projectId: made, name: '東京賞櫻', reason: '更清楚' })).toMatchObject({
+    name: '東京賞櫻',
+  })
+  const { changes } = await w.ok<{ changes: unknown[] }>(ann.session, 'history.list_changes', { projectId: made })
+  expect(changes).toContainEqual(
+    expect.objectContaining({
+      reason: '更清楚',
+      detail: { change: 'renamed', from: '旅行安排', to: '東京賞櫻' },
+    }),
+  )
+  w.close()
+})
+
+test('a developer member, their agent, and an owner’s agent without write access change neither name nor icon', async () => {
+  const { w, ann } = await draftWorld()
+  const project = await w.createProject(ann, '旅行安排')
+  const ming = w.user('小明', { username: 'ming' })
+  w.grant(ming, project, 'develop', ann)
+  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
+  const readOnly = w.agent(ann, '只讀')
+  w.letAgent(readOnly, project, 'read')
+  const keptOut = w.agent(ann, '私人')
+  w.letAgent(keptOut, project, 'private')
+  const unlisted = w.agent(ann, '部分')
+  await w.ok(ann.session, 'agents.set_scope', { agentId: unlisted.id, scope: 'listed' })
+  w.letAgent(unlisted, project, 'private')
+  const writer = w.agentSession(w.agent(ann, '可以寫入'))
+
+  const refusedBoth = async (session: typeof writer, code: string) => {
+    for (const [name, input] of [
+      ['projects.rename', { name: '偷改' }],
+      ['projects.set_icon', { icon: 'suitcase' }],
+    ] as const) {
+      expect(await w.invoke(session, name, { projectId: project, ...input, reason: '試' })).toMatchObject({
+        ok: false,
+        error: { code },
+      })
+    }
+  }
+  await refusedBoth(ming.session, 'not_allowed')
+  await refusedBoth(w.agentSession(w.agent(ming, '小明的夥伴')), 'not_allowed')
+  await refusedBoth(w.agentSession(readOnly), 'forbidden')
+  await refusedBoth(w.agentSession(keptOut), 'not_found')
+  await refusedBoth(w.agentSession(unlisted), 'not_found')
+  w.letAgents(ann, project, 'read')
+  await refusedBoth(writer, 'forbidden')
+  w.letAgents(ann, project, 'private')
+  await refusedBoth(writer, 'not_found')
+  w.letAgents(ann, project, 'write')
+  await w.ok(ann.session, 'projects.retire', { projectId: project })
+  await refusedBoth(writer, 'read_only')
+  expect(w.aina.aina.project(project)).toMatchObject({ name: '旅行安排', icon: null })
+  w.close()
+})
+
+test('an owner’s agent that renames a project gains nothing else the owner can do with it', async () => {
+  const { w, ann, agent } = await draftWorld()
+  w.user('小明', { username: 'ming' })
+  const project = await w.createProject(ann, '旅行安排')
+  for (const [name, input] of [
+    ['projects.retire', {}],
+    ['projects.delete', { name: '旅行安排' }],
+    ['projects.retire_draft', {}],
+    ['members.add', { username: 'ming', role: 'view' }],
+    ['members.set_agent_access', { access: 'write' }],
+  ] as const) {
+    expect((await w.invoke(agent, name, { projectId: project, ...input, reason: '試' })).ok).toBe(false)
+  }
+  expect(w.aina.aina.project(project)?.lifecycle).toBe('active')
   w.close()
 })
 

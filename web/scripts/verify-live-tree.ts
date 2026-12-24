@@ -216,6 +216,12 @@ try {
     assert((await kept.getByRole('textbox').inputValue()).includes('這句還沒存'), 'the unsaved text is there to copy')
     await shot(page, 'unsaved-kept')
   })
+
+  await step(page, 'AI 夥伴替已啟用的專案改名：側邊欄自己換上新名字', async () => {
+    await agent('rename_project', { name: '京都和奈良' })
+    await rowOf('京都和奈良').waitFor({ timeout: 5000 })
+    assert((await rowOf(PROJECT).count()) === 0, 'the old name is gone')
+  })
 } finally {
   await chrome.close()
   await stopServer(server)

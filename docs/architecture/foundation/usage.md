@@ -270,7 +270,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 
 ## 成員、Agent 和 token
 
-`members.*` 和 `agents.*` 都是 `humanOnly`、不在 MCP 工具表；`projects.rename`、`projects.set_icon`、`projects.retire_draft` 在 MCP 上，給建立草稿的 Agent 用。沒有權限、專案不存在、看不到的 Agent 一律回 `not_found`。這些動作只讀寫 aina.db，每一筆改動在同一個交易裡排進 `event_outbox`，之後寫進專案的 log.db，所以專案紀錄看得到誰加了誰、改了什麼角色。
+`members.*` 和 `agents.*` 都是 `humanOnly`、不在 MCP 工具表；`projects.rename`、`projects.set_icon`、`projects.retire_draft` 在 MCP 上：前兩個給擁有者的 Agent 用，最後一個給建立草稿的 Agent 用。沒有權限、專案不存在、看不到的 Agent 一律回 `not_found`。這些動作只讀寫 aina.db，每一筆改動在同一個交易裡排進 `event_outbox`，之後寫進專案的 log.db，所以專案紀錄看得到誰加了誰、改了什麼角色。
 
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
@@ -284,7 +284,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `members.notices` | `{}` | `{ notices: [{ projectId, projectName, role, addedBy, at }] }`：別人把你加進、你還沒按「知道了」的專案。移交後原擁有者自己的那筆不算 |
 | `members.dismiss_notice` | `{ projectId }` | `{}` |
 | `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
-| `projects.rename`、`projects.set_icon` | `{ projectId, name, ignoreSimilar? }`、`{ projectId, icon }` | 專案資料。擁有者，或建立這份草稿的 Agent。Agent 改名和建立草稿用同一個相似名稱檢查（`actions/similar.ts`），排除這份草稿自己 |
+| `projects.rename`、`projects.set_icon` | `{ projectId, name, ignoreSimilar? }`、`{ projectId, icon }` | 專案資料。擁有者本人，或擁有者對這個專案可以寫入的 Agent，草稿和使用中都一樣。Agent 改名和建立草稿用同一個相似名稱檢查（`actions/similar.ts`），排除這個專案自己 |
 | `projects.retire_draft` | `{ projectId }` | 專案資料。草稿的擁有者或建立它的 Agent |
 | `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, system, canCreateProjects, canBrowse, createdAt, tokens }] }`，只有自己的 Agent。`system` 是它自己回報的執行環境，手動建立的是 `null` |
 | `agents.create`、`agents.update` | `{ name }`、`{ agentId, name, canCreateProjects, canBrowse }` | `{ id }`、`{}`。建立和用瀏覽器都預設開啟 |
