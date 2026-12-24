@@ -3,7 +3,7 @@
  * page written by an AI may try to do to it, and that nothing of it is left behind.
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { findChromium } from './launch'
@@ -21,12 +21,14 @@ describe.skipIf(!exe)('the browser that takes an app’s picture', () => {
   let html = ''
   let memory = 2048
   const asked: string[] = []
+  const logged: string[] = []
   const shooter = createShooter({
     users,
     exe: exe ?? '',
     graphics: () => ['--disable-gpu'],
     timeZone: () => null,
     maxMemoryMb: () => memory,
+    log: (message) => logged.push(message),
     asks: (ask, _ticket, request) => {
       asked.push(request.path)
       // Never answered: a page that is forever loading.
@@ -91,6 +93,32 @@ describe.skipIf(!exe)('the browser that takes an app’s picture', () => {
     const how = await shoot('<script>const a = []; setInterval(() => a.push(new Uint8Array(5e7).fill(1)), 10)</script>')
     memory = 2048
     expect(how).toBe('crashed')
+  })
+
+  test('leaves nothing in the temporary folder', async () => {
+    const chromiums = () => readdirSync(tmpdir()).filter((n) => n.includes('org.chromium.'))
+    const before = new Set(chromiums())
+    expect(await shoot('好')).toBe('picture')
+    expect(chromiums().filter((n) => !before.has(n))).toEqual([])
+  })
+
+  // Root removes it all the same.
+  test.skipIf(process.getuid?.() === 0)('a folder that cannot be removed holds up no one', async () => {
+    html = '好'
+    const first = shooter.shoot({ app, url: app.base, dark: false }).catch(() => undefined)
+    await Bun.sleep(300)
+    mkdirSync(join(dir, 'stuck/x'), { recursive: true })
+    chmodSync(join(dir, 'stuck'), 0o555)
+    try {
+      await first
+      expect(shooter.busy).toBe(false)
+      expect(logged.join()).toContain('ending a picture')
+      await shooter.cancel()
+    } finally {
+      chmodSync(join(dir, 'stuck'), 0o755)
+      rmSync(dir, { recursive: true, force: true })
+    }
+    expect(await shoot('好')).toBe('picture')
   })
 
   test('only one at a time, and it stops when someone needs a browser', async () => {

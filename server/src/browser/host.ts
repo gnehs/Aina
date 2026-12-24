@@ -104,7 +104,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     exe: config.chromium ?? '',
     graphics: () => uncarded.flags(),
     timeZone: () => live.timeZone,
-    maxMemoryMb: () => live.maxMemoryMb,
+    log,
     asks: (ask, app, request, body) => emit('shot_request', { ask, app, request }, body),
   })
   /** Whether a picture may be taken now: nobody watches or works a browser, and there is room for one more. */
