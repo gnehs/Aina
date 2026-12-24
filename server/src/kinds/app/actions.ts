@@ -78,7 +78,7 @@ export const appLogs = defineAction({
     services.apps.logs(handle, nodeId, { failedOnly, runId: runId ?? null, limit }),
 })
 
-/** A request to the server of an app that is being written. `event` will also say `scheduled`. */
+/** A request to the server of an app that is being written, or one run of its `scheduled()`. */
 export const callApp = defineAction({
   name: 'apps.call',
   summary: t.actions.call,
@@ -91,16 +91,22 @@ export const callApp = defineAction({
   mutates: false,
   input: z.object({
     ...target,
-    event: z.enum(['request']).default('request'),
+    event: z.enum(['request', 'scheduled']).default('request'),
+    /** For `scheduled`: what `controller.cron` says. */
+    cron: z.string().max(100).default('0 * * * *'),
     version: z.enum(['preview', 'dev']).default('preview'),
     method: z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']).default('GET'),
     /** As the page would ask: `/api/…`, with the query string. */
-    path: z.string().min(4).max(2000),
+    /** Not for `scheduled`. */
+    path: z.string().min(4).max(2000).default('/api/'),
     contentType: z.string().max(200).optional(),
     body: z.string().max(100_000).optional(),
   }),
   example: { projectId: exampleProject, nodeId: exampleNode, path: '/api/albums' },
-  run: ({ handle, services }, { projectId: _, event: __, ...ask }) => services.appCalls.call(handle, ask),
+  async run({ handle, services }, { projectId: _, event, cron, ...ask }): Promise<object> {
+    if (event === 'request') return services.appCalls.call(handle, ask)
+    return services.appCalls.tick(handle, { nodeId: ask.nodeId, version: ask.version, cron })
+  },
 })
 
 export const ignoreRequest = defineAction({

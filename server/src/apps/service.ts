@@ -583,6 +583,7 @@ export function createApps(deps: AppDeps) {
       const since = new Date(deps.now().getTime() - runLimits.days * 86_400_000).toISOString()
       const nameOf = (who: string) => {
         if (who === me) return text.apps.backend.you
+        if (who.startsWith('trigger ')) return text.apps.backend.byTrigger
         const agent = who.startsWith('agent:') ? aina.agent(who.slice('agent:'.length) as AgentId) : null
         return agent?.name ?? aina.user(who as UserId)?.name ?? ''
       }
