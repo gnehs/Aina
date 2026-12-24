@@ -60,8 +60,11 @@ type Finding = {
   readonly words: string
 }
 
-/** Runs in the page. `at` says which element without saying its words, so that languages can be compared. */
-function look(): { found: Finding[]; seenAny: boolean } {
+/**
+ * Runs in the page. `width` is what was asked for: a phone makes `innerWidth` larger with a page that is too wide.
+ * `at` says which element without saying its words, so that languages can be compared.
+ */
+function look(width: number): { found: Finding[]; seenAny: boolean } {
   const found: Finding[] = []
   let texts = 0
   const seen = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
@@ -89,8 +92,19 @@ function look(): { found: Finding[]; seenAny: boolean } {
     found.push({ kind, at: where(el), words: words.trim().replace(/\s+/g, ' ').slice(0, 60) })
   const scrolls = (el: Element | null): boolean => {
     for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
-      const o = getComputedStyle(at).overflowX
+      const { overflowX: o, position } = getComputedStyle(at)
       if ((o === 'auto' || o === 'scroll') && at.scrollWidth > at.clientWidth) return true
+      if (position === 'fixed') return false
+    }
+    return false
+  }
+  /** Ends past what holds it and hides the rest, with nothing to scroll and no dots to say so. */
+  const hidden = (el: Element, right: number) => {
+    for (let at: Element | null = el; at && at !== root.parentElement; at = at.parentElement) {
+      const { overflowX, textOverflow, position } = getComputedStyle(at)
+      if (overflowX === 'auto' || overflowX === 'scroll' || textOverflow === 'ellipsis' || position === 'fixed')
+        return false
+      if (overflowX !== 'visible' && right > at.getBoundingClientRect().right + 1) return true
     }
     return false
   }
@@ -113,7 +127,8 @@ function look(): { found: Finding[]; seenAny: boolean } {
     const control = el.closest(holder)
     if (over && style.textOverflow !== 'ellipsis' && style.webkitLineClamp === 'none') say('cut', el, node.nodeValue)
     else if (over && control) say('shortened', el, node.nodeValue)
-    else if (!over && (box.right > innerWidth + 1 || box.left < -1) && !scrolls(el)) say('outside', el, node.nodeValue)
+    else if (!over && (box.right > width + 1 || box.left < -1) && !scrolls(el)) say('outside', el, node.nodeValue)
+    else if (!over && hidden(el, box.right)) say('cut', el, node.nodeValue)
     // A label in a column that is too narrow for it runs into what is beside it.
     const bare = style.display !== 'inline' && style.overflowX === 'visible' && !control
     if (bare && box.right > el.getBoundingClientRect().right + 1) say('spills', el, node.nodeValue)
@@ -135,25 +150,30 @@ function look(): { found: Finding[]; seenAny: boolean } {
       )
         say('touches', el)
   // A strip of tabs or a table may move sideways. A page or a dialog that does is wider than it was made to be.
-  for (const el of [root, ...root.querySelectorAll('*')]) {
-    const o = getComputedStyle(el).overflowX
-    const moves = (o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth + 1 && el.clientHeight > 160
-    if (moves && seen(el) && !el.closest(theirs) && !el.querySelector('table, [role="grid"], .sheet-host'))
-      say('sideways', el)
-  }
-  const controls = [...root.querySelectorAll('button, a[href], input, select, textarea, [role="tab"]')].filter((el) => {
-    if (!seen(el) || el.closest(theirs)) return false
-    const r = el.getBoundingClientRect()
-    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
-    return r.width > 4 && r.height > 4 && !!top && (el.contains(top) || top.contains(el))
-  })
-  // What shows of it: the rest may have scrolled away under the header or the button beside the strip it is in.
+  const slides = (el: Element) => /auto|scroll/.test(getComputedStyle(el).overflowX)
+  const ofTables = new Set<Element>()
+  for (const table of root.querySelectorAll('table, [role="grid"], .sheet-host'))
+    for (let at: Element | null = table; at; at = at.parentElement)
+      if (slides(at)) {
+        ofTables.add(at)
+        break
+      }
+  for (const el of [root, ...root.querySelectorAll('*')])
+    if (slides(el) && el.scrollWidth > el.clientWidth + 1 && el.clientHeight > 160)
+      if (seen(el) && !el.closest(theirs) && !ofTables.has(el)) say('sideways', el)
+  if (document.documentElement.scrollWidth > width + 1) say('sideways', document.documentElement)
+  /** What shows of it: the rest may have scrolled away under the header or the button beside the strip it is in. */
   const shows = (el: Element) => {
     const r = el.getBoundingClientRect()
     const box = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
-    // Nothing around it cuts what is fixed to the screen.
-    for (let at = el; getComputedStyle(at).position !== 'fixed' && at.parentElement; at = at.parentElement) {
-      const up = at.parentElement
+    let at: Element | null = el
+    while (at) {
+      // What is placed is cut only from what it is placed in, and what is fixed by nothing.
+      const { position } = getComputedStyle(at)
+      if (position === 'fixed') break
+      const up: Element | null =
+        position === 'absolute' && at instanceof HTMLElement ? at.offsetParent : at.parentElement
+      if (!up) break
       const { overflowX, overflowY } = getComputedStyle(up)
       const edge = up.getBoundingClientRect()
       if (overflowX !== 'visible') {
@@ -164,14 +184,30 @@ function look(): { found: Finding[]; seenAny: boolean } {
         box.top = Math.max(box.top, edge.top)
         box.bottom = Math.min(box.bottom, edge.bottom)
       }
+      at = up
     }
     return box
   }
-  for (const [i, a] of controls.entries()) {
-    const p = shows(a)
-    for (const b of controls.slice(i + 1)) {
-      if (a.contains(b) || b.contains(a)) continue
-      const q = shows(b)
+  /** The bar that stays while the rest scrolls beneath it. */
+  const bar = (el: Element) => {
+    for (let at: Element | null = el; at && at !== root; at = at.parentElement)
+      if (/sticky|fixed/.test(getComputedStyle(at).position)) return at
+    return null
+  }
+  const wanted = 'button, a[href], input, select, textarea, [role="tab"]'
+  const controls = [...root.querySelectorAll(wanted)].flatMap((el) => {
+    if (!seen(el) || el.closest(theirs)) return []
+    const box = shows(el)
+    if (box.right - box.left <= 4 || box.bottom - box.top <= 4) return []
+    // Under another control it is still ours to say. Under anything else it is not there to be pressed.
+    const top = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)
+    const other = top?.closest(wanted)
+    if (!top || !(el.contains(top) || top.contains(el) || (other && root.contains(other)))) return []
+    return [{ el, box, bar: bar(el) }]
+  })
+  for (const [i, { el: a, box: p, bar: ofA }] of controls.entries()) {
+    for (const { el: b, box: q, bar: ofB } of controls.slice(i + 1)) {
+      if (a.contains(b) || b.contains(a) || ofA !== ofB) continue
       const wide = Math.min(p.right, q.right) - Math.max(p.left, q.left)
       const high = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top)
       if (wide > 3 && high > 3)
@@ -194,37 +230,73 @@ const settle = async (page: Page) => {
 async function check(page: Page, l: Language, width: number, screen: string) {
   const here = all.get(`${l} ${width}`) ?? new Map<string, Finding>()
   all.set(`${l} ${width}`, here)
-  const { found, seenAny } = await page.evaluate(look)
+  const { found, seenAny } = await page.evaluate(look, width)
   // Or it looked at the wrong thing, and would say that all is well.
   assert(seenAny, `${screen}: nothing to look at`)
   for (const f of found) here.set(`${screen}: ${f.kind} ${f.at}`, f)
 }
 
 /**
- * That the check finds what it is for, on this very page: a button with words too long for it, words off the
- * screen, and a button on top of another. Once it found nothing at all, since it looked at an empty layer.
+ * That the check finds what it is for, where it is about to be used: one of each fault is put on top of the page or
+ * in the dialog that is open, looked for and taken away. Once it found nothing at all, since it looked at an
+ * empty layer. What has scrolled out of sight is planted as well, and is not to be found.
  */
-async function catches(page: Page) {
-  await page.evaluate(() => {
-    const planted = document.createElement('div')
-    // The page allows no styles in HTML.
-    const add = (tag: string, words: string, style: Partial<CSSStyleDeclaration>) =>
-      Object.assign(planted.appendChild(document.createElement(tag)), { textContent: words }) &&
-      Object.assign((planted.lastElementChild as HTMLElement).style, { whiteSpace: 'nowrap', ...style })
-    add('button', 'Much too long for a button this small', { width: '60px' })
-    add('p', 'Runs off the right of the screen', { position: 'fixed', top: '90px', left: `${innerWidth - 40}px` })
-    const beside: Partial<CSSStyleDeclaration> = { position: 'fixed', top: '140px', width: '90px', zIndex: '9' }
-    // Right of the sidebar, which would lie on top.
-    const from = Math.max(0, document.querySelector('main')?.getBoundingClientRect().left ?? 0)
-    add('button', 'Planted', { ...beside, left: `${from + 40}px` })
-    add('button', 'On top', { ...beside, left: `${from + 100}px` })
-    document.querySelector('main')?.prepend(planted)
-  })
-  const kinds = new Set(
-    (await page.evaluate(look)).found.filter((f) => /too long|Runs off|Planted/.test(f.words)).map((f) => f.kind),
+async function catches(page: Page, l: Language, width: number, within: string) {
+  const before = new Set((await page.evaluate(look, width)).found.map((f) => `${f.kind} ${f.at}`))
+  await page.evaluate(
+    ({ within, width }) => {
+      const planted = Object.assign(document.createElement('div'), { id: 'planted' })
+      // The page allows no styles in HTML.
+      const put = (into: Element, tag: string, words: string, style: Partial<CSSStyleDeclaration>) => {
+        const el = into.appendChild(document.createElement(tag))
+        el.className = `planted-${words.split(' ')[0]?.toLowerCase()}`
+        el.textContent = words
+        Object.assign(el.style, { whiteSpace: 'nowrap', ...style })
+        return el
+      }
+      put(planted, 'button', 'Long words in a button this small', { width: '60px' })
+      put(planted, 'p', 'Cut in the middle of what it says', { width: '60px', overflow: 'hidden' })
+      const box = put(planted, 'div', '', { width: '60px', overflow: 'hidden' })
+      put(box, 'p', 'Hidden by what is around it', { width: '200px' })
+      put(planted, 'p', 'Touches the next.Sentence of the two', { whiteSpace: 'normal' })
+      const pair = put(planted, 'div', '', { position: 'relative', height: '40px', overflow: 'hidden' })
+      put(pair, 'button', 'Beneath', { position: 'absolute', left: '0', width: '90px' })
+      put(pair, 'button', 'Above', { position: 'absolute', left: '20px', width: '90px' })
+      const row = put(planted, 'div', '', { display: 'flex', width: '160px' })
+      const strip = put(row, 'div', '', { display: 'flex', overflow: 'auto', width: '100px', flex: 'none' })
+      put(strip, 'button', 'First', { width: '80px', flex: 'none' })
+      put(strip, 'button', 'Scrolled', { width: '80px', flex: 'none' })
+      put(row, 'button', 'Beside', { width: '60px', flex: 'none' })
+      put(planted, 'div', '', { width: `${width + 200}px`, height: '1px' })
+      const outside = put(planted, 'p', 'Outside of the screen', { position: 'fixed', top: '90px', left: '0' })
+      document.querySelector(within)?.prepend(planted)
+      // Measured from the dialog when that is what it is fixed to.
+      outside.style.left = `${width - 40 - outside.getBoundingClientRect().left}px`
+    },
+    { within, width },
   )
-  const missed = (['spills', 'outside', 'overlaps'] as const).filter((kind) => !kinds.has(kind))
-  assert(missed.length === 0, `planted and not found: ${missed.join()}`)
+  const { found } = await page.evaluate(look, width)
+  await page.evaluate(() => document.querySelector('#planted')?.remove())
+  const fresh = found.filter((f) => !before.has(`${f.kind} ${f.at}`))
+  const kinds = new Set(fresh.map((f) => f.kind))
+  // Sentences are looked at in the one language that has spaces.
+  const due = [
+    'spills',
+    'cut',
+    'overlaps',
+    'outside',
+    'sideways',
+    ...(l === 'en' ? (['touches'] as const) : []),
+  ] as const
+  const missed = due.filter((kind) => !kinds.has(kind))
+  assert(missed.length === 0, `planted in ${within} and not found: ${missed.join()}`)
+  for (const cut of ['Cut in', 'Hidden by'])
+    assert(
+      fresh.some((f) => f.kind === 'cut' && f.words.startsWith(cut)),
+      `“${cut} …” is not found in ${within}: ${fresh.map((f) => `${f.kind} ${f.words}`).join('; ')}`,
+    )
+  const wrongly = fresh.filter((f) => f.kind === 'overlaps' && /Scrolled/.test(f.words))
+  assert(wrongly.length === 0, 'what has scrolled away is said to lie on the button beside it')
 }
 
 const layer = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
@@ -321,7 +393,7 @@ async function lookAt(l: Language, port: number) {
       }
       await mine.goto(base + (paths.project ?? '/'))
       await settle(mine)
-      await catches(mine)
+      await catches(mine, l, width, '.main-scroll')
       for (const [screen, path] of Object.entries(screens)) {
         const go = async () => {
           await mine.goto(base + path)
@@ -339,6 +411,7 @@ async function lookAt(l: Language, port: number) {
       await settle(mine)
       await check(mine, l, width, 'share')
       await shot(mine, `${l}-${width}-share`)
+      await catches(mine, l, width, '[role="dialog"]')
       await context.close()
     })
   }
