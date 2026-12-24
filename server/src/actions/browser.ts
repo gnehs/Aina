@@ -900,8 +900,10 @@ export function createBrowser(deps: BrowserDeps) {
     closeTab(h: Handle, tab: TabId) {
       const call = callOf(h)
       return asAgent(call, async (step) => {
-        await step('close_tab', { profile: call.desk.key, lane: call.lane.agentId, tab })
-        appTabs.closed(call.desk.key, tab)
+        const { desk, lane } = call
+        await appTabs.closing({ profile: desk.key, tab, by: lane.agentId }, () =>
+          step('close_tab', { profile: desk.key, lane: lane.agentId, tab }),
+        )
         return { closed: tab }
       })
     },
@@ -1184,8 +1186,9 @@ export function createBrowser(deps: BrowserDeps) {
 
     async closeTab(h: Handle, tab: TabId) {
       const desk = mine(h)
-      await ask('close_tab', { profile: desk.key, lane: null, tab })
-      appTabs.closed(desk.key, tab)
+      await appTabs.closing({ profile: desk.key, tab, by: null }, () =>
+        ask('close_tab', { profile: desk.key, lane: null, tab }),
+      )
       return {}
     },
 

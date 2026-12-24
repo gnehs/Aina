@@ -9,6 +9,7 @@ import type { AppOverview } from '../apps/service'
 import { apiSignature } from '../auth/apps'
 import { sessionFromLogin } from '../auth/logins'
 import type { EnvCall } from '../backend/contract'
+import { BrowserFailure } from '../browser/protocol'
 import type { NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
 import {
@@ -898,6 +899,45 @@ describe('an agent that tries the live version out, in the middle of a request',
       expect([outside.length, await rowsNamed('之後')]).toEqual([1, before])
     })
   }
+
+  for (const [what, close] of closing.filter(([w]) => /closes (that tab|it)$/.test(w))) {
+    test(`${what}, and the browser program does not answer: its page is refused at once, until that has failed`, async () => {
+      const by = s.world.agent(ann, `沒回應 ${what}`)
+      const tab = await openTab(by)
+      const before = await rowsNamed('之後')
+      const go = Promise.withResolvers<void>()
+      meanwhile = () => go.promise
+      void fromTab(tab, 'api/work', 'POST')
+      await until(() => outside.length === 1)
+      const answer = Promise.withResolvers<void>()
+      browser.next.closed = answer.promise
+      const closed = Promise.resolve(close(by, tab)).then(
+        () => 'closed',
+        () => 'failed',
+      )
+      try {
+        await until(() => !backend.units().some((u) => u.who === `agent:${by.id}`))
+        go.resolve()
+        await until(() => askedFor('GET weather').length === 2)
+        meanwhile = null
+        expect(await fromTab(tab, 'api/work', 'POST')).toBeNull()
+        expect([outside.length, await rowsNamed('之後')]).toEqual([1, before])
+      } finally {
+        answer.reject(new BrowserFailure('timeout'))
+        browser.next.closed = null
+      }
+      expect(await closed).toBe('failed')
+      tab.token = metaOf((await browser.ask(tab, { path: '/' }))?.text ?? '')?.token
+      expect((await fromTab(tab, 'api/rows'))?.status).toBe(200)
+    })
+  }
+
+  test('an agent that names another agent’s tab to close ends nothing of it', async () => {
+    const tab = await openTab(agent)
+    const act = { projectId: project, tab: tab.tab, action: 'close', reason: '關錯了' }
+    await s.world.invoke(s.world.agentSession(s.world.agent(ann, '別人')), 'browser.act', act)
+    expect((await fromTab(tab, 'api/rows'))?.status).toBe(200)
+  })
 
   test('a tab whose browser closed works again once it is back', async () => {
     const by = s.world.agent(ann, '再打開')
