@@ -1,0 +1,262 @@
+/**
+ * Whether the words of each language fit where they stand (docs/decisions/59). For each language a real server
+ * of its own, so the sample projects are in it too, at 390 and 1280 pixels: every main screen, every section
+ * of the settings, and each menu and dialog that a button of theirs opens. A program looks for text that leaves
+ * its button, is cut off or leaves the screen, and for controls that lie on each other. What Traditional
+ * Chinese has too is not about language, and is left out.
+ *
+ * What is only worth a look, buttons whose words take two lines or end in an ellipsis, is listed and does not
+ * fail. Screenshots go to web/out/languages-layout/<language>-<width>-<screen>.png.
+ *
+ *   VERIFY_PORT=4000 bun scripts/verify-languages-layout.ts [en ja …]   (after build:web)
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { type BrowserContext, chromium, type Page } from 'playwright'
+import { isLanguage, type Language, languages } from '../../server/src/core/languages'
+import { inLanguage } from '../../server/src/core/speaking'
+import { text as server } from '../../server/src/core/text'
+import { text as en } from '../src/languages/en'
+import { text as ja } from '../src/languages/ja'
+import { text as zhCN } from '../src/languages/zh-CN'
+import { settingsPaths } from '../src/state/router'
+import { type WebWords, text as zhTW } from '../src/text'
+import { assert, call, createScript, setupLink, startServer, stopServer } from './harness'
+
+const PORT = Number(process.env.VERIFY_PORT ?? 3997)
+const BASE = `http://localhost:${PORT}`
+const words: Record<Language, WebWords> = { 'zh-TW': zhTW, en, ja, 'zh-CN': zhCN }
+const asked = process.argv.slice(2).filter(isLanguage)
+/** Traditional Chinese first: the others are held against it. */
+const checked = asked.length ? (['zh-TW', ...asked.filter((l) => l !== 'zh-TW')] as const) : languages
+const widths = [1280, 390] as const
+const { step, openTab, shot, measured, finish } = createScript({
+  name: 'languages-layout',
+  expected: /status of 40[134]/,
+  pictures: {},
+})
+
+type State = Awaited<ReturnType<BrowserContext['storageState']>>
+type Finding = {
+  readonly kind: 'outside' | 'spills' | 'cut' | 'overlaps' | 'wraps' | 'shortened'
+  readonly at: string
+  readonly words: string
+}
+
+/** Runs in the page. `at` says which element without saying its words, so that languages can be compared. */
+function look(): Finding[] {
+  const found: Finding[] = []
+  const seen = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  const layers = [
+    ...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[popover]'),
+  ].filter(seen)
+  // Only what is on top can be used, and what it covers is not lying on it.
+  const root = layers.at(-1) ?? document.body
+  const name = (el: Element) => {
+    const id = el.getAttribute('class')?.split(/\s+/).slice(0, 2).join('.') ?? ''
+    return `${el.tagName.toLowerCase()}${id ? `.${id}` : ''}`
+  }
+  const where = (el: Element) => `${el.parentElement ? `${name(el.parentElement)} > ` : ''}${name(el)}`
+  const say = (kind: Finding['kind'], el: Element, words = el.textContent ?? '') =>
+    found.push({ kind, at: where(el), words: words.trim().replace(/\s+/g, ' ').slice(0, 60) })
+  /** What others draw, and what people wrote. */
+  const theirs = '.sheet-host, .doc-editor, .bn-editor, iframe, canvas, svg, .sr-only, .visually-hidden, pre, code'
+  const scrolls = (el: Element | null): boolean => {
+    for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
+      const o = getComputedStyle(at).overflowX
+      if ((o === 'auto' || o === 'scroll') && at.scrollWidth > at.clientWidth) return true
+    }
+    return false
+  }
+  const holder =
+    'button, a[class], [role="tab"], [role="button"], [role="menuitem"], [role="option"], label, th, .badge, select'
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    const el = node.parentElement
+    if (!node.nodeValue?.trim() || !el || el.closest(theirs) || !seen(el)) continue
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const box = range.getBoundingClientRect()
+    if (box.width < 2 || box.height < 2) continue
+    const style = getComputedStyle(el)
+    // Hidden from sight for those who listen.
+    if (el.clientWidth <= 1 && style.position === 'absolute') continue
+    const clips = style.overflowX === 'hidden' || style.overflowX === 'clip'
+    const over = clips && el.scrollWidth > el.clientWidth + 1
+    const control = el.closest(holder)
+    if (over && style.textOverflow !== 'ellipsis' && style.webkitLineClamp === 'none') say('cut', el, node.nodeValue)
+    else if (over && control) say('shortened', el, node.nodeValue)
+    else if (!over && (box.right > innerWidth + 1 || box.left < -1) && !scrolls(el)) say('outside', el, node.nodeValue)
+    if (!control || over) continue
+    const held = control.getBoundingClientRect()
+    if (box.right > held.right + 1 || box.left < held.left - 1 || box.bottom > held.bottom + 2)
+      say('spills', control, node.nodeValue)
+    const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top / 4)))
+    if (lines.size > 1 && control.matches('button, [role="tab"], .badge')) say('wraps', control, node.nodeValue)
+  }
+  const controls = [...root.querySelectorAll('button, a[href], input, select, textarea, [role="tab"]')].filter((el) => {
+    if (!seen(el) || el.closest(theirs)) return false
+    const r = el.getBoundingClientRect()
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return r.width > 4 && r.height > 4 && !!top && (el.contains(top) || top.contains(el))
+  })
+  for (const [i, a] of controls.entries()) {
+    const p = a.getBoundingClientRect()
+    for (const b of controls.slice(i + 1)) {
+      if (a.contains(b) || b.contains(a)) continue
+      const q = b.getBoundingClientRect()
+      const wide = Math.min(p.right, q.right) - Math.max(p.left, q.left)
+      const high = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top)
+      if (wide > 3 && high > 3)
+        say(
+          'overlaps',
+          a,
+          `${a.textContent || a.getAttribute('aria-label')} × ${b.textContent || b.getAttribute('aria-label')}`,
+        )
+    }
+  }
+  return found
+}
+
+const all = new Map<string, Map<string, Finding>>()
+const settle = async (page: Page) => {
+  await page.waitForLoadState('networkidle').catch(() => undefined)
+  await page.waitForTimeout(350)
+}
+
+async function check(page: Page, l: Language, width: number, screen: string) {
+  const here = all.get(`${l} ${width}`) ?? new Map<string, Finding>()
+  all.set(`${l} ${width}`, here)
+  for (const f of await page.evaluate(look)) here.set(`${screen}: ${f.kind} ${f.at}`, f)
+}
+
+/** Each menu and dialog that a button on this screen opens, one after another. Their order is every language's. */
+async function openEach(page: Page, l: Language, width: number, screen: string) {
+  const openers = page.locator(
+    ':is(button, [role="button"]):is([aria-haspopup="menu"], [aria-haspopup="dialog"], [aria-haspopup="listbox"]):visible',
+  )
+  const count = Math.min(await openers.count(), 16)
+  for (let i = 0; i < count; i++) {
+    const opener = openers.nth(i)
+    if (!(await opener.isVisible().catch(() => false)) || !(await opener.isEnabled())) continue
+    const pressed = await opener.click({ timeout: 1500 }).then(
+      () => true,
+      () => false,
+    )
+    if (!pressed) continue
+    await page.waitForTimeout(300)
+    await check(page, l, width, `${screen} opened ${i}`)
+    await shot(page, `${l}-${width}-${screen}-${i}`)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(200)
+  }
+}
+
+const browser = await chromium.launch()
+for (const l of checked) {
+  const work = mkdtempSync(join(tmpdir(), 'aina-verify-languages-layout-'))
+  const running = startServer(join(work, 'data'), PORT, { AINA_LANGUAGE: l, AINA_BROWSER: 'on', AINA_TERMINAL: 'on' })
+  const link = await setupLink(running)
+  const contextOf = (width: number, storageState?: State) =>
+    browser.newContext({
+      viewport: { width, height: width === 390 ? 844 : 800 },
+      isMobile: width === 390,
+      hasTouch: width === 390,
+      locale: l,
+      timezoneId: 'Asia/Taipei',
+      ...(storageState && { storageState }),
+    })
+  const setup = await contextOf(1280)
+  const page = await openTab(setup)
+  const said = <T>(word: () => T) => inLanguage(l, word)
+  const t = words[l]
+  const paths: Record<string, string> = {}
+
+  await step(page, `${l}: the first account, with samples of its language`, async () => {
+    await page.goto(link)
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="displayName"]').fill('Ann')
+    await page.getByRole('button', { name: said(() => server.auth.setupSubmit), exact: true }).click()
+    await page.waitForURL(/\/p\/[^/]+\/n\//, { timeout: 30_000 })
+    const { projects } = await call<{ projects: { id: string }[] }>(page, 'projects.list', {})
+    for (const { id } of projects) {
+      type Tree = { tree: { id: string; kind: string }[] }
+      const { tree } = await call<Tree>(page, 'projects.get', { projectId: id })
+      const whole = tree.some((n) => n.kind === 'sheet')
+      for (const n of tree) paths[whole ? n.kind : `welcome-${n.kind}`] = `/p/${id}/n/${n.id}`
+      if (whole)
+        Object.assign(paths, { project: `/p/${id}`, files: `/p/${id}/files`, automation: `/p/${id}/automation` })
+    }
+    assert(paths.doc && paths.database && paths.sheet && paths.app, 'the sample trip has one of each')
+  })
+  const state = await setup.storageState()
+
+  for (const width of widths) {
+    await step(page, `${l} ${width}: before anyone is signed in`, async () => {
+      const context = await contextOf(width)
+      const stranger = await openTab(context)
+      for (const [screen, path] of [
+        ['login', '/'],
+        ['link-gone', '/auth/login/nothing'],
+        ['invite-gone', '/auth/invite/nothing'],
+      ] as const) {
+        await stranger.goto(BASE + path)
+        await settle(stranger)
+        await check(stranger, l, width, screen)
+        await shot(stranger, `${l}-${width}-${screen}`)
+      }
+      await context.close()
+    })
+    await step(page, `${l} ${width}: the workspace and all of the settings`, async () => {
+      const context = await contextOf(width, state)
+      const mine = await openTab(context)
+      const screens = {
+        ...paths,
+        ...Object.fromEntries(Object.entries(settingsPaths).map(([s, p]) => [`settings-${s}`, p])),
+      }
+      for (const [screen, path] of Object.entries(screens)) {
+        await mine.goto(BASE + path)
+        await settle(mine)
+        assert((await mine.locator('html').getAttribute('lang')) === l, 'the page is in the language')
+        await check(mine, l, width, screen)
+        await shot(mine, `${l}-${width}-${screen}`)
+        if (!screen.startsWith('welcome')) await openEach(mine, l, width, screen)
+      }
+      await mine.goto(BASE + (paths.project ?? '/'))
+      await settle(mine)
+      await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
+      await settle(mine)
+      await check(mine, l, width, 'share')
+      await shot(mine, `${l}-${width}-share`)
+      await context.close()
+    })
+  }
+  await setup.close()
+  await stopServer(running)
+  rmSync(work, { recursive: true, force: true })
+}
+
+const looks: ReadonlySet<Finding['kind']> = new Set(['wraps', 'shortened'])
+await step(
+  await openTab(await browser.newContext()),
+  'every language fits where Traditional Chinese does',
+  async () => {
+    const wrong: string[] = []
+    for (const l of checked.filter((l) => l !== 'zh-TW')) {
+      for (const width of widths) {
+        const usual = all.get(`zh-TW ${width}`)
+        for (const [key, f] of all.get(`${l} ${width}`) ?? []) {
+          if (usual?.has(key)) continue
+          const line = `${l} ${width} ${key}: ${f.words}`
+          if (looks.has(f.kind)) measured.push(line)
+          else wrong.push(line)
+        }
+      }
+    }
+    for (const line of wrong) console.log(`  WRONG ${line}`)
+    assert(wrong.length === 0, `${wrong.length} do not fit, listed above`)
+  },
+)
+await browser.close()
+finish()

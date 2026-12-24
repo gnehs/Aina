@@ -12,7 +12,7 @@ export async function startLiveServer(
   within: (command: string[]) => string[] = (command) => command,
 ) {
   const proc = Bun.spawn(within([process.execPath, join(import.meta.dir, '..', 'main.ts')]), {
-    env: { ...process.env, AINA_DATA: dir, PORT: '0', AINA_ORIGIN: '', ...env },
+    env: { ...process.env, AINA_LANGUAGE: 'zh-TW', AINA_DATA: dir, PORT: '0', AINA_ORIGIN: '', ...env },
     stdout: 'pipe',
     stderr: 'pipe',
   })
