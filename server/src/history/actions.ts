@@ -1,4 +1,5 @@
 import { defineAction } from '../actions/define'
+import { projectFaceChanges } from '../core/change'
 import { fail } from '../core/errors'
 import { idPrefix } from '../core/ids'
 import { ChangeIdSchema, ProjectIdSchema, z } from '../core/schema'
@@ -32,6 +33,24 @@ export const listChanges = defineAction({
       kind: input.kind,
       row: input.row,
     }),
+  }),
+})
+
+/** The history as people have it on the screen. For agents `list_changes` says all there is for them. */
+export const recentChanges = defineAction({
+  name: 'history.recent',
+  summary: text.actions.recentChanges,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'use',
+  mutates: false,
+  input: listChanges.input.pick({ projectId: true, row: true, limit: true }),
+  example: { projectId: exampleProject, limit: 20 },
+  run: ({ handle, services }, { limit, row }) => ({
+    changes: services.history.list(handle, { limit: limit ?? 50, kind: 'content', also: projectFaceChanges, row }),
   }),
 })
 

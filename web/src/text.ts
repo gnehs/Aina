@@ -386,6 +386,7 @@ export const text = {
     undoGroup: '撤銷這一組…',
     undone: '已撤銷',
     undoneToast: '已撤銷',
+    defaultIcon: '預設圖示',
     groupTitle: '撤銷這一組修改？',
     groupBody: (n: number, atLeast: boolean) =>
       `這一組有${atLeast ? '至少 ' : ' '}${n} 筆修改，會一起撤銷。撤銷本身也是一筆修改，之後還能再撤銷回來。`,
@@ -424,6 +425,8 @@ export const text = {
       restoredFrom: (title: string, name: string | null, at: string) =>
         `把「${title}」還原成${name ? `還原點「${name}」（${at}）` : ` ${at} `}的內容`,
       icon: (title: string) => `換了「${title}」的圖示`,
+      projectRenamed: (from: string, to: string) => `把專案「${from}」改名為「${to}」`,
+      projectIcon: '換了專案圖示',
       undo: (n: number) => `撤銷了 ${n} 筆修改`,
       undoOf: (what: string) => `撤銷了「${what.replaceAll('「', '『').replaceAll('」', '』')}」`,
       rows: (n: number) => `改了 ${n} 個地方`,

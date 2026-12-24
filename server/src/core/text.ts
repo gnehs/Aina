@@ -78,7 +78,7 @@ export const text = {
     draftLimit: (limit: number) =>
       `這個 AI 夥伴已經有 ${limit} 個草稿專案，到上限了。請主人先啟用或封存其中一些，或改用現有的專案`,
     similarProjects: (list: string) =>
-      `你看得到的專案裡已經有相似的：${list}。請優先使用現有的專案；確定要另外建立，再呼叫一次並帶 ignoreSimilar: true`,
+      `你看得到的專案裡已經有名稱相似的：${list}。要建立專案的話，請優先使用現有的；改名的話，避免和它們混淆。確定要用這個名稱，再呼叫一次並帶 ignoreSimilar: true`,
     deleteArchivedOnly: '要先封存專案才能刪除',
     deleteOtherName: '名稱和專案不一樣，沒有刪除。請輸入完整的專案名稱',
     draftOnly: '只能封存你自己建立、還是草稿的專案。其他專案要由擁有者封存',
@@ -129,6 +129,7 @@ export const text = {
     restoreNode: '復原一個被刪除的節點，連同它底下的節點。',
     listChanges:
       '列出專案的修改紀錄，新的在前。kind 填 content 只列內容的修改，填 event 只列跑過的指令、上線這類事件。',
+    recentChanges: '網頁用：最近的修改，連同專案改名和換圖示。',
     undo: '撤銷一筆修改或整組任務。那些地方之後被改過時不覆蓋，回傳衝突讓你逐一選擇。',
     createRestorePoint: '為整個專案建立一個還原點。',
     listRestorePoints: '列出專案的還原點，新的在前。',

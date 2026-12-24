@@ -6,9 +6,9 @@ import { tokens as bigrams } from '../fts/bigram'
 import type { Gate } from '../gate/gate'
 
 /**
- * An agent naming a project, when it creates a draft or renames its own (spec §3), is refused while a
- * project it can read shares at least half the name's bigrams. It lists those projects so the agent
- * uses one of them, or confirms with ignoreSimilar. `self` is the draft being renamed, never a match.
+ * An agent naming a project, when it creates a draft (spec §3) or renames one of its person's, is refused
+ * while another project it can read shares at least half the name's bigrams. It lists those projects, and
+ * the agent goes on by confirming with ignoreSimilar. `self` is the project being renamed, never a match.
  */
 export function refuseSimilarName(gate: Gate, session: Session, name: string, self: ProjectId | null): void {
   const mine = new Set(bigrams(name))

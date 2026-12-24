@@ -61,6 +61,8 @@ type RowDb = {
 export type ChangeFilter = {
   readonly groupId?: string | undefined
   readonly kind?: 'content' | 'event' | undefined
+  /** With `kind`: events of these kinds as well. */
+  readonly also?: readonly ChangeDetail['change'][] | undefined
   /** Only changes that touched this one row, for things that are not nodes (a file). */
   readonly row?: { readonly table: string; readonly key: readonly Cell[] } | undefined
 }
@@ -88,16 +90,16 @@ function historyView(h: Handle) {
         .filter((r) => r.node_id === null || !h.visibility.hideAgentHidden || reach.reachable(r.node_id))
     },
     /** Changes newest first, `limit` of them counted after hidden-only changes are skipped. */
-    *changes({ groupId, kind, row }: ChangeFilter): Generator<ChangeRowDb> {
+    *changes({ groupId, kind, also = [], row }: ChangeFilter): Generator<ChangeRowDb> {
       const page = 200
       const where = [
         ...(groupId ? ['group_id = ?'] : []),
-        ...(kind ? ['kind = ?'] : []),
+        ...(kind ? [`(kind = ? OR json_extract(detail, '$.change') IN (${also.map(() => '?').join(', ')}))`] : []),
         ...(row ? ['id IN (SELECT change_id FROM change_rows WHERE tbl = ? AND row_key = ?)'] : []),
       ].join(' AND ')
       const params = [
         ...(groupId ? [groupId] : []),
-        ...(kind ? [kind] : []),
+        ...(kind ? [kind, ...also] : []),
         ...(row ? [row.table, JSON.stringify(row.key)] : []),
       ]
       const order = groupId ? 'rev DESC, at DESC, id DESC' : 'at DESC, rev DESC, id DESC'

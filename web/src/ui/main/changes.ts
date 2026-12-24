@@ -99,6 +99,24 @@ export type Entry =
 
 export const changesIn = (e: Entry): readonly Change[] => (e.kind === 'one' ? [e.change] : e.changes)
 
+/**
+ * For the change where undoing a whole group is offered, that group: the first one shown of each that has several
+ * edits. Whom an app is open to is not an edit, and nothing undoes it.
+ */
+export function groupsOf(all: readonly Change[], shown: readonly Change[]): ReadonlyMap<string, string> {
+  const edits = (list: readonly Change[]) => list.filter((c) => c.kind === 'content')
+  const first = new Map<string, string>()
+  for (const c of edits(shown)) if (!first.has(c.groupId)) first.set(c.groupId, c.id)
+  const seen = new Set<string>()
+  const grouped = new Map<string, string>()
+  for (const c of edits(all)) {
+    const at = first.get(c.groupId)
+    if (seen.has(c.groupId) && at) grouped.set(at, c.groupId)
+    seen.add(c.groupId)
+  }
+  return grouped
+}
+
 const actorId = ({ actor }: Change) =>
   actor.kind === 'human' ? actor.userId : actor.kind === 'agent' ? shownAgent(actor).id : actor.source
 

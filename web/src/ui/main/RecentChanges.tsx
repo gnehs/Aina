@@ -18,9 +18,10 @@ import { hrefOf, navigate } from '../../state/router'
 import { nodeById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, dayOf, relativeTime, timeInDay } from '../format'
+import { ProjectIcon } from '../icons'
 import { setPanel } from '../overlays'
 import { ActorAvatar, Waiting } from '../parts'
-import { changesIn, type Entry, entriesOf, plainBlock } from './changes'
+import { changesIn, type Entry, entriesOf, groupsOf, plainBlock } from './changes'
 import {
   describe,
   describeAutomation,
@@ -146,6 +147,27 @@ function DocRows({ change }: { change: Change }) {
         )
       }
     </Parts>
+  )
+}
+
+/** A project's icon before and after it was changed. */
+function ProjectIcons({ detail }: { detail: Change['detail'] }) {
+  const t = text.history
+  if (detail?.change !== 'icon') return null
+  const drawn = (icon: string | null) => (
+    <span role="img" aria-label={icon ?? t.defaultIcon} title={icon ?? t.defaultIcon}>
+      <ProjectIcon project={{ icon }} />
+    </span>
+  )
+  return (
+    <span className="change-blocks">
+      <Was as="del" label={t.blockBefore}>
+        {drawn(detail.from)}
+      </Was>
+      <Was as="ins" label={t.blockAfter}>
+        {drawn(detail.to)}
+      </Was>
+    </span>
   )
 }
 
@@ -317,7 +339,12 @@ export function RecentChanges({
     let live = true
     void revision
     void attempt
-    api.call('history.list_changes', { projectId: project.id, limit: LATEST, kind, row }).then(
+    const asked = { projectId: project.id, limit: LATEST }
+    const list =
+      kind === 'event'
+        ? api.call('history.list_changes', { ...asked, kind })
+        : api.call('history.recent', { ...asked, row })
+    list.then(
       (r) => live && setChanges(r.changes),
       () => live && setChanges((c) => (Array.isArray(c) ? c : 'failed')),
     )
@@ -329,10 +356,6 @@ export function RecentChanges({
   const { days, undone, grouped, reading } = useMemo(() => {
     const list = Array.isArray(changes) ? changes : []
     const undone = new Set(list.flatMap((c) => c.undoes))
-    const seen = new Set<string>()
-    /** The first change of each group that has several: undoing them together is offered there. */
-    const grouped = new Map<string, string>()
-    const first = new Map<string, string>()
     const shown = list.filter((c) =>
       about
         ? describeAutomation(c.detail) !== null
@@ -340,13 +363,6 @@ export function RecentChanges({
           ? describeTerminal(c.detail) !== null
           : !nodeId || c.rows.some((r) => r.node === nodeId),
     )
-    for (const c of shown) if (!first.has(c.groupId)) first.set(c.groupId, c.id)
-    for (const c of list) {
-      if (c.kind !== 'content') continue
-      const at = first.get(c.groupId)
-      if (seen.has(c.groupId) && at) grouped.set(at, c.groupId)
-      seen.add(c.groupId)
-    }
     const days: { day: string; entries: Entry[] }[] = []
     for (const c of shown) {
       const day = dayOf(c.at)
@@ -356,7 +372,7 @@ export function RecentChanges({
     return {
       days: days.map((d) => ({ ...d, entries: entriesOf(d.entries.flatMap(changesIn)) })),
       undone,
-      grouped,
+      grouped: groupsOf(list, shown),
       reading: { page: nodeId, byId: new Map(list.map((c) => [c.id, c])) },
     }
   }, [changes, nodeId, kind, about])
@@ -430,6 +446,7 @@ export function RecentChanges({
               <Reason change={c} />
               {isDocChange(c) && c.detail?.change !== 'imported' ? <DocRows change={c} /> : null}
               <DatabaseCells detail={c.detail} />
+              <ProjectIcons detail={c.detail} />
             </>
           ) : (
             <details className="change-steps">

@@ -162,6 +162,23 @@ test('every agent of the owner renames a project and changes its icon, draft or 
   w.close()
 })
 
+test('the history people see lists a project renamed or given another icon, by a person or an agent, with the edits', async () => {
+  const { w, ann, agent } = await draftWorld()
+  w.user('小明', { username: 'ming' })
+  const project = await w.createProject(ann, '旅行安排')
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'use' })
+  await w.ok(ann.session, 'projects.set_icon', { projectId: project, icon: 'suitcase' })
+  await w.ok(agent, 'projects.rename', { projectId: project, name: '東京賞櫻', reason: '更清楚' })
+  type Listed = { changes: { detail: { change: string } | null; actor: { kind: string }; reason: string | null }[] }
+  const { changes } = await w.ok<Listed>(ann.session, 'history.recent', { projectId: project })
+  // Not the other things that are no edit, such as the project made or a member added.
+  expect(changes.map((c) => [c.detail?.change, c.actor.kind, c.reason])).toEqual([
+    ['renamed', 'agent', '更清楚'],
+    ['icon', 'human', null],
+  ])
+  w.close()
+})
+
 test('a developer member, their agent, and an owner’s agent without write access change neither name nor icon', async () => {
   const { w, ann } = await draftWorld()
   const project = await w.createProject(ann, '旅行安排')

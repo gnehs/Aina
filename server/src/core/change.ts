@@ -229,6 +229,9 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   secret: 'everyone',
 }
 
+/** What a person looks for beside the edits: what a project has been called and shown with. */
+export const projectFaceChanges = ['renamed', 'icon'] as const satisfies readonly ChangeDetail['change'][]
+
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>
   typeof change === 'string' && Object.hasOwn(detailAudience, change)
 
