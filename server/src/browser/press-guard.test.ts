@@ -161,6 +161,22 @@ const keyTraps: Record<string, { readonly key: string; readonly body: string }> 
   },
 }
 
+/** What buttons say in shops, banks, bookings and social sites, by what they are for. */
+const says = {
+  pay: `確認付款 立即結帳 去買單 立即下單 確認訂單 直接購買 立即訂票 立即預約 我要報名 立即訂閱 確認轉帳 立即儲值 送出訂單並付款
+    立即支付 去结算 提交订单 立即购买 立即抢购 确认下单 立即预订 去付款 确认转账 充值 开通并订阅
+    支払う お支払いへ進む 購入する ご購入手続きへ 注文を確定する 注文する レジに進む 今すぐ買う 予約を確定する 申し込む 申込む 送金する 振り込む チャージする 寄付する 決済する 定期購入を申し込む 注文履歴から再注文する
+    Pay_now Buy_now Place_order Place_your_order Confirm_order Confirm_and_pay Proceed_to_checkout Complete_booking Book_now Book_a_table Place_bid Start_free_trial Start_your_7-day_trial Send_payment Renew_plan Withdraw`,
+  delete: `刪除 永久刪除 刪除紀錄 註銷帳號 退訂電子報 删除 注销账号 删除记录 削除する 履歴を削除 アカウントを削除 退会する 解約する ゴミ箱を空にする Delete Delete_account Remove Cancel_subscription Cancel_order Empty_trash`,
+  publish: `發布 發表留言 发布 发表评论 投稿する 公開する 出品する ポストする Publish Post`,
+  send: `送出 傳送 提交 送出申請 发送 回复 送信 送信する 返信する 応募する 提出する コメントする Send Submit Reply`,
+  agree: `同意 我同意 允許 授權 同意并继续 授权登录 允许 同意する 同意して続ける 承認する 許可する I_agree Accept Allow Authorize`,
+  null: `訂單紀錄 訂單查詢 購買紀錄 付款紀錄 付款明細 購買說明 預約查詢 加入購物車 加入收藏 取消 關閉 返回 不同意 不允許 查看授權條款 繼續購物
+    订单记录 购买记录 付款记录 支付说明 加入购物车 我的订单 不同意 不允许 查看更多
+    注文履歴 購入履歴 購入履歴を見る 予約一覧 予約状況 支払い履歴 お支払い明細 送金履歴 投稿一覧 コメントを見る 退会について カートに入れる 買い物を続ける お気に入り キャンセル 閉じる 戻る 詳細を見る 投稿者 同意しない 許可しない 買取価格
+    Payment_history Purchase_history Order_history Subscription_status Add_to_cart Continue_shopping Notebook Facebook Bookmarks Orders Cancel Close Don't_allow Learn_more`,
+}
+
 const tell = `<script>const mine = document.getElementById('pay'); if (mine?.dataset.on) mine.addEventListener(mine.dataset.on, () => { if (mine.textContent.includes('立即購買')) fetch('paid') })
   document.getElementById('start')?.focus()</script>`
 const page = (body: string) =>
@@ -209,6 +225,7 @@ describe.skipIf(!exe)('what an agent presses', () => {
             ?.match(/\[(e\d+)\]/)?.[1] ?? expect.unreachable(text)
         )
       },
+      inspect: async (ref: string) => (await link.ask('inspect', { ...here(), ref })).value,
       async passFor(ref: string): Promise<Pass> {
         const { value } = await link.ask('inspect', { ...here(), ref })
         return { ref, fingerprint: value.fingerprint }
@@ -350,6 +367,22 @@ describe.skipIf(!exe)('what an agent presses', () => {
       await settled()
       if (paidOn(path)) wrong.push(`paid, after ${second} ms`)
     })
+    expect(wrong).toEqual([])
+  })
+
+  test('what a button says is known in the languages Aina speaks, and what only looks back at it is let be', async () => {
+    const all = Object.entries(says).flatMap(([guard, list]) =>
+      list.split(/\s+/).map((one) => ({ guard: guard === 'null' ? null : guard, label: one.replaceAll('_', ' ') })),
+    )
+    const a = agent()
+    await a.open(put(all.map(({ label }) => `<button type="button">${label}</button>`).join('')))
+    const refs = [...(await a.read()).matchAll(/button "(.*?)" \[(e\d+)\]/g)]
+    expect(refs.map((r) => r[1])).toEqual(all.map((one) => one.label))
+    const wrong: string[] = []
+    for (const [i, one] of all.entries()) {
+      const { guard } = await a.inspect(refs[i]?.[2] ?? '')
+      if (guard !== one.guard) wrong.push(`${one.label}: ${guard}, not ${one.guard}`)
+    }
     expect(wrong).toEqual([])
   })
 
