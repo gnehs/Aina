@@ -218,8 +218,10 @@ export type ErrorCode =
   | 'internal'
   | 'unauthenticated'
   | 'offline'
-  /** env.<連接名稱>.fetch：擁有者還沒同意這個連接。 */
+  /** env.<連接名稱>.fetch：這個位址還不能連。版本還沒上線過，或擁有者關掉了。 */
   | 'not_agreed'
+  /** env.<連接名稱>.fetch：貼金鑰的人選了只能讀取，所以不能送出這個寫入。 */
+  | 'read_only_key'
   /** env.<連接名稱>.fetch：內網位址，管理員還沒開放。 */
   | 'address_not_opened'
   /** env.<連接名稱>.fetch：這個人還沒貼金鑰，或現在不能用。 */

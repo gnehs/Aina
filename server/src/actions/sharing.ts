@@ -141,6 +141,7 @@ export function createSharing(deps: SharingDeps) {
           disabled: user.disabled,
         })),
         memberAgents: project.memberAgents,
+        appsAutoPublish: project.appsLiveFrom !== null,
         you: { userId: viewer.userId, role: h.role },
       }
     },
@@ -186,8 +187,8 @@ export function createSharing(deps: SharingDeps) {
 
     /**
      * The new owner must already be a member. The old owner stays on as a developer. The links the old
-     * owner gave out, to apps and to pages, are closed, and so is what they let apps reach: the new one never
-     * agreed to any of it. What the old owner kept from agents stays kept until the new one says otherwise.
+     * owner gave out, to apps and to pages, are closed, and the keys they shared go: the new one never agreed
+     * to any of it. What the old owner closed to apps or kept from agents stays so until the new one says otherwise.
      */
     transfer(h: Handle<'manage', 'owner'>, meta: WriteMeta, userId: UserId) {
       const user = memberOf(h.project, userId)
@@ -200,8 +201,8 @@ export function createSharing(deps: SharingDeps) {
         const access = stricter(aina.agentAccess(from, h.project.id), aina.agentAccess(user.id, h.project.id))
         aina.setAgentAccess(user.id, h.project.id, access)
         aina.apps.closeLinks(h.project.id)
-        aina.appConsents.withdrawAll(h.project.id)
         aina.appKeys.removeShared(h.project.id)
+        aina.appNotices.removeAll(h.project.id)
         aina.viewLinks.removeAll(h.project.id)
       })
       return {}
@@ -233,6 +234,19 @@ export function createSharing(deps: SharingDeps) {
         )
       }
       return members.list(h)
+    },
+
+    /**
+     * Whether what the owner's agents push goes live by itself (docs/decisions/54). Turned on, that begins
+     * now: what was pushed while it was off waits for the owner.
+     */
+    setAutoPublish(h: Handle<'manage', 'owner'>, meta: WriteMeta, on: boolean) {
+      if ((h.project.appsLiveFrom !== null) !== on) {
+        logged(h.project.id, meta, { change: 'apps_auto_publish', on }, () =>
+          aina.setAppsLiveFrom(h.project.id, on ? new Date().toISOString() : null),
+        )
+      }
+      return { on }
     },
 
     /** Projects someone else added the caller to that the caller has not acknowledged yet. */

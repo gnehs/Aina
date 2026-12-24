@@ -93,7 +93,7 @@ export function Bookings({ rows }: { rows: Row[] }) {
 
 - `<style>` 標籤和 CSS-in-JS 沒有作用。樣式寫在 CSS 檔再 import，React 的 `style={{ }}` 可以用。
 - 定位、相機和麥克風拿不到。使用者要這些時先說明做不到，不要做一個壞的。
-- 地圖圖磚、外部圖片和外部 API 要先宣告，再由專案擁有者同意。做法在 repo 的 `AGENTS.md`「連外部網站」。
+- 地圖圖磚、外部圖片和外部 API 要先宣告。做法在 repo 的 `AGENTS.md`「連外部網站」。
 - 更新狀態的函式裡不要讀 `e.currentTarget`，那時它已經是 `null`，整個畫面會變白。先存起來：`const { value } = e.currentTarget`，再用 `value`。
 
 ## 文字

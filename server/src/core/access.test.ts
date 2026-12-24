@@ -27,6 +27,7 @@ const project = (memberAgents = false): ProjectFacts => ({
   icon: null,
   createdByAgent: null,
   memberAgents,
+  appsLiveFrom: null,
 })
 
 const human = (userId: UserId): Actor => ({ kind: 'human', userId, loginId: 'lgn_test' as LoginId })

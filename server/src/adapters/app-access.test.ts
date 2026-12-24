@@ -88,6 +88,8 @@ beforeAll(async () => {
   vi = w.user('成員薇薇')
   di = w.user('開發者迪迪')
   project = await w.createProject(ann)
+  // Which version is live is said by the tests.
+  await w.ok(ann.session, 'apps.set_auto_publish', { projectId: project, on: false })
   w.grant(bo, project, 'use', ann)
   w.grant(vi, project, 'view', ann)
   w.grant(di, project, 'develop', ann)

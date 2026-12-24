@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Apps } from '../apps/service'
 import type { WriteMeta } from '../changes/committer'
-import { type AccessLevel, type AppAccess, agreedTo } from '../core/apps'
+import { type AccessLevel, type AppAccess, agreedTo, siteAddress } from '../core/apps'
 import type { AppAccessChange } from '../core/change'
 import { fail } from '../core/errors'
 import type { BuildId, NodeId, ProjectId } from '../core/ids'
@@ -71,9 +71,9 @@ export function createAppAccess(deps: {
       if (h.project.lifecycle !== 'active') return fail.notAllowed(text.apps.access.projectNotActive)
       if (seen.buildId !== buildId) return fail.notAllowed(text.apps.access.otherVersion)
       if (exposes.some((item) => !seen.shown.includes(item.id))) return fail.notAllowed(text.apps.access.otherData)
-      // Only what the live version asks for and the owner already agreed the app may reach.
-      const reaches = apps.agreedSites(nodeId)
-      if (seen.visitorSites.some((site) => !sites.includes(site) || !reaches.includes(site))) {
+      // Only what the live version asks for and is open to it.
+      const reaches = sites.filter((site) => aina.appReach.isOpen(nodeId, siteAddress(site)))
+      if (seen.visitorSites.some((site) => !reaches.includes(site))) {
         return fail.notAllowed(text.apps.access.otherSites)
       }
       const chosen = new Set(seen.visitorSites)

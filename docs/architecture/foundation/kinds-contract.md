@@ -197,9 +197,11 @@ CREATE TABLE _aina_doc_blocks (
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
 | `apps.get` | `get_app` | view | repo、資料夾、寫法、最近一次建置、版本、上線版、執行時的錯誤。呼叫者有開發權限時，順便放進範本、補建漏掉的版本 |
-| `apps.request_publish` | `request_app_publish` | develop | 在最新一版留下說明，請人上線。畫面只顯示最新的請求，那一版或更新的版本上線後就不再顯示 |
+| `apps.go_live` | `publish_app` | develop | 把最新一版上線，或用 `number` 換回舊版（決定 54）。上不了線時在最新一版留下說明，請擁有者按。畫面只顯示最新的請求，那一版或更新的版本上線後就不再顯示 |
 | `apps.ignore_request` | 沒有，只有人能用 | owner | 忽略這一版和更早版本的上線請求。版本還在，仍然可以上線，AI 夥伴也可以再請一次 |
 | `apps.publish` | 沒有，只有人能用 | owner | 上線、換回舊版（`buildId`），或下線（`null`） |
+| `apps.set_reach`、`apps.set_auto_publish` | 沒有，只有人能用 | owner | 開或關 APP 能連的一個位址；AI 夥伴的新版要不要自動上線 |
+| `apps.notices`、`apps.dismiss_notice` | 沒有，只有人能用 | owner | 還沒看過的上線通知 |
 | `apps.versions` | 沒有，網頁用 | view | 節點最後改變的版本。`ifThere` 裡看不到或已刪除的是 `null`，不影響其他節點 |
 
 建置和執行錯誤在 `log.db` 的 `app_builds`、`app_errors`，倒回時不變。

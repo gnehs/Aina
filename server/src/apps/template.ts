@@ -38,7 +38,7 @@ export function sdkDeclaration(): string {
  */
 export const agentsGuide = `# 這個 repo 是什麼
 
-Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上一個「APP」節點。\`git push\` 到 main 之後，平台自動建成靜態檔；人在 Aina 預覽，按上線後才會給其他人用。
+Aina 專案裡的 APP。每個 \`apps/<名稱>/\` 是一個 APP，對應樹上一個「APP」節點。\`git push\` 到 main 之後，平台自動建成靜態檔，建置成功就上線，正在用的人會換到新版。有幾種版本要專案擁有者自己按上線，push 的輸出會寫原因。
 
 畫面是靜態檔。要用金鑰連別的服務等情況才寫伺服器端程式，見「後端」。資料放在 Aina 的資料庫和試算表，檔案放在這個 APP 自己的資料夾，用 \`@aina/sdk\` 讀寫。文件只能讀。
 
@@ -82,14 +82,15 @@ APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公�
 封面來自固定的圖片主機時，把那個主機寫進 \`sites\`，例如 \`["covers.example.com"]\`。寫圖片網址裡的主機，不是那個服務的首頁。資料庫存圖片的網址，畫面用 \`<img src={網址}>\`，之後新增的資料也會有封面。主機不固定的圖片，先存進檔案庫再用。
 
 - 寫確切的主機名稱，小寫，最多 ${maxSites} 個。不含 \`https://\`、路徑和埠，不收 \`*\`、IP、\`localhost\` 和 Aina 自己。每個子網域都要列。
-- 宣告不等於連得到：專案擁有者在 Aina 按同意之後，下一次打開畫面才連得到。預覽和 \`aina-dev\` 也一樣。先推送，再請他在 APP 節點同意。\`get_app\` 的 \`sites.agreed\` 是他同意過的。
+- 這一版上線後就連得到新寫的網站，不用問人，擁有者會看到新增了哪些。上線之前，預覽和 \`aina-dev\` 都連不到。
+- 擁有者可以關掉任何一個，\`get_app\` 的 \`reach.closed\` 是關掉的。關掉的改寫在 \`connect\`、換名稱或推新版都不會再打開，要用就跟他說為什麼。
 - 只走 https 的 443 埠，只能用在圖片、影音和 \`fetch\`。程式、樣式和字型仍然要放進 repo。不能用 WebSocket。
 - 網址不能轉址，Chrome 會擋掉。用轉完之後的那個網址。
 - 對方看到的請求沒有 \`Referer\`、\`Origin\` 是 \`null\`。\`fetch\` 要對方回 \`Access-Control-Allow-Origin: *\`。靠 \`Referer\` 或網域白名單放行的服務會拒絕。
 - 圖片、影音和 \`credentials: 'include'\` 的請求，可能帶上打開的人在那個網站的登入。不要靠它拿資料，也不要用他的身分做事。
-- 你自己的瀏覽器一律連不到這些網站，擁有者同意了也一樣。推送後請使用者打開預覽確認。
+- 你自己的瀏覽器一律連不到這些網站，上線了也一樣。推送後請使用者打開預覽確認。
 - 畫面裡沒有地方藏金鑰：寫進程式的金鑰，打開的人都看得到。要金鑰的服務用下面的後端連。
-- 擁有者可以收回同意，有連結的訪客預設也連不出去。請求失敗時畫面要說得出「連不到地圖」，其他功能照常。
+- 有連結的訪客預設連不出去。請求失敗時畫面要說得出「連不到地圖」，其他功能照常。
 - APP 讀得到的資料都能送到這些網站，只寫真的要用的。
 
 ## 外部連結
@@ -122,9 +123,9 @@ APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公�
 - \`url\` 只寫到主機和埠，不含路徑。最多 ${connectLimits.connections} 個。
 - \`key\`：\`each\` 是每個人貼自己的金鑰，\`project\` 是擁有者放一把給大家用，不寫就是不用金鑰。有 \`key\` 就要寫 \`header\`；\`Authorization\` 這類標頭用 \`"prefix": "Bearer "\`。
 - 預設只能 GET 和 HEAD，要送其他方法才寫 \`"write": true\`。
-- 擁有者在 APP 節點同意，需要的人在同一個地方貼金鑰，之後才連得到。任何一項改了都要重新同意，網址或標頭改了還要重貼。\`get_app\` 每一版的 \`connects\` 寫了擁有者同意了沒。
+- 不用金鑰的服務和 \`sites\` 一樣，上線後就連得到。要金鑰的，請人在 APP 節點的「詳細資訊」貼上。貼的人會選「只能讀取」或「也能修改」。\`url\`、\`header\`、\`prefix\` 或 \`write\` 改了任何一項，都要重貼，所以第一次就寫對。
 - 不要請人把金鑰貼給你、貼進 APP 的畫面或寫進程式。後端也看不到金鑰，它出現在回應裡時會換成 \`*\`。
-- 還沒同意或沒貼金鑰時，\`fetch\` 會丟出 \`not_agreed\` 或 \`not_connected\`。畫面要說得出要去哪裡處理。
+- 位址還不能連時，\`fetch\` 丟出 \`not_agreed\`；沒貼金鑰是 \`not_connected\`；貼的人只讓 APP 讀取，卻送了寫入，是 \`read_only_key\`。畫面要說得出要去哪裡處理。
 - 你的分頁由主人接手或暫停時，後端的 \`fetch\` 一律丟出 \`held\`，GET 也一樣。GET 的請求照常讀得到 Aina 的資料。分頁關掉時，它還沒做完的請求就停了，\`waitUntil\` 也是。
 - 內網位址要管理員先開放給「平台代發」。沒開放時 \`fetch\` 丟出 \`address_not_opened\`，請使用者找管理員到「設定」的「內網和 DNS」開放。同一台主機上的服務，用主機的區網 IP 和對外的埠。
 - \`each\` 的連接，你的請求（\`call_app\`、你的分頁）用你主人貼的金鑰，只能 GET 和 HEAD。
@@ -329,7 +330,7 @@ APP 開在 \`<Aina 的網址>/app/<名稱>/\`，預覽多一段 \`preview/<第�
   - 平台不執行任何 script。pnpm 也預設略過套件的安裝腳本，給瀏覽器用的套件幾乎都不需要。
   - 只能用 npm 上公開的、給瀏覽器用的套件。要 Node 內建模組的、原生模組、git 或本機路徑的都不行，建置錯誤會說是哪一個。
   - 套件的 CSS 自己引用：\`import 'leaflet/dist/leaflet.css'\`。字型和圖片會一起打包。
-  - 圖表、表格、對話框和日期先看 \`@aina/ui\` 有沒有。套件越少，APP 開得越快，上線的人也要看過清單。
+  - 圖表、表格、對話框和日期先看 \`@aina/ui\` 有沒有。套件越少，APP 開得越快。
 - TypeScript、JSX、CSS（含 \`*.module.css\`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。
 - 不能從外部載入程式、樣式和字型，放進 repo。圖片和資料要從外部來時看「連外部網站」。
 - 不能用 worker、service worker、iframe、\`eval\` 和 HTML 裡的行內 script，也不能自己開新視窗或把整頁帶到別的網址。連到別的網站看「外部連結」。
@@ -344,11 +345,12 @@ npm 套件最多 ${packageLimits.packages} 個（含它們用到的）、壓縮�
 ## 流程
 
 1. 有 \`run_command\` 可以用時，直接在 Aina 裡改：這個 repo 就在 \`~/app\`，\`git pull\`、\`git push\` 和 \`pnpm add\` 都不用登入。沒有時，從 \`get_app\` 的 \`repo\` clone 到自己的電腦。以 \`get_app\` 的 \`howTo\` 為準。
-2. 改程式，\`bun run typecheck\`，\`git commit\`，\`git push\`。push 的輸出會寫建置結果，錯誤附檔案和行號。
+2. 改程式，\`bun run typecheck\`，\`git commit\`，\`git push\`。推上去就會上線，寫到一半的不要推。push 的輸出會寫建置結果和上線了沒，錯誤附檔案和行號。建置失敗時舊版照常。
    要讓人邊看邊改時，在 \`~/app/apps/<名稱>\` 跑 \`aina-dev\`，再請他打開 \`get_app\` 的 \`devUrl\`。存檔後他的畫面馬上更新，資料只能讀。改了 \`aina.json\` 要先 push 才算數。設定都是平台的，不要另外寫 \`vite.config\`。
 3. 用 MCP 的 \`get_app\` 看版本、建置錯誤，和 APP 執行時的錯誤。
-4. 自己先試。主人允許你用瀏覽器時，\`browser_open\` 的 \`app\` 填 \`{ "nodeId": "這個 APP 的編號", "version": "preview" }\`，用 \`browser_read\` 看畫面，用 \`browser_devtools\` 看主控台和請求。錯誤的位置是 repo 裡的檔案和行號。有錯就回到第 2 步。
-5. 完成後用 \`request_app_publish\` 請人上線，寫清楚改了什麼，把回應的 \`url\` 交給使用者。上線一定要由人按。
+4. 馬上自己試一次。主人允許你用瀏覽器時，\`browser_open\` 的 \`app\` 填 \`{ "nodeId": "這個 APP 的編號", "version": "preview" }\`，用 \`browser_read\` 看畫面，用 \`browser_devtools\` 看主控台和請求。錯誤的位置是 repo 裡的檔案和行號。
+5. 上線的版本壞了，先用 \`publish_app\` 加上 \`number\` 換回上一版，再回到第 2 步。
+6. push 說這一版沒有上線時，用 \`publish_app\` 留話，把回應的 \`url\` 交給專案擁有者。
 
 平台建置時不檢查型別，所以推送前先跑 \`bun run typecheck\`。在自己的電腦上要先 \`pnpm install\`。在 \`~/app\` 只用現成的套件時不用；\`git pull\` 之後多了別人加的套件才要。
 `

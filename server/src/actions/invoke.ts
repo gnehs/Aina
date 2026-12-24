@@ -134,14 +134,11 @@ export function createInvoke(deps: {
 
   /** What was open to others and is deleted now is closed for good, all of it from one look at the tree. */
   function closeGone(project: ProjectId, meta: WriteMeta): void {
-    const { appAccess, appConnections, appSites, viewLinks } = deps.services.project
-    const agreed = deps.aina.appConsents.apps(project)
-    const keyed = deps.aina.appKeys.apps(project)
-    const held = [...appAccess.opened(project), ...viewLinks.opened(project), ...agreed, ...keyed]
+    const { appAccess, appReach, viewLinks } = deps.services.project
+    const held = [...appAccess.opened(project), ...viewLinks.opened(project), ...appReach.kept(project)]
     const gone = deps.gate.gone(project, held)
     if (!gone.size) return
-    appSites.closeGone(project, gone, meta)
-    appConnections.closeGone(project, gone, meta)
+    appReach.closeGone(project, gone, meta)
     appAccess.closeGone(project, gone, meta)
     viewLinks.closeGone(project, gone, meta)
   }
@@ -254,6 +251,7 @@ export function createInvoke(deps: {
             ? deps.services.project.restorePoints.around(h.value, v.meta, write)
             : write()
           if (receipt) {
+            if (!receipt.dryRun) def.landed?.(prepared)
             deps.services.project.lifecycle.keepEditedDraft(session, projectId, v.meta)
             closeGone(projectId, v.meta)
           }

@@ -55,6 +55,11 @@ export type ProjectFacts = {
   readonly createdByAgent: AgentId | null
   /** Whether members may bring their own agents in. Off: only the owner's agents get in. */
   readonly memberAgents: boolean
+  /**
+   * What the owner's agents push goes live by itself from this time on (docs/decisions/54). null: the owner
+   * puts every version live.
+   */
+  readonly appsLiveFrom: string | null
 }
 
 /**

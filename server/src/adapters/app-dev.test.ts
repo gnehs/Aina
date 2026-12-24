@@ -100,6 +100,8 @@ beforeAll(async () => {
   bo = w.user('阿寶')
   vi = w.user('小薇')
   project = await w.createProject(ann, '旅行')
+  // Which version is live is said by the tests.
+  await w.ok(ann.session, 'apps.set_auto_publish', { projectId: project, on: false })
   other = await w.createProject(ann, '別的')
   w.grant(bo, project, 'develop', ann)
   w.grant(vi, project, 'use', ann)
@@ -385,9 +387,8 @@ test('it reaches the outside sites the newest build declares and the owner agree
   }
   await declare([list], ['tiles.example.com', 'api.weather.example'])
   expect(await connects()).not.toContain('https://')
-  const { versions } = await overview(s.world, ann.session, project, page)
-  const agreed = { projectId: project, nodeId: page, buildId: versions[0]?.buildId, sites: ['tiles.example.com'] }
-  await s.world.ok(ann.session, 'apps.agree_sites', agreed)
+  const tiles = { projectId: project, nodeId: page, address: 'https://tiles.example.com', open: true }
+  await s.world.ok(ann.session, 'apps.set_reach', tiles)
   expect(await connects()).toContain('https://tiles.example.com')
   expect(await connects()).not.toContain('weather')
   const open = await browser(bo).open(dev)

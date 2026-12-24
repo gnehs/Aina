@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import type { SiteOptions } from '../app'
-import { type AddressId, newId, type ProjectId } from '../core/ids'
+import { type AddressId, type BuildId, newId, type ProjectId } from '../core/ids'
 import { ProgramFailure } from '../programs/wire'
 import type { Failpoint } from '../store/failpoint'
 import type { DataPaths } from '../store/paths'
@@ -209,14 +209,10 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   await w.ok(ann.session, 'members.set_agent_access', { projectId: project, access: 'read' })
   aina.terminal.setPaused(agent.id, project, true)
   aina.setAgentProject(agent.id, project, 'write')
-  aina.appConsents.agree({
-    nodeId: page,
-    projectId: project,
-    kind: 'connect',
-    target: mark,
-    detail: mark,
-    agreedBy: ann.id,
-    at: new Date().toISOString(),
+  aina.appReach.set({ nodeId: page, projectId: project, address: mark, open: true, at: new Date().toISOString() })
+  aina.appNotices.put({
+    ...{ nodeId: page, projectId: project, buildId: 'bld_x' as BuildId, number: 1, before: null, message: mark },
+    ...{ by: { kind: 'human', userId: ann.id, name: mark }, opened: [mark], at: new Date().toISOString() },
   })
   aina.appKeys.save({
     nodeId: page,
@@ -226,6 +222,7 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
     url: mark,
     header: mark,
     prefix: mark,
+    declaredWrite: false,
     write: false,
     sealed: mark,
     updatedBy: ann.id,

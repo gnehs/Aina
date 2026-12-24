@@ -17,6 +17,9 @@ export type AppKey = {
   readonly url: string
   readonly header: string
   readonly prefix: string
+  /** Whether the app said then that it changes things there. */
+  readonly declaredWrite: boolean
+  /** Whether whoever pasted it lets the app do so with this key. */
   readonly write: boolean
   readonly sealed: string
   readonly updatedBy: UserId
@@ -31,6 +34,7 @@ type Row = {
   url: string
   header: string
   prefix: string
+  declared_write: number
   write: number
   sealed: string
   updated_by: UserId
@@ -46,6 +50,7 @@ const keyOf = (r: Row, holder: KeyHolder): AppKey => ({
   url: r.url,
   header: r.header,
   prefix: r.prefix,
+  declaredWrite: r.declared_write === 1,
   write: r.write === 1,
   sealed: r.sealed,
   updatedBy: r.updated_by,
@@ -77,14 +82,15 @@ export function createAppKeyTable(db: Db) {
     },
     save(k: AppKey): void {
       db.run(
-        `INSERT INTO app_keys (node_id, project_id, connection, holder, url, header, prefix, write, sealed, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO app_keys (node_id, project_id, connection, holder, url, header, prefix, declared_write, write,
+           sealed, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (node_id, connection, holder) DO UPDATE SET url = excluded.url, header = excluded.header,
-           prefix = excluded.prefix, write = excluded.write, sealed = excluded.sealed,
+           prefix = excluded.prefix, declared_write = excluded.declared_write, write = excluded.write, sealed = excluded.sealed,
            updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
         [
-          ...[k.nodeId, k.projectId, k.connection, written(k.holder), k.url, k.header, k.prefix, k.write ? 1 : 0],
-          ...[k.sealed, k.updatedBy, k.updatedAt],
+          ...[k.nodeId, k.projectId, k.connection, written(k.holder), k.url, k.header, k.prefix],
+          ...[k.declaredWrite ? 1 : 0, k.write ? 1 : 0, k.sealed, k.updatedBy, k.updatedAt],
         ],
       )
     },

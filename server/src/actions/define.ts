@@ -106,6 +106,11 @@ export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = un
   restorePointBefore?(view: ReadView, input: z.output<S> & WriteInput): boolean
   /** Synchronous: it runs inside the project's single write transaction. Write only via tx.put / tx.del. */
   run(tx: WriteTx, input: z.output<S> & WriteInput, prepared: P): O
+  /**
+   * Synchronous, right after the transaction: what goes with the write and is kept outside the project's
+   * databases. A write that was refused, by a conflict for one, never gets here.
+   */
+  landed?(prepared: P): void
 }
 
 export type ProjectContext<M extends Mode = Mode, R extends Role = Role> = {

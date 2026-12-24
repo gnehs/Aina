@@ -84,11 +84,8 @@ export async function setupAppRuns(site: WorldOptions = {}) {
     first: newest,
     goLive: (buildId: string | null) => publish(w, ann, projectId as ProjectId, nodeId, buildId),
     overview: () => overview(w, ann.session, projectId, nodeId),
-    async agree() {
-      const { versions } = await overview(w, ann.session, projectId, nodeId)
-      const [c] = versions[0]?.connects ?? []
-      if (c) await w.ok(ann.session, 'apps.agree_connection', { projectId, nodeId, name: c.name, detail: c.detail })
-    },
+    /** Whether the owner lets it reach the weather. */
+    reach: (open: boolean) => w.ok(ann.session, 'apps.set_reach', { projectId, nodeId, address: weather.url, open }),
     async rows(): Promise<string[]> {
       const { rows } = await w.ok<{ rows: { cells: { 名稱?: string } }[] }>(ann.session, 'database.query', {
         projectId,
@@ -97,7 +94,7 @@ export async function setupAppRuns(site: WorldOptions = {}) {
       return rows.map((r) => r.cells.名稱 ?? '')
     },
   }
-  await x.agree()
+  await x.reach(true)
   await x.goLive(newest.buildId)
   return x
 }

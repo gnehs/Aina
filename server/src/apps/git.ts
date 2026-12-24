@@ -211,9 +211,9 @@ export function repoAt(dir: string) {
     async files(commit: string, folders: readonly string[], opts?: Options) {
       return parseTree(await run(['ls-tree', '-r', '-l', '-z', '--full-tree', commit, '--', ...folders], opts))
     },
-    /** The object names of files and folders at a commit, null where there is none. */
-    async objects(commit: string, paths: readonly string[]): Promise<(string | null)[]> {
-      const asked = paths.map((f) => `${commit}:${f}\n`).join('')
+    /** The object names of files and folders, each written `commit:path`, null where there is none. */
+    async objects(places: readonly string[]): Promise<(string | null)[]> {
+      const asked = places.map((p) => `${p}\n`).join('')
       const out = await run(['cat-file', '--batch-check=%(objecttype) %(objectname)'], { stdin: Buffer.from(asked) })
       return out
         .toString('utf8')

@@ -72,7 +72,7 @@ export const toolGroups: Readonly<Record<string, readonly string[]>> = {
     'import_file',
     ...exporting,
   ],
-  app: ['get_app', 'get_app_logs', 'call_app', 'request_app_publish', ...terminal, ...browser],
+  app: ['get_app', 'get_app_logs', 'call_app', 'publish_app', ...terminal, ...browser],
   terminal,
   browser,
   automation: [

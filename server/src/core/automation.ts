@@ -42,8 +42,8 @@ export type AppStanding =
   | 'app_gone'
   | 'app_not_live'
   | 'app_no_server'
-  /** The live version connects to a service the project's owner has not agreed to. */
-  | 'app_needs_consent'
+  /** The live version connects to a service that the project's owner closed to it. */
+  | 'app_shut_off'
 
 /** Why a trigger would not run now. */
 export type Standing =
