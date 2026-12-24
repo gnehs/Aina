@@ -53,10 +53,10 @@ export async function startStack(o: {
   }
 
   const followed: ChildProcess[] = []
-  /** Everything a container says, from its start. */
-  function follow(name: string) {
+  /** Everything a container says, from its start, or from `since` on. */
+  function follow(name: string, since = '0') {
     let said = ''
-    const proc = spawn('docker', ['logs', '-f', full(name)], { stdio: ['ignore', 'pipe', 'pipe'] })
+    const proc = spawn('docker', ['logs', '-f', '--since', since, full(name)], { stdio: ['ignore', 'pipe', 'pipe'] })
     followed.push(proc)
     for (const from of [proc.stdout, proc.stderr]) from.on('data', (b: Buffer) => (said += b.toString()))
     return () => said
@@ -108,6 +108,11 @@ export async function startStack(o: {
       exec: (part: Part, argv: readonly string[], more: { rights?: boolean } = {}) =>
         docker(['exec', ...(more.rights ? ['--privileged', '-u', '0'] : []), full(part), ...argv]),
       halt: (part: Part) => must('stop', full(part)),
+      /** One that was halted, as it was. What it says from then on. */
+      async resume(part: Part) {
+        await must('start', full(part))
+        return follow(part, await must('inspect', '-f', '{{.State.StartedAt}}', full(part)))
+      },
       stop,
     }
   } catch (e) {
