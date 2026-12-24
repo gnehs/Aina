@@ -45,19 +45,28 @@ if [ -n "$before" ] && ! git diff --quiet "$before" "$at" -- compose.yaml 'compo
 fi
 guide="$url/blob/$tag/docs/guide/install.md"
 
+# How to get there from the version before, in both languages. The first version has none.
 # shellcheck disable=SC2016 # The backticks are Markdown.
-{
-	cat "$english"
-	printf '\n## Upgrade\n\n'
-	[ -z "$files" ] || printf '**`compose.yaml` or a file it needs has changed. First take them out again as in [step 2 of the installation](%s#用發佈好的映像).**\n\n' "$guide"
-	printf 'Set `AINA_TAG` in `.env` to `%s`, then run `docker compose pull && docker compose up -d`. See [Upgrading and going back](%s#升級).\n' "$version" "$guide"
-
-	printf '\n<details>\n<summary>繁體中文</summary>\n\n'
-	cat "$chinese"
-	printf '\n## 升級\n\n'
-	[ -z "$files" ] || printf '**`compose.yaml` 或它要的檔案有改，先照[安裝的第 2 步](%s#用發佈好的映像)重新取出。**\n\n' "$guide"
-	printf '把 `.env` 的 `AINA_TAG` 改成 `%s`，再執行 `docker compose pull && docker compose up -d`。見[升級和退回舊版](%s#升級)。\n' "$version" "$guide"
-	printf '\n</details>\n'
-
-	[ -z "$before" ] || printf '\n**Full changelog**: %s/compare/%s...%s\n' "$url" "$before" "$tag"
+upgrade() {
+	[ -n "$before" ] || return 0
+	case "$1" in
+	en)
+		printf '\n## Upgrade\n\n'
+		[ -z "$files" ] || printf '**`compose.yaml` or a file it needs has changed. First take them out again as in [step 2 of the installation](%s#用發佈好的映像).**\n\n' "$guide"
+		printf 'Set `AINA_TAG` in `.env` to `%s`, then run `docker compose pull && docker compose up -d`. See [Upgrading and going back](%s#升級).\n' "$version" "$guide"
+		;;
+	zh-TW)
+		printf '\n## 升級\n\n'
+		[ -z "$files" ] || printf '**`compose.yaml` 或它要的檔案有改，先照[安裝的第 2 步](%s#用發佈好的映像)重新取出。**\n\n' "$guide"
+		printf '把 `.env` 的 `AINA_TAG` 改成 `%s`，再執行 `docker compose pull && docker compose up -d`。見[升級和退回舊版](%s#升級)。\n' "$version" "$guide"
+		;;
+	esac
 }
+
+cat "$english"
+upgrade en
+printf '\n<details>\n<summary>繁體中文</summary>\n\n'
+cat "$chinese"
+upgrade zh-TW
+printf '\n</details>\n'
+[ -z "$before" ] || printf '\n**Full changelog**: %s/compare/%s...%s\n' "$url" "$before" "$tag"
