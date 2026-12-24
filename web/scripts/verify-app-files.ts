@@ -156,10 +156,10 @@ try {
     return must(await tool<Overview & { filesFolder: string | null }>(mcp, 'get_app', { projectId, nodeId }))
   }
   /** Pushes, puts the build live as 小安, and opens it. */
-  const release = async (nodeId: string, manifest: object, main: string) => {
+  const release = async (nodeId: string, manifest: object, main: string, file = 'main.tsx') => {
     const { folder } = await appOf(nodeId)
     const said = await push(
-      { [`${folder}/aina.json`]: JSON.stringify(manifest), [`${folder}/src/main.tsx`]: main },
+      { [`${folder}/aina.json`]: JSON.stringify(manifest), [`${folder}/src/${file}`]: main },
       '新版',
     )
     assert(said.includes('建置成功'), said)
@@ -204,6 +204,9 @@ try {
     writeFileSync(photo, await page.screenshot())
   })
 
+  /** The photos on the wall, each a button that opens it. They are named after what was picked. */
+  const photos = (at: { getByRole: Frame['getByRole'] }) => at.getByRole('button', { name: /清水寺\.png/ })
+
   const example = () => {
     const guide = readFileSync(join(clone, 'AGENTS.md'), 'utf8')
     const found = [...guide.matchAll(/```tsx\n([\s\S]*?)```/g)]
@@ -214,7 +217,7 @@ try {
   }
 
   await step(page, 'APP 還沒有檔案時開放連結：畫面說之後存的檔案訪客看不到', async () => {
-    await release(wall, { write: [trips] }, example())
+    await release(wall, { write: [trips] }, example(), 'App.tsx')
     await openAccess()
     await details.getByRole('radio', { name: '有連結的人' }).click()
     const dialog = page.getByRole('alertdialog')
@@ -240,8 +243,8 @@ try {
       tsc.once('close', (code) => (code === 0 ? resolve() : reject(new Error(out))))
     })
     rmSync(join(clone, 'node_modules'))
-    await app.getByLabel('加照片').setInputFiles(photo)
-    const picture = app.getByRole('img', { name: '清水寺.png' })
+    await app.locator('input[type=file]').setInputFiles(photo)
+    const picture = photos(app).locator('img')
     await picture.waitFor()
     await picture.evaluate((img: HTMLImageElement) => img.decode())
     assert((await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)) === 1360, 'the picture shows')
@@ -266,8 +269,8 @@ try {
     await shot(page, 'library')
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
-    await app.getByLabel('加照片').setInputFiles(photo)
-    await app.getByRole('img', { name: '清水寺 (2).png' }).waitFor()
+    await app.locator('input[type=file]').setInputFiles(photo)
+    await photos(app).nth(1).locator('img').waitFor()
     assert((await library('牆上的照片/照片')).length === 2, 'the next one goes along')
     await moved.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '打開 APP' }).click()
@@ -275,8 +278,8 @@ try {
     // And the app inside Aina takes a photo just as well.
     const inside = await appFrame(page)
     assert((await inside.evaluate(() => self.origin)) === 'null', 'a frame with no origin')
-    await inside.getByLabel('加照片').setInputFiles(photo)
-    await inside.getByRole('img', { name: '清水寺 (3).png' }).waitFor()
+    await inside.locator('input[type=file]').setInputFiles(photo)
+    await photos(inside).nth(2).locator('img').waitFor()
     await tab.close()
   })
 
@@ -284,9 +287,11 @@ try {
     const guest = await open(browser)
     await guest.page.goto(link)
     const shown = guest.page.frameLocator('iframe')
-    const row = shown.getByRole('listitem').filter({ hasText: '清水寺.png' }).first()
-    await row.waitFor()
-    assert((await shown.getByRole('img').count()) === 0, 'a guest sees a photo nobody agreed to show')
+    const row = photos(shown).first()
+    // Its rows are read once the skeleton is gone. The photo one of them names is not told to a guest.
+    await shown.getByRole('heading', { name: '相片牆' }).waitFor()
+    await shown.locator('.aina-skeleton').waitFor({ state: 'detached' })
+    assert((await shown.locator('img').count()) === 0, 'a guest sees a photo nobody agreed to show')
 
     await openAccess()
     await details.getByText('訪客看不到這個 APP 自己存的檔案。').waitFor()
@@ -302,10 +307,10 @@ try {
     await details.getByText('訪客看不到這個 APP 自己存的檔案。').waitFor({ state: 'detached' })
 
     await guest.page.reload()
-    const picture = row.getByRole('img')
+    const picture = row.locator('img')
     await picture.waitFor()
     await picture.evaluate((img: HTMLImageElement) => img.decode())
-    assert((await shown.getByLabel('加照片').count()) === 0, 'a guest is offered to add a photo')
+    assert((await shown.locator('input[type=file]').count()) === 0, 'a guest is offered to add a photo')
     await shot(guest.page, 'guest')
     await guest.context.close()
   })
@@ -541,7 +546,7 @@ try {
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
     await m.goto((await appOf(wall)).live?.url ?? '')
-    await (await appFrame(m)).getByRole('img', { name: '清水寺.png' }).waitFor()
+    await photos(await appFrame(m)).first().locator('img').waitFor()
     await shot(m, 'wall-dark')
     await phone.context.close()
   })
