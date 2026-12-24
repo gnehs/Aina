@@ -361,7 +361,7 @@ async function gallery(browser: Browser) {
     assert((await form.getByLabel('開始').inputValue()) === '', 'the reset kept the date')
   })
 
-  await step(page, '清單上的數字加減：改了就存，打字停下來才存，存不進去會回到原樣並說原因', async () => {
+  await step(page, '清單上的數字加減和評分：改了就存，打字停下來才存，存不進去會回到原樣並說原因', async () => {
     const frame = await show(page, 'controls')
     const row = (name: string) => frame.getByRole('listitem').filter({ hasText: name })
     const saved = frame.locator('#stock-saved')
@@ -377,6 +377,15 @@ async function gallery(browser: Browser) {
     await row('紙杯').getByRole('button', { name: '增加' }).click()
     await row('紙杯').getByRole('alert').filter({ hasText: '你只能看，不能改' }).waitFor()
     assert((await row('紙杯').getByRole('spinbutton').inputValue()) === '5', 'what was not saved stayed')
+    const stars = (label: string, n: number) =>
+      frame.getByRole('radiogroup', { name: label }).getByRole('radio', { name: `${n} 顆星`, exact: true })
+    await stars('電池的評分，按了就存', 5).click()
+    assert(await stars('電池的評分，按了就存', 5).isChecked(), 'the star waited for the write')
+    await page.waitForTimeout(900)
+    assert(await stars('電池的評分，按了就存', 5).isChecked(), 'the star went back')
+    await stars('存不進去的評分', 4).click()
+    await frame.getByRole('radiogroup', { name: '存不進去的評分' }).getByRole('alert').waitFor()
+    assert(await stars('存不進去的評分', 2).isChecked(), 'the score that was not saved stayed')
   })
 
   await step(page, '可搜尋的選單：打字選、多選進 FormData、重複的選項只列一次，對話框裡 Esc 先關清單', async () => {

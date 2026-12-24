@@ -531,8 +531,8 @@ export interface Ui {
   /** 數量和人數，兩邊有加減按鈕，也能直接打。放在清單的一列時用 onSave，改了就存。金額用 Input。
    * @example <NumberStepper aria-label="電池的數量" min={0} value={12} onSave={async (n) => console.log(n)} /> */
   NumberStepper(props: NumberStepperProps): ReactElement
-  /** 星星評分，可 readOnly。
-   * @example <Rating label="評分" name="score" /> */
+  /** 星星評分。不在表單裡時用 onSave，按了就存。只顯示用 readOnly。
+   * @example <Rating label="評分" value={4} onSave={async (n) => console.log(n)} /> */
   Rating(props: RatingProps): ReactElement
   /** 收合不常看的內容。
    * @example <Collapsible title="備註">…</Collapsible> */
@@ -642,6 +642,8 @@ export type RatingProps = {
   value?: number
   defaultValue?: number
   onChange?: (value: number) => void
+  /** 不在表單裡時用它，按了就存：value 給那一列現在的分數，這裡回傳寫入的 Promise。失敗時星星會回去，並顯示原因。 */
+  onSave?: (value: number) => Promise<unknown>
   /** 在 Form 裡取值用的名稱。 */
   name?: string
   /** 預設 5。 */

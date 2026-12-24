@@ -16,6 +16,10 @@
       font-variant-numeric: tabular-nums;
       appearance: textfield;
     }
+    /* Beside a name, and maybe a badge, on a phone. */
+    .aina-item-actions > & {
+      width: 10em;
+    }
     & > .aina-error {
       flex: 1 0 100%;
     }

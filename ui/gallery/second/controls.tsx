@@ -38,6 +38,11 @@ function Stock() {
     { name: '寫不進去的紙杯', count: 5 },
   ])
   const [saved, setSaved] = useState<string[]>([])
+  const [score, setScore] = useState(3)
+  const rate = async (n: number) => {
+    await new Promise((done) => setTimeout(done, 600))
+    setScore(n)
+  }
   const save = async (name: string, count: number) => {
     await new Promise((done) => setTimeout(done, 300))
     if (name !== '電池') throw new Error('你只能看，不能改')
@@ -58,6 +63,14 @@ function Stock() {
           />
         ))}
       </List>
+      <Rating label="電池的評分，按了就存" value={score} onSave={rate} />
+      <Rating
+        label="存不進去的評分"
+        value={2}
+        onSave={async () => {
+          throw new Error('你只能看，不能改')
+        }}
+      />
       <output id="stock-saved">{saved.join('、')}</output>
     </>
   )

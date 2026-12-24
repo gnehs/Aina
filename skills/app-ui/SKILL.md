@@ -41,7 +41,7 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 | 一天 | `DateInput` |
 | 從哪天到哪天 | 一個 `DateRangeInput`，不要用兩個 `DateInput`。兩格的名稱用 `startLabel` 和 `endLabel` 改 |
 | 數量、人數 | `NumberStepper`。金額用 `Input` 加 `inputMode="decimal"` |
-| 分數 | `Rating` |
+| 分數 | `Rating`。不在表單裡時用 `onSave`，按了就存 |
 
 **篩選不要用一排 `Button`。** 手機上會換成好幾行，也分不出是動作還是篩選。
 
@@ -99,8 +99,9 @@ export function Books({ rows }: { rows: Row[] }) {
 - 最常做的動作放 `Page` 的 `actions`，用 `variant="primary"`，一個畫面一個。
 - 表單放進 `Dialog`，按了才打開。關掉時裡面的輸入會清空，不用自己重設。能猜的先填好：今天的日期、上次用的類別、只有一個選項的人。
 - 要給人看的說明、規則和注意事項放在畫面上，用 `readDoc()` 從文件讀進來。不要寫「請到文件看」，打開 APP 的人不一定看得到那份文件。
+- 分成好幾步的，送出後停在完成的畫面：寫出剛存了什麼，再給「再填一筆」的按鈕。只跳 `toast()`，人沒看到會再送一次。
 - 很少改的東西（成員、匯率、設定）放到另一頁，用 `Nav` 切換。
-- 要對照好幾欄數字才用 `Table`，其他清單用 `List`。列很多時照日期或類別分成幾個 `Section`，各附小計。
+- 要對照好幾欄數字才用 `Table`，其他清單用 `List`。一列是一個人（成員、訂單、分工）時，`icon` 給 `<Avatar name={…} />`。列很多時照日期或類別分成幾個 `Section`，各附小計。
 - 數字用 `Stat`，好幾個放進 `<Grid phoneColumns={2}>`。比大小用 `BarChart`，看變化用 `LineChart`。圖表直接收 `useRows()` 和 `sql()` 的結果。
 - 最想知道的金額和時間放在 `title`、`time` 或 `Stat`，不要放進灰色小字的 `meta`。
 - 自己寫的版面裡，長的文字加 `min-width: 0` 和 `overflow-wrap: anywhere`。
@@ -133,3 +134,10 @@ export function Books({ rows }: { rows: Row[] }) {
 - 數字帶單位，用 `formatNumber()`。日圓這類不是台幣的，自己給函式：`(n) => ¥${n.toLocaleString('zh-TW')}`。
 - 日期在標題和句子裡寫「4 月 1 日（三）」，在按鈕、小字和表格裡寫「4/1（三）」。不要直接印出 2026-04-01，不是今年的才寫年。
 - 不要用 emoji 當圖示。
+
+## 推上去之前，對著程式看一遍
+
+- 畫面上每個人的名字前面都有 `Avatar`。
+- 會超過 50 筆的 `List` 都切過，下面有 `LoadMore`。一次畫出 500 筆在手機上會卡。
+- 篩選是 `FilterBar`，起訖是 `DateRangeInput`，直接改的數量是 `NumberStepper`，沒有拿別的拼。
+- 短的數字卡放在 `<Grid phoneColumns={2}>` 裡。
