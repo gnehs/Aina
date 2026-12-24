@@ -235,6 +235,13 @@ describe.skipIf(!exe)('around the page', () => {
   let dir: string
   const events: { name: string; value: unknown; body: Buffer }[] = []
   const profile = 'u_one/p_one'
+  /** The pages of an app, as aina answers a tab that tries it out. One that is not here gets no answer. */
+  const app = { base: 'https://aina.test/app/a/preview/5/', pages: new Map<string, string>() }
+  const answerApp = ({ ask, request }: Events['app_request']) => {
+    const page = app.pages.get(request.path)
+    const head = page === undefined ? null : { status: 200, headers: [['content-type', 'text/html']] as const }
+    void link.ask('app_answer', { profile, ask, head }, Buffer.from(page ?? ''))
+  }
   /** May be reached, and nothing is there. */
   const nobody = 'localhost:47111'
   const folder = () => join(dir, 'users', 'u_one', 'browser', 'p_one')
@@ -255,7 +262,10 @@ describe.skipIf(!exe)('around the page', () => {
           AINA_BROWSER_ALLOW_PRIVATE: [...sites.allow, odd.host, nobody].join(','),
         },
       },
-      (e, body) => events.push({ name: e.event, value: e.value, body }),
+      (e, body) => {
+        events.push({ name: e.event, value: e.value, body })
+        if (e.event === 'app_request') answerApp(e.value)
+      },
     )
   })
   afterAll(async () => {
@@ -323,6 +333,27 @@ describe.skipIf(!exe)('around the page', () => {
     }
     expect(sites.secret.hits).toEqual([])
     await close(t.id)
+  })
+
+  test('an app an agent tries out is shown though the proxy turns its address away, and says so when it fails', async () => {
+    const { base, pages } = app
+    const { pathname, host } = new URL(base)
+    // It goes on once the proxy has refused it something, so the next page always comes right after that.
+    const refusedFirst = `<title>one</title><script>new WebSocket('wss://${host}/').onerror = () => location.replace('two')</script>`
+    pages.set(pathname, refusedFirst).set(`${pathname}two`, '<title>two</title>')
+    const lane = 'agent:one'
+    const open = async (tab: string | null, url: string) =>
+      (await link.ask('navigate', { profile, lane, tab, url, app: { base, ticket: 't', readOnly: true } })).value
+    const { id } = await open(null, base)
+    expect(await until(id, (t) => !t.loading && t.title === 'two')).toMatchObject({ url: `${base}two`, trouble: null })
+
+    expect(await failure(open(id, `${base}gone`))).toBe('unreachable')
+    expect((await until(id, (t) => t.trouble !== null)).trouble).toEqual({
+      kind: 'other',
+      url: `${base}gone`,
+      code: 'ERR_BLOCKED_BY_CLIENT',
+    })
+    await close(id)
   })
 
   test('a sleeping tab opens where it is sent, not where it was, though it is looked at meanwhile', async () => {
