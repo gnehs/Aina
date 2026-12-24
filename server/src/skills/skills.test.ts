@@ -97,6 +97,7 @@ describe('what they mention exists', () => {
       'all',
       'Number',
       'preventDefault',
+      'setAttribute',
       'Date',
       'toISOString',
       'toLocaleString',
