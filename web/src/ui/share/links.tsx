@@ -97,13 +97,31 @@ function LinkItem({ link, on }: { link: ViewLink; on: ViewLinks }) {
   )
 }
 
+/** Makes the link of the whole project: what it also shows, and whether the files come along. Inside a dialog. */
+export function WholeProjectForm({ on, onMade }: { on: ViewLinks; onMade?: () => void }) {
+  const create = async (form: FormData) => {
+    if (await on.create(null, form.get('library') === 'on')) onMade?.()
+  }
+  return (
+    <Form onSubmit={create}>
+      <p className="link-also">{t.also}</p>
+      <Checkbox name="library" hint={t.libraryHint}>
+        {t.library}
+      </Checkbox>
+      <Inline end>
+        <DialogClose>{text.share.cancel}</DialogClose>
+        <Button type="submit" variant="primary" disabled={on.busy || on.links === null}>
+          {t.create}
+        </Button>
+      </Inline>
+    </Form>
+  )
+}
+
 /** In the project's sharing: every link that is open, and a way to make one of the whole project. */
 export function ProjectLinks({ project, open }: { project: Project; open: boolean }) {
   const on = useViewLinks(project.id, open)
   const [making, setMaking] = useState(false)
-  const create = async (form: FormData) => {
-    if (await on.create(null, form.get('library') === 'on')) setMaking(false)
-  }
   const whole = on.links?.some((l) => l.nodeId === null) ?? true
   return (
     <section aria-label={t.title}>
@@ -126,18 +144,7 @@ export function ProjectLinks({ project, open }: { project: Project; open: boolea
         </ul>
       ) : null}
       <Dialog title={t.projectTitle} description={t.projectShows} open={making} onOpenChange={setMaking}>
-        <Form onSubmit={create}>
-          <p className="link-also">{t.also}</p>
-          <Checkbox name="library" hint={t.libraryHint}>
-            {t.library}
-          </Checkbox>
-          <Inline end>
-            <DialogClose>{text.share.cancel}</DialogClose>
-            <Button type="submit" variant="primary" disabled={on.busy}>
-              {t.create}
-            </Button>
-          </Inline>
-        </Form>
+        <WholeProjectForm on={on} onMade={() => setMaking(false)} />
       </Dialog>
     </section>
   )

@@ -560,7 +560,10 @@ try {
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
     await page.goto(`${BASE}/p/${projectId}`)
-    await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: /^在「.*」裡面新增$/ })
+      .click()
     await page.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
     await page.locator('.browser-new').waitFor()
     await page.keyboard.press('Enter')

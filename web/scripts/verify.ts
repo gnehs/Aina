@@ -372,7 +372,10 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
       ['文件', n.doc],
       ['試算表', n.sheet],
     ] as const) {
-      await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+      await page
+        .getByRole('main')
+        .getByRole('button', { name: /^在「.*」裡面新增$/ })
+        .click()
       await page.getByRole('menuitem', { name: kind, exact: true }).click()
       const input = page.getByRole('main').getByRole('textbox', { name: '名稱' })
       await input.waitFor()
@@ -384,7 +387,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     }
     await openSidebar(page, run)
     await rowMenu(page, run, n.doc)
-    await page.getByRole('menuitem', { name: '在裡面新增' }).click()
+    await page.getByRole('menuitem', { name: /裡面新增$/ }).click()
     await page.getByRole('menuitem', { name: '資料庫' }).click()
     // On a phone the drawer has gone, and the name is typed on the new page itself.
     const place = run.mobile ? page.getByRole('main') : page.getByRole('tree', { name: tree })
@@ -527,7 +530,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await page.keyboard.press('Shift+F10')
     const menu = page.getByRole('menu')
     await menu.waitFor()
-    for (const item of ['打開', '改名', '換圖示', '在裡面新增', '刪除'])
+    for (const item of ['打開', '改名', '換圖示', /裡面新增$/, '刪除'])
       await menu.getByRole('menuitem', { name: item }).waitFor()
     await menu.getByRole('menuitem', { name: '改名' }).click()
     const input = page.getByRole('tree', { name: tree }).getByRole('textbox', { name: '名稱' })
@@ -739,7 +742,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     await nameIt(`${n.doc}改`)
     await choose('改名')
     await nameIt(n.doc)
-    await choose('在裡面新增')
+    await choose('新增')
     await page.getByRole('menuitem', { name: '文件' }).click()
     await nameIt(`附件${tag}`)
     assert(page.url() !== home, 'the new child is on screen')

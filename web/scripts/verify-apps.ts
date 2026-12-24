@@ -648,7 +648,10 @@ try {
     })
     secret = await create('database', '薪資')
     await page.goto(`${BASE}/p/${projectId}`)
-    await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: /^在「.*」裡面新增$/ })
+      .click()
     await page.getByRole('menuitem', { name: 'APP', exact: true }).click()
     await page.waitForURL(/\/n\/nd_/)
     node = page.url().split('/n/')[1] ?? ''
