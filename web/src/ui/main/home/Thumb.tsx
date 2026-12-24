@@ -1,10 +1,12 @@
 import './thumb.css'
 import { AinaIcon } from '@aina/ui'
 import { type CSSProperties, useEffect, useRef, useState } from 'react'
-import type { TreeNode } from '../../../domain'
+import { can, type TreeNode } from '../../../domain'
+import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { NodeIcon } from '../../icons'
-import { type Look, lookKept, readApp, readLook } from './read'
+import { SiteIcon } from '../../kinds/browser/SiteIcon'
+import { forgetMoving, isMoving, type Look, lookKept, movingKept, readApp, readLook, readMoving } from './read'
 
 /** A little before it is scrolled to. */
 const NEAR = '160px'
@@ -15,7 +17,14 @@ const NEAR = '160px'
  */
 export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }) {
   const frame = useRef<HTMLDivElement>(null)
-  const [look, setLook] = useState<Look | null>(() => lookKept(node))
+  const project = useWorkspace((s) => s.projects.find((p) => p.id === node.projectId))
+  const guest = useWorkspace((s) => s.guest)
+  const moving = isMoving(node.kind)
+  // What a terminal wrote is for developers. Someone with a view link has neither of the two.
+  const may = !moving || (!guest && !!project && can(project, node.kind === 'terminal' ? 'develop' : 'view'))
+  const [look, setLook] = useState<Look | null>(() => (moving ? (may ? movingKept(node) : null) : lookKept(node)))
+  /** Counts the returns to this page from elsewhere. */
+  const [back, setBack] = useState(0)
   const [state, setState] = useState<string | null>(null)
   const [seen, setSeen] = useState(false)
 
@@ -26,11 +35,23 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
     return () => watch.disconnect()
   }, [])
 
+  useEffect(() => {
+    if (!moving) return
+    const look = () => document.visibilityState === 'visible' && setBack((n) => n + 1)
+    document.addEventListener('visibilitychange', look)
+    return () => document.removeEventListener('visibilitychange', look)
+  }, [moving])
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: the node is read again when the project moved on, not when its object did
   useEffect(() => {
-    if (!seen || node.pending) return
+    if (!may) {
+      forgetMoving(node)
+      setLook(null)
+    }
+    if (!seen || !may || node.pending) return
     let live = true
-    if (node.kind === 'app')
+    if (moving) void readMoving(node, () => live).then((next) => live && setLook(next))
+    else if (node.kind === 'app')
       void readApp(node, stamp).then((app) => {
         if (!live || !app) return
         const { notLive, takenDown } = text.app.standing
@@ -40,12 +61,12 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
     return () => {
       live = false
     }
-  }, [seen, node.id, node.pending, stamp])
+  }, [seen, may, back, node.id, node.pending, stamp])
 
   return (
     <div ref={frame} className="thumb-inside">
       {look ? (
-        <Small look={look} />
+        <Small look={look} projectId={node.projectId} />
       ) : (
         <div className="thumb-plain">
           <NodeIcon kind={node.kind} icon={node.icon} size={32} />
@@ -58,7 +79,7 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
 
 type CellStyle = CSSProperties & Record<'--fill' | '--ink', string | undefined>
 
-function Small({ look }: { look: Look }) {
+function Small({ look, projectId }: { look: Look; projectId: TreeNode['projectId'] }) {
   switch (look.kind) {
     case 'doc':
       return (
@@ -93,6 +114,22 @@ function Small({ look }: { look: Look }) {
             )
           })}
         </div>
+      )
+    case 'terminal':
+      return <pre className="thumb-terminal">{look.lines.join('\n')}</pre>
+    case 'browser':
+      return look.picture ? (
+        <img className="thumb-shot" src={look.picture} alt="" draggable={false} />
+      ) : (
+        <ul className="thumb-tabs">
+          {look.tabs.map((t, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: read whole and drawn whole
+            <li key={i}>
+              {t.icon ? <SiteIcon src={`/api/browser/icon/${projectId}/${t.icon}`} /> : <AinaIcon name="global" />}
+              <span>{t.title}</span>
+            </li>
+          ))}
+        </ul>
       )
     case 'database':
       return (

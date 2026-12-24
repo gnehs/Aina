@@ -173,6 +173,19 @@ export const terminalState = defineAction({
   run: ({ handle, services }) => services.terminal.person.state(handle),
 })
 
+export const terminalPreview = defineAction({
+  ...person,
+  mode: 'read',
+  // Refused inside as not found to whoever does not develop: a card says nothing of why.
+  role: 'view',
+  name: 'terminal.preview',
+  summary: said.preview,
+  mutates: false,
+  input: z.object({ ...project, have: z.string().max(100).optional() }),
+  example: { projectId: exampleProject },
+  run: ({ handle, services }, i) => services.terminal.person.preview(handle, i.have ?? null),
+})
+
 export const terminalOpenShell = defineAction({
   ...person,
   mode: 'write',

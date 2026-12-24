@@ -855,3 +855,47 @@ describe('watching live', () => {
     w.close()
   })
 })
+
+describe('the card on the project’s page', () => {
+  type Preview = { unchanged: boolean; mark: string; lines?: string[] }
+  const card = async (d: Awaited<ReturnType<typeof desk>>, who: TestUser, have?: string) =>
+    valueIn(await d.as(who, 'terminal.preview', have ? { have } : {})) as Preview
+
+  test('shows the end of what was written, and each person their own shell only', async () => {
+    const d = await desk()
+    const { ann, bob, run, as, program, w } = d
+    expect((await card(d, ann)).lines).toEqual([])
+    program.says = () => `\x1b[32m${Array.from({ length: 20 }, (_, i) => `行 ${i}`).join('\n')}\x1b[0m\n`
+    await run('build')
+    const seen = await card(d, ann)
+    expect(seen.lines).toEqual(['$ build', ...Array.from({ length: 7 }, (_, i) => `行 ${i + 13}`)])
+    expect(await card(d, ann, seen.mark)).toEqual({ unchanged: true, mark: seen.mark })
+
+    const { id } = valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }
+    program.write(id, 'mysecrex\bt\r\n')
+    expect((await card(d, bob)).lines).toEqual(['~ $ mysecret'])
+    expect(await card(d, ann)).toMatchObject({ lines: seen.lines })
+    w.close()
+  })
+
+  test('is for developers: anyone else, also after losing that, finds nothing', async () => {
+    const d = await desk()
+    const { w, ann, bob, cat, project, run, as } = d
+    await run('ls')
+    const { mark } = await card(d, bob)
+    expect(codeOf(await as(cat, 'terminal.preview'))).toBe('not_found')
+    expect(codeOf(await as(w.user('路人'), 'terminal.preview'))).toBe('not_found')
+    w.grant(bob, project, 'use', ann)
+    expect(codeOf(await as(bob, 'terminal.preview', { have: mark }))).toBe('not_found')
+    expect(codeOf(await d.act('terminal.preview'))).toBe('not_found')
+    w.close()
+  })
+
+  test('is empty where there is no terminal', async () => {
+    const d = await desk()
+    await d.run('ls')
+    d.program.drop()
+    expect((await card(d, d.ann)).lines).toEqual([])
+    d.w.close()
+  })
+})

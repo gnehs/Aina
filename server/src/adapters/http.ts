@@ -448,7 +448,10 @@ export function createHttpApp(deps: {
       site: siteOf(c.req.raw),
     }
     const outcome = def ? await deps.invoke(def, who.session, body, from) : { ok: false as const, error: notFound }
-    return json(renderOutcome(outcome), statusOf(outcome))
+    const res = json(renderOutcome(outcome), statusOf(outcome))
+    // Some of these are private to one person, and none is for a cache.
+    res.headers.set('cache-control', 'no-store')
+    return res
   })
 
   /**

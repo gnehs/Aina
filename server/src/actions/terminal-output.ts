@@ -27,3 +27,21 @@ export function shortened(all: string, max: number): { shown: string; omitted: b
   const left = all.length - head.length - tail.length
   return { shown: `${head}${text.terminal.omitted(left)}\n${tail}`, omitted: true }
 }
+
+const previewLines = 8
+const previewColumns = 120
+
+/** The last lines, as a card draws them. `cut`: it starts in the middle of a line. */
+export function lastLines(raw: string, cut: boolean): string[] {
+  const whole = cut ? raw.slice(raw.indexOf('\n') + 1) : raw
+  // A shell takes back what was mistyped with a backspace.
+  const typed: string[] = []
+  for (const c of Bun.stripANSI(whole)) {
+    if (c !== '\b') typed.push(c)
+    else if (typed.at(-1) !== '\n') typed.pop()
+  }
+  return cleanOutput(typed.join(''))
+    .split('\n')
+    .map((l) => l.replace(/(?!\t)\p{Cc}/gu, '').slice(0, previewColumns))
+    .slice(-previewLines)
+}

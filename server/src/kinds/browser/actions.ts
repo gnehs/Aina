@@ -265,6 +265,17 @@ export const browserState = defineAction({
   run: ({ handle, services }) => services.browser.person.state(handle),
 })
 
+export const browserPreview = defineAction({
+  ...own,
+  name: 'browser.preview',
+  summary: said.preview,
+  role: 'view',
+  mutates: false,
+  input: z.object({ ...project, have: z.string().max(100).optional() }),
+  example: { projectId: exampleProject },
+  run: ({ handle, services }, i) => services.browser.person.preview(handle, i.have ?? null),
+})
+
 export const browserControl = defineAction({
   ...own,
   name: 'browser.control',

@@ -3,7 +3,7 @@
 .thumb-inside {
   height: 100%;
 
-  &:not(:has(.thumb-plain)) {
+  &:not(:has(.thumb-plain, .thumb-shot, .thumb-terminal)) {
     overflow: hidden;
     mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
   }
@@ -148,5 +148,57 @@
     font-style: normal;
     line-height: 15px;
     color: var(--aina-ink-muted);
+  }
+}
+
+.thumb-shot {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top left;
+}
+
+/* The end is what counts, so it sits at the bottom and what came before leaves at the top. */
+.thumb-terminal {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: hidden;
+  background: var(--aina-paper-side);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
+  font-size: 9px;
+  line-height: 1.5;
+  color: var(--aina-ink);
+}
+
+.thumb-tabs {
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  font-size: 11px;
+  color: var(--aina-ink-muted);
+
+  & > li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 24px;
+    padding: 0 12px;
+  }
+  & svg,
+  & img {
+    flex: none;
+    width: 14px;
+    height: 14px;
+  }
+  & span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
