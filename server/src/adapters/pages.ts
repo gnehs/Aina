@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { frameAllow, frameMessage, frameSandbox, linkDelay, linkGate, outsideLink } from '../core/app-frame'
-import { installQuery, openFile } from '../core/app-places'
+import { installNote, installQuery, openFile } from '../core/app-places'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
 import { text } from '../core/text'
@@ -204,6 +204,7 @@ ${outsideLink.toString()}
 ${linkGate.toString()}
 ${linkDelay.toString()}
 var gate,hush,tried;
+function gated(){return gate=gate||linkGate((document.documentElement.dataset.own||'').split(' ').concat(location.hostname))}
 // No browser old enough not to know is let through.
 function pressed(){return !!navigator.userActivation&&navigator.userActivation.isActive&&document.activeElement===frame}
 function tell(ms){
@@ -213,9 +214,7 @@ function tell(ms){
   clearTimeout(hush);hush=setTimeout(function(){said.textContent=''},ms);
 }
 function ask(raw){
-  var root=document.documentElement;
-  gate=gate||linkGate((root.dataset.own||'').split(' ').concat(location.hostname));
-  var link=gate.ask(raw,pressed(),Date.now());
+  var link=gated().ask(raw,pressed(),Date.now());
   if(typeof link==='string'){console.warn(${JSON.stringify(linkText.refused)}[link]);if(link==='quiet')tell(gate.wait(Date.now()));return}
   var box=document.querySelector('dialog'),go=box.querySelector('a'),delay;
   box.querySelector('.leave-host').textContent=link.host;
@@ -245,15 +244,23 @@ addEventListener('message',function(e){
   tried=m.aina==='login'?m.path:null;
   if(m.aina!=='at')put(m.path);else if(!kept)history.replaceState(null,'',m.path);
 });
-// Whether to offer is for the server to say, by putting the dialog in the page. The app has no hand in it: a
-// message of its can change the address and load this page again, and a page loaded again offers nothing.
+// The server puts the dialog in the page when Aina's own page may have opened it, and the note says that the button
+// there was what did. It is good once, so loading this page again asks nothing.
 var marked=location.search===${JSON.stringify(installQuery)},add=document.querySelector('.add');
 if(marked)history.replaceState(null,'',location.pathname+location.hash);
-if(marked&&add&&window.isSecureContext&&'install' in navigator&&performance.getEntriesByType('navigation')[0].type==='navigate')offer(add);
+if(marked&&add&&window.isSecureContext&&'install' in navigator&&noted())offer(add);
+function noted(){
+  try{
+    var note=(localStorage.getItem(${JSON.stringify(installNote)})||'').split(' ');
+    localStorage.removeItem(${JSON.stringify(installNote)});
+    return note[1]===base&&Date.now()-note[0]<60000;
+  }catch(e){return false}
+}
 function offer(box){
   var go=box.querySelector('.primary'),no=box.querySelector('[data-cancel]'),failed=box.querySelector('.error');
   no.onclick=function(){box.close()};
-  box.onclose=function(){frame.focus()};
+  // The press that closes this is still fresh when the app gets the focus back, and was not one in the app.
+  box.onclose=function(){gated().answer(Date.now());frame.focus()};
   go.onclick=function(){
     go.disabled=true;
     // Called within the press, which the browser wants; a refusal it throws is caught like one it promises.

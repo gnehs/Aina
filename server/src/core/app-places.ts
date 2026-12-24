@@ -24,6 +24,12 @@ export const openFile = '_aina/open'
  * That page takes it off the address at once.
  */
 export const installQuery = '?_aina=install'
+/**
+ * Where Aina's page notes in localStorage that its button was pressed: the time, a space, the app's path. The page
+ * around the app asks only for such a note, so a link with the query on it asks nothing, whoever wrote it. An app
+ * has no origin, and cannot write one.
+ */
+export const installNote = 'aina.install'
 
 /** Ends in a slash. */
 export function pathOf(place: AppPlace): string {

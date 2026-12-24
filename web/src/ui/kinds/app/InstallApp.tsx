@@ -1,7 +1,7 @@
 import { Button, ButtonLink, Dialog, Stack } from '@aina/ui'
 import '../../../styles/sharing.css'
 import { useState } from 'react'
-import { installQuery } from '../../../../../server/src/core/app-places'
+import { installNote, installQuery } from '../../../../../server/src/core/app-places'
 import { canInstallApps } from '../../../state/install'
 import { text } from '../../../text'
 import { InstallSteps } from '../../InstallSteps'
@@ -32,7 +32,13 @@ export function InstallApp({ address, link }: { address: string; link: string | 
               href={`${address}${installQuery}`}
               target="_blank"
               rel="noopener"
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                // Storage may be off: then the app opens and asks nothing.
+                try {
+                  localStorage.setItem(installNote, `${Date.now()} ${address}`)
+                } catch {}
+                setOpen(false)
+              }}
             >
               {plainly.now}
             </ButtonLink>
