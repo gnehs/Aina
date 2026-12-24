@@ -1,6 +1,6 @@
 /** The real workspace and API client, against a server this file plays: one project, changed behind the page's back. */
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
-import type { NodeId, ProjectId } from '../domain'
+import type { ProjectId } from '../domain'
 
 type Wire = { id: string; parentId: null; kind: string; title: string; icon: null; pos: string }
 const projectId = 'prj' as ProjectId
@@ -128,7 +128,7 @@ test('a name given while the tree is being read stays on the screen, and is save
   const read = holdBack('projects.get')
   const save = holdBack('tree.rename_node')
   await look()
-  const renamed = mods.workspace.rename('a' as NodeId, '第一天')
+  const renamed = mods.workspace.rename('n:a', '第一天')
   await read()
   expect(titles()).toEqual(['第一天', '住宿'])
   await save()
@@ -141,7 +141,7 @@ test('a write that fails takes back only itself', async () => {
   const read = holdBack('projects.get')
   await look()
   server.refuses = true
-  const renamed = mods.workspace.rename('a' as NodeId, '第一天')
+  const renamed = mods.workspace.rename('n:a', '第一天')
   await read()
   await renamed
   expect(titles()).toEqual(['行程', '住宿'])

@@ -1,6 +1,6 @@
-import { AinaIcon, Badge, Button, ConfirmDialog, Dialog, Form, Input, MenuItem, Popover } from '@aina/ui'
+import { AinaIcon, Badge, Button, ConfirmDialog, Dialog, Form, MenuItem } from '@aina/ui'
 import { isComposing } from '@ui-sdk/core'
-import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useId, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { Project } from '../../domain'
@@ -8,12 +8,9 @@ import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
-import { IconPickerBody } from '../IconPicker'
-import { ProjectIcon } from '../icons'
-import { AgentAvatar, faceOf, PersonAvatar, SettingRow, SwitchRow } from '../parts'
+import { AgentAvatar, faceOf, PersonAvatar, SwitchRow } from '../parts'
 import { MoreMenu, Reading, useReading } from '../settings/parts'
 import { AgentAccessChoice } from './AgentAccessChoice'
-import { DeleteProject } from './DeleteProject'
 import { ProjectLinks } from './links'
 import { type GrantRole, RoleSelect, usernamePattern } from './parts'
 
@@ -28,7 +25,7 @@ const said = (role: GrantRole) => ({ name: text.roles[role] ?? role, hint: text.
 /**
  * Who works in one project, each person with the agents they bring (spec §11 分享). The owner adds and
  * removes people, changes roles and hands the project over; everyone sees who is in and says what their
- * own agents may do. Also the project's name and icon.
+ * own agents may do.
  */
 export default function ShareDialog({
   project,
@@ -184,8 +181,6 @@ export default function ShareDialog({
         {owner ? (
           <>
             <ProjectLinks project={project} open={open} />
-            <ProjectName key={`${project.name}\n${project.icon}`} project={project} />
-            <DeleteProject project={project} onDeleted={() => onOpenChange(false)} />
             <p className="share-foot">{t.takesEffect}</p>
           </>
         ) : null}
@@ -355,60 +350,5 @@ function AddMember({
         </p>
       )}
     </Form>
-  )
-}
-
-/** The project's icon counts once it is picked; its name once it is saved. */
-function ProjectName({ project }: { project: Project }) {
-  const [name, setName] = useState(project.name)
-  const [picking, setPicking] = useState(false)
-  const changed = name.trim() !== project.name
-  const keep = async (work: Promise<unknown>) => {
-    try {
-      await work
-      await workspace.refreshProjects()
-      notify(t.saved, { type: 'success' })
-    } catch (error) {
-      reportFailure(error)
-    }
-  }
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (name.trim()) await keep(api.call('projects.rename', { projectId: project.id, name: name.trim() }))
-  }
-  return (
-    <SettingRow title={t.name}>
-      {(tied) => (
-        <form className="share-project" onSubmit={(e) => void submit(e)}>
-          <Popover
-            open={picking}
-            onOpenChange={setPicking}
-            trigger={
-              <Button aria-label={t.changeIcon}>
-                <ProjectIcon project={project} size={18} />
-              </Button>
-            }
-          >
-            <IconPickerBody
-              chosen={project.icon}
-              onPick={(icon) => {
-                setPicking(false)
-                void keep(api.call('projects.set_icon', { projectId: project.id, icon }))
-              }}
-            />
-          </Popover>
-          <Input
-            {...tied}
-            name="name"
-            value={name}
-            onChange={(e) => setName(e.currentTarget.value)}
-            required
-            maxLength={200}
-            autoComplete="off"
-          />
-          {changed ? <Button type="submit">{t.save}</Button> : null}
-        </form>
-      )}
-    </SettingRow>
   )
 }

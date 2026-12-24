@@ -7,7 +7,9 @@ import {
   isReadOnly,
   landingProject,
   type NodeId,
+  nodeKey,
   type Project,
+  projectKey,
   type TreeNode,
 } from '../../domain'
 import { navigate, type Route } from '../../state/router'
@@ -20,7 +22,6 @@ import { fillsMain, kindMarks } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel } from '../overlays'
 import { Waiting } from '../parts'
-import { projectKey } from '../sidebar/rows'
 import { Details, DetailsButton } from './Details'
 import { EmptyHero } from './EmptyHero'
 import { FileCrumbs } from './FileCrumbs'
@@ -106,7 +107,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
         {onProject ? (
           <MenuTrigger
             controller={rowMenu}
-            payload={{ key: projectKey(project.id), mode: 'all' }}
+            payload={{ key: projectKey(project.id), mode: 'page' }}
             className="aina-icon-button titlebar-more"
             aria-label={text.nodeMenu.actions(project.name)}
           >
@@ -242,7 +243,8 @@ function Crumbs({
 /** The name and icon of a node that fills the main area: with no large title below, they are edited here. */
 function EditableCrumb({ node }: { node: TreeNode }) {
   const renaming = useWorkspace((s) => s.renaming)
-  const editing = renaming?.id === node.id && renaming.where === 'title'
+  const key = nodeKey(node.id)
+  const editing = renaming?.key === key && renaming.where === 'title'
   return (
     <>
       <button
@@ -250,7 +252,7 @@ function EditableCrumb({ node }: { node: TreeNode }) {
         className="crumb-icon"
         aria-label={text.nodeMenu.changeIconOf(node.title)}
         disabled={node.pending}
-        onClick={(e) => void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: e.currentTarget })}
+        onClick={(e) => void iconPicker.open({ payload: { key, icon: node.icon }, anchor: e.currentTarget })}
       >
         <NodeIcon kind={node.kind} icon={node.icon} size={16} />
       </button>
@@ -260,7 +262,7 @@ function EditableCrumb({ node }: { node: TreeNode }) {
           initial={node.title}
           onCommit={(v) => {
             workspace.stopRename()
-            void workspace.rename(node.id, v)
+            void workspace.rename(key, v)
           }}
           onCancel={() => workspace.stopRename()}
           onEnter={renaming.isNew ? () => writeIn(node.id) : undefined}
@@ -271,7 +273,7 @@ function EditableCrumb({ node }: { node: TreeNode }) {
           className="crumb-title"
           aria-current="page"
           aria-description={text.nodeMenu.rename}
-          onClick={() => workspace.startRename(node.id, 'title')}
+          onClick={() => workspace.startRename(key, 'title')}
         >
           {node.title}
         </button>

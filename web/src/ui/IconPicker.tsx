@@ -1,4 +1,5 @@
 import { Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
+import type { RowKey } from '../domain'
 import { workspace } from '../state/workspace'
 import { text } from '../text'
 import { chunk, OnDemand } from './OnDemand'
@@ -19,7 +20,7 @@ export function IconPickerBody(props: IconGridProps) {
 }
 
 /**
- * The one popover that every node's icon opens. It has to be modal: it renders in the shell and a controller
+ * The one popover that every project's and node's icon opens. It has to be modal: it renders in the shell and a controller
  * opens it, so @ui-sdk/react (0.1.0-beta.26) does not see that it came from the phone's sidebar drawer. Any layer
  * over the drawer that goes away, like the menu this was picked from, makes the drawer mark everything it does
  * not know inert again, and only modal layers opened after it are always known.
@@ -27,7 +28,7 @@ export function IconPickerBody(props: IconGridProps) {
 export function IconPicker() {
   return (
     <Popover controller={iconPicker} modal>
-      <PopoverContent<{ id: Parameters<typeof workspace.setIcon>[0]; icon: string | null }>
+      <PopoverContent<{ key: RowKey; icon: string | null }>
         className="aina-popover icon-picker"
         side="bottom"
         align="start"
@@ -39,7 +40,7 @@ export function IconPicker() {
               chosen={payload.icon}
               onPick={(icon) => {
                 iconPicker.close()
-                void workspace.setIcon(payload.id, icon)
+                void workspace.setIcon(payload.key, icon)
               }}
             />
           ) : null

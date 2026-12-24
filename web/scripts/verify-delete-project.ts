@@ -58,13 +58,12 @@ let nodeId = ''
 let projectUrl = ''
 let appUrl = ''
 
-const settings = (page: Page) => page.getByRole('dialog', { name: '成員與分享', exact: true })
-const section = (page: Page) => settings(page).getByRole('region', { name: '刪除專案' })
 const question = (page: Page) => page.getByRole('alertdialog', { name: `刪除「${PROJECT}」？` })
-async function openShare(page: Page) {
-  await page.getByRole('button', { name: '成員與分享' }).click()
-  await settings(page).getByRole('list', { name: '成員' }).waitFor()
-  await settings(page).evaluate((e) => e.scrollTo(0, e.scrollHeight))
+/** From the ⋯ of the project's own page. */
+async function chooseDelete(page: Page) {
+  await page.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
+  await page.getByRole('menuitem', { name: '刪除專案…' }).click()
+  await question(page).waitFor()
 }
 const basis = async () => (await call<{ basis: number }>(ann.page, 'projects.get', { projectId })).basis
 const move = (to: 'retire' | 'activate') => call(ann.page, `projects.${to}`, { projectId })
@@ -115,18 +114,20 @@ await step(ann.page, '小安和小明在同一個專案，裡面有文件和上�
   await ann.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
 })
 
-await step(ann.page, '使用中的專案不能刪除，成員看不到這一段', async () => {
-  await openShare(ann.page)
-  await section(ann.page).getByText('要先封存才能刪除').waitFor()
-  assert((await section(ann.page).getByRole('button', { name: '刪除專案…' }).count()) === 0, 'nothing to delete yet')
+await step(ann.page, '使用中的專案先要封存才能刪除，成員沒有這個選項', async () => {
+  await chooseDelete(ann.page)
+  await question(ann.page).getByText('要先封存才能刪除').waitFor()
+  assert((await question(ann.page).getByRole('button', { name: '永久刪除' }).count()) === 0, 'nothing to delete yet')
   await shot(ann.page, 'archive-first')
-  await section(ann.page).getByRole('button', { name: '封存專案' }).click()
-  await section(ann.page).getByRole('button', { name: '刪除專案…' }).waitFor()
+  await question(ann.page).getByRole('button', { name: '封存專案' }).click()
+  await question(ann.page).getByLabel(`輸入「${PROJECT}」來確認`).waitFor()
+  await ann.page.keyboard.press('Escape')
   await move('activate')
   await ming.page.goto(projectUrl)
-  await ming.page.getByRole('button', { name: '成員與分享' }).click()
-  await settings(ming.page).getByRole('list', { name: '成員' }).waitFor()
-  assert((await section(ming.page).count()) === 0, '小明 sees no such section')
+  await ming.page.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
+  await ming.page.getByRole('menuitem', { name: '成員與分享…' }).waitFor()
+  assert((await ming.page.getByRole('menuitem', { name: '刪除專案…' }).count()) === 0, '小明 is not offered it')
+  await ming.page.keyboard.press('Escape')
 })
 
 await step(ming.page, '封存後 APP 的網址說「這個專案已封存」，取消封存又能用', async () => {
@@ -164,11 +165,9 @@ await step(ann.page, '名稱不對不會刪，桌面和手機、淺色和深色�
   ] as const) {
     const v = await open(browser, { ...look, state: await ann.context.storageState() })
     await v.page.goto(projectUrl)
-    await openShare(v.page)
+    await chooseDelete(v.page)
     const bad = await checkIconsOpaque(v.page)
     assert(bad.length === 0, bad.join('; '))
-    await shot(v.page, name.replace('confirm', 'section'))
-    await section(v.page).getByRole('button', { name: '刪除專案…' }).click()
     const ask = question(v.page)
     const field = ask.getByLabel(`輸入「${PROJECT}」來確認`)
     await field.waitFor()
@@ -189,8 +188,7 @@ await step(ann.page, '名稱對了就刪掉：回到首頁，小明開著的頁�
   await ming.page.goto(projectUrl)
   await ming.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
   await ann.page.goto(projectUrl)
-  await openShare(ann.page)
-  await section(ann.page).getByRole('button', { name: '刪除專案…' }).click()
+  await chooseDelete(ann.page)
   await question(ann.page).getByLabel(`輸入「${PROJECT}」來確認`).fill(PROJECT)
   await ann.page.keyboard.press('Enter')
   await ann.page.locator('.aina-toast').getByText(`已刪除「${PROJECT}」`).first().waitFor()

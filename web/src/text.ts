@@ -2019,11 +2019,8 @@ export const text = {
 
   share: {
     open: '成員與分享',
+    menu: '成員與分享…',
     takesEffect: '移除或降級後，對方和他的 AI 夥伴下一個動作就生效。',
-    name: '專案名稱',
-    changeIcon: '換專案圖示',
-    save: '儲存',
-    saved: '已更新專案',
     membersTitle: '成員',
     owner: '擁有者',
     you: '你',
@@ -2041,9 +2038,7 @@ export const text = {
     leaveTitle: '離開這個專案？',
     leaveBody: '你和你的 AI 夥伴會失去這個專案的權限。要回來需要擁有者再加你一次。',
     left: (name: string) => `已離開「${name}」`,
-    deleteTitle: '刪除專案',
     deleteArchiveFirst: '要先封存才能刪除。封存後內容變成唯讀，隨時可以恢復。',
-    deleteLead: '永久刪除這個專案，救不回來。',
     deleteOpen: '刪除專案…',
     deleteAsk: (name: string) => `刪除「${name}」？`,
     deleteWhat: '這些會永久刪除，救不回來：',
