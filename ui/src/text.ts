@@ -55,4 +55,22 @@ export const text = {
     missing: (column: string) => `找不到欄位「${column}」`,
     tooMany: (n: number) => `只畫前 ${n} 組，其他在表格裡`,
   },
+  carousel: { previous: '往前', next: '往後' },
+  loadMore: (left: number) => `載入更多（還有 ${left} 筆）`,
+  stepper: { less: '減少', more: '增加' },
+  rating: {
+    stars: (n: number) => `${n} 顆星`,
+    outOf: (n: string, max: number) => `${n} 顆星，滿分 ${max}`,
+    none: '還沒評分',
+  },
+  steps: { done: '完成', current: '目前', todo: '還沒做', at: (n: number, all: number) => `第 ${n} 步，共 ${all} 步` },
+  searchSelect: {
+    placeholder: '打字搜尋',
+    empty: '找不到符合的選項',
+    open: '打開選單',
+    clear: '清除',
+    remove: (name: string) => `移除 ${name}`,
+    done: '完成',
+  },
+  dateRange: { start: '開始', end: '結束' },
 } as const

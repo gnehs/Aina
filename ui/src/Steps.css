@@ -1,0 +1,99 @@
+@layer aina {
+  .aina-steps {
+    width: 100%;
+    min-width: 0;
+    container-type: inline-size;
+    & > ol {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: var(--aina-text-control);
+    }
+    /* Down the page: room for any number of steps and names of any length. */
+    & li {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      gap: var(--aina-space-3);
+      padding-bottom: var(--aina-space-4);
+      color: var(--aina-ink-muted);
+      &:last-child {
+        padding-bottom: 0;
+      }
+      &:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        top: 28px;
+        bottom: 4px;
+        left: 11px;
+        width: 2px;
+        background: var(--aina-line-strong);
+      }
+      &[data-state="done"]::after {
+        background: var(--aina-accent);
+      }
+      &[data-state="current"] {
+        color: var(--aina-ink);
+        font-weight: 600;
+      }
+    }
+    .aina-step-mark {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 24px;
+      height: 24px;
+      border: 1px solid var(--aina-line-control);
+      border-radius: 50%;
+      font-size: var(--aina-text-tiny);
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+      & svg {
+        width: 16px;
+        height: 16px;
+      }
+    }
+    [data-state="done"] > .aina-step-mark {
+      border-color: transparent;
+      background: var(--aina-accent);
+      color: var(--aina-accent-ink);
+    }
+    [data-state="current"] > .aina-step-mark {
+      border: 2px solid var(--aina-accent);
+      color: var(--aina-accent);
+    }
+    .aina-step-name {
+      min-width: 0;
+      padding-top: 1px;
+      overflow-wrap: anywhere;
+    }
+  }
+  /* Across, when there is width for it and the steps are few. */
+  @container (min-width: 480px) {
+    .aina-steps > ol:not([data-many]) {
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-template-columns: none;
+      & > li {
+        flex-direction: column;
+        align-items: center;
+        gap: var(--aina-space-2);
+        padding: 0 var(--aina-space-2);
+        text-align: center;
+        &:not(:last-child)::after {
+          top: 11px;
+          bottom: auto;
+          left: calc(50% + 18px);
+          width: calc(100% - 36px);
+          height: 2px;
+        }
+      }
+      & .aina-step-name {
+        max-width: 100%;
+        padding-top: 0;
+      }
+    }
+  }
+}

@@ -1,0 +1,107 @@
+@layer aina {
+  .aina-carousel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--aina-space-2);
+    width: 100%;
+    min-width: 0;
+    container-type: inline-size;
+  }
+  /* For a mouse only: a finger swipes. */
+  .aina-carousel-buttons {
+    display: none;
+    justify-content: flex-end;
+    gap: var(--aina-space-2);
+    @media (hover: hover) and (pointer: fine) {
+      display: flex;
+    }
+    & button {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid var(--aina-line-strong);
+      border-radius: 50%;
+      background: var(--aina-on);
+      color: var(--aina-icon-strong);
+      cursor: pointer;
+      &:focus-visible {
+        outline: 2px solid var(--aina-accent);
+        outline-offset: 2px;
+      }
+      &:hover {
+        background: var(--aina-hover);
+      }
+      &:active {
+        background: var(--aina-press);
+      }
+      &[aria-disabled="true"] {
+        border-color: var(--aina-line);
+        background: var(--aina-on);
+        color: var(--aina-line-strong);
+        cursor: default;
+      }
+    }
+    & svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+  /* The room around the slides is for their focus rings, which a scroller would cut off. */
+  .aina-carousel-track {
+    position: relative;
+    display: flex;
+    gap: var(--aina-space-3);
+    margin: -4px;
+    padding: 4px;
+    list-style: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: 4px;
+    touch-action: manipulation;
+    /* The next slide's edge says there is more. */
+    scrollbar-width: none;
+    @media (prefers-reduced-motion: no-preference) {
+      scroll-behavior: smooth;
+    }
+    & > li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      flex: 0 0 82%;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      scroll-snap-align: start;
+      &:only-child {
+        flex-basis: 100%;
+      }
+      & > img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: var(--aina-radius-l);
+      }
+    }
+  }
+  /* A picture inside a link or a figure keeps to its slide too. */
+  .aina-carousel-track > li {
+    & img {
+      max-width: 100%;
+      height: auto;
+    }
+    & > figure {
+      margin: 0;
+    }
+  }
+  @container (min-width: 480px) {
+    .aina-carousel-track > li {
+      flex-basis: 44%;
+    }
+  }
+  @container (min-width: 760px) {
+    .aina-carousel-track > li {
+      flex-basis: 30%;
+    }
+  }
+}

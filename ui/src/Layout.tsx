@@ -67,9 +67,9 @@ export function Stack({ className, ...rest }: ComponentProps<'div'>) {
   return <div {...rest} className={cx('aina-stack', className)} />
 }
 
-export function Grid({ size = 'small', children }: GridProps) {
+export function Grid({ size = 'small', phoneColumns, children }: GridProps) {
   return (
-    <div className="aina-grid" data-size={size}>
+    <div className="aina-grid" data-size={size} data-phone={phoneColumns}>
       {children}
     </div>
   )

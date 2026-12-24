@@ -1,0 +1,31 @@
+@layer aina {
+  .aina-range {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--aina-space-2);
+    min-width: 0;
+
+    &[aria-invalid="true"] .aina-input,
+    & .aina-input:user-invalid {
+      border-color: var(--aina-danger);
+    }
+  }
+  .aina-inline > .aina-range,
+  .aina-inline > .aina-field:has(> .aina-range) {
+    flex: 1 1 320px;
+  }
+  .aina-range-side {
+    display: grid;
+    flex: 1 1 150px;
+    gap: 4px;
+    min-width: 0;
+
+    & > label {
+      color: var(--aina-ink-muted);
+      font-size: var(--aina-text-tiny);
+    }
+    & > .aina-date > .aina-input {
+      flex: 1 1 auto;
+    }
+  }
+}

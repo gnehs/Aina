@@ -1,0 +1,41 @@
+@layer aina {
+  .aina-details {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    font-size: var(--aina-text-control);
+    overflow-wrap: anywhere;
+    & > div {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px var(--aina-space-4);
+      padding: 8px 0;
+    }
+    & > div + div {
+      border-top: 1px solid var(--aina-line);
+    }
+    & dt {
+      max-width: 100%;
+      color: var(--aina-ink-muted);
+    }
+    /* Beside its name while there is room for a few words, else on a line of its own, and always at the right. */
+    & dd {
+      flex: 1 1 0;
+      min-width: min(9em, 100%);
+      margin: 0;
+      text-align: end;
+      font-variant-numeric: tabular-nums;
+    }
+    & > [data-strong] {
+      font-size: var(--aina-text-heading);
+      font-weight: 600;
+      & dt {
+        color: var(--aina-ink);
+      }
+    }
+    & > div + [data-strong] {
+      border-top-color: var(--aina-line-strong);
+    }
+  }
+}

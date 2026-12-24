@@ -260,6 +260,8 @@ export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => 
 export type GridProps = {
   /** small（預設）放 Stat 和小卡片，large 放圖表。寬度不夠會自己換行，手機上是一欄。 */
   size?: 'small' | 'large'
+  /** 手機上排幾欄，沒給是一欄。2 給短的小數字卡（Stat）和小卡片，圖表和長內容不要用。 */
+  phoneColumns?: 2
   children: ReactNode
 }
 export type StatProps = {
@@ -502,4 +504,152 @@ export interface Ui {
   /** 還沒有內容時，放在內容會出現的地方：一句話，加上第一步的按鈕。
    * @example <EmptyState title="還沒有花費" action={<Button><Plus />記一筆</Button>} /> */
   EmptyState(props: EmptyStateProps): ReactElement
+
+  /** 左右滑的照片或卡片。重要內容不要放。
+   * @example <Carousel label="景點">…</Carousel> */
+  Carousel(props: CarouselProps): ReactElement
+  /** 名稱和值，例如小計。多筆用 Table。
+   * @example <DetailList><DetailRow label="合計">$9</DetailRow></DetailList> */
+  DetailList(props: DetailListProps): ReactElement
+  DetailRow(props: DetailRowProps): ReactElement
+  /** 清單接著載入，limit 最多 500。
+   * @example <LoadMore shown={50} total={120} onLoadMore={() => {}} /> */
+  LoadMore(props: LoadMoreProps): ReactElement | null
+  /** 人的頭貼。
+   * @example <Avatar name="小美" /> */
+  Avatar(props: AvatarProps): ReactElement
+  /** 二到四選一。大塊內容用 Tabs。
+   * @example <SegmentedControl label="檢視" options={[{ value: 'a', label: '地圖' }]} /> */
+  SegmentedControl<Value extends string>(props: SegmentedControlProps<Value>): ReactElement
+  /** 超過十項或多選用它，否則 Select。
+   * @example <SearchSelect name="who" options={['小美']} /> */
+  SearchSelect(props: SearchSelectProps): ReactElement
+  /** 起訖日期。一天用 DateInput。
+   * @example <DateRangeInput startName="from" endName="to" /> */
+  DateRangeInput(props: DateRangeInputProps): ReactElement
+  /** 加減整數。金額用 Input。
+   * @example <NumberStepper name="n" /> */
+  NumberStepper(props: NumberStepperProps): ReactElement
+  /** 星星評分，可 readOnly。
+   * @example <Rating label="評分" name="score" /> */
+  Rating(props: RatingProps): ReactElement
+  /** 收合不常看的內容。
+   * @example <Collapsible title="備註">…</Collapsible> */
+  Collapsible(props: CollapsibleProps): ReactElement
+  /** 第幾步，從 0 算。
+   * @example <Steps label="進度" items={['選', '填']} current={1} /> */
+  Steps(props: StepsProps): ReactElement
+}
+
+export type CarouselProps = {
+  /** 讀屏念的名稱，例如「景點」。 */
+  label: string
+  /** 每個子元素是一張。 */
+  children: ReactNode
+}
+export type DetailListProps = {
+  /** DetailRow。 */
+  children: ReactNode
+}
+export type DetailRowProps = {
+  label: ReactNode
+  /** 值。 */
+  children: ReactNode
+  /** 合計這類要看到的那一列。 */
+  strong?: boolean
+}
+export type LoadMoreProps = {
+  /** 現在列出幾筆。 */
+  shown: number
+  /** 全部有幾筆。useRows 的 limit 最多 500，超過時給 Math.min(data.total, 500)，其餘請人用篩選或搜尋找。 */
+  total: number
+  onLoadMore: () => void
+}
+export type AvatarProps = {
+  /** 人的名稱，讀屏也念它。 */
+  name: string
+  /** 照片網址，例如 fileUrl(file)。讀不到時用名稱的字。 */
+  src?: string
+  small?: boolean
+}
+export type SegmentedControlProps<Value extends string> = {
+  /** 這一組的名稱。放在 Field 裡時不用給。 */
+  label?: string
+  options: readonly { value: Value; label: ReactNode }[]
+  /** 給了就由你控制，要接 onChange。 */
+  value?: Value
+  /** 沒給時是第一個。 */
+  defaultValue?: Value
+  onChange?: (value: Value) => void
+  /** 在 Form 裡取值用的名稱。 */
+  name?: string
+}
+export type SearchSelectProps = {
+  /** 字串，或值和顯示的字不同時給 { value, label }。 */
+  options: readonly (string | { value: string; label: string })[]
+  /** 在 Form 裡取值用的名稱。multiple 時用 data.getAll(name)。 */
+  name?: string
+  /** 還沒選時的字。 */
+  placeholder?: string
+  required?: boolean
+  disabled?: boolean
+  /** 不在 Field 裡時要給。 */
+  'aria-label'?: string
+} & ( // 重複和空的選項會略過。受控時沒選給空字串或空陣列，給 undefined 會留著上一個。
+  | { multiple?: false; value?: string; defaultValue?: string; onChange?: (value: string) => void }
+  | {
+      multiple: true
+      value?: readonly string[]
+      defaultValue?: readonly string[]
+      onChange?: (value: string[]) => void
+    }
+)
+/**
+ * 兩天都是 2026-04-01 這樣的字串，沒選是空字串。打年份的途中會經過很早的年份，
+ * 要把中間每一天列出來時，先確認年份合理。
+ */
+export type DateRange = { start: string; end: string }
+export type DateRangeInputProps = {
+  /** 這一組的名稱。放在 Field 裡時不用給。 */
+  label?: string
+  /** 在 Form 裡取開始和結束用的名稱。 */
+  startName?: string
+  endName?: string
+  value?: DateRange
+  defaultValue?: DateRange
+  onChange?: (value: DateRange) => void
+  min?: string
+  max?: string
+  required?: boolean
+  disabled?: boolean
+}
+/** 就是原生的 type="number"：value、defaultValue、onChange、name、min、max、step 都一樣，兩邊多了加減按鈕。 */
+export type NumberStepperProps = Omit<ComponentProps<'input'>, 'type'>
+export type RatingProps = {
+  /** 這一組的名稱。放在 Field 裡時不用給。 */
+  label?: string
+  /** 幾顆星，0 是還沒評（受控時沒有值也給 0）。readOnly 時可以有小數。 */
+  value?: number
+  defaultValue?: number
+  onChange?: (value: number) => void
+  /** 在 Form 裡取值用的名稱。 */
+  name?: string
+  /** 預設 5。 */
+  max?: number
+  readOnly?: boolean
+  required?: boolean
+}
+export type CollapsibleProps = {
+  title: ReactNode
+  /** 一開始就打開。 */
+  defaultOpen?: boolean
+  children: ReactNode
+}
+export type StepsProps = {
+  /** 讀屏念的名稱，例如「訂位進度」。 */
+  label: string
+  /** 每一步的名稱，照順序。 */
+  items: readonly ReactNode[]
+  /** 現在是第幾步，第一步是 0。等於步驟數是全部完成。 */
+  current: number
 }
