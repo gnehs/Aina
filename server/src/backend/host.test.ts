@@ -575,7 +575,7 @@ describe.skipIf(!able)('its limits', () => {
   }, 30_000)
 
   // On Linux its folder is no larger than it may fill: backend/shared.test.ts.
-  test.if(mac)('a process that fills its folder for temporary files is ended', async () => {
+  test.if(mac)('on a Mac a process that fills its folder for temporary files is ended', async () => {
     const b = await start()
     const gate = held()
     const full = why(

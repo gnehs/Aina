@@ -444,7 +444,7 @@ try {
         await who.context.close()
       })
 
-      await script.step(page, `${engine}，${where}：惡意的網址和別的出路`, async () => {
+      await script.step(page, `惡意的網址和別的出路（${engine}，${where}）`, async () => {
         const who = await visitor(browser, { nobody })
         let app = await fresh(who, address())
         for (const [id, why] of [
