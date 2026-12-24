@@ -41,7 +41,8 @@ describe.skipIf(!contained)('what two could share', () => {
   let dir: string
   beforeAll(async () => {
     dir = testFolder()
-    b = await startedBeside(dir)
+    // What one leaves is gone with it: it has as long as these tests, not as long as a request.
+    b = await startedBeside(dir, { answerMs: 110_000 })
     expect(await b.runner.problem()).toBeNull()
   })
   afterAll(async () => {

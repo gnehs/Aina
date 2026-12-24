@@ -11,8 +11,8 @@ import { toolsFor } from './terminal'
 export const contained = process.platform === 'linux' && process.getuid?.() === 0 && !!process.env.AINA_TERMINAL_TEST
 export const AINA = 1000
 
-export async function startedBeside(dir: string) {
-  const b = await startedBackend({}, { dir, aina: AINA })
+export async function startedBeside(dir: string, over: Parameters<typeof startedBackend>[0] = {}) {
+  const b = await startedBackend(over, { dir, aina: AINA })
   const places = { workspaces: join(dir, 'workspaces'), socket: join(dir, 'sock', 't.sock') }
   const config = hostConfig(
     { AINA_ORIGIN: 'http://aina.test:3000', AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT },
