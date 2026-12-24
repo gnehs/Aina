@@ -626,6 +626,31 @@ textarea:where(:not([class*="aina-"])) {
   font-weight: 600;
 }
 
+/* Something not looked at yet. */
+.new-dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--aina-accent);
+}
+
+.sidebar-open {
+  position: relative;
+
+  & > .new-dot {
+    position: absolute;
+    inset-block-start: 6px;
+    inset-inline-end: 6px;
+  }
+}
+
+.tree-maker {
+  display: flex;
+  flex: none;
+  padding-inline-end: 2px;
+}
+
 .tree-actions {
   display: none;
   flex: none;

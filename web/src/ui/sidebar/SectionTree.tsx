@@ -24,6 +24,7 @@ import {
   type TreeNode,
 } from '../../domain'
 import { useBrowserActivity } from '../../state/browsers'
+import { useNewDrafts } from '../../state/drafts'
 import { notify } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
 import { filesRoute, navigate } from '../../state/router'
@@ -38,7 +39,7 @@ import { NodeIcon, ProjectIcon } from '../icons'
 import { approach, approachFiles, fetchAhead, passBy } from '../kinds/ahead'
 import { writeIn } from '../main/writing'
 import { rowMenu, setPanel } from '../overlays'
-import { AgentAvatar } from '../parts'
+import { AgentAvatar, faceOf } from '../parts'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
 import { placeFor, type Zone, zoneAt } from './file-drop'
 import { holdToDrag } from './long-press'
@@ -51,6 +52,8 @@ type Ctx = {
   projects: Map<string, Project>
   nodes: Map<string, TreeNode>
   fileOver: FileOver | null
+  /** The drafts this person has not opened. */
+  fresh: ReadonlySet<string>
 }
 /** The row a dragged file is over, and which part of it. */
 type FileOver = { readonly key: string; readonly zone: Zone }
@@ -85,6 +88,8 @@ export function SectionTree({
     return m
   }, [projects, trees])
   const handleRef = useRef<Handle | null>(null)
+  const me = useWorkspace((s) => s.me?.id)
+  const fresh = useNewDrafts(me, projects)
 
   const projectOf = (key: string) => {
     const m = model.meta.get(key)
@@ -120,6 +125,7 @@ export function SectionTree({
 
   /** The row that has the focus, and the tree it was in: when someone else deletes it, the focus stays beside it. */
   const focused = useRef<string | null>(null)
+  const root = useRef<HTMLDivElement>(null)
   const shown = useRef(model)
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new model takes a row away
   useLayoutEffect(() => {
@@ -127,6 +133,9 @@ export function SectionTree({
     shown.current = model
     const key = focused.current
     if (!key || model.meta.has(key)) return
+    // Moved to another section, a draft that was just activated say: the focus goes with it.
+    const moved = root.current?.closest('.sidebar')?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)
+    if (moved) return moved.focus()
     const at = before.findIndex((r) => r.key === key)
     const stays = (r: { key: string }) => model.meta.has(r.key)
     const next = before.slice(at + 1).find(stays) ?? before.slice(0, at).findLast(stays)
@@ -275,10 +284,11 @@ export function SectionTree({
   const visibleKeys = useMemo(() => new Set(model.visible.map((r) => r.key)), [model.visible])
 
   return (
-    <TreeContext.Provider value={{ handle, model, projects: projectMap, nodes: nodeMap, fileOver }}>
+    <TreeContext.Provider value={{ handle, model, projects: projectMap, nodes: nodeMap, fileOver, fresh }}>
       {/* Files from outside the page. Rows are reordered with the pointer, which never comes through here. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: files are dragged here; the menus import without dragging */}
       <div
+        ref={root}
         onFocus={(e) => {
           focused.current = e.target.dataset.rowKey ?? null
         }}
@@ -373,7 +383,12 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
   const name = node ? node.title : (project?.name ?? '')
   const isRenaming = renaming?.key === rowKey && renaming.where === 'tree'
   const locked = !node && !!project && isPrivate(project)
-  const said = locked ? text.sidebar.privateBadge(name) : name
+  const me = useWorkspace((s) => s.me)
+  const draft = !node && project?.lifecycle === 'draft' ? project.draft : null
+  const maker = draft ? text.agents.label(draft.agentName, draft.agentSystem) : null
+  const fresh = !node && !!project && ctx.fresh.has(project.id)
+  const called = locked ? text.sidebar.privateBadge(name) : name
+  const said = fresh ? text.sidebar.newDraft(called) : called
   const now = useMark(meta.projectId, node?.kind ?? null, meta.expanded)
 
   return usePart(
@@ -387,9 +402,11 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
         ? isNodeKind(node.kind)
           ? text.kindName[node.kind]
           : text.unknownKind
-        : project?.ownerName
-          ? text.sidebar.ownedBy(project.ownerName)
-          : undefined,
+        : maker
+          ? text.sidebar.madeBy(maker)
+          : project?.ownerName
+            ? text.sidebar.ownedBy(project.ownerName)
+            : undefined,
       ...dataAttrs({
         'data-row-key': rowKey,
         'data-kind': node ? node.kind : 'project',
@@ -468,8 +485,16 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
               {project.ownerName}
             </span>
           ) : null}
-          {project?.lifecycle === 'draft' && !node ? (
-            <span className="tree-badge">{text.sidebar.draftBadge}</span>
+          {fresh ? <span className="new-dot" aria-hidden="true" /> : null}
+          {draft && maker && project?.createdByAgent && me ? (
+            // Only its owner sees a draft, so the agent is theirs.
+            <span className="tree-maker" title={text.sidebar.madeBy(maker)}>
+              <AgentAvatar
+                agent={{ ...draft, id: project.createdByAgent, name: draft.agentName, owner: faceOf(me) }}
+                size={20}
+                beside
+              />
+            </span>
           ) : null}
           {!isRenaming ? (
             // Buttons inside a treeitem are hidden from screen readers (nested interactive roles). The same

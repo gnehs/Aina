@@ -55,6 +55,21 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
       </p>
 
       <div className="sidebar-scroll">
+        {/* Hidden rather than gone when empty: its tree then sees a row leave, and follows it with the focus. */}
+        <section className="sidebar-section" aria-labelledby="sec-drafts" hidden={!bySection.drafts.length}>
+          <div className="sidebar-section-head">
+            <h2 id="sec-drafts" className="sidebar-section-title">
+              {text.sidebar.drafts}
+            </h2>
+          </div>
+          <SectionTree
+            label={text.sidebar.drafts}
+            projects={bySection.drafts}
+            currentKey={currentKey}
+            helpId={HELP_ID}
+          />
+        </section>
+
         <section className="sidebar-section" aria-labelledby="sec-mine">
           <div className="sidebar-section-head">
             <h2 id="sec-mine" className="sidebar-section-title">
@@ -97,27 +112,24 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
       </div>
 
       <div className="sidebar-footer">
-        {(['drafts', 'retired'] as const).map((section) =>
-          bySection[section].length ? (
-            <details
-              key={section}
-              className="sidebar-fold"
-              open={bySection[section].some((p) => currentKey === projectKey(p.id)) || undefined}
-            >
-              <summary>
-                <AinaIcon name="alt-arrow-right" />
-                <span>{text.sidebar[section]}</span>
-                <span className="count">{bySection[section].length}</span>
-              </summary>
-              <SectionTree
-                label={text.sidebar[section]}
-                projects={bySection[section]}
-                currentKey={currentKey}
-                helpId={HELP_ID}
-              />
-            </details>
-          ) : null,
-        )}
+        {bySection.retired.length ? (
+          <details
+            className="sidebar-fold"
+            open={bySection.retired.some((p) => currentKey === projectKey(p.id)) || undefined}
+          >
+            <summary>
+              <AinaIcon name="alt-arrow-right" />
+              <span>{text.sidebar.retired}</span>
+              <span className="count">{bySection.retired.length}</span>
+            </summary>
+            <SectionTree
+              label={text.sidebar.retired}
+              projects={bySection.retired}
+              currentKey={currentKey}
+              helpId={HELP_ID}
+            />
+          </details>
+        ) : null}
       </div>
     </nav>
   )

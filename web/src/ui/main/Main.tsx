@@ -12,6 +12,7 @@ import {
   projectKey,
   type TreeNode,
 } from '../../domain'
+import { useNewDrafts } from '../../state/drafts'
 import { navigate, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -67,6 +68,8 @@ function useLeaveVanishedNode(route: Route, nodes: readonly TreeNode[], ready: b
 
 export function Main({ route, showMenuButton }: { route: Route; showMenuButton: boolean }) {
   const projects = useWorkspace((s) => s.projects)
+  const me = useWorkspace((s) => s.me?.id)
+  const newDrafts = useNewDrafts(me, projects).size > 0
   const trees = useWorkspace((s) => s.trees)
   const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
   const tree: TreeState | undefined = project ? trees[project.id] : undefined
@@ -87,8 +90,13 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
     >
       <header className="titlebar">
         {showMenuButton ? (
-          <IconButton label={text.sidebar.open} onClick={() => setPanel('drawer', true)}>
+          <IconButton
+            className="sidebar-open"
+            label={newDrafts ? text.sidebar.openWithNew : text.sidebar.open}
+            onClick={() => setPanel('drawer', true)}
+          >
             <AinaIcon name="hamburger-menu" />
+            {newDrafts ? <span className="new-dot" aria-hidden="true" /> : null}
           </IconButton>
         ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
