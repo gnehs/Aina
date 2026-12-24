@@ -18,10 +18,11 @@ export const frameAllow = 'clipboard-write'
 /**
  * What an app's frame tells the page around it. `at`: the app moved to this path. `load`: put the frame
  * in again at this path, because a page that has no origin cannot bring the person's login along itself.
+ * `login`: as `load`, but nobody was logged in, as far as a page can tell that has no origin.
  * `open`: the person followed a link out of Aina.
  */
 export type FrameMessage =
-  { readonly aina: 'at' | 'load'; readonly path: string } | { readonly aina: 'open'; readonly url: unknown }
+  { readonly aina: 'at' | 'load' | 'login'; readonly path: string } | { readonly aina: 'open'; readonly url: unknown }
 
 /**
  * The message, if it is one; a path of it stays under `base`. Say who sent it by comparing event.source first.
@@ -32,7 +33,8 @@ export function frameMessage(data: unknown, base: string, here: string): FrameMe
   const { aina } = data
   if (aina === 'open') return 'url' in data ? { aina, url: data.url } : null
   const path = 'path' in data ? data.path : null
-  if ((aina !== 'at' && aina !== 'load') || typeof path !== 'string' || path.length > 4000) return null
+  if ((aina !== 'at' && aina !== 'load' && aina !== 'login') || typeof path !== 'string' || path.length > 4000)
+    return null
   if (!path.startsWith(base) || !URL.canParse(path, here)) return null
   return new URL(path, here).pathname.startsWith(base) ? { aina, path } : null
 }

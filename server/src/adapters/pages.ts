@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { frameAllow, frameMessage, frameSandbox, linkDelay, linkGate, outsideLink } from '../core/app-frame'
+import { openFile } from '../core/app-places'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
 import { text } from '../core/text'
@@ -193,13 +194,15 @@ export const connectionErrorPage = (why: string): string =>
 /** The page around an app that was opened by itself (adapters/app-policy.ts). It holds the address, and puts the app in. */
 export const appFrameScript = `(function(){
 var base=document.documentElement.dataset.base,frame=document.querySelector('iframe');
-function here(){return location.pathname+location.search+location.hash}
+// At this address the page stays, since at any other a browser on plain HTTP gets the app without it.
+var kept=location.pathname===base+${JSON.stringify(openFile)};
+function here(){return kept?base:location.pathname+location.search+location.hash}
 function put(path){var next=frame.cloneNode();next.src=path;frame.replaceWith(next);frame=next}
 var read=${frameMessage.toString()};
 ${outsideLink.toString()}
 ${linkGate.toString()}
 ${linkDelay.toString()}
-var gate,hush;
+var gate,hush,tried;
 // No browser old enough not to know is let through.
 function pressed(){return !!navigator.userActivation&&navigator.userActivation.isActive&&document.activeElement===frame}
 function tell(ms){
@@ -234,8 +237,15 @@ function ask(raw){
 addEventListener('message',function(e){
   if(e.source!==frame.contentWindow)return;
   var m=read(e.data,base,location.href);if(!m)return;
-  if(m.aina==='open')ask(m.url);else if(m.aina==='at')history.replaceState(null,'',m.path);else put(m.path);
+  if(m.aina==='open')return ask(m.url);
+  // Put in by this page the login comes along, so when it is missing there too it is over: this page loads again,
+  // which leads to where people log in. An app on a home screen has no button for that.
+  if(m.aina==='login'&&m.path===tried)return location.reload();
+  tried=m.aina==='login'?m.path:null;
+  if(m.aina!=='at')put(m.path);else if(!kept)history.replaceState(null,'',m.path);
 });
+// Aina says how to install an app; its browser does not ask people who only came to use it.
+addEventListener('beforeinstallprompt',function(e){e.preventDefault()});
 addEventListener('hashchange',function(){put(here())});
 put(here());
 })();`
@@ -255,12 +265,13 @@ const leaveDialog = `<dialog class="leave" aria-labelledby="leave-title" aria-de
 /**
  * An app moved by itself and its login did not come along: whoever holds the frame puts it in again. A page
  * that waits for something says after how many milliseconds. On plain HTTP it may be in no frame, since
- * browsers do not say there what a request is for, and then it loads by itself.
+ * browsers do not say there what a request is for, and then it loads by itself. `data-login`: there was no
+ * login, which over plain HTTP may also be one that did not come along.
  */
 export const appHopScript = `(function(){
-var after=document.currentScript.dataset.after;
+var data=document.currentScript.dataset,after=data.after;
 setTimeout(function(){
-  if(parent!==window)parent.postMessage({aina:'load',path:location.pathname+location.search+location.hash},location.origin);
+  if(parent!==window)parent.postMessage({aina:'login' in data?'login':'load',path:location.pathname+location.search+location.hash},location.origin);
   else if(after)location.reload();
 },Number(after||0));
 })();`
@@ -270,11 +281,23 @@ const bare = (title: string, head: string, body: string, attributes = '') => `<!
 <meta name="color-scheme" content="light dark"><title>${esc(title)}</title>${head}</head>
 <body>${body}</body></html>`
 
-/** Only the title comes from the project. `own`: the host names of Aina's that no link of the app's opens, beside the one it is open at. */
-export const appFramePage = (p: { title: string; base: string; own: readonly string[] }): string =>
+/**
+ * Only the title comes from the project. `install`: where its manifest is and its icon, when it can go on a home
+ * screen. The login is sent along for the manifest, which browsers leave out unless they are told. `own`: the host names of Aina's that no link of the app's opens, beside the one it is open at.
+ */
+export const appFramePage = (p: {
+  title: string
+  base: string
+  own: readonly string[]
+  install: { readonly manifest: string; readonly icon: string } | null
+}): string =>
   bare(
     p.title,
-    `<link rel="stylesheet" href="${platformFiles.style}">`,
+    `<link rel="stylesheet" href="${platformFiles.style}">${
+      p.install
+        ? `<link rel="manifest" crossorigin="use-credentials" href="${esc(p.install.manifest)}"><link rel="apple-touch-icon" href="${esc(p.install.icon)}">`
+        : ''
+    }`,
     `<iframe class="app-alone" title="${esc(p.title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe>${leaveDialog}<script src="${platformFiles.frame}"></script>`,
     ` data-base="${esc(p.base)}" data-own="${esc(p.own.join(' '))}"`,
   )
@@ -320,6 +343,15 @@ ${p.again ? `<script src="${platformFiles.hop}" data-after="3000"></script>` : '
     false,
     platformFiles.style,
   )
+
+/** In the frame, when the login is over. */
+export const appLoginPage: string = page(
+  text.apps.page.loginTitle,
+  `<h1 class="entry-title">${esc(text.apps.page.loginTitle)}</h1><p class="entry-lead">${esc(text.apps.page.loginBody)}</p>
+<script src="${platformFiles.hop}" data-login></script>`,
+  false,
+  platformFiles.style,
+)
 
 /** The form that creates the first admin. Server-rendered so a fresh install works before the web app is built. */
 export function setupPage(
