@@ -3,11 +3,22 @@
  * so it is only for tests and for the browser checks: the server is never started with it.
  */
 import { runInThisContext } from 'node:vm'
-import { type BackendRunner, type Env, RunFailure, type RunFailureCode, type UnitKey } from '../backend/contract'
+import {
+  type BackendRunner,
+  type Env,
+  RunFailure,
+  type RunFailureCode,
+  type Unit,
+  type UnitKey,
+} from '../backend/contract'
 
 type Program = {
   fetch?: (request: Request, env: Env, ctx: { waitUntil(work: Promise<unknown>): void }) => Promise<Response> | Response
-  scheduled?: (at: { cron: string; scheduledTime: number }, env: Env, ctx: unknown) => unknown
+  scheduled?: (
+    at: { cron: string; scheduledTime: number },
+    env: Env,
+    ctx: { waitUntil(work: Promise<unknown>): void },
+  ) => unknown
 }
 
 /**
@@ -25,8 +36,8 @@ function load(source: Uint8Array): Program {
 
 export function createInProcessRunner() {
   /** `retired`: it may finish what it has in hand, and is gone then. What comes next gets another. */
-  type Unit = { id: string; key: UnitKey; program: Promise<Program>; requests: number; retired: boolean }
-  const units = new Set<Unit>()
+  type Running = { id: string; key: UnitKey; program: Promise<Program>; requests: number; retired: boolean }
+  const units = new Set<Running>()
 
   const said = (e: unknown) => (e instanceof Error ? (e.stack ?? e.message) : String(e))
 
@@ -47,7 +58,53 @@ export function createInProcessRunner() {
     asked: [] as { what: string; code: string | null }[],
     /** Each request a program was given, as it was given. */
     seen: [] as { method: string; path: string; headers: readonly (readonly [string, string])[]; share: string }[],
+    /** Each scheduled call, as it was made. */
+    ticks: [] as { cron: string; scheduledTime: number; share: string; who: string }[],
     stopped: false,
+  }
+
+  type Context = { waitUntil(work: Promise<unknown>): void }
+  /** One run in the process of `unit`, which is started when there is none. `done`: its handler has ended. */
+  async function within<T>(
+    { source, share: _share, ...key }: Unit,
+    env: Env,
+    work: (program: Program, ask: Env, ctx: Context, done: () => void) => Promise<T>,
+  ): Promise<T> {
+    if (control.failing) throw new RunFailure(control.failing)
+    const id = `${key.app} ${key.build} ${key.who} ${key.mode}`
+    let running = [...units].find((u) => u.id === id && !u.retired)
+    if (!running) {
+      // A scope of its own for each process: what one keeps in a variable, another does not see.
+      running = { id, key, program: source().then(load), requests: 0, retired: false }
+      units.add(running)
+    }
+    const its = running
+    its.requests++
+    const finished = () => {
+      its.requests--
+      if (its.retired && !its.requests) units.delete(its)
+    }
+    const program = await its.program
+    let over = false
+    const waiting: Promise<unknown>[] = []
+    const ask: Env = async (call, signal) => {
+      if (over) throw new Error('the run is over')
+      const what = call.kind === 'action' ? call.name : `${call.method} ${call.connection}`
+      const answering = env(call, signal)
+      control.onAsk?.(what)
+      const answer = await answering
+      control.asked.push({ what, code: answer.kind === 'failed' ? answer.code : null })
+      return answer
+    }
+    try {
+      const value = await work(program, ask, { waitUntil: (w) => void waiting.push(w) }, finished)
+      void Promise.allSettled(waiting).then(() => {
+        over = true
+      })
+      return value
+    } catch (e) {
+      throw e instanceof RunFailure ? e : new RunFailure('threw', said(e))
+    }
   }
 
   const runner: BackendRunner = {
@@ -61,27 +118,9 @@ export function createInProcessRunner() {
         return { ok: false, detail: said(e) }
       }
     },
-    async fetch(unit, request, env) {
-      if (control.failing) throw new RunFailure(control.failing)
+    fetch(unit, request, env) {
       control.seen.push({ method: request.method, path: request.path, headers: request.headers, share: unit.share })
-      const id = `${unit.app} ${unit.build} ${unit.who} ${unit.mode}`
-      const { source, share, ...key } = unit
-      let running = [...units].find((u) => u.id === id && !u.retired)
-      if (!running) {
-        // A scope of its own for each process: what one keeps in a variable, another does not see.
-        running = { id, key, program: source().then(load), requests: 0, retired: false }
-        units.add(running)
-      }
-      const its = running
-      its.requests++
-      const finished = () => {
-        its.requests--
-        if (its.retired && !its.requests) units.delete(its)
-      }
-      const program = await running.program
-      let over = false
-      const waiting: Promise<unknown>[] = []
-      try {
+      return within(unit, env, async (program, ask, ctx, done) => {
         if (!program.fetch) throw new Error('this program has no fetch')
         const answering = program.fetch(
           new Request(`http://app.invalid${request.path}`, {
@@ -90,35 +129,30 @@ export function createInProcessRunner() {
             body: request.body,
             signal: request.signal,
           }),
-          async (call, signal) => {
-            if (over) throw new Error('the run is over')
-            const what = call.kind === 'action' ? call.name : `${call.method} ${call.connection}`
-            const answering = env(call, signal)
-            control.onAsk?.(what)
-            const answer = await answering
-            control.asked.push({ what, code: answer.kind === 'failed' ? answer.code : null })
-            return answer
-          },
-          { waitUntil: (work) => void waiting.push(work) },
+          ask,
+          ctx,
         )
-        Promise.resolve(answering).then(finished, finished)
+        Promise.resolve(answering).then(done, done)
         const gone = Promise.withResolvers<never>()
         request.signal.addEventListener('abort', () => gone.reject(new RunFailure('timeout', 'whoever asked is gone')))
         const response = await Promise.race([answering, gone.promise])
-        void Promise.allSettled(waiting).then(() => {
-          over = true
-        })
         return {
           status: response.status,
           headers: [...response.headers],
           body: response.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() }),
         }
-      } catch (e) {
-        throw e instanceof RunFailure ? e : new RunFailure('threw', said(e))
-      }
+      })
     },
-    async scheduled() {
-      throw new RunFailure('unavailable', control.off ?? '')
+    scheduled(unit, at, env) {
+      control.ticks.push({ ...at, share: unit.share, who: unit.who })
+      return within(unit, env, async (program, ask, ctx, done) => {
+        try {
+          if (!program.scheduled) throw new Error('the program has no scheduled handler')
+          await program.scheduled(at, ask, ctx)
+        } finally {
+          done()
+        }
+      })
     },
     async end(which, graceMs) {
       if (graceMs === 0) await control.ending

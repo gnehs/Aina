@@ -30,6 +30,8 @@ import { mutates } from './define'
 import type { Invoke } from './invoke'
 
 const t = text.apps.backend
+/** Why something was changed, in the history, when no person was there to change it. */
+const reasons = { agent: text.apps.trying, automation: text.apps.byItself }
 
 /** For adapters/, which reach the runner only through here. */
 export type { BackendAnswer, HeaderList }
@@ -55,12 +57,19 @@ export type Served =
       readonly places: readonly string[]
     }
 
-export type BackendAsk = {
+type Failed = Extract<Served, { ok: false }>
+
+/** Whose run it is, and of which app and version. */
+type RunFor = {
   readonly caller: ServerCaller
   readonly place: AppPlace
-  /** The tab of an agent's browser the request came from. */
+  /** The tab of an agent's browser it came from. */
   readonly trial: { readonly mayWrite: () => boolean } | null
-  readonly request: BackendRequest
+}
+export type BackendAsk = RunFor & { readonly request: BackendRequest }
+export type ScheduledAsk = RunFor & {
+  /** As the program is given it: five fields, and the time it was due in milliseconds. */
+  readonly at: { readonly cron: string; readonly scheduledTime: number }
 }
 
 /** Outgoing requests one run may make. */
@@ -195,7 +204,7 @@ export function createBackends(deps: {
     const input = fields && {
       ...fields,
       projectId: app.projectId,
-      ...(writes && session.actor.kind === 'agent' && { reason: text.apps.trying(app.title) }),
+      ...(writes && session.actor.kind !== 'human' && { reason: reasons[session.actor.kind](app.title) }),
     }
     const outcome = await deps.invoke()(def, session, input)
     if (!outcome.ok) {
@@ -207,11 +216,16 @@ export function createBackends(deps: {
     return { kind: 'value', value: { value, ...(change && { change }) } }
   }
 
-  async function serve({ caller, place, trial, request }: BackendAsk): Promise<Served> {
-    const no = (why: Exclude<Served, { ok: true }>['why'], detail = '', places: string[] = []): Served => ({
-      ok: false,
-      ...{ why, detail, places },
-    })
+  const no = (why: Failed['why'], detail = '', places: string[] = []): Failed => ({
+    ok: false,
+    ...{ why, detail, places },
+  })
+
+  /**
+   * Lets one run in, or says why not. `env` answers what its program asks for, as the person it is for and
+   * only for as long as they may; `cut` is aborted with a `Cut` once they may not. `over` when its answer is out.
+   */
+  function admit({ caller, place, trial }: RunFor, reading: boolean) {
     const first = caller.enter((session) => apps.at(session, place))
     if (!first) return no('not_found')
     const { app, session } = first
@@ -222,10 +236,11 @@ export function createBackends(deps: {
 
     const { actor } = session
     const agent = actor.kind === 'agent'
+    const automation = actor.kind === 'automation'
     const mode = place.at.kind === 'live' ? 'live' : 'preview'
-    const who = agent ? `agent:${actor.agentId}` : principalOf(actor)
+    // An automation has a process of its own, so that one that hangs takes nothing of its person's along.
+    const who = agent ? `agent:${actor.agentId}` : automation ? caller.from : principalOf(actor)
     const key: UnitKey = { app: app.nodeId, build: caller.build, who, mode }
-    const reading = request.method === 'GET' || request.method === 'HEAD'
     // Not only writes here: its program could send something out. Asked again for every call it makes.
     const mayAskOut = () => trial === null || trial.mayWrite()
     const held = () => !reading && mode === 'live' && !mayAskOut()
@@ -285,7 +300,8 @@ export function createBackends(deps: {
           {
             projectId: app.projectId,
             app: app.nodeId,
-            person: principalOf(now.session.actor),
+            // Nobody is there to use a key of their own.
+            person: automation ? null : principalOf(now.session.actor),
             declared: now.app.build.manifest.connect,
             // An agent trying the app out reads and no more, live version or not.
             mode: agent ? 'preview' : mode,
@@ -300,14 +316,8 @@ export function createBackends(deps: {
     }
 
     const unit: Unit = { ...key, share: principalOf(actor), source: () => program.source() }
-    try {
-      const signal = AbortSignal.any([request.signal, cut])
-      const answer = await runner.fetch(unit, { ...request, signal }, env)
-      // At once when it was cut in the meantime.
-      if (!cut.aborted) return { ok: true, answer: { ...answer, body: untilCut(answer.body, cut, over) } }
-      answer.body.cancel().catch(() => undefined)
-      return no(cut.reason)
-    } catch (e) {
+    /** Why it came to nothing. */
+    const failure = (e: unknown): Failed => {
       over()
       if (cut.aborted) return no(cut.reason)
       if (!(e instanceof RunFailure)) throw e
@@ -315,10 +325,53 @@ export function createBackends(deps: {
       const at = e.detail.match(/\bserver\.js:\d{1,9}:\d{1,9}\b/g) ?? []
       return no(e.code, program.places(e.detail), [...new Set(at)].slice(0, 5).map(program.places))
     }
+    return { ok: true as const, unit, env, cut, over, failure }
+  }
+
+  async function serve({ request, ...whose }: BackendAsk): Promise<Served> {
+    const run = admit(whose, request.method === 'GET' || request.method === 'HEAD')
+    if (!run.ok) return run
+    const { cut, over } = run
+    try {
+      const signal = AbortSignal.any([request.signal, cut])
+      const answer = await runner.fetch(run.unit, { ...request, signal }, run.env)
+      // At once when it was cut in the meantime.
+      if (!cut.aborted) return { ok: true, answer: { ...answer, body: untilCut(answer.body, cut, over) } }
+      answer.body.cancel().catch(() => undefined)
+      return no(cut.reason)
+    } catch (e) {
+      return run.failure(e)
+    }
+  }
+
+  /**
+   * Runs the program's `scheduled()` once and resolves when it and its `waitUntil` are done. The live version
+   * runs by itself for automations alone: anybody else tries a version out, where nothing can be changed.
+   */
+  async function scheduled({ at, ...whose }: ScheduledAsk): Promise<{ readonly ok: true } | Failed> {
+    const by = whose.caller.enter((session) => apps.at(session, whose.place))?.session.actor.kind
+    if (whose.place.at.kind === 'live' && by !== 'automation') return no('not_found')
+    const run = admit(whose, false)
+    if (!run.ok) return run
+    const { cut, over } = run
+    const ended = Promise.withResolvers<never>()
+    const end = () => ended.reject(cut.reason)
+    cut.addEventListener('abort', end, { once: true })
+    try {
+      // The process may take a while to end after nothing it asks for is answered any more.
+      await Promise.race([runner.scheduled(run.unit, at, run.env), ended.promise])
+      over()
+      return { ok: true }
+    } catch (e) {
+      return run.failure(e)
+    } finally {
+      cut.removeEventListener('abort', end)
+    }
   }
 
   return {
     serve,
+    scheduled,
     problem: () => runner.problem(),
     async tryOut(code: string, source: Uint8Array) {
       try {
