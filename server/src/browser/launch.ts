@@ -112,6 +112,8 @@ type LaunchOptions = {
   readonly graphics: readonly string[]
   readonly timeZone: string | null
   readonly userAgent: string
+  /** Where it puts what is temporary, if not where the program's own goes. */
+  readonly tmp?: string
 }
 
 /**
@@ -209,5 +211,6 @@ export function launchChromium(exe: string, opts: LaunchOptions): ChildProcess {
   const { PATH, HOME, TMPDIR, XDG_RUNTIME_DIR, FONTCONFIG_PATH, LIBVA_DRIVER_NAME } = process.env
   const passed = { PATH, HOME, TMPDIR, XDG_RUNTIME_DIR, FONTCONFIG_PATH, LIBVA_DRIVER_NAME }
   for (const [name, value] of Object.entries(passed)) if (value) env[name] = value
+  if (opts.tmp) env.TMPDIR = opts.tmp
   return spawn(exe, chromiumFlags(opts), { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env })
 }

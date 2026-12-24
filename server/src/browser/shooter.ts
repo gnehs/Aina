@@ -26,6 +26,8 @@ export const shotPolicy = {
   window: { width: 800, height: 500 },
   scale: 0.8,
   quality: 60,
+  /** Its own, and well under what a person's browser may hold: it opens one page. */
+  maxMemoryMb: 1024,
 } as const
 
 export type ShotWish = { readonly app: AppTicket; readonly url: string; readonly dark: boolean }
@@ -36,15 +38,26 @@ export function createShooter(opts: {
   readonly exe: string
   readonly graphics: () => readonly string[]
   readonly timeZone: () => string | null
-  readonly maxMemoryMb: () => number
+  readonly log: (message: string) => void
+  /** `shotPolicy.maxMemoryMb`, but for a test. */
+  readonly maxMemoryMb?: () => number
   readonly asks: (ask: number, ticket: string, request: AppRequest, body: Buffer) => void
 }) {
   const dir = join(tmpdir(), `aina-shot-${Bun.hash(opts.users).toString(36)}`)
-  const clean = () => {
-    clearStaleLock(dir)
-    rmSync(dir, { recursive: true, force: true })
+  /** A step of ending that fails is said, and the rest are still taken. */
+  const quietly = async (step: () => unknown) => {
+    try {
+      await step()
+    } catch (e) {
+      opts.log(`ending a picture's browser: ${e instanceof Error ? e.message : String(e)}`)
+    }
   }
-  clean()
+  const clean = () =>
+    quietly(() => {
+      clearStaleLock(dir)
+      rmSync(dir, { recursive: true, force: true })
+    })
+  void clean()
   const requests = createAppRequests(opts.asks)
   let running: { readonly end: (why: BrowserFailure) => void; readonly done: Promise<void> } | null = null
 
@@ -55,6 +68,8 @@ export function createShooter(opts: {
     const identity = identityOf(opts.exe)
     const proc = launchChromium(opts.exe, {
       dir,
+      // What Chromium puts in the temporary folder goes with the rest of it.
+      tmp: dir,
       proxyPort: (nowhere.address() as AddressInfo).port,
       graphics: opts.graphics(),
       timeZone: opts.timeZone(),
@@ -100,7 +115,7 @@ export function createShooter(opts: {
     })
     const watch = setInterval(() => {
       const used = treeMemory([proc.pid ?? 0]).get(proc.pid ?? 0) ?? 0
-      if (used > opts.maxMemoryMb()) proc.kill('SIGKILL')
+      if (used > (opts.maxMemoryMb?.() ?? shotPolicy.maxMemoryMb)) proc.kill('SIGKILL')
     }, 500)
     quit.push(() => clearInterval(watch))
 
@@ -160,10 +175,14 @@ export function createShooter(opts: {
         return await take(wish, gaveUp.promise, quit)
       } finally {
         clearTimeout(timer)
-        for (const step of quit.reverse()) await step()
-        clean()
-        running = null
-        done.resolve()
+        try {
+          for (const step of quit.reverse()) await quietly(step)
+          await clean()
+        } finally {
+          // Whatever happened above: someone who needs a browser waits for this.
+          running = null
+          done.resolve()
+        }
       }
     },
     answer(ask: number, head: AppAnswer | null, body: Buffer) {
