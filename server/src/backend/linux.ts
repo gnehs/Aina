@@ -30,7 +30,7 @@ import {
 } from '../programs/linux-steps'
 import { endUser, everyone, type Held } from '../programs/linux-users'
 import { refusedCalls } from './filter'
-import { connected, type Ended, listenFor, type Sandbox, talk } from './sandbox'
+import { connected, type Ended, listenFor, NotStarted, type Sandbox, talk } from './sandbox'
 import { createSpent, type Seen, tick } from './spent'
 import { createUsers, firstBackendUser, lastBackendUser, otherUser } from './users'
 
@@ -385,8 +385,7 @@ export function createLinux(opts: {
           end,
         }
       } catch (e) {
-        await end()
-        throw e
+        throw new NotStarted(e, (await end()).left)
       }
     },
 

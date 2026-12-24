@@ -68,13 +68,23 @@ export type Boxed = {
  */
 export type Ended = { readonly left: Promise<void> | null }
 
+/** The process did not come to be. What it started may still be there: `left`, as in `Ended`. */
+export class NotStarted extends Error {
+  constructor(
+    why: unknown,
+    readonly left: Ended['left'],
+  ) {
+    super(why instanceof Error ? why.message : String(why))
+  }
+}
+
 export type Sandbox = {
   readonly kind: 'linux' | 'macos'
   /** Gets ready, and says why processes cannot be kept apart here. */
   check(): Promise<Obstacle | null>
   /** How many processes there can be at once now, whatever is set. Known once it was checked. */
   most(): number
-  /** Resolves once the process has connected, before it has been told anything. */
+  /** Resolves once the process has connected, before it has been told anything. Rejects with `NotStarted` when `left` has to be told. */
   start(
     o: { readonly source: Uint8Array; readonly limits: ProcessLimits; readonly timeZone: string | null },
     listener: Listener,

@@ -27,6 +27,23 @@ import type { Sandbox } from './sandbox'
 
 type Started = Awaited<ReturnType<typeof startedBackend>>
 
+test.skipIf(!able)('once it has stopped nothing runs, also when it was still trying the limits', async () => {
+  let there = 0
+  const sandboxed = (s: Sandbox): Sandbox => ({
+    ...s,
+    async start(...of) {
+      there++
+      const box = await s.start(...of)
+      return { ...box, end: () => box.end().finally(() => there--) }
+    },
+  })
+  const b = await startedBackend({}, { sandboxed })
+  expect(there).toBe(1)
+  await b.host.stop()
+  expect(there).toBe(0)
+  await b.stop()
+})
+
 describe.skipIf(!able)('the backend program', () => {
   let b: Started
   beforeAll(async () => {
