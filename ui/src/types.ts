@@ -10,12 +10,26 @@ import type { ComponentProps, ReactElement, ReactNode } from 'react'
 /** 語氣。預設是中性。 */
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
+type ButtonVariant = 'default' | 'primary' | 'subtle' | 'ghost'
+/**
+ * One fixed look. `on ? 'primary' : 'subtle'` is a button made into a tab or a filter, and the compiler answers it
+ * with what to use. The whole of ButtonVariant passes: a component of your own that hands its props on.
+ */
+type OneVariant<V extends ButtonVariant, All extends ButtonVariant = V> = [ButtonVariant] extends [All]
+  ? V
+  : V extends unknown
+    ? [All] extends [V]
+      ? V
+      : '不要用 Button 的樣式表示哪個選中：切換用 SegmentedControl，篩選用 FilterBar，選日期用 DateBar。只是換樣式就寫成兩個 Button'
+    : never
+type Fixed<Props, V extends ButtonVariant> = Omit<Props, 'variant'> & { variant?: OneVariant<V> }
+
 type ButtonLook = {
   /**
-   * primary 一個畫面只放一個。subtle 和 ghost 給次要的動作。
-   * 不要用它表示哪個選中：切換用 SegmentedControl，篩選用 FilterBar，選日期用 DateBar。
+   * primary 一個畫面只放一個。subtle 和 ghost 給次要的動作。不能依條件換：
+   * 切換用 SegmentedControl，篩選用 FilterBar，選日期用 DateBar。
    */
-  variant?: 'default' | 'primary' | 'subtle' | 'ghost'
+  variant?: ButtonVariant
   /** 刪除這類動作，字用紅色。紅底只有 ConfirmDialog 最後那個按鈕用。 */
   danger?: boolean
   small?: boolean
@@ -391,10 +405,10 @@ export interface Ui {
   AinaIcon(props: AinaIconProps): ReactElement | null
   /** 按鈕。圖示直接放在字前面。
    * @example <Button variant="primary" onClick={() => {}}><Plus />新增</Button> */
-  Button(props: ButtonProps): ReactElement
+  Button<V extends ButtonVariant = 'default'>(props: Fixed<ButtonProps, V>): ReactElement
   /** 長得像按鈕的連結，下載檔案或打開另一頁用。
    * @example <ButtonLink href={fileUrl(file, { download: true })}><Download />下載</ButtonLink> */
-  ButtonLink(props: ButtonLinkProps): ReactElement
+  ButtonLink<V extends ButtonVariant = 'default'>(props: Fixed<ButtonLinkProps, V>): ReactElement
   /** 只有圖示的按鈕，label 給讀屏念。
    * @example <IconButton label="刪除午餐" onClick={() => {}}><Trash2 /></IconButton> */
   IconButton(props: IconButtonProps): ReactElement

@@ -64,19 +64,27 @@ test('the examples and the starting page build, and pass the type check a new re
       path: 'apps/wrong/src/main.tsx',
       content: 'import { Button } from \'@aina/ui\'\nexport const x = <Button kind="a" />\n',
     },
+    {
+      path: 'apps/wrong/src/App.tsx',
+      content: `import { Button, type ButtonProps } from '@aina/ui'
+export const Wide = (props: ButtonProps) => <Button wide {...props} />
+export const Tab = ({ on }: { on: boolean }) => <Button variant={on ? 'primary' : 'subtle'}>今天</Button>
+`,
+    },
   ]
   for (const f of repo) await Bun.write(join(dir, f.path), f.content)
   symlinkSync(join(ui, 'node_modules'), join(dir, 'node_modules'))
   const tsc = Bun.spawn([process.execPath, 'x', 'tsc', '-p', dir], { cwd: join(ui, '..'), stdout: 'pipe' })
   const said = await new Response(tsc.stdout).text()
-  // The one mistake put there on purpose is all it finds.
+  // The two mistakes put there on purpose are all it finds, and it says what to use for the second.
   expect(
     said
       .trim()
       .split('\n')
       .filter((l) => l.includes('error TS')),
-  ).toHaveLength(1)
+  ).toHaveLength(2)
   expect(said).toContain('apps/wrong/src/main.tsx')
+  expect(said).toMatch(/apps\/wrong\/src\/App\.tsx.*切換用 SegmentedControl/)
 }, 30_000)
 
 describe('an app carries only what it uses', () => {
