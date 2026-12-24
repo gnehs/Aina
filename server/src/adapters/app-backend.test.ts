@@ -1100,6 +1100,22 @@ describe('a rewind', () => {
     expect((await api(await open(bo), 'api/rows')).status).toBe(200)
   })
 
+  test('what they had already begun to write is not written after it', async () => {
+    const id = await point()
+    const before = await cellA1()
+    let rewinding: Promise<unknown> | null = null
+    // While the formulas are worked out, which takes a process of its own.
+    backend.onAsk = (asked) => {
+      if (asked !== 'sheet.edit_range') return
+      rewinding ??= s.world.ok(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
+    }
+    await (await api(await open(ann), 'api/sheet?value=late', { method: 'POST' })).text()
+    await until(() => askedFor('sheet.edit_range').length > 0)
+    await rewinding
+    expect(askedFor('sheet.edit_range')).toEqual([{ what: 'sheet.edit_range', code: 'not_found' }])
+    expect(await cellA1()).toBe(before)
+  })
+
   test('does nothing when it is not certain that they have', async () => {
     const [id, before] = [await point(), await rowsNamed('之前')]
     const { answer, go } = await working()
