@@ -160,6 +160,18 @@ describe('what an agent of the owner pushes', () => {
     expect((await app()).notice).toBeNull()
   })
 
+  test('goes live with what will not work said at the push, by publish_app and by get_app', async () => {
+    const styled = { [`${folder}/src/main.tsx`]: `document.body.innerHTML = '<b style="color:red">紅</b>'` }
+    const said = await push('有樣式', {}, styled)
+    expect(said).toContain('上線了')
+    expect(said).toContain(`${folder}/src/main.tsx:1:`)
+    expect((await went()) as { notices?: string[] }).toMatchObject({
+      live: true,
+      notices: [expect.stringContaining('el.style')],
+    })
+    expect((await app()).latest?.issues[0]?.text).toContain('el.style')
+  })
+
   test('stays off while it does not build, and what was live stays', async () => {
     await push('好的')
     const good = await live()

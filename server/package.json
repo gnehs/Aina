@@ -17,6 +17,7 @@
     "test:confined": "bun src/testing/confined-docker.ts"
   },
   "dependencies": {
+    "@babel/parser": "8.1.9",
     "@blocknote/core": "0.58.0",
     "@hono/bun": "1.0.2",
     "@modelcontextprotocol/sdk": "1.32.3",

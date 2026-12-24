@@ -313,6 +313,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 - 自己的 CSS 用 \`--aina-\` 變數：\`--aina-ink\`、\`--aina-ink-muted\`、\`--aina-paper\`、\`--aina-line\`、\`--aina-accent\`、\`--aina-danger\`、\`--aina-space-1\` 到 \`5\`、\`--aina-radius-s\`、\`m\`、\`l\`。深色會自己換。class 不要用 \`aina-\` 開頭。
 - 深淺色跟著 Aina，不要自己做切換。
 - 不要用 \`alert()\` 和 \`confirm()\`，用 \`toast()\` 和 \`ConfirmDialog\`。
+- 行內樣式有一半會被擋掉：HTML 字串裡的 \`style="…"\`、\`<style>\` 和 \`setAttribute('style', …)\` 沒有作用，React 的 \`style={{ }}\` 和 \`el.style\` 可以。交給函式庫的 HTML 字串（地圖標記、提示框）也一樣，給它 class 或自己建的元素。
 
 ## 網址
 

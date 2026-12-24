@@ -754,17 +754,22 @@ export function createApps(deps: AppDeps) {
       appOf(h.view(), nodeId)
       const store = storeOf(h)
       const at = site ?? deps.siteUrl()
+      // Said again with whatever comes of it: a version going live is no sign that all of it works.
+      const noticesOf = (number: number) => {
+        const lines = builds.numbered(store, nodeId, number)?.issues.map(issueLine) ?? []
+        return lines.length ? { notices: lines } : {}
+      }
       if (number !== null) {
         const done = await goingLive.goBack(h.session, h.project.id, nodeId, number, note)
         if (!done.live) return fail.notAllowed(done.why)
-        return { live: true as const, number: done.number, opened: done.opened }
+        return { live: true as const, number: done.number, opened: done.opened, ...noticesOf(done.number) }
       }
       await catchUp(h.session, h.project.id, appOf(h.view(), nodeId))
       const latest = builds.latest(store, nodeId)
       if (!latest) return fail.notAllowed(t.issues.notBuiltYet)
       if (!isReady(latest)) return fail.notAllowed(t.issues.nothingToPublish)
       const done = await goingLive.newest(h.session, h.project.id, nodeId, note)
-      if (done.live) return { live: true as const, number: done.number, opened: done.opened }
+      if (done.live) return { live: true as const, number: done.number, opened: done.opened, ...noticesOf(done.number) }
       builds.request(store, latest.id, { at: iso(), note, by: meta.actor })
       return {
         live: false as const,
@@ -772,6 +777,7 @@ export function createApps(deps: AppDeps) {
         why: done.why,
         url: publishLink(at, h.project.id, nodeId, latest.number),
         next: t.handOver,
+        ...noticesOf(latest.number),
       }
     },
 

@@ -190,3 +190,59 @@ describe('source made to be expensive costs only its own build', () => {
     expect(textOf(await make(main('console.log("still here")')))).toContain('still here')
   })
 })
+
+const noticesOf = async (files: Record<string, string>) => {
+  const r = await make(files)
+  if (!r.ok) throw new Error(JSON.stringify(r.issues))
+  return r.notices
+}
+
+test('styles that the page of an app stops are said with the line and what to write instead', async () => {
+  const notices = await noticesOf({
+    ...main("import './pin'\nimport './more'"),
+    [`${root}/src/pin.ts`]: [
+      "const color = 'red'",
+      'const pin = (name: string) => `<div class="pin" style="color:${color}">${name}</div>`',
+      "document.body.innerHTML = pin('a') + '<b ' + 'style=\"top:1px\">' + '</b>'",
+      "document.body.setAttribute('style', 'color:red')",
+      "document.head.append(document.createElement('style'))",
+    ].join('\n'),
+    [`${root}/src/more.tsx`]: 'export const More = () => <style>{`b { color: red }`}</style>\nconsole.log(More)',
+  })
+  expect(notices.map((n) => [n.file, n.line])).toEqual([
+    [`${root}/src/more.tsx`, 1],
+    [`${root}/src/pin.ts`, 2],
+    [`${root}/src/pin.ts`, 4],
+  ])
+  const [element, html, attribute] = notices.map((n) => n.message)
+  expect(element).toContain('CSS 檔')
+  expect(element).toContain(`${root}/src/pin.ts:5`)
+  expect(html).toContain('el.style')
+  expect(html).toContain(`${root}/src/pin.ts:3`)
+  expect(attribute).toContain('setAttribute')
+})
+
+test('what only mentions such a style, or sets it in a way that works, is not warned about', async () => {
+  const notices = await noticesOf(
+    main(`
+      // el.innerHTML = '<div style="color:red"></div>'
+      /* setAttribute('style', x) */
+      const help = '不要在 HTML 裡寫 style="…"，也不要用 <style> 標籤'
+      const other = '<div data-style="a" title="b style=c">'
+      const el = document.body
+      el.style.color = 'red'
+      el.style.cssText = 'color: red'
+      el.setAttribute('class', help + other)
+      const App = () => <p title='<b style="x">' style={{ color: 'red' }}>寫 {'<b style="x">'} 沒有用</p>
+      console.log(App)`),
+  )
+  expect(notices).toEqual([])
+})
+
+test('many of the same warning are one, naming only a few places', async () => {
+  const many = Array.from({ length: 40 }, (_, i) => `document.body.setAttribute('style', '${i}')`).join('\n')
+  const notices = await noticesOf(main(many))
+  expect(notices).toHaveLength(1)
+  expect(notices[0]?.message).toContain('39')
+  expect(notices[0]?.message.match(/main\.tsx:/g)).toHaveLength(5)
+})
