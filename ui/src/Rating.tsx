@@ -4,12 +4,34 @@ import './Rating.css'
 import { useContext, useId } from 'react'
 import { Control, InField } from './control'
 import { Star } from './glyphs'
+import { useSaved } from './saved'
 import { text } from './text'
 import type { RatingProps } from './types'
 
 const t = text.rating
 
-export function Rating({ label, value, defaultValue, onChange, name, max = 5, readOnly, required }: RatingProps) {
+export function Rating({ onSave, ...rest }: RatingProps) {
+  return onSave && !rest.readOnly ? <Saving {...rest} onSave={onSave} /> : <Stars {...rest} />
+}
+
+function Saving({ value, onSave, onChange, ...rest }: RatingProps & Required<Pick<RatingProps, 'onSave'>>) {
+  const { shown, problem, ask } = useSaved(value ?? 0, onSave)
+  return (
+    <Stars
+      {...rest}
+      value={Number(shown)}
+      problem={problem}
+      onChange={(n) => {
+        onChange?.(n)
+        ask(String(n), n, false)
+      }}
+    />
+  )
+}
+
+type StarsProps = Omit<RatingProps, 'onSave'> & { problem?: string | null }
+
+function Stars({ label, value, defaultValue, onChange, name, max = 5, readOnly, required, problem }: StarsProps) {
   const own = useId()
   const inField = useContext(InField)
   const stars = Array.from({ length: max }, (_, i) => i + 1)
@@ -85,6 +107,11 @@ export function Rating({ label, value, defaultValue, onChange, name, max = 5, re
           <span data-when="some">{text.date.clear}</span>
         </label>
       )}
+      {problem ? (
+        <span className="aina-error" role="alert">
+          {problem}
+        </span>
+      ) : null}
     </div>
   )
   if (inField || !label) return <Control>{group}</Control>

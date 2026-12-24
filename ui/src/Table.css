@@ -64,6 +64,7 @@
         }
       }
       & tbody th {
+        display: block;
         font-weight: 600;
         text-align: start;
         &::before {
