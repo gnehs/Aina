@@ -543,12 +543,24 @@ export const text: WebWords = {
       rowsMoved: 'Reordered rows',
       moreTables: (n: number) => `${count(n, 'more table')}`,
       appPushed: (message: string) => `Pushed app code: ${message.split('\n')[0]}`,
-      appPublished: (name: string, d: { number: number | null; before: number | null }) =>
-        d.number === null
+      appPublished: (name: string, d: { number: number | null; before: number | null; opened: readonly string[] }) =>
+        (d.number === null
           ? `Unpublished “${name}”`
           : d.before !== null && d.number < d.before
             ? `Went back to version ${d.number} of “${name}”`
-            : `Published version ${d.number} of “${name}”`,
+            : `Published version ${d.number} of “${name}”`) +
+        (d.opened.length ? `, which now connects to ${list(d.opened)}` : ''),
+      appReach: (d: {
+        title: string
+        opened: readonly string[]
+        closed: readonly string[]
+        how: 'chosen' | 'deleted'
+      }) => {
+        if (d.how === 'deleted') return `“${d.title}” was deleted and can no longer connect to ${list(d.closed)}`
+        if (d.opened.length) return `Let “${d.title}” connect to ${list(d.opened)}`
+        return `Stopped “${d.title}” from connecting to ${list(d.closed)}`
+      },
+      appsAutoPublish: (on: boolean) => `Turned ${on ? 'on' : 'off'} “Publish agents’ new versions automatically”`,
       appSites: (d: {
         title: string
         agreed: readonly string[]
@@ -1832,7 +1844,10 @@ export const text: WebWords = {
     promptLabel: 'Prompt for your agent',
     promptCopy: 'Copy prompt',
     promptCopied: 'Copied. Paste it to your agent and add what you want',
-    promptBody: 'When it’s done, it will ask you to publish, and you’ll see it here.',
+    promptBody: (auto: boolean) =>
+      auto
+        ? 'When it’s done, it goes live by itself, and you’ll see it here.'
+        : 'When it’s done, it will ask you to publish, and you’ll see it here.',
     /** What became of the request an agent's address names, when there is nothing left to press. */
     linked: {
       archived: 'This project is archived. Unarchive it before publishing.',
@@ -1874,7 +1889,8 @@ export const text: WebWords = {
     wasLive: 'Was live',
     ignore: 'Ignore',
     ignoreOf: (n: number) => `Ignore the request to publish version ${n}`,
-    ownerPublishes: 'The project owner decides what’s published. A preview can read data but not write it.',
+    ownerPublishes: (auto: boolean) =>
+      `${auto ? 'Versions that the owner’s agents push go live by themselves. The owner decides about any others.' : 'The project owner decides what’s published.'} A preview can read data but not write it.`,
     previewHint: 'A preview can read data but not write it.',
     publishTitle: (n: number) => `Publish version ${n}?`,
     /** Who can open it once this version is live. `first`: nothing of it is live now. */
@@ -1891,9 +1907,7 @@ export const text: WebWords = {
       'It reads and writes data with the permissions of whoever opens it. The history shows who made each change through this app.',
     asksFor: 'It uses',
     asksForNothing: 'It doesn’t read or write any other data in this project.',
-    /** When it asks to reach something its owner has not agreed to (decisions 28 and 46). */
-    agreeAndPublish: 'Allow and publish',
-    publishWithout: 'Publish without connecting',
+    opens: 'Publishing lets it connect to',
     ownFiles: 'Its own folder in Files',
     reads: 'Read',
     writes: 'Read and write',
@@ -1919,14 +1933,41 @@ export const text: WebWords = {
     dismiss: 'Dismiss',
     cancel: 'Cancel',
     errors: 'Errors while it was open',
+    /** What an agent put live, told to the app's owner until they have seen it (decision 54). */
+    notice: {
+      toast: (app: string, n: number) => `Version ${n} of “${app}” is live`,
+      by: (who: string) => `Published by ${who}`,
+      title: (who: string, n: number) => `${who} published version ${n}`,
+      opened: 'This version now also connects to:',
+      openedShort: (hosts: string) => `. It now also connects to ${hosts}`,
+      look: 'View',
+      seen: 'OK',
+    },
+    /** The addresses an app asks to reach, in its details. */
+    reach: {
+      title: 'Where it connects',
+      state: {
+        open: 'Can connect',
+        closed: 'Turned off. New versions won’t turn it back on',
+        new: 'Connects once published',
+        off: 'Not turned on',
+      },
+      never: 'Keep off',
+      neverOf: (host: string) => `Keep ${host} off after publishing`,
+      warning:
+        'Any data and files the app can read can be sent to the addresses that are on. If the person who opens it is signed in there, the app may also be able to send requests as that person.',
+      ownerDecides: 'The project owner decides which ones are on.',
+      closeTitle: (host: string) => `Stop the app from connecting to ${host}?`,
+      closeBody:
+        'New versions won’t turn it back on, even if they ask to connect here. Only you can. Visitors with the link can’t connect either. Windows that are already open reload the next time they read or write data, and can still connect until then. To stop one at once, close it.',
+      close: 'Turn off',
+    },
     connect: {
-      title: 'Connections',
-      asks: 'Its backend wants to connect to these services',
-      notAgreed: 'Not allowed yet',
-      waiting: 'This app wants to connect to another service and needs your permission',
-      waitingMoved: 'This app wants to connect to a different address and needs your permission',
+      /** Under the address in the dialog that puts a version live. */
+      asked: (name: string, write: boolean) => `Backend service ${name}, ${write ? 'read and change' : 'read only'}`,
+      changedPaste: 'A connection of this app changed. Paste the key again',
       connectYours: (host: string) => `Connect your ${host} so this app can see your data`,
-      yoursMoved: 'This app now connects to a different address. Take a look before you paste your key',
+      connectShared: (host: string) => `Add a ${host} key for everyone so this app can see the data`,
       look: 'Review',
       connect: 'Connect',
       reads: 'Read only',
@@ -1938,46 +1979,45 @@ export const text: WebWords = {
       },
       header: (header: string, prefix: string) =>
         `The key goes in the ${header} header${prefix ? `, after “${prefix.trim()}”` : ''}`,
-      /** What an owner agrees to, and what someone pasting a key agrees to (decision 28). */
+      /** What someone pasting a key lets the app do (decision 28). */
       consent: {
-        each: (host: string, write: boolean) =>
-          `This app will use your key to ${write ? 'read and change' : 'read'} ${host}. It can’t see the key, but it can see what it reads with it. People who can change this app can make it save that to the project.`,
-        project: (host: string, write: boolean) =>
-          `This app will use the key you add to ${write ? 'read and change' : 'read'} ${host}. Everyone who can open the app uses this key and can see what it reads. People who can change this app can make it save that to the project.`,
-        none: (host: string, write: boolean) =>
-          `This app will ${write ? 'read and change' : 'read'} ${host} without a key. People who can change this app can make it send any project data it can read there.`,
+        each: (host: string) =>
+          `Once you paste it, this app uses your key to connect to ${host}. It can’t see the key, but it can see what it reads with it. People who can change this app can make it save that to the project.`,
+        project: (host: string) =>
+          `Once you paste it, everyone who can open the app uses this key to connect to ${host}, and can see what it reads. People who can change this app can make it save that to the project.`,
       },
-      narrow: (host: string, write: boolean) =>
-        `On ${host}, create a separate key for this app ${write ? 'with only the permissions it needs' : 'that can only read'}. If something goes wrong, revoke it there.`,
+      opensByPasting: {
+        closed: 'You turned this address off before. Pasting a key turns it back on.',
+        new: 'Pasting a key turns this address on before the app is published, so previews can connect too.',
+      },
+      narrow: (host: string) =>
+        `On ${host}, create a separate key for this app with only the permissions it needs. If something goes wrong, revoke it there.`,
       onlyHere: 'Paste it only in this field, never into the app itself.',
-      agree: 'Allow',
-      agreed: 'Allowed by the owner',
-      withdraw: 'Revoke',
-      waitingOwner: 'Waiting for the project owner to allow it',
+      mayTitle: 'This key lets the app',
+      mayRead: 'Only read',
+      mayWrite: 'Also make changes',
+      mayWarning:
+        'If you choose “Also make changes”, new versions can use this key to add, change or delete things there without asking you again. What’s been sent can’t be taken back.',
+      may: { read: ' (only read)', write: ' (also make changes)' },
       yourKey: (host: string) => `Your ${host} key`,
       sharedKey: (host: string) => `${host} key for everyone`,
+      ownerClosed: 'The owner turned this address off',
+      notYet: 'You can paste a key once this address is turned on',
       /** The agent chose the name, so it may say anything. The address is what counts. */
       name: (name: string) => `Name chosen by the agent: ${name}`,
       called: (host: string, name: string) => `${host} (${name})`,
+      changed: 'This connection changed. Paste the key again.',
       moved: {
-        was: 'Before',
-        now: 'Now',
-        agree: (host: string) => `Make sure ${host} is your service before you allow it.`,
+        was: 'The old key was for',
+        now: 'It now connects to',
         paste: (host: string) =>
           `Make sure ${host} is your service before you paste. Your old key won’t be sent to the new address.`,
       },
-      agreedBefore: (write: boolean, keys: string, header: string) =>
-        `The address is the same, but the settings changed. Last time you allowed: ${[write ? 'read and change' : 'read only', keys && lower(keys), header && lower(header)].filter(Boolean).join('; ')}.`,
-      withdrawBefore: 'Revoke the old permission',
       kept: {
-        title: 'Still kept',
+        title: 'Keys still kept',
         lead: 'The latest version doesn’t ask for these. If an agent writes the same settings back later, they count again right away. Remove any you don’t need.',
         liveUses: 'The live version still uses this. If you remove it, the live version can no longer connect here.',
-        what: {
-          mine: 'Your key',
-          shared: 'The key you added for everyone',
-          consent: 'A connection you allowed',
-        },
+        what: { mine: 'Your key', shared: 'The key you added for everyone' },
       },
       save: 'Save key',
       replace: 'Replace',
@@ -1985,15 +2025,14 @@ export const text: WebWords = {
       cancel: 'Cancel',
       set: { yours: 'You’ve added your key', shared: 'The key for everyone is in place' },
       none: { shared: 'The owner hasn’t added a key yet' },
-      stale: 'The settings of this connection changed, so the old key can’t be used. Paste it again.',
-      readOnly: 'The key was pasted when the app could only read. To let the app make changes, paste it again.',
-      live: (url: string, write: boolean, agreed: boolean) =>
+      stale: (url: string) => `This connection changed. Paste the key again. The old key was for ${url}.`,
+      live: (url: string, write: boolean, open: boolean) =>
         `The live version uses ${url} (${write ? 'read and change' : 'read only'}). ${
-          agreed
-            ? 'It can still connect. After you allow the new settings above, publish the new version so the app can connect with them.'
-            : 'It can’t connect now. Publish the new version to use the settings above.'
+          open
+            ? 'It can still connect. To use the new settings, publish the new version first.'
+            : 'It can’t connect now. The new settings are used once you publish the new version.'
         }`,
-      closed: 'This is an internal address. An admin has to allow it for “Requests by Aina” in Settings first.',
+      blocked: 'This is an internal address. An admin has to allow it for “Requests by Aina” in Settings first.',
     },
     access: {
       title: 'Access',
@@ -2033,22 +2072,8 @@ export const text: WebWords = {
       moreLook: 'See what’s new',
     },
     sites: {
-      title: 'External sites',
-      asks: 'It wants to connect to these external sites',
       warning:
         'Any data and files the app can read can be sent to these sites. If the person who opens it is signed in to them, the app may also be able to send requests as that person.',
-      agreed: 'Allowed',
-      notAgreed: 'Not allowed yet',
-      unused: 'Allowed, but not used by the current version',
-      ownerDecides: 'The app can connect only after the project owner allows it.',
-      agree: 'Allow',
-      agreeOf: (site: string) => `Allow connecting to ${site}`,
-      agreeTitle: (site: string) => `Let the app connect to ${site}?`,
-      withdraw: 'Revoke',
-      withdrawOf: (site: string) => `Stop allowing ${site}`,
-      withdrawTitle: (site: string) => `Stop the app from connecting to ${site}?`,
-      withdrawBody:
-        'Newly opened windows can’t connect right away. Ones already open reload the next time they read or write data, and can still connect until then. To stop one at once, close it.',
       visitors: 'Let it connect to these sites for people with the link too',
       /** Beside one that visitors do not reach, among others that they do. */
       notGiven: 'Not for visitors yet',
@@ -2379,8 +2404,20 @@ export const text: WebWords = {
     addTitle: 'Add member',
     addLead: (role: string, may: string) =>
       `${role}: ${may}. If someone doesn’t have an account yet, ask an admin to invite them first.`,
-    usernameWrong: (typed: string) => `There’s no account “${typed}”. Enter a username, such as meiling`,
-    username: 'Username',
+    pickOne: (typed: string) =>
+      `There’s no account “${typed}”. Pick someone from the list, or enter their full username`,
+    who: 'Name or username',
+    whoHint: 'Pick or search',
+    showPeople: 'Show people',
+    picked: (name: string, username: string) => `${name} (${username})`,
+    searching: 'Searching…',
+    found: (n: number) => `Found ${count(n, 'person', 'people')}`,
+    searchFailed: 'Couldn’t load the list. Type again to retry, or enter a full username',
+    nobodyElse: 'There’s nobody else on this server yet. Ask an admin to invite them first',
+    noMatch: 'No one found. If they don’t have an account yet, ask an admin to invite them first',
+    alreadyMember: 'Already a member',
+    alreadyIn: (name: string) => `${name} is already a member. To change their role, use the list below`,
+    moreHidden: 'Not everyone is listed. Type to find more people',
     role: 'Role',
     add: 'Add',
     added: (name: string, role: string) => `Added ${name} as a ${role}`,
@@ -2398,6 +2435,11 @@ export const text: WebWords = {
     ownerLimits: (access: string) => `The owner set this to “${access}”. The stricter one applies.`,
     memberAgentsLabel: 'Members can bring their own agents',
     memberAgentsHint: 'They can’t do more than that member. Turning this off shuts them out right away.',
+    autoPublishLabel: 'Publish agents’ new versions automatically',
+    autoPublishHint:
+      'On: a version your agents push goes live as soon as it’s built, and then you’re told. Off: every version waits for you to publish it. Versions with changes by members or their agents always wait for you.',
+    autoPublishOn: 'New versions pushed from now on go live by themselves',
+    autoPublishOff: 'New versions now wait for you to publish them',
     memberAgentsOn: 'Members can bring their own agents now',
     memberAgentsOff: 'Members’ agents can’t get in now',
     memberAgentsClosed: (owner: string) =>

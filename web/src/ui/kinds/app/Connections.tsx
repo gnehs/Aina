@@ -232,8 +232,7 @@ function Key({ store, connection: c, owner, busy, act, host }: Props & { host: s
           </small>
         ) : null}
         <small className="aina-hint" id={`${id}-hint`}>
-          {t.narrow(host)}
-          {t.onlyHere}
+          {text.joins.passage([t.narrow(host), t.onlyHere])}
         </small>
       </div>
       {c.write ? (

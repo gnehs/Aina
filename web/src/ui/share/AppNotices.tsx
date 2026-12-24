@@ -40,7 +40,9 @@ export function AppNotices() {
             const { projectId, nodeId, number } = n
             if (nodeId === here || told.current.get(nodeId) === number) continue
             told.current.set(nodeId, number)
-            const opened = n.opened.length ? text.app.notice.openedShort(n.opened.map(shownAddress).join('、')) : ''
+            const opened = n.opened.length
+              ? text.app.notice.openedShort(text.joins.list(n.opened.map(shownAddress)))
+              : ''
             notify(text.app.notice.toast(n.title, number), {
               id: appNoticeId(nodeId),
               description: text.app.notice.by(n.by) + opened,

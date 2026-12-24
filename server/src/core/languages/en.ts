@@ -89,10 +89,9 @@ const words = {
     usernameTaken: 'This username is already taken. Choose another',
     resetDisabledUser: 'This account is disabled. Enable it before creating a reset link',
     noSuchUsername:
-      'There’s no such account. Enter a username (such as meiling), not a display name. If someone doesn’t have an account yet, ask an admin to invite them first',
-    memberLookupsThrottled: (minutes: number) =>
-      `Too many usernames that don’t exist. You can add members again in ${count(minutes, 'minute')}. People you’ve shared a project with can be chosen directly`,
+      'There’s no such account. Pick someone from the list, or enter their full username. If someone doesn’t have an account yet, ask an admin to invite them first',
     ownerIsMember: 'This person already owns the project',
+    alreadyMember: 'This person is already a member. To change their role, use the list of members',
     ownerCannotLeave: 'The owner can’t leave the project. Transfer ownership to another member first',
     projectSettingsOwnerOnly:
       'Only the project owner and the owner’s own agents can change the project’s name and icon',
@@ -221,15 +220,14 @@ const words = {
     retireDraft:
       'Archive a project that you created and that is still a draft. It becomes read-only, and your user can unarchive it at any time.',
     listMembers: 'List a project’s owner and members.',
-    addMember:
-      'Add someone to a project by username, with a role. If they’re already a member, their role changes to this one.',
+    addMember: 'Add someone to the project by username, with a role. If they’re already a member, it’s refused.',
     setMemberRole: 'Change a member’s role.',
     removeMember: 'Remove a member from a project. Their agents lose access to it too.',
     leaveProject: 'Leave this project. Your agents lose access to it too.',
     transferProject: 'Transfer ownership of a project to a member. You become a Developer.',
     setAgentAccess:
       'Set what agents can do in this project: write can make changes, read can only read, and private can’t see it at all. What each person sets applies to their own agents, and what the owner sets applies to all agents in the project. Changes apply from the next request.',
-    memberCandidates: 'List people you’ve shared a project with, who can be chosen directly when adding members.',
+    memberCandidates: 'List or search the people on this server, who can be chosen directly when adding members.',
     setMemberAgents:
       'The owner decides whether members can bring their own agents into the project. When this is off, agents that members brought in are shut out from their next request.',
     memberNotices:
@@ -1451,7 +1449,7 @@ const words = {
       export_node: 'Export and download',
       save_export: 'Export to Files',
       get_app: 'Read app',
-      request_app_publish: 'Ask to publish app',
+      publish_app: 'Publish app',
       get_app_logs: 'Read app backend logs',
       call_app: 'Try app backend',
       browser_open: 'Open web page',
@@ -1525,10 +1523,12 @@ When several agents share this connection (such as several bots on the same plat
     failed: {
       not_declared: 'aina.json of this version doesn’t declare this connection',
       not_agreed:
-        'The project owner hasn’t allowed this connection yet. Ask them to press Allow under “Connections” in the app node',
-      not_connected: 'There’s no key to use yet. It has to be pasted under “Connections” in the app node',
+        'This app can’t connect to this service yet: either the version has never been live, or the owner turned the address off. The owner can turn it on under Details in the app node',
+      not_connected: 'There’s no key to use yet. It has to be pasted under Details in the app node',
       read_only:
         'Only GET and HEAD can be sent here. To write, set write to true in aina.json and publish. Previews and apps in development can only ever read',
+      read_only_key:
+        'Whoever pasted this key lets the app only read. To write, ask them to paste it again under Details in the app node and choose “Also make changes”',
       bad_request:
         'The method, path, headers or body can’t be sent. The path has to start with /, stay under the declared URL, and have no .. or backslashes',
       bad_answer:
@@ -1539,9 +1539,7 @@ When several agents share this connection (such as several bots on the same plat
     changed: 'The settings of this connection just changed. Look at them again',
     badKey: 'A key needs at least 8 characters, and can only have English letters, numbers and symbols',
     actions: {
-      list: 'For the web app: the connections an app declares, and who allowed them and pasted keys. The keys themselves aren’t included.',
-      agree: 'For the web app: the owner allows an app to connect to a service.',
-      withdraw: 'For the web app: the owner revokes that.',
+      list: 'For the web app: the connections an app declares, whether it can connect, and who pasted keys. The keys themselves aren’t included.',
       setKey: 'For the web app: paste a key for a connection of an app.',
       removeKey: 'For the web app: remove a key.',
     },
@@ -1588,8 +1586,8 @@ When several agents share this connection (such as several bots on the same plat
       preview:
         'For the web app: the screen of an app’s live version for its card on the project’s home page, taken as the person viewing.',
       get: 'Read an app node: which git repo and folder to push the code to, how to write it, the result and errors of the last build, errors while the app runs, and which version is live. Use it before writing code and after git push. To add an app, first create a node with kind app using create_node',
-      requestPublish:
-        'Ask a person to publish a version that was built successfully. Only a person can press Publish. It returns a link to give to the user',
+      goLive:
+        'Publish the newest version of an app, or use number to go back to an older version that was live. After git push, a version that builds successfully goes live by itself, so use this only in three cases: the version that just went live is broken and you need to go back, push said this version isn’t live, or this version was only built successfully later. If it can’t go live, live is false, why is the reason, and a request is left for the owner to publish it. Give url to the user',
       logs: 'The latest runs of an app’s backend, newest first: time, version, request, status, how long it took and console output. Only 7 days and at most 1,000 runs are kept. For other people’s requests to the live version, you can only see the status and where an error happened. For the preview and the app in development, you only see your own',
       call: 'Send a request to an app’s backend as yourself, without opening the browser, and see the response. With event: scheduled, scheduled() runs once instead. This only works for the preview (the latest successful build) or the app in development (version: dev). As in a preview, it can only read, not write, and can only send GET and HEAD to the outside',
       ignoreRequest: 'Ignore a request to publish. The version stays and can still be published later',
@@ -1598,11 +1596,29 @@ When several agents share this connection (such as several bots on the same plat
       setAccess:
         'Change who an app is open to: only the owner and people who can develop, project members, or anyone with the link. Applies right away',
       renewLink: 'Replace the link for visitors. The old one stops working right away',
-      agreeSites: 'Allow an app to connect to the external sites that a version declares',
-      withdrawSite: 'Stop allowing an app to connect to an external site',
+      setReach: 'For the web app: turn an address that an app can connect to on or off',
+      setAutoPublish: 'For the web app: whether new versions that agents push go live by themselves',
+      notices: 'For the web app: versions that agents put live and the owner hasn’t seen yet',
+      dismissNotice: 'For the web app: mark a notice about a published version as seen',
     },
     handOver:
-      'Give url to the user exactly as it is. They can open it to see a preview, then press Publish. Only the project owner can press it. You can’t publish it yourself, and you don’t need to wait.',
+      'Give url to the user exactly as it is. They can open it to see a preview, then press Publish. Only the project owner can press it for this version, and you don’t need to wait.',
+    /** Why an agent's version is not live by itself (docs/decisions/54). */
+    held: {
+      person: 'People publish the versions they push themselves',
+      not_owners: 'Only the project owner’s agents can put a version live by themselves',
+      others_work:
+        'This version has code or packages changed by other people or their agents, so the owner has to look at it first',
+      unknown: 'It can’t be found out who pushed the code of this version, so the owner has to look at it first',
+      by_hand: 'This project is set so that the owner publishes every version',
+      before: 'This version has code pushed before the project was set to publish automatically',
+      node: 'aina.json declares a node that you can’t see or that no longer exists. If it’s something agents shouldn’t see, the owner has to decide whether this can be published',
+      taken_down: 'The owner unpublished this app',
+      person_chose: 'After this version was pushed, the owner chose the version that’s live now',
+      went_back: 'Since going back to an older version, this app’s own code hasn’t been changed',
+      not_back: 'You can only go back to the version the owner chose last, or to versions that were live after it',
+      outdated: 'This isn’t the newest code in the repo. Look at the build result with get_app first',
+    },
     access: {
       projectNotActive: 'Links can only be opened to visitors while the project is active',
       otherVersion:
@@ -1610,7 +1626,7 @@ When several agents share this connection (such as several bots on the same plat
       otherData: 'The data this app can read just changed. Reopen this page and look at it before you share the app',
       noLink: 'This app has no link for visitors, so there’s nothing to replace',
       unnamed: 'Untitled app',
-      otherSites: 'The sites you can allow just changed. Reopen this page and look at them before you decide',
+      otherSites: 'This app doesn’t ask to connect to this address. Reopen this page',
       allFiles: 'All files in Files, including this app’s own folder and files added later',
       ownFiles: 'This app’s own files, including ones added later',
       full: 'Too many people are viewing this app right now',
@@ -1646,7 +1662,7 @@ ${lines}`,
       alreadyLive: 'This version is already live',
       notLive: 'This app isn’t live, so there’s nothing to unpublish',
       notBuiltYet:
-        'Nothing has been built yet, so there’s no version to publish. Use get_app first. It waits for the build to finish. Ask for publishing after that',
+        'Nothing has been built yet, so there’s no version to publish. Use get_app first. It waits for the build to finish',
       nothingToPublish: 'The last build failed. Look at the errors with get_app, fix them and push again',
       nothingToTry:
         'There’s no successfully built version to open yet. Look at the errors with get_app, fix them and push again',
@@ -1683,8 +1699,12 @@ ${lines}`,
       fileTooBig: (path: string, mb: number) => `The file is too large. One file can be at most ${mb} MB: ${path}`,
       treeTooBig: (mb: number) => `All files together are too large. The limit is ${mb} MB`,
       nothingToBuild: 'Accepted. No app needs to be rebuilt',
-      built: (dir: string, number: number) =>
-        `${dir} was built successfully as version ${number}. A person has to publish it in Aina`,
+      built: (dir: string, number: number) => `${dir} was built successfully as version ${number}`,
+      live: (dir: string, number: number, url: string) => `${dir} version ${number} is live: ${url}`,
+      waits: (dir: string, number: number | null, why: string) =>
+        `${dir}${number === null ? '' : ` version ${number}`} isn’t live: ${why}. To publish it, use publish_app. If that can’t, it leaves a request for the owner to press Publish`,
+      late: (dir: string) =>
+        `If ${dir} is only built successfully later, it won’t go live by itself. Use publish_app to publish it then`,
       notices: (n: number) =>
         `There ${n === 1 ? 'is' : 'are'} ${count(n, 'thing')} to watch out for. Open the preview and try it once:`,
       failed: (dir: string, n: number) => `Building ${dir} failed with ${count(n, 'error')}:`,
@@ -1834,6 +1854,13 @@ ${lines}`,
       devBusy: 'This project is sending too many files at once. Refresh in a moment.',
       open: 'Back to Aina',
     },
+    /** What the page around an app asks when the person pressed “Install on this device” in Aina. */
+    install: {
+      press: 'Install on this device',
+      cancel: 'Cancel',
+      close: 'Close',
+      failed: 'It wasn’t installed. Follow the steps under “Add to home screen…” in Aina.',
+    },
     http: {
       notFound: 'This action wasn’t found, or this app can’t use it',
       badOrigin: 'The request wasn’t sent from this app',
@@ -1959,8 +1986,8 @@ ${lines}`,
       app_gone: 'The app was deleted, or hidden from agents, so automations can’t see it either',
       app_not_live: 'The app has no live version. Automations only run the live version',
       app_no_server: 'The live version has no backend (server/index.ts)',
-      app_needs_consent:
-        'The project owner hasn’t allowed the services the live version connects to. They can do it under “Connections” of the app',
+      app_shut_off:
+        'A service that the live version connects to was turned off. The owner can turn it on under Details in the app',
       app_unavailable: 'App backends can’t run here right now',
       app_busy: 'The app’s backend was busy the whole time, so this never got its turn',
       app_timeout:

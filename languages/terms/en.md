@@ -26,7 +26,7 @@ One Chinese term, one English term, everywhere: web, server, `ui`, skills and do
 | 撤銷、復原（⌘Z） | undo | |
 | 復原（刪掉的）、還原、取回 | restore | |
 | 上線 / 下線 | publish / unpublish | |
-| 上線版、上線中 | live version, live | |
+| 上線版、上線中、自己上線 | live version, live, go live by itself | |
 | 預覽 | preview | |
 | 草稿；啟用草稿 | draft; keep | The button is “Keep” |
 | 使用中 | active | |
@@ -44,7 +44,8 @@ One Chinese term, one English term, everywhere: web, server, `ui`, skills and do
 | 檢視連結 | view link | “Close link” ends it |
 | 訪客、有連結的人 | visitor, anyone with the link | |
 | APP、後端 | app, backend | Not “APP” |
-| APP 的開放、連接 | Access, Connections | |
+| APP 的開放、連到哪裡 | Access, Where it connects | A “connection” is one entry of `connect` in aina.json |
+| 打開 / 關掉（位址、設定） | turn on / turn off | Settings, and the addresses an app connects to |
 | 檢視、使用、開發、擁有者 | Viewer, User, Developer, Owner | “the Developer role” |
 | 成員與分享 | Sharing | |
 | 可以寫入、只讀、私人 | Can edit, Read-only, Private | What agents may do |
