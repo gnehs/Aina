@@ -906,12 +906,12 @@ export function createChrome(opts: ChromeOptions) {
         const now = performance.now()
         const wait = Math.max(0, t.lastFrame + frameMs - now)
         t.lastFrame = now + wait
-        page.cast.seen()
         setTimeout(() => {
           void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
         }, wait)
-        const drawn = (params.metadata as { timestamp?: number } | undefined)?.timestamp
-        const age = drawn === undefined ? 0 : Math.max(0, Date.now() - drawn * 1000)
+        const drawn = (params.metadata as { timestamp?: number } | undefined)?.timestamp ?? Date.now() / 1000
+        if (!page.cast.seen(drawn)) return
+        const age = Math.max(0, Date.now() - drawn * 1000)
         frame(t, { ...layoutOf(t), age }, Buffer.from(String(params.data), 'base64'))
         return
       }
