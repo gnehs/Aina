@@ -2,11 +2,13 @@
 
 ## 用 Docker 啟動
 
-需要 Docker 和 Docker Compose，用瀏覽器或終端機容器時要 Docker 26 以上。有兩種裝法：用發佈好的映像（下面這節，NAS 用這個），或[從原始碼建置](#從原始碼建置)。
+需要 Docker 和 Docker Compose，用瀏覽器或終端機容器時要 Docker 26 以上。有兩種裝法：用發佈好的映像（下面這節，amd64 的 NAS 用這個），或[從原始碼建置](#從原始碼建置)。
 
 ### 用發佈好的映像
 
 推到 `main` 和打 `v*` 標籤時，GitHub Actions 把映像推到 `ghcr.io/gnehs/`。目前只有 amd64。機器上不用放原始碼。
+
+**ARM 的機器直接看[從原始碼建置](#從原始碼建置)。** `uname -m` 印出 `aarch64` 或 `arm64` 的就是，例如 Apple 晶片的 Mac 和 Raspberry Pi。在這些機器上第 2 步也會成功，到第 4 步的 `docker compose pull` 才失敗。那時 Compose 會建議執行 `docker compose build aina`，但這個資料夾沒有原始碼，建不起來。
 
 1. 開一個資料夾：
 
@@ -35,19 +37,22 @@
    AINA_REGISTRY=ghcr.io/gnehs/
    AINA_TAG=main
    AINA_ORIGIN=http://192.168.1.10:3000
+   # AINA_PORT=3000
    PUID=1000
    PGID=1000
    # COMPOSE_PROFILES=browser,terminal
    ```
 
    `192.168.1.10:3000` 換成你在瀏覽器打開 Aina 的位址，`PUID` 和 `PGID` 見[檔案的擁有者](#檔案的擁有者)。`AINA_TAG` 可以是 `main`、版本號（例如 `1.2.3`）或 `sha-` 開頭的某一次建置，第 2 步的標籤用同一個。
+
+   要用別的連接埠，例如 8080，把 `# AINA_PORT=3000` 改成 `AINA_PORT=8080`，`AINA_ORIGIN` 裡的埠也改成 8080（前面有反向代理時不用相同）。只改 `AINA_ORIGIN` 的話，容器仍然開在 3000，那個網址打不開。
 4. 啟動：
 
    ```sh
    docker compose pull && docker compose up -d
    ```
 
-5. 用 `docker compose logs aina` 看紀錄，裡面有建立第一個管理員的連結，見下一節的第 3 步。
+5. 用 `docker compose logs aina` 看紀錄，裡面有建立第一個管理員的連結。接著照[從原始碼建置](#從原始碼建置)的第 3 步和第 4 步，建立帳號並設好登入方式。
 
 ### 自己的修改放在 compose.override.yaml
 
@@ -76,13 +81,14 @@ COMPOSE_FILE=compose.yaml:compose.gpu-intel.yaml:compose.override.yaml
 
 ### 從原始碼建置
 
-1. 取得原始碼，在 repo 根目錄（`compose.yaml` 旁邊）建立 `.env`，再啟動：
+1. 取得原始碼，在 repo 根目錄（`compose.yaml` 旁邊）建立 `.env`，再啟動。已經有 `.env` 時，下面的指令不會動它，要改就直接編輯那個檔案：
 
    ```sh
    git clone https://github.com/gnehs/Aina.git aina
    cd aina
-   cat > .env <<END
+   [ -e .env ] || cat > .env <<END
    AINA_ORIGIN=http://192.168.1.10:3000
+   # AINA_PORT=3000
    PUID=$(id -u)
    PGID=$(id -g)
    END
@@ -90,6 +96,8 @@ COMPOSE_FILE=compose.yaml:compose.gpu-intel.yaml:compose.override.yaml
    ```
 
    把 `192.168.1.10:3000` 換成你在瀏覽器打開 Aina 的位址。`PUID` 和 `PGID` 是 `/data` 裡檔案的擁有者，上面填的是你自己；你是 root 的話要改成別的帳號，見下面的「檔案的擁有者」。第一次建置要幾分鐘。
+
+   要用別的連接埠，例如 8080，把 `# AINA_PORT=3000` 改成 `AINA_PORT=8080`，`AINA_ORIGIN` 裡的埠也改成 8080（前面有反向代理時不用相同）。只改 `AINA_ORIGIN` 的話，容器仍然開在 3000，那個網址打不開。
 
    `AINA_ORIGIN`、`AINA_PORT`、`PUID`、`PGID`、`UMASK` 和 `COMPOSE_PROFILES` 一律寫在 `.env`，不要改 `compose.yaml` 裡的某一個服務：這些值有好幾個容器要用，只改一個，瀏覽器和終端機就可能不提供服務或打不開檔案。其他設定裝好之後在畫面改，見下面的「設定」。
 2. 等容器變成 healthy，再看紀錄：
@@ -99,8 +107,9 @@ COMPOSE_FILE=compose.yaml:compose.gpu-intel.yaml:compose.override.yaml
    docker compose logs aina
    ```
 
-3. 紀錄裡有一行「還沒有任何帳號」，下面是建立第一個管理員的連結。在瀏覽器打開它，填帳號名稱、顯示名稱和時區，送出就登入了。連結 15 分鐘內有效，只能用一次。過期就重新啟動容器（`docker compose restart aina`），紀錄會印出新的連結。建立管理員之後，紀錄不再印這個連結。
-4. 之後要登入新的瀏覽器，在主機上產生一次性登入連結：
+3. 紀錄裡有一行「還沒有任何帳號」，下面是建立第一個管理員的連結。在瀏覽器打開它，填帳號名稱和顯示名稱，送出就登入了。時區照瀏覽器的，之後可以在「設定 → 個人資料」改。連結 15 分鐘內有效，只能用一次。過期就重新啟動容器（`docker compose restart aina`），紀錄會印出新的連結。建立管理員之後，紀錄不再印這個連結。
+4. 到「設定 → 登入方式」設定密碼或新增 passkey。新帳號兩個都沒有，沒設就登出的話，只能用下一步的登入連結回來。passkey 只能在 HTTPS 或 `localhost` 的網址用，用區網 IP 的 HTTP 網址打開時請設定密碼。
+5. 沒有密碼和 passkey 可用時，在主機上產生一次性登入連結：
 
    ```sh
    docker compose exec aina bun server/src/cli.ts login-link <帳號名稱>
@@ -243,7 +252,7 @@ bun run --cwd server settings set origins http://192.168.1.10:3000
 
 Compose 另外用到三個：`COMPOSE_PROFILES` 選要啟動哪些服務，`RENDER_NODE` 和 `RENDER_GID` 給顯示卡用，見[顯示卡加速](browser.md#顯示卡加速)。
 
-要換對外的連接埠，Compose 改 `.env` 的 `AINA_PORT`，`docker run` 改 `-p` 左邊的數字，不要改 `PORT`。
+要換對外的連接埠，Compose 改 `.env` 的 `AINA_PORT`，`docker run` 改 `-p` 左邊的數字，不要改 `PORT`。直接用這個埠連線時，[網址](#從別的裝置連線要列出網址)裡的埠也要一起改。
 
 ### 檔案的擁有者
 
