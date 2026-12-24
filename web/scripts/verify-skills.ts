@@ -67,7 +67,12 @@ async function tryBooks(p: Page, app: FrameLocator) {
   await shot(p, 'dialog')
   await dialog.getByRole('button', { name: '加入書單' }).click()
   await dialog.waitFor({ state: 'detached' })
-  await app.getByLabel(`${LONG}的狀態`).selectOption('讀完')
+  const state = app.getByLabel(`${LONG}的狀態`)
+  await state.selectOption('在讀')
+  await app.getByLabel(`${LONG}讀到第幾章`).fill('7')
+  await shot(p, 'reading')
+  await app.getByText('讀到第 7 章').waitFor()
+  await state.selectOption('讀完')
   await app.getByText(/^\d{4}-\d\d-\d\d 讀完$/).waitFor()
 }
 
