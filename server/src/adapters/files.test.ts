@@ -260,7 +260,7 @@ test('an agent uploads with nothing but curl’s request, once, to the one name 
   expect(down.headers.get('content-disposition')).toStartWith('attachment')
   const { changes } = await w.ok<{ changes: { action: string; reason: string }[] }>(
     ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId },
   )
   expect(changes[0]).toMatchObject({ action: 'files.upload', reason: '月報' })

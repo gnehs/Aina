@@ -47,7 +47,7 @@ test('it runs as whoever answers for it, in a process of its own and with nobody
   // The history says what did it and through which app, and never that she did it herself.
   const { changes } = await x.w.ok<{ changes: { actor: object; via: object; reason: string }[] }>(
     x.ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId: x.projectId, limit: 1 },
   )
   expect(changes[0]).toMatchObject({

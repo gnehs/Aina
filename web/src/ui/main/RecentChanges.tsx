@@ -319,7 +319,7 @@ export function RecentChanges({
 }: {
   project: Project
   nodeId?: NodeId | undefined
-  row?: NonNullable<Input<'history.list_changes'>['row']> | undefined
+  row?: NonNullable<Input<'history.read_changes'>['row']> | undefined
   /** What was done with the project's automations and secrets instead of its content. */
   about?: 'automation'
 }) {
@@ -343,7 +343,7 @@ export function RecentChanges({
     const asked = { projectId: project.id, limit: LATEST }
     const list =
       kind === 'event'
-        ? api.call('history.list_changes', { ...asked, kind })
+        ? api.call('history.read_changes', { ...asked, kind })
         : api.call('history.recent', { ...asked, row })
     list.then(
       (r) => live && setChanges(r.changes),
@@ -400,7 +400,7 @@ export function RecentChanges({
     const target = { groupId }
     setDialog({ kind: 'group', target, changes: null })
     try {
-      const r = await api.call('history.list_changes', { projectId: project.id, groupId, limit: GROUP_LIMIT })
+      const r = await api.call('history.read_changes', { projectId: project.id, groupId, limit: GROUP_LIMIT })
       setDialog({ kind: 'group', target, changes: r.changes.filter((c) => c.kind === 'content') })
     } catch (error) {
       setDialog(null)

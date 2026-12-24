@@ -66,7 +66,7 @@ describe('from an empty project to a build', () => {
     expect(pushed.out).toContain('第 2 版上線了')
     const { changes } = await s.world.ok<{
       changes: { action: string; via: unknown; reason: string; detail: unknown }[]
-    }>(ann.session, 'history.list_changes', { projectId: project, limit: 5 })
+    }>(ann.session, 'history.read_changes', { projectId: project, limit: 5 })
     // The newest is the version going live.
     expect(changes[0]).toMatchObject({ action: 'apps.publish', via: { kind: 'git' } })
     expect(changes[1]).toMatchObject({

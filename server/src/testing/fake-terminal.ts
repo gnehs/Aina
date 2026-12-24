@@ -14,7 +14,7 @@ import {
   type TerminalEvent,
   TerminalFailure,
 } from '../terminal/protocol'
-import { createWorld, type TestUser, type World } from './world'
+import { createWorld, everyChange, type TestUser, type World } from './world'
 
 const limits = {
   ...{ commands: 4, processes: 200, memoryMb: 2048, diskMb: 10_240 },
@@ -230,7 +230,7 @@ export async function desk(over: { node?: boolean; in?: (program: FakeProgram) =
     w.invoke(who.session, action, { projectId: project, ...input })
   const state = (who: TestUser) => w.ok<State>(who.session, 'terminal.state', { projectId: project })
   const history = (who: { session: TestUser['session'] }) =>
-    w.ok<{ changes: Change[] }>(who.session, 'history.list_changes', { projectId: project })
+    everyChange(w, who.session, project) as Promise<{ changes: Change[] }>
   return { w, program, ann, bob, cat, project, agent, session, act, run, as, state, history, node }
 }
 export type Tree = { basis: number }

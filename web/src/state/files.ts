@@ -241,7 +241,7 @@ async function lastWriterOf(projectId: ProjectId, row: ConflictRow | undefined):
   if (!row || typeof id !== 'string') return null
   try {
     const asked = { projectId, row: { table: row.table, key: [id] }, limit: 1 }
-    const { changes } = await api.call('history.list_changes', asked)
+    const { changes } = await api.call('history.read_changes', asked)
     const by = changes[0]?.actor
     // Their own other tab or device: a name there would read as someone else.
     const mine = by?.kind === 'human' && by.userId === getWorkspace().me?.id

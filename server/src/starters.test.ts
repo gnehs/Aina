@@ -228,7 +228,7 @@ test('the trip holds together: relations, the summed expenses, what the doc show
   expect(table.views[0]?.type).toBe('calendar')
   const history = await w.ok<{ changes: { action: string; reason: string | null }[] }>(
     ann.session,
-    'history.list_changes',
+    'history.read_changes',
     {
       projectId,
     },

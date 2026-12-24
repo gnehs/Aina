@@ -1271,7 +1271,7 @@ try {
     await herTray.locator('.uploads-summary').getByText('1 個檔案上傳完成').waitFor({ timeout: 30000 })
     const f = (await listed()).find((x) => x.name === 'Bob 的錄影.bin')
     assert(f?.size === body.length, 'the whole file is there once Bob is back')
-    const { changes } = await call<{ changes: { actor: { name: string } }[] }>(page, 'history.list_changes', {
+    const { changes } = await call<{ changes: { actor: { name: string } }[] }>(page, 'history.read_changes', {
       projectId: shared,
       row: { table: '_aina_files', key: [f.id] },
     })

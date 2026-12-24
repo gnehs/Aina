@@ -29,7 +29,7 @@ export type Project = Pick<
 > &
   Partial<Pick<Output<'projects.list'>['projects'][number], 'createdByAgent' | 'ownerName' | 'memberAgents'>>
 export type RestorePoint = Output<'timemachine.list_restore_points'>['points'][number]
-export type Change = Output<'history.list_changes'>['changes'][number]
+export type Change = Output<'history.read_changes'>['changes'][number]
 export type Login = Output<'account.list_logins'>['logins'][number]
 export type SearchHit = Output<'search.query'>['hits'][number]
 export type SecurityEvent = Output<'account.security_log'>['events'][number]

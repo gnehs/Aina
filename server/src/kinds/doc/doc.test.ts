@@ -70,7 +70,7 @@ async function setup(markdown = source) {
     w.invoke(who, 'doc.put_blocks', { projectId, nodeId, basis: b, puts, deletes })
   const ids = async () => (await read()).blocks.map((b) => b.id)
   const changes = async () =>
-    (await w.ok<{ changes: Change[] }>(ann.session, 'history.list_changes', { projectId })).changes
+    (await w.ok<{ changes: Change[] }>(ann.session, 'history.read_changes', { projectId })).changes
   if (markdown) {
     const r = await insert(null, markdown, ann.session)
     if (!r.ok) throw new Error(JSON.stringify(r.error))
@@ -769,7 +769,7 @@ describe('a member with view', () => {
     ] as const) {
       expect(await w.invoke(vic.session, action, { projectId, nodeId, basis: b, ...input })).toMatchObject(denied)
     }
-    expect(await w.invoke(vic.session, 'history.list_changes', { projectId })).toMatchObject(denied)
+    expect(await w.invoke(vic.session, 'history.read_changes', { projectId })).toMatchObject(denied)
     expect((await read()).basis).toBe(b)
     w.close()
   })

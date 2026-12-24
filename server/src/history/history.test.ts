@@ -24,7 +24,7 @@ async function setup() {
   const read = () => w.ok<Tree>(ann.session, 'projects.get', { projectId })
   const titles = async () => (await read()).tree.map((n) => n.title)
   const changes = async () =>
-    (await w.ok<{ changes: Change[] }>(ann.session, 'history.list_changes', { projectId })).changes
+    (await w.ok<{ changes: Change[] }>(ann.session, 'history.read_changes', { projectId })).changes
   const create = async (title: string, extra: object = {}) =>
     (
       await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
@@ -379,17 +379,92 @@ test('an agent deleting a folder takes hidden nodes along unseen; people see how
     strip((await mcp.call('delete_node', { projectId, basis: (await read()).basis, nodeId, reason: '整理' })).text)
   expect(await del(folder)).toEqual(await del(plain))
   const log = JSON.parse((await mcp.call('list_changes', { projectId, limit: 2 })).text).value.changes as {
-    detail: unknown
+    detail?: unknown
   }[]
   await mcp.close()
-  expect(log.map((c) => c.detail)).toEqual([null, null])
+  expect(log.map((c) => c.detail ?? null)).toEqual([null, null])
   expect(JSON.stringify(log)).not.toContain('SECRET')
 
   const people = (
-    await w.ok<{ changes: { id: string; detail: unknown }[] }>(ann.session, 'history.list_changes', { projectId })
+    await w.ok<{ changes: { id: string; detail: unknown }[] }>(ann.session, 'history.read_changes', { projectId })
   ).changes
   expect(people.map((c) => c.detail).slice(0, 2)).toEqual([null, { change: 'hidden_along', nodes: 2 }])
   await w.ok(ann.session, 'history.undo', { projectId, changeId: people[1]?.id })
   expect(await titles()).toEqual(expect.arrayContaining(['公開資料夾', '薪資SECRET', '明細SECRET', '看得到的子節點']))
+  w.close()
+})
+
+type Summary = {
+  changes: { id: string; reason?: string; changed?: Record<string, number>; rows?: unknown[] }[]
+  next?: string
+  note?: string
+}
+
+test('an agent gets a line for each change, and the rows only of the one it asks about, cut to fit', async () => {
+  const { w, ann, projectId, read, create } = await setup()
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+  const doc = await create('很長的文件', { kind: 'doc' })
+  const long = '長'.repeat(30_000)
+  await w.ok(agent, 'doc.insert_blocks', {
+    projectId,
+    nodeId: doc,
+    basis: (await read()).basis,
+    afterBlockId: null,
+    markdown: long,
+    reason: '寫很長',
+  })
+  const list = (input: object = {}) => w.ok<Summary>(agent, 'history.list_changes', { projectId, ...input })
+
+  const listed = await list()
+  const [written] = listed.changes
+  expect(written).toMatchObject({ by: 'Rakazo', reason: '寫很長', nodes: [{ id: doc, title: '很長的文件' }] })
+  expect(written?.rows).toBeUndefined()
+  expect(JSON.stringify(listed).length).toBeLessThan(2_000)
+
+  const one = await list({ changeId: written?.id })
+  expect(JSON.stringify(one).length).toBeLessThan(5_000)
+  expect(one.note).toContain('row')
+  const [row] = (one.changes[0]?.rows ?? []) as { table: string; key: unknown[] }[]
+  const whole = await list({ changeId: written?.id, row: { table: row?.table, key: row?.key } })
+  expect(JSON.stringify(whole)).toContain(long)
+
+  // What is listed is what `undo` takes.
+  await w.ok(agent, 'history.undo', { projectId, changeId: written?.id, reason: '改回來' })
+  w.close()
+})
+
+test('an answer of the history stops at its limit and says how to get the rest, with nothing left out', async () => {
+  const { w, ann, projectId, read, create } = await setup()
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+  const doc = await create('文件', { kind: 'doc' })
+  const paragraphs = Array.from({ length: 150 }, (_, i) => `第 ${i} 段 ${'字'.repeat(400)}`).join('\n\n')
+  await w.ok(agent, 'doc.insert_blocks', {
+    projectId,
+    nodeId: doc,
+    basis: (await read()).basis,
+    afterBlockId: null,
+    markdown: paragraphs,
+    reason: '很多段',
+  })
+  for (let i = 0; i < 3; i++) await create(`第 ${i} 個`)
+  const list = (input: object) => w.ok<Summary>(agent, 'history.list_changes', { projectId, ...input })
+
+  const first = await list({ limit: 2 })
+  const rest = await list({ limit: 500, cursor: first.next })
+  expect([...first.changes, ...rest.changes].map((c) => c.id)).toEqual(
+    (await list({ limit: 500 })).changes.map((c) => c.id),
+  )
+
+  const written = rest.changes.find((c) => c.reason === '很多段')
+  let cursor: string | undefined
+  let rows = 0
+  do {
+    const page = await list({ changeId: written?.id, cursor })
+    expect(JSON.stringify(page).length).toBeLessThan(45_000)
+    rows += page.changes.flatMap((c) => c.rows ?? []).length
+    cursor = page.next
+  } while (cursor)
+  expect(rows).toBeGreaterThanOrEqual(150)
+  expect(rows).toBe(Object.values(written?.changed ?? {}).reduce((a, b) => a + b, 0))
   w.close()
 })

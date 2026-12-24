@@ -46,7 +46,7 @@ test('every way an agent changes the tree puts a tree read before it out of date
   ).toBe(false)
 
   await create()
-  const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', { projectId })
+  const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', { projectId })
   const undo = () => w.ok(ann.session, 'history.undo', { projectId, changeId: changes[0]?.id })
   expect(await outdates(undo)).toBe(true)
 

@@ -653,7 +653,7 @@ describe('what an app may do', () => {
     expect((await a.api('database.query', rowsOf(notes))).status).toBe(200)
     const { changes } = await s.world.ok<{ changes: { actor: unknown; via: unknown }[] }>(
       ann.session,
-      'history.list_changes',
+      'history.read_changes',
       { projectId: project, limit: 1 },
     )
     expect(changes[0]).toMatchObject({ actor: { kind: 'human', name: '小博' }, via: { kind: 'app', appId: page } })
@@ -908,7 +908,7 @@ describe('versions', () => {
 
   test('undo cannot be used to change what is live', async () => {
     const w = s.world
-    const { changes } = await w.ok<{ changes: { id: string; action: string }[] }>(ann.session, 'history.list_changes', {
+    const { changes } = await w.ok<{ changes: { id: string; action: string }[] }>(ann.session, 'history.read_changes', {
       projectId: project,
       limit: 50,
     })

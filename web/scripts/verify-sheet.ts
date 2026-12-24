@@ -391,7 +391,7 @@ try {
     const ms = Date.now() - t0
     const b5 = await cell(ann.page, 'B5')
     assert(b5.f === '=SUM(B2:B4)' && b5.v === 42000, `B5 after the insert: ${JSON.stringify(b5)}`)
-    const changes = JSON.parse((await call(ann.page, 'history.list_changes', { projectId, limit: 1 })).body).value
+    const changes = JSON.parse((await call(ann.page, 'history.read_changes', { projectId, limit: 1 })).body).value
       .changes
     measures.push(`插入一列（小表）：${ms} ms，寫了 ${changes[0]?.rows.length} 列`)
   })
@@ -567,7 +567,7 @@ try {
     await settled(other.page)
     const writes = '**/api/actions/sheet.*'
     const wrote = async () =>
-      JSON.parse((await call(ann.page, 'history.list_changes', { projectId, limit: 200 })).body).value.changes.filter(
+      JSON.parse((await call(ann.page, 'history.read_changes', { projectId, limit: 200 })).body).value.changes.filter(
         (c: { action: string }) => c.action === 'sheet.apply',
       ).length
     const before = await wrote()

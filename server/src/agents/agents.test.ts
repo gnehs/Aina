@@ -90,7 +90,7 @@ test('the token secret is shown once and stored nowhere: not in aina.db, logs, o
     reason: '整理行程',
   })
   expect(JSON.stringify(await w.ok(ann.session, 'agents.list', {}))).not.toContain(issued.token)
-  expect(JSON.stringify(await w.ok(ann.session, 'history.list_changes', { projectId: travel }))).not.toContain(
+  expect(JSON.stringify(await w.ok(ann.session, 'history.read_changes', { projectId: travel }))).not.toContain(
     issued.token,
   )
   w.close()
@@ -184,7 +184,7 @@ test('an agent’s change shows which agent of whose, with its reason marked as 
   })
   const log = await w.ok<{ changes: { actor: unknown; reason: string; reasonIsClaim: boolean; via: unknown }[] }>(
     ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId: travel },
   )
   expect(log.changes[0]).toMatchObject({

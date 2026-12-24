@@ -23,7 +23,7 @@ import {
 } from '../testing/apps'
 import { filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
-import type { TestAgent, TestUser } from '../testing/world'
+import { everyChange, type TestAgent, type TestUser } from '../testing/world'
 import { createGuestBudget } from './guest-budget'
 
 setDefaultTimeout(30_000)
@@ -331,7 +331,7 @@ describe('someone who has the link', () => {
     await open('private')
     const { id: pointId } = await run<{ id: string }>('timemachine.create_restore_point')
     await act('tree.delete_node', { nodeId: pay })
-    const { changes } = await s.world.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', {
+    const { changes } = await s.world.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', {
       projectId: project,
       limit: 1,
     })
@@ -449,7 +449,7 @@ describe('what was closed stays closed', () => {
     expect((await anyone().open(link)).status).toBe(404)
     const said = await w.ok<{ changes: { action: string; detail: unknown; actor: { name: string } }[] }>(
       ann.session,
-      'history.list_changes',
+      'history.read_changes',
       { projectId: project, limit: 5 },
     )
     expect(said.changes.find((c) => (c.detail as { how?: string } | null)?.how === 'deleted')).toMatchObject({
@@ -464,7 +464,7 @@ describe('what was closed stays closed', () => {
     await byAgent('tree.delete_node', { basis: await clock(), nodeId: page })
     const { changes } = await w.ok<{ changes: { id: string; kind: string; action: string }[] }>(
       ann.session,
-      'history.list_changes',
+      'history.read_changes',
       { projectId: project, limit: 20 },
     )
     const deletion = changes.find((c) => c.kind === 'content' && c.action === 'tree.delete_node')
@@ -609,12 +609,12 @@ test('the history says who opened it to whom, to people only, and never the link
   const secret = (await linkTo()).split('/').at(-2) ?? ''
   type Seen = { changes: { action: string; detail: { change: string } | null; actor: { name: string } }[] }
   const list = { projectId: project, limit: 100 }
-  const mine = await s.world.ok<Seen>(ann.session, 'history.list_changes', list)
+  const mine = await s.world.ok<Seen>(ann.session, 'history.read_changes', list)
   const opened = mine.changes.filter((c) => c.detail?.change === 'app_access')
   expect(opened[0]).toMatchObject({ actor: { name: '擁有者安安' }, detail: { to: 'link', title: '行程地圖' } })
   expect(opened.some((c) => c.action === 'apps.renew_link')).toBe(true)
   expect(JSON.stringify(mine)).not.toContain(secret)
-  const theirs = await s.world.ok<Seen>(s.world.agentSession(agent), 'history.list_changes', list)
+  const theirs = await everyChange(s.world, s.world.agentSession(agent), project)
   expect(JSON.stringify(theirs)).not.toContain('app_access')
   // The people who may look at the project are told how open it is, and only the owner has the link.
   for (const session of [bo.session, di.session, s.world.agentSession(agent)]) {

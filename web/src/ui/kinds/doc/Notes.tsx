@@ -54,7 +54,7 @@ export function useMarks({ projectId, nodeId, session }: Doc, basis: number, wan
         const some = ask.splice(0, asked ? ASIDE : 1)
         const answers = await Promise.all(
           some.map(({ blockId }) =>
-            api.call('history.list_changes', { projectId, kind: 'content', row: rowOf(nodeId, blockId), limit: 1 }),
+            api.call('history.read_changes', { projectId, kind: 'content', row: rowOf(nodeId, blockId), limit: 1 }),
           ),
         )
         if (!live) return

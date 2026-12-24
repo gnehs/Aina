@@ -367,7 +367,7 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 - **算出來的值**（公式結果、縮圖之類）：`defineTable({ derived: true, … })`。沒有版本、不記紀錄、不撤銷，寫入仍受可見範圍檢查。內容撤銷後由種類自己重算。
 - **讀上傳的檔案**：平台動作和 `prepare` 用 `ctx.services.files.read(handle, { fileId, version? }, { maxBytes })`，拿到路徑和 `stream()`。版本的內容不會變，所以可以慢慢讀。檔案怎麼上傳和下載見 `kinds-contract.md` 的「檔案庫」。
 - **新節點的初始內容**：`registerNodeInit(kind, (tx, nodeId) => …)`，在 `registry.ts` 註冊，`tree.create_node` 在同一個交易裡呼叫。
-- **紀錄要寫給人看的說明**：`tx.detail({ change: '<種類>', … })`，`history.list_changes` 回傳在 `detail`。種類先加進 `core/change.ts` 的 `ChangeDetail`，並在 `detailAudience` 寫誰讀得到：只談這個節點內容的（試算表的 `sheet`：改了哪些格、插入或刪除哪些列欄）給 `everyone`，看得到這筆修改的 Agent 就讀得到；會帶出別的節點或成員的給 `people`。只有「開發」以上才該知道的給 `developers`（Agent 也算）或 `developing_people`（不含 Agent，例如誰暫停了它、它連得到哪些網站）。
+- **紀錄要寫給人看的說明**：`tx.detail({ change: '<種類>', … })`，`history.list_changes` 回傳在 `detail`（太長時摘要裡沒有，帶 `changeId` 查才有，[決定 62](../../decisions/62-agent-feedback.md)）。種類先加進 `core/change.ts` 的 `ChangeDetail`，並在 `detailAudience` 寫誰讀得到：只談這個節點內容的（試算表的 `sheet`：改了哪些格、插入或刪除哪些列欄）給 `everyone`，看得到這筆修改的 Agent 就讀得到；會帶出別的節點或成員的給 `people`。只有「開發」以上才該知道的給 `developers`（Agent 也算）或 `developing_people`（不含 Agent，例如誰暫停了它、它連得到哪些網站）。
 - **編輯器問「變了沒」**：`view.changedAt(nodeId)` 回這個節點最後被改的版本（含倒回）。
 - **樹變了沒**：`view.treeChangedAt()` 回樹最後被改的版本，只給看得到全部節點的人；其他讀者拿到的是 `basis()`。網頁每 2 秒用 `projects.versions` 問一次。
 
@@ -392,6 +392,7 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 
 ## 撤銷和分組
 
+- 修改紀錄有三個讀法。Agent 的 `history.list_changes` 預設只給摘要，帶 `changeId` 或 `groupId` 才給改前改後，回應有大小上限和 `next`（`history/digest.ts`）。人的畫面要整列時用 `history.read_changes`，只要最近改了什麼用 `history.recent`，這兩個沒有 MCP 工具。
 - 分組：同一個身分、同一個 `task_id`（或都沒帶）的連續修改，每筆和上一筆相隔在 24 小時（沒帶 `task_id` 是 10 分鐘）內就是同一組。兩個 Agent 用同一個 `task_id` 不會併成一組，同一個字串隔超過 24 小時再用也是新的一組。組的編號是 `task:<第一筆修改編號>` 或 `auto:<第一筆修改編號>`，從 `history.list_changes` 拿。
 - 撤銷整組時，每一列從最新那筆修改往回逐筆比對：這一列必須剛好是那筆修改留下的內容才往回退一步。別人夾在組內兩筆修改之間的修改也算衝突，不會被默默還原。
 - Agent 刪除看得到的節點時，底下不給 Agent 看的節點跟著進垃圾桶。不擋下來，因為擋下來等於告訴 Agent 底下有東西。Agent 的回應和它讀到的紀錄，和刪除一個沒有隱藏子節點的節點完全一樣；人讀到的那筆修改帶 `detail: { change: 'hidden_along', nodes }`，網頁顯示「連帶 N 個不給 Agent 看的節點」。撤銷這筆，整個子樹一起回來。數字在寫入時算（`changes/committer.ts` 的 `hiddenAlong`），早就在垃圾桶裡的不算。

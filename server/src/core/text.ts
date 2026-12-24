@@ -127,7 +127,8 @@ export const text = {
     deleteNode: '刪除一個節點，它底下的節點一起看不到。可以用 restore_node 復原。',
     restoreNode: '復原一個被刪除的節點，連同它底下的節點。',
     listChanges:
-      '列出專案的修改紀錄，新的在前。kind 填 content 只列內容的修改，填 event 只列跑過的指令、上線這類事件。',
+      '列出專案的修改紀錄，新的在前，每筆只有摘要：id（可以直接給 undo）、時間、誰、做了什麼、原因、動到哪些節點、每張表改了幾列。要看改前改後，用 changeId 或 groupId 再查一次。kind 填 content 只列內容的修改，填 event 只列跑過的指令、上線這類事件。回應有 next 時，把它填進 cursor、其他欄位照舊，接著拿更早的。',
+    readChanges: '網頁用：修改紀錄，連同每一列的改前改後。',
     recentChanges: '網頁用：最近的修改，連同專案改名和換圖示，還有 APP 開放給誰、同意連到哪裡。',
     undo: '撤銷一筆修改或整組任務。那些地方之後被改過時不覆蓋，回傳衝突讓你逐一選擇。',
     createRestorePoint: '為整個專案建立一個還原點。',
@@ -1318,6 +1319,11 @@ export const text = {
       removeKey: '網頁用：移除一把金鑰。',
     },
   },
+  /** What `list_changes` adds to an answer that does not have all of it. */
+  history: {
+    more: '這裡沒有全部。要接著看，把 next 填進 cursor、其他欄位照舊再查一次',
+    shortened: '有的內容太長，只給開頭。要看某一列的完整內容，用 changeId 加上 row（那一列的 table 和 key）再查',
+  },
   apps: {
     /** The server side of apps (docs/decisions/28). */
     backend: {
@@ -1488,8 +1494,10 @@ ${lines}`,
       /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
       styles: {
         html: '這段 HTML 字串裡的 style="…" 放進畫面會被 APP 的安全政策擋掉，樣式不會生效。改用 class 並寫在 CSS 檔；值要即時算的，建立元素後設 el.style（例如 el.style.color = color）',
-        element: '自己加的 <style>（寫在 JSX、HTML 字串裡或用 createElement）放進畫面會被 APP 的安全政策擋掉。把樣式寫進 CSS 檔再 import',
-        attribute: "setAttribute('style', …) 會被 APP 的安全政策擋掉。改用 class，或設 el.style（例如 el.style.width = width）",
+        element:
+          '自己加的 <style>（寫在 JSX、HTML 字串裡或用 createElement）放進畫面會被 APP 的安全政策擋掉。把樣式寫進 CSS 檔再 import',
+        attribute:
+          "setAttribute('style', …) 會被 APP 的安全政策擋掉。改用 class，或設 el.style（例如 el.style.width = width）",
       },
       alsoAt: (count: number, places: readonly string[]) =>
         `。同樣的寫法還有 ${count} 處：${places.join('、')}${count > places.length ? ' 等' : ''}`,

@@ -202,7 +202,7 @@ test('inserting next to two siblings an undo left on the same position keeps the
   const b = await create('B')
   await w.ok(ann.session, 'tree.delete_node', { projectId, basis: await basis(), nodeId: b })
   await create('C')
-  const changes = await w.ok<{ changes: { id: string; action: string }[] }>(ann.session, 'history.list_changes', {
+  const changes = await w.ok<{ changes: { id: string; action: string }[] }>(ann.session, 'history.read_changes', {
     projectId,
   })
   const del = changes.changes.find((ch) => ch.action === 'tree.delete_node')

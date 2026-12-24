@@ -70,7 +70,7 @@ async function setup() {
   const readAt = (pointId: string, action: string, input: Record<string, unknown>, who: Session = ann.session) =>
     w.invoke(who, 'timemachine.read_at', { projectId, pointId, action, input })
   const newest = async () =>
-    (await w.ok<{ changes: Change[] }>(ann.session, 'history.list_changes', { projectId })).changes[0] as Change
+    (await w.ok<{ changes: Change[] }>(ann.session, 'history.read_changes', { projectId })).changes[0] as Change
   const undo = async () => w.invoke(ann.session, 'history.undo', { projectId, changeId: (await newest()).id })
   const invariant = () => {
     const h = w.aina.gate.open(ann.session, projectId, { mode: 'read', role: 'view' })
@@ -481,7 +481,7 @@ describe('what cannot be looked at or put back', () => {
     const h = await setup()
     const plan = await h.create('doc', '行程')
     const p = await h.point()
-    for (const action of ['projects.get', 'history.list_changes', 'doc.put_blocks', 'nope', 'toString']) {
+    for (const action of ['projects.get', 'history.read_changes', 'doc.put_blocks', 'nope', 'toString']) {
       expect(await h.readAt(p, action, { nodeId: plan })).toMatchObject({ ok: false, error: { code: 'invalid' } })
     }
     for (const input of [{}, { nodeId: plan, extra: 1 }, { nodeId: '../x' }]) {

@@ -60,6 +60,9 @@ type RowDb = {
 }
 
 export type ChangeFilter = {
+  readonly changeId?: string | undefined
+  /** Only those listed after this change, or from it on. */
+  readonly after?: { readonly id: string; readonly including: boolean } | undefined
   readonly groupId?: string | undefined
   readonly kind?: 'content' | 'event' | undefined
   /** With `kind`: events of these kinds as well. */
@@ -91,19 +94,25 @@ function historyView(h: Handle) {
         .filter((r) => r.node_id === null || !h.visibility.hideAgentHidden || reach.reachable(r.node_id))
     },
     /** Changes newest first, `limit` of them counted after hidden-only changes are skipped. */
-    *changes({ groupId, kind, also = [], row }: ChangeFilter): Generator<ChangeRowDb> {
+    *changes({ changeId, after, groupId, kind, also = [], row }: ChangeFilter): Generator<ChangeRowDb> {
       const page = 200
+      // The same three columns the order is by.
+      const sorted = groupId ? ['rev', 'at', 'id'] : ['at', 'rev', 'id']
       const where = [
+        ...(changeId ? ['id = ?'] : []),
         ...(groupId ? ['group_id = ?'] : []),
         ...(kind ? [`(kind = ? OR json_extract(detail, '$.change') IN (${also.map(() => '?').join(', ')}))`] : []),
         ...(row ? ['id IN (SELECT change_id FROM change_rows WHERE tbl = ? AND row_key = ?)'] : []),
+        ...(after ? [`(${sorted}) ${after.including ? '<=' : '<'} (SELECT ${sorted} FROM changes WHERE id = ?)`] : []),
       ].join(' AND ')
       const params = [
+        ...(changeId ? [changeId] : []),
         ...(groupId ? [groupId] : []),
         ...(kind ? [kind, ...also] : []),
         ...(row ? [row.table, JSON.stringify(row.key)] : []),
+        ...(after ? [after.id] : []),
       ]
-      const order = groupId ? 'rev DESC, at DESC, id DESC' : 'at DESC, rev DESC, id DESC'
+      const order = sorted.map((column) => `${column} DESC`).join(', ')
       for (let offset = 0; ; offset += page) {
         const batch = log.all<ChangeRowDb>(
           `SELECT * FROM changes ${where ? `WHERE ${where}` : ''} ORDER BY ${order} LIMIT ? OFFSET ?`,

@@ -10,7 +10,7 @@ import type { Output } from '../../../api/contract'
 import type { NodeId, ProjectId } from '../../../domain'
 import { useSinceSeen } from '../../../state/lastView'
 
-type Change = Output<'history.list_changes'>['changes'][number]
+type Change = Output<'history.read_changes'>['changes'][number]
 export type Agent = Extract<Change['actor'], { kind: 'agent' }>
 /** The part of a change that says which rows it was about. */
 type Touch = {
@@ -61,7 +61,7 @@ export function useFresh(
     void arrivals
     let stale = false
     const timer = setTimeout(() => {
-      api.call('history.list_changes', { projectId, kind: 'content', limit: 100 }).then(
+      api.call('history.read_changes', { projectId, kind: 'content', limit: 100 }).then(
         ({ changes }) => {
           if (stale) return
           if (changes[0]) saw(changes[0].at)

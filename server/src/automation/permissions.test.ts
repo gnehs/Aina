@@ -197,7 +197,7 @@ test('history says who did what with an automation', async () => {
   await x.act(x.ann.session, 'delete', { triggerId: t.id })
   const { changes } = await x.w.ok<{ changes: { action: string; detail: unknown; by: unknown }[] }>(
     x.ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId: x.projectId },
   )
   expect(changes.slice(0, 2)).toMatchObject([

@@ -316,7 +316,7 @@ test('sharing changes are logged in the project, by whom and what', async () => 
   await w.ok(ann.session, 'members.remove', { projectId: project, userId: ming.id })
   const log = await w.ok<{ changes: { kind: string; action: string; actor: { name: string }; detail: unknown }[] }>(
     ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId: project },
   )
   const events = log.changes.filter((c) => c.kind === 'event' && c.action.startsWith('members.'))
@@ -345,7 +345,7 @@ test('an agent reading the log over MCP learns nothing about members or other ag
     expect(seen.text).not.toContain(secret)
   expect(seen.text).toContain('東京賞櫻')
 
-  const people = await w.http(ming.session, 'history.list_changes', { projectId: project })
+  const people = await w.http(ming.session, 'history.read_changes', { projectId: project })
   expect(people.status).toBe(200)
   for (const shown of ['member_set', 'agent_access', '東京賞櫻']) expect(people.body).toContain(shown)
   w.close()

@@ -145,7 +145,7 @@ describe.skipIf(process.platform !== 'darwin')('terminal, end to end', () => {
     await until(() => screen.seen.closed === 4401, 3_000)
     await until(async () => {
       const { changes } = await ann<{ changes: { detail: { change?: string; open?: boolean } | null }[] }>(
-        'history.list_changes',
+        'history.read_changes',
       )
       return changes.some((c) => c.detail?.change === 'terminal_shell' && c.detail.open === false)
     }, 4_000)
@@ -162,7 +162,7 @@ describe.skipIf(process.platform !== 'darwin')('terminal, end to end', () => {
       await start()
     }
     // The first was ended in order, so its end is in the history; the folder is as it was.
-    const { changes } = await ann<{ changes: { detail: { why?: string } | null }[] }>('history.list_changes')
+    const { changes } = await ann<{ changes: { detail: { why?: string } | null }[] }>('history.read_changes')
     expect(changes.filter((c) => c.detail?.why === 'stopped').length).toBeGreaterThan(0)
     expect(readdirSync(join(dir, 'workspaces', ids.project))).toContain('back.csv')
   })
