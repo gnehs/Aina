@@ -18,6 +18,7 @@ import type { Live } from './config'
 import { createFilms } from './film'
 import { createGraphics } from './graphics'
 import { type BrowserEvent, BrowserFailure, type EventName, type Events, type Requests } from './protocol'
+import { createShooter } from './shooter'
 
 export type HostConfig = {
   readonly socket: string
@@ -38,6 +39,8 @@ export type HostConfig = {
 const takeBytes = 1024 * 1024
 /** A browser used this recently is not closed to make room for another. */
 const inUseMs = 60_000
+/** A browser used this lately counts as in use when a picture is wanted. */
+const quietMs = 30_000
 
 export async function startHost(config: HostConfig, log: (message: string) => void = console.error) {
   let live = config.read(nothingTold)
@@ -94,6 +97,21 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     return chrome
   }
 
+  const shooter = createShooter({
+    users: config.users,
+    exe: config.chromium ?? '',
+    // Without the card: the picture is taken once, and needs no more than a page does.
+    graphics: () => createGraphics('off', log).flags(),
+    timeZone: () => live.timeZone,
+    maxMemoryMb: () => live.maxMemoryMb,
+    asks: (ask, app, request, body) => emit('shot_request', { ask, app, request }, body),
+  })
+  /** Whether a picture may be taken now: nobody watches or works a browser, and there is room for one more. */
+  const idle = () => {
+    const running = [...chromes.values()].filter((c) => c.running)
+    return running.length < live.maxBrowsers && !running.some((c) => c.watched || Date.now() - c.lastUsed < quietMs)
+  }
+
   /** The profile's browser, with room made for it if it has to start. */
   let making: Promise<unknown> = Promise.resolve()
   async function ready(profile: string): Promise<Chrome> {
@@ -101,6 +119,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     if (!reach.knowsAina()) throw new BrowserFailure('no_address')
     const chrome = chromeOf(profile)
     chrome.touch()
+    await shooter.cancel()
     await chrome.stopped()
     if (chrome.running) return chrome
     const turn = making.then(async () => {
@@ -191,6 +210,15 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     devtools: async (i) => await chromeOf(i.profile).devtools(i.tab, i.want),
     app_answer: async (i, body) => {
       chromes.get(i.profile)?.answerApp(i.ask, i.head, body)
+      return {}
+    },
+    snapshot: async (i) => {
+      if (!config.chromium) throw new BrowserFailure('no_chromium')
+      if (!idle()) throw new BrowserFailure('busy')
+      return { value: {}, body: await shooter.shoot(i) }
+    },
+    shot_answer: async (i, body) => {
+      shooter.answer(i.ask, i.head, body)
       return {}
     },
     move_tab: async (i) => {
@@ -299,6 +327,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     handlers,
     async onGone() {
       films?.stop()
+      await shooter.cancel()
       await closeAll()
       chromes.clear()
     },
@@ -331,11 +360,13 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       clearInterval(minutely)
       server.close()
       films?.stop()
+      await shooter.cancel()
       await closeAll()
     },
     /** For the last moment of the process, when nothing can be waited for. */
     kill() {
       films?.stop()
+      shooter.kill()
       for (const c of chromes.values()) c.kill()
     },
   }

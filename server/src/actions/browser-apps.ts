@@ -60,7 +60,7 @@ export type AppTabDeps = {
 }
 
 /** null when it is longer than that. */
-async function bytesOf(response: Response, max: number): Promise<Buffer | null> {
+export async function bytesOf(response: Response, max: number): Promise<Buffer | null> {
   const pieces: Uint8Array[] = []
   let size = 0
   for await (const piece of response.body ?? []) {

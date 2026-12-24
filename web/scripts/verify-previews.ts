@@ -1,6 +1,6 @@
 /**
- * The cards of a project's own page for its browser and its terminal (docs/decisions/52), with a real
- * server, a real Chromium as the project's browser and, on macOS, real commands. 小安 and 阿寶 each see
+ * The cards of a project's own page for its browser, its terminal and an app (docs/decisions/52), with a real
+ * server, a real Chromium as the project's browser, a real `git push` and, on macOS, real commands. 小安 and 阿寶 each see
  * what is theirs to see; a phone in the dark theme; the browser switched off.
  *
  * Screenshots go to web/out/previews/, the chosen ones to docs/decisions/assets/previews-*.png.
@@ -8,7 +8,7 @@
  *   VERIFY_PORT=9600 bun scripts/verify-previews.ts
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -38,6 +38,7 @@ const { step, open, shot, finish } = createScript({
   expected: /WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/,
   pictures: {
     home: 'previews-home',
+    app: 'previews-app',
     'home-dark': 'previews-home-dark',
     tabs: 'previews-tabs',
     mobile: 'previews-mobile',
@@ -78,6 +79,34 @@ const chromiums = () =>
     .filter((l) => l.includes(`--user-data-dir=${work}`) || l.includes(`--user-data-dir=/private${work}`)).length
 
 const card = (page: Page, name: string) => page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) })
+/** What Rakazo writes: a list, so that the picture shows who it was taken as. */
+const guests = `import { me } from '@aina/sdk'
+import '@aina/sdk/style.css'
+
+const rows = ['王小明 兩位', '林阿姨 一位', '陳家 四位']
+const root = document.getElementById('root')!
+root.innerHTML = '<main><h1>喬遷茶會</h1><p class="muted" id="who"></p><table><tbody>' +
+  rows.map((r) => '<tr><td>' + r + '</td></tr>').join('') + '</tbody></table></main>'
+void me().then((m) => (document.getElementById('who')!.textContent = m.name + ' 看到的名單'))
+`
+
+/** The agent's own git on the agent's own computer. */
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', args, {
+    cwd,
+    stdio: 'pipe',
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: work,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_AUTHOR_NAME: 'Rakazo',
+      GIT_AUTHOR_EMAIL: 'agent@example.test',
+      GIT_COMMITTER_NAME: 'Rakazo',
+      GIT_COMMITTER_EMAIL: 'agent@example.test',
+    },
+  })
+
 /** What a card holds once it has asked: the answer is waited for, since an icon is also what it shows before. */
 async function home(page: Page, url: string) {
   const asked = page.waitForResponse((r) => r.url().endsWith('/api/actions/browser.preview'))
@@ -96,7 +125,41 @@ try {
   let homeUrl = ''
   let browserNode = ''
   const clients: Client[] = []
-  const shotCard = () => card(page, '瀏覽器').locator('img.thumb-shot')
+  const shotCard = (p: Page = page) => card(p, '瀏覽器').locator('img.thumb-shot')
+  const appShot = (p: Page) => card(p, '茶會名單').locator('img.thumb-shot')
+  const drawn = (p: Page) =>
+    p.waitForFunction(() =>
+      [...document.querySelectorAll<HTMLImageElement>('img.thumb-shot')].every((i) => i.naturalWidth),
+    )
+  /**
+   * One is not taken while someone is using a browser, nor for half a minute after: the card is asked for
+   * again until it has one, as by someone who comes back to the page.
+   */
+  const appTaken = async (p: Page) => {
+    for (let turn = 0; turn < 8; turn++) {
+      const there = await appShot(p)
+        .waitFor({ timeout: 15_000 })
+        .then(
+          () => true,
+          () => false,
+        )
+      if (there) return
+      await home(p, homeUrl)
+    }
+    await appShot(p).waitFor()
+  }
+  let agent: { id: string; token: string } | null = null
+  const rakazo = async () => {
+    if (agent) return agent
+    const id = (await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })).id
+    const issued = await call<{ token: string }>(page, 'agents.issue_token', {
+      agentId: id,
+      name: null,
+      expiresAt: null,
+    })
+    agent = { id, token: issued.token }
+    return agent
+  }
   const lines = (p: Page) => card(p, '終端機').locator('.thumb-terminal')
 
   await step(page, '還沒有內容時，兩張卡片都是圖示', async () => {
@@ -125,11 +188,7 @@ try {
 
   if (TERMINAL) {
     await step(page, '終端機的卡片是最後幾行輸出', async () => {
-      const agentId = (await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })).id
-      const { token } = await call<{ token: string }>(page, 'agents.issue_token', {
-        ...{ agentId, name: null },
-        expiresAt: null,
-      })
+      const { token } = await rakazo()
       const mcp = await connect(`${BASE}/mcp`, token)
       clients.push(mcp)
       must(
@@ -145,6 +204,40 @@ try {
       assert(said.startsWith('$ printf') && !said.includes('\u001b'), JSON.stringify(said))
     })
   }
+
+  await step(page, 'APP 的卡片是上線版的畫面', async () => {
+    const { token } = await rakazo()
+    const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    const made = await call<{ id: string }>(page, 'tree.create_node', {
+      ...{ projectId, basis, parentId: null },
+      ...{ kind: 'app', title: '茶會名單' },
+    })
+    const mcp = await connect(`${BASE}/mcp`, token)
+    clients.push(mcp)
+    const get = async () =>
+      must(
+        await tool<{ repo: string; folder: string; versions: { buildId: string }[] }>(mcp, 'get_app', {
+          projectId,
+          nodeId: made.id,
+        }),
+      )
+    const app = await get()
+    const clone = join(work, 'clone')
+    git(work, 'clone', '-q', app.repo.replace('://', `://agent:${token}@`), clone)
+    writeFileSync(join(clone, app.folder, 'src/main.tsx'), guests)
+    git(clone, 'commit', '-qam', '名單')
+    git(clone, 'push', '-q', 'origin', 'main')
+    await home(page, homeUrl)
+    assert((await appShot(page).count()) === 0, 'an app that is not live was run')
+    const buildId = (await get()).versions[0]?.buildId
+    const now = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    await call(page, 'apps.publish', { projectId, nodeId: made.id, buildId, basis: now.basis })
+    await home(page, homeUrl)
+    await appShot(page).waitFor({ timeout: 20_000 })
+    await drawn(page)
+    await checkNoOverflow(page, '.home')
+    await shot(page, 'app')
+  })
 
   await step(page, '看過自己的瀏覽器之後，卡片是最後那個畫面', async () => {
     await page.goto(`${homeUrl}/n/${browserNode}`)
@@ -171,7 +264,13 @@ try {
     await removeSamples(bob.page)
     await call(page, 'members.add', { projectId, username: 'bob', role: 'develop' })
     await home(bob.page, homeUrl)
-    assert((await bob.page.locator('img.thumb-shot, .thumb-tabs').count()) === 0, 'sees another person’s browser')
+    const theirs = card(bob.page, '瀏覽器').locator('img.thumb-shot, .thumb-tabs')
+    assert((await theirs.count()) === 0, 'sees another person’s browser')
+    await appTaken(bob.page)
+    await home(page, homeUrl)
+    await appTaken(page)
+    const [mine, his] = [await appShot(page).getAttribute('src'), await appShot(bob.page).getAttribute('src')]
+    assert(mine !== his, 'was given the same picture of the app')
     if (TERMINAL) await lines(bob.page).waitFor()
   })
 
@@ -197,7 +296,9 @@ try {
     ] as const) {
       const other = await open(people, { ...screen, state })
       await home(other.page, homeUrl)
-      await other.page.locator('img.thumb-shot').waitFor()
+      await shotCard(other.page).waitFor()
+      await appTaken(other.page)
+      await drawn(other.page)
       if (TERMINAL) await lines(other.page).waitFor()
       await checkNoOverflow(other.page, '.home')
       await shot(other.page, name)
@@ -228,6 +329,7 @@ try {
     await server.ready
     await home(page, homeUrl)
     await card(page, '瀏覽器').locator('.thumb-plain').waitFor()
+    await card(page, '茶會名單').locator('.thumb-plain').getByText('上線中').waitFor()
   })
 
   await Promise.all(clients.map((c) => c.close().catch(() => undefined)))

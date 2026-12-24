@@ -396,6 +396,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const browser = createBrowser({
     aina,
+    clockOf: (projectId) => stores.get(projectId).clock().clock,
     gate,
     faces,
     files,

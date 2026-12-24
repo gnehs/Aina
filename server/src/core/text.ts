@@ -1267,6 +1267,7 @@ export const text = {
   },
   apps: {
     actions: {
+      preview: '網頁用：專案首頁卡片上 APP 上線版的畫面，以本人的身分拍。',
       get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點',
       requestPublish: '請人把一個建置成功的版本上線。只有人能按上線，回傳要交給使用者的連結',
       ignoreRequest: '忽略請人上線的請求。版本還在，之後仍然可以上線',

@@ -177,7 +177,7 @@ const alive = (pid: number) => {
  * these folders, so a mark left behind means a browser that was cut off: end it if it still runs, then
  * clear the mark, which would otherwise refuse the profile from a container with a new name.
  */
-function clearStaleLock(dir: string) {
+export function clearStaleLock(dir: string) {
   const lock = join(dir, 'SingletonLock')
   try {
     const pid = Number(readlinkSync(lock).match(/-(\d+)$/)?.[1])
