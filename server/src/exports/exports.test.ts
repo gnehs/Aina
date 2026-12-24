@@ -3,6 +3,8 @@ import { createWriteStream } from 'node:fs'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
+import { openDb } from '../store/sqlite'
+import { createNode } from '../testing/apps'
 import { filesClient } from '../testing/files'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld } from '../testing/world'
@@ -564,6 +566,19 @@ describe('who may', () => {
       format: 'md',
     })
     expect(first.file).toMatchObject({ name: '筆記 (2).md', folder: '匯出', version: 1 })
+    s.w.close()
+  })
+
+  test('an app that had the folder before its name was kept does not get what is exported', async () => {
+    const s = await setup()
+    const id = await s.node('doc', 'Notes')
+    const app = await createNode(s.w, s.ann.session, s.projectId, 'app', 'Exports')
+    const db = openDb(join(s.w.dir, 'projects', s.projectId, 'data.db'))
+    db.run("INSERT INTO _aina_app_folders (folder_id, node_id, folder, _rev) VALUES ('old', ?, 'Exports', 1)", [app])
+    db.close()
+    await s.w.ok(s.ann.session, 'account.update_profile', { displayName: 'Ann', timezone: 'UTC', language: 'en' })
+    const saved = await s.write<{ file: { folder: string } }>('export.save', { nodeId: id, format: 'md' })
+    expect(saved.file.folder).toBe('Exports (2)')
     s.w.close()
   })
 })

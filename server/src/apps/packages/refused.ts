@@ -6,20 +6,20 @@ import { text } from '../../core/text'
  */
 const t = text.apps.packages.stopped
 
-const signs: readonly (readonly [RegExp, (id: string, host: string) => string])[] = [
-  [/\bnew Function\s*\((?!\s*["'`]return this)|(?:^|[^.\w$])eval\s*\(/, t.eval],
-  [/\bnew (?:Shared)?Worker\s*\(|\bserviceWorker\s*\.\s*register\b/, t.worker],
-  [/\bWebAssembly\s*\.\s*(?:instantiate|compile|Module)/, t.wasm],
-  [/createElement\(\s*["'`]style["'`]\s*\)/, t.style],
-  [/\b(?:fetch|WebSocket|EventSource|importScripts|sendBeacon)\s*\(\s*["'`](?:https?|wss?):\/\/([\w.-]+)/, t.remote],
-  [/\burl\(\s*["']?https?:\/\/([\w.-]+)/, t.remote],
+const signs: readonly (readonly [RegExp, keyof typeof t])[] = [
+  [/\bnew Function\s*\((?!\s*["'`]return this)|(?:^|[^.\w$])eval\s*\(/, 'eval'],
+  [/\bnew (?:Shared)?Worker\s*\(|\bserviceWorker\s*\.\s*register\b/, 'worker'],
+  [/\bWebAssembly\s*\.\s*(?:instantiate|compile|Module)/, 'wasm'],
+  [/createElement\(\s*["'`]style["'`]\s*\)/, 'style'],
+  [/\b(?:fetch|WebSocket|EventSource|importScripts|sendBeacon)\s*\(\s*["'`](?:https?|wss?):\/\/([\w.-]+)/, 'remote'],
+  [/\burl\(\s*["']?https?:\/\/([\w.-]+)/, 'remote'],
 ]
 
 export const stoppedIn = (id: string, source: string): string[] => [
   ...new Set(
-    signs.flatMap(([sign, say]) => {
+    signs.flatMap(([sign, why]) => {
       const found = source.match(sign)
-      return found ? [say(id, found[1] ?? '')] : []
+      return found ? [t[why](id, found[1] ?? '')] : []
     }),
   ),
 ]

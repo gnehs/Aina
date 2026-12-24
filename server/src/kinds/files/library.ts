@@ -138,6 +138,18 @@ export const appFolders = (view: ReadView) =>
 export const hasFolder = (view: ReadView, app: NodeId): boolean =>
   view.list(appFoldersTable, { node_id: app }).length > 0
 
+/**
+ * `folder`, or one beside it when an app has it already: an app may read, change and delete all in its own, and
+ * one made before that name was kept (`reservedFolders`) keeps it.
+ */
+export function folderOfNoApp(tx: WriteTx, folder: string): string {
+  const nameFor = createNamer([])
+  const theirs = tx.list(appFoldersTable).map((a) => a.folder)
+  let free = nameFor(folder)
+  while (theirs.some((app) => inFolder(free, app))) free = nameFor(folder)
+  return free
+}
+
 /** Tests lower it: ten thousand files take minutes to make. */
 export const appFileLimits = { files: 10_000 }
 

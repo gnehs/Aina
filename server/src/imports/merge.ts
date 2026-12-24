@@ -16,7 +16,7 @@ import {
 import type { writeRows } from '../kinds/database/rows'
 import type { MappedRow } from './mapping'
 import { losses } from './shape'
-import { problems } from './table'
+import { problemWith } from './table'
 
 type Writes = Parameters<typeof writeRows>[2]['rows']
 type Plan = {
@@ -46,7 +46,7 @@ function linked(row: MappedRow, columns: readonly Column[], lost: ReturnType<typ
     if (words === undefined) continue
     const { ids, missed } = matchNames(String(words), c)
     for (const { name, reason } of missed)
-      lost.add(problems[reason](c.name), text.joins.labelled(String(row.number), name.slice(0, 40)))
+      lost.add(problemWith(reason, c.name), text.joins.labelled(String(row.number), name.slice(0, 40)))
     if (ids.length) cells[c.id] = ids
     else delete cells[c.id]
   }

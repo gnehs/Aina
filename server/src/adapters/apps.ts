@@ -315,10 +315,10 @@ export function createAppSite(deps: {
   }
   /** For what servers in development said and browsers have not read yet. */
   const devRoom = createRoom(devLimits.room)
-  const refused: Readonly<Record<Unsaid, { readonly message: string; readonly status: number }>> = {
-    too_large: { message: t.page.devTooLarge, status: 413 },
-    busy: { message: t.page.devBusy, status: 503 },
-  }
+  const refused = {
+    too_large: ['devTooLarge', 413],
+    busy: ['devBusy', 503],
+  } as const satisfies Record<Unsaid, readonly [keyof typeof t.page, number]>
 
   /** A module, a style or a picture from the server in development, or its updates. */
   async function fromDev({ request, url, place, who }: Ask, app: Standing, key: string): Promise<Response> {
@@ -343,7 +343,7 @@ export function createAppSite(deps: {
     const said = await deps.dev.get(app.projectId, path, request.headers.get('accept') ?? '*/*', request.signal)
     // Asked again: the answer took its time, and access may have been taken back meanwhile.
     if (!said || !pages.program(key, place, web, null)) return missing
-    const unsaid = (why: Unsaid) => failure(why, refused[why].message, refused[why].status)
+    const unsaid = (why: Unsaid) => failure(why, t.page[refused[why][0]], refused[why][1])
     if (typeof said === 'string') return unsaid(said)
     const page = forPage(said, base, keyed)
     if (!page) return unsaid('too_large')

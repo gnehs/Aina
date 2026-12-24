@@ -22,7 +22,7 @@ export function speak(language: Language): void {
 }
 
 /** `on`, with each call of its own in the language of now. For a socket, which is heard long after its request. */
-export function speaking<A extends unknown[]>(on: (...args: A) => void): (...args: A) => void {
+export function speaking<A extends unknown[], R>(on: (...args: A) => R): (...args: A) => R {
   const language = currentLanguage()
   return (...args) => inLanguage(language, () => on(...args))
 }

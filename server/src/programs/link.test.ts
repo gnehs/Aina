@@ -4,6 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Language } from '../core/languages'
+import { currentLanguage, inLanguage } from '../core/speaking'
 import { createLink } from './link'
 import { serveProgram } from './serve'
 import { encodeFrame, ProgramFailure } from './wire'
@@ -50,12 +52,15 @@ async function program() {
   })
   stops.push(() => server.close())
   const heard: string[] = []
+  /** The words of an event are said in the language that is current when it is heard. */
+  const languages: Language[] = []
   const on = { event: (text: string): void => void heard.push(text) }
-  const link = createLink<Requests, Events>({ socket, ownSocket: '', entry: 'test', env: {} }, (e) =>
-    on.event(e.value.text),
-  )
+  const link = createLink<Requests, Events>({ socket, ownSocket: '', entry: 'test', env: {} }, (e) => {
+    languages.push(currentLanguage())
+    on.event(e.value.text)
+  })
   stops.push(() => link.stop())
-  return { socket, server, link, gone, logged, held, heard, on }
+  return { socket, server, link, gone, logged, held, heard, languages, on }
 }
 
 describe('a message over the limit', () => {
@@ -82,6 +87,14 @@ describe('a message over the limit', () => {
     expect(logged.length).toBe(1)
     expect(gone.times).toBe(0)
   })
+})
+
+test('what the program says unasked is in the server’s language, whoever opened the connection', async () => {
+  const { server, link, languages } = await program()
+  await inLanguage('ja', () => link.ask('echo', { text: '' }))
+  server.emit({ event: 'said', value: { text: 'x' } })
+  await inLanguage('en', () => link.ask('echo', { text: '' }))
+  expect(languages).toEqual(['zh-TW'])
 })
 
 describe('told to rest', () => {

@@ -4,7 +4,7 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { dirname } from 'node:path'
-import { currentLanguage } from '../core/speaking'
+import { currentLanguage, inLanguage, serverLanguage } from '../core/speaking'
 import {
   type Asked,
   type EventOf,
@@ -121,10 +121,13 @@ export function createLink<R extends RequestTable, E>(
     }
   }
 
+  /** Nobody asked for what the program says itself: not whoever's request happened to open this connection. */
+  const unasked = (tell: () => void) => inLanguage(serverLanguage(), tell)
+
   function begin(s: Socket): Line {
     const l: Line = { socket: s, waiting: new Map(), told: false }
     const read = frameReader<Said<E>>(isSaid, (m, body) => {
-      if ('event' in m) return onEvent(m, Buffer.from(body))
+      if ('event' in m) return unasked(() => onEvent(m, Buffer.from(body)))
       const w = l.waiting.get(m.id)
       l.waiting.delete(m.id)
       if (m.ok) w?.resolve({ value: m.value, body: Buffer.from(body) })
@@ -153,7 +156,7 @@ export function createLink<R extends RequestTable, E>(
     l.waiting.clear()
     // One started from here leaves when its connection ends, whichever side ended it.
     dismiss()
-    if (l.told) onClose()
+    if (l.told) unasked(onClose)
   }
 
   /** Whether the program was there to hear it. It may still be busy with the aina, or the connection, before. */

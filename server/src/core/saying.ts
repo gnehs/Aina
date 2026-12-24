@@ -37,7 +37,8 @@ export type Told<T> = T extends string | number | boolean | null | undefined
       ? readonly Told<I>[]
       : { readonly [K in keyof T]: Told<T[K]> }
 
-const isSaying = (v: object): v is Saying => 'say' in v && 'with' in v && Array.isArray(v.with)
+const isSaying = (v: object): v is Saying =>
+  'say' in v && typeof v.say === 'string' && 'with' in v && Array.isArray(v.with)
 
 function tell(line: Line | number): string | number {
   if (typeof line !== 'object') return line

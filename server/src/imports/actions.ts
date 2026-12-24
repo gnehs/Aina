@@ -137,13 +137,13 @@ function headingOf(blocks: readonly Rendered[]): string | null {
 }
 
 const unfitText = {
-  look: t.lost.look,
-  link: t.lost.docLink,
-  image: t.lost.docImage,
-  media: t.lost.media,
-  mergedCells: t.lost.mergedCells,
-  block: t.lost.block,
-} as const
+  look: 'look',
+  link: 'docLink',
+  image: 'docImage',
+  media: 'media',
+  mergedCells: 'mergedCells',
+  block: 'block',
+} as const satisfies Record<string, keyof typeof t.lost>
 
 async function readSheet(source: Opened['source'], owner: UserId) {
   const book = answered(await child.run('book', owner, source, given(source)))
@@ -160,9 +160,9 @@ async function readDoc(source: Opened['source'], owner: UserId, address: (index:
   const format = source.format === 'markdown' || source.format === 'text' ? source.format : 'html'
   const { blocks, unfit } = await adopted(owner, { body, format, images })
   if (blocks.length === 0) fail.notAllowed(t.unreadable.empty)
-  const lost = Object.entries(unfitText).flatMap(([k, words]): Lost[] => {
+  const lost = Object.entries(unfitText).flatMap(([k, word]): Lost[] => {
     const count = unfit[k as keyof typeof unfitText]
-    return count ? [{ what: words, count, where: [] }] : []
+    return count ? [{ what: t.lost[word], count, where: [] }] : []
   })
   // Word says a document is coloured once, and its HTML would say so again.
   return {
