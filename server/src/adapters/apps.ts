@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import type { CallSite } from '../actions/app-calls'
+import type { CallSite, TickSite } from '../actions/app-calls'
 import type { Backends } from '../actions/backends'
 import type { AppTabDeps } from '../actions/browser-apps'
 import { type ActionDef, mutates } from '../actions/define'
@@ -539,6 +539,21 @@ export function createAppSite(deps: {
         const request = new Request(url, { method: ask.method, headers, body: ask.body, signal: gone })
         const who = { login: () => null, address: null, upgrade: null, trial: { ...tab, session } }
         return await take((await sent(request, origin, who)).response)
+      } finally {
+        pages.forgetTab(tab.ticket)
+      }
+    },
+
+    /** `scheduled()` of the app's server for the same agent (actions/app-calls.ts). */
+    async tick({ session, place, gone: _, ...tab }: Parameters<TickSite>[0], at: Parameters<TickSite>[1]) {
+      const now = session()
+      const app = now && web.at(now, place)
+      const opened = app && pages.open(now, place, app, { ...tab, session })
+      if (!opened) return null
+      try {
+        const trial = { ...tab, session }
+        const caller = pages.serverCaller(opened.keys.token, place, trial)
+        return caller && (await deps.backends.scheduled({ caller, place, trial, at }))
       } finally {
         pages.forgetTab(tab.ticket)
       }

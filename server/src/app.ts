@@ -583,6 +583,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     resume: (grantee) => resumeSession(aina, grantee, now()),
     // Like `invoke`, there by the time anybody calls.
     site: (...asked) => appSite.call(...asked),
+    tick: (...asked) => appSite.tick(...asked),
   })
   const services = createServices({
     appCalls,

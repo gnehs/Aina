@@ -48,8 +48,11 @@ export default {
     }
     return Response.json({ word: '${word}' })
   },
+  async scheduled(controller, env) {
+    await env.database('TRIPS').insert({ 名稱: '排程寫的' })
+  },
 }
-`.replace('TRIPS', trips)
+`.replaceAll('TRIPS', trips)
 
 const agentSays = () => s.world.agentSession(agent)
 const at = () => ({ projectId: project, nodeId: page })
@@ -121,6 +124,16 @@ describe('call_app', () => {
     expect(await called()).toMatchObject({ version: 2, status: 200, body: '{"word":"上線"}' })
     expect(JSON.parse((await called({ method: 'POST' })).body).did).not.toBe('done')
     expect(backend.units().map((u) => [u.who, u.mode])).toContainEqual([`agent:${agent.id}`, 'preview'])
+  })
+
+  test('scheduled() runs once where nothing can be changed', async () => {
+    const done = await s.world.ok<{ ran: boolean; detail: string }>(agentSays(), 'apps.call', {
+      ...at(),
+      event: 'scheduled',
+    })
+    expect(done.ran).toBe(false)
+    expect(done.detail).toContain('只能讀資料')
+    expect((await logs()).some((r) => r.request === 'scheduled')).toBe(true)
   })
 
   test('only the server of the app is there to ask', async () => {
