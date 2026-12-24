@@ -1,5 +1,6 @@
 /** What Aina put in the page for the app to work with, and how a request is made with it (server/src/auth/apps.ts). */
 import { hmac } from './sign'
+import { text } from './text'
 
 type Keys = { page: string; token: string; expiresIn: number; fileKey: string }
 export type AppMeta = Keys & {
@@ -99,7 +100,7 @@ export function fileAddress(file: string, version = 0): string {
 function backendPath(path: string): string {
   const url = new URL(path, 'http://app.invalid')
   if (url.host !== 'app.invalid' || !(url.pathname === '/api' || url.pathname.startsWith('/api/'))) {
-    throw new TypeError(`api() 的路徑要是 /api/ 開頭，例如 '/api/albums'，不是 '${path}'`)
+    throw new TypeError(text.apiPath(path))
   }
   return `${url.pathname.slice(1)}${url.search}`
 }

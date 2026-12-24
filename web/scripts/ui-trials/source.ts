@@ -42,7 +42,7 @@ const signs: readonly { readonly sign: string; readonly instead: string; readonl
 export function readApp(files: readonly AppFile[]) {
   const code = files.filter((f) => /\.(tsx?|jsx?|css)$/.test(f.path))
   const all = code.map((f) => f.content).join('\n')
-  const names = uiEntries.map((e) => e.name)
+  const names = uiEntries().map((e) => e.name)
   const homemade = signs.flatMap(({ sign, instead, look }): Homemade[] => {
     // Something the component itself was used for as well is not drawn anew.
     if (['LoadMore', 'NumberStepper', 'Rating'].includes(instead) && all.includes(`<${instead}`)) return []
@@ -57,4 +57,4 @@ export function readApp(files: readonly AppFile[]) {
     lines: all.split('\n').length,
   }
 }
-export const offers = (part: string) => uiEntries.some((e) => e.name === part)
+export const offers = (part: string) => uiEntries().some((e) => e.name === part)

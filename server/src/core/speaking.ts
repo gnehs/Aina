@@ -76,6 +76,12 @@ function readAs(words: Readonly<Record<Language, object>>): ProxyHandler<object>
   }
 }
 
+/** Puts text in the order its reader's language has. */
+export function comparing(options: Intl.CollatorOptions): (a: string, b: string) => number {
+  const collators = each((l) => new Intl.Collator(l, options))
+  return (a, b) => collators[currentLanguage()].compare(a, b)
+}
+
 const leaves = (words: Tree): string[] =>
   Object.keys(words).flatMap((key) => {
     const word = words[key]

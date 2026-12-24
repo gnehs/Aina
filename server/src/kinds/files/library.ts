@@ -8,6 +8,7 @@ import { cleanName, createNamer, inFolder } from '../../core/filename'
 import { familyOf } from '../../core/filetype'
 import { type FileId, idPrefix, type NodeId, newId } from '../../core/ids'
 import { FileIdSchema } from '../../core/schema'
+import { comparing } from '../../core/speaking'
 import type { AnyTable, Reach } from '../../core/table'
 import { text } from '../../core/text'
 import {
@@ -92,7 +93,7 @@ export function describeFile(file: FileRow, v: VersionRow) {
 
 export type FileInfo = ReturnType<typeof describeFile>
 
-const collator = new Intl.Collator('zh-Hant', { numeric: true })
+const inOrder = comparing({ numeric: true })
 
 /** The library, or its trash, by folder and name. */
 export function listFiles(
@@ -109,7 +110,7 @@ export function listFiles(
       return words.every((w) => haystack.includes(w))
     })
     .map((f) => describeFile(f, versions.get(`${f.file_id} ${f.version}`) ?? currentVersion(view, f)))
-    .sort((a, b) => collator.compare(a.folder, b.folder) || collator.compare(a.name, b.name))
+    .sort((a, b) => inOrder(a.folder, b.folder) || inOrder(a.name, b.name))
 }
 
 /** Handed to actions/file-refs.ts for the cells that name files. */

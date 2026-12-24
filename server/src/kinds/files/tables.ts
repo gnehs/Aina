@@ -1,7 +1,9 @@
 import { libraryTables, placeIn } from '../../core/apps'
 import { folderProblem, inFolder, nameProblem, nameRules, tagProblem } from '../../core/filename'
 import type { NodeId } from '../../core/ids'
+import { languages } from '../../core/languages'
 import { z } from '../../core/schema'
+import { inLanguage } from '../../core/speaking'
 import { defineTable, type RowOf, type RowRule } from '../../core/table'
 import { text } from '../../core/text'
 
@@ -113,8 +115,10 @@ export const versionsTable = defineTable({
   rules: [neverChanges, notCurrent, belongsToFile],
 })
 
-/** Where Aina itself puts files. An app with a folder of that name would get what others save there. */
-export const reservedFolders: readonly string[] = [text.exports.folder, text.browser.downloadFolder]
+/** Where Aina itself puts files, in whichever language it was asked. An app with a folder of that name would get what others save there. */
+export const reservedFolders: readonly string[] = languages.flatMap((l) =>
+  inLanguage(l, () => [text.exports.folder, text.browser.downloadFolder]),
+)
 
 const appFolderColumns = { folder_id: z.string(), node_id: z.string(), folder: z.string() }
 type AppFolderRow = RowOf<typeof appFolderColumns>

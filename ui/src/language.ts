@@ -23,16 +23,16 @@ type Tree = object
 const isTree = (v: unknown): v is Tree => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** One tree of words that reads as the page's language at that moment, so `const t = text.date` may be kept. */
-export function spoken<T extends object>(words: Readonly<Record<Language, T>>): T {
+export function spoken<T extends object>(words: Readonly<Record<Language, T>>, language = pageLanguage): T {
   return new Proxy(words['zh-TW'], {
     get(_, key) {
       const of = (l: Language): unknown => Reflect.get(words[l], key)
-      const value = of(pageLanguage())
+      const value = of(language())
       if (!isTree(value)) return value
-      return spoken({ 'zh-TW': of('zh-TW'), en: of('en'), ja: of('ja'), 'zh-CN': of('zh-CN') } as Record<
-        Language,
-        Tree
-      >)
+      return spoken(
+        { 'zh-TW': of('zh-TW'), en: of('en'), ja: of('ja'), 'zh-CN': of('zh-CN') } as Record<Language, Tree>,
+        language,
+      )
     },
   })
 }
