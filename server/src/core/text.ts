@@ -71,7 +71,7 @@ export const text = {
       `找不到的帳號名稱試了太多次，請 ${minutes} 分鐘後再加成員。可以從和你共用過專案的人裡直接選`,
     ownerIsMember: '對方已經是這個專案的擁有者',
     ownerCannotLeave: '擁有者不能離開專案。請先把擁有權移交給其他成員',
-    projectSettingsOwnerOnly: '只有擁有者能改專案的名稱和圖示。AI 夥伴只能改它自己建立、還是草稿的專案',
+    projectSettingsOwnerOnly: '只有專案的擁有者，和擁有者自己的 AI 夥伴，能改專案的名稱和圖示',
     connectionLookupsThrottled: (seconds: number) => `代碼試了太多次，請 ${seconds} 秒後再試`,
     draftNext: (limit: number) =>
       `草稿只有主人和他的 AI 夥伴看得到，不用啟用就能照常做（get_project、create_node），只是 APP 還不能開放給有連結的人。把 url 原樣交給主人，打開按「啟用」（他改內容或加成員也會啟用）。你不能啟用、加成員或讓 APP 上線；草稿最多 ${limit} 個。`,
@@ -170,9 +170,10 @@ export const text = {
     adminSetAdmin: '管理員：設成或取消管理員。',
     adminSettings: '管理員：讀取全站設定。',
     adminUpdateSettings: '管理員：修改全站設定，例如關掉密碼登入。',
-    renameProject: '改專案名稱。人只有擁有者能改；AI 夥伴只能改自己建立、還是草稿的專案。',
+    renameProject:
+      '改專案名稱，草稿和已啟用的都可以。只有擁有者本人和擁有者的 AI 夥伴能改，AI 夥伴要對這個專案可以寫入。',
     setProjectIcon:
-      '換專案的圖示。icon 是 Solar 圖示組的英文名稱，例如 home、map-point、suitcase；沒有那個名稱時會列出相近的。不能用 emoji。null 表示用預設圖示。',
+      '換專案的圖示。icon 是 Solar 圖示組的英文名稱，例如 home、map-point、suitcase；沒有那個名稱時會列出相近的。不能用 emoji。null 表示用預設圖示。只有擁有者本人和擁有者的 AI 夥伴能改，AI 夥伴要對這個專案可以寫入。',
     retireDraft: '封存你自己建立、還是草稿的專案。封存後內容唯讀，主人隨時可以取消封存。',
     listMembers: '列出專案的擁有者和成員。',
     addMember: '依帳號名稱把一個人加進專案並指定角色；已經是成員就改成這個角色。',
