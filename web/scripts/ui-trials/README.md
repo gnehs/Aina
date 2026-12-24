@@ -9,7 +9,7 @@
 | `tasks.ts` | 8 個題目、該用的元件和操作的標準。定了就不改 |
 | `seeds.ts` | 每個題目裡，使用者原本就有的資料 |
 | `trial.ts` | 開伺服器、檢查、操作、統計 |
-| `aina.ts` | 受測模型手上的 MCP client |
+| `aina.ts` | 受測模型手上的 MCP client。一道指令印不下的，接在下一道的最前面 |
 | `layout.ts`、`source.ts` | 畫面和程式的檢查 |
 | `samples.ts` | 用一個做好的和一個故意做壞的 APP，確認上面兩種檢查分得出來 |
 
