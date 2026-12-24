@@ -129,6 +129,8 @@ export const chromiumFlags = (opts: LaunchOptions): string[] => [
   // chrome.ts says so tab by tab.
   '--disable-blink-features=AutomationControlled',
   `--window-size=${viewport.width},${viewport.height + windowBar}`,
+  // A container has no mouse, and pages would leave out what shows when one is over it. Agents and people have one.
+  '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
   // Two dots to a pixel, or pictures of a page never have more than one. chrome.ts asks for fewer when it can.
   '--screen-info={5120x2880 devicePixelRatio=2}',
   // Every connection goes to the proxy, loopback included, and no name can be resolved around it.
