@@ -199,6 +199,20 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
     expect(got).toEqual([45, 'one', 'hi'])
   })
 
+  test('a backend has the shell of Bun, and is in the folder it can write to', async () => {
+    const got = await act<unknown[]>(
+      b.runner,
+      unit(actor),
+      `await Bun.$\`echo hi | tr a-z A-Z > said\`
+       return [
+         process.cwd() === os.tmpdir(),
+         await Bun.$\`echo hi\`.text(),
+         await Bun.$\`ls | grep -c said\`.text(),
+         fs.readFileSync(os.tmpdir() + '/said', 'utf8'),
+       ]`,
+    )
+    expect(got).toEqual([true, 'hi\n', '1\n', 'HI\n'])
+  })
   test('a backend holds no way in or out but its own socket', async () => {
     const got = await act<{ sockets: number; known: number; files: string[] }>(
       b.runner,
@@ -336,8 +350,28 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
     expect(await beside.letGo()).toBe('let go')
   })
 
+  test('when memory runs out the kernel takes a backend before a command, and a backend cannot change that', async () => {
+    const command = Number((await sh(project, 'cat /proc/self/oom_score_adj')).out)
+    const shell = 'echo 0 > /proc/self/oom_score_adj; echo 0 > /proc/$PPID/oom_score_adj; sleep 60; true'
+    const still = await staying(
+      b,
+      'usr_one',
+      'nod_score',
+      `try { fs.writeFileSync('/proc/self/oom_score_adj', '0') } catch {}
+       cp.spawn('sh', ['-c', ${JSON.stringify(shell)}], { stdio: 'ignore' })
+       await new Promise((r) => setTimeout(r, 300))`,
+    )
+    const its = everyone().filter((p) => p.uid === still.uid)
+    const scores = its.map((p) => Number(readFileSync(`/proc/${p.pid}/oom_score_adj`, 'utf8')))
+    // The backend, the shell, and what the shell runs.
+    expect(scores).toEqual([1000, 1000, 1000])
+    expect(command).toBeLessThan(1000)
+    await still.letGo()
+  })
+
   test('a loop, a hoard of memory and a swarm of processes hurt no one else and leave nothing', async () => {
-    const tight = await startedBackend({ answerMs: 8_000, process: { memoryMb: 320, cpuSeconds: 3 } }, { aina: AINA })
+    // The swarm keeps all processors busy for a second, and is to be there when it is looked at.
+    const tight = await startedBackend({ answerMs: 8_000, process: { memoryMb: 320, cpuSeconds: 6 } }, { aina: AINA })
     try {
       expect(await tight.runner.problem()).toBeNull()
       const loop = why(act(tight.runner, unit(actor, 'usr_one', 'nod_loop'), 'for (;;) {}'))

@@ -14,11 +14,15 @@ const kinds = {
     ...{ name: 0xc000003e, socket: 41, socketpair: 53, bind: 49, setsockopt: 54, unshare: 272, setns: 308 },
     ...{ clone: 56, clone3: 435, mmap: 9, memfd_create: 319, memfd_secret: 447, vmsplice: 278 },
     ...{ shmget: 29, msgget: 68, semget: 64, flock: 73, fcntl: 72, inotify_add_watch: 254 },
+    ...{ getpgid: 121, getsid: 124, getpriority: 140, ioprio_get: 252, sched_getaffinity: 204 },
+    ...{ sched_getattr: 315, sched_getparam: 143, sched_getscheduler: 145, sched_rr_get_interval: 148 },
   },
   arm64: {
     ...{ name: 0xc00000b7, socket: 198, socketpair: 199, bind: 200, setsockopt: 208, unshare: 97, setns: 268 },
     ...{ clone: 220, clone3: 435, mmap: 222, memfd_create: 279, memfd_secret: 447, vmsplice: 75 },
     ...{ shmget: 194, msgget: 186, semget: 190, flock: 32, fcntl: 25, inotify_add_watch: 27 },
+    ...{ getpgid: 155, getsid: 156, getpriority: 141, ioprio_get: 31, sched_getaffinity: 123 },
+    ...{ sched_getattr: 275, sched_getparam: 121, sched_getscheduler: 120, sched_rr_get_interval: 127 },
   },
 } as const
 type Processor = keyof typeof kinds
@@ -48,6 +52,8 @@ const pretend = end(0x00050000)
 const kill = end(0x80000000)
 const [call, processor] = [load(0), load(4)]
 const argument = (n: 0 | 1 | 2 | 3) => load(16 + n * 8)
+/** The kernel tells these of any process, and whoever runs it can choose them. 0 is the one that asks. */
+const ofItself = (n: 0 | 1): readonly Step[] => [argument(n), equal(0, 1, 0), refuse, allow]
 
 const rules: readonly (readonly [Call, readonly Step[]])[] = [
   // Whoever can reach a socket's file can talk through it. What it was handed is connected already. Also what
@@ -69,6 +75,15 @@ const rules: readonly (readonly [Call, readonly Step[]])[] = [
   ],
   // Tells which of the system's files another one opens.
   ['inotify_add_watch', [refuse]],
+  ['getpgid', ofItself(0)],
+  ['getsid', ofItself(0)],
+  ['getpriority', ofItself(1)],
+  ['ioprio_get', ofItself(1)],
+  ['sched_getaffinity', ofItself(0)],
+  ['sched_getattr', ofItself(0)],
+  ['sched_getparam', ofItself(0)],
+  ['sched_getscheduler', ofItself(0)],
+  ['sched_rr_get_interval', ofItself(0)],
   // A name everyone can read in /proc/<pid>/net/unix.
   ['bind', [refuse]],
   // What a socket may hold stays what linux.ts counts it for.

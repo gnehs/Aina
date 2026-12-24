@@ -1,4 +1,4 @@
-"""A program that takes more memory than it may in a way that shows on none of its processes, for
+"""A program that takes more memory than it may in a way that shows on none of its processes, or on many, for
 backend/hoard.test.ts. Its one argument says which way. It prints what stopped it, and stays."""
 import ctypes, mmap, os, socket, sys, time
 
@@ -92,7 +92,19 @@ def pipes():
     spread(fill)
 
 
+def ordinary():
+    """No process takes more than one may. All together they take about 1.5 GB a second."""
+    for _ in range(many):
+        if not os.fork():
+            while 2 * len(kept) < wanted / many:
+                kept.append(b'x' * 2 * MB)
+                time.sleep(0.02)
+            time.sleep(120)
+    time.sleep(120)
+
+
 ways = {
+    'ordinary': ordinary,
     'memfd': memfd,
     'shared': lambda: unmapped(-1, mmap.MAP_SHARED | mmap.MAP_ANONYMOUS),
     'zero': lambda: unmapped(os.open('/dev/zero', os.O_RDWR), mmap.MAP_SHARED),
