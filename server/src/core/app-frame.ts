@@ -67,8 +67,9 @@ export function outsideLink(raw: unknown, own: readonly string[]): OutsideLink |
  * pressed something in the app.
  *
  * A browser says that somebody pressed, and not where. The press that answers a question is on the page around
- * the app and counts for five seconds, also after it opened a tab, and by then the focus is back in the app. So
- * for as long nothing an app sends is taken for a press in it, or it could ask again by itself for ever.
+ * the app and counts for five seconds, in WebKit also after it opened a tab, and by then the focus is back in the
+ * app. So for as long, and half a second more, nothing an app sends is taken for a press in it, or it could ask
+ * again by itself for ever. Without the half second it could: Enter answers in the moment it is pressed.
  */
 export function linkGate(own: readonly string[]) {
   let asking = false
@@ -86,7 +87,7 @@ export function linkGate(own: readonly string[]) {
     /** The person opened it, or did not. */
     answer(now: number) {
       asking = false
-      quiet = now + 5000
+      quiet = now + 5500
     },
     /** How long the person is told to wait. 0 once they were: an app may go on asking, and it is said once. */
     wait(now: number): number {
