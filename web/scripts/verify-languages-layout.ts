@@ -48,7 +48,7 @@ const sections: typeof settingsPaths = {
   other: '/admin/other',
 }
 const widths = [1280, 390] as const
-const { step, openTab, shot, measured, finish } = createScript({
+const { step, openTab, shot, finish } = createScript({
   name: 'languages-layout',
   expected: /status of 40[134]/,
   pictures: {},
@@ -56,7 +56,7 @@ const { step, openTab, shot, measured, finish } = createScript({
 
 type State = Awaited<ReturnType<BrowserContext['storageState']>>
 type Finding = {
-  readonly kind: 'outside' | 'spills' | 'cut' | 'overlaps' | 'wraps' | 'shortened' | 'touches'
+  readonly kind: 'outside' | 'sideways' | 'spills' | 'cut' | 'overlaps' | 'wraps' | 'shortened' | 'touches'
   readonly at: string
   readonly words: string
 }
@@ -105,6 +105,9 @@ function look(): Finding[] {
     if (over && style.textOverflow !== 'ellipsis' && style.webkitLineClamp === 'none') say('cut', el, node.nodeValue)
     else if (over && control) say('shortened', el, node.nodeValue)
     else if (!over && (box.right > innerWidth + 1 || box.left < -1) && !scrolls(el)) say('outside', el, node.nodeValue)
+    // A label in a column that is too narrow for it runs into what is beside it.
+    const bare = style.display !== 'inline' && style.overflowX === 'visible' && !control
+    if (bare && box.right > el.getBoundingClientRect().right + 1) say('spills', el, node.nodeValue)
     if (!control || over) continue
     const held = control.getBoundingClientRect()
     if (box.right > held.right + 1 || box.left < held.left - 1 || box.bottom > held.bottom + 2)
@@ -122,6 +125,13 @@ function look(): Finding[] {
         ![...el.children].some((c) => getComputedStyle(c).display !== 'inline')
       )
         say('touches', el)
+  // A strip of tabs or a table may move sideways. A page or a dialog that does is wider than it was made to be.
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    const o = getComputedStyle(el).overflowX
+    const moves = (o === 'auto' || o === 'scroll') && el.scrollWidth > el.clientWidth + 1 && el.clientHeight > 160
+    if (moves && seen(el) && !el.closest(theirs) && !el.querySelector('table, [role="grid"], .sheet-host'))
+      say('sideways', el)
+  }
   const controls = [...root.querySelectorAll('button, a[href], input, select, textarea, [role="tab"]')].filter((el) => {
     if (!seen(el) || el.closest(theirs)) return false
     const r = el.getBoundingClientRect()
@@ -282,17 +292,20 @@ await step(
   'every language fits where Traditional Chinese does',
   async () => {
     const wrong: string[] = []
+    const worthALook: string[] = []
     for (const l of checked.filter((l) => l !== 'zh-TW')) {
       for (const width of widths) {
         const usual = all.get(`zh-TW ${width}`)
         for (const [key, f] of all.get(`${l} ${width}`) ?? []) {
           if (usual?.has(key)) continue
           const line = `${l} ${width} ${key}: ${f.words}`
-          if (looks.has(f.kind)) measured.push(line)
+          if (looks.has(f.kind)) worthALook.push(line)
           else wrong.push(line)
         }
       }
     }
+    for (const [where, found] of all) console.log(`  ${where}: ${found.size} found, with the usual ones`)
+    for (const line of worthALook) console.log(`  LOOK  ${line}`)
     for (const line of wrong) console.log(`  WRONG ${line}`)
     assert(wrong.length === 0, `${wrong.length} do not fit, listed above`)
   },
