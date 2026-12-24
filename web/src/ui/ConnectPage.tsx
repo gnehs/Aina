@@ -336,8 +336,7 @@ function Decide({
         )}
 
         <p className="connect-reach">
-          {reach()}
-          {chosen?.canBrowse === false ? null : text.connect.reachBrowser}
+          {text.joins.passage([reach(), ...(chosen?.canBrowse === false ? [] : [text.connect.reachBrowser])])}
         </p>
         {chosen?.tokens.some((t) => t.projects !== 'all') ? (
           <p className="connect-reach">{text.connect.limitedToken}</p>
