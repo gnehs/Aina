@@ -131,7 +131,7 @@ Rather not get up at 3 a.m. to restart a server? A cloud version isn’t open ye
 
 ## Before you install
 
-- **It’s still early.** v0.1 is done. The [guide](docs/guide/README.md) lists what works now and what’s still missing.
+- **It’s still early.** v0.3 is done. The [guide](docs/guide/README.md) lists what works now and what’s still missing.
 - **It’s for you and people you trust.** There’s no public sign-up. Admins invite people, or your own identity provider creates their accounts.
 - **Your agent has to be able to run commands, or support OAuth for MCP.** Claude Code and Codex can run commands. For proactive chat assistants, such as Grok and ChatGPT Dots, it depends on whether the platform supports OAuth for MCP.
 - **Aina doesn’t provide HTTPS or backups.** Before you open it to the internet, put it behind a reverse proxy or a VPN, and [back up its folder](docs/guide/data.md#backups).

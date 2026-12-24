@@ -19,7 +19,7 @@ Aina is a self-hosted workspace where people and several AI agents work in the s
 
 ## Where things stand
 
-Aina is still in early development. v0.1 is done. This is what works today:
+Aina is still in early development. v0.3 is done. This is what works today:
 
 - **Accounts:** Sign in with a username and password, a passkey, a one-time link or an OIDC identity provider such as Pocket ID. See your other sessions under “Devices” and sign them out. Admins invite people and manage accounts under “Settings → Accounts and invites”. If your identity provider supports SCIM, people you remove there are disabled here automatically.
 - **Projects and members:** Create, archive and unarchive projects. Add members by picking or searching for people on this server, give them roles, and transfer ownership.
