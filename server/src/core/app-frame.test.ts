@@ -81,10 +81,11 @@ describe('when the person is asked', () => {
       expect(gate.ask(url, true, now)).toEqual(asked)
       gate.answer(now)
       expect(gate.ask(url, true, now + 1000)).toBe('quiet')
-      expect(gate.wait(now + 1000)).toBe(4000)
-      expect(gate.ask(url, true, now + 4999)).toBe('quiet')
-      expect(gate.wait(now + 4999)).toBe(0)
-      now += 5000
+      expect(gate.wait(now + 1000)).toBe(4500)
+      // Enter answers as it goes down, so in its five thousandth millisecond a browser still counts it.
+      expect(gate.ask(url, true, now + 5000)).toBe('quiet')
+      expect(gate.wait(now + 5000)).toBe(0)
+      now += 5500
     }
     expect(gate.ask(url, true, now)).toEqual(asked)
   })
