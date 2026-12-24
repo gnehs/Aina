@@ -256,7 +256,10 @@ try {
   await step(page, '從「匯入檔案…」匯入 Big5 CSV，改欄名、類型，少匯一欄', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
     await chooseFile(async () => {
-      await page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+      await page
+        .getByRole('main')
+        .getByRole('button', { name: /^在「.*」裡面新增$/ })
+        .click()
       await page.getByRole('menuitem', { name: '匯入檔案…' }).click()
     }, fixture('客戶big5.csv'))
     const name = dialog.getByRole('textbox', { name: '「姓名」的欄位名稱' })
@@ -438,7 +441,10 @@ try {
     assert(viewer.page.url() === `${BASE}/p/${projectId}`, 'the page did not leave')
     same(
       'no way in from the menu',
-      await viewer.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).count(),
+      await viewer.page
+        .getByRole('main')
+        .getByRole('button', { name: /^在「.*」裡面新增$/ })
+        .count(),
       0,
     )
     await viewer.context.close()
@@ -449,7 +455,10 @@ try {
     const m = phone.page
     await m.goto(`${BASE}/p/${projectId}`)
     const chooser = m.waitForEvent('filechooser')
-    await m.getByRole('main').getByRole('button', { name: '新增', exact: true }).tap()
+    await m
+      .getByRole('main')
+      .getByRole('button', { name: /^在「.*」裡面新增$/ })
+      .tap()
     await m.getByRole('menuitem', { name: '匯入檔案…' }).tap()
     await (await chooser).setFiles([fixture('客戶big5.csv', '手機客戶.csv')])
     const sheet = m.getByRole('dialog').filter({ has: m.locator('.import-form') })

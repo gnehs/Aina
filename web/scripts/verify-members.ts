@@ -339,7 +339,10 @@ try {
     await ming.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
     await ming.page.getByText('你只能檢視').waitFor()
     assert(
-      (await ming.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).count()) === 0,
+      (await ming.page
+        .getByRole('main')
+        .getByRole('button', { name: /^在「.*」裡面新增$/ })
+        .count()) === 0,
       'no add buttons for a viewer',
     )
     const got = JSON.parse((await call(ming.page, 'projects.get', { projectId })).body)
@@ -365,7 +368,10 @@ try {
     await ann.page.getByText(`${MING.displayName}現在是「使用」`).first().waitFor()
     await dialog.getByRole('button', { name: '關閉' }).click()
     await ming.page.reload()
-    await ming.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).click()
+    await ming.page
+      .getByRole('main')
+      .getByRole('button', { name: /^在「.*」裡面新增$/ })
+      .click()
     await ming.page.getByRole('menuitem', { name: '文件', exact: true }).click()
     const title = ming.page.locator('.page-title-input')
     await title.waitFor()
@@ -430,7 +436,7 @@ try {
 
   await step('從側邊欄的專案選單改回「可以寫入」', async () => {
     await ann.page.getByRole('treeitem', { name: `${PROJECT}，AI 夥伴看不到` }).click({ button: 'right' })
-    await ann.page.getByRole('menuitem', { name: 'AI 夥伴' }).click()
+    await ann.page.getByRole('menuitem', { name: 'AI 夥伴權限' }).click()
     const choices = ann.page.getByRole('menuitemradio')
     await choices.filter({ hasText: '可以寫入' }).waitFor()
     assert((await choices.filter({ hasText: '私人' }).getAttribute('aria-checked')) === 'true', '私人 is marked')

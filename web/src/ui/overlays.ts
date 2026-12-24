@@ -75,7 +75,8 @@ export function openExport(target: ExportTarget) {
   setPanel('export', true)
 }
 
-export type LinkTarget = { readonly projectId: ProjectId; readonly nodeId: NodeId; readonly name: string }
+/** `nodeId` null: the whole project. */
+export type LinkTarget = { readonly projectId: ProjectId; readonly nodeId: NodeId | null; readonly name: string }
 let linkTarget: LinkTarget | null = null
 
 /** What a view link of its own can show the content of. */

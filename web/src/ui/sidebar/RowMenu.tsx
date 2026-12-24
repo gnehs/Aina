@@ -202,8 +202,11 @@ export function RowMenu() {
       openHistory({ projectId: project.id, nodeId: node ? node.id : null })
     } else if (value === 'export' && node && canExport(node.kind)) {
       openExport({ projectId: project.id, nodeId: node.id, kind: node.kind, name: node.title })
-    } else if (value === 'link' && node) {
-      openLink({ projectId: project.id, nodeId: node.id, name: node.title })
+    } else if (value === 'link') {
+      const link = () => openLink({ projectId: project.id, nodeId: node ? node.id : null, name: target.name })
+      // The project's goes the way of 成員與分享 above it in the same menu.
+      if (node) link()
+      else leaveDrawer(link)
     } else if (value === 'delete' && node) {
       void workspace.remove(node.id)
     } else if (value === 'retire') {
@@ -280,7 +283,7 @@ function naming(target: Target, onPage: boolean): ReactNode[] {
     ) : null,
     isReadOnly(target.project) ? null : (
       <MenuSub key="add">
-        <MenuSubTrigger className="aina-menu-item">
+        <MenuSubTrigger className="aina-menu-item" aria-label={text.sidebar.addChild(target.name)}>
           <MenuItemIcon className="aina-menu-icon">
             <AinaIcon name="add" />
           </MenuItemIcon>
@@ -330,6 +333,11 @@ function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
       <Item key="share" value="share" icon={<AinaIcon name="users-group-rounded" />}>
         {text.share.menu}
       </Item>,
+      can(project, 'owner') ? (
+        <Item key="link" value="link" icon={<AinaIcon name="link" />}>
+          {text.links.menu}
+        </Item>
+      ) : null,
     ],
     [
       canRetire(project) ? (

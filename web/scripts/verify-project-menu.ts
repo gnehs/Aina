@@ -117,7 +117,7 @@ await step(ann.page, '小安是擁有者，小開能開發，小明只能檢視'
 
 await step(ann.page, '右鍵和 ⋯ 的項目和順序', async () => {
   await rowMenu(ann.page)
-  const all = '打開|改名換圖示在裡面新增|檔案自動化修改紀錄|AI 夥伴成員與分享…|封存專案刪除專案…'
+  const all = '打開|改名換圖示新增|檔案自動化修改紀錄|AI 夥伴權限成員與分享…檢視連結…|封存專案刪除專案…'
   assert((await items(ann.page)).join('') === all, `owner: ${(await items(ann.page)).join('')}`)
   await shot(ann.page, 'menu')
   await closeMenu(ann.page)
@@ -133,7 +133,7 @@ await step(ann.page, '右鍵和 ⋯ 的項目和順序', async () => {
   await ann.page.keyboard.press('ArrowRight')
   await ann.page.locator('[data-row-key^="n:"]').getByText('行程').click({ button: 'right' })
   const node = (await items(ann.page)).join('')
-  assert(node.startsWith('打開|改名換圖示在裡面新增|修改紀錄匯出…|'), `node: ${node}`)
+  assert(node.startsWith('打開|改名換圖示新增|修改紀錄匯出…|'), `node: ${node}`)
   await closeMenu(ann.page)
 })
 
@@ -215,13 +215,26 @@ await step(ann.page, '圖示：標題旁點它、選單也能換，關掉後焦�
   await shot(ann.page, 'page')
 })
 
+await step(ann.page, '選單的「檢視連結…」建立的就是整個專案那一條', async () => {
+  await rowMenu(ann.page)
+  await pick(ann.page, '檢視連結…')
+  const dialog = ann.page.getByRole('dialog', { name: `「${name}」的檢視連結` })
+  await dialog.getByRole('checkbox', { name: /也顯示專案的「檔案」/ }).waitFor()
+  await dialog.getByRole('button', { name: '建立連結' }).click()
+  await dialog.getByRole('textbox', { name: `「${name}」的連結` }).waitFor()
+  const { links } = await call<{ links: { nodeId: string | null }[] }>(ann.page, 'links.list', { projectId })
+  assert(links.length === 1 && links[0]?.nodeId === null, 'one link, of the whole project')
+  await ann.page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+})
+
 await step(ann.page, '成員與分享沒有名稱、圖示和刪除', async () => {
   await row(ann.page).focus()
   await ann.page.keyboard.press('Shift+F10')
   await pick(ann.page, '成員與分享…')
   const dialog = ann.page.getByRole('dialog', { name: '成員與分享', exact: true })
   await dialog.getByRole('list', { name: '成員' }).waitFor()
-  await dialog.getByRole('button', { name: '建立連結' }).waitFor()
+  await dialog.getByRole('textbox', { name: '「整個專案」的連結' }).waitFor()
   assert((await dialog.getByLabel('專案名稱').count()) === 0, 'no name field')
   assert((await dialog.getByText('刪除專案').count()) === 0, 'no deletion')
   await shot(ann.page, 'share')
@@ -232,8 +245,8 @@ await step(ann.page, '成員與分享沒有名稱、圖示和刪除', async () =
 
 await step(dev.page, '能開發的成員和只能檢視的成員：沒有改名、換圖示、封存和刪除', async () => {
   for (const [who, expected] of [
-    [dev, '打開|在裡面新增|檔案自動化修改紀錄|AI 夥伴成員與分享…'],
-    [ming, '打開|檔案|AI 夥伴成員與分享…'],
+    [dev, '打開|新增|檔案自動化修改紀錄|AI 夥伴權限成員與分享…'],
+    [ming, '打開|檔案|AI 夥伴權限成員與分享…'],
   ] as const) {
     await who.page.goto(url)
     await heading(who.page).waitFor()
@@ -286,7 +299,7 @@ await step(ann.page, '封存的專案不能改名和換圖示', async () => {
   // The row moved into 已封存, which is open while the page on screen is in it.
   await rowMenu(ann.page)
   assert(
-    (await items(ann.page)).join('') === '打開|檔案自動化修改紀錄|AI 夥伴成員與分享…|取消封存刪除專案…',
+    (await items(ann.page)).join('') === '打開|檔案自動化修改紀錄|AI 夥伴權限成員與分享…檢視連結…|取消封存刪除專案…',
     (await items(ann.page)).join(''),
   )
   await closeMenu(ann.page)

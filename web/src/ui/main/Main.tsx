@@ -99,7 +99,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             controller={rowMenu}
             payload={{ key: projectKey(project.id), mode: 'page-add' }}
             className="aina-icon-button titlebar-more"
-            aria-label={text.main.addNode}
+            aria-label={text.sidebar.addChild(project.name)}
           >
             <AinaIcon name="add" />
           </MenuTrigger>
