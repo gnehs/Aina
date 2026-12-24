@@ -1,0 +1,32 @@
+@layer aina {
+  .aina-day {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    min-width: 48px;
+    min-height: 54px;
+    padding: 4px 8px;
+    border-radius: var(--aina-radius-m);
+    line-height: 1.35;
+    & span {
+      color: var(--aina-ink-muted);
+      font-size: var(--aina-text-tiny);
+    }
+    & strong {
+      font-size: var(--aina-text-heading);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    &:has(input:checked) span {
+      color: var(--aina-accent-ink);
+    }
+    /* Today wears a ring, picked or not. */
+    &[data-today] {
+      border-color: var(--aina-accent);
+      box-shadow: inset 0 0 0 1px var(--aina-accent);
+    }
+    &[data-today]:has(input:checked) {
+      box-shadow: inset 0 0 0 2px var(--aina-accent-ink);
+    }
+  }
+}

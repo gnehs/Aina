@@ -1,4 +1,4 @@
-import { AinaIcon, Button } from '@aina/ui'
+import { AinaIcon, Button, Loading } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/automation.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -13,7 +13,7 @@ import { dataAttrs } from '../dom'
 import { absoluteTime, comingTime } from '../format'
 import { EmptyHero } from '../main/EmptyHero'
 import { RecentChanges } from '../main/RecentChanges'
-import { Fold, Waiting } from '../parts'
+import { Fold } from '../parts'
 import { Secrets } from './Secrets'
 import { SidePanel } from './SidePanel'
 import { scheduleText } from './schedule'
@@ -105,7 +105,9 @@ function Automations({ project }: { project: Project }) {
               </p>
             </>
           ) : (
-            <Waiting count={4} />
+            <Loading of="list" count={4}>
+              {text.main.loading}
+            </Loading>
           )}
         </div>
       </div>

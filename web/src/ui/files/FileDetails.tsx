@@ -1,4 +1,4 @@
-import { AinaIcon, Button, ButtonLink, IconButton } from '@aina/ui'
+import { AinaIcon, Button, ButtonLink, IconButton, Loading } from '@aina/ui'
 import { useEffect, useRef, useState } from 'react'
 import { contentUrl } from '../../api/address'
 import { api } from '../../api/client'
@@ -8,7 +8,7 @@ import { type AppFolder, beginEdit, type FileInfo, type FileUsage, type FileVers
 import { text } from '../../text'
 import { absoluteTime, fileSize, relativeTime } from '../format'
 import { Field } from '../main/Details'
-import { ActorAvatar, Waiting } from '../parts'
+import { ActorAvatar } from '../parts'
 import { FileIcon } from './fileIcon'
 import { filesIn, type Row } from './rows'
 import { TagEditor } from './Tags'
@@ -221,7 +221,9 @@ function Versions({
       {versions === 'failed' ? (
         <p className="muted">{text.files.versionsFailed}</p>
       ) : versions === null ? (
-        <Waiting count={2} />
+        <Loading of="list" count={2}>
+          {text.main.loading}
+        </Loading>
       ) : (
         <ol className="version-list">
           {versions.map((v) => (

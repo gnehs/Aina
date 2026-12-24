@@ -1,8 +1,8 @@
-import { AinaIcon, Button, Form, IconButton, Input, Menu } from '@aina/ui'
+import { AinaIcon, Button, Form, IconButton, Input, Loading, Menu } from '@aina/ui'
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
-import { SettingRow, Waiting } from '../parts'
+import { SettingRow } from '../parts'
 
 /**
  * Reads what a part of a page shows, once and again whenever `read` is another one. `read` keeps what it
@@ -34,7 +34,7 @@ export type Reads = ReturnType<typeof useReading>
 
 /** Stands where something will be once it is read. */
 export function Reading({ of }: { of: Reads }) {
-  if (!of.failed) return <Waiting />
+  if (!of.failed) return <Loading of="list">{text.main.loading}</Loading>
   return (
     <div className="settings-unread">
       <p role="alert">{text.settings.unread}</p>

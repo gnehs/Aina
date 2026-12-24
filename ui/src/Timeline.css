@@ -1,0 +1,108 @@
+@layer aina {
+  .aina-timeline {
+    --aina-time: 0px;
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    &:has(.aina-event-time) {
+      --aina-time: 48px;
+    }
+  }
+  .aina-event {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--aina-time) 24px minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 10px;
+    padding-bottom: var(--aina-space-4);
+    &:last-child {
+      padding-bottom: 0;
+    }
+    /* The line runs from under this mark to the next one. */
+    &:not(:last-child)::before {
+      content: "";
+      position: absolute;
+      top: 25px;
+      bottom: 1px;
+      left: calc(var(--aina-time) + 21px);
+      width: 2px;
+      border-radius: 1px;
+      background: var(--aina-line);
+    }
+  }
+  .aina-event-time {
+    grid-column: 1;
+    grid-row: 1;
+    overflow-wrap: anywhere;
+    font-size: var(--aina-text-control);
+    font-variant-numeric: tabular-nums;
+    line-height: 24px;
+    text-align: end;
+    & :is(span, small) {
+      display: block;
+    }
+    & small {
+      color: var(--aina-ink-muted);
+      font-size: var(--aina-text-tiny);
+      line-height: 1.4;
+    }
+  }
+  .aina-event-mark {
+    grid-column: 2;
+    grid-row: 1;
+    display: grid;
+    place-items: center;
+    height: 24px;
+    color: var(--aina-icon-strong);
+    &:not([data-icon])::after {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border: 2px solid var(--aina-accent);
+      border-radius: 50%;
+    }
+    & svg {
+      width: 18px;
+      height: 18px;
+      stroke-width: 1.75;
+    }
+  }
+  .aina-event-main {
+    grid-column: 3;
+    grid-row: 1;
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .aina-event-title {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--aina-ink);
+    font: 500 var(--aina-text) / 24px var(--aina-font);
+    text-align: start;
+  }
+  button.aina-event-title {
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: var(--aina-line-strong);
+    text-underline-offset: 3px;
+  }
+  .aina-event-meta {
+    color: var(--aina-ink-muted);
+    font-size: var(--aina-text-small);
+  }
+  .aina-event-actions {
+    grid-column: 4;
+    grid-row: 1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+    max-width: 120px;
+  }
+}

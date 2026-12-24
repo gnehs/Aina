@@ -2,7 +2,7 @@ import '@aina/ui/base.css'
 import '@aina/ui/Field.css'
 import '../src/styles/index.css'
 import './gallery.css'
-import { Button, EmptyState, List, ListItem, Section, Select } from '@aina/ui'
+import { Button, EmptyState, List, ListItem, Loading, Section, Select } from '@aina/ui'
 import { toast } from '@ui-sdk/react/toast'
 import { type ReactNode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -19,7 +19,6 @@ import {
   SettingRow,
   StrangerAvatar,
   SwitchRow,
-  Waiting,
 } from '../src/ui/parts'
 import { agentArt } from '../src/ui/parts/avatar-art'
 import { Toasts } from '../src/ui/Toasts'
@@ -227,11 +226,11 @@ function Rows() {
         </Fold>
       </Section>
       <Section title="載入中">
-        <Waiting count={3} />
+        <Loading of="list" />
         <br />
-        <Waiting of="text" count={4} />
+        <Loading of="text" count={4} />
         <br />
-        <Waiting of="cards" count={3} />
+        <Loading of="cards" />
       </Section>
       <Section title="自己畫的圖示">
         <SearchIcon /> <SearchIcon size={18} /> <SearchIcon size={24} />

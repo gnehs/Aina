@@ -1,4 +1,4 @@
-import { AinaIcon, Button } from '@aina/ui'
+import { AinaIcon, Button, Loading } from '@aina/ui'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -29,7 +29,7 @@ import { text } from '../text'
 import { absoluteTime, dayOf, pointTitle, timeInDay } from './format'
 import { NodeIcon } from './icons'
 import { setPanel } from './overlays'
-import { ActorAvatar, Waiting } from './parts'
+import { ActorAvatar } from './parts'
 
 type Load = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; points: RestorePoint[] }
 type PastTree = Output<'timemachine.tree_at'>['tree']
@@ -161,7 +161,9 @@ export function TimeMachine({
           ) : null}
 
           {load.status === 'loading' ? (
-            <Waiting count={4} />
+            <Loading of="list" count={4}>
+              {text.main.loading}
+            </Loading>
           ) : load.status === 'failed' ? (
             <div className="history-failed">
               <p className="muted">{text.timeMachine.loadFailed}</p>
@@ -280,7 +282,9 @@ function PastTreeView({ project, viewing, onBack }: { project: Project; viewing:
       </h3>
       <p className="panel-description">{text.timeMachine.viewReadOnly}</p>
       {tree === null ? (
-        <Waiting count={4} />
+        <Loading of="list" count={4}>
+          {text.main.loading}
+        </Loading>
       ) : rows.length === 0 ? (
         <p className="muted">{text.timeMachine.viewEmpty}</p>
       ) : (

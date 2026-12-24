@@ -1,4 +1,4 @@
-import { AinaIcon, Button, IconButton } from '@aina/ui'
+import { AinaIcon, Button, IconButton, Loading } from '@aina/ui'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -7,7 +7,6 @@ import { reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime, comingTime } from '../format'
 import { Field } from '../main/Details'
-import { Waiting } from '../parts'
 import { Confirm, CopyField } from '../share/parts'
 import { type Act, type Trigger, Trouble, useWho, whenOf } from './AutomationPage'
 
@@ -216,7 +215,9 @@ function Runs({
     <section aria-label={t.runsOf(trigger.name)}>
       <h3>{t.runs}</h3>
       {runs === null ? (
-        <Waiting count={2} />
+        <Loading of="list" count={2}>
+          {text.main.loading}
+        </Loading>
       ) : runs.length === 0 ? (
         <p className="muted">{t.noRuns}</p>
       ) : (

@@ -1,0 +1,134 @@
+@layer aina {
+  /* Two to a row on the narrowest phone, more where there is room. */
+  .aina-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(150px, calc(50% - 4px)), 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    & li {
+      min-width: 0;
+    }
+  }
+  .aina-gallery-open {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--aina-radius-m);
+    background: none;
+    cursor: zoom-in;
+  }
+  .aina-gallery-caption {
+    overflow: hidden;
+    padding-top: 4px;
+    color: var(--aina-ink-muted);
+    font-size: var(--aina-text-small);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  html:has(.aina-lightbox[open]) {
+    overflow: hidden;
+  }
+  /* Pictures are looked at on black, whatever the app's colors are. */
+  .aina-lightbox {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    color-scheme: dark;
+    background: #000;
+    color: #fff;
+    font-family: var(--aina-font);
+    &[open] {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .aina-lightbox-top,
+  .aina-lightbox-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left));
+  }
+  .aina-lightbox-top {
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-left: max(16px, env(safe-area-inset-left));
+    font-size: var(--aina-text-control);
+    font-variant-numeric: tabular-nums;
+  }
+  .aina-lightbox-bottom {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .aina-lightbox-caption {
+    min-width: 0;
+    max-height: 4.8em;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-size: var(--aina-text-control);
+    text-align: center;
+  }
+  .aina-lightbox-button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: #242424;
+    color: #fff;
+    cursor: pointer;
+    & svg {
+      width: 20px;
+      height: 20px;
+    }
+    &[aria-disabled="true"] {
+      background: #000;
+      color: #6b6b6b;
+      cursor: default;
+    }
+    &:focus-visible {
+      outline-color: #fff;
+    }
+  }
+  .aina-lightbox-track {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .aina-slide {
+    display: grid;
+    flex: 0 0 100%;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    min-width: 0;
+    scroll-snap-align: center;
+    scroll-snap-stop: always;
+    & img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+  }
+  .aina-slide-none {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    color: #b0b0b0;
+    & svg {
+      width: 40px;
+      height: 40px;
+    }
+  }
+}

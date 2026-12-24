@@ -1,4 +1,4 @@
-import { Button, ButtonLink, Checkbox, Field, Form, Input, RadioGroup, Select } from '@aina/ui'
+import { Button, ButtonLink, Checkbox, Field, Form, Input, Loading, RadioGroup, Select } from '@aina/ui'
 import '../styles/auth.css'
 import '../styles/connect.css'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -12,7 +12,7 @@ import { watchSettled } from '../state/settled'
 import { useWorkspace } from '../state/workspace'
 import { text } from '../text'
 import { absoluteTime, relativeTime } from './format'
-import { AgentAvatar, Fold, faceOf, StrangerAvatar, Waiting } from './parts'
+import { AgentAvatar, Fold, faceOf, StrangerAvatar } from './parts'
 import { expiryChoices } from './share/parts'
 
 type Connection = Output<'agents.open_connection'>
@@ -78,7 +78,7 @@ function Requested({ code }: { code: string }) {
   if (found === null) {
     return (
       <Card>
-        <Waiting />
+        <Loading of="list">{text.main.loading}</Loading>
       </Card>
     )
   }

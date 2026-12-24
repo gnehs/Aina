@@ -1,4 +1,4 @@
-import { Button } from '@aina/ui'
+import { Button, Loading } from '@aina/ui'
 import './doc/doc.css'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { contentUrl } from '../../api/address'
@@ -8,7 +8,6 @@ import { type Shown, useShown } from '../../state/past'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { SaveStatus } from '../main/SaveStatus'
-import { Waiting } from '../parts'
 import { imageBlockFor, textOf } from './doc/blocks'
 import { blockIn, DocEditor, jumpToBlock } from './doc/DocEditor'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
@@ -168,7 +167,7 @@ function Doc({ shown }: { shown: Shown }) {
     return (
       <section className="doc" aria-label={text.doc.label} aria-busy={state.phase === 'loading'}>
         {state.phase === 'loading' ? (
-          <Waiting of="text" />
+          <Loading of="text">{text.main.loading}</Loading>
         ) : state.phase === 'missing' ? (
           <p className="muted">{text.doc.gone}</p>
         ) : (

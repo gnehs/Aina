@@ -14,7 +14,7 @@
   padding: 28px 24px;
   color: var(--aina-ink-muted);
 
-  & > .waiting {
+  & > .aina-skeleton {
     inline-size: 100%;
   }
 }

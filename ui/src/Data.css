@@ -184,26 +184,6 @@
       color: color-mix(in oklab, var(--aina-tone) 60%, var(--aina-ink));
     }
   }
-  .aina-loading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 28px 16px;
-    color: var(--aina-ink-muted);
-    font-size: var(--aina-text-control);
-    animation: aina-appear 120ms 150ms ease backwards;
-    & svg {
-      width: 16px;
-      height: 16px;
-      color: var(--aina-icon);
-    }
-  }
-  @keyframes aina-appear {
-    from {
-      opacity: 0;
-    }
-  }
   /* Stands where the content would, in its place and to its left edge: one line and what to do. */
   .aina-empty {
     display: grid;

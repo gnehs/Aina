@@ -269,43 +269,6 @@
   }
 }
 
-/* Nothing to show yet */
-
-.waiting {
-  display: grid;
-  gap: 10px;
-  animation: waiting 160ms 150ms ease backwards;
-
-  &[data-of="cards"] {
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-    gap: 18px;
-  }
-}
-
-.waiting-block {
-  height: 38px;
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-side);
-
-  [data-of="text"] > & {
-    height: 16px;
-    border-radius: 5px;
-    &:last-child {
-      width: 60%;
-    }
-  }
-  [data-of="cards"] > & {
-    height: 132px;
-    border-radius: var(--aina-radius-l);
-  }
-}
-
-@keyframes waiting {
-  from {
-    opacity: 0;
-  }
-}
-
 /* Closed until wanted */
 
 .fold {

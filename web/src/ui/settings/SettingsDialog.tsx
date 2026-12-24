@@ -1,6 +1,6 @@
 import '../../styles/auth.css'
 import '../../styles/settings.css'
-import { AinaIcon } from '@aina/ui'
+import { AinaIcon, Loading } from '@aina/ui'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react'
 import {
@@ -16,7 +16,6 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useIsWide } from '../hooks'
 import { type Chunk, chunk, OnDemand } from '../OnDemand'
-import { Waiting } from '../parts'
 import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSettings'
 
 const agentSettings = chunk(() => import('./AgentSettings'))
@@ -152,7 +151,9 @@ export default function SettingsDialog() {
             </h2>
           </div>
           <div className="settings-body" ref={body}>
-            {listOnly ? null : <OnDemand key={shown.id} of={shown.of} fallback={<Waiting />} />}
+            {listOnly ? null : (
+              <OnDemand key={shown.id} of={shown.of} fallback={<Loading of="list">{text.main.loading}</Loading>} />
+            )}
           </div>
         </div>
         <DialogClose className="aina-icon-button settings-close" type="button" aria-label={text.settings.close}>
