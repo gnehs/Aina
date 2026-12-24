@@ -12,50 +12,58 @@ import { isNameOf } from '../../../../server/src/core/lifecycle'
 import { api } from '../../api/client'
 import type { Project } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
-import { navigate } from '../../state/router'
+import { getRoute, navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
-import { SettingRow } from '../parts'
 import { changeLifecycle } from '../sidebar/RowMenu'
 
-/** Last in the project's settings, for its owner. Only an archived project can go, and only by its name. */
-export function DeleteProject({ project, onDeleted }: { project: Project; onDeleted: () => void }) {
-  const [open, setOpen] = useState(false)
+/**
+ * Only an archived project can go, and only by its name. One in use is told that first, with the way to
+ * archive it; the question that follows is the same.
+ */
+export default function DeleteProject({
+  project,
+  open,
+  onOpenChange,
+}: {
+  project: Project
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const [archiving, setArchiving] = useState(false)
   const archived = project.lifecycle === 'retired'
-  const press = async () => {
-    if (archived) return setOpen(true)
+  const archive = async () => {
     setArchiving(true)
     await changeLifecycle(project, 'retired')
     setArchiving(false)
   }
-  const label = archived ? text.share.deleteOpen : text.projectMenu.retire
   return (
-    <section aria-label={text.share.deleteTitle}>
-      <SettingRow
-        title={text.share.deleteTitle}
-        hint={archived ? text.share.deleteLead : text.share.deleteArchiveFirst}
-      >
-        {(tied) => (
-          <Button {...tied} aria-label={label} danger={archived} busy={archiving} onClick={() => void press()}>
-            {label}
-          </Button>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogBackdrop className="aina-backdrop" />
+      <AlertDialogContent className="aina-dialog" initialFocus={archived ? 'input' : 'button'}>
+        <AlertDialogTitle className="aina-dialog-title">{text.share.deleteAsk(project.name)}</AlertDialogTitle>
+        <AlertDialogDescription className="aina-dialog-description">
+          {archived ? text.share.deleteWhat : text.share.deleteArchiveFirst}
+        </AlertDialogDescription>
+        {archived ? (
+          <>
+            <ul className="delete-list">
+              {text.share.deleteList.map((what) => (
+                <li key={what}>{what}</li>
+              ))}
+            </ul>
+            <TypeName project={project} onDeleted={() => onOpenChange(false)} />
+          </>
+        ) : (
+          <Inline end>
+            <AlertDialogClose className="aina-button">{text.share.cancel}</AlertDialogClose>
+            <Button busy={archiving} onClick={() => void archive()}>
+              {text.projectMenu.retire}
+            </Button>
+          </Inline>
         )}
-      </SettingRow>
-      <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogBackdrop className="aina-backdrop" />
-        <AlertDialogContent className="aina-dialog" initialFocus="input">
-          <AlertDialogTitle className="aina-dialog-title">{text.share.deleteAsk(project.name)}</AlertDialogTitle>
-          <AlertDialogDescription className="aina-dialog-description">{text.share.deleteWhat}</AlertDialogDescription>
-          <ul className="delete-list">
-            {text.share.deleteList.map((what) => (
-              <li key={what}>{what}</li>
-            ))}
-          </ul>
-          <TypeName project={project} onDeleted={onDeleted} />
-        </AlertDialogContent>
-      </AlertDialog>
-    </section>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -74,7 +82,9 @@ function TypeName({ project, onDeleted }: { project: Project; onDeleted: () => v
     try {
       await api.call('projects.delete', { projectId: project.id, name })
       onDeleted()
-      navigate({ name: 'home' }, { replace: true })
+      // Its menu is there from any page; only one of its own has nothing left to show.
+      const at = getRoute()
+      if (at.name !== 'home' && at.projectId === project.id) navigate({ name: 'home' }, { replace: true })
       notify(text.share.deleted(project.name), { type: 'success' })
       await workspace.refreshProjects()
     } catch (error) {
@@ -86,7 +96,9 @@ function TypeName({ project, onDeleted }: { project: Project; onDeleted: () => v
   return (
     <Form onSubmit={submit} noValidate>
       <Field label={text.share.deleteType(project.name)} error={wrong ? text.share.deleteMismatch : null}>
+        {/* It may replace the step that asked for archiving, under a dialog already open. */}
         <Input
+          autoFocus
           name="name"
           autoComplete="off"
           autoCapitalize="none"

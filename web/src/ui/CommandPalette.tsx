@@ -10,6 +10,7 @@ import {
   isReadOnly,
   type NodeId,
   type NodeKind,
+  nodeKey,
   type Project,
   type ProjectId,
   type SearchHit,
@@ -34,7 +35,7 @@ import { reveal } from './files/reveal'
 import { fileKey } from './files/rows'
 import { useTryAgain } from './hooks'
 import { iconOfKind, NodeIcon, ProjectIcon } from './icons'
-import { openHistory, setPanel, usePanel } from './overlays'
+import { openHistory, openShare, setPanel, usePanel } from './overlays'
 import { SearchIcon } from './parts'
 
 /** Opens a file in its own folder. When it is gone meanwhile, the library says so. */
@@ -149,18 +150,14 @@ export function CommandPalette() {
       const created = await workspace.createNode(project.id, null, a as NodeKind)
       if (created) {
         navigate({ name: 'node', projectId: project.id, nodeId: created })
-        workspace.startRename(created, 'title', true)
+        workspace.startRename(nodeKey(created), 'title', true)
       }
     } else if (kind === 'settings') openSettings(a as SettingsSection)
     else if (!project) return
     else if (kind === 'files') navigate(filesRoute(project.id))
     else if (kind === 'automation') navigate(automationRoute(project.id))
     else if (kind === 'history') openHistory({ projectId: project.id, nodeId: null })
-    else if (kind === 'share') {
-      // Its dialog belongs to the project's own page.
-      navigate({ name: 'project', projectId: project.id })
-      setPanel('share', true)
-    }
+    else if (kind === 'share') openShare(project.id)
   }
 
   const matches = (label: string) => !q || label.toLowerCase().includes(q.toLowerCase())

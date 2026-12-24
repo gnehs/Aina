@@ -1,17 +1,17 @@
 import { createMenuController } from '@ui-sdk/react/menu'
 import { createPopoverController } from '@ui-sdk/react/popover'
 import { useSyncExternalStore } from 'react'
-import type { NodeId, ProjectId } from '../domain'
+import type { NodeId, ProjectId, RowKey } from '../domain'
 
 /**
  * `page` is the menu of the node on screen: it leaves out what the page already offers, and names in place.
  * `page-add` adds to the project on screen, and opens what it made.
  */
-export type RowMenuPayload = { key: string; mode: 'all' | 'add' | 'page' | 'page-add' }
+export type RowMenuPayload = { key: RowKey; mode: 'all' | 'add' | 'page' | 'page-add' }
 
 /** One menu and one icon picker serve every row; each trigger passes its row as the payload. */
 export const rowMenu = createMenuController<RowMenuPayload>()
-export const iconPicker = createPopoverController<{ id: NodeId; icon: string | null }>()
+export const iconPicker = createPopoverController<{ key: RowKey; icon: string | null }>()
 
 type Panels = {
   palette: boolean
@@ -20,6 +20,7 @@ type Panels = {
   export: boolean
   link: boolean
   share: boolean
+  deleteProject: boolean
   drawer: boolean
   details: boolean
 }
@@ -30,6 +31,7 @@ let panels: Panels = {
   export: false,
   link: false,
   share: false,
+  deleteProject: false,
   drawer: false,
   details: false,
 }
@@ -81,6 +83,20 @@ export function openLink(target: LinkTarget) {
   setPanel('link', true)
 }
 
+/** The project that 成員與分享 or the question about deleting is about, whatever page is on screen. */
+let shareTarget: ProjectId | null = null
+let deleteTarget: ProjectId | null = null
+
+export function openShare(projectId: ProjectId) {
+  shareTarget = projectId
+  setPanel('share', true)
+}
+
+export function openDeleteProject(projectId: ProjectId) {
+  deleteTarget = projectId
+  setPanel('deleteProject', true)
+}
+
 const afterwards: { details?: () => void; drawer?: () => void } = {}
 
 /** Runs `next` once the panel is gone: closing hands focus back to its trigger, which would end a rename that had already started. */
@@ -107,6 +123,8 @@ const subscribe = (l: () => void) => {
 }
 
 export const usePanel = (name: keyof Panels): boolean => useSyncExternalStore(subscribe, () => panels[name])
+export const useShareTarget = (): ProjectId | null => useSyncExternalStore(subscribe, () => shareTarget)
+export const useDeleteTarget = (): ProjectId | null => useSyncExternalStore(subscribe, () => deleteTarget)
 export const useExportTarget = (): ExportTarget | null => useSyncExternalStore(subscribe, () => exportTarget)
 export const useLinkTarget = (): LinkTarget | null => useSyncExternalStore(subscribe, () => linkTarget)
 export const useHistoryTarget = (): HistoryTarget | null => useSyncExternalStore(subscribe, () => historyTarget)

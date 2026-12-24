@@ -3,7 +3,7 @@ import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/reac
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { type ReactNode, useEffect, useState } from 'react'
-import { can, canSeeHistory, isNodeKind, isReadOnly, type Project, type TreeNode } from '../../domain'
+import { can, canSeeHistory, isNodeKind, isReadOnly, nodeKey, type Project, type TreeNode } from '../../domain'
 import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
@@ -25,7 +25,6 @@ import {
   usePanel,
   usePinned,
 } from '../overlays'
-import { nodeKey } from '../sidebar/rows'
 
 const ID = 'node-details'
 
@@ -227,7 +226,7 @@ function DetailsBody({ node, project }: { node: TreeNode; project: Project }) {
             small
             disabled={node.pending}
             onClick={(e) =>
-              void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: e.currentTarget })
+              void iconPicker.open({ payload: { key: nodeKey(node.id), icon: node.icon }, anchor: e.currentTarget })
             }
           >
             <NodeIcon kind={node.kind} icon={node.icon} size={16} />

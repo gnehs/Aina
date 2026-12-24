@@ -13,7 +13,16 @@ import {
   useRef,
   useState,
 } from 'react'
-import { isNodeKind, isPrivate, isReadOnly, type Project, type TreeNode } from '../../domain'
+import {
+  canNameProject,
+  isNodeKind,
+  isPrivate,
+  isReadOnly,
+  type Project,
+  parseKey,
+  type RowKey,
+  type TreeNode,
+} from '../../domain'
 import { useBrowserActivity } from '../../state/browsers'
 import { notify } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
@@ -33,7 +42,7 @@ import { AgentAvatar } from '../parts'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
 import { placeFor, type Zone, zoneAt } from './file-drop'
 import { holdToDrag } from './long-press'
-import { buildSection, landingOf, parseKey, type SectionModel } from './rows'
+import { buildSection, landingOf, type SectionModel } from './rows'
 
 type Handle = ReturnType<typeof usePrimitive<typeof nodeTree>>
 type Ctx = {
@@ -132,11 +141,12 @@ export function SectionTree({
     setPanel('drawer', false)
   }
 
-  const openMenu = (key: string, anchor: HTMLElement) => {
+  const openMenu = (key: RowKey, anchor: HTMLElement) => {
     void rowMenu.open({ payload: { key, mode: 'all' }, anchor })
   }
 
-  const onRowKey = (e: KeyboardEvent, key: string): boolean => {
+  const onRowKey = (e: KeyboardEvent, rowKey: string): boolean => {
+    const key = rowKey as RowKey
     const meta = model.meta.get(key)
     if (!meta) return false
     const ref = parseKey(key)
@@ -163,7 +173,7 @@ export function SectionTree({
         else if (meta.parentKey) focusRow(meta.parentKey)
         return true
       case 'F2':
-        if (ref.kind === 'node' && editable) workspace.startRename(ref.id, 'tree')
+        if (ref.kind === 'node' ? editable : project && canNameProject(project)) workspace.startRename(key, 'tree')
         return true
       case 'Delete':
         if (ref.kind === 'node' && editable) {
@@ -302,7 +312,7 @@ export function SectionTree({
                   {rows
                     .filter((r) => visibleKeys.has(r.key))
                     .map((r) => (
-                      <TreeRow key={r.key} rowKey={r.key} invalid={invalid} />
+                      <TreeRow key={r.key} rowKey={r.key as RowKey} invalid={invalid} />
                     ))}
                 </>
               )
@@ -349,7 +359,7 @@ function tellFullName(row: HTMLElement) {
   if (label) label.title = label.scrollWidth > label.clientWidth ? (label.textContent ?? '') : ''
 }
 
-function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
+function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
   const ctx = useContext(TreeContext)
   const renaming = useWorkspace((s) => s.renaming)
   // On touch a hold picks the row up; the "⋯" button is the way to its menu, so the hold-to-open menu is off.
@@ -361,7 +371,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
   const project = ctx.projects.get(meta.projectId)
   const readOnly = !project || isReadOnly(project)
   const name = node ? node.title : (project?.name ?? '')
-  const isRenaming = !!node && renaming?.id === node.id && renaming.where === 'tree'
+  const isRenaming = renaming?.key === rowKey && renaming.where === 'tree'
   const locked = !node && !!project && isPrivate(project)
   const said = locked ? text.sidebar.privateBadge(name) : name
   const now = useMark(meta.projectId, node?.kind ?? null, meta.expanded)
@@ -424,20 +434,20 @@ function TreeRow({ rowKey, invalid }: { rowKey: string; invalid: boolean }) {
           <span className="tree-icon">
             {node ? <NodeIcon kind={node.kind} icon={node.icon} /> : project ? <ProjectIcon project={project} /> : null}
           </span>
-          {isRenaming && node ? (
+          {isRenaming ? (
             <InlineRename
               className="tree-rename"
               initial={name}
               onCommit={(value) => {
                 workspace.stopRename()
-                void workspace.rename(node.id, value)
+                void workspace.rename(rowKey, value)
                 requestAnimationFrame(() => ctx.handle.api.focus(rowKey))
               }}
               onCancel={() => {
                 workspace.stopRename()
                 requestAnimationFrame(() => ctx.handle.api.focus(rowKey))
               }}
-              onEnter={renaming.isNew && node.kind === 'doc' ? () => writeIn(node.id) : undefined}
+              onEnter={renaming.isNew && node?.kind === 'doc' ? () => writeIn(node.id) : undefined}
             />
           ) : (
             <span className="tree-label">{name}</span>

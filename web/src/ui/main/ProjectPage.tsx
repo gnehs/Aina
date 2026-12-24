@@ -4,23 +4,33 @@ import { MenuTrigger } from '@ui-sdk/react/menu'
 import { type ComponentProps, useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import { can, childrenOf, isNodeKind, isReadOnly, type NodeId, type Project, type TreeNode } from '../../domain'
+import {
+  can,
+  canNameProject,
+  childrenOf,
+  isNodeKind,
+  isReadOnly,
+  type NodeId,
+  type Project,
+  projectKey,
+  type TreeNode,
+} from '../../domain'
 import { useBrowserActivity } from '../../state/browsers'
 import { hrefOf, navigate, type Route, useRoute } from '../../state/router'
 import { terminalActivity } from '../../state/terminals'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { NodeIcon } from '../icons'
+import { NodeIcon, ProjectIcon } from '../icons'
 import { approach, fetchAhead, passBy } from '../kinds/ahead'
 import { chunk, OnDemand, preload } from '../OnDemand'
-import { rowMenu } from '../overlays'
+import { iconPicker, rowMenu } from '../overlays'
 import { AgentAvatar, faceOf, PersonAvatar } from '../parts'
 import { ShareButton } from '../share/ShareButton'
 import { changeLifecycle } from '../sidebar/RowMenu'
-import { projectKey } from '../sidebar/rows'
 import type AsksOf from './home/Asks'
 import { AutomationRow, FilesRow } from './home/Rows'
 import type ThumbOf from './home/Thumb'
+import { PageTitle } from './PageTitle'
 
 const thumb = chunk<ComponentProps<typeof ThumbOf>>(() => import('./home/Thumb'))
 const asks = chunk<ComponentProps<typeof AsksOf>>(() => import('./home/Asks'))
@@ -51,12 +61,13 @@ export function ProjectPage({
   return (
     <article className="page home" aria-labelledby="page-title">
       <header className="home-head">
-        <h1 id="page-title" className="page-title">
-          {project.name}
-        </h1>
+        <div className="home-title">
+          <HeadIcon project={project} />
+          <PageTitle rowKey={projectKey(project.id)} name={project.name} canRename={canNameProject(project)} />
+        </div>
         <div className="home-people">
           <Members project={project} />
-          <ShareButton project={project} />
+          <ShareButton projectId={project.id} />
         </div>
         <Standing project={project} />
       </header>
@@ -110,6 +121,24 @@ export function ProjectPage({
         <AutomationRow project={project} />
       </div>
     </article>
+  )
+}
+
+/** Beside the name. Whoever may change it presses it; `data-icon-of` is where its menu opens the picker. */
+function HeadIcon({ project }: { project: Project }) {
+  const glyph = <ProjectIcon project={project} size={32} />
+  if (!canNameProject(project)) return <span className="home-icon">{glyph}</span>
+  const key = projectKey(project.id)
+  return (
+    <button
+      type="button"
+      className="home-icon"
+      data-icon-of={key}
+      aria-label={text.nodeMenu.changeIconOf(project.name)}
+      onClick={(e) => void iconPicker.open({ payload: { key, icon: project.icon }, anchor: e.currentTarget })}
+    >
+      {glyph}
+    </button>
   )
 }
 

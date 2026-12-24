@@ -289,6 +289,12 @@ try {
   })
 
   await step('小安在「成員與分享」把小明加為「檢視」', async () => {
+    await ann.page.getByRole('button', { name: `換「${PROJECT}」的圖示` }).click()
+    const picker = ann.page.getByRole('dialog', { name: '選擇圖示' })
+    await picker.getByRole('searchbox').fill('行李')
+    await picker.getByRole('group', { name: '搜尋結果' }).getByRole('option', { name: 'suitcase', exact: true }).click()
+    await picker.waitFor({ state: 'hidden' })
+    await ann.page.locator('.tree-row[data-kind="project"] svg[data-icon="suitcase"]').waitFor()
     await openShare(ann.page)
     const dialog = shareDialog(ann.page)
     await dialog.getByRole('combobox', { name: '帳號名稱' }).fill('nobody')
@@ -306,12 +312,6 @@ try {
       (await row.getByRole('combobox', { name: `${MING.displayName}的角色` }).inputValue()) === 'view',
       'listed as view',
     )
-    await dialog.getByRole('button', { name: '換專案圖示' }).click()
-    const picker = ann.page.getByRole('dialog', { name: '選擇圖示' })
-    await picker.getByRole('searchbox').fill('行李')
-    await picker.getByRole('group', { name: '搜尋結果' }).getByRole('option', { name: 'suitcase', exact: true }).click()
-    await picker.waitFor({ state: 'hidden' })
-    await ann.page.locator('.tree-row[data-kind="project"] svg[data-icon="suitcase"]').waitFor()
     await dismissToasts(ann.page)
     const bad = await checkIconsOpaque(ann.page)
     assert(bad.length === 0, bad.join('; '))

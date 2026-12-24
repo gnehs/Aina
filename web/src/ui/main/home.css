@@ -11,9 +11,43 @@
   gap: 12px 24px;
   margin-bottom: 28px;
 
-  & > .page-title {
-    flex: 1 1 min(100%, 320px);
+}
+
+.home-title {
+  display: flex;
+  flex: 1 1 min(100%, 320px);
+  gap: 8px;
+  align-items: flex-start;
+  min-width: 0;
+
+  & > .page-title,
+  & > .page-title-input {
+    flex: 1;
+    min-width: 0;
     text-wrap: pretty;
+  }
+}
+
+/* As tall as one line of the name, and no smaller than a finger. */
+.home-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--aina-radius-s);
+  background: transparent;
+}
+
+button.home-icon {
+  cursor: pointer;
+
+  @media (hover: hover) {
+    &:hover {
+      background: var(--aina-hover);
+    }
   }
 }
 

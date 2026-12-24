@@ -113,6 +113,17 @@
 
 截圖：`assets/web-shell-settings.png`、`assets/web-shell-settings-mobile-dark.png`。
 
+## 專案的動作和頁面一樣（2026-12-24）
+
+專案的名稱、圖示和刪除原本放在「成員與分享」，頁面的同類動作卻在右鍵選單。現在兩者一套。
+
+- **選單的分組和順序。** 打開｜改名（F2）、換圖示、在裡面新增｜檔案、自動化、修改紀錄｜AI 夥伴、成員與分享…｜封存或取消封存、刪除專案…。頁面的選單是同樣的相對位置：打開｜改名、換圖示、在裡面新增、匯入到資料庫｜修改紀錄、匯出｜檢視連結｜刪除。
+- **改名和圖示。** 側邊欄原地改、F2、同一個圖示選擇器。專案首頁的標題旁有圖示，點圖示換、點標題改名。
+- **「成員與分享」** 只放成員、角色、AI 夥伴的權限、檢視連結和移交或離開。
+- **誰能做。** 改名和換圖示照伺服器：只有擁有者（`projects/drafts.test.ts`），封存中不行。封存和刪除也只有擁有者；任何成員都能打開「成員與分享」。
+
+截圖：`assets/project-menu-before.png`、`assets/project-menu-after.png`、`assets/project-menu-after-page.png`、`assets/project-menu-after-share.png`、`assets/project-menu-after-mobile-dark.png`。
+
 ## 大小
 
 `vite build` 的輸出：主程式 590 KB（gzip 196 KB），CSS 28 KB（gzip 6 KB），抽屜的 sheet 另外拆成 35 KB（gzip 13 KB）的動態載入。用 sourcemap 算原始碼的佔比，`@ui-sdk/core` 最大，其次是 `react-dom`，app 自己約 114 KB 原始碼。目前沒有做路由層級的拆分。

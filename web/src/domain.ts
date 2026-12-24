@@ -113,6 +113,24 @@ export function isReadOnly(project: Project): boolean {
   return project.lifecycle === 'retired' || !can(project, 'use')
 }
 
+/** A project or one of its nodes, as one string: what a sidebar row, a menu and a rename are about. */
+export type RowKey = `p:${string}` | `n:${string}`
+export const projectKey = (id: ProjectId): RowKey => `p:${id}`
+export const nodeKey = (id: NodeId): RowKey => `n:${id}`
+
+export type RowRef = { kind: 'project'; id: ProjectId } | { kind: 'node'; id: NodeId }
+export function parseKey(key: string): RowRef {
+  return key.startsWith('p:')
+    ? { kind: 'project', id: key.slice(2) as ProjectId }
+    : { kind: 'node', id: key.slice(2) as NodeId }
+}
+
+/**
+ * Who may rename a project or change its icon: the server takes it from the owner alone
+ * (server/src/projects/drafts.test.ts), and from nobody while it is archived.
+ */
+export const canNameProject = (project: Project) => can(project, 'owner') && !isReadOnly(project)
+
 export type SidebarSection = 'mine' | 'shared' | 'drafts' | 'retired'
 
 export function sectionOf(project: Project): SidebarSection {

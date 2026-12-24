@@ -1,18 +1,7 @@
 import type { TreeReorderRow } from '@ui-sdk/core'
-import { childrenOf, type NodeId, type Project, type ProjectId, type TreeNode } from '../../domain'
+import { childrenOf, nodeKey, type Project, type ProjectId, projectKey, type TreeNode } from '../../domain'
 import type { TreeState } from '../../state/workspace'
 import type { RowMeta } from '../tree/node-tree'
-
-export type RowKey = `p:${string}` | `n:${string}`
-export const projectKey = (id: ProjectId): RowKey => `p:${id}`
-export const nodeKey = (id: NodeId): RowKey => `n:${id}`
-
-export type RowRef = { kind: 'project'; id: ProjectId } | { kind: 'node'; id: NodeId }
-export function parseKey(key: string): RowRef {
-  return key.startsWith('p:')
-    ? { kind: 'project', id: key.slice(2) as ProjectId }
-    : { kind: 'node', id: key.slice(2) as NodeId }
-}
 
 export type SectionModel = {
   /** Every row in reading order, closed branches included. */

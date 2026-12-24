@@ -276,18 +276,6 @@
   }
 }
 
-.share-project {
-  display: flex;
-  flex: 0 1 320px;
-  gap: 6px;
-  min-width: 0;
-
-  & > .aina-input {
-    flex: 1;
-    min-width: 0;
-  }
-}
-
 .share-foot {
   margin: 0 calc(-1 * var(--aina-pad)) calc(-1 * var(--aina-pad));
   padding: 14px var(--aina-pad);
@@ -322,15 +310,6 @@
     grid-row: 2;
     grid-column: 1;
     margin-block: 4px;
-  }
-
-  .setting-row:has(> .share-project) {
-    flex-direction: column;
-    align-items: stretch;
-
-    & > .share-project {
-      flex: none;
-    }
   }
 }
 

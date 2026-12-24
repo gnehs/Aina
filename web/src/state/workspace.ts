@@ -13,8 +13,10 @@ import {
   nodeFromWire,
   type Project,
   type ProjectId,
+  parseKey,
   positionAfter,
   type RestorePointId,
+  type RowKey,
   type TreeNode,
 } from '../domain'
 import { text } from '../text'
@@ -53,9 +55,9 @@ export type WorkspaceState = {
   readonly trees: Readonly<Record<string, TreeState>>
   /** Row keys (`p:<id>` or `n:<id>`) open in the sidebar. Kept on this device. */
   readonly expanded: readonly string[]
-  /** The node whose name is being edited in place, and where. */
+  /** The project or node whose name is being edited in place, and where. */
   /** `isNew`: made a moment ago, so what is typed after its name goes in it. */
-  readonly renaming: { readonly id: NodeId; readonly where: 'tree' | 'title'; readonly isNew: boolean } | null
+  readonly renaming: { readonly key: RowKey; readonly where: 'tree' | 'title'; readonly isNew: boolean } | null
   /** Bumps after every write, so open lists of changes and restore points read again. */
   readonly revision: number
   /** A block to scroll to once its doc is open, from a search hit. */
@@ -210,6 +212,23 @@ async function lastWriterOf(projectId: ProjectId, nodes: readonly (string | null
 }
 
 type Sent<T> = { value: T; change?: ChangeReceipt }
+
+/** A project's name or icon: shown at once, and read again whatever the server answered. */
+async function writeProject(
+  id: ProjectId,
+  shown: Partial<Pick<Project, 'name' | 'icon'>>,
+  send: () => Promise<unknown>,
+  retry: () => void,
+): Promise<void> {
+  set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...shown } : p)) }))
+  try {
+    await send()
+    set((s) => ({ revision: s.revision + 1 }))
+  } catch (error) {
+    reportFailure(error, retry)
+  }
+  await workspace.refreshProjects()
+}
 
 /** Puts back what was just deleted. Anything else done to a tree is then the last thing, and this forgets it. */
 let undoRemove: (() => void) | null = null
@@ -477,8 +496,8 @@ export const workspace = {
     if (state.expanded.includes(key)) set({ expanded: state.expanded.filter((k) => k !== key) })
     else workspace.expand(key)
   },
-  startRename(id: NodeId, where: 'tree' | 'title' = 'tree', isNew = false) {
-    set({ renaming: { id, where, isNew } })
+  startRename(key: RowKey, where: 'tree' | 'title' = 'tree', isNew = false) {
+    set({ renaming: { key, where, isNew } })
   },
   stopRename() {
     set({ renaming: null })
@@ -561,26 +580,51 @@ export const workspace = {
     return created ? (created.id as NodeId) : undefined
   },
 
-  async rename(id: NodeId, title: string) {
+  async rename(key: RowKey, name: string): Promise<void> {
+    const ref = parseKey(key)
+    const trimmed = name.trim()
+    if (!trimmed) return
+    if (ref.kind === 'project') {
+      const project = projectById(ref.id)
+      if (!project || trimmed === project.name) return
+      return writeProject(
+        ref.id,
+        { name: trimmed },
+        () => api.call('projects.rename', { projectId: ref.id, name: trimmed }),
+        () => void workspace.rename(key, name),
+      )
+    }
+    const { id } = ref
     const node = nodeById(id)
-    const trimmed = title.trim()
-    if (!node || !trimmed || trimmed === node.title) return
+    if (!node || trimmed === node.title) return
     await mutate(node.projectId, {
       apply: (nodes) => nodes.map((n) => (n.id === id ? { ...n, title: trimmed } : n)),
       send: (basis) => api.commit('tree.rename_node', { projectId: node.projectId, basis, nodeId: id, title: trimmed }),
       settle: (nodes, value) => nodes.map((n) => (n.id === id ? { ...n, title: value.title } : n)),
-      retry: () => void workspace.rename(id, title),
+      retry: () => void workspace.rename(key, name),
     })
   },
 
-  async setIcon(id: NodeId, icon: string | null) {
+  async setIcon(key: RowKey, icon: string | null): Promise<void> {
+    const ref = parseKey(key)
+    if (ref.kind === 'project') {
+      const project = projectById(ref.id)
+      if (!project || icon === project.icon) return
+      return writeProject(
+        ref.id,
+        { icon },
+        () => api.call('projects.set_icon', { projectId: ref.id, icon }),
+        () => void workspace.setIcon(key, icon),
+      )
+    }
+    const { id } = ref
     const node = nodeById(id)
     if (!node || icon === node.icon) return
     await mutate(node.projectId, {
       apply: (nodes) => nodes.map((n) => (n.id === id ? { ...n, icon } : n)),
       send: (basis) => api.commit('tree.set_icon', { projectId: node.projectId, basis, nodeId: id, icon }),
       settle: (nodes, value) => nodes.map((n) => (n.id === id ? { ...n, icon: value.icon } : n)),
-      retry: () => void workspace.setIcon(id, icon),
+      retry: () => void workspace.setIcon(key, icon),
     })
   },
 

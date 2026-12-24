@@ -14,15 +14,18 @@ import {
   MenuSubContent,
   MenuSubTrigger,
 } from '@ui-sdk/react/menu'
-import type { ComponentProps, ReactNode } from 'react'
+import { type ComponentProps, Fragment, type ReactNode } from 'react'
 import {
   type AgentAccess,
   agentAccesses,
   can,
+  canNameProject,
   canSeeHistory,
   isReadOnly,
   type NodeKind,
+  nodeKey,
   type Project,
+  parseKey,
 } from '../../domain'
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
@@ -37,14 +40,15 @@ import {
   iconPicker,
   leaveDetails,
   leaveDrawer,
+  openDeleteProject,
   openExport,
   openHistory,
   openLink,
+  openShare,
   type RowMenuPayload,
   rowMenu,
   setPanel,
 } from '../overlays'
-import { parseKey } from './rows'
 
 function Item({
   icon,
@@ -83,17 +87,24 @@ function KindItems() {
   })
 }
 
+/** What a menu is about: a project, or a node in one. */
 function targetOf(payload: RowMenuPayload | undefined) {
   if (!payload) return null
-  const ref = parseKey(payload.key)
+  const { key } = payload
+  const ref = parseKey(key)
   if (ref.kind === 'node') {
     const node = nodeById(ref.id)
     const project = node && projectById(node.projectId)
-    return node && project ? { node, project, name: node.title } : null
+    return node && project
+      ? { key, node, project, name: node.title, icon: node.icon, nameable: !isReadOnly(project) }
+      : null
   }
   const project = projectById(ref.id)
-  return project ? { node: undefined, project, name: project.name } : null
+  return project
+    ? { key, node: undefined, project, name: project.name, icon: project.icon, nameable: canNameProject(project) }
+    : null
 }
+type Target = NonNullable<ReturnType<typeof targetOf>>
 
 const canRetire = (p: Project) => p.lifecycle === 'active' && can(p, 'owner')
 const canActivate = (p: Project) => p.lifecycle !== 'active' && can(p, 'owner')
@@ -175,11 +186,19 @@ export function RowMenu() {
     } else if (value === 'automation') {
       navigate(automationRoute(project.id))
       setPanel('drawer', false)
-    } else if (value === 'rename' && node) {
-      workspace.startRename(node.id, onPage ? 'title' : 'tree')
-    } else if (value === 'icon' && node) {
-      const row = document.querySelector<HTMLElement>(`[data-row-key="n:${CSS.escape(node.id)}"]`)
-      void iconPicker.open({ payload: { id: node.id, icon: node.icon }, anchor: row ?? undefined })
+    } else if (value === 'rename') {
+      workspace.startRename(target.key, onPage ? 'title' : 'tree')
+    } else if (value === 'icon') {
+      // Beside its row, or beside the icon on its page where no row is on screen.
+      const key = CSS.escape(target.key)
+      const beside =
+        document.querySelector<HTMLElement>(`[data-row-key="${key}"]`) ??
+        document.querySelector<HTMLElement>(`[data-icon-of="${key}"]`)
+      void iconPicker.open({ payload: { key: target.key, icon: target.icon }, anchor: beside ?? undefined })
+    } else if (value === 'share') {
+      leaveDrawer(() => openShare(project.id))
+    } else if (value === 'remove-project') {
+      leaveDrawer(() => openDeleteProject(project.id))
     } else if (value === 'history') {
       openHistory({ projectId: project.id, nodeId: node ? node.id : null })
     } else if (value === 'export' && node && canExport(node.kind)) {
@@ -204,7 +223,7 @@ export function RowMenu() {
         if (!created) return
         const show = (where: 'title' | 'tree') => {
           navigate({ name: 'node', projectId: project.id, nodeId: created })
-          workspace.startRename(created, where, true)
+          workspace.startRename(nodeKey(created), where, true)
         }
         if (onPage) show('title')
         else leaveDrawer(show)
@@ -218,8 +237,6 @@ export function RowMenu() {
         {(state) => {
           const target = targetOf(state.payload)
           if (!target) return null
-          const readOnly = isReadOnly(target.project)
-          const onPage = state.payload?.mode === 'page'
           if (state.payload?.mode === 'add' || state.payload?.mode === 'page-add') {
             return (
               <MenuGroup>
@@ -228,98 +245,148 @@ export function RowMenu() {
               </MenuGroup>
             )
           }
-          return (
-            <>
-              {onPage ? null : (
-                <Item value="open" icon={<AinaIcon name="square-arrow-right-up" />}>
-                  {text.nodeMenu.open}
-                </Item>
-              )}
-              {target.node ? null : (
-                <Item value="files" icon={<AinaIcon name="folder" />}>
-                  {text.files.menu}
-                </Item>
-              )}
-              {!target.node && can(target.project, 'develop') ? (
-                <Item value="automation" icon={<AinaIcon name="bolt" />}>
-                  {text.automation.title}
-                </Item>
-              ) : null}
-              {target.node ? null : <AgentAccessMenu project={target.project} />}
-              {!readOnly && target.node ? (
-                <>
-                  <Item value="rename" icon={<AinaIcon name="pen" />}>
-                    {text.nodeMenu.rename}
-                    {onPage ? null : <kbd className="menu-shortcut">F2</kbd>}
-                  </Item>
-                  {onPage ? null : (
-                    <Item value="icon" icon={<AinaIcon name="smile-circle" />}>
-                      {text.nodeMenu.changeIcon}
-                    </Item>
-                  )}
-                </>
-              ) : null}
-              {!readOnly ? (
-                <MenuSub>
-                  <MenuSubTrigger className="aina-menu-item">
-                    <MenuItemIcon className="aina-menu-icon">
-                      <AinaIcon name="add" />
-                    </MenuItemIcon>
-                    {text.nodeMenu.addChild}
-                    <AinaIcon className="menu-sub-chevron" name="alt-arrow-right" />
-                  </MenuSubTrigger>
-                  <MenuSubContent className="aina-menu">
-                    <AddItems />
-                  </MenuSubContent>
-                </MenuSub>
-              ) : null}
-              {!readOnly && target.node?.kind === 'database' ? (
-                <Item value="import-rows" icon={<AinaIcon name="upload-minimalistic" />}>
-                  {text.imports.intoDatabase}
-                </Item>
-              ) : null}
-              {canSeeHistory(target.project) ? (
-                <Item value="history" icon={<AinaIcon name="history" />}>
-                  {text.history.title}
-                </Item>
-              ) : null}
-              {target.node && canExport(target.node.kind) ? (
-                <Item value="export" icon={<AinaIcon name="download-minimalistic" />}>
-                  {text.nodeMenu.export}
-                </Item>
-              ) : null}
-              {target.node && canLink(target.node.kind) && can(target.project, 'owner') ? (
-                <Item value="link" icon={<AinaIcon name="link" />}>
-                  {text.links.menu}
-                </Item>
-              ) : null}
-              {!target.node && (canRetire(target.project) || canActivate(target.project)) ? (
-                <>
-                  <MenuSeparator className="aina-menu-separator" />
-                  {canRetire(target.project) ? (
-                    <Item value="retire" icon={<AinaIcon name="archive" />}>
-                      {text.projectMenu.retire}
-                    </Item>
-                  ) : (
-                    <Item value="activate" icon={<AinaIcon name="archive-up" />}>
-                      {target.project.lifecycle === 'draft' ? text.projectMenu.keepDraft : text.projectMenu.activate}
-                    </Item>
-                  )}
-                </>
-              ) : null}
-              {!readOnly && target.node ? (
-                <>
-                  <MenuSeparator className="aina-menu-separator" />
-                  <Item value="delete" destructive icon={<AinaIcon name="trash-bin-trash" />}>
-                    {text.nodeMenu.delete}
-                    {onPage ? null : <kbd className="menu-shortcut">Del</kbd>}
-                  </Item>
-                </>
-              ) : null}
-            </>
-          )
+          const onPage = state.payload?.mode === 'page'
+          const groups = (target.node ? nodeGroups(target, onPage) : projectGroups(target, onPage))
+            .map((items) => items.filter(Boolean))
+            .filter((items) => items.length)
+          return groups.map((items, i) => (
+            // The order of the groups is fixed, and one that is empty for this person is not there at all.
+            // biome-ignore lint/suspicious/noArrayIndexKey: a menu is drawn anew each time it opens
+            <Fragment key={i}>
+              {i ? <MenuSeparator className="aina-menu-separator" /> : null}
+              {items}
+            </Fragment>
+          ))
         }}
       </MenuContent>
     </Menu>
   )
+}
+
+/** Open, then what changes the thing itself: the same items in the same places for a project and a node. */
+function naming(target: Target, onPage: boolean): ReactNode[] {
+  const { node } = target
+  return [
+    target.nameable ? (
+      <Item key="rename" value="rename" icon={<AinaIcon name="pen" />}>
+        {text.nodeMenu.rename}
+        {onPage ? null : <kbd className="menu-shortcut">F2</kbd>}
+      </Item>
+    ) : null,
+    // A node's page has its icon in the details column that holds this menu.
+    target.nameable && !(node && onPage) ? (
+      <Item key="icon" value="icon" icon={<AinaIcon name="smile-circle" />}>
+        {text.nodeMenu.changeIcon}
+      </Item>
+    ) : null,
+    isReadOnly(target.project) ? null : (
+      <MenuSub key="add">
+        <MenuSubTrigger className="aina-menu-item">
+          <MenuItemIcon className="aina-menu-icon">
+            <AinaIcon name="add" />
+          </MenuItemIcon>
+          {text.nodeMenu.addChild}
+          <AinaIcon className="menu-sub-chevron" name="alt-arrow-right" />
+        </MenuSubTrigger>
+        <MenuSubContent className="aina-menu">
+          <AddItems />
+        </MenuSubContent>
+      </MenuSub>
+    ),
+  ]
+}
+
+const open = (onPage: boolean) =>
+  onPage ? null : (
+    <Item key="open" value="open" icon={<AinaIcon name="square-arrow-right-up" />}>
+      {text.nodeMenu.open}
+    </Item>
+  )
+
+const history = (project: Project) =>
+  canSeeHistory(project) ? (
+    <Item key="history" value="history" icon={<AinaIcon name="history" />}>
+      {text.history.title}
+    </Item>
+  ) : null
+
+function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
+  const { project } = target
+  return [
+    [open(onPage)],
+    naming(target, onPage),
+    [
+      <Item key="files" value="files" icon={<AinaIcon name="folder" />}>
+        {text.files.menu}
+      </Item>,
+      can(project, 'develop') ? (
+        <Item key="automation" value="automation" icon={<AinaIcon name="bolt" />}>
+          {text.automation.title}
+        </Item>
+      ) : null,
+      history(project),
+    ],
+    [
+      <AgentAccessMenu key="agents" project={project} />,
+      <Item key="share" value="share" icon={<AinaIcon name="users-group-rounded" />}>
+        {text.share.menu}
+      </Item>,
+    ],
+    [
+      canRetire(project) ? (
+        <Item key="retire" value="retire" icon={<AinaIcon name="archive" />}>
+          {text.projectMenu.retire}
+        </Item>
+      ) : canActivate(project) ? (
+        <Item key="activate" value="activate" icon={<AinaIcon name="archive-up" />}>
+          {project.lifecycle === 'draft' ? text.projectMenu.keepDraft : text.projectMenu.activate}
+        </Item>
+      ) : null,
+      can(project, 'owner') ? (
+        <Item key="remove" value="remove-project" destructive icon={<AinaIcon name="trash-bin-trash" />}>
+          {text.share.deleteOpen}
+        </Item>
+      ) : null,
+    ],
+  ]
+}
+
+function nodeGroups(target: Target, onPage: boolean): ReactNode[][] {
+  const { node, project } = target
+  if (!node) return []
+  const readOnly = isReadOnly(project)
+  return [
+    [open(onPage)],
+    [
+      ...naming(target, onPage),
+      !readOnly && node.kind === 'database' ? (
+        <Item key="rows" value="import-rows" icon={<AinaIcon name="upload-minimalistic" />}>
+          {text.imports.intoDatabase}
+        </Item>
+      ) : null,
+    ],
+    [
+      history(project),
+      canExport(node.kind) ? (
+        <Item key="export" value="export" icon={<AinaIcon name="download-minimalistic" />}>
+          {text.nodeMenu.export}
+        </Item>
+      ) : null,
+    ],
+    [
+      canLink(node.kind) && can(project, 'owner') ? (
+        <Item key="link" value="link" icon={<AinaIcon name="link" />}>
+          {text.links.menu}
+        </Item>
+      ) : null,
+    ],
+    [
+      readOnly ? null : (
+        <Item key="delete" value="delete" destructive icon={<AinaIcon name="trash-bin-trash" />}>
+          {text.nodeMenu.delete}
+          {onPage ? null : <kbd className="menu-shortcut">Del</kbd>}
+        </Item>
+      ),
+    ],
+  ]
 }
