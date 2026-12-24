@@ -17,6 +17,8 @@
 /* The name and the role are one thing to fill in, so they stand in one box. */
 
 .share-add {
+  /* Not as wide as the field would like to be: on a phone the button after it has to stay on the screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding-bottom: 14px;
 

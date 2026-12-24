@@ -135,6 +135,10 @@
 .change-was {
   display: grid;
   grid-template-columns: 3em minmax(0, 1fr);
+
+  &:lang(en) {
+    grid-template-columns: 5em minmax(0, 1fr);
+  }
   text-decoration: none;
 
   &:is(del) {

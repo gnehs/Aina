@@ -239,7 +239,6 @@
     font-weight: 600;
   }
   & .details-field {
-    grid-template-columns: 68px minmax(0, 1fr);
     align-items: start;
 
     & > * {
