@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { repoRoot } from './compose'
 import { docker } from './docker'
 import { boundariesOf, judge, readReport, type Seen, skippedEverywhere } from './isolation'
-import { buildPlace, buildReal, diskOf, inPlace, type PlaceName, real } from './places'
+import { asIfNoLandlock, buildPlace, buildReal, diskOf, inPlace, type PlaceName, real } from './places'
 
 const asked = process.argv.slice(2)
 const at = asked.indexOf('--platform')
@@ -72,7 +72,13 @@ type Ran = { readonly code: number; readonly seen: Seen[] }
 const run: Readonly<Record<Where, (names: ReadonlySet<string>) => Promise<Ran>>> = {
   aina: (names) => inContainer('aina', names),
   browser: (names) => inContainer('browser', names),
-  terminal: (names) => inContainer('terminal', names),
+  async terminal(names) {
+    const first = await inContainer('terminal', names)
+    const backends = new Set([...names].filter((name) => name.startsWith('backend/')))
+    if (!backends.size) return first
+    const second = await inContainer('terminal', backends, [asIfNoLandlock])
+    return { code: first.code || second.code, seen: [...first.seen, ...second.seen] }
+  },
   async containers(names) {
     const dir = mkdtempSync(join(tmpdir(), 'aina-isolation-'))
     const report = join(dir, 'report.xml')
@@ -101,14 +107,14 @@ const run: Readonly<Record<Where, (names: ReadonlySet<string>) => Promise<Ran>>>
     return { code: worst, seen }
   },
 }
-async function inContainer(place: PlaceName, names: ReadonlySet<string>): Promise<Ran> {
+async function inContainer(place: PlaceName, names: ReadonlySet<string>, env: readonly string[] = []): Promise<Ran> {
   await buildPlace(images, place)
   const [report, code] = [`${diskOf(place)}/report.xml`, `${diskOf(place)}/code`]
   // The tests get a pipe of their own: bun leaves the one it writes to in a state in which `cat` gives up
   // halfway when nobody reads fast enough, and half a report looks like tests that were never run.
   const tests = `{ ${testCommand(names, report).join(' ')}; echo $? > ${code}; } 2>&1 | cat`
   const script = `${tests}; echo '${mark}'; cat ${report}; exit "$(cat ${code})"`
-  const ran = await shown(['docker', ...inPlace(images, place, ['sh', '-c', script])])
+  const ran = await shown(['docker', ...inPlace(images, place, ['sh', '-c', script], env)])
   const [, xml = ''] = ran.out.split(mark)
   return { code: ran.code, seen: readReport(xml) }
 }

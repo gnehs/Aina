@@ -6,7 +6,17 @@
  * runs beside the backend one, as in that container.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
-import { chmodSync, chownSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  chownSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { backendWords } from '../core/text-programs'
@@ -20,6 +30,8 @@ import {
   codeOf,
   eventually,
   held,
+  outside,
+  rooted,
   startedBackend,
   testFolder,
   unit,
@@ -53,9 +65,11 @@ async function staying(b: Started, who: string, app = 'nod_app', first = '') {
   // One that fails before says so here, and not past the test: that would go on to the next without its `finally`.
   const call = await Promise.race([eventually(() => gate.calls[0]), done.then(() => undefined)])
   if (call?.kind !== 'action') throw new Error('not what was asked')
-  const here = call.input as { pid: number; uid: number; home: string }
+  const said = call.input as { pid: number; uid: number; home: string }
+  const here = { ...said, home: outside(said.home) }
+  expect(existsSync(here.home)).toBe(true)
   // Of root, with the program in it. Its files lie elsewhere.
-  const folder = join(b.dir, 'run', `${here.uid}`)
+  const folder = join(b.runtime, `${here.uid}`)
   return {
     ...here,
     folder,
@@ -102,7 +116,7 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
       `cat ${program}`,
       `sh -c 'echo x >> ${program}'`,
       `rm -f ${program}`,
-      `ls ${join(dir, 'run')}`,
+      `ls ${b.runtime}`,
       `ls ${one.folder}`,
       `cat ${one.home}/mine`,
       `touch ${join(dir, 'run', 'here')}`,
@@ -132,8 +146,6 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
       b.runner,
       unit(actor, 'usr_one'),
       `${canDo}
-       const status = fs.readFileSync('/proc/self/status', 'utf8')
-       const line = (name) => status.match(new RegExp('^' + name + ':[ \\\\t]*(.*)$', 'm'))?.[1].trim()
        const reads = {}
        for (const [name, path] of Object.entries({
          aina: ${JSON.stringify(ours())},
@@ -141,14 +153,14 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
          projects: ${JSON.stringify(join(dir, 'workspaces', project))},
          program: ${JSON.stringify(join(other.folder, 'program.js'))},
          tmp: ${JSON.stringify(join(other.home, 'theirs'))},
-         backends: ${JSON.stringify(join(dir, 'run'))},
+         backends: ${JSON.stringify(b.runtime)},
          environ: '/proc/${other.pid}/environ',
          memory: '/proc/${other.pid}/mem',
          root: '/proc/${other.pid}/root/etc/passwd',
          terminal: '/proc/${process.pid}/environ',
        })) reads[name] = await can(() => (fs.statSync(path).isDirectory() ? fs.readdirSync(path) : fs.readFileSync(path)))
        const writes = {}
-       const own = ${JSON.stringify(join(dir, 'run'))} + '/' + process.getuid()
+       const own = ${JSON.stringify(b.runtime)} + '/' + process.getuid()
        for (const [name, path] of Object.entries({
          program: own + '/program.js', folder: own + '/new', backends: ${JSON.stringify(join(dir, 'run', 'new'))},
          workspaces: ${JSON.stringify(join(dir, 'workspaces', 'new'))}, tmp: '/tmp/new', run: '/run/new', app: '/app/new',
@@ -160,10 +172,13 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
          sockets: [await reach({ path: ${JSON.stringify(join(other.folder, 's'))} }),
            await reach({ path: ${JSON.stringify(b.socket)} }),
            await reach({ path: ${JSON.stringify(join(dir, 'sock', 't.sock'))} })],
-         uid: process.getuid(), groups: line('Groups'), rights: line('CapEff'), more: line('NoNewPrivs'),
+         uid: process.getuid(), pid: process.pid,
          env: Object.keys(process.env).sort(),
        }`,
     )
+    // By the kernel, from outside: not every process has a /proc to look in.
+    const status = readFileSync(`/proc/${got.pid}/status`, 'utf8')
+    const line = (name: string) => status.match(new RegExp(`^${name}:[ \\t]*(.*)$`, 'm'))?.[1]?.trim()
     const denied = expect.stringMatching(/^(EACCES|EPERM|ENOENT|ECONNREFUSED|EROFS)$/)
     const all = (names: string[]) => Object.fromEntries(names.map((n) => [n, denied]))
     expect(got.reads).toEqual(
@@ -177,7 +192,12 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
     expect(got.sockets).toEqual([denied, denied, denied])
     expect(got.uid).toBeGreaterThanOrEqual(firstBackendUser)
     expect(got.uid).not.toBe(other.uid)
-    expect([got.groups, got.rights, got.more]).toEqual(['', '0000000000000000', '1'])
+    expect([line('Groups'), line('CapEff'), line('CapPrm'), line('NoNewPrivs')]).toEqual([
+      '',
+      '0000000000000000',
+      '0000000000000000',
+      '1',
+    ])
     // Nothing of the environment of the program that started it.
     expect(got.env).toEqual(['BUN_RUNTIME_TRANSPILER_CACHE_PATH', 'HOME', 'PATH', 'TMPDIR'])
     await other.letGo()
@@ -214,26 +234,55 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
     )
     expect(got).toEqual([true, 'hi\n', '1\n', 'HI\n'])
   })
+  test.skipIf(!rooted)('without /proc a program still finds real paths and what memory it had', async () => {
+    const got = await act<Record<string, unknown>>(
+      b.runner,
+      unit(
+        `import { promises, realpath, realpathSync } from 'node:fs'\nconst named = { promises, realpath, realpathSync }\n${actor.replace("'keep',", "'keep', 'named',").replace('keep))', 'keep, named))')}`,
+      ),
+      `${canDo}
+       const [here, link] = [os.tmpdir(), os.tmpdir() + '/link']
+       fs.mkdirSync(here + '/folder')
+       fs.symlinkSync('folder', link)
+       fs.symlinkSync('round', here + '/round')
+       const later = (f) => new Promise((done, no) => f(link, (e, path) => (e ? no(e) : done(path))))
+       const all = [fs, named].map(async (from) => [from.realpathSync(link), from.realpathSync.native(link),
+         await later(from.realpath), await later(from.realpath.native), await from.promises.realpath(link)])
+       const { rss, heapUsed } = process.memoryUsage()
+       return {
+         paths: [...new Set((await Promise.all(all)).flat())].map((path) => path === here + '/folder'),
+         round: await can(() => fs.realpathSync(here + '/round')),
+         none: await can(() => fs.promises.realpath(here + '/none')),
+         memory: [rss > 1e6, heapUsed > 1e4, process.memoryUsage.rss() >= rss],
+         env: Object.keys(process.env).filter((name) => name.startsWith('npm_')),
+       }`,
+    )
+    const memory = [true, true, true]
+    expect(got).toEqual({ paths: [true], round: 'ELOOP', none: 'ENOENT', memory, env: [] })
+  })
   test('a backend holds no way in or out but its own socket', async () => {
-    const got = await act<{ sockets: number; known: number; files: string[] }>(
+    const got = await act<{ pid: number; held: Record<string, number[]> }>(
       b.runner,
       unit(actor),
-      `const mine = new Set(fs.readFileSync('/proc/self/net/unix', 'utf8').split('\\n').map((l) => l.trim().split(/\\s+/)[6]))
-       let sockets = 0, known = 0
-       const files = []
-       for (const fd of fs.readdirSync('/proc/self/fd')) {
-         let to
-         try { to = fs.readlinkSync('/proc/self/fd/' + fd) } catch { continue }
-         if (Number(fd) < 3) continue
-         const inode = to.match(/^socket:\\[(\\d+)\\]$/)?.[1]
-         if (inode) { sockets++; if (mine.has(inode)) known++ }
-         else if (to.startsWith('/') && !to.startsWith('/proc/') && !to.startsWith('/dev/')) files.push(to)
+      `const held = { sockets: [], folders: [], files: [] }
+       for (let fd = 3; fd < 1024; fd++) {
+         let is
+         try { is = fs.fstatSync(fd) } catch { continue }
+         if (is.isSocket()) held.sockets.push(is.ino)
+         else if (is.isDirectory()) held.folders.push(fd)
+         else if (is.isFile()) held.files.push(is.ino)
        }
-       return { sockets, known, files }`,
+       return { pid: process.pid, held }`,
     )
+    const known = readFileSync(`/proc/${got.pid}/net/unix`, 'utf8')
+      .split('\n')
+      .map((l) => Number(l.trim().split(/\s+/)[6]))
     // One, made in its own empty network: none of the program's or of aina's was handed down.
-    expect([got.sockets, got.known]).toEqual([1, 1])
-    expect(got.files.filter((f) => !f.startsWith('/app/'))).toEqual([])
+    expect(got.held.sockets).toHaveLength(1)
+    expect(known).toContain(got.held.sockets?.[0] as number)
+    expect(got.held.folders).toEqual([])
+    const program = statSync(rooted ? '/usr/lib/aina/backend.js' : join(import.meta.dir, 'main.ts'))
+    expect(got.held.files?.filter((ino) => ino !== program.ino)).toEqual([])
   })
 
   test('a backend reaches no network: not out, not the host, not aina, not this machine', async () => {
@@ -287,10 +336,12 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
        fs.writeFileSync(os.tmpdir() + '/seen', 'of usr_one')
        return { home: process.env.HOME, uid: process.getuid() }`,
     )
+    const home = outside(left1.home)
+    expect(existsSync(join(home, 'seen'))).toBe(true)
     const look = `${canDo}
        return {
          global: globalThis.seen ?? keep.seen ?? null,
-         tmp: await can(() => fs.readFileSync(${JSON.stringify(join(left1.home, 'seen'))})),
+         tmp: await can(() => fs.readFileSync(${JSON.stringify(join(home, 'seen'))})),
          own: fs.readdirSync(os.tmpdir()),
        }`
     // While the first is still there.
@@ -298,7 +349,7 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
     expect(beside).toMatchObject({ global: null, own: [] })
     expect(beside.tmp).not.toBe('yes')
     await eventually(() => !left().some((p) => p.uid === left1.uid))
-    await eventually(() => !existsSync(left1.home))
+    await eventually(() => !existsSync(home))
     const after = await act<Record<string, unknown>>(b.runner, next, look)
     expect(after).toMatchObject({ global: null, own: [] })
     expect(after.tmp).not.toBe('yes')
@@ -326,7 +377,7 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
     const asked = calls.length
     await Bun.sleep(3_000)
     expect(left()).toEqual([])
-    expect(readdirSync(join(dir, 'run')).filter((n) => !n.startsWith('.'))).toEqual([])
+    expect(readdirSync(b.runtime).filter((n) => !n.startsWith('.'))).toEqual([])
     expect(calls.length).toBe(asked)
     expect(asked).toBeLessThanOrEqual(1)
   }, 30_000)
@@ -459,8 +510,9 @@ describe.skipIf(!contained)('without the locks nothing runs', () => {
       const b = await startedBackend({}, { tools: own })
       try {
         expect(await b.runner.problem()).toBeNull()
-        const devices = `return fs.readFileSync('/proc/self/net/dev', 'utf8')`
-        expect(await act<string>(b.runner, unit(actor), devices)).toContain('spare:')
+        const one = await staying(b, 'usr_one')
+        expect(readFileSync(`/proc/${one.pid}/net/dev`, 'utf8')).toContain('spare:')
+        await one.letGo()
       } finally {
         await b.stop()
       }
@@ -495,12 +547,110 @@ exec ${tools.setpriv} "\${own[@]}" "$@"
       rmSync(dir, { recursive: true, force: true })
     }
   }
-  test('when the kernel has no Landlock', () =>
-    withSetpriv('--landlock-*', 'exit 1', (own) => refuses({ tools: own }, backendWords.no_landlock)))
-  test('when the files of others are not closed after all', () =>
-    withSetpriv('--landlock-*', ':', (own) => refuses({ tools: own }, backendWords.not_apart)))
+  /** `unshare` as it is, but for one of the namespaces it is to make. */
+  async function withoutNew(option: string, run: (own: Tools) => Promise<void>) {
+    const dir = testFolder()
+    const unshare = join(dir, 'unshare')
+    writeFileSync(unshare, `#!/bin/bash\nexec ${tools.unshare} "\${@/#${option}/--keep-caps}"\n`)
+    chmodSync(unshare, 0o755)
+    try {
+      await run({ ...tools, unshare })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  test('when it shares memory with the program', () =>
+    withoutNew('--ipc', (own) =>
+      refuses({ tools: own }, backendWords.not_apart, {}, 'the shared memory of the program'),
+    ))
+  test.skipIf(rooted)('when Landlock is there and cannot be used, which is no reason for the other way', () =>
+    withSetpriv('--landlock-*', 'exit 1', (own) => refuses({ tools: own }, backendWords.no_landlock)),
+  )
+  test.skipIf(rooted)('when the files of others are not closed after all', () =>
+    withSetpriv('--landlock-*', ':', (own) => refuses({ tools: own }, backendWords.not_apart)),
+  )
+
+  /** `perl` as it is, but that what it is told, in lines, goes through `sed` when it is to change the root. */
+  async function withPerl(sed: string, run: (own: Tools) => Promise<void>) {
+    const dir = testFolder()
+    const perl = join(dir, 'perl')
+    writeFileSync(
+      perl,
+      `#!/bin/bash
+if [[ "$*" == *'chroot('* ]]; then
+  mapfile -d '' -t told < <(printf '%s\\0' "$@" | /usr/bin/sed -z ${JSON.stringify(sed)})
+  set -- "\${told[@]}"
+fi
+exec ${tools.perl} "$@"
+`,
+    )
+    chmodSync(perl, 0o755)
+    try {
+      await run({ ...tools, perl })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  const change = 'chroot(.root) &&'
+  describe.skipIf(!rooted)('where the kernel has no Landlock', () => {
+    test('with all of them it runs, by the same way of changing them', () =>
+      withPerl('s/none of it/is changed/', async (own) => {
+        const b = await startedBackend({}, { tools: own })
+        try {
+          expect(await b.runner.problem()).toBeNull()
+          expect(await act<number>(b.runner, unit(actor), 'return 1')).toBe(1)
+        } finally {
+          await b.stop()
+        }
+      }))
+    test('when the root is not changed after all', () =>
+      withPerl(`s/${change}/1 \\&\\&/`, (own) =>
+        refuses({ tools: own }, backendWords.not_apart, {}, 'the root is what it was'),
+      ))
+    test('when a folder outside is left open', () =>
+      withPerl(`s/${change}/POSIX::open("\\/") \\&\\& &/`, (own) =>
+        refuses({ tools: own }, backendWords.not_apart, {}, 'is open'),
+      ))
+    test('when it keeps its rights', () =>
+      withPerl('s/^-all$/+all/', (own) => refuses({ tools: own }, backendWords.not_apart, {}, 'from outside, Cap')))
+    test('when it cannot tell which network or shared memory it is in', async () => {
+      for (const which of ['net', 'ipc']) {
+        await withPerl(`s/'${which}'/'none'/`, (own) =>
+          refuses({ tools: own }, backendWords.not_apart, {}, 'its none cannot be told'),
+        )
+      }
+    })
+    test('when it is not under the list of calls', () =>
+      withPerl('/^--seccomp-filter$/,+1d', (own) =>
+        refuses({ tools: own }, backendWords.not_apart, {}, 'from outside, Seccomp_filters'),
+      ))
+    test('when the kernel tells nothing of it', async () => {
+      const gone = () => {
+        throw new Error('no such file')
+      }
+      await refuses({ statusOf: gone }, backendWords.not_apart, {}, 'it cannot be looked at')
+      await refuses({ statusOf: () => '' }, backendWords.not_apart, {}, 'CapInh is not told')
+    })
+    test('when the image has no root for it', () => refuses({ root: '/srv' }, backendWords.no_landlock))
+    test('a process is looked at each time, before it has anything of the app', async () => {
+      let told = (pid: number) => readFileSync(`/proc/${pid}/status`, 'utf8')
+      const b = await startedBackend({}, { statusOf: (pid) => told(pid) })
+      try {
+        expect(await b.runner.problem()).toBeNull()
+        told = () => 'CapInh:\t0000000000000000\nCapPrm:\t0000000000000001\n'
+        const loud = `console.log('it ran')\n${actor}`
+        expect(await why(act(b.runner, unit(loud), 'return 1'))).toBe('crashed')
+        expect(b.logged.join('\n')).toContain('not shut off: CapPrm is 0000000000000001')
+        expect(b.records.map((r) => r.output)).toEqual([''])
+        expect(left()).toEqual([])
+      } finally {
+        await b.stop()
+      }
+    })
+  })
+
   // One that ends each connection at once: what is asked for has been reached all the same.
-  test('when a process could open the socket of aina', async () => {
+  test.skipIf(rooted)('when a process could open the socket of aina', async () => {
     const dir = testFolder()
     const path = join(dir, 'anyone.sock')
     const server = createServer((s) => s.destroy()).listen(path)

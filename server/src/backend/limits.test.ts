@@ -4,7 +4,6 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readdirSync } from 'node:fs'
-import { join } from 'node:path'
 import { backendWords } from '../core/text-programs'
 import { able, act, actor, asked, eventually, held, mac, noEnv, startedBackend, unit, why } from '../testing/backend'
 import type { Env, Unit } from './contract'
@@ -380,7 +379,7 @@ describe.skipIf(!able)('what everyone shares', () => {
     await b.runner.end(() => true, 0)
     // Its folder is gone, however deep it went.
     expect(b.logged.filter((m) => m.includes('ENAMETOOLONG'))).toEqual([])
-    expect(readdirSync(mac ? b.dir : join(b.dir, 'run')).filter((n) => /^\d+$/.test(n))).toEqual([])
+    expect(readdirSync(mac ? b.dir : b.runtime).filter((n) => /^\d+$/.test(n))).toEqual([])
     expect(await b.runner.problem()).toBeNull()
   }, 30_000)
 })

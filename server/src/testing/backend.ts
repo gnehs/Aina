@@ -1,7 +1,7 @@
 /** The backend program for real, and asking it for things, as its tests do. */
 import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { reader } from '../backend/config'
 import {
   type BackendAnswer,
@@ -19,7 +19,7 @@ import { createMacos } from '../backend/macos'
 import { createBackendRunner } from '../backend/runner'
 import type { Sandbox } from '../backend/sandbox'
 import type { NodeId } from '../core/ids'
-import type { Tools } from '../programs/linux-steps'
+import { askLandlock, findTools, type Tools } from '../programs/linux-steps'
 
 export const mac = process.platform === 'darwin'
 /** Linux needs root and the capabilities of compose.yaml: `bun run --cwd server test:terminal`. */
@@ -42,10 +42,20 @@ type Options = {
   readonly temporary?: readonly string[]
   /** Linux: how many of those it takes. One is for trying the limits. */
   readonly folders?: number
+  /** Linux without Landlock: what a process sees as `/`, and what the kernel tells of one. */
+  readonly root?: string
+  readonly statusOf?: (pid: number) => string
 }
 
+const asIfNone = !!process.env.AINA_TEST_NO_LANDLOCK
+/** The kernel has no Landlock, or the tests are run as if: `/usr` is all a process sees (linux.ts, `root`). */
+export const rooted =
+  asIfNone ||
+  (!mac && able && Bun.spawnSync([(findTools() as Tools).perl, '-e', askLandlock]).stdout.toString() === 'none')
+/** What a process says its folder is, as others find it. */
+export const outside = (home: string) => (rooted ? `/usr${home}` : home)
 /** The folders of compose.yaml no program of a test has yet. Each takes a few: two may run at once. */
-const places = '/run/aina-backend-tmp'
+const places = '/usr/aina/tmp'
 const spare = existsSync(places) ? readdirSync(places).map((name) => join(places, name, 'own')) : []
 
 export function testFolder() {
@@ -59,6 +69,11 @@ export async function startedBackend(over: Over = {}, options: Options = {}) {
   const { sandboxed = (s: Sandbox) => s, aina, tools } = options
   const dir = options.dir ?? testFolder()
   const socket = join(dir, 'sock', 'b.sock')
+  const runtime = join('/usr/aina/run', basename(dir))
+  if (able && !mac) {
+    mkdirSync(runtime, { recursive: true })
+    for (const passed of [dirname(runtime), runtime]) chmodSync(passed, 0o711)
+  }
   const taken = spare.splice(0, options.folders ?? 8)
   if (aina !== undefined) {
     mkdirSync(join(dir, 'sock'), { recursive: true, mode: 0o700 })
@@ -67,13 +82,16 @@ export async function startedBackend(over: Over = {}, options: Options = {}) {
   const read = reader({})
   const logged: string[] = []
   const log = (m: string) => logged.push(m)
-  const self = [process.execPath, entry] as const
+  const self = [process.execPath, rooted ? '/usr/lib/aina/backend.js' : entry] as const
   const sandbox = sandboxed(
     mac
       ? createMacos({ self, ainaSocket: socket, agreed: true })
       : createLinux({
-          runtime: join(dir, 'run'),
+          runtime,
           temporary: () => options.temporary ?? taken,
+          root: options.root ?? '/usr',
+          ...(asIfNone ? { landlock: 'none' } : {}),
+          ...(options.statusOf ? { statusOf: options.statusOf } : {}),
           self,
           ainaSocket: options.ainaSocket ?? socket,
           aina: () => (aina === undefined ? [] : [aina]),
@@ -98,6 +116,8 @@ export async function startedBackend(over: Over = {}, options: Options = {}) {
   runner.onRun((r) => records.push(r))
   return {
     dir,
+    /** Where the sandbox keeps a folder for each process. */
+    runtime,
     socket,
     host,
     runner,
@@ -108,6 +128,7 @@ export async function startedBackend(over: Over = {}, options: Options = {}) {
       await host.stop()
       spare.push(...taken)
       rmSync(dir, { recursive: true, force: true })
+      if (!mac) rmSync(runtime, { recursive: true, force: true })
     },
   }
 }

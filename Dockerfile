@@ -35,6 +35,7 @@ RUN bun run build:web
 RUN bun build server/src/browser/main.ts --target bun --outfile browser.js
 RUN bun build server/src/terminal/main.ts --target bun --outfile terminal.js
 RUN bun build server/src/backend/main.ts --target bun --outfile backend.js
+RUN bun build server/src/backend/no-proc.ts --target bun --outfile no-proc.js
 
 FROM oven/bun:${BUN_VERSION}-alpine@${BUN_ALPINE_DIGEST} AS prod-deps
 WORKDIR /app
@@ -145,6 +146,12 @@ FROM app-kit AS kit-layers
 RUN mkdir -p /big/.bun && cd node_modules/.bun \
 	&& mv @pnpm+* lucide-react@* @typescript+* @rolldown+* /big/.bun/
 
+# Lets Bun start where there is no /proc.
+FROM debian AS stack
+RUN aina-apt install -y --no-install-recommends gcc libc6-dev
+COPY deploy/stack.c /stack.c
+RUN gcc -O2 -Wall -Wextra -Werror -shared -fPIC -s -o /stack.so /stack.c
+
 # The tools agents' commands use, and what the terminal program separates projects with: iproute2,
 # util-linux and procps. `bun run --cwd server test:terminal` runs the tests on this stage.
 FROM fonts AS terminal-tools
@@ -152,6 +159,18 @@ ARG SOURCE_DATE_EPOCH
 RUN aina-apt install -y --no-install-recommends curl ffmpeg git iproute2 \
 		poppler-utils procps python3 python3-pip python3-venv qpdf util-linux \
 	&& ln -s /usr/local/bin/bun /usr/local/bin/node
+# Where the kernel has no Landlock, /usr is all that the server side of an APP sees, as its `/`
+# (server/src/backend/linux.ts). The link makes /usr/… the same path from inside. With it come the parts of /etc
+# that programs look things up in, and the devices that keep nothing. `zero` is only to be read: written to, it
+# is memory that no process is seen to hold. compose.yaml puts the processes' own folders in /usr/aina.
+COPY --from=stack /stack.so /usr/lib/aina/stack.so
+RUN ln -s . /usr/usr && mkdir /usr/aina /usr/dev /usr/etc /usr/run /usr/tmp \
+	&& cd /etc && cp -a --parents alternatives debian_version fonts group issue issue.net ld.so.cache ld.so.conf \
+		ld.so.conf.d localtime mime.types nsswitch.conf os-release passwd perl protocols python3 python3.* services \
+		ssl/certs ssl/openssl.cnf /usr/etc/ \
+	&& echo /usr/lib/aina/stack.so > /usr/etc/ld.so.preload \
+	&& cd /usr/dev && mknod -m 666 null c 1 3 && mknod -m 444 zero c 1 5 && mknod -m 666 full c 1 7 \
+	&& mknod -m 666 random c 1 8 && mknod -m 666 urandom c 1 9
 # Every project finds these without a network, and none can write to them (server/src/terminal/sandbox.ts).
 # Not the lockfile and the other packages' files, which change with dependencies that are not in the kit.
 COPY --from=kit-layers /big /opt/aina/kit/node_modules/
@@ -168,9 +187,10 @@ ENV AINA_TERMINAL_KIT=/opt/aina/kit/app-kit/node_modules
 # each project, and each backend process, is a system user of its own, and keep only the rights compose.yaml
 # lists. The backend program is started again when it ends; the container ends with the terminal program.
 FROM terminal-tools AS terminal
-COPY --from=build /app/terminal.js /app/backend.js /opt/aina/
+COPY --from=build /app/terminal.js /opt/aina/
+COPY --from=build /app/backend.js /app/no-proc.js /usr/lib/aina/
 ENV NODE_ENV=production
-CMD ["sh", "-c", "(while :; do bun /opt/aina/backend.js; sleep 1; done) & exec bun /opt/aina/terminal.js"]
+CMD ["sh", "-c", "(while :; do bun /usr/lib/aina/backend.js; sleep 1; done) & exec bun /opt/aina/terminal.js"]
 
 # Aina and Chromium in one container, for people without compose. Less separated: see docs/guide/browser.md.
 FROM browser-base AS single

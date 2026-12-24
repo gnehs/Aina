@@ -187,7 +187,7 @@ try {
       const words = ${JSON.stringify(words)}
       const files = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? files(dir + '/' + e.name) : e.isFile() ? [dir + '/' + e.name] : [])
-      const folders = fs.existsSync('/run/aina-backend') ? fs.readdirSync('/run/aina-backend').filter((n) => /^\\d+$/.test(n)) : []
+      const folders = fs.existsSync('/usr/aina/run') ? fs.readdirSync('/usr/aina/run').filter((n) => /^\\d+$/.test(n)) : []
       const processes = fs.readdirSync('/proc').filter((n) => /^\\d+$/.test(n)).flatMap((pid) => {
         let uid
         try { uid = Number(fs.readFileSync('/proc/' + pid + '/status', 'utf8').match(/^Uid:\\s+(\\d+)/m)[1]) } catch { return [] }
@@ -200,7 +200,7 @@ try {
         }
         if (words.length) {
           for (const f of ['environ', 'cmdline']) search(f, fs.readFileSync('/proc/' + pid + '/' + f))
-          for (const f of [...files('/run/aina-backend/' + uid), ...files('/dev/shm')]) search(f, fs.readFileSync(f))
+          for (const f of [...files('/usr/aina').filter((f) => f.includes('/' + uid + '/')), ...files('/dev/shm')]) search(f, fs.readFileSync(f))
           const mem = fs.openSync('/proc/' + pid + '/mem', 'r')
           for (const line of fs.readFileSync('/proc/' + pid + '/maps', 'utf8').split('\\n')) {
             const [, from, to] = line.match(/^([0-9a-f]+)-([0-9a-f]+) r/) ?? []

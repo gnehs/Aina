@@ -2,7 +2,7 @@
 
 ## 用 Docker 啟動
 
-需要 Docker 和 Docker Compose，用瀏覽器或終端機容器時要 Docker 26 以上。要執行 AI 夥伴寫的 APP 後端時，主機的核心還要開 Landlock，[先檢查](#app-的後端要的核心)。有兩種裝法：用發佈好的映像（下面這節，amd64 的 NAS 用這個），或[從原始碼建置](#從原始碼建置)。
+需要 Docker 和 Docker Compose，用瀏覽器或終端機容器時要 Docker 26 以上。要執行 AI 夥伴寫的 APP 後端時，主機的核心也有條件，[先檢查](#app-的後端要的核心)。有兩種裝法：用發佈好的映像（下面這節，amd64 的 NAS 用這個），或[從原始碼建置](#從原始碼建置)。
 
 ### 用發佈好的映像
 
@@ -406,7 +406,12 @@ Aina 每次啟動都會實際試一次。鎖不住時，**這六項功能會停�
 
 ### APP 的後端要的核心
 
-APP 的後端在終端機容器裡執行，靠 Linux 核心的 Landlock 隔開不同的人。核心沒有 Landlock 時**只有後端不執行，其他功能照常**。在主機上執行：
+APP 的後端在終端機容器裡執行，每個人的程序要互相隔開。Aina 啟動時問核心有沒有 Landlock，再選做法，不用設定。兩種都要 `compose.yaml` 裡給後端的那 18 行，從 0.1 升級的人要[自己加](#更新-composeyaml)：
+
+- **有 Landlock**（Linux 5.13 以上而且有開）：用它列出後端可以碰的檔案。
+- **沒有 Landlock**：把後端關在映像裡只有系統程式的資料夾。需要 Linux 5.9 以上。APP 的程式少幾樣功能，AI 夥伴的說明裡有寫。
+
+兩種擋的東西一樣，差別在[決定 28](../decisions/28-app-backend.md#核心沒有-landlock-時)。兩種都不行時**只有後端不執行，其他功能照常**。在主機上執行：
 
 ```sh
 perl -e '$r=syscall(444,0,0,1); print $r>0 ? "landlock OK, ABI $r\n" : "landlock NO: $!\n"'
@@ -416,11 +421,11 @@ perl -e '$r=syscall(444,0,0,1); print $r>0 ? "landlock OK, ABI $r\n" : "landlock
 
 | 看到什麼 | 怎麼修 |
 |---|---|
-| `landlock OK, ABI` 加一個數字 | 核心有開，不用做什麼 |
-| `landlock NO: Function not implemented` | 核心沒有編進 Landlock，或比 5.13 舊。改開機參數沒有用。更新主機的系統，更新後還是一樣就把 Aina 裝在虛擬機器裡，裡面用新的 Linux |
-| `landlock NO: Operation not supported` | 核心有 Landlock，但開機時沒有開。把 `landlock` 加進開機參數 `lsm=` 的清單，原本的項目都要留著，再重新開機。原本的項目用 `cat /sys/kernel/security/lsm` 看 |
+| `landlock OK, ABI` 加一個數字 | 不用做什麼 |
+| `landlock NO: Function not implemented` | 核心沒有編進 Landlock。用 `uname -r` 看版本，5.9 以上就不用做什麼。更舊的話更新主機的系統，或把 Aina 裝在虛擬機器裡，裡面用新的 Linux |
+| `landlock NO: Operation not supported` | 核心有 Landlock，但開機時沒有開。後端照樣能執行，不用做什麼。想改用 Landlock 的話，把 `landlock` 加進開機參數 `lsm=` 的清單，原本的項目都要留著，再重新開機。原本的項目用 `cat /sys/kernel/security/lsm` 看 |
 
-NAS 的核心常常比較舊，或沒有編入 Landlock，安裝前先查。啟動之後，管理員在「設定 → 終端機」的「APP 的後端」看得到能不能執行和原因。其他人會看到什麼，見[終端機](terminal.md#app-的後端)。
+看到別的錯誤時，後端不會執行：Aina 只在得到上面這兩種回答時才用另一種做法。NAS 的核心常常比較舊，安裝前先查。啟動之後，管理員在「設定 → 終端機」的「APP 的後端」看得到能不能執行和原因。其他人會看到什麼，見[終端機](terminal.md#app-的後端)。
 
 後端和專案的終端機指令共用終端機容器的記憶體（`compose.yaml` 的 `mem_limit`，6 GB）。Aina 平均每 0.1 秒看一次用量，超過上限就結束，但擋不住一瞬間吃滿。吃滿時核心先砍後端，再砍指令，所以沒做錯事的 APP 也可能有一次請求失敗，下一次就會重開。常常發生時，調高 `mem_limit`，或調低「APP 後端同時開幾個程序」和「每個專案的記憶體」。
 
@@ -436,9 +441,49 @@ docker compose pull && docker compose up -d
 
 `main` 每週一會用當週的 Debian 和 Alpine 套件（包括 Chromium）重新發佈，所以沒有新版本時，每週跑一次上面那行就拿得到安全修補。版本號的標籤（例如 `1.2.3`）發佈後不再更新。
 
-[版本說明](https://github.com/gnehs/Aina/releases)提到 `compose.yaml` 有改時，照安裝的第 2 步重新取出檔案，再跑上面那行。忘了更新的話，APP 的後端不會執行，節點上會寫原因，其他照常。
+[版本說明](https://github.com/gnehs/Aina/releases)提到 `compose.yaml` 有改時，要[更新 compose.yaml](#更新-composeyaml)，再跑上面那行。
 
-從原始碼建置時：
+### 更新 compose.yaml
+
+沒有改過這個檔案的話，照安裝的第 2 步重新取出來。自己維護一份時，只改版本說明提到的地方。
+
+**從 0.1 升級到 0.2：給 APP 的後端 18 行暫存空間。** 沒有這幾行，APP 的後端不會執行，管理員在「設定 → 終端機」的「APP 的後端」看得到原因，其他照常。不用終端機服務的話不用加。
+
+1. 找到 `terminal` 服務的 `tmpfs:`。原本的 `/tmp` 和 `/run` 兩行留著。
+2. 在同一個清單後面貼上這 18 行，縮排和那兩行對齊：
+
+   ```yaml
+   - /usr/aina:size=256m,mode=0711
+   - /usr/aina/tmp/1/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/2/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/3/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/4/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/5/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/6/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/7/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/8/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/9/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/10/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/11/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/12/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/13/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/14/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/15/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/16/own:size=64m,nr_inodes=10k,mode=0700
+   - /usr/aina/tmp/17/own:size=64m,nr_inodes=10k,mode=0700
+   ```
+
+3. 重新建立容器：
+
+   ```sh
+   docker compose up -d
+   ```
+
+4. 等一分鐘，執行 `docker compose logs terminal | grep 'backend program'`。最後一行是 `backend program ready` 就好了。是 `not offered` 的話，後面寫了原因。
+
+這 18 行都是放在記憶體的暫存空間：1 個 256 MB，17 個 64 MB，用到才占，算在容器的 `mem_limit` 裡。它們沒有掛進主機的資料夾，也不用多給容器權限。改回 0.1 時可以留著。
+
+### 從原始碼升級
 
 ```sh
 git pull
