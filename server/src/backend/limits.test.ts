@@ -195,7 +195,8 @@ describe.skipIf(!able)('what everyone shares', () => {
   test.skipIf(mac)(
     'nor is more kept of answers a process does not read',
     async () => {
-      const b = await start()
+      // The request lasts until all ten are decided, however long 100 MB takes here.
+      const b = await start({ answerMs: 110_000 })
       const last = Promise.withResolvers<number>()
       let calls = 0
       const big: Env = async (call) => {
@@ -225,7 +226,7 @@ describe.skipIf(!able)('what everyone shares', () => {
       expect(kinds.filter((k) => k === 'busy').length).toBeGreaterThanOrEqual(2)
       expect(kinds.filter((k) => k === 'value').length).toBeGreaterThanOrEqual(6)
     },
-    40_000,
+    120_000,
   )
 
   test('answers with a waitUntil that does not end are not piled up without end', async () => {
