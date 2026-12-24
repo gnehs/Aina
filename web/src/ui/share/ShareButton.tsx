@@ -1,7 +1,7 @@
 import { AinaIcon, Button } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/sharing.css'
-import type { ComponentProps } from 'react'
+import { type ComponentProps, useEffect } from 'react'
 import type { ProjectId } from '../../domain'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -35,11 +35,26 @@ export function ProjectDialogs() {
   const deleting = usePanel('deleteProject')
   const setSharing = (o: boolean) => setPanel('share', o)
   const setDeleting = (o: boolean) => setPanel('deleteProject', o)
+  // A project that goes takes its dialog along, and so does logging out: neither may come back by itself later.
+  const shareGone = sharing && !shared
+  const deleteGone = deleting && !doomed
+  useEffect(() => {
+    if (shareGone) setPanel('share', false)
+    if (deleteGone) setPanel('deleteProject', false)
+  }, [shareGone, deleteGone])
+  useEffect(
+    () => () => {
+      setPanel('share', false)
+      setPanel('deleteProject', false)
+    },
+    [],
+  )
+  // Both can be about one project. With one key for the two, React would leave a dialog on the screen for good.
   return (
     <>
       {shared ? (
         <OnOpen
-          key={shared.id}
+          key={`share ${shared.id}`}
           of={shareDialog}
           open={sharing}
           props={{ project: shared, open: sharing, onOpenChange: setSharing }}
@@ -48,7 +63,7 @@ export function ProjectDialogs() {
       ) : null}
       {doomed ? (
         <OnOpen
-          key={doomed.id}
+          key={`delete ${doomed.id}`}
           of={deleteDialog}
           open={deleting}
           props={{ project: doomed, open: deleting, onOpenChange: setDeleting }}

@@ -40,6 +40,9 @@ const listeners = new Set<() => void>()
 export function setPanel(name: keyof Panels, open: boolean) {
   if (panels[name] === open) return
   panels = { ...panels, [name]: open }
+  tell()
+}
+const tell = () => {
   for (const l of listeners) l()
 }
 
@@ -89,12 +92,14 @@ let deleteTarget: ProjectId | null = null
 
 export function openShare(projectId: ProjectId) {
   shareTarget = projectId
-  setPanel('share', true)
+  panels = { ...panels, share: true }
+  tell()
 }
 
 export function openDeleteProject(projectId: ProjectId) {
   deleteTarget = projectId
-  setPanel('deleteProject', true)
+  panels = { ...panels, deleteProject: true }
+  tell()
 }
 
 const afterwards: { details?: () => void; drawer?: () => void } = {}

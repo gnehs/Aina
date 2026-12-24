@@ -189,11 +189,10 @@ export function RowMenu() {
     } else if (value === 'rename') {
       workspace.startRename(target.key, onPage ? 'title' : 'tree')
     } else if (value === 'icon') {
-      // Beside its row, or beside the icon on its page where no row is on screen.
-      const key = CSS.escape(target.key)
-      const beside =
-        document.querySelector<HTMLElement>(`[data-row-key="${key}"]`) ??
-        document.querySelector<HTMLElement>(`[data-icon-of="${key}"]`)
+      // Where the menu was: beside the icon on the page, whose row may be scrolled away, or beside the row.
+      const beside = document.querySelector<HTMLElement>(
+        `[${onPage ? 'data-icon-of' : 'data-row-key'}="${CSS.escape(target.key)}"]`,
+      )
       void iconPicker.open({ payload: { key: target.key, icon: target.icon }, anchor: beside ?? undefined })
     } else if (value === 'share') {
       leaveDrawer(() => openShare(project.id))
