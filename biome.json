@@ -10,7 +10,8 @@
       "!experiments",
       "!web/out",
       "!languages/zh-CN",
-      "!!data"
+      "!!data",
+      "!!.claude/worktrees"
     ]
   },
   "formatter": {
