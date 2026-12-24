@@ -660,7 +660,7 @@ type Overview = {
   repo: string
   folder: string
   latest: { number: number; ok: boolean; issues: { text: string }[] } | null
-  live: { url: string } | null
+  live: { buildId: string; url: string } | null
   versions: { buildId: string }[]
   runtimeErrors: { message: string }[]
 }
@@ -721,8 +721,11 @@ async function platform(browser: Browser) {
         .id
     const overview = () => call<Overview>('apps.get', { projectId, nodeId: node })
     const publish = async () => {
-      const { versions } = await overview()
-      await call('apps.publish', { projectId, nodeId: node, basis: await basis(), buildId: versions[0]?.buildId })
+      const { versions, live: now } = await overview()
+      const buildId = versions[0]?.buildId
+      // What an agent pushes is live once it is built.
+      if (now?.buildId !== buildId)
+        await call('apps.publish', { projectId, nodeId: node, basis: await basis(), buildId })
       const { live } = await overview()
       assert(live, 'not live')
       return live.url

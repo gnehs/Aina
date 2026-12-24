@@ -539,8 +539,6 @@ async function platform(browser: Browser) {
       await git(clone, 'commit', '-qam', '訂行程')
       const said = await git(clone, 'push', 'origin', 'main')
       assert(said.includes('建置成功'), said)
-      const { versions } = await overview()
-      await call(page, 'apps.publish', { projectId, nodeId: node, basis: await basis(), buildId: versions[0]?.buildId })
       const { live } = await overview()
       assert(live, 'not live')
       url = live.url

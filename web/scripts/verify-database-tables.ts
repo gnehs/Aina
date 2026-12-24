@@ -561,7 +561,6 @@ try {
       await git(clone, 'commit', '-qm', '點餐')
       const said = await git(clone, 'push', 'origin', 'main')
       assert(said.includes('建置成功'), said)
-      await act('apps.publish', { nodeId: node, buildId: (await overview()).versions[0]?.buildId })
       const live = (await overview()).live?.url ?? ''
 
       const tabs = [await ann.context.newPage(), await ann.context.newPage()] as const
