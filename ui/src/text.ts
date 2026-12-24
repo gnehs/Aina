@@ -39,6 +39,8 @@ export const zhTW = {
     week: (day: string) => `週${day}`,
     spoken: (m: number, d: number, weekday: string, today: boolean) =>
       `${m} 月 ${d} 日 星期${weekday}${today ? '，今天' : ''}`,
+    /** Where there is little room, such as beside a clock. */
+    short: (m: number, d: number) => `${m}/${d}`,
     open: '打開月曆',
     calendar: '月曆',
     previousMonth: '上個月',

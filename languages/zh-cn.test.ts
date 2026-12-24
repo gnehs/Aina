@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { repo } from './modules'
 import { toSimplified } from './zh-cn'
 
 const reads = (cases: Record<string, string>) => {
@@ -30,4 +33,16 @@ test('code stays, and quotes do not end a string', () => {
     "undo: '改回「檔案」',": "undo: '改回“文件”',",
     '用 `read_doc` 讀 `aina.json`，設 `AINA_ORIGIN`': '用 `read_doc` 读 `aina.json`，设 `AINA_ORIGIN`',
   })
+})
+
+test('what agents are told about the language itself is about Simplified Chinese', () => {
+  const told = (path: string) => readFileSync(join(repo, 'languages/zh-CN', path), 'utf8')
+  for (const path of [
+    'skills/build-app/SKILL.md',
+    'skills/app-ui/SKILL.md',
+    'server/src/apps/agents-guide.md',
+    'ui/src/types.ts',
+  ])
+    expect(told(path)).toContain("document.documentElement.lang = 'zh-CN'")
+  expect(told('skills/app-ui/SKILL.md')).not.toContain('台湾用语')
 })

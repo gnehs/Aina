@@ -380,7 +380,7 @@ export type AinaIconProps = Omit<ComponentProps<'svg'>, 'name' | 'children'> & {
   label?: string
 }
 
-/** 组件自己的字、日期和数字是台湾繁體中文。APP 是别的语言时，程序第一行写 document.documentElement.lang = 'en'（或 'ja'、'zh-CN'）。 */
+/** 组件自己的字、日期和数字默认是台湾的繁体中文。APP 用简体中文写时，程序第一行写 document.documentElement.lang = 'zh-CN'（英文 'en'，日文 'ja'）。 */
 export interface Ui {
   /** 页面的外框：标题、右边的按钮、侧列和内容。每个 APP 的最外层都用它。
    * @example <Page title="花费" actions={<Button variant="primary">添加</Button>}>…</Page> */

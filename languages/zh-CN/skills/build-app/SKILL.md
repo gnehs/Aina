@@ -98,7 +98,7 @@ repo 会自动放进 `~/app`。写文件之前一定先读这个文件，它是�
 | `aina.json` | [example/aina.json](example/aina.json) |
 | `src/App.tsx` | [example/App.tsx](example/App.tsx) |
 
-`src/main.tsx` 只负责把 `App` 放上画面，不用改。
+`src/main.tsx` 只负责把 `App` 放上画面。在第一行加上 `document.documentElement.lang = 'zh-CN'`，`@aina/ui` 自己的字、日期和数字才会是简体中文。其他不用改。
 
 要用密钥连别的服务（例如相册），另外要写 `server/index.ts`，先读 `AGENTS.md` 的“后端”。数据在那个服务里就不用建数据库。推上去之后，请要用的人在 APP 节点的“详细信息”贴密钥，再用 `call_app` 打一次，见 `debug-app`。
 

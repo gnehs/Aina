@@ -39,6 +39,8 @@ export const text: UiWords = {
     week: (day: string) => day,
     spoken: (m: number, d: number, weekday: string, today: boolean) =>
       `${weekday}, ${monthName(m)} ${d}${today ? ', today' : ''}`,
+    /** Where there is little room, such as beside a clock. */
+    short: (m: number, d: number) => `${monthName(m)} ${d}`,
     open: 'Open calendar',
     calendar: 'Calendar',
     previousMonth: 'Previous month',

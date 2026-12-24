@@ -19,8 +19,6 @@ export type Family = {
   readonly switched?: true
   /** What of a document at this path is not words, and the same in every language. null: nothing is checked. */
   readonly same?: (path: string, content: string) => string | null
-  /** Not translated yet: what is missing is no problem until this is gone. What is there is still checked. */
-  readonly pending?: true
 }
 
 const under = (folder: string): string[] =>
@@ -48,14 +46,12 @@ export const families: readonly Family[] = [
   {
     name: 'skills',
     original: 'zh-TW',
-    pending: true,
     documents: () => [...under('skills'), 'server/src/apps/agents-guide.md'].map(translated),
     same: (_, content) => [...content.matchAll(/\{\{\w+\}\}/g)].map(String).toSorted().join(' '),
   },
   {
     name: 'types',
     original: 'zh-TW',
-    pending: true,
     documents: () => ['sdk/src/types.ts', 'ui/src/types.ts', 'ui/examples/budget.tsx'].map(translated),
     same: (path, content) => (path.endsWith('types.ts') ? codeOf(content) : null),
   },

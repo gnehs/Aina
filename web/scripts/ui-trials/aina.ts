@@ -6,19 +6,19 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { type Spoken, words } from './words'
 
 const home = import.meta.dir
 const [cmd, name, given] = process.argv.slice(2)
-const usage = `用法：
-  ./aina tools               伺服器的說明和工具清單
-  ./aina tools <工具名稱>      一個工具的完整說明和參數
-  ./aina call <工具名稱> -     呼叫工具，JSON 參數從 stdin 讀`
+const { url, token, language }: { url: string; token: string; language: Spoken } = JSON.parse(
+  readFileSync(join(home, '.connection.json'), 'utf8'),
+)
+const t = words[language]
 
 if (!(cmd === 'tools' || (cmd === 'call' && name))) {
-  console.log(usage)
+  console.log(t.usage)
   process.exit(1)
 }
-const { url, token }: { url: string; token: string } = JSON.parse(readFileSync(join(home, '.connection.json'), 'utf8'))
 const client = new Client({ name: 'aina', version: '1.0.0' })
 await client.connect(
   new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }),
@@ -53,23 +53,24 @@ function say(said: string, now = false): void {
   writeFileSync(file, String(before + size))
   if (now) return
   writeFileSync(waiting, all.slice(end))
-  if (end < all.length) console.log('（還沒印完，剩下的會接在下一道指令的最前面。）')
+  if (end < all.length) console.log(t.more)
 }
 const reads = /^(read|get|list|query)_/
 
 if (cmd === 'tools') {
   const { tools } = await client.listTools()
   if (!name) {
-    say(`# 伺服器的說明\n${client.getInstructions() ?? ''}\n\n# 工具`)
+    say(`${t.instructions}\n${client.getInstructions() ?? ''}\n\n${t.tools}`)
     // Any other client shows its model the parameters at once.
     const takes = ({ inputSchema: { properties = {}, required = [] } }: (typeof tools)[number]) =>
       Object.keys(properties)
         .map((k) => (required.includes(k) ? k : `${k}?`))
         .join(', ')
-    for (const t of tools) say(`- ${t.name}(${takes(t)})：${(t.description ?? '').split('。')[0]?.slice(0, 120)}`)
+    for (const tool of tools)
+      say(`- ${tool.name}(${takes(tool)})：${(tool.description ?? '').split(/。|\. /)[0]?.slice(0, 120)}`)
   }
-  for (const t of tools.filter((t) => t.name === name))
-    say(`${t.name}\n${t.description}\n${JSON.stringify(t.inputSchema)}`)
+  for (const tool of tools.filter((tool) => tool.name === name))
+    say(`${tool.name}\n${tool.description}\n${JSON.stringify(tool.inputSchema)}`)
   log({})
 } else {
   const args = JSON.parse(!given || given === '-' ? await Bun.stdin.text() : given)
@@ -81,7 +82,7 @@ if (cmd === 'tools') {
     if (!c.data) return c.text ?? ''
     const picture = join(home, `picture-${Date.now()}-${i}.png`)
     writeFileSync(picture, Buffer.from(c.data, 'base64'))
-    return `圖片存在 ${picture}`
+    return t.picture(picture)
   })
   const out = said.join('\n')
   // What a write did is told at once.

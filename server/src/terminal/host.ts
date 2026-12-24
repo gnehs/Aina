@@ -9,6 +9,7 @@ import { devLimits } from '../core/dev-limits'
 import { createRoom } from '../core/flow'
 import type { Refusal } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
+import { currentLanguage } from '../core/speaking'
 import { terminalWords } from '../core/text-programs'
 import { announcer, nothingTold, type Told } from '../programs/config'
 import type { Lookup } from '../programs/dial'
@@ -428,10 +429,12 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       name.end()
       place.dropScript(file)
     }
+    // For aina-dev, whose words are read by whoever this command is for.
+    const spoken = { ...place.env, AINA_DEV_LANGUAGE: currentLanguage() }
     const { argv, cwd, env } = await place
       .enter(
         typed ? ['/bin/bash', '--noprofile', '--rcfile', script, '-i'] : ['/bin/bash', '--noprofile', '--norc', script],
-        { cwd: place.home, env: typed ? place.env : { ...place.env, ...unattended } },
+        { cwd: place.home, env: typed ? spoken : { ...spoken, ...unattended } },
       )
       .catch((e) => {
         forget()

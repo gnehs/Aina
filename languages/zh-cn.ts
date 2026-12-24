@@ -55,6 +55,29 @@ const words: readonly Rule[] = [
   ['繁體中文', '繁體中文'],
   ['日本語', '日本語'],
 
+  // What is about the language itself cannot be the same sentence in another one.
+  [
+    '台灣用語：儲存、設定、螢幕、資訊、影片、預設。不寫保存、設置、屏幕、信息、視頻、默認。',
+    '大陆用语：保存、设置、屏幕、信息、视频、默认。不写储存、设定、萤幕、资讯、影片、预设。',
+  ],
+  [
+    "`@aina/ui` 自己的字、日期和數字是台灣繁體中文。APP 用別的語言寫時，在 `src/main.tsx` 第一行寫 `document.documentElement.lang = 'en'`（或 `'ja'`、`'zh-CN'`），範本裡的中文也要全部換掉。",
+    "`@aina/ui` 自己的字、日期和数字默认是台湾的繁体中文。APP 用简体中文写时，在 `src/main.tsx` 第一行写 `document.documentElement.lang = 'zh-CN'`（英文是 `'en'`，日文是 `'ja'`），模板里的繁体中文也要全部换掉。",
+  ],
+  [
+    '`src/main.tsx` 只負責把 `App` 放上畫面，不用改。',
+    "`src/main.tsx` 只负责把 `App` 放上画面。在第一行加上 `document.documentElement.lang = 'zh-CN'`，`@aina/ui` 自己的字、日期和数字才会是简体中文。其他不用改。",
+  ],
+  [
+    '進入點，把 `App` 放進 `<div id="root">`。不用改',
+    '入口，把 `App` 放进 `<div id="root">`。第一行要有 `document.documentElement.lang = \'zh-CN\'`，没有就加上，其他不用改',
+  ],
+  [
+    "元件自己的字、日期和數字是台灣繁體中文。APP 是別的語言時，程式第一行寫 document.documentElement.lang = 'en'（或 'ja'、'zh-CN'）。",
+    "组件自己的字、日期和数字默认是台湾的繁体中文。APP 用简体中文写时，程序第一行写 document.documentElement.lang = 'zh-CN'（英文 'en'，日文 'ja'）。",
+  ],
+  ["toLocaleString('zh-TW')", "toLocaleString('zh-CN')"],
+
   // Files, documents and data
   ['檔案', '文件'],
   ['檔', '文件'],
@@ -241,7 +264,9 @@ const words: readonly Rule[] = [
 
 const openCC = Converter({ from: 'twp', to: 'cn' })
 const rules: readonly Rule[] = [...placed, ...words.toSorted(([a], [b]) => String(b).length - String(a).length)]
-const known = new RegExp(rules.map(([from]) => `(${from instanceof RegExp ? from.source : from})`).join('|'), 'g')
+const pattern = (from: string | RegExp) =>
+  from instanceof RegExp ? from.source : from.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+const known = new RegExp(rules.map(([from]) => `(${pattern(from)})`).join('|'), 'g')
 
 /** What a rule puts in is not converted again: 檔案 becomes 文件 and stays that. */
 export function toSimplified(text: string): string {

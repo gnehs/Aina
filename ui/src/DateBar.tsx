@@ -55,7 +55,7 @@ export function DateBar({ label, dates, value, onChange }: DateBarProps) {
                 onChange={() => onChange(day)}
               />
               <span aria-hidden="true">{text.date.weekdays[weekday]}</span>
-              <strong aria-hidden="true">{newMonth ? `${month}/${date}` : date}</strong>
+              <strong aria-hidden="true">{newMonth ? text.date.short(month, date) : date}</strong>
             </label>
           )
         })}

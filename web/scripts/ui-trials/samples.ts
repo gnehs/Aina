@@ -51,7 +51,7 @@ for (const [sample, name] of [
   ['good', 'trip-a'],
   ['bad', 'trip-b'],
 ] as const) {
-  const t = await start(name, 'trip', project, seed)
+  const t = await start(name, 'trip', project, seed, 'zh-TW')
   await pushSample(t, sample)
   const checked = await check(t, needs)
   writeJson(join(placeOf(t.name).out, 'checked.json'), checked)

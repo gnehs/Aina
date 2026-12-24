@@ -120,10 +120,10 @@ committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到�
 
 ## 改到 AI 夥伴會用的東西
 
-AI 夥伴讀的是 `skills/`、`apps/template.ts` 的 `agentsGuide`（repo 的 `AGENTS.md`）、`sdk/src/types.ts` 和 `ui/src/types.ts` 的註解。改了 MCP 工具、SDK、`aina.json` 或 APP 的限制，同一個 commit 就要改它們。
+AI 夥伴讀的是 `skills/`、`server/src/apps/agents-guide.md`（repo 的 `AGENTS.md`）、`sdk/src/types.ts` 和 `ui/src/types.ts` 的註解。改了 MCP 工具、SDK、`aina.json` 或 APP 的限制，同一個 commit 就要改它們。
 
-- 規則和語法寫在 `agentsGuide` 或型別的註解，步驟、怎麼選和怎麼除錯寫在 skill。同一件事只寫一處。
-- 這些都有四種語言，AI 夥伴讀到的是它主人的語言。改了 `skills/`，同一個 commit 就要改 `languages/en/` 和 `languages/ja/` 裡的同一份，再跑 `bun run languages`。一份裡不能混兩種語言，範例的資料也要是那個語言。
+- 規則和語法寫在 `agents-guide.md` 或型別的註解，步驟、怎麼選和怎麼除錯寫在 skill。同一件事只寫一處。
+- 這些都有四種語言，AI 夥伴讀到的是它主人的語言。改了任何一份，同一個 commit 就要改 `languages/en/` 和 `languages/ja/` 裡的同一份，再跑 `bun run languages`。一份裡不能混兩種語言，範例的資料也要是那個語言。
 - 只寫已經能用的，而且讀了會改變做法的事。一般的 React 和 CSS 知識不寫。
 - 程式碼區塊的第一行要寫語言。JSON 後面接工具名稱，`skills.test.ts` 會用那個工具的 schema 檢查，`build-app` 的還會照順序真的執行。
 - 改了 `build-app` 或它的範例，跑 `bun web/scripts/verify-skills.ts`。

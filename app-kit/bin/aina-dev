@@ -8,16 +8,17 @@ import { existsSync, readdirSync, readFileSync, realpathSync, watchFile } from '
 import { basename, dirname, join } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { createServer } from 'vite'
+import { text } from './words/text'
 
 const root = realpathSync(process.cwd())
 const name = basename(root)
 const port = Number(process.env.AINA_DEV_PORT)
 if (basename(dirname(root)) !== 'apps' || !existsSync(join(root, 'aina.json'))) {
-  console.error('請在 APP 的資料夾裡執行，例如 cd ~/app/apps/<名稱>')
+  console.error(text.notInApp)
   process.exit(1)
 }
 if (!port) {
-  console.error('只能在 Aina 的終端機裡執行')
+  console.error(text.onlyInAina)
   process.exit(1)
 }
 
@@ -41,9 +42,7 @@ if (existsSync(join(repo, 'pnpm-lock.yaml'))) {
     ...{ cwd: repo, stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' },
   })
   if (exitCode !== 0) {
-    console.error(
-      '套件沒有裝好，所以沒有啟動。上面寫了原因。package.json 和 pnpm-lock.yaml 不同時，在 ~/app 執行 pnpm install',
-    )
+    console.error(text.packagesFailed)
     process.exit(1)
   }
 }
@@ -200,9 +199,9 @@ watchFile(join(repo, 'node_modules/.pnpm/lock.yaml'), { interval: 500 }, (now) =
 await server.listen().catch((e) => {
   console.error(
     /already in use/.test(String(e))
-      ? '這個專案已經有另一個 APP 正在開發。一次只能開發一個：先停掉那個 aina-dev，再執行一次。'
-      : `開發伺服器沒有啟動：${e instanceof Error ? e.message : e}`,
+      ? text.another
+      : text.failed(e instanceof Error ? e.message : String(e)),
   )
   process.exit(1)
 })
-console.log(`開發伺服器在執行：${name}。在 Aina 打開 /app/${name}/dev/`)
+console.log(text.running(name, `/app/${name}/dev/`))
