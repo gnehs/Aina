@@ -60,6 +60,8 @@ export type AppTabDeps = {
       readonly place: AppPlace
       /** Aborted once the page that asks is gone. */
       readonly gone: AbortSignal
+      /** For a card (docs/decisions/52), which nobody asked for by opening the app: its server is left alone. */
+      readonly picture?: true
     },
     asked: AppRequest,
     body: Buffer,
