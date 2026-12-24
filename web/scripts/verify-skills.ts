@@ -67,7 +67,7 @@ const zhTW = {
   stateOf: (book: string) => `${book}的狀態`,
   chapterOf: (book: string) => `${book}讀到第幾章`,
   atSeven: '讀到第 7 章',
-  finishedOn: /^\d{4}-\d\d-\d\d 讀完$/,
+  finishedOn: (date: string) => `${date} 讀完`,
   remove: '刪除',
   removeOf: (book: string) => `刪除${book}`,
   secondIsLive: '第 2 版上線了',
@@ -76,11 +76,7 @@ type AppWords = typeof zhTW
 const simplified = Object.fromEntries(
   Object.entries(zhTW).map(([key, v]) => [
     key,
-    typeof v === 'string'
-      ? toSimplified(v)
-      : v instanceof RegExp
-        ? new RegExp(toSimplified(v.source))
-        : (book: string) => toSimplified(v('{}')).replace('{}', book),
+    typeof v === 'string' ? toSimplified(v) : (given: string) => toSimplified(v('{}')).replace('{}', given),
   ]),
 ) as AppWords
 const words: Readonly<Record<Language, AppWords>> = {
@@ -100,7 +96,7 @@ const words: Readonly<Record<Language, AppWords>> = {
     stateOf: (book) => `Status of ${book}`,
     chapterOf: (book) => `Current chapter of ${book}`,
     atSeven: 'Chapter 7',
-    finishedOn: /^Finished \d{4}-\d\d-\d\d$/,
+    finishedOn: (date) => `Finished ${date}`,
     remove: 'Delete',
     removeOf: (book) => `Delete ${book}`,
     secondIsLive: 'version 2 is live',
@@ -119,7 +115,7 @@ const words: Readonly<Record<Language, AppWords>> = {
     stateOf: (book) => `${book}のステータス`,
     chapterOf: (book) => `${book}：読んだ章`,
     atSeven: '第7章まで',
-    finishedOn: /^\d{4}-\d\d-\d\dに読了$/,
+    finishedOn: (date) => `${date}に読了`,
     remove: '削除',
     removeOf: (book) => `${book}を削除`,
     secondIsLive: 'バージョン2',
@@ -158,7 +154,7 @@ async function tryBooks(p: Page, app: FrameLocator, l: Language) {
   await shot(p, `${l}-reading`)
   await app.getByText(t.atSeven).waitFor()
   await state.selectOption(t.finished)
-  await app.getByText(t.finishedOn).waitFor()
+  await app.getByText(new RegExp(`^${t.finishedOn('\\d{4}-\\d\\d-\\d\\d')}$`)).waitFor()
 }
 
 try {

@@ -65,10 +65,19 @@ function look(): { found: Finding[]; texts: number } {
   const found: Finding[] = []
   let texts = 0
   const seen = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+  /** What others draw, and what people wrote. */
+  const theirs = '.sheet-host, .doc-editor, .bn-editor, iframe, canvas, svg, .sr-only, .visually-hidden, pre, code'
+  // One with no words of ours is not what to look at: the place for toasts is always open and mostly empty, and
+  // a sheet has layers its maker draws.
+  const speaks = (el: Element) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      if (n.nodeValue?.trim() && n.parentElement && !n.parentElement.closest(theirs)) return true
+    return false
+  }
   const layers = [
     ...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[popover]'),
-    // The place for toasts is always open and always on top, with nothing in it most of the time.
-  ].filter((el) => seen(el) && !el.matches('.aina-toasts'))
+  ].filter((el) => seen(el) && !el.matches('.aina-toasts') && speaks(el))
   // Only what is on top can be used, and what it covers is not lying on it.
   const root = layers.at(-1) ?? document.body
   const name = (el: Element) => {
@@ -78,8 +87,6 @@ function look(): { found: Finding[]; texts: number } {
   const where = (el: Element) => `${el.parentElement ? `${name(el.parentElement)} > ` : ''}${name(el)}`
   const say = (kind: Finding['kind'], el: Element, words = el.textContent ?? '') =>
     found.push({ kind, at: where(el), words: words.trim().replace(/\s+/g, ' ').slice(0, 60) })
-  /** What others draw, and what people wrote. */
-  const theirs = '.sheet-host, .doc-editor, .bn-editor, iframe, canvas, svg, .sr-only, .visually-hidden, pre, code'
   const scrolls = (el: Element | null): boolean => {
     for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
       const o = getComputedStyle(at).overflowX
