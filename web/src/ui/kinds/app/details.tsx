@@ -7,8 +7,9 @@ import { ActorAvatar, Fold } from '../../parts'
 import { CopyField } from '../../share/parts'
 import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
-import { addressOf } from './address'
+import { addressOf, startOf } from './address'
 import { ConnectionsSection } from './Connections'
+import { InstallApp } from './InstallApp'
 import { OpenLink, useChoosing } from './parts'
 import { SitesSection } from './Sites'
 import { requestIn } from './standing'
@@ -123,7 +124,8 @@ function Body({ store, developer, owner }: Opened) {
         {waiting ? <p>{t.ready(waiting.number ?? 0)}</p> : null}
         {live ? (
           <div className="app-actions">
-            <OpenLink href={addressOf(app, null) ?? ''}>{t.openInTab}</OpenLink>
+            <OpenLink href={startOf(addressOf(app, null) ?? '')}>{t.openInTab}</OpenLink>
+            <InstallApp address={addressOf(app, null) ?? ''} link={app.access.link} />
             {owner ? (
               <Button small variant="ghost" disabled={choosing.busy} onClick={choosing.takeDown}>
                 {t.takeDown}

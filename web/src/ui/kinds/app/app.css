@@ -515,3 +515,12 @@
   font-size: 13px;
   color: var(--aina-ink-muted);
 }
+
+.app-install-link {
+  display: grid;
+  gap: 6px;
+
+  > p {
+    margin: 0;
+  }
+}
