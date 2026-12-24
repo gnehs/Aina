@@ -523,6 +523,68 @@ try {
       assert(![echoed, network, info].join().includes(key), 'the partner saw a key')
   })
 
+  await script.step(
+    ann.page,
+    '開發中把後端寫壞，call_app 和開發頁都說檔名和行號；改好後下一個請求就是新的，aina-dev 一直在',
+    async () => {
+      type Ran = { id: string; running?: boolean; exitCode?: number; output: string }
+      type Asked = { status: number; error?: string; body?: string }
+      await act('tree.create_node', { parentId: null, kind: 'terminal', title: '終端機' })
+      const reason = '在開發中改後端'
+      const sh = async (command: string) => {
+        const ran = must(await tool<Ran>(mcp, 'run_command', { projectId, reason, command }))
+        assert(ran.exitCode === 0, `${command}: ${JSON.stringify(ran)}`)
+        return ran.output
+      }
+      const file = `${folder}/server/index.ts`
+      const dev = await tool<Ran>(mcp, 'run_command', {
+        ...{ projectId, reason, waitSeconds: 2 },
+        command: `cd ~/app/${folder} && aina-dev`,
+      })
+      const { id } = must(dev)
+      const running = async () => {
+        const now = must(await tool<Ran>(mcp, 'check_command', { projectId, id, waitSeconds: 0 }))
+        assert(now.running === true, `aina-dev is gone: ${JSON.stringify(now)}`)
+      }
+      const askDev = async () =>
+        must(await tool<Asked>(mcp, 'call_app', { projectId, nodeId: node, version: 'dev', path: '/api/albums' }))
+      const first = await until(
+        'the server in development answers',
+        async () => {
+          const got = await askDev()
+          return got.status === 200 && got
+        },
+        60_000,
+      )
+      assert(first.body?.includes('第二版的後端'), JSON.stringify(first))
+      const devPage = `${BASE}/app/${folder.replace('apps/', '')}/dev/`
+      await opens(ann.page, devPage, '1 本相簿')
+
+      const lines = Number(await sh(`wc -l < ~/app/${file}`))
+      await sh(`printf 'const x = {{\\n' >> ~/app/${file}`)
+      // The file really changed, or what follows would say nothing about Aina.
+      const tail = await sh(`tail -n 1 ~/app/${file}`)
+      assert(tail.trim() === 'const x = {{', `not written: ${tail}`)
+      const where = `${file}:${lines + 1}:`
+      const broken = await askDev()
+      assert(broken.status === 500 && broken.error === 'build' && broken.body?.includes(where), JSON.stringify(broken))
+      await opens(ann.page, devPage, where)
+      await running()
+
+      await sh(`sed -i '$d' ~/app/${file} && sed -i 's/第二版的後端/修好的後端/' ~/app/${file}`)
+      const mended = await sh(`grep -c 修好的後端 ~/app/${file}; grep -c 'const x = {{' ~/app/${file} || true`)
+      assert(mended.trim().split('\n').join() === '1,0', `not mended: ${mended}`)
+      const next = await askDev()
+      assert(next.status === 200 && next.body?.includes('修好的後端'), JSON.stringify(next))
+      await opens(ann.page, devPage, '1 本相簿')
+      assert((await albums(ann.page)) === '修好的後端', await albums(ann.page))
+      await running()
+      // Left open, the page would go on asking for the server that is stopped next.
+      await ann.page.goto(nodeUrl())
+      must(await tool(mcp, 'check_command', { projectId, id, stop: true }))
+    },
+  )
+
   /** What `POST api/note` does first, and last: it writes a row and asks Immich, four seconds later. */
   const starts = () => asked().filter((a) => a.path === '/api/started').length
   const late = () => asked().filter((a) => a.path === '/api/late').length
