@@ -54,6 +54,8 @@ try {
   let agent: (name: string, args?: object) => Promise<string> = async () => ''
   const adds = (title: string, parentId: string | null = null) => agent('create_node', { parentId, kind: 'doc', title })
   const ids: Record<string, string> = {}
+  // A project's name is not part of its tree, so this write takes no `basis`.
+  let renames: (name: string) => Promise<void> = async () => {}
 
   await step(page, '小安打開專案，AI 夥伴用 token 連上', async () => {
     await page.goto(setup)
@@ -69,6 +71,9 @@ try {
     agent = async (name, args = {}) => {
       const { basis } = must(await tool<{ basis: number }>(mcp, 'get_project', { projectId }))
       return must(await tool<{ id: string }>(mcp, name, { projectId, basis, reason: '準備行程', ...args })).id
+    }
+    renames = async (name) => {
+      must(await tool(mcp, 'rename_project', { projectId, name, reason: '準備行程' }))
     }
     for (const title of ['行程', '住宿', '花費']) ids[title] = await adds(title)
     await page.goto(`${BASE}/p/${projectId}`)
@@ -218,7 +223,7 @@ try {
   })
 
   await step(page, 'AI 夥伴替已啟用的專案改名：側邊欄自己換上新名字', async () => {
-    await agent('rename_project', { name: '京都和奈良' })
+    await renames('京都和奈良')
     await rowOf('京都和奈良').waitFor({ timeout: 5000 })
     assert((await rowOf(PROJECT).count()) === 0, 'the old name is gone')
   })
