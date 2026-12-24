@@ -3,6 +3,7 @@ import type { VisitorRead } from '../actions/define'
 import { createVisitorInvoke, visitors } from '../actions/invoke'
 import type { AppOverview } from '../apps/service'
 import { createAppPages, pageLimits } from '../auth/apps'
+import { issueLink } from '../auth/logins'
 import { agreedTo, visitorScope } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
 import { z } from '../core/schema'
@@ -694,6 +695,31 @@ test('someone with a link is told no name of Aina’s but the one they use, and 
     const { isError, text } = await told.call('get_app', { projectId: project, nodeId: page })
     expect([isError, text.includes(page)]).toEqual([false, true])
     for (const word of ['ownHosts', ...others]) expect([word, text.includes(word)]).toEqual([word, false])
+  } finally {
+    names(null)
+  }
+})
+
+test('someone who logs in at the second address opens apps and files there', async () => {
+  const w = s.world
+  const { settings } = w.aina
+  const names = (to: string | null) =>
+    settings.save(new Map([['origins', to]]), { userId: ann.id, name: '擁有者安安' }, new Date().toISOString())
+  const file = await filesClient(w, ann, project, s.site).upload('地圖二.txt', '往右')
+  const second = 'http://nas.lan:8096'
+  try {
+    names(`https://aina.example,${second}`)
+    const link = `${second}/auth/login/${issueLink(w.aina.aina, { purpose: 'login', userId: ann.id })}`
+    const login = await s.fetch(link, { method: 'POST', headers: { origin: second } })
+    const cookie = login.headers.get('set-cookie')?.split(';')[0] ?? ''
+    const frames = (await s.fetch(second, { headers: { cookie } })).headers.get('content-security-policy') ?? ''
+    const at = `${second}${new URL((await app()).live?.url ?? '').pathname}`
+    const [inFrame, preview] = [at, `${second}/api/files/content/${project}/${file.id}/${file.version}`]
+    for (const url of [inFrame, preview]) {
+      const allowed = frames.match(/frame-src ([^;]+)/)?.[1]?.split(' ') ?? []
+      expect([url, allowed.some((from) => url.startsWith(from))]).toEqual([url, true])
+      expect([url, (await s.fetch(url, { headers: { ...says.framing, cookie } })).status]).toEqual([url, 200])
+    }
   } finally {
     names(null)
   }
