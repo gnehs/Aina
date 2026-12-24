@@ -100,7 +100,15 @@ export function createAppPreviews(deps: AppPreviewDeps) {
       const answer =
         now && same(now.as, as)
           ? await deps.tryOut(
-              { ticket, session, place: found.place, mayWrite: () => false, gone, picture: true },
+              {
+                ticket,
+                session,
+                place: found.place,
+                mayWrite: () => false,
+                byPerson: () => false,
+                gone,
+                picture: true,
+              },
               request,
               body,
             )

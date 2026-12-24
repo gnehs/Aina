@@ -74,6 +74,8 @@ let live: string
 const program = () => `
 import { links, newRowId } from '@aina/sdk'
 const trips = '${trips}'
+const kept = []
+const waiting = []
 const code = (work) => work.then(() => 'done', (e) => e.code)
 export default {
   async fetch(request, env, ctx) {
@@ -108,6 +110,18 @@ export default {
         const sheets = await env.sheetTabs('${budget}')
         return Response.json({ did: await code(env.writeSheet('${budget}', sheets[0].name, 'A1', [[q.get('value')]])) })
       }
+      case '/api/wait': {
+        const got = await new Promise((r) => waiting.push(r))
+        if (q.get('throw')) throw new Error(got)
+        return new Response(got)
+      }
+      case '/api/typed': {
+        if (q.get('text')) kept.unshift(q.get('text'))
+        for (const tell of waiting.splice(0)) tell(kept[0])
+        if (q.get('later')) ctx.waitUntil(new Promise((r) => setTimeout(r, 300)).then(() => env.weather.fetch('/' + kept[0])).catch(() => 0))
+        if (q.get('throw')) throw new Error(q.get('text'))
+        return Response.json(kept)
+      }
       case '/api/stream': return new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('開始')) }))
       case '/api/out': {
         const send = () => env.weather.fetch('/v1', { method: request.method, body: request.method === 'POST' ? 'x' : undefined })
@@ -124,6 +138,7 @@ export default {
       default: return new Response('沒有這個路徑', { status: 404 })
     }
   },
+  scheduled: () => new Promise((_, no) => waiting.push((said) => no(new Error(said)))),
 }
 `
 
@@ -785,6 +800,12 @@ describe('an agent that tries the live version out, in the middle of a request',
     expect((await fromTab(tab, 'api/sheet?value=1', 'POST'))?.text).toBe('{"did":"done"}')
   })
 
+  const logs = async () => {
+    const at = { projectId: project, nodeId: page, limit: 100 }
+    type Runs = { runs: { request: string; note?: string }[] }
+    return (await s.world.ok<Runs>(s.world.agentSession(agent), 'apps.logs', at)).runs
+  }
+
   /** Straight into the store, so that nothing but the next call of the program can notice. */
   const taken: [string, (agent: TestAgent) => void, code: string][] = [
     ['a person takes over', (a) => s.world.aina.aina.setBrowserState(a.id, project, 'human'), 'not_allowed'],
@@ -990,6 +1011,60 @@ describe('an agent that tries the live version out, in the middle of a request',
         await control(go)
         expect((await fromTab(tab, 'api/out'))?.text).toBe('{"did":"done"}')
       }
+    }
+  })
+
+  test('what a person types while in control is in no record of its server, and not in its memory afterwards', async () => {
+    const typed = '私底下打的字'
+    const control = (to: string) =>
+      s.world.ok(ann.session, 'browser.control', { projectId: project, agentId: agent.id, to })
+    for (const version of ['live', 'preview'] as const) {
+      const tab = await openTab(agent, version)
+      const type = (more = '') => fromTab(tab, `api/typed?text=${encodeURIComponent(typed)}${more}`)
+      await fromTab(tab, 'api/typed?text=before')
+      await control('take')
+      outside.length = 0
+      backend.printing = typed
+      // Answered as ever: the person's page goes on.
+      expect(JSON.parse((await type('&later=1'))?.text ?? '')).toEqual([typed, 'before'])
+      await type('&throw=1')
+      await fromTab(tab, `api/${encodeURIComponent(typed)}`)
+      await control('give_back')
+      backend.printing = ''
+      expect([version, (await fromTab(tab, 'api/typed'))?.text]).toEqual([version, '[]'])
+      await Bun.sleep(400)
+      expect(outside).toEqual([])
+      const runs = await logs()
+      expect(JSON.stringify(runs)).not.toContain(typed)
+      expect(JSON.stringify(runs)).not.toContain(encodeURIComponent(typed))
+      expect(runs.slice(0, 3).map((r) => r.note ?? r.request)).toEqual([
+        'GET /api/typed',
+        text.apps.backend.leftOut,
+        'GET /api/typed',
+      ])
+    }
+  })
+
+  test('what the agent waits for from its server is over once a person has the tab', async () => {
+    const control = (to: string) =>
+      s.world.ok(ann.session, 'browser.control', { projectId: project, agentId: agent.id, to })
+    const tab = await openTab(agent, 'preview')
+    for (const ask of [
+      { path: '/api/wait' },
+      { path: '/api/wait?throw=1' },
+      { path: '/api/stream' },
+      { event: 'scheduled' },
+    ] as const) {
+      const input = { projectId: project, nodeId: page, version: 'preview', ...ask }
+      const answer = s.world.invoke(s.world.agentSession(agent), 'apps.call', input)
+      await Bun.sleep(100)
+      await control('take')
+      expect((await fromTab(tab, `api/typed?text=${encodeURIComponent('私底下打的字')}`))?.status).toBe(200)
+      const got = await answer
+      // Told why, and not that something went wrong here.
+      expect([ask, !got.ok && got.error.code === 'internal']).toEqual([ask, false])
+      expect([ask, JSON.stringify(got).includes('私底下')]).toEqual([ask, false])
+      await control('give_back')
     }
   })
 

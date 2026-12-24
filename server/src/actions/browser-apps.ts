@@ -57,6 +57,7 @@ export type AppTabDeps = {
       /** Both as they are when asked: a person may take over, or take access back, while a write is worked out. */
       readonly session: () => Session | null
       readonly mayWrite: () => boolean
+      readonly byPerson: () => boolean
       readonly place: AppPlace
       /** Aborted once the page that asks is gone. */
       readonly gone: AbortSignal
@@ -159,6 +160,7 @@ export function createAppTabs(deps: AppTabDeps) {
           session: () => (state() === null ? null : deps.resume(v.grantee)),
           // While the person is in control nothing may be written in the agent's name, and a paused agent rests.
           mayWrite: () => state() === 'on',
+          byPerson: () => state() === 'human',
         },
         asked,
         body,

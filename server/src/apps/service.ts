@@ -52,7 +52,7 @@ import { askingFor, npmAt } from './packages/npm'
 import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
 import { inspect } from './receive'
-import { type AppRun, addRun, listRuns, runLimits } from './runs'
+import { type AppRun, addLeftOut, addRun, isLeftOut, type LeftOut, listRuns, runLimits } from './runs'
 import { folderHash, type RepoFile, templateFor } from './template'
 
 const t = text.apps
@@ -658,6 +658,7 @@ export function createApps(deps: AppDeps) {
           version: r.mode === 'dev' ? 'dev' : r.mode,
           number: build?.number ?? null,
           who: nameOf(r.who),
+          ...(isLeftOut(r) && { note: text.apps.backend.leftOut }),
           request: r.what,
           status: r.status,
           ms: r.ms,
@@ -1043,7 +1044,11 @@ export function createApps(deps: AppDeps) {
       projectId: h.project.id,
       nodeId,
       /** Writes down one run of its server, for `apps.logs`. */
-      ran(run: AppRun): void {
+      ran(run: AppRun | LeftOut): void {
+        if ('leftOut' in run) {
+          addLeftOut(store, nodeId, run, deps.now())
+          return
+        }
         const map = run.unit.mode === 'dev' ? (devPrograms.last(nodeId)?.program?.map ?? null) : null
         const places = (said: string) =>
           withoutKeys(serverPlaces(said, map ?? builds.serverMap(store, run.unit.build as BuildId)))

@@ -22,9 +22,12 @@ export type KeptRun = {
   readonly output: string
 }
 
+type RunOf = { readonly mode: 'live' | 'preview' | 'dev'; readonly build: string; readonly who: string }
+/** Runs while a person had the agent's tab, of which only that there were some is kept (actions/backends.ts). */
+export type LeftOut = { readonly unit: RunOf; readonly leftOut: true; readonly startedAt: string }
 /** What the runner says of a run (backend/contract.ts `RunRecord`), as far as it is kept. */
 export type AppRun = {
-  readonly unit: { readonly mode: 'live' | 'preview' | 'dev'; readonly build: string; readonly who: string }
+  readonly unit: RunOf
   readonly what:
     | { readonly kind: 'fetch'; readonly method: string; readonly path: string }
     | { readonly kind: 'scheduled' }
@@ -38,8 +41,15 @@ export type AppRun = {
   readonly output: string
 }
 
-export function addRun(store: ProjectStore, node: NodeId, r: AppRun, detail: string, places: string, now: Date) {
-  const what = r.what.kind === 'fetch' ? `${r.what.method} ${r.what.path.slice(0, 500)}` : 'scheduled'
+export function addRun(
+  store: ProjectStore,
+  node: NodeId,
+  r: Omit<AppRun, 'what'> & { readonly what: AppRun['what'] | null },
+  detail: string,
+  places: string,
+  now: Date,
+) {
+  const what = !r.what ? '' : r.what.kind === 'fetch' ? `${r.what.method} ${r.what.path.slice(0, 500)}` : 'scheduled'
   const oldest = new Date(now.getTime() - runLimits.days * 86_400_000).toISOString()
   store.log.tx(() => {
     store.log.run(
@@ -59,6 +69,21 @@ export function addRun(store: ProjectStore, node: NodeId, r: AppRun, detail: str
     )
   })
 }
+
+/** What stands for them among the runs: the one kind that asked for nothing. */
+export const addLeftOut = (store: ProjectStore, node: NodeId, { unit, startedAt }: LeftOut, now: Date) =>
+  addRun(
+    store,
+    node,
+    {
+      ...{ unit, startedAt, what: null, ms: 0, status: null, failure: null },
+      ...{ finished: true, cpuMs: null, memoryMb: null, output: '' },
+    },
+    '',
+    '',
+    now,
+  )
+export const isLeftOut = (r: KeptRun) => r.what === ''
 
 /** Newest first. `agent`: one sees every run of the live version, and of the others only its own. */
 export function listRuns(

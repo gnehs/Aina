@@ -1420,6 +1420,7 @@ const words = {
       hooksOnly: '上线版的 /api/hooks/ 只收自动化的 webhook，画面不能调用。要试就在预览版试',
       you: '你自己',
       byTrigger: '定时任务或 webhook',
+      leftOut: '用户接手浏览器时的运行没有逐笔记下来，因为里面可能有他打的字',
       agentHeld: '你现在被接手或暂停了，先不能调用 APP 的后端。交还或继续之后再试',
       callPath: '要是 /api/ 开头的路径，例如 /api/albums?page=2',
       devBroken: (detail: string) => `开发中的后端建不起来：\n${detail}`,

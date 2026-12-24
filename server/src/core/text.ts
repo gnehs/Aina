@@ -1427,6 +1427,7 @@ const words = {
       hooksOnly: '上線版的 /api/hooks/ 只收自動化的 webhook，畫面不能呼叫。要試就在預覽版試',
       you: '你自己',
       byTrigger: '排程或 webhook',
+      leftOut: '使用者接手瀏覽器時的執行沒有逐筆記下來，因為裡面可能有他打的字',
       agentHeld: '你現在被接手或暫停了，先不能打 APP 的後端。交還或繼續之後再試',
       callPath: '要是 /api/ 開頭的路徑，例如 /api/albums?page=2',
       devBroken: (detail: string) => `開發中的後端建不起來：\n${detail}`,
