@@ -396,8 +396,8 @@ export interface Ui {
   /** 直排，每項之間留空。
    * @example <Stack><Notice>…</Notice><Card title="總計">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
-  /** 排成格子，手機上變一欄。Stat、Card 和圖表都放得進去。
-   * @example <Grid><Stat label="總花費" value={12800} format="money" /><Stat label="天數" value={4} /></Grid> */
+  /** 排成格子，手機上變一欄。Stat、Card 和圖表都放得進去。短的數字卡給 phoneColumns，手機上才會並排。
+   * @example <Grid phoneColumns={2}><Stat label="總花費" value={12800} format="money" /><Stat label="天數" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
   /** 實心圖示，代表一個東西：分類、地點、清單的一列。按鈕和動作用 lucide-react。
