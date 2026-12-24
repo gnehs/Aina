@@ -302,6 +302,7 @@ describe('the page around an app opened by itself', () => {
         querySelector: (name: string) => (name === 'dialog' ? box : frame),
       },
       location: { pathname: '/app/trip/', search: '', hash: '', hostname: 'other.aina.test', href: live },
+      navigator: { userActivation: { isActive: true } },
       addEventListener: (name: string, f: typeof hear) => {
         if (name === 'message') hear = f
       },

@@ -15,18 +15,31 @@ function outward(address: string): string | null {
  * an agent tries it out in. Nothing opens there.
  */
 function hand(url: string) {
-  if (window.parent === window) console.warn('Aina 沒有打開連結：這裡沒有可以向人確認的外層頁面。')
-  else window.parent.postMessage({ aina: 'open', url }, location.origin)
+  if (window.parent === window) return console.warn('Aina 沒有打開連結：這裡沒有可以向人確認的外層頁面。')
+  asked = document.activeElement
+  window.parent.postMessage({ aina: 'open', url }, location.origin)
 }
+/** What had the focus when a link was handed over. Chromium forgets it once the question has the focus. */
+let asked: Element | null = null
+addEventListener('focus', () => {
+  if (asked instanceof HTMLElement && document.activeElement === document.body) asked.focus({ preventScroll: true })
+  asked = null
+})
+// Whoever presses in the app chooses the place themselves.
+addEventListener('pointerdown', () => (asked = null), true)
 
 /** Where the link that was pressed leads. Through shadow roots, and in an SVG too. */
-function pressed(e: Event): string | null {
+function pressed(e: MouseEvent): string | null {
   for (const node of e.composedPath()) {
+    // In text being written a press puts the cursor there. With a key or the middle button a browser follows it even so.
+    if (node instanceof HTMLAnchorElement && node.isContentEditable && plain(e)) return null
     if (node instanceof HTMLAnchorElement || node instanceof HTMLAreaElement) return node.getAttribute('href')
     if (node instanceof SVGAElement) return node.getAttribute('href') ?? node.getAttribute('xlink:href')
   }
   return null
 }
+
+const plain = (e: MouseEvent) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey
 
 function followed(e: MouseEvent) {
   if (e.type === 'auxclick' && e.button !== 1) return

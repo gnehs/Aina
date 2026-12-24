@@ -1253,6 +1253,12 @@ textarea:where(:not([class*="aina-"])) {
     left: 20px;
   }
 }
+/* A phone on its side has no corner free beside this question, and where a link goes must be seen whole. */
+@media (max-height: 500px) {
+  body:has(.app-leave) .aina-toasts {
+    visibility: hidden;
+  }
+}
 @media (max-width: 767px) {
   body:has(.uploads, .panel, .aina-dialog, .db-editor) .aina-toasts {
     right: 50%;

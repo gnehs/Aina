@@ -10,6 +10,8 @@ export const linkText = {
   foreign: '這個網域名稱含有轉成 xn-- 的非英文字母，可能是在冒充別的網站。',
   cancel: '取消',
   open: '開啟',
+  /** On screen, when a link was pressed too soon after an answer. */
+  again: '剛剛問過了，過幾秒再按一次。',
   refused: {
     address: 'Aina 沒有打開連結：網址看不懂。',
     long: 'Aina 沒有打開連結：網址超過 2000 個字。',
@@ -18,9 +20,6 @@ export const linkText = {
     own: 'Aina 沒有打開連結：不能打開 Aina 自己和本機的網址。',
     asking: 'Aina 沒有打開連結：上一個連結還在等人回答。',
     unpressed: 'Aina 沒有打開連結：沒有人剛按過畫面，APP 不能自己打開連結。',
-    quiet: 'Aina 沒有打開連結：剛剛按了「取消」，過一下再試。',
+    quiet: 'Aina 沒有打開連結：剛剛問過，過幾秒再試。',
   },
 } as const
-
-/** How long 「開啟」 does nothing after the question shows: a second press of a double click must not answer it. */
-export const linkDelayMs = 500

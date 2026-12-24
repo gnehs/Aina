@@ -5,10 +5,10 @@ export {
   frameAllow,
   frameMessage,
   frameSandbox,
+  linkDelay,
   linkGate,
   type OutsideLink,
 } from '../../../../../server/src/core/app-frame'
-export { linkDelayMs } from '../../../../../server/src/core/text-link'
 
 /**
  * The page for a version chosen to preview, or for the live one. null: nothing is live. A path and not

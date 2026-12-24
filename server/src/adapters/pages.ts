@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { frameAllow, frameMessage, frameSandbox, linkGate, outsideLink } from '../core/app-frame'
+import { frameAllow, frameMessage, frameSandbox, linkDelay, linkGate, outsideLink } from '../core/app-frame'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
 import { text } from '../core/text'
-import { linkDelayMs, linkText } from '../core/text-link'
+import { linkText } from '../core/text-link'
 import { platformFiles } from './app-policy'
 
 /**
@@ -80,6 +80,8 @@ border-radius:12px;background:var(--paper);color:var(--ink);font:14px/1.6 var(--
 .leave-url{max-height:6.4em;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--paper-sidebar);font-size:13px;word-break:break-all}
 .leave-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin:18px 0 0}
 .leave-actions .button{width:auto}
+.leave-said{position:fixed;inset:auto 16px max(16px,env(safe-area-inset-bottom));width:fit-content;margin:0 auto;border-radius:8px;background:var(--ink);color:var(--paper);font:14px/1.5 var(--font)}
+.leave-said:not(:empty){padding:8px 14px}
 .leave-actions .button[aria-disabled]{background:var(--paper-sidebar);border-color:var(--line);color:var(--ink-subtle);cursor:default}
 `
 
@@ -196,27 +198,37 @@ function put(path){var next=frame.cloneNode();next.src=path;frame.replaceWith(ne
 var read=${frameMessage.toString()};
 ${outsideLink.toString()}
 ${linkGate.toString()}
-var gate;
+${linkDelay.toString()}
+var gate,hush;
+// No browser old enough not to know is let through.
+function pressed(){return !!navigator.userActivation&&navigator.userActivation.isActive&&document.activeElement===frame}
+function tell(ms){
+  if(!ms)return;
+  var said=document.querySelector('.leave-said');
+  said.textContent=${JSON.stringify(linkText.again)};
+  clearTimeout(hush);hush=setTimeout(function(){said.textContent=''},ms);
+}
 function ask(raw){
   var root=document.documentElement;
   gate=gate||linkGate((root.dataset.own||'').split(' ').concat(location.hostname));
-  var press=navigator.userActivation;
-  var link=gate.ask(raw,(press?press.isActive:true)&&document.activeElement===frame,Date.now());
-  if(typeof link==='string'){console.warn(${JSON.stringify(linkText.refused)}[link]);return}
-  var box=document.querySelector('dialog'),go=box.querySelector('a'),went=false,wait;
+  var link=gate.ask(raw,pressed(),Date.now());
+  if(typeof link==='string'){console.warn(${JSON.stringify(linkText.refused)}[link]);if(link==='quiet')tell(gate.wait(Date.now()));return}
+  var box=document.querySelector('dialog'),go=box.querySelector('a'),delay;
   box.querySelector('.leave-host').textContent=link.host;
   box.querySelector('.leave-url').textContent=link.url;
   box.querySelector('#leave-foreign').hidden=!/(^|[.])xn--/.test(link.host);
-  go.href=link.url;go.setAttribute('aria-disabled','true');
-  wait=setTimeout(function(){go.removeAttribute('aria-disabled')},${linkDelayMs});
+  go.href=link.url;
+  delay=linkDelay(function(works){if(works)go.removeAttribute('aria-disabled');else go.setAttribute('aria-disabled','true')});
+  go.onpointerdown=function(){delay.press()};
   go.onclick=go.onauxclick=function(e){
     if(e.button===2)return;
-    if(go.hasAttribute('aria-disabled')){e.preventDefault();return}
+    if(!delay.press()){e.preventDefault();return}
     // After the browser has followed the link.
-    went=true;setTimeout(function(){box.close()});
+    setTimeout(function(){box.close()});
   };
   box.querySelector('button').onclick=function(){box.close()};
-  box.onclose=function(){clearTimeout(wait);go.removeAttribute('href');gate.answer(went,Date.now())};
+  // Back into the app, where the person was: to a frame no browser goes back by itself.
+  box.onclose=function(){delay.stop();go.removeAttribute('href');gate.answer(Date.now());frame.focus()};
   box.showModal();
 }
 addEventListener('message',function(e){
@@ -238,7 +250,7 @@ const leaveDialog = `<dialog class="leave" aria-labelledby="leave-title" aria-de
 <p class="leave-url" tabindex="0"></p>
 <p class="leave-label" id="leave-note">${esc(linkText.note)}</p>
 <div class="leave-actions"><button class="button" type="button" autofocus>${esc(linkText.cancel)}</button>
-<a class="button primary" target="_blank" rel="noopener noreferrer">${esc(linkText.open)}</a></div></dialog>`
+<a class="button primary" target="_blank" rel="noopener noreferrer">${esc(linkText.open)}</a></div></dialog><p class="leave-said" role="status"></p>`
 
 /**
  * An app moved by itself and its login did not come along: whoever holds the frame puts it in again. A page

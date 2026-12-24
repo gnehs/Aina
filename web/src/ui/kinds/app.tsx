@@ -172,7 +172,7 @@ function Frame({ src, title, own }: { src: string; title: string; own: readonly 
   const [path, setPath] = useState(src)
   const frame = useRef<HTMLIFrameElement>(null)
   const at = useRef(src)
-  const { ask, dialog } = useLeave(own)
+  const { ask, dialog } = useLeave(own, frame)
   const again = useCallback(() => {
     setPath(at.current)
     setState('loading')
@@ -183,9 +183,7 @@ function Frame({ src, title, own }: { src: string; title: string; own: readonly 
       if (e.source === null || e.source !== frame.current?.contentWindow) return
       const said = frameMessage(e.data, src, location.href)
       if (!said) return
-      // Just pressed something, and in this frame: a press beside the app does not let it ask.
-      const pressed = (navigator.userActivation?.isActive ?? true) && document.activeElement === frame.current
-      if (said.aina === 'open') return ask(said.url, pressed)
+      if (said.aina === 'open') return ask(said.url)
       at.current = said.path
       if (said.aina === 'load') again()
     }
