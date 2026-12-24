@@ -64,6 +64,9 @@ export function createAppRuns(deps: AppRunDeps, answerKept: number) {
         return came('app_threw')
       case 'unavailable':
         return came('app_unavailable', true)
+      // Only an app in development is not built yet, and nothing starts one of those by itself.
+      case 'build':
+        return came('app_unavailable')
     }
   }
 

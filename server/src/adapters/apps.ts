@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import type { CallSite } from '../actions/app-calls'
 import type { Backends } from '../actions/backends'
 import type { AppTabDeps } from '../actions/browser-apps'
 import { type ActionDef, mutates } from '../actions/define'
@@ -443,8 +444,6 @@ export function createAppSite(deps: {
     const asked = placeAt(url.pathname)
     if (!asked) return get && !/\.[a-z0-9]+$/i.test(url.pathname) ? missing(request, origin, url, who) : nothing()
     const { place, rest } = asked
-    // An agent's tab has no WebSocket of the page's own (actions/browser-apps.ts), and opens what was built.
-    if (place.at.kind === 'dev' && who.trial) return missing(request, origin, url, who)
     if (rest === null) {
       const location = `${pathOf(place)}${url.search}`
       return inert(new Response(null, { status: 308, headers: { location, 'cache-control': 'no-store' } }))
@@ -452,6 +451,8 @@ export function createAppSite(deps: {
     const ask = { request, url, place, path: rest, origin, who }
     // Reserved for the app's server (decision 26), whether or not it has one.
     if (rest === 'api' || rest.startsWith('api/')) return server(ask)
+    // An agent's tab has no WebSocket of the page's own (actions/browser-apps.ts), and opens what was built.
+    if (place.at.kind === 'dev' && who.trial) return missing(request, origin, url, who)
     if (!rest.startsWith(own)) return get ? document(ask) : nothing()
     if (request.method === 'OPTIONS') {
       const headers = {
@@ -516,6 +517,32 @@ export function createAppSite(deps: {
     /** `origin`: the one of Aina's own that this browser has it open at. */
     handle: async (request: Request, origin: string, who: Omit<Who, 'trial'>): Promise<Response> =>
       (await sent(request, origin, { ...who, trial: null })).response,
+
+    /**
+     * A request to the app's server for an agent that has no browser there (actions/app-calls.ts): a page is
+     * opened for it, asked from once, and forgotten. It goes the same way as any page's request.
+     */
+    async call(
+      { session, place, gone, ...tab }: Parameters<CallSite>[0],
+      ask: Parameters<CallSite>[1],
+      take: Parameters<CallSite>[2],
+    ) {
+      const now = session()
+      const app = now && web.at(now, place)
+      const opened = app && pages.open(now, place, app, { ...tab, session })
+      if (!opened) return null
+      try {
+        const origin = deps.siteUrl()
+        const headers = new Headers([['authorization', `Bearer ${opened.keys.token}`]])
+        for (const [name, value] of ask.headers) headers.set(name, value)
+        const url = `${origin}${pathOf(place)}${ask.path}`
+        const request = new Request(url, { method: ask.method, headers, body: ask.body, signal: gone })
+        const who = { login: () => null, address: null, upgrade: null, trial: { ...tab, session } }
+        return await take((await sent(request, origin, who)).response)
+      } finally {
+        pages.forgetTab(tab.ticket)
+      }
+    },
 
     /**
      * The same addresses for an agent that tries the app out in its browser (docs/decisions/17): nobody logs

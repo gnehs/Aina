@@ -26,7 +26,7 @@ const why: Record<FailureReason, string> = {
 }
 const about = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
 
-type Source = Pick<BundleInput, 'root' | 'files'>
+type Source = Pick<BundleInput, 'root' | 'files' | 'only'>
 type Again = {
   /** Nothing is wrong with the source, so the same one is worth another try. */
   readonly again?: true

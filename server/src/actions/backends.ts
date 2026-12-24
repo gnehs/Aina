@@ -14,6 +14,7 @@ import {
   type HeaderList,
   RunFailure,
   type RunFailureCode,
+  type RunRecord,
   type Unit,
   type UnitKey,
 } from '../backend/contract'
@@ -21,7 +22,7 @@ import { principalOf, type Session, type Stop } from '../core/actor'
 import { type AppPlace, pathOf } from '../core/app-places'
 import type { ServerCaller } from '../core/apps'
 import { fail, notFound } from '../core/errors'
-import type { ProjectId } from '../core/ids'
+import type { NodeId, ProjectId } from '../core/ids'
 import { untilCut } from '../core/streams'
 import { text } from '../core/text'
 import type { AppConnections } from './app-connections'
@@ -36,7 +37,7 @@ const reasons = { agent: text.apps.trying, automation: text.apps.byItself }
 /** For adapters/, which reach the runner only through here. */
 export type { BackendAnswer, HeaderList }
 
-type ServedApps = Pick<Apps['web'], 'at' | 'during' | 'me'>
+type ServedApps = Pick<Apps['web'], 'at' | 'during' | 'me' | 'prepareDev'>
 type ServedApp = NonNullable<ReturnType<ServedApps['at']>>
 
 /**
@@ -49,8 +50,11 @@ export type Served =
   | { readonly ok: true; readonly answer: BackendAnswer }
   | {
       readonly ok: false
-      /** `held`: a person took over the agent's tab; nothing it sends may change anything meanwhile. */
-      readonly why: RunFailureCode | 'not_found' | 'updated' | 'held'
+      /**
+       * `held`: a person took over the agent's tab; nothing it sends may change anything meanwhile.
+       * `build`: the server in development does not build.
+       */
+      readonly why: RunFailureCode | 'not_found' | 'updated' | 'held' | 'build'
       /** Whether the program may have done something already, so that doing it again could do it twice. */
       readonly began: boolean
       /** What the program said, with places in its source. Only for those who may develop the app. */
@@ -120,6 +124,10 @@ export function createBackends(deps: {
   const processes = new Map<string, Process>()
   /** Projects nothing may start in now, by how many ask for that. */
   const closed = new Map<ProjectId, number>()
+
+  /** Where the runs of each app are written down. Gone with a restart, as the processes are. */
+  const logs = new Map<NodeId, (run: RunRecord) => void>()
+  runner.onRun((run) => logs.get(run.unit.app)?.(run))
 
   const keyOf = (k: UnitKey) => `${k.app} ${k.build} ${k.who} ${k.mode}`
   const failedToEnd = (e: unknown) => console.error('backend: could not end a process', e)
@@ -224,6 +232,25 @@ export function createBackends(deps: {
   })
 
   /**
+   * In development, the server is whatever the terminal has now. Looked into only for who may open it: that
+   * takes work. A page there was made of no version, so it goes by the program there is now.
+   */
+  async function current(whose: RunFor): Promise<RunFor | Failed> {
+    const { caller, place } = whose
+    if (place.at.kind !== 'dev') return whose
+    // Theirs as it is, not narrowed to the app: an app's session cannot see what is being developed.
+    let theirs = null as Session | null
+    caller.enter((s) => {
+      theirs = s
+      return apps.at(s, place)
+    })
+    const dev = theirs && (await apps.prepareDev(theirs, place))
+    if (!dev) return no('not_found')
+    if (!dev.ok) return no(dev.why === 'off' ? 'unavailable' : 'build', false, dev.detail)
+    return { ...whose, caller: { ...caller, build: dev.id } }
+  }
+
+  /**
    * Lets one run in, or says why not. `env` answers what its program asks for, as the person it is for and
    * only for as long as they may; `cut` is aborted with a `Cut` once they may not. `over` when its answer is out.
    */
@@ -239,7 +266,8 @@ export function createBackends(deps: {
     const { actor } = session
     const agent = actor.kind === 'agent'
     const automation = actor.kind === 'automation'
-    const mode = place.at.kind === 'live' ? 'live' : 'preview'
+    const mode = place.at.kind === 'live' ? 'live' : place.at.kind === 'dev' ? 'dev' : 'preview'
+    logs.set(app.nodeId, app.ran)
     // An automation has a process of its own, so that one that hangs takes nothing of its person's along.
     const who = agent ? `agent:${actor.agentId}` : automation ? caller.from : principalOf(actor)
     const key: UnitKey = { app: app.nodeId, build: caller.build, who, mode }
@@ -331,7 +359,9 @@ export function createBackends(deps: {
     return { ok: true as const, unit, env, cut, over, failure }
   }
 
-  async function serve({ request, ...whose }: BackendAsk): Promise<Served> {
+  async function serve({ request, ...asked }: BackendAsk): Promise<Served> {
+    const whose = await current(asked)
+    if ('ok' in whose) return whose
     const run = admit(whose, request.method === 'GET' || request.method === 'HEAD')
     if (!run.ok) return run
     const { cut, over } = run
@@ -351,7 +381,9 @@ export function createBackends(deps: {
    * Runs the program's `scheduled()` once and resolves when it and its `waitUntil` are done. The live version
    * runs by itself for automations alone: anybody else tries a version out, where nothing can be changed.
    */
-  async function scheduled({ at, ...whose }: ScheduledAsk): Promise<{ readonly ok: true } | Failed> {
+  async function scheduled({ at, ...asked }: ScheduledAsk): Promise<{ readonly ok: true } | Failed> {
+    const whose = await current(asked)
+    if ('ok' in whose) return whose
     const by = whose.caller.enter((session) => apps.at(session, whose.place))?.session.actor.kind
     if (whose.place.at.kind === 'live' && by !== 'automation') return no('not_found')
     const run = admit(whose, false)

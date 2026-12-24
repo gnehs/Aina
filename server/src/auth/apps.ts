@@ -178,11 +178,12 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
 
   function caller(page: Page, place: AppPlace, tab: Tab | null): ServerCaller | null {
     const { holder, build, base } = page
-    if (holder.kind === 'link' || build === null || base !== pathOf(place)) return null
+    // A page in development was made of no version: actions/backends.ts says which program there is now.
+    if (holder.kind === 'link' || (build === null && place.at.kind !== 'dev') || base !== pathOf(place)) return null
     if (!memberOf(holder, tab)) return null
     page.usedAt = time()
     return {
-      build,
+      build: build ?? ('' as BuildId),
       from: holder.kind === 'login' ? `login ${holder.loginId}` : `tab ${holder.ticket}`,
       enter(resolve, broken) {
         const who = memberOf(holder, tab)
@@ -253,6 +254,13 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
       let present = 0
       for (const p of pages.values()) if (theSame(held, p) && time() - p.usedAt < pageLimits.presentMs) present++
       return present < pageLimits.visitors ? hold(held) : null
+    },
+
+    /** Ends the pages of a tab that is gone for good. */
+    forgetTab(ticket: string): void {
+      const theirs = (p: Held) => p.holder.kind === 'tab' && p.holder.ticket === ticket
+      for (const page of pages.values()) if (theirs(page)) drop(page)
+      for (const [key, held] of programs) if (theirs(held)) programs.delete(key)
     },
 
     /** A request to the app's server with the page's token. null: no such page, or not a person's or an agent's. */

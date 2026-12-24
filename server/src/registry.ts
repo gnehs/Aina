@@ -99,6 +99,8 @@ import { importFile, importRows, importSource, importTables, previewImport, prev
 import { importsTable } from './imports/tables'
 import {
   agreeSites,
+  appLogs,
+  callApp,
   getApp,
   ignoreRequest,
   nodeVersions,
@@ -399,6 +401,8 @@ export const actions: readonly ActionDef[] = [
   getApp,
   previewApp,
   requestPublish,
+  appLogs,
+  callApp,
   ignoreRequest,
   publish,
   setAccess,
@@ -722,6 +726,8 @@ export const contracted = {
   'apps.get': getApp,
   'apps.preview': previewApp,
   'apps.request_publish': requestPublish,
+  'apps.logs': appLogs,
+  'apps.call': callApp,
   'apps.ignore_request': ignoreRequest,
   'apps.publish': publish,
   'apps.set_access': setAccess,

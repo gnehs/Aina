@@ -155,6 +155,8 @@ export function createBackendRoute(deps: { backends: Backends; pages: AppPages }
         return platformFailure('timeout', t.timeout, 504)
       case 'unavailable':
         return platformFailure('unavailable', no.detail, 503)
+      case 'build':
+        return platformFailure('build', t.devBroken(no.detail), 500)
       default: {
         const status = no.why === 'crashed' ? 502 : 500
         if (place.at.kind !== 'live') return platformFailure(no.why, t.broken(no.detail || no.why), status)
@@ -178,7 +180,7 @@ export function createBackendRoute(deps: { backends: Backends; pages: AppPages }
   }): Promise<Response> {
     const { request, url, place, trial } = ask
     // Visitors of a link have no server side, and are answered like at an app that has none.
-    if (place.at.kind === 'link' || place.at.kind === 'dev' || !backendMethods.includes(request.method)) {
+    if (place.at.kind === 'link' || !backendMethods.includes(request.method)) {
       return notThere()
     }
     const [, token] = request.headers.get('authorization')?.match(/^Bearer ([\w-]+)$/) ?? []

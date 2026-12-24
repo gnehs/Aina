@@ -57,6 +57,52 @@ export const requestPublish = defineAction({
     services.apps.requestPublish(handle, meta, input.nodeId, input.note, from?.site ?? null),
 })
 
+export const appLogs = defineAction({
+  name: 'apps.logs',
+  summary: t.actions.logs,
+  mcp: { tool: 'get_app_logs' },
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'develop',
+  mutates: false,
+  input: z.object({
+    ...target,
+    failedOnly: z.boolean().default(false),
+    /** One run alone, with all of its output. */
+    runId: z.number().int().positive().optional(),
+    limit: z.number().int().min(1).max(100).default(20),
+  }),
+  example: { projectId: exampleProject, nodeId: exampleNode, failedOnly: true },
+  run: ({ handle, services }, { nodeId, failedOnly, runId, limit }) =>
+    services.apps.logs(handle, nodeId, { failedOnly, runId: runId ?? null, limit }),
+})
+
+/** A request to the server of an app that is being written. `event` will also say `scheduled`. */
+export const callApp = defineAction({
+  name: 'apps.call',
+  summary: t.actions.call,
+  mcp: { tool: 'call_app' },
+  scope: 'project',
+  effect: 'platform',
+  // Not for whoever may only read the project: what runs can ask other services with their owner's key.
+  mode: 'write',
+  role: 'develop',
+  mutates: false,
+  input: z.object({
+    ...target,
+    event: z.enum(['request']).default('request'),
+    version: z.enum(['preview', 'dev']).default('preview'),
+    method: z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']).default('GET'),
+    /** As the page would ask: `/api/…`, with the query string. */
+    path: z.string().min(4).max(2000),
+    contentType: z.string().max(200).optional(),
+    body: z.string().max(100_000).optional(),
+  }),
+  example: { projectId: exampleProject, nodeId: exampleNode, path: '/api/albums' },
+  run: ({ handle, services }, { projectId: _, event: __, ...ask }) => services.appCalls.call(handle, ask),
+})
+
 export const ignoreRequest = defineAction({
   name: 'apps.ignore_request',
   summary: t.actions.ignoreRequest,

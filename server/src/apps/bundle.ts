@@ -30,6 +30,8 @@ export type BundleInput = {
   /** The app's folder, 'apps/<name>'. */
   readonly root: string
   readonly files: readonly SourceFile[]
+  /** For a server in development: the pages come from Vite, so only the program is made. */
+  readonly only?: 'server'
   /** The npm packages it may use, and where each one's tarball is. null: the repo has no lockfile. */
   readonly packages: { readonly plan: Plan; readonly tarballs: Readonly<Record<string, string>> } | null
 }
@@ -549,8 +551,24 @@ const outputsOf = (built: Built) =>
 const mapIn = (files: ReturnType<typeof outputsOf>) =>
   Buffer.from(files.find((f) => f.path.endsWith('.js.map'))?.contents ?? '').toString('utf8')
 
+function programOf(built: Built) {
+  const out = outputsOf(built)
+  return {
+    source: Buffer.from(out.find((f) => f.path.endsWith('.js'))?.contents ?? '').toString('utf8'),
+    map: mapIn(out),
+  }
+}
+
+async function serverOnly(input: BundleInput): Promise<BundleResult> {
+  const server = await attempt('server', input, iconsIn(input.files))
+  if (!server.ok) return server
+  const packages = fromPackages([server.built.metafile], input.packages?.plan, server.stopped)
+  return { ok: true, files: [], map: '', server: programOf(server.built), ...packages }
+}
+
 export async function bundle(input: BundleInput): Promise<BundleResult> {
   const entry = `${input.root}/src/main.tsx`
+  if (input.only === 'server') return serverOnly(input)
   if (!input.files.some((f) => f.path === entry)) return { ok: false, issues: [at(entry, t.noEntry)] }
   const icons = iconsIn(input.files)
   const page = await attempt('browser', input, icons)
@@ -565,7 +583,6 @@ export async function bundle(input: BundleInput): Promise<BundleResult> {
     return { ok: false, issues: once, ...(damaged && { damaged }) }
   }
   const files = outputsOf(page.built)
-  const program = server?.ok ? outputsOf(server.built) : null
   const metafiles = [page.built.metafile, ...(server?.ok ? [server.built.metafile] : [])]
   return {
     ok: true,
@@ -573,10 +590,7 @@ export async function bundle(input: BundleInput): Promise<BundleResult> {
       .filter((f) => !f.path.endsWith('.map'))
       .map((f) => ({ path: f.path, base64: Buffer.from(f.contents).toString('base64') })),
     map: mapIn(files),
-    server: program && {
-      source: Buffer.from(program.find((f) => f.path.endsWith('.js'))?.contents ?? '').toString('utf8'),
-      map: mapIn(program),
-    },
+    server: server?.ok ? programOf(server.built) : null,
     ...fromPackages(metafiles, input.packages?.plan, page.stopped),
   }
 }
