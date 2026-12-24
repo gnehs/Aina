@@ -167,7 +167,7 @@ const readOnly =
   `list_projects get_project search whoami read_skill list_changes list_restore_points tree_at_restore_point
   read_sheet read_doc query_table list_tables query_sql list_files get_file get_download_url preview_import
   preview_import_rows export_node get_app browser_read browser_screenshot browser_devtools read_file list_triggers
-  list_runs get_run list_secrets`.split(/\s+/)
+  list_runs get_run list_secrets get_app_logs call_app`.split(/\s+/)
 const onlyAdds = `create_project create_node restore_node create_restore_point introduce insert_doc restore_files
   save_export import_file import_tables request_help request_approval`.split(/\s+/)
 

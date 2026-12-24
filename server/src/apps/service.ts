@@ -26,7 +26,7 @@ import type { AppStanding } from '../core/automation'
 import type { PicturedActor } from '../core/avatar'
 import { type AppConnection, connectionDetail, connectionIn, connectionOf } from '../core/connections'
 import { Abort, fail, RuleViolation } from '../core/errors'
-import { type BuildId, type NodeId, newId, type ProjectId } from '../core/ids'
+import { type AgentId, type BuildId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
 import { publishLink } from '../core/links'
 import { whileAllowed } from '../core/streams'
@@ -40,6 +40,7 @@ import type { Db } from '../store/sqlite'
 import { build, planOf } from './build'
 import { builds } from './builds'
 import { isTextSource, type SourceFile } from './bundle'
+import { createDevPrograms, type DevSource } from './dev-program'
 import { endGit, gitStream, type Repo, repoAt } from './git'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
@@ -49,6 +50,7 @@ import { askingFor, npmAt } from './packages/npm'
 import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
 import { inspect } from './receive'
+import { type AppRun, addRun, listRuns, runLimits } from './runs'
 import { folderHash, type RepoFile, templateFor } from './template'
 
 const t = text.apps
@@ -76,6 +78,8 @@ export type AppDeps = {
   readonly metaFor: (session: Session, action: string, reason: string | null) => WriteMeta
   /** Who did something, with the pictures this caller may see. null: a caller that learns names only. */
   readonly pictured: (session: Session) => ((a: ActorSnapshot) => PicturedActor) | null
+  /** The server an app is developed with, in the project's terminal. */
+  readonly dev: () => DevSource
   /** Whatever runs the server side of apps (server/src/backend/contract.ts), as far as building needs it. */
   readonly backend: {
     /** null: it runs programs. Otherwise why nothing runs here. */
@@ -145,6 +149,7 @@ export function createApps(deps: AppDeps) {
   /** npm for the commands of projects, which know it as `base`. Counted with what builds ask for. */
   const npmAs = (base: string) => createMirror({ npm, base })
   const packagesFor = createPackageStore({ dir: deps.paths.packages, npm })
+  const devPrograms = createDevPrograms({ dev: deps.dev, packagesFor })
 
   /**
    * What a build is made from. The app's own folder and packages/ are hashes git has; of npm's packages it is
@@ -570,6 +575,46 @@ export function createApps(deps: AppDeps) {
       }
     },
 
+    /** The runs of an app's server, newest first. An agent reads in full only what its own requests did. */
+    logs(h: Handle, nodeId: NodeId, ask: { failedOnly: boolean; runId: number | null; limit: number }) {
+      appOf(h.view(), nodeId)
+      const { actor } = h.session
+      const me = actor.kind === 'agent' ? `agent:${actor.agentId}` : null
+      const since = new Date(deps.now().getTime() - runLimits.days * 86_400_000).toISOString()
+      const nameOf = (who: string) => {
+        if (who === me) return text.apps.backend.you
+        const agent = who.startsWith('agent:') ? aina.agent(who.slice('agent:'.length) as AgentId) : null
+        return agent?.name ?? aina.user(who as UserId)?.name ?? ''
+      }
+      let room = 64 * 1024
+      const runs = listRuns(storeOf(h), nodeId, { agent: me, since, ...ask }).map((r) => {
+        // What somebody else's request printed can hold their data: an agent is told how it went, and where.
+        const own = me === null || r.who === me
+        const said = own ? r.output : ''
+        const output = said.slice(0, room)
+        room -= output.length
+        const build = r.mode === 'dev' ? null : builds.find(storeOf(h), r.build)
+        return {
+          runId: r.id,
+          at: r.at,
+          version: r.mode === 'dev' ? 'dev' : r.mode,
+          number: build?.number ?? null,
+          who: nameOf(r.who),
+          request: r.what,
+          status: r.status,
+          ms: r.ms,
+          cpuMs: r.cpu_ms,
+          memoryMb: r.memory_mb,
+          ...(r.failure && { error: r.failure, detail: (own ? r.detail : r.places) ?? '' }),
+          ...(!r.finished && { unfinished: true }),
+          ...(output && { output }),
+          ...(said.length > output.length && { outputCut: true }),
+          ...(!own && r.output && { outputHidden: true }),
+        }
+      })
+      return { runs }
+    },
+
     /**
      * What an agent opens to try the app out: the newest version that was built, or the one that is live.
      * `behind`: something newer was pushed and could not be built.
@@ -876,6 +921,16 @@ export function createApps(deps: AppDeps) {
     return {
       projectId: h.project.id,
       nodeId,
+      /** Writes down one run of its server, for `apps.logs`. */
+      ran(run: AppRun): void {
+        const map = run.unit.mode === 'dev' ? (devPrograms.last(nodeId)?.program?.map ?? null) : null
+        const places = (said: string) =>
+          withoutKeys(serverPlaces(said, map ?? builds.serverMap(store, run.unit.build as BuildId)))
+        const detail = run.failure ? places(run.failure.detail) : ''
+        const at = run.failure?.detail.match(/\bserver\.js:\d{1,9}:\d{1,9}\b/g) ?? []
+        const only = [...new Set(at)].slice(0, 5).map(places).join(', ')
+        addRun(store, nodeId, { ...run, output: places(run.output) }, detail, only, deps.now())
+      },
       title: node.title,
       folder: folderOf(app),
       build: found,
@@ -915,14 +970,32 @@ export function createApps(deps: AppDeps) {
     const newest = at.kind === 'dev' ? builds.ready(storeOf(h.value), host.nodeId)[0] : null
     if (newest === undefined) return null
     const number = at.kind === 'preview' ? at.number : (newest?.number ?? null)
-    const app = standing(h.value, host.nodeId, number, view, running)
-    if (!app) return null
+    // A request that began on an older program in development goes on with what the newest build declares.
+    const found = standing(h.value, host.nodeId, number, view, at.kind === 'dev' ? undefined : running)
+    if (!found) return null
+    const app = at.kind === 'dev' ? inDevelopment(found) : found
     // The app's folder is called this, and agents see the library: a title kept from them stays out of it.
     const hidden = [view.node(app.nodeId), ...view.ancestors(app.nodeId)].some((n) => n.agent_hidden === 1)
     const page = { id: app.nodeId, title: hidden ? null : app.title }
     const runs = appsRun(h.value.project.lifecycle)
     const sites = reachable(host.nodeId, app.build.manifest)
     return { runs, app: { ...app, sites, scope: scopeOf(host.projectId, page, app.build.manifest, !live) } }
+  }
+
+  /** The newest build, with the program of the server in the terminal in place of its own. */
+  function inDevelopment(app: NonNullable<ReturnType<typeof standing>>): NonNullable<ReturnType<typeof standing>> {
+    const dev = devPrograms.last(app.nodeId)
+    const made = dev?.program
+    return {
+      ...app,
+      build: { ...app.build, id: dev?.id ?? app.build.id },
+      program: made
+        ? {
+            source: () => Promise.resolve(made.source),
+            places: (said: string) => serverPlaces(said, made.map),
+          }
+        : null,
+    }
   }
 
   const web = {
@@ -942,6 +1015,25 @@ export function createApps(deps: AppDeps) {
       const connects = Object.entries(live.manifest.connect ?? {})
       if (connects.some(([name, c]) => !consentOf(nodeId, name, c).agreed)) return no('app_needs_consent')
       return { ok: true, build: live.id, place: { label: labelOf(h.value, app), at: { kind: 'live' } } }
+    },
+    /**
+     * Gets the server of an app in development up to what its terminal has now. `id` is what `at` will say
+     * is running. A string: why there is none, for whoever writes it. null: nothing they may open.
+     */
+    async prepareDev(session: Session, place: AppPlace) {
+      const found = standingFor(session, place)
+      if (!found?.runs) return null
+      const { app } = found
+      const dev = await devPrograms.current({
+        projectId: app.projectId,
+        nodeId: app.nodeId,
+        root: app.folder,
+        base: pathOf(place),
+        owner: principalOf(session.actor),
+      })
+      if (!dev) return { ok: false as const, why: 'off' as const, detail: text.apps.page.devBody(app.folder) }
+      if (dev.problem !== null) return { ok: false as const, why: 'build' as const, detail: dev.problem }
+      return dev.program ? { ok: true as const, id: dev.id } : null
     },
     /** For someone with an account. null as well for an app that is stopped because its project is archived. */
     at(session: Session, place: AppPlace) {

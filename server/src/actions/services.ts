@@ -42,6 +42,7 @@ import type { PersonaFacts } from '../store/personas'
 import type { ProjectStores } from '../store/project-store'
 import type { Addresses } from './addresses'
 import { createAppAccess } from './app-access'
+import type { AppCalls } from './app-calls'
 import type { AppConnectionsService } from './app-connections'
 import { createAppSites } from './app-sites'
 import type { Automation } from './automation'
@@ -117,6 +118,7 @@ export type ServiceDeps = {
   readonly backends: Pick<Backends, 'whileStopped' | 'problem'>
   readonly appConnections: AppConnectionsService
   readonly browser: Browser
+  readonly appCalls: AppCalls
   readonly terminal: Terminal
   readonly addresses: Addresses
   readonly deletion: Deletion
@@ -910,6 +912,7 @@ export function createServices(deps: ServiceDeps) {
       appSites,
       appConnections: deps.appConnections,
       browser: deps.browser.project,
+      appCalls: deps.appCalls,
       terminal: deps.terminal.project,
       automation: deps.automation.project,
       secrets: deps.secrets.project,

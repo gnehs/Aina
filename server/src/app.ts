@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { remakeAvatar } from './account/avatar/remake'
 import { createAddresses } from './actions/addresses'
+import { createAppCalls } from './actions/app-calls'
 import { type AppConnections, createAppConnections } from './actions/app-connections'
 import { createAutomation } from './actions/automation'
 import { createAvatars } from './actions/avatars'
@@ -274,6 +275,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     hasFolder,
     metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
     pictured: (session) => (viewerOf(session) ? faces.of(session).actor : null),
+    // There by the time a page in development can be open.
+    dev: () => terminal.dev,
     backend: { problem: () => backends.problem(), tryOut: (code, source) => backends.tryOut(code, source) },
   })
   // In the terminal's container and with its settings, so it is reached and told like the terminal.
@@ -520,6 +523,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       faces: nothing,
       avatars: nothing,
       personas: nothing,
+      appCalls: nothing,
     },
     has: (program) => ({ browser, terminal })[program].exists,
     log: (message, error) => console.error(message, error),
@@ -573,7 +577,15 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       }
     },
   })
+  const appCalls = createAppCalls({
+    aina,
+    apps: apps.project,
+    resume: (grantee) => resumeSession(aina, grantee, now()),
+    // Like `invoke`, there by the time anybody calls.
+    site: (...asked) => appSite.call(...asked),
+  })
   const services = createServices({
+    appCalls,
     aina,
     stores,
     gate,
