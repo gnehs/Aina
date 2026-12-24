@@ -125,6 +125,57 @@ describe.skipIf(!exe)('browser program', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
+  test('on a phone it presses what it sees, also where the page is shown smaller or larger', async () => {
+    const t = await open('/wide')
+    expect(t.size).toBe('desktop')
+    await act(t.id, { type: 'resize', size: 'phone' })
+    expect((await open('/wide', t.id)).size).toBe('phone')
+    const press = async (like: RegExp, said: string) => {
+      await act(t.id, { type: 'click', ref: refIn((await read(t.id)).text, like) })
+      await eventually(() => titleOf(t.id) === said)
+    }
+    await press(/按這裡/, '按這裡 mouse')
+    // In the picture 刪除 is where 按這裡 is on the page.
+    expect((await act(t.id, { type: 'click_at', x: 213, y: 307 })).blocked?.label).toBe('刪除')
+    await act(t.id, { type: 'scroll', ref: null, direction: 'down' })
+    await press(/底下/, '底下 mouse')
+    await open('/wide?zoom', t.id)
+    const { text } = await read(t.id)
+    expect((await act(t.id, { type: 'click', ref: refIn(text, /刪除/) })).blocked?.label).toBe('刪除')
+    await press(/底下/, '底下 mouse')
+    // The next time the program runs too.
+    await link.stop()
+    link = start()
+    expect((await read(t.id)).tab.size).toBe('phone')
+    await act(t.id, { type: 'resize', size: 'desktop' })
+    await open('/wide', t.id)
+    await press(/按這裡/, '按這裡 mouse')
+  })
+
+  test('a press goes to what was judged and nothing near it or under it', async () => {
+    const t = await open('/near')
+    for (const size of ['desktop', 'phone'] as const) {
+      await act(t.id, { type: 'resize', size })
+      for (const [path, places] of [
+        // The button is from 100 to 200 and from 200 to 240.
+        ['/near', [98, 99.4, 199.6, 200, 201, 204].map((x) => [x, 220])],
+        ['/near', [198, 199.4, 239.6, 240, 244].map((y) => [150, y])],
+        ['/near?over', [[150, 220]]],
+      ] as const) {
+        for (const [x = 0, y = 0] of places) {
+          await open(path, t.id)
+          sites.hits.length = 0
+          await act(t.id, { type: 'click_at', x, y })
+          await Bun.sleep(150)
+          const sent = sites.hits.filter((h) => h.startsWith('POST'))
+          expect([size, path, x, y, sent]).toEqual([size, path, x, y, []])
+        }
+      }
+      await open('/near', t.id)
+      expect((await act(t.id, { type: 'click_at', x: 150, y: 220 })).blocked?.label).toBe('確認付款')
+    }
+  })
+
   test('reads a page as numbered lines and acts on them', async () => {
     const t = await open('/')
     expect(t.title).toBe('小島咖啡')

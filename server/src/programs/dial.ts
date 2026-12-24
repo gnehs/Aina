@@ -21,6 +21,8 @@ export type Lookup = {
   /** DNS servers to ask for the real address when this machine gives a stand-in. None: the name is refused. */
   readonly realDns?: () => readonly string[]
   readonly resolveReal?: (host: string) => Promise<readonly string[]>
+  /** Connects to an address that was checked. */
+  readonly connect?: typeof connectTo
 }
 export type DialOptions = Lookup & { readonly policy: Policy }
 /** There is no such name, or nobody answers there. */
@@ -101,7 +103,7 @@ export async function dial(
   const addresses = await allowed(target, o)
   if (typeof addresses === 'string') return addresses
   for (const address of addresses) {
-    const socket = await connectTo({ host: address, port: target.port }).catch(() => null)
+    const socket = await (o.connect ?? connectTo)({ host: address, port: target.port }).catch(() => null)
     if (socket) return { socket, address }
   }
   throw new Unreached('no_answer')

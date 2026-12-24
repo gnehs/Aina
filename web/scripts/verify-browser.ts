@@ -57,6 +57,7 @@ const PUBLISH: Record<string, string> = {
   empty: 'browser-empty',
   settings: 'browser-settings',
   watching: 'browser-watching',
+  'agent-phone': 'browser-agent-phone',
   press: 'browser-press',
   paused: 'browser-paused',
   help: 'browser-help',
@@ -630,6 +631,29 @@ try {
     await bar.getByText(`${AGENT} 正在操作`).waitFor()
     await page.getByRole('treeitem', { name: /AI 夥伴操作中/ }).waitFor()
     await shot(page, 'watching')
+  })
+
+  await step(page, 'AI 夥伴換成手機尺寸，看的人也看到手機的樣子，換回來就復原', async () => {
+    const upright = (is: boolean) =>
+      page.waitForFunction((want) => {
+        const c = document.querySelector<HTMLCanvasElement>('.browser-screen canvas')
+        return c && c.height > c.width === want
+      }, is)
+    await act({ action: 'resize', size: 'phone', reason: '看手機的樣子' })
+    await upright(true)
+    await act({ action: 'click', ref: refOf(await read(), /開燈看看/), reason: '按按看' })
+    await page.locator('.browser-point').waitFor({ state: 'attached' })
+    const [screen, picture] = await Promise.all([
+      page.locator('.browser-screen').boundingBox(),
+      page.locator('.browser-screen canvas').boundingBox(),
+    ])
+    assert(screen && picture, 'no picture')
+    const shape = picture.width / picture.height
+    assert(Math.abs(shape - 390 / 844) < 0.01, `the picture is stretched: ${shape}`)
+    await log.getByText('換成手機尺寸').waitFor()
+    await shot(page, 'agent-phone')
+    await act({ action: 'resize', size: 'desktop', reason: '看完了' })
+    await upright(false)
   })
 
   await step(page, '暫停在一秒內擋下新的動作，繼續後照常', async () => {

@@ -34,6 +34,13 @@ export const platformFiles = {
 } as const
 
 /**
+ * Where an app's page may go outside Aina, as CSP writes it. An agent that tries the app out in its browser
+ * is let to these and no others (docs/decisions/61). Checked once more where they go into the header.
+ */
+export const outsideOrigins = (hosts: readonly OutsideHost[], aina: readonly string[]): string[] =>
+  hosts.filter((h) => outsideHost(h, aina) !== null).map((h) => `https://${h}`)
+
+/**
  * An app's own page. `hosts` is what this version declared and the owner agreed to (docs/decisions/46).
  * They are reached over https on the usual port, for pictures, sound, video and requests: never for code,
  * styles or fonts. `aina`: every host name Aina is at. `nonce`: for a server in development, which puts
@@ -46,8 +53,7 @@ export function appPolicy(
   nonce?: string,
 ): Policy {
   const own = `${origin}${base}`
-  // Checked once more where they go into the header.
-  const outside = hosts.filter((h) => outsideHost(h, aina) !== null).map((h) => `https://${h}`)
+  const outside = outsideOrigins(hosts, aina)
   const from = (...sources: string[]) => [own, ...sources].join(' ')
   return {
     ...everywhere,

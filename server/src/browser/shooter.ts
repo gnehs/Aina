@@ -58,7 +58,7 @@ export function createShooter(opts: {
       rmSync(dir, { recursive: true, force: true })
     })
   void clean()
-  const requests = createAppRequests(opts.asks)
+  const requests = createAppRequests({ own: opts.asks })
   let running: { readonly end: (why: BrowserFailure) => void; readonly done: Promise<void> } | null = null
 
   async function take(wish: ShotWish, gaveUp: Promise<never>, quit: Array<() => unknown>): Promise<Buffer> {

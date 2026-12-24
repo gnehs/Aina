@@ -38,7 +38,7 @@
 
 `script-src`、`style-src`、`font-src`、`frame-src`、`form-action` 不變：外部的程式、樣式、字型和網頁都載不進來。只走 https，CSP 的 `https:` 來源不包含 `wss:`，所以沒有 WebSocket。標頭仍然只在 `adapters/app-policy.ts` 產生。
 
-AI 夥伴用自己的瀏覽器測試 APP 時，一律連不到外部網站，開著的也一樣（`browser/app-requests.ts`）。那個分頁的請求全部交給 aina 回答，沒有一個會真的送出去（決定 17），這次維持不變。外部的地圖和圖片由人打開預覽確認，`AGENTS.md` 和 `debug-app` 都這樣教。
+AI 夥伴用自己的瀏覽器測試 APP 時，連得到同一份名單上的網站（[決定 61](61-agent-tries-apps.md)，2026-12-24 改的，以前一律連不到）。
 
 ## 誰能開和關
 

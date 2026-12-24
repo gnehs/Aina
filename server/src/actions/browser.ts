@@ -251,6 +251,7 @@ export type BrowserDeps = {
   readonly apps: AppTabDeps['apps']
   /** A page's own address, answered as the agent whose tab it is. */
   readonly tryOut: AppTabDeps['tryOut']
+  readonly reaches: AppTabDeps['reaches']
   readonly resume: (grantee: Grantee) => Session | null
   readonly finishUpload: FinishUpload
   /** Holds one folder per person. */
@@ -529,6 +530,8 @@ export function createBrowser(deps: BrowserDeps) {
         return hearTabs(desk, e.value)
       case 'app_request':
         return void answerApp(desk, e.value, body)
+      case 'site_request':
+        return void answerSite(desk, e.value)
       case 'frame': {
         const drawn = performance.now() - e.value.age
         // Only tabs someone watches send pictures.
@@ -579,6 +582,16 @@ export function createBrowser(deps: BrowserDeps) {
     })
     const head = answer?.head ?? null
     await quietly(link?.ask('app_answer', { profile: desk.key, ask: id, head }, answer?.body))
+  }
+
+  async function answerSite(desk: Desk, { app, ask: id, wish }: Events['site_request']) {
+    let may = false
+    try {
+      may = appTabs.maySend(desk.key, app, wish)
+    } catch (e) {
+      deps.log(`browser app: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    await quietly(link?.ask('site_answer', { profile: desk.key, ask: id, may }))
   }
 
   function show(v: Viewer, head: FrameHead, jpeg: Uint8Array, drawn: number) {
@@ -790,7 +803,7 @@ export function createBrowser(deps: BrowserDeps) {
     }
   }
 
-  const tabShape = (t: TabInfo) => ({ tab: t.id, url: shownUrl(t.url), title: t.title })
+  const tabShape = (t: TabInfo) => ({ tab: t.id, url: shownUrl(t.url), title: t.title, size: t.size })
   type Step = Parameters<Parameters<typeof asAgent>[1]>[0]
 
   async function reading({ desk, lane }: Call, step: Step, tab: TabId, from: number) {

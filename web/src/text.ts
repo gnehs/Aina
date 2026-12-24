@@ -2736,6 +2736,7 @@ export const text = {
       press: (l: string) => (l ? `在「${l}」按了鍵盤` : '按了鍵盤'),
       back: () => '回到上一頁',
       reload: () => '重新整理頁面',
+      resize: (l: string) => (l === 'phone' ? '換成手機尺寸' : '換成電腦尺寸'),
       upload: (l: string) => `上傳了 ${l}`,
       screenshot: () => '看了一次畫面',
       devtools: () => '讀了開發者工具',

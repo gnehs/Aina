@@ -87,7 +87,12 @@ export function createReach(
     learn,
     /** Without every address of Aina's, nothing here can keep anything away from it. */
     knowsAina: () => told,
-    lookup: { resolve: opts.resolve, realDns: opts.realDns, resolveReal: opts.resolveReal } as Lookup,
+    lookup: {
+      resolve: opts.resolve,
+      realDns: opts.realDns,
+      resolveReal: opts.resolveReal,
+      connect: opts.connect,
+    } as Lookup,
     /** `sites` null: any public host. Both are asked at each connection, so a change counts at once. */
     policy(may: { sites(): readonly string[] | null; opened(): readonly OpenedAddress[] }): Policy {
       const listed = (t: Target) => {

@@ -6,7 +6,7 @@
  * is what the person does on the web, for themselves only.
  */
 import { defineAction } from '../../actions/define'
-import { consoleLevels } from '../../core/browse'
+import { consoleLevels, tabSizes } from '../../core/browse'
 import { fail } from '../../core/errors'
 import { idPrefix } from '../../core/ids'
 import { AgentIdSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
@@ -72,7 +72,7 @@ export const browserRead = defineAction({
 
 const actionNames = [
   ...(['click', 'click_at', 'type', 'select', 'scroll', 'press'] as const),
-  ...(['back', 'reload', 'upload', 'close'] as const),
+  ...(['back', 'reload', 'resize', 'upload', 'close'] as const),
 ] as const
 
 export const browserAct = defineAction({
@@ -95,6 +95,7 @@ export const browserAct = defineAction({
     direction: z.enum(['up', 'down']).optional(),
     key: z.string().min(1).max(40).optional(),
     fileIds: FilesSchema.optional(),
+    size: z.enum(tabSizes).optional(),
     approvalId: z.string().max(40).optional(),
     read: z.boolean().optional(),
   }),
@@ -122,6 +123,8 @@ export const browserAct = defineAction({
           return { type: 'scroll', ref: i.ref ?? null, direction: i.direction ?? 'down' } as const
         case 'press':
           return { type: 'press', key: need(i.key, 'key') } as const
+        case 'resize':
+          return { type: 'resize', size: need(i.size, 'size') } as const
         case 'upload':
           return { type: 'upload', ref: need(i.ref, 'ref'), fileIds: need(i.fileIds, 'fileIds') } as const
         case 'back':
