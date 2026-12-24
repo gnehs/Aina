@@ -2,6 +2,8 @@
   .aina-page {
     container: aina-page / inline-size;
     display: grid;
+    /* Not auto: a line that slides sideways would make the whole page as wide as it is. */
+    grid-template-columns: minmax(0, 1fr);
     min-height: 100dvh;
 
     &[data-nav] {
@@ -51,6 +53,10 @@
   }
   .aina-section {
     margin-top: 32px;
+    /* Space between what stands in it, as in a Stack. Not what opens over the page. */
+    & > :not(.aina-section-head) + :not(dialog, [popover]) {
+      margin-top: var(--aina-space-3);
+    }
   }
   .aina-section-head {
     display: flex;

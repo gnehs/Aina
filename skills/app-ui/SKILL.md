@@ -75,7 +75,6 @@ export function Bookings({ rows }: { rows: Row[] }) {
 - 要對照好幾欄數字才用 `Table`，其他清單用 `List`。列很多時照日期或類別分成幾個 `Section`，各附小計。
 - 數字用 `Stat`，好幾個放進 `<Grid phoneColumns={2}>`。比大小用 `BarChart`，看變化用 `LineChart`。圖表直接收 `useRows()` 和 `sql()` 的結果。
 - 最想知道的金額和時間放在 `title`、`time` 或 `Stat`，不要放進灰色小字的 `meta`。
-- `Section` 裡放兩樣以上，用 `Stack` 包起來才有間距。
 - 自己寫的版面裡，長的文字加 `min-width: 0` 和 `overflow-wrap: anywhere`。
 
 ## 每個畫面都要有的狀態
