@@ -8,6 +8,7 @@ import {
   type Env,
   RunFailure,
   type RunFailureCode,
+  type RunRecord,
   type Unit,
   type UnitKey,
 } from '../backend/contract'
@@ -61,15 +62,24 @@ export function createInProcessRunner() {
     /** Each scheduled call that began. */
     ticks: [] as { cron: string; scheduledTime: number; share: string; who: string }[],
     stopped: false,
+    /** What the next runs say they printed; a test sets it. */
+    printing: '',
   }
+  const listeners: ((run: RunRecord) => void)[] = []
 
   type Context = { waitUntil(work: Promise<unknown>): void }
   /** One run in the process of `unit`, which is started when there is none. `done`: its handler has ended. */
   async function within<T>(
     { source, share: _share, ...key }: Unit,
     env: Env,
+    what: RunRecord['what'],
     work: (program: Program, ask: Env, ctx: Context, done: () => void) => Promise<T>,
   ): Promise<T> {
+    const startedAt = new Date().toISOString()
+    const ran = (status: number | null, failure: RunRecord['failure']) => {
+      const measured = { ms: 1, finished: true, cpuMs: null, memoryMb: null, output: control.printing }
+      for (const listener of listeners) listener({ unit: key, what, startedAt, status, failure, ...measured })
+    }
     if (control.failing) throw new RunFailure(control.failing)
     const id = `${key.app} ${key.build} ${key.who} ${key.mode}`
     let running = [...units].find((u) => u.id === id && !u.retired)
@@ -101,9 +111,12 @@ export function createInProcessRunner() {
       void Promise.allSettled(waiting).then(() => {
         over = true
       })
+      ran((value as { status?: number } | undefined)?.status ?? null, null)
       return value
     } catch (e) {
-      throw e instanceof RunFailure ? e : new RunFailure('threw', said(e))
+      const failure = e instanceof RunFailure ? e : new RunFailure('threw', said(e))
+      ran(null, { code: failure.code, detail: failure.detail })
+      throw failure
     }
   }
 
@@ -120,7 +133,8 @@ export function createInProcessRunner() {
     },
     fetch(unit, request, env) {
       control.seen.push({ method: request.method, path: request.path, headers: request.headers, share: unit.share })
-      return within(unit, env, async (program, ask, ctx, done) => {
+      const what = { kind: 'fetch' as const, method: request.method, path: request.path.split('?', 1)[0] ?? '' }
+      return within(unit, env, what, async (program, ask, ctx, done) => {
         if (!program.fetch) throw new Error('this program has no fetch')
         const answering = program.fetch(
           new Request(`http://app.invalid${request.path}`, {
@@ -144,7 +158,7 @@ export function createInProcessRunner() {
       })
     },
     scheduled(unit, at, env) {
-      return within(unit, env, async (program, ask, ctx, done) => {
+      return within(unit, env, { kind: 'scheduled' }, async (program, ask, ctx, done) => {
         control.ticks.push({ ...at, share: unit.share, who: unit.who })
         try {
           if (!program.scheduled) throw new Error('the program has no scheduled handler')
@@ -163,7 +177,7 @@ export function createInProcessRunner() {
         if (graceMs === 0 || !unit.requests) units.delete(unit)
       }
     },
-    onRun: () => undefined,
+    onRun: (listener) => void listeners.push(listener),
     async stop() {
       units.clear()
       control.stopped = true
