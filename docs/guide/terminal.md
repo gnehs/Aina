@@ -61,7 +61,7 @@ AI 夥伴寫的 APP 可以有自己的後端（`server/index.ts`），例如用�
 | 畫面寫的原因 | 怎麼修 |
 |---|---|
 | 在這台機器的 Linux 核心上隔不開後端 | 照[安裝說明](install.md#app-的後端要的核心)檢查主機的核心 |
-| `compose.yaml` 是舊的 | 照[更新 compose.yaml](install.md#更新-composeyaml)加上那 18 行，再執行 `docker compose up -d` |
+| `compose.yaml` 是舊的 | 照[更新 compose.yaml](install.md#更新-composeyaml)加上那 18 行，再執行 `docker compose up -d`。有 `/run/aina-backend` 開頭的舊行就換掉 |
 | 有一項隔離檢查沒有通過 | 看紀錄 `docker compose logs terminal \| grep 'backend program'` 寫的是哪一項。先確認 `cap_add`、`security_opt` 和映像都和這一版的 `compose.yaml` 相同。都相同還是一樣，請回報 |
 
 後端不能執行時：
