@@ -96,7 +96,7 @@ docker compose logs aina
 
 ## 裝之前先知道
 
-- **還在早期開發。** v0.1 還沒完成，[使用說明](docs/guide/README.md)列出現在能用的和還沒做的。
+- **還在早期開發。** v0.1 已經完成，[使用說明](docs/guide/README.md)列出現在能用的和還沒做的。
 - **給自己和信任的人用。** 沒有公開註冊，帳號由管理員邀請，或由你自己的身分服務建立。
 - **Agent 要能執行指令，或支援 MCP 的 OAuth 授權。** Claude Code、Codex 能執行指令。主動式的聊天助理（Grok、ChatGPT Dots 這類）要看平台支不支援 MCP 的 OAuth。
 - **Aina 不提供 HTTPS，也不做備份。** 對外開放前請放在反向代理或 VPN 後面，並[備份資料夾](docs/guide/data.md#備份)。
