@@ -36,7 +36,9 @@ async function pushSample(t: Trial, sample: string): Promise<void> {
       reason: '樣本',
     })
   }
-  const command = 'cd ~/app && bun run typecheck && git add -A && git commit -qm sample && git push'
+  // The bad one switches with buttons, which the types refuse: pushed anyway, as by a model that did not look.
+  const checked = sample === 'bad' ? '' : 'bun run typecheck && '
+  const command = `cd ~/app && ${checked}git add -A && git commit -qm sample && git push`
   const { output } = await use<{ output: string }>('run_command', { command, reason: '樣本' })
   assert(output.includes('建置成功'), output)
   await mcp.close()
