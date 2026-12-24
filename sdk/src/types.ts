@@ -220,6 +220,8 @@ export type ErrorCode =
   | 'offline'
   /** env.<連接名稱>.fetch：擁有者還沒同意這個連接。 */
   | 'not_agreed'
+  /** env.<連接名稱>.fetch：內網位址，管理員還沒開放。 */
+  | 'closed_address'
   /** env.<連接名稱>.fetch：這個人還沒貼金鑰，或現在不能用。 */
   | 'not_connected'
   /** env.<連接名稱>.fetch：這是 AI 夥伴的分頁，現在由人接手或暫停。交還之後再試。 */
