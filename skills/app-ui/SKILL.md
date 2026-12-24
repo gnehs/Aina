@@ -24,8 +24,9 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 | 很多張照片 | `Gallery`，已經能放大和左右換張 |
 | 一排照片或推薦卡 | `Carousel`。全部都要看到用 `Grid` |
 | 一張圖 | `Image` |
-| 人 | `Avatar`，給完整的名字 |
-| 很長的清單 | `limit` 從 50 開始，下面放 `LoadMore`，`total` 最多給 500 |
+| 列出人：成員、誰付的、誰訂的 | 每個名字前面放 `Avatar`，在 `ListItem` 的 `icon` 或表格的第一欄 |
+| 超過 50 筆的清單 | 先列 50 筆，下面放 `LoadMore`，寫法在下面 |
+| 在清單上直接改數量 | `NumberStepper` 加 `onSave`，放在 `ListItem` 的 `actions` |
 | 一筆的明細、小計、送出前再看一次 | `DetailList`。很多筆用 `Table` |
 | 做到第幾步 | `Steps` |
 | 不是每個人都要看的長文字 | `Collapsible` |
@@ -37,7 +38,8 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 |---|---|
 | 選一個 | 四個以內用 `SegmentedControl`，字比較長用 `RadioGroup`，到十個用 `Select`，再多用 `SearchSelect` |
 | 選好幾個 | `SearchSelect` 加 `multiple` |
-| 一天、起訖兩天 | `DateInput`、`DateRangeInput` |
+| 一天 | `DateInput` |
+| 從哪天到哪天 | 一個 `DateRangeInput`，不要用兩個 `DateInput`。兩格的名稱用 `startLabel` 和 `endLabel` 改 |
 | 數量、人數 | `NumberStepper`。金額用 `Input` 加 `inputMode="decimal"` |
 | 分數 | `Rating` |
 
@@ -64,6 +66,31 @@ export function Bookings({ rows }: { rows: Row[] }) {
 }
 ```
 
+清單可以篩選時，一次讀 500 筆，在畫面上先篩再切，篩選才不會漏掉還沒載入的：
+
+```tsx
+import type { Row } from '@aina/sdk'
+import { FilterBar, List, ListItem, LoadMore, Stack } from '@aina/ui'
+import { useState } from 'react'
+
+export function Books({ rows }: { rows: Row[] }) {
+  const [state, setState] = useState<string | null>(null)
+  const [count, setCount] = useState(50)
+  const found = rows.filter((r) => !state || r.cells['狀態'] === state)
+  return (
+    <Stack>
+      <FilterBar label="狀態" data={{ columns: ['狀態'], rows }} column="狀態" value={state} onChange={setState} />
+      <List label="書">
+        {found.slice(0, count).map((r) => (
+          <ListItem key={r.rowId} title={String(r.cells['名稱'] ?? '')} />
+        ))}
+      </List>
+      <LoadMore shown={Math.min(count, found.length)} total={found.length} onLoadMore={() => setCount(count + 50)} />
+    </Stack>
+  )
+}
+```
+
 ## 版面
 
 多數人用手機開，先想 390px 寬。
@@ -71,6 +98,7 @@ export function Bookings({ rows }: { rows: Row[] }) {
 - 打開第一眼要看到最想知道的數字或清單，和最常做的那個動作。記帳就是總花費和「記一筆」。
 - 最常做的動作放 `Page` 的 `actions`，用 `variant="primary"`，一個畫面一個。
 - 表單放進 `Dialog`，按了才打開。關掉時裡面的輸入會清空，不用自己重設。能猜的先填好：今天的日期、上次用的類別、只有一個選項的人。
+- 要給人看的說明、規則和注意事項放在畫面上，用 `readDoc()` 從文件讀進來。不要寫「請到文件看」，打開 APP 的人不一定看得到那份文件。
 - 很少改的東西（成員、匯率、設定）放到另一頁，用 `Nav` 切換。
 - 要對照好幾欄數字才用 `Table`，其他清單用 `List`。列很多時照日期或類別分成幾個 `Section`，各附小計。
 - 數字用 `Stat`，好幾個放進 `<Grid phoneColumns={2}>`。比大小用 `BarChart`，看變化用 `LineChart`。圖表直接收 `useRows()` 和 `sql()` 的結果。
@@ -81,8 +109,9 @@ export function Bookings({ rows }: { rows: Row[] }) {
 
 | 狀態 | 怎麼做 |
 |---|---|
-| 讀取中 | `data` 是 `null` 而且沒有 `error`，放 `<Loading of="list" />`，`of` 選接近內容的形狀。重新讀取時留著原本的內容 |
+| 讀取中 | `data` 是 `null` 而且沒有 `error`，放 `Loading`，`of` 選接近內容的形狀：`list`、`cards`、`stats`、`text`。重新讀取時留著原本的內容 |
 | 空白 | `EmptyState`：一句話說還沒有什麼，不放插圖、不解釋功能。能寫入的人附上第一步的按鈕 |
+| 選了條件卻沒有結果 | 不要只說沒有。照符合的多寡列出最接近的，每一筆寫出還差什麼 |
 | 讀取失敗 | `Notice` 顯示 `error.message`。它是寫給人看的中文 |
 | 儲存中 | `Form` 的 `onSubmit` 回傳 Promise，做完之前不會送出第二次。其他按鈕用 `busy` |
 | 儲存失敗 | 表單裡用 `Notice` 顯示 `message`，不關對話框，輸入的內容留著。清單上的動作用 `toast()` |

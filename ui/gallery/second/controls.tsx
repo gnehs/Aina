@@ -4,6 +4,8 @@ import {
   Field,
   Form,
   Inline,
+  List,
+  ListItem,
   LoadMore,
   NumberStepper,
   Rating,
@@ -12,7 +14,7 @@ import {
   Stack,
   toast,
 } from '@aina/ui'
-import { List, Map as MapIcon } from 'lucide-react'
+import { ListIcon, Map as MapIcon } from 'lucide-react'
 import { useState } from 'react'
 
 const long = '非常非常長的選項名稱，長到一行放不下的那一種'
@@ -26,6 +28,38 @@ function More({ fails }: { fails?: boolean }) {
       </span>
       <LoadMore shown={shown} total={50} onLoadMore={() => !fails && setTimeout(() => setShown((n) => n + 20), 800)} />
     </Stack>
+  )
+}
+
+/** Rows that save as they are changed, and one that cannot be saved. */
+function Stock() {
+  const [rows, setRows] = useState([
+    { name: '電池', count: 12 },
+    { name: '寫不進去的紙杯', count: 5 },
+  ])
+  const [saved, setSaved] = useState<string[]>([])
+  const save = async (name: string, count: number) => {
+    await new Promise((done) => setTimeout(done, 300))
+    if (name !== '電池') throw new Error('你只能看，不能改')
+    setSaved((was) => [...was, `${name} ${count}`])
+    setRows((was) => was.map((r) => (r.name === name ? { ...r, count } : r)))
+  }
+  return (
+    <>
+      <List label="庫存">
+        {rows.map((r) => (
+          <ListItem
+            key={r.name}
+            title={r.name}
+            meta="A-1"
+            actions={
+              <NumberStepper aria-label={`${r.name}的數量`} min={0} value={r.count} onSave={(n) => save(r.name, n)} />
+            }
+          />
+        ))}
+      </List>
+      <output id="stock-saved">{saved.join('、')}</output>
+    </>
   )
 }
 
@@ -49,7 +83,7 @@ export function Controls() {
                 value: 'list',
                 label: (
                   <>
-                    <List />
+                    <ListIcon />
                     清單
                   </>
                 ),
@@ -109,6 +143,7 @@ export function Controls() {
             <NumberStepper aria-label="停用" defaultValue={3} disabled />
             <NumberStepper aria-label="唯讀" defaultValue={3} readOnly />
           </Inline>
+          <Stock />
           <Field label="數量" error="最多只能訂 4 份">
             <NumberStepper defaultValue={8} min={0} />
           </Field>

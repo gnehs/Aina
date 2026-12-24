@@ -78,7 +78,7 @@ export function ChartFrame({
       </figcaption>
       {!drawn ? (
         <div className="aina-chart-blank">
-          {!found ? <Loading /> : found.missing === null ? empty : text.chart.missing(found.missing)}
+          {!found ? <Loading of="spinner" /> : found.missing === null ? empty : text.chart.missing(found.missing)}
         </div>
       ) : asTable ? (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls, and the arrow keys need it focused

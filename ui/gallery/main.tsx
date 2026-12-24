@@ -521,7 +521,7 @@ function Data() {
             </Notice>
           ))}
           <Notice action={<Button small>再試一次</Button>}>連線中斷了。</Notice>
-          <Loading />
+          <Loading of="spinner" />
           <Inline>
             <AinaIcon name="map-point" />
             <AinaIcon name="bus" />
