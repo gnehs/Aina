@@ -52,6 +52,7 @@ import {
   Ellipsis,
   Layers,
   LayoutDashboard,
+  LayoutGrid,
   ListIcon,
   type LucideIcon,
   MapPin,
@@ -59,6 +60,8 @@ import {
   Pencil,
   Plane,
   Plus,
+  Search as SearchIcon,
+  SlidersHorizontal,
   SquarePen,
   Trash2,
 } from 'lucide-react'
@@ -67,6 +70,9 @@ import { createRoot } from 'react-dom/client'
 import { Budget } from '../examples/budget'
 import { FirstParts } from './first-parts'
 import './gallery.css'
+import { Controls } from './second/controls'
+import { Layouts } from './second/layout'
+import { Search } from './second/search'
 
 const tones: readonly Tone[] = ['neutral', 'accent', 'success', 'warning', 'danger']
 
@@ -848,6 +854,9 @@ const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentTyp
   first: { name: '行程和照片', icon: Plane, body: FirstParts },
   charts: { name: '圖表', icon: ChartColumn, body: Charts },
   budget: { name: '旅行預算', icon: LayoutDashboard, body: Budget },
+  layouts: { name: '排列和步驟', icon: LayoutGrid, body: Layouts },
+  controls: { name: '選擇和輸入', icon: SlidersHorizontal, body: Controls },
+  search: { name: '打字找選項', icon: SearchIcon, body: Search },
 }
 
 function Gallery() {

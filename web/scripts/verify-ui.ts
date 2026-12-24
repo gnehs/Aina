@@ -165,7 +165,18 @@ async function gallery(browser: Browser) {
   for (const view of Object.keys(views) as View[]) {
     const page = await open(browser, view)
     await step(page, `展示頁 ${view}：每一頁都畫得出來，圖示不透明，沒有東西超出畫面`, async () => {
-      for (const at of ['buttons', 'fields', 'dates', 'data', 'first', 'charts', 'budget']) {
+      for (const at of [
+        'buttons',
+        'fields',
+        'dates',
+        'data',
+        'first',
+        'layouts',
+        'controls',
+        'search',
+        'charts',
+        'budget',
+      ]) {
         const frame = await show(page, at)
         await page.waitForTimeout(600)
         const found = await untidy(frame)
@@ -327,6 +338,59 @@ async function gallery(browser: Browser) {
     await dialog.waitFor({ state: 'hidden' })
     assert((await focused(frame)) === '看大圖：竹林', `focus went to ${await focused(frame)}`)
     await phone.context().close()
+  })
+
+  await step(page, '分段、評分、日期範圍和數字加減：鍵盤改得了，進 FormData，重填回到原樣', async () => {
+    const frame = await show(page, 'controls')
+    const form = frame.locator('#controls-form')
+    await form.getByRole('radio', { name: '地圖' }).focus()
+    await keys.press('ArrowLeft')
+    await form.getByRole('button', { name: '增加' }).click()
+    await form.getByRole('radio', { name: '1 顆星' }).focus()
+    await keys.press('ArrowRight')
+    await form.getByLabel('開始').fill('2026-04-03')
+    await form.getByLabel('結束').fill('2026-04-06')
+    await form.getByRole('button', { name: '送出' }).click()
+    const sent = async () => Object.fromEntries(JSON.parse((await form.locator('output').textContent()) || '[]'))
+    await form.locator('output', { hasText: 'view' }).waitFor()
+    const got = JSON.stringify(await sent())
+    const wanted = { view: 'list', people: '3', score: '2', from: '2026-04-03', to: '2026-04-06' }
+    assert(got === JSON.stringify(wanted), got)
+    await form.getByRole('button', { name: '重填' }).click()
+    assert(await form.getByRole('radio', { name: '地圖' }).isChecked(), 'the reset kept the choice')
+    assert((await form.getByLabel('開始').inputValue()) === '', 'the reset kept the date')
+  })
+
+  await step(page, '可搜尋的選單：打字選、多選進 FormData、重複的選項只列一次，對話框裡 Esc 先關清單', async () => {
+    const frame = await show(page, 'search')
+    const box = (name: string) => frame.getByRole('combobox', { name, exact: true })
+    await box('集合地點').pressSequentially('奈良')
+    await keys.press('Enter')
+    await box('同行的人').pressSequentially('阿明')
+    await keys.press('Enter')
+    await keys.press('Escape')
+    await frame.getByRole('button', { name: '送出', exact: true }).click()
+    await frame.locator('#search-sent', { hasText: '{"place":"nara","who":["小美","阿明"]}' }).waitFor()
+    await box('重複的選項').pressSequentially('住')
+    const found = await frame.getByRole('option').allTextContents()
+    assert(found.join() === '住宿', `found ${found.join()}`)
+    await keys.press('Escape')
+    await frame.getByRole('button', { name: '在對話框裡選' }).click()
+    const dialog = frame.getByRole('dialog', { name: '新增行程' })
+    await dialog.getByRole('combobox').pressSequentially('小')
+    await frame.getByRole('option', { name: '小美' }).waitFor()
+    await keys.press('Escape')
+    await frame.getByRole('option', { name: '小美' }).waitFor({ state: 'hidden' })
+    assert(await dialog.isVisible(), 'Escape closed the dialog with the list')
+  })
+
+  await step(page, '收著的區塊裡有必填欄位時，按送出會打開並停在那一格', async () => {
+    const frame = await show(page, 'layouts')
+    await frame.getByRole('button', { name: '送出電話' }).click()
+    const field = frame.getByRole('textbox', { name: '電話' })
+    await field.waitFor()
+    await page.waitForTimeout(300)
+    assert(await field.evaluate((el) => el === document.activeElement), 'the field did not get the focus')
   })
 
   await step(page, '核取和單選：Tab、空白鍵、方向鍵，焦點看得到，停用的改不了，三種狀態畫得不一樣', async () => {
