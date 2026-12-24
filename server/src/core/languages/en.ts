@@ -1635,6 +1635,8 @@ When several agents share this connection (such as several bots on the same plat
         '/api/hooks/ of the live version only takes webhooks from automations, and the screen can’t call it. To try it, use the preview',
       you: 'You',
       byTrigger: 'Schedule or webhook',
+      leftOut:
+        'The runs while the user had control of the browser aren’t listed one by one, because they may contain what the user typed',
       agentHeld:
         'You’ve been taken over or paused, so you can’t call app backends for now. Try again after you’re handed back or resumed',
       callPath: 'It has to be a path that starts with /api/, such as /api/albums?page=2',

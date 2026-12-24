@@ -46,6 +46,8 @@ export type Tab = {
   readonly session: () => Session | null
   /** False while a person is in control of the tab, or paused it. */
   readonly mayWrite: () => boolean
+  /** While a person is in control of it: what its page sends may be what they type, and the answers are theirs. */
+  readonly byPerson: () => boolean
 }
 type Resolved<S = AppScope> = {
   readonly projectId: ProjectId

@@ -24,6 +24,7 @@ export type CallSite = (
     readonly ticket: string
     readonly session: () => Session | null
     readonly mayWrite: () => boolean
+    readonly byPerson: () => boolean
     readonly place: AppPlace
     readonly gone: AbortSignal
   },
@@ -111,6 +112,8 @@ export function createAppCalls(deps: {
       place,
       session: () => deps.resume(grantee),
       mayWrite: on,
+      // The answer is the agent's, whoever has its tabs by then.
+      byPerson: () => false,
       gone: AbortSignal.timeout(timeoutMs),
     }
     const said = {
@@ -137,7 +140,12 @@ export function createAppCalls(deps: {
           headers: ask.contentType ? [['content-type', ask.contentType]] : [],
           body: bodiless ? null : (ask.body ?? null),
         },
-        answerOf,
+        (response) =>
+          answerOf(response).catch((e) => {
+            // A person took over before all of it was there.
+            if (!tab.mayWrite()) return fail.notAllowed(t.agentHeld)
+            throw e
+          }),
       )
       if (!answer) return fail.notAllowed(notFound.message)
       return { ...said, ...answer }

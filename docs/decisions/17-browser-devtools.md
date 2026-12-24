@@ -149,7 +149,7 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 
 ### 和草案不同的地方
 
-1. **接手後不是整個失效，而是不能寫入，交還時重來。** 草案同時寫了「接手後立刻失效」和「接手中的分頁仍是 Agent 的身分」。全部失效的話，人接手只會看到壞掉的 APP，沒有意義。要防的是兩件事：人的動作變成 Agent 的寫入，和人打的字留給 Agent。上面兩條分別擋住。
+1. **接手後不是整個失效，而是不能寫入，交還時重來。** 草案同時寫了「接手後立刻失效」和「接手中的分頁仍是 Agent 的身分」。全部失效的話，人接手只會看到壞掉的 APP，沒有意義。要防的是兩件事：人的動作變成 Agent 的寫入，和人打的字留給 Agent。寫入由上面第一條擋住；打的字，頁面裡的靠交還時整個分頁重來，APP 後端裡的靠不寫執行紀錄和交還時結束它的程序（[決定 61](61-agent-tries-apps.md)「守不住的」）。
 2. **多了暫停時擋寫入。** 草案沒提。不擋的話，按了暫停，APP 的計時器還會繼續寫。
 3. **預覽的按鈕不用核准。** 草案沒提。不這樣做，Agent 每測一次「送出」都要等人。
 4. **草案說 Aina 依分頁決定 `Host`，實作是依票。** 分頁編號在瀏覽器程式重開後會重複，票不會。
@@ -171,7 +171,8 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 | 主人關掉了它的瀏覽器，就打不開 | an agent whose owner turned its browser off opens no app |
 | 沒宣告的節點、預覽的寫入，和人被退回的一字不差，沒有標題 | what a page may not do is refused with the same words |
 | 不給 Agent 看的節點不存在 | a node hidden from agents |
-| 接手時打的字、下載、寫入，交還後什麼都不剩 | what a person types while in control is gone |
+| 接手時打的字、下載、寫入，交還後頁面、主控台、檔案庫和專案裡都沒有 | what a person types while in control is gone |
+| APP 的後端收到的，執行紀錄裡沒有，交還後記憶體裡也沒有 | `app-backend.test.ts`：what a person types while in control is in no record of its server、what the agent waits for from its server is over |
 | 接手時排隊的寫入，交還後不會送出 | what a page has waiting when the person gives the tab back、`app-requests.test.ts` |
 | 預覽、暫停、接手時的下載不進檔案庫 | a preview saves no file、a download counts only if |
 | 打開途中被接手，交還後分頁能用 | taken over while it opens、an opening that was cut short |

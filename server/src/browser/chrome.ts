@@ -728,6 +728,8 @@ export function createChrome(opts: ChromeOptions) {
     return opening
   }
   async function openPage(t: Tab): Promise<Page> {
+    // The server of an app may still know what the person typed, until aina has heard that they gave it back.
+    if (t.app) await givingBack.get(t.lane)
     const { cdp } = await ensure()
     if (t.page) return t.page
     const { target, session } = await makeTarget(cdp, () => contextFor(t, cdp)).catch((e: unknown) => {
@@ -1052,7 +1054,7 @@ export function createChrome(opts: ChromeOptions) {
   }
 
   /** While a lane is on its way back to its agent, nothing new is marked on its pages. */
-  const givingBack = new Set<LaneId>()
+  const givingBack = new Map<LaneId, Promise<void>>()
   async function giveBack(id: LaneId) {
     for (const t of tabs.values()) {
       if (t.lane === id && t.app) await startOver(t)
@@ -1504,11 +1506,16 @@ export function createChrome(opts: ChromeOptions) {
 
     /** Must finish before the agent may ask anything: everything filled in so far becomes the person's own. */
     async seal(id: LaneId) {
-      givingBack.add(id)
+      const told = Promise.withResolvers<void>()
+      givingBack.set(id, told.promise)
       try {
         await giveBack(id)
       } finally {
-        givingBack.delete(id)
+        // After the answer to this is on its way.
+        setTimeout(() => {
+          givingBack.delete(id)
+          told.resolve()
+        }, 0)
       }
     },
 

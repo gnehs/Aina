@@ -3,6 +3,7 @@
  * runs programs (backend/contract.ts), and everything that program then asks for is decided here, from
  * the start, as the person whose request it is. The runner only keeps programs apart.
  */
+import type { LeftOut } from '../apps/runs'
 import type { Apps } from '../apps/service'
 import {
   type BackendAnswer,
@@ -71,7 +72,7 @@ type RunFor = {
   readonly caller: ServerCaller
   readonly place: AppPlace
   /** The tab of an agent's browser it came from. */
-  readonly trial: { readonly mayWrite: () => boolean } | null
+  readonly trial: { readonly mayWrite: () => boolean; readonly byPerson: () => boolean } | null
 }
 export type BackendAsk = RunFor & { readonly request: BackendRequest }
 export type ScheduledAsk = RunFor & {
@@ -96,6 +97,8 @@ type Visit = {
   readonly cut: AbortController
   /** False while a person has the agent's tab or paused it: then nothing goes to other services for them. */
   readonly mayAskOut: () => boolean
+  /** Asked for by a page a person has now, in the agent's tab: what they type may be in any of it. */
+  readonly byPerson: () => boolean
   /** What went to other services and has no answer yet. */
   readonly asking: Set<AbortController>
   /** Answers that are not all out. */
@@ -110,6 +113,15 @@ type Process = {
   readonly visits: Map<string, Visit>
   /** What the runner was told last: to give it nothing new and let it finish, or to end it now. */
   told: 'drain' | 'end' | null
+  /**
+   * What a person typed in an agent's tab may be in its memory. The program is the agent's own and could show it
+   * later, so the process ends when they give the tab back, and nothing is written down of what it did.
+   */
+  typed: boolean
+  /** While it ends for that. */
+  clearing: Promise<void> | null
+  /** Writes down that runs of it were left out, if any were. */
+  leftOut: (() => void) | null
 }
 
 export function createBackends(deps: {
@@ -127,8 +139,19 @@ export function createBackends(deps: {
   const closed = new Map<ProjectId, number>()
 
   /** Where the runs of each app are written down. Gone with a restart, as the processes are. */
-  const logs = new Map<NodeId, (run: RunRecord) => void>()
-  runner.onRun((run) => logs.get(run.unit.app)?.(run))
+  const logs = new Map<NodeId, (run: RunRecord | LeftOut) => void>()
+  runner.onRun((run) => {
+    const write = logs.get(run.unit.app)
+    const p = processes.get(keyOf(run.unit))
+    if (!p?.clearing && !(p && mayHoldTyped(p))) return write?.(run)
+    // Once, and only when it is over: how often and when there was one is the program's to choose.
+    const { unit } = run
+    p.leftOut ??= () => write?.({ unit, leftOut: true, startedAt: new Date().toISOString() })
+  })
+  const mayHoldTyped = (p: Process) => {
+    p.typed ||= [...p.visits.values()].some((visit) => visit.byPerson())
+    return p.typed
+  }
 
   const keyOf = (k: UnitKey) => `${k.app} ${k.build} ${k.who} ${k.mode}`
   const failedToEnd = (e: unknown) => console.error('backend: could not end a process', e)
@@ -147,11 +170,26 @@ export function createBackends(deps: {
   async function stopped(which: readonly Process[]): Promise<void> {
     if (!which.length) return
     const ids = new Set(which.map((p) => keyOf(p.key)))
+    const typed = which.filter((p) => p.typed)
+    const ending = runner.end((unit) => ids.has(keyOf(unit)), 0)
     for (const p of which) p.told = 'end'
+    for (const p of typed) {
+      // What they type from now on is in the next one.
+      p.typed = false
+      p.clearing = ending
+    }
     try {
-      await runner.end((unit) => ids.has(keyOf(unit)), 0)
+      await ending
+    } catch (e) {
+      for (const p of typed) p.typed = true
+      throw e
     } finally {
       for (const p of which) p.told = null
+      for (const p of typed) {
+        p.clearing = null
+        p.leftOut?.()
+        p.leftOut = null
+      }
     }
     for (const p of which) if (!p.visits.size && processes.get(keyOf(p.key)) === p) processes.delete(keyOf(p.key))
   }
@@ -175,6 +213,8 @@ export function createBackends(deps: {
           return standing === 'keep' || standing === 'drain' ? null : standing
         })
         for (const visit of p.visits.values()) if (!visit.mayAskOut()) for (const out of visit.asking) out.abort()
+        // Given back: what is under way was still asked for by the person.
+        if (mayHoldTyped(p) && ![...p.visits.values()].some((visit) => visit.byPerson())) cutOff(p, () => 'held')
         if (p.told === 'end') continue
         if (!p.visits.size) left.push(p)
         else if (current) p.told = null
@@ -278,8 +318,19 @@ export function createBackends(deps: {
     if (held()) return no('held')
 
     const id = keyOf(key)
-    const process = processes.get(id) ?? { key, projectId: app.projectId, visits: new Map(), told: null }
+    const byPerson = () => trial?.byPerson() === true
+    const process = processes.get(id) ?? {
+      ...{ key, projectId: app.projectId, visits: new Map() },
+      ...{ told: null, typed: false, clearing: null, leftOut: null },
+    }
+    if (process.clearing) return { ok: false as const, again: process.clearing }
+    if (process.typed && !byPerson()) return no('busy')
     processes.set(id, process)
+    if (byPerson()) {
+      process.typed = true
+      // What the agent itself still waits for could answer with what is typed from here on.
+      cutOff(process, (visit) => (visit.byPerson() ? null : 'held'))
+    }
     const visitId = `${caller.from} ${pathOf(place)} ${reading}`
     const standing = () => {
       const now = caller.enter((s) => apps.at(s, place))
@@ -290,6 +341,7 @@ export function createBackends(deps: {
     const visit = process.visits.get(visitId) ?? {
       standing,
       mayAskOut,
+      byPerson,
       cut: new AbortController(),
       asking: new Set(),
       open: 0,
@@ -361,10 +413,19 @@ export function createBackends(deps: {
     return { ok: true as const, unit, env, cut, over, failure }
   }
 
+  /** The same, once what a person typed is out of the way. */
+  async function admitted(whose: RunFor, reading: boolean) {
+    const run = admit(whose, reading)
+    if (run.ok || !('again' in run)) return run
+    await Promise.race([run.again.catch(() => undefined), Bun.sleep(waitMs)])
+    const next = admit(whose, reading)
+    return !next.ok && 'again' in next ? no('busy') : next
+  }
+
   async function serve({ request, ...asked }: BackendAsk): Promise<Served> {
     const whose = await current(asked)
     if ('ok' in whose) return whose
-    const run = admit(whose, request.method === 'GET' || request.method === 'HEAD')
+    const run = await admitted(whose, request.method === 'GET' || request.method === 'HEAD')
     if (!run.ok) return run
     const { cut, over } = run
     try {
@@ -388,7 +449,7 @@ export function createBackends(deps: {
     if ('ok' in whose) return whose
     const by = whose.caller.enter((session) => apps.at(session, whose.place))?.session.actor.kind
     if (whose.place.at.kind === 'live' && by !== 'automation') return no('not_found')
-    const run = admit(whose, false)
+    const run = await admitted(whose, false)
     if (!run.ok) return run
     const { cut, over } = run
     const ended = Promise.withResolvers<never>()
