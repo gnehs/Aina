@@ -260,12 +260,15 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
          return {
            reached,
            web: await can(() => fetch('https://example.com/')),
-           links: [...fs.readFileSync('/proc/self/net/dev', 'utf8').matchAll(/^\\s*(\\S+):/gm)].map((m) => m[1]),
+           pid: process.pid,
          }`,
       )
       expect(Object.values(got.reached as Record<string, string>)).not.toContain('yes')
       expect(got.web).not.toBe('yes')
-      expect(got.links).toEqual(['lo'])
+      // Some kernels put a tunnel in every network, that is off and stays so. What counts is where a packet could go.
+      const lines = (name: string) => readFileSync(`/proc/${got.pid}/net/${name}`, 'utf8').trim().split('\n')
+      expect(lines('route').slice(1)).toEqual([])
+      expect(lines('if_inet6').map((line) => line.split(/\s+/).at(-1))).toEqual(['lo'])
     } finally {
       listening.stop(true)
       abstract.close()
@@ -440,6 +443,39 @@ describe.skipIf(!contained)('without the locks nothing runs', () => {
     refuses({ tools: { ...tools, setpriv: '/bin/false' } }, backendWords.no_users))
   test('when it cannot make a network of its own', () =>
     refuses({ tools: { ...tools, unshare: '/bin/false' } }, backendWords.no_network))
+  /** `ip` as it is, but that it first makes a device in the new network and does `more` to it. */
+  async function withDevice(more: string, run: (own: Tools) => Promise<void>) {
+    const dir = testFolder()
+    const ip = join(dir, 'ip')
+    const make = `${tools.ip} link add spare type veth peer name other`
+    writeFileSync(ip, `#!/bin/sh\nset -e\n${make}\n${more}\nexec ${tools.ip} "$@"\n`)
+    chmodSync(ip, 0o755)
+    try {
+      await run({ ...tools, ip })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  test('but a device that is off is not a way out', () =>
+    withDevice('', async (own) => {
+      const b = await startedBackend({}, { tools: own })
+      try {
+        expect(await b.runner.problem()).toBeNull()
+        const devices = `return fs.readFileSync('/proc/self/net/dev', 'utf8')`
+        expect(await act<string>(b.runner, unit(actor), devices)).toContain('spare:')
+      } finally {
+        await b.stop()
+      }
+    }))
+  test('when its network has a route', () =>
+    withDevice(
+      `${tools.ip} addr add 10.9.9.1/24 dev spare; ${tools.ip} link set other up; ${tools.ip} link set spare up`,
+      (own) => refuses({ tools: own }, backendWords.no_network, {}, 'a route'),
+    ))
+  test('when its network has an address', () =>
+    withDevice(`${tools.ip} -6 addr add fd00::9/64 dev spare nodad`, (own) =>
+      refuses({ tools: own }, backendWords.no_network, {}, 'an address'),
+    ))
   /** `setpriv` as it is, but for what it is told with `option`: `does` is what it does when it hears that. */
   async function withSetpriv(option: string, does: string, run: (own: Tools) => Promise<void>) {
     const dir = testFolder()

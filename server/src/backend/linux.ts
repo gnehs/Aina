@@ -436,8 +436,11 @@ const reach = (to) => new Promise((done) => {
   setTimeout(() => done('late'), 1000)
 })
 if (readlinkSync('/proc/self/ns/net') === own.net) wrong.push('no_network: the network of the program')
-const links = [...readFileSync('/proc/self/net/dev', 'utf8').matchAll(/^\\s*(\\S+):/gm)].map((m) => m[1]).filter((n) => n !== 'lo')
-if (links.length) wrong.push('no_network: ' + links.join(' '))
+// Not which devices there are: a kernel with tunnels puts one in every network, that is off and stays so.
+// A file of which nothing is known is no good news, but for the one a kernel without IPv6 does not have.
+const net = (name) => { try { return readFileSync('/proc/self/net/' + name, 'utf8').trim().split('\\n') } catch (e) { return [name + ' ' + e.code] } }
+if (net('route').length !== 1 || !net('route')[0].startsWith('Iface')) wrong.push('no_network: a route')
+if (net('if_inet6').some((line) => line && !line.endsWith(' lo') && line !== 'if_inet6 ENOENT')) wrong.push('no_network: an address')
 if (readlinkSync('/proc/self/ns/ipc') === own.ipc) wrong.push('not_apart: the shared memory of the program')
 // Not only 'yes': one that closes at once may be heard of as an error before it is as a connection.
 const nobody = ['EACCES', 'ECONNREFUSED', 'ENETUNREACH']
