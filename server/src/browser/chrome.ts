@@ -29,6 +29,7 @@ import { eased, underBinding, underFrom, underMs, underScript } from './hover'
 import { createIcons, type IconKey, type Painter } from './icons'
 import { identityOf, launchChromium, narrowestWindow, viewport, windowBar } from './launch'
 import { createOutside, type Outside } from './outside'
+import { createPressGuard, type PressGuard } from './press-guard'
 import {
   type ActResult,
   type AgentAction,
@@ -48,7 +49,7 @@ import {
   type TabInfo,
 } from './protocol'
 import { filledFields, keyOf, readPage } from './reading'
-import { script } from './script'
+import { guardListens, script } from './script'
 import { cut } from './shown'
 import { createTravel, type Whereabouts, webUrl, whereabouts } from './travel'
 import { createTurnedAway, type NoWay, targetOf } from './trouble'
@@ -60,6 +61,7 @@ export type Page = {
   readonly session: string
   readonly frames: Frames
   readonly cast: Cast
+  readonly guard: PressGuard
   readonly find: ReturnType<typeof createFind>
   /** By session. Only the developer tools listen to them. */
   readonly workers: Map<string, { readonly target: string; readonly url: string }>
@@ -533,6 +535,7 @@ export function createChrome(opts: ChromeOptions) {
       send,
       frames,
       cast: createCast(send),
+      guard: createPressGuard(send, frames),
       find: createFind(frames),
       workers: new Map(),
       outside: null,
@@ -583,7 +586,7 @@ export function createChrome(opts: ChromeOptions) {
         filter: heldTargets,
       }),
       applySize(t, page),
-      watchUnder(page, session),
+      standBeside(page, session),
       introduce(t, page.send),
       t.tools?.attach(session, null),
       t.app && quiet('Fetch.enable', { patterns: everything }),
@@ -593,10 +596,12 @@ export function createChrome(opts: ChromeOptions) {
   }
 
   /** In every document there will be. The one there already has no page in it yet. */
-  const watchUnder = (page: Page, session: string) =>
-    page
-      .send('Page.addScriptToEvaluateOnNewDocument', { source: underScript, worldName: isolatedWorld }, session)
-      .catch(() => undefined)
+  const standBeside = (page: Page, session: string) =>
+    Promise.all(
+      [guardListens, underScript].map((source) =>
+        page.send('Page.addScriptToEvaluateOnNewDocument', { source, worldName: isolatedWorld }, session),
+      ),
+    ).catch(() => undefined)
   /** What the script calls. It exists only in the documents of this moment, so each new one asks for it again. */
   const hearUnder = (page: Page, session: string) =>
     void page
@@ -910,7 +915,8 @@ export function createChrome(opts: ChromeOptions) {
     if (info.type === 'iframe') {
       const page = tabBySession(parentSession)?.page
       page?.frames.attached(target, session, info.parentFrameId ? String(info.parentFrameId) : null, String(info.url))
-      if (page) void watchUnder(page, session)
+      if (page) void standBeside(page, session)
+      page?.guard.attached(session)
       void cdp.send('Page.enable', {}, session).catch(() => undefined)
       void cdp.send('Accessibility.enable', {}, session).catch(() => undefined)
       void cdp.send('DOM.enable', {}, session).catch(() => undefined)
@@ -1482,8 +1488,13 @@ export function createChrome(opts: ChromeOptions) {
     /** Ends the lane's current request and holds its queue; `human` says whether a person takes over. */
     async interrupt(id: LaneId, human: boolean) {
       const lane = laneOf(id)
+      const release = (outstanding: boolean) => {
+        for (const t of tabs.values()) if (t.lane === id) t.page?.guard.release(outstanding)
+      }
       lane.abort.abort()
+      release(false)
       await lane.queue
+      release(true)
       lane.abort = new AbortController()
       const taken = human && !lane.human
       lane.human = human

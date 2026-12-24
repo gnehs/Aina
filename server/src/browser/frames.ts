@@ -5,6 +5,7 @@
  */
 import type { Json } from './cdp'
 import { BrowserFailure } from './protocol'
+import { script } from './script'
 
 export type FrameId = string
 export type Session = string
@@ -17,15 +18,26 @@ export type Frame = {
   readonly url: string
 }
 
+type Point = { readonly x: number; readonly y: number }
+type Lie = Point & { readonly right: readonly [number, number]; readonly down: readonly [number, number] }
+
 type FrameTree = {
   readonly frame: { readonly id: string; readonly parentId?: string; readonly url: string }
   readonly childFrames?: readonly FrameTree[]
 }
 
+/** What Chromium says of an element. */
+type Described = {
+  readonly backendNodeId: number
+  /** Of an element that holds a frame. */
+  readonly frameId?: string
+  readonly shadowRoots?: readonly { readonly backendNodeId: number; readonly shadowRootType?: string }[]
+}
+
 /** Ours in every page, by name. */
 export const isolatedWorld = 'aina'
-/** Frames read per page: an advert-heavy page has dozens, and only a few matter. */
-const maxFrames = 40
+/** Frames read per page: an advert-heavy page has dozens, and only a few matter. A press looks at all. */
+export const maxFrames = 40
 
 export function createFrames(
   send: (method: string, params: Json, session: Session, timeoutMs?: number) => Promise<Json>,
@@ -42,11 +54,14 @@ export function createFrames(
     }
     const { frameTree } = await send('Page.getFrameTree', {}, main)
     walk(frameTree as FrameTree, main, null)
-    for (const [, r] of [...remote].slice(0, maxFrames)) {
-      const tree = await send('Page.getFrameTree', {}, r.session).catch(() => null)
-      if (tree) walk(tree.frameTree as FrameTree, r.session, r.parent)
+    const others = [...remote.values()].map(async (r) => ({
+      ...r,
+      tree: await send('Page.getFrameTree', {}, r.session).catch(() => null),
+    }))
+    for (const { tree, session, parent } of await Promise.all(others)) {
+      if (tree) walk(tree.frameTree as FrameTree, session, parent)
     }
-    return out.slice(0, maxFrames)
+    return out
   }
 
   async function find(id: FrameId): Promise<Frame> {
@@ -61,13 +76,14 @@ export function createFrames(
     return { frame: parent.id, node: Number(backendNodeId) }
   }
 
-  /** Where a frame's top left corner is on the page. */
-  async function origin(f: Frame, all: readonly Frame[]): Promise<{ x: number; y: number }> {
+  /**
+   * How a frame lies on the page: its corner, and where one pixel of its own to the right and one down lead.
+   * The page may show it larger, smaller or turned.
+   */
+  async function lie(f: Frame, all: readonly Frame[]): Promise<Lie> {
     const parent = all.find((p) => p.id === f.parent)
-    if (!parent) return { x: 0, y: 0 }
+    if (!parent) return { x: 0, y: 0, right: [1, 0], down: [0, 1] }
     const holder = await owner(f, parent)
-    const { model } = await send('DOM.getBoxModel', { backendNodeId: holder.node }, parent.session)
-    const [x = 0, y = 0] = (model as { content: number[] }).content
     // Chromium measures from the corner of the topmost frame in the same process.
     let root = parent
     while (root.parent !== null) {
@@ -75,8 +91,31 @@ export function createFrames(
       if (!above || above.session !== root.session) break
       root = above
     }
-    const at = await origin(root, all)
-    return { x: x + at.x, y: y + at.y }
+    const [{ model }, { width, height }, on] = await Promise.all([
+      send('DOM.getBoxModel', { backendNodeId: holder.node }, parent.session),
+      call<{ width: number; height: number }>(holder, script.room),
+      lie(root, all),
+    ])
+    const [x = 0, y = 0, x1 = 0, y1 = 0, , , x3 = 0, y3 = 0] = (model as { content: number[] }).content
+    if (!width || !height) throw new BrowserFailure('not_visible')
+    const right = [(x1 - x) / width, (y1 - y) / width] as const
+    const down = [(x3 - x) / height, (y3 - y) / height] as const
+    const turned = ([dx, dy]: readonly [number, number]) =>
+      [dx * on.right[0] + dy * on.down[0], dx * on.right[1] + dy * on.down[1]] as const
+    const corner = turned([x, y])
+    return { x: on.x + corner[0], y: on.y + corner[1], right: turned(right), down: turned(down) }
+  }
+  /** A place in a frame, on the page. */
+  async function onPage(f: Frame, all: readonly Frame[], { x, y }: Point): Promise<Point> {
+    const l = await lie(f, all)
+    return { x: l.x + x * l.right[0] + y * l.down[0], y: l.y + x * l.right[1] + y * l.down[1] }
+  }
+  /** A place on the page, in a frame. */
+  function within(l: Lie, { x, y }: Point): Point {
+    const [dx, dy] = [x - l.x, y - l.y]
+    const size = l.right[0] * l.down[1] - l.right[1] * l.down[0]
+    if (!size) throw new BrowserFailure('not_visible')
+    return { x: (dx * l.down[1] - dy * l.down[0]) / size, y: (dy * l.right[0] - dx * l.right[1]) / size }
   }
 
   /** Where our functions run in a frame: beside the page's own scripts, out of their reach. */
@@ -127,6 +166,15 @@ export function createFrames(
     return (r.result as { value?: unknown }).value
   }
 
+  /** The element one of script.ts's functions gives in a frame. */
+  async function given(f: Frame, fn: string, on: Json | null = null): Promise<Described | null> {
+    const where = on ?? { executionContextId: await worldOf(f) }
+    const r = await send('Runtime.callFunctionOn', { functionDeclaration: fn, ...where, arguments: [] }, f.session)
+    const { objectId } = r.result as { objectId?: string }
+    if (!objectId) return null
+    return (await send('DOM.describeNode', { objectId }, f.session)).node as Described
+  }
+
   /** The focused element of the frame that has focus. */
   async function active(fn: string): Promise<Place> {
     const all = await list()
@@ -134,30 +182,33 @@ export function createFrames(
     for (;;) {
       if (!frame) throw new BrowserFailure('stale_ref')
       const f: Frame = frame
-      const executionContextId = await worldOf(f)
-      const r = await send(
-        'Runtime.callFunctionOn',
-        { functionDeclaration: fn, executionContextId, arguments: [] },
-        f.session,
-      )
-      const { objectId } = r.result as { objectId: string }
-      const { node } = await send('DOM.describeNode', { objectId }, f.session)
-      const n = node as { backendNodeId: number; frameId?: string }
-      const inner: Frame | undefined = n.frameId ? all.find((x) => x.id === n.frameId) : undefined
-      if (!inner || inner.id === f.id) return { frame: f.id, node: n.backendNodeId }
+      let n = await given(f, fn)
+      // The page's scripts cannot see into a closed shadow root, and neither can ours.
+      for (;;) {
+        const root = n?.shadowRoots?.find((s) => s.shadowRootType === 'closed')
+        if (!root) break
+        const objectId = await resolve({ frame: f.id, node: root.backendNodeId }, f.session)
+        const inside = await given(f, 'function() { return this.activeElement }', { objectId })
+        if (!inside) break
+        n = inside
+      }
+      if (!n) throw new BrowserFailure('stale_ref')
+      const { frameId, backendNodeId } = n
+      const inner: Frame | undefined = frameId ? all.find((x) => x.id === frameId) : undefined
+      if (!inner || inner.id === f.id) return { frame: f.id, node: backendNodeId }
       frame = inner
     }
   }
 
   /** Hit testing counts from the top of the document, everything else from what is showing. */
-  async function scrolled(f: Frame): Promise<{ x: number; y: number }> {
+  async function scrolled(f: Frame): Promise<Point> {
     const contextId = await worldOf(f)
     const r = await send(
       'Runtime.evaluate',
       { expression: '({ x: scrollX, y: scrollY })', contextId, returnByValue: true },
       f.session,
     )
-    return (r.result as { value: { x: number; y: number } }).value
+    return (r.result as { value: Point }).value
   }
 
   /** What is on top at a point of the page, however many frames deep. */
@@ -167,18 +218,19 @@ export function createFrames(
     for (;;) {
       if (!frame) throw new BrowserFailure('not_visible')
       const f: Frame = frame
-      const [o, by] = await Promise.all([origin(f, all), scrolled(f)])
+      const [l, by] = await Promise.all([lie(f, all), scrolled(f)])
+      const own = within(l, { x, y })
       const hit = await send(
         'DOM.getNodeForLocation',
-        { x: Math.round(x - o.x + by.x), y: Math.round(y - o.y + by.y) },
+        { x: Math.round(own.x + by.x), y: Math.round(own.y + by.y) },
         f.session,
       ).catch(() => {
         throw new BrowserFailure('not_visible')
       })
       const place = { frame: String(hit.frameId ?? f.id), node: Number(hit.backendNodeId) }
-      const within = all.filter((c) => c.parent === place.frame && c.session !== f.session)
+      const inside = all.filter((c) => c.parent === place.frame && c.session !== f.session)
       let inner: Frame | undefined
-      for (const c of within) {
+      for (const c of inside) {
         const parent = all.find((p) => p.id === place.frame)
         if (parent && (await owner(c, parent).catch(() => null))?.node === place.node) inner = c
       }
@@ -191,10 +243,11 @@ export function createFrames(
     list,
     find,
     owner,
-    origin,
+    onPage,
     call,
     evaluate,
     active,
+    given,
     at,
     attached(id: FrameId, session: Session, parent: FrameId | null, url: string) {
       remote.set(id, { session, parent, url })
