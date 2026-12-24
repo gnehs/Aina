@@ -11,7 +11,10 @@ import type { ComponentProps, ReactElement, ReactNode } from 'react'
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
 type ButtonLook = {
-  /** primary 一個畫面只放一個。subtle 和 ghost 給次要的動作。 */
+  /**
+   * primary 一個畫面只放一個。subtle 和 ghost 給次要的動作。
+   * 不要用它表示哪個選中：切換用 SegmentedControl，篩選用 FilterBar，選日期用 DateBar。
+   */
   variant?: 'default' | 'primary' | 'subtle' | 'ghost'
   /** 刪除這類動作，字用紅色。紅底只有 ConfirmDialog 最後那個按鈕用。 */
   danger?: boolean
@@ -631,7 +634,7 @@ export type DateRangeInputProps = {
 export type NumberStepperProps = Omit<ComponentProps<'input'>, 'type'> & {
   /**
    * 清單上改了馬上存：value 給那一列現在的數字，這裡回傳寫入的 Promise，不用 onChange 和儲存的按鈕。
-   * 按加減馬上呼叫，打字停下來才呼叫，前一次寫完才寫下一次。失敗時數字會回去，並在下面顯示原因。
+   * 連按或打字時，停下來才呼叫一次。失敗時數字會回去，並在下面顯示原因。
    */
   onSave?: (value: number) => Promise<unknown>
 }

@@ -113,7 +113,7 @@ async function look(page: Page, app: Frame, file: string): Promise<Finding[]> {
   assert(size, 'no viewport')
   const found = await inspect(app)
   const height = await app.evaluate(() => document.documentElement.scrollHeight)
-  const dialog = await app.locator('[role="dialog"], [role="alertdialog"]').count()
+  const dialog = await app.locator('[role="dialog"], [role="alertdialog"], dialog[open]').count()
   if (!dialog && height > size.height) {
     await page.setViewportSize({ ...size, height: Math.min(height, 2600) })
     await page.waitForTimeout(400)
