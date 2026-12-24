@@ -87,6 +87,9 @@ const theme: Theme = {
   shadow: { default: 'var(--aina-shadow-pop)' },
 }
 
+/** One object for good: with a new one BlockNote takes every variable off the editor and puts it back. */
+const themes = { light: theme, dark: theme }
+
 /** The top-level block that holds `id`. */
 function topOf(editor: Editor, id: string): string {
   let cur = editor.getBlock(id)
@@ -435,7 +438,7 @@ export function DocEditor({
         <BlockNoteView
           editor={editor}
           editable={editable}
-          theme={{ light: theme, dark: theme }}
+          theme={themes}
           formattingToolbar={false}
           slashMenu={false}
           sideMenu={false}

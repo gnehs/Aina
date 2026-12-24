@@ -209,7 +209,7 @@ function Doc({ shown }: { shown: Shown }) {
         if ((e.target as Element).closest('.bn-editor')) touched.current = true
       }}
     >
-      <div className="doc-status-row">
+      <div className="doc-status-row" data-trouble={editable && trouble ? '' : undefined}>
         {editable ? (
           <>
             <SaveStatus is={standing} />
