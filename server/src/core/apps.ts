@@ -12,11 +12,17 @@ export type AppManifest = {
   readonly write: readonly NodeId[]
   /** Whether it may list and open all of the project's file library, and not only its own folder. */
   readonly files: boolean
-  /** Hosts outside Aina its pages ask to reach over https. Asking is not getting: the owner agrees to each. */
+  /** Hosts outside Aina its pages ask to reach over https. Asking is not getting (docs/decisions/54). */
   readonly sites: readonly string[]
   /** The services its server side may have aina call (core/connections.ts). Left out: none. */
   readonly connect?: Connections
 }
+
+/** Where an app may reach is decided by address: `http(s)://host[:port]`, for a site as for a service. */
+export const siteAddress = (site: string): string => `https://${site}`
+export const addressesOf = (m: Pick<AppManifest, 'sites' | 'connect'>): string[] => [
+  ...new Set([...m.sites.map(siteAddress), ...Object.values(m.connect ?? {}).map((c) => c.url)]),
+]
 
 /** How many of those one version may name. Each is repeated in the headers of every page. */
 export const maxSites = 10
@@ -217,8 +223,8 @@ const appColumns = { node_id: z.string(), dir: z.string(), live: z.string().null
 type AppContent = RowOf<typeof appColumns>
 
 /**
- * Which build is live changes only by publishing, which is for people. An undo may take back anything,
- * and agents may undo, so it must not reach this: one could put back a version its person took down.
+ * Which build is live changes only by publishing. An undo may take back anything, and agents may undo, so it
+ * must not reach this: one could put back a version its person took down.
  */
 const liveOnlyByPublishing: RowRule<AppContent> = ({ before, after, undoes }) =>
   undoes !== null && after !== null && after.live !== (before?.live ?? null) ? text.apps.rules.liveNotUndoable : null

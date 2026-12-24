@@ -51,10 +51,15 @@ const shown = async (who: TestUser, name: string) => {
   if (!found) throw new Error(`no connection ${name}`)
   return found
 }
-const agree = async (name: string) =>
-  act(ann, 'apps.agree_connection', { name, detail: (await shown(ann, name)).detail })
-const paste = async (who: TestUser, name: string, value: string) =>
-  act(who, 'apps.set_connection_key', { name, detail: (await shown(who, name)).detail, value })
+const reach = (address: string, open: boolean, who = ann) =>
+  act<{ open: string[]; closed: string[] }>(who, 'apps.set_reach', { address, open })
+const open = async (name: string, who = ann) => reach((await shown(who, name)).url, true, who)
+const close = async (name: string) => reach((await shown(ann, name)).url, false)
+/** Lets the app write with it where it declares that it does, unless told otherwise. */
+const paste = async (who: TestUser, name: string, value: string, write?: boolean) => {
+  const now = await shown(who, name)
+  return act(who, 'apps.set_connection_key', { name, detail: now.detail, value, write: write ?? now.write })
+}
 
 /** The agent pushes an aina.json that connects to these, and the owner puts it live. */
 async function declare(connect: object) {
@@ -143,6 +148,8 @@ beforeAll(async () => {
   const url = `http://immich.test:${immich.port}`
   repo = await checkout(s, project, w.agentToken(agent))
   folder = (await overview(w, ann.session, project, app)).folder
+  // Which version is live is said by the test.
+  await w.ok(ann.session, 'apps.set_auto_publish', { projectId: project, on: false })
   await declare(asDeclared())
   await openTo(w, ann, project, app, 'members')
   declared = {
@@ -164,7 +171,7 @@ beforeEach(async () => {
   immich.asked.length = 0
   other.asked.length = 0
   immich.answers((_a, socket) => say(socket, 'ok'))
-  for (const name of ['immich', 'library', 'open']) await agree(name)
+  for (const name of ['immich', 'library', 'open']) await open(name)
   await paste(ann, 'immich', annKey)
   await paste(bo, 'immich', boKey)
   await paste(ann, 'library', sharedKey)
@@ -190,60 +197,55 @@ test('the screen says whose key is there, and no answer of any action holds one'
   for (const key of [annKey, boKey, sharedKey]) expect(JSON.stringify(all)).not.toContain(key)
 })
 
-test('consent is for the address, the kind of key, the header, its prefix and whether it writes', async () => {
+test('a key is for the address, the header, its prefix and whether it writes, as they were when it was pasted', async () => {
+  const immichAs = declared.immich
+  if (!immichAs) throw new Error('declared')
   const url = `http://other.test:${other.port}`
+  s.world.aina.aina.appReach.set({ nodeId: app, projectId: project, address: url, open: true, at: '2026-01-01' })
   const changed = [
     { url },
     { key: { of: 'project', header: 'x-api-key', prefix: '' } },
     { key: { of: 'each', header: 'x-other', prefix: '' } },
     { key: { of: 'each', header: 'x-api-key', prefix: 'Token ' } },
-    { key: null },
     { write: true },
   ] as const
-  const immichAs = declared.immich
-  if (!immichAs) throw new Error('declared')
   for (const change of changed) {
     const now = { ...declared, immich: { ...immichAs, ...change } }
-    expect([change, await code(call(ann, {}, { declared: now }))]).toEqual([change, 'not_agreed'])
+    expect([change, await code(call(ann, {}, { declared: now }))]).toEqual([change, 'not_connected'])
   }
-  await act(ann, 'apps.withdraw_connection', { name: 'immich' })
-  expect(await code(call(ann))).toBe('not_agreed')
   expect([...immich.asked, ...other.asked]).toEqual([])
 })
 
-test('a key stays with the address it was pasted for, even once the owner agrees to another', async () => {
+test('an address that is closed is not connected to, whatever it is called and whatever key there is', async () => {
   const immichAs = declared.immich
   if (!immichAs) throw new Error('declared')
-  const moved = { ...immichAs, url: `http://other.test:${other.port}` }
-  s.world.aina.aina.appConsents.agree({
-    nodeId: app,
-    projectId: project,
-    kind: 'connect',
-    target: 'immich',
-    detail: JSON.stringify([moved.url, 'each', 'x-api-key', '', false]),
-    agreedBy: ann.id,
-    at: new Date().toISOString(),
-  })
-  expect(await code(call(ann, {}, { declared: { immich: moved } }))).toBe('not_connected')
-  expect(other.asked).toEqual([])
+  await close('immich')
+  // Both are at the same address.
+  expect(await code(call(ann))).toBe('not_agreed')
+  expect(await code(call(ann, { connection: 'library' }))).toBe('not_agreed')
+  const renamed = { declared: { photos: { ...immichAs, key: null } } }
+  expect(await code(call(ann, { connection: 'photos' }, renamed))).toBe('not_agreed')
+  // One nobody decided about is not open either.
+  const elsewhere = { declared: { immich: { ...immichAs, key: null, url: 'http://nobody.test' } } }
+  expect(await code(call(ann, {}, elsewhere))).toBe('not_agreed')
+  // Pasting a key opens it for the owner, and for nobody else.
+  const { detail } = await shown(bo, 'immich')
+  const his = { projectId: project, nodeId: app, name: 'immich', detail, value: boKey, write: false }
+  expect(await s.world.invoke(bo.session, 'apps.set_connection_key', his)).toMatchObject({ ok: false })
+  await paste(ann, 'immich', annKey)
+  await read(call(ann))
 })
 
-test('a key pasted when the screen said it only reads is not used to change anything', async () => {
-  const immichAs = declared.immich
-  if (!immichAs) throw new Error('declared')
-  s.world.aina.aina.appConsents.agree({
-    nodeId: app,
-    projectId: project,
-    kind: 'connect',
-    target: 'immich',
-    detail: JSON.stringify([immichAs.url, 'each', 'x-api-key', '', true]),
-    agreedBy: ann.id,
-    at: new Date().toISOString(),
-  })
-  const writes = { declared: { immich: { ...immichAs, write: true } } }
-  expect(await code(call(ann, { method: 'POST', body: 'x' }, writes))).toBe('not_connected')
-  await read(call(ann, {}, writes))
+test('a key whose person chose that the app only reads is not used to change anything', async () => {
+  await paste(ann, 'library', sharedKey, false)
+  expect((await shown(ann, 'library')).sharedKey).toBe('read_only')
+  expect(await code(call(ann, { connection: 'library', method: 'POST', body: 'x' }))).toBe('read_only_key')
+  await read(call(ann, { connection: 'library' }))
   expect(immich.asked.map((a) => a.method)).toEqual(['GET'])
+  // Nor can one be let write where the app says that it only reads.
+  const { detail } = await shown(ann, 'immich')
+  const more = { projectId: project, nodeId: app, name: 'immich', detail, value: annKey, write: true }
+  expect(await s.world.invoke(ann.session, 'apps.set_connection_key', more)).toMatchObject({ ok: false })
 })
 
 test('someone outside the project is not sent with the key that is for everybody in it', async () => {
@@ -252,10 +254,12 @@ test('someone outside the project is not sent with the key that is for everybody
   expect(immich.asked).toEqual([])
 })
 
-test('only the owner agrees and pastes the shared key, and no agent does any of it', async () => {
+test('only the owner opens an address and pastes the shared key, and no agent does any of it', async () => {
   const detail = (await shown(ann, 'immich')).detail
-  const project_ = { projectId: project, nodeId: app, name: 'immich', detail }
-  expect(await s.world.invoke(bo.session, 'apps.agree_connection', project_)).toMatchObject({ ok: false })
+  const project_ = { projectId: project, nodeId: app, name: 'immich', detail, write: false }
+  const address = declared.immich?.url
+  const reaching = { projectId: project, nodeId: app, address, open: true }
+  expect(await s.world.invoke(bo.session, 'apps.set_reach', reaching)).toMatchObject({ ok: false })
   const library = (await shown(bo, 'library')).detail
   expect(
     await s.world.invoke(bo.session, 'apps.set_connection_key', {
@@ -268,8 +272,7 @@ test('only the owner agrees and pastes the shared key, and no agent does any of 
   const theirs = s.world.agentSession(agent)
   for (const [action, input] of [
     ['apps.connections', { projectId: project, nodeId: app }],
-    ['apps.agree_connection', project_],
-    ['apps.withdraw_connection', { projectId: project, nodeId: app, name: 'immich' }],
+    ['apps.set_reach', reaching],
     ['apps.set_connection_key', { ...project_, value: boKey }],
     ['apps.remove_connection_key', { projectId: project, nodeId: app, name: 'immich', whose: 'mine' }],
   ] as const) {
@@ -618,13 +621,13 @@ test('an archived project calls nothing, and calls again once it is taken out', 
   await read(call(ann))
 })
 
-test('a project that changes hands loses its consent and its shared key; each person keeps their own', async () => {
+test('a project that changes hands loses its shared key and keeps what is closed; each person keeps their own', async () => {
+  await close('open')
   await s.world.ok(ann.session, 'members.transfer', { projectId: project, userId: cy.id })
-  expect(await code(call(ann))).toBe('not_agreed')
-  await act(cy, 'apps.agree_connection', { name: 'library', detail: (await shown(cy, 'library')).detail })
-  await act(cy, 'apps.agree_connection', { name: 'immich', detail: (await shown(cy, 'immich')).detail })
+  expect(await code(call(ann, { connection: 'open' }))).toBe('not_agreed')
   expect(await code(call(cy, { connection: 'library' }))).toBe('not_connected')
   expect((await shown(ann, 'immich')).yourKey).toBe('set')
+  await read(call(ann))
   await s.world.ok(cy.session, 'members.transfer', { projectId: project, userId: ann.id })
 })
 
@@ -634,34 +637,24 @@ const moved = () => ({
   library: { ...asDeclared().library, url: `http://other.test:${other.port}` },
 })
 
-test('an address the agent changed is shown beside the one it was, and no key goes there until it is pasted again', async () => {
+test('an address the agent changed is shown as new, and no key goes there until it is pasted again', async () => {
   const [from, to] = [`http://immich.test:${immich.port}`, `http://other.test:${other.port}`]
-  await declare(moved())
   const now = {
     declared: { immich: { url: to, key: { of: 'each', header: 'x-api-key', prefix: '' }, write: false } },
   } as const
-  // Before the owner agrees: what was agreed to last, to the owner and to everybody else.
-  for (const who of [ann, bo]) {
-    expect(await shown(who, 'immich')).toMatchObject({
-      url: to,
-      agreed: false,
-      agreedBefore: { url: from, write: false },
-      yourKey: 'stale',
-      keyWasFor: from,
-    })
-  }
-  expect(await shown(cy, 'immich')).toMatchObject({ yourKey: 'none', keyWasFor: null })
+  s.world.aina.aina.db.run('DELETE FROM app_reach WHERE address = ?', [to])
+  const build = await pushed(moved())
+  expect(await shown(ann, 'immich')).toMatchObject({
+    ...{ url: to, reach: 'new', yourKey: 'stale', keyWasFor: from },
+    live: { url: from, reach: 'open' },
+  })
+  // Everybody else is shown what is live.
+  expect(await shown(bo, 'immich')).toMatchObject({ url: from, reach: 'open', yourKey: 'set' })
   expect(await code(call(ann, {}, now))).toBe('not_agreed')
-  // And after: agreeing does not send a key there that was pasted for another address.
-  await agree('immich')
-  await agree('library')
+  // Going live opens it, and sends no key there that was pasted for another address.
+  await publish(s.world, ann, project, app, build)
   for (const who of [ann, bo]) {
-    expect(await shown(who, 'immich')).toMatchObject({
-      agreed: true,
-      agreedBefore: null,
-      yourKey: 'stale',
-      keyWasFor: from,
-    })
+    expect(await shown(who, 'immich')).toMatchObject({ reach: 'open', live: null, yourKey: 'stale', keyWasFor: from })
     expect(await code(call(who, {}, now))).toBe('not_connected')
   }
   expect(await shown(ann, 'library')).toMatchObject({ sharedKey: 'stale', keyWasFor: from })
@@ -676,35 +669,17 @@ test('an address the agent changed is shown beside the one it was, and no key go
 test('a key pasted for one address is refused when the declaration changed since the screen was read', async () => {
   const { detail } = await shown(bo, 'immich')
   await declare(moved())
-  const input = { projectId: project, nodeId: app, name: 'immich', detail, value: boKey }
+  const input = { projectId: project, nodeId: app, name: 'immich', detail, value: boKey, write: false }
   expect(await s.world.invoke(bo.session, 'apps.set_connection_key', input)).toMatchObject({ ok: false })
   await declare(asDeclared())
 })
 
-test('each version says what it connects to, and the owner can agree to an earlier one before it goes back live', async () => {
-  const [before] = (await overview(s.world, ann.session, project, app)).versions
-  await declare(moved())
-  await agree('immich')
-  const versions = async () => (await overview(s.world, ann.session, project, app)).versions
-  const immichOf = async (n: number) => (await versions())[n]?.connects.find((c) => c.name === 'immich')
-  expect(await immichOf(0)).toMatchObject({ agreed: true, agreedBefore: null })
-  const old = await immichOf(1)
-  expect(old).toMatchObject({
-    url: declared.immich?.url,
-    agreed: false,
-    agreedBefore: { url: (await immichOf(0))?.url },
-  })
-  await act(ann, 'apps.agree_connection', { name: 'immich', detail: old?.detail })
-  expect((await immichOf(1))?.agreed).toBe(true)
-  await publish(s.world, ann, project, app, before?.buildId ?? '')
-  await read(call(ann))
-  // No version ever said this one.
-  const never = { projectId: project, nodeId: app, name: 'immich', detail: old?.detail.replace('false', 'true') }
-  expect(await s.world.invoke(ann.session, 'apps.agree_connection', never)).toMatchObject({ ok: false })
-  await declare(asDeclared())
+test('only an address that some version asked for can be opened', async () => {
+  const never = { projectId: project, nodeId: app, address: 'https://never.example.com', open: true }
+  expect(await s.world.invoke(ann.session, 'apps.set_reach', never)).toMatchObject({ ok: false })
 })
 
-test('keys and consent for what is no longer declared are listed to whoever gave them, and can be taken back', async () => {
+test('keys for what is no longer declared are listed to whoever gave them, and can be taken back', async () => {
   type Kept = { kept: string; name: string; url: string; liveUses: boolean }[]
   const kept = async (who: TestUser) => (await act<{ kept: Kept }>(who, 'apps.connections')).kept
   const connects = async (who: TestUser) => (await overview(s.world, who.session, project, app)).connects
@@ -713,12 +688,7 @@ test('keys and consent for what is no longer declared are listed to whoever gave
   // Declared as something else, a key of the other kind is left over, too.
   await declare({ library: { url, key: 'each', header: 'x-api-key' } })
   const mine = { kept: 'mine', name: 'immich', url, liveUses: false }
-  expect(await kept(ann)).toEqual([
-    mine,
-    { kept: 'shared', name: 'library', url, liveUses: false },
-    { kept: 'consent', name: 'immich', url, liveUses: false },
-    { kept: 'consent', name: 'open', url: `http://moving.test:${immich.port}`, liveUses: false },
-  ])
+  expect(await kept(ann)).toEqual([mine, { kept: 'shared', name: 'library', url, liveUses: false }])
   expect(await kept(bo)).toEqual([mine])
   expect(await kept(cy)).toEqual([])
   // Nobody but the owner and those who develop it may open the app, and it connects to nothing: a member still can.
@@ -729,12 +699,11 @@ test('keys and consent for what is no longer declared are listed to whoever gave
   expect([await kept(bo), await connects(bo)]).toEqual([[], false])
   await act(ann, 'apps.remove_connection_key', { name: 'immich', whose: 'mine' })
   await act(ann, 'apps.remove_connection_key', { name: 'library', whose: 'shared' })
-  for (const name of ['immich', 'library', 'open']) await act(ann, 'apps.withdraw_connection', { name })
   expect([await kept(ann), await connects(ann)]).toEqual([[], false])
-  // Declared again, it has to be agreed to and pasted again.
+  // Declared again, it has to be pasted again.
   await declare(asDeclared())
   await openTo(s.world, ann, project, app, 'members')
-  expect(await shown(bo, 'immich')).toMatchObject({ agreed: false, yourKey: 'none' })
+  expect(await shown(bo, 'immich')).toMatchObject({ reach: 'open', yourKey: 'none' })
 })
 
 test('a key the live version still uses is not listed as one that nothing uses', async () => {
@@ -750,10 +719,6 @@ test('a key the live version still uses is not listed as one that nothing uses',
   // A member is shown the live version, where his key is in its place.
   expect((await act(bo, 'apps.connections')).kept).toEqual([])
   await read(call(bo, { connection: 'library' }))
-  // Once the owner agrees to the new one, the live version cannot connect with the key any more.
-  await agree('library')
-  expect((await act(ann, 'apps.connections')).kept).toEqual([mine, { ...shared, liveUses: false }])
-  expect(await code(call(bo, { connection: 'library' }))).toBe('not_agreed')
   await publish(s.world, ann, project, app, build)
   expect((await act(bo, 'apps.connections')).kept).toEqual([{ ...mine, liveUses: false }])
   await declare(asDeclared())
@@ -765,11 +730,7 @@ test('deleting the project ends what is on its way out for it', async () => {
   const gone = await w.createProject(ann, name)
   const node = await createNode(w, ann.session, gone, 'app', '相簿')
   const url = `http://moving.test:${immich.port}`
-  w.aina.aina.appConsents.agree({
-    ...{ nodeId: node, projectId: gone, kind: 'connect', target: 'open', agreedBy: ann.id },
-    detail: JSON.stringify([url, null, null, null, false]),
-    at: new Date().toISOString(),
-  })
+  w.aina.aina.appReach.set({ nodeId: node, projectId: gone, address: url, open: true, at: new Date().toISOString() })
   const arrived = Promise.withResolvers<void>()
   const closed = Promise.withResolvers<void>()
   // It never answers.
@@ -794,40 +755,40 @@ type Recorded = {
 }
 const history = (session: Session) =>
   s.world.ok<Recorded>(session, 'history.list_changes', { projectId: project, limit: 200 })
-const consents = async () =>
-  (await history(ann.session)).changes.filter((c) => c.detail?.change === 'app_connections').map((c) => c.detail)
+const reached = async () =>
+  (await history(ann.session)).changes.filter((c) => c.detail?.change === 'app_reach').map((c) => c.detail)
 
-test('the history says which service the owner agreed to and took back, to people only, and nothing of a key', async () => {
-  const before = (await consents()).length
-  await agree('immich')
-  expect(await consents()).toHaveLength(before)
-  await act(ann, 'apps.withdraw_connection', { name: 'immich' })
-  await act(ann, 'apps.withdraw_connection', { name: 'immich' })
-  await agree('immich')
+test('the history says which address the owner opened and closed, to people only, and nothing of a key', async () => {
+  const before = (await reached()).length
+  await open('immich')
+  expect(await reached()).toHaveLength(before)
+  await close('immich')
+  await close('immich')
+  await open('immich')
   await paste(bo, 'immich', boKey)
   await act(bo, 'apps.remove_connection_key', { name: 'immich', whose: 'mine' })
-  const it = { name: 'immich', host: `immich.test:${immich.port}` }
-  const about = { change: 'app_connections', node: app, title: '相簿', how: 'chosen' } as const
+  const it = `http://immich.test:${immich.port}`
+  const about = { change: 'app_reach', node: app, title: '相簿', how: 'chosen' } as const
   // The newest first.
-  expect((await consents()).slice(0, -before)).toEqual([
-    { ...about, agreed: [it], withdrawn: [] },
-    { ...about, agreed: [], withdrawn: [it] },
+  expect((await reached()).slice(0, -before || undefined)).toEqual([
+    { ...about, opened: [it], closed: [] },
+    { ...about, opened: [], closed: [it] },
   ])
   const mine = await history(ann.session)
-  expect(mine.changes[0]).toMatchObject({ actor: { name: '安安' }, detail: { change: 'app_connections' } })
+  expect(mine.changes[0]).toMatchObject({ actor: { name: '安安' }, detail: { change: 'app_reach' } })
   for (const word of [annKey, boKey, sharedKey, 'x-api-key', 'connection_key']) {
     expect(JSON.stringify(mine)).not.toContain(word)
   }
   // As for the sites an app's pages reach (docs/decisions/46).
   const theirs = JSON.stringify(await history(s.world.agentSession(agent)))
-  for (const word of ['app_connections', 'agree_connection', 'immich.test']) expect(theirs).not.toContain(word)
+  for (const word of ['app_reach', 'set_reach']) expect(theirs).not.toContain(word)
 })
 
 test('what people read as the history has the edits, whom an app is open to and what it may reach, and no other event', async () => {
   const input = { projectId: project, limit: 200 }
   const { changes } = await s.world.ok<Recorded>(ann.session, 'history.recent', input)
   const kinds = new Set(changes.filter((c) => c.kind === 'event').map((c) => c.detail?.change))
-  expect([...kinds].sort()).toEqual(['app_access', 'app_connections'])
+  expect([...kinds].sort()).toEqual(['app_access', 'app_reach', 'apps_auto_publish'])
   expect(changes.some((c) => c.kind === 'content')).toBe(true)
   expect((await history(ann.session)).changes.map((c) => c.detail?.change)).toContain('created')
   // Newest first, as one list.
@@ -842,9 +803,9 @@ test('what people read as the history has the edits, whom an app is open to and 
     error: { code: 'not_found' },
   })
   // Asked for as an undo, there is nothing to take back.
-  const consent = changes.find((c) => c.detail?.change === 'app_connections')
+  const event = changes.find((c) => c.detail?.change === 'app_reach')
   const { basis } = await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
-  const undone = await s.world.invoke(ann.session, 'history.undo', { projectId: project, basis, changeId: consent?.id })
+  const undone = await s.world.invoke(ann.session, 'history.undo', { projectId: project, basis, changeId: event?.id })
   expect(undone.ok).toBe(false)
 })
 
@@ -858,13 +819,12 @@ test('deleting the app deletes its keys, and restoring it asks again', async () 
     [],
   ])
   expect(await code(call(ann))).toBe('not_agreed')
-  const at = (host: string) => `${host}:${immich.port}`
-  expect((await consents())[0]).toMatchObject({
-    ...{ title: '相簿', how: 'deleted', agreed: [] },
-    withdrawn: [
-      { name: 'immich', host: at('immich.test') },
-      { name: 'library', host: at('immich.test') },
-      { name: 'open', host: at('moving.test') },
+  expect((await reached())[0]).toMatchObject({
+    ...{ title: '相簿', how: 'deleted', opened: [] },
+    closed: [
+      `http://immich.test:${immich.port}`,
+      `http://moving.test:${immich.port}`,
+      `http://other.test:${other.port}`,
     ],
   })
 })

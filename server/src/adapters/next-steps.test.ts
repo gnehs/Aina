@@ -53,14 +53,15 @@ test('an agent’s draft comes with the address where its person turns it on, at
   w.close()
 })
 
-test('a request to publish comes with an address that names the version, and looking there changes nothing', async () => {
+test('a version its person has to put live comes with an address that names the version, and looking there changes nothing', async () => {
   const { w, ann, call } = await twoAddresses()
   const draft = await call<Made>(office, 'create_project', { name: '書單', reason: '做 APP' })
   const projectId = draft.id as never
   const agent: Session = w.agentSession(w.agent(ann, '幫手'))
   const nodeId = await createNode(w, agent, projectId, 'app', '書單')
   await overview(w, agent, projectId, nodeId)
-  const asked = await call<{ url: string; next: string; number: number }>(office, 'request_app_publish', {
+  await w.ok(ann.session, 'apps.set_auto_publish', { projectId, on: false })
+  const asked = await call<{ url: string; next: string; number: number }>(office, 'publish_app', {
     projectId,
     nodeId,
     note: '第一版',

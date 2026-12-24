@@ -201,6 +201,41 @@ test('tokens already made for some projects come out of the upgrade no wider', (
   db.close()
 })
 
+test('apps go live by themselves from the upgrade on, and reach what their owner of now had agreed to', () => {
+  const db = openDb(join(tempDir(), 'aina.db'))
+  const all = loadMigrations(srcRoot, 'aina')
+  const before = all.filter((m) => m.file < 'migrations/aina/0009')
+  migrate(db, before, () => 'unused')
+  const began = new Date().toISOString()
+  const connect = (url: string) => JSON.stringify([url, 'each', 'x-api-key', '', false])
+  db.exec(`
+    INSERT INTO users (id, username, name, is_admin, created_at) VALUES ('usr_a', 'ann', '小安', 0, 'T'), ('usr_b', 'bo', '小博', 0, 'T');
+    INSERT INTO projects (id, name, owner_id, lifecycle, created_at) VALUES ('prj_x', '旅行', 'usr_a', 'active', 'T');
+    INSERT INTO app_consents (node_id, project_id, kind, target, detail, agreed_by, at) VALUES
+      ('nd_1', 'prj_x', 'site', 'tiles.example.com', '', 'usr_a', 'T'),
+      ('nd_1', 'prj_x', 'site', 'old.example.com', '', 'usr_b', 'T'),
+      ('nd_1', 'prj_x', 'connect', 'immich', '${connect('http://192.168.1.20:2283')}', 'usr_a', 'T'),
+      ('nd_1', 'prj_x', 'connect', 'photos', '${connect('http://192.168.1.20:2283')}', 'usr_a', 'T');
+    INSERT INTO app_keys (node_id, project_id, connection, holder, url, header, prefix, write, sealed, updated_by, updated_at) VALUES
+      ('nd_1', 'prj_x', 'immich', 'usr_a', 'u', 'h', '', 0, 's', 'usr_a', 'T'),
+      ('nd_1', 'prj_x', 'other', 'usr_a', 'u', 'h', '', 1, 's', 'usr_a', 'T');
+  `)
+  migrate(db, all, () => 'unused')
+  const from = db.get<{ at: string }>('SELECT apps_live_from AS at FROM projects')?.at ?? ''
+  // Compared as text with the time of a push, which JavaScript wrote.
+  expect(new Date(from).toISOString()).toBe(from)
+  expect(from >= began && from <= new Date().toISOString()).toBe(true)
+  expect(db.all('SELECT node_id, address, open FROM app_reach ORDER BY address')).toEqual([
+    { node_id: 'nd_1', address: 'http://192.168.1.20:2283', open: 1 },
+    { node_id: 'nd_1', address: 'https://tiles.example.com', open: 1 },
+  ])
+  expect(db.all('SELECT connection, declared_write, write FROM app_keys ORDER BY connection')).toEqual([
+    { connection: 'immich', declared_write: 0, write: 0 },
+    { connection: 'other', declared_write: 1, write: 1 },
+  ])
+  db.close()
+})
+
 test('rebuilding the table of avatars keeps every picture', () => {
   const dir = tempDir()
   const db = openDb(join(dir, 'aina.db'))

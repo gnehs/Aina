@@ -20,21 +20,9 @@ export type AppConnection = {
 }
 export type Connections = Readonly<Record<string, AppConnection>>
 
-/** All an owner agrees to, in one order: a connection whose text differs has not been agreed to. */
+/** Everything of a connection in one order: a key is pasted for the one that was on the screen. */
 export const connectionDetail = ({ url, key, write }: AppConnection): string =>
   JSON.stringify([url, key?.of ?? null, key?.header ?? null, key?.prefix ?? null, write])
-
-/** Reads back what `connectionDetail` wrote. */
-export function connectionIn(detail: string): AppConnection {
-  const [url, of, header, prefix, write] = JSON.parse(detail) as [
-    string,
-    ConnectionKey['of'] | null,
-    string,
-    string,
-    boolean,
-  ]
-  return { url, key: of && { of, header, prefix }, write }
-}
 
 export const connectionOf = (declared: Connections | undefined, name: string): AppConnection | undefined =>
   declared && Object.hasOwn(declared, name) ? declared[name] : undefined

@@ -1,4 +1,4 @@
-/** Which outside sites an app's page may reach, by what its headers say (docs/decisions/46). */
+/** Which outside sites an app's page may reach, by what its headers say (docs/decisions/46 and 54). */
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { AccessLevel } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
@@ -57,11 +57,21 @@ async function release(sites: readonly string[]) {
 }
 const call = (who: TestUser, action: string, input: object) =>
   s.world.invoke(who.session, action, { projectId: project, nodeId: page, ...input })
-const agree = async (sites: readonly string[], buildId?: string) => {
-  const done = await call(ann, 'apps.agree_sites', { buildId: buildId ?? (await newest()), sites })
-  if (!done.ok) throw new Error(done.error.message)
+const reach = (site: string, open: boolean, who = ann) =>
+  call(who, 'apps.set_reach', { address: `https://${site}`, open })
+const agree = async (sites: readonly string[]) => {
+  for (const site of sites) {
+    const done = await reach(site, true)
+    if (!done.ok) throw new Error(done.error.message)
+  }
 }
-const withdraw = (site: string) => call(ann, 'apps.withdraw_site', { site })
+const withdraw = (site: string) => reach(site, false)
+/** As if no version had been live with these: what going live does with a new one is `opens`. */
+const undecided = (...sites: string[]) => {
+  for (const site of sites) {
+    s.world.aina.aina.db.run('DELETE FROM app_reach WHERE node_id = ? AND address = ?', [page, `https://${site}`])
+  }
+}
 
 /** The outside hosts the headers of a page at this address let it reach, as `connect-src` has them. */
 const outside = (csp: string | null) =>
@@ -98,6 +108,8 @@ beforeAll(async () => {
   bo = w.user('博博')
   di = w.user('迪迪')
   project = await w.createProject(ann)
+  // Which version is live is said by the tests.
+  await w.ok(ann.session, 'apps.set_auto_publish', { projectId: project, on: false })
   w.grant(bo, project, 'use', ann)
   w.grant(di, project, 'develop', ann)
   agent = w.agent(ann, '夥伴甲')
@@ -108,10 +120,11 @@ beforeAll(async () => {
   await release([tiles])
   live = (await app()).live?.url ?? ''
 })
-/** Each test starts from a live version asking for one site, with nothing agreed and no link. */
+/** Each test starts from a live version asking for one site, with every site closed and no link. */
 beforeEach(async () => {
-  for (const site of (await app()).sites.agreed) await withdraw(site)
   await open('private')
+  await release([tiles, weather])
+  for (const site of [tiles, weather]) await withdraw(site)
   await release([tiles])
 })
 afterAll(async () => {
@@ -119,7 +132,7 @@ afterAll(async () => {
   cleanupTempDirs()
 })
 
-test('a version that asks for a site reaches it only once the owner agrees, and no other it asks for later', async () => {
+test('a version reaches the sites that are open and it asks for, and none that is closed', async () => {
   expect(await reaches(live)).toEqual([])
   await agree([tiles])
   expect(await reaches(live)).toEqual([tiles])
@@ -127,21 +140,32 @@ test('a version that asks for a site reaches it only once the owner agrees, and 
   expect(await reaches(live)).toEqual([tiles])
   await agree([weather])
   expect(await reaches(live)).toEqual([tiles, weather])
-  // Agreed, but the version now live does not ask for it.
+  // Open, but the version now live does not ask for it.
   await release([weather])
   expect(await reaches(live)).toEqual([weather])
   await release([])
   expect(await reaches(live)).toEqual([])
 })
 
-test('a preview reaches what its own version declares and the owner agreed to', async () => {
+test('a preview does not reach a site nobody decided about, so what others push cannot send anything out', async () => {
+  const fresh = 'fresh.example.com'
   await agree([tiles])
-  await push([tiles, weather])
-  const preview = (await app()).versions[0]?.previewUrl ?? ''
-  expect(await reaches(preview)).toEqual([tiles])
-  await agree([weather])
-  expect(await reaches(preview)).toEqual([tiles, weather])
-  expect(await reaches(live)).toEqual([tiles])
+  await push([tiles, fresh])
+  const { versions } = await app()
+  expect(versions[0]?.opens).toEqual([`https://${fresh}`])
+  expect(await reaches(versions[0]?.previewUrl ?? '')).toEqual([tiles])
+  await publish(s.world, ann, project, page, versions[0]?.buildId ?? '')
+  expect(await reaches(live)).toEqual([tiles, fresh])
+})
+
+test('what a live version asked for and nobody agreed to before an upgrade is closed, not opened, by the next', async () => {
+  undecided(tiles)
+  await release([tiles, weather])
+  expect((await app()).reach).toEqual({
+    open: expect.not.arrayContaining([`https://${tiles}`]),
+    closed: expect.arrayContaining([`https://${tiles}`, `https://${weather}`]),
+  })
+  expect(await reaches(live)).toEqual([])
 })
 
 test('who has the link reaches nothing outside unless the owner ticked it for them', async () => {
@@ -155,7 +179,7 @@ test('who has the link reaches nothing outside unless the owner ticked it for th
   await agree([weather])
   expect((await app()).access).toMatchObject({ visitorSites: [tiles], newSites: [weather], asksForMore: true })
   expect(await reaches(closed, anyone())).toEqual([tiles])
-  // Taken back and agreed to again: visitors stay without it.
+  // Closed and opened again: visitors stay without it.
   await withdraw(tiles)
   expect(await reaches(closed, anyone())).toEqual([])
   await agree([tiles])
@@ -174,21 +198,21 @@ test('an owner who leaves a new site to members is not asked about it again, and
   await linkFor([tiles], [tiles, weather])
   expect((await app()).access).toMatchObject({ visitorSites: [tiles], newSites: [], asksForMore: false })
   expect(await reaches(link, anyone())).toEqual([tiles])
-  // Taken back and agreed to again, it is a new one.
+  // Closed and opened again, it is a new one.
   await withdraw(weather)
   await agree([weather])
   expect((await app()).access).toMatchObject({ newSites: [weather], asksForMore: true })
 })
 
-test('only what the live version asks for and the owner agreed to can be ticked for visitors', async () => {
+test('only what the live version asks for and is open can be ticked for visitors', async () => {
   await release([tiles, weather])
   await agree([tiles])
   const link = await linkFor([tiles])
-  // Asked for, and not agreed to: ticking it now would let it through on the day they agree for members.
+  // Asked for, and closed: ticking it now would let it through on the day it is opened for members.
   expect((await tick([tiles, weather])).ok).toBe(false)
   await agree([weather])
   expect(await reaches(link, anyone())).toEqual([tiles])
-  // Agreed to, and not asked for by the live version: it would come with a later one.
+  // Open, and not asked for by the live version: it would come with a later one.
   await release([tiles])
   expect((await tick([tiles, weather])).ok).toBe(false)
   await release([tiles, weather])
@@ -286,37 +310,27 @@ test('taking a site back stops new pages at once, and a page open with it loads 
 })
 
 describe('who says', () => {
-  test('only the owner in person agrees and takes back: not a developer, an agent or the app', async () => {
-    const buildId = await newest()
-    const input = { projectId: project, nodeId: page, buildId, sites: [tiles] }
+  test('only the owner in person opens and closes: not a developer, an agent or the app', async () => {
     const byAgent = s.world.agentSession(agent)
-    for (const session of [di.session, bo.session, byAgent]) {
-      expect((await s.world.invoke(session, 'apps.agree_sites', { ...input, reason: '要地圖' })).ok).toBe(false)
+    const set = (open: boolean) => ({ projectId: project, nodeId: page, address: `https://${tiles}`, open })
+    for (const now of [false, true]) {
+      if (now) await agree([tiles])
+      for (const session of [di.session, bo.session, byAgent]) {
+        const tried = await s.world.invoke(session, 'apps.set_reach', { ...set(!now), reason: '要地圖' })
+        expect(tried.ok).toBe(false)
+      }
+      // The app's own page, with the owner at it, has no such action.
+      const opened = await browser(ann).open(live)
+      expect((await opened.api('apps.set_reach', set(!now))).status).toBe(404)
+      expect(await reaches(live)).toEqual(now ? [tiles] : [])
     }
-    expect((await reaches(live)).length).toBe(0)
-    await agree([tiles])
-    for (const session of [di.session, byAgent]) {
-      const taken = await s.world.invoke(session, 'apps.withdraw_site', {
-        projectId: project,
-        nodeId: page,
-        site: tiles,
-        reason: '不要了',
-      })
-      expect(taken.ok).toBe(false)
-    }
-    expect(await reaches(live)).toEqual([tiles])
-    // The app's own page, with the owner at it, has no such action.
-    const opened = await browser(ann).open(live)
-    expect((await opened.api('apps.withdraw_site', { nodeId: page, site: tiles })).status).toBe(404)
-    expect((await opened.api('apps.agree_sites', input)).status).toBe(404)
-    expect(await reaches(live)).toEqual([tiles])
   })
 
-  test('only what that version names can be agreed to', async () => {
-    const buildId = await newest()
-    expect((await call(ann, 'apps.agree_sites', { buildId, sites: [weather] })).ok).toBe(false)
-    expect((await call(ann, 'apps.agree_sites', { buildId, sites: ['evil.example; script-src *'] })).ok).toBe(false)
-    expect((await app()).sites.agreed).toEqual([])
+  test('only what some version names can be opened', async () => {
+    for (const site of ['never.example.com', 'evil.example; script-src *']) {
+      expect((await reach(site, true)).ok).toBe(false)
+    }
+    expect((await app()).reach.open).not.toContain('https://never.example.com')
   })
 
   test('a site that is no plain outside host fails the build and says why', async () => {
@@ -328,23 +342,23 @@ describe('who says', () => {
   })
 })
 
-describe('what happens to what was agreed', () => {
-  test('a new owner has agreed to nothing', async () => {
+describe('what happens to what was decided', () => {
+  test('a new owner has it as it was: what was closed stays closed', async () => {
+    await release([tiles, weather])
     await agree([tiles])
     const transfer = async (from: TestUser, to: TestUser) =>
       s.world.ok(from.session, 'members.transfer', { projectId: project, userId: to.id })
     await transfer(ann, di)
-    expect(await reaches(live, browser(di))).toEqual([])
+    expect(await reaches(live, browser(di))).toEqual([tiles])
     await transfer(di, ann)
     s.world.grant(di, project, 'develop', ann)
-    expect(await reaches(live)).toEqual([])
   })
 
-  test('a rewind brings the code back and not the consent', async () => {
+  test('a rewind brings the code back and opens nothing', async () => {
     await agree([tiles])
     const { id } = await s.world.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', {
       projectId: project,
-      name: '同意的時候',
+      name: '開著的時候',
     })
     await withdraw(tiles)
     await release([])
@@ -353,15 +367,16 @@ describe('what happens to what was agreed', () => {
     expect(await reaches(live)).toEqual([])
   })
 
-  test('a deleted app loses it, and brought back it asks again', async () => {
+  test('a deleted app loses it, and brought back it reaches nothing until its owner opens it', async () => {
     await agree([tiles])
     const clock = async () =>
       (await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })).basis
     const scope = { projectId: project, nodeId: page }
     await s.world.ok(ann.session, 'tree.delete_node', { ...scope, basis: await clock() })
     await s.world.ok(ann.session, 'tree.restore_node', { ...scope, basis: await clock() })
-    expect((await app()).sites.agreed).toEqual([])
+    expect((await app()).reach.open).toEqual([])
+    await push([tiles, 'more.example.com'])
     await publish(s.world, ann, project, page, await newest())
-    expect(await reaches(live)).toEqual([])
+    expect(await reaches(live)).toEqual(['more.example.com'])
   })
 })

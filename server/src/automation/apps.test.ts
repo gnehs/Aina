@@ -221,19 +221,12 @@ test('what is taken back half way ends the run there', async () => {
 
 test('nothing runs while anything it needs is missing, and the reason is there to read', async () => {
   const [t, hook] = [await save(daily), await hooked()]
-  const { detail: agreed } = (await x.overview()).versions[0]?.connects[0] ?? {}
-  const named = { nodeId: x.nodeId, name: 'weather' }
   const bo = x.w.user('小波二')
   x.w.grant(bo, x.projectId, 'develop', x.ann)
   const his = await save(daily, {}, bo.session)
   for (const [why, id, take, giveBack] of [
     ['app_not_live', t.id, () => x.goLive(null), () => x.goLive(x.first.buildId)],
-    [
-      'app_needs_consent',
-      t.id,
-      () => act('apps.withdraw_connection', named),
-      () => act('apps.agree_connection', { ...named, detail: agreed }),
-    ],
+    ['app_shut_off', t.id, () => x.reach(false), () => x.reach(true)],
     [
       'person_gone',
       his.id,

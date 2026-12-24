@@ -60,6 +60,8 @@ beforeAll(async () => {
   bo = w.user('小博')
   vi = w.user('小薇')
   project = await w.createProject(ann)
+  // Which version is live is said by the tests.
+  await w.ok(ann.session, 'apps.set_auto_publish', { projectId: project, on: false })
   w.grant(bo, project, 'use', ann)
   w.grant(vi, project, 'view', ann)
   agent = w.agent(ann, '小幫手')
@@ -828,10 +830,6 @@ describe('versions', () => {
   test('a new app is said to be building from the first look, then to hold only what Aina put in', async () => {
     const w = s.world
     const fresh = await createNode(w, ann.session, project, 'app', '記帳')
-    const ask = { projectId: project, nodeId: fresh, note: '好了', reason: '好了' }
-    const early = await w.invoke(w.agentSession(agent), 'apps.request_publish', ask)
-    expect(early).toMatchObject({ ok: false, error: { message: expect.stringContaining('還沒有建置') } })
-
     expect(await overview(w, ann.session, project, fresh)).toMatchObject({ building: true, latest: null, live: null })
     const byAgent = await overview(w, w.agentSession(agent), project, fresh)
     expect(byAgent).toMatchObject({ building: false, untouched: true, latest: { ok: true, number: 1 } })
@@ -842,7 +840,7 @@ describe('versions', () => {
     expect((await overview(w, ann.session, project, fresh)).untouched).toBe(false)
   })
 
-  test('a new build changes nothing for people until a person publishes it; going back is one step', async () => {
+  test('where the owner puts versions live, a new build changes nothing for people until they do; going back is one step', async () => {
     const w = s.world
     const first = app.live?.buildId ?? null
     await write({ [`${app.folder}/src/main.tsx`]: "document.title = '二'" }, '第二版')
@@ -855,13 +853,13 @@ describe('versions', () => {
     expect(await shown()).toBe(1)
 
     // An agent can ask, and nothing else.
-    const asked = await w.ok<{ number: number }>(w.agentSession(agent), 'apps.request_publish', {
+    const asked = await w.ok<{ live: boolean; number: number }>(w.agentSession(agent), 'apps.go_live', {
       projectId: project,
       nodeId: page,
       note: '標題改成二',
       reason: '做好了',
     })
-    expect(asked.number).toBe(app.versions[0]?.number ?? 0)
+    expect(asked).toMatchObject({ live: false, number: app.versions[0]?.number })
     const input = { projectId: project, nodeId: page, basis: await basis(), buildId: second }
     const byAgent = await w.invoke(w.agentSession(agent), 'apps.publish', { ...input, reason: '上線' })
     expect(byAgent).toMatchObject({ ok: false, error: { code: 'not_found' } })
@@ -882,7 +880,7 @@ describe('versions', () => {
   test('the owner can ignore a request, with every older one, and be asked again', async () => {
     const w = s.world
     const at = { projectId: project, nodeId: page }
-    const ask = (note: string) => w.ok(w.agentSession(agent), 'apps.request_publish', { ...at, note, reason: note })
+    const ask = (note: string) => w.ok(w.agentSession(agent), 'apps.go_live', { ...at, note, reason: note })
     const notes = async () =>
       (await overview(w, ann.session, project, page)).versions.flatMap((v) => v.requested?.note ?? [])
     await write({ [`${app.folder}/src/main.tsx`]: "document.title = '甲'" }, '甲')

@@ -39,6 +39,17 @@ export type ChangeRecord = {
   readonly rows: readonly RowChange[]
 }
 
+/** Addresses an app may reach from now on, or no longer. `deleted`: nobody chose it, the app was deleted. */
+export type AppReachChange = {
+  readonly change: 'app_reach'
+  readonly node: string
+  readonly title: string
+  readonly opened: readonly string[]
+  readonly closed: readonly string[]
+  readonly how: 'chosen' | 'deleted'
+}
+
+/** No longer written, and so is the next one: `app_reach` is. Kept so that history still reads. */
 export type AppSitesChange = {
   readonly change: 'app_sites'
   readonly node: string
@@ -50,7 +61,7 @@ export type AppSitesChange = {
 
 /** A service an app's server side connects to: its aina.json's name for it, and `host[:port]`. */
 export type NamedConnection = { readonly name: string; readonly host: string }
-/** The same for the services aina calls for an app. That someone pasted a key is not written anywhere. */
+/** The same for the services aina calls for an app. */
 export type AppConnectionsChange = {
   readonly change: 'app_connections'
   readonly node: string
@@ -98,6 +109,8 @@ export type ChangeDetail =
   /** What the person lets agents do here: their own agents, or, for the owner, every agent. */
   | { readonly change: 'agent_access'; readonly access: AgentAccess; readonly everyone: boolean }
   | { readonly change: 'member_agents'; readonly allowed: boolean }
+  /** Whether what the owner's agents push goes live by itself. */
+  | { readonly change: 'apps_auto_publish'; readonly on: boolean }
   /** A view link, by what it shows: a page (its title then), or the whole project with or without its files. */
   | {
       readonly change: 'link_opened'
@@ -142,10 +155,24 @@ export type ChangeDetail =
       readonly tables: readonly TableChange[]
       readonly tableCount: number
     }
-  /** A git push: how many commits, and the first line of the last one's message. */
-  | { readonly change: 'app_pushed'; readonly commits: number; readonly message: string }
-  /** Which version of a web page is live now, and which was. null: none. */
-  | { readonly change: 'app_published'; readonly number: number | null; readonly before: number | null }
+  /**
+   * A git push: how many commits, and the first line of the last one's message. `seeded`: Aina's own template,
+   * put in when somebody looked.
+   */
+  | {
+      readonly change: 'app_pushed'
+      readonly commits: number
+      readonly message: string
+      readonly seeded?: boolean
+    }
+  /** Which version of a web page is live now, and which was. null: none. `opened`: the addresses it is the first to reach. */
+  | {
+      readonly change: 'app_published'
+      readonly number: number | null
+      readonly before: number | null
+      readonly opened?: readonly string[]
+    }
+  | AppReachChange
   | AppAccessChange
   | AppSitesChange
   | AppConnectionsChange
@@ -221,6 +248,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   owner_transferred: 'people',
   agent_access: 'people',
   member_agents: 'people',
+  apps_auto_publish: 'people',
   link_opened: 'people',
   link_closed: 'people',
   hidden_along: 'people',
@@ -232,6 +260,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   app_published: 'everyone',
   // An agent may not know the title, nor who else looks at the project.
   app_access: 'people',
+  app_reach: 'people',
   app_sites: 'people',
   app_connections: 'people',
   terminal_command: 'developers',
@@ -248,9 +277,11 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
 /** What a person looks for beside the edits: what a project has been called and shown with. */
 export const projectFaceChanges = ['renamed', 'icon'] as const satisfies readonly ChangeDetail['change'][]
 
-/** What a person looks for beside the edits: whom an app is open to, and what it may reach. */
+/** What a person looks for beside the edits: how apps go live, whom one is open to, and what it may reach. */
 export const appReachChanges = [
+  'apps_auto_publish',
   'app_access',
+  'app_reach',
   'app_sites',
   'app_connections',
 ] as const satisfies readonly ChangeDetail['change'][]

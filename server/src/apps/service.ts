@@ -9,6 +9,7 @@ import { type AppPlace, pathOf } from '../core/app-places'
 import {
   type AppBuild,
   type AppManifest,
+  addressesOf,
   appRepoTable,
   appsTable,
   type BuildIssue,
@@ -20,11 +21,11 @@ import {
   outsideHost,
   type ReadyBuild,
   scopeOf,
+  siteAddress,
   visitorScope,
 } from '../core/apps'
 import type { AppStanding } from '../core/automation'
 import type { PicturedActor } from '../core/avatar'
-import { type AppConnection, connectionDetail, connectionIn, connectionOf } from '../core/connections'
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type AgentId, type BuildId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
@@ -42,6 +43,7 @@ import { builds } from './builds'
 import { isTextSource, type SourceFile } from './bundle'
 import { createDevPrograms, type DevSource } from './dev-program'
 import { endGit, gitStream, type Repo, repoAt } from './git'
+import { askedIn, createGoingLive, type Outcome, type Source } from './going-live'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
 import { lockfileName, type Plan } from './packages/lockfile'
@@ -131,16 +133,16 @@ export function createApps(deps: AppDeps) {
   }
   const visibleApps = (view: ReadView): AppRow[] => view.list(appsTable)
 
-  /** The outside sites the owner agreed this app may reach, that count now. */
-  const agreedSites = (node: NodeId): string[] =>
-    aina.appConsents
-      .list(node, 'site')
-      .map((c) => c.target)
-      .filter((site) => aina.appConsents.stands(node, 'site', site, ''))
-  /** Where a version's pages may go: what it declares and the owner agreed to (docs/decisions/46). */
-  const reachable = (node: NodeId, manifest: AppManifest): OutsideHost[] => {
-    const agreed = new Set(agreedSites(node))
-    return manifest.sites.flatMap((site) => (agreed.has(site) ? (outsideHost(site, deps.siteHosts()) ?? []) : []))
+  /** Where a version's pages may go: what it declares and is open to it (docs/decisions/54). */
+  const reachable = (node: NodeId, manifest: AppManifest): OutsideHost[] =>
+    manifest.sites.flatMap((site) =>
+      aina.appReach.isOpen(node, siteAddress(site)) ? (outsideHost(site, deps.siteHosts()) ?? []) : [],
+    )
+  /** What was decided about where an app may go: the addresses open to it, and those closed. */
+  const reachOf = (node: NodeId) => {
+    const all = aina.appReach.list(node)
+    const open = all.flatMap(({ address }) => (aina.appReach.isOpen(node, address) ? [address] : []))
+    return { open, closed: all.flatMap((r) => (r.open ? [] : [r.address])) }
   }
 
   // ---- building ----
@@ -156,13 +158,25 @@ export function createApps(deps: AppDeps) {
    * `resolved`, what this app uses, because the lockfile also changes when another app gets a package. The
    * lockfile itself is in `asked`, so that nobody works that out again while it is the same.
    */
-  async function inputsOf(repo: Repo, head: string, app: AppRow) {
-    const found = await repo.objects(head, [folderOf(app), 'packages', lockfileName, 'package.json'])
-    const [folder, shared, lockfile, root] = found.map((x) => x ?? 'none')
-    const asked = lockfile === 'none' ? `${folder}:${shared}` : `${folder}:${shared}:${lockfile}:${root}`
-    return { exists: found[0] !== null, own: `${folder}:${shared}`, asked, locked: found[2] !== null }
+  async function inputsAt(repo: Repo, heads: readonly string[], app: AppRow) {
+    const paths = [folderOf(app), 'packages', lockfileName, 'package.json', 'pnpm-workspace.yaml', '.npmrc']
+    const objects = await repo.objects(heads.flatMap((head) => paths.map((path) => `${head}:${path}`)))
+    return heads.map((_, i) => {
+      const found = objects.slice(i * paths.length, (i + 1) * paths.length)
+      const [folder, shared, lockfile, added] = found.map((x) => x ?? 'none')
+      const asked = lockfile === 'none' ? `${folder}:${shared}` : `${folder}:${shared}:${lockfile}:${added}`
+      return {
+        exists: found[0] !== null,
+        folder: folder ?? 'none',
+        own: `${folder}:${shared}`,
+        asked,
+        all: found.map((x) => x ?? 'none').join(':'),
+        locked: found[2] !== null,
+      }
+    })
   }
-  const askedIn = (input: string) => input.split('#', 1)[0]
+  const inputsOf = async (repo: Repo, head: string, app: AppRow) =>
+    (await inputsAt(repo, [head], app))[0] ?? fail.notFound()
   const resolvedIn = (input: string) => input.split('#')[1] ?? ''
   const resolvedOf = (plan: Plan | null) =>
     plan?.packages.length ? `#${createHash('sha256').update(JSON.stringify(plan)).digest('hex')}` : ''
@@ -193,7 +207,6 @@ export function createApps(deps: AppDeps) {
    * build stands, and publishing tries again.
    */
   async function tried(server: { code: string; source: string | Uint8Array; map: string | null }) {
-    if (await deps.backend.problem()) return null
     const source = typeof server.source === 'string' ? Buffer.from(server.source) : server.source
     const r = await deps.backend.tryOut(server.code, source)
     if (r.ok) return null
@@ -206,6 +219,8 @@ export function createApps(deps: AppDeps) {
     const node = app.node_id as NodeId
     return inTurn(node, async () => {
       const store = storeOf(h)
+      // A new build makes older ones go away, and what is live must not be one of them.
+      settle(h, appOf(h.view(), node))
       const repo = repoOf(h.project.id)
       const from = await inputsOf(repo, head, app)
       const latest = builds.latest(store, node)
@@ -250,7 +265,8 @@ export function createApps(deps: AppDeps) {
         }
         if (!manifest.ok || !built.ok) return failed(issues)
         const server = built.server && { ...built.server, code: codeOf(built.server.source) }
-        const trial = server && (await tried(server))
+        // Where nothing runs servers the page is still built. Going live looks again.
+        const trial = server && !(await deps.backend.problem()) && (await tried(server))
         if (trial) {
           const file = `${folderOf(app)}/server/index.ts`
           const said = [{ ...issue(trial.message), file }]
@@ -291,11 +307,20 @@ export function createApps(deps: AppDeps) {
    * the history and in every restore point, and the ref follows it. A crash in between leaves the ref
    * behind, and opening the project moves it (`follow`).
    */
-  function moveMain(h: Developer, meta: WriteMeta, from: string | null, to: string, commits: number, message: string) {
+  /** `seeded`: Aina put its own template in, whoever's look made it do so (going-live.ts). */
+  function moveMain(
+    h: Developer,
+    meta: WriteMeta,
+    from: string | null,
+    to: string,
+    commits: number,
+    message: string,
+    seeded = false,
+  ) {
     commit(h, meta, storeOf(h).clock().clock, (tx) => {
       if (headOf(tx) !== from) fail.notAllowed(t.git.notFastForward)
       tx.put(appRepoTable, { branch: mainBranch, head: to })
-      tx.detail({ change: 'app_pushed', commits, message })
+      tx.detail({ change: 'app_pushed', commits, message, ...(seeded && { seeded }) })
     })
     repoOf(h.project.id).follow(to)
   }
@@ -338,7 +363,7 @@ export function createApps(deps: AppDeps) {
         head === null,
       )
       const to = await repo.add(head, files, message)
-      moveMain(h, deps.metaFor(session, 'apps.push', message), head, to, 1, message)
+      moveMain(h, deps.metaFor(session, 'apps.push', message), head, to, 1, message, true)
     })
   }
 
@@ -393,21 +418,12 @@ export function createApps(deps: AppDeps) {
     return { live: live?.manifest?.connect, newest: newest?.manifest.connect }
   }
 
-  /** Whether the owner agreed to exactly this. `agreedBefore`: what they agreed to last under this name, if not. */
-  function consentOf(nodeId: NodeId, name: string, c: AppConnection) {
-    const detail = connectionDetail(c)
-    const agreed = aina.appConsents.stands(nodeId, 'connect', name, detail)
-    const before = agreed ? undefined : aina.appConsents.list(nodeId, 'connect').find((a) => a.target === name)
-    return { detail, agreed, agreedBefore: before ? connectionIn(before.detail) : null }
-  }
-
-  /** Whether this person has a key in the app, or as its owner agreed to anything, that may be taken back here. */
+  /** Whether this person has a key in the app that may be taken back here. */
   function keepsAny(h: Handle, nodeId: NodeId): boolean {
     const { actor } = h.session
     if (actor.kind !== 'human') return false
     if (aina.appKeys.held(nodeId, actor.userId).length) return true
-    if (h.project.owner !== actor.userId) return false
-    return aina.appKeys.held(nodeId, 'project').length > 0 || aina.appConsents.list(nodeId, 'connect').length > 0
+    return h.project.owner === actor.userId && aina.appKeys.held(nodeId, 'project').length > 0
   }
 
   const describeAccess = (h: Handle, nodeId: NodeId, label: string, live: ReadyBuild | null) => {
@@ -459,16 +475,56 @@ export function createApps(deps: AppDeps) {
     },
   })
 
+  const trialOf = async (h: Handle, build: ReadyBuild): Promise<string | null> => {
+    if (!build.server) return null
+    // A page whose server does not run would be half an app, so it does not go live at all.
+    const off = await deps.backend.problem()
+    if (off) return off
+    const store = storeOf(h)
+    const [source, map] = [builds.server(store, build.id), builds.serverMap(store, build.id)]
+    return (await tried({ code: build.server, source, map }))?.message ?? null
+  }
+  const sourcesAt = async (h: Handle, nodeId: NodeId, heads: readonly string[]): Promise<Source[]> =>
+    inputsAt(repoOf(h.project.id), heads, appOf(h.view(), nodeId))
+  const goingLive = createGoingLive({
+    ...{ aina, gate, now: deps.now, metaFor: deps.metaFor, sourcesAt, trial: trialOf },
+  })
+
+  /** What the owner has not seen yet of what an agent put live. */
+  const noticeOf = (h: Handle, nodeId: NodeId) => {
+    const { actor } = h.session
+    const n = actor.kind === 'human' && actor.userId === h.project.owner ? aina.appNotices.of(nodeId) : null
+    // Another version is live by now, or this one is not yet.
+    if (!n || n.buildId !== appOf(h.view(), nodeId).live) return null
+    const before = n.before === null ? null : builds.find(storeOf(h), n.before)
+    const { nodeId: node, number, message, by, at } = n
+    const opened = n.opened.filter((address) => aina.appReach.isOpen(nodeId, address))
+    return {
+      ...{ nodeId: node, number, message, opened, at, by: actorShortName(by), actor: deps.pictured(h.session)?.(by) },
+      /** The version one press goes back to. null: nothing was live, or it is not there any more. */
+      before: before?.number ? { buildId: before.id, number: before.number } : null,
+    }
+  }
+
+  /**
+   * Finishes a version a person put live when Aina stopped right after: it is kept from now on, and reaches
+   * what they agreed to. An agent's is made ready first.
+   */
+  function settle(h: Handle, app: AppRow): void {
+    const live = builds.find(storeOf(h), app.live ?? '')
+    if (live && isReady(live) && !live.kept) goingLive.admit(h, live)
+  }
+
   const project = {
     connections,
-    consentOf,
-    /** Whether any version that was built declares exactly this. */
-    everDeclared(h: Handle<'manage', 'owner'>, nodeId: NodeId, name: string, detail: string): boolean {
+    reachOf,
+    /** Whether this address is one the app asked for in any version, or one that was decided about. */
+    knows(h: Handle<'manage', 'owner'>, nodeId: NodeId, address: string): boolean {
       appOf(h.view(), nodeId)
-      return builds.ready(storeOf(h), nodeId).some(({ manifest }) => {
-        const c = connectionOf(manifest.connect, name)
-        return c !== undefined && connectionDetail(c) === detail
-      })
+      return (
+        aina.appReach.list(nodeId).some((r) => r.address === address) ||
+        builds.ready(storeOf(h), nodeId).some((b) => addressesOf(b.manifest).includes(address))
+      )
     },
 
     /**
@@ -492,6 +548,7 @@ export function createApps(deps: AppDeps) {
 
       const view = h.view()
       const app = appOf(view, nodeId)
+      settle(h, app)
       const store = storeOf(h)
       const ready = builds.ready(store, nodeId)
       /** To someone it is not open to, an app looks as if nothing of it were live. */
@@ -515,14 +572,11 @@ export function createApps(deps: AppDeps) {
         read: nodes(b.manifest.read),
         write: nodes(b.manifest.write),
         files: b.manifest.files,
-        /** The outside sites it asks to reach. Which of them it may is `sites.agreed`. */
+        /** The outside sites it asks to reach, and the services its server side asks aina to call. Which it may is `reach`. */
         sites: b.manifest.sites,
-        /** The services its server side asks aina to call, each with whether the owner agreed. */
-        connects: Object.entries(b.manifest.connect ?? {}).map(([name, c]) => ({
-          name,
-          ...c,
-          ...consentOf(nodeId, name, c),
-        })),
+        connects: Object.entries(b.manifest.connect ?? {}).map(([name, c]) => ({ name, ...c })),
+        /** The addresses that going live opens to it. */
+        opens: b.id === app.live ? [] : goingLive.undecided(store, b, ready).opens,
         /** From npm, with the bytes of this version that are theirs. Largest first. */
         packages: b.packages,
         previewUrl: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'preview', number: b.number } })}`,
@@ -559,8 +613,11 @@ export function createApps(deps: AppDeps) {
           url: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'live' } })}`,
         },
         versions,
-        /** Outside sites the owner agreed to. A version reaches those of them that it names and no others. */
-        sites: { agreed: opens ? agreedSites(nodeId) : [] },
+        /** Addresses open to the app, and those its owner closed. A version reaches the open ones that it names and no others. */
+        reach: opens ? reachOf(nodeId) : { open: [], closed: [] },
+        /** Whether what the owner's agents push goes live by itself. */
+        autoPublish: h.project.appsLiveFrom !== null,
+        notice: noticeOf(h, nodeId),
         /** Every host name Aina is at, for the page around the app: no link of an app's opens one of them (docs/decisions/26). */
         ...(session.actor.kind === 'human' && { ownHosts: deps.siteHosts() }),
         /** Whether there is anything to ask `apps.connections` about. */
@@ -655,20 +712,9 @@ export function createApps(deps: AppDeps) {
         : { buildId: null, exposes: [], sites: [] }
     },
 
-    /** What a version of this app asks to reach, for its owner to agree to. */
-    sitesOf(h: Handle, nodeId: NodeId, buildId: BuildId): readonly string[] {
-      appOf(h.view(), nodeId)
-      const build = builds.find(storeOf(h), buildId)
-      if (!build || build.nodeId !== nodeId || !isReady(build)) {
-        return fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
-      }
-      return build.manifest.sites
-    },
-    agreedSites,
-
     /**
      * Writes a new app's first source instead of the template's (actions/starters.ts). Nothing is built or
-     * published: that happens when someone opens it, and going live stays a person's decision.
+     * published: it is built when someone opens it, and that does not put it live.
      */
     async start(
       session: Session,
@@ -693,28 +739,56 @@ export function createApps(deps: AppDeps) {
       })
     },
 
-    /** Leaves word on the newest version that it is ready for a person to publish. */
-    /** `site`: where the caller opened Aina, for the address to hand to its person. */
-    requestPublish(
+    /**
+     * Puts the newest version live, or an older one that was live, for an agent that may (going-live.ts). Where
+     * a person has to decide, the newest version waits for them with the agent's note. `site`: where the
+     * caller opened Aina, for the address to hand to its person.
+     */
+    async goLive(
       h: Handle<'write', AtLeast<'develop'>>,
       meta: WriteMeta,
       nodeId: NodeId,
-      note: string,
+      { number, note }: { readonly number: number | null; readonly note: string },
       site: string | null,
     ) {
-      const app = appOf(h.view(), nodeId)
+      appOf(h.view(), nodeId)
       const store = storeOf(h)
+      const at = site ?? deps.siteUrl()
+      if (number !== null) {
+        const done = await goingLive.goBack(h.session, h.project.id, nodeId, number, note)
+        if (!done.live) return fail.notAllowed(done.why)
+        return { live: true as const, number: done.number, opened: done.opened }
+      }
+      await catchUp(h.session, h.project.id, appOf(h.view(), nodeId))
       const latest = builds.latest(store, nodeId)
       if (!latest) return fail.notAllowed(t.issues.notBuiltYet)
       if (!isReady(latest)) return fail.notAllowed(t.issues.nothingToPublish)
-      if (latest.id === app.live) return fail.notAllowed(t.issues.alreadyLive)
+      const done = await goingLive.newest(h.session, h.project.id, nodeId, note)
+      if (done.live) return { live: true as const, number: done.number, opened: done.opened }
       builds.request(store, latest.id, { at: iso(), note, by: meta.actor })
       return {
-        buildId: latest.id,
+        live: false as const,
         number: latest.number,
-        url: publishLink(site ?? deps.siteUrl(), h.project.id, nodeId, latest.number),
+        why: done.why,
+        url: publishLink(at, h.project.id, nodeId, latest.number),
         next: t.handOver,
       }
+    },
+
+    /** What agents put live in this project that its owner has not seen. */
+    notices(h: Handle) {
+      const view = h.view()
+      return aina.appNotices.in(h.project.id).flatMap(({ nodeId }) => {
+        const node = view.findNode(nodeId)
+        const notice = node && noticeOf(h, nodeId)
+        return notice ? [{ projectId: h.project.id, title: node.title, ...notice }] : []
+      })
+    },
+
+    /** Its owner has seen it. `number`: which version they were told of, as another may have gone live since. */
+    dismissNotice(h: Handle<'read', 'owner'>, nodeId: NodeId, number: number) {
+      if (aina.appNotices.of(nodeId)?.number === number && h.view().findNode(nodeId)) aina.appNotices.remove(nodeId)
+      return {}
     },
 
     /** The owner will not put this version live. One asked for since then, which they have not seen, still waits. */
@@ -729,27 +803,66 @@ export function createApps(deps: AppDeps) {
       return { number: build.number }
     },
 
-    /** A version about to go live, kept from now on; and the number of the one that is live. */
+    /**
+     * A version a person puts live, the number of the one that is, and the addresses that this opens. `landed`
+     * does so, and is for when the version is live.
+     */
     async release(h: Handle<'write'>, nodeId: NodeId, buildId: BuildId | null) {
       const store = storeOf(h)
       const app = appOf(h.view(), nodeId)
       const numberOf = (id: string | null) => (id ? (builds.find(store, id)?.number ?? null) : null)
-      if (buildId === null) return { next: null, before: numberOf(app.live) }
+      const landed = (next: ReadyBuild | null) => () => {
+        // They have seen what was live, or they would not choose.
+        aina.appNotices.remove(nodeId)
+        if (next) goingLive.admit(h, next)
+      }
+      if (buildId === null) return { next: null, before: numberOf(app.live), opened: [], landed: landed(null) }
       const next = builds.find(store, buildId)
       if (!next || next.nodeId !== nodeId || !isReady(next)) {
         return fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
       }
-      if (next.server) {
-        // A page whose server does not run would be half an app, so it does not go live at all.
-        const off = await deps.backend.problem()
-        if (off) return fail.notAllowed(off)
-        const source = builds.server(store, next.id)
-        const trial = await tried({ code: next.server, source, map: builds.serverMap(store, next.id) })
-        if (trial) return fail.notAllowed(trial.message)
-      }
-      builds.keep(store, next.id, iso())
-      return { next, before: numberOf(app.live) }
+      const broken = await trialOf(h, next)
+      if (broken !== null) return fail.notAllowed(broken)
+      const { opens } = goingLive.undecided(store, next)
+      return { next, before: numberOf(app.live), opened: opens, landed: landed(next) }
     },
+  }
+
+  /** Puts what an agent just pushed live, app by app, and says of each what came of it. */
+  async function publishPushed(h: Handle, from: string | null, to: string, say: Say): Promise<void> {
+    const { session } = h
+    const id = h.project.id
+    if (session.actor.kind !== 'agent') return
+    for (const app of visibleApps(h.view())) {
+      const nodeId = app.node_id as NodeId
+      const [after, before] = await sourcesAt(h, nodeId, from === null ? [to] : [to, from])
+      if (!after) continue
+      // Another app's code, or a page that nobody has written yet.
+      if (before?.asked === after.asked || after.folder === folderHash(app.dir)) continue
+      const latest = builds.latest(storeOf(h), nodeId)
+      // Its errors were said already. One that waits is built later, which puts nothing live.
+      if (!latest || !isReady(latest)) {
+        if (latest?.input === '') say(t.git.late(folderOf(app)))
+        continue
+      }
+      let done: Outcome
+      try {
+        done = await goingLive.newest(session, id, nodeId, null)
+      } catch (e) {
+        if (!(e instanceof Abort || e instanceof RuleViolation)) throw e
+        done = { live: false, number: latest.number, why: e.message }
+      }
+      if (done.live && done.already) continue
+      say(
+        done.live
+          ? t.git.live(
+              folderOf(app),
+              done.number,
+              `${deps.siteUrl()}${pathOf({ label: labelOf(h, app), at: { kind: 'live' } })}`,
+            )
+          : t.git.waits(folderOf(app), done.number, done.why),
+      )
+    }
   }
 
   // ---- git over HTTP ----
@@ -883,6 +996,7 @@ export function createApps(deps: AppDeps) {
         if (!landed.ok) return landed
         accepted()
         await buildAll(landed.h, landed.meta, wanted.to, say)
+        await publishPushed(landed.h, wanted.from, wanted.to, say)
         return { ok: true }
       } catch (e) {
         if (e instanceof Abort || e instanceof RuleViolation) return { ok: false, why: e.message }
@@ -1002,8 +1116,8 @@ export function createApps(deps: AppDeps) {
 
   const web = {
     /**
-     * What of an app runs with nobody there: its live version, once the owner agreed to every service that one
-     * connects to. `session`: the automation's own.
+     * What of an app runs with nobody there: its live version, unless a service that one connects to is closed
+     * to it. `session`: the automation's own.
      */
     unattended(session: Session, projectId: ProjectId, nodeId: NodeId): Unattended {
       const no = (why: AppStanding) => ({ ok: false, why }) as const
@@ -1014,8 +1128,8 @@ export function createApps(deps: AppDeps) {
       const live = builds.find(storeOf(h.value), app.live ?? '')
       if (!live || !isReady(live)) return no('app_not_live')
       if (!live.server) return no('app_no_server')
-      const connects = Object.entries(live.manifest.connect ?? {})
-      if (connects.some(([name, c]) => !consentOf(nodeId, name, c).agreed)) return no('app_needs_consent')
+      const connects = Object.values(live.manifest.connect ?? {})
+      if (connects.some((c) => !aina.appReach.isOpen(nodeId, c.url))) return no('app_shut_off')
       return { ok: true, build: live.id, place: { label: labelOf(h.value, app), at: { kind: 'live' } } }
     },
     /**

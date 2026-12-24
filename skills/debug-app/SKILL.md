@@ -11,7 +11,7 @@ description: APP 建置失敗、打開是空白、後端出錯、讀不到或寫
 |---|---|
 | `latest` 的 `ok` 是 `false` | 建置失敗。`issues` 有檔案、行號和改法。上線的舊版不受影響 |
 | `runtimeErrors` | 有人打開時丟出的錯誤，`stack` 已經換回你的檔案和行號。`number` 是第幾版，修好之後舊版的錯誤還會留著 |
-| `live` 是 `null` | 還沒上線 |
+| `live` 是 `null` | 還沒上線，或擁有者下線了 |
 | `access` | 上線版開放給誰。別人說打不開時先看這裡，只有擁有者能改 |
 
 `runtimeErrors` 只有沒被接住的錯誤。空的 `catch` 會讓你什麼都看不到，所以一定要顯示出來。
@@ -23,11 +23,11 @@ description: APP 建置失敗、打開是空白、後端出錯、讀不到或寫
 | 某一欄永遠空白 | 欄位名稱和資料表不同。讀的時候不會報錯 | 用 `list_tables` 對名稱 |
 | 關聯那一欄空白 | 連到另一個資料庫，但沒有宣告 | 加進 `aina.json` 的 `read` |
 | 檔案那一欄空白 | 檔案不在這個 APP 自己的資料夾 | 用 `files.upload()` 存進來。要讀檔案庫其他地方才把 `aina.json` 的 `files` 設成 `true` |
-| `not_found` | 節點沒寫進 `aina.json`、已經刪除，或這個人看不到 | 補上宣告，重新推送並上線 |
-| 外部的圖片或 `fetch` 被擋，主控台說違反 Content Security Policy | 主機名稱沒寫進 `sites`，或擁有者還沒同意這一個 | 對 `get_app` 的 `sites.agreed`。沒有就請擁有者在 APP 節點同意，同意後重新打開畫面 |
-| 你的瀏覽器裡外部圖片或 `fetch` 失敗，但 `sites.agreed` 有那個主機 | 你的瀏覽器一律不連外部網站 | 不是壞了。請使用者打開 `preview` 確認，不要為此改程式 |
+| `not_found` | 節點沒寫進 `aina.json`、已經刪除，或這個人看不到 | 補上宣告，重新推送 |
+| 外部的圖片或 `fetch` 被擋，主控台說違反 Content Security Policy | 主機名稱沒寫進 `sites`，這一版還沒上線，或擁有者關掉了 | 對 `get_app` 的 `reach.open`。在 `reach.closed` 的，請擁有者在 APP 的「詳細資訊」打開，再重新打開畫面 |
+| 你的瀏覽器裡外部圖片或 `fetch` 失敗，但 `reach.open` 有那個主機 | 你的瀏覽器一律不連外部網站 | 不是壞了。請使用者打開 `preview` 確認，不要為此改程式 |
 | 按外部連結沒出現「要打開外部網站嗎？」 | 主控台「Aina 沒有打開連結」那一行寫了原因。你的瀏覽器一律如此 | 照那一行改。你自己試到這行就夠了，打開請使用者確認 |
-| 按外部連結後畫面變空白，主控台也沒有「Aina 沒有打開連結」 | 這是舊版本，建置時還沒有外部連結的功能 | 改一下任何檔案再推送，並上線 |
+| 按外部連結後畫面變空白，主控台也沒有「Aina 沒有打開連結」 | 這是舊版本，建置時還沒有外部連結的功能 | 改一下那個 APP 的任何檔案再推送 |
 | `fetch` 外部網站說 CORS | 對方不接受 `Origin: null` | 換一個服務，或改由你抓回來寫進資料庫 |
 | `not_allowed`，在預覽時寫入 | 預覽只能讀 | 用 `canWrite` 藏起按鈕 |
 | `invalid` | 值不符合欄位 | `issues` 寫了哪一格和怎麼改 |
@@ -37,11 +37,12 @@ description: APP 建置失敗、打開是空白、後端出錯、讀不到或寫
 | 型別檢查找不到某個套件，那段程式是 `git pull` 拿到的 | 別人加了套件 | 在 `~/app` 執行 `pnpm install` |
 | `aina-dev` 或建置說 lockfile 對不上 | 只提交了 `package.json` | 執行 `pnpm install`，再把 `pnpm-lock.yaml` 一起提交 |
 | 重新整理後設定不見了 | 存在瀏覽器裡 | 寫進資料庫 |
-| 改好了但別人看到舊的 | 新版本還沒上線 | `request_app_publish` |
+| 改好了但別人看到舊的 | 新版本沒有上線，push 的輸出寫了原因 | 用 `publish_app` 再試一次。還是不行，它會留話，把 `url` 交給擁有者 |
+| 剛上線的版本壞了 | | 先用 `publish_app` 加上 `number` 換回上一版，再修。只能換回擁有者最後選的，或之後上線過的 |
 
 ## 自己試畫面
 
-推送成功後，用 `browser_open` 打開 `preview`，不用等上線。主人可以關掉你的瀏覽器。關掉時就說明你沒看過畫面，不要在自己的電腦另外拼一個來看。
+推送成功後，用 `browser_open` 打開 `preview`。主人可以關掉你的瀏覽器。關掉時就說明你沒看過畫面，不要在自己的電腦另外拼一個來看。
 
 1. `browser_read` 看文字和按鈕，版面才用 `browser_screenshot`。截圖固定 1280 寬，看不到手機的樣子，請使用者預覽時用手機看一次。
 2. `browser_devtools` 的 `show` 填 `console` 看錯誤，填 `network` 看請求。
@@ -81,7 +82,7 @@ description: APP 建置失敗、打開是空白、後端出錯、讀不到或寫
 { "projectId": "prj_…", "nodeId": "nd_…", "limit": 5 }
 ```
 
-`call_app` 打的是預覽，寫入一定失敗。回應是 `not_agreed` 或 `not_connected` 時，請擁有者在 APP 節點同意或貼金鑰。`console` 不要印出個人資料。
+`call_app` 打的是預覽，寫入一定失敗。回應是 `not_connected` 時，請人在 APP 節點的「詳細資訊」貼金鑰。是 `not_agreed` 時，看 `reach.closed`：在裡面就是擁有者關掉了，不在就是這一版還沒上線。`console` 不要印出個人資料。
 
 ## 推送被退回
 

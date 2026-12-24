@@ -44,7 +44,7 @@ import type { Addresses } from './addresses'
 import { createAppAccess } from './app-access'
 import type { AppCalls } from './app-calls'
 import type { AppConnectionsService } from './app-connections'
-import { createAppSites } from './app-sites'
+import { createAppReach } from './app-reach'
 import type { Automation } from './automation'
 import type { Avatars } from './avatars'
 import type { Backends } from './backends'
@@ -325,6 +325,7 @@ export function createServices(deps: ServiceDeps) {
         icon: null,
         createdByAgent: actor.kind === 'agent' ? actor.agentId : null,
         memberAgents: false,
+        appsLiveFrom: new Date().toISOString(),
       }
       aina.createProject(
         { ...facts, createdReason: actor.kind === 'agent' ? meta.reason : null },
@@ -893,7 +894,7 @@ export function createServices(deps: ServiceDeps) {
   })
 
   const appAccess = createAppAccess({ aina, stores, apps: deps.apps })
-  const appSites = createAppSites({ aina, stores, apps: deps.apps })
+  const appReach = createAppReach({ aina, stores, apps: deps.apps })
 
   return {
     project: {
@@ -909,7 +910,7 @@ export function createServices(deps: ServiceDeps) {
       exports: deps.exports,
       apps: deps.apps,
       appAccess,
-      appSites,
+      appReach,
       appConnections: deps.appConnections,
       browser: deps.browser.project,
       appCalls: deps.appCalls,
@@ -930,6 +931,8 @@ export function createServices(deps: ServiceDeps) {
       admin,
       members: { candidates: sharing.members.candidates, notices: sharing.members.notices },
       agents: sharing.agents,
+      /** Versions that agents put live and the caller, whose projects they are in, has not seen. */
+      appNotices: (session: Session) => gate.readable(session).flatMap((h) => deps.apps.notices(h)),
       starters: {
         first: (session: Session) => deps.starters().first(session),
         add: (session: Session, kind: SampleKind) => deps.starters().add(session, kind),

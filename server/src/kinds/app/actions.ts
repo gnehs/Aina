@@ -42,19 +42,24 @@ export const getApp = defineAction({
   },
 })
 
-export const requestPublish = defineAction({
-  name: 'apps.request_publish',
-  summary: t.actions.requestPublish,
-  mcp: { tool: 'request_app_publish' },
+export const goLive = defineAction({
+  name: 'apps.go_live',
+  summary: t.actions.goLive,
+  mcp: { tool: 'publish_app' },
   scope: 'project',
   effect: 'platform',
   mode: 'write',
   role: 'develop',
   mutates: true,
-  input: z.object({ ...target, note: z.string().trim().min(1).max(1000) }),
+  input: z.object({
+    ...target,
+    note: z.string().trim().min(1).max(1000),
+    /** An older version that was live. Left out: the newest one. */
+    number: z.number().int().positive().optional(),
+  }),
   example: { projectId: exampleProject, nodeId: exampleNode, note: '新增一欄合計，手機上改成卡片' },
-  run: ({ handle, meta, services, from }, input) =>
-    services.apps.requestPublish(handle, meta, input.nodeId, input.note, from?.site ?? null),
+  run: ({ handle, meta, services, from }, { nodeId, note, number }) =>
+    services.apps.goLive(handle, meta, nodeId, { number: number ?? null, note }, from?.site ?? null),
 })
 
 export const appLogs = defineAction({
@@ -136,14 +141,15 @@ export const publish = defineAction({
   input: z.object({ ...target, basis: BasisSchema, buildId: BuildIdSchema.nullable() }),
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, buildId: exampleBuild },
   prepare: async (_view, input, { handle, services }) => services.apps.release(handle, input.nodeId, input.buildId),
-  run(tx, input, { next, before }) {
+  run(tx, input, { next, before, opened }) {
     tx.node(input.nodeId)
     const app = tx.get(appsTable, { node_id: input.nodeId }) ?? fail.notFound()
     if (app.live === (next?.id ?? null)) fail.notAllowed(next ? t.issues.alreadyLive : t.issues.notLive)
     tx.put(appsTable, { ...app, live: next?.id ?? null })
-    tx.detail({ change: 'app_published', number: next?.number ?? null, before })
+    tx.detail({ change: 'app_published', number: next?.number ?? null, before, ...(opened.length && { opened }) })
     return { live: next && { buildId: next.id, number: next.number } }
   },
+  landed: ({ landed }) => landed(),
 })
 
 export const setAccess = defineAction({
@@ -213,9 +219,9 @@ export const nodeVersions = defineAction({
   }),
 })
 
-export const agreeSites = defineAction({
-  name: 'apps.agree_sites',
-  summary: t.actions.agreeSites,
+export const setReach = defineAction({
+  name: 'apps.set_reach',
+  summary: t.actions.setReach,
   mcp: null,
   humanOnly: true,
   scope: 'project',
@@ -223,15 +229,15 @@ export const agreeSites = defineAction({
   mode: 'manage',
   role: 'owner',
   mutates: true,
-  input: z.object({ ...target, buildId: BuildIdSchema, sites: z.array(z.string().max(253)).min(1).max(maxSites) }),
-  example: { projectId: exampleProject, nodeId: exampleNode, buildId: exampleBuild, sites: ['tiles.example.com'] },
-  run: ({ handle, meta, services }, { nodeId, buildId, sites }) =>
-    services.appSites.agree(handle, meta, nodeId, buildId, sites),
+  input: z.object({ ...target, address: z.string().max(300), open: z.boolean() }),
+  example: { projectId: exampleProject, nodeId: exampleNode, address: 'https://tiles.example.com', open: false },
+  run: ({ handle, meta, services }, { nodeId, address, open }) =>
+    services.appReach.set(handle, meta, nodeId, address, open),
 })
 
-export const withdrawSite = defineAction({
-  name: 'apps.withdraw_site',
-  summary: t.actions.withdrawSite,
+export const setAutoPublish = defineAction({
+  name: 'apps.set_auto_publish',
+  summary: t.actions.setAutoPublish,
   mcp: null,
   humanOnly: true,
   scope: 'project',
@@ -239,7 +245,35 @@ export const withdrawSite = defineAction({
   mode: 'manage',
   role: 'owner',
   mutates: true,
-  input: z.object({ ...target, site: z.string().max(253) }),
-  example: { projectId: exampleProject, nodeId: exampleNode, site: 'tiles.example.com' },
-  run: ({ handle, meta, services }, { nodeId, site }) => services.appSites.withdraw(handle, meta, nodeId, site),
+  input: z.object({ projectId: ProjectIdSchema, on: z.boolean() }),
+  example: { projectId: exampleProject, on: false },
+  run: ({ handle, meta, services }, { on }) => services.members.setAutoPublish(handle, meta, on),
+})
+
+export const appNotices = defineAction({
+  name: 'apps.notices',
+  summary: t.actions.notices,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: ({ session, services }) => ({ notices: services.appNotices(session) }),
+})
+
+export const dismissAppNotice = defineAction({
+  name: 'apps.dismiss_notice',
+  summary: t.actions.dismissNotice,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'owner',
+  mutates: true,
+  /** `number`: the version they were told of. One that went live since then is still news. */
+  input: z.object({ ...target, number: z.number().int().positive() }),
+  example: { projectId: exampleProject, nodeId: exampleNode, number: 1 },
+  run: ({ handle, services }, { nodeId, number }) => services.apps.dismissNotice(handle, nodeId, number),
 })

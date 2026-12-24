@@ -63,10 +63,13 @@ describe('from an empty project to a build', () => {
     const pushed = await repo.push('換標題')
     expect(pushed.code).toBe(0)
     expect(pushed.out).toContain(`${await folder()} 建置成功，是第 2 版`)
+    expect(pushed.out).toContain('第 2 版上線了')
     const { changes } = await s.world.ok<{
       changes: { action: string; via: unknown; reason: string; detail: unknown }[]
     }>(ann.session, 'history.list_changes', { projectId: project, limit: 5 })
-    expect(changes[0]).toMatchObject({
+    // The newest is the version going live.
+    expect(changes[0]).toMatchObject({ action: 'apps.publish', via: { kind: 'git' } })
+    expect(changes[1]).toMatchObject({
       action: 'apps.push',
       via: { kind: 'git' },
       reason: '換標題',

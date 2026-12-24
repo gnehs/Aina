@@ -11,8 +11,7 @@ import type { Apps } from '../apps/service'
 import type { EnvAnswer, EnvCall, HeaderList, UnitKey } from '../backend/contract'
 import type { WriteMeta } from '../changes/committer'
 import type { AppManifest } from '../core/apps'
-import type { AppConnectionsChange, NamedConnection } from '../core/change'
-import { type AppConnection, type Connections, connectionDetail, connectionIn, connectionOf } from '../core/connections'
+import { type AppConnection, type Connections, connectionDetail, connectionOf } from '../core/connections'
 import { fail } from '../core/errors'
 import { isHeaderName, overridesMethod, reservedHeader } from '../core/headers'
 import type { NodeId, ProjectId, UserId } from '../core/ids'
@@ -21,14 +20,14 @@ import { appsRun } from '../core/lifecycle'
 import { opens } from '../core/reach'
 import { whileAllowed } from '../core/streams'
 import { text } from '../core/text'
-import type { Gone, Handle } from '../gate/gate'
+import type { Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
-import type { KeyHolder } from '../store/app-keys'
+import type { AppKey, KeyHolder } from '../store/app-keys'
 import type { ProjectStores } from '../store/project-store'
 import type { Vault } from '../store/vault'
+import { recordReach } from './app-reach'
 import { createMask } from './mask'
 import { type Outbound, readTarget, type Streamed } from './outbound'
-import { eventRecord } from './services'
 
 export type ConnectCaller = {
   readonly projectId: ProjectId
@@ -136,19 +135,23 @@ export function createAppConnections(deps: {
   now: () => Date
   log?: (message: string) => void
 }) {
-  const { aina, stores, vault, outbound } = deps
+  const { aina, vault, outbound } = deps
   const place = (app: NodeId, name: string, holder: KeyHolder, c: AppConnection) =>
     JSON.stringify(['app_key', app, name, holder, c.url, c.key?.header])
 
   /** What is on its way out or coming back, to end when its project is deleted. */
   const sending = new Set<{ readonly project: ProjectId; readonly stop: AbortController }>()
 
+  /** Whether a key was pasted for this connection just as it is declared: anything else, and it is pasted again. */
+  const pastedFor = (key: AppKey, c: AppConnection) =>
+    key.url === c.url && key.header === c.key?.header && key.prefix === c.key.prefix && key.declaredWrite === c.write
+
   /** The key to send, when this may go now: null for a connection without one, or why it may not. */
   function ready(caller: ConnectCaller, name: string, c: AppConnection, reads: boolean): Secret | null | Refused {
     const { app, projectId, person } = caller
     const project = aina.project(projectId)
     if (!project || !appsRun(project.lifecycle)) return 'not_connected'
-    if (!aina.appConsents.stands(app, 'connect', name, connectionDetail(c))) return 'not_agreed'
+    if (!aina.appReach.isOpen(app, c.url)) return 'not_agreed'
     if (person !== null) {
       const user = aina.user(person)
       if (!user || user.disabled) return 'not_connected'
@@ -158,14 +161,9 @@ export function createAppConnections(deps: {
     const holder: KeyHolder | null = c.key.of === 'project' ? 'project' : person
     if (holder === null) return 'not_connected'
     const key = aina.appKeys.get(app, name, holder)
-    const same =
-      key &&
-      key.projectId === projectId &&
-      key.url === c.url &&
-      key.header === c.key.header &&
-      key.prefix === c.key.prefix
-    // A key pasted when the screen said it only reads is not used to change anything.
-    if (!key || !same || (!reads && !key.write)) return 'not_connected'
+    if (!key || key.projectId !== projectId || !pastedFor(key, c)) return 'not_connected'
+    // Whoever pasted it lets the app read with it and nothing else.
+    if (!reads && !key.write) return 'read_only_key'
     const value = vault.open(place(app, name, holder, c), key.sealed)
     return value === null ? 'not_connected' : { header: c.key.header, prefix: c.key.prefix, value }
   }
@@ -251,13 +249,12 @@ export function createAppConnections(deps: {
   function stateOf(app: NodeId, name: string, holder: KeyHolder, c: AppConnection): KeyState {
     const key = aina.appKeys.get(app, name, holder)
     if (!key) return 'none'
-    const same = key.url === c.url && key.header === c.key?.header && key.prefix === c.key.prefix
-    if (!same || vault.open(place(app, name, holder, c), key.sealed) === null) return 'stale'
+    if (!pastedFor(key, c) || vault.open(place(app, name, holder, c), key.sealed) === null) return 'stale'
     return c.write && !key.write ? 'read_only' : 'set'
   }
 
   /** An address inside the network written as one, which no admin has opened: it cannot be reached yet. */
-  function closed(c: AppConnection): boolean {
+  function blocked(c: AppConnection): boolean {
     const target = readTarget(c.url)?.target
     const ip = target && parseIp(target.host)
     if (!target || !ip || isPublicIp(ip)) return false
@@ -273,25 +270,22 @@ export function createAppConnections(deps: {
     return found ?? fail.notAllowed(text.appConnections.changed)
   }
 
-  const stands = (app: NodeId, name: string, c: AppConnection) =>
-    aina.appConsents.stands(app, 'connect', name, connectionDetail(c))
-
   /**
-   * What is still kept for connections as they are no longer declared. Declared again, it would count
-   * again, so whoever pasted or agreed can always see it and take it back. The live version may still
-   * use a key that the newest one does not ask for: taking that one back stops it.
+   * Keys that are still kept for connections as they are no longer declared. Declared again, one would count
+   * again, so whoever pasted it can always see it and take it back. The live version may still use a key that
+   * the newest one does not ask for: taking that one back stops it.
    */
   function keptFrom(nodeId: NodeId, person: UserId, manages: boolean, live?: Connections, newest?: Connections) {
     const declared = (name: string) => connectionOf(newest, name) ?? connectionOf(live, name)
     const liveUses = (name: string, holder: KeyHolder): boolean => {
       const c = connectionOf(live, name)
-      if (c?.key?.of !== (holder === 'project' ? 'project' : 'each') || !stands(nodeId, name, c)) return false
+      if (c?.key?.of !== (holder === 'project' ? 'project' : 'each') || !aina.appReach.isOpen(nodeId, c.url))
+        return false
       const state = stateOf(nodeId, name, holder, c)
       return state === 'set' || state === 'read_only'
     }
     const mine = aina.appKeys.held(nodeId, person).filter((k) => declared(k.connection)?.key?.of !== 'each')
     const shared = manages ? aina.appKeys.held(nodeId, 'project') : []
-    const agreed = manages ? aina.appConsents.list(nodeId, 'connect') : []
     return [
       ...mine.map((k) => ({
         ...{ kept: 'mine' as const, name: k.connection, url: k.url },
@@ -303,12 +297,6 @@ export function createAppConnections(deps: {
           ...{ kept: 'shared' as const, name: k.connection, url: k.url },
           liveUses: liveUses(k.connection, 'project'),
         })),
-      ...agreed
-        .filter((a) => !declared(a.target))
-        .map((a) => ({
-          ...{ kept: 'consent' as const, name: a.target, url: connectionIn(a.detail).url },
-          liveUses: false,
-        })),
     ]
   }
 
@@ -316,6 +304,12 @@ export function createAppConnections(deps: {
     const person = humanOf(h)
     const manages = person === h.project.owner
     const { live, newest } = deps.apps.connections(h, nodeId)
+    const decided = new Map(aina.appReach.list(nodeId).map((r) => [r.address, r.open]))
+    /** `new`: nobody decided. Going live opens it, unless it was live before and never agreed to. */
+    const reachOf = (url: string) => {
+      if (aina.appReach.isOpen(nodeId, url)) return 'open' as const
+      return decided.has(url) ? ('closed' as const) : ('new' as const)
+    }
     const names = [...new Set([...Object.keys(newest ?? {}), ...Object.keys(live ?? {})])].sort()
     return {
       manages,
@@ -324,7 +318,7 @@ export function createAppConnections(deps: {
         const now = connectionOf(live, name)
         const c = connectionOf(newest, name) ?? now
         if (!c) return []
-        const { detail, agreed, agreedBefore } = deps.apps.consentOf(nodeId, name, c)
+        const detail = connectionDetail(c)
         const state = c.key && stateOf(nodeId, name, c.key.of === 'each' ? person : 'project', c)
         return [
           {
@@ -333,13 +327,11 @@ export function createAppConnections(deps: {
             write: c.write,
             key: c.key,
             detail,
-            agreed,
-            /** What the owner agreed to last, when that no longer counts for what is declared now. */
-            agreedBefore,
+            reach: reachOf(c.url),
             /** What the live version still does, when the newest one declares something else. */
             live:
               now && connectionDetail(now) !== detail
-                ? { url: now.url, write: now.write, agreed: stands(nodeId, name, now) }
+                ? { url: now.url, write: now.write, reach: reachOf(now.url) }
                 : null,
             yourKey: c.key?.of === 'each' ? state : null,
             sharedKey: c.key?.of === 'project' ? state : null,
@@ -348,89 +340,42 @@ export function createAppConnections(deps: {
               c.key && state === 'stale'
                 ? (aina.appKeys.get(nodeId, name, c.key.of === 'each' ? person : 'project')?.url ?? null)
                 : null,
-            closed: closed(c),
+            /** An address inside the network that no admin opened: it cannot be reached yet. */
+            blocked: blocked(c),
           },
         ]
       }),
     }
   }
 
-  function record(project: ProjectId, meta: WriteMeta, detail: Omit<AppConnectionsChange, 'change'>, fn: () => void) {
-    aina.withEvent(project, eventRecord(meta, 0, { change: 'app_connections', ...detail }), fn)
-    stores.drainEvents(project)
-  }
-  /** Name and host, as the history has it: nothing of the key, not even its header. */
-  const named = (name: string, detail: string): NamedConnection => ({
-    name,
-    host: new URL(connectionIn(detail).url).host,
-  })
-
   return {
     send,
     list,
 
-    agree(h: Handle<'manage', 'owner'>, meta: WriteMeta, nodeId: NodeId, name: string, detail: string) {
-      const owner = ownerOf(h)
-      // The version about to go live may be neither the newest one nor the one that is live.
-      if (!deps.apps.everDeclared(h, nodeId, name, detail)) fail.notAllowed(text.appConnections.changed)
-      if (!aina.appConsents.stands(nodeId, 'connect', name, detail)) {
-        const what = { agreed: [named(name, detail)], withdrawn: [], how: 'chosen' } as const
-        record(h.project.id, meta, { node: nodeId, title: h.view().node(nodeId).title, ...what }, () =>
-          aina.appConsents.agree({
-            nodeId,
-            projectId: h.project.id,
-            kind: 'connect',
-            target: name,
-            detail,
-            agreedBy: owner,
-            at: deps.now().toISOString(),
-          }),
-        )
-      }
-      return list(h, nodeId)
-    },
-
-    withdraw(h: Handle<'manage', 'owner'>, meta: WriteMeta, nodeId: NodeId, name: string) {
-      ownerOf(h)
-      deps.apps.connections(h, nodeId)
-      const agreed = aina.appConsents.list(nodeId, 'connect').find((c) => c.target === name)
-      if (agreed) {
-        const what = { agreed: [], withdrawn: [named(name, agreed.detail)], how: 'chosen' } as const
-        record(h.project.id, meta, { node: nodeId, title: h.view().node(nodeId).title, ...what }, () =>
-          aina.appConsents.withdraw(nodeId, 'connect', name),
-        )
-      }
-      return list(h, nodeId)
-    },
-
-    /** Called after every write, as for sites: what was agreed for a deleted app goes, and so do its keys. */
-    closeGone(project: ProjectId, gone: Gone, meta: WriteMeta): void {
-      for (const id of aina.appConsents.apps(project)) {
-        const left = gone.get(id)
-        if (left === undefined) continue
-        const withdrawn = aina.appConsents.list(id, 'connect').map((c) => named(c.target, c.detail))
-        if (!withdrawn.length) continue
-        const title = left ?? aina.apps.hostOf(id)?.label ?? text.apps.access.unnamed
-        const what = { agreed: [], withdrawn, how: 'deleted' } as const
-        record(project, meta, { node: id, title, ...what }, () => aina.appConsents.forget(id, 'connect'))
-      }
-      for (const id of aina.appKeys.apps(project)) if (gone.has(id)) aina.appKeys.forget(id)
-    },
-
-    /** Pasting a key is agreeing that this app uses it at the address on the screen. */
-    setKey(h: Handle, input: { nodeId: NodeId; name: string; detail: string; value: string }) {
+    /**
+     * Pasting a key is agreeing that this app uses it at the address on the screen, so an owner who does opens
+     * that address too. Others paste only where it is open. `write`: whether the app may change things with it.
+     */
+    setKey(
+      h: Handle,
+      meta: WriteMeta,
+      input: { nodeId: NodeId; name: string; detail: string; value: string; write: boolean },
+    ) {
       const person = humanOf(h)
       const { nodeId, name, detail } = input
       const c = declaredAs(h, nodeId, name, detail)
       if (!c.key) return fail.notAllowed(text.appConnections.changed)
       const holder: KeyHolder = c.key.of === 'project' ? 'project' : person
       if (holder === 'project') ownerOf(h)
-      if (!stands(nodeId, name, c)) fail.notAllowed(text.appConnections.failed.not_agreed)
+      const isOpen = aina.appReach.isOpen(nodeId, c.url)
+      if (!isOpen && person !== h.project.owner) fail.notAllowed(text.appConnections.failed.not_agreed)
+      if (input.write && !c.write) fail.notAllowed(text.appConnections.changed)
       const value = input.value.trim()
       const { minKeyChars, maxKeyChars } = connectionPolicy
       if (value.length < minKeyChars || value.length > maxKeyChars || !/^[\x20-\x7e]+$/.test(value)) {
         fail.invalid([{ path: 'value', message: text.appConnections.badKey }])
       }
+      const at = deps.now().toISOString()
       aina.appKeys.save({
         nodeId,
         projectId: h.project.id,
@@ -439,11 +384,25 @@ export function createAppConnections(deps: {
         url: c.url,
         header: c.key.header,
         prefix: c.key.prefix,
-        write: c.write,
+        declaredWrite: c.write,
+        write: input.write,
         sealed: vault.seal(place(nodeId, name, holder, c), value),
         updatedBy: person,
-        updatedAt: deps.now().toISOString(),
+        updatedAt: at,
       })
+      if (!isOpen) {
+        const what = {
+          node: nodeId,
+          title: h.view().node(nodeId).title,
+          opened: [c.url],
+          closed: [],
+          how: 'chosen',
+        } as const
+        // The record says that the address was opened, and nothing of a key.
+        recordReach(deps, h.project.id, { ...meta, action: 'apps.set_reach' }, what, () =>
+          aina.appReach.set({ nodeId, projectId: h.project.id, address: c.url, open: true, at }),
+        )
+      }
       return list(h, nodeId)
     },
 

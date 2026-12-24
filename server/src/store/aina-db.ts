@@ -15,8 +15,9 @@ import {
 } from '../core/ids'
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { createAddressTable } from './addresses'
-import { createAppConsentTable } from './app-consents'
 import { createAppKeyTable } from './app-keys'
+import { createAppNoticeTable } from './app-notices'
+import { createAppReachTable } from './app-reach'
 import { createAppTables } from './apps'
 import { createAutomationTables } from './automation'
 import { createAvatarTable } from './avatars'
@@ -400,8 +401,9 @@ type ProjectRow = {
   icon: string | null
   created_by_agent: string | null
   member_agents: number
+  apps_live_from: string | null
 }
-const projectCols = 'id, name, owner_id, lifecycle, icon, created_by_agent, member_agents'
+const projectCols = 'id, name, owner_id, lifecycle, icon, created_by_agent, member_agents, apps_live_from'
 
 const now = () => new Date().toISOString()
 
@@ -421,6 +423,7 @@ export function createAinaDb(db: Db) {
     icon: r.icon,
     createdByAgent: r.created_by_agent as AgentId | null,
     memberAgents: r.member_agents === 1,
+    appsLiveFrom: r.apps_live_from,
   })
 
   /** Refused for a project deleted while the caller was waiting: its event would stay here for good. */
@@ -448,8 +451,10 @@ export function createAinaDb(db: Db) {
     ...createIdentityTables(db, transaction),
     /** Where agent-made web pages are opened, and who is using them (store/apps.ts). */
     apps: createAppTables(db),
-    /** What owners agreed their apps may reach (store/app-consents.ts). */
-    appConsents: createAppConsentTable(db),
+    /** Which addresses each app may reach (store/app-reach.ts). */
+    appReach: createAppReachTable(db),
+    /** Versions that agents put live and owners have not seen yet (store/app-notices.ts). */
+    appNotices: createAppNoticeTable(db),
     /** The keys people pasted for apps' connections (store/app-keys.ts). */
     appKeys: createAppKeyTable(db),
     addresses: createAddressTable(db),
@@ -1124,7 +1129,7 @@ export function createAinaDb(db: Db) {
     createProject(p: ProjectFacts & { createdReason: string | null }, event: ChangeRecord): void {
       db.tx(() => {
         db.run(
-          'INSERT INTO projects (id, name, owner_id, lifecycle, icon, created_by_agent, member_agents, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO projects (id, name, owner_id, lifecycle, icon, created_by_agent, member_agents, apps_live_from, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             p.id,
             p.name,
@@ -1133,6 +1138,7 @@ export function createAinaDb(db: Db) {
             p.icon,
             p.createdByAgent,
             p.memberAgents ? 1 : 0,
+            p.appsLiveFrom,
             p.createdReason,
             now(),
           ],
@@ -1235,6 +1241,10 @@ export function createAinaDb(db: Db) {
 
     setMemberAgents(id: ProjectId, allowed: boolean): void {
       db.run('UPDATE projects SET member_agents = ? WHERE id = ?', [allowed ? 1 : 0, id])
+    },
+
+    setAppsLiveFrom(id: ProjectId, from: string | null): void {
+      db.run('UPDATE projects SET apps_live_from = ? WHERE id = ?', [from, id])
     },
 
     setProjectOwner(id: ProjectId, owner: UserId): void {

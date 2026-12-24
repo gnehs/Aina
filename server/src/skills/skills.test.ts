@@ -15,7 +15,7 @@ import { idPrefix, type NodeId } from '../core/ids'
 import { z } from '../core/schema'
 import { text } from '../core/text'
 import { registry } from '../registry'
-import { overview, publish, serveWorld } from '../testing/apps'
+import { overview, serveWorld } from '../testing/apps'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld } from '../testing/world'
 
@@ -234,7 +234,7 @@ test('the statement app-data adds up with gives each person their own total', as
 })
 
 describe('build-app, followed to the letter', () => {
-  test('ends in an app that built, asked to be published, and works for a person', async () => {
+  test('ends in an app that built, is live, and works for a person', async () => {
     const s = serveWorld()
     const w = s.world
     const ann = w.user('小安')
@@ -298,12 +298,12 @@ describe('build-app, followed to the letter', () => {
         writeFileSync(to('aina.json'), withIds(example('aina.json'), project, node.database ?? ''))
         writeFileSync(to('src/App.tsx'), withIds(example('App.tsx'), project, node.database ?? ''))
         const pushed = await sh(pushOf(step), clone)
-        expect(pushed).toContain('建置成功，是第 2 版')
+        expect(pushed).toContain('第 2 版上線了')
       } else await callTool(step)
     }
 
     const now = await overview(w, ann.session, project, node.app as NodeId)
-    expect(now.latest).toMatchObject({ number: 2, ok: true, requested: { by: '小波' } })
+    expect(now).toMatchObject({ live: { number: 2 }, latest: { number: 2, ok: true, requested: null } })
     // What the example writes fits the columns the guide makes.
     const cells = { 名稱: '海邊的卡夫卡', 作者: null, 狀態: '想讀' }
     const { basis: at } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
@@ -314,8 +314,6 @@ describe('build-app, followed to the letter', () => {
       basis: at,
       rows: [{ cells }],
     })
-    const live = await publish(w, ann, project, node.app as NodeId, now.versions[0]?.buildId ?? null)
-    expect(live.ok).toBe(true)
     await mcp.close()
     await s.close()
   })

@@ -197,6 +197,8 @@ beforeAll(async () => {
   vi = w.user('小薇')
   root = w.user('總管', { admin: true })
   project = await w.createProject(ann)
+  // Which version is live is said by the tests.
+  await w.ok(ann.session, 'apps.set_auto_publish', { projectId: project, on: false })
   w.grant(bo, project, 'use', ann)
   w.grant(vi, project, 'view', ann)
   agent = w.agent(ann, '小幫手')
