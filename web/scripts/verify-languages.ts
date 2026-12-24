@@ -7,11 +7,11 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-languages.ts   (after build:web; WebKit from PLAYWRIGHT_BROWSERS_PATH)
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page, webkit } from 'playwright'
-import { type Language, languageNames, languages, original } from '../../server/src/core/languages'
+import { type Language, languageNames, languages } from '../../server/src/core/languages'
 import { text as en } from '../src/languages/en'
 import { text as ja } from '../src/languages/ja'
 import { text as zhCN } from '../src/languages/zh-CN'
@@ -47,19 +47,6 @@ const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER: 'off', AINA
 const link = await setupLink(server)
 const password = 'verify-only-password-1'
 
-const pageFile = (l: Language) => join(import.meta.dir, '../dist', l === original ? 'index.html' : `index.${l}.html`)
-/** The page of `l`, whichever the server would choose, under the headers it sends. */
-async function speak(context: BrowserContext, l: Language) {
-  await context.route(
-    (url) => url.origin === BASE && !/\/(api|auth|assets|app)\//.test(url.pathname),
-    async (route) => {
-      if (route.request().resourceType() !== 'document') return route.continue()
-      const response = await route.fetch()
-      await route.fulfill({ response, body: readFileSync(pageFile(l), 'utf8') })
-    },
-  )
-}
-
 /** Every script the page fetched, by the language its name says. */
 function watchScripts(page: Page) {
   const seen = new Set<string>()
@@ -85,7 +72,6 @@ async function visit(
     locale: l,
     ...(storageState && { storageState }),
   })
-  await speak(context, l)
   return { context, page: await openTab(context) }
 }
 

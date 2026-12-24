@@ -13,6 +13,9 @@ const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
 const ASSETS = join(REPO, 'docs/decisions/assets')
 
+// The scripts read what a server logs and answers, whatever language this machine is in.
+process.env.AINA_LANGUAGE ??= 'zh-TW'
+
 export function assert(cond: unknown, message: string): asserts cond {
   if (!cond) throw new Error(message)
 }

@@ -19,7 +19,7 @@ const filesUnder = (dir: string): string[] =>
 /** The real server (src/main.ts) on a free port, once it has printed `until`. */
 async function startServer(dataDir: string, until: RegExp) {
   const proc = Bun.spawn(['bun', join(import.meta.dir, 'main.ts')], {
-    env: { ...process.env, AINA_DATA: dataDir, PORT: '0', AINA_ORIGIN: '' },
+    env: { ...process.env, AINA_LANGUAGE: 'zh-TW', AINA_DATA: dataDir, PORT: '0', AINA_ORIGIN: '' },
     stdout: 'pipe',
     stderr: 'inherit',
   })

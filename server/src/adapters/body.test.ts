@@ -134,7 +134,7 @@ test('a body arriving one byte at a time is put together again', async () => {
 
 test('the running server answers a request it refuses without waiting for its body', async () => {
   await using server = Bun.spawn(['bun', join(import.meta.dir, '..', 'main.ts')], {
-    env: { ...process.env, AINA_DATA: tempDir('aina-main'), PORT: '0', AINA_ORIGIN: site },
+    env: { ...process.env, AINA_LANGUAGE: 'zh-TW', AINA_DATA: tempDir('aina-main'), PORT: '0', AINA_ORIGIN: site },
     stdout: 'pipe',
   })
   let port = 0

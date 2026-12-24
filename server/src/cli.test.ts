@@ -14,7 +14,7 @@ const src = import.meta.dir
 /** Starts the real server (src/main.ts) on a free port and waits for a line of its log matching `until`. */
 async function startServer(dataDir: string, until: RegExp) {
   const proc = Bun.spawn(['bun', join(src, 'main.ts')], {
-    env: { ...process.env, AINA_DATA: dataDir, PORT: '0', AINA_ORIGIN: '' },
+    env: { ...process.env, AINA_LANGUAGE: 'zh-TW', AINA_DATA: dataDir, PORT: '0', AINA_ORIGIN: '' },
     stdout: 'pipe',
     stderr: 'inherit',
   })
@@ -39,7 +39,7 @@ async function startServer(dataDir: string, until: RegExp) {
 
 function command(dataDir: string, base: string, ...args: string[]) {
   const r = Bun.spawnSync(['bun', join(src, 'cli.ts'), ...args], {
-    env: { ...process.env, AINA_DATA: dataDir, AINA_ORIGIN: base },
+    env: { ...process.env, AINA_LANGUAGE: 'zh-TW', AINA_DATA: dataDir, AINA_ORIGIN: base },
   })
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() }
 }
