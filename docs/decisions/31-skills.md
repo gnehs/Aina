@@ -62,7 +62,7 @@ MCP 的 `instructions`、`howTo` 和 `AGENTS.md` 各有一句話指到它。
 | 工具的參數變了 | 內文的每段 JSON 都要通過那個工具的 schema |
 | `aina.json` 多或少一個欄位 | 範例要和 schema 的欄位一樣 |
 | SDK 或元件的寫法變了 | 每段程式都用真的型別做型別檢查 |
-| 步驟走不通 | 照 `build-app` 的順序真的建資料庫、clone、推送、建置、請人上線 |
+| 步驟走不通 | 照 `build-app` 的順序真的建資料庫、clone、推送、建置、上線 |
 
 `web/scripts/verify-skills.ts` 在真的終端機照做一遍：經 MCP 讀 skill，照內文的 JSON 呼叫工具，在 `~/app` 寫範例、推送、用 AI 夥伴的瀏覽器看預覽、用 `aina-dev` 邊改邊看，再由人上線，用手機和桌面操作。
 

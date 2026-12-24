@@ -794,3 +794,8 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 767. **`blockMarkdown` 不再呼叫 BlockNote 的 exporter。** 第 102 條的 `blocksToMarkdownLossy` 寫出來的裸網址、相鄰的強調和反斜線，BlockNote 自己的解析器讀不回來。先試過在它的輸出上修補，每修一種就多一種例外，所以改成自己寫，只有解析還用 BlockNote。它是純函式，伺服器和瀏覽器共用，不需要 `document`。這也讓 `loadDoc` 能在讀取時重新產生 `md`，存著的 `md` 只剩修改紀錄和搜尋在用。
 768. **序列化在主程序裡跑，所以不能用會回溯的正規式。** 一個區塊最多 10 萬字，解析還在子程序裡，序列化不是。用 16 種重複字元、4 種區塊、3 種樣式各 9.5 萬字量過，最慢 10 毫秒。
 769. **`shape.ts` 從 `blocks.ts` 分出來，給瀏覽器用。** 規則的訊息只寫鍵，中文在 `blocks.ts` 查，所以瀏覽器不會帶到 `core/text.ts`。在頁面裡關掉 zod 的 JIT：它建立 schema 時會試 `new Function`，CSP 每次都回報一筆錯誤。
+
+### AI 夥伴自己上線 APP（0.3，決定 54）
+
+770. **`WriteAction` 多一個 `landed`。** 上線會打開新的位址、留住那一版、收掉通知，這些在專案的 `data.db` 以外。放在 `prepare` 時，之後的版本衝突擋得下換版，擋不下它們。`landed` 在交易成功之後同步執行，被退回或試跑的寫入不會走到。
+771. **AI 夥伴的上線不經過 `apps.publish`。** 那個動作只給人用，帶 `basis`。`apps/going-live.ts` 自己重新打開專案、在同一段同步程式裡查完每個條件再 `commit`，因為條件看的不只是那一列有沒有變。
