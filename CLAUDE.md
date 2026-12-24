@@ -23,6 +23,7 @@
 | `bun run --cwd server test:confined` | 在 Docker 裡用 `aina` 和 `single` 兩種映像、最少的權限，跑子程序的隔離測試和在子程序裡做的功能（`single` 每種子程序都跑，但不重跑周邊的測試）。新增一種子程序時，把它的測試加進 `confined-docker.ts` 的兩份名單。要有 Docker，後面可以加 `bun test` 的參數。有測試被跳過就算失敗。改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時要跑 |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
 | `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |
+| `deploy/release-notes.sh v0.2.0 HEAD` | 預覽那一版的 GitHub Release 內容，還沒打標籤也能用 |
 
 交出任何改動前，三個指令（test、typecheck、lint）都要過。改到 `web/` 時也要跑 `bun run --cwd web verify`，改到 `server/src/terminal/` 或 `server/src/programs/` 時也要跑 `bun run --cwd server test:terminal`，改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時也要跑 `bun run --cwd server test:confined`。
 
@@ -111,6 +112,15 @@ AI 夥伴讀的是 `skills/`、`apps/template.ts` 的 `agentsGuide`（repo 的 `
 - 只寫已經能用的，而且讀了會改變做法的事。一般的 React 和 CSS 知識不寫。
 - 程式碼區塊的第一行要寫語言。JSON 後面接工具名稱，`skills.test.ts` 會用那個工具的 schema 檢查，`build-app` 的還會照順序真的執行。
 - 改了 `build-app` 或它的範例，跑 `bun web/scripts/verify-skills.ts`。
+
+## 發佈新版本
+
+推 `v*` 標籤後，CI 建好那一版的映像，再發佈 GitHub Release（決定 39）。更新日誌要先寫好，缺檔案時什麼都不發佈。
+
+1. 讀完上一個正式版之後的每個 commit，包括內文：`git log --format='--- %h %s%n%b' <上一版>..HEAD`。
+2. 寫 `docs/releases/<版本>.md`，檔名不加 `v`，例如 `0.2.0.md`。台灣繁體中文，從 `## 更新重點` 開始，只寫使用者會注意到的：新功能、修正、變快和拿掉的東西。升級後要動手處理的，或會失去資料的，另外放在最前面的 `## 升級前請注意`。CI、文件、測試和重構不寫。怎麼升級和完整改動的連結會自動接在後面，不用寫。
+3. 用 `deploy/release-notes.sh v<版本> HEAD` 預覽，給使用者看過，同意後才 commit，標籤打在那個 commit 上。
+4. 使用者要求時才推，而且一次只推一個標籤：`git push origin v<版本>`。不要用 `git push --tags`：本機有很多不是版本的標籤，而且一次推超過三個標籤，GitHub 不會啟動任何 workflow。
 
 ## 不能做的事
 

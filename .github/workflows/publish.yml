@@ -1,6 +1,7 @@
 # Publishes the images to ghcr.io when main moves and when a version is tagged, and every Monday with that
 # week's Debian and Alpine packages, Chromium among them. The images are built while check.yml runs, and the
-# tags people follow move only once it has passed. docs/decisions/39-images.md.
+# tags people follow move only once it has passed. A tagged version then gets its GitHub release.
+# docs/decisions/39-images.md.
 name: publish
 on:
   push:
@@ -31,6 +32,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Before anything is built: a tag gets its images and its release, or neither.
+      - if: github.ref_type == 'tag'
+        run: deploy/release-notes.sh "$GITHUB_REF_NAME" HEAD > /dev/null
       - id: plan
         env:
           # arm64 is off until someone needs it. Turn it on with a repository variable AINA_ARM64 set to
@@ -161,3 +165,30 @@ jobs:
             ;;
           esac
           AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" AINA_ARCHES="$ARCHES" deploy/publish.sh tag ${name:+"$name"}
+
+  # Last, so that whoever reads of a version can pull it.
+  release:
+    if: github.ref_type == 'tag'
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # All of it: what changed is told against the version before.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # A run started again leaves a release that is there as it is: someone may have edited it.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ contains(github.ref_name, '-') }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "::notice::$GITHUB_REF_NAME has a release already."
+            exit 0
+          fi
+          deploy/release-notes.sh "$GITHUB_REF_NAME" HEAD > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Aina ${GITHUB_REF_NAME#v}" \
+            --notes-file "$RUNNER_TEMP/notes.md" --prerelease="$PRERELEASE"
