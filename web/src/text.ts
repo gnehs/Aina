@@ -82,6 +82,7 @@ export const text = {
   sidebar: {
     label: '側邊欄',
     open: '打開側邊欄',
+    openWithNew: '打開側邊欄，有新草稿',
     close: '關閉側邊欄',
     resize: '調整側邊欄寬度',
     search: '搜尋',
@@ -92,7 +93,8 @@ export const text = {
     newProject: '新增專案',
     emptyMine: '還沒有專案。',
     privateBadge: (name: string) => `${name}，AI 夥伴看不到`,
-    draftBadge: 'AI 夥伴建立',
+    newDraft: (name: string) => `${name}，新草稿`,
+    madeBy: (who: string) => `${who} 建立的`,
     ownedBy: (name: string) => `${name}的`,
     doing: (who: string, what: string) => `${who} ${what}`,
     treeHelp:

@@ -3,6 +3,7 @@ import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resiza
 import { useEffect } from 'react'
 import { landingProject } from '../domain'
 import { watchBrowsers } from '../state/browsers'
+import { noteDrafts } from '../state/drafts'
 import { closeImport, useImportRequest } from '../state/imports'
 import { rememberPage } from '../state/lastView'
 import { closeSettings, navigate, useRoute, useSettingsSection } from '../state/router'
@@ -48,6 +49,11 @@ export default function Shell() {
   const importing = useImportRequest()
   const wide = useIsWide()
   const drawerOpen = usePanel('drawer')
+
+  useEffect(() => {
+    // Signed in, `me` comes with the projects, so an empty list is one that is empty.
+    if (me) noteDrafts(me, projects, route.name === 'home' ? null : route.projectId)
+  }, [me, projects, route])
 
   useEffect(() => {
     if (route.name !== 'home') workspace.expand(`p:${route.projectId}`)

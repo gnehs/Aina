@@ -124,6 +124,18 @@
 
 截圖：`assets/project-menu-before.png`、`assets/project-menu-after.png`、`assets/project-menu-after-page.png`、`assets/project-menu-after-share.png`、`assets/project-menu-after-mobile-dark.png`。
 
+## 草稿看得見（2026-12-24）
+
+草稿原本和「已封存」一起收在側邊欄底部，只看得到標題和數量。
+
+- **位置。** 草稿是一般的區塊，在搜尋下面、「我的專案」上面，直接列出。沒有草稿時整區不出現。「已封存」留在底部。
+- **誰建的。** 列上是那個 AI 夥伴的頭貼，名稱在提示和螢幕閱讀器的說明裡，不再寫「AI 夥伴建立」，寬度留給專案名稱。列上不放「啟用」：打開後頁面最上面就有，右鍵選單也有。
+- **焦點。** 啟用後那一列移到「我的專案」，焦點跟著過去，目前頁面不變。
+- **新草稿的圓點。** 還沒打開過的草稿有一個小圓點，手機的選單按鈕也有。打開專案或它裡面的任何頁面就消失。打開過哪些記在這個瀏覽器，一個帳號一份（`aina-drafts-seen:<使用者>`），不是草稿的會從清單拿掉。不改資料庫，所以換一個瀏覽器會再看到圓點。
+- **即時出現。** 靠原本每兩秒問一次的 `projects.versions`。
+
+截圖：`assets/drafts-before.png`、`assets/drafts-after.png`、`assets/drafts-after-mobile-dark.png`。
+
 ## 大小
 
 `vite build` 的輸出：主程式 590 KB（gzip 196 KB），CSS 28 KB（gzip 6 KB），抽屜的 sheet 另外拆成 35 KB（gzip 13 KB）的動態載入。用 sourcemap 算原始碼的佔比，`@ui-sdk/core` 最大，其次是 `react-dom`，app 自己約 114 KB 原始碼。目前沒有做路由層級的拆分。
