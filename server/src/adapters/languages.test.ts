@@ -183,3 +183,32 @@ test('the history is read in each reader’s language, also what someone wrote i
   expect(await read(ann)).toContain(added('en').replaceAll('"', '\\"'))
   expect(await read(jun)).toContain(added('ja'))
 })
+
+test('rows sort in the order of their reader’s language', async () => {
+  const s = site()
+  const ann = s.w.user('ann')
+  const projectId = await s.w.createProject(ann)
+  const { basis } = await s.w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })
+  const node = await s.w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+    ...{ projectId, basis, parentId: null, kind: 'database', title: 'Trip' },
+  })
+  const query = (input: object = {}) =>
+    s.w.ok<{ basis: number; columns: { name: string }[]; rows: { cells: Record<string, string> }[] }>(
+      ann.session,
+      'database.query',
+      { projectId, nodeId: node.id, ...input },
+    )
+  const made = await query()
+  const name = made.columns[0]?.name ?? ''
+  await s.w.ok(ann.session, 'database.write_rows', {
+    ...{ projectId, nodeId: node.id, basis: made.basis },
+    rows: [{ cells: { [name]: '北' } }, { cells: { [name]: '上' } }],
+  })
+  const sorted = async (l: Language) => {
+    await s.choose(ann, l)
+    return (await query({ sort: [{ column: name }] })).rows.map((r) => r.cells[name])
+  }
+  // 上 has fewer strokes than 北, and comes after it by sound.
+  expect(await sorted('zh-TW')).toEqual(['上', '北'])
+  expect(await sorted('zh-CN')).toEqual(['北', '上'])
+})

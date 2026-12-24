@@ -162,7 +162,18 @@ const bad = (raw: unknown, reason: Unread = 'format'): Read => ({
   got: (Array.isArray(raw) ? raw : [raw]).map(String),
 })
 
-const collator = new Intl.Collator('zh-TW', { numeric: true, sensitivity: 'base' })
+const collators = new Map<string, Intl.Collator>()
+let readerLanguage = () => 'zh-TW'
+/** Text sorts in the order of its reader's language, and only the side that runs this knows whose that is. */
+export function sortFor(language: () => string): void {
+  readerLanguage = language
+}
+function inOrder(a: string, b: string): number {
+  const language = readerLanguage()
+  const collator = collators.get(language) ?? new Intl.Collator(language, { numeric: true, sensitivity: 'base' })
+  collators.set(language, collator)
+  return collator.compare(a, b)
+}
 /** Text as filters and option names compare it: ignoring case and width. */
 export const fold = (s: string) => s.normalize('NFKC').toLowerCase()
 
@@ -283,7 +294,7 @@ function ordered(op: FilterOp, sign: number | null): boolean {
 
 const textual: Pick<TypeSpec, 'text' | 'compare' | 'comparable' | 'test' | 'ops'> = {
   text: (v) => String(v),
-  compare: (a, b) => collator.compare(String(a), String(b)),
+  compare: (a, b) => inOrder(String(a), String(b)),
   ops: [...containOps, ...equalOps, ...emptyOps],
   comparable: (v) => fold(String(v)),
   test(op, value, wanted) {
@@ -373,7 +384,7 @@ const linking = (isId: (s: string) => boolean): TypeSpec => ({
     idsOf(v)
       .flatMap((id) => refOf(c, id)?.name || [])
       .join('、'),
-  compare: (a, b, c) => collator.compare(cellText(a, c), cellText(b, c)),
+  compare: (a, b, c) => inOrder(cellText(a, c), cellText(b, c)),
   ops: [...containOps, ...emptyOps],
   comparable: (v, c) => fold(typeof v === 'string' ? v : cellText(v, c)),
   test: textual.test,

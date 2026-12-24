@@ -4,6 +4,7 @@ import { dirname, join, posix } from 'node:path'
 import * as esbuild from 'esbuild-wasm/esm/browser'
 import { exports as exported } from 'resolve.exports'
 import type { BuildIssue, UsedPackage } from '../core/apps'
+import { currentLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import { readGiven, resolveGiven } from '../isolate/files'
 import { drawings, iconsIn, type WrongIcon } from './icons'
@@ -534,7 +535,7 @@ async function attempt(target: Target, input: BundleInput, icons: ReturnType<typ
           entryPoints: { server: serverFirst.path },
           platform: 'node',
           // Not minified: what the program throws is read by whoever wrote it.
-          define: { 'process.env.NODE_ENV': '"production"' },
+          define: { 'process.env.NODE_ENV': '"production"', AINA_WRITTEN_IN: JSON.stringify(currentLanguage()) },
           inject: [noFetch],
         }
   let built: Built

@@ -16,6 +16,7 @@ import {
   sameValue,
   searchText,
   slots,
+  sortFor,
   sortRows,
   type TableRow,
   typeSpecs,
@@ -25,6 +26,7 @@ import {
 } from '../../../../../server/src/kinds/database/model'
 import type { ApiFailure } from '../../../api/client'
 import type { Input, Output } from '../../../api/contract'
+import { language } from '../../../language'
 import { failureOf, whyOf } from '../../../state/feedback'
 import type { StrandedWork } from '../../../state/stranded'
 import { text } from '../../../text'
@@ -34,6 +36,8 @@ import { type Deed, type Step, Steps } from './steps'
 
 type Loaded = Extract<Output<'database.rows'>, { unchanged: false }>
 type ServerRow = Loaded['rows'][number]
+sortFor(() => language)
+
 export type ColumnOp = Input<'database.change_schema'>['ops'][number]
 export type ViewPatch = Input<'database.set_view'>['config']
 export type ViewChange = Input<'database.change_view'>['change']

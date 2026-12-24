@@ -1,3 +1,5 @@
+import { text } from './text'
+
 /**
  * A page with no origin and no `allow-popups` opens nothing, so a way out to another website is handed to the
  * page around it, which shows the person the address and opens it on their press (docs/decisions/26). Nothing
@@ -15,7 +17,7 @@ function outward(address: string): string | null {
  * an agent tries it out in. Nothing opens there.
  */
 function hand(url: string) {
-  if (window.parent === window) return console.warn('Aina 沒有打開連結：這裡沒有可以向人確認的外層頁面。')
+  if (window.parent === window) return console.warn(text.linkAlone)
   asked = document.activeElement
   window.parent.postMessage({ aina: 'open', url }, location.origin)
 }
@@ -64,9 +66,9 @@ addEventListener('auxclick', followed, true)
 window.open = (address) => {
   const url = address === undefined ? null : outward(String(address))
   if (!navigator.userActivation?.isActive) {
-    console.warn('Aina 沒有打開連結：window.open 只有在人剛按過畫面時才有用。用 <a href> 讓人自己按。')
+    console.warn(text.linkUnasked)
   } else if (url === null) {
-    console.warn('Aina 沒有打開連結：window.open 只能打開外部的 http 和 https 網址。')
+    console.warn(text.linkInside)
   } else hand(url)
   return null
 }

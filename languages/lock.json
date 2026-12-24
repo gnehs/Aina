@@ -59,6 +59,12 @@
   "languages/ja/skills/work-in-aina/SKILL.md": {
     "": "23434fc8.53453486"
   },
+  "sdk/src/languages/en.ts": {
+    "": "5b151d1a.b9fd99ca"
+  },
+  "sdk/src/languages/ja.ts": {
+    "": "5b151d1a.b838918d"
+  },
   "server/src/core/languages/connect.en.ts": {
     "": "837997b6.3b7d88e8"
   },

@@ -7,6 +7,7 @@ import type { Env as Channel, EnvAnswer } from '../../server/src/backend/contrac
 import { ApiError } from './api-error'
 import type { Call } from './basis'
 import { createData } from './data'
+import { text } from './text'
 import type { Backend, Env, Me } from './types'
 
 /** For a call nobody can stop: the run's own end does. */
@@ -56,7 +57,7 @@ const failureOf = (answer: EnvAnswer) =>
   new ApiError(
     answer.kind === 'failed'
       ? { code: answer.code, message: answer.message }
-      : { code: 'internal', message: 'Aina 回了看不懂的東西' },
+      : { code: 'internal', message: text.unreadable },
   )
 
 /** `app`: what `server/index.ts` exports by default. */
@@ -64,7 +65,7 @@ export function serveBackend(app: unknown) {
   const handlers = (typeof app === 'object' && app !== null ? app : {}) as Partial<Backend>
   const { fetch, scheduled } = handlers
   if (typeof fetch !== 'function' && typeof scheduled !== 'function') {
-    throw new Error('server/index.ts 要 export default { async fetch(request, env, ctx) { … } }')
+    throw new Error(text.serverExport)
   }
   type Ctx = Parameters<NonNullable<Backend['fetch']>>[2]
   type Controller = Parameters<NonNullable<Backend['scheduled']>>[0]

@@ -32,7 +32,7 @@ import type { Invoke } from './invoke'
 
 const t = text.apps.backend
 /** Why something was changed, in the history, when no person was there to change it. */
-const reasons = { agent: text.apps.trying, automation: text.apps.byItself }
+const reasonOf = (by: 'agent' | 'automation') => (by === 'agent' ? text.apps.trying : text.apps.byItself)
 
 /** For adapters/, which reach the runner only through here. */
 export type { BackendAnswer, HeaderList }
@@ -214,7 +214,7 @@ export function createBackends(deps: {
     const input = fields && {
       ...fields,
       projectId: app.projectId,
-      ...(writes && session.actor.kind !== 'human' && { reason: reasons[session.actor.kind] }),
+      ...(writes && session.actor.kind !== 'human' && { reason: reasonOf(session.actor.kind) }),
     }
     const outcome = await deps.invoke()(def, session, input)
     if (!outcome.ok) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ChangeReceipt } from '../../server/src/registry'
 import { ApiError, call, sendPiece, toAinaError } from './client'
 import { page } from './page-data'
+import { text } from './text'
 import type { AinaError, AppFiles, FileInfo, FilesState, ListOptions, UploadOptions } from './types'
 
 /** How many files are on their way at once. The rest of a large selection waits its turn here. */
@@ -70,7 +71,7 @@ async function bytesOf(piece: Blob): Promise<ArrayBuffer> {
   try {
     return await piece.arrayBuffer()
   } catch {
-    throw new ApiError({ code: 'invalid', message: '讀不到這個檔案，它可能被改過或移走了。請重新選一次' })
+    throw new ApiError({ code: 'invalid', message: text.fileGone })
   }
 }
 
@@ -95,7 +96,7 @@ async function sendAll(uploadId: string, chunkBytes: number, file: Blob, { onPro
       sent = arrived.received
       if (sent !== from) tries = 0
       else if (!ask || sent >= file.size) {
-        await again(new ApiError({ code: 'offline', message: '檔案傳不上去，請稍後再試' }))
+        await again(new ApiError({ code: 'offline', message: text.uploadFailed }))
       }
       ask = sent >= file.size
     } catch (e) {

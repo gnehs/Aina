@@ -3,9 +3,10 @@ import type { ReadView, WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import { type NodeId, newId, type TableId } from '../../core/ids'
 import type { NodeRow } from '../../core/nodes'
+import { currentLanguage } from '../../core/speaking'
 import { text } from '../../core/text'
 import { firstTableId, newRowId, newViewId } from './ids'
-import { type Cells, type Column, emptyConfig, limits, type TableRow } from './model'
+import { type Cells, type Column, emptyConfig, limits, sortFor, type TableRow } from './model'
 import { byPos, keysAt, keysBetween } from './positions'
 import {
   cellsOf,
@@ -21,6 +22,8 @@ import {
   toColumn,
   type ViewRow,
 } from './tables'
+
+sortFor(currentLanguage)
 
 export function databaseNode(view: ReadView, nodeId: NodeId): NodeRow {
   const node = view.node(nodeId)

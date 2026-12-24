@@ -4,6 +4,7 @@
  */
 import { ApiError, toAinaError } from './api-error'
 import { type Call, createBasis } from './basis'
+import { text } from './text'
 import type {
   BackendData,
   BackendDatabase,
@@ -76,7 +77,7 @@ export function createData(call: Call) {
           // Another read of the page can have come back before this one and be newer than the row it is about.
           const { rows, basis } = await read({ rowIds: [rowId] })
           const row = rows[0]
-          if (!row) throw new ApiError({ code: 'not_found', message: '這一列已經被刪除了' })
+          if (!row) throw new ApiError({ code: 'not_found', message: text.rowDeleted })
           const now = JSON.stringify(row.cells)
           if (now === unchanged) return
           const cells = edit(row.cells)
@@ -89,7 +90,7 @@ export function createData(call: Call) {
             if (toAinaError(e).code !== 'conflict') throw e
           }
         }
-        throw new ApiError({ code: 'conflict', message: '這一列一直有人在改，請再試一次' })
+        throw new ApiError({ code: 'conflict', message: text.rowBusy })
       },
     }
   }

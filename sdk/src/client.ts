@@ -1,6 +1,7 @@
 import type { ActionContract, ChangeReceipt } from '../../server/src/registry'
 import { ApiError, type Failure } from './api-error'
 import { request } from './host'
+import { text } from './text'
 
 export { ApiError, toAinaError } from './api-error'
 
@@ -10,8 +11,6 @@ type InputOf<A extends Name> = Omit<ActionContract[A]['input'], 'projectId'>
 type Done<T> = { ok: true; value: T; change?: ChangeReceipt }
 type Wire<T> = Done<T> | { ok: false; error: Failure }
 
-const offline = { code: 'offline', message: '連不上 Aina，請檢查網路後再試' }
-
 /** `onSent`: how much of the body has left. */
 async function send(path: string, init: RequestInit = {}, onSent?: (bytes: number) => void): Promise<unknown> {
   try {
@@ -19,7 +18,7 @@ async function send(path: string, init: RequestInit = {}, onSent?: (bytes: numbe
   } catch {
     init.signal?.throwIfAborted()
     // No answer, or one from something in front of a server that is restarting.
-    throw new ApiError(offline)
+    throw new ApiError({ code: 'offline', message: text.offline })
   }
 }
 

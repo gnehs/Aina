@@ -122,6 +122,17 @@ export const modules = {
     ],
     words: { original: 'text', translation: () => 'text' },
   },
+  sdk: {
+    original: 'sdk/src/text.ts',
+    to: (l) => `sdk/src/languages/${l}.ts`,
+    swap: () => [
+      [/^import [\s\S]*?\n\n/, "import type { SdkWords } from '../text'\n\n"],
+      [/\/\*\* What the SDK says[^\n]*\n/, ''],
+      ['export const zhTW = {', 'export const text: SdkWords = {'],
+      [/\} as const\n[\s\S]*$/, '}\n'],
+    ],
+    words: { original: 'zhTW', translation: () => 'text' },
+  },
   ui: {
     original: 'ui/src/text.ts',
     to: (l) => `ui/src/languages/${l}.ts`,
