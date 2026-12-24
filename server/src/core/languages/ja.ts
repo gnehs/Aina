@@ -1699,10 +1699,10 @@ const words = {
     },
     /** The file `components.md` of the skill app-ui: what an app's screen is made of. */
     uiCatalog: (lines: string) =>
-      `import { … } from '@aina/ui'。スタイルは自動で読み込まれます。ダークモード、スマートフォン、キーボード操作には対応済みで、CSSを別に書く必要はありません。
-アイコンはlucide-reactからimportし、コンポーネントにそのまま入れます。大きさの指定は不要です：import { Plus } from 'lucide-react'。名前がコンポーネントと同じとき（List、Table、Menu）は、ListIconのように書きます。
-メインカラーを変えるには、自分のCSSに:root { --aina-accent: light-dark(#0f766e, #5eead4); --aina-accent-ink: light-dark(#ffffff, #042f2e) }と書きます。自分のスタイルは、常にコンポーネントのスタイルより優先されます。
-各propsの説明はtypes/aina-ui.d.tsにあります。
+      `import { … } from '@aina/ui'。スタイルは自動で読み込まれ、ダークモード、スマホ、キーボードに対応済みで、CSSは不要です。
+アイコンはlucide-reactからimportし、大きさを指定せずに入れます：import { Plus } from 'lucide-react'。コンポーネントと同じ名前（List、Table、Menu）はListIconのように書きます。
+メインカラーはCSSの:root { --aina-accent: light-dark(#0f766e, #5eead4); --aina-accent-ink: light-dark(#ffffff, #042f2e) }で変えます。自分のスタイルが常に優先されます。
+propsの説明はtypes/aina-ui.d.tsにあります。
 
 ${lines}`,
     /**

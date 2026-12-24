@@ -37,7 +37,12 @@ export const guideIn = (l: Language, name: string): string =>
 const readmeIn = (l: Language): string => (l === 'en' ? 'README.md' : `README.${l}.md`)
 
 const translated = (path: string) => inEach((l) => (l === 'zh-TW' ? path : `languages/${l}/${path}`))
-const withoutComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '').replace(/\s+/g, ' ')
+/** The code of a file: no comments, and no sentences, such as the one a type answers a mistake with. */
+const codeOf = (file: string) =>
+  file
+    .replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '')
+    .replace(/'([^'\n]*)'/g, (string, inside: string) => (/[^\x21-\x7e]/.test(inside) ? "'…'" : string))
+    .replace(/\s+/g, ' ')
 
 export const families: readonly Family[] = [
   {
@@ -52,7 +57,7 @@ export const families: readonly Family[] = [
     original: 'zh-TW',
     pending: true,
     documents: () => ['sdk/src/types.ts', 'ui/src/types.ts', 'ui/examples/budget.tsx'].map(translated),
-    same: (path, content) => (path.endsWith('types.ts') ? withoutComments(content) : null),
+    same: (path, content) => (path.endsWith('types.ts') ? codeOf(content) : null),
   },
   {
     name: 'guide',

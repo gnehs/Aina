@@ -74,6 +74,12 @@
   "languages/en/skills/work-in-aina/SKILL.md": {
     "": "23434fc8.60883e79"
   },
+  "languages/en/ui/examples/budget.tsx": {
+    "": "670d8fb8.bfacf351"
+  },
+  "languages/en/ui/src/types.ts": {
+    "": "b34f3b18.3beb9faa"
+  },
   "languages/ja/sdk/src/types.ts": {
     "": "b29b248a.60eee0cc"
   },
@@ -100,6 +106,12 @@
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
     "": "23434fc8.53453486"
+  },
+  "languages/ja/ui/examples/budget.tsx": {
+    "": "670d8fb8.b18d26ba"
+  },
+  "languages/ja/ui/src/types.ts": {
+    "": "b34f3b18.a3186860"
   },
   "sdk/src/languages/en.ts": {
     "": "5b151d1a.b9fd99ca"
@@ -323,7 +335,7 @@
     "text.appConnections": "3a3d84bd.6f8c616c",
     "text.appConnections.actions": "c9779e2c.413c95b4",
     "text.appConnections.failed": "af997fdc.6a230fd7",
-    "text.apps": "b6f792e7.35c1e245",
+    "text.apps": "b6f792e7.e6a7cb92",
     "text.apps.access": "51beaf15.f5af0eda",
     "text.apps.actions": "a00df0fd.a05da5dd",
     "text.apps.backend": "b55e6b7a.6d227991",

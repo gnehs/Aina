@@ -3,7 +3,8 @@
  * each repo gets, and its comments are the catalog agents read (read_skill's app-ui, server/src/apps/ui-guide.ts). index.ts
  * implements `Ui`, and compiles only while the components take what is written here.
  *
- * In `Ui`, the first sentence says what a component is for and `@example` is one line that works.
+ * In `Ui`, the first sentence says what a component is for and `@example` is one line that works. The one line
+ * above `Ui` is about all of them, and heads the catalog.
  */
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 
@@ -273,7 +274,7 @@ export type LoadingProps = {
   children?: ReactNode
 }
 
-/** number 是 12,345，money 是 $12,345，percent 是 45%（值就是 45）。其他單位給函式：(n) => `${n} 公里`。 */
+/** number 是 12,345，money 是 $12,345（一律是台幣），percent 是 45%（值就是 45）。其他單位給函式：(n) => `${n} 公里`。 */
 export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => string)
 export type GridProps = {
   /** small（預設）放 Stat 和小卡片，large 放圖表。寬度不夠會自己換行，手機上是一欄。 */
@@ -379,6 +380,7 @@ export type AinaIconProps = Omit<ComponentProps<'svg'>, 'name' | 'children'> & {
   label?: string
 }
 
+/** 元件自己的字、日期和數字是台灣繁體中文。APP 是別的語言時，程式第一行寫 document.documentElement.lang = 'en'（或 'ja'、'zh-CN'）。 */
 export interface Ui {
   /** 頁面的外框：標題、右邊的按鈕、側欄和內容。每個 APP 的最外層都用它。
    * @example <Page title="花費" actions={<Button variant="primary">新增</Button>}>…</Page> */
@@ -396,7 +398,7 @@ export interface Ui {
   /** 直排，每項之間留空。
    * @example <Stack><Notice>…</Notice><Card title="總計">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
-  /** 排成格子，手機上變一欄。Stat、Card 和圖表都放得進去。短的數字卡給 phoneColumns，手機上才會並排。
+  /** 排成格子，手機上變一欄。放 Stat、Card 和圖表。短的數字卡給 phoneColumns，手機上才會並排。
    * @example <Grid phoneColumns={2}><Stat label="總花費" value={12800} format="money" /><Stat label="天數" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
@@ -406,7 +408,7 @@ export interface Ui {
   /** 按鈕。圖示直接放在字前面。
    * @example <Button variant="primary" onClick={() => {}}><Plus />新增</Button> */
   Button<V extends ButtonVariant = 'default'>(props: Fixed<ButtonProps, V>): ReactElement
-  /** 長得像按鈕的連結，下載檔案或打開另一頁用。
+  /** 像按鈕的連結，下載檔案或打開另一頁用。
    * @example <ButtonLink href={fileUrl(file, { download: true })}><Download />下載</ButtonLink> */
   ButtonLink<V extends ButtonVariant = 'default'>(props: Fixed<ButtonLinkProps, V>): ReactElement
   /** 只有圖示的按鈕，label 給讀屏念。
@@ -434,17 +436,17 @@ export interface Ui {
   /** 核取，旁邊有字。
    * @example <Checkbox name="paid">已付款</Checkbox> */
   Checkbox(props: CheckboxProps): ReactElement
-  /** 開關，「開啟」「允許」這類按了馬上生效的設定用，字在右邊。要和表單一起送出的用 Checkbox。
+  /** 開關，「開啟」「允許」這類按了馬上生效的設定用，字在右邊。和表單一起送出的用 Checkbox。
    * @example <Switch defaultChecked onChange={(e) => console.log(e.currentTarget.checked)}>每天提醒</Switch> */
   Switch(props: CheckboxProps): ReactElement
-  /** 二到五個選一個，全部看得到。更多就用 Select。
+  /** 二到五個選一個，全部看得到。更多用 Select。
    * @example <RadioGroup label="分法" name="split" defaultValue="even" options={[{ value: 'even', label: '平分' }, { value: 'one', label: '一個人付' }]} /> */
   RadioGroup<Value extends string>(props: RadioGroupProps<Value>): ReactElement
   /** 選檔案，也可以拖進來或貼上。
    * @example <FileDrop accept=".csv" onFiles={([file]) => console.log(file?.name)} /> */
   FileDrop(props: FileDropProps): ReactElement
 
-  /** 對話框：新增、編輯這類要專心做的事。右上角已經有關閉，最後那排按鈕捲動時會留在下面。
+  /** 對話框：新增、編輯這類要專心做的事。右上角已有關閉，最後一排按鈕捲動時留在下面。
    * @example <Dialog trigger={<Button>新增</Button>} title="新增花費">…<Inline end><DialogClose>取消</DialogClose></Inline></Dialog> */
   Dialog(props: DialogProps): ReactElement
   DialogClose(props: ButtonProps): ReactElement
@@ -497,10 +499,10 @@ export interface Ui {
    * @example <Badge tone="warning">待確認</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 數字卡：一個重要的數字，可以附上和之前比的變化。好幾張放進 Grid。
+  /** 數字卡：一個重要的數字，可以附上變化。好幾張放進 Grid。
    * @example <Stat label="總花費" value={48200} format="money" change={-3200} changeLabel="比預算" better="down" /> */
   Stat(props: StatProps): ReactElement
-  /** 進度條，也用來看預算用了多少。
+  /** 進度條，也能看預算用了多少。
    * @example <Progress label="住宿" value={82} detail="$8,200 / $10,000" /> */
   Progress(props: ProgressProps): ReactElement
   /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。
@@ -509,7 +511,7 @@ export interface Ui {
   /** 折線圖，看變化。資料的用法和 BarChart 相同。
    * @example <LineChart title="每天花費" data={data} x="日期" y="金額" format="money" /> */
   LineChart(props: ChartProps): ReactElement
-  /** 台灣寫法的數字，和 Stat、圖表用的一樣，放在表格裡用。
+  /** 和 Stat、圖表同樣寫法的數字，放在表格裡用。
    * @example <Badge>{formatNumber(12800, 'money')}</Badge> */
   formatNumber(value: number, format?: NumberFormat): string
 
@@ -519,7 +521,7 @@ export interface Ui {
   /** 讀取中，照內容的形狀畫出灰塊。只用在第一次載入（data 還是 null 時），重新讀取時留著原本的內容。
    * @example <Loading of="cards" /> */
   Loading(props: LoadingProps): ReactElement
-  /** 還沒有內容時，放在內容會出現的地方：一句話，加上第一步的按鈕。
+  /** 還沒有內容時，放在內容的位置：一句話，加上第一步的按鈕。
    * @example <EmptyState title="還沒有花費" action={<Button><Plus />記一筆</Button>} /> */
   EmptyState(props: EmptyStateProps): ReactElement
 

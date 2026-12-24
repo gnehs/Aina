@@ -38,12 +38,16 @@ export function uiDeclaration(): string {
 /** A whole page that works once its node ids are real. */
 export const dashboardExample = () => document(currentLanguage(), 'ui/examples/budget.tsx')
 
+/** What the comment above `Ui` says of all of them: the language they speak. */
+const aboutAll = () => typesNow().match(/\/\*\* ([^\n]*) \*\/\nexport interface Ui \{/)?.[1] ?? ''
+
 /** One line for each component. Those without a comment are parts, and shown in the example of the whole. */
 export const uiCatalog = () =>
   text.apps.uiCatalog(
-    uiEntries()
-      .flatMap(({ name, use, example }) =>
+    [
+      `${aboutAll()}\n`,
+      ...uiEntries().flatMap(({ name, use, example }) =>
         use && example ? [`- ${text.joins.labelled(name, `${use} ${example}`)}`] : [],
-      )
-      .join('\n'),
+      ),
+    ].join('\n'),
   )
