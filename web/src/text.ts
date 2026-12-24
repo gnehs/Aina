@@ -1798,7 +1798,7 @@ export const text = {
           `這個 APP 會${write ? '讀取和修改' : '讀取'} ${host}，不用金鑰。能改這個 APP 的人，可以讓它把專案裡它讀得到的資料送到那裡。`,
       },
       narrow: (host: string, write: boolean) =>
-        write ? `請到 ${host} 建一把只給這個 APP 需要權限的金鑰。` : `請到 ${host} 建一把只能讀取的金鑰。`,
+        `請到 ${host} 替這個 APP 另外建一把${write ? '只有它需要的權限' : '只能讀取'}的金鑰，有問題就到那裡撤銷。`,
       onlyHere: '只貼在這一欄，不要貼進 APP 的畫面裡。',
       agree: '同意',
       agreed: '擁有者已同意',
@@ -2070,6 +2070,14 @@ export const text = {
     storageTitle: '檔案大小',
     browserLimits: '開關和上限',
     terminalLimits: '開關和上限',
+    backend: {
+      title: 'APP 的後端',
+      lead: 'AI 夥伴寫的 APP 可以有在伺服器上執行的程式。它在終端機的服務裡跑，和指令分開，各有自己的開關。',
+      ready: '可以執行。',
+      off: '已經關掉。APP 的畫面照常打開，後端不執行。',
+      guide: '看使用說明',
+      limits: 'APP 後端的開關和上限',
+    },
     networkTitle: 'DNS 和時區',
     ssoTest: '測試連線',
     ssoTesting: '測試中…',

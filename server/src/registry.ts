@@ -190,6 +190,7 @@ import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, shee
 import { carryIds, initSheet } from './kinds/sheet/snapshot'
 import { derivedSheetTables, sheetNodeTables, sheetTables } from './kinds/sheet/tables'
 import {
+  backendStatus,
   terminalCheck,
   terminalCopyFile,
   terminalEditFile,
@@ -453,6 +454,7 @@ export const actions: readonly ActionDef[] = [
   terminalSetAddress,
   terminalOverview,
   terminalStatus,
+  backendStatus,
   listTriggers,
   saveTrigger,
   deleteTrigger,
@@ -765,6 +767,7 @@ export const contracted = {
   'terminal.set_address': terminalSetAddress,
   'terminal.overview': terminalOverview,
   'admin.terminal': terminalStatus,
+  'admin.backend': backendStatus,
   'automation.list': listTriggers,
   'automation.save': saveTrigger,
   'automation.delete': deleteTrigger,

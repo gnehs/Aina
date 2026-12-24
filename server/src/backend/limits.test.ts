@@ -179,9 +179,10 @@ describe.skipIf(!able)('what everyone shares', () => {
   }, 40_000)
 
   test('what is kept for one person has an end, and others are served', async () => {
-    const b = await start({ perProcess: 40 })
+    // Little, since it has to arrive before anything gives up waiting: a socket of a busy Mac takes 8 MB in a second.
+    const b = await start({ perProcess: 40, keptEach: 4 << 20 })
     const upload = (u: Unit) =>
-      why(b.runner.fetch(u, asked('/', { method: 'POST', body: new Uint8Array(4 << 20) }), noEnv))
+      why(b.runner.fetch(u, asked('/', { method: 'POST', body: new Uint8Array(256 << 10) }), noEnv))
     const never = unit('await new Promise(() => {})\nexport default { fetch() {} }', 'usr_greedy')
     const theirs = Array.from({ length: 20 }, () => upload(never))
     await eventually(() => b.records.length === 4)

@@ -11,7 +11,16 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium, type Frame, type Page } from 'playwright'
-import { assert, call, createScript, removeSamples, setupLink, startServer, stopServer } from './harness'
+import {
+  assert,
+  call,
+  checkNoOverflow,
+  createScript,
+  removeSamples,
+  setupLink,
+  startServer,
+  stopServer,
+} from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 9800)
 const BASE = `http://localhost:${PORT}`
@@ -250,7 +259,27 @@ try {
     assert((await count()) === had + 1, 'the old program wrote the old words')
   })
 
-  await script.step(page, '沒有執行程式的伺服器：節點寫原因，api() 回沒有開', async () => {
+  await script.step(page, '設定 → 終端機：看得到後端能不能執行，開關就在下面，關掉馬上寫明', async () => {
+    await page.goto(`${BASE}/admin/terminal`)
+    const status = page.getByRole('region', { name: 'APP 的後端', exact: true })
+    await status.getByText('可以執行。').waitFor()
+    const own = page.getByRole('form', { name: 'APP 後端的開關和上限' })
+    const terminals = page.getByRole('form', { name: '開關和上限', exact: true })
+    const on = own.getByRole('switch', { name: '執行 APP 的後端' })
+    assert(
+      (await on.count()) === 1 && !(await terminals.getByRole('switch', { name: '執行 APP 的後端' }).count()),
+      'its own form',
+    )
+    await on.click()
+    await status.getByText('已經關掉。APP 的畫面照常打開，後端不執行。').waitFor()
+    assert(!(await status.getByRole('link').count()), 'nothing to repair when it was turned off')
+    await on.click()
+    await status.getByText('可以執行。').waitFor()
+    await status.scrollIntoViewIfNeeded()
+    await script.shot(page, 'admin-ready')
+  })
+
+  await script.step(page, '沒有執行程式的伺服器：節點寫原因，api() 回沒有開，設定寫同一句並附說明', async () => {
     // The real server on the same data: nothing here runs programs.
     // Pages left open ask again while there is no server, which the console reports.
     await bob.context.close()
@@ -266,6 +295,19 @@ try {
     await add(page)
     await shows(page, 'unavailable')
     await script.shot(page, 'no-runner')
+    const said = await call<{ problem: string }>(page, 'admin.backend', {})
+    for (const opts of [{}, { mobile: true, dark: true }]) {
+      const admin = await script.open(browser, { ...opts, state: await ann.context.storageState() })
+      await admin.page.goto(`${BASE}/admin/terminal`)
+      const status = admin.page.getByRole('region', { name: 'APP 的後端', exact: true })
+      await status.getByText(said.problem).waitFor()
+      const guide = await status.getByRole('link', { name: '看使用說明（在新分頁開啟）' }).getAttribute('href')
+      assert(guide?.endsWith('/docs/guide/terminal.md#app-的後端'), String(guide))
+      await status.scrollIntoViewIfNeeded()
+      await checkNoOverflow(admin.page, 'body')
+      await script.shot(admin.page, opts.mobile ? 'admin-problem-mobile-dark' : 'admin-problem')
+      await admin.context.close()
+    }
   })
 
   if (refused.length) console.log(refused.join('\n'))

@@ -114,7 +114,7 @@ export type ServiceDeps = {
   readonly files: Files['project']
   readonly exports: Exports['project']
   readonly apps: Apps['project']
-  readonly backends: Pick<Backends, 'whileStopped'>
+  readonly backends: Pick<Backends, 'whileStopped' | 'problem'>
   readonly appConnections: AppConnectionsService
   readonly browser: Browser
   readonly terminal: Terminal
@@ -933,6 +933,7 @@ export function createServices(deps: ServiceDeps) {
       },
       browser: deps.browser.account,
       terminal: deps.terminal.account,
+      backends: deps.backends,
       addresses: deps.addresses,
       secrets: deps.secrets.account,
       settings: deps.settings,

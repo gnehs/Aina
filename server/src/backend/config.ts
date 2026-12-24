@@ -22,6 +22,7 @@ export function reader(env: Env) {
       afterMs: value('backend.after_seconds') * 1000,
       scheduledMs: value('backend.scheduled_minutes') * 60_000,
       timeZone: value('network.timezone'),
+      keptEach: 64 * 1024 * 1024,
     }
   }
 }

@@ -277,3 +277,17 @@ export const terminalStatus = defineAction({
   example: {},
   run: (ctx) => ctx.services.terminal.status(),
 })
+
+/** Beside the terminal's, whose service runs it. null: it runs. */
+export const backendStatus = defineAction({
+  scope: 'account',
+  name: 'admin.backend',
+  summary: said.adminBackend,
+  mcp: null,
+  humanOnly: true,
+  adminOnly: true,
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: async (ctx) => ({ problem: await ctx.services.backends.problem() }),
+})

@@ -1,4 +1,4 @@
-import { List, ListItem, Notice } from '@aina/ui'
+import { ButtonLink, List, ListItem, Notice } from '@aina/ui'
 import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -9,6 +9,7 @@ import { Reading, Section, useReading } from './parts'
 import { type Listing, Problems, type Setting, SettingsForm, useServerSettings } from './server-form'
 
 const t = text.server
+const backendGuide = 'https://github.com/gnehs/Aina/blob/main/docs/guide/terminal.md#app-的後端'
 
 /** Loads the settings for a page. Which page a setting is on, the server says. */
 function usePage(page: Setting['page']) {
@@ -93,13 +94,24 @@ export function BrowserSettings() {
   )
 }
 
+const ofBackend = (i: Setting) => i.id.startsWith('backend.')
+
 export function TerminalSettings() {
   const { listing, setListing, items, reading } = usePage('terminal')
   return (
     <>
       <TerminalStatus listing={listing} />
       {items ? (
-        <SettingsForm title={t.terminalLimits} alone items={items} onSaved={setListing} />
+        <>
+          <SettingsForm
+            title={t.terminalLimits}
+            alone
+            items={items.filter((i) => !ofBackend(i))}
+            onSaved={setListing}
+          />
+          <BackendStatus listing={listing} />
+          <SettingsForm title={t.backend.limits} alone items={items.filter(ofBackend)} onSaved={setListing} />
+        </>
       ) : (
         <Reading of={reading} />
       )}
@@ -190,6 +202,45 @@ function TerminalStatus({ listing }: { listing: Listing | null }) {
         <Status words={`${words.ready}，${words.running(status.running)}。`}>
           {status.kind === 'macos' ? <p>{text.terminal.macNote}</p> : null}
         </Status>
+      )}
+    </Section>
+  )
+}
+
+/** Whether the server side of apps runs here, and why not. Asked again after a change. */
+function BackendStatus({ listing }: { listing: Listing | null }) {
+  const [status, setStatus] = useState<Output<'admin.backend'> | null>(null)
+  const reading = useReading(
+    // biome-ignore lint/correctness/useExhaustiveDependencies: a saved setting may have changed it
+    useCallback(async () => setStatus(await api.call('admin.backend', {})), [listing]),
+  )
+  const words = t.backend
+  const off = listing?.settings.find((i) => i.id === 'backend.on')?.value === 'off'
+  return (
+    <Section title={words.title} lead={words.lead}>
+      {status === null ? (
+        <Reading of={reading} />
+      ) : off ? (
+        <Notice>{words.off}</Notice>
+      ) : status.problem ? (
+        <Notice
+          tone="warning"
+          action={
+            <ButtonLink
+              small
+              href={backendGuide}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${words.guide}${text.app.newTab}`}
+            >
+              {words.guide}
+            </ButtonLink>
+          }
+        >
+          {status.problem}
+        </Notice>
+      ) : (
+        <Status words={words.ready} />
       )}
     </Section>
   )
