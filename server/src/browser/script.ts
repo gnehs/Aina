@@ -8,21 +8,62 @@ import { type GuardKind, longestSelection } from './protocol'
  * Buttons that send something out, by what they say. Pictures without a name and odd wording get past
  * this, and every place that mentions it says so. Order matters: the first kind that matches names it.
  */
-const guardWords: readonly (readonly [Exclude<GuardKind, 'submit'>, string])[] = [
+const guardWords: readonly (readonly [Exclude<GuardKind, 'submit'>, readonly string[]])[] = [
   [
     'pay',
-    '付款|付費|支付|結帳|結賬|買單|下單|下訂|訂購|購買|立即買|確認訂|完成訂|預訂|預定|訂房|訂位|轉帳|轉賬|匯款|儲值|捐款|刷卡|扣款|訂閱|\\b(pay|payment|purchase|buy|checkout|check out|place (your )?order|order now|complete order|book now|reserve|donate|transfer|subscribe)\\b',
+    [
+      '付款|付費|支付|結帳|結賬|結算|買單|下單|下訂|訂購|購買|搶購|立即買|確認訂|完成訂|預訂|預定|預約|訂房|訂位|訂票|購票|搶票|報名',
+      '轉帳|轉賬|匯款|提款|提領|儲值|加值|繳費|繳款|捐款|捐贈|贊助|刷卡|扣款|訂閱|續訂|續費|出價|下注|立即下標',
+      '付费|结账|结算|买单|下单|下订|订购|购买|抢购|秒杀|立即买|确认订|完成订|提交订|预订|预定|预约|订房|订座|订票|购票|抢票|报名',
+      '转账|汇款|提现|充值|缴费|捐赠|赞助|打赏|订阅|续订|续费|出价',
+      '支払|決済|購入|注文|レジに進|レジへ進|今すぐ買|買う|予約|申し?込|入札|送金|振込|振り込|入金|出金|チャージ|寄付|課金|購読',
+      '\\b(pay|payment|purchase|buy|checkout|check out|order now|bid now|reserve|donate|transfer|withdraw|top up|add funds|renew|subscribe)\\b',
+      '\\b(place (an? |your )?(order|bid|bet)|(confirm|complete) (your )?(order|booking|reservation)|book (now|it|this|your|an? )|start ([\\w-]+ ){0,3}trial)',
+    ],
   ],
-  ['delete', '刪除|删除|移除|註銷|清空|取消訂|\\b(delete|remove|destroy|deactivate|unsubscribe|erase)\\b'],
-  ['publish', '發布|發佈|发布|張貼|刊登|公開|貼文|發文|\\b(publish|post|tweet)\\b'],
-  ['send', '送出|傳送|寄出|寄送|發送|发送|提交|回覆|留言|\\b(send|submit|reply|comment)\\b'],
+  [
+    'delete',
+    [
+      '刪除|移除|註銷|清空|取消訂|退訂|删除|注销|取消订|退订|削除|消去|退会|解約|空にする',
+      '\\b(delete|remove|destroy|deactivate|unsubscribe|erase|empty (the )?(trash|bin)|(cancel|close) (my |your )?(order|subscription|booking|reservation|membership|plan|account))\\b',
+    ],
+  ],
+  [
+    'publish',
+    [
+      '發布|發佈|發表|張貼|刊登|公開|貼文|發文|发布|发表|张贴|公开|发帖|发文|投稿(?!者)|出品する|(ツイート|ポスト)する',
+      '\\b(publish|post|tweet)\\b',
+    ],
+  ],
+  [
+    'send',
+    [
+      '送出|傳送|寄出|寄送|發送|提交|回覆|留言|发送|回复|送信|送る|返信|提出|応募|コメント',
+      '\\b(send|submit|reply|comment)\\b',
+    ],
+  ],
   [
     'agree',
-    '同意|接受|我已閱讀|授權(?!條款|碼|資訊|合約)|(?<!不)允許|\\b(agree|accept|consent|authori[sz]e|(?<!don.t )allow)\\b',
+    [
+      '(?<!不)同意(?!し(ない|ません)|書|书)|(?<!不)接受|我已閱讀|我已阅读|授權(?!條款|碼|資訊|合約)|授权(?!条款|码|信息|合同)|(?<!不)允許|(?<!不)允许|承諾する|承認|許可(?!し(ない|ません)|證|証)',
+      '\\b(agree|accept|consent|authori[sz]e|(?<!don.t )allow)\\b',
+    ],
   ],
 ]
+/**
+ * What only shows what was done before, though it names it. Left out before the words are looked for, and no
+ * more than this: the rest of the button still counts. In Chinese only what is no verb with its object, as
+ * 刪除紀錄 can be.
+ */
+const looksBack = [
+  '(付款|付費|支付|結帳|結算|購買|訂購|預訂|預約|訂房|訂票|購票|報名|轉帳|匯款|提款|儲值|加值|繳費|捐款|扣款|刷卡|訂閱)(紀錄|記錄|歷史|明細|說明|須知|狀態|進度|查詢)',
+  '(付款|付费|支付|结账|结算|购买|订购|预订|预约|订房|订票|购票|报名|转账|汇款|提现|充值|缴费|扣款|刷卡|订阅)(记录|历史|明细|说明|须知|状态|进度|查询)',
+  '(支払い?|決済|購入|注文|予約|申し?込み?|入札|送金|振込|入金|出金|チャージ|寄付|課金|購読|削除|退会|解約|投稿|送信|返信|応募|コメント|公開)の?(履歴|一覧|状況|明細|について|とは|を見る|を表示)',
+  '\\b(payment|purchase|checkout|transfer|subscribe|post|comment)s? (history|records?|status|policy)\\b',
+]
 /** A form's button that only looks things up or turns the page. */
-const harmless = '搜尋|搜索|查詢|篩選|下一步|上一步|下一頁|\\b(search|find|filter|look up|next|previous)\\b'
+const harmless =
+  '搜尋|搜索|查詢|篩選|下一步|上一步|下一頁|查找|查询|筛选|下一页|検索|絞り込|次へ|前へ|戻る|\\b(search|find|filter|look up|next|previous)\\b'
 
 /** A field only the person fills in: passwords, one-time codes, card numbers. */
 const secretAutofill = '(^|\\s)(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp)'
@@ -62,9 +103,10 @@ const helpers = `
     return String(getSelection() ?? '').slice(0, ${longestSelection})
   }
   const isSubmit = (el) => (el.localName === 'button' && el.type === 'submit') || (el.localName === 'input' && /^(submit|image)$/.test(el.type))
-  const words = ${JSON.stringify(guardWords)}.map(([kind, re]) => [kind, new RegExp(re, 'i')])
+  const words = ${JSON.stringify(guardWords)}.map(([kind, any]) => [kind, new RegExp(any.join('|'), 'i')])
+  const looksBack = new RegExp(${JSON.stringify(looksBack.join('|'))}, 'gi')
   /** Agreeing to cookies is part of reading most sites, and commits the person to nothing. */
-  const aboutCookies = (el) => { for (let e = el, i = 0; e && i < 6; e = up(e), i++) { const t = e.textContent ?? ''; if (t.length > 3000) return false; if (/cookie/i.test(t)) return true } return false }
+  const aboutCookies = (el) => { for (let e = el, i = 0; e && i < 6; e = up(e), i++) { const t = e.textContent ?? ''; if (t.length > 3000) return false; if (/cookie|クッキー/i.test(t)) return true } return false }
   const guardOf = (el) => {
     if (el.localName === 'a' && el.href && /^https?:/.test(el.href) && el.href.split('#')[0] !== location.href.split('#')[0] && !el.hasAttribute('onclick')) return null
     if (/^(textarea|select)$/.test(el.localName) || (el.localName === 'input' && !/^(submit|button|image|reset|checkbox|radio)$/.test(el.type))) return null
@@ -73,7 +115,7 @@ const helpers = `
     // A button can be named by something else than what it shows, and all alone in a shadow root also by the host.
     const root = rootOf(el)
     const host = root instanceof ShadowRoot && root.querySelectorAll(firm).length === 1 ? root.host.getAttribute('aria-label') : ''
-    const said = [nameOf(el), host, button ? wordsOf(el) : '', el.getAttribute('title'), el.getAttribute('value')].map(clean).join(' ')
+    const said = [nameOf(el), host, button ? wordsOf(el) : '', el.getAttribute('title'), el.getAttribute('value')].map(clean).join(' ').replace(looksBack, ' ')
     for (const [kind, re] of words) if (re.test(said) && !(kind === 'agree' && aboutCookies(el))) return kind
     const form = isSubmit(el) ? el.form : null
     if (!form || new RegExp(${JSON.stringify(harmless)}, 'i').test(said)) return null
