@@ -17,10 +17,10 @@ type Rule = readonly [from: string | RegExp, to: string]
 const placed: readonly Rule[] = [
   // A row is 列 in Taiwan and 行 in China, a column is 欄 there and 列 here. Counted, 列 is always a row;
   // otherwise not in 陣列, 排列 or 列出.
-  [/(?<=[一幾每整])列|(?<![陣排序系並都只]|最多)列(?![出表印入為舉進在給到])/, '行'],
+  [/(?<=[一幾每整])列|(?<![陣排序系並都只先就]|最多|都要)列(?![出表印入為舉進在給到得])/, '行'],
   // A box to fill in, named by what it says or stands next to, is 栏.
   [/(?<=只貼在這一|」那一)欄/, '栏'],
-  [/(?<!側邊|工具)欄(?!位)/, '列'],
+  [/(?<!側邊?|工具)欄(?!位)/, '列'],
 
   [/(?<!暫)存檔(?!案)/, '保存'],
   [/附檔(?!案)/, '附件'],
@@ -77,6 +77,13 @@ const words: readonly Rule[] = [
     "组件自己的字、日期和数字默认是台湾的繁体中文。APP 用简体中文写时，程序第一行写 document.documentElement.lang = 'zh-CN'（英文 'en'，日文 'ja'）。",
   ],
   ["toLocaleString('zh-TW')", "toLocaleString('zh-CN')"],
+
+  // As the components say it, and as cron has it
+  ['篩選列', '筛选栏'],
+  ['日期列', '日期栏'],
+  ['五欄的 cron', '五个字段的 cron'],
+  // How a browser writes it for a page in zh-CN
+  ['money 是 $12,345', 'money 是 NT$12,345'],
 
   // Files, documents and data
   ['檔案', '文件'],
