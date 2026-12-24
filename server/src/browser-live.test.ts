@@ -257,7 +257,7 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     expect((await call('agent', 'browser.read', { tab })).ok).toBe(false)
     expect((await call('agent', 'browser.visit', { tab: null, url: null })).ok).toBe(false)
     const theirs = await ok('agent', 'browser.open', { url: `${sites.url}/with-icon` })
-    expect(Object.keys(theirs).sort()).toEqual(['tab', 'title', 'url'])
+    expect(Object.keys(theirs).sort()).toEqual(['size', 'tab', 'title', 'url'])
 
     await ok('person', 'browser.close_tab', { tab })
     screen.ws.close()

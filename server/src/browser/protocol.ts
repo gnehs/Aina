@@ -6,12 +6,13 @@
  * A frame's body (programs/wire.ts) is a picture or the content of a file.
  */
 
+import type { TabSize } from '../core/browse'
 import type { FindStep, Found, Trouble, Under } from '../core/browse-view'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
 import type { Told } from '../programs/config'
 import { type Asked, type EventOf, ProgramFailure } from '../programs/wire'
-import type { AppAnswer, AppRequest, AppTicket } from './app-requests'
+import type { AppAnswer, AppRequest, AppTicket, SiteWish } from './app-requests'
 import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
 
 /** `<user id>/<project id>`: one browser, one set of logins, one folder. */
@@ -40,6 +41,8 @@ export type TabInfo = {
   readonly trouble: Trouble | null
   /** It shows a page an agent made, by the ticket aina gave for it. Such a tab shows nothing else, ever. */
   readonly app: string | null
+  /** How its pages are laid out for the agent. While a person has the tab it is as large as their screen shows it. */
+  readonly size: TabSize
 }
 
 /** How a page is laid out, in CSS pixels. `touch`: as on a phone. `sharp`: two dots to a pixel. */
@@ -121,6 +124,7 @@ export type AgentAction =
   | { readonly type: 'press'; readonly key: string }
   | { readonly type: 'back' }
   | { readonly type: 'reload' }
+  | { readonly type: 'resize'; readonly size: TabSize }
   | { readonly type: 'upload'; readonly ref: ElementRef; readonly files: readonly string[] }
 
 /** An approved press: it goes through only while the page is as the person saw it. */
@@ -247,6 +251,8 @@ export type Requests = {
   devtools: { in: { profile: ProfileKey; tab: TabId; want: DevtoolsWant }; out: DevtoolsAnswer }
   /** What aina says to an `app_request`, with its content. null: nothing, and the request fails. */
   app_answer: { in: { profile: ProfileKey; ask: number; head: AppAnswer | null }; out: object }
+  /** What aina says to a `site_request`: this once, or no. */
+  site_answer: { in: { profile: ProfileKey; ask: number; may: boolean }; out: object }
   /**
    * A picture of an app's live page for a card, the body, in a browser that is nobody's (shooter.ts). `busy`:
    * someone is using the browsers, so not now.
@@ -322,6 +328,8 @@ export type Events = {
   devtools: { profile: ProfileKey; tab: TabId }
   /** A page an agent made asks its own address for something. Its content comes with it. */
   app_request: { profile: ProfileKey; ask: number; app: string; request: AppRequest }
+  /** A page an agent made asks for something of a site outside. */
+  site_request: { profile: ProfileKey; ask: number; app: string; wish: SiteWish }
   /** The page a picture is being taken of asks its own address for something. */
   shot_request: { ask: number; app: string; request: AppRequest }
   /** What the person's pointer is over. */

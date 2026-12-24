@@ -77,7 +77,7 @@ export function createBrowserProgram() {
     },
     /** Says which tabs there are now, as after any change. */
     tabs(profile: string, lane: string, tabs: readonly AgentTab[], running = true) {
-      const rest = { icon: null, back: false, forward: false, zoom: 1, trouble: null }
+      const rest = { icon: null, back: false, forward: false, zoom: 1, trouble: null, size: 'desktop' as const }
       const shown = { lane, url: 'http://a.test/', title: '', loading: false, opener: null, ...rest }
       const all = tabs.map((t) => ({ ...shown, id: t.tab, app: t.app.ticket }))
       tell({ event: 'tabs', value: { profile, running, tabs: all } }, Buffer.alloc(0))

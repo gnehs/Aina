@@ -2,6 +2,7 @@
  * One agent action on one page. A press is judged by what is really under the pointer, not by what the
  * agent asked for, so a button laid over a harmless link is still the button.
  */
+import type { TabSize } from '../core/browse'
 import type { Page, Tab } from './chrome'
 import type { Place } from './frames'
 import { type AgentAction, BrowserFailure, type ElementRef, type Inspected, type Pass } from './protocol'
@@ -14,6 +15,7 @@ type Scene = {
   readonly signal: AbortSignal
   readonly refOf: (p: Place) => ElementRef
   readonly onPoint: (x: number, y: number) => void
+  readonly layOut: (as: TabSize) => Promise<void>
 }
 type Done = { readonly blocked: Inspected } | { readonly blocked: null; readonly label: string }
 
@@ -33,7 +35,25 @@ async function scrollTo(s: Scene, p: Place) {
   await s.page.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: p.node }, session).catch(() => undefined)
 }
 
-/** The element's place on the page, scrolled into view and really on top there. */
+/**
+ * What shows of the page, in its own pixels. A phone shows a page that is wider than it at a smaller `scale`,
+ * and a page may ask for a larger one, and then starts somewhere inside what is laid out.
+ */
+async function shownOf(s: Scene) {
+  const { cssVisualViewport } = await s.page.send('Page.getLayoutMetrics')
+  return cssVisualViewport as {
+    readonly offsetX: number
+    readonly offsetY: number
+    readonly pageX: number
+    readonly pageY: number
+    readonly clientWidth: number
+    readonly clientHeight: number
+    readonly scale: number
+  }
+}
+type Shown = Awaited<ReturnType<typeof shownOf>>
+
+/** The element's place in what is laid out, scrolled into view and really on top there. */
 async function reach(s: Scene, p: Place): Promise<{ x: number; y: number; hit: Place }> {
   await scrollTo(s, p)
   const at = await s.page.frames.call<{ x: number; y: number } | null>(p, script.point)
@@ -77,10 +97,16 @@ function guard(i: Inspected, pass: Pass | null): Inspected | null {
   return i.guard ? i : null
 }
 
-async function pressAt(s: Scene, x: number, y: number) {
+/**
+ * Chromium counts a press from where what shows begins, in the page's pixels. A mouse also on a phone: a touch
+ * goes to the nearest thing that can be pressed, and to what is there once the finger is up, and neither has to
+ * be what was judged.
+ */
+async function pressAt(s: Scene, laidOut: { x: number; y: number }, shown: Shown) {
+  const [x, y] = [laidOut.x - shown.offsetX, laidOut.y - shown.offsetY]
+  s.onPoint(x * shown.scale, y * shown.scale)
   const mouse = (type: string, more: object = {}) =>
     s.page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...more })
-  s.onPoint(x, y)
   await mouse('mouseMoved', { button: 'none', clickCount: 0 })
   step(s)
   await mouse('mousePressed', { buttons: 1 })
@@ -106,19 +132,29 @@ async function click(s: Scene, ref: ElementRef, pass: Pass | null): Promise<Done
   const i = { ...inspected(s, p, j), ref }
   const blocked = guard(i, pass)
   if (blocked) return { blocked }
+  const shown = await shownOf(s)
   step(s)
-  await pressAt(s, x, y)
+  await pressAt(s, { x, y }, shown)
   return { blocked: null, label: j.label }
 }
 
-async function clickAt(s: Scene, x: number, y: number, pass: Pass | null): Promise<Done> {
-  const hit = await s.page.frames.at(x, y)
+/** `picture`: where it is in a screenshot. */
+async function clickAt(s: Scene, picture: { x: number; y: number }, pass: Pass | null): Promise<Done> {
+  const shown = await shownOf(s)
+  // A whole pixel of the document, which is all that can be judged.
+  const whole = (at: number, page: number, offset: number) => Math.round(at / shown.scale + page) - page + offset
+  const at = {
+    x: whole(picture.x, shown.pageX, shown.offsetX),
+    y: whole(picture.y, shown.pageY, shown.offsetY),
+  }
+  const hit = await s.page.frames.at(at.x, at.y)
   await refuseChallenge(s, hit)
   const j = await s.page.frames.call<Judged>(hit, script.judge)
   const blocked = guard(inspected(s, hit, j), pass)
   if (blocked) return { blocked }
   step(s)
-  await pressAt(s, x, y)
+  // A hair inside it, so that no rounding on the way puts the press on the pixel before.
+  await pressAt(s, { x: at.x + 0.01, y: at.y + 0.01 }, shown)
   return { blocked: null, label: j.label }
 }
 
@@ -231,10 +267,9 @@ async function press(s: Scene, spec: string, pass: Pass | null): Promise<Done> {
 }
 
 async function scroll(s: Scene, ref: ElementRef | null, direction: 'up' | 'down'): Promise<Done> {
-  const { cssVisualViewport } = await s.page.send('Page.getLayoutMetrics')
-  const { clientWidth, clientHeight } = cssVisualViewport as { clientWidth: number; clientHeight: number }
-  let [x, y] = [clientWidth / 2, clientHeight / 2]
-  if (ref !== null) ({ x, y } = await reach(s, placeOf(s, ref)))
+  const at = ref === null ? null : await reach(s, placeOf(s, ref))
+  const { clientWidth, clientHeight, offsetX, offsetY } = await shownOf(s)
+  const [x, y] = at ? [at.x - offsetX, at.y - offsetY] : [clientWidth / 2, clientHeight / 2]
   step(s)
   const deltaY = (direction === 'down' ? 1 : -1) * clientHeight * 0.8
   await s.page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
@@ -290,7 +325,7 @@ export async function act(s: Scene, a: AgentAction, pass: Pass | null, fileOf: (
     case 'click':
       return click(s, a.ref, pass)
     case 'click_at':
-      return clickAt(s, a.x, a.y, pass)
+      return clickAt(s, a, pass)
     case 'type':
       return type(s, a.ref, a.text, a.append)
     case 'select':
@@ -304,6 +339,9 @@ export async function act(s: Scene, a: AgentAction, pass: Pass | null, fileOf: (
     case 'reload':
       await s.page.send('Page.reload')
       return { blocked: null, label: '' }
+    case 'resize':
+      await s.layOut(a.size)
+      return { blocked: null, label: a.size }
     case 'upload':
       return upload(s, a.ref, a.files.map(fileOf), pass)
   }

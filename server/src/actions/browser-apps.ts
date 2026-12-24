@@ -5,7 +5,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import type { Apps } from '../apps/service'
-import type { AppAnswer, AppRequest, AppTicket } from '../browser/app-requests'
+import type { AppAnswer, AppRequest, AppTicket, SiteWish } from '../browser/app-requests'
 import type { ProfileKey, TabId } from '../browser/protocol'
 import type { Grantee, Session } from '../core/actor'
 import type { AppPlace } from '../core/app-places'
@@ -66,6 +66,11 @@ export type AppTabDeps = {
     asked: AppRequest,
     body: Buffer,
   ) => Promise<{ response: Response; build: Build | null }>
+  /** Whether the version the tab shows may reach that site, now that it asks. */
+  readonly reaches: (
+    tab: { readonly session: () => Session | null; readonly place: AppPlace },
+    origin: SiteWish['origin'],
+  ) => boolean
   /** Pages went away, or tabs changed hands: ends what still runs for them and may not go on. */
   readonly settle: () => void
 }
@@ -164,6 +169,18 @@ export function createAppTabs(deps: AppTabDeps) {
         throw e
       })
       return content && { head: { status: response.status, headers: [...response.headers] }, body: content }
+    },
+
+    /**
+     * Only while the agent works the tab: what a person types while they have it must not leave with a page the
+     * agent wrote, and a paused agent rests. A preview changes nothing anywhere, so its buttons need nobody's yes.
+     */
+    maySend(profile: ProfileKey, ticket: string, { origin, means }: SiteWish): boolean {
+      const v = visits.get(ticket)
+      if (!v || v.profile !== profile || v.page.signal.aborted) return false
+      if (deps.browsing(v.agentId, v.projectId) !== 'on') return false
+      if (v.place.at.kind === 'preview' && means !== 'GET' && means !== 'HEAD') return false
+      return deps.reaches({ session: () => deps.resume(v.grantee), place: v.place }, origin)
     },
 
     opened(ticket: string, tab: TabId) {

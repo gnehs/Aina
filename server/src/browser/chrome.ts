@@ -8,10 +8,12 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { hideAppKeys, isAppAddress, isNextOf } from '../core/app-tab'
+import type { TabSize } from '../core/browse'
 import { type FindStep, type Found, longest } from '../core/browse-view'
 import { cleanName } from '../core/filename'
 import type { Refusal } from '../core/reach'
 import { movedBefore, placed } from '../core/tab-row'
+import type { Policy } from '../programs/dial'
 import { type ProxyOptions, type ProxyServer, startProxy } from '../programs/proxy'
 import { act, entryBeside, inspect, shortcut } from './acting'
 import { type AppAnswer, type AppTicket, createAppRequests } from './app-requests'
@@ -26,6 +28,7 @@ import type { Graphics } from './graphics'
 import { eased, underBinding, underFrom, underMs, underScript } from './hover'
 import { createIcons, type IconKey, type Painter } from './icons'
 import { identityOf, launchChromium, narrowestWindow, viewport, windowBar } from './launch'
+import { createOutside, type Outside } from './outside'
 import {
   type ActResult,
   type AgentAction,
@@ -60,6 +63,8 @@ export type Page = {
   readonly find: ReturnType<typeof createFind>
   /** By session. Only the developer tools listen to them. */
   readonly workers: Map<string, { readonly target: string; readonly url: string }>
+  /** Of a page an agent made: what asks sites in its place. There once it has been let to one. */
+  outside: Promise<Blank & { readonly is: Outside }> | null
   readonly send: (method: string, params?: Json, session?: string, timeoutMs?: number) => Promise<Json>
 }
 export type Tab = Readonly<Whereabouts> & {
@@ -72,6 +77,9 @@ export type Tab = Readonly<Whereabouts> & {
   nextRef: number
   /** Fields a person filled in. Their contents are never read out to an agent. */
   readonly sealed: Set<string>
+  /** For the agent. */
+  layout: TabSize
+  /** For the person who has it. null: as the agent has it. */
   size: PageSize | null
   /** Whoever watches cannot keep up: drawn at one dot to a pixel, and fewer pictures of it. */
   light: boolean
@@ -117,7 +125,12 @@ export const lanePolicy = {
   settleMs: 8_000,
 } as const
 const mostTabs = (lane: LaneId) => (lane === 'owner' ? lanePolicy.ownTabs : lanePolicy.maxTabs)
-const usual: PageSize = { ...viewport, touch: false, sharp: false }
+/** One dot to a pixel: a place in a screenshot is the same place on the page. */
+const layouts: { readonly [S in TabSize]: PageSize } = {
+  desktop: { ...viewport, touch: false, sharp: false },
+  phone: { width: 390, height: 844, touch: true, sharp: false },
+}
+const sizeOf = (t: Pick<Tab, 'size' | 'layout'>): PageSize => t.size ?? layouts[t.layout]
 
 type Lane = {
   /** The person is in control: pages may ask them things, and agents are answered nothing. */
@@ -139,7 +152,9 @@ export type ChromeOptions = {
   /** The profile's own folder. */
   readonly dir: string
   readonly exe: string
-  readonly proxy: Pick<ProxyOptions, 'policy' | 'resolve' | 'realDns' | 'resolveReal'>
+  readonly proxy: Pick<ProxyOptions, 'policy' | 'resolve' | 'realDns' | 'resolveReal' | 'connect'>
+  /** What the sites an app may reach are held to: public ones only, whatever is opened inside the network. */
+  readonly outside: Policy
   /** For the next start. A browser that runs keeps what it started with. */
   readonly atStart: () => StartedWith
   readonly maxDownloadBytes: number
@@ -152,6 +167,18 @@ export type ChromeOptions = {
  * them as well once it holds anything, and one that is not attached would never be let go.
  */
 const heldTargets = [{ type: 'iframe' }, { type: 'worker' }]
+
+/** Of the page of an app an agent tries out: whatever gets past the pausing of its requests ends at the proxy. */
+const nowhere: Policy = { byName: () => 'never', byAddress: async () => 'never', trusts: () => false }
+
+/** A browser context whose requests all take this proxy. */
+const through = (proxy: ProxyServer | undefined) => {
+  if (!proxy) throw new BrowserFailure('crashed')
+  return { proxyServer: `http://127.0.0.1:${proxy.port}`, proxyBypassList: '<-loopback>' }
+}
+
+/** A page with nothing in it, away from every login. */
+type Blank = { readonly session: string; readonly send: Painter['send']; readonly close: () => void }
 
 /**
  * The least time between two pictures: 20 a second, or with a graphics card 60, and 30 where a screen wants
@@ -209,7 +236,15 @@ export function createChrome(opts: ChromeOptions) {
   const icons = createIcons(paths.icons, openPainter)
   /** Passwords seen in fields when a person gave control back. In memory only, to take them out of readings. */
   const secrets = new Set<string>()
-  type Running = { proc: ChildProcess; cdp: Cdp; proxy: ProxyServer; with: StartedWith }
+  type Running = {
+    proc: ChildProcess
+    cdp: Cdp
+    proxy: ProxyServer
+    /** For the pages of apps an agent tries out, and for what asks sites in their place. */
+    closed: ProxyServer
+    outside: ProxyServer
+    with: StartedWith
+  }
   let running: Running | null = null
   let starting: Promise<Running> | null = null
   let stopping: Events['stopped']['why'] | 'asked' | null = null
@@ -230,6 +265,7 @@ export function createChrome(opts: ChromeOptions) {
     refByPlace: new Map(),
     nextRef: 1,
     sealed: new Set(),
+    layout: 'desktop',
     size: null,
     light: false,
     opener: null,
@@ -247,12 +283,12 @@ export function createChrome(opts: ChromeOptions) {
     zoom: 1,
     back: '',
   })
-  const saved = readJson<{ next: number; tabs: { id: string; lane: string; url: string; title: string }[] }>(
-    paths.tabs,
-    { next: 1, tabs: [] },
-  )
+  type Saved = { id: string; lane: string; url: string; title: string; layout?: TabSize }
+  const saved = readJson<{ next: number; tabs: Saved[] }>(paths.tabs, { next: 1, tabs: [] })
   nextTab = saved.next
-  for (const { id, lane, url, title } of saved.tabs) tabs.set(id, makeTab(id, lane, url, title))
+  for (const { id, lane, url, title, layout = 'desktop' } of saved.tabs) {
+    tabs.set(id, Object.assign(makeTab(id, lane, url, title), { layout }))
+  }
 
   const redact = (s: string) => {
     let out = s
@@ -271,11 +307,13 @@ export function createChrome(opts: ChromeOptions) {
     zoom: t.zoom,
     trouble: t.trouble,
     app: t.app?.ticket ?? null,
+    size: t.layout,
   })
   const infos = () => [...tabs.values()].map(infoOf)
-  const appRequests = createAppRequests((ask, app, request, body) =>
-    emit('app_request', { profile, ask, app, request }, body),
-  )
+  const appRequests = createAppRequests({
+    own: (ask, app, request, body) => emit('app_request', { profile, ask, app, request }, body),
+    site: (ask, app, wish) => emit('site_request', { profile, ask, app, wish }),
+  })
   const saveDownloads = { behavior: 'allowAndName', downloadPath: paths.downloads, eventsEnabled: true }
   /** Said without `eventsEnabled` for one context, Chromium stops telling of downloads in all of them. */
   const refuseDownloads = { behavior: 'deny', eventsEnabled: true }
@@ -298,7 +336,7 @@ export function createChrome(opts: ChromeOptions) {
         // A page being tried is opened anew: its ticket is not good for longer than aina runs.
         tabs: [...tabs.values()]
           .filter((t) => !t.app)
-          .map(({ id, lane, url, pending, title }) => ({ id, lane, url: pending ?? url, title })),
+          .map(({ id, lane, url, pending, title, layout }) => ({ id, lane, url: pending ?? url, title, layout })),
       }),
     )
   }
@@ -345,6 +383,8 @@ export function createChrome(opts: ChromeOptions) {
       onRefused: ({ host, port }, why) => turnedAway.add(`${host}:${port}`, why),
       onUnreachable: ({ host, port }, why) => turnedAway.add(`${host}:${port}`, why),
     })
+    const closed = await startProxy({ policy: nowhere })
+    const outside = await startProxy({ ...opts.proxy, policy: opts.outside })
     const startedWith = opts.atStart()
     const proc = launchChromium(opts.exe, {
       dir,
@@ -354,7 +394,7 @@ export function createChrome(opts: ChromeOptions) {
       userAgent: identity.userAgent,
     })
     const cdp = connectCdp(proc.stdio[3] as Writable, proc.stdio[4] as Readable, onEvent, onTooLong)
-    const r: Running = { proc, cdp, proxy, with: startedWith }
+    const r: Running = { proc, cdp, proxy, closed, outside, with: startedWith }
     // Kept only until it has started: later it could name pages.
     let complaint = ''
     let launching = true
@@ -371,6 +411,8 @@ export function createChrome(opts: ChromeOptions) {
         running = null
         cdp.end()
         proxy.stop()
+        closed.stop()
+        outside.stop()
         const exited = new Promise((resolve) => proc.once('exit', resolve))
         proc.kill('SIGKILL')
         await exited
@@ -414,8 +456,11 @@ export function createChrome(opts: ChromeOptions) {
     running = null
     r.cdp.end()
     r.proxy.stop()
+    r.closed.stop()
+    r.outside.stop()
     for (const t of tabs.values()) asleep(t)
     painter = null
+    blanks.clear()
     icons.drop()
     for (const [id, { of, done }] of downloads) if (!done) ended(id, of, 0, 'failed')
     if (stopping === null) {
@@ -429,6 +474,7 @@ export function createChrome(opts: ChromeOptions) {
   function asleep(t: Tab) {
     t.page?.cast.drop()
     if (t.page) appRequests.forget(t.page)
+    void t.page?.outside?.then((o) => o.close()).catch(() => undefined)
     t.page = null
     travel.asleep(t)
     t.refs.clear()
@@ -481,7 +527,16 @@ export function createChrome(opts: ChromeOptions) {
   const pageFor = (target: string, session: string, cdp: Cdp): Page => {
     const send: Page['send'] = (method, params = {}, s = session, timeoutMs) => cdp.send(method, params, s, timeoutMs)
     const frames = createFrames(send, session)
-    return { target, session, send, frames, cast: createCast(send), find: createFind(frames), workers: new Map() }
+    return {
+      target,
+      session,
+      send,
+      frames,
+      cast: createCast(send),
+      find: createFind(frames),
+      workers: new Map(),
+      outside: null,
+    }
   }
 
   /**
@@ -550,7 +605,7 @@ export function createChrome(opts: ChromeOptions) {
 
   /** The page's own pixels. Shown larger there are fewer of them, each drawn with more dots. */
   const layoutOf = (t: Tab) => {
-    const { width, height } = t.size ?? usual
+    const { width, height } = sizeOf(t)
     return { width: Math.round(width / t.zoom), height: Math.round(height / t.zoom) }
   }
   /** Only the person's own tabs: an agent's page is always laid out the same, and a phone has its own way. */
@@ -566,10 +621,10 @@ export function createChrome(opts: ChromeOptions) {
   }
 
   /** Dots to a pixel. The layout, and so where a press lands, is the same with either. */
-  const dotsOf = (t: Tab) => ((t.size ?? usual).sharp && !t.light ? 2 : 1)
+  const dotsOf = (t: Tab) => (sizeOf(t).sharp && !t.light ? 2 : 1)
 
   async function applySize(t: Tab, page: Page) {
-    const { width, height, touch } = t.size ?? usual
+    const { width, height, touch } = sizeOf(t)
     const metrics = { ...layoutOf(t), deviceScaleFactor: dotsOf(t) * t.zoom, mobile: touch }
     const fitWindow = async () => {
       const { windowId } = await page.send('Browser.getWindowForTarget', { targetId: page.target })
@@ -596,7 +651,7 @@ export function createChrome(opts: ChromeOptions) {
   }
   async function contextFor(t: Tab, cdp: Cdp): Promise<Json> {
     if (!t.app) return {}
-    const { browserContextId } = await cdp.send('Target.createBrowserContext', {})
+    const { browserContextId } = await cdp.send('Target.createBrowserContext', through(running?.closed))
     t.context = String(browserContextId)
     await setDownloads(t)
     return { browserContextId }
@@ -684,12 +739,12 @@ export function createChrome(opts: ChromeOptions) {
     return t.page ?? Promise.reject(new BrowserFailure('crashed'))
   }
 
-  /** The blank page icons are fetched and drawn in, away from every login. */
-  let painter: { readonly session: string; readonly is: Painter } | null = null
-  async function openPainter(): Promise<Painter> {
+  /** Who hears what the blank pages tell, by session. */
+  const blanks = new Map<string, (method: string, params: Json) => void>()
+  async function openBlank(hear: (method: string, params: Json) => void, by: Json = {}): Promise<Blank> {
     const cdp = running?.cdp
     if (!cdp) throw new BrowserFailure('crashed')
-    const { browserContextId } = await cdp.send('Target.createBrowserContext', {})
+    const { browserContextId } = await cdp.send('Target.createBrowserContext', by)
     const own = String(browserContextId)
     const { session } = await cdp
       .send('Browser.setDownloadBehavior', { ...refuseDownloads, browserContextId })
@@ -698,16 +753,34 @@ export function createChrome(opts: ChromeOptions) {
         void dispose(own)
         throw e
       })
-    const is: Painter = {
+    blanks.set(session, hear)
+    return {
+      session,
       send: (method, params = {}, timeoutMs) => cdp.send(method, params, session, timeoutMs),
-      hear: () => undefined,
-      isDead: false,
       close() {
-        if (painter?.is === is) painter = null
+        blanks.delete(session)
         void dispose(own)
       },
     }
-    painter = { session, is }
+  }
+
+  /** The blank page icons are fetched and drawn in. */
+  let painter: Painter | null = null
+  async function openPainter(): Promise<Painter> {
+    const blank = await openBlank((method, params) => {
+      if (method === 'Inspector.targetCrashed') is.isDead = true
+      is.hear(method, params)
+    })
+    const is: Painter = {
+      send: blank.send,
+      hear: () => undefined,
+      isDead: false,
+      close() {
+        if (painter === is) painter = null
+        blank.close()
+      },
+    }
+    painter = is
     try {
       await is.send('Runtime.runIfWaitingForDebugger')
       await is.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Response' }] })
@@ -716,6 +789,33 @@ export function createChrome(opts: ChromeOptions) {
       throw e
     }
     return is
+  }
+
+  /** What asks sites for a page an agent made. It goes when the page does. */
+  async function openOutside(page: Page) {
+    let is: Outside | null = null
+    const blank = await openBlank((method, params) => {
+      if (method !== 'Inspector.targetCrashed') return is?.hear(method, params)
+      // The next request gets another.
+      page.outside = null
+      blank.close()
+    }, through(running?.outside))
+    is = createOutside(blank.send)
+    try {
+      await blank.send('Fetch.enable', { patterns: [...everything, { urlPattern: '*', requestStage: 'Response' }] })
+      await blank.send('Runtime.runIfWaitingForDebugger')
+    } catch (e) {
+      blank.close()
+      throw e
+    }
+    return { ...blank, is }
+  }
+  async function askOutside(page: Page, ...asked: Parameters<Outside['ask']>) {
+    page.outside ??= openOutside(page).catch((e: unknown) => {
+      page.outside = null
+      throw e
+    })
+    return (await page.outside).is.ask(...asked)
   }
 
   const travel = createTravel({
@@ -767,10 +867,8 @@ export function createChrome(opts: ChromeOptions) {
     const r = running
     if (!r) return
     const { method, params } = e
-    if (painter && e.sessionId === painter.session) {
-      if (method === 'Inspector.targetCrashed') painter.is.isDead = true
-      return painter.is.hear(method, params)
-    }
+    const blank = e.sessionId === null ? undefined : blanks.get(e.sessionId)
+    if (blank) return blank(method, params)
     if (method === 'Target.attachedToTarget') return onAttached(params, e.sessionId, r.cdp)
     if (method === 'Target.detachedFromTarget') {
       const t = tabBySession(e.sessionId)
@@ -853,6 +951,7 @@ export function createChrome(opts: ChromeOptions) {
     }
     const t = makeTab(`t${nextTab++}`, opener.lane, url, '')
     t.size = opener.size
+    t.layout = opener.layout
     t.opener = opener.id
     travel.openedAt(t)
     addTab(t)
@@ -870,7 +969,8 @@ export function createChrome(opts: ChromeOptions) {
       case 'Fetch.requestPaused':
         if (t.app) {
           const isThere = () => t.page === page
-          appRequests.paused(t.app, page, isThere, params, (m, p) => page.send(m, p, session))
+          const send = (m: string, p: Json) => page.send(m, p, session)
+          appRequests.paused(t.app, page, isThere, params, send, (...asked) => askOutside(page, ...asked))
         }
         return
       case 'Page.frameStartedLoading':
@@ -902,7 +1002,7 @@ export function createChrome(opts: ChromeOptions) {
       case 'Page.screencastFrame': {
         // Chromium draws the next one only after this answer, so waiting is what bounds the encoding.
         const card = running?.with.graphics.report().using === 'gpu'
-        const frameMs = t.light ? lightFrameMs : frameMsFor(card, t.size?.sharp ?? usual.sharp)
+        const frameMs = t.light ? lightFrameMs : frameMsFor(card, sizeOf(t).sharp)
         const now = performance.now()
         const wait = Math.max(0, t.lastFrame + frameMs - now)
         t.lastFrame = now + wait
@@ -1035,7 +1135,7 @@ export function createChrome(opts: ChromeOptions) {
   let frame: (t: Tab, size: { width: number; height: number; age: number }, jpeg: Buffer) => void = () => undefined
   /** Sends pictures of the tab from now on. */
   async function cast(t: Tab) {
-    const { width, height } = t.size ?? usual
+    const { width, height } = sizeOf(t)
     const dots = dotsOf(t)
     // Two dots to a pixel hide what a lower quality costs, and the picture is a fifth smaller.
     await t.page?.cast.start({ width: width * dots, height: height * dots, quality: dots === 2 ? 60 : 75 })
@@ -1116,6 +1216,12 @@ export function createChrome(opts: ChromeOptions) {
     signal,
     refOf: refOf(t),
     onPoint: (x: number, y: number) => emit('point', { profile, tab: t.id, x, y }),
+    async layOut(as: TabSize) {
+      t.layout = as
+      save()
+      await applySize(t, page)
+      if (t.watched) await cast(t)
+    },
   })
   const masked = (i: Inspected): Inspected => ({ ...i, label: redact(i.label), url: redact(i.url) })
 
@@ -1364,6 +1470,7 @@ export function createChrome(opts: ChromeOptions) {
     },
 
     answerApp: (ask: number, head: AppAnswer | null, body: Buffer) => appRequests.answer(ask, head, body),
+    answerSite: (ask: number, may: boolean) => appRequests.answerSite(ask, may),
 
     closeTab: (id: TabId, lane: LaneId | null) => closeTab(tabOf(id, lane)),
     async closeLane(id: LaneId) {
@@ -1470,7 +1577,7 @@ export function createChrome(opts: ChromeOptions) {
       if (t.light === light) return
       t.light = light
       // Only the size of the picture changes for a screen with two dots to a pixel; the rest is how often.
-      if (!t.page || !(t.size ?? usual).sharp) return
+      if (!t.page || !sizeOf(t).sharp) return
       await applySize(t, t.page)
       if (t.watched) await cast(t)
     },

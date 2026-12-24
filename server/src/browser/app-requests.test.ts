@@ -8,7 +8,7 @@ const app = { base: 'http://localhost:3000/app/x/', ticket: 'k', readOnly: false
 function requests() {
   const told: { ask: number; path: string; bytes: number }[] = []
   const done: string[] = []
-  const all = createAppRequests((ask, _, { path }, body) => told.push({ ask, path, bytes: body.length }))
+  const all = createAppRequests({ own: (ask, _, { path }, body) => told.push({ ask, path, bytes: body.length }) })
   const send = async (method: string, { requestId }: Json) => done.push(`${requestId} ${method}`)
   return {
     told,

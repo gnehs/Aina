@@ -427,6 +427,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     apps,
     // Like `invoke`, there by the time a page can be open.
     tryOut: (...asked) => appSite.tryOut(...asked),
+    reaches: (...asked) => appSite.reaches(...asked),
     resume: (grantee) => resumeSession(aina, grantee, now()),
     finishUpload,
     users: paths.users,

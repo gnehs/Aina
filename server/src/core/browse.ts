@@ -2,6 +2,10 @@
 export const browserStates = ['on', 'paused', 'human'] as const
 export type BrowserState = (typeof browserStates)[number]
 
+/** How an agent has a tab's pages laid out. Two, and no widths of its own: few to choose from, and nothing odd to a site. */
+export const tabSizes = ['desktop', 'phone'] as const
+export type TabSize = (typeof tabSizes)[number]
+
 /** How bad a line of a page's console is, mildest first. */
 export const consoleLevels = ['debug', 'info', 'warning', 'error'] as const
 export type ConsoleLevel = (typeof consoleLevels)[number]
@@ -17,6 +21,7 @@ export const browserLogKinds = [
   'press',
   'back',
   'reload',
+  'resize',
   'upload',
   'screenshot',
   'devtools',

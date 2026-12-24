@@ -7,6 +7,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { bodyOf } from './body'
 import type { Json } from './cdp'
 import { iconBytes, iconLimits, iconSize, pngOf, readyToPaint } from './image'
 
@@ -68,27 +69,6 @@ function fromData(url: string): Buffer | null {
   }
 }
 
-/** Stops reading at the limit, however much there is. */
-async function bodyOf(p: Painter, requestId: unknown): Promise<Buffer | null> {
-  const { stream } = await p.send('Fetch.takeResponseBodyAsStream', { requestId })
-  const pieces: Buffer[] = []
-  let size = 0
-  let whole = false
-  try {
-    while (!whole && size <= iconLimits.bytes) {
-      const r = await p.send('IO.read', { handle: stream, size: 65_536 })
-      const piece = Buffer.from(String(r.data), r.base64Encoded ? 'base64' : 'utf8')
-      pieces.push(piece)
-      size += piece.length
-      whole = r.eof === true
-    }
-  } finally {
-    await p.send('IO.close', { handle: stream }).catch(() => undefined)
-    await p.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => undefined)
-  }
-  return size <= iconLimits.bytes ? Buffer.concat(pieces) : null
-}
-
 function fetchIcon(p: Painter, url: string): Promise<Buffer | null> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('late')), iconPolicy.fetchMs)
@@ -103,7 +83,7 @@ function fetchIcon(p: Painter, url: string): Promise<Buffer | null> {
       const { requestId, responseStatusCode: status } = params
       if (typeof status === 'number' && status >= 300 && status < 400) {
         void p.send('Fetch.continueRequest', { requestId }).catch(() => done(null))
-      } else if (status === 200) void bodyOf(p, requestId).then(done, () => done(null))
+      } else if (status === 200) void bodyOf(p.send, requestId, iconLimits.bytes).then(done, () => done(null))
       else {
         void p.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => undefined)
         done(null)

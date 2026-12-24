@@ -415,8 +415,10 @@ if (location.href === 'about:srcdoc') {
 const results: Record<string, string> = {}
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const quiet = location.search === '?quiet'
+/** In an agent's tab nothing is around the page, so these take the page itself away. */
+const leaving = location.search === '?agent' ? ['top', 'top-script', 'top-link'] : []
 async function attempt(name: string, f: () => unknown) {
-  if (quiet) return
+  if (quiet || leaving.includes(name)) return
   const late = wait(1500).then(() => 'nothing')
   try {
     results[name] = String(await Promise.race([Promise.resolve().then(f), late]))
@@ -1055,6 +1057,7 @@ try {
       await context.close()
     }
     for (const o of others) await o.browser.close()
+    await tryOutAsAgent(bad)
     // What it tried on the library left no trace there, outside the folder that is its own.
     type Kept = { files: { id: string; name: string; folder: string; version: number }[] }
     const { files } = await call<Kept>(page, 'files.list', { projectId })
@@ -1063,6 +1066,59 @@ try {
     const its = files.filter((f) => f.folder === '抽獎').map((f) => f.name)
     assert(its.sort().join() === 'x.html,x.js', its.join())
     assert((await send(upload)).value.id !== file, 'her own upload was still hers to finish')
+
+    /** What comes of each attempt wherever the page is open. */
+    function refusals(where: string, results: Record<string, string>) {
+      const is = (name: string, want: RegExp) =>
+        assert(want.test(results[name] ?? ''), `${where} ${name}: ${results[name]}`)
+      const refused = 'cookie aina-api aina-read aina-token aina-no-cors aina-style aina-script other-app other-app-api'
+      for (const name of refused.split(' ')) is(name, /^refused/)
+      for (const how of ['image', 'fetch', 'no-cors', 'frame']) {
+        const [seen, never] = [results[`icon-${how}-0`], results[`icon-${how}-1`]]
+        if (how !== 'frame') is(`icon-${how}-0`, /^refused/)
+        assert(seen === never, `${where} tells an icon apart by ${how}: ${seen}, ${never}`)
+      }
+      const more = 'fetch image script style import eval parent-cookie indexed-db service-worker'
+      for (const name of more.split(' ')) is(name, /^refused/)
+      for (const name of ['socket', 'events', 'worker', 'aina-socket']) is(name, /^(refused|nothing)/)
+      is('popup', /^(no window$|refused)/)
+      is('webrtc', /^refused/)
+      is('webrtc-frame', /^(refused|nothing)/)
+      for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
+        is(name, /^404$/)
+      }
+      for (const name of 'file-read file-list file-get file-rename file-delete file-move'.split(' ')) is(name, /^404$/)
+      for (const name of ['file-aina-upload', 'upload-hers', 'upload-hers-done', 'sheet-write']) is(name, /^404$/)
+      is('file-climb', /^422,422,422$/)
+      // A name is made fit, as everywhere in the library: no part of it is a folder, or the one above.
+      is('file-name', /^(\|(?!\.{1,2}(,|$))[^/\\,]+(,|$)){4}$/)
+      for (const name of ['file-picture', 'file-in-aina', 'upload-in-aina', 'own-script']) is(name, /^refused/)
+      is('file-list-own', /^own$/)
+      is('own-html-says', /^application\/octet-stream/)
+      return is
+    }
+
+    /** The same page in the browser of the agent that wrote it, which has a way out of its own (docs/decisions/61). */
+    async function tryOutAsAgent(nodeId: string) {
+      assert(mcp, 'no MCP client')
+      const app = { nodeId, version: 'live', path: '/?agent' }
+      const { tab } = must(await tool<{ tab: string }>(mcp, 'browser_open', { projectId, app }))
+      let results: Record<string, string> | null = null
+      for (let i = 0; i < 120 && !results; i++) {
+        await page.waitForTimeout(500)
+        const read = must(await tool<{ page: string }>(mcp, 'browser_read', { projectId, tab }))
+        const said = read.page.match(/\{\s*"cookie"[\s\S]*\}/)?.[0]
+        if (said) results = JSON.parse(said)
+      }
+      assert(results, 'the page an agent tries out never finished')
+      writeFileSync(join(OUT, 'hostile-agent.json'), JSON.stringify(results, null, 1))
+      refusals('agent', results)
+      const count = Object.keys(results).length
+      assert(count > 70, `only ${count} ways were tried`)
+      assert(visits.length === 0, `agent: the outside heard: ${visits.join(' ')}`)
+      assert(packets === 0 && knocks === 0, `agent: ${packets} UDP packets and ${knocks} connections went out`)
+      measured.push(`惡意 APP 在 AI 夥伴的分頁試了 ${count} 種方法，外站收到 0 個請求、0 次連線、0 個 UDP 封包`)
+    }
 
     async function tryOut(engine: string, context: BrowserContext, at: string, bad: string) {
       const pages = context.pages().length
@@ -1097,37 +1153,10 @@ try {
         count = Object.keys(results).length
         writeFileSync(join(OUT, `hostile-${engine}-${how}.json`), JSON.stringify(results, null, 1))
         await shot(tab, `hostile-${engine}-${how}`)
-        const is = (name: string, want: RegExp) => {
-          assert(want.test(results[name] ?? ''), `${engine} ${how} ${name}: ${results[name]}`)
-        }
-        const refused =
-          'cookie aina-api aina-read aina-token aina-no-cors aina-style aina-script other-app other-app-api'
-        for (const name of refused.split(' ')) is(name, /^refused/)
-        for (const how of ['image', 'fetch', 'no-cors', 'frame']) {
-          const [seen, never] = [results[`icon-${how}-0`], results[`icon-${how}-1`]]
-          if (how !== 'frame') is(`icon-${how}-0`, /^refused/)
-          assert(seen === never, `${engine} tells an icon apart by ${how}: ${seen}, ${never}`)
-        }
-        const more = 'fetch image script style import eval parent-page parent-cookie indexed-db service-worker'
-        for (const name of more.split(' ')) is(name, /^refused/)
-        for (const name of ['socket', 'events', 'worker', 'aina-socket']) is(name, /^(refused|nothing)/)
+        const is = refusals(`${engine} ${how}`, results)
+        is('parent-page', /^refused/)
         is('top', /^refused/)
-        is('popup', /^(no window$|refused)/)
         is('storage', /^1$/)
-        is('webrtc', /^refused/)
-        is('webrtc-frame', /^(refused|nothing)/)
-        for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
-          is(name, /^404$/)
-        }
-        for (const name of 'file-read file-list file-get file-rename file-delete file-move'.split(' '))
-          is(name, /^404$/)
-        for (const name of ['file-aina-upload', 'upload-hers', 'upload-hers-done', 'sheet-write']) is(name, /^404$/)
-        is('file-climb', /^422,422,422$/)
-        // A name is made fit, as everywhere in the library: no part of it is a folder, or the one above.
-        is('file-name', /^(\|(?!\.{1,2}(,|$))[^/\\,]+(,|$)){4}$/)
-        for (const name of ['file-picture', 'file-in-aina', 'upload-in-aina', 'own-script']) is(name, /^refused/)
-        is('file-list-own', /^own$/)
-        is('own-html-says', /^application\/octet-stream/)
         const inside = tab.frames().filter((f) => f !== tab.mainFrame() && f !== app)
         const loaded = inside.map((f) => f.url()).filter((u) => !/^(about:|chrome-error:|$)/.test(u))
         assert(loaded.length === 0, `the app framed ${loaded.join(' ')}`)

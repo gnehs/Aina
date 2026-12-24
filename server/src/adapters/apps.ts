@@ -30,6 +30,7 @@ import {
   manifestFile,
   manifestPolicy,
   noticePolicy,
+  outsideOrigins,
   type Policy,
   platformFiles,
 } from './app-policy'
@@ -642,6 +643,13 @@ export function createAppSite(deps: {
         trial: { ...tab, session: mine },
         ...(picture && { picture }),
       })
+    },
+
+    /** Whether the page in such a tab may ask that site: by the same list its own header is made of, as it is now. */
+    reaches({ session, place }: Parameters<AppTabDeps['reaches']>[0], origin: string): boolean {
+      const now = session()
+      const app = now && web.at(now, place)
+      return !!app && outsideOrigins(app.sites, deps.siteHosts()).includes(origin)
     },
 
     /** What went wrong before the app was even asked, on its way out under /app/ all the same. */

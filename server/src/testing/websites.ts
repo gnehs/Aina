@@ -108,6 +108,24 @@ const pages: Readonly<Record<string, Make>> = {
       '有外框的頁',
       `<h1>外層</h1><div style="height:120px"></div><iframe title="付款框" src="http://other.localhost:${port}/inner" width="420" height="200"></iframe>`,
     ),
+  // Wider than a phone, which then shows it smaller; `?zoom` starts in the middle of it.
+  '/wide': (url) =>
+    page(
+      '寬的頁',
+      `<meta name="viewport" content="width=device-width${url.searchParams.has('zoom') ? ',initial-scale=2,minimum-scale=0.25' : ''}"><div style="width:884px;height:1px"></div>
+      <style>button { position: absolute; width: 60px; height: 30px }</style>
+      <button style="left:200px;top:300px">按這裡</button><button style="left:453px;top:680px">刪除</button><button style="left:300px;top:1900px">底下</button>
+      <p id="said"></p><div style="height:2500px"></div>
+      <script>addEventListener('click', (e) => { document.title = e.target.textContent + ' ' + e.pointerType })</script>`,
+    ),
+  // What must not be sent, with nothing beside it, and under something that goes away when it is touched.
+  '/near': (url) =>
+    page(
+      '旁邊',
+      `<meta name="viewport" content="width=device-width"><style>body { margin: 0 } .at { position: absolute; left: 100px; top: 200px; width: 100px; height: 40px }</style>
+      <form method="post" action="/order"><button class="at">確認付款</button></form>
+      ${url.searchParams.has('over') ? `<div class="at" id="over" role="button">關閉</div><script>for (const e of ['touchstart', 'pointerdown', 'touchend', 'pointerup']) document.getElementById('over').addEventListener(e, (x) => x.currentTarget.remove())</script>` : ''}`,
+    ),
   '/inner': () =>
     page(
       '內層',

@@ -10,6 +10,7 @@ import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
 import { browserWords } from '../core/text-programs'
 import { announcer, nothingTold, type Told } from '../programs/config'
+import type { Lookup, Policy } from '../programs/dial'
 import { treeMemory } from '../programs/processes'
 import { createReach } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
@@ -34,6 +35,8 @@ export type HostConfig = {
   /** The settings, with what aina told last. */
   readonly read: (told: Told) => Live
   readonly words: { readonly hidden: string; readonly captcha: string }
+  /** Where names lead and how they are reached. Tests, which open no real site, say so themselves. */
+  readonly lookup?: Lookup
 }
 
 const takeBytes = 1024 * 1024
@@ -53,6 +56,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
 
   let opened: readonly OpenedAddress[] = []
   const reach = createReach({
+    ...config.lookup,
     own: live.network.own,
     realDns: () => live.network.realDns,
     allowPrivate: config.allowPrivate,
@@ -66,6 +70,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       : `browser program ready: ${config.chromium}`
   })
   const policy = reach.policy({ sites: () => null, opened: () => opened })
+  const outside: Policy = { ...reach.policy({ sites: () => null, opened: () => [] }), trusts: () => false }
 
   const emit = <N extends EventName>(event: N, value: Events[N], body?: Uint8Array) => {
     server.emit({ event, value } as BrowserEvent, body)
@@ -87,6 +92,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       dir: folderOf(profile),
       exe: config.chromium ?? '',
       proxy: { ...reach.lookup, policy },
+      outside,
       atStart: () => ({ graphics, timeZone: live.timeZone, maxMemoryMb: live.maxMemoryMb }),
       maxDownloadBytes: config.maxDownloadBytes,
       words: config.words,
@@ -211,6 +217,10 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     devtools: async (i) => await chromeOf(i.profile).devtools(i.tab, i.want),
     app_answer: async (i, body) => {
       chromes.get(i.profile)?.answerApp(i.ask, i.head, body)
+      return {}
+    },
+    site_answer: async (i) => {
+      chromes.get(i.profile)?.answerSite(i.ask, i.may)
       return {}
     },
     snapshot: async (i) => {

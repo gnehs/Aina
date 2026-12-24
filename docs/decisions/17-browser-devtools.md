@@ -5,7 +5,7 @@
 1. **開發者工具**：主控台、錯誤、網路請求。使用者在畫面下方看，Agent 用工具讀。
 2. **Agent 在瀏覽器裡測自己寫的 APP**：proxy 擋掉所有 Aina 自己的網址，APP 也在裡面，Agent 推了程式卻看不到結果。
 
-不做：元素檢查、中斷點、效能分析、覆蓋率、手機模擬清單、Agent 執行 JavaScript、官方 DevTools 介面。官方介面要把整套 CDP 接出來，其中 `DOM.setFileInputFiles`、`Page.navigate`、`IO.read` 能讀瀏覽器容器裡每個人的檔案，要逐一擋的東西太多。
+不做：元素檢查、中斷點、效能分析、覆蓋率、手機模擬清單（只有手機和電腦兩種尺寸，見[決定 61](61-agent-tries-apps.md)）、Agent 執行 JavaScript、官方 DevTools 介面。官方介面要把整套 CDP 接出來，其中 `DOM.setFileInputFiles`、`Page.navigate`、`IO.read` 能讀瀏覽器容器裡每個人的檔案，要逐一擋的東西太多。
 
 ## 第一段：開發者工具
 
@@ -101,7 +101,7 @@ M5 Pro、Chromium 161，同一台機器跑網頁、伺服器和看的人。
 
 ### 做法
 
-Agent 用 `browser_open` 的 `app` 打開專案裡的 APP 節點。那個分頁用 CDP 的 `Fetch` 攔下每一個請求：打自己網址的，由瀏覽器程式經原本的 unix socket 交給 Aina，Aina 用**這個 Agent 的身分**回答；其他的一律在瀏覽器裡就失敗。沒有任何連線送出去。
+Agent 用 `browser_open` 的 `app` 打開專案裡的 APP 節點。那個分頁用 CDP 的 `Fetch` 攔下每一個請求：打自己網址的，由瀏覽器程式經原本的 unix socket 交給 Aina，Aina 用**這個 Agent 的身分**回答；其他的一律在瀏覽器裡就失敗。頁面自己沒有任何連線送出去。這一版宣告而且擁有者開著的外部網站，由另一個空白頁代問（[決定 61](61-agent-tries-apps.md)）。
 
 ```
 Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：createAppSite（和人同一條路，換一種身分）
@@ -163,7 +163,7 @@ Agent 的分頁 ─ Fetch 攔下 ─ 瀏覽器程式 ─ unix socket ─ aina：
 | 是 Agent 的身分，不是主人的；修改紀錄寫 Agent 和 APP | `try-out.test.ts`：the page takes it for the visitor、the live page writes as the agent |
 | 答案和人拿到的一樣，標頭逐項比對，沒有 `set-cookie` | the answers are the ones a person gets |
 | 使用者自己的分頁、一般分頁打開 APP 的網址仍被拒絕；別的 Agent 碰不到這個分頁 | its address stays closed in every other tab、`verify-browser.ts` |
-| APP 連不到 Aina、別的 APP、外站和本機，WebSocket 也不行 | its program reaches its own address and nothing else |
+| APP 連不到 Aina、別的 APP、本機和沒開的外站，WebSocket 也不行 | its program reaches its own address and nothing else、[決定 61](61-agent-tries-apps.md) 的表 |
 | 撤銷 Agent、token、瀏覽器權限，降低角色，移出專案後立刻失敗，不說原因 | every way of taking its access back、a token taken back |
 | 票不能拿到別人的瀏覽器用 | a ticket is good for its own browser only |
 | 上線版的票開不了預覽版，反過來和換一個預覽版也不行 | a tab is for one address、`core/app-tab.test.ts` |

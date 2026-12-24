@@ -32,6 +32,7 @@ const tabOf = (lane: string, id = 't1'): TabInfo => ({
   back: true,
   forward: false,
   zoom: 1,
+  size: 'desktop',
   trouble: null,
   app: null,
 })
