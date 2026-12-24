@@ -457,7 +457,11 @@ describe('what is written down', () => {
     program.says = () => 'OUTPUT'
     await run('echo hello', { reason: '試試看' })
     await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
-    const [shell, command] = (await history(bob)).changes
+    // By what they are, not by place: what else happened in the same millisecond may stand between them.
+    const { changes } = await history(bob)
+    const [shell, command] = ['terminal_shell', 'terminal_command'].map((what) =>
+      changes.find((c) => c.detail?.change === what),
+    )
     expect(command).toMatchObject({
       ...{ action: 'terminal.run', reason: '試試看', actor: { kind: 'agent' } },
       detail: { change: 'terminal_command', text: 'echo hello', code: 0, why: 'exited' },
