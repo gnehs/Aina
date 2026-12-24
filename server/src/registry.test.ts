@@ -278,7 +278,7 @@ async function hiddenWorld() {
   })
   const changes = await w.ok<{ changes: { id: string; groupId: string; rows: { key: unknown[] }[] }[] }>(
     ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId: project },
   )
   // The owner's rename of the hidden node, in a task group with a visible rename; bob changed it since.
@@ -387,7 +387,7 @@ test('every action that changes something is refused in a read-only project, and
   const inIt = defs.filter((def) => def.scope === 'project')
   const state = async () => [
     await w.ok(ann.session, 'projects.get', { projectId: kept }),
-    await w.ok(ann.session, 'history.list_changes', { projectId: kept }),
+    await w.ok(ann.session, 'history.read_changes', { projectId: kept }),
     await w.ok(ann.session, 'files.list', { projectId: kept }),
   ]
   const before = await state()

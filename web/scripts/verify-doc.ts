@@ -904,7 +904,7 @@ try {
         const saved = async () => (await read()).markdown.includes('小安在舊分頁打的')
         for (let i = 0; i < 50 && !(await saved()); i++) await page.waitForTimeout(100)
         assert(await saved(), 'saved once 小安 is back')
-        const { changes } = await call<{ changes: { actor: { name: string } }[] }>(ann.page, 'history.list_changes', {
+        const { changes } = await call<{ changes: { actor: { name: string } }[] }>(ann.page, 'history.read_changes', {
           projectId,
         })
         assert(changes[0]?.actor.name === '小安', `written by ${changes[0]?.actor.name}`)

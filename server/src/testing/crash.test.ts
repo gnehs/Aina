@@ -56,7 +56,7 @@ async function everyPointReadable(w: World, ann: TestUser, projectId: ProjectId)
 }
 
 async function count(w: World, ann: TestUser, projectId: ProjectId, action: string) {
-  const r = await w.ok<{ changes: { action: string }[] }>(ann.session, 'history.list_changes', {
+  const r = await w.ok<{ changes: { action: string }[] }>(ann.session, 'history.read_changes', {
     projectId,
     limit: 500,
   })

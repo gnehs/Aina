@@ -54,7 +54,7 @@ const changes = (s: SheetWorld) =>
       reason: string | null
       detail: { cells?: string[] } | null
     }[]
-  }>(s.ann.session, 'history.list_changes', { projectId: s.project })
+  }>(s.ann.session, 'history.read_changes', { projectId: s.project })
 
 const undo = (s: SheetWorld, changeId: string) =>
   s.w.invoke(s.ann.session, 'history.undo', { projectId: s.project, changeId })
@@ -309,7 +309,7 @@ describe('a member with view', () => {
     expect((await s.step((b) => b.getActiveSheet().getRange('A1').setValue(0), ben.session)).outcome).toMatchObject(
       denied,
     )
-    expect(await s.w.invoke(ben.session, 'history.list_changes', { projectId: s.project })).toMatchObject(denied)
+    expect(await s.w.invoke(ben.session, 'history.read_changes', { projectId: s.project })).toMatchObject(denied)
     expect(await column(s, 'A1:A2')).toEqual([1, 2])
     s.w.close()
   })

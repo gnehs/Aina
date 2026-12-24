@@ -308,7 +308,7 @@ async function scenario(seed: number, apart = false) {
   const held = gridOf((await s.load()).workbook)
   const { changes } = await s.w.ok<{ changes: { actor: { name: string }; rows: CellRow[] }[] }>(
     s.ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId: s.project, limit: 200 },
   )
   const writes = changes.flatMap((c) =>

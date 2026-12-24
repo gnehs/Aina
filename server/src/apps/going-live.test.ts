@@ -144,7 +144,7 @@ describe('what an agent of the owner pushes', () => {
     })
     const { changes } = await s.world.ok<{ changes: { actor: { name?: string }; detail: object | null }[] }>(
       ann.session,
-      'history.list_changes',
+      'history.read_changes',
       { projectId: project },
     )
     const [newest] = changes.filter((c) => (c.detail as { change?: string } | null)?.change === 'app_published')

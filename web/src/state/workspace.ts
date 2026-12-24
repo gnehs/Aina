@@ -211,7 +211,7 @@ function enqueue<T>(projectId: ProjectId, task: () => Promise<T>): Promise<T> {
 
 async function lastWriterOf(projectId: ProjectId, nodes: readonly (string | null)[]): Promise<string | null> {
   try {
-    const { changes } = await api.call('history.list_changes', { projectId, limit: 20 })
+    const { changes } = await api.call('history.read_changes', { projectId, limit: 20 })
     const hit = changes.find((c) => c.rows.some((r) => r.node !== null && nodes.includes(r.node)))
     return hit ? actorName(hit.actor) : null
   } catch {

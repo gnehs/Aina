@@ -10,7 +10,7 @@ import { actions, visitorReads } from '../registry'
 import { filesClient, putFiles } from '../testing/files'
 import { sheetWorld } from '../testing/sheet'
 import { cleanupTempDirs } from '../testing/tmp'
-import { createWorld, type World } from '../testing/world'
+import { createWorld, everyChange, type World } from '../testing/world'
 import { createGuestBudget, type GuestPolicy, guestAnswers, guestPolicy } from './guest-budget'
 
 afterEach(cleanupTempDirs)
@@ -540,7 +540,7 @@ describe('when a link stops', () => {
       const read = { projectId: t.p, limit: 2 }
       const { changes } = await t.w.ok<{ changes: { detail: { change: string } | null; actor: unknown }[] }>(
         t.ann.session,
-        'history.list_changes',
+        'history.read_changes',
         read,
       )
       expect(changes.filter((c) => c.detail?.change === 'link_closed')).toMatchObject([
@@ -658,7 +658,7 @@ describe('making and closing links', () => {
     await t.close(link.id)
     const agent = t.w.agentSession(t.w.agent(t.ann, 'Rakazo'))
     const read = (who: Session) =>
-      t.w.ok<{ changes: { detail: Record<string, unknown> | null }[] }>(who, 'history.list_changes', { projectId: t.p })
+      everyChange(t.w, who, t.p) as Promise<{ changes: { detail?: Record<string, unknown> | null }[] }>
     const mine = await read(t.ann.session)
     const links = mine.changes.map((c) => c.detail).filter((d) => String(d?.change).startsWith('link_'))
     expect(links).toEqual([

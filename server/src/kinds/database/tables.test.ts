@@ -46,7 +46,7 @@ async function setup(title = '旅行') {
     const def = w.aina.registry.byName(action)
     return {
       projectId,
-      ...(['database.tables', 'database.sql', 'history.list_changes'].includes(action) ? {} : { nodeId }),
+      ...(['database.tables', 'database.sql', 'history.read_changes'].includes(action) ? {} : { nodeId }),
       ...(def && mutates(def) ? { basis: await basis(), reason: '整理' } : {}),
     }
   }
@@ -353,7 +353,7 @@ describe('writing several tables at once', () => {
     })
     const linked = await s.read<Query>('database.query', { table: '明細' })
     expect(linked.rows.map((r) => r.cells.訂單)).toEqual([[`A001 (${id})`], [`A001 (${id})`]])
-    const { changes } = await s.read<{ changes: { detail: unknown }[] }>('history.list_changes', { limit: 1 })
+    const { changes } = await s.read<{ changes: { detail: unknown }[] }>('history.read_changes', { limit: 1 })
     expect(changes[0]?.detail).toMatchObject({
       change: 'database_tables',
       tables: [

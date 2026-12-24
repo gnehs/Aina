@@ -301,7 +301,7 @@ try {
     assert((await app()).live !== null, 'not live')
     const { changes } = await call<{ changes: { action: string; actor: { kind: string } }[] }>(
       page,
-      'history.list_changes',
+      'history.read_changes',
       { projectId },
     )
     const by = (action: string) => changes.filter((c) => c.action === action).map((c) => c.actor.kind)

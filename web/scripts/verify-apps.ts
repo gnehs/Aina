@@ -781,7 +781,7 @@ try {
     await shot(page, 'embedded')
     const { changes } = await call<{ changes: { action: string; via: { kind: string; appId?: string } }[] }>(
       page,
-      'history.list_changes',
+      'history.read_changes',
       { projectId, limit: 1 },
     )
     assert(changes[0]?.via.kind === 'app' && changes[0].via.appId === node, JSON.stringify(changes[0]))

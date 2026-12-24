@@ -19,7 +19,7 @@ import {
 } from '../testing/apps'
 import { type FakeService, fakeService, say } from '../testing/fake-service'
 import { cleanupTempDirs } from '../testing/tmp'
-import type { TestAgent, TestUser } from '../testing/world'
+import { everyChange, type TestAgent, type TestUser } from '../testing/world'
 import type { ConnectCaller, createAppConnections } from './app-connections'
 
 setDefaultTimeout(30_000)
@@ -753,8 +753,7 @@ test('deleting the project ends what is on its way out for it', async () => {
 type Recorded = {
   changes: { id: string; kind: string; at: string; actor: { name: string }; detail: ChangeDetail | null }[]
 }
-const history = (session: Session) =>
-  s.world.ok<Recorded>(session, 'history.list_changes', { projectId: project, limit: 200 })
+const history = (session: Session) => everyChange(s.world, session, project) as Promise<Recorded>
 const reached = async () =>
   (await history(ann.session)).changes.filter((c) => c.detail?.change === 'app_reach').map((c) => c.detail)
 

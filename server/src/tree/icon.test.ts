@@ -31,7 +31,7 @@ test('a node icon can be set, cleared and undone, and a stale basis conflicts', 
   await w.ok(ann.session, 'tree.set_icon', { projectId, basis: (await read()).basis, nodeId: id, icon: null })
   expect(await iconOf(id)).toBeNull()
 
-  const [latest] = (await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', { projectId }))
+  const [latest] = (await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', { projectId }))
     .changes
   await w.ok(ann.session, 'history.undo', { projectId, changeId: latest?.id })
   expect(await iconOf(id)).toBe('map-point')

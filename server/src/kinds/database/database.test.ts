@@ -99,7 +99,7 @@ async function setup() {
     })
   const changes = async () =>
     (
-      await w.ok<{ changes: { id: string; action: string; detail: Detail }[] }>(ann.session, 'history.list_changes', {
+      await w.ok<{ changes: { id: string; action: string; detail: Detail }[] }>(ann.session, 'history.read_changes', {
         projectId,
       })
     ).changes

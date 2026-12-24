@@ -213,7 +213,7 @@ test('a Word file becomes a doc with its pictures in the library beside it', asy
   await s.run('報告.docx', await fixture('report.docx'), { title: '報告' })
   const folders = async () => [...new Set((await s.files.list()).files.map((f) => f.folder))].sort()
   expect(await folders()).toEqual(['', '報告的圖片', '報告的圖片 2'])
-  const { changes } = await s.w.ok<{ changes: { id: string }[] }>(s.ann.session, 'history.list_changes', {
+  const { changes } = await s.w.ok<{ changes: { id: string }[] }>(s.ann.session, 'history.read_changes', {
     projectId: s.projectId,
   })
   await s.w.ok(s.ann.session, 'history.undo', { projectId: s.projectId, changeId: changes[0]?.id })
@@ -310,12 +310,12 @@ test('what is made goes where it was asked, remembers its file, and undoes in on
 
   const { changes } = await s.w.ok<{ changes: { id: string; detail?: unknown }[] }>(
     s.ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId: s.projectId },
   )
   expect(JSON.stringify(changes)).toContain('"change":"imported"')
   const made = await s.run('四.csv', 'a,b\n1,2\n')
-  const { changes: now } = await s.w.ok<{ changes: { id: string }[] }>(s.ann.session, 'history.list_changes', {
+  const { changes: now } = await s.w.ok<{ changes: { id: string }[] }>(s.ann.session, 'history.read_changes', {
     projectId: s.projectId,
   })
   await s.w.ok(s.ann.session, 'history.undo', { projectId: s.projectId, changeId: now[0]?.id })
@@ -584,7 +584,7 @@ describe('a workbook with several worksheets', () => {
     ])
     const { changes } = await s.w.ok<{ changes: { id: string; detail: unknown }[] }>(
       s.ann.session,
-      'history.list_changes',
+      'history.read_changes',
       { projectId: s.projectId, limit: 1 },
     )
     expect(changes[0]?.detail).toMatchObject({

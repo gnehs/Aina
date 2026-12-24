@@ -20,7 +20,7 @@ const code = async (w: World, who: TestUser, action: string, input: object) => {
 }
 const places = (list: { files: { folder: string; name: string }[] }) => list.files.map((f) => `${f.folder}/${f.name}`)
 const undoLast = async (w: World, who: TestUser, projectId: string) => {
-  const { changes } = await w.ok<{ changes: { id: string }[] }>(who.session, 'history.list_changes', { projectId })
+  const { changes } = await w.ok<{ changes: { id: string }[] }>(who.session, 'history.read_changes', { projectId })
   return w.invoke(who.session, 'history.undo', { projectId, changeId: changes[0]?.id })
 }
 
@@ -182,7 +182,7 @@ test('every kind of change is in the history and can be undone', async () => {
     expect((await undoLast(w, ann, projectId)).ok).toBe(true)
     expect((await files.list()).files).toMatchObject([{ folder: '', name: 'a.txt', tags: [], version: 2 }])
   }
-  const { changes } = await w.ok<{ changes: { action: string }[] }>(ann.session, 'history.list_changes', { projectId })
+  const { changes } = await w.ok<{ changes: { action: string }[] }>(ann.session, 'history.read_changes', { projectId })
   const seen = changes.map((c) => c.action)
   for (const kind of ['upload', 'rename', 'move', 'tag', 'delete']) expect(seen).toContain(`files.${kind}`)
   w.close()
@@ -193,7 +193,7 @@ test('one file’s own history leaves other files’ changes out', async () => {
   const a = await files.upload('a.txt', 'a')
   await files.upload('b.txt', 'b')
   await files.write('files.rename', { fileId: a.id, name: 'c.txt' })
-  const { changes } = await w.ok<{ changes: { action: string }[] }>(ann.session, 'history.list_changes', {
+  const { changes } = await w.ok<{ changes: { action: string }[] }>(ann.session, 'history.read_changes', {
     projectId,
     row: { table: '_aina_files', key: [a.id] },
   })
@@ -204,7 +204,7 @@ test('one file’s own history leaves other files’ changes out', async () => {
 test('undoing the first upload is refused while a later version stands on it', async () => {
   const { w, ann, projectId, files } = await setup()
   await files.upload('a.txt', '第一版')
-  const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', { projectId })
+  const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', { projectId })
   const f = await files.upload('a.txt', '第二版')
   const changeId = changes[0]?.id
   expect(await code(w, ann, 'history.undo', { projectId, changeId })).toBe('undo_conflict')

@@ -130,7 +130,7 @@ test('changes made in the same millisecond list newest first', async () => {
   for (const [i, n] of names.entries()) {
     await w.ok(ann.session, 'tree.create_node', { projectId, basis: i, parentId: null, kind: 'doc', title: n })
   }
-  const { changes } = await w.ok<{ changes: { summary: string }[] }>(ann.session, 'history.list_changes', {
+  const { changes } = await w.ok<{ changes: { summary: string }[] }>(ann.session, 'history.read_changes', {
     projectId,
   })
   const titles = changes.map((c) => names.find((n) => JSON.stringify(c).includes(n)))
@@ -146,7 +146,7 @@ test('events in the same millisecond, which leave the project clock where it was
   for (const n of names) await w.ok(ann.session, 'projects.rename', { projectId, name: n, ignoreSimilar: true })
   const { changes } = await w.ok<{ changes: { action: string; detail: { to?: string } | null }[] }>(
     ann.session,
-    'history.list_changes',
+    'history.read_changes',
     { projectId },
   )
   const renamed = changes.filter((c) => c.action === 'projects.rename').map((c) => c.detail?.to)

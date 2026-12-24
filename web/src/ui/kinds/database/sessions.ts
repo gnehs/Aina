@@ -55,7 +55,7 @@ function serverLink(projectId: ProjectId, nodeId: NodeId, tableId: string, point
     },
     write: point ? null : writesTo(projectId, nodeId, tableId),
     async writers() {
-      const { changes } = await api.call('history.list_changes', { projectId, limit: 30 })
+      const { changes } = await api.call('history.read_changes', { projectId, limit: 30 })
       const who = new Map<string, string>()
       for (const c of changes) {
         for (const r of c.rows) {

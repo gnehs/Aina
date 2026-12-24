@@ -141,7 +141,7 @@ test('a picture comes with every name a person is shown, and with none an agent 
     projectId: project,
   })
   expect(points.points[0]).toMatchObject({ by: { agentId: agent.id, image: agents1, onBehalfOf: { image } } })
-  const history = await w.ok<{ changes: { actor: unknown }[] }>(ming.session, 'history.list_changes', {
+  const history = await w.ok<{ changes: { actor: unknown }[] }>(ming.session, 'history.read_changes', {
     projectId: project,
   })
   expect(history.changes.some((c) => (c.actor as { image?: string }).image === image)).toBe(true)

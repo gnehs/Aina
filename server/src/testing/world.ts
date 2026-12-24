@@ -211,3 +211,26 @@ export function createWorld(dir: string = tempDir('aina-world'), options: WorldO
 }
 
 export type World = ReturnType<typeof createWorld>
+
+/**
+ * The history as whoever asks can have it: people the whole rows; an agent all it can learn, which is each
+ * change `list_changes` lists, asked for in full.
+ */
+export async function everyChange(w: World, session: Session, projectId: ProjectId) {
+  // biome-ignore lint/suspicious/noExplicitAny: each test says what it reads of an entry
+  type Page = { changes: any[]; next?: string }
+  if (session.actor.kind === 'human') return w.ok<Page>(session, 'history.read_changes', { projectId, limit: 500 })
+  const all = async (input: object) => {
+    const found: Page['changes'] = []
+    let cursor: string | undefined
+    do {
+      const page = await w.ok<Page>(session, 'history.list_changes', { projectId, ...input, cursor })
+      found.push(...page.changes)
+      cursor = page.next
+    } while (cursor)
+    return found
+  }
+  const changes: Page['changes'] = []
+  for (const { id } of await all({ limit: 500 })) changes.push(...(await all({ changeId: id })))
+  return { changes }
+}

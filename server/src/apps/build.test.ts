@@ -202,6 +202,7 @@ test('styles that the page of an app stops are said with the line and what to wr
     ...main("import './pin'\nimport './more'"),
     [`${root}/src/pin.ts`]: [
       "const color = 'red'",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the app's own template, as a file of it
       'const pin = (name: string) => `<div class="pin" style="color:${color}">${name}</div>`',
       "document.body.innerHTML = pin('a') + '<b ' + 'style=\"top:1px\">' + '</b>'",
       "document.body.setAttribute('style', 'color:red')",

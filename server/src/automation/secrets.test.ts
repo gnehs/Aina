@@ -192,7 +192,7 @@ test('no secret is written anywhere readable: not in a file, a restore point, hi
     x.list(),
     x.w.ok(x.ann.session, 'secrets.mine', {}),
     x.w.ok(x.ann.session, 'secrets.of_project', { projectId: x.projectId }),
-    x.w.ok(x.ann.session, 'history.list_changes', { projectId: x.projectId }),
+    x.w.ok(x.ann.session, 'history.read_changes', { projectId: x.projectId }),
     ...(await x.runs(call.id)).map((r) =>
       x.w.ok(x.ann.session, 'automation.run_detail', { projectId: x.projectId, runId: r.id }),
     ),

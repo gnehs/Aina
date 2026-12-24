@@ -6,7 +6,7 @@ import { trackedTables } from '../../registry'
 import { putFiles } from '../../testing/files'
 import { logInvariantProblems } from '../../testing/invariant'
 import { cleanupTempDirs } from '../../testing/tmp'
-import { createWorld } from '../../testing/world'
+import { createWorld, everyChange } from '../../testing/world'
 import { type Column, convertCell, type Links, limits, matchNames, type Ref, refsNamed } from './model'
 
 afterEach(cleanupTempDirs)
@@ -73,7 +73,7 @@ async function setup() {
       ((r.cells[name] as string[] | undefined) ?? []).map((s) => s.replace(/ \(\w+\)$/, '')),
     )
   const undo = async () => {
-    const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', { projectId })
+    const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', { projectId })
     return w.invoke(ann.session, 'history.undo', { projectId, changeId: changes[0]?.id })
   }
   const rows = (nodeId: NodeId, input = {}, who: Session = ann.session) =>
@@ -336,7 +336,7 @@ describe('a database the reader may not see', () => {
       await act(agent, 'database.linkable', { nodeId: places }),
       await w.ok(agent, 'database.tables', { projectId }),
       await w.ok(agent, 'database.sql', { projectId, sql: 'SELECT * FROM "開銷"' }),
-      await w.ok(agent, 'history.list_changes', { projectId }),
+      await everyChange(w, agent, projectId),
       await w.ok(agent, 'search.query', { query: '秘密基地' }).catch(() => null),
     ]
     const all = JSON.stringify(said)
@@ -372,7 +372,7 @@ describe('a database the reader may not see', () => {
       ...{ projectId, changeId: made.ok && made.change?.changeId, reason: '收回' },
     })
     expect(issues(reverted)).toBe('undo_conflict')
-    const changes = await w.ok(agent, 'history.list_changes', { projectId })
+    const changes = await everyChange(w, agent, projectId)
     for (const said of [JSON.stringify(refused), JSON.stringify(reverted), JSON.stringify(changes)]) {
       for (const secret of [...spots, places, '清水寺']) expect(said).not.toContain(String(secret))
       // What the agent may see is still told.
@@ -387,8 +387,8 @@ describe('a database the reader may not see', () => {
     expect(hidden?.[0]).toContain(costs)
     await must(ann.session, 'database.set_view', { nodeId: places, config: { hidden, widths: { [`${hidden}`]: 90 } } })
     w.hide(ann, projectId, costs)
-    expect(JSON.stringify(await w.ok(agent, 'history.list_changes', { projectId }))).not.toContain(costs)
-    expect(JSON.stringify(await w.ok(ann.session, 'history.list_changes', { projectId }))).toContain(costs)
+    expect(JSON.stringify(await everyChange(w, agent, projectId))).not.toContain(costs)
+    expect(JSON.stringify(await w.ok(ann.session, 'history.read_changes', { projectId }))).toContain(costs)
   })
 
   test('keeps its links when an agent writes over or empties what it can see of them', async () => {

@@ -152,7 +152,7 @@ test('every agent of the owner renames a project and changes its icon, draft or 
   expect(await w.ok(agent, 'projects.rename', { projectId: made, name: '東京賞櫻', reason: '更清楚' })).toMatchObject({
     name: '東京賞櫻',
   })
-  const { changes } = await w.ok<{ changes: unknown[] }>(ann.session, 'history.list_changes', { projectId: made })
+  const { changes } = await w.ok<{ changes: unknown[] }>(ann.session, 'history.read_changes', { projectId: made })
   expect(changes).toContainEqual(
     expect.objectContaining({
       reason: '更清楚',

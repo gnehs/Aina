@@ -177,7 +177,7 @@ describe('its own folder', () => {
     // Who, and through which app.
     const { changes } = await s.world.ok<{ changes: { action: string; actor: unknown; via: unknown }[] }>(
       ann.session,
-      'history.list_changes',
+      'history.read_changes',
       { projectId: project, limit: 10 },
     )
     for (const action of ['files.start_own_upload', 'files.upload', 'files.rename', 'files.delete']) {
@@ -357,7 +357,7 @@ describe('the folder follows the app', () => {
     await p.upload('一.txt', '一')
     await files.write('files.move_folder', { from: '相片牆', to: '牆' })
     await files.write('files.move_folder', { from: '牆', to: '' })
-    const { changes } = await s.world.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', {
+    const { changes } = await s.world.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', {
       projectId: project,
       limit: 1,
     })
@@ -384,7 +384,7 @@ describe('the folder follows the app', () => {
     expect(await paths(files)).toEqual(['牆/二.txt'])
     const { changes } = await s.world.ok<{ changes: { id: string; action: string }[] }>(
       ann.session,
-      'history.list_changes',
+      'history.read_changes',
       { projectId: project, limit: 1 },
     )
     await s.world.ok(ann.session, 'history.undo', { projectId: project, changeId: changes[0]?.id })
@@ -437,7 +437,7 @@ describe('the folder follows the app', () => {
       reason: '整理',
     })
     expect(moved.ok).toBe(true)
-    const history = await s.world.invoke(session, 'history.list_changes', { projectId: project, limit: 20 })
+    const history = await s.world.invoke(session, 'history.read_changes', { projectId: project, limit: 20 })
     for (const said of [listed, moved]) {
       expect(JSON.stringify(said)).not.toContain(app.id)
       expect(JSON.stringify(said)).not.toContain('裁員名單')

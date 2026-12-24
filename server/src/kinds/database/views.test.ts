@@ -37,7 +37,7 @@ async function setup() {
     act('database.set_view', { nodeId, config, ...(viewId ? { viewId } : {}) })
   const schema = (...ops: Record<string, unknown>[]) => act('database.change_schema', { nodeId, ops, discard: true })
   const undo = async () => {
-    const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', { projectId })
+    const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', { projectId })
     return w.invoke(ann.session, 'history.undo', { projectId, changeId: changes[0]?.id })
   }
   return { w, ann, projectId, nodeId, act, must, views, names, change, add, set, schema, undo }
@@ -100,7 +100,7 @@ test('undoing brings a deleted view back, and never leaves a database without on
   await change({ op: 'delete', viewId: 'view_table' })
   expect(await names()).toEqual(['清單'])
   // The addition of the only view left, undone after the first one was deleted.
-  const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.list_changes', { projectId })
+  const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', { projectId })
   const undone = await w.invoke(ann.session, 'history.undo', { projectId, changeId: changes[1]?.id })
   expect(undone).toMatchObject({
     ok: false,

@@ -589,7 +589,7 @@ describe('who is connected', () => {
       reason: '測試',
     })
     expect(made.status).toBe(200)
-    expect(await w.ok(ann.session, 'history.list_changes', { projectId: travel })).toMatchObject({
+    expect(await w.ok(ann.session, 'history.read_changes', { projectId: travel })).toMatchObject({
       changes: expect.arrayContaining([
         expect.objectContaining({ actor: expect.objectContaining({ name: '絲揪', system: 'Rakazo' }) }),
       ]),

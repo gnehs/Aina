@@ -40,7 +40,7 @@ async function setup() {
       ...more,
     })
   const changes = async () =>
-    (await w.ok<{ changes: Change[] }>(ann.session, 'history.list_changes', { projectId: project })).changes
+    (await w.ok<{ changes: Change[] }>(ann.session, 'history.read_changes', { projectId: project })).changes
   const listed = async () => (await w.ok<Personas>(ann.session, 'agents.list', {})).agents[0]?.personas ?? []
   return { w, ann, ming, project, agent, session, introduce, basis, add, changes, listed }
 }
