@@ -114,19 +114,42 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   }, [live, tabId, onScreen, linked, blank])
 
   // A move shows at once, over whatever the server has said so far, until the server says the same.
-  const [moves, setMoves] = useState<readonly { readonly tab: string; readonly before: string | null }[]>([])
+  type TabMove = { readonly tab: string; readonly before: string | null }
+  const [moves, setMoves] = useState<readonly TabMove[]>([])
+  // Each says where a tab goes among the others as the one before left them, so they are sent in turn.
+  const [sending, setSending] = useState(false)
+  const unsent = useRef<TabMove[]>([])
+  /** The same as `sending`, at once: two keys may come before the next drawing. */
+  const underWay = useRef(false)
+  const sendMoves = async () => {
+    if (underWay.current) return
+    underWay.current = true
+    setSending(true)
+    try {
+      for (let next = unsent.current[0]; next; next = unsent.current[0]) {
+        unsent.current.shift()
+        await api.call('browser.move_tab', { projectId, ...next })
+      }
+    } catch (error) {
+      unsent.current = []
+      setMoves([])
+      reportFailure(error)
+    }
+    underWay.current = false
+    setSending(false)
+  }
   const row = useMemo(() => {
     const byId = new Map((desk?.tabs ?? []).map((x) => [x.id, x]))
     const ids = moves.reduce((all, m) => movedBefore(all, m.tab, m.before), [...byId.keys()] as readonly string[])
     return ids.flatMap((id) => byId.get(id) ?? [])
   }, [desk?.tabs, moves])
-  if (moves.length && desk?.tabs.every((x, i) => x.id === row[i]?.id)) setMoves([])
+  if (moves.length && !sending && desk?.tabs.every((x, i) => x.id === row[i]?.id)) setMoves([])
   // One the server never comes to agree with, because another screen moved it since, is given up.
   useEffect(() => {
-    if (!moves.length) return
+    if (!moves.length || sending) return
     const timer = setTimeout(() => setMoves([]), 3000)
     return () => clearTimeout(timer)
-  }, [moves])
+  }, [moves, sending])
 
   // Each tab has its own, as in any browser. Those of a tab that is not in front keep collecting.
   const [logs] = useState(() => new DevtoolsLogs(live))
@@ -290,11 +313,12 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     reload: (x) => (x.id === tabId ? live.go('reload') : void visit(x.url, { into: x, show: false })),
     duplicate: (x) => void visit(x.url || null, { beside: x.id }),
     move: (id, before) => {
-      setMoves((all) => [...all, { tab: id, before }])
-      void api.call('browser.move_tab', { projectId, tab: id, before }).catch((error: unknown) => {
-        setMoves([])
-        reportFailure(error)
-      })
+      const move = { tab: id, before }
+      setMoves((all) => [...all, move])
+      // Of several moves of one tab only the last says where it ends up.
+      if (unsent.current.at(-1)?.tab === id) unsent.current.pop()
+      unsent.current.push(move)
+      void sendMoves()
     },
   }
 

@@ -195,6 +195,21 @@ try {
     await order(second.page, ['書店', '燈具', '市集'])
     await p.waitForTimeout(400)
     await order(p, ['書店', '燈具', '市集'])
+    // Pressed again before the move before it has arrived.
+    const slowly = '**/api/actions/browser.move_tab'
+    for (const [key, then] of [
+      ['ArrowLeft', ['市集', '書店', '燈具']],
+      ['ArrowRight', ['書店', '燈具', '市集']],
+    ] as const) {
+      await p.route(slowly, (route) => setTimeout(() => void route.continue(), 700), { times: 1 })
+      await tab.focus()
+      await p.keyboard.press(`Alt+Shift+${key}`)
+      await p.keyboard.press(`Alt+Shift+${key}`)
+      await order(p, then)
+      await p.waitForTimeout(1200)
+      await order(p, then)
+      await order(second.page, then)
+    }
   })
 
   // Only a Mac asks for the menu this way; elsewhere it is a press like any other.
@@ -337,6 +352,9 @@ try {
     })
     for (let i = 0; i < 18; i++) await tablet.keyboard.press('Alt+Shift+ArrowLeft')
     await order(tablet, ['市集', '書店', '燈具', ...before.slice(3)])
+    // As the server has it too, before the page that sends it goes.
+    const kept = () => call<{ tabs: { title: string }[] }>(p, 'browser.state', { projectId })
+    await until(p, 'the order on the server', async () => (await kept()).tabs[0]?.title === '市集')
     await tablet.context().close()
   })
 
