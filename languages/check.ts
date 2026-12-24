@@ -4,14 +4,13 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Language } from '../server/src/core/languages'
-import { type Family, families, readDocument } from './documents'
+import { type Language, languages } from '../server/src/core/languages'
+import { type Family, families, readDocument, simplifiedDocument, switchIn } from './documents'
 import { brokenLinks } from './links'
 import { behind, digest, type Pair, readLock, sectionsOf } from './lock'
 import { type ModuleName, moduleNames, modules, repo, type Translation, translationsOf } from './modules'
 import { leavesOf, strange, wrongWith } from './words'
 import { simplified } from './write'
-import { toSimplified } from './zh-cn'
 
 /** The languages people and agents write. zh-CN is made from zh-TW, so there it is enough to be that. */
 export const written = (original: Language): Language[] =>
@@ -41,10 +40,11 @@ async function problemsOfWords(name: ModuleName, l: Translation): Promise<string
   ]
 }
 
-/** What stands in every language's document alike: the switch at its top, and anchors old links go to. */
+/** Without what stands in every language's document alike: where links go, and anchors old links go to. */
 const alike = (content: string) => content.replace(/<a (?:id|name)="[^"]*"/g, '').replace(/\]\([^)]*\)/g, '')
 
-function problemsOfFamily({ documents, original, pending }: Family): string[] {
+function problemsOfFamily(family: Family): string[] {
+  const { documents, original, pending, switched } = family
   const lock = readLock()
   return documents().flatMap((paths) => {
     const source = readDocument(paths[original])
@@ -52,8 +52,13 @@ function problemsOfFamily({ documents, original, pending }: Family): string[] {
     const missing = (path: string) => (pending ? [] : [`${path}: missing. It translates ${paths[original]}`])
     if (source === null) return missing(paths[original])
     const cn = readDocument(paths['zh-CN'])
-    const made = chinese === null || cn === toSimplified(chinese)
+    const made = chinese === null || cn === simplifiedDocument(chinese, paths, family)
+    const unswitched = languages.filter((l) => {
+      const content = switched ? readDocument(paths[l]) : null
+      return content !== null && !content.startsWith(`${switchIn(l, paths)}\n`)
+    })
     return [
+      ...unswitched.map((l) => `${paths[l]}: begins without ${switchIn(l, paths)}`),
       ...(cn === null
         ? missing(paths['zh-CN'])
         : made

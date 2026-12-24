@@ -1,7 +1,9 @@
 import { ButtonLink, List, ListItem, Notice } from '@aina/ui'
+import type { Language } from '@aina/ui/language'
 import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
+import { language } from '../../language'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { OpenAddresses } from './OpenAddresses'
@@ -9,7 +11,13 @@ import { Reading, Section, useReading } from './parts'
 import { type Listing, Problems, type Setting, SettingsForm, useServerSettings } from './server-form'
 
 const t = text.server
-const backendGuide = 'https://github.com/gnehs/Aina/blob/main/docs/guide/terminal.md#app-的後端'
+/** Whole, so that languages/links.ts sees where they go. */
+const backendGuide: Readonly<Record<Language, string>> = {
+  en: 'https://github.com/gnehs/Aina/blob/main/docs/guide/terminal.md#app-backends',
+  'zh-TW': 'https://github.com/gnehs/Aina/blob/main/docs/guide/zh-TW/terminal.md#app-的後端',
+  ja: 'https://github.com/gnehs/Aina/blob/main/docs/guide/ja/terminal.md#アプリのバックエンド',
+  'zh-CN': 'https://github.com/gnehs/Aina/blob/main/docs/guide/zh-CN/terminal.md#app-的后端',
+}
 
 /** Loads the settings for a page. Which page a setting is on, the server says. */
 function usePage(page: Setting['page']) {
@@ -231,7 +239,7 @@ function BackendStatus({ listing }: { listing: Listing | null }) {
           action={
             <ButtonLink
               small
-              href={backendGuide}
+              href={backendGuide[language]}
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`${words.guide}${text.app.newTab}`}

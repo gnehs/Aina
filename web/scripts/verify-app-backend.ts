@@ -392,7 +392,7 @@ try {
       const status = admin.page.getByRole('region', { name: 'APP 的後端', exact: true })
       await status.getByText(said.problem).waitFor()
       const guide = await status.getByRole('link', { name: '看使用說明（在新分頁開啟）' }).getAttribute('href')
-      assert(guide?.endsWith('/docs/guide/terminal.md#app-的後端'), String(guide))
+      assert(guide?.endsWith('/docs/guide/zh-TW/terminal.md#app-的後端'), String(guide))
       await status.scrollIntoViewIfNeeded()
       await checkNoOverflow(admin.page, 'body')
       await script.shot(admin.page, opts.mobile ? 'admin-problem-mobile-dark' : 'admin-problem')

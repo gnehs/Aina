@@ -6,6 +6,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { languages } from '../core/languages'
 import { firstUser, lastUser, probeA, probeB } from '../terminal/users'
 import { composeText, filledIn, guideLines, guideRuns, repoRoot, type Service, serviceOf, volumesOf } from './compose'
 import { rightsOf } from './docker'
@@ -132,13 +133,13 @@ test('no project’s number can be aina’s: the start script refuses all of the
   expect(Number(from)).toBeLessThanOrEqual(Math.min(probeA, probeB, firstUser))
   expect(Number(to)).toBeGreaterThanOrEqual(lastUser)
   // Those are the numbers the guide tells people not to use.
-  expect(guideLines().join('\n')).toContain(`${from} 到 ${to}`)
+  for (const l of languages) expect(guideLines(l).join('\n')).toMatch(new RegExp(`${from}(?: to | 到 |〜)${to}`))
 })
 
-test('the guide gives those who start aina without compose the same rights', () => {
-  const runs = guideRuns()
+test.each(languages)('the guide in %s gives those who start aina without compose the same rights', (l) => {
+  const runs = guideRuns(l)
   // What goes into Unraid's own field.
-  const fields = guideLines().filter((line) => line.startsWith('--'))
+  const fields = guideLines(l).filter((line) => line.startsWith('--'))
   expect([runs.length, fields.length]).toEqual([2, 2])
   const words = rightsOf(aina).join(' ')
   for (const line of [...runs, ...fields]) expect(line).toContain(words)

@@ -51,10 +51,9 @@ const placed: readonly Rule[] = [
 
 /** The longest wins, whatever the order here. */
 const words: readonly Rule[] = [
-  // As they are: what languages call themselves, and a heading in docs/decisions, which is not translated
+  // As they are: what languages call themselves
   ['繁體中文', '繁體中文'],
   ['日本語', '日本語'],
-  ['#核心沒有-landlock-時', '#核心沒有-landlock-時'],
 
   // Files, documents and data
   ['檔案', '文件'],

@@ -2,8 +2,9 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { languages } from '../core/languages'
 import { settingRow } from '../core/settings'
-import { repoRoot, serviceOf } from '../testing/compose'
+import { guideFolder, repoRoot, serviceOf } from '../testing/compose'
 
 const terminal = serviceOf('terminal')
 const { type: total } = settingRow('backend.total')
@@ -42,9 +43,11 @@ test('no folder every project can write in, and an end to what all of them take 
     ...Array.from({ length: most + 1 }, (_, i) => `/usr/aina/tmp/${i + 1}/own:size=64m,nr_inodes=10k,mode=0700`),
   ])
   // What someone who keeps a compose.yaml of their own pastes into it.
-  const guide = readFileSync(join(repoRoot, 'docs/guide/install.md'), 'utf8')
-  const pasted = [...guide.matchAll(/^ +- (\/usr\/aina\S*)$/gm)].map((m) => m[1])
-  expect(pasted).toEqual((terminal.tmpfs as string[]).filter((line) => line.startsWith('/usr/aina')))
+  for (const l of languages) {
+    const guide = readFileSync(join(repoRoot, guideFolder(l), 'install.md'), 'utf8')
+    const pasted = [...guide.matchAll(/^ +- (\/usr\/aina\S*)$/gm)].map((m) => m[1])
+    expect([l, pasted]).toEqual([l, (terminal.tmpfs as string[]).filter((line) => line.startsWith('/usr/aina'))])
+  }
   expect(terminal.mem_limit).toMatch(/^\d+g$/)
   expect(terminal.pids_limit).toBeGreaterThan(200)
 })

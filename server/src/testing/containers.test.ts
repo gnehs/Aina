@@ -573,7 +573,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
 
   describe('one container', () => {
     test('started as the guide says, serves with no rights left, and Chromium still has its own sandbox', async () => {
-      const line = guideRuns().find((l) => l.endsWith(' aina-single')) ?? ''
+      const line = guideRuns('en').find((l) => l.endsWith(' aina-single')) ?? ''
       const given = line
         .replace(/^.*docker run/, '')
         .trim()

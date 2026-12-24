@@ -7,11 +7,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { allProblems, pairsOf, written } from './check'
-import { families, readDocument } from './documents'
+import { families, readDocument, simplifiedDocument } from './documents'
 import { caughtUp, digest, type Lock, readLock, writeLock } from './lock'
 import { moduleNames, modules, repo, translationsOf } from './modules'
 import { simplified } from './write'
-import { toSimplified } from './zh-cn'
 
 const args = process.argv.slice(2)
 const same = new Set(args.flatMap((a, i) => (args[i - 1] === '--same' ? [a] : [])))
@@ -34,11 +33,12 @@ for (const name of moduleNames) {
     else lock[file] = caughtUp(old[file] ?? {}, await pairsOf(name, l), holds(file))
   }
 }
-for (const { documents, original } of families) {
+for (const family of families) {
+  const { documents, original } = family
   for (const paths of documents()) {
     const source = readDocument(paths[original])
     const chinese = readDocument(paths['zh-TW'])
-    if (chinese !== null) put(paths['zh-CN'], toSimplified(chinese))
+    if (chinese !== null) put(paths['zh-CN'], simplifiedDocument(chinese, paths, family))
     for (const l of written(original)) {
       const path = paths[l]
       const content = readDocument(path)
