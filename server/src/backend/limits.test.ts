@@ -197,18 +197,32 @@ describe.skipIf(!able)('what everyone shares', () => {
     'nor is more kept of answers a process does not read',
     async () => {
       const b = await start()
-      const big: Env = async () => ({ kind: 'value', value: 'x'.repeat(10 << 20) })
-      const kinds = await act<string[]>(
+      const last = Promise.withResolvers<number>()
+      let calls = 0
+      const big: Env = async (call) => {
+        if (++calls === 10 && call.kind === 'action') last.resolve(Number(call.input))
+        return { kind: 'value', value: 'x'.repeat(10 << 20) }
+      }
+      const answers = act<string[]>(
         b.runner,
         unit(actor, 'usr_greedy'),
         `${ownSocket}
+       const mayRead = new Promise((r) => process.once('SIGUSR2', r))
+       const awake = setInterval(() => {}, 1000)
        s.pause()
-       const calls = Array.from({ length: 10 }, () => env({ kind: 'action', name: 'big', input: null }))
-       await new Promise((r) => setTimeout(r, 3000))
+       const calls = Array.from({ length: 10 }, () => env({ kind: 'action', name: 'big', input: process.pid }))
+       await mayRead
+       clearInterval(awake)
        s.resume()
        return (await Promise.all(calls)).map((a) => a.code ?? a.kind)`,
         big,
       )
+      const pid = await last.promise
+      await Bun.sleep(0)
+      // What aina sends arrives in its order: with this answered, the program has decided about all ten.
+      expect(await b.runner.problem()).toBeNull()
+      process.kill(pid, 'SIGUSR2')
+      const kinds = await answers
       expect(kinds.filter((k) => k === 'busy').length).toBeGreaterThanOrEqual(2)
       expect(kinds.filter((k) => k === 'value').length).toBeGreaterThanOrEqual(6)
     },
