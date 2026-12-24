@@ -15,8 +15,12 @@ type Saved = TriggerView & { action: { kind: string; title: string | null } }
 
 const act = <T = unknown>(name: string, input: object = {}, who: Session = x.ann.session) =>
   x.w.ok<T>(who, name, { projectId: x.projectId, ...(who.actor.kind === 'agent' && { reason: '測試' }), ...input })
-const save = (source: object, more: object = {}, who?: Session) =>
-  act<Saved>('automation.save', { name: '自己跑', source, action: { kind: 'app', nodeId: x.nodeId, ...more } }, who)
+const save = (source: object, more: object = {}, who?: Session, triggerId?: string) =>
+  act<Saved>(
+    'automation.save',
+    { ...(triggerId && { triggerId }), name: '自己跑', source, action: { kind: 'app', nodeId: x.nodeId, ...more } },
+    who,
+  )
 const hooked = async (hook = 'payments') => {
   const t = await save(webhook, { hook })
   return { ...t, url: t.url ?? '' }
@@ -68,7 +72,10 @@ test('a schedule calls scheduled() with its cron and the time it was due, once h
   expect((await x.rows()).length).toBe(before + 2)
   await act('automation.run', { triggerId: t.id })
   await round()
-  expect(await runs(t.id)).toMatchObject([{ state: 'done', source: 'manual', by: '小安' }, {}])
+  expect(await runs(t.id)).toMatchObject([
+    { state: 'done', source: 'manual', by: { kind: 'person', name: '小安' } },
+    {},
+  ])
 })
 
 test('one that breaks or takes too long is not tried again: nobody knows how far it got', async () => {
@@ -269,7 +276,13 @@ test('nothing runs while anything it needs is missing, and the reason is there t
 
 test('an agent may set one up for an app it can see, and is told of no other', async () => {
   const mine = await save(webhook, { hook: 'from-agent' }, x.bot)
-  expect([mine.savedBy, mine.standing]).toEqual([{ kind: 'agent', name: '小幫手' }, null])
+  const set = { kind: 'agent', name: '小幫手', owner: { id: x.ann.id, name: '小安' } }
+  expect([mine.savedBy, mine.standing]).toEqual([set, null])
+  // What it did later says who had set it up then, whoever changes it afterwards.
+  await post(mine.url ?? '', '早')
+  await round()
+  await save(webhook, { hook: 'from-agent' }, undefined, mine.id)
+  expect(await runs(mine.id)).toMatchObject([{ source: 'webhook', state: 'done', by: set }])
   const secret = await createNode(x.w, x.ann.session, x.projectId, 'app', '薪水計算')
   x.w.hide(x.ann, x.projectId, secret)
   const tried = (nodeId: string) =>

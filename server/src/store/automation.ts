@@ -40,6 +40,7 @@ export type Run = {
   readonly triggerId: TriggerId
   readonly projectId: ProjectId
   readonly source: RunSource
+  /** Who ran it by hand, or who had set up what ran by itself. null: skipped, or from before that was kept. */
   readonly by: By | null
   readonly scheduledFor: string | null
   readonly late: boolean

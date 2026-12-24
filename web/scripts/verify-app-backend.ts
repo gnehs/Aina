@@ -16,11 +16,14 @@ import {
   assert,
   call,
   checkNoOverflow,
+  connect,
   createScript,
+  must,
   removeSamples,
   setupLink,
   startServer,
   stopServer,
+  tool,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 9800)
@@ -136,6 +139,7 @@ try {
   let live = ''
   let orders = ''
   let folder = ''
+  let agentToken = ''
   const clone = join(work, 'clone')
 
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
@@ -185,6 +189,7 @@ try {
       name: null,
       expiresAt: null,
     })
+    agentToken = token
     const app = await get()
     folder = app.folder
     await git(work, ['clone', '-q', app.repo.replace('://', `://agent:${token}@`), clone])
@@ -322,6 +327,24 @@ try {
     await phone.context.close()
     const before = (await get()).versions.find((v) => v.number === 2)
     await act('apps.publish', { nodeId: node, buildId: before?.buildId })
+  })
+
+  await script.step(page, '自動化：AI 夥伴設的，清單、詳細內容和執行紀錄都寫是誰設的，擁有者關得掉', async () => {
+    const mcp = await connect(`${BASE}/mcp`, agentToken)
+    const action = { kind: 'app', nodeId: node }
+    const source = { kind: 'cron', cron: '0 18 * * *' }
+    must(await tool(mcp, 'save_trigger', { projectId, name: '晚上結單', source, action, reason: '小安要晚上也結一次' }))
+    await mcp.close()
+    await page.goto(`${BASE}/p/${projectId}/automation`)
+    const main = page.getByRole('main')
+    await main.getByText('由 Rakazo，你的 AI 夥伴 設定').waitFor()
+    await main.getByRole('button', { name: '晚上結單', exact: true }).click()
+    await page.getByText('用 小安 的權限').waitFor()
+    await page.getByRole('button', { name: '現在執行' }).click()
+    await page.locator('.automation-runs').getByText('手動 · 小安').waitFor()
+    await script.shot(page, 'automation-by-agent')
+    await main.getByRole('switch', { name: '開啟「晚上結單」' }).click()
+    await page.getByText('已暫停「晚上結單」').waitFor()
   })
 
   await script.step(page, '設定 → 終端機：看得到後端能不能執行，開關就在下面，關掉馬上寫明', async () => {

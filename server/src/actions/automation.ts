@@ -8,7 +8,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { WriteMeta } from '../changes/committer'
 import type { AtLeast } from '../core/access'
-import { principalOf, type Session } from '../core/actor'
+import { principalOf, type Session, shownAgent } from '../core/actor'
 import type {
   By,
   CallAction,
@@ -148,10 +148,12 @@ export function createAutomation(deps: {
   let closed = false
   let swept = Number.NEGATIVE_INFINITY
 
-  const byOf = ({ actor }: Session): By => {
+  /** Of several agents behind one connection, the one that said it was it. */
+  const byOf = ({ actor }: Session, said: WriteMeta['actor']): By => {
     const userId = principalOf(actor)
     if (actor.kind === 'agent') {
-      return { kind: 'agent', agentId: actor.agentId, name: aina.agent(actor.agentId)?.name ?? '', owner: userId }
+      const name = said.kind === 'agent' ? shownAgent(said).name : (aina.agent(actor.agentId)?.name ?? '')
+      return { kind: 'agent', agentId: actor.agentId, name, owner: userId }
     }
     return { kind: 'person', userId, name: aina.user(userId)?.name ?? '' }
   }
@@ -214,7 +216,7 @@ export function createAutomation(deps: {
       const why: RunProblem | null = store.openRuns(t.id) ? 'still_running' : standing(t)
       if (why) return store.addSkipped(run, why, at.toISOString())
       const late = t.nextAt !== null && at.getTime() - Date.parse(t.nextAt) > automationPolicy.lateMs
-      const nothing = { by: null, eventId: null, content: null, contentType: null }
+      const nothing = { by: t.savedBy, eventId: null, content: null, contentType: null }
       store.addRun({ ...run, ...nothing, source: 'cron', late, at: at.toISOString() })
       failpoint('schedule.before_commit')
     })
@@ -382,7 +384,7 @@ export function createAutomation(deps: {
       aina.transaction(() => {
         if (eventId) store.addEvent(t.id, eventId, iso)
         store.addRun({
-          ...{ id: newId.run(), triggerId: t.id, projectId: t.projectId, source: 'webhook', by: null },
+          ...{ id: newId.run(), triggerId: t.id, projectId: t.projectId, source: 'webhook', by: t.savedBy },
           ...{ scheduledFor: null, late: false, eventId, at: iso },
           content: body.length ? body : null,
           contentType: headers.get('content-type')?.slice(0, 200) ?? null,
@@ -413,8 +415,14 @@ export function createAutomation(deps: {
     return secret === null ? null : `${deps.siteUrl()}/hooks/${t.id}/${secret}`
   }
 
+  /** `owner`: whose agent it is. */
+  const shapeBy = (by: By) => ({
+    ...{ kind: by.kind, name: by.name },
+    owner: by.kind === 'agent' ? { id: by.owner, name: aina.user(by.owner)?.name ?? '' } : null,
+  })
   const shapeRun = (r: Run) => ({
-    ...{ id: r.id, source: r.source, by: r.by?.name ?? null, state: r.state, scheduledFor: r.scheduledFor },
+    /** `by`: who ran it by hand, or who had set up what ran by itself. */
+    ...{ id: r.id, source: r.source, by: r.by && shapeBy(r.by), state: r.state, scheduledFor: r.scheduledFor },
     ...{ late: r.late, times: r.times, attempts: r.attempts, nextAt: r.nextAt, status: r.status },
     ...{ createdAt: r.createdAt, endedAt: r.endedAt, hasContent: r.hasContent },
     problem: r.problem && { code: r.problem, message: text.automation.problems[r.problem] },
@@ -456,7 +464,9 @@ export function createAutomation(deps: {
       paused: t.paused,
       siteWanted: siteWanted(t),
       standing: why && { code: why, message: text.automation.problems[why] },
-      savedBy: { kind: t.savedBy.kind, name: t.savedBy.name },
+      savedBy: shapeBy(t.savedBy),
+      /** Whose permissions it has. */
+      runsAs: aina.user(t.principal)?.name ?? '',
       lastRun: last ? shapeRun(last) : null,
     }
   }
@@ -546,7 +556,7 @@ export function createAutomation(deps: {
         paused,
         nextAt: paused ? null : nextOf({ on }),
         principal: principalOf(actor),
-        savedBy: byOf(h.session),
+        savedBy: byOf(h.session, meta.actor),
         createdAt: before?.createdAt ?? at,
         updatedAt: at,
       }
@@ -594,7 +604,7 @@ export function createAutomation(deps: {
     },
 
     /** Now, or once more what an earlier run received. */
-    run(h: Developing, input: { triggerId: TriggerId; runId?: RunId | undefined }) {
+    run(h: Developing, meta: WriteMeta, input: { triggerId: TriggerId; runId?: RunId | undefined }) {
       const t = triggerIn(h, input.triggerId)
       const earlier = input.runId ? store.run(input.runId) : null
       if (input.runId && earlier?.triggerId !== t.id) return fail.notFound()
@@ -605,7 +615,14 @@ export function createAutomation(deps: {
       const source: RunSource = earlier ? 'replay' : 'manual'
       const id = newId.run()
       store.addRun({
-        ...{ id, triggerId: t.id, projectId: t.projectId, source, by: byOf(h.session), at: at.toISOString() },
+        ...{
+          id,
+          triggerId: t.id,
+          projectId: t.projectId,
+          source,
+          by: byOf(h.session, meta.actor),
+          at: at.toISOString(),
+        },
         ...{ scheduledFor: null, late: false, eventId: earlier?.eventId ?? null },
         content: earlier ? store.content(earlier.id) : null,
         contentType: earlier?.contentType ?? null,

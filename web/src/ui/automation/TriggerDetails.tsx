@@ -9,7 +9,7 @@ import { absoluteTime, comingTime } from '../format'
 import { Field } from '../main/Details'
 import { Waiting } from '../parts'
 import { Confirm, CopyField } from '../share/parts'
-import { type Act, type Trigger, Trouble, whenOf } from './AutomationPage'
+import { type Act, type Trigger, Trouble, useWho, whenOf } from './AutomationPage'
 
 type Run = Output<'automation.runs'>['runs'][number]
 type Detail = Output<'automation.run_detail'>
@@ -33,6 +33,7 @@ export function TriggerDetails({
 }) {
   const [confirming, setConfirming] = useState(false)
   const { source, action } = trigger
+  const who = useWho()
   const at = { projectId: project.id, triggerId: trigger.id }
   return (
     <div className="automation-details">
@@ -84,7 +85,8 @@ export function TriggerDetails({
             {action.secretName ? <Field label={t.secret}>{action.secretName}</Field> : null}
           </>
         )}
-        <Field label={t.savedBy}>{trigger.savedBy.name}</Field>
+        <Field label={t.savedBy}>{who(trigger.savedBy)}</Field>
+        <Field label={t.runsAs}>{t.permissionsOf(trigger.runsAs)}</Field>
       </dl>
       {source.kind === 'webhook' && !readOnly ? (
         <Hook project={project} trigger={trigger} signature={source.signature} act={act} busy={busy} />
@@ -253,6 +255,8 @@ function RunItem({
 }) {
   const [detail, setDetail] = useState<Detail | null>(null)
   const problem = run.state === 'done' ? null : run.problem
+  const who = useWho()
+  const byHand = run.source === 'manual' || run.source === 'replay'
   return (
     <details
       onToggle={(e) => {
@@ -275,7 +279,8 @@ function RunItem({
         <span className="automation-when">{absoluteTime(run.scheduledFor ?? run.createdAt)}</span>
         <span className="automation-from">
           {t.runSources[run.source]}
-          {run.by ? ` · ${run.by}` : ''}
+          {run.by && byHand ? ` · ${who(run.by)}` : ''}
+          {run.by?.kind === 'agent' && !byHand ? ` · ${t.setBy(who(run.by))}` : ''}
           {run.late ? ` · ${t.late}` : ''}
           {run.status ? ` · ${run.status}` : ''}
         </span>

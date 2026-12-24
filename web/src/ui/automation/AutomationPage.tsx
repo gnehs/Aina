@@ -333,6 +333,13 @@ function Asks({ project, listing, act, busy }: { project: Project; listing: List
 export const whenOf = ({ source }: Trigger) =>
   source.kind === 'cron' ? scheduleText(source.cron, source.timezone) : t.sources.webhook
 
+/** Its name, and for an agent whose it is. */
+export function useWho() {
+  const me = useWorkspace((s) => s.me?.id)
+  return ({ name, owner }: Trigger['savedBy']): string =>
+    owner ? text.history.agentOf(name, owner.id === me ? null : `${owner.name} `) : name
+}
+
 export const whatOf = ({ action }: Trigger) =>
   action.kind === 'app' ? t.runsApp(action.title) : t.calls(action.method, URL.parse(action.url)?.host ?? action.url)
 
@@ -377,7 +384,8 @@ function TriggerRow({
   busy: boolean
   readOnly: boolean
 }) {
-  const { source, standing, paused } = trigger
+  const { source, standing, paused, savedBy } = trigger
+  const who = useWho()
   const [next] = source.kind === 'cron' && !standing ? source.next : []
   return (
     <li className="automation-item" {...dataAttrs({ 'data-open': open, 'data-off': paused !== null })}>
@@ -396,6 +404,7 @@ function TriggerRow({
         <span className="automation-what">
           {whenOf(trigger)} · {whatOf(trigger)}
         </span>
+        {savedBy.kind === 'agent' ? <span className="automation-what">{t.setBy(who(savedBy))}</span> : null}
         <Trouble trigger={trigger} />
       </span>
       {next ? <span className="automation-next">{t.next(comingTime(next))}</span> : null}
