@@ -63,7 +63,7 @@ export function createAppRuns(deps: AppRunDeps, answerKept: number) {
       case 'threw':
         return came('app_threw')
       case 'unavailable':
-        return came('app_unavailable')
+        return came('app_unavailable', true)
     }
   }
 

@@ -187,11 +187,13 @@ export function createWorld(dir: string = tempDir('aina-world'), options: WorldO
       }
     },
     /** Marks a node agent_hidden. No action does this any more (docs/decisions/06). */
-    hide(owner: TestUser, projectId: ProjectId, nodeId: NodeId | string): void {
+    hide(owner: TestUser, projectId: ProjectId, nodeId: NodeId | string, hidden = true): void {
       const h = aina.gate.open(owner.session, projectId, { mode: 'write', role: 'use' })
       if (!h.ok) throw new Error(`hide: ${h.error.code}`)
       const meta = writeMetaFor(aina.aina, owner.session, 'test.hide', {})
-      commit(h.value, meta, 'unchecked', (tx) => tx.put(nodesTable, { ...tx.node(nodeId as NodeId), agent_hidden: 1 }))
+      commit(h.value, meta, 'unchecked', (tx) =>
+        tx.put(nodesTable, { ...tx.node(nodeId as NodeId), agent_hidden: hidden ? 1 : 0 }),
+      )
     },
     unknownProjectId: () => newId.project(),
     unknownNodeId: () => newId.node(),

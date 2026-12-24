@@ -646,6 +646,8 @@ describe.skipIf(!able)('its limits', () => {
     await eventually(() => gate.calls.length === 1)
     await b.host.stop()
     expect(await cut).toBe('crashed')
+    // Once aina has noticed. What it hands over before that counts as begun.
+    await eventually(() => b.runner.problem())
     expect(await why(act(b.runner, unit(actor), 'return 1'))).toBe('unavailable')
     expect(await b.runner.problem()).toBe(backendWords.no_program)
   }, 20_000)

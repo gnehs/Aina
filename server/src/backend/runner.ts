@@ -81,6 +81,10 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
   /** What `end` is ending at once. */
   const ending = new Set<(unit: UnitKey) => boolean>()
   const ownSocket = ownSocketPath('backend')
+  /** The program answered on this connection. Whatever fails from then on may have reached it. */
+  let here = false
+  /** How often `end` was asked for. */
+  let ends = 0
   const link = createLink<Requests, Events>(
     {
       socket,
@@ -265,10 +269,26 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
   }
 
   function lost() {
+    here = false
     for (const [id, run] of runs) {
       over(id, run)
       broke(run, new RunFailure('crashed', 'the backend program is gone'))
     }
+  }
+
+  /** Before a run is handed over: a program that is not there, as while everything restarts, began nothing. */
+  async function reach() {
+    if (here) return
+    const before = ends
+    try {
+      await link.ask('hello', {})
+    } catch (e) {
+      console.error(`backend: ${e instanceof Error ? e.message : String(e)}`)
+      throw new RunFailure('unavailable', backendWords.no_program)
+    }
+    here = true
+    // It may have been this run's process that was to end, and nobody knew of the run yet.
+    if (ends !== before) throw new RunFailure('busy', '')
   }
 
   function start(unit: Unit, env: Env, scheduled: boolean) {
@@ -303,7 +323,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
     } catch (e) {
       over(id, run)
       console.error(`backend: ${e instanceof Error ? e.message : String(e)}`)
-      throw new RunFailure('unavailable', backendWords.no_program)
+      throw new RunFailure('crashed', 'the backend program is gone')
     }
   }
 
@@ -330,6 +350,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
     },
 
     async fetch(unit: Unit, request: BackendRequest, env: Env) {
+      await reach()
       if (request.signal.aborted) throw new RunFailure('timeout', 'whoever asked is gone')
       const { id, run, key } = start(unit, env, false)
       const gone = () => {
@@ -351,6 +372,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
     },
 
     async scheduled(unit, at, env) {
+      await reach()
       const { id, run, key } = start(unit, env, true)
       await send(id, run, 'scheduled', {
         run: id,
@@ -363,6 +385,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
     },
 
     async end(which, graceMs) {
+      ends++
       // Nothing was ever asked of it, so nothing of it runs.
       if (!link.connected) return
       if (graceMs <= 0) ending.add(which)

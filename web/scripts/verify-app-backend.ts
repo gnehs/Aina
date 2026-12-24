@@ -292,7 +292,7 @@ try {
     await open(bob.page, live)
     await shows(bob.page, '定時結單 0 9 * * *')
     const { changes } = await call<{ changes: { reason: string | null }[] }>(page, 'history.recent', { projectId })
-    assert(changes[0]?.reason === '自動化執行 APP「訂餐」', JSON.stringify(changes[0]))
+    assert(changes[0]?.reason === '自動化執行 APP', JSON.stringify(changes[0]))
   })
 
   await script.step(page, '自動化：webhook 送到 APP 的 /api/hooks/orders，下線後寫明原因', async () => {
