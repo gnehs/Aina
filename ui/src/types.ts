@@ -526,8 +526,8 @@ export interface Ui {
   /** 左右滑的照片或卡片。重要內容不要放。
    * @example <Carousel label="景點">…</Carousel> */
   Carousel(props: CarouselProps): ReactElement
-  /** 名稱和值，例如小計。多筆用 Table。
-   * @example <DetailList><DetailRow label="合計">$9</DetailRow></DetailList> */
+  /** 名稱和值：一筆的明細和小計。一個人或一張單裡有好幾樣東西時，一樣一列，最後一列是合計，不要串成一行字。
+   * @example <Card title={<><Avatar small name="小美" /> 小美</>}><DetailList><DetailRow label="門票 × 2">$1,000</DetailRow><DetailRow label="合計" strong>$1,000</DetailRow></DetailList></Card> */
   DetailList(props: DetailListProps): ReactElement
   DetailRow(props: DetailRowProps): ReactElement
   /** 超過 50 筆的清單先列 50 筆，下面放它。有篩選時先篩再 slice，total 給篩完的筆數。
