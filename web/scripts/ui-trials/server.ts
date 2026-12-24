@@ -38,7 +38,8 @@ async function freePort(): Promise<number> {
   const taken = (existsSync(TRIALS) ? readdirSync(TRIALS) : []).flatMap((n) =>
     existsSync(placeOf(n).info) ? [trialNamed(n).port] : [],
   )
-  for (let port = Number(process.env.VERIFY_PORT ?? 9400); port < 9500; port++) {
+  const first = Number(process.env.VERIFY_PORT ?? 9400)
+  for (let port = first; port < first + 100; port++) {
     if (taken.includes(port)) continue
     const free = await new Promise<boolean>((resolve) => {
       const s = createServer()
@@ -47,7 +48,7 @@ async function freePort(): Promise<number> {
     })
     if (free) return port
   }
-  throw new Error('no free port between 9400 and 9500')
+  throw new Error(`no free port between ${first} and ${first + 100}`)
 }
 
 /** Goes on after this script ends, until `stop`. */
