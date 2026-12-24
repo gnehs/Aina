@@ -25,7 +25,7 @@ description: APP 构建失败、打开是空白、后端出错、读不到或写
 | 文件那一列空白 | 文件不在这个 APP 自己的文件夹 | 用 `files.upload()` 存进来。要读文件库其他地方才把 `aina.json` 的 `files` 设成 `true` |
 | `not_found` | 节点没写进 `aina.json`、已经删除，或这个人看不到 | 补上声明，重新推送 |
 | 外部的图片或 `fetch` 被挡，控制台说违反 Content Security Policy | 主机名称没写进 `sites`，这一版还没上线，或所有者关掉了 | 对 `get_app` 的 `reach.open`。在 `reach.closed` 的，请所有者在 APP 的“详细信息”打开，再重新打开画面 |
-| 你的浏览器里外部图片或 `fetch` 失败，但 `reach.open` 有那个主机 | 你的浏览器一律不连外部网站 | 不是坏了。请用户打开 `preview` 确认，不要为此改程序 |
+| 只有你的浏览器里外部图片或 `fetch` 失败，但 `reach.open` 有那个主机 | 你的浏览器不替画面送 `Authorization`，预览只送 `GET` 和 `HEAD`，也不收 16 MB 以上的文件和 `EventSource` | 是这几种就不是坏了，请用户打开 `preview` 确认，不要为此改程序 |
 | 按外部链接没出现“要打开外部网站吗？” | 控制台“Aina 没有打开链接”那一行写了原因。你的浏览器一律如此 | 照那一行改。你自己试到这行就够了，打开请用户确认 |
 | 按外部链接后画面变空白，控制台也没有“Aina 没有打开链接” | 这是旧版本，构建时还没有外部链接的功能 | 改一下那个 APP 的任何文件再推送 |
 | `fetch` 外部网站说 CORS | 对方不接受 `Origin: null` | 换一个服务，或改由你抓回来写进数据库 |
@@ -44,9 +44,9 @@ description: APP 构建失败、打开是空白、后端出错、读不到或写
 
 推送成功后，用 `browser_open` 打开 `preview`。主人可以关掉你的浏览器。关掉时就说明你没看过画面，不要在自己的电脑另外拼一个来看。
 
-1. `browser_read` 看文字和按钮，版面才用 `browser_screenshot`。截屏固定 1280 宽，看不到手机的样子，请用户预览时用手机看一次。
+1. `browser_read` 看文字和按钮，版面才用 `browser_screenshot`。电脑尺寸看完，用 `browser_act` 的 `resize` 把 `size` 填 `phone`，再读一次、截一次图，确认字没有挤在一起、没有东西超出画面，按钮也按得到。看完填 `desktop` 换回来。
 2. `browser_devtools` 的 `show` 填 `console` 看错误，填 `network` 看请求。
-3. `preview` 只能读，写入的按钮和表单都不会出现。写入的格式用 MCP 的 `write_rows` 加 `dry_run` 试，它会检查但不留下数据。告诉用户表单你没试过。外部网站的地图、图片和数据也一样：你看不到，请他打开 `preview` 确认。
+3. `preview` 只能读，写入的按钮和表单都不会出现。写入的格式用 MCP 的 `write_rows` 加 `dry_run` 试，它会检查但不留下数据。告诉用户表单你没试过。外部网站的地图、图片和数据看得到，但要在 `get_app` 的 `reach.open` 里；新写进 `sites` 的，那一版上线后才连得到。
 4. 要看有数据的样子，就自己建一个数据库放假数据，程序和 `aina.json` 暂时指过去，推一版来看。照片先传到文件库，`files` 暂时设成 `true`。看完一定要接回来再推一版，并删掉假数据。
 5. `version` 填 `live` 会真的写入用户的数据。没有得到同意就只看不按，也不要在他的数据库写测试行。
 

@@ -211,7 +211,7 @@ export type ListProps = {
 }
 export type ListItemProps = {
   title: ReactNode
-  /** 标题下面的小字。 */
+  /** 标题下面的小字，一两项短的。好几样东西（一张单的品项）不要串在这里，见 DetailList。 */
   meta?: ReactNode
   /** AinaIcon，一行是一个人时放 Avatar。 */
   icon?: ReactNode
@@ -396,8 +396,8 @@ export interface Ui {
   /** 直排，每项之间留空。
    * @example <Stack><Notice>…</Notice><Card title="总计">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
-  /** 排成格子，手机上变一列。Stat、Card 和图表都放得进去。
-   * @example <Grid><Stat label="总花费" value={12800} format="money" /><Stat label="天数" value={4} /></Grid> */
+  /** 排成格子，手机上变一列。Stat、Card 和图表都放得进去。短的数字卡给 phoneColumns，手机上才会并排。
+   * @example <Grid phoneColumns={2}><Stat label="总花费" value={12800} format="money" /><Stat label="天数" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
   /** 实心图标，代表一个东西：分类、地点、列表的一行。按钮和动作用 lucide-react。
@@ -476,7 +476,7 @@ export interface Ui {
   /** 表格，手机上每行变成卡片。
    * @example <Table label="花费" columns={[{ label: '名称', cell: (r) => r.cells['名称'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
   Table<Item>(props: TableProps<Item>): ReactElement
-  /** 列表，里面是 ListItem：标题、小字、图标和右边的动作。一行是一个人时 icon 放 Avatar。
+  /** 列表，里面是 ListItem：标题、小字、图标和右边的动作。一行是一个人时 icon 放 Avatar。一行里有好几样东西时改用 Card 加 DetailList。
    * @example <List label="旅伴"><ListItem icon={<Avatar name="小美" />} title="小美" meta="4 月 1 日加入" actions={<Badge tone="success">已付</Badge>} /></List> */
   List(props: ListProps): ReactElement
   ListItem(props: ListItemProps): ReactElement
@@ -526,8 +526,8 @@ export interface Ui {
   /** 左右滑的照片或卡片。重要内容不要放。
    * @example <Carousel label="景点">…</Carousel> */
   Carousel(props: CarouselProps): ReactElement
-  /** 名称和值，例如小计。多条用 Table。
-   * @example <DetailList><DetailRow label="合计">$9</DetailRow></DetailList> */
+  /** 名称和值：一条的明细和小计。一个人或一张单里有好几样东西时，一样一行，最后一行是合计，不要串成一行字。
+   * @example <Card title={<><Avatar small name="小美" /> 小美</>}><DetailList><DetailRow label="门票 × 2">$1,000</DetailRow><DetailRow label="合计" strong>$1,000</DetailRow></DetailList></Card> */
   DetailList(props: DetailListProps): ReactElement
   DetailRow(props: DetailRowProps): ReactElement
   /** 超过 50 条的列表先行 50 条，下面放它。有筛选时先筛再 slice，total 给筛完的条数。
@@ -539,8 +539,8 @@ export interface Ui {
   /** 二到四选一。大块内容用 Tabs。
    * @example <SegmentedControl label="查看" options={[{ value: 'a', label: '地图' }]} /> */
   SegmentedControl<Value extends string>(props: SegmentedControlProps<Value>): ReactElement
-  /** 超过十项或多选用它，否则 Select。
-   * @example <SearchSelect name="who" options={['小美']} /> */
+  /** 从很多选项里找，可以打字搜索：超过十项，或要选好几个（multiple）。不要把选项全部摊开成一排 Checkbox。
+   * @example <SearchSelect multiple aria-label="标签" options={['海边', '爬山']} value={[]} onChange={(tags) => console.log(tags)} /> */
   SearchSelect(props: SearchSelectProps): ReactElement
   /** 从哪天到哪天，结束不会早于开始。不要放两个 DateInput，两格的名称可以改。
    * @example <DateRangeInput startLabel="出发" endLabel="回来" value={{ start: '', end: '' }} onChange={({ start, end }) => console.log(start, end)} /> */

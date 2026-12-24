@@ -2786,6 +2786,7 @@ export const text: WebWords = {
       press: (l: string) => (l ? `在“${l}”按了键盘` : '按了键盘'),
       back: () => '回到上一页',
       reload: () => '刷新页面',
+      resize: (l: string) => (l === 'phone' ? '换成手机尺寸' : '换成电脑尺寸'),
       upload: (l: string) => `上传了 ${l}`,
       screenshot: () => '看了一次画面',
       devtools: () => '读了开发者工具',

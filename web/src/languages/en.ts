@@ -2957,6 +2957,7 @@ export const text: WebWords = {
       press: (l: string) => (l ? `Pressed keys in “${l}”` : 'Pressed keys'),
       back: () => 'Went back a page',
       reload: () => 'Reloaded the page',
+      resize: (l: string) => (l === 'phone' ? 'Switched to phone size' : 'Switched to desktop size'),
       upload: (l: string) => `Uploaded ${l}`,
       screenshot: () => 'Looked at the screen',
       devtools: () => 'Read the developer tools',
