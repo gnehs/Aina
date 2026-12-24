@@ -527,6 +527,18 @@ describe('what its answer can do at Aina’s address', () => {
   })
 })
 
+test('a page cannot make up a webhook’s event, however it writes the path; a preview may try it', async () => {
+  const at = ['api/hooks', 'api/hooks/pay', 'api//hooks/pay', 'api/%68ooks/pay', 'api/%2568ooks%2Fpay', 'api/HOOKS/pay']
+  const a = await open(ann)
+  for (const path of [...at, 'api/x/%2e%2e/hooks/pay', 'api/%5Chooks/pay', 'api/hooks/pay?x=1']) {
+    const res = await api(a, path, { method: 'POST' })
+    expect([path, res.status, res.headers.get('x-aina-error')]).toEqual([path, 403, 'not_allowed'])
+  }
+  expect(await (await api(a, 'api/hooksome')).text()).toBe('沒有這個路徑')
+  const trial = await open(ann, app.versions[0]?.previewUrl ?? '')
+  expect(await (await api(trial, 'api/hooks/pay', { method: 'POST' })).text()).toBe('沒有這個路徑')
+})
+
 describe('asking the outside', () => {
   test('the connections are told whose request it is, and only a live write may send one', async () => {
     const a = await open(ann)

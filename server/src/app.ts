@@ -28,6 +28,7 @@ import { createGuestBudget, type GuestBudget } from './adapters/guest-budget'
 import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } from './adapters/http'
 import { createApps } from './apps/service'
 import { createAppPages } from './auth/apps'
+import { automationCaller, automationSession } from './auth/automation'
 import { createConnections } from './auth/connect'
 import { createDirectory } from './auth/directory'
 import { resumeSession } from './auth/grantee'
@@ -485,6 +486,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const automation = createAutomation({
     ...{ aina, stores, gate, vault, secrets, outbound, siteUrl, now },
+    apps: { unattended: apps.web.unattended, backends, session: automationSession, caller: automationCaller },
     log: (message, error) => console.error(message, error),
   })
   const deletion = createDeletion({

@@ -1,6 +1,7 @@
 /**
  * An app with a server side, in headless Chromium: two people read and write one database through it, a
  * preview can only read, a new version takes page and program live together, and going back returns both.
+ * A schedule and a webhook made on the automation page run the same program.
  * The server runs the programs with the in-process stand-in (server/src/testing/serve-with-backend.ts).
  *
  *   bun run --cwd web verify     build, then check
@@ -27,8 +28,9 @@ const BASE = `http://localhost:${PORT}`
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-app-backend-'))
 const script = createScript({
   name: 'app-backend',
-  // A preview's write is refused, and the old page is told there is a new version.
-  expected: /Failed to load resource: the server responded with a status of (403|404|409|503)|ERR_CONNECTION_REFUSED/,
+  // A preview’s write is refused, the old page is told there is a new version, and a wrong name is not saved.
+  expected:
+    /Failed to load resource: the server responded with a status of (403|404|409|422|503)|ERR_CONNECTION_REFUSED/,
   pictures: {},
 })
 
@@ -69,8 +71,16 @@ const server = (orders: string, version: string) => `
 const orders = '${orders}'
 const badge = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>'
 export default {
+  async scheduled(controller, env) {
+    await env.database(orders).insert({ 名稱: '定時結單 ' + controller.cron })
+  },
   async fetch(request, env) {
     const { pathname } = new URL(request.url)
+    if (pathname === '/api/hooks/orders') {
+      const { item } = await request.json()
+      await env.database(orders).insert({ 名稱: '外面訂了' + item })
+      return Response.json({ took: item })
+    }
     if (pathname === '/api/badge') return new Response(badge, { headers: { 'content-type': 'image/svg+xml' } })
     if (pathname !== '/api/orders') return new Response('', { status: 404 })
     if (request.method === 'GET') {
@@ -257,6 +267,61 @@ try {
     await shows(bob.page, '點好了')
     for (let i = 0; i < 50 && (await count()) === had; i++) await bob.page.waitForTimeout(100)
     assert((await count()) === had + 1, 'the old program wrote the old words')
+  })
+
+  await script.step(page, '自動化：排程執行 APP 的 scheduled()，紀錄寫明是自動化做的', async () => {
+    await page.goto(`${BASE}/p/${projectId}/automation`)
+    const main = page.getByRole('main')
+    await main.getByRole('button', { name: '新增', exact: true }).click()
+    await main.getByLabel('名稱', { exact: true }).fill('每天早上結單')
+    await main.getByLabel('呼叫網址').and(page.locator(':checked')).waitFor()
+    await main.getByLabel('網址', { exact: true }).waitFor()
+    await main.getByLabel('執行 APP').check()
+    assert((await main.getByLabel('APP', { exact: true }).inputValue()) === node, 'the only app is not picked')
+    assert((await main.getByLabel('網址', { exact: true }).count()) === 0, 'it still asks for an address')
+    await script.shot(page, 'automation-form')
+    await main.getByRole('button', { name: '儲存' }).click()
+    await main.getByText('每天 09:00 · 執行「訂餐」').waitFor()
+    await page.getByRole('button', { name: '現在執行' }).click()
+    await page.locator('.automation-runs [data-state="done"]').waitFor()
+    await open(bob.page, live)
+    await shows(bob.page, '定時結單 0 9 * * *')
+    const { changes } = await call<{ changes: { reason: string | null }[] }>(page, 'history.recent', { projectId })
+    assert(changes[0]?.reason === '自動化執行 APP「訂餐」', JSON.stringify(changes[0]))
+  })
+
+  await script.step(page, '自動化：webhook 送到 APP 的 /api/hooks/orders，下線後寫明原因', async () => {
+    const main = page.getByRole('main')
+    await main.getByRole('button', { name: '新增', exact: true }).click()
+    await main.getByLabel('名稱', { exact: true }).fill('外面的訂單')
+    await main.getByLabel('Webhook').check()
+    await main.getByLabel('執行 APP').check()
+    await main.getByLabel('收件路徑').fill('/orders')
+    await main.getByRole('button', { name: '儲存' }).click()
+    await main.getByText('小寫英文、數字和 -，例如 payments').waitFor()
+    await main.getByLabel('收件路徑').and(page.locator(':focus')).waitFor()
+    await main.getByLabel('收件路徑').fill('orders')
+    await main.getByRole('button', { name: '儲存' }).click()
+    const url = await page.getByLabel('Webhook 網址').inputValue()
+    const sent = await fetch(url, { method: 'POST', body: '{"item":"珍奶"}' })
+    assert(sent.status === 200, `answered ${sent.status}`)
+    const run = page.locator('.automation-runs [data-state="done"]')
+    await run.click()
+    await page.getByRole('heading', { name: 'APP 的回應' }).waitFor()
+    await page.getByText('{"took":"珍奶"}').waitFor()
+    await script.shot(page, 'automation-webhook')
+    await act('apps.publish', { nodeId: node, buildId: null })
+    await main.getByText('APP 沒有上線的版本。自動化只執行上線的版本').first().waitFor()
+    assert((await fetch(url, { method: 'POST', body: '{}' })).status === 503, 'takes what it cannot run')
+    const phone = await script.open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    await phone.page.goto(`${BASE}/p/${projectId}/automation`)
+    await phone.page.getByRole('button', { name: '外面的訂單', exact: true }).tap()
+    await phone.page.getByText('POST /api/hooks/orders').waitFor()
+    await checkNoOverflow(phone.page, 'main')
+    await script.shot(phone.page, 'automation-mobile-dark')
+    await phone.context.close()
+    const before = (await get()).versions.find((v) => v.number === 2)
+    await act('apps.publish', { nodeId: node, buildId: before?.buildId })
   })
 
   await script.step(page, '設定 → 終端機：看得到後端能不能執行，開關就在下面，關掉馬上寫明', async () => {

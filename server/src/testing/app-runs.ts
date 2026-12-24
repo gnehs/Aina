@@ -83,17 +83,18 @@ export async function setupAppRuns(site: WorldOptions = {}) {
     ...{ s, w, ann, agent, bot, projectId, trips, nodeId, folder, backend, outside, during, repo, push, manifest },
     first: newest,
     goLive: (buildId: string | null) => publish(w, ann, projectId as ProjectId, nodeId, buildId),
+    overview: () => overview(w, ann.session, projectId, nodeId),
     async agree() {
       const { versions } = await overview(w, ann.session, projectId, nodeId)
       const [c] = versions[0]?.connects ?? []
       if (c) await w.ok(ann.session, 'apps.agree_connection', { projectId, nodeId, name: c.name, detail: c.detail })
     },
     async rows(): Promise<string[]> {
-      const { rows } = await w.ok<{ rows: { cells: { 名稱: string } }[] }>(ann.session, 'database.query', {
+      const { rows } = await w.ok<{ rows: { cells: { 名稱?: string } }[] }>(ann.session, 'database.query', {
         projectId,
         nodeId: trips,
       })
-      return rows.map((r) => r.cells.名稱)
+      return rows.map((r) => r.cells.名稱 ?? '')
     },
   }
   await x.agree()

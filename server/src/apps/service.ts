@@ -22,6 +22,7 @@ import {
   scopeOf,
   visitorScope,
 } from '../core/apps'
+import type { AppStanding } from '../core/automation'
 import type { PicturedActor } from '../core/avatar'
 import { type AppConnection, connectionDetail, connectionIn, connectionOf } from '../core/connections'
 import { Abort, fail, RuleViolation } from '../core/errors'
@@ -53,6 +54,10 @@ import { folderHash, type RepoFile, templateFor } from './template'
 const t = text.apps
 type AppRow = { readonly node_id: string; readonly dir: string; readonly live: string | null }
 type Developer = WriteHandle<AtLeast<'develop'>>
+/** What of an app would run now with nobody there, or why nothing does. */
+export type Unattended =
+  | { readonly ok: true; readonly place: AppPlace; readonly build: BuildId }
+  | { readonly ok: false; readonly why: AppStanding }
 
 export type AppDeps = {
   readonly aina: AinaDb
@@ -921,6 +926,23 @@ export function createApps(deps: AppDeps) {
   }
 
   const web = {
+    /**
+     * What of an app runs with nobody there: its live version, once the owner agreed to every service that one
+     * connects to. `session`: the automation's own.
+     */
+    unattended(session: Session, projectId: ProjectId, nodeId: NodeId): Unattended {
+      const no = (why: AppStanding) => ({ ok: false, why }) as const
+      const h = gate.open(session, projectId, { mode: 'read', role: 'use' })
+      const node = h.ok ? h.value.view().findNode(nodeId) : null
+      const app = h.ok && node && h.value.view().get(appsTable, { node_id: nodeId })
+      if (!h.ok || !node || !app) return no('app_gone')
+      const live = builds.find(storeOf(h.value), app.live ?? '')
+      if (!live || !isReady(live)) return no('app_not_live')
+      if (!live.server) return no('app_no_server')
+      const connects = Object.entries(live.manifest.connect ?? {})
+      if (connects.some(([name, c]) => !consentOf(nodeId, name, c).agreed)) return no('app_needs_consent')
+      return { ok: true, build: live.id, place: { label: labelOf(h.value, app), at: { kind: 'live' } } }
+    },
     /** For someone with an account. null as well for an app that is stopped because its project is archived. */
     at(session: Session, place: AppPlace) {
       const found = standingFor(session, place)

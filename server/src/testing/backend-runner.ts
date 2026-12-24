@@ -58,7 +58,7 @@ export function createInProcessRunner() {
     asked: [] as { what: string; code: string | null }[],
     /** Each request a program was given, as it was given. */
     seen: [] as { method: string; path: string; headers: readonly (readonly [string, string])[]; share: string }[],
-    /** Each scheduled call, as it was made. */
+    /** Each scheduled call that began. */
     ticks: [] as { cron: string; scheduledTime: number; share: string; who: string }[],
     stopped: false,
   }
@@ -144,8 +144,8 @@ export function createInProcessRunner() {
       })
     },
     scheduled(unit, at, env) {
-      control.ticks.push({ ...at, share: unit.share, who: unit.who })
       return within(unit, env, async (program, ask, ctx, done) => {
+        control.ticks.push({ ...at, share: unit.share, who: unit.who })
         try {
           if (!program.scheduled) throw new Error('the program has no scheduled handler')
           await program.scheduled(at, ask, ctx)
