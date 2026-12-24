@@ -136,7 +136,7 @@ AINA_ORIGIN=http://192.168.1.10:3000
 
 改完執行 `docker compose up -d`。
 
-用好幾個網址開的話，在畫面上一行填一個。改的時候一定要包含你現在用的網址，不然存不了。
+用好幾個網址開的話，在畫面上一行填一個。第一個網址會出現在分享連結和提示裡，連沒登入的人也看得到，所以要填對外的那一個，不要填內網位址。改的時候一定要包含你現在用的網址，不然存不了。
 
 用 Docker 而且對外的連接埠不是 3000 時（例如 `-p 8080:3000`），容器內的伺服器不知道對外的連接埠，即使只在本機用 `http://localhost:8080` 開，也要設 `AINA_ORIGIN=http://localhost:8080`。Compose 沒設 `AINA_ORIGIN` 時預設是 `http://localhost:<AINA_PORT>`。
 
@@ -273,7 +273,7 @@ aina：擁有者改好了。
 
 ### 放在反向代理後面
 
-在「設定 → 網址和代理」加上使用者實際輸入的 HTTPS 網址，例如 `https://aina.example.com`，放第一個。反向代理要原樣轉送 `Host` 標頭：Aina 用它判斷請求是不是打到你設定的網址，不在清單裡就回 403。Aina 不讀 `X-Forwarded-Host`。Caddy 和 Traefik 預設就原樣轉送；nginx 要加 `proxy_set_header Host $host;`。登入 cookie 是否標成只走加密連線，看的是瀏覽器自己用的網址，不用另外送 `X-Forwarded-Proto`。
+在「設定 → 網址和代理」加上使用者實際輸入的 HTTPS 網址，例如 `https://aina.example.com`，放第一個。反向代理要原樣轉送 `Host` 標頭：Aina 用它判斷請求是不是打到你設定的網址，不在清單裡就回 403。Aina 不讀 `X-Forwarded-Host`。Caddy 和 Traefik 預設就原樣轉送；nginx 要加 `proxy_set_header Host $http_host;`。登入 cookie 是否標成只走加密連線，看的是瀏覽器自己用的網址，不用另外送 `X-Forwarded-Proto`。
 
 再填同一頁的「反向代理」告訴 Aina 前面有誰，它才會從 `X-Forwarded-For` 取得使用者的位址。填的時候，畫面會顯示這樣設 Aina 看到你的位址是什麼，和你裝置的位址一樣才是對的：
 

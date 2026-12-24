@@ -3,6 +3,7 @@ import { issueLink } from '../auth/logins'
 import { text } from '../core/text'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
+import type { StaticHandler } from './http'
 
 afterEach(cleanupTempDirs)
 
@@ -223,5 +224,93 @@ test('with AINA_ORIGIN, only the hosts it names are served', async () => {
   })
   expect(forwarded.status).toBe(403)
   expect((await opened(app, 'http://127.0.0.1:3000', '/healthz')).status).toBe(200)
+  w.close()
+})
+
+/** What the answer lets its page frame. */
+const framedBy = (res: Response) =>
+  res.headers
+    .get('content-security-policy')
+    ?.match(/frame-src ([^;]+)/)?.[1]
+    ?.split(' ')
+const page = { staticFiles: [async (c: Parameters<StaticHandler>[0]) => c.html('<p>app</p>')] }
+
+test('each address Aina is opened at frames its own apps and files, and names no other host', async () => {
+  const w = createWorld()
+  const origins = [
+    'https://aina.example',
+    'http://192.0.2.77:8096',
+    'http://nas.lan',
+    'http://nas.lan:8443',
+    'https://both.example',
+    'http://both.example',
+    'http://[2001:db8::7]:3000',
+  ]
+  const app = w.aina.http({ origins, ...page })
+  // As behind a proxy that speaks plain HTTP to Aina: only the Host says which address was opened.
+  const at = (host: string, path: string) => app.request(`http://server.invalid${path}`, { headers: { host } })
+  for (const [host, sites] of [
+    ['aina.example', ['https://aina.example']],
+    ['aina.example:443', ['https://aina.example']],
+    ['192.0.2.77:8096', ['http://192.0.2.77:8096']],
+    // A proxy may leave the port out of the Host, so every address of the same name is listed.
+    ['nas.lan', ['http://nas.lan', 'http://nas.lan:8443']],
+    ['nas.lan:8443', ['http://nas.lan', 'http://nas.lan:8443']],
+    ['both.example', ['https://both.example', 'http://both.example']],
+    // A policy cannot name an IPv6 address.
+    ['[2001:db8::7]:3000', []],
+  ] as const) {
+    const [home, shared] = [await at(host, '/'), await at(host, '/share')]
+    expect([host, home.status, shared.status]).toEqual([host, 200, 200])
+    const own = sites.flatMap((s) => [`${s}/app/`, `${s}/api/files/content/`])
+    expect([host, framedBy(home)]).toEqual([host, own.length ? own : ["'none'"]])
+    const links = sites.map((s) => `${s}/api/shared/`)
+    expect([host, framedBy(shared)]).toEqual([host, links.length ? links : ["'none'"]])
+    // One cache in front of all of them must not hand the page of one to another.
+    expect(home.headers.get('vary')).toContain('Host')
+  }
+  w.close()
+})
+
+test('no answer tells someone who is not logged in where else Aina is open', async () => {
+  const w = createWorld()
+  w.user('管理員', { admin: true })
+  const origins = ['https://aina.example', 'http://192.0.2.77:8096', 'http://nas-internal.lan']
+  const app = w.aina.http({ origins, ...page })
+  const routes = app.routes.filter((r) => r.path !== '*' && r.path !== '/*')
+  const asked = routes.flatMap((r) => {
+    const path = r.path.replace(/\/\*$/, '/x').replaceAll(/:\w+(\{[^}]*\})?/g, 'x')
+    return (r.method === 'ALL' ? ['GET', 'POST'] : [r.method]).map((method) => [method, path] as const)
+  })
+  const more = ['/', '/share', '/app/nope/', '/app/_aina/page.css', '/app/_aina/frame.js', '/p/x/n/y']
+  expect(asked.map(([, path]) => path)).toEqual(expect.arrayContaining(['/auth/methods', '/api/shared/open', '/mcp']))
+  const answers = new Map<string, number>()
+  for (const [method, path] of [...asked, ...more.map((path) => ['GET', path] as const)]) {
+    for (const at of ['https://aina.example', 'http://192.0.2.77:8096', 'http://other.example']) {
+      const host = new URL(at).host
+      const headers = { host, origin: at, 'content-type': 'application/json' }
+      const res = await app.request(
+        at + path,
+        method === 'GET' ? { headers: { host } } : { method, headers, body: '{}' },
+      )
+      answers.set(`${method} ${at}${path}`, res.status)
+      const others = origins.filter((o) => o !== at).map((o) => new URL(o).hostname)
+      const inHeaders = JSON.stringify([...res.headers])
+      expect([at, method, path, others.filter((name) => inHeaders.includes(name))]).toEqual([at, method, path, []])
+      // Whoever comes by a name Aina does not know is sent to the first address, in words.
+      const kept = at === 'http://other.example' ? others.slice(1) : others
+      const body = await res.text()
+      expect([at, method, path, kept.filter((name) => body.includes(name))]).toEqual([at, method, path, []])
+    }
+  }
+  expect(Object.fromEntries(answers)).toMatchObject({
+    'GET https://aina.example/': 200,
+    'GET https://aina.example/share': 200,
+    'GET https://aina.example/healthz': 200,
+    'GET https://aina.example/mcp': 401,
+    'GET http://other.example/healthz': 200,
+    'GET http://other.example/': 403,
+    'GET http://other.example/mcp': 403,
+  })
   w.close()
 })

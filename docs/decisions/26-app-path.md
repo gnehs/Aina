@@ -232,5 +232,5 @@ APP 裡列出來的資料，訪客全都讀得到，不只畫面上看到的那�
 
 - 拿掉 `AINA_APP_ORIGIN`、`app_sessions`、一次性代碼、`/auth/app`。
 - 內建瀏覽器和終端機的 proxy 用名稱擋 Aina 的主機。APP 現在也在那個主機，所以一樣打不開，規則變簡單。
-- Aina 主站的 CSP 多了 `frame-src`，只准 `/app/` 和檔案內容。`frame-ancestors 'none'` 沒有放寬。
+- Aina 主站的 CSP 多了 `frame-src`，只准 `/app/` 和檔案內容，而且只寫和這次請求主機名稱相同的網址，不管埠和 http 或 https，因為反向代理轉來的 `Host` 可能少了埠。沒登入的人也讀得到這個標頭，不能從這裡知道 Aina 還有哪些主機名稱。不認得的 `Host` 一個都不寫。回應帶 `Vary: Host`，因為 nginx 預設的快取不分主機名稱。`frame-ancestors 'none'` 沒有放寬。
 - AI 夥伴在瀏覽器裡測試 APP（決定 17）走同一個 `createAppSite`，不送登入 cookie。token 綁在分頁的票上，`auth/apps.ts` 的 `Tab`。上線版照「給誰看」，分頁打不開分享連結。

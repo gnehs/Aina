@@ -118,9 +118,11 @@ const frames = (origins: readonly string[], paths: readonly string[]) =>
  * On every response of Aina's own; what is under /app/ has its own (adapters/app-policy.ts). Scripts,
  * styles and requests come only from this origin, so injected markup cannot run or call out; no other
  * site may frame Aina; a browser never guesses a content type. Frames hold apps, which go nowhere but
- * under /app/, and files. The Referer leaves only for this origin, so a link token in a page's address
- * never reaches another site. `same-origin` rather than `no-referrer`: the latter makes the browser send
- * `Origin: null` on a page's own form posts, which the Origin check refuses.
+ * under /app/, and files. `origins` are only those of the host this request named: anyone may read the
+ * header, and where else Aina is open is not theirs to know. The Referer leaves only for this origin, so
+ * a link token in a page's address never reaches another site. `same-origin` rather than `no-referrer`:
+ * the latter makes the browser send `Origin: null` on a page's own form posts, which the Origin check
+ * refuses.
  */
 export const securityHeaders = (
   origins: readonly string[],
@@ -260,9 +262,6 @@ export function createHttpApp(deps: {
     readonly set: readonly string[]
     readonly origins: readonly string[]
     readonly sites: readonly URL[]
-    readonly headers: readonly (readonly [string, string])[]
-    /** The page of a view link frames that link's files, and no app. */
-    readonly ofSharedPage: readonly (readonly [string, string])[]
   }
   /** Where Aina is open right now, read again only when it was changed. */
   const open = () => {
@@ -270,14 +269,7 @@ export function createHttpApp(deps: {
     if (known?.set !== set) {
       const origins = set.length ? set : localOrigins(deps.config.port)
       const sites = origins.flatMap((o) => (URL.canParse(o) ? [new URL(o)] : []))
-      const headersFor = (...framed: [] | [string[]]) =>
-        Object.entries(
-          securityHeaders(
-            sites.map((u) => u.origin),
-            ...framed,
-          ),
-        )
-      known = { set, origins, sites, headers: headersFor(), ofSharedPage: headersFor([`${sharedRoutes}/`]) }
+      known = { set, origins, sites }
     }
     return known
   }
@@ -350,10 +342,16 @@ export function createHttpApp(deps: {
   app.use('*', async (c, next) => {
     await next()
     if (isAppPath(c.req.path)) return
-    const { headers, ofSharedPage } = open()
-    for (const [name, value] of c.req.path === sharedPage ? ofSharedPage : headers) {
+    // By name alone, once the Host is a known one: a proxy may leave out the port the browser is at.
+    const hosts = new Set(sitesAt(c.req.raw).map((u) => u.hostname))
+    const here = open().sites.flatMap((u) => (hosts.has(u.hostname) ? [u.origin] : []))
+    // The page of a view link frames that link's files, and no app.
+    const headers = c.req.path === sharedPage ? securityHeaders(here, [`${sharedRoutes}/`]) : securityHeaders(here)
+    for (const [name, value] of Object.entries(headers)) {
       if (!c.res.headers.has(name)) c.res.headers.set(name, value)
     }
+    // A cache in front may keep one copy for all of Aina's addresses, as nginx does unless told otherwise.
+    c.res.headers.append('vary', 'Host')
     if (c.req.path === sharedPage || c.req.path.startsWith(`${sharedRoutes}/`)) {
       c.res.headers.set('cache-control', 'no-store')
       c.res.headers.set('x-robots-tag', 'noindex, nofollow')
