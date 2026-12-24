@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { frameAllow, frameMessage, frameSandbox, linkDelay, linkGate, outsideLink } from '../core/app-frame'
-import { openFile } from '../core/app-places'
+import { installQuery, openFile } from '../core/app-places'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
 import { text } from '../core/text'
@@ -83,6 +83,7 @@ border-radius:12px;background:var(--paper);color:var(--ink);font:14px/1.6 var(--
 .leave-actions .button{width:auto}
 .leave-said{position:fixed;inset:auto 16px max(16px,env(safe-area-inset-bottom));width:fit-content;margin:0 auto;border-radius:8px;background:var(--ink);color:var(--paper);font:14px/1.5 var(--font)}
 .leave-said:not(:empty){padding:8px 14px}
+.add [hidden]{display:none}
 .leave-actions .button[aria-disabled]{background:var(--paper-sidebar);border-color:var(--line);color:var(--ink-subtle);cursor:default}
 `
 
@@ -244,6 +245,25 @@ addEventListener('message',function(e){
   tried=m.aina==='login'?m.path:null;
   if(m.aina!=='at')put(m.path);else if(!kept)history.replaceState(null,'',m.path);
 });
+// Whether to offer is for the server to say, by putting the dialog in the page. The app has no hand in it: a
+// message of its can change the address and load this page again, and a page loaded again offers nothing.
+var marked=location.search===${JSON.stringify(installQuery)},add=document.querySelector('.add');
+if(marked)history.replaceState(null,'',location.pathname+location.hash);
+if(marked&&add&&window.isSecureContext&&'install' in navigator&&performance.getEntriesByType('navigation')[0].type==='navigate')offer(add);
+function offer(box){
+  var go=box.querySelector('.primary'),no=box.querySelector('[data-cancel]'),failed=box.querySelector('.error');
+  no.onclick=function(){box.close()};
+  box.onclose=function(){frame.focus()};
+  go.onclick=function(){
+    go.disabled=true;
+    // Called within the press, which the browser wants; a refusal it throws is caught like one it promises.
+    new Promise(function(done){done(navigator.install())}).then(function(){box.close()},function(e){
+      if(e&&e.name==='AbortError')return box.close();
+      go.hidden=true;failed.hidden=false;no.textContent=${JSON.stringify(text.apps.install.close)};
+    });
+  };
+  box.showModal();
+}
 // Aina says how to install an app; its browser does not ask people who only came to use it.
 addEventListener('beforeinstallprompt',function(e){e.preventDefault()});
 addEventListener('hashchange',function(){put(here())});
@@ -261,6 +281,13 @@ const leaveDialog = `<dialog class="leave" aria-labelledby="leave-title" aria-de
 <p class="leave-label" id="leave-note">${esc(linkText.note)}</p>
 <div class="leave-actions"><button class="button" type="button" autofocus>${esc(linkText.cancel)}</button>
 <a class="button primary" target="_blank" rel="noopener noreferrer">${esc(linkText.open)}</a></div></dialog><p class="leave-said" role="status"></p>`
+
+/** In the page around an app, only when Aina asked for it: the person presses once more, and the browser installs. */
+const installDialog = (title: string): string => `<dialog class="leave add" aria-labelledby="add-title">
+<h1 id="add-title">${esc(title)}</h1>
+<p class="notice error" role="alert" hidden>${esc(text.apps.install.failed)}</p>
+<div class="leave-actions"><button class="button" type="button" data-cancel>${esc(text.apps.install.cancel)}</button>
+<button class="button primary" type="button" autofocus>${esc(text.apps.install.press)}</button></div></dialog>`
 
 /**
  * An app moved by itself and its login did not come along: whoever holds the frame puts it in again. A page
@@ -283,13 +310,16 @@ const bare = (title: string, head: string, body: string, attributes = '') => `<!
 
 /**
  * Only the title comes from the project. `install`: where its manifest is and its icon, when it can go on a home
- * screen. The login is sent along for the manifest, which browsers leave out unless they are told. `own`: the host names of Aina's that no link of the app's opens, beside the one it is open at.
+ * screen. The login is sent along for the manifest, which browsers leave out unless they are told. `own`: the host
+ * names of Aina's that no link of the app's opens, beside the one it is open at. `offer`: whether to ask about
+ * installing it.
  */
 export const appFramePage = (p: {
   title: string
   base: string
   own: readonly string[]
   install: { readonly manifest: string; readonly icon: string } | null
+  offer: boolean
 }): string =>
   bare(
     p.title,
@@ -298,7 +328,7 @@ export const appFramePage = (p: {
         ? `<link rel="manifest" crossorigin="use-credentials" href="${esc(p.install.manifest)}"><link rel="apple-touch-icon" href="${esc(p.install.icon)}">`
         : ''
     }`,
-    `<iframe class="app-alone" title="${esc(p.title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe>${leaveDialog}<script src="${platformFiles.frame}"></script>`,
+    `<iframe class="app-alone" title="${esc(p.title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe>${leaveDialog}${p.offer ? installDialog(p.title) : ''}<script src="${platformFiles.frame}"></script>`,
     ` data-base="${esc(p.base)}" data-own="${esc(p.own.join(' '))}"`,
   )
 export const appHopPage: string = bare(text.auth.pageTitle, `<script src="${platformFiles.hop}"></script>`, '')

@@ -1592,6 +1592,13 @@ ${lines}`,
       devBusy: '這個專案同時送的檔案太多。請過一會兒再重新整理。',
       open: '回到 Aina',
     },
+    /** What the page around an app asks when the person pressed 「安裝到這個裝置」 in Aina. */
+    install: {
+      press: '安裝到這個裝置',
+      cancel: '取消',
+      close: '關閉',
+      failed: '沒有裝起來。請照 Aina 裡「加到主畫面…」的步驟做。',
+    },
     http: {
       notFound: '找不到這個動作，或這個 APP 不能用它',
       badOrigin: '請求不是從這個 APP 送出的',

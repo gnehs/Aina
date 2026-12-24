@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { installQuery } from '../core/app-places'
 import type { NodeId, ProjectId } from '../core/ids'
 import { readPng } from '../core/png'
 import {
@@ -131,6 +132,41 @@ describe('an app on a home screen', () => {
     const around = await (await at(ann).request(preview, { headers: says.opening })).text()
     expect(around).toContain('<iframe')
     expect(around).not.toMatch(/rel="(manifest|apple-touch-icon)"/)
+  })
+
+  test('is asked about only when Aina’s own page opens the live app and says so', async () => {
+    const fromAina = { ...says.opening, 'sec-fetch-site': 'same-origin' }
+    const around = async (who: TestUser | null, url: string, headers: Record<string, string>) => {
+      s.advance(10_000)
+      const res = await at(who).request(url, { headers })
+      return [res.status, await res.text()] as const
+    }
+    const plain = await around(ann, live, fromAina)
+    expect(plain[1]).not.toContain('安裝')
+    const [, asked] = await around(ann, `${live}${installQuery}`, fromAina)
+    expect(asked).toContain('安裝到這個裝置')
+    // The dialog is all that differs.
+    expect(asked.replace(/<dialog class="leave add"[\s\S]*?<\/dialog>/, '')).toBe(plain[1])
+    // A link from somewhere else, an address typed or bookmarked, and a browser that says nothing.
+    for (const site of ['cross-site', 'same-site', 'none', null]) {
+      const headers: Record<string, string> = { ...says.opening }
+      if (site) headers['sec-fetch-site'] = site
+      else delete headers['sec-fetch-site']
+      expect(await around(ann, `${live}${installQuery}`, headers)).toEqual(plain)
+    }
+    expect((await around(ann, `${preview}${installQuery}`, fromAina))[1]).not.toContain('安裝')
+    const link = (await openTo(s.world, ann, project, page, 'link')).link ?? ''
+    expect((await around(null, `${link}${installQuery}`, fromAina))[1]).not.toContain('安裝')
+    await openTo(s.world, ann, project, page, 'private')
+
+    // To whoever may not open it, as to whoever asks for an app that is not there.
+    const none = `${s.site}/app/no-such-app/${installQuery}`
+    expect(await around(bo, `${live}${installQuery}`, fromAina)).toEqual(await around(bo, none, fromAina))
+    const toLogin = async (url: string) => {
+      const [status, body] = await around(null, url, fromAina)
+      return [status, body.replaceAll(encodeURIComponent(new URL(url).pathname), '')]
+    }
+    expect(await toLogin(`${live}${installQuery}`)).toEqual(await toLogin(none))
   })
 
   test('can be one that opens by the link, for as long as the link is there', async () => {

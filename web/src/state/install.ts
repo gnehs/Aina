@@ -27,6 +27,12 @@ const tell = () => {
 const ownWindow = matchMedia('(display-mode: standalone), (display-mode: minimal-ui)')
 
 /**
+ * Whether this browser can be asked to install an app (decision 55): `navigator.install()`, which is very new
+ * and only for a secure page. The page around the app checks the same before it asks.
+ */
+export const canInstallApps = (): boolean => window.isSecureContext && 'install' in navigator
+
+/**
  * Before the first screen, since the browser offers once and early. It is kept from asking by itself, on the
  * login page above all: people install Aina from the account menu.
  */

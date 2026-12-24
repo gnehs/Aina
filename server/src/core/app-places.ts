@@ -19,6 +19,11 @@ export const platformPath = `${appsPath}_aina/`
  * HTTP none does, and an app on a home screen needs that page (docs/decisions/55).
  */
 export const openFile = '_aina/open'
+/**
+ * On the address of what is live: Aina asks the page around the app to offer to install it (docs/decisions/55).
+ * That page takes it off the address at once.
+ */
+export const installQuery = '?_aina=install'
 
 /** Ends in a slash. */
 export function pathOf(place: AppPlace): string {

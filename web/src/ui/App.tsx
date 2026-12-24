@@ -1,6 +1,7 @@
 import { Button, Loading } from '@aina/ui'
 import '../styles/auth.css'
 import { useEffect } from 'react'
+import { installQuery } from '../../../server/src/core/app-places'
 import { isConnectPage } from '../state/connect'
 import { sharePath } from '../state/router'
 import { announceSsoFailure } from '../state/sso'
@@ -13,7 +14,9 @@ import { Toasts } from './Toasts'
 /** An app's address on this Aina, or Aina itself for anything else someone may have put in the link. */
 function appAddress(to: string | null): string {
   const url = to !== null && URL.canParse(to, location.origin) ? new URL(to, location.origin) : null
-  return url?.origin === location.origin && url.pathname.startsWith('/app/') ? url.pathname + url.search : '/'
+  if (url?.origin !== location.origin || !url.pathname.startsWith('/app/')) return '/'
+  // Anyone can write this address, and going on from here is Aina asking: it does not ask to install for them.
+  return url.pathname + (url.search === installQuery ? '' : url.search)
 }
 
 /** Each screen is its own chunk: someone signed out never downloads the workspace, and the reverse. */

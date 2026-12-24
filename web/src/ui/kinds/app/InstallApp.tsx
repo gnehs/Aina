@@ -1,6 +1,8 @@
-import { Button, Dialog, Stack } from '@aina/ui'
+import { Button, ButtonLink, Dialog, Stack } from '@aina/ui'
 import '../../../styles/sharing.css'
 import { useState } from 'react'
+import { installQuery } from '../../../../../server/src/core/app-places'
+import { canInstallApps } from '../../../state/install'
 import { text } from '../../../text'
 import { InstallSteps } from '../../InstallSteps'
 import { CopyField } from '../../share/parts'
@@ -13,6 +15,8 @@ const plainly = text.install
 export function InstallApp({ address, link }: { address: string; link: string | null }) {
   const [open, setOpen] = useState(false)
   const plain = !window.isSecureContext
+  const oneStep = canInstallApps()
+  const note = oneStep ? null : t.afterAina
   const start = (at: string) => `${location.origin}${startOf(new URL(at, location.origin).pathname)}`
   return (
     <>
@@ -21,11 +25,23 @@ export function InstallApp({ address, link }: { address: string; link: string | 
       </Button>
       <Dialog open={open} onOpenChange={setOpen} title={t.title} description={t.description}>
         <Stack>
+          {/* A page can install only itself along with its login, so the app's own page does it, at a second press. */}
+          {oneStep ? (
+            <ButtonLink
+              variant="primary"
+              href={`${address}${installQuery}`}
+              target="_blank"
+              rel="noopener"
+              onClick={() => setOpen(false)}
+            >
+              {plainly.now}
+            </ButtonLink>
+          ) : null}
           <InstallSteps
             notes={{
               iphone: plainly.loginAgain,
-              android: plain ? plainly.androidPlain : t.afterAina,
-              computer: plain ? plainly.computerPlain : t.afterAina,
+              android: plain ? plainly.androidPlain : note,
+              computer: plain ? plainly.computerPlain : note,
             }}
           />
           <CopyField label={t.address} value={start(address)} copyLabel={text.app.copy} />
