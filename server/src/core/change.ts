@@ -48,6 +48,18 @@ export type AppSitesChange = {
   readonly how: 'chosen' | 'deleted'
 }
 
+/** A service an app's server side connects to: its aina.json's name for it, and `host[:port]`. */
+export type NamedConnection = { readonly name: string; readonly host: string }
+/** The same for the services aina calls for an app. That someone pasted a key is not written anywhere. */
+export type AppConnectionsChange = {
+  readonly change: 'app_connections'
+  readonly node: string
+  readonly title: string
+  readonly agreed: readonly NamedConnection[]
+  readonly withdrawn: readonly NamedConnection[]
+  readonly how: 'chosen' | 'deleted'
+}
+
 /**
  * Who may open an app. `renewed`: the same people, through a new link. `deleted`: nobody chose it, the app
  * was deleted. The link itself is not here.
@@ -136,6 +148,7 @@ export type ChangeDetail =
   | { readonly change: 'app_published'; readonly number: number | null; readonly before: number | null }
   | AppAccessChange
   | AppSitesChange
+  | AppConnectionsChange
   /** A command that ended. `code`: null when it did not end by itself; `why` is why (terminal/protocol.ts). */
   | {
       readonly change: 'terminal_command'
@@ -218,6 +231,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   // An agent may not know the title, nor who else looks at the project.
   app_access: 'people',
   app_sites: 'people',
+  app_connections: 'people',
   terminal_command: 'developers',
   terminal_shell: 'developing_people',
   terminal_paused: 'developing_people',
@@ -231,6 +245,13 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
 
 /** What a person looks for beside the edits: what a project has been called and shown with. */
 export const projectFaceChanges = ['renamed', 'icon'] as const satisfies readonly ChangeDetail['change'][]
+
+/** What a person looks for beside the edits: whom an app is open to, and what it may reach. */
+export const appReachChanges = [
+  'app_access',
+  'app_sites',
+  'app_connections',
+] as const satisfies readonly ChangeDetail['change'][]
 
 const isKnown = (change: unknown): change is ChangeDetail['change'] =>
   typeof change === 'string' && Object.hasOwn(detailAudience, change)

@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { chromium, type Page } from 'playwright'
+import { chromium, type Locator, type Page } from 'playwright'
 import {
   assert,
   call,
@@ -514,6 +514,33 @@ try {
     const back = await seen()
     assert(back.live?.buildId === version.buildId, 'the earlier version is live again')
     assert(back.versions.find((v) => v.buildId === version.buildId)?.connects[0]?.agreed, 'and connects again')
+
+    // Whom it is open to and what it may reach stand among the edits of the project, and of the app itself.
+    const history = page.getByRole('dialog', { name: /修改紀錄/ })
+    const line = (words: string | RegExp) => history.locator('.change').filter({ hasText: words }).first()
+    const told = [
+      '同意「相簿」連到 tiles.example.com',
+      '同意「相簿」的後端連到 photos.example.com（immich）',
+      /收回「相簿」的後端連到 \S+（immich） 的同意/,
+      '把「相簿」開放給專案成員',
+    ]
+    const openHistory = async (menu: Locator) => {
+      await menu.getByRole('button', { name: /的動作$/ }).click()
+      await page.getByRole('menuitem', { name: '修改紀錄' }).click()
+      for (const words of told) {
+        await line(words).waitFor()
+        assert(!(await line(words).getByRole('button').count()), `nothing to press at ${words}`)
+      }
+    }
+    await openHistory(details(page))
+    await history.getByRole('button', { name: '關閉' }).click()
+    await history.waitFor({ state: 'detached' })
+    await page.goto(`${BASE}/p/${projectId}`)
+    await openHistory(page.locator('.titlebar'))
+    assert(await history.getByRole('button', { name: /^撤銷/ }).count(), 'edits are still undoable')
+    await line(told[1] ?? '').scrollIntoViewIfNeeded()
+    await checkNoOverflow(page, '[role="dialog"]')
+    await shot(page, 'history')
   })
 
   await browser.close()

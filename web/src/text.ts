@@ -503,6 +503,17 @@ export const text = {
         if (d.agreed.length) return `同意「${d.title}」連到 ${d.agreed.join('、')}`
         return `收回「${d.title}」連到 ${d.withdrawn.join('、')} 的同意`
       },
+      appConnections: (d: {
+        title: string
+        agreed: readonly { name: string; host: string }[]
+        withdrawn: readonly { name: string; host: string }[]
+        how: 'chosen' | 'deleted'
+      }) => {
+        // The address first: the AI partner chose the name.
+        const to = [...d.agreed, ...d.withdrawn].map((c) => `${c.host}（${c.name}）`).join('、')
+        if (d.how === 'deleted') return `「${d.title}」刪除了，它的後端不再能連到 ${to}`
+        return d.agreed.length ? `同意「${d.title}」的後端連到 ${to}` : `收回「${d.title}」的後端連到 ${to} 的同意`
+      },
       appAccess: (d: {
         title: string
         from: string

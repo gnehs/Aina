@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from 'bun:test'
+import { connectionDetail } from '../core/connections'
 import { createNode } from '../testing/apps'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld } from '../testing/world'
 
 afterEach(cleanupTempDirs)
+
+const at = (host: string) => connectionDetail({ url: `https://${host}`, key: null, write: false })
 
 async function agreed() {
   const w = createWorld()
@@ -20,19 +23,19 @@ async function agreed() {
       projectId: project,
       kind: 'connect',
       target: 'weather',
-      detail: '{"url":"https://a.example.com"}',
+      detail: at('a.example.com'),
       agreedBy: ann.id,
       at: '2026-01-01T00:00:00.000Z',
     })
   }
-  const stands = (detail = '{"url":"https://a.example.com"}') => consents.stands(app, 'connect', 'weather', detail)
+  const stands = (detail = at('a.example.com')) => consents.stands(app, 'connect', 'weather', detail)
   return { w, ann, bo, project, app, other, consents, stands }
 }
 
 test('what was agreed to counts only as it was, by an owner who still is one and is not disabled', async () => {
   const { w, ann, bo, project, app, consents, stands } = await agreed()
   expect(stands()).toBe(true)
-  expect(stands('{"url":"https://b.example.com"}')).toBe(false)
+  expect(stands(at('b.example.com'))).toBe(false)
   expect(consents.stands(app, 'site', 'weather', '')).toBe(false)
   w.aina.aina.setProjectOwner(project, bo.id)
   expect(stands()).toBe(false)
