@@ -1,7 +1,7 @@
 import { commit, type WriteMeta, type WriteTx } from '../changes/committer'
 import { atLeast, ceilingOf } from '../core/access'
 import { assertSession, principalOf, type Session } from '../core/actor'
-import { Abort, type ActingAs, internalError, invalid, notFound, type Outcome } from '../core/errors'
+import { Abort, type ActingAs, type Issue, internalError, invalid, notFound, type Outcome } from '../core/errors'
 import type { ProjectId } from '../core/ids'
 import { BasisSchema, explainIssues, ProjectIdSchema, writeMetaShape, z } from '../core/schema'
 import { text } from '../core/text'
@@ -75,21 +75,24 @@ export type Invoke = (
   followUp?: boolean,
 ) => Promise<Outcome<unknown>>
 
-function split(def: Pick<ActionDef, 'input' | 'example'>, raw: unknown, taken: readonly string[]) {
+/** What is wrong with the shape of the arguments, the action's own fields and what a write takes beside them. */
+function split(def: Pick<ActionDef, 'input'>, raw: unknown, taken: readonly string[]) {
   const record =
     raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
-  if (!record) return { error: invalid([{ path: '(root)', message: text.issues.expected('object') }], def.example) }
+  if (!record) return { record, issues: explainIssues([]), input: null, wire: null }
   const own: Record<string, unknown> = {}
   const meta: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(record)) (taken.includes(k) ? meta : own)[k] = v
   const input = def.input.strict().safeParse(own)
   const wire = metaSchema.safeParse(meta)
-  if (!input.success || !wire.success) {
-    const issues = [...(input.success ? [] : input.error.issues), ...(wire.success ? [] : wire.error.issues)]
-    return { error: invalid(explainIssues(issues), def.example) }
-  }
-  return { input: input.data, wire: wire.data }
+  const issues = explainIssues([
+    ...(input.success ? [] : input.error.issues),
+    ...(wire.success ? [] : wire.error.issues),
+  ])
+  return { record, issues, input: input.data ?? null, wire: wire.data ?? null }
 }
+
+const notAnObject = () => [{ path: '(root)', message: text.issues.expected('object') }]
 
 /**
  * The one pipeline every surface calls: HTTP, MCP, tests, and later the SDK and cron. Who may reach
@@ -107,22 +110,44 @@ export function createInvoke(deps: {
 }): Invoke {
   const log = deps.log ?? ((message, error) => console.error(message, error))
 
+  /**
+   * The action's example as this caller would have to send it, so that copying it is not refused for what
+   * the example leaves out: agents write with a `reason`, and with `as` where several share a connection.
+   * With several names there is no telling which is the caller's, and the refusal lists them.
+   */
+  function exampleFor(def: ActionDef, { actor, app }: Session, given: unknown): unknown {
+    if (!mutates(def) || actor.kind === 'human') return def.example
+    const example = { ...(def.example as object), reason: text.examples.reason }
+    if (actor.kind !== 'agent' || app || (def.scope === 'account' && def.namesCaller)) return example
+    const names = deps.aina.personas.of(actor.agentId).map((p) => p.name)
+    const [first] = names
+    if (first === undefined) return example
+    const mine = names.find((n) => n === given) ?? (names.length === 1 ? first : text.examples.name)
+    return { ...example, as: mine }
+  }
+
+  /** Everything that is wrong is said at once, so that nothing is mended only to hear of the next. */
   function validate(def: ActionDef, session: Session, raw: unknown, followUp: boolean) {
     const shape = metaShapeOf(def)
-    const parsed = split(def, raw, shape ? Object.keys(shape) : [])
-    if (parsed.error) return { error: parsed.error }
-    const { input, wire } = parsed
-    if (mutates(def) && session.actor.kind !== 'human' && !wire.reason) {
-      return { error: invalid([{ path: 'reason', message: text.errors.reasonRequired }], def.example) }
-    }
-    if (wire.dry_run && !(def.scope === 'project' && def.effect === 'write')) {
-      return { error: invalid([{ path: 'dry_run', message: text.errors.dryRunUnsupported }]) }
+    const { record, issues, input, wire } = split(def, raw, shape ? Object.keys(shape) : [])
+    const refused = (all: readonly Issue[]) => invalid(all, exampleFor(def, session, record?.as))
+    if (!record) return { error: refused(notAnObject()) }
+    const all = [...issues]
+    const told = (path: string) => all.some((i) => i.path === path)
+    if (mutates(def) && session.actor.kind !== 'human' && record.reason === undefined) {
+      all.push({ path: 'reason', message: text.errors.reasonRequired })
     }
     // An app's page has nowhere to say a name, so what is done through one stays the agent's own.
     const mustName = !followUp && !session.app && !(def.scope === 'account' && def.namesCaller)
-    const named = mutates(def) ? namedPersona(deps.aina, session, wire.as, mustName) : null
-    if (named && 'issue' in named) return { error: invalid([named.issue], def.example) }
-    const meta = writeMetaFor(deps.aina, session, def.name, wire, named?.persona)
+    const named =
+      mutates(def) && !told('as') ? namedPersona(deps.aina, session, record.as as string | undefined, mustName) : null
+    if (named && 'issue' in named) all.push(named.issue)
+    if (all.length || !input || !wire) return { error: refused(all) }
+    if (wire.dry_run && !(def.scope === 'project' && def.effect === 'write')) {
+      return { error: invalid([{ path: 'dry_run', message: text.errors.dryRunUnsupported }]) }
+    }
+    const persona = named && 'persona' in named ? named.persona : undefined
+    const meta = writeMetaFor(deps.aina, session, def.name, wire, persona)
     // An app's page speaks for no persona, and is told nothing about the agent trying it out.
     const { actor } = meta
     const as: ActingAs | undefined =
@@ -313,7 +338,8 @@ export function createVisitorInvoke(deps: {
       const open = read && deps.gate.visit(visitor)
       if (!read || !open) return { ok: false, error: notFound }
       const parsed = split(read, raw, [])
-      if (parsed.error) return { ok: false, error: parsed.error }
+      const issues = parsed.record ? parsed.issues : notAnObject()
+      if (issues.length || !parsed.input) return { ok: false, error: invalid(issues, read.example) }
       if (parsed.input.projectId !== visitor.project) return { ok: false, error: notFound }
       const input = { ...parsed.input, projectId: visitor.project }
       const ctx = { project: open.project, role: 'view', payer: visitors, shows: open.shows } as const

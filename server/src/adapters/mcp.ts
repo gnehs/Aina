@@ -27,6 +27,16 @@ export type McpDeps = {
   readonly visible: (def: ActionDef, session: Session) => boolean
 }
 
+/** An agent's write is refused without a `reason`, so its list says the field has to be there. */
+function inputSchemaOf(def: ActionDef, session: Session) {
+  const listed = listedSchema(z.toJSONSchema(wireSchema(def), { io: 'input' })) as {
+    type: 'object'
+    required?: string[]
+  }
+  if (session.actor.kind === 'human' || !mutates(def)) return listed
+  return { ...listed, required: [...(listed.required ?? []), 'reason'] }
+}
+
 /** What a client may tell a person, or ask them about, before it calls the tool. */
 function annotationsOf(def: ActionDef, tool: string) {
   const readOnlyHint = def.impact === undefined && !mutates(def)
@@ -62,7 +72,7 @@ export function createMcpServer(
       return {
         name: tool,
         description: a.summary,
-        inputSchema: listedSchema(z.toJSONSchema(wireSchema(a), { io: 'input' })),
+        inputSchema: inputSchemaOf(a, session),
         annotations: annotationsOf(a, tool),
       }
     }),
