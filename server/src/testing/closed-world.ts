@@ -1,6 +1,6 @@
 /** What every feature that needs a child answers, as JSON. For a machine without locks (no-locks.ts). */
 import { readdirSync } from 'node:fs'
-import { writePng } from '../account/avatar/png'
+import { writePng } from '../core/png'
 import { isolates } from '../isolate/pool'
 import { checkout, createNode, overview, serveWorld } from './apps'
 import { filesClient } from './files'
