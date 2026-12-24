@@ -94,7 +94,7 @@ import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { runExport, saveExport } from './exports/actions'
-import { listChanges, undo } from './history/actions'
+import { listChanges, recentChanges, undo } from './history/actions'
 import { importFile, importRows, importSource, importTables, previewImport, previewRows } from './imports/actions'
 import { importsTable } from './imports/tables'
 import {
@@ -259,6 +259,7 @@ export const actions: readonly ActionDef[] = [
   restoreNode,
   setNodeIcon,
   listChanges,
+  recentChanges,
   undo,
   createRestorePoint,
   listRestorePoints,
@@ -572,6 +573,7 @@ export const contracted = {
   'tree.restore_node': restoreNode,
   'tree.set_icon': setNodeIcon,
   'history.list_changes': listChanges,
+  'history.recent': recentChanges,
   'history.undo': undo,
   'timemachine.create_restore_point': createRestorePoint,
   'timemachine.list_restore_points': listRestorePoints,

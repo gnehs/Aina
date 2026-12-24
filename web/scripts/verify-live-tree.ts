@@ -226,6 +226,20 @@ try {
     await renames('京都和奈良')
     await rowOf('京都和奈良').waitFor({ timeout: 5000 })
     assert((await rowOf(PROJECT).count()) === 0, 'the old name is gone')
+    await call(page, 'projects.set_icon', { projectId, icon: 'suitcase' })
+    // The project's own page is where its menu is.
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page
+      .locator('.titlebar')
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await page.getByRole('menuitem', { name: '修改紀錄' }).click()
+    const record = page.getByRole('dialog', { name: /^修改紀錄/ })
+    const line = record.locator('.change').filter({ hasText: `把專案「${PROJECT}」改名為「京都和奈良」` })
+    await line.getByText(/Rakazo/).waitFor()
+    await line.getByText(/準備行程/).waitFor()
+    await record.locator('.change').filter({ hasText: '換了專案圖示' }).getByRole('img', { name: 'suitcase' }).waitFor()
+    await shot(page, 'renamed-in-record')
   })
 } finally {
   await chrome.close()

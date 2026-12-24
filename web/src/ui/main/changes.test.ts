@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Change } from '../../domain'
-import { entriesOf, plainBlock, rangesOf } from './changes'
+import { entriesOf, groupsOf, plainBlock, rangesOf } from './changes'
 
 const block = (json: object, md = '') => ({ content: JSON.stringify(json), md })
 
@@ -73,4 +73,11 @@ test('uploads in a row and the steps of one thing Aina did are one line; what an
     change('9', sample),
   ]).map((e) => (e.kind === 'one' ? e.change.id : `${e.kind} ${e.changes.map((c) => c.id).join('')}`))
   expect(kinds).toEqual(['1', 'uploads 23', 'v2', '4', '5', '6', 'reason 789'])
+})
+
+test('a group is offered to be undone at its edits, never at the event of a project renamed', () => {
+  const renamed = change('r', { kind: 'event', detail: { change: 'renamed', from: '旅行', to: '京都' } })
+  const list = [renamed, change('1'), change('2')]
+  expect([...groupsOf(list, list)]).toEqual([['1', 'g1']])
+  expect(groupsOf([renamed, change('1')], list).size).toBe(0)
 })
