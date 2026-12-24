@@ -49,8 +49,8 @@ export function AddMember({
   /** A username picked from the list, or what was typed and left there. */
   const [value, setValue] = useState('')
   const [shown, setShown] = useState('')
-  /** Whether the arrow keys have moved through the list since the last letter. */
-  const moved = useRef(false)
+  /** Counts what the person does to the field, so an answer that comes late leaves a newer pick alone. */
+  const edits = useRef(0)
   const input = useRef<HTMLInputElement>(null)
   const [box, setBox] = useState<HTMLDivElement | null>(null)
   /** Everyone seen so far, so a pick keeps its name after the list has moved on. */
@@ -68,8 +68,13 @@ export function AddMember({
     const person = known.current.get(username)
     return person ? t.picked(person.displayName, person.username) : username
   }
-  // Who can still be added first: the people worked with most are often in already.
-  const people = [...found.items].sort((a, b) => Number(members.has(a.userId)) - Number(members.has(b.userId)))
+  // Who can still be added first: the people worked with most are often in already. After a failed search
+  // what was listed answers something else.
+  const listed = found.status === 'error' ? [] : found.items
+  const people = [...listed].sort((a, b) => Number(members.has(a.userId)) - Number(members.has(b.userId)))
+  const typed = shown.trim().toLowerCase()
+  // Enter on a member's own username must not land on somebody whose username only contains it.
+  const typedIsMember = people.some((p) => p.username === typed && members.has(p.userId))
 
   const add = async (username: string) => {
     if (!username || busy || disabled) return
@@ -81,15 +86,18 @@ export function AddMember({
     if (!wholeUsername.test(username)) return again(t.pickOne(username))
     const person = known.current.get(username.toLowerCase())
     if (person && members.has(person.userId)) return again(t.alreadyIn(person.displayName))
+    const before = edits.current
     setBusy(true)
     setRefused(null)
     try {
       const r = await api.call('members.add', { projectId, username, role })
       const added = r.members.find((m) => m.username === username.toLowerCase())
       notify(t.added(added?.displayName ?? username, text.roles[role] ?? role), { type: 'success' })
-      setValue('')
-      setShown('')
-      found.setQuery('')
+      if (edits.current === before) {
+        setValue('')
+        setShown('')
+        found.setQuery('')
+      }
       await workspace.refreshProjects()
       await onAdded()
       found.reload()
@@ -104,19 +112,27 @@ export function AddMember({
   /** What the field stands for: the person picked, unless something else has been typed over their name. */
   const current = () => (value && shown === labelOf(value) ? value : shown.trim())
 
+  /** Typing over a picked name replaces it, rather than adding to the end of it. */
+  const selectPicked = (e: { currentTarget: HTMLInputElement }) => {
+    if (value && shown === labelOf(value)) e.currentTarget.select()
+  }
+
   /** Enter on a whole username adds them, as it did when this was a text field. */
   const keyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') moved.current = true
     if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return
     // Enter that only settles what an input method is composing picks nobody.
     if (isComposing(e)) return e.preventDefault()
-    const typed = shown.trim().toLowerCase()
-    if (moved.current || !wholeUsername.test(typed)) return
-    const exact = found.status === 'loading' || people.length === 0 || people.some((p) => p.username === typed)
-    if (!exact) return
+    const marked = document.getElementById(e.target.getAttribute('aria-activedescendant') ?? '')?.dataset.username
+    // Until the answer for what is typed is in, the list still shows the one before: Enter picks nobody from it.
+    const waiting = found.status !== 'idle'
+    const whole = wholeUsername.test(typed)
+    const meant =
+      whole &&
+      (waiting || ((!marked || marked === typed) && (!people.length || people.some((p) => p.username === typed))))
+    if (!waiting && !meant) return
     e.preventDefault()
     e.stopPropagation()
-    void add(typed)
+    if (meant) void add(typed)
   }
 
   return (
@@ -125,6 +141,7 @@ export function AddMember({
         <Combobox<string>
           value={value || null}
           onValueChange={(next) => {
+            edits.current += 1
             setValue(next ?? '')
             setRefused(null)
           }}
@@ -132,20 +149,17 @@ export function AddMember({
           onQueryChange={(next, details) => {
             setShown(next)
             if (details.reason === 'input-change') {
-              moved.current = false
+              edits.current += 1
               setRefused(null)
             }
             // A picked name in the field is not a search for it.
             found.setQuery(details.reason === 'item-press' || next === labelOf(value) ? '' : next, details)
           }}
-          onOpenChange={() => {
-            moved.current = false
-          }}
           itemToLabel={labelOf}
           filter={false}
           status={found.status}
           allowCustomValue
-          autoHighlight
+          autoHighlight={!typedIsMember}
           presentation="auto"
         >
           <div
@@ -165,6 +179,8 @@ export function AddMember({
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
+              onFocus={selectPicked}
+              onClick={selectPicked}
             />
             <ComboboxTrigger className="share-add-open" aria-label={t.showPeople}>
               <AinaIcon name="alt-arrow-down" />
@@ -195,6 +211,7 @@ export function AddMember({
                     value={p.username}
                     label={t.picked(p.displayName, p.username)}
                     disabled={member}
+                    data-username={p.username}
                     className="aina-menu-item pick-person"
                   >
                     <PersonAvatar person={{ id: p.userId, name: p.displayName, image: p.image }} size={32} beside />

@@ -130,13 +130,15 @@ export function createSharing(deps: SharingDeps) {
     },
 
     /**
-     * Adds an existing account by its exact username, or changes the role of someone already in. A username
-     * belongs to one account for good, so what was picked from the list is who gets in. Sharing a draft keeps it.
+     * Adds an existing account by its exact username. A username belongs to one account for good, so what was
+     * picked from the list is who gets in. Someone already in is refused: a page with an old list would
+     * otherwise lower their role while saying it added them. Sharing a draft keeps it.
      */
     add(h: Handle<'manage', 'owner'>, meta: WriteMeta, input: { username: string; role: GrantRole }) {
       const user = aina.userByUsername(input.username)
       if (!user || user.disabled) return fail.notAllowed(text.rules.noSuchUsername)
       if (user.id === h.project.owner) return fail.notAllowed(text.rules.ownerIsMember)
+      if (aina.grant(user.id, h.project.id) !== null) return fail.notAllowed(text.rules.alreadyMember)
       const detail: ChangeDetail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
       logged(h.project.id, meta, detail, () => aina.setGrant(user.id, h.project.id, input.role, meta.actorKey))
       return members.list(h)

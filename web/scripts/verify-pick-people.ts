@@ -100,6 +100,21 @@ await step(page, '沒打字就列出人，一起用專案的在前面', async ()
   await shot(page, 'list')
 })
 
+await step(page, '標亮的是別人時，Enter 選標亮的那個，不把打的字送出去', async () => {
+  await field(page).fill('ming')
+  await page.waitForFunction(() => document.querySelectorAll('.pick-person').length === 4)
+  await page.locator('.pick-person', { has: page.getByText('ming.b', { exact: true }) }).hover()
+  await field(page).press('Enter')
+  assert((await field(page).inputValue()) === '阿明（ming.b）', `picked: ${await field(page).inputValue()}`)
+  assert((await listed()).length === 0, `nobody is added yet: ${(await listed()).join()}`)
+  // Coming back to the field and typing starts over, not after the picked name.
+  await field(page).blur()
+  await field(page).click()
+  await field(page).pressSequentially('z')
+  assert((await field(page).inputValue()) === 'z', `typed over the pick: ${await field(page).inputValue()}`)
+  await field(page).fill('')
+})
+
 await step(page, '打顯示名稱的一部分找到沒共用過專案的人，點一下再加入', async () => {
   await field(page).pressSequentially('小明')
   await option(page, 'ming').first().waitFor()
@@ -145,11 +160,35 @@ await step(page, '找不到時說要先邀請；顯示名稱直接送出不會�
   await dialog(page).getByRole('alert').getByText('沒有「沒有這個人」這個帳號').waitFor()
 })
 
+await step(page, '清單還沒回來就按 Enter 不會選到別人', async () => {
+  let fail = false
+  await page.route('**/api/actions/members.candidates', async (route) => {
+    await new Promise((r) => setTimeout(r, 1200))
+    return fail ? route.abort() : route.continue().catch(() => undefined)
+  })
+  await field(page).click()
+  await field(page).fill('阿明明')
+  await field(page).press('Enter')
+  assert((await field(page).inputValue()) === '阿明明', `while waiting: ${await field(page).inputValue()}`)
+  await page.waitForFunction(() => document.querySelectorAll('.pick-person').length === 1)
+  fail = true
+  await field(page).fill('小哲')
+  await page.getByText('讀不到名單').waitFor()
+  await field(page).press('Enter')
+  assert((await field(page).inputValue()) === '小哲', `after a failure: ${await field(page).inputValue()}`)
+  await page.unroute('**/api/actions/members.candidates')
+})
+
 await step(page, '只用鍵盤：方向鍵選人、Tab 到加入、Enter', async () => {
+  // A dialog of its own: nothing left over from the failed search above.
+  await page.reload()
+  await openShare(page)
   await field(page).fill('')
   await field(page).focus()
   await field(page).pressSequentially('阿明明')
-  await page.waitForFunction(() => document.querySelectorAll('.pick-person').length === 1)
+  await page.waitForFunction(
+    () => document.querySelectorAll('.pick-person').length === 1 && !document.querySelector('.pick-list[aria-busy]'),
+  )
   await field(page).press('ArrowDown')
   await field(page).press('Enter')
   assert((await field(page).inputValue()) === '阿明明（ming.bb）', `picked: ${await field(page).inputValue()}`)
