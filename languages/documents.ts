@@ -17,6 +17,8 @@ export type Family = {
   readonly documents: () => readonly Paths[]
   /** The first line of each, with links to the same document in the other languages. */
   readonly switched?: true
+  /** What of a document at this path is not words, and the same in every language. null: nothing is checked. */
+  readonly same?: (path: string, content: string) => string | null
   /** Not translated yet: what is missing is no problem until this is gone. What is there is still checked. */
   readonly pending?: true
 }
@@ -34,12 +36,22 @@ export const guideIn = (l: Language, name: string): string =>
   l === 'en' ? `docs/guide/${name}` : `docs/guide/${l}/${name}`
 const readmeIn = (l: Language): string => (l === 'en' ? 'README.md' : `README.${l}.md`)
 
+const translated = (path: string) => inEach((l) => (l === 'zh-TW' ? path : `languages/${l}/${path}`))
+const withoutComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '').replace(/\s+/g, ' ')
+
 export const families: readonly Family[] = [
   {
     name: 'skills',
     original: 'zh-TW',
     pending: true,
-    documents: () => under('skills').map((path) => inEach((l) => (l === 'zh-TW' ? path : `languages/${l}/${path}`))),
+    documents: () => under('skills').map(translated),
+  },
+  {
+    name: 'types',
+    original: 'zh-TW',
+    pending: true,
+    documents: () => ['sdk/src/types.ts', 'ui/src/types.ts', 'ui/examples/budget.tsx'].map(translated),
+    same: (path, content) => (path.endsWith('types.ts') ? withoutComments(content) : null),
   },
   {
     name: 'guide',

@@ -44,7 +44,7 @@ async function problemsOfWords(name: ModuleName, l: Translation): Promise<string
 const alike = (content: string) => content.replace(/<a (?:id|name)="[^"]*"/g, '').replace(/\]\([^)]*\)/g, '')
 
 function problemsOfFamily(family: Family): string[] {
-  const { documents, original, pending, switched } = family
+  const { documents, original, pending, switched, same = () => null } = family
   const lock = readLock()
   return documents().flatMap((paths) => {
     const source = readDocument(paths[original])
@@ -72,6 +72,9 @@ function problemsOfFamily(family: Family): string[] {
         const now = new Map([['', { original: digest(source), translation: digest(content) }]])
         return [
           ...(odd ? [`${path}: ${odd}`] : []),
+          ...(same(path, content) === same(path, source)
+            ? []
+            : [`${path}: the code is not that of ${paths[original]}`]),
           ...(behind(lock[path] ?? {}, now).length
             ? [`${path}: older than ${paths[original]}. Translate what changed, then bun run languages`]
             : []),
