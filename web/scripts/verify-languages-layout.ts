@@ -1,7 +1,8 @@
 /**
  * Whether the words of each language fit where they stand (docs/decisions/59). For each language a real server
  * of its own, so the sample projects are in it too, at 390 and 1280 pixels: every main screen, every section
- * of the settings, and each menu and dialog that a button of theirs opens. A program looks for text that leaves
+ * of the settings, and each menu, dialog and part that a button of theirs opens. The servers are at VERIFY_PORT and the
+ * three after it. A program looks for text that leaves
  * its button, is cut off or leaves the screen, and for controls that lie on each other. What Traditional
  * Chinese has too is not about language, and is left out.
  *
@@ -25,7 +26,6 @@ import { type WebWords, text as zhTW } from '../src/text'
 import { assert, call, createScript, setupLink, startServer, stopServer } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3997)
-const BASE = `http://localhost:${PORT}`
 const words: Record<Language, WebWords> = { 'zh-TW': zhTW, en, ja, 'zh-CN': zhCN }
 const asked = process.argv.slice(2).filter(isLanguage)
 /** Traditional Chinese first: the others are held against it. */
@@ -56,7 +56,7 @@ const { step, openTab, shot, measured, finish } = createScript({
 
 type State = Awaited<ReturnType<BrowserContext['storageState']>>
 type Finding = {
-  readonly kind: 'outside' | 'spills' | 'cut' | 'overlaps' | 'wraps' | 'shortened'
+  readonly kind: 'outside' | 'spills' | 'cut' | 'overlaps' | 'wraps' | 'shortened' | 'touches'
   readonly at: string
   readonly words: string
 }
@@ -112,6 +112,16 @@ function look(): Finding[] {
     const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top / 4)))
     if (lines.size > 1 && control.matches('button, [role="tab"], .badge')) say('wraps', control, node.nodeValue)
   }
+  // Two sentences put together with nothing between them, which only a language with spaces shows.
+  if (document.documentElement.lang === 'en')
+    for (const el of root.querySelectorAll('p, span, small, li, dd, td'))
+      if (
+        seen(el) &&
+        !el.closest(theirs) &&
+        /[a-z][.!?;:,][A-Z][a-z ]/.test(el.textContent ?? '') &&
+        ![...el.children].some((c) => getComputedStyle(c).display !== 'inline')
+      )
+        say('touches', el)
   const controls = [...root.querySelectorAll('button, a[href], input, select, textarea, [role="tab"]')].filter((el) => {
     if (!seen(el) || el.closest(theirs)) return false
     const r = el.getBoundingClientRect()
@@ -138,7 +148,7 @@ function look(): Finding[] {
 
 const all = new Map<string, Map<string, Finding>>()
 const settle = async (page: Page) => {
-  await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => undefined)
+  await page.waitForLoadState('networkidle', { timeout: 1000 }).catch(() => undefined)
   await page.waitForTimeout(350)
 }
 
@@ -148,32 +158,40 @@ async function check(page: Page, l: Language, width: number, screen: string) {
   for (const f of await page.evaluate(look)) here.set(`${screen}: ${f.kind} ${f.at}`, f)
 }
 
-/** Each menu and dialog that a button on this screen opens, one after another. Their order is every language's. */
-async function openEach(page: Page, l: Language, width: number, screen: string) {
-  const openers = page.locator(
-    ':is(button, [role="button"]):is([aria-haspopup="menu"], [aria-haspopup="dialog"], [aria-haspopup="listbox"]):visible',
-  )
-  const count = Math.min(await openers.count(), 16)
+const layer = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+/**
+ * Presses each button of a screen, one after another, and looks at what that opens or unfolds. Their order is
+ * the same in every language, and the data is thrown away. The sidebar is on every screen and pressed on one.
+ * The toolbar inside a spreadsheet is its maker's.
+ */
+async function pressEach(page: Page, l: Language, width: number, screen: string, go: () => Promise<void>) {
+  const outside = screen === 'project' ? '' : ':not(.sidebar *)'
+  const buttons = page.locator(`:is(button, summary, [role="button"])${outside}:not(.sheet-host *):visible`)
+  const count = Math.min(await buttons.count(), screen === 'project' ? 40 : 24)
   for (let i = 0; i < count; i++) {
-    const opener = openers.nth(i)
-    if (!(await opener.isVisible().catch(() => false)) || !(await opener.isEnabled())) continue
-    const pressed = await opener.click({ timeout: 1500 }).then(
+    const button = buttons.nth(i)
+    if (!(await button.isVisible().catch(() => false)) || !(await button.isEnabled().catch(() => false))) continue
+    const before = await page.locator('body').innerText()
+    const pressed = await button.click({ timeout: 700 }).then(
       () => true,
       () => false,
     )
     if (!pressed) continue
-    await page.waitForTimeout(300)
-    await check(page, l, width, `${screen} opened ${i}`)
+    await page.waitForTimeout(250)
+    const opened = (await page.locator(layer).filter({ visible: true }).count()) > 0
+    if (!opened && (await page.locator('body').innerText()) === before) continue
+    await check(page, l, width, `${screen} pressed ${i}`)
     await shot(page, `${l}-${width}-${screen}-${i}`)
-    await page.keyboard.press('Escape')
-    await page.waitForTimeout(200)
+    await go()
   }
 }
 
 const browser = await chromium.launch()
-for (const l of checked) {
+/** One language, on a server at a port of its own, so that all of them are looked at side by side. */
+async function lookAt(l: Language, port: number) {
+  const base = `http://localhost:${port}`
   const work = mkdtempSync(join(tmpdir(), 'aina-verify-languages-layout-'))
-  const running = startServer(join(work, 'data'), PORT, { AINA_LANGUAGE: l, AINA_BROWSER: 'on', AINA_TERMINAL: 'on' })
+  const running = startServer(join(work, 'data'), port, { AINA_LANGUAGE: l, AINA_BROWSER: 'on', AINA_TERMINAL: 'on' })
   const link = await setupLink(running)
   const contextOf = (width: number, storageState?: State) =>
     browser.newContext({
@@ -218,7 +236,7 @@ for (const l of checked) {
         ['link-gone', '/auth/login/nothing'],
         ['invite-gone', '/auth/invite/nothing'],
       ] as const) {
-        await stranger.goto(BASE + path)
+        await stranger.goto(base + path)
         await settle(stranger)
         await check(stranger, l, width, screen)
         await shot(stranger, `${l}-${width}-${screen}`)
@@ -233,14 +251,17 @@ for (const l of checked) {
         ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
       }
       for (const [screen, path] of Object.entries(screens)) {
-        await mine.goto(BASE + path)
-        await settle(mine)
+        const go = async () => {
+          await mine.goto(base + path)
+          await settle(mine)
+        }
+        await go()
         assert((await mine.locator('html').getAttribute('lang')) === l, 'the page is in the language')
         await check(mine, l, width, screen)
         await shot(mine, `${l}-${width}-${screen}`)
-        if (!screen.startsWith('welcome')) await openEach(mine, l, width, screen)
+        if (!screen.startsWith('welcome')) await pressEach(mine, l, width, screen, go)
       }
-      await mine.goto(BASE + (paths.project ?? '/'))
+      await mine.goto(base + (paths.project ?? '/'))
       await settle(mine)
       await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
       await settle(mine)
@@ -253,6 +274,7 @@ for (const l of checked) {
   await stopServer(running)
   rmSync(work, { recursive: true, force: true })
 }
+await Promise.all(checked.map((l, i) => lookAt(l, PORT + i)))
 
 const looks: ReadonlySet<Finding['kind']> = new Set(['wraps', 'shortened'])
 await step(
