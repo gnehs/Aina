@@ -185,6 +185,8 @@ try {
     await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    // What goes live here is what the owner puts live.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     trips = await create('database', '行程')
     await act('database.change_schema', { nodeId: trips, ops: [{ op: 'add', name: '照片', type: 'file' }] })
     budget = await create('sheet', '預算')

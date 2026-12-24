@@ -2,8 +2,9 @@
  * An APP that reaches outside sites (docs/decisions/46), in headless Chromium against a real server. The
  * outside is one https server of this script's own: Chromium is told that every *.example.test name is
  * there and to take its certificate, so what gets through is decided by the headers Aina sends and nothing
- * else. 小安 publishes without agreeing, agrees, publishes a version that asks for one more, takes a site
- * back, and lets the holders of a link reach it.
+ * else. 小安 publishes a version, which opens what it names, then one that names one more, closes a site and
+ * sees that no later version opens it again, and lets the holders of a link reach what is open. The project
+ * has each version published by its owner: what goes live by itself is verify-next-steps.ts's.
  *
  *   VERIFY_PORT=4000 bun scripts/verify-app-sites.ts    takes that port and the next
  */
@@ -134,7 +135,7 @@ try {
     repo: string
     folder: string
     live: { url: string } | null
-    sites: { agreed: string[] }
+    reach: { open: string[]; closed: string[] }
     access: { link: string | null }
   }
   const get = () => call<App>(page, 'apps.get', { projectId, nodeId: node })
@@ -178,6 +179,7 @@ try {
     await removeSamples(page)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     const made = { projectId, basis, parentId: null, kind: 'app', title: '行程地圖' }
     node = (await call<{ id: string }>(page, 'tree.create_node', made)).id
     const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
@@ -208,27 +210,36 @@ try {
     }
   })
 
-  await script.step(page, '上線時看得到要連哪些網站；先不連的話，什麼都連不出去', async () => {
+  const toggle = (on: Page, host: string) =>
+    on.locator('#node-details').getByRole('switch', { name: host, exact: true })
+  const item = (on: Page, host: string) => on.locator(`#node-details [data-address="https://${host}"]`)
+  const close = async (host: string) => {
+    await toggle(page, host).click()
+    const asked = page.getByRole('alertdialog', { name: `不讓 APP 連到 ${host}？` })
+    await asked.getByText('之後的新版就算要連這裡，也不會再打開').waitFor()
+    await asked.getByRole('button', { name: '不讓它連' }).click()
+    await item(page, host).getByText('已關掉，之後的新版也不會打開').waitFor()
+  }
+  const publish = async (n: number) => {
+    await details.getByRole('button', { name: `把第 ${n} 版上線` }).click()
+    return page.getByRole('alertdialog')
+  }
+  const isLive = (n: number) => details.getByRole('heading', { name: `上線版：第 ${n} 版` }).waitFor()
+
+  await script.step(page, '上線的對話框列出會新打開的網站，只有「上線」，上線後就連得到', async () => {
     await page.goto(nodeUrl())
     await openDetails()
-    await details.getByRole('button', { name: '把第 2 版上線' }).click()
-    const dialog = page.getByRole('alertdialog')
-    await dialog.getByText('它要連到這些外部網站').waitFor()
-    await dialog.getByText(TILES).waitFor()
+    await item(page, TILES).getByText('上線後會連').waitFor()
+    const dialog = await publish(2)
+    await dialog.getByText('上線後新增連到').waitFor()
+    await dialog.getByText(TILES, { exact: true }).waitFor()
     await dialog.getByText('APP 讀得到的資料和檔案，都能送到這些網站。').waitFor()
+    assert(!visits.length, `the outside heard ${came()} before anything was live`)
     await settled(page)
     await script.shot(page, 'publish')
-    await dialog.getByRole('button', { name: '上線，先不連' }).click()
-    await details.getByRole('heading', { name: '上線版：第 2 版' }).waitFor()
+    await dialog.getByRole('button', { name: '上線', exact: true }).click()
+    await isLive(2)
     live = (await get()).live?.url ?? ''
-    await gets(page, nothing)
-    assert(!visits.length, `the outside heard ${came()}`)
-  })
-
-  await script.step(page, '在詳細資訊同意之後連得到那一個，其他照舊連不到', async () => {
-    await dismissToasts(page)
-    await details.getByRole('button', { name: `同意連到 ${TILES}` }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: '同意', exact: true }).click()
     await gets(page, one)
     assert(came().join() === TILES, `came: ${came()}`)
     const sent = visits[0]
@@ -236,45 +247,46 @@ try {
     assert(sent && !sent.referer && sent.cookie === 'anywhere=1', `with: ${JSON.stringify(sent)}`)
   })
 
-  await script.step(page, '新版多要一個網站：沒同意就只有它連不到，同意並上線後才連得到', async () => {
+  await script.step(page, '新版多要一個網站：上線後才連得到，回到上一版按一下就好', async () => {
+    await dismissToasts(page)
     await version('第二版', [TILES, API])
     await page.reload()
     await openDetails()
-    await details.getByRole('button', { name: '把第 3 版上線' }).click()
-    const dialog = page.getByRole('alertdialog')
-    await dialog.getByText('還沒同意').waitFor()
-    await dialog.getByRole('button', { name: '上線，先不連' }).click()
-    await details.getByRole('heading', { name: '上線版：第 3 版' }).waitFor()
-    await gets(page, one)
-    await details
-      .getByRole('button', { name: '把第 2 版上線' })
-      .or(details.getByRole('button', { name: '回到第 2 版' }))
-      .click()
-    await details.getByRole('heading', { name: '上線版：第 2 版' }).waitFor()
-    // Going back to a version that was live is one press; going forward to one asking for more asks again.
-    await details.getByRole('button', { name: '回到第 3 版' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: '同意並上線' }).click()
+    await item(page, API).getByText('上線後會連').waitFor()
+    assert(!(await toggle(page, API).isChecked()), 'open before it is live')
+    const dialog = await publish(3)
+    await dialog.getByText(API, { exact: true }).waitFor()
+    assert((await dialog.getByText(TILES).count()) === 0, 'an open site is listed as new')
+    await dialog.getByRole('button', { name: '上線', exact: true }).click()
+    await isLive(3)
     await gets(page, both)
     await dismissToasts(page)
-    await details.getByRole('button', { name: `收回連到 ${API} 的同意` }).waitFor()
+    await details.getByRole('button', { name: '回到第 2 版' }).click()
+    await isLive(2)
+    await gets(page, one)
+    await details.getByRole('button', { name: '回到第 3 版' }).click()
+    await isLive(3)
+    await gets(page, both)
+    await dismissToasts(page)
+    await item(page, API).getByText('可以連').waitFor()
     await settled(page)
+    await toggle(page, API).scrollIntoViewIfNeeded()
     await script.shot(page, 'details')
     const asked = visits.find((v) => v.host === API)
     assert(asked?.origin === 'null' && !asked.cookie, `with: ${JSON.stringify(asked)}`)
   })
 
-  await script.step(page, '收回之後新開的畫面連不到，已經開著的下一次向 Aina 拿資料就失效', async () => {
+  await script.step(page, '關掉之後新開的畫面連不到，已經開著的下一次向 Aina 拿資料就失效', async () => {
     const tab = await script.openTab(ann.context)
     await tab.goto(live)
     await gets(tab, both)
-    await details.getByRole('button', { name: `收回連到 ${TILES} 的同意` }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: '收回', exact: true }).click()
+    await close(TILES)
     const without = { tile: 'blocked', api: 'ok', other: 'blocked' }
     await gets(page, without)
     const before = visits.filter((v) => v.host === TILES).length
     await tab.reload()
     await gets(tab, without)
-    assert(visits.filter((v) => v.host === TILES).length === before, 'the taken back site was still reached')
+    assert(visits.filter((v) => v.host === TILES).length === before, 'the closed site was still reached')
     await tab.close()
     assert(!came().includes('other.example.test'), `came: ${came()}`)
   })
@@ -304,9 +316,8 @@ try {
     const given = { tile: 'blocked', api: 'ok', other: 'blocked' }
     await gets(guest, given)
 
-    // One more is agreed to for members: the owner is told, and leaves visitors with what they had.
-    await details.getByRole('button', { name: `同意連到 ${TILES}` }).click()
-    await dialog.getByRole('button', { name: '同意', exact: true }).click()
+    // One more is opened for members: the owner is told, and leaves visitors with what they had.
+    await toggle(page, TILES).click()
     const told = details.getByText('訪客還連不到新加的網站')
     await told.waitFor()
     await settled(page)
@@ -339,41 +350,46 @@ try {
     await guest.reload()
     await gets(guest, given)
     await guest.context().close()
-    await details.getByRole('button', { name: `收回連到 ${TILES} 的同意` }).click()
-    await dialog.getByRole('button', { name: '收回', exact: true }).click()
-    await details.getByRole('button', { name: `同意連到 ${TILES}` }).waitFor()
+    await close(TILES)
   })
 
-  await script.step(page, '手機、深色：從 AI 夥伴給的上線連結按上線，一樣列出網站，同意之後才連得到', async () => {
-    await version('第三版', [TILES, API])
-    const mcp = await connect(`${BASE}/mcp`, token)
-    const ask = { projectId, nodeId: node, note: '換了標題', reason: '改好了' }
-    const { url } = must(await tool<{ url: string }>(mcp, 'request_app_publish', ask))
-    await mcp.close()
-    const state = await ann.context.storageState()
-    const { page: phone } = await script.open(browser, { mobile: true, dark: true, state })
-    await phone.goto(url)
-    const publish = phone.getByRole('button', { name: '把第 4 版上線' }).first()
-    await publish.click()
-    const dialog = phone.getByRole('alertdialog')
-    await dialog.getByText(TILES).waitFor()
-    await dialog.getByText('還沒同意').waitFor()
-    await settled(phone)
-    await script.shot(phone, 'publish-mobile-dark')
-    await dialog.getByRole('button', { name: '取消' }).click()
-    await openDetails(phone)
-    await phone.getByRole('button', { name: `同意連到 ${TILES}` }).scrollIntoViewIfNeeded()
-    await settled(phone)
-    await script.shot(phone, 'details-mobile-dark')
-    assert((await get()).sites.agreed.join() === API, 'agreed to by looking')
-    await phone.goto(url)
-    await publish.click()
-    await dialog.getByRole('button', { name: '同意並上線' }).click()
-    await dialog.waitFor({ state: 'detached' })
-    await gets(phone, both)
-    assert((await get()).sites.agreed.join() === `${API},${TILES}`, 'not agreed to')
-    await phone.context().close()
-  })
+  await script.step(
+    page,
+    '手機、深色：關掉的網站，新版寫了也不再打開；從 AI 夥伴給的連結上線，只列新的那一個',
+    async () => {
+      const more = 'more.example.test'
+      await version('第三版', [TILES, API, more])
+      const mcp = await connect(`${BASE}/mcp`, token)
+      const ask = { projectId, nodeId: node, note: '換了標題', reason: '改好了' }
+      const { url } = must(await tool<{ url: string }>(mcp, 'publish_app', ask))
+      await mcp.close()
+      const state = await ann.context.storageState()
+      const { page: phone } = await script.open(browser, { mobile: true, dark: true, state })
+      await phone.goto(url)
+      const strip = phone.getByRole('button', { name: '把第 4 版上線' }).first()
+      await strip.click()
+      const dialog = phone.getByRole('alertdialog')
+      await dialog.getByText(more, { exact: true }).waitFor()
+      assert((await dialog.getByText(TILES).count()) === 0, 'the closed site would open again')
+      await settled(phone)
+      await script.shot(phone, 'publish-mobile-dark')
+      await dialog.getByRole('button', { name: '取消' }).click()
+      await openDetails(phone)
+      await item(phone, TILES).getByText('已關掉，之後的新版也不會打開').waitFor()
+      await item(phone, more).getByText('上線後會連').waitFor()
+      await toggle(phone, TILES).scrollIntoViewIfNeeded()
+      await settled(phone)
+      await script.shot(phone, 'details-mobile-dark')
+      await phone.goto(url)
+      await strip.click()
+      await dialog.getByRole('button', { name: '上線', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+      await gets(phone, { tile: 'blocked', api: 'ok', other: 'blocked' })
+      const { reach } = await get()
+      assert(reach.closed.join() === `https://${TILES}`, `closed: ${reach.closed}`)
+      await phone.context().close()
+    },
+  )
 } finally {
   await stopServer(server)
   outside.close()

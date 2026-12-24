@@ -2,7 +2,9 @@
  * The two addresses an AI partner hands its person (decision 50), in a browser against a real server with a
  * real MCP client: one to turn a draft project on, one to put an app's version live. Each is opened signed
  * out, leads through the login back to itself, changes and runs nothing by being opened, leaves what the person
- * is doing alone, and says so once there is nothing left to press. Desktop and phone, light and dark.
+ * is doing alone, and says so once there is nothing left to press. The project has each version published by
+ * its owner until the last steps, where the partner's push goes live by itself (decision 54): the owner is
+ * told, sees what changed above the app and goes back with one press. Desktop and phone, light and dark.
  *
  * Screenshots go to web/out/next-steps/, the chosen ones to docs/decisions/assets/next-steps-*.png. Exits
  * non-zero on any failed step or console error.
@@ -22,6 +24,7 @@ import {
   checkNoOverflow,
   connect,
   createScript,
+  dismissToasts,
   must,
   removeSamples,
   setupLink,
@@ -50,6 +53,10 @@ const { step, open, shot, finish } = createScript({
     'draft-mobile-dark': 'next-steps-draft-mobile-dark',
     'publish-light': 'next-steps-publish',
     'publish-mobile-dark': 'next-steps-publish-mobile-dark',
+    'notice-light': 'next-steps-notice',
+    'notice-mobile-dark': 'next-steps-notice-mobile-dark',
+    'bar-light': 'next-steps-published',
+    'bar-mobile-dark': 'next-steps-published-mobile-dark',
   },
 })
 
@@ -77,10 +84,12 @@ const git = (cwd: string, ...args: string[]) =>
     proc.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`git ${args[0]}: ${said}`))))
   })
 /** A new version of the app, from the partner's own computer. */
-async function push(folder: string, code: string) {
+async function push(folder: string, code: string, message = '改版', sites?: readonly string[]) {
   await git(clone, 'pull', '-q', '--rebase')
   writeFileSync(join(clone, folder, 'src/main.tsx'), code)
-  await git(clone, 'commit', '-qam', '改版')
+  if (sites) writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ read: [], write: [], sites }))
+  await git(clone, 'add', '-A')
+  await git(clone, 'commit', '-qm', message)
   await git(clone, 'push', '-q', 'origin', 'main')
 }
 const notebook = `document.body.innerHTML = '<input aria-label="筆記">'`
@@ -88,6 +97,8 @@ const telling = `import '@aina/sdk'
 document.body.textContent = '第三版'
 // An event, not a throw: the app hears it and tells Aina, and the browser's console does not.
 setTimeout(() => window.dispatchEvent(new ErrorEvent('error', { message: 'third-ran' })))`
+
+const fourth = `document.body.textContent = '第四版'`
 
 async function signIn(page: Page) {
   await page.locator('input[name="username"]').fill('ann')
@@ -144,12 +155,14 @@ try {
     )
     projectId = made.id
     draftUrl = made.url
+    // Asking is what the owner's agent does where it may not put a version live itself.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     const node = { projectId, basis: 0, parentId: null, kind: 'app', title: '行程表', reason: '做一個行程表' }
     nodeId = must(await tool<{ id: string }>(mcp, 'create_node', node)).id
     must(await tool(mcp, 'get_app', { projectId, nodeId }))
     const note = '列出每天的行程，可以新增和打勾。'
     publishUrl = must(
-      await tool<{ url: string }>(mcp, 'request_app_publish', { projectId, nodeId, note, reason: '第一版做好了' }),
+      await tool<{ url: string }>(mcp, 'publish_app', { projectId, nodeId, note, reason: '第一版做好了' }),
     ).url
     assert(draftUrl === `${BASE}/p/${projectId}?draft`, draftUrl)
     assert(publishUrl === `${BASE}/p/${projectId}/n/${nodeId}?ask=1`, publishUrl)
@@ -229,7 +242,7 @@ try {
 
     await push(folder, telling)
     const mcp = await connect(`${BASE}/mcp`, token)
-    must(await tool(mcp, 'request_app_publish', { projectId, nodeId, note: '第三版好了', reason: '改好了' }))
+    must(await tool(mcp, 'publish_app', { projectId, nodeId, note: '第三版好了', reason: '改好了' }))
     await mcp.close()
     await page.getByText('第三版好了').waitFor()
     await page.getByText('這個連結要你上線第 1 版，後來改成第 3 版').waitFor()
@@ -251,6 +264,99 @@ try {
       await other.page.waitForTimeout(200)
     }
     await other.context.close()
+  })
+
+  const title = '「行程表」第 4 版上線了'
+  const bar = (p: Page) => p.getByRole('region', { name: 'Rakazo 把第 4 版上線了' })
+  const toast = (p: Page) => p.locator('.aina-toast').filter({ hasText: title })
+  const notices = async () => (await call<{ notices: unknown[] }>(page, 'apps.notices', {})).notices.length
+
+  await step(page, '在「成員與分享」打開自動上線，AI 夥伴推上去就自己上線', async () => {
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page.getByRole('button', { name: '成員與分享' }).click()
+    const dialog = page.getByRole('dialog', { name: '成員與分享', exact: true })
+    const auto = dialog.getByRole('switch', { name: 'AI 夥伴的新版自動上線' })
+    assert(!(await auto.isChecked()), 'on though it was turned off')
+    await auto.click()
+    await page.getByText('之後推上來的新版會自己上線').waitFor()
+    assert(await auto.isChecked(), 'not turned on')
+    await dismissToasts(page)
+    await look(page, 'auto-switch')
+    await dialog.getByRole('button', { name: '關閉' }).first().click()
+    const { folder } = await seen()
+    await push(folder, fourth, '行程表加上地圖', ['tiles.example.com'])
+    assert((await live())?.number === 4, `live is ${(await live())?.number}`)
+    assert((await notices()) === 1, 'no notice')
+  })
+
+  await step(page, '擁有者回到 Aina 就看到通知；「看看」到 APP，通知還算沒看過', async () => {
+    await page.goto(`${BASE}/`)
+    await toast(page).getByText('Rakazo 上線的，新增連到 tiles.example.com').waitFor()
+    await look(page, 'notice-light')
+    await toast(page).getByRole('button', { name: '看看' }).click()
+    await page.waitForURL(`${BASE}/p/${projectId}/n/${nodeId}`)
+    await bar(page).getByText('「行程表加上地圖」').waitFor()
+    await bar(page).getByRole('listitem').filter({ hasText: 'tiles.example.com' }).waitFor()
+    await bar(page).getByRole('button', { name: '回到第 2 版' }).waitFor()
+    assert((await notices()) === 1, 'looking counted as seen')
+  })
+
+  for (const v of variants) {
+    await step(page, `${v.name}: 通知和上面的提示列`, async () => {
+      const other = await open(chrome, { ...v, state: signedIn })
+      await other.page.goto(`${BASE}/`)
+      await toast(other.page).waitFor()
+      await look(other.page, `notice-${v.name}`)
+      await other.page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+      await bar(other.page).waitFor()
+      await other.page.waitForLoadState('networkidle')
+      assert((await toast(other.page).count()) === 0, 'the app says it twice')
+      await look(other.page, `bar-${v.name}`)
+      await other.context.close()
+    })
+  }
+
+  const gone = async () => {
+    await page.locator('.aina-toast').filter({ hasText: '版上線了' }).waitFor({ state: 'detached' })
+    assert((await notices()) === 0, 'the notice is still there')
+  }
+
+  await step(page, '一鍵回到上一版，提示列和通知都消失', async () => {
+    await bar(page).getByRole('button', { name: '回到第 2 版' }).click()
+    await bar(page).waitFor({ state: 'detached' })
+    assert((await live())?.number === 2, `live is ${(await live())?.number}`)
+    await gone()
+  })
+
+  await step(page, '之後推上去的照樣自己上線；按「知道了」，提示列和通知都消失', async () => {
+    const { folder } = await seen()
+    await push(folder, notebook, '改回筆記本')
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page.locator('.aina-toast').filter({ hasText: '第 5 版上線了' }).waitFor()
+    await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+    const shown = page.getByRole('region', { name: 'Rakazo 把第 5 版上線了' })
+    await shown.getByRole('button', { name: '知道了' }).click()
+    await shown.waitFor({ state: 'detached' })
+    await gone()
+    assert((await live())?.number === 5, 'seeing it changed what is live')
+  })
+
+  await step(page, '修改紀錄寫著誰上線了第幾版、新增連到哪裡', async () => {
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page
+      .locator('.titlebar')
+      .getByRole('button', { name: /的動作$/ })
+      .click()
+    await page.getByRole('menuitem', { name: '修改紀錄' }).click()
+    const history = page.getByRole('dialog', { name: /^修改紀錄/ })
+    for (const words of [
+      '打開「AI 夥伴的新版自動上線」',
+      '把「行程表」的第 4 版上線，新增連到 tiles.example.com',
+      '把「行程表」回到第 2 版',
+    ]) {
+      await history.locator('.change').filter({ hasText: words }).first().waitFor()
+    }
+    await look(page, 'history')
   })
 
   await step(page, 'an address to nothing says what one to something kept from you says', async () => {

@@ -234,6 +234,8 @@ try {
     await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
+    // What goes live here is what the owner puts live.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
     const made = { projectId, basis, parentId: null, kind: 'app', title: '京都三天' }
     node = (await call<{ id: string }>(page, 'tree.create_node', made)).id

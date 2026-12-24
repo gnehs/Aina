@@ -181,6 +181,8 @@ try {
     await removeSamples(page)
     await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '團訂' })).id
+    // What goes live here is what the owner puts live.
+    await call(page, 'apps.set_auto_publish', { projectId, on: false })
     orders = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'database', title: '訂單' })).id
     node = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'app', title: '訂餐' })).id
     const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
