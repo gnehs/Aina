@@ -70,7 +70,7 @@ describe.skipIf(!able)('the backend program', () => {
     expect(await textOf(a)).toBe('PUT http://app.invalid/api/albums?page=2&q=%E4%B8%AD yes 你好')
     const record = await eventually(() => b.records.at(-1))
     expect(record).toMatchObject({
-      unit: { app: u.app, code: u.code, who: u.who, mode: 'live' },
+      unit: { app: u.app, build: u.build, who: u.who, mode: 'live' },
       what: { kind: 'fetch', method: 'PUT', path: '/api/albums' },
       status: 201,
       failure: null,
@@ -424,7 +424,7 @@ describe.skipIf(!able)('the backend program', () => {
     for (const x of others) expect(await act<number>(b.runner, x, count)).toBe(2)
   })
 
-  test('ending at once cuts what runs; with grace it finishes first and nothing new starts', async () => {
+  test('ending at once cuts what runs; with grace it finishes first and what is new gets another process', async () => {
     const u = unit(actor)
     const gate = held()
     const cut = why(act(b.runner, u, `return env({ kind: 'action', name: 'wait', input: null })`, gate.env))
@@ -441,7 +441,7 @@ describe.skipIf(!able)('the backend program', () => {
       .then(() => {
         ended = true
       })
-    expect(await why(act(b.runner, u, 'return 1'))).toBe('busy')
+    expect(await act<number>(b.runner, u, 'return (keep.n = (keep.n ?? 0) + 1)')).toBe(1)
     expect(await act<number>(b.runner, unit(actor, 'usr_one', 'nod_other'), 'return 1')).toBe(1)
     await Bun.sleep(300)
     expect(ended).toBe(false)
@@ -616,7 +616,7 @@ describe.skipIf(!able)('its limits', () => {
       },
     }
     expect(await why(act(b.runner, counted, 'return 1'))).toBe('unavailable')
-    expect(await why(b.runner.tryOut(u.code, await u.source()))).toBe('unavailable')
+    expect(await why(b.runner.tryOut(codeOf(await u.source()), await u.source()))).toBe('unavailable')
     expect(read).toBe(0)
   })
 

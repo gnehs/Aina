@@ -116,7 +116,7 @@ type Process = {
   readonly gone: PromiseWithResolvers<void>
 }
 
-export const unitId = (u: UnitKey) => JSON.stringify([u.app, u.code, u.who, u.mode])
+export const unitId = (u: UnitKey) => JSON.stringify([u.app, u.build, u.who, u.mode])
 const bytesOf = (run: Run) => (run.work.kind === 'fetch' ? (run.work.body?.length ?? 0) : 0)
 
 export async function startHost(config: HostConfig, sandbox: Sandbox, log: (message: string) => void = console.error) {
@@ -125,7 +125,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   const processes = new Set<Process>()
   const line = createLine<Run>()
   const runs = new Map<string, Run>()
-  /** Units that are being ended: nothing new starts for them until they are. */
+  /** Units that are being ended at once: nothing new starts for them until they are. */
   const ending = new Set<string>()
   let count = 0
   let obstacle: Obstacle | null = await sandbox.check()
@@ -737,7 +737,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     },
     async end({ units, graceMs }) {
       const keys = units.map(unitId)
-      await end((x) => keys.includes(x.key), graceMs, keys)
+      // With time to finish, a version that is back meanwhile starts in a process of its own.
+      await end((x) => keys.includes(x.key), graceMs, graceMs > 0 ? [] : keys)
       return {}
     },
   }

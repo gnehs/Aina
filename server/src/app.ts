@@ -428,12 +428,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     users: paths.users,
     connect:
       site.browserLink ??
-      ((onEvent) =>
+      ((...hears) =>
         browserLink(
           site.browser ?? site.env ?? null,
           { users: paths.users, told: toldTo('browser'), opened: openTo('browser') },
-          onEvent,
+          ...hears,
         )),
+    settle: () => void backends.settle(),
     on: () => settings.value('browser.on'),
     told: toldTo('browser'),
     log: (message) => console.warn(message),
@@ -727,6 +728,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         guestBudget,
         connections,
         directories: createDirectory(aina, () => ssoConfigOf(settings.value), now),
+        settle: backends.settle,
         siteUrl,
         files: files.web,
         avatars,
@@ -786,14 +788,14 @@ function startupValues(env: Env, known: Readonly<Record<string, string>>) {
 function browserLink(
   env: Env | null,
   opts: { users: string; told: () => Told; opened: () => readonly OpenedAddress[] },
-  onEvent: Parameters<typeof createLink>[1],
+  ...hears: Parameters<BrowserDeps['connect']>
 ) {
   if (!env) return 'absent'
   const socket = env.AINA_BROWSER_SOCKET?.trim() || null
   if (!socket && !findChromium(env.AINA_CHROMIUM || null)) return 'no_chromium'
   // Beside aina, the browser program sees only this folder, which has to exist to be mounted.
   mkdirSync(opts.users, { recursive: true, mode: 0o700 })
-  return createLink({ ...opts, socket, ownSocket: ownSocketPath('browser'), env }, onEvent)
+  return createLink({ ...opts, socket, ownSocket: ownSocketPath('browser'), env }, ...hears)
 }
 
 /**

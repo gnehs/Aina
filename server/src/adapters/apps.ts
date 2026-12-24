@@ -516,10 +516,11 @@ export function createAppSite(deps: {
     /**
      * The same addresses for an agent that tries the app out in its browser (docs/decisions/17): nobody logs
      * in, because aina itself says which agent the tab belongs to. `session` gives null: it may no longer. A tab is
-     * for one of the app's addresses, so the one with the live version opens no preview under it.
+     * for one of the app's addresses, so the one with the live version opens no preview under it. `gone`: its page
+     * is, as when a person's browser breaks a request off.
      */
     async tryOut(
-      { session, place, ...tab }: Tab & { readonly place: AppPlace },
+      { session, place, gone, ...tab }: Tab & { readonly place: AppPlace; readonly gone: AbortSignal },
       asked: {
         readonly method: string
         readonly path: string
@@ -533,6 +534,7 @@ export function createAppSite(deps: {
       const { method } = asked
       const request = new Request(url?.href ?? deps.siteUrl(), {
         method,
+        signal: gone,
         headers: asked.headers.map(([name, value]): [string, string] => [name, value]),
         ...(method === 'GET' || method === 'HEAD' ? {} : { body: new Uint8Array(body) }),
       })

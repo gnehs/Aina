@@ -107,7 +107,7 @@ export const codeOf = (source: Uint8Array) => new Bun.CryptoHasher('sha256').upd
 /** A unit whose program is `source`, an ES module, in a share of its own. */
 export function unit(source: string, who = 'usr_one', app = 'nod_app', mode: Unit['mode'] = 'live'): Unit {
   const program = bytes(source)
-  return { app: app as NodeId, code: codeOf(program), who, share: who, mode, source: async () => program }
+  return { app: app as NodeId, build: codeOf(program), who, share: who, mode, source: async () => program }
 }
 
 export const asked = (path = '/', over: Partial<BackendRequest> = {}): BackendRequest => ({

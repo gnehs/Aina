@@ -6,7 +6,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Apps } from '../apps/service'
 import type { AppAnswer, AppRequest, AppTicket } from '../browser/app-requests'
-import type { ProfileKey } from '../browser/protocol'
+import type { ProfileKey, TabId } from '../browser/protocol'
 import type { Grantee, Session } from '../core/actor'
 import type { AppPlace } from '../core/app-places'
 import { appPageAt } from '../core/app-tab'
@@ -40,6 +40,10 @@ type Visit = {
   build: Build
   /** The program has named it among its tabs. */
   listed: boolean
+  /** Its tab, once it is open. */
+  tab: TabId | null
+  /** Aborted when the page is gone: nothing it asked for before may do anything more. */
+  page: AbortController
 }
 
 export type AppTabDeps = {
@@ -54,10 +58,14 @@ export type AppTabDeps = {
       readonly session: () => Session | null
       readonly mayWrite: () => boolean
       readonly place: AppPlace
+      /** Aborted once the page that asks is gone. */
+      readonly gone: AbortSignal
     },
     asked: AppRequest,
     body: Buffer,
   ) => Promise<{ response: Response; build: Build | null }>
+  /** Pages went away, or tabs changed hands: ends what still runs for them and may not go on. */
+  readonly settle: () => void
 }
 
 /** null when it is longer than that. */
@@ -76,6 +84,23 @@ export function createAppTabs(deps: AppTabDeps) {
   const { apps } = deps
   const visits = new Map<string, Visit>()
 
+  /**
+   * The one way a page goes, however its tab went: what it has under way is refused from now on, and whatever
+   * runs for it ends. `back`: the tab is only asleep, and loads the page again with the same ticket.
+   */
+  function leave(which: (v: Visit, ticket: string) => boolean, back = false) {
+    let any = false
+    for (const [ticket, v] of visits) {
+      if (!which(v, ticket)) continue
+      any = true
+      const { page } = v
+      if (back) v.page = new AbortController()
+      else visits.delete(ticket)
+      page.abort()
+    }
+    if (any) deps.settle()
+  }
+
   return {
     async open(h: Handle, by: { profile: ProfileKey; agentId: AgentId; grantee: Grantee | null }, wish: AppWish) {
       const { grantee, ...who } = by
@@ -86,7 +111,7 @@ export function createAppTabs(deps: AppTabDeps) {
       const ticket = randomBytes(18).toString('base64url')
       const { place, base, title, build } = found
       const facts = { place, title, build, nodeId: wish.nodeId, projectId: h.project.id }
-      visits.set(ticket, { ...who, ...facts, grantee, listed: false })
+      visits.set(ticket, { ...who, ...facts, grantee, listed: false, tab: null, page: new AbortController() })
       return {
         app: { base, ticket, readOnly: place.at.kind === 'preview' } satisfies AppTicket,
         url,
@@ -117,11 +142,13 @@ export function createAppTabs(deps: AppTabDeps) {
     ): Promise<{ head: AppAnswer; body: Buffer } | null> {
       const v = visits.get(ticket)
       if (!v || v.profile !== profile) return null
-      const state = () => deps.browsing(v.agentId, v.projectId)
+      const gone = v.page.signal
+      const state = () => (gone.aborted ? null : deps.browsing(v.agentId, v.projectId))
       const { response, build } = await deps.tryOut(
         {
           ticket,
           place: v.place,
+          gone,
           session: () => (state() === null ? null : deps.resume(v.grantee)),
           // While the person is in control nothing may be written in the agent's name, and a paused agent rests.
           mayWrite: () => state() === 'on',
@@ -130,23 +157,28 @@ export function createAppTabs(deps: AppTabDeps) {
         body,
       )
       if (build) v.build = build
-      const content = await bytesOf(response, maxAnswerBytes)
+      const content = await bytesOf(response, maxAnswerBytes).catch((e) => {
+        if (gone.aborted) return null
+        throw e
+      })
       return content && { head: { status: response.status, headers: [...response.headers] }, body: content }
     },
 
-    /** Forgets the tabs that are gone. One just opened is not on the list yet. */
-    listed(profile: ProfileKey, tickets: ReadonlySet<string>) {
-      for (const [ticket, v] of visits) {
-        if (v.profile !== profile) continue
-        if (tickets.has(ticket)) v.listed = true
-        else if (v.listed) visits.delete(ticket)
-      }
+    opened(ticket: string, tab: TabId) {
+      const v = visits.get(ticket)
+      if (v) v.tab = tab
     },
-    forget(ticket: string) {
-      visits.delete(ticket)
+    /** What the program says there is. One just opened is not on the list yet. */
+    listed(profile: ProfileKey, tickets: ReadonlySet<string>, running: boolean) {
+      for (const [ticket, v] of visits) if (v.profile === profile && tickets.has(ticket)) v.listed = true
+      leave((v, ticket) => v.profile === profile && v.listed && !tickets.has(ticket))
+      if (!running) leave((v) => v.profile === profile, true)
     },
-    forgetAgent(profile: ProfileKey, agentId: AgentId) {
-      for (const [ticket, v] of visits) if (v.profile === profile && v.agentId === agentId) visits.delete(ticket)
-    },
+    closed: (profile: ProfileKey, tab: TabId) => leave((v) => v.profile === profile && v.tab === tab),
+    forget: (ticket: string) => leave((_, t) => t === ticket),
+    forgetAgent: (profile: ProfileKey, agentId: AgentId) =>
+      leave((v) => v.profile === profile && v.agentId === agentId),
+    /** The browser program is gone, and it keeps no such tab for when it is back. */
+    forgetAll: () => leave(() => true),
   }
 }

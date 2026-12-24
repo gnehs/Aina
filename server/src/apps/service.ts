@@ -878,7 +878,6 @@ export function createApps(deps: AppDeps) {
       /** The program of its server, when it has one (backend/contract.ts). */
       program: found.server
         ? {
-            code: found.server,
             source: () => Promise.resolve(builds.server(store, found.id)),
             /** What it said, with the places turned back into the source's. */
             places: (said: string) => serverPlaces(said, builds.serverMap(store, found.id)),

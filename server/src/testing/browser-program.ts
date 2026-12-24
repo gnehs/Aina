@@ -18,6 +18,7 @@ type Asks = Partial<AppRequest> & {
 /** Stands in for the browser program: takes the ticket for a tab, and asks as the page in it would. */
 export function createBrowserProgram() {
   let tell: (e: BrowserEvent, body: Buffer) => void = () => undefined
+  let gone: () => void = () => undefined
   const opened: AgentTab[] = []
   const waiting = new Map<number, (a: { head: AppAnswer | null; body: Buffer }) => void>()
   let asks = 0
@@ -68,10 +69,20 @@ export function createBrowserProgram() {
       const value = { profile: at.profile, lane, tab: at.tab, app: at.app.ticket, ...file, ...of }
       tell({ event: 'download', value }, Buffer.alloc(0))
     },
-    connect: (onEvent: typeof tell) => {
+    connect: (onEvent: typeof tell, onClose?: typeof gone) => {
       tell = onEvent
+      gone = onClose ?? gone
       return link
     },
+    /** Says which tabs there are now, as after any change. */
+    tabs(profile: string, lane: string, tabs: readonly AgentTab[], running = true) {
+      const rest = { icon: null, back: false, forward: false, zoom: 1, trouble: null }
+      const shown = { lane, url: 'http://a.test/', title: '', loading: false, opener: null, ...rest }
+      const all = tabs.map((t) => ({ ...shown, id: t.tab, app: t.app.ticket }))
+      tell({ event: 'tabs', value: { profile, running, tabs: all } }, Buffer.alloc(0))
+    },
+    /** The program itself went away. */
+    leave: () => gone(),
     /** As the page in the tab asks: with its token, and from no origin. */
     ask(at: AgentTab, { whole = false, path = '/_aina/me', ...request }: Asks, body: string | Buffer = '') {
       const ask = ++asks

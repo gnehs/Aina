@@ -4,13 +4,14 @@
  */
 import type { NodeId } from '../core/ids'
 
-/** SHA-256 of the bundled program, in hex: two versions with the same program are the same code. */
-export type CodeId = string
-
 /** One process belongs to one of these and is never used for another. */
 export type UnitKey = {
   readonly app: NodeId
-  readonly code: CodeId
+  /**
+   * The version of the app, and in development the hash of its program. Two versions with the same program are
+   * still two: what each may do is in its own aina.json.
+   */
+  readonly build: string
   /** Whose requests it answers. The runner only compares it. */
   readonly who: string
   /** A preview and a program in development never share a process with the live version. */
@@ -137,9 +138,10 @@ export interface BackendRunner {
   /**
    * Loads the program once in isolation, without calling any handler. Rejects with `RunFailure` when it could
    * not be tried now, which says nothing about the program.
+   * `code`: SHA-256 of the program, in hex.
    */
   tryOut(
-    code: CodeId,
+    code: string,
     source: Uint8Array,
   ): Promise<{ readonly ok: true } | { readonly ok: false; readonly detail: string }>
   /** Rejects with `RunFailure`. A failure after the answer began ends its body with an error. */
@@ -147,8 +149,9 @@ export interface BackendRunner {
   /** Resolves when the handler and everything in `waitUntil` is done. */
   scheduled(unit: Unit, at: { readonly cron: string; readonly scheduledTime: number }, env: Env): Promise<void>
   /**
-   * Takes no new requests for the units `which` picks. `graceMs` 0 ends them at once; otherwise what is
-   * under way may finish in that time. Resolves when none of them is left.
+   * `graceMs` 0 ends the processes of the units `which` picks at once, and they take nothing new until that is
+   * done. Otherwise what is under way may finish in that time, and what comes meanwhile gets a new process.
+   * Resolves when none of those that were there is left.
    */
   end(which: (unit: UnitKey) => boolean, graceMs: number): Promise<void>
   /** `path` in the record has no query string. */

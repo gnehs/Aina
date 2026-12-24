@@ -22,7 +22,7 @@ const passed = [
   ...['AINA_CHROMIUM', 'AINA_H264', 'AINA_BROWSER_ALLOW_PRIVATE', 'AINA_PORT'],
 ]
 
-export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: Buffer) => void) {
+export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: Buffer) => void, onClose?: () => void) {
   return createProgramLink<Requests, Events>(
     {
       socket: opts.socket,
@@ -39,6 +39,7 @@ export function createLink(opts: LinkOptions, onEvent: (e: BrowserEvent, body: B
       ],
     },
     onEvent,
+    onClose,
   )
 }
 export type Answer<N extends keyof Requests> = ProgramAnswer<Requests, N>

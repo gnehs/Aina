@@ -222,6 +222,8 @@ export type ErrorCode =
   | 'not_agreed'
   /** env.<連接名稱>.fetch：這個人還沒貼金鑰，或現在不能用。 */
   | 'not_connected'
+  /** env.<連接名稱>.fetch：這是 AI 夥伴的分頁，現在由人接手或暫停。交還之後再試。 */
+  | 'held'
   | (string & {})
 /** message 是可以直接顯示給人看的中文。 */
 export interface AinaError extends Error {

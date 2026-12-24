@@ -1,17 +1,16 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { LiveHandler } from '../adapters/live'
-import type { SiteOptions } from '../app'
 import type { AppOverview } from '../apps/service'
 import { fileSignature, type PageKeys } from '../auth/apps'
 import type { Session } from '../core/actor'
 import type { AccessLevel } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
 import { tempDir } from './tmp'
-import { createWorld, type TestUser, type World } from './world'
+import { createWorld, type TestUser, type World, type WorldOptions } from './world'
 
 /** A world with a real HTTP server on a port of its own, for real git clients and app addresses. */
-export function serveWorld(site: SiteOptions = {}, dir = tempDir('aina-apps')) {
+export function serveWorld(site: WorldOptions = {}, dir = tempDir('aina-apps')) {
   const probe = Bun.serve({ port: 0, fetch: () => new Response() })
   const port = probe.port ?? 0
   void probe.stop(true)

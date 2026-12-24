@@ -1330,6 +1330,8 @@ export const text = {
       timeout: '後端太久沒有回應',
       full: 'APP 的後端現在很忙，請過一會兒再試',
       updated: 'APP 有新版本了，請重新整理',
+      heldOut: '這個分頁現在由人接手或暫停了，APP 的後端先不連別的服務。交還或繼續之後再試',
+      notStopped: '後端程式停不下來，所以沒有倒回，專案的內容沒有變。請過一會兒再試',
       tooLarge: '送給後端的內容超過 4 MB',
       badAnswer: '後端回了一個不能用的回應',
       packedAnswer: '後端的回應不能自己壓縮（content-encoding）。直接回原本的內容',
