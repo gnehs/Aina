@@ -49,7 +49,7 @@
   }
   .aina-item-main {
     display: grid;
-    flex: 1 1 160px;
+    flex: 1 1 140px;
     gap: 2px;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -85,6 +85,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    /* At the same edge in every row, those that did not fit beside the words too. */
+    margin-inline-start: auto;
   }
   .aina-meta {
     font-size: var(--aina-text-small);
