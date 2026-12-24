@@ -532,17 +532,61 @@ exec ${tools.setpriv} "\${own[@]}" "$@"
   )
 })
 
+/** Tools with which nothing of a user can be ended while the file `cannot` is there, and no process starts while `fails` is. */
+function unending(dir: string) {
+  const [sh, perl, cannot, fails] = ['sh', 'perl', 'cannot', 'fails'].map((name) => join(dir, name)) as Four
+  const tools = findTools(systemPath) as Tools
+  writeFileSync(sh, `#!/bin/bash\n[[ -e ${cannot} && $* == *kill* ]] || exec ${tools.sh} "$@"\n`)
+  // The step that connects the socket goes wrong, and leaves something running.
+  const connects = `[[ -e ${fails} && $* == *sockaddr_un* ]]`
+  writeFileSync(perl, `#!/bin/bash\nif ${connects}; then sleep 1000 & exit 1; fi\nexec ${tools.perl} "$@"\n`)
+  for (const file of [sh, perl]) chmodSync(file, 0o755)
+  return { tools: { ...tools, sh, perl }, cannot, fails }
+}
+type Four = [string, string, string, string]
+
+test.skipIf(!contained)(
+  'what a process left that did not start is not said to be gone until it is',
+  async () => {
+    const dir = testFolder()
+    const { tools, cannot, fails } = unending(dir)
+    const b = await startedBackend({}, { tools })
+    try {
+      expect(await b.runner.problem()).toBeNull()
+      for (const file of [cannot, fails]) writeFileSync(file, '')
+      const u = unit(actor, 'usr_one')
+      const failed = why(act(b.runner, u, 'return 1'))
+      await eventually(() => left().length > 0)
+      let gone = false
+      const ended = b.runner
+        .end((of) => of.who === u.who, 0)
+        .then(() => {
+          gone = true
+        })
+      expect(await failed).toBe('crashed')
+      await eventually(() => b.logged.some((m) => m.includes('still runs')))
+      // Long enough for an answer to come here that is not to come.
+      await Bun.sleep(300)
+      expect([gone, left().length > 0]).toEqual([false, true])
+      rmSync(cannot)
+      await ended
+      expect(left()).toEqual([])
+    } finally {
+      for (const file of [cannot, fails]) rmSync(file, { force: true })
+      await b.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+  60_000,
+)
+
 test.skipIf(!contained)(
   'what cannot be stopped keeps its place, and is not said to be gone until it is',
   async () => {
     const dir = testFolder()
-    const [sh, cannot] = [join(dir, 'sh'), join(dir, 'cannot')]
-    const tools = findTools(systemPath) as Tools
-    // While that file is there, the step that ends all of one user does nothing.
-    writeFileSync(sh, `#!/bin/bash\n[[ -e ${cannot} && $* == *kill* ]] || exec ${tools.sh} "$@"\n`)
-    chmodSync(sh, 0o755)
+    const { tools, cannot } = unending(dir)
     // One of the folders is for trying the limits, so two processes at once, and one for each person.
-    const b = await startedBackend({ queueMs: 1_000 }, { tools: { ...tools, sh }, folders: 3 })
+    const b = await startedBackend({ queueMs: 1_000 }, { tools, folders: 3 })
     const gate = held()
     const seen = `({ uid: process.getuid(), home: os.homedir() })`
     // An app of their own: one app never has all of the places.

@@ -13,7 +13,15 @@ import type { RunRecord, UnitKey } from './contract'
 import { createLine } from './line'
 import type { FromProcess } from './pipe'
 import type { Events, Requests, RunFailed } from './protocol'
-import { type Boxed, type Obstacle, type ProcessLimits, type Sandbox, temporaryCap } from './sandbox'
+import {
+  type Boxed,
+  type Ended,
+  NotStarted,
+  type Obstacle,
+  type ProcessLimits,
+  type Sandbox,
+  temporaryCap,
+} from './sandbox'
 
 /** What an admin may change while the program runs. */
 export type Live = {
@@ -136,6 +144,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   let tried = ''
   let trying: Promise<void> = Promise.resolve()
   let testing = 0
+  /** The program is on its way out: nothing starts any more. */
+  let stopping = false
 
   const problem = (): string | null => {
     if (!live.on) return backendWords.off
@@ -232,7 +242,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     if (why && !testing) return finish(run, { code: 'unavailable', detail: why })
     // This one is among `runs` already.
     const tooMuch = keptFor(run.share) > live.keptEach || sum([...runs.values()].map(bytesOf)) > keptBodies
-    if (ending.has(run.key) || line.of(run.share) >= waitingEach || (bytesOf(run) && tooMuch)) {
+    if (stopping || ending.has(run.key) || line.of(run.share) >= waitingEach || (bytesOf(run) && tooMuch)) {
       return finish(run, { code: 'busy', detail: '' })
     }
     line.push(run.share, run)
@@ -421,10 +431,16 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     p.closing = done.promise
     void (async () => {
       for (const run of [...p.runs]) finish(run, { code: 'crashed', detail: 'the process was ended' })
-      // Still on the way: what it starts is ended too.
-      await Promise.race([p.starting.catch(() => undefined), p.gone.promise])
-      const ended = await p.box?.end().catch((e) => log(`backend: ${e instanceof Error ? e.message : String(e)}`))
-      const left = ended?.left
+      // Still on the way: what it starts is ended too, also when it comes to nothing.
+      let left: Ended['left'] = null
+      await p.starting.catch((e) => {
+        if (e instanceof NotStarted) left = e.left
+      })
+      const ended = await p.box?.end().catch((e): Ended => {
+        log(`backend: ${e instanceof Error ? e.message : String(e)}`)
+        return { left: null }
+      })
+      left ??= ended?.left ?? null
       if (left) leaving.add(p)
       processes.delete(p)
       done.resolve()
@@ -567,7 +583,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
 
   function tryLimits(): Promise<void> {
     const wantedNow = JSON.stringify(live.process)
-    if (broken || !live.on || wantedNow === tried) return trying
+    if (broken || stopping || !live.on || wantedNow === tried) return trying
     tried = wantedNow
     testing++
     const limits = live.process
@@ -773,7 +789,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     kill: () => sandbox.kill(),
     async stop() {
       clearInterval(watch)
+      stopping = true
       await endAll()
+      // The process the limits are tried with is none of those.
+      await trying
       server.close()
       sandbox.kill()
     },
