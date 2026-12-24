@@ -1,0 +1,75 @@
+@layer aina {
+  .aina-collapsible {
+    min-width: 0;
+    border: 1px solid var(--aina-line);
+    border-radius: var(--aina-radius-l);
+    overflow-wrap: anywhere;
+    & > summary {
+      display: flex;
+      align-items: center;
+      gap: var(--aina-space-2);
+      min-height: 44px;
+      padding: 8px 14px;
+      /* Said here: a summary does not inherit from its details. */
+      border-radius: var(--aina-radius-l);
+      font-weight: 600;
+      list-style: none;
+      cursor: pointer;
+      &::-webkit-details-marker {
+        display: none;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          background: var(--aina-hover);
+        }
+      }
+      &:active {
+        background: var(--aina-press);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--aina-accent);
+        outline-offset: -2px;
+      }
+      & > svg {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        color: var(--aina-icon);
+      }
+      & > span {
+        min-width: 0;
+      }
+    }
+    &[open] > summary > svg {
+      rotate: 90deg;
+    }
+    & > div {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--aina-space-3);
+      padding: 4px 14px 14px;
+      & > * {
+        margin: 0;
+      }
+    }
+    /* Slides where the browser can animate to "auto", and just opens elsewhere. */
+    @media (prefers-reduced-motion: no-preference) {
+      interpolate-size: allow-keywords;
+      & > summary > svg {
+        transition: rotate 160ms var(--aina-ease-out);
+      }
+      &::details-content {
+        block-size: 0;
+        overflow: clip;
+        transition:
+          block-size 200ms var(--aina-ease-out),
+          content-visibility 200ms allow-discrete;
+      }
+      /* Opening, what is inside shows at once: the browser cannot focus a field that is still hidden. */
+      &[open]::details-content {
+        block-size: auto;
+        transition: block-size 200ms var(--aina-ease-out);
+      }
+    }
+  }
+}

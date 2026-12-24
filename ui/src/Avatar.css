@@ -1,0 +1,55 @@
+@layer aina {
+  /* White on a dark ground, the same in both themes. */
+  .aina-avatar {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: #1f6a47;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    vertical-align: middle;
+    user-select: none;
+    -webkit-user-select: none;
+    & img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    &[data-small] {
+      width: 26px;
+      height: 26px;
+      font-size: 10px;
+    }
+    &[data-color="1"] {
+      background: #2b5f78;
+    }
+    &[data-color="2"] {
+      background: #7a4a86;
+    }
+    &[data-color="3"] {
+      background: #a8502f;
+    }
+    &[data-color="4"] {
+      background: #33508c;
+    }
+    &[data-color="5"] {
+      background: #8a6412;
+    }
+    &[data-color="6"] {
+      background: #4a5a50;
+    }
+    &[data-color="7"] {
+      background: #a03e5e;
+    }
+  }
+}

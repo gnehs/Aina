@@ -1,0 +1,11 @@
+@layer aina {
+  .aina-load-more {
+    display: flex;
+    justify-content: center;
+
+    & > .aina-button {
+      max-width: 100%;
+      white-space: normal;
+    }
+  }
+}

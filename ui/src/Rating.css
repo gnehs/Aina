@@ -1,0 +1,144 @@
+/*
+ * Stars. An empty one is a pale opaque fill with an edge that can be seen; a filled one is solid: told
+ * apart by more than colour. Nothing is see-through.
+ */
+@layer aina {
+  .aina-rating {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .aina-stars {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .aina-star {
+    display: grid;
+    position: relative;
+    flex: 0 1 auto;
+    min-width: 0;
+
+    & svg {
+      grid-area: 1 / 1;
+      width: 100%;
+      max-width: 20px;
+      height: auto;
+      aspect-ratio: 1;
+      fill: var(--aina-line);
+      stroke: var(--aina-icon);
+      stroke-width: 1.5;
+    }
+    & > .aina-star-part {
+      display: grid;
+      grid-area: 1 / 1;
+    }
+    .aina-star-part svg,
+    &:has(:checked) svg,
+    &:has(~ .aina-star :checked) svg {
+      fill: var(--aina-warning);
+      stroke: var(--aina-warning);
+    }
+  }
+  label.aina-star {
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    cursor: pointer;
+
+    & svg {
+      max-width: 26px;
+      padding: 0 1px;
+    }
+    &:has(:focus-visible) {
+      border-radius: var(--aina-radius-s);
+      outline: 2px solid var(--aina-accent);
+      outline-offset: -2px;
+    }
+    &:has(:disabled) {
+      cursor: default;
+      & svg {
+        fill: var(--aina-paper-side);
+        stroke: var(--aina-line-strong);
+      }
+    }
+    &:has(:checked:disabled) svg,
+    &:has(~ .aina-star :checked:disabled) svg {
+      fill: var(--aina-line-control);
+      stroke: var(--aina-line-control);
+    }
+    @media (pointer: coarse) {
+      width: 44px;
+      height: 44px;
+    }
+  }
+  /* With a mouse, the stars up to the one under it show what a click would give. */
+  @media (hover: hover) and (pointer: fine) {
+    .aina-rating[role="radiogroup"]:not(:has(:disabled)) > .aina-stars:hover {
+      & > .aina-star svg {
+        fill: var(--aina-line);
+        stroke: var(--aina-icon);
+      }
+      & > .aina-star:is(:hover, :has(~ .aina-star:hover)) svg {
+        fill: var(--aina-warning);
+        stroke: var(--aina-warning);
+      }
+    }
+  }
+  .aina-rating-input {
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    cursor: inherit;
+    outline: none;
+  }
+  .aina-rating-none {
+    display: inline-flex;
+    align-items: center;
+    position: relative;
+    min-height: 34px;
+    padding: 0 8px;
+    border-radius: var(--aina-radius-s);
+    color: var(--aina-ink-muted);
+    font-size: var(--aina-text-small);
+    cursor: pointer;
+
+    & > [data-when="some"],
+    &:has(:checked) > [data-when="none"] {
+      display: inline;
+    }
+    & > [data-when="none"],
+    &:has(:checked) > [data-when="some"] {
+      display: none;
+    }
+    &:has(:focus-visible) {
+      outline: 2px solid var(--aina-accent);
+      outline-offset: -2px;
+    }
+    &:has(:disabled) {
+      color: var(--aina-ink-subtle);
+      cursor: default;
+    }
+    @media (pointer: coarse) {
+      min-height: 44px;
+    }
+  }
+  @media (forced-colors: active) {
+    .aina-star svg {
+      fill: Canvas !important;
+      stroke: CanvasText !important;
+    }
+    .aina-star-part svg,
+    .aina-star:has(:checked) svg,
+    .aina-star:has(~ .aina-star :checked) svg {
+      fill: Highlight !important;
+      stroke: Highlight !important;
+    }
+  }
+}

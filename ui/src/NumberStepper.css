@@ -1,0 +1,63 @@
+@layer aina {
+  .aina-stepper {
+    display: flex;
+    justify-self: start;
+    gap: 4px;
+    width: 11em;
+    max-width: 100%;
+    min-width: 0;
+
+    & > .aina-input {
+      flex: 1 1 0;
+      width: auto;
+      padding-inline: 4px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      appearance: textfield;
+    }
+    & > input::-webkit-inner-spin-button,
+    & > input::-webkit-outer-spin-button {
+      appearance: none;
+      margin: 0;
+    }
+    & > button {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 38px;
+      min-height: 38px;
+      padding: 0;
+      border: 1px solid var(--aina-line-strong);
+      border-radius: var(--aina-radius-m);
+      background: var(--aina-on);
+      color: var(--aina-icon-strong);
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+
+      & svg {
+        width: 16px;
+        height: 16px;
+      }
+      @media (hover: hover) and (pointer: fine) {
+        &:hover:not(:disabled) {
+          background: var(--aina-hover);
+        }
+      }
+      &:active:not(:disabled) {
+        background: var(--aina-press);
+      }
+      &:disabled {
+        border-color: var(--aina-line);
+        background: var(--aina-paper-side);
+        color: var(--aina-line-control);
+        cursor: default;
+      }
+      @media (pointer: coarse) {
+        width: 44px;
+        min-height: 44px;
+      }
+    }
+  }
+}
