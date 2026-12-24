@@ -5,7 +5,7 @@
 import { defineAction } from '../actions/define'
 import { callMethods } from '../core/automation'
 import { idPrefix } from '../core/ids'
-import { ProjectIdSchema, RunIdSchema, SecretIdSchema, TriggerIdSchema, z } from '../core/schema'
+import { NodeIdSchema, ProjectIdSchema, RunIdSchema, SecretIdSchema, TriggerIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 
 const example = (prefix: string) => `${prefix}01JEXAMPLE0000000000000000`
@@ -33,6 +33,15 @@ const ActionSchema = z.discriminatedUnion('kind', [
     body: z.string().max(64_000).optional(),
     forward: z.boolean().optional(),
     secretId: SecretIdSchema.optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('app'),
+    nodeId: NodeIdSchema,
+    /** It is part of an address. */
+    hook: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, text.automation.input.problems.hook)
+      .optional(),
   }),
 ])
 

@@ -51,6 +51,8 @@ export type Served =
       readonly ok: false
       /** `held`: a person took over the agent's tab; nothing it sends may change anything meanwhile. */
       readonly why: RunFailureCode | 'not_found' | 'updated' | 'held'
+      /** Whether the program may have done something already, so that doing it again could do it twice. */
+      readonly began: boolean
       /** What the program said, with places in its source. Only for those who may develop the app. */
       readonly detail: string
       /** Only those places, which is all that may be written down: what it said can hold anybody's data. */
@@ -216,9 +218,9 @@ export function createBackends(deps: {
     return { kind: 'value', value: { value, ...(change && { change }) } }
   }
 
-  const no = (why: Failed['why'], detail = '', places: string[] = []): Failed => ({
+  const no = (why: Failed['why'], began = false, detail = '', places: string[] = []): Failed => ({
     ok: false,
-    ...{ why, detail, places },
+    ...{ why, began, detail, places },
   })
 
   /**
@@ -319,11 +321,13 @@ export function createBackends(deps: {
     /** Why it came to nothing. */
     const failure = (e: unknown): Failed => {
       over()
-      if (cut.aborted) return no(cut.reason)
+      if (cut.aborted) return no(cut.reason, true)
       if (!(e instanceof RunFailure)) throw e
       // Numbers alone, each looked up in the program's own map: nothing else of what it said comes along.
       const at = e.detail.match(/\bserver\.js:\d{1,9}:\d{1,9}\b/g) ?? []
-      return no(e.code, program.places(e.detail), [...new Set(at)].slice(0, 5).map(program.places))
+      // The runner is `busy` only for what it has not begun.
+      const began = e.code !== 'busy'
+      return no(e.code, began, program.places(e.detail), [...new Set(at)].slice(0, 5).map(program.places))
     }
     return { ok: true as const, unit, env, cut, over, failure }
   }
@@ -338,7 +342,7 @@ export function createBackends(deps: {
       // At once when it was cut in the meantime.
       if (!cut.aborted) return { ok: true, answer: { ...answer, body: untilCut(answer.body, cut, over) } }
       answer.body.cancel().catch(() => undefined)
-      return no(cut.reason)
+      return no(cut.reason, true)
     } catch (e) {
       return run.failure(e)
     }

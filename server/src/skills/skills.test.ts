@@ -102,7 +102,7 @@ describe('what they mention exists', () => {
       'toLocaleString',
       'toLocaleDateString',
     ]
-    const methods = [...sdkTypes.matchAll(/^ {2}(\w+)\(/gm)].map((m) => m[1] ?? '')
+    const methods = [...sdkTypes.matchAll(/^ {2}(\w+)\??\(/gm)].map((m) => m[1] ?? '')
     const known = new Set([...methods, ...browser, ...uiEntries.map((e) => e.name), 'refresh'])
     const words = spoken.flatMap(([name, word]) =>
       [...word.matchAll(/([\w-]+)\(/g)].map((m) => [name, m[1] ?? ''] as const),
@@ -144,7 +144,8 @@ describe('what they mention exists', () => {
     for (const tool of instructions.match(/[a-z]+(_[a-z]+)+/g) ?? []) expect(registry.byTool(tool)).toBeDefined()
     // Whoever starts at get_app is given the call itself.
     expect(text.apps.howTo('apps/x', true)).toContain('read_skill，參數 { "skill": "build-app" }')
-    const others = ['react-dom', 'lucide-react', 'aina-dev', 'non-fast-forward']
+    const headers = ['content-type', 'idempotency-key']
+    const others = [...headers, 'react-dom', 'lucide-react', 'aina-dev', 'non-fast-forward']
     const names = spoken
       .map(([, word]) => word)
       .filter((word) => /^[a-z]+(-[a-z]+)+$/.test(word) && !others.includes(word))

@@ -1449,7 +1449,8 @@ export const text = {
 
   actor: {
     agentFor: (agent: string, owner: string) => `${agent}（代表${owner}）`,
-    automation: (source: string) => `自動化（${source}）`,
+    automation: (source: string) =>
+      source === 'cron' ? '自動化（排程）' : source === 'webhook' ? '自動化（webhook）' : '自動還原點',
   },
 
   signIn: {
@@ -2781,6 +2782,7 @@ export const text = {
       } satisfies Record<string, (time: string, day: string, cron: string) => string>,
     },
     calls: (method: string, host: string) => `${method} ${host}`,
+    runsApp: (title: string | null) => (title === null ? '執行已刪除的 APP' : `執行「${title}」`),
     next: (when: string) => `下次 ${when}`,
     nextThree: '接下來',
     lastFailed: (when: string, why: string) => `${when} 失敗：${why}`,
@@ -2837,6 +2839,8 @@ export const text = {
     again: (n: number, when: string) => `試過 ${n} 次，${when} 再試`,
     received: '收到的內容',
     answered: '對方的回應',
+    appAnswered: 'APP 的回應',
+    appSaid: 'APP 的錯誤訊息',
     notText: '不是文字，或已經清掉',
     nothingInIt: '沒有內容。',
     replay: '重播',
@@ -2862,6 +2866,12 @@ export const text = {
       cronWrong: '看不懂這個排程，或它永遠不會發生。',
       nextTimes: (times: readonly string[]) => `接下來：${times.join('、')}`,
       what: '做什麼',
+      does: { call: '呼叫網址', app: '執行 APP' },
+      app: 'APP',
+      appHint: (webhook: boolean) =>
+        `執行上線版本的後端${webhook ? '' : '裡的 scheduled()'}，用儲存的人的權限，不會超過「使用」。失敗不會自動再試。`,
+      hook: '收件路徑',
+      hookHint: '填 /api/hooks/ 後面的名稱，要和 APP 的程式一致。只能用小寫英文、數字和 -。',
       method: '方法',
       noSecret: '不用密鑰',
       secretOf: (name: string, sites: readonly string[]) => `${name}（${sites.join('、')}）`,

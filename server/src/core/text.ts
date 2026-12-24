@@ -1280,7 +1280,7 @@ export const text = {
 
 看起來像表格的內容先考慮資料庫。會一筆一筆增加，或之後要篩選、統計，就用資料庫。使用者只說「做個表格」時也這樣選，並告訴他你選了哪一種。他指名要試算表就用試算表。
 
-也可以跑終端機指令、操作瀏覽器、設定定時或收到通知時呼叫外部網址的自動化。工具清單裡有的才能用。
+也可以跑終端機指令、操作瀏覽器、設定定時或收到通知時呼叫外部網址、執行 APP 的自動化。工具清單裡有的才能用。
 
 先用 list_projects 和 get_project 看有沒有現成的內容，有就改原本那一份。第一次在 Aina 做事，用 read_skill 讀 work-in-aina。要做 APP，先讀 build-app。你可以用 set_avatar 設定自己的頭貼。
 
@@ -1342,6 +1342,7 @@ export const text = {
       badRedirect: '後端只能轉址到自己這個 APP 裡面',
       readOnly: 'GET 和 HEAD 的請求只能讀，要寫入或送出就用 POST、PUT、PATCH 或 DELETE',
       agentReads: 'AI 夥伴和預覽版只能向外部網站送 GET 和 HEAD',
+      hooksOnly: '上線版的 /api/hooks/ 只收自動化的 webhook，畫面不能呼叫。要試就在預覽版試',
       tooManyOut: (most: number) => `一次執行最多 ${most} 個往外的請求`,
     },
     actions: {
@@ -1613,7 +1614,7 @@ ${lines}`,
   automation: {
     actions: {
       list: '列出專案的自動化：排程和 webhook 各做什麼、接下來三次的時間、上一次的結果。standing 不是 null 就是現在不會執行，裡面寫了原因和要找誰。',
-      save: '建立或修改一個自動化。給 triggerId 是修改，要給完整的設定。source 是什麼時候執行：{kind:"cron", cron:"0 7 * * *", timezone:"Asia/Taipei"}（五欄：分 時 日 月 星期），或 {kind:"webhook"}，回傳的 url 是要給對方服務的網址，它本身就是密鑰，不要外流。action 是做什麼：{kind:"call", method, url, headers, body, secretId} 呼叫外部網址，secretId 是專案的密鑰，forward 填 true 會把 webhook 收到的內容原樣轉送。送到新的網站要專案擁有者核准。',
+      save: '建立或修改一個自動化。給 triggerId 是修改，要給完整的設定。source 是什麼時候執行：{kind:"cron", cron:"0 7 * * *", timezone:"Asia/Taipei"}（五欄：分 時 日 月 星期），或 {kind:"webhook"}，回傳的 url 是要給對方服務的網址，它本身就是密鑰，不要外流。action 是做什麼：{kind:"call", method, url, headers, body, secretId} 呼叫外部網址，secretId 是專案的密鑰，forward 填 true 會把 webhook 收到的內容原樣轉送。送到新的網站要專案擁有者核准。或 {kind:"app", nodeId, hook} 執行 APP 上線版的後端：排程呼叫 scheduled()，不填 hook；webhook 一定要填 hook，APP 會在 POST /api/hooks/<hook> 收到。',
       remove: '刪除一個自動化和它的執行紀錄。webhook 的網址會立刻失效。',
       setPaused: '暫停或繼續幾個自動化。你只能繼續 AI 夥伴自己暫停的，其他的要請人在「自動化」重新開啟。',
       run: '現在就執行一次。給 runId 會用那一次收到的內容再執行一次。結果用 list_runs 看。',
@@ -1634,6 +1635,8 @@ ${lines}`,
         url: '請填 http:// 或 https:// 開頭的完整網址，不要包含帳號密碼',
         secret: '這個專案沒有這個密鑰',
         forward: '只有 webhook 收到的內容能轉送',
+        hook: '請填 hook：小寫英文、數字和 -，例如 payments。APP 會在 POST /api/hooks/<hook> 收到內容',
+        noHook: '排程執行的是 scheduled()，不用填 hook',
         tooMany: (max: number) => `一個專案最多 ${max} 個自動化`,
       },
     },
@@ -1668,6 +1671,18 @@ ${lines}`,
       still_running: '上一次還沒結束，所以跳過',
       interrupted: '伺服器中途停止，不確定對方有沒有收到',
       stopped: '暫停時取消',
+      app_gone: 'APP 已經刪除，或設成不給 AI 夥伴看，自動化也就看不到',
+      app_not_live: 'APP 沒有上線的版本。自動化只執行上線的版本',
+      app_no_server: '上線的版本沒有後端（server/index.ts）',
+      app_needs_consent: '上線的版本要連接的服務，專案擁有者還沒同意。請到 APP 的「連接」同意',
+      app_unavailable: '這裡現在不能執行 APP 的後端',
+      app_busy: 'APP 的後端一直很忙，沒有排到',
+      app_timeout: 'APP 太久沒有做完，已經停下。不確定做到哪裡，所以不會自動再試',
+      app_crashed: 'APP 的後端中途停止。不確定做到哪裡，所以不會自動再試',
+      app_threw: 'APP 的後端發生錯誤。不確定做到哪裡，所以不會自動再試',
+      app_refused: 'APP 回應失敗',
+      app_ended: '執行到一半被暫停、APP 下線或負責的人失去權限，所以停下了',
+      app_interrupted: 'Aina 中途停止了這次執行。不確定做到哪裡，所以不會自動再試',
     } satisfies Record<RunProblem, string>,
   },
   terminal: {

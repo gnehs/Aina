@@ -119,6 +119,24 @@ function passed(answer: BackendAnswer, request: Request, base: string, path: str
   return new Response(bodiless ? null : answer.body, { status, headers })
 }
 
+/**
+ * `/api/hooks/…`, which reaches the live version only from Aina's own webhooks: a page that could ask for it
+ * could make up an event nobody signed. However it is written: a program may decode a path once more.
+ */
+function isHook(path: string): boolean {
+  let read = path.split(/[?#]/, 1)[0] ?? ''
+  for (let n = 0; n < 5 && read.includes('%'); n++) {
+    // One byte at a time: what does not decode as a whole is still read by a program that decodes parts.
+    read = read.replace(/%([0-7][0-9a-f])/gi, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
+  }
+  const parts: string[] = []
+  for (const part of read.split(/[/\\]+/)) {
+    if (part === '..') parts.pop()
+    else if (part && part !== '.') parts.push(part)
+  }
+  return /^api\/hooks(\/|$)/i.test(parts.join('/'))
+}
+
 const signature = /[?&]_aina=([\w-]+)\.(\d{1,15})\.([\w-]+)$/
 
 export function createBackendRoute(deps: { backends: Backends; pages: AppPages }) {
@@ -177,6 +195,7 @@ export function createBackendRoute(deps: { backends: Backends; pages: AppPages }
     // Without either, `api/` is no more there than anything else under an app that is not a file of it.
     if (!token && !signed) return notThere()
     if (!caller) return platformFailure('unauthenticated', text.errors.unauthenticated, 401)
+    if (place.at.kind === 'live' && isHook(path)) return platformFailure('not_allowed', t.hooksOnly, 403)
 
     const taken = await withinBodyLimit(request, maxBody)
     if (taken instanceof Response) return platformFailure('too_large', t.tooLarge, 413)

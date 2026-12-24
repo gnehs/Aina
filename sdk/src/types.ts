@@ -325,6 +325,7 @@ export type ExecutionContext = {
   /** 回應結束或對方離開之後，還可以做最多 30 秒。 */
   waitUntil(work: Promise<unknown>): void
 }
+/** scheduledTime 是原本該執行的時間，毫秒。補跑時會比現在早。 */
 export type ScheduledController = { readonly cron: string; readonly scheduledTime: number }
 export type BackendTable = Omit<Table, 'watch'>
 export type BackendDatabase = BackendTable & {

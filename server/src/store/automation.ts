@@ -255,9 +255,11 @@ export function createAutomationTables(db: Db) {
       db.get<{ n: number }>('SELECT count(*) AS n FROM runs WHERE trigger_id = ? AND ended_at IS NULL', [trigger])?.n ??
       0,
     /** Oldest first. */
-    ready: (now: string): { id: RunId; projectId: ProjectId }[] =>
+    ready: (now: string): { id: RunId; projectId: ProjectId; kind: TriggerAction['kind'] }[] =>
       db.all(
-        'SELECT id, project_id AS projectId FROM runs WHERE ended_at IS NULL AND next_at <= ? ORDER BY next_at, id',
+        `SELECT r.id, r.project_id AS projectId, t.action ->> '$.kind' AS kind FROM runs r
+         JOIN triggers t ON t.id = r.trigger_id
+         WHERE r.ended_at IS NULL AND r.next_at <= ? ORDER BY r.next_at, r.id`,
         [now],
       ),
     sending: (): Run[] => runs("state = 'sending'", []),

@@ -65,12 +65,25 @@ export function TriggerDetails({
             </ul>
           </Field>
         ) : null}
-        <Field label={t.url}>
-          <span>
-            {action.method} {action.url}
-          </span>
-        </Field>
-        {action.secretName ? <Field label={t.secret}>{action.secretName}</Field> : null}
+        {action.kind === 'app' ? (
+          <>
+            <Field label={t.form.what}>{t.runsApp(action.title)}</Field>
+            {action.hook ? (
+              <Field label={t.form.hook}>
+                <span>POST /api/hooks/{action.hook}</span>
+              </Field>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <Field label={t.url}>
+              <span>
+                {action.method} {action.url}
+              </span>
+            </Field>
+            {action.secretName ? <Field label={t.secret}>{action.secretName}</Field> : null}
+          </>
+        )}
         <Field label={t.savedBy}>{trigger.savedBy.name}</Field>
       </dl>
       {source.kind === 'webhook' && !readOnly ? (
@@ -278,7 +291,7 @@ function RunItem({
         ) : null}
         {detail?.response ? (
           <>
-            <h4>{t.answered}</h4>
+            <h4>{trigger.action.kind === 'call' ? t.answered : run.status ? t.appAnswered : t.appSaid}</h4>
             <pre>{detail.response}</pre>
           </>
         ) : null}

@@ -333,11 +333,12 @@ function Asks({ project, listing, act, busy }: { project: Project; listing: List
 export const whenOf = ({ source }: Trigger) =>
   source.kind === 'cron' ? scheduleText(source.cron, source.timezone) : t.sources.webhook
 
-export const whatOf = ({ action }: Trigger) => t.calls(action.method, URL.parse(action.url)?.host ?? action.url)
+export const whatOf = ({ action }: Trigger) =>
+  action.kind === 'app' ? t.runsApp(action.title) : t.calls(action.method, URL.parse(action.url)?.host ?? action.url)
 
 const pausedCodes: readonly string[] = ['paused', 'project_paused']
 /** Someone was asked and has not said yet: nothing is wrong. */
-const askedCodes: readonly string[] = ['needs_site']
+const askedCodes: readonly string[] = ['needs_site', 'app_needs_consent']
 
 /** What keeps it from running, or what went wrong the last time. That it is switched off, its switch says. */
 export function Trouble({ trigger }: { trigger: Trigger }) {

@@ -9,12 +9,21 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { WriteMeta } from '../changes/committer'
 import type { AtLeast } from '../core/access'
 import { principalOf, type Session } from '../core/actor'
-import type { By, CallMethod, RunProblem, RunSource, SendProblem, Standing, TriggerAction } from '../core/automation'
+import type {
+  By,
+  CallAction,
+  CallMethod,
+  RunProblem,
+  RunSource,
+  SendProblem,
+  Standing,
+  TriggerAction,
+} from '../core/automation'
 import type { ChangeDetail } from '../core/change'
 import { nextTime, nextTimes, readCron } from '../core/cron'
 import { fail } from '../core/errors'
 import { isHeaderName, reservedHeader } from '../core/headers'
-import { newId, type ProjectId, type RunId, type SecretId, type TriggerId } from '../core/ids'
+import { type NodeId, newId, type ProjectId, type RunId, type SecretId, type TriggerId } from '../core/ids'
 import { readDestination, siteCovers, siteOf, type Target } from '../core/reach'
 import { isTimeZone, TriggerIdSchema } from '../core/schema'
 import { text } from '../core/text'
@@ -24,6 +33,7 @@ import type { Hook, Run, Trigger } from '../store/automation'
 import { failpoint } from '../store/failpoint'
 import type { ProjectStores } from '../store/project-store'
 import type { Vault } from '../store/vault'
+import { type AppRunDeps, type Came, createAppRuns } from './automation-apps'
 import { type Outbound, readTarget, type Sent } from './outbound'
 import { checkHeaders, type Secrets, withType } from './secrets'
 import { eventRecord } from './services'
@@ -37,6 +47,7 @@ export const automationPolicy = {
   defaultTimezone: 'Asia/Taipei',
   /** How long after one try the next begins. One more try than there are waits. */
   retryAfterMs: [10_000, minute, 5 * minute],
+  /** Of each kind by itself: an app may take minutes, and calls must not wait for that. */
   sending: 8,
   sendingPerProject: 4,
   /** Later than this, a scheduled run is one that was missed. */
@@ -61,15 +72,17 @@ export type SaveTrigger = {
   readonly source:
     | { readonly kind: 'cron'; readonly cron: string; readonly timezone?: string | undefined }
     | { readonly kind: 'webhook' }
-  readonly action: {
-    readonly kind: 'call'
-    readonly method: CallMethod
-    readonly url: string
-    readonly headers?: Readonly<Record<string, string>> | undefined
-    readonly body?: string | undefined
-    readonly forward?: boolean | undefined
-    readonly secretId?: SecretId | undefined
-  }
+  readonly action:
+    | {
+        readonly kind: 'call'
+        readonly method: CallMethod
+        readonly url: string
+        readonly headers?: Readonly<Record<string, string>> | undefined
+        readonly body?: string | undefined
+        readonly forward?: boolean | undefined
+        readonly secretId?: SecretId | undefined
+      }
+    | { readonly kind: 'app'; readonly nodeId: NodeId; readonly hook?: string | undefined }
 }
 
 /** What a webhook's sender is told. */
@@ -114,18 +127,20 @@ export function createAutomation(deps: {
   vault: Vault
   secrets: Secrets
   outbound: Outbound
+  apps: AppRunDeps
   siteUrl: () => string
   now: () => Date
   log: (message: string, error: unknown) => void
 }) {
   const { aina, gate, vault, secrets } = deps
   const store = aina.automation
+  const apps = createAppRuns(deps.apps, automationPolicy.answerKept)
   const isoNow = () => deps.now().toISOString()
   const arrivals = createWindow(automationPolicy.hooksPerMinute, minute)
   const byHand = createWindow(automationPolicy.byHand.max, automationPolicy.byHand.ms)
   const sending = new Map<
     RunId,
-    { readonly project: ProjectId; readonly stop: AbortController; readonly done: Promise<void> }
+    { readonly project: ProjectId; readonly kind: string; readonly stop: AbortController; readonly done: Promise<void> }
   >()
   /** No more is begun. What is out may still end. */
   let stopping = false
@@ -147,6 +162,7 @@ export function createAutomation(deps: {
 
   /** The site its owner has yet to let this project send to, or null. */
   function siteWanted(t: Trigger): string | null {
+    if (t.action.kind !== 'call') return null
     const target = targetOf(t.action.url)
     const secret = t.action.secretId && secretOf(t, t.action.secretId)
     if (!target || approved(t.projectId, target) || (secret && secrets.covers(secret)(target))) return null
@@ -155,6 +171,7 @@ export function createAutomation(deps: {
 
   function actionStanding(t: Trigger): Standing | null {
     const { action } = t
+    if (action.kind === 'app') return apps.standing(t, action.nodeId)
     if (action.secretId) {
       const secret = secretOf(t, action.secretId)
       const target = targetOf(action.url)
@@ -165,11 +182,17 @@ export function createAutomation(deps: {
     return siteWanted(t) ? 'needs_site' : null
   }
 
-  /** The first thing that keeps a trigger from running now. */
-  function standing(t: Trigger): Standing | null {
+  /** Whether anybody still wants it to run, whatever it does. */
+  function wantedNow(t: Trigger): Standing | null {
     if (t.paused) return 'paused'
     if (store.projectPaused(t.projectId)) return 'project_paused'
-    if (!gate.holds({ kind: 'human', userId: t.principal }, t.projectId, 'develop')) return 'person_gone'
+    return gate.holds({ kind: 'human', userId: t.principal }, t.projectId, 'develop') ? null : 'person_gone'
+  }
+
+  /** The first thing that keeps a trigger from running now. */
+  function standing(t: Trigger): Standing | null {
+    const unwanted = wantedNow(t)
+    if (unwanted) return unwanted
     if (t.on.source === 'webhook') {
       const { signing } = t.on.hook
       if (signing && vault.open(signPlace(t.id), signing.sealed) === null) return 'signature_unreadable'
@@ -200,19 +223,17 @@ export function createAutomation(deps: {
 
   function start() {
     if (stopping) return
-    const busy = new Map<ProjectId, number>()
-    for (const { project } of sending.values()) busy.set(project, (busy.get(project) ?? 0) + 1)
-    for (const { id, projectId } of store.ready(isoNow())) {
-      if (sending.size >= automationPolicy.sending) return
-      const here = busy.get(projectId) ?? 0
-      if (here >= automationPolicy.sendingPerProject || !store.begin(id)) continue
-      busy.set(projectId, here + 1)
+    const busy = (of: { kind: string; project?: ProjectId }) =>
+      [...sending.values()].filter((s) => s.kind === of.kind && (!of.project || s.project === of.project)).length
+    for (const { id, projectId, kind } of store.ready(isoNow())) {
+      if (busy({ kind }) >= automationPolicy.sending) continue
+      if (busy({ kind, project: projectId }) >= automationPolicy.sendingPerProject || !store.begin(id)) continue
       const stop = new AbortController()
       const done = attempt(id, stop.signal)
         .finally(() => sending.delete(id))
         .then(start)
         .catch((e) => deps.log(`automation run ${id}`, e))
-      sending.set(id, { project: projectId, stop, done })
+      sending.set(id, { project: projectId, kind, stop, done })
     }
   }
 
@@ -235,25 +256,36 @@ export function createAutomation(deps: {
     const why = standing(t)
     if (why) return store.end(id, { ...failed(why), at: isoNow() })
     failpoint('run.begun')
-    const sent = await deliver(t, run, stop)
+    const content = run.hasContent ? store.content(run.id) : null
+    const stands = () => {
+      const now = stop.aborted || closed ? null : store.trigger(t.id)
+      return now !== null && wantedNow(now) === null
+    }
+    const came =
+      t.action.kind === 'app'
+        ? await apps.run(t, run, { content, stop, stands })
+        : cameOf(t.action, await deliver(t, t.action, run, content, stop))
     failpoint('run.answered')
-    if (!closed) settle(run, sent)
+    if (!closed) settle(run, came)
   }
 
-  function settle(run: Run, sent: Sent) {
-    const at = deps.now()
+  function cameOf(action: CallAction, sent: Sent): Came {
     const status = sent.ok ? sent.status : null
     const response = sent.ok ? (sent.text?.slice(0, automationPolicy.answerKept) ?? null) : null
     const good = status !== null && status >= 200 && status < 300
     const problem: RunProblem | null = good ? null : sent.ok ? 'refused' : sent.problem
+    return { problem, status, response, again: !good && worthAgain(action, sent) }
+  }
+
+  function settle(run: Run, { problem, status, response, ...came }: Came) {
+    const at = deps.now()
     if (problem === null) {
       store.end(run.id, { state: 'done', problem, status, response, at: at.toISOString() })
     } else {
       // As it stands now: it may have been changed or paused while this was out.
       const t = store.trigger(run.triggerId)
       const wait = automationPolicy.retryAfterMs[run.attempts - 1]
-      const again = t !== null && wait !== undefined && worthAgain(t.action, sent)
-      if (again && standing(t) === null) {
+      if (came.again && t !== null && wait !== undefined && standing(t) === null) {
         store.again(run.id, new Date(at.getTime() + wait).toISOString(), { problem, status, response })
       } else store.end(run.id, { state: 'failed', problem, status, response, at: at.toISOString() })
     }
@@ -261,7 +293,7 @@ export function createAutomation(deps: {
     if (run.hasContent) store.pruneContent(run.projectId, automationPolicy.contentKeptBytes)
   }
 
-  function worthAgain(action: TriggerAction, sent: Sent): boolean {
+  function worthAgain(action: CallAction, sent: Sent): boolean {
     if (!sent.ok && lasting.has(sent.problem)) return false
     const { status } = sent.ok ? sent : { status: null }
     if (status === 429 || status === 503) return true
@@ -275,16 +307,21 @@ export function createAutomation(deps: {
       if (sending.has(run.id)) continue
       const t = store.trigger(run.triggerId)
       const wait = automationPolicy.retryAfterMs[run.attempts - 1]
-      const twice = t && harmlessTwice.has(t.action.method)
-      const result = { problem: 'interrupted', status: null, response: null } as const
+      const twice = t?.action.kind === 'call' && harmlessTwice.has(t.action.method)
+      const problem = t?.action.kind === 'app' ? 'app_interrupted' : 'interrupted'
+      const result = { problem, status: null, response: null } as const
       if (twice && wait !== undefined && !t.paused) store.again(run.id, isoNow(), result)
       else store.end(run.id, { ...result, state: 'failed', at: isoNow() })
     }
   }
 
-  async function deliver(t: Trigger, run: Run, stop: AbortSignal): Promise<Sent> {
-    const content = run.hasContent ? store.content(run.id) : null
-    const { action } = t
+  async function deliver(
+    t: Trigger,
+    action: CallAction,
+    run: Run,
+    content: Uint8Array | null,
+    stop: AbortSignal,
+  ): Promise<Sent> {
     const secret = action.secretId ? secretOf(t, action.secretId) : null
     const ready = secret ? secrets.forSending(secret) : null
     const plain = action.method === 'GET' || action.method === 'HEAD'
@@ -364,9 +401,12 @@ export function createAutomation(deps: {
     deps.stores.drainEvents(project)
     return value
   }
+  /** Of an app an agent cannot see, it is not told that anything runs it. People are, so that they can end it. */
+  const shownTo = (h: Handle, t: Trigger): boolean =>
+    t.action.kind !== 'app' || h.session.actor.kind === 'human' || h.view().findNode(t.action.nodeId) !== null
   const triggerIn = (h: Handle, id: TriggerId): Trigger => {
     const t = store.trigger(id)
-    return t && t.projectId === h.project.id ? t : fail.notFound()
+    return t && t.projectId === h.project.id && shownTo(h, t) ? t : fail.notFound()
   }
   const hookUrl = (t: Trigger): string | null => {
     const secret = t.on.source === 'webhook' ? vault.open(hookPlace(t.id), t.on.hook.sealed) : null
@@ -380,10 +420,26 @@ export function createAutomation(deps: {
     problem: r.problem && { code: r.problem, message: text.automation.problems[r.problem] },
   })
 
-  function shape(t: Trigger) {
+  function shapeAction(h: Handle, t: Trigger) {
+    const { action } = t
+    if (action.kind === 'app') return { ...action, title: h.view().findNode(action.nodeId)?.title ?? null }
+    return { ...action, secretName: (action.secretId && secretOf(t, action.secretId)?.name) || null }
+  }
+
+  /** With the reason why no app runs here at all, where that is all that keeps one from running. */
+  async function withApps<T extends Shape>(shapes: readonly T[]): Promise<T[]> {
+    const why = shapes.some((s) => s.action.kind === 'app' && !s.standing) ? await apps.problem() : null
+    return shapes.map((s) =>
+      why === null || s.standing || s.action.kind !== 'app'
+        ? s
+        : { ...s, standing: { code: 'app_unavailable' as const, message: why } },
+    )
+  }
+
+  type Shape = ReturnType<typeof shape>
+  function shape(h: Handle, t: Trigger) {
     const why = standing(t)
     const [last] = store.runsOf(t.id, 1, null)
-    const { secretId } = t.action
     return {
       id: t.id,
       name: t.name,
@@ -396,7 +452,7 @@ export function createAutomation(deps: {
               next: nextTimes(t.on.cron, t.on.timezone, deps.now(), 3).map((d) => d.toISOString()),
             }
           : { kind: 'webhook' as const, signature: t.on.hook.signing?.header ?? null },
-      action: { ...t.action, secretName: (secretId && secretOf(t, secretId)?.name) || null },
+      action: shapeAction(h, t),
       paused: t.paused,
       siteWanted: siteWanted(t),
       standing: why && { code: why, message: text.automation.problems[why] },
@@ -410,6 +466,13 @@ export function createAutomation(deps: {
     const wrong = (path: string, message: string) => fail.invalid([{ path: `action.${path}`, message }])
     const { problems } = text.automation.input
     const a = input.action
+    if (a.kind === 'app') {
+      const node = h.view().findNode(a.nodeId) ?? fail.notFound()
+      if (node.kind !== 'app') return wrong('nodeId', text.apps.issues.notAnApp)
+      const hooked = input.source.kind === 'webhook'
+      if (hooked !== (a.hook !== undefined)) return wrong('hook', hooked ? problems.hook : problems.noHook)
+      return { kind: 'app', nodeId: a.nodeId, hook: a.hook ?? null }
+    }
     const target = targetOf(a.url)
     if (!target) return wrong('url', problems.url)
     if (deps.outbound.neverTo(target)) return wrong('url', text.automation.problems.address_never)
@@ -445,14 +508,16 @@ export function createAutomation(deps: {
     ({ change: 'trigger', name: t.name, did }) as const
 
   const project = {
-    list(h: Handle) {
+    async list(h: Handle) {
       const human = h.session.actor.kind === 'human'
-      return {
+      const shown = store.triggersOf(h.project.id).filter((t) => shownTo(h, t))
+      const now = {
         paused: store.projectPaused(h.project.id),
         manages: human && h.role === 'owner',
-        triggers: store.triggersOf(h.project.id).map(shape),
         sites: store.sites(h.project.id),
+        triggers: shown.map((t) => shape(h, t)),
       }
+      return { ...now, triggers: await withApps(now.triggers) }
     },
 
     /** The next times of a schedule before it is saved. */
@@ -461,7 +526,7 @@ export function createAutomation(deps: {
       return { next: read ? nextTimes(read, timezone, deps.now(), 3).map((d) => d.toISOString()) : null }
     },
 
-    save(h: Developing, meta: WriteMeta, input: SaveTrigger) {
+    async save(h: Developing, meta: WriteMeta, input: SaveTrigger) {
       const { actor } = h.session
       const before = input.triggerId ? triggerIn(h, input.triggerId) : null
       if (!before && store.triggersOf(h.project.id).length >= automationPolicy.maxTriggers) {
@@ -489,7 +554,9 @@ export function createAutomation(deps: {
       // The project's owner naming a site is the owner agreeing to it.
       const wanted = siteWanted(t)
       if (wanted && actor.kind === 'human' && h.role === 'owner') allow(h, meta, wanted, true, actor.userId)
-      return { ...shape(t), url: hookUrl(t) }
+      const saved = { ...shape(h, t), url: hookUrl(t) }
+      const [now = saved] = await withApps([saved])
+      return now
     },
 
     remove(h: Developing, meta: WriteMeta, id: TriggerId) {
@@ -558,6 +625,7 @@ export function createAutomation(deps: {
     runDetail(h: Handle, id: RunId) {
       const run = store.run(id)
       if (!run || run.projectId !== h.project.id) return fail.notFound()
+      triggerIn(h, run.triggerId)
       const content = store.content(id)
       return {
         ...shapeRun(run),
