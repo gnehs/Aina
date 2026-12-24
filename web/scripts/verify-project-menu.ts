@@ -200,6 +200,15 @@ await step(ann.page, '圖示：標題旁點它、選單也能換，關掉後焦�
   await rowMenu(ann.page)
   await pick(ann.page, '換圖示')
   await choose('行李', 'suitcase-tag')
+  // From the page it opens at the icon there: the row in the sidebar may be scrolled away.
+  await ann.page.getByRole('button', { name: `「${name}」的動作` }).click()
+  await pick(ann.page, '換圖示')
+  await picker.waitFor()
+  await ann.page.waitForTimeout(400)
+  const [at, icon] = [await picker.boundingBox(), await onTitle.boundingBox()]
+  assert(at && icon && Math.abs(at.x - icon.x) < 60 && at.y >= icon.y, `beside the icon: ${JSON.stringify(at)}`)
+  await ann.page.keyboard.press('Escape')
+  await picker.waitFor({ state: 'hidden' })
   await dismissToasts(ann.page)
   const bad = await checkIconsOpaque(ann.page)
   assert(bad.length === 0, bad.join('; '))
@@ -287,6 +296,44 @@ await step(ann.page, '封存的專案不能改名和換圖示', async () => {
   assert((await heading(ann.page).getByRole('button').count()) === 0, 'the title is not pressed')
   assert((await ann.page.getByRole('button', { name: `換「${name}」的圖示` }).count()) === 0, 'nor the icon')
   await call(ann.page, 'projects.activate', { projectId })
+})
+
+await step(ann.page, '對話框開著時專案被別處刪掉：不留到下一次，也不會自己跳出來', async () => {
+  const make = async (n: string) => (await call<{ id: string }>(ann.page, 'projects.create', { name: n })).id
+  const gone = await make('要消失的')
+  const other = await make('另一個')
+  const line = (id: string) => ann.page.locator(`[data-row-key="p:${id}"]`)
+  const choose = async (id: string, item: string) => {
+    await line(id).focus()
+    await ann.page.keyboard.press('Shift+F10')
+    await pick(ann.page, item)
+  }
+  const asked = ann.page.getByRole('alertdialog')
+  await line(other).waitFor()
+  await choose(gone, '刪除專案…')
+  await asked.waitFor()
+  await call(ann.page, 'projects.retire', { projectId: gone })
+  await call(ann.page, 'projects.delete', { projectId: gone, name: '要消失的' })
+  await line(gone).waitFor({ state: 'detached' })
+  await asked.waitFor({ state: 'detached' })
+  // The list changes again: nothing comes up by itself.
+  const later = await make('之後才有的')
+  await line(later).waitFor()
+  assert((await asked.count()) === 0, 'no question by itself')
+  await choose(other, '刪除專案…')
+  await ann.page.getByRole('alertdialog', { name: '刪除「另一個」？' }).waitFor()
+  await ann.page.keyboard.press('Escape')
+  await asked.waitFor({ state: 'detached' })
+  await choose(other, '成員與分享…')
+  const share = ann.page.getByRole('dialog', { name: '成員與分享', exact: true })
+  await share.waitFor()
+  await call(ann.page, 'projects.retire', { projectId: other })
+  await call(ann.page, 'projects.delete', { projectId: other, name: '另一個' })
+  await share.waitFor({ state: 'detached' })
+  await choose(later, '成員與分享…')
+  await share.waitFor()
+  await ann.page.keyboard.press('Escape')
+  await share.waitFor({ state: 'hidden' })
 })
 
 await step(ann.page, '手機深色：點標題改名、點圖示換、側邊欄的 ⋯ 打開分享', async () => {
