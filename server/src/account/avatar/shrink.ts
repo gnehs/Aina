@@ -1,5 +1,5 @@
 import { type Focus, type Square, squareOf } from '../../core/avatar'
-import type { Pixels } from './png'
+import type { Pixels } from '../../core/png'
 
 /**
  * The square of a picture that `focus` asks for, at most `most` wide. Each new pixel is the average of what it covers,

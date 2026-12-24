@@ -1,9 +1,9 @@
 /** The child process that opens the pictures people and agents send as avatars (remake.ts). */
 import { avatarPolicy, type Focus, onGround } from '../../core/avatar'
 import { imageSizeOf } from '../../core/image-size'
+import { readPng, writePng } from '../../core/png'
 import { readGiven } from '../../isolate/files'
 import { serve } from '../../isolate/serve'
-import { readPng, writePng } from './png'
 import { cut } from './shrink'
 
 export type Source = ({ readonly path: string } | { readonly base64: string }) & { readonly focus?: Focus | undefined }

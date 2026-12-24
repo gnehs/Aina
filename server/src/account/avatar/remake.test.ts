@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { avatarPolicy } from '../../core/avatar'
 import { Abort } from '../../core/errors'
+import { readPng, writePng } from '../../core/png'
 import { text } from '../../core/text'
 import { tempDir } from '../../testing/tmp'
-import { readPng, writePng } from './png'
 import { remakeAvatar } from './remake'
 
 type Color = readonly [number, number, number, number]
