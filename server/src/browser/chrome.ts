@@ -1251,7 +1251,7 @@ export function createChrome(opts: ChromeOptions) {
     },
     tabs: infos,
     /** What an admin opened inside the network has changed. */
-    recheck: () => running?.proxy.recheck(),
+    recheck: () => Promise.all([running?.proxy.recheck(), running?.outside.recheck()]),
     touch() {
       lastUsed = Date.now()
     },
