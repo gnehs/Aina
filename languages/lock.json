@@ -47,11 +47,17 @@
   "docs/guide/zh-TW/terminal.md": {
     "": "c59b0518.33dfd20d"
   },
+  "languages/en/sdk/src/types.ts": {
+    "": "b29b248a.1ab84bdb"
+  },
   "languages/en/skills/app-data/SKILL.md": {
     "": "eb2f5daa.1b93f5b8"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
     "": "23434fc8.60883e79"
+  },
+  "languages/ja/sdk/src/types.ts": {
+    "": "b29b248a.60eee0cc"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "eb2f5daa.44613bf6"
