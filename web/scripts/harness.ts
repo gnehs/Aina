@@ -245,6 +245,8 @@ export type Viewer = { page: Page; context: BrowserContext; cdp: CDPSession }
 export function createScript(script: {
   readonly name: string
   readonly expected: RegExp
+  /** The addresses that may fail to load, where what the browser says of it does not tell them apart. */
+  readonly expectedFrom?: RegExp
   readonly pictures: Record<string, string>
 }) {
   const out = join(WEB, 'out', script.name)
@@ -277,8 +279,8 @@ export function createScript(script: {
     page.setDefaultTimeout(10000)
     page.on('console', (m) => {
       if (m.type() !== 'error' && m.type() !== 'warning') return
-      if (script.expected.test(m.text())) expectedHttp++
-      else consoleErrors.push(`${m.type()}: ${m.text()}`)
+      if (script.expected.test(m.text()) || script.expectedFrom?.test(m.location().url)) expectedHttp++
+      else consoleErrors.push(`${m.type()}: ${m.text()} ${m.location().url}`.trim())
     })
     page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
     return page

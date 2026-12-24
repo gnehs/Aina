@@ -259,12 +259,14 @@ export function createAppSite(deps: {
    * What a browser asks for the page around the app, to put the app on a home screen. It goes by the login or the
    * link like that page does, and to everybody else it is as if there were no app. The app has no use for it.
    */
-  async function manifest({ request, place, who }: Ask): Promise<Answer> {
+  async function manifest({ request, place, origin, who }: Ask): Promise<Answer> {
     // Every answer under the same rule, or another page on this host would see by it whether there was an app.
     const said = (body: Response): Answer => ({ body, policy: manifestPolicy })
     const none = () => said(failure('not_found', t.http.notFound, 404))
     const dest = request.headers.get('sec-fetch-dest')
-    const asked = (dest === null || dest === 'manifest') && request.headers.get('origin') === null
+    // Safari says where the page is that asks. An app has no origin, and says `null` in so many letters.
+    const from = request.headers.get('origin')
+    const asked = (dest === null || dest === 'manifest') && (from === null || from === origin)
     if (!asked || !mayInstall(place) || who.trial) return none()
     const made = (app: Standing | null) => app && appManifest(app, place, dest === null)
     let found: string | null

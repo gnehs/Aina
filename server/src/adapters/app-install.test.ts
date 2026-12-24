@@ -101,6 +101,14 @@ describe('an app on a home screen', () => {
     await act('tree.rename_node', { nodeId: page, title: '行程地圖' })
   })
 
+  test('is there for a browser that says which page asks, as Safari does, and not for the app itself', async () => {
+    const from = (origin: string) => ({ ...wanting, origin })
+    expect((await read(ann, live, from(new URL(s.site).origin))).name).toBe('行程地圖')
+    const none = await manifestAt(ann, `${s.site}/app/no-such-app/`)
+    for (const other of ['null', 'https://elsewhere.test'])
+      expect(await manifestAt(ann, live, from(other))).toEqual(none)
+  })
+
   test('to whoever may not open it is the same as no app: no manifest, no name, no icon', async () => {
     const none = await manifestAt(bo, `${s.site}/app/no-such-app/`)
     expect(none.status).toBe(404)
