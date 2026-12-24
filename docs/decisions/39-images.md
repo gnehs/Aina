@@ -30,9 +30,9 @@
 
 **標籤移動之前，先在 amd64 的 runner 上真的啟動。** `start` job 用剛推的映像照安裝步驟跑 `deploy/smoke.sh`：`aina` healthy，瀏覽器和終端機都說 ready，否則標籤不動。失敗時紀錄裡有各容器的輸出、核心的 user namespace 和 AppArmor 設定，以及 AppArmor、seccomp 擋下了什麼。`containers` 用三台機器分別跑 `aina` 和 `single` 的 `test:confined`，以及 `test:terminal`，失敗看得到但先不擋發佈，在 GitHub 上跑過之後再決定。runner 的 AppArmor 和 user namespace 設定 GitHub 的文件沒有寫；同樣的容器在 `kernel.apparmor_restrict_unprivileged_userns=1` 的 Ubuntu 24.04（arm64）上跑得起來。
 
-**推 `v*` 標籤就發佈那一版的映像和 GitHub Release（2026-12-24 加上 release）。** 更新日誌由 AI 在打標籤前寫好，放在 `docs/releases/<版本>.md`，發佈時 `deploy/release-notes.sh` 把它填進 release，後面接上怎麼升級。`compose.yaml` 或它要的檔案和上一版不同時，會提醒重新取出。寫法和步驟在 `CLAUDE.md` 的「發佈新版本」。
+**推 `v*` 標籤就發佈那一版的映像和 GitHub Release（2026-12-24 加上 release）。** 更新日誌由 AI 在打標籤前寫好，英文放在 `docs/releases/<版本>.md`，繁體中文放在 `docs/releases/zh-TW/`（2026-12-24 改成兩種語言），發佈時 `deploy/release-notes.sh` 把它填進 release，後面接上怎麼升級。`compose.yaml` 或它要的檔案和上一版不同時，會提醒重新取出。寫法和步驟在 `CLAUDE.md` 的「發佈新版本」。
 
-- 缺日誌檔時在建置前就失敗，映像和 release 都不會有。補上檔案後重新打標籤。
+- 缺任何一種語言的日誌檔時在建置前就失敗，映像和 release 都不會有。補上檔案後重新打標籤。
 - 映像的標籤移好了才建 release，所以看得到的版本一定拉得到映像。
 - 名稱有 `-` 的（例如 `v0.2.0-beta.1`）標成測試版。
 - 重跑時已經有 release 就不動它，手改過的內容不會被蓋掉。

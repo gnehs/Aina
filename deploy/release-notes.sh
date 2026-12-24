@@ -1,12 +1,13 @@
 #!/bin/sh
-# Prints the notes of a version's GitHub release: docs/releases/<version>.md, then how to upgrade to it. The
+# Prints the notes of a version's GitHub release: docs/releases/<version>.md in English, then the same in
+# Traditional Chinese from docs/releases/zh-TW/, folded, each with how to upgrade to it. The
 # workflow in .github/workflows/publish.yml runs this, and it runs the same way by hand, also for a version
 # not tagged yet:
 #
 #   deploy/release-notes.sh v0.2.0          the notes of that tag
 #   deploy/release-notes.sh v0.2.0 HEAD     the same, as if HEAD were tagged v0.2.0
 #
-# Fails when the version has no notes. How they are written is in CLAUDE.md.
+# Fails when the version has no notes in either language. How they are written is in CLAUDE.md.
 #
 # GITHUB_REPOSITORY   where the links go, gnehs/Aina if not set
 set -eu
@@ -16,13 +17,16 @@ cd "$(dirname "$0")/.."
 tag="${1:?usage: deploy/release-notes.sh <tag> [commit]}"
 at="${2:-$tag}"
 version="${tag#v}"
-notes="docs/releases/$version.md"
+english="docs/releases/$version.md"
+chinese="docs/releases/zh-TW/$version.md"
 url="https://github.com/${GITHUB_REPOSITORY:-gnehs/Aina}"
 
-if [ ! -s "$notes" ]; then
-	echo "::error::$notes is missing. Write it, commit it and tag that commit." >&2
-	exit 1
-fi
+for notes in "$english" "$chinese"; do
+	if [ ! -s "$notes" ]; then
+		echo "::error::$notes is missing. Write it, commit it and tag that commit." >&2
+		exit 1
+	fi
+done
 git rev-parse -q --verify "$at^{commit}" >/dev/null || {
 	echo "there is no $at" >&2
 	exit 2
@@ -34,14 +38,26 @@ case "$version" in
 *) before="$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$at^" 2>/dev/null || true)" ;;
 esac
 
-cat "$notes"
+# What the aina-deploy image holds (Dockerfile), which people keep a copy of.
+files=
+if [ -n "$before" ] && ! git diff --quiet "$before" "$at" -- compose.yaml 'compose.gpu-*.yaml' deploy/browser-seccomp.json; then
+	files=changed
+fi
+guide="$url/blob/$tag/docs/guide/install.md"
+
 # shellcheck disable=SC2016 # The backticks are Markdown.
 {
+	cat "$english"
+	printf '\n## Upgrade\n\n'
+	[ -z "$files" ] || printf '**`compose.yaml` or a file it needs has changed. First take them out again as in [step 2 of the installation](%s#用發佈好的映像).**\n\n' "$guide"
+	printf 'Set `AINA_TAG` in `.env` to `%s`, then run `docker compose pull && docker compose up -d`. See [Upgrading and going back](%s#升級).\n' "$version" "$guide"
+
+	printf '\n<details>\n<summary>繁體中文</summary>\n\n'
+	cat "$chinese"
 	printf '\n## 升級\n\n'
-	# What the aina-deploy image holds (Dockerfile), which people keep a copy of.
-	if [ -n "$before" ] && ! git diff --quiet "$before" "$at" -- compose.yaml 'compose.gpu-*.yaml' deploy/browser-seccomp.json; then
-		printf '**`compose.yaml` 或它要的檔案有改，先照[安裝的第 2 步](%s/blob/%s/docs/guide/install.md#用發佈好的映像)重新取出。**\n\n' "$url" "$tag"
-	fi
-	printf '把 `.env` 的 `AINA_TAG` 改成 `%s`，再執行 `docker compose pull && docker compose up -d`。見[升級和退回舊版](%s/blob/%s/docs/guide/install.md#升級)。\n' "$version" "$url" "$tag"
-	[ -z "$before" ] || printf '\n**所有改動**：%s/compare/%s...%s\n' "$url" "$before" "$tag"
+	[ -z "$files" ] || printf '**`compose.yaml` 或它要的檔案有改，先照[安裝的第 2 步](%s#用發佈好的映像)重新取出。**\n\n' "$guide"
+	printf '把 `.env` 的 `AINA_TAG` 改成 `%s`，再執行 `docker compose pull && docker compose up -d`。見[升級和退回舊版](%s#升級)。\n' "$version" "$guide"
+	printf '\n</details>\n'
+
+	[ -z "$before" ] || printf '\n**Full changelog**: %s/compare/%s...%s\n' "$url" "$before" "$tag"
 }
