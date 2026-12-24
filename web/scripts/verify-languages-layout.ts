@@ -2,8 +2,7 @@
  * Whether the words of each language fit where they stand (docs/decisions/59). For each language a real server
  * of its own, so the sample projects are in it too, at 390 and 1280 pixels: every main screen, every section
  * of the settings, and each menu, dialog and part that a button of theirs opens. The servers are at VERIFY_PORT and the
- * three after it. A program looks for text that leaves
- * its button, is cut off or leaves the screen, and for controls that lie on each other. What Traditional
+ * three after it. A program looks for text that leaves its button, is cut off or leaves the screen, and for controls that lie on each other. What Traditional
  * Chinese has too is not about language, and is left out.
  *
  * What is only worth a look, buttons whose words take two lines or end in an ellipsis, is listed and does not
@@ -62,12 +61,14 @@ type Finding = {
 }
 
 /** Runs in the page. `at` says which element without saying its words, so that languages can be compared. */
-function look(): Finding[] {
+function look(): { found: Finding[]; texts: number } {
   const found: Finding[] = []
+  let texts = 0
   const seen = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
   const layers = [
     ...document.querySelectorAll('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[popover]'),
-  ].filter(seen)
+    // The place for toasts is always open and always on top, with nothing in it most of the time.
+  ].filter((el) => seen(el) && !el.matches('.aina-toasts'))
   // Only what is on top can be used, and what it covers is not lying on it.
   const root = layers.at(-1) ?? document.body
   const name = (el: Element) => {
@@ -96,6 +97,7 @@ function look(): Finding[] {
     range.selectNodeContents(node)
     const box = range.getBoundingClientRect()
     if (box.width < 2 || box.height < 2) continue
+    texts++
     const style = getComputedStyle(el)
     // Hidden from sight for those who listen.
     if (el.clientWidth <= 1 && style.position === 'absolute') continue
@@ -153,7 +155,7 @@ function look(): Finding[] {
         )
     }
   }
-  return found
+  return { found, texts }
 }
 
 const all = new Map<string, Map<string, Finding>>()
@@ -165,7 +167,10 @@ const settle = async (page: Page) => {
 async function check(page: Page, l: Language, width: number, screen: string) {
   const here = all.get(`${l} ${width}`) ?? new Map<string, Finding>()
   all.set(`${l} ${width}`, here)
-  for (const f of await page.evaluate(look)) here.set(`${screen}: ${f.kind} ${f.at}`, f)
+  const { found, texts } = await page.evaluate(look)
+  // Or it looked at the wrong thing, and would say that all is well.
+  assert(texts > 0, `${screen}: no words to look at`)
+  for (const f of found) here.set(`${screen}: ${f.kind} ${f.at}`, f)
 }
 
 const layer = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
