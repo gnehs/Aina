@@ -1485,6 +1485,14 @@ ${lines}`,
         `還沒有加「${name}」這個套件。在 repo 根目錄執行 pnpm add ${name}，把 package.json 和 pnpm-lock.yaml 一起提交`,
       noLockfile: (name: string) =>
         `要用「${name}」得先有 pnpm-lock.yaml。在 repo 根目錄執行 pnpm add ${name}，把 package.json 和根目錄的 pnpm-lock.yaml 一起提交。只看這一份，bun.lock 和 package-lock.json 不算`,
+      /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
+      styles: {
+        html: '這段 HTML 字串裡的 style="…" 放進畫面會被 APP 的安全政策擋掉，樣式不會生效。改用 class 並寫在 CSS 檔；值要即時算的，建立元素後設 el.style（例如 el.style.color = color）',
+        element: '自己加的 <style>（寫在 JSX、HTML 字串裡或用 createElement）放進畫面會被 APP 的安全政策擋掉。把樣式寫進 CSS 檔再 import',
+        attribute: "setAttribute('style', …) 會被 APP 的安全政策擋掉。改用 class，或設 el.style（例如 el.style.width = width）",
+      },
+      alsoAt: (count: number, places: readonly string[]) =>
+        `。同樣的寫法還有 ${count} 處：${places.join('、')}${count > places.length ? ' 等' : ''}`,
       noIcon: (name: string, near: readonly string[]) =>
         `沒有「${name}」這個圖示。${near.length ? `相近的有：${near.join('、')}` : '名稱和專案圖示相同，例如 map-point'}`,
       fileType: (ext: string) => `不能引用 ${ext} 檔`,

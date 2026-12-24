@@ -12,6 +12,7 @@ import { type Asked, Damaged, type Found, type Modules, openModules } from './pa
 import { given, packageOf } from './packages/names'
 import { stoppedIn } from './packages/refused'
 import { approved, esbuildWasm, noFetch, pageStart, reactRoot, serverSdk, serverStart, solar } from './platform'
+import { inlineStyles } from './styles'
 
 /**
  * Turns an app's source into static files, and `server/index.ts` into one program if it has that, inside the
@@ -498,7 +499,13 @@ const common = {
 
 type Built = esbuild.BuildResult<{ write: false; metafile: true }>
 type Attempt =
-  | { readonly ok: true; readonly built: Built; readonly stopped: Findings['stopped'] }
+  | {
+      readonly ok: true
+      readonly built: Built
+      readonly stopped: Findings['stopped']
+      /** The files of the repo it was made of. */
+      readonly loaded: Findings['loaded']
+    }
   | { readonly ok: false; readonly issues: readonly BuildIssue[]; readonly damaged?: string }
 
 async function attempt(target: Target, input: BundleInput, icons: ReturnType<typeof iconsIn>): Promise<Attempt> {
@@ -543,7 +550,8 @@ async function attempt(target: Target, input: BundleInput, icons: ReturnType<typ
     return { ok: false, issues: [...wrong, ...issuesOf(messages, found)].slice(0, maxIssues) }
   }
   const wrong = target === 'browser' ? await drawnWrong(icons.wrong, input, found) : []
-  return wrong.length ? { ok: false, issues: wrong.slice(0, maxIssues) } : { ok: true, built, stopped: found.stopped }
+  if (wrong.length) return { ok: false, issues: wrong.slice(0, maxIssues) }
+  return { ok: true, built, stopped: found.stopped, loaded: found.loaded }
 }
 
 const outputsOf = (built: Built) =>
@@ -583,7 +591,10 @@ export async function bundle(input: BundleInput): Promise<BundleResult> {
     return { ok: false, issues: once, ...(damaged && { damaged }) }
   }
   const files = outputsOf(page.built)
+  const scripts = input.files.filter((f) => page.loaded.has(f.path) && /\.[cm]?[jt]sx?$/i.test(f.path))
+  const styles = inlineStyles(scripts.filter((f) => f.encoding === 'utf8'))
   const metafiles = [page.built.metafile, ...(server?.ok ? [server.built.metafile] : [])]
+  const { packages, notices } = fromPackages(metafiles, input.packages?.plan, page.stopped)
   return {
     ok: true,
     files: files
@@ -591,6 +602,8 @@ export async function bundle(input: BundleInput): Promise<BundleResult> {
       .map((f) => ({ path: f.path, base64: Buffer.from(f.contents).toString('base64') })),
     map: mapIn(files),
     server: server?.ok ? programOf(server.built) : null,
-    ...fromPackages(metafiles, input.packages?.plan, page.stopped),
+    packages,
+    // The app's own first: those it can mend where they stand.
+    notices: [...styles, ...notices],
   }
 }
