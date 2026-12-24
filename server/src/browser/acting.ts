@@ -5,6 +5,7 @@
 import type { TabSize } from '../core/browse'
 import type { Page, Tab } from './chrome'
 import type { Place } from './frames'
+import type { Sending } from './press-guard'
 import { type AgentAction, BrowserFailure, type ElementRef, type Inspected, type Pass } from './protocol'
 import { isChallenge } from './reading'
 import { type Judged, script } from './script'
@@ -61,8 +62,7 @@ async function reach(s: Scene, p: Place): Promise<{ x: number; y: number; hit: P
   const all = await s.page.frames.list()
   const frame = all.find((f) => f.id === p.frame)
   if (!frame) throw new BrowserFailure('stale_ref')
-  const o = await s.page.frames.origin(frame, all)
-  const [x, y] = [at.x + o.x, at.y + o.y]
+  const { x, y } = await s.page.frames.onPage(frame, all, at)
   const hit = await s.page.frames.at(x, y)
   const same = hit.frame === p.frame && (await s.page.frames.call<boolean>(p, script.related, [], hit))
   if (!same) throw new BrowserFailure('covered', (await s.page.frames.call<{ label: string }>(hit, script.label)).label)
@@ -97,20 +97,96 @@ function guard(i: Inspected, pass: Pass | null): Inspected | null {
   return i.guard ? i : null
 }
 
+/** Nothing a page that only reads can do needs a yes. */
+const unguarded = (s: Scene) => s.tab.app?.readOnly === true
+
+/**
+ * Presses, and says what that would have done if it reached something else than was judged and that needs a yes.
+ * The page has not heard of it then. `approvedFor`: by which key, or a click, what was judged may be pressed.
+ */
+async function guarded(
+  s: Scene,
+  judged: Place,
+  approvedFor: string | null,
+  press: (sending: Sending) => Promise<void>,
+) {
+  if (unguarded(s)) {
+    await press((send) => {
+      step(s)
+      return send()
+    })
+    return null
+  }
+  const held = await s.page.guard.during(async (sending) => {
+    await s.page.frames.call(judged, script.expect, [approvedFor])
+    await press((send) => {
+      step(s)
+      return sending(send)
+    })
+  })
+  if (!held) return null
+  // Something that nobody looked at came in between.
+  if (!held.judged.guard) throw new BrowserFailure('covered', held.judged.label)
+  if (approvedFor) throw new BrowserFailure('approval_changed', held.judged.label)
+  return inspected(s, held.place, held.judged)
+}
+
+/**
+ * The guard does not see into a closed shadow root unless it is given what is there. Without that nothing goes
+ * on, but for what the page put in place of it meanwhile there is another try.
+ */
+async function lookAgain(s: Scene, find: () => Promise<Place>): Promise<void> {
+  if (unguarded(s)) return
+  const look = async () => s.page.frames.call<void>(await find(), script.expect)
+  await look().catch(async (e) => {
+    if (e instanceof BrowserFailure && e.code === 'timeout') throw e
+    await look()
+  })
+}
+
+const interrupted = (s: Scene) =>
+  new Promise<never>((_, reject) => {
+    const stop = () => reject(new BrowserFailure('interrupted'))
+    if (s.signal.aborted) stop()
+    else s.signal.addEventListener('abort', stop, { once: true })
+  })
+
+/** The nearest whole pixel of the document, which is all that can be judged, in what is laid out. */
+const whole = (at: number, page: number, offset: number) => Math.round(at - offset + page) - page + offset
+
 /**
  * Chromium counts a press from where what shows begins, in the page's pixels. A mouse also on a phone: a touch
  * goes to the nearest thing that can be pressed, and to what is there once the finger is up, and neither has to
  * be what was judged.
  */
-async function pressAt(s: Scene, laidOut: { x: number; y: number }, shown: Shown) {
-  const [x, y] = [laidOut.x - shown.offsetX, laidOut.y - shown.offsetY]
+async function pressAt(
+  s: Scene,
+  laidOut: { x: number; y: number },
+  shown: Shown,
+  judged: Place,
+  pass: Pass | null,
+): Promise<Inspected | null> {
+  // A hair inside it, so that no rounding on the way puts the press on the pixel before.
+  const [x, y] = [laidOut.x + 0.01 - shown.offsetX, laidOut.y + 0.01 - shown.offsetY]
   s.onPoint(x * shown.scale, y * shown.scale)
   const mouse = (type: string, more: object = {}) =>
     s.page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, ...more })
-  await mouse('mouseMoved', { button: 'none', clickCount: 0 })
-  step(s)
-  await mouse('mousePressed', { buttons: 1 })
-  await mouse('mouseReleased')
+  const look = () => lookAgain(s, () => s.page.frames.at(laidOut.x, laidOut.y))
+  return guarded(s, judged, pass && 'click', async (sending) => {
+    await mouse('mouseMoved', { button: 'none', clickCount: 0 })
+    await look()
+    const down = sending(() => mouse('mousePressed', { buttons: 1 })).then(look)
+    try {
+      // Not once the page answers: by then a person who took over may hold the button down themselves.
+      await Promise.race([down, interrupted(s)])
+      step(s)
+    } catch (e) {
+      // Up again where nothing is, which presses nothing.
+      void mouse('mouseReleased', { x: -1, y: -1 }).catch(() => undefined)
+      throw e
+    }
+    await mouse('mouseReleased')
+  })
 }
 
 /** What pressing this would do, or for a field, what Enter in it would send. */
@@ -134,18 +210,17 @@ async function click(s: Scene, ref: ElementRef, pass: Pass | null): Promise<Done
   if (blocked) return { blocked }
   const shown = await shownOf(s)
   step(s)
-  await pressAt(s, { x, y }, shown)
-  return { blocked: null, label: j.label }
+  const at = { x: whole(x, shown.pageX, shown.offsetX), y: whole(y, shown.pageY, shown.offsetY) }
+  const held = await pressAt(s, at, shown, hit, pass)
+  return held ? { blocked: held } : { blocked: null, label: j.label }
 }
 
 /** `picture`: where it is in a screenshot. */
 async function clickAt(s: Scene, picture: { x: number; y: number }, pass: Pass | null): Promise<Done> {
   const shown = await shownOf(s)
-  // A whole pixel of the document, which is all that can be judged.
-  const whole = (at: number, page: number, offset: number) => Math.round(at / shown.scale + page) - page + offset
   const at = {
-    x: whole(picture.x, shown.pageX, shown.offsetX),
-    y: whole(picture.y, shown.pageY, shown.offsetY),
+    x: whole(picture.x / shown.scale + shown.offsetX, shown.pageX, shown.offsetX),
+    y: whole(picture.y / shown.scale + shown.offsetY, shown.pageY, shown.offsetY),
   }
   const hit = await s.page.frames.at(at.x, at.y)
   await refuseChallenge(s, hit)
@@ -153,9 +228,8 @@ async function clickAt(s: Scene, picture: { x: number; y: number }, pass: Pass |
   const blocked = guard(inspected(s, hit, j), pass)
   if (blocked) return { blocked }
   step(s)
-  // A hair inside it, so that no rounding on the way puts the press on the pixel before.
-  await pressAt(s, { x: at.x + 0.01, y: at.y + 0.01 }, shown)
-  return { blocked: null, label: j.label }
+  const held = await pressAt(s, at, shown, hit, pass)
+  return held ? { blocked: held } : { blocked: null, label: j.label }
 }
 
 async function type(s: Scene, ref: ElementRef, text: string, append: boolean): Promise<Done> {
@@ -220,7 +294,8 @@ export function shortcut(key: string, modifiers: number): { modifiers: number; c
   return command ? { modifiers: (modifiers & ~2) | 4, commands: [command] } : { modifiers }
 }
 
-async function key(s: Scene, name: string, modifiers: number) {
+/** `look`: between what the page is told of one after the other, when any of it can press something. */
+async function key(s: Scene, name: string, modifiers: number, look: (() => Promise<void>) | null = null) {
   const known = keys[name]
   const letter = /^[A-Za-z0-9]$/.test(name) ? name : null
   if (!known && !letter) throw new BrowserFailure('bad_key', name)
@@ -237,12 +312,15 @@ async function key(s: Scene, name: string, modifiers: number) {
     windowsVirtualKeyCode: keyCode,
     ...shortcut(name, modifiers),
   }
-  await s.page.send('Input.dispatchKeyEvent', {
-    ...event,
-    type: text ? 'keyDown' : 'rawKeyDown',
-    ...(text ? { text } : {}),
-  })
-  await s.page.send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' })
+  const tell = (type: string, more: object = {}) => s.page.send('Input.dispatchKeyEvent', { ...event, type, ...more })
+  if (!look) await tell(text ? 'keyDown' : 'rawKeyDown', text ? { text } : {})
+  else {
+    await tell('rawKeyDown')
+    await look()
+    if (text) await tell('char', { text })
+    await look()
+  }
+  await tell('keyUp')
 }
 
 async function press(s: Scene, spec: string, pass: Pass | null): Promise<Done> {
@@ -253,17 +331,20 @@ async function press(s: Scene, spec: string, pass: Pass | null): Promise<Done> {
   const modifiers = bits.reduce((a, b) => a | b, 0)
   // One clipboard for the whole browser: what the person copied, here or in a tab of their own, is on it.
   if (name.toLowerCase() === 'v' && modifiers & 6) throw new BrowserFailure('no_paste')
+  const presses = name === 'Enter' || name === 'Space'
   const focused = await s.page.frames.active(script.active)
   await refuseChallenge(s, focused)
-  if (name === 'Enter' || name === 'Space') {
+  if (presses) {
     const fn = name === 'Enter' ? script.enter : script.judge
     const j = await s.page.frames.call<Judged>(focused, fn)
     const blocked = guard(inspected(s, focused, j), pass)
     if (blocked) return { blocked }
   }
-  step(s)
-  await key(s, name, modifiers)
-  return { blocked: null, label: spec }
+  const look = () => lookAgain(s, () => s.page.frames.active(script.active))
+  const held = await guarded(s, focused, pass && name, async (sending) => {
+    await sending(() => key(s, name, modifiers, presses ? look : null))
+  })
+  return held ? { blocked: held } : { blocked: null, label: spec }
 }
 
 async function scroll(s: Scene, ref: ElementRef | null, direction: 'up' | 'down'): Promise<Done> {

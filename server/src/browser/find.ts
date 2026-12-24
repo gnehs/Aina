@@ -1,7 +1,7 @@
 /** Finding text in a page and in the frames on it, marked with the browser's own highlights: the page's content is not touched. */
 
 import { type FindStep, type Found, mostFound } from '../core/browse-view'
-import type { Frame, FrameId, Frames, Session } from './frames'
+import { type Frame, type FrameId, type Frames, maxFrames, type Session } from './frames'
 
 /** A page may be made to keep this busy. */
 const frameMs = 2_000
@@ -113,7 +113,7 @@ export function createFind(frames: Frames) {
     marked = []
     now = 0
     const until = Date.now() + allMs
-    const all: readonly Frame[] = text.trim() ? await frames.list() : []
+    const all: readonly Frame[] = text.trim() ? (await frames.list()).slice(0, maxFrames) : []
     for (const m of old) if (!all.some((f) => f.id === m.frame.id)) await run(m.frame, 'end()')
     const found: Marked[] = []
     let start = 0

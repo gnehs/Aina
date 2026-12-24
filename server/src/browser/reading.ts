@@ -4,7 +4,7 @@
  * numbers say exactly what to press.
  */
 import type { Json } from './cdp'
-import type { Frame, FrameId, Frames, Place } from './frames'
+import { type Frame, type FrameId, type Frames, maxFrames, type Place } from './frames'
 import type { ElementRef } from './protocol'
 import { script } from './script'
 
@@ -63,7 +63,7 @@ async function treeOf(r: Reader, f: Frame): Promise<{ byId: Map<string, AxNode>;
 const isEditable = (n: AxNode) => n.properties?.some((p) => p.name === 'editable') === true
 
 export async function readPage(r: Reader): Promise<{ text: string; captcha: boolean }> {
-  const all = await r.frames.list()
+  const all = (await r.frames.list()).slice(0, maxFrames)
   const lines: string[] = []
   let captcha = false
 
