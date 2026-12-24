@@ -1,0 +1,17 @@
+.wide {
+  width: 1500px;
+}
+.stop {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+}
+.time {
+  position: absolute;
+  left: 8px;
+}
+.where {
+  width: 60px;
+  overflow: hidden;
+  white-space: nowrap;
+}
