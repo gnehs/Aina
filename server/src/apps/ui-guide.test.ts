@@ -2,12 +2,14 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { appPage } from '../adapters/pages'
+import { languages } from '../core/languages'
+import { inLanguage } from '../core/speaking'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { build } from './build'
 import type { BundleResult } from './bundle'
 import { createPackageStore } from './packages/store'
 import { templateFor } from './template'
-import { dashboardExample, uiCatalog, uiEntries } from './ui-guide'
+import { dashboardExample, uiCatalog, uiDeclaration, uiEntries } from './ui-guide'
 
 const root = 'apps/trip'
 const packages = createPackageStore({
@@ -28,11 +30,13 @@ const parts = (r: BundleResult) => {
 afterAll(cleanupTempDirs)
 
 const ui = join(import.meta.dir, '../../../ui')
-const examples = uiEntries().flatMap((e) => (e.example ? [e.example] : []))
-const icons = [...new Set(examples.join().match(/<(\w+) \/>/g) ?? [])].map((t) => t.slice(1, -3))
 const names = uiEntries().map((e) => e.name)
+const examplesNow = () => uiEntries().flatMap((e) => (e.example ? [e.example] : []))
 /** Every example on one page, with nothing but what an agent would write around them. */
-const everyExample = `import { fileUrl, useRows } from '@aina/sdk'
+const everyExample = () => {
+  const examples = examplesNow()
+  const icons = [...new Set(examples.join().match(/<(\w+) \/>/g) ?? [])].map((t) => t.slice(1, -3))
+  return `import { fileUrl, useRows } from '@aina/sdk'
 import { ${names.join(', ')} } from '@aina/ui'
 import { ${icons.filter((i) => !names.includes(i)).join(', ')} } from 'lucide-react'
 import { createRoot } from 'react-dom/client'
@@ -43,49 +47,81 @@ export function All() {
 }
 createRoot(document.body).render(<All />)
 `
+}
 
-test('everything exported is described, and every whole component has a use and an example', () => {
-  const listed = [...readFileSync(join(ui, 'src/index.ts'), 'utf8').matchAll(/export \{([^}]*)\}/g)].flatMap(([, n]) =>
-    (n ?? '').split(',').flatMap((x) => x.trim() || []),
-  )
-  expect(names.toSorted()).toEqual(listed.toSorted())
-  for (const e of uiEntries().filter((e) => !e.use)) expect(examples.join('\n')).toMatch(new RegExp(`${e.name}|Menu`))
-  expect(uiCatalog().length).toBeLessThan(7_000)
-})
+/**
+ * About how many tokens a model reads, so that one limit is fair to every language: a kanji or a full-width sign is
+ * one, a kana two thirds, and of anything else four characters are one. A public tokenizer (Qwen3's) made 0.7 to 0.9
+ * tokens of a kanji and 0.65 of a kana in these catalogs, and its counts of them are within 8% of this.
+ */
+function tokensOf(words: string): number {
+  const count = (signs: RegExp) => words.match(signs)?.length ?? 0
+  const kana = count(/[\u3041-\u30ff]/g)
+  const full = count(/[\u3000-\u303f\u3400-\u9fff\uff00-\uffef]/g)
+  return full + (kana * 2) / 3 + (words.length - full - kana) / 4
+}
 
-test('the examples and the starting page build, and pass the type check a new repo comes with', async () => {
-  expect((await make(everyExample)).ok).toBe(true)
-  const dir = tempDir('aina-ui-repo')
-  const repo = [
-    ...templateFor(['trip'], true),
-    { path: 'apps/every/src/main.tsx', content: everyExample },
-    { path: 'apps/budget/src/main.tsx', content: dashboardExample() },
-    {
-      path: 'apps/wrong/src/main.tsx',
-      content: 'import { Button } from \'@aina/ui\'\nexport const x = <Button kind="a" />\n',
-    },
-    {
-      path: 'apps/wrong/src/App.tsx',
-      content: `import { Button, type ButtonProps } from '@aina/ui'
+/** The error a type answers with in place of `never`: a sentence, so its language is the reader's too. */
+const wrongButton = /apps\/wrong\/src\/App\.tsx.*SegmentedControl.*FilterBar.*DateBar/
+
+describe.each(languages)('in %s', (l) => {
+  const inIt = (name: string, run: () => void | Promise<void>, timeout?: number) =>
+    test(name, () => inLanguage(l, run), timeout)
+
+  inIt('everything exported is described, and every whole component has a use and an example', () => {
+    const listed = [...readFileSync(join(ui, 'src/index.ts'), 'utf8').matchAll(/export \{([^}]*)\}/g)].flatMap(
+      ([, n]) => (n ?? '').split(',').flatMap((x) => x.trim() || []),
+    )
+    const entries = uiEntries()
+    expect(entries.map((e) => e.name).toSorted()).toEqual(listed.toSorted())
+    for (const e of entries.filter((e) => !e.use))
+      expect(examplesNow().join('\n')).toMatch(new RegExp(`${e.name}|Menu`))
+  })
+
+  inIt('the catalog can be read in one go, and says how an app sets its language', () => {
+    // The 7,000 characters it was held to (docs/decisions/58) were this many tokens of the Chinese one.
+    expect(tokensOf(uiCatalog())).toBeLessThan(3_000)
+    for (const told of [uiCatalog(), uiDeclaration()]) expect(told).toContain('document.documentElement.lang = ')
+  })
+
+  inIt(
+    'the examples and the starting page build, and pass the type check a new repo comes with',
+    async () => {
+      expect((await make(everyExample())).ok).toBe(true)
+      const dir = tempDir('aina-ui-repo')
+      const repo = [
+        ...templateFor(['trip'], true),
+        { path: 'apps/every/src/main.tsx', content: everyExample() },
+        { path: 'apps/budget/src/main.tsx', content: dashboardExample() },
+        {
+          path: 'apps/wrong/src/main.tsx',
+          content: 'import { Button } from \'@aina/ui\'\nexport const x = <Button kind="a" />\n',
+        },
+        {
+          path: 'apps/wrong/src/App.tsx',
+          content: `import { Button, type ButtonProps } from '@aina/ui'
 export const Wide = (props: ButtonProps) => <Button wide {...props} />
 export const Tab = ({ on }: { on: boolean }) => <Button variant={on ? 'primary' : 'subtle'}>今天</Button>
 `,
+        },
+      ]
+      for (const f of repo) await Bun.write(join(dir, f.path), f.content)
+      symlinkSync(join(ui, 'node_modules'), join(dir, 'node_modules'))
+      const tsc = Bun.spawn([process.execPath, 'x', 'tsc', '-p', dir], { cwd: join(ui, '..'), stdout: 'pipe' })
+      const said = await new Response(tsc.stdout).text()
+      // The two mistakes put there on purpose are all it finds, and it says what to use for the second.
+      expect(
+        said
+          .trim()
+          .split('\n')
+          .filter((line) => line.includes('error TS')),
+      ).toHaveLength(2)
+      expect(said).toContain('apps/wrong/src/main.tsx')
+      expect(said).toMatch(wrongButton)
     },
-  ]
-  for (const f of repo) await Bun.write(join(dir, f.path), f.content)
-  symlinkSync(join(ui, 'node_modules'), join(dir, 'node_modules'))
-  const tsc = Bun.spawn([process.execPath, 'x', 'tsc', '-p', dir], { cwd: join(ui, '..'), stdout: 'pipe' })
-  const said = await new Response(tsc.stdout).text()
-  // The two mistakes put there on purpose are all it finds, and it says what to use for the second.
-  expect(
-    said
-      .trim()
-      .split('\n')
-      .filter((l) => l.includes('error TS')),
-  ).toHaveLength(2)
-  expect(said).toContain('apps/wrong/src/main.tsx')
-  expect(said).toMatch(/apps\/wrong\/src\/App\.tsx.*切換用 SegmentedControl/)
-}, 30_000)
+    30_000,
+  )
+})
 
 describe('an app carries only what it uses', () => {
   const draw = (code: string) => `import { createRoot } from 'react-dom/client'\n${code}`
