@@ -165,6 +165,22 @@ export async function checkNoOverflow(page: Page | Frame, selector: string): Pro
   assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
 }
 
+/**
+ * The tab in front, or in the hand, is one piece with the toolbar under it: no strip of the tab row between.
+ * A screen with no tab row, a phone's, has nothing to check.
+ */
+export async function checkTabJoined(page: Page): Promise<void> {
+  const gaps = await page.evaluate(() => {
+    const tools = document.querySelector('.browser-tools')?.getBoundingClientRect()
+    if (!tools) return []
+    return [...document.querySelectorAll('.browser-tab:is([data-shown], [data-lifted])')].map(
+      (tab) => tools.top - tab.getBoundingClientRect().bottom,
+    )
+  })
+  const apart = gaps.filter((g) => Math.abs(g) >= 0.5)
+  assert(apart.length === 0, `the tab stands ${apart.join()}px off the toolbar`)
+}
+
 /** One action through the same endpoint the app uses, as the signed-in person. */
 export async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
   const r = await page.evaluate(

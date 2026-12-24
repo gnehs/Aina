@@ -17,6 +17,7 @@ import {
   call,
   checkIconsOpaque,
   checkNoOverflow,
+  checkTabJoined,
   connect,
   createScript,
   must,
@@ -88,7 +89,13 @@ const site = Bun.serve({
 const HERE = `localhost:${site.port}`
 const SITE = `http://${HERE}`
 
-const { step, open, shot, measured, finish } = createScript({
+const {
+  step,
+  open,
+  shot: take,
+  measured,
+  finish,
+} = createScript({
   name: 'browser-ui',
   expected: /Failed to load resource: the server responded with a status of 401/,
   pictures: {
@@ -109,6 +116,11 @@ const { step, open, shot, measured, finish } = createScript({
     'phone-more-dark': 'browser-ui-phone-more',
   },
 })
+/** Every picture is also a look at where the tab meets the toolbar. */
+const shot = async (p: Page, name: string) => {
+  await checkTabJoined(p)
+  await take(p, name)
+}
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-browser-ui-'))
 const server = startServer(join(work, 'data'), PORT, {
