@@ -842,7 +842,7 @@ export function createHttpApp(deps: {
 
   /** git sends the token as the password. Cookies open nothing here, so no page can push for its visitor. */
   app.all('/git/:repo/:path{.+}', async (c) => {
-    const session = c.req.header('authorization') ? deps.authenticate(c.req.raw, 'git') : null
+    const session = c.req.header('authorization') ? speakTo(deps.authenticate(c.req.raw, 'git')) : null
     return session ? deps.git(session, c.req.raw, c.req.param('repo'), c.req.param('path')) : gitLoginRequired()
   })
 

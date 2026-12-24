@@ -199,7 +199,7 @@ export const requestHelp = defineAction({
     message: SentenceSchema,
     waitSeconds: WaitSchema,
   }),
-  example: { projectId: exampleProject, why: 'login', message: '請登入訂位網站', waitSeconds: 0 },
+  example: { projectId: exampleProject, why: 'login', message: text.examples.signIn, waitSeconds: 0 },
   run: ({ handle, services }, i) =>
     services.browser.agent.requestHelp(handle, { why: i.why, message: i.message, waitSeconds: i.waitSeconds ?? 45 }),
 })
@@ -227,7 +227,7 @@ export const requestApproval = defineAction({
     tab: 't1',
     ref: 'e12',
     kind: 'pay',
-    what: '訂購一盞立燈',
+    what: text.examples.order,
     amount: 'NT$1,290',
     waitSeconds: 0,
   },

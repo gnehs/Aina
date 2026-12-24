@@ -24,6 +24,8 @@ const words = {
     list: (items: readonly string[]) => items.join('、'),
     /** Things that are each a sentence, or could be. */
     clauses: (said: readonly string[]) => said.join('；'),
+    /** Whole sentences, each without the mark at its end. */
+    sentences: (said: readonly string[]) => said.join('。'),
     labelled: (label: string, value: string) => `${label}：${value}`,
   },
   errors: {
@@ -138,7 +140,8 @@ const words = {
     deleteNode: '删除一个节点，它下面的节点一起看不到。可以用 restore_node 恢复。',
     restoreNode: '恢复一个被删除的节点，连同它下面的节点。',
     listChanges:
-      '列出项目的修改记录，新的在前。kind 填 content 只列内容的修改，填 event 只列跑过的命令、上线这类事件。',
+      '列出项目的修改记录，新的在前，每条只有摘要：id（可以直接给 undo）、时间、谁、做了什么、原因、动到哪些节点、每张表改了几行。要看改前改后，用 changeId 或 groupId 再查一次。kind 填 content 只列内容的修改，填 event 只列跑过的命令、上线这类事件。响应有 next 时，把它填进 cursor、其他字段照旧，接着拿更早的。',
+    readChanges: '网页用：修改记录，连同每一行的改前改后。',
     recentChanges: '网页用：最近的修改，连同项目改名和换图标，还有 APP 开放给谁、同意连到哪里。',
     undo: '撤销一条修改或整组任务。那些地方之后被改过时不覆盖，返回冲突让你逐一选择。',
     createRestorePoint: '为整个项目创建一个还原点。',
@@ -1335,6 +1338,60 @@ const words = {
       removeKey: '网页用：移除一把密钥。',
     },
   },
+  /** What the examples of actions are about. A refused write comes with one. */
+  examples: {
+    /** In place of the words that are the caller's own. */
+    reason: '用一句话说明为什么要改',
+    name: '你登记的名字',
+    person: '小安',
+    agent: '丝揪',
+    bookkeeper: '记账丝揪',
+    /** 8 characters or more. */
+    password: '一段够长的新密码123',
+    phone: '手机',
+    laptop: '笔记本电脑上的 Claude',
+    trigger: '每天早上查票价',
+    versionNote: '添加一列合计，手机上改成卡片',
+    signIn: '请登录预订网站',
+    order: '订购一盏立灯',
+    columns: { name: '名称', date: '日期', budget: '预算', number: '编号', item: '品项' },
+    tables: { orders: '订单', lines: '明细' },
+    place: '伏见稻荷大社',
+    item: '抹茶',
+    view: '行程日历',
+    rowSearch: '清水',
+    paragraphBefore: '第二天去岚山。',
+    paragraph: '第二天去奈良。',
+    heading: '## 第三天\n',
+    photos: '照片',
+    picture: '清水寺.jpg',
+    contracts: '合同',
+    lease: '租约',
+    signedLease: '租约（已签）.pdf',
+    signed: '已签',
+    unsigned: '待签',
+    contractsOfYear: '合同/2026',
+    contractsMoved: '法务/合同',
+    reports: '报告/2026',
+    report: '七月.pdf',
+    photo: '照片.jpg',
+    /** The first sheet of a new spreadsheet, as `sheet.firstTab` names it. */
+    tab: '工作表1',
+    lodging: '住宿',
+    trip: '旅行安排',
+    renamedTrip: '东京赏樱',
+    page: '行程',
+    renamedPage: '京都行程',
+    search: '酒店',
+    restorePoint: '改版前',
+  },
+  /** What `list_changes` adds to an answer that does not have all of it. */
+  history: {
+    more: '这里没有全部。要接着看，把 next 填进 cursor、其他字段照旧再查一次',
+    longText: (start: string, length: number) => `${start}…（共 ${length} 字）`,
+    longList: (length: number) => `…（共 ${length} 项）`,
+    shortened: '有的内容太长，只给开头。要看某一行的完整内容，用 changeId 加上 row（那一行的 table 和 key）再查',
+  },
   apps: {
     /** The server side of apps (docs/decisions/28). */
     backend: {
@@ -1421,6 +1478,12 @@ const words = {
           ? `repo 在工作文件夹的 ~/app，不用 clone 或登录。用 read_file 和 edit_file 改 app/${dir}/，用 run_command 检查类型和 git push。要用别的 npm 软件包，在 ~/app 运行 pnpm add。要让人边看边改，用 run_command 跑 cd ~/app/${dir} && aina-dev，再请他打开 devUrl`
           : `git clone 到你自己的电脑（账号随意填，密码是你的 Aina token），再改 ${dir}/`
       }`,
+    /** Comments at the top of files a new repo begins with. */
+    files: {
+      sdk: '由 Aina 放进来，给编辑器和 tsc 用。改这个文件不会改变 SDK。',
+      ui: '由 Aina 放进来，给编辑器和 tsc 用。改这个文件不会改变组件。',
+      packages: '加在根目录的软件包，每个 APP 都能用。',
+    },
     /** The file `components.md` of the skill app-ui: what an app's screen is made of. */
     uiCatalog: (lines: string) =>
       `import { … } from '@aina/ui'。样式会自己加载，深色、手机和键盘都处理好了，不用另外写 CSS。
@@ -1502,6 +1565,16 @@ ${lines}`,
         `还没有加“${name}”这个软件包。在 repo 根目录运行 pnpm add ${name}，把 package.json 和 pnpm-lock.yaml 一起提交`,
       noLockfile: (name: string) =>
         `要用“${name}”得先有 pnpm-lock.yaml。在 repo 根目录运行 pnpm add ${name}，把 package.json 和根目录的 pnpm-lock.yaml 一起提交。只看这一份，bun.lock 和 package-lock.json 不算`,
+      /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
+      styles: {
+        html: '这段 HTML 字符串里的 style="…" 放进画面会被 APP 的安全政策挡掉，样式不会生效。改用 class 并写在 CSS 文件；值要实时算的，创建元素后设 el.style（例如 el.style.color = color）',
+        element:
+          '自己加的 <style>（写在 JSX、HTML 字符串里或用 createElement）放进画面会被 APP 的安全政策挡掉。把样式写进 CSS 文件再 import',
+        attribute:
+          "setAttribute('style', …) 会被 APP 的安全政策挡掉。改用 class，或设 el.style（例如 el.style.width = width）",
+      },
+      alsoAt: (count: number, places: readonly string[]) =>
+        `。同样的写法还有 ${count} 处：${places.join('、')}${count > places.length ? ' 等' : ''}`,
       noIcon: (name: string, near: readonly string[]) =>
         `没有“${name}”这个图标。${near.length ? `相近的有：${near.join('、')}` : '名称和项目图标相同，例如 map-point'}`,
       fileType: (ext: string) => `不能引用 ${ext} 文件`,

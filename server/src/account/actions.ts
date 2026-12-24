@@ -94,7 +94,7 @@ export const updateProfile = defineAction({
   scope: 'account',
   mutates: true,
   input: ProfileInput,
-  example: { displayName: '小安', timezone: 'Asia/Taipei' },
+  example: { displayName: text.examples.person, timezone: 'Asia/Taipei' },
   run: (ctx, input) => ctx.services.profile.update(ctx.session, input),
 })
 
@@ -131,7 +131,7 @@ export const introduce = defineAction({
   namesCaller: true,
   availableTo: (actor) => actor.kind === 'agent',
   input: z.object({ name: AgentNameSchema }),
-  example: { name: '記帳絲揪' },
+  example: { name: text.examples.bookkeeper },
   run: (ctx, input) => ctx.services.personas.introduce(ctx.session, input.name),
 })
 
@@ -204,7 +204,7 @@ export const setPassword = defineAction({
   scope: 'account',
   mutates: true,
   input: z.object({ currentPassword: PasswordSchema.optional(), newPassword: NewPasswordSchema }),
-  example: { newPassword: '一段夠長的新密碼123' },
+  example: { newPassword: text.examples.password },
   run: (ctx, input) => ctx.services.security.setPassword(ctx.session, input),
 })
 
@@ -253,7 +253,7 @@ export const renamePasskey = defineAction({
   scope: 'account',
   mutates: true,
   input: z.object({ passkeyId: PasskeyIdSchema, name: z.string().trim().min(1).max(60) }),
-  example: { passkeyId: 'pk_01J00000000000000000000000', name: '手機' },
+  example: { passkeyId: 'pk_01J00000000000000000000000', name: text.examples.phone },
   run: (ctx, input) => ctx.services.security.renamePasskey(ctx.session, input.passkeyId, input.name),
 })
 

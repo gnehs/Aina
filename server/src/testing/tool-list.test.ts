@@ -4,6 +4,7 @@
  */
 import { afterAll, describe, expect, test } from 'bun:test'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
+import { exampleOf } from '../actions/define'
 import { wireSchema } from '../actions/invoke'
 import { toolGroups } from '../adapters/mcp-groups'
 import { type JsonSchema, listedSchema } from '../adapters/mcp-schema'
@@ -126,8 +127,8 @@ describe('the listed schema', () => {
     expect(limits(listedSchema(full))).toEqual(limits(full))
     const before = compile(full)
     const after = compile(listedSchema(full))
-    const taken = [def.example, sample(full, 0), sample(full, 1), sample(full, 2), sample(full, 3)]
-    expect(before(def.example)).toBe(true)
+    const taken = [exampleOf(def), sample(full, 0), sample(full, 1), sample(full, 2), sample(full, 3)]
+    expect(before(exampleOf(def))).toBe(true)
     const narrowed: unknown[] = []
     const let_by: unknown[] = []
     for (const base of taken) {

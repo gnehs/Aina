@@ -2,9 +2,11 @@ import { afterEach, expect, test } from 'bun:test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { serveStatic } from '@hono/bun'
+import { exampleOf } from '../actions/define'
 import { type Language, languages } from '../core/languages'
-import { inLanguage } from '../core/speaking'
+import { inLanguage, translatedAmong } from '../core/speaking'
 import { text } from '../core/text'
+import { registry } from '../registry'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import type { TestUser } from '../testing/world'
 import { createWorld } from '../testing/world'
@@ -15,6 +17,14 @@ afterEach(cleanupTempDirs)
 const inEach = (word: () => string) => Object.fromEntries(languages.map((l) => [l, inLanguage(l, word)]))
 const basisMissing = inEach(() => text.issues.required)
 const notFound = inEach(() => text.errors.notFound)
+
+const strange: { readonly [l in Language]?: RegExp } = { en: /[\u3040-\u30ff\u3400-\u9fff]/, 'zh-CN': /[單訂稱會]/ }
+const inExamples = translatedAmong(text.examples)
+const leaves = (words: object): string[] =>
+  Object.keys(words).flatMap((key) => {
+    const word: unknown = Reflect.get(words, key)
+    return typeof word === 'string' ? [word] : leaves(word as object)
+  })
 
 function site(env: Record<string, string> = {}) {
   const w = createWorld(undefined, { env })
@@ -133,6 +143,19 @@ test('what an agent reads is in its person’s language, wherever it connects fr
     arguments: { projectId: 'prj_01J00000000000000000000000' },
   })
   expect(call).toContain(notFound.en ?? '-')
+})
+
+test('the example that comes with a refusal is in the language of whoever is told', () => {
+  for (const l of languages) {
+    const examples = inLanguage(l, () => registry.actions.map((def) => [def.name, JSON.stringify(exampleOf(def))]))
+    expect(examples.filter(([, said]) => strange[l]?.test(said ?? ''))).toEqual([])
+    // One word of theirs that stands for two things would come out as either.
+    const words = inLanguage('zh-TW', () => leaves(text.examples))
+    expect(words.map((word) => inLanguage(l, () => inExamples(word)))).toEqual(
+      inLanguage(l, () => leaves(text.examples)),
+    )
+    expect(inLanguage(l, () => text.examples.tab === text.sheet.firstTab)).toBe(true)
+  }
 })
 
 test('the history is read in each reader’s language, also what someone wrote in another', async () => {

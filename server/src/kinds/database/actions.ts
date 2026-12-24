@@ -141,8 +141,8 @@ export const queryTable = defineAction({
   example: {
     projectId: exampleProject,
     nodeId: exampleNode,
-    filter: [{ column: '日期', op: 'gte', value: '2026-04-01' }],
-    sort: [{ column: '日期', direction: 'asc' }],
+    filter: [{ column: text.examples.columns.date, op: 'gte', value: '2026-04-01' }],
+    sort: [{ column: text.examples.columns.date, direction: 'asc' }],
   },
   run(view, input) {
     const node = databaseNode(view, input.nodeId)
@@ -218,7 +218,9 @@ export const writeRowsAction = defineAction({
     projectId: exampleProject,
     basis: 0,
     nodeId: exampleNode,
-    rows: [{ cells: { 名稱: '伏見稻荷大社', 日期: '2026-04-01' } }],
+    rows: [
+      { cells: { [text.examples.columns.name]: text.examples.place, [text.examples.columns.date]: '2026-04-01' } },
+    ],
   },
   run(tx, input) {
     const { log, ...written } = writeRows(tx, tableIn(tx, input.nodeId, input.table), input)
@@ -253,8 +255,23 @@ export const writeTablesAction = defineAction({
     basis: 0,
     nodeId: exampleNode,
     writes: [
-      { table: '訂單', rows: [{ rowId: 'row_01JEXAMPLE0000000000000000', create: true, cells: { 名稱: 'A001' } }] },
-      { table: '明細', rows: [{ cells: { 名稱: '抹茶', 訂單: ['row_01JEXAMPLE0000000000000000'] } }] },
+      {
+        table: text.examples.tables.orders,
+        rows: [
+          { rowId: 'row_01JEXAMPLE0000000000000000', create: true, cells: { [text.examples.columns.name]: 'A001' } },
+        ],
+      },
+      {
+        table: text.examples.tables.lines,
+        rows: [
+          {
+            cells: {
+              [text.examples.columns.name]: text.examples.item,
+              [text.examples.tables.orders]: ['row_01JEXAMPLE0000000000000000'],
+            },
+          },
+        ],
+      },
     ],
   },
   run(tx, { nodeId, writes, addOptions }) {
@@ -290,7 +307,13 @@ export const saveRows = defineAction({
     projectId: exampleProject,
     basis: 0,
     nodeId: exampleNode,
-    rows: [{ rowId: 'row_01JEXAMPLE0000000000000000', create: true, cells: { 名稱: '伏見稻荷大社' } }],
+    rows: [
+      {
+        rowId: 'row_01JEXAMPLE0000000000000000',
+        create: true,
+        cells: { [text.examples.columns.name]: text.examples.place },
+      },
+    ],
   },
   run(tx, input) {
     const table = tableIn(tx, input.nodeId, input.table)
@@ -317,7 +340,7 @@ export const changeSchemaAction = defineAction({
     projectId: exampleProject,
     basis: 0,
     nodeId: exampleNode,
-    ops: [{ op: 'add', name: '預算', type: 'number' }],
+    ops: [{ op: 'add', name: text.examples.columns.budget, type: 'number' }],
   },
   // Without discard, a change that would lose anything is refused, so there is nothing to keep a point for.
   restorePointBefore: (view, input) => input.discard && losesSomething(view, input.nodeId, input.ops),
@@ -341,18 +364,18 @@ export const changeTablesAction = defineAction({
     ops: [
       {
         op: 'add',
-        name: '訂單',
+        name: text.examples.tables.orders,
         columns: [
-          { name: '編號', type: 'text' },
-          { name: '日期', type: 'date' },
+          { name: text.examples.columns.number, type: 'text' },
+          { name: text.examples.columns.date, type: 'date' },
         ],
       },
       {
         op: 'add',
-        name: '明細',
+        name: text.examples.tables.lines,
         columns: [
-          { name: '品項', type: 'text' },
-          { name: '訂單', type: 'relation', table: '訂單' },
+          { name: text.examples.columns.item, type: 'text' },
+          { name: text.examples.tables.orders, type: 'relation', table: text.examples.tables.orders },
         ],
       },
     ],
@@ -464,7 +487,7 @@ export const changeView = defineAction({
     projectId: exampleProject,
     basis: 0,
     nodeId: exampleNode,
-    change: { op: 'add', name: '行程月曆', type: 'calendar' },
+    change: { op: 'add', name: text.examples.view, type: 'calendar' },
   },
   run(tx, { nodeId, table: ref, change }) {
     const table = tableIn(tx, nodeId, ref)
@@ -621,7 +644,7 @@ export const linkable = defineAction({
     named: z.array(z.string().max(limits.text)).max(5000).optional(),
     limit: z.number().int().min(1).max(200).default(50),
   }),
-  example: { projectId: exampleProject, nodeId: exampleNode, query: '清水' },
+  example: { projectId: exampleProject, nodeId: exampleNode, query: text.examples.rowSearch },
   run(view, input) {
     const table = tableIn(view, input.nodeId, input.table)
     if (input.named) {

@@ -208,6 +208,9 @@ COPY docker-entrypoint.sh /usr/local/bin/
 COPY package.json ./
 # What agents read with the read_skill tool.
 COPY skills skills
+COPY languages/en languages/en
+COPY languages/ja languages/ja
+COPY languages/zh-CN languages/zh-CN
 # sdk and ui are bundled into agent-made pages, with the React they get.
 COPY sdk sdk
 COPY ui ui
@@ -247,6 +250,9 @@ COPY docker-entrypoint.sh /usr/local/bin/
 COPY package.json ./
 # What agents read with the read_skill tool.
 COPY skills skills
+COPY languages/en languages/en
+COPY languages/ja languages/ja
+COPY languages/zh-CN languages/zh-CN
 # sdk and ui are bundled into agent-made pages, with the React they get.
 COPY sdk sdk
 COPY ui ui

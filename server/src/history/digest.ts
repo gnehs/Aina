@@ -21,7 +21,7 @@ type ReadView = ProjectContext['view']
 type Row = ChangeSummary['rows'][number]
 
 const sizeOf = (value: unknown) => JSON.stringify(value).length
-const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}…（共 ${s.length} 字）` : s)
+const clip = (s: string, max: number) => (s.length > max ? text.history.longText(s.slice(0, max), s.length) : s)
 
 /** Every long text and list in it cut short. `cut` is told when anything was. */
 function clipped(value: unknown, cut: () => void): unknown {
@@ -32,7 +32,7 @@ function clipped(value: unknown, cut: () => void): unknown {
   if (Array.isArray(value)) {
     if (value.length > listLimit) cut()
     const kept = value.slice(0, listLimit).map((v) => clipped(v, cut))
-    return value.length > listLimit ? [...kept, `…（共 ${value.length} 項）`] : kept
+    return value.length > listLimit ? [...kept, text.history.longList(value.length)] : kept
   }
   if (value === null || typeof value !== 'object') return value
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clipped(v, cut)]))
@@ -130,6 +130,9 @@ export function details(
   }
   const last = changes[out.length - 1]
   if (!next && last && (more || out.length < changes.length)) next = last.id
-  const note = [next && text.history.more, shortened && text.history.shortened].filter(Boolean).join('。')
+  const note = text.joins.sentences([
+    ...(next ? [text.history.more] : []),
+    ...(shortened ? [text.history.shortened] : []),
+  ])
   return { changes: out, ...(next && { next }), ...(note && { note }) }
 }

@@ -105,7 +105,7 @@ export const createNode = defineAction({
     icon: IconSchema.optional(),
     afterId: NodeIdSchema.nullable().optional(),
   }),
-  example: { projectId: exampleProject, basis: 0, parentId: null, kind: 'doc', title: '行程' },
+  example: { projectId: exampleProject, basis: 0, parentId: null, kind: 'doc', title: text.examples.page },
   run(tx, input) {
     const node = addNode(tx, input)
     initNode(tx, input.kind, node.id)
@@ -121,7 +121,7 @@ export const renameNode = defineAction({
   effect: 'write',
   role: 'use',
   input: z.object({ ...target, nodeId: NodeIdSchema, title: TitleSchema }),
-  example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, title: '京都行程' },
+  example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, title: text.examples.renamedPage },
   run(tx, input) {
     const node = tx.node(input.nodeId)
     tx.put(nodesTable, { ...node, title: input.title })

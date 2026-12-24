@@ -480,7 +480,12 @@ export const previewRows = defineAction({
   role: 'use',
   mutates: false,
   input: z.object(into),
-  example: { projectId: exampleProject, nodeId: exampleNode, fileId: exampleFile, match: '名稱' },
+  example: {
+    projectId: exampleProject,
+    nodeId: exampleNode,
+    fileId: exampleFile,
+    match: text.examples.columns.name,
+  },
   async run({ handle, view, services }, input) {
     const basis = view.basis()
     const r = await readInto(view, input, { handle, services }, principalOf(handle.session.actor))

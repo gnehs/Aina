@@ -57,7 +57,7 @@ export const goLive = defineAction({
     /** An older version that was live. Left out: the newest one. */
     number: z.number().int().positive().optional(),
   }),
-  example: { projectId: exampleProject, nodeId: exampleNode, note: '新增一欄合計，手機上改成卡片' },
+  example: { projectId: exampleProject, nodeId: exampleNode, note: text.examples.versionNote },
   run: ({ handle, meta, services, from }, { nodeId, note, number }) =>
     services.apps.goLive(handle, meta, nodeId, { number: number ?? null, note }, from?.site ?? null),
 })

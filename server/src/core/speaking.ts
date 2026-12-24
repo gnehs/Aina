@@ -76,6 +76,29 @@ function readAs(words: Readonly<Record<Language, object>>): ProxyHandler<object>
   }
 }
 
+const leaves = (words: Tree): string[] =>
+  Object.keys(words).flatMap((key) => {
+    const word = words[key]
+    return isTree(word) ? leaves(word) : typeof word === 'string' ? [word] : []
+  })
+
+/** `translated` for the words of one branch of `text` only, where other strings may stand beside them. */
+export function translatedAmong(branch: object): (word: string) => string {
+  let same: ReadonlyMap<string, Readonly<Record<Language, string>>> | undefined
+  return (word) => {
+    if (!same) {
+      const of = each((l) => inLanguage(l, () => leaves(branch as Tree)))
+      same = new Map(
+        of[original].flatMap((_, i) => {
+          const said = each((l) => of[l][i] ?? '')
+          return Object.values(said).map((w) => [w, said] as const)
+        }),
+      )
+    }
+    return same.get(word)?.[currentLanguage()] ?? word
+  }
+}
+
 /** Words fixed while a file loaded, such as a tool's summary or a schema's message, in the current language. */
 export function translated(words: string): string {
   for (const tree of unread.splice(0)) learn(tree)

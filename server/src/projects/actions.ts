@@ -13,7 +13,7 @@ export const createProject = defineAction({
   availableTo: (actor) => actor.kind === 'human' || (actor.kind === 'agent' && actor.canCreateProjects),
   /** Agents get a list of similar projects they can already see instead of a new draft, unless ignoreSimilar. */
   input: z.object({ name: TitleSchema, ignoreSimilar: z.boolean().optional() }),
-  example: { name: '旅行安排' },
+  example: { name: text.examples.trip },
   run: (ctx, input) => {
     const made = ctx.services.projects.create(ctx.session, ctx.meta, input)
     return ctx.services.projects.created(made, ctx.from?.site ?? null)
@@ -125,7 +125,7 @@ export const deleteProject = defineAction({
   role: 'owner',
   mutates: true,
   input: z.object({ projectId: ProjectIdSchema, name: z.string().max(200) }),
-  example: { projectId: 'prj_01JEXAMPLE0000000000000000', name: '旅行安排' },
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000', name: text.examples.trip },
   run: (ctx, input) => ctx.services.lifecycle.delete(ctx.handle, input.name),
 })
 
@@ -140,7 +140,7 @@ export const renameProject = defineAction({
   mutates: true,
   /** An agent renaming a project gets the same similar-projects check as creating one, unless ignoreSimilar. */
   input: z.object({ projectId: ProjectIdSchema, name: TitleSchema, ignoreSimilar: z.boolean().optional() }),
-  example: { projectId: 'prj_01JEXAMPLE0000000000000000', name: '東京賞櫻' },
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000', name: text.examples.renamedTrip },
   run: (ctx, input) => ctx.services.settings.rename(ctx.handle, ctx.meta, input),
 })
 

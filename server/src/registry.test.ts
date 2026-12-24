@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ActionDef } from './actions/define'
-import { mutates } from './actions/define'
+import { exampleOf, mutates } from './actions/define'
 import { visibleTo, wireSchema } from './actions/invoke'
 import { statusOf } from './adapters/render'
 import type { Outcome } from './core/errors'
@@ -127,7 +127,7 @@ const onlyReads = (def: ActionDef) => def.scope === 'project' && def.effect === 
 
 /** Replaces example ids with ones from a real world, so the contract run reaches the action body. */
 function liveInput(def: ActionDef, projectId: string): Record<string, unknown> {
-  const example: Record<string, unknown> = { ...(def.example as Record<string, unknown>) }
+  const example: Record<string, unknown> = { ...exampleOf(def) }
   if ('projectId' in example) example.projectId = projectId
   return example
 }
@@ -157,7 +157,7 @@ describe('contract, for every registered action', () => {
   for (const def of actions) {
     describe(def.name, () => {
       test('its example passes its own wire schema', () => {
-        const withReason = { ...(def.example as object), ...(wireSchema(def).shape.reason ? { reason: '範例' } : {}) }
+        const withReason = { ...exampleOf(def), ...(wireSchema(def).shape.reason ? { reason: '範例' } : {}) }
         const r = wireSchema(def).safeParse(withReason)
         expect(r.success ? [] : r.error.issues).toEqual([])
       })
@@ -180,7 +180,7 @@ describe('contract, for every registered action', () => {
 
       if (def.scope === 'project' && def.effect === 'write') {
         test('its wire schema requires basis', () => {
-          const { basis: _, ...rest } = def.example as Record<string, unknown>
+          const { basis: _, ...rest } = exampleOf(def)
           const r = wireSchema(def).safeParse({ ...rest, reason: '契約測試' })
           expect(r.success ? [] : r.error.issues.map((i) => i.path.join('.'))).toContain('basis')
         })
@@ -307,7 +307,7 @@ describe('an agent never reads a hidden node through any action, error responses
   for (const def of actions) {
     test(def.name, async () => {
       const h = await (onlyReads(def) ? hidden() : hiddenWorld())
-      const example = def.example as Record<string, unknown>
+      const example = exampleOf(def)
       const fill = (target: string, basis: number) =>
         Object.fromEntries(
           Object.entries(example).map(([k, v]) => {
@@ -357,7 +357,7 @@ async function keptWorld(access: 'read' | 'private') {
   w.reopen()
   const defs = actions.filter((def) => visibleTo(def, agent, w.aina.aina))
   const sent = (def: ActionDef, projectId: string) => {
-    const example = Object.entries(def.example as Record<string, unknown>).map(([k, v]) => {
+    const example = Object.entries(exampleOf(def)).map(([k, v]) => {
       if (k === 'projectId') return [k, projectId]
       if (k === 'query') return [k, secretWord]
       return [k, typeof v === 'string' && v.startsWith(idPrefix.node) ? nodeId : v]

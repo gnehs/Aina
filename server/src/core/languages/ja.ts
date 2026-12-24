@@ -27,6 +27,8 @@ const words = {
     list: (items: readonly string[]) => items.join('、'),
     /** Things that are each a sentence, or could be. */
     clauses: (said: readonly string[]) => said.join('。').replaceAll('。。', '。'),
+    /** Whole sentences, each without the mark at its end. */
+    sentences: (said: readonly string[]) => said.join('。'),
     labelled: (label: string, value: string) => `${label}：${value}`,
   },
   errors: {
@@ -155,7 +157,8 @@ const words = {
     deleteNode: 'ノードを削除します。その下のノードも一緒に見えなくなります。restore_nodeで復元できます。',
     restoreNode: '削除したノードを、その下のノードごと復元します。',
     listChanges:
-      'プロジェクトの変更履歴を新しい順に返します。kindをcontentにすると内容の変更だけ、eventにすると、実行したコマンドや公開などの出来事だけを返します。',
+      'プロジェクトの変更履歴を新しい順に返します。1件ごとの要約で、id（そのままundoに渡せます）、日時、変更した人、操作、理由、対象のノード、テーブルごとの変更行数が入っています。変更前と変更後を見るには、changeIdかgroupIdを指定してもう一度呼び出してください。kindをcontentにすると内容の変更だけ、eventにすると、実行したコマンドや公開などの出来事だけを返します。応答にnextがあれば、それをcursorに入れ、ほかのフィールドは同じまま呼び出すと、さらに古いものを読めます。',
+    readChanges: 'Web画面用：変更履歴。各行の変更前と変更後を含みます。',
     recentChanges:
       'Web画面用：最近の変更。プロジェクトの名前とアイコンの変更、アプリを開ける人、接続への同意も含みます。',
     undo: '1件の変更、または一連の作業全体を元に戻します。その箇所がそのあとに変更されていた場合は上書きせず、競合として返すので、1つずつ選びます。',
@@ -1533,6 +1536,61 @@ const words = {
       removeKey: 'Web画面用：キーを削除します。',
     },
   },
+  /** What the examples of actions are about. A refused write comes with one. */
+  examples: {
+    /** In place of the words that are the caller's own. */
+    reason: '変更する理由を一文で書く',
+    name: '登録した名前',
+    person: '遥',
+    agent: 'ハル',
+    bookkeeper: '家計簿のハル',
+    /** 8 characters or more. */
+    password: '十分に長い新しいパスワード123',
+    phone: 'スマートフォン',
+    laptop: 'ノートパソコンのClaude',
+    trigger: '毎朝、運賃を確認',
+    versionNote: '合計の列を追加し、スマートフォンではカード表示に変更',
+    signIn: '予約サイトにログインしてください',
+    order: 'フロアランプを1台注文',
+    columns: { name: '名前', date: '日付', budget: '予算', number: '番号', item: '品目' },
+    tables: { orders: '注文', lines: '明細' },
+    place: '伏見稲荷大社',
+    item: '抹茶',
+    view: '旅程カレンダー',
+    rowSearch: '清水',
+    paragraphBefore: '2日目は嵐山へ行く。',
+    paragraph: '2日目は奈良へ行く。',
+    heading: '## 3日目\n',
+    photos: '写真',
+    picture: '清水寺.jpg',
+    contracts: '契約書',
+    lease: '賃貸契約',
+    signedLease: '賃貸契約（署名済み）.pdf',
+    signed: '署名済み',
+    unsigned: '署名待ち',
+    contractsOfYear: '契約書/2026',
+    contractsMoved: '法務/契約書',
+    reports: 'レポート/2026',
+    report: '7月.pdf',
+    photo: '写真.jpg',
+    /** The first sheet of a new spreadsheet, as `sheet.firstTab` names it. */
+    tab: 'シート1',
+    lodging: '宿泊',
+    trip: '旅行の計画',
+    renamedTrip: '東京のお花見',
+    page: '旅程',
+    renamedPage: '京都の旅程',
+    search: 'ホテル',
+    restorePoint: 'リニューアル前',
+  },
+  /** What `list_changes` adds to an answer that does not have all of it. */
+  history: {
+    more: 'これで全部ではありません。続きを読むには、nextをcursorに入れ、ほかのフィールドは同じままもう一度呼び出してください',
+    longText: (start: string, length: number) => `${start}…（全${length}文字）`,
+    longList: (length: number) => `…（全${length}件）`,
+    shortened:
+      '長すぎる内容は先頭だけを返しています。ある行の内容をすべて読むには、changeIdとrow（その行のtableとkey）を指定して呼び出してください',
+  },
   apps: {
     /** The server side of apps (docs/decisions/28). */
     backend: {
@@ -1632,6 +1690,12 @@ const words = {
           ? `リポジトリは作業フォルダの~/appにあり、cloneやログインは不要です。read_fileとedit_fileでapp/${dir}/を変更し、run_commandで型チェックとgit pushを行います。ほかのnpmパッケージを使うときは、~/appでpnpm addを実行してください。変更しながら人に見てもらうときは、run_commandでcd ~/app/${dir} && aina-dev を実行してから、devUrlを開いてもらってください`
           : `自分のコンピューターにgit cloneし（ユーザー名は何でもよく、パスワードはあなたのAinaトークンです）、${dir}/を変更してください`
       }`,
+    /** Comments at the top of files a new repo begins with. */
+    files: {
+      sdk: 'Ainaが置いた、エディタとtsc用のファイルです。変更してもSDKは変わりません。',
+      ui: 'Ainaが置いた、エディタとtsc用のファイルです。変更してもコンポーネントは変わりません。',
+      packages: 'ルートに追加したパッケージは、どのアプリでも使えます。',
+    },
     /** The file `components.md` of the skill app-ui: what an app's screen is made of. */
     uiCatalog: (lines: string) =>
       `import { … } from '@aina/ui'。スタイルは自動で読み込まれます。ダークモード、スマートフォン、キーボード操作には対応済みで、CSSを別に書く必要はありません。
@@ -1719,6 +1783,16 @@ ${lines}`,
         `「${name}」というパッケージはまだ追加されていません。リポジトリのルートでpnpm add ${name} を実行し、package.jsonとpnpm-lock.yamlを一緒にコミットしてください`,
       noLockfile: (name: string) =>
         `「${name}」を使うには、先にpnpm-lock.yamlが必要です。リポジトリのルートでpnpm add ${name} を実行し、package.jsonとルートのpnpm-lock.yamlを一緒にコミットしてください。見るのはこのファイルだけで、bun.lockやpackage-lock.jsonは使いません`,
+      /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
+      styles: {
+        html: 'このHTML文字列のstyle="…"は、画面に入れるとアプリのセキュリティポリシーに止められ、スタイルが効きません。classを使い、スタイルはCSSファイルに書いてください。実行時に計算する値は、要素を作ったあとでel.styleに設定します（例：el.style.color = color）',
+        element:
+          '自分で加えた<style>（JSX、HTML文字列、createElementのどれでも）は、画面に入れるとアプリのセキュリティポリシーに止められます。スタイルはCSSファイルに書いてimportしてください',
+        attribute:
+          "setAttribute('style', …) はアプリのセキュリティポリシーに止められます。classを使うか、el.styleに設定してください（例：el.style.width = width）",
+      },
+      alsoAt: (count: number, places: readonly string[]) =>
+        `。同じ書き方がほかに${count}か所あります：${places.join('、')}${count > places.length ? 'など' : ''}`,
       noIcon: (name: string, near: readonly string[]) =>
         `「${name}」というアイコンはありません。${near.length ? `近いもの：${near.join('、')}` : '名前はプロジェクトのアイコンと同じです（例：map-point）'}`,
       fileType: (ext: string) => `${ext}ファイルはimportできません`,

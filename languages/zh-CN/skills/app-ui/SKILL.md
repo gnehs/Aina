@@ -24,10 +24,12 @@ description: APP 的画面怎么做：有哪些组件、版面怎么排、每个
 | 很多张照片 | `Gallery`，已经能放大和左右换张 |
 | 一排照片或推荐卡 | `Carousel`。全部都要看到用 `Grid` |
 | 一张图 | `Image` |
-| 人 | `Avatar`，给完整的名字 |
-| 很长的列表 | `limit` 从 50 开始，下面放 `LoadMore`，`total` 最多给 500 |
+| 列出人：成员、谁付的、谁订的 | 每个名字前面放 `Avatar`，在 `ListItem` 的 `icon` 或表格的第一列 |
+| 超过 50 条的列表 | 先行 50 条，下面放 `LoadMore`，写法在下面 |
+| 在列表上直接改数量 | `NumberStepper` 加 `onSave`，放在 `ListItem` 的 `actions` |
 | 一条的明细、小计、送出前再看一次 | `DetailList`。很多条用 `Table` |
 | 做到第几步 | `Steps` |
+| 要填好几类东西：预约、报名、申请 | 分成几步，一步只问一类，最后一步用 `DetailList` 列出全部。上面放 `Steps` |
 | 不是每个人都要看的长文字 | `Collapsible` |
 | 小标签、小标题 | `Badge`、`Section`，不要自己做 |
 
@@ -37,9 +39,10 @@ description: APP 的画面怎么做：有哪些组件、版面怎么排、每个
 |---|---|
 | 选一个 | 四个以内用 `SegmentedControl`，字比较长用 `RadioGroup`，到十个用 `Select`，再多用 `SearchSelect` |
 | 选好几个 | `SearchSelect` 加 `multiple` |
-| 一天、起止两天 | `DateInput`、`DateRangeInput` |
+| 一天 | `DateInput` |
+| 从哪天到哪天 | 一个 `DateRangeInput`，不要用两个 `DateInput`。两格的名称用 `startLabel` 和 `endLabel` 改 |
 | 数量、人数 | `NumberStepper`。金额用 `Input` 加 `inputMode="decimal"` |
-| 分数 | `Rating` |
+| 分数 | `Rating`。不在表单里时用 `onSave`，按了就存 |
 
 **筛选不要用一排 `Button`。** 手机上会换成好几行，也分不出是动作还是筛选。
 
@@ -64,6 +67,31 @@ export function Bookings({ rows }: { rows: Row[] }) {
 }
 ```
 
+列表可以筛选时，一次读 500 条，在画面上先筛再切，筛选才不会漏掉还没加载的：
+
+```tsx
+import type { Row } from '@aina/sdk'
+import { FilterBar, List, ListItem, LoadMore, Stack } from '@aina/ui'
+import { useState } from 'react'
+
+export function Books({ rows }: { rows: Row[] }) {
+  const [state, setState] = useState<string | null>(null)
+  const [count, setCount] = useState(50)
+  const found = rows.filter((r) => !state || r.cells['状态'] === state)
+  return (
+    <Stack>
+      <FilterBar label="状态" data={{ columns: ['状态'], rows }} column="状态" value={state} onChange={setState} />
+      <List label="书">
+        {found.slice(0, count).map((r) => (
+          <ListItem key={r.rowId} title={String(r.cells['名称'] ?? '')} />
+        ))}
+      </List>
+      <LoadMore shown={Math.min(count, found.length)} total={found.length} onLoadMore={() => setCount(count + 50)} />
+    </Stack>
+  )
+}
+```
+
 ## 版面
 
 多数人用手机开，先想 390px 宽。
@@ -71,8 +99,11 @@ export function Bookings({ rows }: { rows: Row[] }) {
 - 打开第一眼要看到最想知道的数字或列表，和最常做的那个动作。记账就是总花费和“记一条”。
 - 最常做的动作放 `Page` 的 `actions`，用 `variant="primary"`，一个画面一个。
 - 表单放进 `Dialog`，按了才打开。关掉时里面的输入会清空，不用自己重置。能猜的先填好：今天的日期、上次用的类别、只有一个选项的人。
+- 要给人看的说明、规则和注意事项放在画面上，用 `readDoc()` 从文档读进来。不要写“请到文档看”，打开 APP 的人不一定看得到那份文档。
+- 按人选的条件找适合的（推荐、配对、手上的东西能做什么）：有符合一项就行，符合多的在前，每条写出还差什么。不要设“只差一两项”的门槛，条件选得少时会变成什么都没有。
+- 分成好几步的，送出后停在完成的画面：写出刚存了什么，再给“再填一条”的按钮。只跳 `toast()`，人没看到会再送一次。
 - 很少改的东西（成员、汇率、设置）放到另一页，用 `Nav` 切换。
-- 要对照好几列数字才用 `Table`，其他列表用 `List`。行很多时照日期或类别分成几个 `Section`，各附小计。
+- 要对照好几列数字才用 `Table`，其他列表用 `List`。一行是一个人（成员、订单、分工）时，`icon` 给 `<Avatar name={…} />`。行很多时照日期或类别分成几个 `Section`，各附小计。
 - 数字用 `Stat`，好几个放进 `<Grid phoneColumns={2}>`。比大小用 `BarChart`，看变化用 `LineChart`。图表直接收 `useRows()` 和 `sql()` 的结果。
 - 最想知道的金额和时间放在 `title`、`time` 或 `Stat`，不要放进灰色小字的 `meta`。
 - 自己写的版面里，长的文字加 `min-width: 0` 和 `overflow-wrap: anywhere`。
@@ -81,7 +112,7 @@ export function Bookings({ rows }: { rows: Row[] }) {
 
 | 状态 | 怎么做 |
 |---|---|
-| 读取中 | `data` 是 `null` 而且没有 `error`，放 `<Loading of="list" />`，`of` 选接近内容的形状。重新读取时留着原本的内容 |
+| 读取中 | `data` 是 `null` 而且没有 `error`，放 `Loading`，`of` 选接近内容的形状：`list`、`cards`、`stats`、`text`。重新读取时留着原本的内容 |
 | 空白 | `EmptyState`：一句话说还没有什么，不放插图、不解释功能。能写入的人附上第一步的按钮 |
 | 读取失败 | `Notice` 显示 `error.message`。它是写给人看的中文 |
 | 保存中 | `Form` 的 `onSubmit` 返回 Promise，做完之前不会送出第二次。其他按钮用 `busy` |
@@ -104,3 +135,10 @@ export function Bookings({ rows }: { rows: Row[] }) {
 - 数字带单位，用 `formatNumber()`。日元这类不是台币的，自己给函数：`(n) => ¥${n.toLocaleString('zh-TW')}`。
 - 日期在标题和句子里写“4 月 1 日（三）”，在按钮、小字和表格里写“4/1（三）”。不要直接打印出 2026-04-01，不是今年的才写年。
 - 不要用 emoji 当图标。
+
+## 推上去之前，对着程序看一遍
+
+- 画面上每个人的名字前面都有 `Avatar`。
+- 会超过 50 条的 `List` 都切过，下面有 `LoadMore`。一次画出 500 条在手机上会卡。
+- 筛选是 `FilterBar`，起止是 `DateRangeInput`，数量和人数是 `NumberStepper`，没有拿别的拼。
+- 短的数字卡放在 `<Grid phoneColumns={2}>` 里。

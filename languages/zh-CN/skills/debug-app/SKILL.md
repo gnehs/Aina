@@ -33,7 +33,7 @@ description: APP 构建失败、打开是空白、后端出错、读不到或写
 | `invalid` | 值不符合字段 | `issues` 写了哪一格和怎么改 |
 | 合计比实际少 | 只合计了拿到的行 | 改用 `sql()`，见 `app-data` |
 | 一直重新读取 | effect 的依赖每次都是新对象 | 查询条件放在组件外面 |
-| 样式没有出现 | 用了 `<style>` 或 CSS-in-JS | 改成 CSS 文件 |
+| 样式没有出现 | 用了 `<style>`、CSS-in-JS、HTML 字符串里的 `style="…"` 或 `setAttribute('style', …)` | 改成 CSS 文件的 class，或设 `el.style`。`get_app` 的 `issues` 指出 APP 自己哪一行 |
 | 类型检查找不到某个软件包，那段程序是 `git pull` 拿到的 | 别人加了软件包 | 在 `~/app` 运行 `pnpm install` |
 | `aina-dev` 或构建说 lockfile 对不上 | 只提交了 `package.json` | 运行 `pnpm install`，再把 `pnpm-lock.yaml` 一起提交 |
 | 刷新后设置不见了 | 存在浏览器里 | 写进数据库 |
