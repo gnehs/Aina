@@ -248,6 +248,10 @@ try {
   await step(page, 'the app cannot install, nor make the page around it ask', async () => {
     const around = await askToAdd(page, app)
     await around.getByRole('button', { name: '取消' }).click()
+    // The press on 取消 is not one in the app, which has the focus again: it cannot send anybody off with it.
+    await around.frames()[1]?.evaluate(() => parent.postMessage({ aina: 'open', url: 'https://example.com/' }, '*'))
+    await around.waitForTimeout(700)
+    assert((await around.locator('dialog[open]').count()) === 0, 'the app asked to leave with the press on 取消')
     const inside = async () => {
       await around.frameLocator('iframe').locator('#root > *').first().waitFor()
       const frame = around.frames()[1]
@@ -288,18 +292,24 @@ try {
     assert((await around.locator('dialog[open]').count()) === 0, 'the app made the page ask')
     await around.close()
 
-    // Nor an address from anywhere else, or one Aina sends on after a login.
-    const typed = await context.newPage()
-    for (const url of [
-      `${app.path}?_aina=install`,
-      `/open-app?to=${encodeURIComponent(`${app.path}?_aina=install`)}`,
-    ]) {
-      await typed.goto(`http://localhost:${PORT}${url}`)
-      await typed.waitForURL(`http://localhost:${PORT}${app.path}`)
-      await typed.frameLocator('iframe').locator('#root > *').first().waitFor()
-      assert((await typed.locator('dialog.add').count()) === 0, `asked for ${url}`)
+    // Nor the address with the mark on it, typed, sent on after a login, or a link in Aina, which an app can write.
+    const other = await context.newPage()
+    const marked = `${app.path}?_aina=install`
+    for (const [from, url] of [
+      [null, marked],
+      [null, `/open-app?to=${encodeURIComponent(marked)}`],
+      ['/', marked],
+    ] as const) {
+      if (from) {
+        await other.goto(`http://localhost:${PORT}${from}`)
+        await other.locator('.sidebar').waitFor()
+        await other.evaluate((to) => location.assign(to), url)
+      } else await other.goto(`http://localhost:${PORT}${url}`)
+      await other.waitForURL(`http://localhost:${PORT}${app.path}`)
+      await other.frameLocator('iframe').locator('#root > *').first().waitFor()
+      assert((await other.locator('dialog[open]').count()) === 0, `asked for ${url} from ${from ?? 'nowhere'}`)
     }
-    await typed.close()
+    await other.close()
   })
 
   await step(page, 'a browser that cannot do it gets the steps alone', async () => {
