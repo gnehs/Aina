@@ -99,6 +99,27 @@ test('an agent starts again only what an agent paused', async () => {
   x.w.close()
 })
 
+test('what an agent set up goes on as its person when the agent is shut out, until a person stops it', async () => {
+  const x = await setup()
+  await x.act(x.ann.session, 'set_site', { site: `svc.example.com:${x.service.port}`, allowed: true })
+  const input = { name: '通知', source: daily, action: x.call() }
+  const t = await x.save(x.bot, input)
+  await x.act(x.ann.session, 'pause_all', { paused: true })
+  // Nor does it get round that with another.
+  await x.save(x.bot, input)
+  await x.pass(day)
+  expect(x.service.received).toHaveLength(0)
+  await x.act(x.ann.session, 'pause_all', { paused: false })
+  await x.w.ok(x.ann.session, 'agents.revoke', { agentId: x.agent.id })
+  await x.pass(day)
+  expect((await x.runs(t.id))[0]).toMatchObject({ state: 'done', by: { kind: 'agent', name: '小幫手' } })
+  await x.act(x.ann.session, 'set_paused', { triggerIds: (await x.list()).map((v) => v.id), paused: true })
+  const before = x.service.received.length
+  await x.pass(day)
+  expect(x.service.received).toHaveLength(before)
+  x.w.close()
+})
+
 test('archiving stops everything: a webhook is told 410 and nothing of it is kept, and after that people choose', async () => {
   const x = await setup()
   const cron = await x.save(x.ann.session, { name: '排程', source: daily, action: x.call('/cron') })

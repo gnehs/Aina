@@ -122,7 +122,11 @@ test('a run can be done again by hand with what it received, and forwarded as it
     ['<a>1</a>', 'application/xml'],
     ['<a>1</a>', 'application/xml'],
   ])
-  expect((await x.runs(t.id))[0]).toMatchObject({ source: 'replay', by: '小幫手', state: 'done' })
+  expect((await x.runs(t.id))[0]).toMatchObject({
+    source: 'replay',
+    by: { kind: 'agent', name: '小幫手' },
+    state: 'done',
+  })
   expect(
     await x.w.ok(x.ann.session, 'automation.run_detail', { projectId: x.projectId, runId: run?.id }),
   ).toMatchObject({

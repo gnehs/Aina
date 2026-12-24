@@ -5,10 +5,11 @@ import type { ProjectId } from '../core/ids'
 import { createReceiver } from './receiver'
 import { createWorld } from './world'
 
+type SetBy = { kind: string; name: string; owner: { id: string; name: string } | null }
 export type RunView = {
   id: string
   source: string
-  by: string | null
+  by: SetBy | null
   state: string
   late: boolean
   times: number
@@ -25,7 +26,7 @@ export type TriggerView = {
   siteWanted: string | null
   standing: { code: string } | null
   source: { kind: string; next?: string[] }
-  savedBy: { kind: string; name: string }
+  savedBy: SetBy
 }
 
 export const second = 1_000

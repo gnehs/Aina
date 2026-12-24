@@ -103,7 +103,7 @@ export const runTrigger = defineAction({
   mcp: { tool: 'run_trigger' },
   input: z.object({ ...project, triggerId: TriggerIdSchema, runId: RunIdSchema.optional() }),
   example: { projectId: exampleProject, triggerId: exampleTrigger },
-  run: ({ handle, services }, i) => services.automation.run(handle, i),
+  run: ({ handle, meta, services }, i) => services.automation.run(handle, meta, i),
 })
 
 export const listRuns = defineAction({
