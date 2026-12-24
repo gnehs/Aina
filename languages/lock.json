@@ -6,10 +6,10 @@
     "": "23434fc8.60883e79"
   },
   "languages/ja/skills/app-data/SKILL.md": {
-    "": "eb2f5daa.d44196e0"
+    "": "eb2f5daa.44613bf6"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "23434fc8.8b69a7be"
+    "": "23434fc8.53453486"
   },
   "server/src/core/languages/connect.en.ts": {
     "": "837997b6.3b7d88e8"
@@ -223,21 +223,21 @@
     "text.appConnections.failed": "af997fdc.6a230fd7",
     "text.apps": "b6f792e7.35c1e245",
     "text.apps.access": "51beaf15.f5af0eda",
-    "text.apps.actions": "a00df0fd.379c99a4",
+    "text.apps.actions": "a00df0fd.a05da5dd",
     "text.apps.backend": "b55e6b7a.6d227991",
-    "text.apps.build": "be37435c.7b6b5baf",
+    "text.apps.build": "be37435c.6215ede0",
     "text.apps.build.connect": "2370739f.11893454",
-    "text.apps.git": "94e15f20.2a47e2aa",
-    "text.apps.held": "cad6fb57.dab3bc50",
+    "text.apps.git": "94e15f20.82d3aa02",
+    "text.apps.held": "cad6fb57.49b70482",
     "text.apps.http": "3cb30f00.5e5ec98f",
     "text.apps.install": "692b5ee3.d0c4cab3",
     "text.apps.issues": "2c0bd835.ff7e2229",
-    "text.apps.packages": "399eb537.c812fa86",
+    "text.apps.packages": "399eb537.a21341e6",
     "text.apps.packages.spent": "7c60d48f.f1c790ae",
     "text.apps.packages.stopped": "8ac911aa.dba58f56",
     "text.apps.packages.tarball": "ea176eb4.fd6cd259",
     "text.apps.page": "96275eae.177893cf",
-    "text.apps.rules": "cda318d5.b3ff9ebe",
+    "text.apps.rules": "cda318d5.f731e88d",
     "text.auth": "c883e460.4aae8769",
     "text.auth.ssoFailures": "3d850111.2e74d2a4",
     "text.automation": "1b41405d.9754d135",
@@ -388,7 +388,7 @@
     "text.terminal.npm": "2892df11.0a24741c",
     "text.terminal.npm.spent": "aaa2d938.8bce4226",
     "text.terminal.refused": "92a8e545.f00f5b74",
-    "text.terminal.repo": "2e8b63fd.fffa5343",
+    "text.terminal.repo": "2e8b63fd.fa27f47c",
     "text.terminal.rules": "52cd5c17.0c2bf1ca",
     "text.viewLinks": "840c7b45.69e3b0b8",
     "text.viewLinks.actions": "3e38ce7b.ca1b32de",
@@ -744,7 +744,7 @@
     "agents": "44ee50cf.c44c4457",
     "agents.personas": "1556134a.4ae09b2f",
     "app": "8c405b4c.c1e0df0e",
-    "app.access": "95015a06.217fc5aa",
+    "app.access": "95015a06.f6e8b0f1",
     "app.access.closesTo": "d899459c.6fdee5f3",
     "app.access.kinds": "03c056b4.29ef1a80",
     "app.access.levels": "4b4be797.f4c3da0b",
@@ -763,7 +763,7 @@
     "app.leave.refused": "138ffc08.5ea54c80",
     "app.linked": "6d072908.e15fb873",
     "app.notice": "dfef847d.ba42ca02",
-    "app.packages": "1529cdd0.97631fb9",
+    "app.packages": "1529cdd0.2e17a513",
     "app.reach": "f859aa44.1c741a2e",
     "app.reach.state": "55d2ac18.40c02820",
     "app.sites": "c3c8e203.071cb687",

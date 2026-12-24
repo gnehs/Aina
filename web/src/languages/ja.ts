@@ -1907,7 +1907,7 @@ export const text: WebWords = {
       fromTo: (from: string, to: string) => `${from} → ${to}`,
       more: (n: number) => `ほか${n}件`,
       same: (n: number) => `ほかの${n}件は公開版と同じです。`,
-      risk: 'パッケージは第三者が書いたプログラムで、アプリと同じく、開いた人の権限で動きます。Ainaは中身を確認していません。',
+      risk: 'パッケージは第三者が書いたコードで、アプリと同じく、開いた人の権限で動きます。Ainaは中身を確認していません。',
     },
     published: (n: number) => `バージョン${n}を公開しました`,
     firstLive: (n: number, onlyYou: boolean) =>
@@ -2026,8 +2026,7 @@ export const text: WebWords = {
       mark: 'リンクで閲覧可',
       openTitle: 'リンクを知っている人が開けるようにしますか？',
       openBody: 'リンクを受け取った人は、ログインせずにこのアプリを開けます。見るだけで、変更はできません。',
-      openRisk:
-        'Safariで開いた場合、アプリのプログラムが少量のデータをほかのサイトに送ることがあり、Ainaでは防げません。',
+      openRisk: 'Safariで開いた場合、アプリのコードが少量のデータをほかのサイトに送ることがあり、Ainaでは防げません。',
       exposes: '次のものは、あとから追加された分も含めてすべて見られます',
       exposesNothing: 'このアプリは、このプロジェクトのデータを読みません。',
       notLive:
