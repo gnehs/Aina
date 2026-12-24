@@ -196,7 +196,7 @@ export type Column<Item> = {
 export type TableProps<Item> = {
   /** 讀屏念的名稱，例如「花費」。 */
   label: string
-  /** 第一欄是每一列的名稱。手機上每一列變成一張卡片。 */
+  /** 第一欄是每一列的名稱，一列是一個人時名字前面放 Avatar。手機上每一列變成一張卡片。 */
   columns: readonly Column<Item>[]
   rows: readonly Item[]
   rowKey: (item: Item) => string
