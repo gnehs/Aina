@@ -185,8 +185,8 @@ export function createAppSite(deps: {
     const problem = (title: string, body: string, status: number, home = false) =>
       notice(appProblemPage({ title, body, home }), status)
     const ground = { origin, base: pathOf(place) }
-    const around = (title: string): Answer => {
-      const page = appFramePage({ title, base: ground.base, own: deps.siteHosts() })
+    const around = (title: string, own: readonly string[]): Answer => {
+      const page = appFramePage({ title, base: ground.base, own })
       return { body: html(page, 200), policy: framePolicy(ground) }
     }
     if (place.at.kind === 'link') {
@@ -196,7 +196,8 @@ export function createAppSite(deps: {
       const app = found.value
       if (!app) return problem(t.page.notFoundTitle, t.page.notFoundBody, 404)
       // The page around the app loads it from here once more, and that is the one that counts.
-      if (alone) return around(app.title)
+      // Anybody can read it, and Aina's other names are often those of a network at home: they are not told here.
+      if (alone) return around(app.title, [])
       if (!mayOpen(ask)) return tooMuch()
       const opened = pages.openLink(place, app)
       return opened ? itself(app, place, ground, opened) : problem(t.access.full, t.access.fullBody, 503)
@@ -217,7 +218,7 @@ export function createAppSite(deps: {
         : problem(t.page.notFoundTitle, t.page.notFoundBody, 404, alone)
     const app = person && web.at(person, place)
     if (!app) return closed()
-    if (alone) return around(app.title)
+    if (alone) return around(app.title, deps.siteHosts())
     if (place.at.kind === 'dev' && !(await runs(app, ground.base, request.signal))) {
       const [title, body] = (await deps.dev.there())
         ? [t.page.devTitle, t.page.devBody(app.folder)]

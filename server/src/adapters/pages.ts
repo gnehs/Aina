@@ -270,7 +270,7 @@ const bare = (title: string, head: string, body: string, attributes = '') => `<!
 <meta name="color-scheme" content="light dark"><title>${esc(title)}</title>${head}</head>
 <body>${body}</body></html>`
 
-/** Only the title comes from the project. `own`: every host name Aina is at, where no link of the app's goes. */
+/** Only the title comes from the project. `own`: the host names of Aina's that no link of the app's opens, beside the one it is open at. */
 export const appFramePage = (p: { title: string; base: string; own: readonly string[] }): string =>
   bare(
     p.title,
