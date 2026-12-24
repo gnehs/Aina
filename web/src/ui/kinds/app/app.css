@@ -471,19 +471,25 @@
 
   & li {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     gap: 8px;
   }
 
-  & svg {
+  /* Only the name wraps, and what is said of it stays beside its first line. */
+  & li > :not(.app-uses-name) {
     flex: none;
+  }
+
+  & svg {
+    align-self: flex-start;
     inline-size: 16px;
-    block-size: 16px;
+    block-size: 1lh;
     color: var(--aina-icon-strong);
   }
 }
 
 .app-uses-name {
+  min-inline-size: 0;
   overflow-wrap: anywhere;
 
   & small {

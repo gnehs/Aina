@@ -736,6 +736,28 @@ try {
       await dialog.getByRole('listitem').filter({ hasText: what }).getByText('讀取和寫入').waitFor()
     }
     await shot(page, 'publish')
+    // Beside a long title, what it does with it and that it is new keep to one line, on a phone too.
+    const row = dialog.getByRole('listitem').first()
+    await row.evaluate((li) => {
+      const [, name, how] = li.children
+      if (!name || !how) throw new Error('a row has a name and what is done with it')
+      name.textContent = '家庭旅行推薦｜一月關西限定活動與空檔提案，還有下雨天的備案'
+      how.insertAdjacentHTML('afterend', '<span class="badge">新增</span>')
+    })
+    // The dialog is made as narrow as on a phone, and not the window: that would put another page there.
+    for (const width of ['358px', '']) {
+      const lines = await row.evaluate((li, width) => {
+        const dialog = li.closest<HTMLElement>('[role=alertdialog]')
+        if (dialog) dialog.style.inlineSize = width
+        return [...li.children].slice(2).map((e) => {
+          const words = document.createRange()
+          words.selectNodeContents(e)
+          return words.getClientRects().length
+        })
+      }, width)
+      assert(lines.length === 2 && lines.every((n) => n === 1), `lines at ${width || 'full width'}: ${lines}`)
+      await dialog.screenshot({ path: join(OUT, `publish-long-${width || 'full'}.png`) })
+    }
     await dialog.getByRole('button', { name: '上線', exact: true }).click()
     await liveIs(2)
     const tab = await popup(page, () =>

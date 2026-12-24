@@ -196,12 +196,14 @@
 }
 
 .badge {
+  flex: none;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--aina-accent-soft);
   color: color-mix(in oklab, var(--aina-accent) 80%, var(--aina-ink));
   font-size: 12px;
   font-weight: 400;
+  white-space: nowrap;
 
   &.muted {
     background: var(--aina-paper-side);
