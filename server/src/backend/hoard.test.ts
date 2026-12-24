@@ -64,27 +64,34 @@ describe.skipIf(!contained)('what a process takes', () => {
   }, 120_000)
 
   test('no more memory than it may in many processes, long before a second has passed', async () => {
+    // With time to spare: on a slow machine filling it takes more than the few seconds the others may have.
+    const roomy = await startedBackend({ answerMs: 25_000, process: { memoryMb, cpuSeconds: 60 } })
+    expect(await roomy.runner.problem()).toBeNull()
     const most: number[] = []
-    for (let i = 0; i < 4; i++) {
-      const before = taken()
-      let high = 0
-      const watch = setInterval(() => {
-        high = Math.max(high, taken() - before)
-      }, 20)
-      const how = why(
-        act(
-          b.runner,
-          unit(actor),
-          `cp.spawn('python3', ['-c', ${JSON.stringify(hoarding)}, 'ordinary'], { stdio: 'inherit' })
-           await new Promise((r) => setTimeout(r, 10_000))`,
-        ),
-      )
-      expect(await how).toBe('crashed')
-      clearInterval(watch)
-      expect(b.records.at(-1)?.failure?.detail).toContain('memory')
-      most.push(Math.round(high))
-      await b.runner.end(() => true, 0)
-      await eventually(() => taken() - before < 50)
+    try {
+      for (let i = 0; i < 4; i++) {
+        const before = taken()
+        let high = 0
+        const watch = setInterval(() => {
+          high = Math.max(high, taken() - before)
+        }, 20)
+        const how = why(
+          act(
+            roomy.runner,
+            unit(actor),
+            `cp.spawn('python3', ['-c', ${JSON.stringify(hoarding)}, 'ordinary'], { stdio: 'inherit' })
+             await new Promise((r) => setTimeout(r, 10_000))`,
+          ),
+        )
+        expect(await how).toBe('crashed')
+        clearInterval(watch)
+        expect(roomy.records.at(-1)?.failure?.detail).toContain('memory')
+        most.push(Math.round(high))
+        await roomy.runner.end(() => true, 0)
+        await eventually(() => taken() - before < 50)
+      }
+    } finally {
+      await roomy.stop()
     }
     console.log(`in many processes: at most ${most.join(', ')} MB`)
     expect(Math.max(...most)).toBeLessThan(memoryMb * 2.5)

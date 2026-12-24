@@ -159,6 +159,7 @@ describe.skipIf(!able)('the backend program', () => {
       async fetch(request, env, context) {
         const gone = new Promise((done) => request.signal.addEventListener('abort', done))
         context.waitUntil(gone.then(() => env({ kind: 'action', name: 'after', input: 1 })))
+        await env({ kind: 'action', name: 'begun', input: 1 })
         await gone
         return new Response('nobody reads this')
       },
@@ -171,10 +172,10 @@ describe.skipIf(!able)('the backend program', () => {
         return { kind: 'value', value: null }
       }),
     )
-    await Bun.sleep(500)
+    await eventually(() => calls.length === 1)
     stop.abort()
     expect(await answer).toBe('timeout')
-    await eventually(() => calls.length === 1)
+    await eventually(() => calls.length === 2)
   })
 
   test('env reaches aina: actions and connections, with bodies both ways, and what failed', async () => {
@@ -438,8 +439,12 @@ describe.skipIf(!able)('the backend program', () => {
       unit(actor, 'usr_one', 'nod_app', 'preview'),
       unit(actor, 'usr_one', 'nod_app', 'dev'),
     ]
-    for (const x of others) expect(await act<number>(b.runner, x, count)).toBe(1)
+    // Each has more to do until the end, so that none rests so long that its process is gone.
+    const gate = held()
+    const busy = `context.waitUntil(env({ kind: 'action', name: 'wait', input: null })); ${count}`
+    for (const x of others) expect(await act<number>(b.runner, x, busy, gate.env)).toBe(1)
     for (const x of others) expect(await act<number>(b.runner, x, count)).toBe(2)
+    gate.release()
   })
 
   test('ending at once cuts what runs; with grace it finishes first and what is new gets another process', async () => {
@@ -495,10 +500,15 @@ describe.skipIf(!able)('its limits', () => {
   const other = unit(actor, 'usr_one', 'nod_other')
 
   test('a request that has not begun to answer in time takes its process with it, and no one else’s', async () => {
-    const b = await start({ answerMs: 700 })
+    // Longer than this machine takes to start one and have its answer, as the last two have to.
+    const { runner } = await start()
+    const from = performance.now()
+    await act(runner, other, 'return 1')
+    const b = await start({ answerMs: Math.max(700, 4 * (performance.now() - from)) })
     const u = unit(actor)
-    const beside = why(act(b.runner, u, forever, held().env))
-    await Bun.sleep(200)
+    const gate = held()
+    const beside = why(act(b.runner, u, forever, gate.env))
+    await eventually(() => gate.calls.length === 1)
     expect(await why(act(b.runner, u, loop))).toBe('crashed')
     expect(await beside).toBe('timeout')
     expect(await act<number>(b.runner, other, 'return 1')).toBe(1)
@@ -532,7 +542,10 @@ describe.skipIf(!able)('its limits', () => {
   })
 
   test('a process that uses up its CPU time is ended, and replaced when half of it is used', async () => {
-    const b = await start({ process: { cpuSeconds: 2 } })
+    // Starting takes some too, and on a slow machine as much as two seconds: enough is left after it.
+    const spent = `const used = process.cpuUsage(); return (used.user + used.system) / 1_000_000`
+    const cpuSeconds = Math.max(2, Math.ceil(4 * (await act<number>((await start()).runner, other, spent))))
+    const b = await start({ process: { cpuSeconds } })
     const u = unit(actor)
     // By the CPU time it has really had, however busy the machine is. Asked seldom: asking costs some itself.
     const first = await act<number>(
@@ -542,7 +555,7 @@ describe.skipIf(!able)('its limits', () => {
        for (;;) {
          for (let i = 0; i < 3_000_000; i++) n += i
          const used = process.cpuUsage()
-         if (used.user + used.system > 1_200_000) return n && process.pid
+         if (used.user + used.system > ${0.6 * cpuSeconds * 1_000_000}) return n && process.pid
        }`,
     )
     await eventually(async () => (await act<number>(b.runner, u, 'return process.pid')) !== first)
