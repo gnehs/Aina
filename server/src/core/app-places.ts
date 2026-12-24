@@ -14,6 +14,12 @@ export type AppPlace = {
 export const appsPath = '/app/'
 /** The platform's own files for the pages of every app. No app's name starts with `_`. */
 export const platformPath = `${appsPath}_aina/`
+/**
+ * Under an app's own path: the page around it, for a browser that does not say it opens a page by itself. Over plain
+ * HTTP none does, and an app on a home screen needs that page (docs/decisions/55).
+ */
+export const openFile = '_aina/open'
+
 /** Ends in a slash. */
 export function pathOf(place: AppPlace): string {
   const own = `${appsPath}${place.label}/`

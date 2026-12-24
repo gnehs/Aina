@@ -70,10 +70,13 @@ export function appPolicy(
   }
 }
 
+/** Under an app's own path: what a browser needs to put it on a home screen (docs/decisions/55). The platform makes it. */
+export const manifestFile = '_aina/manifest.webmanifest'
+
 /**
  * The page a browser gets when it opens an app's address itself, with the app in a frame. It is Aina's
  * own page: without its origin the frame could neither recognise it nor get the login cookie. So it runs
- * one script of the platform's and holds nothing of the app but the title, as text.
+ * one script of the platform's and holds nothing of the app but the title, as text, and the icon Aina drew.
  */
 export const framePolicy = ({ origin, base }: Ground): Policy => ({
   ...everywhere,
@@ -82,6 +85,8 @@ export const framePolicy = ({ origin, base }: Ground): Policy => ({
     `script-src ${origin}${platformFiles.frame}`,
     `style-src ${origin}${platformFiles.style}`,
     `frame-src ${origin}${base}`,
+    `manifest-src ${origin}${base}${manifestFile}`,
+    'img-src data:',
     ...nothingElse,
     "frame-ancestors 'none'",
   ]),
@@ -103,6 +108,13 @@ export const noticePolicy = (origin: string): Policy => ({
   ]),
   'cross-origin-resource-policy': 'same-origin',
 })
+
+/** What only the page around an app asks for, and not the app. */
+export const manifestPolicy: Policy = {
+  ...everywhere,
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+  'cross-origin-resource-policy': 'same-origin',
+}
 
 /** Everything that is not a page. Opened by itself it runs nothing, whatever is in it. */
 export const inertPolicy: Policy = {

@@ -933,6 +933,7 @@ export function createApps(deps: AppDeps) {
         addRun(store, nodeId, { ...run, output: places(run.output) }, detail, only, deps.now())
       },
       title: node.title,
+      icon: node.icon,
       folder: folderOf(app),
       build: found,
       file: (path: string) => builds.file(store, found.id, path),

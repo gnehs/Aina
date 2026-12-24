@@ -116,6 +116,7 @@ describe('opening an app', () => {
     const framed = await visitor(s, null).open(live)
     expect([framed.status, framed.meta]).toEqual([401, null])
     expect(framed.body).toContain('需要登入')
+    expect(framed.body).toContain('data-login')
   })
 
   test('an app that moved by itself asks whoever holds the frame to put it in again', async () => {
@@ -185,6 +186,8 @@ describe('the page around an app opened by itself', () => {
       'script-src': `${s.site}/app/_aina/frame.js`,
       'style-src': `${s.site}/app/_aina/page.css`,
       'frame-src': live,
+      'manifest-src': `${live}_aina/manifest.webmanifest`,
+      'img-src': 'data:',
       'frame-ancestors': "'none'",
       'base-uri': "'none'",
       'form-action': "'none'",
@@ -244,7 +247,10 @@ describe('the page around an app opened by itself', () => {
     }
     const page = {
       document: { documentElement: { dataset: { base } }, querySelector: () => frame },
-      location: { pathname: base, search: '', hash: '', href: `https://aina.test${base}` },
+      location: {
+        ...{ pathname: base, search: '', hash: '', href: `https://aina.test${base}` },
+        reload: () => put.push('all of it'),
+      },
       history: { replaceState: (_: unknown, __: string, path: string) => shown.push(path) },
       addEventListener: (name: string, f: typeof hear) => {
         if (name === 'message') hear = f
@@ -275,6 +281,17 @@ describe('the page around an app opened by itself', () => {
     hear({ source: inside, data: { aina: 'at', path: `${base}list?a=1#b` } })
     hear({ source: inside, data: { aina: 'load', path: `${base}list` } })
     expect([put, shown]).toEqual([[base, `${base}list`], [`${base}list?a=1#b`]])
+    // Without a login: put in by this page it comes along, unless it is over. Then all of it loads again.
+    const login = { aina: 'login', path: `${base}map` }
+    hear({ source: {}, data: login })
+    hear({ source: inside, data: { aina: 'login', path: '/open-app' } })
+    expect(put).toHaveLength(2)
+    hear({ source: inside, data: login })
+    hear({ source: inside, data: { aina: 'at', path: `${base}map` } })
+    hear({ source: inside, data: login })
+    expect(put.slice(2)).toEqual([`${base}map`, `${base}map`])
+    hear({ source: inside, data: login })
+    expect(put.at(-1)).toBe('all of it')
   })
 
   test('asks the person about an outside address the app in its frame sends, and never about Aina’s own', async () => {

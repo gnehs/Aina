@@ -7,11 +7,12 @@ import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
 import type { DevServers, Unsaid } from '../actions/terminal-dev'
 import { devStart, forPage, isDevProtocol } from '../apps/dev'
+import { appPicture } from '../apps/picture'
 import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
 import type { Limits } from '../auth/limits'
 import type { Session } from '../core/actor'
-import { type AppPlace, appsPath, pathOf, placeAt } from '../core/app-places'
+import { type AppPlace, appsPath, openFile, pathOf, placeAt } from '../core/app-places'
 import { isAppAddress } from '../core/app-tab'
 import { devLimits } from '../core/dev-limits'
 import { notFound, type Outcome } from '../core/errors'
@@ -21,7 +22,17 @@ import { FileIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { backendMethods, createBackendRoute, platformFailure } from './app-backend'
-import { appPolicy, framePolicy, inertPolicy, noticePolicy, type Policy, platformFiles } from './app-policy'
+import { appManifest, mayInstall } from './app-install'
+import {
+  appPolicy,
+  framePolicy,
+  inertPolicy,
+  manifestFile,
+  manifestPolicy,
+  noticePolicy,
+  type Policy,
+  platformFiles,
+} from './app-policy'
 import { withinBodyLimit } from './body'
 import { createFileRoutes, fileNotFound, fileResponse } from './files'
 import type { GuestBudget } from './guest-budget'
@@ -32,6 +43,7 @@ import {
   appFrameScript,
   appHopPage,
   appHopScript,
+  appLoginPage,
   appPage,
   appProblemPage,
   pageStyle,
@@ -177,14 +189,14 @@ export function createAppSite(deps: {
     return deps.limits.take(who.address === null ? [all] : [{ kind: 'linkOpen', id: who.address }, all]).ok
   }
 
-  /** A browser going to the address, by itself or in a frame. */
-  async function document(ask: Ask): Promise<Answer> {
+  /** A browser going to the address, by itself or in a frame. `opened`: it can only be by itself. */
+  async function document(ask: Ask, opened = false): Promise<Answer> {
     const { request, url, place, path, origin, who } = ask
     const site = request.headers.get('sec-fetch-site')
     const mode = request.headers.get('sec-fetch-mode')
     if ((mode !== null && mode !== 'navigate') || /\.[a-z0-9]+$/i.test(path)) return nothing()
     // Only a browser that says so is given the page around the app. Any other gets the app, which has no origin.
-    const alone = request.headers.get('sec-fetch-dest') === 'document'
+    const alone = opened || request.headers.get('sec-fetch-dest') === 'document'
     const notice = (body: string, status: number): Answer => ({
       body: html(body, status),
       policy: noticePolicy(origin),
@@ -192,8 +204,11 @@ export function createAppSite(deps: {
     const problem = (title: string, body: string, status: number, home = false) =>
       notice(appProblemPage({ title, body, home }), status)
     const ground = { origin, base: pathOf(place) }
-    const around = (title: string, own: readonly string[]): Answer => {
-      const page = appFramePage({ title, base: ground.base, own })
+    const around = ({ title, icon }: Standing, own: readonly string[]): Answer => {
+      const install = mayInstall(place)
+        ? { manifest: `${ground.base}${manifestFile}`, icon: appPicture(icon, 'touch') }
+        : null
+      const page = appFramePage({ title, base: ground.base, own, install })
       return { body: html(page, 200), policy: framePolicy(ground) }
     }
     if (place.at.kind === 'link') {
@@ -204,10 +219,10 @@ export function createAppSite(deps: {
       if (!app) return problem(t.page.notFoundTitle, t.page.notFoundBody, 404)
       // The page around the app loads it from here once more, and that is the one that counts.
       // Anybody can read it, and Aina's other names are often those of a network at home: they are not told here.
-      if (alone) return around(app.title, [])
+      if (alone) return around(app, [])
       if (!mayOpen(ask)) return tooMuch()
-      const opened = pages.openLink(place, app)
-      return opened ? itself(app, place, ground, opened) : problem(t.access.full, t.access.fullBody, 503)
+      const page = pages.openLink(place, app)
+      return page ? itself(app, place, ground, page) : problem(t.access.full, t.access.fullBody, 503)
     }
     const person = who.login()
     if (!person && !who.trial) {
@@ -217,7 +232,7 @@ export function createAppSite(deps: {
       }
       // From inside the frame no login comes along, so that says nothing about whether there is one.
       if (site === 'cross-site') return notice(appHopPage, 200)
-      return problem(t.page.loginTitle, t.page.loginBody, 401)
+      return notice(appLoginPage, 401)
     }
     const closed = () =>
       person && web.archived(person, place)
@@ -225,15 +240,41 @@ export function createAppSite(deps: {
         : problem(t.page.notFoundTitle, t.page.notFoundBody, 404, alone)
     const app = person && web.at(person, place)
     if (!app) return closed()
-    if (alone) return around(app.title, deps.siteHosts())
+    if (alone) return around(app, deps.siteHosts())
     if (place.at.kind === 'dev' && !(await runs(app, ground.base, request.signal))) {
       const [title, body] = (await deps.dev.there())
         ? [t.page.devTitle, t.page.devBody(app.folder)]
         : [t.page.devOffTitle, t.page.devOffBody]
       return notice(appProblemPage({ title, body, home: false, again: true }), 503)
     }
-    const opened = pages.open(person, place, app, who.trial)
-    return opened ? itself(app, place, ground, opened) : closed()
+    const page = pages.open(person, place, app, who.trial)
+    return page ? itself(app, place, ground, page) : closed()
+  }
+
+  /**
+   * What a browser asks for the page around the app, to put the app on a home screen. It goes by the login or the
+   * link like that page does, and to everybody else it is as if there were no app. The app has no use for it.
+   */
+  async function manifest({ request, place, who }: Ask): Promise<Answer> {
+    // Every answer under the same rule, or another page on this host would see by it whether there was an app.
+    const said = (body: Response): Answer => ({ body, policy: manifestPolicy })
+    const none = () => said(failure('not_found', t.http.notFound, 404))
+    const dest = request.headers.get('sec-fetch-dest')
+    const asked = (dest === null || dest === 'manifest') && request.headers.get('origin') === null
+    if (!asked || !mayInstall(place) || who.trial) return none()
+    const made = (app: Standing | null) => app && appManifest(app, place, dest === null)
+    let found: string | null
+    if (place.at.kind === 'link') {
+      const spent = await deps.guestBudget.spend(who.address, () => made(web.atLink(place)))
+      if (!spent.ok) return said(slow(spent.retryAfterMs))
+      found = spent.value
+    } else {
+      const person = who.login()
+      found = person && made(web.at(person, place))
+    }
+    if (!found) return none()
+    const headers = { 'content-type': 'application/manifest+json', 'cache-control': 'private, no-store' }
+    return said(new Response(found, { headers }))
   }
 
   /** The app's own page. */
@@ -454,6 +495,12 @@ export function createAppSite(deps: {
     // An agent's tab has no WebSocket of the page's own (actions/browser-apps.ts), and opens what was built.
     if (place.at.kind === 'dev' && who.trial) return missing(request, origin, url, who)
     if (!rest.startsWith(own)) return get ? document(ask) : nothing()
+    if (get && rest === manifestFile) return manifest(ask)
+    if (get && rest === openFile) {
+      const dest = request.headers.get('sec-fetch-dest')
+      const page = (dest === null || dest === 'document') && mayInstall(place) && !who.trial
+      return page ? document({ ...ask, path: '' }, true) : nothing()
+    }
     if (request.method === 'OPTIONS') {
       const headers = {
         'access-control-allow-methods': 'GET, POST, PUT',
