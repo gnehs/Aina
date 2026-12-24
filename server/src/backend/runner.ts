@@ -63,7 +63,7 @@ type Run = {
   readonly scheduled: boolean
 }
 
-const keyOf = ({ app, code, who, mode }: Unit): UnitKey => ({ app, code, who, mode })
+const keyOf = ({ app, build, who, mode }: Unit): UnitKey => ({ app, build, who, mode })
 const failure = (f: RunFailed) => new RunFailure(f.code, f.detail)
 
 /**
@@ -78,7 +78,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
 
   const runs = new Map<string, Run>()
   const listeners = new Set<(run: RunRecord) => void>()
-  /** What `end` is at work on. */
+  /** What `end` is ending at once. */
   const ending = new Set<(unit: UnitKey) => boolean>()
   const ownSocket = ownSocketPath('backend')
   const link = createLink<Requests, Events>(
@@ -365,7 +365,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
     async end(which, graceMs) {
       // Nothing was ever asked of it, so nothing of it runs.
       if (!link.connected) return
-      ending.add(which)
+      if (graceMs <= 0) ending.add(which)
       try {
         const units = (await link.ask('units', {})).value.units.filter(which)
         const ms = Math.min(Math.max(0, graceMs), longestGraceMs)

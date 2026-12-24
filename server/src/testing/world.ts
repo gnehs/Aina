@@ -21,7 +21,7 @@ import { tempDir } from './tmp'
 export type TestUser = { readonly id: UserId; readonly session: Session }
 export type TestAgent = { readonly id: AgentId; readonly owner: UserId }
 
-type WorldOptions = Omit<SiteOptions, 'given' | 'reserveBytes'> & {
+export type WorldOptions = Omit<SiteOptions, 'given' | 'reserveBytes'> & {
   origins?: readonly string[]
   sso?: SsoConfig
   fileLimits?: Partial<FileLimits>

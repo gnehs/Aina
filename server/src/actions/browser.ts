@@ -256,7 +256,8 @@ export type BrowserDeps = {
   /** Holds one folder per person. */
   readonly users: string
   /** Why there is no browser here, or how to reach it. */
-  readonly connect: (onEvent: (e: BrowserEvent, body: Buffer) => void) => Link | NotReady
+  readonly connect: (onEvent: (e: BrowserEvent, body: Buffer) => void, onClose: () => void) => Link | NotReady
+  readonly settle: AppTabDeps['settle']
   /** Whether an admin wants it offered, and what else they set: asked again at `settingsChanged`. */
   readonly on: () => boolean
   readonly told: () => Told
@@ -325,7 +326,7 @@ export function createBrowser(deps: BrowserDeps) {
     (s) => s.jpeg.length,
   )
   let shown = 0
-  const reached = deps.connect((e, body) => onEvent(e, body))
+  const reached = deps.connect((e, body) => onEvent(e, body), appTabs.forgetAll)
   const link = typeof reached === 'string' ? null : reached
   let why: NotReady | null = typeof reached === 'string' ? reached : null
   let graphics: GraphicsReport | null = null
@@ -567,7 +568,7 @@ export function createBrowser(deps: BrowserDeps) {
     // A picture of a tab that is closed is not shown again.
     const shot = shots.get(desk.key)
     if (shot && !now.tabs.some((t) => t.id === shot.tab)) shots.drop(desk.key)
-    appTabs.listed(desk.key, new Set(now.tabs.flatMap((t) => t.app ?? [])))
+    appTabs.listed(desk.key, new Set(now.tabs.flatMap((t) => t.app ?? [])), now.running)
     changed(desk)
   }
 
@@ -851,6 +852,7 @@ export function createBrowser(deps: BrowserDeps) {
             ...{ profile: desk.key, lane: agentId, tab: input.tab, url },
             ...(own ? { app: own.app } : {}),
           })
+          if (own) appTabs.opened(own.app.ticket, value.id)
           note(desk, agentId, 'open', { label: own?.title ?? null, host: hostOf(value.url) ?? host })
           return {
             ...(own ? { version: own.build.number } : {}),
@@ -899,6 +901,7 @@ export function createBrowser(deps: BrowserDeps) {
       const call = callOf(h)
       return asAgent(call, async (step) => {
         await step('close_tab', { profile: call.desk.key, lane: call.lane.agentId, tab })
+        appTabs.closed(call.desk.key, tab)
         return { closed: tab }
       })
     },
@@ -1042,6 +1045,7 @@ export function createBrowser(deps: BrowserDeps) {
   function turnTo(desk: Desk, lane: Lane, to: BrowserState): void {
     aina.setBrowserState(lane.agentId, desk.projectId, to)
     lane.turn++
+    deps.settle()
     changed(desk)
   }
   const quietly = async (p: Promise<unknown> | undefined) => {
@@ -1133,6 +1137,7 @@ export function createBrowser(deps: BrowserDeps) {
           break
         case 'close':
           lane.turn++
+          appTabs.forgetAgent(desk.key, lane.agentId)
           await quietly(link?.ask('close_lane', { profile: desk.key, lane: lane.agentId }))
           break
       }
@@ -1180,6 +1185,7 @@ export function createBrowser(deps: BrowserDeps) {
     async closeTab(h: Handle, tab: TabId) {
       const desk = mine(h)
       await ask('close_tab', { profile: desk.key, lane: null, tab })
+      appTabs.closed(desk.key, tab)
       return {}
     },
 

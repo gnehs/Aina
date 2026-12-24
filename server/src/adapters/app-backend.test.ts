@@ -10,6 +10,7 @@ import { apiSignature } from '../auth/apps'
 import { sessionFromLogin } from '../auth/logins'
 import type { EnvCall } from '../backend/contract'
 import type { NodeId, ProjectId } from '../core/ids'
+import { text } from '../core/text'
 import {
   type Checkout,
   checkout,
@@ -35,14 +36,20 @@ setDefaultTimeout(30_000)
 const backend = createInProcessRunner()
 const browser = createBrowserProgram()
 /** What the program asked the outside for, and something a test does in the middle of a request. */
-const outside: { caller: ConnectCaller; call: Extract<EnvCall, { kind: 'connect' }> }[] = []
+const outside: { caller: ConnectCaller; call: Extract<EnvCall, { kind: 'connect' }>; signal: AbortSignal }[] = []
 let meanwhile: (() => Promise<unknown>) | null = null
 const connections: AppConnections = {
-  async send(caller, call) {
-    outside.push({ caller, call })
+  async send(caller, call, signal) {
+    outside.push({ caller, call, signal })
     await meanwhile?.()
     return { kind: 'response', status: 200, headers: [], body: new Blob(['外面']).stream() }
   },
+}
+
+/** Nobody logs in there: it only says over SCIM who is still with them. */
+const sso = {
+  ...{ issuer: 'http://sso.test', clientId: 'aina', clientSecret: 'x', name: 'SSO' },
+  ...{ group: null, adminGroup: null },
 }
 
 let s: ServedWorld
@@ -181,6 +188,7 @@ beforeAll(async () => {
     appConnections: connections,
     browserLink: browser.connect,
     sweepMs: 50,
+    sso,
   })
   const w = s.world
   ann = w.user('小安')
@@ -559,6 +567,30 @@ describe('when something changes', () => {
     await s.world.ok(root.session, 'admin.set_disabled', { userId: bo.id, disabled: false })
   })
 
+  test('an account the identity service turns off: what it has under way is over once that is answered', async () => {
+    const { token } = await s.world.ok<{ token: string }>(root.session, 'admin.issue_scim_token', {})
+    const scim = (method: string, path: string, body: object) =>
+      s.fetch(`${s.site}/scim/v2${path}`, {
+        method,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/scim+json' },
+        body: JSON.stringify(body),
+      })
+    const { id } = await json(scim('POST', '/Users', { externalId: 'bo', userName: 'bo' }))
+    s.world.aina.aina.identities.link({
+      ...{ issuer: sso.issuer, subject: 'bo', userId: bo.id },
+      ...{ label: null, joinedBy: null, at: new Date().toISOString() },
+    })
+    const turn = (active: boolean) =>
+      scim('PATCH', `/Users/${id}`, { Operations: [{ op: 'replace', value: { active } }] })
+    meanwhile = () => new Promise(() => undefined)
+    const answer = api(await open(bo), 'api/mid')
+    await until(() => outside.length === 1)
+    const { status } = await turn(false)
+    expect([status, backend.units().filter((u) => u.who === bo.id)]).toEqual([200, []])
+    expect((await answer).status).toBe(404)
+    await turn(true)
+  })
+
   test('after a new version goes live the old page is told, and the old processes get to finish', async () => {
     const old = await open(ann)
     await api(old, 'api/rows')
@@ -580,6 +612,40 @@ describe('when something changes', () => {
     expect(await (await api(await open(ann), 'api/nothing')).text()).toBe('沒有這個路徑')
     next = await overview(s.world, ann.session, project, page)
     expect(next.live?.buildId).toEqual(first?.buildId)
+  })
+
+  test('a version that only declares less gives what is under way as long, and has a process of its own', async () => {
+    const [first, declares] = [app.versions[0], `${app.folder}/aina.json`]
+    const less = await write({ [declares]: JSON.stringify({ read: [trips] }) })
+    const go = Promise.withResolvers<void>()
+    meanwhile = () => go.promise
+    const answer = api(await open(ann), 'api/mid')
+    await until(() => outside.length === 1)
+    backend.ended.length = 0
+    const mine = () => backend.units().filter((u) => u.who === ann.id && u.mode === 'live')
+    await goLive(less.versions[0]?.buildId)
+    expect(backend.ended.filter((u) => u.who === ann.id).map((u) => u.graceMs)).toEqual([30_000])
+    expect((await api(await open(ann), 'api/rows')).status).toBe(200)
+    expect(new Set(mine().map((u) => u.build)).size).toBe(2)
+    go.resolve()
+    expect(await json(answer)).toEqual({ before: 'done', after: 'done' })
+    expect(mine().map((u) => String(u.build))).toEqual([String(less.versions[0]?.buildId)])
+    await write({ [declares]: JSON.stringify({ write: [trips, budget] }) })
+    await goLive(first?.buildId)
+  })
+
+  test('back to a version whose last requests are still finishing: it answers at once', async () => {
+    const { live: first, versions } = await overview(s.world, ann.session, project, page)
+    const other = versions.find((v) => v.buildId !== first?.buildId)
+    const go = Promise.withResolvers<void>()
+    meanwhile = () => go.promise
+    const answer = api(await open(ann), 'api/mid')
+    await until(() => outside.length === 1)
+    await goLive(other?.buildId)
+    await goLive(first?.buildId)
+    expect((await api(await open(ann), 'api/rows')).status).toBe(200)
+    go.resolve()
+    expect(await json(answer)).toEqual({ before: 'done', after: 'done' })
   })
 
   test('taken down, deleted, rewound or archived: its processes end', async () => {
@@ -793,6 +859,87 @@ describe('an agent that tries the live version out, in the middle of a request',
     }
   })
 
+  const closing: [string, (a: TestAgent, tab: AgentTab) => unknown][] = [
+    [
+      'the person closes all of the agent’s tabs',
+      (a) => s.world.ok(ann.session, 'browser.control', { projectId: project, agentId: a.id, to: 'close' }),
+    ],
+    [
+      'the person closes that tab',
+      (_, { tab }) => s.world.ok(ann.session, 'browser.close_tab', { projectId: project, tab }),
+    ],
+    [
+      'the agent closes it',
+      (a, { tab }) => {
+        const act = { projectId: project, tab, action: 'close', reason: '試完了' }
+        return s.world.ok(s.world.agentSession(a), 'browser.act', act)
+      },
+    ],
+    ['the page closes itself', (a, tab) => browser.tabs(tab.profile, a.id, [])],
+    ['the browser closes, and its tabs are kept for later', (a, tab) => browser.tabs(tab.profile, a.id, [tab], false)],
+    ['the browser program goes', () => browser.leave()],
+  ]
+  for (const [what, close] of closing) {
+    test(`${what}: what the page had under way can do nothing more, and its process ends`, async () => {
+      const by = s.world.agent(ann, what)
+      const tab = await openTab(by)
+      browser.tabs(tab.profile, by.id, [tab])
+      const before = await rowsNamed('之後')
+      const go = Promise.withResolvers<void>()
+      meanwhile = () => go.promise
+      void fromTab(tab, 'api/work', 'POST')
+      await until(() => outside.length === 1)
+      await close(by, tab)
+      await Bun.sleep(0)
+      expect(backend.units().filter((u) => u.who === `agent:${by.id}`)).toEqual([])
+      go.resolve()
+      await until(() => askedFor('GET weather').length === 2)
+      expect(askedFor('database.write_rows').map((a) => a.code)).toEqual([null, 'not_found'])
+      expect([outside.length, await rowsNamed('之後')]).toEqual([1, before])
+    })
+  }
+
+  test('a tab whose browser closed works again once it is back', async () => {
+    const by = s.world.agent(ann, '再打開')
+    const tab = await openTab(by)
+    browser.tabs(tab.profile, by.id, [tab])
+    browser.tabs(tab.profile, by.id, [tab], false)
+    expect((await fromTab(tab, 'api/rows'))?.status).toBe(200)
+  })
+
+  test('while a person is in control nothing goes out for it, GET neither, and it reads Aina as before', async () => {
+    const control = (to: string) =>
+      s.world.ok(ann.session, 'browser.control', { projectId: project, agentId: agent.id, to })
+    for (const version of ['live', 'preview'] as const) {
+      const tab = await openTab(agent, version)
+      for (const [stop, go] of [
+        ['take', 'give_back'],
+        ['pause', 'resume'],
+      ] as const) {
+        await control(stop)
+        outside.length = 0
+        const [out, rows] = [await fromTab(tab, 'api/out'), await fromTab(tab, 'api/rows')]
+        expect([version, stop, out?.text, rows?.status, outside]).toEqual([version, stop, '{"did":"held"}', 200, []])
+        await control(go)
+        expect((await fromTab(tab, 'api/out'))?.text).toBe('{"did":"done"}')
+      }
+    }
+  })
+
+  test('what is on its way out for a GET when a person takes over is stopped, and the request goes on', async () => {
+    const tab = await openTab(agent)
+    const go = Promise.withResolvers<void>()
+    meanwhile = () => go.promise
+    const answer = fromTab(tab, 'api/out')
+    await until(() => outside.length === 1)
+    await s.world.ok(ann.session, 'browser.control', { projectId: project, agentId: agent.id, to: 'take' })
+    const stopped = outside[0]?.signal.aborted
+    go.resolve()
+    const { text: said } = (await answer) ?? {}
+    await s.world.ok(ann.session, 'browser.control', { projectId: project, agentId: agent.id, to: 'give_back' })
+    expect([stopped, said]).toEqual([true, '{"did":"held"}'])
+  })
+
   for (const [what, take, code] of taken) {
     test(`${what}: nothing more is written or sent in its name`, async () => {
       const by = s.world.agent(ann, what)
@@ -805,7 +952,7 @@ describe('an agent that tries the live version out, in the middle of a request',
         { what: 'database.write_rows', code: null },
         { what: 'GET weather', code: null },
         { what: 'database.write_rows', code },
-        { what: 'GET weather', code },
+        { what: 'GET weather', code: code === 'not_allowed' ? 'held' : code },
       ])
       expect(outside.length).toBe(1)
       expect(await rowsNamed('之後')).toBe(before)
@@ -906,11 +1053,25 @@ describe('a rewind', () => {
     const { answer, go } = await working()
     backend.ending = Promise.reject(new Error('no answer'))
     const refused = await s.world.invoke(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
-    expect(refused.ok).toBe(false)
+    expect(refused).toMatchObject({ ok: false, error: { message: text.apps.backend.notStopped } })
     go()
     await answer
     expect(await rowsNamed('之前')).toBe(before + 1)
   })
+
+  test('is given up when what runs programs does not answer, and says why', async () => {
+    const [id, before] = [await point(), await rowsNamed('之前')]
+    const { answer, go } = await working()
+    const never = Promise.withResolvers<void>()
+    backend.ending = never.promise
+    const refused = await s.world.invoke(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
+    expect(refused).toMatchObject({ ok: false, error: { code: 'not_allowed', message: text.apps.backend.notStopped } })
+    go()
+    await answer
+    expect(await rowsNamed('之前')).toBe(before + 1)
+    never.resolve()
+    expect((await api(await open(bo), 'api/rows')).status).toBe(200)
+  }, 10_000)
 
   test('ends the processes of a version that was replaced and may still finish', async () => {
     const { live: now, versions } = await overview(s.world, ann.session, project, page)

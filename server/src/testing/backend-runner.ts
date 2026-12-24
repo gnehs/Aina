@@ -24,8 +24,9 @@ function load(source: Uint8Array): Program {
 }
 
 export function createInProcessRunner() {
-  /** `retired`: it may finish what it has in hand, and is gone then. */
-  const units = new Map<string, { key: UnitKey; program: Promise<Program>; requests: number; retired: boolean }>()
+  /** `retired`: it may finish what it has in hand, and is gone then. What comes next gets another. */
+  type Unit = { id: string; key: UnitKey; program: Promise<Program>; requests: number; retired: boolean }
+  const units = new Set<Unit>()
 
   const said = (e: unknown) => (e instanceof Error ? (e.stack ?? e.message) : String(e))
 
@@ -37,7 +38,7 @@ export function createInProcessRunner() {
     /** Every run fails this way; a test sets it. */
     failing: null as RunFailureCode | null,
     /** The processes there are now. */
-    units: () => [...units.values()].map((u) => u.key),
+    units: () => [...units].map((u) => u.key),
     /** Each process `end` ended, and how long it was given. */
     ended: [] as (UnitKey & { graceMs: number })[],
     /** What a program asks of aina, before it is answered; a test sets it. */
@@ -63,20 +64,19 @@ export function createInProcessRunner() {
     async fetch(unit, request, env) {
       if (control.failing) throw new RunFailure(control.failing)
       control.seen.push({ method: request.method, path: request.path, headers: request.headers, share: unit.share })
-      const id = `${unit.app} ${unit.code} ${unit.who} ${unit.mode}`
+      const id = `${unit.app} ${unit.build} ${unit.who} ${unit.mode}`
       const { source, share, ...key } = unit
-      let running = units.get(id)
+      let running = [...units].find((u) => u.id === id && !u.retired)
       if (!running) {
         // A scope of its own for each process: what one keeps in a variable, another does not see.
-        running = { key, program: source().then(load), requests: 0, retired: false }
-        units.set(id, running)
+        running = { id, key, program: source().then(load), requests: 0, retired: false }
+        units.add(running)
       }
-      if (running.retired) throw new RunFailure('busy')
       const its = running
       its.requests++
       const finished = () => {
         its.requests--
-        if (its.retired && !its.requests && units.get(id) === its) units.delete(id)
+        if (its.retired && !its.requests) units.delete(its)
       }
       const program = await running.program
       let over = false
@@ -122,11 +122,11 @@ export function createInProcessRunner() {
     },
     async end(which, graceMs) {
       if (graceMs === 0) await control.ending
-      for (const [id, unit] of units) {
+      for (const unit of units) {
         if (!which(unit.key)) continue
         control.ended.push({ ...unit.key, graceMs })
         unit.retired = true
-        if (graceMs === 0 || !unit.requests) units.delete(id)
+        if (graceMs === 0 || !unit.requests) units.delete(unit)
       }
     },
     onRun: () => undefined,

@@ -208,6 +208,8 @@ export function createHttpApp(deps: {
   connections: Connections
   /** What the identity service keeps over SCIM. */
   directories: Directories
+  /** Ends what still runs for whoever may not go on, as every action that changes something does. */
+  settle: () => Promise<void>
   /** The address SCIM resources name themselves by. */
   siteUrl: () => string
   files: Files['web']
@@ -809,7 +811,10 @@ export function createHttpApp(deps: {
   app.all('/scim/v2/*', async (c) => {
     const directory = deps.directories.open(c.req.raw)
     const refused = directory && (await takeBody(c, bodyLimit.signedIn))
-    return refused ?? handleScimRequest(directory, c.req.raw, deps.siteUrl())
+    if (refused) return refused
+    const answer = await handleScimRequest(directory, c.req.raw, deps.siteUrl())
+    if (directory && c.req.method !== 'GET') await deps.settle()
+    return answer
   })
 
   /** The login cookie, and the device cookie that lets this browser past a stranger's failures next time. */

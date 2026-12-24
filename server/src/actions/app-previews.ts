@@ -90,16 +90,16 @@ export function createAppPreviews(deps: AppPreviewDeps) {
     if (!url) return
     const ticket = randomBytes(18).toString('base64url')
     const clock = deps.clockOf(job.projectId)
+    /** Aborted with the picture taken: nothing more is done for its page. */
+    const page = new AbortController()
+    const { signal: gone } = page
+    const session = () => (gone.aborted ? null : deps.resume(job.grantee))
     const answers: Answerer = async ({ ask, request }, body) => {
       // Asked again for each: what is taken back stops being answered at once.
       const now = await openable(job).catch(() => null)
       const answer =
         now && same(now.as, as)
-          ? await deps.tryOut(
-              { ticket, session: () => deps.resume(job.grantee), place: found.place, mayWrite: () => false },
-              request,
-              body,
-            )
+          ? await deps.tryOut({ ticket, session, place: found.place, mayWrite: () => false, gone }, request, body)
           : null
       const content = answer && (await bytesOf(answer.response, policy.maxAnswerBytes))
       const head = content ? { status: answer.response.status, headers: [...answer.response.headers] } : null
@@ -121,6 +121,7 @@ export function createAppPreviews(deps: AppPreviewDeps) {
       resting.set(key, { buildId: as.buildId, until: Date.now() + (busy ? policy.busyMs : policy.failedMs) })
     } finally {
       taking = null
+      page.abort()
     }
   }
 
