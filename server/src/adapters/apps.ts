@@ -12,7 +12,7 @@ import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
 import type { Limits } from '../auth/limits'
 import type { Session } from '../core/actor'
-import { type AppPlace, appsPath, openFile, pathOf, placeAt } from '../core/app-places'
+import { type AppPlace, appsPath, installQuery, openFile, pathOf, placeAt } from '../core/app-places'
 import { isAppAddress } from '../core/app-tab'
 import { devLimits } from '../core/dev-limits'
 import { notFound, type Outcome } from '../core/errors'
@@ -204,11 +204,11 @@ export function createAppSite(deps: {
     const problem = (title: string, body: string, status: number, home = false) =>
       notice(appProblemPage({ title, body, home }), status)
     const ground = { origin, base: pathOf(place) }
-    const around = ({ title, icon }: Standing, own: readonly string[]): Answer => {
+    const around = ({ title, icon }: Standing, own: readonly string[], offer = false): Answer => {
       const install = mayInstall(place)
         ? { manifest: `${ground.base}${manifestFile}`, icon: appPicture(icon, 'touch') }
         : null
-      const page = appFramePage({ title, base: ground.base, own, install })
+      const page = appFramePage({ title, base: ground.base, own, install, offer })
       return { body: html(page, 200), policy: framePolicy(ground) }
     }
     if (place.at.kind === 'link') {
@@ -240,7 +240,11 @@ export function createAppSite(deps: {
         : problem(t.page.notFoundTitle, t.page.notFoundBody, 404, alone)
     const app = person && web.at(person, place)
     if (!app) return closed()
-    if (alone) return around(app, deps.siteHosts())
+    if (alone) {
+      // Only Aina's own pages ask: not a link from elsewhere, and not the tab an agent tries the app out in.
+      const offer = place.at.kind === 'live' && !who.trial && site === 'same-origin' && url.search === installQuery
+      return around(app, deps.siteHosts(), offer)
+    }
     if (place.at.kind === 'dev' && !(await runs(app, ground.base, request.signal))) {
       const [title, body] = (await deps.dev.there())
         ? [t.page.devTitle, t.page.devBody(app.folder)]

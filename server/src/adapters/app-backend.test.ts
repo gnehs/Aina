@@ -3,6 +3,7 @@
  * address, and what the program can ask of Aina. The program runs in this process (testing/backend-runner.ts);
  * keeping programs apart is the runner's work and is tested with the real one.
  */
+
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import type { AppConnections, ConnectCaller } from '../actions/app-connections'
 import type { AppOverview } from '../apps/service'
@@ -10,6 +11,7 @@ import { apiSignature } from '../auth/apps'
 import { sessionFromLogin } from '../auth/logins'
 import type { EnvCall } from '../backend/contract'
 import { BrowserFailure } from '../browser/protocol'
+import { installQuery } from '../core/app-places'
 import type { NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
 import {
@@ -765,6 +767,17 @@ describe('one person with two logins', () => {
 })
 
 describe('an agent that tries the live version out, in the middle of a request', () => {
+  test('the tab an agent tries the app out in is never asked to install it', async () => {
+    const tab = await openTab(agent)
+    const headers: [string, string][] = [
+      ['sec-fetch-dest', 'document'],
+      ['sec-fetch-mode', 'navigate'],
+      ['sec-fetch-site', 'same-origin'],
+    ]
+    const page = await browser.ask(tab, { path: `/${installQuery}`, headers })
+    expect([page?.status, page?.text.includes('<iframe'), page?.text.includes('安裝')]).toEqual([200, true, false])
+  })
+
   test('left alone, it writes', async () => {
     const tab = await openTab(agent)
     expect((await fromTab(tab, 'api/work', 'POST'))?.text).toBe('做完了')

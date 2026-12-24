@@ -1,8 +1,9 @@
 /**
  * Aina as an app of its own (decision 53), in Chromium against a real server: the browser finds nothing
  * missing to install it, does not ask by itself on the login page, and is made to ask from the account menu.
- * In a window of its own the menu reloads instead. An app can be installed beside it (decision 55), and one that is
- * open when the login ends goes to log in and comes back. A real iPhone or Android is not in here.
+ * In a window of its own the menu reloads instead. An app can be installed beside it (decision 55), at a second
+ * press on the app's own page, which the app itself cannot bring about, and one that is open when the login ends
+ * goes to log in and comes back. The browser's own question, a real iPhone or Android are not in here.
  *
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-install.ts    when the default port is taken
@@ -34,6 +35,8 @@ const { step, open, openTab, shot, finish } = createScript({
     'dialog-mobile-dark': 'install-dialog-mobile-dark',
     'app-light': 'app-install-dialog',
     'app-mobile-dark': 'app-install-dialog-mobile-dark',
+    'add-light': 'app-install-confirm',
+    'add-mobile-dark': 'app-install-confirm-mobile-dark',
   },
 })
 
@@ -46,12 +49,33 @@ const appDialog = (page: Page) => page.getByRole('dialog', { name: '把 APP 加�
 async function openAppDialog(page: Page, app: { projectId: string; nodeId: string }) {
   await page.goto(`http://localhost:${PORT}/p/${app.projectId}/n/${app.nodeId}`)
   const press = page.getByRole('button', { name: '加到主畫面…' })
-  await page.getByRole('button', { name: '詳細資訊' }).waitFor()
-  if (!(await press.isVisible())) await page.getByRole('button', { name: '詳細資訊' }).click()
+  const details = page.getByRole('button', { name: '詳細資訊', exact: true })
+  await details.waitFor()
+  if (!(await page.locator('#node-details').isVisible())) await details.click()
   await press.click()
   await appDialog(page).waitFor()
 }
 const dialog = (page: Page) => page.getByRole('dialog', { name: '安裝 Aina' })
+const oneStep = (page: Page) => appDialog(page).getByRole('link', { name: '安裝到這個裝置' })
+/** Aina's button, and the page around the app that it opens, asking. */
+async function askToAdd(page: Page, app: { projectId: string; nodeId: string; title: string }) {
+  await openAppDialog(page, app)
+  const opened = page.context().waitForEvent('page')
+  await oneStep(page).click()
+  const around = await opened
+  await around.getByRole('dialog', { name: app.title }).waitFor()
+  return around
+}
+/** What `navigator.install()` does from here on, in place of the browser's own question. */
+const answer = (page: Page, how: 'installed' | 'AbortError' | 'DataError') =>
+  page.evaluate((how) => {
+    Object.assign(navigator, {
+      install: () => {
+        document.documentElement.dataset.called = String(navigator.userActivation.isActive)
+        return how === 'installed' ? Promise.resolve({}) : Promise.reject(new DOMException('', how))
+      },
+    })
+  }, how)
 async function openMenu(page: Page, mobile = false) {
   if (mobile) await page.getByRole('button', { name: '打開側邊欄' }).click()
   await page.getByRole('button', { name: /^帳號選單/ }).click()
@@ -159,7 +183,8 @@ try {
     await call(page, 'apps.set_access', { ...at, level: 'link', ...agreed })
     const { link } = (await read()).access
     await openAppDialog(page, app)
-    await appDialog(page).getByText('先移除 Aina').waitFor()
+    await oneStep(page).waitFor()
+    assert((await appDialog(page).getByText('先移除 Aina').count()) === 0, 'still says to remove Aina first')
     const values = await appDialog(page)
       .locator('input')
       .evaluateAll((all) => all.map((i) => (i as HTMLInputElement).value))
@@ -180,6 +205,126 @@ try {
     await checkNoOverflow(phone.page, '[role=dialog]')
     const faint = await checkIconsOpaque(phone.page)
     assert(faint.length === 0, faint.join(', '))
+    await phone.context.close()
+  })
+
+  await step(page, 'one press in Aina opens the app, which asks once more before the browser does', async () => {
+    const around = await askToAdd(page, app)
+    assert(around.url() === `http://localhost:${PORT}${app.path}`, `the mark is still on ${around.url()}`)
+    await around.frameLocator('iframe').locator('#root > *').first().waitFor()
+    const inside = around.frames()[1]
+    assert(inside && new URL(inside.url()).search === '', 'the app was told')
+    const box = around.getByRole('dialog', { name: app.title })
+    await atRest(box)
+    await shot(around, 'add-light')
+    for (const [how, left] of [
+      ['AbortError', 0],
+      ['installed', 0],
+      ['DataError', 1],
+    ] as const) {
+      await answer(around, how)
+      await box.getByRole('button', { name: '安裝到這個裝置' }).click()
+      assert((await around.locator('html').getAttribute('data-called')) === 'true', 'asked without a press')
+      if (left) await box.getByText('沒有裝起來').waitFor()
+      else await box.waitFor({ state: 'hidden' })
+      assert((await around.locator('dialog.add[open]').count()) === left, `after ${how}`)
+      if (!left) await around.evaluate(() => document.querySelector<HTMLDialogElement>('dialog.add')?.showModal())
+      if (!left)
+        await around.evaluate(() => {
+          const go = document.querySelector<HTMLButtonElement>('dialog.add .primary')
+          if (go) go.disabled = false
+        })
+    }
+    await box.getByRole('button', { name: '關閉' }).click()
+    await box.waitFor({ state: 'hidden' })
+    await around.close()
+
+    const again = await askToAdd(page, app)
+    await again.getByRole('button', { name: '取消' }).click()
+    await again.getByRole('dialog', { name: app.title }).waitFor({ state: 'hidden' })
+    await again.close()
+  })
+
+  await step(page, 'the app cannot install, nor make the page around it ask', async () => {
+    const around = await askToAdd(page, app)
+    await around.getByRole('button', { name: '取消' }).click()
+    const inside = async () => {
+      await around.frameLocator('iframe').locator('#root > *').first().waitFor()
+      const frame = around.frames()[1]
+      assert(frame, 'no frame')
+      return frame
+    }
+    const refused = await (await inside()).evaluate(async () => {
+      const install = (navigator as unknown as { install(): Promise<unknown> }).install.bind(navigator)
+      return await new Promise((done) => done(install())).then(
+        () => 'installed',
+        (e: Error) => e.name,
+      )
+    })
+    assert(refused === 'SecurityError', `install() in the app's frame: ${refused}`)
+
+    // All an app has: it can write the mark into the address, and have the page load again by saying its login is over.
+    const say = async (aina: string, path: string) =>
+      (await inside()).evaluate((m) => parent.postMessage(m, '*'), { aina, path })
+    await say('load', `${app.path}?_aina=install`)
+    await say('at', `${app.path}?_aina=install`)
+    await around.waitForURL(/_aina=install/)
+    await around.evaluate(() => {
+      document.documentElement.dataset.before = ''
+    })
+    // The first login puts the frame in again and the second loads the page. At a file no SDK speaks between.
+    const silent = `${app.path}nothing.txt`
+    for (const aina of ['load', 'login', 'login']) {
+      const settled = around.waitForEvent('framenavigated')
+      const frame = around.frames()[1]
+      await frame?.evaluate((m) => parent.postMessage(m, '*'), { aina, path: silent })
+      await settled
+      await around.waitForLoadState()
+      await around.waitForTimeout(500)
+    }
+    await around.locator('html:not([data-before])').waitFor()
+    await inside()
+    assert(around.url() === `http://localhost:${PORT}${app.path}`, `left on ${around.url()}`)
+    assert((await around.locator('dialog[open]').count()) === 0, 'the app made the page ask')
+    await around.close()
+
+    // Nor an address from anywhere else, or one Aina sends on after a login.
+    const typed = await context.newPage()
+    for (const url of [
+      `${app.path}?_aina=install`,
+      `/open-app?to=${encodeURIComponent(`${app.path}?_aina=install`)}`,
+    ]) {
+      await typed.goto(`http://localhost:${PORT}${url}`)
+      await typed.waitForURL(`http://localhost:${PORT}${app.path}`)
+      await typed.frameLocator('iframe').locator('#root > *').first().waitFor()
+      assert((await typed.locator('dialog.add').count()) === 0, `asked for ${url}`)
+    }
+    await typed.close()
+  })
+
+  await step(page, 'a browser that cannot do it gets the steps alone', async () => {
+    const without = await open(chrome, { mobile: true, dark: true, state: await context.storageState() })
+    await without.page.addInitScript(() => {
+      delete (Navigator.prototype as { install?: unknown }).install
+    })
+    await openAppDialog(without.page, app)
+    assert((await oneStep(without.page).count()) === 0, 'a button that cannot work')
+    await appDialog(without.page).getByRole('tab', { name: 'Android' }).click()
+    await appDialog(without.page).getByText('先移除 Aina').waitFor()
+    // Even sent there by Aina's own page.
+    await without.page.evaluate((to) => location.assign(to), `${app.path}?_aina=install`)
+    await without.page.frameLocator('iframe').locator('#root > *').first().waitFor()
+    assert((await without.page.locator('dialog[open]').count()) === 0, 'asks all the same')
+    await without.context.close()
+  })
+
+  await step(page, 'on a dark phone the question fits', async () => {
+    const phone = await open(chrome, { mobile: true, dark: true, state: await context.storageState() })
+    const around = await askToAdd(phone.page, app)
+    const box = around.getByRole('dialog', { name: app.title })
+    await atRest(box)
+    await shot(around, 'add-mobile-dark')
+    await checkNoOverflow(around, 'dialog.add')
     await phone.context.close()
   })
 
