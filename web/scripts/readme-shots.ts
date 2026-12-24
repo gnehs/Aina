@@ -96,6 +96,7 @@ try {
   await page.getByRole('button', { name: '建立並登入' }).click()
   await main.locator('.doc-editor').getByRole('heading', { name: '4. 還能做什麼' }).waitFor()
   await page.waitForTimeout(500)
+  await dismissToasts(page)
   const welcome = await page.screenshot()
 
   const { projects } = await call<{ projects: { id: string; name: string }[] }>(page, 'projects.list', {})
@@ -147,11 +148,14 @@ try {
   }
   await mcp.close()
 
+  // A little taller, so that the row with the total is whole above the scroll bar.
+  await page.setViewportSize({ width: 1280, height: 820 })
   await goTo('每日行程')
   await page.locator('canvas').first().waitFor()
   await page.waitForTimeout(2000)
   await dismissToasts(page)
   const sheet = await page.screenshot()
+  await page.setViewportSize(desktop.viewport)
 
   await goTo('行程總覽')
   await main.getByRole('heading', { name: '出發前要做的事' }).waitFor()
@@ -202,7 +206,7 @@ try {
   const decided = (name: string) => readFileSync(join(DECIDED, name))
   await Promise.all([
     compose('hero', 1280, 760, [
-      { png: sheet, css: 'left:48px; top:48px; width:1060px' },
+      { png: sheet, css: 'left:48px; top:32px; width:1060px' },
       { png: changes, css: 'right:40px; bottom:40px; width:350px' },
     ]),
     compose('connect', 1280, 760, [
