@@ -125,6 +125,16 @@ test('a push from a command is one from outside: same record, same build, and st
   )
 }, 30_000)
 
+test('a push says how it went in the language of the person the agent works for', async () => {
+  const d = await inside()
+  await d.w.ok(d.bob.session, 'account.update_profile', { displayName: 'Bob', timezone: 'UTC', language: 'en' })
+  await d.commit("document.body.textContent = 'ok'\n", 'Fix')
+  expect((await d.git('push')).out).toContain('built')
+  await d.w.ok(d.bob.session, 'account.update_profile', { displayName: 'Bob', timezone: 'UTC', language: 'ja' })
+  await d.commit("document.body.textContent = 'yes'\n", 'Again')
+  expect((await d.git('push')).out).toContain('バージョン')
+}, 30_000)
+
 test('a command leaves no sign-in in the keychain of whoever runs Aina', async () => {
   const { git } = await inside()
   // An empty helper last: git asks and tells none of those named before it.

@@ -24,10 +24,12 @@ import {
   type ProjectId,
   type UserId,
 } from '../core/ids'
+import type { Language } from '../core/languages'
 import type { HangUp } from '../core/live'
 import { Picture } from '../core/picture'
 import { type Refusal, readSite, siteCovers } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
+import { inLanguage, serverLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import { anyToken, type Gate, type Handle, type Mode } from '../gate/gate'
 import type { Told } from '../programs/config'
@@ -468,8 +470,8 @@ export function createTerminal(deps: TerminalDeps) {
     safely(`the event ${e.event}`, () => happened(e))
   }
   function happened(e: TerminalEvent) {
-    if (e.event === 'git') return void serveGit(e.value)
-    if (e.event === 'npm') return void serveNpm(e.value)
+    if (e.event === 'git') return void inLanguage(languageOf(e.value.tag), () => serveGit(e.value))
+    if (e.event === 'npm') return void inLanguage(languageOf(e.value.tag), () => serveNpm(e.value))
     if (e.event === 'dev_said') return dev.said(e.value.socket, e.value.data)
     if (e.event === 'dev_gone') return dev.gone(e.value.socket)
     const desk = desks.get(e.value.project as ProjectId)
@@ -501,6 +503,15 @@ export function createTerminal(deps: TerminalDeps) {
   const dev = createDevServers({ link: async () => ((await check()) === null ? link : null), report })
 
   // ——— git and pnpm from inside ———
+
+  /** What a command's git and pnpm are answered in: as the agent reads everything else (docs/decisions/59). */
+  function languageOf(note: string): Language {
+    try {
+      return aina.user((JSON.parse(note) as Tag).user)?.language ?? serverLanguage()
+    } catch {
+      return serverLanguage()
+    }
+  }
 
   /** Over all that says who a command runs for and where, with a key the program never holds. */
   const sealOf = (projectId: ProjectId, { change, user, agent, grantee }: Unsealed) =>
