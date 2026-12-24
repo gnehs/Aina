@@ -29,9 +29,26 @@ export const titleOf = (row: Row) => {
 }
 
 export const isDocChange = (c: Change) => c.rows.some((r) => r.table === '_aina_doc_blocks')
+/** The app that a change of whom it is open to, or of what it may reach, is about. */
+export const reachOf = (detail: Change['detail']): string | null =>
+  detail && 'node' in detail && describeReach(detail) !== null ? detail.node : null
 export const nodeOf = (c: Change) => {
-  const id = c.rows.find((r) => r.node)?.node
+  const id = c.rows.find((r) => r.node)?.node ?? reachOf(c.detail)
   return id ? nodeById(id) : undefined
+}
+
+export function describeReach(detail: Change['detail']): string | null {
+  const d = text.history.describe
+  switch (detail?.change) {
+    case 'app_access':
+      return d.appAccess(detail)
+    case 'app_sites':
+      return d.appSites(detail)
+    case 'app_connections':
+      return d.appConnections(detail)
+    default:
+      return null
+  }
 }
 
 export function describeTerminal(detail: Change['detail']): string | null {
@@ -90,8 +107,8 @@ export function describe(c: Change, { page, byId }: Reading = {}): string {
   if (ran !== null) return ran
   if (c.detail?.change === 'renamed') return d.projectRenamed(c.detail.from, c.detail.to)
   if (c.detail?.change === 'icon') return d.projectIcon
-  if (c.detail?.change === 'app_access') return d.appAccess(c.detail)
-  if (c.detail?.change === 'app_sites') return d.appSites(c.detail)
+  const reach = describeReach(c.detail)
+  if (reach !== null) return reach
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
   if (c.detail?.change === 'restored') return d.restoredFrom(c.detail.title, c.detail.name, absoluteTime(c.detail.at))
   const node = nodeOf(c)

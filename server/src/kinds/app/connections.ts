@@ -35,7 +35,7 @@ export const agreeConnection = defineAction({
   summary: t.agree,
   input: z.object({ ...named, detail }),
   example: { ...example, detail: exampleDetail },
-  run: ({ handle, services }, i) => services.appConnections.agree(handle, i.nodeId, i.name, i.detail),
+  run: ({ handle, meta, services }, i) => services.appConnections.agree(handle, meta, i.nodeId, i.name, i.detail),
 })
 
 export const withdrawConnection = defineAction({
@@ -44,7 +44,7 @@ export const withdrawConnection = defineAction({
   summary: t.withdraw,
   input: z.object(named),
   example,
-  run: ({ handle, services }, i) => services.appConnections.withdraw(handle, i.nodeId, i.name),
+  run: ({ handle, meta, services }, i) => services.appConnections.withdraw(handle, meta, i.nodeId, i.name),
 })
 
 export const setConnectionKey = defineAction({

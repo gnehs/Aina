@@ -9,7 +9,9 @@
 import type { IncomingHttpHeaders } from 'node:http'
 import type { Apps } from '../apps/service'
 import type { EnvAnswer, EnvCall, HeaderList, UnitKey } from '../backend/contract'
+import type { WriteMeta } from '../changes/committer'
 import type { AppManifest } from '../core/apps'
+import type { AppConnectionsChange, NamedConnection } from '../core/change'
 import { type AppConnection, type Connections, connectionDetail, connectionIn, connectionOf } from '../core/connections'
 import { fail } from '../core/errors'
 import { isHeaderName, overridesMethod, reservedHeader } from '../core/headers'
@@ -19,12 +21,14 @@ import { appsRun } from '../core/lifecycle'
 import { opens } from '../core/reach'
 import { whileAllowed } from '../core/streams'
 import { text } from '../core/text'
-import type { Handle } from '../gate/gate'
+import type { Gone, Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
 import type { KeyHolder } from '../store/app-keys'
+import type { ProjectStores } from '../store/project-store'
 import type { Vault } from '../store/vault'
 import { createMask } from './mask'
 import { type Outbound, readTarget, type Streamed } from './outbound'
+import { eventRecord } from './services'
 
 export type ConnectCaller = {
   readonly projectId: ProjectId
@@ -125,13 +129,14 @@ export type KeyState = 'none' | 'set' | 'read_only' | 'stale'
 
 export function createAppConnections(deps: {
   aina: AinaDb
+  stores: ProjectStores
   vault: Vault
   outbound: Outbound
   apps: Apps['project']
   now: () => Date
   log?: (message: string) => void
 }) {
-  const { aina, vault, outbound } = deps
+  const { aina, stores, vault, outbound } = deps
   const place = (app: NodeId, name: string, holder: KeyHolder, c: AppConnection) =>
     JSON.stringify(['app_key', app, name, holder, c.url, c.key?.header])
 
@@ -350,31 +355,66 @@ export function createAppConnections(deps: {
     }
   }
 
+  function record(project: ProjectId, meta: WriteMeta, detail: Omit<AppConnectionsChange, 'change'>, fn: () => void) {
+    aina.withEvent(project, eventRecord(meta, 0, { change: 'app_connections', ...detail }), fn)
+    stores.drainEvents(project)
+  }
+  /** Name and host, as the history has it: nothing of the key, not even its header. */
+  const named = (name: string, detail: string): NamedConnection => ({
+    name,
+    host: new URL(connectionIn(detail).url).host,
+  })
+
   return {
     send,
     list,
 
-    agree(h: Handle<'manage', 'owner'>, nodeId: NodeId, name: string, detail: string) {
+    agree(h: Handle<'manage', 'owner'>, meta: WriteMeta, nodeId: NodeId, name: string, detail: string) {
       const owner = ownerOf(h)
       // The version about to go live may be neither the newest one nor the one that is live.
       if (!deps.apps.everDeclared(h, nodeId, name, detail)) fail.notAllowed(text.appConnections.changed)
-      aina.appConsents.agree({
-        nodeId,
-        projectId: h.project.id,
-        kind: 'connect',
-        target: name,
-        detail,
-        agreedBy: owner,
-        at: deps.now().toISOString(),
-      })
+      if (!aina.appConsents.stands(nodeId, 'connect', name, detail)) {
+        const what = { agreed: [named(name, detail)], withdrawn: [], how: 'chosen' } as const
+        record(h.project.id, meta, { node: nodeId, title: h.view().node(nodeId).title, ...what }, () =>
+          aina.appConsents.agree({
+            nodeId,
+            projectId: h.project.id,
+            kind: 'connect',
+            target: name,
+            detail,
+            agreedBy: owner,
+            at: deps.now().toISOString(),
+          }),
+        )
+      }
       return list(h, nodeId)
     },
 
-    withdraw(h: Handle<'manage', 'owner'>, nodeId: NodeId, name: string) {
+    withdraw(h: Handle<'manage', 'owner'>, meta: WriteMeta, nodeId: NodeId, name: string) {
       ownerOf(h)
       deps.apps.connections(h, nodeId)
-      aina.appConsents.withdraw(nodeId, 'connect', name)
+      const agreed = aina.appConsents.list(nodeId, 'connect').find((c) => c.target === name)
+      if (agreed) {
+        const what = { agreed: [], withdrawn: [named(name, agreed.detail)], how: 'chosen' } as const
+        record(h.project.id, meta, { node: nodeId, title: h.view().node(nodeId).title, ...what }, () =>
+          aina.appConsents.withdraw(nodeId, 'connect', name),
+        )
+      }
       return list(h, nodeId)
+    },
+
+    /** Called after every write, as for sites: what was agreed for a deleted app goes, and so do its keys. */
+    closeGone(project: ProjectId, gone: Gone, meta: WriteMeta): void {
+      for (const id of aina.appConsents.apps(project)) {
+        const left = gone.get(id)
+        if (left === undefined) continue
+        const withdrawn = aina.appConsents.list(id, 'connect').map((c) => named(c.target, c.detail))
+        if (!withdrawn.length) continue
+        const title = left ?? aina.apps.hostOf(id)?.label ?? text.apps.access.unnamed
+        const what = { agreed: [], withdrawn, how: 'deleted' } as const
+        record(project, meta, { node: id, title, ...what }, () => aina.appConsents.forget(id, 'connect'))
+      }
+      for (const id of aina.appKeys.apps(project)) if (gone.has(id)) aina.appKeys.forget(id)
     },
 
     /** Pasting a key is agreeing that this app uses it at the address on the screen. */

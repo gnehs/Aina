@@ -134,14 +134,14 @@ export function createInvoke(deps: {
 
   /** What was open to others and is deleted now is closed for good, all of it from one look at the tree. */
   function closeGone(project: ProjectId, meta: WriteMeta): void {
-    const { appAccess, appSites, viewLinks } = deps.services.project
+    const { appAccess, appConnections, appSites, viewLinks } = deps.services.project
     const agreed = deps.aina.appConsents.apps(project)
     const keyed = deps.aina.appKeys.apps(project)
     const held = [...appAccess.opened(project), ...viewLinks.opened(project), ...agreed, ...keyed]
     const gone = deps.gate.gone(project, held)
     if (!gone.size) return
     appSites.closeGone(project, gone, meta)
-    for (const id of keyed) if (gone.has(id)) deps.aina.appKeys.forget(id)
+    appConnections.closeGone(project, gone, meta)
     appAccess.closeGone(project, gone, meta)
     viewLinks.closeGone(project, gone, meta)
   }

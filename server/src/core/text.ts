@@ -129,7 +129,7 @@ export const text = {
     restoreNode: '復原一個被刪除的節點，連同它底下的節點。',
     listChanges:
       '列出專案的修改紀錄，新的在前。kind 填 content 只列內容的修改，填 event 只列跑過的指令、上線這類事件。',
-    recentChanges: '網頁用：最近的修改，連同專案改名和換圖示。',
+    recentChanges: '網頁用：最近的修改，連同專案改名和換圖示，還有 APP 開放給誰、同意連到哪裡。',
     undo: '撤銷一筆修改或整組任務。那些地方之後被改過時不覆蓋，回傳衝突讓你逐一選擇。',
     createRestorePoint: '為整個專案建立一個還原點。',
     listRestorePoints: '列出專案的還原點，新的在前。',

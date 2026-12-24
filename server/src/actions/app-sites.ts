@@ -73,13 +73,10 @@ export function createAppSites(deps: {
         const left = gone.get(id)
         if (left === undefined) continue
         const sites = aina.appConsents.list(id, 'site').map((c) => c.target)
-        if (!sites.length) {
-          aina.appConsents.forget(id)
-          continue
-        }
+        if (!sites.length) continue
         const title = left ?? aina.apps.hostOf(id)?.label ?? text.apps.access.unnamed
         const detail = { node: id, title, agreed: [], withdrawn: sites, how: 'deleted' } as const
-        record(project, meta, detail, () => aina.appConsents.forget(id))
+        record(project, meta, detail, () => aina.appConsents.forget(id, 'site'))
       }
     },
   }

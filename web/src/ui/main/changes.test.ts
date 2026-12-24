@@ -81,3 +81,16 @@ test('a group is offered to be undone at its edits, never at the event of a proj
   expect([...groupsOf(list, list)]).toEqual([['1', 'g1']])
   expect(groupsOf([renamed, change('1')], list).size).toBe(0)
 })
+
+test('a group is offered to be undone at its edits, never at whom an app was opened to', () => {
+  const opened = change('o', {
+    kind: 'event',
+    detail: {
+      ...{ change: 'app_connections', node: 'nod_1', title: '相簿', how: 'chosen', withdrawn: [] },
+      agreed: [{ name: 'immich', host: '192.168.1.20:2283' }],
+    },
+  })
+  const list = [opened, change('1'), change('2')]
+  expect([...groupsOf(list, list)]).toEqual([['1', 'g1']])
+  expect(groupsOf([opened, change('1')], list).size).toBe(0)
+})

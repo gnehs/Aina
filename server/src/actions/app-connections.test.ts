@@ -2,7 +2,9 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EnvAnswer, HeaderList } from '../backend/contract'
+import type { Session } from '../core/actor'
 import type { AppManifest } from '../core/apps'
+import type { ChangeDetail } from '../core/change'
 import type { NodeId, ProjectId } from '../core/ids'
 import { mayBeOpened } from '../programs/address'
 import {
@@ -787,6 +789,65 @@ test('deleting the project ends what is on its way out for it', async () => {
   await closed.promise
 })
 
+type Recorded = {
+  changes: { id: string; kind: string; at: string; actor: { name: string }; detail: ChangeDetail | null }[]
+}
+const history = (session: Session) =>
+  s.world.ok<Recorded>(session, 'history.list_changes', { projectId: project, limit: 200 })
+const consents = async () =>
+  (await history(ann.session)).changes.filter((c) => c.detail?.change === 'app_connections').map((c) => c.detail)
+
+test('the history says which service the owner agreed to and took back, to people only, and nothing of a key', async () => {
+  const before = (await consents()).length
+  await agree('immich')
+  expect(await consents()).toHaveLength(before)
+  await act(ann, 'apps.withdraw_connection', { name: 'immich' })
+  await act(ann, 'apps.withdraw_connection', { name: 'immich' })
+  await agree('immich')
+  await paste(bo, 'immich', boKey)
+  await act(bo, 'apps.remove_connection_key', { name: 'immich', whose: 'mine' })
+  const it = { name: 'immich', host: `immich.test:${immich.port}` }
+  const about = { change: 'app_connections', node: app, title: '相簿', how: 'chosen' } as const
+  // The newest first.
+  expect((await consents()).slice(0, -before)).toEqual([
+    { ...about, agreed: [it], withdrawn: [] },
+    { ...about, agreed: [], withdrawn: [it] },
+  ])
+  const mine = await history(ann.session)
+  expect(mine.changes[0]).toMatchObject({ actor: { name: '安安' }, detail: { change: 'app_connections' } })
+  for (const word of [annKey, boKey, sharedKey, 'x-api-key', 'connection_key']) {
+    expect(JSON.stringify(mine)).not.toContain(word)
+  }
+  // As for the sites an app's pages reach (docs/decisions/46).
+  const theirs = JSON.stringify(await history(s.world.agentSession(agent)))
+  for (const word of ['app_connections', 'agree_connection', 'immich.test']) expect(theirs).not.toContain(word)
+})
+
+test('what people read as the history has the edits, whom an app is open to and what it may reach, and no other event', async () => {
+  const input = { projectId: project, limit: 200 }
+  const { changes } = await s.world.ok<Recorded>(ann.session, 'history.recent', input)
+  const kinds = new Set(changes.filter((c) => c.kind === 'event').map((c) => c.detail?.change))
+  expect([...kinds].sort()).toEqual(['app_access', 'app_connections'])
+  expect(changes.some((c) => c.kind === 'content')).toBe(true)
+  expect((await history(ann.session)).changes.map((c) => c.detail?.change)).toContain('created')
+  // Newest first, as one list.
+  expect(changes.map((c) => c.at)).toEqual(
+    changes
+      .map((c) => c.at)
+      .sort()
+      .reverse(),
+  )
+  expect(await s.world.invoke(s.world.agentSession(agent), 'history.recent', input)).toMatchObject({
+    ok: false,
+    error: { code: 'not_found' },
+  })
+  // Asked for as an undo, there is nothing to take back.
+  const consent = changes.find((c) => c.detail?.change === 'app_connections')
+  const { basis } = await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
+  const undone = await s.world.invoke(ann.session, 'history.undo', { projectId: project, basis, changeId: consent?.id })
+  expect(undone.ok).toBe(false)
+})
+
 test('deleting the app deletes its keys, and restoring it asks again', async () => {
   const { basis } = await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
   await s.world.ok(ann.session, 'tree.delete_node', { projectId: project, basis, nodeId: app })
@@ -797,4 +858,13 @@ test('deleting the app deletes its keys, and restoring it asks again', async () 
     [],
   ])
   expect(await code(call(ann))).toBe('not_agreed')
+  const at = (host: string) => `${host}:${immich.port}`
+  expect((await consents())[0]).toMatchObject({
+    ...{ title: '相簿', how: 'deleted', agreed: [] },
+    withdrawn: [
+      { name: 'immich', host: at('immich.test') },
+      { name: 'library', host: at('immich.test') },
+      { name: 'open', host: at('moving.test') },
+    ],
+  })
 })

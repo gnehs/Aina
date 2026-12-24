@@ -30,6 +30,7 @@ import {
   isDocChange,
   nodeOf,
   type Reading,
+  reachOf,
   titleOf,
   wordsOf,
 } from './describeChange'
@@ -361,7 +362,7 @@ export function RecentChanges({
         ? describeAutomation(c.detail) !== null
         : kind === 'event'
           ? describeTerminal(c.detail) !== null
-          : !nodeId || c.rows.some((r) => r.node === nodeId),
+          : !nodeId || reachOf(c.detail) === nodeId || c.rows.some((r) => r.node === nodeId),
     )
     const days: { day: string; entries: Entry[] }[] = []
     for (const c of shown) {

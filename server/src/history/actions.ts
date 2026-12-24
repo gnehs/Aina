@@ -1,5 +1,5 @@
 import { defineAction } from '../actions/define'
-import { projectFaceChanges } from '../core/change'
+import { appReachChanges, projectFaceChanges } from '../core/change'
 import { fail } from '../core/errors'
 import { idPrefix } from '../core/ids'
 import { ChangeIdSchema, ProjectIdSchema, z } from '../core/schema'
@@ -50,7 +50,12 @@ export const recentChanges = defineAction({
   input: listChanges.input.pick({ projectId: true, row: true, limit: true }),
   example: { projectId: exampleProject, limit: 20 },
   run: ({ handle, services }, { limit, row }) => ({
-    changes: services.history.list(handle, { limit: limit ?? 50, kind: 'content', also: projectFaceChanges, row }),
+    changes: services.history.list(handle, {
+      limit: limit ?? 50,
+      kind: 'content',
+      also: [...appReachChanges, ...projectFaceChanges],
+      row,
+    }),
   }),
 })
 

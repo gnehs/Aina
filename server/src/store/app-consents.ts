@@ -76,8 +76,8 @@ export function createAppConsentTable(db: Db) {
         .map((r) => r.node_id)
     },
     /** The app was deleted: whoever brings it back is asked again. */
-    forget(nodeId: NodeId): void {
-      db.run('DELETE FROM app_consents WHERE node_id = ?', [nodeId])
+    forget(nodeId: NodeId, kind: ConsentKind): void {
+      db.run('DELETE FROM app_consents WHERE node_id = ? AND kind = ?', [nodeId, kind])
     },
   }
 }
