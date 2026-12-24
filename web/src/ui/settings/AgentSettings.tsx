@@ -458,10 +458,7 @@ function Reach({ agent, reload }: { agent: Agent; reload: () => Promise<void> })
         ]}
       />
       {scope === 'listed' ? (
-        <p className="aina-hint">
-          {became}
-          {text.agentReach.listedHint}
-        </p>
+        <p className="aina-hint">{text.joins.passage([...(became ? [became] : []), text.agentReach.listedHint])}</p>
       ) : null}
       <Fold
         title={text.agentReach.projects}
