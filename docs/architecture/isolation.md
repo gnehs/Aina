@@ -30,7 +30,7 @@
 - 需要 Chromium 的測試在瀏覽器的容器裡跑，終端機的在終端機的容器裡跑，其他的在 `aina` 的容器裡跑。
 - `web/scripts/` 的步驟在主機上跑，而且一定要有 WebKit。先跑一次 `bunx playwright install chromium webkit`。v0.1 不再測 Firefox，最後一次是決定 26 的 153 ESR。
 
-amd64 在模擬的 x86_64 虛擬機裡，用較早的版本跑過容器的四段，網頁那段沒有跑：518 個測試過了 516 個，包括子程序上鎖、Chromium 的沙盒和終端機的隔離。沒過的兩個都是時間上限，模擬比這台 Mac 慢 5 到 16 倍：`imports/imports.test.ts` 的「a workbook that claims a huge area costs only what is in it」和 `browser/devtools.test.ts` 的「stays small and lets the picture and the person through when a page says ten thousand things a second」。之後的版本只補跑了把四種映像真的開起來的 18 個，全過。**真的 amd64 主機還沒跑過。**
+amd64 在模擬的 x86_64 虛擬機裡，用較早的版本跑過容器的四段，網頁那段沒有跑：518 個測試過了 516 個，包括子程序上鎖、Chromium 的沙盒和終端機的隔離。沒過的兩個都是時間上限，模擬比這台 Mac 慢 5 到 16 倍：`imports/imports.test.ts` 的「a workbook that claims a huge area costs only what is in it」和 `browser/devtools.test.ts` 的「stays small and lets the picture and the person through when a page says ten thousand things a second」。之後的版本只補跑了把四種映像真的開起來的 18 個，全過。真的 amd64 只在 GitHub Actions 上跑過其中兩部分：`test:confined`，和終端機、後端的 `test:terminal`。**這個完整的指令還沒有在真的 amd64 上跑過。**
 
 ## 1. 會執行或解析別人寫的東西的地方
 
