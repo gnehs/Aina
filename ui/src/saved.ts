@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
-/** How long typing has to rest: a 10 is not saved as a 1 on the way. */
-const TYPED_MS = 800
+/**
+ * How long a number has to rest: a 10 is not saved as a 1 on the way, and five presses are one change in the
+ * record. A row that leaves a filtered list once it is saved would also bring the next one under the finger.
+ */
+const REST_MS = 600
 
 type Work = { want: number | null; saved: number; running: boolean; timer?: ReturnType<typeof setTimeout> }
 
@@ -49,23 +52,30 @@ export function useSaved(given: number, onSave: (value: number) => Promise<unkno
     setLast(now.current.given)
     setBusy(false)
   }
-  // A row that leaves the list takes nothing unsaved with it.
+  // A row that leaves the list takes nothing unsaved with it, and neither does the page.
   const leave = useRef(save)
-  useEffect(() => () => void leave.current(), [])
+  useEffect(() => {
+    const go = () => void leave.current()
+    addEventListener('pagehide', go)
+    return () => {
+      removeEventListener('pagehide', go)
+      go()
+    }
+  }, [])
 
   return {
     shown: asked ?? String(given),
     problem,
     save,
     /** `value` is null while what was typed is no number to save. */
-    ask(text: string, value: number | null, typed: boolean) {
+    ask(text: string, value: number | null, rests: boolean) {
       const w = work.current
       setAsked(text)
       setProblem(null)
       setBusy(true)
       clearTimeout(w.timer)
       w.want = value
-      if (typed) w.timer = setTimeout(save, TYPED_MS)
+      if (rests) w.timer = setTimeout(save, REST_MS)
       else void save()
     },
     forget: () => setAsked(null),

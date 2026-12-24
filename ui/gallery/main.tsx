@@ -512,6 +512,13 @@ function Data() {
             </Badge>
           ))}
         </Inline>
+        <Grid>
+          {['', '、花椒、辣豆瓣醬、太白粉、雞高湯、米酒'].map((more) => (
+            <Card key={more} title="麻婆豆腐">
+              <Badge tone="warning">還差：板豆腐、豬絞肉、蒜{more}</Badge>
+            </Card>
+          ))}
+        </Grid>
       </Section>
       <Section title="狀態">
         <Stack>

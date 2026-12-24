@@ -181,6 +181,18 @@ async function gallery(browser: Browser) {
         await page.waitForTimeout(600)
         const found = await untidy(frame)
         assert(!found.length, `${at}: ${found.join(', ')}`)
+        const wide = await frame.locator('.aina-badge').evaluateAll((all) =>
+          all
+            .filter((b) => {
+              const words = document.createRange()
+              words.selectNodeContents(b)
+              const { right } = b.getBoundingClientRect()
+              const box = b.parentElement?.getBoundingClientRect().right ?? 0
+              return words.getBoundingClientRect().right > right + 1 || right > box + 1
+            })
+            .map((b) => b.textContent),
+        )
+        assert(!wide.length, `${at}: words out of their badge: ${wide.join(', ')}`)
         if (at === 'budget') assert(!(await frame.getByText('找不到欄位').count()), 'the example misses a column')
         const tall = await frame.evaluate(() => document.documentElement.scrollHeight)
         const size = views[view].viewport
@@ -361,18 +373,22 @@ async function gallery(browser: Browser) {
     assert((await form.getByLabel('開始').inputValue()) === '', 'the reset kept the date')
   })
 
-  await step(page, '清單上的數字加減和評分：改了就存，打字停下來才存，存不進去會回到原樣並說原因', async () => {
+  await step(page, '清單上的數字加減和評分：停下來就存，存不進去會回到原樣並說原因', async () => {
     const frame = await show(page, 'controls')
     const row = (name: string) => frame.getByRole('listitem').filter({ hasText: name })
     const saved = frame.locator('#stock-saved')
     const battery = row('電池')
-    // The second press comes while the first is being written: both arrive, in order.
     await battery.getByRole('button', { name: '減少' }).click({ clickCount: 2 })
-    await saved.filter({ hasText: /^電池 11、電池 10$/ }).waitFor()
+    await saved.filter({ hasText: /^電池 10$/ }).waitFor()
+    // While that is being written on: what comes next waits for it.
+    await battery.getByRole('button', { name: '減少' }).click()
+    await page.waitForTimeout(700)
+    await battery.getByRole('button', { name: '減少' }).click()
+    await saved.filter({ hasText: /^電池 10、電池 9、電池 8$/ }).waitFor()
     const field = battery.getByRole('spinbutton')
     await field.fill('')
     await field.pressSequentially('30', { delay: 200 })
-    await saved.filter({ hasText: /^電池 11、電池 10、電池 30$/ }).waitFor()
+    await saved.filter({ hasText: /^電池 10、電池 9、電池 8、電池 30$/ }).waitFor()
     assert((await field.inputValue()) === '30', 'the number went back')
     await row('紙杯').getByRole('button', { name: '增加' }).click()
     await row('紙杯').getByRole('alert').filter({ hasText: '你只能看，不能改' }).waitFor()

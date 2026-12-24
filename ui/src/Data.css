@@ -129,17 +129,23 @@
     }
   }
 
+  /* As wide as its words, up to the box it is in: longer ones wrap. */
   .aina-badge {
     display: inline-flex;
+    flex: none;
     align-items: center;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: 100%;
     gap: 5px;
     padding: 1px 7px;
     border-radius: 5px;
     background: var(--aina-hover);
     color: var(--aina-ink-muted);
     font-size: var(--aina-text-tiny);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     & svg {
+      flex: none;
       width: 13px;
       height: 13px;
     }

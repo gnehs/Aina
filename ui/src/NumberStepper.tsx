@@ -38,9 +38,7 @@ function Saving({ value, onSave, onChange, onBlur, ...rest }: SavingProps) {
       problem={problem}
       onChange={(e) => {
         onChange?.(e)
-        const input = e.currentTarget
-        // Not from the keyboard: the buttons give a whole number, with nothing more to come.
-        ask(input.value, held(input), document.activeElement === input)
+        ask(e.currentTarget.value, held(e.currentTarget), true)
       }}
       onBlur={(e) => {
         onBlur?.(e)
