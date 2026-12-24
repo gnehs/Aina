@@ -2,7 +2,7 @@
 
 ## 用 Docker 啟動
 
-需要 Docker 和 Docker Compose，用瀏覽器或終端機容器時要 Docker 26 以上。有兩種裝法：用發佈好的映像（下面這節，amd64 的 NAS 用這個），或[從原始碼建置](#從原始碼建置)。
+需要 Docker 和 Docker Compose，用瀏覽器或終端機容器時要 Docker 26 以上。要執行 AI 夥伴寫的 APP 後端時，主機的核心還要開 Landlock，[先檢查](#app-的後端要的核心)。有兩種裝法：用發佈好的映像（下面這節，amd64 的 NAS 用這個），或[從原始碼建置](#從原始碼建置)。
 
 ### 用發佈好的映像
 
@@ -230,8 +230,8 @@ bun run --cwd server settings set origins http://192.168.1.10:3000
 | 磁碟至少要留多少 | 1024 | 100–1048576 MB | 立刻 | `AINA_TERMINAL_MIN_FREE_MB` |
 | 執行 APP 的後端 | 開 | 開、關 | 立刻 | `AINA_APP_BACKEND` |
 | APP 後端一個程序的記憶體 | 512 | 320–4096 MB | 只影響之後新開的 | `AINA_APP_BACKEND_MEMORY_MB` |
-| APP 後端同時開幾個程序 | 16 | 1–200 個 | 立刻 | `AINA_APP_BACKEND_TOTAL` |
-| 一個 APP 最多幾個程序 | 8 | 1–100 個 | 立刻 | `AINA_APP_BACKEND_PER_APP` |
+| APP 後端同時開幾個程序 | 16 | 1–16 個 | 立刻 | `AINA_APP_BACKEND_TOTAL` |
+| 一個 APP 最多幾個程序 | 8 | 1–16 個 | 立刻 | `AINA_APP_BACKEND_PER_APP` |
 | 一個後端程序同時處理幾個請求 | 20 | 1–200 個 | 立刻 | `AINA_APP_BACKEND_REQUESTS` |
 | APP 後端排隊最多等多久 | 10 | 1–30 秒 | 立刻 | `AINA_APP_BACKEND_QUEUE_SECONDS` |
 | APP 後端多久內要開始回應 | 30 | 1–300 秒 | 只影響之後新開的 | `AINA_APP_BACKEND_ANSWER_SECONDS` |
@@ -404,6 +404,24 @@ Aina 每次啟動都會實際試一次。鎖不住時，**這六項功能會停�
 
 不需要 `privileged`，也不需要多給任何權限。做法和限制在[決定 33](../decisions/33-confined-children.md)。
 
+### APP 的後端要的核心
+
+APP 的後端在終端機容器裡執行，靠 Linux 核心的 Landlock 隔開不同的人。核心沒有 Landlock 時**只有後端不執行，其他功能照常**。在主機上執行：
+
+```sh
+uname -r
+cat /sys/kernel/security/lsm
+```
+
+第一行要是 5.13 以上，第二行要有 `landlock`，例如 `lockdown,capability,landlock,yama,apparmor`。不符合時：
+
+| 看到什麼 | 怎麼修 |
+|---|---|
+| 版本比 5.13 舊 | 更新主機的系統。更新不了就把 Aina 裝在虛擬機器裡，裡面用新的 Linux |
+| 版本夠，但沒有 `landlock` | 執行 `grep CONFIG_SECURITY_LANDLOCK /boot/config-$(uname -r)`，沒有這個檔案就用 `zgrep CONFIG_SECURITY_LANDLOCK /proc/config.gz`。是 `=y` 就把 `landlock` 加進開機參數 `lsm=` 的清單，原本的項目都要留著，再重新開機。不是 `=y` 就代表核心沒有編入，把 Aina 裝在虛擬機器裡 |
+
+NAS 的核心常常比較舊，或沒有編入 Landlock，安裝前先查。啟動之後以紀錄為準：`docker compose logs terminal | grep 'backend program'` 有 `backend program ready` 就是可以執行。不能執行時畫面上會看到什麼，見[終端機](terminal.md#app-的後端)。
+
 ## 升級
 
 用發佈好的映像時，在放 `compose.yaml` 的資料夾：
@@ -416,7 +434,7 @@ docker compose pull && docker compose up -d
 
 `main` 每週一會用當週的 Debian 和 Alpine 套件（包括 Chromium）重新發佈，所以沒有新版本時，每週跑一次上面那行就拿得到安全修補。版本號的標籤（例如 `1.2.3`）發佈後不再更新。
 
-[版本說明](https://github.com/gnehs/Aina/releases)提到 `compose.yaml` 有改時，照安裝的第 2 步重新取出檔案，再跑上面那行。
+[版本說明](https://github.com/gnehs/Aina/releases)提到 `compose.yaml` 有改時，照安裝的第 2 步重新取出檔案，再跑上面那行。忘了更新的話，APP 的後端不會執行，節點上會寫原因，其他照常。
 
 從原始碼建置時：
 

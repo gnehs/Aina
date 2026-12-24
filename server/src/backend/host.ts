@@ -123,6 +123,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   let told = nothingTold
   let live = config.read(told)
   const processes = new Set<Process>()
+  /** Ended and in no place any more, but something they started could not be stopped yet. */
+  const leaving = new Set<Process>()
   const line = createLine<Run>()
   const runs = new Map<string, Run>()
   /** Units that are being ended at once: nothing new starts for them until they are. */
@@ -243,7 +245,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   const current = (key: string) => [...processes].find((p) => p.key === key && !p.retired)
   const active = (p: Process) => [...p.runs].filter((r) => r.phase !== 'after').length
   /** How many processes there can really be. What one person and one app may have goes by this. */
-  const places = () => live.total
+  const places = () => Math.min(live.total, sandbox.most())
   /** Half, so that there is something left for the next, however many apps they open. */
   const personFull = (share: string) =>
     [...processes].filter((p) => p.share === share).length >= Math.ceil(places() / 2)
@@ -421,10 +423,15 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       for (const run of [...p.runs]) finish(run, { code: 'crashed', detail: 'the process was ended' })
       // Still on the way: what it starts is ended too.
       await Promise.race([p.starting.catch(() => undefined), p.gone.promise])
-      await p.box?.end().catch((e) => log(`backend: ${e instanceof Error ? e.message : String(e)}`))
+      const ended = await p.box?.end().catch((e) => log(`backend: ${e instanceof Error ? e.message : String(e)}`))
+      const left = ended?.left
+      if (left) leaving.add(p)
       processes.delete(p)
-      p.gone.resolve()
       done.resolve()
+      dispatch()
+      await left
+      leaving.delete(p)
+      p.gone.resolve()
       dispatch()
     })()
     // What waits for a program that never comes would wait for good.
@@ -582,7 +589,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       if (p.closing || !p.box) continue
       const usage = p.box.usage()
       const temporary = p.box.temporary()
-      if (temporary.bytes > temporaryCap.bytes || temporary.entries > temporaryCap.entries) {
+      if (temporary && (temporary.bytes > temporaryCap.bytes || temporary.entries > temporaryCap.entries)) {
         fail(p, { code: 'crashed', detail: 'it filled its folder for temporary files' })
       } else if (usage && usage.memoryMb > live.process.memoryMb) {
         fail(p, { code: 'crashed', detail: 'it used more memory than it may' })
@@ -608,11 +615,12 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
 
   // ——— aina ———
 
+  /** Resolves once nothing of them runs. */
   async function end(which: (p: { key: string }) => boolean, graceMs: number, keys: readonly string[]) {
     for (const key of keys) ending.add(key)
     try {
       for (const run of line.all()) if (which(run)) finish(run, { code: 'busy', detail: '' })
-      const theirs = [...processes].filter(which)
+      const theirs = [...processes, ...leaving].filter(which)
       const timers = theirs.map((p) => {
         p.retired = true
         if (graceMs <= 0 || !p.runs.size) void close(p)
@@ -624,7 +632,11 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       for (const key of keys) ending.delete(key)
     }
   }
-  const endAll = () => end(() => true, 0, [])
+  /** Does not wait for what cannot be stopped: aina could never connect again. */
+  async function endAll() {
+    for (const run of line.all()) finish(run, { code: 'busy', detail: '' })
+    await Promise.all([...processes].map(close))
+  }
 
   const newRun = (id: string, unit: UnitKey | null, share: string, work: Work): Run => ({
     id,
@@ -732,7 +744,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     },
     units() {
       // A process that is idle has no run, and one who waits has no process.
-      const all = [...line.all(), ...processes]
+      const all = [...line.all(), ...processes, ...leaving]
       return { units: [...new Map(all.flatMap((x) => (x.unit ? [[x.key, x.unit] as const] : []))).values()] }
     },
     async end({ units, graceMs }) {

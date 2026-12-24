@@ -38,7 +38,7 @@ amd64 在模擬的 x86_64 虛擬機裡，用較早的版本跑過容器的四段
 |---|---|---|---|---|
 | APP 前端 | 打開的人的瀏覽器分頁，沒有來源（CSP `sandbox`） | 不在伺服器上 | 頁面裡 15 分鐘的 token，每個請求重新檢查登入和權限，用分享連結進來的檢查連結。沒有 cookie | 自己的 `/app/<名稱>/` 和宣告過的節點 |
 | 開發中的 APP（決定 38） | 畫面在開發者的瀏覽器，和 APP 前端相同。Vite 在終端機容器裡 | 專案的使用者 | Vite 沒有。頁面的和 APP 前端相同，資料唯讀 | 畫面和 APP 前端相同，Vite 和終端機指令相同。aina 不連進專案，由終端機程式代為讀取 |
-| APP 後端（決定 28） | 終端機容器裡的程序，由另一支執行程式開 | 每個程序一個，40000 到 49999。同時一個「APP 的版本加一個人」 | 沒有。只能經自己的 socket 請 aina 做事 | 自己的暫存資料夾、`/dev/shm`。沒有網路 |
+| APP 後端（決定 28） | 終端機容器裡的程序，由另一支執行程式開 | 每個程序一個，40000 到 49999。同時一個「APP 的版本加一個人」 | 沒有。只能經自己的 socket 請 aina 做事 | 自己的暫存資料夾，一個程序一個檔案系統。系統程式只能讀。沒有網路 |
 | APP 的建置 | aina 的子程序（`apps/build.ts`） | 和 aina 相同，但先鎖住自己（決定 33） | 沒有，環境變數只有 `NODE_ENV` | 不能開 socket |
 | 終端機指令 | 終端機容器裡的程序 | 每個專案一個，20000 到 39999 | 沒有。多一把指令執行期間有效的鑰匙，git 和 `pnpm` 用 | 自己的工作資料夾、`/dev/shm`、專案的代理 |
 | 瀏覽器裡的網頁 | 瀏覽器容器裡 Chromium 的 renderer | 全部人共用 `PUID` | 那個人在各網站的登入狀態 | 每個人一個資料夾，網路只有代理 |
@@ -77,17 +77,21 @@ T1 到 T11 的 Linux 部分在 `bun run test` 裡會跳過，`bun run --cwd serv
 | 編號 | 不能碰到什麼 | 由哪一層擋 | 失效時的第二層 | 測試 | 狀態 |
 |---|---|---|---|---|---|
 | K1 | 終端機指令改不到、讀不到、停不掉執行中的後端，也打不開它和 aina 的 socket | 另一個系統使用者（`backend/users.ts`），程式屬於 root、只能讀（`backend/linux.ts`） | socket 0600，在只有 aina 進得去的資料夾 | `backend/apart.test.ts`「the commands of a project can do nothing to a running backend, nor open the socket to aina」 | 有測試 |
-| K2 | aina 的檔案、專案、別的後端 | 自己的使用者，沒有任何權限（`programs/linux-steps.ts` 的 `alone`） | 能寫的只有自己的暫存資料夾和共用記憶體 | `backend/apart.test.ts`「a backend reads and writes nothing that is not its own」、「everywhere a backend can write is its own, or is cleared when it ends」 | 有測試 |
+| K2 | aina 的檔案、專案、別的後端 | 自己的使用者，沒有任何權限（`programs/linux-steps.ts` 的 `alone`） | Landlock 只列出可以用的檔案，能寫的只有自己的暫存資料夾和不留東西的裝置 | `backend/apart.test.ts`「a backend reads and writes nothing that is not its own」、`backend/shared.test.ts`「of all there is on the machine, a backend can write only to its own folder and to devices that keep nothing」 | 有測試 |
 | K3 | 任何網路、aina、這台機器的埠 | 自己的空網路 | 手上只有連到執行程式的那一個 socket | `backend/apart.test.ts`「a backend reaches no network: not out, not the host, not aina, not this machine」、「a backend holds no way in or out but its own socket」 | 有測試 |
-| K4 | 上一個人留下的東西 | 一個人一個程序 | 結束時清掉使用者的程序和共用記憶體；建的檔案預設只有自己讀得到 | `backend/apart.test.ts`「what one person’s process left, the next person finds nowhere」、`backend/host.test.ts`「another person, version or mode never shares a process」 | 有測試 |
+| K4 | 上一個人留下的東西 | 一個人一個程序 | 除了自己的暫存資料夾沒有地方能寫，結束時清掉使用者的程序和那個資料夾，清不掉時位置不給別人，每 5 秒再試（`backend/linux.ts`） | `backend/apart.test.ts`「what one person’s process left, the next person finds nowhere」、「what cannot be stopped keeps its place, and is not said to be gone until it is」、`backend/shared.test.ts`「two backends at once pass nothing on, and the next person finds nothing of the one before」、`backend/host.test.ts`「another person, version or mode never shares a process」 | 有測試 |
 | K5 | 沒人用時留在背景、結束後再向 aina 要東西 | 2 秒後清掉那個使用者的所有程序 | 執行結束後 `env` 一律回 `over` | `backend/apart.test.ts`「two seconds after the last request nothing of it runs, and nothing it left running asks for anything」、`backend/host.test.ts`「once a run is over nothing it kept can ask aina for anything」 | 有測試 |
-| K6 | 吃光 CPU、記憶體、程序數、暫存空間 | 核心的上限（`prlimit`） | 每秒看一次，超過就結束 | `backend/apart.test.ts`「a loop, a hoard of memory and a swarm of processes hurt no one else and leave nothing」、`backend/host.test.ts`「a process that fills its folder for temporary files is ended」、「a process that uses up its CPU time is ended, and replaced when half of it is used」、「memory: a program that takes too much fails alone」 | 有測試 |
+| K6 | 吃光 CPU、記憶體、程序數、暫存空間 | 核心的上限（`prlimit`，暫存空間是各自的 tmpfs） | CPU 和記憶體看整個使用者的總和，每秒比對一次，超過就結束（`backend/linux.ts`、`spent.ts`）。不算在程序身上的記憶體由 `backend/filter.ts` 擋 | `backend/apart.test.ts`「a loop, a hoard of memory and a swarm of processes hurt no one else and leave nothing」、`backend/hoard.test.ts`「no more memory than it may, also where it shows on none of its processes」、「no more room than it has, by files that are deleted and still open」、「no more CPU time than it may, also by processes that are gone when it is looked at」、`backend/shared.test.ts`「one that fills its folder fails alone, and keeps no one else from writing」、`backend/host.test.ts`「a process that uses up its CPU time is ended, and replaced when half of it is used」、「memory: a program that takes too much fails alone」 | 有測試 |
 | K7 | 一個人或一個 APP 塞滿所有位置 | 一個人連同他的 AI 夥伴最多一半的程序，一個 APP 至少留一個，每個程序和整台的上限，輪流 | 排隊有時間和數量上限，占著不放的程序會被請出去 | `backend/host.test.ts`「one person asking for everything does not keep another waiting」、「places: so many requests at once in a process, processes for an app and in all, then a wait, then busy」、`backend/limits.test.ts`「one person’s slow requests in many apps leave places for another, and the rest of them are told it is busy」、「an app many people use leaves a place for another app」、「someone whose turn it is gets a place, though the first in line waits for a full process of their own」 | 有測試 |
-| K8 | 沒有隔離時執行 | 啟動時檢查並試開一個程序（`backend/host.ts`），沒過就不提供 | 沒有不隔離的跑法 | `backend/apart.test.ts`「when it cannot change users」、「when it cannot make a network of its own」、「when a process could open the socket of aina」、「when the limits that are set start no process」、`backend/host.test.ts`「without the locks it says why and runs nothing」 | 有測試 |
+| K8 | 沒有隔離時執行 | 啟動時檢查並試開一個程序（`backend/host.ts`），沒過就不提供 | 沒有不隔離的跑法 | `backend/apart.test.ts`「when it cannot change users」、「when it cannot make a network of its own」、「when the kernel has no Landlock」、「when the files of others are not closed after all」、「when a process could open the socket of aina」、「when compose.yaml gives processes no file systems of their own」、「when the limits that are set start no process」、`backend/host.test.ts`「without the locks it says why and runs nothing」 | 有測試 |
 | K9 | 後端在自己的 socket 上亂說話 | 每一則都檢查（`backend/pipe.ts`），不合的結束那個程序 | `env` 呼叫只交給發起的那次執行 | `backend/apart.test.ts`「a process that lies on its socket only ends itself」 | 有測試 |
+| K10 | 同時在跑的另一個後端，兩邊故意配合也一樣 | 檔案由 Landlock 擋（`programs/linux-steps.ts`），socket、檔案鎖、監看檔案和 System V 由 seccomp 擋（`backend/filter.ts`），POSIX 訊息佇列和抽象 socket 各有自己的 namespace | 啟動時從裡面試，少一項就不提供 | `backend/shared.test.ts`「each way does pass something between two users that nothing keeps apart」、「two backends at once pass nothing on, and the next person finds nothing of the one before」 | 有測試 |
+| K11 | 終端機指令留給後端的東西 | 同 K10 | 同 K10 | `backend/shared.test.ts`「a backend finds nothing a command of a project left for it」 | 有測試 |
+| K12 | 後端留給終端機指令的東西 | 同 K10 | 後端的資料夾只有它自己進得去 | `backend/shared.test.ts`「a command of a project finds nothing a backend left for it, but the programs it starts and the files it opens」 | 有測試 |
+| K13 | 終端機指令看到後端啟動的程式、參數和它開了哪些系統檔案 | 沒有，和 T11 一樣 | 後端看不到任何人的 | 同 K12，那個測試寫明只剩這三種 | 擋不住 |
 | K14 | 一個程序吃光執行程式的記憶體 | 還有 1 MB 沒讀時不聽它說話（`backend/sandbox.ts`），替一個人留著的內容最多 64 MB（`backend/host.ts`） | 一則最長 5 MB | `backend/limits.test.ts`「a process that asks and does not read is not listened to until it does, and then is answered all of it」、「what is kept for one person has an end, and others are served」、「nor is more kept of answers a process does not read」、「answers with a waitUntil that does not end are not piled up without end」 | 有測試 |
 | K15 | 讓執行程式結束，或連累同一個人的其他請求 | 太大或包太多層的在程序裡先擋（`backend/boot.ts`），沒擋到的不收（`backend/pipe.ts`），執行程式自己的檢查出錯時只結束那個程序 | 執行程式結束後會自己再開 | `backend/limits.test.ts`「what is too large to be sent fails alone and says why」、「data nested without end ends the process that sends it, and keeps no one waiting」、「when a limit is changed and trying it goes wrong, it says so, runs on, and tries again」、「a process whose folder cannot be looked through does not end the program」 | 有測試 |
-| K10 | 故意經 `/dev/shm` 或 `/dev/mqueue` 傳給同時在跑的另一個後端或指令 | 沒有 | 預設權限只有自己、結束時清掉 | 沒有 | 擋不住 |
+| K16 | 後端用 `stat` 問別人檔案的大小、時間，和別的程序開了幾個檔案 | 沒有。Landlock 不管 `stat` | 讀不到內容，兩邊要故意配合又同時在跑（決定 28「擋不住的」） | 沒有 | 擋不住 |
 
 K 列的 Linux 部分只在 arm64 的容器裡跑過，amd64 還沒跑。
 
@@ -282,7 +286,7 @@ K 列的 Linux 部分只在 arm64 的容器裡跑過，amd64 還沒跑。
 | G8 | 已補上：終端機裡的 `pnpm` 接到平台的套件通道 | 決定 32 | 不用 | 不用 | C8、C9、C10 |
 | G9 | 已補上：`verify-apps.ts` 的「惡意 APP」步驟在 Chromium 和 WebKit 都跑。沒裝 WebKit 時只跑 Chromium，結果會寫明。v0.1 不再測 Firefox，最後一次是決定 26 的 153 ESR | main | 升級瀏覽器或改 `app-policy.ts` 的人 | 加 `VERIFY_ENGINES=webkit` 再跑，沒有 WebKit 就失敗 | 兩種瀏覽器都拿不到 Aina 的資料 |
 | G10 | 終端機和瀏覽器不知道 Aina 的網址時，不會停用。改網址後有沒有立刻擋住，也沒有測試 | main 和 `settings` | 已修，見 T6、B2、C20、F9 和 F10 | aina 一連上就先送網址，沒有收到任何網址時不提供 | C20 和 F9 |
-| G11 | APP 後端做好了，見 K1 到 K10、C11 和 C12。訪客用後端（C13）只有預設擋住，開放的部分還沒做 | 決定 28 | 之後的分支 | 照決定 28 | C13 |
+| G11 | APP 後端做好了，見 K1 到 K16、C11 和 C12。訪客用後端（C13）只有預設擋住，開放的部分還沒做 | 決定 28 | 之後的分支 | 照決定 28 | C13 |
 | G12 | Aina 的公開別名認不出來（`programs/reach.ts` 的 `byAddress`）。CONNECT 裡面也不檢查，同一個 CDN 上的其他網站可能連得到（推測） | main | 不修，寫在[終端機的說明](../guide/terminal.md#可以連到哪裡) | 不用 | 不用 |
 | G13 | README 有幾處和實際不同 | main | 已改好，說明搬到 `docs/guide/` | 不用 | 不用 |
 

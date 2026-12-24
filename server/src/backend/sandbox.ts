@@ -11,7 +11,16 @@ import { type FromProcess, maxFromProcess, readSaid, type ToProcess } from './pi
 
 /** Why nothing can run here, by the name of the sentence in `backendWords`, and what was seen. */
 export type Obstacle = {
-  readonly problem: 'mac' | 'system' | 'no_users' | 'no_network' | 'not_apart' | 'missing_tools' | 'cannot_start'
+  readonly problem:
+    | 'mac'
+    | 'system'
+    | 'no_users'
+    | 'no_network'
+    | 'no_landlock'
+    | 'old_compose'
+    | 'not_apart'
+    | 'missing_tools'
+    | 'cannot_start'
   readonly detail: string
 }
 
@@ -36,7 +45,7 @@ export type Listener = {
 
 /** Of the process the program runs in: its CPU time since it started, and the most memory it has had. */
 export type Used = { readonly cpuMs: number; readonly peakMb: number }
-/** The same CPU time, and the memory of that process and everything it started, now. */
+/** Of that process and everything it started: the CPU time so far, also of what ended, and the memory now. */
 export type Usage = { readonly cpuMs: number; readonly memoryMb: number }
 
 export type Boxed = {
@@ -47,16 +56,24 @@ export type Boxed = {
   used(): Used | null
   /** Asked once a second, for the limits. */
   usage(): Usage | null
-  /** What lies in its folder for temporary files. */
-  temporary(): { readonly bytes: number; readonly entries: number }
+  /** What lies in its folder for temporary files. null: the kernel lets it take no more than it may. */
+  temporary(): { readonly bytes: number; readonly entries: number } | null
   /** Ends it and everything it started, and removes what it left. */
-  end(): Promise<void>
+  end(): Promise<Ended>
 }
+
+/**
+ * `left`: something of it still runs. Until this resolves, trying goes on, and its place is not given to
+ * anyone: `most()` is one less.
+ */
+export type Ended = { readonly left: Promise<void> | null }
 
 export type Sandbox = {
   readonly kind: 'linux' | 'macos'
   /** Gets ready, and says why processes cannot be kept apart here. */
   check(): Promise<Obstacle | null>
+  /** How many processes there can be at once now, whatever is set. Known once it was checked. */
+  most(): number
   /** Resolves once the process has connected, before it has been told anything. */
   start(
     o: { readonly source: Uint8Array; readonly limits: ProcessLimits; readonly timeZone: string | null },
@@ -72,7 +89,7 @@ export type Sandbox = {
 const maxUnread = 1024 * 1024
 /** What keeping one frame takes besides its bytes, roughly. */
 const frameCost = 512
-/** What the temporary files of one process may come to. The container caps all of them together. */
+/** What the temporary files of one process may come to. compose.yaml says the same for Linux. */
 export const temporaryCap = { bytes: 64 * 1024 * 1024, entries: 10_000 } as const
 
 /** Stops counting past the cap. Links are not followed: the process may put them anywhere at any moment. */

@@ -1,28 +1,91 @@
 /**
  * Linux: each process is a system user of its own, in a network of its own that holds nothing but loopback,
- * reached by the steps the terminal takes (programs/linux-steps.ts). The limits on its memory, its CPU time
- * and its processes are the kernel's.
+ * reached by the steps the terminal takes (programs/linux-steps.ts). Of the machine's files it has the
+ * system's programs, to read, and one folder of its own, on a file system of its own: there is no place two
+ * of them could both write to. The kernel limits its files, how many processes it is, and the memory and the
+ * CPU time of each of them. What all of them take together is looked at here.
  */
 import {
   chmodSync,
   chownSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { createServer } from 'node:net'
-import { join } from 'node:path'
-import { createSteps, findTools, type Start, systemPath, type Tools } from '../programs/linux-steps'
-import { endUser, everyone } from '../programs/linux-users'
-import { connected, folderUse, listenFor, type Sandbox, talk, temporaryCap } from './sandbox'
+import { dirname, join } from 'node:path'
+import {
+  type Closed,
+  createSteps,
+  findTools,
+  knownRights,
+  type Start,
+  systemPath,
+  type Tools,
+} from '../programs/linux-steps'
+import { endUser, everyone, type Held } from '../programs/linux-users'
+import { refusedCalls } from './filter'
+import { connected, type Ended, listenFor, type Sandbox, talk } from './sandbox'
+import { createSpent, type Seen, tick } from './spent'
 import { createUsers, firstBackendUser, lastBackendUser, otherUser } from './users'
 
 /** The terminal's commands go at 500, this program at 0. */
 const oom = 300
-const ticksPerSecond = 100
+
+/** What programs are made of and look things up in. Not /proc, /dev, /sys, /run, /tmp or anyone's work. */
+const systemFolders = ['/bin', '/etc', '/lib', '/lib64', '/sbin', '/usr']
+const devices = ['/dev/full', '/dev/null', '/dev/random', '/dev/urandom']
+/** Written to, it would give shared memory that no process is seen to hold. */
+const onlyRead = ['/dev/zero']
+
+/**
+ * Files, sockets and pipes one process may have open. All that 64 processes can hold in sockets then still fits
+ * in the container, however late it is seen.
+ */
+const mostOpen = 256
+/** What a pipe holds that was written and not read is nobody's memory: 64 KB, and a pipe has two ends. */
+const openKb = 32
+/** So is what is on its way through a socket. More than this it cannot ask for (filter.ts). */
+const askSocketRoom = `use Socket; socketpair(my $a, my $b, AF_UNIX, SOCK_STREAM, 0) or die $!;
+print unpack('i', getsockopt($a, SOL_SOCKET, SO_SNDBUF))`
+
+const openBy = (pid: number) => {
+  try {
+    return readdirSync(`/proc/${pid}/fd`).length
+  } catch {
+    return 0
+  }
+}
+
+/** All there are in the network of `pid`, also those on their way to another process. */
+const sockets = (pid: number) => {
+  try {
+    return readFileSync(`/proc/${pid}/net/unix`, 'utf8').trim().split('\n').length - 1
+  } catch {
+    return 0
+  }
+}
+
+function timesOf(pid: number): Seen | null {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const all = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+    const at = (n: number) => Number(all[n])
+    const up = Number.parseFloat(readFileSync('/proc/uptime', 'utf8')) * 1000
+    const [own, waited] = [(at(11) + at(12)) * tick, (at(13) + at(14)) * tick]
+    return { pid, parent: at(1), own, waited, age: up - at(19) * tick }
+  } catch {
+    return null
+  }
+}
+
+/** How long after a user could not be cleared that is tried again. */
+const againMs = 5_000
 
 const isBackendUser = (uid: number) => uid >= firstBackendUser && uid <= lastBackendUser
 const signal = (pid: number) => {
@@ -36,6 +99,12 @@ const signal = (pid: number) => {
 export function createLinux(opts: {
   /** Sockets and programs, not on the data disk. Root's, and where there is one, a tmpfs of its own. */
   readonly runtime: string
+  /**
+   * Folders for temporary files, one for each process there may be at once and one for `trial`. Each is a
+   * file system of its own with its own size, so one that is full is full for one process only, and is in a
+   * folder with nothing else in it (compose.yaml).
+   */
+  readonly temporary: () => readonly string[]
   /** This program, as started: it also is what runs in each process. */
   readonly self: readonly [bun: string, entry: string]
   /** aina's socket, which no process may open. */
@@ -50,6 +119,7 @@ export function createLinux(opts: {
     return {
       kind: 'linux',
       check: async () => ({ problem: 'missing_tools', detail: found.missing }),
+      most: () => 0,
       start: () => Promise.reject(new Error(`no ${found.missing}`)),
       trial: () => ({ source: new Uint8Array(), done: () => undefined }),
       kill: () => undefined,
@@ -59,14 +129,102 @@ export function createLinux(opts: {
   const steps = createSteps(tools)
   const by = { tools, steps }
   let users = createUsers([])
-  const clear = (uid: number) => endUser(uid, by, opts.log)
+  /** Those of `opts.temporary` that can be used, those of them that are free, and those someone still runs in. */
+  let places: string[] = []
+  const free: string[] = []
+  const stuck = new Set<string>()
+  let rights = knownRights[0] ?? []
+  let socketKb = 0
 
-  /** The runtime folder may be a mount, so it stays and its content goes. */
-  function prepare() {
+  const [bun, entry] = opts.self
+  const read = [...new Set([...systemFolders, `/${entry.split('/')[1]}`])].filter((path) => existsSync(path))
+  /** `/proc/self` is the process itself: what it starts sees nothing of /proc, and nobody sees another. */
+  const closed = (dir: string, own: string): Closed => ({
+    files: { rights, read: [...read, '/proc/self', dir], files: onlyRead, devices, own },
+    calls: join(dir, 'calls'),
+  })
+
+  const empty = (folder: string) => {
+    for (const name of readdirSync(folder)) rmSync(join(folder, name), { recursive: true, force: true })
+  }
+  /** The folder may be a mount, so it stays and its content goes. */
+  function prepare(running: readonly number[]) {
     mkdirSync(opts.runtime, { recursive: true })
-    for (const name of readdirSync(opts.runtime)) rmSync(join(opts.runtime, name), { recursive: true, force: true })
+    empty(opts.runtime)
     // Passed through by every process, listed by none.
     chmodSync(opts.runtime, 0o711)
+    // One that is no file system of its own would be filled for all.
+    const seen = new Set([statSync('/').dev])
+    places = opts.temporary().filter((folder) => {
+      const { dev } = statSync(folder)
+      if (seen.has(dev) || dev === statSync(dirname(folder)).dev) return false
+      seen.add(dev)
+      return true
+    })
+    for (const folder of places) {
+      const uid = running.find((uid) => existsSync(join(folder, `${uid}`)))
+      if (uid !== undefined) keep(uid, folder)
+      else {
+        giveTo(0, folder)
+        empty(folder)
+        free.push(folder)
+      }
+    }
+  }
+  /** The one above goes with it: how full a file system is shows to all who can get to where it is mounted. */
+  const giveTo = (uid: number, folder: string) => {
+    for (const path of [dirname(folder), folder]) {
+      chownSync(path, 0, uid)
+      chmodSync(path, uid ? 0o710 : 0o700)
+    }
+  }
+  const folderOf = (uid: number) => join(opts.runtime, `${uid}`)
+  /** Whether nothing of `uid` is left. Only then can the next one have its number and its folder. */
+  async function freed(uid: number, place: string, log = opts.log) {
+    try {
+      // What still runs could put links where this deletes as root.
+      if (!(await endUser(uid, by, log))) return false
+      rmSync(folderOf(uid), { recursive: true, force: true })
+      giveTo(0, place)
+      empty(place)
+    } catch (e) {
+      log(`user ${uid}: ${e instanceof Error ? e.message : String(e)}`)
+      return false
+    }
+    stuck.delete(place)
+    free.push(place)
+    users.give(uid)
+    return true
+  }
+  async function keep(uid: number, place: string) {
+    stuck.add(place)
+    do await new Promise((done) => setTimeout(done, againMs).unref())
+    while (!(await freed(uid, place, () => undefined)))
+    opts.log(`user ${uid} is cleared after all`)
+  }
+
+  /** By their user, those that run: what to do with all that runs as it. */
+  const looks = new Map<number, (seen: readonly Held[]) => void>()
+  let looking = false
+  /**
+   * One look at everything for all of them, 0.4 ms. Never at the same distance: programs that start and end
+   * in step with it would not be seen.
+   */
+  function lookSoon() {
+    looking = looks.size > 0
+    if (!looking) return
+    setTimeout(
+      () => {
+        try {
+          const all = Map.groupBy(everyone(), (p) => p.uid)
+          for (const [uid, look] of looks) look(all.get(uid) ?? [])
+        } catch (e) {
+          opts.log(`backend: looking at what runs: ${e instanceof Error ? e.message : String(e)}`)
+        }
+        lookSoon()
+      },
+      40 + Math.random() * 120,
+    )
   }
 
   return {
@@ -75,46 +233,68 @@ export function createLinux(opts: {
     async check() {
       if (process.getuid?.() !== 0) return { problem: 'no_users', detail: 'not root' }
       try {
-        prepare()
         users = createUsers(opts.aina())
-        // What a run of this program before this one left behind.
-        for (const uid of new Set(everyone().map((p) => p.uid))) if (isBackendUser(uid)) await clear(uid)
+        // What a run of this program before this one left behind, before its folders are given to others.
+        const running: number[] = []
+        for (const uid of new Set(everyone().map((p) => p.uid))) {
+          if (!isBackendUser(uid) || (await endUser(uid, by, opts.log))) continue
+          users.keep(uid)
+          running.push(uid)
+        }
+        prepare(running)
         const says = ({ argv, cwd, env }: Start) => {
           const run = Bun.spawnSync([...argv], { cwd, env })
           return { said: run.stdout.toString().trim(), error: run.stderr.toString().trim() }
         }
         const who = says(steps.user(otherUser, [tools.bash, '-c', 'echo $UID']))
         if (who.said !== String(otherUser)) return { problem: 'no_users', detail: who.error }
+        socketKb = Number(says(steps.user(otherUser, [tools.perl, '-e', askSocketRoom])).said) / 1024
+        if (!(socketKb > 0)) return { problem: 'system', detail: 'how much a socket holds cannot be told' }
         const within = { cwd: '/', env: { PATH: systemPath } }
         const limits = { oom, processes: 64 }
         const apart = says(steps.alone(otherUser, limits, [tools.bash, '-c', 'echo apart'], within))
         if (apart.said !== 'apart') return { problem: 'no_network', detail: apart.error }
-        return null
+        let refused = ''
+        for (rights of knownRights) {
+          const { files } = closed(opts.runtime, opts.runtime)
+          const held = says(steps.alone(otherUser, limits, [tools.bash, '-c', 'echo held'], within, { files }))
+          if (held.said === 'held') {
+            if (places.length > 1) return null
+            return { problem: 'old_compose', detail: 'no file systems of their own for temporary files' }
+          }
+          refused = held.error
+        }
+        return { problem: 'no_landlock', detail: refused }
       } catch (e) {
         return { problem: 'system', detail: e instanceof Error ? e.message : String(e) }
       }
     },
 
+    most: () => places.length - stuck.size - 1,
+
     async start({ source, limits, timeZone }, listener) {
+      const place = free.shift()
+      if (place === undefined) throw new Error('no folder left for temporary files')
       const uid = users.take()
-      if (uid === null) throw new Error('no number left for a process')
-      const dir = join(opts.runtime, `${uid}`)
+      if (uid === null) {
+        free.push(place)
+        throw new Error('no number left for a process')
+      }
+      const dir = folderOf(uid)
       let child: Bun.Subprocess<'ignore', 'pipe', 'pipe'> | null = null
-      let ending: Promise<void> | null = null
+      let ending: Promise<Ended> | null = null
       const end = () => {
+        looks.delete(uid)
         ending ??= (async () => {
           if (child) signal(child.pid)
-          const empty = await clear(uid)
-          // What still runs could put links where this deletes as root. Its folder and its number then stay.
-          if (!empty) return
+          if (!(await freed(uid, place))) return { left: keep(uid, place) }
           await child?.exited
-          rmSync(dir, { recursive: true, force: true })
-          users.give(uid)
+          return { left: null }
         })()
         return ending
       }
       try {
-        if (!(await clear(uid))) throw new Error(`user ${uid} is not free`)
+        if (!(await endUser(uid, by, opts.log))) throw new Error(`user ${uid} is not free`)
         rmSync(dir, { recursive: true, force: true })
         mkdirSync(dir, { mode: 0o750 })
         chownSync(dir, 0, uid)
@@ -123,7 +303,9 @@ export function createLinux(opts: {
         writeFileSync(file, source, { mode: 0o640 })
         chownSync(file, 0, uid)
         chmodSync(file, 0o640)
-        const temporary = join(dir, 'tmp')
+        writeFileSync(join(dir, 'calls'), refusedCalls(), { mode: 0o644 })
+        giveTo(uid, place)
+        const temporary = join(place, `${uid}`)
         mkdirSync(temporary, { mode: 0o700 })
         chownSync(temporary, uid, uid)
         const socket = join(dir, 's')
@@ -131,7 +313,6 @@ export function createLinux(opts: {
         chownSync(socket, uid, uid)
         chmodSync(socket, 0o600)
 
-        const [bun, entry] = opts.self
         const { argv, cwd, env } = steps.alone(
           uid,
           {
@@ -140,10 +321,10 @@ export function createLinux(opts: {
             also: [
               `--data=${limits.memoryMb * 1024 * 1024}`,
               `--cpu=${limits.cpuSeconds}:${limits.cpuSeconds}`,
-              `--fsize=${temporaryCap.bytes}`,
+              `--nofile=${mostOpen}:${mostOpen}`,
             ],
           },
-          [bun, '--no-env-file', '--no-install', entry, '--run', socket],
+          [bun, '--no-env-file', '--no-install', entry, '--run', '3'],
           {
             cwd: '/',
             env: {
@@ -154,33 +335,47 @@ export function createLinux(opts: {
               ...(timeZone ? { TZ: timeZone } : {}),
             },
           },
+          { ...closed(dir, temporary), socket },
         )
         child = Bun.spawn([...argv], { cwd, env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', detached: true })
         // Every step ends by becoming the next one, so this stays the pid of the program.
         const { pid } = child
         const send = talk(await connected(child, listening, listener), listener)
         const used = () => {
+          const own = timesOf(pid)
+          if (!own) return null
           try {
-            const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
-            const after = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
             const peak = readFileSync(`/proc/${pid}/status`, 'utf8').match(/^VmHWM:\s+(\d+)/m)?.[1]
-            const cpuMs = ((Number(after[11]) + Number(after[12])) * 1000) / ticksPerSecond
-            return { cpuMs, peakMb: Number(peak ?? 0) / 1024 }
+            return { cpuMs: own.own, peakMb: Number(peak ?? 0) / 1024 }
           } catch {
             return null
           }
         }
+        const spent = createSpent()
+        let running: readonly Held[] = []
+        let cpuMs = 0
+        const look = (seen: readonly Held[]) => {
+          running = seen
+          cpuMs = spent(
+            seen.flatMap((p) => timesOf(p.pid) ?? []),
+            performance.now(),
+          )
+          // The kernel sets no limit to these for a user, as it does for memory, and they fill by gigabytes a second.
+          if (sockets(pid) * socketKb > limits.memoryMb * 1024) listener.gone('it used more memory than it may')
+        }
+        looks.set(uid, look)
+        if (!looking) lookSoon()
         return {
           file,
           send,
           used,
           usage() {
-            const own = used()
-            if (!own) return null
-            const held = everyone().reduce((n, p) => (p.uid === uid ? n + p.memoryKb : n), 0)
-            return { cpuMs: own.cpuMs, memoryMb: held / 1024 }
+            if (!timesOf(pid)) return null
+            const held = running.reduce((n, p) => n + p.memoryKb + openBy(p.pid) * openKb, sockets(pid) * socketKb)
+            return { cpuMs, memoryMb: held / 1024 }
           },
-          temporary: () => folderUse(temporary),
+          // Its file system is no larger than it may fill.
+          temporary: () => null,
           end,
         }
       } catch (e) {
@@ -200,6 +395,8 @@ export function createLinux(opts: {
       const at = port.address()
       const source = probe({
         net: readlinkSync('/proc/self/ns/net'),
+        ipc: readlinkSync('/proc/self/ns/ipc'),
+        program: process.pid,
         secret: join(other, 'x'),
         socket: opts.ainaSocket,
         port: at && typeof at === 'object' ? at.port : 0,
@@ -220,29 +417,38 @@ export function createLinux(opts: {
 }
 
 /** Looks around from inside and throws, while it is loaded, when something is within reach that must not be. */
-const probe = (own: { net: string; secret: string; socket: string; port: number }) => `
-import { readFileSync, readlinkSync } from 'node:fs'
+const probe = (own: { net: string; ipc: string; program: number; secret: string; socket: string; port: number }) => `
+import { readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
-import { networkInterfaces } from 'node:os'
 const own = ${JSON.stringify(own)}
 const wrong = []
 const can = (f) => { try { f(); return true } catch { return false } }
-const reaches = (to) => new Promise((done) => {
+const reach = (to) => new Promise((done) => {
   const s = connect(to)
-  s.once('connect', () => { s.destroy(); done(true) })
-  s.once('error', () => done(false))
-  setTimeout(() => done(false), 1000)
+  s.once('connect', () => { s.destroy(); done('yes') })
+  s.once('error', (e) => done(e.code))
+  setTimeout(() => done('late'), 1000)
 })
 if (readlinkSync('/proc/self/ns/net') === own.net) wrong.push('no_network: the network of the program')
-const links = Object.keys(networkInterfaces()).filter((n) => n !== 'lo')
+const links = [...readFileSync('/proc/self/net/dev', 'utf8').matchAll(/^\\s*(\\S+):/gm)].map((m) => m[1]).filter((n) => n !== 'lo')
 if (links.length) wrong.push('no_network: ' + links.join(' '))
-if (await reaches({ port: own.port, host: '127.0.0.1' })) wrong.push('no_network: a port of this machine')
+if (readlinkSync('/proc/self/ns/ipc') === own.ipc) wrong.push('not_apart: the shared memory of the program')
+// Not only 'yes': one that closes at once may be heard of as an error before it is as a connection.
+const nobody = ['EACCES', 'ECONNREFUSED', 'ENETUNREACH']
+if (!nobody.includes(await reach({ port: own.port, host: '127.0.0.1' }))) wrong.push('no_network: a port of this machine')
 if (process.getuid() === 0) wrong.push('not_apart: it is root')
 const status = readFileSync('/proc/self/status', 'utf8')
 if (!/^CapEff:\\s+0+$/m.test(status)) wrong.push('not_apart: it has rights')
 if (!/^NoNewPrivs:\\s+1$/m.test(status)) wrong.push('not_apart: it can gain rights')
 if (can(() => readFileSync(own.secret))) wrong.push('not_apart: the files of another')
-if (await reaches({ path: own.socket })) wrong.push('not_apart: the socket of aina')
+if ((await reach({ path: own.socket })) !== 'EACCES') wrong.push('not_apart: the socket of aina')
+// Also one nobody listens at: that it may ask at all is too much.
+if ((await reach({ path: '/usr/nothing' })) !== 'EACCES') wrong.push('not_apart: sockets of others')
+if (can(() => readFileSync('/proc/' + own.program + '/cmdline'))) wrong.push('not_apart: other processes')
+for (const folder of ['/dev', '/dev/shm', '/dev/mqueue', '/dev/pts', '/proc', '/run', '/tmp', '/var/tmp']) {
+  if (can(() => readdirSync(folder))) wrong.push('not_apart: it can look into ' + folder)
+  if (can(() => writeFileSync(folder + '/x', ''))) wrong.push('not_apart: it can write to ' + folder)
+}
 if (wrong.length) throw new Error(wrong.join('; '))
 export default { fetch: () => new Response('') }
 `

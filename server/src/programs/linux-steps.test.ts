@@ -16,7 +16,7 @@ import { apartProblem, createSteps, findTools, type Start, systemPath, type Tool
 
 const names = [
   ...(['bash', 'choom', 'chown', 'du', 'env', 'ip', 'mkdir', 'nsenter'] as const),
-  ...(['prlimit', 'setpriv', 'sh', 'unshare'] as const),
+  ...(['perl', 'prlimit', 'setpriv', 'sh', 'unshare'] as const),
 ]
 let dir: string
 let home: string

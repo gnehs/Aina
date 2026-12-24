@@ -44,6 +44,7 @@ export function createMacos(opts: {
 
   return {
     kind: 'macos',
+    most: () => Number.POSITIVE_INFINITY,
 
     async check() {
       if (!opts.agreed || !existsSync('/usr/bin/sandbox-exec')) return { problem: 'mac', detail: '' }
@@ -59,6 +60,7 @@ export function createMacos(opts: {
         await child?.exited
         if (child) running.delete(child)
         rmSync(folder, { recursive: true, force: true })
+        return { left: null }
       }
       try {
         const temporary = join(folder, 'tmp')
@@ -145,14 +147,16 @@ import { connect } from 'node:net'
 const own = ${JSON.stringify(own)}
 const wrong = []
 const can = (f) => { try { f(); return true } catch { return false } }
-const reaches = (to) => new Promise((done) => {
+const reach = (to) => new Promise((done) => {
   const s = connect(to)
-  s.once('connect', () => { s.destroy(); done(true) })
-  s.once('error', () => done(false))
-  setTimeout(() => done(false), 1000)
+  s.once('connect', () => { s.destroy(); done('yes') })
+  s.once('error', (e) => done(e.code))
+  setTimeout(() => done('late'), 1000)
 })
-if (await reaches({ port: own.port, host: '127.0.0.1' })) wrong.push('no_network: a port of this machine')
-if (await reaches({ path: own.socket })) wrong.push('not_apart: the socket of aina')
+// Not only 'yes': one that closes at once may be heard of as an error before it is as a connection.
+// Bun calls it so when the system's sandbox says no.
+if ((await reach({ port: own.port, host: '127.0.0.1' })) !== 'ECONNREFUSED') wrong.push('no_network: a port of this machine')
+if ((await reach({ path: own.socket })) !== 'ECONNREFUSED') wrong.push('not_apart: the socket of aina')
 if (can(() => readdirSync(own.home))) wrong.push('not_apart: the home folder')
 if (can(() => writeFileSync('../out', ''))) wrong.push('not_apart: a file outside its own folder')
 if (can(() => Bun.spawnSync([process.execPath, '-e', '']))) wrong.push('not_apart: it starts programs')

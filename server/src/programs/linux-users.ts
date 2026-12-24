@@ -17,7 +17,9 @@ export function everyone(): Held[] {
       const status = readFileSync(`/proc/${pid}/status`, 'utf8')
       const kb = (name: string) => Number(status.match(new RegExp(`^${name}:\\s+(\\d+)`, 'm'))?.[1] ?? 0)
       const { parent, session } = parseStat(readFileSync(`/proc/${pid}/stat`, 'utf8'))
-      return [{ pid: Number(pid), parent, session, uid: kb('Uid'), memoryKb: kb('RssAnon') + kb('RssShmem') }]
+      // What was written out and what it takes to find it all again is held too.
+      const memoryKb = kb('RssAnon') + kb('RssShmem') + kb('VmSwap') + kb('VmPTE')
+      return [{ pid: Number(pid), parent, session, uid: kb('Uid'), memoryKb }]
     } catch {
       return []
     }

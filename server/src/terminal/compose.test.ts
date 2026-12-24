@@ -1,8 +1,11 @@
 /** The rights compose.yaml gives the terminal: more would undo what keeps projects apart, fewer would stop it. */
 import { expect, test } from 'bun:test'
+import { settingRow } from '../core/settings'
 import { serviceOf } from '../testing/compose'
 
 const terminal = serviceOf('terminal')
+const { type: total } = settingRow('backend.total')
+const most = total.kind === 'number' ? total.max : 0
 
 test('exactly the rights it needs', () => {
   expect(terminal.cap_drop).toEqual(['ALL'])
@@ -30,7 +33,15 @@ test('off until asked for, and nothing of /data but the work folders, no socket 
 })
 
 test('no folder every project can write in, and an end to what all of them take together', () => {
-  expect(terminal.tmpfs).toEqual(['/tmp:mode=0755', '/run:mode=0755', '/run/aina-backend:size=256m,mode=0711'])
+  expect(terminal.tmpfs).toEqual([
+    ...['/tmp:mode=0755', '/run:mode=0755', '/run/aina-backend:size=256m,mode=0711'],
+    // One for each process of a backend there may be and one to try the limits in, as large as what one may
+    // take (backend/sandbox.ts).
+    ...Array.from(
+      { length: most + 1 },
+      (_, i) => `/run/aina-backend-tmp/${i + 1}/own:size=64m,nr_inodes=10k,mode=0700`,
+    ),
+  ])
   expect(terminal.mem_limit).toMatch(/^\d+g$/)
   expect(terminal.pids_limit).toBeGreaterThan(200)
 })

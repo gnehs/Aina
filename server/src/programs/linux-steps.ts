@@ -20,12 +20,55 @@ export type Limits = {
   readonly also?: readonly string[]
 }
 
+/** All that can be done with files, as `setpriv` names it. */
+const fileRights = [
+  ...(['execute', 'read-file', 'read-dir', 'write-file', 'remove-dir', 'remove-file', 'make-dir'] as const),
+  ...(['make-reg', 'make-sock', 'make-fifo', 'make-sym', 'make-char', 'make-block', 'refer', 'truncate'] as const),
+]
+type FileRight = (typeof fileRights)[number]
+const without = (...left: readonly FileRight[]) => fileRights.filter((r) => !left.includes(r))
+/**
+ * What Landlock can be told to refuse, by the age of the kernel: Linux 6.2 and later, 5.19, and 5.13. A kernel
+ * takes no list with a word it does not know.
+ */
+export const knownRights: readonly (readonly FileRight[])[] = [
+  fileRights,
+  without('truncate'),
+  without('truncate', 'refer'),
+]
+/** The only files there are for a process and all it starts, held by the kernel (Landlock). */
+type Files = {
+  /** What is refused everywhere else: one of `knownRights`. */
+  readonly rights: readonly FileRight[]
+  /** Folders to read and to start programs from. */
+  readonly read: readonly string[]
+  /** Files to read, that are not in one of those. */
+  readonly files: readonly string[]
+  /** Devices, which can be written to and keep nothing. */
+  readonly devices: readonly string[]
+  /** The one folder that is its own. */
+  readonly own: string
+}
+/** What a process and all it starts are shut off from, for good. */
+export type Closed = {
+  readonly files: Files
+  /** A file with the program the kernel runs before each of its calls (seccomp). */
+  readonly calls?: string
+  /** A Unix socket it is connected to before that, and finds as descriptor 3. */
+  readonly socket?: string
+}
+/** Nothing else here can connect a socket and hand it on. `$^F`: Perl would close one that is 3 already on the way. */
+const connectAndGo = `use Socket; use POSIX (); $^F = 3; my $s;
+socket($s, AF_UNIX, SOCK_STREAM, 0) && connect($s, sockaddr_un(shift)) or die "no socket: $!";
+POSIX::dup2(fileno($s), 3) or die "no descriptor: $!";
+exec { $ARGV[0] } @ARGV or die $!`
+
 export const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export const system: Within = { cwd: '/', env: { PATH: systemPath } }
 
 const names = [
   ...(['bash', 'choom', 'chown', 'du', 'env', 'ip', 'mkdir', 'nsenter'] as const),
-  ...(['prlimit', 'setpriv', 'sh', 'unshare'] as const),
+  ...(['perl', 'prlimit', 'setpriv', 'sh', 'unshare'] as const),
 ]
 type ToolName = (typeof names)[number]
 /** Whole paths. */
@@ -51,19 +94,41 @@ export function createSteps(t: Tools) {
     ...[t.setpriv, '--reuid', `${uid}`, '--regid', `${uid}`, '--clear-groups'],
     ...['--no-new-privs', '--inh-caps', '-all', '--'],
   ]
-  const withoutRights = [t.setpriv, '--inh-caps', '-all', '--ambient-caps', '-all', '--']
+  const only = ({ rights, read, files, devices, own }: Files) => {
+    const rule = (what: readonly FileRight[], path: string) => [
+      '--landlock-rule',
+      `path-beneath:${what.join(',')}:${path}`,
+    ]
+    return [
+      ...['--landlock-access', `fs:${rights.join(',')}`],
+      ...read.flatMap((path) => rule(['execute', 'read-file', 'read-dir'], path)),
+      ...files.flatMap((path) => rule(['read-file'], path)),
+      ...devices.flatMap((path) => rule(['read-file', 'write-file'], path)),
+      ...rule(
+        rights.filter((r) => r !== 'make-char' && r !== 'make-block'),
+        own,
+      ),
+    ]
+  }
+  const withoutRights = ({ files, calls, socket }: Partial<Closed> = {}) => [
+    ...(socket ? [t.perl, '-e', connectAndGo, socket] : []),
+    ...[t.setpriv, '--inh-caps', '-all', '--ambient-caps', '-all'],
+    ...(files ? only(files) : []),
+    ...(calls ? ['--seccomp-filter', calls] : []),
+    '--',
+  ]
   const as = ({ cwd, env }: Within) => [t.env, '-i', '-C', cwd, ...Object.entries(env).map(([k, v]) => `${k}=${v}`)]
   const start = (argv: readonly string[]): Start => ({ argv, ...system })
   /** A project's commands go before the program that runs them does. */
   const command = (processes: number): Limits => ({ oom: 500, processes })
 
   /** In a new network that holds nothing but loopback. */
-  const alone = (uid: number, held: Limits, argv: readonly string[], within: Within) =>
+  const alone = (uid: number, held: Limits, argv: readonly string[], within: Within, closed?: Closed) =>
     start([
       ...[...limits(held), ...asUser(uid)],
       ...[t.unshare, '--user', '--map-current-user', '--keep-caps', '--net', '--ipc', '--'],
       ...[t.sh, '-c', '"$0" link set lo up && exec "$@"', t.ip],
-      ...[...withoutRights, ...as(within), ...argv],
+      ...[...withoutRights(closed), ...as(within), ...argv],
     ])
 
   return {
@@ -71,14 +136,14 @@ export function createSteps(t: Tools) {
     user: (uid: number, argv: readonly string[]) => start([...asUser(uid), ...argv]),
     /** A project's place, in a new network of its own. */
     apart: (uid: number, processes: number, argv: readonly string[]) => alone(uid, command(processes), argv, system),
-    /** The same with limits and surroundings of one's own, for what runs by itself. */
+    /** The same with limits and surroundings of one's own, and shut off as `closed` says, for what runs by itself. */
     alone,
     /** In the network that process `holder` keeps. */
     enter: (uid: number, holder: number, processes: number, argv: readonly string[], within: Within) =>
       start([
         ...[...limits(command(processes)), ...asUser(uid)],
         ...[t.nsenter, '--preserve-credentials', '--user', '--net', '--ipc', '-t', `${holder}`, '--'],
-        ...[...withoutRights, ...as(within), ...argv],
+        ...[...withoutRights(), ...as(within), ...argv],
       ]),
   }
 }

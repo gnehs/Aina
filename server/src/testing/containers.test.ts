@@ -520,7 +520,10 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
     }, 120_000)
 
     test('sees the work folders and its socket, and nothing else of the machine or of /data', async () => {
-      expect(await mounts(terminal)).toEqual(['/run', '/run/aina-terminal', '/tmp', '/workspaces'])
+      const backends = Array.from({ length: 17 }, (_, i) => `/run/aina-backend-tmp/${i + 1}/own`)
+      expect(await mounts(terminal)).toEqual(
+        ['/run', '/run/aina-backend', ...backends, '/run/aina-terminal', '/tmp', '/workspaces'].sort(),
+      )
       expect((await exec(terminal, 'ls', '/data')).code).not.toBe(0)
       expect((await exec(terminal, 'ls', '/var/run/docker.sock')).code).not.toBe(0)
     })

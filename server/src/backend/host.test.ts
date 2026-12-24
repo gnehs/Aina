@@ -30,7 +30,8 @@ type Started = Awaited<ReturnType<typeof startedBackend>>
 describe.skipIf(!able)('the backend program', () => {
   let b: Started
   beforeAll(async () => {
-    b = await startedBackend()
+    // Enough for one person, who gets half of the places, to have a process of each kind.
+    b = await startedBackend({}, { folders: 12 })
   })
   afterAll(async () => {
     await b?.stop()
@@ -543,7 +544,8 @@ describe.skipIf(!able)('its limits', () => {
     expect(await act<number>(b.runner, other, 'return 1')).toBe(1)
   }, 30_000)
 
-  test('a process that fills its folder for temporary files is ended', async () => {
+  // On Linux its folder is no larger than it may fill: backend/shared.test.ts.
+  test.if(mac)('a process that fills its folder for temporary files is ended', async () => {
     const b = await start()
     const gate = held()
     const full = why(

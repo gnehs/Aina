@@ -506,7 +506,10 @@ export const text = {
       'backend.stream_minutes': { label: 'APP 後端一個回應最長傳多久', help: '' },
       'backend.after_seconds': { label: '回應後的收尾（waitUntil）最多多久', help: '' },
       'backend.scheduled_minutes': { label: 'APP 排程一次最長多久', help: '' },
-      'backend.cpu_seconds': { label: '一個後端程序累計能用的 CPU 時間', help: '用到一半就換新的程序接後面的請求' },
+      'backend.cpu_seconds': {
+        label: '一個後端程序累計能用的 CPU 時間',
+        help: '含它啟動的程式。用到一半就換新的程序接後面的請求',
+      },
       'backend.threads': { label: '一個後端程序的程序和執行緒', help: '' },
       'network.dns': {
         label: 'DNS',
