@@ -539,8 +539,8 @@ export interface Ui {
   /** 二到四選一。大塊內容用 Tabs。
    * @example <SegmentedControl label="檢視" options={[{ value: 'a', label: '地圖' }]} /> */
   SegmentedControl<Value extends string>(props: SegmentedControlProps<Value>): ReactElement
-  /** 超過十項或多選用它，否則 Select。
-   * @example <SearchSelect name="who" options={['小美']} /> */
+  /** 從很多選項裡找，可以打字搜尋：超過十項，或要選好幾個（multiple）。不要把選項全部攤開成一排 Checkbox。
+   * @example <SearchSelect multiple aria-label="標籤" options={['海邊', '爬山']} value={[]} onChange={(tags) => console.log(tags)} /> */
   SearchSelect(props: SearchSelectProps): ReactElement
   /** 從哪天到哪天，結束不會早於開始。不要放兩個 DateInput，兩格的名稱可以改。
    * @example <DateRangeInput startLabel="出發" endLabel="回來" value={{ start: '', end: '' }} onChange={({ start, end }) => console.log(start, end)} /> */
