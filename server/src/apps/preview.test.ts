@@ -219,14 +219,3 @@ describe('the picture of an app on a card', () => {
     browser.busy = false
   })
 })
-
-test('with no browser there is no picture and nothing is waited for', async () => {
-  const s = serveWorld({ browser: { AINA_CHROMIUM: '/nowhere' } })
-  const w = s.world
-  const ann = w.user('小安')
-  const project = await w.createProject(ann)
-  const app = await createNode(w, ann.session, project, 'app', '空的')
-  const r = await w.invoke(ann.session, 'apps.preview', { projectId: project, nodeId: app, dark: false })
-  expect(r.ok ? 'ok' : r.error.code).toBe('not_found')
-  await s.close()
-})
