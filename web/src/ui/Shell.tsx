@@ -29,6 +29,7 @@ import { Sidebar } from './sidebar/Sidebar'
 
 const exportDialog = chunk(() => import('./ExportDialog'))
 const linkDialog = chunk(() => import('./share/LinkDialog'))
+const installDialog = chunk(() => import('./InstallDialog'))
 const importDialog = chunk(() => import('./import/ImportDialog'))
 const historyPanel = chunk(() => import('./HistoryPanel'))
 const uploadTray = chunk(() => import('./files/UploadTray'))
@@ -136,6 +137,7 @@ export default function Shell() {
       <Panel of={historyPanel} name="history" />
       <Panel of={exportDialog} name="export" />
       <Panel of={linkDialog} name="link" />
+      <Panel of={installDialog} name="install" />
       <CommandPalette />
       <Panel of={newProjectDialog} name="newProject" />
       <OnOpen of={settingsDialog} open={useSettingsSection() !== null} props={{}} onClose={closeSettings} />
