@@ -1388,6 +1388,8 @@ export const text = {
 ${lines}`,
     /** The reason in the record, when an agent tries out a page and the page writes. */
     trying: (title: string) => `在瀏覽器裡測試 APP「${title}」`,
+    /** The reason of what an app changed when a schedule or a webhook ran it. */
+    byItself: (title: string) => `自動化執行 APP「${title}」`,
     issues: {
       notAnApp: '這個節點不是 APP',
       noBuild: '找不到這個版本，或它沒有建置成功',
