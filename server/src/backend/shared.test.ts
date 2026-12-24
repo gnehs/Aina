@@ -9,7 +9,7 @@ import { chmodSync, chownSync, lstatSync, mkdirSync, readdirSync, readFileSync, 
 import { join } from 'node:path'
 import { createSteps, findTools, systemPath, type Tools } from '../programs/linux-steps'
 import { everyone } from '../programs/linux-users'
-import { act, actor, canDo, eventually, held, noEnv, testFolder, unit } from '../testing/backend'
+import { act, actor, canDo, eventually, held, noEnv, outside, rooted, testFolder, unit } from '../testing/backend'
 import { contained, startedBeside } from '../testing/beside'
 import { idOf } from '../testing/terminal'
 
@@ -87,7 +87,7 @@ describe.skipIf(!contained)('what two could share', () => {
       const call = await Promise.race([eventually(() => gate.calls[0], 60_000), done.then(() => undefined)])
       if (call?.kind !== 'action') throw new Error('it left nothing')
       return {
-        home: (call.input as { home: string }).home,
+        home: outside((call.input as { home: string }).home),
         async gone() {
           gate.release()
           await done
@@ -209,7 +209,9 @@ print(tells(0), tells(1))`
     const { folders, others } = everything()
     const paths = [...folders, ...others]
     const found = JSON.parse(await inBackend({ do: 'write', paths }, 'usr_one')) as string[]
-    expect(found).toEqual(['/dev/full', '/dev/null', '/dev/random', '/dev/urandom'])
+    const devices = ['/dev/full', '/dev/null', '/dev/random', '/dev/urandom']
+    // The same four, in the folder that is its root.
+    expect(found).toEqual([...devices, ...(rooted ? devices.map((d) => `/usr${d}`) : [])])
     expect(
       await act<string>(
         b.runner,

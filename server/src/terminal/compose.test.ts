@@ -1,7 +1,9 @@
 /** The rights compose.yaml gives the terminal: more would undo what keeps projects apart, fewer would stop it. */
 import { expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { settingRow } from '../core/settings'
-import { serviceOf } from '../testing/compose'
+import { repoRoot, serviceOf } from '../testing/compose'
 
 const terminal = serviceOf('terminal')
 const { type: total } = settingRow('backend.total')
@@ -34,14 +36,15 @@ test('off until asked for, and nothing of /data but the work folders, no socket 
 
 test('no folder every project can write in, and an end to what all of them take together', () => {
   expect(terminal.tmpfs).toEqual([
-    ...['/tmp:mode=0755', '/run:mode=0755', '/run/aina-backend:size=256m,mode=0711'],
+    ...['/tmp:mode=0755', '/run:mode=0755', '/usr/aina:size=256m,mode=0711'],
     // One for each process of a backend there may be and one to try the limits in, as large as what one may
     // take (backend/sandbox.ts).
-    ...Array.from(
-      { length: most + 1 },
-      (_, i) => `/run/aina-backend-tmp/${i + 1}/own:size=64m,nr_inodes=10k,mode=0700`,
-    ),
+    ...Array.from({ length: most + 1 }, (_, i) => `/usr/aina/tmp/${i + 1}/own:size=64m,nr_inodes=10k,mode=0700`),
   ])
+  // What someone who keeps a compose.yaml of their own pastes into it.
+  const guide = readFileSync(join(repoRoot, 'docs/guide/install.md'), 'utf8')
+  const pasted = [...guide.matchAll(/^ +- (\/usr\/aina\S*)$/gm)].map((m) => m[1])
+  expect(pasted).toEqual((terminal.tmpfs as string[]).filter((line) => line.startsWith('/usr/aina')))
   expect(terminal.mem_limit).toMatch(/^\d+g$/)
   expect(terminal.pids_limit).toBeGreaterThan(200)
 })

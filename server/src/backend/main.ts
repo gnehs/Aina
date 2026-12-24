@@ -8,11 +8,13 @@ export {}
 const [, entry = '', job, first = ''] = process.argv
 
 if (job === '--run') {
+  // Without /proc Bun starts in another way, and adds what it would tell a script of a package.
+  const { env } = process
+  for (const name of Object.keys(env)) if (name === 'NODE' || name.startsWith('npm_')) delete env[name]
   const { runProcess } = await import('./boot')
   await runProcess(first)
 } else {
   const { existsSync, mkdirSync, readdirSync, statSync } = await import('node:fs')
-  const { tmpdir } = await import('node:os')
   const { dirname, join } = await import('node:path')
   const { untilStopped } = await import('../programs/serve')
   const { reader } = await import('./config')
@@ -26,16 +28,17 @@ if (job === '--run') {
   if (!socket) throw new Error('AINA_BACKEND_SOCKET or AINA_TERMINAL_SOCKET is required')
   mkdirSync(dirname(socket), { recursive: true, mode: 0o700 })
   const self = [process.execPath, entry] as const
-  const runtime = env.AINA_BACKEND_RUNTIME || join(process.platform === 'linux' ? '/run' : tmpdir(), 'aina-backend')
-  // Beside it, one file system for each process there may be: compose.yaml.
-  const temporary = `${runtime}-tmp`
+  // compose.yaml gives each process there may be a file system of its own in here.
+  const places = env.AINA_BACKEND_RUNTIME || '/usr/aina'
+  const temporary = join(places, 'tmp')
   const sandbox =
     process.platform === 'darwin'
       ? createMacos({ self, ainaSocket: socket, agreed: env.AINA_TERMINAL === 'macos' })
       : createLinux({
-          runtime,
+          runtime: join(places, 'run'),
           temporary: () =>
             existsSync(temporary) ? readdirSync(temporary).map((name) => join(temporary, name, 'own')) : [],
+          root: '/usr',
           self,
           ainaSocket: socket,
           // The folder they share says who aina is.

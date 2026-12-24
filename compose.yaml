@@ -172,27 +172,28 @@ services:
       # /dev/shm stays, for Python's multiprocessing. Files there are their user's and go with the project.
       - /tmp:mode=0755
       - /run:mode=0755
-      # The code and sockets of the backends of APPs, and the most they may take together.
-      - /run/aina-backend:size=256m,mode=0711
+      # The code and sockets of the backends of APPs, and the most they may take together. Below /usr, because
+      # that is all a backend sees where the kernel has no Landlock.
+      - /usr/aina:size=256m,mode=0711
       # Their temporary files: each process has one of these to itself, so one that is full is full for that
       # process only. As many as may run at once, and one to try the limits in. Without them no backend runs.
-      - /run/aina-backend-tmp/1/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/2/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/3/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/4/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/5/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/6/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/7/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/8/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/9/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/10/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/11/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/12/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/13/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/14/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/15/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/16/own:size=64m,nr_inodes=10k,mode=0700
-      - /run/aina-backend-tmp/17/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/1/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/2/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/3/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/4/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/5/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/6/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/7/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/8/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/9/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/10/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/11/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/12/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/13/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/14/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/15/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/16/own:size=64m,nr_inodes=10k,mode=0700
+      - /usr/aina/tmp/17/own:size=64m,nr_inodes=10k,mode=0700
     mem_limit: 6g
     pids_limit: 2000
     networks: [terminal]

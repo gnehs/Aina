@@ -49,9 +49,15 @@ type Files = {
   /** The one folder that is its own. */
   readonly own: string
 }
+/** 'none' only when the kernel itself says so: not built in (ENOSYS) or not started (EOPNOTSUPP). For Perl. */
+export const askLandlock = `my $r = syscall(444, 0, 0, 1);
+print $r > 0 ? "abi $r" : ($! == 38 || $! == 95) ? 'none' : "refused: $!"`
 /** What a process and all it starts are shut off from, for good. */
 export type Closed = {
-  readonly files: Files
+  /** null: `root` closes them instead. */
+  readonly files: Files | null
+  /** Where the kernel has no Landlock: the folder that is all there is, and the namespaces it must not be in. */
+  readonly root?: { readonly path: string; readonly net: string; readonly ipc: string }
   /** A file with the program the kernel runs before each of its calls (seccomp). */
   readonly calls?: string
   /** A Unix socket it is connected to before that, and finds as descriptor 3. */
@@ -61,6 +67,25 @@ export type Closed = {
 const connectAndGo = `use Socket; use POSIX (); $^F = 3; my $s;
 socket($s, AF_UNIX, SOCK_STREAM, 0) && connect($s, sockaddr_un(shift)) or die "no socket: $!";
 POSIX::dup2(fileno($s), 3) or die "no descriptor: $!";
+exec { $ARGV[0] } @ARGV or die $!`
+/**
+ * The same, and from there on the folder it is given is all there is. No folder stays open: from one that lies
+ * outside, all else could be reached. Without rights in its namespace there is no way back (Linux: a second chroot
+ * needs CAP_SYS_CHROOT, and whoever is in one gets no new user namespace to have that in).
+ */
+const connectRootAndGo = `use Socket; use Errno; use POSIX (); $^F = 3; my $s;
+my ($path, $root, $net, $ipc) = splice(@ARGV, 0, 4);
+my ($in, $shares) = map { readlink("/proc/self/ns/$_") // die "not_apart: its $_ cannot be told: $!" } 'net', 'ipc';
+$in ne $net or die 'no_network: the network of the program';
+$shares ne $ipc or die 'not_apart: the shared memory of the program';
+sub lines { open(my $f, '<', "/proc/self/net/$_[0]") or $!{ENOENT} && $_[1] ? return () : die "$_[0]: $!"; <$f> }
+die 'no_network: a route' if grep { !/^Iface|^\\s*$/ } lines('route');
+die 'no_network: an address' if grep { !/ lo$/ } lines('if_inet6', 1);
+if ($path) { socket($s, AF_UNIX, SOCK_STREAM, 0) && connect($s, sockaddr_un($path)) or die "no socket: $!" }
+chroot($root) && chdir('/') or die "no root: $!";
+-e '/proc' and die 'the root is what it was';
+if ($path) { POSIX::dup2(fileno($s), 3) or die "no descriptor: $!" }
+for my $fd (0 .. 255) { my @s = POSIX::fstat($fd); die "folder $fd is open" if @s && ($s[2] & 0170000) == 0040000 }
 exec { $ARGV[0] } @ARGV or die $!`
 
 export const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
@@ -110,8 +135,12 @@ export function createSteps(t: Tools) {
       ),
     ]
   }
-  const withoutRights = ({ files, calls, socket }: Partial<Closed> = {}) => [
-    ...(socket ? [t.perl, '-e', connectAndGo, socket] : []),
+  const withoutRights = ({ files, root, calls, socket }: Partial<Closed> = {}) => [
+    ...(root
+      ? [t.perl, '-e', connectRootAndGo, socket ?? '', root.path, root.net, root.ipc]
+      : socket
+        ? [t.perl, '-e', connectAndGo, socket]
+        : []),
     ...[t.setpriv, '--inh-caps', '-all', '--ambient-caps', '-all'],
     ...(files ? only(files) : []),
     ...(calls ? ['--seccomp-filter', calls] : []),

@@ -20,6 +20,7 @@ import {
 import { createServer } from 'node:net'
 import { dirname, join } from 'node:path'
 import {
+  askLandlock,
   type Closed,
   createSteps,
   findTools,
@@ -40,8 +41,25 @@ import { createUsers, firstBackendUser, lastBackendUser, otherUser } from './use
  */
 const oom = 1000
 
+/**
+ * What the kernel tells of a process that can gain nothing and is under our own list of calls. Docker has a list
+ * for the whole container, so that there is one says nothing: it has to be one more than this program has.
+ * null: all of it is told and right.
+ */
+function notShutOff(status: string, own: string): string | null {
+  const told = (of: string, name: string) => of.match(new RegExp(`^${name}:\\s+(\\S+)$`, 'm'))?.[1] ?? 'not told'
+  for (const name of ['CapInh', 'CapPrm', 'CapEff', 'CapAmb']) {
+    if (!/^0+$/.test(told(status, name))) return `${name} is ${told(status, name)}`
+  }
+  if (told(status, 'NoNewPrivs') !== '1') return `NoNewPrivs is ${told(status, 'NoNewPrivs')}`
+  // Linux 5.9 and later.
+  const [its, mine] = [told(status, 'Seccomp_filters'), told(own, 'Seccomp_filters')]
+  return Number(its) > Number(mine) ? null : `Seccomp_filters is ${its}, and ${mine} without ours`
+}
+
 /** What programs are made of and look things up in. Not /proc, /dev, /sys, /run, /tmp or anyone's work. */
-const systemFolders = ['/bin', '/etc', '/lib', '/lib64', '/sbin', '/usr']
+const inUsr = ['bin', 'lib', 'lib64', 'libexec', 'local', 'sbin', 'share'].map((name) => `/usr/${name}`)
+const systemFolders = ['/bin', '/etc', '/lib', '/lib64', '/sbin', ...inUsr]
 const devices = ['/dev/full', '/dev/null', '/dev/random', '/dev/urandom']
 /** Written to, it would give shared memory that no process is seen to hold. */
 const onlyRead = ['/dev/zero']
@@ -108,6 +126,12 @@ export function createLinux(opts: {
    * folder with nothing else in it (compose.yaml).
    */
   readonly temporary: () => readonly string[]
+  /**
+   * Where the kernel has no Landlock, this folder is all there is for a process. The two above, `self` and what
+   * programs are made of have to be in it. It holds a link to itself by its own name, so that a path is the same
+   * from inside (Dockerfile).
+   */
+  readonly root: string
   /** This program, as started: it also is what runs in each process. */
   readonly self: readonly [bun: string, entry: string]
   /** aina's socket, which no process may open. */
@@ -116,6 +140,9 @@ export function createLinux(opts: {
   readonly aina: () => readonly number[]
   readonly log: (message: string) => void
   readonly tools?: Tools
+  /** Tests: as if the kernel had said so, and what it tells of a process. */
+  readonly landlock?: 'none'
+  readonly statusOf?: (pid: number) => string
 }): Sandbox {
   const found = opts.tools ?? findTools()
   if ('missing' in found) {
@@ -137,13 +164,23 @@ export function createLinux(opts: {
   const free: string[] = []
   const stuck = new Set<string>()
   let rights = knownRights[0] ?? []
+  const { runtime, temporary } = opts
+  /** Set: the kernel has no Landlock, and `opts.root` is used instead. */
+  let root: Closed['root']
   let socketKb = 0
 
   const [bun, entry] = opts.self
-  const read = [...new Set([...systemFolders, `/${entry.split('/')[1]}`])].filter((path) => existsSync(path))
+  /** Without Landlock there is no /proc either, which this makes up for before Bun loads anything else. */
+  const noProc = join(dirname(entry), 'no-proc.js')
+  const statusOf = opts.statusOf ?? ((pid: number) => readFileSync(`/proc/${pid}/status`, 'utf8'))
+  const inRoot = (path: string) => path.startsWith(`${opts.root}/`)
+  // All of /usr would include what others have in `runtime` and `temporary`.
+  const its = inRoot(entry) ? [] : [`/${entry.split('/')[1]}`]
+  const read = [...new Set([...systemFolders, ...its])].filter((path) => existsSync(path))
   /** `/proc/self` is the process itself: what it starts sees nothing of /proc, and nobody sees another. */
   const closed = (dir: string, own: string): Closed => ({
-    files: { rights, read: [...read, '/proc/self', dir], files: onlyRead, devices, own },
+    files: root ? null : { rights, read: [...read, '/proc/self', dir], files: onlyRead, devices, own },
+    ...(root ? { root } : {}),
     calls: join(dir, 'calls'),
   })
 
@@ -152,13 +189,13 @@ export function createLinux(opts: {
   }
   /** The folder may be a mount, so it stays and its content goes. */
   function prepare(running: readonly number[]) {
-    mkdirSync(opts.runtime, { recursive: true })
-    empty(opts.runtime)
+    mkdirSync(runtime, { recursive: true })
+    empty(runtime)
     // Passed through by every process, listed by none.
-    chmodSync(opts.runtime, 0o711)
+    chmodSync(runtime, 0o711)
     // One that is no file system of its own would be filled for all.
     const seen = new Set([statSync('/').dev])
-    places = opts.temporary().filter((folder) => {
+    places = temporary().filter((folder) => {
       const { dev } = statSync(folder)
       if (seen.has(dev) || dev === statSync(dirname(folder)).dev) return false
       seen.add(dev)
@@ -181,7 +218,7 @@ export function createLinux(opts: {
       chmodSync(path, uid ? 0o710 : 0o700)
     }
   }
-  const folderOf = (uid: number) => join(opts.runtime, `${uid}`)
+  const folderOf = (uid: number) => join(runtime, `${uid}`)
   /** Whether nothing of `uid` is left. Only then can the next one have its number and its folder. */
   async function freed(uid: number, place: string, log = opts.log) {
     try {
@@ -244,7 +281,6 @@ export function createLinux(opts: {
           users.keep(uid)
           running.push(uid)
         }
-        prepare(running)
         const says = ({ argv, cwd, env }: Start) => {
           const run = Bun.spawnSync([...argv], { cwd, env })
           return { said: run.stdout.toString().trim(), error: run.stderr.toString().trim() }
@@ -257,17 +293,45 @@ export function createLinux(opts: {
         const limits = { oom, processes: 64 }
         const apart = says(steps.alone(otherUser, limits, [tools.bash, '-c', 'echo apart'], within))
         if (apart.said !== 'apart') return { problem: 'no_network', detail: apart.error }
+        const oldCompose = {
+          problem: 'old_compose',
+          detail: 'no file systems of their own for temporary files',
+        } as const
+        // Before anything is made: with a compose.yaml of before, nothing can be.
+        if (temporary().length < 2) return oldCompose
+        // Only when the kernel itself says that it has none. One that has it is never shut off in the other way,
+        // whatever is wrong with it.
+        const landlock = opts.landlock ?? says(steps.user(otherUser, [tools.perl, '-e', askLandlock])).said
+        if (landlock === 'none') {
+          if (
+            ![entry, noProc].every((path) => inRoot(path) && existsSync(path)) ||
+            !existsSync(join(opts.root, opts.root))
+          ) {
+            return { problem: 'no_landlock', detail: 'the kernel has none, and the image no root for processes' }
+          }
+          if (![runtime, ...temporary()].every(inRoot)) return oldCompose
+          const space = (name: string) => readlinkSync(`/proc/self/ns/${name}`)
+          root = { path: opts.root, net: space('net'), ipc: space('ipc') }
+        }
+        prepare(running)
+        if (places.length < 2) return oldCompose
+        const holds = () => {
+          // Nothing to filter yet: `calls` is in a folder of a process.
+          const { calls: _, ...held } = closed(runtime, runtime)
+          return says(steps.alone(otherUser, limits, [tools.bash, '-c', 'echo held'], within, held))
+        }
+        if (root) {
+          const held = holds()
+          if (held.said === 'held') return null
+          return { problem: held.error.startsWith('no_network:') ? 'no_network' : 'not_apart', detail: held.error }
+        }
         let refused = ''
         for (rights of knownRights) {
-          const { files } = closed(opts.runtime, opts.runtime)
-          const held = says(steps.alone(otherUser, limits, [tools.bash, '-c', 'echo held'], within, { files }))
-          if (held.said === 'held') {
-            if (places.length > 1) return null
-            return { problem: 'old_compose', detail: 'no file systems of their own for temporary files' }
-          }
+          const held = holds()
+          if (held.said === 'held') return null
           refused = held.error
         }
-        return { problem: 'no_landlock', detail: refused }
+        return { problem: 'no_landlock', detail: `${landlock}: ${refused}` }
       } catch (e) {
         return { problem: 'system', detail: e instanceof Error ? e.message : String(e) }
       }
@@ -311,6 +375,8 @@ export function createLinux(opts: {
         const temporary = join(place, `${uid}`)
         mkdirSync(temporary, { mode: 0o700 })
         chownSync(temporary, uid, uid)
+        // As the kernel says it there. With the root in front it goes through a link, that Bun follows by /proc.
+        const inside = root ? temporary.slice(root.path.length) : temporary
         const socket = join(dir, 's')
         const listening = await listenFor(socket)
         chownSync(socket, uid, uid)
@@ -327,14 +393,14 @@ export function createLinux(opts: {
               `--nofile=${mostOpen}:${mostOpen}`,
             ],
           },
-          [bun, '--no-env-file', '--no-install', entry, '--run', '3'],
+          [bun, '--no-env-file', '--no-install', ...(root ? ['--preload', noProc] : []), entry, '--run', '3'],
           {
             // Bun's own shell opens the folder it is in, and `/` is closed.
-            cwd: temporary,
+            cwd: inside,
             env: {
               PATH: systemPath,
-              HOME: temporary,
-              TMPDIR: temporary,
+              HOME: inside,
+              TMPDIR: inside,
               BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
               ...(timeZone ? { TZ: timeZone } : {}),
             },
@@ -345,6 +411,19 @@ export function createLinux(opts: {
         // Every step ends by becoming the next one, so this stays the pid of the program.
         const { pid } = child
         const send = await connected(child, listening, listener)
+        // It has none of the app's code yet, only ours, and cannot tell this itself without /proc.
+        if (root) {
+          let wrong: string | null
+          try {
+            wrong = notShutOff(statusOf(pid), readFileSync('/proc/self/status', 'utf8'))
+          } catch (e) {
+            wrong = `it cannot be looked at: ${e instanceof Error ? e.message : String(e)}`
+          }
+          if (wrong) {
+            opts.log(`backend: a process is not shut off: ${wrong}`)
+            throw new Error(`not_apart: from outside, ${wrong}`)
+          }
+        }
         const used = () => {
           const own = timesOf(pid)
           if (!own) return null
@@ -391,7 +470,7 @@ export function createLinux(opts: {
 
     trial() {
       // A folder like a process's own, of a user that is not this one's, and a port only this program has.
-      const other = join(opts.runtime, '.other')
+      const other = join(runtime, '.other')
       mkdirSync(other, { recursive: true, mode: 0o700 })
       writeFileSync(join(other, 'x'), 'secret', { mode: 0o600 })
       chownSync(join(other, 'x'), otherUser, otherUser)
@@ -401,6 +480,7 @@ export function createLinux(opts: {
       const source = probe({
         net: readlinkSync('/proc/self/ns/net'),
         ipc: readlinkSync('/proc/self/ns/ipc'),
+        root: root?.path ?? null,
         program: process.pid,
         secret: join(other, 'x'),
         socket: opts.ainaSocket,
@@ -422,7 +502,15 @@ export function createLinux(opts: {
 }
 
 /** Looks around from inside and throws, while it is loaded, when something is within reach that must not be. */
-const probe = (own: { net: string; ipc: string; program: number; secret: string; socket: string; port: number }) => `
+const probe = (own: {
+  root: string | null
+  net: string
+  ipc: string
+  program: number
+  secret: string
+  socket: string
+  port: number
+}) => `
 import { readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 const own = ${JSON.stringify(own)}
@@ -434,6 +522,11 @@ const reach = (to) => new Promise((done) => {
   s.once('error', (e) => done(e.code))
   setTimeout(() => done('late'), 1000)
 })
+if (own.root) {
+  // What the four below look at was looked at from outside, before it went in and when it came out.
+  for (const folder of ['/proc', '/sys', '/workspaces', '/data', '/opt', '/home', '/root', '/var'])
+    if (can(() => readdirSync(folder))) wrong.push('not_apart: it can see ' + folder)
+} else {
 if (readlinkSync('/proc/self/ns/net') === own.net) wrong.push('no_network: the network of the program')
 // Not which devices there are: a kernel with tunnels puts one in every network, that is off and stays so.
 // A file of which nothing is known is no good news, but for the one a kernel without IPv6 does not have.
@@ -441,20 +534,21 @@ const net = (name) => { try { return readFileSync('/proc/self/net/' + name, 'utf
 if (net('route').length !== 1 || !net('route')[0].startsWith('Iface')) wrong.push('no_network: a route')
 if (net('if_inet6').some((line) => line && !line.endsWith(' lo') && line !== 'if_inet6 ENOENT')) wrong.push('no_network: an address')
 if (readlinkSync('/proc/self/ns/ipc') === own.ipc) wrong.push('not_apart: the shared memory of the program')
+const status = readFileSync('/proc/self/status', 'utf8')
+if (!/^CapEff:\\s+0+$/m.test(status)) wrong.push('not_apart: it has rights')
+if (!/^NoNewPrivs:\\s+1$/m.test(status)) wrong.push('not_apart: it can gain rights')
+}
 // Not only 'yes': one that closes at once may be heard of as an error before it is as a connection.
 const nobody = ['EACCES', 'ECONNREFUSED', 'ENETUNREACH']
 if (!nobody.includes(await reach({ port: own.port, host: '127.0.0.1' }))) wrong.push('no_network: a port of this machine')
 if (process.getuid() === 0) wrong.push('not_apart: it is root')
-const status = readFileSync('/proc/self/status', 'utf8')
-if (!/^CapEff:\\s+0+$/m.test(status)) wrong.push('not_apart: it has rights')
-if (!/^NoNewPrivs:\\s+1$/m.test(status)) wrong.push('not_apart: it can gain rights')
 if (can(() => readFileSync(own.secret))) wrong.push('not_apart: the files of another')
-if ((await reach({ path: own.socket })) !== 'EACCES') wrong.push('not_apart: the socket of aina')
+if (!['EACCES', 'ENOENT'].includes(await reach({ path: own.socket }))) wrong.push('not_apart: the socket of aina')
 // Also one nobody listens at: that it may ask at all is too much.
 if ((await reach({ path: '/usr/nothing' })) !== 'EACCES') wrong.push('not_apart: sockets of others')
 if (can(() => readFileSync('/proc/' + own.program + '/cmdline'))) wrong.push('not_apart: other processes')
 for (const folder of ['/dev', '/dev/shm', '/dev/mqueue', '/dev/pts', '/proc', '/run', '/tmp', '/var/tmp']) {
-  if (can(() => readdirSync(folder))) wrong.push('not_apart: it can look into ' + folder)
+  if (!own.root && can(() => readdirSync(folder))) wrong.push('not_apart: it can look into ' + folder)
   if (can(() => writeFileSync(folder + '/x', ''))) wrong.push('not_apart: it can write to ' + folder)
 }
 if (wrong.length) throw new Error(wrong.join('; '))

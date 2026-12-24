@@ -70,9 +70,9 @@ export const backendWords = {
     '終端機服務換不了使用者，隔不開後端，所以不執行。請管理員照使用說明「終端機」一節設定容器的 cap_add，不要用一般使用者執行它',
   no_network: '終端機服務不能替後端建立沒有網路的環境，所以不執行。請管理員照使用說明「終端機」一節設定容器的 seccomp',
   no_landlock:
-    '這台機器的 Linux 核心沒有開 Landlock，後端之間的檔案和程序隔不開，所以不執行。請管理員照使用說明「終端機」一節檢查主機的核心',
+    '在這台機器的 Linux 核心上，後端之間的檔案和程序隔不開，所以不執行。請管理員照使用說明「APP 的後端要的核心」一節檢查',
   old_compose:
-    '啟動 terminal 服務的 compose.yaml 是舊的，後端沒有各自的暫存空間，所以不執行。請管理員照使用說明「升級」一節重新取出 compose.yaml 再啟動',
+    '啟動 terminal 服務的 compose.yaml 是舊的，少了給後端用的 /usr/aina 那 18 行，所以不執行。請管理員照使用說明「更新 compose.yaml」一節加上再啟動。裡面有 /run/aina-backend 開頭的舊行時，用那 18 行換掉',
   not_apart: 'APP 後端有一項隔離檢查沒有通過，所以不執行。請管理員看 terminal 服務的紀錄，裡面寫了是哪一項',
   missing_tools: '終端機服務缺少必要的工具，APP 的後端不執行。請管理員改用使用說明裡的映像',
   cannot_start:

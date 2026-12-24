@@ -194,7 +194,8 @@ def get():
 
     def opens():
         events = libc.inotify_init1(os.O_NONBLOCK)
-        if libc.inotify_add_watch(events, opened.encode(), 0x20) < 0:
+        # Also the copy a backend sees as that file where the kernel has no Landlock.
+        if all([libc.inotify_add_watch(events, at.encode(), 0x20) < 0 for at in (opened, '/usr' + opened)]):
             return
         time.sleep(1)
         if os.read(events, 4096):

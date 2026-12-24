@@ -34,6 +34,9 @@ const toolsWithTests = () => {
     'COPY . /app',
     ...modules.map((m) => `COPY --from=prod-deps /app/${m} /app/${m}`),
     'WORKDIR /app/server',
+    // Where a process sees nothing but /usr, it runs from there (Dockerfile, `terminal`).
+    'RUN bun build src/backend/main.ts --target bun --outfile /usr/lib/aina/backend.js',
+    'RUN bun build src/backend/no-proc.ts --target bun --outfile /usr/lib/aina/no-proc.js',
     '',
   ].join('\n')
 }
@@ -61,10 +64,17 @@ export const buildPlace = ({ name, platform }: Images, place: PlaceName) =>
     platform,
   })
 
+/** Backends are kept apart in another way where the kernel has no Landlock. With this their tests try it on any. */
+export const asIfNoLandlock = 'AINA_TEST_NO_LANDLOCK=1'
 export const diskOf = (place: PlaceName) => places[place].disk
 
 /** The arguments of `docker` that run `command` there. */
-export function inPlace({ name, platform }: Images, place: PlaceName, command: readonly string[]): string[] {
+export function inPlace(
+  { name, platform }: Images,
+  place: PlaceName,
+  command: readonly string[],
+  env: readonly string[] = [],
+): string[] {
   const service = serviceOf(place)
   const { disk, told } = places[place]
   return [
@@ -72,6 +82,7 @@ export function inPlace({ name, platform }: Images, place: PlaceName, command: r
     ...rightsOf({ ...service, ...(service.user ? { user: filledIn(service.user) } : {}) }),
     // The other site of testing/websites.ts. A Mac knows every name under localhost, Debian and Alpine do not.
     ...['--add-host', 'other.localhost:127.0.0.1'],
+    ...env.flatMap((name) => ['-e', name]),
     ...['-v', disk, '-e', `${told}=${disk}`, '-e', 'NODE_ENV=test'],
     `${name}:in-${place}`,
     ...command,

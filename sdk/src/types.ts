@@ -314,6 +314,8 @@ export interface Sdk {
  * 每個請求都當成第一次執行：全域變數和暫存檔隨時會消失，要留的寫進資料庫。回應之後還要做的事放進 ctx.waitUntil()。
  * 沒有網路，全域的 fetch 不能用。後端看到的路徑沒有 /app/<名稱>，一定是 /api/ 開頭。
  * 能寫的只有 os.tmpdir()（相對路徑也從這裡開始），64 MB、1 萬個檔案，滿了會得到 ENOSPC。/dev/shm、檔案鎖、fs.watch 和在 localhost 開伺服器都不能用。
+ * 有些主機的後端沒有 /proc：讀不到 /proc/self，shell 不能用 <( ) 和 /dev/fd，process.memoryUsage().rss 是最高用量，不是現在的用量。
+ * 啟動的 shell 裡打不開 /dev/stdin、/dev/stdout 和 /dev/stderr，用管線和 >&2 代替。
  * SQLite 要用預設的 journal 模式，WAL 打不開。啟動別的程式時，參數會被其他專案的指令看到，個人資料改用 stdin 傳。
  * console 的輸出可以用 get_app_logs 看，開發這個 APP 的人都看得到，不要印個人資料。
  * 只轉譯和打包，不做型別檢查。import '@aina/sdk' 只有型別、links 和 newRowId；要問 Aina 的事都用 env。
