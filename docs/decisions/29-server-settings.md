@@ -28,7 +28,7 @@
 
 ## 全部的環境變數
 
-`server/src/core/settings.ts` 是唯一的清單。畫面、驗證、伺服器指令和 `docs/guide/install.md` 的表都從它來，新增一項加一列，再到 `core/text.ts` 補名稱，最後跑 `bun run --cwd server settings:doc` 更新那張表。程式讀了清單上沒有的環境變數，`settings-env.test.ts` 會失敗。
+`server/src/core/settings.ts` 是唯一的清單。畫面、驗證、伺服器指令和 `docs/guide/` 每種語言的 `install.md` 的表都從它來，新增一項加一列，再到 `core/text.ts` 補名稱，最後跑 `bun run --cwd server settings:doc` 更新那張表。程式讀了清單上沒有的環境變數，`settings-env.test.ts` 會失敗。
 
 **畫面可改：**
 
@@ -122,7 +122,7 @@ macOS 開發機上終端機預設關閉，因為隔離比較弱。畫面上可�
 |---|---|
 | 帳號名稱 | 建立時決定，之後不能改。SSO 和 SCIM 用它對應帳號，要另外設計 |
 | 刪除自己的帳號 | 只能請管理員停用 |
-| 介面語言、淺色或深色 | 只有台灣繁體中文；深淺色跟著系統 |
+| 淺色或深色 | 跟著系統。介面語言在 0.3 加進來了，見[決定 59](59-languages.md) |
 
 ## 不做
 

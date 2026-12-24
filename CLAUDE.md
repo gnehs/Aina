@@ -16,8 +16,10 @@
 | `bun run --cwd server start` | 啟動伺服器（`AINA_DATA` 指定資料夾，`PORT` 預設 3000，`AINA_ORIGIN` 是對外網址）。全新資料夾會在啟動紀錄印出建立第一個管理員的連結 |
 | `bun run --cwd server login-link <帳號名稱>` | 印出一次性登入連結，伺服器執行中也能用。新指令加在 `server/src/cli.ts` 的指令表 |
 | `bun run --cwd server settings` | 列出伺服器的設定和從哪裡來。`settings reset <項目>` 改回，`settings set <項目> <值>` 改，伺服器執行中也能用 |
-| `bun run --cwd server settings:doc` | 從 `server/src/core/settings.ts` 重新產生 `docs/guide/install.md` 的設定表 |
-| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/`、`/hooks` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器 |
+| `bun run --cwd server settings:doc` | 從 `server/src/core/settings.ts` 重新產生 `docs/guide/` 每種語言的 `install.md` 的設定表 |
+| `bun run languages` | 產生簡體中文、更新翻譯的鎖，並列出哪些翻譯少了、過期了或混到別的語言（決定 59）。原文改了但翻譯不用改時加 `--same <檔案>[:<段落>]` |
+| `bun web/scripts/verify-languages-layout.ts` | 每種語言在 390 和 1280 寬度逐一打開主要畫面、設定和選單，找出撐破、被切掉和互相蓋住的字。先 `bun run build:web` |
+| `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/`、`/hooks` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器。語言只看瀏覽器，要換就在網址加 `?lang=en` |
 | `bun run --cwd web verify` | 建置前端，用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 跑完整流程（桌面和手機、淺色和深色、兩個瀏覽器的版本衝突）。截圖在 `web/out/`，挑過的複製到 `docs/decisions/assets/web-shell-*.png`。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server test:terminal` | 在 Docker 裡用 `compose.yaml` 的同一組權限跑終端機的測試，包括 `bun run test` 會跳過的 Linux 隔離測試。要有 Docker，後面可以加 `bun test` 的參數，例如 `-t apart`。改到 `server/src/terminal/`、`server/src/programs/` 或 `compose.yaml` 的 `terminal` 時要跑 |
 | `bun run --cwd server test:confined` | 在 Docker 裡用 `aina` 和 `single` 兩種映像、最少的權限，跑子程序的隔離測試和在子程序裡做的功能（`single` 每種子程序都跑，但不重跑周邊的測試）。新增一種子程序時，把它的測試加進 `confined-docker.ts` 的兩份名單。要有 Docker，後面可以加 `bun test` 的參數。有測試被跳過就算失敗。改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時要跑 |
@@ -66,7 +68,8 @@ sdk/           @aina/sdk，打包進 Agent 寫的網頁。src/types.ts 是給 Ag
 ui/            @aina/ui，Agent 寫的 APP 和 Aina 自己共用的設計變數和元件（決定 27）。class 和變數都是 aina- 開頭。
                src/types.ts 的註解就是給 Agent 的元件目錄。`bun run --cwd ui gallery` 開展示頁，只在開發時有
 app-kit/       寫 APP 用得到的套件，放進終端機的映像，沒有網路也能用（決定 30）。版本要和平台建置用的相同
-docs/          規格、決定、架構
+languages/     翻譯的工具、用詞表、鎖，和翻好的 skills。文字的翻譯在各自的資料夾：server/src/core/languages/、web/src/languages/、ui/src/languages/、sdk/src/languages/
+docs/          規格、決定、架構。README.md 和 docs/guide/ 以英文為主，其他語言在 README.<語言>.md 和 docs/guide/<語言>/
 ```
 
 誰可以 import 誰寫在 `server/src/layers.ts`，`layers.test.ts` 強制。違反時改你的程式，不要改規則。
@@ -77,7 +80,7 @@ docs/          規格、決定、架構
 
 1. 在你的資料夾的 `actions.ts` 寫一個 `defineAction` 並匯出。`effect` 是 `read`（拿 `ReadView`）、`write`（拿 `WriteTx`，在交易裡）或 `platform`（拿平台能力）。
 2. 在 `server/src/registry.ts` 的名單加一行。漏加時 `registry.test.ts` 會失敗。
-3. 介面文字加在 `server/src/core/text.ts`。
+3. 介面文字加在 `server/src/core/text.ts`，範例裡的字加在它的 `examples`。再補 en 和 ja，見下面的「改到介面文字」。
 4. 寫行為測試，用 `server/src/testing/world.ts` 的 `createWorld()`。`registry.test.ts` 的契約測試會自動跑到你的動作：範例通過 schema、HTTP 和 MCP 各跑一次、沒權限和不存在的回應相同；寫入動作沒有 `basis` 會被 schema 退回、`basis` 比時鐘新會回 `invalid`；Agent 用指向隱藏節點的 id 呼叫，任何回應（含錯誤）都不能出現隱藏節點的標題；需要的角色超過身分上限的動作不出現在工具表。
 
 寫入的 `run` 必須是同步的，裡面不能 `await`。寫入動作的輸入一律有 `basis: BasisSchema`，少了會編譯不過。測試裡要把節點設成不給 Agent 看，用 `w.hide(owner, projectId, nodeId)`。
@@ -97,6 +100,17 @@ docs/          規格、決定、架構
 
 committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到的節點就回 `not_found`，在衝突檢查之前）、版本衝突（含已刪除的列和比時鐘新的 `basis`）、表的 `rules`、蓋 `_rev`、紀錄、搜尋索引。
 
+## 改到介面文字
+
+原文是台灣繁體中文，寫在各自的 `text.ts`。鍵用英文識別字，說出這句話做什麼用，不要用中文，也不要把句子寫成鍵。
+
+1. 改原文，再改同一個鍵的英文和日文（`languages/<語言>.ts`）。少了鍵，型別檢查會失敗。用詞看 `languages/terms/`，不要逐字翻。
+2. 跑 `bun run languages`。它產生簡體中文，不要手改 `zh-CN` 的檔案；用詞不對時改 `languages/zh-cn.ts` 的表。
+3. 要把幾個字接在一起時用 `text.joins`，不要在程式裡寫「、」「：」或「」。
+4. 伺服器的 `text` 讀到的是那個請求的語言。不要在檔案載入時把字存成常數；非得如此時，送出去前用 `translated`。要寫進資料庫的句子用 `core/saying.ts` 的 `say`，讀的時候才翻。
+
+說明文件相反：`README.md` 和 `docs/guide/` 的原文是英文。改了英文就改 `zh-TW` 和 `ja`，再跑 `bun run languages`。標題前的 `<a id="…">` 是舊網址的錨點，不要刪。
+
 ## 新增一個伺服器設定
 
 1. 在 `server/src/core/settings.ts` 加一列：哪一頁、型別和範圍、預設、環境變數、誰用、什麼時候算數。只能在啟動前決定的加在 `startupSettings`，要寫理由。
@@ -109,6 +123,7 @@ committer 替你擋的事：可見範圍（寫到或依賴的列屬於看不到�
 AI 夥伴讀的是 `skills/`、`apps/template.ts` 的 `agentsGuide`（repo 的 `AGENTS.md`）、`sdk/src/types.ts` 和 `ui/src/types.ts` 的註解。改了 MCP 工具、SDK、`aina.json` 或 APP 的限制，同一個 commit 就要改它們。
 
 - 規則和語法寫在 `agentsGuide` 或型別的註解，步驟、怎麼選和怎麼除錯寫在 skill。同一件事只寫一處。
+- 這些都有四種語言，AI 夥伴讀到的是它主人的語言。改了 `skills/`，同一個 commit 就要改 `languages/en/` 和 `languages/ja/` 裡的同一份，再跑 `bun run languages`。一份裡不能混兩種語言，範例的資料也要是那個語言。
 - 只寫已經能用的，而且讀了會改變做法的事。一般的 React 和 CSS 知識不寫。
 - 程式碼區塊的第一行要寫語言。JSON 後面接工具名稱，`skills.test.ts` 會用那個工具的 schema 檢查，`build-app` 的還會照順序真的執行。
 - 改了 `build-app` 或它的範例，跑 `bun web/scripts/verify-skills.ts`。
@@ -130,7 +145,7 @@ AI 夥伴讀的是 `skills/`、`apps/template.ts` 的 `agentsGuide`（repo 的 `
 - 不要繞過 `Gate.open` 拿專案連線，不要在 `auth/` 以外造 `Session`。
 - 沒有權限一律回 `not_found`，不要另外說明原因。
 - 不要用 `any`、`as unknown as` 或特例分支硬接型別。設計不夠用時，在 `docs/architecture/foundation/rationale.md` 的 Implementation reconciliation 記一筆再擴充。
-- 介面文字一律台灣繁體中文，集中在 `core/text.ts`，不要散在程式裡。瀏覽器和終端機程式會載入的檔案用 `core/text-programs.ts`，不能引用 `core/text.ts`：不然每次改字，更新時那兩個容器都會重開（`program-files.test.ts` 會擋）。
+- 介面文字集中在 `core/text.ts`，不要散在程式裡。原文是台灣繁體中文，四種語言都要有（見「改到介面文字」）。瀏覽器和終端機程式會載入的檔案用 `core/text-programs.ts`，不能引用 `core/text.ts`：不然每次改字，更新時那兩個容器都會重開（`program-files.test.ts` 會擋）。
 - 不要在伺服器上執行 `pnpm` 或套件的腳本。npm 套件一律經過 `apps/packages/`（決定 32）。
 - 不要讓平台執行或 checkout 專案 repo 裡的東西，也不要直接呼叫 `git`。一律經過 `apps/git.ts`。
 - `/app/` 底下的回應一律從 `adapters/apps.ts` 的 `handle` 送出。標頭只在 `adapters/app-policy.ts` 產生（決定 26）。
