@@ -5,6 +5,7 @@ import { brotliCompress, constants, gzip } from 'node:zlib'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { icons } from './icons'
+import { words } from './languages'
 
 const backend = process.env.AINA_BACKEND ?? 'http://localhost:3000'
 
@@ -47,7 +48,7 @@ function precompress(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [icons(join(import.meta.dirname, 'src')), react(), precompress()],
+  plugins: [words(), icons(join(import.meta.dirname, 'src')), react(), precompress()],
   build: { target: 'es2023' },
   server: {
     port: 5173,

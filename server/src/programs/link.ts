@@ -1,8 +1,10 @@
 /** aina's end of the socket: starts the program when it is not already running beside it. */
+
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync, rmSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { dirname } from 'node:path'
+import { currentLanguage } from '../core/speaking'
 import {
   type Asked,
   type EventOf,
@@ -171,7 +173,7 @@ export function createLink<R extends RequestTable, E>(
 
   function send(l: Line, name: string, input: unknown, body?: Uint8Array) {
     const id = ++nextId
-    const frame = encodeFrame({ id, name, input }, body)
+    const frame = encodeFrame({ id, name, input, language: currentLanguage() }, body)
     return new Promise<{ value: unknown; body: Buffer }>((resolve, reject) => {
       const timer = setTimeout(() => {
         l.waiting.delete(id)

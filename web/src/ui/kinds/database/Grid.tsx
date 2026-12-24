@@ -132,7 +132,7 @@ const Row = memo(function Row({
   to: number
 }) {
   const number = editable ? t.rowMenu(index + 1) : String(index + 1)
-  const gutterLabel = by ? `${number}，${t.fresh.row(shownAgent(by).name)}` : number
+  const gutterLabel = by ? t.fresh.rowOf(number, shownAgent(by).name) : number
   return (
     <div
       role="row"

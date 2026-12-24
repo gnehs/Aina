@@ -1,3 +1,5 @@
+import { translated } from '../core/speaking'
+
 /**
  * A tool's input schema as it is listed. Every client reads the whole list into its model's context, so
  * what only repeats, or tells a model nothing it would act on, is left out here. Arguments are not
@@ -41,6 +43,7 @@ function node(schema: unknown): unknown {
     else if (key === 'properties' && object(value)) out[key] = properties(value)
     // Values a caller sends, not schemas.
     else if (key === 'enum' || key === 'const' || key === 'default' || key === 'required') out[key] = value
+    else if (key === 'description' && typeof value === 'string') out[key] = translated(value)
     else out[key] = node(value)
   }
   return out

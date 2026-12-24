@@ -3,6 +3,7 @@ import type { ActorSnapshot, Via } from './actor'
 import type { AccessLevel } from './apps'
 import type { ChangeId, NodeId } from './ids'
 import type { ProjectLifecycle } from './lifecycle'
+import type { Line } from './saying'
 import type { Row } from './table'
 
 /** One tracked row as it was before and after a change. null before = inserted, null after = deleted. */
@@ -133,7 +134,7 @@ export type ChangeDetail =
    */
   | {
       readonly change: 'sheet'
-      readonly structure: readonly string[]
+      readonly structure: readonly Line[]
       readonly cells: readonly string[]
       readonly cellCount: number
     }
@@ -151,7 +152,7 @@ export type ChangeDetail =
   /** A write that made, renamed, moved or deleted tables, which `structure` says, or wrote to several of them. */
   | {
       readonly change: 'database_tables'
-      readonly structure: readonly string[]
+      readonly structure: readonly Line[]
       readonly tables: readonly TableChange[]
       readonly tableCount: number
     }
@@ -209,21 +210,21 @@ export type ChangeDetail =
 export type TableChange = {
   /** Its name then. Not there for what was written before a database had several. */
   readonly table?: string
-  readonly structure: readonly string[]
+  readonly structure: readonly Line[]
   readonly cells: readonly DatabaseCellChange[]
   readonly cellCount: number
-  readonly added: readonly string[]
+  readonly added: readonly Line[]
   readonly addedCount: number
-  readonly removed: readonly string[]
+  readonly removed: readonly Line[]
   readonly removedCount: number
 }
 
 /** One database cell, by its row's first column and its own column's name; '' means empty. */
 export type DatabaseCellChange = {
-  readonly row: string
+  readonly row: Line
   readonly column: string
-  readonly before: string
-  readonly after: string
+  readonly before: Line
+  readonly after: Line
 }
 
 /**

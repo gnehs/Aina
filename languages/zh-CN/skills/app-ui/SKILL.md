@@ -1,0 +1,106 @@
+---
+name: app-ui
+description: APP 的画面怎么做：有哪些组件、版面怎么排、每个画面要有的状态，以及文字怎么写。
+---
+
+# APP 的画面
+
+用 `@aina/ui` 的组件组，规则在 repo 的 `AGENTS.md`“画面”。
+
+| 要什么 | 读 |
+|---|---|
+| 有哪些组件，各一行范例 | 附件 [components.md](components.md)。写程序之前先读，有的就不要自己做 |
+| 一个组件的所有 props | repo 的 `types/aina-ui.d.ts`，或附件 [aina-ui.d.ts](aina-ui.d.ts) |
+| 合计、图表和预算的完整一页 | 附件 [dashboard.tsx](dashboard.tsx) |
+
+## 选组件
+
+| 要做什么 | 用 |
+|---|---|
+| 只看某一类、某个状态或地方 | `FilterBar`，选项再多也是一行 |
+| 连续几天，一次看一天 | `DateBar`，自己先选今天 |
+| 同一份数据换一种看法 | 二到四种用 `SegmentedControl`，整块内容不同用 `Tabs` |
+| 照时间排的行程和记录 | `Timeline`，时间给 `time` |
+| 很多张照片 | `Gallery`，已经能放大和左右换张 |
+| 一排照片或推荐卡 | `Carousel`。全部都要看到用 `Grid` |
+| 一张图 | `Image` |
+| 人 | `Avatar`，给完整的名字 |
+| 很长的列表 | `limit` 从 50 开始，下面放 `LoadMore`，`total` 最多给 500 |
+| 一条的明细、小计、送出前再看一次 | `DetailList`。很多条用 `Table` |
+| 做到第几步 | `Steps` |
+| 不是每个人都要看的长文字 | `Collapsible` |
+| 小标签、小标题 | `Badge`、`Section`，不要自己做 |
+
+表单里：
+
+| 要填什么 | 用 |
+|---|---|
+| 选一个 | 四个以内用 `SegmentedControl`，字比较长用 `RadioGroup`，到十个用 `Select`，再多用 `SearchSelect` |
+| 选好几个 | `SearchSelect` 加 `multiple` |
+| 一天、起止两天 | `DateInput`、`DateRangeInput` |
+| 数量、人数 | `NumberStepper`。金额用 `Input` 加 `inputMode="decimal"` |
+| 分数 | `Rating` |
+
+**筛选不要用一排 `Button`。** 手机上会换成好几行，也分不出是动作还是筛选。
+
+日期和筛选一起用时，`FilterBar` 给 `options`，因为给 `data` 附上的数量算的是每一天的：
+
+```tsx
+import type { Row } from '@aina/sdk'
+import { DateBar, FilterBar, Stack } from '@aina/ui'
+import { useState } from 'react'
+
+export function Bookings({ rows }: { rows: Row[] }) {
+  const [day, setDay] = useState('')
+  const [kind, setKind] = useState<string | null>(null)
+  const shown = rows.filter((r) => r.cells['日期'] === day && (!kind || r.cells['服务'] === kind))
+  return (
+    <Stack>
+      <DateBar label="日期" dates={rows.map((r) => r.cells['日期'])} value={day} onChange={setDay} />
+      <FilterBar label="服务" options={['剪发', '染发']} value={kind} onChange={setKind} />
+      {shown.length} 条
+    </Stack>
+  )
+}
+```
+
+## 版面
+
+多数人用手机开，先想 390px 宽。
+
+- 打开第一眼要看到最想知道的数字或列表，和最常做的那个动作。记账就是总花费和“记一条”。
+- 最常做的动作放 `Page` 的 `actions`，用 `variant="primary"`，一个画面一个。
+- 表单放进 `Dialog`，按了才打开。关掉时里面的输入会清空，不用自己重置。能猜的先填好：今天的日期、上次用的类别、只有一个选项的人。
+- 很少改的东西（成员、汇率、设置）放到另一页，用 `Nav` 切换。
+- 要对照好几列数字才用 `Table`，其他列表用 `List`。行很多时照日期或类别分成几个 `Section`，各附小计。
+- 数字用 `Stat`，好几个放进 `<Grid phoneColumns={2}>`。比大小用 `BarChart`，看变化用 `LineChart`。图表直接收 `useRows()` 和 `sql()` 的结果。
+- 最想知道的金额和时间放在 `title`、`time` 或 `Stat`，不要放进灰色小字的 `meta`。
+- 自己写的版面里，长的文字加 `min-width: 0` 和 `overflow-wrap: anywhere`。
+
+## 每个画面都要有的状态
+
+| 状态 | 怎么做 |
+|---|---|
+| 读取中 | `data` 是 `null` 而且没有 `error`，放 `<Loading of="list" />`，`of` 选接近内容的形状。重新读取时留着原本的内容 |
+| 空白 | `EmptyState`：一句话说还没有什么，不放插图、不解释功能。能写入的人附上第一步的按钮 |
+| 读取失败 | `Notice` 显示 `error.message`。它是写给人看的中文 |
+| 保存中 | `Form` 的 `onSubmit` 返回 Promise，做完之前不会送出第二次。其他按钮用 `busy` |
+| 保存失败 | 表单里用 `Notice` 显示 `message`，不关对话框，输入的内容留着。列表上的动作用 `toast()` |
+| 只能读 | `canWrite` 是 `false` 就不显示写入的按钮 |
+| 要删除 | `ConfirmDialog`，写出删的是哪一条 |
+
+## 平台挡掉、又不会报错的
+
+- `<style>` 标签和 CSS-in-JS 没有作用。样式写在 CSS 文件再 import，React 的 `style={{ }}` 可以用。
+- 定位、相机和麦克风拿不到。用户要这些时先说明做不到，不要做一个坏的。
+- 地图瓦片、外部图片和外部 API 要先声明。做法在 repo 的 `AGENTS.md`“连外部网站”。
+- 更新状态的函数里不要读 `e.currentTarget`，那时它已经是 `null`，整个画面会变白。先存起来：`const { value } = e.currentTarget`，再用 `value`。
+
+## 文字
+
+- 台湾用语：保存、设置、屏幕、信息、视频、默认。不写保存、设置、屏幕、信息、视频、默认。
+- 按钮写动作和对象：“记一条”“加入旅伴”。不要写“确定”“提交”，同一个画面不要有两颗一样的字。
+- 不要在画面上解释怎么操作。需要说明才看得懂，就改版面。
+- 数字带单位，用 `formatNumber()`。日元这类不是台币的，自己给函数：`(n) => ¥${n.toLocaleString('zh-TW')}`。
+- 日期在标题和句子里写“4 月 1 日（三）”，在按钮、小字和表格里写“4/1（三）”。不要直接打印出 2026-04-01，不是今年的才写年。
+- 不要用 emoji 当图标。

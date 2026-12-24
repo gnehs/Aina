@@ -45,6 +45,7 @@ const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: re
     id: 'admin',
     sections: [
       { id: 'people', icon: <AinaIcon name="users-group-rounded" />, of: peopleSettings },
+      { id: 'general', icon: <AinaIcon name="settings" />, of: serverPage('GeneralSettings') },
       { id: 'site', icon: <AinaIcon name="shield-check" />, of: signInSettings },
       { id: 'address', icon: <AinaIcon name="globe" />, of: serverPage('AddressSettings') },
       { id: 'storage', icon: <AinaIcon name="folder" />, of: serverPage('StorageSettings') },

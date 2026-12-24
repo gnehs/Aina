@@ -13,6 +13,7 @@ import {
   type TokenId,
   type UserId,
 } from '../core/ids'
+import { isLanguage, type Language } from '../core/languages'
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { createAddressTable } from './addresses'
 import { createAppKeyTable } from './app-keys'
@@ -44,6 +45,8 @@ export type UserFacts = {
   readonly disabledBy: DisabledBy | null
   /** IANA time zone, for example Asia/Taipei. */
   readonly timezone: string
+  /** null: never chosen (docs/decisions/59). */
+  readonly language: Language | null
   readonly hasPassword: boolean
   readonly createdAt: string
 }
@@ -212,11 +215,12 @@ type UserRow = {
   disabled_at: string | null
   disabled_by: DisabledBy | null
   timezone: string
+  language: string | null
   has_password: number
   created_at: string
 }
 const userCols =
-  'id, username, name, is_admin, disabled_at, disabled_by, timezone, password_hash IS NOT NULL AS has_password, created_at'
+  'id, username, name, is_admin, disabled_at, disabled_by, timezone, language, password_hash IS NOT NULL AS has_password, created_at'
 const toUser = (r: UserRow): UserFacts => ({
   id: r.id as UserId,
   username: r.username,
@@ -225,6 +229,7 @@ const toUser = (r: UserRow): UserFacts => ({
   disabled: r.disabled_at !== null,
   disabledBy: r.disabled_by,
   timezone: r.timezone,
+  language: isLanguage(r.language) ? r.language : null,
   hasPassword: r.has_password === 1,
   createdAt: r.created_at,
 })
@@ -542,8 +547,9 @@ export function createAinaDb(db: Db) {
       return db.all<UserRow>(`SELECT ${userCols} FROM users ORDER BY created_at, id`).map(toUser)
     },
 
-    updateProfile(id: UserId, profile: { name: string; timezone: string }): void {
-      db.run('UPDATE users SET name = ?, timezone = ? WHERE id = ?', [profile.name, profile.timezone, id])
+    updateProfile(id: UserId, profile: { name: string; timezone: string; language: Language | null }): void {
+      const { name, timezone, language } = profile
+      db.run('UPDATE users SET name = ?, timezone = ?, language = ? WHERE id = ?', [name, timezone, language, id])
     },
 
     /** The argon2id hash, or null when the account has no password. */

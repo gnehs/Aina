@@ -1,3 +1,4 @@
+import { language } from '../../language'
 import { baseOf, type FileInfo, inFolder } from '../../state/files'
 
 export type FolderRow = {
@@ -20,7 +21,7 @@ export type Filter = { readonly query: string; readonly family: Family | null; r
 export const noFilter: Filter = { query: '', family: null, tags: [] }
 export const isFiltered = (f: Filter) => f.query.trim() !== '' || f.family !== null || f.tags.length > 0
 
-const names = new Intl.Collator('zh-TW', { numeric: true, sensitivity: 'base' })
+const names = new Intl.Collator(language, { numeric: true, sensitivity: 'base' })
 const plain = (s: string) => s.normalize('NFC').toLowerCase()
 
 export const folderKey = (path: string) => `d:${path}`

@@ -17,6 +17,7 @@ import type {
   Piece,
   RequestEntry,
 } from '../../../../../server/src/browser/devtools-types'
+import { language } from '../../../language'
 import { text } from '../../../text'
 import { fileSize } from '../../format'
 import { type DevtoolsLog, type Filter, isBad, shownMessages, shownRequests } from './devtools-log'
@@ -520,7 +521,7 @@ const Row = memo(function Row({
 type Told = Extract<DevtoolsAnswer, { kind: 'detail' }>
 type Contents = Extract<DevtoolsAnswer, { kind: 'content' }>
 
-const clock = new Intl.DateTimeFormat('zh-TW', { timeStyle: 'medium', hour12: false })
+const clock = new Intl.DateTimeFormat(language, { timeStyle: 'medium', hourCycle: 'h23' })
 
 function Detail({ request: r, ask, onClose }: { request: RequestEntry; ask: Ask; onClose: () => void }) {
   const [told, setTold] = useState<Told | null>(null)
@@ -548,7 +549,7 @@ function Detail({ request: r, ask, onClose }: { request: RequestEntry; ask: Ask;
     [facts.url, r.url],
     [facts.method, r.method],
     [facts.status, [statusOf(r), told?.statusText, r.failure].filter(Boolean).join(' ')],
-    [facts.type, [r.type, r.mime].filter(Boolean).join('，')],
+    [facts.type, text.joins.details([r.type, r.mime].filter((x) => !!x))],
     [facts.from, fromText(r.from)],
     [facts.started, clock.format(r.at)],
     [facts.wait, told?.waitMs == null ? null : t.ms(told.waitMs)],

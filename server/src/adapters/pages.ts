@@ -3,8 +3,8 @@ import { frameAllow, frameMessage, frameSandbox, linkDelay, linkGate, outsideLin
 import { installNote, installQuery, openFile } from '../core/app-places'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
-import { text } from '../core/text'
-import { linkText } from '../core/text-link'
+import { currentLanguage } from '../core/speaking'
+import { linkText, text } from '../core/text'
 import { platformFiles } from './app-policy'
 
 /**
@@ -30,6 +30,9 @@ export const pageStyle = `
 --danger-soft:color-mix(in oklab,var(--danger) 11%,var(--paper));
 --font:"PingFang TC","Noto Sans TC","Microsoft JhengHei",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
 accent-color:var(--accent)}
+:root:lang(en){--font:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+:root:lang(ja){--font:"Hiragino Sans","Noto Sans JP","Yu Gothic UI","Yu Gothic",Meiryo,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+:root:lang(zh-CN){--font:"PingFang SC","Noto Sans SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 *,*::before,*::after{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
 body{font-family:var(--font);font-size:15px;line-height:1.6;color:var(--ink);background:var(--paper-sidebar);-webkit-font-smoothing:antialiased;text-autospace:normal;text-spacing-trim:trim-start}
@@ -87,10 +90,13 @@ border-radius:12px;background:var(--paper);color:var(--ink);font:14px/1.6 var(--
 .leave-actions .button[aria-disabled]{background:var(--paper-sidebar);border-color:var(--line);color:var(--ink-subtle);cursor:default}
 `
 
+/** A script with words in it, in the language of the page that loads it. */
+const inOwn = (script: string) => `${script}?l=${currentLanguage()}`
+
 const page = (title: string, body: string, script = false, style: string = pageAssets.style) => `<!doctype html>
-<html lang="zh-Hant-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="${currentLanguage()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${esc(title)} · Aina</title>
-<link rel="stylesheet" href="${style}">${script ? `<script src="${pageAssets.script}" defer></script>` : ''}</head>
+<link rel="stylesheet" href="${style}">${script ? `<script src="${inOwn(pageAssets.script)}" defer></script>` : ''}</head>
 <body><main class="entry"><div class="entry-paper">
 <div class="entry-brand" aria-hidden="true"></div>${body}</div></main></body></html>`
 
@@ -128,7 +134,7 @@ export const pageAssets = { style: '/auth/page.css', script: '/auth/page.js' } a
  * context with JSON WebAuthn support; it asks the server for options, lets the browser create the
  * passkey and sends credential.toJSON() back.
  */
-export const pageScript = `
+export const pageScript = (): string => `
 document.querySelectorAll('input[name=timezone]').forEach(function(i){i.value=Intl.DateTimeFormat().resolvedOptions().timeZone});
 (function(){
 var btn=document.getElementById('sso-button'),status=document.getElementById('status'),form=document.getElementById('account-form');
@@ -179,10 +185,11 @@ btn.addEventListener('click',async function(){
 })();`
 
 /** The one answer for every unusable link: unknown, used, expired, or no longer applicable. */
-export const linkInvalidPage = page(
-  text.auth.linkInvalidTitle,
-  `<h1 class="entry-title">${esc(text.auth.linkInvalidTitle)}</h1><p class="entry-lead">${esc(text.auth.linkInvalid)}</p>`,
-)
+export const linkInvalidPage = (): string =>
+  page(
+    text.auth.linkInvalidTitle,
+    `<h1 class="entry-title">${esc(text.auth.linkInvalidTitle)}</h1><p class="entry-lead">${esc(text.auth.linkInvalid)}</p>`,
+  )
 
 /** What is wrong with an authorization address (docs/decisions/43). Nobody is sent on from it. */
 export const connectionErrorPage = (why: string): string =>
@@ -193,7 +200,7 @@ export const connectionErrorPage = (why: string): string =>
   )
 
 /** The page around an app that was opened by itself (adapters/app-policy.ts). It holds the address, and puts the app in. */
-export const appFrameScript = `(function(){
+export const appFrameScript = (): string => `(function(){
 var base=document.documentElement.dataset.base,frame=document.querySelector('iframe');
 // At this address the page stays, since at any other a browser on plain HTTP gets the app without it.
 var kept=location.pathname===base+${JSON.stringify(openFile)};
@@ -278,7 +285,8 @@ put(here());
 })();`
 
 /** In the page around an app, shut until the app asks for an address. */
-const leaveDialog = `<dialog class="leave" aria-labelledby="leave-title" aria-describedby="leave-to leave-host leave-foreign leave-note">
+const leaveDialog =
+  () => `<dialog class="leave" aria-labelledby="leave-title" aria-describedby="leave-to leave-host leave-foreign leave-note">
 <h1 id="leave-title">${esc(linkText.title)}</h1>
 <p class="leave-label" id="leave-to">${esc(linkText.to)}</p>
 <p class="leave-host" id="leave-host"></p>
@@ -310,8 +318,15 @@ setTimeout(function(){
 },Number(after||0));
 })();`
 
-const bare = (title: string, head: string, body: string, attributes = '') => `<!doctype html>
-<html lang="zh-Hant-TW"${attributes}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+/** `lang`: of an app's own page always what it was before Aina spoke others. The app says when it is in another. */
+const bare = (
+  title: string,
+  head: string,
+  body: string,
+  attributes = '',
+  lang: string = currentLanguage(),
+) => `<!doctype html>
+<html lang="${lang}"${attributes}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark"><title>${esc(title)}</title>${head}</head>
 <body>${body}</body></html>`
 
@@ -335,10 +350,10 @@ export const appFramePage = (p: {
         ? `<link rel="manifest" crossorigin="use-credentials" href="${esc(p.install.manifest)}"><link rel="apple-touch-icon" href="${esc(p.install.icon)}">`
         : ''
     }`,
-    `<iframe class="app-alone" title="${esc(p.title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe>${leaveDialog}${p.offer ? installDialog(p.title) : ''}<script src="${platformFiles.frame}"></script>`,
+    `<iframe class="app-alone" title="${esc(p.title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe>${leaveDialog()}${p.offer ? installDialog(p.title) : ''}<script src="${inOwn(platformFiles.frame)}"></script>`,
     ` data-base="${esc(p.base)}" data-own="${esc(p.own.join(' '))}"`,
   )
-export const appHopPage: string = bare(text.auth.pageTitle, `<script src="${platformFiles.hop}"></script>`, '')
+export const appHopPage = (): string => bare(text.auth.pageTitle, `<script src="${platformFiles.hop}"></script>`, '')
 
 /**
  * An app's one document. Its script fills #root. `files` are at `program`, and `meta` is what the SDK
@@ -359,6 +374,8 @@ export function appPage(p: {
 ${p.styles.map((at) => `<link rel="stylesheet" crossorigin href="${esc(at)}">`).join('')}
 ${p.scripts.map((at) => `<script type="module" crossorigin src="${esc(at)}"></script>`).join('')}`,
     '<div id="root"></div>',
+    '',
+    'zh-Hant-TW',
   )
 }
 
@@ -382,13 +399,14 @@ ${p.again ? `<script src="${platformFiles.hop}" data-after="3000"></script>` : '
   )
 
 /** In the frame, when the login is over. */
-export const appLoginPage: string = page(
-  text.apps.page.loginTitle,
-  `<h1 class="entry-title">${esc(text.apps.page.loginTitle)}</h1><p class="entry-lead">${esc(text.apps.page.loginBody)}</p>
+export const appLoginPage = (): string =>
+  page(
+    text.apps.page.loginTitle,
+    `<h1 class="entry-title">${esc(text.apps.page.loginTitle)}</h1><p class="entry-lead">${esc(text.apps.page.loginBody)}</p>
 <script src="${platformFiles.hop}" data-login></script>`,
-  false,
-  platformFiles.style,
-)
+    false,
+    platformFiles.style,
+  )
 
 /** The form that creates the first admin. Server-rendered so a fresh install works before the web app is built. */
 export function setupPage(

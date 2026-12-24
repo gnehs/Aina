@@ -127,10 +127,7 @@ function ExportForm({ target }: { target: ExportTarget }) {
   if (done)
     return (
       <div className="aina-form">
-        <p role="status">
-          {t.started(done.name)}
-          {t.leftOut}
-        </p>
+        <p role="status">{text.joins.passage([t.started(done.name), t.leftOut])}</p>
         <ul className="export-lost">
           {done.lost.map((l) => (
             <li key={l.what}>

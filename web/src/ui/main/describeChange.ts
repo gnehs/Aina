@@ -2,6 +2,7 @@ import type { Change, NodeId } from '../../domain'
 import { nodeById } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, shownAddress } from '../format'
+import { marked } from '../slot'
 import { type Entry, plainBlock, rangesOf } from './changes'
 
 type Row = Change['rows'][number]['after']
@@ -19,7 +20,7 @@ const cellsOf = (row: Row) => {
   if (!row || typeof row.cells !== 'string') return null
   const values = Object.values(JSON.parse(row.cells) as Record<string, unknown>)
   const readable = values.filter((v) => typeof v === 'number' || (typeof v === 'string' && !v.startsWith('opt_')))
-  return readable.slice(0, 3).join('、').slice(0, 60)
+  return text.joins.list(readable.slice(0, 3).map(String)).slice(0, 60)
 }
 export const titleOf = (row: Row) => {
   if (row && typeof row.title === 'string') return row.title
@@ -37,21 +38,23 @@ export const nodeOf = (c: Change) => {
   return id ? nodeById(id) : undefined
 }
 
-export function describeReach(detail: Change['detail']): string | null {
+/** `titled` is how the app's name is put into the line. */
+export function describeReach(detail: Change['detail'], titled = (title: string) => title): string | null {
   const d = text.history.describe
   switch (detail?.change) {
     case 'app_reach':
       return d.appReach({
         ...detail,
+        title: titled(detail.title),
         opened: detail.opened.map(shownAddress),
         closed: detail.closed.map(shownAddress),
       })
     case 'app_access':
-      return d.appAccess(detail)
+      return d.appAccess({ ...detail, title: titled(detail.title) })
     case 'app_sites':
-      return d.appSites(detail)
+      return d.appSites({ ...detail, title: titled(detail.title) })
     case 'app_connections':
-      return d.appConnections(detail)
+      return d.appConnections({ ...detail, title: titled(detail.title) })
     default:
       return null
   }
@@ -96,6 +99,8 @@ export type Reading = {
   /** The page whose history this is, which then does not have to be named. */
   readonly page?: NodeId | undefined
   readonly byId?: ReadonlyMap<string, Change>
+  /** A page to mark in the line, by its title: see atMark. */
+  readonly mark?: string | undefined
 }
 
 export function describeEntry(e: Entry, reading: Reading): string {
@@ -107,19 +112,21 @@ export function describeEntry(e: Entry, reading: Reading): string {
 }
 
 /** One line per change, in words a person reads; built from the rows' before and after values. */
-export function describe(c: Change, { page, byId }: Reading = {}): string {
+export function describe(c: Change, { page, byId, mark }: Reading = {}): string {
   const d = text.history.describe
+  const titled = (title: string) => (title === mark ? marked(title) : title)
   const ran = describeTerminal(c.detail) ?? describeAutomation(c.detail)
   if (ran !== null) return ran
   if (c.detail?.change === 'renamed') return d.projectRenamed(c.detail.from, c.detail.to)
   if (c.detail?.change === 'icon') return d.projectIcon
   if (c.detail?.change === 'apps_auto_publish') return d.appsAutoPublish(c.detail.on)
-  const reach = describeReach(c.detail)
+  const reach = describeReach(c.detail, titled)
   if (reach !== null) return reach
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)
-  if (c.detail?.change === 'restored') return d.restoredFrom(c.detail.title, c.detail.name, absoluteTime(c.detail.at))
+  if (c.detail?.change === 'restored')
+    return d.restoredFrom(titled(c.detail.title), c.detail.name, absoluteTime(c.detail.at))
   const node = nodeOf(c)
-  const within = node && node.id !== page ? node.title : null
+  const within = node && node.id !== page ? titled(node.title) : null
   const at = d.where(within, null)
   if (c.action === 'history.undo') {
     const [only] = c.undoes.length === 1 ? c.undoes : []
@@ -134,13 +141,13 @@ export function describe(c: Change, { page, byId }: Reading = {}): string {
     return at + d.docBlocks(added, changed, removed)
   }
   const first = c.rows[0]
-  const title = titleOf(first?.after ?? null) ?? titleOf(first?.before ?? null) ?? text.history.untitledRow
+  const title = titled(titleOf(first?.after ?? null) ?? titleOf(first?.before ?? null) ?? text.history.untitledRow)
   if (c.action.startsWith('files.')) return describeFiles(c)
   switch (c.action) {
     case 'tree.create_node':
       return d.create(title)
     case 'tree.rename_node':
-      return d.rename(titleOf(first?.before ?? null) ?? title, title)
+      return d.rename(titled(titleOf(first?.before ?? null) ?? title), title)
     case 'tree.move_node':
       return d.move(title)
     case 'tree.delete_node':
@@ -153,7 +160,7 @@ export function describe(c: Change, { page, byId }: Reading = {}): string {
       return c.detail?.change === 'app_pushed' ? d.appPushed(c.detail.message) : d.rows(c.rows.length)
     case 'apps.publish':
       return c.detail?.change === 'app_published'
-        ? d.appPublished(node?.title ?? text.history.untitledRow, {
+        ? d.appPublished(titled(node?.title ?? text.history.untitledRow), {
             ...c.detail,
             opened: c.detail.opened?.map(shownAddress) ?? [],
           })
@@ -169,7 +176,7 @@ export function describe(c: Change, { page, byId }: Reading = {}): string {
         const [only] = tables
         if (only && tableCount === 1 && !structure.length) return tableIn(only, node?.title, within)
         const more = tableCount > tables.length ? [d.moreTables(tableCount - tables.length)] : []
-        return at + [...structure, ...tables.map((x) => tableIn(x, node?.title, null)), ...more].join('；')
+        return at + d.several([...structure, ...tables.map((x) => tableIn(x, node?.title, null)), ...more])
       }
       return at + d.rows(c.rows.length)
   }
@@ -183,7 +190,7 @@ function tableIn(change: TableDetail, database: string | undefined, within: stri
   if (addedCount) parts.push(d.rowsAdded(added, addedCount))
   if (removedCount) parts.push(d.rowsRemoved(removed, removedCount))
   if (cellCount) parts.push(d.cells([...new Set(cells.map((c) => c.row))], cellCount))
-  return d.where(within, table && table !== database ? table : null) + (parts.join('；') || d.rowsMoved)
+  return d.where(within, table && table !== database ? table : null) + (d.several(parts) || d.rowsMoved)
 }
 
 const fileIn = (c: Change) => c.rows.find((r) => r.table === '_aina_files')?.after
@@ -225,12 +232,12 @@ function describeFiles(c: Change): string {
 function describeSheet({ structure, cells, cellCount }: SheetDetail): string {
   const d = text.history.describe
   // Formula references rewritten by a row insert are not news; name cells only for plain edits.
-  if (structure.length || !cells.length) return structure.join('；') || d.sheetOther
+  if (structure.length || !cells.length) return d.several(structure) || d.sheetOther
   let left = 3
   const places = rangesOf(cells).flatMap(({ tab, ranges }) => {
     const said = ranges.slice(0, left)
     left -= said.length
     return said.length ? [d.sheetCells(tab, said, said.length === ranges.length)] : []
   })
-  return places.join('；') + (cellCount > 1 ? d.sheetMany(cellCount) : '')
+  return d.several(places) + (cellCount > 1 ? d.sheetMany(cellCount) : '')
 }

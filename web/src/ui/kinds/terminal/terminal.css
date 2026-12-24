@@ -3,7 +3,6 @@
 .terminal-details {
   /* The same as in emulator.ts. */
   --terminal-ground: light-dark(var(--aina-paper), var(--aina-paper-side));
-  --terminal-font: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
 }
 
 .terminal-pane {
@@ -156,7 +155,7 @@
     max-block-size: 4.8em;
     overflow-y: auto;
     white-space: pre-wrap;
-    font: 13px/1.6 var(--terminal-font);
+    font: 13px/1.6 var(--mono);
   }
 
   & strong {
@@ -371,6 +370,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 13px/1.6 var(--terminal-font);
+    font: 13px/1.6 var(--mono);
   }
 }

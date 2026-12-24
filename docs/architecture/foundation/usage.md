@@ -187,7 +187,7 @@ Agent 還沒有 token 時用下面三個位址連接（決定 18）。它們不�
 
 | 位址 | 用途 |
 |---|---|
-| `GET /connect.md` | 給 Agent 讀的步驟：先選 OAuth 或裝置授權，再照著做。裡面的網址就是讀它時用的網址 |
+| `GET /connect.md` | 給 Agent 讀的步驟：先選 OAuth 或裝置授權，再照著做。裡面的網址就是讀它時用的網址。`?l=ja` 指定語言 |
 | `POST /api/connect` | 表單 `name`、`system`。回 RFC 8628 的 `device_code`、`user_code`、`verification_uri`、`verification_uri_complete`、`expires_in`、`interval`。`verification_uri_complete` 是這個申請自己的網址 `/connect/代碼`。欄位不對回 400 `invalid_request`，太多次回 429 加 `Retry-After` |
 | `POST /api/connect/token` | 表單 `grant_type`、`device_code`。回 `access_token`、`token_type`、`mcp_url`，有到期日時加 `expires_in`。其他回 400：`authorization_pending`、`slow_down`、`access_denied`、`expired_token`（也包括不存在）、`invalid_grant`（已經交出過） |
 

@@ -10,10 +10,20 @@
   --row-h: 32px;
   --indent: 18px;
 
+  /* Code and commands. No monospaced font has Chinese or Japanese, so the page's own font follows. */
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
+
   accent-color: var(--aina-accent);
   scrollbar-color: var(--aina-scrollbar) transparent;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
+}
+
+:root:lang(ja) {
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", monospace;
+}
+:root:lang(zh-CN) {
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", monospace;
 }
 
 @media (pointer: coarse) {

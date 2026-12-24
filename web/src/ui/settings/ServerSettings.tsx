@@ -19,6 +19,17 @@ function usePage(page: Setting['page']) {
     : { ...rest, listing, items: null }
 }
 
+export function GeneralSettings() {
+  const { listing, setListing, items, reading } = usePage('general')
+  if (!items) return <Reading of={reading} />
+  return (
+    <>
+      {listing ? <Problems listing={listing} /> : null}
+      <SettingsForm title={t.generalTitle} items={items} onSaved={setListing} />
+    </>
+  )
+}
+
 export function AddressSettings() {
   const { listing, setListing, items, reading } = usePage('address')
   if (!items) return <Reading of={reading} />
@@ -155,15 +166,7 @@ function BrowserStatus({ listing }: { listing: Listing | null }) {
       {status === null ? (
         <Reading of={reading} />
       ) : status.ready ? (
-        <Status words={`${words.ready}，${words.running(status.running)}。`}>
-          {graphics ? (
-            <p>
-              {words.drawing}：{words.drawingBy[graphics.using]}
-              {graphics.device ? words.device(graphics.device) : ''}。{words.note[graphics.note]}
-              {words.screenNote}
-            </p>
-          ) : null}
-        </Status>
+        <Status words={words.ready(status.running)}>{graphics ? <p>{words.drawing(graphics)}</p> : null}</Status>
       ) : (
         <Notice tone="warning">{status.problem}</Notice>
       )}
@@ -199,7 +202,7 @@ function TerminalStatus({ listing }: { listing: Listing | null }) {
           {status.detail}
         </Notice>
       ) : (
-        <Status words={`${words.ready}，${words.running(status.running)}。`}>
+        <Status words={words.ready(status.running)}>
           {status.kind === 'macos' ? <p>{text.terminal.macNote}</p> : null}
         </Status>
       )}

@@ -421,9 +421,8 @@ function OpenTable({
     if (went.kind === 'dropped') return say(u.dropped(u.deeds[deed]), { type: 'success' })
     if (went.kind === 'unsure') return say(u.unsure(u.deeds[deed]), { type: 'warning', duration: 9000 })
     if (went.kind === 'refused') {
-      const who = went.who.join('、')
-      const what = which === 'undo' ? u.button : u.again
-      const title = (went.partly ? u.refusedPartly : u.refused)(u.deeds[deed], what)
+      const who = text.joins.list(went.who)
+      const title = (went.partly ? u.refusedPartly : u.refused)(u.deeds[deed], which)
       const description = went.rule ?? (went.partly ? u.partly(who) : u.refusedWhy(who))
       return say(title, { type: 'warning', duration: 9000, description })
     }

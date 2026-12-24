@@ -183,16 +183,8 @@ function copyOf(view: ReadView, { read, attached, ambiguous }: ReturnType<typeof
 /** Enough to correct a name with, without repeating a large project in every error. */
 function known(tables: readonly Table[], read: readonly Table[]): string {
   const shown = read.length ? read : tables
-  const list = shown.slice(0, 20).map((x) =>
-    t.table(
-      x.sql,
-      x.columns
-        .slice(0, 40)
-        .map((c) => c.name)
-        .join('、'),
-    ),
-  )
-  return list.length ? t.known(list.join('；').slice(0, 2000)) : t.none
+  const list = shown.slice(0, 20).map((x) => t.table(x.sql, text.joins.list(x.columns.slice(0, 40).map((c) => c.name))))
+  return list.length ? t.known(list, 2000) : t.none
 }
 
 function refuse(r: Extract<SqlAnswer, { ok: false }>, tables: readonly Table[], read: readonly Table[]): never {
@@ -203,7 +195,7 @@ function refuse(r: Extract<SqlAnswer, { ok: false }>, tables: readonly Table[], 
     return because(t.failed(r.message, known(tables, r.message.includes('no such table') ? [] : read)))
   if (r.why !== 'ambiguous') return because(t.refused[r.why])
   const same = tables.filter((x) => foldName(x.name) === foldName(r.name)).slice(0, 20)
-  return because(t.ambiguous(r.name, same.map((x) => x.sql).join('、')))
+  return because(t.ambiguous(r.name, text.joins.list(same.map((x) => x.sql))))
 }
 
 export const listTables = defineAction({

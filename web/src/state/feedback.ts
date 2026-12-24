@@ -1,10 +1,10 @@
 import { toast } from '@ui-sdk/react/toast'
 import { shownAgent } from '../../../server/src/core/actor'
-import { failureOf } from '../api/failure'
+import { failureOf, whyOf } from '../api/failure'
 import type { ActorSnapshot } from '../domain'
 import { text } from '../text'
 
-export { failureOf }
+export { failureOf, whyOf }
 
 export function actorName(actor: ActorSnapshot): string {
   switch (actor.kind) {
@@ -45,7 +45,7 @@ export function reportFailure(error: unknown, retry?: () => void) {
       notify(f.message, { type: 'error' })
       return
     case 'invalid':
-      notify(f.issues.map((i) => i.message).join('；') || f.message, { type: 'error' })
+      notify(whyOf(f), { type: 'error' })
       return
     case 'internal':
       notify(text.toast.internal, { type: 'error', description: f.message, action })

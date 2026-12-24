@@ -213,9 +213,7 @@ function Bar({
       <div className="terminal-bar-text">
         {shell ? <strong>{t.shell}</strong> : <code>{c.text}</code>}
         <span className="muted" role={lost ? 'status' : undefined}>
-          {lost
-            ? t.lost
-            : [shell ? t.shellNote : c.by, t.status(c), c.reason && `「${c.reason}」`].filter(Boolean).join('，')}
+          {lost ? t.lost : t.bar({ shell, by: c.by, status: t.status(c), reason: c.reason })}
         </span>
       </div>
       {c.end ? null : (

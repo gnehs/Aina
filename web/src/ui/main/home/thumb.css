@@ -169,7 +169,7 @@
   padding: 8px 10px;
   overflow: hidden;
   background: var(--aina-paper-side);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
+  font-family: var(--mono);
   font-size: 9px;
   line-height: 1.5;
   color: var(--aina-ink);

@@ -18,7 +18,7 @@ const isoDate = /^\d{4}(-\d{2}(-\d{2}([T ]\d{2}:\d{2})?)?)?$/
 export const plain = (s: string) => s.replace(/ \([a-z]+_\w+\)$/, '')
 
 const labelOf = (v: unknown): string => {
-  if (Array.isArray(v)) return v.map((x) => plain(String(x))).join('、') || text.chart.blank
+  if (Array.isArray(v)) return text.chart.several(v.map((x) => plain(String(x)))) || text.chart.blank
   if (v === null || v === undefined || v === '') return text.chart.blank
   return String(v)
 }
@@ -210,11 +210,11 @@ const parts = (key: string) => {
   return { y, m: Number(m), d: Number(d), clock: key.slice(11, 16) }
 }
 
-/** In full: 2026年4月1日 09:30. */
+/** In full, with the time when there is one. */
 export function fullLabel(points: Points, key: string): string {
   if (points.kind !== 'date') return key
   const { y, m, d, clock } = parts(key)
-  return `${y}年${m ? `${m}月` : ''}${d ? `${d}日` : ''}${clock ? ` ${clock}` : ''}`
+  return text.date.full(y, m, d, clock)
 }
 
 /** For an axis: what every key shares, the year or the day, is left out. */
@@ -226,6 +226,6 @@ export function axisLabel(points: Points, key: string): string {
   if (clock && first.slice(0, 10) === last.slice(0, 10)) return clock
   if (!m) return y
   const year = first.slice(0, 4) === last.slice(0, 4) ? '' : `${y}/`
-  if (!d) return year ? `${year}${m}` : `${m}月`
+  if (!d) return year ? `${year}${m}` : text.date.axisMonth(m)
   return `${year}${m}/${d}`
 }

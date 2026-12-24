@@ -14,7 +14,15 @@ test('an icon is found by its name, by what it is also called, and in Chinese', 
   expect(found('  ')).toEqual([])
 })
 
-test('every Chinese word finds something', () => {
+test('an icon is found in Japanese and in simplified Chinese as well', () => {
+  expect(found('飛行機')[0]).toBe('plane')
+  expect(found('自転車')).toEqual(found('腳踏車'))
+  expect(found('カレンダー')).toEqual(found('日曆'))
+  expect(found('飞机')).toEqual(found('飛機'))
+  expect(found('鼠标')).toEqual(found('滑鼠'))
+})
+
+test('every word finds something', () => {
   const lost = iconWords.flatMap((w) => w.said).filter((word) => found(word).length === 0)
   expect(lost).toEqual([])
 })

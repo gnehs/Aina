@@ -249,7 +249,7 @@ export function Timeline({
                       'data-held': held !== null,
                       'data-narrow': right - left < (held ? 100 : title.length * 13 + 24),
                     })}
-                    aria-label={`${title}，${span}`}
+                    aria-label={text.joins.details([title, span])}
                     aria-description={editable ? t.timelineKeys(endColumn !== undefined) : undefined}
                     title={span}
                     style={{ insetInlineStart: left, inlineSize: Math.max(right - left - 2, 8) }}

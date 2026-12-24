@@ -62,9 +62,9 @@ function describeIssue(i: z.core.$ZodIssue): string {
   if (typeof said === 'string') return said
   switch (i.code) {
     case 'invalid_value':
-      return text.doc.issues.notMarkdown(i.values.map(String).join('、'))
+      return text.doc.issues.notMarkdown(text.joins.list(i.values.map(String)))
     case 'unrecognized_keys':
-      return text.doc.issues.unknownKeys(i.keys.join('、'))
+      return text.doc.issues.unknownKeys(text.joins.list(i.keys))
     case 'too_big':
       return text.doc.issues.notAllowedHere
     default:

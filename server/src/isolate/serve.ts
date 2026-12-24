@@ -1,5 +1,6 @@
 /** The child's side of an isolate (pool.ts): `serve({ name: handler })` in the entry file. */
 import { setPriority } from 'node:os'
+import { inLanguage } from '../core/speaking'
 import { attempts } from './attempts'
 import { next, say } from './channel'
 import { confine, NotConfined } from './confine'
@@ -49,7 +50,8 @@ export async function serve(jobs: Jobs): Promise<never> {
     try {
       const job = all[header.job] as Job<unknown, unknown, unknown> | undefined
       if (!job) throw new Error(`no job named ${header.job}`)
-      const value = await job(JSON.parse(body.toString('utf8')), (partial) => say({ type: 'partial' }, json(partial)))
+      const input: unknown = JSON.parse(body.toString('utf8'))
+      const value = await inLanguage(header.language, () => job(input, (p) => say({ type: 'partial' }, json(p))))
       say({ type: 'done', rssMb: heldMb(statm) }, json(value))
     } catch (e) {
       const message = e instanceof Error ? (e.stack ?? e.message) : String(e)

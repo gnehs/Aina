@@ -1,6 +1,6 @@
 /**
  * `bun run test`: every test that needs no browser window of its own. The server's files run side by side,
- * and web/, ui/ and sdk/ beside them. How long each file took is kept, so that the next run starts the
+ * and web/, ui/, sdk/ and languages/ beside them. How long each file took is kept, so that the next run starts the
  * slowest first; it is only a hint, and may be deleted. `--shard=1/3` runs a third of the files, for as many
  * machines.
  */
@@ -34,7 +34,7 @@ const server = Bun.spawn([...test, `--parallel=${atOnce}`, ...hint], {
 // Files that share nothing here too (web/'s used to pass only after one another). What these say is held back
 // until the server's is over, or the two would be mixed.
 const beside = Math.min(3, Math.ceil(atOnce / 4))
-const others = ['web', 'ui', 'sdk'].map((name) => {
+const others = ['web', 'ui', 'sdk', 'languages'].map((name) => {
   const run = Bun.spawn([...test, `--parallel=${beside}`], { cwd: join(root, name), stdio: ['ignore', 'pipe', 'pipe'] })
   const said = Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()])
   return { name, run, said }

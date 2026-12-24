@@ -3,6 +3,7 @@ import type { WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import type { NodeId, Rev } from '../../core/ids'
 import { between } from '../../core/positions'
+import { type Saying, say } from '../../core/saying'
 import { text } from '../../core/text'
 import { splitCell, stableJson } from './cell'
 import { type Axis, freshIds, moveBlock } from './layout'
@@ -129,7 +130,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
   let cellsAdded = 0
   const changed: string[] = []
   let changedCount = 0
-  const structure: string[] = []
+  const structure: Saying[] = []
   const refuse = (message: string): never => fail.invalid([{ path: 'mutations', message }])
   const where = (tab: string) => ({ node_id: nodeId, tab_id: tab })
 
@@ -518,14 +519,16 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
       case 'sheet.mutation.insert-row': {
         const { range } = parse(params.range, m.params, m.id)
         insertAt(tab, 'row', range.startRow, range.endRow - range.startRow + 1)
-        structure.push(text.sheet.describe.insertRows(tabName(tab), range.startRow, range.endRow - range.startRow + 1))
+        structure.push(say('sheet', 'insertRows', tabName(tab), range.startRow, range.endRow - range.startRow + 1))
         return
       }
       case 'sheet.mutation.insert-col': {
         const { range } = parse(params.range, m.params, m.id)
         insertAt(tab, 'col', range.startColumn, range.endColumn - range.startColumn + 1)
         structure.push(
-          text.sheet.describe.insertCols(
+          say(
+            'sheet',
+            'insertCols',
             tabName(tab),
             columnName(range.startColumn),
             range.endColumn - range.startColumn + 1,
@@ -541,7 +544,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
           (g) => g.startRow <= range.endRow && range.startRow <= g.endRow,
           () => removeAt(tab, 'row', range.startRow, range.endRow - range.startRow + 1),
         )
-        structure.push(text.sheet.describe.removeRows(tabName(tab), range.startRow, range.endRow - range.startRow + 1))
+        structure.push(say('sheet', 'removeRows', tabName(tab), range.startRow, range.endRow - range.startRow + 1))
         return
       }
       case 'sheet.mutation.remove-col': {
@@ -553,7 +556,9 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
           () => removeAt(tab, 'col', range.startColumn, range.endColumn - range.startColumn + 1),
         )
         structure.push(
-          text.sheet.describe.removeCols(
+          say(
+            'sheet',
+            'removeCols',
             tabName(tab),
             columnName(range.startColumn),
             range.endColumn - range.startColumn + 1,
@@ -581,7 +586,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
           },
           () => setAxis(tab, ax, moveBlock(st.ids, from, count, to)),
         )
-        structure.push(text.sheet.describe.move(tabName(tab)))
+        structure.push(say('sheet', 'move', tabName(tab)))
         return
       }
       case 'sheet.mutation.set-worksheet-row-count': {
@@ -630,7 +635,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
         axes.set(`${sheet.id}\u0000${ax}`, { ids: [], index: null, was: [] })
         setAxis(sheet.id, ax, fresh(sheet.id, ax, n))
       }
-      structure.push(text.sheet.describe.addTab(sheet.name))
+      structure.push(say('sheet', 'addTab', sheet.name))
       return
     }
     if (m.id === 'sheet.mutation.remove-sheet') {
@@ -651,7 +656,7 @@ export function sheetWriter(tx: WriteTx, nodeId: NodeId, basis: Rev) {
       }
       tx.del(tabsTable, row)
       rename(tab, row.name)
-      structure.push(text.sheet.describe.removeTab(row.name))
+      structure.push(say('sheet', 'removeTab', row.name))
     }
   }
 

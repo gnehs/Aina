@@ -46,5 +46,5 @@ export function cronOf(p: Picked): string {
 export function scheduleText(cron: string, timezone: string): string {
   const p = readSchedule(cron)
   const said = text.automation.schedule.said[p.preset](p.time, text.automation.schedule.weekdays[p.weekday] ?? '', cron)
-  return timezone === Intl.DateTimeFormat().resolvedOptions().timeZone ? said : `${said}（${timezone}）`
+  return timezone === Intl.DateTimeFormat().resolvedOptions().timeZone ? said : text.joins.aside(said, timezone)
 }

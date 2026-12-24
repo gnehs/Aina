@@ -179,6 +179,12 @@ bun run --cwd server settings set origins http://192.168.1.10:3000
 
 <!-- settings:doc -->
 
+**一般**
+
+| 項目 | 預設 | 範圍 | 什麼時候算數 | 環境變數 |
+| --- | --- | --- | --- | --- |
+| 預設語言 | 繁體中文 | 繁體中文、English、日本語、简体中文 | 立刻 | `AINA_LANGUAGE`、`LC_ALL`、`LANG` |
+
 **登入和 SSO**
 
 | 項目 | 預設 | 範圍 | 什麼時候算數 | 環境變數 |

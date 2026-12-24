@@ -3,6 +3,8 @@ import { chmodSync, chownSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { isLanguage } from '../core/languages'
+import { inLanguage } from '../core/speaking'
 import { type EventOf, encodeFrame, frameReader, isObject, ProgramFailure, type RequestTable } from './wire'
 
 type Reply<O> = O | { readonly value: O; readonly body: Uint8Array }
@@ -29,11 +31,12 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
   const isAsked = (m: Readonly<Record<string, unknown>>) =>
     typeof m.id === 'number' && typeof m.name === 'string' && isObject(m.input)
 
-  async function answer({ id, name, input }: { id: number; name: string; input: object }, body: Buffer) {
+  type Question = { id: number; name: string; input: object; language?: string }
+  async function answer({ id, name, input, language }: Question, body: Buffer) {
     try {
       const run = Object.hasOwn(opts.handlers, name) ? opts.handlers[name] : undefined
       if (!run) throw new ProgramFailure('internal', name)
-      const r = await run(input, body)
+      const r = await (isLanguage(language) ? inLanguage(language, () => run(input, body)) : run(input, body))
       if ('body' in r && r.body instanceof Uint8Array) send({ id, ok: true, value: r.value }, r.body)
       else send({ id, ok: true, value: r })
     } catch (e) {
@@ -49,7 +52,7 @@ export async function serveProgram<R extends RequestTable, E>(opts: {
     if (client) return socket.destroy()
     client = socket
     const before = ended
-    const read = frameReader<Parameters<typeof answer>[0]>(isAsked, (m, body) => void answer(m, Buffer.from(body)))
+    const read = frameReader<Question>(isAsked, (m, body) => void answer(m, Buffer.from(body)))
     socket.on('data', async (chunk: Buffer) => {
       await before
       // Nothing is begun for one that left while it waited.

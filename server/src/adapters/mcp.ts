@@ -7,6 +7,7 @@ import type { Session } from '../core/actor'
 import { notFound, type Outcome } from '../core/errors'
 import { Picture } from '../core/picture'
 import { z } from '../core/schema'
+import { translated } from '../core/speaking'
 import { text } from '../core/text'
 import type { Registry } from '../registry'
 import { groupsWith, type Selection, selectTools, toolGroups } from './mcp-groups'
@@ -71,7 +72,7 @@ export function createMcpServer(
       if (!listed(tool)) return []
       return {
         name: tool,
-        description: a.summary,
+        description: translated(a.summary),
         inputSchema: inputSchemaOf(a, session),
         annotations: annotationsOf(a, tool),
       }

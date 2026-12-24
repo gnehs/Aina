@@ -35,7 +35,8 @@
 
 ## 規則和資料形狀
 
-- 內容在 `server/src/core/starters/`：`welcome.ts`、`travel.ts`、`travel-app.ts`。改文字和行程只改這裡。
+- 內容在 `server/src/core/starters/`：行程改 `travel.ts`，APP 的程式改 `travel-app.ts`，文字改 `words.ts`。
+- 範例用建立當下那個人的語言：專案、資料表和欄位名稱、文件、APP 的程式碼和畫面都是（2026-12-24）。翻譯在 `core/languages/starters.<語言>.ts`，同一趟旅行、同樣的價格。之後換語言，已經建好的不會變。
 - 用本人的 session 呼叫一般的動作建立（`actions/starters.ts`），所以修改紀錄寫的是本人、理由「建立範例專案」，權限、版本和紀錄的規則都照常。APP 的程式走原本的 git 和建置。
 - `aina/0020`：`users.starter_given`（已經給過；migration 把原有帳號都設成 1）和 `users.starter_building`（正在填的專案編號）。紀錄記在帳號上，專案上什麼都不記。
 - 同一個人一次只做一件（行程內的佇列），兩個分頁不會做出兩份。做到一半停掉或出錯時，下一次 `account.start` 先把清單裡的專案刪掉再重做，不留半份。

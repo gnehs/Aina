@@ -103,10 +103,7 @@ export function RefusedCard({ refusal, session }: { refusal: Refusal; session: T
     <li className="db-clash">
       <p className="db-clash-title">{c.title(t.undo.deeds[step.deed], cells ? c.cells(cells) : c.rows(rows))}</p>
       <p>{message}</p>
-      <p>
-        {partly ? c.partly : null}
-        {c.rest}
-      </p>
+      <p>{text.joins.passage([...(partly ? [c.partly] : []), c.rest])}</p>
       <div className="db-clash-actions">
         {cells ? (
           <Button small onClick={() => void copy()}>

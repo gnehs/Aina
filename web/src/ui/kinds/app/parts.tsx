@@ -186,8 +186,7 @@ export function useChoosing(store: AppStore) {
               <>
                 <AlertDialogTitle className="aina-dialog-title">{t.publishTitle(asking.number ?? 0)}</AlertDialogTitle>
                 <AlertDialogDescription className="aina-dialog-description">
-                  {access ? t.opensTo(access, !running) : null}
-                  {t.publishBody}
+                  {text.joins.passage([...(access ? [t.opensTo(access, !running)] : []), t.publishBody])}
                 </AlertDialogDescription>
                 <Uses version={asking} than={running} />
                 <Packages now={asking.packages} live={running?.packages} />

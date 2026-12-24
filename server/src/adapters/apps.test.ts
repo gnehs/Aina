@@ -212,7 +212,7 @@ describe('the page around an app opened by itself', () => {
     }
     await rename(`</title><script src="/x.js"></script>" onload="alert(1)`)
     const { body } = await alone(live)
-    expect(body.match(/<script[^>]*>/g)).toEqual(['<script src="/app/_aina/frame.js">'])
+    expect(body.match(/<script[^>]*>/g)).toEqual(['<script src="/app/_aina/frame.js?l=zh-TW">'])
     expect(body.match(/<iframe[^>]*>/)?.[0]).toMatch(/title="[^"]*" sandbox="[^"]*" allow="[^"]*">$/)
     expect(body.match(/<\/title>/g)).toHaveLength(1)
     expect((await loginOf(ann).open(live)).body.match(/<script[^>]*>/g)).toHaveLength(1)
@@ -258,7 +258,7 @@ describe('the page around an app opened by itself', () => {
         if (name === 'message') hear = f
       },
     }
-    new Function(...Object.keys(page), appFrameScript)(...Object.values(page))
+    new Function(...Object.keys(page), appFrameScript())(...Object.values(page))
     expect(put).toEqual([base])
 
     const forged = [
@@ -326,7 +326,7 @@ describe('the page around an app opened by itself', () => {
         if (name === 'message') hear = f
       },
     }
-    new Function(...Object.keys(around), appFrameScript)(...Object.values(around))
+    new Function(...Object.keys(around), appFrameScript())(...Object.values(around))
     const open = (url: string, source: unknown = inside) => hear({ source, data: { aina: 'open', url } })
     open('https://example.com/', {})
     // The person's focus is beside the app: whatever they pressed was not in it.

@@ -1,5 +1,16 @@
+import { spoken, type Words } from './language'
+import { text as en } from './languages/en'
+import { text as ja } from './languages/ja'
+import { text as zhCN } from './languages/zh-CN'
+
 /** The few words the components say themselves. Everything else comes from whoever uses them. */
-export const text = {
+export const zhTW = {
+  /** For components that put words together: what stands between them is the language's. */
+  joins: {
+    list: (items: readonly string[]) => items.join('、'),
+    /** What there is to say of one thing. */
+    details: (said: readonly string[]) => said.join('，'),
+  },
   cancel: '取消',
   loading: '讀取中…',
   dropFile: '把檔案拖到這裡',
@@ -36,6 +47,11 @@ export const text = {
     month: '月份',
     yearName: (y: number) => `${y} 年`,
     monthName: (m: number) => `${m} 月`,
+    /** All of a date that is known: only the year, a month, a day or a time as well. */
+    full: (y: string, m: number, d: number, clock: string) =>
+      `${y}年${m ? `${m}月` : ''}${d ? `${d}日` : ''}${clock ? ` ${clock}` : ''}`,
+    /** A month below a chart, where there is little room. */
+    axisMonth: (m: number) => `${m}月`,
     time: '時間',
     times: '從清單選時間',
     today: '今天',
@@ -48,6 +64,8 @@ export const text = {
     asChart: '看圖表',
     name: '圖表',
     blank: '（空白）',
+    /** A cell with several values, as the name of a point. */
+    several: (values: readonly string[]) => values.join('、'),
     rest: (n: string, sums: string) => `另外 ${n} 項共 ${sums}`,
     partial: (shown: string, total: string) => `只算了前 ${shown} 列，全部有 ${total} 列`,
     monthly: '按月加總',
@@ -63,7 +81,7 @@ export const text = {
     outOf: (n: string, max: number) => `${n} 顆星，滿分 ${max}`,
     none: '還沒評分',
   },
-  steps: { done: '完成', current: '目前', todo: '還沒做', at: (n: number, all: number) => `第 ${n} 步，共 ${all} 步` },
+  steps: { done: '完成', todo: '還沒做', current: (n: number, all: number) => `第 ${n} 步，共 ${all} 步，目前` },
   searchSelect: {
     placeholder: '打字搜尋',
     empty: '找不到符合的選項',
@@ -74,3 +92,6 @@ export const text = {
   },
   dateRange: { start: '開始', end: '結束' },
 } as const
+export type UiWords = Words<typeof zhTW>
+
+export const text = spoken<UiWords>({ 'zh-TW': zhTW, en, ja, 'zh-CN': zhCN })

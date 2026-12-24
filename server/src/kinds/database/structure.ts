@@ -2,6 +2,7 @@
 import type { ReadView, WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import type { NodeId } from '../../core/ids'
+import { say, typeName } from '../../core/saying'
 import { z } from '../../core/schema'
 import { text } from '../../core/text'
 import { changeLog } from './describe'
@@ -158,7 +159,7 @@ function replaceOptions(column: Column, wanted: Extract<ColumnOp, { op: 'set_opt
   for (const [i, w] of wanted.entries()) {
     const old = optionNamed(column.options, w.from ?? w.name)
     if (w.from !== undefined && !old) {
-      const names = column.options.map((o) => o.name).join('、')
+      const names = text.joins.list(column.options.map((o) => o.name))
       fail.invalid([{ path: `${path}.${i}.from`, message: text.database.issues.noOption(column.name, w.from, names) }])
     }
     if (next.some((o) => o.name === w.name) || (old && used.has(old.id))) {
@@ -286,7 +287,7 @@ export function changeSchema(tx: WriteTx, table: DbTable, input: { ops: readonly
       freeName(op.name, `${path}.name`)
       if (columns.length >= limits.columns) fail.invalid([{ path, message: t.issues.columnLimit }])
       save({ ...columnFrom(tx, table, op, path), pos: place(op.after, null, `${path}.after`) })
-      log.structure(t.describe.add(op.name, t.types[op.type]))
+      log.structure(say('database', 'add', op.name, typeName(op.type)))
       continue
     }
 
@@ -297,12 +298,12 @@ export function changeSchema(tx: WriteTx, table: DbTable, input: { ops: readonly
         freeName(op.name, `${path}.name`, column.id)
         if (op.name === column.name) break
         save({ ...column, name: op.name })
-        log.structure(t.describe.rename(column.name, op.name))
+        log.structure(say('database', 'rename', column.name, op.name))
         break
       case 'move':
         if (op.after === column.id || op.after === column.name) break
         save({ ...column, pos: place(op.after, column.id, `${path}.after`) })
-        log.structure(t.describe.move(column.name))
+        log.structure(say('database', 'move', column.name))
         break
       case 'retype': {
         const to = targetFor(tx, table, op, path)
@@ -317,7 +318,7 @@ export function changeSchema(tx: WriteTx, table: DbTable, input: { ops: readonly
         const next = { ...rest, type: op.type, options, ...to }
         rewrite('retype', column, next, (value, from, to) => convertCell(value, from, to ?? from))
         save(next)
-        log.structure(t.describe.retype(column.name, t.types[column.type], t.types[op.type]))
+        log.structure(say('database', 'retype', column.name, typeName(column.type), typeName(op.type)))
         break
       }
       case 'add_options':
@@ -340,7 +341,7 @@ export function changeSchema(tx: WriteTx, table: DbTable, input: { ops: readonly
         }
         if (JSON.stringify(options) === JSON.stringify(column.options)) break
         save(next)
-        log.structure(t.describe.options(column.name))
+        log.structure(say('database', 'options', column.name))
         break
       }
       case 'delete':
@@ -348,7 +349,7 @@ export function changeSchema(tx: WriteTx, table: DbTable, input: { ops: readonly
         rewrite('delete', column, null, () => ({ value: null, lost: true }))
         columns = columns.filter((c) => c.id !== column.id)
         tx.del(dbColumnsTable, { node_id: nodeId, column_id: column.id })
-        log.structure(t.describe.remove(column.name))
+        log.structure(say('database', 'remove', column.name))
         break
     }
   }

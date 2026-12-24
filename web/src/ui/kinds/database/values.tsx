@@ -3,6 +3,7 @@ import { isComposing } from '@ui-sdk/core'
 import { createContext, type KeyboardEvent, type ReactNode, useContext } from 'react'
 import type { CellValue, Column, ColumnType, Option, SummaryKind } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
+import { language, monthStyle } from '../../../language'
 import { text } from '../../../text'
 import { FileChips, RowChips } from './linked'
 
@@ -27,16 +28,25 @@ export const keepComposing = (e: KeyboardEvent) => {
   if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
 }
 
-const numberFormat = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 12 })
+const numberFormat = new Intl.NumberFormat(language, { maximumFractionDigits: 12 })
 export const showNumber = (n: number) => numberFormat.format(n)
 
-const weekday = new Intl.DateTimeFormat('zh-TW', { weekday: 'short', timeZone: 'UTC' })
-/** `2026/4/1 週三 09:30`. The stored date is read as it is written; the viewer's time zone plays no part. */
+const weekday = new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' })
+const wholeDay = new Intl.DateTimeFormat(language, {
+  year: 'numeric',
+  month: monthStyle,
+  day: 'numeric',
+  weekday: 'short',
+  timeZone: 'UTC',
+})
+/** `2026/4/1 週三 09:30`, `Wed, Apr 1, 2026 09:30`. The stored date is read as it is written; the viewer's time zone plays no part. */
 export function showDate(value: string): string {
   const [day = '', time] = value.split('T')
   const [y, m, d] = day.split('-').map(Number)
-  const name = weekday.format(new Date(`${day}T00:00:00Z`))
-  return `${y}/${m}/${d} ${name}${time ? ` ${time}` : ''}`
+  const at = new Date(`${day}T00:00:00Z`)
+  // Chinese has no space before the weekday in Intl, or puts it in brackets.
+  const said = language.startsWith('zh') ? `${y}/${m}/${d} ${weekday.format(at)}` : wholeDay.format(at)
+  return time ? `${said} ${time}` : said
 }
 
 export const showUrl = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')

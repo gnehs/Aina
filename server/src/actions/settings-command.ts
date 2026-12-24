@@ -54,7 +54,7 @@ function everything(aina: AinaDb, settings: ServerSettings, beside: Beside): str
   const { now: nowOf } = settings.beside(beside)
   const width = Math.max(...settingIds.map((id) => id.length), ...otherIds.map((id) => id.length))
   const row = (id: string, label: string, value: string, from: string) =>
-    `  ${id.padEnd(width)}  ${label}：${value}${from ? `（${from}）` : ''}`
+    `  ${id.padEnd(width)}  ${words.row(label, value, from)}`
   return [
     ...settings.problems(),
     ...settingIds.map((id) => row(id, settingWords[id].label, writtenAs(id, nowOf(id).text), saidBy(id, nowOf(id)))),
@@ -64,7 +64,9 @@ function everything(aina: AinaDb, settings: ServerSettings, beside: Beside): str
     '',
     words.startup,
     ...Object.entries(startupSettings).flatMap(([id, { env, shown }]) =>
-      shown ? [`  ${env.join('、')}：${startupWords[id as keyof typeof startupWords].label}`] : [],
+      shown
+        ? [`  ${text.joins.labelled(text.joins.list(env), startupWords[id as keyof typeof startupWords].label)}`]
+        : [],
     ),
     '',
     words.usage,

@@ -94,9 +94,10 @@ export function mintSession(
   return session
 }
 
+export const isSession = (session: Session): boolean => minted.has(session)
 /** Throws unless `session` came from mintSession. Gate.open, gate.readable and invoke call it. */
 export function assertSession(session: Session): void {
-  if (!minted.has(session)) throw new Error('not a Session minted by auth/')
+  if (!isSession(session)) throw new Error('not a Session minted by auth/')
 }
 
 /**

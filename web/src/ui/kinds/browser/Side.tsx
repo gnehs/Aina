@@ -81,11 +81,13 @@ export function Log({ desk }: { desk: DeskState }) {
             )}
             <div>
               <p>{t.entry[e.kind](e.label ?? '', e.host ?? '')}</p>
-              {e.reason ? <p className="browser-words">「{e.reason}」</p> : null}
+              {e.reason ? <p className="browser-words">{text.joins.quoted(e.reason)}</p> : null}
               <p className="browser-when">
-                {[own ? '' : agent?.name, e.kind === 'open' || e.kind === 'refused_address' ? '' : e.host]
-                  .filter(Boolean)
-                  .map((x) => `${x}，`)}
+                {text.joins.leading(
+                  [own ? '' : agent?.name, e.kind === 'open' || e.kind === 'refused_address' ? '' : e.host].flatMap(
+                    (x) => x || [],
+                  ),
+                )}
                 <time dateTime={e.at} title={absoluteTime(e.at)}>
                   {relativeTime(e.at)}
                 </time>

@@ -5,12 +5,14 @@
  * program may load core/text.ts, or every change to a word anywhere would do that (program-files.test.ts).
  */
 
-export const megabytes = (mb: number) => {
-  const gb = mb / 1024
-  return gb >= 1 && Number(gb.toFixed(2)) === gb ? `${gb} GB` : `${mb} MB`
-}
+import type { Words } from './languages'
+import { programs as en } from './languages/programs.en'
+import { programs as ja } from './languages/programs.ja'
+import { programs as zhCN } from './languages/programs.zh-CN'
+import { megabytes } from './megabytes'
+import { spoken } from './speaking'
 
-export const browserWords = {
+const browser = {
   /** Said in the middle of a page's text, so never in words a page would use. */
   page: {
     hidden: '〔使用者填的內容，不提供〕',
@@ -26,7 +28,7 @@ export const browserWords = {
   },
 } as const
 
-export const terminalWords = {
+const terminal = {
   notReady: {
     off: '還沒啟用終端機。管理員可以在「設定」的「終端機」啟用',
     absent: '這台伺服器沒有終端機服務。請管理員照使用說明「終端機」一節加上；只用單一容器的裝法隔不開專案，所以不提供',
@@ -59,7 +61,7 @@ export const terminalWords = {
 } as const
 
 /** Why the server side of apps does not run here (docs/decisions/28). */
-export const backendWords = {
+const backend = {
   off: '管理員在「設定」關掉了 APP 的後端',
   absent: '這台 Aina 沒有開終端機服務，後端不會執行',
   no_program:
@@ -88,7 +90,7 @@ export const backendWords = {
 } as const
 
 /** What is wrong with the name of a file, a folder or a tag. */
-export const fileNameWords = {
+const fileName = {
   nameBlank: '名稱不能是空白',
   nameShape: '名稱的前後不能有空白，也不能是 . 或 ..',
   nameChars: '名稱裡不能有 /、\\ 或控制字元',
@@ -100,7 +102,7 @@ export const fileNameWords = {
 } as const
 
 /** What is wrong with the value of a setting, on its own or beside another. */
-export const settingValueWords = {
+const settingValue = {
   onOff: '要填 on 或 off',
   number: (min: number, max: number) => `要填 ${min} 到 ${max} 的整數`,
   tooLong: (max: number) => `最多 ${max} 個字`,
@@ -113,9 +115,21 @@ export const settingValueWords = {
   proxies: '要填代理的層數（1 到 10），或用逗號分隔的位址和網段，例如 172.18.0.0/16',
   server: (given: string) => `「${given}」不是 IP 位址，例如 1.1.1.1`,
   timezone: '不認得這個時區，例如 Asia/Taipei',
-  choice: (options: string) => `要填其中一個：${options}`,
+  choice: (options: readonly string[]) => `要填其中一個：${options.join('、')}`,
   secret: '太長，或有看不見的字元',
   longerThanMost: (max: number) => `不能超過「指令最多能跑多久」（${max} 分鐘）`,
   largerThanProject: (max: number) => `不能超過每個專案的檔案總量（${megabytes(max)}）`,
   clientId: '有身分服務的網址，就要有 Client ID',
 } as const
+
+export const zhTW = {
+  browserWords: browser,
+  terminalWords: terminal,
+  backendWords: backend,
+  fileNameWords: fileName,
+  settingValueWords: settingValue,
+}
+export type ProgramWords = Words<typeof zhTW>
+
+const all = spoken<ProgramWords>({ 'zh-TW': zhTW, en, ja, 'zh-CN': zhCN })
+export const { browserWords, terminalWords, backendWords, fileNameWords, settingValueWords } = all

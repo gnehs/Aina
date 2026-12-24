@@ -24,8 +24,7 @@ export function Steps({ label, items, current }: StepsProps) {
               </span>
               <span className="aina-step-name">{item}</span>
               <span className="aina-sr">
-                {state === 'current' ? `${text.steps.at(i + 1, items.length)}，` : ''}
-                {text.steps[state]}
+                {state === 'current' ? text.steps.current(i + 1, items.length) : text.steps[state]}
               </span>
             </li>
           )

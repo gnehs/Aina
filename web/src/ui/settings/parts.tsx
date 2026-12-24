@@ -1,6 +1,6 @@
 import { AinaIcon, Button, Form, IconButton, Input, Loading, Menu } from '@aina/ui'
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { failureOf, notify, reportFailure } from '../../state/feedback'
+import { failureOf, notify, reportFailure, whyOf } from '../../state/feedback'
 import { text } from '../../text'
 import { SettingRow } from '../parts'
 
@@ -122,7 +122,7 @@ export function EditRow({
       await onSave(draft.trim())
     } catch (error) {
       const failure = failureOf(error)
-      if (failure.code === 'invalid') setRefused(failure.issues.map((i) => i.message).join('；') || failure.message)
+      if (failure.code === 'invalid') setRefused(whyOf(failure))
       else reportFailure(error)
     }
   }

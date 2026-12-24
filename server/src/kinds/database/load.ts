@@ -75,7 +75,9 @@ export function tableOrFail(view: ReadView, tables: readonly DbTable[], ref: str
   if (byId) return byId
   const named = tables.find((t) => tableNameKey(t.name) === tableNameKey(ref))
   if (named) return reliedOn(view, named)
-  return fail.invalid([{ path, message: text.database.issues.noTable(ref, tables.map((t) => t.name).join('、')) }])
+  return fail.invalid([
+    { path, message: text.database.issues.noTable(ref, text.joins.list(tables.map((t) => t.name))) },
+  ])
 }
 
 /**
@@ -86,7 +88,7 @@ export function tableIn(view: ReadView, nodeId: NodeId, ref?: string, path = 'ta
   databaseNode(view, nodeId)
   const tables = loadTables(view, nodeId)
   if (ref !== undefined) return tableOrFail(view, tables, ref, path)
-  const names = tables.map((t) => t.name).join('、')
+  const names = text.joins.list(tables.map((t) => t.name))
   if (view.throughApp()) {
     const first = tables.find((t) => t.id === firstTableId(nodeId))
     return first ?? fail.invalid([{ path, message: text.database.issues.firstTableGone(names) }])

@@ -73,7 +73,7 @@ function Body({ view }: { view: TerminalView }) {
                   )}
                   <code>{t.tabName(c)}</code>
                   <span className="muted">
-                    {[c.agent ? c.by : '', t.status(c)].filter(Boolean).map((x) => `${x}，`)}
+                    {text.joins.leading([c.agent ? c.by : '', t.status(c)].filter(Boolean))}
                     <time dateTime={c.startedAt} title={absoluteTime(c.startedAt)}>
                       {relativeTime(c.startedAt)}
                     </time>
@@ -225,7 +225,7 @@ function Sites({ inside, view, busy, change }: Parts) {
                   key={s.name}
                   small
                   variant="ghost"
-                  title={s.sites.join('、')}
+                  title={text.joins.list(s.sites)}
                   disabled={busy}
                   onClick={() =>
                     void change(async () => {

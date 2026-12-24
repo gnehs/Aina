@@ -260,11 +260,7 @@ function RowsImport({
                     <span className="import-from">
                       <span className="import-from-name">{c.name}</span>
                       <span className="import-muted">
-                        {head.sample
-                          .map((row) => row[i])
-                          .filter(Boolean)
-                          .slice(0, 3)
-                          .join('、')}
+                        {text.joins.list(head.sample.flatMap((row) => row[i] || []).slice(0, 3))}
                       </span>
                     </span>
                     <select
@@ -280,7 +276,7 @@ function RowsImport({
                           value={d.name}
                           disabled={pairs.some((p) => p.column === d.name && p.source !== c.source)}
                         >
-                          {d.name}（{text.database.types[d.type]}）
+                          {text.joins.aside(d.name, text.database.types[d.type])}
                         </option>
                       ))}
                     </select>

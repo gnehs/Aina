@@ -58,7 +58,10 @@ export function Kept({
                   small
                   disabled={busy}
                   aria-describedby={k.liveUses ? about : undefined}
-                  aria-label={`${t.remove}：${t.kept.what[k.kept]} ${t.called(hostOf(k.url), k.name)}`}
+                  aria-label={text.joins.labelled(
+                    t.remove,
+                    `${t.kept.what[k.kept]} ${t.called(hostOf(k.url), k.name)}`,
+                  )}
                   onClick={() =>
                     void act(() => api.call('apps.remove_connection_key', { ...target, whose: k.kept })).catch(
                       reportFailure,
@@ -117,7 +120,7 @@ function Key({ store, connection: c, owner, busy, act, host }: Props & { host: s
         small
         variant="ghost"
         disabled={busy}
-        aria-label={`${t.remove}：${t.called(host, c.name)}`}
+        aria-label={text.joins.labelled(t.remove, t.called(host, c.name))}
         onClick={() =>
           void act(() => api.call('apps.remove_connection_key', { ...target, whose })).catch(reportFailure)
         }
@@ -141,7 +144,11 @@ function Key({ store, connection: c, owner, busy, act, host }: Props & { host: s
         {waits ? <p>{c.reach === 'closed' ? t.ownerClosed : t.notYet}</p> : null}
         <div className="app-actions">
           {set && !waits ? (
-            <Button small aria-label={`${t.replace}：${t.called(host, c.name)}`} onClick={() => setReplacing(true)}>
+            <Button
+              small
+              aria-label={text.joins.labelled(t.replace, t.called(host, c.name))}
+              onClick={() => setReplacing(true)}
+            >
               {t.replace}
             </Button>
           ) : null}

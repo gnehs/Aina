@@ -8,9 +8,10 @@
  */
 import { parseTrustedProxies, type TrustedProxies } from './client-address'
 import { parseIp } from './ip'
+import { type Language, languageOf, languages, original } from './languages'
 import { settingValueWords as words } from './text-programs'
 
-export type SettingPage = 'login' | 'address' | 'files' | 'browser' | 'terminal' | 'network'
+export type SettingPage = 'general' | 'login' | 'address' | 'files' | 'browser' | 'terminal' | 'network'
 /** Who acts on it. The two programs may run in containers of their own, with an environment of their own. */
 export type SettingUser = 'aina' | 'browser' | 'terminal'
 /**
@@ -172,8 +173,7 @@ const timezone: Type<string | null> = {
 const choice = <const O extends readonly string[]>(options: O): Type<O[number]> => ({
   kind: 'choice',
   options,
-  read: (raw) =>
-    options.includes(raw) ? { value: raw as O[number], text: raw } : { problem: words.choice(options.join('、')) },
+  read: (raw) => (options.includes(raw) ? { value: raw as O[number], text: raw } : { problem: words.choice(options) }),
 })
 
 /** What it holds goes to whoever uses it, and into no answer, record or log. */
@@ -199,7 +199,24 @@ const seconds = (max: number) => number({ unit: 'seconds', min: 1, max })
 const backendRow = <V>(r: Omit<Row<V>, 'page' | 'by'>): Row<V> => row({ page: 'terminal', by: ['terminal'], ...r })
 const both = ['browser', 'terminal'] as const
 
+/**
+ * The environment names it as systems do too: `ja_JP.UTF-8`. One of theirs that Aina does not speak, or `C`,
+ * was not meant for Aina and says nothing.
+ */
+const language: Type<Language> = {
+  ...choice(languages),
+  given: (raw) => languageOf(raw) ?? (/^(c|posix)$|[_.]/i.test(raw) ? undefined : null),
+}
+
 export const serverSettings = {
+  language: row({
+    page: 'general',
+    type: language,
+    default: original,
+    env: ['AINA_LANGUAGE', 'LC_ALL', 'LANG'],
+    by: ['aina', ...both],
+    applies: 'now',
+  }),
   origins: row({
     page: 'address',
     type: origins,

@@ -185,7 +185,7 @@ async function select(s: Scene, ref: ElementRef, options: readonly string[]): Pr
   const { label } = await s.page.frames.call<{ label: string }>(p, script.label)
   step(s)
   const r = await s.page.frames.call<{ ok: boolean; choices: string[] | null }>(p, script.choose, [options])
-  if (!r.ok) throw new BrowserFailure(r.choices ? 'no_option' : 'not_editable', r.choices?.join('、') ?? label)
+  if (!r.ok) throw new BrowserFailure(r.choices ? 'no_option' : 'not_editable', r.choices?.join('\n') ?? label)
   return { blocked: null, label }
 }
 

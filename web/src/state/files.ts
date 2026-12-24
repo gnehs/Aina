@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import type { ActionError, ChangeReceipt, Input, Output } from '../api/contract'
 import type { ProjectId } from '../domain'
 import { text } from '../text'
-import { actorName, failureOf, notify, reportFailure } from './feedback'
+import { actorName, failureOf, notify, reportFailure, whyOf } from './feedback'
 import { latest } from './latest'
 import { getWorkspace, useWorkspace, workspace } from './workspace'
 
@@ -295,7 +295,7 @@ function write<T>(edit: Edit, send: Send<T>, { retry, refused, ...change }: Appl
       if (refused) refused(text.toast.conflict, body)
       else notify(text.toast.conflict, { type: 'warning', description: body, duration: 9000 })
     } else if (refused && (f.code === 'not_allowed' || f.code === 'invalid')) {
-      refused(text.toast.invalid, f.code === 'invalid' ? f.issues.map((i) => i.message).join('；') : f.message)
+      refused(text.toast.invalid, whyOf(f))
     } else reportFailure(error, retry)
   }
   const task = async () => {
@@ -344,7 +344,7 @@ type Tags = Pick<Input<'files.tag'>, 'add' | 'remove'>
 export const offerAgain = (name: string, again: (name: string) => void) => (title: string, why: string) =>
   notify(title, {
     type: 'warning',
-    description: `${why}${text.files.typed(name)}`,
+    description: text.joins.passage([why, text.files.typed(name)]),
     duration: Number.POSITIVE_INFINITY,
     action: { label: text.files.renameAgain, onAction: () => again(name) },
   })

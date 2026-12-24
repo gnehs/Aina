@@ -53,7 +53,7 @@ export function Published({
         </>
       }
     >
-      <p className="app-asked-note">「{notice.message.split('\n')[0]}」</p>
+      <p className="app-asked-note">{text.joins.quoted(notice.message.split('\n')[0] ?? '')}</p>
       {opened.length ? (
         <>
           <p>{t.opened}</p>

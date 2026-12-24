@@ -188,7 +188,7 @@ function agentWith(prompt: string, home: string, shell: 'sh' | 'zsh') {
       })
     })
 
-  const guideUrl = prompt.match(/\S+\/connect\.md/)?.[0] ?? ''
+  const guideUrl = prompt.match(/\S+\/connect\.md\?l=[\w-]+/)?.[0] ?? ''
   let guide = ''
   /** One block of the guide by its info string, as printed. */
   const block = (name: string): string => {
@@ -201,7 +201,7 @@ function agentWith(prompt: string, home: string, shell: 'sh' | 'zsh') {
     run,
     step: (name: string) => run(block(name)),
     async request(name: string, system: string): Promise<{ link: string; code: string; secret: string }> {
-      guide = await run(`curl -sS ${guideUrl}`)
+      guide = await run(`curl -sS '${guideUrl}'`)
       assert(guide.startsWith('# 連接 Aina'), `read the guide: ${guide.slice(0, 80)}`)
       const printed = await run(block('request').replace('你的名字', name).replace('你的系統', system))
       const link = printed.match(/"verification_uri_complete":"([^"]+)"/)?.[1]
@@ -290,7 +290,7 @@ try {
     await dialog.getByRole('button', { name: '複製', exact: true }).click()
     await dialog.getByRole('status').filter({ hasText: '已複製' }).waitFor()
     prompt = await ann.evaluate(() => navigator.clipboard.readText())
-    assert(prompt.includes(`${BASE}/connect.md`), `the prompt names this address: ${prompt}`)
+    assert(prompt.includes(`${BASE}/connect.md?l=zh-TW`), `the prompt names this address: ${prompt}`)
     assert(!(await dialog.getByLabel('名稱', { exact: true }).isVisible()), 'making one by hand is folded away')
     await checkLooks(ann)
     await shot(ann, 'settings')

@@ -14,6 +14,7 @@ import { text } from '../text'
 import { absoluteTime, relativeTime } from './format'
 import { AgentAvatar, Fold, faceOf, StrangerAvatar } from './parts'
 import { expiryChoices } from './share/parts'
+import { Placed } from './slot'
 
 type Connection = Output<'agents.open_connection'>
 type Agent = Output<'agents.list'>['agents'][number]
@@ -251,8 +252,9 @@ function Decide({
     <Card>
       {me ? <StrangerAvatar asks={faceOf(me)} /> : null}
       <Heading>
-        <AgentLabel name={asked.name} system={asked.system} />
-        {text.connect.wants}
+        <Placed said={text.connect.wants}>
+          <AgentLabel name={asked.name} system={asked.system} />
+        </Placed>
       </Heading>
       {asked.returnsTo === null ? (
         <div className="connect-code">
@@ -270,9 +272,12 @@ function Decide({
         </div>
       )}
       <p className="aina-hint">
-        {asked.returnsTo === null ? text.connect.claimed : text.connect.claimedByTool}
         {/* A tool's request comes from the person's own browser, so its address would only reassure. */}
-        {text.connect.asked(relativeTime(asked.requestedAt), asked.returnsTo === null ? asked.ip : null)}
+        {text.connect.asked(
+          asked.returnsTo !== null,
+          relativeTime(asked.requestedAt),
+          asked.returnsTo === null ? asked.ip : null,
+        )}
       </p>
 
       <Form onSubmit={connect}>
@@ -297,10 +302,11 @@ function Decide({
             </Field>
             {namesake ? (
               <p className="aina-hint" role="status">
-                {text.connect.namesake(namesake.name)}
-                <button type="button" className="connect-same" onClick={() => setAgentId(namesake.id)}>
-                  {text.connect.useNamesake}
-                </button>
+                <Placed said={(button) => text.connect.namesake(namesake.name, button)}>
+                  <button type="button" className="connect-same" onClick={() => setAgentId(namesake.id)}>
+                    {text.connect.useNamesake}
+                  </button>
+                </Placed>
               </p>
             ) : null}
           </div>
@@ -445,8 +451,9 @@ function Decided({ found }: { found: Connection }) {
     <Card key={found.stage}>
       {found.agent ? <AgentAvatar agent={found.agent} size={64} beside /> : null}
       <Heading>
-        {found.stage === 'refused' ? null : <AgentLabel name={found.name} system={found.system} />}
-        {title}
+        <Placed said={title}>
+          <AgentLabel name={found.name} system={found.system} />
+        </Placed>
       </Heading>
       <p className="entry-lead" role="status">
         {body}

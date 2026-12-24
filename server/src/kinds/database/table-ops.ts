@@ -2,6 +2,7 @@
 import type { WriteTx } from '../../actions/define'
 import { fail } from '../../core/errors'
 import type { NodeId } from '../../core/ids'
+import { type Saying, say } from '../../core/saying'
 import { z } from '../../core/schema'
 import { text } from '../../core/text'
 import { writeAll } from './describe'
@@ -48,7 +49,7 @@ type TableOp = z.infer<typeof TableOpSchema>
 
 export function changeTables(tx: WriteTx, nodeId: NodeId, ops: readonly TableOp[]) {
   const t = text.database
-  const said: string[] = []
+  const said: Saying[] = []
   // Every table is there before any column is, so two tables made together can point at each other.
   const toFill: (() => void)[] = []
   const changed = ops.map((op, n) => {
@@ -58,7 +59,7 @@ export function changeTables(tx: WriteTx, nodeId: NodeId, ops: readonly TableOp[
       putTable(tx, table)
       putFirstView(tx, table)
       toFill.push(() => putColumns(tx, table, columnsFor(tx, table, op.columns, `${path}.columns`)))
-      said.push(t.describe.addTable(op.name))
+      said.push(say('database', 'addTable', op.name))
       return table.id
     }
     const table = tableIn(tx, nodeId, op.table, `${path}.table`)
@@ -69,13 +70,13 @@ export function changeTables(tx: WriteTx, nodeId: NodeId, ops: readonly TableOp[
           fail.invalid([{ path: `${path}.name`, message: t.issues.tableNameTaken(op.name) }])
         }
         putTable(tx, { ...table, name: op.name })
-        said.push(t.describe.renameTable(table.name, op.name))
+        said.push(say('database', 'renameTable', table.name, op.name))
         break
       case 'move': {
         if (op.after === table.id || op.after === table.name) break
         const rest = loadTables(tx, nodeId).filter((x) => x.id !== table.id)
         putTable(tx, { ...table, pos: tablePlace(tx, rest, op.after, `${path}.after`) })
-        said.push(t.describe.moveTable(table.name))
+        said.push(say('database', 'moveTable', table.name))
         break
       }
       case 'duplicate': {
@@ -83,12 +84,12 @@ export function changeTables(tx: WriteTx, nodeId: NodeId, ops: readonly TableOp[
         const copy = newTable(tx, nodeId, name, { after: table.id, path })
         putTable(tx, copy)
         toFill.push(() => copyStructure(tx, table, copy))
-        said.push(t.describe.copyTable(table.name, name))
+        said.push(say('database', 'copyTable', table.name, name))
         return copy.id
       }
       case 'delete':
         putTable(tx, table, new Date().toISOString())
-        said.push(t.describe.removeTable(table.name))
+        said.push(say('database', 'removeTable', table.name))
         break
     }
     return table.id

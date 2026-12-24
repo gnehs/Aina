@@ -3,6 +3,7 @@ import type { ActorSnapshot, Via } from '../core/actor'
 import { type Audience, type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
 import type { ChangeId, NodeId } from '../core/ids'
+import { type Told, told } from '../core/saying'
 import { NodeIdSchema } from '../core/schema'
 import { type AnyTable, type Cell, type Row, sameContent, type TableResolver } from '../core/table'
 import { text } from '../core/text'
@@ -24,7 +25,7 @@ export type ChangeSummary = {
   readonly taskId: string | null
   readonly groupId: string
   readonly undoes: readonly string[]
-  readonly detail: ChangeDetail | null
+  readonly detail: Told<ChangeDetail> | null
   readonly rows: readonly {
     table: string
     key: unknown[]
@@ -141,12 +142,12 @@ const mayKnowApp = (h: Handle, id: NodeId) => isPerson(h) || h.view().findNode(i
  * The detail this handle may read, by who its kind is for (core/change.ts detailAudience). An
  * unrecognised detail is for people.
  */
-function detailFor(h: Handle, stored: string | null): { detail: ChangeDetail | null; withheld: boolean } {
+function detailFor(h: Handle, stored: string | null): { detail: Told<ChangeDetail> | null; withheld: boolean } {
   const detail = readDetail(parse(stored))
   const audience = detail ? detailAudience[detail.change] : 'people'
   const app = detail?.change === 'trigger' ? detail.app : undefined
   return mayRead[audience](h) && (app === undefined || mayKnowApp(h, app))
-    ? { detail, withheld: false }
+    ? { detail: told(detail), withheld: false }
     : { detail: null, withheld: stored !== null }
 }
 

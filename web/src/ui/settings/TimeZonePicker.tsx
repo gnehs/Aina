@@ -13,6 +13,7 @@ import {
   ComboboxTrigger,
 } from '@ui-sdk/react/combobox'
 import { type ComponentProps, useMemo, useState } from 'react'
+import { language } from '../../language'
 import { text } from '../../text'
 
 const t = text.settings.zones
@@ -20,7 +21,7 @@ const t = text.settings.zones
 type Zone = { readonly id: string; readonly name: string; readonly offset: string }
 
 const part = (zone: string, timeZoneName: 'longGeneric' | 'shortOffset') =>
-  new Intl.DateTimeFormat('zh-TW', { timeZone: zone, timeZoneName })
+  new Intl.DateTimeFormat(language, { timeZone: zone, timeZoneName })
     .formatToParts()
     .find((p) => p.type === 'timeZoneName')?.value ?? ''
 const zoneOf = (id: string): Zone => ({

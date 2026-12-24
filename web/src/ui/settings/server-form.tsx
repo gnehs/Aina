@@ -161,9 +161,9 @@ const plain = { autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off',
 /** One setting: its name, where its value comes from, and the control its kind asks for. */
 export function SettingField({ item, value, onChange, saving, onReset, onSwitch, onBlur, children }: FieldProps) {
   const error = saving.errors[item.id]
-  const says = [item.help, item.kind === 'origins' ? t.onePerLine : null, item.applies]
-    .flatMap((said) => (said ? `${said}。` : []))
-    .join('')
+  const says = t.hints(
+    [item.help, item.kind === 'origins' ? t.onePerLine : null, item.applies].flatMap((said) => said || []),
+  )
   const hint =
     says || item.from !== 'default' ? (
       <>

@@ -26,6 +26,7 @@ import {
   type RestorePointId,
   type UserId,
 } from '../core/ids'
+import type { Language } from '../core/languages'
 import { canTransition, isNameOf, type ProjectLifecycle } from '../core/lifecycle'
 import { draftLink } from '../core/links'
 import type { SampleKind } from '../core/starters'
@@ -417,6 +418,7 @@ export function createServices(deps: ServiceDeps) {
       displayName: user.name,
       isAdmin: user.isAdmin,
       timezone: user.timezone,
+      language: user.language,
       ...faces.of(session).image(user.id),
       notice: reset ? shown(reset) : null,
       /** False for someone who came in by a one-time link and has set nothing up yet: logging out would lock them out. */
@@ -458,8 +460,10 @@ export function createServices(deps: ServiceDeps) {
   }
 
   const profile = {
-    update(session: Session, input: { displayName: string; timezone: string }) {
-      aina.updateProfile(humanOf(session).userId, { name: input.displayName, timezone: input.timezone })
+    update(session: Session, input: { displayName: string; timezone: string; language?: Language | null | undefined }) {
+      const { userId } = humanOf(session)
+      const language = input.language === undefined ? (aina.user(userId)?.language ?? null) : input.language
+      aina.updateProfile(userId, { name: input.displayName, timezone: input.timezone, language })
       return me(session)
     },
   }

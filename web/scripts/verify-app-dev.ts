@@ -178,7 +178,7 @@ try {
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
     if (safari) {
-      const context = await safari.newContext({ storageState: await ann.context.storageState() })
+      const context = await safari.newContext({ storageState: await ann.context.storageState(), locale: 'zh-TW' })
       tab = await context.newPage()
       await tab.goto((await link.getAttribute('href')) ?? '')
     } else [tab] = await Promise.all([page.waitForEvent('popup'), link.click()])

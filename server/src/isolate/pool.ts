@@ -29,6 +29,8 @@ import { realpathSync } from 'node:fs'
 import { type FileHandle, open as openFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
 import { join, sep } from 'node:path'
+import { type Language, original } from '../core/languages'
+import { currentLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import type { Targets } from './attempts'
 import { type Line, lineTo } from './line'
@@ -119,6 +121,8 @@ type Task = {
   readonly options: Options
   readonly owner: string
   readonly job: string
+  /** Of the words it makes, such as what a file loses on its way in. */
+  readonly language: Language
   readonly input: Buffer
   readonly files: JobFiles
   readonly partial: (value: string) => void
@@ -270,7 +274,7 @@ export function createIsolates(
       kill(child)
       finish(child, { ok: false, why: 'timeout' })
     })
-    void child.line.send(headOf({ type: 'job', job: busy.job }, busy.input.length), busy.input)
+    void child.line.send(headOf({ type: 'job', job: busy.job, language: busy.language }, busy.input.length), busy.input)
   }
 
   /** From now on nothing runs. The child said why, or the trial did. */
@@ -455,7 +459,7 @@ export function createIsolates(
     const r = await new Promise<Settled>((settle) => {
       const options = whole({ entry: trialEntry, timeoutMs: limits.startMs })
       const input = Buffer.from(JSON.stringify(targets))
-      assign({ options, owner: '', job: 'attempts', input, files: {}, partial() {}, settle })
+      assign({ options, owner: '', job: 'attempts', language: original, input, files: {}, partial() {}, settle })
     }).finally(() => here.stop(true))
     for (const c of [...children]) if (c.options.entry === trialEntry) kill(c)
     if (open) return open
@@ -489,6 +493,7 @@ export function createIsolates(
     const options = whole(given)
     return {
       async run<K extends keyof J & string>(job: K, owner: string, value: InputOf<J[K]>, files: JobFiles = {}) {
+        const language = currentLanguage()
         type Result = JobResult<OutputOf<J[K]>, PartialOf<J[K]>>
         const input = Buffer.from(JSON.stringify(value))
         if (input.length > options.maxBytes) return { ok: false, why: 'too_large' }
@@ -499,6 +504,7 @@ export function createIsolates(
             options,
             owner,
             job,
+            language,
             input,
             files,
             partial: (text) => {

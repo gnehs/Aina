@@ -16,12 +16,14 @@
   },
   "scripts": {
     "test": "bun server/src/testing/run-all.ts",
-    "typecheck": "tsc -p server && tsc -p sdk && tsc -p ui && tsc -p web",
+    "typecheck": "tsc -p server && tsc -p sdk && tsc -p ui && tsc -p web && tsc -p languages",
+    "languages": "bun languages/run.ts",
     "lint": "biome check .",
     "build:web": "bun run --cwd web build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "opencc-js": "1.4.2",
     "typescript": "7.1.2"
   },
   "patchedDependencies": {

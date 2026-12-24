@@ -47,7 +47,6 @@ const dark: ITheme = {
   ...{ scrollbarSliderBackground: '#3a463f', scrollbarSliderHoverBackground: '#4f5d54' },
   ...{ scrollbarSliderActiveBackground: '#6b7a70' },
 }
-const fontFamily = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace'
 /** What xterm.js keeps free for its scrollbar. */
 const scrollbarPx = 14
 
@@ -110,7 +109,7 @@ export function openEmulator(
     // For `unicode`, below.
     allowProposedApi: true,
     convertEol: on.bareLines,
-    fontFamily,
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--mono'),
     fontSize: 13,
     lineHeight: 1.25,
     minimumContrastRatio: 4.5,

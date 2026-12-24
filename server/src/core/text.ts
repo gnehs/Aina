@@ -1,5 +1,12 @@
 import type { RunProblem, SendProblem } from './automation'
-import { browserWords, fileNameWords, megabytes, settingValueWords, terminalWords } from './text-programs'
+import type { Words } from './languages'
+import { en } from './languages/en'
+import { ja } from './languages/ja'
+import { zhCN } from './languages/zh-CN'
+import { megabytes } from './megabytes'
+import { spoken } from './speaking'
+import { linkWords } from './text-link'
+import { browserWords, fileNameWords, settingValueWords, terminalWords } from './text-programs'
 
 const settingsCommand = 'bun run --cwd server settings'
 const inDocker = 'docker compose exec aina bun server/src/cli.ts'
@@ -7,17 +14,27 @@ const settingsInDocker = `${inDocker} settings`
 /** Docker first: that is how the guide installs Aina. */
 const usageOf = (command: string) => `用法：${inDocker} ${command}\n不是用 Docker 裝的：bun run --cwd server ${command}`
 
-/** Every user-facing string, in Taiwanese Traditional Chinese. Code and log identifiers stay in English. */
 const broughtBy = (via: string | null) => (via ? `（${via} 用到的）` : ' ')
 const needsScript = (scripted: boolean) => (scripted ? '。它要執行安裝腳本才會產生，平台不執行套件的腳本' : '')
 
 /** The names behind a connection, for an agent that has to pick its own. */
 const registered = (names: readonly string[]) => (names.length ? `已登記：${names.join('、')}` : '還沒有人登記')
 
-export const text = {
+/**
+ * Every user-facing string, in Taiwanese Traditional Chinese. Code and log identifiers stay in English. The
+ * other languages are in languages/, and `text` at the end is all of them (docs/decisions/59).
+ */
+const words = {
+  /** For code that puts words together: what stands between them is the language's. */
+  joins: {
+    list: (items: readonly string[]) => items.join('、'),
+    /** Things that are each a sentence, or could be. */
+    clauses: (said: readonly string[]) => said.join('；'),
+    labelled: (label: string, value: string) => `${label}：${value}`,
+  },
   errors: {
     notFound: '找不到',
-    forbidden: (need: string) => `權限不足，這個動作需要「${roleNames[need as keyof typeof roleNames] ?? need}」權限`,
+    forbidden: (need: string) => `權限不足，這個動作需要「${roles[need as keyof typeof roles] ?? need}」權限`,
     readOnly: '這個專案已封存，內容是唯讀的。要修改請先取消封存',
     invalid: '輸入有誤，請依下面的說明修正後再送一次',
     reasonRequired: 'AI 夥伴的寫入動作必須附上 reason，用一句話說明為什麼要改',
@@ -36,7 +53,7 @@ export const text = {
   },
   rules: {
     lifecycleTransition: (from: string, to: string) =>
-      `專案目前是「${lifecycleNames[from as keyof typeof lifecycleNames] ?? from}」，不能改成「${lifecycleNames[to as keyof typeof lifecycleNames] ?? to}」`,
+      `專案目前是「${lifecycles[from as keyof typeof lifecycles] ?? from}」，不能改成「${lifecycles[to as keyof typeof lifecycles] ?? to}」`,
     nodeIntoItself: '不能把節點搬到它自己或它的子孫底下',
     parentMissing: '要放進去的父節點不存在',
     nodeHasChildren: '這個節點底下還有其他節點，不能整個移除',
@@ -76,8 +93,8 @@ export const text = {
       `草稿只有主人和他的 AI 夥伴看得到，不用啟用就能照常做（get_project、create_node），只是 APP 還不能開放給有連結的人。把 url 原樣交給主人，打開按「啟用」（他改內容或加成員也會啟用）。你不能啟用、加成員或讓 APP 上線；草稿最多 ${limit} 個。`,
     draftLimit: (limit: number) =>
       `這個 AI 夥伴已經有 ${limit} 個草稿專案，到上限了。請主人先啟用或封存其中一些，或改用現有的專案`,
-    similarProjects: (list: string) =>
-      `你看得到的專案裡已經有名稱相似的：${list}。要建立專案的話，請優先使用現有的；改名的話，避免和它們混淆。確定要用這個名稱，再呼叫一次並帶 ignoreSimilar: true`,
+    similarProjects: (projects: readonly { readonly id: string; readonly name: string }[]) =>
+      `你看得到的專案裡已經有名稱相似的：${projects.map((p) => `「${p.name}」（${p.id}）`).join('、')}。要建立專案的話，請優先使用現有的；改名的話，避免和它們混淆。確定要用這個名稱，再呼叫一次並帶 ignoreSimilar: true`,
     deleteArchivedOnly: '要先封存專案才能刪除',
     deleteOtherName: '名稱和專案不一樣，沒有刪除。請輸入完整的專案名稱',
     draftOnly: '只能封存你自己建立、還是草稿的專案。其他專案要由擁有者封存',
@@ -376,7 +393,7 @@ export const text = {
         ? `檢查子程序有沒有關住時，子程序沒有回應（${detail}）。下次用到時會再檢查一次，在那之前不處理任何內容。`
         : `已停用匯入、匯出、APP 建置、SQL、公式計算、文件的 Markdown 和換頭貼，其他功能照常。原因：${
             {
-              no_seccomp: '主機的核心沒有 seccomp。請換成有編入 CONFIG_SECCOMP_FILTER 的核心，或把 Aina 裝在虛擬機器裡',
+              no_seccomp: '主機的核心沒有 seccomp。請換成編入了 CONFIG_SECCOMP_FILTER 的核心，或把 Aina 裝在虛擬機器裡',
               seccomp_refused: `容器不准子程序加上自己的 seccomp 限制（錯誤碼 ${detail}）。請拿掉 compose.yaml 裡自訂的 seccomp 設定，用 Docker 內建的`,
               sandbox_refused: `macOS 不讓子程序進入沙盒（${detail}）。如果 Aina 本身已經在沙盒裡執行，請改在外面執行`,
               unsupported: `不支援這種系統（${detail}）。請用使用說明裡的映像`,
@@ -433,6 +450,7 @@ export const text = {
   /** The server's settings (core/settings.ts): the pages, the `settings` command and the guide's table. */
   settings: {
     pages: {
+      general: '一般',
       login: '登入和 SSO',
       address: '網址和代理',
       files: '檔案',
@@ -441,6 +459,10 @@ export const text = {
       network: '內網和 DNS',
     },
     items: {
+      language: {
+        label: '預設語言',
+        help: '沒有選過語言的人，瀏覽器的語言 Aina 又沒有時用這個。主人沒選過語言的 AI 夥伴讀到的說明，還有伺服器指令和紀錄，也用它',
+      },
       origins: {
         label: '網址',
         help: '你在瀏覽器輸入的網址，可以有好幾個。Aina 只回應這些網址。第一個會出現在分享連結和提示裡，要填對外的那一個，不要填內網位址。沒有時只有這台機器自己能開',
@@ -640,6 +662,7 @@ export const text = {
       notOnePlace: '這一項請在畫面上改。這裡只能用 reset 改回預設',
       wrong: (id: string, problem: string) => `${id}：${problem}`,
       saved: (id: string, value: string, from: string) => `${id} = ${value}（${from}）`,
+      row: (label: string, value: string, from: string) => `${label}：${value}${from ? `（${from}）` : ''}`,
       soon: '執行中的伺服器一秒內會用新的值，不用重新啟動。',
       nothing: '沒有在畫面改過的項目，不用改。',
       from: { stored: '在畫面改的', env: '環境變數', default: '預設' },
@@ -660,7 +683,8 @@ export const text = {
     firstTab: '工作表1',
     strandedContent: '這些列或欄在那之後被寫進了內容，拿掉它們會讓那些內容找不到位置',
     notSheet: '這個節點不是試算表',
-    noTab: (name: string, tabs: string) => `找不到工作表「${name}」。這張試算表的工作表有：${tabs}`,
+    noTab: (name: string, tabs: readonly string[]) =>
+      `找不到工作表「${name}」。這張試算表的工作表有：${tabs.map((t) => `「${t}」`).join('、')}`,
     badRange: (range: string) => `範圍「${range}」看不懂。請用 A1 寫法，例如 B3 或 B3:D10`,
     outOfRange: (range: string, rows: number, cols: string) =>
       `範圍「${range}」超出工作表（目前 ${rows} 列，欄到 ${cols}）。請先插入列或欄，或重新讀取`,
@@ -844,8 +868,8 @@ export const text = {
         parameter: '不支援 ?、:名稱 這類參數，請把值直接寫在 SQL 裡，文字用單引號包起來',
         forbidden: '不能使用 load_extension 和 fts3_tokenizer',
         unclosed: '有引號沒有關起來。文字裡的單引號要寫兩個',
-        timeout: '查太久了，已經停止。請先用 WHERE 縮小範圍，並確認 JOIN 有寫 ON',
-        crashed: '這個查詢用掉太多記憶體，已經停止。請先用 WHERE 縮小範圍、加上 LIMIT，並確認 JOIN 有寫 ON',
+        timeout: '查太久了，已經停止。請先用 WHERE 縮小範圍，並確認 JOIN 寫了 ON',
+        crashed: '這個查詢用掉太多記憶體，已經停止。請先用 WHERE 縮小範圍、加上 LIMIT，並確認 JOIN 寫了 ON',
         failed: '這個查詢沒辦法執行，請換個寫法',
         too_large: '查到的內容太多了，請少查幾個欄位或加上 LIMIT',
       },
@@ -856,7 +880,7 @@ export const text = {
       tooManyDatabases: (n: number) =>
         `用「"資料庫"."表"」的寫法，一次最多查 ${n} 個資料庫。名稱沒有重複的表只寫表名就好`,
       table: (sql: string, columns: string) => `${sql}（${columns}）`,
-      known: (tables: string) => `可以查的表：${tables}`,
+      known: (tables: readonly string[], most: number) => `可以查的表：${tables.join('；').slice(0, most)}`,
       none: '這個專案還沒有資料庫',
       join: (from: string, column: string, to: string) =>
         `SELECT a.*, b.* FROM ${from} AS a JOIN json_each(a.${column}) AS j JOIN ${to} AS b ON b."_row_id" = j.value（沒有關聯的列也要留著，就把兩個 JOIN 都換成 LEFT JOIN）`,
@@ -1310,7 +1334,7 @@ export const text = {
       bad_answer: '對方的回應壓縮過、用了特別的文字編碼（例如 UTF-16），或只給了一部分，遮不了金鑰，所以沒有交給程式',
       broken: '連線中斷，沒有拿到回應',
     },
-    problem: (p: SendProblem): string => text.automation.problems[p],
+    problem: (p: SendProblem): string => words.automation.problems[p],
     changed: '這個連接的設定剛剛改了，請重新看過',
     badKey: '金鑰要有 8 個字以上，只能是英文、數字和符號',
     actions: {
@@ -1346,7 +1370,7 @@ export const text = {
       updated: 'APP 有新版本了，請重新整理',
       heldOut: '這個分頁現在由人接手或暫停了，APP 的後端先不連別的服務。交還或繼續之後再試',
       notStopped: '後端程式停不下來，所以沒有倒回，專案的內容沒有變。請過一會兒再試',
-      notForPicture: '替專案頁的卡片拍畫面時，不執行 APP 的後端',
+      notForPicture: '替專案頁的卡片截圖時，不執行 APP 的後端',
       tooLarge: '送給後端的內容超過 4 MB',
       badAnswer: '後端回了一個不能用的回應',
       packedAnswer: '後端的回應不能自己壓縮（content-encoding）。直接回原本的內容',
@@ -1966,7 +1990,8 @@ ${lines}`,
       secret_field: (label: string) => `「${label}」是密碼、驗證碼或卡號欄位，只能由主人填。請用 request_help 請他接手`,
       captcha: '這是真人驗證，只能由主人處理。請用 request_help 請他接手',
       not_editable: (label: string) => `「${label}」不能填，也不是下拉選單。請用 browser_read 確認要用哪個編號`,
-      no_option: (choices: string) => `沒有這個選項，或格式不對。可以選的有：${choices}`,
+      /** `choices` are one a line. */
+      no_option: (choices: string) => `沒有這個選項，或格式不對。可以選的有：${choices.split('\n').join('、')}`,
       bad_key: (key: string) =>
         `不認得按鍵「${key}」。可以用 Enter、Tab、Escape、Backspace、Delete、Space、方向鍵（ArrowDown 等）、Home、End、PageUp、PageDown、單一英數字，前面可以加 Control+、Shift+、Alt+、Meta+`,
       no_paste: '不能貼上：剪貼簿裡可能是主人複製的內容。要填文字請用 type',
@@ -2005,5 +2030,12 @@ function sizeText(bytes: number): string {
   return `${Number(n.toFixed(1))} ${sizeUnits[unit]}`
 }
 
-export const roleNames = { view: '檢視', use: '使用', develop: '開發', owner: '擁有者' } as const
-export const lifecycleNames = { draft: '草稿', active: '使用中', retired: '封存' } as const
+const roles = { view: '檢視', use: '使用', develop: '開發', owner: '擁有者' } as const
+const lifecycles = { draft: '草稿', active: '使用中', retired: '封存' } as const
+
+export const zhTW = { text: words, roleNames: roles, lifecycleNames: lifecycles, ...linkWords }
+export type ServerWords = Words<typeof zhTW>
+
+const all = spoken<ServerWords>({ 'zh-TW': zhTW, en, ja, 'zh-CN': zhCN })
+export const { text, roleNames, lifecycleNames, linkText } = all
+export const connectPrompt = (origin: string): string => all.connectPrompt(origin)

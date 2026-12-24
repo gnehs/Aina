@@ -44,7 +44,7 @@ export function Request(p: {
         </>
       }
     >
-      <p className="app-asked-note">「{requested.note}」</p>
+      <p className="app-asked-note">{text.joins.quoted(requested.note)}</p>
       <p role="status">{previewing ? t.asksPreviewing : t.opensTo(app.access, !app.live)}</p>
     </Ask>
   )

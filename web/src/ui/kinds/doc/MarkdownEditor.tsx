@@ -223,8 +223,7 @@ export function MarkdownEditor({
       <section className="doc-preview" aria-label={t.preview}>
         {preview?.literal[0] ? (
           <p className="doc-preview-note" role="status">
-            {t.literal(preview.literal.length, preview.literal[0])}
-            {CODE_IN_LINK.test(preview.literal[0]) ? t.codeInLink : null}
+            {t.literal(preview.literal.length, preview.literal[0], CODE_IN_LINK.test(preview.literal[0]))}
           </p>
         ) : null}
         {preview ? <DocEditor session={session} editable={false} mirror={preview.blocks} /> : null}

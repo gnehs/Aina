@@ -13,10 +13,10 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
-import { connectPrompt } from '../../server/src/core/connect'
 import { addDays } from '../../server/src/core/starters/dates'
 import { leavesAfterDays } from '../../server/src/core/starters/travel'
-import { firstTasks } from '../../server/src/core/starters/welcome'
+import { starterWords } from '../../server/src/core/starters/words'
+import { connectPrompt } from '../../server/src/core/text'
 import {
   assert,
   atRest,
@@ -121,7 +121,7 @@ await step(page, '文件裡的設定連結在同一個分頁打開設定的 AI �
 
 let token = ''
 await step(page, 'AI 夥伴照 connect 流程申請；本人核對代碼後按「連接」', async () => {
-  const guide = await (await fetch(prompt.match(/\S+\/connect\.md/)?.[0] ?? '')).text()
+  const guide = await (await fetch(prompt.match(/\S+\/connect\.md\?l=[\w-]+/)?.[0] ?? '')).text()
   assert(guide.startsWith('# 連接 Aina'), 'the guide the prompt names')
   const asked = (await (
     await fetch(`${BASE}/api/connect`, {
@@ -153,7 +153,7 @@ await step(page, 'AI 夥伴照 connect 流程申請；本人核對代碼後按�
 let tripId = ''
 let madeOn = ''
 await step(page, 'AI 夥伴做文件裡的第一句：加景點、排進第二天下午', async () => {
-  assert(firstTasks('旅行安排')[0].includes('平安神宮'), 'the sentence this follows')
+  assert(starterWords['zh-TW'].welcome.tasks[0]('旅行安排').includes('平安神宮'), 'the sentence this follows')
   const mcp = await connect(`${BASE}/mcp`, token)
   const found = must(await tool<{ projects: Project[] }>(mcp, 'list_projects', {}))
   tripId = found.projects.find((p) => p.name === '旅行安排')?.id ?? ''

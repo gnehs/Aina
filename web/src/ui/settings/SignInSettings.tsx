@@ -182,10 +182,12 @@ function TriedResult({ tried }: { tried: NonNullable<Draft['tried']> }) {
   return (
     <div ref={box} className="setting-tried">
       <Notice tone="success" title={name ? t.ssoTried(name) : t.ssoTriedNobody}>
-        {t.ssoTriedAccount[tried.account]}
-        {tried.member === null ? null : t.ssoTriedMember(tried.member)}
-        {tried.admin === null ? null : t.ssoTriedAdmin(tried.admin)}
-        {t.ssoTriedSave}
+        {text.joins.passage([
+          t.ssoTriedAccount[tried.account],
+          ...(tried.member === null ? [] : [t.ssoTriedMember(tried.member)]),
+          ...(tried.admin === null ? [] : [t.ssoTriedAdmin(tried.admin)]),
+          t.ssoTriedSave,
+        ])}
       </Notice>
     </div>
   )
@@ -316,7 +318,10 @@ function Scim({ sso, onChange }: SsoPart) {
         title={text.admin.scimToken}
         hint={
           scim.token
-            ? `${text.admin.scimTokenMeta(scim.token.createdBy, absoluteTime(scim.token.createdAt))}${text.admin.replaceTokenHint}`
+            ? text.joins.passage([
+                text.admin.scimTokenMeta(scim.token.createdBy, absoluteTime(scim.token.createdAt)),
+                text.admin.replaceTokenHint,
+              ])
             : text.admin.scimTokenHint
         }
       >

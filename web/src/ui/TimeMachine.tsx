@@ -195,7 +195,10 @@ export function TimeMachine({
                         <Button
                           small
                           variant="ghost"
-                          aria-label={`${node ? text.timeMachine.viewContent : text.timeMachine.view}：${pointTitle(p)}`}
+                          aria-label={text.joins.labelled(
+                            node ? text.timeMachine.viewContent : text.timeMachine.view,
+                            pointTitle(p),
+                          )}
                           onClick={() => (node ? openPast(project.id, node.id, p.id) : void view(p))}
                         >
                           {node ? text.timeMachine.viewContent : text.timeMachine.view}
@@ -204,7 +207,7 @@ export function TimeMachine({
                           <Button
                             small
                             variant="ghost"
-                            aria-label={`${text.timeMachine.rewind}：${pointTitle(p)}`}
+                            aria-label={text.joins.labelled(text.timeMachine.rewind, pointTitle(p))}
                             onClick={() => setConfirming(p)}
                           >
                             {text.timeMachine.confirmOk}

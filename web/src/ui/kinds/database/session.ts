@@ -25,7 +25,7 @@ import {
 } from '../../../../../server/src/kinds/database/model'
 import type { ApiFailure } from '../../../api/client'
 import type { Input, Output } from '../../../api/contract'
-import { failureOf } from '../../../state/feedback'
+import { failureOf, whyOf } from '../../../state/feedback'
 import type { StrandedWork } from '../../../state/stranded'
 import { text } from '../../../text'
 import { toTsv } from './clipboard'
@@ -1033,7 +1033,7 @@ export class TableSession {
         }
         if (f.code === 'not_found') return this.missing()
         if (f.code === 'forbidden' || f.code === 'read_only') this.strand('readOnly')
-        const message = f.code === 'invalid' ? f.issues.map((i) => i.message).join('；') || f.message : f.message
+        const message = whyOf(f)
         if ((f.code === 'invalid' || f.code === 'not_allowed') && this.going.length) {
           this.refuse(message)
           tries = -1

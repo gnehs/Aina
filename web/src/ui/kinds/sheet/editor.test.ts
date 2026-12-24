@@ -60,6 +60,7 @@ const page = Object.assign(new EventTarget(), {
 })
 const doc = Object.assign(new EventTarget(), {
   visibilityState: 'visible',
+  documentElement: { lang: 'zh-TW' },
   getElementById: () => null,
   activeElement: null,
 })
@@ -103,6 +104,7 @@ beforeAll(async () => {
     Object.defineProperty(globalThis, k, { value, configurable: true, writable: true })
   }
   const { SheetEditor: Editor } = await import('./editor')
+  await (await import('./words')).sheetWords.bring()
   const { workspace } = await import('../../../state/workspace')
   mods = { Editor, workspace, unsaved: await import('./unsaved') }
 })

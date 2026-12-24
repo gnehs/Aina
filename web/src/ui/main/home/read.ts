@@ -2,6 +2,7 @@
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
 import type { TreeNode } from '../../../domain'
+import { language } from '../../../language'
 
 export type Line = {
   readonly as: 'heading' | 'text' | 'item' | 'todo' | 'done' | 'picture'
@@ -131,7 +132,8 @@ async function readSheet({ projectId, id: nodeId }: TreeNode): Promise<Look | nu
       const empty = value === null || value === ''
       if (empty && !style?.background) return
       const bare = typeof value === 'number' && vague?.[c]
-      const text = empty || bare ? '' : typeof value === 'number' ? value.toLocaleString() : String(value).slice(0, 60)
+      const text =
+        empty || bare ? '' : typeof value === 'number' ? value.toLocaleString(language) : String(value).slice(0, 60)
       cells.push({ text, ...(bare && { bare }), row: r + 1, col: c + 1, rows, cols, ...style })
     })
   })

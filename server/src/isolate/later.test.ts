@@ -10,7 +10,7 @@ const src = join(import.meta.dir, '..')
 
 const neverNeeded: readonly RegExp[] = [
   // This program's own, loaded together with serve.ts, which the preload replaces.
-  /\/server\/src\/(isolate\/\w+|.*child)\.ts$/,
+  /\/server\/src\/(isolate\/\w+|.*child|core\/speaking|core\/languages)\.ts$/,
   // Words are not hyphenated: nothing is drawn.
   /\/@univerjs\/engine-render\/lib\/es\/[\w-]+\.js$/,
   // Sockets in an archive, and requests that wait, which need the network anyway.

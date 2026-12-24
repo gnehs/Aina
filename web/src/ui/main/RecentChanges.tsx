@@ -21,6 +21,7 @@ import { absoluteTime, dayOf, relativeTime, timeInDay } from '../format'
 import { ProjectIcon } from '../icons'
 import { setPanel } from '../overlays'
 import { ActorAvatar } from '../parts'
+import { atMark } from '../slot'
 import { changesIn, type Entry, entriesOf, groupsOf, plainBlock } from './changes'
 import {
   describe,
@@ -211,7 +212,7 @@ function useWho() {
     if (actor.kind === 'automation') return text.actor.automation(actor.source)
     const { userId, name } = actor.onBehalfOf
     const agent = shownAgent(actor)
-    return text.history.agentOf(text.agents.label(agent.name, agent.system), userId === me ? null : `${name} `)
+    return text.history.agentOf(text.agents.label(agent.name, agent.system), userId === me ? null : name)
   }
 }
 
@@ -232,14 +233,14 @@ function Reason({ change }: { change: Change }) {
 
 /** The line, with the page it names as the way there. */
 function Line({ entry, reading }: { entry: Entry; reading: Reading }) {
-  const said = describeEntry(entry, reading)
   const node = entry.kind === 'one' ? nodeOf(entry.change) : undefined
-  const at = node && node.id !== reading.page ? said.indexOf(`「${node.title}」`) : -1
-  if (!node || at < 0) return said
+  const mark = node && node.id !== reading.page ? node.title : undefined
+  const [before, title, after] = atMark(describeEntry(entry, { ...reading, mark }))
+  if (!node || title === null) return before
   const route = { name: 'node', projectId: node.projectId, nodeId: node.id } as const
   return (
     <>
-      {said.slice(0, at + 1)}
+      {before}
       <a
         href={hrefOf(route)}
         onClick={(e) => {
@@ -249,9 +250,9 @@ function Line({ entry, reading }: { entry: Entry; reading: Reading }) {
           navigate(route)
         }}
       >
-        {node.title}
+        {title}
       </a>
-      {said.slice(at + 1 + node.title.length)}
+      {after}
     </>
   )
 }
@@ -417,7 +418,7 @@ export function RecentChanges({
         small
         variant="ghost"
         disabled={busy}
-        aria-label={`${text.history.undo}：${describe(c, reading)}`}
+        aria-label={text.joins.labelled(text.history.undo, describe(c, reading))}
         onClick={() => void run({ changeId: c.id })}
       >
         {text.history.undo}
@@ -530,7 +531,8 @@ export function RecentChanges({
                     <li key={`${c.table}:${JSON.stringify(c.key)}`}>
                       <fieldset className="undo-conflict">
                         <legend>
-                          「{was}」 · {now === null ? text.history.conflictGone : text.history.conflictNow(now)}
+                          {text.joins.quoted(was)} ·{' '}
+                          {now === null ? text.history.conflictGone : text.history.conflictNow(now)}
                         </legend>
                         {c.rule ? <p className="aina-error">{text.history.conflictRule(c.rule)}</p> : null}
                         <label>
