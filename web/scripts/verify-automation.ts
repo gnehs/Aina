@@ -197,7 +197,8 @@ try {
     await page.getByRole('alertdialog').getByRole('button', { name: '更換網址' }).click()
     await page.getByText('已更換網址').waitFor()
     assert((await fetch(hookUrl, { method: 'POST', body: 'x' })).status === 404, 'the old address still works')
-    hookUrl = await it.getByLabel('Webhook 網址').inputValue()
+    // Exact: the question fades out inside the panel, and its title 更換 webhook 網址？ has the same words in it.
+    hookUrl = await it.getByLabel('Webhook 網址', { exact: true }).inputValue()
     await it.getByRole('button', { name: '要求簽章' }).click()
     await it.getByLabel('簽章密鑰').waitFor()
     assert((await fetch(hookUrl, { method: 'POST', body: 'x' })).status === 401, 'takes an unsigned request')
