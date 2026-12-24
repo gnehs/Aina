@@ -826,3 +826,72 @@ describe('the settings of the server', () => {
     w.close()
   })
 })
+
+describe('the card on the project’s page', () => {
+  type Preview = { unchanged: boolean; mark: string; picture?: string | null; tabs?: { title: string }[] }
+  /** The person watches their tab, is sent one picture of it, and leaves. */
+  async function seenOnce() {
+    const d = await desk()
+    const profile = `${d.ann.id}/${d.project}`
+    const card = (who: TestUser = d.ann, have?: string) =>
+      d.w.ok<Preview>(who.session, 'browser.preview', { projectId: d.project, ...(have && { have }) })
+    const tabs = (...list: TabInfo[]) =>
+      d.program.tell({ event: 'tabs', value: { profile, running: true, tabs: list } })
+    const nothing: LiveSink = { tell: () => undefined, show: () => undefined, end: () => undefined }
+    const viewer = d.w.aina.browser.live(d.ann.session, d.project, nothing)
+    await Bun.sleep(5)
+    tabs(tabOf('owner'))
+    viewer?.command({ type: 'watch', tab: 't1' })
+    d.program.tell(
+      { event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, age: 0 } },
+      Buffer.from('安的畫面'),
+    )
+    viewer?.close()
+    return { ...d, card, tabs }
+  }
+  const picture = `data:image/jpeg;base64,${Buffer.from('安的畫面').toString('base64')}`
+
+  test('shows what its own person last saw, and nobody else’s', async () => {
+    const { w, ann, project, card, program } = await seenOnce()
+    const mine = await card()
+    expect(mine).toMatchObject({ picture, tabs: [{ title: '購物車' }] })
+    expect(await card(ann, mine.mark)).toEqual({ unchanged: true, mark: mine.mark })
+    // Looking at the card starts nothing and takes no new picture.
+    expect(program.names()).not.toContain('screenshot')
+    const bob = w.user('阿寶')
+    w.grant(bob, project, 'develop', ann)
+    expect(await card(bob)).toMatchObject({ picture: null })
+    await w.ok(ann.session, 'members.remove', { projectId: project, userId: bob.id })
+    const after = await w.invoke(bob.session, 'browser.preview', { projectId: project })
+    expect(after.ok ? 'ok' : after.error.code).toBe('not_found')
+    w.close()
+  })
+
+  test('an agent has no way to it', async () => {
+    const { w, project, session } = await seenOnce()
+    const r = await w.invoke(session, 'browser.preview', { projectId: project })
+    expect(r.ok ? 'ok' : r.error.code).toBe('not_found')
+    w.close()
+  })
+
+  test('loses the picture with its tab, and with the browsing data', async () => {
+    const closed = await seenOnce()
+    closed.tabs({ ...tabOf('owner', 't2'), title: '別頁' })
+    expect(await closed.card()).toMatchObject({ picture: null, tabs: [{ title: '別頁' }] })
+    closed.w.close()
+
+    const wiped = await seenOnce()
+    await wiped.w.ok(wiped.ann.session, 'browser.wipe', { projectId: wiped.project, reason: '測試' })
+    expect(await wiped.card()).toMatchObject({ picture: null })
+    wiped.w.close()
+  })
+
+  test('is empty where there is no browser', async () => {
+    const w = createWorld(undefined, { browser: { AINA_CHROMIUM: '/nowhere' } })
+    worlds.push(w)
+    const ann = w.user('小安')
+    const projectId = await w.createProject(ann)
+    expect(await w.ok(ann.session, 'browser.preview', { projectId })).toMatchObject({ picture: null, tabs: [] })
+    w.close()
+  })
+})

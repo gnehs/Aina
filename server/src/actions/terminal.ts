@@ -54,7 +54,7 @@ import type { Files } from './files'
 import { type FinishUpload, receiveFile } from './receiving'
 import { eventRecord } from './services'
 import { createDevServers } from './terminal-dev'
-import { cleanOutput, shortened } from './terminal-output'
+import { cleanOutput, lastLines, shortened } from './terminal-output'
 
 export const terminalPolicy = {
   /** Bun drops a request that is quiet for a minute. */
@@ -82,6 +82,14 @@ export const terminalPolicy = {
   /** Between two tries to write down what could not be written: doubled each time, up to the second. */
   retryMs: [1_000, 60_000],
 } as const
+
+/** What a card on the project's page shows: the end of what was written last. */
+export type TerminalPreview =
+  | { readonly unchanged: true; readonly mark: string }
+  | { readonly unchanged: false; readonly mark: string; readonly lines: readonly string[] }
+const noPreview: TerminalPreview = { unchanged: false, mark: '', lines: [] }
+/** How much of the end of an output is read for it. */
+const previewBytes = 4096
 
 export type TerminalNotReady = 'off' | 'absent' | 'no_program' | 'closed' | Problem
 
@@ -1040,6 +1048,47 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   const personSide = {
+    /** No more than `state` and the live view show this person: what developers see, and their own shell. */
+    async preview(h: Handle, have: string | null): Promise<TerminalPreview> {
+      const developer = () => {
+        const now = openedAgain(h)
+        return atLeast(now.role, 'develop') ? now : fail.notFound()
+      }
+      developer()
+      const userId = personOf(h)
+      const desk = deskOf(h.project.id)
+      if ((await check()) || !link) return noPreview
+      await load(desk)
+      developer()
+      const last = [...desk.commands.values()]
+        .reverse()
+        .find(({ info, tag }) => info.written > 0 && (info.kind !== 'shell' || tag.user === userId))
+      if (!last) return noPreview
+      const { id, kind, text: command, written } = last.info
+      const mark = `${id}:${written}`
+      if (mark === have) return { unchanged: true, mark }
+      const pieces: Buffer[] = []
+      let cut = written > previewBytes
+      for (let at = Math.max(0, written - previewBytes); at < written; ) {
+        const got = await link
+          .ask('output', { project: desk.projectId, id, from: at, max: previewBytes })
+          .catch(() => null)
+        if (!got) return noPreview
+        // What came between is gone, so nothing before it belongs here.
+        if (got.value.from > at) {
+          pieces.length = 0
+          cut = true
+        }
+        if (got.body.length === 0) break
+        pieces.push(got.body)
+        at = got.value.from + got.body.length
+      }
+      developer()
+      const said = lastLines(Buffer.concat(pieces).toString(), cut)
+      const asked = kind === 'command' ? [`$ ${command.split('\n')[0]?.slice(0, 120)}`] : []
+      return { unchanged: false, mark, lines: [...asked, ...said.slice(asked.length - 8)] }
+    },
+
     state,
 
     async openShell(h: Handle<'write', 'develop'>, meta: WriteMeta, size: { cols: number; rows: number }) {

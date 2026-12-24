@@ -56,6 +56,7 @@ import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
 import { type AppTabDeps, type AppTabInfo, type AppWish, createAppTabs } from './browser-apps'
 import { devtoolsText } from './browser-devtools'
+import { createShots } from './browser-shots'
 import type { FaceBook } from './faces'
 import type { Files } from './files'
 import { type FinishUpload, receiveFile } from './receiving'
@@ -261,6 +262,19 @@ export type BrowserDeps = {
 }
 export type NotReady = keyof typeof text.browser.notReady
 
+/** What a card on the project's page shows of the caller's own browser. */
+export type BrowserPreview =
+  | { readonly unchanged: true; readonly mark: string }
+  | {
+      readonly unchanged: false
+      readonly mark: string
+      /** A data address. null: they were never shown one, or its tab is closed. */
+      readonly picture: string | null
+      readonly tabs: readonly { readonly title: string; readonly icon: string | null }[]
+    }
+const noPreview: BrowserPreview = { unchanged: false, mark: '', picture: null, tabs: [] }
+const previewTabs = 4
+
 const hostOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).host || null : null)
 
 /** Parts of an address that let anyone who has them in: kept from the agent and from the record. */
@@ -296,6 +310,7 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   const appTabs = createAppTabs({ ...deps, browsing })
+  const shots = createShots({ each: 2 * 1024 * 1024, all: 48 * 1024 * 1024 })
   const reached = deps.connect((e, body) => onEvent(e, body))
   const link = typeof reached === 'string' ? null : reached
   let why: NotReady | null = typeof reached === 'string' ? reached : null
@@ -333,6 +348,7 @@ export function createBrowser(deps: BrowserDeps) {
       if (isOff()) return
       why = 'off'
       graphics = null
+      shots.clear()
       link.rest()
       for (const desk of desks.values()) {
         desk.running = false
@@ -498,6 +514,8 @@ export function createBrowser(deps: BrowserDeps) {
         return void answerApp(desk, e.value, body)
       case 'frame': {
         const drawn = performance.now() - e.value.age
+        // Only tabs someone watches send pictures.
+        if (desk.viewers.size) shots.put(desk.key, e.value.tab, body)
         for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, e.value, body, drawn)
         return
       }
@@ -529,6 +547,10 @@ export function createBrowser(deps: BrowserDeps) {
   function hearTabs(desk: Desk, now: { readonly running: boolean; readonly tabs: readonly TabInfo[] }) {
     desk.running = now.running
     desk.tabs = now.tabs
+    shots.keepTabs(
+      desk.key,
+      now.tabs.map((t) => t.id),
+    )
     appTabs.listed(desk.key, new Set(now.tabs.flatMap((t) => t.app ?? [])))
     changed(desk)
   }
@@ -1019,6 +1041,30 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   const personSide = {
+    /** Starts no browser and takes no new picture: what was last seen, or else what its tabs are called. */
+    async preview(h: Handle, have: string | null): Promise<BrowserPreview> {
+      const { actor } = h.session
+      const grantee = granteeOf(h.session)
+      if (actor.kind !== 'human' || !grantee) return fail.notFound()
+      if (await check()) return noPreview
+      const desk = deskOf(actor.userId, h.project.id)
+      if (!desk.tabs.length) await loadTabs(desk)
+      // Asking took time: whether they still may is asked again.
+      const session = deps.resume(grantee)
+      if (!session || !gate.open(session, h.project.id, { mode: 'read', role: 'view' }).ok) return fail.notFound()
+      const shot = shots.get(desk.key)
+      const tabs = desk.tabs
+        .flatMap((t) => {
+          const title = t.title || hostOf(t.url)
+          return title ? [{ title, icon: t.icon }] : []
+        })
+        .slice(0, previewTabs)
+      const mark = String(Bun.hash(JSON.stringify([shot?.n ?? null, tabs])))
+      if (mark === have) return { unchanged: true, mark }
+      const picture = shot && `data:image/jpeg;base64,${shot.jpeg.toString('base64')}`
+      return { unchanged: false, mark, picture, tabs }
+    },
+
     async state(h: Handle) {
       const desk = mine(h)
       const problem = await check()
@@ -1134,7 +1180,10 @@ export function createBrowser(deps: BrowserDeps) {
         lane.turn++
         for (const a of lane.approvals.values()) if (isWaiting(a)) a.state = 'expired'
       }
+      shots.drop(desk.key)
       await ask('wipe', { profile: desk.key })
+      // One may have arrived while it closed.
+      shots.drop(desk.key)
       note(desk, null, 'wiped')
       return {}
     },
@@ -1427,6 +1476,7 @@ export function createBrowser(deps: BrowserDeps) {
     for (const desk of desks.values()) {
       const person = { kind: 'human', userId: desk.userId } as const
       if (!gate.holds(person, desk.projectId, 'view')) {
+        shots.drop(desk.key)
         for (const id of [...desk.lanes.keys()]) void dropLane(desk, id)
         for (const v of [...desk.viewers]) v.sink.end('not_allowed')
         if (desk.running) void quietly(link?.ask('sleep', { profile: desk.key }))
@@ -1471,6 +1521,7 @@ export function createBrowser(deps: BrowserDeps) {
         const ended = await link.ask('wipe', { profile: `${userId}/${projectId}` }).then(() => true, isGone)
         if (!ended) continue
         rmSync(join(root, projectId), { recursive: true, force: true })
+        shots.drop(`${userId}/${projectId}`)
         desks.delete(`${userId}/${projectId}`)
       }
     }
@@ -1485,7 +1536,10 @@ export function createBrowser(deps: BrowserDeps) {
       await Promise.all([...desk.lanes.keys()].map((agentId) => dropLane(desk, agentId)))
     }
     await tidy()
-    for (const desk of gone) desks.delete(desk.key)
+    for (const desk of gone) {
+      shots.drop(desk.key)
+      desks.delete(desk.key)
+    }
   }
 
   return {
@@ -1509,6 +1563,7 @@ export function createBrowser(deps: BrowserDeps) {
       clearInterval(judging)
       if (timer) clearInterval(timer)
       for (const d of desks.values()) d.viewers.clear()
+      shots.clear()
       desks.clear()
     },
     async stop() {

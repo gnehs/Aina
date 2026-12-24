@@ -26,6 +26,12 @@ export type Look =
       readonly kind: 'database'
       readonly rows: readonly { readonly id: string; readonly name: string; readonly tags: readonly string[] }[]
     }
+  | { readonly kind: 'terminal'; readonly lines: readonly string[] }
+  | {
+      readonly kind: 'browser'
+      readonly picture: string | null
+      readonly tabs: readonly { readonly title: string; readonly icon: string | null }[]
+    }
 
 type App = Output<'apps.get'>
 
@@ -195,3 +201,43 @@ export function readApp({ projectId, id: nodeId }: TreeNode, stamp: string): Pro
   apps.set(nodeId, { stamp, app })
   return app
 }
+
+/**
+ * A terminal and a browser move on without the project doing so, so they are asked each time, and answer
+ * that nothing changed when what was kept is still so. A browser's picture is one person's: a tab that
+ * another logs in to starts over (state/workspace.ts), so nothing here is shown to them.
+ */
+const moving = new Map<string, { readonly mark: string; readonly look: Look | null }>()
+
+export const isMoving = (kind: string) => kind === 'terminal' || kind === 'browser'
+export const movingKept = (node: TreeNode): Look | null => moving.get(node.id)?.look ?? null
+
+async function ask({ projectId, kind }: TreeNode, have: string | undefined) {
+  const input = { projectId, ...(have && { have }) }
+  if (kind === 'terminal') {
+    const r = await api.call('terminal.preview', input)
+    if (r.unchanged) return null
+    const look: Look | null = r.lines.length ? { kind: 'terminal', lines: r.lines } : null
+    return { mark: r.mark, look }
+  }
+  const r = await api.call('browser.preview', input)
+  if (r.unchanged) return null
+  const look: Look | null = r.picture || r.tabs.length ? { kind: 'browser', picture: r.picture, tabs: r.tabs } : null
+  return { mark: r.mark, look }
+}
+
+export function readMoving(node: TreeNode, wanted: () => boolean): Promise<Look | null> {
+  return light(wanted, async () => {
+    try {
+      const next = await ask(node, moving.get(node.id)?.mark)
+      if (next) moving.set(node.id, next)
+      return movingKept(node)
+    } catch {
+      // It may be theirs no longer: what was kept is not shown again.
+      moving.delete(node.id)
+      return null
+    }
+  })
+}
+
+export const forgetMoving = (node: TreeNode) => void moving.delete(node.id)
