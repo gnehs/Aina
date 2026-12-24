@@ -1,7 +1,8 @@
 /**
  * Aina as an app of its own (decision 53), in Chromium against a real server: the browser finds nothing
  * missing to install it, does not ask by itself on the login page, and is made to ask from the account menu.
- * In a window of its own the menu reloads instead. A real iPhone or Android is not in here.
+ * In a window of its own the menu reloads instead. An app can be installed beside it (decision 55), and one that is
+ * open when the login ends goes to log in and comes back. A real iPhone or Android is not in here.
  *
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-install.ts    when the default port is taken
@@ -17,7 +18,6 @@ import {
   checkIconsOpaque,
   checkNoOverflow,
   createScript,
-  removeSamples,
   setupLink,
   startServer,
   stopServer,
@@ -29,12 +29,28 @@ const { step, open, openTab, shot, finish } = createScript({
   name: 'install',
   // Asked who is there before anyone is, and Chromium's note that a page kept the question for later.
   expected: /401|Unauthorized|beforeinstallpromptevent/i,
-  pictures: { 'dialog-light': 'install-dialog', 'dialog-mobile-dark': 'install-dialog-mobile-dark' },
+  pictures: {
+    'dialog-light': 'install-dialog',
+    'dialog-mobile-dark': 'install-dialog-mobile-dark',
+    'app-light': 'app-install-dialog',
+    'app-mobile-dark': 'app-install-dialog-mobile-dark',
+  },
 })
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-install-'))
 const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'off' })
 
+const password = 'verify-only-password-1'
+const appDialog = (page: Page) => page.getByRole('dialog', { name: '把 APP 加到主畫面' })
+/** The trip app every new account starts with (decision 40), and its dialog open. */
+async function openAppDialog(page: Page, app: { projectId: string; nodeId: string }) {
+  await page.goto(`http://localhost:${PORT}/p/${app.projectId}/n/${app.nodeId}`)
+  const press = page.getByRole('button', { name: '加到主畫面…' })
+  await page.getByRole('button', { name: '詳細資訊' }).waitFor()
+  if (!(await press.isVisible())) await page.getByRole('button', { name: '詳細資訊' }).click()
+  await press.click()
+  await appDialog(page).waitFor()
+}
 const dialog = (page: Page) => page.getByRole('dialog', { name: '安裝 Aina' })
 async function openMenu(page: Page, mobile = false) {
   if (mobile) await page.getByRole('button', { name: '打開側邊欄' }).click()
@@ -79,8 +95,8 @@ try {
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
-    await call(page, 'account.set_password', { newPassword: 'verify-only-password-1' })
+    await page.waitForURL(/\/p\/[^/]+\/n\//, { timeout: 30_000 })
+    await call(page, 'account.set_password', { newPassword: password })
     await page.reload()
     await openMenu(page)
     await page.getByRole('menuitem', { name: '安裝 Aina…' }).click()
@@ -113,6 +129,97 @@ try {
     const faint = await checkIconsOpaque(phone.page)
     assert(faint.length === 0, faint.join(', '))
     await phone.context.close()
+  })
+
+  type Listed = { projects: { id: string; name: string }[] }
+  type Tree = { basis: number; tree: { id: string; kind: string; title: string }[] }
+  const app = { projectId: '', nodeId: '', title: '', path: '' }
+  await step(page, 'an app says how, with the address for people who log in and the one for the link', async () => {
+    const { projects } = await call<Listed>(page, 'projects.list', {})
+    app.projectId = projects.find((p) => p.name === '旅行安排')?.id ?? ''
+    const { tree } = await call<Tree>(page, 'projects.get', { projectId: app.projectId })
+    const node = tree.find((n) => n.kind === 'app')
+    assert(node, 'the trip project has no app')
+    Object.assign(app, { nodeId: node.id, title: node.title })
+    const at = { projectId: app.projectId, nodeId: app.nodeId }
+    type Overview = {
+      live: { url: string; buildId: string } | null
+      versions: { buildId: string }[]
+      access: { exposes: { id: string }[]; link: string | null }
+    }
+    const read = () => call<Overview>(page, 'apps.get', at)
+    for (let i = 0; i < 60 && !(await read()).versions.length; i++) await page.waitForTimeout(500)
+    const { basis } = await call<Tree>(page, 'projects.get', { projectId: app.projectId })
+    await call(page, 'apps.publish', { ...at, basis, buildId: (await read()).versions[0]?.buildId })
+    const now = await read()
+    assert(now.live, 'the trip app is not live')
+    app.path = new URL(now.live.url).pathname
+    const shown = now.access.exposes.map((e) => e.id)
+    const agreed = { buildId: now.live.buildId, shown, visitorSites: [], shownSites: [] }
+    await call(page, 'apps.set_access', { ...at, level: 'link', ...agreed })
+    const { link } = (await read()).access
+    await openAppDialog(page, app)
+    await appDialog(page).getByText('先移除 Aina').waitFor()
+    const values = await appDialog(page)
+      .locator('input')
+      .evaluateAll((all) => all.map((i) => (i as HTMLInputElement).value))
+    assert(
+      values.join() === `http://localhost:${PORT}${app.path},http://localhost:${PORT}${new URL(link ?? '').pathname}`,
+      values.join(),
+    )
+    await atRest(appDialog(page))
+    await shot(page, 'app-light')
+  })
+
+  await step(page, 'on a dark phone the dialog fits', async () => {
+    const phone = await open(chrome, { mobile: true, dark: true, state: await context.storageState() })
+    await openAppDialog(phone.page, app)
+    await appDialog(phone.page).getByRole('tab', { name: 'iPhone、iPad' }).click()
+    await atRest(appDialog(phone.page))
+    await shot(phone.page, 'app-mobile-dark')
+    await checkNoOverflow(phone.page, '[role=dialog]')
+    const faint = await checkIconsOpaque(phone.page)
+    assert(faint.length === 0, faint.join(', '))
+    await phone.context.close()
+  })
+
+  await step(page, 'the browser finds nothing missing to install the app, apart from Aina', async () => {
+    await page.goto(`http://localhost:${PORT}${app.path}`)
+    await page.frameLocator('iframe').locator('#root > *').first().waitFor()
+    const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors')
+    assert(installabilityErrors.length === 0, JSON.stringify(installabilityErrors))
+    const { errors, data } = await cdp.send('Page.getAppManifest')
+    assert(errors.length === 0, JSON.stringify(errors))
+    const m = JSON.parse(data ?? '{}')
+    assert(m.id === app.path && m.scope === app.path && m.start_url === app.path, 'the app is not one of its own')
+    assert(m.name === app.title, `the app is called ${m.name}`)
+    const wide = await page
+      .evaluate(async (src) => {
+        const picture = new Image()
+        picture.src = src
+        await picture.decode()
+        return picture.naturalWidth
+      }, m.icons[1].src)
+      .catch(() => 'refused')
+    assert(wide === 512, `the icon is ${wide} wide`)
+  })
+
+  await step(page, 'an app open when the login ends goes to log in, and comes back', async () => {
+    const other = await open(chrome, { state: { cookies: [], origins: [] } })
+    await other.page.goto(`http://localhost:${PORT}/`)
+    await other.page.locator('input[name="username"]').fill('ann')
+    await other.page.locator('input[name="password"]').fill(password)
+    await other.page.getByRole('button', { name: '登入', exact: true }).click()
+    await other.page.locator('.sidebar').waitFor()
+    await call(other.page, 'account.logout_others', {})
+    await other.context.close()
+    await page.locator('input[name="username"]').waitFor({ timeout: 30_000 })
+    assert(new URL(page.url()).pathname === '/open-app', page.url())
+    await page.locator('input[name="username"]').fill('ann')
+    await page.locator('input[name="password"]').fill(password)
+    await page.getByRole('button', { name: '登入', exact: true }).click()
+    await page.frameLocator('iframe').locator('#root > *').first().waitFor()
+    assert(new URL(page.url()).pathname === app.path, page.url())
   })
 
   await step(page, 'in a window of its own the menu reloads the page instead', async () => {
