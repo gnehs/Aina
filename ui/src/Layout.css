@@ -21,6 +21,10 @@
     margin-inline: auto;
     padding: 40px 32px max(64px, env(safe-area-inset-bottom));
 
+    /* Space between what stands in it without a Stack, as in a Section. A Section brings its own. */
+    & > :not(.aina-head) + :not(.aina-section, dialog, [popover]) {
+      margin-top: var(--aina-space-3);
+    }
     [data-width="wide"] > & {
       max-width: 1120px;
     }
