@@ -66,9 +66,7 @@ export const text = {
     lastAdmin: '至少要留一位啟用中的管理員',
     usernameTaken: '這個帳號名稱已經有人用了，請換一個',
     resetDisabledUser: '這個帳號已停用。請先啟用再產生重設連結',
-    noSuchUsername: '沒有這個帳號。要填帳號名稱（例如 meiling），不是顯示名稱。還沒有帳號的人，請管理員先邀請',
-    memberLookupsThrottled: (minutes: number) =>
-      `找不到的帳號名稱試了太多次，請 ${minutes} 分鐘後再加成員。可以從和你共用過專案的人裡直接選`,
+    noSuchUsername: '沒有這個帳號。請從清單選人，或填完整的帳號名稱。還沒有帳號的人，請管理員先邀請',
     ownerIsMember: '對方已經是這個專案的擁有者',
     ownerCannotLeave: '擁有者不能離開專案。請先把擁有權移交給其他成員',
     projectSettingsOwnerOnly: '只有專案的擁有者，和擁有者自己的 AI 夥伴，能改專案的名稱和圖示',
@@ -184,7 +182,7 @@ export const text = {
     transferProject: '把專案的擁有權移交給一位成員，你自己改成開發者。',
     setAgentAccess:
       '設定 AI 夥伴在這個專案能做什麼：write 可以寫入、read 只讀、private 完全看不到。每個人設的管自己的 AI 夥伴，擁有者設的管專案裡所有的 AI 夥伴。改了下一個請求就生效。',
-    memberCandidates: '列出和你共用過專案的人，加成員時可以直接選。',
+    memberCandidates: '列出或搜尋這台伺服器上的人，加成員時可以直接選。',
     setMemberAgents: '擁有者決定成員能不能帶自己的 AI 夥伴進專案。關掉時，成員帶進來的 AI 夥伴下一個請求就進不來。',
     memberNotices: '列出別人把你加進、你還沒看過的專案：哪個專案、誰加的、什麼權限。',
     dismissMemberNotice: '把「你被加進這個專案」的提醒標成看過了。',

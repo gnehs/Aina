@@ -39,12 +39,11 @@ export type SharingDeps = {
   readonly mcpUrl: () => string
 }
 
-/**
- * Adding a member answers whether a username exists, so misses are limited per person: after this
- * many in the window, every add is refused until the window passes, the ones that would succeed too.
- * In memory, like the login throttle.
- */
-const lookupMisses = { limit: 10, windowMs: 10 * 60_000 }
+/** How many people one look at the list, or one search, answers with. */
+const PEOPLE_LIMIT = 30
+
+/** As typed and as stored, made alike: case, and the full-width letters a Chinese keyboard gives, do not count. */
+const folded = (s: string) => s.normalize('NFKC').toLowerCase()
 
 /**
  * Who may work in a project and how (spec §11): its members, what each person lets agents do there, and
@@ -52,22 +51,6 @@ const lookupMisses = { limit: 10, windowMs: 10 * 60_000 }
  */
 export function createSharing(deps: SharingDeps) {
   const { aina, stores, gate, faces } = deps
-  const misses = new Map<UserId, number[]>()
-
-  /** Refuses the caller while they are over the miss limit; otherwise counts this attempt if it misses. */
-  const lookUp = (caller: UserId, username: string) => {
-    const now = Date.now()
-    const recent = (misses.get(caller) ?? []).filter((t) => now - t < lookupMisses.windowMs)
-    if (recent.length >= lookupMisses.limit) {
-      const minutes = Math.ceil(((recent[0] ?? now) + lookupMisses.windowMs - now) / 60_000)
-      fail.notAllowed(text.rules.memberLookupsThrottled(Math.max(1, minutes)))
-    }
-    const user = aina.userByUsername(username)
-    if (user && !user.disabled) return user
-    misses.set(caller, [...recent, now])
-    return fail.notAllowed(text.rules.noSuchUsername)
-  }
-
   /** Records a change of who may get in, in the same aina.db transaction as the change itself. */
   const logged = <T>(project: ProjectId, meta: WriteMeta, detail: ChangeDetail, fn: () => T): T => {
     const value = aina.withEvent(project, eventRecord(meta, 0, detail), fn)
@@ -147,11 +130,12 @@ export function createSharing(deps: SharingDeps) {
     },
 
     /**
-     * Adds an existing account by its exact username, or changes the role of someone already in. Only
-     * exact names: there is no partial match to walk the account list with. Sharing a draft keeps it.
+     * Adds an existing account by its exact username, or changes the role of someone already in. A username
+     * belongs to one account for good, so what was picked from the list is who gets in. Sharing a draft keeps it.
      */
     add(h: Handle<'manage', 'owner'>, meta: WriteMeta, input: { username: string; role: GrantRole }) {
-      const user = lookUp(humanOf(h.session).userId, input.username)
+      const user = aina.userByUsername(input.username)
+      if (!user || user.disabled) return fail.notAllowed(text.rules.noSuchUsername)
       if (user.id === h.project.owner) return fail.notAllowed(text.rules.ownerIsMember)
       const detail: ChangeDetail = { change: 'member_set', userId: user.id, name: user.name, role: input.role }
       logged(h.project.id, meta, detail, () => aina.setGrant(user.id, h.project.id, input.role, meta.actorKey))
@@ -271,11 +255,23 @@ export function createSharing(deps: SharingDeps) {
       return {}
     },
 
-    /** People the caller already shares a project with, to pick from instead of typing a username. */
-    candidates(session: Session) {
+    /**
+     * Who the caller can pick to add to a project: with nothing typed, those they work with most; with
+     * something typed, those whose display name or username has it in. Only names and pictures.
+     */
+    candidates(session: Session, query = '') {
       const actor = humanOf(session)
       const seen = faces.of(session)
-      return aina.coMembers(actor.userId).map((u) => person(u.id, seen))
+      const typed = folded(query.trim())
+      const all = aina.peopleFor(actor.userId)
+      const hits = typed ? all.filter((u) => [u.name, u.username].some((s) => folded(s).includes(typed))) : all
+      // Whoever's username it is comes first: a short one is also part of many longer ones.
+      const exact = hits.filter((u) => u.username === typed)
+      const ordered = [...exact, ...hits.filter((u) => u.username !== typed)]
+      return {
+        people: ordered.slice(0, PEOPLE_LIMIT).map((u) => person(u.id, seen)),
+        more: ordered.length > PEOPLE_LIMIT,
+      }
     },
   }
 

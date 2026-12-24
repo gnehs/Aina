@@ -275,7 +275,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | 動作 | 輸入 | 輸出 |
 |---|---|---|
 | `members.list` | `{ projectId }` | `{ you, owner, memberAgents, members: [{ userId, username, displayName, role }] }`。成員都看得到。AI 夥伴的設定在 `projects.list` 的 `agentAccess: { mine, owner }`，只給人 |
-| `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完全相同，不存在和停用的帳號回同一個 `not_allowed`。十分鐘內試錯 10 個名稱後，所有加成員都先退回 |
+| `members.add` | `{ projectId, username, role }` | 同 `members.list`。只有擁有者；帳號名稱要完整（大小寫不分），不存在和停用的帳號回同一個 `not_allowed` |
 | `members.set_role`、`members.remove` | `{ projectId, userId, role? }` | 同 `members.list`。下一個請求生效，包括這個人的 Agent |
 | `members.leave` | `{ projectId }` | `{}`。擁有者不能離開，要先移交 |
 | `members.transfer` | `{ projectId, userId }` | `{}`。對方要已經是成員；原擁有者改成「開發」 |
@@ -283,7 +283,7 @@ bun run --cwd server reset-link ann      # 重設連結，24 小時內有效，�
 | `members.set_member_agents` | `{ projectId, allowed }` | 同 `members.list`。擁有者決定成員能不能帶自己的 Agent，預設關。關掉時成員的 Agent 下一個請求就被拒，再打開就回來 |
 | `members.notices` | `{}` | `{ notices: [{ projectId, projectName, role, addedBy, at }] }`：別人把你加進、你還沒按「知道了」的專案。移交後原擁有者自己的那筆不算 |
 | `members.dismiss_notice` | `{ projectId }` | `{}` |
-| `members.candidates` | `{}` | `{ people: [{ userId, username, displayName }] }`：只列和你共用過專案的人，不列全站帳號 |
+| `members.candidates` | `{ query? }` | `{ people: [{ userId, username, displayName, image? }], more }`：這台伺服器上啟用中的其他帳號，一次最多 30 個，`more` 說還有沒有。沒給 `query` 時常一起用專案的在前；給了就只留顯示名稱或帳號名稱含有它的，帳號名稱完全相同的排最前。只給登入的人，AI 夥伴、APP、自動化和檢視連結的訪客都叫不到（[決定 60](../../decisions/60-pick-people.md)） |
 | `projects.rename`、`projects.set_icon` | `{ projectId, name, ignoreSimilar? }`、`{ projectId, icon }` | 專案資料。擁有者本人，或擁有者對這個專案可以寫入的 Agent，草稿和使用中都一樣。Agent 改名和建立草稿用同一個相似名稱檢查（`actions/similar.ts`），排除這個專案自己 |
 | `projects.retire_draft` | `{ projectId }` | 專案資料。草稿的擁有者或建立它的 Agent |
 | `agents.list` | `{}` | `{ mcpUrl, agents: [{ id, name, system, canCreateProjects, canBrowse, createdAt, tokens }] }`，只有自己的 Agent。`system` 是它自己回報的執行環境，手動建立的是 `null` |

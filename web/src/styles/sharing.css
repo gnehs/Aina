@@ -75,6 +75,109 @@
   }
 }
 
+/* The list of people to add, under the field or, on a phone, in a sheet that stays above the keyboard. */
+
+.share-add-open {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--aina-icon);
+  cursor: pointer;
+
+  & > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  @media (pointer: coarse) {
+    width: 44px;
+    min-height: 44px;
+  }
+}
+
+.pick-popup {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: var(--anchor-width);
+  max-width: calc(100vw - 16px);
+  max-height: min(360px, var(--available-height, 360px));
+  overflow: hidden;
+
+  &[popover]:not(:popover-open) {
+    display: none;
+  }
+
+  &[data-presentation="sheet"] {
+    --sheet-backdrop: var(--aina-backdrop);
+    width: 100%;
+    max-width: none;
+    height: min(60dvh, var(--visual-viewport-height, 60dvh));
+    max-height: none;
+    padding: 16px 12px max(12px, env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    scale: none;
+    opacity: 1;
+    transition: none;
+
+    & input {
+      box-sizing: border-box;
+      flex: none;
+      width: 100%;
+      min-height: 46px;
+      margin-bottom: 8px;
+      padding: 0 12px;
+      border: 1px solid var(--aina-line-control);
+      border-radius: var(--aina-radius-m);
+      background: var(--aina-paper);
+      color: var(--aina-ink);
+      font: inherit;
+      font-size: 16px;
+    }
+  }
+}
+
+.pick-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  [data-presentation="sheet"] & {
+    flex: 1;
+  }
+}
+
+.pick-person {
+  gap: 10px;
+  min-height: 46px;
+  padding-block: 4px;
+
+  & > .share-words {
+    flex: 1;
+  }
+
+  &[data-disabled] .share-name {
+    color: var(--aina-ink-muted);
+  }
+}
+
+.pick-note {
+  margin: 0;
+  padding: 8px;
+  font-size: var(--aina-text-small);
+  color: var(--aina-ink-muted);
+
+  &:empty,
+  &:has(> .visually-hidden) {
+    padding: 0;
+  }
+}
+
 /* People, and under each the agents they bring. */
 
 .share-people,

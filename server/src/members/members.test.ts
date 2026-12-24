@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
+import { automationSession } from '../auth/automation'
+import { mintSession } from '../core/actor'
+import type { NodeId, ProjectId, TriggerId } from '../core/ids'
 import { actions } from '../registry'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
@@ -122,22 +125,6 @@ test('a name that is not an account and a disabled account get the same answer',
   w.close()
 })
 
-test('looking up usernames by adding members is slowed after ten misses, and then nobody is added', async () => {
-  const { w, ann, ming, project } = await sharedWorld()
-  for (let i = 0; i < 10; i++) {
-    const miss = await w.http(ann.session, 'members.add', { projectId: project, username: `nobody${i}`, role: 'view' })
-    expect(JSON.parse(miss.body).error.message).toContain('沒有這個帳號')
-  }
-  const held = await w.http(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'view' })
-  expect(held.status).toBe(409)
-  expect(JSON.parse(held.body).error.message).toContain('太多次')
-  expect(await w.http(ann.session, 'members.add', { projectId: project, username: 'nobody', role: 'view' })).toEqual(
-    held,
-  )
-  expect(await w.invoke(ming.session, 'projects.get', { projectId: project })).toMatchObject({ ok: false })
-  w.close()
-})
-
 test('a person added to a project is told who added them, to which project, until they dismiss it', async () => {
   const { w, ann, ming, project } = await sharedWorld()
   expect(await w.ok(ming.session, 'members.notices', {})).toEqual({ notices: [] })
@@ -166,17 +153,113 @@ test('a person added to a project is told who added them, to which project, unti
   w.close()
 })
 
-test('people to pick from are only those the caller already shares a project with', async () => {
+type Candidates = { people: { userId: string; username: string; displayName: string }[]; more: boolean }
+const picked = async (w: World, who: TestUser, query?: string) =>
+  (await w.ok<Candidates>(who.session, 'members.candidates', query === undefined ? {} : { query })).people.map(
+    (p) => p.username,
+  )
+
+test('people to pick from: those worked with most come first, then everyone else whose account is on', async () => {
   const { w, ann, ming, project } = await sharedWorld()
-  w.user('陌生人', { username: 'stranger' })
-  expect(await w.ok(ann.session, 'members.candidates', {})).toEqual({ people: [] })
-  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'view' })
-  expect(await w.ok(ann.session, 'members.candidates', {})).toEqual({
-    people: [{ userId: ming.id, username: 'ming', displayName: '小明' }],
-  })
-  expect(await w.ok(ming.session, 'members.candidates', {})).toEqual({
+  w.user('阿明', { username: 'aaron' })
+  const hua = w.user('小華', { username: 'hua' })
+  const gone = w.user('阿寶', { username: 'bao' })
+  w.aina.aina.disableUser(gone.id)
+  const second = await w.createProject(ann, '第二個')
+  for (const [projectId, username] of [
+    [project, 'hua'],
+    [project, 'ming'],
+    [second, 'ming'],
+  ] as const) {
+    await w.ok(ann.session, 'members.add', { projectId, username, role: 'view' })
+  }
+  expect(await picked(w, ann)).toEqual(['ming', 'hua', 'aaron'])
+  // The names and nothing else: no email, admin mark or last use.
+  expect(await w.ok(hua.session, 'members.candidates', { query: '小安' })).toEqual({
     people: [{ userId: ann.id, username: 'ann', displayName: '小安' }],
+    more: false,
   })
+  expect(await picked(w, ming, 'bao')).toEqual([])
+  expect(await picked(w, ming, '阿寶')).toEqual([])
+  w.close()
+})
+
+test('a part of a display name or a username finds anyone, and % and _ are only characters', async () => {
+  const { w, ann } = await sharedWorld()
+  w.user('Mina Chen', { username: 'mina.c' })
+  w.user('百分之百 100%', { username: 'per_cent' })
+  expect(await picked(w, ann, '小')).toEqual(['ming'])
+  expect(await picked(w, ann, 'MIN')).toEqual(['mina.c', 'ming'])
+  expect(await picked(w, ann, ' ｃｈｅｎ ')).toEqual(['mina.c'])
+  expect(await picked(w, ann, '%')).toEqual(['per_cent'])
+  expect(await picked(w, ann, '_')).toEqual(['per_cent'])
+  expect(await picked(w, ann, 'ann')).toEqual([])
+  w.close()
+})
+
+test('the list is capped, and a whole username is first however many others contain it', async () => {
+  const { w, ann } = await sharedWorld()
+  for (let i = 0; i < 31; i++) w.user(`甲${i}`, { username: `sam${i}` })
+  w.user('乙', { username: 'sam' })
+  const found = await w.ok<Candidates>(ann.session, 'members.candidates', { query: 'sam' })
+  expect([found.people.length, found.more, found.people[0]?.username]).toEqual([30, true, 'sam'])
+  w.close()
+})
+
+test('two people with one display name are each added as themselves', async () => {
+  const { w, ann, project } = await sharedWorld()
+  const first = w.user('阿明', { username: 'ming.a' })
+  const other = w.user('阿明', { username: 'ming.b' })
+  const found = await w.ok<Candidates>(ann.session, 'members.candidates', { query: '阿明' })
+  expect(found.people.map((p) => p.userId).toSorted()).toEqual([first.id, other.id].toSorted())
+  const listed = await w.ok<Listing>(ann.session, 'members.add', {
+    projectId: project,
+    username: 'ming.b',
+    role: 'view',
+  })
+  expect(listed.members.map((m) => m.userId)).toEqual([other.id])
+  w.close()
+})
+
+test('nobody but a signed-in person can look people up', async () => {
+  const { w, ann, ming, project } = await sharedWorld()
+  await w.ok(ann.session, 'members.add', { projectId: project, username: 'ming', role: 'develop' })
+  await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
+  const agent = w.agentSession(w.agent(ming, 'Rakazo'))
+  expect(await w.invoke(agent, 'members.candidates', { query: '小' })).toMatchObject({ ok: false })
+  const mcp = await w.mcp(agent)
+  expect((await mcp.tools()).filter((t) => t.includes('candidate') || t.includes('member'))).toEqual([])
+  await mcp.close()
+  // A holder of a view link has no login, and nothing but an action of the guest page is open to them.
+  const anonymous = await w.aina.http().request('http://localhost:3000/api/actions/members.candidates', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+    body: '{}',
+  })
+  expect(anonymous.status).toBe(401)
+  // An app runs with the rights of whoever opened it, and an automation with those of who set it up.
+  const { actor } = ann.session
+  if (actor.kind !== 'human') throw new Error('a person')
+  const app = mintSession(
+    actor,
+    { kind: 'app', appId: 'nod_app' },
+    {
+      project: project as ProjectId,
+      page: { id: 'nod_app' as NodeId, title: null },
+      nodes: new Map(),
+      files: false,
+      preview: false,
+    },
+  )
+  const cron = automationSession({
+    triggerId: 'trg_1' as TriggerId,
+    projectId: project as ProjectId,
+    source: 'cron',
+    person: ann.id,
+  })
+  for (const session of [app, cron]) {
+    expect(await w.invoke(session, 'members.candidates', {})).toMatchObject({ error: { code: 'not_found' } })
+  }
   w.close()
 })
 
