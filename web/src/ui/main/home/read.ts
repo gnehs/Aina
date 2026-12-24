@@ -26,6 +26,7 @@ export type Look =
       readonly kind: 'database'
       readonly rows: readonly { readonly id: string; readonly name: string; readonly tags: readonly string[] }[]
     }
+  | { readonly kind: 'app'; readonly picture: string }
   | { readonly kind: 'terminal'; readonly lines: readonly string[] }
   | {
       readonly kind: 'browser'
@@ -241,3 +242,33 @@ export function readMoving(node: TreeNode, wanted: () => boolean): Promise<Look 
 }
 
 export const forgetMoving = (node: TreeNode) => void moving.delete(node.id)
+
+/** A picture of an app's live page is taken when first asked for, so it is asked for again a few times. */
+const againAfter = [3_000, 4_000, 6_000]
+
+export async function readAppPicture(node: TreeNode, wanted: () => boolean, show: (look: Look | null) => void) {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches
+  for (let turn = 0; wanted(); turn++) {
+    const pending = await light(wanted, async () => {
+      try {
+        const have = moving.get(node.id)?.mark
+        const at = { projectId: node.projectId, nodeId: node.id }
+        const r = await api.call('apps.preview', { ...at, dark, ...(have && { have }) })
+        if (!r.unchanged) {
+          const look: Look | null = r.picture ? { kind: 'app', picture: r.picture } : null
+          moving.set(node.id, { mark: r.mark, look })
+        }
+        show(movingKept(node))
+        return r.pending
+      } catch {
+        // It may be theirs no longer: what was kept is not shown again.
+        moving.delete(node.id)
+        show(null)
+        return false
+      }
+    })
+    const wait = againAfter[turn]
+    if (!pending || wait === undefined) return
+    await new Promise((r) => setTimeout(r, wait))
+  }
+}

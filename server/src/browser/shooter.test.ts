@@ -1,0 +1,108 @@
+/**
+ * The browser that takes the picture of an app for a card (docs/decisions/52), with a real Chromium: what a
+ * page written by an AI may try to do to it, and that nothing of it is left behind.
+ */
+import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { findChromium } from './launch'
+import { createShooter, shotPolicy } from './shooter'
+
+setDefaultTimeout(60_000)
+const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
+const app = { base: 'http://aina.test/app/a/', ticket: 't', readOnly: true }
+
+describe.skipIf(!exe)('the browser that takes an app’s picture', () => {
+  const users = mkdtempSync(join(tmpdir(), 'aina-shot-test-'))
+  const dir = join(tmpdir(), `aina-shot-${Bun.hash(users).toString(36)}`)
+  let outside = 0
+  const site = Bun.serve({ port: 0, fetch: () => new Response(`${++outside}`) })
+  let html = ''
+  let memory = 2048
+  const asked: string[] = []
+  const shooter = createShooter({
+    users,
+    exe: exe ?? '',
+    graphics: () => ['--disable-gpu'],
+    timeZone: () => null,
+    maxMemoryMb: () => memory,
+    asks: (ask, _ticket, request) => {
+      asked.push(request.path)
+      // Never answered: a page that is forever loading.
+      if (request.path.endsWith('/never')) return
+      const page = request.path.endsWith('/a/')
+      shooter.answer(
+        ask,
+        { status: page ? 200 : 404, headers: [['content-type', 'text/html; charset=utf-8']] },
+        Buffer.from(page ? html : ''),
+      )
+    },
+  })
+  afterAll(() => {
+    site.stop(true)
+    rmSync(users, { recursive: true, force: true })
+  })
+
+  const left = () =>
+    Bun.spawnSync(['ps', '-axo', 'command='])
+      .stdout.toString()
+      .split('\n')
+      .filter((l) => l.includes(`--user-data-dir=${dir}`))
+  /** How it ended, and that no process or folder of it stayed. */
+  const shoot = async (page: string) => {
+    html = `<!doctype html>${page}`
+    const how = await shooter.shoot({ app, url: app.base, dark: false }).then(
+      (jpeg) => (jpeg.subarray(0, 2).toString('hex') === 'ffd8' ? 'picture' : 'not a jpeg'),
+      (e: { code?: string }) => e.code ?? String(e),
+    )
+    // The helpers of one that was ended notice a moment after it.
+    for (let i = 0; i < 40 && left().length; i++) await Bun.sleep(50)
+    expect(left()).toEqual([])
+    expect(existsSync(dir)).toBe(false)
+    return how
+  }
+
+  test('takes a picture, and nothing the page asks for goes anywhere else', async () => {
+    const at = `127.0.0.1:${site.port}`
+    const how = await shoot(`<h1>好</h1><img src="http://${at}/a"><img src="/elsewhere.png">
+      <script>
+        fetch('http://${at}/b').catch(() => 0); navigator.sendBeacon('http://localhost:${site.port}/c')
+        new WebSocket('ws://${at}/d'); new Worker(URL.createObjectURL(new Blob(["fetch('http://${at}/e')"])))
+      </script>`)
+    expect(how).toBe('picture')
+    expect(outside).toBe(0)
+  })
+
+  test('a question does not hold it', async () => {
+    expect(await shoot('<script>alert(1); confirm(2); prompt(3)</script>好')).toBe('picture')
+  })
+
+  test('a page that never finishes is given up in time', async () => {
+    for (const page of ['<script>for (;;) {}</script>', '<img src="never">', '<script>for (;;) alert(1)</script>']) {
+      const from = Date.now()
+      expect([page, await shoot(page)]).toEqual([page, 'timeout'])
+      expect(Date.now() - from).toBeLessThan(shotPolicy.totalMs + 5_000)
+    }
+  })
+
+  test('a page that eats memory is ended', async () => {
+    memory = 300
+    const how = await shoot('<script>const a = []; setInterval(() => a.push(new Uint8Array(5e7).fill(1)), 10)</script>')
+    memory = 2048
+    expect(how).toBe('crashed')
+  })
+
+  test('only one at a time, and it stops when someone needs a browser', async () => {
+    html = '<img src="never">'
+    const first = shooter.shoot({ app, url: app.base, dark: false }).catch((e: { code?: string }) => e.code)
+    expect(await shooter.shoot({ app, url: app.base, dark: false }).catch((e: { code?: string }) => e.code)).toBe(
+      'busy',
+    )
+    await Bun.sleep(1_000)
+    expect(left().length).toBeGreaterThan(0)
+    await shooter.cancel()
+    expect(left()).toEqual([])
+    expect(await first).toBe('busy')
+  })
+})

@@ -11,6 +11,21 @@ const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
 const exampleBuild = `${idPrefix.build}01JEXAMPLE0000000000000000`
 const target = { projectId: ProjectIdSchema, nodeId: NodeIdSchema }
 
+export const previewApp = defineAction({
+  name: 'apps.preview',
+  summary: t.actions.preview,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'view',
+  mutates: false,
+  input: z.object({ ...target, dark: z.boolean(), have: z.string().max(100).optional() }),
+  example: { projectId: exampleProject, nodeId: exampleNode, dark: false },
+  run: ({ handle, services }, i) => services.browser.person.appPreview(handle, i.nodeId, i.dark, i.have ?? null),
+})
+
 export const getApp = defineAction({
   name: 'apps.get',
   summary: t.actions.get,
