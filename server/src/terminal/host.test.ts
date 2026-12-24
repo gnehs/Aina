@@ -21,6 +21,7 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { OpenedAddress } from '../core/reach'
+import { inLanguage } from '../core/speaking'
 import { findTools, type Tools } from '../programs/linux-steps'
 import { alive, failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
@@ -274,6 +275,8 @@ describe.skipIf(!able)('the terminal program', () => {
       }))
         await ask('write_file', { project: A, path: `${at}/${name}` }, Buffer.from(body))
       expect((await sh(A, 'aina-dev')).code).toBe(1)
+      // Each command in the language of whoever it is for, though the project's place is the same one.
+      expect((await inLanguage('en', () => sh(A, 'aina-dev'))).out).toContain('Run this in the folder of an app')
       const id = await begin(A, `cd ~/${at} && aina-dev`)
       await until(A, id, '/app/demo/dev/')
       const start = await get(A, '/app/demo/dev/@aina/start')

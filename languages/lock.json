@@ -5,6 +5,12 @@
   "README.zh-TW.md": {
     "": "cf09cc89.973f1a61"
   },
+  "app-kit/bin/words/en.ts": {
+    "": "ba6b4a84.1b0a6e58"
+  },
+  "app-kit/bin/words/ja.ts": {
+    "": "ba6b4a84.9a77ab25"
+  },
   "docs/guide/ja/README.md": {
     "": "2894490c.4650bc36"
   },
@@ -57,7 +63,7 @@
     "": "eb2f5daa.1b93f5b8"
   },
   "languages/en/skills/app-ui/SKILL.md": {
-    "": "c0cb267b.9fad3fab"
+    "": "2c34b7d0.9fad3fab"
   },
   "languages/en/skills/build-app/SKILL.md": {
     "": "3483caf4.b909066d"
@@ -90,7 +96,7 @@
     "": "eb2f5daa.44613bf6"
   },
   "languages/ja/skills/app-ui/SKILL.md": {
-    "": "c0cb267b.45f57ff4"
+    "": "2c34b7d0.45f57ff4"
   },
   "languages/ja/skills/build-app/SKILL.md": {
     "": "3483caf4.9a5af2d2"
@@ -600,7 +606,7 @@
     "": "80a9be5e.3a14b145",
     "carousel": "4955fed2.707fd1cc",
     "chart": "5b388b03.3f52379f",
-    "date": "633f40b5.0e1b73b4",
+    "date": "0d060924.c608bf78",
     "date.weekdays": "f3615b24.01993ac8",
     "dateRange": "aca2dc20.5be3aeba",
     "filter": "b48a8578.ea60af52",
@@ -615,7 +621,7 @@
     "": "80a9be5e.04fe4223",
     "carousel": "4955fed2.2d6968f6",
     "chart": "5b388b03.56150590",
-    "date": "633f40b5.9652ea6f",
+    "date": "0d060924.1469d718",
     "date.weekdays": "f3615b24.56060dc5",
     "dateRange": "aca2dc20.611274f8",
     "filter": "b48a8578.9c3441b7",

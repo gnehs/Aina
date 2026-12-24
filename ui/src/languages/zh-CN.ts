@@ -35,6 +35,8 @@ export const text: UiWords = {
     week: (day: string) => `周${day}`,
     spoken: (m: number, d: number, weekday: string, today: boolean) =>
       `${m} 月 ${d} 日 星期${weekday}${today ? '，今天' : ''}`,
+    /** Where there is little room, such as beside a clock. */
+    short: (m: number, d: number) => `${m}/${d}`,
     open: '打开日历',
     calendar: '日历',
     previousMonth: '上个月',

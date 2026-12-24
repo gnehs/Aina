@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright'
 import { assert, call, removeSamples, setupLink } from '../harness'
 import type { Picture, Seed } from './seeds'
+import { type Spoken, words } from './words'
 
 const REPO = new URL('../../..', import.meta.url).pathname
 /** The server's data and the model's folder: gone after a restart of the machine. */
@@ -161,7 +162,7 @@ async function fill(page: Page, projectId: string, seed: Seed): Promise<void> {
 }
 
 /** Leaves a server running, and ./aina in the model's folder. A trial of the same name is thrown away. */
-export async function start(name: string, task: string, project: string, seed: Seed): Promise<Trial> {
+export async function start(name: string, task: string, project: string, seed: Seed, language: Spoken): Promise<Trial> {
   const { dir, home, state, info } = placeOf(name)
   if (existsSync(info)) await stop(trialNamed(name))
   rmSync(dir, { recursive: true, force: true })
@@ -178,16 +179,19 @@ export async function start(name: string, task: string, project: string, seed: S
     const page = await context.newPage()
     await page.goto(await setupLink({ proc, log, ready: Promise.resolve() }))
     await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
+    await page.locator('input[name="displayName"]').fill(words[language].person)
     await page.getByRole('button', { name: '建立並登入' }).click()
     await removeSamples(page)
     trial.projectId = (await call<{ id: string }>(page, 'projects.create', { name: project })).id
     await fill(page, trial.projectId, seed)
+    // Her agent's skills, tools and errors go by this.
+    const profile = { displayName: words[language].person, timezone: 'Asia/Taipei', language }
+    await call(page, 'account.update_profile', profile)
     const { id: agentId } = await call<{ id: string }>(page, 'agents.create', { name: 'Momo' })
     const issue = { agentId, name: null, expiresAt: null }
     const { token, mcpUrl } = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', issue)
     await context.storageState({ path: state })
-    writeFileSync(join(home, '.connection.json'), JSON.stringify({ url: mcpUrl, token }))
+    writeFileSync(join(home, '.connection.json'), JSON.stringify({ url: mcpUrl, token, language }))
   } finally {
     await browser.close()
   }

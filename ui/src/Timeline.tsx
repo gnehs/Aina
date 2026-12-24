@@ -20,7 +20,7 @@ function When({ time }: { time: ReactNode }) {
   const [, day, clock] = found ?? []
   if (!day && !clock) return <span>{time}</span>
   const at = day ? parts(day) : null
-  const short = at ? `${at.month}/${at.date}` : ''
+  const short = at ? text.date.short(at.month, at.date) : ''
   return (
     <time dateTime={String(time)}>
       <span>{clock ?? short}</span>

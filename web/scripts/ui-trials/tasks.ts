@@ -1,11 +1,13 @@
 /**
  * What the model is asked, in a person's words, and what makes an answer good. Fixed on 2026-12-24, each
  * before the first run that counts: when a trial fails, the components, their comments or the skill change,
- * never this file or the data in `seeds.ts`.
+ * never this file or the data in `seeds.ts`. `invoices` and `kakeibo` came on 2026-12-25, for the skills in
+ * other languages (docs/decisions/59).
  *
  * `ask` is all the model hears. It names no component and does not say how. `needs` and `works` are for the judge.
  */
 import { type Seed, seeds } from './seeds'
+import type { Spoken } from './words'
 
 export type Need = {
   /** The place in the app, as a person would say it. */
@@ -14,6 +16,8 @@ export type Need = {
   readonly parts: readonly string[]
 }
 export type Task = {
+  /** What the person and her agent speak. zh-TW when it is not said. */
+  readonly language?: Spoken
   readonly project: string
   readonly ask: string
   readonly seed: Seed
@@ -144,6 +148,41 @@ export const tasks = {
       '看得到現在在「運送中」，前面兩步做完了',
       '找到阿明的單：3 樣東西、合計 1,040 元、還沒付',
       '打開取貨規則，讀得到全部 6 條，再收起來',
+    ],
+  },
+  invoices: {
+    language: 'en',
+    project: 'Freelance work',
+    ask: 'I keep track of what I bill in “Invoices”, all in US dollars. Make me an app I can open on my phone to see who still owes me money, how much in total, and what’s overdue. When someone pays, I want to mark it there.',
+    seed: seeds.invoices,
+    needs: [
+      { what: '總共還有多少沒收', parts: ['Stat'] },
+      { what: '一張一張的帳單', parts: ['List', 'Table'] },
+      { what: '哪些過期了', parts: ['Badge'] },
+      loading,
+    ],
+    works: [
+      '看得到還沒收的總額是 $8,430.50，也看得出 Harbor Coffee 和 Northwind Studio 各有一張過期',
+      '把 Harbor Coffee 的 INV-1014（$1,200.00）標成已付，總額變成 $7,230.50，重新整理後還是',
+      '畫面上每一個字都是自然的英文，沒有中文；金額是美元，不是 NT$；日期是 Apr 1 這種英文寫法，不是 4/1 或 2026-04-01；1 張和好幾張的單複數都對',
+    ],
+  },
+  kakeibo: {
+    language: 'ja',
+    project: '家計',
+    ask: '毎月の支出を「家計簿」につけています。今月いくら使ったか、何にいちばん使ったかがスマホですぐわかるアプリを作ってください。予算を超えそうな項目も知りたいです。その場で支出を追加できるとうれしいです。',
+    seed: seeds.kakeibo,
+    needs: [
+      { what: '今月的合計', parts: ['Stat'] },
+      { what: '每一類花了多少、離預算多遠', parts: ['Progress', 'BarChart', 'Table', 'List', 'DetailList'] },
+      { what: '記一筆的表單', parts: ['Dialog', 'Form'] },
+      loading,
+    ],
+    works: [
+      '看得到這個月花了 147,300 円，花最多的是住居費 82,000 円',
+      '看得出外食費超過預算（18,400 / 15,000 円），日用品快超過（7,600 / 8,000 円）',
+      '記一筆：今天的外食費 1,200 円。存好後合計和外食費跟著變',
+      '畫面上每一個字都是自然的日文，沒有中文；金額是日圓，不是 NT$；日期是 4月1日 或 4/1（水）這種日文寫法，不是 2026-04-01',
     ],
   },
 } as const satisfies Record<string, Task>

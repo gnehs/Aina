@@ -281,6 +281,71 @@ const orders: readonly (readonly [
 const total = (lines: readonly (readonly [number, number])[]) =>
   lines.reduce((sum, [at, count]) => sum + (products[at]?.[1] ?? 0) * count, 0)
 
+/** What is not paid comes to 8,430.50. Due is in days from today: two are late. */
+const billed: readonly (readonly [client: string, what: string, amount: number, due: number, paid: boolean])[] = [
+  ['Harbor Coffee', 'Menu design', 950, -150, true],
+  ['Northwind Studio', 'Website copy', 1800, -140, true],
+  ['Pine & Pearl', 'Product photos', 1240, -120, true],
+  ['Harbor Coffee', 'Loyalty card', 420, -105, true],
+  ['Lakeside Dental', 'Brochure', 1150, -96, true],
+  ['Northwind Studio', 'Blog posts, April', 900, -80, true],
+  ['Pine & Pearl', 'Catalog layout for the fall collection, two rounds of changes included', 2650.75, -66, true],
+  ['Lakeside Dental', 'Appointment cards', 280, -52, true],
+  ['Harbor Coffee', 'Window lettering', 610, -45, true],
+  ['Mara Ellison', 'Wedding invitations', 540, -31, true],
+  ['Northwind Studio', 'Blog posts, May', 900, -20, true],
+  ['Pine & Pearl', 'Gift guide', 1320, -12, true],
+  ['Northwind Studio', 'Newsletter template', 1475.5, -9, false],
+  ['Harbor Coffee', 'Summer menu', 1200, -4, false],
+  ['Lakeside Dental', 'New patient forms', 860, 3, false],
+  ['Pine & Pearl', 'Holiday catalog', 3400, 12, false],
+  ['Mara Ellison', 'Thank-you cards', 395, 18, false],
+  ['Northwind Studio', 'Blog posts, June', 1100, 26, false],
+]
+
+const budgets = [
+  ['住居費', 85_000],
+  ['食費', 40_000],
+  ['外食費', 15_000],
+  ['日用品', 8_000],
+  ['交通費', 10_000],
+  ['趣味', 12_000],
+] as const
+type Paid = readonly [date: number, name: string, item: (typeof budgets)[number][0], amount: number]
+/** Comes to 147,300, however far the month has come: what would be later was today. */
+const thisMonth: readonly Paid[] = [
+  [1, '家賃', '住居費', 82_000],
+  [1, 'スーパー', '食費', 6_800],
+  [2, '通勤定期', '交通費', 6_200],
+  [3, 'ランチ', '外食費', 1_100],
+  [4, '洗剤とティッシュ', '日用品', 3_200],
+  [5, 'スーパー', '食費', 7_400],
+  [6, '友だちと焼肉', '外食費', 6_800],
+  [8, '映画', '趣味', 1_900],
+  [9, 'スーパー', '食費', 5_900],
+  [10, 'カフェ', '外食費', 900],
+  [12, 'シャンプーの詰め替えと歯ブラシ、それから電球を2つ', '日用品', 4_400],
+  [13, '回転ずし', '外食費', 4_600],
+  [15, 'スーパー', '食費', 6_300],
+  [16, '本', '趣味', 2_600],
+  [18, 'ピザの宅配', '外食費', 5_000],
+  [20, 'バス', '交通費', 2_200],
+]
+const lastMonth: readonly Paid[] = [
+  [1, '家賃', '住居費', 82_000],
+  [4, 'スーパー', '食費', 18_200],
+  [11, '居酒屋', '外食費', 7_300],
+  [16, 'スーパー', '食費', 16_900],
+  [21, 'トイレットペーパー', '日用品', 2_100],
+  [24, 'コンサート', '趣味', 9_800],
+]
+const paidOn = (months: number, [date, 内容, 項目, 金額]: Paid) => {
+  const now = new Date()
+  const on = new Date(now.getFullYear(), now.getMonth() + months, date).toLocaleDateString('sv')
+  const today = day(0)
+  return { 日付: on > today ? today : on, 内容, 項目, 金額 }
+}
+
 export const seeds = {
   trip: {
     database: '京都行程',
@@ -488,5 +553,52 @@ export const seeds = {
         '6. 請別人代拿時，先在群組說一聲是誰幫你拿。',
       ].join('\n'),
     },
+  },
+  invoices: {
+    database: 'Invoices',
+    tables: [
+      {
+        name: 'Invoices',
+        columns: [
+          ...text('Number', 'Client', 'What for'),
+          number('Amount'),
+          { name: 'Sent', type: 'date' },
+          { name: 'Due', type: 'date' },
+          select('Status', ['Sent', 'Paid']),
+        ],
+        rows: billed.map(([Client, what, Amount, due, paid], i) => ({
+          Number: `INV-${1001 + i}`,
+          Client,
+          'What for': what,
+          Amount,
+          Sent: day(due - 30),
+          Due: day(due),
+          Status: paid ? 'Paid' : 'Sent',
+        })),
+      },
+    ],
+  },
+  kakeibo: {
+    database: '家計簿',
+    tables: [
+      {
+        name: '支出',
+        columns: [
+          { name: '日付', type: 'date' },
+          ...text('内容'),
+          select(
+            '項目',
+            budgets.map(([name]) => name),
+          ),
+          number('金額'),
+        ],
+        rows: [...thisMonth.map((r) => paidOn(0, r)), ...lastMonth.map((r) => paidOn(-1, r))],
+      },
+      {
+        name: '予算',
+        columns: [...text('項目'), number('月の予算')],
+        rows: budgets.map(([項目, 月の予算]) => ({ 項目, 月の予算 })),
+      },
+    ],
   },
 } as const satisfies Record<string, Seed>

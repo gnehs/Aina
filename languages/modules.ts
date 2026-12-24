@@ -133,6 +133,18 @@ export const modules = {
     ],
     words: { original: 'zhTW', translation: () => 'text' },
   },
+  /** What `aina-dev` says in the terminal. */
+  dev: {
+    original: 'app-kit/bin/words/text.ts',
+    to: (l) => `app-kit/bin/words/${l}.ts`,
+    swap: () => [
+      [/^import [\s\S]*?\n\n/, "import type { DevWords } from './text'\n\n"],
+      [/\/\*\* What `aina-dev`[^\n]*\n/, ''],
+      ['export const zhTW = {', 'export const text: DevWords = {'],
+      [/\} as const\n[\s\S]*$/, '}\n'],
+    ],
+    words: { original: 'zhTW', translation: () => 'text' },
+  },
   ui: {
     original: 'ui/src/text.ts',
     to: (l) => `ui/src/languages/${l}.ts`,

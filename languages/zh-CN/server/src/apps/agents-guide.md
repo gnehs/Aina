@@ -11,7 +11,7 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
 | 位置 | 用途 |
 |---|---|
 | `apps/<名称>/src/App.tsx` | 画面从这里开始写 |
-| `apps/<名称>/src/main.tsx` | 入口，把 `App` 放进 `<div id="root">`。不用改 |
+| `apps/<名称>/src/main.tsx` | 入口，把 `App` 放进 `<div id="root">`。第一行要有 `document.documentElement.lang = 'zh-CN'`，没有就加上，其他不用改 |
 | `apps/<名称>/aina.json` | 这个 APP 要用哪些节点 |
 | `packages/<名称>/` | 几个 APP 共用的程序。用它 package.json 的 name 引用，入口是 `src/index.ts` |
 | `types/aina-sdk.d.ts` | SDK 的类型和说明，写之前先看 |

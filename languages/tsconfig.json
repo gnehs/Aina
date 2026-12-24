@@ -15,5 +15,5 @@
     "types": ["bun"],
     "typeRoots": ["../web/node_modules/@types"]
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "../app-kit/bin/words/*.ts"]
 }

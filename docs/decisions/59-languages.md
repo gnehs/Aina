@@ -71,11 +71,12 @@
 `skills/`、MCP 的說明、工具說明、`howTo`、錯誤和它的範例、`AGENTS.md`、型別檔的註解都照主人的語言。原因是小模型會被說明的語言帶著走。
 
 - 原文在 `skills/`，翻譯在 `languages/<語言>/skills/`，`sdk/src/types.ts` 和 `ui/src/types.ts` 也一樣。不是逐字翻，範例的資料表、欄位和畫面文字都換成那個語言，`app-ui` 的「文字」一節各自重寫。
-- 一份 skill 還沒翻時，整份給原文，不會半中半英。
-- `AGENTS.md` 和型別檔在 repo 建立時寫進去，之後換語言不改寫。最新的一份用 `read_skill` 拿。
+- `AGENTS.md` 的內容在 `server/src/apps/agents-guide.md`，數字和套件版本由平台填進 `{{…}}`。它和型別檔在 repo 建立時寫進去，之後換語言不改寫。最新的一份用 `read_skill` 拿。
+- 簡體中文版由原文產生，但講語言本身的句子（該用哪裡的用語、`document.documentElement.lang` 寫什麼）在 `languages/zh-cn.ts` 整句另外寫。原文改了那幾句，`zh-cn.test.ts` 會失敗。
+- `aina-dev` 在終端機說的話照叫它執行的人，語言隨每一道指令放進 `AINA_DEV_LANGUAGE`。
 - 元件目錄四種語言共用一個上限，用估計的 token 數算：漢字和全形標點一個字算 1，假名算三分之二，其他字元每 4 個算 1。原本的上限 7,000 字元換算過來約 2,995，取 3,000。用一種公開的分詞器（Qwen3）對過，四種語言都差不到一成；沒有用 Claude 的分詞器對過。
 - 目錄的開頭寫著怎麼換元件的語言，內容是 `Ui` 上面那一行註解。
-- `skills.test.ts` 對每一種語言跑：提到的工具存在、每段呼叫通過 schema、程式碼編譯得過、照 `build-app` 真的做出一個 APP。
+- `skills.test.ts` 對每一種語言跑：提到的工具存在、每段呼叫通過 schema、程式碼編譯得過、照 `build-app` 真的做出一個 APP。`web/scripts/verify-skills.ts` 再用瀏覽器把每一種語言做出來的 APP 操作一遍。
 
 ## 取捨
 

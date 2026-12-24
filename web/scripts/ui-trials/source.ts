@@ -36,7 +36,11 @@ const signs: readonly { readonly sign: string; readonly instead: string; readonl
   { sign: '自己做灰塊', instead: 'Loading', look: /skeleton|shimmer/i },
   { sign: '自己做加減按鈕', instead: 'NumberStepper', look: /<Minus\b|>\s*[-−－]\s*<\// },
   { sign: '兩個分開的日期', instead: 'DateRangeInput', look: /<DateInput\b[\s\S]{0,900}<DateInput\b/ },
-  { sign: '「載入更多」的按鈕', instead: 'LoadMore', look: /載入更多|顯示更多|看更多/ },
+  {
+    sign: '「載入更多」的按鈕',
+    instead: 'LoadMore',
+    look: /載入更多|顯示更多|看更多|(?:load|show) more|もっと見る|さらに表示/i,
+  },
 ]
 
 export function readApp(files: readonly AppFile[]) {

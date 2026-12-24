@@ -44,12 +44,12 @@ async function problemsOfWords(name: ModuleName, l: Translation): Promise<string
 const alike = (content: string) => content.replace(/<a (?:id|name)="[^"]*"/g, '').replace(/\]\([^)]*\)/g, '')
 
 function problemsOfFamily(family: Family): string[] {
-  const { documents, original, pending, switched, same = () => null } = family
+  const { documents, original, switched, same = () => null } = family
   const lock = readLock()
   return documents().flatMap((paths) => {
     const source = readDocument(paths[original])
     const chinese = readDocument(paths['zh-TW'])
-    const missing = (path: string) => (pending ? [] : [`${path}: missing. It translates ${paths[original]}`])
+    const missing = (path: string) => [`${path}: missing. It translates ${paths[original]}`]
     if (source === null) return missing(paths[original])
     const cn = readDocument(paths['zh-CN'])
     const made = chinese === null || cn === simplifiedDocument(chinese, paths, family)
