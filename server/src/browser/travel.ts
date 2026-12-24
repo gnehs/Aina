@@ -155,8 +155,11 @@ export function createTravel(deps: TravelDeps) {
     void lookBeside(t)
     changed()
     if (!webUrl(url)) return
-    // The proxy meets a site's name a moment before the page is said to be loading.
-    const away = deps.turnedAway.since(t.loadingSince - 1_000).findLast((x) => x.target === targetOf(url))
+    // The proxy meets a site's name a moment before the page is said to be loading. It never decides whether a
+    // page an agent made opens: aina answers for that, while Chromium still connects ahead to an https address.
+    const away = t.app
+      ? undefined
+      : deps.turnedAway.since(t.loadingSince - 1_000).findLast((x) => x.target === targetOf(url))
     if (!away && !failed) return
     const code = failed ? await inTop(page, codeInPage).catch(() => '') : ''
     if (t.page !== page || t.pending !== null) return

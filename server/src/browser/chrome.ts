@@ -1202,7 +1202,7 @@ export function createChrome(opts: ChromeOptions) {
           const refused = refusedSince(begun)
           // The page itself was refused, or the address it was sent on to: the proxy's 403 is all it shows.
           const own = refused.find((r) => r.target === asked)
-          // Of a page an agent made only a WebSocket gets as far as the proxy, and that is the page's own mistake.
+          // Of a page an agent made only a WebSocket and Chromium's connecting ahead get as far as the proxy.
           const why = t.app ? undefined : (own ?? (refused.length > 0 && (await emptyPage(t)) ? refused[0] : undefined))
           if (why) throw new BrowserFailure(failureFor[why.why], own ? host : why.target)
           const error = String(r.errorText ?? '')
