@@ -1,6 +1,6 @@
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { landingProject } from '../domain'
 import { watchBrowsers } from '../state/browsers'
 import { noteDrafts } from '../state/drafts'
@@ -21,7 +21,7 @@ import { Main } from './main/Main'
 import { homeAhead } from './main/ProjectPage'
 import { type Chunk, chunk, preload } from './OnDemand'
 import { OnOpen } from './OnOpen'
-import { hasLeft, setPanel, usePanel } from './overlays'
+import { hasLeft, setPanel, toggleSidebar, usePanel, useSidebarAway } from './overlays'
 import { AddedNotices } from './share/AddedNotices'
 import { ProjectDialogs } from './share/ShareButton'
 import { RowMenu } from './sidebar/RowMenu'
@@ -50,6 +50,9 @@ export default function Shell() {
   const importing = useImportRequest()
   const wide = useIsWide()
   const drawerOpen = usePanel('drawer')
+  const away = useSidebarAway()
+  /** Whether the put-away sidebar has finished sliding out. It is not kept: the panel shows the same list. */
+  const [gone, setGone] = useState(away)
 
   useEffect(() => {
     // Signed in, `me` comes with the projects, so an empty list is one that is empty.
@@ -69,9 +72,15 @@ export default function Shell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.altKey && !e.shiftKey) {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setPanel('palette', true)
+      } else if (e.key === '\\' || e.code === 'Backslash') {
+        // A terminal has taken its own Ctrl+\ (SIGQUIT) before it gets here (docs/decisions/15-10).
+        if (e.defaultPrevented || e.isComposing || e.repeat || !matchMedia('(min-width: 768px)').matches) return
+        e.preventDefault()
+        toggleSidebar()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -90,25 +99,34 @@ export default function Shell() {
   useEffect(watchBrowsers, [])
   useEffect(terminalActivity.watch, [])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the drawer and the panel do not turn into each other
+  useEffect(() => setPanel('drawer', false), [wide])
+
   useEffect(() => {
-    if (wide) setPanel('drawer', false)
-  }, [wide])
+    if (!away) return setGone(false)
+    let still = true
+    const sliding = document.querySelector('.split-sidebar')?.getAnimations() ?? []
+    void Promise.allSettled(sliding.map((a) => a.finished)).then(() => still && setGone(true))
+    return () => {
+      still = false
+    }
+  }, [away])
 
   return (
     <div className="shell">
       {wide ? (
-        <Resizable className="split" autoSaveId="aina-sidebar">
+        <Resizable className="split" autoSaveId="aina-sidebar" data-away={away ? '' : undefined}>
           <ResizablePanel id="sidebar" className="split-sidebar" defaultSize="256px" minSize="208px" maxSize="420px">
-            <Sidebar route={route} />
+            {away && gone ? null : <Sidebar route={route} beside />}
           </ResizablePanel>
           <ResizableHandle className="split-handle" aria-label={text.sidebar.resize} />
           <ResizablePanel id="content" className="split-main">
-            <Main route={route} showMenuButton={false} />
+            <Main route={route} wide />
           </ResizablePanel>
         </Resizable>
       ) : (
         <>
-          <Main route={route} showMenuButton />
+          <Main route={route} wide={false} />
           <Drawer
             open={drawerOpen}
             onOpenChange={(o) => setPanel('drawer', o)}

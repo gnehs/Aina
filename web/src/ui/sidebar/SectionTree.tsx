@@ -38,7 +38,7 @@ import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { approach, approachFiles, fetchAhead, passBy } from '../kinds/ahead'
 import { writeIn } from '../main/writing'
-import { rowMenu, setPanel } from '../overlays'
+import { leaveSwitcher, rowMenu, setPanel } from '../overlays'
 import { AgentAvatar, faceOf } from '../parts'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
 import { placeFor, type Zone, zoneAt } from './file-drop'
@@ -464,7 +464,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
                 workspace.stopRename()
                 requestAnimationFrame(() => ctx.handle.api.focus(rowKey))
               }}
-              onEnter={renaming.isNew && node?.kind === 'doc' ? () => writeIn(node.id) : undefined}
+              onEnter={renaming.isNew && node?.kind === 'doc' ? () => leaveSwitcher(() => writeIn(node.id)) : undefined}
             />
           ) : (
             <span className="tree-label">{name}</span>
@@ -512,6 +512,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
                   onClick={(e) => {
                     e.stopPropagation()
                     navigate(filesRoute(project.id))
+                    setPanel('drawer', false)
                   }}
                 >
                   <AinaIcon name="folder" />

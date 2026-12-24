@@ -129,6 +129,8 @@ export function openEmulator(
   xterm.textarea?.setAttribute('aria-label', on.label)
   let typing = false
   xterm.attachCustomKeyEventHandler((e) => {
+    // Ctrl+\ is the terminal's here (SIGQUIT), also where nothing can be typed: the sidebar leaves it alone.
+    if (e.ctrlKey && !e.metaKey && e.code === 'Backslash') e.preventDefault()
     // A shell needs its Tab. Where nothing can be typed it goes on to the next thing, as everywhere.
     if (e.key === 'Tab') return typing
     if (e.key !== 'F6') return true

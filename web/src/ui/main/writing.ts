@@ -10,7 +10,8 @@ export function writeIn(id: NodeId) {
     const route = getRoute()
     const at = document.activeElement
     if (route.name !== 'node' || route.nodeId !== id || performance.now() > until) return
-    if (at && at !== document.body && !at.closest('[role="tree"]')) return
+    // The panel under the project's name gives the focus back to its button as it closes.
+    if (at && at !== document.body && !at.closest('[role="tree"], .crumb-switch')) return
     const editor = document.querySelector<HTMLElement>('#main .bn-editor[contenteditable="true"]')
     if (editor) editor.focus()
     else requestAnimationFrame(look)

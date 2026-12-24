@@ -40,6 +40,8 @@ import {
   iconPicker,
   leaveDetails,
   leaveDrawer,
+  leaveSwitcher,
+  nameAdded,
   openDeleteProject,
   openExport,
   openHistory,
@@ -199,13 +201,14 @@ export function RowMenu() {
     } else if (value === 'remove-project') {
       leaveDrawer(() => openDeleteProject(project.id))
     } else if (value === 'history') {
-      openHistory({ projectId: project.id, nodeId: node ? node.id : null })
+      leaveSwitcher(() => openHistory({ projectId: project.id, nodeId: node ? node.id : null }))
     } else if (value === 'export' && node && canExport(node.kind)) {
-      openExport({ projectId: project.id, nodeId: node.id, kind: node.kind, name: node.title })
+      const { id: nodeId, kind, title: name } = node
+      leaveSwitcher(() => openExport({ projectId: project.id, nodeId, kind, name }))
     } else if (value === 'link') {
       const link = () => openLink({ projectId: project.id, nodeId: node ? node.id : null, name: target.name })
       // The project's goes the way of 成員與分享 above it in the same menu.
-      if (node) link()
+      if (node) leaveSwitcher(link)
       else leaveDrawer(link)
     } else if (value === 'delete' && node) {
       void workspace.remove(node.id)
@@ -228,7 +231,7 @@ export function RowMenu() {
           workspace.startRename(nodeKey(created), where, true)
         }
         if (onPage) show('title')
-        else leaveDrawer(show)
+        else nameAdded(show)
       })
     }
   }
