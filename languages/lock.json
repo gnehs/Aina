@@ -1,4 +1,16 @@
 {
+  "languages/en/skills/app-data/SKILL.md": {
+    "": "eb2f5daa.1b93f5b8"
+  },
+  "languages/en/skills/work-in-aina/SKILL.md": {
+    "": "23434fc8.60883e79"
+  },
+  "languages/ja/skills/app-data/SKILL.md": {
+    "": "eb2f5daa.d44196e0"
+  },
+  "languages/ja/skills/work-in-aina/SKILL.md": {
+    "": "23434fc8.8b69a7be"
+  },
   "server/src/core/languages/connect.en.ts": {
     "": "837997b6.3b7d88e8"
   },

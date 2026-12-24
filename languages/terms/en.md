@@ -55,6 +55,7 @@ One Chinese term, one English term, everywhere: web, server, `ui`, skills and do
 | 帳號名稱、顯示名稱、頭貼 | username, display name, avatar | |
 | 身分服務 | identity provider | |
 | 修改紀錄、動作紀錄、安全紀錄 | history, activity, account security log | |
+| 推送、宣告、退回 | push, declare, refuse | For agents: a write is “refused” |
 | 詳細資訊、使用說明 | Details, the guide | |
 
 Settings: Profile, Sign-in methods, Devices, Agents, Secrets, Accounts and invites, Sign-in and SSO, Address and proxy, Files, Browser, Terminal, Internal network and DNS, Logs and other. A path is “Settings → Sign-in and SSO”.
