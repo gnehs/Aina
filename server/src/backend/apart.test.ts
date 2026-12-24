@@ -427,7 +427,8 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
     const tight = await startedBackend({ answerMs: 8_000, process: { memoryMb: 320, cpuSeconds: 6 } }, { aina: AINA })
     let most = 0
     const watch = setInterval(() => {
-      const each = Map.groupBy(left(), (p) => p.uid).values()
+      // By session, which is one for all that a process started: what ends them runs as the same user.
+      const each = Map.groupBy(left(), (p) => p.session).values()
       most = Math.max(most, ...[...each].map((of) => of.length))
     }, 10)
     try {
@@ -453,8 +454,9 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
         act(
           tight.runner,
           unit(actor, 'usr_one', 'nod_swarm'),
-          `// Shells that double without end, until its CPU time is used up or the time for an answer is.
-           cp.spawn('sh', ['-c', 'b() { b | b & }; b'], { stdio: 'ignore' }).on('error', () => {})
+          `// All double without end, and go on trying when the kernel lets them start no more. A shell that cannot
+           // fork ends: all of them may be gone before anyone looked. These stay until their CPU time is used up.
+           cp.spawn('perl', ['-e', 'for (;;) { fork }'], { stdio: 'ignore' }).on('error', () => {})
            await new Promise(() => {})`,
         ),
       )
