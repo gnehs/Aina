@@ -27,6 +27,7 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 | 列出人：成員、誰付的、誰訂的 | 每個名字前面放 `Avatar`，在 `ListItem` 的 `icon` 或表格的第一欄 |
 | 超過 50 筆的清單 | 先列 50 筆，下面放 `LoadMore`，寫法在下面 |
 | 在清單上直接改數量 | `NumberStepper` 加 `onSave`，放在 `ListItem` 的 `actions` |
+| 一個人或一張單裡有好幾樣東西 | 每筆一張 `Card`，裡面用 `DetailList`，一樣一列，最後是合計。不要串成一行小字 |
 | 一筆的明細、小計、送出前再看一次 | `DetailList`。很多筆用 `Table` |
 | 做到第幾步 | `Steps` |
 | 要填好幾類東西：預約、報名、申請 | 分成幾步，一步只問一類，最後一步用 `DetailList` 列出全部。上面放 `Steps` |
