@@ -26,7 +26,9 @@ export function createUsers(
       }
       return null
     },
-    /** Only once nothing of it is left. One that could not be cleared is never given back. */
+    /** Something of it still runs. */
+    keep: (uid: number) => void taken.add(uid),
+    /** Only once nothing of it is left. */
     give(uid: number) {
       if (!aina.includes(uid)) taken.delete(uid)
     },

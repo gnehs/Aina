@@ -421,13 +421,14 @@ export const serverSettings = {
     applies: 'new_ones',
   }),
   'backend.total': backendRow({
-    type: number({ unit: 'processes', min: 1, max: 200 }),
+    // As many as compose.yaml has folders for their temporary files.
+    type: number({ unit: 'processes', min: 1, max: 16 }),
     default: '16',
     env: ['AINA_APP_BACKEND_TOTAL'],
     applies: 'now',
   }),
   'backend.per_app': backendRow({
-    type: number({ unit: 'processes', min: 1, max: 100 }),
+    type: number({ unit: 'processes', min: 1, max: 16 }),
     default: '8',
     env: ['AINA_APP_BACKEND_PER_APP'],
     applies: 'now',

@@ -1,5 +1,5 @@
 /** The backend program for real, and asking it for things, as its tests do. */
-import { chmodSync, chownSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { reader } from '../backend/config'
@@ -38,7 +38,15 @@ type Options = {
   /** Linux: what the program believes aina's socket to be, and the tools it finds. */
   readonly ainaSocket?: string
   readonly tools?: Tools
+  /** Linux: where processes have their temporary files, instead of some of what compose.yaml gives them. */
+  readonly temporary?: readonly string[]
+  /** Linux: how many of those it takes. One is for trying the limits. */
+  readonly folders?: number
 }
+
+/** The folders of compose.yaml no program of a test has yet. Each takes a few: two may run at once. */
+const places = '/run/aina-backend-tmp'
+const spare = existsSync(places) ? readdirSync(places).map((name) => join(places, name, 'own')) : []
 
 export function testFolder() {
   const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'ab-test-')))
@@ -51,6 +59,7 @@ export async function startedBackend(over: Over = {}, options: Options = {}) {
   const { sandboxed = (s: Sandbox) => s, aina, tools } = options
   const dir = options.dir ?? testFolder()
   const socket = join(dir, 'sock', 'b.sock')
+  const taken = spare.splice(0, options.folders ?? 8)
   if (aina !== undefined) {
     mkdirSync(join(dir, 'sock'), { recursive: true, mode: 0o700 })
     chownSync(join(dir, 'sock'), aina, aina)
@@ -64,6 +73,7 @@ export async function startedBackend(over: Over = {}, options: Options = {}) {
       ? createMacos({ self, ainaSocket: socket, agreed: true })
       : createLinux({
           runtime: join(dir, 'run'),
+          temporary: () => options.temporary ?? taken,
           self,
           ainaSocket: options.ainaSocket ?? socket,
           aina: () => (aina === undefined ? [] : [aina]),
@@ -96,6 +106,7 @@ export async function startedBackend(over: Over = {}, options: Options = {}) {
     async stop() {
       await runner.stop()
       await host.stop()
+      spare.push(...taken)
       rmSync(dir, { recursive: true, force: true })
     },
   }

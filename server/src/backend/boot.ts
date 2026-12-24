@@ -47,15 +47,16 @@ type Call = {
 /** Places in the program, as contract.ts says they read. */
 const placed = (text: string) => text.replaceAll(`${programName}:`, 'server.js:')
 
-export async function runProcess(socketPath: string): Promise<void> {
-  // /dev/shm is one for the whole container. What is left there is its own user's alone, unless the program
-  // says otherwise.
-  process.umask(0o077)
-  const socket = connect(socketPath)
-  await new Promise<void>((done, reject) => {
-    socket.once('connect', done)
-    socket.once('error', reject)
-  })
+/** `at` is where the socket is, or the number of the descriptor that already is connected to it. */
+export async function runProcess(at: string): Promise<void> {
+  const handed = /^\d+$/.test(at)
+  const socket = handed ? connect({ path: '', fd: Number(at) }) : connect(at)
+  if (!handed) {
+    await new Promise<void>((done, reject) => {
+      socket.once('connect', done)
+      socket.once('error', reject)
+    })
+  }
   const send = (m: FromProcess, body?: Uint8Array) => socket.write(encodeFrame(m, body))
 
   const runs = new Map<string, Running>()

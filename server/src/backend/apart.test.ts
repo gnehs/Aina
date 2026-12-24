@@ -12,10 +12,6 @@ import { join } from 'node:path'
 import { backendWords } from '../core/text-programs'
 import { findTools, systemPath, type Tools } from '../programs/linux-steps'
 import { everyone } from '../programs/linux-users'
-import { hostConfig } from '../terminal/config'
-import { startHost as startTerminal } from '../terminal/host'
-import { createLink } from '../terminal/link'
-import { createLinux as createTerminalLinux } from '../terminal/linux'
 import {
   act,
   actor,
@@ -24,18 +20,16 @@ import {
   codeOf,
   eventually,
   held,
-  mac,
   startedBackend,
   testFolder,
   unit,
   why,
 } from '../testing/backend'
-import { idOf, toolsFor } from '../testing/terminal'
+import { AINA, contained, startedBeside } from '../testing/beside'
+import { idOf } from '../testing/terminal'
 import type { Env } from './contract'
 import { firstBackendUser } from './users'
 
-const able = !mac && process.platform === 'linux' && process.getuid?.() === 0 && !!process.env.AINA_TERMINAL_TEST
-const AINA = 1000
 const project = idOf(1)
 
 /** The processes of backends that are left, by the users they run as. */
@@ -59,7 +53,8 @@ async function staying(b: Started, who: string, app = 'nod_app', first = '') {
   const call = await eventually(() => gate.calls[0])
   if (call.kind !== 'action') throw new Error('not what was asked')
   const here = call.input as { pid: number; uid: number; home: string }
-  const folder = join(here.home, '..')
+  // Of root, with the program in it. Its files lie elsewhere.
+  const folder = join(b.dir, 'run', `${here.uid}`)
   return {
     ...here,
     folder,
@@ -71,11 +66,9 @@ async function staying(b: Started, who: string, app = 'nod_app', first = '') {
   }
 }
 
-describe.skipIf(!able)('a backend process and everything else', () => {
-  let b: Started
-  let terminal: Awaited<ReturnType<typeof startTerminal>>
-  let link: ReturnType<typeof createLink>
-  let sh: ReturnType<typeof toolsFor>['sh']
+describe.skipIf(!contained)('a backend process and everything else', () => {
+  let b: Awaited<ReturnType<typeof startedBeside>>
+  let sh: typeof b.sh
   let dir: string
   const ours = () => join(dir, 'data', 'aina.db')
 
@@ -85,24 +78,11 @@ describe.skipIf(!able)('a backend process and everything else', () => {
     mkdirSync(join(dir, 'data'), { mode: 0o700 })
     writeFileSync(ours(), 'every word of everyone', { mode: 0o600 })
     for (const path of [join(dir, 'data'), ours()]) chownSync(path, AINA, AINA)
-    b = await startedBackend({}, { dir, aina: AINA })
-    const places = { workspaces: join(dir, 'workspaces'), socket: join(dir, 'sock', 't.sock') }
-    const config = hostConfig(
-      { AINA_ORIGIN: 'http://aina.test:3000', AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT },
-      { ...places, self: [process.execPath, join(import.meta.dir, '..', 'terminal', 'main.ts')] },
-    )
-    const own = { ...config, runtime: join(dir, 'trun') }
-    terminal = await startTerminal(own, createTerminalLinux({ ...own, log: console.error }))
-    link = createLink(
-      { socket: own.socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} },
-      () => undefined,
-    )
-    ;({ sh } = toolsFor(link))
+    b = await startedBeside(dir)
+    ;({ sh } = b)
     expect(await b.runner.problem()).toBeNull()
   })
   afterAll(async () => {
-    await link?.stop()
-    await terminal?.stop()
     await b?.stop()
   })
   afterEach(async () => {
@@ -144,7 +124,7 @@ describe.skipIf(!able)('a backend process and everything else', () => {
   }, 30_000)
 
   test('a backend reads and writes nothing that is not its own', async () => {
-    await sh(project, 'echo of the project > ~/notes.txt; mkdir -p /dev/shm/p && echo shm > /dev/shm/p/x')
+    await sh(project, 'echo of the project > ~/notes.txt')
     const workspace = join(dir, 'workspaces', project)
     const other = await staying(b, 'usr_two', 'nod_other', `fs.writeFileSync(os.tmpdir() + '/theirs', 'of usr_two')`)
     const got = await act<Record<string, unknown>>(
@@ -167,7 +147,7 @@ describe.skipIf(!able)('a backend process and everything else', () => {
          terminal: '/proc/${process.pid}/environ',
        })) reads[name] = await can(() => (fs.statSync(path).isDirectory() ? fs.readdirSync(path) : fs.readFileSync(path)))
        const writes = {}
-       const own = process.env.HOME + '/..'
+       const own = ${JSON.stringify(join(dir, 'run'))} + '/' + process.getuid()
        for (const [name, path] of Object.entries({
          program: own + '/program.js', folder: own + '/new', backends: ${JSON.stringify(join(dir, 'run', 'new'))},
          workspaces: ${JSON.stringify(join(dir, 'workspaces', 'new'))}, tmp: '/tmp/new', run: '/run/new', app: '/app/new',
@@ -200,24 +180,24 @@ describe.skipIf(!able)('a backend process and everything else', () => {
     // Nothing of the environment of the program that started it.
     expect(got.env).toEqual(['BUN_RUNTIME_TRANSPILER_CACHE_PATH', 'HOME', 'PATH', 'TMPDIR'])
     await other.letGo()
-    await sh(project, 'rm -rf /dev/shm/p')
   }, 30_000)
 
-  test('everywhere a backend can write is its own, or is cleared when it ends', async () => {
-    const found = await act<{ places: string[]; open: string[] }>(
+  test('a backend still runs programs and keeps a database of its own, without the locks it asks for', async () => {
+    const got = await act<unknown[]>(
       b.runner,
       unit(actor),
-      `${canDo}
-       const find = (what) => cp.execSync('find / \\\\( -path /proc -o -path /sys \\\\) -prune -o ' + what + ' -print 2>/dev/null || true',
-         { encoding: 'utf8', maxBuffer: 1 << 24 }).split('\\n').filter(Boolean)
-       const open = []
-       for (const path of find('-type s')) if ((await reach({ path })) === 'yes') open.push(path)
-       return { places: find('-writable \\\\( -type d -o -type f \\\\)').sort(), open }`,
+      `const { Database } = await import(['bun', 'sqlite'].join(':'))
+       const [one, two] = [1, 2].map(() => new Database(os.tmpdir() + '/own.db'))
+       one.exec('create table t (a)')
+       for (let i = 0; i < 10; i++) one.query('insert into t values (?)').run(i)
+       const says = (file, ...args) => cp.execFileSync(file, args, { encoding: 'utf8', cwd: os.tmpdir() }).trim()
+       says('git', 'init', '-q', '.')
+       says('git', '-c', 'user.name=a', '-c', 'user.email=b', 'commit', '-qm', 'one', '--allow-empty')
+       const python = 'import subprocess; print(subprocess.check_output(["echo", "hi"]).decode())'
+       return [two.query('select sum(a) n from t').get().n, says('git', 'log', '--format=%s'), says('python3', '-c', python)]`,
     )
-    // Its own folder for temporary files is not found by looking: the folder above can be passed, not listed.
-    expect(found.places).toEqual(['/dev/mqueue', '/dev/shm'])
-    expect(found.open).toEqual([])
-  }, 30_000)
+    expect(got).toEqual([45, 'one', 'hi'])
+  })
 
   test('a backend holds no way in or out but its own socket', async () => {
     const got = await act<{ sockets: number; known: number; files: string[] }>(
@@ -266,12 +246,12 @@ describe.skipIf(!able)('a backend process and everything else', () => {
          return {
            reached,
            web: await can(() => fetch('https://example.com/')),
-           links: Object.keys(os.networkInterfaces()).filter((n) => n !== 'lo'),
+           links: [...fs.readFileSync('/proc/self/net/dev', 'utf8').matchAll(/^\\s*(\\S+):/gm)].map((m) => m[1]),
          }`,
       )
       expect(Object.values(got.reached as Record<string, string>)).not.toContain('yes')
       expect(got.web).not.toBe('yes')
-      expect(got.links).toEqual([])
+      expect(got.links).toEqual(['lo'])
     } finally {
       listening.stop(true)
       abstract.close()
@@ -287,28 +267,23 @@ describe.skipIf(!able)('a backend process and everything else', () => {
       `keep.seen = 'of usr_one'
        globalThis.seen = 'of usr_one'
        fs.writeFileSync(os.tmpdir() + '/seen', 'of usr_one')
-       fs.writeFileSync('/dev/shm/seen', 'of usr_one')
-       fs.closeSync(fs.openSync('/dev/mqueue/seen', 'w'))
        return { home: process.env.HOME, uid: process.getuid() }`,
     )
     const look = `${canDo}
        return {
          global: globalThis.seen ?? keep.seen ?? null,
-         shm: await can(() => fs.readFileSync('/dev/shm/seen')),
          tmp: await can(() => fs.readFileSync(${JSON.stringify(join(left1.home, 'seen'))})),
          own: fs.readdirSync(os.tmpdir()),
-         queue: fs.existsSync('/dev/mqueue/seen'),
        }`
     // While the first is still there.
     const beside = await act<Record<string, unknown>>(b.runner, next, look)
-    expect(beside).toMatchObject({ global: null, shm: 'EACCES', own: [] })
+    expect(beside).toMatchObject({ global: null, own: [] })
     expect(beside.tmp).not.toBe('yes')
     await eventually(() => !left().some((p) => p.uid === left1.uid))
-    await eventually(() => !existsSync(join(left1.home, '..')))
+    await eventually(() => !existsSync(left1.home))
     const after = await act<Record<string, unknown>>(b.runner, next, look)
-    expect(after).toMatchObject({ global: null, shm: 'ENOENT', own: [], queue: false })
-    expect(existsSync('/dev/shm/seen')).toBe(false)
-    expect(existsSync('/dev/mqueue/seen')).toBe(false)
+    expect(after).toMatchObject({ global: null, own: [] })
+    expect(after.tmp).not.toBe('yes')
     expect(await act<unknown>(b.runner, u, look)).toMatchObject({ global: null, own: [] })
   }, 30_000)
 
@@ -323,7 +298,7 @@ describe.skipIf(!able)('a backend process and everything else', () => {
       unit(actor),
       `setInterval(() => env({ kind: 'action', name: 'later', input: null }), 200)
        cp.spawn('sleep', ['60'], { detached: true, stdio: 'ignore' }).unref()
-       cp.spawn('setsid', ['sh', '-c', 'sh -c "while :; do date > /dev/shm/still; sleep 0.1; done" &'],
+       cp.spawn('setsid', ['sh', '-c', 'sh -c "while :; do date > $TMPDIR/still; sleep 0.1; done" &'],
          { detached: true, stdio: 'ignore' }).unref()
        await new Promise((r) => setTimeout(r, 300))
        return process.getuid()`,
@@ -333,7 +308,6 @@ describe.skipIf(!able)('a backend process and everything else', () => {
     const asked = calls.length
     await Bun.sleep(3_000)
     expect(left()).toEqual([])
-    expect(existsSync('/dev/shm/still')).toBe(false)
     expect(readdirSync(join(dir, 'run')).filter((n) => !n.startsWith('.'))).toEqual([])
     expect(calls.length).toBe(asked)
     expect(asked).toBeLessThanOrEqual(1)
@@ -408,12 +382,13 @@ describe.skipIf(!able)('a backend process and everything else', () => {
   }, 60_000)
 })
 
-describe.skipIf(!able)('without the locks nothing runs', () => {
+describe.skipIf(!contained)('without the locks nothing runs', () => {
   const tools = findTools(systemPath) as Tools
-  async function refuses(options: Parameters<typeof startedBackend>[1], said: string, over = {}) {
+  async function refuses(options: Parameters<typeof startedBackend>[1], said: string, over = {}, because = '') {
     const b = await startedBackend(over, options)
     try {
       expect(await b.runner.problem()).toBe(said)
+      expect(b.logged.join('\n')).toContain(because)
       const program = bytes(`export default { fetch: () => new Response('ran') }`)
       expect(await why(act(b.runner, unit(actor), 'return 1'))).toBe('unavailable')
       expect(await why(b.runner.tryOut(codeOf(program), program))).toBe('unavailable')
@@ -427,6 +402,32 @@ describe.skipIf(!able)('without the locks nothing runs', () => {
     refuses({ tools: { ...tools, setpriv: '/bin/false' } }, backendWords.no_users))
   test('when it cannot make a network of its own', () =>
     refuses({ tools: { ...tools, unshare: '/bin/false' } }, backendWords.no_network))
+  /** `setpriv` as it is, but for what it is told with `option`: `does` is what it does when it hears that. */
+  async function withSetpriv(option: string, does: string, run: (own: Tools) => Promise<void>) {
+    const dir = testFolder()
+    const setpriv = join(dir, 'setpriv')
+    writeFileSync(
+      setpriv,
+      `#!/bin/bash
+own=()
+while [ "$1" != -- ]; do
+  case "$1" in ${option}) ${does}; shift 2 ;; *) own+=("$1"); shift ;; esac
+done
+exec ${tools.setpriv} "\${own[@]}" "$@"
+`,
+    )
+    chmodSync(setpriv, 0o755)
+    try {
+      await run({ ...tools, setpriv })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+  test('when the kernel has no Landlock', () =>
+    withSetpriv('--landlock-*', 'exit 1', (own) => refuses({ tools: own }, backendWords.no_landlock)))
+  test('when the files of others are not closed after all', () =>
+    withSetpriv('--landlock-*', ':', (own) => refuses({ tools: own }, backendWords.not_apart)))
+  // One that ends each connection at once: what is asked for has been reached all the same.
   test('when a process could open the socket of aina', async () => {
     const dir = testFolder()
     const path = join(dir, 'anyone.sock')
@@ -434,9 +435,19 @@ describe.skipIf(!able)('without the locks nothing runs', () => {
     await new Promise((r) => server.once('listening', r))
     chmodSync(path, 0o777)
     try {
-      await refuses({ ainaSocket: path }, backendWords.not_apart)
+      await withSetpriv('--seccomp-filter', ':', (own) =>
+        refuses({ tools: own, ainaSocket: path }, backendWords.not_apart, {}, 'the socket of aina'),
+      )
     } finally {
       server.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  test('when compose.yaml gives processes no file systems of their own', async () => {
+    const dir = testFolder()
+    try {
+      await refuses({ temporary: [dir] }, backendWords.old_compose)
+    } finally {
       rmSync(dir, { recursive: true, force: true })
     }
   })
@@ -446,3 +457,69 @@ describe.skipIf(!able)('without the locks nothing runs', () => {
     60_000,
   )
 })
+
+test.skipIf(!contained)(
+  'what cannot be stopped keeps its place, and is not said to be gone until it is',
+  async () => {
+    const dir = testFolder()
+    const [sh, cannot] = [join(dir, 'sh'), join(dir, 'cannot')]
+    const tools = findTools(systemPath) as Tools
+    // While that file is there, the step that ends all of one user does nothing.
+    writeFileSync(sh, `#!/bin/bash\n[[ -e ${cannot} && $* == *kill* ]] || exec ${tools.sh} "$@"\n`)
+    chmodSync(sh, 0o755)
+    // One of the folders is for trying the limits, so two processes at once, and one for each person.
+    const b = await startedBackend({ queueMs: 1_000 }, { tools: { ...tools, sh }, folders: 3 })
+    const gate = held()
+    const seen = `({ uid: process.getuid(), home: os.homedir() })`
+    // An app of their own: one app never has all of the places.
+    const seenBy = (who: string) =>
+      act<{ uid: number; home: string }>(b.runner, unit(actor, who, 'nod_other'), `return ${seen}`)
+    try {
+      expect(await b.runner.problem()).toBeNull()
+      const one = await act<{ uid: number; home: string; pid: number }>(
+        b.runner,
+        unit(actor, 'usr_one'),
+        `const s = cp.spawn('sleep', ['1000'], { detached: true, stdio: 'ignore' })
+       return { ...${seen}, pid: s.pid }`,
+      )
+      writeFileSync(cannot, '')
+      let gone = false
+      const ended = b.runner
+        .end((u) => u.who === 'usr_one', 0)
+        .then(() => {
+          gone = true
+        })
+      await eventually(() => b.logged.some((m) => m.includes(`${one.uid} still runs`)))
+
+      // The place left is another one, and there is no second.
+      const two = act<{ uid: number; home: string }>(
+        b.runner,
+        unit(actor, 'usr_two'),
+        `await env({ kind: 'action', name: 'wait', input: null }); return ${seen}`,
+        gate.env,
+      )
+      // Should something below fail, that is what is to be read, not that this ended with it.
+      two.catch(() => undefined)
+      await eventually(() => gate.calls.length === 1)
+      expect(await why(seenBy('usr_three'))).toBe('busy')
+      expect(gone).toBe(false)
+      expect(left().map((p) => p.uid)).toContain(one.uid)
+
+      rmSync(cannot)
+      await ended
+      expect(left().map((p) => p.uid)).not.toContain(one.uid)
+      const three = await seenBy('usr_three')
+      gate.release()
+      const [placeOf, second] = [(home: string) => home.replace(/\/\d+$/, ''), await two]
+      expect(second.uid).not.toBe(one.uid)
+      expect(placeOf(second.home)).not.toBe(placeOf(one.home))
+      expect(placeOf(three.home)).not.toBe(placeOf(second.home))
+    } finally {
+      rmSync(cannot, { force: true })
+      gate.release()
+      await b.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+  40_000,
+)

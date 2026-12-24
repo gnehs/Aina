@@ -11,7 +11,7 @@ if (job === '--run') {
   const { runProcess } = await import('./boot')
   await runProcess(first)
 } else {
-  const { mkdirSync, statSync } = await import('node:fs')
+  const { existsSync, mkdirSync, readdirSync, statSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { dirname, join } = await import('node:path')
   const { untilStopped } = await import('../programs/serve')
@@ -26,11 +26,16 @@ if (job === '--run') {
   if (!socket) throw new Error('AINA_BACKEND_SOCKET or AINA_TERMINAL_SOCKET is required')
   mkdirSync(dirname(socket), { recursive: true, mode: 0o700 })
   const self = [process.execPath, entry] as const
+  const runtime = env.AINA_BACKEND_RUNTIME || join(process.platform === 'linux' ? '/run' : tmpdir(), 'aina-backend')
+  // Beside it, one file system for each process there may be: compose.yaml.
+  const temporary = `${runtime}-tmp`
   const sandbox =
     process.platform === 'darwin'
       ? createMacos({ self, ainaSocket: socket, agreed: env.AINA_TERMINAL === 'macos' })
       : createLinux({
-          runtime: env.AINA_BACKEND_RUNTIME || join(process.platform === 'linux' ? '/run' : tmpdir(), 'aina-backend'),
+          runtime,
+          temporary: () =>
+            existsSync(temporary) ? readdirSync(temporary).map((name) => join(temporary, name, 'own')) : [],
           self,
           ainaSocket: socket,
           // The folder they share says who aina is.
