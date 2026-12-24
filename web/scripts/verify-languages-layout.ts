@@ -187,10 +187,12 @@ async function check(page: Page, l: Language, width: number, screen: string) {
 async function catches(page: Page) {
   await page.evaluate(() => {
     const planted = document.createElement('div')
-    planted.id = 'planted'
-    planted.innerHTML =
-      '<button style="width:60px;white-space:nowrap">Much too long for a button this small</button>' +
-      '<p style="position:absolute;left:calc(100vw - 40px);white-space:nowrap">Runs off the right of the screen</p>'
+    // The page allows no styles in HTML.
+    const add = (tag: string, words: string, style: Partial<CSSStyleDeclaration>) =>
+      Object.assign(planted.appendChild(document.createElement(tag)), { textContent: words }) &&
+      Object.assign((planted.lastElementChild as HTMLElement).style, { whiteSpace: 'nowrap', ...style })
+    add('button', 'Much too long for a button this small', { width: '60px' })
+    add('p', 'Runs off the right of the screen', { position: 'fixed', top: '90px', left: `${innerWidth - 40}px` })
     document.querySelector('main')?.prepend(planted)
   })
   const kinds = new Set(
@@ -291,6 +293,9 @@ async function lookAt(l: Language, port: number) {
         ...paths,
         ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
       }
+      await mine.goto(base + (paths.project ?? '/'))
+      await settle(mine)
+      await catches(mine)
       for (const [screen, path] of Object.entries(screens)) {
         const go = async () => {
           await mine.goto(base + path)
@@ -303,9 +308,6 @@ async function lookAt(l: Language, port: number) {
         if (!screen.startsWith('welcome')) await pressEach(mine, l, width, screen, go)
       }
       await mine.goto(base + (paths.project ?? '/'))
-      await settle(mine)
-      await catches(mine)
-      await mine.reload()
       await settle(mine)
       await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
       await settle(mine)
