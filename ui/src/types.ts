@@ -211,7 +211,7 @@ export type ListProps = {
 }
 export type ListItemProps = {
   title: ReactNode
-  /** 標題下面的小字。 */
+  /** 標題下面的小字，一兩項短的。好幾樣東西（一張單的品項）不要串在這裡，見 DetailList。 */
   meta?: ReactNode
   /** AinaIcon，一列是一個人時放 Avatar。 */
   icon?: ReactNode
@@ -476,7 +476,7 @@ export interface Ui {
   /** 表格，手機上每列變成卡片。
    * @example <Table label="花費" columns={[{ label: '名稱', cell: (r) => r.cells['名稱'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
   Table<Item>(props: TableProps<Item>): ReactElement
-  /** 清單，裡面是 ListItem：標題、小字、圖示和右邊的動作。一列是一個人時 icon 放 Avatar。
+  /** 清單，裡面是 ListItem：標題、小字、圖示和右邊的動作。一列是一個人時 icon 放 Avatar。一列裡有好幾樣東西時改用 Card 加 DetailList。
    * @example <List label="旅伴"><ListItem icon={<Avatar name="小美" />} title="小美" meta="4 月 1 日加入" actions={<Badge tone="success">已付</Badge>} /></List> */
   List(props: ListProps): ReactElement
   ListItem(props: ListItemProps): ReactElement
