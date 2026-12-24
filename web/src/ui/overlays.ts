@@ -121,9 +121,28 @@ export function hasLeft(panel: 'details' | 'drawer') {
 
 /** Beside the content there is no drawer to wait for. */
 export const leaveDetails = (next: () => void) => leave('details', next)
-/** Off the phone's sidebar to the page behind it. `next` is told where a name can then be typed: the tree is gone with the drawer. */
-export const leaveDrawer = (next: (where: 'title' | 'tree') => void) =>
-  leave('drawer', () => next(matchMedia('(min-width: 768px)').matches ? 'tree' : 'title'))
+/**
+ * Off the sidebar that lies over the page, to what opens next: the phone's drawer, or on a wide screen the
+ * panel under the project's name (the `drawer` panel is either).
+ */
+export const leaveDrawer = (next: () => void) => leave('drawer', next)
+
+const wide = () => matchMedia('(min-width: 768px)').matches
+
+/**
+ * Where something just added is named. The panel is the sidebar and stays, so in the tree; the phone's
+ * drawer closes, and the tree goes with it.
+ */
+export function nameAdded(next: (where: 'title' | 'tree') => void) {
+  if (wide()) next('tree')
+  else leave('drawer', () => next('title'))
+}
+
+/** For what takes over the screen. The phone's drawer stays under it; the panel would not come back right. */
+export function leaveSwitcher(next: () => void) {
+  if (wide()) leave('drawer', next)
+  else next()
+}
 
 const subscribe = (l: () => void) => {
   listeners.add(l)
@@ -160,3 +179,33 @@ export function setPinned(open: boolean) {
 }
 
 export const usePinned = (): boolean => useSyncExternalStore(subscribe, () => pinned)
+
+const AWAY_KEY = 'aina-sidebar-away'
+
+/** Whether the person put the sidebar of a wide screen away. Remembered in this browser, apart from its width. */
+let away = (() => {
+  try {
+    return localStorage.getItem(AWAY_KEY) === 'away'
+  } catch {
+    return false
+  }
+})()
+
+export function setSidebarAway(next: boolean) {
+  if (away === next) return
+  // The button that was pressed goes with its side, so the focus goes to the one that undoes it.
+  const held = document.activeElement?.closest('.split-sidebar, .sidebar-show, .switcher')
+  away = next
+  try {
+    localStorage.setItem(AWAY_KEY, next ? 'away' : 'shown')
+  } catch {
+    // Storage can be blocked; it still goes away for this visit.
+  }
+  setPanel('drawer', false)
+  for (const l of listeners) l()
+  if (!held) return
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(next ? '.sidebar-show' : '.sidebar-hide')?.focus())
+}
+
+export const toggleSidebar = () => setSidebarAway(!away)
+export const useSidebarAway = (): boolean => useSyncExternalStore(subscribe, () => away)

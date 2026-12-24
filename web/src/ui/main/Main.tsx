@@ -21,8 +21,10 @@ import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain, kindMarks } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
-import { iconPicker, rowMenu, setPanel } from '../overlays'
+import { iconPicker, rowMenu, setPanel, setSidebarAway, useSidebarAway } from '../overlays'
 import { Waiting } from '../parts'
+import { HIDE_KEYS, HIDE_SHORTCUT } from '../sidebar/Sidebar'
+import { Switcher } from '../sidebar/Switcher'
 import { Details, DetailsButton } from './Details'
 import { EmptyHero } from './EmptyHero'
 import { FileCrumbs } from './FileCrumbs'
@@ -66,7 +68,8 @@ function useLeaveVanishedNode(route: Route, nodes: readonly TreeNode[], ready: b
   }, [route, nodes, ready])
 }
 
-export function Main({ route, showMenuButton }: { route: Route; showMenuButton: boolean }) {
+export function Main({ route, wide }: { route: Route; wide: boolean }) {
+  const away = useSidebarAway() && wide
   const projects = useWorkspace((s) => s.projects)
   const me = useWorkspace((s) => s.me?.id)
   const newDrafts = useNewDrafts(me, projects).size > 0
@@ -89,7 +92,7 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
       data-fills={route.name === 'files' || (place && fillsMain(place.kind)) ? '' : undefined}
     >
       <header className="titlebar">
-        {showMenuButton ? (
+        {!wide ? (
           <IconButton
             className="sidebar-open"
             label={newDrafts ? text.sidebar.openWithNew : text.sidebar.open}
@@ -99,8 +102,27 @@ export function Main({ route, showMenuButton }: { route: Route; showMenuButton: 
             {newDrafts ? <span className="new-dot" aria-hidden="true" /> : null}
           </IconButton>
         ) : null}
+        {away ? (
+          <IconButton
+            className="sidebar-show"
+            label={text.sidebar.show}
+            title={`${text.sidebar.show} (${HIDE_SHORTCUT})`}
+            aria-keyshortcuts={HIDE_KEYS}
+            onClick={() => setSidebarAway(false)}
+          >
+            <AinaIcon name="panel-left-open" />
+          </IconButton>
+        ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
-          {project ? <Crumbs project={project} crumbs={crumbs} node={place} route={route} /> : null}
+          {project ? (
+            <Crumbs project={project} crumbs={crumbs} node={place} route={route} away={away} />
+          ) : away ? (
+            <ol>
+              <li>
+                <Switcher route={route} />
+              </li>
+            </ol>
+          ) : null}
         </nav>
         {onProject && tree?.status === 'ready' && !isReadOnly(project) ? (
           <MenuTrigger
@@ -192,27 +214,33 @@ function Crumbs({
   crumbs,
   node,
   route,
+  away,
 }: {
   project: Project
   crumbs: TreeNode[]
   node: TreeNode | undefined
   route: Route
+  away: boolean
 }) {
   const past = route.name === 'node' && !!route.at
   return (
     <ol>
       <li>
-        <a
-          href={`/p/${project.id}`}
-          onClick={(e) => {
-            e.preventDefault()
-            navigate({ name: 'project', projectId: project.id })
-          }}
-          aria-current={route.name === 'project' ? 'page' : undefined}
-          aria-label={project.name}
-        >
-          <ProjectIcon project={project} size={14} /> <span className="crumb-name">{project.name}</span>
-        </a>
+        {away ? (
+          <Switcher route={route} project={project} />
+        ) : (
+          <a
+            href={`/p/${project.id}`}
+            onClick={(e) => {
+              e.preventDefault()
+              navigate({ name: 'project', projectId: project.id })
+            }}
+            aria-current={route.name === 'project' ? 'page' : undefined}
+            aria-label={project.name}
+          >
+            <ProjectIcon project={project} size={14} /> <span className="crumb-name">{project.name}</span>
+          </a>
+        )}
       </li>
       {route.name === 'files' ? <FileCrumbs route={route} /> : null}
       {route.name === 'automation' ? (

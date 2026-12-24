@@ -1727,3 +1727,115 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
+
+/*
+ * Put away. The content takes its full width at once, so a spreadsheet or a terminal is laid out a single
+ * time; only the sidebar moves, over it, by `translate`, which lays nothing out.
+ */
+.split-sidebar {
+  position: relative;
+  z-index: 2;
+}
+
+.split {
+  position: relative;
+}
+
+.split[data-away] {
+  & > .split-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    inline-size: var(--resizable-panel-size);
+    translate: -100% 0;
+    visibility: hidden;
+  }
+
+  & > .split-handle {
+    display: none;
+  }
+
+  & > .split-main {
+    flex: 1 1 100% !important;
+    padding-left: var(--sheet-gap);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .split-sidebar {
+    transition:
+      translate 180ms ease,
+      visibility 0s;
+  }
+
+  .split[data-away] > .split-sidebar {
+    transition:
+      translate 180ms ease,
+      visibility 0s 180ms;
+  }
+}
+
+.breadcrumb .crumb-switch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-block-size: 28px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: transparent;
+  color: var(--aina-ink-muted);
+  font: inherit;
+  cursor: pointer;
+
+  & > svg {
+    flex: none;
+  }
+
+  & > .aina-icon:has(+ .new-dot),
+  & > .aina-icon:last-child {
+    inline-size: 12px;
+    block-size: 12px;
+  }
+
+  & > .crumb-name {
+    /* Room for a letter and the ellipsis, or what is left of the name reads as a stray mark. */
+    min-width: 2em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  &[aria-expanded="true"] {
+    background: var(--aina-hover);
+    color: var(--aina-ink);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .breadcrumb .crumb-switch:hover {
+    background: var(--aina-hover);
+    color: var(--aina-ink);
+  }
+}
+
+/* Its arrow is always there to press, however long the rest of the path is. */
+.breadcrumb li:has(> .crumb-switch) {
+  flex: 0 3 auto;
+  min-width: 80px;
+}
+
+.aina-popover.switcher {
+  display: flex;
+  flex-direction: column;
+  width: min(300px, calc(100vw - 24px));
+  height: min(640px, calc(100dvh - 72px));
+  padding: 0;
+  overflow: hidden;
+  background: var(--aina-paper-side);
+
+  & > .sidebar {
+    min-height: 0;
+    height: auto;
+    flex: 1;
+  }
+}

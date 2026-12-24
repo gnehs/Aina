@@ -10,12 +10,15 @@ import { reloadSaved } from '../../state/unsaved'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { leaveSafely } from '../account/WayIn'
-import { setPanel } from '../overlays'
+import { leaveDrawer, setPanel, setSidebarAway } from '../overlays'
 import { faceOf, PersonAvatar, SearchIcon } from '../parts'
 import { SectionTree } from './SectionTree'
 
 const HELP_ID = 'tree-help'
-const SHORTCUT = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
+const APPLE = /Mac|iP(hone|ad|od)/.test(navigator.platform)
+const SHORTCUT = APPLE ? '⌘K' : 'Ctrl K'
+export const HIDE_SHORTCUT = APPLE ? '⌘\\' : 'Ctrl \\'
+export const HIDE_KEYS = APPLE ? 'Meta+\\' : 'Control+\\'
 
 function currentKeyOf(route: Route): string | null {
   if (route.name === 'project' || route.name === 'files') return projectKey(route.projectId)
@@ -23,10 +26,20 @@ function currentKeyOf(route: Route): string | null {
   return null
 }
 
-export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void }) {
+/**
+ * The same list in three places: beside the content (`beside`), in the phone's drawer (`onClose`), and in
+ * the panel under the project's name while it is put away.
+ */
+export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boolean; onClose?: () => void }) {
   const projects = useWorkspace((s) => s.projects)
   const me = useWorkspace((s) => s.me)
   const currentKey = currentKeyOf(route)
+
+  /** The palette and the dialog take over the screen: the panel goes first, so they give the focus back to its button. */
+  const open = (panel: 'palette' | 'newProject') => {
+    if (beside || onClose) setPanel(panel, true)
+    else leaveDrawer(() => setPanel(panel, true))
+  }
 
   const bySection = useMemo(() => {
     const out: Record<SidebarSection, Project[]> = { mine: [], shared: [], drafts: [], retired: [] }
@@ -43,8 +56,19 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
             <AinaIcon name="close" />
           </IconButton>
         ) : null}
+        {beside ? (
+          <IconButton
+            className="sidebar-hide"
+            label={text.sidebar.hide}
+            title={`${text.sidebar.hide} (${HIDE_SHORTCUT})`}
+            aria-keyshortcuts={HIDE_KEYS}
+            onClick={() => setSidebarAway(true)}
+          >
+            <AinaIcon name="panel-left-close" />
+          </IconButton>
+        ) : null}
       </div>
-      <button type="button" className="sidebar-search" onClick={() => setPanel('palette', true)}>
+      <button type="button" className="sidebar-search" onClick={() => open('palette')}>
         <SearchIcon />
         {text.sidebar.search}
         <span className="kbd" aria-hidden="true">
@@ -82,7 +106,7 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
                 className="aina-icon-button"
                 data-small=""
                 aria-label={text.sidebar.newProject}
-                onClick={() => setPanel('newProject', true)}
+                onClick={() => open('newProject')}
               >
                 <AinaIcon name="add" />
               </TooltipTrigger>
@@ -117,7 +141,7 @@ export function Sidebar({ route, onClose }: { route: Route; onClose?: () => void
         {bySection.retired.length ? (
           <details
             className="sidebar-fold"
-            open={bySection.retired.some((p) => currentKey === projectKey(p.id)) || undefined}
+            open={bySection.retired.some((p) => route.name !== 'home' && route.projectId === p.id) || undefined}
           >
             <summary>
               <AinaIcon name="alt-arrow-right" />

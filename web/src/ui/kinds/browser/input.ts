@@ -269,7 +269,9 @@ export function takeInput({ canvas, field, size, touch, send, press, menu, copy,
         return
       }
       const printable = e.key.length === 1
-      if (command && printable && !e.altKey && !pageShortcut.test(e.key)) return
+      // Ctrl+\ is the page's while the page has the keyboard, not the sidebar's (docs/decisions/15-10).
+      const pages = pageShortcut.test(e.key) || (e.ctrlKey && !e.metaKey && e.code === 'Backslash')
+      if (command && printable && !e.altKey && !pages) return
       if (e.key === 'Dead' || e.key === 'Unidentified' || /^F\d+$/.test(e.key)) return
       e.preventDefault()
       down.add(e.code)
