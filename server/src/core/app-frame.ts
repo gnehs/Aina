@@ -39,7 +39,7 @@ export function frameMessage(data: unknown, base: string, here: string): FrameMe
 
 /** An address the person may be asked about. `url` is what opens, and `host` is where that goes. */
 export type OutsideLink = { readonly url: string; readonly host: string }
-/** Why nobody is asked. What each means is in core/text.ts. */
+/** Why nobody is asked. What each means is in core/text-link.ts. */
 export type LinkRefusal = 'address' | 'long' | 'protocol' | 'login' | 'own'
 
 /**
@@ -63,14 +63,17 @@ export function outsideLink(raw: unknown, own: readonly string[]): OutsideLink |
 }
 
 /**
- * When the person is asked, for one app on one page: one question at a time, only while they have just
- * pressed something, and not for a while after they said no, longer each time in a row.
+ * When the person is asked, for one app on one page: one question at a time, and only while they have just
+ * pressed something in the app.
+ *
+ * A browser says that somebody pressed, and not where. The press that answers a question is on the page around
+ * the app and counts for five seconds, also after it opened a tab, and by then the focus is back in the app. So
+ * for as long nothing an app sends is taken for a press in it, or it could ask again by itself for ever.
  */
 export function linkGate(own: readonly string[]) {
   let asking = false
-  let noes = 0
-  let answered = 0
   let quiet = 0
+  let told = 0
   return {
     ask(raw: unknown, pressed: boolean, now: number): OutsideLink | LinkRefusal | 'asking' | 'unpressed' | 'quiet' {
       if (asking) return 'asking'
@@ -80,14 +83,43 @@ export function linkGate(own: readonly string[]) {
       asking = typeof found !== 'string'
       return found
     },
-    /** `went`: the person opened it. */
-    answer(went: boolean, now: number) {
-      if (went || now - answered > 30_000) noes = 0
+    /** The person opened it, or did not. */
+    answer(now: number) {
       asking = false
-      answered = now
-      if (went) return
-      noes++
-      quiet = now + Math.min(60_000, 500 * 2 ** noes)
+      quiet = now + 5000
     },
+    /** How long the person is told to wait. 0 once they were: an app may go on asking, and it is said once. */
+    wait(now: number): number {
+      if (told === quiet) return 0
+      told = quiet
+      return Math.max(0, quiet - now)
+    },
+  }
+}
+
+/**
+ * 「開啟」 does nothing for half a second after the question shows, and after every press that came too early:
+ * whoever is pressing away in an app has not read the question yet. `ready` hears when it works.
+ */
+export function linkDelay(ready: (works: boolean) => void) {
+  let works = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const set = (to: boolean) => {
+    works = to
+    ready(to)
+  }
+  const wait = () => {
+    clearTimeout(timer)
+    set(false)
+    timer = setTimeout(() => set(true), 500)
+  }
+  wait()
+  return {
+    /** Whether this press opens the link. */
+    press(): boolean {
+      if (!works) wait()
+      return works
+    },
+    stop: () => clearTimeout(timer),
   }
 }

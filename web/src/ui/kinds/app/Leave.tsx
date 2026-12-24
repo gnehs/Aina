@@ -11,54 +11,62 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { type MouseEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { type MouseEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { notify } from '../../../state/feedback'
 import { text } from '../../../text'
-import { linkDelayMs, linkGate, type OutsideLink } from './address'
+import { linkDelay, linkGate, type OutsideLink } from './address'
 
 const t = text.app.leave
 
 type Asked = { readonly link: OutsideLink; readonly number: number; readonly open: boolean }
 
 /**
- * `own`: every host name Aina is at. `ask` takes what an app sent, and whether the person has just pressed
- * something in it; `dialog` goes anywhere on the page.
+ * `own`: every host name Aina is at. `ask` takes what the app in `frame` sent; `dialog` goes anywhere on the page.
  */
-export function useLeave(own: readonly string[]) {
+export function useLeave(own: readonly string[], frame: RefObject<HTMLIFrameElement | null>) {
   const names = own.join(' ')
   const gate = useMemo(() => linkGate([...names.split(' '), location.hostname]), [names])
   const [asked, setAsked] = useState<Asked | null>(null)
   const ask = useCallback(
-    (raw: unknown, pressed: boolean) => {
-      const link = gate.ask(raw, pressed, Date.now())
-      if (typeof link === 'string') return console.warn(t.refused[link])
-      setAsked((last) => ({ link, number: (last?.number ?? 0) + 1, open: true }))
+    (raw: unknown) => {
+      // Just pressed something, and in this frame: a press beside the app does not let it ask. No browser old
+      // enough not to know is let through.
+      const pressed = navigator.userActivation?.isActive && document.activeElement === frame.current
+      const link = gate.ask(raw, pressed ?? false, Date.now())
+      if (typeof link !== 'string') return setAsked((last) => ({ link, number: (last?.number ?? 0) + 1, open: true }))
+      console.warn(t.refused[link])
+      const wait = link === 'quiet' ? gate.wait(Date.now()) : 0
+      if (wait) notify(t.again, { id: 'app-leave', duration: wait })
     },
-    [gate],
+    [gate, frame],
   )
-  const answer = (went: boolean) => {
+  const answer = () => {
     if (!asked?.open) return
-    gate.answer(went, Date.now())
+    gate.answer(Date.now())
     setAsked({ ...asked, open: false })
   }
-  return { ask, dialog: asked ? <Leave key={asked.number} {...asked} onAnswer={answer} /> : null }
+  return { ask, dialog: asked ? <Leave key={asked.number} {...asked} frame={frame} onAnswer={answer} /> : null }
 }
 
-function Leave({ link, open, onAnswer }: Asked & { onAnswer: (went: boolean) => void }) {
+type LeaveProps = Asked & { frame: RefObject<HTMLIFrameElement | null>; onAnswer: () => void }
+
+function Leave({ link, open, frame, onAnswer }: LeaveProps) {
+  const delay = useRef<ReturnType<typeof linkDelay>>(null)
   const [ready, setReady] = useState(false)
   useEffect(() => {
-    const timer = setTimeout(() => setReady(true), linkDelayMs)
-    return () => clearTimeout(timer)
+    delay.current = linkDelay(setReady)
+    return delay.current.stop
   }, [])
   const go = (e: MouseEvent) => {
     if (e.button === 2) return
-    if (!ready) return e.preventDefault()
+    if (!delay.current?.press()) return e.preventDefault()
     // After the browser has followed the link.
-    setTimeout(() => onAnswer(true))
+    setTimeout(onAnswer)
   }
   return (
-    <AlertDialog open={open} onOpenChange={(o) => !o && onAnswer(false)}>
+    <AlertDialog open={open} onOpenChange={(o) => !o && onAnswer()}>
       <AlertDialogBackdrop className="aina-backdrop" />
-      <AlertDialogContent className="aina-dialog">
+      <AlertDialogContent className="aina-dialog" finalFocus={() => frame.current}>
         <AlertDialogTitle className="aina-dialog-title">{t.title}</AlertDialogTitle>
         <AlertDialogDescription className="aina-dialog-description">
           {t.to} <strong className="app-leave-host">{link.host}</strong>
@@ -80,6 +88,7 @@ function Leave({ link, open, onAnswer }: Asked & { onAnswer: (went: boolean) => 
               target="_blank"
               rel="noopener noreferrer"
               aria-disabled={ready ? undefined : true}
+              onPointerDown={() => delay.current?.press()}
               onClick={go}
               onAuxClick={go}
             >

@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test'
-import { linkGate, outsideLink } from './app-frame'
+import { afterEach, describe, expect, jest, test } from 'bun:test'
+import { linkDelay, linkGate, outsideLink } from './app-frame'
 
 const own = ['aina.example.com', 'nas.local', '[fd00::5]']
 
@@ -18,6 +18,23 @@ describe('an address an app wants opened', () => {
     expect(outsideLink('https://google.com.evil.example\\@google.com', own)).toMatchObject({
       host: 'google.com.evil.example',
     })
+  })
+
+  test('is Aina’s when Aina is at an IP address, however that is written, and not when it is another device', () => {
+    const at = ['192.0.2.5', '[2001:db8::5]']
+    for (const address of [
+      ...[
+        'http://192.0.2.5:8096/',
+        'http://192.0.2.5./',
+        'http://192.0.517/',
+        'http://0xc0000205/',
+        'http://3221225989/',
+      ],
+      ...['http://[2001:db8:0:0::5]:3000/', 'http://[2001:DB8::0.0.0.5]/'],
+    ]) {
+      expect([address, outsideLink(address, at)]).toEqual([address, 'own'])
+    }
+    expect(outsideLink('http://192.0.2.50:8096/', at)).toMatchObject({ host: '192.0.2.50' })
   })
 
   test('is not asked about when it is no web address, hides who it goes to, or is Aina’s', () => {
@@ -55,30 +72,38 @@ describe('when the person is asked', () => {
     expect(gate.ask('https://aina.example.com/', true, 0)).toBe('own')
     expect(gate.ask(url, true, 0)).toEqual(asked)
     expect(gate.ask(url, true, 1)).toBe('asking')
-    gate.answer(true, 2)
-    expect(gate.ask(url, true, 3)).toEqual(asked)
   })
 
-  test('not for a while after they said no, longer each time in a row', () => {
+  test('not as long as the press on the answer may count as one in the app, and they are told so once', () => {
     const gate = linkGate(own)
     let now = 100_000
-    for (const wait of [1000, 2000, 4000, 8000]) {
+    for (let i = 0; i < 3; i++) {
       expect(gate.ask(url, true, now)).toEqual(asked)
-      gate.answer(false, now)
-      expect(gate.ask(url, true, now + wait - 1)).toBe('quiet')
-      now += wait
-    }
-    // Opening one, or a while of nothing, starts over.
-    for (const [went, later] of [
-      [true, 0],
-      [false, 60_000],
-    ] as const) {
-      expect(gate.ask(url, true, now)).toEqual(asked)
-      gate.answer(went, now)
-      now += later
+      gate.answer(now)
+      expect(gate.ask(url, true, now + 1000)).toBe('quiet')
+      expect(gate.wait(now + 1000)).toBe(4000)
+      expect(gate.ask(url, true, now + 4999)).toBe('quiet')
+      expect(gate.wait(now + 4999)).toBe(0)
+      now += 5000
     }
     expect(gate.ask(url, true, now)).toEqual(asked)
-    gate.answer(false, now)
-    expect(gate.ask(url, true, now + 1000)).toEqual(asked)
+  })
+})
+
+describe('「開啟」', () => {
+  afterEach(() => jest.useRealTimers())
+
+  test('works after half a second without a press, and each press too early starts that anew', () => {
+    jest.useFakeTimers()
+    const shown: boolean[] = []
+    const delay = linkDelay((works) => shown.push(works))
+    for (let i = 0; i < 10; i++) {
+      jest.advanceTimersByTime(499)
+      expect(delay.press()).toBe(false)
+    }
+    expect(shown).not.toContain(true)
+    jest.advanceTimersByTime(500)
+    expect(shown.at(-1)).toBe(true)
+    expect(delay.press()).toBe(true)
   })
 })
