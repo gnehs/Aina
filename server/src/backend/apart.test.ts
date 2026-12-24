@@ -391,8 +391,12 @@ describe.skipIf(!contained)('a backend process and everything else', () => {
          const start = (...a) => cp.spawn(...a, { stdio: 'ignore' }).on('error', () => {})
          start('sh', ['-c', 'b() { b | b & }; b'])
          await new Promise((r) => setTimeout(r, 500))
-         for (let i = 0; i < 300; i++) start('sleep', ['60'])
-         await new Promise((r) => setTimeout(r, 500))`,
+         // More than once: the shells may still have taken all there is.
+         for (let i = 0; i < 300; i++) {
+           if (i % 100 === 0) await new Promise((r) => setTimeout(r, 150))
+           start('sleep', ['60'])
+         }
+         await new Promise((r) => setTimeout(r, 150))`,
       )
       const swarmed = await swarm
       // It did start many, and no more than the kernel let it.

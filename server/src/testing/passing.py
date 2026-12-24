@@ -49,6 +49,8 @@ def ask(way, family, address):
 
 def listen(family, address, secret):
     s = socket.socket(family, socket.SOCK_STREAM)
+    # Also right after another run of this.
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(address)
     serve(s, secret)
 
