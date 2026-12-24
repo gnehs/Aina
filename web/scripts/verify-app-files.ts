@@ -291,6 +291,8 @@ try {
     // Its rows are read once the skeleton is gone. The photo one of them names is not told to a guest.
     await shown.getByRole('heading', { name: '相片牆' }).waitFor()
     await shown.locator('.aina-skeleton').waitFor({ state: 'detached' })
+    assert((await shown.locator('.aina-notice').count()) === 0, 'the guest cannot read the rows at all')
+    assert((await photos(shown).count()) === 0, 'a guest is told of a photo nobody agreed to show')
     assert((await shown.locator('img').count()) === 0, 'a guest sees a photo nobody agreed to show')
 
     await openAccess()
