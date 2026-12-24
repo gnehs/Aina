@@ -9,9 +9,60 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 
 | 要什麼 | 讀 |
 |---|---|
-| 有哪些元件，各一行範例 | 附檔 [components.md](components.md)，先讀這份 |
+| 有哪些元件，各一行範例 | 附檔 [components.md](components.md)。寫程式之前先讀，有的就不要自己做 |
 | 一個元件的所有 props | repo 的 `types/aina-ui.d.ts`，或附檔 [aina-ui.d.ts](aina-ui.d.ts) |
 | 合計、圖表和預算的完整一頁 | 附檔 [dashboard.tsx](dashboard.tsx) |
+
+## 選元件
+
+| 要做什麼 | 用 |
+|---|---|
+| 只看某一類、某個狀態或地方 | `FilterBar`，選項再多也是一行 |
+| 連續幾天，一次看一天 | `DateBar`，自己先選今天 |
+| 同一份資料換一種看法 | 二到四種用 `SegmentedControl`，整塊內容不同用 `Tabs` |
+| 照時間排的行程和紀錄 | `Timeline`，時間給 `time` |
+| 很多張照片 | `Gallery`，已經能放大和左右換張 |
+| 一排照片或推薦卡 | `Carousel`。全部都要看到用 `Grid` |
+| 一張圖 | `Image` |
+| 人 | `Avatar`，給完整的名字 |
+| 很長的清單 | `limit` 從 50 開始，下面放 `LoadMore`，`total` 最多給 500 |
+| 一筆的明細、小計、送出前再看一次 | `DetailList`。很多筆用 `Table` |
+| 做到第幾步 | `Steps` |
+| 不是每個人都要看的長文字 | `Collapsible` |
+| 小標籤、小標題 | `Badge`、`Section`，不要自己做 |
+
+表單裡：
+
+| 要填什麼 | 用 |
+|---|---|
+| 選一個 | 四個以內用 `SegmentedControl`，字比較長用 `RadioGroup`，到十個用 `Select`，再多用 `SearchSelect` |
+| 選好幾個 | `SearchSelect` 加 `multiple` |
+| 一天、起訖兩天 | `DateInput`、`DateRangeInput` |
+| 數量、人數 | `NumberStepper`。金額用 `Input` 加 `inputMode="decimal"` |
+| 分數 | `Rating` |
+
+**篩選不要用一排 `Button`。** 手機上會換成好幾行，也分不出是動作還是篩選。
+
+日期和篩選一起用時，`FilterBar` 給 `options`，因為給 `data` 附上的數量算的是每一天的：
+
+```tsx
+import type { Row } from '@aina/sdk'
+import { DateBar, FilterBar, Stack } from '@aina/ui'
+import { useState } from 'react'
+
+export function Bookings({ rows }: { rows: Row[] }) {
+  const [day, setDay] = useState('')
+  const [kind, setKind] = useState<string | null>(null)
+  const shown = rows.filter((r) => r.cells['日期'] === day && (!kind || r.cells['服務'] === kind))
+  return (
+    <Stack>
+      <DateBar label="日期" dates={rows.map((r) => r.cells['日期'])} value={day} onChange={setDay} />
+      <FilterBar label="服務" options={['剪髮', '染髮']} value={kind} onChange={setKind} />
+      {shown.length} 筆
+    </Stack>
+  )
+}
+```
 
 ## 版面
 
@@ -20,17 +71,18 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 - 打開第一眼要看到最想知道的數字或清單，和最常做的那個動作。記帳就是總花費和「記一筆」。
 - 最常做的動作放 `Page` 的 `actions`，用 `variant="primary"`，一個畫面一個。
 - 表單放進 `Dialog`，按了才打開。關掉時裡面的輸入會清空，不用自己重設。能猜的先填好：今天的日期、上次用的類別、只有一個選項的人。
-- 很少改的東西（成員、匯率、設定）放到另一頁，用 `Nav` 或 `Tabs` 切換。
-- 清單用 `List`，要對照好幾欄數字才用 `Table`。列很多時照日期或類別分成幾個 `Section`，各附小計。
-- 數字用 `Stat`，比大小用 `BarChart`，看變化用 `LineChart`。圖表直接收 `useRows()` 和 `sql()` 的結果。
-- 金額的 `Input` 加 `inputMode="decimal"`。
+- 很少改的東西（成員、匯率、設定）放到另一頁，用 `Nav` 切換。
+- 要對照好幾欄數字才用 `Table`，其他清單用 `List`。列很多時照日期或類別分成幾個 `Section`，各附小計。
+- 數字用 `Stat`，好幾個放進 `<Grid phoneColumns={2}>`。比大小用 `BarChart`，看變化用 `LineChart`。圖表直接收 `useRows()` 和 `sql()` 的結果。
+- 最想知道的金額和時間放在 `title`、`time` 或 `Stat`，不要放進灰色小字的 `meta`。
+- `Section` 裡放兩樣以上，用 `Stack` 包起來才有間距。
 - 自己寫的版面裡，長的文字加 `min-width: 0` 和 `overflow-wrap: anywhere`。
 
 ## 每個畫面都要有的狀態
 
 | 狀態 | 怎麼做 |
 |---|---|
-| 讀取中 | `data` 是 `null` 而且沒有 `error`，放 `Loading` |
+| 讀取中 | `data` 是 `null` 而且沒有 `error`，放 `<Loading of="list" />`，`of` 選接近內容的形狀。重新讀取時留著原本的內容 |
 | 空白 | `EmptyState`：一句話說還沒有什麼，不放插圖、不解釋功能。能寫入的人附上第一步的按鈕 |
 | 讀取失敗 | `Notice` 顯示 `error.message`。它是寫給人看的中文 |
 | 儲存中 | `Form` 的 `onSubmit` 回傳 Promise，做完之前不會送出第二次。其他按鈕用 `busy` |
@@ -43,11 +95,13 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 - `<style>` 標籤和 CSS-in-JS 沒有作用。樣式寫在 CSS 檔再 import，React 的 `style={{ }}` 可以用。
 - 定位、相機和麥克風拿不到。使用者要這些時先說明做不到，不要做一個壞的。
 - 地圖圖磚、外部圖片和外部 API 要先宣告，再由專案擁有者同意。做法在 repo 的 `AGENTS.md`「連外部網站」。
+- 更新狀態的函式裡不要讀 `e.currentTarget`，那時它已經是 `null`，整個畫面會變白。先存起來：`const { value } = e.currentTarget`，再用 `value`。
 
 ## 文字
 
 - 台灣用語：儲存、設定、螢幕、資訊、影片、預設。不寫保存、設置、屏幕、信息、視頻、默認。
 - 按鈕寫動作和對象：「記一筆」「加入旅伴」。不要寫「確定」「提交」，同一個畫面不要有兩顆一樣的字。
 - 不要在畫面上解釋怎麼操作。需要說明才看得懂，就改版面。
-- 數字帶單位，用 `formatNumber()`。日圓這類不是台幣的，自己給函式：`(n) => ¥${n.toLocaleString('zh-TW')}`。日期寫「4 月 1 日（三）」。
+- 數字帶單位，用 `formatNumber()`。日圓這類不是台幣的，自己給函式：`(n) => ¥${n.toLocaleString('zh-TW')}`。
+- 日期在標題和句子裡寫「4 月 1 日（三）」，在按鈕、小字和表格裡寫「4/1（三）」。不要直接印出 2026-04-01，不是今年的才寫年。
 - 不要用 emoji 當圖示。
