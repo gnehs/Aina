@@ -980,7 +980,7 @@
   flex-wrap: nowrap;
 
   & dd {
-    flex: none;
+    flex: 1 0 auto;
     min-width: 0;
   }
 }

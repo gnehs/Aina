@@ -263,6 +263,16 @@ try {
       await summary.click()
       const button = settingsDialog(p).getByRole('button', { name: /^清理「/ })
       await button.waitFor()
+      const ends = await settingsDialog(p)
+        .locator('.usage-list dd')
+        .evaluateAll((all) =>
+          all.map((e) => {
+            const words = document.createRange()
+            words.selectNodeContents(e)
+            return Math.round(words.getBoundingClientRect().right)
+          }),
+        )
+      assert(Math.max(...ends) - Math.min(...ends) <= 1, `the sizes end at ${ends.join()}`)
       return { summary, button, size: () => summary.locator('.usage-size').textContent() }
     }
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
