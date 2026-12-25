@@ -1516,7 +1516,8 @@ textarea:where(:not([class*="aina-"])) {
 }
 
 @media (pointer: coarse) {
-  .panel-back {
+  .panel-back,
+  .panel-head .aina-icon-button {
     inline-size: 44px;
     block-size: 44px;
   }

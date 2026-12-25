@@ -51,7 +51,7 @@ One Chinese term, one English term, everywhere: web, server, `ui`, skills and do
 | 檢視連結 | view link | “Close link” ends it |
 | 訪客、有連結的人 | visitor, anyone with the link | |
 | APP、後端 | app, backend | Not “APP” |
-| APP 的開放、連到哪裡 | Access, Where it connects | A “connection” is one entry of `connect` in aina.json |
+| APP 的開放、連線 | Access, Connections | A “connection” is one entry of `connect` in aina.json |
 | 打開 / 關掉（位址、設定） | turn on / turn off | Settings, and the addresses an app connects to |
 | 檢視、使用、開發、擁有者 | Viewer, User, Developer, Owner | “the Developer role” |
 | 成員與分享 | Sharing | |

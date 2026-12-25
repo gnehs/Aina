@@ -26,11 +26,13 @@ import {
   connect,
   createScript,
   must,
+  openDetails,
   removeSamples,
   setupLink,
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -141,10 +143,7 @@ try {
   const details = page.locator('#node-details')
   const openAccess = async () => {
     await page.goto(`${BASE}/p/${projectId}/n/${wall}`)
-    const button = page.getByRole('button', { name: '詳細資訊', exact: true })
-    await button.waitFor()
-    if (!(await details.isVisible())) await button.click()
-    await details.getByRole('heading', { name: '開放', exact: true }).waitFor()
+    await toPage(await openDetails(page), 'access')
   }
 
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
@@ -533,6 +532,7 @@ try {
     const said = await push({ [`${folder}/aina.json`]: '{}' }, '不用資料了')
     assert(said.includes('建置成功'), said)
     await page.goto(`${BASE}/p/${projectId}/n/${bench}`)
+    await toPage(await openDetails(page), 'versions')
     await page.getByRole('button', { name: '把第 3 版上線' }).click()
     const dialog = page.getByRole('alertdialog')
     await dialog.getByRole('listitem').filter({ hasText: '檔案庫裡它自己的資料夾' }).getByText('讀取和寫入').waitFor()

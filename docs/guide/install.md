@@ -408,7 +408,7 @@ At first, only the owner and developers can open a published app. To show it to 
 
 ### Apps that connect to external sites
 
-By default, an app can connect only to Aina. If it declares other sites, such as one for map tiles, it can reach them once it’s published, and can send them any data and files it can read. The project owner sees which ones are new in the notification, and can turn off any of them under “Details” in the app. Later versions don’t turn them back on.
+By default, an app can connect only to Aina. If it declares other sites, such as one for map tiles, it can reach them once it’s published, and can send them any data and files it can read. The project owner sees which ones are new in the notification, and can turn off any of them in the app under “Details”, then “Connections”. Later versions don’t turn them back on.
 
 - The connections come straight from the computer or phone that opened the app, not through the server. The other side sees its IP address.
 - If the person who opened the app has signed in to that site, the app may also be able to send it requests in that person’s name.
@@ -608,6 +608,6 @@ Over HTTP, browsers don’t let pages read the clipboard either. “Paste” in 
 
 “Install Aina…” in the account menu adds Aina to your home screen, with a window of its own. On iPhone and iPad this works over HTTP too. On Android, HTTP only gives you a shortcut, and Chrome and Edge on a computer don’t offer to install it over HTTP.
 
-Once an app is published, “Add to home screen…”, under “⋯” next to the live version in its details, adds that app to your home screen on its own, with its own icon and name. If you open Aina over HTTPS (or on `localhost`) in Chrome or Edge 158 or later, there’s an “Install on this device” button. Press it to open the app, press once more, and it’s installed, even if you’ve already installed Aina. Without this button, Chrome and Edge don’t let you install an app while Aina is installed. Remove Aina, install the app, then install Aina again.
+Once an app is published, “Add to home screen…”, under “⋯” at the top of its details, adds that app to your home screen on its own, with its own icon and name. If you open Aina over HTTPS (or on `localhost`) in Chrome or Edge 158 or later, there’s an “Install on this device” button. Press it to open the app, press once more, and it’s installed, even if you’ve already installed Aina. Without this button, Chrome and Edge don’t let you install an app while Aina is installed. Remove Aina, install the app, then install Aina again.
 
 If you open Aina to the internet, put it behind a reverse proxy or a tunnel with HTTPS.

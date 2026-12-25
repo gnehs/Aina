@@ -544,7 +544,13 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     await mine.route('**/api/actions/apps.get', async (route) => {
       const response = await route.fetch()
       const body = await response.json()
-      for (const v of body.value?.versions ?? []) v.server = true
+      const site = 'tiles.example.com'
+      for (const v of body.value?.versions ?? []) Object.assign(v, { server: true, sites: [site] })
+      if (body.value) {
+        body.value.reach = { open: [`https://${site}`], closed: [] }
+        const error = { buildId: 'b', number: 1, count: 3, lastAt: '2026-01-02T03:04:05.000Z', stack: '', path: '/' }
+        body.value.runtimeErrors = [{ ...error, message: `TypeError: ${'x'.repeat(200)}` }]
+      }
       await route.fulfill({ response, json: body })
     })
     const run = { at: '2026-01-02T03:04:05.000Z', version: 'preview', number: 12, who: 'Rakazo', ms: 1234 }
@@ -553,7 +559,7 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
       route.fulfill({
         json: {
           ok: true,
-          data: {
+          value: {
             runs: [
               {
                 ...{ ...run, ...used, runId: 2, request: `GET /api/${'albums/'.repeat(12)}`, status: null },
@@ -567,14 +573,32 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     )
     await mine.goto(base + (paths.app ?? '/'))
     await settle(mine)
-    const logs = mine.getByRole('button', { name: t.app.logs.title, exact: true })
-    if (!(await logs.isVisible()))
+    const column = mine.locator('#node-details')
+    if (!(await column.isVisible()))
       await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-    await logs.click()
-    await mine.locator('.app-run summary').first().click()
-    await arrived(mine)
-    await check(mine, l, width, 'app-logs')
-    await shot(mine, `${l}-${width}-app-logs`)
+    const head = column.locator('.panel-head')
+    const look = async (screen: string) => {
+      await arrived(mine)
+      await check(mine, l, width, screen)
+      await shot(mine, `${l}-${width}-${screen}`)
+    }
+    await column.locator('[data-row="versions"]').waitFor()
+    await look('app-details')
+    for (const name of ['access', 'reach', 'versions', 'dev', 'errors'] as const) {
+      // The page about errors is one step further in, from the one about development.
+      if (name === 'errors') await column.locator('[data-row="dev"]').click()
+      await column.locator(`[data-row="${name}"]`).click()
+      await column.locator(`.panel-head[data-page="${name}"]`).waitFor()
+      await look(`app-${name}`)
+      if (name === 'dev') {
+        await column.getByRole('button', { name: t.app.logs.title, exact: true }).click()
+        await mine.locator('.app-run summary').first().click()
+        await look('app-logs')
+        await mine.keyboard.press('Escape')
+        await mine.locator('.app-run').first().waitFor({ state: 'detached' })
+      }
+      while (await head.getAttribute('data-page')) await head.locator('.panel-back').click()
+    }
     await context.close()
   })
   await setup.close()

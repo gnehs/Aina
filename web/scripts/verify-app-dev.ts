@@ -23,10 +23,12 @@ import {
   connect,
   createScript,
   must,
+  openDetails,
   setupLink,
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 
 if (process.platform !== 'darwin') {
@@ -171,7 +173,7 @@ try {
 
   await step(page, '還沒啟動時，畫面寫著要執行什麼', async () => {
     await page.goto(`http://localhost:${PORT}/p/${projectId}/n/${node}`)
-    await page.getByRole('button', { name: '詳細資訊' }).click()
+    await toPage(await openDetails(page), 'dev')
     const link = page.getByRole('link', { name: /^打開開發中的畫面/ })
     await link.scrollIntoViewIfNeeded()
     await shot(page, 'details')
@@ -307,11 +309,7 @@ try {
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     await phone.page.goto(`http://localhost:${PORT}/p/${projectId}/n/${node}`)
     const link = phone.page.getByRole('link', { name: /^打開開發中的畫面/ })
-    if (!(await link.isVisible()))
-      await phone.page
-        .getByRole('button', { name: /詳細資訊/ })
-        .first()
-        .click()
+    await toPage(await openDetails(phone.page), 'dev')
     await link.scrollIntoViewIfNeeded()
     await checkNoOverflow(phone.page, 'body')
     await shot(phone.page, 'phone')

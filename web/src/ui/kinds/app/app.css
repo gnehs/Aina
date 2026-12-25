@@ -536,6 +536,8 @@
 
 .app-errors {
   display: grid;
+  /* A long line of a stack scrolls in its own box instead of widening the column. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding: 0;
   list-style: none;

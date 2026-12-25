@@ -26,12 +26,14 @@ import {
   checkNoOverflow,
   connect,
   createScript,
+  openDetails as detailsOf,
   must,
   removeSamples,
   setupLink,
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 
 const online = process.argv.includes('--online')
@@ -208,10 +210,7 @@ try {
   }
   const openDetails = async (p: Page) => {
     await p.goto(`${BASE}/p/${projectId}/n/${node}`)
-    const button = p.getByRole('button', { name: '詳細資訊', exact: true })
-    await button.waitFor()
-    if (!(await p.locator('#node-details').isVisible())) await button.click()
-    await p.locator('#node-details').waitFor()
+    await toPage(await detailsOf(p), 'versions')
   }
   /** The live version in a tab of its own, and the frame the app is in. */
   const openLive = async () => {
