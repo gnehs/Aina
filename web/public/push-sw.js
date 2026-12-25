@@ -3,23 +3,29 @@
 
 self.addEventListener('install', () => self.skipWaiting())
 
-self.addEventListener('push', (event) => {
-  let said = {}
+const wordsIn = (value) => (typeof value === 'string' ? value : undefined)
+
+/** What came. A browser must show something for every push, readable or not, or it takes the permission away. */
+function saidIn(data) {
   try {
-    said = event.data.json()
+    const { title, body, tag, url } = data.json() ?? {}
+    return { title: wordsIn(title) || 'Aina', body: wordsIn(body), tag: wordsIn(tag), url: wordsIn(url) }
   } catch {
-    // A browser must show something for every push, readable or not.
+    return { title: 'Aina' }
   }
-  event.waitUntil(
-    self.registration.showNotification(said.title || 'Aina', {
-      body: said.body,
-      tag: said.tag,
-      renotify: Boolean(said.tag),
-      icon: '/icon-192.png',
-      data: { url: said.url },
-    }),
-  )
-})
+}
+
+async function show({ title, body, tag, url }) {
+  const more = { body, tag, renotify: Boolean(tag), icon: '/icon-192.png', data: { url } }
+  try {
+    await self.registration.showNotification(title, more)
+  } catch {
+    // An option this browser does not take is no reason to say nothing.
+    await self.registration.showNotification(title)
+  }
+}
+
+self.addEventListener('push', (event) => event.waitUntil(show(saidIn(event.data))))
 
 /** An address on this Aina and no other. */
 const pathOf = (url) => (typeof url === 'string' && /^\/(?![/\\])/.test(url) ? url : '/')

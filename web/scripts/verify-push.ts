@@ -318,6 +318,21 @@ try {
     await set(null)
   })
 
+  await step(page, 'whatever arrives is shown, and without the options a browser does not take', async () => {
+    for (const data of ['null', '5', '[]', '"words"', '{', '', '{"title":5,"body":{},"tag":[1],"url":7}']) {
+      const { title, body } = await deliverText(page, data)
+      assert(title === 'Aina' && !body, `${data || 'nothing'} is shown as ${title} ${body}`)
+    }
+    const strict = async (on: boolean) =>
+      (await workerOf(context)).evaluate((s) => {
+        ;(self as unknown as WorkerScope).__strict = s
+      }, on)
+    await strict(true)
+    const bare = await deliver(page, { body: '有一件事等你核准', url: '/', tag: 'verify' })
+    assert(bare.title === 'Aina' && bare.body === undefined, 'nothing was shown when the options were refused')
+    await strict(false)
+  })
+
   await step(page, 'on a phone the page fits', async () => {
     const phone = await open(chrome, { mobile: true, state: await context.storageState() })
     await phone.context.grantPermissions(['notifications'], { origin })
