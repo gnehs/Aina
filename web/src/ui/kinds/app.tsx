@@ -71,8 +71,8 @@ function Stage({ store, project, developer, owner }: Opened) {
     details.setOpen(true)
   }
 
-  /** The version before the one there is a way back from is live again: its code is gone, what it wrote is not. */
-  const wentBack = app.rewind && app.live && app.live.number === app.rewind.before ? app.rewind : null
+  /** The version there is a way back from is not live any more: its code is gone, what it wrote is not. */
+  const wentBack = app.rewind && app.live?.number !== app.rewind.number ? app.rewind : null
 
   const need = needOf(connections, owner)
   const toConnections = () => {

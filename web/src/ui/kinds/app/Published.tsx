@@ -20,8 +20,8 @@ export function Published({
   onTakeDown,
   rewind,
 }: {
-  rewind: App['rewind']
   notice: Notice
+  rewind: App['rewind']
   store: AppStore
   busy: boolean
   onBack: (version: NonNullable<Notice['before']>) => void
@@ -49,9 +49,10 @@ export function Published({
               {text.app.takeDown}
             </Button>
           )}
-          {rewind?.number === number ? (
+          {rewind ? (
             <Button disabled={busy} onClick={() => store.say({ rewinding: rewind })}>
-              {text.app.rewind.press}
+              {/* An agent went back by itself: this is about the version before that. */}
+              {rewind.number === number ? text.app.rewind.press : text.app.rewind.pressOf(rewind.number)}
             </Button>
           ) : null}
           <Button variant="primary" onClick={() => void seen()}>

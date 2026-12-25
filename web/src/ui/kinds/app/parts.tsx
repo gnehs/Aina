@@ -127,8 +127,6 @@ export function useChoosing(store: AppStore) {
     const buildId = version?.buildId ?? null
     const isFirst = version !== null && !app.versions.some((v) => v.published)
     const send = (basis: number) => api.commit('apps.publish', { projectId, nodeId, basis, buildId })
-    // An older version: what the newer one wrote is still there, and may be what they want rid of next.
-    const back = version !== null && (version.number ?? 0) < (app.live?.number ?? 0)
     try {
       const done = await send(app.basis).catch(async (e) => {
         if (failureOf(e).code !== 'conflict') throw e
@@ -143,8 +141,7 @@ export function useChoosing(store: AppStore) {
       linkAnswered()
       // Who can open it now is said above the app, with the way to let others in.
       if (isFirst && app.access.level === 'private') store.say({ firstLive: true })
-      else if (back && version) await wentBack(version.number ?? 0, done.value.noPoint === true)
-      else notify(version ? t.published(version.number ?? 0) : t.tookDown, { type: 'success' })
+      else await tell(version ? t.published(version.number ?? 0) : t.tookDown, done.value.noPoint === true)
     } catch (e) {
       reportFailure(e)
     }
@@ -154,21 +151,24 @@ export function useChoosing(store: AppStore) {
     setTakingDown(false)
   }
 
-  /** Says it went back, with the way to take what was written since with it when there is one. */
-  const wentBack = async (number: number, noPoint: boolean) => {
+  /**
+   * Says what is live now. Where a newer version left data behind, by going back or by taking the app down, that
+   * may be what they want rid of next.
+   */
+  const tell = async (words: string, noPoint: boolean) => {
     await store.load()
     if (noPoint) notify(t.rewind.noPoint, { type: 'warning' })
-    const offered = store.get().app?.rewind
-    notify(t.published(number), {
+    const rewind = store.get().app?.rewind
+    notify(words, {
       type: 'success',
-      ...(offered && {
+      ...(rewind && {
         duration: 12000,
         // They may have gone elsewhere by then, and the question is asked on the app's own page.
         action: {
           label: t.rewind.press,
           onAction: () => {
             navigate({ name: 'node', projectId: store.projectId, nodeId: store.nodeId })
-            store.say({ rewinding: offered })
+            store.say({ rewinding: rewind })
           },
         },
       }),
