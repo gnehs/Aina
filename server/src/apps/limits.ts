@@ -31,8 +31,10 @@ export const packageLimits = {
   /** Unpacked, over the packages a build really opens. */
   unpackedBytes: 600 * MB,
   files: 60_000,
-  /** While at least one of a build's downloads runs, not while they wait for a turn. */
-  /** 200 MB in this time takes about 9 Mbps. */
+  /**
+   * While at least one of a build's downloads runs, not while they wait for a turn. 200 MB in this time takes
+   * about 9 Mbps.
+   */
   downloadMs: 180_000,
   /** Requests to npm at once, over every build. */
   atOnce: 12,

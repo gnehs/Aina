@@ -106,7 +106,7 @@ ort.env.wasm.wasmBinary = wasm
 let session: ort.InferenceSession | undefined
 async function loaded(env: BackendData) {
   if (session) return session
-  const { files } = await env.listFiles()
+  const { files } = await env.listFiles({ query: 'model.onnx' })
   const file = files.find((f) => f.name === 'model.onnx')
   if (!file) throw new Error('model.onnx is not in the library')
   const model = new Uint8Array(await (await env.readFile(file)).arrayBuffer())
