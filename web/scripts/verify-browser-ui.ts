@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { chromium, type Page } from 'playwright'
+import type { DeskState } from '../../server/src/actions/browser'
 import {
   assert,
   call,
@@ -114,6 +115,8 @@ const {
     'phone-tabs-light': 'browser-ui-phone-tabs',
     'phone-tabs-dark': 'browser-ui-phone-tabs-dark',
     'phone-more-dark': 'browser-ui-phone-more',
+    'fill-light': 'browser-ui-fill',
+    'fill-phone-dark': 'browser-ui-fill-phone',
   },
 })
 /** Every picture is also a look at where the tab meets the toolbar. */
@@ -554,6 +557,94 @@ try {
     must(await visit(3))
     await until(p, 'its tabs again', async () => (await tabs.count()) === 3)
     await tabs.filter({ hasText: '木與光燈具' }).click()
+  })
+
+  await step(p, '要把密碼管理器的內容填進新的網站：卡片寫清楚哪一項、哪個網站、哪些欄位', async () => {
+    // Drawn from made-up state: what makes a browser ask is tried where the browser fills fields in.
+    const origin = `https://check-in.${'long-name-'.repeat(5)}airline.example.com:8443`
+    let what = ''
+    const decided: string[] = []
+    const ask = (desk: DeskState) => {
+      const [agent] = desk.agents
+      const tab = desk.tabs.find((t) => t.lane === agent?.agentId)
+      if (!agent || !tab) return desk
+      const approval = {
+        ...{ id: 'ap_made_up', tab: tab.id, kind: 'other', what, target: null, amount: null, button: '', host: null },
+        site: { name: '我的護照', origin, hidden: ['護照號碼', '身分證字號'] },
+        expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      }
+      const entry = (id: number, kind: string, label: string, host: string) => ({
+        ...{ id: -id, at: new Date().toISOString(), agentId: agent.agentId, kind, label, host, reason: null },
+      })
+      return {
+        ...desk,
+        agents: [{ ...agent, approvals: decided.length ? [] : [approval] }],
+        log: [
+          entry(1, 'site_agreed', '我的護照', 'www.example.com'),
+          entry(2, 'fill', '我的護照：護照號碼', 'www.example.com'),
+          ...desk.log,
+        ],
+      }
+    }
+    const faked = async (at: Page) => {
+      await at.route('**/api/actions/browser.state', async (route) => {
+        const response = await route.fetch()
+        const body = (await response.json()) as { value: DeskState }
+        await route.fulfill({ response, json: { ...body, value: ask(body.value) } })
+      })
+      await at.route('**/api/actions/browser.decide', async (route) => {
+        decided.push((route.request().postDataJSON() as { decision: string }).decision)
+        await route.fulfill({ json: { ok: true, value: { state: 'rejected' } } })
+      })
+      await at.routeWebSocket(/\/api\/browser\/live\//, (socket) => {
+        const server = socket.connectToServer()
+        server.onMessage((message) => {
+          if (typeof message !== 'string') return socket.send(message)
+          const heard = JSON.parse(message) as { type: string; state: DeskState }
+          socket.send(heard.type === 'state' ? JSON.stringify({ ...heard, state: ask(heard.state) }) : message)
+        })
+      })
+      await at.goto(paneUrl)
+      const card = at.locator('.browser-card')
+      await card.getByRole('heading', { name: `${AGENT} 想把密碼管理器的內容填進網站，等你同意` }).waitFor()
+      return card
+    }
+    const whole = async (card: ReturnType<Page['locator']>) => {
+      const site = card.getByText(origin, { exact: true })
+      const cut = await site.evaluate((e) => ({
+        wide: e.scrollWidth - e.clientWidth,
+        high: e.scrollHeight - e.clientHeight,
+        ellipsis: getComputedStyle(e).textOverflow,
+      }))
+      assert(cut.wide <= 0 && cut.high <= 0 && cut.ellipsis !== 'ellipsis', `the origin is cut: ${JSON.stringify(cut)}`)
+      await card.getByText('護照號碼、身分證字號').waitFor()
+      await card.getByText('同意後會記住這個網站').waitFor()
+      for (const name of ['同意', '拒絕', '我自己來']) await card.getByRole('button', { name, exact: true }).waitFor()
+    }
+
+    const desk = await open(browser, { state: await ann.context.storageState() })
+    const card = await faked(desk.page)
+    await whole(card)
+    assert((await card.locator('.browser-says, .browser-words').count()) === 0, 'room for words nobody wrote')
+    await take(desk.page, 'fill-light')
+    await desk.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    const log = desk.page.locator('#node-details .browser-log')
+    await log.getByText('你同意把「我的護照」填進 www.example.com').waitFor()
+    await log.getByText('把「我的護照：護照號碼」填進網頁').waitFor()
+    await take(desk.page, 'fill-log-light')
+    await desk.context.close()
+
+    what = '線上報到要護照號碼'
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    const small = await faked(phone.page)
+    await whole(small)
+    await small.getByText(`${AGENT} 說`).waitFor()
+    await small.getByText(`「${what}」`).waitFor()
+    await checkNoOverflow(phone.page, '.browser-pane')
+    await take(phone.page, 'fill-phone-dark')
+    await small.getByRole('button', { name: '拒絕' }).tap()
+    await until(phone.page, 'the answer was sent', () => decided.join() === 'reject')
+    await phone.context.close()
   })
 
   await step(p, '手機：上面是網址列，分頁數量打開清單，⋮ 裡有上一頁', async () => {
