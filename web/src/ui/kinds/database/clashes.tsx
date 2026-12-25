@@ -6,12 +6,12 @@ import { copyText } from '../../clipboard'
 import { CopyField } from '../../share/parts'
 import type { TableLook } from './look'
 import { fits } from './rules'
-import type { CellClash, Refusal, RowClash, TableSession } from './session'
+import type { CellClash, Refusal, RowClash } from './session'
 
 const t = text.database
 
 /** What the person may still do with what they typed: put it in the cell, or copy it when it has no place there. */
-export function CellClashCard({ clash, session }: { clash: CellClash; session: TableSession }) {
+export function CellClashCard({ clash, look }: { clash: CellClash; look: TableLook }) {
   const c = t.clash
   const { theirs, column } = clash
   const show = (v: CellValue | null, of: Column) => cellText(v ?? undefined, of) || t.empty
@@ -29,7 +29,7 @@ export function CellClashCard({ clash, session }: { clash: CellClash; session: T
         <>
           <CopyField label={c.mine} value={mine} copyLabel={c.copy} multiline />
           <div className="db-clash-actions">
-            <Button small onClick={() => session.resolve(clash, 'theirs')}>
+            <Button small onClick={() => look.resolve(clash, 'theirs')}>
               {c.dismiss}
             </Button>
           </div>
@@ -47,10 +47,10 @@ export function CellClashCard({ clash, session }: { clash: CellClash; session: T
             </div>
           </dl>
           <div className="db-clash-actions">
-            <Button small onClick={() => session.resolve(clash, 'theirs')}>
+            <Button small onClick={() => look.resolve(clash, 'theirs')}>
               {c.keepTheirs}
             </Button>
-            <Button small variant="primary" onClick={() => session.resolve(clash, 'mine')}>
+            <Button small variant="primary" onClick={() => look.resolve(clash, 'mine')}>
               {c.keepMine}
             </Button>
           </div>
