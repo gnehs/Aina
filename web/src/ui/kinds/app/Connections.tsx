@@ -15,6 +15,11 @@ const t = text.app.connect
 /** Runs an action on the app, then reads the app and its connections again. */
 export type Act = (work: () => Promise<unknown>) => Promise<void>
 
+export function keptTitle(kept: Connections['kept']): string {
+  const whats = new Set(kept.map((k) => k.what))
+  return t.kept.title[whats.size > 1 ? 'both' : whats.has('login') ? 'login' : 'key']
+}
+
 /** Keys and logins left from connections the app no longer declares: they can only be taken back. */
 export function Kept({
   store,
@@ -28,10 +33,9 @@ export function Kept({
   act: Act
 }) {
   const id = useId()
-  const whats = new Set(kept.map((k) => k.what))
   return (
     <div className="app-kept">
-      <h4>{t.kept.title[whats.size > 1 ? 'both' : whats.has('login') ? 'login' : 'key']}</h4>
+      <h4>{keptTitle(kept)}</h4>
       <p className="app-version-meta">{t.kept.lead}</p>
       <ul className="app-connections">
         {kept.map((k) => {
@@ -77,16 +81,19 @@ export function Kept({
 
 type Props = { store: AppStore; connection: Connection; owner: boolean; busy: boolean; act: Act }
 
-/** One connection, under the address it goes to. */
-export function Service({ store, connection: c, owner, busy, act }: Props) {
+/** One connection, under the address it goes to. `shared`: other services go to the same address. */
+export function Service({ store, connection: c, shared, owner, busy, act }: Props & { shared: boolean }) {
   const host = hostOf(c.url)
   return (
     <div className="app-connection" data-connection={c.name}>
-      <p className="app-connection-title">
-        {t.name(c.name)}
-        <span className="badge">{c.write ? t.writes : t.reads}</span>
-      </p>
-      <p className="app-version-meta">{c.login ? t.login.by[c.login.of] : t.keys[c.key?.of ?? 'none']}</p>
+      {shared ? (
+        <p className="app-connection-title">
+          {t.name(c.name)}
+          <span className="badge">{c.write ? t.writes : t.reads}</span>
+        </p>
+      ) : null}
+      {c.login ? <p className="app-version-meta">{t.login.by[c.login.of]}</p> : null}
+      {c.key ? <p className="app-version-meta">{t.keys[c.key.of]}</p> : null}
       {c.key ? <p className="app-version-meta">{t.header(c.key.header, c.key.prefix)}</p> : null}
       {c.blocked ? <p className="app-version-meta">{t.blocked}</p> : null}
       {c.live ? (

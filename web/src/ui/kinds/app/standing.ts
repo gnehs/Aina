@@ -32,6 +32,22 @@ export const requestIn = <V extends Pick<App['versions'][number], 'requested' | 
   return last?.published ? undefined : last
 }
 
+type Waited = Pick<App['versions'][number], 'number' | 'requested' | 'published' | 'live'>
+
+/**
+ * The versions that wait to go live, newest first: the newest one built since what is live that never was, and the
+ * one an agent asks for. With nothing live, "since" is since the newest one that was.
+ */
+export function waitingIn<V extends Waited>(app: {
+  readonly live: { readonly number: number | null } | null
+  readonly versions: readonly V[]
+}): V[] {
+  const floor = app.live?.number ?? app.versions.find((v) => v.published)?.number ?? 0
+  const newer = app.versions.find((v) => !v.published && !v.live && (v.number ?? 0) > floor)
+  const asked = requestIn(app)
+  return app.versions.filter((v) => v === newer || v === asked)
+}
+
 type Numbered = Pick<App['versions'][number], 'number' | 'requested' | 'published'>
 
 /**

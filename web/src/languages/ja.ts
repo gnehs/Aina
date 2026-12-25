@@ -2014,6 +2014,12 @@ export const text: WebWords = {
     asksOwner: (who: string) => `${who}がこのバージョンの公開をオーナーに依頼しています`,
     asksPreviewing: 'プレビューを表示中です。見るだけで、書き込みはできません。',
     versions: 'バージョン',
+    earlierTitle: '以前のバージョン',
+    earlier: (n: number) => `以前の${n}バージョン`,
+    versionActions: (n: number) => `バージョン${n}の操作`,
+    waiting: '未公開',
+    previewingNow: 'プレビュー中',
+    openPreview: 'プレビューを新しいタブで開く',
     older: (n: number) => `以前の${n}件のバージョン`,
     preview: 'プレビュー',
     previewOf: (n: number) => `バージョン${n}をプレビュー`,
@@ -2052,12 +2058,10 @@ export const text: WebWords = {
       stillThere: (n: number) => `バージョン${n}の公開後に書き込まれたデータは残っています`,
       noPoint: 'バージョンを切り替える前の復元ポイントを作れませんでした。サーバーの空き容量を確認してください',
     },
-    wasLive: '以前の公開版',
     ignore: '無視',
     ignoreOf: (n: number) => `バージョン${n}の公開依頼を無視`,
     ownerPublishes: (auto: boolean) =>
       `${auto ? 'オーナーのAIエージェントがプッシュしたバージョンは自動で公開されます。それ以外はオーナーが決めます。' : '公開するかどうかはプロジェクトのオーナーが決めます。'}プレビューではデータの読み取りだけができ、書き込みはできません。`,
-    previewHint: 'プレビューではデータの読み取りだけができ、書き込みはできません。',
     publishTitle: (n: number) => `バージョン${n}を公開しますか？`,
     /** Who can open it once this version is live. `first`: nothing of it is live now. */
     opensTo: ({ level, onlyYou }: { level: 'private' | 'members' | 'link'; onlyYou: boolean }, first: boolean) => {
@@ -2114,6 +2118,11 @@ export const text: WebWords = {
     /** The addresses an app asks to reach, in its details. */
     reach: {
       title: '接続先',
+      summary: (first: string, more: number, shut: number) => {
+        const all = more ? `${first}ほか${more}件` : first
+        if (!shut) return all
+        return more ? `${all}、未接続${shut}件` : `${all}（未接続）`
+      },
       state: {
         open: '接続できます',
         closed: 'オフにしました。新しいバージョンでもオンになりません',
@@ -2141,7 +2150,7 @@ export const text: WebWords = {
       connect: '接続',
       reads: '読み取りのみ',
       writes: '読み取りと変更',
-      keys: { each: '各自のキーを使用', project: 'オーナーが登録したキーを全員で使用', none: 'キー不要' },
+      keys: { each: '各自のキーを使用', project: 'オーナーが登録したキーを全員で使用' },
       header: (header: string, prefix: string) =>
         `キーは${header}ヘッダーに入れます${prefix ? `（先頭に「${prefix.trim()}」を付加）` : ''}`,
       /** What someone pasting a key lets the app do (decision 28). */

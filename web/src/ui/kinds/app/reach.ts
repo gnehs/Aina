@@ -1,5 +1,6 @@
 /** Where an app may go, as the screen says it (docs/decisions/54). */
-import type { App, Version } from './store'
+import { needsOf } from './connections-need'
+import type { App, Connections, Version } from './store'
 
 const ofSite = (site: string) => `https://${site}`
 
@@ -24,3 +25,12 @@ export function reachRows(app: Pick<App, 'reach'>, versions: readonly (Named | n
     reach: open.includes(address) ? 'open' : closed.includes(address) ? 'closed' : opening.has(address) ? 'new' : 'off',
   }))
 }
+
+/**
+ * What in the connections waits for this person. Each has a name of its own, so that one they have seen does not
+ * open the section again after they closed it.
+ */
+export const reachMatters = (rows: readonly ReachRow[], connections: Connections | null, owner: boolean): string[] => [
+  ...(owner ? rows.filter((r) => r.reach === 'new').map((r) => `new ${r.address}`) : []),
+  ...needsOf(connections, owner).map((m) => `${m.stale ? 'stale' : 'none'} ${m.connection.name} ${m.connection.url}`),
+]

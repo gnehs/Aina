@@ -125,14 +125,21 @@
   }
 }
 
+/* The word on the left, the choice on the right; a long choice goes to a line of its own. */
 .app-access {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
 
-  & label {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-block-size: 30px;
+  & > .block-title {
+    margin: 0;
+  }
+
+  & > .aina-select {
+    min-inline-size: 0;
+    max-inline-size: 100%;
   }
 }
 
@@ -324,7 +331,7 @@
 .app-details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: 16px;
   margin-block-start: 20px;
   font-size: 13px;
 
@@ -339,6 +346,35 @@
   & .callout {
     margin: 0;
   }
+
+  /* One line between one block and the next. A block that is one fold has the fold's own. */
+  & > section:not(:first-child, .app-reach-section, .app-earlier) {
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--aina-line);
+  }
+
+  & p {
+    margin: 0;
+  }
+}
+
+.app-reach-section > .fold > summary {
+  flex-wrap: wrap;
+  column-gap: 6px;
+
+  & > .block-title {
+    margin: 0;
+  }
+}
+
+.app-reach-summary {
+  flex: 1;
+  min-inline-size: 0;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+  text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .app-actions {
@@ -428,19 +464,25 @@
   margin: 0;
   padding: 0;
   list-style: none;
+
+  & > .app-version {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding-block: 6px;
+  }
+
+  & > .app-version + .app-version {
+    border-block-start: 1px solid var(--aina-line);
+  }
 }
 
 .app-version {
   display: grid;
-  gap: 2px;
-  padding: 10px 0;
+  gap: 4px;
 
-  & + & {
-    border-block-start: 1px solid var(--aina-line);
-  }
-
-  & .app-actions {
-    margin-block-start: 6px;
+  & > .app-actions {
+    margin-block-start: 4px;
   }
 }
 
@@ -449,17 +491,54 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 600;
 }
 
-.app-version-was {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--aina-ink-muted);
+.app-version-said {
+  display: grid;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+
+  & .badge {
+    margin-inline-start: 6px;
+  }
+}
+
+.app-version-number {
+  font-weight: 600;
+}
+
+.app-version-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .app-version-message {
   overflow-wrap: anywhere;
+}
+
+/* An agent's ring lies outside its picture: it starts where the words above do. */
+.app-version-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  & > .avatar {
+    margin: 2px;
+    margin-inline-end: 0;
+  }
+
+  & > .avatar:not([data-agent]) {
+    margin-inline-start: 0;
+  }
+}
+
+/* At the far end of the line it shares with the button. */
+.app-actions > .app-more {
+  margin-inline-start: auto;
 }
 
 .app-version-meta,
@@ -569,8 +648,9 @@
     min-block-size: 44px;
   }
 
-  .app-access label {
-    min-block-size: 44px;
+  .app-details .aina-icon-button {
+    inline-size: 44px;
+    block-size: 44px;
   }
 }
 

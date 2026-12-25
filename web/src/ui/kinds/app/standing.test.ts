@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { linkedRequest, requestIn, standingOf } from './standing'
+import { linkedRequest, requestIn, standingOf, waitingIn } from './standing'
 
 const none = {
   live: null,
@@ -65,4 +65,25 @@ test('a handed-out address says what became of the request it names', () => {
   expect(linkedRequest(of([v(1)], 1), 999, owner)).toEqual({ state: 'unknown', by: null })
   expect(linkedRequest(of([]), 1, { archived: false, owner: false })).toEqual({ state: 'notOwner' })
   expect(linkedRequest(of([v(1, 'asked')]), 1, { archived: true, owner: false })).toEqual({ state: 'archived' })
+})
+
+test('what waits is the newest version built since the live one, and the one asked for', () => {
+  const requested = { note: '好了', by: '小幫手', at: '2026-01-01T00:00:00Z' }
+  const v = (number: number, state: 'live' | 'was' | 'built' | 'asked') => ({
+    number,
+    live: state === 'live',
+    published: state === 'live' || state === 'was',
+    requested: state === 'asked' ? requested : null,
+  })
+  const waits = (live: number | null, ...versions: ReturnType<typeof v>[]) =>
+    waitingIn({ live: live === null ? null : { number: live }, versions }).map((x) => x.number)
+
+  expect(waits(null, v(2, 'built'), v(1, 'built'))).toEqual([2])
+  expect(waits(2, v(4, 'built'), v(3, 'built'), v(2, 'live'), v(1, 'built'))).toEqual([4])
+  expect(waits(2, v(4, 'built'), v(3, 'asked'), v(2, 'live'))).toEqual([4, 3])
+  expect(waits(1, v(2, 'asked'), v(1, 'live'))).toEqual([2])
+  expect(waits(3, v(3, 'live'), v(2, 'built'))).toEqual([])
+  // Taken down: what was left behind before the last one that was live does not wait again.
+  expect(waits(null, v(3, 'was'), v(2, 'built'))).toEqual([])
+  expect(waits(null, v(4, 'built'), v(3, 'was'), v(2, 'built'))).toEqual([4])
 })
