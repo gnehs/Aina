@@ -54,6 +54,8 @@ type Ctx = {
   nodes: Map<string, TreeNode>
   fileOver: FileOver | null
   canPickUp: (key: string) => boolean
+  /** Null where the list goes away on the first press of two. */
+  renameOnDoubleClick: ((key: RowKey) => void) | null
   /** The drafts this person has not opened. */
   fresh: ReadonlySet<string>
 }
@@ -70,11 +72,14 @@ export function SectionTree({
   projects,
   currentKey,
   helpId,
+  beside = false,
 }: {
   label: string
   projects: Project[]
   currentKey: string | null
   helpId: string
+  /** The list stays beside the content when a row is pressed. */
+  beside?: boolean
 }) {
   const trees = useWorkspace((s) => s.trees)
   const expanded = useWorkspace((s) => s.expanded)
@@ -108,6 +113,13 @@ export function SectionTree({
     if (ref.kind === 'project') return projects.length > 1
     const project = projectOf(key)
     return !!project && !isReadOnly(project) && !nodeMap.get(ref.id)?.pending
+  }
+
+  const startRename = (key: RowKey) => {
+    const project = projectOf(key)
+    if (!project) return
+    const allowed = parseKey(key).kind === 'node' ? !isReadOnly(project) : canNameProject(project)
+    if (allowed) workspace.startRename(key, 'tree')
   }
 
   const onMove = ({ key, parent, index }: RowMoveDetails): boolean => {
@@ -201,7 +213,7 @@ export function SectionTree({
         else if (meta.parentKey) focusRow(meta.parentKey)
         return true
       case 'F2':
-        if (ref.kind === 'node' ? editable : project && canNameProject(project)) workspace.startRename(key, 'tree')
+        startRename(key)
         return true
       case 'Delete':
         if (ref.kind === 'node' && editable) {
@@ -295,7 +307,18 @@ export function SectionTree({
   const visibleKeys = useMemo(() => new Set(model.visible.map((r) => r.key)), [model.visible])
 
   return (
-    <TreeContext.Provider value={{ handle, model, projects: projectMap, nodes: nodeMap, fileOver, canPickUp, fresh }}>
+    <TreeContext.Provider
+      value={{
+        handle,
+        model,
+        projects: projectMap,
+        nodes: nodeMap,
+        fileOver,
+        canPickUp,
+        renameOnDoubleClick: beside ? startRename : null,
+        fresh,
+      }}
+    >
       {/* Files from outside the page. Rows are reordered with the pointer, which never comes through here. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: files are dragged here; the menus import without dragging */}
       <div
@@ -493,7 +516,10 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
               onEnter={renaming.isNew && node?.kind === 'doc' ? () => leaveSwitcher(() => writeIn(node.id)) : undefined}
             />
           ) : (
-            <span className="tree-label">{name}</span>
+            // biome-ignore lint/a11y/noStaticElementInteractions: the keyboard renames with F2, on the row
+            <span className="tree-label" onDoubleClick={() => ctx.renameOnDoubleClick?.(rowKey)}>
+              {name}
+            </span>
           )}
           {now ? (
             <span

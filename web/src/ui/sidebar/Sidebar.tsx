@@ -93,6 +93,7 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
             projects={bySection.drafts}
             currentKey={currentKey}
             helpId={HELP_ID}
+            beside={beside}
           />
         </section>
 
@@ -114,7 +115,13 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
             </Tooltip>
           </div>
           {bySection.mine.length ? (
-            <SectionTree label={text.sidebar.mine} projects={bySection.mine} currentKey={currentKey} helpId={HELP_ID} />
+            <SectionTree
+              label={text.sidebar.mine}
+              projects={bySection.mine}
+              currentKey={currentKey}
+              helpId={HELP_ID}
+              beside={beside}
+            />
           ) : (
             <p className="sidebar-empty">{text.sidebar.emptyMine}</p>
           )}
@@ -132,6 +139,7 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
               projects={bySection.shared}
               currentKey={currentKey}
               helpId={HELP_ID}
+              beside={beside}
             />
           </section>
         ) : null}
@@ -153,6 +161,7 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
               projects={bySection.retired}
               currentKey={currentKey}
               helpId={HELP_ID}
+              beside={beside}
             />
           </details>
         ) : null}
