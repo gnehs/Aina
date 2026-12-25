@@ -607,7 +607,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
 
     if (!run.mobile) {
       // Short enough that the list scrolls, so there is a scroll position to lose.
-      await page.setViewportSize({ width: run.width, height: 240 })
+      await page.setViewportSize({ width: run.width, height: 280 })
       const list = page.locator('.sidebar-scroll')
       await list.evaluate((e) => {
         e.scrollTop = e.scrollHeight

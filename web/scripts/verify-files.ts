@@ -1223,7 +1223,7 @@ try {
     })
     await settled(1)
     assert((await saved()).includes('放在卡片.txt'), 'it is in the library')
-    for (const place of ['nav[aria-label="側邊欄"]', 'h1']) {
+    for (const place of ['.sidebar-calendar', 'h1']) {
       await dropPaths(ann, [write('放錯地方.txt', '1')], place)
       await page.waitForTimeout(600)
     }

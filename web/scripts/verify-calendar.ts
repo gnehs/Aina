@@ -695,7 +695,10 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
       })
       await it.database('打包清單')
       await page.goto(it.url)
-      await page.locator('.cal-more summary').click()
+      await page
+        .locator('.cal-tools')
+        .getByRole('button', { name: /顯示哪些/ })
+        .click()
       const names = page.locator('.cal-addable li span')
       await until('both listed', async () => (await names.count()) === 2)
       assert((await names.allTextContents()).join() === '行程・備案,打包清單', (await names.allTextContents()).join())
