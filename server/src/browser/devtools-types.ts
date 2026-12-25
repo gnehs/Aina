@@ -1,6 +1,6 @@
 /**
  * What the developer tools of a tab say, to the person and to an agent. The two are different types on
- * purpose: headers, cookies and a website's contents have no field in what an agent is given.
+ * purpose: headers, cookies and what a page sent to a website have no field in what an agent is given.
  */
 
 import type { ConsoleLevel } from '../core/browse'
@@ -149,6 +149,13 @@ export type AgentSeen = {
   readonly flooded: boolean
   readonly lines: readonly AgentLine[]
   readonly requests: readonly AgentRequest[]
-  /** What was sent and answered. Only between a page an agent made and its own address; null for any other. */
-  readonly contents: { readonly request: Content; readonly response: Content } | null
+  /** For `request`: where the one asked about went, as `https://host`. null: to no website, or there is none. */
+  readonly origin: string | null
+  /** For `request`. null: nothing of it may be read. */
+  readonly contents: AgentContents | null
 }
+export type AgentContents =
+  /** Between a page an agent made and its own address. */
+  | { readonly of: 'app'; readonly request: Content; readonly response: Content }
+  /** Of a website the person agreed to for this tab. What the page sent there is never given. */
+  | { readonly of: 'site'; readonly response: Content }

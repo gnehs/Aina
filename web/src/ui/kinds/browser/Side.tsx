@@ -54,6 +54,8 @@ const byPerson: ReadonlySet<Entry['kind']> = new Set([
   'approved',
   'site_agreed',
   'rejected',
+  'contents_agreed',
+  'contents_rejected',
   'paused',
   'resumed',
   'taken',

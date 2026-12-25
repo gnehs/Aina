@@ -3004,7 +3004,10 @@ export const text: WebWords = {
     fillFields: 'Hidden fields',
     fillRemember:
       'If you allow it, this site is remembered and you won’t be asked again for this item. You can remove it in the password manager.',
-    fillAgree: 'Allow',
+    agree: 'Allow',
+    contentsTitle: (name: string) => `${name} wants to read what a website answers`,
+    contentsWarning:
+      'The responses may hold sign-in tokens and personal data. If you allow it, it can read them until this tab is closed.',
     approvalTitle: (name: string) => `${name} wants to press a button on a page and needs your approval`,
     approvalSite: 'Site',
     approvalNoSite: 'A page without an address',
@@ -3055,6 +3058,9 @@ export const text: WebWords = {
       asked: (l: string) => `Asked you to approve “${l}”`,
       approved: (l: string) => `You approved “${l}”`,
       site_agreed: (l: string, h: string) => `You allowed “${l}” on ${h}`,
+      contents_asked: (_l: string, h: string) => `Asked you to let it read what ${h} answers`,
+      contents_agreed: (_l: string, h: string) => `You let it read what ${h} answers`,
+      contents_rejected: (_l: string, h: string) => `You didn’t let it read what ${h} answers`,
       rejected: (l: string) => `You declined “${l}”`,
       paused: () => 'You paused it',
       resumed: () => 'You resumed it',

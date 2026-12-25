@@ -2299,11 +2299,11 @@ ${lines}`,
       screenshot:
         'タブの現在見えている範囲を画像にします。レイアウトや画像そのものが重要なときだけ使ってください。文字を読むときやボタンを探すときは、browser_readを使います。画像の座標はclick_atと同じです。パソコンのサイズでは幅1280、高さ800、スマートフォンのサイズでは幅390、高さ844です。サイズはbrowser_actのresizeで変えられます。',
       devtools:
-        'タブの開発者ツールを読み、ページが動かない原因を探します。show：console（コンソールのメッセージと、処理されなかったエラー。位置付き）、network（リクエストの番号、メソッド、URL、ステータス、サイズ、時間、失敗の理由）、request（requestにnetworkの番号を入れると、そのリクエストで送った内容と受け取った内容を見られます。browser_openのappで開いたアプリだけで使えます）。既定では現在のページのものだけを返します。sinceに前回返されたlatestを入れると、それより新しい内容だけを返し、ページが切り替わる前のものも含みます。levelはそのレベル以上だけ（debug、info、warning、error。既定はinfo。networkでerrorにすると、失敗したリクエストだけ）、containsはその文字列を含むものだけに絞り、waitSecondsは、まだ内容がないときに最大何秒待つかです。集め始めるのは最初に読んだときからで、タブを閉じるまで続きます。リクエストもその時点から数えるので、読み込み時のリクエストを見るには、browser_actのreloadのあとにもう一度読んでください。ヘッダー、cookie、一般のサイトのリクエストと応答の内容、持ち主が操作を交代している間に起きたことは、どれも提供しません。',
+        'タブの開発者ツールを読み、ページが動かない原因を探します。show：console（コンソールのメッセージと、処理されなかったエラー。位置付き）、network（リクエストの番号、メソッド、URL、ステータス、サイズ、時間、失敗の理由）、request（requestにnetworkの番号を入れると、その内容を見られます。appで開いたアプリは送った内容と受け取った内容、一般のサイトは先にrequest_approvalで確認してから応答だけです）。既定では現在のページのものだけを返します。sinceに前回返されたlatestを入れると、それより新しい内容だけを返し、ページが切り替わる前のものも含みます。levelはそのレベル以上だけ（debug、info、warning、error。既定はinfo。networkでerrorにすると、失敗したリクエストだけ）、containsはその文字列を含むものだけに絞り、waitSecondsは、まだ内容がないときに最大何秒待つかです。集め始めるのは最初に読んだときからで、タブを閉じるまで続きます。リクエストもその時点から数えるので、読み込み時のリクエストを見るには、browser_actのreloadのあとにもう一度読んでください。ヘッダー、cookie、一般のサイトに送った内容、持ち主が操作を交代している間に起きたことは、どれも提供しません。',
       requestHelp:
         '持ち主に操作の交代を頼みます。例：ログイン、確認コードの入力、人間かどうかの確認、または行き詰まったとき。messageには、してほしいことを1文で書きます。持ち主が操作を戻すか、時間になるまで待ちます（waitSeconds、最大50秒）。waitingが返ったら、同じ内容でもう一度呼び出して待ち続けてください。持ち主が操作している間、あなたには画面が見えず、操作もできません。',
       requestApproval:
-        '何かを送信するボタンについて、持ち主に承認を頼みます。例：支払い、送信、投稿、削除。パスワードマネージャーの非表示のフィールドを新しいサイトで入力してよいかも、これで確認します。tab、ref（入力する欄）、secretIdを指定し、承認されたらapprovalIdなしでfillを使ってください。ボタンの場合は、tabとrefを指定し、whatには何が起きるかを1文で、targetには相手、amountには金額を書きます。持ち主には、あなたが書いた内容と、ボタンの実際の文字とサイトが同時に見えます。承認が使えるのは1回だけで、10分間有効です。ページか入力した内容が変わると無効になります。持ち主が決めるか、時間になるまで待ちます。waitingが返ったら、approvalIdを付けてもう一度呼び出し、待ち続けてください。approvedが返ったら、browser_actで同じrefに同じ操作を、approvalIdを付けて行ってください。',
+        '何かを送信するボタンについて、持ち主に承認を頼みます。例：支払い、送信、投稿、削除。パスワードマネージャーの非表示のフィールドを新しいサイトで入力してよいかも、これで確認します。tab、ref（入力する欄）、secretIdを指定し、承認されたらapprovalIdなしでfillを使ってください。サイトの応答を読んでよいかも、これで確認します。tabとrequest（networkの番号）を指定してください。承認はそのタブとそのサイトだけに有効で、タブを閉じるまでです。ボタンの場合は、tabとrefを指定し、whatには何が起きるかを1文で、targetには相手、amountには金額を書きます。持ち主には、あなたが書いた内容と、ボタンの実際の文字とサイトが同時に見えます。承認が使えるのは1回だけで、10分間有効です。ページか入力した内容が変わると無効になります。持ち主が決めるか、時間になるまで待ちます。waitingが返ったら、approvalIdを付けてもう一度呼び出し、待ち続けてください。approvedが返ったら、browser_actで同じrefに同じ操作を、approvalIdを付けて行ってください。',
       preview: 'Web画面用：プロジェクトのホームのカードに出す、本人のブラウザの最後の画面とタブ。',
       state:
         'Web画面用：このプロジェクトのブラウザの現在の状態：タブ、各AIエージェントの状態、人の対応を待っていること、操作の記録。',
@@ -2334,11 +2334,12 @@ ${lines}`,
       omitted: (n: number) => `これより前の${n}件は表示していません。levelかcontainsで範囲を絞れます`,
       flooded: 'このページのメッセージが多すぎるため、一部は残っていません',
       sent: '送った内容：',
+      sentWithheld: '（一般のサイトに送った内容は提供しません）',
       answered: '受け取った内容：',
       noContent: '（ないか、もう残っていません）',
       cut: '（続きは長すぎるため、表示していません）',
       binary: (bytes: number) => `（テキストではありません。${sizeText(bytes)}）`,
-      contentsNotShown: 'リクエストの内容を見られるのは、browser_openのappで開いたアプリだけです',
+      contentsNotShown: 'このサイトの応答を見るには、request_approvalにtabとrequestを指定して持ち主に確認してください',
     },
     /** The newest push could not be built, so an older version was opened. */
     behind: (n: number) =>
@@ -2365,7 +2366,11 @@ ${lines}`,
       badApproval:
         'このapprovalIdは使えません。承認されていない、使用済み、期限切れ、別のボタン用のいずれかです。request_approvalでやり直してください',
       askedSite: (item: string, host: string) => `「${item}」を${host}に入力しようとしています`,
-      approvalMissing: 'tab、ref、what（またはsecretId）を指定するか、前に受け取ったapprovalIdを指定してください',
+      askedContents: (host: string) => `${host}の応答の内容を読もうとしています`,
+      noRequest: '一覧にこの番号のリクエストはありません。browser_devtoolsのnetworkで番号を確認してください',
+      noWebsite: '読み取りを依頼できるのは、httpとhttpsのサイトの応答だけです',
+      approvalMissing:
+        'tab、ref、what（またはsecretId）、またはtabとrequestを指定するか、前に受け取ったapprovalIdを指定してください',
       actionNeeds: (action: string, need: string) => `${action}には${need}が必要です`,
       approvals: (max: number) => `同時に承認を待てる依頼は${max}件までです。持ち主の対応が終わるのを待ってください`,
     },

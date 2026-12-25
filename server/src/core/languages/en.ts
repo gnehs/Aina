@@ -2311,11 +2311,11 @@ ${lines}`,
       screenshot:
         'Take a picture of the part of a tab that is visible right now. Use it only when the layout or the image itself matters. To read text and find buttons, use browser_read. The picture has the same coordinates as click_at: 1280 wide and 800 high at desktop size, 390 wide and 844 high at phone size. Switch with resize of browser_act.',
       devtools:
-        'Read a tab’s developer tools to find out why a page doesn’t work. show: console (console messages and unhandled errors, with their location), network (the id, method, URL, status, size, time and reason of failure of requests), request (request is an id listed by network, to see what that request sent and received; only for apps opened with app of browser_open). By default, you only get what belongs to the current page. With since set to the latest returned last time, you only get what is new since then, including from before the page changed. level shows only this level and above (debug, info, warning, error; info by default; for network, error shows only failed requests), contains shows only entries with this text, and waitSeconds is the most seconds to wait when there’s nothing yet. Collecting starts at the first read and goes on until the tab is closed. Requests count from that moment, so to see the ones made while loading, use reload of browser_act and read again. Headers, cookies, the contents of requests and responses of regular websites, and what happens while your user has taken over are never provided.',
+        'Read a tab’s developer tools to find out why a page doesn’t work. show: console (console messages and unhandled errors, with their location), network (the id, method, URL, status, size, time and reason of failure of requests), request (request is an id listed by network, to see its contents: for an app opened with app, what was sent and received; for a regular website, ask with request_approval first, and you get only the response). By default, you only get what belongs to the current page. With since set to the latest returned last time, you only get what is new since then, including from before the page changed. level shows only this level and above (debug, info, warning, error; info by default; for network, error shows only failed requests), contains shows only entries with this text, and waitSeconds is the most seconds to wait when there’s nothing yet. Collecting starts at the first read and goes on until the tab is closed. Requests count from that moment, so to see the ones made while loading, use reload of browser_act and read again. Headers, cookies, what is sent to regular websites, and what happens while your user has taken over are never provided.',
       requestHelp:
         'Ask your user to take over, for example to sign in, enter a verification code or do a human verification, or when you’re stuck. message says in one sentence what they should do. It waits until your user hands back or time runs out (waitSeconds, at most 50 seconds). If it returns waiting, call it again with the same contents to keep waiting. While your user has taken over, you can’t see the screen or do anything in it.',
       requestApproval:
-        'Ask your user to approve a button that sends something, such as paying, submitting, publishing or deleting. Also asks whether hidden fields of the password manager may be filled in on a new site: give tab, ref (the field to fill in) and secretId. Once approved, use fill without approvalId. For a button, give tab and ref, what (one sentence that says what will happen), target (who or what it concerns) and amount (the amount of money). Your user sees what you wrote next to the button’s actual text and website. An approval works once, for 10 minutes, and stops working if the page or what was filled in changes. It waits until your user decides or time runs out. If it returns waiting, call it again with approvalId to keep waiting. After it returns approved, do the same action on the same ref with browser_act, and include approvalId.',
+        'Ask your user to approve a button that sends something, such as paying, submitting, publishing or deleting. Also asks whether hidden fields of the password manager may be filled in on a new site: give tab, ref (the field to fill in) and secretId. Once approved, use fill without approvalId. Also asks to read a website’s responses: give tab and request (an id from network). The yes covers only this tab and that website, until the tab is closed. For a button, give tab and ref, what (one sentence that says what will happen), target (who or what it concerns) and amount (the amount of money). Your user sees what you wrote next to the button’s actual text and website. An approval works once, for 10 minutes, and stops working if the page or what was filled in changes. It waits until your user decides or time runs out. If it returns waiting, call it again with approvalId to keep waiting. After it returns approved, do the same action on the same ref with browser_act, and include approvalId.',
       preview:
         'For the web app: the last screen and the tabs of the person’s own browser, for its card on the project’s home page.',
       state:
@@ -2349,11 +2349,13 @@ ${lines}`,
         `${count(n, 'earlier entry', 'earlier entries')} not listed. Narrow it down with level or contains`,
       flooded: 'This page has too many messages, and some weren’t kept',
       sent: 'Sent:',
+      sentWithheld: '(what is sent to a regular website isn’t provided)',
       answered: 'Received:',
       noContent: '(none, or no longer available)',
       cut: '(the rest is too long and isn’t listed)',
       binary: (bytes: number) => `(not text, ${sizeText(bytes)})`,
-      contentsNotShown: 'The contents of requests can only be seen for apps opened with app of browser_open',
+      contentsNotShown:
+        'To see what this website answered, ask your user with request_approval, giving tab and request',
     },
     /** The newest push could not be built, so an older version was opened. */
     behind: (n: number) => `The last build failed, so version ${n} was opened. Look at the errors with get_app`,
@@ -2380,7 +2382,10 @@ ${lines}`,
       badApproval:
         'This approvalId can’t be used: it wasn’t approved, was already used, has expired, or is for another button. Use request_approval again',
       askedSite: (item: string, host: string) => `Wants to fill in “${item}” on ${host}`,
-      approvalMissing: 'Give tab, ref and what (or secretId), or the approvalId you got before',
+      askedContents: (host: string) => `Wants to read what ${host} answers`,
+      noRequest: 'The list has no request with this id. Look it up with network of browser_devtools',
+      noWebsite: 'Only the responses of http and https websites can be asked for',
+      approvalMissing: 'Give tab, ref and what (or secretId), or tab and request, or the approvalId you got before',
       actionNeeds: (action: string, need: string) => `${action} needs ${need}`,
       approvals: (max: number) =>
         `At most ${count(max, 'request')} can wait for approval at once. Wait until your user has handled them`,

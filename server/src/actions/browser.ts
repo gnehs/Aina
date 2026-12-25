@@ -97,6 +97,8 @@ type Question =
     }
   /** To fill in what an item of the password manager hides, on a site new to it. */
   | { readonly type: 'fill'; readonly what: string; readonly site: SiteQuestion }
+  /** To read what this website answers the tab, until the tab is closed. */
+  | { readonly type: 'contents'; readonly what: string; readonly origin: string }
 type Approval = {
   readonly id: string
   readonly tab: TabId
@@ -113,6 +115,8 @@ type Lane = {
   lastAt: number
   help: Help | null
   readonly approvals: Map<string, Approval>
+  /** The websites whose answers the person agreed to let the agent read, by tab. Here and nowhere else. */
+  readonly readable: Map<TabId, Set<string>>
   /** Downloads since the agent's last answer. */
   downloads: DownloadNote[]
   /** The token the agent last came with: a download that ends later is filed in its name. */
@@ -156,6 +160,7 @@ type DeskApproval = {
       readonly type: 'fill'
       readonly site: { readonly name: string; readonly origin: string; readonly hidden: readonly string[] }
     }
+  | { readonly type: 'contents'; readonly origin: string }
 )
 export type DeskState = {
   readonly ready: boolean
@@ -323,17 +328,19 @@ export function shownUrl(url: string): string {
 /** Pictures of a film are small, so the next ones leave before the first is on the screen: a far screen stays smooth. */
 const filmsAhead = 3
 
-/** Something is still to come of it. A site that was agreed to is written down with the item, and that is all. */
+/** Something is still to come of it. A yes to filling in or to reading has had its effect, and that is all. */
 const isWaiting = (a: Approval) => a.state === 'waiting' || (a.state === 'approved' && a.question.type === 'press')
 
 /** What the record says of a question: what it names, and where. */
 const recordOf = (q: Question) => {
   if (q.type === 'press') return { label: q.seen.label, host: hostOf(q.seen.url) }
-  return { label: q.site.name, host: hostOf(q.site.origin) }
+  if (q.type === 'fill') return { label: q.site.name, host: hostOf(q.site.origin) }
+  return { label: null, host: hostOf(q.origin) }
 }
 const logKinds = {
   press: { asked: 'asked', approved: 'approved', rejected: 'rejected' },
   fill: { asked: 'asked', approved: 'site_agreed', rejected: 'rejected' },
+  contents: { asked: 'contents_asked', approved: 'contents_agreed', rejected: 'contents_rejected' },
 } as const
 
 export function createBrowser(deps: BrowserDeps) {
@@ -368,7 +375,11 @@ export function createBrowser(deps: BrowserDeps) {
     (e, body) => onEvent(e, body),
     () => {
       appTabs.forgetAll()
-      for (const desk of desks.values()) desk.current = false
+      for (const desk of desks.values()) {
+        desk.current = false
+        // A program started anew may count tabs from the beginning.
+        for (const lane of desk.lanes.values()) stopReading(lane)
+      }
     },
   )
   const link = typeof reached === 'string' ? null : reached
@@ -456,6 +467,14 @@ export function createBrowser(deps: BrowserDeps) {
     }
     return desk
   }
+  /** What the person agreed to let be read, and what they are still asked of that, ends for every tab not kept. */
+  function stopReading(lane: Lane, kept: ReadonlySet<TabId> = new Set()) {
+    for (const tab of lane.readable.keys()) if (!kept.has(tab)) lane.readable.delete(tab)
+    for (const a of lane.approvals.values()) {
+      if (a.question.type === 'contents' && a.state === 'waiting' && !kept.has(a.tab)) a.state = 'expired'
+    }
+  }
+
   const laneOf = (desk: Desk, agentId: AgentId): Lane => {
     let lane = desk.lanes.get(agentId)
     if (!lane) {
@@ -466,6 +485,7 @@ export function createBrowser(deps: BrowserDeps) {
         lastAt: 0,
         help: null,
         approvals: new Map(),
+        readable: new Map(),
         downloads: [],
         grantee: null,
       }
@@ -540,6 +560,7 @@ export function createBrowser(deps: BrowserDeps) {
 
   function deskApproval({ id, tab, at, question: q }: Approval): DeskApproval {
     const about = { id, tab, what: q.what, expiresAt: new Date(at + browserPolicy.approvalMs).toISOString() }
+    if (q.type === 'contents') return { ...about, type: q.type, origin: q.origin }
     if (q.type === 'fill') {
       const { name, origin, hidden } = q.site
       return { ...about, type: q.type, site: { name, origin, hidden } }
@@ -617,6 +638,8 @@ export function createBrowser(deps: BrowserDeps) {
     desk.running = now.running
     desk.tabs = now.tabs
     desk.current = true
+    const open = new Set(now.tabs.map((t) => t.id))
+    for (const lane of desk.lanes.values()) stopReading(lane, open)
     // A picture of a tab that is closed is not shown again.
     const shot = shots.get(desk.key)
     if (shot && !now.tabs.some((t) => t.id === shot.tab)) shots.drop(desk.key)
@@ -958,7 +981,9 @@ export function createBrowser(deps: BrowserDeps) {
       const call = callOf(h)
       const { desk, lane } = call
       return asAgent(call, async (step) => {
-        const { value } = await step('look', { profile: desk.key, lane: lane.agentId, tab, want })
+        // Asked for as it is sent, so that what has ended by now is not among them.
+        const readable = [...(lane.readable.get(tab) ?? [])]
+        const { value } = await step('look', { profile: desk.key, lane: lane.agentId, tab, want, readable })
         note(desk, lane.agentId, 'devtools', { host: hostOf(value.tab.url) }, true)
         const inSource = (said: string) => appTabs.places(h.session, value.tab.app, said)
         return { ...tabShape(value.tab), ...devtoolsText(value.seen, want, inSource) }
@@ -1114,6 +1139,27 @@ export function createBrowser(deps: BrowserDeps) {
         return site === 'agreed' ? null : { type: 'fill', what: what ?? '', site }
       })
       return approval ? decided(call.desk, approval, input.waitSeconds) : { state: 'approved' as const }
+    },
+
+    /**
+     * Asks the person whether the agent may read what a website answers in this tab. Which website is taken from
+     * the browser's own record of the request, never from what the agent says.
+     */
+    async requestContents(h: Handle, input: { tab: TabId; request: number; what: string | null; waitSeconds: number }) {
+      const call = callOf(h)
+      const { desk, lane } = call
+      const { tab, request, what } = input
+      const approval = await putTo(call, tab, async (step) => {
+        const want: AgentLook = { show: 'request', request, level: 'info', contains: '', since: null, waitMs: 0 }
+        const about = { profile: desk.key, lane: lane.agentId, tab, want, readable: [] }
+        const { requests, origin, contents } = (await step('look', about)).value.seen
+        // One made while the person was in control is answered as one that never was.
+        if (!requests.length) return fail.notAllowed(text.browser.rules.noRequest)
+        if (contents?.of === 'app' || (origin !== null && lane.readable.get(tab)?.has(origin))) return null
+        if (origin === null) return fail.notAllowed(text.browser.rules.noWebsite)
+        return { type: 'contents', what: what ?? '', origin }
+      })
+      return approval ? decided(desk, approval, input.waitSeconds) : { state: 'approved' as const }
     },
   }
 
@@ -1287,13 +1333,14 @@ export function createBrowser(deps: BrowserDeps) {
       if (input.decision === 'take') await take(desk, lane)
       else {
         const yes = input.decision === 'approve'
-        const { question: q } = a
+        const { question: q, tab } = a
         // An item that changed while they were being asked is not what they were shown, so the agent asks again.
         if (yes && q.type === 'fill' && !deps.secrets().agree(desk.userId, q.site)) {
           a.state = 'expired'
           changed(desk)
           return fail.notAllowed(text.browser.rules.notWaiting)
         }
+        if (yes && q.type === 'contents') lane.readable.set(tab, new Set([...(lane.readable.get(tab) ?? []), q.origin]))
         a.state = yes ? 'approved' : 'rejected'
         note(desk, lane.agentId, logKinds[q.type][a.state], recordOf(q))
       }
@@ -1346,6 +1393,7 @@ export function createBrowser(deps: BrowserDeps) {
       for (const lane of desk.lanes.values()) {
         lane.turn++
         for (const a of lane.approvals.values()) if (isWaiting(a)) a.state = 'expired'
+        stopReading(lane)
       }
       shots.drop(desk.key)
       await ask('wipe', { profile: desk.key })
@@ -1439,7 +1487,12 @@ export function createBrowser(deps: BrowserDeps) {
                 : []),
               ...asked.map(({ id, question: q }) => {
                 const { label, host } = recordOf(q)
-                const message = q.type === 'press' || host === null ? q.what : text.browser.rules.askedSite(label, host)
+                const message =
+                  q.type === 'press' || host === null
+                    ? q.what
+                    : q.type === 'fill'
+                      ? text.browser.rules.askedSite(label ?? '', host)
+                      : text.browser.rules.askedContents(host)
                 return { id, agent, kind: 'approval' as const, message }
               }),
             ]

@@ -49,6 +49,12 @@ export const devtoolsPolicy = {
   agentChars: 20_000,
   /** Of each of the two contents of one request. */
   agentContentChars: 10_000,
+  /**
+   * Of a longer content only this much is masked: all of a million takes most of a second with many passwords. The end
+   * of that is never shown, where the cut may have left a part of one.
+   */
+  maskedChars: 100_000,
+  maskedEndChars: 10_000,
   /** Messages within a second before collecting stops until the next one. */
   floodMessages: 20_000,
   floodPauseMs: 1_000,
@@ -67,6 +73,8 @@ type Ask = Kept<RequestEntry> & {
   readonly loader: string
   /** Whether Chromium sends the headers that really went over the network, in an event of their own. */
   extra: boolean
+  /** The person was in control at some time before it was over, so what came back may hold their doing. */
+  overlapped: boolean
   statusText: string
   requestHeaders: readonly Header[]
   responseHeaders: readonly Header[]
@@ -165,6 +173,8 @@ const isSame = (a: ConsoleEntry, b: ConsoleEntry) =>
   a.pieces.length === b.pieces.length &&
   a.pieces.every((p, i) => p.text === b.pieces[i]?.text)
 const originOf = (url: string) => (URL.canParse(url) ? new URL(url).origin : '')
+/** null: not the address of a website. */
+const webOrigin = (url: string) => (/^https?:/i.test(url) && URL.canParse(url) ? new URL(url).origin : null)
 const isBad = (r: RequestEntry) => r.state === 'failed' || (r.status ?? 0) >= 400
 
 export function createDevtools(opts: DevtoolsOptions) {
@@ -446,6 +456,7 @@ export function createDevtools(opts: DevtoolsOptions) {
       startedAt: Number(p.timestamp ?? 0),
       loader: String(p.loaderId ?? ''),
       extra: true,
+      overlapped: false,
       statusText: '',
       requestHeaders,
       responseHeaders: [],
@@ -525,6 +536,7 @@ export function createDevtools(opts: DevtoolsOptions) {
         track.session = session
         // Said of the page Chromium shows in place of one that failed, too. That one stays failed.
         if (ask.entry.state === 'failed') return
+        ask.overlapped = opts.personActs() || opts.personUntil() >= ask.entry.at
         return amend(ask, { size: Number(p.encodedDataLength), ms, state: 'done' })
       case 'Network.loadingFailed': {
         const cors = (p.corsErrorStatus as Json | undefined)?.corsError
@@ -669,7 +681,8 @@ export function createDevtools(opts: DevtoolsOptions) {
       // Of the ones on the way there is none, and the last one's must not pass for theirs.
       hops.at(-1) === ask ? opts.send('Network.getResponseBody', { requestId: id }, session).catch(() => null) : null,
     ])
-    const body = String(got?.body ?? '')
+    // Sent on while this was asked, the body would be another address's.
+    const body = hops.at(-1) === ask ? String(got?.body ?? '') : ''
     // Chromium 156 answers with nothing for what a page took as a Blob.
     const lost =
       body === '' && ask.responseHeaders.some(([n, v]) => n.toLowerCase() === 'content-length' && Number(v) > 0)
@@ -740,10 +753,11 @@ export function createDevtools(opts: DevtoolsOptions) {
       failure: e.failure && mask.text(e.failure),
       from: from(e.from),
     })
-    const rest = { latest: seq, fresh, flooded, contents: null }
+    const rest = { latest: seq, fresh, flooded, origin: null, contents: null }
     if (want.show === 'request') {
       const one = asks.filter((a) => a.by === 'agent' && a.entry.n === want.request)
-      return { ...rest, omitted: 0, lines: [], requests: one.map(asRequest) }
+      const origin = one[0] ? webOrigin(one[0].entry.url) : null
+      return { ...rest, origin, omitted: 0, lines: [], requests: one.map(asRequest) }
     }
     if (want.show === 'network') {
       const found = mine(asks)
@@ -875,28 +889,46 @@ export function createDevtools(opts: DevtoolsOptions) {
       }
     },
 
-    /** `isOwn`: whether an address is of the page an agent made that this tab is for. */
+    /**
+     * `isOwn`: whether an address is of the page an agent made that this tab is for. `readable`: the websites
+     * whose answers the person agreed to let the agent read in this tab.
+     */
     async agentLook(
       want: AgentLook,
       maskOf: () => Mask,
       fresh: boolean,
       signal: AbortSignal,
       isOwn: (url: string) => boolean,
+      readable: readonly string[],
     ): Promise<AgentSeen> {
       if (want.show === 'request') {
         const seen = look(want, maskOf(), fresh)
         const ask = seen.requests.length ? askOf(want.request ?? 0) : undefined
-        if (!ask || !isOwn(ask.entry.url)) return seen
+        if (!ask) return seen
+        const own = isOwn(ask.entry.url)
+        // Compared whole: another scheme, port or host that only looks like it is another website.
+        if (!own && !(seen.origin !== null && readable.includes(seen.origin))) return seen
+        if (!own && (ask.entry.state !== 'done' || ask.overlapped)) {
+          return { ...seen, contents: { of: 'site', response: null } }
+        }
         const { request, response } = await contents(ask)
         const mask = maskOf()
-        const shown = (c: Content): Content =>
-          c && 'text' in c
-            ? {
-                text: mask.text(c.text).slice(0, policy.agentContentChars),
-                cut: c.cut || c.text.length > policy.agentContentChars,
-              }
-            : c
-        return { ...seen, contents: { request: shown(request), response: shown(response) } }
+        const shown = (c: Content): Content => {
+          if (!c || !('text' in c)) return c
+          const long = c.text.length > policy.maskedChars
+          const masked = mask.text(long ? c.text.slice(0, policy.maskedChars) : c.text)
+          const end = long ? Math.max(0, masked.length - policy.maskedEndChars) : masked.length
+          return {
+            text: masked.slice(0, Math.min(end, policy.agentContentChars)),
+            cut: c.cut || c.text.length > policy.agentContentChars,
+          }
+        }
+        return {
+          ...seen,
+          contents: own
+            ? { of: 'app', request: shown(request), response: shown(response) }
+            : { of: 'site', response: shown(response) },
+        }
       }
       const until = Date.now() + want.waitMs
       for (;;) {

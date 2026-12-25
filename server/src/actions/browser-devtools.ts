@@ -32,8 +32,9 @@ function linesOf(seen: AgentSeen, show: AgentLook['show']): string[] {
   if (show === 'console') return seen.lines.map(lineText)
   const list = seen.requests.map((r) => `${r.n} ${requestText(r)}`)
   if (show === 'network' || !seen.contents) return list
-  const { request, response } = seen.contents
-  return [...list, contentText(said.sent, request), contentText(said.answered, response)]
+  const { contents } = seen
+  const sent = contents.of === 'app' ? contentText(said.sent, contents.request) : `${said.sent}\n${said.sentWithheld}`
+  return [...list, sent, contentText(said.answered, contents.response)]
 }
 
 /** `inSource` turns places in a page's build into places in its source. */
@@ -42,7 +43,8 @@ export function devtoolsText(seen: AgentSeen, want: AgentLook, inSource: (said: 
   const lines = linesOf(seen, want.show)
   const hints = [
     ...(network && seen.fresh ? [said.fresh] : []),
-    ...(want.show === 'request' && lines.length && !seen.contents ? [said.contentsNotShown] : []),
+    // Only a website can be asked about.
+    ...(seen.origin !== null && !seen.contents ? [said.contentsNotShown] : []),
     ...(seen.omitted ? [said.omitted(seen.omitted)] : []),
     ...(seen.flooded && !network ? [said.flooded] : []),
   ]
