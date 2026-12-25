@@ -702,6 +702,10 @@ describe('what an app may do', () => {
     const at = (await overview(w, ann.session, p, reader)).live?.url ?? ''
     const a = await loginOf(ann).open(at)
     expect((await a.api('database.query', rowsOf(diary))).status).toBe(200)
+    // How a table is looked at is not an app's to know.
+    const listed = await (await a.api('database.tables', {})).text()
+    expect(listed).toContain('日記')
+    expect(listed).not.toContain('"views"')
     w.hide(ann, p, diary)
     expect((await a.api('database.query', rowsOf(diary))).status).toBe(404)
     const { basis: now } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })

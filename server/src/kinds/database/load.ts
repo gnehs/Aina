@@ -67,6 +67,12 @@ export function findTable(view: ReadView, tableId: string): DbTable | null {
   return row && view.findNode(row.node_id as NodeId)?.kind === 'database' ? toTable(row) : null
 }
 
+/** A view of this database by its id; null where it or its table is not there. */
+export function findView(view: ReadView, nodeId: NodeId, viewId: string): ViewRow | null {
+  const row = view.get(dbViewsTable, { node_id: nodeId, view_id: viewId })
+  return row && findTable(view, row.table_id)?.nodeId === nodeId ? row : null
+}
+
 const reliedOn = (view: ReadView, table: DbTable): DbTable => {
   view.depend(dbTablesTable, { table_id: table.id })
   return table

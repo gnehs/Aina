@@ -142,13 +142,12 @@ import {
   linkable,
   queryTable,
   saveRows,
-  setView,
   tableNames,
   tableRows,
   writeRowsAction,
   writeTablesAction,
 } from './kinds/database/actions'
-import { findTable, initDatabase } from './kinds/database/load'
+import { findTable, findView, initDatabase } from './kinds/database/load'
 import { listTables, querySql } from './kinds/database/sql'
 import { dbColumnsTable, dbRowsTable, dbTablesTable, dbViewsTable } from './kinds/database/tables'
 import {
@@ -369,7 +368,6 @@ export const actions: readonly ActionDef[] = [
   changeTablesAction,
   writeTablesAction,
   tableNames,
-  setView,
   changeView,
   tableRows,
   linkable,
@@ -483,8 +481,9 @@ export const actions: readonly ActionDef[] = [
 registerNodeInit('sheet', initSheet)
 registerNodeInit('database', initDatabase)
 registerPartName('database', (view, nodeId, id) => {
+  // An embed names a table or one of its views.
   const table = findTable(view, id)
-  return table?.nodeId === nodeId ? table.name : null
+  return table?.nodeId === nodeId ? table.name : (findView(view, nodeId, id)?.name ?? null)
 })
 registerNodeInit('app', initApp)
 registerFileRefs(refsOfFiles, mimeOfVersion)
@@ -696,7 +695,6 @@ export const contracted = {
   'database.change_tables': changeTablesAction,
   'database.table_names': tableNames,
   'database.write_tables': writeTablesAction,
-  'database.set_view': setView,
   'database.change_view': changeView,
   'database.rows': tableRows,
   'database.linkable': linkable,

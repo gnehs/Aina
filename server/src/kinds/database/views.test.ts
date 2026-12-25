@@ -34,7 +34,7 @@ async function setup() {
   const add = async (name: string, type: ViewType) =>
     (await must<{ viewId: string }>('database.change_view', { nodeId, change: { op: 'add', name, type } })).viewId
   const set = (viewId: string | undefined, config: Partial<Record<keyof ViewConfig, unknown>>) =>
-    act('database.set_view', { nodeId, config, ...(viewId ? { viewId } : {}) })
+    act('database.change_view', { nodeId, config, change: { op: 'set', ...(viewId ? { viewId } : {}) } })
   const schema = (...ops: Record<string, unknown>[]) => act('database.change_schema', { nodeId, ops, discard: true })
   const undo = async () => {
     const { changes } = await w.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', { projectId })
@@ -137,5 +137,175 @@ test('an export follows the view it names, and an agent told of no view gets the
   ]
   expect(first).toBe(all)
   expect(second).toBeLessThan(first)
+  w.close()
+})
+
+const told = (r: Outcome<unknown>) => (r.ok ? 'ok' : issues(r))
+
+test('a view is set up in one call, by the names of columns and options', async () => {
+  const { w, ann, projectId, act, must, nodeId, views, schema } = await setup()
+  const added = await schema(
+    { op: 'add', name: '回程', type: 'date' },
+    { op: 'add', name: '付款', type: 'select', options: ['已付款', '未付款'] },
+    { op: 'add', name: '訂好了', type: 'bool' },
+  )
+  expect(added.ok).toBe(true)
+  const make = (name: string, type: ViewType, config: object) =>
+    must<{ viewId: string }>('database.change_view', { nodeId, change: { op: 'add', name, type }, config })
+  await make('回程月曆', 'calendar', { date: '回程' })
+  await make('沒付的', 'table', {
+    filters: [
+      { column: '付款', op: 'eq', value: '未付款' },
+      { column: '訂好了', op: 'eq', value: false },
+    ],
+    sorts: [{ column: '日期', desc: false }],
+    summaries: { 名稱: 'count' },
+  })
+  const [, calendar, unpaid] = await views()
+  const { columns } = await w.ok<{ columns: { id: string; name: string; options: { id: string }[] }[] }>(
+    ann.session,
+    'database.rows',
+    { projectId, nodeId },
+  )
+  const column = (name: string) => columns.find((c) => c.name === name)
+  expect(calendar?.config.date).toBe(column('回程')?.id)
+  expect(unpaid?.config).toMatchObject({
+    filters: [
+      { column: column('付款')?.id, op: 'eq', value: column('付款')?.options[1]?.id },
+      { column: column('訂好了')?.id, op: 'empty' },
+    ],
+    sorts: [{ column: 'col_date', desc: false }],
+    summaries: { col_name: 'count' },
+  })
+
+  // What the screen would only pass over is refused, and nothing is made.
+  const refused = async (config: object) =>
+    told(await act('database.change_view', { nodeId, change: { op: 'add', name: '壞的', type: 'calendar' }, config }))
+  expect(await refused({ date: '名稱' })).toContain('不是日期欄')
+  expect(await refused({ cover: '名稱' })).toContain('不是檔案欄')
+  expect(await refused({ filters: [{ column: '付款', op: 'eq', value: '欠著' }] })).toContain('已付款')
+  expect(await refused({ filters: [{ column: '日期', op: 'gte' }] })).toContain('value')
+  expect(
+    await act('database.change_view', {
+      nodeId,
+      change: { op: 'set' },
+      config: { summaries: { 名稱: 'sum' } },
+    }),
+  ).toMatchObject({ error: { issues: [{ path: 'config.summaries', message: expect.stringContaining('總和') }] } })
+  expect(await refused({ widths: { 名稱: 100, col_name: 200 } })).toContain('寫了兩次')
+  expect(await refused({ hidden: ['沒這欄'] })).toContain('沒這欄')
+  expect((await views()).length).toBe(3)
+
+  const change = async (input: object) => told(await act('database.change_view', { nodeId, ...input }))
+  expect(await change({ change: { op: 'set' } })).toContain('config')
+  expect(await change({ change: { op: 'rename', viewId: 'view_table', name: 'x' }, config: {} })).toContain('config')
+})
+
+test('an agent makes a calendar and embeds it in a document, over MCP from start to end', async () => {
+  const { w, ann, projectId } = await setup()
+  const mcp = await w.mcp(w.agentSession(w.agent(ann, '小波')))
+  const call = async <T>(tool: string, input: Record<string, unknown>) => {
+    const r = await mcp.call(tool, { projectId, ...input })
+    if (r.isError) throw new Error(r.text)
+    return JSON.parse(r.text) as { value: T; change: { rev: number; changeId: string } }
+  }
+  let basis = (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis
+  const write = async <T>(tool: string, input: Record<string, unknown>) => {
+    const r = await call<T>(tool, {
+      basis,
+      reason: '排行程',
+      ...input,
+    })
+    basis = r.change.rev
+    return r
+  }
+  const { id: nodeId } = (
+    await write<{ id: string }>('create_node', {
+      parentId: null,
+      kind: 'database',
+      title: '旅行',
+    })
+  ).value
+  const change = { op: 'add', name: '行程月曆', type: 'calendar' }
+  const made = await write<{ viewId: string }>('change_view', { nodeId, change, config: { date: '日期' } })
+  type Listed = { databases: { nodeId: string; tables: { views: unknown[] }[] }[] }
+  const list = async () =>
+    (await call<Listed>('list_tables', {})).value.databases.find((d) => d.nodeId === nodeId)?.tables[0]?.views
+  const calendar = { viewId: made.value.viewId, name: '行程月曆', type: 'calendar' }
+  expect(await list()).toEqual([expect.objectContaining({ name: '表格', type: 'table' }), calendar])
+  const docId = (await write<{ id: string }>('create_node', { parentId: null, kind: 'doc', title: '計畫' })).value.id
+  const embed = `aina://database/${nodeId}?view=${made.value.viewId}`
+  await write('insert_doc', { nodeId: docId, afterBlockId: null, markdown: `![](${embed})` })
+  const read = async () => (await call<{ markdown: string }>('read_doc', { nodeId: docId })).value.markdown
+  expect(await read()).toContain(`![旅行・行程月曆](${embed})`)
+
+  // The order is the screen's: what is moved to the front is the default.
+  await write('change_view', { nodeId, change: { op: 'move', viewId: made.value.viewId, after: null } })
+  expect((await list())?.[0]).toEqual(calendar)
+  const gone = await write('change_view', { nodeId, change: { op: 'delete', viewId: made.value.viewId } })
+  expect(await read()).toContain(`![旅行](${embed})`)
+  const { changes } = (await call<{ changes: { id: string; reason: string }[] }>('list_changes', {})).value
+  expect(changes.find((c) => c.id === gone.change.changeId)?.reason).toBe('排行程')
+  await call('undo', { changeId: gone.change.changeId, reason: '收回' })
+  basis = (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis
+  expect(await read()).toContain(`![旅行・行程月曆](${embed})`)
+  // Nothing of a deleted table is read, the names of its views included.
+  await write('change_tables', { nodeId, ops: [{ op: 'add', name: '別的' }] })
+  await write('change_tables', { nodeId, ops: [{ op: 'delete', table: '資料表 1' }] })
+  expect(await read()).toContain(`![旅行](${embed})`)
+  await mcp.close()
+  w.close()
+})
+
+test('the views of a database kept from an agent are not there for it, by name either', async () => {
+  const { w, ann, projectId, nodeId, add, act } = await setup()
+  const secret = '薪資月曆'
+  const viewId = await add(secret, 'calendar')
+  const agent = w.agentSession(w.agent(ann, '小波'))
+  const { id: docId } = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+    projectId,
+    basis: (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis,
+    parentId: null,
+    kind: 'doc',
+    title: '計畫',
+  })
+  const markdown = `![](aina://database/${nodeId}?view=${viewId})`
+  const inserted = await act('doc.insert_blocks', { nodeId: docId, afterBlockId: null, markdown })
+  expect(inserted.ok).toBe(true)
+  const embedded = () => w.ok<{ markdown: string }>(agent, 'doc.read', { projectId, nodeId: docId })
+  expect((await embedded()).markdown).toContain(`![景點・${secret}]`)
+
+  w.hide(ann, projectId, nodeId)
+  expect((await embedded()).markdown.trim()).toBe(markdown)
+  const reason = { reason: '試試' }
+  const change = (c: object, at = nodeId) => act('database.change_view', { nodeId: at, change: c, ...reason }, agent)
+  const said = [
+    await change({ op: 'rename', viewId, name: '改' }),
+    await change({ op: 'delete', viewId }),
+    await w.ok(agent, 'database.tables', { projectId }),
+    await w.ok(agent, 'history.list_changes', { projectId }),
+    await w.ok(agent, 'search.query', { query: '薪資' }),
+  ]
+  expect(said[0]).toEqual(await change({ op: 'rename', viewId, name: '改' }, w.unknownNodeId()))
+  expect(said[0]).toMatchObject({ error: { code: 'not_found' } })
+  expect(JSON.stringify(said)).not.toContain('薪資月')
+  w.close()
+})
+
+test('only who may edit changes a view, and the history says who did and why', async () => {
+  const { w, ann, projectId, nodeId, act, views } = await setup()
+  const eve = w.user('阿寶')
+  w.grant(eve, projectId, 'view', ann)
+  const change = { op: 'add', name: '偷加', type: 'table' }
+  expect(await act('database.change_view', { nodeId, change }, eve.session)).toMatchObject({
+    error: { code: 'forbidden' },
+  })
+  expect((await views()).length).toBe(1)
+  const agent = w.agentSession(w.agent(ann, '小波'))
+  expect((await act('database.change_view', { nodeId, change }, agent)).ok).toBe(false)
+  expect((await act('database.change_view', { nodeId, change, reason: '整理' }, agent)).ok).toBe(true)
+  const { changes } = await w.ok<{ changes: { reason: string }[] }>(ann.session, 'history.read_changes', { projectId })
+  expect(changes[0]).toMatchObject({ reason: '整理' })
+  expect(JSON.stringify(changes[0])).toContain('新增版面「偷加」')
   w.close()
 })

@@ -122,7 +122,7 @@ describe('tables of one database', () => {
     })
     const [number] = (await s.read<Rows>('database.rows', { tableId: orderId })).columns
     const filters = [{ column: number?.id, op: 'contains', value: 'A' }]
-    await s.must('database.set_view', { table: '訂單', config: { filters } })
+    await s.must('database.change_view', { table: '訂單', change: { op: 'set' }, config: { filters } })
 
     await s.tables([
       { op: 'rename', table: '訂單', name: '採購單' },
@@ -218,7 +218,7 @@ describe('saying which table', () => {
       ['database.query', {}],
       ['database.write_rows', { rows: [{ cells: { 名稱: 'x' } }] }],
       ['database.change_schema', { ops: [{ op: 'add', name: '新', type: 'text' }] }],
-      ['database.set_view', { config: { filters: [] } }],
+      ['database.change_view', { change: { op: 'set' }, config: { filters: [] } }],
     ]
     for (const [action, input] of inputs) {
       const said = await s.why(action, input)

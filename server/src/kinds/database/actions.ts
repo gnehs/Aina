@@ -13,7 +13,7 @@ import { text } from '../../core/text'
 import { changeLog, writeAll } from './describe'
 import { newViewId } from './ids'
 import { linksOf, linksState, loadTable, rowRefs } from './links'
-import { databaseNode, loadColumns, loadRows, loadTables, loadView, loadViews, tableIn } from './load'
+import { type DbTable, databaseNode, loadColumns, loadRows, loadTables, loadView, loadViews, tableIn } from './load'
 import {
   type Cells,
   type Column,
@@ -21,9 +21,11 @@ import {
   digestOf,
   type Filter,
   type FilterOp,
+  filterFits,
   filterOps,
   filterRows,
   fitConfig,
+  fitsSlot,
   fold,
   isBlank,
   isLink,
@@ -43,10 +45,10 @@ import {
   viewTypes,
 } from './model'
 import { keysBetween } from './positions'
-import { columnOrFail, readOrFail, writeRows } from './rows'
+import { columnOrFail, findColumn, readOrFail, writeRows } from './rows'
 import { ColumnOpSchema, changeSchema, columnFacts, losesSomething } from './structure'
 import { changeTables, TableOpSchema } from './table-ops'
-import { dbViewsTable, ViewConfigSchema, viewConfigOf } from './tables'
+import { dbViewsTable, ViewConfigSchema, type ViewRow, viewConfigOf } from './tables'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
@@ -387,88 +389,98 @@ export const changeTablesAction = defineAction({
 })
 
 /** A stored filter's value: what GivenValue takes, less what no column stores. */
-const StoredValue = z
-  .union([z.string(), z.number(), z.literal(true), z.array(z.string()).max(limits.options)])
-  .refine(short, { message: text.database.issues.filterTooLong })
+const StoredValue = z.union([z.string(), z.number(), z.literal(true), z.array(z.string()).max(limits.options)])
 const byColumn = <V extends z.ZodType>(value: V) => z.record(ColumnRef, value.nullable())
 
-export const setView = defineAction({
-  name: 'database.set_view',
-  summary: text.database.actions.setView,
-  mcp: null,
-  scope: 'project',
-  effect: 'write',
-  role: 'use',
-  input: z.object({
-    ...target,
-    basis: BasisSchema,
-    /** Left out: the first view. */
-    viewId: ViewIdSchema.optional(),
-    /** Only what changes. Null takes away a width, a summary, or the column a view is laid out by. */
-    config: z.strictObject({
-      filters: z
-        .array(z.strictObject({ column: ColumnRef, op: z.enum(filterOps), value: StoredValue.optional() }))
-        .max(limits.filters)
-        .optional(),
-      match: z.enum(['all', 'any']).optional(),
-      sorts: z
-        .array(z.strictObject({ column: ColumnRef, desc: z.boolean() }))
-        .max(limits.sorts)
-        .optional(),
-      hidden: z.array(ColumnRef).max(limits.columns).optional(),
-      widths: byColumn(z.number().int().min(40).max(1200)).optional(),
-      summaries: byColumn(z.enum(summaryKinds)).optional(),
-      date: ColumnRef.nullable().optional(),
-      end: ColumnRef.nullable().optional(),
-      cover: ColumnRef.nullable().optional(),
-    }),
-  }),
-  example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, config: { hidden: [] } },
-  run(tx, input) {
-    const table = tableIn(tx, input.nodeId, input.table)
-    const stored = loadView(tx, table, input.viewId)
-    const now = viewConfigOf(stored)
-    const own = loadColumns(tx, table)
-    const columns = linkColumns(own, linksOf(tx, table, own, []))
-    const { widths, summaries, date = now.date, end = now.end, cover = now.cover, ...rest } = input.config
-    // What a deleted column left in the view may be sent again: it is there for when an undo brings it back.
-    const known = new Set([...columns.map((c) => c.id), ...Object.values(columnsNamed(now)).flat()])
-    for (const [part, ids] of Object.entries(columnsNamed(input.config))) {
-      const id = ids.find((x) => !known.has(x))
-      if (id !== undefined) {
-        const names = text.joins.list(columns.map((c) => c.name))
-        fail.invalid([{ path: `config.${part}`, message: text.database.issues.noColumn(id, names) }])
-      }
-    }
-    const merged = ViewConfigSchema.parse({
-      ...now,
-      ...rest,
-      widths: withoutNulls({ ...now.widths, ...widths }),
-      summaries: withoutNulls({ ...now.summaries, ...summaries }),
-      date: date ?? undefined,
-      end: end ?? undefined,
-      cover: cover ?? undefined,
-    })
-    const whole = JSON.stringify(merged)
-    const config =
-      whole.length > limits.view
-        ? JSON.stringify(fitConfig(viewConfigOf({ ...stored, config: whole }), columns))
-        : whole
-    if (config.length > limits.view) fail.invalid([{ path: 'config', message: text.database.issues.viewTooBig }])
-    tx.put(dbViewsTable, { ...stored, config })
-    const log = changeLog(table.name)
-    log.structure(say('database', 'view', stored.name))
-    log.write(tx)
-    return { saved: true as const }
-  },
+/** Only what changes. Null takes away a width, a summary, or the column a view is laid out by. */
+const ViewSettings = z.strictObject({
+  filters: z.array(FilterSchema).max(limits.filters).optional(),
+  match: z.enum(['all', 'any']).optional(),
+  sorts: z
+    .array(z.strictObject({ column: ColumnRef, desc: z.boolean() }))
+    .max(limits.sorts)
+    .optional(),
+  hidden: z.array(ColumnRef).max(limits.columns).optional(),
+  widths: byColumn(z.number().int().min(40).max(1200)).optional(),
+  summaries: byColumn(z.enum(summaryKinds)).optional(),
+  date: ColumnRef.nullable().optional(),
+  end: ColumnRef.nullable().optional(),
+  cover: ColumnRef.nullable().optional(),
 })
+
+/**
+ * The view with what was given put over its settings. Columns go by name or id. What the screen would
+ * only pass over is refused, so that the caller is told instead of finding every row still shown.
+ */
+function configured(view: ReadView, table: DbTable, stored: ViewRow, given: z.infer<typeof ViewSettings>): ViewRow {
+  const t = text.database.issues
+  const now = viewConfigOf(stored)
+  const own = loadColumns(view, table)
+  const columns = linkColumns(own, linksOf(view, table, own, []))
+  // What a deleted column left in the view may be sent again: it is there for when an undo brings it back.
+  const left = new Set(Object.values(columnsNamed(now)).flat())
+  const columnAt = (ref: string, part: string) =>
+    left.has(ref) && !findColumn(columns, ref) ? null : columnOrFail(view, table.nodeId, columns, ref, `config.${part}`)
+  const idOf = (ref: string, part: string) => columnAt(ref, part)?.id ?? ref
+  const filterAt = (f: z.infer<typeof FilterSchema>, i: number): Filter => {
+    const column = columnAt(f.column, `filters.${i}`)
+    const value = StoredValue.safeParse(f.value).data
+    const asSent: Filter = { column: column?.id ?? f.column, op: f.op, ...(value === undefined ? {} : { value }) }
+    // The screen sends what is stored as it is. Anything else is read as query_table reads it.
+    if (!column || (opNeedsValue(f.op) && filterFits(asSent, column))) return asSent
+    return readFilter(view, table.nodeId, f, columns, `config.filters.${i}`)
+  }
+  const keyed = <V>(part: string, record: { readonly [ref: string]: V }) => {
+    const byId = new Map<string, V>()
+    for (const [ref, value] of Object.entries(record)) {
+      const id = value === null ? (findColumn(columns, ref)?.id ?? ref) : idOf(ref, part)
+      if (byId.has(id)) fail.invalid([{ path: `config.${part}`, message: t.sameColumnTwice(ref) }])
+      byId.set(id, value)
+    }
+    return Object.fromEntries(byId)
+  }
+  for (const [ref, kind] of Object.entries(given.summaries ?? {})) {
+    const column = columnAt(ref, 'summaries')
+    if (kind === null || !column) continue
+    const kinds = summariesOf(column.type)
+    if (!kinds.includes(kind)) {
+      const message = t.noSummary(column.name, text.joins.list(kinds))
+      fail.invalid([{ path: 'config.summaries', message }])
+    }
+  }
+  const laid = (slot: Slot) => {
+    const ref = given[slot]
+    if (ref === undefined) return now[slot]
+    if (ref === null) return undefined
+    const column = columnAt(ref, slot)
+    if (column && !fitsSlot(slot, column)) {
+      fail.invalid([{ path: `config.${slot}`, message: t.notSlot[slot](column.name) }])
+    }
+    return column?.id ?? ref
+  }
+  const merged = ViewConfigSchema.parse({
+    ...now,
+    match: given.match ?? now.match,
+    filters: given.filters?.map(filterAt) ?? now.filters,
+    sorts: given.sorts?.map((s, i) => ({ column: idOf(s.column, `sorts.${i}`), desc: s.desc })) ?? now.sorts,
+    hidden: given.hidden?.map((ref, i) => idOf(ref, `hidden.${i}`)) ?? now.hidden,
+    widths: withoutNulls({ ...now.widths, ...keyed('widths', given.widths ?? {}) }),
+    summaries: withoutNulls({ ...now.summaries, ...keyed('summaries', given.summaries ?? {}) }),
+    ...Object.fromEntries(slots.map((slot) => [slot, laid(slot)])),
+  })
+  const whole = JSON.stringify(merged)
+  const config =
+    whole.length > limits.view ? JSON.stringify(fitConfig(viewConfigOf({ ...stored, config: whole }), columns)) : whole
+  if (config.length > limits.view) fail.invalid([{ path: 'config', message: t.viewTooBig }])
+  return { ...stored, config }
+}
 
 const ViewName = z.string().trim().min(1).max(limits.name)
 
 export const changeView = defineAction({
   name: 'database.change_view',
   summary: text.database.actions.changeView,
-  mcp: null,
+  mcp: { tool: 'change_view' },
   scope: 'project',
   effect: 'write',
   role: 'use',
@@ -477,11 +489,15 @@ export const changeView = defineAction({
     basis: BasisSchema,
     change: z.discriminatedUnion('op', [
       z.strictObject({ op: z.literal('add'), name: ViewName, type: z.enum(viewTypes) }),
+      /** `viewId` left out: the first view. */
+      z.strictObject({ op: z.literal('set'), viewId: ViewIdSchema.optional() }),
       z.strictObject({ op: z.literal('rename'), viewId: ViewIdSchema, name: ViewName }),
       /** `after`: the view it goes behind, null for the front. */
       z.strictObject({ op: z.literal('move'), viewId: ViewIdSchema, after: ViewIdSchema.nullable() }),
       z.strictObject({ op: z.literal('delete'), viewId: ViewIdSchema }),
     ]),
+    /** What `add` sets the new view up with, and what `set` changes. Beside `change` so that it is listed once. */
+    config: ViewSettings.optional(),
   }),
   example: {
     projectId: exampleProject,
@@ -489,9 +505,12 @@ export const changeView = defineAction({
     nodeId: exampleNode,
     change: { op: 'add', name: text.examples.view, type: 'calendar' },
   },
-  run(tx, { nodeId, table: ref, change }) {
+  run(tx, { nodeId, table: ref, change, config }) {
     const table = tableIn(tx, nodeId, ref)
     const t = text.database
+    if (change.op === 'set' ? !config : change.op !== 'add' && config) {
+      fail.invalid([{ path: 'config', message: t.issues.configWith }])
+    }
     const log = changeLog(table.name)
     const views = loadViews(tx, table)
     const done = (viewId: string) => {
@@ -502,14 +521,18 @@ export const changeView = defineAction({
       if (views.length >= limits.views) fail.invalid([{ path: 'change', message: t.issues.tooManyViews(limits.views) }])
       const viewId = newViewId()
       const [pos = ''] = keysBetween(views.at(-1)?.pos ?? null, null, 1)
-      const config = JSON.stringify(newConfig(change.type, loadColumns(tx, table)))
+      const starts = JSON.stringify(newConfig(change.type, loadColumns(tx, table)))
       const { name, type } = change
-      tx.put(dbViewsTable, { node_id: nodeId, table_id: table.id, view_id: viewId, name, type, config, pos })
+      const fresh = { node_id: nodeId, table_id: table.id, view_id: viewId, name, type, config: starts, pos }
+      tx.put(dbViewsTable, config ? configured(tx, table, fresh, config) : fresh)
       log.structure(say('database', 'addView', change.name))
       return done(viewId)
     }
     const stored = loadView(tx, table, change.viewId)
-    if (change.op === 'rename') {
+    if (change.op === 'set') {
+      if (config) tx.put(dbViewsTable, configured(tx, table, stored, config))
+      log.structure(say('database', 'view', stored.name))
+    } else if (change.op === 'rename') {
       tx.put(dbViewsTable, { ...stored, name: change.name })
       log.structure(say('database', 'renameView', stored.name, change.name))
     } else if (change.op === 'delete') {

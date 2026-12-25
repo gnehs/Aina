@@ -128,7 +128,7 @@ CREATE TABLE _aina_doc_blocks (
 | 動作 | MCP 工具 | 角色 | 說明 |
 |---|---|---|---|
 | `database.query` | `query_table` | view | 依欄位名稱篩選、排序、分頁（一次最多 500 列），小計算符合條件的全部列。回傳欄位定義、`rowId`、值和 `basis`。反向關聯一格最多 20 個名稱，多的給 `totals`。`rowIds` 直接讀搜尋找到的列 |
-| `database.tables` | `list_tables` | view | 依資料庫分組，每張表的名稱、編號、欄位、選項、關聯、列數，和它在 SQL 裡的寫法 `sql` |
+| `database.tables` | `list_tables` | view | 依資料庫分組，每張表的名稱、編號、欄位、選項、關聯、列數，和它在 SQL 裡的寫法 `sql`。APP 以外的呼叫者另有 `views`（編號、名稱、種類，第一個是預設） |
 | `database.sql` | `query_sql` | view | 一句唯讀的 SQL，範圍是專案裡看得到的全部資料庫，可以 JOIN。在子程序的記憶體複本上執行（rationale 172–177） |
 | `database.write_rows` | `write_rows` | use | `{ rows: [{ rowId?, after?, cells }], deletes, addOptions }`，整批一起成功或退回，牽涉的文字一次最多 500 萬字。用到的欄位都 `tx.depend`。呼叫者看不到的關聯和檔案編號會留在格子裡 |
 | `database.write_tables` | `write_tables` | use | 同一個資料庫裡好幾張表的列，照順序寫，整批一起成功或退回。後面的表可以關聯到前面剛新增的列 |
@@ -136,9 +136,8 @@ CREATE TABLE _aina_doc_blocks (
 | `database.table_names` | 不給 MCP | view | 只有編號和名稱，網頁的分頁和選單用。省略 `nodeId` 是專案裡看得到的全部 |
 | `database.save_rows` | 不給 MCP，只有人能用 | use | 網頁自動儲存用：關聯和檔案的編號照原樣寫入（rationale 250） |
 | `database.change_schema` | `change_schema` | use | 新增、改名、改型態、加選項、換整份選項、搬動、刪除欄位，可以一次做好幾件。會清掉值的操作沒帶 `discard: true` 就退回並說明影響幾格；帶了就先建還原點。`dry_run` 只回傳影響 |
-| `database.change_view` | 不給 MCP | use | 新增、改名、搬動、刪除檢視。最後一個不能刪 |
+| `database.change_view` | `change_view` | use | 新增、改設定、改名、搬動、刪除檢視。最後一個不能刪。`config` 和 `change` 並列，`add` 和 `set` 才收；只送改變的部分，欄寬和小計一欄一欄合併，欄位可以寫名稱。指到不存在的欄位、或版面要的欄位型態不對會被退回 |
 | `database.linkable` | 不給 MCP | view | 關聯可以選的列：用打的字搜尋，或一次查最多 5,000 個名稱 |
-| `database.set_view` | 不給 MCP | use | 一個檢視的設定，只送改變的部分；欄寬和小計一欄一欄合併。指到不存在的欄位會被退回 |
 | `database.rows` | 不給 MCP | view | 網頁讀取：`since` 之後改過的列、欄位、檢視，加上總列數和摘要，用來發現刪除和倒回；沒動時只回 `unchanged` |
 
 指到一張表的動作都收 `table`：名稱或編號。資料庫只有一張表時可以省略；有好幾張又省略會退回並列出名稱。APP 省略時一律是建立時的第一張，編號由節點編號算出來（`firstTableId`）。

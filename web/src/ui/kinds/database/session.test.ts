@@ -118,7 +118,9 @@ async function setup(seed = 1) {
     },
     write: {
       writeRows: async (input) => (await send('database.save_rows', { nodeId, ...input })).changeId,
-      setView: async (input) => void (await send('database.set_view', { nodeId, ...input })),
+      setView: async ({ basis, viewId, config }) => {
+        await send('database.change_view', { nodeId, basis, change: { op: 'set', viewId }, config })
+      },
       async changeView(input) {
         const r = await send<Output<'database.change_view'>>('database.change_view', { nodeId, ...input })
         return { viewId: r.value.viewId, changeId: r.changeId }
@@ -156,7 +158,7 @@ async function setup(seed = 1) {
     const at = async () => ({ projectId, nodeId, basis: (await server()).basis })
     const change = { op: 'add', name: '另一個', type: 'table' }
     const { viewId } = await w.ok<{ viewId: string }>(ann.session, 'database.change_view', { ...(await at()), change })
-    await w.ok(ann.session, 'database.set_view', { ...(await at()), viewId, config })
+    await w.ok(ann.session, 'database.change_view', { ...(await at()), change: { op: 'set', viewId }, config })
     return viewId
   }
   return { nodeId, link, open, server, addView, net, chance, int, happen, through, close: () => w.close() }
@@ -486,6 +488,19 @@ describe('one table, step by step', () => {
     ])
     expect(b.unsaved()).toBe(false)
     expect((await server()).views.map((v) => [v.id, v.config.widths])).toEqual([['view_table', { col_name: 300 }]])
+    close()
+  })
+
+  test('a column retyped before the view was sent takes its filter along, and the rest is saved', async () => {
+    const { open, server, through, a, close } = await named('清水寺')
+    const b = await open()
+    await through(b.change([{ op: 'retype', column: 'col_date', type: 'text' }]))
+    // This screen has not read that yet, so what is chosen on it is still for a date.
+    on(a).setView({ filters: [{ column: 'col_date', op: 'gt', value: '2026-04-01' }], widths: { col_name: 300 } })
+    a.flush()
+    await through(a.save())
+    expect(a.snapshot().save.kind).toBe('saved')
+    expect((await server()).views[0]?.config).toMatchObject({ filters: [], widths: { col_name: 300 } })
     close()
   })
 

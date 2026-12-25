@@ -349,8 +349,9 @@ describe('a database', () => {
       },
     )
     const of = (name: string) => has.find((c) => c.name === name)?.id ?? name
-    await s.write('database.set_view', {
+    await s.write('database.change_view', {
       nodeId: id,
+      change: { op: 'set' },
       config: {
         filters: [{ column: of('金額'), op: 'not_empty' }],
         sorts: [{ column: of('金額'), desc: false }],
