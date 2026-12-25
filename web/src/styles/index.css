@@ -330,8 +330,39 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
+/* One row of its own, over the projects: the calendar of all of them. */
+.sidebar-calendar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 34px;
+  margin: 4px 8px 0;
+  padding: 0 10px;
+  border-radius: var(--aina-radius-m);
+  color: var(--aina-ink);
+  text-decoration: none;
+
+  &[aria-current="page"] {
+    background: var(--aina-press);
+    font-weight: 600;
+  }
+  & > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--aina-icon-strong);
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-calendar:hover {
+    background: var(--aina-hover);
+  }
+}
+
 @media (pointer: coarse) {
   .account-button,
+  .sidebar-calendar,
   .sidebar-search {
     min-height: 44px;
   }

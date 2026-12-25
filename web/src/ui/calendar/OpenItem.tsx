@@ -6,6 +6,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/reac
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { notify } from '../../state/feedback'
 import { navigate } from '../../state/router'
+import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import type { OpenEditor } from '../kinds/database/editing'
 import { titleOf } from '../kinds/database/laid'
@@ -33,6 +34,8 @@ export function OpenItem(props: Props) {
   const { source, onClose } = props
   const session = sessionOf(source)
   useEffect(() => touch(source), [source])
+  // The window goes by its project's tree too, which nothing may have read yet: to lead to the database, for one.
+  useEffect(() => void workspace.ensureTree(source.projectId), [source.projectId])
   useFollow(session, source.projectId, { wanted: true, access: maySave(source) ? 'edit' : 'look', past: false })
   const [look, setLook] = useState<TableLook | null>(null)
   const viewId = source.views[0]?.id ?? null

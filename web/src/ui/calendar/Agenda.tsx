@@ -31,6 +31,7 @@ export function Agenda({
   onMove,
   onWiden,
   head,
+  empty,
 }: {
   days: readonly ListDay[]
   today: string
@@ -43,6 +44,8 @@ export function Agenda({
   onWiden: (which: keyof Span) => void
   /** Stands beside the title. */
   head: ReactNode
+  /** Whether to say so when no day has anything: not where something else already says why. */
+  empty: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const { said, moved } = useMoved(root)
@@ -103,7 +106,7 @@ export function Agenda({
             </ul>
           </section>
         ))}
-        {days.length === 0 && read.current ? <p className="cal-note">{t.nothingAhead(span.ahead)}</p> : null}
+        {empty && days.length === 0 && read.current ? <p className="cal-note">{t.nothingAhead(span.ahead)}</p> : null}
         <p className="cal-note cal-reach" role="status">
           {t.through(showDate(dayOf(dayNumber(read.days.to) - 1)))}
         </p>

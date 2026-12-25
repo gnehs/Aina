@@ -24,7 +24,7 @@ import {
 import { text } from '../text'
 import { actorName, failureOf, notify, reportFailure, takeBack } from './feedback'
 import { latest } from './latest'
-import { getRoute, navigate } from './router'
+import { getRoute, navigate, projectOfRoute } from './router'
 import {
   created,
   endOf,
@@ -389,10 +389,14 @@ const catchUp = (projectId: ProjectId, changedAt: number) =>
     if (tree.status !== 'failed' && behind()) showTree(projectId, tree)
   })
 
+/** The projects a calendar on the screen is about, each with how many places ask for it. */
+const followed = new Map<ProjectId, number>()
+
 /** One small question about everything on the screen; only what changed is read. */
 const readChanged = latest(async () => {
   const trees = state.projects.map((p) => p.id).filter((id) => readyTree(id))
-  const now = await api.call('projects.versions', { trees, faces: facesAt })
+  const clocks = [...followed.keys()]
+  const now = await api.call('projects.versions', { trees, faces: facesAt, ...(clocks.length && { clocks }) })
   if (state.status !== 'ready') return
   facesAt = now.faces
   if (now.images) tookFaces(now.images)
@@ -469,8 +473,8 @@ export const workspace = {
       person = me.username
       actAs(me.id)
       set({ me })
-      const at = getRoute()
-      if (at.name !== 'home') void workspace.ensureTree(at.projectId)
+      const at = projectOfRoute(getRoute())
+      if (at) void workspace.ensureTree(at)
       const list = () => api.call('projects.list', {})
       // A new account is given its sample projects here, which a list read meanwhile lacks. Aina opens without them too.
       const [given, first] = await Promise.all([api.call('account.start', {}).catch(() => null), list()])
@@ -551,6 +555,18 @@ export const workspace = {
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', poll)
+    }
+  },
+
+  /** Has the clocks of these projects kept up to date as well, until the function returned is called. */
+  watchClocks(ids: readonly ProjectId[]): () => void {
+    for (const id of ids) followed.set(id, (followed.get(id) ?? 0) + 1)
+    return () => {
+      for (const id of ids) {
+        const n = (followed.get(id) ?? 0) - 1
+        if (n > 0) followed.set(id, n)
+        else followed.delete(id)
+      }
     }
   },
 

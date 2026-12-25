@@ -6,7 +6,7 @@ import { watchBrowsers } from '../state/browsers'
 import { noteDrafts } from '../state/drafts'
 import { closeImport, useImportRequest } from '../state/imports'
 import { rememberPage } from '../state/lastView'
-import { closeSettings, navigate, useRoute, useSettingsSection } from '../state/router'
+import { closeSettings, navigate, projectOfRoute, useRoute, useSettingsSection } from '../state/router'
 import { terminalActivity } from '../state/terminals'
 import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
@@ -57,11 +57,12 @@ export default function Shell() {
 
   useEffect(() => {
     // Signed in, `me` comes with the projects, so an empty list is one that is empty.
-    if (me) noteDrafts(me, projects, route.name === 'home' ? null : route.projectId)
+    if (me) noteDrafts(me, projects, projectOfRoute(route) ?? null)
   }, [me, projects, route])
 
   useEffect(() => {
-    if (route.name !== 'home') workspace.expand(`p:${route.projectId}`)
+    const project = projectOfRoute(route)
+    if (project) workspace.expand(`p:${project}`)
     if (route.name === 'node' && me && !route.at) rememberPage(me, route.projectId, route.nodeId)
   }, [route, me])
 
@@ -89,7 +90,8 @@ export default function Shell() {
   }, [])
 
   const kinds = useWorkspace((s) => {
-    const tree = route.name === 'home' ? undefined : s.trees[route.projectId]
+    const project = projectOfRoute(route)
+    const tree = project ? s.trees[project] : undefined
     return tree?.status === 'ready' ? [...new Set(tree.nodes.map((n) => n.kind))].sort().join() : null
   })
   useEffect(() => {

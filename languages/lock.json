@@ -1,9 +1,9 @@
 {
   "README.ja.md": {
-    "": "64f418b8.5d84c981"
+    "": "3fc0d048.5ab5d933"
   },
   "README.zh-TW.md": {
-    "": "64f418b8.a7fd4061"
+    "": "3fc0d048.bfd2bee3"
   },
   "app-kit/bin/words/en.ts": {
     "": "ba6b4a84.1b0a6e58"
@@ -12,7 +12,7 @@
     "": "ba6b4a84.9a77ab25"
   },
   "docs/guide/ja/README.md": {
-    "": "adcc738a.405a275f"
+    "": "20d2cd1b.15e17eae"
   },
   "docs/guide/ja/accounts.md": {
     "": "2a03f47f.b541750e"
@@ -33,7 +33,7 @@
     "": "5c020519.2f843304"
   },
   "docs/guide/zh-TW/README.md": {
-    "": "adcc738a.9fba893d"
+    "": "20d2cd1b.7ac35d02"
   },
   "docs/guide/zh-TW/accounts.md": {
     "": "2a03f47f.e8432680"
@@ -727,7 +727,7 @@
     "browser.trouble.secure": "52a2741d.3a3bca1e",
     "browser.trouble.stand_in_address": "c98000d2.4a5cf4f0",
     "browser.trouble.timeout": "defab040.2efc3f89",
-    "calendar": "3f80583b.11468e49",
+    "calendar": "d960fcae.9082766f",
     "connect": "a44e8e06.822a4d27",
     "connect.decided.approved": "a4ece10a.dc473555",
     "connect.decided.connected": "0d67e885.48308e44",
@@ -970,7 +970,7 @@
     "browser.trouble.secure": "52a2741d.52e9e49c",
     "browser.trouble.stand_in_address": "c98000d2.86ce6816",
     "browser.trouble.timeout": "defab040.6ada97ed",
-    "calendar": "3f80583b.f516162e",
+    "calendar": "d960fcae.0b830c6c",
     "connect": "a44e8e06.4499b059",
     "connect.decided.approved": "a4ece10a.a0013016",
     "connect.decided.connected": "0d67e885.026da1c3",

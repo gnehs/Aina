@@ -13,6 +13,7 @@ import {
   listRange,
   monthRange,
   type Opened,
+  projectGroups,
   widen,
 } from './items'
 
@@ -155,4 +156,18 @@ test('something that ended before today and started before the list does is on t
   expect(grouped([item('舊的', '2026-02-01', '2026-03-20')], { from: '2026-03-06', to: '2026-05-05' })).toEqual([
     ['2026-03-06', [['舊的', '2026-03-20']]],
   ])
+})
+
+test('a project keeps its color as others come, and whatever order they are listed in', () => {
+  const [first, second, third] = ['prj_1', 'prj_2', 'prj_3'] as ProjectId[]
+  const names = new Map([first, second, third].map((id) => [id as ProjectId, id as string]))
+  const colored = (...ids: (ProjectId | undefined)[]) =>
+    projectGroups(
+      ids.map((projectId) => ({ projectId: projectId as ProjectId })),
+      names,
+    ).map((g) => [g.key, g.color])
+  const two = colored(first, second)
+  expect(new Set(two.map(([, color]) => color)).size).toBe(2)
+  expect(colored(second, first, second)).toEqual(two)
+  expect(colored(third, second, first).slice(0, 2)).toEqual(two)
 })

@@ -80,11 +80,18 @@ export function itemsOf(
     .sort(byStart)
 }
 
+/** Gray is what has no color. */
+const colors = optionColors.filter((c) => c !== 'gray')
+const colorAt = (i: number) => colors[i % colors.length] as OptionColor
+
+/** A color for each thing told apart: a database on a project's calendar, a project on that of all. */
+export type Group<K> = { readonly key: K; readonly title: string; readonly color: OptionColor }
+
 /** The databases that are on the calendar, in the order of the tree; those the tree does not have go last. */
 export function databasesOf(
   sources: readonly Pick<Source, 'nodeId' | 'title'>[],
   nodes: readonly { readonly id: NodeId; readonly parentId: NodeId | null }[],
-): { nodeId: NodeId; title: string; color: OptionColor }[] {
+): Group<NodeId>[] {
   const under = Map.groupBy(nodes, (n) => n.parentId)
   const inTree: NodeId[] = []
   const walk = (parent: NodeId | null) => {
@@ -99,11 +106,23 @@ export function databasesOf(
     return i < 0 ? inTree.length : i
   }
   const titles = new Map(sources.map((s) => [s.nodeId, s.title]))
-  // Gray is what has no color.
-  const colors = optionColors.filter((c) => c !== 'gray')
   return [...titles]
     .sort(([a], [b]) => at(a) - at(b) || (a < b ? -1 : 1))
-    .map(([nodeId, title], i) => ({ nodeId, title, color: colors[i % colors.length] as OptionColor }))
+    .map(([key, title], i) => ({ key, title, color: colorAt(i) }))
+}
+
+/**
+ * The projects that have something to put on a calendar, in the order they were made, which their ids are
+ * in. What is turned off is among them, and the order of the sidebar is not looked at, so no color moves
+ * when either changes.
+ */
+export function projectGroups(
+  sources: readonly Pick<Source, 'projectId'>[],
+  names: ReadonlyMap<ProjectId, string>,
+): Group<ProjectId>[] {
+  return [...new Set(sources.map((s) => s.projectId))]
+    .sort()
+    .map((key, i) => ({ key, title: names.get(key) ?? '', color: colorAt(i) }))
 }
 
 export const LONGEST_DAYS = 400

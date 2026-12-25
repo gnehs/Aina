@@ -13,7 +13,7 @@ import {
   type TreeNode,
 } from '../../domain'
 import { useNewDrafts } from '../../state/drafts'
-import { navigate, type Route } from '../../state/router'
+import { navigate, projectOfRoute, type Route } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { filesPage } from '../files/page'
@@ -77,7 +77,7 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
   const me = useWorkspace((s) => s.me?.id)
   const newDrafts = useNewDrafts(me, projects).size > 0
   const trees = useWorkspace((s) => s.trees)
-  const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
+  const project = projects.find((p) => p.id === projectOfRoute(route))
   const tree: TreeState | undefined = project ? trees[project.id] : undefined
   const nodes = tree?.status === 'ready' ? tree.nodes : []
   const at = route.name === 'node' ? route.at : undefined
@@ -93,7 +93,12 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
       className="main"
       id="main"
       data-fills={
-        route.name === 'files' || route.name === 'calendar' || (place && fillsMain(place.kind)) ? '' : undefined
+        route.name === 'files' ||
+        route.name === 'calendar' ||
+        route.name === 'all-calendar' ||
+        (place && fillsMain(place.kind))
+          ? ''
+          : undefined
       }
     >
       <header className="titlebar">
@@ -119,7 +124,18 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
           </IconButton>
         ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
-          {project ? (
+          {route.name === 'all-calendar' ? (
+            <ol>
+              {away ? (
+                <li>
+                  <Switcher route={route} />
+                </li>
+              ) : null}
+              <li>
+                <span aria-current="page">{text.calendar.title}</span>
+              </li>
+            </ol>
+          ) : project ? (
             <Crumbs project={project} crumbs={crumbs} node={place} route={route} away={away} />
           ) : away ? (
             <ol>
@@ -162,17 +178,22 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
       </header>
 
       <div className="main-body">
-        {project &&
-        (route.name === 'files' ||
-          route.name === 'calendar' ||
-          route.name === 'automation' ||
-          route.name === 'passwords') ? (
+        {route.name === 'all-calendar' ||
+        (project &&
+          (route.name === 'files' ||
+            route.name === 'calendar' ||
+            route.name === 'automation' ||
+            route.name === 'passwords')) ? (
           <OnDemand
             key={route.name}
             of={
-              { files: filesPage, calendar: calendarPage, automation: automationPage, passwords: passwordsPage }[
-                route.name
-              ]
+              {
+                files: filesPage,
+                calendar: calendarPage,
+                'all-calendar': calendarPage,
+                automation: automationPage,
+                passwords: passwordsPage,
+              }[route.name]
             }
             fallback={
               <div className="page">

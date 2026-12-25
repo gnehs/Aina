@@ -8,6 +8,8 @@ export type Route =
   | NodeRoute
   | FilesRoute
   | { name: 'calendar'; projectId: ProjectId }
+  /** The calendar of all projects, which is in none of them. */
+  | { name: 'all-calendar' }
   | { name: 'automation'; projectId: ProjectId }
   | { name: 'passwords'; projectId: ProjectId }
 
@@ -44,6 +46,7 @@ export const filesRoute = (projectId: ProjectId, folder = '', more: Partial<File
 })
 
 export const calendarRoute = (projectId: ProjectId): Route => ({ name: 'calendar', projectId })
+export const allCalendarRoute: Route = { name: 'all-calendar' }
 export const automationRoute = (projectId: ProjectId): Route => ({ name: 'automation', projectId })
 export const passwordsRoute = (projectId: ProjectId): Route => ({ name: 'passwords', projectId })
 
@@ -105,8 +108,13 @@ export function parseRoute(path: string, search = ''): Route {
     if (parts[2] === 'passwords') return passwordsRoute(projectId)
     return { name: 'project', projectId, ...(query.has('draft') ? { draft: true } : {}) }
   }
+  if (parts[0] === 'calendar' && parts.length === 1) return allCalendarRoute
   return { name: 'home' }
 }
+
+/** The project a place is in; none for home and for the calendar of all projects. */
+export const projectOfRoute = (route: Route): ProjectId | undefined =>
+  'projectId' in route ? route.projectId : undefined
 
 /**
  * A view link's own address, `/share#<secret>`. Everything after the `#` stays in the browser, so the secret
@@ -165,6 +173,8 @@ function pathOf(route: Route): string {
   switch (route.name) {
     case 'home':
       return '/'
+    case 'all-calendar':
+      return '/calendar'
     case 'project':
       return `/p/${encodeURIComponent(route.projectId)}${route.draft ? '?draft' : ''}`
     case 'node': {
