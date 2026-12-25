@@ -57,6 +57,7 @@ export function createEmbeds(projectId: ProjectId, at: RestorePointId | null, op
   const looks = new Map<string, TableLook>()
   const pasts = new Map<string, TableSession>()
   const nodes = new Map<string, Promise<PastNode>>()
+  let refocus: string | null = null
   const made = <V>(map: Map<string, V>, key: string, make: () => V): V => {
     const had = map.get(key)
     if (had !== undefined) return had
@@ -69,6 +70,15 @@ export function createEmbeds(projectId: ProjectId, at: RestorePointId | null, op
     projectId,
     at,
     openRow,
+    /** Asks the view's button of this block, when it is next drawn, to take the focus. */
+    refocus(blockId: string) {
+      refocus = blockId
+    },
+    takeRefocus(blockId: string) {
+      if (refocus !== blockId) return false
+      refocus = null
+      return true
+    },
     /** A block's look, if it has one already. */
     had: (key: string) => looks.get(key),
     memory: (key: string) => made(memories, key, () => ({ added: new Set<string>() })),
@@ -93,6 +103,15 @@ export type Embeds = ReturnType<typeof createEmbeds>
 
 /** Null where a doc is drawn by something that has nowhere to keep these: a database there is only its card. */
 export const EmbedsContext = createContext<Embeds | null>(null)
+
+/**
+ * Changing which view a block shows, which is changing the doc. Null where the doc is only read: there is no
+ * button for it then.
+ */
+export const ViewSetter = createContext<{
+  choose(blockId: string, view: string): void
+  travel(blockId: string, way: 'undo' | 'redo'): void
+} | null>(null)
 
 /** Whether the block is on screen or about to be: what is far down is neither read nor kept up to date. */
 export function useNear(ref: RefObject<HTMLElement | null>) {

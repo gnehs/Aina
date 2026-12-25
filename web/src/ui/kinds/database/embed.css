@@ -164,3 +164,30 @@
     overflow: visible;
   }
 }
+
+/* The view's name as a button (ViewSwitch.tsx), where it was words. */
+.db-embed-switch {
+  gap: 4px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin-inline-start: -4px;
+  color: var(--aina-ink-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.db-embed-switch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.db-embed-on {
+  display: flex;
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+}
+/* A database can have more views than the window is tall. */
+.db-embed-views {
+  max-block-size: var(--available-height, 70dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

@@ -1085,6 +1085,18 @@ describe('two looks at one table', () => {
     close()
   })
 
+  // A block in a doc takes a look at another view and leaves the one it had.
+  test('a change not saved yet is in the look taken in place of another, and is saved', async () => {
+    const { a, id, through, server, first, gallery, close } = await pair()
+    on(a).edit(id, columnOf(a, 'col_name'), '清水坂', '清水寺')
+    const next = a.look(gallery)
+    expect(names(next)).toEqual(['清水坂', '嵐山'])
+    first.close()
+    await through(a.save())
+    expect((await server()).rows.map((r) => r.cells.col_name)).toEqual(['清水坂', '嵐山'])
+    close()
+  })
+
   test('each has its own view, filters and order', async () => {
     const { through, a, id, other, first, second, gallery, close } = await pair()
     second.setView({ sorts: [{ column: 'col_name', desc: true }] })
