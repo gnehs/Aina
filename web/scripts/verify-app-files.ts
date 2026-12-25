@@ -332,7 +332,7 @@ try {
       })
       await app.locator('#pick').setInputFiles(path)
       const cdp = await ann.context.newCDPSession(tab)
-      const line = (offline: boolean, uploadThroughput = 6 * 1024 * 1024) =>
+      const line = (offline: boolean, uploadThroughput = 3 * 1024 * 1024) =>
         cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput })
       await cdp.send('Network.enable')
       const start = () =>
@@ -366,10 +366,12 @@ try {
       }
       await line(false)
       await start()
-      await until('under way', (s) => s.sent > 9 * 1024 * 1024)
+      // Past the first piece, with five seconds of sending left: a busy machine is late to cut the line.
+      await until('under way', (s) => s.sent > 5 * 1024 * 1024)
       await line(true)
       await app.waitForTimeout(1500)
-      assert((await state()).result === '', 'it waits for the connection')
+      const cut = await state()
+      assert(cut.result === '', `it waits for the connection: ${JSON.stringify(cut)}`)
       await line(false, -1)
       const { result } = await until('arrived', (s) => s.result !== '')
       const back = await app.evaluate(async (id) => {
