@@ -512,6 +512,8 @@ Only the layers that changed are downloaded. For versions that only change code,
 
 Every Monday, `main` is published again with that week’s Debian and Alpine packages (including Chromium). So even when there’s no new version, running the line above once a week gets you the security fixes. Tags with a version number (such as `1.2.3`) aren’t updated after they’re published.
 
+To see which version you’re running, open **Settings → About**: it shows the version and the commit.
+
 If the [release notes](https://github.com/gnehs/Aina/releases) say that `compose.yaml` has changed, [update compose.yaml](#updating-composeyaml) first and then run the line above.
 
 <a id="更新-composeyaml"></a>

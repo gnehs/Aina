@@ -478,6 +478,8 @@ docker compose pull && docker compose up -d
 
 `main`は毎週月曜日に、その週のDebianとAlpineのパッケージ（Chromiumを含む）で公開し直されます。そのため、新しいバージョンがなくても、週に一度上の行を実行すればセキュリティ修正を受け取れます。バージョン番号のタグ（`1.2.3`など）は、公開したあとは変わりません。
 
+いま動いているバージョンは「設定 → 情報」で確認できます。バージョンとコミットが表示されます。
+
 [リリースノート](https://github.com/gnehs/Aina/releases)に`compose.yaml`が変わったと書いてあるときは、先に[compose.yamlを更新](#composeyamlを更新)してから、上の行を実行してください。
 
 ### compose.yamlを更新
