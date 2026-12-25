@@ -68,6 +68,7 @@ Personal assistants keep popping up too, and Grok, Claude Duet and ChatGPT Dots 
 | **Documents** | Write plans and take notes, with spreadsheets and databases embedded in the page. Import the Word, Markdown, HTML and plain text files you already have |
 | **Spreadsheets** | Lay out a schedule or add up costs. Formulas work. Import Excel and CSV |
 | **Databases** | See the same data as a table, calendar, timeline or gallery, or query it with SQL |
+| **Calendar** | What’s coming up in every project on one page, as a month or a list. Turn off what you don’t want to see |
 | **Files** | Drop in files or whole folders. Old versions are kept automatically |
 | **Browser** | Your agent uses a real Chromium while you watch. Pause it or take over at any time |
 | **Terminal** | Your agent runs commands and works on files. Projects are isolated from each other |
