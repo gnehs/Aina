@@ -227,6 +227,7 @@ export const requestApproval = defineAction({
     tab: TabSchema.optional(),
     ref: RefSchema.optional(),
     secretId: SecretIdSchema.optional(),
+    request: z.number().int().min(1).optional(),
     kind: z.enum(['pay', 'send', 'publish', 'delete', 'other']).optional(),
     what: SentenceSchema.optional(),
     target: SentenceSchema.optional(),
@@ -246,6 +247,11 @@ export const requestApproval = defineAction({
     const waitSeconds = i.waitSeconds ?? 45
     if (i.approvalId !== undefined) {
       return services.browser.agent.requestApproval(handle, { approvalId: i.approvalId, waitSeconds })
+    }
+    if (i.request !== undefined) {
+      if (!i.tab) return fail.invalid([{ path: 'tab', message: text.browser.rules.approvalMissing }])
+      const about = { tab: i.tab, request: i.request, what: i.what ?? null }
+      return services.browser.agent.requestContents(handle, { ...about, waitSeconds })
     }
     if (i.secretId !== undefined && i.tab && i.ref) {
       const about = { secretId: i.secretId, tab: i.tab, ref: i.ref, what: i.what ?? null }

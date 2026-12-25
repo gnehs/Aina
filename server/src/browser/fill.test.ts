@@ -276,6 +276,7 @@ describe.skipIf(!exe)('filling in', () => {
             ...at,
             tab,
             want: { show, level: 'all', waitMs: 1_000, request, contains: '', since: null } as never,
+            readable: [],
           })
         ).value.seen
       await look('console')

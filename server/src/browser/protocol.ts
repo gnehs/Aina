@@ -265,7 +265,8 @@ export type Requests = {
   screenshot: { in: { profile: ProfileKey; lane: LaneId; tab: TabId }; out: TabInfo }
   /** What an agent may know of its tab's console and requests. */
   look: {
-    in: { profile: ProfileKey; lane: LaneId; tab: TabId; want: AgentLook }
+    /** `readable`: the websites whose answers the person agreed to let this agent read in this tab. */
+    in: { profile: ProfileKey; lane: LaneId; tab: TabId; want: AgentLook; readable: readonly string[] }
     out: { tab: TabInfo; seen: AgentSeen }
   }
   /** For the person alone: headers and contents are in it. */

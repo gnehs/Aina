@@ -98,10 +98,13 @@ export function ApprovalCard({
   onSee: () => void
   onDecide: (decision: 'approve' | 'reject' | 'take') => void
 }) {
+  const title = { press: t.approvalTitle, fill: t.fillTitle, contents: t.contentsTitle }[a.type]
   return (
-    <Card agent={agent} title={(a.type === 'fill' ? t.fillTitle : t.approvalTitle)(agent.name)}>
+    <Card agent={agent} title={title(agent.name)}>
       {a.type === 'fill' ? (
         <Filled agent={agent.name} site={a.site} what={a.what} />
+      ) : a.type === 'contents' ? (
+        <Read agent={agent.name} origin={a.origin} what={a.what} />
       ) : (
         <>
           <dl className="browser-facts">
@@ -132,7 +135,7 @@ export function ApprovalCard({
       )}
       <div className="browser-card-actions">
         <Button variant="primary" disabled={busy} onClick={() => onDecide('approve')}>
-          {a.type === 'fill' ? t.fillAgree : t.approve}
+          {a.type === 'press' ? t.approve : t.agree}
         </Button>
         <Button disabled={busy} onClick={() => onDecide('reject')}>
           {t.reject}
@@ -166,14 +169,33 @@ function Filled({ agent, site, what }: { agent: string; site: FillSite; what: st
         <dd>{text.joins.list(site.hidden)}</dd>
       </dl>
       <p className="muted">{t.fillRemember}</p>
-      {what ? (
-        <>
-          <p className="browser-says">{t.approvalSays(agent)}</p>
-          <p className="browser-words">{text.joins.quoted(what)}</p>
-        </>
-      ) : null}
+      <Says agent={agent} what={what} />
     </>
   )
+}
+
+/** The origin is written out whole here too. What the yes opens up is said before it is given. */
+function Read({ agent, origin, what }: { agent: string; origin: string; what: string }) {
+  return (
+    <>
+      <dl className="browser-facts browser-fill">
+        <dt>{t.approvalSite}</dt>
+        <dd className="browser-fact-site">{origin}</dd>
+      </dl>
+      <p className="muted">{t.contentsWarning}</p>
+      <Says agent={agent} what={what} />
+    </>
+  )
+}
+
+/** The agent's own words, apart from what Aina saw. */
+function Says({ agent, what }: { agent: string; what: string }) {
+  return what ? (
+    <>
+      <p className="browser-says">{t.approvalSays(agent)}</p>
+      <p className="browser-words">{text.joins.quoted(what)}</p>
+    </>
+  ) : null
 }
 
 export function DialogCard({

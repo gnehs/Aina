@@ -1183,6 +1183,27 @@ try {
     assert(requests.includes('404') && requests.includes('/firmware?token=***'), `network:\n${requests}`)
     assert(!/member=1|cookie|user-agent/i.test(requests) && !requests.includes(TOKEN), `network:\n${requests}`)
 
+    // What the site answered is the person's to open up, for this tab and this site.
+    const firmware = Number(requests.match(/^(\d+) GET \S+\/firmware/m)?.[1])
+    const answered = async () =>
+      (await use<{ request?: string }>('browser_devtools', { tab, show: 'request', request: firmware })).request ?? ''
+    assert(!(await answered()).includes('沒有這一頁'), 'told before anybody agreed')
+    const asked = await use<{ approvalId: string }>('request_approval', {
+      ...{ tab, request: firmware, what: '看韌體查詢回了什麼', waitSeconds: 0 },
+    })
+    const card = page.locator('.browser-card')
+    await card.getByRole('heading', { name: `${AGENT} 想讀取網站的回應內容` }).waitFor()
+    await card.getByText(SITE, { exact: true }).waitFor()
+    await card.getByText('「看韌體查詢回了什麼」').waitFor()
+    await shot(page, 'contents-ask')
+    await card.getByRole('button', { name: '同意', exact: true }).click()
+    await card.waitFor({ state: 'detached' })
+    const agreed = await use<{ state: string }>('request_approval', { approvalId: asked.approvalId, waitSeconds: 0 })
+    assert(agreed.state === 'approved', agreed.state)
+    const told = await answered()
+    assert(told.includes('沒有這一頁') && told.includes('一般網站送出的內容不提供'), `request:\n${told}`)
+    assert(!told.includes(TOKEN), `request:\n${told}`)
+
     await page.getByRole('button', { name: new RegExp(`燈光遙控.*${AGENT}`) }).click()
     await page.getByRole('img', { name: '瀏覽器畫面：燈光遙控' }).waitFor()
     await page.keyboard.press('F12')
@@ -1199,6 +1220,10 @@ try {
     assert(after.includes('遙控器已連線'), after)
     assert(!after.includes(TOKEN) && !after.includes('mine-only'), `the agent sees:\n${after}`)
     await page.keyboard.press('F12')
+    await detailsOf(page).click()
+    await log.getByText(`你同意讀取 ${new URL(SITE).host} 的回應內容`, { exact: true }).waitFor()
+    await page.getByRole('button', { name: '關閉詳細資訊' }).click()
+    await log.waitFor({ state: 'detached' })
     // Two windows of one person on the same tab would both set its size: the phone comes next.
     await page.locator('.browser-tab:not([data-group])', { hasText: '燈光遙控' }).click()
     await bar.waitFor({ state: 'detached' })

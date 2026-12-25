@@ -3004,7 +3004,10 @@ export const text: WebWords = {
     fillFields: '非表示フィールド',
     fillRemember:
       '許可するとこのサイトは記憶され、この項目については次から確認しません。パスワードマネージャーで削除できます。',
-    fillAgree: '許可',
+    agree: '許可',
+    contentsTitle: (name: string) => `${name}がサイトの応答の内容を読もうとしています`,
+    contentsWarning:
+      '応答にはログインのトークンや個人情報が含まれることがあります。許可すると、このタブを閉じるまで読めます。',
     approvalTitle: (name: string) => `${name}がページのボタンを押す承認を待っています`,
     approvalSite: 'サイト',
     approvalNoSite: 'URLのないページ',
@@ -3057,6 +3060,9 @@ export const text: WebWords = {
       asked: (l: string) => `「${l}」の承認を求めた`,
       approved: (l: string) => `あなたが「${l}」を承認`,
       site_agreed: (l: string, h: string) => `あなたが${h}への「${l}」の入力を許可`,
+      contents_asked: (_l: string, h: string) => `${h}の応答の内容を読む許可を依頼`,
+      contents_agreed: (_l: string, h: string) => `あなたが${h}の応答の読み取りを許可`,
+      contents_rejected: (_l: string, h: string) => `あなたが${h}の応答の読み取りを拒否`,
       rejected: (l: string) => `あなたが「${l}」を拒否`,
       paused: () => 'あなたが一時停止',
       resumed: () => 'あなたが再開',

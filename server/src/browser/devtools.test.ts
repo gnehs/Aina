@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, te
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { devtoolsPolicy } from './devtools'
 import type {
   AgentLook,
   AgentSeen,
@@ -24,7 +25,27 @@ const html = (body: string) =>
   new Response(`<!doctype html><meta charset="utf-8"><title>測試</title><body>${body}`, {
     headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'sid=cookie-of-the-page; HttpOnly' },
   })
-const pages: Record<string, (port: number) => Response> = {
+/** What the website at `/talk` says back. None of it may be told unless the person agreed. */
+const answered = 'words-of-the-website'
+/** Lets `/held` answer. */
+let letGo = () => {}
+const pages: Record<string, (port: number) => Response | Promise<Response>> = {
+  '/talk': () =>
+    html(`<label>密碼 <input type="password" id="p"></label><script>
+      window.say = () => fetch('/said', { method: 'POST', headers: { 'x-token': 'token-the-page-sent' }, body: 'body-the-page-sent' })
+      window.hop = () => fetch('/away').catch(() => 0)
+      window.hold = () => fetch('/held')
+    </script>
+    <button type="button" onclick="say()">開口</button><button type="button" onclick="hop()">跳轉</button>
+    <button type="button" onclick="hold()">等著</button>`),
+  '/said': () => new Response(`${answered}, Bearer abcdefgh12345678, horse-battery-10.`),
+  '/held': () => new Promise<Response>((r) => (letGo = () => r(new Response(answered)))),
+  // Hidden words make it much shorter, up to a password that stands where the masking stops.
+  '/huge': () => {
+    const tokens = `Bearer ${'a'.repeat(9_000)} `.repeat(11)
+    const filler = '.'.repeat(devtoolsPolicy.maskedChars - tokens.length - 8)
+    return new Response(`${tokens}${filler}horse-battery-10 and more`)
+  },
   '/': (port) =>
     html(`<h1>測試</h1><button type="button" onclick="missing()">壞掉</button><button type="button">好的</button><script>
       console.log('早安 %s', '小安', { a: 1, inner: { b: [1, 2] } })
@@ -86,6 +107,14 @@ describe.skipIf(!exe)('developer tools', () => {
     },
   })
   const url = `http://localhost:${site.port}`
+  /** Another website: the same name on another port. */
+  const elsewhere = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('words-of-another-website', { headers: { 'access-control-allow-origin': '*' } }),
+  })
+  pages['/away'] = () =>
+    new Response(null, { status: 302, headers: { location: `http://localhost:${elsewhere.port}/there` } })
   let link: Link
   let dir: string
   const events: { name: string }[] = []
@@ -101,7 +130,7 @@ describe.skipIf(!exe)('developer tools', () => {
         told: () => ({ set: {}, origins: 'https://aina.test' }),
         env: {
           ...process.env,
-          AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},other.localhost:${site.port}`,
+          AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},other.localhost:${site.port},localhost:${elsewhere.port}`,
           ...env,
         },
       },
@@ -116,9 +145,14 @@ describe.skipIf(!exe)('developer tools', () => {
     while (!(await isLoaded())) await Bun.sleep(25)
     return id
   }
-  const look = async (tab: string, want: Partial<AgentLook> = {}, by = lane): Promise<AgentSeen> => {
+  const look = async (
+    tab: string,
+    want: Partial<AgentLook> = {},
+    by = lane,
+    readable: readonly string[] = [],
+  ): Promise<AgentSeen> => {
     const usual = { show: 'console', level: 'info', contains: '', since: null, waitMs: 0, request: null } as const
-    return (await link.ask('look', { profile, lane: by, tab, want: { ...usual, ...want } })).value.seen
+    return (await link.ask('look', { profile, lane: by, tab, want: { ...usual, ...want }, readable })).value.seen
   }
   const ask = async (tab: string, want: DevtoolsWant): Promise<DevtoolsAnswer> =>
     (await link.ask('devtools', { profile, tab, want })).value
@@ -172,6 +206,7 @@ describe.skipIf(!exe)('developer tools', () => {
   afterAll(async () => {
     await link.stop()
     await site.stop(true)
+    await elsewhere.stop(true)
     rmSync(dir, { recursive: true, force: true })
   })
 
@@ -393,6 +428,104 @@ describe.skipIf(!exe)('developer tools', () => {
     const one = await look(tab, { show: 'request', request: requests[0]?.n ?? 0 })
     expect(one.requests.map((r) => r.url)).toEqual([`${url}/quiet`])
     expect(one.contents).toBeNull()
+  })
+
+  /** Fills the password field of `/talk`, after which Aina knows the word as one to hide. */
+  const fillPassword = async (tab: string) => {
+    const { text } = (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
+    const ref = text.match(/密碼.*\[(e\d+)\]/)?.[1] ?? ''
+    const fill = { type: 'fill', ref, text: 'horse-battery-10', hidden: true, origin: url } as const
+    await link.ask('act', { profile, lane, tab, action: fill, pass: null })
+  }
+  /** The request to `path`, once the browser has heard how it ended. */
+  const requestTo = (tab: string, path: string, state = 'done') =>
+    until(async () =>
+      (await look(tab, { show: 'network', since: 0 })).requests.find((r) => r.url.endsWith(path) && r.state === state),
+    )
+  const read = (tab: string, n: number, readable: readonly string[]) =>
+    look(tab, { show: 'request', request: n }, lane, readable)
+
+  test('tells what a website the person agreed to answered, and never what was sent to it', async () => {
+    const tab = await open('/talk')
+    await look(tab)
+    await press(tab, '開口')
+    const { n } = await requestTo(tab, '/said')
+    const before = await read(tab, n, [])
+    expect(before).toMatchObject({ origin: url, contents: null })
+    for (const another of [
+      `https://localhost:${site.port}`,
+      `http://localhost:${elsewhere.port}`,
+      `http://other.localhost:${site.port}`,
+      'http://localhost',
+      `${url}0`,
+      `${url}/said`,
+    ]) {
+      expect([another, (await read(tab, n, [another])).contents]).toEqual([another, null])
+    }
+    const seen = await read(tab, n, [url])
+    expect(seen.contents).toEqual({
+      of: 'site',
+      response: { text: expect.stringContaining(`${answered}, Bearer ***, `), cut: false },
+    })
+    for (const never of ['body-the-page-sent', 'token-the-page-sent', 'cookie-of-the-page', 'abcdefgh12345678']) {
+      expect(JSON.stringify(seen)).not.toContain(never)
+    }
+  })
+
+  test('hides the passwords it knows in what a website answered, also where the masking stops', async () => {
+    const tab = await open('/talk')
+    await look(tab)
+    await fillPassword(tab)
+    await press(tab, '開口')
+    const said = await read(tab, (await requestTo(tab, '/said')).n, [url])
+    expect(JSON.stringify(said.contents)).toContain(answered)
+    expect(JSON.stringify(said)).not.toContain('horse-battery')
+  })
+
+  test('leaves no part of a password where the masking of a long answer stops', async () => {
+    const tab = await open('/talk')
+    await look(tab)
+    await fillPassword(tab)
+    await open('/huge', tab)
+    const { contents } = await read(tab, (await requestTo(tab, '/huge')).n, [url])
+    const response = contents?.response
+    if (!response || !('text' in response)) throw new Error('nothing was told')
+    expect(response.cut).toBe(true)
+    expect(response.text).not.toContain('horse')
+  })
+
+  test('tells nothing of where an agreed website sends a request on to', async () => {
+    const tab = await open('/talk')
+    await look(tab)
+    await press(tab, '跳轉')
+    const there = await requestTo(tab, '/there')
+    const away = await requestTo(tab, '/away')
+    expect((await read(tab, away.n, [url])).contents).toEqual({ of: 'site', response: null })
+    const gone = await read(tab, there.n, [url])
+    expect(gone.contents).toBeNull()
+    expect(JSON.stringify(gone)).not.toContain('words-of-another-website')
+  })
+
+  test('tells nothing of a request from the person’s turn, or of an answer that came during one', async () => {
+    const tab = await open('/talk')
+    await look(tab)
+    await press(tab, '等著')
+    const held = await requestTo(tab, '/held', 'pending')
+    expect((await read(tab, held.n, [url])).contents).toEqual({ of: 'site', response: null })
+    await link.ask('interrupt', { profile, lane, human: true })
+    await panel(tab)
+    await answer(tab, { kind: 'run', code: `say()` }, 'done')
+    const theirs = await until(async () =>
+      (await panel(tab)).requests.find((r) => r.url.endsWith('/said') && r.state === 'done'),
+    )
+    await link.ask('seal', { profile, lane })
+    // It was asked for by the agent, and what comes back now may tell of what the person just did.
+    letGo()
+    await requestTo(tab, '/held')
+    expect((await read(tab, held.n, [url])).contents).toEqual({ of: 'site', response: null })
+    // As one that never was.
+    expect(await read(tab, theirs.n, [url])).toEqual(await read(tab, 100_000, [url]))
+    expect(await read(tab, theirs.n, [url])).toMatchObject({ requests: [], origin: null, contents: null })
   })
 
   test('says that a page did not open, also to who looks for errors alone', async () => {

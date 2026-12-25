@@ -45,6 +45,7 @@ const seen: AgentSeen = {
   omitted: 3,
   flooded: false,
   contents: null,
+  origin: null,
   lines: [
     {
       n: 1,
@@ -708,6 +709,180 @@ describe('approval', () => {
     expect(codeOf(await w.invoke(session, 'browser.decide', input))).toBe('not_found')
     expect(messageOf(await act('browser.act', { ...press, approvalId }))).toContain('approvalId 不能用')
     w.close()
+  })
+})
+
+describe('reading what a website answers', () => {
+  /** Where each request of the tab went, by its number. null: it went to no website. */
+  const went: Record<number, string | null> = { 4: 'https://api.shop.test', 5: 'https://pay.test', 6: null }
+  const answered = 'words-of-the-website'
+
+  async function withRequests() {
+    const d = await desk()
+    d.program.answers.look = (i) => {
+      const { request } = i.want as { request: number }
+      const origin = went[request] ?? null
+      const agreed = origin !== null && (i.readable as string[]).includes(origin)
+      const one = seen.requests.map((r) => ({ ...r, n: request }))
+      return {
+        tab: tabOf(String(i.lane), String(i.tab)),
+        seen: {
+          ...{ ...seen, omitted: 0, fresh: false, lines: [] },
+          requests: request in went ? one : [],
+          origin,
+          contents: agreed ? { of: 'site', response: { text: answered, cut: false } } : null,
+        },
+      }
+    }
+    const profile = `${d.ann.id}/${d.project}`
+    // The person looks: from now on Aina listens to what the program says of their tabs.
+    await d.state()
+    const tabs = (...list: TabInfo[]) =>
+      d.program.tell({ event: 'tabs', value: { profile, running: true, tabs: list } })
+    const one = tabOf(d.agent.id)
+    const two = tabOf(d.agent.id, 't2')
+    tabs(one, two)
+    const ask = (input: object = {}) =>
+      d.act('browser.request_approval', { tab: 't1', request: 4, waitSeconds: 0, ...input })
+    const idOf = (r: Outcome<unknown>) => (r.ok ? (r.value as { approvalId: string }).approvalId : messageOf(r))
+    const stateOf = (r: Outcome<unknown>) => (r.ok ? (r.value as { state: string }).state : messageOf(r))
+    const decide = (approvalId: string, decision: string, session = d.ann.session) =>
+      d.w.invoke(session, 'browser.decide', { projectId: d.project, approvalId, decision })
+    const agree = async (input: object = {}) => decide(idOf(await ask(input)), 'approve')
+    const read = async (input: Record<string, unknown> = {}, session = d.session) => {
+      const r = await d.w.invoke(session, 'browser.devtools', {
+        ...{ projectId: d.project, tab: 't1', show: 'request', request: 4, ...input },
+      })
+      return r.ok ? (r.value as { request: string; hint?: string }) : { request: r.error.message, hint: undefined }
+    }
+    const isOpen = async (input: Record<string, unknown> = {}) => (await read(input)).request.includes(answered)
+    return { ...d, tabs, one, two, ask, idOf, stateOf, decide, agree, read, isOpen }
+  }
+
+  test('asks the person about the website the request went to, and opens it for that tab once they say yes', async () => {
+    const x = await withRequests()
+    const before = await x.read()
+    expect(before.request).not.toContain(answered)
+    expect(before.hint).toContain('request_approval')
+    const asked = await x.ask({ what: '看訂單回了什麼' })
+    expect(x.stateOf(asked)).toBe('waiting')
+    expect((await x.state()).agents[0]?.approvals).toMatchObject([
+      { type: 'contents', tab: 't1', origin: 'https://api.shop.test', what: '看訂單回了什麼' },
+    ])
+    expect(await x.isOpen()).toBe(false)
+    expect(codeOf(await x.decide(x.idOf(asked), 'approve'))).toBe('ok')
+    const seenNow = await x.read()
+    expect(seenNow.request).toContain(`送出的內容：\n（一般網站送出的內容不提供）\n收到的內容：\n${answered}`)
+    expect(seenNow.hint).toBeUndefined()
+    // Nothing more is asked about the same website, and the card says nothing further.
+    expect(await x.ask()).toEqual({ ok: true, value: { state: 'approved' } })
+    expect((await x.state()).agents[0]?.approvals).toEqual([])
+    expect((await x.state()).log.filter((e) => e.kind.startsWith('contents_'))).toMatchObject([
+      { kind: 'contents_agreed', host: 'api.shop.test', label: null },
+      { kind: 'contents_asked', host: 'api.shop.test', reason: '看訂單回了什麼' },
+    ])
+    // Another website of the same tab is another question.
+    expect(await x.isOpen({ request: 5 })).toBe(false)
+    expect(x.stateOf(await x.ask({ request: 5 }))).toBe('waiting')
+    x.w.close()
+  })
+
+  test('a no keeps it closed', async () => {
+    const x = await withRequests()
+    const id = x.idOf(await x.ask())
+    await x.decide(id, 'reject')
+    expect(x.stateOf(await x.act('browser.request_approval', { approvalId: id, waitSeconds: 0 }))).toBe('rejected')
+    expect((await x.state()).log[0]).toMatchObject({ kind: 'contents_rejected', host: 'api.shop.test' })
+    expect(await x.isOpen()).toBe(false)
+    x.w.close()
+  })
+
+  test('the yes is for that agent and that tab only', async () => {
+    const x = await withRequests()
+    await x.agree()
+    expect(await x.isOpen()).toBe(true)
+    expect(await x.isOpen({ tab: 't2' })).toBe(false)
+    const other = x.w.agentSession(x.w.agent(x.ann, '另一個助手'))
+    expect((await x.read({}, other)).request).not.toContain(answered)
+    expect(x.program.calls.findLast((c) => c.name === 'look')?.input.readable).toEqual([])
+    x.w.close()
+  })
+
+  test('it ends with the tab, also for one that gets the same number later', async () => {
+    const x = await withRequests()
+    await x.agree()
+    const waiting = x.idOf(await x.ask({ tab: 't2' }))
+    x.tabs()
+    expect(codeOf(await x.decide(waiting, 'approve'))).toBe('not_allowed')
+    x.tabs(x.one, x.two)
+    expect(await x.isOpen()).toBe(false)
+    expect(await x.isOpen({ tab: 't2' })).toBe(false)
+    x.w.close()
+  })
+
+  test('it ends when the browsing data is cleared, the program goes away or the agent loses the browser', async () => {
+    const x = await withRequests()
+    for (const end of [
+      () => x.w.ok(x.ann.session, 'browser.wipe', { projectId: x.project }),
+      async () => x.program.leave(),
+      async () => {
+        await x.allow(false)
+        await someSweeps()
+        await x.allow(true)
+      },
+    ]) {
+      await x.agree()
+      expect(await x.isOpen()).toBe(true)
+      await end()
+      x.tabs(x.one, x.two)
+      expect(await x.isOpen()).toBe(false)
+    }
+    x.w.close()
+  })
+
+  test('taking over voids what is waiting, and the agent cannot say yes itself', async () => {
+    const x = await withRequests()
+    const own = x.idOf(await x.ask())
+    expect(codeOf(await x.decide(own, 'approve', x.session))).toBe('not_found')
+    expect(await x.isOpen()).toBe(false)
+    await x.control('take')
+    await x.control('give_back')
+    expect(codeOf(await x.decide(own, 'approve'))).toBe('not_allowed')
+    expect(x.stateOf(await x.act('browser.request_approval', { approvalId: own, waitSeconds: 0 }))).toBe('taken')
+    expect(await x.isOpen()).toBe(false)
+    x.w.close()
+  })
+
+  test('a yes to reading presses nothing', async () => {
+    const x = await withRequests()
+    const press = { tab: 't1', action: 'click', ref: 'e1', reason: '按' }
+    const approvalId = x.idOf(await x.ask())
+    await x.decide(approvalId, 'approve')
+    expect(messageOf(await x.act('browser.act', { ...press, approvalId }))).toContain('approvalId 不能用')
+    expect(x.program.calls.filter((c) => c.name === 'act')).toEqual([])
+    x.w.close()
+  })
+
+  test('there is nothing to ask of a number that is not on the list, nor of what went to no website', async () => {
+    const x = await withRequests()
+    expect(messageOf(await x.ask({ request: 9 }))).toContain('沒有這個編號')
+    expect(messageOf(await x.ask({ request: 6 }))).toContain('只有 http 和 https')
+    expect((await x.read({ request: 6 })).hint).toBeUndefined()
+    expect(codeOf(await x.ask({ tab: undefined }))).toBe('invalid')
+    expect((await x.state()).agents[0]?.approvals).toEqual([])
+    x.w.close()
+  })
+
+  test('nor of what the agent may read already, at the address of the app it tries out', async () => {
+    const x = await withRequests()
+    const said = { text: 'x', cut: false }
+    x.program.answers.look = () => ({
+      tab: tabOf(x.agent.id),
+      seen: { ...seen, origin: 'https://aina.test', contents: { of: 'app', request: said, response: said } },
+    })
+    expect(await x.ask()).toEqual({ ok: true, value: { state: 'approved' } })
+    expect((await x.state()).agents[0]?.approvals).toEqual([])
+    x.w.close()
   })
 })
 

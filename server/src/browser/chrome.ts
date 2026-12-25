@@ -1445,7 +1445,7 @@ export function createChrome(opts: ChromeOptions) {
         return { tab: infoOf(t), jpeg: Buffer.from(String(data), 'base64') }
       }),
 
-    look: (lane: LaneId, turn: AbortSignal, id: TabId, want: AgentLook) =>
+    look: (lane: LaneId, turn: AbortSignal, id: TabId, want: AgentLook, readable: readonly string[]) =>
       inLane(lane, turn, async (signal): Promise<{ tab: TabInfo; seen: AgentSeen }> => {
         const t = tabOf(id, lane)
         const fresh = !t.tools?.wanted
@@ -1458,6 +1458,7 @@ export function createChrome(opts: ChromeOptions) {
           fresh,
           signal,
           (url) => !!t.app && isAppAddress(t.app.base, url),
+          readable,
         )
         return { tab: infoOf(t), seen }
       }),

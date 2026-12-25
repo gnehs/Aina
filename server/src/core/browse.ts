@@ -33,6 +33,10 @@ export const browserLogKinds = [
   /** To fill in what an item of the password manager hides, on this site from now on. */
   'site_agreed',
   'rejected',
+  /** To read what a website answers in one tab, asked of the person and what they said. */
+  'contents_asked',
+  'contents_agreed',
+  'contents_rejected',
   'paused',
   'resumed',
   'taken',
