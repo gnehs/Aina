@@ -284,7 +284,9 @@ export function createApps(deps: AppDeps) {
           waits.set(node, deps.now().getTime() + waitMs)
           return builds.add(store, { ...facts, input: '' }, { issues: said })
         }
-        return builds.add(store, { ...facts, input }, { ...built, server, manifest: manifest.manifest })
+        const added = builds.add(store, { ...facts, input }, { ...built, server, manifest: manifest.manifest })
+        await builds.pack(store, node)
+        return added
       } finally {
         running.delete(node)
       }
@@ -1291,6 +1293,7 @@ export function createApps(deps: AppDeps) {
     builds.sweep(store)
     for (const node of builds.nodes(store)) {
       while (builds.prune(store, node) > 0) await new Promise<void>((resolve) => setImmediate(resolve))
+      await inTurn(node, () => builds.pack(store, node))
     }
   }
   /** Something that kept old versions is gone. */
