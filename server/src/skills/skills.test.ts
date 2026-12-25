@@ -52,6 +52,22 @@ function typecheck(files: Record<string, string>): string {
   return ran.stdout.toString() + ran.stderr.toString()
 }
 
+/** Stands in for a package from npm that a skill shows and this repo does not install: what is used of it. */
+const fromNpm = `declare module 'onnxruntime-web/wasm' {
+  export const env: { wasm: { numThreads?: number; wasmBinary?: ArrayBufferLike | Uint8Array } }
+  export class Tensor {
+    constructor(type: 'float32', data: Float32Array, dims: number[])
+    readonly data: unknown
+  }
+  export class InferenceSession {
+    static create(model: Uint8Array): Promise<InferenceSession>
+    readonly inputNames: readonly string[]
+    readonly outputNames: readonly string[]
+    run(feeds: Record<string, Tensor>): Promise<Record<string, Tensor>>
+  }
+}
+`
+
 /** How many characters it takes to say the same, next to Chinese. */
 const wordier: Readonly<Record<Language, number>> = { 'zh-TW': 1, 'zh-CN': 1, ja: 1.6, en: 2.6 }
 
@@ -195,7 +211,7 @@ describe.each(languages)('in %s', (l) => {
         /read_skill\b.*\{ "skill": "build-app" \}|\{ "skill": "build-app" \}.*read_skill\b/,
       )
       const headers = ['content-type', 'idempotency-key']
-      const others = [...headers, 'react-dom', 'lucide-react', 'aina-dev', 'non-fast-forward']
+      const others = [...headers, 'react-dom', 'lucide-react', 'onnxruntime-web', 'aina-dev', 'non-fast-forward']
       const names = spoken
         .map(([, word]) => word)
         .filter((word) => /^[a-z]+(-[a-z]+)+$/.test(word) && !others.includes(word))
@@ -227,6 +243,7 @@ describe.each(languages)('in %s', (l) => {
       expect(pieces.length).toBeGreaterThanOrEqual(2)
       const said = typecheck({
         ...Object.fromEntries(pieces),
+        'types/from-npm.d.ts': fromNpm,
         'apps/books/src/App.tsx': example('App.tsx'),
       })
       expect(said).toBe('')
