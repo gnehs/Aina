@@ -82,17 +82,25 @@ export const browserPolicy = {
 type Help = { readonly why: 'login' | 'captcha' | 'other'; readonly message: string; readonly at: number }
 export type ApprovalKind = 'pay' | 'send' | 'publish' | 'delete' | 'other'
 type ApprovalState = 'waiting' | 'approved' | 'rejected' | 'taken' | 'used' | 'expired'
+/**
+ * What the person is asked. `what`, and a press's `kind`, `target` and `amount`, are the agent's words; the rest
+ * the platform saw itself. Only an approved press is ever spent.
+ */
+type Question =
+  | {
+      readonly type: 'press'
+      readonly what: string
+      readonly kind: ApprovalKind
+      readonly target: string | null
+      readonly amount: string | null
+      readonly seen: Inspected
+    }
+  /** To fill in what an item of the password manager hides, on a site new to it. */
+  | { readonly type: 'fill'; readonly what: string; readonly site: SiteQuestion }
 type Approval = {
   readonly id: string
   readonly tab: TabId
-  readonly kind: ApprovalKind
-  readonly what: string
-  readonly target: string | null
-  readonly amount: string | null
-  /** What the platform itself saw at that place, as opposed to what the agent says about it. */
-  readonly seen: Inspected
-  /** It is no press that is asked for, but to fill in what an item of the password manager hides on a site new to it. */
-  readonly site: SiteQuestion | null
+  readonly question: Question
   readonly at: number
   state: ApprovalState
 }
@@ -128,6 +136,27 @@ type Desk = {
   readonly refused: Set<string>
 }
 
+type DeskApproval = {
+  readonly id: string
+  readonly tab: TabId
+  readonly what: string
+  readonly expiresAt: string
+} & (
+  | {
+      readonly type: 'press'
+      readonly kind: ApprovalKind
+      readonly target: string | null
+      readonly amount: string | null
+      /** The button's own text and the site it is on, read by the platform. */
+      readonly button: string
+      readonly host: string | null
+    }
+  /** From now on, to fill in these fields of an item there. */
+  | {
+      readonly type: 'fill'
+      readonly site: { readonly name: string; readonly origin: string; readonly hidden: readonly string[] }
+    }
+)
 export type DeskState = {
   readonly ready: boolean
   /** Why not, in words for the person. */
@@ -148,20 +177,7 @@ export type DeskState = {
     readonly state: BrowserState | null
     readonly acting: boolean
     readonly help: { readonly why: Help['why']; readonly message: string } | null
-    readonly approvals: readonly {
-      readonly id: string
-      readonly tab: TabId
-      readonly kind: ApprovalKind
-      readonly what: string
-      readonly target: string | null
-      readonly amount: string | null
-      /** The button's own text and the site it is on, read by the platform. */
-      readonly button: string
-      readonly host: string | null
-      /** What is asked for instead of a press: from now on, to fill in these fields of an item there. */
-      readonly site: { readonly name: string; readonly origin: string; readonly hidden: readonly string[] } | null
-      readonly expiresAt: string
-    }[]
+    readonly approvals: readonly DeskApproval[]
   }[]
   readonly log: ReturnType<AinaDb['browserLog']>
 }
@@ -308,7 +324,17 @@ export function shownUrl(url: string): string {
 const filmsAhead = 3
 
 /** Something is still to come of it. A site that was agreed to is written down with the item, and that is all. */
-const isWaiting = (a: Approval) => a.state === 'waiting' || (a.state === 'approved' && !a.site)
+const isWaiting = (a: Approval) => a.state === 'waiting' || (a.state === 'approved' && a.question.type === 'press')
+
+/** What the record says of a question: what it names, and where. */
+const recordOf = (q: Question) => {
+  if (q.type === 'press') return { label: q.seen.label, host: hostOf(q.seen.url) }
+  return { label: q.site.name, host: hostOf(q.site.origin) }
+}
+const logKinds = {
+  press: { asked: 'asked', approved: 'approved', rejected: 'rejected' },
+  fill: { asked: 'asked', approved: 'site_agreed', rejected: 'rejected' },
+} as const
 
 export function createBrowser(deps: BrowserDeps) {
   const { aina, gate } = deps
@@ -493,18 +519,7 @@ export function createBrowser(deps: BrowserDeps) {
           help: lane?.help ? { why: lane.help.why, message: lane.help.message } : null,
           approvals: [...(lane?.approvals.values() ?? [])]
             .filter((a) => a.state === 'waiting' && !expired(a))
-            .map((a) => ({
-              id: a.id,
-              tab: a.tab,
-              kind: a.kind,
-              what: a.what,
-              target: a.target,
-              amount: a.amount,
-              button: a.seen.label,
-              host: hostOf(a.seen.url),
-              site: a.site && { name: a.site.name, origin: a.site.origin, hidden: a.site.hidden },
-              expiresAt: new Date(a.at + browserPolicy.approvalMs).toISOString(),
-            })),
+            .map(deskApproval),
         },
       ]
     })
@@ -521,6 +536,16 @@ export function createBrowser(deps: BrowserDeps) {
       agents,
       log: aina.browserLog(desk.userId, desk.projectId, browserPolicy.logShown),
     }
+  }
+
+  function deskApproval({ id, tab, at, question: q }: Approval): DeskApproval {
+    const about = { id, tab, what: q.what, expiresAt: new Date(at + browserPolicy.approvalMs).toISOString() }
+    if (q.type === 'fill') {
+      const { name, origin, hidden } = q.site
+      return { ...about, type: q.type, site: { name, origin, hidden } }
+    }
+    const { kind, target, amount, seen } = q
+    return { ...about, type: q.type, kind, target, amount, button: seen.label, host: hostOf(seen.url) }
   }
 
   const isActing = (lane: Lane, now: number) => lane.running > 0 || now - lane.lastAt < browserPolicy.actingMs
@@ -971,10 +996,14 @@ export function createBrowser(deps: BrowserDeps) {
         if (
           approval === undefined ||
           (approval &&
-            (approval.site || approval.state !== 'approved' || approval.tab !== input.tab || expired(approval)))
+            (approval.question.type !== 'press' ||
+              approval.state !== 'approved' ||
+              approval.tab !== input.tab ||
+              expired(approval)))
         ) {
           return fail.notAllowed(text.browser.rules.badApproval)
         }
+        const press = approval?.question.type === 'press' ? approval.question.seen : null
         let action: AgentAction
         let files: string | null = null
         let filling: Filling | null = null
@@ -994,7 +1023,7 @@ export function createBrowser(deps: BrowserDeps) {
         } else action = input.action
         // Spent before it is used: whatever happens next, the same approval never presses twice.
         if (approval) approval.state = 'used'
-        const pass = approval && { ref: approval.seen.ref, fingerprint: approval.seen.fingerprint }
+        const pass = press && { ref: press.ref, fingerprint: press.fingerprint }
         const used = (result: string) => filling && deps.secrets().filled(h.session, filling, result)
         const about = { profile: desk.key, lane: lane.agentId, tab: input.tab, action, pass }
         const { value } = await step('act', about).catch((e: unknown) => {
@@ -1062,9 +1091,12 @@ export function createBrowser(deps: BrowserDeps) {
       if (input.approvalId !== null)
         approval = lane.approvals.get(input.approvalId) ?? fail.notAllowed(text.browser.rules.badApproval)
       else {
-        const { tab, ref, ...said } = input
-        const about = { kind: said.kind, what: said.what, target: said.target, amount: said.amount, site: null }
-        approval = (await putTo(call, tab, ref, () => about)) ?? fail.notAllowed(text.browser.rules.badApproval)
+        const { tab, ref, kind, what, target, amount } = input
+        const made = await putTo(call, tab, async (step) => {
+          const seen = await inspected(call, step, tab, ref)
+          return { type: 'press', kind, what, target, amount, seen }
+        })
+        approval = made ?? fail.notAllowed(text.browser.rules.badApproval)
       }
       return decided(desk, approval, input.waitSeconds)
     },
@@ -1076,21 +1108,23 @@ export function createBrowser(deps: BrowserDeps) {
     ) {
       const call = callOf(h)
       const { secretId, tab, ref, what } = input
-      const approval = await putTo(call, tab, ref, ({ origin }) => {
+      const approval = await putTo(call, tab, async (step) => {
+        const { origin } = await inspected(call, step, tab, ref)
         const site = deps.secrets().question(h.session, { secretId, origin })
-        return site === 'agreed' ? null : { kind: 'other', what: what ?? '', target: null, amount: null, site }
+        return site === 'agreed' ? null : { type: 'fill', what: what ?? '', site }
       })
       return approval ? decided(call.desk, approval, input.waitSeconds) : { state: 'approved' as const }
     },
   }
 
-  type Asked = Pick<Approval, 'kind' | 'what' | 'target' | 'amount' | 'site'>
-  /** Puts something to the person, about a place the platform has looked at itself. null: there is nothing to ask. */
+  const inspected = async ({ desk, lane }: Call, step: Step, tab: TabId, ref: string) =>
+    (await step('inspect', { profile: desk.key, lane: lane.agentId, tab, ref })).value
+
+  /** Puts to the person what `find` saw on the tab. null: there is nothing to ask. */
   async function putTo(
     call: Call,
     tab: TabId,
-    ref: string,
-    ask: (seen: Inspected) => Asked | null,
+    find: (step: Step) => Promise<Question | null>,
   ): Promise<Approval | null> {
     const { desk, lane } = call
     for (const [id, a] of lane.approvals) if (!isWaiting(a) || expired(a)) lane.approvals.delete(id)
@@ -1098,15 +1132,15 @@ export function createBrowser(deps: BrowserDeps) {
       return fail.notAllowed(text.browser.rules.approvals(browserPolicy.maxApprovals))
     }
     return asAgent(call, async (step) => {
-      const { value: seen } = await step('inspect', { profile: desk.key, lane: lane.agentId, tab, ref })
-      const about = ask(seen)
-      if (!about) return null
+      const question = await find(step)
+      if (!question) return null
       const id = `ap_${randomBytes(9).toString('base64url')}`
-      const approval: Approval = { id, tab, ...about, seen, at: Date.now(), state: 'waiting' }
+      const approval: Approval = { id, tab, question, at: Date.now(), state: 'waiting' }
       lane.approvals.set(id, approval)
-      const label = about.site?.name ?? seen.label
-      const host = hostOf(about.site?.origin ?? seen.url)
-      note(desk, lane.agentId, 'asked', { label, host, reason: about.what || null })
+      note(desk, lane.agentId, logKinds[question.type].asked, {
+        ...recordOf(question),
+        reason: question.what || null,
+      })
       return approval
     })
   }
@@ -1253,16 +1287,15 @@ export function createBrowser(deps: BrowserDeps) {
       if (input.decision === 'take') await take(desk, lane)
       else {
         const yes = input.decision === 'approve'
+        const { question: q } = a
         // An item that changed while they were being asked is not what they were shown, so the agent asks again.
-        if (yes && a.site && !deps.secrets().agree(desk.userId, a.site)) {
+        if (yes && q.type === 'fill' && !deps.secrets().agree(desk.userId, q.site)) {
           a.state = 'expired'
           changed(desk)
           return fail.notAllowed(text.browser.rules.notWaiting)
         }
         a.state = yes ? 'approved' : 'rejected'
-        const { site, seen } = a
-        const about = { label: site?.name ?? seen.label, host: hostOf(site?.origin ?? seen.url) }
-        note(desk, lane.agentId, yes && site ? 'site_agreed' : a.state, about)
+        note(desk, lane.agentId, logKinds[q.type][a.state], recordOf(q))
       }
       return { state: a.state }
     },
@@ -1404,10 +1437,10 @@ export function createBrowser(deps: BrowserDeps) {
               ...(l.help && browsing(l.agentId, h.project.id) === 'on'
                 ? [{ id: `${l.agentId}:${l.help.at}`, agent, kind: 'help' as const, message: l.help.message }]
                 : []),
-              ...asked.map((a) => {
-                const host = a.site && hostOf(a.site.origin)
-                const message = a.site && host ? text.browser.rules.askedSite(a.site.name, host) : a.what
-                return { id: a.id, agent, kind: 'approval' as const, message }
+              ...asked.map(({ id, question: q }) => {
+                const { label, host } = recordOf(q)
+                const message = q.type === 'press' || host === null ? q.what : text.browser.rules.askedSite(label, host)
+                return { id, agent, kind: 'approval' as const, message }
               }),
             ]
           })
