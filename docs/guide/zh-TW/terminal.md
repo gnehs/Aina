@@ -6,7 +6,7 @@ AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸
 
 APP 要用其他 npm 套件時，在 `~/app` 執行 `pnpm add <套件名稱>`。套件由 Aina 代為下載，不用開放任何網站，而且只能下載，不能發佈。`pip install` 和 `bun add` 要先由專案擁有者在「詳細資訊」允許套件的網站，那裡有「加入 npm」和「加入 Python」，見[可以連到哪裡](#可以連到哪裡)。
 
-一個專案的終端機 24 小時沒有人用，Aina 會清掉 `~/app` 裡裝好的套件（`node_modules`）和 pnpm 的 store。下一個指令或 shell 會先照 `pnpm-lock.yaml` 裝回來。工作資料夾裡其他的東西都留著，不能這樣裝回來的套件也留著，例如用 `npm install` 裝的，或沒有 lockfile 的。
+一個專案的終端機 24 小時沒有人用，Aina 會清掉 `~/app` 裡裝好的套件（`node_modules`）和 pnpm 的 store。下一個指令或 shell 會先照 `pnpm-lock.yaml` 裝回來。工作資料夾裡其他的東西都留著，不能這樣裝回來的套件也留著，例如用 `npm install` 裝的、沒有 lockfile 的，或裝好後改過內容的。
 
 > 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的每一項都通過。amd64 只在模擬的虛擬機裡試過，真的 amd64 主機和 Unraid 還沒有。
 
