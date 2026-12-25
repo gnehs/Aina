@@ -16,7 +16,7 @@
   <a href="https://aina.gnehs.net/zh-hans/#film">操作视频</a> ·
   <a href="#开始使用">开始使用</a> ·
   <a href="docs/guide/zh-CN/README.md">使用说明</a> ·
-  <a href="docs/v0.3.md#ideas">接下来可能做的</a>
+  <a href="docs/v0.4.md">接下来可能做的</a>
 </p>
 
 ![行程表里有 Agent 填进去的景点，旁边的修改记录写着它改了什么、为什么改，每一条都能撤销](docs/images/zh-CN/hero.webp)
