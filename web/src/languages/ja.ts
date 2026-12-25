@@ -1460,6 +1460,10 @@ export const text: WebWords = {
       write: '編集',
       preview: 'プレビュー',
       source: 'Markdownの原文',
+      toolbar: '書式',
+      /** Selected in a new link, for the address to be pasted over. */
+      url: 'https://アドレス',
+      column: (n: number) => `列 ${n}`,
       /** `codeInLink`: the first has code in the words of a link, which is why. */
       literal: (places: number, first: string, codeInLink: boolean) =>
         `ドキュメントに保存できない書き方が${places}ブロックあり、原文のまま通常の文字として保存します：${first.length > 60 ? `${first.slice(0, 60)}…` : first}${codeInLink ? '。リンクの文字をインラインコードにすることはできません' : ''}`,

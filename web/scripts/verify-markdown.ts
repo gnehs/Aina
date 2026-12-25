@@ -9,7 +9,8 @@
  * editors. Undo still works after someone else saved. Saving a long doc does not restyle the whole page, and a
  * change by someone else at both ends of it does not stop the typing.
  * The button stands in the title bar beside the details button. Side by side, the two sides scroll as one,
- * block by block, and typing does not scroll the text away. A doc that can only be read offers no Markdown.
+ * block by block, and typing does not scroll the text away. The toolbar over them writes the Markdown, one
+ * ⌘Z taking a command back. A doc that can only be read offers no Markdown.
  * Desktop and phone, light and dark.
  *
  * Screenshots go to web/out/markdown/, the chosen ones to docs/decisions/assets/markdown-*.png.
@@ -556,19 +557,21 @@ await step(page, '左右依內容同步捲動：高圖、長清單、折行的�
   }
   await shot(page, 'scrolled')
 
-  // The halves fill what is under the title bar, and the page itself does not scroll.
+  // The toolbar is under the title bar, the halves under it down to the bottom, and the page does not scroll.
   const fills = await page.evaluate(() => {
     const rect = (s: string) => (document.querySelector(s) as HTMLElement).getBoundingClientRect()
     const scroller = document.querySelector('.main-scroll') as HTMLElement
     return {
-      above: ['.doc-source', '.doc-preview'].map((s) => rect(s).top - rect('.titlebar').bottom),
+      bar: rect('.doc-markdown-head').top - rect('.titlebar').bottom,
+      above: ['.doc-source', '.doc-preview'].map((s) => rect(s).top - rect('.doc-markdown-head').bottom),
       below: ['.doc-source', '.doc-preview'].map((s) => rect('.main').bottom - rect(s).bottom),
       page: scroller.scrollHeight - scroller.clientHeight,
     }
   })
-  // One pixel of line under the title bar.
+  // One pixel of line under the title bar, and one of the frame at the bottom.
+  const near = [fills.bar, ...fills.above, ...fills.below]
   assert(
-    fills.above.every((g) => g >= 0 && g <= 1.5) && fills.below.every((g) => g >= 0 && g <= 1.5),
+    near.every((g) => g >= -0.5 && g <= 1.5),
     JSON.stringify(fills),
   )
   assert(fills.page === 0, `the page scrolls by ${fills.page}`)
@@ -621,6 +624,92 @@ await step(page, 'Markdown 模式下新文件直接取名，打完游標進原�
   await page.getByRole('button', { name: '關閉詳細資訊' }).click()
 })
 
+const tools = (p: Page) => p.getByRole('toolbar', { name: '格式' })
+const tool = (name: string) => tools(page).getByRole('button', { name, exact: true })
+const inBox = () => source(page).evaluate((el) => el === document.activeElement)
+/** Selects these words in the box; with none, puts the cursor after `before`. */
+const select = (before: string, words = '') =>
+  source(page).evaluate(
+    (el, [before, words]) => {
+      const box = el as HTMLTextAreaElement
+      const at = box.value.indexOf(before as string) + (before as string).length
+      box.focus({ preventScroll: true })
+      box.setSelectionRange(at, at + (words as string).length)
+    },
+    [before, words],
+  )
+
+await step(page, '工具列：按鈕和快捷鍵改原文並存起來，⌘Z 一次退回，焦點留在原文', async () => {
+  await newDoc('工具列', '甲乙丙\n\n第二行\n\n第三行')
+  await select('甲', '乙')
+  await tool('粗體').click()
+  assert((await value()).startsWith('甲**乙**丙') && (await inBox()), `bold: ${await value()}`)
+  await page.keyboard.press('ControlOrMeta+z')
+  assert((await value()).startsWith('甲乙丙'), `one undo: ${await value()}`)
+  await select('甲', '乙')
+  await page.keyboard.press('ControlOrMeta+Shift+s')
+  await stored('甲~~乙~~丙')
+
+  // Two lines in one command are one step back.
+  const before = await value()
+  await source(page).evaluate((el) => {
+    const box = el as HTMLTextAreaElement
+    box.setSelectionRange(box.value.indexOf('第二行'), box.value.length)
+  })
+  await tool('編號清單').click()
+  await stored('1. 第二行\n2. 第三行')
+  await page.keyboard.press('ControlOrMeta+z')
+  assert((await value()) === before, `one undo of two lines: ${await value()}`)
+
+  await select('第三行')
+  await tool('表格').click()
+  await page.keyboard.type('品項')
+  await stored('| 品項')
+
+  // The keyboard: one stop, arrows within, and back in the box afterwards.
+  await select('甲')
+  await tool('粗體').focus()
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
+  await page.keyboard.press('ArrowRight')
+  assert((await focused()) === '斜體', `right of bold: ${await focused()}`)
+  await page.keyboard.press('End')
+  assert((await focused()) === '分隔線', `the last: ${await focused()}`)
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Enter')
+  assert((await inBox()) && (await value()).startsWith('甲**粗體**'), `by the keyboard: ${await value()}`)
+  await page.keyboard.press('ControlOrMeta+z')
+
+  const typed = await value()
+  await ann.cdp.send('Input.imeSetComposition', { text: 'ㄓ', selectionStart: 1, selectionEnd: 1 })
+  await tool('粗體').click()
+  assert((await value()) === typed.replace('甲', '甲ㄓ'), `during composition: ${await value()}`)
+  await ann.cdp.send('Input.insertText', { text: '中' })
+
+  await tool('圖片').click()
+  await page.getByRole('dialog').waitFor()
+  await page.keyboard.press('Escape')
+
+  // On an empty line the words put in are typed over, and what is saved is what was typed, in the mark.
+  await caretAfter('第二行')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await tool('粗體').click()
+  await page.keyboard.type('打的字')
+  await stored('第二行\n\n**打的字**')
+
+  // In the middle of a long doc the box stays where it was scrolled to.
+  await newDoc('長的', Array.from({ length: 80 }, (_, i) => `第 ${i} 行`).join('\n\n'))
+  await source(page).evaluate((el) => {
+    el.scrollTop = 600
+  })
+  await select('第 20 ', '行')
+  const top = () => source(page).evaluate((el) => el.scrollTop)
+  const was = await top()
+  await tool('斜體').click()
+  await stored('第 20 *行*')
+  assert((await top()) === was, `the box jumped from ${was} to ${await top()}`)
+})
+
 await step(page, '手機和深色：兩個分頁切換', async () => {
   const state = await ann.context.storageState()
   for (const [name, opts] of [
@@ -632,14 +721,24 @@ await step(page, '手機和深色：兩個分頁切換', async () => {
     // The choice comes with what this browser remembers.
     await other.page.goto(url)
     await source(other.page).waitFor()
-    await checkNoOverflow(other.page, '.doc')
+    // Not the toolbar's buttons: where they do not fit, the row slides.
+    await checkNoOverflow(other.page, '.doc-source, .doc-preview')
+    const wide = await other.page.evaluate(() => {
+      const bar = (document.querySelector('.doc-toolbar') as HTMLElement).getBoundingClientRect()
+      const scroller = document.querySelector('.main-scroll') as HTMLElement
+      return { bar: bar.right - window.innerWidth, page: scroller.scrollWidth - scroller.clientWidth }
+    })
+    assert(wide.bar <= 0 && wide.page === 0, `the toolbar widens the page: ${JSON.stringify(wide)}`)
     await inTitleBar(other.page)
     await checkNoOverflow(other.page, '.titlebar')
     await shot(other.page, name)
     if ('mobile' in opts) {
       assert(!(await preview(other.page).isVisible()), 'both panes show on a phone')
+      const button = await tools(other.page).getByRole('button', { name: '粗體' }).boundingBox()
+      assert(button && button.width >= 40 && button.height >= 40, `too small for a finger: ${JSON.stringify(button)}`)
       await other.page.getByRole('button', { name: '預覽' }).click()
       await preview(other.page).getByText('下次再來').waitFor()
+      assert(!(await tools(other.page).isVisible()), 'the toolbar stays over the preview')
       assert(!(await source(other.page).isVisible()), 'the source stays beside the preview')
       await shot(other.page, `${name}-preview`)
     }

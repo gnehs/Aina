@@ -1404,6 +1404,10 @@ export const text = {
       write: '編寫',
       preview: '預覽',
       source: 'Markdown 原文',
+      toolbar: '格式',
+      /** Selected in a new link, for the address to be pasted over. */
+      url: 'https://網址',
+      column: (n: number) => `欄 ${n}`,
       /** `codeInLink`: the first has code in the words of a link, which is why. */
       literal: (places: number, first: string, codeInLink: boolean) =>
         `有 ${places} 段的寫法文件存不下，會照原文當一般文字存：${first.length > 60 ? `${first.slice(0, 60)}…` : first}${codeInLink ? '。連結文字不能是行內程式碼' : ''}`,

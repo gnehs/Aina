@@ -1476,6 +1476,10 @@ export const text: WebWords = {
       write: 'Write',
       preview: 'Preview',
       source: 'Markdown source',
+      toolbar: 'Formatting',
+      /** Selected in a new link, for the address to be pasted over. */
+      url: 'https://address',
+      column: (n: number) => `Column ${n}`,
       /** `codeInLink`: the first has code in the words of a link, which is why. */
       literal: (places: number, first: string, codeInLink: boolean) =>
         `${count(places, 'block')} can’t be stored as written and will be saved as plain text: ${first.length > 60 ? `${first.slice(0, 60)}…` : first}${codeInLink ? '. Link text can’t be inline code' : ''}`,

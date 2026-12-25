@@ -1404,6 +1404,10 @@ export const text: WebWords = {
       write: '编写',
       preview: '预览',
       source: 'Markdown 原文',
+      toolbar: '格式',
+      /** Selected in a new link, for the address to be pasted over. */
+      url: 'https://网址',
+      column: (n: number) => `列 ${n}`,
       /** `codeInLink`: the first has code in the words of a link, which is why. */
       literal: (places: number, first: string, codeInLink: boolean) =>
         `有 ${places} 段的写法文档存不下，会照原文当普通文字存：${first.length > 60 ? `${first.slice(0, 60)}…` : first}${codeInLink ? '。链接文字不能是行内代码' : ''}`,

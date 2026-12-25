@@ -7,6 +7,7 @@ import { isBlankParagraph } from './blocks'
 import { changesIn } from './changes'
 import { browserCodec } from './codec'
 import { DocEditor } from './DocEditor'
+import { formats, together } from './format'
 import { syncScroll } from './scroll'
 import type { DocSession, Surface } from './session'
 import {
@@ -22,6 +23,7 @@ import {
   startsOf,
   textOf,
 } from './source'
+import { type CommandName, commandOf, FormatToolbar } from './Toolbar'
 
 /** What the page around the editor asks of it. */
 export type MarkdownHandle = {
@@ -70,10 +72,12 @@ export function MarkdownEditor({
   session,
   onHandle,
   onPictures,
+  onPickPicture,
 }: {
   session: DocSession
   onHandle: (handle: MarkdownHandle | null) => void
   onPictures: (files: File[], after: string | null) => void
+  onPickPicture: (after: string | null) => void
 }) {
   const t = text.doc.markdown
   const area = useRef<HTMLTextAreaElement>(null)
@@ -81,6 +85,8 @@ export function MarkdownEditor({
   const scroller = useRef<HTMLElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const typed = useRef(() => {})
+  /** The cursor has been in the box: what is put in from outside goes where it is. */
+  const entered = useRef(() => {})
   const composing = useRef(false)
   /** While the text is written from here, and not typed. */
   const writing = useRef(false)
@@ -145,6 +151,9 @@ export function MarkdownEditor({
       setPreview({ blocks: blocksOf(s), literal: s.pieces.flatMap((p) => p.literal ?? []) })
     }
     typed.current = sync.typed
+    entered.current = () => {
+      touched = true
+    }
 
     const surface: Surface = {
       read: () => blocksOf(current()),
@@ -209,6 +218,24 @@ export function MarkdownEditor({
     }
   }, [session, onHandle])
 
+  /** One command of the toolbar, as one step ⌘Z takes back. It is saved and shown like what is typed. */
+  const format = (name: CommandName) => {
+    const box = area.current
+    if (!box || composing.current) return
+    if (name === 'image') return onPickPicture(at.current())
+    const { bold, italic, strike, code, link } = text.doc.toolbar
+    const say = { bold, italic, strike, code, link, url: t.url, column: t.column }
+    const was = { text: box.value, start: box.selectionStart, end: box.selectionEnd }
+    const { edits, selection } = formats[name](was, say)
+    box.focus({ preventScroll: true })
+    const one = together(was.text, edits)
+    if (one) {
+      box.setSelectionRange(one.start, one.end)
+      document.execCommand(one.put ? 'insertText' : 'delete', false, one.put)
+    }
+    box.setSelectionRange(...selection)
+  }
+
   const takeFiles = (e: ClipboardEvent | DragEvent, data: DataTransfer) => {
     const files = [...data.files]
     if (!files.length || data.getData('text/plain')) return
@@ -218,12 +245,16 @@ export function MarkdownEditor({
 
   return (
     <div className="doc-markdown" data-pane={pane} ref={root}>
-      <div className="doc-markdown-panes">
-        {(['write', 'preview'] as const).map((p) => (
-          <Button small variant="ghost" key={p} aria-pressed={pane === p} onClick={() => setPane(p)}>
-            {t[p]}
-          </Button>
-        ))}
+      {/* The tabs of a narrow screen, and the buttons over what is written. */}
+      <div className="doc-markdown-head">
+        <div className="doc-markdown-panes">
+          {(['write', 'preview'] as const).map((p) => (
+            <Button small variant="ghost" key={p} aria-pressed={pane === p} onClick={() => setPane(p)}>
+              {t[p]}
+            </Button>
+          ))}
+        </div>
+        <FormatToolbar run={format} />
       </div>
       <textarea
         ref={area}
@@ -237,6 +268,13 @@ export function MarkdownEditor({
           typed.current()
           if (!composing.current) changed.current()
         }}
+        onKeyDown={(e) => {
+          const name = e.nativeEvent.isComposing ? undefined : commandOf(e)
+          if (!name) return
+          e.preventDefault()
+          format(name)
+        }}
+        onFocus={() => entered.current()}
         onCompositionStart={() => {
           composing.current = true
         }}
