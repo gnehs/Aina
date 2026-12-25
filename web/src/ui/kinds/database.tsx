@@ -407,7 +407,7 @@ function OpenTable({
 
   /** Undoes the newest thing done here, or `step`, and says what became of that. */
   const travel = async (which: 'undo' | 'redo', step?: Step) => {
-    const went = await (which === 'undo' ? session.undo(step) : look.redo())
+    const went = await (which === 'undo' ? look.undo(step) : look.redo())
     const u = t.undo
     const say = (title: string, more: Parameters<typeof notify>[1]) => {
       takeBack('database undo')

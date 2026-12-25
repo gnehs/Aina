@@ -8,8 +8,11 @@ import {
   type CellValue,
   type Column,
   cellText,
+  filterRows,
   limits,
   sameValue,
+  sortRows,
+  type ViewConfig,
 } from '../../../../../server/src/kinds/database/model'
 import { cleanupTempDirs } from '../../../../../server/src/testing/tmp'
 import { createWorld } from '../../../../../server/src/testing/world'
@@ -148,7 +151,15 @@ async function setup(seed = 1) {
     return s
   }
   const server = () => w.ok<Rows>(ann.session, 'database.rows', { projectId, nodeId })
-  return { nodeId, link, open, server, net, chance, int, happen, through, close: () => w.close() }
+  /** One more view, that everyone who opens the table after this has. */
+  const addView = async (config: Pick<ViewConfig, 'filters' | 'sorts'>) => {
+    const at = async () => ({ projectId, nodeId, basis: (await server()).basis })
+    const change = { op: 'add', name: '另一個', type: 'table' }
+    const { viewId } = await w.ok<{ viewId: string }>(ann.session, 'database.change_view', { ...(await at()), change })
+    await w.ok(ann.session, 'database.set_view', { ...(await at()), viewId, config })
+    return viewId
+  }
+  return { nodeId, link, open, server, addView, net, chance, int, happen, through, close: () => w.close() }
 }
 
 const columnOf = (s: TableSession, id: string): Column => {
@@ -241,7 +252,7 @@ describe('one table, step by step', () => {
     expect(a.snapshot()).toMatchObject({ save: { kind: 'saved' }, refused: [] })
     expect(over.changes.length).toBeGreaterThan(1)
     expect((await server()).rows.filter((r) => String(r.cells.col_name).startsWith('二'))).toHaveLength(150)
-    expect((await through(a.undo())).kind).toBe('done')
+    expect((await through(on(a).undo())).kind).toBe('done')
     expect((await server()).rows.filter((r) => String(r.cells.col_name).startsWith('一'))).toHaveLength(150)
     close()
   }, 30_000)
@@ -284,10 +295,10 @@ describe('one table, step by step', () => {
 
     // The newest first: the row, what is in it, the other cell, and then what never left.
     for (const deed of ['edit', 'add', 'edit'] as const) {
-      expect(await through(a.undo())).toMatchObject({ kind: 'done', step: { deed } })
+      expect(await through(on(a).undo())).toMatchObject({ kind: 'done', step: { deed } })
     }
     expect(cell(a)).toBe('清水寺')
-    expect(await through(a.undo())).toMatchObject({ kind: 'dropped', step: { deed: 'paste' } })
+    expect(await through(on(a).undo())).toMatchObject({ kind: 'dropped', step: { deed: 'paste' } })
     expect(a.snapshot()).toMatchObject({ refused: [], total: 91, save: { kind: 'saved' } })
     expect(a.unsaved()).toBe(false)
     expect(more.map((x) => a.row(x))).toEqual(more.map(() => null))
@@ -343,7 +354,7 @@ describe('one table, step by step', () => {
     const adding = a.step('view')
     await through(on(a).changeView({ op: 'add', name: '月曆', type: 'calendar' }, adding))
     await through(on(a).changeView({ op: 'delete', viewId: 'view_table' }))
-    expect(await through(a.undo(adding))).toMatchObject({ kind: 'refused', rule: '這是最後一個版面，不能刪除' })
+    expect(await through(on(a).undo(adding))).toMatchObject({ kind: 'refused', rule: '這是最後一個版面，不能刪除' })
     expect(a.snapshot().views.map((v) => v.name)).toEqual(['月曆'])
     close()
   })
@@ -941,7 +952,7 @@ describe('undo', () => {
     states.push(await both(a, server))
 
     for (const wanted of states.slice(0, -1).toReversed()) {
-      expect((await through(a.undo())).kind).toBe('done')
+      expect((await through(on(a).undo())).kind).toBe('done')
       await through(a.save())
       expect(await both(a, server)).toEqual(wanted as never)
     }
@@ -963,7 +974,7 @@ describe('undo', () => {
     on(a).edit(added, name, '嵐山', null)
     on(a).edit(id, day, '2026-04-01', null)
     await through(a.save())
-    expect((await through(a.undo())).kind).toBe('waiting')
+    expect((await through(on(a).undo())).kind).toBe('waiting')
     net.loss = 0
     a.retry()
     await through(a.save())
@@ -971,12 +982,12 @@ describe('undo', () => {
       { col_name: '清水寺（晚上）', col_date: '2026-04-01' },
       { col_name: '嵐山' },
     ])
-    await through(a.undo())
+    await through(on(a).undo())
     expect(await both(a, server)).toEqual([{ col_name: '清水寺（晚上）' }, { col_name: '嵐山' }])
-    await through(a.undo())
+    await through(on(a).undo())
     expect(await both(a, server)).toEqual([{ col_name: '清水寺（晚上）' }, {}])
-    await through(a.undo())
-    await through(a.undo())
+    await through(on(a).undo())
+    await through(on(a).undo())
     expect(await both(a, server)).toEqual([{ col_name: '清水寺' }])
     close()
   })
@@ -993,10 +1004,10 @@ describe('undo', () => {
     const b = await open()
     on(b).edit(id, name, '清水寺（早上）', '清水寺（晚上）')
     await through(b.save())
-    expect(await through(a.undo())).toMatchObject({ kind: 'refused', partly: false })
+    expect(await through(on(a).undo())).toMatchObject({ kind: 'refused', partly: false })
     expect((await server()).rows.find((r) => r.id === id)?.cells.col_name).toBe('清水寺（早上）')
     // It does not stand in the way of what came before it.
-    expect((await through(a.undo())).kind).toBe('done')
+    expect((await through(on(a).undo())).kind).toBe('done')
     expect((await server()).rows.find((r) => r.id === other)?.cells).toEqual({})
     close()
   })
@@ -1020,7 +1031,7 @@ describe('undo', () => {
       { col_name: '景點 0', col_date: '2026-04-01' },
       { col_name: '景點 1200', col_date: '2026-04-01' },
     ])
-    await through(a.undo())
+    await through(on(a).undo())
     expect(await both(a, server)).toEqual([{ col_name: '清水寺' }])
     close()
   })
@@ -1132,6 +1143,108 @@ describe('two looks at one table', () => {
     close()
   })
 
+  test('two cells that let a row in through the filters of another place bring it there once', async () => {
+    const { a, id, other, first, second, close } = await pair()
+    second.setView({ filters: has('寺') })
+    first.fill(
+      [
+        { rowId: other, column: columnOf(a, 'col_name'), value: '龍安寺' },
+        { rowId: other, column: columnOf(a, 'col_date'), value: '2026-12-01' },
+      ],
+      a.step('paste'),
+    )
+    expect(ids(second)).toEqual([id, other])
+    close()
+  })
+
+  test('a row changed where another place does not show it does not turn up there later', async () => {
+    const { open, through, a, id, other, first, second, close } = await pair()
+    const name = columnOf(a, 'col_name')
+    second.setView({ filters: has('清水') })
+    first.edit(other, name, '嵯峨野', '嵐山')
+    first.edit(id, name, '音羽山', '清水寺')
+    await through(a.save())
+    // What someone else does to a row in sight filters and sorts everything again.
+    const b = await open()
+    on(b).edit(id, columnOf(b, 'col_date'), '2026-12-02', null)
+    await through(b.save())
+    const before = second.snapshot().arrivals
+    await through(a.sync())
+    expect(second.snapshot().arrivals).toBe(before + 1)
+    // The one that was in sight when it was changed stays, though the filters say no to both.
+    expect([ids(first), ids(second)]).toEqual([[id, other], [id]])
+    close()
+  })
+
+  test('new rows are where they were made, and elsewhere when what is filled in with them passes the filters', async () => {
+    const { a, id, other, first, second, close } = await pair()
+    const name = columnOf(a, 'col_name')
+    second.setView({ filters: has('寺'), sorts: [{ column: 'col_name', desc: false }] })
+    const blank = first.create(id)
+    expect([ids(first), ids(second)]).toEqual([[id, blank, other], [id]])
+
+    const step = a.step('paste')
+    const added = first.append(3, step)
+    const [x, y, z] = added
+    if (!x || !y || !z) throw new Error('no rows')
+    expect(ids(second)).toEqual([id])
+    first.fill(
+      ['龍安寺', '渡月橋', '三千院寺'].map((value, i) => ({ rowId: added[i] ?? '', column: name, value })),
+      step,
+    )
+    expect(ids(first)).toEqual([id, blank, other, x, y, z])
+    // Each in its place among those already there, as a look opened now would have them.
+    expect(ids(second)).toEqual(ids(a.look(second.snapshot().viewId)))
+    expect(new Set(ids(second))).toEqual(new Set([id, x, z]))
+    close()
+  })
+
+  test('what a row holds before the step that makes it is over brings it nowhere', async () => {
+    const { a, first, second, close } = await pair()
+    second.setView({ filters: [{ column: 'col_name', op: 'empty' }] })
+    const step = a.step('add')
+    const made = first.create(undefined, step)
+    first.edit(made, columnOf(a, 'col_name'), '金閣寺', null, step)
+    expect([ids(first).includes(made), ids(second)]).toEqual([true, []])
+    // Made there it stays there, like anything else the person does in that place.
+    const here = second.create(undefined)
+    second.edit(here, columnOf(a, 'col_name'), '銀閣寺', null)
+    expect(ids(second)).toEqual([here])
+    close()
+  })
+
+  test('a deleted row that is back goes where it was, and elsewhere only past the filters', async () => {
+    const { open, through, a, id, other, first, second, gallery, close } = await pair()
+    second.setView({ filters: has('清水') })
+    const third = a.look(gallery)
+    second.edit(id, columnOf(a, 'col_name'), '音羽山', '清水寺')
+    third.select('view_table')
+    third.select(gallery)
+    expect([ids(second), ids(third)]).toEqual([[id], []])
+    await through(a.save())
+    // Taken back after the view it was deleted in was left and come back to.
+    const undo = second.remove(id)
+    expect([ids(first), ids(second)]).toEqual([[other], []])
+    second.select('view_table')
+    second.select(gallery)
+    await through(undo())
+    expect([ids(first), ids(second), ids(third)]).toEqual([[id, other], [id], []])
+
+    // Not deleted after all, since someone else had changed it.
+    second.select('view_table')
+    second.select(gallery)
+    expect(ids(second)).toEqual([])
+    await through(a.save())
+    const b = await open()
+    on(b).edit(id, columnOf(b, 'col_date'), '2026-12-03', null)
+    await through(b.save())
+    first.remove(id)
+    await through(a.save())
+    expect(a.snapshot().clashes.map((c) => c.kind)).toEqual(['row'])
+    expect([ids(first), ids(second), ids(third)]).toEqual([[id, other], [], []])
+    close()
+  })
+
   test('each hears of what others did, and one closed hears nothing while the other goes on', async () => {
     const { open, through, a, id, first, second, close } = await pair()
     const b = await open()
@@ -1156,9 +1269,51 @@ describe('two looks at one table', () => {
 })
 
 describe('two people, a bad network', () => {
+  /** Those with a 1 in their name, the last first: it hides some rows, and orders the rest unlike the table. */
+  const some: Pick<ViewConfig, 'filters' | 'sorts'> = {
+    filters: [{ column: 'col_name', op: 'contains', value: '1' }],
+    sorts: [{ column: 'col_name', desc: true }],
+  }
+  /** The first person has the table open in a second place, and does what they do from the one or the other. */
+  const twice = (a: TableSession, viewId: string) => {
+    const second = a.look(viewId)
+    const ids = (look: TableLook) => look.snapshot().rows.map((r) => r.id)
+    let undoing = 0
+    return {
+      /** While a deletion is being undone, a row someone else deleted meanwhile is drawn until the next read. */
+      undoes(s: TableSession, job: Promise<unknown>) {
+        if (s === a) undoing++
+        void job.finally(() => {
+          if (s === a) undoing--
+        })
+      },
+      /** Where this person does their next thing: to this row, if it is to one. */
+      from: (s: TableSession, i: number, rowId?: string) =>
+        s === a && i % 2 && (!rowId || ids(second).includes(rowId)) ? second : on(s),
+      sound() {
+        for (const look of [on(a), second]) {
+          expect(new Set(ids(look)).size).toBe(ids(look).length)
+          if (!undoing) expect(ids(look).filter((id) => !a.row(id))).toEqual([])
+        }
+      },
+      /** With everything saved and filtered again, it shows what its view asks for of what is there. */
+      settled(rows: Rows['rows']) {
+        second.select('view_table')
+        second.select(viewId)
+        const { columns } = a.snapshot()
+        const ordered = [...rows].sort((x, y) => (x.pos < y.pos ? -1 : 1))
+        expect(ids(second)).toEqual(
+          sortRows(filterRows(ordered, columns, some.filters, 'all'), columns, some.sorts).map((r) => r.id),
+        )
+      },
+    }
+  }
+
   test.each([...Array(40).keys()])('seed %i: undoing and doing again leaves both alike', async (seed) => {
-    const { open, server, net, chance, int, happen, through, close } = await setup(2_000_000 + seed)
+    const { open, server, addView, net, chance, int, happen, through, close } = await setup(2_000_000 + seed)
+    const viewId = await addView(some)
     const [a, b] = [await open(), await open()]
+    const { from, undoes, sound, settled } = twice(a, viewId)
     for (let i = 0; i < 3; i++) on(a).create(undefined)
     await through(a.save())
     net.loss = 0.2
@@ -1167,21 +1322,24 @@ describe('two people, a bad network', () => {
       const { rows } = on(s).snapshot()
       const [row, other] = [rows[int(rows.length)], rows[int(rows.length)]]
       const what = int(100)
-      if (!row || !other || what < 10) on(s).create(chance(0.5) ? other?.id : undefined)
-      else if (what < 45) on(s).edit(row.id, columnOf(s, 'col_name'), `v${i}`, row.cells.col_name ?? null)
-      else if (what < 52 && row !== other) on(s).move(row.id, other.id)
-      else if (what < 60) void on(s).remove(row.id)
+      if (!row || !other || what < 10) from(s, i).create(chance(0.5) ? other?.id : undefined)
+      else if (what < 45) from(s, i, row.id).edit(row.id, columnOf(s, 'col_name'), `v${i}`, row.cells.col_name ?? null)
+      else if (what < 52 && row !== other) from(s, i, row.id).move(row.id, other.id)
+      else if (what < 60) void from(s, i, row.id).remove(row.id)
       else if (what < 66) {
         const step = s.step('paste')
-        const added = on(s).append(2, step)
-        on(s).fill(
+        const look = from(s, i)
+        const added = look.append(2, step)
+        look.fill(
           added.map((rowId) => ({ rowId, column: columnOf(s, 'col_name'), value: `p${i}` })),
           step,
         )
-      } else if (what < 85) void s.undo()
-      else if (what < 92) void on(s).redo()
+      } else if (what < 85) undoes(s, on(s).undo())
+      else if (what < 92) undoes(s, from(s, i).redo())
       else void s.sync()
+      sound()
       await happen(int(6))
+      sound()
     }
     net.loss = 0
     for (let i = 0; i < 40; i++) {
@@ -1197,14 +1355,17 @@ describe('two people, a bad network', () => {
       expect(s.unsaved()).toBe(false)
       expect(shown(on(s).snapshot().rows)).toEqual(now)
     }
+    settled((await server()).rows)
     close()
   })
 
   test.each([...Array(60).keys(), 79, 105, 604, 643, 5520])(
     'seed %i: nothing typed is lost and both end up alike',
     async (seed) => {
-      const { open, server, net, chance, int, happen, through, close } = await setup(seed)
+      const { open, server, addView, net, chance, int, happen, through, close } = await setup(seed)
+      const viewId = await addView(some)
       const a = await open()
+      const { from, sound, settled } = twice(a, viewId)
       await through(a.change([{ op: 'add', name: '預算', type: 'number' }]))
       const b = await open()
       const budget = a.snapshot().columns.at(-1)?.id ?? ''
@@ -1222,17 +1383,19 @@ describe('two people, a bad network', () => {
         const [row, other] = [any(), any()]
         const what = int(100)
         if (!row || !other || what < 15)
-          made.add(on(s).create(chance(0.3) ? null : chance(0.5) ? other?.id : undefined))
+          made.add(from(s, i).create(chance(0.3) ? null : chance(0.5) ? other?.id : undefined))
         else if (what < 75) {
           const value = chance(0.2) ? null : mine ? `v${int(3)}` : int(3)
-          on(s).edit(row.id, columnOf(s, column), value, row.cells[column] ?? null)
+          from(s, i, row.id).edit(row.id, columnOf(s, column), value, row.cells[column] ?? null)
           typed.set(`${row.id} ${column}`, value)
-        } else if (what < 85 && row !== other) on(s).move(row.id, chance(0.2) ? null : other.id)
+        } else if (what < 85 && row !== other) from(s, i, row.id).move(row.id, chance(0.2) ? null : other.id)
         else if (what < 89) {
-          void on(s).remove(row.id)
+          void from(s, i, row.id).remove(row.id)
           removed.add(row.id)
         } else if (what < 95) void s.sync()
+        sound()
         await happen(int(4))
+        sound()
       }
       net.loss = 0
       for (let i = 0; i < 4; i++) for (const s of [a, b]) await through(s.save().then(() => s.sync()))
@@ -1244,6 +1407,7 @@ describe('two people, a bad network', () => {
         expect(shown(state.rows)).toEqual(shown([...now.rows].sort((x, y) => (x.pos < y.pos ? -1 : 1))))
         expect(state.clashes.filter((c) => !removed.has(c.rowId))).toEqual([])
       }
+      settled(now.rows)
       const stored = new Map(now.rows.map((r) => [r.id, r.cells]))
       for (const id of made) if (!removed.has(id)) expect(stored.has(id)).toBe(true)
       for (const [key, value] of typed) {
@@ -1262,8 +1426,10 @@ describe('two people, a bad network', () => {
   test.each([...Array(60).keys()])(
     'seed %i: whatever they do, no word goes without someone seeing it',
     async (seed) => {
-      const { open, server, net, chance, int, happen, through, close } = await setup(1_000_000 + seed)
+      const { open, server, addView, net, chance, int, happen, through, close } = await setup(1_000_000 + seed)
+      const viewId = await addView(some)
       const a = await open()
+      const { from, undoes, sound, settled } = twice(a, viewId)
       for (let i = 0; i < 3; i++) on(a).create(undefined)
       await through(a.change([{ op: 'add', name: '備註', type: 'text' }]))
       const b = await open()
@@ -1299,7 +1465,7 @@ describe('two people, a bad network', () => {
       const type = (s: TableSession, { row, column, value: seen }: Seen, value: CellValue | null) => {
         const had = s.snapshot().clashes
         if (value !== null) owed.set(String(value), { row, column: column.id })
-        on(s).edit(row, column, value, seen)
+        from(s, words, row).edit(row, column, value, seen)
         const asked = s.snapshot().clashes.some((c) => c.kind === 'cell' && c.mine === value && !had.includes(c))
         if (!asked && seen !== value) replace(seen)
         read()
@@ -1317,7 +1483,7 @@ describe('two people, a bad network', () => {
       const remove = (s: TableSession, row: string) => {
         const cells = Object.entries(s.row(row)?.cells ?? {})
         const words = cells.flatMap(([column, v]): [string, string][] => (free(v) ? [[String(v), column]] : []))
-        removals.push({ s, row, words, undo: on(s).remove(row), undone: false })
+        removals.push({ s, row, words, undo: from(s, removals.length, row).remove(row), undone: false })
       }
 
       // Columns: nothing is cleared beyond the number that was agreed to.
@@ -1380,7 +1546,7 @@ describe('two people, a bad network', () => {
         const column = columns[int(columns.length)]
         const extra = columns[1 + int(columns.length - 1)]
         const what = int(100)
-        if (!row || !column || what < 8) made.add(on(s).create(chance(0.3) ? null : undefined))
+        if (!row || !column || what < 8) made.add(from(s, i).create(chance(0.3) ? null : undefined))
         else if (what < 45) {
           const at = { row: row.id, column, value: row.cells[column.id] ?? null }
           if (chance(0.3)) editors.push([s, at])
@@ -1388,7 +1554,7 @@ describe('two people, a bad network', () => {
         } else if (what < 58) {
           const [open] = editors.splice(int(editors.length), 1)
           if (open) type(open[0], open[1], newWord(open[1].column))
-        } else if (what < 63) on(s).move(row.id, null)
+        } else if (what < 63) from(s, i, row.id).move(row.id, null)
         else if (what < 70) remove(s, row.id)
         else if (what < 75) {
           const last = removals[removals.length - 1 - int(3)]
@@ -1396,7 +1562,7 @@ describe('two people, a bad network', () => {
           if (last && !last.undone && removals.findLast((x) => x.s === last.s && x.row === last.row) === last) {
             last.undone = true
             const there = last.s.row(last.row) !== null
-            void last.undo()
+            undoes(last.s, last.undo())
             // On screen already means the deletion was called off, and the row went on from there.
             if (!there) {
               for (const [word, column] of last.words)
@@ -1413,7 +1579,9 @@ describe('two people, a bad network', () => {
           net.refusal = net.refusal ? null : { code: 'unauthenticated', message: 'someone else is logged in' }
         } else if (what < 94) choose(s)
         else void s.sync()
+        sound()
         await happen(int(4))
+        sound()
       }
 
       net.loss = 0
@@ -1435,6 +1603,7 @@ describe('two people, a bad network', () => {
         expect(s.unsaved()).toBe(false)
         expect(shown(on(s).snapshot().rows)).toEqual(shown(ordered))
       }
+      settled(now.rows)
       const stored = new Map(now.rows.map((r) => [r.id, r.cells]))
       // Undoing a deletion brings back what still has a column to go in.
       const excused = (at: { column: string; back?: boolean }) => at.back && restructured.has(at.column)

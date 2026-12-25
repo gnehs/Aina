@@ -51,8 +51,13 @@ export class TableLook {
   chosen: string | null
   /** The ids shown, in order. Kept while the person types, so a row does not jump or vanish under them. */
   private ids: string[] = []
-  /** Rows touched stay in view until the view, filters or sorting change. */
+  /**
+   * Rows that stay whatever the filters say, until the view, filters or sorting change: those changed from
+   * here, and those changed elsewhere while they were shown here.
+   */
   private readonly pinned = new Set<string>()
+  /** Rows deleted from here, or elsewhere while they were shown here. One that is back is pinned again. */
+  private readonly left = new Set<string>()
   /** How someone who may only look has arranged views for themselves. Never sent, and let go when they may change them. */
   private readonly own = new Map<string, ViewPatch>()
   private arrivals = 0
@@ -98,7 +103,7 @@ export class TableLook {
     this.chosen = viewId
     if (!this.session.ready) return
     this.refilter()
-    this.redraw()
+    this.session.render()
   }
 
   setView(patch: ViewPatch) {
@@ -114,28 +119,31 @@ export class TableLook {
   // Changes to the table made from here. What each does is said where the session does it.
 
   edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null, step?: Step) {
-    this.session.edit(rowId, column, value, seen, step)
+    this.session.edit(this, rowId, column, value, seen, step)
   }
   fill(cells: readonly CellFill[], step: Step) {
-    this.session.fill(cells, step)
+    this.session.fill(this, cells, step)
   }
   create(after: string | null | undefined, step?: Step): string {
-    return this.session.create(after, step)
+    return this.session.create(this, after, step)
   }
   append(count: number, step: Step): string[] {
-    return this.session.append(count, step)
+    return this.session.append(this, count, step)
   }
   move(rowId: string, after: string | null) {
-    this.session.move(rowId, after)
+    this.session.move(this, rowId, after)
   }
   remove(rowId: string): () => Promise<void> {
-    return this.session.remove(rowId)
+    return this.session.remove(this, rowId)
   }
   resolve(clash: CellClash, keep: 'mine' | 'theirs') {
-    this.session.resolve(clash, keep)
+    this.session.resolve(this, clash, keep)
+  }
+  undo(step?: Step) {
+    return this.session.undo(this, step)
   }
   redo() {
-    return this.session.redo()
+    return this.session.redo(this)
   }
 
   /** Shows a row the filters would leave out, for a search that led to it. False when there is no such row. */
@@ -144,7 +152,7 @@ export class TableLook {
     if (this.ids.includes(rowId)) return true
     this.pinned.add(rowId)
     this.arrange()
-    this.redraw()
+    this.session.render()
     return true
   }
 
@@ -188,32 +196,57 @@ export class TableLook {
     for (const l of this.listeners) l()
   }
 
-  pin(id: string) {
-    this.pinned.add(id)
+  /** Rows changed from here. */
+  pin(ids: Iterable<string>) {
+    for (const id of ids) this.pinned.add(id)
   }
 
-  /** New rows, after `after` (null: first). Last when that is undefined, or not shown here. */
+  /** New rows made here, after `after` (null: first). Last when that is undefined, or not shown here. */
   insert(ids: readonly string[], after: string | null | undefined) {
     const at = typeof after === 'string' ? this.ids.indexOf(after) + 1 : 0
     this.ids = after === null || at > 0 ? this.ids.toSpliced(at, 0, ...ids) : [...this.ids, ...ids]
   }
-  drop(id: string) {
-    this.ids = this.ids.filter((x) => x !== id)
-  }
 
-  /** Rows just changed that the filters now let in, put where they belong without moving the others. */
-  admit(changed: readonly string[]) {
-    const there = new Set(this.ids)
-    const missing = changed.flatMap((id) => (there.has(id) ? [] : (this.table.row(id) ?? [])))
-    if (!missing.length) return
+  /**
+   * Rows changed elsewhere. One shown here stays. Any other is here if the filters let it in, as is one
+   * `made` in the step under way, of which only the outcome counts; it goes where it belongs without
+   * moving the rest.
+   */
+  follow(changed: ReadonlySet<string>, made: ReadonlySet<string>) {
+    const shown = new Set(this.ids)
+    const open = [...changed].filter((id) => made.has(id) || !shown.has(id))
+    this.pin([...changed].filter((id) => !made.has(id) && shown.has(id)))
+    if (!open.length) return
     const columns = this.table.columns()
     const { filters, match, sorts } = this.config()
-    for (const { id } of filterRows(missing, columns, filters, match)) {
-      there.add(id)
-      const rows = this.table.ordered().flatMap((x) => (there.has(x) ? (this.table.row(x) ?? []) : []))
-      const sorted = sortRows(rows, columns, sorts)
-      this.insert([id], sorted[sorted.findIndex((r) => r.id === id) - 1]?.id ?? null)
+    const read = (ids: readonly string[]) => ids.flatMap((id) => this.table.row(id) ?? [])
+    const coming = new Set(filterRows(read(open), columns, filters, match).map((r) => r.id))
+    const rest = this.ids.filter((id) => !made.has(id))
+    this.ids = rest
+    if (!coming.size) return
+    const there = new Set([...rest, ...coming])
+    /** By the row they come after; null: those that come first. */
+    const after = new Map<string | null, string[]>()
+    let last: string | null = null
+    for (const { id } of sortRows(read(this.table.ordered().filter((id) => there.has(id))), columns, sorts)) {
+      if (!coming.has(id)) last = id
+      else if (!after.get(last)?.push(id)) after.set(last, [id])
     }
+    this.ids = [...(after.get(null) ?? []), ...rest.flatMap((id) => [id, ...(after.get(id) ?? [])])]
+  }
+
+  /** A row was deleted, `here` or elsewhere. */
+  leave(id: string, here: boolean) {
+    if (here || this.ids.includes(id)) this.left.add(id)
+    else this.left.delete(id)
+    this.drop(id)
+  }
+  /** It is back: undone, or not deleted after all because someone else had changed it. */
+  comeBack(id: string) {
+    if (this.left.has(id)) this.pinned.add(id)
+  }
+  drop(id: string) {
+    this.ids = this.ids.filter((x) => x !== id)
   }
 
   keepOwn(viewId: string, patch: ViewPatch) {
@@ -251,12 +284,6 @@ export class TableLook {
   arrive() {
     this.arrivals++
     this.arrange()
-  }
-
-  private redraw() {
-    this.draw()
-    this.merge()
-    this.tell()
   }
 
   private view(): View | undefined {

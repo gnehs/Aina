@@ -437,7 +437,7 @@ export class TableSession {
     this.render()
   }
 
-  private render() {
+  render() {
     for (const look of this.looks) look.draw()
     const created = [...this.pending].filter(([id, p]) => p.create && !this.server.has(id)).length
     const total = this.server.size + created - [...this.deletes.keys()].filter((id) => this.server.has(id)).length
@@ -617,7 +617,7 @@ export class TableSession {
       // What they typed before deleting it goes on as if they had not; the clash keeps its own record of it.
       const own = removed.own && { ...removed.own, cells: new Map(removed.own.cells) }
       if (own) this.pending.set(id, own)
-      this.pin(id)
+      for (const look of this.looks) look.comeBack(id)
       fresh.push(...removed.clashes, { kind: 'row', rowId: id, label: this.labelOf(id), changed, who: null, removed })
       back = true
     }
@@ -714,18 +714,18 @@ export class TableSession {
     const p = this.pending.get(id) ?? { create: null, move: null, by: null, cells: new Map() }
     this.pending.set(id, p)
     this.touch(id)
-    this.pin(id)
     return p
   }
 
-  /** A row touched here stays in every look until that one's view, filters or sorting change. */
-  private pin(id: string) {
-    for (const look of this.looks) look.pin(id)
-  }
-
-  /** A row changed in one place may be what another one is filtering for. */
-  private admit(ids: readonly string[]) {
-    for (const look of this.looks) look.admit(ids)
+  /** Tells every look of rows changed `from` one of them. `step`: what that is part of, if it can also have made them. */
+  private changedRows(from: TableLook, ids: Iterable<string>, step?: Step) {
+    const changed = new Set(ids)
+    const isMade = (p: Pending | undefined) => p?.create && p.by === step
+    const made = new Set([...changed].filter((id) => isMade(this.pending.get(id))))
+    for (const look of this.looks) {
+      if (look === from) look.pin(changed)
+      else look.follow(changed, made)
+    }
   }
 
   /** One thing to undo, for a change that takes several calls. It counts from the first that does something. */
@@ -736,22 +736,30 @@ export class TableSession {
    * if someone else has changed the cell or taken it away since, that shows up as a clash, with what was
    * typed, instead of being overwritten or dropped.
    */
-  edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null, step?: Step) {
+  edit(
+    from: TableLook,
+    rowId: string,
+    column: Column,
+    value: CellValue | null,
+    seen: CellValue | null,
+    step = this.step('edit', { row: rowId, col: column.id }),
+  ) {
     if (sameValue(value, seen) || column.inverseOf) return
-    if (!this.put(rowId, column, value, seen, step ?? this.step('edit', { row: rowId, col: column.id }))) return
-    this.admit([rowId])
+    if (!this.put(rowId, column, value, seen, step)) return
+    this.changedRows(from, [rowId], step)
     this.render()
     this.keep()
     void this.save()
   }
 
   /** Many cells at once, over whatever is in them now. */
-  fill(cells: readonly CellFill[], step: Step) {
+  fill(from: TableLook, cells: readonly CellFill[], step: Step) {
+    const changed = new Set<string>()
     for (const { rowId, column, value } of cells) {
       const now = this.withEdits(rowId)?.cells[column.id] ?? null
-      if (!sameValue(value, now)) this.put(rowId, column, value, now, step)
+      if (!sameValue(value, now) && this.put(rowId, column, value, now, step)) changed.add(rowId)
     }
-    this.admit(cells.map((c) => c.rowId))
+    this.changedRows(from, changed, step)
     this.render()
     this.keep()
     void this.save()
@@ -791,36 +799,35 @@ export class TableSession {
   }
 
   /** A new row after `after` (null: first; undefined: last), shown at once. Returns its id. */
-  create(after: string | null | undefined, step = this.step('add')): string {
+  create(from: TableLook, after: string | null | undefined, step = this.step('add')): string {
     const id = newRowId()
-    this.place(id, { create: 'new', move: { after }, by: this.steps.use(step), cells: new Map() }, after)
-    for (const look of this.looks) look.insert([id], after)
-    this.render()
-    void this.save()
+    this.make(from, [id], after, step)
     return id
   }
 
   /** New rows after all others. */
-  append(count: number, step: Step): string[] {
+  append(from: TableLook, count: number, step: Step): string[] {
     const ids = Array.from({ length: count }, newRowId)
-    for (const id of ids) {
-      this.place(
-        id,
-        { create: 'new', move: { after: undefined }, by: this.steps.use(step), cells: new Map() },
-        undefined,
-      )
-    }
-    for (const look of this.looks) look.insert(ids, undefined)
-    this.render()
-    void this.save()
+    this.make(from, ids, undefined, step)
     return ids
   }
 
-  move(rowId: string, after: string | null) {
+  private make(from: TableLook, ids: readonly string[], after: string | null | undefined, step: Step) {
+    for (const id of ids) {
+      this.place(id, { create: 'new', move: { after }, by: this.steps.use(step), cells: new Map() }, after)
+    }
+    from.insert(ids, after)
+    this.changedRows(from, ids, step)
+    this.render()
+    void this.save()
+  }
+
+  move(from: TableLook, rowId: string, after: string | null) {
     const p = this.pendingFor(rowId)
     this.closeGap(rowId)
     this.pending.delete(rowId)
     this.place(rowId, { ...p, move: { after }, by: this.steps.use(this.step('move')) }, after)
+    this.changedRows(from, [rowId])
     this.arrange()
     void this.save()
   }
@@ -832,7 +839,6 @@ export class TableSession {
     }
     this.pending.set(id, p)
     this.touch(id)
-    this.pin(id)
   }
 
   /**
@@ -870,7 +876,7 @@ export class TableSession {
    * Takes a row away at once. The returned function brings it back with everything the person had typed
    * in it, whether or not that and the deletion had reached the server.
    */
-  remove(rowId: string): () => Promise<void> {
+  remove(from: TableLook, rowId: string): () => Promise<void> {
     const own = this.pending.get(rowId)
     const before = this.ordered().filter((id) => id === rowId || this.withEdits(id))
     const removed: Removed = {
@@ -883,7 +889,7 @@ export class TableSession {
     }
     this.closeGap(rowId)
     this.pending.delete(rowId)
-    for (const look of this.looks) look.drop(rowId)
+    for (const look of this.looks) look.leave(rowId, look === from)
     // One that never went out is simply forgotten. One that may have arrived is deleted once a read shows it there.
     if (own?.create !== 'new') this.deletes.set(rowId, removed)
     this.set({ clashes: this.state.clashes.filter((c) => c.rowId !== rowId) })
@@ -932,6 +938,7 @@ export class TableSession {
     for (const [id, edit] of since?.cells ?? []) cells.set(id, edit)
     // As a row to be made: where it turns out to be on the server, only what is not there is left to save.
     this.place(rowId, { create: since?.create ?? 'new', move: since?.move ?? { after }, by, cells }, after)
+    for (const look of this.looks) look.comeBack(rowId)
     this.set({ clashes: [...this.state.clashes, ...clashes] })
     // Others may have been at work in the row since, which comes first. Not while the deletion had no answer:
     // then the row is known as it was, and may be gone.
@@ -1211,16 +1218,18 @@ export class TableSession {
   }
 
   /** Takes back the newest thing the person did here, or this one, by undoing its changes in the history. */
-  undo = (step?: Step) => {
+  undo(at: TableLook, step?: Step) {
     const { done, undone } = this.steps
     if (step && !done.includes(step)) return Promise.resolve<Travelled>({ kind: 'nothing' })
     if (step) done.push(...done.splice(done.indexOf(step), 1))
-    return this.travel(done, undone)
+    return this.travel(at, done, undone)
   }
   /** Does the last undone thing again. */
-  redo = () => this.travel(this.steps.undone, this.steps.done)
+  redo(at: TableLook) {
+    return this.travel(at, this.steps.undone, this.steps.done)
+  }
 
-  private travel(from: Step[], to: Step[]): Promise<Travelled> {
+  private travel(at: TableLook, from: Step[], to: Step[]): Promise<Travelled> {
     return this.run(async () => {
       await this.saveNow()
       if (!this.ready || !this.editable) return { kind: 'nothing' }
@@ -1236,7 +1245,7 @@ export class TableSession {
         } else if (step.again !== undefined) {
           const rest = from.slice()
           if (!this.withEdits(step.again)) continue
-          this.remove(step.again)
+          this.remove(at, step.again)
           from.push(...rest)
           went = { kind: 'done', step }
         } else if (step.refused) {
@@ -1301,13 +1310,14 @@ export class TableSession {
   }
 
   /** The person picked a version. Theirs is on screen already; mine goes on top of it. */
-  resolve(clash: CellClash, keep: 'mine' | 'theirs') {
+  resolve(from: TableLook, clash: CellClash, keep: 'mine' | 'theirs') {
     this.settle(clash)
     const { rowId, column, theirs } = clash
     if (keep === 'theirs' || 'gone' in theirs) return
     // What they typed there since then gives way as well: they chose with both in view.
     const own = this.pending.get(rowId)?.cells.get(column.id)
-    this.edit(rowId, theirs.column, carry(clash.mine, column, theirs.column).value, own ? own.value : theirs.value)
+    const mine = carry(clash.mine, column, theirs.column).value
+    this.edit(from, rowId, theirs.column, mine, own ? own.value : theirs.value)
   }
 
   // The view and the columns
