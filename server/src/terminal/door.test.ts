@@ -619,6 +619,33 @@ describe.skipIf(!able)('pnpm from inside', () => {
     expect(git.out).toEndWith('fine')
   })
 
+  test('a package that uses React is checked with the types that are there, though React came with it', async () => {
+    t.npm.add({ name: 'react', version: '19.3.1' }, { 'index.js': '' })
+    t.npm.add(
+      { name: 'charts', version: '1.0.0', types: 'index.d.ts', peerDependencies: { react: '*' } },
+      {
+        'index.js': '',
+        'index.d.ts': `import type { ComponentType, ReactNode } from 'react'
+export declare const Chart: ComponentType<{ of: readonly number[]; children?: ReactNode }>`,
+      },
+    )
+    expect(await t.checkout(C, t.head())).toBe('ready')
+    expect(await t.sh(C, 'cd app && pnpm add charts')).toMatchObject({ code: 0 })
+    expect((await t.sh(C, 'cd app && ls node_modules')).out).toBe('charts')
+    const page = (of: string) => `import { Page } from '@aina/ui'
+import { Chart } from 'charts'
+import type { ReactNode } from 'react'
+const legend: ReactNode = <b>cups</b>
+export const App = () => <Page title="x"><Chart of={${of}}>{legend}</Chart></Page>
+`
+    const check = async (of: string) => {
+      await put(C, 'app/apps/trip/src/App.tsx', page(of))
+      return t.sh(C, 'cd app && bun run typecheck')
+    }
+    expect(await check('[1]')).toMatchObject({ code: 0 })
+    expect((await check("'one'")).out).toMatch(/App\.tsx\(5,\d+\): error TS\d+/)
+  })
+
   test('aina-dev serves what the lockfile says, and the platform’s own React whatever is installed', async () => {
     const theirs = ['react', 'react-dom', 'lucide-react', '@aina/ui', '@aina/sdk']
     for (const name of theirs) t.npm.add({ name, version: '18.0.0' }, { 'index.js': 'exports.version = "NOT OURS"' })

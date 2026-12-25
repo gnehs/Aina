@@ -147,7 +147,7 @@ push 說「沒有上線」時，用 `publish_app` 留話，把回應的 `url` �
 
 ## 沒有終端機時
 
-在你自己的電腦做第 4 和第 5 步。MCP 用的 token 放在環境變數 `AINA_TOKEN`，這樣寫不會把它存進 repo 或鑰匙圈。之後 `git push` 也用它，所以開新的 shell 要再設一次。`REPO` 是 `get_app` 的 `repo`：
+在你自己的電腦做第 4 和第 5 步，先建一個空的資料夾，在裡面 clone。MCP 用的 token 放在環境變數 `AINA_TOKEN`，這樣寫不會把它存進 repo 或鑰匙圈。之後 `git push` 也用它，所以開新的 shell 要再設一次。`REPO` 是 `get_app` 的 `repo`：
 
 ```sh clone
 git clone \
@@ -156,4 +156,4 @@ git clone \
   "$REPO" aina-app
 ```
 
-檔案在 `aina-app/apps/…/`。先 `pnpm install` 才有型別可以檢查。你也沒有電腦可用時，把這件事告訴使用者。
+檔案在 `aina-app/apps/…/`。要檢查型別，先照 `AGENTS.md` 的「在自己的電腦上檢查型別」，把套件裝在 repo 的上一層。你也沒有電腦可用時，把這件事告訴使用者。

@@ -147,7 +147,7 @@ push 说“没有上线”时，用 `publish_app` 留话，把响应的 `url` �
 
 ## 没有终端时
 
-在你自己的电脑做第 4 和第 5 步。MCP 用的 token 放在环境变量 `AINA_TOKEN`，这样写不会把它存进 repo 或钥匙串。之后 `git push` 也用它，所以开新的 shell 要再设一次。`REPO` 是 `get_app` 的 `repo`：
+在你自己的电脑做第 4 和第 5 步，先建一个空的文件夹，在里面 clone。MCP 用的 token 放在环境变量 `AINA_TOKEN`，这样写不会把它存进 repo 或钥匙串。之后 `git push` 也用它，所以开新的 shell 要再设一次。`REPO` 是 `get_app` 的 `repo`：
 
 ```sh clone
 git clone \
@@ -156,4 +156,4 @@ git clone \
   "$REPO" aina-app
 ```
 
-文件在 `aina-app/apps/…/`。先 `pnpm install` 才有类型可以检查。你也没有电脑可用时，把这件事告诉用户。
+文件在 `aina-app/apps/…/`。要检查类型，先照 `AGENTS.md` 的“在自己的电脑上检查类型”，把软件包装在 repo 的上一层。你也没有电脑可用时，把这件事告诉用户。

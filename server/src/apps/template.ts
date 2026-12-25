@@ -39,6 +39,7 @@ const numbers: Readonly<Record<string, string | number>> = {
   sites: maxSites,
   connections: connectLimits.connections,
   react: reactVersion,
+  lucide: lucideVersion ?? '',
   packages: packageLimits.packages,
   packagesMB: packageLimits.totalBytes / MB,
   pushMB: pushLimits.packBytes / MB,
@@ -62,20 +63,13 @@ export const agentsGuide = (): string =>
 const rootFiles = (): RepoFile[] => [
   { path: 'AGENTS.md', content: agentsGuide() },
   { path: 'CLAUDE.md', content: '@AGENTS.md\n' },
+  // Not what app-kit has: every pnpm install would put it on the disk once more, for each project.
   {
     path: 'package.json',
     content: json({
       private: true,
       type: 'module',
       scripts: { typecheck: 'tsc --noEmit' },
-      devDependencies: {
-        '@types/react': '19',
-        '@types/react-dom': '19',
-        'lucide-react': lucideVersion,
-        react: reactVersion,
-        'react-dom': reactVersion,
-        typescript: '6 || 7',
-      },
     }),
   },
   // Read by pnpm where the code is written, never by the platform.

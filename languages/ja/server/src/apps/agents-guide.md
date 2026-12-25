@@ -326,7 +326,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 
 ## 使えるもの
 
-- 最初から使えるもの：`react`、`react-dom`、`@aina/sdk`、`@aina/ui`、`lucide-react`。バージョンはAinaが決めます（React {{react}}）。package.jsonとlockfileは見ないので、別のバージョンをインストールしても使われません。
+- 最初から使えるもの：`react`、`react-dom`、`@aina/sdk`、`@aina/ui`、`lucide-react`。バージョンはAinaが決めます（React {{react}}）。package.jsonとlockfileは見ないので、別のバージョンをインストールしても使われません。型と`typescript`も最初から使えるので、どれも`package.json`に書く必要はありません。古いリポジトリにまだ書いてあるときは削除できます。`pnpm remove react react-dom @types/react @types/react-dom lucide-react typescript`を実行し、`bun run typecheck`で確かめてから、`package.json`と`pnpm-lock.yaml`をコミットします。
 - ほかのnpmパッケージ：リポジトリのルートで`pnpm add <パッケージ名>`を実行し、`package.json`と`pnpm-lock.yaml`を一緒にコミットします。Ainaはlockfileのとおりにダウンロードしてバンドルします。`aina-dev`も同じlockfileを使うので、バージョンの違いは起きません。
   - Ainaのターミナルでは、サイトの許可もログインもなしでインストールできます。できるのはパッケージのダウンロードだけで、公開と検索はできません。失敗したときは、出力の`[Aina]`で始まる行に理由があります。
   - Ainaはスクリプトを一切実行しません。pnpmも、パッケージのインストールスクリプトを既定で実行しません。ブラウザ用のパッケージなら、ほとんどの場合は不要です。
@@ -354,4 +354,17 @@ npmパッケージは、依存しているものも含めて最大{{packages}}�
 5. 公開したバージョンが壊れていたら、先に`publish_app`に`number`を付けて前のバージョンに戻し、それから手順2に戻ります。
 6. pushの出力に、このバージョンは公開されていないと書かれていたら、`publish_app`でメッセージを残し、応答の`url`をプロジェクトのオーナーに渡します。
 
-Ainaのビルドでは型を確認しません。pushの前に`bun run typecheck`を実行してください。自分のコンピューターでは、先に`pnpm install`が必要です。`~/app`では、最初から使えるものだけなら不要です。`git pull`でほかの人が追加したパッケージが増えたときだけ実行してください。
+Ainaのビルドでは型を確認しません。pushの前に`bun run typecheck`を実行してください。`~/app`では、最初から使えるパッケージだけなら、先に何かをインストールする必要はありません。`git pull`でほかの人が追加したパッケージが増えたときだけ、`pnpm install`を実行してください。
+
+### 自分のコンピューターで型をチェックする
+
+自分のコンピューターには、最初から使えるパッケージがありません。リポジトリの1つ上のフォルダにインストールし、リポジトリには追加しないでください：
+
+```sh
+cd ..
+pnpm add typescript@7 @types/react@19 @types/react-dom@19 lucide-react@{{lucide}}
+```
+
+- 1つ上のフォルダには`package.json`と`node_modules`が作られるので、このリポジトリ専用のフォルダにします。`npm install`や`bun add`でもインストールできます。
+- そのあと、リポジトリで`bun run typecheck`か`npm run typecheck`を実行します。`pnpm run`では、1つ上のフォルダの`tsc`が見つかりません。
+- リポジトリでほかのnpmパッケージを使っているときは、リポジトリでも`pnpm install`を実行します。

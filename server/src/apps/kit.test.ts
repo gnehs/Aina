@@ -2,7 +2,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { sdkDeclaration } from './template'
+import { sdkDeclaration, templateFor } from './template'
 
 const root = join(import.meta.dir, '..', '..', '..')
 type Package = { dependencies: Record<string, string>; devDependencies: Record<string, string> }
@@ -15,6 +15,14 @@ test('the same React and icons, and every version is fixed', () => {
   expect(kit.dependencies['@types/react']).toBe(sdk.devDependencies['@types/react'])
   for (const [name, version] of Object.entries(kit.dependencies)) {
     if (!name.startsWith('@aina/')) expect([name, version]).toEqual([name, expect.stringMatching(/^\d+\.\d+\.\d+$/)])
+  }
+})
+
+test('a new repo asks for none of it, or each project would have it once more', () => {
+  for (const { path, content } of templateFor(['trip'], true).filter((f) => f.path.endsWith('package.json'))) {
+    const { dependencies, devDependencies }: Partial<Package> = JSON.parse(content)
+    const again = Object.keys({ ...dependencies, ...devDependencies }).filter((name) => name in kit.dependencies)
+    expect([path, again]).toEqual([path, []])
   }
 })
 

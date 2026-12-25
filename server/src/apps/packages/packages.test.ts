@@ -234,6 +234,18 @@ describe('the platform believes the lockfile, and only npm’s files that match 
     }
   })
 
+  test('what the platform gives is built with, listed by the repo or not, and in the lockfile or not', async () => {
+    npm.add({ name: 'left', version: '1.0.0' }, { 'index.js': 'module.exports = "LEFT"' })
+    const code = main("import left from 'left'\nimport { version } from 'react'\nglobalThis.out = [left, version]")
+    const files = npm.repo({ left: '1.0.0' })
+    // As repos began before they were left out of it.
+    const listed = { ...JSON.parse(files['package.json'] ?? ''), devDependencies: { react: '19.3.1', typescript: '7' } }
+    for (const manifest of [files['package.json'] ?? '', JSON.stringify(listed)]) {
+      const r = await built({ ...files, ...code, 'package.json': manifest })
+      expect(run(r.js)).toEqual(['LEFT', '19.3.1'])
+    }
+  })
+
   test('nothing but the registry: no git, address, folder, other registry or patch', async () => {
     const lock = npm.repo({ left: '1.0.0' })
     const text = lock['pnpm-lock.yaml'] ?? ''

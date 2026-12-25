@@ -154,7 +154,7 @@ In `note`, write what changes for them and which data is affected.
 
 ## Without a terminal
 
-Do steps 4 and 5 on your own computer. Put the token you use for MCP in the environment variable `AINA_TOKEN`. Written this way, it isn’t saved in the repo or the keychain. `git push` uses it later too, so set it again whenever you open a new shell. `REPO` is `repo` from `get_app`:
+Do steps 4 and 5 on your own computer. Make an empty folder first, and clone inside it. Put the token you use for MCP in the environment variable `AINA_TOKEN`. Written this way, it isn’t saved in the repo or the keychain. `git push` uses it later too, so set it again whenever you open a new shell. `REPO` is `repo` from `get_app`:
 
 ```sh clone
 git clone \
@@ -163,4 +163,4 @@ git clone \
   "$REPO" aina-app
 ```
 
-The files are in `aina-app/apps/…/`. Run `pnpm install` first, or there are no types to check against. If you don’t have a computer to use either, tell the user.
+The files are in `aina-app/apps/…/`. To check types, first do what “Check types on your own computer” in `AGENTS.md` says: install the packages in the folder above the repo. If you don’t have a computer to use either, tell the user.
