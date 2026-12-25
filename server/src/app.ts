@@ -436,6 +436,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     reaches: (...asked) => appSite.reaches(...asked),
     resume: (grantee) => resumeSession(aina, grantee, now()),
     finishUpload,
+    secrets: () => secrets.onPages,
     users: paths.users,
     connect:
       site.browserLink ??
@@ -489,7 +490,10 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     own: ownNow(),
     opened: openTo('automation'),
   })
-  const secrets = createSecrets({ aina, stores, gate, vault, outbound, now })
+  const secrets = createSecrets({
+    ...{ aina, stores, gate, vault, outbound, now },
+    browserOpened: () => aina.addresses.all().filter((a) => a.browser),
+  })
   const appConnections = createAppConnections({
     ...{ aina, stores, vault, outbound, now, secrets, apps: apps.project },
     log: (message) => console.error(message),

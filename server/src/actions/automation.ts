@@ -32,6 +32,7 @@ import type { AinaDb } from '../store/aina-db'
 import type { Hook, Run, Trigger } from '../store/automation'
 import { failpoint } from '../store/failpoint'
 import type { ProjectStores } from '../store/project-store'
+import type { KeyRow } from '../store/secrets'
 import type { Vault } from '../store/vault'
 import { type AppRunDeps, type Came, createAppRuns } from './automation-apps'
 import { type Outbound, readTarget, type Sent } from './outbound'
@@ -159,6 +160,7 @@ export function createAutomation(deps: {
   }
   const secretOf = (t: Trigger, id: SecretId) =>
     aina.secrets.keys({ project: t.projectId }).find((s) => s.id === id) ?? null
+  const mayName = (h: Handle, key: KeyRow) => key.agents || h.session.actor.kind === 'human'
   const approved = (project: ProjectId, target: Target) => store.sites(project).some((s) => siteCovers(s, target))
   const targetOf = (url: string) => readTarget(url)?.target ?? null
 
@@ -356,7 +358,7 @@ export function createAutomation(deps: {
       follow: true,
       stop,
     })
-    if (secret) secrets.noteUse(secret, { kind: 'trigger', name: t.name }, action.method, action.url, sent)
+    if (secret) secrets.noteSent(secret, { kind: 'trigger', name: t.name }, action, [], sent)
     return sent
   }
 
@@ -454,7 +456,10 @@ export function createAutomation(deps: {
   function shapeAction(h: Handle, t: Trigger) {
     const { action } = t
     if (action.kind === 'app') return { ...action, title: h.view().findNode(action.nodeId)?.title ?? null }
-    return { ...action, secretName: (action.secretId && secretOf(t, action.secretId)?.name) || null }
+    const secret = action.secretId && secretOf(t, action.secretId)
+    // One that agents may not use does not exist to them.
+    const shown = secret && mayName(h, secret) ? secret : null
+    return { ...action, secretId: shown || !secret ? action.secretId : null, secretName: shown?.name ?? null }
   }
 
   /** With the reason why no app runs here at all, where that is all that keeps one from running. */
@@ -495,7 +500,7 @@ export function createAutomation(deps: {
   }
 
   /** What this input asks for, checked, in the form that is stored. */
-  function readAction(h: Handle, input: SaveTrigger): TriggerAction {
+  function readAction(h: Handle, input: SaveTrigger, before: Trigger | null): TriggerAction {
     const wrong = (path: string, message: string) => fail.invalid([{ path: `action.${path}`, message }])
     const { problems } = text.automation.input
     const a = input.action
@@ -510,11 +515,16 @@ export function createAutomation(deps: {
     if (!target) return wrong('url', problems.url)
     if (deps.outbound.neverTo(target)) return wrong('url', text.automation.problems.address_never)
     const secretId = a.secretId ?? null
-    const secret = secretId && aina.secrets.keys({ project: h.project.id }).find((s) => s.id === secretId)
+    const keys = aina.secrets.keys({ project: h.project.id })
+    const secret = secretId && keys.find((s) => s.id === secretId && mayName(h, s))
     if (secretId && !secret) return wrong('secretId', problems.secret)
     if (secret && !secrets.covers(secret)(target)) {
       return wrong('url', text.secrets.problems.notThere(target.host, secret.sites))
     }
+    const had =
+      before?.action.kind === 'call' && before.action.secretId ? secretOf(before, before.action.secretId) : null
+    // It was not told that there is one, so what it saves would take it away without a word.
+    if (had && !mayName(h, had)) fail.notAllowed(problems.ownersKey)
     const headers = a.headers ?? {}
     checkHeaders(headers, 'action.headers', secret ? secret.header : null)
     const forward = a.forward ?? false
@@ -568,7 +578,7 @@ export function createAutomation(deps: {
       const id = before?.id ?? newId.trigger()
       const at = isoNow()
       const on = readSource(id, before, input.source)
-      const action = readAction(h, input)
+      const action = readAction(h, input, before)
       const paused = before?.paused ?? null
       const t: Trigger = {
         id,

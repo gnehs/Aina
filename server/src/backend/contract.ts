@@ -3,6 +3,7 @@
  * what before it asks, and again on every call a program makes; the runner only keeps programs apart.
  */
 import type { NodeId } from '../core/ids'
+import { secretLimits } from '../core/secret-fields'
 
 /** One process belongs to one of these and is never used for another. */
 export type UnitKey = {
@@ -44,16 +45,21 @@ export type BackendAnswer = {
 }
 
 /**
- * What a program writes where the username and the password go: letters it made up for this run
+ * By the name of a field, what a program writes where its content goes: letters it made up for this run
  * (sdk/src/backend.ts). aina puts the real ones there as the request leaves (docs/decisions/65).
  */
-export type StandIns = { readonly username: string; readonly password: string }
+export type StandIns = Readonly<Record<string, string>>
 /** The program may send any text for them, so aina takes only what cannot be mistaken for something else. */
 export function readStandIns(v: unknown): StandIns | null {
-  if (typeof v !== 'object' || v === null) return null
-  const { username, password } = v as Readonly<Record<string, unknown>>
-  const made = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s)
-  return made(username) && made(password) && username !== password ? { username, password } : null
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return null
+  const made = Object.entries(v as Readonly<Record<string, unknown>>)
+  if (made.length > secretLimits.connectionFields) return null
+  const read = made.flatMap(([name, s]): [string, string][] =>
+    name.length <= secretLimits.fieldNameChars && typeof s === 'string' && /^[0-9a-f]{32}$/.test(s) ? [[name, s]] : [],
+  )
+  return read.length === made.length && new Set(read.map(([, s]) => s)).size === read.length
+    ? Object.fromEntries(read)
+    : null
 }
 
 /** What a program asks of aina through its own socket, while one of its runs is open. */

@@ -1,10 +1,12 @@
 /** Who may use the browser and when, against a browser program that answers at once or when told to. */
 import { afterEach, describe, expect, setDefaultTimeout, setSystemTime, test } from 'bun:test'
 import type { LiveMessage, LiveSink } from '../../actions/browser'
+import type { SecretInput } from '../../actions/secrets'
 import type { AgentSeen } from '../../browser/devtools-types'
 import type { Link } from '../../browser/link'
 import { type BrowserEvent, BrowserFailure, type RequestName, type TabInfo } from '../../browser/protocol'
 import type { Outcome } from '../../core/errors'
+import type { SecretId } from '../../core/ids'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld, someSweeps, type TestUser } from '../../testing/world'
 
@@ -83,7 +85,14 @@ function fakeProgram() {
   const answers: Partial<Record<RequestName, (input: Record<string, unknown>) => unknown>> = {}
   const usual = (name: RequestName, i: Record<string, unknown>): unknown => {
     const tab = tabOf(String(i.lane), (i.tab as string) ?? 't1')
-    const inspected = { ref: i.ref ?? 'e1', label: '確認付款', guard: 'pay', url: tab.url, fingerprint: 'f1' }
+    const inspected = {
+      ref: i.ref ?? 'e1',
+      label: '確認付款',
+      guard: 'pay',
+      url: tab.url,
+      origin: 'https://shop.test',
+      fingerprint: 'f1',
+    }
     switch (name) {
       case 'hello':
         return {
@@ -698,6 +707,223 @@ describe('approval', () => {
     expect(codeOf(await w.invoke(boss.session, 'browser.decide', input))).toBe('not_allowed')
     expect(codeOf(await w.invoke(session, 'browser.decide', input))).toBe('not_found')
     expect(messageOf(await act('browser.act', { ...press, approvalId }))).toContain('approvalId 不能用')
+    w.close()
+  })
+})
+
+describe('what a person keeps, filled in by an agent', () => {
+  const passport = 'P31415926'
+  const kept = (more: Partial<SecretInput> = {}): SecretInput => ({
+    ...{ kind: 'identity', name: '我的護照', sites: null, agents: true },
+    fields: [
+      { name: '姓', kind: 'text', value: 'CHEN' },
+      { name: '護照號碼', kind: 'hidden', value: passport },
+    ],
+    ...more,
+  })
+  type Item = { id: string; agreed: { origin: string; by: string }[]; uses: Record<string, unknown>[] }
+  async function withItem(more: Partial<SecretInput> = {}) {
+    const d = await desk()
+    const mine = async () => (await d.w.ok<{ secrets: Item[] }>(d.ann.session, 'secrets.mine', {})).secrets
+    const { id } = await d.w.ok<{ id: string }>(d.ann.session, 'secrets.save_mine', kept(more))
+    const at = (origin: string | null, url = 'https://shop.test/') => {
+      d.program.answers.inspect = (i) => ({
+        ref: i.ref,
+        label: '證件號碼',
+        guard: null,
+        url,
+        origin,
+        fingerprint: 'f1',
+      })
+    }
+    const fill = (field: string, secretId = id) =>
+      d.act('browser.act', { tab: 't1', action: 'fill', ref: 'e2', secretId, field, reason: '報到' })
+    const ask = (input: object = {}) =>
+      d.act('browser.request_approval', { tab: 't1', ref: 'e2', secretId: id, waitSeconds: 0, ...input })
+    const decide = (approvalId: string, decision: string, who = d.ann) =>
+      d.w.invoke(who.session, 'browser.decide', { projectId: d.project, approvalId, decision })
+    const agree = async () => {
+      const r = await ask()
+      return decide(r.ok ? (r.value as { approvalId: string }).approvalId : messageOf(r), 'approve')
+    }
+    const filled = () =>
+      d.program.calls.flatMap((c) => (c.name === 'act' ? [c.input.action as Record<string, unknown>] : []))
+    return { ...d, id, mine, at, fill, ask, decide, agree, filled }
+  }
+
+  test('goes to the program with the one site it may go to, and nowhere else is it said', async () => {
+    const x = await withItem({ sites: ['shop.test'] })
+    const said = [await x.fill('護照號碼'), await x.fill('姓')]
+    expect(said.map(codeOf)).toEqual(['ok', 'ok'])
+    expect(x.filled()).toEqual([
+      { type: 'fill', ref: 'e2', text: passport, hidden: true, origin: 'https://shop.test' },
+      { type: 'fill', ref: 'e2', text: 'CHEN', hidden: false, origin: 'https://shop.test' },
+    ])
+    const { log } = await x.state()
+    expect(log[1]).toMatchObject({ kind: 'fill', label: '我的護照：護照號碼', host: 'shop.test', reason: '報到' })
+    const [item] = await x.mine()
+    expect(item?.uses).toMatchObject([
+      { by: { kind: 'agent', name: 'Rakazo' }, host: 'shop.test', method: 'fill', result: 'ok', fields: ['姓'] },
+      { host: 'shop.test', method: 'fill', fields: ['護照號碼'] },
+    ])
+    x.program.answers.act = () => {
+      throw new BrowserFailure('not_taken', '證件號碼')
+    }
+    said.push(await x.fill('護照號碼'))
+    expect(messageOf(said[2] as Outcome<unknown>)).toContain('「證件號碼」沒有收下')
+    expect((await x.mine())[0]?.uses[0]).toMatchObject({ result: 'failed', fields: ['護照號碼'] })
+    const changes = await x.w.ok(x.ann.session, 'history.list_changes', { projectId: x.project })
+    expect(JSON.stringify([said, await x.state(), await x.mine(), changes])).not.toContain(passport)
+    x.w.close()
+  })
+
+  test('goes by the frame the field is in: not to another site, plain HTTP or one that is nobody’s', async () => {
+    const x = await withItem({ sites: ['shop.test', 'nas.lan', 'box.lan'] })
+    for (const [origin, why] of [
+      ['https://ads.test', '這一項不能用在'],
+      ['https://sub.shop.test', '這一項不能用在'],
+      ['https://shop.test:8443', '這一項不能用在'],
+      ['http://shop.test', '不是 HTTPS'],
+      ['http://nas.lan', '不是 HTTPS'],
+      [null, '看不出是哪個網站'],
+    ] as const) {
+      // The address bar says the right site all the while.
+      x.at(origin)
+      for (const field of ['護照號碼', '姓'])
+        expect([origin, messageOf(await x.fill(field))]).toEqual([origin, expect.stringContaining(why)])
+    }
+    const root = x.w.user('管理員', { admin: true })
+    const open = (host: string, browser: boolean) =>
+      x.w.ok(root.session, 'admin.open_address', { host, ports: [], browser, terminal: true, automation: true })
+    await open('nas.lan', true)
+    await open('box.lan', false)
+    x.at('http://nas.lan')
+    expect(codeOf(await x.fill('姓'))).toBe('ok')
+    x.at('http://box.lan')
+    expect(messageOf(await x.fill('姓'))).toContain('不是 HTTPS')
+    expect(x.filled()).toHaveLength(1)
+    x.w.close()
+  })
+
+  test('for any site: what is hidden waits for the person’s yes, which counts for that one origin until they take it back', async () => {
+    const x = await withItem()
+    expect(codeOf(await x.fill('姓'))).toBe('ok')
+    expect(messageOf(await x.fill('護照號碼'))).toContain('request_approval')
+    const asked = await x.ask({ what: '填報到的表單' })
+    expect(asked).toMatchObject({ ok: true, value: { state: 'waiting' } })
+    expect((await x.state()).agents[0]?.approvals).toMatchObject([
+      { what: '填報到的表單', site: { name: '我的護照', origin: 'https://shop.test', hidden: ['護照號碼'] } },
+    ])
+    const { approvalId } = (asked as { value: { approvalId: string } }).value
+    // It is no yes to a press.
+    expect(
+      messageOf(await x.act('browser.act', { tab: 't1', action: 'click', ref: 'e2', approvalId, reason: '按' })),
+    ).toContain('approvalId 不能用')
+    expect(codeOf(await x.decide(approvalId, 'approve'))).toBe('ok')
+    expect(
+      messageOf(await x.act('browser.act', { tab: 't1', action: 'click', ref: 'e2', approvalId, reason: '按' })),
+    ).toContain('approvalId 不能用')
+    for (let i = 0; i < 2; i++) expect(codeOf(await x.fill('護照號碼'))).toBe('ok')
+    expect(await x.ask()).toEqual({ ok: true, value: { state: 'approved' } })
+    expect((await x.state()).log.map((e) => e.kind)).toContain('site_agreed')
+    for (const other of ['https://pay.shop.test', 'https://shop.test:8443', 'https://hop.test']) {
+      x.at(other)
+      expect([other, messageOf(await x.fill('護照號碼'))]).toEqual([other, expect.stringContaining('request_approval')])
+    }
+    x.at('https://shop.test')
+    const [item] = await x.mine()
+    expect(item?.agreed).toMatchObject([{ origin: 'https://shop.test', by: '小安' }])
+    const keep = kept({ secretId: x.id as SecretId })
+    await x.w.ok(x.ann.session, 'secrets.save_mine', { ...keep, agreed: [] })
+    expect(messageOf(await x.fill('護照號碼'))).toContain('request_approval')
+    x.w.close()
+  })
+
+  test('a no, and an item that changed while they were asked, leave the site unknown', async () => {
+    const x = await withItem()
+    const idOf = (r: Outcome<unknown>) => (r.ok ? (r.value as { approvalId: string }).approvalId : messageOf(r))
+    await x.decide(idOf(await x.ask()), 'reject')
+    const second = idOf(await x.ask())
+    await Bun.sleep(5)
+    await x.w.ok(x.ann.session, 'secrets.save_mine', kept({ secretId: x.id as SecretId, name: '換過的' }))
+    expect(codeOf(await x.decide(second, 'approve'))).toBe('not_allowed')
+    expect(messageOf(await x.fill('護照號碼'))).toContain('request_approval')
+    expect((await x.mine())[0]?.agreed).toEqual([])
+    x.w.close()
+  })
+
+  test('only a person can say yes, and of a project’s only who filled it in', async () => {
+    const x = await withItem()
+    const bo = x.w.user('小博')
+    x.w.grant(bo, x.project, 'develop', x.ann)
+    await x.w.ok(x.ann.session, 'members.set_member_agents', { projectId: x.project, allowed: true })
+    const his = x.w.agentSession(x.w.agent(bo, '小博的助手'))
+    const { id } = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_project', {
+      projectId: x.project,
+      ...kept(),
+    })
+    const asked = await x.ask()
+    const approvalId = asked.ok ? (asked.value as { approvalId: string }).approvalId : ''
+    expect(codeOf(await x.decide(approvalId, 'approve', bo))).toBe('not_allowed')
+    expect(
+      codeOf(await x.w.invoke(x.session, 'browser.decide', { projectId: x.project, approvalId, decision: 'approve' })),
+    ).toBe('not_found')
+    // His agent works in the project, and may not have what she filled in sent to a site of his choosing.
+    const about = { projectId: x.project, tab: 't1', ref: 'e2', secretId: id }
+    expect(messageOf(await x.w.invoke(his, 'browser.request_approval', { ...about, waitSeconds: 0 }))).toContain(
+      '別人填的',
+    )
+    const fill = { ...about, action: 'fill', field: '護照號碼', reason: '試' }
+    expect(messageOf(await x.w.invoke(his, 'browser.act', fill))).toContain('request_approval')
+    expect(codeOf(await x.w.invoke(his, 'browser.act', { ...fill, secretId: x.id }))).toBe('not_found')
+    x.w.close()
+  })
+
+  test('not of an item agents may not use, which is as if it were not there, nor of a field there is not', async () => {
+    const x = await withItem({ agents: false })
+    const none = 'sec_01JEXAMPLE0000000000000000'
+    for (const did of [x.fill, (_: string, id = x.id) => x.ask({ secretId: id })] as const) {
+      const [hidden, absent] = [await did('護照號碼'), await did('護照號碼', none)]
+      expect(hidden).toEqual(absent)
+      expect(codeOf(hidden)).toBe('not_found')
+    }
+    await x.w.ok(x.ann.session, 'secrets.save_mine', kept({ secretId: x.id as SecretId }))
+    expect(messageOf(await x.fill('身分證字號'))).toContain('姓、護照號碼')
+    expect(x.filled()).toEqual([])
+    x.w.close()
+  })
+
+  test('not while the agent is paused or the person is in control, also when that comes in between', async () => {
+    const x = await withItem({ sites: ['shop.test'] })
+    for (const to of ['pause', 'take'] as const) {
+      const looking = x.program.hold('inspect')
+      const filling = x.fill('護照號碼')
+      await looking.entered
+      await x.control(to)
+      looking.open()
+      expect([to, codeOf(await filling)]).toEqual([to, 'not_allowed'])
+      expect([to, codeOf(await x.fill('護照號碼'))]).toEqual([to, 'not_allowed'])
+      await x.control(to === 'pause' ? 'resume' : 'give_back')
+    }
+    expect(x.filled()).toEqual([])
+    expect(codeOf(await x.fill('護照號碼'))).toBe('ok')
+    x.w.close()
+  })
+
+  test('without a browser, or for an agent that may not use one, it says so', async () => {
+    const x = await withItem()
+    await x.allow(false)
+    expect([codeOf(await x.fill('姓')), codeOf(await x.ask())]).toEqual(['not_found', 'not_found'])
+    await x.allow(true)
+    x.program.running(false)
+    expect(messageOf(await x.fill('姓'))).toMatch(/瀏覽器/)
+    x.w.close()
+    const w = createWorld()
+    worlds.push(w)
+    const ann = w.user('小安')
+    const project = await w.createProject(ann)
+    const input = { projectId: project, tab: 't1', action: 'fill', ref: 'e2', secretId: x.id, field: '姓', reason: 'x' }
+    expect((await w.invoke(w.agentSession(w.agent(ann, 'R')), 'browser.act', input)).ok).toBe(false)
     w.close()
   })
 })

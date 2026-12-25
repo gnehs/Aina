@@ -3,7 +3,7 @@ import type { KeyHolder } from './app-keys'
 import type { ProjectRows } from './belongings'
 import type { Db } from './sqlite'
 
-/** What goes with a project (belongings.ts). Those of a login that is deleted go with it. */
+/** What goes with a project (belongings.ts). Those of an item that is deleted go with it. */
 export const appLoginRows: readonly ProjectRows[] = [{ table: 'app_logins', where: 'project_id = ?' }]
 
 export type AppLogin = {
@@ -11,8 +11,9 @@ export type AppLogin = {
   readonly projectId: ProjectId
   readonly connection: string
   readonly holder: KeyHolder
-  /** As the screen said when it was chosen. The login is used only where it still says the same. */
+  /** Both as the screen said when it was chosen. The item is used only while the app still says the same. */
   readonly url: string
+  readonly fields: readonly string[]
   readonly secretId: SecretId
   readonly updatedBy: UserId
   readonly updatedAt: string
@@ -24,6 +25,7 @@ type Row = {
   connection: string
   holder: string
   url: string
+  fields: string
   secret_id: SecretId
   updated_by: UserId
   updated_at: string
@@ -36,12 +38,13 @@ const loginOf = (r: Row, holder: KeyHolder): AppLogin => ({
   connection: r.connection,
   holder,
   url: r.url,
+  fields: JSON.parse(r.fields) as string[],
   secretId: r.secret_id,
   updatedBy: r.updated_by,
   updatedAt: r.updated_at,
 })
 
-/** Which login of the password manager each app's connection signs in with (docs/decisions/65). */
+/** Which item of the password manager each app's connection signs in with (docs/decisions/65). */
 export function createAppLoginTable(db: Db) {
   return {
     get(nodeId: NodeId, connection: string, holder: KeyHolder): AppLogin | null {
@@ -63,11 +66,14 @@ export function createAppLoginTable(db: Db) {
     },
     save(l: AppLogin): void {
       db.run(
-        `INSERT INTO app_logins (node_id, project_id, connection, holder, url, secret_id, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (node_id, connection, holder) DO UPDATE SET url = excluded.url, secret_id = excluded.secret_id,
-           updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-        [l.nodeId, l.projectId, l.connection, written(l.holder), l.url, l.secretId, l.updatedBy, l.updatedAt],
+        `INSERT INTO app_logins (node_id, project_id, connection, holder, url, fields, secret_id, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (node_id, connection, holder) DO UPDATE SET url = excluded.url, fields = excluded.fields,
+           secret_id = excluded.secret_id, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        [
+          ...[l.nodeId, l.projectId, l.connection, written(l.holder), l.url, JSON.stringify(l.fields)],
+          ...[l.secretId, l.updatedBy, l.updatedAt],
+        ],
       )
     },
     remove(nodeId: NodeId, connection: string, holder: KeyHolder): void {

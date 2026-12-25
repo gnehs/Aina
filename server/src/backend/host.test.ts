@@ -204,9 +204,14 @@ describe.skipIf(!able)('the backend program', () => {
        const broke = await env({ kind: 'action', name: 'breaks', input: null })
        const a = await env({ kind: 'connect', connection: 'immich', method: 'POST', path: '/search?x=1',
          headers: [['accept', 'image/*']], body: new TextEncoder().encode('{}'),
-         standIns: { username: '${'0a'.repeat(16)}', password: '${'0b'.repeat(16)}' } })
+         standIns: { username: '${'0a'.repeat(16)}', '身分證字號': '${'0b'.repeat(16)}', ['__proto__']: '${'0c'.repeat(16)}' } })
+       const signs = (standIns) => env({ kind: 'connect', connection: 'bank', method: 'POST', path: '/', headers: [],
+         body: null, standIns })
+       const eleven = Object.fromEntries(Array.from({ length: 11 }, (_, i) => ['f' + i, i.toString(16).repeat(32)]))
+       const refused = [await signs(eleven), await signs({ ['x'.repeat(65)]: '${'0d'.repeat(16)}' })]
        const text = await new Response(a.body).text()
-       return { value: value.value, no, broke, status: a.status, headers: a.headers, start: text.slice(0, 8), size: text.length }`,
+       return { value: value.value, no, broke, status: a.status, headers: a.headers, start: text.slice(0, 8), size: text.length,
+         refused: refused.map((r) => r.code) }`,
       env,
     )
     expect(got).toEqual({
@@ -217,7 +222,16 @@ describe.skipIf(!able)('the backend program', () => {
       headers: [['content-type', 'image/jpeg']],
       start: 'photo AA',
       size: 6 + 600 * 1024,
+      // By the process itself: said to the program, and the process and its other requests go on.
+      refused: ['invalid', 'invalid'],
     })
+    expect(calls).toHaveLength(4)
+    const signed = calls[3]?.kind === 'connect' ? (calls[3].standIns ?? {}) : {}
+    expect(Object.entries(signed)).toEqual([
+      ['username', '0a'.repeat(16)],
+      ['身分證字號', '0b'.repeat(16)],
+      ['__proto__', '0c'.repeat(16)],
+    ])
     expect(calls[3]).toEqual({
       kind: 'connect',
       connection: 'immich',
@@ -225,7 +239,7 @@ describe.skipIf(!able)('the backend program', () => {
       path: '/search?x=1',
       headers: [['accept', 'image/*']],
       body: bytes('{}'),
-      standIns: { username: '0a'.repeat(16), password: '0b'.repeat(16) },
+      standIns: signed,
     })
   })
 

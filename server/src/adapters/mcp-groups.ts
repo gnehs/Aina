@@ -13,6 +13,7 @@ const browser = [
   'browser_devtools',
   'request_help',
   'request_approval',
+  'list_secrets',
 ]
 const terminal = ['run_command', 'check_command', 'read_file', 'write_file', 'edit_file', 'copy_file']
 const exporting = ['export_node', 'save_export']

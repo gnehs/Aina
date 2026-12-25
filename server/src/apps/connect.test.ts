@@ -74,3 +74,46 @@ test('what a key was pasted for reads as it did before there were logins, so nob
   const logins = (['each', 'project'] as const).map((login) => ({ url, key: null, login, write: true }))
   expect(new Set([{ url, key: null, write: true }, ...logins].map(connectionDetail)).size).toBe(3)
 })
+
+test('fields names what a login may send: one to ten names, each once, each a line of its own', () => {
+  const url = 'https://photos.example.com'
+  const signsIn = (fields: unknown) => one({ login: 'each', write: true, fields })
+  const ten = Array.from({ length: 10 }, (_, i) => `欄位${i}`)
+  for (const fields of [['password'], ['身分證字號', 'username', 'password'], ['__proto__'], ['字'.repeat(64)], ten]) {
+    expect(read(signsIn(fields))).toEqual({
+      connect: { immich: { url, key: null, login: 'each', fields, write: true } },
+    })
+  }
+  const refused = [
+    [],
+    [...ten, '第十一個'],
+    ['password', 'password'],
+    [''],
+    ['   '],
+    [' password'],
+    ['password '],
+    ['pass\nword'],
+    ['pass\rword'],
+    ['字'.repeat(65)],
+    [1],
+    'password',
+  ]
+  for (const fields of refused) {
+    const parsed = ConnectSchema.safeParse(signsIn(fields))
+    const done = parsed.success ? readConnect(parsed.data) : { problems: [] }
+    expect([fields, 'connect' in done ? done.connect : 'refused']).toEqual([fields, 'refused'])
+  }
+  // Without a login there is nothing for them to be of.
+  for (const more of [{}, { key: 'each', header: 'x-api-key' }]) {
+    expect(read(one({ ...more, write: true, fields: ['password'] }))).toMatchObject({ problems: [{ name: 'immich' }] })
+  }
+})
+
+test('what was agreed to for a login without fields reads as before, and naming them is something else', () => {
+  const url = 'https://photos.example.com'
+  const login = { url, key: null, login: 'each', write: true } as const
+  expect(connectionDetail(login)).toBe(`["${url}",null,null,null,true,"each"]`)
+  const named = connectionDetail({ ...login, fields: ['username', 'password'] })
+  expect(named).toBe(`["${url}",null,null,null,true,"each",["username","password"]]`)
+  expect(connectionDetail({ ...login, fields: ['password'] })).not.toBe(named)
+})

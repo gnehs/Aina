@@ -19,6 +19,7 @@ import type { DataPaths } from '../store/paths'
 import { emptyFor } from '../testing/about-projects'
 import { checkout, createNode, openTo, overview, publish, says, serveWorld, visitor } from '../testing/apps'
 import { filesClient, hangingAfter } from '../testing/files'
+import { keyItem, loginItem } from '../testing/secrets'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import { createWorld, type TestUser, type World } from '../testing/world'
 
@@ -194,7 +195,8 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   // Inside the network and not opened: the run fails without a look at the network, and leaves its marks.
   const site = '10.0.0.9:80'
   const secret = await w.ok<{ id: string }>(ann.session, 'secrets.save_project', {
-    ...{ projectId: project, name: mark, sites: [site], header: 'x-key', prefix: '', value: `${mark} key` },
+    projectId: project,
+    ...keyItem({ name: mark, sites: [site], header: 'x-key', value: `${mark}-long-enough` }),
   })
   const hook = await w.ok<{ url: string }>(w.agentSession(agent), 'automation.save', {
     ...{ projectId: project, reason: mark, name: mark, source: { kind: 'webhook' } },
@@ -229,12 +231,14 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
     updatedBy: ann.id,
     updatedAt: new Date().toISOString(),
   })
-  const login = await w.ok<{ id: SecretId }>(ann.session, 'secrets.save_project_login', {
-    ...{ projectId: project, name: `${mark} 帳號`, sites: [site], username: mark, password: `${mark} password` },
+  const login = await w.ok<{ id: SecretId }>(ann.session, 'secrets.save_project', {
+    projectId: project,
+    ...loginItem({ name: `${mark} 帳號`, sites: null, username: mark, password: `${mark} password` }),
   })
+  aina.secrets.agree(login.id, { origin: `https://${mark}.example`, by: ann.id, at: new Date().toISOString() })
   aina.appLogins.save({
     ...{ nodeId: page, projectId: project, connection: mark, holder: 'project', url: mark, secretId: login.id },
-    ...{ updatedBy: ann.id, updatedAt: new Date().toISOString() },
+    ...{ fields: [mark], updatedBy: ann.id, updatedAt: new Date().toISOString() },
   })
   return {
     project,

@@ -87,10 +87,10 @@ List the services in `connect`. The backend reaches them with `env.<name>.fetch`
 - By default, only GET and HEAD can be sent. Only add `"write": true` if you need other methods.
 - Services without a key work like `sites`: they can be reached once the version is live. For services with a key, ask people to paste it under “Details” in the app node. There they choose “Only read” or “Also make changes”. If `url`, `header`, `prefix` or `write` changes, the key has to be pasted again, so get them right the first time.
 - Don’t ask people to give the key to you, to paste it on a screen of the app or to put it in the code. The backend can’t see the key either. If it appears in a response, it’s replaced with `*`.
-- `fetch` throws `not_agreed` when the address can’t be connected to yet, `not_connected` when no key was pasted or no login chosen, and `read_only_key` when the app sends a write but the person who pasted the key only lets it read. Say on the screen where to go to fix it.
+- `fetch` throws `not_agreed` when the address can’t be connected to yet, `not_connected` when no key was pasted, no item was chosen or the chosen one can no longer be used, and `read_only_key` when the app sends a write but the person who pasted the key only lets it read. Say on the screen where to go to fix it.
 - While your user has taken over or paused your tab, every `fetch` of the backend throws `held`, even for GET. GET requests to the backend can still read data in Aina. When the tab is closed, its unfinished requests stop, and so does `waitUntil`.
 - An admin first has to allow internal addresses for “Requests by Aina”. Until then, `fetch` throws `address_not_opened`. Tell the user to ask an admin to allow the address under “Internal network and DNS” in “Settings”. For a service on the same machine as Aina, use the machine’s IP on the local network and the published port.
-- For connections with `each`, your own requests (`call_app`, your tabs) use the key your user pasted or the login they chose, and only GET and HEAD work.
+- For connections with `each`, your own requests (`call_app`, your tabs) use the key your user pasted or the item they chose, and only GET and HEAD work.
 - A response from `env.<name>.fetch` is already decompressed. You can `return` it to the screen as it is. Only connections with `login` get cookies.
 - The backend is part of the version, so it changes together with the screens, in the preview and when it goes live. In a preview, it can’t write, and it can only send GET and HEAD to other services. The same limit on other services applies when your own browser opens the live version. With `aina-dev`, the screens can call the backend too. It runs what’s in `server/` and `packages/` in the terminal right now, so the next request after you save uses the new code. It has the same permissions as a preview. `connect`, `read` and `write` come from the last successful build, so push first if you changed them.
 - The backend runs in the terminal service. If `backendOff` from `get_app` has text, this Aina can’t run backends, and versions with a backend can’t go live.
@@ -104,7 +104,7 @@ If you know Cloudflare Workers, this is what’s different:
 | `export default { fetch, scheduled }`, `ctx.waitUntil` | The same. `waitUntil` is at most 30 seconds |
 | KV, D1 | Not available. Use `env.database()` and `env.sql` |
 | R2 | Not available. Use Files. A backend reads it with `env.listFiles` and `env.readFile`, and can’t write to it |
-| Secrets in `env` | Not available. Use `connect`, and Aina adds the key or the login |
+| Secrets in `env` | Not available. Use `connect`, and Aina adds the key or what’s in the password manager |
 | The global `fetch` | Has no network. Use `env.<name>.fetch` |
 | cron in `wrangler.toml` | Not in a configuration file. Set up schedules and webhooks in Aina’s automation |
 | `wrangler dev`, `wrangler tail` | `aina-dev`, and the MCP tools `call_app` and `get_app_logs` |
@@ -112,12 +112,17 @@ If you know Cloudflare Workers, this is what’s different:
 
 ### Signing in to a site
 
-For a site that needs a username and password, give the connection `login`. It uses a login that a person saved in the password manager. The program never gets it.
+For a site that needs things like a username and password or a national ID number, give the connection `login`. It uses an item that a person saved in the password manager. The program never gets its contents.
 
 ```json
 {
   "connect": {
-    "einvoice": { "url": "https://www.example.com", "login": "project", "write": true }
+    "bank": {
+      "url": "https://www.example.com",
+      "login": "project",
+      "write": true,
+      "fields": ["National ID number", "username", "password"]
+    }
   }
 }
 ```
@@ -125,22 +130,24 @@ For a site that needs a username and password, give the connection `login`. It u
 ```ts
 import type { Env } from '@aina/sdk'
 
-async function fetchInvoices(env: Env) {
-  const { username, password } = env.einvoice
-  const signedIn = await env.einvoice.fetch('/login', {
+async function fetchStatement(env: Env) {
+  const { bank } = env
+  const signedIn = await bank.fetch('/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ id: bank.field('National ID number'), user: bank.username, password: bank.password }),
   })
   // You have to send the cookies yourself
   const cookie = signedIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
-  return env.einvoice.fetch('/invoices', { headers: { cookie } })
+  return bank.fetch('/statement', { headers: { cookie } })
 }
 ```
 
-- `login`: with `project`, the owner chooses one login for everyone. With `each`, everyone chooses their own. It can’t go together with `key`, and it needs `"write": true`, or the build fails.
-- After you push, ask people to choose a login under “Details” in the app node. If the list doesn’t have one, they can add it there. Don’t ask them to paste a password to you, on a screen of the app or into a database. If `url` or `login` changes, they have to choose again.
-- `username` and `password` are stand-ins. The type notes on `Connection` say where they can go, and anywhere else is `bad_request`. Don’t put them in a JSON string inside JSON, because the escaping comes out wrong.
+- `login`: with `project`, the owner chooses one item for everyone. With `each`, everyone chooses their own. It can’t go together with `key`, and it needs `"write": true`, or the build fails.
+- `fields` lists the fields the program uses, 1 to 10 of them. Without it, it’s `["username", "password"]`. For a site that only needs a password, write `["password"]`. A field that isn’t listed, put into the body, is `field_not_declared`, and nothing is sent.
+- Fields are found by name, which has to be exactly the one in the item. You can check what people call them with `list_secrets`. `username` and `password` are the exception: in an item of the login kind they’re found even if the field was renamed.
+- After you push, ask people to choose an item under “Details” in the app node. If the list doesn’t have one, they can add it there. If an item lacks a field in `fields`, they have to add it before they can choose it. Don’t ask them to paste a password or an ID number to you, on a screen of the app or into a database. If `url`, `login` or what’s in `fields` changes, they have to choose again.
+- `username`, `password` and `field()` give stand-ins. The type notes on `Connection` say where they can go, and anywhere else is `bad_request`. Don’t put them in a JSON string inside JSON: they’re escaped only once, so the site gets the wrong contents.
 - These connections don’t follow redirects. For a 3xx, read `location` yourself and fetch its path. Sites often set cookies in the response that redirects.
 - Previews, `call_app` and your browser can only send GET and HEAD to other services, so signing in can only be tried once the version is live, when a person opens the app or a schedule runs it. Ask the user to try it once you’ve written it. Have the screen say which step failed and the error’s `code`: for other people’s requests, `get_app_logs` only gives the status and where the error happened, not `console`.
 

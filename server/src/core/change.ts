@@ -4,6 +4,7 @@ import type { AccessLevel } from './apps'
 import type { ChangeId, NodeId } from './ids'
 import type { ProjectLifecycle } from './lifecycle'
 import type { Line } from './saying'
+import type { SecretKind } from './secret-fields'
 import type { Row } from './table'
 
 /** One tracked row as it was before and after a change. null before = inserted, null after = deleted. */
@@ -203,10 +204,10 @@ export type ChangeDetail =
   | { readonly change: 'automation_site'; readonly site: string; readonly allowed: boolean }
   /** No longer written: from when a trigger could wake an agent. Kept so that history still reads. */
   | { readonly change: 'wake_consent'; readonly name: string; readonly agent: string; readonly allowed: boolean }
-  /** A project's key or login, by its name. Those written down before there were logins have no `kind`. */
+  /** An item of a project's password manager, by its name. Without a `kind` it is a key: once there was nothing else. */
   | {
       readonly change: 'secret'
-      readonly kind?: 'key' | 'login'
+      readonly kind?: SecretKind
       readonly name: string
       readonly did: 'created' | 'changed' | 'deleted'
     }

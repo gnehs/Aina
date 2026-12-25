@@ -87,10 +87,10 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 - 默认只能 GET 和 HEAD，要送其他方法才写 `"write": true`。
 - 不用密钥的服务和 `sites` 一样，上线后就连得到。要密钥的，请人在 APP 节点的“详细信息”粘贴。贴的人会选“只能读取”或“也能修改”。`url`、`header`、`prefix` 或 `write` 改了任何一项，都要重贴，所以第一次就写对。
 - 不要请人把密钥贴给你、贴进 APP 的画面或写进程序。后端也看不到密钥，它出现在响应里时会换成 `*`。
-- 地址还不能连时，`fetch` 丢出 `not_agreed`；没贴密钥或没选账号密码是 `not_connected`；贴的人只让 APP 读取，却送了写入，是 `read_only_key`。画面要说得出要去哪里处理。
+- 地址还不能连时，`fetch` 丢出 `not_agreed`；没贴密钥、没选条目或选的不能用了是 `not_connected`；贴的人只让 APP 读取，却送了写入，是 `read_only_key`。画面要说得出要去哪里处理。
 - 你的标签页由主人接手或暂停时，后端的 `fetch` 一律丢出 `held`，GET 也一样。GET 的请求照常读得到 Aina 的数据。标签页关掉时，它还没做完的请求就停了，`waitUntil` 也是。
 - 内网地址要管理员先开放给“平台代发”。没开放时 `fetch` 丢出 `address_not_opened`，请用户找管理员到“设置”的“内网和 DNS”开放。同一台主机上的服务，用主机的局域网 IP 和对外的端口。
-- `each` 的连接，你的请求（`call_app`、你的标签页）用你主人贴的密钥或选的账号密码，只能 GET 和 HEAD。
+- `each` 的连接，你的请求（`call_app`、你的标签页）用你主人贴的密钥或选的条目，只能 GET 和 HEAD。
 - `env.<名称>.fetch` 的响应已经解压缩，可以直接 `return` 给画面。只有 `login` 的连接收得到 cookie。
 - 后端跟着预览和上线一起换。预览版不能写入，往外只能 GET 和 HEAD。你自己的浏览器在上线版也只能往外 GET 和 HEAD。`aina-dev` 的画面也叫得到后端：跑的是终端里现在的 `server/` 和 `packages/`，保存后下一个请求就是新的，权限和预览一样。`connect`、`read` 和 `write` 看最近一次构建成功的版本，改了要先推送。
 - 后端在终端服务里运行。`get_app` 的 `backendOff` 有字时，这台 Aina 跑不了后端，有后端的版本也不能上线。
@@ -104,7 +104,7 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 | `export default { fetch, scheduled }`、`ctx.waitUntil` | 一样。`waitUntil` 最多 30 秒 |
 | KV、D1 | 没有。用 `env.database()` 和 `env.sql` |
 | R2 | 没有。用文件库，后端用 `env.listFiles` 和 `env.readFile` 读，不能写入 |
-| `env` 里的 Secrets | 没有。用 `connect`，密钥和账号密码由 Aina 加上 |
+| `env` 里的 Secrets | 没有。用 `connect`，密钥和密码管理器的内容由 Aina 加上 |
 | 全局的 `fetch` | 没有网络。用 `env.<名称>.fetch` |
 | `wrangler.toml` 的 cron | 不写在设置文件。定时任务和 webhook 在 Aina 的自动化设置 |
 | `wrangler dev`、`wrangler tail` | `aina-dev`，以及 MCP 的 `call_app` 和 `get_app_logs` |
@@ -112,12 +112,17 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 
 ### 登录网站
 
-要账号密码才能用的网站，连接写 `login`，用人存在密码管理器的那一组。程序拿不到内容。
+要账号密码、身份证字号这类数据才能用的网站，连接写 `login`，用人存在密码管理器的一个条目。程序拿不到内容。
 
 ```json
 {
   "connect": {
-    "einvoice": { "url": "https://www.example.com", "login": "project", "write": true }
+    "bank": {
+      "url": "https://www.example.com",
+      "login": "project",
+      "write": true,
+      "fields": ["身份证字号", "username", "password"]
+    }
   }
 }
 ```
@@ -125,22 +130,24 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 ```ts
 import type { Env } from '@aina/sdk'
 
-async function fetchInvoices(env: Env) {
-  const { username, password } = env.einvoice
-  const signedIn = await env.einvoice.fetch('/login', {
+async function fetchStatement(env: Env) {
+  const { bank } = env
+  const signedIn = await bank.fetch('/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ id: bank.field('身份证字号'), user: bank.username, password: bank.password }),
   })
   // cookie 要自己带
   const cookie = signedIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
-  return env.einvoice.fetch('/invoices', { headers: { cookie } })
+  return bank.fetch('/statement', { headers: { cookie } })
 }
 ```
 
-- `login`：`project` 是所有者选一组给大家用，`each` 是每个人选自己的。不能和 `key` 一起写，而且一定要 `"write": true`，不然构建失败。
-- 推上去后，请人在 APP 节点的“详细信息”选一组，列表里没有就在那里添加。不要请他把密码贴给你、贴进 APP 的画面或数据库。改了 `url` 或 `login` 要重选。
-- `username` 和 `password` 是替身，能放哪里看 `Connection` 的类型说明，放错是 `bad_request`。不要在 JSON 里再包一层 JSON 字符串放它们，跳脱会错。
+- `login`：`project` 是所有者选一个条目给大家用，`each` 是每个人选自己的。不能和 `key` 一起写，而且一定要 `"write": true`，不然构建失败。
+- `fields` 写程序要用的字段，1 到 10 个，不写就是 `["username", "password"]`。只要密码的网站写 `["password"]`。没写在里面的字段放进正文是 `field_not_declared`，什么都不会送出。
+- 字段用名称找，要和条目里的一模一样，可以先用 `list_secrets` 看人怎么命名。`username` 和 `password` 例外：账号密码类型的条目改过字段名称也找得到。
+- 推上去后，请人在 APP 节点的“详细信息”选一个条目，列表里没有就在那里添加。条目缺 `fields` 里的字段时，要他先补上才能选。不要请他把密码或证号贴给你、贴进 APP 的画面或数据库。改了 `url`、`login` 或 `fields` 的内容要重选。
+- `username`、`password` 和 `field()` 是替身，能放哪里看 `Connection` 的类型说明，放错是 `bad_request`。不要在 JSON 里再包一层 JSON 字符串放它们，跳脱只做一次，网站收到的内容会是错的。
 - 这种连接不自动跟着重定向。3xx 要自己看 `location`，再用它的路径打一次。网站常在重定向的那个响应给 cookie。
 - 预览、`call_app` 和你的浏览器往外只能 GET 和 HEAD，登录要上线后由人打开，或由定时任务运行才试得到。写好后请人试。画面要写出失败在哪一步和错误的 `code`：`get_app_logs` 对别人的请求只给状态和出错的位置，看不到 `console`。
 

@@ -1,12 +1,12 @@
 /**
- * The password manager (docs/decisions/65), and the one way for an agent to use a key of it: aina sends the
- * request. People keep keys and logins; agents name keys, and are not told of logins.
+ * The password manager (docs/decisions/65). People keep items; agents use those they were let to: `send_request`
+ * sends a key, and `browser_act` fills in a field (kinds/browser/actions.ts).
  */
 import { defineAction } from '../actions/define'
-import { secretPolicy } from '../actions/secrets'
 import { callMethods } from '../core/automation'
 import { idPrefix } from '../core/ids'
 import { ProjectIdSchema, SecretIdSchema, z } from '../core/schema'
+import { fieldKinds, fieldRoles, secretLimits as limits, secretKinds } from '../core/secret-fields'
 import { text } from '../core/text'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
@@ -18,34 +18,36 @@ const byPerson = { mcp: null, humanOnly: true } as const
 const own = { ...byPerson, scope: 'account' } as const
 const ofProject = { ...byPerson, scope: 'project', effect: 'platform' } as const
 
-const about = {
+const item = {
   secretId: SecretIdSchema.optional(),
+  kind: z.enum(secretKinds),
   name: z.string().trim().min(1).max(64),
-  sites: z.array(z.string().trim().max(300)).max(secretPolicy.maxSites),
+  sites: z.array(z.string().trim().max(300)).max(limits.sites).nullable(),
+  agents: z.boolean(),
+  fields: z
+    .array(
+      z.object({
+        id: z.string().max(40).optional(),
+        name: z.string().max(limits.fieldNameChars),
+        kind: z.enum(fieldKinds),
+        role: z.enum(fieldRoles).nullable().optional(),
+        value: z.string().max(limits.maxKeyChars).optional(),
+      }),
+    )
+    .max(limits.fields),
+  agreed: z.array(z.string().max(300)).max(1_000).optional(),
+  header: z.string().trim().max(100).optional(),
+  prefix: z.string().max(50).optional(),
 }
-const key = {
-  ...about,
-  header: z.string().trim().max(100),
-  prefix: z.string().max(50),
-  value: z.string().max(secretPolicy.maxChars).optional(),
-}
-const login = {
-  ...about,
-  username: z.string().max(secretPolicy.maxUsernameChars),
-  password: z.string().max(secretPolicy.maxPasswordChars).optional(),
-}
-const exampleKey = {
-  name: 'Example API',
-  sites: ['api.example.com'],
-  header: 'Authorization',
-  prefix: 'Bearer ',
-  value: 'example-value',
-}
-const exampleLogin = {
+const exampleItem = {
+  kind: 'login' as const,
   name: 'Example',
   sites: ['www.example.com'],
-  username: 'ann@example.com',
-  password: 'example-password',
+  agents: true,
+  fields: [
+    { name: 'username', kind: 'text' as const, role: 'username' as const, value: 'ann@example.com' },
+    { name: 'password', kind: 'hidden' as const, role: 'password' as const, value: 'example-password' },
+  ],
 }
 
 export const mySecrets = defineAction({
@@ -63,19 +65,9 @@ export const saveMySecret = defineAction({
   name: 'secrets.save_mine',
   summary: said.saveMine,
   mutates: true,
-  input: z.object(key),
-  example: exampleKey,
-  run: ({ session, services }, i) => services.secrets.save(session, { kind: 'key', ...i }),
-})
-
-export const saveMyLogin = defineAction({
-  ...own,
-  name: 'secrets.save_my_login',
-  summary: said.saveMyLogin,
-  mutates: true,
-  input: z.object(login),
-  example: exampleLogin,
-  run: ({ session, services }, i) => services.secrets.save(session, { kind: 'login', ...i }),
+  input: z.object(item),
+  example: exampleItem,
+  run: ({ session, services }, i) => services.secrets.save(session, i),
 })
 
 export const deleteMySecret = defineAction({
@@ -107,21 +99,9 @@ export const saveProjectSecret = defineAction({
   mode: 'write',
   role: 'owner',
   mutates: true,
-  input: z.object({ ...project, ...key }),
-  example: { projectId: exampleProject, ...exampleKey },
-  run: ({ handle, meta, services }, i) => services.secrets.save(handle, meta, { kind: 'key', ...i }),
-})
-
-export const saveProjectLogin = defineAction({
-  ...ofProject,
-  name: 'secrets.save_project_login',
-  summary: said.saveProjectLogin,
-  mode: 'write',
-  role: 'owner',
-  mutates: true,
-  input: z.object({ ...project, ...login }),
-  example: { projectId: exampleProject, ...exampleLogin },
-  run: ({ handle, meta, services }, i) => services.secrets.save(handle, meta, { kind: 'login', ...i }),
+  input: z.object({ ...project, ...item }),
+  example: { projectId: exampleProject, ...exampleItem },
+  run: ({ handle, meta, services }, i) => services.secrets.save(handle, meta, i),
 })
 
 export const deleteProjectSecret = defineAction({
@@ -144,9 +124,9 @@ export const listSecrets = defineAction({
   summary: said.list,
   mcp: { tool: 'list_secrets' },
   mutates: false,
-  input: z.object({}),
+  input: z.object({ secretId: SecretIdSchema.optional() }),
   example: {},
-  run: ({ session, services }) => services.secrets.forAgent(session),
+  run: ({ session, services }, i) => services.secrets.forAgent(session, i.secretId ?? null),
 })
 
 export const sendRequest = defineAction({

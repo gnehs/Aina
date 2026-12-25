@@ -2,6 +2,7 @@
 import type { AppConnection, Connections } from '../core/connections'
 import { isHeaderName, overridesMethod, reservedHeader } from '../core/headers'
 import { z } from '../core/schema'
+import { secretLimits } from '../core/secret-fields'
 import { text } from '../core/text'
 
 export const connectLimits = { connections: 10, url: 300, prefix: 40 } as const
@@ -12,6 +13,7 @@ const connection = z.strictObject({
   header: z.string().max(100).optional(),
   prefix: z.string().max(connectLimits.prefix).optional(),
   login: z.enum(['each', 'project']).optional(),
+  fields: z.array(z.string().max(secretLimits.fieldNameChars)).optional(),
   write: z.boolean().default(false),
 })
 export const ConnectSchema = z.record(z.string(), connection).default({})
@@ -30,6 +32,12 @@ const taken = new Set([
   'then',
 ])
 const isName = (name: string) => /^[a-z][A-Za-z0-9_]{0,39}$/.test(name) && !taken.has(name) && !(name in {})
+
+const areFields = (names: readonly string[]) =>
+  names.length > 0 &&
+  names.length <= secretLimits.connectionFields &&
+  new Set(names).size === names.length &&
+  names.every((n) => n !== '' && n === n.trim() && !/\p{Cc}/u.test(n))
 
 /** Scheme, host and port: a path would suggest that the app is kept to it, and it is not. */
 function originOf(raw: string): string | null {
@@ -53,7 +61,7 @@ export function readConnect(
     if (!isName(name)) wrong(t.name(name))
     const url = originOf(c.url)
     if (!url) wrong(t.url(name))
-    const { key: of, header, prefix, login, write } = c
+    const { key: of, header, prefix, login, fields, write } = c
     if (!of && (header !== undefined || prefix !== undefined)) wrong(t.headerWithoutKey(name))
     if (of && !(header && isHeaderName(header) && !reservedHeader(header) && !overridesMethod(header))) {
       wrong(t.header(name))
@@ -63,7 +71,10 @@ export function readConnect(
     if (login && of) wrong(t.keyAndLogin(name))
     // Signing in sends a body.
     if (login && !write) wrong(t.loginWithoutWrite(name))
-    if (url) read.push([name, login ? { url, key: null, login, write } : { url, key, write }])
+    if (fields && !login) wrong(t.fieldsWithoutLogin(name))
+    if (fields && !areFields(fields)) wrong(t.fields(name, secretLimits.connectionFields))
+    if (url)
+      read.push([name, login ? { url, key: null, login, ...(fields && { fields }), write } : { url, key, write }])
   }
   return problems.length ? { problems } : { connect: Object.fromEntries(read) }
 }
