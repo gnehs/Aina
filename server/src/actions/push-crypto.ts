@@ -68,7 +68,7 @@ const headersKept = 100
 
 /**
  * The `authorization` header of a request to a push service, by its origin. Each is used again for hours, as
- * the standard asks (RFC 8292, section 5): the service then checks one signature and not one for every message.
+ * the standard means it to be: a service that has checked its signature once need not do so for every message.
  */
 export function createVapidHeaders() {
   const made = new Map<string, { readonly from: string; readonly at: number; readonly header: Promise<string> }>()

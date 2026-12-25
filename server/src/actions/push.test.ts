@@ -17,6 +17,9 @@ afterEach(() => {
 })
 
 const said = text.push
+const until = async (true_: () => boolean) => {
+  for (const end = Date.now() + 5_000; !true_(); await Bun.sleep(2)) if (Date.now() > end) throw new Error('never came')
+}
 
 async function world(timing: PushTiming = {}) {
   let clock = Date.now
@@ -30,11 +33,14 @@ async function world(timing: PushTiming = {}) {
   worlds.push(x.w)
   const bo = x.w.user('阿寶')
   x.w.grant(bo, x.projectId, 'develop', x.ann)
+  // Only the project's owner may let it send there.
+  await x.act(x.ann.session, 'set_site', { site: `svc.example.com:${x.service.port}`, allowed: true })
   const settle = () => x.w.aina.push.idle()
   /** A call that fails for good: the service says no, which is not worth another try for a POST. */
-  const failing = async (name = '秘密的自動化') => {
+  const broken = { source: webhook, action: x.call() }
+  const failing = async (name = '秘密的自動化', by = x.ann.session) => {
     x.service.answers(() => new Response('no', { status: 400 }))
-    const t = await x.save(x.ann.session, { name, source: webhook, action: x.call() })
+    const t = await x.save(by, { name, ...broken })
     return {
       ...t,
       async fail() {
@@ -55,7 +61,7 @@ async function world(timing: PushTiming = {}) {
       off: string[]
       devices: { id: PushDeviceId; name: string; current: boolean; sentAt: string | null; problem: string | null }[]
     }>(s, 'account.push_settings', {})
-  return { ...x, push, bo, settle, failing, settings }
+  return { ...x, push, bo, settle, failing, broken, settings }
 }
 
 describe('an automation that fails', () => {
@@ -454,5 +460,53 @@ describe('sending', () => {
       terminal: true,
     })
     expect(await x.w.ok(x.ann.session, 'account.push_test', { deviceId: d.id })).toEqual({ problem: 'refused' })
+  })
+})
+
+describe('one person holds up nobody else', () => {
+  test('two of their messages are sent at once, and a third waits while another person’s goes', async () => {
+    const x = await world()
+    const answers = new Map<string, () => void>()
+    x.push.answers((r) => new Promise((resolve) => answers.set(r.url, () => resolve(201))))
+    const anns = []
+    for (let i = 0; i < 6; i++) anns.push(await x.push.subscribe(x.w, x.w.humanSession(x.ann.id)))
+    const bos = await x.push.subscribe(x.w, x.bo.session)
+    const [mine, theirs] = [await x.failing('甲'), await x.failing('乙', x.bo.session)]
+    for (const t of [mine, theirs]) await x.post(t.url, '{}')
+    await x.round()
+    await until(() => answers.size === 3)
+    // Long enough for a fourth to have gone, were it let.
+    await Bun.sleep(30)
+    expect(answers.has(bos.endpoint)).toBe(true)
+    expect(anns.filter((d) => answers.has(d.endpoint))).toHaveLength(2)
+    x.push.answers(() => 201)
+    for (const finish of answers.values()) finish()
+    await x.settle()
+    expect(anns.filter((d) => x.push.messages(d.endpoint).length !== 1)).toEqual([])
+  })
+
+  test('someone with too much waiting loses only their own', async () => {
+    const x = await world()
+    let finish = () => {}
+    const answered = new Promise<number>((resolve) => {
+      finish = () => resolve(201)
+    })
+    x.push.answers(() => answered)
+    for (let i = 0; i < pushPolicy.devicesEach; i++) await x.push.subscribe(x.w, x.w.humanSession(x.ann.id))
+    const bos = await x.push.subscribe(x.w, x.bo.session)
+    x.service.answers(() => new Response('no', { status: 400 }))
+    // Projects of her own, so that none is merged with another.
+    const many = pushPolicy.waitingEach / pushPolicy.devicesEach + 3
+    for (let i = 0; i < many; i++) {
+      const projectId = await x.w.createProject(x.ann, `專案 ${i}`)
+      await x.post((await x.save(x.ann.session, { ...x.broken, name: `${i}` }, projectId)).url, '{}')
+    }
+    await x.round()
+    await x.post((await x.failing('乙', x.bo.session)).url, '{}')
+    await x.round()
+    finish()
+    await x.settle()
+    expect(x.push.messages(bos.endpoint)).toHaveLength(1)
+    expect(x.push.messages()).toHaveLength(pushPolicy.waitingEach + 1)
   })
 })

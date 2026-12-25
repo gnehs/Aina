@@ -18,11 +18,15 @@ import type { PushDevice, PushProblem } from '../store/push'
 import type { ServerSecrets } from '../store/server-secrets'
 import type { Outbound } from './outbound'
 import { createVapidHeaders, isPushKey, newVapidKey, sealPush, type VapidKey, vapidPublicKey } from './push-crypto'
+import { createTurns } from './push-turns'
 
 export const pushPolicy = {
   devicesEach: 10,
+  /** Messages being sent at once: in all, and to one person's devices. */
   sending: 4,
-  waiting: 200,
+  sendingEach: 2,
+  /** What one person may have waiting to be sent, whatever it waits for. More than that is dropped. */
+  waitingEach: 100,
   /** How long after each failed try the next one is. */
   retryMs: [5_000, 30_000, 120_000, 600_000] as readonly number[],
   /** Another of the same kind from the same project within this makes no sound, while the first still waits. */
@@ -106,6 +110,8 @@ type Job = {
   readonly fact: PushFact
   readonly plan: Plan
   tries: number
+  /** Until it has its turn again. */
+  timer: ReturnType<typeof setTimeout> | null
 }
 type Arrival =
   | { readonly kind: 'arrived' | 'gone' | 'refused' }
@@ -153,9 +159,17 @@ export function createPush(deps: {
   /** Things already told of, oldest first, and the last message of each group. */
   const told = new Set<string>()
   const lately = new Map<string, { id: string; at: number; holds: () => boolean }>()
-  const waiting: Job[] = []
-  const retries = new Set<ReturnType<typeof setTimeout>>()
-  let sending = 0
+  /** Everything not over yet, by person: in line, being sent, or waiting for its next try. */
+  const pending = new Map<UserId, Set<Job>>()
+  const line = createTurns<UserId, Job>({
+    atOnce: pushPolicy.sending,
+    each: pushPolicy.sendingEach,
+    work: (job) =>
+      attempt(job).catch((error) => {
+        deps.log('push', error)
+        over(job)
+      }),
+  })
 
   const stillWaits = (holds: () => boolean) => {
     try {
@@ -245,56 +259,46 @@ export function createPush(deps: {
 
   const languageOf = (device: PushDevice): Language => aina.user(device.userId)?.language ?? device.language
 
+  function add(job: Job): void {
+    const { userId } = job.fact
+    const theirs = pending.get(userId) ?? new Set()
+    if (stop.signal.aborted || theirs.size >= pushPolicy.waitingEach) return
+    pending.set(userId, theirs.add(job))
+    line.add(userId, job)
+  }
+  function over(job: Job): void {
+    const { userId } = job.fact
+    const theirs = pending.get(userId)
+    theirs?.delete(job)
+    if (theirs?.size === 0) pending.delete(userId)
+  }
+  /** Has its turn again after this long. */
+  function later(job: Job, ms: number): void {
+    job.timer = setTimeout(() => {
+      job.timer = null
+      line.add(job.fact.userId, job)
+    }, ms)
+  }
+
   async function attempt(job: Job): Promise<void> {
     const device = store.device(job.device)
     const subject = deps.subject()
-    if (!device || !subject || device.userId !== job.fact.userId || !concerns(device, job) || !rings(job)) return
+    if (!device || !subject || device.userId !== job.fact.userId || !concerns(device, job) || !rings(job)) {
+      return over(job)
+    }
     const { plan } = job
     const body = inLanguage(languageOf(device), () => plan.words())
     const arrival = await post(device, { body, url: plan.url, tag: plan.group }, plan.until - at(), subject)
     if (stop.signal.aborted) return
     record(device, arrival)
-    if (arrival.kind !== 'later') return
+    if (arrival.kind !== 'later') return over(job)
     const step = timing.retryMs[job.tries++]
     const wait = step === undefined ? null : Math.max(step, Math.min(arrival.after ?? 0, 10 * minute))
-    if (wait !== null && at() + wait < plan.until) {
-      const timer = setTimeout(() => {
-        retries.delete(timer)
-        enqueue(job)
-      }, wait)
-      retries.add(timer)
-      return
-    }
+    if (wait !== null && at() + wait < plan.until) return later(job, wait)
     // It never arrived, so the next one of its group rings.
     const group = `${job.fact.userId} ${plan.group}`
     if (lately.get(group)?.id === job.fact.id) lately.delete(group)
-  }
-
-  function pump(): void {
-    while (!stop.signal.aborted && sending < timing.sending) {
-      const job = waiting.shift()
-      if (!job) return
-      sending++
-      attempt(job)
-        .catch((error) => deps.log('push', error))
-        .finally(() => {
-          sending--
-          pump()
-        })
-    }
-  }
-
-  function enqueue(job: Job): void {
-    if (stop.signal.aborted || waiting.length >= timing.waiting) return
-    waiting.push(job)
-    // After whoever told of it is done: nothing of theirs waits for this.
-    setTimeout(() => {
-      try {
-        pump()
-      } catch (error) {
-        deps.log('push', error)
-      }
-    }, 0)
+    over(job)
   }
 
   /** Never throws and waits for nothing: what happened has happened, whether anybody hears of it or not. */
@@ -305,7 +309,7 @@ export function createPush(deps: {
       told.add(key)
       if (told.size > timing.remembered) told.delete(told.values().next().value ?? key)
       const plan = planOf(fact, at())
-      for (const { id } of store.devicesOf(fact.userId)) enqueue({ device: id, fact, plan, tries: 0 })
+      for (const { id } of store.devicesOf(fact.userId)) add({ device: id, fact, plan, tries: 0, timer: null })
     } catch (error) {
       deps.log('push', error)
     }
@@ -404,13 +408,13 @@ export function createPush(deps: {
     account,
     /** For tests: once nothing waits, is being sent or is to be tried again. */
     async idle() {
-      while (waiting.length || sending || retries.size) await Bun.sleep(5)
+      while (pending.size) await Bun.sleep(5)
     },
     stop() {
       stop.abort()
-      for (const timer of retries) clearTimeout(timer)
-      retries.clear()
-      waiting.length = 0
+      line.stop()
+      for (const theirs of pending.values()) for (const { timer } of theirs) if (timer) clearTimeout(timer)
+      pending.clear()
     },
   }
 }
