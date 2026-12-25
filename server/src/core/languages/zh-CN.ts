@@ -442,6 +442,7 @@ const words = {
     pendingMigrations: '数据库需要升级。请先用新版本启动一次服务器，再运行这个命令',
     lostRestorePoints: (project: string, lost: number) => `项目 ${project}：${lost} 个还原点找不到内容，已从列表移除`,
     scheduleFailed: (project: string) => `项目 ${project} 的自动还原点定时任务失败：`,
+    projectUnopened: (project: string) => `项目 ${project} 的文件打不开，打得开之前日历不会跟着它更新：`,
     resetLinkUsage: usageOf('reset-link <账号名称>'),
     resetLinkFor: (username: string, hours: number) =>
       `给 ${username} 的一次性重置链接，${hours} 小时内有效，只能用一次。打开后可以设新密码或新 passkey，原本的登录全部失效：`,
@@ -777,6 +778,7 @@ const words = {
       tableNames: '网页用：数据库有哪些表。',
       linkable: '网页用：找可以关联的行。',
       events: '网页用：日历上这段期间的条目。',
+      showOnCalendar: '网页用：在日历上关掉或打开一个项目或数据库，只影响自己。',
       listEvents:
         '查一段期间的行程：数据库里日历和时间轴视图上的条目，跨你看得到的项目，给 projectId 就只查那一个。问行程、排时间之前先用它，不用一个一个数据库查。没有日历或时间轴视图的数据表不会列出，所以查不到不代表没有。from 和 to 写成 2026-04-01，from 那天算在内，to 那天不算（查整个 4 月写 2026-04-01 和 2026-05-01），最长 400 天。跨好几天的条目只要有一天在范围里就会列出。返回的 start 和 end 是填写时的当地时间，没有时区，end 那天算在内；写成 2026-04-01 是整天，2026-04-01T09:30 有时间。要改日期就用 write_rows：projectId、nodeId、table 给 tableId、rowId，cells 用 column 的名称（有 endColumn 时两列一起改），basis 用 basis 里那个项目的数字。没指定项目时不含草稿和封存的项目。照开始时间排，最多 200 项，超过时 truncated 会说总共几项。',
       rows: '网页用：读数据库有哪些表，和其中一张的字段、视图、某个版本之后改过的行。',
@@ -855,6 +857,7 @@ const words = {
       noOp: (column: string, type: string, ops: string) => `“${column}”是${type}列，筛选可以用：${ops}`,
       filterTooLong: '筛选的值最多 1,000 个字',
       day: '日期要写成 2026-04-01',
+      oneDatabase: '项目自己的日历只能一次关一个数据库，要给 nodeId',
       rangeBackwards: 'to 要比 from 晚',
       rangeTooLong: (days: number) => `一次最多查 ${days} 天`,
       eventsCut: (total: number, shown: number) =>

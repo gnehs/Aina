@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { automationSession } from '../../auth/automation'
 import { mintSession, type Session } from '../../core/actor'
 import { scopeOf } from '../../core/apps'
-import type { NodeId, ProjectId, TriggerId } from '../../core/ids'
+import { type NodeId, newId, type ProjectId, type TriggerId } from '../../core/ids'
 import { quickDb } from '../../testing/quick-db'
 import { cleanupTempDirs, tempDir } from '../../testing/tmp'
 import { createWorld, type WorldOptions } from '../../testing/world'
@@ -26,6 +26,7 @@ type Project = {
   events: Item[]
   addable?: { nodeId: string; tableId: string; title: string; table: string }[]
 }
+type Hidden = { projectId: ProjectId; nodeId: string | null }
 type Listed = {
   events: Record<string, string>[]
   basis: Record<string, number>
@@ -299,6 +300,141 @@ describe('what someone may not see is not there, and nothing counts it', () => {
       expect(r.status).toBe(404)
       expect(await r.text()).not.toContain('秘密會面')
     }
+    w.close()
+  })
+})
+
+describe('what a person turns off on a calendar (calendar.show)', () => {
+  async function choosing() {
+    const world = await setup()
+    const { w, ann, projectId } = world
+    const off = async (input: object = {}, who: Session = ann.session) =>
+      (await w.ok<{ hidden: Hidden[] }>(who, 'calendar.events', { ...april, ...input })).hidden
+    const show = (shown: boolean, source: Partial<Hidden> & { overall?: boolean } = {}, who: Session = ann.session) =>
+      w.invoke(who, 'calendar.show', { overall: true, projectId, nodeId: null, shown, ...source })
+    return { ...world, off, show }
+  }
+
+  test('changes only what the person sees, and each calendar keeps its own', async () => {
+    const { w, ann, projectId, calendar, titles, list, off, show } = await choosing()
+    const nodeId = await calendar('行程', { 出發: '2026-04-02' })
+    const bob = w.user('阿寶', { username: 'bob' })
+    await w.ok(ann.session, 'members.add', { projectId, username: 'bob', role: 'view' })
+
+    expect(await show(false)).toMatchObject({ ok: true })
+    expect(await show(false)).toMatchObject({ ok: true })
+    expect(await off()).toEqual([{ projectId, nodeId: null }])
+    expect(await off({ projectId })).toEqual([])
+    expect(await off({}, bob.session)).toEqual([])
+
+    // Someone who may only look can still say what they do not want to see.
+    expect(await show(false, { overall: false, nodeId }, bob.session)).toMatchObject({ ok: true })
+    expect(await off({ projectId }, bob.session)).toEqual([{ projectId, nodeId }])
+    expect(await off({}, bob.session)).toEqual([])
+    expect(await off({ projectId })).toEqual([])
+
+    // What is off is still answered, so turning it on shows at once; agents are not asked at all.
+    expect(await titles()).toEqual(['出發'])
+    const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+    expect((await list(agent)).events.map((e) => e.title)).toEqual(['出發'])
+
+    expect(await show(true)).toMatchObject({ ok: true })
+    expect(await show(true)).toMatchObject({ ok: true })
+    expect(await off()).toEqual([])
+    w.close()
+  })
+
+  test('is said with every answer, a project whose clock has not moved included', async () => {
+    const { w, projectId, calendar, events, off, show } = await choosing()
+    const nodeId = await calendar('行程', { 出發: '2026-04-02' })
+    const [first] = await events()
+    await show(false, { nodeId })
+    const known = { [projectId]: first?.basis }
+    expect(await events({ known })).toEqual([{ projectId, basis: first?.basis, unchanged: true }] as Project[])
+    expect(await off({ known })).toEqual([{ projectId, nodeId }])
+    w.close()
+  })
+
+  test('is not said of what the person cannot see any more, and is remembered for when they can', async () => {
+    const { w, ann, projectId, act, calendar, off, show } = await choosing()
+    const nodeId = await calendar('行程', { 出發: '2026-04-02' })
+    const bob = w.user('阿寶', { username: 'bob' })
+    await w.ok(ann.session, 'members.add', { projectId, username: 'bob', role: 'use' })
+    await show(false, {}, bob.session)
+    await show(false, { nodeId }, bob.session)
+    const both = [
+      { projectId, nodeId: null },
+      { projectId, nodeId },
+    ]
+    expect(await off({}, bob.session)).toEqual(both)
+
+    await w.ok(ann.session, 'members.remove', { projectId, userId: bob.id })
+    expect(await off({}, bob.session)).toEqual([])
+    silentAbout(await w.ok(bob.session, 'calendar.events', april), projectId, nodeId)
+    await w.ok(ann.session, 'members.add', { projectId, username: 'bob', role: 'view' })
+    expect(await off({}, bob.session)).toEqual(both)
+
+    // In the trash it is nobody's to see, and it is off again when it comes back.
+    await act('tree.delete_node', { nodeId })
+    expect(await off({}, bob.session)).toEqual([{ projectId, nodeId: null }])
+    await act('tree.restore_node', { nodeId })
+    expect(await off({}, bob.session)).toEqual(both)
+
+    // Kept from agents is not kept from people.
+    w.hide(ann, projectId, nodeId)
+    expect(await off({}, bob.session)).toEqual(both)
+    w.close()
+  })
+
+  test('goes with the project when it is deleted for good', async () => {
+    const { w, ann, projectId, calendar, show } = await choosing()
+    const nodeId = await calendar('行程', { 出發: '2026-04-02' })
+    await show(false)
+    await show(false, { overall: false, nodeId })
+    const kept = () => w.aina.aina.db.all('SELECT * FROM calendar_hidden')
+    expect(kept()).toHaveLength(2)
+    const { name } = w.aina.aina.project(projectId) ?? { name: '' }
+    await w.ok(ann.session, 'projects.retire', { projectId })
+    await w.ok(ann.session, 'projects.delete', { projectId, name })
+    expect(kept()).toEqual([])
+    w.close()
+  })
+
+  test('only a database of a project the person can see, and what is not there answers like what never was', async () => {
+    const { w, projectId, act, node, calendar, show } = await choosing()
+    const nodeId = await calendar('行程', { 出發: '2026-04-02' })
+    const doc = await node('doc', '文件')
+    const trashed = await calendar('舊的')
+    await act('tree.delete_node', { nodeId: trashed })
+    const bob = w.user('阿寶')
+    const other = await w.createProject(bob, '別人的')
+    const never = await show(false, { projectId: w.unknownProjectId() })
+    expect(never).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    expect(await show(false, { projectId: other })).toEqual(never)
+    expect(await show(false, {}, bob.session)).toEqual(never)
+    for (const wrong of [doc, trashed, newId.node()]) expect(await show(false, { nodeId: wrong })).toEqual(never)
+    // Of another project of one's own.
+    const own = await w.createProject(bob, '另一個')
+    expect(await show(false, { projectId: own, nodeId }, bob.session)).toEqual(never)
+    expect(await show(false, { overall: false })).toMatchObject({ ok: false, error: { code: 'invalid' } })
+    expect(w.aina.aina.db.all('SELECT * FROM calendar_hidden')).toEqual([])
+    expect(projectId).not.toBe(other)
+    w.close()
+  })
+
+  test('is for people: no agent, automation or app can change it', async () => {
+    const { w, ann, projectId, calendar, show } = await choosing()
+    const nodeId = await calendar('行程', { 出發: '2026-04-02' })
+    const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+    const cron = automationSession({ triggerId: 'trg_show' as TriggerId, projectId, source: 'cron', person: ann.id })
+    const app = mintSession(
+      ann.session.actor,
+      { kind: 'app', appId: nodeId },
+      scopeOf(projectId, { id: nodeId, title: '看板' }, { read: [nodeId], write: [], files: true, sites: [] }, false),
+    )
+    for (const who of [agent, cron, app])
+      expect(await show(false, {}, who)).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    expect(w.aina.aina.db.all('SELECT * FROM calendar_hidden')).toEqual([])
     w.close()
   })
 })

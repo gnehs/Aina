@@ -506,6 +506,8 @@ const words = {
       'The database needs to be upgraded. Start the server once with the new version, then run this command',
     lostRestorePoints: (project: string, lost: number) =>
       `Project ${project}: the contents of ${count(lost, 'restore point')} weren’t found, so ${lost === 1 ? 'it was' : 'they were'} removed from the list`,
+    projectUnopened: (project: string) =>
+      `The files of project ${project} cannot be opened, so calendars do not follow it until they can:`,
     scheduleFailed: (project: string) => `Scheduling automatic restore points failed for project ${project}:`,
     resetLinkUsage: usageOf('reset-link <username>'),
     resetLinkFor: (username: string, hours: number) =>
@@ -934,6 +936,8 @@ const words = {
       tableNames: 'For the web app: which tables a database has.',
       linkable: 'For the web app: find rows that can be linked.',
       events: 'For the web app: what is on the calendar in a range of days.',
+      showOnCalendar:
+        'For the web app: turn a project or a database off your calendar, or back on. It changes only what you see.',
       listEvents:
         'Look up what is scheduled in a range of days: the items on the calendar and timeline views of databases, across every project you can see, or one with projectId. Use it before answering about plans or choosing a time, rather than querying one database after another. Tables without a calendar or timeline view are not listed, so finding nothing does not mean there is nothing. Write from and to as 2026-04-01. The day of from is included and the day of to is not (for all of April: 2026-04-01 and 2026-05-01). At most 400 days. An item that lasts several days is listed when any of them is in the range. start and end are local times as they were filled in, with no time zone, and the day of end is part of the item. 2026-04-01 is a whole day and 2026-04-01T09:30 has a time. To change a date, use write_rows with projectId, nodeId, tableId as table, and rowId. In cells use the name in column (change both when there is an endColumn), and as basis the number for that project in basis. Drafts and archived projects are left out unless you name one. Items are ordered by start, at most 200. When there are more, truncated says how many there are.',
       rows: 'For the web app: read which tables a database has, and for one of them its columns, its views and the rows changed after a certain version.',
@@ -1026,6 +1030,7 @@ const words = {
         `“${column}” is a column of type ${type}. Its filters can use: ${ops}`,
       filterTooLong: 'The value of a filter can have at most 1,000 characters',
       day: 'Write dates as 2026-04-01',
+      oneDatabase: 'A project’s own calendar turns off one database at a time: give nodeId',
       rangeBackwards: 'to has to be later than from',
       rangeTooLong: (days: number) => `You can look up at most ${days} days at a time`,
       eventsCut: (total: number, shown: number) =>

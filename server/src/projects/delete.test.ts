@@ -165,6 +165,7 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   expect((await visit.open(url)).status).toBe(200)
 
   await w.ok(ann.session, 'timemachine.create_restore_point', { projectId: project, name: mark })
+  await w.ok(ann.session, 'calendar.show', { overall: true, projectId: project, nodeId: null, shown: false })
   const { links } = await w.ok<{ links: { url: string }[] }>(ann.session, 'links.open', {
     ...{ projectId: project, nodeId: null, library: true },
   })

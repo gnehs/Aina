@@ -6,7 +6,7 @@
 import { type AccountContext, defineAction, type ReadView } from '../../actions/define'
 import { fail } from '../../core/errors'
 import { idPrefix, type NodeId, type ProjectId } from '../../core/ids'
-import { ProjectIdSchema, z } from '../../core/schema'
+import { NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 import { byStart, type DayRange, datedViews, eventsOf, isDated, type RowEvent } from './events'
 import { loadTable } from './links'
@@ -98,9 +98,33 @@ function readCalendar(view: ReadView, range: DayRange) {
 }
 
 /**
+ * What the person turned off on this calendar, of what is in the answer and they can see now. What is off
+ * stays in `sources` and `events`: the page leaves it out, so turning it on shows it at once.
+ */
+function hiddenOn(
+  ctx: AccountContext,
+  overall: boolean,
+  views: ReadonlyMap<ProjectId, ReadView>,
+): { projectId: ProjectId; nodeId: NodeId | null }[] {
+  const databases = new Map<ProjectId, Set<string>>()
+  const databasesOf = (projectId: ProjectId, view: ReadView) => {
+    const had = databases.get(projectId)
+    if (had) return had
+    const found = new Set(view.nodes().flatMap((n) => (n.kind === 'database' ? [n.id as string] : [])))
+    databases.set(projectId, found)
+    return found
+  }
+  return ctx.services.calendar.hidden(ctx.session, overall).filter(({ projectId, nodeId }) => {
+    const view = views.get(projectId)
+    return view !== undefined && (nodeId === null || databasesOf(projectId, view).has(nodeId))
+  })
+}
+
+/**
  * For the web. Nothing is in the answer that can change while the project's clock stands still, or
  * `known` would keep it from being heard of: not the project's name, icon or lifecycle, and not what the
- * reader's role lets them do. The list of projects has those.
+ * reader's role lets them do. The list of projects has those. `hidden` is the exception, and so is
+ * outside the projects: it comes with every answer.
  */
 export const calendarEvents = defineAction({
   name: 'calendar.events',
@@ -121,9 +145,11 @@ export const calendarEvents = defineAction({
   example: { from: '2026-04-01', to: '2026-05-01' },
   run(ctx, input) {
     checkRange(input)
+    const views = new Map<ProjectId, ReadView>()
     const projects = projectsOf(ctx, input.projectId).map((h) => {
       const projectId = h.project.id
       const view = h.view()
+      views.set(projectId, view)
       const basis = view.basis()
       if (input.known?.[projectId] === basis) return { projectId, basis, unchanged: true as const }
       const { sources, addable } = readCalendar(view, input)
@@ -141,7 +167,31 @@ export const calendarEvents = defineAction({
         ...(input.projectId !== undefined && { addable }),
       }
     })
-    return { projects }
+    return { projects, hidden: hiddenOn(ctx, input.projectId === undefined, views) }
+  },
+})
+
+/** For the web: turning a project or a database off a calendar, or back on. It is the person's own choice. */
+export const showOnCalendar = defineAction({
+  name: 'calendar.show',
+  summary: text.database.actions.showOnCalendar,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({
+    /** The calendar of all projects, or this project's own. */
+    overall: z.boolean(),
+    projectId: ProjectIdSchema,
+    /** null: the whole project, which only the calendar of all projects can do without. */
+    nodeId: NodeIdSchema.nullable(),
+    shown: z.boolean(),
+  }),
+  example: { overall: true, projectId: `${idPrefix.project}01JEXAMPLE0000000000000000`, nodeId: null, shown: false },
+  run(ctx, { overall, projectId, nodeId, shown }) {
+    if (!overall && nodeId === null) fail.invalid([{ path: 'nodeId', message: text.database.issues.oneDatabase }])
+    ctx.services.calendar.set(ctx.session, overall, { projectId, nodeId }, shown)
+    return {}
   },
 })
 
