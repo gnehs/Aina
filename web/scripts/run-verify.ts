@@ -5,7 +5,6 @@
  *   bun run --cwd web verify                       all of them, before a release
  *   bun run --cwd web verify sidebar members       verify-sidebar.ts and verify-members.ts
  *   bun run --cwd web verify --list                what each of them looks at
- *   bun run --cwd web verify --at-once=2           on a machine that is busy with something else
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -16,7 +15,7 @@ const WEB = join(import.meta.dir, '..')
 /** No check looks further than this past its VERIFY_PORT. The last one is held while the others are in use. */
 const PORTS = 100
 /** A check is a server, its builds and a browser or two. On a full machine they fail for no reason. */
-const usually = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)))
+const atOnce = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)))
 
 /** These take minutes. Started last, everything else would be done long before them. */
 const slowest = ['verify-languages-layout', 'verify-app-links']
@@ -39,14 +38,12 @@ if (args.includes('--list')) {
   process.exit(0)
 }
 
-const atOnce = Number(args.find((a) => /^--at-once=[1-9]\d*$/.test(a))?.split('=')[1] ?? usually)
-const asked = args.filter((a) => !/^--at-once=[1-9]\d*$/.test(a))
-const unknown = asked.filter((a) => !all.includes(a) && !all.includes(`verify-${a}`))
+const unknown = args.filter((a) => !all.includes(a) && !all.includes(`verify-${a}`))
 if (unknown.length) {
   console.error(`no such check: ${unknown.join(', ')}. \`bun run --cwd web verify --list\` says what there is.`)
   process.exit(2)
 }
-const waiting = asked.length ? all.filter((n) => asked.some((a) => n === a || n === `verify-${a}`)) : all
+const waiting = args.length ? all.filter((n) => args.some((a) => n === a || n === `verify-${a}`)) : all
 
 const built = Bun.spawnSync(['bun', 'run', 'build'], { cwd: WEB, stdout: 'inherit', stderr: 'inherit' })
 if (built.exitCode !== 0) process.exit(built.exitCode)
@@ -97,6 +94,6 @@ await Promise.all(Array.from({ length: Math.min(atOnce, total) }, work))
 console.log(`\n${total - failed.length} of ${total} passed in ${Math.round((Date.now() - began) / 1000)}s`)
 if (failed.length) {
   console.error(`failed: ${failed.join(', ')}`)
-  console.error(`again, alone: bun run --cwd web verify --at-once=1 ${failed.join(' ')}`)
+  console.error(`again: bun run --cwd web verify ${failed.join(' ')}`)
 }
 process.exit(failed.length ? 1 : 0)
