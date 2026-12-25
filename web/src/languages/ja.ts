@@ -130,7 +130,7 @@ export const text: WebWords = {
     ownedBy: (name: string) => `${name}さんのプロジェクト`,
     doing: (who: string, what: string) => `${who}が${what}`,
     treeHelp:
-      '上下キーで移動、左右キーで折りたたみと展開。Enterで開く、F2で名前を変更、Deleteでページを削除（プロジェクトには効きません）、⌘ZまたはCtrl+Zで削除を元に戻す、Shift+F10でメニューを開く。スペースキーでページをつかみ、矢印キーで移動し、もう一度スペースキーで置きます。Escでキャンセルします。',
+      '上下キーで移動、左右キーで折りたたみと展開。Enterで開く、F2で名前を変更、Deleteでページを削除（プロジェクトには効きません）、⌘ZまたはCtrl+Zで削除を元に戻す、Shift+F10でメニューを開く。スペースキーでページやプロジェクトをつかみ、矢印キーで移動し、もう一度スペースキーで置きます。Escでキャンセルします。',
     more: (name: string) => `「${name}」のその他の操作`,
     addChild: (name: string) => `「${name}」の中に追加`,
     treeLoading: '読み込み中…',

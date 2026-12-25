@@ -15,19 +15,35 @@ const server = {
   refuses: false,
   /** The names given to the project, as they came in. */
   names: [] as string[],
+  /** The moves of projects, as they came in. */
+  moves: [] as string[],
   offline: false,
 }
 const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
 const project = { id: projectId, name: '旅行', icon: null, role: 'owner', lifecycle: 'active', draft: null }
+const others = ['乙', '丙'].map((name) => ({ ...project, id: name, name }))
+/** The list as the server has it after the moves it was given. */
+let order: string[] = []
 
-function answer(action: string, input: { nodeId?: string; title?: string; name?: string }) {
+type Asked = { nodeId?: string; title?: string; name?: string; projectId?: string; afterId?: string | null }
+
+function answer(action: string, input: Asked) {
   switch (action) {
     case 'account.me':
       return { value: { id: 'ann', username: 'ann' } }
     case 'account.start':
       return { value: { open: null } }
-    case 'projects.list':
-      return { value: { projects: [{ ...project, name: server.names.at(-1) ?? project.name }] } }
+    case 'projects.list': {
+      const all = [{ ...project, name: server.names.at(-1) ?? project.name }, ...others]
+      return { value: { projects: order.map((id) => all.find((p) => p.id === id)) } }
+    }
+    case 'projects.move': {
+      const rest = order.filter((id) => id !== input.projectId)
+      rest.splice(input.afterId === null ? 0 : rest.indexOf(input.afterId ?? '') + 1, 0, input.projectId ?? '')
+      order = rest
+      server.moves.push(`${input.projectId}>${input.afterId}`)
+      return { value: {} }
+    }
     case 'projects.versions':
       return { value: { list: 'same', trees: { [projectId]: server.rev } } }
     case 'projects.get':
@@ -57,7 +73,7 @@ const globals = {
       return Response.json({ ok: false, error: { code: 'internal', message: '' } })
     }
     // A name counts when it gets there, which for one held back is later.
-    if (action === 'projects.rename') await server.slow.get(action)
+    if (action === 'projects.rename' || action === 'projects.move') await server.slow.get(action)
     const body = JSON.stringify({ ok: true, ...answer(action, JSON.parse(init.body)) })
     await server.slow.get(action)
     return new Response(body)
@@ -84,7 +100,15 @@ afterAll(() => {
   }
 })
 beforeEach(async () => {
-  Object.assign(server, { nodes: [node('a', '行程')], slow: new Map(), refuses: false, names: [], offline: false })
+  Object.assign(server, {
+    nodes: [node('a', '行程')],
+    slow: new Map(),
+    refuses: false,
+    names: [],
+    moves: [],
+    offline: false,
+  })
+  order = [projectId, '乙', '丙']
   await mods.workspace.refreshProjects()
   server.rev++
   await mods.workspace.loadTree(projectId)
@@ -192,4 +216,31 @@ test('two names in a row for a project arrive in that order, and the list read i
   await Promise.all([first, second])
   expect(server.names).toEqual(['東京', '大阪'])
   expect(projectName()).toBe('大阪')
+})
+
+const listed = () => mods.getWorkspace().projects.map((p) => p.id as string)
+const move = (id: string, afterId: string | null) =>
+  mods.workspace.moveProject(id as ProjectId, afterId as ProjectId | null)
+
+test('a moved project is in its new place at once, and back in the old one when the move fails', async () => {
+  server.offline = true
+  const moved = move('丙', null)
+  expect(listed()).toEqual(['丙', projectId, '乙'])
+  await moved
+  expect(listed()).toEqual([projectId, '乙', '丙'])
+})
+
+test('two moves arrive in the order they were made, though they are of different projects', async () => {
+  const save = holdBack('projects.move')
+  const first = move('丙', null)
+  await soon()
+  // Sent beside the first, the second would get there before the project it goes after had moved.
+  server.slow.delete('projects.move')
+  const second = move('乙', '丙')
+  await mods.workspace.refreshProjects()
+  expect(listed()).toEqual(['丙', '乙', projectId])
+  await save()
+  await Promise.all([first, second])
+  expect(server.moves).toEqual(['丙>null', '乙>丙'])
+  expect(listed()).toEqual(['丙', '乙', projectId])
 })

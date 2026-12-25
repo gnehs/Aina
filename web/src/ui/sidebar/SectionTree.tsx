@@ -52,6 +52,7 @@ type Ctx = {
   projects: Map<string, Project>
   nodes: Map<string, TreeNode>
   fileOver: FileOver | null
+  canPickUp: (key: string) => boolean
   /** The drafts this person has not opened. */
   fresh: ReadonlySet<string>
 }
@@ -96,9 +97,24 @@ export function SectionTree({
     return m ? projectMap.get(m.projectId) : undefined
   }
 
+  /** A project moves among those of its section, anyone's to arrange. A page needs a project that can be written to. */
+  const canPickUp = (key: string): boolean => {
+    if (getWorkspace().renaming !== null) return false
+    const ref = parseKey(key)
+    if (ref.kind === 'project') return projects.length > 1
+    const project = projectOf(key)
+    return !!project && !isReadOnly(project) && !nodeMap.get(ref.id)?.pending
+  }
+
   const onMove = ({ key, parent, index }: RowMoveDetails): boolean => {
     const ref = parseKey(key)
-    if (ref.kind !== 'node' || !parent) {
+    if (ref.kind === 'project') {
+      // `index` counts the section's projects without this one.
+      const before = projects.filter((p) => p.id !== ref.id)[index - 1]
+      void workspace.moveProject(ref.id, before?.id ?? null)
+      return true
+    }
+    if (!parent) {
       notify(text.reorder.topLevel, { type: 'warning' })
       return false
     }
@@ -218,17 +234,7 @@ export function SectionTree({
   const handle = usePrimitive(nodeTree, {
     rows: model.rows,
     meta: (key) => model.meta.get(key) ?? emptyMeta,
-    canPickUp: (key) => {
-      const project = projectOf(key)
-      const ref = parseKey(key)
-      return (
-        ref.kind === 'node' &&
-        !!project &&
-        !isReadOnly(project) &&
-        !nodeMap.get(ref.id)?.pending &&
-        getWorkspace().renaming === null
-      )
-    },
+    canPickUp,
     onMove,
     onRowKey,
     onActivate: (key, event) => {
@@ -284,7 +290,7 @@ export function SectionTree({
   const visibleKeys = useMemo(() => new Set(model.visible.map((r) => r.key)), [model.visible])
 
   return (
-    <TreeContext.Provider value={{ handle, model, projects: projectMap, nodes: nodeMap, fileOver, fresh }}>
+    <TreeContext.Provider value={{ handle, model, projects: projectMap, nodes: nodeMap, fileOver, canPickUp, fresh }}>
       {/* Files from outside the page. Rows are reordered with the pointer, which never comes through here. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: files are dragged here; the menus import without dragging */}
       <div
@@ -312,7 +318,8 @@ export function SectionTree({
             children: ({ rows, moving }) => {
               const movingKey = moving?.key ?? null
               let invalid = false
-              if (movingKey && moving && moving.keys.length > 0) {
+              // A project has one kind of place to land, so only a page can be over a wrong one.
+              if (movingKey && moving && moving.keys.length > 0 && parseKey(movingKey).kind === 'node') {
                 const landing = landingOf(rows, movingKey)
                 invalid = !landing.parent || landing.root !== `p:${model.meta.get(movingKey)?.projectId}`
               }
@@ -428,7 +435,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
           onPointerLeave={passBy}
           onPointerDown={(e: PointerEvent<HTMLElement>) => {
             if (node && !(e.target as HTMLElement).closest('[data-no-press]')) void fetchAhead(node)
-            if (!node || readOnly || isRenaming || (e.target as HTMLElement).closest('[data-no-press]')) return
+            if ((e.target as HTMLElement).closest('[data-no-press]') || !ctx.canPickUp(rowKey)) return
             holdToDrag(e.nativeEvent, (down) => ctx.handle.api.reorder.pointerdown(down, rowKey))
           }}
         >
