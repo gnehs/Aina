@@ -346,6 +346,10 @@ try {
       await page.getByRole('menuitem', { name, exact: true }).waitFor()
     }
     await page.keyboard.press('Escape')
+    const middles = await details.locator('.app-access > *').evaluateAll((all) =>
+      all.map((e) => e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2),
+    )
+    assert(middles.length === 2 && Math.abs((middles[0] ?? 0) - (middles[1] ?? 0)) <= 1, `「開放」 ${middles}`)
     await details.getByLabel('Git 位址').waitFor()
     await details.getByLabel('這個 APP 的資料夾').waitFor()
     await assertFills(page, false)
@@ -445,6 +449,29 @@ try {
     await m.getByText('正在預覽第 2 版，只能看、不能寫入').waitFor()
     await shot(m, 'mobile-preview')
     await phone.context.close()
+  })
+
+  await step('鍵盤：從「⋯」打開的上線、下線確認框，取消後焦點回到那顆「⋯」', async () => {
+    await push({ [`${folder}/src/main.tsx`]: "document.title = '三'\n" }, '第三版')
+    await version(3).waitFor()
+    await push({ [`${folder}/src/main.tsx`]: "document.title = '四'\n" }, '第四版')
+    await version(4).waitFor()
+    await openDetails()
+    for (const [n, item] of [
+      [3, '上線'],
+      [1, '下線'],
+    ] as const) {
+      const more = version(n).getByRole('button', { name: `第 ${n} 版的動作`, exact: true })
+      await version(n).evaluate((el) => {
+        for (let at = el.closest('details'); at; at = at.parentElement?.closest('details') ?? null) at.open = true
+      })
+      await more.press('Enter')
+      await page.getByRole('menuitem', { name: item, exact: true }).press('Enter')
+      const asked = page.getByRole('alertdialog')
+      await asked.getByRole('button', { name: '取消' }).press('Enter')
+      await asked.waitFor({ state: 'detached' })
+      await more.and(page.locator(':focus')).waitFor({ timeout: 3000 })
+    }
   })
 
   await step('下線後寫「已下線」；只能檢視的人看不到任何不能按的按鈕', async () => {

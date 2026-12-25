@@ -133,7 +133,8 @@
   justify-content: space-between;
   gap: 6px 12px;
 
-  & > .block-title {
+  /* The heading of a block has room under it, and this one is beside its box. */
+  & > h3.block-title {
     margin: 0;
   }
 
@@ -789,8 +790,28 @@
     align-items: center;
     gap: 2px 12px;
     padding-block: 8px;
+    border-radius: var(--aina-radius-m);
+    list-style: none;
     cursor: pointer;
     font-variant-numeric: tabular-nums;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+    /* The arrow a fold has. */
+    & > svg {
+      flex: none;
+      inline-size: 14px;
+      block-size: 14px;
+      margin-inline-end: -6px;
+      color: var(--aina-icon);
+    }
+  }
+  & [open] > summary > svg {
+    rotate: 90deg;
   }
 }
 
@@ -812,7 +833,7 @@
   flex: 1;
   min-inline-size: 12ch;
   overflow-wrap: anywhere;
-  font-family: var(--aina-font-mono);
+  font-family: var(--mono);
 }
 
 .app-run-meta {
@@ -835,7 +856,7 @@
     overflow: auto;
     border-radius: var(--aina-radius-m);
     background: var(--aina-hover);
-    font-family: var(--aina-font-mono);
+    font-family: var(--mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

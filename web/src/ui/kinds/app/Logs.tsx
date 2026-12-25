@@ -177,6 +177,11 @@ function Row({
   onToggle: (open: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
+  /** What was measured of it, which may be neither. */
+  const used = [
+    ...(run.cpuMs === null ? [] : [t.cpu(t.took(run.cpuMs))]),
+    ...(run.memoryMb === null ? [] : [t.memory(`${run.memoryMb} MB`)]),
+  ]
   const when = <time dateTime={run.at}>{moment.format(new Date(run.at))}</time>
   // Of the runs while a person had the tab, only that there were some is kept.
   if (run.note)
@@ -195,6 +200,7 @@ function Row({
         }}
       >
         <summary>
+          <AinaIcon name="alt-arrow-right" />
           {when}
           <span className="app-run-status">
             {run.error ? (
@@ -225,12 +231,7 @@ function Row({
             ) : null}
             <Printed run={run} projectId={projectId} nodeId={nodeId} />
             {run.unfinished ? <p>{t.unfinished}</p> : null}
-            <p className="muted">
-              {t.used(
-                run.cpuMs === null ? t.unknown : t.took(run.cpuMs),
-                run.memoryMb === null ? t.unknown : `${run.memoryMb} MB`,
-              )}
-            </p>
+            {used.length ? <p className="muted">{text.joins.details(used)}</p> : null}
           </div>
         ) : null}
       </details>
