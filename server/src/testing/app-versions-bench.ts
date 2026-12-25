@@ -4,7 +4,9 @@
  * moves, as with most changes, so no two maps are the same. The packages are the ones installed
  * here, so nothing is downloaded. Run:
  *   bun src/testing/app-versions-bench.ts push <new data folder> [pushes]
- *   bun src/testing/app-versions-bench.ts tidy <data folder>   what an upgrade does to versions from before
+ *   bun src/testing/app-versions-bench.ts tidy <data folder> [days]
+ * `tidy` is what the hourly round does, also to versions from before an upgrade. With days, so much later: the
+ * restore points that keep old versions are thinned out as they are then.
  */
 import { existsSync, lstatSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,7 +17,7 @@ import { fakeNpm } from './npm'
 import { cleanupTempDirs } from './tmp'
 import { createWorld } from './world'
 
-const [mode, dir = '', pushes = '30'] = process.argv.slice(2)
+const [mode, dir = '', given] = process.argv.slice(2)
 const mb = (bytes: number) => (bytes / 1024 / 1024).toFixed(1).padStart(7)
 
 /** What is on the disk, with a file that has several names counted once. */
@@ -48,7 +50,7 @@ if (mode === 'push') {
   const repo = await checkout(s, project, s.world.agentToken(agent))
   const { folder } = await overview(s.world, s.world.agentSession(agent), project, page)
   const picture = crypto.getRandomValues(new Uint8Array(60_000))
-  for (let n = 1; n <= Number(pushes); n++) {
+  for (let n = 1; n <= Number(given ?? 30); n++) {
     repo.write({
       ...npm.repo(packages),
       [`${folder}/src/look.css`]: 'main { display: grid; gap: 1rem }\n',
@@ -83,9 +85,12 @@ createRoot(document.getElementById('root')!).render(<App />)
   await s.close()
   await npm.stop()
 } else if (mode === 'tidy') {
-  const w = createWorld(dir)
+  const later = Number(given ?? 0) * 24 * 60 * 60_000
+  const w = createWorld(dir, { now: () => new Date(Date.now() + later) })
   const projects = w.aina.aina.projectSummaries()
   for (const p of projects) console.log(`before: ${taken(p.id)}`)
+  // As at the start. It opens every project, which is no part of what is measured.
+  w.aina.pointSchedule.tick()
   let [last, longest] = [performance.now(), 0]
   const tick = () => {
     const now = performance.now()

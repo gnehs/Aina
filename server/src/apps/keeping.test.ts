@@ -246,13 +246,16 @@ test('undoing a change does not bring back a version that is gone, whichever way
   expect(await undo(insisted)).toMatchObject(no)
   expect(liveNow()).toBe(newest + 5)
 
-  // All of it, the app included, and then that taken back.
+  // Everything done in a row, which includes making the app: it goes, and taking that back does not bring it.
   const all = await undo({ groupId: third?.groupId, resolutions: [{ ...row, choice: 'revert' }] })
   expect(all.ok).toBe(true)
+  expect(liveNow()).toBeNull()
   const [last] = (
     await s.world.ok<{ changes: { id: string }[] }>(ann.session, 'history.read_changes', { projectId: project })
   ).changes
   expect(await undo({ changeId: last?.id })).toMatchObject({ ok: false, error: { code: 'undo_conflict' } })
+  expect(await undo({ changeId: last?.id, resolutions: [{ ...row, choice: 'revert' }] })).toMatchObject(no)
+  expect(liveNow()).toBeNull()
 })
 
 test('a version that is gone can be put live by nobody, who are told so, and its preview is not there', async () => {

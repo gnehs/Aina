@@ -61,7 +61,7 @@ Agent ── git push ──→ /git/<專案>.git ──→ 檢查 ──→ pro
 |---|---|---|
 | 程式 | `projects/<id>/app.git`，只有 `aina` 碰得到 | 新增一個 commit，內容和當時相同 |
 | 上線的是哪一版、main 指到哪個 commit | `data.db`（`_aina_apps`、`_aina_app_repo`） | 一起回去 |
-| 建置結果、錯誤、版本清單 | `log.db` 和 `app-builds/` | 不變，舊版永遠換得回來 |
+| 建置結果、錯誤、版本清單 | `log.db` 和 `app-builds/` | 不變。還原點用到的版本都還在，其他舊版有上限（決定 73） |
 | 網址、開啟 APP 的 session | `aina.db` | 不變 |
 
 repo 放在 `projects/` 而不是決定 01 寫的 `workspaces/<id>/app/`。做法和檔案庫一樣：真相只有平台碰得到，`workspaces/` 之後放 runner 用的副本。Agent 的指令如果能改 `.git/config` 或 hook，平台在上面跑 git 就等於替它執行程式。
@@ -125,6 +125,6 @@ repo 放在 `projects/` 而不是決定 01 寫的 `workspaces/<id>/app/`。做�
 - 預覽：開發以上，只能讀，用正式的資料。分身做好後改成在副本上試。
 - 人第一次按上線要確認，並列出它會讀寫的節點和會連到哪裡。曾經上線的版本換回去不再確認，按一下就好。
 - 12 小時沒有動作的頁面會自己重新載入。在 Aina 還登入著的人感覺不到。
-- 沒上線過的版本每個 APP 留最近 20 個，上線過的永遠留著。
+- 沒上線過的版本每個 APP 留最近 20 個，上線過的也留 20 個，加上還有東西用到的（決定 73）。
 - Aina 升級後，舊版本繼續用當時的 SDK 和 React。
 - APP 裡的外部連結按了會先問人。要連的網站寫在 `aina.json`（決定 46、54）。

@@ -21,7 +21,7 @@ To see how much disk each of your projects takes, and what takes it, open Settin
 | `projects/<project id>/snapshots/` | The project’s restore points |
 | `projects/<project id>/blobs/` | The contents of files in Files, named by a hash of their contents. Restore points and old versions need them, so don’t delete them yourself. Deleting a file doesn’t free up space for now |
 | `projects/<project id>/app.git/` | The code of all apps in the project, in one Git repo |
-| `projects/<project id>/app-builds/` | Built apps, one folder per version |
+| `projects/<project id>/app-builds/` | Built apps, one folder per version. For each app, the 20 newest versions that were live are kept, plus the ones something still needs: the version that’s live now, the one before it, and those in restore points. Older ones are deleted automatically. Versions share identical files through hard links, so a backup made with a tool that doesn’t keep hard links takes more space, but is complete |
 | `projects/<project id>/uploads/` | Unfinished uploads. Deleted automatically after 24 hours without activity |
 | `packages/` | The npm packages that apps use, stored as the original archives. Shared by all projects, 2 GB at most, and the least recently used go first. If you delete them, they’re simply downloaded again the next time, so there’s no need to back them up |
 | `users/<account id>/browser/<project id>/` | One person’s browser in one project: signed-in sites, tabs, site icons, the zoom of each site and downloads in progress. Whoever has this folder is signed in to those sites, so keep backups of it safe. It isn’t part of restore points. Deleting it only gives that person a brand-new browser |
