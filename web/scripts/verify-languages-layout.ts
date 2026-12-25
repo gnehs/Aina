@@ -348,6 +348,23 @@ async function embedDatabase(page: Page, doc: string, database: string) {
   await call(page, 'doc.insert_blocks', insert)
 }
 
+/** Two databases beside the sample's, each on the calendar with a date of today. */
+async function putOnCalendar(page: Page, database: string) {
+  const [, , projectId = ''] = database.split('/')
+  const write = async <T>(action: string, input: object) => {
+    const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    return call<T>(page, action, { projectId, basis, ...input })
+  }
+  for (const title of ['1', '2']) {
+    const made = await write<{ id: string }>('tree.create_node', { parentId: null, kind: 'database', title })
+    const nodeId = made.id
+    await write('database.change_view', { nodeId, change: { op: 'add', name: 'C', type: 'calendar' } })
+    const { tableId } = await call<{ tableId: string }>(page, 'database.rows', { projectId, nodeId })
+    const today = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Taipei' })
+    await write('database.write_rows', { nodeId, table: tableId, rows: [{ cells: { col_date: today } }] })
+  }
+}
+
 const browser = await chromium.launch()
 /** One language at one width, on a server of its own, so that all of them are looked at side by side. */
 async function lookAt(l: Language, width: (typeof widths)[number], port: number) {
@@ -416,11 +433,18 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     const screens = {
       ...paths,
       ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
+      'calendar-all': '/calendar',
     }
     await mine.goto(base + (paths.project ?? '/'))
     await settle(mine)
     await catches(mine, l, width, '.main-scroll')
     await embedDatabase(mine, paths.doc ?? '', paths.database ?? '')
+    // The calendar of all projects, first with nothing on it and then with two databases to choose between.
+    await mine.goto(`${base}/calendar`)
+    await settle(mine)
+    await check(mine, l, width, 'calendar-all-empty')
+    await shot(mine, `${l}-${width}-calendar-all-empty`)
+    await putOnCalendar(mine, paths.database ?? '')
     for (const [screen, path] of Object.entries(screens)) {
       const go = async () => {
         await mine.goto(base + path)

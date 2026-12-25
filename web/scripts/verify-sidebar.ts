@@ -280,7 +280,8 @@ await step(page, '面板：右鍵、改名（選字的 Enter、Esc）、換圖�
   await page.getByRole('menuitem', { name: '換圖示' }).click()
   const picker = page.getByRole('dialog', { name: '選擇圖示' })
   await picker.getByRole('searchbox').fill('行李')
-  await picker.getByRole('option', { name: 'suitcase', exact: true }).click()
+  // The search is applied a moment later; until then the icon stands in two of the groups.
+  await picker.getByRole('group', { name: '搜尋結果' }).getByRole('option', { name: 'suitcase', exact: true }).click()
   await picker.waitFor({ state: 'hidden' })
   await nodeRow(nodes.sheet ?? '')
     .locator('svg[data-icon="suitcase"]')
