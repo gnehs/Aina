@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { fstatSync } from 'node:fs'
 import type { AppConnections } from '../actions/app-connections'
-import type { NodeId, ProjectId } from '../core/ids'
+import { automationCaller, type Duty } from '../auth/automation'
+import type { BuildId, NodeId, ProjectId, TriggerId } from '../core/ids'
 import {
   checkout,
   createNode,
@@ -70,6 +71,11 @@ export default {
     }
     return new Response('', { status: 404 })
   },
+  async scheduled(controller, env) {
+    const found = await env.listFiles().then((l) => l.files.find((f) => f.name === '帳本.txt')).catch(() => null)
+    const read = found && (await env.readFile(found).then((r) => r.text()))
+    globalThis.ainaByItself = read ?? (await env.readFile({ id: controller.cron }).then(() => 'read', (e) => e.code))
+  },
 }
 `
 
@@ -78,7 +84,7 @@ let ann: TestUser
 let bo: TestUser
 let project: ProjectId
 
-type App = { id: NodeId; url: string; previewUrl: string }
+type App = { id: NodeId; url: string; previewUrl: string; buildId: BuildId }
 /** One app that declares nothing of the library, one that declares all of it. */
 let narrow: App
 let wide: App
@@ -108,7 +114,7 @@ async function makeApp(title: string, manifest: object): Promise<App> {
   await publish(w, ann, project, id, build?.buildId ?? null)
   await openTo(w, ann, project, id, 'members')
   const { live } = await overview(w, ann.session, project, id)
-  return { id, url: live?.url ?? '', previewUrl: build?.previewUrl ?? '' }
+  return { id, url: live?.url ?? '', previewUrl: build?.previewUrl ?? '', buildId: build?.buildId as BuildId }
 }
 
 /** Uploaded through the app's own page, so it goes into the app's own folder. */
@@ -196,6 +202,22 @@ describe('what an app’s server reads of a file', () => {
       expect([file, await answerTo(narrow, file)]).toEqual([file, refused])
     }
     for (const file of [elsewhere, trashed]) expect(await answerTo(wide, file)).toEqual(refused)
+  })
+
+  test('an automation reads in scheduled() what aina.json of its app lets it', async () => {
+    const read = async (app: App) => {
+      const duty: Duty = { triggerId: 'trg_one' as TriggerId, projectId: project, source: 'cron', person: ann.id }
+      const label = new URL(app.url).pathname.split('/')[2] ?? ''
+      const ran = await s.world.aina.backends.scheduled({
+        caller: automationCaller(duty, app.buildId, () => true),
+        place: { label, at: { kind: 'live' } },
+        trial: null,
+        at: { cron: library.id, scheduledTime: 0 },
+      })
+      expect(ran).toEqual({ ok: true })
+      return (globalThis as { ainaByItself?: string }).ainaByItself
+    }
+    expect([await read(wide), await read(narrow)]).toEqual(['整個檔案庫才看得到', 'not_found'])
   })
 
   test('is none of the requests a run may send out', async () => {
