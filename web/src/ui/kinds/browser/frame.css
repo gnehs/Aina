@@ -14,19 +14,6 @@
   user-select: none;
 }
 
-[data-sorting] [data-tab] {
-  transition: translate 160ms var(--aina-ease-out);
-}
-
-[data-sorting] [data-tab][data-lifted] {
-  transition: none;
-}
-
-[data-sorting],
-[data-sorting] * {
-  cursor: grabbing !important;
-}
-
 /* The row of tabs */
 
 .browser-tabs {

@@ -9,9 +9,9 @@ import { type MouseEvent, useCallback, useMemo, useState } from 'react'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
 import { AgentAvatar, agentFaceOf } from '../../parts'
+import { type Move, useReorder } from '../../reorder'
 import type { DeskAgent } from './Cards'
 import { groupsOf, standingOf } from './group'
-import { type Move, useReorder } from './reorder'
 import { hostOf } from './shown-url'
 import { type Tab, TabIcon } from './TabIcon'
 
@@ -58,10 +58,10 @@ export function TabStrip({
   }, [])
   const [inMenu, setInMenu] = useState(false)
   const [said, setSaid] = useState('')
-  const move = ({ tab, before, at, of }: Move) => {
-    const x = row.find((y) => y.id === tab)
+  const move = ({ item, before, at, of }: Move) => {
+    const x = row.find((y) => y.id === item)
     if (x) setSaid(t.moved(titleOf(x), at, of))
-    actions.move(tab, before)
+    actions.move(item, before)
   }
   const reorder = useReorder({
     axis: 'x',
@@ -96,7 +96,7 @@ export function TabStrip({
         key={x.id}
         ref={x.id === shown ? reveal : undefined}
         className="browser-tab"
-        data-tab={x.id}
+        data-item={x.id}
         data-lane={x.lane ?? ''}
         data-shown={x.id === shown || undefined}
         data-group={agent ? '' : undefined}
@@ -229,7 +229,7 @@ function TabMenu({
       icon: <AinaIcon name={way < 0 ? 'arrow-left' : 'arrow-right'} />,
       label,
       off: !lane[here + way],
-      run: () => onMove({ tab: x.id, before: rest[here + way]?.id ?? null, at: here + way + 1, of: lane.length }),
+      run: () => onMove({ item: x.id, before: rest[here + way]?.id ?? null, at: here + way + 1, of: lane.length }),
     })
     return {
       move: [step('move-left', -1, m.moveLeft), step('move-right', 1, m.moveRight)],

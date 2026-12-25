@@ -505,8 +505,9 @@ function OpenTable({
     if (done && name) undoable(t.views.deleted(name), step)
   }
 
+  const moveColumn = (column: string, after: string | null) => session.change([{ op: 'move', column, after }])
+
   const onColumn = (action: ColumnAction, column: Column) => {
-    const i = shown.indexOf(column)
     if (action.startsWith('type:')) {
       const type = action.slice(5) as Column['type']
       if (type === 'relation') return setRelating(column.id)
@@ -525,12 +526,6 @@ function OpenTable({
       case 'ascending':
       case 'descending':
         return setView({ sorts: [{ column: column.id, desc: action === 'descending' }] })
-      case 'left':
-        void session.change([{ op: 'move', column: column.id, after: shown[i - 2]?.id ?? null }])
-        return
-      case 'right':
-        void session.change([{ op: 'move', column: column.id, after: shown[i + 1]?.id ?? null }])
-        return
       case 'hide':
         return look.setView({ hidden: [...config.hidden, column.id] })
       case 'delete':
@@ -675,6 +670,7 @@ function OpenTable({
           drafts={drafts}
           setDrafts={setDrafts}
           onView={setView}
+          onMoveColumn={moveColumn}
           onAddColumn={(anchor) => void popovers.newColumn.open({ anchor: anchor ?? undefined })}
           compact={compact}
           onAddRow={editable && view !== 'table' ? () => addRow() : undefined}

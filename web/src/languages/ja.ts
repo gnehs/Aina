@@ -1180,8 +1180,6 @@ export const text: WebWords = {
       filter: 'この列で絞り込む',
       ascending: '昇順で並べ替え',
       descending: '降順で並べ替え',
-      left: '左へ移動',
-      right: '右へ移動',
       hide: '非表示',
       delete: '列を削除',
       deleted: (name: string) => `列「${name}」を削除しました`,
@@ -1327,6 +1325,8 @@ export const text: WebWords = {
       button: '列',
       title: '表示する列',
       hidden: (n: number) => `${n}列を非表示`,
+      moveOf: (name: string) => `列「${name}」を移動（ドラッグまたは上下の矢印キー）`,
+      moved: (name: string, at: number, of: number) => `「${name}」を移動しました。${of}件中${at}番目`,
     },
     summary: {
       menu: (name: string) => `「${name}」の集計`,

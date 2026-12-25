@@ -1134,8 +1134,6 @@ export const text = {
       filter: '用這一欄篩選',
       ascending: '由小到大排序',
       descending: '由大到小排序',
-      left: '往左移',
-      right: '往右移',
       hide: '隱藏',
       delete: '刪除欄位',
       deleted: (name: string) => `已刪除欄位「${name}」`,
@@ -1278,6 +1276,8 @@ export const text = {
       button: '欄位',
       title: '顯示的欄位',
       hidden: (n: number) => `隱藏 ${n} 欄`,
+      moveOf: (name: string) => `移動欄位「${name}」，拖動或按上下方向鍵`,
+      moved: (name: string, at: number, of: number) => `「${name}」移到第 ${at} 個，共 ${of} 個`,
     },
     summary: {
       menu: (name: string) => `「${name}」的小計`,

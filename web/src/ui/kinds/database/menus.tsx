@@ -50,16 +50,7 @@ export function Item({
 }
 
 export type ColumnAction =
-  | 'rename'
-  | 'options'
-  | 'filter'
-  | 'ascending'
-  | 'descending'
-  | 'left'
-  | 'right'
-  | 'hide'
-  | 'delete'
-  | `type:${ColumnType}`
+  'rename' | 'options' | 'filter' | 'ascending' | 'descending' | 'hide' | 'delete' | `type:${ColumnType}`
 
 /** What a column's header opens. Someone who may only look gets the parts that change nothing for others. */
 export function ColumnMenu({
@@ -143,17 +134,6 @@ export function ColumnMenu({
               <Item value="descending" icon={<AinaIcon name="sort-from-bottom-to-top" />}>
                 {m.descending}
               </Item>
-              {own ? (
-                <>
-                  <MenuSeparator className="aina-menu-separator" />
-                  <Item value="left" icon={<AinaIcon name="arrow-left" />} disabled={i === 0}>
-                    {m.left}
-                  </Item>
-                  <Item value="right" icon={<AinaIcon name="arrow-right" />} disabled={i >= last}>
-                    {m.right}
-                  </Item>
-                </>
-              ) : null}
               <Item value="hide" icon={<AinaIcon name="eye-closed" />} disabled={i === 0}>
                 {m.hide}
               </Item>

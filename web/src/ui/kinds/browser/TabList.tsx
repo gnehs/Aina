@@ -5,9 +5,9 @@ import { useState } from 'react'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
 import { AgentAvatar, agentFaceOf } from '../../parts'
+import { type Move, useReorder } from '../../reorder'
 import type { DeskAgent } from './Cards'
 import { groupsOf, standingOf } from './group'
-import { type Move, useReorder } from './reorder'
 import { hostOf } from './shown-url'
 import { type Tab, TabIcon } from './TabIcon'
 import { type TabActions, titleOf } from './TabStrip'
@@ -38,10 +38,10 @@ export function TabList({
     grip: '.browser-list-grip',
     keys: '.browser-list-grip',
     holds: false,
-    onMove: ({ tab, before, at, of }: Move) => {
-      const x = row.find((y) => y.id === tab)
+    onMove: ({ item, before, at, of }: Move) => {
+      const x = row.find((y) => y.id === item)
       if (x) setSaid(t.moved(titleOf(x), at, of))
-      actions.move(tab, before)
+      actions.move(item, before)
     },
   })
   const done = (act: () => void) => () => {
@@ -53,7 +53,7 @@ export function TabList({
       {tabs.map((x) => (
         <li
           key={x.id}
-          data-tab={x.id}
+          data-item={x.id}
           data-lane={x.lane ?? ''}
           data-shown={x.id === shown || undefined}
           data-group={agent ? '' : undefined}
