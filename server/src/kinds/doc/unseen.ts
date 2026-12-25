@@ -1,4 +1,5 @@
 /** A page for someone who sees only part of the project: what it says of pages elsewhere is taken out. */
+import type { NodeId } from '../../core/ids'
 import { type DocBlock, EMBED_URL, type Inline, isListItem, type ListChild, parseBlock, parseEmbedUrl } from './blocks'
 import { blockMarkdown } from './markdown'
 
@@ -65,4 +66,12 @@ export function withoutUnseen<R extends { readonly content: string; readonly md:
   if (!parsed.ok) throw new Error('a stored block does not hold up')
   const block = shown(parsed.block)
   return { ...row, content: urls(JSON.stringify(block)), md: urls(blockMarkdown(block)) }
+}
+
+/** The node a stored block embeds, when `withoutUnseen` would leave that embed empty; else null. */
+export function unseenEmbed(content: string, seen: (target: string) => boolean): NodeId | null {
+  const parsed = parseBlock(content)
+  if (!parsed.ok || parsed.block.type !== 'embed') return null
+  const { target } = parsed.block.props
+  return seen(target) ? null : (target as NodeId)
 }

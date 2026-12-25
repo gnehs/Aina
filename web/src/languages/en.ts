@@ -2511,6 +2511,11 @@ export const text: WebWords = {
     also: 'Hidden contents can be read too: hidden columns and filtered-out rows in databases, and hidden tabs, columns and rows in spreadsheets. Files used on the pages can be downloaded.',
     library: 'Also show the project’s Files',
     libraryHint: 'Every file in there can be viewed and downloaded',
+    unseen: (names: readonly string[], total: number) => {
+      const more = total > names.length ? ` and ${total - names.length} more` : ''
+      return `They won’t see the embedded ${names.map((n) => `“${n}”`).join(', ')}${more}.`
+    },
+    unseenFailed: 'Couldn’t check whether they can see everything embedded here.',
     create: 'Create link',
     whole: 'Whole project',
     withLibrary: 'With Files',

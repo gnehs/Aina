@@ -9,7 +9,7 @@ import { fail } from '../core/errors'
 import { type NodeId, newId, type ProjectId, type ViewLinkId } from '../core/ids'
 import type { NodeKind } from '../core/kinds'
 import { text } from '../core/text'
-import type { Gone, Handle } from '../gate/gate'
+import type { Gate, Gone, Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
 import { eventRecord } from './services'
@@ -18,15 +18,16 @@ import { eventRecord } from './services'
 export const maxLinks = 50
 
 /** What a guest is not shown, so a link to one alone would show a title and nothing else. */
-const closedKinds: ReadonlySet<string> = new Set<NodeKind>(['app', 'browser', 'terminal'])
+export const closedKinds: ReadonlySet<string> = new Set<NodeKind>(['app', 'browser', 'terminal'])
 
 type Deps = {
   readonly aina: AinaDb
   readonly stores: ProjectStores
   readonly siteUrl: () => string
+  readonly gate: Gate
 }
 
-export function createViewLinks({ aina, stores, siteUrl }: Deps) {
+export function createViewLinks({ aina, stores, siteUrl, gate }: Deps) {
   const logged = (project: ProjectId, meta: WriteMeta, detail: ChangeDetail, fn: () => void) => {
     aina.withEvent(project, eventRecord(meta, 0, detail), fn)
     stores.drainEvents(project)
@@ -53,6 +54,8 @@ export function createViewLinks({ aina, stores, siteUrl }: Deps) {
 
   return {
     list,
+    /** What someone with a link to this page would read, whether or not there is one yet. */
+    asGuest: (h: Handle<'manage', 'owner'>, nodeId: NodeId) => gate.asLinked(h, { root: nodeId, library: false }),
     /** One link for each thing shown: asking again gives the one there is. */
     open(h: Handle<'manage', 'owner'>, meta: WriteMeta, input: { nodeId: NodeId | null; library: boolean }) {
       const { nodeId, library } = input

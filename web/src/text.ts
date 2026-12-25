@@ -2363,6 +2363,10 @@ export const text = {
     also: '隱藏的內容也讀得到：資料庫裡隱藏的欄位和篩掉的列，試算表裡隱藏的工作表、欄和列。頁面用到的檔案可以下載。',
     library: '也顯示專案的「檔案」',
     libraryHint: '裡面每個檔案都能看和下載',
+    /** The first few by name, and how many there are when that is more. */
+    unseen: (names: readonly string[], total: number) =>
+      `對方看不到嵌入的${names.map((n) => `「${n}」`).join('、')}${total > names.length ? `等 ${total} 個` : ''}。`,
+    unseenFailed: '沒辦法確認對方看不看得到嵌入的內容。',
     create: '建立連結',
     whole: '整個專案',
     withLibrary: '含「檔案」',

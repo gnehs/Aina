@@ -2503,6 +2503,9 @@ export const text: WebWords = {
     also: '非表示の内容も読めます。データベースの非表示の列と絞り込みで隠れた行、スプレッドシートの非表示のシート、列、行が含まれます。ページで使っているファイルはダウンロードできます。',
     library: 'プロジェクトの「ファイル」も表示',
     libraryHint: 'すべてのファイルを見てダウンロードできます',
+    unseen: (names: readonly string[], total: number) =>
+      `埋め込まれた${names.map((n) => `「${n}」`).join('')}${total > names.length ? `など${total}件` : ''}は、相手には表示されません。`,
+    unseenFailed: '埋め込みが相手に表示されるか確認できませんでした。',
     create: 'リンクを作成',
     whole: 'プロジェクト全体',
     withLibrary: '「ファイル」を含む',

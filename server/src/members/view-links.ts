@@ -3,10 +3,13 @@
  * agent or an app does not learn whether there are any.
  */
 import { defineAction, visitorRead } from '../actions/define'
+import { closedKinds } from '../actions/view-links'
 import { fail } from '../core/errors'
-import { idPrefix } from '../core/ids'
+import { idPrefix, type NodeId } from '../core/ids'
 import { NodeIdSchema, ProjectIdSchema, ViewLinkIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
+import { loadDoc } from '../kinds/doc/document'
+import { unseenEmbed } from '../kinds/doc/unseen'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const owners = {
@@ -50,6 +53,34 @@ export const closeViewLink = defineAction({
   input: z.object({ projectId: ProjectIdSchema, linkId: ViewLinkIdSchema }),
   example: { projectId: exampleProject, linkId: `${idPrefix.viewLink}01JEXAMPLE0000000000000000` },
   run: (ctx, input) => ctx.services.viewLinks.close(ctx.handle, ctx.meta, input.linkId),
+})
+
+/**
+ * What a link to this page leaves out of the docs it shows: the nodes embedded there that whoever has the
+ * link cannot see. Ids only, so their owner's own tree names them and no name from elsewhere goes out.
+ */
+export const unseenViewLinkEmbeds = defineAction({
+  ...owners,
+  name: 'links.unseen',
+  summary: text.viewLinks.actions.unseen,
+  mutates: false,
+  input: z.object({ projectId: ProjectIdSchema, nodeId: NodeIdSchema }),
+  example: { projectId: exampleProject, nodeId: `${idPrefix.node}01JEXAMPLE0000000000000000` },
+  run(ctx, input) {
+    const own = ctx.handle.view()
+    own.node(input.nodeId)
+    const guest = ctx.services.viewLinks.asGuest(ctx.handle, input.nodeId)
+    const seen = (target: string) => {
+      const node = guest.findNode(target as NodeId)
+      return node !== null && !closedKinds.has(node.kind)
+    }
+    const nodeIds = guest.nodes().flatMap((page) => {
+      if (page.kind !== 'doc') return []
+      // As they are stored: what the guest is given has these taken out already. In the order they are read.
+      return loadDoc(own, page.id as NodeId).flatMap((b) => unseenEmbed(b.row.content, seen) ?? [])
+    })
+    return { nodeIds: [...new Set(nodeIds)] }
+  },
 })
 
 /**

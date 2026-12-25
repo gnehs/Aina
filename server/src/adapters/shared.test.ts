@@ -223,6 +223,7 @@ describe('who a guest is', () => {
       ['links.list', {}],
       ['links.open', { nodeId: null, library: false }],
       ['links.close', { linkId: link.id }],
+      ['links.unseen', { nodeId: t.doc }],
     ] as const
     for (const [name, input] of calls) {
       const asAgent = await t.w.invoke(agent, name, { projectId: t.p, ...input, reason: '分享' })
@@ -232,6 +233,11 @@ describe('who a guest is', () => {
       expect(actions.find((a) => a.name === name)?.app).toBeUndefined()
     }
     expect(await t.links()).toHaveLength(1)
+    const stranger = t.w.user('阿華')
+    const ask = (who: Session, nodeId: string) => t.w.invoke(who, 'links.unseen', { projectId: t.p, nodeId })
+    for (const refused of [await ask(stranger.session, t.doc), await ask(t.ann.session, t.w.unknownNodeId())]) {
+      expect(refused).toMatchObject({ ok: false, error: { code: 'not_found' } })
+    }
     t.w.close()
   })
 
@@ -282,6 +288,66 @@ describe('what a link to one page shows', () => {
     const whole = await said(await opened(t.w, (await t.share(null)).url))
     expect(whole[1].props.target).toBe(t.plan)
     expect(whole[2]).toEqual(block)
+    t.w.close()
+  })
+
+  test('the owner is told of exactly the embeds a guest is not shown', async () => {
+    const t = await trip()
+    const under = await t.node('細節', 'doc', t.doc)
+    const hidden = await t.node('私房清單', 'database', t.doc)
+    await t.w.hide(t.ann, t.p, hidden)
+    const beside = await t.node('別頁', 'doc')
+    const elsewhere = await t.w.createProject(t.ann, '別的')
+    const { basis } = await t.w.ok<{ basis: number }>(t.ann.session, 'projects.get', { projectId: elsewhere })
+    const { id: abroad } = await t.w.ok<{ id: NodeId }>(t.ann.session, 'tree.create_node', {
+      ...{ projectId: elsewhere, basis, parentId: null, kind: 'database', title: '別處的資料' },
+    })
+    const embed = (id: string, kind: string, target: string) => ({
+      ...{ id, type: 'embed', props: { kind, target, view: '' }, children: [] },
+    })
+    const put = (nodeId: string, blocks: ReturnType<typeof embed>[]) =>
+      t.write('doc.put_blocks', {
+        nodeId,
+        puts: blocks.map((b, i) => ({
+          ...{ blockId: b.id, after: blocks[i - 1]?.id ?? null, content: JSON.stringify(b) },
+        })),
+        deletes: [],
+      })
+    await put(t.doc, [
+      embed('e1', 'sheet', t.sheet),
+      embed('e2', 'database', t.costs),
+      embed('e3', 'app', t.app),
+      embed('e4', 'database', t.people),
+      embed('e5', 'database', hidden),
+      embed('e6', 'database', abroad),
+    ])
+    // Ids that sort the other way round from where the blocks are.
+    await put(under, [embed('z1', 'sheet', t.plan), embed('a9', 'database', t.people)])
+    await put(beside, [embed('o1', 'database', t.folder)])
+
+    const told = async () =>
+      (await t.w.ok<{ nodeIds: string[] }>(t.ann.session, 'links.unseen', { projectId: t.p, nodeId: t.doc })).nodeIds
+    const before = await told()
+    const g = await opened(t.w, (await t.share(t.doc)).url)
+    expect(await told()).toEqual(before)
+
+    /** By what each guest is actually answered: the embeds emptied, and those of what only shows a name. */
+    const missed = new Set<string>()
+    for (const page of g.shared.tree as { id: string; kind?: string }[]) {
+      if (page.kind !== 'doc') continue
+      const at = { projectId: t.p, nodeId: page.id }
+      const stored = await t.w.ok<{ blocks: { id: string; content: string }[] }>(t.ann.session, 'doc.blocks', at)
+      const shown = JSON.parse((await g.call('doc.blocks', at)).body).value.blocks as typeof stored.blocks
+      for (const [i, block] of stored.blocks.entries()) {
+        const [mine, theirs] = [JSON.parse(block.content), JSON.parse(shown[i]?.content ?? '{}')]
+        if (mine.type !== 'embed') continue
+        const kind = (g.shared.tree as { id: string; kind?: string }[]).find((n) => n.id === theirs.props.target)?.kind
+        if (theirs.props.target !== mine.props.target || kind === 'app') missed.add(mine.props.target)
+      }
+    }
+    expect([...before].sort()).toEqual([...missed].sort())
+    // Once each, a page at a time as the tree has them, in the order each is read: not in that of the ids.
+    expect(before).toEqual([t.app, t.people, hidden, abroad, t.plan])
     t.w.close()
   })
 

@@ -322,7 +322,7 @@
     "text.terminal.repo": "2e8b63fd.ecfee5a0",
     "text.terminal.rules": "52cd5c17.2ef4a8fc",
     "text.viewLinks": "840c7b45.b737d569",
-    "text.viewLinks.actions": "3e38ce7b.8b06a8bb",
+    "text.viewLinks.actions": "66c1178d.cd50e40e",
     "text.viewLinks.rules": "903fe77c.78aca52f"
   },
   "server/src/core/languages/icons.ja.ts": {
@@ -519,7 +519,7 @@
     "text.terminal.repo": "2e8b63fd.fa27f47c",
     "text.terminal.rules": "52cd5c17.0c2bf1ca",
     "text.viewLinks": "840c7b45.69e3b0b8",
-    "text.viewLinks.actions": "3e38ce7b.ca1b32de",
+    "text.viewLinks.actions": "66c1178d.24409c0c",
     "text.viewLinks.rules": "903fe77c.19691ab5"
   },
   "server/src/core/languages/link.en.ts": {
@@ -810,7 +810,7 @@
     "install.steps.iphone": "b018f363.0b9cf243",
     "joins": "5e5d0148.746bd5d7",
     "kindName": "2f00d40d.9e622f62",
-    "links": "3e3cabea.27e0540b",
+    "links": "309c96f0.c89405bb",
     "main": "720699ae.18f028a4",
     "main.save": "bd123876.0cce97a9",
     "newProject": "6a3ad9fa.ccf6d20c",
@@ -1045,7 +1045,7 @@
     "install.steps.iphone": "b018f363.4e855c19",
     "joins": "5e5d0148.e45b385a",
     "kindName": "2f00d40d.1bbbf4f4",
-    "links": "3e3cabea.cebf43f9",
+    "links": "309c96f0.606acd43",
     "main": "720699ae.e0407a91",
     "main.save": "bd123876.e0b3fcdb",
     "newProject": "6a3ad9fa.218f06be",
