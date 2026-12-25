@@ -9,7 +9,7 @@
 | 指令 | 做什麼 |
 |---|---|
 | `bun install` | 安裝依賴。版本全部鎖定，不要改成範圍 |
-| `bun run test` | 後端所有測試（`server/`，用真的 SQLite 檔，不啟動 HTTP），再跑不需要瀏覽器的測試（`web/`、`ui/`、`sdk/`） |
+| `bun run test` | 後端所有測試（`server/`，用真的 SQLite 檔，不啟動 HTTP），再跑不需要瀏覽器的測試（`web/`、`ui/`、`sdk/`）。發佈前才跑整套，平常在 `server/`、`web/` 等資料夾裡用 `bun test <檔案>` 跑相關的 |
 | `bun run typecheck` | `server/`、`sdk/`、`ui/` 和 `web/` 的型別檢查（TypeScript strict） |
 | `bun run lint` | Biome：格式和 lint。`bunx biome check --write .` 自動修 |
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
@@ -20,14 +20,23 @@
 | `bun run languages` | 產生簡體中文、更新翻譯的鎖，並列出哪些翻譯少了、過期了或混到別的語言（決定 59）。原文改了但翻譯不用改時加 `--same <檔案>[:<段落>]` |
 | `bun web/scripts/verify-languages-layout.ts` | 每種語言在 390 和 1280 寬度逐一打開主要畫面、設定和選單，找出撐破、被切掉和互相蓋住的字。先 `bun run build:web` |
 | `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/`、`/hooks` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器。語言只看瀏覽器，要換就在網址加 `?lang=en` |
-| `bun run --cwd web verify` | 建置前端，用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 跑完整流程（桌面和手機、淺色和深色、兩個瀏覽器的版本衝突）。截圖在 `web/out/`，挑過的複製到 `docs/decisions/assets/web-shell-*.png`。第一次先 `bunx playwright install chromium` |
+| `bun run --cwd web verify <名稱…>` | 建置前端，再跑指名的瀏覽器檢查（`web/scripts/verify*.ts`，`sidebar` 就是 `verify-sidebar.ts`）：用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 操作。`--list` 列出每一支檢查什麼。不寫名稱就全部跑，同時跑好幾支，電腦在忙時用 `--at-once=2` 減少。截圖在 `web/out/`，挑過的會蓋掉 `docs/decisions/assets/` 裡的，跟你的改動無關的不要 commit。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server test:terminal` | 在 Docker 裡用 `compose.yaml` 的同一組權限跑終端機的測試，包括 `bun run test` 會跳過的 Linux 隔離測試。要有 Docker，後面可以加 `bun test` 的參數，例如 `-t apart`。改到 `server/src/terminal/`、`server/src/programs/` 或 `compose.yaml` 的 `terminal` 時要跑 |
 | `bun run --cwd server test:confined` | 在 Docker 裡用 `aina` 和 `single` 兩種映像、最少的權限，跑子程序的隔離測試和在子程序裡做的功能（`single` 每種子程序都跑，但不重跑周邊的測試）。新增一種子程序時，把它的測試加進 `confined-docker.ts` 的兩份名單。要有 Docker，後面可以加 `bun test` 的參數。有測試被跳過就算失敗。改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時要跑 |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
 | `bun run --cwd server schema:doc` | 從 migration 重新產生 `docs/architecture/foundation/schema.sql` |
 | `deploy/release-notes.sh v0.2.0 HEAD` | 預覽那一版的 GitHub Release 內容，還沒打標籤也能用 |
 
-交出任何改動前，三個指令（test、typecheck、lint）都要過。改到 `web/` 時也要跑 `bun run --cwd web verify`，改到 `server/src/terminal/` 或 `server/src/programs/` 時也要跑 `bun run --cwd server test:terminal`，改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時也要跑 `bun run --cwd server test:confined`。
+交出任何改動前，跑 `typecheck`、`lint` 和跟改動相關的測試，不要跑整套：
+
+- 相關的測試檔：你改的檔案旁邊的，和直接用到它的。新增或改動作時加上 `registry.test.ts`，改到誰 import 誰時加上 `layers.test.ts`。
+- 改到 `web/` 的畫面：`bun run --cwd web verify <名稱…>`，只跑會經過那個畫面的。
+- 改到 `server/src/terminal/` 或 `server/src/programs/`：`bun run --cwd server test:terminal`。
+- 改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile`：`bun run --cwd server test:confined`。
+
+整套 `bun run test` 和全部的 `bun run --cwd web verify` 在發佈前跑。
+
+權限、隔離、資料不遺失和 migration 的改動一定要有測試。一般的畫面改動不用各寫一支瀏覽器檢查，值得檢查的步驟加進現有的那一支。
 
 ## 資料夾
 
@@ -134,8 +143,9 @@ AI 夥伴讀的是 `skills/`、`server/src/apps/agents-guide.md`（repo 的 `AGE
 
 1. 讀完上一個正式版之後的每個 commit，包括內文：`git log --format='--- %h %s%n%b' <上一版>..HEAD`。
 2. 寫兩份，檔名都是版本，不加 `v`，例如 `0.2.0.md`：英文放 `docs/releases/`，台灣繁體中文放 `docs/releases/zh-TW/`。兩份寫一樣的事，缺一份就不發佈。Release 上先看到英文，繁體中文可以展開。英文從 `## Highlights` 開始，中文從 `## 更新重點` 開始，只寫使用者會注意到的：新功能、修正、變快和拿掉的東西。升級後要動手處理的，或會失去資料的，另外放在最前面的 `## Before you upgrade` 和 `## 升級前請注意`。CI、文件、測試和重構不寫。怎麼升級和完整改動的連結會自動接在後面，不用寫。
-3. 用 `deploy/release-notes.sh v<版本> HEAD` 預覽，給使用者看過，同意後才 commit，標籤打在那個 commit 上。
-4. 使用者要求時才推，而且一次只推一個標籤：`git push origin v<版本>`。不要用 `git push --tags`：本機有很多不是版本的標籤，而且一次推超過三個標籤，GitHub 不會啟動任何 workflow。
+3. 跑整套檢查，全部要過：`bun run typecheck`、`bun run lint`、`bun run test`、`bun run --cwd web verify`、`bun run --cwd server test:terminal` 和 `bun run --cwd server test:confined`。平常沒有人跑整套，所以要留時間修。
+4. 用 `deploy/release-notes.sh v<版本> HEAD` 預覽，給使用者看過，同意後才 commit，標籤打在那個 commit 上。
+5. 使用者要求時才推，而且一次只推一個標籤：`git push origin v<版本>`。不要用 `git push --tags`：本機有很多不是版本的標籤，而且一次推超過三個標籤，GitHub 不會啟動任何 workflow。
 
 ## 不能做的事
 
