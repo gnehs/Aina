@@ -1,8 +1,8 @@
 /**
- * Whether the words of each language fit where they stand (docs/decisions/59). For each language a real server
- * of its own, so the sample projects are in it too, at 390 and 1280 pixels: every main screen, every section
+ * Whether the words of each language fit where they stand (docs/decisions/59). For each language, at 390
+ * and at 1280 pixels, a real server of its own, so the sample projects are in it too: every main screen, every section
  * of the settings, and each menu, dialog and part that a button of theirs opens. The servers are at VERIFY_PORT and the
- * three after it. A program looks for text that leaves its button, is cut off or leaves the screen, and for controls that lie on each other. What Traditional
+ * seven after it. A program looks for text that leaves its button, is cut off or leaves the screen, and for controls that lie on each other. What Traditional
  * Chinese has too is not about language, and is left out.
  *
  * What is only worth a look, buttons whose words take two lines or end in an ellipsis, is listed and does not
@@ -349,8 +349,8 @@ async function embedDatabase(page: Page, doc: string, database: string) {
 }
 
 const browser = await chromium.launch()
-/** One language, on a server at a port of its own, so that all of them are looked at side by side. */
-async function lookAt(l: Language, port: number) {
+/** One language at one width, on a server of its own, so that all of them are looked at side by side. */
+async function lookAt(l: Language, width: (typeof widths)[number], port: number) {
   const base = `http://localhost:${port}`
   const work = mkdtempSync(join(tmpdir(), 'aina-verify-languages-layout-'))
   const running = startServer(join(work, 'data'), port, { AINA_LANGUAGE: l, AINA_BROWSER: 'on', AINA_TERMINAL: 'on' })
@@ -370,7 +370,7 @@ async function lookAt(l: Language, port: number) {
   const t = words[l]
   const paths: Record<string, string> = {}
 
-  await step(page, `${l}: the first account, with samples of its language`, async () => {
+  await step(page, `${l} ${width}: the first account, with samples of its language`, async () => {
     await page.goto(link)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('Ann')
@@ -392,129 +392,126 @@ async function lookAt(l: Language, port: number) {
   })
   const state = await setup.storageState()
 
-  for (const width of widths) {
-    await step(page, `${l} ${width}: before anyone is signed in`, async () => {
-      const context = await contextOf(width)
-      const stranger = await openTab(context)
-      for (const [screen, path] of [
-        ['login', '/'],
-        ['link-gone', '/auth/login/nothing'],
-        ['invite-gone', '/auth/invite/nothing'],
-      ] as const) {
-        await stranger.goto(base + path)
-        await settle(stranger)
-        await check(stranger, l, width, screen)
-        await shot(stranger, `${l}-${width}-${screen}`)
+  await step(page, `${l} ${width}: before anyone is signed in`, async () => {
+    const context = await contextOf(width)
+    const stranger = await openTab(context)
+    for (const [screen, path] of [
+      ['login', '/'],
+      ['link-gone', '/auth/login/nothing'],
+      ['invite-gone', '/auth/invite/nothing'],
+    ] as const) {
+      await stranger.goto(base + path)
+      await settle(stranger)
+      await check(stranger, l, width, screen)
+      await shot(stranger, `${l}-${width}-${screen}`)
+    }
+    await context.close()
+  })
+  await step(page, `${l} ${width}: the workspace and all of the settings`, async () => {
+    const context = await contextOf(width, state)
+    const mine = await openTab(context)
+    const screens = {
+      ...paths,
+      ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
+    }
+    await mine.goto(base + (paths.project ?? '/'))
+    await settle(mine)
+    await catches(mine, l, width, '.main-scroll')
+    await embedDatabase(mine, paths.doc ?? '', paths.database ?? '')
+    for (const [screen, path] of Object.entries(screens)) {
+      const go = async () => {
+        await mine.goto(base + path)
+        await settle(mine)
       }
-      await context.close()
+      await go()
+      assert((await mine.locator('html').getAttribute('lang')) === l, 'the page is in the language')
+      await check(mine, l, width, screen)
+      await shot(mine, `${l}-${width}-${screen}`)
+      if (!screen.startsWith('welcome')) await pressEach(mine, l, width, screen, go)
+    }
+    await mine.goto(base + (paths.files ?? '/'))
+    await settle(mine)
+    const row = mine.locator('[role="row"]', { hasText: 'note.txt' })
+    await mine
+      .locator('input[type="file"]')
+      .first()
+      .setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('note') })
+    // With a mouse the box is there once the row is pointed at.
+    await row.hover()
+    await row.getByRole('checkbox').click()
+    const actions = mine.locator('.file-actions')
+    if (!(await actions.isVisible()))
+      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+    await actions.waitFor()
+    await arrived(mine)
+    await check(mine, l, width, 'file-selected')
+    await shot(mine, `${l}-${width}-file-selected`)
+    // The doc's database: the block, the view menu over it, and the window that inserts another.
+    // Pressing each button left the doc in Markdown, where the view has no button.
+    await mine.evaluate(() => localStorage.removeItem('aina.doc.markdown'))
+    await mine.goto(base + (paths.doc ?? '/'))
+    await settle(mine)
+    const embed = mine.locator('.doc-editor .doc-embed-database').first()
+    await embed.scrollIntoViewIfNeeded()
+    await embed.locator('.db-embed-switch').click()
+    await mine.getByRole('menu').waitFor()
+    await arrived(mine)
+    await check(mine, l, width, 'database-views')
+    await shot(mine, `${l}-${width}-database-views`)
+    await mine.keyboard.press('Escape')
+    const insert = mine.getByRole('button', { name: t.doc.embed.database.insert, exact: true })
+    if (!(await insert.isVisible()))
+      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+    await insert.click()
+    await mine.locator('.db-picker-view').first().waitFor()
+    await arrived(mine)
+    await check(mine, l, width, 'database-picker')
+    await shot(mine, `${l}-${width}-database-picker`)
+    await mine.goto(base + (paths.project ?? '/'))
+    await settle(mine)
+    await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
+    await settle(mine)
+    await check(mine, l, width, 'share')
+    await shot(mine, `${l}-${width}-share`)
+    await catches(mine, l, width, '[role="dialog"]')
+    // A page that embeds what a link to it does not show, so that its dialog says which.
+    const [, , projectId] = (paths.project ?? '').split('/')
+    const { basis } = await call<{ basis: number }>(mine, 'projects.get', { projectId })
+    const page = await call<{ id: string }>(mine, 'tree.create_node', {
+      ...{ projectId, basis, parentId: null, kind: 'doc', title: `Share ${width}` },
     })
-    await step(page, `${l} ${width}: the workspace and all of the settings`, async () => {
-      const context = await contextOf(width, state)
-      const mine = await openTab(context)
-      const screens = {
-        ...paths,
-        ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
-      }
-      await mine.goto(base + (paths.project ?? '/'))
-      await settle(mine)
-      await catches(mine, l, width, '.main-scroll')
-      await embedDatabase(mine, paths.doc ?? '', paths.database ?? '')
-      for (const [screen, path] of Object.entries(screens)) {
-        const go = async () => {
-          await mine.goto(base + path)
-          await settle(mine)
-        }
-        await go()
-        assert((await mine.locator('html').getAttribute('lang')) === l, 'the page is in the language')
-        await check(mine, l, width, screen)
-        await shot(mine, `${l}-${width}-${screen}`)
-        if (!screen.startsWith('welcome')) await pressEach(mine, l, width, screen, go)
-      }
-      await mine.goto(base + (paths.files ?? '/'))
-      await settle(mine)
-      const row = mine.locator('[role="row"]', { hasText: 'note.txt' })
-      // The second width finds it there.
-      if (!(await row.count()))
-        await mine
-          .locator('input[type="file"]')
-          .first()
-          .setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('note') })
-      // With a mouse the box is there once the row is pointed at.
-      await row.hover()
-      await row.getByRole('checkbox').click()
-      const actions = mine.locator('.file-actions')
-      if (!(await actions.isVisible()))
-        await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-      await actions.waitFor()
-      await arrived(mine)
-      await check(mine, l, width, 'file-selected')
-      await shot(mine, `${l}-${width}-file-selected`)
-      // The doc's database: the block, the view menu over it, and the window that inserts another.
-      // Pressing each button left the doc in Markdown, where the view has no button.
-      await mine.evaluate(() => localStorage.removeItem('aina.doc.markdown'))
-      await mine.goto(base + (paths.doc ?? '/'))
-      await settle(mine)
-      const embed = mine.locator('.doc-editor .doc-embed-database').first()
-      await embed.scrollIntoViewIfNeeded()
-      await embed.locator('.db-embed-switch').click()
-      await mine.getByRole('menu').waitFor()
-      await arrived(mine)
-      await check(mine, l, width, 'database-views')
-      await shot(mine, `${l}-${width}-database-views`)
-      await mine.keyboard.press('Escape')
-      const insert = mine.getByRole('button', { name: t.doc.embed.database.insert, exact: true })
-      if (!(await insert.isVisible()))
-        await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-      await insert.click()
-      await mine.locator('.db-picker-view').first().waitFor()
-      await arrived(mine)
-      await check(mine, l, width, 'database-picker')
-      await shot(mine, `${l}-${width}-database-picker`)
-      await mine.goto(base + (paths.project ?? '/'))
-      await settle(mine)
-      await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
-      await settle(mine)
-      await check(mine, l, width, 'share')
-      await shot(mine, `${l}-${width}-share`)
-      await catches(mine, l, width, '[role="dialog"]')
-      // A page that embeds what a link to it does not show, so that its dialog says which.
-      const [, , projectId] = (paths.project ?? '').split('/')
-      const { basis } = await call<{ basis: number }>(mine, 'projects.get', { projectId })
-      const page = await call<{ id: string }>(mine, 'tree.create_node', {
-        ...{ projectId, basis, parentId: null, kind: 'doc', title: `Share ${width}` },
-      })
-      const embeds = (['database', 'sheet', 'app'] as const).map(
-        (kind) => `![](aina://${kind}/${paths[kind]?.split('/').at(-1)})`,
-      )
-      await call(mine, 'doc.insert_blocks', {
-        ...{ projectId, nodeId: page.id, afterBlockId: null, markdown: embeds.join('\n\n') },
-        basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId })).basis,
-      })
-      await mine.goto(`${base}/p/${projectId}/n/${page.id}`)
-      await settle(mine)
-      const menu = mine.getByRole('button', { name: t.nodeMenu.actions(`Share ${width}`), exact: true })
-      // The details may still be open from the file above.
-      if (!(await menu.isVisible()))
-        await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-      await menu.click()
-      await mine.getByRole('menuitem', { name: t.links.menu }).click()
-      // The three titles are the sample's, in quotes of the language: the first is enough to wait for.
-      await mine
-        .getByRole('dialog')
-        .getByRole('status')
-        .filter({ hasText: t.links.unseen([''], 1).slice(0, 4) })
-        .waitFor()
-      await arrived(mine)
-      await check(mine, l, width, 'link-unseen')
-      await shot(mine, `${l}-${width}-link-unseen`)
-      await context.close()
+    const embeds = (['database', 'sheet', 'app'] as const).map(
+      (kind) => `![](aina://${kind}/${paths[kind]?.split('/').at(-1)})`,
+    )
+    await call(mine, 'doc.insert_blocks', {
+      ...{ projectId, nodeId: page.id, afterBlockId: null, markdown: embeds.join('\n\n') },
+      basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId })).basis,
     })
-  }
+    await mine.goto(`${base}/p/${projectId}/n/${page.id}`)
+    await settle(mine)
+    const menu = mine.getByRole('button', { name: t.nodeMenu.actions(`Share ${width}`), exact: true })
+    // The details may still be open from the file above.
+    if (!(await menu.isVisible()))
+      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+    await menu.click()
+    await mine.getByRole('menuitem', { name: t.links.menu }).click()
+    // The three titles are the sample's, in quotes of the language: the first is enough to wait for.
+    await mine
+      .getByRole('dialog')
+      .getByRole('status')
+      .filter({ hasText: t.links.unseen([''], 1).slice(0, 4) })
+      .waitFor()
+    await arrived(mine)
+    await check(mine, l, width, 'link-unseen')
+    await shot(mine, `${l}-${width}-link-unseen`)
+    await context.close()
+  })
   await setup.close()
   await stopServer(running)
   rmSync(work, { recursive: true, force: true })
 }
-await Promise.all(checked.map((l, i) => lookAt(l, PORT + i)))
+const looksAt = checked.flatMap((l) => widths.map((width) => ({ l, width })))
+await Promise.all(looksAt.map(({ l, width }, i) => lookAt(l, width, PORT + i)))
 
 const looks: ReadonlySet<Finding['kind']> = new Set(['wraps', 'shortened'])
 await step(
