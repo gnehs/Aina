@@ -3,20 +3,11 @@ import { AinaIcon, Button, Loading } from '@aina/ui'
 import './database.css'
 import './embed.css'
 import '../../../styles/files.css'
-import {
-  type RefObject,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { slotColumn, slotsOf, type TableRow } from '../../../../../server/src/kinds/database/model'
 import { isReadOnly, type NodeId, type ProjectId, type RestorePointId } from '../../../domain'
 import { navigate } from '../../../state/router'
-import { nodeById, useWorkspace } from '../../../state/workspace'
+import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { useMediaQuery, useTryAgain } from '../../hooks'
 import { NodeIcon } from '../../icons'
@@ -24,9 +15,11 @@ import {
   type BlockMemory,
   type EmbedProps,
   EmbedsContext,
+  type Named,
   type RowAsked,
   rememberedHeight,
   rememberHeight,
+  useNear,
 } from '../doc/embeds'
 import { today } from './dates'
 import { EmbedTable } from './EmbedTable'
@@ -49,23 +42,6 @@ const e = text.doc.embed.database
 const PAGES = { table: [10, 20], timeline: [10, 20], gallery: [6, 12] } as const
 /** Room kept while loading what was never shown here; after that it is how tall it was. */
 const ROOM = { table: 420, calendar: 640, timeline: 480, gallery: 420 } as const
-
-/** Whether the block is on screen or about to be: what is far down is neither read nor kept up to date. */
-function useNear(ref: RefObject<HTMLElement | null>) {
-  const [near, setNear] = useState(false)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const watch = new IntersectionObserver(([seen]) => setNear(seen?.isIntersecting ?? false), {
-      // The doc scrolls inside the page, which a margin only reaches past from that box.
-      root: el.closest('.page-scroll, main'),
-      rootMargin: '400px',
-    })
-    watch.observe(el)
-    return () => watch.disconnect()
-  }, [ref])
-  return near
-}
 
 /** `gone`: the project is not among the person's any more, which is not the same as only being let look. */
 type Access = 'edit' | 'look' | 'gone'
@@ -109,7 +85,7 @@ function useFollow(
 const unsaved = ({ clashes, refused, save, stranded }: TableState) =>
   clashes.length > 0 || refused.length > 0 || save.kind === 'failed' || save.kind === 'offline' || stranded !== null
 
-export function DatabaseEmbed({ blockId, nodeId, projectId, view }: EmbedProps) {
+export function DatabaseEmbed({ blockId, nodeId, projectId, node, view }: EmbedProps) {
   const embeds = useContext(EmbedsContext)
   if (!embeds) throw new Error('a database is shown where nothing keeps it')
   const { at } = embeds
@@ -117,7 +93,6 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, view }: EmbedProps) 
   const near = useNear(box)
   const access = useAccess(projectId, at)
   const clock = useWorkspace((s) => (at ? 0 : (s.clocks[projectId] ?? 0)))
-  const node = useWorkspace(() => nodeById(nodeId))
 
   const [missing, setMissing] = useState(false)
   const { names, again } = useNames(projectId, nodeId, at, {
@@ -159,16 +134,15 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, view }: EmbedProps) 
     })
   }
 
-  const title = node?.title ?? text.doc.embed.untitled
   return (
     <div ref={box}>
       {names?.status === 'gone' ? (
-        <Card nodeId={nodeId} title={title} says={text.doc.embed.missing} />
+        <Card node={node} says={text.doc.embed.missing} />
       ) : names?.status === 'ready' && !place ? (
-        <Card nodeId={nodeId} title={title} says={e.viewGone} onOpen={() => open()} />
+        <Card node={node} says={e.viewGone} onOpen={() => open()} />
       ) : look && tableId ? (
         <Shown
-          {...{ look, projectId, nodeId, title, open }}
+          {...{ look, projectId, nodeId, node, open }}
           editable={access === 'edit'}
           asked={viewId}
           memory={embeds.memory(key)}
@@ -178,8 +152,7 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, view }: EmbedProps) 
         />
       ) : (
         <Waiting
-          nodeId={nodeId}
-          title={title}
+          node={node}
           height={rememberedHeight(nodeId, view) ?? ROOM.table}
           failed={names?.status === 'failed' ? again : null}
         />
@@ -193,23 +166,12 @@ const find = (nodeId: NodeId, at: RestorePointId | null, tableId: string) => {
   return known.status === 'ready' ? known.list.find((x) => x.id === tableId)?.name : undefined
 }
 
-function Head({
-  nodeId,
-  title,
-  view,
-  children,
-}: {
-  nodeId: string
-  title: string
-  view?: string
-  children?: React.ReactNode
-}) {
-  const icon = useWorkspace(() => nodeById(nodeId)?.icon ?? null)
+function Head({ node, view, children }: { node: Named; view?: string; children?: React.ReactNode }) {
   return (
     <div className="db-embed-head">
-      <NodeIcon kind="database" icon={icon} size={18} />
+      <NodeIcon kind="database" icon={node.icon} size={18} />
       <span className="db-embed-name">
-        <span className="db-embed-title">{title}</span>
+        <span className="db-embed-title">{node.title}</span>
         {view ? <span className="db-embed-view">{view}</span> : null}
       </span>
       {children}
@@ -218,10 +180,10 @@ function Head({
 }
 
 /** In place of what cannot be shown: which database, why, and the way to it. */
-function Card({ nodeId, title, says, onOpen }: { nodeId: string; title: string; says: string; onOpen?: () => void }) {
+function Card({ node, says, onOpen }: { node: Named; says: string; onOpen?: () => void }) {
   return (
     <>
-      <Head nodeId={nodeId} title={title}>
+      <Head node={node}>
         {onOpen ? (
           <Button small variant="ghost" onClick={onOpen}>
             {text.doc.embed.open}
@@ -233,20 +195,10 @@ function Card({ nodeId, title, says, onOpen }: { nodeId: string; title: string; 
   )
 }
 
-function Waiting({
-  nodeId,
-  title,
-  height,
-  failed,
-}: {
-  nodeId: string
-  title: string
-  height: number
-  failed: (() => void) | null
-}) {
+function Waiting({ node, height, failed }: { node: Named; height: number; failed: (() => void) | null }) {
   return (
     <div style={{ minBlockSize: height }}>
-      <Head nodeId={nodeId} title={title} />
+      <Head node={node} />
       {failed ? (
         <p className="db-embed-says">
           {t.loadFailed}{' '}
@@ -269,7 +221,7 @@ function Shown({
   look,
   projectId,
   nodeId,
-  title,
+  node,
   tableName,
   asked,
   editable,
@@ -281,7 +233,7 @@ function Shown({
   look: TableLook
   projectId: ProjectId
   nodeId: NodeId
-  title: string
+  node: Named
   /** Said when the database has more than one table. */
   tableName: string | null
   /** The view the address names; null for the first one. */
@@ -317,8 +269,7 @@ function Shown({
   if (phase === 'loading' || phase === 'failed')
     return (
       <Waiting
-        nodeId={nodeId}
-        title={title}
+        node={node}
         height={rememberedHeight(nodeId, heightOf) ?? ROOM.table}
         failed={
           failing
@@ -330,8 +281,7 @@ function Shown({
         }
       />
     )
-  if (phase === 'missing' || !view)
-    return <Card nodeId={nodeId} title={title} says={e.viewGone} onOpen={() => open()} />
+  if (phase === 'missing' || !view) return <Card node={node} says={e.viewGone} onOpen={() => open()} />
 
   const type = view.type
   const shown = columns.filter((c, i) => i === 0 || !config.hidden.includes(c.id))
@@ -377,7 +327,7 @@ function Shown({
     body = (
       <>
         <EmbedTable
-          label={e.label(title)}
+          label={e.label(node.title)}
           {...{ columns, shown, config, compact, memory }}
           rows={page.visible}
           onOpen={(rowId) => openRow(rowId)}
@@ -445,7 +395,7 @@ function Shown({
   return (
     <InProject value={projectId}>
       <div ref={box}>
-        <Head nodeId={nodeId} title={title} view={tableName ? `${tableName}・${view.name}` : view.name}>
+        <Head node={node} view={tableName ? `${tableName}・${view.name}` : view.name}>
           {editable ? (
             <Button small onClick={add}>
               <AinaIcon name="add" />

@@ -487,6 +487,59 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
       await page.goto(url)
     })
 
+    await step(page, say('還原點裡看得到後來改名又刪掉的資料庫；當時不在的只說找不到'), async () => {
+      const old = await node('doc', '舊行程')
+      const hotels = await node('database', '住宿')
+      const absent = await node('database', '當時在垃圾桶')
+      await write('tree.set_icon', { nodeId: hotels, icon: 'map-point' })
+      await write('database.write_rows', { nodeId: hotels, rows: [{ cells: { 名稱: '鴨川旅館' } }] })
+      const { viewId } = await write<{ viewId: string }>('database.change_view', {
+        nodeId: hotels,
+        change: { op: 'add', name: '住哪裡', type: 'gallery' },
+      })
+      await write('doc.insert_blocks', {
+        nodeId: old,
+        afterBlockId: null,
+        markdown: [at(hotels, viewId), at(absent), at(`${hotels.slice(0, -4)}0000`)]
+          .map((a) => `![](${a})`)
+          .join('\n\n'),
+      })
+      await write('tree.delete_node', { nodeId: absent })
+      const { id: point } = await call<{ id: string }>(page, 'timemachine.create_restore_point', { projectId })
+      await write('tree.restore_node', { nodeId: absent })
+      await write('tree.rename_node', { nodeId: hotels, title: '飯店' })
+      await write('tree.set_icon', { nodeId: hotels, icon: null })
+      await write('tree.delete_node', { nodeId: hotels })
+
+      await page.goto(`${base}/p/${projectId}/n/${old}?at=${point}`)
+      const first = embed(page, 0)
+      await shown(first, '.db-cards')
+      await first.getByText('鴨川旅館').waitFor()
+      const head = await first.locator('.db-embed-head').innerText()
+      assert(head.includes('住宿') && head.includes('住哪裡') && !head.includes('飯店'), `called what it was: ${head}`)
+      assert((await first.locator('.db-embed-head [data-icon="map-point"]').count()) === 1, 'with the icon it had')
+      assert((await first.getByRole('button', { name: '新增' }).count()) === 0, 'nothing to add')
+      const cards = page.locator('.doc-editor .doc-embed')
+      await until('two that are not there', async () => (await cards.count()) === 2)
+      const [trashed, never] = await cards.evaluateAll((all) => all.map((x) => x.outerHTML))
+      assert(trashed === never && trashed?.includes('找不到這個節點'), `told apart: ${trashed} / ${never}`)
+      await shot(page, 'past')
+      await first.getByRole('button', { name: '打開' }).click()
+      await page.waitForURL((u) => u.pathname.endsWith(`/n/${hotels}`) && u.searchParams.get('at') === point)
+      await page.locator('.db-cards').getByText('鴨川旅館').waitFor()
+      await page.getByRole('button', { name: /住哪裡/ }).waitFor()
+
+      const lookedAt = '**/api/actions/timemachine.node_at'
+      await page.route(lookedAt, (route) =>
+        route.request().postDataJSON().nodeId === hotels ? route.fulfill({ status: 409, body: '' }) : route.fallback(),
+      )
+      await page.goBack()
+      await page.locator('.doc-editor .doc-embed').getByRole('button', { name: '再試一次' }).waitFor()
+      await page.unroute(lookedAt)
+      await first.getByText('鴨川旅館').waitFor()
+      await page.goto(url)
+    })
+
     await step(page, say('打到一半時被移出那個專案：說的是不在專案裡，打的字還在'), async () => {
       const made = await call<{ id: string }>(page, 'projects.create', { name: '共用的旅費' })
       const shared = async <T>(name: string, input: object) =>

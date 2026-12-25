@@ -8,8 +8,8 @@ import {
   imageParse,
 } from '@blocknote/core'
 import { createReactBlockSpec } from '@blocknote/react'
-import { useContext } from 'react'
-import type { NodeId, ProjectId } from '../../../domain'
+import { useContext, useRef } from 'react'
+import type { NodeId, ProjectId, RestorePointId, TreeNode } from '../../../domain'
 import { navigate } from '../../../state/router'
 import { nodeById, useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
@@ -18,7 +18,15 @@ import { NodeIcon } from '../../icons'
 import { OnDemand } from '../../OnDemand'
 import '../../../styles/import.css'
 import { parseStoredImage } from './blocks'
-import { databaseEmbed, EmbedsContext, rememberedHeight } from './embeds'
+import {
+  databaseEmbed,
+  type EmbedProps,
+  type Embeds,
+  EmbedsContext,
+  rememberedHeight,
+  useNear,
+  usePastNode,
+} from './embeds'
 import { StoredImage } from './images'
 
 /** The kinds an embed may point at, as in server/src/kinds/doc/blocks.ts. */
@@ -36,16 +44,16 @@ function parseEmbedUrl(url: string): { kind: EmbedKind; target: string; view: st
 const embedUrl = (p: { kind: string; target: string; view: string }) =>
   `aina://${p.kind}/${p.target}${p.view ? `?view=${p.view}` : ''}`
 
-function EmbedCard({ kind, target }: { kind: string; target: string }) {
-  const node = nodeById(target)
+/** `failed`: whether it is there could not be read, and how to read that again. */
+function EmbedCard({ kind, node, failed }: { kind: string; node: TreeNode | undefined; failed?: () => void }) {
   return (
     <div className="doc-embed" contentEditable={false} data-embed-kind={kind}>
       <NodeIcon kind={kind} icon={node?.icon ?? null} size={18} />
       <span className="doc-embed-text">
         <span className="doc-embed-title">{node?.title ?? text.doc.embed.untitled}</span>
         <span className="doc-embed-meta">
-          {text.doc.embed.kind[kind] ?? kind}
-          {node ? null : ` · ${text.doc.embed.missing}`}
+          {failed ? text.database.loadFailed : (text.doc.embed.kind[kind] ?? kind)}
+          {node || failed ? null : ` · ${text.doc.embed.missing}`}
         </span>
       </span>
       {node ? (
@@ -54,6 +62,10 @@ function EmbedCard({ kind, target }: { kind: string; target: string }) {
           onClick={() => navigate({ name: 'node', projectId: node.projectId as ProjectId, nodeId: node.id as NodeId })}
         >
           {text.doc.embed.open}
+        </Button>
+      ) : failed ? (
+        <Button small onClick={failed}>
+          {text.database.retry}
         </Button>
       ) : null}
     </div>
@@ -66,19 +78,62 @@ function EmbedCard({ kind, target }: { kind: string; target: string }) {
  */
 function DatabaseBlock({ blockId, target, view }: { blockId: string; target: string; view: string }) {
   const embeds = useContext(EmbedsContext)
-  const projectId = useWorkspace(() => nodeById(target)?.projectId)
-  const title = useWorkspace(() => nodeById(target)?.title)
+  const node = useWorkspace(() => nodeById(target))
   // A restore point is one project's: another project's database has nothing in it to show.
-  if (!embeds || !projectId || (embeds.at && projectId !== embeds.projectId))
-    return <EmbedCard kind="database" target={target} />
+  if (embeds?.at && (!node || node.projectId === embeds.projectId))
+    return <PastDatabase key={target} {...{ embeds, blockId, target, view }} at={embeds.at} />
+  if (!embeds || embeds.at || !node) return <EmbedCard kind="database" node={node} />
   return (
-    <FocusBox label={text.doc.embed.database.label(title ?? text.doc.embed.untitled)}>
+    <ShownDatabase
+      key={target}
+      {...{ blockId, node, view }}
+      nodeId={target as NodeId}
+      projectId={node.projectId as ProjectId}
+    />
+  )
+}
+
+function ShownDatabase(props: EmbedProps) {
+  return (
+    <FocusBox label={text.doc.embed.database.label(props.node.title)}>
       <OnDemand
         of={databaseEmbed}
-        fallback={<div style={{ minBlockSize: rememberedHeight(target, view) ?? 240 }} />}
-        props={{ blockId, nodeId: target as NodeId, projectId: projectId as ProjectId, view }}
+        fallback={<div style={{ minBlockSize: rememberedHeight(props.nodeId, props.view) ?? 240 }} />}
+        props={props}
       />
     </FocusBox>
+  )
+}
+
+/**
+ * As the restore point the doc is seen in has it, under the name it had. What is in the project now has no
+ * part in it: the database may have been deleted since, or have been in the trash then.
+ */
+function PastDatabase({
+  embeds,
+  at,
+  blockId,
+  target,
+  view,
+}: {
+  embeds: Embeds
+  at: RestorePointId
+  blockId: string
+  target: string
+  view: string
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const { read, again } = usePastNode(embeds, target, at, useNear(box))
+  return (
+    <div ref={box} className="doc-embed-past">
+      {read?.status === 'ready' ? (
+        <ShownDatabase {...{ blockId, view }} nodeId={target as NodeId} projectId={embeds.projectId} node={read.node} />
+      ) : read ? (
+        <EmbedCard kind="database" node={undefined} {...(read.status === 'failed' ? { failed: again } : {})} />
+      ) : (
+        <div style={{ minBlockSize: rememberedHeight(target, view) ?? 240 }} />
+      )}
+    </div>
   )
 }
 
@@ -130,7 +185,7 @@ const embedSpec = createReactBlockSpec(
       block.props.kind === 'database' ? (
         <DatabaseBlock blockId={block.id} target={block.props.target} view={block.props.view} />
       ) : (
-        <EmbedCard kind={block.props.kind} target={block.props.target} />
+        <EmbedCard kind={block.props.kind} node={nodeById(block.props.target)} />
       ),
     toExternalHTML: ({ block }) => <img src={embedUrl(block.props)} alt={nodeById(block.props.target)?.title ?? ''} />,
   },
