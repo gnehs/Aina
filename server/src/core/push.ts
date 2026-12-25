@@ -25,7 +25,12 @@ export type PushFact = {
     }
   | { readonly what: 'help'; readonly nodeId: string | null; readonly agentId: string }
   | { readonly what: 'publish_asked'; readonly nodeId: NodeId; readonly number: number }
-  | { readonly what: 'app_live'; readonly nodeId: NodeId }
+  | {
+      readonly what: 'app_live'
+      readonly nodeId: NodeId
+      /** The version that went live before this one was not seen either. */
+      readonly another: boolean
+    }
   | { readonly what: 'site_asked' | 'automation_failed'; readonly triggerId: TriggerId }
 )
 

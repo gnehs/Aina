@@ -197,6 +197,7 @@ export function createGoingLive(deps: GoingLiveDeps) {
     const before = was?.number ?? null
     const point = deps.pointBefore(h, meta.actor, { nodeId: build.nodeId, number: build.number })
     if (!point && isNewer(storeOf(h), build.nodeId, build.number, before)) return held(build.number, 'no_point')
+    const another = aina.appNotices.of(build.nodeId) !== null
     let done: Outcome
     try {
       failpoint('publish.after_point')
@@ -222,7 +223,8 @@ export function createGoingLive(deps: GoingLiveDeps) {
     }
     const { owner, id: projectId } = h.project
     deps.tell({
-      ...{ what: 'app_live', userId: owner, projectId, nodeId: build.nodeId, id: `${build.nodeId}:${build.number}` },
+      ...{ what: 'app_live', userId: owner, projectId, nodeId: build.nodeId, another },
+      id: `${build.nodeId}:${build.number}`,
       // Until they have seen it, and while the project is still theirs.
       holds: () =>
         aina.appNotices.of(build.nodeId)?.number === build.number && aina.project(projectId)?.owner === owner,
