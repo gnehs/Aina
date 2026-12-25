@@ -391,9 +391,11 @@ export function createPush(deps: {
     if (Buffer.from(s.auth, 'base64url').length !== 16) {
       return fail.invalid([{ path: 'auth', message: text.push.badSubscription }])
     }
-    const others = store.devicesOf(userId).filter((d) => d.loginId !== loginId && d.endpoint !== url.href)
+    const devices = store.devicesOf(userId)
+    const others = devices.filter((d) => d.loginId !== loginId && d.endpoint !== url.href)
     if (others.length >= pushPolicy.devicesEach) return fail.notAllowed(text.push.tooMany(pushPolicy.devicesEach))
-    const id = newId.pushDevice()
+    // What is still on its way to this browser goes to its new address.
+    const id = devices.find((d) => d.loginId === loginId)?.id ?? newId.pushDevice()
     store.put({
       ...{ id, userId, loginId, endpoint: url.href, p256dh: s.p256dh, auth: s.auth },
       ...{ language: currentLanguage(), createdAt: deps.now().toISOString() },
@@ -420,12 +422,16 @@ export function createPush(deps: {
     subscribe(session: Session, s: Subscription) {
       return { id: put(session, s) }
     },
-    /** The browser changed its subscription by itself. Only one that this login had is carried over. */
-    renew(session: Session, from: string, s: Subscription) {
+    /**
+     * What the browser is subscribed with now, which it may have changed by itself. false when notifications
+     * are off for this login: only a person turns them on.
+     */
+    renew(session: Session, s: Subscription) {
       const { userId, loginId } = person(session)
-      const had = store.devicesOf(userId).some((d) => d.loginId === loginId && d.endpoint === from)
-      if (had) put(session, s)
-      return { renewed: had }
+      const had = store.devicesOf(userId).find((d) => d.loginId === loginId)
+      if (!had) return { on: false }
+      if (had.endpoint !== s.endpoint || had.p256dh !== s.p256dh || had.auth !== s.auth) put(session, s)
+      return { on: true }
     },
     remove(session: Session, id: PushDeviceId) {
       store.remove(own(session, id).id)

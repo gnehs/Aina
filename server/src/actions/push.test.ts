@@ -502,15 +502,28 @@ describe('a device', () => {
     }
   })
 
-  test('a subscription the browser replaced is carried over only from one this login had', async () => {
+  test('that got a new address from its browser keeps being told there, and one that is off stays off', async () => {
     const x = await world()
     const old = await x.push.subscribe(x.w, x.ann.session)
-    const renew = (s: Session, from: string) =>
-      x.w.ok<{ renewed: boolean }>(s, 'account.push_renew', { from, ...x.push.browser() })
-    expect(await renew(x.bo.session, old.endpoint)).toEqual({ renewed: false })
+    const renew = (s: Session, to = x.push.browser()) => x.w.ok<{ on: boolean }>(s, 'account.push_renew', to)
+    expect(await renew(x.bo.session)).toEqual({ on: false })
     expect((await x.settings(x.bo.session)).devices).toEqual([])
-    expect(await renew(x.ann.session, old.endpoint)).toEqual({ renewed: true })
-    expect((await x.settings()).devices).toHaveLength(1)
+    // One that is waiting to be tried again goes to the new address too.
+    const moved = x.push.browser()
+    let renewed: Promise<unknown> | null = null
+    x.push.answers(async (r) => {
+      if (r.url !== old.endpoint) return 201
+      renewed ??= renew(x.ann.session, moved)
+      await renewed
+      return 503
+    })
+    await (await x.failing()).fail()
+    expect(x.push.messages(old.endpoint)).toEqual([])
+    expect(x.push.messages(moved.endpoint)).toHaveLength(1)
+    expect((await x.settings()).devices).toMatchObject([{ id: old.id, problem: null }])
+    const [before] = (await x.settings()).devices
+    expect(await renew(x.ann.session, moved)).toEqual({ on: true })
+    expect((await x.settings()).devices).toEqual(before ? [before] : [])
   })
 })
 

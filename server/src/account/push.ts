@@ -43,9 +43,9 @@ export const pushRenew = defineAction({
   name: 'account.push_renew',
   summary: text.actions.pushRenew,
   mutates: true,
-  input: z.object({ from: z.string().max(1000), ...Subscription }),
-  example: { from: exampleSubscription.endpoint, ...exampleSubscription },
-  run: (ctx, { from, ...subscription }) => ctx.services.push.renew(ctx.session, from, subscription),
+  input: z.object(Subscription),
+  example: exampleSubscription,
+  run: (ctx, input) => ctx.services.push.renew(ctx.session, input),
 })
 
 export const pushRemove = defineAction({

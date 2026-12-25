@@ -4,7 +4,7 @@ import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
 import { useInstalled } from '../../state/install'
-import { type Cannot, subscription, turnOffHere, turnOn, whyNot } from '../../state/push'
+import { arrivesHere, type Cannot, turnOffHere, turnOn, whyNot } from '../../state/push'
 import { text } from '../../text'
 import { relativeTime } from '../format'
 import { SwitchRow } from '../parts'
@@ -19,16 +19,15 @@ const phones = /iPhone|iPad|Android/
 
 export default function NotificationSettings() {
   const [push, setPush] = useState<Push | null>(null)
-  /** Whether this browser holds a subscription. With one the server also has for this login, it is on. */
-  const [held, setHeld] = useState(false)
+  const [arrives, setArrives] = useState(false)
   const [busy, setBusy] = useState(false)
   // Read again after a press, for the permission may have changed with it.
   const [, asked] = useState(0)
   const installed = useInstalled()
   const read = useCallback(async () => {
-    const [settings, mine] = await Promise.all([api.call('account.push_settings', {}), subscription()])
-    setPush(settings)
-    setHeld(mine !== null)
+    // First, as it may put a new subscription in the place of the one the server has.
+    setArrives(await arrivesHere().catch(() => false))
+    setPush(await api.call('account.push_settings', {}))
   }, [])
   const reading = useReading(read)
   // A delivery or a failure shows up without reloading.
@@ -42,7 +41,7 @@ export default function NotificationSettings() {
   const { publicKey } = push
   const cannot: Cannot | null = publicKey === null ? 'noHttps' : whyNot(installed)
   const here = push.devices.find((d) => d.current)
-  const on = held && here !== undefined && cannot === null
+  const on = arrives && here !== undefined && cannot === null
 
   const during = async (work: () => Promise<unknown>) => {
     setBusy(true)
