@@ -18,7 +18,7 @@ import type { Output } from '../../../api/contract'
 import { failureOf } from '../../../api/failure'
 import type { TableLook } from './look'
 import { fits, judge } from './rules'
-import { type ColumnOp, type Link, type Preview, TableSession } from './session'
+import { type ColumnOp, type Link, type Preview, TableSession, type ViewPatch } from './session'
 
 afterAll(cleanupTempDirs)
 
@@ -1022,6 +1022,135 @@ describe('undo', () => {
     ])
     await through(a.undo())
     expect(await both(a, server)).toEqual([{ col_name: '清水寺' }])
+    close()
+  })
+})
+
+describe('two looks at one table', () => {
+  const ids = (look: TableLook) => look.snapshot().rows.map((r) => r.id)
+  const names = (look: TableLook) => look.snapshot().rows.map((r) => r.cells.col_name)
+  const has = (value: string): ViewPatch['filters'] => [{ column: 'col_name', op: 'contains', value }]
+
+  /** Two rows, and a gallery beside the table view the first look is on. */
+  const pair = async () => {
+    const it = await named('清水寺')
+    const { a, through } = it
+    const other = a.create(undefined)
+    a.edit(other, columnOf(a, 'col_name'), '嵐山', null)
+    await through(a.save())
+    await through(on(a).changeView({ op: 'add', name: '圖庫', type: 'gallery' }))
+    const gallery = on(a).snapshot().viewId
+    on(a).select('view_table')
+    return { ...it, other, first: on(a), second: a.look(gallery), gallery }
+  }
+
+  test('what changes in one shows in the other at once, before anything is saved', async () => {
+    const { a, id, first, second, close } = await pair()
+    let told = 0
+    second.subscribe(() => told++)
+    a.edit(id, columnOf(a, 'col_name'), '清水坂', '清水寺')
+    expect([names(first), names(second)]).toEqual([
+      ['清水坂', '嵐山'],
+      ['清水坂', '嵐山'],
+    ])
+    expect(told).toBeGreaterThan(0)
+    const made = a.create(id)
+    expect([ids(first)[1], ids(second)[1]]).toEqual([made, made])
+    close()
+  })
+
+  test('each has its own view, filters and order', async () => {
+    const { through, a, id, other, first, second, gallery, close } = await pair()
+    second.setView({ sorts: [{ column: 'col_name', desc: true }] })
+    const sorted = ids(second)
+    first.setView({ filters: has('寺') })
+    await through(a.save())
+    expect([first.snapshot().viewId, second.snapshot().viewId]).toEqual(['view_table', gallery])
+    expect([ids(first), ids(second)]).toEqual([[id], sorted])
+    expect([first.snapshot().config.sorts, second.snapshot().config.filters]).toEqual([[], []])
+    expect(sorted).toHaveLength(2)
+    // At the same view, what is set for everyone holds in both.
+    second.select('view_table')
+    expect(ids(second)).toEqual([id])
+    first.setView({ filters: has('嵐') })
+    expect([ids(first), ids(second)]).toEqual([[other], [other]])
+    close()
+  })
+
+  test('someone who may only look arranges one without touching the other', async () => {
+    const { a, id, first, second, close } = await pair()
+    second.select('view_table')
+    a.setEditable(false)
+    first.setView({ filters: has('寺') })
+    expect([ids(first), ids(second).length]).toEqual([[id], 2])
+    a.setEditable(true)
+    expect([ids(first).length, ids(second).length]).toEqual([2, 2])
+    close()
+  })
+
+  test('both keep a row just changed out of their filters, each until its own filters or view change', async () => {
+    const { a, id, other, first, second, close } = await pair()
+    first.setView({ filters: has('寺') })
+    second.setView({ filters: has('清') })
+    a.edit(id, columnOf(a, 'col_name'), '鷹峯', '清水寺')
+    expect([ids(first), ids(second)]).toEqual([[id], [id]])
+    // Moving a row filters and sorts both again, and neither lets go.
+    a.move(id, null)
+    expect([ids(first), ids(second)]).toEqual([[id], [id]])
+    second.setView({ filters: has('清水') })
+    expect([ids(first), ids(second)]).toEqual([[id], []])
+    // Changed back into what the other one is looking for, it is there without being asked for.
+    a.edit(id, columnOf(a, 'col_name'), '清水寺', '鷹峯')
+    expect(ids(second)).toEqual([id])
+    a.edit(other, columnOf(a, 'col_name'), '清水坂', '嵐山')
+    expect(ids(second)).toEqual([id, other])
+    close()
+  })
+
+  test('a deletion, taking it back and a clash are the same in both', async () => {
+    const { open, through, a, id, other, first, second, close } = await pair()
+    const back = a.remove(other)
+    expect([ids(first), ids(second)]).toEqual([[id], [id]])
+    await through(a.save())
+    await through(back())
+    expect([ids(first), ids(second)]).toEqual([
+      [id, other],
+      [id, other],
+    ])
+    await through(a.save())
+    const b = await open()
+    b.edit(id, columnOf(b, 'col_name'), '清水寺（早上）', '清水寺')
+    await through(b.save())
+    a.edit(id, columnOf(a, 'col_name'), '清水寺（晚上）', '清水寺')
+    await through(a.save())
+    expect([first.snapshot().clashes, names(first)]).toEqual([second.snapshot().clashes, names(second)])
+    const [clash] = cellClashes(a)
+    if (!clash) throw new Error('no clash')
+    a.resolve(clash, 'mine')
+    expect([names(first)[0], names(second)[0]]).toEqual(['清水寺（晚上）', '清水寺（晚上）'])
+    expect([first.snapshot().clashes, second.snapshot().clashes]).toEqual([[], []])
+    close()
+  })
+
+  test('each hears of what others did, and one closed hears nothing while the other goes on', async () => {
+    const { open, through, a, id, first, second, close } = await pair()
+    const b = await open()
+    const arrived = () => [first, second].map((look) => look.snapshot().arrivals)
+    const before = arrived()
+    b.edit(id, columnOf(b, 'col_name'), '清水寺（早上）', '清水寺')
+    await through(b.save())
+    await through(a.sync())
+    expect(arrived()).toEqual(before.map((n) => n + 1))
+
+    let told = 0
+    second.subscribe(() => told++)
+    second.takeOpen = () => false
+    expect(a.takeOpen()).toBe(false)
+    second.close()
+    expect(a.takeOpen()).toBe(true)
+    a.edit(id, columnOf(a, 'col_name'), '清水坂', '清水寺（早上）')
+    await through(a.save())
+    expect([told, names(first)[0]]).toEqual([0, '清水坂'])
     close()
   })
 })
