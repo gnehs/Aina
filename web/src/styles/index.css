@@ -909,6 +909,10 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
+.titlebar-slot {
+  display: contents;
+}
+
 .titlebar-action {
   flex: none;
 

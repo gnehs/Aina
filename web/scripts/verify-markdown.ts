@@ -151,8 +151,19 @@ await step(page, '表格拖不出欄寬，選單沒有顏色和欄標題', async
   await page.keyboard.press('Escape')
 })
 
+/** The button stands in the title bar, right before the details button and level with it. */
+async function inTitleBar(p: Page) {
+  const bar = p.locator('.titlebar')
+  const mine = await bar.getByRole('button', { name: 'Markdown', exact: true }).boundingBox()
+  const next = await bar.getByRole('button', { name: '詳細資訊' }).boundingBox()
+  assert(mine && next, 'no Markdown or details button in the title bar')
+  const gap = next.x - (mine.x + mine.width)
+  assert(gap >= 0 && gap < 12 && Math.abs(mine.y - next.y) < 2, `beside the details: ${JSON.stringify([mine, next])}`)
+}
+
 await step(page, '切到 Markdown：不改就不存，內容和原本一樣', async () => {
   await page.locator('.save-status [data-state="saved"]').waitFor()
+  await inTitleBar(page)
   const before = await read()
   const count = saves
   await toggle(page).click()
@@ -437,6 +448,8 @@ await step(page, '手機和深色：兩個分頁切換', async () => {
     await other.page.goto(url)
     await source(other.page).waitFor()
     await checkNoOverflow(other.page, '.doc')
+    await inTitleBar(other.page)
+    await checkNoOverflow(other.page, '.titlebar')
     await shot(other.page, name)
     if ('mobile' in opts) {
       assert(!(await preview(other.page).isVisible()), 'both panes show on a phone')

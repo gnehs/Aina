@@ -27,6 +27,7 @@ import { Switcher } from '../sidebar/Switcher'
 import { Details, DetailsButton } from './Details'
 import { EmptyHero } from './EmptyHero'
 import { FileCrumbs } from './FileCrumbs'
+import { MarkdownSlot } from './MarkdownButton'
 import { NodePage } from './NodePage'
 import { NoProjects } from './NoProjects'
 import { PastPage } from './PastPage'
@@ -145,7 +146,12 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
         ) : null}
         {project && node && !isReadOnly(project) ? <SaveSlot /> : null}
         {mark ? <OnDemand key={node?.id} of={mark} fallback={null} quiet /> : null}
-        {project && node ? <DetailsButton /> : null}
+        {project && node ? (
+          <>
+            <MarkdownSlot />
+            <DetailsButton />
+          </>
+        ) : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}
       </header>
 
