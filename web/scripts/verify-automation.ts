@@ -40,6 +40,7 @@ const PORT = Number(process.env.VERIFY_PORT ?? 3987)
 const BASE = `http://localhost:${PORT}`
 const PROJECT = '東京賞櫻'
 const AGENT = 'Rakazo'
+const OUT = new URL('../out/automation/', import.meta.url).pathname
 
 const { step, open, shot, finish } = createScript({
   name: 'automation',
@@ -243,12 +244,16 @@ try {
   })
 
   const PASSWORD = 'made-up-password-1'
+  const exact = { exact: true } as const
+  /** What a field holds, by the name of the field. */
+  const content = (at: Locator, field: string) => at.getByLabel(`「${field}」的內容`, exact)
+  const field = (at: Locator, name: string) => at.locator(`.secret-field[data-field="${name}"]`)
   /** Fills the form that is open for a login. */
   const fillLogin = async (at: Locator, name: string, username: string, site: string) => {
-    await at.getByLabel('名稱').fill(name)
-    await at.getByLabel('帳號', { exact: true }).fill(username)
-    await at.getByLabel('密碼', { exact: true }).fill(PASSWORD)
-    await at.getByLabel('能送往的網站').fill(site)
+    await at.getByLabel('名稱', exact).fill(name)
+    await content(at, '帳號').fill(username)
+    await content(at, '密碼').fill(PASSWORD)
+    await at.getByLabel('網站', exact).fill(site)
     await at.getByRole('button', { name: '儲存' }).click()
   }
   const noValue = async () => {
@@ -257,40 +262,169 @@ try {
     )
     assert(!shown.includes('made-up'), 'a password or a key is on the page')
   }
+  /** The whole of the form that is open, which is often longer than the screen. */
+  const form = async (p: Page, name: string) => {
+    const size = p.viewportSize()
+    assert(size, 'no viewport')
+    await p.setViewportSize({ width: size.width, height: 3000 })
+    await p.locator('form.secret-form').screenshot({ path: join(OUT, `${name}.png`) })
+    await p.setViewportSize(size)
+  }
+  const sentTo = (p: Page, action: string) => {
+    const bodies: { agreed?: string[] }[] = []
+    p.on('request', (r) => {
+      if (r.url().endsWith(`/api/actions/${action}`)) bodies.push(r.postDataJSON())
+    })
+    return bodies
+  }
+  const saves = sentTo(page, 'secrets.save_mine')
 
-  await step(page, '密碼管理器在設定裡：先選帳號密碼，存好後看不到密碼，改網站要重填', async () => {
+  await step(page, '密碼管理器在設定裡：先選類型，帳號密碼存好後看不到密碼，改網站要先重填', async () => {
     await openSettings(page, '密碼管理器')
     const dialog = settingsDialog(page)
     await dialog.getByRole('button', { name: '新增', exact: true }).click()
     assert(await dialog.getByRole('radio', { name: '帳號密碼' }).isChecked(), 'a login is not first')
+    assert(await dialog.getByRole('radio', { name: '只在這些網站' }).isChecked(), 'a login goes anywhere')
+    await form(page, 'form-login')
     await fillLogin(dialog, '電子發票', 'ann@example.com', 'localhost')
     await dialog.getByText('「localhost」不是網域').waitFor()
-    await dialog.getByLabel('能送往的網站').fill('www.example.com')
+    await dialog.getByLabel('網站', exact).fill('www.example.com')
     await dialog.getByRole('button', { name: '儲存' }).click()
     await dialog.getByText('帳號 ann@example.com').waitFor()
-    await dialog.getByText('送往 www.example.com').waitFor()
+    await dialog.getByText('能用在 www.example.com').waitFor()
     await noValue()
-    await dialog.getByRole('button', { name: '修改「電子發票」' }).click()
-    await dialog.getByLabel('能送往的網站').fill('other.example.com')
-    await dialog.getByRole('button', { name: '儲存' }).click()
-    await dialog.getByLabel('密碼', { exact: true }).and(page.locator('[aria-invalid="true"]:focus')).waitFor()
-    await dialog.getByRole('button', { name: '取消' }).click()
 
+    await dialog.getByRole('button', { name: '修改「電子發票」' }).click()
+    assert((await dialog.getByRole('radio', { name: '身分資料' }).count()) === 0, 'the kind can be changed')
+    assert((await content(dialog, '密碼').getAttribute('placeholder')) === '已存，要換才填', 'not told it is kept')
+    await dialog.getByLabel('網站', exact).fill('other.example.com')
+    await field(dialog, '密碼').getByText('改了能用的網站，要重新填這一欄。').waitFor()
+    const before = saves.length
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await content(dialog, '密碼').and(page.locator(':invalid:focus')).waitFor()
+    assert(saves.length === before, 'it was sent for the server to turn down')
+    await dialog.getByRole('button', { name: '取消' }).click()
+  })
+
+  await step(page, '身分資料：預設不限網站；欄位能改名、換種類、加和刪，沒填的不存', async () => {
+    const dialog = settingsDialog(page)
+    await dialog.getByRole('button', { name: '新增', exact: true }).click()
+    await dialog.getByRole('radio', { name: '身分資料' }).check()
+    // Choosing with the keys stays on the choice.
+    await dialog.getByRole('radio', { name: '身分資料' }).and(page.locator(':focus')).waitFor()
+    assert((await dialog.locator('.secret-field').count()) === 12, 'not the twelve fields')
+    assert(await dialog.getByRole('radio', { name: '不限網站' }).isChecked(), 'an identity lists sites')
+    await dialog.getByText('AI 夥伴第一次在某個網站填隱藏欄位前會先問你。').waitFor()
+    for (const name of ['護照號碼', '身分證字號']) {
+      assert((await content(dialog, name).getAttribute('type')) === 'password', `${name} is in the open`)
+    }
+    await dialog.getByLabel('名稱', exact).fill('我的護照')
+    await content(dialog, '護照英文姓').fill('WANG')
+    await content(dialog, '護照號碼').fill('made-up-passport-9')
+    await field(dialog, '電話').getByLabel('欄位名稱').fill('手機')
+    await content(dialog, '手機').fill('0900000000')
+    await dialog.getByRole('button', { name: '刪除欄位「地址」' }).click()
+    await dialog.getByRole('button', { name: '加欄位' }).click()
+    // The new one has the focus, and is hidden until she says otherwise.
+    const added = dialog.locator('.secret-field').last()
+    await added.getByLabel('欄位名稱').and(page.locator(':focus')).waitFor()
+    await page.keyboard.type('常客編號')
+    assert((await added.getByRole('combobox').inputValue()) === 'hidden', 'a new field is in the open')
+    await added.getByRole('combobox').selectOption({ label: '文字：AI 夥伴看得到' })
+    await content(dialog, '常客編號').fill('1234')
+    await content(dialog, '身分證字號').fill('12')
+    await field(dialog, '身分證字號').getByText('網站把它顯示出來時可能遮不住。').waitFor()
+    await content(dialog, '身分證字號').fill('')
+    await form(page, 'form-identity')
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await dialog.locator('form.secret-form').waitFor({ state: 'detached' })
+    await noValue()
+
+    await dialog.getByRole('button', { name: '修改「我的護照」' }).click()
+    const names = await dialog
+      .locator('.secret-field')
+      .evaluateAll((all) => all.map((e) => e.getAttribute('data-field')))
+    assert(names.join() === '護照英文姓,護照號碼,手機,常客編號', `saved: ${names}`)
+    // Text that is hidden stays as it is; read again, it has to be typed.
+    const surname = field(dialog, '護照英文姓').getByRole('combobox')
+    await surname.selectOption('hidden')
+    assert((await content(dialog, '護照英文姓').getAttribute('required')) === null, 'asked to type it again')
+    await field(dialog, '護照號碼').getByRole('combobox').selectOption('text')
+    await field(dialog, '護照號碼').getByText('要改成文字，得重新填內容。').waitFor()
+    assert((await content(dialog, '護照號碼').inputValue()) === '', 'what was hidden is shown')
+    await field(dialog, '護照號碼').getByRole('combobox').selectOption('hidden')
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await dialog.locator('form.secret-form').waitFor({ state: 'detached' })
+    await dialog.getByRole('button', { name: '修改「我的護照」' }).click()
+    assert((await surname.inputValue()) === 'hidden', 'it is still text')
+    await dialog.getByRole('button', { name: '取消' }).click()
+  })
+
+  await step(page, '自訂：欄位自己取名，可以不限網站，也可以不給 AI 夥伴用', async () => {
+    const dialog = settingsDialog(page)
+    await dialog.getByRole('button', { name: '新增', exact: true }).click()
+    await dialog.getByRole('radio', { name: '自訂' }).check()
+    await dialog.getByLabel('名稱', exact).fill('社區門禁')
+    await dialog.getByLabel('欄位名稱').fill('住戶代碼')
+    await content(dialog, '住戶代碼').fill('A-12-7')
+    assert(await dialog.getByRole('radio', { name: '只在這些網站' }).isChecked(), 'goes anywhere unasked')
+    await dialog.getByRole('radio', { name: '不限網站' }).check()
+    assert((await dialog.getByLabel('網站', exact).count()) === 0, 'still asks for sites')
+    await dialog.getByRole('checkbox', { name: 'AI 夥伴可以使用' }).uncheck()
+    await form(page, 'form-custom')
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await dialog.getByText('AI 夥伴不能使用').waitFor()
+  })
+
+  await step(page, '金鑰：一定列網站，金鑰欄不能刪也不能改成文字', async () => {
+    const dialog = settingsDialog(page)
     await dialog.getByRole('button', { name: '新增', exact: true }).click()
     await dialog.getByRole('radio', { name: '金鑰' }).check()
-    // Choosing with the keys stays on the choice.
-    await dialog.getByRole('radio', { name: '金鑰' }).and(page.locator(':focus')).waitFor()
-    await dialog.getByLabel('名稱').fill('GitHub（只能讀）')
-    await dialog
-      .getByLabel('金鑰', { exact: true })
-      .and(page.locator('input[type="password"]'))
-      .fill('ghp_made-up-for-this-test')
-    await dialog.getByLabel('能送往的網站').fill('api.github.com')
+    assert((await dialog.getByRole('radio', { name: '不限網站' }).count()) === 0, 'a key may go anywhere')
+    assert((await dialog.getByRole('button', { name: /^刪除欄位/ }).count()) === 0, 'the key can be deleted')
+    assert(await field(dialog, '金鑰').getByRole('combobox').isDisabled(), 'the key can be made text')
+    await dialog.getByLabel('名稱', exact).fill('GitHub（只能讀）')
+    await content(dialog, '金鑰').and(page.locator('input[type="password"]')).fill('ghp_made-up-for-this-test')
+    await dialog.getByLabel('網站', exact).fill('api.github.com')
+    await form(page, 'form-key')
     await dialog.getByRole('button', { name: '儲存' }).click()
-    await dialog.getByText('送往 api.github.com').waitFor()
+    await dialog.getByText('能用在 api.github.com').waitFor()
     await noValue()
     await dismissToasts(page)
     await shot(page, 'secrets')
+    await closeSettings(page)
+  })
+
+  await step(page, '同意過的網站列在項目裡，可以逐一移除；AI 夥伴讀文字欄位有紀錄', async () => {
+    assert(mcp, 'no MCP client')
+    type Listed = { secrets: { id: string; name: string }[] }
+    const passport = must(await tool<Listed>(mcp, 'list_secrets', {})).secrets.find((x) => x.name === '我的護照')
+    assert(passport, 'the agent does not see it')
+    const read = JSON.stringify(must(await tool(mcp, 'list_secrets', { secretId: passport.id })))
+    assert(read.includes('0900000000') && !read.includes('made-up'), read)
+    // Sites are agreed to by answering an agent in its browser, which there is none of here.
+    const origins = ['https://www.example.com:8443', 'https://checkin.example.com']
+    await page.route('**/api/actions/secrets.mine', async (route) => {
+      const response = await route.fetch()
+      const body = (await response.json()) as { value: { secrets: { name: string; agreed: object[] }[] } }
+      for (const item of body.value.secrets) {
+        if (item.name === '我的護照') {
+          item.agreed = origins.map((origin) => ({ origin, by: '小安', at: new Date().toISOString() }))
+        }
+      }
+      await route.fulfill({ response, json: body })
+    })
+    await openSettings(page, '密碼管理器')
+    const dialog = settingsDialog(page)
+    await dialog.getByText(/讀了「/).waitFor({ state: 'attached' })
+    await dialog.getByRole('button', { name: '修改「我的護照」' }).click()
+    await dialog.getByRole('button', { name: `移除 ${origins[0]}` }).click()
+    await dialog.getByRole('button', { name: `移除 ${origins[0]}` }).waitFor({ state: 'detached' })
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await dialog.locator('form.secret-form').waitFor({ state: 'detached' })
+    assert(saves.at(-1)?.agreed?.join() === origins[1], JSON.stringify(saves.at(-1)?.agreed))
+    await page.unroute('**/api/actions/secrets.mine')
+    await dismissToasts(page)
     await closeSettings(page)
   })
 
@@ -298,23 +432,24 @@ try {
     await page.goto(`${BASE}/p/${projectId}`)
     await main.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
     await page.getByRole('menuitem', { name: '密碼管理器' }).click()
-    await main.getByText('還沒有帳號密碼或金鑰').waitFor()
+    await main.getByText('還沒有項目').waitFor()
     assert(page.url() === `${BASE}/p/${projectId}/passwords`, page.url())
     await main.getByRole('button', { name: '新增', exact: true }).click()
     await fillLogin(main, '訂房帳號', 'trip@example.com', 'booking.example.com')
     await main.getByText('帳號 trip@example.com').waitFor()
     await main.getByRole('button', { name: '新增', exact: true }).click()
     await main.getByRole('radio', { name: '金鑰' }).check()
-    await main.getByLabel('名稱').fill('訂房網站')
-    await main.locator('input[name="value"]').fill('another-made-up-key')
-    await main.getByLabel('能送往的網站').fill('api.example.com')
+    await main.getByLabel('名稱', exact).fill('訂房網站')
+    await content(main, '金鑰').fill('another-made-up-key')
+    await main.getByLabel('網站', exact).fill('api.example.com')
     await main.getByRole('button', { name: '儲存' }).click()
-    await main.getByText('送往 api.example.com').waitFor()
+    await main.getByText('能用在 api.example.com').waitFor()
     await noValue()
     assert(mcp, 'no MCP client')
     const seen = JSON.stringify(must(await tool(mcp, 'list_secrets', {})))
-    assert(seen.includes('GitHub') && seen.includes('訂房網站') && !seen.includes('made-up'), seen)
-    assert(!seen.includes('訂房帳號') && !seen.includes('電子發票'), seen)
+    for (const name of ['GitHub', '訂房網站', '訂房帳號', '電子發票', '我的護照']) assert(seen.includes(name), seen)
+    // Not the one she keeps from agents, and no content of any.
+    assert(!seen.includes('社區門禁') && !seen.includes('made-up') && !seen.includes('@example.com'), seen)
     await dismissToasts(page)
     await shot(page, 'passwords')
     // Each kind has its picture, which the build brings only for names it can read.
@@ -325,17 +460,25 @@ try {
 
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     await phone.page.goto(`${BASE}/p/${projectId}/passwords`)
-    await phone.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).tap()
+    const small = phone.page.getByRole('main')
+    await small.getByRole('button', { name: '新增', exact: true }).tap()
+    await small.getByRole('radio', { name: '身分資料' }).check()
+    await content(small, '中文姓名').fill('王小安')
+    await content(small, '身分證字號').fill('1234')
     await dismissToasts(phone.page)
     await checkNoOverflow(phone.page, 'main')
+    const wide = await small.locator('form.secret-form').evaluate((f) => f.scrollWidth - f.clientWidth)
+    assert(wide <= 0, `the form scrolls sideways by ${wide}`)
+    await small.locator('.secret-field').first().scrollIntoViewIfNeeded()
     await shot(phone.page, 'passwords-mobile-dark')
+    await form(phone.page, 'form-identity-mobile-dark')
     const faded = await checkIconsOpaque(phone.page)
     assert(faded.length === 0, faded.join('; '))
     await phone.context.close()
 
     // The automations' page leads here, and no longer keeps keys itself.
     await show()
-    assert((await main.getByText('送往 api.example.com').count()) === 0, 'keys are still on the automations page')
+    assert((await main.getByText('能用在 api.example.com').count()) === 0, 'keys are still on the automations page')
     await main.getByRole('link', { name: '密碼管理器' }).click()
     await main.getByText('帳號 trip@example.com').waitFor()
     await show()

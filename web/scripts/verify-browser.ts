@@ -33,6 +33,7 @@ import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
+import { openDb } from '../../server/src/store/sqlite'
 import { dismissToasts, removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
@@ -48,6 +49,7 @@ const TOKEN = 'lamp-token-5519'
 /** Only ever said in the console, never as such in a page's source, which Chromium keeps in its own cache. */
 const SAID = 'lamp-serial-7731'
 const PASSWORD = 'horse-7-電池-staple'
+const PASSPORT = 'X31415926'
 
 /** The server going away at the end, and this script reading pixels of the picture. */
 const EXPECTED =
@@ -122,6 +124,7 @@ const orders: string[] = []
 const paid = () => orders.length
 const logins: string[] = []
 const uploads: string[] = []
+const checkins: string[] = []
 const look = `body{margin:0;font:18px/1.6 "PingFang TC","Noto Sans TC",sans-serif;background:#faf6ef;color:#33291c}
 header{height:72px;padding:0 48px;display:flex;align-items:center;gap:32px;background:#3c5a4a;color:#fff;font-weight:600}
 header a{color:#dfe9e2;font-weight:400}.at{position:absolute}h1{font-size:30px;margin:0}
@@ -132,7 +135,8 @@ input[type=text],input[type=password]{box-sizing:border-box;width:360px;height:4
 const html = (title: string, body: string) =>
   new Response(
     `<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>${look}</style><body><header>木與光 <a href="/">燈具</a> <a href="/login">會員</a></header>${body}`,
-    { headers: { 'content-type': 'text/html; charset=utf-8' } },
+    // As a site with members does. Without it Chromium keeps in its cache what the site itself wrote on a page.
+    { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
   )
 const shop = Bun.serve({
   port: 0,
@@ -206,6 +210,22 @@ const shop = Bun.serve({
         )
       case 'POST /scene':
         return Response.json({ ok: true, scene: '晚餐', lamps: [{ id: 1, level: 40 }] })
+      case 'GET /checkin':
+        return html(
+          '線上報到',
+          `<form method="post" action="/checkin"><h1 class="at" style="left:48px;top:104px">線上報到</h1>
+          <div class="at" style="left:48px;top:170px"><label for="n">英文姓</label><br><input id="n" name="n" type="text"></div>
+          <div class="at" style="left:48px;top:270px"><label for="d">護照號碼</label><br><input id="d" name="d" type="text"></div>
+          <button class="at" style="left:48px;top:370px">確認資料</button></form>`,
+        )
+      case 'POST /checkin': {
+        const form = new URLSearchParams(await req.text())
+        checkins.push(`${form.get('n')} ${form.get('d')}`)
+        return html(
+          '請確認',
+          `<h1 class="at" style="left:48px;top:104px">請確認</h1><p class="at" style="left:48px;top:170px;margin:0">英文姓 ${form.get('n')}<br>護照號碼 ${form.get('d')}<br>座位 12A</p>`,
+        )
+      }
       case 'POST /upload':
         uploads.push(await req.text())
         return new Response('ok')
@@ -807,6 +827,63 @@ try {
     await log.getByText('你核准了「確認付款」').waitFor()
   })
 
+  await step(page, '從密碼管理器填護照號碼：第一次先問人，AI 夥伴從頭到尾看不到', async () => {
+    // Over plain HTTP only where an admin has opened the address, which nobody can for this machine itself.
+    const db = openDb(join(dataDir, 'aina.db'))
+    db.run(
+      "INSERT INTO open_addresses (id, host, ports, browser, terminal, automation, added_by, at) VALUES ('adr_shop', 'localhost', ?, 1, 0, 0, (SELECT id FROM users LIMIT 1), 'T')",
+      [JSON.stringify([shop.port])],
+    )
+    db.close()
+    await call(page, 'secrets.save_mine', {
+      ...{ kind: 'identity', name: '我的護照', sites: null, agents: true },
+      fields: [
+        { name: '護照英文姓', kind: 'text', value: 'LIN' },
+        { name: '護照號碼', kind: 'hidden', value: PASSPORT },
+      ],
+    })
+    type Items = { secrets: { id: string; name: string; fields: { name: string; value?: string }[] }[] }
+    const listed = must(await tool<Items>(client(), 'list_secrets', {})).secrets.find((s) => s.name === '我的護照')
+    assert(listed, 'the item is not listed')
+    const secretId = listed.id
+    const item = must(await tool<Items>(client(), 'list_secrets', { secretId })).secrets[0]
+    assert(item?.fields.find((f) => f.name === '護照英文姓')?.value === 'LIN', 'its text cannot be read')
+    const heard = [JSON.stringify(item)]
+    const form = await use<Read>('browser_open', { url: `${SITE}/checkin`, tab, read: true })
+    const [name, number] = [refOf(form, /textbox "英文姓"/), refOf(form, /textbox "護照號碼"/)]
+    await act({ action: 'type', ref: name, text: 'LIN' })
+    const fill = { action: 'fill', ref: number, secretId, field: '護照號碼', reason: '線上報到' }
+    const held = await refused('browser_act', { tab, ...fill })
+    assert(held.includes('request_approval'), held)
+    const ask = { tab, ref: number, secretId, what: '幫你線上報到', waitSeconds: 0 }
+    await use('request_approval', ask)
+    const card = page.locator('.browser-card')
+    await card.getByText(SITE, { exact: true }).waitFor()
+    await card.getByText('護照號碼', { exact: true }).waitFor()
+    await shot(page, 'fill-ask')
+    await card.getByRole('button', { name: '同意', exact: true }).click()
+    await card.waitFor({ state: 'detached' })
+    heard.push(JSON.stringify(await act({ ...fill, read: true })))
+    const filled = refOf(await read(), /確認資料/)
+    const { approvalId } = await use<{ approvalId: string }>('request_approval', {
+      ...{ tab, ref: filled, kind: 'send', what: '送出報到資料', waitSeconds: 0 },
+    })
+    await card.getByRole('button', { name: '核准這一次' }).click()
+    const done = await act({ action: 'click', ref: filled, approvalId, read: true })
+    heard.push(JSON.stringify(done))
+    assert(checkins[0] === `LIN ${PASSPORT}`, 'the site did not get what was filled in')
+    assert(done.title === '請確認' && done.page.includes('座位 12A'), done.page)
+    const looked = (await client().callTool({ name: 'browser_screenshot', arguments: { projectId, tab } })) as {
+      content: { type: string; data?: string }[]
+    }
+    const picture = looked.content.find((c) => c.type === 'image')?.data
+    assert(picture, 'no picture')
+    await Bun.write(join(OUT, 'fill-agent-sees.jpg'), Buffer.from(picture, 'base64'))
+    assert(!heard.some((h) => h.includes(PASSPORT)), 'the agent was told the number')
+    await log.getByText('我的護照').first().waitFor()
+    await shot(page, 'fill-done')
+  })
+
   await step(page, '下載進檔案庫，再從檔案庫交給網頁', async () => {
     const cart = await use<Read>('browser_open', { url: `${SITE}/cart`, tab, read: true })
     await act({ action: 'click', ref: refOf(cart, /下載估價單/), reason: '留一份估價單' })
@@ -1376,7 +1453,7 @@ try {
     assert(chromiums() > 0, 'no agent browser was running, so this proves nothing')
     await stopServer(server)
     assert(chromiums() === 0, `${chromiums()} left`)
-    const needles = [PASSWORD, encodeURIComponent(PASSWORD), 'horse-7', SAID].flatMap((s) => [
+    const needles = [PASSWORD, encodeURIComponent(PASSWORD), 'horse-7', SAID, PASSPORT].flatMap((s) => [
       Buffer.from(s),
       Buffer.from(s, 'utf16le'),
     ])
@@ -1389,7 +1466,7 @@ try {
       assert(!needles.some((n) => bytes.includes(n)), `the password or what the console said is in ${name}`)
     }
     assert(looked > 20, `only ${looked} files`)
-    for (const s of ['horse-7', SAID, TOKEN]) assert(!server.log().includes(s), `${s} is in the server log`)
+    for (const s of ['horse-7', SAID, TOKEN, PASSPORT]) assert(!server.log().includes(s), `${s} is in the server log`)
   })
   await browser.close()
   const kb = pictures.toSorted((a, b) => a - b).map((n) => Math.round(n / 1024))
