@@ -27,6 +27,7 @@ import {
   connect,
   createScript,
   dismissToasts,
+  fromVersion,
   must,
   removeSamples,
   setupLink,
@@ -599,20 +600,25 @@ try {
 
   await step(page, '下線之後、再換上舊版之後，都還找得到「連資料一起倒回」', async () => {
     const before = (await names()).filter((n) => !['1970-01-01', 'undefined', 'NaN'].includes(n))
-    const nine = page.locator('[data-version="9"]').getByRole('button', { name: '連資料一起倒回' })
+    const details = page.locator('#node-details')
+    const nine = page.getByRole('menuitem', { name: '連資料一起倒回' })
+    const openNine = () => details.getByRole('button', { name: '第 9 版的動作' }).click()
     await page.getByRole('button', { name: '詳細資訊' }).click()
-    await page.getByRole('button', { name: '下線', exact: true }).click()
+    await fromVersion(details, 8, '下線')
     await question(page).getByRole('button', { name: '下線', exact: true }).click()
     await toasted('已下線').getByRole('button', { name: '連資料一起倒回' }).waitFor()
+    await openNine()
     await nine.waitFor()
+    await page.keyboard.press('Escape')
     assert((await live()) === null, 'still live')
     // Not `look`: the errors folded away at the end of the column have a long line, which scrolls once it is open.
     await shot(page, 'rewind-taken-down')
     await dismissToasts(page)
-    await page.getByRole('button', { name: '回到第 8 版' }).click()
+    await fromVersion(details, 8, '回到這版')
     await toasted('第 8 版上線了').getByRole('button', { name: '連資料一起倒回' }).waitFor()
     await page.getByText('第 9 版上線後寫的資料還在').waitFor()
     await shot(page, 'rewind-went-back')
+    await openNine()
     await nine.click()
     await question(page).getByText('APP 換回第 8 版。').waitFor()
     await question(page).getByRole('button', { name: '倒回', exact: true }).click()
