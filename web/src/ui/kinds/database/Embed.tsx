@@ -9,7 +9,7 @@ import { isReadOnly, type NodeId, type ProjectId, type RestorePointId } from '..
 import { navigate } from '../../../state/router'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
-import { useMediaQuery, useTryAgain } from '../../hooks'
+import { useMediaQuery } from '../../hooks'
 import { NodeIcon } from '../../icons'
 import {
   type BlockMemory,
@@ -24,16 +24,16 @@ import {
 import { today } from './dates'
 import { EmbedTable } from './EmbedTable'
 import type { OpenEditor } from './editing'
-import { follow, placeOf } from './embedded'
+import { placeOf } from './embedded'
 import { Gallery } from './Gallery'
 import type { TableLook } from './look'
 import { useNames } from './names'
 import { RowMonth } from './RowMonth'
 import { RowWindows, useCalledOffDeletes, useRowWork } from './rows'
-import type { TableSession, TableState } from './session'
 import { pageLook, pastSession, sessionFor, showPastView } from './sessions'
 import { Timeline } from './Timeline'
 import { knownTables, useKnownTables } from './tables'
+import { type Access, unsaved, useFollow } from './useFollow'
 import { ViewSwitch } from './ViewSwitch'
 import { InProject } from './values'
 
@@ -44,8 +44,6 @@ const PAGES = { table: [10, 20], timeline: [10, 20], gallery: [6, 12] } as const
 /** Room kept while loading what was never shown here; after that it is how tall it was. */
 const ROOM = { table: 420, calendar: 640, timeline: 480, gallery: 420 } as const
 
-/** `gone`: the project is not among the person's any more, which is not the same as only being let look. */
-type Access = 'edit' | 'look' | 'gone'
 function useAccess(projectId: ProjectId, at: RestorePointId | null): Access {
   return useWorkspace((s) => {
     const project = s.projects.find((p) => p.id === projectId)
@@ -53,38 +51,6 @@ function useAccess(projectId: ProjectId, at: RestorePointId | null): Access {
     return at || isReadOnly(project) ? 'look' : 'edit'
   })
 }
-
-/**
- * Keeps a table up to date while `wanted`. Nothing here runs on a timer: it is asked again when the clock of
- * its project moves, which the page hears of anyway.
- */
-function useFollow(
-  session: TableSession | null,
-  projectId: ProjectId,
-  { wanted, access, past }: { wanted: boolean; access: Access; past: boolean },
-) {
-  const clock = useWorkspace((s) => (past ? 0 : (s.clocks[projectId] ?? 0)))
-  const [unanswered, setUnanswered] = useState(false)
-  useEffect(() => {
-    if (!session) return
-    // The server is left to say that it is out of reach, as on the database's own page: what was not saved is
-    // kept for that reason then, and not for having to stay as it is.
-    if (access === 'gone') return void session.sync()
-    session.setEditable(access === 'edit')
-    // Back after signing in again: what waited for that goes out now.
-    session.retry()
-  }, [session, access])
-  const ask = useCallback(async () => {
-    if (session) setUnanswered(!(await follow(session, clock)))
-  }, [session, clock])
-  useEffect(() => {
-    if (wanted) void ask()
-  }, [wanted, ask])
-  useTryAgain(wanted && unanswered, ask)
-}
-
-const unsaved = ({ clashes, refused, save, stranded }: TableState) =>
-  clashes.length > 0 || refused.length > 0 || save.kind === 'failed' || save.kind === 'offline' || stranded !== null
 
 export function DatabaseEmbed({ blockId, nodeId, projectId, node, view }: EmbedProps) {
   const embeds = useContext(EmbedsContext)
