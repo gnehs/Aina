@@ -341,7 +341,7 @@ npm 软件包最多 {{packages}} 个（含它们用到的）、压缩后共 {{pa
 ## 流程
 
 1. 有 `run_command` 可以用时，直接在 Aina 里改：这个 repo 就在 `~/app`，`git pull`、`git push` 和 `pnpm add` 都不用登录。没有时，从 `get_app` 的 `repo` clone 到自己的电脑。以 `get_app` 的 `howTo` 为准。
-2. 改程序，`bun run typecheck`，`git commit`，`git push`。推上去就会上线，写到一半的不要推。push 的输出会写构建结果和上线了没，错误附文件和行号。构建失败时旧版照常。
+2. 改程序，`bun run typecheck`，`git commit`，`git push`。推上去就会上线，写到一半的不要推。push 的输出会写构建结果和上线了没，错误附文件和行号。构建失败时旧版照常。上线前会自动建还原点；建不起来就不上线，旧版照常，请主人看存储空间。
    要让人边看边改时，在 `~/app/apps/<名称>` 跑 `aina-dev`，再请他打开 `get_app` 的 `devUrl`。保存后他的画面马上更新，数据只能读。改了 `aina.json` 要先 push 才算数。设置都是平台的，不要另外写 `vite.config`。
 3. 用 MCP 的 `get_app` 看版本、构建错误，和 APP 运行时的错误。
 4. 马上自己试一次。主人允许你用浏览器时，`browser_open` 的 `app` 填 `{ "nodeId": "这个 APP 的编号", "version": "preview" }`，用 `browser_read` 看画面，用 `browser_devtools` 看控制台和请求。错误的位置是 repo 里的文件和行号。
