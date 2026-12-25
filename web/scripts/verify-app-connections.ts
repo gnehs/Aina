@@ -26,7 +26,9 @@ import {
   connect,
   createScript,
   dismissToasts,
+  fromVersion,
   must,
+  openReach,
   removeSamples,
   setupLink,
   startServer,
@@ -154,13 +156,23 @@ try {
     await button.waitFor()
     if (!(await details(p).isVisible())) await button.click()
     await details(p).getByRole('heading', { name: '連到哪裡', exact: true }).waitFor()
+    await openReach(details(p))
+  }
+  const unfolded = (p: Page) =>
+    details(p)
+      .locator('.app-reach-section > details')
+      .evaluate((d: HTMLDetailsElement) => d.open)
+  /** Once what the page asks for every few seconds has come back and been drawn. */
+  const readAgain = async (p: Page) => {
+    await p.waitForResponse((r) => r.url().endsWith('/api/actions/apps.connections'))
+    await p.waitForTimeout(300)
   }
   const button = (p: Page, name: string) => details(p).getByRole('button', { name, exact: true })
   /** An address stands out from the name under it. */
   const addressFirst = async (p: Page) => {
     const of = item(p, 'https://photos.example.com')
     const [address, called] = await Promise.all(
-      [of.locator('strong').first(), of.getByText('AI 夥伴取的名稱')].map((l) =>
+      [of.locator('strong').first(), of.getByText('可以連 · 只讀取')].map((l) =>
         l.evaluate((e) => ({
           weight: Number(getComputedStyle(e).fontWeight),
           size: Number.parseFloat(getComputedStyle(e).fontSize),
@@ -240,12 +252,14 @@ try {
       assert(await toggle(page, host).isChecked(), `${host} is not open`)
     }
     await addressFirst(page)
-    await immich.getByText('只讀取', { exact: true }).waitFor()
+    await item(page, 'https://photos.example.com').getByText('可以連 · 只讀取', { exact: true }).waitFor()
+    // One service at an address needs no name of its own.
+    assert((await immich.getByText('AI 夥伴取的名稱').count()) === 0, 'named though alone')
     await immich.getByText('每個人用自己的金鑰').waitFor()
     await immich.getByText('它看不到金鑰，但看得到用金鑰讀到的內容').waitFor()
     assert((await immich.getByRole('radio').count()) === 0, 'a choice for what only reads')
     const library = row(page, 'library')
-    await library.getByText('讀取和修改', { exact: true }).waitFor()
+    await item(page, 'https://library.example.com').getByText('可以連 · 讀取和修改', { exact: true }).waitFor()
     assert(await library.getByRole('radio', { name: '只能讀取' }).isChecked(), 'not the safe one by default')
     await library.getByText('送出去的收不回來').waitFor()
     await row(page, 'nas').getByText('管理員先在「設定」把它開放給「平台代發」').waitFor()
@@ -270,6 +284,17 @@ try {
     }
   })
 
+  await step(page, '有事要處理時自己打開；收起來之後，重新讀取不會再打開', async () => {
+    await details(page).locator('.app-reach-section summary').click()
+    assert(!(await unfolded(page)), 'it did not close')
+    await readAgain(page)
+    await readAgain(page)
+    assert(!(await unfolded(page)), 'what was seen already opened it again')
+    await dismissToasts(page)
+    await shot(page, 'folded')
+    await details(page).locator('.app-reach-section summary').click()
+  })
+
   await step(page, '貼金鑰：太短的被退回並說原因，存好後欄位收起，畫面上沒有金鑰', async () => {
     const immich = row(page, 'immich')
     await immich.getByLabel('你的 photos.example.com 金鑰').fill('有空白的 金鑰值一二三')
@@ -284,6 +309,8 @@ try {
     await library.getByRole('button', { name: '儲存金鑰' }).click()
     await library.getByText('已放好給大家用的金鑰（也能修改）').waitFor()
     await page.getByText('連接你的 photos.example.com，這個 APP 才看得到你的資料').waitFor({ state: 'detached' })
+    await readAgain(page)
+    assert(await unfolded(page), 'it closed under her hands once nothing was left to do')
     await hasNoKey(page)
     await page.emulateMedia({ colorScheme: 'dark' })
     await clean(page)
@@ -398,7 +425,7 @@ try {
     await clean(page)
     await shot(page, 'owner-closed')
     await toggle(page, 'library.example.com').click()
-    await closed.getByText('可以連', { exact: true }).waitFor()
+    await closed.getByText('可以連 · 讀取和修改', { exact: true }).waitFor()
   })
 
   await step(page, '還沒上線的新版：上線版還在用的金鑰有註明，沒有要重貼的成員不會被叫去貼', async () => {
@@ -437,7 +464,7 @@ try {
     })
     await toApp(page)
     await openConnections(page)
-    await details(page).getByText('還留著的金鑰', { exact: true }).waitFor()
+    await details(page).getByRole('heading', { name: '還留著的金鑰', exact: true }).waitFor()
     assert((await details(page).locator('[data-kept]').count()) === 2, 'her own key and the shared one')
     await details(page).locator('.app-kept').scrollIntoViewIfNeeded()
     await clean(page)
@@ -539,11 +566,9 @@ try {
     await dialog.getByRole('button', { name: '上線', exact: true }).click()
     await dialog.waitFor({ state: 'detached' })
     // Going back is one press: what that version names is still open.
+    await fromVersion(details(page), version.number, '回到這版')
     await details(page)
-      .getByRole('button', { name: `回到第 ${version.number} 版`, exact: true })
-      .click()
-    await details(page)
-      .getByRole('heading', { name: `上線版：第 ${version.number} 版` })
+      .getByRole('region', { name: new RegExp(`^第 ${version.number} 版\\s*上線中`) })
       .waitFor()
     assert((await seen()).live?.buildId === version.buildId, 'the earlier version is live again')
 
@@ -557,7 +582,7 @@ try {
       '把「相簿」開放給專案成員',
     ]
     const openHistory = async (menu: Locator) => {
-      await menu.getByRole('button', { name: /的動作$/ }).click()
+      await menu.getByRole('button', { name: /^「.*」的動作$/ }).click()
       await page.getByRole('menuitem', { name: '修改紀錄' }).click()
       await line(published).waitFor()
       for (const words of told) {

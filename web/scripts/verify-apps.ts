@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Frame, type Page, webkit } from 'playwright'
-import { removeSamples } from './harness'
+import { access, fromVersion, removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -615,7 +615,8 @@ try {
     if (!(await details.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     await details.waitFor()
   }
-  const liveIs = (n: number) => details.getByRole('heading', { name: `上線版：第 ${n} 版` }).waitFor()
+  const liveIs = (n: number) => details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
+  const opening = access(details)
   /** Clicks a link that opens a tab of its own, and hands that tab over. */
   const popup = async (p: Page, click: () => Promise<void>) => {
     const [tab] = await Promise.all([p.waitForEvent('popup'), click()])
@@ -664,12 +665,15 @@ try {
     await openDetails()
     await version(page, 1).waitFor()
     await details.getByText('還沒有上線。').waitFor()
-    await details.getByRole('radio', { name: '有連結的人' }).click()
+    await opening.choose('有連結的人')
     const asked = page.getByRole('alertdialog')
     await asked.getByText('這個 APP 還沒有上線').waitFor()
     assert(!(await asked.innerText()).includes('不讀'), 'it cannot say yet what the app reads')
     await asked.getByRole('button', { name: '取消' }).click()
     await asked.waitFor({ state: 'hidden' })
+    // Taken back, the choice says what still holds, and has the focus again.
+    await opening.is('private')
+    await opening.box.and(page.locator(':focus')).waitFor()
     await page.getByLabel('Git 位址').waitFor()
     await shot(page, 'empty')
     const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
@@ -764,7 +768,7 @@ try {
     await liveIs(2)
     const tab = await popup(page, () =>
       details
-        .getByRole('region', { name: /^上線版/ })
+        .getByRole('region', { name: /上線中/ })
         .getByRole('link', { name: /^在新分頁開啟/ })
         .click(),
     )
@@ -828,7 +832,8 @@ try {
     await tab.goto(live)
     await inApp(tab).getByRole('heading', { name: '京都行程' }).waitFor()
     const started = performance.now()
-    await page.getByRole('button', { name: '回到第 2 版' }).click()
+    // Three are listed, and the rest are behind one line.
+    await fromVersion(details, 2, '回到這版')
     await liveIs(2)
     measured.push(`按下回到上一版到生效：${Math.round(performance.now() - started)} ms`)
     await tab.reload()
@@ -868,8 +873,8 @@ try {
     await bob.page.getByText('還沒有開放給你看').waitFor()
     await page.goto(nodeUrl())
     await openDetails()
-    await details.getByRole('radio', { name: '專案成員' }).click()
-    await details.getByRole('radio', { name: '專案成員', checked: true }).waitFor()
+    await opening.choose('專案成員')
+    await opening.is('members')
 
     await bob.page.goto(BASE)
     await call(bob.page, 'account.logout', {})
@@ -895,7 +900,7 @@ try {
     const shared = details.getByRole('textbox', { name: '公開連結' })
     await page.goto(nodeUrl())
     await openDetails()
-    await details.getByRole('radio', { name: '有連結的人' }).click()
+    await opening.choose('有連結的人')
     await dialog.getByRole('listitem').filter({ hasText: '行程' }).waitFor()
     await dialog.getByText('Safari').waitFor()
     await shot(page, 'access-confirm')
@@ -965,12 +970,12 @@ try {
     const phone = await open(browser, { mobile: true, state: await page.context().storageState() })
     await phone.page.goto(nodeUrl())
     await phone.page.getByRole('button', { name: '詳細資訊', exact: true }).tap()
-    await phone.page.getByRole('radio', { name: '有連結的人' }).scrollIntoViewIfNeeded()
+    await phone.page.getByRole('combobox', { name: '開放', exact: true }).scrollIntoViewIfNeeded()
     await shot(phone.page, 'access-mobile-dark')
     await checkNoOverflow(phone.page, '.main')
     const icons = await checkIconsOpaque(phone.page)
     assert(icons.length === 0, icons.join('; '))
-    for (const b of await phone.page.locator('.app-access label, .app-link .aina-button').all()) {
+    for (const b of await phone.page.locator('.app-access select, .app-link .aina-button').all()) {
       const box = await b.boundingBox()
       assert(!box || box.height >= 44, `${await b.innerText()} is ${box?.height}px high on a phone`)
     }
@@ -987,18 +992,18 @@ try {
     await shown.getByRole('cell', { name: '清水寺' }).waitFor()
     await details.getByText('關閉連結後，專案成員還是打得開。').waitFor()
     const ending = page.getByRole('alertdialog', { name: '關閉連結？' })
-    await details.getByRole('radio', { name: '專案成員' }).click()
+    await opening.choose('專案成員')
     await ending.getByText('關閉後不能恢復，再開放會是不同的網址').waitFor()
     await ending.getByRole('button', { name: '取消' }).click()
     await ending.waitFor({ state: 'hidden' })
-    await details.getByRole('radio', { name: '有連結的人', checked: true }).waitFor()
+    await opening.is('link')
     await details.getByRole('button', { name: '關閉連結' }).click()
     await ending.getByRole('button', { name: '關閉連結' }).click()
-    await details.getByRole('radio', { name: '專案成員', checked: true }).waitFor()
+    await opening.is('members')
     await shown.getByRole('heading', { name: '找不到這個 APP' }).waitFor({ timeout: 20_000 })
     await guest.context.close()
-    await details.getByRole('radio', { name: '專案成員' }).click()
-    await details.getByRole('radio', { name: '專案成員', checked: true }).waitFor()
+    await opening.choose('專案成員')
+    await opening.is('members')
   })
 
   await step(page, '惡意 APP：拿不到平台的 cookie 和 API，讀不到沒宣告的和別的專案，外站什麼都沒收到', async () => {
@@ -1232,14 +1237,14 @@ try {
     await checkNoOverflow(m, '.main')
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
-    for (const b of await m.locator('.app-details .aina-button').all()) {
+    for (const b of await m.locator('.app-details :is(.aina-button, .aina-icon-button, select, summary)').all()) {
       const box = await b.boundingBox()
       assert(!box || box.height >= 44, `a ${box?.height}px button on a phone`)
     }
     const tab = await popup(m, () =>
       m
         .locator('#node-details')
-        .getByRole('region', { name: /^上線版/ })
+        .getByRole('region', { name: /上線中/ })
         .getByRole('link', { name: /^在新分頁開啟/ })
         .tap(),
     )
@@ -1331,7 +1336,10 @@ try {
     const inList = details.locator('.app-version-asked')
     await page.goto(nodeUrl())
     await openDetails()
-    await version(page, older).waitFor()
+    // A version waits, so those before it are one line.
+    await version(page, older).waitFor({ state: 'attached' })
+    assert(!(await version(page, older).isVisible()), 'the earlier versions are spread out under what waits')
+    await details.getByText(/^之前的 \d+ 個版本$/).waitFor()
     await asks.getByRole('button', { name: `忽略第 ${older + 1} 版的上線請求` }).click()
     await asks.waitFor({ state: 'detached' })
     assert((await inList.count()) === 0, 'an ignored request is still among the versions')

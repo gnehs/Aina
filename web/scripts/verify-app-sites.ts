@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium, type Frame, type Page } from 'playwright'
 import {
+  access,
   assert,
   call,
   checkIconsOpaque,
@@ -22,6 +23,7 @@ import {
   connect,
   createScript,
   dismissToasts,
+  fromVersion,
   must,
   removeSamples,
   setupLink,
@@ -224,7 +226,7 @@ try {
     await details.getByRole('button', { name: `把第 ${n} 版上線` }).click()
     return page.getByRole('alertdialog')
   }
-  const isLive = (n: number) => details.getByRole('heading', { name: `上線版：第 ${n} 版` }).waitFor()
+  const isLive = (n: number) => details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
 
   await script.step(page, '上線的對話框列出會新打開的網站，只有「上線」，上線後就連得到', async () => {
     await page.goto(nodeUrl())
@@ -261,10 +263,10 @@ try {
     await isLive(3)
     await gets(page, both)
     await dismissToasts(page)
-    await details.getByRole('button', { name: '回到第 2 版' }).click()
+    await fromVersion(details, 2, '回到這版')
     await isLive(2)
     await gets(page, one)
-    await details.getByRole('button', { name: '回到第 3 版' }).click()
+    await fromVersion(details, 3, '回到這版')
     await isLive(3)
     await gets(page, both)
     await dismissToasts(page)
@@ -292,7 +294,7 @@ try {
   })
 
   await script.step(page, '有連結的訪客預設連不到；勾選之後才連得到', async () => {
-    await details.getByRole('radio', { name: '有連結的人' }).click()
+    await access(details).choose('有連結的人')
     const dialog = page.getByRole('alertdialog')
     const box = dialog
       .getByRole('group', { name: '有連結的人打開時，也讓它連到這些網站' })

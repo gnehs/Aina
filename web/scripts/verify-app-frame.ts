@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { fromVersion, removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -223,6 +223,7 @@ try {
     if (!(await details.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     await details.waitFor()
   }
+  const liveIs = (n: number) => details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
   type Got = { versions: { buildId: string }[]; repo: string; folder: string; building: boolean }
   const get = () => call<Got>(page, 'apps.get', { projectId, nodeId: node })
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
@@ -337,12 +338,14 @@ try {
 
   await step('詳細資訊放得下原本的內容，窄欄不超出', async () => {
     await openDetails()
-    await details.getByRole('heading', { name: '上線版：第 1 版' }).waitFor()
-    const live = details.getByRole('region', { name: /^上線版/ })
+    await liveIs(1)
+    const live = details.getByRole('region', { name: /上線中/ })
     await live.getByRole('link', { name: /^在新分頁開啟/ }).waitFor()
-    await live.getByRole('button', { name: '下線' }).waitFor()
-    await version(1).getByRole('link', { name: '預覽第 1 版（在新分頁開啟）' }).waitFor()
-    await details.getByText('預覽只能讀資料，不能寫入。').waitFor()
+    await fromVersion(details, 1)
+    for (const name of ['加到主畫面…', '預覽第 1 版', '在新分頁開啟預覽', '下線']) {
+      await page.getByRole('menuitem', { name, exact: true }).waitFor()
+    }
+    await page.keyboard.press('Escape')
     await details.getByLabel('Git 位址').waitFor()
     await details.getByLabel('這個 APP 的資料夾').waitFor()
     await assertFills(page, false)
@@ -369,7 +372,7 @@ try {
     await mark()
     await version(2).getByRole('button', { name: '把第 2 版上線' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
-    await details.getByRole('heading', { name: '上線版：第 2 版' }).waitFor()
+    await liveIs(2)
     await replaced()
     // Chosen by someone else: the page finds out by asking.
     await mark()
@@ -377,17 +380,18 @@ try {
     const buildId = got.versions[1]?.buildId
     await call(page, 'apps.publish', { projectId, nodeId: node, basis: await basis(), buildId })
     await replaced()
-    await details.getByRole('heading', { name: '上線版：第 1 版' }).waitFor()
+    await liveIs(1)
   })
 
   await step('在詳細資訊按預覽，再回到上線版；切到別的節點再回來是上線版', async () => {
-    await version(2).getByRole('button', { name: '預覽第 2 版' }).click()
+    await fromVersion(details, 2, '預覽')
     await page.getByText('正在預覽第 2 版，只能看、不能寫入').waitFor()
     assert((await frame.getAttribute('src'))?.includes('/preview/'), 'previewing')
     await shot(page, 'preview')
+    await version(2).getByText('預覽中').waitFor()
     await page.getByRole('button', { name: '回到上線版' }).click()
     await page.frameLocator('.app-frame iframe').getByRole('heading', { name: '上線版的假頁面' }).waitFor()
-    await version(2).getByRole('button', { name: '預覽第 2 版' }).click()
+    await fromVersion(details, 2, '預覽')
     await page.getByRole('tree').getByRole('treeitem', { name: '筆記本' }).click()
     await page.waitForURL(new RegExp(other))
     await page.getByRole('tree').getByRole('treeitem', { name: APP }).click()
@@ -430,12 +434,13 @@ try {
     const drawer = m.locator('#node-details')
     await drawer.locator('.app-version[data-version="2"]').waitFor()
     await iconsOpaque(m)
-    for (const b of await drawer.locator('.app-details .aina-button').all()) {
+    for (const b of await drawer.locator('.app-details :is(.aina-button, .aina-icon-button, select, summary)').all()) {
       const size = await b.boundingBox()
       assert(!size || size.height >= 44, `a ${size?.height}px button on a phone`)
     }
     await shot(m, 'mobile-details')
-    await drawer.getByRole('button', { name: '預覽第 2 版', exact: true }).tap()
+    await drawer.getByRole('button', { name: '第 2 版的動作', exact: true }).tap()
+    await m.getByRole('menuitem', { name: '預覽', exact: true }).tap()
     await drawer.waitFor({ state: 'hidden' })
     await m.getByText('正在預覽第 2 版，只能看、不能寫入').waitFor()
     await shot(m, 'mobile-preview')
@@ -459,12 +464,16 @@ try {
     await bob.page.frameLocator('.app-frame iframe').getByRole('heading', { name: '上線版的假頁面' }).waitFor()
     await bob.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     const his = bob.page.locator('#node-details')
-    await his.getByRole('heading', { name: '上線版：第 1 版' }).waitFor()
+    await his.getByRole('region', { name: /^第 1 版\s*上線中/ }).waitFor()
     for (const name of [/預覽/, /上線$/, /下線/, /回到/]) {
       assert((await his.getByRole('button', { name }).count()) === 0, `a viewer has ${name}`)
     }
+    await fromVersion(his, 1)
+    const offered = await bob.page.getByRole('menuitem').allInnerTexts()
+    assert(offered.join() === '加到主畫面…', `a viewer is offered ${offered}`)
+    await bob.page.keyboard.press('Escape')
     await openDetails()
-    await details.getByRole('button', { name: '下線' }).click()
+    await fromVersion(details, 1, '下線')
     await page.getByRole('alertdialog').getByRole('button', { name: '下線' }).click()
     await note('已下線').waitFor()
     await page
