@@ -663,6 +663,22 @@ describe('the restore point before an app goes live', () => {
   /** As a disk that is full or a damaged file would have it: no point can be made until `mend`. */
   const breakPoints = () => store().points.run('ALTER TABLE chunk RENAME TO chunk_gone')
   const mend = () => store().points.run('ALTER TABLE chunk_gone RENAME TO chunk')
+  /** A version of the owner's agent that may go live as soon as it is asked for. */
+  const pushHeld = async (says: string) => {
+    await note(`${says}之前`)
+    breakPoints()
+    expect(await push(says)).toContain(held.no_point)
+    mend()
+  }
+  /** `on`, a write to one of the project's databases, fails until what is given back is called. */
+  const failing = (db: 'db' | 'log' | 'points', on: string, when = '1') => {
+    store()[db].exec(`CREATE TRIGGER failing BEFORE ${on} WHEN ${when} BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    return () => store()[db].exec('DROP TRIGGER failing')
+  }
+  const stored = () =>
+    store()
+      .points.all<{ id: string }>('SELECT id FROM point ORDER BY id DESC')
+      .map((p) => p.id)
 
   test('is made for a push, for publish_app and for the owner, with what was there the moment before', async () => {
     await push('第一版', {}, server('一'))
@@ -901,5 +917,102 @@ describe('the restore point before an app goes live', () => {
       expect(await has()).toBe(kept)
     }
     expect(await offer()).toBeNull()
+  })
+
+  test('stays when the version is live although its record could not be written down yet', async () => {
+    await act('apps.set_auto_publish', { on: false })
+    await push('第一版')
+    await act('apps.set_auto_publish', { on: true })
+    const said = spyOn(console, 'error').mockImplementation(() => {})
+    // Live in data.db by then: only moving the record over to log.db fails.
+    const record = "json_extract(NEW.detail, '$.change') = 'app_published'"
+    const ways: [number, () => Promise<unknown>][] = [
+      [2, async () => publish(s.world, ann, project, page, (await versionOf(2))?.buildId ?? '')],
+      [3, () => publishApp()],
+      [4, () => push('第三版').catch(() => {})],
+    ]
+    for (const [number, go] of ways) {
+      if (number === 3) await pushHeld('第二版')
+      await note(`第 ${number} 版之前`)
+      const over = failing('log', 'INSERT ON changes', record)
+      await go()
+      const now = await app()
+      expect([number, now.live?.number, now.rewind]).toEqual([number, number, null])
+      over()
+      await note(`第 ${number} 版之後`)
+      const found = await offer()
+      expect(found).toMatchObject({ number, total: 1 })
+      expect(await titlesAt(found?.point ?? '')).toContain(`第 ${number} 版之前`)
+      expect(await titlesAt(found?.point ?? '')).not.toContain(`第 ${number} 版之後`)
+    }
+    said.mockRestore()
+  })
+
+  test('counts what is not moved over to the history yet', async () => {
+    await push('第一版')
+    await note('一')
+    const said = spyOn(console, 'error').mockImplementation(() => {})
+    const over = failing('log', 'INSERT ON changes')
+    const late = await s.world.invoke(ann.session, 'tree.create_node', {
+      ...{ projectId: project, parentId: null, kind: 'doc', title: '二', basis: 0 },
+    })
+    expect(late.ok).toBe(false)
+    over()
+    said.mockRestore()
+    expect(await offer()).toMatchObject({ total: 2 })
+  })
+
+  test('goes again when an agent’s version could not be written, as nothing changed', async () => {
+    await push('第一版')
+    await note('讓時鐘往前')
+    const said = spyOn(console, 'error').mockImplementation(() => {})
+    await pushHeld('第二版')
+    const before = await points()
+    const over = failing('db', 'UPDATE ON _aina_apps')
+    expect((await publishApp()).ok).toBe(false)
+    over()
+    said.mockRestore()
+    expect(await live()).toBe(2)
+    expect(await points()).toEqual(before)
+  })
+
+  test('leaves no pages behind when the list cannot take it, and says why there is none', async () => {
+    await push('第一版')
+    await note('讓時鐘往前')
+    const before = await points()
+    const said = spyOn(console, 'error').mockImplementation(() => {})
+    const refused = async (says: string) => {
+      const over = failing('log', 'INSERT ON restore_points')
+      expect(await push(says)).toContain(held.no_point)
+      over()
+      expect(String(said.mock.calls.at(-1)?.[1])).toContain('disk full')
+    }
+    await refused('第二版')
+    expect(stored()).toEqual(before.map((p) => p.id))
+
+    // Not even that can be tidied up: what is said is the same, and the next one that goes takes it along.
+    const stuck = failing('points', 'DELETE ON point')
+    await refused('第三版')
+    stuck()
+    said.mockRestore()
+    expect(await points()).toEqual(before)
+    expect(await went()).toMatchObject({ live: true, number: 4 })
+    await act('timemachine.delete_restore_point', { pointId: before.at(-1)?.id })
+    expect(stored()).toEqual((await points()).map((p) => p.id))
+  })
+
+  test('is not made for a dry run', async () => {
+    await act('apps.set_auto_publish', { on: false })
+    await push('第一版')
+    const buildId = (await versionOf(2))?.buildId ?? ''
+    const { basis } = await app()
+    // Written down as it happens: one that was made and dropped again is not in the list afterwards.
+    store().points.exec('CREATE TABLE made (id TEXT)')
+    store().points.exec('CREATE TRIGGER seen AFTER INSERT ON point BEGIN INSERT INTO made VALUES (NEW.id); END')
+    const made = () => store().points.all('SELECT id FROM made').length
+    await act('apps.publish', { nodeId: page, basis, buildId, dry_run: true })
+    expect(made()).toBe(0)
+    await act('apps.publish', { nodeId: page, basis, buildId })
+    expect(made()).toBe(1)
   })
 })
