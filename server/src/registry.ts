@@ -1,3 +1,4 @@
+import { readAbout } from './about/actions'
 import {
   addPasskey,
   dismissNotice,
@@ -274,6 +275,7 @@ export const actions: readonly ActionDef[] = [
   renameSection,
   moveSection,
   deleteSection,
+  readAbout,
   projectUsage,
   projectVersions,
   getProject,
@@ -624,6 +626,7 @@ export const contracted = {
   'sections.move': moveSection,
   'sections.delete': deleteSection,
   'projects.usage': projectUsage,
+  'about.read': readAbout,
   'projects.get': getProject,
   'projects.retire': retireProject,
   'projects.activate': activateProject,

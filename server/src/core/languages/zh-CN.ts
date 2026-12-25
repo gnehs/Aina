@@ -128,6 +128,7 @@ const words = {
     createProject: '创建一个新项目。人创建的直接是使用中；有创建权限的 AI 伙伴创建的是草稿，所有者是 AI 伙伴的主人。',
     listProjects: '列出你看得到的项目。role 是 view 的只能读。',
     projectUsage: '网页用：自己的项目各占多少磁盘。管理员另外看得到其他人项目的名称、所有者和大小，看不到内容。',
+    aboutRead: '网页用：这台 Aina 的版本和 commit。管理员另外看得到服务器的系统，和浏览器、终端能不能用。',
     moveProject: '网页用：调整侧边栏里项目的顺序，只影响自己看到的。afterId 是要排在谁后面，null 表示排第一个。',
     createSection:
       '网页用：在自己的侧边栏添加一个区段，把项目分类，只影响自己看到的。afterId 是要排在哪个区段后面，null 表示排第一个；projectIds 是一起放进去的项目。',

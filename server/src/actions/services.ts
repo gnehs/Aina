@@ -45,6 +45,7 @@ import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '..
 import { failpoint } from '../store/failpoint'
 import type { PersonaFacts } from '../store/personas'
 import type { ProjectStores } from '../store/project-store'
+import type { About } from './about'
 import type { Addresses } from './addresses'
 import { createAppAccess } from './app-access'
 import type { AppCalls } from './app-calls'
@@ -130,6 +131,7 @@ export type ServiceDeps = {
   readonly appCalls: AppCalls
   readonly terminal: Terminal
   readonly usage: Usage
+  readonly about: About
   readonly push: Push
   readonly addresses: Addresses
   readonly deletion: Deletion
@@ -992,6 +994,7 @@ export function createServices(deps: ServiceDeps) {
       sections,
       calendar,
       usage: deps.usage,
+      about: deps.about,
       push: deps.push.account,
       search,
       me,

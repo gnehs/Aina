@@ -1579,6 +1579,9 @@ export function createBrowser(deps: BrowserDeps) {
       }
     },
 
+    /** null when it can be used. */
+    notReady: check,
+
     async status() {
       const problem = await check()
       // Asked again each time: which card is used is known only once a browser has started.

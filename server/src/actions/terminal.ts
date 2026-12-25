@@ -1212,6 +1212,9 @@ export function createTerminal(deps: TerminalDeps) {
       }
     },
 
+    /** null when it can be used. */
+    notReady: check,
+
     async status(): Promise<{
       problem: string | null
       detail: string

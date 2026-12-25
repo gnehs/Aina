@@ -134,6 +134,7 @@ const words = {
     createProject: '建立一個新專案。人建立的直接是使用中；有建立權限的 AI 夥伴建立的是草稿，擁有者是 AI 夥伴的主人。',
     listProjects: '列出你看得到的專案。role 是 view 的只能讀。',
     projectUsage: '網頁用：自己的專案各占多少磁碟。管理員另外看得到其他人專案的名稱、擁有者和大小，看不到內容。',
+    aboutRead: '網頁用：這台 Aina 的版本和 commit。管理員另外看得到伺服器的系統，和瀏覽器、終端機能不能用。',
     moveProject: '網頁用：調整側邊欄裡專案的順序，只影響自己看到的。afterId 是要排在誰後面，null 表示排第一個。',
     createSection:
       '網頁用：在自己的側邊欄新增一個區段，把專案分類，只影響自己看到的。afterId 是要排在哪個區段後面，null 表示排第一個；projectIds 是一起放進去的專案。',

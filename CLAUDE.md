@@ -62,6 +62,7 @@ server/src/
   kinds/       內容種類，一種一個資料夾
   imports/     把檔案庫的檔案變成試算表、資料庫或文件。別人的檔案只在 imports/child.ts 的子程序裡打開
   exports/     把節點存成 xlsx、csv、docx、md，在 exports/child.ts 的子程序裡產生
+  about/       「關於」頁的動作 `about.read`。版本和 commit 怎麼讀在 actions/about.ts，見 docs/decisions/75-about.md
   automation/  排程、webhook 和密鑰的動作。怎麼跑、怎麼往外送在 actions/automation.ts、secrets.ts 和 outbound.ts，見 docs/decisions/21-automation.md
   programs/    瀏覽器和終端機程式共用的：socket 協定、唯一出口的 proxy、內網位址的判斷、程序清單
   browser/     瀏覽器程式：另一個程序，跑 Chromium。權限、暫停和核准在 actions/browser.ts，見 docs/decisions/11-browser.md
