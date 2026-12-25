@@ -17,7 +17,7 @@ import type { AinaDb } from '../store/aina-db'
 import type { PushDevice, PushProblem } from '../store/push'
 import type { ServerSecrets } from '../store/server-secrets'
 import type { Outbound } from './outbound'
-import { isPushKey, newVapidKey, sealPush, type VapidKey, vapidHeader, vapidPublicKey } from './push-crypto'
+import { createVapidHeaders, isPushKey, newVapidKey, sealPush, type VapidKey, vapidPublicKey } from './push-crypto'
 
 export const pushPolicy = {
   devicesEach: 10,
@@ -131,6 +131,7 @@ export function createPush(deps: {
   const at = () => deps.now().getTime()
   const stop = new AbortController()
 
+  const vapidHeader = createVapidHeaders()
   function vapidKey(): VapidKey {
     const stored = deps.secrets.read(vapidSecret)
     if (stored.state === 'set') return JSON.parse(stored.value) as VapidKey
@@ -320,7 +321,7 @@ export function createPush(deps: {
 
   type Subscription = { readonly endpoint: string; readonly p256dh: string; readonly auth: string }
 
-  /** Apple refuses what is from an address without HTTPS, and one inside a network is not for them to know. */
+  /** The standard has an HTTPS address or an email there, and one inside a network is not for them to know. */
   const subjectNow = () => deps.subject() ?? fail.notAllowed(text.push.needsHttps)
 
   function put(session: Session, s: Subscription): PushDeviceId {

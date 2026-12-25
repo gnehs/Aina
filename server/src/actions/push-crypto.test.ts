@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { createECDH } from 'node:crypto'
 import { importJWK, jwtVerify } from 'jose'
 import { openPush } from '../testing/push'
-import { newVapidKey, sealPush, vapidHeader, vapidPublicKey } from './push-crypto'
+import { createVapidHeaders, newVapidKey, sealPush, vapidPublicKey } from './push-crypto'
 
 const b = (s: string) => Buffer.from(s, 'base64url')
 
@@ -32,7 +32,7 @@ test('a message is sealed as the standard’s own example has it, and the receiv
 test('the header proves with the server’s key which push service it is for and who it is from', async () => {
   const key = newVapidKey()
   const now = Date.now()
-  const header = await vapidHeader(key, 'https://push.example.com', 'https://aina.example.com', now)
+  const header = await createVapidHeaders()(key, 'https://push.example.com', 'https://aina.example.com', now)
   const [, token = '', publicKey] = header.match(/^vapid t=([^,]+), k=(.+)$/) ?? []
   expect(publicKey).toBe(vapidPublicKey(key))
   const { d: _, ...shown } = key
@@ -42,4 +42,26 @@ test('the header proves with the server’s key which push service it is for and
   expect(protectedHeader.alg).toBe('ES256')
   expect(payload.sub).toBe('https://aina.example.com')
   expect((payload.exp ?? 0) - now / 1000).toBeLessThanOrEqual(24 * 60 * 60)
+})
+
+test('one header serves each push service for hours, and a new one is made when it is late or says something else', async () => {
+  const headerFor = createVapidHeaders()
+  const [key, other] = [newVapidKey(), newVapidKey()]
+  const now = Date.now()
+  const hour = 60 * 60_000
+  const [apple, google, aina] = ['https://web.push.apple.com', 'https://fcm.googleapis.com', 'https://aina.example.com']
+  const first = await headerFor(key, apple, aina, now)
+  expect(await headerFor(key, apple, aina, now + hour)).toBe(first)
+  expect(await headerFor(key, google, aina, now)).not.toBe(first)
+  expect(await headerFor(key, apple, aina, now + hour)).toBe(first)
+  // Whatever is handed out is still good for a while, and for less than a day.
+  for (let at = now; at < now + 48 * hour; at += hour) {
+    const [, claims = ''] = (await headerFor(key, apple, aina, at)).split('.')
+    const { exp } = JSON.parse(Buffer.from(claims, 'base64url').toString()) as { exp: number }
+    expect(exp * 1000 - at).toBeGreaterThan(hour)
+    expect(exp * 1000 - at).toBeLessThanOrEqual(24 * hour)
+  }
+  const last = await headerFor(key, apple, aina, now + 48 * hour)
+  expect(await headerFor(key, apple, 'https://moved.example.com', now + 48 * hour)).not.toBe(last)
+  expect(await headerFor(other, apple, aina, now + 48 * hour)).toContain(vapidPublicKey(other))
 })

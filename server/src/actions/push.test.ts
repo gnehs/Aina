@@ -316,7 +316,7 @@ describe('a device', () => {
   })
 })
 
-describe('the address the push services are told of', () => {
+describe('who the push services are told it is from', () => {
   const subjectOf = (header = '') =>
     (JSON.parse(Buffer.from(header.split('.')[1] ?? '', 'base64url').toString()) as { sub: string }).sub
 
@@ -325,6 +325,16 @@ describe('the address the push services are told of', () => {
     await x.push.subscribe(x.w, x.ann.session)
     await (await x.failing()).fail()
     expect(x.push.requests.map((r) => subjectOf(r.headers.authorization))).toEqual(['https://aina.example.com'])
+  })
+
+  test('says so with one token for many messages', async () => {
+    const x = await world()
+    const d = await x.push.subscribe(x.w, x.ann.session)
+    for (let i = 0; i < 3; i++) {
+      await x.w.ok(x.ann.session, 'account.push_test', { deviceId: d.id })
+      x.skip(20 * minute)
+    }
+    expect(new Set(x.push.requests.map((r) => r.headers.authorization)).size).toBe(1)
   })
 
   test('without one nothing can be turned on, and what was on is told nothing', async () => {

@@ -60,14 +60,39 @@ export const vapidPublicKey = (key: VapidKey): string =>
     'base64url',
   )
 
-/** The `authorization` header of one request. `audience`: the push service's origin. */
-export async function vapidHeader(key: VapidKey, audience: string, subject: string, now: number): Promise<string> {
-  const token = await new SignJWT({})
-    .setProtectedHeader({ typ: 'JWT', alg: 'ES256' })
-    .setAudience(audience)
-    .setSubject(subject)
-    // The standard allows a day at most.
-    .setExpirationTime(Math.floor(now / 1000) + 12 * 60 * 60)
-    .sign(await importJWK(key, 'ES256'))
-  return `vapid t=${token}, k=${vapidPublicKey(key)}`
+/** The standard allows a day at most. */
+const headerLastsMs = 12 * 60 * 60_000
+/** Long before it ends: a clock of theirs may be ahead, and a push service may hold a message for a while. */
+const headerUsedMs = 6 * 60 * 60_000
+const headersKept = 100
+
+/**
+ * The `authorization` header of a request to a push service, by its origin. Each is used again for hours, as
+ * the standard asks (RFC 8292, section 5): the service then checks one signature and not one for every message.
+ */
+export function createVapidHeaders() {
+  const made = new Map<string, { readonly from: string; readonly at: number; readonly header: Promise<string> }>()
+
+  async function sign(key: VapidKey, audience: string, subject: string, now: number): Promise<string> {
+    const token = await new SignJWT({})
+      .setProtectedHeader({ typ: 'JWT', alg: 'ES256' })
+      .setAudience(audience)
+      .setSubject(subject)
+      .setExpirationTime(Math.floor((now + headerLastsMs) / 1000))
+      .sign(await importJWK(key, 'ES256'))
+    return `vapid t=${token}, k=${vapidPublicKey(key)}`
+  }
+
+  return (key: VapidKey, audience: string, subject: string, now: number): Promise<string> => {
+    const from = `${vapidPublicKey(key)} ${subject}`
+    const held = made.get(audience)
+    if (held?.from === from && now >= held.at && now - held.at < headerUsedMs) return held.header
+    made.delete(audience)
+    const header = sign(key, audience, subject, now)
+    made.set(audience, { from, at: now, header })
+    header.catch(() => made.delete(audience))
+    // The origins come from browsers, so there may be any number of them.
+    if (made.size > headersKept) made.delete(made.keys().next().value ?? audience)
+    return header
+  }
 }
