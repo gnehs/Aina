@@ -245,6 +245,9 @@
   border-block-end: 1px solid var(--aina-line);
   font-size: 13px;
   color: var(--aina-ink-muted);
+  /* A header is picked up to move its column, not for the words in it. */
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .db-body {
@@ -413,6 +416,7 @@
 }
 
 .db-rename {
+  user-select: text;
   inline-size: 100%;
   min-inline-size: 0;
   block-size: 26px;
@@ -422,6 +426,26 @@
   background: var(--aina-paper);
   color: var(--aina-ink);
   outline: none;
+}
+
+.db-head .db-cell[data-dragged] {
+  background: var(--aina-hover);
+}
+
+.db-canvas[data-moving],
+.db-canvas[data-moving] * {
+  cursor: grabbing;
+}
+
+/* Where a dragged column goes. */
+.db-move-line {
+  position: absolute;
+  inset-block: 0;
+  z-index: 5;
+  inline-size: 2px;
+  margin-inline-start: -1px;
+  background: var(--aina-accent);
+  pointer-events: none;
 }
 
 .db-resize {
@@ -455,11 +479,11 @@
       color: var(--aina-ink-muted);
     }
   }
-  .db-head .db-cell[data-at]:hover,
+  .db-canvas:not([data-moving]) .db-head .db-cell[data-at]:hover,
   .db-foot .db-cell[aria-haspopup]:hover {
     background: var(--aina-hover);
   }
-  .db-resize:hover::after {
+  .db-canvas:not([data-moving]) .db-resize:hover::after {
     background: var(--aina-line-strong);
   }
   .db-resize[data-dragging]::after {
