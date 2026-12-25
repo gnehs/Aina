@@ -32,7 +32,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, type BrowserContext, type CDPSession, chromium, type Page } from 'playwright'
+import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
 import { dismissToasts, removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
@@ -335,6 +335,44 @@ async function checkNoOverflow(page: Page, selector: string): Promise<void> {
     return out.slice(0, 5)
   }, selector)
   assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
+}
+
+/** Where an agent's request for help is, and the page's room, once it has stopped moving. */
+async function helpCard(page: Page) {
+  const card = page.locator('.browser-card')
+  const buttons = [
+    card.getByRole('button', { name: '接手' }),
+    card.getByRole('button', { name: '不用了，讓它繼續' }),
+  ] as const
+  await card.waitFor()
+  await page.waitForTimeout(400)
+  const box = async (at: Locator) => {
+    const found = await at.boundingBox()
+    assert(found, 'not on screen')
+    return found
+  }
+  return {
+    buttons,
+    stage: await box(page.locator('.browser-stage')),
+    card: await box(card),
+    take: await box(buttons[0]),
+    dismiss: await box(buttons[1]),
+  }
+}
+
+/** Over an agent's page: inside its room, which is as large as without the card, taking over at the far end. */
+async function checkOverPage(page: Page) {
+  const found = await helpCard(page)
+  const { stage, card, take, dismiss } = found
+  const bar = await page.locator('.browser-bar').boundingBox()
+  assert(bar && Math.abs(bar.y + bar.height - stage.y) <= 1, 'the card pushes the page down')
+  assert(
+    card.x >= stage.x && card.y >= stage.y && card.x + card.width <= stage.x + stage.width,
+    `the card is not over the page: ${JSON.stringify({ card, stage })}`,
+  )
+  assert(card.y + card.height <= stage.y + stage.height, 'the card goes past the foot of the page')
+  assert(take.x >= dismiss.x + dismiss.width, 'taking over is not at the far end')
+  return found
 }
 
 /** One action through the same endpoint the app uses, as the signed-in person. */
@@ -686,6 +724,25 @@ try {
     await page.getByRole('img', { name: '瀏覽器畫面：會員登入' }).waitFor()
     await page.locator('.aina-toast').first().waitFor({ state: 'detached' })
     await shot(page, 'help')
+    await checkOverPage(page)
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await shot(page, 'help-dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
+    await phone.page.goto(paneUrl)
+    await phone.page.locator('.browser-screen[data-ready] canvas').waitFor()
+    // A new device is told its account has no way back in, and that stands where the card does.
+    const nag = phone.page.locator('.aina-toast')
+    await nag.getByRole('button', { name: '關閉' }).tap()
+    await nag.waitFor({ state: 'detached' })
+    await shot(phone.page, 'help-phone')
+    const { card, buttons } = await checkOverPage(phone.page)
+    assert(card.x >= 0 && card.x + card.width <= 390, `the card is from ${card.x} to ${card.x + card.width}`)
+    for (const button of buttons) {
+      await button.tap({ trial: true })
+      assert(((await button.boundingBox())?.height ?? 0) >= 44, 'too small to press')
+    }
+    await phone.context.close()
   })
 
   await step(page, '接手後用滑鼠、鍵盤、中文輸入和貼上登入，AI 夥伴看不到', async () => {
@@ -818,6 +875,14 @@ try {
     await page.emulateMedia({ colorScheme: 'light' })
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
+    // On their own page, what an agent asks stands above the page and covers none of it.
+    await use('request_help', { why: 'login', message: '請再登入一次', waitSeconds: 0 })
+    const { stage, card, take, dismiss } = await helpCard(page)
+    assert(card.y + card.height <= stage.y + 1, `the card reaches ${card.y + card.height}, the page ${stage.y}`)
+    assert(take.x < dismiss.x, 'the buttons changed places')
+    await page.locator('.browser-card').getByRole('button', { name: '不用了，讓它繼續' }).click()
+    await page.locator('.browser-card').waitFor({ state: 'detached' })
+    await page.locator('.aina-toast').first().waitFor({ state: 'detached' })
   })
 
   await step(page, '網頁跟著瀏覽器區域變大變小', async () => {
