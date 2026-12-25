@@ -30,7 +30,7 @@ export function openPush(body: Uint8Array, own: ECDH, auth: Buffer): string {
 }
 
 export type Message = { readonly title: string; readonly body: string; readonly url: string; readonly tag: string }
-export type Answering = number | Omit<Extract<Sent, { ok: false }>, 'host'>
+export type Answering = number | { readonly retryAfter: string } | Omit<Extract<Sent, { ok: false }>, 'host'>
 
 const day = 24 * 60 * 60
 
@@ -78,10 +78,13 @@ export function pushService(clock: () => number = Date.now) {
     requests,
     async send(r: OutRequest): Promise<Sent> {
       requests.push(r)
-      const said = (await wrongWith(r, clock())) === null ? await answer(r) : 400
-      if (typeof said !== 'number') return { ...said, host: 'push.example.com' }
-      if (said >= 200 && said < 300) taken.add(r)
-      return { ok: true, host: 'push.example.com', status: said, headers: {}, text: '', cut: false }
+      // The answer is the one set when it arrives, and not when it has been checked.
+      const answering = answer
+      const said = (await wrongWith(r, clock())) === null ? await answering(r) : 400
+      if (typeof said === 'object' && 'problem' in said) return { ...said, host: 'push.example.com' }
+      const [status, headers] = typeof said === 'number' ? [said, {}] : [429, { 'retry-after': said.retryAfter }]
+      if (status >= 200 && status < 300) taken.add(r)
+      return { ok: true, host: 'push.example.com', status, headers, text: '', cut: false }
     },
     answers(fn: typeof answer) {
       answer = fn

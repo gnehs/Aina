@@ -42,6 +42,7 @@ export function serveWorld({ alsoAt, ...site }: WorldOptions & { alsoAt?: string
     world,
     port,
     site: address,
+    now: () => Date.now() + ahead,
     /** Lets time pass. */
     advance(ms: number) {
       ahead += ms

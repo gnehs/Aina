@@ -1,8 +1,10 @@
 /** Which versions agents push go live by themselves (docs/decisions/54), with real git and a real server. */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
+import { sessionFromLogin, startLogin } from '../auth/logins'
 import type { BackendRunner } from '../backend/contract'
 import { mintSession } from '../core/actor'
 import { scopeOf } from '../core/apps'
+import { fail } from '../core/errors'
 import type { NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
 import { storeOf } from '../gate/gate'
@@ -45,7 +47,7 @@ const backend: BackendRunner = {
   },
 }
 
-const pushes = pushService()
+const pushes = pushService(() => s.now())
 let npm: FakeNpm
 let s: ServedWorld
 let ann: TestUser
@@ -1193,9 +1195,16 @@ describe('the restore point before an app goes live', () => {
 })
 
 describe('a person who is away is told (docs/decisions/72)', () => {
+  /** Logged in now, which the tests before this may have moved months ahead. */
+  const device = (who: TestUser) => {
+    const { aina } = s.world.aina
+    const client = { userAgent: 'test', ip: null, devices: [] }
+    const secret = startLogin(aina, who.id, { kind: 'link' }, client, new Date(s.now()))
+    return sessionFromLogin(aina, secret, { kind: 'web' }) ?? fail.notFound()
+  }
   /** Where this person's phone would get it, after everything that is to be sent has gone. */
   async function phone(who: TestUser) {
-    const { endpoint } = await pushes.subscribe(s.world, s.world.humanSession(who.id))
+    const { endpoint } = await pushes.subscribe(s.world, device(who))
     return async () => {
       await s.world.aina.push.idle()
       return pushes.messages(endpoint)
@@ -1241,5 +1250,53 @@ describe('a person who is away is told (docs/decisions/72)', () => {
         tag: `approval:node:${page}`,
       },
     ])
+  })
+
+  test('of nothing that was settled before it could be said, or is someone else’s to settle by then', async () => {
+    const got = await phone(ann)
+    const desk = device(ann)
+    const looks = (screen: object | null) => s.world.ok(desk, 'account.push_seen', { screen })
+    /** What happens while they look at the page, and whether they are told of it once they left. */
+    const after = async (happens: () => Promise<unknown>, settle?: () => Promise<unknown>) => {
+      const before = (await got()).length
+      // Past the time in which the one before would be the reason that this one is not heard.
+      s.advance(61 * 60_000)
+      await looks({ node: page })
+      await happens()
+      await settle?.()
+      await looks(null)
+      return (await got()).length - before
+    }
+    const seen = async () => act('apps.dismiss_notice', { nodeId: page, number: await live() })
+    expect(await after(() => push('第一版'))).toBe(1)
+    await seen()
+    expect(await after(() => push('第二版'), seen)).toBe(0)
+
+    const theirs = await checkout(s, project, s.world.agentToken(dis))
+    let version = 0
+    const asks = async () => {
+      await push(`別人的 ${++version}`, {}, {}, theirs)
+      expect((await went(dis)).live).toBe(false)
+    }
+    const latest = async () => (await app()).latest?.number ?? null
+    expect(await after(asks)).toBe(1)
+    const ignored = async () => {
+      const { latest: asked } = await app()
+      return act('apps.ignore_request', { nodeId: page, buildId: asked?.buildId })
+    }
+    expect(await after(asks, ignored)).toBe(0)
+    expect(await after(asks, async () => choose(await latest()))).toBe(0)
+    const handOver = () => act('members.transfer', { userId: di.id })
+    expect(await after(asks, handOver)).toBe(0)
+  })
+
+  test('of no version that went live in a project that is someone else’s by then', async () => {
+    const got = await phone(ann)
+    const desk = device(ann)
+    await s.world.ok(desk, 'account.push_seen', { screen: { node: page } })
+    await push('第一版')
+    await act('members.transfer', { userId: di.id })
+    await s.world.ok(desk, 'account.push_seen', { screen: null })
+    expect(await got()).toEqual([])
   })
 })
