@@ -3352,6 +3352,7 @@ export const text: WebWords = {
     memberHint: 'Set by the project owner. You see only the names.',
     archived: 'The project is archived, so nothing here can change.',
     empty: 'No items yet',
+    howMany: (n: number) => (n ? count(n, 'item') : 'No items yet'),
     risk: 'Use a key with as few permissions as possible. Agents that can use it can do anything on these sites, including deleting things and spending money. If a site changes the key and sends it back, Aina can’t recognize it.',
     kindLabel: 'Type',
     kinds: { login: 'Login', identity: 'Identity', custom: 'Custom', key: 'Key' },

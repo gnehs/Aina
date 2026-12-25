@@ -3174,6 +3174,7 @@ export const text = {
     memberHint: '由專案擁有者設定，你只看得到名稱。',
     archived: '專案已封存，不能修改。',
     empty: '還沒有項目',
+    howMany: (n: number) => (n ? `${n.toLocaleString('zh-TW')} 項` : '還沒有項目'),
     risk: '請用權限最小的金鑰。能用它的 AI 夥伴可以對這些網站做任何事，包括刪除和花錢；對方把金鑰改寫後傳回來，Aina 認不出來。',
     kindLabel: '類型',
     kinds: { login: '帳號密碼', identity: '身分資料', custom: '自訂', key: '金鑰' },

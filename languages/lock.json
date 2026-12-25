@@ -18,7 +18,7 @@
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "61187192.486ace7e"
+    "": "2afb8f71.61cd93fd"
   },
   "docs/guide/ja/browser.md": {
     "": "55ef904f.0d1476eb"
@@ -39,7 +39,7 @@
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "61187192.f1be315e"
+    "": "2afb8f71.ff8a85c0"
   },
   "docs/guide/zh-TW/browser.md": {
     "": "55ef904f.83564042"
@@ -833,7 +833,7 @@
     "reorder": "44bea57a.972a7439",
     "roleHints": "ad80bc5c.c0ecca01",
     "roles": "76038390.7dc04217",
-    "secrets": "2a05d436.c062edaa",
+    "secrets": "8f869cae.d05137c0",
     "secrets.again": "08fd79dc.d015ffb2",
     "secrets.fieldKinds": "651dd9be.8a5492d1",
     "secrets.kinds": "b5e3dbef.19133d77",
@@ -1077,7 +1077,7 @@
     "reorder": "44bea57a.c88d38be",
     "roleHints": "ad80bc5c.1b810d6f",
     "roles": "76038390.284325de",
-    "secrets": "2a05d436.cb2e0457",
+    "secrets": "8f869cae.36045372",
     "secrets.again": "08fd79dc.3ea0416d",
     "secrets.fieldKinds": "651dd9be.1147febf",
     "secrets.kinds": "b5e3dbef.6cf4c8fb",
