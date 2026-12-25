@@ -5,7 +5,7 @@ import './embed.css'
 import '../../../styles/files.css'
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { slotColumn, slotsOf, type TableRow } from '../../../../../server/src/kinds/database/model'
-import { isReadOnly, type NodeId, type ProjectId, type RestorePointId } from '../../../domain'
+import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
 import { navigate } from '../../../state/router'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
@@ -33,7 +33,7 @@ import { RowWindows, useCalledOffDeletes, useRowWork } from './rows'
 import { pageLook, pastSession, sessionFor, showPastView } from './sessions'
 import { Timeline } from './Timeline'
 import { knownTables, useKnownTables } from './tables'
-import { type Access, unsaved, useFollow } from './useFollow'
+import { unsaved, useAccess, useFollow } from './useFollow'
 import { ViewSwitch } from './ViewSwitch'
 import { InProject } from './values'
 
@@ -43,14 +43,6 @@ const e = text.doc.embed.database
 const PAGES = { table: [10, 20], timeline: [10, 20], gallery: [6, 12] } as const
 /** Room kept while loading what was never shown here; after that it is how tall it was. */
 const ROOM = { table: 420, calendar: 640, timeline: 480, gallery: 420 } as const
-
-function useAccess(projectId: ProjectId, at: RestorePointId | null): Access {
-  return useWorkspace((s) => {
-    const project = s.projects.find((p) => p.id === projectId)
-    if (!project) return 'gone'
-    return at || isReadOnly(project) ? 'look' : 'edit'
-  })
-}
 
 export function DatabaseEmbed({ blockId, nodeId, projectId, node, view }: EmbedProps) {
   const embeds = useContext(EmbedsContext)

@@ -22,6 +22,7 @@ import { type CalendarItem, spanOf, touches } from '../kinds/database/month-layo
 import { unsaved } from '../kinds/database/useFollow'
 import { showDate } from '../kinds/database/values'
 import { NoProjects } from '../main/NoProjects'
+import { Stranded } from '../main/Stranded'
 import { Agenda, type Shown } from './Agenda'
 import { choicesOf, countOff, isShown } from './choices'
 import type { CalendarOf } from './hidden'
@@ -70,6 +71,7 @@ export default function CalendarPage() {
   if (projects.length === 0)
     return id === null ? (
       <div className="main-scroll">
+        <Stranded />
         <NoProjects />
       </div>
     ) : null
@@ -277,6 +279,7 @@ function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: read
   if (!cal.answered || !cal.days) {
     return (
       <div className="main-scroll">
+        <Stranded />
         <div className="page">
           {cal.failed ? (
             <p role="alert">
@@ -312,6 +315,7 @@ function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: read
     const own = calendar === null ? projects.filter((p) => p.role === 'owner') : []
     return (
       <div className="main-scroll">
+        <Stranded />
         <div className="page cal-empty">
           <h1>{t.title}</h1>
           {calendar === null ? (
@@ -428,6 +432,7 @@ function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: read
         <h1 className="visually-hidden" tabIndex={-1}>
           {t.title}
         </h1>
+        <Stranded />
         <div className="cal-notices" role="status">
           {cal.failed ? (
             <p>
@@ -500,7 +505,6 @@ function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: read
         <OpenItem
           key={`${opening.source.tableId} ${'rowId' in opening.what ? opening.what.rowId : opening.what.day}`}
           {...opening}
-          editable={writable.has(opening.source.projectId)}
           onClose={closed}
         />
       ) : null}

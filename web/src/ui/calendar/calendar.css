@@ -22,6 +22,16 @@
   & .db-laid-title {
     min-inline-size: 92px;
   }
+  /* What could not be saved may be of many projects: it scrolls, and leaves half to the calendar. */
+  & > .stranded-list {
+    flex: none;
+    max-block-size: 50%;
+    overflow-y: auto;
+
+    &:not(:empty) {
+      padding-block-end: 12px;
+    }
+  }
 }
 
 .cal-notices:not(:empty) {
