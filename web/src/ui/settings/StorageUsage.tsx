@@ -29,7 +29,7 @@ function Clear({ project, onCleared }: { project: Answer['mine'][number]; onClea
     setBusy(true)
     try {
       const { cleared } = await api.call('projects.clear_terminal', { projectId: project.id })
-      notify(cleared ? t.cleared(fileSize(cleared)) : t.clearing)
+      notify(cleared === null ? t.clearing : cleared ? t.cleared(fileSize(cleared)) : t.nothingToClear)
       if (document.activeElement === button.current)
         button.current?.closest('details')?.querySelector('summary')?.focus()
       await onCleared()

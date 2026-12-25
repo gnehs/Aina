@@ -169,8 +169,8 @@ export type Requests = {
   folder_size: { in: On; out: { readonly bytes: number } }
   /** How much of that is packages the next command brings back (decision 74). 0 when there is nothing to clear. */
   clearable: { in: On; out: { readonly bytes: number } }
-  /** Clears them. `busy`: something runs there, so nothing was. It may still be deleting when this answers. */
-  clear: { in: On; out: { readonly bytes: number; readonly busy: boolean } }
+  /** Clears them. `busy`: something runs there, so nothing was. `bytes` null: it is still at it. */
+  clear: { in: On; out: { readonly bytes: number | null; readonly busy: boolean } }
   /** Deletes the working folder of every project not named. */
   keep: { in: { readonly projects: readonly string[] }; out: { readonly deleted: number } }
 }

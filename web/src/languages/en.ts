@@ -3496,6 +3496,7 @@ export const text: WebWords = {
       `${size} is installed packages, which you can remove. They’re reinstalled the next time the terminal is used.`,
     cleared: (size: string) => `Removed ${size}`,
     clearing: 'Still cleaning up. Check back in a moment',
+    nothingToClear: 'There’s nothing to clean up right now',
   },
   secrets: {
     title: 'Password manager',
