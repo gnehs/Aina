@@ -352,11 +352,13 @@
   }
 }
 
-/* What a role is shows as words; the box is there once the pointer or the keys are on it. */
-.aina-select.role-select {
+/* A role, and what an agent may do, show as words; the box is there once the pointer or the keys are on it. */
+.aina-select.quiet-select {
   flex: none;
   width: auto;
   min-width: 0;
+  /* As wide as what is chosen, so the arrow stays by the words where the system draws the box too. */
+  field-sizing: content;
   min-height: 36px;
   padding-inline-start: 8px;
   border-color: transparent;
@@ -364,9 +366,15 @@
   font-size: 14px;
   color: var(--aina-ink-muted);
 
-  &:hover {
+  &:enabled:hover {
     background-color: var(--aina-hover);
     color: var(--aina-ink);
+  }
+
+  /* Nothing to pick, so no arrow either. */
+  &:disabled {
+    background-image: none;
+    color: var(--aina-ink-subtle);
   }
 
   @media (pointer: coarse) {
@@ -378,6 +386,10 @@
     content: attr(data-hint);
     font-size: 13px;
     color: var(--aina-ink-muted);
+  }
+
+  & option:disabled::after {
+    color: var(--aina-ink-subtle);
   }
 }
 

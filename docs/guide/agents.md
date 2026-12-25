@@ -80,7 +80,9 @@ Without it, all tools are listed. Groups only decide what’s listed. They aren�
 By default, an agent can change all your projects. There are two places to limit that:
 
 - **For all agents:** open “Sharing” in the project and change “All agents”.
-- **For one agent:** open it under “Settings → Agents”. “Projects it can use” is all of them or only some, and “Access in each project” sets them one by one.
+- **For one agent:** open it under “Settings → Agents”. “Projects it can use” is all of them or only some, and “Access in each project” sets them one by one. For a single project, you can also open “Sharing” there and change that agent next to its name.
+
+Both show what the agent actually gets. Choices that would give more than “All agents” allows can’t be picked.
 
 Both places have the same options:
 

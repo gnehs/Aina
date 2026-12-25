@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { agentLimit, type Project, usableBy } from './domain'
+import { agentCeiling, agentLimit, type Project, underCeiling, usableBy, widerThan } from './domain'
 
 const project = (id: string, more: Partial<Project> = {}) =>
   ({ id, name: id, icon: null, role: 'owner', lifecycle: 'active', draft: null, ...more }) as Project
@@ -24,4 +24,21 @@ test('an agent can use what was chosen for it, less what is kept from all of the
     projects: [{ projectId: project('open').id, access: 'private' as const }],
   }
   expect(usableBy(off, project('open'))).toBe(false)
+})
+
+test('what one agent really gets is what was chosen, no more than what holds for all of them', () => {
+  const ceilings = [
+    project('open'),
+    project('read', all('read')),
+    project('private', all('private')),
+    project('closed', { role: 'develop', memberAgents: false }),
+    project('owner read', { role: 'develop', memberAgents: true, agentAccess: { mine: 'write', owner: 'read' } }),
+  ].map(agentCeiling)
+  expect(ceilings).toEqual(['write', 'read', 'private', 'private', 'read'])
+  const got = (ceiling: 'write' | 'read' | 'private') =>
+    (['write', 'read', 'private'] as const).map((chosen) => underCeiling(chosen, ceiling))
+  expect(got('write')).toEqual(['write', 'read', 'private'])
+  expect(got('read')).toEqual(['read', 'read', 'private'])
+  expect(got('private')).toEqual(['private', 'private', 'private'])
+  expect((['write', 'read', 'private'] as const).map((a) => widerThan(a, 'read'))).toEqual([true, false, false])
 })

@@ -592,8 +592,8 @@ try {
     const cardBeside = agentCard(beside).filter({ hasText: 'Muse' })
     await cardBeside.getByRole('heading').getByRole('button').click()
     await cardBeside.getByText('能用 1 個').waitFor()
-    await card.getByRole('combobox', { name: '「工作」的權限' }).selectOption('read')
-    await ann.getByText('已更新「工作」的權限').first().waitFor()
+    await card.getByRole('combobox', { name: '「Muse」在「工作」的權限' }).selectOption('read')
+    await ann.getByText('已更新「Muse」在「工作」的權限').first().waitFor()
     assert((await listed()).includes('工作'), 'added without connecting again')
     const refused = await client.callTool({
       name: 'create_node',
@@ -622,7 +622,10 @@ try {
     await card.getByRole('list', { name: 'Muse：各專案的權限' }).waitFor()
     await card.getByText('已經改回上次的清單。不給的改成「私人」。之後新增的專案它看不到').waitFor()
     await card.getByText('能用 2 個').waitFor()
-    assert((await card.getByRole('combobox', { name: `「${later}」的權限` }).inputValue()) === 'private', 'not on it')
+    assert(
+      (await card.getByRole('combobox', { name: `「Muse」在「${later}」的權限` }).inputValue()) === 'private',
+      'not on it',
+    )
     const restored = await listed()
     assert(
       restored.includes(TRAVEL) && restored.includes('工作') && !restored.includes(later),
@@ -637,7 +640,7 @@ try {
     await other.getByRole('radio', { name: '僅允許部分專案' }).check()
     await other.getByText('現在能用的專案，它都還能用。不給的改成「私人」').waitFor()
     await other.getByText('能用 3 個').waitFor()
-    const chosenOf = (name: string) => other.getByRole('combobox', { name: `「${name}」的權限` }).inputValue()
+    const chosenOf = (name: string) => other.getByRole('combobox', { name: `「絲揪」在「${name}」的權限` }).inputValue()
     for (let i = 0; i < 40 && (await chosenOf(MONEY)) !== 'private'; i++) await ann.waitForTimeout(100)
     const chosen = [await chosenOf(MONEY), await chosenOf(TRAVEL)]
     assert(chosen.join() === 'private,write', `what is private stays off: ${chosen}`)

@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, chromium, type Page } from 'playwright'
+import { type Browser, chromium, type Locator, type Page } from 'playwright'
 import { removeSamples } from './harness'
 import { agentRow, closeSettings, createAgent, invitePerson, issueToken, openAgent, pickMore } from './settings'
 
@@ -47,6 +47,8 @@ const PUBLISH: Record<string, string> = {
   'agents-tokens': 'members-tokens',
   'changes-agent': 'members-agent-change',
   'ming-removed': 'members-removed',
+  'share-one-agent': 'members-share-one-agent',
+  'agents-one-project': 'members-agents-one-project',
   'share-mobile-dark': 'members-share-mobile-dark',
   'agents-mobile-dark': 'members-agents-mobile-dark',
 }
@@ -208,6 +210,14 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
   return { isError: r.isError ?? false, outcome: JSON.parse(text) }
 }
 
+async function until(holds: () => Promise<boolean>, what: string) {
+  for (let i = 0; i < 100; i++) {
+    if (await holds()) return
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error(`never: ${what}`)
+}
+
 const steps: StepResult[] = []
 let broken = false
 async function step(name: string, fn: () => Promise<void>) {
@@ -239,6 +249,18 @@ try {
   let mcpUrl = ''
   let token = ''
   let mcp: Client | null = null
+
+  /** The control of one agent here, in 成員與分享 and in 設定 alike. */
+  const oneAgent = (root: Locator, agent: string) =>
+    root.getByRole('combobox', { name: `「${agent}」在「${PROJECT}」的權限` })
+  const saved = `已更新「${AGENT}」在「${PROJECT}」的權限`
+  const reachOf = async (page: Page) => {
+    await page.goto(`${BASE}/agents`)
+    await openAgent(page, AGENT)
+    const row = agentRow(page, AGENT)
+    await row.getByText('各專案的權限').click()
+    return oneAgent(row, AGENT)
+  }
 
   const shareDialog = (page: Page) => page.getByRole('dialog', { name: '成員與分享', exact: true })
   const openShare = async (page: Page) => {
@@ -431,6 +453,8 @@ try {
     await ming.page.goto(projectUrl)
     await openShare(ming.page)
     await shareDialog(ming.page).getByText('擁有者設成「私人」，比較嚴的算數。').waitFor()
+    const his = oneAgent(shareDialog(ming.page), mingsAgent)
+    assert((await his.inputValue()) === 'private' && (await his.isDisabled()), 'nothing to pick for his agent')
     await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
   })
 
@@ -542,6 +566,78 @@ try {
     )
     const bad = await checkIconsOpaque(ann.page)
     assert(bad.length === 0, bad.join('; '))
+  })
+
+  await step('分享視窗和設定頁改的是同一個 AI 夥伴的同一個值', async () => {
+    await ann.page.goto(projectUrl)
+    await openShare(ann.page)
+    const inShare = oneAgent(shareDialog(ann.page), AGENT)
+    assert((await inShare.inputValue()) === 'write', 'can edit to start with')
+    await inShare.selectOption('read')
+    await ann.page.getByText(saved).first().waitFor()
+    await dismissToasts(ann.page)
+    await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()
+
+    const inSettings = await reachOf(ann.page)
+    assert((await inSettings.inputValue()) === 'read', 'settings shows what the dialog set')
+    await inSettings.selectOption('write')
+    await ann.page.getByText(saved).first().waitFor()
+    await dismissToasts(ann.page)
+    await closeSettings(ann.page)
+    await openShare(ann.page)
+    await until(async () => (await inShare.inputValue()) === 'write', 'the dialog follows the settings')
+  })
+
+  await step('「所有 AI 夥伴」是只讀時，兩邊都不能選「可以寫入」，顯示實際拿到的', async () => {
+    const dialog = shareDialog(ann.page)
+    const inShare = oneAgent(dialog, AGENT)
+    await dialog.getByRole('radio', { name: /^只讀/ }).click()
+    await ann.page.getByText('AI 夥伴現在只能讀').first().waitFor()
+    await until(async () => (await inShare.inputValue()) === 'read', 'shows read')
+    assert(await inShare.locator('option[value="write"]').isDisabled(), 'no write in the dialog')
+    assert(await inShare.locator('option[value="private"]').isEnabled(), 'it can still be kept out')
+    await dismissToasts(ann.page)
+    let bad = await checkIconsOpaque(ann.page)
+    assert(bad.length === 0, bad.join('; '))
+    await shot(ann.page, 'share-one-agent')
+    await dialog.getByRole('button', { name: '關閉' }).click()
+
+    const inSettings = await reachOf(ann.page)
+    assert((await inSettings.inputValue()) === 'read', 'shows read in the settings')
+    assert(await inSettings.locator('option[value="write"]').isDisabled(), 'no write in the settings')
+    await agentRow(ann.page, AGENT).getByText('所有 AI 夥伴設成只讀').waitFor()
+    await inSettings.scrollIntoViewIfNeeded()
+    bad = await checkIconsOpaque(ann.page)
+    assert(bad.length === 0, bad.join('; '))
+    await shot(ann.page, 'agents-one-project')
+
+    const phone = await open(browser, { mobile: true })
+    try {
+      await phone.page.context().addCookies(await ann.page.context().cookies())
+      await phone.page.goto(projectUrl)
+      await phone.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
+      await openShare(phone.page)
+      const small = oneAgent(shareDialog(phone.page), AGENT)
+      assert(((await small.boundingBox())?.height ?? 0) >= 44, 'tall enough to touch')
+      await checkNoOverflow(phone.page, '.share')
+      await dismissToasts(phone.page)
+      await shot(phone.page, 'share-one-agent-mobile')
+      await shareDialog(phone.page).getByRole('button', { name: '關閉' }).click()
+      const there = await reachOf(phone.page)
+      assert(((await there.boundingBox())?.height ?? 0) >= 44, 'tall enough to touch in the settings')
+      await dismissToasts(phone.page)
+      await there.scrollIntoViewIfNeeded()
+      await checkNoOverflow(phone.page, '.settings-body')
+      await shot(phone.page, 'agents-one-project-mobile')
+    } finally {
+      await phone.close()
+    }
+    await closeSettings(ann.page)
+    await openShare(ann.page)
+    await dialog.getByRole('radio', { name: /^可以寫入/ }).click()
+    await ann.page.getByText('AI 夥伴現在可以寫入').first().waitFor()
+    await until(async () => (await inShare.inputValue()) === 'write', 'what was chosen for it holds again')
+    await dismissToasts(ann.page)
   })
 
   await step('Token 列表顯示最近使用和來源，作廢後 MCP 下一個呼叫失敗', async () => {

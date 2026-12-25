@@ -19,12 +19,21 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import { type AgentAccess, agentAccesses, agentLimit, chosenFor, type Project, usableBy } from '../../domain'
+import {
+  type AgentAccess,
+  agentCeiling,
+  agentLimit,
+  chosenFor,
+  type Project,
+  underCeiling,
+  usableBy,
+} from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { AgentAvatar, Fold, faceOf, SettingRow, SwitchRow } from '../parts'
+import { AgentAccessSelect } from '../share/AgentAccessSelect'
 import { Confirm, CopyField, expiryChoices } from '../share/parts'
 import { MoreMenu, Reading, Section, useReading } from './parts'
 
@@ -442,7 +451,7 @@ function Reach({ agent, reload }: { agent: Agent; reload: () => Promise<void> })
     setBecame(null)
     void send(
       () => api.call('agents.set_project_access', { agentId: agent.id, projectId: p.id, access }),
-      text.agentReach.saved(p.name),
+      text.agentReach.saved(agent.name, p.name),
     )
   }
 
@@ -470,24 +479,20 @@ function Reach({ agent, reload }: { agent: Agent; reload: () => Promise<void> })
         <ul className="agent-reach-list" aria-label={text.joins.labelled(agent.name, text.agentReach.projects)}>
           {projects.map((p) => {
             const limit = agentLimit(p)
+            const ceiling = agentCeiling(p)
             return (
               <li key={p.id}>
                 <span>
                   <bdi>{p.name}</bdi>
                   {limit ? <span className="aina-hint">{text.agentReach.limit[limit]}</span> : null}
                 </span>
-                <select
-                  className="aina-input aina-select"
-                  aria-label={text.agentReach.of(p.name)}
-                  value={asked.access.get(p.id) ?? chosenFor(agent, p)}
-                  onChange={(e) => setAccess(p, e.currentTarget.value as AgentAccess)}
-                >
-                  {agentAccesses.map((a) => (
-                    <option key={a} value={a}>
-                      {text.agentAccess[a]}
-                    </option>
-                  ))}
-                </select>
+                <AgentAccessSelect
+                  agent={agent.name}
+                  project={p.name}
+                  value={underCeiling(asked.access.get(p.id) ?? chosenFor(agent, p), ceiling)}
+                  ceiling={ceiling}
+                  onChange={(access) => setAccess(p, access)}
+                />
               </li>
             )
           })}

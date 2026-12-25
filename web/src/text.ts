@@ -2199,7 +2199,7 @@ export const text = {
     listed: '僅允許部分專案',
     pick: '至少勾一個專案',
     projects: '各專案的權限',
-    of: (project: string) => `「${project}」的權限`,
+    of: (agent: string, project: string) => `「${agent}」在「${project}」的權限`,
     usable: (n: number) => `能用 ${n} 個`,
     hint: '「私人」的專案它看不到，和不存在一樣。',
     /** Said once, where the scope was just changed. */
@@ -2212,7 +2212,7 @@ export const text = {
       private: '所有 AI 夥伴設成私人',
       closed: '擁有者沒開放成員的 AI 夥伴',
     },
-    saved: (project: string) => `已更新「${project}」的權限`,
+    saved: (agent: string, project: string) => `已更新「${agent}」在「${project}」的權限`,
   },
   agentAccessHints: {
     write: '能改內容、寫 APP，也能用終端機和瀏覽器。',
@@ -2280,8 +2280,8 @@ export const text = {
     agentsOf: (name: string) => `${name}的 AI 夥伴`,
     agentAccessLabel: '所有 AI 夥伴',
     agentAccessMine: '你的 AI 夥伴',
-    agentShut: '看不到',
-    agentAccessAll: '成員帶進來的也不能超過這裡。',
+    agentAccessAll: '每一個 AI 夥伴都不能超過這裡，成員帶進來的也是。',
+    agentAccessYours: '你的每一個 AI 夥伴都不能超過這裡。',
     agentAccessSet: {
       write: 'AI 夥伴現在可以寫入',
       read: 'AI 夥伴現在只能讀',

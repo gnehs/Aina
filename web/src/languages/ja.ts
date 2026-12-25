@@ -2333,7 +2333,7 @@ export const text: WebWords = {
     listed: '一部のプロジェクトのみ',
     pick: 'プロジェクトを1つ以上選んでください',
     projects: 'プロジェクトごとの権限',
-    of: (project: string) => `「${project}」の権限`,
+    of: (agent: string, project: string) => `「${project}」での「${agent}」の権限`,
     usable: (n: number) => `${n}件使用可`,
     hint: '「非公開」のプロジェクトはAIエージェントからは見えず、存在しないのと同じです。',
     /** Said once, where the scope was just changed. */
@@ -2347,7 +2347,7 @@ export const text: WebWords = {
       private: 'すべてのAIエージェントに「非公開」です',
       closed: 'オーナーがメンバーのAIエージェントを許可していません',
     },
-    saved: (project: string) => `「${project}」の権限を更新しました`,
+    saved: (agent: string, project: string) => `「${project}」での「${agent}」の権限を更新しました`,
   },
   agentAccessHints: {
     write: '内容の変更、アプリの作成、ターミナルとブラウザの使用ができます。',
@@ -2420,8 +2420,8 @@ export const text: WebWords = {
     agentsOf: (name: string) => `${name}さんのAIエージェント`,
     agentAccessLabel: 'すべてのAIエージェント',
     agentAccessMine: 'あなたのAIエージェント',
-    agentShut: '見えません',
-    agentAccessAll: 'メンバーのAIエージェントも、この設定を超えることはできません。',
+    agentAccessAll: 'どのAIエージェントも、この設定を超えることはできません。メンバーのものも同じです。',
+    agentAccessYours: 'あなたのどのAIエージェントも、この設定を超えることはできません。',
     agentAccessSet: {
       write: 'AIエージェントが書き込めるようになりました',
       read: 'AIエージェントは読み取りだけになりました',

@@ -18,7 +18,7 @@
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "0ff25a2f.1080eb8f"
+    "": "827947c9.2f55fdd6"
   },
   "docs/guide/ja/browser.md": {
     "": "d8dd5702.5d4faf14"
@@ -39,7 +39,7 @@
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "0ff25a2f.a2978a2f"
+    "": "827947c9.0a2896fb"
   },
   "docs/guide/zh-TW/browser.md": {
     "": "d8dd5702.c6c04167"
@@ -642,7 +642,7 @@
     "admin.addresses.uses": "47e8fba0.f16ca2eb",
     "agentAccess": "a0898eb7.602e623b",
     "agentAccessHints": "f885d1c5.6c575bb8",
-    "agentReach": "f7272b23.64993c23",
+    "agentReach": "358c9fbf.53902103",
     "agentReach.limit": "e1b032d7.93436e0f",
     "agents": "44ee50cf.600a6316",
     "agents.personas": "1556134a.2ef6de05",
@@ -830,7 +830,7 @@
     "settings.groups": "33e5e5a4.f576c773",
     "settings.section": "32d8a3d9.3a78e88b",
     "settings.zones": "e9e1d7bb.ac9d5e80",
-    "share": "888b92b4.cc530789",
+    "share": "2b13e882.acbaf5b4",
     "share.agentAccessSet": "fca35cb3.2f984220",
     "share.deleteList": "b75f5dd2.1fa2a9cb",
     "sheet": "16ccfabe.7454c7ff",
@@ -865,7 +865,7 @@
     "admin.addresses.uses": "47e8fba0.4b66541f",
     "agentAccess": "a0898eb7.be55a72a",
     "agentAccessHints": "f885d1c5.2c1e6e7a",
-    "agentReach": "f7272b23.9413a8b7",
+    "agentReach": "358c9fbf.1c788591",
     "agentReach.limit": "e1b032d7.c75aff70",
     "agents": "44ee50cf.c44c4457",
     "agents.personas": "1556134a.4ae09b2f",
@@ -1053,7 +1053,7 @@
     "settings.groups": "33e5e5a4.a9fcc0d9",
     "settings.section": "32d8a3d9.19577a50",
     "settings.zones": "e9e1d7bb.92555cdf",
-    "share": "888b92b4.fd6e5b7f",
+    "share": "2b13e882.320c26a9",
     "share.agentAccessSet": "fca35cb3.4fbec4ce",
     "share.deleteList": "b75f5dd2.9fc135b4",
     "sheet": "16ccfabe.dc550edc",

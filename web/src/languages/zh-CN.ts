@@ -2199,7 +2199,7 @@ export const text: WebWords = {
     listed: '仅允许部分项目',
     pick: '至少勾一个项目',
     projects: '各项目的权限',
-    of: (project: string) => `“${project}”的权限`,
+    of: (agent: string, project: string) => `“${agent}”在“${project}”的权限`,
     usable: (n: number) => `能用 ${n} 个`,
     hint: '“私人”的项目它看不到，和不存在一样。',
     /** Said once, where the scope was just changed. */
@@ -2212,7 +2212,7 @@ export const text: WebWords = {
       private: '所有 AI 伙伴设成私人',
       closed: '所有者没开放成员的 AI 伙伴',
     },
-    saved: (project: string) => `已更新“${project}”的权限`,
+    saved: (agent: string, project: string) => `已更新“${agent}”在“${project}”的权限`,
   },
   agentAccessHints: {
     write: '能改内容、写 APP，也能用终端和浏览器。',
@@ -2280,8 +2280,8 @@ export const text: WebWords = {
     agentsOf: (name: string) => `${name}的 AI 伙伴`,
     agentAccessLabel: '所有 AI 伙伴',
     agentAccessMine: '你的 AI 伙伴',
-    agentShut: '看不到',
-    agentAccessAll: '成员带进来的也不能超过这里。',
+    agentAccessAll: '每一个 AI 伙伴都不能超过这里，成员带进来的也是。',
+    agentAccessYours: '你的每一个 AI 伙伴都不能超过这里。',
     agentAccessSet: {
       write: 'AI 伙伴现在可以写入',
       read: 'AI 伙伴现在只能读',

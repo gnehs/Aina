@@ -2342,7 +2342,7 @@ export const text: WebWords = {
     listed: 'Only some projects',
     pick: 'Check at least one project',
     projects: 'Access in each project',
-    of: (project: string) => `Access to “${project}”`,
+    of: (agent: string, project: string) => `Access of “${agent}” to “${project}”`,
     usable: (n: number) => `Can use ${n}`,
     hint: 'It can’t see “Private” projects, as if they didn’t exist.',
     /** Said once, where the scope was just changed. */
@@ -2356,7 +2356,7 @@ export const text: WebWords = {
       private: 'All agents are set to Private',
       closed: 'The owner hasn’t let members’ agents in',
     },
-    saved: (project: string) => `Updated access to “${project}”`,
+    saved: (agent: string, project: string) => `Updated access of “${agent}” to “${project}”`,
   },
   agentAccessHints: {
     write: 'Can change contents, write apps, and use the terminal and browser.',
@@ -2429,8 +2429,8 @@ export const text: WebWords = {
     agentsOf: (name: string) => `${name}’s agents`,
     agentAccessLabel: 'All agents',
     agentAccessMine: 'Your agents',
-    agentShut: 'No access',
-    agentAccessAll: 'Agents that members bring in can’t go beyond this either.',
+    agentAccessAll: 'No agent can do more than this, including the ones members bring.',
+    agentAccessYours: 'None of your agents can do more than this.',
     agentAccessSet: {
       write: 'Agents can edit now',
       read: 'Agents can only read now',
