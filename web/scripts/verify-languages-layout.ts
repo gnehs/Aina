@@ -370,8 +370,11 @@ async function lookAt(l: Language, port: number) {
       const { tree } = await call<Tree>(page, 'projects.get', { projectId: id })
       const whole = tree.some((n) => n.kind === 'sheet')
       for (const n of tree) paths[whole ? n.kind : `welcome-${n.kind}`] = `/p/${id}/n/${n.id}`
-      if (whole)
-        Object.assign(paths, { project: `/p/${id}`, files: `/p/${id}/files`, automation: `/p/${id}/automation` })
+      if (whole) {
+        const page = `/p/${id}`
+        const more = { files: `${page}/files`, automation: `${page}/automation`, passwords: `${page}/passwords` }
+        Object.assign(paths, { project: page, ...more })
+      }
     }
     assert(paths.doc && paths.database && paths.sheet && paths.app, 'the sample trip has one of each')
   })

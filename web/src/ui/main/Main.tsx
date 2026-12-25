@@ -37,6 +37,7 @@ import { Stranded } from './Stranded'
 import { writeIn } from './writing'
 
 const automationPage = chunk(() => import('../automation/AutomationPage'))
+const passwordsPage = chunk(() => import('../passwords/PasswordsPage'))
 
 /**
  * When the node being shown disappears (deleted here or by someone else, undone, rewound), go to the
@@ -156,10 +157,10 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
       </header>
 
       <div className="main-body">
-        {project && (route.name === 'files' || route.name === 'automation') ? (
+        {project && (route.name === 'files' || route.name === 'automation' || route.name === 'passwords') ? (
           <OnDemand
             key={route.name}
-            of={route.name === 'files' ? filesPage : automationPage}
+            of={{ files: filesPage, automation: automationPage, passwords: passwordsPage }[route.name]}
             fallback={
               <div className="page">
                 <Loading of="list" count={6}>
@@ -255,6 +256,11 @@ function Crumbs({
       {route.name === 'automation' ? (
         <li>
           <span aria-current="page">{text.automation.title}</span>
+        </li>
+      ) : null}
+      {route.name === 'passwords' ? (
+        <li>
+          <span aria-current="page">{text.secrets.title}</span>
         </li>
       ) : null}
       {crumbs.map((c) => (

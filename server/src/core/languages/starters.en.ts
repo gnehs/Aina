@@ -166,7 +166,7 @@ export const starters: StarterWords = {
         'Browser: add a browser to a project to watch your agent use the web. You approve the actions that matter.',
       terminal: 'Terminal: add a terminal to a project, where you and your agent can run commands in isolation.',
       automation:
-        '[Automation] and [Secrets]: call external URLs on a schedule or when a notification arrives. Agents never see the secrets.',
+        '[Automation] and [Password manager]: call external URLs on a schedule or when a notification arrives. Agents never see saved passwords or keys.',
       invite: '[Invite family and friends]: create an invite link, then add them under “Sharing” in a project.',
       share:
         'Invite family and friends: add people under “Sharing” in a project. For someone without an account, ask an admin to invite them.',

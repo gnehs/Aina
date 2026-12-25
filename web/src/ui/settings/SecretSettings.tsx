@@ -1,6 +1,5 @@
-import '../../styles/sharing.css'
-import { Secrets } from '../automation/Secrets'
+import { PasswordManager } from '../passwords/PasswordManager'
 
 export default function SecretSettings() {
-  return <Secrets of="me" />
+  return <PasswordManager of="me" />
 }

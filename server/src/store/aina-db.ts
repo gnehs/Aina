@@ -17,6 +17,7 @@ import { isLanguage, type Language } from '../core/languages'
 import type { ProjectLifecycle } from '../core/lifecycle'
 import { createAddressTable } from './addresses'
 import { createAppKeyTable } from './app-keys'
+import { createAppLoginTable } from './app-logins'
 import { createAppNoticeTable } from './app-notices'
 import { createAppReachTable } from './app-reach'
 import { createAppTables } from './apps'
@@ -477,6 +478,7 @@ export function createAinaDb(db: Db) {
     appNotices: createAppNoticeTable(db),
     /** The keys people pasted for apps' connections (store/app-keys.ts). */
     appKeys: createAppKeyTable(db),
+    appLogins: createAppLoginTable(db),
     addresses: createAddressTable(db),
     terminal: createTerminalTables(db),
     /** Schedules, webhooks and their runs (store/automation.ts), and the sealed keys they send (store/secrets.ts). */

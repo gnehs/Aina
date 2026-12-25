@@ -30,7 +30,7 @@ import {
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
 import { useOfferedKinds } from '../../state/offered'
-import { automationRoute, filesRoute, linkAnswered, navigate } from '../../state/router'
+import { automationRoute, filesRoute, linkAnswered, navigate, passwordsRoute } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
@@ -188,6 +188,9 @@ export function RowMenu() {
     } else if (value === 'automation') {
       navigate(automationRoute(project.id))
       setPanel('drawer', false)
+    } else if (value === 'passwords') {
+      navigate(passwordsRoute(project.id))
+      setPanel('drawer', false)
     } else if (value === 'rename') {
       workspace.startRename(target.key, onPage ? 'title' : 'tree')
     } else if (value === 'icon') {
@@ -327,6 +330,11 @@ function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
       can(project, 'develop') ? (
         <Item key="automation" value="automation" icon={<AinaIcon name="bolt" />}>
           {text.automation.title}
+        </Item>
+      ) : null,
+      can(project, 'develop') ? (
+        <Item key="passwords" value="passwords" icon={<AinaIcon name="lock-keyhole" />}>
+          {text.secrets.title}
         </Item>
       ) : null,
       history(project),

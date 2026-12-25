@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ProjectId } from '../core/ids'
 import { appKeyRows } from './app-keys'
+import { appLoginRows } from './app-logins'
 import { appNoticeRows } from './app-notices'
 import { appReachRows } from './app-reach'
 import { appRows } from './apps'
@@ -28,6 +29,7 @@ export const projectRows: readonly ProjectRows[] = [
   ...appReachRows,
   ...appNoticeRows,
   ...appKeyRows,
+  ...appLoginRows,
   ...terminalRows,
   ...automationRows,
   ...secretRows,

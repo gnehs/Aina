@@ -177,7 +177,7 @@ test('the longest key in pieces of one byte takes no more work than its bytes, e
 
 test('text that was cut ends before what may be the beginning of the key', () => {
   const mask = createMask('', key)
-  expect(mask.hide(`it is ${key} here`)).toBe('it is 〔密鑰〕 here')
+  expect(mask.hide(`it is ${key} here`)).toBe('it is 〔金鑰〕 here')
   expect(mask.hide(`it is ${encodeURIComponent(key).slice(0, 20)}`, true)).toBe('it is ')
   expect(mask.hide('nothing 到這裡', true)).toBe('nothing 到這裡')
 })

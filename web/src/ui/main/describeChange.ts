@@ -88,7 +88,7 @@ export function describeAutomation(detail: Change['detail']): string | null {
     case 'wake_consent':
       return d.consent(detail.name, detail.agent, detail.allowed)
     case 'secret':
-      return d.secret(detail.name, detail.did)
+      return d.secret(detail.name, detail.did, detail.kind ?? 'key')
     default:
       return null
   }

@@ -1,6 +1,7 @@
 import { AinaIcon, Button, Loading } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/automation.css'
+import '../../styles/passwords.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -14,7 +15,7 @@ import { absoluteTime, comingTime } from '../format'
 import { EmptyHero } from '../main/EmptyHero'
 import { RecentChanges } from '../main/RecentChanges'
 import { Fold } from '../parts'
-import { Secrets } from './Secrets'
+import { PasswordsLink } from '../passwords/PasswordsLink'
 import { SidePanel } from './SidePanel'
 import { scheduleText } from './schedule'
 import { TriggerDetails } from './TriggerDetails'
@@ -199,7 +200,10 @@ function Automations({ project }: { project: Project }) {
             </ul>
           )}
 
-          {readOnly ? null : <Secrets of={project} manages={listing.manages} />}
+          <p className="block automation-about">
+            {t.keysAre}
+            <PasswordsLink projectId={project.id}>{text.secrets.title}</PasswordsLink>
+          </p>
           {listing.sites.length ? (
             <section className="block" aria-labelledby="sec-sites">
               <h2 id="sec-sites" className="automation-section">

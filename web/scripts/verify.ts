@@ -1111,7 +1111,7 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     for (const section of [
       '登入方式',
       'AI 夥伴',
-      '密鑰',
+      '密碼管理器',
       '帳號和邀請',
       '登入和 SSO',
       '網址和代理',
