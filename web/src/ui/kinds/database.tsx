@@ -31,9 +31,9 @@ import { Gallery } from './database/Gallery'
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
 import { layoutFor } from './database/layout'
 import { filesIn } from './database/linked'
-import { Month } from './database/Month'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
 import { usePasting } from './database/Pasting'
+import { RowMonth } from './database/RowMonth'
 import { deletedNotice, RowWindows, useCalledOffDeletes, useRowWork } from './database/rows'
 import { writable } from './database/rules'
 import {
@@ -651,7 +651,7 @@ function OpenTable({
               {editable ? <Button onClick={() => void addDateColumn()}>{t.views.addDate}</Button> : null}
             </div>
           ) : view === 'calendar' && dateColumn ? (
-            <Month
+            <RowMonth
               {...laid}
               key={state.viewId}
               column={dateColumn}

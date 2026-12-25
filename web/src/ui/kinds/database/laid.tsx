@@ -24,6 +24,7 @@ export const titleOf = (row: TableRow, [first]: readonly Column[]) =>
 /** Rows a view by date has no place for. */
 export function Undated({ rows, columns, onOpen }: Pick<LaidProps, 'rows' | 'columns' | 'onOpen'>) {
   if (rows.length === 0) return null
+  const items = rows.map((row) => ({ id: row.id, title: titleOf(row, columns) }))
   return (
     <Popover presentation="auto">
       <PopoverTrigger className="aina-button db-undated" data-small="" data-variant="ghost">
@@ -32,7 +33,7 @@ export function Undated({ rows, columns, onOpen }: Pick<LaidProps, 'rows' | 'col
       </PopoverTrigger>
       <PopoverContent className="aina-popover db-popover" align="end" sideOffset={6}>
         <PopoverTitle className="aina-popover-title">{t.views.undated(rows.length)}</PopoverTitle>
-        <RowList rows={rows} columns={columns} onOpen={onOpen} />
+        <RowList items={items} onOpen={onOpen} />
       </PopoverContent>
     </Popover>
   )
@@ -40,19 +41,25 @@ export function Undated({ rows, columns, onOpen }: Pick<LaidProps, 'rows' | 'col
 
 const LISTED = 100
 /** A long list is cut: a filter finds what is further down. */
-export function RowList({ rows, columns, onOpen }: Pick<LaidProps, 'rows' | 'columns' | 'onOpen'>) {
+export function RowList({
+  items,
+  onOpen,
+}: {
+  items: readonly { readonly id: string; readonly title: string }[]
+  onOpen: (id: string) => void
+}) {
   return (
     <>
       <ul className="db-row-list">
-        {rows.slice(0, LISTED).map((row) => (
-          <li key={row.id}>
-            <button type="button" className="db-goto" onClick={() => onOpen(row.id)}>
-              <span className="db-goto-name">{titleOf(row, columns)}</span>
+        {items.slice(0, LISTED).map((item) => (
+          <li key={item.id}>
+            <button type="button" className="db-goto" onClick={() => onOpen(item.id)}>
+              <span className="db-goto-name">{item.title}</span>
             </button>
           </li>
         ))}
       </ul>
-      {rows.length > LISTED ? <p className="db-note">{t.views.listCut(rows.length - LISTED)}</p> : null}
+      {items.length > LISTED ? <p className="db-note">{t.views.listCut(items.length - LISTED)}</p> : null}
     </>
   )
 }
