@@ -40,7 +40,7 @@ function Card({ need, node, store, owner }: { need: Need; node: TreeNode; store:
 
   /** Its own page, with the details at the connections. */
   const see = () => {
-    store.openWith({ toConnections: true })
+    store.openWith({ page: 'reach' })
     navigate({ name: 'node', projectId: store.projectId, nodeId: store.nodeId })
   }
   const fix = () =>

@@ -459,6 +459,7 @@ export const text: WebWords = {
   details: {
     title: '详细信息',
     hint: '类型、图标和更多动作',
+    ownHint: '版本、开放和更多动作',
     filesHint: '选取的文件、版本、标签',
     close: '关闭详细信息',
     kind: '类型',
@@ -1903,8 +1904,31 @@ export const text: WebWords = {
     retry: '再试一次',
     version: (n: number) => `第 ${n} 版`,
     meta: (by: string, when: string) => `${by} · ${when}`,
-    liveTitle: '上线版',
     live: '已上线',
+    /** The pages under the first one of the details, and the way back from them. */
+    page: {
+      versions: '版本',
+      dev: '开发',
+      errors: '打开时的错误',
+      back: '回到详细信息',
+      backToDev: '回到开发',
+    },
+    /** Beside a row of the first page: how it stands, or what waits to be done there. Kept short. */
+    row: {
+      asksForMore: '要你看过',
+      count: (n: number) => `${n} 个`,
+      none: '还没有',
+      pasteKey: '要贴密钥',
+      chooseItem: '要选条目',
+      pasteAgain: '要重贴',
+      chooseAgain: '要重选',
+      newAddress: '有新网址',
+      building: '构建中',
+      failed: '构建失败',
+      waitsForYou: (n: number) => `第 ${n} 版等你`,
+      waits: (n: number) => `第 ${n} 版还没上线`,
+      errors: (n: number) => `${n} 个错误`,
+    },
     openInTab: '在新标签页打开',
     install: {
       press: '加到主屏幕…',
@@ -1968,9 +1992,6 @@ export const text: WebWords = {
     asks: (who: string, n: number, app?: string) => `${who} 请你把${app ? `“${app}”` : ''}第 ${n} 版上线`,
     asksOwner: (who: string) => `${who} 请所有者把这一版上线`,
     asksPreviewing: '你正在看它的预览，只能看、不能写入。',
-    versions: '版本',
-    earlierTitle: '之前的版本',
-    earlier: (n: number) => `之前的 ${n} 个版本`,
     versionActions: (n: number) => `第 ${n} 版的动作`,
     waiting: '还没上线',
     previewingNow: '预览中',
@@ -2051,7 +2072,6 @@ export const text: WebWords = {
     openToOthers: '开放给别人',
     dismiss: '关闭这条提示',
     cancel: '取消',
-    errors: '打开时发生的错误',
     /** What an agent put live, told to the app's owner until they have seen it (decision 54). */
     notice: {
       toast: (app: string, n: number) => `“${app}”第 ${n} 版上线了`,
@@ -2064,13 +2084,7 @@ export const text: WebWords = {
     },
     /** The addresses an APP asks to reach, in its details. */
     reach: {
-      title: '连到哪里',
-      /** What the closed section says: the first address, how many more, and how many are not open. */
-      summary: (first: string, more: number, shut: number) => {
-        const all = more ? `${first} 和另外 ${more} 个` : first
-        if (!shut) return all
-        return more ? `${all}，${shut} 个没打开` : `${all}（没打开）`
-      },
+      title: '连接',
       state: { open: '可以连', closed: '已关掉，之后的新版也不会打开', new: '上线后会连', off: '没有打开' },
       never: '上线后也不要连',
       neverOf: (host: string) => `上线后也不要连到 ${host}`,
@@ -2240,6 +2254,10 @@ export const text: WebWords = {
     dev: '边改边看',
     devLead: '在终端运行这个命令，保存后画面会马上更新。只能读数据。',
     devCommand: '命令',
+    copyCommand: '复制命令',
+    copyRepo: '复制 Git 地址',
+    copyFolder: '复制文件夹',
+    copied: '已复制',
     devOpen: '打开开发中的画面',
     agentTitle: '代码',
     agentLead: 'AI 伙伴用 get_app 工具会拿到位置和写法，推送之后 Aina 会自动构建。',

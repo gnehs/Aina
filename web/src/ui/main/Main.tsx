@@ -19,7 +19,7 @@ import { text } from '../../text'
 import { filesPage } from '../files/page'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { fillsMain, kindMarks } from '../kinds/registry'
+import { fillsMain, kindMarks, ownDetails } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel, setSidebarAway, useSidebarAway } from '../overlays'
 import { HIDE_KEYS, HIDE_SHORTCUT } from '../sidebar/Sidebar'
@@ -168,7 +168,7 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
         {project && node ? (
           <>
             <MarkdownSlot />
-            <DetailsButton />
+            <DetailsButton hint={ownDetails.has(node.kind) ? text.details.ownHint : undefined} />
           </>
         ) : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}

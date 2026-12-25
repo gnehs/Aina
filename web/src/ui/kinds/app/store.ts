@@ -18,6 +18,10 @@ export type Version = App['versions'][number]
 export type Connections = Output<'apps.connections'>
 export type Connection = Connections['connections'][number]
 
+export type Page = 'access' | 'reach' | 'versions' | 'dev' | 'errors'
+/** Where a page's way back leads. */
+export const pageAbove = (page: Page): Page | null => (page === 'errors' ? 'dev' : null)
+
 const POLL_MS = 4000
 const BUILDING_POLL_MS = 1000
 
@@ -29,9 +33,10 @@ type State = {
   readonly preview: string | null
   /** The person has just put the first version live, and hears who can open it. */
   readonly firstLive: boolean
-  /** The details are asked to show who may open it, or what it connects to. */
-  readonly toAccess: boolean
-  readonly toConnections: boolean
+  /** The page of its details that is shown. null: the first one. */
+  readonly page: Page | null
+  /** The dialog that says how to add it to a home screen is open (InstallApp.tsx). */
+  readonly installing: boolean
   /** What they are asked about going back to, with the data (Rewind.tsx). It stays that one while they decide. */
   readonly rewinding: Pick<Rewind, 'point' | 'number'> | null
   /** The restore point whose bar about what was written was closed. Remembered in this browser. */
@@ -51,12 +56,14 @@ const leftIn = (nodeId: NodeId) => {
 function createStore(projectId: ProjectId, nodeId: NodeId) {
   let state: State = {
     ...{ app: null, connections: null, failed: false, preview: null },
-    ...{ firstLive: false, toAccess: false, toConnections: false, rewinding: null, leftAlone: leftIn(nodeId) },
+    ...{ firstLive: false, page: null, installing: false, rewinding: null, leftAlone: leftIn(nodeId) },
   }
   const listeners = new Set<() => void>()
   let latest = 0
   /** What its page opens with. Another page asked for it, and what that one shows goes when it closes. */
-  let first: Partial<Pick<State, 'preview' | 'toConnections'>> = {}
+  let first: Partial<Pick<State, 'preview' | 'page'>> = {}
+  /** The page about to open was asked for by a press that names its control, which takes the focus there. */
+  let aimed = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const set = (next: Partial<State>) => {
@@ -88,6 +95,14 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
     load,
     get: () => state,
     show: (preview: string | null) => set({ preview }),
+    aim() {
+      aimed = true
+    },
+    takeAim() {
+      const was = aimed
+      aimed = false
+      return was
+    },
     openWith(next: typeof first) {
       first = next
     },
@@ -118,7 +133,7 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', wake)
           window.removeEventListener('focus', wake)
-          state = { ...state, preview: null, firstLive: false, toAccess: false, toConnections: false, rewinding: null }
+          state = { ...state, preview: null, firstLive: false, page: null, installing: false, rewinding: null }
         })
       }
     },

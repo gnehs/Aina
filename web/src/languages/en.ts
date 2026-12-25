@@ -472,6 +472,7 @@ export const text: WebWords = {
   details: {
     title: 'Details',
     hint: 'Type, icon and more actions',
+    ownHint: 'Versions, access and more actions',
     filesHint: 'The selected file, its versions and tags',
     close: 'Close details',
     kind: 'Type',
@@ -1985,8 +1986,29 @@ export const text: WebWords = {
     retry: 'Try again',
     version: (n: number) => `Version ${n}`,
     meta: (by: string, when: string) => `${by} · ${when}`,
-    liveTitle: 'Live version',
     live: 'Live',
+    page: {
+      versions: 'Versions',
+      dev: 'Development',
+      errors: 'Errors',
+      back: 'Back to details',
+      backToDev: 'Back to development',
+    },
+    row: {
+      asksForMore: 'Please review',
+      count: (n: number) => String(n),
+      none: 'None yet',
+      pasteKey: 'Needs a key',
+      chooseItem: 'Pick an item',
+      pasteAgain: 'Paste again',
+      chooseAgain: 'Pick again',
+      newAddress: 'New address',
+      building: 'Building',
+      failed: 'Build failed',
+      waitsForYou: (n: number) => `v${n} is waiting`,
+      waits: (n: number) => `v${n} not live`,
+      errors: (n: number) => count(n, 'error'),
+    },
     openInTab: 'Open in new tab',
     newTab: ' (opens in a new tab)',
     install: {
@@ -2058,9 +2080,6 @@ export const text: WebWords = {
       `${who} asks you to publish version ${n}${app ? ` of “${app}”` : ''}`,
     asksOwner: (who: string) => `${who} asks the owner to publish this version`,
     asksPreviewing: 'You’re previewing it. It can read but not write.',
-    versions: 'Versions',
-    earlierTitle: 'Earlier versions',
-    earlier: (n: number) => count(n, 'earlier version'),
     versionActions: (n: number) => `Actions for version ${n}`,
     waiting: 'Not live yet',
     previewingNow: 'Previewing',
@@ -2148,7 +2167,6 @@ export const text: WebWords = {
     openToOthers: 'Share with others',
     dismiss: 'Dismiss',
     cancel: 'Cancel',
-    errors: 'Errors while it was open',
     /** What an agent put live, told to the app's owner until they have seen it (decision 54). */
     notice: {
       toast: (app: string, n: number) => `Version ${n} of “${app}” is live`,
@@ -2161,12 +2179,7 @@ export const text: WebWords = {
     },
     /** The addresses an app asks to reach, in its details. */
     reach: {
-      title: 'Where it connects',
-      summary: (first: string, more: number, shut: number) => {
-        const all = more ? `${first} and ${more} more` : first
-        if (!shut) return all
-        return more ? `${all}, ${shut} not open` : `${all} (not open)`
-      },
+      title: 'Connections',
       state: {
         open: 'Can connect',
         closed: 'Turned off. New versions won’t turn it back on',
@@ -2356,6 +2369,10 @@ export const text: WebWords = {
     dev: 'Live editing',
     devLead: 'Run this command in the terminal, and the app updates as soon as files are saved. It can only read data.',
     devCommand: 'Command',
+    copyCommand: 'Copy command',
+    copyRepo: 'Copy Git address',
+    copyFolder: 'Copy folder',
+    copied: 'Copied',
     devOpen: 'Open the app in development',
     agentTitle: 'Code',
     agentLead:

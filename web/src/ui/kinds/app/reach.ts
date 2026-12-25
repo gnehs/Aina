@@ -1,5 +1,4 @@
 /** Where an app may go, as the screen says it (docs/decisions/54). */
-import { needsOf } from './connections-need'
 import type { App, Connections, Version } from './store'
 
 const ofSite = (site: string) => `https://${site}`
@@ -26,11 +25,12 @@ export function reachRows(app: Pick<App, 'reach'>, versions: readonly (Named | n
   }))
 }
 
-/**
- * What in the connections waits for this person. Each has a name of its own, so that one they have seen does not
- * open the section again after they closed it.
- */
-export const reachMatters = (rows: readonly ReachRow[], connections: Connections | null, owner: boolean): string[] => [
-  ...(owner ? rows.filter((r) => r.reach === 'new').map((r) => `new ${r.address}`) : []),
-  ...needsOf(connections, owner).map((m) => `${m.stale ? 'stale' : 'none'} ${m.connection.name} ${m.connection.url}`),
-]
+/** What the connections of an APP list: the addresses, and the keys and items left from what it declared before. */
+export function reachOfApp(app: App, preview: Version | null, connections: Connections | null) {
+  const rows = reachRows(app, [preview, app.versions.find((v) => v.live), app.versions[0]])
+  // Someone who may not see the versions still has their own key to paste.
+  for (const { url, reach } of connections?.connections ?? []) {
+    if (!rows.some((r) => r.address === url)) rows.push({ address: url, reach: reach === 'new' ? 'off' : reach })
+  }
+  return { rows, services: connections?.connections ?? [], kept: connections?.kept ?? [] }
+}

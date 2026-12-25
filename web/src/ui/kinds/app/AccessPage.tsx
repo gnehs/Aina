@@ -15,7 +15,7 @@ import { Confirm, CopyField } from '../../share/parts'
 import { type AccessControl, type AccessLevel, accessLevels, type Exposed } from './access'
 import { startOf } from './address'
 import { VisitorSiteList } from './Sites'
-import { type AppStore, useAppState } from './store'
+import type { AppStore } from './store'
 
 const t = text.app.access
 const sites = text.app.sites
@@ -53,8 +53,8 @@ function ExposedList({ items, live }: { items: readonly Exposed[]; live: boolean
   )
 }
 
-/** The 「開放」 setting. Only an owner changes it; everyone else reads how it stands. */
-export function AccessSection({ control, owner, store }: { control: AccessControl; owner: boolean; store: AppStore }) {
+/** The 「開放」 page of the details, which only the owner opens. */
+export function AccessPage({ control, store }: { control: AccessControl; store: AppStore }) {
   const { access } = control
   const { closesTo } = access
   const showsOwn = access.exposes.some((item) => (item.kind === 'own' || item.kind === 'file') && !item.added)
@@ -69,13 +69,13 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
   /** What it goes to once the link is closed for good, while that is asked about. */
   const [closing, setClosing] = useState<Exclude<AccessLevel, 'link'> | null>(null)
   const [busy, setBusy] = useState(false)
-  const levels = useRef<HTMLSelectElement>(null)
-  const { toAccess } = useAppState(store)
+  const levels = useRef<HTMLFieldSetElement>(null)
+  const radio = (level: AccessLevel) => levels.current?.querySelector<HTMLInputElement>(`input[value="${level}"]`)
+  // Asked for by the bar above the app, which names this choice.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, as the page comes
   useEffect(() => {
-    if (!toAccess) return
-    levels.current?.focus()
-    store.say({ toAccess: false })
-  }, [toAccess, store])
+    if (store.takeAim()) radio(access.level)?.focus()
+  }, [])
 
   const act = async (work: () => Promise<void>) => {
     setBusy(true)
@@ -91,41 +91,33 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
   }
   /** Showing things to people without an account is asked about first, and so is ending their link. */
   const choose = (level: AccessLevel) => {
-    // The press was on an entry of the list, which is gone: the question gives the focus back to the box.
-    levels.current?.focus()
+    if (busy || level === access.level) return
+    // The question gives the focus back to what still holds.
+    if (level === 'link' || access.level === 'link') radio(access.level)?.focus()
     if (level === 'link') askToOpen()
     else if (access.level === 'link') setClosing(level)
     else void act(() => control.set(level))
   }
 
   return (
-    <section aria-labelledby="app-access">
-      <div className="app-access">
-        <h3 id="app-access" className="block-title">
-          {t.title}
-        </h3>
-        {owner ? (
-          <select
-            ref={levels}
-            className="aina-input aina-select"
-            aria-labelledby="app-access"
-            value={access.level}
-            disabled={busy}
-            onChange={(e) => {
-              const level = accessLevels.find((l) => l === e.currentTarget.value)
-              if (level) choose(level)
-            }}
-          >
-            {accessLevels.map((level) => (
-              <option key={level} value={level}>
-                {t.levels[level]}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <p>{t.levels[access.level]}</p>
-        )}
-      </div>
+    <section aria-label={t.title}>
+      {/* Not disabled while it saves: that would drop the focus. */}
+      <fieldset ref={levels} className="app-levels" aria-busy={busy || undefined}>
+        <legend className="visually-hidden">{t.title}</legend>
+        {accessLevels.map((level) => (
+          <label key={level}>
+            <input
+              type="radio"
+              name="app-access"
+              value={level}
+              checked={access.level === level}
+              onChange={() => choose(level)}
+            />
+            {t.levels[level]}
+          </label>
+        ))}
+      </fieldset>
+      {control.live ? null : <p className="app-version-meta">{text.app.notLive}</p>}
       {access.asksForMore ? (
         <div className="app-more-shown">
           {access.exposes.some((item) => item.added) ? (
@@ -150,8 +142,8 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
       {access.level === 'link' ? (
         <div className="app-link">
           <p className="app-version-meta">{t.linkNote}</p>
-          {owner && control.live && !showsOwn ? <p className="app-version-meta">{t.ownHidden}</p> : null}
-          {owner && control.reaches.length ? (
+          {control.live && !showsOwn ? <p className="app-version-meta">{t.ownHidden}</p> : null}
+          {control.reaches.length ? (
             <>
               <p className="app-version-meta">
                 {access.visitorSites.length ? sites.visitorsSome(access.visitorSites) : sites.visitorsNone}
