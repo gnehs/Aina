@@ -326,7 +326,7 @@ An app opens at `<Aina’s address>/app/<name>/`. For a preview, `preview/<versi
 
 ## What you can use
 
-- Already there: `react`, `react-dom`, `@aina/sdk`, `@aina/ui`, `lucide-react`. The platform decides their versions (React {{react}}), whatever package.json and the lockfile say. If you install another version, it isn’t used.
+- Already there: `react`, `react-dom`, `@aina/sdk`, `@aina/ui`, `lucide-react`. The platform decides their versions (React {{react}}), whatever package.json and the lockfile say. If you install another version, it isn’t used. Their types and `typescript` are there too, so none of them belong in `package.json`. If an older repo still lists them, you can take them out: run `pnpm remove react react-dom @types/react @types/react-dom lucide-react typescript`, then `bun run typecheck`, and commit `package.json` and `pnpm-lock.yaml`.
 - Other npm packages: run `pnpm add <package>` in the root of the repo, and commit `package.json` and `pnpm-lock.yaml` together. The platform downloads and bundles exactly what’s in the lockfile. `aina-dev` uses the same file, so the versions are never different.
   - In Aina’s terminal you can install packages right away, without allowing a site or signing in. You can only download packages, not publish or search. If an install fails, the line in the output that starts with `[Aina]` says why.
   - The platform doesn’t run any scripts. By default, pnpm also skips the install scripts of packages, and packages for the browser almost never need them.
@@ -354,4 +354,17 @@ At most {{packages}} npm packages (including the ones they use), {{packagesMB}} 
 5. If the live version is broken, first go back to the previous one with `publish_app` and `number`, then start again at step 2.
 6. If the push says that this version isn’t live, leave a note with `publish_app`, and give the `url` from the response to the project owner.
 
-The platform doesn’t check types when it builds, so run `bun run typecheck` before you push. On your own computer, run `pnpm install` first. In `~/app`, you don’t need that if you only use the packages that are already there, only when `git pull` brought in packages someone else added.
+The platform doesn’t check types when it builds, so run `bun run typecheck` before you push. In `~/app`, you don’t have to install anything first if you only use the packages that are already there. Run `pnpm install` only when `git pull` brought in packages someone else added.
+
+### Check types on your own computer
+
+Those packages aren’t on your computer. Install them in the folder above the repo, and don’t add them to the repo:
+
+```sh
+cd ..
+pnpm add typescript@7 @types/react@19 @types/react-dom@19 lucide-react@{{lucide}}
+```
+
+- The folder above should hold only this repo, because it gets a `package.json` and a `node_modules` of its own. `npm install` and `bun add` work too.
+- After that, run `bun run typecheck` or `npm run typecheck` in the repo. `pnpm run` can’t find the `tsc` in the folder above.
+- If the repo uses other npm packages, also run `pnpm install` in the repo.

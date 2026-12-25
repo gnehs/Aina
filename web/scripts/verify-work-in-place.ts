@@ -18,7 +18,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { chromium, type Page } from 'playwright'
-import { given } from '../../server/src/apps/packages/names'
 import { fakeNpm } from '../../server/src/testing/npm'
 import {
   assert,
@@ -210,13 +209,11 @@ try {
     await tab.goto(devUrl)
     const frame = tab.frameLocator('iframe')
     await frame.getByRole('heading', { name: '今天喝了幾杯水' }).waitFor()
-    const { devDependencies } = JSON.parse((await run('cat app/package.json')).output)
-    // Installed they are, and never run: the platform's own do.
-    for (const [name, version] of Object.entries(devDependencies as Record<string, string>))
-      if (given.has(name)) npm.add({ name, version }, { 'index.js': `throw new Error('the installed ${name}')` })
+    // pnpm installs it because `cheers` asks for it. It never runs: the platform's own does.
+    npm.add({ name: 'react', version: '19.3.1' }, { 'index.js': "throw new Error('the installed react')" })
     const started = performance.now()
     const added = await run('cd app && pnpm add cheers')
-    measured.push(`pnpm add，含範本的套件：${Math.round(performance.now() - started)} ms`)
+    measured.push(`pnpm add：${Math.round(performance.now() - started)} ms`)
     assert(added.exitCode === 0, added.output)
     cheers('1.1.0')
     await use('edit_file', {

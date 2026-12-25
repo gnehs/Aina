@@ -326,7 +326,7 @@ APP 开在 `<Aina 的网址>/app/<名称>/`，预览多一段 `preview/<第几�
 
 ## 可以用什么
 
-- 现成的：`react`、`react-dom`、`@aina/sdk`、`@aina/ui`、`lucide-react`。版本由平台决定（React {{react}}），不看 package.json 和 lockfile，自己装别的版本也不会用到。
+- 现成的：`react`、`react-dom`、`@aina/sdk`、`@aina/ui`、`lucide-react`。版本由平台决定（React {{react}}），不看 package.json 和 lockfile，自己装别的版本也不会用到。它们的类型和 `typescript` 也是现成的，都不用写进 `package.json`。旧的 repo 还行着时可以拿掉：运行 `pnpm remove react react-dom @types/react @types/react-dom lucide-react typescript`，跑一次 `bun run typecheck`，再提交 `package.json` 和 `pnpm-lock.yaml`。
 - 其他 npm 软件包：在 repo 根目录运行 `pnpm add <软件包名称>`，把 `package.json` 和 `pnpm-lock.yaml` 一起提交。平台只照 lockfile 下载并打包，`aina-dev` 用的也是同一份，两边版本不会不同。
   - Aina 的终端里可以直接装，不用开放网站，也不用登录。只能下载软件包，不能发布或搜索。没装成功时，输出里 `[Aina]` 开头的那一行会说原因。
   - 平台不运行任何 script。pnpm 也默认略过软件包的安装脚本，给浏览器用的软件包几乎都不需要。
@@ -354,4 +354,17 @@ npm 软件包最多 {{packages}} 个（含它们用到的）、压缩后共 {{pa
 5. 上线的版本坏了，先用 `publish_app` 加上 `number` 换回上一版，再回到第 2 步。
 6. push 说这一版没有上线时，用 `publish_app` 留话，把响应的 `url` 交给项目所有者。
 
-平台构建时不检查类型，所以推送前先跑 `bun run typecheck`。在自己的电脑上要先 `pnpm install`。在 `~/app` 只用现成的软件包时不用；`git pull` 之后多了别人加的软件包才要。
+平台构建时不检查类型，所以推送前先跑 `bun run typecheck`。在 `~/app` 只用现成的软件包时，不用先装任何东西；`git pull` 之后多了别人加的软件包，才要 `pnpm install`。
+
+### 在自己的电脑上检查类型
+
+那里没有现成的软件包。装在 repo 的上一层，不要加进 repo：
+
+```sh
+cd ..
+pnpm add typescript@7 @types/react@19 @types/react-dom@19 lucide-react@{{lucide}}
+```
+
+- 上一层要是专门放这个 repo 的文件夹，因为里面会多出 `package.json` 和 `node_modules`。用 `npm install` 或 `bun add` 装也可以。
+- 之后在 repo 里跑 `bun run typecheck` 或 `npm run typecheck`。`pnpm run` 找不到上一层的 `tsc`。
+- repo 有用其他 npm 软件包时，在 repo 里再跑一次 `pnpm install`。
