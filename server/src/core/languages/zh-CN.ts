@@ -126,6 +126,7 @@ const words = {
   actions: {
     createProject: '创建一个新项目。人创建的直接是使用中；有创建权限的 AI 伙伴创建的是草稿，所有者是 AI 伙伴的主人。',
     listProjects: '列出你看得到的项目。role 是 view 的只能读。',
+    projectUsage: '网页用：自己的项目各占多少磁盘。管理员另外看得到其他人项目的名称、所有者和大小，看不到内容。',
     moveProject: '网页用：调整侧边栏里项目的顺序，只影响自己看到的。afterId 是要排在谁后面，null 表示排第一个。',
     projectVersions: '项目列表和树的版本，画面用它得知别人改了什么',
     getProject: '获取一个项目的信息和整棵树。返回的 basis 是之后写入要带的版本。',

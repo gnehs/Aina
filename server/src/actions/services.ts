@@ -61,6 +61,7 @@ import { createSharing, type TokenIssuer } from './sharing'
 import { refuseSimilarName } from './similar'
 import type { Starters } from './starters'
 import type { Terminal } from './terminal'
+import type { Usage } from './usage'
 import { createViewLinks } from './view-links'
 
 /**
@@ -121,6 +122,7 @@ export type ServiceDeps = {
   readonly browser: Browser
   readonly appCalls: AppCalls
   readonly terminal: Terminal
+  readonly usage: Usage
   readonly addresses: Addresses
   readonly deletion: Deletion
   /** Made after the services, since it works through `invoke` like any caller. */
@@ -933,6 +935,7 @@ export function createServices(deps: ServiceDeps) {
     },
     account: {
       projects,
+      usage: deps.usage,
       search,
       me,
       logins,
