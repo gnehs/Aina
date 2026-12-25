@@ -1,11 +1,6 @@
-import '../../styles/auth.css'
-import '../../styles/settings.css'
 import { AinaIcon, Loading } from '@aina/ui'
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
-import { type ComponentType, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ComponentType, type ReactNode, useEffect, useState } from 'react'
 import {
-  backToSettingsList,
-  closeSettings,
   enterSettings,
   openSettings,
   type SettingsSection,
@@ -14,9 +9,9 @@ import {
 } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { useIsWide } from '../hooks'
 import { type Chunk, chunk, OnDemand } from '../OnDemand'
 import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSettings'
+import { SectionDialog } from './SectionDialog'
 
 const agentSettings = chunk(() => import('./AgentSettings'))
 const secretSettings = chunk(() => import('./SecretSettings'))
@@ -59,14 +54,10 @@ const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: re
   },
 ]
 
-/**
- * Everything about the account and, for an admin, the server, in one dialog. The sections are at the side.
- * Where there is no room for both, they are a list that leads to one at a time.
- */
+/** Everything about the account and, for an admin, the server, in one dialog. */
 export default function SettingsDialog() {
   const section = useSettingsSection()
   const listed = useSettingsListed()
-  const wide = useIsWide()
   const isAdmin = useWorkspace((s) => s.me?.isAdmin ?? false)
   // What stays on screen while the dialog fades out.
   const [last, setLast] = useState({ section: section ?? 'profile', listed })
@@ -74,95 +65,27 @@ export default function SettingsDialog() {
     if (section) setLast({ section, listed })
   }, [section, listed])
   const now = section ? { section, listed } : last
-  const allowed = groups.filter((g) => g.id !== 'admin' || isAdmin)
-  const all = allowed.flatMap((g) => g.sections)
-  const shown = all.find((s) => s.id === now.section) ?? all[0]
-  const shownId = shown?.id
-  const listOnly = !wide && now.listed
 
-  /** Whoever opened it with the keys goes on from the section it shows. Anyone else is not shown a ring for it. */
-  const byKeyboard = document.activeElement?.matches(':focus-visible') ?? false
-
-  const body = useRef<HTMLDivElement>(null)
-  const nav = useRef<HTMLElement>(null)
-  const title = useRef<HTMLHeadingElement>(null)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new section starts at its top
-  useEffect(() => {
-    body.current?.scrollTo(0, 0)
-  }, [shownId])
-
-  // One of the two is gone from the screen now, and the keys may have been in it.
-  const before = useRef({ listOnly, shownId })
-  useEffect(() => {
-    const was = before.current
-    before.current = { listOnly, shownId }
-    if (was.listOnly === listOnly) return
-    if (!listOnly) title.current?.focus()
-    else nav.current?.querySelector<HTMLElement>(`[data-section="${was.shownId}"]`)?.focus()
-  }, [listOnly, shownId])
-
-  if (!shown) return null
   return (
-    <Dialog open={section !== null} onOpenChange={(open) => (open ? undefined : closeSettings())}>
-      <DialogBackdrop className="aina-backdrop" />
-      <DialogContent
-        className="aina-dialog settings"
-        data-shows={listOnly ? 'list' : 'section'}
-        initialFocus={byKeyboard ? (listOnly ? '.settings-link' : '[aria-current]') : 'content'}
-      >
-        <div className="settings-side">
-          <DialogTitle className="settings-title">{text.settings.title}</DialogTitle>
-          <nav className="settings-nav" aria-label={text.settings.sections} ref={nav}>
-            {allowed.map((g) => (
-              <div key={g.id} className="settings-group">
-                <h3 id={`settings-${g.id}`} className="settings-group-title">
-                  {text.settings.groups[g.id]}
-                </h3>
-                <ul className="settings-links" aria-labelledby={`settings-${g.id}`}>
-                  {g.sections.map((s) => (
-                    <li key={s.id}>
-                      <button
-                        type="button"
-                        className="settings-link"
-                        data-section={s.id}
-                        aria-current={s.id === shown.id && !listOnly ? 'page' : undefined}
-                        onClick={() => (listOnly ? enterSettings(s.id) : openSettings(s.id))}
-                      >
-                        {s.icon}
-                        {text.settings.section[s.id]}
-                        <AinaIcon name="alt-arrow-right" className="settings-go" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
-        </div>
-        <div className="settings-main">
-          <div className="settings-head">
-            <button
-              type="button"
-              className="aina-icon-button settings-back"
-              aria-label={text.settings.back}
-              onClick={backToSettingsList}
-            >
-              <AinaIcon name="alt-arrow-left" />
-            </button>
-            <h2 ref={title} tabIndex={-1}>
-              {text.settings.section[shown.id]}
-            </h2>
-          </div>
-          <div className="settings-body" ref={body}>
-            {listOnly ? null : (
-              <OnDemand key={shown.id} of={shown.of} fallback={<Loading of="list">{text.main.loading}</Loading>} />
-            )}
-          </div>
-        </div>
-        <DialogClose className="aina-icon-button settings-close" type="button" aria-label={text.settings.close}>
-          <AinaIcon name="close" />
-        </DialogClose>
-      </DialogContent>
-    </Dialog>
+    <SectionDialog
+      heading={text.settings.title}
+      open={section !== null}
+      current={now.section}
+      listed={now.listed}
+      onSelect={openSettings}
+      onEnter={enterSettings}
+      groups={groups
+        .filter((g) => g.id !== 'admin' || isAdmin)
+        .map((g) => ({
+          id: g.id,
+          title: text.settings.groups[g.id],
+          sections: g.sections.map((s) => ({
+            id: s.id,
+            icon: s.icon,
+            label: text.settings.section[s.id],
+            content: <OnDemand of={s.of} fallback={<Loading of="list">{text.main.loading}</Loading>} />,
+          })),
+        }))}
+    />
   )
 }
