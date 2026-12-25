@@ -76,9 +76,10 @@ function Body({ store, developer, owner }: Opened) {
         </Item>
       </>
     ) : null
-  const heading = (id: string, n: number, state: string, previewed: boolean) => (
+  /** `quiet`: the one that is live is the one to see at a glance. */
+  const heading = (id: string, n: number, state: string, previewed: boolean, quiet = false) => (
     <h3 id={id} className="app-version-name">
-      {t.version(n)} <span className="badge">{state}</span>
+      {t.version(n)} <span className={quiet ? 'badge muted' : 'badge'}>{state}</span>
       {previewed ? <span className="badge">{t.previewingNow}</span> : null}
     </h3>
   )
@@ -96,7 +97,7 @@ function Body({ store, developer, owner }: Opened) {
     const previewed = preview?.buildId === v.buildId
     return (
       <section key={v.buildId} className="app-version" data-version={n} aria-labelledby={id}>
-        {heading(id, n, t.waiting, previewed)}
+        {heading(id, n, t.waiting, previewed, true)}
         {message(v)}
         {by(v)}
         {v.requested && v.buildId === asked?.buildId ? (
