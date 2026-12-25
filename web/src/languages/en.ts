@@ -2355,6 +2355,7 @@ export const text: WebWords = {
       read: 'All agents are set to Read-only',
       private: 'All agents are set to Private',
       closed: 'The owner hasn’t let members’ agents in',
+      viewer: 'You can only view here',
     },
     saved: (agent: string, project: string) => `Updated access of “${agent}” to “${project}”`,
   },

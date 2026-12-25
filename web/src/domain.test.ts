@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { agentCeiling, agentLimit, type Project, underCeiling, usableBy, widerThan } from './domain'
+import { agentCeiling, agentLimit, listedCeiling, type Project, underCeiling, usableBy, widerThan } from './domain'
 
 const project = (id: string, more: Partial<Project> = {}) =>
   ({ id, name: id, icon: null, role: 'owner', lifecycle: 'active', draft: null, ...more }) as Project
@@ -41,4 +41,27 @@ test('what one agent really gets is what was chosen, no more than what holds for
   expect(got('read')).toEqual(['read', 'read', 'private'])
   expect(got('private')).toEqual(['private', 'private', 'private'])
   expect((['write', 'read', 'private'] as const).map((a) => widerThan(a, 'read'))).toEqual([true, false, false])
+})
+
+test('a viewer’s agents only read, and a reason that keeps them further out is the one given', () => {
+  const viewing = (more: Partial<Project> = {}) => project('p', { role: 'view', memberAgents: true, ...more })
+  const cases = [
+    viewing(),
+    viewing(all('read')),
+    viewing(all('private')),
+    viewing({ memberAgents: false }),
+    project('user', { role: 'use', memberAgents: true }),
+  ]
+  expect(cases.map(agentLimit)).toEqual(['viewer', 'read', 'private', 'closed', null])
+  expect(cases.map(agentCeiling)).toEqual(['read', 'read', 'private', 'private', 'write'])
+  expect(usableBy({ projectScope: 'all', projects: [] }, viewing())).toBe(true)
+})
+
+test('where the members are listed too, the older of the two never widens what may be had', () => {
+  const mine = project('p', { role: 'develop', memberAgents: true })
+  expect(listedCeiling(mine, 'write', 'develop')).toBe('write')
+  expect(listedCeiling(mine, 'write', 'view')).toBe('read')
+  expect(listedCeiling({ ...mine, role: 'view' }, 'write', 'develop')).toBe('read')
+  expect(listedCeiling(mine, null, 'develop')).toBe('private')
+  expect(listedCeiling({ ...mine, ...all('read') }, 'write', 'develop')).toBe('read')
 })

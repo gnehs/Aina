@@ -2211,6 +2211,7 @@ export const text = {
       read: '所有 AI 夥伴設成只讀',
       private: '所有 AI 夥伴設成私人',
       closed: '擁有者沒開放成員的 AI 夥伴',
+      viewer: '你在這裡只能檢視',
     },
     saved: (agent: string, project: string) => `已更新「${agent}」在「${project}」的權限`,
   },

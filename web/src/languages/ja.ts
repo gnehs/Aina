@@ -2346,6 +2346,7 @@ export const text: WebWords = {
       read: 'すべてのAIエージェントが「読み取りのみ」です',
       private: 'すべてのAIエージェントに「非公開」です',
       closed: 'オーナーがメンバーのAIエージェントを許可していません',
+      viewer: 'あなたはここでは閲覧のみです',
     },
     saved: (agent: string, project: string) => `「${project}」での「${agent}」の権限を更新しました`,
   },
