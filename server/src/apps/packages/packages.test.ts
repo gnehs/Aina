@@ -441,7 +441,7 @@ describe('a tarball made to do harm', () => {
     expect(await said(noise(packageLimits.tarballBytes + 1))).toBe(
       t.tooBig('bad@1.0.0', packageLimits.tarballBytes / MB),
     )
-    const big = noise(21 * MB)
+    const big = noise(packageLimits.totalBytes / 4 + 1)
     const four = Object.fromEntries(['a1', 'a2', 'a3', 'a4'].map((name) => [name, '1.0.0']))
     for (const name of Object.keys(four)) npm.publish({ name, version: '1.0.0' }, big)
     const imports = main(
