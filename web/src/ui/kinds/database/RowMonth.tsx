@@ -39,7 +39,7 @@ export function RowMonth({
       items={items}
       compact={compact}
       onOpen={onOpen}
-      onMove={onDate}
+      onMove={(id, to, from) => onDate(id, from.start, to.start)}
       onAdd={editable ? onAdd : undefined}
       memory={memory}
       tools={<Undated rows={undated} columns={columns} onOpen={onOpen} />}

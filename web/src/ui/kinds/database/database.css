@@ -638,22 +638,11 @@
   }
 }
 
-.db-chip {
-  --tint: light-dark(#8a8883, #a5a29b);
-
-  flex: none;
-  max-inline-size: 100%;
-  overflow: hidden;
-  padding: 0 7px;
-  border-radius: 5px;
-  background: color-mix(in oklab, var(--tint) 20%, var(--aina-paper));
-  color: color-mix(in oklab, var(--tint) 45%, var(--aina-ink));
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 22px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-
+/* The colors an option can have, on everything that takes one. */
+:is(.db-chip, .db-event, .db-dots i) {
+  &[data-color="gray"] {
+    --tint: light-dark(#8a8883, #a5a29b);
+  }
   &[data-color="blue"] {
     --tint: light-dark(#2f6bd0, #78a8f2);
   }
@@ -681,6 +670,23 @@
   &[data-color="brown"] {
     --tint: light-dark(#8b5a34, #c79a74);
   }
+}
+
+.db-chip {
+  --tint: light-dark(#8a8883, #a5a29b);
+
+  flex: none;
+  max-inline-size: 100%;
+  overflow: hidden;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--tint) 20%, var(--aina-paper));
+  color: color-mix(in oklab, var(--tint) 45%, var(--aina-ink));
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .db-count {
@@ -1065,7 +1071,8 @@
   padding: 3px 5px 5px;
   border-block-end: 1px solid var(--aina-line);
   border-inline-end: 1px solid var(--aina-line);
-  overflow: hidden;
+  /* Not cut at the sides: a bar goes on over the days after the one it is in. */
+  overflow-y: clip;
 
   &:nth-child(7n) {
     border-inline-end: 0;
@@ -1139,6 +1146,19 @@
   user-select: none;
   -webkit-touch-callout: none;
 
+  &[data-color] {
+    background: color-mix(in oklab, var(--tint) 20%, var(--aina-paper));
+    color: color-mix(in oklab, var(--tint) 45%, var(--aina-ink));
+
+    & .db-event-time {
+      color: inherit;
+    }
+  }
+  & svg {
+    flex: none;
+    inline-size: 14px;
+    block-size: 14px;
+  }
   &[data-carried] {
     border: 1px dashed var(--aina-line-strong);
     background: transparent;
@@ -1147,6 +1167,40 @@
   &:focus-visible {
     outline-offset: -1px;
   }
+}
+
+/* From this day's padding to that of the last day it covers, or to the edge of the week where it goes on. */
+.db-days .db-event[data-bar] {
+  --out-start: 0px;
+  --out-end: 0px;
+
+  position: relative;
+  z-index: 1;
+  inline-size: calc(var(--days) * 100% + (var(--days) - 1) * 11px + var(--out-start) + var(--out-end));
+  margin-inline-start: calc(-1 * var(--out-start));
+
+  &[data-before] {
+    --out-start: 5px;
+    padding-inline-start: 2px;
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+  &[data-after] {
+    --out-end: 5px;
+    padding-inline-end: 2px;
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+
+    & .db-event-name {
+      margin-inline-end: auto;
+    }
+  }
+}
+
+/* A layer of a day that a bar from earlier goes through, or that is left empty. */
+.db-gap {
+  flex: none;
+  block-size: 24px;
 }
 
 .db-event-time {
@@ -1240,6 +1294,9 @@
     block-size: 5px;
     border-radius: 50%;
     background: var(--aina-icon);
+  }
+  & i[data-color] {
+    background: var(--tint);
   }
 }
 
@@ -1548,6 +1605,9 @@
   }
   .db-event:hover:not([data-carried]) {
     background: var(--aina-press);
+  }
+  .db-event[data-color]:hover:not([data-carried]) {
+    background: color-mix(in oklab, var(--tint) 30%, var(--aina-paper));
   }
   .db-tab:hover:not([data-current]) {
     color: var(--aina-ink);
