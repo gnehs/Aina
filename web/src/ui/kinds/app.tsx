@@ -13,6 +13,7 @@ import { useLeave } from './app/Leave'
 import { Published } from './app/Published'
 import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
+import { RewindDialog } from './app/Rewind'
 import { reachedBy } from './app/reach'
 import { type Linked, linkedRequest, requestIn, type Standing, standingOf } from './app/standing'
 import { type Opened, useAppState, useOpened, type Version } from './app/store'
@@ -30,7 +31,7 @@ export default function View() {
 }
 
 function Stage({ store, project, developer, owner }: Opened) {
-  const { app, connections, failed, preview, firstLive } = useAppState(store)
+  const { app, connections, failed, preview, firstLive, leftAlone } = useAppState(store)
   const title = useWorkspace((s) => {
     const tree = s.trees[store.projectId]
     return (tree?.status === 'ready' ? tree.nodes.find((n) => n.id === store.nodeId)?.title : null) ?? app?.title ?? ''
@@ -70,6 +71,9 @@ function Stage({ store, project, developer, owner }: Opened) {
     details.setOpen(true)
   }
 
+  /** The version before the one there is a way back from is live again: its code is gone, what it wrote is not. */
+  const wentBack = app.rewind && app.live && app.live.number === app.rewind.before ? app.rewind : null
+
   const need = needOf(connections, owner)
   const toConnections = () => {
     store.say({ toConnections: true })
@@ -98,9 +102,20 @@ function Stage({ store, project, developer, owner }: Opened) {
           notice={app.notice}
           store={store}
           busy={choosing.busy}
+          rewind={app.rewind}
           onBack={choosing.goBack}
           onTakeDown={choosing.takeDown}
         />
+      ) : null}
+      {wentBack && owner && !app.notice && leftAlone !== wentBack.point ? (
+        <Bar words={t.rewind.stillThere(wentBack.number)}>
+          <Button small onClick={() => store.say({ rewinding: true })}>
+            {t.rewind.press}
+          </Button>
+          <IconButton label={t.dismiss} onClick={() => store.leaveAlone(wentBack.point)}>
+            <AinaIcon name="close" />
+          </IconButton>
+        </Bar>
       ) : null}
       {asked?.requested ? (
         <Request
@@ -162,6 +177,7 @@ function Stage({ store, project, developer, owner }: Opened) {
         />
       )}
       {choosing.dialogs}
+      {owner ? <RewindDialog store={store} /> : null}
     </div>
   )
 }

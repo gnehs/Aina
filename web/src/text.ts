@@ -1904,6 +1904,23 @@ export const text = {
     publishOf: (n: number) => `把第 ${n} 版上線`,
     goBack: '回到這版',
     goBackOf: (n: number) => `回到第 ${n} 版`,
+    rewind: {
+      press: '連資料一起倒回',
+      title: (n: number) => `把整個專案倒回第 ${n} 版上線前？`,
+      lead: (when: string, count: number) => `會回到 ${when}。之後的 ${count} 筆修改會一起退掉：`,
+      leadMore: (when: string, count: number) =>
+        `會回到 ${when}。之後超過 ${count.toLocaleString('zh-TW')} 筆修改會一起退掉，包括：`,
+      byApp: (app: string, count: number | null) =>
+        count === null ? `「${app}」APP 寫的` : `「${app}」APP 寫的 ${count} 筆`,
+      bySomeone: (name: string, count: number | null) => (count === null ? name : `${latinEnd(name)}改的 ${count} 筆`),
+      byAutomation: (count: number | null) => (count === null ? '排程和自動化改的' : `排程和自動化改的 ${count} 筆`),
+      version: (before: number | null) => (before === null ? 'APP 回到還沒上線的狀態。' : `APP 換回第 ${before} 版。`),
+      rest: '排程和自動化會暫停，要自己再打開。已經送到外面的收不回來。',
+      undo: '倒回之前會自動建立還原點，改變主意可以復原。',
+      confirm: '倒回',
+      stillThere: (n: number) => `第 ${n} 版上線後寫的資料還在`,
+      noPoint: '這次換版本前沒有建成還原點，請看伺服器的儲存空間',
+    },
     wasLive: '曾經上線',
     ignore: '忽略',
     ignoreOf: (n: number) => `忽略第 ${n} 版的上線請求`,

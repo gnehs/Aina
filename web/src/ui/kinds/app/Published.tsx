@@ -18,7 +18,9 @@ export function Published({
   busy,
   onBack,
   onTakeDown,
+  rewind,
 }: {
+  rewind: App['rewind']
   notice: Notice
   store: AppStore
   busy: boolean
@@ -47,6 +49,11 @@ export function Published({
               {text.app.takeDown}
             </Button>
           )}
+          {rewind?.number === number ? (
+            <Button disabled={busy} onClick={() => store.say({ rewinding: true })}>
+              {text.app.rewind.press}
+            </Button>
+          ) : null}
           <Button variant="primary" onClick={() => void seen()}>
             {t.seen}
           </Button>

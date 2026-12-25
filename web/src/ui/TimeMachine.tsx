@@ -30,6 +30,7 @@ import { absoluteTime, dayOf, pointTitle, timeInDay } from './format'
 import { NodeIcon } from './icons'
 import { setPanel } from './overlays'
 import { ActorAvatar } from './parts'
+import { rewindTo } from './rewind'
 
 type Load = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; points: RestorePoint[] }
 type PastTree = Output<'timemachine.tree_at'>['tree']
@@ -102,21 +103,6 @@ export function TimeMachine({
       setViewing(null)
       reportFailure(error)
     }
-  }
-
-  const rewindTo = async (pointId: RestorePointId, label: string) => {
-    const before = await workspace.rewind(project.id, pointId)
-    if (!before) return
-    notify(text.timeMachine.rewound(label), {
-      type: 'success',
-      duration: 12000,
-      action: {
-        label: text.timeMachine.undoRewind,
-        onAction: async () => {
-          if (await workspace.rewind(project.id, before)) notify(text.timeMachine.undone, { type: 'success' })
-        },
-      },
-    })
   }
 
   return (
@@ -229,7 +215,7 @@ export function TimeMachine({
           if (!o) {
             const point = confirming
             setConfirming(null)
-            if (details.returnValue === 'confirm' && point) void rewindTo(point.id, labelOf(point))
+            if (details.returnValue === 'confirm' && point) void rewindTo(project.id, point.id, labelOf(point))
           }
         }}
       >

@@ -87,6 +87,19 @@ function Body({ store, developer, owner }: Opened) {
             <div className="app-actions">
               {previewButton(v)}
               {publishButton(v)}
+              {owner && app.rewind?.number === n ? (
+                <Button
+                  small
+                  disabled={choosing.busy}
+                  onClick={() => {
+                    // A drawer lies over the question.
+                    if (!details.beside) details.setOpen(false)
+                    store.say({ rewinding: true })
+                  }}
+                >
+                  {t.rewind.press}
+                </Button>
+              ) : null}
               {developer && v.previewUrl ? (
                 <a
                   className="aina-icon-button app-newtab"

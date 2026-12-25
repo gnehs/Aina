@@ -30,12 +30,26 @@ type State = {
   /** The details are asked to show who may open it, or what it connects to. */
   readonly toAccess: boolean
   readonly toConnections: boolean
+  /** Asked whether to rewind to before the last newer version (Rewind.tsx). */
+  readonly rewinding: boolean
+  /** The restore point whose bar about what was written was closed. Remembered in this browser. */
+  readonly leftAlone: string | null
+}
+
+/** Whether a bar was closed is this browser's to remember, and storage can be blocked. */
+const leftKey = (nodeId: NodeId) => `aina-rewind-left-${nodeId}`
+const leftIn = (nodeId: NodeId) => {
+  try {
+    return localStorage.getItem(leftKey(nodeId))
+  } catch {
+    return null
+  }
 }
 
 function createStore(projectId: ProjectId, nodeId: NodeId) {
   let state: State = {
     ...{ app: null, connections: null, failed: false, preview: null },
-    ...{ firstLive: false, toAccess: false, toConnections: false },
+    ...{ firstLive: false, toAccess: false, toConnections: false, rewinding: false, leftAlone: leftIn(nodeId) },
   }
   const listeners = new Set<() => void>()
   let latest = 0
@@ -75,7 +89,15 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
     openWith(preview: string) {
       first = preview
     },
-    say: (next: Partial<Pick<State, 'firstLive' | 'toAccess' | 'toConnections'>>) => set(next),
+    say: (next: Partial<Omit<State, 'app' | 'connections' | 'failed' | 'preview' | 'leftAlone'>>) => set(next),
+    leaveAlone(point: string) {
+      try {
+        localStorage.setItem(leftKey(nodeId), point)
+      } catch {
+        // Closed for this visit all the same.
+      }
+      set({ leftAlone: point })
+    },
     subscribe(listener: () => void) {
       listeners.add(listener)
       if (listeners.size === 1) {
@@ -94,7 +116,7 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', wake)
           window.removeEventListener('focus', wake)
-          state = { ...state, preview: null, firstLive: false, toAccess: false, toConnections: false }
+          state = { ...state, preview: null, firstLive: false, toAccess: false, toConnections: false, rewinding: false }
         })
       }
     },
