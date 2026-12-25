@@ -90,7 +90,7 @@ export function FileDetails(props: Props) {
             {text.files.restore}
           </Button>
         ) : (
-          <>
+          <div className="file-actions-icons">
             {rows.length === 1 ? (
               <IconButton label={text.files.rename} onClick={() => actions.rename(only)}>
                 <AinaIcon name="pen" />
@@ -104,7 +104,7 @@ export function FileDetails(props: Props) {
                 <AinaIcon name="trash-bin-trash" />
               </IconButton>
             ) : null}
-          </>
+          </div>
         )}
       </div>
 

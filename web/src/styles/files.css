@@ -532,9 +532,16 @@
 
 .file-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-block: 12px 14px;
+}
+
+/* Where the words beside them are long, they go to the next line together. */
+.file-actions-icons {
+  display: flex;
+  gap: 6px;
 }
 
 .details-hint {
