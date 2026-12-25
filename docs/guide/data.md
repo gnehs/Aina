@@ -12,7 +12,7 @@ English · [繁體中文](zh-TW/data.md) · [日本語](ja/data.md) · [简体�
 
 | Path | Contents |
 |---|---|
-| `aina.db` | Accounts, avatars, sessions, tokens, the list of projects and who can use them, automations (including what webhooks received and how the other side responded, kept for at most 30 days) and the password manager’s logins and keys, encrypted |
+| `aina.db` | Accounts, avatars, sessions, tokens, the list of projects and who can use them, automations (including what webhooks received and how the other side responded, kept for at most 30 days) and the fields in the password manager, encrypted |
 | `master.key` | The master key. See “The master key” below. Don’t delete it |
 | `projects/<project id>/data.db` | The project’s pages and their contents |
 | `projects/<project id>/log.db` | The project’s history |
