@@ -311,6 +311,20 @@ export function DocEditor({
   const composing = useRef(false)
   const applying = useRef(false)
 
+  // A browser keeps one list of what to undo for the whole page: Cmd+Z in a field elsewhere, with nothing of
+  // its own left to undo, goes on to what was typed here.
+  useEffect(() => {
+    const el = editor.domElement
+    if (!el) return
+    const keep = (e: InputEvent) => {
+      if (!e.inputType.startsWith('history') || e.target !== el || editor.isFocused()) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+    }
+    el.addEventListener('beforeinput', keep, true)
+    return () => el.removeEventListener('beforeinput', keep, true)
+  }, [editor])
+
   const mirrored = mirror !== undefined
   useEffect(() => {
     if (mirror) writeTo(editor, mirror)
