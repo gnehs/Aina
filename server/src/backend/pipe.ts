@@ -52,6 +52,8 @@ export const maxDetail = 8 * 1024
 export const maxHeaderBytes = 32 * 1024
 /** Of what is given to an action. */
 export const maxDepth = 1_000
+/** Of the id in `env.readFile`, far longer than any there is. The SDK has the same number. */
+export const maxFileId = 100
 
 const short = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
@@ -91,6 +93,11 @@ function asked(v: unknown): AskedOfAina | null {
   if (!isObject(v)) return null
   if (v.kind === 'action') {
     return short(v.name, 100) && isShallow(v.input) ? { kind: 'action', name: v.name, input: v.input } : null
+  }
+  if (v.kind === 'file') {
+    const { id, version } = v
+    if (!short(id, maxFileId) || !(version === null || (count(version) && version > 0))) return null
+    return { kind: 'file', id, version }
   }
   const list = headers(v.headers)
   if (v.kind !== 'connect' || !list || typeof v.hasBody !== 'boolean') return null

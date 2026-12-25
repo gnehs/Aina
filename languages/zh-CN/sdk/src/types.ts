@@ -353,6 +353,13 @@ export type BackendData = {
   writeSheet: Sdk['writeSheet']
   /** aina.json 要有 "files": true。 */
   listFiles: Sdk['listFiles']
+  /**
+   * 文件库里一个文件的内容，一块一块传的 Response，带 content-type 和 content-length。给的东西和 fileUrl 一样：FileInfo 或
+   * links() 拆开的一条，没有 version 就是目前的版本。读得到的范围也和 fileUrl 一样：APP 自己的文件夹，aina.json 有
+   * "files": true 时是整个文件库。读不到时丢出 not_found。GET 的请求和预览版也能读。
+   * 整个读进内存（arrayBuffer()）要算进后端的内存上限，大文件边读边处理。
+   */
+  readFile(file: { id: string; version?: number }): Promise<Response>
 }
 /**
  * aina.json 的 connect 里声明的一个外部网站。path 只写路径，密钥由 Aina 加上，响应里出现的密钥和密码会换成 *。

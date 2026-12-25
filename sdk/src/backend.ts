@@ -10,6 +10,9 @@ import { createData } from './data'
 import { text } from './text'
 import type { Backend, Env, Me } from './types'
 
+/** As in server/src/backend/pipe.ts. */
+const maxFileId = 100
+
 /** For a call nobody can stop: the run's own end does. */
 const never = new AbortController().signal
 
@@ -34,6 +37,20 @@ function envOf(channel: Channel): Env {
     sheetTabs,
     writeSheet,
     listFiles,
+    readFile: async (file: { id: string; version?: number }): Promise<Response> => {
+      // 0 names no version, as in `fileUrl`.
+      const version = file.version || null
+      const sound =
+        typeof file.id === 'string' &&
+        file.id.length <= maxFileId &&
+        (version === null || (Number.isSafeInteger(version) && version > 0))
+      // What could not be a file at all is asked for as none, so aina answers it in the same words.
+      const what = sound ? { id: file.id, version } : { id: '', version: null }
+      const answer = await channel({ kind: 'file', ...what }, never)
+      if (answer.kind !== 'response') throw failureOf(answer)
+      const headers = answer.headers.map(([n, v]): [string, string] => [n, v])
+      return new Response(answer.body, { status: answer.status, headers })
+    },
     me: async () => ((await ask('me', {})) as { value: Me }).value,
   }
   /** By connection. Only one the program has read is told to aina, which then looks for it in every request. */

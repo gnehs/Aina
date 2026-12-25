@@ -15,7 +15,7 @@ First read “Reading and writing databases” in the repo’s `AGENTS.md`. This
 | Totals, groups, or several tables joined | `sql()`, and `watch()` to query again |
 | Query once when a button is pressed | `query()` |
 | Photos and files the user uploads | `useFiles()`, `files.upload()`. They’re kept in this app’s own folder and don’t need to be declared |
-| Files that were already in Files | `listFiles()`. Read-only, and `aina.json` needs `files` |
+| Files that were already in Files | `listFiles()`. Read-only, and `aina.json` needs `files`. A backend reads the contents with `env.readFile` |
 | A spreadsheet a person has already laid out | `readSheet()`, `writeSheet()` |
 | The contents of a document | `readDoc()`. Read-only |
 

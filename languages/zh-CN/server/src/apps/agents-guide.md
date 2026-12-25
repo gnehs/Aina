@@ -95,13 +95,15 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 - 后端跟着预览和上线一起换。预览版不能写入，往外只能 GET 和 HEAD。你自己的浏览器在上线版也只能往外 GET 和 HEAD。`aina-dev` 的画面也叫得到后端：跑的是终端里现在的 `server/` 和 `packages/`，保存后下一个请求就是新的，权限和预览一样。`connect`、`read` 和 `write` 看最近一次构建成功的版本，改了要先推送。
 - 后端在终端服务里运行。`get_app` 的 `backendOff` 有字时，这台 Aina 跑不了后端，有后端的版本也不能上线。
 
+后端要用、repo 放不下的数据文件（例如模型、大字典）放文件库，用 `env.readFile` 读。
+
 会写 Cloudflare Workers 的话，差在这里：
 
 | Workers | 这里 |
 |---|---|
 | `export default { fetch, scheduled }`、`ctx.waitUntil` | 一样。`waitUntil` 最多 30 秒 |
 | KV、D1 | 没有。用 `env.database()` 和 `env.sql` |
-| R2 | 没有。用文件库，后端只能 `env.listFiles` |
+| R2 | 没有。用文件库，后端用 `env.listFiles` 和 `env.readFile` 读，不能写入 |
 | `env` 里的 Secrets | 没有。用 `connect`，密钥和账号密码由 Aina 加上 |
 | 全局的 `fetch` | 没有网络。用 `env.<名称>.fetch` |
 | `wrangler.toml` 的 cron | 不写在设置文件。定时任务和 webhook 在 Aina 的自动化设置 |

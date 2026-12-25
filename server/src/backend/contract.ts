@@ -74,6 +74,11 @@ export type EnvCall =
       /** Left out: the program has not read them, or was built before there were any. */
       readonly standIns?: StandIns | null
     }
+  /**
+   * `env.readFile(file)`: the bytes of a file of the library, as a `response`. `version` null: the current one.
+   * `id` is what the program wrote: aina reads it.
+   */
+  | { readonly kind: 'file'; readonly id: string; readonly version: number | null }
 export type EnvAnswer =
   | { readonly kind: 'value'; readonly value: unknown }
   | {

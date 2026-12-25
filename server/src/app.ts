@@ -287,6 +287,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   // In the terminal's container and with its settings, so it is reached and told like the terminal.
   const backendRunner = createBackendRunner(site.terminal ?? site.env ?? null, { told: toldTo('terminal') })
   const backends = createBackends({
+    file: (...asked) => files.web.serve(...asked),
     runner: site.backendRunner ?? backendRunner,
     // There, like `invoke`, by the time a request can come in.
     connections: { send: (...call) => (site.appConnections ?? appConnections).send(...call) },

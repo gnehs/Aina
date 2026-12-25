@@ -95,13 +95,15 @@ APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公�
 - 後端跟著預覽和上線一起換。預覽版不能寫入，往外只能 GET 和 HEAD。你自己的瀏覽器在上線版也只能往外 GET 和 HEAD。`aina-dev` 的畫面也叫得到後端：跑的是終端機裡現在的 `server/` 和 `packages/`，存檔後下一個請求就是新的，權限和預覽一樣。`connect`、`read` 和 `write` 看最近一次建置成功的版本，改了要先推送。
 - 後端在終端機服務裡執行。`get_app` 的 `backendOff` 有字時，這台 Aina 跑不了後端，有後端的版本也不能上線。
 
+後端要用、repo 放不下的資料檔（例如模型、大字典）放檔案庫，用 `env.readFile` 讀。
+
 會寫 Cloudflare Workers 的話，差在這裡：
 
 | Workers | 這裡 |
 |---|---|
 | `export default { fetch, scheduled }`、`ctx.waitUntil` | 一樣。`waitUntil` 最多 30 秒 |
 | KV、D1 | 沒有。用 `env.database()` 和 `env.sql` |
-| R2 | 沒有。用檔案庫，後端只能 `env.listFiles` |
+| R2 | 沒有。用檔案庫，後端用 `env.listFiles` 和 `env.readFile` 讀，不能寫入 |
 | `env` 裡的 Secrets | 沒有。用 `connect`，金鑰和帳號密碼由 Aina 加上 |
 | 全域的 `fetch` | 沒有網路。用 `env.<名稱>.fetch` |
 | `wrangler.toml` 的 cron | 不寫在設定檔。排程和 webhook 在 Aina 的自動化設定 |
