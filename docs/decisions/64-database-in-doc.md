@@ -58,18 +58,19 @@
 class TableSession {
   look(viewId: string | null): TableLook
   row(id: string): TableRow | null
-  edit(…): void
-  remove(rowId: string): () => Promise<void>
   sync(): Promise<void>
 }
 
-/** 一塊畫面一個。只決定看哪些列、照什麼順序。 */
+/** 一塊畫面一個。決定看哪些列、照什麼順序。這一塊上的修改也從這裡發起。 */
 class TableLook {
   subscribe(l: () => void): () => void
-  snapshot(): LookState // viewId、config、rows
+  snapshot(): LookState // 表的狀態，加上 viewId、config、rows
   select(viewId: string): void
   setView(patch: ViewPatch): void
   create(after: string | null | undefined, step?: Step): string
+  edit(…): void
+  remove(rowId: string): () => Promise<void>
+  undo(step?: Step): Promise<Travelled>
   reveal(rowId: string): boolean
   close(): void
 }
@@ -77,7 +78,8 @@ class TableLook {
 
 - 在月曆改了日期，同一份文件裡的表格馬上跟著變，不用等伺服器。
 - 檢視的設定（篩選、排序）是大家共用的，要存的部分留在 `TableSession`。只能看的人自己調的留在 `TableLook`。
-- 任何一塊改到的列，在每一塊都先留著，直到那一塊換檢視或改篩選。
+- 改到的列，在發起修改的那一塊和原本就顯示它的那幾塊先留著，直到那一塊換檢視或改篩選。別的塊只看篩選，不會多出不該有的列。
+- 新增的列一定出現在按「新增」的那一塊。別的塊在它符合篩選時才出現。
 - 資料庫自己的頁面就是一個 `TableLook`，行為不變。
 
 **比較過的另一種：每塊嵌入各自一個 `TableSession`。** 幾乎不用改現有的程式，但同一張表的修改會有兩個主人：一邊改了，另一邊要等下一次同步；離開頁面時要問兩次；復原也各記各的。行事曆會同時打開很多張表，之後也會遇到同樣的問題，所以沒有採用。
@@ -151,7 +153,7 @@ class TableLook {
 
 | 步驟 | 做什麼 | 怎麼知道做好了 |
 |---|---|---|
-| 1. 拆出 `TableLook` | 只整理，畫面不變 | 原本的 `session.test.ts` 照過。新增：兩塊看同一張表，一邊改另一邊馬上變，順序各自獨立 |
+| 1. 拆出 `TableLook`（完成） | 只整理，畫面不變 | 原本的 `session.test.ts` 照過。新增：兩塊看同一張表，一邊改另一邊馬上變，順序各自獨立 |
 | 2. 先試編輯器（完成） | 在文件裡放一個能按的假區塊 | 桌面和手機：點擊、鍵盤、選字、注音輸入、搬移和刪除區塊都正常。原型不併入 |
 | 3. 伺服器和工具 | 檢視的編號、`list_tables`、`change_view`、說明 | 契約測試、隱藏節點和訪客看不到 |
 | 4. 在文件裡顯示 | 四種檢視、打開一列、新增、各種失敗的情況 | 跑 `web verify`：桌面和手機、淺色和深色、兩個瀏覽器一起改 |
