@@ -3089,6 +3089,7 @@ export const text: WebWords = {
     kindLabel: '类型',
     kinds: { login: '账号密码', identity: '身份数据', custom: '自定义', key: '密钥' },
     add: '添加',
+    addTitle: '添加条目',
     edit: '修改',
     editOf: (name: string) => `修改“${name}”`,
     remove: '删除',

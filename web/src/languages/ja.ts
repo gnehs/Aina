@@ -3267,6 +3267,7 @@ export const text: WebWords = {
     kindLabel: '種類',
     kinds: { login: 'ログイン情報', identity: '本人情報', custom: 'カスタム', key: 'キー' },
     add: '追加',
+    addTitle: '項目を追加',
     edit: '変更',
     editOf: (name: string) => `「${name}」を変更`,
     remove: '削除',

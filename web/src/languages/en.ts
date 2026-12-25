@@ -3267,6 +3267,7 @@ export const text: WebWords = {
     kindLabel: 'Type',
     kinds: { login: 'Login', identity: 'Identity', custom: 'Custom', key: 'Key' },
     add: 'Add',
+    addTitle: 'Add item',
     edit: 'Edit',
     editOf: (name: string) => `Edit “${name}”`,
     remove: 'Delete',

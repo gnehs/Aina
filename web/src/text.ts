@@ -3089,6 +3089,7 @@ export const text = {
     kindLabel: '類型',
     kinds: { login: '帳號密碼', identity: '身分資料', custom: '自訂', key: '金鑰' },
     add: '新增',
+    addTitle: '新增項目',
     edit: '修改',
     editOf: (name: string) => `修改「${name}」`,
     remove: '刪除',
