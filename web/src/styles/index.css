@@ -726,6 +726,11 @@ textarea:where(:not([class*="aina-"])) {
     display: none !important;
   }
 
+  /* Copied before the projects folded for the drag. */
+  &[data-kind="project"] .tree-chevron svg {
+    rotate: 0deg;
+  }
+
   &[data-drag-count]::after {
     content: attr(data-drag-count);
     position: absolute;
