@@ -346,9 +346,9 @@ try {
       await page.getByRole('menuitem', { name, exact: true }).waitFor()
     }
     await page.keyboard.press('Escape')
-    const middles = await details.locator('.app-access > *').evaluateAll((all) =>
-      all.map((e) => e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2),
-    )
+    const middles = await details
+      .locator('.app-access > *')
+      .evaluateAll((all) => all.map((e) => e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2))
     assert(middles.length === 2 && Math.abs((middles[0] ?? 0) - (middles[1] ?? 0)) <= 1, `「開放」 ${middles}`)
     await details.getByLabel('Git 位址').waitFor()
     await details.getByLabel('這個 APP 的資料夾').waitFor()
