@@ -459,6 +459,7 @@ export const text = {
   details: {
     title: '詳細資訊',
     hint: '類型、圖示和更多動作',
+    ownHint: '版本、開放和更多動作',
     filesHint: '選取的檔案、版本、標籤',
     close: '關閉詳細資訊',
     kind: '類型',
@@ -1903,8 +1904,31 @@ export const text = {
     retry: '再試一次',
     version: (n: number) => `第 ${n} 版`,
     meta: (by: string, when: string) => `${by} · ${when}`,
-    liveTitle: '上線版',
     live: '上線中',
+    /** The pages under the first one of the details, and the way back from them. */
+    page: {
+      versions: '版本',
+      dev: '開發',
+      errors: '打開時的錯誤',
+      back: '回到詳細資訊',
+      backToDev: '回到開發',
+    },
+    /** Beside a row of the first page: how it stands, or what waits to be done there. Kept short. */
+    row: {
+      asksForMore: '要你看過',
+      count: (n: number) => `${n} 個`,
+      none: '還沒有',
+      pasteKey: '要貼金鑰',
+      chooseItem: '要選項目',
+      pasteAgain: '要重貼',
+      chooseAgain: '要重選',
+      newAddress: '有新網址',
+      building: '建置中',
+      failed: '建置失敗',
+      waitsForYou: (n: number) => `第 ${n} 版等你`,
+      waits: (n: number) => `第 ${n} 版還沒上線`,
+      errors: (n: number) => `${n} 個錯誤`,
+    },
     openInTab: '在新分頁開啟',
     install: {
       press: '加到主畫面…',
@@ -1968,9 +1992,6 @@ export const text = {
     asks: (who: string, n: number, app?: string) => `${who} 請你把${app ? `「${app}」` : ''}第 ${n} 版上線`,
     asksOwner: (who: string) => `${who} 請擁有者把這一版上線`,
     asksPreviewing: '你正在看它的預覽，只能看、不能寫入。',
-    versions: '版本',
-    earlierTitle: '之前的版本',
-    earlier: (n: number) => `之前的 ${n} 個版本`,
     versionActions: (n: number) => `第 ${n} 版的動作`,
     waiting: '還沒上線',
     previewingNow: '預覽中',
@@ -2051,7 +2072,6 @@ export const text = {
     openToOthers: '開放給別人',
     dismiss: '關閉這則提示',
     cancel: '取消',
-    errors: '打開時發生的錯誤',
     /** What an agent put live, told to the app's owner until they have seen it (decision 54). */
     notice: {
       toast: (app: string, n: number) => `「${app}」第 ${n} 版上線了`,
@@ -2064,13 +2084,7 @@ export const text = {
     },
     /** The addresses an APP asks to reach, in its details. */
     reach: {
-      title: '連到哪裡',
-      /** What the closed section says: the first address, how many more, and how many are not open. */
-      summary: (first: string, more: number, shut: number) => {
-        const all = more ? `${first} 和另外 ${more} 個` : first
-        if (!shut) return all
-        return more ? `${all}，${shut} 個沒打開` : `${all}（沒打開）`
-      },
+      title: '連線',
       state: { open: '可以連', closed: '已關掉，之後的新版也不會打開', new: '上線後會連', off: '沒有打開' },
       never: '上線後也不要連',
       neverOf: (host: string) => `上線後也不要連到 ${host}`,
@@ -2240,6 +2254,10 @@ export const text = {
     dev: '邊改邊看',
     devLead: '在終端機執行這個指令，存檔後畫面會馬上更新。只能讀資料。',
     devCommand: '指令',
+    copyCommand: '複製指令',
+    copyRepo: '複製 Git 位址',
+    copyFolder: '複製資料夾',
+    copied: '已複製',
     devOpen: '打開開發中的畫面',
     agentTitle: '程式碼',
     agentLead: 'AI 夥伴用 get_app 工具會拿到位置和寫法，推送之後 Aina 會自動建置。',

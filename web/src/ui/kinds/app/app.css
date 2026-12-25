@@ -125,26 +125,6 @@
   }
 }
 
-/* The word on the left, the choice on the right; a long choice goes to a line of its own. */
-.app-access {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-
-  /* The heading of a block has room under it, and this one is beside its box. */
-  & > h3.block-title {
-    margin: 0;
-  }
-
-  & > .aina-select {
-    inline-size: auto;
-    min-inline-size: 0;
-    max-inline-size: 100%;
-  }
-}
-
 .app-link {
   display: grid;
   gap: 8px;
@@ -183,6 +163,7 @@
   }
 }
 
+.app-levels,
 .app-visitor-sites,
 .app-key-may {
   min-inline-size: 0;
@@ -251,6 +232,10 @@
     font-size: 14px;
     font-weight: 600;
   }
+}
+
+.app-levels {
+  margin: 0;
 }
 
 /* In the form that pastes a key, spaced like its other fields. */
@@ -329,12 +314,14 @@
   }
 }
 
-/* The details column is narrow: everything stacks. */
+/*
+ * The details of an app: a first page of one line each, and a page for each line. The column is narrow, so
+ * everything stacks, 16px from block to block and 8px inside one.
+ */
 .app-details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  margin-block-start: 20px;
   font-size: 13px;
 
   & .block-title {
@@ -349,39 +336,39 @@
     margin: 0;
   }
 
-  /* One line between one block and the next. A block that is one fold has the fold's own. */
-  & > section:not(:first-child, .app-reach-section, .app-earlier) {
-    padding-block-start: 16px;
-    border-block-start: 1px solid var(--aina-line);
-  }
-
   & p {
     margin: 0;
   }
-}
 
-.app-reach-section > .fold > summary {
-  flex-wrap: wrap;
-  column-gap: 6px;
-
-  & > .block-title {
+  /* One line between what is live and the rows. */
+  & > .details-actions {
     margin: 0;
+  }
+
+  /* A list of rows that starts a page has nothing to be told apart from. */
+  & > .details-actions:first-of-type:not(.app-live + *) {
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
+
+  /* Empty or unseen, it takes no gap of its own. */
+  & > [role="status"]:not(:has(.app-failed-title)) {
+    position: absolute;
   }
 }
 
-/* Open, it says the same again below. */
-.app-reach-section > .fold[open] .app-reach-summary {
-  display: none;
+.app-live {
+  display: grid;
+  gap: 8px;
+
+  & > .aina-button {
+    justify-content: center;
+    inline-size: 100%;
+  }
 }
 
-.app-reach-summary {
-  flex: 1;
-  min-inline-size: 0;
-  font-weight: 400;
-  font-size: 13px;
-  color: var(--aina-ink-muted);
-  text-align: end;
-  overflow-wrap: anywhere;
+.app-copy-failed {
+  flex-basis: 100%;
 }
 
 .app-actions {
@@ -427,11 +414,6 @@
   }
 }
 
-/* Empty most of the time: it must not take a gap of its own. */
-.app-details > [role="status"]:not(:has(.app-failed-title)) {
-  position: absolute;
-}
-
 .app-failed-title {
   font-weight: 600;
   color: var(--aina-danger);
@@ -440,7 +422,6 @@
 .app-failed {
   display: grid;
   gap: 10px;
-  margin-block-start: -12px;
 
   & ul {
     display: grid;
@@ -541,11 +522,6 @@
   & > .avatar:not([data-agent]) {
     margin-inline-start: 0;
   }
-}
-
-/* At the far end of the line it shares with the button. */
-.app-actions > .app-more {
-  margin-inline-start: auto;
 }
 
 .app-version-meta,

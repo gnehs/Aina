@@ -6,8 +6,23 @@ import type { NodeId, ProjectId, RowKey } from '../domain'
 /**
  * `page` is the menu of the node on screen: it leaves out what the page already offers, and names in place.
  * `page-add` adds to the project on screen, and opens what it made.
+ * `icon`: the page has nowhere else to change the icon. `extra`: what the screen of its kind adds.
  */
-export type RowMenuPayload = { key: RowKey; mode: 'all' | 'add' | 'page' | 'page-add' }
+export type RowMenuPayload = {
+  key: RowKey
+  mode: 'all' | 'add' | 'page' | 'page-add'
+  icon?: boolean
+  extra?: readonly MenuExtra[]
+}
+export type MenuExtra = { readonly icon: string; readonly label: string; run: () => void }
+
+/**
+ * Where the focus and what opens next belong once the menu of the details is done: its ⋯, or, when the drawer
+ * that held it is gone, the button that opens the details.
+ */
+export const detailsOpener = () =>
+  document.querySelector<HTMLElement>('[data-node-menu]') ??
+  document.querySelector<HTMLElement>('[data-details-button]')
 
 /** One menu and one icon picker serve every row; each trigger passes its row as the payload. */
 export const rowMenu = createMenuController<RowMenuPayload>()

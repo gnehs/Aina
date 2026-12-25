@@ -28,6 +28,12 @@ export const kindDetails: Partial<Record<NodeKind, Chunk>> = {
   terminal: chunk(() => import('./terminal/details')),
 }
 
+/**
+ * The details of these are their own from top to bottom: no kind, no icon (the node's menu has that one) and no
+ * list of actions under them, which they draw themselves.
+ */
+export const ownDetails: ReadonlySet<string> = new Set<NodeKind>(['app'])
+
 /** What a kind shows in the title bar, for what must be seen without opening the details. */
 export const kindMarks: Partial<Record<NodeKind, Chunk>> = {
   app: chunk(() => import('./app/mark')),

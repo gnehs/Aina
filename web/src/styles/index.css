@@ -1152,19 +1152,55 @@ textarea:where(:not([class*="aina-"])) {
     color: var(--aina-icon-strong);
   }
 
-  &:active {
+  &:active:not([data-still]) {
     background: var(--aina-press);
   }
   &:focus-visible {
     outline-offset: -2px;
+  }
+  &[data-still] {
+    margin-block: 0;
+    cursor: auto;
   }
   @media (pointer: coarse) {
     min-height: 44px;
   }
 }
 
+/* The name is never squeezed; what is said of it takes what is left and is cut short. */
+.details-action-label {
+  flex: none;
+}
+
+.details-action-value {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  color: var(--aina-ink-muted);
+  font-size: 13px;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &[data-warn] {
+    color: var(--aina-warning);
+    font-weight: 600;
+  }
+}
+
+.details-action > .details-action-more {
+  width: 14px;
+  height: 14px;
+  margin-inline-start: auto;
+  color: var(--aina-icon);
+}
+
+.details-action-value + .details-action-more {
+  margin-inline-start: 0;
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .details-action:hover {
+  .details-action:not([data-still]):hover {
     background: var(--aina-hover);
   }
 }
@@ -1466,6 +1502,24 @@ textarea:where(:not([class*="aina-"])) {
   gap: 8px;
   padding: 14px 14px 10px 20px;
   border-bottom: 1px solid var(--aina-line);
+}
+
+/* The way back stands where the title began. */
+.panel-head[data-page] {
+  justify-content: start;
+  padding-inline-start: 10px;
+
+  & > .panel-title {
+    flex: 1;
+    min-inline-size: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .panel-back {
+    inline-size: 44px;
+    block-size: 44px;
+  }
 }
 
 .panel-title {

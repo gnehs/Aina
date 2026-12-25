@@ -465,6 +465,7 @@ export const text: WebWords = {
   details: {
     title: '詳細',
     hint: '種類、アイコン、その他の操作',
+    ownHint: 'バージョン、公開範囲、その他の操作',
     filesHint: '選択したファイル、バージョン、タグ',
     close: '詳細を閉じる',
     kind: '種類',
@@ -1968,8 +1969,29 @@ export const text: WebWords = {
     retry: '再試行',
     version: (n: number) => `バージョン${n}`,
     meta: (by: string, when: string) => `${by} · ${when}`,
-    liveTitle: '公開版',
     live: '公開中',
+    page: {
+      versions: 'バージョン',
+      dev: '開発',
+      errors: '開いたときのエラー',
+      back: '詳細に戻る',
+      backToDev: '開発に戻る',
+    },
+    row: {
+      asksForMore: '要確認',
+      count: (n: number) => `${n}件`,
+      none: 'まだなし',
+      pasteKey: 'キーが必要',
+      chooseItem: '項目を選択',
+      pasteAgain: '貼り直し',
+      chooseAgain: '選び直し',
+      newAddress: '新しい接続先',
+      building: 'ビルド中',
+      failed: 'ビルド失敗',
+      waitsForYou: (n: number) => `第${n}版が確認待ち`,
+      waits: (n: number) => `第${n}版は未公開`,
+      errors: (n: number) => `エラー${n}件`,
+    },
     openInTab: '新しいタブで開く',
     newTab: '（新しいタブで開きます）',
     install: {
@@ -2040,9 +2062,6 @@ export const text: WebWords = {
       `${who}が${app ? `「${app}」の` : ''}バージョン${n}の公開を依頼しています`,
     asksOwner: (who: string) => `${who}がこのバージョンの公開をオーナーに依頼しています`,
     asksPreviewing: 'プレビューを表示中です。見るだけで、書き込みはできません。',
-    versions: 'バージョン',
-    earlierTitle: '以前のバージョン',
-    earlier: (n: number) => `以前の${n}バージョン`,
     versionActions: (n: number) => `バージョン${n}の操作`,
     waiting: '未公開',
     previewingNow: 'プレビュー中',
@@ -2131,7 +2150,6 @@ export const text: WebWords = {
     openToOthers: '開ける人を増やす',
     dismiss: 'この通知を閉じる',
     cancel: 'キャンセル',
-    errors: '開いたときに起きたエラー',
     /** What an agent put live, told to the app's owner until they have seen it (decision 54). */
     notice: {
       toast: (app: string, n: number) => `「${app}」のバージョン${n}が公開されました`,
@@ -2144,12 +2162,7 @@ export const text: WebWords = {
     },
     /** The addresses an app asks to reach, in its details. */
     reach: {
-      title: '接続先',
-      summary: (first: string, more: number, shut: number) => {
-        const all = more ? `${first}ほか${more}件` : first
-        if (!shut) return all
-        return more ? `${all}、未接続${shut}件` : `${all}（未接続）`
-      },
+      title: '接続',
       state: {
         open: '接続できます',
         closed: 'オフにしました。新しいバージョンでもオンになりません',
@@ -2348,6 +2361,10 @@ export const text: WebWords = {
     dev: '変更を見ながら開発',
     devLead: 'このコマンドをターミナルで実行すると、保存するたびに画面が更新されます。データは読み取りだけです。',
     devCommand: 'コマンド',
+    copyCommand: 'コマンドをコピー',
+    copyRepo: 'Gitのアドレスをコピー',
+    copyFolder: 'フォルダーをコピー',
+    copied: 'コピーしました',
     devOpen: '開発中の画面を開く',
     agentTitle: 'コード',
     agentLead: 'AIエージェントはget_appツールで場所と書き方を確認できます。プッシュすると、Ainaが自動でビルドします。',

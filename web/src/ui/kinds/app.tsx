@@ -1,14 +1,17 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
 import './app/app.css'
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { linkAnswered, useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { useDetails } from '../main/Details'
+import { useGiveDetailsPage, useGiveMenuExtras } from '../main/detailsSlot'
+import { detailsOpener } from '../overlays'
 import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox, startOf } from './app/address'
 import { needOf } from './app/connections-need'
+import { InstallApp } from './app/InstallApp'
 import { useLeave } from './app/Leave'
 import { Published } from './app/Published'
 import { OpenLink, useChoosing } from './app/parts'
@@ -16,7 +19,7 @@ import { Request } from './app/Request'
 import { RewindDialog } from './app/Rewind'
 import { reachedBy } from './app/reach'
 import { type Linked, linkedRequest, requestIn, type Standing, standingOf } from './app/standing'
-import { type Opened, useAppState, useOpened, type Version } from './app/store'
+import { type Opened, type Page, pageAbove, useAppState, useOpened, type Version } from './app/store'
 
 export { ahead } from './app/store'
 
@@ -31,7 +34,7 @@ export default function View() {
 }
 
 function Stage({ store, project, developer, owner }: Opened) {
-  const { app, connections, failed, preview, firstLive, leftAlone, toConnections } = useAppState(store)
+  const { app, connections, failed, preview, firstLive, leftAlone, page, installing } = useAppState(store)
   const title = useWorkspace((s) => {
     const tree = s.trees[store.projectId]
     return (tree?.status === 'ready' ? tree.nodes.find((n) => n.id === store.nodeId)?.title : null) ?? app?.title ?? ''
@@ -39,11 +42,38 @@ function Stage({ store, project, developer, owner }: Opened) {
   const revision = useWorkspace((s) => s.revision)
   const choosing = useChoosing(store)
   const details = useDetails()
-  // Asked here or from the project's page: the details open, and go to the connections once read.
+  // Asked from the project's page: the details open at that page.
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, and may be closed again after
   useEffect(() => {
-    if (toConnections) details.setOpen(true)
-  }, [toConnections])
+    if (page) details.setOpen(true)
+  }, [page])
+  // Closed, they open at their first page the next time.
+  const wasOpen = useRef(details.open)
+  useEffect(() => {
+    if (wasOpen.current && !details.open) store.say({ page: null })
+    wasOpen.current = details.open
+  }, [details.open, store])
+  useGiveDetailsPage(
+    useMemo(() => {
+      if (!page) return null
+      const above = pageAbove(page)
+      const titles = { access: t.access.title, reach: t.reach.title, ...t.page }
+      return {
+        id: page,
+        title: titles[page],
+        back: above === 'dev' ? t.page.backToDev : t.page.back,
+        onBack: () => store.say({ page: above }),
+      }
+    }, [page, store]),
+  )
+  const installable = !!app?.live
+  useGiveMenuExtras(
+    useMemo(
+      () =>
+        installable ? [{ icon: 'smartphone', label: t.install.press, run: () => store.say({ installing: true }) }] : [],
+      [installable, store],
+    ),
+  )
   useEffect(() => {
     void revision
     void store.load()
@@ -71,20 +101,21 @@ function Stage({ store, project, developer, owner }: Opened) {
   const asked = owner ? requestIn(app) : undefined
   const linked =
     ask === undefined ? null : linkedRequest(app, ask, { archived: project.lifecycle === 'retired', owner })
-  const openToOthers = () => {
-    store.say({ firstLive: false, toAccess: true })
+  /** Straight to the page of the details that the words above the app are about. */
+  const showDetails = (to: Page) => {
+    store.say({ page: to })
     details.setOpen(true)
+  }
+  const openToOthers = () => {
+    store.say({ firstLive: false })
+    store.aim()
+    showDetails('access')
   }
 
   /** The version there is a way back from is not live any more: its code is gone, what it wrote is not. */
   const wentBack = app.rewind && app.live?.number !== app.rewind.number ? app.rewind : null
 
   const need = needOf(connections, owner)
-  const showConnections = () => {
-    store.say({ toConnections: true })
-    details.setOpen(true)
-  }
-
   return (
     <div className="app-stage">
       {linked && ask !== undefined ? (
@@ -97,7 +128,7 @@ function Stage({ store, project, developer, owner }: Opened) {
       {app.backendOff ? <Bar words={app.backendOff} /> : null}
       {need ? (
         <Bar words={need.words}>
-          <Button small onClick={showConnections}>
+          <Button small onClick={() => showDetails('reach')}>
             {need.press}
           </Button>
         </Bar>
@@ -150,7 +181,7 @@ function Stage({ store, project, developer, owner }: Opened) {
         </Bar>
       ) : src && broken ? (
         <Bar words={t.standing.failed}>
-          <Button small onClick={() => details.setOpen(true)}>
+          <Button small onClick={() => showDetails('versions')}>
             {t.seeProblems}
           </Button>
         </Bar>
@@ -178,11 +209,21 @@ function Stage({ store, project, developer, owner }: Opened) {
           busy={choosing.busy}
           onPublish={choosing.publish}
           onPreview={(v) => store.show(v.buildId)}
-          onProblems={() => details.setOpen(true)}
+          onProblems={() => showDetails('versions')}
         />
       )}
       {choosing.dialogs}
       {owner ? <RewindDialog store={store} /> : null}
+      {/* Here and not in the details: on a phone the drawer they are in closes first. */}
+      {app.live ? (
+        <InstallApp
+          address={addressOf(app, null) ?? ''}
+          link={app.access.link}
+          open={installing}
+          onClose={() => store.say({ installing: false })}
+          onClosed={() => detailsOpener()?.focus()}
+        />
+      ) : null}
     </div>
   )
 }

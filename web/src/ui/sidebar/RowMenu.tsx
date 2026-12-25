@@ -45,6 +45,7 @@ import { iconOfKind } from '../icons'
 import {
   canExport,
   canLink,
+  detailsOpener,
   enterDrawer,
   iconPicker,
   leaveDetails,
@@ -232,9 +233,13 @@ export function RowMenu() {
     } else if (value === 'new-section') {
       newSectionFor(project)
     } else if (value === 'icon') {
-      // Only a row in the tree offers it for a node, and the picker opens beside that row.
-      const beside = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(target.key)}"]`)
+      // The picker opens beside what is still there: the row in the tree, or for the node's page the details.
+      const beside = onPage
+        ? detailsOpener()
+        : document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(target.key)}"]`)
       void iconPicker.open({ payload: { key: target.key, icon: target.icon }, anchor: beside ?? undefined })
+    } else if (value.startsWith('extra:')) {
+      payload?.extra?.[Number(value.slice('extra:'.length))]?.run()
     } else if (value === 'settings') {
       leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'general' }))
     } else if (value === 'history') {
@@ -283,7 +288,13 @@ export function RowMenu() {
             )
           }
           const onPage = state.payload?.mode === 'page'
-          const groups = (target.node ? nodeGroups(target, onPage) : projectGroups(target, onPage))
+          const extra = (state.payload?.extra ?? []).map((x, i) => (
+            <Item key={x.label} value={`extra:${i}`} icon={<AinaIcon name={x.icon} />}>
+              {x.label}
+            </Item>
+          ))
+          const own = state.payload?.icon === true
+          const groups = (target.node ? [...nodeGroups(target, onPage, own), extra] : projectGroups(target, onPage))
             .map((items) => items.filter(Boolean))
             .filter((items) => items.length)
           return groups.map((items, i) => (
@@ -301,7 +312,7 @@ export function RowMenu() {
 }
 
 /** Open, then what changes the thing itself: the same items in the same places for a project and a node. */
-function naming(target: Target, onPage: boolean): ReactNode[] {
+function naming(target: Target, onPage: boolean, iconHere = !onPage): ReactNode[] {
   const { node } = target
   return [
     target.nameable ? (
@@ -310,8 +321,8 @@ function naming(target: Target, onPage: boolean): ReactNode[] {
         {onPage ? null : <kbd className="menu-shortcut">F2</kbd>}
       </Item>
     ) : null,
-    // A node's page has its icon in the details column that holds this menu. A project's is in its settings.
-    target.nameable && node && !onPage ? (
+    // Most nodes' pages have it in the details column that holds this menu. A project's is in its settings.
+    target.nameable && node && iconHere ? (
       <Item key="icon" value="icon" icon={<AinaIcon name="smile-circle" />}>
         {text.nodeMenu.changeIcon}
       </Item>
@@ -382,14 +393,14 @@ function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
   ]
 }
 
-function nodeGroups(target: Target, onPage: boolean): ReactNode[][] {
+function nodeGroups(target: Target, onPage: boolean, own: boolean): ReactNode[][] {
   const { node, project } = target
   if (!node) return []
   const readOnly = isReadOnly(project)
   return [
     [open(onPage)],
     [
-      ...naming(target, onPage),
+      ...naming(target, onPage, !onPage || own),
       !readOnly && node.kind === 'database' ? (
         <Item key="rows" value="import-rows" icon={<AinaIcon name="upload-minimalistic" />}>
           {text.imports.intoDatabase}

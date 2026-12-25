@@ -2,13 +2,13 @@ import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { can, canSeeHistory, isNodeKind, isReadOnly, nodeKey, type Project, type TreeNode } from '../../domain'
 import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
 import { ImportSource } from '../import/ImportSource'
-import { kindDetails } from '../kinds/registry'
+import { kindDetails, ownDetails } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
 import {
   canExport,
@@ -25,6 +25,7 @@ import {
   usePanel,
   usePinned,
 } from '../overlays'
+import { type DetailsPage, useDetailsPage, useMenuExtras } from './detailsSlot'
 
 const ID = 'node-details'
 
@@ -52,6 +53,7 @@ export function DetailsButton({ hint = text.details.hint }: { hint?: string }) {
         aria-expanded={open}
         aria-controls={open ? ID : undefined}
         data-open={open || undefined}
+        data-details-button=""
         onClick={() => setOpen(!open)}
       >
         <AinaIcon name="panel-right" />
@@ -75,11 +77,33 @@ function useSlide(open: boolean) {
   return { slide, settled: () => setSlide(open ? 'still' : null) }
 }
 
-/** The shell around details: a column or a drawer, with a title, what can be done, and a close button. */
+/**
+ * The way from a page back to the one above it. It takes the focus when its page comes, unless something on
+ * the page has it already.
+ */
+function Back({ page }: { page: DetailsPage }) {
+  const button = useRef<HTMLButtonElement>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it is another page that counts
+  useEffect(() => {
+    const body = button.current?.closest(`#${ID}`)?.querySelector('.panel-body')
+    if (!body?.contains(document.activeElement)) button.current?.focus()
+  }, [page.id])
+  return (
+    <IconButton ref={button} className="panel-back" label={page.back} onClick={page.onBack}>
+      <AinaIcon name="alt-arrow-left" />
+    </IconButton>
+  )
+}
+
+/**
+ * The shell around details: a column or a drawer, with a title, what can be done, and a close button. A page
+ * under the first one (detailsSlot.ts) has its own title and a way back, and none of the actions.
+ */
 export function DetailsPanel({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
   const { beside, open, setOpen } = useDetails()
   const wide = useIsWide()
   const { slide, settled } = useSlide(beside && open)
+  const page = useDetailsPage()
 
   useEffect(() => () => setPanel('details', false), [])
 
@@ -90,7 +114,7 @@ export function DetailsPanel({ actions, children }: { actions?: ReactNode; child
   }
   const buttons = (
     <div className="panel-buttons">
-      {actions}
+      {page ? null : actions}
       <IconButton label={text.details.close} onClick={close}>
         <AinaIcon name="close" />
       </IconButton>
@@ -106,9 +130,10 @@ export function DetailsPanel({ actions, children }: { actions?: ReactNode; child
         onAnimationEnd={(e) => e.target === e.currentTarget && settled()}
         aria-labelledby="details-title"
       >
-        <div className="panel-head">
+        <div className="panel-head" data-page={page?.id}>
+          {page ? <Back page={page} /> : null}
           <h2 id="details-title" className="panel-title">
-            {text.details.title}
+            {page ? page.title : text.details.title}
           </h2>
           {buttons}
         </div>
@@ -121,8 +146,9 @@ export function DetailsPanel({ actions, children }: { actions?: ReactNode; child
     <Drawer open={open} onOpenChange={setOpen} onOpenChangeComplete={(o) => !o && hasLeft('details')} side={side}>
       <DrawerBackdrop className="drawer-backdrop" />
       <DrawerContent id={ID} className="panel" data-side={side}>
-        <div className="panel-head">
-          <DrawerTitle className="panel-title">{text.details.title}</DrawerTitle>
+        <div className="panel-head" data-page={page?.id}>
+          {page ? <Back page={page} /> : null}
+          <DrawerTitle className="panel-title">{page ? page.title : text.details.title}</DrawerTitle>
           {buttons}
         </div>
         <div className="panel-body details-body">{children}</div>
@@ -133,16 +159,20 @@ export function DetailsPanel({ actions, children }: { actions?: ReactNode; child
 
 export function Details({ node, project }: { node: TreeNode; project: Project }) {
   const more = isNodeKind(node.kind) ? kindDetails[node.kind] : undefined
+  const own = ownDetails.has(node.kind)
+  const extra = useMenuExtras()
+  const icon = own && !isReadOnly(project)
   // A drawer opened for one page is not for the next.
   // biome-ignore lint/correctness/useExhaustiveDependencies: it is the change of page that counts
   useEffect(() => () => setPanel('details', false), [node.id])
   return (
     <DetailsPanel
       actions={
-        canSeeHistory(project) || canExport(node.kind) ? (
+        canSeeHistory(project) || canExport(node.kind) || icon || extra.length ? (
           <MenuTrigger
             controller={rowMenu}
-            payload={{ key: nodeKey(node.id), mode: 'page' }}
+            payload={{ key: nodeKey(node.id), mode: 'page', icon, extra }}
+            data-node-menu=""
             className="aina-icon-button"
             aria-label={text.nodeMenu.actions(node.title)}
           >
@@ -151,9 +181,9 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
         ) : null
       }
     >
-      <DetailsBody node={node} project={project} />
+      {own ? null : <DetailsBody node={node} project={project} />}
       {more ? <OnDemand of={more} fallback={null} quiet /> : null}
-      <DetailsActions node={node} project={project} />
+      {own ? null : <DetailsActions node={node} project={project} />}
     </DetailsPanel>
   )
 }
@@ -171,30 +201,72 @@ function DetailsActions({ node, project }: { node: TreeNode; project: Project })
         <DetailsAction
           icon={<AinaIcon name="link" />}
           label={text.links.menu}
-          run={() => openLink({ ...at, name: node.title })}
+          onPress={() => leaveDetails(() => openLink({ ...at, name: node.title }))}
         />
       ) : null}
       {canExport(kind) ? (
         <DetailsAction
           icon={<AinaIcon name="download-minimalistic" />}
           label={text.nodeMenu.export}
-          run={() => openExport({ ...at, kind, name: node.title })}
+          onPress={() => leaveDetails(() => openExport({ ...at, kind, name: node.title }))}
         />
       ) : null}
       {history ? (
-        <DetailsAction icon={<AinaIcon name="history" />} label={text.history.title} run={() => openHistory(at)} />
+        <DetailsAction
+          icon={<AinaIcon name="history" />}
+          label={text.history.title}
+          onPress={() => leaveDetails(() => openHistory(at))}
+        />
       ) : null}
     </ul>
   )
 }
 
-function DetailsAction({ icon, label, run }: { icon: ReactNode; label: string; run: () => void }) {
+/**
+ * One line of a list in the details. `value` says how the thing stands, `warn` that it says what waits to be
+ * done, and `more` that pressing leads somewhere. Without `onPress` it only says.
+ */
+export function DetailsAction({
+  icon,
+  label,
+  value,
+  warn = false,
+  more = false,
+  row,
+  onPress,
+}: {
+  icon: ReactNode
+  label: string
+  value?: string
+  warn?: boolean
+  more?: boolean
+  /** Names the row, so that the way back can find it. */
+  row?: string
+  onPress?: () => void
+}) {
+  const said = (
+    <>
+      {icon}
+      <span className="details-action-label">{label}</span>{' '}
+      {value ? (
+        <span className="details-action-value" data-warn={warn || undefined} title={value}>
+          {value}
+        </span>
+      ) : null}
+      {more ? <AinaIcon name="alt-arrow-right" className="details-action-more" /> : null}
+    </>
+  )
   return (
     <li>
-      <button type="button" className="details-action" onClick={() => leaveDetails(run)}>
-        {icon}
-        {label}
-      </button>
+      {onPress ? (
+        <button type="button" className="details-action" data-row={row} onClick={onPress}>
+          {said}
+        </button>
+      ) : (
+        <p className="details-action" data-row={row} data-still="">
+          {said}
+        </p>
+      )}
     </li>
   )
 }
