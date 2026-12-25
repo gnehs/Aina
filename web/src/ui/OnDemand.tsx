@@ -98,8 +98,12 @@ export function useChunk<P>(of: Chunk<P>, wanted = true) {
   const [tries, setTries] = useState(0)
   const again = useCallback(() => setTries((n) => n + 1), [])
 
+  const view = of.ready
   useEffect(() => {
-    if (!wanted || of.ready) return
+    if (!wanted) return
+    // Another place on the page can bring it between this one's drawing and here: draw again, or what it
+    // shows in the meantime stays for good.
+    if (of.ready) return void (view || setReady(() => of.ready))
     void tries
     let live = true
     void fetchChunk(of).then((why) => {
@@ -110,11 +114,11 @@ export function useChunk<P>(of: Chunk<P>, wanted = true) {
     return () => {
       live = false
     }
-  }, [of, wanted, tries])
+  }, [of, wanted, tries, view])
 
   useTryAgain(wanted && trouble === 'unreachable', again)
 
-  return { view: of.ready, trouble: of.ready ? null : trouble, again }
+  return { view, trouble: view ? null : trouble, again }
 }
 
 const t = text.trouble
