@@ -19,11 +19,13 @@ import {
   connect,
   createScript,
   must,
+  openDetails,
   removeSamples,
   setupLink,
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 9800)
@@ -299,7 +301,7 @@ try {
         await answered
       }
       const entry = page.locator('#node-details').getByRole('button', { name: '後端日誌' })
-      if (!(await entry.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+      await toPage(await openDetails(page), 'dev')
       await entry.click()
       const dialog = page.getByRole('dialog', { name: '後端日誌' })
       const rows = dialog.locator('.app-run')
@@ -345,6 +347,7 @@ try {
       const phone = await script.open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
       await open(phone.page, `${BASE}/p/${projectId}/n/${node}`)
       await phone.page.getByRole('button', { name: '詳細資訊', exact: true }).tap()
+      await toPage(phone.page.locator('#node-details'), 'dev')
       await phone.page.getByRole('button', { name: '後端日誌' }).tap()
       const sheet = phone.page.getByRole('dialog', { name: '後端日誌' })
       await sheet.locator('.app-run').filter({ hasText: 'GET /api/boom' }).first().locator('summary').tap()
@@ -361,8 +364,11 @@ try {
       await bob.page.goto(`${BASE}/p/${projectId}/n/${node}`)
       await (await inner(bob.page)).getByRole('heading', { name: '訂餐' }).waitFor()
       await bob.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
-      await bob.page.locator('#node-details .app-version').first().waitFor()
-      assert((await bob.page.getByRole('button', { name: '後端日誌' }).count()) === 0, 'a member sees the logs')
+      await bob.page
+        .locator('#node-details')
+        .getByRole('heading', { name: /第 \d+ 版/ })
+        .waitFor()
+      assert((await bob.page.locator('#node-details [data-row="dev"]').count()) === 0, 'a member sees the logs')
       await open(bob.page, live)
 
       const plain = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'app', title: '沒有後端' }))
@@ -375,12 +381,9 @@ try {
       await git(clone, ['commit', '-qm', '只有畫面'])
       await git(clone, ['push', '-q', 'origin', 'main'])
       await page.goto(`${BASE}/p/${projectId}/n/${plain}`)
-      const details = page.locator('#node-details')
-      if (!(await details.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
-      await details
-        .getByRole('heading', { name: /第 \d+ 版/ })
-        .first()
-        .waitFor()
+      const details = await openDetails(page)
+      await toPage(details, 'dev')
+      await details.getByRole('button', { name: '複製資料夾' }).waitFor()
       assert(!(await entry.count()), 'an app without a server side has logs')
     },
   )

@@ -24,7 +24,7 @@ description: APP 建置失敗、打開是空白、後端出錯、讀不到或寫
 | 關聯那一欄空白 | 連到另一個資料庫，但沒有宣告 | 加進 `aina.json` 的 `read` |
 | 檔案那一欄空白 | 檔案不在這個 APP 自己的資料夾 | 用 `files.upload()` 存進來。要讀檔案庫其他地方才把 `aina.json` 的 `files` 設成 `true` |
 | `not_found` | 節點沒寫進 `aina.json`、已經刪除，或這個人看不到 | 補上宣告，重新推送 |
-| 外部的圖片或 `fetch` 被擋，主控台說違反 Content Security Policy | 主機名稱沒寫進 `sites`，這一版還沒上線，或擁有者關掉了 | 對 `get_app` 的 `reach.open`。在 `reach.closed` 的，請擁有者在 APP 的「詳細資訊」打開，再重新打開畫面 |
+| 外部的圖片或 `fetch` 被擋，主控台說違反 Content Security Policy | 主機名稱沒寫進 `sites`，這一版還沒上線，或擁有者關掉了 | 對 `get_app` 的 `reach.open`。在 `reach.closed` 的，請擁有者在 APP 的「詳細資訊 → 連線」打開，再重新打開畫面 |
 | 只有你的瀏覽器裡外部圖片或 `fetch` 失敗，但 `reach.open` 有那個主機 | 你的瀏覽器不替畫面送 `Authorization`，預覽只送 `GET` 和 `HEAD`，也不收 16 MB 以上的檔案和 `EventSource` | 是這幾種就不是壞了，請使用者打開 `preview` 確認，不要為此改程式 |
 | 按外部連結沒出現「要打開外部網站嗎？」 | 主控台「Aina 沒有打開連結」那一行寫了原因。你的瀏覽器一律如此 | 照那一行改。你自己試到這行就夠了，打開請使用者確認 |
 | 按外部連結後畫面變空白，主控台也沒有「Aina 沒有打開連結」 | 這是舊版本，建置時還沒有外部連結的功能 | 改一下那個 APP 的任何檔案再推送 |

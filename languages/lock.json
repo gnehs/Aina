@@ -18,7 +18,7 @@
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "d3a909b1.217aaf95"
+    "": "71ec87c0.9a2c5de1"
   },
   "docs/guide/ja/browser.md": {
     "": "55ef904f.0d1476eb"
@@ -27,10 +27,10 @@
     "": "7a148ccc.a50cfe6e"
   },
   "docs/guide/ja/install.md": {
-    "": "5853e185.64aa74ef"
+    "": "04e74247.492c6eeb"
   },
   "docs/guide/ja/terminal.md": {
-    "": "5c020519.2f843304"
+    "": "9a786221.edd0fe10"
   },
   "docs/guide/zh-TW/README.md": {
     "": "5253baee.239297e4"
@@ -39,7 +39,7 @@
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "d3a909b1.c823373e"
+    "": "71ec87c0.cf2a05f5"
   },
   "docs/guide/zh-TW/browser.md": {
     "": "55ef904f.83564042"
@@ -48,16 +48,16 @@
     "": "7a148ccc.3260b1d3"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "5853e185.7440fd13"
+    "": "04e74247.1219e5fc"
   },
   "docs/guide/zh-TW/terminal.md": {
-    "": "5c020519.bac3e7c7"
+    "": "9a786221.606902a0"
   },
   "languages/en/sdk/src/types.ts": {
     "": "0ceb1389.d5b014f0"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "b9a46d23.dbbcecbf"
+    "": "d394b0f3.03da8032"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.24910682"
@@ -75,7 +75,7 @@
     "": "81c1b3b8.81c1b3b8"
   },
   "languages/en/skills/debug-app/SKILL.md": {
-    "": "ede82919.e8b06aea"
+    "": "868a22de.ef0b6384"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
     "": "1c48a2db.f80baae7"
@@ -90,7 +90,7 @@
     "": "0ceb1389.16be1459"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "b9a46d23.f1f5c2f7"
+    "": "d394b0f3.3859510a"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.ba1e1069"
@@ -108,7 +108,7 @@
     "": "81c1b3b8.81c1b3b8"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
-    "": "ede82919.1fe7eef2"
+    "": "868a22de.2ec907d6"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
     "": "1c48a2db.c2b6d620"

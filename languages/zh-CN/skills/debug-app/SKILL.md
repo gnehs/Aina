@@ -24,7 +24,7 @@ description: APP 构建失败、打开是空白、后端出错、读不到或写
 | 关联那一列空白 | 连到另一个数据库，但没有声明 | 加进 `aina.json` 的 `read` |
 | 文件那一列空白 | 文件不在这个 APP 自己的文件夹 | 用 `files.upload()` 存进来。要读文件库其他地方才把 `aina.json` 的 `files` 设成 `true` |
 | `not_found` | 节点没写进 `aina.json`、已经删除，或这个人看不到 | 补上声明，重新推送 |
-| 外部的图片或 `fetch` 被挡，控制台说违反 Content Security Policy | 主机名称没写进 `sites`，这一版还没上线，或所有者关掉了 | 对 `get_app` 的 `reach.open`。在 `reach.closed` 的，请所有者在 APP 的“详细信息”打开，再重新打开画面 |
+| 外部的图片或 `fetch` 被挡，控制台说违反 Content Security Policy | 主机名称没写进 `sites`，这一版还没上线，或所有者关掉了 | 对 `get_app` 的 `reach.open`。在 `reach.closed` 的，请所有者在 APP 的“详细信息 → 连接”打开，再重新打开画面 |
 | 只有你的浏览器里外部图片或 `fetch` 失败，但 `reach.open` 有那个主机 | 你的浏览器不替画面送 `Authorization`，预览只送 `GET` 和 `HEAD`，也不收 16 MB 以上的文件和 `EventSource` | 是这几种就不是坏了，请用户打开 `preview` 确认，不要为此改程序 |
 | 按外部链接没出现“要打开外部网站吗？” | 控制台“Aina 没有打开链接”那一行写了原因。你的浏览器一律如此 | 照那一行改。你自己试到这行就够了，打开请用户确认 |
 | 按外部链接后画面变空白，控制台也没有“Aina 没有打开链接” | 这是旧版本，构建时还没有外部链接的功能 | 改一下那个 APP 的任何文件再推送 |

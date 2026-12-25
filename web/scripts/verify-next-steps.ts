@@ -34,6 +34,7 @@ import {
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3995)
@@ -607,11 +608,12 @@ try {
     await fromVersion(details, 8, '下線')
     await question(page).getByRole('button', { name: '下線', exact: true }).click()
     await toasted('已下線').getByRole('button', { name: '連資料一起倒回' }).waitFor()
+    await toPage(details, 'versions')
     await openNine()
     await nine.waitFor()
     await page.keyboard.press('Escape')
     assert((await live()) === null, 'still live')
-    // Not `look`: the errors folded away at the end of the column have a long line, which scrolls once it is open.
+    // Not `look`, which would open every fold of the list first.
     await shot(page, 'rewind-taken-down')
     await dismissToasts(page)
     await fromVersion(details, 8, '回到這版')

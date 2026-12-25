@@ -45,8 +45,8 @@ const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER: 'off', AINA
 
 const password = 'verify-only-password-1'
 const appDialog = (page: Page) => page.getByRole('dialog', { name: '把 APP 加到主畫面' })
-/** The ⋯ beside the live version, which the dialog is opened from. */
-const more = (page: Page) => page.locator('#node-details').getByRole('button', { name: '第 1 版的動作' })
+/** The ⋯ of the details, which the dialog is opened from. */
+const more = (page: Page) => page.locator('#node-details [data-node-menu]')
 /** The trip app every new account starts with (decision 40), and its dialog open. */
 async function openAppDialog(page: Page, app: { projectId: string; nodeId: string }) {
   await page.goto(`http://localhost:${PORT}/p/${app.projectId}/n/${app.nodeId}`)

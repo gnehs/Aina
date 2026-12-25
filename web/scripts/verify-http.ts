@@ -22,11 +22,13 @@ import {
   createScript,
   dismissToasts,
   must,
+  openDetails,
   removeSamples,
   setupLink,
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
@@ -177,8 +179,8 @@ try {
     await openSettings(page, '個人資料')
     for (const name of ['小安安', '小安']) {
       await dialog.getByLabel('顯示名稱').fill(name)
-      await dialog.getByRole('button', { name: '儲存' }).click()
-      await dialog.getByRole('button', { name: '儲存' }).waitFor({ state: 'detached' })
+      await dialog.getByRole('button', { name: '儲存', exact: true }).click()
+      await dialog.getByRole('button', { name: '儲存', exact: true }).waitFor({ state: 'detached' })
     }
     await page.locator('.aina-toast').getByText('已儲存個人資料').first().waitFor()
     await dismissToasts(page)
@@ -414,7 +416,7 @@ try {
   await step(page, 'APP：在 Aina 裡和自己的分頁都打得開', async () => {
     await page.goto(await create('app', '搬家進度'))
     // An app nobody has written yet is not offered in the middle, only among its versions.
-    await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+    await toPage(await openDetails(page), 'versions')
     await page
       .locator('#node-details')
       .getByRole('button', { name: /^把第 .* 版上線$/ })
@@ -422,14 +424,15 @@ try {
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await page.frameLocator('.app-frame iframe').getByText('小安，你好').waitFor()
     const details = page.locator('#node-details')
-    const field = details.locator('.copy-field').first()
+    await toPage(details, 'dev')
     await copies(
       'APP 的 Git 位址',
-      () => field.getByRole('button').click(),
-      () => field.getByRole('status').getByText('已複製').waitFor({ timeout: 1500 }),
+      () => details.getByRole('button', { name: '複製 Git 位址' }).click(),
+      () => details.getByRole('status').getByText('已複製').waitFor({ timeout: 1500 }),
       (s) => s.startsWith(`${BASE}/git/`),
     )
     await shot(page, 'app')
+    await toPage(details, 'first')
     const [tab] = await Promise.all([
       page.waitForEvent('popup'),
       details.getByRole('link', { name: /^在新分頁開啟/ }).click(),

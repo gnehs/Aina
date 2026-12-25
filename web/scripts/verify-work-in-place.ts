@@ -33,6 +33,7 @@ import {
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 
 if (process.platform !== 'darwin') {
@@ -267,6 +268,7 @@ try {
     await shot(page, 'request')
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
+    await toPage(column, 'versions')
     const { tab, app } = await popup(page, () =>
       column
         .getByRole('link', { name: /^預覽第/ })
@@ -287,7 +289,7 @@ try {
     await asks.getByRole('button', { name: /^把第 \d 版上線/ }).click()
     await p.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     const column = await details(p)
-    await column.getByRole('heading', { name: /^上線版：第 \d 版/ }).waitFor()
+    await column.getByRole('heading', { name: /^第 \d 版/ }).waitFor()
     await checkNoOverflow(p, 'body')
     await shot(p, 'live')
     const opened = await popup(p, () =>
