@@ -10,7 +10,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, type Page } from 'playwright'
+import { chromium, type Locator, type Page } from 'playwright'
 import {
   assert,
   call,
@@ -157,6 +157,28 @@ await step(ann.page, 'F2 原地改名：選字時的 Enter 不送出，改完焦
   await until('focus back on the row', async () => (await focused(ann.page)) === `p:${projectId}`)
 })
 
+await step(ann.page, '名字點兩下原地改名：專案和頁面都可以，頁面照樣打開', async () => {
+  const page = ann.page
+  const node = page.locator('[data-row-key^="n:"]')
+  const rename = async (target: Locator, from: string, to: string) => {
+    await target.getByText(from, { exact: true }).dblclick()
+    const field = target.getByRole('textbox')
+    await field.waitFor()
+    // The page that the first press opened must not take the focus: that would end the rename.
+    await heading(page, from).waitFor()
+    await page.waitForTimeout(500)
+    assert(await field.evaluate((e) => e === document.activeElement), 'the field keeps the focus')
+    await field.fill(to)
+    await page.keyboard.press('Enter')
+    await heading(page, to).waitFor()
+  }
+  await rename(node, '行程', '每日行程')
+  await rename(node, '每日行程', '行程')
+  await rename(row(page), name, '京都紅葉')
+  name = '京都紅葉'
+  await until('the server has the name', async () => (await project()).name === name)
+})
+
 await step(ann.page, '選單的改名、Escape 取消，和標題上改名', async () => {
   await rowMenu(ann.page)
   await pick(ann.page, '改名')
@@ -263,6 +285,8 @@ await step(dev.page, '能開發的成員和只能檢視的成員：沒有改名�
     await row(who.page).focus()
     await who.page.keyboard.press('F2')
     assert((await row(who.page).getByRole('textbox').count()) === 0, 'F2 does nothing')
+    await row(who.page).getByText(name).dblclick()
+    assert((await row(who.page).getByRole('textbox').count()) === 0, 'nor does a double click')
     assert((await heading(who.page).getByRole('button').count()) === 0, 'the title is not pressed')
     assert((await who.page.getByRole('button', { name: `換「${name}」的圖示` }).count()) === 0, 'nor the icon')
   }
