@@ -67,7 +67,7 @@ When an agent connects, the description of every tool goes into its context. For
 | `files` | Files, importing and exporting |
 | `app` | Building apps: `get_app`, the terminal and the browser. Add `data` to read and write databases |
 | `terminal` | The terminal |
-| `browser` | The browser |
+| `browser` | The browser, and the list of password manager items |
 | `automation` | Automation and keys |
 | `manage` | Renaming projects and changing their icons, node icons, archiving, restore points, avatars and uploading them |
 
@@ -96,11 +96,11 @@ Both places have the same options:
 - If the two places differ, the stricter one counts. Setting one agent to “Can edit” doesn’t override “Read-only” or “Private” under “All agents”.
 - An agent set to “Only some projects” can’t see projects you didn’t check, or projects you add later. Projects it creates itself are included automatically.
 - When you first switch an agent to “Only some projects” on the settings page, it keeps the projects it can use at that moment, and only projects added later are hidden. To take one away, set it to “Private”. If you switch to all projects and back again, the list is the same as before.
-- Such an agent can still use the keys in your password manager.
+- Such an agent can still use your own items in the password manager.
 - Older tokens that were limited to selected projects still work only for those projects. You can’t create such tokens anymore. If you connect again, the new token follows this agent’s settings and not the old limit.
 - In other people’s projects, you can only manage your own agents, and the owner has to turn on “Members can bring their own agents” first. What the owner sets applies to everyone’s agents.
 - Agents can use sites you’ve signed in to in Aina’s browser. If you don’t want that, open the agent under “Settings → Agents” and turn off “Can use the browser”. Before an agent presses a button that sends, pays or deletes something, Aina asks you first. It goes by what the button says and can miss some, so keep an eye on anything important.
-- Only people can save logins and keys, paste a key or choose a login for an app, decide who can open an app, turn an app’s sites on or off, share a link, change members, delete projects or roll back to a restore point. Agents can’t do any of these. Apps made by your own agents are published automatically. You get a notification and can bring the previous version back with one press. If you’d rather press the button yourself every time, turn off “Publish agents’ new versions automatically” under “Sharing” in the project. Anything another member’s agent has changed always waits for you.
+- Only people can add or change password manager items, paste a key or choose an item for an app, decide who can open an app, turn an app’s sites on or off, share a link, change members, delete projects or roll back to a restore point. Agents can’t do any of these. Apps made by your own agents are published automatically. You get a notification and can bring the previous version back with one press. If you’d rather press the button yourself every time, turn off “Publish agents’ new versions automatically” under “Sharing” in the project. Anything another member’s agent has changed always waits for you.
 
 <a id="請它做事"></a>
 
@@ -129,28 +129,88 @@ By default, automations can’t reach the internal network. To allow it, an admi
 
 ## Password manager
 
-The password manager keeps two kinds of things, so that programs can use them without seeing them:
-
-- **Logins:** a username and a password, with the sites they can be sent to. The backend of an app uses one to sign in to a website. Agents can’t see logins or use them themselves.
-- **Keys:** such as an API key. Aina puts it into a request header. Agents and automations use keys and never see them. These used to be called “secrets”.
+The password manager keeps your sign-in details, identity details, and API keys, so that agents and apps can use them for you.
 
 There are two places, and they look the same:
 
 | | Where | Who can change it | Who can use it |
 |---|---|---|---|
-| Yours | “Settings → Password manager” | You | Your logins: you, in all your projects. Your keys: your own agents |
-| A project’s | “Password manager” in the project menu. The “Automation” page links to it | The project owner | That project. Its keys can be used by its automations and by the agents of people with the Developer role or higher |
+| Yours | “Settings → Password manager” | You | You and your agents, in all your projects |
+| A project’s | “Password manager” in the project menu. The “Automation” page links to it | The project owner | That project: its apps, its automations (keys only), and the agents of people with the Developer role or higher |
 
-A saved password can’t be shown again, only replaced. Only the people who can change a login see its username. Other members of a project see just the names. A password needs at least 6 characters, and can only have English letters, numbers and symbols. Each login and key keeps a record of the last 100 times it was used.
+Other members of a project see only the names of its items. Their agents can do more if they have the Developer role or higher: read the text fields of an item that has “Agents can use it” on, and have its hidden fields filled in.
 
-**Signing in from an app.** Your agent writes which website the app signs in to. You then choose a login under “Details” in the app node. The list only has logins that can be sent to that site, and you can add one right there. Choosing it means you agree that this app signs in with it at that address. Depending on the app, the owner chooses one login for everyone, or each person chooses their own. Scheduled runs and webhooks can only use the first kind. If the address changes, you have to choose again.
+### Items and fields
 
-**What Aina can’t prevent:**
+Each item has a name, a type, fields, the sites where it can be used, and “Agents can use it”. An agent can’t tell that an item exists when “Agents can use it” is off. It’s on for new items.
 
-- The website that receives a password can keep it, or send it back in a different form. Aina hides the password if it comes back as it is, but not the username.
-- The app’s code decides where in a request the password goes, and which page of that website it goes to. If the website lets people post in public, a malicious app could post your password there. Only choose a login for apps you trust.
-- After signing in, the app can see what the website uses to remember the sign-in (cookies and tokens). It can only send requests with them to the same address through Aina, but it can save them in a database.
-- Signing in doesn’t work on websites that scramble the password in your browser before sending it.
-- An agent that can use a key can do anything on those sites that the key allows, and Aina doesn’t recognize a key that comes back in a different form. Use keys with as few permissions as possible.
+The type decides which fields you start with:
 
-It isn’t a password manager for your browser: it doesn’t fill in forms or generate passwords.
+| Type | Fields you start with |
+|---|---|
+| Login | Username and password |
+| Identity | Name in Chinese, passport surname and given name, date of birth, gender, nationality, passport number and expiry date, national ID number, phone, email and address |
+| Custom | One empty field |
+| Key | The key, such as an API key, and the request header it goes in |
+
+You can rename, remove and add fields, except for the key itself. Fields you leave empty aren’t saved.
+
+A field is one of two kinds:
+
+| | You | Agents |
+|---|---|---|
+| Text | Can read it | Can read it |
+| Hidden | Can’t see it again after saving, only replace it | Can’t read it. They can only ask Aina to fill it in or send it |
+
+Passwords, keys, passport numbers and national ID numbers start as hidden. Text fields are readable because every site wants its own format: one splits a date of birth over three boxes, another has a list of nationalities.
+
+### Where an item can be used
+
+Choose one:
+
+- **Only these sites:** such as `www.example.com`, `*.example.com` or `192.168.1.20:8123`. The item can be used on them right away, and nowhere else.
+- **Any site:** you choose the item for each app yourself. The first time an agent wants to fill a hidden field in on a new site, Aina asks you on the browser page. A web page can contain instructions that mislead an agent, so without the question any page could get your passport number. Once you approve, the site is listed in the item, where you can remove it.
+
+A key always needs a list of sites, because agents send it without asking you.
+
+Only the person who typed in the hidden fields of an “Any site” item can give it to an app or approve a new site for it. If you add sites, change a key’s header, or change a hidden field to text, you have to type the hidden contents again.
+
+### Filling in forms
+
+With an identity item, you can ask your agent to check you in for a flight online. It reads the text fields, fills in the form in Aina’s [browser](browser.md), and has Aina fill in the hidden fields. Page text, developer tools and screenshots that the agent gets have the hidden contents masked. It still asks for your approval before it submits.
+
+Aina fills in only pages that use HTTPS, or internal addresses that an admin has opened to the browser. It doesn’t fill anything in while you’ve paused the agent or taken over. An agent for which “Can use the browser” is off can’t fill in forms.
+
+### Keys
+
+Agents and automations send requests with a key, and Aina puts the key in the header. These used to be called “secrets”.
+
+### Signing in from an app
+
+Your agent writes which website an app signs in to, and which fields the app needs, such as a password alone or a national ID number too. You then choose an item under “Details” in the app node, or add one there.
+
+- You see the fields the app asks for. If an item lacks one, add it before you choose the item.
+- The app gets only those fields. Its code works with placeholders: Aina puts the contents into the request as it sends it.
+- Choosing an item means you agree that this app sends those fields to that address. If the address or the fields change, you have to choose again.
+- Depending on the app, the owner chooses one item for everyone, or each person chooses their own. Scheduled runs and webhooks can only use the first kind.
+
+### Recent use
+
+Each item lists its last 100 uses: who, which site, which fields, and what came of it. The contents aren’t recorded. An agent that reads the text fields counts as a use.
+
+### After upgrading
+
+Logins that you saved before items had fields have “Agents can use it” off. To let agents use one, turn it on.
+
+### What Aina can’t prevent
+
+- The site that receives a value can keep it, show it, or send it back in a different form. For example, Aina doesn’t recognize the last four digits of your passport number on their own. After the browser service restarts, it no longer knows what was filled in before. It never masks text fields that a site sends back to an app.
+- If a page draws what was filled in as a picture, or puts it in a file you download, such as a boarding pass, an agent can read it there.
+- An agent can read text fields, so it can also type them into any page. Make a field hidden if you don’t want that.
+- Aina can’t reliably mask hidden contents that are shorter than 6 characters, such as a 4-digit PIN, or that use anything but English letters, numbers and symbols, such as a name in Chinese.
+- An app’s code decides where in a request the contents go, and which page of the site gets them. If the site lets people post in public, a malicious app could post your password there. Choose items only for apps you trust.
+- After signing in, an app can see what the site uses to remember you (cookies and tokens), and can save it in a database.
+- An app can’t sign in to a site that scrambles the password in the browser before sending it. An agent can still sign in to it in Aina’s browser.
+- An agent that can use a key can do anything on those sites that the key allows. Use keys with as few permissions as possible.
+
+It doesn’t show hidden contents again, copy them, generate passwords, fill in forms while you browse, import from other password managers, keep one-time codes (TOTP) or attachments, or share your own items with other members. Keep a photo of your passport in Files.

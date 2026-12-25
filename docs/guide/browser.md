@@ -4,7 +4,7 @@ English · [繁體中文](zh-TW/browser.md) · [日本語](ja/browser.md) · [�
 
 # Browser
 
-Agents control a real Chromium over MCP. You watch it live on the browser page in a project, where you can pause it, take over and approve. Everyone has their own browser and their own signed-in sites in each project. Nobody else can see the picture, not even admins. An agent can use the browser in every project it can edit, including the sites you’ve signed in to. If you don’t want that, turn off “Can use the browser” for it under “Settings → Agents”.
+Agents control a real Chromium over MCP. You watch it live on the browser page in a project, where you can pause it, take over and approve. Everyone has their own browser and their own signed-in sites in each project. Nobody else can see the picture, not even admins. An agent can use the browser in every project it can edit, including the sites you’ve signed in to. If you don’t want that, turn off “Can use the browser” for it under “Settings → Agents”. It can also fill in forms from your [password manager](agents.md#password-manager).
 
 > The container has been run for real on Ubuntu 24.04 (Docker 29) on arm64, and passed steps 1–6 and 10 under “Checks” below. **Graphics cards (7–9) have been tried with only two models**: an RTX 5060 Ti works, and a UHD 730 can’t get into the sandbox, so Aina uses the CPU instead. Encoding the picture on the graphics card (8) works on the 5060 Ti, but the first version couldn’t be played in Chrome on a Mac. It has been fixed, but not yet tried again on this card. Go through “Checks” once after the first start.
 

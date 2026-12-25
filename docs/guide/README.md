@@ -34,7 +34,7 @@ Aina is still in early development. v0.3 is done. This is what works today:
 - **Browser:** Agents open web pages in a real Chromium while you watch live, pause, take over and approve. The browser service has to be started separately. See [Browser](browser.md).
 - **Terminal:** Agents run commands, write code and work on files. You see the output, can stop them at any time, and can open a shell of your own. Each project is isolated and can’t reach any site by default. This is off by default too. See [Terminal](terminal.md).
 - **Automation:** On a schedule or when a webhook arrives, call an external URL or run the backend of an app. Every run is recorded. See [Automation](agents.md#automation).
-- **Password manager:** Logins and API keys, your own or a project’s. Apps sign in with them and agents send requests with the keys, without ever seeing them. See [Password manager](agents.md#password-manager).
+- **Password manager:** Sign-in details, identity details and API keys, your own or a project’s. Agents fill in web forms with them, apps sign in with them, and hidden fields are never shown to either. See [Password manager](agents.md#password-manager).
 - **Languages:** The interface comes in 繁體中文, English, 日本語 and 简体中文, and everyone picks their own. See [Languages](install.md#languages).
 - **Server settings:** Admins change addresses, SSO, file limits, the browser and the terminal on a web page, and most changes apply right away. See [Settings](install.md#settings).
 - **Search:** Finds titles, text in documents, database rows, file names and tags. It doesn’t find spreadsheet cells or what’s inside files.
