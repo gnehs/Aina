@@ -275,6 +275,8 @@ try {
       assert(Math.max(...ends) - Math.min(...ends) <= 1, `the sizes end at ${ends.join()}`)
       return { summary, button, size: () => summary.locator('.usage-size').textContent() }
     }
+    // The words are said once more, unseen, to a screen reader.
+    const told = (p: Page, words: string | RegExp) => p.locator('.aina-toast').filter({ hasText: words }).waitFor()
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     await phone.page.goto(`http://localhost:${PORT}/settings/storage`)
     const there = await shown(phone.page)
@@ -287,16 +289,16 @@ try {
     await shot(page, 'clear')
     const before = await size()
     await button.click()
-    await page.getByText('終端機裡還有東西在執行，所以沒有清理').waitFor()
+    await told(page, '終端機裡還有東西在執行，所以沒有清理')
     await use('check_command', { id, stop: true })
     await button.click()
-    await page.getByText(/^已清理 .* MB$/).waitFor()
+    await told(page, /已清理 .* MB/)
     await button.waitFor({ state: 'detached' })
     assert((await size()) !== before, `still ${before}`)
     assert(await summary.evaluate((e) => e === document.activeElement), 'the focus is lost with the button')
     // The phone still shows what there was before.
     await there.button.click()
-    await phone.page.getByText('現在沒有東西可以清理').waitFor()
+    await told(phone.page, '現在沒有東西可以清理')
     await phone.context.close()
     const back = await run('cd app && bun run typecheck')
     assert(back.exitCode === 0 && back.output.includes('正在裝回來'), back.output)
