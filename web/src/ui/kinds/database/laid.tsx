@@ -14,6 +14,8 @@ export type LaidProps = {
   readonly editable: boolean
   readonly compact: boolean
   readonly onOpen: (rowId: string) => void
+  /** Nothing is dragged or moved by key: inside something else that scrolls, a press and a drag is how it does. */
+  readonly still?: boolean
 }
 
 export const titleOf = (row: TableRow, [first]: readonly Column[]) =>

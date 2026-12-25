@@ -1604,6 +1604,12 @@
 
 /* One row with all its columns */
 
+.db-row-notice {
+  margin: 0;
+  color: var(--aina-danger);
+  font-size: 13px;
+}
+
 .db-row-dialog {
   --aina-pad: 24px;
 }
