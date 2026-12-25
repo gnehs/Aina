@@ -1529,6 +1529,11 @@ export const text: WebWords = {
       missing: 'Page not found. It may have been deleted, or you may not have access',
       untitled: '(unnamed)',
       database: {
+        name: 'Database',
+        insert: 'Insert database',
+        search: 'Search databases and views',
+        none: 'This project has no database yet. Add one in the sidebar first.',
+        noMatch: 'No matching view',
         label: (name: string) => `Database: ${name}`,
         add: 'New',
         more: 'Show more',

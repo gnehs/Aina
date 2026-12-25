@@ -1459,6 +1459,11 @@ export const text: WebWords = {
       untitled: '（没有名称）',
       /** A database shown in the doc. */
       database: {
+        name: '数据库',
+        insert: '插入数据库',
+        search: '搜索数据库、视图',
+        none: '这个项目还没有数据库。先在侧边栏添加一个。',
+        noMatch: '找不到符合的视图',
         label: (name: string) => `数据库：${name}`,
         add: '添加',
         more: '显示更多',

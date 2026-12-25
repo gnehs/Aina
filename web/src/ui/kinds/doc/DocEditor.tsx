@@ -279,6 +279,7 @@ export function DocEditor({
   onEditor,
   onPictures,
   onPickPicture,
+  onPickDatabase,
 }: {
   session: DocSession
   editable: boolean
@@ -288,6 +289,7 @@ export function DocEditor({
   /** Picture files pasted or let go here, to go after the block `after`. */
   onPictures?: (files: File[], after: string | null) => void
   onPickPicture?: (after: string) => void
+  onPickDatabase?: (after: string) => void
 }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: what a mirror starts with; it is written to after.
   const initial = useMemo(() => mirror ?? session.document(), [session])
@@ -510,7 +512,17 @@ export function DocEditor({
                   const { subtext: _words, group: _heading, ...plain } = item
                   if (key !== 'image') return plain
                   const pick = () => onPickPicture?.(topOf(editor, editor.getTextCursorPosition().block.id))
-                  return { ...plain, onItemClick: pick }
+                  const picture = { ...plain, onItemClick: pick }
+                  // Right after pictures, being the other thing that is put in from a window.
+                  if (!onPickDatabase) return picture
+                  const e = text.doc.embed.database
+                  const database = {
+                    title: e.name,
+                    aliases: [e.name, 'data', 'database', '資料庫'],
+                    icon: <AinaIcon name="database" />,
+                    onItemClick: () => onPickDatabase(topOf(editor, editor.getTextCursorPosition().block.id)),
+                  }
+                  return [picture, database]
                 }),
                 query,
               )

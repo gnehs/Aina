@@ -10,14 +10,14 @@ import { text } from '../../text'
 import { MarkdownButton } from '../main/MarkdownButton'
 import { SaveStatus } from '../main/SaveStatus'
 import { OnDemand } from '../OnDemand'
-import { imageBlockFor, textOf } from './doc/blocks'
+import { databaseBlockFor, imageBlockFor, textOf } from './doc/blocks'
 import { blockIn, DocEditor, jumpToBlock } from './doc/DocEditor'
-import { createEmbeds, EmbedsContext, embeddedRow, type RowAsked } from './doc/embeds'
+import { createEmbeds, databasePicker, EmbedsContext, embeddedRow, type RowAsked } from './doc/embeds'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
 import { MarkdownEditor, type MarkdownHandle } from './doc/MarkdownEditor'
 import { News, Notes, useMarks } from './doc/Notes'
 import { addPictures, sizeOf, usePendingPictures } from './doc/pictures'
-import { takeRequests } from './doc/requests'
+import { type Insertable, takeRequests } from './doc/requests'
 import type { DocEditor as Editor } from './doc/schema'
 import { type DocSession, newId, type OpenClash } from './doc/session'
 import { pastSession, sessionFor, troubleOf } from './doc/sessions'
@@ -127,7 +127,7 @@ function Doc({ shown }: { shown: Shown }) {
   const marks = useMarks({ projectId, nodeId, session }, state.basis, editable && !guest)
   const root = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
-  const [picking, setPicking] = useState<{ after: string | null } | null>(null)
+  const [picking, setPicking] = useState<{ what: Insertable; after: string | null } | null>(null)
   const [settingsOf, setSettingsOf] = useState<string | null>(null)
   /** The row of an embedded database whose window is up; `n` sets one asked for again apart from the last. */
   const [row, setRow] = useState<{ n: number; asked: RowAsked } | null>(null)
@@ -157,8 +157,8 @@ function Doc({ shown }: { shown: Shown }) {
   }, [editor, source, jump, nodeId])
 
   // Asked for from the details, which are not part of the page.
-  const pick = useRef(() => {})
-  useEffect(() => (editable ? takeRequests(nodeId, () => pick.current()) : undefined), [nodeId, editable])
+  const pick = useRef<(what: Insertable) => void>(() => {})
+  useEffect(() => (editable ? takeRequests(nodeId, (what) => pick.current(what)) : undefined), [nodeId, editable])
 
   useEffect(() => {
     const el = root.current
@@ -193,7 +193,9 @@ function Doc({ shown }: { shown: Shown }) {
 
   const trouble = troubleOf(state)
   const standing = state.clashes.length ? 'conflict' : state.save.kind
-  const insertAt = (after: string | null) => setPicking({ after })
+  const insertAt = (what: Insertable, after: string | null) => setPicking({ what, after })
+  const pictureAt = (after: string | null) => insertAt('picture', after)
+  const databaseAt = (after: string | null) => insertAt('database', after)
   /** Where the cursor is, once it has been anywhere; the end of the doc before that. */
   const cursor = () => {
     if (source) return source.cursorBlock()
@@ -202,13 +204,15 @@ function Doc({ shown }: { shown: Shown }) {
     for (let up = editor.getParentBlock(block); up; up = editor.getParentBlock(block)) block = up
     return block.id
   }
-  pick.current = () => insertAt(cursor())
+  pick.current = (what) => insertAt(what, cursor())
   const upload = (files: File[], after: string | null) => addPictures({ projectId, nodeId, session }, files, after)
   const choose = async (file: FileInfo, after: string | null) => {
     const asked = session.cursor()
     const size = await sizeOf(contentUrl(projectId, file.id, file.version))
     session.insert(imageBlockFor(newId(), file.id, file.version, size), after, asked)
   }
+  const chooseDatabase = (target: NodeId, view: string, after: string | null) =>
+    session.insert(databaseBlockFor(newId(), target, view), after, session.cursor())
   return (
     <section
       className="doc"
@@ -267,7 +271,8 @@ function Doc({ shown }: { shown: Shown }) {
               session={session}
               onHandle={setSource}
               onPictures={upload}
-              onPickPicture={insertAt}
+              onPickPicture={pictureAt}
+              onPickDatabase={databaseAt}
             />
           ) : (
             <DocEditor
@@ -276,7 +281,8 @@ function Doc({ shown }: { shown: Shown }) {
               editable={editable}
               onEditor={onEditor}
               onPictures={upload}
-              onPickPicture={insertAt}
+              onPickPicture={pictureAt}
+              onPickDatabase={databaseAt}
             />
           )}
         </ImageSettings.Provider>
@@ -284,7 +290,18 @@ function Doc({ shown }: { shown: Shown }) {
       </EmbedsContext.Provider>
       {editor ? <Notes {...{ projectId, nodeId, session, marks, editor }} /> : null}
       {at ? null : <PendingPictures uploads={pending} />}
-      {picking ? (
+      {picking?.what === 'database' ? (
+        <OnDemand
+          of={databasePicker}
+          fallback={null}
+          props={{
+            projectId,
+            onClose: () => setPicking(null),
+            onChoose: (target: NodeId, view: string) => chooseDatabase(target, view, picking.after),
+          }}
+        />
+      ) : null}
+      {picking?.what === 'picture' ? (
         <PicturePicker
           projectId={projectId}
           onClose={() => setPicking(null)}

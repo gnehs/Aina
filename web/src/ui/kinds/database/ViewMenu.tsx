@@ -14,7 +14,7 @@ import {
   MenuTrigger,
 } from '@ui-sdk/react/menu'
 import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
-import { type ReactNode, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import {
   type Column,
   fitsSlot,
@@ -30,14 +30,9 @@ import { text } from '../../../text'
 import { Item } from './menus'
 import type { ViewChange, ViewPatch } from './session'
 import { keepComposing } from './values'
+import { viewIcons } from './viewIcons'
 
 const t = text.database.views
-const icons: Record<ViewType, ReactNode> = {
-  table: <AinaIcon name="table-minimalistic" />,
-  calendar: <AinaIcon name="calendar" />,
-  timeline: <AinaIcon name="chart-gantt" />,
-  gallery: <AinaIcon name="gallery" />,
-}
 const SETTINGS = 'settings'
 const ADD = 'add:'
 
@@ -86,7 +81,7 @@ export function ViewMenu({ views, current, columns, config, editable, onSelect, 
           data-variant="ghost"
           aria-label={t.current(view.name)}
         >
-          {icons[view.type]}
+          {viewIcons[view.type]}
           <span className="db-view-name">{view.name}</span>
           <AinaIcon name="alt-arrow-down" />
         </MenuTrigger>
@@ -94,7 +89,7 @@ export function ViewMenu({ views, current, columns, config, editable, onSelect, 
           <MenuRadioGroup value={current} onValueChange={(id) => onSelect(String(id))}>
             {views.map((v) => (
               <MenuRadioItem key={v.id} value={v.id} className="aina-menu-item" closeOnSelect>
-                <span className="aina-menu-icon">{icons[v.type]}</span>
+                <span className="aina-menu-icon">{viewIcons[v.type]}</span>
                 <span className="db-view-name">{v.name}</span>
                 <MenuItemIndicator className="db-view-on">
                   <AinaIcon name="check" />
@@ -119,7 +114,7 @@ export function ViewMenu({ views, current, columns, config, editable, onSelect, 
                 <MenuSubContent className="aina-menu" aria-label={t.add}>
                   <p className="aina-menu-label db-menu-note">{t.addHint}</p>
                   {viewTypes.map((type) => (
-                    <Item key={type} value={`${ADD}${type}`} icon={icons[type]}>
+                    <Item key={type} value={`${ADD}${type}`} icon={viewIcons[type]}>
                       {t.types[type]}
                     </Item>
                   ))}

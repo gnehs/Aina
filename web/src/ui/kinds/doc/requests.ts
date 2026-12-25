@@ -1,11 +1,14 @@
 /** What the details column asks of the doc on screen. They load apart, and share nothing else. */
 import type { NodeId } from '../../../domain'
 
-const takers = new Map<NodeId, () => void>()
+/** What can be put into a doc from a window. */
+export type Insertable = 'picture' | 'database'
 
-export function takeRequests(nodeId: NodeId, insertPicture: () => void): () => void {
-  takers.set(nodeId, insertPicture)
+const takers = new Map<NodeId, (what: Insertable) => void>()
+
+export function takeRequests(nodeId: NodeId, insert: (what: Insertable) => void): () => void {
+  takers.set(nodeId, insert)
   return () => void takers.delete(nodeId)
 }
 
-export const requestPicture = (nodeId: NodeId) => takers.get(nodeId)?.()
+export const requestInsert = (nodeId: NodeId, what: Insertable) => takers.get(nodeId)?.(what)

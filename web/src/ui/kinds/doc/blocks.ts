@@ -303,6 +303,13 @@ export const imageBlockFor = (id: string, fileId: string, version: number, size:
   children: [],
 })
 
+export const databaseBlockFor = (id: string, target: string, view: string): Block => ({
+  id,
+  type: 'embed',
+  props: { kind: 'database', target, view },
+  children: [],
+})
+
 /** `block` put after the block `after`, or in its place when that is an empty line; at the end without one. */
 export function insertedAfter(doc: readonly Block[], after: string | null, block: Block): Block[] {
   const at = doc.findIndex((b) => b.id === after)

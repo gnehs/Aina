@@ -1515,6 +1515,11 @@ export const text: WebWords = {
       missing: '見つかりません。削除されたか、見る権限がない可能性があります',
       untitled: '（無題）',
       database: {
+        name: 'データベース',
+        insert: 'データベースを挿入',
+        search: 'データベースとビューを検索',
+        none: 'このプロジェクトにはまだデータベースがありません。先にサイドバーで追加してください。',
+        noMatch: '一致するビューがありません',
         label: (name: string) => `データベース：${name}`,
         add: '追加',
         more: 'さらに表示',

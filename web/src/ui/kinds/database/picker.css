@@ -1,0 +1,86 @@
+/* The window that says which view goes into a doc (Picker.tsx). */
+.db-picker-says {
+  margin: 0;
+  color: var(--aina-ink-muted);
+}
+.db-picker-search {
+  inline-size: 100%;
+  margin-block-end: 12px;
+}
+.db-picker {
+  max-block-size: min(60dvh, 480px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+
+  & ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  & > li + li {
+    margin-block-start: 12px;
+  }
+}
+.db-picker-database {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 14px;
+  font-weight: 600;
+
+  & span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+}
+.db-picker-table {
+  margin: 0;
+  padding: 4px 8px 0 34px;
+  color: var(--aina-ink-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.db-picker-view {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  min-block-size: 36px;
+  padding: 4px 8px 4px 34px;
+  border: 0;
+  border-radius: var(--aina-radius-s);
+  background: transparent;
+  color: var(--aina-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  & span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  & svg {
+    flex: none;
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--aina-ink-muted);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--aina-accent);
+    outline-offset: -2px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .db-picker-view:hover {
+    background: var(--aina-hover);
+  }
+}
+@media (pointer: coarse) {
+  .db-picker-view {
+    min-block-size: 44px;
+  }
+}
