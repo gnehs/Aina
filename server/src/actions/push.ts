@@ -36,7 +36,7 @@ export const pushPolicy = {
   remembered: 1_000,
 } as const
 
-export type PushTiming = Partial<Pick<typeof pushPolicy, 'retryMs' | 'mergeMs'>>
+export type PushTiming = { retryMs?: readonly number[]; viewingMs?: number }
 
 const vapidSecret = 'push.vapid'
 const minute = 60_000
@@ -48,7 +48,7 @@ type Plan = {
   readonly kind: PushKind
   /** What the person still has to be in the project for it to concern them. */
   readonly role: Role
-  /** The screen that shows it: nothing is sent to someone who is looking at it. */
+  /** The screen that shows it: nothing is sent while they are looking at it. */
   readonly screen: string
   readonly url: string
   words(): string
@@ -110,6 +110,11 @@ type Job = {
   readonly fact: PushFact
   readonly plan: Plan
   tries: number
+  /**
+   * `line`: it has its turn as soon as there is a place. `sending`: it is out. `again`: it did not arrive, and
+   * is tried once more later. `seen`: they are looking at its screen, and it goes when they stop.
+   */
+  state: 'line' | 'sending' | 'again' | 'seen'
   /** Until it has its turn again. */
   timer: ReturnType<typeof setTimeout> | null
 }
@@ -151,15 +156,16 @@ export function createPush(deps: {
   // ── Who is looking ───────────────────────────────────────────────────────────────────────────────
 
   const looking = new Map<LoginId, { userId: UserId; screen: string; until: number }>()
-  const isLooking = (userId: UserId, screen: string) =>
-    [...looking.values()].some((l) => l.userId === userId && l.screen === screen && l.until > at())
+  /** How long they will have been looking at it, on any device, if no page of theirs says so again. */
+  const lookingFor = (userId: UserId, screen: string): number =>
+    Math.max(0, ...[...looking.values()].map((l) => (l.userId === userId && l.screen === screen ? l.until - at() : 0)))
 
   // ── Sending ──────────────────────────────────────────────────────────────────────────────────────
 
   /** Things already told of, oldest first, and the last message of each group. */
   const told = new Set<string>()
   const lately = new Map<string, { id: string; at: number; holds: () => boolean }>()
-  /** Everything not over yet, by person: in line, being sent, or waiting for its next try. */
+  /** Everything not over yet, by person. */
   const pending = new Map<UserId, Set<Job>>()
   const line = createTurns<UserId, Job>({
     atOnce: pushPolicy.sending,
@@ -187,7 +193,7 @@ export function createPush(deps: {
     if (!deps.loginStands(userId, device.loginId)) return false
     if (aina.project(projectId)?.lifecycle === 'retired') return false
     if (!gate.holds({ kind: 'human', userId }, projectId, plan.role)) return false
-    return stillWaits(() => fact.holds()) && !isLooking(userId, plan.screen)
+    return stillWaits(() => fact.holds())
   }
 
   /** false when another of its group just went, and that one still waits. Takes the group's place otherwise. */
@@ -264,7 +270,13 @@ export function createPush(deps: {
     const theirs = pending.get(userId) ?? new Set()
     if (stop.signal.aborted || theirs.size >= pushPolicy.waitingEach) return
     pending.set(userId, theirs.add(job))
-    line.add(userId, job)
+    enter(job)
+  }
+  function enter(job: Job): void {
+    if (job.timer) clearTimeout(job.timer)
+    job.timer = null
+    job.state = 'line'
+    line.add(job.fact.userId, job)
   }
   function over(job: Job): void {
     const { userId } = job.fact
@@ -273,20 +285,20 @@ export function createPush(deps: {
     if (theirs?.size === 0) pending.delete(userId)
   }
   /** Has its turn again after this long. */
-  function later(job: Job, ms: number): void {
-    job.timer = setTimeout(() => {
-      job.timer = null
-      line.add(job.fact.userId, job)
-    }, ms)
+  function later(job: Job, state: 'again' | 'seen', ms: number): void {
+    job.state = state
+    job.timer = setTimeout(() => enter(job), ms)
   }
 
   async function attempt(job: Job): Promise<void> {
     const device = store.device(job.device)
     const subject = deps.subject()
-    if (!device || !subject || device.userId !== job.fact.userId || !concerns(device, job) || !rings(job)) {
-      return over(job)
-    }
-    const { plan } = job
+    if (!device || !subject || device.userId !== job.fact.userId || !concerns(device, job)) return over(job)
+    const { fact, plan } = job
+    const looked = lookingFor(fact.userId, plan.screen)
+    if (looked > 0) return later(job, 'seen', looked)
+    if (!rings(job)) return over(job)
+    job.state = 'sending'
     const body = inLanguage(languageOf(device), () => plan.words())
     const arrival = await post(device, { body, url: plan.url, tag: plan.group }, plan.until - at(), subject)
     if (stop.signal.aborted) return
@@ -294,7 +306,7 @@ export function createPush(deps: {
     if (arrival.kind !== 'later') return over(job)
     const step = timing.retryMs[job.tries++]
     const wait = step === undefined ? null : Math.max(step, Math.min(arrival.after ?? 0, 10 * minute))
-    if (wait !== null && at() + wait < plan.until) return later(job, wait)
+    if (wait !== null && at() + wait < plan.until) return later(job, 'again', wait)
     // It never arrived, so the next one of its group rings.
     const group = `${job.fact.userId} ${plan.group}`
     if (lately.get(group)?.id === job.fact.id) lately.delete(group)
@@ -309,7 +321,8 @@ export function createPush(deps: {
       told.add(key)
       if (told.size > timing.remembered) told.delete(told.values().next().value ?? key)
       const plan = planOf(fact, at())
-      for (const { id } of store.devicesOf(fact.userId)) add({ device: id, fact, plan, tries: 0, timer: null })
+      for (const { id } of store.devicesOf(fact.userId))
+        add({ device: id, fact, plan, tries: 0, state: 'line', timer: null })
     } catch (error) {
       deps.log('push', error)
     }
@@ -394,11 +407,11 @@ export function createPush(deps: {
     seen(session: Session, screen: { readonly node: string } | { readonly automation: ProjectId } | null) {
       const { userId, loginId } = person(session)
       for (const [key, l] of looking) if (l.until <= at()) looking.delete(key)
-      if (screen === null) looking.delete(loginId)
-      else {
-        const name = 'node' in screen ? `node:${screen.node}` : `automation:${screen.automation}`
-        looking.set(loginId, { userId, screen: name, until: at() + pushPolicy.viewingMs })
-      }
+      const name = screen && ('node' in screen ? `node:${screen.node}` : `automation:${screen.automation}`)
+      const left = looking.get(loginId)?.screen !== name
+      if (name === null) looking.delete(loginId)
+      else looking.set(loginId, { userId, screen: name, until: at() + timing.viewingMs })
+      if (left) for (const job of pending.get(userId) ?? []) if (job.state === 'seen') enter(job)
       return {}
     },
   }
@@ -406,9 +419,9 @@ export function createPush(deps: {
   return {
     tell,
     account,
-    /** For tests: once nothing waits, is being sent or is to be tried again. */
+    /** For tests: once nothing is left but what waits for someone to stop looking. */
     async idle() {
-      while (pending.size) await Bun.sleep(5)
+      while ([...pending.values()].some((theirs) => [...theirs].some((j) => j.state !== 'seen'))) await Bun.sleep(5)
     },
     stop() {
       stop.abort()
