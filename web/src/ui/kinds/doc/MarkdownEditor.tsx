@@ -1,5 +1,5 @@
 import { Button } from '@aina/ui'
-import { type ClipboardEvent, type DragEvent, useEffect, useRef, useState } from 'react'
+import { type ClipboardEvent, type DragEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CODE_IN_LINK } from '../../../../../server/src/kinds/doc/parsing'
 import { text } from '../../../text'
 import type { Block } from './blocks'
@@ -7,6 +7,7 @@ import { isBlankParagraph } from './blocks'
 import { changesIn } from './changes'
 import { browserCodec } from './codec'
 import { DocEditor } from './DocEditor'
+import { syncScroll } from './scroll'
 import type { DocSession, Surface } from './session'
 import {
   blockAt,
@@ -18,6 +19,7 @@ import {
   remember,
   type Source,
   spanOf,
+  startsOf,
   textOf,
 } from './source'
 
@@ -45,7 +47,8 @@ function rewrite(box: HTMLTextAreaElement, now: string) {
   if (little && document.activeElement === box) {
     // The browser shows the place it changes, but the person is somewhere else.
     const scrolled: [Element, number][] = []
-    for (let e: Element | null = box; e; e = e.parentElement) if (e.scrollTop) scrolled.push([e, e.scrollTop])
+    for (let e: Element | null = box; e; e = e.parentElement)
+      if (e === box || e.scrollTop) scrolled.push([e, e.scrollTop])
     // From the end, so that the places before stay where they are.
     for (const { start, end, put } of spans.toReversed()) {
       box.setSelectionRange(start, end)
@@ -74,6 +77,10 @@ export function MarkdownEditor({
 }) {
   const t = text.doc.markdown
   const area = useRef<HTMLTextAreaElement>(null)
+  const ruler = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const typed = useRef(() => {})
   const composing = useRef(false)
   /** While the text is written from here, and not typed. */
   const writing = useRef(false)
@@ -81,10 +88,21 @@ export function MarkdownEditor({
   const [pane, setPane] = useState<'write' | 'preview'>('write')
   const changed = useRef(() => {})
   const at = useRef<() => string | null>(() => null)
+  const root = useRef<HTMLDivElement>(null)
+
+  // Says so to the page around, which then lays itself out for the two sides (doc.css).
+  useLayoutEffect(() => {
+    const page = root.current?.closest<HTMLElement>('.page')
+    if (!page) return
+    page.dataset.markdown = ''
+    return () => {
+      delete page.dataset.markdown
+    }
+  }, [])
 
   useEffect(() => {
     const box = area.current
-    if (!box) return
+    if (!box || !ruler.current || !scroller.current || !content.current) return
     const codec = browserCodec()
     const memory: Memory = new Map()
     // The editor left a blank line to type into at the end, which is no part of the doc.
@@ -110,12 +128,23 @@ export function MarkdownEditor({
       rewrite(box, now)
       writing.current = false
     }
+    const cursorBlock = () => (touched ? blockAt(current(), box.selectionStart, codec) : null)
+    // From the text as last read: a few letters typed since move nothing that counts.
+    const sync = syncScroll({
+      box,
+      ruler: ruler.current,
+      preview: scroller.current,
+      content: content.current,
+      starts: () => startsOf(source, codec),
+    })
     const show = () => {
       clearTimeout(timer)
       const s = current()
+      // What was measured before now was measured with the places of the text as it was.
+      sync.changed()
       setPreview({ blocks: blocksOf(s), literal: s.pieces.flatMap((p) => p.literal ?? []) })
     }
-    const cursorBlock = () => (touched ? blockAt(current(), box.selectionStart, codec) : null)
+    typed.current = sync.typed
 
     const surface: Surface = {
       read: () => blocksOf(current()),
@@ -131,8 +160,10 @@ export function MarkdownEditor({
         if (now !== box.value) {
           // The cursor stays where it was in its own words, wherever those are now.
           const [start, end] = [moved(from), moved(to)]
+          const top = box.scrollTop
           write(now)
           box.setSelectionRange(start, end)
+          box.scrollTop = top
         }
         show()
       },
@@ -162,17 +193,17 @@ export function MarkdownEditor({
         const span = spanOf(current(), id)
         if (!span) return
         setPane('write')
-        box.focus({ preventScroll: true })
-        box.setSelectionRange(span.start, span.end)
-        // The box is as tall as its text, so the page scrolls: by lines, to where the selection is.
-        const lines = box.value.slice(0, span.start).split('\n').length - 1
-        const line = Number.parseFloat(getComputedStyle(box).lineHeight) || 24
-        box.scrollTop = lines * line - box.clientHeight / 2
-        window.requestAnimationFrame(() => box.scrollIntoView({ block: 'nearest' }))
+        // Once the tab with the box is on the screen.
+        window.requestAnimationFrame(() => {
+          box.focus({ preventScroll: true })
+          box.setSelectionRange(span.start, span.end)
+          sync.show(span.start)
+        })
       },
     })
     return () => {
       clearTimeout(timer)
+      sync.dispose()
       onHandle(null)
       session.detach()
     }
@@ -186,7 +217,7 @@ export function MarkdownEditor({
   }
 
   return (
-    <div className="doc-markdown" data-pane={pane}>
+    <div className="doc-markdown" data-pane={pane} ref={root}>
       <div className="doc-markdown-panes">
         {(['write', 'preview'] as const).map((p) => (
           <Button small variant="ghost" key={p} aria-pressed={pane === p} onClick={() => setPane(p)}>
@@ -202,7 +233,9 @@ export function MarkdownEditor({
         autoCapitalize="off"
         autoCorrect="off"
         onInput={() => {
-          if (!composing.current && !writing.current) changed.current()
+          if (writing.current) return
+          typed.current()
+          if (!composing.current) changed.current()
         }}
         onCompositionStart={() => {
           composing.current = true
@@ -220,14 +253,21 @@ export function MarkdownEditor({
         }}
         onDrop={(e) => takeFiles(e, e.dataTransfer)}
       />
-      <section className="doc-preview" aria-label={t.preview}>
-        {preview?.literal[0] ? (
-          <p className="doc-preview-note" role="status">
-            {t.literal(preview.literal.length, preview.literal[0], CODE_IN_LINK.test(preview.literal[0]))}
-          </p>
-        ) : null}
-        {preview ? <DocEditor session={session} editable={false} mirror={preview.blocks} /> : null}
+      {/* A stop for Tab: what scrolls must be reachable by the keyboard, with links in it or without. */}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls on its own */}
+      <section className="doc-preview" aria-label={t.preview} tabIndex={0} ref={scroller}>
+        <div className="doc-preview-content" ref={content}>
+          {preview?.literal[0] ? (
+            <p className="doc-preview-note" role="status">
+              {t.literal(preview.literal.length, preview.literal[0], CODE_IN_LINK.test(preview.literal[0]))}
+            </p>
+          ) : null}
+          {preview ? <DocEditor session={session} editable={false} mirror={preview.blocks} /> : null}
+        </div>
       </section>
+      <div className="doc-source-measure" aria-hidden="true">
+        <div className="doc-source-ruler" ref={ruler} />
+      </div>
     </div>
   )
 }

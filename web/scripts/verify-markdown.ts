@@ -8,7 +8,9 @@
  * an address takes one more letter and nothing else, and a line that begins with a date is saved from both
  * editors. Undo still works after someone else saved. Saving a long doc does not restyle the whole page, and a
  * change by someone else at both ends of it does not stop the typing.
- * A doc that can only be read offers no Markdown. Desktop and phone, light and dark.
+ * The button stands in the title bar beside the details button. Side by side, the two sides scroll as one,
+ * block by block, and typing does not scroll the text away. A doc that can only be read offers no Markdown.
+ * Desktop and phone, light and dark.
  *
  * Screenshots go to web/out/markdown/, the chosen ones to docs/decisions/assets/markdown-*.png.
  *
@@ -17,7 +19,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, type Page } from 'playwright'
+import { chromium, type Locator, type Page } from 'playwright'
 import {
   assert,
   call,
@@ -227,6 +229,14 @@ await step(page, '別人改了同一段：出現衝突卡片，可以選', async
   await page.locator('.doc-clash').waitFor({ timeout: 15000 })
   assert((await source(page).inputValue()).includes('好吃'), 'the typing was replaced')
   await shot(page, 'clash')
+  await source(page).evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(0, 0))
+  await page.getByRole('button', { name: '到這一段' }).click()
+  const selected = () =>
+    source(page).evaluate((el) => {
+      const box = el as HTMLTextAreaElement
+      return box === document.activeElement && box.value.slice(box.selectionStart, box.selectionEnd)
+    })
+  await until(async () => String(await selected()).startsWith('午餐'), 'it does not go to the paragraph')
   await page.getByRole('button', { name: '保留我的' }).click()
   await stored('，好吃')
 })
@@ -434,6 +444,181 @@ await step(page, '日期開頭的一行照樣存檔，兩種編輯器都是', as
   await stored('20261224\\. 聖誕夜\n\n前面\n\n後面\n\n20261225\\. 聖誕節快樂')
   await toggle(page).click()
   await source(page).waitFor()
+})
+
+/** Where the two sides are, and how far each can go. */
+const sides = () =>
+  page.evaluate(() =>
+    ['.doc-source', '.doc-preview'].map((s) => {
+      const el = document.querySelector(s) as HTMLElement
+      return { top: el.scrollTop, max: el.scrollHeight - el.clientHeight, height: el.clientHeight }
+    }),
+  )
+/** Waits until neither side has moved for a while. */
+async function still() {
+  let before = ''
+  await until(async () => {
+    const now = JSON.stringify(await sides())
+    const same = now === before
+    before = now
+    if (!same) await page.waitForTimeout(400)
+    return same
+  }, 'the two sides never came to rest')
+  return sides()
+}
+async function wheel(over: Locator, by: number) {
+  await over.hover()
+  await page.mouse.wheel(0, by)
+  await page.waitForTimeout(200)
+  return still()
+}
+/**
+ * How far down its content a heading is on each side. In the box it is found without the page's own way of
+ * finding it: by how tall a copy of the box is with only the text up to there.
+ */
+const heading = (title: string) =>
+  page.evaluate((title) => {
+    const box = document.querySelector('.doc-source') as HTMLTextAreaElement
+    const copy = box.cloneNode() as HTMLTextAreaElement
+    copy.value = `${box.value.slice(0, box.value.indexOf(`## ${title}`))}x`
+    copy.style.width = `${box.offsetWidth}px`
+    copy.style.height = '0px'
+    copy.style.overflowY = 'scroll'
+    box.after(copy)
+    const style = getComputedStyle(copy)
+    const source = copy.scrollHeight - Number.parseFloat(style.paddingBottom) - Number.parseFloat(style.lineHeight)
+    copy.remove()
+    const preview = document.querySelector('.doc-preview') as HTMLElement
+    const found = [...preview.querySelectorAll('h2')].find((h) => h.textContent === title) as HTMLElement
+    const block = found.closest('.bn-block-outer') as HTMLElement
+    const drawn = block.getBoundingClientRect().top - preview.getBoundingClientRect().top + preview.scrollTop
+    return { source, preview: drawn, heights: [box.scrollHeight, preview.scrollHeight] }
+  }, title)
+
+/**
+ * Scrolls one side until the heading is on the line that is matched, which is as far down the window as the
+ * side is scrolled, and says how far the heading is from that line on the other side.
+ */
+async function matched(title: string, lead: 0 | 1) {
+  const at = await heading(title)
+  const before = await still()
+  const content = lead ? at.preview : at.source
+  const to = (content * (before[lead]?.max ?? 0)) / (at.heights[lead] ?? 1)
+  const after = await wheel(lead ? preview(page) : source(page), to - (before[lead]?.top ?? 0))
+  const other = after[lead ? 0 : 1]
+  assert(other && other.max > 0, 'the other side does not scroll')
+  const off = (lead ? at.source : at.preview) - other.top - (other.top / other.max) * other.height
+  console.log(`  ${title}, led by the ${lead ? 'preview' : 'source'}: ${Math.round(off)} px off`)
+  return off
+}
+
+await step(page, '左右依內容同步捲動：高圖、長清單、折行的段落，打字不會把原文捲走', async () => {
+  const long = (n: number) =>
+    Array.from({ length: n }, (_, i) => `第 ${i} 段。${'沿著鴨川慢慢走，看水鳥，喝一杯茶。'.repeat(12)}`)
+  const list = Array.from({ length: 50 }, (_, i) => `* 清單 ${i}`).join('\n')
+  const parts = ['## 開頭', ...long(6), '## 圖', '這裡放圖', '## 清單', list, '## 後段', ...long(8), '## 結尾', '到了']
+  await newDoc('捲動', parts.join('\n\n'))
+  await caretAfter('這裡放圖')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await source(page).evaluate(async (el) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 300
+    canvas.height = 900
+    canvas.getContext('2d')?.fillRect(0, 0, 300, 900)
+    const png = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
+    const data = new DataTransfer()
+    data.items.add(new File([png as Blob], 'tall.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await until(async () => (await value()).includes('](aina://file/'), 'no image in the source')
+  await until(
+    () =>
+      preview(page)
+        .locator('img')
+        .first()
+        .evaluate((img) => img.getBoundingClientRect().height > 500)
+        .catch(() => false),
+    'the tall picture is not drawn',
+  )
+  await source(page).evaluate((el) => {
+    el.blur()
+    el.scrollTop = 0
+  })
+  await still()
+
+  // The top of the block is what is matched: 12 px is half a line of the box and what the glide leaves.
+  for (const title of ['圖', '清單', '後段']) {
+    assert(Math.abs(await matched(title, 0)) < 12, `${title}: the preview is not where the source is`)
+  }
+  for (const title of ['清單', '圖']) {
+    assert(Math.abs(await matched(title, 1)) < 12, `${title}: the source is not where the preview is`)
+  }
+  await shot(page, 'scrolled')
+
+  // The halves fill what is under the title bar, and the page itself does not scroll.
+  const fills = await page.evaluate(() => {
+    const rect = (s: string) => (document.querySelector(s) as HTMLElement).getBoundingClientRect()
+    const scroller = document.querySelector('.main-scroll') as HTMLElement
+    return {
+      above: ['.doc-source', '.doc-preview'].map((s) => rect(s).top - rect('.titlebar').bottom),
+      below: ['.doc-source', '.doc-preview'].map((s) => rect('.main').bottom - rect(s).bottom),
+      page: scroller.scrollHeight - scroller.clientHeight,
+    }
+  })
+  // One pixel of line under the title bar.
+  assert(
+    fills.above.every((g) => g >= 0 && g <= 1.5) && fills.below.every((g) => g >= 0 && g <= 1.5),
+    JSON.stringify(fills),
+  )
+  assert(fills.page === 0, `the page scrolls by ${fills.page}`)
+
+  const atEnd = (all: Awaited<ReturnType<typeof sides>>) => all.every((s) => s.max > 0 && s.max - s.top < 2)
+  const atStart = (all: Awaited<ReturnType<typeof sides>>) => all.every((s) => s.top < 2)
+  assert(atEnd(await wheel(source(page), 100_000)), `the ends: ${JSON.stringify(await sides())}`)
+  assert(atStart(await wheel(preview(page), -100_000)), `the starts: ${JSON.stringify(await sides())}`)
+  await preview(page).focus()
+  await page.keyboard.press('End')
+  await page.waitForTimeout(200)
+  assert(atEnd(await still()), `by the keyboard: ${JSON.stringify(await sides())}`)
+
+  // The preview led last; then the person types. The preview is what moves.
+  await matched('清單', 1)
+  await source(page).evaluate((el) => {
+    const box = el as HTMLTextAreaElement
+    const end = box.value.indexOf('\n', box.value.indexOf('## 清單'))
+    box.focus({ preventScroll: true })
+    box.setSelectionRange(end, end)
+  })
+  const [box] = await still()
+  await page.keyboard.type('之後')
+  await stored('## 清單之後')
+  const [after] = await still()
+  assert(box && after && Math.abs(after.top - box.top) < 1, `typing moved the source: ${box?.top} to ${after?.top}`)
+
+  await page.getByRole('button', { name: '詳細資訊' }).click()
+  await shot(page, 'details')
+  await checkNoOverflow(page, '.doc')
+  await page.getByRole('button', { name: '關閉詳細資訊' }).click()
+})
+
+await step(page, 'Markdown 模式下新文件直接取名，打完游標進原文；選單重新命名也有輸入框', async () => {
+  await page.goto(`${BASE}/p/${projectId}`)
+  await page.getByRole('button', { name: '在「京都旅行」裡面新增' }).click()
+  await page.getByRole('menuitem', { name: '文件' }).click()
+  const name = page.getByRole('textbox', { name: '名稱' })
+  await name.fill('新的一頁')
+  await name.press('Enter')
+  await source(page).waitFor()
+  await until(() => source(page).evaluate((el) => el === document.activeElement), 'the caret is not in the source')
+  await page.locator('.breadcrumb').getByText('新的一頁').waitFor()
+  await page.getByRole('button', { name: '詳細資訊' }).click()
+  await page.getByRole('button', { name: '「新的一頁」的動作' }).click()
+  await page.getByRole('menuitem', { name: '改名' }).click()
+  await name.fill('改過的名稱')
+  await name.press('Enter')
+  await page.locator('.breadcrumb').getByText('改過的名稱').waitFor()
+  await page.getByRole('button', { name: '關閉詳細資訊' }).click()
 })
 
 await step(page, '手機和深色：兩個分頁切換', async () => {

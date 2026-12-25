@@ -327,6 +327,30 @@ function blockLines(lines: readonly string[], shown: readonly Block[], codec: Co
   return from === lines.length ? starts : null
 }
 
+/**
+ * Where each block that shows something begins in the text, the items of a list one by one: what the preview
+ * is scrolled by (decision 47).
+ */
+export function startsOf({ pieces }: Source, codec: Codec): { id: string; start: number }[] {
+  const out: { id: string; start: number }[] = []
+  let at = 0
+  for (const piece of pieces) {
+    at += piece.gap.length
+    let unit = at
+    const shows = (b: Block) => codec.markdownOf(b) !== ''
+    // Only lists: finding where a heading ends and the line under it begins means parsing, too slow to scroll by.
+    const list = piece.blocks.every((b) => isList(b) || !shows(b))
+    for (const [i, u] of (list ? cut(piece, codec) : [piece]).entries()) {
+      if (i) unit += u.gap.length
+      const first = u.blocks.find(shows)
+      if (first) out.push({ id: first.id, start: unit })
+      unit += u.source.length
+    }
+    at += piece.source.length
+  }
+  return out
+}
+
 /** Pieces seen before, by their text: one cut out and put back is the same blocks again. */
 export type Memory = Map<string, Read>
 export function remember(memory: Memory, { pieces }: Source): void {
