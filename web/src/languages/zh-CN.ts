@@ -1724,6 +1724,7 @@ export const text: WebWords = {
       agents: 'AI 伙伴',
       secrets: '密码管理器',
       usage: '存储空间',
+      about: '关于',
       people: '账号和邀请',
       general: '一般',
       site: '登录和 SSO',
@@ -3263,6 +3264,17 @@ export const text: WebWords = {
       save: '保存',
       cancel: '取消',
     },
+  },
+
+  about: {
+    label: '这台 Aina',
+    version: '版本',
+    commit: 'Commit',
+    noCommit: '没有记录：这台 Aina 是自己构建的，或从源代码运行',
+    debug: '调试信息',
+    debugLead: '反馈问题时把这段粘贴。里面没有网址、名称和任何内容。',
+    copy: '复制',
+    report: '到 GitHub 反馈问题',
   },
 
   usage: {

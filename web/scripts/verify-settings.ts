@@ -84,6 +84,7 @@ async function eventually(what: string, holds: () => Promise<boolean>) {
   throw new Error(what)
 }
 const region = (page: Page, name: string) => settingsDialog(page).getByRole('region', { name, exact: true })
+const debugReport = (page: Page) => settingsDialog(page).getByRole('textbox', { name: '除錯資訊' })
 const projectRow = (page: Page, name: string) => settingsDialog(page).locator('.usage-list summary', { hasText: name })
 const save = (page: Page, title: string) =>
   region(page, title).getByRole('button', { name: '儲存', exact: true }).click()
@@ -247,7 +248,52 @@ try {
     await projectRow(other.page, '小布的讀書會').waitFor()
     const shown = (await settingsDialog(other.page).textContent()) ?? ''
     for (const theirs of ['小安的帳本', '其他人的專案', '磁碟剩餘空間']) assert(!shown.includes(theirs), theirs)
+    await openSettings(other.page, '關於')
+    const report = await debugReport(other.page).inputValue()
+    assert(/^aina: \d+\.\d+\.\d+/.test(report) && !report.includes('server_'), report)
+    await shot(other.page, 'about-not-admin')
     await other.context.close()
+  })
+
+  await step(page, '關於：版本和沒有 commit 的說法，複製到的就是畫面上那一段，寬窄和深淺都放得下', async () => {
+    const { version } = (await Bun.file(join(REPO, 'package.json')).json()) as { version: string }
+    for (const [name, mobile, dark] of [
+      ['1280-light', false, false],
+      ['1280-dark', false, true],
+      ['390-light', true, false],
+      ['390-dark', true, true],
+    ] as const) {
+      const state = await page.context().storageState()
+      const screen = mobile ? undefined : { viewport: { width: 1280, height: 860 } }
+      const about = await open(browser, { mobile, dark, state, ...(screen && { screen }) })
+      await about.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+      await about.page.goto(`${BASE}/settings/about`)
+      const dialog = settingsDialog(about.page)
+      await dialog.getByText('沒有紀錄：這台 Aina 是自己建置的，或從原始碼執行').waitFor()
+      assert((await dialog.locator('.about dd').first().innerText()) === version, 'the version')
+      assert((await dialog.locator('a[href*="/commit/"]').count()) === 0, 'no link without a commit')
+      const issues = await dialog.getByRole('link', { name: '到 GitHub 回報問題' }).getAttribute('href')
+      assert(issues === 'https://github.com/gnehs/Aina/issues/new', String(issues))
+      await dialog.getByRole('button', { name: '複製', exact: true }).click()
+      await dialog.getByText('已複製', { exact: true }).waitFor()
+      const shown = await debugReport(about.page).inputValue()
+      const copied = await about.page.evaluate(() => navigator.clipboard.readText())
+      assert(copied === shown, `copied ${copied}, shown ${shown}`)
+      for (const line of [`aina: ${version}`, 'commit: unknown', 'server_bun: ', `color_scheme: ${name.split('-')[1]}`])
+        assert(shown.includes(line), `${line} in ${shown}`)
+      assert(!shown.includes('localhost'), shown)
+      const cut = await debugReport(about.page).evaluate(
+        (el) => el.scrollHeight - el.clientHeight + (el.scrollWidth - el.clientWidth),
+      )
+      assert(cut <= 0, `the block is cut by ${cut}px`)
+      await checkNoOverflow(about.page, '.settings-body')
+      const bad = await checkIconsOpaque(about.page)
+      assert(bad.length === 0, bad.join('; '))
+      await shot(about.page, `about-${name}-debug`)
+      await dialog.locator('.settings-body').evaluate((el) => el.scrollTo(0, 0))
+      await shot(about.page, `about-${name}`)
+      await about.context.close()
+    }
   })
 
   await step(page, '儲存空間：小安看得到自己的和別人的專案各占多少，展開一個看占在哪裡', async () => {

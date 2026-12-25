@@ -1801,6 +1801,7 @@ export const text: WebWords = {
       agents: 'Agents',
       secrets: 'Password manager',
       usage: 'Storage',
+      about: 'About',
       people: 'Accounts and invites',
       site: 'Sign-in and SSO',
       address: 'Address and proxy',
@@ -3442,6 +3443,17 @@ export const text: WebWords = {
       save: 'Save',
       cancel: 'Cancel',
     },
+  },
+
+  about: {
+    label: 'This Aina',
+    version: 'Version',
+    commit: 'Commit',
+    noCommit: 'Not recorded: this Aina was built by hand or runs from source',
+    debug: 'Debug information',
+    debugLead: 'Paste this into your bug report. It has no addresses, names or content.',
+    copy: 'Copy',
+    report: 'Report a problem on GitHub',
   },
 
   usage: {

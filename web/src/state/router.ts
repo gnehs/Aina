@@ -67,6 +67,7 @@ export const settingsPaths = {
   agents: '/agents',
   secrets: '/settings/secrets',
   usage: '/settings/storage',
+  about: '/settings/about',
   people: '/admin',
   general: '/admin/general',
   site: '/admin/login',
