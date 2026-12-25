@@ -137,7 +137,7 @@ export async function createNode(w: World, session: Session, projectId: ProjectI
   return (await w.ok<{ id: NodeId }>(session, 'tree.create_node', input)).id
 }
 const nobody: ActorSnapshot = { kind: 'automation', source: 'test', authorizedBy: 'platform' }
-/** A version as a push leaves it, without the push. `says` becomes the page's title; `server`: it has one. */
+/** A version as `builds.add` leaves it. `says` becomes the page's title, and all have the same styles; `server`: it has one. */
 export function addVersion(store: ProjectStore, nodeId: NodeId, says: string, server = false) {
   const script = `document.title = ${JSON.stringify(says)}`
   const program = `const app = { fetch: () => new Response(${JSON.stringify(says)}) }\nexport {\n  app as default\n};\n`
@@ -145,7 +145,10 @@ export function addVersion(store: ProjectStore, nodeId: NodeId, says: string, se
     store,
     { nodeId, input: says, commit: 'c', message: says, by: nobody, at: new Date().toISOString() },
     {
-      files: [{ path: 'app-ABCDEFGH.js', base64: Buffer.from(script).toString('base64') }],
+      files: [
+        { path: 'app-ABCDEFGH.js', base64: Buffer.from(script).toString('base64') },
+        { path: 'app-ABCDEFGH.css', base64: Buffer.from('b { color: red }').toString('base64') },
+      ],
       map: '{}',
       server: server ? { code: says, source: program, map: '{}' } : null,
       manifest: { read: [], write: [], files: false, sites: [] },

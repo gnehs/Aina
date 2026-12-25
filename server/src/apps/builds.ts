@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import type { ActorSnapshot } from '../core/actor'
 import {
   type AppBuild,
@@ -17,6 +18,7 @@ import { buildsInPoints, liveBuildsIn } from '../store/point-builds'
 import type { ProjectStore } from '../store/project-store'
 import type { OutputFile } from './bundle'
 import { buildLimits } from './limits'
+import { mapFiles, pack, zipped } from './packing'
 
 type BuildRow = {
   id: BuildId
@@ -77,10 +79,9 @@ export type AppErrorEntry = {
 }
 /** Different errors kept for one app; the ones seen longest ago go first. */
 const maxErrors = 50
-const mapFile = 'map.json'
-/** Beside `files/` and not in it: nothing here is ever served to a browser. */
+/** Beside `files/` and not in it: nothing here is ever served to a browser. The maps end up gzipped (packing.ts). */
+const [mapFile, serverMapFile] = mapFiles
 const serverFile = 'server.js'
-const serverMapFile = 'server.js.map'
 
 type Server = { readonly code: string; readonly source: string; readonly map: string }
 type Files = { readonly files: readonly OutputFile[]; readonly map: string; readonly server: Server | null }
@@ -114,6 +115,21 @@ function needed(store: ProjectStore, node: NodeId): ReadonlySet<string> | null {
   const before = last?.before == null ? null : builds.numbered(store, node, last.before)
   return new Set([...inPoints, ...liveBuildsIn(store.db), ...(before ? [before.id] : [])])
 }
+
+/** null: there is none, or it cannot be read, and then a place in the code stays as it was said. */
+function readMap(store: ProjectStore, id: BuildId, name: string): string | null {
+  const path = join(store.paths.appBuilds, id, name)
+  try {
+    if (existsSync(zipped(path))) return gunzipSync(readFileSync(zipped(path))).toString('utf8')
+    return existsSync(path) ? readFileSync(path, 'utf8') : null
+  } catch (error) {
+    console.error(`apps: ${name} of ${id} cannot be read`, error)
+    return null
+  }
+}
+
+/** The versions that are packed already, for as long as their project is open. */
+const packed = new WeakMap<ProjectStore, Set<BuildId>>()
 
 type NewBuild = Pick<AppBuild, 'nodeId' | 'input' | 'commit' | 'message' | 'by'> & { readonly at: string }
 type Finished =
@@ -214,6 +230,19 @@ export const builds = {
       return 0
     }
   },
+  /** Makes the files of an app's versions smaller. One at a time for each app. Like `prune` it throws nothing. */
+  async pack(store: ProjectStore, node: NodeId): Promise<void> {
+    try {
+      const done = packed.get(store) ?? new Set()
+      packed.set(store, done)
+      const ids = builds.ready(store, node).map((b) => b.id)
+      if (ids.every((id) => done.has(id))) return
+      await pack(ids.map((id) => join(store.paths.appBuilds, id)))
+      for (const id of ids) done.add(id)
+    } catch (error) {
+      console.error(`apps: the versions of ${node} take more room than they have to`, error)
+    }
+  },
   /** The apps that have builds, also those that are in no tree any more. */
   nodes(store: ProjectStore): NodeId[] {
     return store.log.all<{ node_id: NodeId }>('SELECT DISTINCT node_id FROM app_builds').map((r) => r.node_id)
@@ -267,8 +296,7 @@ export const builds = {
     return r?.files ? (JSON.parse(r.files) as string[]) : []
   },
   map(store: ProjectStore, id: BuildId): string | null {
-    const path = join(store.paths.appBuilds, id, mapFile)
-    return existsSync(path) ? readFileSync(path, 'utf8') : null
+    return readMap(store, id, mapFile)
   },
 
   /** The bundled program of a version that has one. */
@@ -276,8 +304,7 @@ export const builds = {
     return readFileSync(join(store.paths.appBuilds, id, serverFile))
   },
   serverMap(store: ProjectStore, id: BuildId): string | null {
-    const path = join(store.paths.appBuilds, id, serverMapFile)
-    return existsSync(path) ? readFileSync(path, 'utf8') : null
+    return readMap(store, id, serverMapFile)
   },
 
   errors(store: ProjectStore, node: NodeId): AppErrorEntry[] {

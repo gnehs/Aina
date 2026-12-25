@@ -1,6 +1,6 @@
 /** Which old versions of an app stay, and that nothing ever points at one that went (docs/decisions/73). */
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
-import { existsSync, readdirSync, renameSync } from 'node:fs'
+import { existsSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeMetaFor } from '../actions/services'
 import type { BackendRunner } from '../backend/contract'
@@ -23,6 +23,7 @@ import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
 import { builds } from './builds'
 import { buildLimits } from './limits'
+import { originalPlaces, serverPlaces } from './service'
 
 setDefaultTimeout(60_000)
 const newest = buildLimits.keepPublished
@@ -374,4 +375,39 @@ test('folders no version names are cleared away, and nothing else is', async () 
   await tidy()
   expect([existsSync(stray), existsSync(other)]).toEqual([false, true])
   expect(await opens()).toMatchObject({ page: 200, script: 200 })
+})
+
+test('versions from before are packed on the next round, and an error is still placed in the source', async () => {
+  const map = JSON.stringify({ version: 3, sources: ['apps/x/src/main.tsx'], names: [], mappings: 'AAEA' })
+  const [first, second, third] = [built(page, true), built(page, true), built(page, true)]
+  const at = (id: string, ...path: string[]) => join(store().paths.appBuilds, id, ...path)
+  for (const { id } of [first, second, third]) {
+    writeFileSync(at(id, 'map.json'), map)
+    writeFileSync(at(id, 'server.js.map'), map)
+  }
+  const places = () =>
+    [first, second, third].map(({ id }) => [
+      originalPlaces('at https://x/app-ABCDEFGH.js:1:1', builds.map(store(), id)),
+      serverPlaces('at server.js:1:1', builds.serverMap(store(), id)),
+    ])
+  const before = places()
+  expect(String(before)).toContain('apps/x/src/main.tsx:3:')
+  await live(first.id)
+  expect(await tidy()).toEqual([])
+  expect(existsSync(at(first.id, 'map.json'))).toBe(false)
+  expect(existsSync(at(first.id, 'server.js.map.gz'))).toBe(true)
+  expect(places()).toEqual(before)
+  const names = () => statSync(at(first.id, 'files', 'app-ABCDEFGH.css')).nlink
+  expect(names()).toBe(3)
+
+  // One of those it shared with goes, and it still opens.
+  for (let i = 0; i < buildLimits.keep; i++) built()
+  expect(numbers()).not.toContain(second.number)
+  expect(names()).toBe(1)
+  const { label } = s.world.aina.aina.apps.claimHost(project, page, [`app-${count}`])
+  const app = await visitor(s, s.world.login(ann.id)).open(`/app/${label}/`)
+  expect(await (await app.file(app.script().replace(/js$/, 'css'))).text()).toBe('b { color: red }')
+  // A map nobody can read any more stops nothing.
+  writeFileSync(at(first.id, 'map.json.gz'), 'not gzip')
+  expect(builds.map(store(), first.id)).toBeNull()
 })
