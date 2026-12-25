@@ -65,5 +65,5 @@ export function useNames(
     known.delete(keyOf(nodeId, at))
     setNames(null)
   }, [at, nodeId])
-  return { names, again }
+  return { names, again, refresh: ask }
 }

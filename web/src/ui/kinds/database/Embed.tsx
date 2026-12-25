@@ -34,6 +34,7 @@ import type { TableSession, TableState } from './session'
 import { pageLook, pastSession, sessionFor, showPastView } from './sessions'
 import { Timeline } from './Timeline'
 import { knownTables, useKnownTables } from './tables'
+import { ViewSwitch } from './ViewSwitch'
 import { InProject } from './values'
 
 const t = text.database
@@ -94,11 +95,12 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, node, view }: EmbedP
   const access = useAccess(projectId, at)
   const clock = useWorkspace((s) => (at ? 0 : (s.clocks[projectId] ?? 0)))
 
-  const [missing, setMissing] = useState(false)
-  const { names, again } = useNames(projectId, nodeId, at, {
+  /** The look whose table says that its table or view is not there. */
+  const [lost, setLost] = useState<string | null>(null)
+  const { names, again, refresh } = useNames(projectId, nodeId, at, {
     wanted: near,
     clock,
-    stale: (known) => missing || known.status !== 'ready' || !placeOf(known.tables, view),
+    stale: (known) => lost !== null || known.status !== 'ready' || !placeOf(known.tables, view),
   })
   const place = names?.status === 'ready' ? placeOf(names.tables, view) : null
   const tables = useKnownTables(nodeId, at)
@@ -134,23 +136,35 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, node, view }: EmbedP
     })
   }
 
+  const switcher = (label: string, current: string | null) => (
+    <ViewSwitch
+      {...{ blockId, label, current }}
+      tables={names?.status === 'ready' ? names.tables : []}
+      onOpen={() => void refresh()}
+    />
+  )
+
+  const viewGone = (names?.status === 'ready' && !place) || (look !== null && lost === lookKey)
+  const onGone = useCallback((gone: boolean) => setLost(gone ? lookKey : null), [lookKey])
+
+  // The card has the one place whoever finds the view gone: the menu on it would close if it were drawn anew.
   return (
     <div ref={box}>
       {names?.status === 'gone' ? (
         <Card node={node} says={text.doc.embed.missing} />
-      ) : names?.status === 'ready' && !place ? (
-        <Card node={node} says={e.viewGone} onOpen={() => open()} />
-      ) : look && tableId ? (
+      ) : viewGone ? (
+        <Card node={node} says={e.viewGone} onOpen={() => open()} switcher={switcher(e.another, null)} />
+      ) : null}
+      {names?.status === 'gone' ? null : look && tableId ? (
         <Shown
-          {...{ look, projectId, nodeId, node, open }}
+          {...{ look, projectId, nodeId, node, open, switcher, onGone }}
           editable={access === 'edit'}
           asked={viewId}
           memory={embeds.memory(key)}
           heightOf={view}
           tableName={list.length > 1 ? (list.find((x) => x.id === tableId)?.name ?? null) : null}
-          onMissing={setMissing}
         />
-      ) : (
+      ) : viewGone ? null : (
         <Waiting
           node={node}
           height={rememberedHeight(nodeId, view) ?? ROOM.table}
@@ -166,13 +180,13 @@ const find = (nodeId: NodeId, at: RestorePointId | null, tableId: string) => {
   return known.status === 'ready' ? known.list.find((x) => x.id === tableId)?.name : undefined
 }
 
-function Head({ node, view, children }: { node: Named; view?: string; children?: React.ReactNode }) {
+function Head({ node, view, children }: { node: Named; view?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="db-embed-head">
       <NodeIcon kind="database" icon={node.icon} size={18} />
       <span className="db-embed-name">
         <span className="db-embed-title">{node.title}</span>
-        {view ? <span className="db-embed-view">{view}</span> : null}
+        {view}
       </span>
       {children}
     </div>
@@ -180,10 +194,22 @@ function Head({ node, view, children }: { node: Named; view?: string; children?:
 }
 
 /** In place of what cannot be shown: which database, why, and the way to it. */
-function Card({ node, says, onOpen }: { node: Named; says: string; onOpen?: () => void }) {
+function Card({
+  node,
+  says,
+  onOpen,
+  switcher,
+}: {
+  node: Named
+  says: string
+  onOpen?: () => void
+  /** Picks another view in place of the one that is gone. */
+  switcher?: React.ReactNode
+}) {
   return (
     <>
       <Head node={node}>
+        {switcher}
         {onOpen ? (
           <Button small variant="ghost" onClick={onOpen}>
             {text.doc.embed.open}
@@ -228,7 +254,8 @@ function Shown({
   memory,
   heightOf,
   open,
-  onMissing,
+  switcher,
+  onGone,
 }: {
   look: TableLook
   projectId: ProjectId
@@ -242,7 +269,8 @@ function Shown({
   memory: BlockMemory
   heightOf: string
   open: (target?: { tableId: string; viewId: string }) => void
-  onMissing: (missing: boolean) => void
+  switcher: (label: string, current: string | null) => React.ReactNode
+  onGone: (gone: boolean) => void
 }) {
   const embeds = useContext(EmbedsContext)
   const state = useSyncExternalStore(look.subscribe, look.snapshot)
@@ -252,7 +280,6 @@ function Shown({
   const [, setAsked] = useState(0)
   const work = useRowWork({ projectId, look, columns, config })
   useCalledOffDeletes(state.clashes)
-  useEffect(() => onMissing(phase === 'missing'), [phase, onMissing])
 
   /** It says so while it tries again by itself, which would take the button away under the person's hands. */
   const [failing, setFailing] = useState(false)
@@ -260,13 +287,21 @@ function Shown({
 
   const view = state.views.find((v) => v.id === (asked ?? state.viewId))
   const { tableId } = session
+  // A view picked a moment after someone made it can be one the table has not read of yet.
+  const [readFor, setReadFor] = useState<string | null>(null)
+  const behind = phase === 'ready' && !view && readFor !== asked
+  useEffect(() => {
+    if (behind) void session.sync().then(() => setReadFor(asked))
+  }, [behind, session, asked])
+  const gone = phase === 'missing' || (phase === 'ready' && !view && !behind)
+  useLayoutEffect(() => onGone(gone), [gone, onGone])
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (phase === 'ready' && box.current) rememberHeight(nodeId, heightOf, box.current.offsetHeight)
   })
 
   if (!embeds) return null
-  if (phase === 'loading' || phase === 'failed')
+  if (phase === 'loading' || phase === 'failed' || behind)
     return (
       <Waiting
         node={node}
@@ -281,7 +316,7 @@ function Shown({
         }
       />
     )
-  if (phase === 'missing' || !view) return <Card node={node} says={e.viewGone} onOpen={() => open()} />
+  if (gone || !view) return null
 
   const type = view.type
   const shown = columns.filter((c, i) => i === 0 || !config.hidden.includes(c.id))
@@ -395,7 +430,7 @@ function Shown({
   return (
     <InProject value={projectId}>
       <div ref={box}>
-        <Head node={node} view={tableName ? `${tableName}・${view.name}` : view.name}>
+        <Head node={node} view={switcher(tableName ? `${tableName}・${view.name}` : view.name, view.id)}>
           {editable ? (
             <Button small onClick={add}>
               <AinaIcon name="add" />

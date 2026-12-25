@@ -41,6 +41,7 @@ import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { type Block, coerce, isList, MAX_LIST_DEPTH, NESTABLE, normalize, parseStoredImage, stable } from './blocks'
 import { dates } from './dates'
+import { EmbedsContext, ViewSetter } from './embeds'
 import { ImageSettings } from './images'
 import { placeholders } from './placeholder'
 import { docSchema, type DocEditor as Editor } from './schema'
@@ -310,6 +311,25 @@ export function DocEditor({
     },
     [session],
   )
+  const embeds = useContext(EmbedsContext)
+  const viewSetter = useMemo(
+    () =>
+      editable
+        ? {
+            choose(blockId: string, view: string) {
+              const block = editor.getBlock(blockId)
+              if (block?.type !== 'embed' || block.props.view === view) return
+              embeds?.refocus(blockId)
+              editor.updateBlock(block, { props: { view } })
+            },
+            travel(blockId: string, way: 'undo' | 'redo') {
+              embeds?.refocus(blockId)
+              editor[way]()
+            },
+          }
+        : null,
+    [editor, editable, embeds],
+  )
   const composing = useRef(false)
   const applying = useRef(false)
 
@@ -469,66 +489,68 @@ export function DocEditor({
     >
       {/* Without CSS variables or global classes Mantine writes no <style> elements (CSP). */}
       <MantineProvider withCssVariables={false} withGlobalClasses={false} getRootElement={() => undefined}>
-        <BlockNoteView
-          editor={editor}
-          editable={editable}
-          theme={themes}
-          formattingToolbar={false}
-          slashMenu={false}
-          sideMenu={false}
-          tableHandles={false}
-          filePanel={false}
-          onChange={() => {
-            if (!mirrored && !applying.current && !composing.current) session.changed()
-          }}
-          onSelectionChange={() => {
-            if (!mirrored) session.released()
-          }}
-        >
-          <FormattingToolbarController
-            formattingToolbar={() => (
-              <FormattingToolbar>
-                <BlockTypeSelect key="type" />
-                <BasicTextStyleButton basicTextStyle="bold" key="bold" />
-                <BasicTextStyleButton basicTextStyle="italic" key="italic" />
-                <BasicTextStyleButton basicTextStyle="strike" key="strike" />
-                <BasicTextStyleButton basicTextStyle="code" key="code" />
-                <NestWhereAllowed editor={editor} key="nest" />
-                <UnnestBlockButton key="unnest" />
-                <CreateLinkButton key="link" />
-                <ImageSettingsButton editor={editor} key="image" />
-              </FormattingToolbar>
-            )}
-          />
-          <SideMenuController sideMenu={AinaSideMenu} />
-          <TableHandlesController tableHandle={AinaTableHandle} />
-          <SuggestionMenuController
-            triggerCharacter="/"
-            getItems={async (query) =>
-              filterSuggestionItems(
-                MENU.flatMap((key) => {
-                  const item = getDefaultReactSlashMenuItems(editor).find((i) => 'key' in i && i.key === key)
-                  if (!item) return []
-                  const { subtext: _words, group: _heading, ...plain } = item
-                  if (key !== 'image') return plain
-                  const pick = () => onPickPicture?.(topOf(editor, editor.getTextCursorPosition().block.id))
-                  const picture = { ...plain, onItemClick: pick }
-                  // Right after pictures, being the other thing that is put in from a window.
-                  if (!onPickDatabase) return picture
-                  const e = text.doc.embed.database
-                  const database = {
-                    title: e.name,
-                    aliases: [e.name, 'data', 'database', '資料庫'],
-                    icon: <AinaIcon name="database" />,
-                    onItemClick: () => onPickDatabase(topOf(editor, editor.getTextCursorPosition().block.id)),
-                  }
-                  return [picture, database]
-                }),
-                query,
-              )
-            }
-          />
-        </BlockNoteView>
+        <ViewSetter value={viewSetter}>
+          <BlockNoteView
+            editor={editor}
+            editable={editable}
+            theme={themes}
+            formattingToolbar={false}
+            slashMenu={false}
+            sideMenu={false}
+            tableHandles={false}
+            filePanel={false}
+            onChange={() => {
+              if (!mirrored && !applying.current && !composing.current) session.changed()
+            }}
+            onSelectionChange={() => {
+              if (!mirrored) session.released()
+            }}
+          >
+            <FormattingToolbarController
+              formattingToolbar={() => (
+                <FormattingToolbar>
+                  <BlockTypeSelect key="type" />
+                  <BasicTextStyleButton basicTextStyle="bold" key="bold" />
+                  <BasicTextStyleButton basicTextStyle="italic" key="italic" />
+                  <BasicTextStyleButton basicTextStyle="strike" key="strike" />
+                  <BasicTextStyleButton basicTextStyle="code" key="code" />
+                  <NestWhereAllowed editor={editor} key="nest" />
+                  <UnnestBlockButton key="unnest" />
+                  <CreateLinkButton key="link" />
+                  <ImageSettingsButton editor={editor} key="image" />
+                </FormattingToolbar>
+              )}
+            />
+            <SideMenuController sideMenu={AinaSideMenu} />
+            <TableHandlesController tableHandle={AinaTableHandle} />
+            <SuggestionMenuController
+              triggerCharacter="/"
+              getItems={async (query) =>
+                filterSuggestionItems(
+                  MENU.flatMap((key) => {
+                    const item = getDefaultReactSlashMenuItems(editor).find((i) => 'key' in i && i.key === key)
+                    if (!item) return []
+                    const { subtext: _words, group: _heading, ...plain } = item
+                    if (key !== 'image') return plain
+                    const pick = () => onPickPicture?.(topOf(editor, editor.getTextCursorPosition().block.id))
+                    const picture = { ...plain, onItemClick: pick }
+                    // Right after pictures, being the other thing that is put in from a window.
+                    if (!onPickDatabase) return picture
+                    const e = text.doc.embed.database
+                    const database = {
+                      title: e.name,
+                      aliases: [e.name, 'data', 'database', '資料庫'],
+                      icon: <AinaIcon name="database" />,
+                      onItemClick: () => onPickDatabase(topOf(editor, editor.getTextCursorPosition().block.id)),
+                    }
+                    return [picture, database]
+                  }),
+                  query,
+                )
+              }
+            />
+          </BlockNoteView>
+        </ViewSetter>
       </MantineProvider>
     </div>
   )
