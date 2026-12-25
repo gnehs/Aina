@@ -156,8 +156,12 @@ type Viewer = {
     at: number
     /** How much there was when they began. null until the first answer says so. */
     old: number | null
-    busy: boolean
+    /** The program was asked for the next piece and has not answered. */
+    asking: boolean
+    /** There may be more than was asked for. */
     more: boolean
+    /** The sizes of the frames sent and not drawn yet, oldest first. */
+    readonly undrawn: number[]
   } | null
   telling: boolean
   /** Whether the login and the person's place in the project still are what they were. */
@@ -1231,34 +1235,41 @@ export function createTerminal(deps: TerminalDeps) {
 
   // ——— Watching live ———
 
-  /** Sends what a viewer has not seen, one piece at a time: the next only once the last is on the screen. */
+  /**
+   * Sends what a viewer has not seen, as long as less than a frame's worth is not on the screen yet. So a
+   * small piece never waits for the one before it to get there and back, and less than two full frames pile up.
+   */
   function pump(desk: Desk, v: Viewer) {
     void nextPiece(desk, v).catch((e) => report('showing output', e))
   }
   async function nextPiece(desk: Desk, v: Viewer) {
     const w = v.watching
     if (!w) return
-    if (w.busy) {
+    if (w.asking || w.undrawn.reduce((sum, size) => sum + size, 0) >= terminalPolicy.frameBytes) {
       w.more = true
       return
     }
-    w.busy = true
+    w.asking = true
     w.more = false
     // Old and new never share a frame.
     const old = w.old !== null && w.at < w.old ? w.old - w.at : null
     const max = Math.min(terminalPolicy.frameBytes, old ?? terminalPolicy.frameBytes)
     const got = await ask('output', { project: desk.projectId, id: w.id, from: w.at, max }).catch(() => null)
+    w.asking = false
     if (v.watching !== w || !desk.viewers.has(v) || !v.holds()) return
-    if (!got || got.body.length === 0) {
-      w.busy = false
-      if (got) w.old ??= 0
-      if (got && w.more) pump(desk, v)
+    if (!got) {
+      // Not again at once: with the next output, or the next frame drawn.
+      w.more = true
       return
     }
     w.old ??= got.value.written
-    v.sink.show({ id: w.id, from: got.value.from, gap: got.value.from > w.at, old: got.value.from < w.old }, got.body)
-    w.at = got.value.from + got.body.length
-    w.more = w.at < got.value.written || w.more
+    if (got.body.length > 0) {
+      v.sink.show({ id: w.id, from: got.value.from, gap: got.value.from > w.at, old: got.value.from < w.old }, got.body)
+      w.undrawn.push(got.body.length)
+      w.at = got.value.from + got.body.length
+      w.more ||= w.at < got.value.written
+    }
+    if (w.more) pump(desk, v)
   }
 
   /** null when this session may not: not a person, or no such project for them. */
@@ -1294,13 +1305,12 @@ export function createTerminal(deps: TerminalDeps) {
         if (!holds()) return
         switch (c.type) {
           case 'watch':
-            v.watching = c.id && mayWatch(c.id) ? { id: c.id, at: 0, old: null, busy: false, more: false } : null
+            v.watching =
+              c.id && mayWatch(c.id) ? { id: c.id, at: 0, old: null, asking: false, more: false, undrawn: [] } : null
             pump(desk, v)
             return
           case 'drawn':
-            if (!v.watching) return
-            v.watching.busy = false
-            if (v.watching.more) pump(desk, v)
+            if (v.watching?.undrawn.shift() !== undefined && v.watching.more) pump(desk, v)
             return
           case 'input':
             if (v.developer && own(c.id)) {

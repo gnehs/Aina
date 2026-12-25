@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { TerminalSink } from '../../actions/terminal'
+import { type TerminalSink, terminalPolicy } from '../../actions/terminal'
 import type { Outcome } from '../../core/errors'
 import { type RequestName, TerminalFailure } from '../../terminal/protocol'
 import { codeOf, desk, messageOf, type State, until, valueIn } from '../../testing/fake-terminal'
@@ -745,7 +745,7 @@ describe('watching live', () => {
     return { seen, view: w.aina.terminal.live(who.session, project as never, sink) }
   }
 
-  test('output comes piece by piece, the next once the last is drawn', async () => {
+  test('what is written while a small frame is not drawn yet does not wait for it', async () => {
     const { w, run, program, project, bob } = await desk()
     const { id } = valueIn(await run('sleep 60'))
     const { seen, view } = screen(w, bob, project)
@@ -753,12 +753,55 @@ describe('watching live', () => {
     view?.command({ type: 'watch', id })
     await until(() => seen.shown === 'ran sleep 60\n')
     program.write(id, 'one\n')
+    await until(() => seen.shown === 'ran sleep 60\none\n')
     program.write(id, 'two\n')
+    program.write(id, 'three\n')
+    await until(() => seen.shown === 'ran sleep 60\none\ntwo\nthree\n')
+    w.close()
+  })
+
+  test('a page that draws nothing gets less than two full frames, and the rest once it draws', async () => {
+    const { w, run, program, project, bob } = await desk()
+    const { id } = valueIn(await run('sleep 60'))
+    const { seen, view } = screen(w, bob, project)
+    await until(() => seen.state !== null)
+    // Drawn before anything was sent: it makes no room for later.
+    for (let i = 0; i < 5; i++) view?.command({ type: 'drawn' })
+    view?.command({ type: 'watch', id })
+    for (let i = 0; i < 5; i++) view?.command({ type: 'drawn' })
+    await until(() => seen.frames === 1)
+    const lines = Array.from({ length: 100_000 }, (_, n) => `line ${n}\n`)
+    const all = `ran sleep 60\n${lines.join('')}`
+    for (let n = 0; n < lines.length; n += 10_000) program.write(id, lines.slice(n, n + 10_000).join(''))
+    await Bun.sleep(50)
+    expect(seen.shown.length).toBeLessThan(2 * terminalPolicy.frameBytes)
+    while (seen.shown.length < all.length) {
+      view?.command({ type: 'drawn' })
+      await Bun.sleep(5)
+    }
+    expect(seen.shown === all).toBe(true)
+    w.close()
+  })
+
+  test('an answer that never came is asked for again with the next frame drawn', async () => {
+    const { w, run, program, project, bob } = await desk()
+    const { id } = valueIn(await run('sleep 60'))
+    const { seen, view } = screen(w, bob, project)
+    await until(() => seen.state !== null)
+    view?.command({ type: 'watch', id })
+    await until(() => seen.shown === 'ran sleep 60\n')
+    let failed = 0
+    program.meanwhile = (name) => {
+      if (name !== 'output') return
+      failed++
+      throw new TerminalFailure('unknown_command')
+    }
+    program.write(id, 'one\n')
     await Bun.sleep(30)
-    expect(seen.frames).toBe(1)
+    expect(failed).toBe(1)
+    program.meanwhile = null
     view?.command({ type: 'drawn' })
-    await until(() => seen.shown === 'ran sleep 60\none\ntwo\n')
-    expect(seen.frames).toBe(2)
+    await until(() => seen.shown === 'ran sleep 60\none\n')
     w.close()
   })
 
