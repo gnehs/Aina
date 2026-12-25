@@ -78,6 +78,7 @@ function fakeProgram() {
   const calls: { name: RequestName; input: Record<string, unknown> }[] = []
   const gates = new Map<RequestName, { enter(): void; opened: Promise<void> }>()
   let tell: (e: BrowserEvent, body: Buffer) => void = () => undefined
+  let gone: () => void = () => undefined
   let up = true
   const answers: Partial<Record<RequestName, (input: Record<string, unknown>) => unknown>> = {}
   const usual = (name: RequestName, i: Record<string, unknown>): unknown => {
@@ -128,7 +129,7 @@ function fakeProgram() {
     get connected() {
       return up
     },
-    rest: () => undefined,
+    rest: () => gone(),
     wake: () => undefined,
     stop: async () => undefined,
   }
@@ -139,10 +140,13 @@ function fakeProgram() {
       up = value
     },
     answers,
-    connect: (onEvent: typeof tell) => {
+    connect: (onEvent: typeof tell, onClose: typeof gone) => {
       tell = onEvent
+      gone = onClose
       return link
     },
+    /** The connection ends, and the next request makes a new one. */
+    leave: () => gone(),
     tell: (e: BrowserEvent, body = Buffer.alloc(0)) => tell(e, body),
     hold(name: RequestName) {
       const [entered, opened] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
@@ -448,6 +452,156 @@ describe('pause and take over', () => {
       value: { state: 'waiting' },
     })
     w.close()
+  })
+
+  describe('closing the last tab of an agent the person took over', () => {
+    async function withTabs() {
+      const d = await desk()
+      const profile = `${d.ann.id}/${d.project}`
+      // The person looks: from now on Aina listens to what the program says of their tabs.
+      await d.state()
+      /** What the program says there is now. */
+      const tabs = (...list: TabInfo[]) =>
+        d.program.tell({ event: 'tabs', value: { profile, running: true, tabs: list } })
+      const now = async () => {
+        await Bun.sleep(10)
+        return (await d.state()).agents[0]?.state
+      }
+      const sealed = () => d.program.calls.filter((c) => c.name === 'seal').length
+      const { id } = d.agent
+      return { ...d, tabs, now, sealed, one: tabOf(id), two: tabOf(id, 't2'), own: tabOf('owner', 't9') }
+    }
+
+    test('gives the browser back, sealed first, and the agent that waited goes on', async () => {
+      const { w, program, act, control, state, tabs, now, one, two, own } = await withTabs()
+      tabs(own, one, two)
+      const help = act('browser.request_help', { why: 'login', message: '請登入訂位網站', waitSeconds: 20 })
+      await control('take')
+      // A window the login opened: the person is still at it in the other tab.
+      tabs(own, one)
+      expect(await now()).toBe('human')
+
+      const sealing = program.hold('seal')
+      tabs(own)
+      await sealing.entered
+      expect(messageOf(await act('browser.read', { tab: 't1' }))).toContain('主人正在接手')
+      sealing.open()
+      expect(await help).toEqual({ ok: true, value: { state: 'returned' } })
+      expect(await now()).toBe('on')
+      expect((await state()).agents[0]?.help).toBeNull()
+      expect((await state()).log.map((e) => e.kind)).toEqual(['returned', 'taken', 'help'])
+      expect(codeOf(await act('browser.open', { url: 'https://shop.test' }))).toBe('ok')
+      w.close()
+    })
+
+    test('taken over without a tab, it stays with the person until one was there and is closed', async () => {
+      const { w, control, tabs, now, one, own } = await withTabs()
+      tabs(own)
+      await control('take')
+      tabs(own)
+      tabs()
+      expect(await now()).toBe('human')
+      tabs(one)
+      expect(await now()).toBe('human')
+      tabs()
+      expect(await now()).toBe('on')
+      w.close()
+    })
+
+    test('stays with the person when a new tab came, or they took over anew, while it was sealed', async () => {
+      const { w, program, control, tabs, now, one, two } = await withTabs()
+      tabs(one)
+      await control('take')
+      const first = program.hold('seal')
+      tabs()
+      await first.entered
+      tabs(two)
+      first.open()
+      expect(await now()).toBe('human')
+
+      const second = program.hold('seal')
+      tabs()
+      await second.entered
+      await control('give_back')
+      await control('take')
+      second.open()
+      expect(await now()).toBe('human')
+      w.close()
+    })
+
+    test('stays with the person when it could not be sealed', async () => {
+      const { w, program, control, tabs, now, sealed, one } = await withTabs()
+      program.answers.seal = () => {
+        throw new BrowserFailure('timeout')
+      }
+      const unhandled: unknown[] = []
+      const hear = (e: unknown) => void unhandled.push(e)
+      process.on('unhandledRejection', hear)
+      try {
+        tabs(one)
+        await control('take')
+        tabs()
+        expect(await now()).toBe('human')
+        expect([sealed(), unhandled]).toEqual([1, []])
+      } finally {
+        process.off('unhandledRejection', hear)
+      }
+      delete program.answers.seal
+      await control('give_back')
+      expect(await now()).toBe('on')
+      w.close()
+    })
+
+    test('does not make a paused agent go on', async () => {
+      const { w, control, tabs, now, one } = await withTabs()
+      tabs(one)
+      await control('pause')
+      tabs()
+      expect(await now()).toBe('paused')
+      w.close()
+    })
+
+    test('is not what happens when the program goes away and comes back without the tab', async () => {
+      const { w, program, control, tabs, now, one } = await withTabs()
+      tabs(one)
+      await control('take')
+      program.leave()
+      expect(await now()).toBe('human')
+      tabs()
+      expect(await now()).toBe('human')
+      w.close()
+    })
+
+    test('is not what happens when browsers are switched off and on again', async () => {
+      const { w, control, tabs, now, one } = await withTabs()
+      const root = w.user('小管', { admin: true })
+      const turn = (value: string) =>
+        w.ok(root.session, 'admin.update_server_settings', {
+          ...{ changes: { 'browser.on': value }, accept: ['browsersClose'] },
+        })
+      tabs(one)
+      await control('take')
+      await turn('off')
+      await turn('on')
+      tabs()
+      expect(await now()).toBe('human')
+      w.close()
+    })
+
+    test('counts also when the program came back since, and still has the tab', async () => {
+      const { w, ann, project, program, control, tabs, now, one } = await withTabs()
+      tabs(one)
+      await control('take')
+      program.leave()
+      program.answers.tabs = () => ({ running: false, tabs: [one] })
+      program.answers.close_tab = () => {
+        tabs()
+        return {}
+      }
+      await w.ok(ann.session, 'browser.close_tab', { projectId: project, tab: 't1' })
+      expect(await now()).toBe('on')
+      w.close()
+    })
   })
 
   test('taking it away ends what it is doing at once, and closes its tabs', async () => {

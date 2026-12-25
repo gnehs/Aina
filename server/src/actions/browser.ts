@@ -114,6 +114,8 @@ type Desk = {
   readonly projectId: ProjectId
   running: boolean
   tabs: readonly TabInfo[]
+  /** The program that is there now said these are the tabs. One that went away takes some with it that nobody closed. */
+  current: boolean
   readonly lanes: Map<AgentId, Lane>
   readonly viewers: Set<Viewer>
   readonly wakers: Set<() => void>
@@ -328,7 +330,13 @@ export function createBrowser(deps: BrowserDeps) {
     (s) => s.jpeg.length,
   )
   let shown = 0
-  const reached = deps.connect((e, body) => onEvent(e, body), appTabs.forgetAll)
+  const reached = deps.connect(
+    (e, body) => onEvent(e, body),
+    () => {
+      appTabs.forgetAll()
+      for (const desk of desks.values()) desk.current = false
+    },
+  )
   const link = typeof reached === 'string' ? null : reached
   let why: NotReady | null = typeof reached === 'string' ? reached : null
   let graphics: GraphicsReport | null = null
@@ -403,6 +411,7 @@ export function createBrowser(deps: BrowserDeps) {
         projectId,
         running: false,
         tabs: [],
+        current: false,
         lanes: new Map(),
         viewers: new Set(),
         wakers: new Set(),
@@ -566,14 +575,21 @@ export function createBrowser(deps: BrowserDeps) {
     }
   }
 
+  const agentsWithTabs = (desk: Desk) =>
+    new Set(desk.tabs.flatMap((t) => (t.lane === 'owner' ? [] : [t.lane as AgentId])))
+
   function hearTabs(desk: Desk, now: { readonly running: boolean; readonly tabs: readonly TabInfo[] }) {
+    const before = desk.current ? agentsWithTabs(desk) : []
     desk.running = now.running
     desk.tabs = now.tabs
+    desk.current = true
     // A picture of a tab that is closed is not shown again.
     const shot = shots.get(desk.key)
     if (shot && !now.tabs.some((t) => t.id === shot.tab)) shots.drop(desk.key)
     appTabs.listed(desk.key, new Set(now.tabs.flatMap((t) => t.app ?? [])), now.running)
     changed(desk)
+    const left = agentsWithTabs(desk)
+    for (const agentId of before) if (!left.has(agentId)) void quietly(lastTabClosed(desk, agentId))
   }
 
   async function answerApp(desk: Desk, { app, ask: id, request }: Events['app_request'], body: Buffer) {
@@ -1080,6 +1096,24 @@ export function createBrowser(deps: BrowserDeps) {
     await quietly(link?.ask('interrupt', { profile: desk.key, lane: lane.agentId, human: true }))
   }
 
+  /** First everything the person filled in is marked as theirs; only then does the agent see again. */
+  async function giveBack(desk: Desk, lane: Lane, still: () => boolean = () => true): Promise<void> {
+    const { turn } = lane
+    await seal(desk, lane)
+    if (lane.turn !== turn || browsing(lane.agentId, desk.projectId) !== 'human' || !still()) {
+      fail.notAllowed(text.browser.rules.notNow)
+    }
+    lane.help = null
+    turnTo(desk, lane, 'on')
+    note(desk, lane.agentId, 'returned')
+  }
+
+  /** The button that gives a browser back is on the agent's tabs: with the last one gone, it goes back by itself. */
+  async function lastTabClosed(desk: Desk, agentId: AgentId): Promise<void> {
+    if (browsing(agentId, desk.projectId) !== 'human') return
+    await giveBack(desk, laneOf(desk, agentId), () => !agentsWithTabs(desk).has(agentId))
+  }
+
   const personSide = {
     appPreview: appPreviews.preview,
     /** Starts no browser and takes no new picture: what was last seen, or else what its tabs are called. */
@@ -1138,19 +1172,10 @@ export function createBrowser(deps: BrowserDeps) {
           only('on', 'paused')
           await take(desk, lane)
           break
-        case 'give_back': {
+        case 'give_back':
           only('human')
-          // First everything the person filled in is marked as theirs; only then does the agent see again.
-          const { turn } = lane
-          await seal(desk, lane)
-          if (lane.turn !== turn || browsing(lane.agentId, desk.projectId) !== 'human') {
-            fail.notAllowed(text.browser.rules.notNow)
-          }
-          lane.help = null
-          turnTo(desk, lane, 'on')
-          note(desk, lane.agentId, 'returned')
+          await giveBack(desk, lane)
           break
-        }
         case 'dismiss':
           lane.help = null
           changed(desk)
@@ -1204,9 +1229,11 @@ export function createBrowser(deps: BrowserDeps) {
 
     async closeTab(h: Handle, tab: TabId) {
       const desk = mine(h)
-      await appTabs.closing({ profile: desk.key, tab, by: null }, () =>
-        ask('close_tab', { profile: desk.key, lane: null, tab }),
-      )
+      await appTabs.closing({ profile: desk.key, tab, by: null }, async () => {
+        // Whether it was the agent's last one is seen only from what was there before.
+        if (!desk.current) await loadTabs(desk)
+        await ask('close_tab', { profile: desk.key, lane: null, tab })
+      })
       return {}
     },
 
@@ -1528,10 +1555,7 @@ export function createBrowser(deps: BrowserDeps) {
         continue
       }
       for (const v of [...desk.viewers]) if (!deps.resume(v.grantee)) v.sink.end('not_allowed')
-      const lanes = new Set([
-        ...desk.lanes.keys(),
-        ...desk.tabs.flatMap((t) => (t.lane === 'owner' ? [] : [t.lane as AgentId])),
-      ])
+      const lanes = new Set([...desk.lanes.keys(), ...agentsWithTabs(desk)])
       for (const agentId of lanes) {
         if (browsing(agentId, desk.projectId) === null) {
           void dropLane(desk, agentId)

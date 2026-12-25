@@ -22,8 +22,15 @@ export function createBrowserProgram() {
   const opened: AgentTab[] = []
   const waiting = new Map<number, (a: { head: AppAnswer | null; body: Buffer }) => void>()
   let asks = 0
-  /** How the next opening ends, and whether its tab stays. `closed`: when, or whether, closing a tab is answered. */
-  const next: { fails: { stays: boolean } | null; closed: Promise<void> | null } = { fails: null, closed: null }
+  /**
+   * How the next opening ends, and whether its tab stays. `lost`: what happens meanwhile, before the program goes
+   * away instead of answering. `closed`: when, or whether, closing a tab is answered.
+   */
+  const next: { fails: { stays: boolean; lost?: () => Promise<unknown> } | null; closed: Promise<void> | null } = {
+    fails: null,
+    closed: null,
+  }
+  let away = false
   const dropped: string[] = []
   const listed: string[] = []
   const link: Link = {
@@ -38,6 +45,10 @@ export function createBrowserProgram() {
         await new Promise(() => undefined)
       }
       if (name === 'close_tab') await next.closed
+      if (name === 'tabs' && away) {
+        away = false
+        throw new BrowserFailure('crashed', 'program')
+      }
       if (name === 'app_answer') waiting.get(i.ask)?.({ head: i.head, body: Buffer.from(body ?? []) })
       if (name === 'navigate' && i.app) opened.push({ profile: i.profile, app: i.app, tab })
       const at = { id: tab, lane: i.lane, url: 'http://a.test/', title: '', loading: false, opener: null, app: null }
@@ -53,6 +64,12 @@ export function createBrowserProgram() {
       const { fails } = next
       if (name === 'navigate' && i.app && fails) {
         next.fails = null
+        if (fails.lost) {
+          await fails.lost()
+          away = true
+          gone()
+          throw new BrowserFailure('crashed', 'program')
+        }
         if (fails.stays) listed.push(i.app.ticket)
         throw new BrowserFailure(fails.stays ? 'interrupted' : 'unreachable')
       }
