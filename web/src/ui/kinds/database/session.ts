@@ -501,6 +501,10 @@ export class TableSession {
   row(id: string): TableRow | null {
     return this.withEdits(id)
   }
+  /** Every row with the person's changes in it, in the table's own order, whatever any view leaves out. */
+  allRows(): TableRow[] {
+    return this.ordered().flatMap((id) => this.withEdits(id) ?? [])
+  }
 
   /** A row by its first column, as the server has it. */
   private labelOf(id: string, had: ReadonlyMap<string, ServerRow> = this.server): string {

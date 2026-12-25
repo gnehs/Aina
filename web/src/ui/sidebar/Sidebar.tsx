@@ -23,7 +23,8 @@ export const HIDE_SHORTCUT = APPLE ? '⌘\\' : 'Ctrl \\'
 export const HIDE_KEYS = APPLE ? 'Meta+\\' : 'Control+\\'
 
 function currentKeyOf(route: Route): string | null {
-  if (route.name === 'project' || route.name === 'files') return projectKey(route.projectId)
+  if (route.name === 'project' || route.name === 'files' || route.name === 'calendar')
+    return projectKey(route.projectId)
   if (route.name === 'node') return nodeKey(route.nodeId)
   return null
 }

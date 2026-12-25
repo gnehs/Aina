@@ -28,6 +28,7 @@ export function RowDialog({
   editable,
   editor,
   notice,
+  source,
   actionsFor,
   onField,
   onEdit,
@@ -43,6 +44,8 @@ export function RowDialog({
   editable: boolean
   editor: RefObject<OpenEditor | null>
   notice?: string | undefined
+  /** The way to the database, from a window opened away from it. */
+  source?: { readonly label: string; open(): void } | undefined
   actionsFor: (rowId: string, column: Column) => CellActions
   onField: (columnId: string | null) => void
   onEdit: (rowId: string, column: Column, value: CellValue | null, seen: CellValue | null) => void
@@ -160,6 +163,12 @@ export function RowDialog({
                 )
               })}
             </div>
+            {source ? (
+              <Button className="db-start" variant="ghost" onClick={source.open}>
+                <AinaIcon name="square-arrow-right-up" />
+                {source.label}
+              </Button>
+            ) : null}
             {editable ? (
               <Button className="db-start" variant="ghost" danger onClick={() => onDelete(row.id)}>
                 <AinaIcon name="trash-bin-minimalistic" />

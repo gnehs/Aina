@@ -169,6 +169,7 @@ export function RowWindows({
   editor,
   work,
   notice,
+  source,
 }: {
   projectId: ProjectId
   look: TableLook
@@ -178,6 +179,7 @@ export function RowWindows({
   work: ReturnType<typeof useRowWork>
   /** Said in the row's window, where what is behind it cannot be read. */
   notice?: string | undefined
+  source?: Parameters<typeof RowDialog>[0]['source']
 }) {
   const { opened } = work
   return (
@@ -190,6 +192,7 @@ export function RowWindows({
         editable={editable}
         editor={editor}
         notice={notice}
+        source={source}
         actionsFor={work.actionsFor}
         onField={(columnId) => opened && work.openRow(opened.rowId, columnId ?? undefined)}
         onEdit={(rowId, column, value, seen) => look.edit(rowId, column, value, seen)}

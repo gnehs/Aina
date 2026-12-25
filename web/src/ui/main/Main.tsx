@@ -37,6 +37,7 @@ import { SaveSlot } from './SaveStatus'
 import { Stranded } from './Stranded'
 import { writeIn } from './writing'
 
+const calendarPage = chunk(() => import('../calendar/CalendarPage'))
 const automationPage = chunk(() => import('../automation/AutomationPage'))
 const passwordsPage = chunk(() => import('../passwords/PasswordsPage'))
 
@@ -91,7 +92,9 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
     <main
       className="main"
       id="main"
-      data-fills={route.name === 'files' || (place && fillsMain(place.kind)) ? '' : undefined}
+      data-fills={
+        route.name === 'files' || route.name === 'calendar' || (place && fillsMain(place.kind)) ? '' : undefined
+      }
     >
       <header className="titlebar">
         {!wide ? (
@@ -159,10 +162,18 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
       </header>
 
       <div className="main-body">
-        {project && (route.name === 'files' || route.name === 'automation' || route.name === 'passwords') ? (
+        {project &&
+        (route.name === 'files' ||
+          route.name === 'calendar' ||
+          route.name === 'automation' ||
+          route.name === 'passwords') ? (
           <OnDemand
             key={route.name}
-            of={{ files: filesPage, automation: automationPage, passwords: passwordsPage }[route.name]}
+            of={
+              { files: filesPage, calendar: calendarPage, automation: automationPage, passwords: passwordsPage }[
+                route.name
+              ]
+            }
             fallback={
               <div className="page">
                 <Loading of="list" count={6}>
@@ -255,6 +266,11 @@ function Crumbs({
         )}
       </li>
       {route.name === 'files' ? <FileCrumbs route={route} /> : null}
+      {route.name === 'calendar' ? (
+        <li>
+          <span aria-current="page">{text.calendar.title}</span>
+        </li>
+      ) : null}
       {route.name === 'automation' ? (
         <li>
           <span aria-current="page">{text.automation.title}</span>

@@ -33,7 +33,7 @@ import {
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
 import { useOfferedKinds } from '../../state/offered'
-import { automationRoute, filesRoute, linkAnswered, navigate, passwordsRoute } from '../../state/router'
+import { automationRoute, calendarRoute, filesRoute, linkAnswered, navigate, passwordsRoute } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
@@ -257,6 +257,9 @@ export function RowMenu() {
     } else if (value === 'files') {
       navigate(filesRoute(project.id))
       setPanel('drawer', false)
+    } else if (value === 'calendar') {
+      navigate(calendarRoute(project.id))
+      setPanel('drawer', false)
     } else if (value === 'automation') {
       navigate(automationRoute(project.id))
       setPanel('drawer', false)
@@ -399,6 +402,9 @@ function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
     naming(target, onPage),
     [canFile(project) ? <SectionMenu key="section" project={project} fromRow={!onPage} /> : null],
     [
+      <Item key="calendar" value="calendar" icon={<AinaIcon name="calendar" />}>
+        {text.calendar.title}
+      </Item>,
       <Item key="files" value="files" icon={<AinaIcon name="folder" />}>
         {text.files.menu}
       </Item>,

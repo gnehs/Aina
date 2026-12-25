@@ -3,12 +3,13 @@ import { type ComponentProps, type DragEvent, type ReactNode, useEffect, useStat
 import { api } from '../../../api/client'
 import { can, isReadOnly, type Project } from '../../../domain'
 import { notify } from '../../../state/feedback'
-import { automationRoute, filesRoute, hrefOf, navigate, type Route } from '../../../state/router'
+import { automationRoute, calendarRoute, filesRoute, hrefOf, navigate, type Route } from '../../../state/router'
 import { addUploads } from '../../../state/uploads'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { carriesFiles, readDrop } from '../../files/drop'
 import { approachFiles, passBy } from '../../kinds/ahead'
+import { dayNumber, dayOf, today } from '../../kinds/database/dates'
 
 /** The way to what a project has besides its pages, with how much there is once that is known. */
 function Row({
@@ -33,6 +34,38 @@ function Row({
       <span className="home-row-count">{count}</span>
       <AinaIcon name="alt-arrow-right" />
     </a>
+  )
+}
+
+/** How much is on the calendar in the next seven days, said only when something is. */
+export function CalendarRow({ project }: { project: Project }) {
+  const clock = useWorkspace((s) => s.clocks[project.id] ?? 0)
+  const [count, setCount] = useState('')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a moved clock means something was written
+  useEffect(() => {
+    let live = true
+    const from = today()
+    api.call('calendar.events', { projectId: project.id, from, to: dayOf(dayNumber(from) + 7) }).then(
+      (r) => {
+        const [found] = r.projects
+        const n = found && 'events' in found ? found.events.length : 0
+        if (live) setCount(n ? text.calendar.soon(n) : '')
+      },
+      () => live && setCount(''),
+    )
+    return () => {
+      live = false
+    }
+  }, [project.id, clock])
+  return (
+    <Row
+      to={calendarRoute(project.id)}
+      icon={<AinaIcon name="calendar" />}
+      name={text.calendar.title}
+      count={count}
+      aria-label={text.calendar.openFor(project.name)}
+      aria-description={count}
+    />
   )
 }
 

@@ -11,6 +11,8 @@ export type CalendarItem = {
   /** The last day it is on. One before the start is not drawn. */
   readonly end?: string | undefined
   readonly color?: OptionColor | undefined
+  /** Where it is from, for whoever cannot see its color. */
+  readonly from?: string | undefined
   /** Whether it can be dragged, or moved by key, to another day. */
   readonly movable: boolean
 }

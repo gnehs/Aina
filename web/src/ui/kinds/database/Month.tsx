@@ -12,7 +12,8 @@ import {
 } from 'react'
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
-import { clampDay, type Dates, dayNumber, dayOf, dragDates, monthFrom, today, weeksOf } from './dates'
+import { useToday } from '../../hooks'
+import { clampDay, type Dates, dayNumber, dayOf, dragDates, monthFrom, weeksOf } from './dates'
 import { startDrag } from './drag'
 import { RowList, useMoved } from './laid'
 import { type CalendarItem, itemsOn, layoutMonth, nearestTo, type Segment, spanOf, touches } from './month-layout'
@@ -22,9 +23,21 @@ const t = text.database.views
 const ITEM = 26
 /** The day's number, and room to breathe under the last item. */
 const DAY_HEAD = 34
-const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
+export const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
 
-const monthDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
+/** What a month says of what is on it. `nearest` is left out by one that always opens on this month. */
+export type MonthWords = {
+  day(date: string, n: number): string
+  addOn(date: string): string
+  moreOn(n: number): string
+  listCut(n: number): string
+  nothing: string
+  nearest?(day: string): string
+  /** Said of what has no time, in the list of all of a day; without it that list has names only. */
+  allDay?: string
+}
+
+export const monthDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
 
 export function Month({
   items,
@@ -34,6 +47,8 @@ export function Month({
   onAdd,
   memory,
   tools,
+  words = t,
+  onMonth,
 }: {
   items: readonly CalendarItem[]
   compact: boolean
@@ -46,20 +61,24 @@ export function Month({
   memory?: { month?: string; picked?: string } | undefined
   /** Stands after the buttons that turn the months. */
   tools?: ReactNode
+  words?: MonthWords
+  /** Told which month is shown, by its first day, at first and at every turn. */
+  onMonth?: ((month: string) => void) | undefined
 }) {
-  const now = today()
+  const now = useToday()
   const root = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const ghost = useRef<HTMLDivElement>(null)
   const [carried, setCarried] = useState<CalendarItem | null>(null)
   const { said, moved } = useMoved(root)
   /** Opens where there is something to see: this month, or the nearest one that has anything. */
-  const [opened] = useState(() => nearestTo(items, monthFrom(now)) ?? now)
+  const [opened] = useState(() => (words.nearest ? (nearestTo(items, monthFrom(now)) ?? now) : now))
   const [month, setMonth] = useState(() => memory?.month ?? monthFrom(opened))
   const [picked, setPicked] = useState(() => memory?.picked ?? opened)
   useLayoutEffect(() => {
     if (memory) Object.assign(memory, { month, picked })
   }, [memory, month, picked])
+  useLayoutEffect(() => onMonth?.(month), [month, onMonth])
   const weeks = useMemo(() => weeksOf(month), [month])
   const nearest = useMemo(() => nearestTo(items, month), [items, month])
 
@@ -100,6 +119,13 @@ export function Month({
     setPicked(day)
   }
 
+  /** When something is, beside its name in the list of a day. */
+  const timeOf = (item: CalendarItem) => {
+    const [first, last] = spanOf(item)
+    if (last.slice(0, 10) > first.slice(0, 10)) return `${monthDay(first)}–${monthDay(last)}`
+    return item.start.slice(11) || words.allDay
+  }
+
   /** `segment` is the piece of a bar, in the month; anything else is one day's button. */
   const eventButton = (item: CalendarItem, day: string, segment?: Segment) => {
     const [first, last] = spanOf(item)
@@ -123,7 +149,18 @@ export function Month({
         style={bar ? ({ '--days': bar.days } as CSSProperties) : undefined}
         tabIndex={rest ? -1 : undefined}
         aria-hidden={rest || undefined}
-        aria-label={long ? text.joins.details([item.title, t.span(showDate(first), showDate(last))]) : undefined}
+        aria-label={
+          long || item.from
+            ? text.joins.details(
+                [
+                  time && !long ? time : '',
+                  item.title,
+                  long ? t.span(showDate(first), showDate(last)) : '',
+                  item.from ?? '',
+                ].filter(Boolean),
+              )
+            : undefined
+        }
         aria-description={item.movable ? t.monthKeys : undefined}
         onClick={() => onOpen(item.id)}
         onMouseDown={rest ? (e) => e.preventDefault() : undefined}
@@ -175,7 +212,7 @@ export function Month({
   }
   const add = (day: string) =>
     onAdd ? (
-      <IconButton className="db-day-add" label={t.addOn(showDate(day))} onClick={() => onAdd(day)}>
+      <IconButton className="db-day-add" label={words.addOn(showDate(day))} onClick={() => onAdd(day)}>
         <AinaIcon name="add" />
       </IconButton>
     ) : null
@@ -195,9 +232,9 @@ export function Month({
         <Button small onClick={() => show(now)}>
           {text.database.edit.today}
         </Button>
-        {nearest ? (
+        {nearest && words.nearest ? (
           <Button small variant="ghost" onClick={() => show(nearest)}>
-            {t.nearest(nearest)}
+            {words.nearest(nearest)}
           </Button>
         ) : null}
         {tools}
@@ -213,7 +250,7 @@ export function Month({
             'data-day': day,
             ...dataAttrs({ 'data-outside': !day.startsWith(month.slice(0, 7)), 'data-today': day === now }),
           }
-          const label = t.day(showDate(day), all.length)
+          const label = words.day(showDate(day), all.length)
           const number = <span className="db-day-number">{Number(day.slice(8))}</span>
           if (compact) {
             return (
@@ -248,10 +285,14 @@ export function Month({
               )}
               {more ? (
                 <Popover presentation="popover">
-                  <PopoverTrigger className="db-day-more">{t.moreOn(more)}</PopoverTrigger>
+                  <PopoverTrigger className="db-day-more">{words.moreOn(more)}</PopoverTrigger>
                   <PopoverContent className="aina-popover db-popover" sideOffset={4}>
                     <PopoverTitle className="aina-popover-title">{showDate(day)}</PopoverTitle>
-                    <RowList items={all} onOpen={onOpen} />
+                    <RowList
+                      items={words.allDay ? all.map((item) => ({ ...item, time: timeOf(item) })) : all}
+                      onOpen={onOpen}
+                      cut={words.listCut}
+                    />
                   </PopoverContent>
                 </Popover>
               ) : null}
@@ -266,7 +307,7 @@ export function Month({
             {add(picked)}
           </div>
           {agenda.slice(0, 100).map((x) => eventButton(x, picked))}
-          {agenda.length ? null : <p className="db-note">{t.nothing}</p>}
+          {agenda.length ? null : <p className="db-note">{words.nothing}</p>}
         </div>
       ) : null}
       {carried ? (

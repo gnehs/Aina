@@ -105,6 +105,9 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId, { id, name }: T
   return session
 }
 
+/** The session of a table if this tab has one. */
+export const heldSession = (tableId: string) => sessions.get(tableId)
+
 const pages = new WeakMap<TableSession, TableLook>()
 
 /**
