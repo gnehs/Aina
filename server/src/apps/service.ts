@@ -43,7 +43,7 @@ import { builds } from './builds'
 import { isTextSource, type SourceFile } from './bundle'
 import { createDevPrograms, type DevSource } from './dev-program'
 import { endGit, gitStream, type Repo, repoAt } from './git'
-import { askedIn, createGoingLive, type Outcome, type Source } from './going-live'
+import { askedIn, createGoingLive, type GoingLiveDeps, type Outcome, type Source } from './going-live'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
 import { lockfileName, type Plan } from './packages/lockfile'
@@ -78,6 +78,8 @@ export type AppDeps = {
   readonly hasFolder: (view: ReadView, app: NodeId) => boolean
   /** Built in actions/, which this may not import. */
   readonly metaFor: (session: Session, action: string, reason: string | null) => WriteMeta
+  /** The restore point a version goes live after, made by snapshots/, which this may not import. */
+  readonly pointBefore: GoingLiveDeps['pointBefore']
   /** Who did something, with the pictures this caller may see. null: a caller that learns names only. */
   readonly pictured: (session: Session) => ((a: ActorSnapshot) => PicturedActor) | null
   /** The server an app is developed with, in the project's terminal. */
@@ -492,7 +494,7 @@ export function createApps(deps: AppDeps) {
   const sourcesAt = async (h: Handle, nodeId: NodeId, heads: readonly string[]): Promise<Source[]> =>
     inputsAt(repoOf(h.project.id), heads, appOf(h.view(), nodeId))
   const goingLive = createGoingLive({
-    ...{ aina, gate, now: deps.now, metaFor: deps.metaFor, sourcesAt, trial: trialOf },
+    ...{ aina, gate, now: deps.now, metaFor: deps.metaFor, sourcesAt, trial: trialOf, pointBefore: deps.pointBefore },
   })
 
   /** What the owner has not seen yet of what an agent put live. */
@@ -768,7 +770,8 @@ export function createApps(deps: AppDeps) {
       if (number !== null) {
         const done = await goingLive.goBack(h.session, h.project.id, nodeId, number, note)
         if (!done.live) return fail.notAllowed(done.why)
-        return { live: true as const, number: done.number, opened: done.opened, ...noticesOf(done.number) }
+        const unsaved = done.noPoint && { note: t.noPointBack }
+        return { live: true as const, number: done.number, opened: done.opened, ...unsaved, ...noticesOf(done.number) }
       }
       await catchUp(h.session, h.project.id, appOf(h.view(), nodeId))
       const latest = builds.latest(store, nodeId)

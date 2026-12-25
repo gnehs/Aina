@@ -25,6 +25,7 @@ export const failpoints = [
   'run.answered',
   'hook.stored',
   'starter.between',
+  'publish.after_point',
 ] as const
 export type Failpoint = (typeof failpoints)[number]
 

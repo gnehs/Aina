@@ -1714,6 +1714,10 @@ When several agents share this connection (such as several bots on the same plat
     handOver:
       'Give url to the user exactly as it is. They can open it to see a preview, then press Publish. Only the project owner can press it for this version, and you don’t need to wait.',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
+    /** A restore point made before a version went live, to whoever sees the app. */
+    pointName: (title: string, number: number) => `Before version ${number} of “${title}” went live`,
+    noPointBack:
+      'It went back, but no restore point could be made this time. Ask the owner to check the server’s disk space',
     held: {
       person: 'People publish the versions they push themselves',
       not_owners: 'Only the project owner’s agents can put a version live by themselves',
@@ -1727,6 +1731,8 @@ When several agents share this connection (such as several bots on the same plat
       person_chose: 'After this version was pushed, the owner chose the version that’s live now',
       went_back: 'Since going back to an older version, this app’s own code hasn’t been changed',
       not_back: 'You can only go back to the version the owner chose last, or to versions that were live after it',
+      no_point:
+        'No restore point could be made before going live, so the old version stays. The server’s disk may be full: ask the owner to check, then publish',
       outdated: 'This isn’t the newest code in the repo. Look at the build result with get_app first',
     },
     access: {
@@ -1776,6 +1782,8 @@ ${lines}`,
       notAnApp: 'This node isn’t an app',
       noBuild: 'This version wasn’t found, or it wasn’t built successfully',
       alreadyLive: 'This version is already live',
+      noPoint:
+        'No restore point could be made, so this version didn’t go live and the old one stays. The server’s disk may be full; the server log says why',
       notLive: 'This app isn’t live, so there’s nothing to unpublish',
       notBuiltYet:
         'Nothing has been built yet, so there’s no version to publish. Use get_app first. It waits for the build to finish',

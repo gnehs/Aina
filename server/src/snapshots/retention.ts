@@ -4,6 +4,7 @@
  *   - auto points younger than 2 days are all kept
  *   - from 2 to 30 days, the newest auto point of each day is kept
  *   - auto points older than 30 days are deleted
+ *   - `keep` is never deleted, and takes no day's place from the point that would have had it
  * Pure: the caller passes the points, the clock, and how to name a day (the server's time zone).
  */
 export type RetentionInput = { readonly id: string; readonly at: string; readonly kind: 'manual' | 'auto' }
@@ -15,6 +16,7 @@ export function retentionDrops(
   points: readonly RetentionInput[],
   now: Date,
   dayOf: (d: Date) => string = utcDay,
+  keep: ReadonlySet<string> = new Set(),
 ): string[] {
   const drop: string[] = []
   const keptDays = new Set<string>()
@@ -32,5 +34,5 @@ export function retentionDrops(
     if (keptDays.has(d)) drop.push(p.id)
     else keptDays.add(d)
   }
-  return drop
+  return drop.filter((id) => !keep.has(id))
 }

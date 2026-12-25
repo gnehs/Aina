@@ -2,8 +2,8 @@ import { join } from 'node:path'
 import type { WriteMeta } from '../changes/committer'
 import type { ActorSnapshot } from '../core/actor'
 import type { ChangeRecord } from '../core/change'
-import { fail } from '../core/errors'
-import { asRev, newId, type RestorePointId } from '../core/ids'
+import { Abort, fail } from '../core/errors'
+import { asRev, type NodeId, newId, type RestorePointId } from '../core/ids'
 import { text } from '../core/text'
 import { type Handle, storeOf } from '../gate/gate'
 import { createView, type ReadView } from '../gate/view'
@@ -11,11 +11,29 @@ import { failpoint } from '../store/failpoint'
 import { removeDbFiles, sha256File } from '../store/files'
 import type { ProjectStore } from '../store/project-store'
 import { type Db, openDb } from '../store/sqlite'
-import { type Extracted, ensurePointSchema, extract, extractSlowly, ingest, storedPointIds, sweep } from './points'
+import {
+  type Extracted,
+  ensurePointSchema,
+  extract,
+  extractSlowly,
+  hasPoint,
+  ingest,
+  storedPointIds,
+  sweep,
+} from './points'
 
 export type RestorePointKind = 'manual' | 'auto'
 export type RestorePointCause =
-  'manual' | 'hourly' | 'before_rewind' | 'before_retire' | 'before_migration' | 'before_schema_change'
+  | 'manual'
+  | 'hourly'
+  | 'before_rewind'
+  | 'before_retire'
+  | 'before_migration'
+  | 'before_schema_change'
+  | 'before_publish'
+
+/** The version of an app that was about to go live. */
+export type AppVersion = { readonly nodeId: NodeId; readonly number: number }
 
 export type RestorePoint = {
   readonly id: RestorePointId
@@ -25,7 +43,15 @@ export type RestorePoint = {
   readonly cause: RestorePointCause
   readonly name: string | null
   readonly by: ActorSnapshot
+  /**
+   * For `before_publish`, what it was made for. It has no `name` of its own: whoever reads it gets one in
+   * their language, and only if they see the app (actions/services.ts).
+   */
+  readonly app?: AppVersion
 }
+
+/** The point to go back to from a publish. `drop` takes away one made for it, never one that was there. */
+export type PointBefore = { readonly id: RestorePointId; readonly drop: () => void }
 
 type PointRow = Omit<RestorePoint, 'by'> & { by: string; sha256: string }
 
@@ -47,7 +73,9 @@ const toPoint = (r: PointRow): RestorePoint => ({
   clock: r.clock,
   kind: r.kind,
   cause: r.cause,
-  name: r.name,
+  ...(r.cause === 'before_publish' && r.name !== null
+    ? { name: null, app: JSON.parse(r.name) as AppVersion }
+    : { name: r.name }),
   by: JSON.parse(r.by) as ActorSnapshot,
 })
 
@@ -164,6 +192,33 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
   }
 
   /**
+   * The point a version of an app goes live after (docs/decisions/71): the newest one if nothing was written
+   * since, or a new one. null when none can be made, which the server's log says why.
+   *
+   * The same clock is the same content. Whatever changes data.db goes through the committer, which moves the
+   * clock, a push that moves main included; a rewind sets a clock above every one there was. What is written
+   * without moving it is computed from the content again: formula results, the search index, a migration.
+   */
+  function beforePublish(h: Handle, by: ActorSnapshot, app: AppVersion): PointBefore | null {
+    const store = storeOf(h)
+    try {
+      store.drain()
+      const [newest] = listIn(store)
+      // Asked of points.db as well: a list in log.db is no use without the pages.
+      if (newest && newest.clock === store.clock().clock && hasPoint(store.points, newest.id)) {
+        return { id: newest.id, drop: () => {} }
+      }
+      const name = JSON.stringify(app)
+      const made = createIn(store, { kind: 'auto', cause: 'before_publish', name, by })
+      return { id: made.id, drop: () => removeIn(store, [made.id]) }
+    } catch (error) {
+      if (error instanceof Abort) throw error
+      console.error(`restore points: none could be made of ${store.id} before an app goes live`, error)
+      return null
+    }
+  }
+
+  /**
    * Reads the project as it was at a point, filtered like any other read. A node this handle may not
    * reach now stays hidden in the past too. `read` is synchronous and gets the point's own facts along.
    * Taking a point out lets other requests in, so `current` gives the handle to read with afterwards.
@@ -262,6 +317,7 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
       input: { kind: RestorePointKind; cause: RestorePointCause; name?: string | null; by: ActorSnapshot },
     ) => createIn(storeOf(h), input),
     list: (h: Handle) => listIn(storeOf(h)),
+    beforePublish,
     readAt,
     rewind,
     /** Deletes a point and reclaims the pages no other point uses. */

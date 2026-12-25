@@ -21,6 +21,7 @@ import { text } from '../core/text'
 import { type Gate, type Handle, storeOf, type WriteHandle } from '../gate/gate'
 import type { ReadView } from '../gate/view'
 import type { AinaDb } from '../store/aina-db'
+import { failpoint } from '../store/failpoint'
 import type { ProjectStore } from '../store/project-store'
 import { builds } from './builds'
 
@@ -36,7 +37,14 @@ export const askedIn = (input: string) => input.split('#', 1)[0] ?? ''
 /** Why a version waits for a person instead, as whoever asked is told. */
 type Held = keyof typeof text.apps.held
 export type Outcome =
-  | { readonly live: true; readonly number: number; readonly opened: readonly string[]; readonly already: boolean }
+  | {
+      readonly live: true
+      readonly number: number
+      readonly opened: readonly string[]
+      readonly already: boolean
+      /** It went back to an older version, and no restore point could be made first. */
+      readonly noPoint?: true
+    }
   | { readonly live: false; readonly number: number | null; readonly why: string }
 
 export type GoingLiveDeps = {
@@ -44,6 +52,12 @@ export type GoingLiveDeps = {
   readonly gate: Gate
   readonly now: () => Date
   readonly metaFor: (session: Session, action: string, reason: string | null) => WriteMeta
+  /** The restore point a version goes live after (snapshots/engine.ts). null: none could be made. */
+  readonly pointBefore: (
+    h: Handle,
+    by: ActorSnapshot,
+    app: { readonly nodeId: NodeId; readonly number: number },
+  ) => { readonly id: string; readonly drop: () => void } | null
   readonly sourcesAt: (h: Handle, nodeId: NodeId, commits: readonly string[]) => Promise<readonly Source[]>
   /** Why the server side of a version does not run, tried now. null: it does, or there is none. */
   readonly trial: (h: Handle, build: ReadyBuild) => Promise<string | null>
@@ -192,25 +206,37 @@ export function createGoingLive(deps: GoingLiveDeps) {
     return opens
   }
 
-  function put(session: Session, h: Developer, build: ReadyBuild, was: AppBuild | null, reason: string): string[] {
+  /**
+   * Makes a version the live one, after a restore point of the project as it is now. A newer version does not
+   * go live without one. Going back to an older one is never held up: that is how harm is stopped.
+   */
+  function put(session: Session, h: Developer, build: ReadyBuild, was: AppBuild | null, reason: string): Outcome {
     const meta = deps.metaFor(session, 'apps.publish', reason)
     const at = deps.now().toISOString()
-    // Aina.db first, and in one piece: stopped before the version is live, the next try finds the addresses
-    // it opened in the notice, which nobody is shown until then.
-    const opened = aina.transaction(() => {
-      const opened = admit(h, build)
-      aina.appNotices.put({
-        ...{ nodeId: build.nodeId, projectId: h.project.id, buildId: build.id, number: build.number },
-        ...{ before: was?.id ?? null, message: reason, by: meta.actor, opened, at },
+    const point = deps.pointBefore(h, meta.actor, { nodeId: build.nodeId, number: build.number })
+    if (!point && build.number > (was?.number ?? 0)) return held(build.number, 'no_point')
+    try {
+      failpoint('publish.after_point')
+      // Aina.db first, and in one piece: stopped before the version is live, the next try finds the addresses
+      // it opened in the notice, which nobody is shown until then.
+      const opened = aina.transaction(() => {
+        const opened = admit(h, build)
+        aina.appNotices.put({
+          ...{ nodeId: build.nodeId, projectId: h.project.id, buildId: build.id, number: build.number },
+          ...{ before: was?.id ?? null, message: reason, by: meta.actor, opened, at },
+        })
+        return opened
       })
-      return opened
-    })
-    commit(h, meta, storeOf(h).clock().clock, (tx) => {
-      tx.put(appsTable, { ...appIn(tx, build.nodeId), live: build.id })
-      const detail = { change: 'app_published', number: build.number, before: was?.number ?? null } as const
-      tx.detail(opened.length ? { ...detail, opened } : detail)
-    })
-    return opened
+      commit(h, meta, storeOf(h).clock().clock, (tx) => {
+        tx.put(appsTable, { ...appIn(tx, build.nodeId), live: build.id })
+        const detail = { change: 'app_published', number: build.number, before: was?.number ?? null } as const
+        tx.detail({ ...detail, ...(opened.length && { opened }), ...(point && { point: point.id }) })
+      })
+      return { live: true, number: build.number, opened, already: false, ...(!point && { noPoint: true as const }) }
+    } catch (e) {
+      point?.drop()
+      throw e
+    }
   }
 
   /** The last time anybody went back to an older version. */
@@ -257,8 +283,7 @@ export function createGoingLive(deps: GoingLiveDeps) {
         (from.rev <= chosen.rev || build.at < chosen.at ? 'person_chose' : null) ??
         (reason === null && from.rev <= wentBack(choices).rev ? 'went_back' : null)
       if (why) return held(build.number, why)
-      const opened = put(session, h, build, builds.find(store, app.live ?? ''), reason ?? build.message)
-      return { live: true, number: build.number, opened, already: false }
+      return put(session, h, build, builds.find(store, app.live ?? ''), reason ?? build.message)
     }
     return held(null, 'outdated')
   }
@@ -292,8 +317,7 @@ export function createGoingLive(deps: GoingLiveDeps) {
       (seesAll(view, build.manifest) ? null : 'node')
     if (why) return held(number, why)
     if (broken !== null) return { live: false, number, why: broken }
-    const opened = put(session, h, build, builds.find(store, app.live ?? ''), reason)
-    return { live: true, number, opened, already: false }
+    return put(session, h, build, builds.find(store, app.live ?? ''), reason)
   }
 
   const already = (number: number): Outcome => ({ live: true, number, opened: [], already: true })

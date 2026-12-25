@@ -43,3 +43,10 @@ test('two auto points from the same millisecond: the later id is the one kept, w
   expect(retentionDrops([a, b], now)).toEqual(['rp_01A'])
   expect(retentionDrops([b, a], now)).toEqual(['rp_01A'])
 })
+
+test('a point that is held on to is kept beside the one its day keeps, not in its place', () => {
+  const day = [auto('newest', 75), auto('held', 80), auto('other', 84), auto('old', 31 * 24)]
+  expect(retentionDrops(day, now, undefined, new Set(['held', 'old'])).sort()).toEqual(['other'])
+  // Being the newest of its day already, it changes nothing for the others.
+  expect(retentionDrops(day, now, undefined, new Set(['newest'])).sort()).toEqual(['held', 'old', 'other'])
+})

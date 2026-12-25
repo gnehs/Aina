@@ -1485,6 +1485,9 @@ const words = {
     },
     handOver: '把 url 原样交给用户，打开可以预览再按“上线”。这一版只有项目所有者能按，不用等。',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
+    /** A restore point made before a version went live, to whoever sees the app. */
+    pointName: (title: string, number: number) => `“${title}”第 ${number} 版上线前`,
+    noPointBack: '已经换回去了，但这次没有建成还原点。请所有者看服务器的存储空间',
     held: {
       person: '人推的版本由人自己上线',
       not_owners: '只有项目所有者的 AI 伙伴能自己上线',
@@ -1497,6 +1500,7 @@ const words = {
       person_chose: '所有者在这一版推上来之后，选了现在的版本',
       went_back: '换回旧版之后，这个 APP 自己的程序还没有改过',
       not_back: '只能换回所有者最后选的那一版，或那之后上线过的版本',
+      no_point: '建不出上线前的还原点，旧版照常。可能是服务器的存储空间满了，请所有者看过再上线',
       outdated: '这不是 repo 现在最新的程序。先用 get_app 看构建的结果',
     },
     access: {
@@ -1545,6 +1549,7 @@ ${lines}`,
       notAnApp: '这个节点不是 APP',
       noBuild: '找不到这个版本，或它没有构建成功',
       alreadyLive: '这个版本已经在线上了',
+      noPoint: '建不出上线前的还原点，所以没有上线，旧版照常。可能是服务器的存储空间满了，原因写在服务器记录里',
       notLive: '这个 APP 没有上线，不需要下线',
       notBuiltYet: '还没有构建，所以没有版本可以上线。先用 get_app，它会等构建完成再返回',
       nothingToPublish: '最近一次构建没有成功，先用 get_app 看错误，修好再 push',

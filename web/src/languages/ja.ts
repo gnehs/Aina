@@ -20,6 +20,7 @@ const causeName = {
   before_retire: 'アーカイブ前に自動作成',
   before_migration: 'アップグレード前に自動作成',
   before_schema_change: '列の変更前に自動作成',
+  before_publish: '公開前に自動作成',
 } as const
 
 /** Rows by name: 「伏見稲荷」「嵐山」など5行. Rows without a name only count. */
