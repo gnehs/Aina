@@ -841,8 +841,42 @@ img.ProseMirror-separator {
   gap: 32px;
 }
 
+.doc-markdown-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
 .doc-markdown-panes {
   display: none;
+}
+
+/* One row, which slides sideways where it does not fit. */
+.doc-toolbar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  & > * {
+    flex: none;
+  }
+}
+
+.doc-toolbar-line {
+  inline-size: 1px;
+  block-size: 20px;
+  margin-inline: 4px;
+  background: var(--aina-line);
+}
+
+.doc-toolbar-keys {
+  margin-inline-start: 8px;
 }
 
 /* The box, and the ruler that finds where each block begins in it: what wraps the text must be the same. */
@@ -894,8 +928,24 @@ img.ProseMirror-separator {
       display: none;
     }
   }
+  /* Stays at the top while the page scrolls under it. */
+  .doc-markdown-head {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    padding-block: 4px;
+    background: var(--aina-paper);
+  }
+  .doc-markdown[data-pane="preview"] .doc-toolbar {
+    display: none;
+  }
+  .doc-toolbar .aina-icon-button {
+    min-inline-size: 40px;
+    min-block-size: 40px;
+  }
   .doc-markdown-panes {
     display: flex;
+    flex: none;
     gap: 4px;
 
     & [aria-pressed="true"] {
@@ -980,10 +1030,16 @@ img.ProseMirror-separator {
 
   .doc-markdown {
     flex: 1 1 0;
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     align-items: stretch;
     gap: 0;
-    min-block-size: 240px;
+    min-block-size: 280px;
+  }
+
+  .doc-markdown-head {
+    min-block-size: 40px;
+    padding-inline: 12px;
+    border-block-end: 1px solid var(--aina-line);
   }
 
   .doc-source,

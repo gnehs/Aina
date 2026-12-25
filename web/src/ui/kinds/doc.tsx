@@ -257,6 +257,7 @@ function Doc({ shown }: { shown: Shown }) {
             session={session}
             onHandle={setSource}
             onPictures={upload}
+            onPickPicture={insertAt}
           />
         ) : (
           <DocEditor
