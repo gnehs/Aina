@@ -293,7 +293,10 @@ export class TableSession {
   }
   private readonly listeners = new Set<() => void>()
 
-  constructor(private readonly link: Link) {}
+  constructor(
+    private readonly link: Link,
+    readonly tableId = '',
+  ) {}
 
   /**
    * Puts what is in editors that are still open with the other changes here. False when one of them
@@ -509,7 +512,7 @@ export class TableSession {
 
   private opening: Promise<void> | null = null
   /** The table is about to be on the screen: reads what is new, or all of it if that is not under way already. */
-  open(): Promise<void> {
+  open(): Promise<unknown> {
     if (this.ready) return this.sync()
     this.opening ??= this.load().finally(() => {
       this.opening = null
@@ -578,14 +581,19 @@ export class TableSession {
     this.render()
   }
 
-  /** Reads what changed since `basis` and folds it in under the person's own changes. */
-  sync(): Promise<void> {
+  /**
+   * Reads what changed since `basis` and folds it in under the person's own changes. False when the reading
+   * did not get an answer, and so is worth asking again.
+   */
+  sync(): Promise<boolean> {
     return this.run(async () => {
       try {
         await this.syncNow()
       } catch (error) {
-        if (failureOf(error).code === 'not_found') this.missing()
+        if (failureOf(error).code !== 'not_found') return false
+        this.missing()
       }
+      return true
     })
   }
 
