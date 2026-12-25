@@ -478,6 +478,8 @@ docker compose pull && docker compose up -d
 
 `main` 每週一會用當週的 Debian 和 Alpine 套件（包括 Chromium）重新發佈，所以沒有新版本時，每週跑一次上面那行就拿得到安全修補。版本號的標籤（例如 `1.2.3`）發佈後不再更新。
 
+現在跑的是哪一版，看「設定 → 關於」：有版本和 commit。
+
 [版本說明](https://github.com/gnehs/Aina/releases)提到 `compose.yaml` 有改時，要[更新 compose.yaml](#更新-composeyaml)，再跑上面那行。
 
 ### 更新 compose.yaml
