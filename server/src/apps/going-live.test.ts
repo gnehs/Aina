@@ -1,8 +1,11 @@
 /** Which versions agents push go live by themselves (docs/decisions/54), with real git and a real server. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import type { BackendRunner } from '../backend/contract'
+import { mintSession } from '../core/actor'
+import { scopeOf } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
+import { storeOf } from '../gate/gate'
 import {
   type Checkout,
   checkout,
@@ -630,4 +633,273 @@ test('an agent whose build has to wait for npm is told that it has to put it liv
   expect(said).toContain('publish_app')
   s.advance(61_000)
   expect(await went()).toMatchObject({ live: true })
+})
+
+/** docs/decisions/71: the project as it was before a newer version went live, to go back to in one press. */
+describe('the restore point before an app goes live', () => {
+  type Point = { id: string; at: string; cause: string; name: string | null }
+  const points = async (session = ann.session) =>
+    (await s.world.ok<{ points: Point[] }>(session, 'timemachine.list_restore_points', { projectId: project })).points
+  const published = async () => (await points()).filter((p) => p.cause === 'before_publish')
+  const titlesAt = async (pointId: string) =>
+    (
+      await s.world.ok<{ tree: { title: string }[] }>(ann.session, 'timemachine.tree_at', {
+        projectId: project,
+        pointId,
+      })
+    ).tree.map((n) => n.title)
+  const note = (title: string, session = ann.session) => createNode(s.world, session, project, 'doc', title)
+  const offer = async () => (await app()).rewind
+  const rewind = (pointId: string) =>
+    s.world.ok<{ before: string }>(ann.session, 'timemachine.rewind', {
+      projectId: project,
+      pointId,
+    })
+  const store = () => {
+    const h = s.world.aina.gate.open(ann.session, project, { mode: 'read', role: 'view' })
+    if (!h.ok) throw new Error(h.error.code)
+    return storeOf(h.value)
+  }
+  /** As a disk that is full or a damaged file would have it: no point can be made until `mend`. */
+  const breakPoints = () => store().points.run('ALTER TABLE chunk RENAME TO chunk_gone')
+  const mend = () => store().points.run('ALTER TABLE chunk_gone RENAME TO chunk')
+
+  test('is made for a push, for publish_app and for the owner, with what was there the moment before', async () => {
+    await push('第一版', {}, server('一'))
+    expect((await published()).map((p) => p.name)).toEqual(['「地圖」第 2 版上線前'])
+
+    // Written while the second version's server is tried out, the one long wait before it goes live.
+    tries = 0
+    meanwhile = async () => {
+      await note('試跑時寫的')
+    }
+    await push('第二版', {}, server('二'))
+    const [second] = await published()
+    expect(second?.name).toBe('「地圖」第 3 版上線前')
+    expect(await titlesAt(second?.id ?? '')).toContain('試跑時寫的')
+    expect(await offer()).toBeNull()
+
+    // Back to the first by publish_app, and to the newest again.
+    await went(bot, { number: 2 })
+    expect((await published())[0]?.name).toBe('「地圖」第 2 版上線前')
+    await went()
+    expect((await published())[0]?.name).toBe('「地圖」第 3 版上線前')
+
+    // By the owner: going back and going on each make one, taking it down makes none.
+    await note('一')
+    await choose(2)
+    await note('二')
+    await choose(3)
+    const before = (await published()).length
+    await note('三')
+    await choose(null)
+    expect((await published()).length).toBe(before)
+  })
+
+  test('is the newest point when nothing was written since it, and a refused write leaves that one', async () => {
+    await act('apps.set_auto_publish', { on: false })
+    await push('第一版')
+    await s.world.ok(ann.session, 'timemachine.create_restore_point', { projectId: project, name: '手動' })
+    const [manual] = await points()
+    const { basis } = await app()
+    const buildId = (await versionOf(2))?.buildId ?? ''
+    const refused = await s.world.invoke(ann.session, 'apps.publish', {
+      ...{ projectId: project, nodeId: page, basis: 0, buildId },
+    })
+    expect(refused.ok).toBe(false)
+    expect((await points()).map((p) => p.id)).toEqual([manual?.id ?? ''])
+    await s.world.ok(ann.session, 'apps.publish', { projectId: project, nodeId: page, basis, buildId })
+    expect((await points()).map((p) => [p.id, p.name])).toEqual([[manual?.id ?? '', '手動']])
+    await note('上線後寫的')
+    expect(await offer()).toMatchObject({ point: manual?.id, number: 2, before: null, total: 1 })
+
+    // A write that was refused takes away the point made for it.
+    await push('第二版')
+    const count = (await points()).length
+    const second = (await versionOf(3))?.buildId ?? ''
+    const late = await s.world.invoke(ann.session, 'apps.publish', {
+      ...{ projectId: project, nodeId: page, basis: 0, buildId: second },
+    })
+    expect(late.ok).toBe(false)
+    expect((await points()).length).toBe(count)
+  })
+
+  test('that cannot be made keeps a newer version off with nothing left behind, and never an older one', async () => {
+    await push('第一版')
+    await push('第二版')
+    await went(bot, { number: 2 })
+    await act('apps.dismiss_notice', { nodeId: page, number: 2 })
+    await act('apps.set_auto_publish', { on: false })
+    await push('第三版', { sites: ['tiles.example.com'] })
+    await act('apps.set_auto_publish', { on: true })
+    await note('讓時鐘往前')
+    const before = await points()
+    // The server log is where the reason goes.
+    const said = spyOn(console, 'error').mockImplementation(() => {})
+    breakPoints()
+
+    expect(await push('第四版', { sites: ['tiles.example.com'] })).toContain(held.no_point)
+    expect(await went()).toMatchObject({ live: false, why: held.no_point, url: expect.stringContaining('?ask=') })
+    const now = await app()
+    expect([now.live?.number, now.notice, now.reach.open]).toEqual([2, null, []])
+    expect(now.versions.find((v) => v.number === 5)).toMatchObject({ published: false })
+    const by = await publish(s.world, ann, project, page, now.versions[0]?.buildId ?? '')
+    expect(by).toMatchObject({ ok: false, error: { message: text.apps.issues.noPoint } })
+    expect(await points()).toEqual(before)
+
+    mend()
+    expect(await went()).toMatchObject({ live: true, number: 5 })
+    await note('又寫了')
+    breakPoints()
+    expect(await went(bot, { number: 2 })).toMatchObject({ live: true, number: 2, note: text.apps.noPointBack })
+    await choose(null)
+    await note('再寫')
+    mend()
+    await choose(5)
+    await note('最後')
+    breakPoints()
+    const back = await publish(s.world, ann, project, page, (await versionOf(2))?.buildId ?? '')
+    expect(back).toMatchObject({ ok: true, value: { noPoint: true, live: { number: 2 } } })
+    mend()
+    expect(said.mock.calls.length).toBeGreaterThan(0)
+    said.mockRestore()
+  })
+
+  test('takes the data and the version back, and the newer one does not come back by itself', async () => {
+    const list = await createNode(s.world, ann.session, project, 'database', '行程')
+    await push('第一版', { write: [list] })
+    await push('第二版', { write: [list] })
+    expect(await offer()).toBeNull()
+
+    // What the app writes, through someone who has it open; a person; an agent.
+    const scope = scopeOf(
+      project,
+      { id: page, title: '地圖' },
+      { read: [], write: [list], files: false, sites: [] },
+      false,
+    )
+    const inApp = mintSession(di.session.actor, { kind: 'app', appId: page }, scope)
+    const write = async (session = ann.session) => {
+      const { basis } = await app()
+      await s.world.ok(session, 'database.write_rows', {
+        ...{ projectId: project, nodeId: list, basis, rows: [{ cells: {} }], reason: '寫' },
+      })
+    }
+    await write(inApp)
+    await write(inApp)
+    await write(di.session)
+    await write(s.world.agentSession(bot))
+    await note('我寫的')
+    // Another app's going live is nobody's data.
+    const other = await createNode(s.world, ann.session, project, 'app', '別的')
+    await overview(s.world, ann.session, project, other)
+
+    const found = await offer()
+    expect(found).toMatchObject({ number: 3, before: 2, more: false, name: '「地圖」第 3 版上線前' })
+    const writers = found?.writers.map((w) => [w.app, w.app ? null : 'name' in w.actor && w.actor.name, w.count])
+    expect(writers?.[0]).toEqual([true, null, 2])
+    expect(writers).toContainEqual([false, '迪迪', 1])
+    expect(writers).toContainEqual([false, '夥伴甲', 1])
+    expect(found?.total).toBe(writers?.reduce((sum, w) => sum + (w[2] as number), 0))
+
+    const undo = await rewind(found?.point ?? '')
+    const after = await app()
+    expect([after.live?.number, after.rewind]).toEqual([2, null])
+    expect(await titlesAt(undo.before)).toContain('我寫的')
+    expect(
+      (await s.world.ok<{ tree: { title: string }[] }>(ann.session, 'projects.get', { projectId: project })).tree.map(
+        (n) => n.title,
+      ),
+    ).not.toContain('我寫的')
+    // main still has the second version's code, and a look does not put it live.
+    await anns.git('pull', '-q', '--rebase')
+    expect(await Bun.file(`${anns.dir}/${folder}/src/main.tsx`).text()).toContain('第二版')
+    expect(await live()).toBe(2)
+
+    // Changing their mind: the second is live again with its data, and it was chosen, so not offered again.
+    await rewind(undo.before)
+    const again = await app()
+    expect([again.live?.number, again.rewind]).toEqual([3, null])
+    expect(await push('第三版', { write: [list] })).toContain('上線了')
+    await note('之後')
+    expect(await offer()).toMatchObject({ number: 4, before: 3, total: 1 })
+  })
+
+  test('stays on offer after going back a version, until a newer one goes live', async () => {
+    await push('第一版')
+    await note('第一版寫的')
+    await push('第二版')
+    await note('第二版寫的')
+    const found = await offer()
+    await choose(2)
+    expect(await offer()).toMatchObject({ point: found?.point, number: 3, before: 2, total: 1 })
+    await push('第三版')
+    expect(await offer()).toBeNull()
+    await note('第三版寫的')
+    expect(await offer()).toMatchObject({ number: 4, before: 2 })
+    await s.world.ok(ann.session, 'timemachine.delete_restore_point', {
+      projectId: project,
+      pointId: (await offer())?.point ?? '',
+    })
+    expect(await offer()).toBeNull()
+  })
+
+  test('is offered to the owner alone, and its name tells nobody a title that is kept from them', async () => {
+    await push('第一版')
+    await note('寫了')
+    expect(await offer()).not.toBeNull()
+    const viewer = s.world.user('看看')
+    s.world.grant(viewer, project, 'view', ann)
+    for (const who of [di.session, viewer.session, s.world.agentSession(bot)]) {
+      expect((await overview(s.world, who, project, page)).rewind).toBeNull()
+    }
+    // The history does not say which point it was.
+    const listed = await s.world.ok(s.world.agentSession(bot), 'history.list_changes', { projectId: project })
+    const read = await s.world.ok(ann.session, 'history.read_changes', { projectId: project })
+    expect(JSON.stringify([listed, read])).toContain('app_published')
+    expect(JSON.stringify([listed, read])).not.toContain('"point"')
+
+    s.world.hide(ann, project, page)
+    const theirs = await points(s.world.agentSession(bot))
+    expect(theirs.map((p) => [p.cause, p.name])).toContainEqual(['before_publish', null])
+    expect(JSON.stringify(theirs)).not.toContain('地圖')
+    expect(JSON.stringify(theirs)).not.toContain(page)
+    expect((await published())[0]?.name).toBe('「地圖」第 2 版上線前')
+  })
+
+  test('counts no further than a thousand', async () => {
+    await push('第一版')
+    const { rev } = store().log.get<{ rev: number }>('SELECT max(rev) AS rev FROM changes') ?? { rev: 0 }
+    for (let i = 1; i <= 1001; i++) {
+      store().log.run(
+        `INSERT INTO changes (id, kind, rev, at, actor, actor_key, via, action, reason_is_claim, group_id)
+         VALUES (?, 'content', ?, '', ?, 'user:x', '{"kind":"web"}', 'x', 0, 'g')`,
+        [`chg_${i}`, rev + i, JSON.stringify({ kind: 'human', userId: ann.id, name: '安安' })],
+      )
+    }
+    expect(await offer()).toMatchObject({ total: 1000, more: true })
+  })
+
+  test('is kept for 30 days from when the version went live, beside the one kept for each day', async () => {
+    await push('第一版')
+    await note('寫了')
+    const mine = (await offer())?.point ?? ''
+    // A newer point of the same day, which is the one the day would keep anyway.
+    await s.world.ok(ann.session, 'timemachine.create_restore_point', { projectId: project })
+    await note('又寫了')
+    s.world.aina.pointSchedule.tick()
+    const day = 24 * 60 * 60 * 1000
+    const has = async () => (await points()).some((p) => p.id === mine)
+    for (const [days, kept] of [
+      [3, true],
+      [29, true],
+      [31, false],
+    ] as const) {
+      s.advance(days * day - (days === 3 ? 0 : days === 29 ? 3 * day : 29 * day))
+      await note(`第 ${days} 天`)
+      s.world.aina.pointSchedule.tick()
+      expect(await has()).toBe(kept)
+    }
+    expect(await offer()).toBeNull()
+  })
 })

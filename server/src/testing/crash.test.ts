@@ -6,8 +6,10 @@ import type { ProjectId } from '../core/ids'
 import { storeOf } from '../gate/gate'
 import { trackedTables } from '../registry'
 import type { Failpoint } from '../store/failpoint'
+import { createNode, overview, publish, serveWorld } from './apps'
 import { filesClient } from './files'
 import { logInvariantProblems } from './invariant'
+import { until } from './live-server'
 import { cleanupTempDirs, tempDir } from './tmp'
 import { createWorld, type TestUser, type World } from './world'
 
@@ -191,3 +193,23 @@ for (const [point, listed] of [
     w.close()
   })
 }
+
+test('killed after the point an app goes live after is made: what was there stays, and it can go live', async () => {
+  const site = serveWorld()
+  const ann = site.world.user('小安')
+  const projectId = await site.world.createProject(ann)
+  const nodeId = await createNode(site.world, ann.session, projectId, 'app', '地圖')
+  const app = () => overview(site.world, ann.session, projectId, nodeId)
+  await until(async () => (await app()).latest?.number === 1)
+  const { basis, versions } = await app()
+  const buildId = versions[0]?.buildId ?? ''
+  killAt(site.world, ann, 'publish.after_point', 'apps.publish', { projectId, nodeId, basis, buildId })
+
+  expect([(await app()).live, (await app()).rewind]).toEqual([null, null])
+  expect(invariant(site.world, ann, projectId)).toEqual([])
+  expect(await everyPointReadable(site.world, ann, projectId)).toBe(1)
+  expect(await publish(site.world, ann, projectId, nodeId, buildId)).toMatchObject({ ok: true })
+  // Nothing was written since that point, so it is the one gone back to.
+  expect(await everyPointReadable(site.world, ann, projectId)).toBe(1)
+  await site.close()
+})
