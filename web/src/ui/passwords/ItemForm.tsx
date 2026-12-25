@@ -1,5 +1,5 @@
 import { AinaIcon, Button, Checkbox, IconButton, RadioGroup } from '@aina/ui'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import '../../styles/passwords.css'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
@@ -57,6 +57,7 @@ export function ItemForm({
   focus = true,
   onSave,
   onClose,
+  onDirty,
   children,
 }: {
   kind: Kind
@@ -69,6 +70,8 @@ export function ItemForm({
   focus?: boolean
   onSave: (values: ItemValues) => Promise<void>
   onClose?: () => void
+  /** Told whether anything here differs from what the form began with. */
+  onDirty?: (dirty: boolean) => void
   /** More to choose before saving. */
   children?: ReactNode
 }) {
@@ -84,6 +87,11 @@ export function ItemForm({
   )
   const [header, setHeader] = useState(item?.header ?? '')
   const [prefix, setPrefix] = useState(item?.prefix ?? '')
+  const filled = JSON.stringify([name, rows, anywhere, sites, agents, agreed, place, header, prefix])
+  const [began] = useState(filled)
+  const dirty = filled !== began
+  // Before the next key or press is looked at, which may be the Escape right after the last letter.
+  useLayoutEffect(() => onDirty?.(dirty), [dirty, onDirty])
   const added = useRef(0)
   /** The rows in the order they were sent, which is how the server says which one is wrong. */
   const sent = useRef<readonly string[]>([])

@@ -3117,6 +3117,10 @@ export const text = {
     saved: (name: string) => `已儲存「${name}」`,
     save: '儲存',
     cancel: '取消',
+    close: '關閉',
+    discardTitle: '捨棄填好的內容？',
+    discardBody: '還沒儲存，關掉就不見了。',
+    discard: '捨棄',
     name: '名稱',
     namePlaceholder: {
       login: '例如：電子發票',

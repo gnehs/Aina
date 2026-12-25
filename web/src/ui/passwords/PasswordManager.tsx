@@ -1,4 +1,4 @@
-import { AinaIcon, Button, Dialog, Loading, SegmentedControl } from '@aina/ui'
+import { AinaIcon, Button, Loading, SegmentedControl } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/passwords.css'
 import { useCallback, useEffect, useId, useState } from 'react'
@@ -10,6 +10,7 @@ import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { Confirm } from '../share/parts'
 import { TitlebarAdd } from './AddButton'
+import { GuardedDialog } from './GuardedDialog'
 import { ItemForm } from './ItemForm'
 import { type Item, type ItemValues, type Kind, kinds } from './item'
 
@@ -154,33 +155,36 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
               ))}
         </ul>
       )}
-      <Dialog
+      <GuardedDialog
         title={editor?.item ? t.editOf(editor.item.name) : t.addTitle}
         open={changes && (editor?.open ?? false)}
-        onOpenChange={(open) => !open && closeEditor()}
+        onClose={closeEditor}
         onClosed={() => setEditor(null)}
       >
-        {editor ? (
-          <div className="secret-dialog" key={editor.nth}>
-            {editor.item ? null : (
-              <SegmentedControl<Kind>
-                label={t.kindLabel}
-                options={kinds.map((k) => ({ value: k, label: t.kinds[k] }))}
-                value={editor.kind}
-                onChange={(kind) => setEditor({ ...editor, kind, switched: true })}
+        {(onDirty) =>
+          editor ? (
+            <div className="secret-dialog" key={editor.nth}>
+              {editor.item ? null : (
+                <SegmentedControl<Kind>
+                  label={t.kindLabel}
+                  options={kinds.map((k) => ({ value: k, label: t.kinds[k] }))}
+                  value={editor.kind}
+                  onChange={(kind) => setEditor({ ...editor, kind, switched: true })}
+                />
+              )}
+              <ItemForm
+                key={editor.item ? editor.item.id : editor.kind}
+                kind={editor.item ? editor.item.kind : editor.kind}
+                item={editor.item}
+                focus={editor.item !== null || !editor.switched}
+                onSave={save}
+                onClose={closeEditor}
+                onDirty={onDirty}
               />
-            )}
-            <ItemForm
-              key={editor.item ? editor.item.id : editor.kind}
-              kind={editor.item ? editor.item.kind : editor.kind}
-              item={editor.item}
-              focus={editor.item !== null || !editor.switched}
-              onSave={save}
-              onClose={closeEditor}
-            />
-          </div>
-        ) : null}
-      </Dialog>
+            </div>
+          ) : null
+        }
+      </GuardedDialog>
       <Confirm
         open={removing !== null}
         title={t.removeTitle(removing?.name ?? '')}

@@ -3117,6 +3117,10 @@ export const text: WebWords = {
     saved: (name: string) => `已保存“${name}”`,
     save: '保存',
     cancel: '取消',
+    close: '关闭',
+    discardTitle: '放弃填好的内容？',
+    discardBody: '还没保存，关掉就不见了。',
+    discard: '放弃',
     name: '名称',
     namePlaceholder: {
       login: '例如：电子发票',

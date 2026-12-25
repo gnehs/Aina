@@ -256,6 +256,7 @@ try {
     await at.getByLabel('網站', exact).fill(site)
     await at.getByRole('button', { name: '儲存' }).click()
   }
+  const discard = (p: Page) => p.getByRole('alertdialog', { name: '捨棄填好的內容？' })
   const noValue = async () => {
     const shown = await page.evaluate(
       () => document.documentElement.outerHTML + [...document.querySelectorAll('input')].map((i) => i.value).join(' '),
@@ -320,6 +321,87 @@ try {
     await editor.getByRole('button', { name: '取消' }).click()
     await editor.waitFor({ state: 'hidden' })
     await dialog.getByRole('button', { name: '修改「電子發票」' }).and(page.locator(':focus')).waitFor()
+  })
+
+  await step(page, '填了一半不會誤關：Esc 和點外面先問，按鈕照舊直接關', async () => {
+    const dialog = settingsDialog(page)
+    const editor = itemDialog(page)
+    const adds = dialog.getByRole('button', { name: '新增', exact: true })
+    const asks = discard(page)
+    const name = editor.getByLabel('名稱', exact)
+    await adds.click()
+    await name.fill('填到一半')
+    await page.keyboard.press('Escape')
+    await asks.getByRole('button', { name: '取消' }).and(page.locator(':focus')).waitFor()
+    await shot(page, 'passwords-discard')
+    await asks.getByRole('button', { name: '取消' }).click()
+    await asks.waitFor({ state: 'hidden' })
+    await editor.locator('form :focus').waitFor()
+    assert((await name.inputValue()) === '填到一半', 'what was typed is gone')
+    // Esc twice in a row: the second one answers the question, and the dialog still holds after that.
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press('Escape')
+      await asks.waitFor()
+      await page.keyboard.press('Escape')
+      await asks.waitFor({ state: 'hidden' })
+      await editor.locator('form :focus').waitFor()
+    }
+    await page.mouse.click(5, 5)
+    await asks.getByRole('button', { name: '捨棄' }).click()
+    await editor.waitFor({ state: 'hidden' })
+    await asks.waitFor({ state: 'hidden' })
+    assert(await dialog.isVisible(), 'the settings closed with it')
+    await adds.and(page.locator(':focus')).waitFor()
+
+    // Back to how it began, and another kind: nothing to lose.
+    await adds.click()
+    assert((await name.inputValue()) === '', 'what was thrown away is back')
+    await name.fill('改回去')
+    await name.fill('')
+    await page.keyboard.press('Escape')
+    await editor.waitFor({ state: 'hidden' })
+    await adds.click()
+    await editor.getByRole('radio', { name: '身分資料' }).check()
+    await page.mouse.click(5, 5)
+    await editor.waitFor({ state: 'hidden' })
+
+    for (const button of ['取消', '關閉']) {
+      await adds.click()
+      await name.fill('不要了')
+      await editor.getByRole('button', { name: button, exact: true }).click()
+      await editor.waitFor({ state: 'hidden' })
+      assert((await asks.count()) === 0, `「${button}」asked`)
+    }
+
+    // A field taken away counts as a change.
+    await dialog.getByRole('button', { name: '修改「電子發票」' }).click()
+    await editor.getByRole('button', { name: '刪除欄位「帳號」' }).click()
+    await page.keyboard.press('Escape')
+    await asks.getByRole('button', { name: '捨棄' }).click()
+    await editor.waitFor({ state: 'hidden' })
+
+    // The save arrives while the question is up, and takes both along.
+    let arrive = () => {}
+    const held = new Promise<void>((resolve) => {
+      arrive = resolve
+    })
+    await page.route('**/api/actions/secrets.save_mine', async (route) => {
+      await held
+      await route.continue()
+    })
+    await adds.click()
+    await fillLogin(editor, '暫時的', 'tmp@example.com', 'tmp.example.com')
+    await page.keyboard.press('Escape')
+    await asks.waitFor()
+    arrive()
+    await editor.waitFor({ state: 'hidden' })
+    await asks.waitFor({ state: 'hidden' })
+    await adds.and(page.locator(':focus')).waitFor()
+    await page.unroute('**/api/actions/secrets.save_mine')
+    await dialog.getByRole('button', { name: '刪除「暫時的」' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '刪除' }).click()
+    await dialog.getByRole('button', { name: '刪除「暫時的」' }).waitFor({ state: 'detached' })
+    await dismissToasts(page)
   })
 
   await step(page, '身分資料：預設不限網站；欄位能改名、換種類、加和刪，沒填的不存', async () => {
@@ -493,9 +575,39 @@ try {
     await small.locator('.titlebar').getByRole('button', { name: '新增', exact: true }).tap()
     const sheet = itemDialog(phone.page)
     // The sheet comes up from below: reaching into it on its way would drag it.
-    await phone.page.waitForFunction(
-      () => (document.querySelector('.aina-dialog')?.getBoundingClientRect().bottom ?? Infinity) < innerHeight + 1,
-    )
+    const up = () =>
+      phone.page.waitForFunction(
+        () => (document.querySelector('.aina-dialog')?.getBoundingClientRect().bottom ?? Infinity) < innerHeight + 1,
+      )
+    /** A finger on the title, drawn down to the foot of the screen. */
+    const swipeDown = async () => {
+      const box = await sheet.getByRole('heading', { name: '新增項目' }).boundingBox()
+      assert(box, 'no title')
+      const x = box.x + 60
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+        phone.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y }] })
+      const from = box.y + box.height / 2
+      await touch('touchStart', from)
+      for (let i = 1; i <= 12; i++) {
+        await touch('touchMove', from + ((830 - from) * i) / 12)
+        await phone.page.waitForTimeout(16)
+      }
+      await touch('touchEnd')
+    }
+    await up()
+    // With nothing filled in, it goes.
+    await swipeDown()
+    await sheet.waitFor({ state: 'hidden' })
+    await small.locator('.titlebar').getByRole('button', { name: '新增', exact: true }).tap()
+    await up()
+    await sheet.getByLabel('名稱', exact).fill('滑滑看')
+    await swipeDown()
+    await discard(phone.page).waitFor()
+    await shot(phone.page, 'passwords-discard-mobile-dark')
+    await discard(phone.page).getByRole('button', { name: '取消' }).tap()
+    await discard(phone.page).waitFor({ state: 'hidden' })
+    await up()
+    assert((await sheet.getByLabel('名稱', exact).inputValue()) === '滑滑看', 'what was typed is gone')
     await sheet.getByRole('radio', { name: '身分資料' }).check()
     await content(sheet, '中文姓名').fill('王小安')
     await content(sheet, '身分證字號').fill('1234')

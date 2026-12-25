@@ -3295,6 +3295,10 @@ export const text: WebWords = {
     saved: (name: string) => `「${name}」を保存しました`,
     save: '保存',
     cancel: 'キャンセル',
+    close: '閉じる',
+    discardTitle: '入力した内容を破棄しますか？',
+    discardBody: 'まだ保存していません。閉じると失われます。',
+    discard: '破棄',
     name: '名前',
     namePlaceholder: {
       login: '例：ネットショップ',
