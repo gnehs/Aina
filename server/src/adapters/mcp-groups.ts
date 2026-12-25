@@ -42,6 +42,7 @@ export const toolGroups: Readonly<Record<string, readonly string[]>> = {
     'list_tables',
     'query_table',
     'query_sql',
+    'list_events',
     'write_rows',
     'write_tables',
     'change_schema',

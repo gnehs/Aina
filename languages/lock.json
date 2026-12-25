@@ -78,7 +78,7 @@
     "": "376b54ca.cc51f1eb"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "58246f65.975e6799"
+    "": "a875c01e.8397e675"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "670d8fb8.bfacf351"
@@ -111,7 +111,7 @@
     "": "376b54ca.3c061bd7"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "58246f65.afe5301b"
+    "": "a875c01e.32dd1faf"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "670d8fb8.b18d26ba"
@@ -185,10 +185,10 @@
     "text.connect": "c7b194e5.3bf1dc95",
     "text.connect.why": "69cbd9af.e4bad403",
     "text.database": "7fedd36c.f21647c7",
-    "text.database.actions": "100b6335.c0427cba",
+    "text.database.actions": "41434bc8.a5e37008",
     "text.database.defaults": "f443b69c.ed73c404",
     "text.database.describe": "d8930803.b7cb4614",
-    "text.database.issues": "dfb20caa.e8de1920",
+    "text.database.issues": "e7147d1f.41feab24",
     "text.database.issues.badValue": "3cf9baea.2acb3eee",
     "text.database.issues.notSlot": "e9fbbb68.b7bd269a",
     "text.database.rules": "7cfddfea.91c948ae",
@@ -223,7 +223,7 @@
     "text.issues": "7fb70088.4408a7a9",
     "text.joins": "4c1657ad.f06d2cca",
     "text.mcp": "d51ea776.3e21d381",
-    "text.mcp.titles": "cc29c23e.1be6dfad",
+    "text.mcp.titles": "d682d48c.f54b18ea",
     "text.personas": "d3f07426.ea85805a",
     "text.personas.actions": "9bdd049c.bd7cdc35",
     "text.rules": "7436bbd6.2001951b",
@@ -383,10 +383,10 @@
     "text.connect": "c7b194e5.c4abdc37",
     "text.connect.why": "69cbd9af.dce1f7dc",
     "text.database": "7fedd36c.4a1b791e",
-    "text.database.actions": "100b6335.92228d3d",
+    "text.database.actions": "41434bc8.23844ba3",
     "text.database.defaults": "f443b69c.3ad103a2",
     "text.database.describe": "d8930803.a31f51ff",
-    "text.database.issues": "dfb20caa.48a50fed",
+    "text.database.issues": "e7147d1f.be958c4b",
     "text.database.issues.badValue": "3cf9baea.9f98e506",
     "text.database.issues.notSlot": "e9fbbb68.c65a3203",
     "text.database.rules": "7cfddfea.6b76b583",
@@ -421,7 +421,7 @@
     "text.issues": "7fb70088.05d498dd",
     "text.joins": "4c1657ad.436c934c",
     "text.mcp": "d51ea776.4f818f9b",
-    "text.mcp.titles": "cc29c23e.ba883bac",
+    "text.mcp.titles": "d682d48c.62561f22",
     "text.personas": "d3f07426.cbd4e68b",
     "text.personas.actions": "9bdd049c.c3aa90fa",
     "text.rules": "7436bbd6.6dc232c1",

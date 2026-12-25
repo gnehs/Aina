@@ -21,6 +21,7 @@ description: How to choose a kind of content, write reason, handle version confl
 - Before you start, look at the tree with `get_project`, then use `search` to see if the content already exists. If it does, change the original. Don’t make a new copy.
 - Put related data in different tables of one database, not in one database per table.
 - For data with dates (a schedule, deadlines), make it a calendar view with `change_view`. Views are shared by everyone: to show a different filter, add a view instead of changing one people use.
+- Before answering about plans or choosing a time, use `list_events` rather than querying one database after another.
 - When a plan or report in a document needs what is in a database, embed a view with `aina://` (`change_view` says how). Don’t copy the data into a table. The copy won’t change when the data does.
 - For Excel, CSV and Word files someone gives you, check the result with `preview_import`, then use `import_file`. Don’t read them yourself and write them cell by cell.
 - Files in the terminal aren’t in restore points, and people don’t easily see them. Save results to Files with `copy_file`, and push app code with `git push`.

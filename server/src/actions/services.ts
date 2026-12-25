@@ -350,6 +350,8 @@ export function createServices(deps: ServiceDeps) {
         }),
       }))
     },
+    /** Every project this session can read, to be read through its own view. */
+    readable: (session: Session) => gate.readable(session),
     /** `after` null: first of all. A project they cannot see is answered like one that does not exist. */
     move(session: Session, id: ProjectId, after: ProjectId | null) {
       const actor = humanOf(session)
