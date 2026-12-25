@@ -28,12 +28,13 @@ import {
   dismissToasts,
   fromVersion,
   must,
-  openReach,
+  openDetails,
   removeSamples,
   setupLink,
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 import { closeSettings, itemDialog, settingsDialog } from './settings'
 
@@ -152,16 +153,14 @@ try {
   const toggle = (p: Page, host: string) => details(p).getByRole('switch', { name: host, exact: true })
   const toApp = (p: Page) => p.goto(`${BASE}/p/${projectId}/n/${album}`)
   const openConnections = async (p: Page) => {
-    const button = p.getByRole('button', { name: '詳細資訊', exact: true })
-    await button.waitFor()
-    if (!(await details(p).isVisible())) await button.click()
-    await details(p).getByRole('heading', { name: '連到哪裡', exact: true }).waitFor()
-    await openReach(details(p))
+    await openDetails(p)
+    await toPage(details(p), 'reach')
   }
-  const unfolded = (p: Page) =>
-    details(p)
-      .locator('.app-reach-section > details')
-      .evaluate((d: HTMLDetailsElement) => d.open)
+  /** Nothing is connected to any more: the page is gone, and so is its row on the first one. */
+  const noConnections = async (p: Page) => {
+    await details(p).locator('.panel-head:not([data-page])').waitFor()
+    await details(p).locator('[data-row="reach"]').waitFor({ state: 'detached' })
+  }
   /** Once what the page asks for every few seconds has come back and been drawn. */
   const readAgain = async (p: Page) => {
     await p.waitForResponse((r) => r.url().endsWith('/api/actions/apps.connections'))
@@ -284,15 +283,18 @@ try {
     }
   })
 
-  await step(page, '有事要處理時自己打開；收起來之後，重新讀取不會再打開', async () => {
-    await details(page).locator('.app-reach-section summary').click()
-    assert(!(await unfolded(page)), 'it did not close')
-    await readAgain(page)
-    await readAgain(page)
-    assert(!(await unfolded(page)), 'what was seen already opened it again')
+  await step(page, '第一頁的「連線」寫著要做的事；打到一半的金鑰，重新讀取不會清掉', async () => {
+    await toPage(details(page), 'first')
+    await details(page).locator('[data-row="reach"]').getByText('要貼金鑰').waitFor()
     await dismissToasts(page)
-    await shot(page, 'folded')
-    await details(page).locator('.app-reach-section summary').click()
+    await shot(page, 'first-needs')
+    await toPage(details(page), 'reach')
+    const field = row(page, 'immich').getByLabel('你的 photos.example.com 金鑰')
+    await field.fill('打到一半')
+    await readAgain(page)
+    await readAgain(page)
+    assert((await field.inputValue()) === '打到一半', 'what was being typed is gone')
+    await details(page).locator('.panel-head[data-page="reach"]').waitFor()
   })
 
   await step(page, '貼金鑰：太短的被退回並說原因，存好後欄位收起，畫面上沒有金鑰', async () => {
@@ -310,7 +312,7 @@ try {
     await library.getByText('已放好給大家用的金鑰（也能修改）').waitFor()
     await page.getByText('連接你的 photos.example.com，這個 APP 才看得到你的資料').waitFor({ state: 'detached' })
     await readAgain(page)
-    assert(await unfolded(page), 'it closed under her hands once nothing was left to do')
+    await details(page).locator('.panel-head[data-page="reach"]').waitFor()
     await hasNoKey(page)
     await page.emulateMedia({ colorScheme: 'dark' })
     await clean(page)
@@ -477,7 +479,7 @@ try {
       await button(page, name).click()
       await button(page, name).waitFor({ state: 'detached' })
     }
-    await details(page).getByRole('heading', { name: '連到哪裡', exact: true }).waitFor({ state: 'detached' })
+    await noConnections(page)
 
     if (!bob) throw new Error('小布 is not here')
     await toApp(bob.page)
@@ -485,7 +487,7 @@ try {
     await clean(bob.page)
     await shot(bob.page, 'member-kept-mobile')
     await button(bob.page, `移除：你的金鑰 ${at('immich')}`).click()
-    await details(bob.page).getByRole('heading', { name: '連到哪裡', exact: true }).waitFor({ state: 'detached' })
+    await noConnections(bob.page)
     for (const p of [page, bob.page]) await hasNoKey(p)
     for (const key of [ANN_KEY, SHARED_KEY, BOB_KEY]) assert(!server.log().includes(key), 'a key is in the log')
   })
@@ -557,7 +559,8 @@ try {
     // Another address is listed by itself: the site is open already.
     await asks('https://gallery.example.com')
     await toApp(page)
-    await openConnections(page)
+    await openDetails(page)
+    await toPage(details(page), 'versions')
     await details(page)
       .getByRole('button', { name: `把第 ${version.number + 1} 版上線`, exact: true })
       .click()
@@ -567,6 +570,7 @@ try {
     await dialog.waitFor({ state: 'detached' })
     // Going back is one press: what that version names is still open.
     await fromVersion(details(page), version.number, '回到這版')
+    await toPage(details(page), 'first')
     await details(page)
       .getByRole('region', { name: new RegExp(`^第 ${version.number} 版\\s*上線中`) })
       .waitFor()
@@ -846,7 +850,7 @@ try {
     await row(page, 'bank')
       .getByRole('radio', { name: /網路銀行/ })
       .waitFor()
-    await details(page).locator('[aria-labelledby="app-reach"]:focus').waitFor()
+    await details(page).getByRole('button', { name: '回到詳細資訊' }).and(page.locator(':focus')).waitFor()
     await page.goBack()
 
     await bankCard.getByRole('button', { name: /^用這一項/ }).click()
