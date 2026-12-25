@@ -5,7 +5,7 @@ import { Fragment, type KeyboardEvent, type ReactNode } from 'react'
 import { text } from '../../../text'
 import type { FormatName } from './format'
 
-export type CommandName = FormatName | 'image'
+export type CommandName = FormatName | 'image' | 'database'
 type Command = {
   name: CommandName
   icon: ReactNode
@@ -44,6 +44,7 @@ const GROUPS: Command[][] = [
   [
     { name: 'link', icon: <AinaIcon name="link" />, label: () => text.doc.toolbar.link },
     { name: 'image', icon: <AinaIcon name="gallery" />, label: item('image') },
+    { name: 'database', icon: <AinaIcon name="database" />, label: () => text.doc.embed.database.name },
     { name: 'table', icon: <AinaIcon name="table" />, label: item('table') },
     { name: 'codeBlock', icon: <AinaIcon name="code-square" />, label: item('code_block') },
     { name: 'divider', icon: <AinaIcon name="minus" />, label: item('divider') },

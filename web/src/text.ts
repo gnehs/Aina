@@ -1459,6 +1459,11 @@ export const text = {
       untitled: '（沒有名稱）',
       /** A database shown in the doc. */
       database: {
+        name: '資料庫',
+        insert: '插入資料庫',
+        search: '搜尋資料庫、版面',
+        none: '這個專案還沒有資料庫。先在側邊欄新增一個。',
+        noMatch: '找不到符合的版面',
         label: (name: string) => `資料庫：${name}`,
         add: '新增',
         more: '顯示更多',

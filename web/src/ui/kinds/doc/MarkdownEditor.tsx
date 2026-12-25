@@ -73,11 +73,13 @@ export function MarkdownEditor({
   onHandle,
   onPictures,
   onPickPicture,
+  onPickDatabase,
 }: {
   session: DocSession
   onHandle: (handle: MarkdownHandle | null) => void
   onPictures: (files: File[], after: string | null) => void
   onPickPicture: (after: string | null) => void
+  onPickDatabase: (after: string | null) => void
 }) {
   const t = text.doc.markdown
   const area = useRef<HTMLTextAreaElement>(null)
@@ -223,6 +225,7 @@ export function MarkdownEditor({
     const box = area.current
     if (!box || composing.current) return
     if (name === 'image') return onPickPicture(at.current())
+    if (name === 'database') return onPickDatabase(at.current())
     const { bold, italic, strike, code, link } = text.doc.toolbar
     const say = { bold, italic, strike, code, link, url: t.url, column: t.column }
     const was = { text: box.value, start: box.selectionStart, end: box.selectionEnd }

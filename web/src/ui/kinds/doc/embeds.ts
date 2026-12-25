@@ -143,6 +143,15 @@ export const embeddedRow = chunk<{ asked: RowAsked }>(() =>
   import('../database/Embed').then((m) => ({ default: m.EmbeddedRow })),
 )
 
+export type PickerProps = {
+  readonly projectId: ProjectId
+  readonly onClose: () => void
+  readonly onChoose: (nodeId: NodeId, viewId: string) => void
+}
+export const databasePicker = chunk<PickerProps>(() =>
+  import('../database/Picker').then((m) => ({ default: m.DatabasePicker })),
+)
+
 const heightKey = (nodeId: string, view: string) => `aina-embed-height:${nodeId}:${view}`
 /** How tall it was here the last time, kept so the words under it stay put while it loads. */
 export function rememberedHeight(nodeId: string, view: string): number | null {
