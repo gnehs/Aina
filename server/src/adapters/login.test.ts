@@ -236,7 +236,7 @@ test('a fresh folder makes a setup link; it creates one admin and no second one'
       notice: null,
     },
   })
-  expect(await (await b.action('projects.list')).json()).toEqual({ ok: true, value: { projects: [] } })
+  expect(await (await b.action('projects.list')).json()).toEqual({ ok: true, value: { projects: [], sections: [] } })
 
   expect((await b.open(new URL(second).pathname)).status).toBe(404)
   expect((await submit(new URL(second).pathname, { username: 'bob', displayName: 'Bob' })).status).toBe(404)

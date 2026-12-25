@@ -74,7 +74,7 @@ test('a setup link creates one admin, and only while no account exists', async (
   expect(firstRunSetupLink(w.aina.aina)).toBeNull()
 
   if (!session) throw new Error('unreachable')
-  expect(await w.ok(session, 'projects.list', {})).toEqual({ projects: [] })
+  expect(await w.ok(session, 'projects.list', {})).toEqual({ projects: [], sections: [] })
   w.close()
 })
 

@@ -29,7 +29,10 @@ export const loginItem = ({
 export const asListed = (fields: readonly Omit<FieldInput, 'value'>[] | null) =>
   (fields ?? []).map(({ id, name, kind, role }) => ({ id, name, kind, role }))
 
-/** Puts the tables of items back as they were before they had fields, and empty. Opened next, aina.db is upgraded. */
+/**
+ * Puts the tables of items back as they were before they had fields, and empty. Opened next, aina.db runs 0013 again,
+ * and only that one: what later migrations made is still there.
+ */
 export function beforeFields(db: Db): void {
   const old = openDb(join(tempDir(), 'aina.db'))
   const before = loadMigrations(srcRoot, 'aina').filter((m) => m.file < 'migrations/aina/0013')
@@ -41,5 +44,5 @@ export function beforeFields(db: Db): void {
   old.close()
   for (const table of ['secret_hosts', 'secret_uses', 'app_logins', 'secrets']) db.exec(`DROP TABLE ${table}`)
   for (const { sql } of made) db.exec(sql)
-  db.exec("DELETE FROM _aina_migrations WHERE set_name = 'aina' AND version >= 13")
+  db.exec("DELETE FROM _aina_migrations WHERE set_name = 'aina' AND version = 13")
 }
