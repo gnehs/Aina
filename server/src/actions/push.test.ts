@@ -2,10 +2,13 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { Session } from '../core/actor'
 import type { PushDeviceId } from '../core/ids'
+import { inLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import { hour, minute, often, setup, stopServices, webhook } from '../testing/automation'
 import { type Answering, pushService } from '../testing/push'
+import { createReceiver } from '../testing/receiver'
 import { cleanupTempDirs } from '../testing/tmp'
+import { createOutbound } from './outbound'
 import { type PushTiming, pushPolicy } from './push'
 
 setDefaultTimeout(60_000)
@@ -231,6 +234,66 @@ describe('an automation that fails', () => {
   })
 })
 
+describe('what waited for them is not told once', () => {
+  /** What an agent asks for while its owner looks at the page, answered or not before they leave it. */
+  async function asked(settle: (x: Awaited<ReturnType<typeof world>>, id: string) => Promise<unknown>) {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    const desktop = x.w.humanSession(x.ann.id)
+    await x.w.ok(desktop, 'account.push_seen', { screen: { automation: x.projectId } })
+    const action = { kind: 'call', method: 'POST', url: 'https://new.example.com/in', body: '{}' }
+    const t = await x.save(x.bot, { name: '送出去', source: webhook, action })
+    await settle(x, t.id)
+    await x.w.ok(desktop, 'account.push_seen', { screen: null })
+    await x.settle()
+    return x.push.messages().length
+  }
+
+  test('a site was allowed, is not asked for any more, or is for someone else to allow', async () => {
+    expect(await asked(async () => {})).toBe(1)
+    const site = 'new.example.com'
+    expect(await asked((x) => x.act(x.ann.session, 'set_site', { site, allowed: true }))).toBe(0)
+    expect(
+      await asked((x, triggerId) =>
+        x.save(x.bot, { triggerId, name: '送出去', source: webhook, action: x.broken.action }),
+      ),
+    ).toBe(0)
+    expect(
+      await asked((x) => x.w.ok(x.ann.session, 'members.transfer', { projectId: x.projectId, userId: x.bo.id })),
+    ).toBe(0)
+  })
+
+  test('the project was deleted', async () => {
+    expect(
+      await asked(async ({ w, ann, projectId }) => {
+        await w.ok(ann.session, 'projects.retire', { projectId })
+        const name = w.aina.aina.project(projectId)?.name
+        await w.ok(ann.session, 'projects.delete', { projectId, name })
+        await w.aina.deletion.settle()
+        expect(w.aina.aina.project(projectId)).toBeNull()
+      }),
+    ).toBe(0)
+  })
+})
+
+test('a message is in the language its person chose, or else in that of the browser', async () => {
+  const x = await world()
+  const { id } = await inLanguage('en', () => x.push.subscribe(x.w, x.ann.session))
+  const t = await x.failing()
+  const heard = async () => {
+    x.skip(5 * minute)
+    await t.fail()
+    await t.work()
+    return x.push.messages().at(-1)?.body
+  }
+  expect(await heard()).toBe(inLanguage('en', () => text.push.automation))
+  const profile = { displayName: '小安', timezone: 'Asia/Taipei' }
+  await x.w.ok(x.ann.session, 'account.update_profile', { ...profile, language: 'ja' })
+  expect(await heard()).toBe(inLanguage('ja', () => text.push.automation))
+  await x.w.ok(x.ann.session, 'account.push_test', { deviceId: id })
+  expect(x.push.messages().at(-1)?.body).toBe(inLanguage('ja', () => text.push.test))
+})
+
 describe('several on one screen at once', () => {
   async function two() {
     const x = await world()
@@ -435,10 +498,12 @@ describe('a device', () => {
     await x.w.ok(x.ann.session, 'account.logout_others', {})
     expect(devicesLeft()).toBe(0)
 
-    // The password's logins end when the password changes. This one was opened with it.
+    // The other logins end when the password changes, and the one that changed it goes on.
     await x.push.subscribe(x.w, x.w.humanSession(x.ann.id))
-    x.w.aina.aina.deleteLoginsOf(x.ann.id)
-    expect(devicesLeft()).toBe(0)
+    const kept = await x.push.subscribe(x.w, x.ann.session)
+    await x.w.ok(x.ann.session, 'account.set_password', { newPassword: 'made-for-this-test-1' })
+    expect((await x.settings()).devices.map((d) => d.id)).toEqual([kept.id])
+    await x.w.ok(x.ann.session, 'account.push_remove', { deviceId: kept.id })
 
     await x.push.subscribe(x.w, x.w.humanSession(x.ann.id))
     x.skip(120 * 24 * hour)
@@ -562,7 +627,7 @@ describe('who the push services are told it is from', () => {
 })
 
 describe('sending', () => {
-  const test_ = async (x: Awaited<ReturnType<typeof world>>, id: PushDeviceId) =>
+  const test_ = async (x: Pick<Awaited<ReturnType<typeof world>>, 'w' | 'ann'>, id: PushDeviceId) =>
     (await x.w.ok<{ problem: string | null }>(x.ann.session, 'account.push_test', { deviceId: id })).problem
 
   test('a test goes now, whatever is off or looked at, and says what became of it', async () => {
@@ -619,6 +684,17 @@ describe('sending', () => {
     expect((await x.settings()).devices[0]?.problem).toBeNull()
   })
 
+  test('waits as long as the service asks before the next try, when that is longer', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    const at: number[] = []
+    x.push.answers(() => (at.push(performance.now()) === 1 ? { retryAfter: '1' } : 201))
+    await (await x.failing()).fail()
+    const [first = 0, second = 0] = at
+    expect(second - first).toBeGreaterThan(950)
+    expect(x.push.messages()).toHaveLength(1)
+  })
+
   test('is given up once it is of no use any more', async () => {
     const x = await world()
     await x.push.subscribe(x.w, x.ann.session)
@@ -647,6 +723,29 @@ describe('sending', () => {
     expect(performance.now() - before).toBeLessThan(2_000)
     expect(await x.runs(t.id)).toMatchObject([{ state: 'failed' }])
     answer()
+  })
+
+  test('goes no further than the address the browser gave, wherever that sends it', async () => {
+    const receiver = createReceiver()
+    const host = `127.0.0.1:${receiver.port}`
+    const open = createOutbound({
+      ...{ own: [{ host: 'aina.example.com', port: 443 }], opened: () => [] },
+      allowPrivate: [host],
+    })
+    receiver.answers(({ path }) =>
+      path === '/send'
+        ? new Response(null, { status: 307, headers: { location: `http://${host}/elsewhere` } })
+        : new Response(),
+    )
+    // As Aina made it, but to a server of this machine that has no certificate.
+    const x = await setup({
+      push: { send: (r) => open.send({ ...r, url: `http://${host}/send` }) },
+      origins: ['https://aina.example.com'],
+    })
+    worlds.push(x.w, { close: () => receiver.stop() })
+    const d = await pushService().subscribe(x.w, x.ann.session)
+    expect(await test_(x, d.id)).toBe('refused')
+    expect(receiver.received.map((r) => r.path)).toEqual(['/send'])
   })
 
   test('goes to no address inside, and nothing that was opened for other things changes that', async () => {

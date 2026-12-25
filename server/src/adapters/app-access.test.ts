@@ -230,6 +230,16 @@ describe('someone who has the link', () => {
     expect(await (await same.ask('me')).json()).toMatchObject({ value: { id: null, canWrite: false } })
   })
 
+  test('has nothing of anybody’s notifications, nor has the same page for someone logged in', async () => {
+    const link = await linkTo()
+    const mine = s.world.aina.registry.actions.filter((a) => a.name.startsWith('account.push_'))
+    expect(mine).toHaveLength(7)
+    for (const v of [await anyone().open(link), await loginOf(ann).open(live)]) {
+      const unknown = await text(v.api('no.such_action', {}))
+      for (const def of mine) expect([def.name, await text(v.api(def.name, def.example))]).toEqual([def.name, unknown])
+    }
+  })
+
   test('changes nothing, and no other action is there', async () => {
     const v = await anyone().open(await linkTo())
     const before = await clock()
