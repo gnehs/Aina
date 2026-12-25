@@ -1723,6 +1723,49 @@ export const text: WebWords = {
     },
   },
 
+  push: {
+    lead: 'パソコンの前にいないときに AI エージェントがあなたを待っていると、スマートフォンやパソコンに通知が届きます。押すとその画面が開きます。通知には何の用件かだけが書かれ、プロジェクト名や中身は書かれません。',
+    thisDevice: 'この端末に通知する',
+    thisDeviceHint: '端末ごとにオンにします。この端末でログアウトすると届かなくなります。',
+    kinds: '通知する内容',
+    kind: {
+      approval: '承認を待っていることがある',
+      help: 'AI エージェントが手助けを求めている',
+      app_live: '自分の AI エージェントがアプリを公開した',
+      automation: '自動化が失敗した',
+    },
+    devices: '通知が届く端末',
+    noDevices: '通知をオンにした端末はまだありません。',
+    current: 'この端末',
+    lastSent: (when: string) => `最後の配信: ${when}`,
+    neverSent: 'まだ送っていません',
+    problem: {
+      unreachable:
+        '前回は届きませんでした。通知サービスに接続できません。Aina を動かしているコンピューターがインターネットに接続できるか確認してください。',
+      refused: '前回は届きませんでした。通知サービスが受け付けません。この端末を削除して、もう一度オンにしてください。',
+    },
+    gone: 'その端末の通知は無効になっていたため、削除しました。その端末でもう一度オンにしてください。',
+    test: 'テスト送信',
+    testOn: (device: string) => `${device} にテスト送信`,
+    tested:
+      '送信しました。数秒たっても表示されない場合は、システムの通知設定でブラウザーがブロックされていないか確認してください。',
+    remove: '削除',
+    removeNamed: (device: string) => `${device} を削除`,
+    removed: (device: string) => `${device} には通知が届かなくなります`,
+    cannot: {
+      insecure: 'このアドレスは HTTP のため、ブラウザーは通知を使えません。HTTPS のアドレスで Aina を開いてください。',
+      homeScreen:
+        'iPhone と iPad では、先に Aina をホーム画面に追加してください。Safari の共有ボタンから「ホーム画面に追加」を選び、ホーム画面から Aina を開いて、このページでオンにします。',
+      unsupported: 'このブラウザーは通知に対応していません。新しい Safari、Chrome、Edge、Firefox を使ってください。',
+      denied:
+        '通知がブロックされています。ブラウザーのサイト設定（アドレスバー横のアイコン）で、このサイトの通知を許可してください。iPhone と iPad は「設定」の「通知」で Aina を選びます。そのあとページを再読み込みしてください。',
+    },
+    failed:
+      'オンにできませんでした。ブラウザーから通知用のアドレスが得られません。しばらくしてからもう一度試してください。',
+    privacy:
+      '通知は、使っているブラウザーに応じて Apple、Google、Mozilla、Microsoft のサーバーを経由します。内容は暗号化されます。それらのサーバーに分かるのは、送信した時刻、宛先の端末、この Aina のアドレスです。',
+  },
+
   settings: {
     title: '設定',
     close: '設定を閉じる',
@@ -1736,6 +1779,7 @@ export const text: WebWords = {
       profile: 'プロフィール',
       login: 'ログイン方法',
       devices: 'ログイン中のデバイス',
+      notifications: '通知',
       agents: 'AIエージェント',
       secrets: 'パスワードマネージャー',
       usage: 'ストレージ',

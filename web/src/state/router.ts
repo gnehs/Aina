@@ -11,12 +11,16 @@ export type Route =
   | { name: 'calendar'; projectId: ProjectId }
   /** The calendar of all projects, which is in none of them. */
   | { name: 'all-calendar' }
-  | { name: 'automation'; projectId: ProjectId }
+  | AutomationRoute
+
+/** `show`: came by a notification about that one, to have it open. */
+export type AutomationRoute = { name: 'automation'; projectId: ProjectId; show?: string }
 
 /**
  * `tableId`: the table of a database to show. Left out: the one last looked at.
  * With `at`, the node as that restore point has it, whether or not it is in the tree now.
  * `ask`: came by the address an agent hands out to have that version of an app put live.
+ * `show`: came by a notification: the tab of a browser to show, or the agent whose tab it is.
  */
 export type NodeRoute = {
   name: 'node'
@@ -25,6 +29,7 @@ export type NodeRoute = {
   tableId?: string
   at?: RestorePointId
   ask?: number
+  show?: string
 }
 
 /** A project's file library. `folder` is '' at the top; `fileId` is the file open in the preview. */
@@ -58,6 +63,7 @@ export const settingsPaths = {
   profile: '/settings',
   login: '/settings/login',
   devices: '/settings/devices',
+  notifications: '/settings/notifications',
   agents: '/agents',
   secrets: '/settings/secrets',
   usage: '/settings/storage',
@@ -87,6 +93,7 @@ export function parseRoute(path: string, search = ''): Route {
       const tableId = query.get('table')
       const at = query.get('at')
       const ask = Number(query.get('ask'))
+      const show = query.get('show')
       return {
         name: 'node',
         projectId,
@@ -94,6 +101,7 @@ export function parseRoute(path: string, search = ''): Route {
         ...(tableId ? { tableId } : {}),
         ...(at ? { at: at as RestorePointId } : {}),
         ...(Number.isInteger(ask) && ask > 0 ? { ask } : {}),
+        ...(show ? { show } : {}),
       }
     }
     if (parts[2] === 'files') {
@@ -103,7 +111,10 @@ export function parseRoute(path: string, search = ''): Route {
       })
     }
     if (parts[2] === 'calendar') return calendarRoute(projectId)
-    if (parts[2] === 'automation') return automationRoute(projectId)
+    if (parts[2] === 'automation') {
+      const show = query.get('show')
+      return { name: 'automation', projectId, ...(show ? { show } : {}) }
+    }
     return { name: 'project', projectId, ...(query.has('draft') ? { draft: true } : {}) }
   }
   if (parts[0] === 'calendar' && parts.length === 1) return allCalendarRoute
@@ -180,13 +191,14 @@ function pathOf(route: Route): string {
         ...(route.tableId ? { table: route.tableId } : {}),
         ...(route.at ? { at: route.at } : {}),
         ...(route.ask ? { ask: String(route.ask) } : {}),
+        ...(route.show ? { show: route.show } : {}),
       }).toString()
       return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${query && `?${query}`}`
     }
     case 'calendar':
       return `/p/${encodeURIComponent(route.projectId)}/calendar`
     case 'automation':
-      return `/p/${encodeURIComponent(route.projectId)}/automation`
+      return `/p/${encodeURIComponent(route.projectId)}/automation${route.show ? `?show=${encodeURIComponent(route.show)}` : ''}`
     case 'files': {
       const path = ['p', route.projectId, 'files', ...route.folder.split('/').filter(Boolean)]
       const query = route.trash ? '?trash' : route.fileId ? `?file=${encodeURIComponent(route.fileId)}` : ''
@@ -270,9 +282,11 @@ export function navigate(route: Route, { replace = false } = {}) {
 
 /** What a handed-out address asked for has been answered here, so the page stops speaking of it. */
 export function linkAnswered() {
-  if (current.name === 'node' && current.ask) {
-    const { ask: _, ...page } = current
+  if (current.name === 'node' && (current.ask || current.show)) {
+    const { ask: _, show: __, ...page } = current
     navigate(page, { replace: true })
+  } else if (current.name === 'automation' && current.show) {
+    navigate(automationRoute(current.projectId), { replace: true })
   } else if (current.name === 'project' && current.draft) {
     navigate({ name: 'project', projectId: current.projectId }, { replace: true })
   }

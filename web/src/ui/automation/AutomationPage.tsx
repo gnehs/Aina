@@ -7,7 +7,7 @@ import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { can, isReadOnly, type Project } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
-import { useRoute } from '../../state/router'
+import { linkAnswered, useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
@@ -36,7 +36,10 @@ export default function AutomationPage() {
     route.name === 'automation' ? s.projects.find((p) => p.id === route.projectId) : null,
   )
   if (!project) return null
-  if (can(project, 'develop')) return <Automations key={project.id} project={project} />
+  if (can(project, 'develop')) {
+    const show = route.name === 'automation' ? route.show : undefined
+    return <Automations key={project.id} project={project} show={show} />
+  }
   return (
     <div className="main-scroll">
       <EmptyHero title={text.main.notFound} body={text.main.notFoundBody} />
@@ -47,7 +50,7 @@ export default function AutomationPage() {
 const PANEL = 'automation-details'
 const rowId = (id: string) => `trigger-${id}`
 
-function Automations({ project }: { project: Project }) {
+function Automations({ project, show }: { project: Project; show: string | undefined }) {
   const [listing, setListing] = useState<Listing | 'failed' | null>(null)
   const [editing, setEditing] = useState<Trigger | 'new' | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -87,6 +90,14 @@ function Automations({ project }: { project: Project }) {
       setBusy(false)
     }
   }
+
+  const listed = listing !== null && listing !== 'failed'
+  // A notification leads here: what it is about opens. One that is gone leaves the list.
+  useEffect(() => {
+    if (!show || !listed) return
+    setChosen(show)
+    linkAnswered()
+  }, [show, listed])
 
   const triggers = listing && listing !== 'failed' ? listing.triggers : []
   const found = triggers.find((v) => v.id === chosen) ?? null

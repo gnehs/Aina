@@ -330,6 +330,7 @@ describe('sending', () => {
       [503, 'unreachable'],
       [{ ok: false, problem: 'address_never', reached: false }, 'refused'],
       [{ ok: false, problem: 'timeout', reached: false }, 'unreachable'],
+      [{ ok: false, problem: 'address_unknown', reached: false }, 'unreachable'],
     ] as const) {
       x.push.answers(() => answer)
       expect([answer, await test_(x, d.id), (await x.settings()).devices[0]?.problem]).toEqual([
