@@ -53,15 +53,12 @@ export class LiveView {
   private canvas: HTMLCanvasElement | null = null
   private tab: string | null = null
   private points = 0
+  /** The newest picture that was painted. */
+  private painted = 0
   /** Whether this browser can show H.264, as far as is known. */
   private films = false
-  private readonly film = new Film(
-    (head, picture) => this.paint(head, picture, picture.displayWidth, picture.displayHeight),
-    (why) => {
-      this.send({ type: 'film_over', why })
-      this.mayFilm(false)
-    },
-  )
+  /** The sharp pictures are one film, those of a page that scrolls another. */
+  private readonly film = { 1: this.newFilm(), 2: this.newFilm() }
   /** Questions on their way, by number: what is under the pointer, what is selected. */
   private readonly asked = new Map<number, (answer: Extract<LiveMessage, { ask: number }> | null) => void>()
   private asks = 0
@@ -72,13 +69,17 @@ export class LiveView {
       ask: () => api.call('browser.state', { projectId }),
       link: (link) => {
         this.set(link === 'ended' ? { link, frame: null, dialog: null, chooser: null } : { link })
-        if (link !== 'open') this.film.close()
-        else if (this.tab !== null) this.askFor(this.tab)
+        if (link !== 'open') this.closeFilms()
+        else {
+          // Counted anew for each connection.
+          this.painted = 0
+          if (this.tab !== null) this.askFor(this.tab)
+        }
       },
       text: (m) => this.hear(m as LiveMessage),
       bytes: (head, picture) => {
         const h = head as FrameHead
-        if (h.film) this.film.add(h, picture)
+        if (h.film) this.film[h.dots].add(h, picture)
         else void this.draw(h, picture)
       },
     })
@@ -115,6 +116,20 @@ export class LiveView {
     }
     this.set({ choice })
     this.send({ type: 'pace', choice })
+  }
+  private newFilm() {
+    return new Film(
+      (head, picture) => this.paint(head, picture, picture.displayWidth, picture.displayHeight),
+      (why) => {
+        this.closeFilms()
+        this.send({ type: 'film_over', why })
+        this.mayFilm(false)
+      },
+    )
+  }
+  private closeFilms() {
+    this.film[1].close()
+    this.film[2].close()
   }
   private mayFilm(can: boolean) {
     this.films = can
@@ -188,7 +203,7 @@ export class LiveView {
 
   close() {
     this.socket.close()
-    this.film.close()
+    this.closeFilms()
     this.listeners.clear()
   }
 
@@ -243,7 +258,8 @@ export class LiveView {
 
   private paint(head: FrameHead, picture: CanvasImageSource, width: number, height: number) {
     const { canvas } = this
-    if (canvas && head.tab === this.tab) {
+    if (canvas && head.tab === this.tab && head.n > this.painted) {
+      this.painted = head.n
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width
         canvas.height = height

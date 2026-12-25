@@ -1,6 +1,7 @@
 /**
- * The picture stream as H.264, made on a graphics card by a small program (deploy/h264.c), one for each
- * person who watches. A picture holds only what changed since the one before, so whatever comes out has
+ * The picture stream as H.264, made on a graphics card by a small program (deploy/h264.c). Each person who
+ * watches has one for the sharp pictures and one for those of a page that scrolls: a program that is given
+ * another size has to begin anew. A picture holds only what changed since the one before, so whatever comes out has
  * to be shown to them, in order. What a slow screen skips is skipped before it gets here.
  *
  * Nothing depends on it: null sends the JPEG instead.
@@ -15,8 +16,11 @@ type Film = {
   usedAt: number
 }
 
-/** A page that stood still this long gives its place on the card back. The next picture starts anew. */
-const idleMs = 60_000
+/**
+ * A page that stood still this long gives its place on the card back, and the next picture starts anew.
+ * Longer than people read before they scroll on.
+ */
+const idleMs = 5 * 60_000
 /** A picture takes some milliseconds, the first one as long as the card needs to begin. */
 const pictureMs = 4_000
 
@@ -89,6 +93,7 @@ export function createFilms(exe: string, log: (message: string) => void) {
         film.program.stdin?.write(jpeg)
       })
     },
+    end,
     sweep() {
       for (const [viewer, film] of films) if (Date.now() - film.usedAt > idleMs) end(viewer)
     },

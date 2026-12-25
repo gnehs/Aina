@@ -25,7 +25,7 @@ const pngSize = (b: Buffer): Size | null =>
     ? [b.readUInt32BE(16), b.readUInt32BE(20)]
     : null
 
-function jpegSize(b: Buffer): Size | null {
+export function jpegSize(b: Buffer): Size | null {
   let at = 2
   while (at + 9 < b.length && b[at] === 0xff) {
     const marker = b[at + 1] ?? 0

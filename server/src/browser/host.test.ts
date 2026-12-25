@@ -436,6 +436,45 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
+  test('a sharp page that is scrolled has quick pictures, and is sharp again once it stands', async () => {
+    const tab = await owner('/menu')
+    await link.ask('resize', { profile, tab, size: { width: 1100, height: 700, sharp: true, touch: false } })
+    await link.ask('watch', { profile, tab })
+    const shown = () => {
+      const last = events.findLast((e) => e.name === 'frame')
+      return last && `${dots(last.body)} ${(last.value as Events['frame']).dots}`
+    }
+    await eventually(() => shown() === '2200,1400 2')
+    const wheel = { type: 'pointer', kind: 'wheel', x: 300, y: 300, button: 'none', buttons: 0, clicks: 0 } as const
+    await link.ask('input', { profile, tab, input: { ...wheel, modifiers: 0, dx: 0, dy: 10 } })
+    await eventually(() => shown() === '1100,700 1')
+    await eventually(() => shown() === '2200,1400 2')
+    await link.ask('close_tab', { profile, lane: null, tab })
+  })
+
+  test('light pictures are fewer, but each change of a page that then stands still is shown', async () => {
+    const tab = await owner('/menu')
+    await link.ask('watch', { profile, tab, light: true })
+    const run = (code: string) => link.ask('devtools', { profile, tab, want: { kind: 'run', code } })
+    const last = () => events.findLast((e) => e.name === 'frame')?.body ?? Buffer.alloc(0)
+    await eventually(() => last().length > 0)
+    for (const color of ['red', 'green', 'blue', 'black']) {
+      await Bun.sleep(150)
+      const before = last()
+      await run(`document.documentElement.style.background = '${color}'`)
+      await eventually(() => !last().equals(before))
+    }
+    await run(
+      `setInterval(() => { document.documentElement.style.background = 'hsl(' + performance.now() + ' 50% 50%)' }, 8)`,
+    )
+    const pictures = () => events.filter((e) => e.name === 'frame').length
+    await Bun.sleep(200)
+    const before = pictures()
+    await Bun.sleep(1000)
+    expect(pictures() - before).toBeLessThanOrEqual(32)
+    await link.ask('close_tab', { profile, lane: null, tab })
+  })
+
   test('pictures asked to be light stay so for somebody who comes as the last one leaves', async () => {
     const tab = await owner('/menu')
     const size = { width: 1100, height: 700, sharp: true, touch: false }

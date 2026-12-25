@@ -29,6 +29,7 @@ import { createFrames, type Frames, isolatedWorld, type Place } from './frames'
 import type { Graphics } from './graphics'
 import { eased, underBinding, underFrom, underMs, underScript } from './hover'
 import { createIcons, type IconKey, type Painter } from './icons'
+import { jpegSize } from './image'
 import { identityOf, launchChromium, narrowestWindow, viewport, windowBar } from './launch'
 import { createOutside, type Outside } from './outside'
 import { createPressGuard, type PressGuard } from './press-guard'
@@ -36,6 +37,7 @@ import {
   type ActResult,
   type AgentAction,
   BrowserFailure,
+  type Dots,
   type ElementRef,
   type EventName,
   type Events,
@@ -87,10 +89,13 @@ export type Tab = Readonly<Whereabouts> & {
   size: PageSize | null
   /** Whoever watches cannot keep up: drawn at one dot to a pixel, and fewer pictures of it. */
   light: boolean
+  /** The person is scrolling: until this ends pictures have one dot to a pixel. null: they are not. */
+  scrolling: ReturnType<typeof setTimeout> | null
   opener: TabId | null
   /** The right button is going down: what comes after it waits until the page has seen it. */
   pressing: Promise<unknown>
   watched: boolean
+  /** When the last light picture was answered, or will be. */
   lastFrame: number
   lastDialog: { message: string; accepted: boolean } | null
   /** An open file chooser: the input it is for. */
@@ -184,14 +189,10 @@ const through = (proxy: ProxyServer | undefined) => {
 /** A page with nothing in it, away from every login. */
 type Blank = { readonly session: string; readonly send: Painter['send']; readonly close: () => void }
 
-/**
- * The least time between two pictures: 20 a second, or with a graphics card 60, and 30 where a screen wants
- * two dots to a pixel. The CPU turns every one into a JPEG, but a card that draws the page leaves it the room.
- * A still page sends none.
- */
-const frameMsFor = (card: boolean, sharp: boolean) => (card ? (sharp ? 33 : 16) : 50)
-/** For a screen that cannot keep up: 10 a second. */
-const lightFrameMs = 100
+/** For a screen that cannot keep up: 30 a second, not the 60 Chromium draws. */
+const lightFrameMs = 33
+/** A hand on a wheel or a pad pauses for less than this. */
+const scrolledMs = 200
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -272,6 +273,7 @@ export function createChrome(opts: ChromeOptions) {
     layout: 'desktop',
     size: null,
     light: false,
+    scrolling: null,
     opener: null,
     pressing: Promise.resolve(),
     watched: false,
@@ -1006,19 +1008,22 @@ export function createChrome(opts: ChromeOptions) {
         return
       }
       case 'Page.screencastFrame': {
-        // Chromium draws the next one only after this answer, so waiting is what bounds the encoding.
-        const card = running?.with.graphics.report().using === 'gpu'
-        const frameMs = t.light ? lightFrameMs : frameMsFor(card, sizeOf(t).sharp)
-        const now = performance.now()
-        const wait = Math.max(0, t.lastFrame + frameMs - now)
-        t.lastFrame = now + wait
-        setTimeout(() => {
+        const ack = () =>
           void page.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => undefined)
-        }, wait)
+        // At once: with some still to be answered Chromium holds back what it draws. For light pictures that is
+        // what makes them fewer, and the last one still comes, which `everyNthFrame` would leave out.
+        if (t.light) {
+          const now = performance.now()
+          t.lastFrame = Math.max(now, t.lastFrame + lightFrameMs)
+          setTimeout(ack, t.lastFrame - now)
+        } else ack()
         const drawn = (params.metadata as { timestamp?: number } | undefined)?.timestamp ?? Date.now() / 1000
         if (!page.cast.seen(drawn)) return
         const age = Math.max(0, Date.now() - drawn * 1000)
-        frame(t, { ...layoutOf(t), age }, Buffer.from(String(params.data), 'base64'))
+        const jpeg = Buffer.from(String(params.data), 'base64')
+        // Asked of the picture: one from before the size changed can still come after.
+        const dots = (jpegSize(jpeg)?.[0] ?? 0) > sizeOf(t).width * 1.5 ? 2 : 1
+        frame(t, { ...layoutOf(t), dots, age }, jpeg)
         return
       }
       case 'Page.javascriptDialogOpening':
@@ -1138,13 +1143,30 @@ export function createChrome(opts: ChromeOptions) {
 
   // ——— Watching ———
 
-  let frame: (t: Tab, size: { width: number; height: number; age: number }, jpeg: Buffer) => void = () => undefined
+  type Shown = { width: number; height: number; dots: Dots; age: number }
+  let frame: (t: Tab, shown: Shown, jpeg: Buffer) => void = () => undefined
   /** Sends pictures of the tab from now on. */
   async function cast(t: Tab) {
     const { width, height } = sizeOf(t)
-    const dots = dotsOf(t)
+    const dots = t.scrolling ? 1 : dotsOf(t)
     // Two dots to a pixel hide what a lower quality costs, and the picture is a fifth smaller.
-    await t.page?.cast.start({ width: width * dots, height: height * dots, quality: dots === 2 ? 60 : 75 })
+    const quality = dots === 2 ? 60 : 75
+    await t.page?.cast.start({ width: width * dots, height: height * dots, quality })
+  }
+
+  /**
+   * Pictures with two dots to a pixel take a frame longer to make and to show. What scrolls is not read, so
+   * it is quick instead, and sharp again as soon as it stands.
+   */
+  function scrolls(t: Tab) {
+    if (dotsOf(t) === 1) return
+    const began = t.scrolling === null
+    if (t.scrolling) clearTimeout(t.scrolling)
+    t.scrolling = setTimeout(() => {
+      t.scrolling = null
+      if (t.watched) void cast(t)
+    }, scrolledMs)
+    if (began && t.watched) void cast(t)
   }
 
   // ——— Developer tools ———
@@ -1551,7 +1573,10 @@ export function createChrome(opts: ChromeOptions) {
       if (!page) return
       if (input.type === 'pointer' && input.kind !== 'move') pressed = { tab: id, at: Date.now() }
       await t.pressing
-      await humanInput(page, input)
+      const sent = humanInput(page, input)
+      if ((input.type === 'pointer' && input.kind === 'wheel') || (input.type === 'touch' && input.kind === 'move'))
+        scrolls(t)
+      await sent
     },
     async menu(
       id: TabId,

@@ -45,6 +45,8 @@ export type TabInfo = {
   readonly size: TabSize
 }
 
+/** How many dots of a picture there are to a pixel of the page. */
+export type Dots = 1 | 2
 /** How a page is laid out, in CSS pixels. `touch`: as on a phone. `sharp`: two dots to a pixel. */
 export type PageSize = {
   readonly width: number
@@ -299,10 +301,12 @@ export type Requests = {
   pace: { in: { profile: ProfileKey; tab: TabId; light: boolean }; out: object }
   unwatch: { in: { profile: ProfileKey; tab: TabId }; out: object }
   /**
-   * A picture for one watching person, a JPEG, made into the next one of their film (film.ts). `key` null:
+   * A picture for one watching person, a JPEG, made into the next one of a film of theirs (film.ts). `key` null:
    * there is no film, and the JPEG is what to show.
    */
   film: { in: { viewer: string }; out: { key: boolean | null } }
+  /** Nobody looks at that film any more: its place on the graphics card is free again. */
+  film_end: { in: { viewer: string }; out: object }
   input: { in: { profile: ProfileKey; tab: TabId; input: HumanInput }; out: object }
   /**
    * The right button going down, and what a menu for that place offers. null: the page showed a menu of
@@ -345,7 +349,7 @@ export type RequestName = keyof Requests
 export type Events = {
   tabs: { profile: ProfileKey; running: boolean; tabs: readonly TabInfo[] }
   /** `age`: milliseconds since the page drew it. */
-  frame: { profile: ProfileKey; tab: TabId; width: number; height: number; age: number }
+  frame: { profile: ProfileKey; tab: TabId; width: number; height: number; dots: Dots; age: number }
   /** The developer tools of a tab have something new for the person who has them open. */
   devtools: { profile: ProfileKey; tab: TabId }
   /** A page an agent made asks its own address for something. Its content comes with it. */

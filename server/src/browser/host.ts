@@ -272,6 +272,10 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       const made = graphics.films ? await films?.picture(i.viewer, jpeg) : null
       return made ? { value: { key: made.key }, body: made.body } : { key: null }
     },
+    film_end: async (i) => {
+      films?.end(i.viewer)
+      return {}
+    },
     input: async (i) => {
       await chromeOf(i.profile).input(i.tab, i.input)
       return {}

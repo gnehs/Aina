@@ -17,7 +17,7 @@ export const pacing = {
   /** And how many pictures that took: a few a second fill it later, and none are thrown away. */
   fewestPictures: 5,
   /** Pictures older than this, more often than not, are too old. */
-  slowMs: 220,
+  slowMs: 190,
   /**
    * Young enough to try the full pictures again. Full ones are a little over twice as large, so with the two
    * limits this far apart no line is quick enough for this and then too slow for those.

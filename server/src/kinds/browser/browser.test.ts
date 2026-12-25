@@ -1199,7 +1199,7 @@ describe('watching live', () => {
     const asked = () => program.calls.findLast((c) => c.name === 'pace')?.input
     const frame = () =>
       program.tell(
-        { event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, age: 0 } },
+        { event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, dots: 1, age: 0 } },
         Buffer.from('x'),
       )
     return { near, far, asked, frame, profile }
@@ -1269,11 +1269,17 @@ describe('watching live', () => {
     viewer?.command({ type: 'watch', tab: 't1' })
     await Bun.sleep(5)
     const frame = (n: string) =>
-      program.tell({ event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, age: 0 } }, Buffer.from(n))
+      program.tell(
+        { event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, dots: 1, age: 0 } },
+        Buffer.from(n),
+      )
     for (const n of ['1', '2', '3', '4']) frame(n)
     expect(mine.frames).toEqual(['1'])
     viewer?.command({ type: 'drawn' })
     expect(mine.frames).toEqual(['1', '4'])
+    // The first was there soon after it was drawn: now a second one leaves before that is known of this one.
+    for (const n of ['5', '6', '7']) frame(n)
+    expect(mine.frames).toEqual(['1', '4', '5'])
 
     const typed = { type: 'input', input: { type: 'text', text: '密碼' } } as const
     viewer?.command(typed)
@@ -1283,6 +1289,71 @@ describe('watching live', () => {
     expect(program.names()).toContain('input')
     viewer?.close()
     expect(program.names()).toContain('unwatch')
+    w.close()
+  })
+
+  test('shows JPEGs until the card has begun a film, one for each size, and gives both back', async () => {
+    const { w, ann, project, program } = await desk()
+    const profile = `${ann.id}/${project}`
+    const shown: string[] = []
+    const viewer = w.aina.browser.live(ann.session, project, {
+      ...sink().s,
+      show: (h) => void shown.push(`${h.n} ${h.film ?? 'jpeg'} ${h.dots}`),
+    })
+    program.tell({ event: 'tabs', value: { profile, running: true, tabs: [tabOf('owner')] } })
+    viewer?.command({ type: 'watch', tab: 't1', film: true })
+    await Bun.sleep(5)
+    const frame = async (dots: 1 | 2) => {
+      program.tell({ event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, dots, age: 0 } })
+      await Bun.sleep(5)
+    }
+    const drawn = () => viewer?.command({ type: 'drawn' })
+    program.answers.film = () => ({ key: true })
+    const begins = program.hold('film')
+    await frame(2)
+    await begins.entered
+    drawn()
+    await frame(2)
+    drawn()
+    expect(shown).toEqual(['1 jpeg 2', '2 jpeg 2'])
+    // The film begins with the picture it was given, though that has been shown: the next one builds on it.
+    begins.open()
+    await Bun.sleep(5)
+    drawn()
+    program.answers.film = () => ({ key: false })
+    await frame(2)
+    drawn()
+    expect(shown.slice(2)).toEqual(['1 key 2', '3 next 2'])
+    program.answers.film = () => ({ key: true })
+    await frame(1)
+    expect(shown.slice(4)).toEqual(['4 jpeg 1', '4 key 1'])
+    const films = () => program.calls.flatMap((c) => (c.name === 'film' ? [c.input.viewer] : []))
+    expect(new Set(films()).size).toBe(2)
+    viewer?.close()
+    const ended = program.calls.flatMap((c) => (c.name === 'film_end' ? [c.input.viewer] : []))
+    expect(new Set(ended)).toEqual(new Set(films()))
+  })
+
+  test('where no film can be made each look at a tab asks once, and JPEGs do not queue up', async () => {
+    const { w, ann, project, program } = await desk()
+    const profile = `${ann.id}/${project}`
+    const mine = sink()
+    const viewer = w.aina.browser.live(ann.session, project, mine.s)
+    program.tell({ event: 'tabs', value: { profile, running: true, tabs: [tabOf('owner')] } })
+    program.answers.film = () => ({ key: null })
+    for (const look of [1, 2]) {
+      viewer?.command({ type: 'watch', tab: 't1', film: true })
+      await Bun.sleep(5)
+      mine.frames.length = 0
+      for (const n of ['1', '2', '3', '4']) {
+        const value = { profile, tab: 't1', width: 1280, height: 800, dots: 1, age: 0 } as const
+        program.tell({ event: 'frame', value }, Buffer.from(n))
+        await Bun.sleep(5)
+      }
+      expect(mine.frames).toEqual(['1'])
+      expect(program.names().filter((n) => n === 'film')).toHaveLength(look)
+    }
+    viewer?.close()
     w.close()
   })
 
@@ -1399,7 +1470,7 @@ describe('the card on the project’s page', () => {
     tabs(tabOf('owner'))
     viewer?.command({ type: 'watch', tab: 't1' })
     d.program.tell(
-      { event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, age: 0 } },
+      { event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, dots: 1, age: 0 } },
       Buffer.from('安的畫面'),
     )
     viewer?.close()
