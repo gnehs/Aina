@@ -505,8 +505,6 @@ function OpenTable({
     if (done && name) undoable(t.views.deleted(name), step)
   }
 
-  const moveColumn = (column: string, after: string | null) => void session.change([{ op: 'move', column, after }])
-
   const onColumn = (action: ColumnAction, column: Column) => {
     const i = shown.indexOf(column)
     if (action.startsWith('type:')) {
@@ -528,9 +526,11 @@ function OpenTable({
       case 'descending':
         return setView({ sorts: [{ column: column.id, desc: action === 'descending' }] })
       case 'left':
-        return moveColumn(column.id, shown[i - 2]?.id ?? null)
+        void session.change([{ op: 'move', column: column.id, after: shown[i - 2]?.id ?? null }])
+        return
       case 'right':
-        return moveColumn(column.id, shown[i + 1]?.id ?? null)
+        void session.change([{ op: 'move', column: column.id, after: shown[i + 1]?.id ?? null }])
+        return
       case 'hide':
         return look.setView({ hidden: [...config.hidden, column.id] })
       case 'delete':
@@ -752,7 +752,6 @@ function OpenTable({
               }}
               onAddRow={() => addRow()}
               onResize={(columnId, width) => look.setView({ widths: { [columnId]: width } })}
-              onMove={moveColumn}
               onMenu={(at, element) => {
                 if (at.row === HEAD || at.row === FOOT) onOpen(at, element)
                 else if (editable) void popovers.row.open({ payload: at.row, anchor: element })
