@@ -859,10 +859,16 @@ export function createHttpApp(deps: {
     return answer
   })
 
+  /** The only place a browser is given a login. */
+  const giveLogin = (c: Context<Env>, name: string, secret: string, secure: boolean) => {
+    const before = getCookie(c, name)
+    if (before) deps.auth.replaceLogin(before, secret)
+    setCookie(c, name, secret, loginCookieOptions(secure))
+  }
   /** The login cookie, and the device cookie that lets this browser past a stranger's failures next time. */
   const setLoginCookie = (c: Context<Env>, secret: string) => {
     const secure = isHttps(c.req.raw)
-    setCookie(c, names(c.req.raw).login, secret, loginCookieOptions(secure))
+    giveLogin(c, names(c.req.raw).login, secret, secure)
     const devices = deps.auth.rememberDevice(secret, clientOf(c))
     if (devices) {
       setCookie(c, deviceCookie, devices.join('.'), {
@@ -1049,7 +1055,7 @@ export function createHttpApp(deps: {
       to.searchParams.set('sso', r.reason)
       return c.redirect(`${to.pathname}${to.search}`, 303)
     }
-    if (r.secret) setCookie(c, loginCookie, r.secret, loginCookieOptions(r.https))
+    if (r.secret) giveLogin(c, loginCookie, r.secret, r.https)
     return c.redirect(r.to, 303)
   })
 

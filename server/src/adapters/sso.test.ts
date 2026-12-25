@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { issueLink } from '../auth/logins'
 import type { SsoConfig } from '../auth/sso'
+import { newId } from '../core/ids'
 import { type Browser, browser, site } from '../testing/browser'
 import { type Breakage, type Idp, type Person, startIdp } from '../testing/idp'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -806,4 +807,21 @@ test('the client secret is in no answer, page or log', async () => {
   seen.push(...warn.mock.calls.map((c: unknown[]) => c.map(String).join(' ')))
   expect(seen.join('\n')).not.toContain(idp.clientSecret)
   expect(warn).toHaveBeenCalled()
+})
+
+test('someone else’s login by SSO in this browser ends the notifications of the one before', async () => {
+  world({ group: 'family' })
+  const root = w.user('管理員', { admin: true, username: 'root' })
+  const b = loggedIn(root.id)
+  const { push, loginsOf } = w.aina.aina
+  // One for each login of theirs, of which this browser has one.
+  for (const { id: loginId } of loginsOf(root.id)) {
+    push.put({
+      ...{ id: newId.pushDevice(), userId: root.id, loginId, endpoint: `https://push.example.com/${loginId}` },
+      ...{ p256dh: 'k', auth: 'a', language: 'zh-TW', createdAt: new Date().toISOString() },
+    })
+  }
+  const before = push.devicesOf(root.id).length
+  expect(await trip(b, idp.addPerson('ann', { groups: [idp.addGroup('family')] }))).toBe('/')
+  expect(push.devicesOf(root.id)).toHaveLength(before - 1)
 })
