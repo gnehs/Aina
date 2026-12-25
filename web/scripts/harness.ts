@@ -366,3 +366,35 @@ export async function pressConnect(page: Page, name = '連接'): Promise<void> {
   await page.locator('[data-settled]').waitFor()
   await page.getByRole('button', { name, exact: true }).click()
 }
+
+/**
+ * Picks from the ⋯ of one version in an APP's details, opening whatever the version is folded into.
+ * `item` left out: the menu is left open.
+ */
+export async function fromVersion(details: Locator, n: number, item?: string): Promise<void> {
+  const row = details.locator(`.app-version[data-version="${n}"]`)
+  await row.evaluate((el) => {
+    for (let at = el.closest('details'); at; at = at.parentElement?.closest('details') ?? null) at.open = true
+  })
+  await row.getByRole('button', { name: `第 ${n} 版的動作`, exact: true }).click()
+  if (item) await details.page().getByRole('menuitem', { name: item, exact: true }).click()
+}
+
+/** The closed 「連到哪裡」 of an APP's details, opened. One that opened by itself is left so. */
+export async function openReach(details: Locator): Promise<void> {
+  const fold = details.locator('.app-reach-section > details')
+  await fold.waitFor()
+  if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(':scope > summary').click()
+}
+
+/** The 「開放」 choice of an APP's details. */
+export const access = (details: Locator) => {
+  const box = details.getByRole('combobox', { name: '開放', exact: true })
+  return {
+    box,
+    choose: async (label: string) => void (await box.selectOption({ label })),
+    /** Waits until this is what is chosen. */
+    is: (level: 'private' | 'members' | 'link') =>
+      details.locator(`.app-access select:has(option[value="${level}"]:checked)`).waitFor(),
+  }
+}

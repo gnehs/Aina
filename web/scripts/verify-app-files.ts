@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { chromium, type Frame, type Page } from 'playwright'
 import {
+  access,
   assert,
   call,
   checkIconsOpaque,
@@ -219,7 +220,7 @@ try {
   await step(page, 'APP 還沒有檔案時開放連結：畫面說之後存的檔案訪客看不到', async () => {
     await release(wall, { write: [trips] }, example(), 'App.tsx')
     await openAccess()
-    await details.getByRole('radio', { name: '有連結的人' }).click()
+    await access(details).choose('有連結的人')
     const dialog = page.getByRole('alertdialog')
     await dialog.getByRole('listitem').filter({ hasText: '行程' }).waitFor()
     await dialog.getByText('之後存的檔案訪客看不到').waitFor()

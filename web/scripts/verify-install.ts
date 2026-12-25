@@ -45,14 +45,16 @@ const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER: 'off', AINA
 
 const password = 'verify-only-password-1'
 const appDialog = (page: Page) => page.getByRole('dialog', { name: '把 APP 加到主畫面' })
+/** The ⋯ beside the live version, which the dialog is opened from. */
+const more = (page: Page) => page.locator('#node-details').getByRole('button', { name: '第 1 版的動作' })
 /** The trip app every new account starts with (decision 40), and its dialog open. */
 async function openAppDialog(page: Page, app: { projectId: string; nodeId: string }) {
   await page.goto(`http://localhost:${PORT}/p/${app.projectId}/n/${app.nodeId}`)
-  const press = page.getByRole('button', { name: '加到主畫面…' })
   const details = page.getByRole('button', { name: '詳細資訊', exact: true })
   await details.waitFor()
   if (!(await page.locator('#node-details').isVisible())) await details.click()
-  await press.click()
+  await more(page).click()
+  await page.getByRole('menuitem', { name: '加到主畫面…' }).click()
   await appDialog(page).waitFor()
 }
 const dialog = (page: Page) => page.getByRole('dialog', { name: '安裝 Aina' })
@@ -194,6 +196,9 @@ try {
     )
     await atRest(appDialog(page))
     await shot(page, 'app-light')
+    await page.keyboard.press('Escape')
+    await appDialog(page).waitFor({ state: 'hidden' })
+    await more(page).and(page.locator(':focus')).waitFor()
   })
 
   await step(page, 'on a dark phone the dialog fits', async () => {
