@@ -53,6 +53,17 @@ export type Dates = { readonly start: string; readonly end: string | null }
 export const endDrawn = ({ start, end }: Dates): string | null =>
   end !== null && end.slice(0, 10) >= start.slice(0, 10) ? end : null
 
+/**
+ * The day a timeline opens on, with room for so many days before and after it: today, or where the first of the
+ * rows begins when none of them would be on the screen then.
+ */
+export function opensOn(rows: readonly Dates[], now: number, before: number, after: number): number {
+  const seen = (row: Dates) =>
+    dayNumber(row.start) < now + Math.floor(after) && dayNumber(endDrawn(row) ?? row.start) >= now - Math.floor(before)
+  const [first] = rows
+  return !first || rows.some(seen) ? now : dayNumber(first.start)
+}
+
 /** Where a drag leaves the start and end of something. Neither end can pass the other. One that is not drawn stays as it is, unless it is the end that is set. */
 export function dragDates(dates: Dates, part: 'whole' | 'start' | 'end', days: number): Dates {
   const { start, end } = dates
