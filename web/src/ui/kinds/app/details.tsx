@@ -70,7 +70,6 @@ function Body({ store, developer, owner }: Opened) {
         </Item>
         <Item value="preview-tab" icon="arrow-right-up" href={v.previewUrl}>
           {t.openPreview}
-          <span className="visually-hidden">{t.newTab}</span>
         </Item>
       </>
     ) : null
