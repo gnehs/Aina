@@ -16,6 +16,7 @@ import {
   type ViewConfig,
 } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
+import { Fields, useAskedOrder } from './Fields'
 import type { ViewPatch } from './session'
 import { keepComposing, TypeIcon } from './values'
 
@@ -330,6 +331,7 @@ export function Toolbar({
   drafts,
   setDrafts,
   onView,
+  onMoveColumn,
   onAddColumn,
   compact,
   onAddRow,
@@ -347,6 +349,7 @@ export function Toolbar({
   drafts: readonly Draft[]
   setDrafts: (d: readonly Draft[]) => void
   onView: (patch: ViewPatch) => void
+  onMoveColumn: (column: string, after: string | null) => Promise<unknown>
   /** Opens the panel for a new column beside `anchor`. */
   onAddColumn: (anchor: HTMLElement | null) => void
   compact: boolean
@@ -358,6 +361,10 @@ export function Toolbar({
 }) {
   const [fieldsPopover] = useState(() => createPopoverController())
   const fieldsTrigger = useRef<HTMLButtonElement>(null)
+  // Kept here, which stays while the list is closed and opened again.
+  const [ordered, move] = useAskedOrder(columns, onMoveColumn)
+  // The first column is shown whatever the view says.
+  const hidden = columns.filter((c, i) => i > 0 && config.hidden.includes(c.id)).length
   return (
     <div className="db-toolbar">
       {views}
@@ -395,33 +402,12 @@ export function Toolbar({
         <ToolPopover
           icon={<AinaIcon name="columns-3" />}
           label={t.fields.button}
-          count={config.hidden.length}
-          badge={config.hidden.length ? t.fields.hidden(config.hidden.length) : undefined}
+          count={hidden}
+          badge={hidden ? t.fields.hidden(hidden) : undefined}
           controller={fieldsPopover}
           trigger={fieldsTrigger}
         >
-          <ul className="db-fields">
-            {columns.map((c, i) => (
-              <li key={c.id}>
-                <label className="db-check-line">
-                  <input
-                    type="checkbox"
-                    checked={!config.hidden.includes(c.id)}
-                    disabled={i === 0}
-                    onChange={(e) =>
-                      onView({
-                        hidden: e.currentTarget.checked
-                          ? config.hidden.filter((id) => id !== c.id)
-                          : [...config.hidden, c.id],
-                      })
-                    }
-                  />
-                  <TypeIcon type={c.type} />
-                  <span className="db-field-name">{c.name}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          <Fields columns={ordered} config={config} editable={editable} onView={onView} onMove={move} />
           {editable ? (
             <div className="db-popover-foot">
               <Button

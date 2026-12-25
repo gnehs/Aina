@@ -847,6 +847,167 @@ try {
     await header(page, '官網').waitFor()
   })
 
+  await step('欄位清單裡拖把手或按上下鍵換順序：畫面先照著排、失敗退回、隱藏的欄也能移，復原得回來', async () => {
+    const { page } = ann
+    const inTable = () =>
+      page
+        .locator('.db-head [role="columnheader"][aria-label*="，"]')
+        .evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')?.split('，')[0] ?? ''))
+    const list = page.locator('.db-popover .db-fields')
+    const inList = () => list.locator('.db-field-name').allTextContents()
+    const onServer = async () => (await query()).columns.map((c) => c.name)
+    const same = (a: readonly string[], b: readonly string[]) => a.join() === b.join()
+    const to = (names: readonly string[], name: string, at: number) =>
+      names.filter((n) => n !== name).toSpliced(at, 0, name)
+    const grip = (name: string) => list.getByRole('button', { name: `移動欄位「${name}」` })
+    const box = (name: string) => list.getByRole('checkbox', { name, exact: true })
+    const openList = async () => {
+      await page.getByRole('button', { name: /^欄位/ }).click()
+      await list.waitFor()
+    }
+    const closeList = async () => {
+      await page.keyboard.press('Escape')
+      await list.waitFor({ state: 'detached' })
+    }
+    const press = async (name: string, key: 'ArrowUp' | 'ArrowDown', times: number) => {
+      await grip(name).focus()
+      for (let i = 0; i < times; i++) await page.keyboard.press(key)
+    }
+    /** Presses on a grip and takes it past the row of `over`, without letting go. */
+    const lift = async (name: string, over: string) => {
+      const from = await grip(name).boundingBox()
+      const target = await list.locator('li', { hasText: over }).boundingBox()
+      assert(from && target, 'the rows')
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(from.x + from.width / 2, target.y + target.height * 0.8, { steps: 8 })
+    }
+    let writes = 0
+    const count = (r: { url(): string }) => {
+      if (r.url().includes('database.change_schema')) writes++
+    }
+    page.on('request', count)
+
+    const before = await inTable()
+    const [first = '', second = '', , fourth = ''] = before
+    await openList()
+    assert(same(await inList(), before), 'the list is in the order of the table')
+
+    await lift(second, fourth)
+    await page.locator('.db-fields li[data-lifted]').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.db-fields li[data-lifted]').waitFor({ state: 'detached' })
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    assert(await list.isVisible(), 'Escape mid-drag leaves the list open')
+    assert(same(await inList(), before) && writes === 0, `Escape changes nothing: ${writes} writes`)
+
+    const dragged = to(before, second, 3)
+    await lift(second, fourth)
+    await shot(page, 'column-drag')
+    // Held up on its way, so that what shows meanwhile is what was asked for.
+    const slow = '**/api/actions/database.change_schema'
+    await page.route(slow, async (route) => {
+      await new Promise((r) => setTimeout(r, 600))
+      await route.continue()
+    })
+    await page.mouse.up()
+    await until('the new order in the list', async () => same(await inList(), dragged), 400)
+    assert(same(await onServer(), before), 'the server does not have it yet')
+    await until('the new order in the table', async () => same(await inTable(), dragged))
+    assert(same(await inList(), dragged), 'the list kept it')
+
+    // Pressed faster than the server answers: every place the column takes is further on than the last.
+    await list.evaluate((ul, name) => {
+      const seen: number[] = []
+      const note = () => {
+        const at = [...ul.querySelectorAll('.db-field-name')].findIndex((x) => x.textContent === name)
+        if (at !== seen.at(-1)) seen.push(at)
+      }
+      note()
+      new MutationObserver(note).observe(ul, { childList: true })
+      Object.assign(window, { seen })
+    }, first)
+    await press(first, 'ArrowDown', 3)
+    const pressed = to(dragged, first, 3)
+    await until('three places down', async () => same(await inList(), pressed), 400)
+    assert(await grip(first).evaluate((el) => el === document.activeElement), 'the focus stays on the grip that moved')
+    await list.page().getByText(`「${first}」移到第 4 個，共 ${before.length} 個`).waitFor({ state: 'attached' })
+    await until('three places down on the server', async () => same(await onServer(), pressed))
+    await until('three places down in the table', async () => same(await inTable(), pressed))
+    const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen)
+    assert(seen.join() === '0,1,2,3', `the list never went back: ${seen}`)
+    await page.unroute(slow)
+
+    await page.route(slow, (route) => route.abort())
+    await press(first, 'ArrowDown', 1)
+    await until('back to how things are', async () => same(await inList(), pressed))
+    await page.unroute(slow)
+    assert(same(await onServer(), pressed), 'nothing was moved')
+    await dismissNotice(page)
+    if (!(await list.isVisible())) await openList()
+
+    await closeList()
+    await saved(page)
+    await page.reload()
+    await grid(page).waitFor()
+    assert(same(await inTable(), pressed), 'the order is kept')
+
+    // A hidden column moves like any other; put first it is shown whatever the view says.
+    await openList()
+    await box('官網').click()
+    await header(page, '官網').waitFor({ state: 'detached' })
+    const from = pressed.indexOf('官網')
+    assert(from > 0, 'a column that is not first')
+    await press('官網', 'ArrowUp', from)
+    await until('the hidden column first', async () => same(await inList(), to(pressed, '官網', 0)))
+    assert((await box('官網').isChecked()) && (await box('官網').isDisabled()), 'the first column is shown')
+    await until('it is in the table', async () => same(await inTable(), to(pressed, '官網', 0)))
+    assert(!(await page.getByRole('button', { name: /^欄位/ }).textContent())?.includes('隱藏'), 'none is hidden')
+    await press('官網', 'ArrowDown', from)
+    await until('back in its place', async () => same(await inList(), pressed))
+    assert(!(await box('官網').isChecked()) && (await box('官網').isEnabled()), 'and hidden as before')
+    await until('out of the table', async () =>
+      same(
+        await inTable(),
+        pressed.filter((n) => n !== '官網'),
+      ),
+    )
+    await box('官網').click()
+    await header(page, '官網').waitFor()
+
+    await press(second, 'ArrowUp', 1)
+    const once = to(pressed, second, pressed.indexOf(second) - 1)
+    await until('one place up', async () => same(await onServer(), once))
+    await closeList()
+    const undo = page.locator('.db-undo')
+    await saved(page)
+    await undo.click()
+    await until('undone', async () => same(await inTable(), pressed))
+
+    // As it was found.
+    await openList()
+    await press(first, 'ArrowUp', pressed.indexOf(first))
+    await press(second, 'ArrowUp', to(pressed, first, 0).indexOf(second) - 1)
+    for (const [at, name] of before.entries()) {
+      const now = await inList()
+      if (now[at] !== name) await press(name, 'ArrowUp', now.indexOf(name) - at)
+    }
+    await until('as found', async () => same(await onServer(), before))
+    await until('as found in the table', async () => same(await inTable(), before))
+    await closeList()
+    page.off('request', count)
+
+    await header(page, second).click()
+    await page.getByRole('menu').waitFor()
+    for (const name of ['往左移', '往右移']) {
+      assert((await page.getByRole('menuitem', { name }).count()) === 0, `no ${name} in the column menu`)
+    }
+    await page.keyboard.press('Escape')
+    await page.getByRole('menu').waitFor({ state: 'detached' })
+    await dismissNotice(page)
+  })
+
   await step('只能看的人看得到整格內容、改不了；打字打到一半被移出專案，沒存到的字還能複製', async () => {
     const invite = await call<{ path: string }>(ann.page, 'admin.create_invite', {
       username: MING.username,
@@ -879,6 +1040,11 @@ try {
       assert((await page.locator('.db textarea, .db-editor textarea').count()) === 0, 'nothing to type in')
       assert((await page.getByRole('button', { name: '新增一列' }).count()) === 0, 'no way to add a row')
       assert((await page.getByRole('button', { name: '新增版面' }).count()) === 0, 'no way to add a view or a database')
+      await page.getByRole('button', { name: /^欄位/ }).click()
+      await page.locator('.db-popover .db-fields').waitFor()
+      assert((await page.locator('.db-field-grip').count()) === 0, 'no way to move a column')
+      await page.keyboard.press('Escape')
+      await page.locator('.db-popover').waitFor({ state: 'detached' })
       const bad = await checkIconsOpaque(page)
       assert(bad.length === 0, bad.join('; '))
       await dismissNotice(page)

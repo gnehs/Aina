@@ -1187,8 +1187,6 @@ export const text: WebWords = {
       filter: 'Filter by this column',
       ascending: 'Sort ascending',
       descending: 'Sort descending',
-      left: 'Move left',
-      right: 'Move right',
       hide: 'Hide',
       delete: 'Delete column',
       deleted: (name: string) => `Deleted column “${name}”`,
@@ -1342,6 +1340,8 @@ export const text: WebWords = {
       button: 'Columns',
       title: 'Visible columns',
       hidden: (n: number) => `${n} hidden`,
+      moveOf: (name: string) => `Move column “${name}”: drag, or press the up and down arrow keys`,
+      moved: (name: string, at: number, of: number) => `“${name}” moved to position ${at} of ${of}`,
     },
     summary: {
       menu: (name: string) => `Summary of “${name}”`,

@@ -1134,8 +1134,6 @@ export const text: WebWords = {
       filter: '用这一列筛选',
       ascending: '从小到大排序',
       descending: '从大到小排序',
-      left: '往左移',
-      right: '往右移',
       hide: '隐藏',
       delete: '删除字段',
       deleted: (name: string) => `已删除字段“${name}”`,
@@ -1278,6 +1276,8 @@ export const text: WebWords = {
       button: '字段',
       title: '显示的字段',
       hidden: (n: number) => `隐藏 ${n} 列`,
+      moveOf: (name: string) => `移动字段“${name}”，拖动或按上下方向键`,
+      moved: (name: string, at: number, of: number) => `“${name}”移到第 ${at} 个，共 ${of} 个`,
     },
     summary: {
       menu: (name: string) => `“${name}”的小计`,

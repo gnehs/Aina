@@ -1795,6 +1795,10 @@ button.db-goto {
 }
 
 @media (hover: hover) and (pointer: fine) {
+  button.db-field-grip:hover {
+    color: var(--aina-icon-strong);
+  }
+
   button.db-goto:hover {
     background: var(--aina-hover);
   }
@@ -2054,11 +2058,58 @@ button.db-goto {
 }
 
 .db-fields {
+  /* The rows' places are measured from it while one is dragged. */
+  position: relative;
   max-block-size: 50dvh;
   margin: 0;
   padding: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
+
+  & li {
+    display: flex;
+    align-items: center;
+    border-radius: var(--aina-radius-m);
+
+    &[data-lifted] {
+      position: relative;
+      z-index: 1;
+      background: var(--aina-paper-raised);
+      box-shadow: var(--aina-shadow-pop);
+
+      & .db-field-grip {
+        color: var(--aina-icon-strong);
+      }
+    }
+  }
+
+  & .db-check-line {
+    flex: 1;
+    min-inline-size: 0;
+  }
+}
+
+.db-field-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: stretch;
+  inline-size: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: none;
+  color: var(--aina-icon);
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--aina-accent);
+    outline-offset: -2px;
+  }
 }
 
 .db-field-name {

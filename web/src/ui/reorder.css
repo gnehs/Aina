@@ -1,0 +1,14 @@
+/* Dragging items about (reorder.ts). The one in the hand follows the pointer, the others step aside. */
+
+[data-sorting] [data-item] {
+  transition: translate 160ms var(--aina-ease-out);
+}
+
+[data-sorting] [data-item][data-lifted] {
+  transition: none;
+}
+
+[data-sorting],
+[data-sorting] * {
+  cursor: grabbing !important;
+}
