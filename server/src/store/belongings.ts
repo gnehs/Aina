@@ -64,7 +64,7 @@ const foldersIn = (dir: string) =>
     : []
 
 /** Each place in the data folder, and what of one project is in it. */
-const places: Readonly<Record<Exclude<keyof DataPaths, 'root'>, Places>> = {
+const places: Readonly<Record<PlaceName, Places>> = {
   /** Its rows: `projectRows`. */
   ainaDb: { by: 'aina', of: () => [] },
   /** One key for the whole server. What it sealed for a project goes with its rows. */
@@ -89,6 +89,20 @@ const places: Readonly<Record<Exclude<keyof DataPaths, 'root'>, Places>> = {
   project: { by: 'aina', of: (paths, id) => [paths.project(id).dir] },
 }
 
+/** Which entry of the data folder a place is. */
+export type PlaceName = Exclude<keyof DataPaths, 'root'>
+
+/**
+ * Each place of one project by name, for who has to tell them apart (store/usage.ts). `find` reads the data
+ * folder, so it can fail for one place without the others.
+ */
+export const namedPlaces = (paths: DataPaths, id: ProjectId) =>
+  (Object.keys(places) as PlaceName[]).map((name) => ({
+    name,
+    by: places[name].by,
+    find: () => places[name].of(paths, id),
+  }))
+
 /** Every path that can hold something of the project. Not all of them exist. */
 export const placesOf = (paths: DataPaths, id: ProjectId): { readonly path: string; readonly by: Places['by'] }[] =>
-  Object.values(places).flatMap(({ by, of }) => of(paths, id).map((path) => ({ path, by })))
+  namedPlaces(paths, id).flatMap(({ by, find }) => find().map((path) => ({ path, by })))
