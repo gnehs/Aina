@@ -153,7 +153,7 @@ import {
   writeRowsAction,
   writeTablesAction,
 } from './kinds/database/actions'
-import { calendarEvents, listEvents } from './kinds/database/calendar'
+import { calendarEvents, listEvents, showOnCalendar } from './kinds/database/calendar'
 import { findTable, findView, initDatabase } from './kinds/database/load'
 import { listTables, querySql } from './kinds/database/sql'
 import { dbColumnsTable, dbRowsTable, dbTablesTable, dbViewsTable } from './kinds/database/tables'
@@ -388,6 +388,7 @@ export const actions: readonly ActionDef[] = [
   linkable,
   calendarEvents,
   listEvents,
+  showOnCalendar,
   listFiles,
   getFile,
   listOwnFiles,
@@ -725,6 +726,7 @@ export const contracted = {
   'database.linkable': linkable,
   'calendar.events': calendarEvents,
   'calendar.list_events': listEvents,
+  'calendar.show': showOnCalendar,
   'files.list': listFiles,
   'files.get': getFile,
   'files.list_own': listOwnFiles,

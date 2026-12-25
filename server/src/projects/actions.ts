@@ -92,9 +92,13 @@ export const projectVersions = defineAction({
   humanOnly: true,
   scope: 'account',
   mutates: false,
-  input: z.object({ trees: z.array(ProjectIdSchema), faces: z.string().optional() }),
+  input: z.object({
+    trees: z.array(ProjectIdSchema),
+    faces: z.string().optional(),
+    clocks: z.array(ProjectIdSchema).optional(),
+  }),
   example: { trees: ['prj_01JEXAMPLE0000000000000000'] },
-  run: (ctx, input) => ctx.services.projects.versions(ctx.session, input.trees, input.faces),
+  run: (ctx, input) => ctx.services.projects.versions(ctx.session, input.trees, input.faces, input.clocks),
 })
 
 export const getProject = defineAction({

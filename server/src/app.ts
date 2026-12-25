@@ -532,6 +532,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       siteUrl: nothing,
       starters: nothing,
       settings: nothing,
+      log: nothing,
       faces: nothing,
       avatars: nothing,
       personas: nothing,
@@ -631,6 +632,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     faces,
     avatars,
     personas: createPersonas({ aina, now }),
+    log: (message, error) => console.error(message, error),
   })
   /**
    * docs/decisions/59: people read what they chose, and null leaves it to their browser. Everything else reads

@@ -505,6 +505,8 @@ const words = {
       'データベースのアップグレードが必要です。先に新しいバージョンでサーバーを一度起動してから、このコマンドを実行してください',
     lostRestorePoints: (project: string, lost: number) =>
       `プロジェクト${project}：${lost}件の復元ポイントの内容が見つからないため、一覧から削除しました`,
+    projectUnopened: (project: string) =>
+      `プロジェクト${project}のファイルを開けません。開けるようになるまで、カレンダーはその変更を反映しません：`,
     scheduleFailed: (project: string) => `プロジェクト${project}の自動復元ポイントのスケジュールに失敗しました：`,
     resetLinkUsage: usageOf('reset-link <アカウント名>'),
     resetLinkFor: (username: string, hours: number) =>
@@ -915,6 +917,8 @@ const words = {
       tableNames: 'Web画面用：データベースにあるテーブルの一覧。',
       linkable: 'Web画面用：リレーションでつなげられる行を探します。',
       events: 'Web画面用：指定した期間のカレンダーの項目。',
+      showOnCalendar:
+        'Web画面用：カレンダーでプロジェクトやデータベースを非表示にする、または表示に戻します。自分の表示にだけ影響します。',
       listEvents:
         '期間を指定して予定を調べます。データベースのカレンダーとタイムラインのビューにある項目を、見られるすべてのプロジェクトから集めます。projectIdを指定するとそのプロジェクトだけです。予定を答えたり日時を決めたりする前に、データベースを1つずつ調べる代わりにこれを使ってください。カレンダーかタイムラインのビューがないテーブルは出てこないので、見つからなくても予定がないとは限りません。fromとtoは2026-04-01の形で書きます。fromの日は含み、toの日は含みません（4月全体は2026-04-01と2026-05-01）。最長400日です。数日にわたる項目は、1日でも期間に入れば出てきます。startとendは入力したときの現地時刻で、タイムゾーンはありません。endの日も項目に含みます。2026-04-01は終日、2026-04-01T09:30は時刻ありです。日付を変えるにはwrite_rowsを使います。projectId、nodeId、rowIdを渡し、tableにはtableIdを指定します。cellsにはcolumnの列名を使い（endColumnがあれば両方変えます）、basisにはbasisにあるそのプロジェクトの数値を使います。下書きとアーカイブしたプロジェクトは、指定しない限り含みません。開始順で最大200件です。それより多いときはtruncatedに全部の件数が出ます。',
       rows: 'Web画面用：データベースにあるテーブルと、そのうち1つの列、ビュー、指定したバージョンのあとに変更された行を返します。',
@@ -1010,6 +1014,7 @@ const words = {
         `「${column}」は${type}の列です。絞り込みに使えるもの：${ops}`,
       filterTooLong: '絞り込みの値は1,000文字までです',
       day: '日付は2026-04-01の形で書いてください',
+      oneDatabase: 'プロジェクトのカレンダーでは、データベースを1つずつ非表示にします。nodeIdを指定してください',
       rangeBackwards: 'toはfromより後の日にしてください',
       rangeTooLong: (days: number) => `一度に調べられるのは${days}日までです`,
       eventsCut: (total: number, shown: number) =>

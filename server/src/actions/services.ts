@@ -24,12 +24,14 @@ import {
   type PasskeyId,
   type ProjectId,
   type RestorePointId,
+  type Rev,
   type SectionId,
   type UserId,
 } from '../core/ids'
 import type { Language } from '../core/languages'
 import { canTransition, isNameOf, type ProjectLifecycle } from '../core/lifecycle'
 import { draftLink } from '../core/links'
+import { inLanguage, serverLanguage } from '../core/speaking'
 import type { SampleKind } from '../core/starters'
 import type { TableResolver } from '../core/table'
 import { text } from '../core/text'
@@ -51,6 +53,7 @@ import type { Automation } from './automation'
 import type { Avatars } from './avatars'
 import type { Backends } from './backends'
 import type { Browser } from './browser'
+import { createCalendarChoices } from './calendar'
 import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import { avatarPath, type FaceBook, type Faces, viewerOf } from './faces'
@@ -136,6 +139,7 @@ export type ServiceDeps = {
   readonly personas: Personas
   readonly secrets: Secrets
   readonly settings: SettingsAdmin
+  readonly log: (message: string, error: unknown) => void
   /** Where people and agents reach this Aina now, without a trailing slash. */
   readonly siteUrl: () => string
 }
@@ -230,6 +234,24 @@ export type ProjectSummary = ProjectFacts & {
 export const draftLimit = 5
 
 export function createServices(deps: ServiceDeps) {
+  /** Those whose files could not be opened the last time. Every page asks again every two seconds, so each is logged once. */
+  const unopened = new Set<ProjectId>()
+  /** Null where the project's files cannot be opened: that keeps no one from hearing of the others. */
+  const clockOf = ({ project: { id }, view }: Handle<'read', 'view'>): Rev | null => {
+    try {
+      const clock = view().basis()
+      unopened.delete(id)
+      return clock
+    } catch (e) {
+      if (!unopened.has(id))
+        deps.log(
+          inLanguage(serverLanguage(), () => text.cli.projectUnopened(id)),
+          e,
+        )
+      unopened.add(id)
+      return null
+    }
+  }
   const { aina, stores, gate, snapshots, tables, credentials, faces } = deps
 
   /** Whatever runs by itself in a project stops in the very step that archives it. The servers of its apps: app.ts. */
@@ -298,6 +320,7 @@ export function createServices(deps: ServiceDeps) {
   }
 
   const sections = createSections(aina, gate)
+  const calendar = createCalendarChoices(aina, gate)
 
   const projects = {
     /** A new project as its creator is answered. An agent also gets what to hand its person, and what to do next. */
@@ -364,16 +387,25 @@ export function createServices(deps: ServiceDeps) {
      * How the list and the trees someone has on the screen are now, in as few bytes as it takes to see that
      * one of them changed. Only the projects asked about are opened; one they cannot read is left out.
      */
-    versions(session: Session, trees: readonly ProjectId[], facesKnown?: string) {
+    versions(session: Session, trees: readonly ProjectId[], facesKnown?: string, clocks: readonly ProjectId[] = []) {
       const asked = new Set(trees)
-      const open = gate.readable(session).filter((h) => asked.has(h.project.id))
+      /** Only how far these have come, not their trees: what a calendar on the screen follows. */
+      const followed = new Set([...trees, ...clocks])
+      const open = gate.readable(session).filter((h) => followed.has(h.project.id))
       const viewer = viewerOf(session)
       const seen = [...(viewer ? aina.avatars.seenBy(viewer) : [])]
       const faces = Bun.hash(JSON.stringify(seen.toSorted())).toString(36)
       return {
         list: Bun.hash(JSON.stringify([projects.list(session), sections.list(session)])).toString(36),
-        trees: Object.fromEntries(open.map((h) => [h.project.id, h.view().treeChangedAt()])),
-        clocks: Object.fromEntries(open.map((h) => [h.project.id, h.view().basis()])),
+        trees: Object.fromEntries(
+          open.filter((h) => asked.has(h.project.id)).map((h) => [h.project.id, h.view().treeChangedAt()]),
+        ),
+        clocks: Object.fromEntries(
+          open.flatMap((h) => {
+            const clock = clockOf(h)
+            return clock === null ? [] : [[h.project.id, clock]]
+          }),
+        ),
         faces,
         ...(faces !== facesKnown && {
           images: Object.fromEntries(seen.map(([id, hash]) => [id, avatarPath(id, hash)])),
@@ -938,6 +970,7 @@ export function createServices(deps: ServiceDeps) {
     account: {
       projects,
       sections,
+      calendar,
       usage: deps.usage,
       search,
       me,

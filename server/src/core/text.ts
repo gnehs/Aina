@@ -448,6 +448,7 @@ const words = {
     pendingMigrations: '資料庫需要升級。請先用新版本啟動一次伺服器，再執行這個指令',
     lostRestorePoints: (project: string, lost: number) => `專案 ${project}：${lost} 個還原點找不到內容，已從清單移除`,
     scheduleFailed: (project: string) => `專案 ${project} 的自動還原點排程失敗：`,
+    projectUnopened: (project: string) => `專案 ${project} 的檔案打不開，打得開之前行事曆不會跟著它更新：`,
     resetLinkUsage: usageOf('reset-link <帳號名稱>'),
     resetLinkFor: (username: string, hours: number) =>
       `給 ${username} 的一次性重設連結，${hours} 小時內有效，只能用一次。打開後可以設新密碼或新 passkey，原本的登入全部失效：`,
@@ -783,6 +784,7 @@ const words = {
       tableNames: '網頁用：資料庫有哪些表。',
       linkable: '網頁用：找可以關聯的列。',
       events: '網頁用：行事曆上這段期間的項目。',
+      showOnCalendar: '網頁用：在行事曆上關掉或打開一個專案或資料庫，只影響自己。',
       listEvents:
         '查一段期間的行程：資料庫裡月曆和時間軸版面上的項目，跨你看得到的專案，給 projectId 就只查那一個。問行程、排時間之前先用它，不用一個一個資料庫查。沒有月曆或時間軸版面的資料表不會列出，所以查不到不代表沒有。from 和 to 寫成 2026-04-01，from 那天算在內，to 那天不算（查整個 4 月寫 2026-04-01 和 2026-05-01），最長 400 天。跨好幾天的項目只要有一天在範圍裡就會列出。回傳的 start 和 end 是填寫時的當地時間，沒有時區，end 那天算在內；寫成 2026-04-01 是整天，2026-04-01T09:30 有時間。要改日期就用 write_rows：projectId、nodeId、table 給 tableId、rowId，cells 用 column 的名稱（有 endColumn 時兩欄一起改），basis 用 basis 裡那個專案的數字。沒指定專案時不含草稿和封存的專案。照開始時間排，最多 200 項，超過時 truncated 會說總共幾項。',
       rows: '網頁用：讀資料庫有哪些表，和其中一張的欄位、版面、某個版本之後改過的列。',
@@ -862,6 +864,7 @@ const words = {
       noOp: (column: string, type: string, ops: string) => `「${column}」是${type}欄，篩選可以用：${ops}`,
       filterTooLong: '篩選的值最多 1,000 個字',
       day: '日期要寫成 2026-04-01',
+      oneDatabase: '專案自己的行事曆只能一次關一個資料庫，要給 nodeId',
       rangeBackwards: 'to 要比 from 晚',
       rangeTooLong: (days: number) => `一次最多查 ${days} 天`,
       eventsCut: (total: number, shown: number) =>

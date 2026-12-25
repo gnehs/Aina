@@ -24,6 +24,7 @@ import { createAppTables } from './apps'
 import { createAutomationTables } from './automation'
 import { createAvatarTable } from './avatars'
 import { projectRows } from './belongings'
+import { createCalendarHiddenTable } from './calendar-hidden'
 import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
 import { createPersonaTable } from './personas'
@@ -498,6 +499,8 @@ export function createAinaDb(db: Db) {
     viewLinks: createViewLinkTable(db),
     /** Each person's own groups of projects in the sidebar (store/sections.ts). */
     sections,
+    /** What each person turned off on their calendars (store/calendar-hidden.ts). */
+    calendarHidden: createCalendarHiddenTable(db),
     settings: createSettingTables(db),
 
     /** Whether this account has had its sample projects, and which are being filled right now. */

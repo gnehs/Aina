@@ -1,4 +1,5 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, expect, spyOn, test } from 'bun:test'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld } from '../testing/world'
 
@@ -93,6 +94,57 @@ test('a project someone cannot open is left out like one that does not exist, an
   expect(asked.clocks).toEqual({})
   expect(asked).toEqual(await versions([], bob.session))
   expect(w.openCount(projectId)).toBe(before)
+  w.close()
+})
+
+test('clocks asked for besides the trees are told the same way, and say nothing of what cannot be opened', async () => {
+  const { w, ann, projectId, versions } = await setup()
+  const other = await w.createProject(ann, '工作')
+  const ask = (input: { trees: string[]; clocks?: string[] }, session = ann.session) =>
+    w.ok<Versions>(session, 'projects.versions', input)
+  const plain = await versions()
+  expect(await ask({ trees: [projectId], clocks: [] })).toEqual(plain)
+  const both = await ask({ trees: [projectId], clocks: [other, projectId] })
+  expect(Object.keys(both.clocks).sort()).toEqual([projectId, other].sort())
+  expect(both.clocks[projectId]).toBe(plain.clocks[projectId] as number)
+  expect(both.trees).toEqual(plain.trees)
+
+  const bob = w.user('阿寶')
+  const before = w.openCount(projectId)
+  const asked = await ask({ trees: [], clocks: [projectId, w.unknownProjectId()] }, bob.session)
+  expect(asked).toEqual(await ask({ trees: [] }, bob.session))
+  expect(w.openCount(projectId)).toBe(before)
+  w.close()
+})
+
+test('a calendar follows the other projects while the file of one cannot be opened, and the log says so once', async () => {
+  const { w, ann, projectId } = await setup()
+  const broken = await w.createProject(ann, '工作')
+  const file = w.aina.paths.project(broken).dataDb
+  w.reopen()
+  const kept = readFileSync(file)
+  writeFileSync(file, 'not a database at all, and long enough to be looked at')
+  const logged = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const session = w.humanSession(ann.id)
+    const ask = (trees: string[]) =>
+      w.ok<Versions>(session, 'projects.versions', { trees, clocks: [projectId, broken] })
+    for (let i = 0; i < 3; i++) expect(Object.keys((await ask([projectId])).clocks)).toEqual([projectId])
+    expect(logged).toHaveBeenCalledTimes(1)
+    expect(String(logged.mock.calls[0]?.[0])).toContain(broken)
+    // Every page asks every two seconds, so what each try opened has to be closed again.
+    const files = () => readdirSync('/dev/fd').length
+    const before = files()
+    for (let i = 0; i < 20; i++) await ask([projectId])
+    expect(files()).toBe(before)
+    // A tree that is on the screen and cannot be read is still a failure.
+    await expect(ask([broken])).rejects.toThrow()
+
+    writeFileSync(file, kept)
+    expect(Object.keys((await ask([projectId])).clocks).sort()).toEqual([projectId, broken].sort())
+  } finally {
+    logged.mockRestore()
+  }
   w.close()
 })
 
