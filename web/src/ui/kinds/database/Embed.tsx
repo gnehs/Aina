@@ -67,10 +67,13 @@ function useNear(ref: RefObject<HTMLElement | null>) {
   return near
 }
 
-function useEditable(projectId: ProjectId, at: RestorePointId | null) {
+/** `gone`: the project is not among the person's any more, which is not the same as only being let look. */
+type Access = 'edit' | 'look' | 'gone'
+function useAccess(projectId: ProjectId, at: RestorePointId | null): Access {
   return useWorkspace((s) => {
     const project = s.projects.find((p) => p.id === projectId)
-    return !at && !!project && !isReadOnly(project)
+    if (!project) return 'gone'
+    return at || isReadOnly(project) ? 'look' : 'edit'
   })
 }
 
@@ -81,16 +84,19 @@ function useEditable(projectId: ProjectId, at: RestorePointId | null) {
 function useFollow(
   session: TableSession | null,
   projectId: ProjectId,
-  { wanted, editable, past }: { wanted: boolean; editable: boolean; past: boolean },
+  { wanted, access, past }: { wanted: boolean; access: Access; past: boolean },
 ) {
   const clock = useWorkspace((s) => (past ? 0 : (s.clocks[projectId] ?? 0)))
   const [unanswered, setUnanswered] = useState(false)
   useEffect(() => {
     if (!session) return
-    session.setEditable(editable)
+    // The server is left to say that it is out of reach, as on the database's own page: what was not saved is
+    // kept for that reason then, and not for having to stay as it is.
+    if (access === 'gone') return void session.sync()
+    session.setEditable(access === 'edit')
     // Back after signing in again: what waited for that goes out now.
     session.retry()
-  }, [session, editable])
+  }, [session, access])
   const ask = useCallback(async () => {
     if (session) setUnanswered(!(await follow(session, clock)))
   }, [session, clock])
@@ -109,7 +115,7 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, view }: EmbedProps) 
   const { at } = embeds
   const box = useRef<HTMLDivElement>(null)
   const near = useNear(box)
-  const editable = useEditable(projectId, at)
+  const access = useAccess(projectId, at)
   const clock = useWorkspace((s) => (at ? 0 : (s.clocks[projectId] ?? 0)))
   const node = useWorkspace(() => nodeById(nodeId))
 
@@ -138,7 +144,7 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, view }: EmbedProps) 
   }, [embeds, projectId, nodeId, at, tableId, viewId, lookKey])
   // Drawn anew, as after the block was moved, it is what it was at once.
   const look = tableId ? (held?.key === lookKey ? held.look : (embeds.had(lookKey) ?? null)) : null
-  useFollow(look?.session ?? null, projectId, { wanted: near, editable, past: at !== null })
+  useFollow(look?.session ?? null, projectId, { wanted: near, access, past: at !== null })
 
   const open = (target?: { tableId: string; viewId: string }) => {
     if (target) {
@@ -162,7 +168,8 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, view }: EmbedProps) 
         <Card nodeId={nodeId} title={title} says={e.viewGone} onOpen={() => open()} />
       ) : look && tableId ? (
         <Shown
-          {...{ look, projectId, nodeId, title, editable, open }}
+          {...{ look, projectId, nodeId, title, open }}
+          editable={access === 'edit'}
           asked={viewId}
           memory={embeds.memory(key)}
           heightOf={view}
@@ -477,7 +484,7 @@ export function EmbeddedRow({ asked: { projectId, look, rowId, columnId } }: { a
   const state = useSyncExternalStore(look.subscribe, look.snapshot)
   const { columns, config } = state
   const at = useContext(EmbedsContext)?.at ?? null
-  const editable = useEditable(projectId, at)
+  const access = useAccess(projectId, at)
   const editor = useRef<OpenEditor | null>(null)
   useEffect(() => {
     look.takeOpen = () => editor.current?.save() ?? true
@@ -491,11 +498,17 @@ export function EmbeddedRow({ asked: { projectId, look, rowId, columnId } }: { a
     initial: { rowId, field: column ? { column, value: look.session.row(rowId)?.cells[column.id] ?? null } : null },
   })
   useCalledOffDeletes(state.clashes)
-  useFollow(look.session, projectId, { wanted: work.opened !== null, editable, past: at !== null })
+  useFollow(look.session, projectId, { wanted: work.opened !== null, access, past: at !== null })
+  // As the database's own page goes with the project. What was being typed has been put with the other changes by now.
+  const { setOpened } = work
+  useEffect(() => {
+    if (access === 'gone') setOpened(null)
+  }, [access, setOpened])
   return (
     <InProject value={projectId}>
       <RowWindows
-        {...{ projectId, look, columns, editable, editor, work }}
+        {...{ projectId, look, columns, editor, work }}
+        editable={access === 'edit'}
         notice={unsaved(state) ? e.unsaved : undefined}
       />
     </InProject>
