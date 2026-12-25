@@ -69,11 +69,11 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
   /** What it goes to once the link is closed for good, while that is asked about. */
   const [closing, setClosing] = useState<Exclude<AccessLevel, 'link'> | null>(null)
   const [busy, setBusy] = useState(false)
-  const levels = useRef<HTMLDivElement>(null)
+  const levels = useRef<HTMLSelectElement>(null)
   const { toAccess } = useAppState(store)
   useEffect(() => {
     if (!toAccess) return
-    levels.current?.querySelector<HTMLInputElement>('input:checked')?.focus()
+    levels.current?.focus()
     store.say({ toAccess: false })
   }, [toAccess, store])
 
@@ -98,27 +98,32 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
 
   return (
     <section aria-labelledby="app-access">
-      <h3 id="app-access" className="block-title">
-        {t.title}
-      </h3>
-      {owner ? (
-        <div ref={levels} className="app-access" role="radiogroup" aria-labelledby="app-access">
-          {accessLevels.map((level) => (
-            <label key={level}>
-              <input
-                type="radio"
-                name="app-access"
-                checked={access.level === level}
-                disabled={busy}
-                onChange={() => choose(level)}
-              />
-              {t.levels[level]}
-            </label>
-          ))}
-        </div>
-      ) : (
-        <p>{t.levels[access.level]}</p>
-      )}
+      <div className="app-access">
+        <h3 id="app-access" className="block-title">
+          {t.title}
+        </h3>
+        {owner ? (
+          <select
+            ref={levels}
+            className="aina-input aina-select"
+            aria-labelledby="app-access"
+            value={access.level}
+            disabled={busy}
+            onChange={(e) => {
+              const level = accessLevels.find((l) => l === e.currentTarget.value)
+              if (level) choose(level)
+            }}
+          >
+            {accessLevels.map((level) => (
+              <option key={level} value={level}>
+                {t.levels[level]}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p>{t.levels[access.level]}</p>
+        )}
+      </div>
       {access.asksForMore ? (
         <div className="app-more-shown">
           {access.exposes.some((item) => item.added) ? (

@@ -1942,6 +1942,12 @@ export const text = {
     asksOwner: (who: string) => `${who} 請擁有者把這一版上線`,
     asksPreviewing: '你正在看它的預覽，只能看、不能寫入。',
     versions: '版本',
+    earlierTitle: '之前的版本',
+    earlier: (n: number) => `之前的 ${n} 個版本`,
+    versionActions: (n: number) => `第 ${n} 版的動作`,
+    waiting: '還沒上線',
+    previewingNow: '預覽中',
+    openPreview: '在新分頁開啟預覽',
     older: (n: number) => `更早的 ${n} 個版本`,
     preview: '預覽',
     previewOf: (n: number) => `預覽第 ${n} 版`,
@@ -1977,12 +1983,10 @@ export const text = {
       stillThere: (n: number) => `第 ${n} 版上線後寫的資料還在`,
       noPoint: '這次換版本前沒有建成還原點，請看伺服器的儲存空間',
     },
-    wasLive: '曾經上線',
     ignore: '忽略',
     ignoreOf: (n: number) => `忽略第 ${n} 版的上線請求`,
     ownerPublishes: (auto: boolean) =>
       `${auto ? '擁有者的 AI 夥伴推上來的版本會自己上線，其他的由擁有者決定。' : '上線由專案擁有者決定。'}預覽只能讀資料，不能寫入。`,
-    previewHint: '預覽只能讀資料，不能寫入。',
     publishTitle: (n: number) => `把第 ${n} 版上線？`,
     /** Who can open it once this version is live. `first`: nothing of it is live now. */
     opensTo: ({ level, onlyYou }: { level: 'private' | 'members' | 'link'; onlyYou: boolean }, first: boolean) => {
@@ -2034,6 +2038,12 @@ export const text = {
     /** The addresses an APP asks to reach, in its details. */
     reach: {
       title: '連到哪裡',
+      /** What the closed section says: the first address, how many more, and how many are not open. */
+      summary: (first: string, more: number, shut: number) => {
+        const all = more ? `${first} 和另外 ${more} 個` : first
+        if (!shut) return all
+        return more ? `${all}，${shut} 個沒打開` : `${all}（沒打開）`
+      },
       state: { open: '可以連', closed: '已關掉，之後的新版也不會打開', new: '上線後會連', off: '沒有打開' },
       never: '上線後也不要連',
       neverOf: (host: string) => `上線後也不要連到 ${host}`,
@@ -2054,7 +2064,7 @@ export const text = {
       connect: '連接',
       reads: '只讀取',
       writes: '讀取和修改',
-      keys: { each: '每個人用自己的金鑰', project: '大家用擁有者放的金鑰', none: '不用金鑰' },
+      keys: { each: '每個人用自己的金鑰', project: '大家用擁有者放的金鑰' },
       header: (header: string, prefix: string) =>
         `金鑰放在 ${header} 標頭${prefix ? `，前面加「${prefix.trim()}」` : ''}`,
       /** What someone pasting a key lets the app do (decision 28). */

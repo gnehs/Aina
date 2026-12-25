@@ -1942,6 +1942,12 @@ export const text: WebWords = {
     asksOwner: (who: string) => `${who} 请所有者把这一版上线`,
     asksPreviewing: '你正在看它的预览，只能看、不能写入。',
     versions: '版本',
+    earlierTitle: '之前的版本',
+    earlier: (n: number) => `之前的 ${n} 个版本`,
+    versionActions: (n: number) => `第 ${n} 版的动作`,
+    waiting: '还没上线',
+    previewingNow: '预览中',
+    openPreview: '在新标签页打开预览',
     older: (n: number) => `更早的 ${n} 个版本`,
     preview: '预览',
     previewOf: (n: number) => `预览第 ${n} 版`,
@@ -1977,12 +1983,10 @@ export const text: WebWords = {
       stillThere: (n: number) => `第 ${n} 版上线后写的数据还在`,
       noPoint: '这次换版本前没有建成还原点，请看服务器的存储空间',
     },
-    wasLive: '曾经上线',
     ignore: '忽略',
     ignoreOf: (n: number) => `忽略第 ${n} 版的上线请求`,
     ownerPublishes: (auto: boolean) =>
       `${auto ? '所有者的 AI 伙伴推上来的版本会自己上线，其他的由所有者决定。' : '上线由项目所有者决定。'}预览只能读数据，不能写入。`,
-    previewHint: '预览只能读数据，不能写入。',
     publishTitle: (n: number) => `把第 ${n} 版上线？`,
     /** Who can open it once this version is live. `first`: nothing of it is live now. */
     opensTo: ({ level, onlyYou }: { level: 'private' | 'members' | 'link'; onlyYou: boolean }, first: boolean) => {
@@ -2034,6 +2038,12 @@ export const text: WebWords = {
     /** The addresses an APP asks to reach, in its details. */
     reach: {
       title: '连到哪里',
+      /** What the closed section says: the first address, how many more, and how many are not open. */
+      summary: (first: string, more: number, shut: number) => {
+        const all = more ? `${first} 和另外 ${more} 个` : first
+        if (!shut) return all
+        return more ? `${all}，${shut} 个没打开` : `${all}（没打开）`
+      },
       state: { open: '可以连', closed: '已关掉，之后的新版也不会打开', new: '上线后会连', off: '没有打开' },
       never: '上线后也不要连',
       neverOf: (host: string) => `上线后也不要连到 ${host}`,
@@ -2054,7 +2064,7 @@ export const text: WebWords = {
       connect: '连接',
       reads: '只读取',
       writes: '读取和修改',
-      keys: { each: '每个人用自己的密钥', project: '大家用所有者放的密钥', none: '不用密钥' },
+      keys: { each: '每个人用自己的密钥', project: '大家用所有者放的密钥' },
       header: (header: string, prefix: string) =>
         `密钥放在 ${header} 标头${prefix ? `，前面加“${prefix.trim()}”` : ''}`,
       /** What someone pasting a key lets the app do (decision 28). */

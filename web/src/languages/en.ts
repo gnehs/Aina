@@ -2032,6 +2032,12 @@ export const text: WebWords = {
     asksOwner: (who: string) => `${who} asks the owner to publish this version`,
     asksPreviewing: 'You’re previewing it. It can read but not write.',
     versions: 'Versions',
+    earlierTitle: 'Earlier versions',
+    earlier: (n: number) => count(n, 'earlier version'),
+    versionActions: (n: number) => `Actions for version ${n}`,
+    waiting: 'Not live yet',
+    previewingNow: 'Previewing',
+    openPreview: 'Open the preview in a new tab',
     older: (n: number) => count(n, 'older version'),
     preview: 'Preview',
     previewOf: (n: number) => `Preview version ${n}`,
@@ -2071,12 +2077,10 @@ export const text: WebWords = {
       stillThere: (n: number) => `What was written since version ${n} went live is still there`,
       noPoint: 'No restore point could be created before switching versions. Check the server’s disk space',
     },
-    wasLive: 'Was live',
     ignore: 'Ignore',
     ignoreOf: (n: number) => `Ignore the request to publish version ${n}`,
     ownerPublishes: (auto: boolean) =>
       `${auto ? 'Versions that the owner’s agents push go live by themselves. The owner decides about any others.' : 'The project owner decides what’s published.'} A preview can read data but not write it.`,
-    previewHint: 'A preview can read data but not write it.',
     publishTitle: (n: number) => `Publish version ${n}?`,
     /** Who can open it once this version is live. `first`: nothing of it is live now. */
     opensTo: ({ level, onlyYou }: { level: 'private' | 'members' | 'link'; onlyYou: boolean }, first: boolean) => {
@@ -2131,6 +2135,11 @@ export const text: WebWords = {
     /** The addresses an app asks to reach, in its details. */
     reach: {
       title: 'Where it connects',
+      summary: (first: string, more: number, shut: number) => {
+        const all = more ? `${first} and ${more} more` : first
+        if (!shut) return all
+        return more ? `${all}, ${shut} not open` : `${all} (not open)`
+      },
       state: {
         open: 'Can connect',
         closed: 'Turned off. New versions won’t turn it back on',
@@ -2160,7 +2169,6 @@ export const text: WebWords = {
       keys: {
         each: 'Everyone uses their own key',
         project: 'Everyone uses the key the owner added',
-        none: 'No key needed',
       },
       header: (header: string, prefix: string) =>
         `The key goes in the ${header} header${prefix ? `, after “${prefix.trim()}”` : ''}`,

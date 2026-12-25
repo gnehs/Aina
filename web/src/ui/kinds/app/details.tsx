@@ -1,4 +1,6 @@
 import { AinaIcon, Button } from '@aina/ui'
+import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuTrigger } from '@ui-sdk/react/menu'
+import { type ReactNode, type RefObject, useRef, useState } from 'react'
 import './app.css'
 import { text } from '../../../text'
 import { relativeTime } from '../../format'
@@ -11,12 +13,12 @@ import { addressOf, startOf } from './address'
 import { InstallApp } from './InstallApp'
 import { OpenLink, useChoosing } from './parts'
 import { ReachSection } from './ReachSection'
-import { requestIn } from './standing'
+import { requestIn, waitingIn } from './standing'
 import { type Opened, useAppState, useOpened, type Version } from './store'
 
 const t = text.app
 /** Versions shown before the rest are folded away. */
-const RECENT = 5
+const RECENT = 3
 
 /** What an app adds to the details column: what is live, its versions, and where its code goes. */
 export default function Details() {
@@ -29,125 +31,194 @@ function Body({ store, developer, owner }: Opened) {
   const choosing = useChoosing(store)
   const access = useAccess(store)
   const details = useDetails()
+  const [installing, setInstalling] = useState(false)
+  const liveMore = useRef<HTMLButtonElement>(null)
   if (!app) return null
   const { live, latest, versions, building } = app
-  const newest = versions[0]
   const asked = requestIn(app)
-  const waiting = live && newest && !newest.published ? newest : undefined
+  const waiting = developer ? waitingIn(app) : []
+  const rest = versions.filter((v) => !v.live && !waiting.includes(v))
+  /** The live one among the versions, which only those who may see versions are told of. */
+  const liveVersion = developer ? versions.find((v) => v.live) : undefined
 
   const look = (v: Version) => {
     store.show(v.buildId)
     // A drawer lies over the frame it just changed.
     if (!details.beside) details.setOpen(false)
   }
-  const previewButton = (v: Version) =>
-    developer && v.previewUrl ? (
-      <Button
-        small
-        aria-label={t.previewOf(v.number ?? 0)}
-        aria-pressed={preview?.buildId === v.buildId}
-        onClick={() => look(v)}
-      >
-        {t.preview}
-      </Button>
-    ) : null
-  const publishButton = (v: Version) =>
-    owner && !v.live ? (
-      <Button
-        small
+  /** Back to before this version went live, the data with it (Rewind.tsx). */
+  const rewindItem = (n: number) =>
+    owner && app.rewind?.number === n ? (
+      <Item
+        value="rewind"
+        icon="history"
         disabled={choosing.busy}
-        aria-label={v.published ? t.goBackOf(v.number ?? 0) : t.publishOf(v.number ?? 0)}
-        onClick={() => choosing.publish(v)}
+        onSelect={() => {
+          // A drawer lies over the question.
+          if (!details.beside) details.setOpen(false)
+          store.say({ rewinding: app.rewind })
+        }}
       >
-        {v.published ? t.goBack : t.publish}
-      </Button>
+        {t.rewind.press}
+      </Item>
     ) : null
+  const previewItems = (v: Version, named: boolean) =>
+    developer && v.previewUrl ? (
+      <>
+        <Item value="preview" icon="eye" onSelect={() => look(v)}>
+          {named ? t.previewOf(v.number ?? 0) : t.preview}
+        </Item>
+        <Item value="preview-tab" icon="arrow-right-up" href={v.previewUrl}>
+          {t.openPreview}
+          <span className="visually-hidden">{t.newTab}</span>
+        </Item>
+      </>
+    ) : null
+  const heading = (id: string, n: number, state: string, previewed: boolean) => (
+    <h3 id={id} className="app-version-name">
+      {t.version(n)} <span className="badge">{state}</span>
+      {previewed ? <span className="badge">{t.previewingNow}</span> : null}
+    </h3>
+  )
+  const message = (v: { message: string }) => <p className="app-version-message">{v.message.split('\n')[0]}</p>
+  const by = (v: Pick<Version, 'actor' | 'by' | 'at'>) => (
+    <p className="app-version-meta app-version-by">
+      {v.actor ? <ActorAvatar actor={v.actor} /> : null}
+      <span>{t.meta(v.by, relativeTime(v.at))}</span>
+    </p>
+  )
+
+  const waits = (v: Version) => {
+    const n = v.number ?? 0
+    const id = `app-waiting-${v.buildId}`
+    const previewed = preview?.buildId === v.buildId
+    return (
+      <section key={v.buildId} className="app-version" data-version={n} aria-labelledby={id}>
+        {heading(id, n, t.waiting, previewed)}
+        {message(v)}
+        {by(v)}
+        {v.requested && v.buildId === asked?.buildId ? (
+          <div className="app-version-asked">
+            <p>{(owner ? t.asks : t.asksOwner)(v.requested.by, n)}</p>
+            <p>{text.joins.quoted(v.requested.note)}</p>
+          </div>
+        ) : null}
+        {owner ? null : <p className="app-hint">{t.ownerPublishes(app.autoPublish)}</p>}
+        <div className="app-actions">
+          {v.previewUrl ? (
+            <Button small aria-label={t.previewOf(n)} aria-pressed={previewed} onClick={() => look(v)}>
+              {t.preview}
+            </Button>
+          ) : null}
+          {owner ? (
+            <Button small disabled={choosing.busy} aria-label={t.publishOf(n)} onClick={() => choosing.publish(v)}>
+              {t.publish}
+            </Button>
+          ) : null}
+          {v.previewUrl ? (
+            <a
+              className="aina-icon-button app-newtab"
+              href={v.previewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`${t.previewOf(n)}${t.newTab}`}
+              title={t.openInTab}
+            >
+              <AinaIcon name="arrow-right-up" />
+            </a>
+          ) : null}
+        </div>
+      </section>
+    )
+  }
 
   const rows = (list: readonly Version[]) => (
     <ul className="app-versions">
       {list.map((v) => {
         const n = v.number ?? 0
+        const line = v.message.split('\n')[0]
         return (
           <li key={v.buildId} className="app-version" data-version={n}>
-            <p className="app-version-name">
-              {t.version(n)}
-              {v.live ? <span className="badge">{t.live}</span> : null}
-              {!v.live && v.published ? <span className="app-version-was">{t.wasLive}</span> : null}
-            </p>
-            <p className="app-version-message">{v.message.split('\n')[0]}</p>
-            <p className="app-version-meta">
-              {v.actor ? <ActorAvatar actor={v.actor} /> : null} {t.meta(v.by, relativeTime(v.at))}
-            </p>
-            {v.requested && v.buildId === asked?.buildId ? (
-              <div className="app-version-asked">
-                <p>{(owner ? t.asks : t.asksOwner)(v.requested.by, n)}</p>
-                <p>{text.joins.quoted(v.requested.note)}</p>
-              </div>
-            ) : null}
-            <div className="app-actions">
-              {previewButton(v)}
-              {publishButton(v)}
-              {owner && app.rewind?.number === n ? (
-                <Button
-                  small
-                  disabled={choosing.busy}
-                  onClick={() => {
-                    // A drawer lies over the question.
-                    if (!details.beside) details.setOpen(false)
-                    store.say({ rewinding: app.rewind })
-                  }}
-                >
-                  {t.rewind.press}
-                </Button>
-              ) : null}
-              {developer && v.previewUrl ? (
-                <a
-                  className="aina-icon-button app-newtab"
-                  href={v.previewUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`${t.previewOf(n)}${t.newTab}`}
-                  title={t.openInTab}
-                >
-                  <AinaIcon name="arrow-right-up" />
-                </a>
-              ) : null}
+            <div className="app-version-said">
+              <p>
+                <span className="app-version-number">{t.version(n)}</span>
+                <span className="app-version-meta">{` · ${t.meta(v.by, relativeTime(v.at))}`}</span>
+                {preview?.buildId === v.buildId ? <span className="badge">{t.previewingNow}</span> : null}
+              </p>
+              <p className="app-version-line" title={v.message}>
+                {line}
+              </p>
             </div>
+            {owner || (developer && v.previewUrl) ? (
+              <More label={t.versionActions(n)}>
+                {previewItems(v, false)}
+                {owner ? (
+                  <Item
+                    value="publish"
+                    icon={v.published ? 'undo-left-round' : 'upload'}
+                    disabled={choosing.busy}
+                    onSelect={() => choosing.publish(v)}
+                  >
+                    {v.published ? t.goBack : t.publish}
+                  </Item>
+                ) : null}
+                {rewindItem(n)}
+              </More>
+            ) : null}
           </li>
         )
       })}
     </ul>
   )
+  const listed = (list: readonly Version[]) => (
+    <>
+      {rows(list.slice(0, RECENT))}
+      {list.length > RECENT ? <Fold title={t.older(list.length - RECENT)}>{rows(list.slice(RECENT))}</Fold> : null}
+    </>
+  )
 
+  const n = live?.number ?? 0
+  const address = addressOf(app, null) ?? ''
   return (
     <div className="app-details">
-      <section aria-labelledby="app-live">
-        <h3 id="app-live" className="block-title">
-          {live ? text.joins.labelled(t.liveTitle, t.version(live.number ?? 0)) : t.liveTitle}
-        </h3>
-        <p className="app-version-meta">
-          {live?.actor ? <ActorAvatar actor={live.actor} /> : null}{' '}
-          {live
-            ? t.meta(live.by, relativeTime(live.at))
-            : developer || access?.access.level !== 'private'
-              ? t.notLive
-              : t.standing.closed}
-        </p>
-        {waiting ? <p>{t.ready(waiting.number ?? 0)}</p> : null}
-        {live ? (
+      {live ? (
+        <section className="app-version" data-version={n} aria-labelledby="app-live">
+          {heading('app-live', n, t.live, developer && preview?.buildId === live.buildId)}
+          {developer ? message(live) : null}
+          {by(live)}
           <div className="app-actions">
-            <OpenLink href={startOf(addressOf(app, null) ?? '')}>{t.openInTab}</OpenLink>
-            <InstallApp address={addressOf(app, null) ?? ''} link={app.access.link} />
-            {owner ? (
-              <Button small variant="ghost" disabled={choosing.busy} onClick={choosing.takeDown}>
-                {t.takeDown}
-              </Button>
-            ) : null}
+            <OpenLink href={startOf(address)}>{t.openInTab}</OpenLink>
+            <More label={t.versionActions(n)} trigger={liveMore}>
+              <Item value="install" icon="smartphone" onSelect={() => setInstalling(true)}>
+                {t.install.press}
+              </Item>
+              {liveVersion ? previewItems(liveVersion, true) : null}
+              {rewindItem(n)}
+              {owner ? (
+                <Item value="take-down" icon="forbidden-circle" disabled={choosing.busy} onSelect={choosing.takeDown}>
+                  {t.takeDown}
+                </Item>
+              ) : null}
+            </More>
           </div>
-        ) : null}
-      </section>
-      {access ? <AccessSection control={access} owner={owner} store={store} /> : null}
-      <ReachSection store={store} owner={owner} />
+          <InstallApp
+            address={address}
+            link={app.access.link}
+            open={installing}
+            onClose={() => setInstalling(false)}
+            onClosed={() => liveMore.current?.focus()}
+          />
+        </section>
+      ) : (
+        <section aria-labelledby="app-live">
+          <h3 id="app-live" className="block-title">
+            {t.liveTitle}
+          </h3>
+          <p className="app-version-meta">
+            {developer || access?.access.level !== 'private' ? t.notLive : t.standing.closed}
+          </p>
+        </section>
+      )}
 
       {developer ? (
         <>
@@ -178,23 +249,34 @@ function Body({ store, developer, owner }: Opened) {
               <p className="app-version-meta">{t.failedBody}</p>
             </div>
           ) : null}
+          {waiting.map(waits)}
+        </>
+      ) : null}
 
-          <section aria-labelledby="app-versions">
-            <h3 id="app-versions" className="block-title">
-              {t.versions}
-            </h3>
-            {versions.length ? (
-              <>
-                {rows(versions.slice(0, RECENT))}
-                {versions.length > RECENT ? (
-                  <Fold title={t.older(versions.length - RECENT)}>{rows(versions.slice(RECENT))}</Fold>
-                ) : null}
-                <p className="app-hint">{owner ? t.previewHint : t.ownerPublishes(app.autoPublish)}</p>
-              </>
-            ) : (
+      {access ? <AccessSection control={access} owner={owner} store={store} /> : null}
+      <ReachSection store={store} owner={owner} />
+
+      {developer ? (
+        <>
+          {!versions.length ? (
+            <section aria-labelledby="app-versions">
+              <h3 id="app-versions" className="block-title">
+                {t.versions}
+              </h3>
               <p className="app-version-meta">{t.standing.empty}</p>
-            )}
-          </section>
+            </section>
+          ) : !rest.length ? null : waiting.length ? (
+            <section className="app-earlier">
+              <Fold title={t.earlier(rest.length)}>{rows(rest)}</Fold>
+            </section>
+          ) : (
+            <section aria-labelledby="app-versions">
+              <h3 id="app-versions" className="block-title">
+                {live ? t.earlierTitle : t.versions}
+              </h3>
+              {listed(rest)}
+            </section>
+          )}
 
           {app.devUrl ? (
             <section aria-labelledby="app-dev">
@@ -232,5 +314,60 @@ function Body({ store, developer, owner }: Opened) {
       ) : null}
       {choosing.dialogs}
     </div>
+  )
+}
+
+/** The ⋯ beside a version: what there is no button for. */
+function More({
+  label,
+  trigger,
+  children,
+}: {
+  label: string
+  trigger?: RefObject<HTMLButtonElement | null>
+  children: ReactNode
+}) {
+  return (
+    <Menu>
+      <MenuTrigger ref={trigger} className="aina-icon-button app-more" aria-label={label} title={label}>
+        <AinaIcon name="menu-dots" />
+      </MenuTrigger>
+      <MenuContent className="aina-menu" align="end" sideOffset={4} aria-label={label}>
+        {children}
+      </MenuContent>
+    </Menu>
+  )
+}
+
+/** `href`: it opens in a tab of its own, as a link. */
+function Item({
+  value,
+  icon,
+  href,
+  disabled,
+  onSelect,
+  children,
+}: {
+  value: string
+  icon: string
+  href?: string
+  disabled?: boolean
+  onSelect?: () => void
+  children: ReactNode
+}) {
+  return (
+    <MenuItem
+      value={value}
+      className="aina-menu-item"
+      disabled={disabled}
+      onSelect={onSelect}
+      // biome-ignore lint/a11y/useAnchorContent: the menu item puts its words in the link
+      render={href ? <a href={href} target="_blank" rel="noopener noreferrer" /> : undefined}
+    >
+      <MenuItemIcon className="aina-menu-icon">
+        <AinaIcon name={icon} />
+      </MenuItemIcon>
+      {children}
+    </MenuItem>
   )
 }
