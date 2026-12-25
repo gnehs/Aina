@@ -2,7 +2,8 @@
  * View links in headless Chromium against a real server: 小安 makes a link of one page from its menu and
  * one of the whole project from its sharing, and browsers that have never logged in open them. They read
  * the document with its picture, the database, the sheet and the files with the screens people use, find
- * nothing to change anything with, and are shown out within seconds of the link being closed.
+ * nothing to change anything with, and are shown out within seconds of the link being closed. Then a page that
+ * embeds what a link to it does not show: its owner is told which by name, before the link and after.
  *
  * Every request a visitor's page makes is kept: none may go anywhere but the link's own addresses, and
  * none may carry the secret in its address or Referer. Screenshots go to web/out/view-links/, the chosen
@@ -32,8 +33,8 @@ const BASE = `http://localhost:${PORT}`
 
 const { step, open, shot, finish } = createScript({
   name: 'view-links',
-  // Closed links and one that never was, on purpose.
-  expected: /the server responded with a status of (404|429)/,
+  // Closed links and one that never was, and one check that is cut off, all on purpose.
+  expected: /the server responded with a status of (404|429)|net::ERR_FAILED/,
   pictures: {
     'share-dialog': 'view-links-share',
     'page-dialog-mobile-dark': 'view-links-page-mobile-dark',
@@ -41,6 +42,7 @@ const { step, open, shot, finish } = createScript({
     'guest-sheet-dark': 'view-links-sheet-dark',
     'guest-doc-mobile-dark': 'view-links-doc-mobile-dark',
     closed: 'view-links-closed',
+    'unseen-linked': 'doc-database-share',
   },
 })
 
@@ -165,6 +167,8 @@ try {
   let projectUrl = ''
   await step(page, '從節點的選單建立一頁的連結', async () => {
     await page.goto(`${BASE}/p/${projectId}/n/${doc}`)
+    // This page embeds nothing, so there is nothing to tell once the answer is in.
+    const checked = page.waitForResponse('**/api/actions/links.unseen')
     await page.getByRole('treeitem', { name: '行程' }).click({ button: 'right' })
     await page.getByRole('menuitem', { name: '檢視連結…' }).click()
     const dialog = page.getByRole('dialog', { name: '「行程」的檢視連結' })
@@ -177,6 +181,8 @@ try {
     assert(pageUrl.startsWith(`${BASE}/share#`), pageUrl)
     await dialog.getByText(hidden).waitFor()
     await shot(page, 'page-dialog')
+    assert((await (await checked).json()).value.nodeIds.length === 0, 'something is left out of this page')
+    assert((await dialog.getByText('對方看不到').count()) === 0, 'it warns of a page that embeds nothing')
     await dialog.getByRole('button', { name: '完成' }).click()
     await dialog.waitFor({ state: 'hidden' })
   })
@@ -507,6 +513,66 @@ try {
       await v.context.close()
     }
     assert(new Set(seen).size === 1, seen.join(' | '))
+  })
+
+  // Made last, so that the pictures above are of the project as it was.
+  const trip = await node('doc', '行前準備')
+  const stay = await node('database', '住宿訂房', trip)
+  const splitter = await node('app', '分帳小工具', trip)
+  const food = await node('database', '餐廳口袋名單')
+  const fares = await node('sheet', '交通費試算')
+  const home = (await call<{ id: string }>(page, 'projects.create', { name: '家裡' })).id
+  const { basis: homeBasis } = await call<{ basis: number }>(page, 'projects.get', { projectId: home })
+  const shopping = await call<{ id: string }>(page, 'tree.create_node', {
+    ...{ projectId: home, basis: homeBasis, parentId: null, kind: 'database', title: '採買清單' },
+  })
+  const embedded = [
+    ['database', stay],
+    ['database', food],
+    ['sheet', fares],
+    ['app', splitter],
+    ['database', shopping.id],
+    ['database', food],
+  ]
+  await write('doc.insert_blocks', {
+    nodeId: trip,
+    afterBlockId: null,
+    markdown: `出發前把這幾份看過。\n\n${embedded.map(([kind, id]) => `![](aina://${kind}/${id})`).join('\n\n')}`,
+  })
+  const told = '對方看不到嵌入的「餐廳口袋名單」、「交通費試算」、「分帳小工具」等 4 個。'
+  /** The dialog of the page's link, from a page loaded anew: no other project's tree has been read. */
+  const linkDialog = async (of: Page) => {
+    await of.goto(`${BASE}/p/${projectId}/n/${trip}`)
+    await of.getByRole('treeitem', { name: '行前準備' }).click({ button: 'right' })
+    await of.getByRole('menuitem', { name: '檢視連結…' }).click()
+    return of.getByRole('dialog', { name: '「行前準備」的檢視連結' })
+  }
+
+  await step(page, '查不到對方看不到什麼時照樣能建立連結，可以再查一次', async () => {
+    await page.route('**/api/actions/links.unseen', (route) => route.abort())
+    const dialog = await linkDialog(page)
+    await dialog.getByText('沒辦法確認對方看不看得到嵌入的內容。').waitFor()
+    assert(await dialog.getByRole('button', { name: '建立連結' }).isEnabled(), 'no link can be made')
+    await shot(page, 'unseen-unread')
+    await page.unroute('**/api/actions/links.unseen')
+    await dialog.getByRole('button', { name: '再試一次' }).click()
+    await dialog.getByText(told).waitFor()
+  })
+
+  await step(page, '嵌入了對方看不到的內容：建立連結前後都說是哪幾個', async () => {
+    const dialog = await linkDialog(page)
+    await dialog.getByText(told).waitFor()
+    await shot(page, 'unseen-before')
+    await dialog.getByRole('button', { name: '建立連結' }).click()
+    await dialog.getByRole('textbox', { name: '「行前準備」的連結' }).waitFor()
+    await dialog.getByText(told).waitFor()
+    const again = await linkDialog(page)
+    await again.getByRole('textbox', { name: '「行前準備」的連結' }).waitFor()
+    await again.getByText(told).waitFor()
+    await checkNoOverflow(page, '[role=dialog]')
+    await shot(page, 'unseen-linked')
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join(', '))
   })
 } finally {
   await browser?.close()

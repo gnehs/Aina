@@ -189,8 +189,13 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
     if (!project || !link || !viewLinkOpen(project, link.madeBy, aina.user(link.madeBy)?.disabled === false))
       return null
     const shows = { root: link.node, library: link.library }
+    return { project, view: linkView(id, shows), shows }
+  }
+
+  /** What whoever has a view link reads through. */
+  function linkView(id: ProjectId, shows: LinkScope): ReadView {
     const visibility = { ...seesAll, hideAgentHidden: true, link: shows }
-    return { project, view: createView(stores.get(id).db, visibility, { filesShown }).view, shows }
+    return createView(stores.get(id).db, visibility, { filesShown }).view
   }
 
   /**
@@ -206,6 +211,9 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
   return {
     openLink,
     holds,
+
+    /** What a link to these pages would show, for their owner to look at before or after making it. */
+    asLinked: (h: Handle<'manage', 'owner'>, shows: LinkScope): ReadView => linkView(h.project.id, shows),
 
     /** null once their link is closed, changed, or opens nothing any more. */
     visit(visitor: Visitor): Visit | null {

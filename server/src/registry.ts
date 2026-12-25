@@ -225,7 +225,7 @@ import {
   setMemberRole,
   transferProject,
 } from './members/actions'
-import { closeViewLink, getShared, listViewLinks, openViewLink } from './members/view-links'
+import { closeViewLink, getShared, listViewLinks, openViewLink, unseenViewLinkEmbeds } from './members/view-links'
 import {
   activateProject,
   addSample,
@@ -337,6 +337,7 @@ export const actions: readonly ActionDef[] = [
   listViewLinks,
   openViewLink,
   closeViewLink,
+  unseenViewLinkEmbeds,
   memberNotices,
   dismissMemberNotice,
   memberCandidates,
@@ -669,6 +670,7 @@ export const contracted = {
   'links.list': listViewLinks,
   'links.open': openViewLink,
   'links.close': closeViewLink,
+  'links.unseen': unseenViewLinkEmbeds,
   'members.notices': memberNotices,
   'members.dismiss_notice': dismissMemberNotice,
   'agents.list': listAgents,

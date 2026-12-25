@@ -2363,6 +2363,10 @@ export const text: WebWords = {
     also: '隐藏的内容也读得到：数据库里隐藏的字段和筛掉的行，电子表格里隐藏的工作表、列和行。页面用到的文件可以下载。',
     library: '也显示项目的“文件”',
     libraryHint: '里面每个文件都能看和下载',
+    /** The first few by name, and how many there are when that is more. */
+    unseen: (names: readonly string[], total: number) =>
+      `对方看不到嵌入的${names.map((n) => `“${n}”`).join('、')}${total > names.length ? `等 ${total} 个` : ''}。`,
+    unseenFailed: '没办法确认对方看不看得到嵌入的内容。',
     create: '创建链接',
     whole: '整个项目',
     withLibrary: '含“文件”',

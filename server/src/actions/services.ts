@@ -895,7 +895,7 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
-  const viewLinks = createViewLinks({ aina, stores, siteUrl: deps.siteUrl })
+  const viewLinks = createViewLinks({ aina, stores, gate, siteUrl: deps.siteUrl })
   const sharing = createSharing({
     aina,
     stores,

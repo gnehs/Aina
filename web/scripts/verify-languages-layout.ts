@@ -443,6 +443,36 @@ async function lookAt(l: Language, port: number) {
       await check(mine, l, width, 'share')
       await shot(mine, `${l}-${width}-share`)
       await catches(mine, l, width, '[role="dialog"]')
+      // A page that embeds what a link to it does not show, so that its dialog says which.
+      const [, , projectId] = (paths.project ?? '').split('/')
+      const { basis } = await call<{ basis: number }>(mine, 'projects.get', { projectId })
+      const page = await call<{ id: string }>(mine, 'tree.create_node', {
+        ...{ projectId, basis, parentId: null, kind: 'doc', title: `Share ${width}` },
+      })
+      const embeds = (['database', 'sheet', 'app'] as const).map(
+        (kind) => `![](aina://${kind}/${paths[kind]?.split('/').at(-1)})`,
+      )
+      await call(mine, 'doc.insert_blocks', {
+        ...{ projectId, nodeId: page.id, afterBlockId: null, markdown: embeds.join('\n\n') },
+        basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId })).basis,
+      })
+      await mine.goto(`${base}/p/${projectId}/n/${page.id}`)
+      await settle(mine)
+      const menu = mine.getByRole('button', { name: t.nodeMenu.actions(`Share ${width}`), exact: true })
+      // The details may still be open from the file above.
+      if (!(await menu.isVisible()))
+        await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+      await menu.click()
+      await mine.getByRole('menuitem', { name: t.links.menu }).click()
+      // The three titles are the sample's, in quotes of the language: the first is enough to wait for.
+      await mine
+        .getByRole('dialog')
+        .getByRole('status')
+        .filter({ hasText: t.links.unseen([''], 1).slice(0, 4) })
+        .waitFor()
+      await arrived(mine)
+      await check(mine, l, width, 'link-unseen')
+      await shot(mine, `${l}-${width}-link-unseen`)
       await context.close()
     })
   }

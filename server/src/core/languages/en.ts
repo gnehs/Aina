@@ -327,6 +327,7 @@ const words = {
       list: 'The owner lists the open view links in a project.',
       open: 'The owner opens a view link to a whole project or one node, for people without an account. They can only view.',
       close: 'The owner closes a view link. Its address stops working right away and can’t be brought back.',
+      unseen: 'Lets the owner check which embedded contents a view link to a page leaves out.',
     },
     rules: {
       kind: 'Apps, browsers and terminals can’t be shared with a view link',
