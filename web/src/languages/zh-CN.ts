@@ -2211,6 +2211,7 @@ export const text: WebWords = {
       read: '所有 AI 伙伴设成只读',
       private: '所有 AI 伙伴设成私人',
       closed: '所有者没开放成员的 AI 伙伴',
+      viewer: '你在这里只能查看',
     },
     saved: (agent: string, project: string) => `已更新“${agent}”在“${project}”的权限`,
   },

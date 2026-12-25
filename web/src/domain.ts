@@ -80,13 +80,21 @@ export function isPrivate(project: Project): boolean {
 
 /**
  * What holds for every agent of this person here, when that is less than writing: no setting for one of
- * them gives more (docs/decisions/45). closed: the owner does not let members bring agents.
+ * them gives more (docs/decisions/45). closed: the owner does not let members bring agents. viewer: the
+ * person may only view, and their agents do no more than they do.
  */
-export function agentLimit(project: Project): 'read' | 'private' | 'closed' | null {
+export function agentLimit(project: Project): 'read' | 'private' | 'closed' | 'viewer' | null {
   if (project.role !== 'owner' && project.memberAgents === false) return 'closed'
   const { agentAccess: set } = project
   const both = [set?.mine, set?.owner]
-  return both.includes('private') ? 'private' : both.includes('read') ? 'read' : null
+  if (both.includes('private')) return 'private'
+  if (both.includes('read')) return 'read'
+  return roleCeiling(project.role) === 'read' ? 'viewer' : null
+}
+
+/** The most a person's agents get by the person's own role. */
+function roleCeiling(role: string): AgentAccess {
+  return asRole(role) === 'view' ? 'read' : 'write'
 }
 
 /** Whether this gives more than the most that may be had. */
@@ -97,7 +105,17 @@ export function widerThan(access: AgentAccess, ceiling: AgentAccess): boolean {
 /** The most one agent of this person can get here, whatever is chosen for it. */
 export function agentCeiling(project: Project): AgentAccess {
   const limit = agentLimit(project)
-  return limit === 'closed' ? 'private' : (limit ?? 'write')
+  if (limit === 'closed' || limit === 'private') return 'private'
+  return limit ? 'read' : 'write'
+}
+
+/**
+ * The ceiling where the list of members is at hand too: what the server says all of the person's agents
+ * get (null: they do not get in) and the role it gives. The list and the project are read apart and
+ * either may be the older one, so the stricter holds.
+ */
+export function listedCeiling(project: Project, holds: AgentAccess | null, role: string): AgentAccess {
+  return underCeiling(underCeiling(agentCeiling(project), holds ?? 'private'), roleCeiling(role))
 }
 
 /** What one agent really gets: what was chosen for it, no more than the ceiling. */

@@ -254,12 +254,12 @@ try {
   const oneAgent = (root: Locator, agent: string) =>
     root.getByRole('combobox', { name: `「${agent}」在「${PROJECT}」的權限` })
   const saved = `已更新「${AGENT}」在「${PROJECT}」的權限`
-  const reachOf = async (page: Page) => {
+  const reachOf = async (page: Page, agent = AGENT) => {
     await page.goto(`${BASE}/agents`)
-    await openAgent(page, AGENT)
-    const row = agentRow(page, AGENT)
+    await openAgent(page, agent)
+    const row = agentRow(page, agent)
     await row.getByText('各專案的權限').click()
-    return oneAgent(row, AGENT)
+    return oneAgent(row, agent)
   }
 
   const shareDialog = (page: Page) => page.getByRole('dialog', { name: '成員與分享', exact: true })
@@ -438,6 +438,27 @@ try {
     await ann.page.getByText('成員現在可以帶自己的 AI 夥伴進來').first().waitFor()
     await dialog.getByRole('button', { name: '關閉' }).click()
     assert(await mingSees(), 'his agent sees it now')
+
+    // While he may only view, his agent only reads, and both places say so.
+    const { members } = JSON.parse((await call(ann.page, 'members.list', { projectId })).body).value
+    const setRole = async (role: 'view' | 'use') => {
+      const r = await call(ann.page, 'members.set_role', { projectId, userId: members[0]?.userId, role })
+      assert(r.status === 200, `role set to ${role}: ${r.body}`)
+    }
+    const onlyReads = async (control: Locator, where: string) => {
+      await control.waitFor()
+      assert((await control.inputValue()) === 'read', `a viewer's agent reads, ${where}`)
+      assert(await control.locator('option[value="write"]').isDisabled(), `no write for a viewer, ${where}`)
+    }
+    await setRole('view')
+    await ming.page.goto(projectUrl)
+    await openShare(ming.page)
+    await onlyReads(oneAgent(shareDialog(ming.page), mingsAgent), 'in the dialog')
+    await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
+    await onlyReads(await reachOf(ming.page, mingsAgent), 'in the settings')
+    await agentRow(ming.page, mingsAgent).getByText('你在這裡只能檢視').waitFor()
+    await closeSettings(ming.page)
+    await setRole('use')
   })
 
   await step('小安改成「私人」，小明的 AI 夥伴馬上看不到；小明看得到原因，側邊欄有鎖頭', async () => {

@@ -2,7 +2,7 @@ import { AinaIcon, Badge, ConfirmDialog, Dialog, MenuItem } from '@aina/ui'
 import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import type { AgentAccess, Project } from '../../domain'
+import { type AgentAccess, listedCeiling, type Project, underCeiling } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
@@ -44,8 +44,9 @@ export default function ShareDialog({
   const [asking, setAsking] = useState(false)
   const owner = project.role === 'owner'
 
-  // What the owner lets agents do shows on everyone's, so the list is read again when it changes.
-  const access = `${project.agentAccess?.mine} ${project.agentAccess?.owner}`
+  // What the owner lets agents do shows on everyone's, so the list is read again when it changes. So is
+  // the reader's own role, which holds their agents too.
+  const access = `${project.agentAccess?.mine} ${project.agentAccess?.owner} ${project.role}`
   const read = useCallback(async () => {
     if (access) setListing(await api.call('members.list', { projectId: project.id }))
   }, [access, project.id])
@@ -133,16 +134,19 @@ export default function ShareDialog({
   )
 
   /** The control of one of the reader's own agents. `holds` is what all of theirs get at most, from the server. */
-  const choose = (a: Agent, holds: AgentAccess | null) => (
-    <AgentAccessSelect
-      agent={a.name}
-      project={project.name}
-      value={askedAccess?.agentId === a.id ? askedAccess.access : (a.access ?? 'private')}
-      ceiling={holds ?? 'private'}
-      disabled={busy}
-      onChange={(access) => void setAgent(a, access)}
-    />
-  )
+  const choose = (a: Agent, holds: AgentAccess | null) => {
+    const ceiling = listedCeiling(project, holds, listing?.you.role ?? project.role)
+    return (
+      <AgentAccessSelect
+        agent={a.name}
+        project={project.name}
+        value={underCeiling(askedAccess?.agentId === a.id ? askedAccess.access : (a.access ?? 'private'), ceiling)}
+        ceiling={ceiling}
+        disabled={busy}
+        onChange={(access) => void setAgent(a, access)}
+      />
+    )
+  }
 
   return (
     <Dialog title={t.open} open={open} onOpenChange={onOpenChange}>
