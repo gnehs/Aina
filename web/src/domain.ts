@@ -177,6 +177,30 @@ export function sectionOf(project: Project): SidebarSection {
   return project.role === 'owner' ? 'mine' : 'shared'
 }
 
+/** A project in one of the person's sections shows there; a draft or an archived one never does. */
+export function groupProjects(projects: readonly Project[], sections: readonly Section[]) {
+  const bySection: Record<SidebarSection, Project[]> = { mine: [], shared: [], drafts: [], retired: [] }
+  const filed = new Map<string, Project[]>(sections.map((s) => [s.id, []]))
+  for (const p of projects) {
+    const home = sectionOf(p)
+    const kept = home === 'mine' || home === 'shared' ? filed.get(p.sectionId ?? '') : undefined
+    ;(kept ?? bySection[home]).push(p)
+  }
+  return { bySection, filed }
+}
+
+/** From the top of the sidebar to its end. */
+export function inSidebarOrder(projects: readonly Project[], sections: readonly Section[]): Project[] {
+  const { bySection, filed } = groupProjects(projects, sections)
+  return [
+    ...bySection.drafts,
+    ...[...filed.values()].flat(),
+    ...bySection.mine,
+    ...bySection.shared,
+    ...bySection.retired,
+  ]
+}
+
 /**
  * What the home address opens: one of the person's own projects, then one shared with them, then a draft
  * waiting for them. A retired one never opens by itself.

@@ -80,6 +80,7 @@ import {
   setAutomationSite,
 } from './automation/actions'
 import {
+  allSecrets,
   deleteMySecret,
   deleteProjectSecret,
   listSecrets,
@@ -87,6 +88,7 @@ import {
   projectSecrets,
   saveMySecret,
   saveProjectSecret,
+  saveSecretToProjects,
   sendRequest,
 } from './automation/secrets'
 import { appRepoTable, appsTable } from './core/apps'
@@ -491,7 +493,9 @@ export const actions: readonly ActionDef[] = [
   listSecrets,
   sendRequest,
   mySecrets,
+  allSecrets,
   saveMySecret,
+  saveSecretToProjects,
   deleteMySecret,
   projectSecrets,
   saveProjectSecret,
@@ -818,7 +822,9 @@ export const contracted = {
   'automation.set_site': setAutomationSite,
   'secrets.list': listSecrets,
   'secrets.send': sendRequest,
+  'secrets.all': allSecrets,
   'secrets.mine': mySecrets,
+  'secrets.save_to_projects': saveSecretToProjects,
   'secrets.save_mine': saveMySecret,
   'secrets.delete_mine': deleteMySecret,
   'secrets.of_project': projectSecrets,

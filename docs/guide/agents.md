@@ -131,12 +131,14 @@ By default, automations can’t reach the internal network. To allow it, an admi
 
 The password manager keeps your sign-in details, identity details, and API keys, so that agents and apps can use them for you.
 
-There are two places, and they look the same:
+“Settings → Password manager” lists everything you can change: your own items, and those of each project you own. When you add an item there, choose where it can be used: in all your projects, or only in the projects you select. Each project you select gets its own copy, so if a password changes, change every copy.
+
+There are two kinds of items:
 
 | | Where | Who can change it | Who can use it |
 |---|---|---|---|
-| Yours | “Settings → Password manager” | You | You and your agents, in all your projects |
-| A project’s | “Password manager” in the project’s settings (“Project settings…” in its menu). The project’s page and the “Automation” page link to it | The project owner | That project: its apps, its automations (keys only), and the agents of people with the Developer role or higher |
+| Yours | “All your projects” in “Settings → Password manager” | You | You and your agents, in all your projects |
+| A project’s | Under the project’s name in “Settings → Password manager”, and “Password manager” in the project’s settings (“Project settings…” in its menu). The project’s page and the “Automation” page link to it | The project owner | That project: its apps, its automations (keys only), and the agents of people with the Developer role or higher |
 
 Other members of a project see only the names of its items. Their agents can do more if they have the Developer role or higher: read the text fields of an item that has “Agents can use it” on, and have its hidden fields filled in.
 

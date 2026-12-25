@@ -58,6 +58,8 @@ export function ItemForm({
   onSave,
   onClose,
   onDirty,
+  chosen = false,
+  first,
   children,
 }: {
   kind: Kind
@@ -72,6 +74,10 @@ export function ItemForm({
   onClose?: () => void
   /** Told whether anything here differs from what the form began with. */
   onDirty?: (dirty: boolean) => void
+  /** Whether something in `first` differs from how it began. */
+  chosen?: boolean
+  /** Asked before the name. */
+  first?: ReactNode
   /** More to choose before saving. */
   children?: ReactNode
 }) {
@@ -89,7 +95,7 @@ export function ItemForm({
   const [prefix, setPrefix] = useState(item?.prefix ?? '')
   const filled = JSON.stringify([name, rows, anywhere, sites, agents, agreed, place, header, prefix])
   const [began] = useState(filled)
-  const dirty = filled !== began
+  const dirty = chosen || filled !== began
   // Before the next key or press is looked at, which may be the Escape right after the last letter.
   useLayoutEffect(() => onDirty?.(dirty), [dirty, onDirty])
   const added = useRef(0)
@@ -139,6 +145,7 @@ export function ItemForm({
 
   return (
     <form className="secret-form" aria-label={t.kinds[kind]} onSubmit={fields.submit} autoComplete="off">
+      {first}
       <div className="aina-field">
         <label className="aina-label" htmlFor={`${id}-name`}>
           {t.name}

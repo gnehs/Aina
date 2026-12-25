@@ -256,6 +256,13 @@ try {
     await at.getByLabel('網站', exact).fill(site)
     await at.getByRole('button', { name: '儲存' }).click()
   }
+  /** An item's sheet comes up from below: reaching into it on its way would drag it. */
+  const sheetUp = (p: Page) =>
+    p.waitForFunction(
+      () =>
+        (document.querySelector('.aina-dialog:not(.settings)')?.getBoundingClientRect().bottom ?? Infinity) <
+        innerHeight + 1,
+    )
   const discard = (p: Page) => p.getByRole('alertdialog', { name: '捨棄填好的內容？' })
   const noValue = async () => {
     const shown = await page.evaluate(
@@ -480,7 +487,7 @@ try {
     const dialog = settingsDialog(page)
     const editor = itemDialog(page)
     await dialog.getByRole('button', { name: '新增', exact: true }).click()
-    await editor.getByRole('radio', { name: '金鑰' }).check()
+    await editor.getByRole('radio', { name: '金鑰', exact: true }).check()
     assert((await editor.getByRole('radio', { name: '不限網站' }).count()) === 0, 'a key may go anywhere')
     assert((await editor.getByRole('button', { name: /^刪除欄位/ }).count()) === 0, 'the key can be deleted')
     assert(await field(editor, '金鑰').getByRole('combobox').isDisabled(), 'the key can be made text')
@@ -507,10 +514,10 @@ try {
     assert(read.includes('0900000000') && !read.includes('made-up'), read)
     // Sites are agreed to by answering an agent in its browser, which there is none of here.
     const origins = ['https://www.example.com:8443', 'https://checkin.example.com']
-    await page.route('**/api/actions/secrets.mine', async (route) => {
+    await page.route('**/api/actions/secrets.all', async (route) => {
       const response = await route.fetch()
-      const body = (await response.json()) as { value: { secrets: { name: string; agreed: object[] }[] } }
-      for (const item of body.value.secrets) {
+      const body = (await response.json()) as { value: { mine: { name: string; agreed: object[] }[] } }
+      for (const item of body.value.mine) {
         if (item.name === '我的護照') {
           item.agreed = origins.map((origin) => ({ origin, by: '小安', at: new Date().toISOString() }))
         }
@@ -527,7 +534,7 @@ try {
     await editor.getByRole('button', { name: '儲存' }).click()
     await editor.waitFor({ state: 'hidden' })
     assert(saves.at(-1)?.agreed?.join() === origins[1], JSON.stringify(saves.at(-1)?.agreed))
-    await page.unroute('**/api/actions/secrets.mine')
+    await page.unroute('**/api/actions/secrets.all')
     await dismissToasts(page)
     await closeSettings(page)
   })
@@ -548,7 +555,7 @@ try {
     assert((await vault.getByRole('button', { name: '新增', exact: true }).count()) === 1, 'a second button to add')
     await adds.and(page.locator(':focus')).waitFor()
     await adds.click()
-    await editor.getByRole('radio', { name: '金鑰' }).check()
+    await editor.getByRole('radio', { name: '金鑰', exact: true }).check()
     await editor.getByLabel('名稱', exact).fill('訂房網站')
     await content(editor, '金鑰').fill('another-made-up-key')
     await editor.getByLabel('網站', exact).fill('api.example.com')
@@ -576,13 +583,7 @@ try {
     const small = phone.page.getByRole('dialog', { name: /^「.*」的設定$/ })
     await small.getByRole('button', { name: '新增', exact: true }).tap()
     const sheet = itemDialog(phone.page)
-    // The sheet comes up from below: reaching into it on its way would drag it.
-    const up = () =>
-      phone.page.waitForFunction(
-        () =>
-          (document.querySelector('.aina-dialog:not(.settings)')?.getBoundingClientRect().bottom ?? Infinity) <
-          innerHeight + 1,
-      )
+    const up = () => sheetUp(phone.page)
     /** A finger on the title, drawn down to the foot of the screen. */
     const swipeDown = async () => {
       const box = await sheet.getByRole('heading', { name: '新增項目' }).boundingBox()
@@ -640,6 +641,105 @@ try {
     await page.keyboard.press('Escape')
     await vault.waitFor({ state: 'hidden' })
     assert(page.url().endsWith('/automation'), `the automations stayed under it: ${page.url()}`)
+  })
+
+  await step(page, '設定裡管得到全部的密碼：新增時選好幾個專案，各存一份、各改各的', async () => {
+    const make = async (name: string) => (await call<{ id: string }>(page, 'projects.create', { name })).id
+    const archived = await make('去年的旅行')
+    for (let i = 1; i <= 12; i++) await make(`專案 ${i}`)
+    await make('公司報帳')
+    const old = {
+      ...{ kind: 'login', name: '舊訂房網', sites: ['old.example.com'], agents: true },
+      fields: [{ name: '密碼', kind: 'hidden', role: 'password', value: PASSWORD }],
+    }
+    await call(page, 'secrets.save_project', { projectId: archived, ...old })
+    await call(page, 'projects.retire', { projectId: archived })
+    await page.goto(`${BASE}/p/${projectId}`)
+    await openSettings(page, '密碼管理器')
+    const dialog = settingsDialog(page)
+    const editor = itemDialog(page)
+    const group = (name: string) => dialog.getByRole('region', { name, exact: true })
+    const asks = discard(page)
+    await group('你的所有專案').getByText('我的護照').waitFor()
+    await group(PROJECT).getByText('訂房帳號').waitFor()
+    await group('去年的旅行').getByText('已封存').waitFor()
+    assert((await group('去年的旅行').getByRole('button').count()) === 0, 'an archived project can be changed')
+    assert((await group('公司報帳').count()) === 0, 'a project without items is listed')
+
+    await dialog.getByRole('button', { name: '新增', exact: true }).click()
+    const some = editor.getByRole('radio', { name: '只在選的專案' })
+    assert(await editor.getByRole('radio', { name: '所有專案' }).isChecked(), 'not for all projects at first')
+    await some.check()
+    // The choice alone is something to lose.
+    await page.keyboard.press('Escape')
+    await asks.getByRole('button', { name: '取消' }).click()
+    await asks.waitFor({ state: 'hidden' })
+    const picks = editor.getByRole('list', { name: '只在選的專案' })
+    assert((await picks.getByText('去年的旅行').count()) === 0, 'an archived project is offered')
+    const room = await picks.evaluate((e) => [e.scrollHeight, e.clientHeight] as const)
+    assert(room[0] > room[1] && room[1] < 240, `the list of projects takes ${room}`)
+    const gives = sentTo(page, 'secrets.save_to_projects')
+    await fillLogin(editor, '訂房帳號', 'trip@example.com', 'booking.example.com')
+    await picks.locator('input:invalid').and(page.locator(':focus')).waitFor()
+    assert(gives.length === 0, 'sent without a project')
+    await picks.getByRole('checkbox', { name: PROJECT }).check()
+    await picks.getByRole('checkbox', { name: '公司報帳' }).check()
+    // Another kind keeps the projects.
+    await editor.getByRole('radio', { name: '金鑰', exact: true }).check()
+    assert(await picks.getByRole('checkbox', { name: '公司報帳' }).isChecked(), 'the projects are gone')
+    await editor.getByRole('radio', { name: '帳號密碼' }).check()
+    await fillLogin(editor, '訂房帳號', 'trip@example.com', 'booking.example.com')
+    await editor.getByText(`「${PROJECT}」已經有同名的了`).waitFor()
+    assert((await group('公司報帳').count()) === 0, 'saved in one of the two')
+    await dismissToasts(page)
+    await editor.getByRole('group', { name: '能用的專案' }).evaluate((e) => e.scrollIntoView())
+    await shot(page, 'passwords-projects-add')
+    await editor.getByLabel('名稱', exact).fill('航空公司')
+    await editor.getByRole('button', { name: '儲存' }).click()
+    await editor.waitFor({ state: 'hidden' })
+    for (const name of [PROJECT, '公司報帳']) await group(name).getByText('航空公司').waitFor()
+    await noValue()
+
+    await group('公司報帳').getByRole('button', { name: '修改「航空公司」' }).click()
+    assert((await some.count()) === 0, 'asks a stored item for its projects')
+    await editor.getByLabel('名稱', exact).fill('航空公司（公司）')
+    await editor.getByRole('button', { name: '儲存' }).click()
+    await editor.waitFor({ state: 'hidden' })
+    await group('公司報帳').getByText('航空公司（公司）').waitFor()
+    await group(PROJECT).getByRole('button', { name: '修改「航空公司」' }).waitFor()
+    await group(PROJECT).getByRole('button', { name: '刪除「航空公司」' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '刪除' }).click()
+    await group(PROJECT).getByRole('button', { name: '修改「航空公司」' }).waitFor({ state: 'detached' })
+    assert(await group('公司報帳').getByText('航空公司（公司）').isVisible(), 'the other one went with it')
+    await dismissToasts(page)
+    await group(PROJECT).scrollIntoViewIfNeeded()
+    await shot(page, 'passwords-all')
+    await checkNoOverflow(page, '[role=dialog]')
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    await phone.page.goto(`${BASE}/settings/secrets`)
+    const small = settingsDialog(phone.page)
+    await small.getByRole('region', { name: '公司報帳', exact: true }).getByText('航空公司（公司）').waitFor()
+    await checkNoOverflow(phone.page, '[role=dialog]')
+    await shot(phone.page, 'passwords-all-mobile-dark')
+    await small.getByRole('button', { name: '新增', exact: true }).tap()
+    const sheet = itemDialog(phone.page)
+    await sheetUp(phone.page)
+    await sheet.getByRole('radio', { name: '只在選的專案' }).check()
+    await sheet.getByRole('checkbox', { name: '公司報帳' }).check()
+    await checkNoOverflow(phone.page, '.aina-dialog:not(.settings)')
+    await shot(phone.page, 'passwords-projects-mobile-dark')
+    await phone.context.close()
+    // The project's own settings do not ask.
+    await page.goto(`${BASE}/p/${projectId}/passwords`)
+    const vault = page.getByRole('dialog', { name: /^「.*」的設定$/ })
+    await vault.getByRole('button', { name: '新增', exact: true }).click()
+    await editor.getByLabel('名稱', exact).waitFor()
+    assert((await some.count()) === 0, 'asks for projects in the settings of one')
+    await page.keyboard.press('Escape')
+    await editor.waitFor({ state: 'hidden' })
   })
 
   await step(page, '封存後 webhook 回 410，取消封存後讓人勾選要開哪些', async () => {

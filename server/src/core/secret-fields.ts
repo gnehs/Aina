@@ -33,6 +33,8 @@ export const fieldNamed = <F extends Pick<SecretField, 'name' | 'role'>>(
 
 export const secretLimits = {
   perOwner: 100,
+  /** How many projects one new item is put in at once. */
+  projects: 100,
   fields: 30,
   fieldNameChars: 64,
   valueChars: 1_000,
