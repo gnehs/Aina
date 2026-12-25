@@ -12,7 +12,7 @@ import {
   type View,
   type ViewConfig,
 } from '../../../../../server/src/kinds/database/model'
-import type { CellClash, CellFill, TableSession, TableState, ViewChange, ViewPatch } from './session'
+import type { CellClash, CellFill, DateEdit, TableSession, TableState, ViewChange, ViewPatch } from './session'
 import type { Step } from './steps'
 
 /** What one place on screen shows of a table. */
@@ -120,6 +120,9 @@ export class TableLook {
 
   edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null, step?: Step) {
     this.session.edit(this, rowId, column, value, seen, step)
+  }
+  editDates(rowId: string, dates: readonly DateEdit[], step: Step) {
+    this.session.editDates(this, rowId, dates, step)
   }
   fill(cells: readonly CellFill[], step: Step) {
     this.session.fill(this, cells, step)
