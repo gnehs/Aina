@@ -5,7 +5,7 @@ import { AinaIcon, Button, IconButton, Loading, SegmentedControl } from '@aina/u
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { type DayRange, eventsOf } from '../../../../server/src/kinds/database/events'
-import { isReadOnly, type NodeId, type Project } from '../../domain'
+import { isReadOnly, type NodeId, type Project, type ProjectId } from '../../domain'
 import { notify, takeBack } from '../../state/feedback'
 import { navigate, useRoute } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
@@ -16,7 +16,7 @@ import { type Dates, monthFrom, today as todayNow } from '../kinds/database/date
 import { Month, type MonthWords } from '../kinds/database/Month'
 import { type CalendarItem, spanOf, touches } from '../kinds/database/month-layout'
 import { unsaved } from '../kinds/database/useFollow'
-import { InProject, showDate } from '../kinds/database/values'
+import { showDate } from '../kinds/database/values'
 import { Agenda, type Shown } from './Agenda'
 import {
   databasesOf,
@@ -53,14 +53,17 @@ export default function CalendarPage() {
   const project = useWorkspace((s) =>
     route.name === 'calendar' ? s.projects.find((p) => p.id === route.projectId) : null,
   )
-  return project ? <Calendar key={project.id} project={project} /> : null
+  const projects = useMemo(() => (project ? [project] : []), [project])
+  return project ? <Calendar key={project.id} calendar={project.id} projects={projects} /> : null
 }
 
 /** The window that is up, and what it was asked for. */
 type Opening = { readonly source: Source; readonly what: What }
 
-function Calendar({ project }: { project: Project }) {
-  const editable = !isReadOnly(project)
+/** `calendar`: whose it is. `projects`: what is on it. Everything done to an item goes by its own project. */
+function Calendar({ calendar, projects }: { calendar: ProjectId; projects: readonly Project[] }) {
+  const ids = useMemo(() => projects.map((p) => p.id), [projects])
+  const writable = useMemo(() => new Set(projects.filter((p) => !isReadOnly(p)).map((p) => p.id)), [projects])
   const compact = useMediaQuery('(max-width: 640px), (pointer: coarse)')
   const [chosenMode, setMode] = useState(recallMode)
   const mode: Mode = chosenMode ?? (compact ? 'list' : 'month')
@@ -72,22 +75,18 @@ function Calendar({ project }: { project: Project }) {
     [mode, month, today, span],
   )
 
-  const cal = useCalendar(project.id, range)
-  const clock = useWorkspace((s) => s.clocks[project.id] ?? 0)
-  const sources: readonly Source[] = useMemo(
-    () => cal.answered?.sources.map((s) => ({ ...s, projectId: project.id })) ?? [],
-    [cal.answered?.sources, project.id],
-  )
-  const opened = useOpenedTables(project.id, sources, clock)
+  const cal = useCalendar(calendar, ids, range)
+  const { sources } = cal
+  const opened = useOpenedTables(ids, sources)
   const waiting = useSyncExternalStore(mover.subscribe, mover.waiting)
   const unanswered = [...waiting.values()].some((m) => m.unanswered)
   useTryAgain(unanswered, () => mover.retry())
 
   const items = useMemo(
-    () => (cal.answered ? itemsOf([cal.answered], opened, waiting, range) : []),
+    () => (cal.answered ? itemsOf(cal.answered, opened, waiting, range) : []),
     [cal.answered, opened, waiting, range],
   )
-  const tree = useWorkspace((s) => s.trees[project.id])
+  const tree = useWorkspace((s) => s.trees[calendar])
   const databases = useMemo(() => databasesOf(sources, tree?.status === 'ready' ? tree.nodes : []), [sources, tree])
 
   const shownAs = useMemo(() => {
@@ -100,10 +99,13 @@ function Calendar({ project }: { project: Project }) {
         title: item.label ? `${name}・${item.label}` : name,
         color: colors.get(nodeId),
         from: (tables.get(nodeId)?.length ?? 0) > 1 ? `${title}・${table}` : title,
-        movable: editable,
+        movable: writable.has(item.source.projectId),
       }
     }
-  }, [databases, sources, editable])
+  }, [databases, sources, writable])
+  /** Where something new may go. */
+  const addSources = sources.filter((s) => writable.has(s.projectId))
+  const editable = writable.size > 0
   const several = databases.length > 1 || sources.length > 1
   const monthItems = useMemo(
     () =>
@@ -187,11 +189,11 @@ function Calendar({ project }: { project: Project }) {
 
   const addTo = (source: Source, day: string) => {
     setPicking(null)
-    rememberTableAdded(project.id, source.tableId)
+    rememberTableAdded(calendar, source.tableId)
     setOpening({ source, what: { day } })
   }
   const add = (day: string) => {
-    const [only, more] = sources
+    const [only, more] = addSources
     if (only && !more) addTo(only, day)
     else setPicking(day)
   }
@@ -199,7 +201,7 @@ function Calendar({ project }: { project: Project }) {
   const reload = cal.reload
   const put = useCallback(
     async (found: Addable) => {
-      const source: Source = { ...found, projectId: project.id, views: [] }
+      const source: Source = { ...found, views: [] }
       const session = sessionOf(source)
       if (!(await session.open()) || !session.ready) return void notify(t.openFailed, { type: 'warning' })
       session.setEditable(true)
@@ -225,7 +227,7 @@ function Calendar({ project }: { project: Project }) {
         action: { label: text.database.row.undo, onAction: () => void off() },
       })
     },
-    [project.id, reload],
+    [reload],
   )
 
   if (!cal.answered || !cal.days) {
@@ -322,7 +324,7 @@ function Calendar({ project }: { project: Project }) {
     cal.current && !items.some((i) => touches(spanOf({ start: i.start, end: i.end ?? null }), month))
 
   return (
-    <InProject value={project.id}>
+    <>
       <div className="cal" data-mode={mode} ref={root}>
         <h1 className="visually-hidden" tabIndex={-1}>
           {t.title}
@@ -343,7 +345,7 @@ function Calendar({ project }: { project: Project }) {
                 small
                 onClick={() => {
                   const { nodeId, tableId } = source
-                  navigate({ name: 'node', projectId: project.id, nodeId, tableId })
+                  navigate({ name: 'node', projectId: source.projectId, nodeId, tableId })
                 }}
               >
                 {t.open(source.title)}
@@ -402,19 +404,19 @@ function Calendar({ project }: { project: Project }) {
         <OpenItem
           key={`${opening.source.tableId} ${'rowId' in opening.what ? opening.what.rowId : opening.what.day}`}
           {...opening}
-          editable={editable}
+          editable={writable.has(opening.source.projectId)}
           onClose={closed}
         />
       ) : null}
       <AddTo
         day={picking}
-        sources={sources}
-        last={recallTableAdded(project.id)}
+        sources={addSources}
+        last={recallTableAdded(calendar)}
         label={(s) => (sources.filter((x) => x.nodeId === s.nodeId).length > 1 ? `${s.title}・${s.table}` : s.title)}
         onPick={(source) => picking && addTo(source, picking)}
         onClose={() => setPicking(null)}
       />
-    </InProject>
+    </>
   )
 }
 

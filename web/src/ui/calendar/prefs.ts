@@ -2,7 +2,7 @@
 export type Mode = 'month' | 'list'
 
 const MODE = 'aina-calendar-mode'
-const lastAdded = (projectId: string) => `aina-calendar-add:${projectId}`
+const lastAdded = (calendar: string) => `aina-calendar-add:${calendar}`
 
 function read(key: string): string | null {
   try {
@@ -22,5 +22,5 @@ export function recallMode(): Mode | null {
   return mode === 'month' || mode === 'list' ? mode : null
 }
 export const rememberMode = (mode: Mode) => write(MODE, mode)
-export const recallTableAdded = (projectId: string) => read(lastAdded(projectId))
-export const rememberTableAdded = (projectId: string, tableId: string) => write(lastAdded(projectId), tableId)
+export const recallTableAdded = (calendar: string) => read(lastAdded(calendar))
+export const rememberTableAdded = (calendar: string, tableId: string) => write(lastAdded(calendar), tableId)
