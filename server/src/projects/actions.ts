@@ -44,6 +44,19 @@ export const listProjects = defineAction({
   run: (ctx) => ({ projects: ctx.services.projects.list(ctx.session) }),
 })
 
+/** Where a project sits in the sidebar, for the person asking and nobody else, so any role may say. */
+export const moveProject = defineAction({
+  name: 'projects.move',
+  summary: text.actions.moveProject,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema, afterId: ProjectIdSchema.nullable() }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000', afterId: null },
+  run: (ctx, input) => ctx.services.projects.move(ctx.session, input.projectId, input.afterId),
+})
+
 /**
  * Asked every two seconds by every open page. `list` changes when `projects.list` would answer differently.
  * A tree read at a `basis` below its number here is out of date. `faces` changes with the avatars the person
