@@ -569,7 +569,7 @@ try {
       const tab = desk.tabs.find((t) => t.lane === agent?.agentId)
       if (!agent || !tab) return desk
       const approval = {
-        ...{ id: 'ap_made_up', tab: tab.id, kind: 'other', what, target: null, amount: null, button: '', host: null },
+        ...{ id: 'ap_made_up', tab: tab.id, type: 'fill', what },
         site: { name: '我的護照', origin, hidden: ['護照號碼', '身分證字號'] },
         expiresAt: new Date(Date.now() + 600_000).toISOString(),
       }
