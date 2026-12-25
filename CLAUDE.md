@@ -20,7 +20,7 @@
 | `bun run languages` | 產生簡體中文、更新翻譯的鎖，並列出哪些翻譯少了、過期了或混到別的語言（決定 59）。原文改了但翻譯不用改時加 `--same <檔案>[:<段落>]` |
 | `bun web/scripts/verify-languages-layout.ts` | 每種語言在 390 和 1280 寬度逐一打開主要畫面、設定和選單，找出撐破、被切掉和互相蓋住的字。先 `bun run build:web` |
 | `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/`、`/hooks` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器。語言只看瀏覽器，要換就在網址加 `?lang=en` |
-| `bun run --cwd web verify <名稱…>` | 建置前端，再跑指名的瀏覽器檢查（`web/scripts/verify*.ts`，`sidebar` 就是 `verify-sidebar.ts`）：用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 操作。`--list` 列出每一支檢查什麼。不寫名稱就全部跑，同時跑好幾支，電腦在忙時用 `--at-once=2` 減少。截圖在 `web/out/`，挑過的會蓋掉 `docs/decisions/assets/` 裡的，跟你的改動無關的不要 commit。第一次先 `bunx playwright install chromium` |
+| `bun run --cwd web verify <名稱…>` | 建置前端，再跑指名的瀏覽器檢查（`web/scripts/verify*.ts`，`sidebar` 就是 `verify-sidebar.ts`）：用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 操作。`--list` 列出每一支檢查什麼。不寫名稱就全部跑，同時跑幾支由它依電腦的核心數決定，不要在外面再包一層迴圈或分批。截圖在 `web/out/`，挑過的會蓋掉 `docs/decisions/assets/` 裡的，跟你的改動無關的不要 commit。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server test:terminal` | 在 Docker 裡用 `compose.yaml` 的同一組權限跑終端機的測試，包括 `bun run test` 會跳過的 Linux 隔離測試。要有 Docker，後面可以加 `bun test` 的參數，例如 `-t apart`。改到 `server/src/terminal/`、`server/src/programs/` 或 `compose.yaml` 的 `terminal` 時要跑 |
 | `bun run --cwd server test:confined` | 在 Docker 裡用 `aina` 和 `single` 兩種映像、最少的權限，跑子程序的隔離測試和在子程序裡做的功能（`single` 每種子程序都跑，但不重跑周邊的測試）。新增一種子程序時，把它的測試加進 `confined-docker.ts` 的兩份名單。要有 Docker，後面可以加 `bun test` 的參數。有測試被跳過就算失敗。改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile` 時要跑 |
 | `bun run --cwd server migrations:lock` | 把新的 migration 加進雜湊鎖（發布） |
@@ -30,7 +30,7 @@
 交出任何改動前，跑 `typecheck`、`lint` 和跟改動相關的測試，不要跑整套：
 
 - 相關的測試檔：你改的檔案旁邊的，和直接用到它的。新增或改動作時加上 `registry.test.ts`，改到誰 import 誰時加上 `layers.test.ts`。
-- 改到 `web/` 的畫面：`bun run --cwd web verify <名稱…>`，只跑會經過那個畫面的。
+- 改到 `web/` 的畫面：`bun run --cwd web verify <名稱…>`，只跑會經過那個畫面的，通常一到三支。改到大家共用的元件時，挑最常用到它的幾支，不用全跑。
 - 改到 `server/src/terminal/` 或 `server/src/programs/`：`bun run --cwd server test:terminal`。
 - 改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile`：`bun run --cwd server test:confined`。
 
