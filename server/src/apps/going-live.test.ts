@@ -1205,7 +1205,7 @@ describe('a person who is away is told (docs/decisions/72)', () => {
     const [anns_, dis_] = [await phone(ann), await phone(di)]
     await push('第一版')
     expect(await anns_()).toEqual([
-      { title: 'Aina', body: text.push.appLive, url: `/p/${project}/n/${page}`, tag: `app:${page}` },
+      { title: 'Aina', body: text.push.appLive, url: `/p/${project}/n/${page}`, tag: `app_live:node:${page}` },
     ])
     expect(await dis_()).toEqual([])
   })
@@ -1222,7 +1222,7 @@ describe('a person who is away is told (docs/decisions/72)', () => {
         title: 'Aina',
         body: text.push.approval,
         url: `/p/${project}/n/${page}?ask=${done.number}`,
-        tag: `approval:${project}`,
+        tag: `approval:node:${page}`,
       },
     ])
   })

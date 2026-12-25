@@ -1560,8 +1560,8 @@ describe('a person who is away is told (docs/decisions/72)', () => {
     await x.act('browser.request_help', help)
     const got = await x.got()
     expect(got.toSorted((a, b) => a.tag.localeCompare(b.tag))).toEqual([
-      { title: 'Aina', body: text.push.approval, url: x.page('t1'), tag: `approval:${x.project}` },
-      { title: 'Aina', body: text.push.help, url: x.page(x.agent.id), tag: `help:${x.project}` },
+      { title: 'Aina', body: text.push.approval, url: x.page('t1'), tag: `approval:node:${x.node}` },
+      { title: 'Aina', body: text.push.help, url: x.page(x.agent.id), tag: `help:node:${x.node}` },
     ])
     expect(x.push.messages(x.theirs.endpoint)).toEqual([])
     for (const secret of ['某某', 'Rakazo', '旅行安排']) expect(JSON.stringify(x.push.messages())).not.toContain(secret)
@@ -1608,6 +1608,20 @@ describe('a person who is away is told (docs/decisions/72)', () => {
     await x.act('browser.request_approval', { ...asked, what: '過期的' })
     x.later(11 * 60_000)
     expect(await x.got()).toEqual([])
+  })
+
+  test('of each when they are on different screens of one project', async () => {
+    const x = await away()
+    await x.act('browser.request_approval', asked)
+    expect(await x.got()).toHaveLength(1)
+    await x.w.ok(x.w.agentSession(x.agent), 'automation.save', {
+      ...{ projectId: x.project, reason: '測試', name: '送出去', source: { kind: 'webhook' } },
+      action: { kind: 'call', method: 'POST', url: 'https://new.example.com/in', body: '{}' },
+    })
+    expect((await x.got()).map((m) => m.url.split('?')[0])).toEqual([
+      `/p/${x.project}/n/${x.node}`,
+      `/p/${x.project}/automation`,
+    ])
   })
 
   test('of nothing when the push service is down, and the request still waits', async () => {

@@ -4,7 +4,7 @@ import type { Session } from '../core/actor'
 import type { PushDeviceId } from '../core/ids'
 import { text } from '../core/text'
 import { hour, minute, often, setup, stopServices, webhook } from '../testing/automation'
-import { pushService } from '../testing/push'
+import { type Answering, pushService } from '../testing/push'
 import { cleanupTempDirs } from '../testing/tmp'
 import { type PushTiming, pushPolicy } from './push'
 
@@ -76,7 +76,7 @@ describe('an automation that fails', () => {
         title: 'Aina',
         body: said.automation,
         url: `/p/${x.projectId}/automation?show=${t.id}`,
-        tag: `automation:${x.projectId}`,
+        tag: `automation:automation:${x.projectId}`,
       },
     ])
     expect(x.push.messages(theirs.endpoint)).toEqual([])
@@ -138,19 +138,6 @@ describe('an automation that fails', () => {
     expect(x.push.messages()).toHaveLength(1)
   })
 
-  test('several of one project at once make one sound', async () => {
-    const x = await world()
-    await x.push.subscribe(x.w, x.ann.session)
-    const [a, b] = [await x.failing('甲'), await x.failing('乙')]
-    await a.fail()
-    await b.fail()
-    expect(x.push.messages()).toHaveLength(1)
-    await a.work()
-    x.skip(pushPolicy.mergeMs + 1)
-    await a.fail()
-    expect(x.push.messages()).toHaveLength(2)
-  })
-
   test('is not told to someone who turned it off or has lost the project', async () => {
     const x = await world()
     await x.push.subscribe(x.w, x.ann.session)
@@ -199,6 +186,93 @@ describe('an automation that fails', () => {
     })
     await x.settle()
     expect(x.push.messages()).toMatchObject([{ body: said.approval, url: `/p/${x.projectId}/automation?show=${t.id}` }])
+  })
+})
+
+describe('several on one screen at once', () => {
+  async function two() {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    return { ...x, a: await x.failing('甲'), b: await x.failing('乙') }
+  }
+
+  test('make one sound, and the next one is heard after two minutes, or once the first is settled', async () => {
+    const { a, b, ...x } = await two()
+    await a.fail()
+    x.skip(pushPolicy.mergeMs - 1)
+    await b.fail()
+    expect(x.push.messages()).toHaveLength(1)
+    await b.work()
+    x.skip(1)
+    await b.fail()
+    expect(x.push.messages()).toHaveLength(2)
+    await b.work()
+    const c = await x.failing('丙')
+    await c.fail()
+    expect(x.push.messages()).toHaveLength(3)
+  })
+
+  /** Both happen while the first is still on its way, and `then` is what becomes of it. */
+  async function together(then: (x: Awaited<ReturnType<typeof two>>) => Promise<Answering>) {
+    const x = await two()
+    let asked = 0
+    let answer = (_: Answering) => {}
+    x.push.answers(() => {
+      if (asked++) return 201
+      return new Promise((resolve) => {
+        answer = resolve
+      })
+    })
+    await x.post(x.a.url, '{}')
+    await x.round()
+    await until(() => asked === 1)
+    await x.post(x.b.url, '{}')
+    await x.round()
+    // Long enough for the second to have gone, did it not wait for the first.
+    await Bun.sleep(20)
+    expect(asked).toBe(1)
+    answer(await then(x))
+    await x.settle()
+    return { asked, urls: x.push.messages().map((m) => m.url.split('show=')[1]), a: x.a.id, b: x.b.id }
+  }
+
+  test('the second is dropped only when the first has arrived', async () => {
+    const arrived = await together(async () => 201)
+    expect([arrived.asked, arrived.urls]).toEqual([1, [arrived.a]])
+  })
+
+  test('the second goes when the first is refused, or was settled before it arrived', async () => {
+    const refused = await together(async () => 403)
+    expect(refused.urls).toEqual([refused.b])
+    const settled = await together(async (x) => {
+      x.service.answers(() => new Response('ok'))
+      await x.post(x.a.url, '{}')
+      await x.round()
+      return 503
+    })
+    expect(settled.urls).toEqual([settled.b])
+  })
+
+  test('one that comes while a settled one waits for its next try does not wait for that', async () => {
+    const x = await world({ retryMs: [60_000] })
+    await x.push.subscribe(x.w, x.ann.session)
+    const [a, b] = [await x.failing('甲'), await x.failing('乙')]
+    x.push.answers(() => 503)
+    await x.post(a.url, '{}')
+    await x.round()
+    await until(() => x.push.requests.length === 1)
+    x.push.answers(() => 201)
+    await x.post(b.url, '{}')
+    await x.round()
+    await Bun.sleep(20)
+    expect(x.push.messages()).toEqual([])
+    await x.act(x.ann.session, 'delete', { triggerId: a.id })
+    const c = await x.failing('丙')
+    await x.post(c.url, '{}')
+    await x.round()
+    await until(() => x.push.messages().length > 0)
+    await x.settle()
+    expect(x.push.messages()).toHaveLength(1)
   })
 })
 
