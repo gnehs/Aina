@@ -188,10 +188,19 @@ export function createGoingLive(deps: GoingLiveDeps) {
   }
 
   /**
+   * Finishes a version a person put live when Aina stopped right after: it is kept from now on, and reaches
+   * what they agreed to. An agent's is made ready first. Before anything takes its place, or it would never be.
+   */
+  function settle(h: Handle, live: AppBuild | null): void {
+    if (live && isReady(live) && !live.kept) admit(h, live)
+  }
+
+  /**
    * Makes a version the live one, after a restore point of the project as it is now. A newer version does not
    * go live without one. Going back to an older one is never held up: that is how harm is stopped.
    */
   function put(session: Session, h: Developer, build: ReadyBuild, was: AppBuild | null, reason: string): Outcome {
+    settle(h, was)
     const meta = deps.metaFor(session, 'apps.publish', reason)
     const at = deps.now().toISOString()
     const before = was?.number ?? null
@@ -321,6 +330,6 @@ export function createGoingLive(deps: GoingLiveDeps) {
   const already = (number: number): Outcome => ({ live: true, number, opened: [], already: true })
   const held = (number: number | null, why: Held): Outcome => ({ live: false, number, why: text.apps.held[why] })
 
-  return { newest, goBack, admit, undecided }
+  return { newest, goBack, admit, settle, undecided }
 }
 export type GoingLive = ReturnType<typeof createGoingLive>

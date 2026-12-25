@@ -57,6 +57,14 @@ test('maps are gzipped and what is the same is there once; nothing else changes,
   }
 })
 
+test('what is shared the first time is the file that was there, not the one just written', async () => {
+  const a = version('a', one)
+  const before = idOf(a, 'files/assets/look.css')
+  const b = version('b', two)
+  await pack([a, b])
+  expect([a, b].map((dir) => idOf(dir, 'files/assets/look.css'))).toEqual([before, before])
+})
+
 test('a version that goes takes nothing from those that shared with it', async () => {
   const dirs = ['a', 'b', 'c'].map((name) => version(name, one))
   await pack(dirs)

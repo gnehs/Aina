@@ -86,7 +86,7 @@ const fileOf = ({ stats }: Found) => `${stats.dev}:${stats.ino}`
 async function share(dirs: readonly string[], linkTo: typeof link): Promise<void> {
   const all = (await Promise.all(dirs.map(filesIn))).flat()
   for (const sameSize of Map.groupBy(all, (f) => f.stats.size).values()) {
-    // The one with the most names first: the others join it, so a new version moves only its own.
+    // The one with the most names first, then the oldest: the others join it, so a new version moves only its own.
     const files = [...Map.groupBy(sameSize, fileOf).values()].sort((a, b) => b.length - a.length)
     if (files.length < 2) continue
     const byContent = new Map<string, Found[][]>()
@@ -105,8 +105,9 @@ async function share(dirs: readonly string[], linkTo: typeof link): Promise<void
 }
 
 /**
- * `dirs`: the folders of all versions of one app. Where the disk cannot give a file two names, or no more of
- * them, each version keeps its own, as it would without this.
+ * `dirs`: the folders of all versions of one app, the oldest first, so that a file that was there before is never
+ * replaced by one just written, which a power cut could still take from both. Where the disk cannot give a file
+ * two names, or no more of them, each version keeps its own, as it would without this.
  */
 export async function pack(dirs: readonly string[], linkTo: typeof link = link): Promise<void> {
   for (const dir of dirs) await orGone(zipMaps(dir))

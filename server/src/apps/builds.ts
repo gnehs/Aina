@@ -237,7 +237,8 @@ export const builds = {
       packed.set(store, done)
       const ids = builds.ready(store, node).map((b) => b.id)
       if (ids.every((id) => done.has(id))) return
-      await pack(ids.map((id) => join(store.paths.appBuilds, id)))
+      // The oldest first: its files are on the disk for good, those of a version just built perhaps not yet.
+      await pack(ids.toReversed().map((id) => join(store.paths.appBuilds, id)))
       for (const id of ids) done.add(id)
     } catch (error) {
       console.error(`apps: the versions of ${node} take more room than they have to`, error)

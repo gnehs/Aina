@@ -167,7 +167,10 @@ async function withApp(more: number) {
   const point = await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', { projectId })
   for (let n = 2; n <= more + 1; n++) await publishNext(n)
   return {
-    ...{ w, ann, projectId, pointId: point.id },
+    ...{ w, ann, projectId, page, pointId: point.id },
+    build: (n: number) => addVersion(store(), page, `第 ${n} 版`).id,
+    keptAt: (id: string) =>
+      store().log.get<{ kept_at: string | null }>('SELECT kept_at FROM app_builds WHERE id = ?', [id])?.kept_at,
     /** The numbers there are, the one that is live, and whether every version has its files and there are no others. */
     async versions() {
       const { log, db, paths } = store()
@@ -192,6 +195,18 @@ test('killed between the row and the files of an old version: the next round end
     expect(await w.aina.tidyApps()).toEqual([])
     expect(await versions()).toEqual({ numbers: upwards(3, 24), live: 24, whole: true })
   }
+  w.close()
+})
+
+test('killed right after a version went live: it still counts as one that was, whatever takes its place', async () => {
+  const { w, ann, projectId, page, build, keptAt } = await withApp(0)
+  const [first, second] = [build(0), build(0)]
+  const { basis } = await w.ok<Tree>(ann.session, 'projects.get', { projectId })
+  killAt(w, ann, 'commit.after_commit', 'apps.publish', { projectId, nodeId: page, basis, buildId: second })
+  expect(keptAt(second)).toBeNull()
+  // The app's page, which would write it down, was not opened meanwhile.
+  expect((await publish(w, ann, projectId, page, first)).ok).toBe(true)
+  expect(keptAt(second)).not.toBeNull()
   w.close()
 })
 
