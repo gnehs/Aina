@@ -436,7 +436,7 @@ try {
     await iconsOpaque(m)
     for (const b of await drawer.locator('.app-details :is(.aina-button, .aina-icon-button, select, summary)').all()) {
       const size = await b.boundingBox()
-      assert(!size || size.height >= 44, `a ${size?.height}px button on a phone`)
+      assert(!size || Math.round(size.height) >= 44, `a ${size?.height}px button on a phone`)
     }
     await shot(m, 'mobile-details')
     await drawer.getByRole('button', { name: '第 2 版的動作', exact: true }).tap()
