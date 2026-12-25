@@ -1453,6 +1453,15 @@ export const text = {
       open: '打開',
       missing: '找不到這個節點，可能已刪除或你看不到',
       untitled: '（沒有名稱）',
+      /** A database shown in the doc. */
+      database: {
+        label: (name: string) => `資料庫：${name}`,
+        add: '新增',
+        more: '顯示更多',
+        viewGone: '這個版面已經刪除',
+        needsDate: '這個版面還沒選日期欄',
+        unsaved: '有修改還沒存好',
+      },
     },
     /** Wording over BlockNote's zh-TW dictionary, in the words the rest of Aina uses. */
     editor: {

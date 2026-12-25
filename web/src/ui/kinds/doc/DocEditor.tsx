@@ -311,12 +311,22 @@ export function DocEditor({
   const composing = useRef(false)
   const applying = useRef(false)
 
+  /** `typeBelow`, as the render it is now has it. */
+  const below = useRef<() => boolean>(() => false)
   // A browser keeps one list of what to undo for the whole page: Cmd+Z in a field elsewhere, with nothing of
   // its own left to undo, goes on to what was typed here.
   useEffect(() => {
     const el = editor.domElement
     if (!el) return
     const keep = (e: InputEvent) => {
+      // Words that come without a key take a selected block's place. Safari has settled where they go before it
+      // says so, and sends nothing that React's own `onBeforeInput` is made of.
+      if (e.inputType === 'insertText' && e.data && below.current()) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        editor.insertInlineContent(e.data)
+        return
+      }
       if (!e.inputType.startsWith('history') || e.target !== el || editor.isFocused()) return
       e.preventDefault()
       e.stopImmediatePropagation()
@@ -370,11 +380,14 @@ export function DocEditor({
    * A picture, or any block with no text of its own, is selected as a whole, and what is typed would take its
    * place. The words go below it instead; Backspace and Delete still take it out.
    */
-  const typeBelow = () => {
-    if (!editable || !editor.isFocused() || editor.getSelection()) return
+  const typeBelow = (): boolean => {
+    if (!editable || !editor.isFocused() || editor.getSelection()) return false
     const { block } = editor.getTextCursorPosition()
-    if (docSchema.blockSchema[block.type].content === 'none') goBelow(editor, block.id)
+    if (docSchema.blockSchema[block.type].content !== 'none') return false
+    goBelow(editor, block.id)
+    return true
   }
+  below.current = typeBelow
 
   /** Tab nests only under a list item: Markdown has no indented paragraph, heading or table. */
   const onKeyDownCapture = (e: KeyboardEvent) => {
@@ -405,6 +418,8 @@ export function DocEditor({
   const takeFiles = (e: ClipboardEvent | DragEvent, data: DataTransfer | null, after: () => string | null) => {
     // Copied from a doc: the editor's own form of it says more than the HTML or a file would.
     if (!editable || !data || data.types.includes('blocknote/html')) return
+    // Pasted while something in an embed has the focus, it is not the doc's.
+    if (e.type === 'paste' && (e.target as Element).closest?.('.doc-embed-database')) return
     const html = data.getData('text/html')
     const page = html ? new DOMParser().parseFromString(html, 'text/html') : null
     const files = [...data.files]

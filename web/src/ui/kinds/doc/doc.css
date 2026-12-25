@@ -1084,3 +1084,26 @@ img.ProseMirror-separator {
 .doc-markdown-toggle[aria-pressed="true"] {
   background: var(--aina-accent-soft);
 }
+
+/* A database shown in the doc. The frame is here, with the doc; what is in it comes with the database's code. */
+.doc-embed-database {
+  width: 100%;
+  min-width: 0;
+  margin-block: 2px;
+  overflow: clip;
+  border: 1px solid var(--aina-line-strong);
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper);
+  white-space: normal;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: start;
+}
+.doc-embed-database:focus {
+  outline: none;
+}
+.doc-embed-database:focus-visible {
+  outline: 2px solid var(--aina-accent);
+  outline-offset: 1px;
+}

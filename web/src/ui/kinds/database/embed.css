@@ -1,0 +1,166 @@
+/* A database shown in a doc (Embed.tsx). The doc scrolls; nothing in here scrolls up and down of its own. */
+.db-embed-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 44px;
+  padding: 4px 8px 4px 14px;
+}
+.db-embed-name {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  min-inline-size: 0;
+}
+.db-embed-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-inline-size: 100%;
+}
+.db-embed-view {
+  color: var(--aina-ink-muted);
+  font-size: 13px;
+}
+/* The editor strips its paragraphs of margin and padding, so these say where they are. */
+.doc-embed-database :is(.db-embed-says, .db-embed-unsaved) {
+  margin: 0;
+  padding: 10px 14px 12px;
+  border-block-start: 1px solid var(--aina-line);
+  color: var(--aina-ink-muted);
+  font-size: 14px;
+}
+.doc-embed-database .db-embed-unsaved {
+  padding-block: 6px;
+  background: color-mix(in oklab, var(--aina-warning) 10%, var(--aina-paper));
+  color: var(--aina-ink);
+  font-size: 13px;
+}
+.db-embed-loading {
+  padding: 8px 14px;
+  border-block-start: 1px solid var(--aina-line);
+}
+.db-embed-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 40px;
+  padding: 4px 8px 4px 14px;
+  border-block-start: 1px solid var(--aina-line);
+  color: var(--aina-ink-muted);
+  font-size: 13px;
+}
+
+.db-embed-scroll {
+  overflow-x: auto;
+  border-block-start: 1px solid var(--aina-line);
+}
+/* The doc's own table rules are for the tables written in it. */
+.doc-embed-database .db-embed-table {
+  table-layout: fixed;
+  min-inline-size: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: 14px;
+
+  & th,
+  & td {
+    block-size: 38px;
+    padding: 0 10px;
+    border: 0;
+    border-block-end: 1px solid var(--aina-line);
+    overflow: hidden;
+    font-weight: 400;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+  /* What a cell holds brings the grid's own margins. */
+  & :is(th, td) p {
+    margin: 0;
+  }
+  & thead th {
+    block-size: 34px;
+    color: var(--aina-ink-muted);
+    font-size: 13px;
+  }
+  & tbody tr {
+    cursor: pointer;
+  }
+  & tbody tr:last-child > * {
+    border-block-end: 0;
+  }
+  & tbody th {
+    padding-inline: 4px;
+  }
+}
+.db-embed-head-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.db-embed-row {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  block-size: 30px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--aina-radius-s);
+  background: transparent;
+  color: var(--aina-ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  overflow: hidden;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .db-embed-table tbody tr:hover {
+    background: var(--aina-hover);
+  }
+}
+@media (pointer: coarse) {
+  .doc-embed-database .db-embed-table :is(th, td) {
+    block-size: 44px;
+  }
+  .db-embed-row {
+    block-size: 40px;
+  }
+}
+
+.db-embed-body {
+  & .db-month {
+    display: block;
+  }
+  & .db-days {
+    grid-template-rows: repeat(var(--weeks), 112px);
+    overflow: visible;
+  }
+  & .db-month[data-compact] .db-days {
+    grid-template-rows: repeat(var(--weeks), 48px);
+  }
+  & .db-agenda {
+    overflow: visible;
+    padding-block-end: 14px;
+  }
+  & .db-event {
+    cursor: pointer;
+  }
+  & .db-lines-scroll {
+    overflow: auto hidden;
+    overscroll-behavior-y: auto;
+  }
+  & .db-bar {
+    cursor: pointer;
+  }
+  & .db-gallery {
+    overflow: visible;
+  }
+}

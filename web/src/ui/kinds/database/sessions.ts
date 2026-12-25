@@ -87,7 +87,7 @@ const sessions = new Map<string, TableSession>()
 export function sessionFor(projectId: ProjectId, nodeId: NodeId, { id, name }: TableInfo): TableSession {
   const known = sessions.get(id)
   if (known) return known
-  const session = new TableSession(serverLink(projectId, nodeId, id))
+  const session = new TableSession(serverLink(projectId, nodeId, id), id)
   let title = ''
   session.subscribe(() => {
     title = nodeById(nodeId)?.title ?? title
@@ -119,5 +119,12 @@ export function pageLook(projectId: ProjectId, nodeId: NodeId, table: TableInfo)
 }
 
 /** A table as a restore point has it. It takes no edits, so nothing is lost when the page lets go of it. */
-export const pastLook = (projectId: ProjectId, nodeId: NodeId, { id }: TableInfo, at: RestorePointId) =>
-  new TableSession(serverLink(projectId, nodeId, id, at)).look(null)
+export const pastSession = (projectId: ProjectId, nodeId: NodeId, { id }: TableInfo, at: RestorePointId) =>
+  new TableSession(serverLink(projectId, nodeId, id, at), id)
+
+/** The view asked for by something that sends the person to a restore point's table. */
+const pastViews = new Map<string, string>()
+export const showPastView = (tableId: string, viewId: string) => pastViews.set(tableId, viewId)
+
+export const pastLook = (projectId: ProjectId, nodeId: NodeId, table: TableInfo, at: RestorePointId) =>
+  pastSession(projectId, nodeId, table, at).look(pastViews.get(table.id) ?? null)
