@@ -12,10 +12,10 @@ import {
 } from 'react'
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
-import { clampDay, dayNumber, dayOf, monthFrom, onDay, today, weeksOf } from './dates'
+import { clampDay, type Dates, dayNumber, dayOf, dragDates, monthFrom, today, weeksOf } from './dates'
 import { startDrag } from './drag'
 import { RowList, useMoved } from './laid'
-import type { CalendarItem } from './month-layout'
+import { type CalendarItem, itemsOn, layoutMonth, nearestTo, type Segment, spanOf, touches } from './month-layout'
 import { showDate } from './values'
 
 const t = text.database.views
@@ -24,16 +24,7 @@ const ITEM = 26
 const DAY_HEAD = 34
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
 
-/** Where to look when `month` has nothing: the nearest day that has. */
-function nearestTo(days: Iterable<string>, month: string): string | null {
-  const from = dayNumber(month)
-  let best: string | null = null
-  for (const day of days) {
-    if (day.startsWith(month.slice(0, 7))) return null
-    if (best === null || Math.abs(dayNumber(day) - from) < Math.abs(dayNumber(best) - from)) best = day
-  }
-  return best
-}
+const monthDay = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`
 
 export function Month({
   items,
@@ -47,7 +38,8 @@ export function Month({
   items: readonly CalendarItem[]
   compact: boolean
   onOpen: (id: string) => void
-  onMove: (id: string, from: string, to: string) => void
+  /** Where something was taken to, with as many days and the same times as it had. */
+  onMove: (id: string, to: Dates, from: Dates) => void
   /** Adds something on a day. Without it no day has a button for that. */
   onAdd?: ((day: string) => void) | undefined
   /** Where it was left, written as it changes, for one that may be drawn anew at any moment. */
@@ -61,28 +53,15 @@ export function Month({
   const ghost = useRef<HTMLDivElement>(null)
   const [carried, setCarried] = useState<CalendarItem | null>(null)
   const { said, moved } = useMoved(root)
-  const byDay = useMemo(() => {
-    const days = new Map<string, CalendarItem[]>()
-    for (const item of items) {
-      const day = item.start.slice(0, 10)
-      const list = days.get(day)
-      if (list) list.push(item)
-      else days.set(day, [item])
-    }
-    const time = (item: CalendarItem) => item.start.slice(11)
-    for (const list of days.values()) list.sort((a, b) => (time(a) < time(b) ? -1 : time(a) > time(b) ? 1 : 0))
-    return days
-  }, [items])
-
   /** Opens where there is something to see: this month, or the nearest one that has anything. */
-  const [opened] = useState(() => nearestTo(byDay.keys(), monthFrom(now)) ?? now)
+  const [opened] = useState(() => nearestTo(items, monthFrom(now)) ?? now)
   const [month, setMonth] = useState(() => memory?.month ?? monthFrom(opened))
   const [picked, setPicked] = useState(() => memory?.picked ?? opened)
   useLayoutEffect(() => {
     if (memory) Object.assign(memory, { month, picked })
   }, [memory, month, picked])
   const weeks = useMemo(() => weeksOf(month), [month])
-  const nearest = useMemo(() => nearestTo(byDay.keys(), month), [byDay, month])
+  const nearest = useMemo(() => nearestTo(items, month), [items, month])
 
   const [room, setRoom] = useState(3)
   useLayoutEffect(() => {
@@ -95,62 +74,105 @@ export function Month({
     return () => observer.disconnect()
   }, [weeks.length])
 
-  const move = ({ id, title, start }: CalendarItem, day: string) => {
-    if (start.startsWith(day)) return
-    const next = onDay(start, day)
-    onMove(id, start, next)
-    moved(id, title, next)
+  const layout = useMemo(() => layoutMonth(weeks, items, room), [weeks, items, room])
+  const agenda = useMemo(() => (compact ? itemsOn(picked, items) : []), [compact, picked, items])
+
+  const move = ({ id, title, start, end }: CalendarItem, days: number): Dates => {
+    const from: Dates = { start, end: end ?? null }
+    if (days === 0) return from
+    const next = dragDates(from, 'whole', days)
+    onMove(id, next, from)
+    moved(id, title, next.start)
+    return next
+  }
+  /** The day drawn under a point. A bar lies over days other than the one it is inside, so it is asked by place. */
+  const dayAt = (x: number, y: number) => {
+    if (!grid.current?.contains(document.elementFromPoint(x, y))) return null
+    return (
+      [...grid.current.querySelectorAll<HTMLElement>('[data-day]')].find((cell) => {
+        const box = cell.getBoundingClientRect()
+        return x >= box.left && x < box.right && y >= box.top && y < box.bottom
+      }) ?? null
+    )
   }
   const show = (day: string) => {
     setMonth(monthFrom(day))
     setPicked(day)
   }
 
-  const eventButton = (item: CalendarItem, day: string) => (
-    <button
-      key={item.id}
-      type="button"
-      className="db-event"
-      data-row={item.id}
-      {...dataAttrs({ 'data-carried': carried?.id === item.id })}
-      aria-description={item.movable ? t.monthKeys : undefined}
-      onClick={() => onOpen(item.id)}
-      onKeyDown={(e: KeyboardEvent) => {
-        const by = STEPS[e.key]
-        if (!item.movable || !e.shiftKey || by === undefined) return
-        e.preventDefault()
-        const to = dayOf(clampDay(dayNumber(day) + by))
-        show(to)
-        move(item, to)
-      }}
-      onPointerDown={(e) => {
-        if (!item.movable) return
-        let over: HTMLElement | null = null
-        const mark = (el: HTMLElement | null) => {
-          if (over === el) return
-          if (over) delete over.dataset.over
-          if (el) el.dataset.over = ''
-          over = el
-        }
-        startDrag(e, {
-          onStart: () => setCarried(item),
-          onMove({ x, y }) {
-            ghost.current?.style.setProperty('translate', `${x + 8}px ${y + 8}px`)
-            mark(document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-day]') ?? null)
-          },
-          onEnd(drop) {
-            const to = over?.dataset.day
-            mark(null)
-            setCarried(null)
-            if (drop && to) move(item, to)
-          },
-        })
-      }}
-    >
-      {item.start.length > 10 ? <span className="db-event-time">{item.start.slice(11)}</span> : null}
-      <span className="db-event-name">{item.title}</span>
-    </button>
-  )
+  /** `segment` is the piece of a bar, in the month; anything else is one day's button. */
+  const eventButton = (item: CalendarItem, day: string, segment?: Segment) => {
+    const [first, last] = spanOf(item)
+    const long = last.slice(0, 10) > first.slice(0, 10)
+    const bar = long ? segment : undefined
+    const rest = bar ? !bar.lead : false
+    const time = item.start.slice(11)
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className="db-event"
+        data-row={item.id}
+        {...dataAttrs({
+          'data-carried': carried?.id === item.id,
+          'data-color': item.color,
+          'data-bar': !!bar,
+          'data-before': bar?.before,
+          'data-after': bar?.after,
+        })}
+        style={bar ? ({ '--days': bar.days } as CSSProperties) : undefined}
+        tabIndex={rest ? -1 : undefined}
+        aria-hidden={rest || undefined}
+        aria-label={long ? text.joins.details([item.title, t.span(showDate(first), showDate(last))]) : undefined}
+        aria-description={item.movable ? t.monthKeys : undefined}
+        onClick={() => onOpen(item.id)}
+        onMouseDown={rest ? (e) => e.preventDefault() : undefined}
+        onKeyDown={(e: KeyboardEvent) => {
+          const by = STEPS[e.key]
+          if (!item.movable || !e.shiftKey || by === undefined) return
+          e.preventDefault()
+          const to = dayOf(clampDay(dayNumber(day) + by))
+          setPicked(to)
+          // The month is turned only when the item is no longer on it: `to` may be in another while the rest is here.
+          if (!touches(spanOf(move(item, by)), month)) setMonth(monthFrom(to))
+        }}
+        onPointerDown={(e) => {
+          if (!item.movable) return
+          // Taken by the day under the hand, which in the middle of a bar is not where it starts.
+          const grabbed = dayAt(e.clientX, e.clientY)?.dataset.day ?? day
+          let over: HTMLElement | null = null
+          const mark = (el: HTMLElement | null) => {
+            if (over === el) return
+            if (over) delete over.dataset.over
+            if (el) el.dataset.over = ''
+            over = el
+          }
+          startDrag(e, {
+            onStart: () => setCarried(item),
+            onMove({ x, y }) {
+              ghost.current?.style.setProperty('translate', `${x + 8}px ${y + 8}px`)
+              mark(dayAt(x, y))
+            },
+            onEnd(drop) {
+              const to = over?.dataset.day
+              mark(null)
+              setCarried(null)
+              if (drop && to) move(item, dayNumber(to) - dayNumber(grabbed))
+            },
+          })
+        }}
+      >
+        {bar?.before ? <AinaIcon name="alt-arrow-left" /> : null}
+        {long && !segment ? (
+          <span className="db-event-time">{`${monthDay(first)}–${monthDay(last)}`}</span>
+        ) : time && !bar?.before ? (
+          <span className="db-event-time">{time}</span>
+        ) : null}
+        <span className="db-event-name">{item.title}</span>
+        {bar?.after ? <AinaIcon name="alt-arrow-right" /> : null}
+      </button>
+    )
+  }
   const add = (day: string) =>
     onAdd ? (
       <IconButton className="db-day-add" label={t.addOn(showDate(day))} onClick={() => onAdd(day)}>
@@ -186,13 +208,12 @@ export function Month({
         ))}
       </div>
       <div className="db-days" ref={grid} style={{ '--weeks': weeks.length } as CSSProperties}>
-        {weeks.flat().map((day) => {
-          const list = byDay.get(day) ?? []
+        {layout.flat().map(({ day, all, slots, more }) => {
           const facts = {
             'data-day': day,
             ...dataAttrs({ 'data-outside': !day.startsWith(month.slice(0, 7)), 'data-today': day === now }),
           }
-          const label = t.day(showDate(day), list.length)
+          const label = t.day(showDate(day), all.length)
           const number = <span className="db-day-number">{Number(day.slice(8))}</span>
           if (compact) {
             return (
@@ -207,14 +228,13 @@ export function Month({
               >
                 {number}
                 <span className="db-dots" aria-hidden="true">
-                  {list.slice(0, 3).map(({ id }) => (
-                    <i key={id} />
+                  {all.slice(0, 3).map(({ id, color }) => (
+                    <i key={id} {...dataAttrs({ 'data-color': color })} />
                   ))}
                 </span>
               </button>
             )
           }
-          const cut = list.length > room ? room - 1 : room
           return (
             // biome-ignore lint/a11y/useSemanticElements: a day is a group of rows, not of form fields
             <div key={day} className="db-day-cell" role="group" aria-label={label} {...facts}>
@@ -222,13 +242,16 @@ export function Month({
                 {add(day)}
                 {number}
               </div>
-              {list.slice(0, cut).map((x) => eventButton(x, day))}
-              {list.length > cut ? (
+              {slots.map((slot, layer) =>
+                // biome-ignore lint/suspicious/noArrayIndexKey: a layer with nothing in it is only its place
+                slot ? eventButton(slot.item, day, slot) : <span key={layer} className="db-gap" />,
+              )}
+              {more ? (
                 <Popover presentation="popover">
-                  <PopoverTrigger className="db-day-more">{t.moreOn(list.length - cut)}</PopoverTrigger>
+                  <PopoverTrigger className="db-day-more">{t.moreOn(more)}</PopoverTrigger>
                   <PopoverContent className="aina-popover db-popover" sideOffset={4}>
                     <PopoverTitle className="aina-popover-title">{showDate(day)}</PopoverTitle>
-                    <RowList items={list} onOpen={onOpen} />
+                    <RowList items={all} onOpen={onOpen} />
                   </PopoverContent>
                 </Popover>
               ) : null}
@@ -242,8 +265,8 @@ export function Month({
             <h3>{showDate(picked)}</h3>
             {add(picked)}
           </div>
-          {(byDay.get(picked) ?? []).slice(0, 100).map((x) => eventButton(x, picked))}
-          {byDay.has(picked) ? null : <p className="db-note">{t.nothing}</p>}
+          {agenda.slice(0, 100).map((x) => eventButton(x, picked))}
+          {agenda.length ? null : <p className="db-note">{t.nothing}</p>}
         </div>
       ) : null}
       {carried ? (
