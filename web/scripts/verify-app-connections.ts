@@ -4,6 +4,7 @@
  * may change things with one and closes an address, 小布 as a member pastes his own on a phone. 小安 publishes
  * each version herself here: what goes live by itself is verify-next-steps.ts's. No app has a server side
  * here, so nothing is called: src/actions/app-connections.test.ts is where calls are tried.
+ * Last, connections that sign in: 小安 adds logins where they are asked for, and 小布 sees no account of hers.
  *
  * Screenshots go to web/out/app-connections/, the chosen ones to docs/decisions/assets/app-connections-*.png.
  * Exits non-zero on any failed step or console error.
@@ -38,6 +39,8 @@ const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-pas
 const ANN_KEY = 'verify-only-key-of-ann-0001'
 const SHARED_KEY = 'verify-only-key-for-everyone-0002'
 const BOB_KEY = 'verify-only-key-of-bob-0003'
+const PASSWORD = 'verify-only-login-password-4'
+const ANN_ACCOUNT = 'invoice-ann@example.com'
 
 const { step, open, shot, finish } = createScript({
   name: 'app-connections',
@@ -57,6 +60,9 @@ const { step, open, shot, finish } = createScript({
     'owner-kept-dark': 'app-connections-kept-dark',
     'member-mobile': 'app-connections-member-mobile',
     'member-mobile-dark': 'app-connections-member-mobile-dark',
+    'login-add': 'app-connections-login',
+    'login-add-dark': 'app-connections-login-dark',
+    'login-set-mobile': 'app-connections-login-mobile',
     'publish-both': 'app-connections-publish',
     'publish-both-mobile-dark': 'app-connections-publish-mobile-dark',
   },
@@ -168,11 +174,19 @@ try {
     assert(faded.length === 0, faded.join(', '))
     await checkNoOverflow(p, '#node-details')
   }
+  /** Fills the form that adds a login in place: its site is filled in already. */
+  const fill = async (at: Locator, name: string, username: string) => {
+    await at.getByLabel('名稱').fill(name)
+    await at.getByLabel('帳號', { exact: true }).fill(username)
+    await at.getByLabel('密碼', { exact: true }).fill(PASSWORD)
+  }
   const hasNoKey = async (p: Page) => {
     const shown = await p.evaluate(
       () => document.documentElement.outerHTML + [...document.querySelectorAll('input')].map((i) => i.value).join(' '),
     )
-    for (const key of [ANN_KEY, SHARED_KEY, BOB_KEY]) assert(!shown.includes(key), 'a key is on the page')
+    for (const key of [ANN_KEY, SHARED_KEY, BOB_KEY, PASSWORD]) {
+      assert(!shown.includes(key), 'a key or a password is on the page')
+    }
   }
 
   await step(page, '小安建好 APP，AI 夥伴在 aina.json 寫它要連哪裡，推送後上線', async () => {
@@ -544,6 +558,115 @@ try {
     await line(published).scrollIntoViewIfNeeded()
     await checkNoOverflow(page, '[role="dialog"]')
     await shot(page, 'history')
+  })
+
+  await step(page, '要登入的連接：擁有者在原地新增帳號密碼，存好就選用', async () => {
+    const signIn = {
+      einvoice: { url: 'https://einvoice.example.com', login: 'project', write: true },
+      shop: { url: 'https://shop.example.com', login: 'each', write: true },
+    }
+    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: signIn }) }, '要登入')
+    assert(said.includes('建置成功'), said)
+    await goLive()
+    const app = await call<{ live: { buildId: string }; access: { exposes: { id: string }[] } }>(page, 'apps.get', {
+      projectId,
+      nodeId: album,
+    })
+    await call(page, 'apps.set_access', {
+      ...{ projectId, nodeId: album, level: 'members', buildId: app.live.buildId },
+      shown: app.access.exposes.map((e) => e.id),
+    })
+    await toApp(page)
+    await page.getByText('選一組 einvoice.example.com 的帳號密碼給大家用').waitFor()
+    await page.getByRole('button', { name: '連接', exact: true }).click()
+    const einvoice = row(page, 'einvoice')
+    await einvoice.getByText('大家用擁有者選的帳號密碼').waitFor()
+    await einvoice.getByText('選了就是同意這個 APP 用這組帳號密碼登入 einvoice.example.com').waitFor()
+    assert((await einvoice.getByLabel('能送往的網站').inputValue()) === 'einvoice.example.com', 'the site')
+    assert(await einvoice.getByRole('radio', { name: '這個專案' }).isChecked(), 'not this project by default')
+    await fill(einvoice, '電子發票', ANN_ACCOUNT)
+    await einvoice.scrollIntoViewIfNeeded()
+    await clean(page)
+    await shot(page, 'login-add')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await clean(page)
+    await shot(page, 'login-add-dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await einvoice.getByRole('button', { name: '儲存並使用' }).click()
+    await einvoice.getByText('大家用這組帳號密碼').waitFor()
+    await einvoice.getByText(ANN_ACCOUNT).waitFor()
+
+    // Her own for the connection each person signs in to by themselves: nowhere else to keep it.
+    const shop = row(page, 'shop')
+    assert((await shop.getByRole('radio').count()) === 0, 'a place to keep what is only hers')
+    await fill(shop, '購物網站', 'shop-ann@example.com')
+    await shop.getByRole('button', { name: '儲存並使用' }).click()
+    await shop.getByText('用你選的帳號密碼').waitFor()
+    await hasNoKey(page)
+    await dismissToasts(page)
+  })
+
+  await step(page, '換一組：清單列出能用的，也能再新增；移除後要重新選', async () => {
+    const einvoice = row(page, 'einvoice')
+    await einvoice.getByRole('button', { name: /^換一組/ }).click()
+    await einvoice.getByRole('radio', { name: /電子發票/ }).waitFor()
+    await einvoice.getByRole('button', { name: '新增一組' }).click()
+    await fill(einvoice, '備用帳號', 'second@example.com')
+    await einvoice.getByRole('radio', { name: '我的所有專案' }).check()
+    await einvoice.getByRole('button', { name: '儲存並使用' }).click()
+    await einvoice.getByText('second@example.com').waitFor()
+    await einvoice.getByRole('button', { name: /^移除/ }).click()
+    await einvoice.getByText('大家用這組帳號密碼').waitFor({ state: 'detached' })
+    assert((await einvoice.getByRole('radio').count()) === 2, 'both can be chosen')
+    await einvoice.scrollIntoViewIfNeeded()
+    await clean(page)
+    await shot(page, 'login-choose')
+    await einvoice.getByRole('radio', { name: /電子發票/ }).check()
+    await einvoice.getByRole('button', { name: '用這一組' }).click()
+    await einvoice.getByText('大家用這組帳號密碼').waitFor()
+    await dismissToasts(page)
+  })
+
+  await step(page, '成員看得到大家的那組有沒有選好，看不到帳號；自己的自己新增', async () => {
+    if (!bob) throw new Error('小布 is not here')
+    await toApp(bob.page)
+    await bob.page.getByText('選你的 shop.example.com 帳號密碼').waitFor()
+    await bob.page.getByRole('button', { name: '連接', exact: true }).click()
+    await row(bob.page, 'einvoice').getByText('大家用這組帳號密碼').waitFor()
+    const shop = row(bob.page, 'shop')
+    await fill(shop, '我的購物帳號', 'bob@example.com')
+    await shop.getByRole('button', { name: '儲存並使用' }).click()
+    await shop.getByText('用你選的帳號密碼').waitFor()
+    const shown = await bob.page.content()
+    for (const hers of [ANN_ACCOUNT, 'shop-ann@example.com', 'second@example.com']) {
+      assert(!shown.includes(hers), `${hers} is shown to a member`)
+    }
+    await hasNoKey(bob.page)
+    await bob.page.emulateMedia({ colorScheme: 'light' })
+    await dismissToasts(bob.page)
+    await shop.scrollIntoViewIfNeeded()
+    await clean(bob.page)
+    await shot(bob.page, 'login-set-mobile')
+  })
+
+  await step(page, '網址換掉後要重新選；不再連的，留著的帳號密碼移除得了', async () => {
+    const moved = { einvoice: { url: 'https://invoice.example.com', login: 'project', write: true } }
+    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: moved }) }, '換網址')
+    assert(said.includes('建置成功'), said)
+    await goLive()
+    await toApp(page)
+    await page.getByText('這個 APP 的連接改過了，要重新選帳號密碼').waitFor()
+    await page.getByRole('button', { name: '看看', exact: true }).click()
+    const einvoice = row(page, 'einvoice')
+    await einvoice.getByText('原本的帳號密碼是選給').waitFor()
+    await einvoice.scrollIntoViewIfNeeded()
+    await clean(page)
+    await shot(page, 'login-moved')
+    await details(page).getByText('還留著的帳號密碼', { exact: true }).waitFor()
+    const gone = `移除：你選的帳號密碼 shop.example.com（shop）`
+    await button(page, gone).click()
+    await button(page, gone).waitFor({ state: 'detached' })
+    assert(!server.log().includes(PASSWORD), 'the password is in the log')
   })
 
   await browser.close()

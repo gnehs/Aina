@@ -3,7 +3,7 @@
  * A build puts it around `server/index.ts`, so the runner only has to pass calls on: `env.database()` and
  * the rest are made here, in the program's own process, one for each request.
  */
-import type { Env as Channel, EnvAnswer } from '../../server/src/backend/contract'
+import type { Env as Channel, EnvAnswer, StandIns } from '../../server/src/backend/contract'
 import { ApiError } from './api-error'
 import type { Call } from './basis'
 import { createData } from './data'
@@ -12,6 +12,12 @@ import type { Backend, Env, Me } from './types'
 
 /** For a call nobody can stop: the run's own end does. */
 const never = new AbortController().signal
+
+/**
+ * Nobody outside can guess it, so what an app sends along of what others wrote never becomes the password. Of
+ * digits and letters alone, it reads the same in JSON as in a form.
+ */
+const madeUp = (): string => crypto.randomUUID().replaceAll('-', '')
 
 function envOf(channel: Channel): Env {
   const ask = async (name: string, input: unknown): Promise<unknown> => {
@@ -30,13 +36,29 @@ function envOf(channel: Channel): Env {
     listFiles,
     me: async () => ((await ask('me', {})) as { value: Me }).value,
   }
+  /** By connection. Only one the program has read is told to aina, which then looks for it in every request. */
+  const standIns = new Map<string, StandIns>()
+  const standInsOf = (name: string): StandIns => {
+    const before = standIns.get(name)
+    if (before) return before
+    const made = { username: madeUp(), password: madeUp() }
+    standIns.set(name, made)
+    return made
+  }
   const connection = (name: string) => ({
+    get username() {
+      return standInsOf(name).username
+    },
+    get password() {
+      return standInsOf(name).password
+    },
     async fetch(path: string, init?: RequestInit): Promise<Response> {
       // A Request reads the method, the headers and the body the way fetch would.
       const read = new Request('http://app.invalid/', init)
       const body = init?.body == null ? null : new Uint8Array(await read.arrayBuffer())
       const sent = [...read.headers]
-      const call = { kind: 'connect' as const, connection: name, method: read.method, path, headers: sent, body }
+      const about = { connection: name, method: read.method, path, headers: sent, body }
+      const call = { kind: 'connect' as const, ...about, standIns: standIns.get(name) ?? null }
       const answer = await channel(call, init?.signal ?? never)
       if (answer.kind !== 'response') throw failureOf(answer)
       const bodiless = answer.status === 204 || answer.status === 205 || answer.status === 304

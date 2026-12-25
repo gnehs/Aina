@@ -54,10 +54,10 @@
     "": "c59b0518.33dfd20d"
   },
   "languages/en/sdk/src/types.ts": {
-    "": "e8606223.1ab84bdb"
+    "": "7579eb19.91e7c419"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "cff25917.a053d3ac"
+    "": "7ea29b8b.12a39947"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "eb2f5daa.1b93f5b8"
@@ -66,7 +66,7 @@
     "": "2c34b7d0.9fad3fab"
   },
   "languages/en/skills/build-app/SKILL.md": {
-    "": "3483caf4.b909066d"
+    "": "c70819a8.f6e4bc71"
   },
   "languages/en/skills/build-app/example/App.tsx": {
     "": "22be8c9d.f9864147"
@@ -75,10 +75,10 @@
     "": "81c1b3b8.81c1b3b8"
   },
   "languages/en/skills/debug-app/SKILL.md": {
-    "": "52fb47ae.af088974"
+    "": "cb103a8d.88c3b63b"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "828ea855.b00d5847"
+    "": "57a0d89e.fa7d56a5"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "670d8fb8.bfacf351"
@@ -87,10 +87,10 @@
     "": "b34f3b18.3beb9faa"
   },
   "languages/ja/sdk/src/types.ts": {
-    "": "e8606223.60eee0cc"
+    "": "7579eb19.4df8163a"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "cff25917.acdd65bf"
+    "": "7ea29b8b.33c51240"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "eb2f5daa.44613bf6"
@@ -99,7 +99,7 @@
     "": "2c34b7d0.45f57ff4"
   },
   "languages/ja/skills/build-app/SKILL.md": {
-    "": "3483caf4.9a5af2d2"
+    "": "c70819a8.77ceb08e"
   },
   "languages/ja/skills/build-app/example/App.tsx": {
     "": "22be8c9d.d54a5352"
@@ -108,10 +108,10 @@
     "": "81c1b3b8.81c1b3b8"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
-    "": "52fb47ae.0eeb65bc"
+    "": "cb103a8d.681a0143"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "828ea855.68d5ce78"
+    "": "57a0d89e.3145d1a6"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "670d8fb8.b18d26ba"
@@ -655,9 +655,17 @@
     "app.access.levels": "4b4be797.73957f5e",
     "app.connect": "81279430.51d1d875",
     "app.connect.consent": "278cb86e.89ce4f30",
-    "app.connect.kept": "73a333cb.f45fc401",
-    "app.connect.kept.what": "acfb26cf.f07cd82c",
+    "app.connect.kept": "13cdb754.d46c6b7a",
+    "app.connect.kept.title": "e5a6ac8a.8ddc97c6",
+    "app.connect.kept.what.key": "acfb26cf.f07cd82c",
+    "app.connect.kept.what.login": "93dd5f0e.ee39ad69",
     "app.connect.keys": "05d0bf4b.6bd37409",
+    "app.connect.login": "7f5aa5e2.9685e5e3",
+    "app.connect.login.by": "4868f50f.6d69e038",
+    "app.connect.login.consent": "8d5c155d.1039dbb3",
+    "app.connect.login.in": "c4026f1f.d28b45fa",
+    "app.connect.login.opensByChoosing": "da12b4a4.a7dc6f59",
+    "app.connect.login.set": "a9db25dd.e6529986",
     "app.connect.may": "f12f0c92.11769d18",
     "app.connect.moved": "494f8603.e6d0ac22",
     "app.connect.none": "eaaf5d58.50317004",
@@ -881,9 +889,17 @@
     "app.access.levels": "4b4be797.f4c3da0b",
     "app.connect": "81279430.b475f525",
     "app.connect.consent": "278cb86e.1dcecf26",
-    "app.connect.kept": "73a333cb.d237a398",
-    "app.connect.kept.what": "acfb26cf.f72de85e",
+    "app.connect.kept": "13cdb754.ea810e1c",
+    "app.connect.kept.title": "e5a6ac8a.6237a687",
+    "app.connect.kept.what.key": "acfb26cf.f72de85e",
+    "app.connect.kept.what.login": "93dd5f0e.58608e86",
     "app.connect.keys": "05d0bf4b.dbb6d84d",
+    "app.connect.login": "7f5aa5e2.20d0ee21",
+    "app.connect.login.by": "4868f50f.7ebc05ec",
+    "app.connect.login.consent": "8d5c155d.62def731",
+    "app.connect.login.in": "c4026f1f.ef7c4c41",
+    "app.connect.login.opensByChoosing": "da12b4a4.dc7d4bc8",
+    "app.connect.login.set": "a9db25dd.de51a3b5",
     "app.connect.may": "f12f0c92.ddef9c05",
     "app.connect.moved": "494f8603.a02697c3",
     "app.connect.none": "eaaf5d58.f78cfc06",

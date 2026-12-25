@@ -43,6 +43,19 @@ export type BackendAnswer = {
   readonly body: ReadableStream<Uint8Array>
 }
 
+/**
+ * What a program writes where the username and the password go: letters it made up for this run
+ * (sdk/src/backend.ts). aina puts the real ones there as the request leaves (docs/decisions/65).
+ */
+export type StandIns = { readonly username: string; readonly password: string }
+/** The program may send any text for them, so aina takes only what cannot be mistaken for something else. */
+export function readStandIns(v: unknown): StandIns | null {
+  if (typeof v !== 'object' || v === null) return null
+  const { username, password } = v as Readonly<Record<string, unknown>>
+  const made = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s)
+  return made(username) && made(password) && username !== password ? { username, password } : null
+}
+
 /** What a program asks of aina through its own socket, while one of its runs is open. */
 export type EnvCall =
   /**
@@ -58,6 +71,8 @@ export type EnvCall =
       readonly path: string
       readonly headers: HeaderList
       readonly body: Uint8Array | null
+      /** Left out: the program has not read them, or was built before there were any. */
+      readonly standIns?: StandIns | null
     }
 export type EnvAnswer =
   | { readonly kind: 'value'; readonly value: unknown }

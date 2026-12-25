@@ -5,7 +5,7 @@
  * its runs it speaks for is its own business; what the program checks is that the run is one of them.
  */
 import { isObject } from '../programs/wire'
-import type { HeaderList } from './contract'
+import { type HeaderList, readStandIns } from './contract'
 import type { AnswerHead, AskedOfAina } from './protocol'
 
 export type ToProcess =
@@ -96,7 +96,9 @@ function asked(v: unknown): AskedOfAina | null {
   if (v.kind !== 'connect' || !list || typeof v.hasBody !== 'boolean') return null
   if (!short(v.connection, 100) || !short(v.method, 16) || !short(v.path, maxDetail)) return null
   const { connection, method, path, hasBody } = v
-  return { kind: 'connect', connection, method, path, headers: list, hasBody }
+  const standIns = v.standIns === null ? null : readStandIns(v.standIns)
+  if (v.standIns !== null && !standIns) return null
+  return { kind: 'connect', connection, method, path, headers: list, hasBody, standIns }
 }
 
 /** Whether the other side takes it, by the reading it gets there. What it does not take ends the process. */

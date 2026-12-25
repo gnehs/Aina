@@ -418,12 +418,13 @@ export function createApps(deps: AppDeps) {
     return { live: live?.manifest?.connect, newest: newest?.manifest.connect }
   }
 
-  /** Whether this person has a key in the app that may be taken back here. */
+  /** Whether this person has a key or a login in the app that may be taken back here. */
   function keepsAny(h: Handle, nodeId: NodeId): boolean {
     const { actor } = h.session
     if (actor.kind !== 'human') return false
-    if (aina.appKeys.held(nodeId, actor.userId).length) return true
-    return h.project.owner === actor.userId && aina.appKeys.held(nodeId, 'project').length > 0
+    const any = (holder: UserId | 'project') =>
+      aina.appKeys.held(nodeId, holder).length > 0 || aina.appLogins.held(nodeId, holder).length > 0
+    return any(actor.userId) || (h.project.owner === actor.userId && any('project'))
   }
 
   const describeAccess = (h: Handle, nodeId: NodeId, label: string, live: ReadyBuild | null) => {

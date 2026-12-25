@@ -57,6 +57,11 @@ export type Sent =
 export type StreamRequest = Pick<OutRequest, 'method' | 'url' | 'headers' | 'body' | 'secret' | 'stop'> & {
   /** Asked before every hop, about the whole address. Redirects are followed only where it says yes. */
   mayGo(url: URL): boolean
+  /**
+   * It signs someone in, or goes on as whom it signed in. It is kept off public networks without TLS, as a
+   * secret is, and a redirect is the answer: that is where sites hand out the session.
+   */
+  readonly signsIn: boolean
 }
 export type Streamed =
   | {
@@ -408,14 +413,14 @@ export function createOutbound(o: OutboundOptions) {
           ...Object.fromEntries(own),
           ...(secret ? { [secret.header]: secret.value } : {}),
         }
-        const connecting = connect(url, target, secret !== null, end)
+        const connecting = connect(url, target, secret !== null || r.signsIn, end)
         connecting.catch(() => undefined)
         const socket = await Promise.race([ended, connecting])
         reached = true
         const res = await ask(socket, { ...next, url, headers }, signal)
         const status = res.statusCode ?? 0
         const { location } = res.headers
-        if (location && [301, 302, 303, 307, 308].includes(status)) {
+        if (location && !r.signsIn && [301, 302, 303, 307, 308].includes(status)) {
           socket.destroy()
           if (hops >= outboundPolicy.maxRedirects) throw new Failed('too_many_redirects', true)
           if (!URL.canParse(location, url.href)) throw new Failed('broken', true)

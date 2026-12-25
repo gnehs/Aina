@@ -1,11 +1,13 @@
-/** A service an APP's server side calls: whose key it goes with, and the keys people paste. */
+/** A service an APP's server side calls: whose key or login it goes with, and what people give it. */
 import { Button } from '@aina/ui'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { api } from '../../../api/client'
 import { failureOf, reportFailure } from '../../../state/feedback'
 import { text } from '../../../text'
 import { shownAddress } from '../../format'
-import { hostOf, movedFrom } from './connections-need'
+import { hostOf } from './connections-need'
+import { Login } from './Login'
+import { Address, Stale } from './Moved'
 import type { AppStore, Connection, Connections } from './store'
 
 const t = text.app.connect
@@ -13,18 +15,7 @@ const t = text.app.connect
 /** Runs an action on the app, then reads the app and its connections again. */
 export type Act = (work: () => Promise<unknown>) => Promise<void>
 
-/** An address, with its host as what is read first. `https://` goes without saying (format.ts). */
-export function Address({ url }: { url: string }) {
-  const host = hostOf(url)
-  return (
-    <code className="app-connection-address">
-      {shownAddress(url).slice(0, -host.length)}
-      <strong>{host}</strong>
-    </code>
-  )
-}
-
-/** Keys left from connections the app no longer declares: they can only be taken back. */
+/** Keys and logins left from connections the app no longer declares: they can only be taken back. */
 export function Kept({
   store,
   kept,
@@ -37,36 +28,41 @@ export function Kept({
   act: Act
 }) {
   const id = useId()
+  const whats = new Set(kept.map((k) => k.what))
   return (
     <div className="app-kept">
-      <h4>{t.kept.title}</h4>
+      <h4>{t.kept.title[whats.size > 1 ? 'both' : whats.has('login') ? 'login' : 'key']}</h4>
       <p className="app-version-meta">{t.kept.lead}</p>
       <ul className="app-connections">
         {kept.map((k) => {
           const target = { projectId: store.projectId, nodeId: store.nodeId, name: k.name }
-          const about = `${id}-${k.kept}-${k.name}`
+          const about = `${id}-${k.what}-${k.kept}-${k.name}`
           return (
-            <li key={`${k.kept} ${k.name}`} className="app-connection" data-kept={`${k.kept} ${k.name}`}>
+            <li
+              key={`${k.what} ${k.kept} ${k.name}`}
+              className="app-connection"
+              data-kept={`${k.kept} ${k.name}`}
+              data-what={k.what}
+            >
               <p>
                 <Address url={k.url} />
               </p>
               <p className="app-version-meta">{t.name(k.name)}</p>
               {k.liveUses ? <p id={about}>{t.kept.liveUses}</p> : null}
               <div className="app-actions">
-                <p>{t.kept.what[k.kept]}</p>
+                <p>{t.kept.what[k.what][k.kept]}</p>
                 <Button
                   small
                   disabled={busy}
                   aria-describedby={k.liveUses ? about : undefined}
                   aria-label={text.joins.labelled(
                     t.remove,
-                    `${t.kept.what[k.kept]} ${t.called(hostOf(k.url), k.name)}`,
+                    `${t.kept.what[k.what][k.kept]} ${t.called(hostOf(k.url), k.name)}`,
                   )}
-                  onClick={() =>
-                    void act(() => api.call('apps.remove_connection_key', { ...target, whose: k.kept })).catch(
-                      reportFailure,
-                    )
-                  }
+                  onClick={() => {
+                    const action = k.what === 'login' ? 'apps.remove_connection_login' : 'apps.remove_connection_key'
+                    void act(() => api.call(action, { ...target, whose: k.kept })).catch(reportFailure)
+                  }}
                 >
                   {t.remove}
                 </Button>
@@ -90,13 +86,16 @@ export function Service({ store, connection: c, owner, busy, act }: Props) {
         {t.name(c.name)}
         <span className="badge">{c.write ? t.writes : t.reads}</span>
       </p>
-      <p className="app-version-meta">{t.keys[c.key?.of ?? 'none']}</p>
+      <p className="app-version-meta">{c.login ? t.login.by[c.login.of] : t.keys[c.key?.of ?? 'none']}</p>
       {c.key ? <p className="app-version-meta">{t.header(c.key.header, c.key.prefix)}</p> : null}
       {c.blocked ? <p className="app-version-meta">{t.blocked}</p> : null}
       {c.live ? (
         <p className="app-version-meta">{t.live(shownAddress(c.live.url), c.live.write, c.live.reach === 'open')}</p>
       ) : null}
       {c.key ? <Key store={store} connection={c} owner={owner} busy={busy} act={act} host={host} /> : null}
+      {c.login ? (
+        <Login store={store} connection={c} login={c.login} owner={owner} busy={busy} act={act} host={host} />
+      ) : null}
     </div>
   )
 }
@@ -179,30 +178,20 @@ function Key({ store, connection: c, owner, busy, act, host }: Props & { host: s
       setProblem(failure.issues?.[0]?.message ?? failure.message)
     }
   }
-  const was = movedFrom(c)
   return (
     <form onSubmit={(e) => void submit(e)} autoComplete="off">
       {state === 'stale' && c.keyWasFor !== null ? (
-        <div id={`${id}-stale`}>
-          {was ? (
-            <div className="callout warning app-moved">
-              <p>{t.changed}</p>
-              <dl>
-                <dt>{t.moved.was}</dt>
-                <dd>
-                  <Address url={was} />
-                </dd>
-                <dt>{t.moved.now}</dt>
-                <dd>
-                  <Address url={c.url} />
-                </dd>
-              </dl>
-              <p>{t.moved.paste(host)}</p>
-            </div>
-          ) : (
-            <p>{t.stale(shownAddress(c.keyWasFor))}</p>
-          )}
-        </div>
+        <Stale
+          id={`${id}-stale`}
+          url={c.url}
+          wasFor={c.keyWasFor}
+          words={{
+            changed: t.changed,
+            was: t.moved.was,
+            again: t.moved.paste(host),
+            same: t.stale(shownAddress(c.keyWasFor)),
+          }}
+        />
       ) : null}
       {/* What pasting does, said right where it is done. */}
       <p>{t.consent[shared ? 'project' : 'each'](host)}</p>

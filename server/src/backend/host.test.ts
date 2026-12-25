@@ -203,7 +203,8 @@ describe.skipIf(!able)('the backend program', () => {
        const no = await env({ kind: 'action', name: 'no', input: null })
        const broke = await env({ kind: 'action', name: 'breaks', input: null })
        const a = await env({ kind: 'connect', connection: 'immich', method: 'POST', path: '/search?x=1',
-         headers: [['accept', 'image/*']], body: new TextEncoder().encode('{}') })
+         headers: [['accept', 'image/*']], body: new TextEncoder().encode('{}'),
+         standIns: { username: '${'0a'.repeat(16)}', password: '${'0b'.repeat(16)}' } })
        const text = await new Response(a.body).text()
        return { value: value.value, no, broke, status: a.status, headers: a.headers, start: text.slice(0, 8), size: text.length }`,
       env,
@@ -224,6 +225,7 @@ describe.skipIf(!able)('the backend program', () => {
       path: '/search?x=1',
       headers: [['accept', 'image/*']],
       body: bytes('{}'),
+      standIns: { username: '0a'.repeat(16), password: '0b'.repeat(16) },
     })
   })
 

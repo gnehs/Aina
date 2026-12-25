@@ -236,8 +236,10 @@ export type ErrorCode =
   | 'read_only_key'
   /** env.<接続名>.fetch：内部アドレスで、管理者がまだ許可していません。 */
   | 'address_not_opened'
-  /** env.<接続名>.fetch：この人がまだキーを貼り付けていないか、今はキーを使えません。 */
+  /** env.<接続名>.fetch：この人がまだキーを貼り付けていないか、ログイン情報を選んでいないか、今は使えません。 */
   | 'not_connected'
+  /** env.<接続名>.fetch：メソッド、パス、ヘッダー、本文のどれかが送れません。ログイン情報の代わりの文字列を入れられない場所に入れた場合などです。 */
+  | 'bad_request'
   /** env.<接続名>.fetch：AIエージェントのタブで、今は人が操作しているか一時停止中です。操作が戻ってから、もう一度試してください。 */
   | 'held'
   | (string & {})
@@ -377,10 +379,22 @@ export type BackendData = {
   listFiles: Sdk['listFiles']
 }
 /**
- * aina.jsonのconnectで宣言した1つの外部サイト。pathにはパスだけを書きます。キーはAinaが付け、応答に出てきたキーは*に置き換えます。
- * キーを使うとき、Rangeを付けた部分的な応答を受け取れるのは、動画、音声、画像（SVGを除く）だけです。テキストは、UTF-8のように
+ * aina.jsonのconnectで宣言した1つの外部サイト。pathにはパスだけを書きます。キーはAinaが付け、応答に出てきたキーとパスワードは*に置き換えます。
+ * キーかログイン情報を使うとき、Rangeを付けた部分的な応答を受け取れるのは、動画、音声、画像（SVGを除く）だけです。テキストは、UTF-8のように
  * ASCIIと互換性のある文字コードである必要があります。
  */
-export type Connection = { fetch(path: string, init?: RequestInit): Promise<Response> }
+export type Connection = {
+  fetch(path: string, init?: RequestInit): Promise<Response>
+  /**
+   * aina.jsonでloginを指定した接続だけで使えます。読み取れるのは代わりの文字列で、本物のユーザー名ではありません。
+   * Ainaが送信の直前に、本文の中で本物に置き換えます。
+   * 入れられるのは、application/json、application/x-www-form-urlencoded、multipart/form-dataの本文だけです。
+   * パス、ヘッダー、ほかの種類の本文に入れると、fetchはbad_requestを投げます。代わりの文字列は実行のたびに変わるので、
+   * 保存しても画面に渡しても使えません。
+   */
+  readonly username: string
+  /** パスワードの代わりの文字列。決まりはusernameと同じです。 */
+  readonly password: string
+}
 /** env.<接続名>が、そのConnectionです。 */
 export type Env = BackendData & { readonly [connection: string]: Connection }

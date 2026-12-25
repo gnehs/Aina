@@ -60,6 +60,7 @@ export function createAppReach(deps: Deps & { readonly apps: Apps['project'] }) 
     kept: (project: ProjectId): readonly NodeId[] => [
       ...aina.appReach.apps(project),
       ...aina.appKeys.apps(project),
+      ...aina.appLogins.apps(project),
       ...aina.appNotices.in(project).map((n) => n.nodeId),
     ],
     /** Called after every write: an app that was deleted keeps nothing, so brought back it reaches nothing. */
@@ -73,7 +74,9 @@ export function createAppReach(deps: Deps & { readonly apps: Apps['project'] }) 
           aina.appReach.forgetOpen(id),
         )
       }
-      for (const id of aina.appKeys.apps(project)) if (gone.has(id)) aina.appKeys.forget(id)
+      for (const kept of [aina.appKeys, aina.appLogins]) {
+        for (const id of kept.apps(project)) if (gone.has(id)) kept.forget(id)
+      }
       // Not for one in the trash: an agent could take the notice of its own version away, and bring the app back.
       for (const { nodeId } of aina.appNotices.in(project))
         if (gone.get(nodeId) === null) aina.appNotices.remove(nodeId)

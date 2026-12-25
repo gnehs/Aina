@@ -224,8 +224,10 @@ export type ErrorCode =
   | 'read_only_key'
   /** env.<连接名称>.fetch：内网地址，管理员还没开放。 */
   | 'address_not_opened'
-  /** env.<连接名称>.fetch：这个人还没贴密钥，或现在不能用。 */
+  /** env.<连接名称>.fetch：这个人还没贴密钥或选账号密码，或现在不能用。 */
   | 'not_connected'
+  /** env.<连接名称>.fetch：方法、路径、标头或内容不能送出，例如账号密码的替身放错地方。 */
+  | 'bad_request'
   /** env.<连接名称>.fetch：这是 AI 伙伴的标签页，现在由人接手或暂停。交还之后再试。 */
   | 'held'
   | (string & {})
@@ -353,9 +355,19 @@ export type BackendData = {
   listFiles: Sdk['listFiles']
 }
 /**
- * aina.json 的 connect 里声明的一个外部网站。path 只写路径，密钥由 Aina 加上，响应里出现的密钥会换成 *。
- * 用密钥时，带 Range 的分段响应只收视频、声音和图片（SVG 除外），文字要是 UTF-8 这类和 ASCII 兼容的编码。
+ * aina.json 的 connect 里声明的一个外部网站。path 只写路径，密钥由 Aina 加上，响应里出现的密钥和密码会换成 *。
+ * 用密钥或账号密码时，带 Range 的分段响应只收视频、声音和图片（SVG 除外），文字要是 UTF-8 这类和 ASCII 兼容的编码。
  */
-export type Connection = { fetch(path: string, init?: RequestInit): Promise<Response> }
+export type Connection = {
+  fetch(path: string, init?: RequestInit): Promise<Response>
+  /**
+   * 只有 aina.json 写了 login 的连接用得到。读到的是替身，不是真的账号；Aina 送出前才在正文换成真的。
+   * 只能放进 application/json、application/x-www-form-urlencoded 和 multipart/form-data 的正文。
+   * 放进路径、标头或其他类型的正文，fetch 会丢出 bad_request。每次运行的替身都不同，存起来或给画面都没用。
+   */
+  readonly username: string
+  /** 密码的替身，规则和 username 相同。 */
+  readonly password: string
+}
 /** env.<连接名称> 就是那个 Connection。 */
 export type Env = BackendData & { readonly [connection: string]: Connection }
