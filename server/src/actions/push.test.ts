@@ -118,6 +118,37 @@ describe('an automation that fails', () => {
     expect(await again()).toBe(3)
   })
 
+  test('is told the next time when nobody could be told the first, whatever the reason', async () => {
+    const x = await world()
+    const t = await x.failing()
+    const again = async () => {
+      x.skip(5 * minute)
+      await t.fail()
+      return x.push.messages().length
+    }
+    await t.fail()
+    await x.push.subscribe(x.w, x.ann.session)
+    await x.w.ok(x.ann.session, 'account.push_set_kind', { kind: 'automation', on: false })
+    expect(await again()).toBe(0)
+    await x.w.ok(x.ann.session, 'account.push_set_kind', { kind: 'automation', on: true })
+    x.push.answers(() => 503)
+    expect(await again()).toBe(0)
+    x.push.answers(() => 201)
+    expect(await again()).toBe(1)
+    expect(await again()).toBe(1)
+  })
+
+  test('tells again after all of a project were stopped and turned on again', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    const t = await x.failing()
+    await t.fail()
+    for (const paused of [true, false]) await x.act(x.ann.session, 'pause_all', { paused })
+    x.skip(5 * minute)
+    await t.fail()
+    expect(x.push.messages()).toHaveLength(2)
+  })
+
   test('says nothing while it is still being tried, or about a time it was skipped', async () => {
     const x = await world()
     await x.push.subscribe(x.w, x.ann.session)
@@ -186,6 +217,17 @@ describe('an automation that fails', () => {
     })
     await x.settle()
     expect(x.push.messages()).toMatchObject([{ body: said.approval, url: `/p/${x.projectId}/automation?show=${t.id}` }])
+    const to = async (host: string) => {
+      x.skip(5 * minute)
+      const action = { kind: 'call', method: 'POST', url: `https://${host}/in`, body: '{}' }
+      await x.save(x.bot, { triggerId: t.id, name: '送出去', source: webhook, action })
+      await x.settle()
+      return x.push.messages().length
+    }
+    // The same site is the same question. Another one is not, and nor is the first after it.
+    expect(await to('new.example.com')).toBe(1)
+    expect(await to('newer.example.com')).toBe(2)
+    expect(await to('new.example.com')).toBe(3)
   })
 })
 

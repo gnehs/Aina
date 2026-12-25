@@ -901,8 +901,9 @@ CREATE TABLE push_muted (
   PRIMARY KEY (user_id, kind)
 ) WITHOUT ROWID;
 
--- 這個自動化的失敗已經通知過了。成功一次，或人改過、重新打開，就清掉。
-ALTER TABLE triggers ADD COLUMN failing INTEGER NOT NULL DEFAULT 0 CHECK (failing IN (0, 1));
+-- 這個自動化最近一次失敗了：untold 是還沒有人收到通知，told 是通知送到了，再失敗也不用再說。
+-- 成功一次，或人改過、重新打開，就清掉。
+ALTER TABLE triggers ADD COLUMN failing TEXT CHECK (failing IN ('untold', 'told'));
 
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。

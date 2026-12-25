@@ -186,12 +186,21 @@ export function createAutomation(deps: {
     })
   }
 
-  /** It failed and will not be tried again. Told the first time, until it has worked once or a person changed it. */
-  function gaveUp(runId: RunId, { id: triggerId, projectId, principal }: Trigger) {
-    if (!store.markFailing(triggerId)) return
+  /**
+   * It failed and will not be tried again. Told until it is known to have reached them, and then not again
+   * until it has worked once or a person changed it.
+   */
+  function gaveUp({ id: triggerId, projectId, principal }: Trigger) {
+    store.markFailing(triggerId)
+    if (store.failing(triggerId) === 'told') return
     deps.tell({
-      ...{ what: 'automation_failed', userId: principal, projectId, triggerId, id: runId },
-      holds: () => store.failing(triggerId) && store.trigger(triggerId)?.principal === principal,
+      ...{ what: 'automation_failed', userId: principal, projectId, triggerId, id: triggerId },
+      holds() {
+        const now = store.trigger(triggerId)
+        // Whoever stopped it since knows.
+        return now?.principal === principal && wantedNow(now) === null && store.failing(triggerId) !== null
+      },
+      arrived: () => store.failingTold(triggerId),
     })
   }
 
@@ -294,7 +303,7 @@ export function createAutomation(deps: {
     if (why) {
       store.end(id, { ...failed(why), at: isoNow() })
       // Stopped by a person, or nobody's any more: that is no failure of it.
-      if (wantedNow(t) === null) gaveUp(id, t)
+      if (wantedNow(t) === null) gaveUp(t)
       return
     }
     // It may do something else by now than when this came.
@@ -334,7 +343,7 @@ export function createAutomation(deps: {
         store.again(run.id, new Date(at.getTime() + wait).toISOString(), { problem, status, response })
       } else {
         store.end(run.id, { state: 'failed', problem, status, response, at: at.toISOString() })
-        if (t !== null && wantedNow(t) === null) gaveUp(run.id, t)
+        if (t !== null && wantedNow(t) === null) gaveUp(t)
       }
     }
     store.pruneRuns(run.triggerId, automationPolicy.runsKept)
@@ -361,7 +370,7 @@ export function createAutomation(deps: {
       if (twice && wait !== undefined && !t.paused) store.again(run.id, isoNow(), result)
       else {
         store.end(run.id, { ...result, state: 'failed', at: isoNow() })
-        if (t && wantedNow(t) === null) gaveUp(run.id, t)
+        if (t && wantedNow(t) === null) gaveUp(t)
       }
     }
   }
@@ -627,11 +636,13 @@ export function createAutomation(deps: {
         createdAt: before?.createdAt ?? at,
         updatedAt: at,
       }
+      const asked = before && siteWanted(before)
       logged(h.project.id, meta, detailOf(t, before ? 'changed' : 'created'), () => store.saveTrigger(t))
       // The project's owner naming a site is the owner agreeing to it.
       const wanted = siteWanted(t)
       if (wanted && actor.kind === 'human' && h.role === 'owner') allow(h, meta, wanted, true, actor.userId)
-      else if (wanted) askOwner(h.project.owner, t, wanted)
+      // Saved again with the same site it asks for nothing new.
+      else if (wanted && wanted !== asked) askOwner(h.project.owner, t, wanted)
       // A person who changed it wants to hear of it again.
       if (actor.kind === 'human') store.clearFailing(t.id)
       const saved = { ...shape(h, t), url: hookUrl(t) }
@@ -665,11 +676,13 @@ export function createAutomation(deps: {
     },
 
     pauseAll(h: Developing, meta: WriteMeta, paused: boolean) {
-      const userId = principalOf(h.session.actor)
+      const { actor } = h.session
+      const userId = principalOf(actor)
       if (store.projectPaused(h.project.id) === paused) return {}
       logged(h.project.id, meta, { change: 'automation_paused', paused }, () => {
         store.setProjectPaused(h.project.id, paused, userId, isoNow())
         if (paused) store.cancelWaiting({ project: h.project.id }, isoNow())
+        else if (actor.kind === 'human') for (const { id } of store.triggersOf(h.project.id)) store.clearFailing(id)
       })
       return {}
     },

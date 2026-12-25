@@ -20,7 +20,7 @@
   "migrations/aina/0014_sidebar_sections.sql": "6f3ea3ce8565580eb2171f2747ff3800641d7e5e2683a997466c7ced1914c425",
   "migrations/aina/0015_calendar_hidden.sql": "f476778e80b70ffe091c047379ffbb2d88ed489aae8c4ab6e1e42e6562d096f5",
   "migrations/aina/0016_login_suggestions.sql": "c350b318ff704ec024625ad9e799cf39e4c29d43dde0dd1e1c02e28735a44388",
-  "migrations/aina/0017_push.sql": "87941f49846c11d65d5548691f0931ca53c4487bd6d9ad726cd7109b66cb6d3b",
+  "migrations/aina/0017_push.sql": "572acf81234bb5986ce7ac829afd449d7fb9e1c827bdd30d92c93b611be76e12",
   "migrations/log/0001_init.sql": "b9ebd5ebf50bb773cb9231c668ed8ef8283a265c0cb73c85c1af7115ea6b53fb",
   "migrations/log/0002_app_runs.sql": "9d46e4f6f334d66a1c8156128ee872d6f20074d6ba0941685bfe4fbbae90f3c6",
   "migrations/project/0001_init.sql": "2003ede3f20766bb16d594c33e3226347c146fba3aff8e3415e1f17fd83e342c"

@@ -197,14 +197,18 @@ export function createAutomationTables(db: Db) {
         ],
       )
     },
-    /** Notes that its failure was told. false when it had been told before. */
-    markFailing: (id: TriggerId): boolean =>
-      db.run('UPDATE triggers SET failing = 1 WHERE id = ? AND failing = 0', [id]).changes === 1,
-    clearFailing: (id: TriggerId): void => {
-      db.run('UPDATE triggers SET failing = 0 WHERE id = ?', [id])
+    /** What it says of a failure, or null: it worked since, or a person changed it. */
+    failing: (id: TriggerId): 'untold' | 'told' | null =>
+      db.get<{ failing: 'untold' | 'told' | null }>('SELECT failing FROM triggers WHERE id = ?', [id])?.failing ?? null,
+    markFailing: (id: TriggerId): void => {
+      db.run("UPDATE triggers SET failing = 'untold' WHERE id = ? AND failing IS NULL", [id])
     },
-    failing: (id: TriggerId): boolean =>
-      db.get('SELECT 1 AS x FROM triggers WHERE id = ? AND failing = 1', [id]) !== null,
+    failingTold: (id: TriggerId): void => {
+      db.run("UPDATE triggers SET failing = 'told' WHERE id = ? AND failing = 'untold'", [id])
+    },
+    clearFailing: (id: TriggerId): void => {
+      db.run('UPDATE triggers SET failing = NULL WHERE id = ?', [id])
+    },
     deleteTrigger: (id: TriggerId): boolean => db.run('DELETE FROM triggers WHERE id = ?', [id]).changes === 1,
     setNext: (id: TriggerId, nextAt: string | null) =>
       db.run('UPDATE triggers SET next_at = ? WHERE id = ?', [nextAt, id]),
