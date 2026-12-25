@@ -1,4 +1,4 @@
-/** Reads `connect` of an aina.json: which services aina may be asked to call for the app (docs/decisions/28). */
+/** Reads `connect` of an aina.json: which services aina may be asked to call for the app (docs/decisions/28, 65). */
 import type { AppConnection, Connections } from '../core/connections'
 import { isHeaderName, overridesMethod, reservedHeader } from '../core/headers'
 import { z } from '../core/schema'
@@ -11,6 +11,7 @@ const connection = z.strictObject({
   key: z.enum(['each', 'project']).optional(),
   header: z.string().max(100).optional(),
   prefix: z.string().max(connectLimits.prefix).optional(),
+  login: z.enum(['each', 'project']).optional(),
   write: z.boolean().default(false),
 })
 export const ConnectSchema = z.record(z.string(), connection).default({})
@@ -41,14 +42,17 @@ export function readConnect(
     if (!isName(name)) wrong(t.name(name))
     const url = originOf(c.url)
     if (!url) wrong(t.url(name))
-    const { key: of, header, prefix, write } = c
+    const { key: of, header, prefix, login, write } = c
     if (!of && (header !== undefined || prefix !== undefined)) wrong(t.headerWithoutKey(name))
     if (of && !(header && isHeaderName(header) && !reservedHeader(header) && !overridesMethod(header))) {
       wrong(t.header(name))
     }
     if (prefix !== undefined && !/^[\x20-\x7e]*$/.test(prefix)) wrong(t.prefix(name))
     const key = of && header ? { of, header: header.toLowerCase(), prefix: prefix ?? '' } : null
-    if (url) read.push([name, { url, key, write }])
+    if (login && of) wrong(t.keyAndLogin(name))
+    // Signing in sends a body.
+    if (login && !write) wrong(t.loginWithoutWrite(name))
+    if (url) read.push([name, login ? { url, key: null, login, write } : { url, key, write }])
   }
   return problems.length ? { problems } : { connect: Object.fromEntries(read) }
 }

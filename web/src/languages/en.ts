@@ -2017,11 +2017,46 @@ export const text: WebWords = {
         paste: (host: string) =>
           `Make sure ${host} is your service before you paste. Your old key won’t be sent to the new address.`,
       },
+      login: {
+        by: { each: 'Everyone uses their own login', project: 'Everyone uses the login the owner chose' },
+        changedChoose: 'This app’s connections changed. Choose a login again',
+        connectYours: (host: string) => `Choose your ${host} login so this app can show your data`,
+        connectShared: (host: string) => `Choose a ${host} login for everyone so this app can show data`,
+        consent: {
+          each: (host: string) =>
+            `Choosing lets this app sign in to ${host} with your login and do what that account can do there. The app never sees the password, but it decides where on that site the password goes, so choose only for an app you trust. Whoever can change this app can make it save what it reads into the project.`,
+          project: (host: string) =>
+            `Choosing lets this app sign in to ${host} with this login and do what that account can do there. Everyone who opens the app uses it and sees what it reads. The app never sees the password, but it decides where on that site the password goes, so choose only for an app you trust. Whoever can change this app can make it save that into the project.`,
+        },
+        opensByChoosing: {
+          closed: 'You turned this address off. Choosing a login turns it on again.',
+          new: 'Choosing a login turns this address on first, and previews can reach it too.',
+        },
+        choose: 'Which login',
+        use: 'Use this login',
+        add: 'New login',
+        addFirst: (host: string) => `Add your ${host} login`,
+        saveAndUse: 'Save and use',
+        where: 'Save in',
+        in: { project: 'This project', mine: 'All my projects' },
+        replace: 'Choose another',
+        set: { yours: 'Uses the login you chose', shared: 'Everyone uses this login' },
+        none: 'The owner hasn’t chosen a login yet',
+        notYet: 'You can choose a login once this address is turned on',
+        changed: 'This connection changed. Choose again.',
+        stale: 'The login chosen before can no longer be used. Choose again.',
+        was: 'The login was chosen for',
+        again: (host: string) =>
+          `Make sure ${host} is the site you want to sign in to before choosing. The old choice is never sent to the new address.`,
+      },
       kept: {
-        title: 'Keys still kept',
+        title: { key: 'Keys still kept', login: 'Logins still kept', both: 'Keys and logins still kept' },
         lead: 'The latest version doesn’t ask for these. If an agent writes the same settings back later, they count again right away. Remove any you don’t need.',
         liveUses: 'The live version still uses this. If you remove it, the live version can no longer connect here.',
-        what: { mine: 'Your key', shared: 'The key you added for everyone' },
+        what: {
+          key: { mine: 'Your key', shared: 'The key you added for everyone' },
+          login: { mine: 'The login you chose', shared: 'The login you chose for everyone' },
+        },
       },
       save: 'Save key',
       replace: 'Replace',

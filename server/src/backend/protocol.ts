@@ -4,7 +4,7 @@
  * program an app brought: every request is answered at once, and what takes its time comes as an event.
  */
 import type { Told } from '../programs/config'
-import type { HeaderList, RunFailureCode, RunRecord, UnitKey } from './contract'
+import type { HeaderList, RunFailureCode, RunRecord, StandIns, UnitKey } from './contract'
 
 export type RunFailed = { readonly code: RunFailureCode; readonly detail: string }
 /** A call of a program's `env`, without its bytes: those are the body of the frame. */
@@ -17,6 +17,7 @@ export type AskedOfAina =
       readonly path: string
       readonly headers: HeaderList
       readonly hasBody: boolean
+      readonly standIns: StandIns | null
     }
 /** `EnvAnswer` without its bytes, which follow as the program asks for them. */
 export type AnswerHead =

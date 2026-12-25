@@ -79,6 +79,7 @@ async function pushed(connect: object): Promise<string> {
 const callerOf = (person: TestUser | null, more: Partial<ConnectCaller> = {}): ConnectCaller => ({
   projectId: project,
   app,
+  title: '相簿',
   person: person?.id ?? null,
   declared,
   mode: 'live',
@@ -210,7 +211,7 @@ test('a key is for the address, the header, its prefix and whether it writes, as
     { write: true },
   ] as const
   for (const change of changed) {
-    const now = { ...declared, immich: { ...immichAs, ...change } }
+    const now = { ...declared, immich: { key: immichAs.key, url: immichAs.url, write: immichAs.write, ...change } }
     expect([change, await code(call(ann, {}, { declared: now }))]).toEqual([change, 'not_connected'])
   }
   expect([...immich.asked, ...other.asked]).toEqual([])
@@ -687,8 +688,8 @@ test('keys for what is no longer declared are listed to whoever gave them, and c
   expect(await kept(ann)).toEqual([])
   // Declared as something else, a key of the other kind is left over, too.
   await declare({ library: { url, key: 'each', header: 'x-api-key' } })
-  const mine = { kept: 'mine', name: 'immich', url, liveUses: false }
-  expect(await kept(ann)).toEqual([mine, { kept: 'shared', name: 'library', url, liveUses: false }])
+  const mine = { kept: 'mine', what: 'key', name: 'immich', url, liveUses: false }
+  expect(await kept(ann)).toEqual([mine, { kept: 'shared', what: 'key', name: 'library', url, liveUses: false }])
   expect(await kept(bo)).toEqual([mine])
   expect(await kept(cy)).toEqual([])
   // Nobody but the owner and those who develop it may open the app, and it connects to nothing: a member still can.
@@ -713,8 +714,8 @@ test('a key the live version still uses is not listed as one that nothing uses',
     immich: { url, key: 'project', header: 'x-api-key' },
     library: { url, key: 'each', header: 'Authorization', prefix: 'Bearer ', write: true },
   })
-  const mine = { kept: 'mine' as const, name: 'immich', url, liveUses: true }
-  const shared = { kept: 'shared' as const, name: 'library', url, liveUses: true }
+  const mine = { kept: 'mine' as const, what: 'key' as const, name: 'immich', url, liveUses: true }
+  const shared = { kept: 'shared' as const, what: 'key' as const, name: 'library', url, liveUses: true }
   expect((await act(ann, 'apps.connections')).kept).toEqual([mine, shared])
   // A member is shown the live version, where his key is in its place.
   expect((await act(bo, 'apps.connections')).kept).toEqual([])

@@ -130,6 +130,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
             path: e.asked.path,
             headers: e.asked.headers,
             body: e.asked.hasBody ? new Uint8Array(body) : null,
+            standIns: e.asked.standIns,
           }
     try {
       const answer = await run.env(what, call.abort.signal)

@@ -2,7 +2,7 @@
 
 The apps of an Aina project. Each `apps/<name>/` is one app, and belongs to one app node in the tree. After a `git push` to main, the platform builds static files. If the build succeeds, the app goes live, and people who are using it get the new version. For some versions the project owner has to press “Publish”, and the output of the push says why.
 
-The screens are static files. Only write code that runs on the server when you need it, such as to connect to another service with a key (see “Backend”). Data goes in Aina’s databases and spreadsheets, and files go in this app’s own folder. Read and write both with `@aina/sdk`. Documents are read-only.
+The screens are static files. Only write code that runs on the server when you need it, such as to connect to another service with a key or to sign in to another site (see “Backend”). Data goes in Aina’s databases and spreadsheets, and files go in this app’s own folder. Read and write both with `@aina/sdk`. Documents are read-only.
 
 **Before you start, read `build-app` with the MCP tool `read_skill`.** It has the steps, an example and help with debugging, and it’s updated together with Aina. This file and `types/` stay as they were on the day the repo was created. After Aina is updated, the files attached in `read_skill` are the ones that count.
 
@@ -51,7 +51,7 @@ If book covers always come from the same image host, add that host to `sites`, s
 - The other site gets requests without a `Referer`, and with `null` as the `Origin`. For `fetch`, it has to answer with `Access-Control-Allow-Origin: *`. Services that check the `Referer` or a list of allowed domains refuse these requests.
 - Requests for images, video and audio, and requests with `credentials: 'include'`, may carry the sign-in that the person who opened the app has on that site. Don’t rely on it to get data, and don’t do anything in that person’s name.
 - Your own browser can also reach the sites that are turned on, but without any sign-in or `Authorization`. In a preview it only sends `GET` and `HEAD`. It passes a response on only when all of it has arrived, so `EventSource` and files of 16 MB or more don’t work.
-- There’s nowhere to hide a key in a screen. Everyone who opens the app can see a key that’s in its code. For services that need a key, use a backend, as described below.
+- There’s nowhere to hide a key in a screen. Everyone who opens the app can see a key that’s in its code. For services that need a key or a sign-in, use a backend, as described below.
 - By default, the app can’t reach these sites for visitors who opened it with its link. When a request fails, say so on the screen, such as “Can’t load the map”, and keep everything else working.
 - The app can send all data it can read to these sites, so only list the ones you really use.
 
@@ -66,9 +66,9 @@ A plain `<a href="https://…">` is all you need, with no `target` and no “Cop
 
 ## Backend
 
-Only write one to connect to another service with a key (such as Immich), or for calculations that don’t belong on the screen. It goes in `apps/<name>/server/index.ts` and has the same shape as a Cloudflare Worker. Its type is `Backend` in `types/aina-sdk.d.ts`. The screens call it with `api('/api/…')`. For the URLs of images and video, use `apiUrl('/api/…')`.
+Only write one to connect to another service with a key (such as Immich), to sign in to another site, or for calculations that don’t belong on the screen. It goes in `apps/<name>/server/index.ts` and has the same shape as a Cloudflare Worker. Its type is `Backend` in `types/aina-sdk.d.ts`. The screens call it with `api('/api/…')`. For the URLs of images and video, use `apiUrl('/api/…')`.
 
-List the services in `connect`. The backend reaches them with `env.<name>.fetch`. Give only the path, and Aina adds the key:
+List the services in `connect`. The backend reaches them with `env.<name>.fetch`. Give only the path, and Aina adds the key (for sites that need a username and password, see “Signing in to a site”):
 
 ```json
 {
@@ -87,11 +87,11 @@ List the services in `connect`. The backend reaches them with `env.<name>.fetch`
 - By default, only GET and HEAD can be sent. Only add `"write": true` if you need other methods.
 - Services without a key work like `sites`: they can be reached once the version is live. For services with a key, ask people to paste it under “Details” in the app node. There they choose “Only read” or “Also make changes”. If `url`, `header`, `prefix` or `write` changes, the key has to be pasted again, so get them right the first time.
 - Don’t ask people to give the key to you, to paste it on a screen of the app or to put it in the code. The backend can’t see the key either. If it appears in a response, it’s replaced with `*`.
-- `fetch` throws `not_agreed` when the address can’t be connected to yet, `not_connected` when no key was pasted, and `read_only_key` when the app sends a write but the person who pasted the key only lets it read. Say on the screen where to go to fix it.
+- `fetch` throws `not_agreed` when the address can’t be connected to yet, `not_connected` when no key was pasted or no login chosen, and `read_only_key` when the app sends a write but the person who pasted the key only lets it read. Say on the screen where to go to fix it.
 - While your user has taken over or paused your tab, every `fetch` of the backend throws `held`, even for GET. GET requests to the backend can still read data in Aina. When the tab is closed, its unfinished requests stop, and so does `waitUntil`.
 - An admin first has to allow internal addresses for “Requests by Aina”. Until then, `fetch` throws `address_not_opened`. Tell the user to ask an admin to allow the address under “Internal network and DNS” in “Settings”. For a service on the same machine as Aina, use the machine’s IP on the local network and the published port.
-- For connections with `each`, your own requests (`call_app`, your tabs) use the key your user pasted, and only GET and HEAD work.
-- A response from `env.<name>.fetch` is already decompressed and has no cookies. You can `return` it to the screen as it is.
+- For connections with `each`, your own requests (`call_app`, your tabs) use the key your user pasted or the login they chose, and only GET and HEAD work.
+- A response from `env.<name>.fetch` is already decompressed. You can `return` it to the screen as it is. Only connections with `login` get cookies.
 - The backend is part of the version, so it changes together with the screens, in the preview and when it goes live. In a preview, it can’t write, and it can only send GET and HEAD to other services. The same limit on other services applies when your own browser opens the live version. With `aina-dev`, the screens can call the backend too. It runs what’s in `server/` and `packages/` in the terminal right now, so the next request after you save uses the new code. It has the same permissions as a preview. `connect`, `read` and `write` come from the last successful build, so push first if you changed them.
 - The backend runs in the terminal service. If `backendOff` from `get_app` has text, this Aina can’t run backends, and versions with a backend can’t go live.
 
@@ -102,11 +102,45 @@ If you know Cloudflare Workers, this is what’s different:
 | `export default { fetch, scheduled }`, `ctx.waitUntil` | The same. `waitUntil` is at most 30 seconds |
 | KV, D1 | Not available. Use `env.database()` and `env.sql` |
 | R2 | Not available. Use Files. A backend can only use `env.listFiles` |
-| Secrets in `env` | Not available. Use `connect`, and Aina adds the key |
+| Secrets in `env` | Not available. Use `connect`, and Aina adds the key or the login |
 | The global `fetch` | Has no network. Use `env.<name>.fetch` |
 | cron in `wrangler.toml` | Not in a configuration file. Set up schedules and webhooks in Aina’s automation |
 | `wrangler dev`, `wrangler tail` | `aina-dev`, and the MCP tools `call_app` and `get_app_logs` |
 | WebSocket, Durable Objects | Not available |
+
+### Signing in to a site
+
+For a site that needs a username and password, give the connection `login`. It uses a login that a person saved in the password manager. The program never gets it.
+
+```json
+{
+  "connect": {
+    "einvoice": { "url": "https://www.example.com", "login": "project", "write": true }
+  }
+}
+```
+
+```ts
+import type { Env } from '@aina/sdk'
+
+async function fetchInvoices(env: Env) {
+  const { username, password } = env.einvoice
+  const signedIn = await env.einvoice.fetch('/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  // You have to send the cookies yourself
+  const cookie = signedIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+  return env.einvoice.fetch('/invoices', { headers: { cookie } })
+}
+```
+
+- `login`: with `project`, the owner chooses one login for everyone. With `each`, everyone chooses their own. It can’t go together with `key`, and it needs `"write": true`, or the build fails.
+- After you push, ask people to choose a login under “Details” in the app node. If the list doesn’t have one, they can add it there. Don’t ask them to paste a password to you, on a screen of the app or into a database. If `url` or `login` changes, they have to choose again.
+- `username` and `password` are stand-ins. The type notes on `Connection` say where they can go, and anywhere else is `bad_request`. Don’t put them in a JSON string inside JSON, because the escaping comes out wrong.
+- These connections don’t follow redirects. For a 3xx, read `location` yourself and fetch its path. Sites often set cookies in the response that redirects.
+- Previews, `call_app` and your browser can only send GET and HEAD to other services, so signing in can only be tried once the version is live, when a person opens the app or a schedule runs it. Ask the user to try it once you’ve written it. Have the screen say which step failed and the error’s `code`: for other people’s requests, `get_app_logs` only gives the status and where the error happened, not `console`.
 
 ### Schedules and webhooks
 
@@ -115,7 +149,7 @@ When nobody has the app open, Aina’s automation can run the backend of the liv
 - A schedule calls `scheduled(controller, env, ctx)`. `controller.cron` is a cron expression with five fields. If many runs were missed, they’re made up for with one run only. So process everything since the last run, and don’t assume that every run happened.
 - A webhook arrives as a request to `POST /api/hooks/<hook>`. Tell webhooks apart by their path in `fetch`. If a person turned on signatures in Aina, every request you get here was already verified. If not, anyone who knows the URL can send one. The only headers left are `content-type` and `idempotency-key`, so anything else you need has to be in the body. A replay has the same key, so use it to check whether you already handled the request. Only a 2xx response counts as success. Everything else is recorded as failed.
 - In the live version, `/api/hooks/` only accepts what the automation sends. Your screens can’t call it. In a preview, you can test it with `api('/api/hooks/<hook>', { method: 'POST' })`, but it can’t write.
-- It runs with the permissions of whoever last saved the automation, and never more than the User role and `aina.json` allow. `env.me()` is that person, not the one who sent the data. Connections with `"key": "each"` always throw `not_connected`, so use `project`.
+- It runs with the permissions of whoever last saved the automation, and never more than the User role and `aina.json` allow. `env.me()` is that person, not the one who sent the data. Connections with `each` for `key` or `login` always throw `not_connected`, so use `project`.
 - If it fails partway, it isn’t tried again automatically. Write it so that running it again doesn’t do anything twice. See the results with `list_runs`, and the error messages with `get_run`.
 
 ## Reading and writing databases

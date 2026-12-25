@@ -255,8 +255,10 @@ export type ErrorCode =
   | 'read_only_key'
   /** env.<connection name>.fetch: this is an internal address, and an admin hasn’t allowed it yet. */
   | 'address_not_opened'
-  /** env.<connection name>.fetch: this person hasn’t pasted a key yet, or it can’t be used right now. */
+  /** env.<connection name>.fetch: this person hasn’t pasted a key or chosen a login yet, or it can’t be used right now. */
   | 'not_connected'
+  /** env.<connection name>.fetch: the method, path, headers or body can’t be sent, for example a stand-in of a login is where it can’t go. */
+  | 'bad_request'
   /**
    * env.<connection name>.fetch: this is an agent’s tab, and a person has taken it over or paused it. Try again after it’s
    * handed back.
@@ -410,11 +412,23 @@ export type BackendData = {
   listFiles: Sdk['listFiles']
 }
 /**
- * One external site declared in connect in aina.json. path is only the path. Aina adds the key, and replaces the key with
- * * wherever it appears in the response.
- * With a key, partial responses to a Range request only work for video, audio and images (except SVG), and text has to be
+ * One external site declared in connect in aina.json. path is only the path. Aina adds the key, and replaces the key and
+ * the password with * wherever they appear in the response.
+ * With a key or a login, partial responses to a Range request only work for video, audio and images (except SVG), and text has to be
  * in an encoding compatible with ASCII, such as UTF-8.
  */
-export type Connection = { fetch(path: string, init?: RequestInit): Promise<Response> }
+export type Connection = {
+  fetch(path: string, init?: RequestInit): Promise<Response>
+  /**
+   * Only for connections that have login in aina.json. What you read is a stand-in, not the real username. Aina puts
+   * the real one into the body just before it sends the request.
+   * It can only go into a body of application/json, application/x-www-form-urlencoded or multipart/form-data.
+   * In a path, a header or a body of another type, fetch throws bad_request. The stand-ins are different in every run,
+   * so there’s no use in storing them or giving them to a screen.
+   */
+  readonly username: string
+  /** The stand-in for the password, with the same rules as username. */
+  readonly password: string
+}
 /** env.<connection name> is that Connection. */
 export type Env = BackendData & { readonly [connection: string]: Connection }

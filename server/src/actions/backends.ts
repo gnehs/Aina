@@ -384,7 +384,8 @@ export function createBackends(deps: {
           {
             projectId: app.projectId,
             app: app.nodeId,
-            // Nobody is there to use a key of their own.
+            title: now.app.title,
+            // Nobody is there to use a key or a login of their own.
             person: automation ? null : principalOf(now.session.actor),
             declared: now.app.build.manifest.connect,
             // An agent trying the app out reads and no more, live version or not.

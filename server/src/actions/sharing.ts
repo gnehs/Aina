@@ -157,6 +157,7 @@ export function createSharing(deps: SharingDeps) {
       logged(h.project.id, meta, { change: 'member_removed', userId: user.id, name: user.name }, () => {
         aina.deleteGrant(user.id, h.project.id)
         aina.appKeys.removeHeldBy(h.project.id, user.id)
+        aina.appLogins.removeHeldBy(h.project.id, user.id)
       })
       return members.list(h)
     },
@@ -167,13 +168,14 @@ export function createSharing(deps: SharingDeps) {
       logged(h.project.id, meta, { change: 'member_left', userId: actor.userId }, () => {
         aina.deleteGrant(actor.userId, h.project.id)
         aina.appKeys.removeHeldBy(h.project.id, actor.userId)
+        aina.appLogins.removeHeldBy(h.project.id, actor.userId)
       })
       return {}
     },
 
     /**
      * The new owner must already be a member. The old owner stays on as a developer. The links the old
-     * owner gave out, to apps and to pages, are closed, and the keys they shared go: the new one never agreed
+     * owner gave out, to apps and to pages, are closed, and the keys and logins they shared go: the new one never agreed
      * to any of it. What the old owner closed to apps or kept from agents stays so until the new one says otherwise.
      */
     transfer(h: Handle<'manage', 'owner'>, meta: WriteMeta, userId: UserId) {
@@ -188,6 +190,7 @@ export function createSharing(deps: SharingDeps) {
         aina.setAgentAccess(user.id, h.project.id, access)
         aina.apps.closeLinks(h.project.id)
         aina.appKeys.removeShared(h.project.id)
+        aina.appLogins.removeShared(h.project.id)
         aina.appNotices.removeAll(h.project.id)
         aina.viewLinks.removeAll(h.project.id)
       })

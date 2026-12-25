@@ -2,7 +2,7 @@
 
 Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一个“APP”节点。`git push` 到 main 之后，平台自动建成静态文件，构建成功就上线，正在用的人会换到新版。有几种版本要项目所有者自己按上线，push 的输出会写原因。
 
-画面是静态文件。要用密钥连别的服务等情况才写服务器端程序，见“后端”。数据放在 Aina 的数据库和电子表格，文件放在这个 APP 自己的文件夹，用 `@aina/sdk` 读写。文档只能读。
+画面是静态文件。要用密钥连别的服务、登录别的网站等情况才写服务器端程序，见“后端”。数据放在 Aina 的数据库和电子表格，文件放在这个 APP 自己的文件夹，用 `@aina/sdk` 读写。文档只能读。
 
 **动手前先用 MCP 的 `read_skill` 读 `build-app`。** 步骤、范例和调试在那里，跟着 Aina 的版本更新。这个文件和 `types/` 停在创建 repo 那天，Aina 更新后以 `read_skill` 的附件为准。
 
@@ -51,7 +51,7 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 - 对方看到的请求没有 `Referer`、`Origin` 是 `null`。`fetch` 要对方回 `Access-Control-Allow-Origin: *`。靠 `Referer` 或域名白名单放行的服务会拒绝。
 - 图片、影音和 `credentials: 'include'` 的请求，可能带上打开的人在那个网站的登录。不要靠它拿数据，也不要用他的身份做事。
 - 你自己的浏览器也连得到开着的，但不带登录和 `Authorization`，预览只送 `GET` 和 `HEAD`，要整个收完才给画面，所以 `EventSource` 和 16 MB 以上的文件不行。
-- 画面里没有地方藏密钥：写进程序的密钥，打开的人都看得到。要密钥的服务用下面的后端连。
+- 画面里没有地方藏密钥：写进程序的密钥，打开的人都看得到。要密钥或登录的服务用下面的后端连。
 - 有链接的访客默认连不出去。请求失败时画面要说得出“连不到地图”，其他功能照常。
 - APP 读得到的数据都能送到这些网站，只写真的要用的。
 
@@ -66,9 +66,9 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 
 ## 后端
 
-要用密钥连别的服务（例如 Immich），或计算不适合放在画面时才写。写在 `apps/<名称>/server/index.ts`，形状和 Cloudflare Workers 一样，类型是 `types/aina-sdk.d.ts` 的 `Backend`。画面用 `api('/api/…')` 调用，图片和视频的网址用 `apiUrl('/api/…')`。
+要用密钥连别的服务（例如 Immich）、登录别的网站，或计算不适合放在画面时才写。写在 `apps/<名称>/server/index.ts`，形状和 Cloudflare Workers 一样，类型是 `types/aina-sdk.d.ts` 的 `Backend`。画面用 `api('/api/…')` 调用，图片和视频的网址用 `apiUrl('/api/…')`。
 
-要连的服务写在 `connect`，后端用 `env.<名称>.fetch` 连，只给路径，密钥由 Aina 加上：
+要连的服务写在 `connect`，后端用 `env.<名称>.fetch` 连，只给路径，密钥由 Aina 加上（要账号密码的网站见“登录网站”）：
 
 ```json
 {
@@ -87,11 +87,11 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 - 默认只能 GET 和 HEAD，要送其他方法才写 `"write": true`。
 - 不用密钥的服务和 `sites` 一样，上线后就连得到。要密钥的，请人在 APP 节点的“详细信息”粘贴。贴的人会选“只能读取”或“也能修改”。`url`、`header`、`prefix` 或 `write` 改了任何一项，都要重贴，所以第一次就写对。
 - 不要请人把密钥贴给你、贴进 APP 的画面或写进程序。后端也看不到密钥，它出现在响应里时会换成 `*`。
-- 地址还不能连时，`fetch` 丢出 `not_agreed`；没贴密钥是 `not_connected`；贴的人只让 APP 读取，却送了写入，是 `read_only_key`。画面要说得出要去哪里处理。
+- 地址还不能连时，`fetch` 丢出 `not_agreed`；没贴密钥或没选账号密码是 `not_connected`；贴的人只让 APP 读取，却送了写入，是 `read_only_key`。画面要说得出要去哪里处理。
 - 你的标签页由主人接手或暂停时，后端的 `fetch` 一律丢出 `held`，GET 也一样。GET 的请求照常读得到 Aina 的数据。标签页关掉时，它还没做完的请求就停了，`waitUntil` 也是。
 - 内网地址要管理员先开放给“平台代发”。没开放时 `fetch` 丢出 `address_not_opened`，请用户找管理员到“设置”的“内网和 DNS”开放。同一台主机上的服务，用主机的局域网 IP 和对外的端口。
-- `each` 的连接，你的请求（`call_app`、你的标签页）用你主人贴的密钥，只能 GET 和 HEAD。
-- `env.<名称>.fetch` 的响应已经解压缩，没有 cookie，可以直接 `return` 给画面。
+- `each` 的连接，你的请求（`call_app`、你的标签页）用你主人贴的密钥或选的账号密码，只能 GET 和 HEAD。
+- `env.<名称>.fetch` 的响应已经解压缩，可以直接 `return` 给画面。只有 `login` 的连接收得到 cookie。
 - 后端跟着预览和上线一起换。预览版不能写入，往外只能 GET 和 HEAD。你自己的浏览器在上线版也只能往外 GET 和 HEAD。`aina-dev` 的画面也叫得到后端：跑的是终端里现在的 `server/` 和 `packages/`，保存后下一个请求就是新的，权限和预览一样。`connect`、`read` 和 `write` 看最近一次构建成功的版本，改了要先推送。
 - 后端在终端服务里运行。`get_app` 的 `backendOff` 有字时，这台 Aina 跑不了后端，有后端的版本也不能上线。
 
@@ -102,11 +102,45 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 | `export default { fetch, scheduled }`、`ctx.waitUntil` | 一样。`waitUntil` 最多 30 秒 |
 | KV、D1 | 没有。用 `env.database()` 和 `env.sql` |
 | R2 | 没有。用文件库，后端只能 `env.listFiles` |
-| `env` 里的 Secrets | 没有。用 `connect`，密钥由 Aina 加上 |
+| `env` 里的 Secrets | 没有。用 `connect`，密钥和账号密码由 Aina 加上 |
 | 全局的 `fetch` | 没有网络。用 `env.<名称>.fetch` |
 | `wrangler.toml` 的 cron | 不写在设置文件。定时任务和 webhook 在 Aina 的自动化设置 |
 | `wrangler dev`、`wrangler tail` | `aina-dev`，以及 MCP 的 `call_app` 和 `get_app_logs` |
 | WebSocket、Durable Objects | 没有 |
+
+### 登录网站
+
+要账号密码才能用的网站，连接写 `login`，用人存在密码管理器的那一组。程序拿不到内容。
+
+```json
+{
+  "connect": {
+    "einvoice": { "url": "https://www.example.com", "login": "project", "write": true }
+  }
+}
+```
+
+```ts
+import type { Env } from '@aina/sdk'
+
+async function fetchInvoices(env: Env) {
+  const { username, password } = env.einvoice
+  const signedIn = await env.einvoice.fetch('/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  // cookie 要自己带
+  const cookie = signedIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+  return env.einvoice.fetch('/invoices', { headers: { cookie } })
+}
+```
+
+- `login`：`project` 是所有者选一组给大家用，`each` 是每个人选自己的。不能和 `key` 一起写，而且一定要 `"write": true`，不然构建失败。
+- 推上去后，请人在 APP 节点的“详细信息”选一组，列表里没有就在那里添加。不要请他把密码贴给你、贴进 APP 的画面或数据库。改了 `url` 或 `login` 要重选。
+- `username` 和 `password` 是替身，能放哪里看 `Connection` 的类型说明，放错是 `bad_request`。不要在 JSON 里再包一层 JSON 字符串放它们，跳脱会错。
+- 这种连接不自动跟着重定向。3xx 要自己看 `location`，再用它的路径打一次。网站常在重定向的那个响应给 cookie。
+- 预览、`call_app` 和你的浏览器往外只能 GET 和 HEAD，登录要上线后由人打开，或由定时任务运行才试得到。写好后请人试。画面要写出失败在哪一步和错误的 `code`：`get_app_logs` 对别人的请求只给状态和出错的位置，看不到 `console`。
 
 ### 定时任务和 webhook
 
@@ -115,7 +149,7 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 - 定时任务调用 `scheduled(controller, env, ctx)`，`controller.cron` 是五个字段的 cron。错过很多次也只补一次，所以算“上次之后的”，不要假设每次都有跑到。
 - webhook 是 `POST /api/hooks/<hook>` 的请求，`fetch` 自己分辨路径。人在 Aina 要求签名时，这里收到的都验过；没要求时，知道网址的人都能送。标头只剩 `content-type` 和 `idempotency-key`，其他标头要用到的信息得在内容里。重放时编号相同，用它判断处理过没有。回 2xx 才算成功，其他记成失败。
 - 上线版的 `/api/hooks/` 只收自动化送来的，你的画面调用不到。在预览版可以用 `api('/api/hooks/<hook>', { method: 'POST' })` 试，但不能写入。
-- 权限是最后保存那个自动化的人，不超过“使用”和 `aina.json`。`env.me()` 是他，不是送数据来的人。`"key": "each"` 的连接一律丢出 `not_connected`，要用 `project`。
+- 权限是最后保存那个自动化的人，不超过“使用”和 `aina.json`。`env.me()` 是他，不是送数据来的人。`key` 或 `login` 是 `each` 的连接一律丢出 `not_connected`，要用 `project`。
 - 做到一半失败不会自动再试。写成重做一次也不会重复的样子。`list_runs` 看结果，`get_run` 看错误消息。
 
 ## 读写数据库

@@ -490,7 +490,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const secrets = createSecrets({ aina, stores, gate, vault, outbound, now })
   const appConnections = createAppConnections({
-    ...{ aina, stores, vault, outbound, now, apps: apps.project },
+    ...{ aina, stores, vault, outbound, now, secrets, apps: apps.project },
     log: (message) => console.error(message),
   })
   const automation = createAutomation({

@@ -1,7 +1,7 @@
-/** An app's connections to other services, on its node: for people only (docs/decisions/28). */
+/** An app's connections to other services, on its node: for people only (docs/decisions/28, 65). */
 import { defineAction } from '../../actions/define'
 import { idPrefix } from '../../core/ids'
-import { NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
+import { NodeIdSchema, ProjectIdSchema, SecretIdSchema, z } from '../../core/schema'
 import { text } from '../../core/text'
 
 const t = text.appConnections.actions
@@ -15,7 +15,7 @@ const example = { projectId: exampleProject, nodeId: exampleNode, name: 'immich'
 const exampleDetail = '["http://192.168.1.20:2283","each","x-api-key","",false]'
 
 const byPerson = { mcp: null, humanOnly: true, scope: 'project', effect: 'platform' } as const
-/** Anyone who opens the app, for their own key: nothing of the project is written. */
+/** Anyone who opens the app, for their own key or login: nothing of the project is written. */
 const members = { ...byPerson, mode: 'read', role: 'view' } as const
 
 export const listConnections = defineAction({
@@ -46,4 +46,27 @@ export const removeConnectionKey = defineAction({
   input: z.object({ ...named, whose: z.enum(['mine', 'shared']) }),
   example: { ...example, whose: 'mine' },
   run: ({ handle, services }, i) => services.appConnections.removeKey(handle, i.nodeId, i.name, i.whose),
+})
+
+export const setConnectionLogin = defineAction({
+  ...members,
+  mutates: true,
+  name: 'apps.set_connection_login',
+  summary: t.setLogin,
+  input: z.object({ ...named, detail, secretId: SecretIdSchema }),
+  example: {
+    ...{ ...example, name: 'einvoice', detail: '["https://www.example.com",null,null,null,true,"project"]' },
+    secretId: `${idPrefix.secret}01JEXAMPLE0000000000000000`,
+  },
+  run: ({ handle, meta, services }, input) => services.appConnections.setLogin(handle, meta, input),
+})
+
+export const removeConnectionLogin = defineAction({
+  ...members,
+  mutates: true,
+  name: 'apps.remove_connection_login',
+  summary: t.removeLogin,
+  input: z.object({ ...named, whose: z.enum(['mine', 'shared']) }),
+  example: { ...example, name: 'einvoice', whose: 'mine' },
+  run: ({ handle, services }, i) => services.appConnections.removeLogin(handle, i.nodeId, i.name, i.whose),
 })

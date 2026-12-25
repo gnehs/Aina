@@ -115,7 +115,13 @@ import {
   setAutoPublish,
   setReach,
 } from './kinds/app/actions'
-import { listConnections, removeConnectionKey, setConnectionKey } from './kinds/app/connections'
+import {
+  listConnections,
+  removeConnectionKey,
+  removeConnectionLogin,
+  setConnectionKey,
+  setConnectionLogin,
+} from './kinds/app/connections'
 import { initApp } from './kinds/app/init'
 import {
   browserAct,
@@ -414,6 +420,8 @@ export const actions: readonly ActionDef[] = [
   listConnections,
   setConnectionKey,
   removeConnectionKey,
+  setConnectionLogin,
+  removeConnectionLogin,
   browserOpen,
   browserRead,
   browserAct,
@@ -743,6 +751,8 @@ export const contracted = {
   'apps.connections': listConnections,
   'apps.set_connection_key': setConnectionKey,
   'apps.remove_connection_key': removeConnectionKey,
+  'apps.set_connection_login': setConnectionLogin,
+  'apps.remove_connection_login': removeConnectionLogin,
   'browser.open': browserOpen,
   'browser.read': browserRead,
   'browser.act': browserAct,

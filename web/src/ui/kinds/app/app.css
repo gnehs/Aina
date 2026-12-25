@@ -255,6 +255,17 @@
   }
 }
 
+/* A login's name over the account it is for. */
+.app-login-choices span,
+.app-login-chosen {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.app-login-add {
+  font-weight: 600;
+}
+
 /* One above the other, so that two addresses that look alike can be compared letter by letter. */
 .app-moved {
   display: grid;

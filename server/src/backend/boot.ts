@@ -97,9 +97,9 @@ export async function runProcess(at: string): Promise<void> {
     const env = { t: 'env', run, call: id } as const
     if (call.kind === 'action')
       return [{ ...env, asked: { kind: 'action', name: call.name, input: call.input } }, undefined]
-    const { connection, method, path, headers, body } = call
+    const { connection, method, path, headers, body, standIns = null } = call
     return [
-      { ...env, asked: { kind: 'connect', connection, method, path, headers, hasBody: body !== null } },
+      { ...env, asked: { kind: 'connect', connection, method, path, headers, hasBody: body !== null, standIns } },
       body ?? undefined,
     ]
   }
