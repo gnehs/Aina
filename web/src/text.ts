@@ -2061,6 +2061,15 @@ export const text = {
           closed: '你之前關掉了這個網址，選了會重新打開。',
           new: '選了會先打開這個網址，預覽也連得到。',
         },
+        /** The card on the project's own page. */
+        card: {
+          suggested: (agent: string, app: string, item: string, host: string) =>
+            `${agent} 推薦讓「${app}」用「${item}」登入 ${host}`,
+          wantsLogin: (app: string, host: string) => `「${app}」要登入 ${host}`,
+          wantsKey: (app: string, host: string) => `「${app}」要連接 ${host}`,
+          byAina: 'Aina 推薦：可選的項目裡，只有這一項列了這個網站。',
+          noSite: (host: string) => `這一項能用的網站沒有 ${host}`,
+        },
         wants: (fields: string) => `要的欄位：${fields}`,
         choose: '用哪一項',
         use: '用這一項',

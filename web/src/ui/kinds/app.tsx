@@ -31,7 +31,7 @@ export default function View() {
 }
 
 function Stage({ store, project, developer, owner }: Opened) {
-  const { app, connections, failed, preview, firstLive, leftAlone } = useAppState(store)
+  const { app, connections, failed, preview, firstLive, leftAlone, toConnections } = useAppState(store)
   const title = useWorkspace((s) => {
     const tree = s.trees[store.projectId]
     return (tree?.status === 'ready' ? tree.nodes.find((n) => n.id === store.nodeId)?.title : null) ?? app?.title ?? ''
@@ -39,6 +39,11 @@ function Stage({ store, project, developer, owner }: Opened) {
   const revision = useWorkspace((s) => s.revision)
   const choosing = useChoosing(store)
   const details = useDetails()
+  // Asked here or from the project's page: the details open, and go to the connections once read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, and may be closed again after
+  useEffect(() => {
+    if (toConnections) details.setOpen(true)
+  }, [toConnections])
   useEffect(() => {
     void revision
     void store.load()
@@ -75,7 +80,7 @@ function Stage({ store, project, developer, owner }: Opened) {
   const wentBack = app.rewind && app.live?.number !== app.rewind.number ? app.rewind : null
 
   const need = needOf(connections, owner)
-  const toConnections = () => {
+  const showConnections = () => {
     store.say({ toConnections: true })
     details.setOpen(true)
   }
@@ -92,7 +97,7 @@ function Stage({ store, project, developer, owner }: Opened) {
       {app.backendOff ? <Bar words={app.backendOff} /> : null}
       {need ? (
         <Bar words={need.words}>
-          <Button small onClick={toConnections}>
+          <Button small onClick={showConnections}>
             {need.press}
           </Button>
         </Bar>

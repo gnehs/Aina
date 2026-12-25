@@ -2147,6 +2147,14 @@ export const text: WebWords = {
           closed: 'このアドレスはオフにしてあります。選ぶと、もう一度オンになります。',
           new: '選ぶと、先にこのアドレスがオンになり、プレビューからも接続できます。',
         },
+        card: {
+          suggested: (agent: string, app: string, item: string, host: string) =>
+            `${agent}が「${item}」で「${app}」を${host}にログインさせることをおすすめしています`,
+          wantsLogin: (app: string, host: string) => `「${app}」が${host}へのログインを求めています`,
+          wantsKey: (app: string, host: string) => `「${app}」が${host}への接続を求めています`,
+          byAina: 'Ainaのおすすめ：選べる項目のうち、このサイトを登録しているのはこれだけです。',
+          noSite: (host: string) => `この項目の使えるサイトに${host}がありません`,
+        },
         wants: (fields: string) => `必要なフィールド：${fields}`,
         choose: '使う項目',
         use: 'これを使う',

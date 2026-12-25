@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { needOf } from './connections-need'
+import { needOf, needsOf, recommended } from './connections-need'
 import type { Connection } from './store'
 
 const each: Connection = {
@@ -96,4 +96,40 @@ test('whoever is the one to choose an item is told while the app is without it',
   expect([need(set), need({ ...login, reach: 'new' })]).toEqual([null, null])
   // One that has its key does not hide one that wants an item.
   expect(needOf({ manages: false, kept: [], connections: [{ ...each, yourKey: 'set' }, login] }, false)).not.toBeNull()
+})
+
+test('every need is listed, each with what it is for', () => {
+  const set: Connection = { ...each, name: 'done', yourKey: 'set' }
+  const connections = { manages: true, kept: [], connections: [each, set, forAll] }
+  expect(needsOf(connections, true).map((n) => [n.connection.name, n.what, n.shared, n.stale])).toEqual([
+    ['immich', 'key', false, false],
+    ['immich', 'login', true, false],
+  ])
+  expect(needsOf(connections, false)).toHaveLength(1)
+})
+
+test('what is offered with one press: the agent’s suggestion, else the only item that lists the site', () => {
+  type Login = NonNullable<Connection['login']>
+  type Choice = Login['choices'][number]
+  const choice = (name: string, more: Partial<Choice> = {}): Choice => ({
+    ...{ id: `sec_${name}` as Choice['id'], kind: 'login', name, sites: ['photos.example.com'], in: 'mine' },
+    ...{ username: null, missing: [] },
+    ...more,
+  })
+  const offered = (more: Partial<Login>) =>
+    recommended({ ...login, login: { ...(login.login as Login), ...more } })?.item.name ?? null
+  expect(offered({ choices: [choice('a'), choice('anywhere', { sites: null })] })).toBe('a')
+  // One that lacks a field, or cannot be read, is not offered, and two are a choice for the person.
+  expect(offered({ choices: [choice('a', { missing: ['password'] }), choice('b', { missing: null })] })).toBeNull()
+  expect(offered({ choices: [choice('a'), choice('b')] })).toBeNull()
+  expect(offered({ choices: [choice('anywhere', { sites: null })] })).toBeNull()
+  expect(offered({ choices: [] })).toBeNull()
+  const suggested: Login['suggested'] = {
+    item: choice('b'),
+    by: { id: 'agt_1', name: '助手', owner: { id: 'usr_1', name: '安' } },
+    note: '平常用的',
+    lacks: null,
+  }
+  expect(offered({ choices: [choice('a'), choice('b')], suggested })).toBe('b')
+  expect(offered({ choices: [choice('a')], state: 'set' })).toBeNull()
 })

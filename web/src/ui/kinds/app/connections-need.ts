@@ -23,20 +23,38 @@ function missing(c: Connection, owner: boolean) {
   return { what: c.login ? ('login' as const) : ('key' as const), shared: of === 'project', stale: state === 'stale' }
 }
 
+/** Everything this person is the one to give, as data. */
+export function needsOf(connections: Connections | null, owner: boolean) {
+  return (connections?.connections ?? []).flatMap((connection) => {
+    const m = missing(connection, owner)
+    return m ? [{ connection, ...m }] : []
+  })
+}
+export type Need = ReturnType<typeof needsOf>[number]
+
+/** What the bar says of the first of them. */
 export function needOf(connections: Connections | null, owner: boolean) {
-  for (const c of connections?.connections ?? []) {
-    const m = missing(c, owner)
-    if (!m) continue
-    if (m.stale) return { words: m.what === 'key' ? t.changedPaste : t.login.changedChoose, press: t.look }
-    const words =
-      m.what === 'key'
-        ? m.shared
-          ? t.connectShared
-          : t.connectYours
-        : m.shared
-          ? t.login.connectShared
-          : t.login.connectYours
-    return { words: words(hostOf(c.url)), press: t.connect }
-  }
-  return null
+  const [first] = needsOf(connections, owner)
+  if (!first) return null
+  if (first.stale) return { words: first.what === 'key' ? t.changedPaste : t.login.changedChoose, press: t.look }
+  const words =
+    first.what === 'key'
+      ? first.shared
+        ? t.connectShared
+        : t.connectYours
+      : first.shared
+        ? t.login.connectShared
+        : t.login.connectYours
+  return { words: words(hostOf(first.connection.url)), press: t.connect }
+}
+
+/**
+ * The item worth offering with one press: what an agent suggested, or the only one that lists this site and lacks
+ * nothing. `by` is null for the latter, which is Aina's own.
+ */
+export function recommended({ login }: Connection) {
+  if (!login || login.state === 'set') return null
+  if (login.suggested) return login.suggested
+  const [only, ...others] = login.choices.filter((c) => c.sites !== null && c.missing?.length === 0)
+  return only && !others.length ? { item: only, by: null, note: null, lacks: null } : null
 }

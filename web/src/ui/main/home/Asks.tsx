@@ -5,13 +5,15 @@ import { useBrowserActivity } from '../../../state/browsers'
 import { navigate } from '../../../state/router'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
+import { needsOf } from '../../kinds/app/connections-need'
+import { Needs } from '../../kinds/app/Needs'
 import { useChoosing } from '../../kinds/app/parts'
 import { Request } from '../../kinds/app/Request'
 import { requestIn } from '../../kinds/app/standing'
 import { ahead, storeOf, useAppState } from '../../kinds/app/store'
 import { AgentAvatar, Ask, faceOf } from '../../parts'
 import { changeLifecycle } from '../../sidebar/RowMenu'
-import { readApp } from './read'
+import { readApp, readConnections } from './read'
 
 const SIZE = 40
 /** How long an agent's question may wait for somebody who is looking at the page. */
@@ -33,12 +35,15 @@ export default function Asks({
   const needs = useBrowserActivity(project.id)?.needs ?? []
   const page = nodes.find((n) => n.kind === 'browser')
   const draft = project.lifecycle === 'draft' && project.draft
-  if (!draft && !apps.length && !(needs.length && page)) return null
+  if (!draft && !apps.publish.length && !apps.connect.length && !(needs.length && page)) return null
   return (
     <div className="asks">
       {draft ? <DraftAsk project={project} draft={draft} /> : null}
-      {apps.map((n) => (
+      {apps.publish.map((n) => (
         <AppAsk key={n.id} node={n} />
+      ))}
+      {apps.connect.map((n) => (
+        <Needs key={n.id} node={n} project={project} />
       ))}
       {page
         ? needs.map((n) => (
@@ -86,21 +91,31 @@ function DraftAsk({ project, draft }: { project: Project; draft: NonNullable<Pro
   )
 }
 
-/** The apps an agent asked the owner to put live. */
-function useAskingApps(project: Project, nodes: readonly TreeNode[], stamp: string): readonly TreeNode[] {
-  const [asking, setAsking] = useState<ReadonlySet<NodeId>>(new Set())
-  const decides = can(project, 'owner') && !isReadOnly(project)
-  const apps = decides ? nodes.filter((n) => n.kind === 'app' && !n.pending).slice(0, MOST) : []
+type Asking = { readonly publish: ReadonlySet<NodeId>; readonly connect: ReadonlySet<NodeId> }
+const nobody: Asking = { publish: new Set(), connect: new Set() }
+
+/** The apps an agent asked the owner to put live, and those that wait for this person to connect something. */
+function useAskingApps(project: Project, nodes: readonly TreeNode[], stamp: string) {
+  const [asking, setAsking] = useState(nobody)
+  const owner = can(project, 'owner')
+  const apps = isReadOnly(project) ? [] : nodes.filter((n) => n.kind === 'app' && !n.pending).slice(0, MOST)
   const key = apps.map((n) => n.id).join()
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for the nodes
   useEffect(() => {
-    if (!apps.length) return setAsking(new Set())
+    if (!apps.length) return setAsking(nobody)
     let live = true
     const look = async (at: string) => {
-      const found = await Promise.all(apps.map((n) => readApp(n, at)))
+      const found = await Promise.all(
+        apps.map(async (n) => {
+          const app = await readApp(n, at)
+          const connections = app?.connects ? await readConnections(n) : null
+          return { publish: owner && !!app && !!requestIn(app), connect: needsOf(connections, owner).length > 0 }
+        }),
+      )
       if (!live) return
-      setAsking(new Set(apps.filter((_, i) => found[i] && requestIn(found[i])).map((n) => n.id)))
+      const those = (what: keyof Asking) => new Set(apps.filter((_, i) => found[i]?.[what]).map((n) => n.id))
+      setAsking({ publish: those('publish'), connect: those('connect') })
     }
     void look(stamp)
     const timer = setInterval(() => {
@@ -110,9 +125,12 @@ function useAskingApps(project: Project, nodes: readonly TreeNode[], stamp: stri
       live = false
       clearInterval(timer)
     }
-  }, [key, stamp])
+  }, [key, stamp, owner])
 
-  return apps.filter((n) => asking.has(n.id))
+  return {
+    publish: apps.filter((n) => asking.publish.has(n.id)),
+    connect: apps.filter((n) => asking.connect.has(n.id)),
+  }
 }
 
 function AppAsk({ node }: { node: TreeNode }) {
@@ -133,7 +151,7 @@ function AppAsk({ node }: { node: TreeNode }) {
           onPublish={() => choosing.publish(asked)}
           onPreview={() => {
             // Its own page shows it, under the same question.
-            store.openWith(asked.buildId)
+            store.openWith({ preview: asked.buildId })
             navigate({ name: 'node', projectId: node.projectId, nodeId: node.id })
           }}
           onIgnore={() => void choosing.ignore(asked)}

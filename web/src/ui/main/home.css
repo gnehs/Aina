@@ -83,6 +83,10 @@ button.home-icon {
   display: grid;
   gap: 10px;
   margin-bottom: 32px;
+
+  &:empty {
+    display: none;
+  }
 }
 
 .home-empty {

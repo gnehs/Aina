@@ -1361,7 +1361,7 @@ const words = {
       field_not_declared: '內文裡用了 aina.json 沒有宣告的欄位。要用的欄位都寫進 connect 的 fields，上線後請人重選一次',
       not_agreed: '這個 APP 還連不到這個服務：版本還沒上線過，或擁有者關掉了。擁有者可以在 APP 節點的「詳細資訊」打開',
       not_connected:
-        '還沒有可以用的金鑰或項目，或選的時候宣告的欄位和現在不同。請在 APP 節點的「詳細資訊」貼上金鑰，或從密碼管理器選一項',
+        '還沒有可以用的金鑰或項目，或選的時候宣告的欄位和現在不同。請到專案首頁，或 APP 節點的「詳細資訊」，貼上金鑰或從密碼管理器選一項',
       read_only: '這裡只能送 GET 和 HEAD。要寫入，aina.json 的 write 要填 true 並上線；預覽和開發中一律只讀',
       read_only_key: '貼這把金鑰的人只讓 APP 讀取。要寫入，請他在 APP 節點的「詳細資訊」重新貼上，選「也能修改」',
       bad_request:

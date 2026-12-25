@@ -2061,6 +2061,15 @@ export const text: WebWords = {
           closed: '你之前关掉了这个网址，选了会重新打开。',
           new: '选了会先打开这个网址，预览也连得到。',
         },
+        /** The card on the project's own page. */
+        card: {
+          suggested: (agent: string, app: string, item: string, host: string) =>
+            `${agent} 推荐让“${app}”用“${item}”登录 ${host}`,
+          wantsLogin: (app: string, host: string) => `“${app}”要登录 ${host}`,
+          wantsKey: (app: string, host: string) => `“${app}”要连接 ${host}`,
+          byAina: 'Aina 推荐：可选的条目里，只有这一项行了这个网站。',
+          noSite: (host: string) => `这一项能用的网站没有 ${host}`,
+        },
         wants: (fields: string) => `要的字段：${fields}`,
         choose: '用哪一项',
         use: '用这一项',

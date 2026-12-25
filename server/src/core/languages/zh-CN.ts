@@ -1354,7 +1354,7 @@ const words = {
       field_not_declared: '正文里用了 aina.json 没有声明的字段。要用的字段都写进 connect 的 fields，上线后请人重选一次',
       not_agreed: '这个 APP 还连不到这个服务：版本还没上线过，或所有者关掉了。所有者可以在 APP 节点的“详细信息”打开',
       not_connected:
-        '还没有可以用的密钥或条目，或选的时候声明的字段和现在不同。请在 APP 节点的“详细信息”粘贴密钥，或从密码管理器选一项',
+        '还没有可以用的密钥或条目，或选的时候声明的字段和现在不同。请到项目首页，或 APP 节点的“详细信息”，粘贴密钥或从密码管理器选一项',
       read_only: '这里只能送 GET 和 HEAD。要写入，aina.json 的 write 要填 true 并上线；预览和开发中一律只读',
       read_only_key: '贴这把密钥的人只让 APP 读取。要写入，请他在 APP 节点的“详细信息”重新粘贴，选“也能修改”',
       bad_request:

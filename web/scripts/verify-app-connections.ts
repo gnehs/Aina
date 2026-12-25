@@ -4,8 +4,9 @@
  * may change things with one and closes an address, 小布 as a member pastes his own on a phone. 小安 publishes
  * each version herself here: what goes live by itself is verify-next-steps.ts's. No app has a server side
  * here, so nothing is called: src/actions/app-connections.test.ts is where calls are tried.
- * Last, connections that sign in: 小安 adds items where they are asked for, is told which fields one lacks, and
- * 小布 sees no account of hers.
+ * Then connections that sign in: 小安 adds items where they are asked for, is told which fields one lacks, and
+ * 小布 sees no account of hers. Last, the cards on the project's own page: what the agent suggested, what Aina
+ * itself would pick, one that lacks the site, and one press that binds.
  *
  * Screenshots go to web/out/app-connections/, the chosen ones to docs/decisions/assets/app-connections-*.png.
  * Exits non-zero on any failed step or console error.
@@ -66,6 +67,8 @@ const { step, open, shot, finish } = createScript({
     'login-add-dark': 'app-connections-login-dark',
     'login-set-mobile': 'app-connections-login-mobile',
     'login-choose': 'app-connections-login-choose',
+    'home-cards': 'app-connections-home',
+    'home-cards-mobile-dark': 'app-connections-home-mobile-dark',
     'publish-both': 'app-connections-publish',
     'publish-both-mobile-dark': 'app-connections-publish-mobile-dark',
   },
@@ -308,6 +311,16 @@ try {
       buildId: seen.live.buildId,
       shown: seen.access.exposes.map((e) => e.id),
     })
+    // On the project's page too, and only what is his own to give.
+    await bob.page.goto(`${BASE}/p/${projectId}`)
+    const asked = bob.page.locator('.asks .ask')
+    await asked.filter({ hasText: '「相簿」要連接 photos.example.com' }).waitFor()
+    assert((await asked.count()) === 1, 'asked for what is not his to give')
+    await checkNoOverflow(bob.page, '.asks')
+    await dismissToasts(bob.page)
+    await shot(bob.page, 'home-member-key-mobile')
+    await asked.getByRole('button', { name: /^連接/ }).click()
+    await row(bob.page, 'immich').getByLabel('你的 photos.example.com 金鑰').waitFor()
     await toApp(bob.page)
     await bob.page.getByText('連接你的 photos.example.com，這個 APP 才看得到你的資料').waitFor()
     await shot(bob.page, 'member-bar-mobile')
@@ -729,6 +742,96 @@ try {
     await button(page, gone).click()
     await button(page, gone).waitFor({ state: 'detached' })
     assert(!server.log().includes(PASSWORD), 'the password is in the log')
+  })
+
+  await step(page, '專案首頁：AI 夥伴推薦的、Aina 推薦的和缺網站的各一張卡片，按一下就綁好', async () => {
+    if (!mcp) throw new Error('no agent')
+    const signIn = (host: string) => ({ url: `https://${host}.example.com`, login: 'project', write: true })
+    const wants = { bank: signIn('bank'), einvoice: signIn('invoice'), tax: signIn('tax') }
+    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: wants }) }, '首頁')
+    assert(said.includes('建置成功'), said)
+    await goLive()
+    const keep = async (name: string, site: string) =>
+      (
+        await call<{ id: string }>(page, 'secrets.save_project', {
+          ...{ projectId, kind: 'login', name, sites: [`${site}.example.com`], agents: true },
+          fields: [
+            { name: '帳號', kind: 'text', role: 'username', value: `${site}@example.com` },
+            { name: '密碼', kind: 'hidden', role: 'password', value: PASSWORD },
+          ],
+        })
+      ).id
+    const bank = await keep('網路銀行', 'bank')
+    await keep('報稅', 'tax')
+    const listed = must(await tool<{ secrets: { id: string; name: string }[] }>(mcp, 'list_secrets', {}))
+    const old = listed.secrets.find((x) => x.name === '電子發票')
+    assert(old, 'the agent does not see the item')
+    const suggest = async (name: string, secretId: string, note: string) =>
+      must(
+        await tool<{ ready: boolean }>(mcp as Awaited<ReturnType<typeof connect>>, 'suggest_login', {
+          ...{ projectId, nodeId: album, name, secretId, note, reason: '讓 APP 登入' },
+        }),
+      )
+    assert((await suggest('bank', bank, '這是你平常登入網銀用的那一組')).ready, 'not ready')
+    assert(!(await suggest('einvoice', old.id, '名稱是電子發票')).ready, 'the site is not listed')
+
+    await page.goto(`${BASE}/p/${projectId}`)
+    const card = (p: Page, title: string) => p.locator('.asks .ask').filter({ hasText: title })
+    const bankCard = card(page, `${AGENT} 推薦讓「相簿」用「網路銀行」登入 bank.example.com`)
+    const lacking = card(page, `用「電子發票」登入 invoice.example.com`)
+    const own = card(page, '「相簿」要登入 tax.example.com')
+    await bankCard.getByText('這是你平常登入網銀用的那一組').waitFor()
+    await bankCard.getByText('這個 APP 會把這些欄位送到 bank.example.com，但看不到內容').waitFor()
+    await bankCard.getByText('要的欄位：帳號、密碼').waitFor()
+    await lacking.getByText('這一項能用的網站沒有 invoice.example.com').waitFor()
+    assert(!(await lacking.getByRole('button', { name: /^用這一項/ }).count()), 'one press on what cannot be used')
+    await own.getByText('Aina 推薦').waitFor()
+    await checkNoOverflow(page, '.asks')
+    assert((await checkIconsOpaque(page)).length === 0, 'faded icons')
+    await dismissToasts(page)
+    await shot(page, 'home-cards')
+    await own.scrollIntoViewIfNeeded()
+    await shot(page, 'home-aina')
+    const state = await ann.context.storageState()
+    for (const [name, look] of [
+      ['home-cards-mobile', { dark: false, mobile: true }],
+      ['home-cards-mobile-dark', { dark: true, mobile: true }],
+    ] as const) {
+      const phone = await open(browser, { ...look, state })
+      await phone.page.goto(`${BASE}/p/${projectId}`)
+      await card(phone.page, '「相簿」要登入 tax.example.com').waitFor()
+      await dismissToasts(phone.page)
+      await checkNoOverflow(phone.page, '.asks')
+      await shot(phone.page, name)
+      // Choosing another one lands on the app, with its details at the connections.
+      await card(phone.page, '「相簿」要登入 tax.example.com')
+        .getByRole('button', { name: /^換一項/ })
+        .click()
+      await row(phone.page, 'tax').waitFor()
+      assert(await row(phone.page, 'tax').getByRole('radio', { name: /報稅/ }).isChecked(), 'not preselected')
+      await shot(phone.page, `${name}-choose`)
+      await phone.context.close()
+    }
+
+    await lacking.getByRole('button', { name: /^到密碼管理器補/ }).click()
+    await page.getByRole('dialog').getByText('電子發票').first().waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    await bankCard.getByRole('button', { name: /^換一項/ }).click()
+    await row(page, 'bank')
+      .getByRole('radio', { name: /網路銀行/ })
+      .waitFor()
+    await details(page).locator('[aria-labelledby="app-reach"]:focus').waitFor()
+    await page.goBack()
+
+    await bankCard.getByRole('button', { name: /^用這一項/ }).click()
+    await bankCard.waitFor({ state: 'detached' })
+    await own.getByRole('button', { name: /^用這一項/ }).click()
+    await own.waitFor({ state: 'detached' })
+    await lacking.waitFor()
+    await hasNoKey(page)
+    await shot(page, 'home-lacking')
+    await dismissToasts(page)
   })
 
   await browser.close()
