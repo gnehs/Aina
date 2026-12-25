@@ -202,6 +202,18 @@ describe.skipIf(!able)('packages of a project', () => {
     }
   })
 
+  test('do not keep a command from running where ~/app leads nowhere', async () => {
+    const t = await started()
+    await t.app(A)
+    await t.clear(A)
+    await t.sh(A, 'cd ~ && mv app app2 && ln -s app app')
+    expect(await t.sh(A, 'echo ran')).toMatchObject({ code: 0, out: 'ran' })
+    await t.sh(A, 'cd ~ && rm app && echo mine > app')
+    expect(await t.sh(A, 'cat ~/app')).toMatchObject({ code: 0, out: 'mine' })
+    await t.sh(A, 'cd ~ && rm app && mv app2 app')
+    expect((await t.sh(A, use)).out).toBe('found')
+  })
+
   test('come back after a crash in the middle of it', async () => {
     const t = await started()
     await t.app(A)
