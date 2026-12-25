@@ -32,7 +32,7 @@ import {
   stopServer,
   tool,
 } from './harness'
-import { closeSettings, settingsDialog } from './settings'
+import { closeSettings, itemDialog, settingsDialog } from './settings'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3987)
 const BASE = `http://localhost:${PORT}`
@@ -670,12 +670,15 @@ try {
     await einvoice.getByRole('button', { name: '到密碼管理器補「備用帳號」' }).click()
     const dialog = settingsDialog(page)
     await dialog.getByRole('button', { name: '修改「備用帳號」' }).click()
-    await dialog.getByRole('button', { name: '加欄位' }).click()
-    const added = dialog.locator('.secret-field').last()
+    const editor = itemDialog(page)
+    await editor.getByRole('button', { name: '加欄位' }).click()
+    const added = editor.locator('.secret-field').last()
+    // The new field takes the focus a frame later, which would take what is typed into the next one.
+    await added.getByLabel('欄位名稱').and(page.locator(':focus')).waitFor()
     await added.getByLabel('欄位名稱').fill('身分證字號')
     await added.locator('input[type="password"]').fill('made-up-id-1')
-    await dialog.getByRole('button', { name: '儲存' }).click()
-    await dialog.locator('form.secret-form').waitFor({ state: 'detached' })
+    await editor.getByRole('button', { name: '儲存' }).click()
+    await editor.waitFor({ state: 'hidden' })
     await closeSettings(page)
     // Read again as the settings close.
     const spare = einvoice.getByRole('radio', { name: /備用帳號/ })

@@ -41,6 +41,9 @@ const keyboards: Partial<Record<TemplateName, 'tel' | 'email'>> = { phone: 'tel'
 const keyboardOf = (name: string) =>
   (Object.entries(keyboards) as [TemplateName, 'tel' | 'email'][]).find(([at]) => t.templates[at] === name)?.[1]
 
+/** A dialog looks for the attribute to give its first focus to, and React's `autoFocus` leaves none. */
+const marked = (input: HTMLInputElement | null) => input?.setAttribute('autofocus', '')
+
 /**
  * A new item or a stored one. What is hidden never comes back: left empty, it stays, unless it could then go
  * somewhere it could not before.
@@ -139,6 +142,7 @@ export function ItemForm({
           autoComplete="off"
           // biome-ignore lint/a11y/noAutofocus: only when the person just asked for this form
           autoFocus={focus}
+          ref={focus ? marked : undefined}
           value={name}
           onChange={(e) => setName(e.currentTarget.value)}
           placeholder={t.namePlaceholder[kind]}

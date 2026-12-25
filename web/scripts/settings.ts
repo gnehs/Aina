@@ -42,6 +42,9 @@ export async function openSettings(page: Page, section: Section) {
   await heading.waitFor()
 }
 
+/** The dialog of the password manager with a new item or a stored one, which lies over the settings. */
+export const itemDialog = (page: Page) => page.getByRole('dialog', { name: /^(新增項目$|修改「)/ })
+
 export async function closeSettings(page: Page) {
   await settingsDialog(page).getByRole('button', { name: '關閉設定' }).click()
   await settingsDialog(page).waitFor({ state: 'hidden' })

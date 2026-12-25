@@ -22,6 +22,7 @@ import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain, kindMarks } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel, setSidebarAway, useSidebarAway } from '../overlays'
+import { AddSlot } from '../passwords/AddButton'
 import { HIDE_KEYS, HIDE_SHORTCUT } from '../sidebar/Sidebar'
 import { Switcher } from '../sidebar/Switcher'
 import { Details, DetailsButton } from './Details'
@@ -154,6 +155,7 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
           </>
         ) : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}
+        {project && route.name === 'passwords' ? <AddSlot /> : null}
       </header>
 
       <div className="main-body">

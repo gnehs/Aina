@@ -1,4 +1,4 @@
-import { AinaIcon, Button, Loading, SegmentedControl } from '@aina/ui'
+import { AinaIcon, Button, Dialog, Loading, SegmentedControl } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/passwords.css'
 import { useCallback, useEffect, useId, useState } from 'react'
@@ -9,12 +9,19 @@ import { notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { Confirm } from '../share/parts'
+import { TitlebarAdd } from './AddButton'
 import { ItemForm } from './ItemForm'
 import { type Item, type ItemValues, type Kind, kinds } from './item'
 
 type Named = Output<'secrets.of_project'>['names'][number]
 type Listing = { readonly secrets: readonly Item[]; readonly names: readonly Named[]; readonly manages: boolean }
 const t = text.secrets
+/** The dialog with a form: a new item of some kind, or a stored one. It stays filled while it closes. */
+type Editor = { readonly nth: number; readonly open: boolean } & (
+  | { readonly item: Item }
+  /** `switched`: the focus is on the choice of kind, and stays there. */
+  | { readonly item: null; readonly kind: Kind; readonly switched: boolean }
+)
 /** The names are written where the icon is, for the build to bring their drawings (web/icons.ts). */
 const KindIcon = ({ kind }: { kind: Kind }) => (
   <AinaIcon
@@ -36,9 +43,7 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
   const projectId = of === 'me' ? null : of.id
   const readOnly = of !== 'me' && isReadOnly(of)
   const [listing, setListing] = useState<Listing | null>(null)
-  const [editing, setEditing] = useState<string | null>(null)
-  /** `switched`: the focus is on the choice of kind, and stays there. */
-  const [adding, setAdding] = useState<{ kind: Kind; switched: boolean } | null>(null)
+  const [editor, setEditor] = useState<Editor | null>(null)
   const [removing, setRemoving] = useState<Item | null>(null)
 
   const load = useCallback(async () => {
@@ -53,17 +58,20 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
     start()
   }, [load])
 
-  const saved = async (name: string) => {
-    notify(t.saved(name), { type: 'success' })
-    setEditing(null)
-    setAdding(null)
-    await load()
-  }
+  /** Each opening gets a form of its own, even one that comes before the last has finished closing. */
+  const openEditor = (item: Item | null) =>
+    setEditor((last) => {
+      const opened = { nth: (last?.nth ?? 0) + 1, open: true }
+      return item ? { ...opened, item } : { ...opened, item, kind: 'login', switched: false }
+    })
+  const closeEditor = () => setEditor((e) => e && { ...e, open: false })
   const save = async (values: ItemValues) => {
     await (projectId
       ? api.call('secrets.save_project', { projectId, ...values })
       : api.call('secrets.save_mine', values))
-    await saved(values.name)
+    notify(t.saved(values.name), { type: 'success' })
+    closeEditor()
+    await load()
   }
   const remove = async (s: Item) => {
     setRemoving(null)
@@ -92,7 +100,21 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
   const empty = !(manages ? secrets.length : names.length)
   return (
     <section className="secrets" aria-labelledby={titleId}>
-      {projectId ? null : <h2 id={titleId}>{t.myTitle}</h2>}
+      {projectId ? (
+        changes ? (
+          <TitlebarAdd onClick={() => openEditor(null)} />
+        ) : null
+      ) : (
+        <div className="secrets-head">
+          <h2 id={titleId}>{t.myTitle}</h2>
+          {changes ? (
+            <Button small onClick={() => openEditor(null)}>
+              <AinaIcon name="add" />
+              {t.add}
+            </Button>
+          ) : null}
+        </div>
+      )}
       <p className="secrets-about">{!manages ? t.memberHint : projectId ? t.projectHint : t.myHint}</p>
       {readOnly ? <p className="secrets-about">{t.archived}</p> : null}
       {empty ? <p className="secrets-empty">{t.empty}</p> : null}
@@ -105,15 +127,7 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
                   <About item={s} />
                   {changes ? (
                     <span className="item-actions">
-                      <Button
-                        small
-                        variant="ghost"
-                        aria-label={t.editOf(s.name)}
-                        onClick={() => {
-                          setAdding(null)
-                          setEditing(s.id)
-                        }}
-                      >
+                      <Button small variant="ghost" aria-label={t.editOf(s.name)} onClick={() => openEditor(s)}>
                         {t.edit}
                       </Button>
                       <Button
@@ -126,9 +140,6 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
                         {t.remove}
                       </Button>
                     </span>
-                  ) : null}
-                  {changes && editing === s.id ? (
-                    <ItemForm kind={s.kind} item={s} onSave={save} onClose={() => setEditing(null)} />
                   ) : null}
                 </li>
               ))
@@ -143,36 +154,33 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
               ))}
         </ul>
       )}
-      {!changes ? null : adding ? (
-        <div className="secret-new">
-          <SegmentedControl<Kind>
-            label={t.kindLabel}
-            options={kinds.map((k) => ({ value: k, label: t.kinds[k] }))}
-            value={adding.kind}
-            onChange={(kind) => setAdding({ kind, switched: true })}
-          />
-          <ItemForm
-            key={adding.kind}
-            kind={adding.kind}
-            item={null}
-            focus={!adding.switched}
-            onSave={save}
-            onClose={() => setAdding(null)}
-          />
-        </div>
-      ) : (
-        <div className="form-actions">
-          <Button
-            small
-            onClick={() => {
-              setEditing(null)
-              setAdding({ kind: 'login', switched: false })
-            }}
-          >
-            {t.add}
-          </Button>
-        </div>
-      )}
+      <Dialog
+        title={editor?.item ? t.editOf(editor.item.name) : t.addTitle}
+        open={changes && (editor?.open ?? false)}
+        onOpenChange={(open) => !open && closeEditor()}
+        onClosed={() => setEditor(null)}
+      >
+        {editor ? (
+          <div className="secret-dialog" key={editor.nth}>
+            {editor.item ? null : (
+              <SegmentedControl<Kind>
+                label={t.kindLabel}
+                options={kinds.map((k) => ({ value: k, label: t.kinds[k] }))}
+                value={editor.kind}
+                onChange={(kind) => setEditor({ ...editor, kind, switched: true })}
+              />
+            )}
+            <ItemForm
+              key={editor.item ? editor.item.id : editor.kind}
+              kind={editor.item ? editor.item.kind : editor.kind}
+              item={editor.item}
+              focus={editor.item !== null || !editor.switched}
+              onSave={save}
+              onClose={closeEditor}
+            />
+          </div>
+        ) : null}
+      </Dialog>
       <Confirm
         open={removing !== null}
         title={t.removeTitle(removing?.name ?? '')}
