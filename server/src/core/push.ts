@@ -11,10 +11,12 @@ export type PushKind = (typeof pushKinds)[number]
 export type PushFact = {
   readonly userId: UserId
   readonly projectId: ProjectId
-  /** Which thing it is: the same one is told once. */
+  /** Which thing it is. Said again while it still waits to be sent, it is not sent twice. */
   readonly id: string
   /** Whether it still waits. Asked when it is about to be sent, after the person's access was checked. */
   holds(): boolean
+  /** It is on one of their devices. */
+  arrived?(): void
 } & (
   | {
       /** A request in the person's browser. `nodeId` null: the project shows none in its tree. */

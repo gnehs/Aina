@@ -815,7 +815,8 @@ export function createApps(deps: AppDeps) {
       builds.request(store, latest.id, { at: iso(), note, by: meta.actor })
       const { owner, id: projectId } = h.project
       const { actor } = h.session
-      if (actor.kind !== 'human' || actor.userId !== owner) {
+      // Asked for again, it is the same request. After the owner turned it down it is a new one.
+      if (!latest.requested && (actor.kind !== 'human' || actor.userId !== owner)) {
         deps.tell({
           ...{ what: 'publish_asked', userId: owner, projectId, nodeId, number: latest.number, id: latest.id },
           holds() {

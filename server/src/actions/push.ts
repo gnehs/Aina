@@ -165,8 +165,6 @@ export function createPush(deps: {
 
   // ── Sending ──────────────────────────────────────────────────────────────────────────────────────
 
-  /** Things already told of, oldest first. */
-  const told = new Set<string>()
   /** By device and group, oldest first. */
   const rung = new Map<string, Rung>()
   /** Everything not over yet, by person. */
@@ -346,6 +344,7 @@ export function createPush(deps: {
     if (arrival.kind === 'arrived') {
       const mine = rung.get(placeOf(job))
       if (mine) mine.arrivedAt = at()
+      fact.arrived?.()
     }
     if (arrival.kind !== 'later') return over(job)
     const step = timing.retryMs[job.tries++]
@@ -357,13 +356,12 @@ export function createPush(deps: {
   /** Never throws and waits for nothing: what happened has happened, whether anybody hears of it or not. */
   function tell(fact: PushFact): void {
     try {
-      const key = `${fact.what} ${fact.userId} ${fact.id}`
-      if (told.has(key)) return
-      told.add(key)
-      if (told.size > timing.remembered) told.delete(told.values().next().value ?? key)
       const plan = planOf(fact, at())
+      const theirs = [...(pending.get(fact.userId) ?? [])]
+      const waits = (device: PushDeviceId) =>
+        theirs.some((j) => j.device === device && j.fact.what === fact.what && j.fact.id === fact.id)
       for (const { id } of store.devicesOf(fact.userId))
-        add({ device: id, fact, plan, tries: 0, state: 'line', behind: [], timer: null })
+        if (!waits(id)) add({ device: id, fact, plan, tries: 0, state: 'line', behind: [], timer: null })
     } catch (error) {
       deps.log('push', error)
     }
