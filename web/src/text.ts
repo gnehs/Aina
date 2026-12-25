@@ -3317,6 +3317,7 @@ export const text = {
     clearable: (size: string) => `${size} 是裝好的套件，可以清理。下次用終端機時會自動裝回來。`,
     cleared: (size: string) => `已清理 ${size}`,
     clearing: '還在清理，過一會再回來看',
+    nothingToClear: '現在沒有東西可以清理',
   },
   secrets: {
     title: '密碼管理器',

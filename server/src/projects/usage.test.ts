@@ -138,7 +138,7 @@ test('with the terminal program unreachable the working folder is unknown and th
 })
 
 /** A terminal program that answers as told. `failing`: one too old to know what it is asked. */
-async function withTerminal(answers: { clearable: number; busy: boolean; failing: boolean }) {
+async function withTerminal(answers: { clearable: number | null; busy: boolean; failing: boolean }) {
   const dir = tempDir('aina-usage-world')
   const asked: { name: string; project: string }[] = []
   const w = createWorld(dir, {
@@ -181,18 +181,24 @@ test('the owner is told how much of the terminal can be cleared, an admin is not
 })
 
 test('the owner clears it, archived or not, and is told why when something runs there', async () => {
-  const answers = { clearable: 5_000_000, busy: false, failing: false }
+  const answers: Parameters<typeof withTerminal>[0] = { clearable: 5_000_000, busy: false, failing: false }
   const { w, bob, his, asked } = await withTerminal(answers)
   const clear = () => w.invoke(bob.session, 'projects.clear_terminal', { projectId: his })
   expect(await clear()).toMatchObject({ ok: true, value: { cleared: 5_000_000 } })
   answers.busy = true
   expect(await clear()).toMatchObject({ ok: false, error: { code: 'not_allowed', message: text.terminal.inUse } })
   answers.busy = false
+  // Still at it is not the same as nothing to clear.
+  for (const cleared of [null, 0]) {
+    answers.clearable = cleared
+    expect(await clear()).toMatchObject({ ok: true, value: { cleared } })
+  }
+  answers.clearable = 5_000_000
   await w.ok(bob.session, 'projects.retire', { projectId: his })
   expect(await clear()).toMatchObject({ ok: true, value: { cleared: 5_000_000 } })
   answers.failing = true
   expect(await clear()).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
-  expect(asked.map((a) => a.project)).toEqual([his, his, his, his])
+  expect(asked.map((a) => a.project)).toEqual([his, his, his, his, his, his])
 })
 
 test('nobody else clears it: no admin, no member, no AI agent and no app, and all are told the same', async () => {

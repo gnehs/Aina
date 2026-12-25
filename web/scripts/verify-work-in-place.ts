@@ -277,10 +277,10 @@ try {
     }
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     await phone.page.goto(`http://localhost:${PORT}/settings/storage`)
-    await (await shown(phone.page)).button.scrollIntoViewIfNeeded()
+    const there = await shown(phone.page)
+    await there.button.scrollIntoViewIfNeeded()
     await checkNoOverflow(phone.page, '.settings-body')
     await shot(phone.page, 'clear-mobile-dark')
-    await phone.context.close()
 
     const { id } = await use<{ id: string }>('run_command', { command: 'sleep 600', waitSeconds: 0, reason: '還在忙' })
     const { summary, button, size } = await shown(page)
@@ -294,6 +294,10 @@ try {
     await button.waitFor({ state: 'detached' })
     assert((await size()) !== before, `still ${before}`)
     assert(await summary.evaluate((e) => e === document.activeElement), 'the focus is lost with the button')
+    // The phone still shows what there was before.
+    await there.button.click()
+    await phone.page.getByText('現在沒有東西可以清理').waitFor()
+    await phone.context.close()
     const back = await run('cd app && bun run typecheck')
     assert(back.exitCode === 0 && back.output.includes('正在裝回來'), back.output)
     const again = await run('cd app && bun run typecheck')

@@ -3317,6 +3317,7 @@ export const text: WebWords = {
     clearable: (size: string) => `${size} 是装好的软件包，可以清理。下次用终端时会自动装回来。`,
     cleared: (size: string) => `已清理 ${size}`,
     clearing: '还在清理，过一会再回来看',
+    nothingToClear: '现在没有东西可以清理',
   },
   secrets: {
     title: '密码管理器',

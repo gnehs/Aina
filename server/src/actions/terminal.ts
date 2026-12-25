@@ -1072,8 +1072,8 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   const personSide = {
-    /** Clears the packages of a project, whenever it was last used (docs/decisions/74-terminal-space.md). */
-    async clear(h: Handle<'manage'>): Promise<{ cleared: number }> {
+    /** Clears the packages of a project, whenever it was last used (docs/decisions/74-terminal-space.md). null: still at it. */
+    async clear(h: Handle<'manage'>): Promise<{ cleared: number | null }> {
       if (h.role !== 'owner') return fail.notFound()
       personOf(h)
       const { value } = await askFor('clear', { project: h.project.id })

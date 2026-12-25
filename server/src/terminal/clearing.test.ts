@@ -268,6 +268,15 @@ describe.skipIf(!able)('packages of a project', () => {
     expect(cleared.bytes).toBeGreaterThan(3 * mb)
   })
 
+  test('are said to be going still when that takes longer than an answer may, and to be gone when they are', async () => {
+    const t = await started({ unusedMs: day, sweepMs: day, answerMs: 1 })
+    await t.app(A)
+    expect(await t.clear(A)).toEqual({ bytes: null, busy: false })
+    await waitFor(() => !t.there(A))
+    await t.restart({ unusedMs: day, sweepMs: day })
+    expect(await t.clear(A)).toEqual({ bytes: 0, busy: false })
+  })
+
   test('come back after a crash in the middle of it', async () => {
     const t = await started()
     await t.app(A)

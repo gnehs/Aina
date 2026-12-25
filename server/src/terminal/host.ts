@@ -64,7 +64,7 @@ export type HostConfig = Omit<Lookup, 'realDns'> & {
   /** Other than what servers in development are held to. */
   readonly dev?: Partial<DevLimits>
   /** Other than the times after which packages nobody uses are cleared. */
-  readonly clearing?: { readonly unusedMs: number; readonly sweepMs: number }
+  readonly clearing?: { readonly unusedMs: number; readonly sweepMs: number; readonly answerMs?: number }
 }
 
 type Command = {
@@ -1042,7 +1042,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       if (someoneIn(p) || running(p).length || p.helpers.size || works) return { bytes: 0, busy: true }
       if ([...transfers.values()].some((t) => t.project === project)) return { bytes: 0, busy: true }
       const done = clearing.clear(project, () => closeProject(p, 'idle'))
-      return { bytes: await Promise.race([done, Bun.sleep(answerMs).then(() => 0)]), busy: false }
+      const bytes = await Promise.race([done, Bun.sleep(config.clearing?.answerMs ?? answerMs).then(() => null)])
+      // Whoever came in meanwhile ended it.
+      return { bytes, busy: bytes === 0 && (someoneIn(p) || running(p).length > 0) }
     },
     async keep({ projects: ids }) {
       const all = problem() ? [] : [...new Set([...sandbox.projects(), ...clearing.noted()])]

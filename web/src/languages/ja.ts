@@ -3496,6 +3496,7 @@ export const text: WebWords = {
       `このうち${size}はインストール済みのパッケージで、削除できます。次にターミナルを使うときに自動で再インストールされます。`,
     cleared: (size: string) => `${size}を削除しました`,
     clearing: 'まだクリーンアップ中です。しばらくしてからもう一度確認してください',
+    nothingToClear: '今は削除できるものがありません',
   },
   secrets: {
     title: 'パスワードマネージャー',
