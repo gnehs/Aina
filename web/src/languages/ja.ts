@@ -2499,8 +2499,6 @@ export const text: WebWords = {
   } as Record<AgentAccess, string>,
 
   share: {
-    menu: 'メンバーと共有…',
-    agentsTitle: 'AIエージェントの権限',
     open: 'メンバーと共有',
     takesEffect: '削除したりロールを下げたりすると、相手とそのAIエージェントの次の操作から反映されます。',
     membersTitle: 'メンバー',

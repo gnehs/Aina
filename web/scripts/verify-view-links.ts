@@ -187,15 +187,13 @@ try {
     await dialog.waitFor({ state: 'hidden' })
   })
 
-  await step(page, '在成員與分享建立整個專案的連結，看得到目前開著的', async () => {
-    await page.goto(`${BASE}/p/${projectId}`)
-    await page.getByRole('button', { name: '成員與分享' }).click()
+  await step(page, '在專案設定建立整個專案的連結，看得到目前開著的', async () => {
+    await page.goto(`${BASE}/p/${projectId}/settings/links`)
     const links = page.getByRole('region', { name: '檢視連結' })
     await links.getByRole('textbox', { name: '「行程」的連結' }).waitFor()
     await links.scrollIntoViewIfNeeded()
     await shot(page, 'share-dialog-before')
-    await links.getByRole('button', { name: '建立連結' }).click()
-    const making = page.getByRole('dialog', { name: '分享整個專案' })
+    const making = links
     for (const said of [/看得到所有頁面，包括以後加的/, /隱藏的欄位和篩掉的列/, /每個檔案都能看和下載/])
       await making.getByText(said).waitFor()
     await making.getByRole('checkbox', { name: /也顯示專案的「檔案」/ }).check()
@@ -208,7 +206,7 @@ try {
     await shot(page, 'share-dialog')
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join(', '))
-    await checkNoOverflow(page, '.share')
+    await checkNoOverflow(page, '[role=dialog]')
   })
 
   const guest = await visitor(browser)
@@ -460,13 +458,12 @@ try {
     await mine.page.getByRole('textbox', { name: '「行程」的連結' }).waitFor()
     await shot(mine.page, 'page-dialog-mobile-dark')
     await checkNoOverflow(mine.page, '[role=dialog]')
-    await mine.page.goto(`${BASE}/p/${projectId}`)
-    await mine.page.getByRole('button', { name: '成員與分享' }).tap()
+    await mine.page.goto(`${BASE}/p/${projectId}/settings/links`)
     const links = mine.page.getByRole('region', { name: '檢視連結' })
     await links.getByRole('textbox', { name: '「整個專案」的連結' }).waitFor()
     await links.scrollIntoViewIfNeeded()
     await shot(mine.page, 'share-dialog-mobile-dark')
-    await checkNoOverflow(mine.page, '.share')
+    await checkNoOverflow(mine.page, '[role=dialog]')
   })
 
   await step(page, '登入中的人打開連結，看到的和訪客一樣', async () => {
@@ -478,8 +475,7 @@ try {
   })
 
   await step(page, '關閉前先問，按取消就什麼都沒變；關閉後，正在看的人幾秒內就看不到', async () => {
-    await page.goto(`${BASE}/p/${projectId}`)
-    await page.getByRole('button', { name: '成員與分享' }).click()
+    await page.goto(`${BASE}/p/${projectId}/settings/links`)
     const closing = async (name: string, answer: string) => {
       await page.getByRole('button', { name: `關閉「${name}」的連結` }).click()
       const asked = page.getByRole('alertdialog', { name: `關閉「${name}」的連結？` })
