@@ -6,7 +6,14 @@ import { watchBrowsers } from '../state/browsers'
 import { noteDrafts } from '../state/drafts'
 import { closeImport, useImportRequest } from '../state/imports'
 import { rememberPage } from '../state/lastView'
-import { closeSettings, navigate, projectOfRoute, useRoute, useSettingsSection } from '../state/router'
+import {
+  closeSettings,
+  navigate,
+  projectOfRoute,
+  useProjectSettings,
+  useRoute,
+  useSettingsSection,
+} from '../state/router'
 import { terminalActivity } from '../state/terminals'
 import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
@@ -24,7 +31,6 @@ import { OnOpen } from './OnOpen'
 import { hasArrived, hasLeft, setPanel, toggleSidebar, usePanel, useSidebarAway } from './overlays'
 import { AddedNotices } from './share/AddedNotices'
 import { AppNotices } from './share/AppNotices'
-import { ProjectDialogs } from './share/ShareButton'
 import { RowMenu } from './sidebar/RowMenu'
 import { Sidebar } from './sidebar/Sidebar'
 
@@ -36,6 +42,7 @@ const historyPanel = chunk(() => import('./HistoryPanel'))
 const uploadTray = chunk(() => import('./files/UploadTray'))
 const newProjectDialog = chunk(() => import('./NewProjectDialog'))
 const settingsDialog = chunk(() => import('./settings/SettingsDialog'))
+const projectSettingsDialog = chunk(() => import('./project-settings/ProjectSettingsDialog'))
 /** Each is one press away on every page. */
 const likely = [settingsDialog, historyPanel, newProjectDialog].map((of) => () => preload(of))
 
@@ -145,7 +152,6 @@ export default function Shell() {
         </>
       )}
       <RowMenu />
-      <ProjectDialogs />
       <AddedNotices />
       <AppNotices />
       <IconPicker />
@@ -163,6 +169,7 @@ export default function Shell() {
       <CommandPalette />
       <Panel of={newProjectDialog} name="newProject" />
       <OnOpen of={settingsDialog} open={useSettingsSection() !== null} props={{}} onClose={closeSettings} />
+      <OnOpen of={projectSettingsDialog} open={useProjectSettings() !== null} props={{}} onClose={closeSettings} />
       <ResetNotice />
       <WayIn />
     </div>

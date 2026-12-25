@@ -394,8 +394,7 @@
 }
 
 .share-foot {
-  margin: 0 calc(-1 * var(--aina-pad)) calc(-1 * var(--aina-pad));
-  padding: 14px var(--aina-pad);
+  padding-top: 14px;
   border-top: 1px solid var(--aina-line);
   font-size: 13px;
   color: var(--aina-ink-muted);

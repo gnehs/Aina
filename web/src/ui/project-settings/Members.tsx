@@ -1,19 +1,18 @@
-import { AinaIcon, Badge, ConfirmDialog, Dialog, MenuItem } from '@aina/ui'
+import { AinaIcon, Badge, ConfirmDialog, MenuItem } from '@aina/ui'
 import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { type AgentAccess, listedCeiling, type Project, underCeiling } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
-import { navigate } from '../../state/router'
+import { leaveProject } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { AgentAvatar, faceOf, PersonAvatar, SwitchRow } from '../parts'
 import { MoreMenu, Reading, useReading } from '../settings/parts'
-import { AddMember } from './AddMember'
-import { AgentAccessChoice } from './AgentAccessChoice'
-import { AgentAccessSelect } from './AgentAccessSelect'
-import { ProjectLinks } from './links'
-import { type GrantRole, RoleSelect } from './parts'
+import { AddMember } from '../share/AddMember'
+import { AgentAccessChoice } from '../share/AgentAccessChoice'
+import { AgentAccessSelect } from '../share/AgentAccessSelect'
+import { type GrantRole, RoleSelect } from '../share/parts'
 
 type Listing = Output<'members.list'>
 type Member = Listing['members'][number]
@@ -29,15 +28,7 @@ const said = (role: GrantRole) => ({ name: text.roles[role] ?? role, hint: text.
  * removes people, changes roles and hands the project over; everyone sees who is in and says what their
  * own agents may do.
  */
-export default function ShareDialog({
-  project,
-  open,
-  onOpenChange,
-}: {
-  project: Project
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
+export default function Members({ project }: { project: Project }) {
   const [listing, setListing] = useState<Listing | null>(null)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -50,7 +41,7 @@ export default function ShareDialog({
   const read = useCallback(async () => {
     if (access) setListing(await api.call('members.list', { projectId: project.id }))
   }, [access, project.id])
-  const reading = useReading(open ? read : null)
+  const reading = useReading(read)
   const reload = reading.again
 
   const run = async (work: () => Promise<string>) => {
@@ -114,10 +105,10 @@ export default function ShareDialog({
     setBusy(true)
     try {
       await api.call('members.leave', { projectId: project.id })
-      onOpenChange(false)
       notify(t.left(project.name), { type: 'success' })
+      // Home picks where to go from the list, which must no longer have this one.
       await workspace.refreshProjects()
-      navigate({ name: 'home' }, { replace: true })
+      leaveProject(project.id)
     } catch (error) {
       reportFailure(error)
     } finally {
@@ -149,7 +140,7 @@ export default function ShareDialog({
   }
 
   return (
-    <Dialog title={t.open} open={open} onOpenChange={onOpenChange}>
+    <>
       <div className="share">
         {owner ? (
           <AddMember
@@ -226,12 +217,7 @@ export default function ShareDialog({
             />
           </div>
         ) : null}
-        {owner ? (
-          <>
-            <ProjectLinks project={project} open={open} />
-            <p className="share-foot">{t.takesEffect}</p>
-          </>
-        ) : null}
+        {owner ? <p className="share-foot">{t.takesEffect}</p> : null}
       </div>
 
       <ConfirmDialog
@@ -243,7 +229,7 @@ export default function ShareDialog({
         danger={pending?.kind === 'leave'}
         onConfirm={() => (pending ? void confirmed(pending) : undefined)}
       />
-    </Dialog>
+    </>
   )
 }
 

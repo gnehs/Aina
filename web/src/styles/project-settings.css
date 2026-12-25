@@ -1,0 +1,72 @@
+/* A project's settings, in the frame of settings.css (docs/decisions/70-project-settings.md). */
+
+.project-title {
+  display: block;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.project-identity {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.project-glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-m);
+  background: none;
+  color: var(--aina-ink);
+
+  &:is(button) {
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    &:is(button):hover {
+      background: color-mix(in oklab, var(--aina-ink) 5%, var(--aina-paper));
+    }
+  }
+}
+
+.project-name {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+
+  & > dd {
+    min-height: 20px;
+    margin: 0;
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+}
+
+.project-lifecycle {
+  border-top: 1px solid var(--aina-line);
+}
+
+.project-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+
+  & h3 {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  & form {
+    display: grid;
+    gap: 14px;
+    margin-block-start: 8px;
+  }
+}

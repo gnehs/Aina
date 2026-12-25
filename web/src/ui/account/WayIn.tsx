@@ -11,7 +11,7 @@ import {
 import { useEffect } from 'react'
 import { api } from '../../api/client'
 import { notify, takeBack } from '../../state/feedback'
-import { openSettings, useSettingsSection } from '../../state/router'
+import { openSettings, useProjectSettings, useSettingsSection } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 
@@ -30,11 +30,12 @@ export async function leaveSafely(leave: () => void) {
 /**
  * For someone in by a link alone, such as the first admin: without a password or a passkey they are out for
  * good once they log out. It says so once in each tab and at 登入方式 in the settings, and is in the way of
- * nothing but the logging out: the settings fill a phone, where the notice would lie over their way back.
+ * nothing but the logging out: settings, the account’s or a project’s, fill a phone, where the notice would lie over their way back.
  */
 export function WayIn() {
   const missing = useWorkspace((s) => s.me?.canLogIn === false)
-  const inSettings = useSettingsSection() !== null
+  const mine = useSettingsSection() !== null
+  const inSettings = useProjectSettings() !== null || mine
   useEffect(() => {
     if (!missing || inSettings) return takeBack(NOTICE)
     if (sessionStorage.getItem(NOTICE)) return

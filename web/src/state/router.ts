@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { NodeId, ProjectId, RestorePointId } from '../domain'
+import { type ProjectSettingsAt, projectSettingsOfPath, projectSettingsPath } from './projectSettings'
 
 export type Route =
   | { name: 'home' }
@@ -11,7 +12,6 @@ export type Route =
   /** The calendar of all projects, which is in none of them. */
   | { name: 'all-calendar' }
   | { name: 'automation'; projectId: ProjectId }
-  | { name: 'passwords'; projectId: ProjectId }
 
 /**
  * `tableId`: the table of a database to show. Left out: the one last looked at.
@@ -48,7 +48,6 @@ export const filesRoute = (projectId: ProjectId, folder = '', more: Partial<File
 export const calendarRoute = (projectId: ProjectId): Route => ({ name: 'calendar', projectId })
 export const allCalendarRoute: Route = { name: 'all-calendar' }
 export const automationRoute = (projectId: ProjectId): Route => ({ name: 'automation', projectId })
-export const passwordsRoute = (projectId: ProjectId): Route => ({ name: 'passwords', projectId })
 
 /**
  * The sections of the settings dialog. Each has an address, so links, reloads and the trip to an identity
@@ -105,7 +104,6 @@ export function parseRoute(path: string, search = ''): Route {
     }
     if (parts[2] === 'calendar') return calendarRoute(projectId)
     if (parts[2] === 'automation') return automationRoute(projectId)
-    if (parts[2] === 'passwords') return passwordsRoute(projectId)
     return { name: 'project', projectId, ...(query.has('draft') ? { draft: true } : {}) }
   }
   if (parts[0] === 'calendar' && parts.length === 1) return allCalendarRoute
@@ -189,8 +187,6 @@ function pathOf(route: Route): string {
       return `/p/${encodeURIComponent(route.projectId)}/calendar`
     case 'automation':
       return `/p/${encodeURIComponent(route.projectId)}/automation`
-    case 'passwords':
-      return `/p/${encodeURIComponent(route.projectId)}/passwords`
     case 'files': {
       const path = ['p', route.projectId, 'files', ...route.folder.split('/').filter(Boolean)]
       const query = route.trash ? '?trash' : route.fileId ? `?file=${encodeURIComponent(route.fileId)}` : ''
@@ -198,6 +194,24 @@ function pathOf(route: Route): string {
     }
   }
 }
+
+/** What a dialog with an address of its own shows: the account's settings, or one project's. */
+type Overlay =
+  { readonly of: 'account'; readonly section: SettingsSection } | ({ readonly of: 'project' } & ProjectSettingsAt)
+
+const pathOfOverlay = (o: Overlay) => (o.of === 'account' ? settingsPaths[o.section] : projectSettingsPath(o))
+
+function overlayOfPath(path: string): Overlay | null {
+  const section = sectionOfPath(path)
+  if (section) return { of: 'account', section }
+  const at = projectSettingsOfPath(path)
+  return at && { of: 'project', ...at }
+}
+
+/** The list of a dialog's sections has the address of the first one. */
+const firstOf = (o: Overlay): Overlay =>
+  o.of === 'account' ? { of: 'account', section: 'profile' } : { ...o, section: 'general' }
+const isFirst = (o: Overlay) => pathOfOverlay(o) === pathOfOverlay(firstOf(o))
 
 /** Marks the history entry the dialog added, so closing it goes back to the one before. */
 const OPENED_HERE = 'settings'
@@ -209,15 +223,13 @@ const OPENED_HERE = 'settings'
 const PAST_LIST = 'settings/section'
 const PAST_LIST_ALONE = 'settings/section-alone'
 
-function isListOfSettings(): boolean {
-  return (
-    sectionOfPath(location.pathname) === 'profile' && history.state !== PAST_LIST && history.state !== PAST_LIST_ALONE
-  )
+function isListOfSections(o: Overlay | null): boolean {
+  return o !== null && isFirst(o) && history.state !== PAST_LIST && history.state !== PAST_LIST_ALONE
 }
 
 const listeners = new Set<() => void>()
-let section = sectionOfPath(location.pathname)
-let listed = isListOfSettings()
+let overlay = overlayOfPath(location.pathname)
+let listed = isListOfSections(overlay)
 let current = readAddress()
 const notify = () => {
   for (const l of listeners) l()
@@ -234,16 +246,17 @@ function goBack(steps = 1) {
 }
 const refresh = () => {
   goingBack = false
-  section = sectionOfPath(location.pathname)
-  listed = isListOfSettings()
-  if (section === null) current = readAddress()
+  // A view link has no settings: its own addresses are all after the `#`.
+  overlay = overlayOfPath(location.pathname)
+  listed = isListOfSections(overlay)
+  if (overlay === null) current = readAddress()
   notify()
 }
 window.addEventListener('popstate', refresh)
 
 export function navigate(route: Route, { replace = false } = {}) {
   // A correction of what is under the dialog, such as the first project for "home", does not close it.
-  if (replace && section !== null) {
+  if (replace && overlay !== null) {
     current = route
     notify()
     return
@@ -282,33 +295,53 @@ export function closeFile(route: FilesRoute) {
 }
 
 /** From the list of sections to one of them, so that Back returns to the list. */
-export function enterSettings(to: SettingsSection) {
-  history.pushState(history.state === OPENED_HERE ? PAST_LIST : PAST_LIST_ALONE, '', settingsPaths[to])
+function enterOverlay(to: Overlay) {
+  history.pushState(history.state === OPENED_HERE ? PAST_LIST : PAST_LIST_ALONE, '', pathOfOverlay(to))
   refresh()
 }
+
+function openOverlay(to: Overlay) {
+  const path = pathOfOverlay(to)
+  if (overlay && pathOfOverlay(overlay) === path) return
+  // Moving between sections is not a step to go back through.
+  if (overlay !== null) history.replaceState(history.state, '', path)
+  else history.pushState(OPENED_HERE, '', path)
+  refresh()
+}
+
+export const enterSettings = (section: SettingsSection) => enterOverlay({ of: 'account', section })
+export const openSettings = (section: SettingsSection) => openOverlay({ of: 'account', section })
+export const enterProjectSettings = (at: ProjectSettingsAt) => enterOverlay({ of: 'project', ...at })
+export const openProjectSettings = (at: ProjectSettingsAt) => openOverlay({ of: 'project', ...at })
 
 export function backToSettingsList() {
   if (history.state === PAST_LIST || history.state === PAST_LIST_ALONE) return goBack()
-  history.replaceState(history.state, '', settingsPaths.profile)
-  refresh()
-}
-
-export function openSettings(to: SettingsSection) {
-  if (section === to) return
-  // Moving between sections is not a step to go back through.
-  if (section !== null) history.replaceState(history.state, '', settingsPaths[to])
-  else history.pushState(OPENED_HERE, '', settingsPaths[to])
+  if (!overlay) return
+  history.replaceState(history.state, '', pathOfOverlay(firstOf(overlay)))
   refresh()
 }
 
 export function closeSettings() {
-  if (section === null) return
+  if (overlay === null) return
   if (history.state === OPENED_HERE) goBack()
   else if (history.state === PAST_LIST) goBack(2)
   else {
     history.replaceState(null, '', hrefOf(current))
     refresh()
   }
+}
+
+/**
+ * The project was deleted or left from here, and is gone from the list: its settings close, and a page of it
+ * under them, or of the dialog's own address, gives way to home.
+ */
+export function leaveProject(projectId: ProjectId) {
+  // Closing may be on its way already, the project having gone from the list.
+  if (goingBack) return void window.addEventListener('popstate', () => leaveProject(projectId), { once: true })
+  if (projectOfRoute(current) === projectId) {
+    history.replaceState(null, '', '/')
+    refresh()
+  } else if (overlay?.of === 'project' && overlay.projectId === projectId) closeSettings()
 }
 
 /**
@@ -325,8 +358,8 @@ export function openHere(href: string): boolean {
     navigate(pageOfLink(shared.projectId, page))
     return true
   }
-  const to = sectionOfPath(url.pathname)
-  if (to !== null) openSettings(to)
+  const to = overlayOfPath(url.pathname)
+  if (to !== null) openOverlay(to)
   else if (parseRoute(url.pathname).name !== 'home') navigate(parseRoute(url.pathname, url.search))
   else return false
   return true
@@ -343,9 +376,14 @@ export function useRoute(): Route {
   return useSyncExternalStore(subscribe, () => current)
 }
 
-/** The open section of the settings dialog, or null while it is closed. */
+/** The open section of the account's settings, or null while they are closed. */
 export function useSettingsSection(): SettingsSection | null {
-  return useSyncExternalStore(subscribe, () => section)
+  return useSyncExternalStore(subscribe, () => (overlay?.of === 'account' ? overlay.section : null))
+}
+
+/** Whose settings are open and at which section, or null while no project's are. */
+export function useProjectSettings(): ProjectSettingsAt | null {
+  return useSyncExternalStore(subscribe, () => (overlay?.of === 'project' ? overlay : null))
 }
 
 /** Whether the address is the list of sections itself, for screens that show it on its own. */

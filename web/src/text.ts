@@ -236,6 +236,22 @@ export const text = {
     retired: (name: string) => `已封存「${name}」，內容變成唯讀`,
     activated: (name: string) => `「${name}」恢復使用中`,
     draftKept: (name: string) => `已啟用「${name}」`,
+    settings: '專案設定…',
+  },
+
+  /** One project's settings, in a dialog of its own. */
+  projectSettings: {
+    title: (name: string) => `「${name}」的設定`,
+    /** The same words as the menu's, where it opens nothing more to choose. */
+    palette: '專案設定',
+    members: '成員與 AI 夥伴',
+    name: '名稱',
+    lifecycle: '封存和刪除',
+    retireHint: '內容變成唯讀，隨時可以取消封存。',
+    activateHint: '這個專案已封存，內容是唯讀的。',
+    draftHint: '這是草稿。啟用後就和其他專案一樣。',
+    delete: '刪除專案',
+    deleteHint: '內容全部永久刪除，救不回來。',
   },
 
   icons: {
@@ -2354,8 +2370,9 @@ export const text = {
   } as Record<AgentAccess, string>,
 
   share: {
-    open: '成員與分享',
     menu: '成員與分享…',
+    agentsTitle: 'AI 夥伴權限',
+    open: '成員與分享',
     takesEffect: '移除或降級後，對方和他的 AI 夥伴下一個動作就生效。',
     membersTitle: '成員',
     owner: '擁有者',
@@ -2409,7 +2426,6 @@ export const text = {
     role: '角色',
     add: '加入',
     added: (name: string, role: string) => `已加入${name}，角色是「${role}」`,
-    agentsTitle: 'AI 夥伴權限',
     agentsOf: (name: string) => `${name}的 AI 夥伴`,
     agentAccessLabel: '所有 AI 夥伴',
     agentAccessMine: '你的 AI 夥伴',
@@ -2433,7 +2449,7 @@ export const text = {
     memberAgentsClosed: (owner: string) =>
       `你的 AI 夥伴還進不來。需要的話，請${owner}在這裡打開「成員可以帶自己的 AI 夥伴進來」。`,
     addedNotice: (by: string, project: string) => `${by}把你加進了「${project}」`,
-    addedNoticeBody: (role: string) => `你的角色是「${role}」。不想參加的話，在專案的「成員與分享」可以離開。`,
+    addedNoticeBody: (role: string) => `你的角色是「${role}」。不想參加的話，在專案設定的「成員與 AI 夥伴」可以離開。`,
     openAdded: '打開',
   },
 

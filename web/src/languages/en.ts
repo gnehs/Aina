@@ -256,6 +256,20 @@ export const text: WebWords = {
     retired: (name: string) => `Archived “${name}”. It’s now read-only`,
     activated: (name: string) => `“${name}” is active again`,
     draftKept: (name: string) => `Kept “${name}”`,
+    settings: 'Project settings…',
+  },
+
+  projectSettings: {
+    title: (name: string) => `Settings of “${name}”`,
+    palette: 'Project settings',
+    members: 'Members and agents',
+    name: 'Name',
+    lifecycle: 'Archive and delete',
+    retireHint: 'Everything becomes read-only. You can unarchive it at any time.',
+    activateHint: 'This project is archived. Its content is read-only.',
+    draftHint: 'This is a draft. Keep it and it is a project like any other.',
+    delete: 'Delete project',
+    deleteHint: 'Everything in it is deleted for good.',
   },
 
   icons: {
@@ -2494,8 +2508,9 @@ export const text: WebWords = {
   } as Record<AgentAccess, string>,
 
   share: {
-    open: 'Sharing',
     menu: 'Sharing…',
+    agentsTitle: 'Agent access',
+    open: 'Sharing',
     takesEffect:
       'After you remove someone or lower their role, it applies from the next thing they or their agents do.',
     membersTitle: 'Members',
@@ -2554,7 +2569,6 @@ export const text: WebWords = {
     role: 'Role',
     add: 'Add',
     added: (name: string, role: string) => `Added ${name} as a ${role}`,
-    agentsTitle: 'Agent access',
     agentsOf: (name: string) => `${name}’s agents`,
     agentAccessLabel: 'All agents',
     agentAccessMine: 'Your agents',
@@ -2578,7 +2592,8 @@ export const text: WebWords = {
     memberAgentsClosed: (owner: string) =>
       `Your agents can’t get in yet. If you need them here, ask ${owner} to turn on “Members can bring their own agents”.`,
     addedNotice: (by: string, project: string) => `${by} added you to “${project}”`,
-    addedNoticeBody: (role: string) => `Your role is ${role}. If you don’t want to join, you can leave under Sharing.`,
+    addedNoticeBody: (role: string) =>
+      `Your role is ${role}. If you don’t want to join, you can leave under Members and agents in the project’s settings.`,
     openAdded: 'Open',
   },
 

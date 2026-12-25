@@ -247,6 +247,20 @@ export const text: WebWords = {
     retired: (name: string) => `「${name}」をアーカイブしました。内容は読み取り専用になりました`,
     activated: (name: string) => `「${name}」のアーカイブを解除しました`,
     draftKept: (name: string) => `「${name}」を有効にしました`,
+    settings: 'プロジェクトの設定…',
+  },
+
+  projectSettings: {
+    title: (name: string) => `「${name}」の設定`,
+    palette: 'プロジェクトの設定',
+    members: 'メンバーとAIエージェント',
+    name: '名前',
+    lifecycle: 'アーカイブと削除',
+    retireHint: '内容は読み取り専用になります。いつでも解除できます。',
+    activateHint: 'このプロジェクトはアーカイブされています。内容は読み取り専用です。',
+    draftHint: 'これは下書きです。有効にすると、ほかのプロジェクトと同じになります。',
+    delete: 'プロジェクトを削除',
+    deleteHint: '中身はすべて完全に削除され、元に戻せません。',
   },
 
   icons: {
@@ -2485,8 +2499,9 @@ export const text: WebWords = {
   } as Record<AgentAccess, string>,
 
   share: {
-    open: 'メンバーと共有',
     menu: 'メンバーと共有…',
+    agentsTitle: 'AIエージェントの権限',
+    open: 'メンバーと共有',
     takesEffect: '削除したりロールを下げたりすると、相手とそのAIエージェントの次の操作から反映されます。',
     membersTitle: 'メンバー',
     owner: 'オーナー',
@@ -2545,7 +2560,6 @@ export const text: WebWords = {
     role: 'ロール',
     add: '追加',
     added: (name: string, role: string) => `${name}さんを追加しました。ロールは「${role}」です`,
-    agentsTitle: 'AIエージェントの権限',
     agentsOf: (name: string) => `${name}さんのAIエージェント`,
     agentAccessLabel: 'すべてのAIエージェント',
     agentAccessMine: 'あなたのAIエージェント',
@@ -2570,7 +2584,7 @@ export const text: WebWords = {
       `あなたのAIエージェントはまだ使えません。必要なら、${owner}さんにここで「メンバーのAIエージェントを許可」をオンにしてもらってください。`,
     addedNotice: (by: string, project: string) => `${by}さんがあなたを「${project}」に追加しました`,
     addedNoticeBody: (role: string) =>
-      `ロールは「${role}」です。参加しない場合は、プロジェクトの「メンバーと共有」から抜けられます。`,
+      `ロールは「${role}」です。参加しない場合は、プロジェクトの設定の「メンバーとAIエージェント」から抜けられます。`,
     openAdded: '開く',
   },
 

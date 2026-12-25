@@ -33,7 +33,14 @@ import {
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
 import { useOfferedKinds } from '../../state/offered'
-import { automationRoute, calendarRoute, filesRoute, linkAnswered, navigate, passwordsRoute } from '../../state/router'
+import {
+  automationRoute,
+  calendarRoute,
+  filesRoute,
+  linkAnswered,
+  navigate,
+  openProjectSettings,
+} from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { iconOfKind } from '../icons'
@@ -46,11 +53,9 @@ import {
   leaveDrawer,
   leaveSwitcher,
   nameAdded,
-  openDeleteProject,
   openExport,
   openHistory,
   openLink,
-  openShare,
   type RowMenuPayload,
   rowMenu,
   setPanel,
@@ -264,8 +269,7 @@ export function RowMenu() {
       navigate(automationRoute(project.id))
       setPanel('drawer', false)
     } else if (value === 'passwords') {
-      navigate(passwordsRoute(project.id))
-      setPanel('drawer', false)
+      leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'passwords' }))
     } else if (value === 'rename') {
       workspace.startRename(target.key, onPage ? 'title' : 'tree')
     } else if (value === 'new-section') {
@@ -277,19 +281,17 @@ export function RowMenu() {
       )
       void iconPicker.open({ payload: { key: target.key, icon: target.icon }, anchor: beside ?? undefined })
     } else if (value === 'share') {
-      leaveDrawer(() => openShare(project.id))
+      leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'members' }))
     } else if (value === 'remove-project') {
-      leaveDrawer(() => openDeleteProject(project.id))
+      leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'general' }))
     } else if (value === 'history') {
       leaveSwitcher(() => openHistory({ projectId: project.id, nodeId: node ? node.id : null }))
     } else if (value === 'export' && node && canExport(node.kind)) {
       const { id: nodeId, kind, title: name } = node
       leaveSwitcher(() => openExport({ projectId: project.id, nodeId, kind, name }))
     } else if (value === 'link') {
-      const link = () => openLink({ projectId: project.id, nodeId: node ? node.id : null, name: target.name })
-      // The project's goes the way of 成員與分享 above it in the same menu.
-      if (node) leaveSwitcher(link)
-      else leaveDrawer(link)
+      if (node) leaveSwitcher(() => openLink({ projectId: project.id, nodeId: node.id, name: target.name }))
+      else leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'links' }))
     } else if (value === 'delete' && node) {
       void workspace.remove(node.id)
     } else if (value === 'retire') {
