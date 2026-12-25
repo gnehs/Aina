@@ -1994,6 +1994,28 @@ export const text: WebWords = {
     publishOf: (n: number) => `Publish version ${n}`,
     goBack: 'Go back to this',
     goBackOf: (n: number) => `Go back to version ${n}`,
+    rewind: {
+      press: 'Rewind the data too',
+      title: (n: number) => `Rewind the whole project to before version ${n} went live?`,
+      lead: (when: string, count: number) =>
+        count === 1
+          ? `It goes back to ${when}. The 1 change made since is undone with it:`
+          : `It goes back to ${when}. The ${count} changes made since are undone with it:`,
+      leadMore: (when: string, count: number) =>
+        `It goes back to ${when}. More than ${count.toLocaleString('en')} changes made since are undone with it, among them:`,
+      byApp: (app: string, count: number | null) =>
+        count === null ? `The app “${app}”` : `${count} written by the app “${app}”`,
+      bySomeone: (name: string, count: number | null) => (count === null ? name : `${count} by ${name}`),
+      byAutomation: (count: number | null) =>
+        count === null ? 'Schedules and automations' : `${count} by schedules and automations`,
+      version: (before: number | null) =>
+        before === null ? 'The app goes back to not being live.' : `The app goes back to version ${before}.`,
+      rest: 'Schedules and automations are paused until you turn them on again. What was sent outside stays sent.',
+      undo: 'A restore point is made before rewinding, so you can undo it.',
+      confirm: 'Rewind',
+      stillThere: (n: number) => `What was written since version ${n} went live is still there`,
+      noPoint: 'No restore point could be made before switching versions. Check the server’s disk space',
+    },
     wasLive: 'Was live',
     ignore: 'Ignore',
     ignoreOf: (n: number) => `Ignore the request to publish version ${n}`,

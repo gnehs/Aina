@@ -2,6 +2,7 @@
  * The last newer version of an app that went live, while the project can still be gone back to before it
  * (docs/decisions/71). What the screens offer and what retention keeps are both read from here.
  */
+import type { ActorSnapshot } from '../core/actor'
 import { appsTable } from '../core/apps'
 import type { NodeId, RestorePointId } from '../core/ids'
 import { createView } from '../gate/view'
@@ -41,6 +42,40 @@ export function upgradeOf(store: ProjectStore, nodeId: NodeId): Upgrade | null {
     last.point,
   ])
   return point ? { ...last, point: last.point, pointAt: point.at } : null
+}
+
+/** As many changes as are counted. */
+export const writesCounted = 1000
+
+export type Writer = {
+  /** Written by the app itself, through whoever had it open or what runs it. */
+  readonly app: boolean
+  /** Who, as last written down. Says nothing where `app` does. */
+  readonly actor: ActorSnapshot
+  readonly count: number
+}
+
+/** The changes to the content after the clock `rev`, by who made them. Choosing what is live is not one. */
+export function writesSince(store: ProjectStore, nodeId: NodeId, rev: number) {
+  // The history is moved over after each write; one stopped in between is still in data.db.
+  store.drain()
+  const groups = store.log.all<{ app: number; actor: string; count: number }>(
+    `SELECT own AS app, actor, count(*) AS count, max(rev) FROM (
+       SELECT rev, actor, actor_key, json_extract(via, '$.appId') IS ? AS own FROM changes
+       WHERE rev > ? AND kind = 'content' AND json_extract(detail, '$.change') IS NOT 'app_published'
+       ORDER BY rev LIMIT ?
+     )
+     GROUP BY own, iif(own, '', actor_key), iif(own, '', json_extract(actor, '$.persona.id'))
+     ORDER BY own DESC, count DESC`,
+    [nodeId, rev, writesCounted + 1],
+  )
+  const total = groups.reduce((sum, g) => sum + g.count, 0)
+  const writers: Writer[] = groups.map((g) => ({
+    app: g.app === 1,
+    actor: JSON.parse(g.actor) as ActorSnapshot,
+    count: g.count,
+  }))
+  return { total: Math.min(total, writesCounted), more: total > writesCounted, writers }
 }
 
 const day = 24 * 60 * 60 * 1000

@@ -51,6 +51,7 @@ import { createMirror } from './packages/mirror'
 import { askingFor, npmAt } from './packages/npm'
 import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
+import { upgradeOf, writesSince } from './published'
 import { inspect } from './receive'
 import { type AppRun, addLeftOut, addRun, isLeftOut, type LeftOut, listRuns, runLimits } from './runs'
 import { folderHash, type RepoFile, templateFor } from './template'
@@ -497,6 +498,23 @@ export function createApps(deps: AppDeps) {
     ...{ aina, gate, now: deps.now, metaFor: deps.metaFor, sourcesAt, trial: trialOf, pointBefore: deps.pointBefore },
   })
 
+  /** For the owner: the way back to before the last newer version, once something was written since it. */
+  const rewindOffer = (h: Handle, nodeId: NodeId, title: string) => {
+    const { actor, app } = h.session
+    if (actor.kind !== 'human' || app || actor.userId !== h.project.owner) return null
+    const store = storeOf(h)
+    const last = upgradeOf(store, nodeId)
+    if (!last) return null
+    const { total, more, writers } = writesSince(store, nodeId, last.rev)
+    if (total === 0) return null
+    const who = deps.pictured(h.session)
+    const { point, number, before, pointAt: at } = last
+    return {
+      ...{ point, at, number, before, total, more, name: t.pointName(title, number) },
+      writers: writers.map((w) => ({ app: w.app, count: w.count, actor: who ? who(w.actor) : w.actor })),
+    }
+  }
+
   /** What the owner has not seen yet of what an agent put live. */
   const noticeOf = (h: Handle, nodeId: NodeId) => {
     const { actor } = h.session
@@ -625,6 +643,7 @@ export function createApps(deps: AppDeps) {
         /** Whether what the owner's agents push goes live by itself. */
         autoPublish: h.project.appsLiveFrom !== null,
         notice: noticeOf(h, nodeId),
+        rewind: rewindOffer(h, nodeId, view.node(nodeId).title),
         /** Every host name Aina is at, for the page around the app: no link of an app's opens one of them (docs/decisions/26). */
         ...(session.actor.kind === 'human' && { ownHosts: deps.siteHosts() }),
         /** Whether there is anything to ask `apps.connections` about. */

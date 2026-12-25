@@ -11,7 +11,7 @@ import {
 import { useState } from 'react'
 import { api } from '../../../api/client'
 import { failureOf, notify, reportFailure, takeBack } from '../../../state/feedback'
-import { linkAnswered } from '../../../state/router'
+import { linkAnswered, navigate } from '../../../state/router'
 import { text } from '../../../text'
 import { shownAddress } from '../../format'
 import { iconOfKind } from '../../icons'
@@ -127,8 +127,10 @@ export function useChoosing(store: AppStore) {
     const buildId = version?.buildId ?? null
     const isFirst = version !== null && !app.versions.some((v) => v.published)
     const send = (basis: number) => api.commit('apps.publish', { projectId, nodeId, basis, buildId })
+    // An older version: what the newer one wrote is still there, and may be what they want rid of next.
+    const back = version !== null && (version.number ?? 0) < (app.live?.number ?? 0)
     try {
-      await send(app.basis).catch(async (e) => {
+      const done = await send(app.basis).catch(async (e) => {
         if (failureOf(e).code !== 'conflict') throw e
         const now = await api.call('apps.get', { projectId, nodeId })
         // Only when nobody else chose in the meantime.
@@ -141,6 +143,7 @@ export function useChoosing(store: AppStore) {
       linkAnswered()
       // Who can open it now is said above the app, with the way to let others in.
       if (isFirst && app.access.level === 'private') store.say({ firstLive: true })
+      else if (back && version) await wentBack(version.number ?? 0, done.value.noPoint === true)
       else notify(version ? t.published(version.number ?? 0) : t.tookDown, { type: 'success' })
     } catch (e) {
       reportFailure(e)
@@ -149,6 +152,27 @@ export function useChoosing(store: AppStore) {
     setBusy(false)
     setAsking(null)
     setTakingDown(false)
+  }
+
+  /** Says it went back, with the way to take what was written since with it when there is one. */
+  const wentBack = async (number: number, noPoint: boolean) => {
+    await store.load()
+    if (noPoint) notify(t.rewind.noPoint, { type: 'warning' })
+    const offered = store.get().app?.rewind
+    notify(t.published(number), {
+      type: 'success',
+      ...(offered && {
+        duration: 12000,
+        // They may have gone elsewhere by then, and the question is asked on the app's own page.
+        action: {
+          label: t.rewind.press,
+          onAction: () => {
+            navigate({ name: 'node', projectId: store.projectId, nodeId: store.nodeId })
+            store.say({ rewinding: true })
+          },
+        },
+      }),
+    })
   }
 
   /** The version stays in the list and can still go live, so this asks nothing first. */

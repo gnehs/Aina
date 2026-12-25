@@ -1904,6 +1904,24 @@ export const text: WebWords = {
     publishOf: (n: number) => `把第 ${n} 版上线`,
     goBack: '回到这版',
     goBackOf: (n: number) => `回到第 ${n} 版`,
+    rewind: {
+      press: '连数据一起倒回',
+      title: (n: number) => `把整个项目倒回第 ${n} 版上线前？`,
+      lead: (when: string, count: number) => `会回到 ${when}。之后的 ${count} 条修改会一起退掉：`,
+      leadMore: (when: string, count: number) =>
+        `会回到 ${when}。之后超过 ${count.toLocaleString('zh-CN')} 条修改会一起退掉，包括：`,
+      byApp: (app: string, count: number | null) =>
+        count === null ? `“${app}”APP 写的` : `“${app}”APP 写的 ${count} 条`,
+      bySomeone: (name: string, count: number | null) => (count === null ? name : `${latinEnd(name)}改的 ${count} 条`),
+      byAutomation: (count: number | null) =>
+        count === null ? '定时任务和自动化改的' : `定时任务和自动化改的 ${count} 条`,
+      version: (before: number | null) => (before === null ? 'APP 回到还没上线的状态。' : `APP 换回第 ${before} 版。`),
+      rest: '定时任务和自动化会暂停，要自己再打开。已经送到外面的收不回来。',
+      undo: '倒回之前会自动创建还原点，改变主意可以恢复。',
+      confirm: '倒回',
+      stillThere: (n: number) => `第 ${n} 版上线后写的数据还在`,
+      noPoint: '这次换版本前没有建成还原点，请看服务器的存储空间',
+    },
     wasLive: '曾经上线',
     ignore: '忽略',
     ignoreOf: (n: number) => `忽略第 ${n} 版的上线请求`,

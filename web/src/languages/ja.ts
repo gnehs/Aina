@@ -1975,6 +1975,25 @@ export const text: WebWords = {
     publishOf: (n: number) => `バージョン${n}を公開`,
     goBack: 'この版に戻す',
     goBackOf: (n: number) => `バージョン${n}に戻す`,
+    rewind: {
+      press: 'データも一緒に巻き戻す',
+      title: (n: number) => `プロジェクト全体をバージョン${n}の公開前に巻き戻しますか？`,
+      lead: (when: string, count: number) => `${when}の状態に戻ります。それ以降の${count}件の変更も取り消されます：`,
+      leadMore: (when: string, count: number) =>
+        `${when}の状態に戻ります。それ以降の${count.toLocaleString('ja')}件を超える変更も取り消されます。含まれるもの：`,
+      byApp: (app: string, count: number | null) =>
+        count === null ? `アプリ「${app}」` : `アプリ「${app}」が書き込んだ${count}件`,
+      bySomeone: (name: string, count: number | null) => (count === null ? name : `${name}の変更 ${count}件`),
+      byAutomation: (count: number | null) =>
+        count === null ? 'スケジュールと自動化' : `スケジュールと自動化の変更 ${count}件`,
+      version: (before: number | null) =>
+        before === null ? 'アプリは公開前の状態に戻ります。' : `アプリはバージョン${before}に戻ります。`,
+      rest: 'スケジュールと自動化は一時停止するので、自分で再開してください。外部に送ったものは取り消せません。',
+      undo: '巻き戻す前に復元ポイントを自動で作成するので、元に戻せます。',
+      confirm: '巻き戻す',
+      stillThere: (n: number) => `バージョン${n}の公開後に書き込まれたデータは残っています`,
+      noPoint: 'バージョンを切り替える前の復元ポイントを作れませんでした。サーバーの空き容量を確認してください',
+    },
     wasLive: '以前の公開版',
     ignore: '無視',
     ignoreOf: (n: number) => `バージョン${n}の公開依頼を無視`,
