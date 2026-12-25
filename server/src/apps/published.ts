@@ -1,6 +1,7 @@
 /**
  * The last newer version of an app that went live, while the project can still be gone back to before it
- * (docs/decisions/71). What the screens offer and what retention keeps are both read from here.
+ * (docs/decisions/71). What the screens offer and what retention keeps are both read from here. All of it is
+ * read from log.db: `store.drain()` comes first.
  */
 import type { ActorSnapshot } from '../core/actor'
 import { appsTable } from '../core/apps'
@@ -57,8 +58,6 @@ export type Writer = {
 
 /** The changes to the content after the clock `rev`, by who made them. Choosing what is live is not one. */
 export function writesSince(store: ProjectStore, nodeId: NodeId, rev: number) {
-  // The history is moved over after each write; one stopped in between is still in data.db.
-  store.drain()
   const groups = store.log.all<{ app: number; actor: string; count: number }>(
     `SELECT own AS app, actor, count(*) AS count, max(rev) FROM (
        SELECT rev, actor, actor_key, json_extract(via, '$.appId') IS ? AS own FROM changes
@@ -85,6 +84,7 @@ const day = 24 * 60 * 60 * 1000
  * back to, for 30 days from when that version went live. An app published on a Friday is still there on Monday.
  */
 export function pointsToKeep(store: ProjectStore, now: Date): ReadonlySet<string> {
+  store.drain()
   const { view } = createView(store.db, { hideAgentHidden: false, app: null, link: null })
   const upgrades = view.list(appsTable).map((app) => upgradeOf(store, app.node_id as NodeId))
   return new Set(upgrades.flatMap((u) => (u && now.getTime() - Date.parse(u.at) <= 30 * day ? [u.point] : [])))

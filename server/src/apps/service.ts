@@ -503,6 +503,14 @@ export function createApps(deps: AppDeps) {
     const { actor, app } = h.session
     if (actor.kind !== 'human' || app || actor.userId !== h.project.owner) return null
     const store = storeOf(h)
+    try {
+      // The history is moved over after each write; one stopped in between is still in data.db.
+      store.drain()
+    } catch (error) {
+      // A full disk is one reason. The page has to open all the same, and says nothing it cannot count.
+      console.error(`apps: the history of ${store.id} could not be moved over, so no way back is offered`, error)
+      return null
+    }
     const last = upgradeOf(store, nodeId)
     if (!last) return null
     const { total, more, writers } = writesSince(store, nodeId, last.rev)

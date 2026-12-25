@@ -50,7 +50,10 @@ export type RestorePoint = {
   readonly app?: AppVersion
 }
 
-/** The point to go back to from a publish. `drop` takes away one made for it, never one that was there. */
+/**
+ * A point that is there before one write. `drop`, for when the write came to nothing, takes away the one made for
+ * it: never one that was there already, and not when the write is in after all.
+ */
 export type PointBefore = { readonly id: RestorePointId; readonly drop: () => void }
 
 type PointRow = Omit<RestorePoint, 'by'> & { by: string; sha256: string }
@@ -134,12 +137,40 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
       name: input.name ?? null,
       by: input.by,
     }
-    store.log.run(
-      'INSERT INTO restore_points (id, at, clock, kind, cause, name, by, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, point.at, point.clock, point.kind, point.cause, point.name, JSON.stringify(point.by), sha],
-    )
+    try {
+      store.log.run(
+        'INSERT INTO restore_points (id, at, clock, kind, cause, name, by, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, point.at, point.clock, point.kind, point.cause, point.name, JSON.stringify(point.by), sha],
+      )
+    } catch (error) {
+      // Pages that no list names are of no use, and take room where there may be none left.
+      try {
+        collectIn(store)
+      } catch {
+        // The next point that goes, or the next open, takes them along. Why there is no point is what is said.
+      }
+      throw error
+    }
     store.points.checkpoint()
     return point
+  }
+
+  function createBefore(store: ProjectStore, input: Parameters<typeof createIn>[1]): PointBefore {
+    const made = createIn(store, input)
+    return {
+      id: made.id,
+      drop() {
+        // A write can be in data.db and still throw, when log.db cannot take its record yet. It is moved over
+        // later, and what it changed is there now: the point is the only way back.
+        if (store.clock().clock !== made.clock) return
+        try {
+          removeIn(store, [made.id])
+        } catch (error) {
+          // Kept, it is one point too many. Why the write came to nothing is what is said.
+          console.error(`restore points: ${made.id} of ${store.id} was made for nothing and is still there`, error)
+        }
+      },
+    }
   }
 
   const listIn = (store: ProjectStore): RestorePoint[] => liveRows(store).map(toPoint)
@@ -198,6 +229,9 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
    * The same clock is the same content. Whatever changes data.db goes through the committer, which moves the
    * clock, a push that moves main included; a rewind sets a clock above every one there was. What is written
    * without moving it is computed from the content again: formula results, the search index, a migration.
+   *
+   * One that is used again may be damaged, which is found out only when it is taken out: reading all of it here
+   * would cost what making one does. Going back is then refused, and nothing is changed.
    */
   function beforePublish(h: Handle, by: ActorSnapshot, app: AppVersion): PointBefore | null {
     const store = storeOf(h)
@@ -208,9 +242,7 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
       if (newest && newest.clock === store.clock().clock && hasPoint(store.points, newest.id)) {
         return { id: newest.id, drop: () => {} }
       }
-      const name = JSON.stringify(app)
-      const made = createIn(store, { kind: 'auto', cause: 'before_publish', name, by })
-      return { id: made.id, drop: () => removeIn(store, [made.id]) }
+      return createBefore(store, { kind: 'auto', cause: 'before_publish', name: JSON.stringify(app), by })
     } catch (error) {
       if (error instanceof Abort) throw error
       console.error(`restore points: none could be made of ${store.id} before an app goes live`, error)
@@ -316,6 +348,9 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
       h: Handle,
       input: { kind: RestorePointKind; cause: RestorePointCause; name?: string | null; by: ActorSnapshot },
     ) => createIn(storeOf(h), input),
+    /** One for a write that is about to throw content away. */
+    before: (h: Handle, by: ActorSnapshot) =>
+      createBefore(storeOf(h), { kind: 'auto', cause: 'before_schema_change', by }),
     list: (h: Handle) => listIn(storeOf(h)),
     beforePublish,
     readAt,

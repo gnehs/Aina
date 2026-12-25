@@ -883,8 +883,6 @@ export function createServices(deps: ServiceDeps) {
       undo(h, meta, tables, target, resolutions),
   }
 
-  const made = (id: RestorePointId, h: Handle) => ({ id, drop: () => snapshots.remove(h, id) })
-
   const restorePoints = {
     create: (h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, name: string | null) =>
       snapshots.create(h, { kind: 'manual', cause: 'manual', name, by: meta.actor }),
@@ -937,9 +935,7 @@ export function createServices(deps: ServiceDeps) {
       write: (point: RestorePointId | null) => T,
     ): T {
       const point =
-        wanted === true
-          ? made(snapshots.create(h, { kind: 'auto', cause: 'before_schema_change', by: meta.actor }).id, h)
-          : snapshots.beforePublish(h, meta.actor, wanted.app)
+        wanted === true ? snapshots.before(h, meta.actor) : snapshots.beforePublish(h, meta.actor, wanted.app)
       if (!point && wanted !== true && wanted.required) fail.notAllowed(text.apps.issues.noPoint)
       if (wanted !== true) failpoint('publish.after_point')
       let kept = false
