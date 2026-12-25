@@ -2021,10 +2021,9 @@ export const text: WebWords = {
         connectYours: (host: string) => `选你的 ${host} 条目，这个 APP 才看得到你的数据`,
         connectShared: (host: string) => `选一个 ${host} 的条目给大家用，这个 APP 才看得到数据`,
         consent: {
-          each: (host: string) =>
-            `选了就是同意这个 APP 把上面列出的字段送到 ${host}，做这个条目在那里能做的事。APP 只拿得到列出的字段，而且看不到内容，但送到那个网站的哪里由它决定，只选给信得过的 APP。能改这个 APP 的人，可以让它把读到的内容存进项目。`,
+          each: (host: string) => `这个 APP 会把这些字段送到 ${host}，但看不到内容。信得过它再选。`,
           project: (host: string) =>
-            `选了就是同意这个 APP 把上面列出的字段送到 ${host}，做这个条目在那里能做的事。打得开 APP 的人都用这一项，看得到它读到的内容。APP 只拿得到列出的字段，而且看不到内容，但送到那个网站的哪里由它决定，只选给信得过的 APP。能改这个 APP 的人，可以让它把内容存进项目。`,
+            `这个 APP 会把这些字段送到 ${host}，但看不到内容。打得开 APP 的人都用这一项，也看得到它读到的数据。信得过它再选。`,
         },
         opensByChoosing: {
           closed: '你之前关掉了这个网址，选了会重新打开。',
@@ -3169,13 +3168,12 @@ export const text: WebWords = {
     title: '密码管理器',
     /** Over the items that are the reader's own, among those of their projects. */
     myTitle: '你的所有项目',
-    myHint: '你自己的，和你拥有的项目的，都在这里。AI 伙伴和 APP 看不到隐藏字段的内容，由 Aina 代为送出或填入。',
+    myHint: '你自己的，和你拥有的项目的，都在这里。AI 伙伴和 APP 看不到隐藏字段的内容。',
     projects: '能用的项目',
     allProjects: '所有项目',
     allProjectsHint: '你和你的 AI 伙伴在每个项目都能用。',
     someProjects: '只在选的项目',
-    someProjectsHint:
-      '每个项目各存一份，之后分开修改。项目的 APP、自动化（只有密钥），和“开发”以上成员的 AI 伙伴也能用。',
+    someProjectsHint: '每个项目各存一份，之后分开修改。项目的 APP 和“开发”以上成员的 AI 伙伴也能用。',
     pickProject: '至少选一个项目',
     projectHint:
       '只有这个项目能用：APP 登录网站、AI 伙伴在浏览器里填表，密钥给自动化和 AI 伙伴送出请求。AI 伙伴要有“开发”权限。成员只看得到名称。',

@@ -2127,9 +2127,9 @@ export const text: WebWords = {
         connectShared: (host: string) => `Choose a ${host} item for everyone so this app can show data`,
         consent: {
           each: (host: string) =>
-            `Choosing lets this app send the fields listed above to ${host} and do what they let you do there. The app gets only those fields and never sees their content, but it decides where on that site they go, so choose only for an app you trust. Whoever can change this app can make it save what it reads into the project.`,
+            `This app will send these fields to ${host} without seeing what is in them. Choose only if you trust it.`,
           project: (host: string) =>
-            `Choosing lets this app send the fields listed above to ${host} and do what they allow there. Everyone who opens the app uses this item and sees what it reads. The app gets only those fields and never sees their content, but it decides where on that site they go, so choose only for an app you trust. Whoever can change this app can make it save that into the project.`,
+            `This app will send these fields to ${host} without seeing what is in them. Everyone who opens the app uses this item and sees what it reads. Choose only if you trust it.`,
         },
         opensByChoosing: {
           closed: 'You turned this address off. Choosing an item turns it on again.',
@@ -3346,13 +3346,13 @@ export const text: WebWords = {
     title: 'Password manager',
     myTitle: 'All your projects',
     myHint:
-      'Your own items and those of the projects you own are all here. Agents and apps never see what is in hidden fields: Aina sends or fills it in for them.',
+      'Your own items and those of the projects you own are all here. Agents and apps never see what is in hidden fields.',
     projects: 'Where it can be used',
     allProjects: 'All projects',
     allProjectsHint: 'You and your agents can use it in every project.',
     someProjects: 'Only in selected projects',
     someProjectsHint:
-      'Each project gets its own copy, which you change separately. The project’s apps and automations (keys only) can use it, and so can the agents of members with the Developer role or higher.',
+      'Each project gets its own copy, which you change separately. The project’s apps can use it, and so can agents of members with the Developer role or higher.',
     pickProject: 'Select at least one project',
     projectHint:
       'Only for this project: apps sign in to sites, agents fill in forms in the browser, and keys are for automations and for requests agents send. Agents need the Developer role. Members see only the names.',

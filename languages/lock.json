@@ -18,7 +18,7 @@
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "6e8d2314.2de09df1"
+    "": "de7bb95d.4fc7ca4e"
   },
   "docs/guide/ja/browser.md": {
     "": "55ef904f.0d1476eb"
@@ -39,7 +39,7 @@
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "6e8d2314.e28ec968"
+    "": "de7bb95d.f5eecf76"
   },
   "docs/guide/zh-TW/browser.md": {
     "": "55ef904f.83564042"
@@ -664,7 +664,7 @@
     "app.connect.keys": "05d0bf4b.6bd37409",
     "app.connect.login": "933ad242.96a42a05",
     "app.connect.login.by": "b188f96e.5810613d",
-    "app.connect.login.consent": "511214c4.61c2b164",
+    "app.connect.login.consent": "3a874a9d.768b4002",
     "app.connect.login.in": "c4026f1f.d28b45fa",
     "app.connect.login.opensByChoosing": "da12b4a4.b5f9830d",
     "app.connect.login.set": "9d0f4ea6.d65b80b7",
@@ -833,7 +833,7 @@
     "reorder": "44bea57a.972a7439",
     "roleHints": "ad80bc5c.c0ecca01",
     "roles": "76038390.7dc04217",
-    "secrets": "59f358f5.fb188c2d",
+    "secrets": "a74742ad.8b72ed45",
     "secrets.again": "08fd79dc.d015ffb2",
     "secrets.fieldKinds": "651dd9be.8a5492d1",
     "secrets.kinds": "b5e3dbef.19133d77",
@@ -908,7 +908,7 @@
     "app.connect.keys": "05d0bf4b.dbb6d84d",
     "app.connect.login": "933ad242.c4752dd3",
     "app.connect.login.by": "b188f96e.e341d98d",
-    "app.connect.login.consent": "511214c4.aa123225",
+    "app.connect.login.consent": "3a874a9d.b6b0d67c",
     "app.connect.login.in": "c4026f1f.ef7c4c41",
     "app.connect.login.opensByChoosing": "da12b4a4.dc7d4bc8",
     "app.connect.login.set": "9d0f4ea6.760d1bae",
@@ -1077,7 +1077,7 @@
     "reorder": "44bea57a.c88d38be",
     "roleHints": "ad80bc5c.1b810d6f",
     "roles": "76038390.284325de",
-    "secrets": "59f358f5.0fd7586c",
+    "secrets": "a74742ad.906a19bf",
     "secrets.again": "08fd79dc.3ea0416d",
     "secrets.fieldKinds": "651dd9be.1147febf",
     "secrets.kinds": "b5e3dbef.6cf4c8fb",
