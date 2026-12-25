@@ -62,6 +62,16 @@ describe('an isolate', () => {
     expect(await box.run('double', 'ann', 3)).toEqual({ ok: true, value: 6 })
   })
 
+  test('a child left holding much is not kept, even when its jobs may use far more', async () => {
+    const pool = createIsolates({ slots: 2 })
+    pools.push(pool)
+    const box = pool.isolate<typeof jobs>({ entry, timeoutMs: 20_000, maxMemoryMb: 2048, maxBytes: 1000 })
+    await box.run('hold', 'ann', 16)
+    expect(pool.processes()).toHaveLength(1)
+    await box.run('hold', 'ann', 600)
+    expect(pool.processes()).toHaveLength(0)
+  })
+
   test('refuses input and output over the size limit', async () => {
     const { box } = isolated()
     expect(await box.run('double', 'ann', 'x'.repeat(2000) as never)).toEqual({ ok: false, why: 'too_large' })
