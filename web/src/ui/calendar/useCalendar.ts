@@ -33,27 +33,47 @@ export function useCalendar(calendar: ProjectId, ids: readonly ProjectId[], { fr
   const [failed, setFailed] = useState(false)
   const latest = useRef(read)
   latest.current = read
-  const asked = useRef(0)
+  /**
+   * The read that is on its way: one at a time for what is on the screen, so that a slow server is not left with
+   * a line of them, and every answer counts. `again`: another is to follow it.
+   */
+  const going = useRef<{ readonly key: string; readonly stop: AbortController; again: boolean } | null>(null)
 
-  /** `all`: everything anew, for what was just done here and the clock has not told of. */
-  const load = async (all = false) => {
-    const n = ++asked.current
+  const load = async () => {
+    if (going.current?.key === key) {
+      going.current.again = true
+      return
+    }
+    // What was asked for other days is of no use any more.
+    going.current?.stop.abort()
+    const mine = { key, stop: new AbortController(), again: false }
+    going.current = mine
     const had = latest.current?.key === key ? latest.current : null
     const at = clocks
     try {
-      const known = had && !all && Object.fromEntries([...had.parts].map(([id, part]) => [id, part.basis]))
-      const r = await api.call('calendar.events', { projectId: calendar, from, to, ...(known && { known }) })
-      if (n !== asked.current) return
+      const known = had && Object.fromEntries([...had.parts].map(([id, part]) => [id, part.basis]))
+      const r = await api.call(
+        'calendar.events',
+        { projectId: calendar, from, to, ...(known && { known }) },
+        { signal: mine.stop.signal },
+      )
+      if (going.current !== mine) return
       setFailed(false)
       const parts = new Map<ProjectId, Part>()
       for (const now of r.projects) {
         const part = 'sources' in now ? now : had?.parts.get(now.projectId)
         if (part) parts.set(now.projectId, part)
       }
-      setRead({ key, members, days: { from, to }, parts, clocks: at })
+      latest.current = { key, members, days: { from, to }, parts, clocks: at }
+      setRead(latest.current)
     } catch {
-      if (n === asked.current) setFailed(true)
+      if (going.current !== mine) return
+      // Tried again by itself, and then for everything there is to know.
+      mine.again = false
+      setFailed(true)
     }
+    going.current = null
+    if (mine.again) void loadRef.current()
   }
 
   const stale =
@@ -66,10 +86,18 @@ export function useCalendar(calendar: ProjectId, ids: readonly ProjectId[], { fr
   const loadRef = useRef(load)
   loadRef.current = load
   const moved = ids.map((id) => clocks[id] ?? 0).join()
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the days, the projects and their clocks say when to ask
+  // What moves while a read is on its way is looked at when that one has been taken.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the days, the projects, their clocks and what was read say when to ask
   useEffect(() => {
-    if (stale) void loadRef.current()
-  }, [key, members, moved])
+    if (stale && going.current?.key !== key) void loadRef.current()
+  }, [key, members, moved, read])
+  useEffect(
+    () => () => {
+      going.current?.stop.abort()
+      going.current = null
+    },
+    [],
+  )
   const retried = useCallback(() => void loadRef.current(), [])
   useTryAgain(failed, retried)
 
@@ -85,7 +113,8 @@ export function useCalendar(calendar: ProjectId, ids: readonly ProjectId[], { fr
     /** Whether those are the days on screen: only then does nothing in them mean that there is nothing. */
     current: read?.key === key,
     failed,
-    reload: () => void loadRef.current(true),
+    /** For what was just done here, which the clock has not told of yet. */
+    reload: () => void loadRef.current(),
     retry: () => {
       setFailed(false)
       void loadRef.current()
