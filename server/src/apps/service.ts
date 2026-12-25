@@ -548,14 +548,7 @@ export function createApps(deps: AppDeps) {
     }
   }
 
-  /**
-   * Finishes a version a person put live when Aina stopped right after: it is kept from now on, and reaches
-   * what they agreed to. An agent's is made ready first.
-   */
-  function settle(h: Handle, app: AppRow): void {
-    const live = builds.find(storeOf(h), app.live ?? '')
-    if (live && isReady(live) && !live.kept) goingLive.admit(h, live)
-  }
+  const settle = (h: Handle, app: AppRow): void => goingLive.settle(h, builds.find(storeOf(h), app.live ?? ''))
 
   const project = {
     connections,
@@ -874,6 +867,7 @@ export function createApps(deps: AppDeps) {
     async release(h: Handle<'write'>, nodeId: NodeId, buildId: BuildId | null) {
       const store = storeOf(h)
       const app = appOf(h.view(), nodeId)
+      settle(h, app)
       const numberOf = (id: string | null) => (id ? (builds.find(store, id)?.number ?? null) : null)
       const landed = (next: ReadyBuild | null) => () => {
         // They have seen what was live, or they would not choose.

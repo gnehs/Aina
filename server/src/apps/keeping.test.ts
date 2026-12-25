@@ -315,9 +315,13 @@ test('an agent’s version that goes while its server is tried out does not go l
   const old = built(page, true)
   await live(old.id)
   itPuts(built())
-  itPuts(built())
+  const third = built()
+  itPuts(third)
+  // As a stop right after it went live leaves it. What takes its place writes down first that it was.
+  store().log.run('UPDATE app_builds SET kept_at = NULL WHERE id = ?', [third.id])
   expect(await back()).toMatchObject({ ok: true })
   expect(liveNow()).toBe(1)
+  expect(builds.find(store(), third.id)?.kept).toBe(true)
   itPuts(built())
   itPuts(built())
   meanwhile = () => {
@@ -396,7 +400,11 @@ test('versions from before are packed on the next round, and an error is still p
   const before = places()
   expect(String(before)).toContain('apps/x/src/main.tsx:3:')
   await live(first.id)
+  const css = () => statSync(at(first.id, 'files', 'app-ABCDEFGH.css')).ino
+  const old = css()
   expect(await tidy()).toEqual([])
+  // The one that was there longest is the one they share.
+  expect(css()).toBe(old)
   expect(existsSync(at(first.id, 'map.json'))).toBe(false)
   expect(existsSync(at(first.id, 'server.js.map.gz'))).toBe(true)
   expect(places()).toEqual(before)
