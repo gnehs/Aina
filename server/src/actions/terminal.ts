@@ -77,10 +77,12 @@ export const terminalPolicy = {
   frameBytes: 128 * 1024,
   /** What npm sent and the commands have not taken yet. */
   npmRoom: { all: 256 * 1024 * 1024, each: 96 * 1024 * 1024 },
+  /** What a package's file takes of that room while it goes through, however big it is: more than it holds. */
+  npmStreamBytes: 8 * 1024 * 1024,
   /** Answers of npm on their way here, or waiting for that room. */
   npmAtOnce: 8,
-  /** How long a command may take to read one of them. */
-  npmReadMs: 60_000,
+  /** How long a command may take to read one of them: a package may be 128 MB. */
+  npmReadMs: 180_000,
   /** Between two tries to write down what could not be written: doubled each time, up to the second. */
   retryMs: [1_000, 60_000],
 } as const
@@ -586,6 +588,7 @@ export function createTerminal(deps: TerminalDeps) {
     const at = { project, exchange }
     const projectId = project as ProjectId
     let giveBack: () => void = () => undefined
+    let sending: Response | null = null
     try {
       const tag = JSON.parse(note) as Tag
       const refused = () => {
@@ -597,12 +600,14 @@ export function createTerminal(deps: TerminalDeps) {
       }
       const answered = async () => {
         const res = await deps.npm(projectId, path, accept)
-        const bytes = Buffer.from(await res.arrayBuffer())
+        sending = res
+        // A package's file goes on as it comes, so only what is on its way is held. A list is whole.
+        const whole = res.headers.get('content-type') === 'application/octet-stream' ? null : await res.arrayBuffer()
         for (let tries = 0; tries < 100; tries++) {
-          const back = npmRoom.take(project, bytes.length)
+          const back = npmRoom.take(project, whole?.byteLength ?? terminalPolicy.npmStreamBytes)
           if (back) {
             giveBack = back
-            return new Response(bytes, res)
+            return new Response(whole ?? res.body, res)
           }
           await Bun.sleep(100)
         }
@@ -610,20 +615,24 @@ export function createTerminal(deps: TerminalDeps) {
       }
       const answer = refused() ?? (await npmTurn(answered))
       const last = refused() ?? answer
-      const body = Buffer.from(await last.arrayBuffer())
+      const refusal = last.ok ? null : Buffer.from(await last.arrayBuffer())
       const type = last.headers.get('content-type') ?? 'text/plain'
-      await ask('door_answer', { ...at, status: last.status, type, note: last.ok ? null : body.toString().trim() })
+      await ask('door_answer', { ...at, status: last.status, type, note: refusal?.toString().trim() ?? null })
       const size = terminalPolicy.frameBytes
       const until = performance.now() + terminalPolicy.npmReadMs
-      for (let i = 0; i < body.length; i += size) {
-        if (performance.now() > until) throw new ProgramFailure('timeout', 'npm')
-        await ask('door_give', { ...at, last: false }, body.subarray(i, i + size))
+      for await (const part of refusal ? [refusal] : (last.body ?? [])) {
+        for (let i = 0; i < part.length; i += size) {
+          if (performance.now() > until) throw new ProgramFailure('timeout', 'npm')
+          await ask('door_give', { ...at, last: false }, Buffer.from(part.subarray(i, i + size)))
+        }
       }
       await ask('door_give', { ...at, last: true })
     } catch (e) {
       if (!(e instanceof ProgramFailure)) report('npm', e)
       await quietly(ask('door_drop', at))
     } finally {
+      // What was not passed on is not read: a list, or a file already sent, has nothing left.
+      void (sending as Response | null)?.body?.cancel().catch(() => undefined)
       giveBack()
     }
   }
