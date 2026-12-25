@@ -21,7 +21,8 @@ test('a table or a view that is not there leads nowhere, and never to another on
   expect(placeOf([], '')).toBeNull()
 })
 
-function counted(answers: () => boolean = () => true) {
+/** A table whose reads get an answer while `answers` says so; `there` false: the answer is that it is gone. */
+function counted(answers: () => boolean = () => true, there = true) {
   let reads = 0
   let ready = false
   const it: Followed = {
@@ -30,7 +31,8 @@ function counted(answers: () => boolean = () => true) {
     },
     async open() {
       reads++
-      ready = true
+      ready = there && answers()
+      return answers()
     },
     async sync() {
       reads++
@@ -61,4 +63,26 @@ test('a reading that got no answer is asked again at the same clock', async () =
   down = false
   expect(await follow(it, 2)).toBe(true)
   expect(reads()).toBe(3)
+})
+
+test('a first reading that got no answer is asked again at the same clock', async () => {
+  const follow = createFollower()
+  let down = true
+  const { it, reads } = counted(() => !down)
+  expect(await Promise.all([follow(it, 1), follow(it, 1)])).toEqual([false, false])
+  expect(reads()).toBe(1)
+  down = false
+  expect(await follow(it, 1)).toBe(true)
+  expect(await follow(it, 1)).toBe(true)
+  expect(reads()).toBe(2)
+})
+
+test('a table that is gone has answered: it is not asked again until the clock has moved', async () => {
+  const follow = createFollower()
+  const { it, reads } = counted(() => true, false)
+  expect(await follow(it, 1)).toBe(true)
+  expect(await follow(it, 1)).toBe(true)
+  expect(reads()).toBe(1)
+  await follow(it, 2)
+  expect(reads()).toBe(2)
 })

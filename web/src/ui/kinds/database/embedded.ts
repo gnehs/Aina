@@ -20,27 +20,29 @@ export function placeOf(tables: readonly NamedTable[], asked: string): Place | n
   return table ? { tableId: table.id, viewId: null } : null
 }
 
-/** A table as what follows the project's clock sees it. */
+/** A table as what follows the project's clock sees it. Both say whether they got an answer. */
 export type Followed = {
   readonly ready: boolean
-  open(): Promise<unknown>
+  open(): Promise<boolean>
   sync(): Promise<boolean>
 }
 
 /**
  * Asks a table for what is new when the clock of its project has moved, once however many places show it.
- * False when the asking got no answer; the next call with the same clock asks again.
+ * False when the asking got no answer; the next call with the same clock asks again. That the table is gone
+ * is an answer.
  */
 export function createFollower() {
-  const asked = new WeakMap<Followed, number>()
-  return async (table: Followed, clock: number): Promise<boolean> => {
-    if (table.ready && asked.get(table) === clock) return true
-    asked.set(table, clock)
-    let answered = true
-    if (table.ready) answered = await table.sync()
-    else await table.open()
-    if (!answered && asked.get(table) === clock) asked.delete(table)
-    return answered
+  const asked = new WeakMap<Followed, { readonly clock: number; readonly answer: Promise<boolean> }>()
+  return (table: Followed, clock: number): Promise<boolean> => {
+    const had = asked.get(table)
+    if (had?.clock === clock) return had.answer
+    const answer = (table.ready ? table.sync() : table.open()).then((answered) => {
+      if (!answered && asked.get(table)?.answer === answer) asked.delete(table)
+      return answered
+    })
+    asked.set(table, { clock, answer })
+    return answer
   }
 }
 
