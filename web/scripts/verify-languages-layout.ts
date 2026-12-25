@@ -36,6 +36,7 @@ const sections: typeof settingsPaths = {
   devices: '/settings/devices',
   agents: '/agents',
   secrets: '/settings/secrets',
+  usage: '/settings/storage',
   people: '/admin',
   general: '/admin/general',
   site: '/admin/login',

@@ -2,10 +2,11 @@
  * The server's settings in headless Chromium, against a real server that is given nothing but its folder,
  * port and address, and the fake identity service of server/src/testing/idp.ts. 小安 goes through every
  * page, changes a size and takes it back, adds an address that works at once, cannot shut herself out,
- * and sees what a proxy setting would do. She sets SSO up without restarting anything: a wrong secret is
- * refused, the right one is tried with a real login, then saved. The server command undoes it all while
- * the server runs. 小布, who is no admin, sees none of it. Screenshots go to web/out/settings/, the chosen
- * ones to docs/decisions/assets/settings-*.png.
+ * and sees what a proxy setting would do. 儲存空間 shows her what each project takes, hers and those of
+ * others. She sets SSO up without restarting anything: a wrong secret is refused, the right one is tried
+ * with a real login, then saved. The server command undoes it all while the server runs. 小布, who is no
+ * admin, sees none of it. Screenshots go to web/out/settings/, the chosen ones to
+ * docs/decisions/assets/settings-*.png.
  *
  *   bun run --cwd web verify     build, then check (this runs after scripts/verify-sso.ts)
  */
@@ -44,6 +45,8 @@ const { step, open, shot, finish } = createScript({
     browser: 'settings-browser',
     other: 'settings-changes',
     'sso-mobile-dark': 'settings-sso-mobile-dark',
+    usage: 'settings-usage',
+    'usage-mobile-dark': 'settings-usage-mobile-dark',
   },
 })
 
@@ -81,6 +84,7 @@ async function eventually(what: string, holds: () => Promise<boolean>) {
   throw new Error(what)
 }
 const region = (page: Page, name: string) => settingsDialog(page).getByRole('region', { name, exact: true })
+const projectRow = (page: Page, name: string) => settingsDialog(page).locator('.usage-list summary', { hasText: name })
 const save = (page: Page, title: string) =>
   region(page, title).getByRole('button', { name: '儲存', exact: true }).click()
 const saved = async (page: Page) => {
@@ -172,6 +176,10 @@ try {
   })
 
   const sso = region(page, 'SSO')
+  await step(page, '小安有一個封存的專案', async () => {
+    const made = await call<{ id: string }>(page, 'projects.create', { name: '小安的帳本' })
+    await call(page, 'projects.retire', { projectId: made.id })
+  })
   await step(page, 'SSO：密鑰錯的測試不過，對的可以試登入，試完才儲存，不用重新啟動', async () => {
     await openSettings(page, '登入和 SSO')
     await sso.getByLabel('身分服務的網址', { exact: true }).fill(idp.issuer)
@@ -234,7 +242,31 @@ try {
       )
       assert(refused.includes('not_found'), `${name}: ${refused}`)
     }
+    await call(other.page, 'projects.create', { name: '小布的讀書會' })
+    await openSettings(other.page, '儲存空間')
+    await projectRow(other.page, '小布的讀書會').waitFor()
+    const shown = (await settingsDialog(other.page).textContent()) ?? ''
+    for (const theirs of ['小安的帳本', '其他人的專案', '磁碟剩餘空間']) assert(!shown.includes(theirs), theirs)
     await other.context.close()
+  })
+
+  await step(page, '儲存空間：小安看得到自己的和別人的專案各占多少，展開一個看占在哪裡', async () => {
+    await openSettings(page, '儲存空間')
+    const mine = region(page, '我的專案')
+    await mine.locator('.usage-list summary', { hasText: '小安的帳本' }).getByText('已封存').waitFor()
+    await mine.getByText('磁碟剩餘空間').waitFor()
+    const others = region(page, '其他人的專案')
+    await others.locator('.usage-list summary', { hasText: '小布的讀書會' }).getByText('bob', { exact: true }).waitFor()
+    await projectRow(page, '小安的帳本').click()
+    const parts = mine.locator('details[open] dl')
+    await parts.getByText('內容（文件、試算表、資料庫）').waitFor()
+    assert((await parts.getByText('終端機的工作資料夾').count()) === 0, 'what takes nothing is left out')
+    const sizes = await mine.locator('.usage-size').allTextContents()
+    assert(sizes.length >= 2 && sizes.every((s) => / (B|KB|MB)$/.test(s)), sizes.join())
+    await checkNoOverflow(page, '.settings-body')
+    const bad = await checkIconsOpaque(page)
+    assert(bad.length === 0, bad.join('; '))
+    await shot(page, 'usage')
   })
 
   await step(page, '換加入的群組：先列出只能靠群組登入的人，不同意就不存', async () => {
@@ -293,6 +325,10 @@ try {
     await openSettings(phone.page, '登入和 SSO')
     await region(phone.page, 'SSO').scrollIntoViewIfNeeded()
     await shot(phone.page, 'sso-mobile-dark')
+    await openSettings(phone.page, '儲存空間')
+    await projectRow(phone.page, '小安的帳本').click()
+    await checkNoOverflow(phone.page, '.settings-body')
+    await shot(phone.page, 'usage-mobile-dark')
     await phone.context.close()
   })
 

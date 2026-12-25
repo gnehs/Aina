@@ -1583,6 +1583,7 @@ export const text: WebWords = {
       devices: '登录设备',
       agents: 'AI 伙伴',
       secrets: '密码管理器',
+      usage: '存储空间',
       people: '账号和邀请',
       general: '一般',
       site: '登录和 SSO',
@@ -3049,6 +3050,24 @@ export const text: WebWords = {
     },
   },
 
+  usage: {
+    mine: '我的项目',
+    others: '其他人的项目',
+    free: '磁盘剩余空间',
+    none: '你还没有自己的项目。',
+    unknown: '现在量不到',
+    partial: '有一部分现在量不到，没有算进总量',
+    parts: {
+      content: '内容（文档、电子表格、数据库）',
+      files: '文件库（含旧版本和垃圾桶）',
+      history: '修改记录',
+      points: '还原点',
+      apps: 'APP（程序和构建结果）',
+      terminal: '终端的工作文件夹',
+      browser: '浏览器（登录状态和缓存）',
+      other: '其他（导出和升级前的备份）',
+    },
+  },
   secrets: {
     title: '密码管理器',
     myTitle: '你的所有项目',
