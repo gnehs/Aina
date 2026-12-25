@@ -347,6 +347,8 @@ const words = {
     automation: '自動化が失敗しました',
     test: 'これはテスト通知です',
     badSubscription: 'このブラウザの購読情報は使えません',
+    needsHttps:
+      'このAinaにはHTTPSのURLがないため、通知をオンにできません。管理者に「設定 → URLとプロキシ」への追加を依頼してください',
     tooMany: (most: number) => `通知を受け取れるデバイスは${most}台までです。先にどれかを削除してください`,
   },
   viewLinks: {

@@ -9,13 +9,18 @@ import type { NodeId, ProjectId } from '../core/ids'
 import { tempDir } from './tmp'
 import { createWorld, type TestUser, type World, type WorldOptions } from './world'
 
-/** A world with a real HTTP server on a port of its own, for real git clients and app addresses. */
-export function serveWorld(site: WorldOptions = {}, dir = tempDir('aina-apps')) {
+/**
+ * A world with a real HTTP server on a port of its own, for real git clients and app addresses. `alsoAt`:
+ * another address it is opened at.
+ */
+export function serveWorld({ alsoAt, ...site }: WorldOptions & { alsoAt?: string } = {}, dir = tempDir('aina-apps')) {
   const probe = Bun.serve({ port: 0, fetch: () => new Response() })
   const port = probe.port ?? 0
   void probe.stop(true)
   let ahead = 0
-  const world = createWorld(dir, { port, now: () => new Date(Date.now() + ahead), ...site })
+  const address = `http://localhost:${port}`
+  const origins = alsoAt ? { origins: [address, alsoAt] } : {}
+  const world = createWorld(dir, { port, now: () => new Date(Date.now() + ahead), ...origins, ...site })
   let app = world.aina.http({ port })
   const server = Bun.serve({
     port,
@@ -33,7 +38,6 @@ export function serveWorld(site: WorldOptions = {}, dir = tempDir('aina-apps')) 
       close: (ws) => ws.data.close(),
     },
   })
-  const address = `http://localhost:${port}`
   return {
     world,
     port,

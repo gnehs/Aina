@@ -10,10 +10,10 @@ const worker = '/push-sw.js'
 /** An address with no page, so the worker controls none. */
 const scope = '/push/'
 
-/** Why there can be no notifications here, or null when there can. */
-export type Cannot = 'insecure' | 'homeScreen' | 'unsupported' | 'denied'
+/** Why there can be no notifications here. `noHttps` is the server's: it has no address for push services. */
+export type Cannot = 'noHttps' | 'insecure' | 'homeScreen' | 'unsupported' | 'denied'
 
-export function whyNot(installed: boolean): Cannot | null {
+export function whyNot(installed: boolean): Exclude<Cannot, 'noHttps'> | null {
   if (!window.isSecureContext) return 'insecure'
   // Safari on an iPhone has notifications only in what was added to the home screen.
   if (thisDevice() === 'iphone' && !installed) return 'homeScreen'

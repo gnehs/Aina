@@ -56,7 +56,12 @@ beforeAll(() => {
   npm = fakeNpm()
   for (const name of ['right', 'other'])
     npm.add({ name, version: '1.0.0' }, { 'index.js': `module.exports = '${name}'` })
-  s = serveWorld({ backendRunner: backend, npm: npm.url, push: { send: pushes.send } })
+  s = serveWorld({
+    backendRunner: backend,
+    npm: npm.url,
+    push: { send: pushes.send },
+    alsoAt: 'https://aina.example.com',
+  })
   ann = s.world.user('安安')
   di = s.world.user('迪迪')
   bot = s.world.agent(ann, '夥伴甲')

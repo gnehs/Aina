@@ -1770,6 +1770,8 @@ export const text: WebWords = {
     removeNamed: (device: string) => `Remove ${device}`,
     removed: (device: string) => `${device} will not be notified any more`,
     cannot: {
+      noHttps:
+        'This Aina has no HTTPS address, so notifications can’t be turned on. Ask an admin to add one under “Settings → Address and proxy”.',
       insecure: 'This address is HTTP, and browsers give no notifications there. Open Aina at an HTTPS address.',
       homeScreen:
         'On an iPhone or iPad, add Aina to the home screen first: press the share button in Safari, choose “Add to Home Screen”, then open Aina from there and come back to this page.',

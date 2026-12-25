@@ -1694,6 +1694,7 @@ export const text: WebWords = {
     removeNamed: (device: string) => `移除 ${device}`,
     removed: (device: string) => `${device} 不会再收到通知`,
     cannot: {
+      noHttps: '这台 Aina 还没有 HTTPS 的网址，不能开通知。请管理员把 HTTPS 的网址加进“设置 → 网址和代理”。',
       insecure: '这个网址是 HTTP，浏览器不给通知。请改用 HTTPS 的网址打开 Aina。',
       homeScreen:
         'iPhone 和 iPad 要先把 Aina 加到主屏幕：在 Safari 按分享按钮，选“添加到主屏幕”，再从主屏幕打开 Aina，回到这一页打开。',

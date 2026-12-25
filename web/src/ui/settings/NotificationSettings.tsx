@@ -4,7 +4,7 @@ import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { notify, reportFailure } from '../../state/feedback'
 import { useInstalled } from '../../state/install'
-import { subscription, turnOffHere, turnOn, whyNot } from '../../state/push'
+import { type Cannot, subscription, turnOffHere, turnOn, whyNot } from '../../state/push'
 import { text } from '../../text'
 import { relativeTime } from '../format'
 import { SwitchRow } from '../parts'
@@ -24,7 +24,7 @@ export default function NotificationSettings() {
   const [busy, setBusy] = useState(false)
   // Read again after a press, for the permission may have changed with it.
   const [, asked] = useState(0)
-  const cannot = whyNot(useInstalled())
+  const installed = useInstalled()
   const read = useCallback(async () => {
     const [settings, mine] = await Promise.all([api.call('account.push_settings', {}), subscription()])
     setPush(settings)
@@ -39,6 +39,8 @@ export default function NotificationSettings() {
   }, [read])
 
   if (push === null) return <Reading of={reading} />
+  const { publicKey } = push
+  const cannot: Cannot | null = publicKey === null ? 'noHttps' : whyNot(installed)
   const here = push.devices.find((d) => d.current)
   const on = held && here !== undefined && cannot === null
 
@@ -58,7 +60,7 @@ export default function NotificationSettings() {
   const set = (to: boolean) =>
     during(async () => {
       if (to) {
-        await turnOn(push.publicKey)
+        if (publicKey !== null) await turnOn(publicKey)
         asked((n) => n + 1)
         return
       }
