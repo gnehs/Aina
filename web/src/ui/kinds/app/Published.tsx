@@ -47,7 +47,7 @@ export function Published({
               {text.app.takeDown}
             </Button>
           )}
-          <Button variant="ghost" onClick={() => void seen()}>
+          <Button variant="primary" onClick={() => void seen()}>
             {t.seen}
           </Button>
         </>
