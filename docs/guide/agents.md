@@ -79,8 +79,8 @@ Without it, all tools are listed. Groups only decide what’s listed. They aren�
 
 By default, an agent can change all your projects. There are two places to limit that:
 
-- **For all agents:** open “Sharing” in the project and change “All agents”.
-- **For one agent:** open it under “Settings → Agents”. “Projects it can use” is all of them or only some, and “Access in each project” sets them one by one. For a single project, you can also open “Sharing” there and change that agent next to its name.
+- **For all agents:** open “Project settings…” in the project’s menu, go to “Members and agents”, and change “All agents”.
+- **For one agent:** open it under “Settings → Agents”. “Projects it can use” is all of them or only some, and “Access in each project” sets them one by one. For a single project, you can also open “Members and agents” in its settings and change that agent next to its name.
 
 Both show what the agent actually gets. Choices that would give more than “All agents” allows can’t be picked.
 
@@ -100,7 +100,7 @@ Both places have the same options:
 - Older tokens that were limited to selected projects still work only for those projects. You can’t create such tokens anymore. If you connect again, the new token follows this agent’s settings and not the old limit.
 - In other people’s projects, you can only manage your own agents, and the owner has to turn on “Members can bring their own agents” first. What the owner sets applies to everyone’s agents.
 - Agents can use sites you’ve signed in to in Aina’s browser. If you don’t want that, open the agent under “Settings → Agents” and turn off “Can use the browser”. Before an agent presses a button that sends, pays or deletes something, Aina asks you first. It goes by what the button says and can miss some, so keep an eye on anything important.
-- Only people can add or change password manager items, paste a key or choose an item for an app, decide who can open an app, turn an app’s sites on or off, share a link, change members, delete projects or roll back to a restore point. Agents can’t do any of these. Apps made by your own agents are published automatically. You get a notification and can bring the previous version back with one press. If you’d rather press the button yourself every time, turn off “Publish agents’ new versions automatically” under “Sharing” in the project. Anything another member’s agent has changed always waits for you.
+- Only people can add or change password manager items, paste a key or choose an item for an app, decide who can open an app, turn an app’s sites on or off, share a link, change members, delete projects or roll back to a restore point. Agents can’t do any of these. Apps made by your own agents are published automatically. You get a notification and can bring the previous version back with one press. If you’d rather press the button yourself every time, turn off “Publish agents’ new versions automatically” under “Members and agents” in the project’s settings. Anything another member’s agent has changed always waits for you.
 
 <a id="請它做事"></a>
 
@@ -136,7 +136,7 @@ There are two places, and they look the same:
 | | Where | Who can change it | Who can use it |
 |---|---|---|---|
 | Yours | “Settings → Password manager” | You | You and your agents, in all your projects |
-| A project’s | “Password manager” in the project menu. The “Automation” page links to it | The project owner | That project: its apps, its automations (keys only), and the agents of people with the Developer role or higher |
+| A project’s | “Password manager” in the project’s settings (“Project settings…” in its menu). The “Automation” page links to it | The project owner | That project: its apps, its automations (keys only), and the agents of people with the Developer role or higher |
 
 Other members of a project see only the names of its items. Their agents can do more if they have the Developer role or higher: read the text fields of an item that has “Agents can use it” on, and have its hidden fields filled in.
 
