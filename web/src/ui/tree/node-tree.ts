@@ -68,6 +68,11 @@ export const nodeTree = definePrimitive({
       draft: 'moving',
       indent: () => INDENT,
       preview: true,
+      // A top-level row stays one: it lands between the others, never in one, and its subtree goes along.
+      maxDepth: () => {
+        const { rows, moving } = context.store.get()
+        return rows.find((r) => r.key === moving?.key)?.depth === 0 ? 0 : Number.POSITIVE_INFINITY
+      },
       createAutoScroll: { edge: 40, speed: 12 },
       set: (rows, details) =>
         context.options().onMove?.({ key: details.key, parent: details.parent, index: details.index, rows }) ?? false,

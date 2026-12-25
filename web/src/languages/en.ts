@@ -140,7 +140,7 @@ export const text: WebWords = {
     ownedBy: (name: string) => `${name}’s`,
     doing: (who: string, what: string) => `${who}: ${what}`,
     treeHelp:
-      'Up and down arrows move, left and right arrows collapse or expand. Enter opens, F2 renames, Delete deletes a page (not a project), ⌘Z or Ctrl+Z undoes a deletion, and Shift+F10 opens the menu. Space picks up a page: move it with the arrow keys, press Space again to drop it, or Esc to cancel.',
+      'Up and down arrows move, left and right arrows collapse or expand. Enter opens, F2 renames, Delete deletes a page (not a project), ⌘Z or Ctrl+Z undoes a deletion, and Shift+F10 opens the menu. Space picks up a page or a project: move it with the arrow keys, press Space again to drop it, or Esc to cancel.',
     more: (name: string) => `More actions for “${name}”`,
     addChild: (name: string) => `Add inside “${name}”`,
     treeLoading: 'Loading…',

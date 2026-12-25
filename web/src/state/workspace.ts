@@ -177,17 +177,33 @@ const readProjects = latest(async () => {
   if (state.status === 'ready') tookProjects(projects)
 })
 
-type Naming = { readonly id: ProjectId; readonly shown: Partial<Pick<Project, 'name' | 'icon'>> }
-/** The projects as the server last said them, and the names and icons on their way there, oldest first. */
+/** A write to the list of projects, as what it does to the list. */
+type ListWrite = (projects: readonly Project[]) => readonly Project[]
+/** The projects as the server last said them, and the writes to the list on their way there, oldest first. */
 let projectsSaid: readonly Project[] = []
-let namings: readonly Naming[] = []
-const named = () => namings.reduce((all, w) => all.map((p) => (p.id === w.id ? { ...p, ...w.shown } : p)), projectsSaid)
+let listWrites: readonly ListWrite[] = []
+const shownList = () => listWrites.reduce((all, write) => write(all), projectsSaid)
+
+const shownAs =
+  (id: ProjectId, shown: Partial<Pick<Project, 'name' | 'icon'>>): ListWrite =>
+  (all) =>
+    all.map((p) => (p.id === id ? { ...p, ...shown } : p))
+
+/** As `projects.move` does it: right after `afterId`, first of all for null. */
+const movedAfter =
+  (id: ProjectId, afterId: ProjectId | null): ListWrite =>
+  (all) => {
+    const moving = all.find((p) => p.id === id)
+    if (!moving || id === afterId) return all
+    const rest = all.filter((p) => p !== moving)
+    return rest.toSpliced(rest.findIndex((p) => p.id === afterId) + 1, 0, moving)
+  }
 
 /** What the person can open now. Nothing read of a project before it came or after it went is kept. */
 function tookProjects(said: readonly Project[]) {
   if (JSON.stringify(said) === JSON.stringify(projectsSaid)) return
   projectsSaid = said
-  const projects = named()
+  const projects = shownList()
   const had = new Set<string>(state.projects.map((p) => p.id))
   const has = new Set<string>(projects.map((p) => p.id))
   const kept = Object.entries(state.trees).filter(([id, t]) => has.has(id) && (had.has(id) || t.status === 'ready'))
@@ -198,12 +214,16 @@ function tookProjects(said: readonly Project[]) {
   }
 }
 
-/** Writes to one project go out one at a time, so each carries the basis the one before it left. */
-const queues = new Map<ProjectId, Promise<unknown>>()
-function enqueue<T>(projectId: ProjectId, task: () => Promise<T>): Promise<T> {
-  const next = (queues.get(projectId) ?? Promise.resolve()).then(task, task)
+/**
+ * Writes to one project go out one at a time, so each carries the basis the one before it left. Moves of
+ * projects share one queue, since each says which project it goes after, and that one may be on its way.
+ */
+type Queue = ProjectId | 'order'
+const queues = new Map<Queue, Promise<unknown>>()
+function enqueue<T>(queue: Queue, task: () => Promise<T>): Promise<T> {
+  const next = (queues.get(queue) ?? Promise.resolve()).then(task, task)
   queues.set(
-    projectId,
+    queue,
     next.catch(() => undefined),
   )
   return next
@@ -221,18 +241,25 @@ async function lastWriterOf(projectId: ProjectId, nodes: readonly (string | null
 
 type Sent<T> = { value: T; change?: ChangeReceipt }
 
-/** A project's name or icon: shown at once, sent in turn like a node's, and on failure shown without it. */
-async function writeProject(write: Naming, send: () => Promise<unknown>, retry: () => void): Promise<void> {
-  namings = [...namings, write]
-  set({ projects: named() })
+/**
+ * A project's name, icon or place in the list: shown at once, sent in turn, and on failure shown without it.
+ */
+async function writeProject(
+  queue: Queue,
+  write: ListWrite,
+  send: () => Promise<unknown>,
+  retry: () => void,
+): Promise<void> {
+  listWrites = [...listWrites, write]
+  set({ projects: shownList() })
   const answered = (saved: boolean) => {
     // Signed out meanwhile: the list is empty, or the next login reads its own.
-    if (!namings.includes(write)) return
-    namings = namings.filter((w) => w !== write)
-    if (saved) projectsSaid = projectsSaid.map((p) => (p.id === write.id ? { ...p, ...write.shown } : p))
-    set({ projects: named() })
+    if (!listWrites.includes(write)) return
+    listWrites = listWrites.filter((w) => w !== write)
+    if (saved) projectsSaid = write(projectsSaid)
+    set({ projects: shownList() })
   }
-  await enqueue(write.id, async () => {
+  await enqueue(queue, async () => {
     try {
       await send()
       answered(true)
@@ -416,7 +443,7 @@ export const workspace = {
       const [given, first] = await Promise.all([api.call('account.start', {}).catch(() => null), list()])
       const { projects } = given?.open || !first.projects.length ? await list() : first
       projectsSaid = projects
-      namings = []
+      listWrites = []
       set({ status: 'ready', expired: false, me, projects })
       // Someone who came with an address of their own stays there.
       if (given?.open && location.pathname === '/') {
@@ -446,7 +473,7 @@ export const workspace = {
     } finally {
       facesAt = ''
       projectsSaid = []
-      namings = []
+      listWrites = []
       set({ status: 'signed-out', expired: false, me: null, faces: {}, projects: [], trees: {}, renaming: null })
     }
   },
@@ -608,7 +635,8 @@ export const workspace = {
       const project = projectById(ref.id)
       if (!project || trimmed === project.name) return
       return writeProject(
-        { id: ref.id, shown: { name: trimmed } },
+        ref.id,
+        shownAs(ref.id, { name: trimmed }),
         () => api.call('projects.rename', { projectId: ref.id, name: trimmed }),
         () => void workspace.rename(key, name),
       )
@@ -630,7 +658,8 @@ export const workspace = {
       const project = projectById(ref.id)
       if (!project || icon === project.icon) return
       return writeProject(
-        { id: ref.id, shown: { icon } },
+        ref.id,
+        shownAs(ref.id, { icon }),
         () => api.call('projects.set_icon', { projectId: ref.id, icon }),
         () => void workspace.setIcon(key, icon),
       )
@@ -644,6 +673,16 @@ export const workspace = {
       settle: (nodes, value) => nodes.map((n) => (n.id === id ? { ...n, icon: value.icon } : n)),
       retry: () => void workspace.setIcon(key, icon),
     })
+  },
+
+  /** Puts a project right after `afterId` in this person's sidebar, first of all for null. */
+  moveProject(id: ProjectId, afterId: ProjectId | null): Promise<void> {
+    return writeProject(
+      'order',
+      movedAfter(id, afterId),
+      () => api.call('projects.move', { projectId: id, afterId }),
+      () => void workspace.moveProject(id, afterId),
+    )
   },
 
   /** Moves `id` under `parentId` to sit at `index` among the siblings it will have there. */

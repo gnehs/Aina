@@ -128,7 +128,7 @@ export const text: WebWords = {
     ownedBy: (name: string) => `${name}的`,
     doing: (who: string, what: string) => `${who} ${what}`,
     treeHelp:
-      '上下键移动，左右键收起或展开。Enter 打开，F2 改名，Delete 删除页面（对项目没有作用），⌘Z 或 Ctrl+Z 撤销删除，Shift+F10 打开菜单。空格键拿起一页，用方向键移动，再按一次空格键放下，Esc 取消。',
+      '上下键移动，左右键收起或展开。Enter 打开，F2 改名，Delete 删除页面（对项目没有作用），⌘Z 或 Ctrl+Z 撤销删除，Shift+F10 打开菜单。空格键拿起一页或一个项目，用方向键移动，再按一次空格键放下，Esc 取消。',
     more: (name: string) => `“${name}”的更多动作`,
     addChild: (name: string) => `在“${name}”里面添加`,
     treeLoading: '读取中…',
