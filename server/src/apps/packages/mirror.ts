@@ -32,6 +32,26 @@ const words = text.terminal.npm
 const plain = (status: number, body = '', headers: Record<string, string> = {}) =>
   new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...headers } })
 
+/** The body as it comes, breaking off past `max`. Nothing is asked of npm before whoever reads asks for it. */
+function atMost(body: ReadableStream<Uint8Array>, max: number): ReadableStream<Uint8Array> {
+  const reader = body.getReader()
+  let size = 0
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(c) {
+        const { value, done } = await reader.read()
+        if (done) return c.close()
+        size += value.length
+        if (size <= max) return c.enqueue(value)
+        await reader.cancel().catch(() => undefined)
+        c.error(new Error('npm sent more than a package may have'))
+      },
+      cancel: (why) => reader.cancel(why),
+    },
+    { highWaterMark: 0 },
+  )
+}
+
 async function upTo(body: ReadableStream<Uint8Array>, max: number): Promise<Buffer<ArrayBuffer> | null> {
   const parts: Uint8Array[] = []
   let size = 0
@@ -62,9 +82,17 @@ export function createMirror(o: { readonly npm: NpmFor; readonly base: string })
       }
       if (!res.ok || !res.body) return plain(502, words.unreachable)
       const most = file ? packageLimits.tarballBytes : mirrorLimits.listBytes
+      const tooBig = () => plain(413, words.tooBig(name, most / 1024 / 1024))
+      if (file) {
+        // A package's file is never whole in here: there are as many of them as commands ask for.
+        if (Number(res.headers.get('content-length')) > most) {
+          void res.body.cancel().catch(() => undefined)
+          return tooBig()
+        }
+        return new Response(atMost(res.body, most), { headers: { 'content-type': 'application/octet-stream' } })
+      }
       const body = await upTo(res.body, most)
-      if (!body) return plain(413, words.tooBig(name, most / 1024 / 1024))
-      if (file) return new Response(body, { headers: { 'content-type': 'application/octet-stream' } })
+      if (!body) return tooBig()
       // A quote inside anything a package's author wrote is escaped, so this is only ever the field itself.
       const here = body.toString('utf8').replaceAll(`"tarball":"${registry}/`, `"tarball":"${o.base}`)
       return new Response(here, { headers: { 'content-type': list } })

@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
 import { text } from '../../core/text'
 import { type FakeNpm, fakeNpm } from '../../testing/npm'
-import { askLimits } from '../limits'
+import { askLimits, packageLimits } from '../limits'
 import { createMirror, type Mirror } from './mirror'
 import { askingFor, npmAt } from './npm'
 
@@ -74,6 +74,44 @@ describe('npm for a project’s own commands', () => {
     expect(said.filter((s) => s === 200)).toHaveLength(askLimits.requests)
     expect(said.filter((s) => s === 403)).toHaveLength(5)
     expect(await status('left', 'p2')).toBe(200)
+  })
+
+  test('a package’s file is never whole in aina, and stops at the most a package may be', async () => {
+    const piece = 1024 * 1024
+    let pulled = 0
+    /** npm with a file of `mb`, which says how long it is only when `declared`. */
+    const of = (mb: number, declared = false) =>
+      createMirror({
+        base,
+        npm: async () => {
+          let left = mb
+          const body = new ReadableStream<Uint8Array>(
+            {
+              pull(c) {
+                if (left-- === 0) return c.close()
+                pulled += piece
+                c.enqueue(new Uint8Array(piece))
+              },
+            },
+            { highWaterMark: 0 },
+          )
+          return new Response(body, declared ? { headers: { 'content-length': String(mb * piece) } } : {})
+        },
+      })
+    const file = 'left/-/left-1.0.0.tgz'
+    const most = packageLimits.tarballBytes / piece
+    const answers = await Promise.all(Array.from({ length: 16 }, () => of(most)('p1', file, null)))
+    expect(answers.map((a) => a.status)).toEqual(answers.map(() => 200))
+    expect(pulled).toBeLessThanOrEqual(answers.length * piece)
+    let got = 0
+    for await (const part of answers[0]?.body ?? []) got += part.length
+    expect(got).toBe(packageLimits.tarballBytes)
+
+    pulled = 0
+    expect((await of(most + 1, true)('p1', file, null)).status).toBe(413)
+    expect(pulled).toBe(0)
+    const over = await of(most + 1)('p1', file, null)
+    await expect(over.arrayBuffer()).rejects.toThrow()
   })
 
   test('npm being away is an error, not an empty list', async () => {
