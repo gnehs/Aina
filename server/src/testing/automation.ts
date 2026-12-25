@@ -1,9 +1,9 @@
 /** An Aina with a clock the test moves and another service on this machine for it to talk to. */
-import type { SiteOptions } from '../app'
+
 import type { Session } from '../core/actor'
 import type { ProjectId } from '../core/ids'
 import { createReceiver } from './receiver'
-import { createWorld } from './world'
+import { createWorld, type WorldOptions } from './world'
 
 type SetBy = { kind: string; name: string; owner: { id: string; name: string } | null }
 export type RunView = {
@@ -40,7 +40,7 @@ export function stopServices() {
   for (const s of opened.splice(0)) s.stop()
 }
 
-export async function setup(site: SiteOptions = {}) {
+export async function setup(site: WorldOptions = {}) {
   // 08:00 on a Tuesday in Taipei.
   let t = Date.parse('2026-12-01T00:00:00Z')
   const service = createReceiver()

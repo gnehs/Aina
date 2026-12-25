@@ -17,6 +17,7 @@ import {
 } from '../core/apps'
 import { fail } from '../core/errors'
 import type { NodeId, ProjectId, UserId } from '../core/ids'
+import type { Tell } from '../core/push'
 import { text } from '../core/text'
 import { type Gate, type Handle, storeOf, type WriteHandle } from '../gate/gate'
 import type { ReadView } from '../gate/view'
@@ -49,6 +50,8 @@ export type Outcome =
   | { readonly live: false; readonly number: number | null; readonly why: string }
 
 export type GoingLiveDeps = {
+  /** Told of a version an agent put live (core/push.ts). */
+  readonly tell: Tell
   readonly aina: AinaDb
   readonly gate: Gate
   readonly now: () => Date
@@ -194,6 +197,7 @@ export function createGoingLive(deps: GoingLiveDeps) {
     const before = was?.number ?? null
     const point = deps.pointBefore(h, meta.actor, { nodeId: build.nodeId, number: build.number })
     if (!point && isNewer(storeOf(h), build.nodeId, build.number, before)) return held(build.number, 'no_point')
+    let done: Outcome
     try {
       failpoint('publish.after_point')
       // Aina.db first, and in one piece: stopped before the version is live, the next try finds the addresses
@@ -211,11 +215,19 @@ export function createGoingLive(deps: GoingLiveDeps) {
         const detail = { change: 'app_published', number: build.number, before } as const
         tx.detail({ ...detail, ...(opened.length && { opened }), ...(point && { point: point.id }) })
       })
-      return { live: true, number: build.number, opened, already: false, ...(!point && { noPoint: true as const }) }
+      done = { live: true, number: build.number, opened, already: false, ...(!point && { noPoint: true as const }) }
     } catch (e) {
       point?.drop()
       throw e
     }
+    const { owner, id: projectId } = h.project
+    deps.tell({
+      ...{ what: 'app_live', userId: owner, projectId, nodeId: build.nodeId, id: `${build.nodeId}:${build.number}` },
+      // Until they have seen it, and while the project is still theirs.
+      holds: () =>
+        aina.appNotices.of(build.nodeId)?.number === build.number && aina.project(projectId)?.owner === owner,
+    })
+    return done
   }
 
   /** The last time anybody went back to an older version. */

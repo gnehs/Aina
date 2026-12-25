@@ -60,6 +60,7 @@ import type { Exports } from './exports'
 import { avatarPath, type FaceBook, type Faces, viewerOf } from './faces'
 import type { Files } from './files'
 import type { Personas } from './personas'
+import type { Push } from './push'
 import type { Secrets } from './secrets'
 import { createSections } from './sections'
 import { type SettingsAdmin, ssoConnection } from './settings'
@@ -129,6 +130,7 @@ export type ServiceDeps = {
   readonly appCalls: AppCalls
   readonly terminal: Terminal
   readonly usage: Usage
+  readonly push: Push
   readonly addresses: Addresses
   readonly deletion: Deletion
   /** Made after the services, since it works through `invoke` like any caller. */
@@ -990,6 +992,7 @@ export function createServices(deps: ServiceDeps) {
       sections,
       calendar,
       usage: deps.usage,
+      push: deps.push.account,
       search,
       me,
       logins,

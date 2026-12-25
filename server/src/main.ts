@@ -132,6 +132,7 @@ async function shutdown() {
   const browserGone = aina.browser.stop().catch((e) => console.error(text.cli.browserStopFailed, e))
   const terminalGone = aina.terminal.stop().catch((e) => console.error(text.cli.terminalStopFailed, e))
   const sent = aina.automation.stop()
+  aina.push.stop()
   const backendGone = aina.backends.stop().catch((e) => console.error(text.cli.backendStopFailed, e))
   const drained = await Promise.race([server.stop().then(() => true), Bun.sleep(drainMs).then(() => false)])
   if (!drained) await server.stop(true)

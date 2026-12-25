@@ -23,7 +23,8 @@ import type { ChangeDetail } from '../core/change'
 import { nextTime, nextTimes, readCron } from '../core/cron'
 import { fail } from '../core/errors'
 import { isHeaderName, reservedHeader } from '../core/headers'
-import { type NodeId, newId, type ProjectId, type RunId, type SecretId, type TriggerId } from '../core/ids'
+import { type NodeId, newId, type ProjectId, type RunId, type SecretId, type TriggerId, type UserId } from '../core/ids'
+import type { Tell } from '../core/push'
 import { readDestination, siteCovers, siteOf, type Target } from '../core/reach'
 import { isTimeZone, TriggerIdSchema } from '../core/schema'
 import { text } from '../core/text'
@@ -122,6 +123,8 @@ const hookPlace = (id: TriggerId) => `hook:${id}`
 const signPlace = (id: TriggerId) => `hook-signature:${id}`
 
 export function createAutomation(deps: {
+  /** Told of what a person may want to hear of while away (core/push.ts). */
+  tell: Tell
   aina: AinaDb
   stores: ProjectStores
   gate: Gate
@@ -171,6 +174,25 @@ export function createAutomation(deps: {
     const secret = t.action.secretId && secretOf(t, t.action.secretId)
     if (!target || approved(t.projectId, target) || (secret && secrets.covers(secret)(target))) return null
     return siteOf(target)
+  }
+
+  function askOwner(owner: UserId, { id: triggerId, projectId }: Trigger, site: string) {
+    deps.tell({
+      ...{ what: 'site_asked', userId: owner, projectId, triggerId, id: `${triggerId} ${site}` },
+      holds() {
+        const now = store.trigger(triggerId)
+        return now !== null && siteWanted(now) === site && aina.project(projectId)?.owner === owner
+      },
+    })
+  }
+
+  /** It failed and will not be tried again. Told the first time, until it has worked once or a person changed it. */
+  function gaveUp(runId: RunId, { id: triggerId, projectId, principal }: Trigger) {
+    if (!store.markFailing(triggerId)) return
+    deps.tell({
+      ...{ what: 'automation_failed', userId: principal, projectId, triggerId, id: runId },
+      holds: () => store.failing(triggerId) && store.trigger(triggerId)?.principal === principal,
+    })
   }
 
   function actionStanding(t: Trigger): Standing | null {
@@ -269,7 +291,12 @@ export function createAutomation(deps: {
     const t = run && store.trigger(run.triggerId)
     if (!run || !t) return
     const why = standing(t)
-    if (why) return store.end(id, { ...failed(why), at: isoNow() })
+    if (why) {
+      store.end(id, { ...failed(why), at: isoNow() })
+      // Stopped by a person, or nobody's any more: that is no failure of it.
+      if (wantedNow(t) === null) gaveUp(id, t)
+      return
+    }
     // It may do something else by now than when this came.
     if (appsOf(t).some((app) => !run.apps.includes(app))) store.setApps(run, [...run.apps, ...appsOf(t)])
     failpoint('run.begun')
@@ -298,13 +325,17 @@ export function createAutomation(deps: {
     const at = deps.now()
     if (problem === null) {
       store.end(run.id, { state: 'done', problem, status, response, at: at.toISOString() })
+      store.clearFailing(run.triggerId)
     } else {
       // As it stands now: it may have been changed or paused while this was out.
       const t = store.trigger(run.triggerId)
       const wait = automationPolicy.retryAfterMs[run.attempts - 1]
       if (came.again && t !== null && wait !== undefined && standing(t) === null) {
         store.again(run.id, new Date(at.getTime() + wait).toISOString(), { problem, status, response })
-      } else store.end(run.id, { state: 'failed', problem, status, response, at: at.toISOString() })
+      } else {
+        store.end(run.id, { state: 'failed', problem, status, response, at: at.toISOString() })
+        if (t !== null && wantedNow(t) === null) gaveUp(run.id, t)
+      }
     }
     store.pruneRuns(run.triggerId, automationPolicy.runsKept)
     if (run.hasContent) store.pruneContent(run.projectId, automationPolicy.contentKeptBytes)
@@ -328,7 +359,10 @@ export function createAutomation(deps: {
       const problem = t?.action.kind === 'app' ? 'app_interrupted' : 'interrupted'
       const result = { problem, status: null, response: null } as const
       if (twice && wait !== undefined && !t.paused) store.again(run.id, isoNow(), result)
-      else store.end(run.id, { ...result, state: 'failed', at: isoNow() })
+      else {
+        store.end(run.id, { ...result, state: 'failed', at: isoNow() })
+        if (t && wantedNow(t) === null) gaveUp(run.id, t)
+      }
     }
   }
 
@@ -597,6 +631,9 @@ export function createAutomation(deps: {
       // The project's owner naming a site is the owner agreeing to it.
       const wanted = siteWanted(t)
       if (wanted && actor.kind === 'human' && h.role === 'owner') allow(h, meta, wanted, true, actor.userId)
+      else if (wanted) askOwner(h.project.owner, t, wanted)
+      // A person who changed it wants to hear of it again.
+      if (actor.kind === 'human') store.clearFailing(t.id)
       const saved = { ...shape(h, t), url: hookUrl(t) }
       const [now = saved] = await withApps([saved])
       return now
@@ -621,6 +658,7 @@ export function createAutomation(deps: {
         logged(h.project.id, meta, detailOf(t, paused ? 'paused' : 'resumed'), () => {
           store.saveTrigger(next)
           if (paused) store.cancelWaiting({ trigger: t.id }, isoNow())
+          else if (person) store.clearFailing(t.id)
         })
       }
       return {}

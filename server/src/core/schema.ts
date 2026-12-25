@@ -14,6 +14,7 @@ import {
   type PasskeyId,
   type PersonaId,
   type ProjectId,
+  type PushDeviceId,
   type RestorePointId,
   type Rev,
   type RunId,
@@ -65,6 +66,7 @@ export const RunIdSchema = prefixed<RunId>(idPrefix.run)
 export const SecretIdSchema = prefixed<SecretId>(idPrefix.secret)
 export const SectionIdSchema = prefixed<SectionId>(idPrefix.section)
 export const ViewLinkIdSchema = prefixed<ViewLinkId>(idPrefix.viewLink)
+export const PushDeviceIdSchema = prefixed<PushDeviceId>(idPrefix.pushDevice)
 export const LoginLinkIdSchema = prefixed<LoginLinkId>(idPrefix.loginLink)
 export const ChangeIdSchema = z.string().min(1)
 export const TaskIdSchema = z

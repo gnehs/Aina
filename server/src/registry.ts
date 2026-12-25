@@ -21,6 +21,7 @@ import {
   updateProfile,
   whoami,
 } from './account/actions'
+import { pushRemove, pushRenew, pushSeen, pushSetKind, pushSettings, pushSubscribe, pushTest } from './account/push'
 import type { ActionDef, VisitorRead } from './actions/define'
 import { registerFileRefs } from './actions/file-refs'
 import { nodeTable, registerKindHistories, registerNodeInit, registerPartName } from './actions/kinds'
@@ -304,6 +305,13 @@ export const actions: readonly ActionDef[] = [
   listLogins,
   endLogin,
   logoutOthers,
+  pushSettings,
+  pushSubscribe,
+  pushRenew,
+  pushRemove,
+  pushSetKind,
+  pushTest,
+  pushSeen,
   updateProfile,
   setAvatar,
   setAgentAvatar,
@@ -645,6 +653,13 @@ export const contracted = {
   'account.list_logins': listLogins,
   'account.logout_others': logoutOthers,
   'account.end_login': endLogin,
+  'account.push_settings': pushSettings,
+  'account.push_subscribe': pushSubscribe,
+  'account.push_renew': pushRenew,
+  'account.push_remove': pushRemove,
+  'account.push_set_kind': pushSetKind,
+  'account.push_test': pushTest,
+  'account.push_seen': pushSeen,
   'account.update_profile': updateProfile,
   'account.set_avatar': setAvatar,
   'account.set_agent_avatar': setAgentAvatar,
