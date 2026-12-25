@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Frame, type Page, webkit } from 'playwright'
-import { access, fromVersion, removeSamples } from './harness'
+import { access, openDetails as detailsOf, fromVersion, removeSamples, toPage } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -610,12 +610,11 @@ try {
   const nodeUrl = () => `${BASE}/p/${projectId}/n/${node}`
   const version = (p: Page, n: number) => p.locator(`.app-version[data-version="${n}"]`)
   const details = page.locator('#node-details')
-  const openDetails = async () => {
-    await page.getByRole('button', { name: '詳細資訊', exact: true }).waitFor()
-    if (!(await details.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
-    await details.waitFor()
+  const openDetails = () => detailsOf(page)
+  const liveIs = async (n: number) => {
+    await toPage(details, 'first')
+    await details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
   }
-  const liveIs = (n: number) => details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
   const opening = access(details)
   /** Clicks a link that opens a tab of its own, and hands that tab over. */
   const popup = async (p: Page, click: () => Promise<void>) => {
@@ -663,8 +662,7 @@ try {
     await call(page, 'tree.rename_node', { projectId, nodeId: node, basis: await basis(), title: '行程地圖' })
     await page.goto(nodeUrl())
     await openDetails()
-    await version(page, 1).waitFor()
-    await details.getByText('還沒有上線。').waitFor()
+    await details.getByRole('heading', { name: '還沒有上線', exact: true }).waitFor()
     await opening.choose('有連結的人')
     const asked = page.getByRole('alertdialog')
     await asked.getByText('這個 APP 還沒有上線').waitFor()
@@ -673,8 +671,11 @@ try {
     await asked.waitFor({ state: 'hidden' })
     // Taken back, the choice says what still holds, and has the focus again.
     await opening.is('private')
-    await opening.box.and(page.locator(':focus')).waitFor()
-    await page.getByLabel('Git 位址').waitFor()
+    await opening.held.and(page.locator(':focus')).waitFor()
+    await shot(page, 'access-not-live')
+    await toPage(details, 'dev')
+    await details.getByRole('button', { name: '複製 Git 位址' }).waitFor()
+    await toPage(details, 'versions')
     await shot(page, 'empty')
     const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
     await inApp(tab).getByText('小安，你好').waitFor()
@@ -702,6 +703,7 @@ try {
     )
     measured.push(`git push，含檢查和建置：${Math.round(performance.now() - started)} ms`)
     assert(said.includes('建置成功，是第 2 版'), said)
+    await toPage(details, 'versions')
     await version(page, 2).waitFor()
   })
 
@@ -817,6 +819,7 @@ try {
     await push({ [`${folder}/src/main.tsx`]: "import { map } from 'leaflet'\nmap('x')\n" }, '換成地圖')
     await page.goto(nodeUrl())
     await openDetails()
+    await toPage(details, 'versions')
     await details.getByText('最新的程式建置失敗，有 1 個問題').waitFor()
     await page.getByText(`${folder}/src/main.tsx 第 1 行`).waitFor()
     await shot(page, 'failed')
@@ -825,6 +828,7 @@ try {
     assert((await page.request.get(live)).ok(), 'the live version still opens')
 
     await push({ [`${folder}/src/main.tsx`]: tripsApp(trips, '京都行程') }, '改標題')
+    await toPage(details, 'versions')
     await details.getByRole('button', { name: '把第 3 版上線' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await liveIs(3)
@@ -840,6 +844,7 @@ try {
     await inApp(tab).getByRole('heading', { name: '行程地圖' }).waitFor()
     await tab.close()
     await dismissToasts(page)
+    await toPage(details, 'versions')
     await shot(page, 'versions')
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
@@ -953,6 +958,9 @@ try {
       call(page, 'apps.publish', { projectId, nodeId: node, basis: await basis(), buildId })
     await publish(versions[0]?.buildId)
     await liveIs(latest?.number ?? 0)
+    await toPage(details, 'first')
+    await details.locator('[data-row="access"]').getByText('要你看過').waitFor()
+    await toPage(details, 'access')
     await details.getByText('訪客還看不到新加的資料').waitFor()
     await dismissToasts(page)
     await shot(page, 'access-more')
@@ -966,16 +974,17 @@ try {
     await dialog.getByRole('button', { name: '取消' }).click()
     await publish(versions.find((v) => v.number === 2)?.buildId)
     await liveIs(2)
+    await toPage(details, 'access')
 
     const phone = await open(browser, { mobile: true, state: await page.context().storageState() })
     await phone.page.goto(nodeUrl())
     await phone.page.getByRole('button', { name: '詳細資訊', exact: true }).tap()
-    await phone.page.getByRole('combobox', { name: '開放', exact: true }).scrollIntoViewIfNeeded()
+    await toPage(phone.page.locator('#node-details'), 'access')
     await shot(phone.page, 'access-mobile-dark')
     await checkNoOverflow(phone.page, '.main')
     const icons = await checkIconsOpaque(phone.page)
     assert(icons.length === 0, icons.join('; '))
-    for (const b of await phone.page.locator('.app-access select, .app-link .aina-button').all()) {
+    for (const b of await phone.page.locator('.app-levels label, .app-link .aina-button').all()) {
       const box = await b.boundingBox()
       assert(!box || box.height >= 44, `${await b.innerText()} is ${box?.height}px high on a phone`)
     }
@@ -1232,12 +1241,14 @@ try {
     const m = phone.page
     await m.goto(nodeUrl())
     await m.getByRole('button', { name: '詳細資訊', exact: true }).tap()
-    await version(m, 3).waitFor()
+    await m.locator('#node-details [data-row="versions"]').waitFor()
     await shot(m, 'mobile-dark')
     await checkNoOverflow(m, '.main')
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
-    for (const b of await m.locator('.app-details :is(.aina-button, .aina-icon-button, select, summary)').all()) {
+    for (const b of await m
+      .locator('.app-details :is(.aina-button, .aina-icon-button, button.details-action, summary)')
+      .all()) {
       const box = await b.boundingBox()
       assert(!box || box.height >= 44, `a ${box?.height}px button on a phone`)
     }
@@ -1298,6 +1309,7 @@ try {
     const { latest } = await refresh()
     await page.goto(nodeUrl())
     await openDetails()
+    await toPage(details, 'versions')
     await details
       .getByRole('button', { name: `把第 ${latest?.number} 版上線` })
       .first()
@@ -1336,10 +1348,12 @@ try {
     const inList = details.locator('.app-version-asked')
     await page.goto(nodeUrl())
     await openDetails()
-    // A version waits, so those before it are one line.
-    await version(page, older).waitFor({ state: 'attached' })
-    assert(!(await version(page, older).isVisible()), 'the earlier versions are spread out under what waits')
-    await details.getByText(/^之前的 \d+ 個版本$/).waitFor()
+    await toPage(details, 'first')
+    await details
+      .locator('[data-row="versions"]')
+      .getByText(`第 ${older + 1} 版等你`)
+      .waitFor()
+    await toPage(details, 'versions')
     await asks.getByRole('button', { name: `忽略第 ${older + 1} 版的上線請求` }).click()
     await asks.waitFor({ state: 'detached' })
     assert((await inList.count()) === 0, 'an ignored request is still among the versions')
@@ -1356,6 +1370,7 @@ try {
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await liveIs(newer)
     await asks.waitFor({ state: 'detached' })
+    await toPage(details, 'versions')
     assert((await inList.count()) === 0, 'an older request came back among the versions')
   })
 
