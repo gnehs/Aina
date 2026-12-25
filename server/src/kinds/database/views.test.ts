@@ -309,3 +309,20 @@ test('only who may edit changes a view, and the history says who did and why', a
   expect(JSON.stringify(changes[0])).toContain('新增版面「偷加」')
   w.close()
 })
+
+test('the list of tables says what views each has, in the order they are on screen, which a doc showing one reads', async () => {
+  const { w, ann, projectId, nodeId, add, change } = await setup()
+  const calendar = await add('行程', 'calendar')
+  await change({ op: 'move', viewId: calendar, after: null })
+  const { tables } = await w.ok<{ tables: { views: unknown }[] }>(ann.session, 'database.table_names', {
+    projectId,
+    nodeId,
+  })
+  expect(tables.map((t) => t.views)).toEqual([
+    [
+      { id: calendar, name: '行程', type: 'calendar' },
+      { id: 'view_table', name: '表格', type: 'table' },
+    ],
+  ])
+  w.close()
+})

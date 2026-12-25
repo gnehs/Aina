@@ -369,6 +369,7 @@ export function createServices(deps: ServiceDeps) {
       return {
         list: Bun.hash(JSON.stringify(projects.list(session))).toString(36),
         trees: Object.fromEntries(open.map((h) => [h.project.id, h.view().treeChangedAt()])),
+        clocks: Object.fromEntries(open.map((h) => [h.project.id, h.view().basis()])),
         faces,
         ...(faces !== facesKnown && {
           images: Object.fromEntries(seen.map(([id, hash]) => [id, avatarPath(id, hash)])),
