@@ -1035,6 +1035,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     async clear({ project }) {
       const p = projectOf(project)
       if (problem() || !config.kit) return { bytes: 0, busy: false }
+      await clearing.looked(project)
       const place = await p.place?.catch(() => null)
       // From here to `clear` nothing waits, so nobody gets in between.
       const works = place && strays(p, place, place.processes())
