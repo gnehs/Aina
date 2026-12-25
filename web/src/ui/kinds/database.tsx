@@ -5,19 +5,7 @@ import '../../styles/files.css'
 import { createMenuController } from '@ui-sdk/react/menu'
 import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
 import { type DragEvent, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { familyOf } from '../../../../server/src/core/filetype'
-import {
-  type CellValue,
-  type Column,
-  cellText,
-  idsOf,
-  isBlank,
-  limits,
-  type Option,
-  type Ref,
-  slotColumn,
-  slotsOf,
-} from '../../../../server/src/kinds/database/model'
+import { type CellValue, type Column, isBlank, slotColumn, slotsOf } from '../../../../server/src/kinds/database/model'
 import { api } from '../../api/client'
 import type { NodeId, ProjectId, RestorePointId } from '../../domain'
 import { notify, reportFailure, takeBack } from '../../state/feedback'
@@ -25,16 +13,14 @@ import { receiveFiles } from '../../state/imports'
 import { recallTable, rememberTable, rememberView } from '../../state/lastView'
 import { type Shown, useShown } from '../../state/past'
 import { navigate, useRoute } from '../../state/router'
-import { addUploads, whenUploaded } from '../../state/uploads'
 import { nodeById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { carriesFiles, readDrop } from '../files/drop'
-import { Preview as FilePreview, type Previewed } from '../files/Preview'
 import { useMediaQuery } from '../hooks'
 import { SaveStatus } from '../main/SaveStatus'
 import { openHistory } from '../overlays'
 import { ActorAvatar } from '../parts'
-import { type CellActions, CellPanel } from './database/CellPanel'
+import { CellPanel } from './database/CellPanel'
 import { CellClashCard, RefusedCard, RowClashCard } from './database/clashes'
 import { type Dates, today } from './database/dates'
 import { ConfirmChange, OptionsDialog, type Pending, RelateDialog } from './database/dialogs'
@@ -44,11 +30,11 @@ import { type Fresh, useFresh } from './database/fresh'
 import { Gallery } from './database/Gallery'
 import { ADD, type At, FOOT, Grid, type GridHandle, GUTTER, HEAD } from './database/Grid'
 import { layoutFor } from './database/layout'
-import { filesIn, refOfFile } from './database/linked'
+import { filesIn } from './database/linked'
 import { Month } from './database/Month'
 import { type ColumnAction, ColumnMenu, type RowAction, RowMenu, SummaryMenu } from './database/menus'
 import { usePasting } from './database/Pasting'
-import { type OpenRow, RowDialog } from './database/RowDialog'
+import { deletedNotice, RowWindows, useCalledOffDeletes, useRowWork } from './database/rows'
 import { writable } from './database/rules'
 import {
   type ColumnOp,
@@ -145,7 +131,6 @@ function News({ fresh, onOpen }: { fresh: Fresh; onOpen: () => void }) {
 
 /** The notice that something was undone, with the way to do it again. */
 const UNDONE = 'database undone'
-const deletedNotice = (rowId: string) => `deleted ${rowId}`
 
 /** The cell an editor is open for, and what was in it when it opened. */
 type Editing = { readonly at: At; readonly column: Column; readonly value: CellValue | null }
@@ -290,73 +275,9 @@ function OpenTable({
   }
 
   const store = (e: Editing, value: CellValue | null) => look.edit(e.at.row, e.column, value, e.value)
-  const alsoPick = (rowId: string, column: Column, id: string) => {
-    const now = session.row(rowId)?.cells[column.id] ?? null
-    look.edit(rowId, column, column.type === 'multi' ? [...(now === null ? [] : idsOf(now)), id] : id, now)
-  }
-  const refused = (typed: string, why: string) =>
-    notify(t.edit.notKept(typed.length > 40 ? `${typed.slice(0, 40)}…` : typed), { type: 'warning', description: why })
 
-  /** By cell: files on their way there. */
-  const uploading = useRef(new Map<string, number>())
-  /** Puts files in a cell once they are uploaded; each goes in as soon as it is there. */
-  const uploadTo = (rowId: string, column: Column, files: readonly File[]) => {
-    const cell = `${rowId} ${column.id}`
-    const coming = uploading.current.get(cell) ?? 0
-    const has = idsOf(session.row(rowId)?.cells[column.id] ?? []).length + coming
-    if (has + files.length > limits.links) {
-      const description = t.links.fullUpload(has, files.length)
-      return notify(t.links.full, { type: 'warning', description })
-    }
-    uploading.current.set(cell, coming + files.length)
-    for (const id of addUploads(
-      projectId,
-      files.map((file) => ({ file, folder: '' })),
-    )) {
-      void whenUploaded(id).then((file) => {
-        uploading.current.set(cell, (uploading.current.get(cell) ?? 1) - 1)
-        if (!file) return
-        const row = session.row(rowId)
-        const live = session.snapshot().columns.find((c) => c.id === column.id)
-        if (!row || live?.type !== 'file') return notify(t.links.uploadedLate(file.name), { type: 'warning' })
-        const now = row.cells[column.id] ?? null
-        if (idsOf(now ?? []).length >= limits.links) return notify(t.links.uploadedFull(file.name), { type: 'warning' })
-        session.pick(column.id, [refOfFile(file)])
-        const named = session.snapshot().columns.find((c) => c.id === column.id) ?? live
-        look.edit(rowId, named, [...new Set([...idsOf(now ?? []), file.id])], now)
-      })
-    }
-  }
-  const [previewing, setPreviewing] = useState<{ files: readonly Ref[]; at: string } | null>(null)
-
-  const actionsFor = (rowId: string, column: Column): CellActions => ({
-    onPick: session.pick,
-    onUpload: (files) => uploadTo(rowId, column, files),
-    onPreview: (files, at) => setPreviewing({ files, at }),
-    onCreate: (name) => createOption(column, name),
-    onCreatedLate: (id) => alsoPick(rowId, column, id),
-  })
-
-  const [opened, setOpened] = useState<OpenRow | null>(null)
-  const openRow = (rowId: string, columnId?: string) => {
-    const column = columns.find((c) => c.id === columnId)
-    const value = columnId ? (session.row(rowId)?.cells[columnId] ?? null) : null
-    setOpened({ rowId, field: column ? { column, value } : null })
-  }
-  /**
-   * A new row starts with the options every row on screen has, or the filter would leave it out as soon as it is
-   * drawn again. Only what a filter names exactly is filled in; a comparison leaves too much to guess.
-   */
-  const create = (after: string | null | undefined, step: Step) => {
-    const id = look.create(after, step)
-    if (config.match === 'any' && config.filters.length > 1) return id
-    for (const f of config.filters) {
-      const column = columns.find((c) => c.id === f.column)
-      if (f.op !== 'eq' || column?.type !== 'select' || typeof f.value !== 'string') continue
-      look.edit(id, column, f.value, null, step)
-    }
-    return id
-  }
+  const work = useRowWork({ projectId, look, columns, config })
+  const { openRow, setOpened, create, removeRow, actionsFor, refused, uploadTo, setPreviewing } = work
   /** Where a view goes by dates, a new row gets one, or it would not show. */
   const addDated = (day: string) => {
     const step = session.step('add')
@@ -380,23 +301,6 @@ function OpenTable({
     const [first] = shown
     if (first) requestAnimationFrame(() => openAfterMove({ row: id, col: first.id }, true))
   }
-
-  const removeRow = (rowId: string) => {
-    const [title] = columns
-    const row = session.row(rowId)
-    const name = title && row ? cellText(row.cells[title.id], title) : ''
-    setOpened(null)
-    const undo = look.remove(rowId)
-    notify(t.row.deleted(name.slice(0, 40)), {
-      id: deletedNotice(rowId),
-      duration: 8000,
-      action: { label: t.row.undo, onAction: () => void undo() },
-    })
-  }
-
-  useEffect(() => {
-    for (const c of state.clashes) if (c.kind === 'row') takeBack(deletedNotice(c.rowId))
-  }, [state.clashes])
 
   /** Filters and sorts are saved as they are set and have no undo, which is worth saying to whoever tries. */
   const viewChanged = useRef(false)
@@ -440,6 +344,7 @@ function OpenTable({
   useEffect(() => {
     if (!state.canRedo) takeBack(UNDONE)
   }, [state.canRedo])
+  useCalledOffDeletes(state.clashes)
   const section = useRef<HTMLElement>(null)
   const travelRef = useRef(travel)
   travelRef.current = travel
@@ -566,13 +471,6 @@ function OpenTable({
     void session.change([{ op: 'rename', column: columnId, name }])
   }
 
-  const createOption = async (column: Column, name: string): Promise<Option | null> => {
-    const done = await session.change([{ op: 'add_options', column: column.id, options: [name] }], null)
-    if (!done) return null
-    const now = session.snapshot().columns.find((c) => c.id === column.id)
-    return now?.options.find((o) => o.name === name) ?? null
-  }
-
   const jump = useWorkspace((s) => s.jump)
   const ready = state.phase === 'ready'
   useEffect(() => {
@@ -584,7 +482,7 @@ function OpenTable({
     setFlashing(jump.blockId)
     if (view !== 'table') return setOpened({ rowId: jump.blockId, field: null })
     requestAnimationFrame(() => grid.current?.focus({ row: jump.blockId, col: first.id }))
-  }, [jump, nodeId, table.id, ready, session, look, view])
+  }, [jump, nodeId, table.id, ready, session, look, view, setOpened])
   useEffect(() => {
     if (!flashing) return
     const timer = setTimeout(() => setFlashing(null), FLASH_MS)
@@ -886,22 +784,8 @@ function OpenTable({
               void changeColumn(column, { op: 'retype', column: column.id, type: 'relation', table: target })
           }}
         />
-        <RowDialog
-          projectId={projectId}
-          open={opened}
-          row={opened && session.row(opened.rowId)}
-          columns={columns}
-          editable={editable}
-          editor={editorRef}
-          actionsFor={actionsFor}
-          onField={(columnId) => opened && openRow(opened.rowId, columnId ?? undefined)}
-          onEdit={(rowId, column, value, seen) => look.edit(rowId, column, value, seen)}
-          onRefused={refused}
-          onDelete={removeRow}
-          onClose={() => setOpened(null)}
-        />
+        <RowWindows {...{ projectId, look, columns, editable, work }} editor={editorRef} />
         {pasting.dialogs}
-        <CellFiles projectId={projectId} open={previewing} onStep={setPreviewing} />
       </section>
     </InProject>
   )
@@ -941,47 +825,6 @@ function useTargets(
   }, [all, nodeId, table, siblings])
 }
 const titleOf = (nodeId: string) => nodeById(nodeId)?.title ?? ''
-
-function CellFiles({
-  projectId,
-  open,
-  onStep,
-}: {
-  projectId: ProjectId
-  open: { readonly files: readonly Ref[]; readonly at: string } | null
-  onStep: (next: { files: readonly Ref[]; at: string } | null) => void
-}) {
-  const files = open?.files.filter((f) => f.file && !f.file.gone) ?? []
-  const i = files.findIndex((f) => f.id === open?.at)
-  const { id, name, file } = files[i] ?? {}
-  return (
-    <FilePreview
-      projectId={projectId}
-      file={
-        id && name !== undefined && file
-          ? {
-              id: id as Previewed['id'],
-              name,
-              version: file.version,
-              size: file.size,
-              mime: file.mime,
-              family: familyOf(file.mime),
-            }
-          : null
-      }
-      missing={false}
-      onStep={
-        files.length > 1
-          ? (by) => {
-              const next = files[(i + by + files.length) % files.length]
-              if (open && next) onStep({ files: open.files, at: next.id })
-            }
-          : null
-      }
-      onClose={() => onStep(null)}
-    />
-  )
-}
 
 /** A file dragged over the database imports its rows into it, except over a cell that holds files. */
 function useFileDropOnDatabase(editable: boolean, onDrop: (data: DataTransfer, at: At | null) => void) {
