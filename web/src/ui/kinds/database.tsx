@@ -251,13 +251,13 @@ function OpenTable({
         setBeside({ at, column, value })
         return void popovers.editor.open({ anchor: element })
       }
-      if (column.type === 'bool') return session.edit(at.row, column, value === true ? null : true, value)
+      if (column.type === 'bool') return look.edit(at.row, column, value === true ? null : true, value)
       const next = { at, column, value }
       if (isTyped(column) && !compact) return setInCell(next)
       setBeside(next)
       void popovers.editor.open({ anchor: element })
     },
-    [columns, compact, editable, popovers, session],
+    [columns, compact, editable, popovers, look, session],
   )
 
   // Losing the right to edit closes what is open; what was typed in it is kept with the rest that was not saved.
@@ -289,10 +289,10 @@ function OpenTable({
     })
   }
 
-  const store = (e: Editing, value: CellValue | null) => session.edit(e.at.row, e.column, value, e.value)
+  const store = (e: Editing, value: CellValue | null) => look.edit(e.at.row, e.column, value, e.value)
   const alsoPick = (rowId: string, column: Column, id: string) => {
     const now = session.row(rowId)?.cells[column.id] ?? null
-    session.edit(rowId, column, column.type === 'multi' ? [...(now === null ? [] : idsOf(now)), id] : id, now)
+    look.edit(rowId, column, column.type === 'multi' ? [...(now === null ? [] : idsOf(now)), id] : id, now)
   }
   const refused = (typed: string, why: string) =>
     notify(t.edit.notKept(typed.length > 40 ? `${typed.slice(0, 40)}…` : typed), { type: 'warning', description: why })
@@ -323,7 +323,7 @@ function OpenTable({
         if (idsOf(now ?? []).length >= limits.links) return notify(t.links.uploadedFull(file.name), { type: 'warning' })
         session.pick(column.id, [refOfFile(file)])
         const named = session.snapshot().columns.find((c) => c.id === column.id) ?? live
-        session.edit(rowId, named, [...new Set([...idsOf(now ?? []), file.id])], now)
+        look.edit(rowId, named, [...new Set([...idsOf(now ?? []), file.id])], now)
       })
     }
   }
@@ -348,12 +348,12 @@ function OpenTable({
    * drawn again. Only what a filter names exactly is filled in; a comparison leaves too much to guess.
    */
   const create = (after: string | null | undefined, step: Step) => {
-    const id = session.create(after, step)
+    const id = look.create(after, step)
     if (config.match === 'any' && config.filters.length > 1) return id
     for (const f of config.filters) {
       const column = columns.find((c) => c.id === f.column)
       if (f.op !== 'eq' || column?.type !== 'select' || typeof f.value !== 'string') continue
-      session.edit(id, column, f.value, null, step)
+      look.edit(id, column, f.value, null, step)
     }
     return id
   }
@@ -361,14 +361,14 @@ function OpenTable({
   const addDated = (day: string) => {
     const step = session.step('add')
     const id = create(undefined, step)
-    if (dateColumn) session.edit(id, dateColumn, day, null, step)
+    if (dateColumn) look.edit(id, dateColumn, day, null, step)
     openRow(id, columns[0]?.id)
   }
   /** Only the date that changed is written, over what it was when the person took hold of it. */
   const editDates = (rowId: string, from: Dates, to: Dates) => {
     const step = session.step('dates')
-    if (dateColumn) session.edit(rowId, dateColumn, to.start, from.start, step)
-    if (endColumn) session.edit(rowId, endColumn, to.end, from.end, step)
+    if (dateColumn) look.edit(rowId, dateColumn, to.start, from.start, step)
+    if (endColumn) look.edit(rowId, endColumn, to.end, from.end, step)
   }
 
   const addRow = (after?: string | null) => {
@@ -386,7 +386,7 @@ function OpenTable({
     const row = session.row(rowId)
     const name = title && row ? cellText(row.cells[title.id], title) : ''
     setOpened(null)
-    const undo = session.remove(rowId)
+    const undo = look.remove(rowId)
     notify(t.row.deleted(name.slice(0, 40)), {
       id: deletedNotice(rowId),
       duration: 8000,
@@ -407,7 +407,7 @@ function OpenTable({
 
   /** Undoes the newest thing done here, or `step`, and says what became of that. */
   const travel = async (which: 'undo' | 'redo', step?: Step) => {
-    const went = await (which === 'undo' ? session.undo(step) : session.redo())
+    const went = await (which === 'undo' ? session.undo(step) : look.redo())
     const u = t.undo
     const say = (title: string, more: Parameters<typeof notify>[1]) => {
       takeBack('database undo')
@@ -544,8 +544,8 @@ function OpenTable({
     const before = (n: number) => rows[n]?.id ?? null
     if (action === 'above') addRow(before(i - 1))
     else if (action === 'below') addRow(rowId)
-    else if (action === 'up' && i > 0) session.move(rowId, before(i - 2))
-    else if (action === 'down' && i < rows.length - 1) session.move(rowId, before(i + 1))
+    else if (action === 'up' && i > 0) look.move(rowId, before(i - 2))
+    else if (action === 'down' && i < rows.length - 1) look.move(rowId, before(i + 1))
     else if (action === 'copy') pasting.copyRow(rowId)
     else if (action === 'paste') pasting.askFrom(rowId)
     else if (action === 'delete') removeRow(rowId)
@@ -689,7 +689,7 @@ function OpenTable({
             ))}
             {state.clashes.map((c) =>
               c.kind === 'cell' ? (
-                <CellClashCard key={clashKey(c)} clash={c} session={session} />
+                <CellClashCard key={clashKey(c)} clash={c} look={look} />
               ) : (
                 <RowClashCard
                   key={clashKey(c)}
@@ -767,7 +767,7 @@ function OpenTable({
               {...laid}
               key={state.viewId}
               column={dateColumn}
-              onDate={(rowId, from, to) => session.edit(rowId, dateColumn, to, from, session.step('dates'))}
+              onDate={(rowId, from, to) => look.edit(rowId, dateColumn, to, from, session.step('dates'))}
               onAdd={addDated}
             />
           ) : view === 'timeline' && dateColumn ? (
@@ -899,7 +899,7 @@ function OpenTable({
           editor={editorRef}
           actionsFor={actionsFor}
           onField={(columnId) => opened && openRow(opened.rowId, columnId ?? undefined)}
-          onEdit={(rowId, column, value, seen) => session.edit(rowId, column, value, seen)}
+          onEdit={(rowId, column, value, seen) => look.edit(rowId, column, value, seen)}
           onRefused={refused}
           onDelete={removeRow}
           onClose={() => setOpened(null)}

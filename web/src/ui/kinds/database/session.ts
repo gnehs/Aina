@@ -65,6 +65,8 @@ export type Clash = CellClash | RowClash
 
 export const clashKey = (c: Clash) => (c.kind === 'row' ? c.rowId : `${c.rowId} ${c.column.id}`)
 
+export type CellFill = { readonly rowId: string; readonly column: Column; readonly value: CellValue | null }
+
 /** What changing the columns does to the values in them, as of `basis`. */
 export type Preview = { readonly effects: Effects; readonly basis: number }
 export type SchemaChange = { readonly effects: Effects; readonly changeId: string | null }
@@ -744,7 +746,7 @@ export class TableSession {
   }
 
   /** Many cells at once, over whatever is in them now. */
-  fill(cells: readonly { rowId: string; column: Column; value: CellValue | null }[], step: Step) {
+  fill(cells: readonly CellFill[], step: Step) {
     for (const { rowId, column, value } of cells) {
       const now = this.withEdits(rowId)?.cells[column.id] ?? null
       if (!sameValue(value, now)) this.put(rowId, column, value, now, step)
@@ -792,7 +794,7 @@ export class TableSession {
   create(after: string | null | undefined, step = this.step('add')): string {
     const id = newRowId()
     this.place(id, { create: 'new', move: { after }, by: this.steps.use(step), cells: new Map() }, after)
-    for (const look of this.looks) look.insert(id, after)
+    for (const look of this.looks) look.insert([id], after)
     this.render()
     void this.save()
     return id
@@ -808,7 +810,7 @@ export class TableSession {
         undefined,
       )
     }
-    for (const look of this.looks) look.append(ids)
+    for (const look of this.looks) look.insert(ids, undefined)
     this.render()
     void this.save()
     return ids

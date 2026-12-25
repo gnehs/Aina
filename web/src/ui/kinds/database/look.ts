@@ -1,5 +1,6 @@
 import {
   type Cells,
+  type CellValue,
   type Column,
   emptyConfig,
   filterRows,
@@ -11,7 +12,7 @@ import {
   type View,
   type ViewConfig,
 } from '../../../../../server/src/kinds/database/model'
-import type { TableSession, TableState, ViewChange, ViewPatch } from './session'
+import type { CellClash, CellFill, TableSession, TableState, ViewChange, ViewPatch } from './session'
 import type { Step } from './steps'
 
 /** What one place on screen shows of a table. */
@@ -110,6 +111,33 @@ export class TableLook {
     return this.session.changeView(this, change, step)
   }
 
+  // Changes to the table made from here. What each does is said where the session does it.
+
+  edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null, step?: Step) {
+    this.session.edit(rowId, column, value, seen, step)
+  }
+  fill(cells: readonly CellFill[], step: Step) {
+    this.session.fill(cells, step)
+  }
+  create(after: string | null | undefined, step?: Step): string {
+    return this.session.create(after, step)
+  }
+  append(count: number, step: Step): string[] {
+    return this.session.append(count, step)
+  }
+  move(rowId: string, after: string | null) {
+    this.session.move(rowId, after)
+  }
+  remove(rowId: string): () => Promise<void> {
+    return this.session.remove(rowId)
+  }
+  resolve(clash: CellClash, keep: 'mine' | 'theirs') {
+    this.session.resolve(clash, keep)
+  }
+  redo() {
+    return this.session.redo()
+  }
+
   /** Shows a row the filters would leave out, for a search that led to it. False when there is no such row. */
   reveal(rowId: string): boolean {
     if (!this.table.row(rowId)) return false
@@ -164,13 +192,10 @@ export class TableLook {
     this.pinned.add(id)
   }
 
-  /** A new row, after `after` (null: first). Last when that is undefined, or not shown here. */
-  insert(id: string, after: string | null | undefined) {
+  /** New rows, after `after` (null: first). Last when that is undefined, or not shown here. */
+  insert(ids: readonly string[], after: string | null | undefined) {
     const at = typeof after === 'string' ? this.ids.indexOf(after) + 1 : 0
-    this.ids = after === null || at > 0 ? this.ids.toSpliced(at, 0, id) : [...this.ids, id]
-  }
-  append(ids: readonly string[]) {
-    this.ids = [...this.ids, ...ids]
+    this.ids = after === null || at > 0 ? this.ids.toSpliced(at, 0, ...ids) : [...this.ids, ...ids]
   }
   drop(id: string) {
     this.ids = this.ids.filter((x) => x !== id)
@@ -187,7 +212,7 @@ export class TableLook {
       there.add(id)
       const rows = this.table.ordered().flatMap((x) => (there.has(x) ? (this.table.row(x) ?? []) : []))
       const sorted = sortRows(rows, columns, sorts)
-      this.insert(id, sorted[sorted.findIndex((r) => r.id === id) - 1]?.id ?? null)
+      this.insert([id], sorted[sorted.findIndex((r) => r.id === id) - 1]?.id ?? null)
     }
   }
 

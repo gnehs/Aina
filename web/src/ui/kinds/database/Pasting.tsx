@@ -82,7 +82,7 @@ export function usePasting({
   })
   const atOf = ({ rows: [row], columns: [column] }: Area) => (row && column ? { row: row.id, col: column.id } : null)
   const clear = (area: Area, deed: 'clear' | 'cut' = 'clear') =>
-    session.fill(
+    look.fill(
       area.rows.flatMap((r) => area.columns.filter(writable).map((column) => ({ rowId: r.id, column, value: null }))),
       session.step(deed, atOf(area)),
     )
@@ -105,7 +105,7 @@ export function usePasting({
       )
     }
     const now = new Map(session.snapshot().columns.map((c) => [c.id, c]))
-    session.fill(
+    look.fill(
       placed.flatMap(({ line: at, column, value }) => {
         const rowId = rowIds[at - line]
         return rowId ? [{ rowId, column: now.get(column.id) ?? column, value }] : []
@@ -142,7 +142,7 @@ export function usePasting({
 
     const [row, column] = [there[0], target.columns[0]]
     const step = session.step('paste', row && column ? { row, col: column.id } : null)
-    const rowIds = [...there, ...session.append(added, step)]
+    const rowIds = [...there, ...look.append(added, step)]
     const { placed, missed } = place(spots, rowIds, area.line, known, step)
     const [from, to, right] = [rowIds[0], rowIds.at(-1), target.columns[across - 1]]
     if (from && to && column && right) grid.current?.select({ row: from, col: column.id }, { row: to, col: right.id })
