@@ -27,7 +27,7 @@
     "": "7a148ccc.a50cfe6e"
   },
   "docs/guide/ja/install.md": {
-    "": "85a0e638.c49f1f32"
+    "": "cd0a4596.3c37e750"
   },
   "docs/guide/ja/terminal.md": {
     "": "5c020519.2f843304"
@@ -48,7 +48,7 @@
     "": "7a148ccc.3260b1d3"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "85a0e638.c76f99e5"
+    "": "cd0a4596.bfbae0a7"
   },
   "docs/guide/zh-TW/terminal.md": {
     "": "5c020519.bac3e7c7"
@@ -1084,10 +1084,10 @@
     "past": "bef89b45.f51a5c67",
     "projectMenu": "3e837168.7bcc3294",
     "projectSettings": "10985ef9.86b12f6a",
-    "push": "48f41470.7559cd43",
-    "push.cannot": "0019c463.8a24f7cf",
-    "push.kind": "d481e22a.cc729284",
-    "push.problem": "4c2779ec.3dad47b1",
+    "push": "48f41470.23175a81",
+    "push.cannot": "0019c463.c2549371",
+    "push.kind": "d481e22a.40a9b2f9",
+    "push.problem": "4c2779ec.6a125fe0",
     "reason": "b44738ac.1118a1aa",
     "rename": "f2985934.364a382d",
     "reorder": "44bea57a.c88d38be",
