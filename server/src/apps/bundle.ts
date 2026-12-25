@@ -159,6 +159,15 @@ const packageLoaders: Readonly<Record<string, esbuild.Loader>> = {
   '.wav': 'file',
 }
 const extensionOf = (path: string) => posix.extname(path).toLowerCase()
+/**
+ * In a program, what imports a `.wasm` gets the compiled `WebAssembly.Module`, as on Cloudflare Workers. The
+ * bytes go along inside the program; nothing compiles or runs them before it is loaded. Pages get no such thing:
+ * their policy stops WebAssembly.
+ */
+const wasmModule = (bytes: Uint8Array): esbuild.OnLoadResult => ({
+  contents: `export default new WebAssembly.Module(Buffer.from('${Buffer.from(bytes).toString('base64')}', 'base64'))`,
+  loader: 'js',
+})
 export const isTextSource = (path: string) => !['file', undefined].includes(loaders[extensionOf(path)])
 /**
  * A picture or the like is its address to a script. By how it is asked for, and by whose file it is: each
@@ -364,7 +373,8 @@ function sources(
       b.onLoad({ filter: /.*/, namespace: 'repo' }, (a) => {
         const file = files.get(a.path)
         const ext = posix.extname(a.path).toLowerCase()
-        const loader = a.path.endsWith('.module.css') ? 'local-css' : loaders[ext]
+        const wasm = server && ext === '.wasm'
+        const loader = a.path.endsWith('.module.css') ? 'local-css' : wasm ? 'binary' : loaders[ext]
         if (!file) return { errors: [{ text: t.missing(a.path) }] }
         found.loaded.add(a.path)
         if (!loader) return { errors: [{ text: t.fileType(ext || a.path) }] }
@@ -372,12 +382,13 @@ function sources(
         const contents = file.encoding === 'utf8' ? file.content : Buffer.from(file.content, 'base64')
         const head = typeof contents === 'string' ? contents : contents.subarray(0, 60).toString('latin1')
         if (head.startsWith(lfsPointer)) return { errors: [{ text: t.lfs }] }
-        return { contents, loader }
+        return wasm ? wasmModule(Buffer.from(contents)) : { contents, loader }
       })
       b.onLoad({ filter: /.*/, namespace: 'npm' }, (a) => {
         const file = modules?.read(a.path)
         if (!file) return { errors: [{ text: t.missing(a.path) }] }
         const ext = extensionOf(file.file)
+        if (server && ext === '.wasm') return wasmModule(file.bytes)
         const loader = packageLoaders[ext]
         if (!loader || (server && forPagesOnly.has(loader))) {
           return refusePackage(text.apps.packages.fileType(file.id, ext || file.file))

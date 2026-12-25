@@ -320,7 +320,7 @@ An app opens at `<Aina’s address>/app/<name>/`. For a preview, `preview/<versi
   - Only public npm packages made for the browser work. Packages that need Node’s built-in modules, native modules, git or local paths don’t. The build error says which one it is.
   - Import the CSS of a package yourself: `import 'leaflet/dist/leaflet.css'`. Its fonts and images are bundled too.
   - For charts, tables, dialogs and dates, first check whether `@aina/ui` has it. The fewer packages, the faster the app opens.
-- TypeScript, JSX, CSS (including `*.module.css`), JSON, images, fonts, audio and video. Import them with relative paths. `paths` in tsconfig doesn’t work.
+- TypeScript, JSX, CSS (including `*.module.css`), JSON, images, fonts, audio and video. Import them with relative paths. `paths` in tsconfig doesn’t work. Only the backend can import `.wasm` (from the repo or a package), and gets a `WebAssembly.Module`, as on Workers.
 - Code, styles and fonts can’t be loaded from outside. Put them in the repo. For images and data from outside, see “Connecting to external sites”.
 - Workers, service workers, iframes, `eval` and inline scripts in HTML don’t work. The app also can’t open a window by itself or take the whole page to another URL. To link to other sites, see “External links”.
 - `localStorage` and `sessionStorage` are cleared on every refresh, and cookies and IndexedDB don’t work. Write what you need to keep to a database.
