@@ -6,6 +6,9 @@
  * Screenshots go to web/out/<run>/; the chosen ones are copied to docs/decisions/assets/web-shell-*.png.
  * Exits non-zero on any failed step or unexpected console error.
  *
+ * The four runs go at the same time, on VERIFY_PORT and the three after it.
+ * `VERIFY_ONLY=desktop-light,mobile-dark` runs just those and copies no pictures.
+ *
  *   bun run --cwd web verify     build, then check
  */
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
@@ -22,8 +25,6 @@ const OUT = join(WEB, 'out')
 const ASSETS = join(REPO, 'docs/decisions/assets')
 const PORT = Number(process.env.VERIFY_PORT ?? 3917)
 const BASE = `http://localhost:${PORT}`
-/** `VERIFY_ONLY=desktop-light,mobile-dark` runs just those while iterating; the full run is the gate. */
-const ONLY = process.env.VERIFY_ONLY
 const USERNAME = 'ann'
 
 type Run = { name: string; width: number; height: number; scheme: 'light' | 'dark'; mobile: boolean }
@@ -1388,12 +1389,60 @@ async function notificationFlow(browser: Browser, dataDir: string, step: Step, c
   }
 }
 
+/** Each run in a program of its own, with its own server and browser, all at the same time. */
+async function runAll(names: readonly string[]): Promise<boolean> {
+  const codes = await Promise.all(
+    names.map(async (name, i) => {
+      const proc = Bun.spawn(['bun', import.meta.path], {
+        env: { ...process.env, VERIFY_ONLY: name, VERIFY_PORT: String(PORT + i) },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      const said = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+      console.log(said.join('').trim())
+      return proc.exited
+    }),
+  )
+  return codes.every((code) => code === 0)
+}
+
+/** Copies the chosen pictures, and says whether all of them are there and small enough. */
+function publish(): boolean {
+  let fine = true
+  mkdirSync(ASSETS, { recursive: true })
+  for (const [from, to] of Object.entries(PUBLISH)) {
+    const src = join(OUT, `${from}.png`)
+    try {
+      statSync(src)
+    } catch {
+      console.log(`  ASSET missing ${from}.png`)
+      fine = false
+      continue
+    }
+    const dest = join(ASSETS, `${to}.png`)
+    copyFileSync(src, dest)
+    const kb = statSync(dest).size / 1024
+    if (kb > 200) {
+      console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
+      fine = false
+    }
+  }
+  return fine
+}
+
+const names = process.env.VERIFY_ONLY?.split(',') ?? RUNS.map((r) => r.name)
+if (names.length > 1) {
+  const passed = await runAll(names)
+  process.exit(passed && (process.env.VERIFY_ONLY || publish()) ? 0 : 1)
+}
+const run = RUNS.find((r) => r.name === names[0])
+assert(run, `no such run: ${names[0]}`)
+
 const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-'))
 const server = startServer(dataDir)
 let failed = false
-// The other scripts keep theirs in folders beside these, and may be running.
-for (const run of RUNS) rmSync(join(OUT, run.name), { recursive: true, force: true })
-mkdirSync(OUT, { recursive: true })
+// The other runs and scripts keep theirs in folders beside this one, and may be running.
+rmSync(join(OUT, run.name), { recursive: true, force: true })
+mkdirSync(join(OUT, run.name), { recursive: true })
 try {
   const setup = await server.setupLink
   const browser = await chromium.launch()
@@ -1427,41 +1476,35 @@ try {
     }
   }
 
-  let first = true
   const host = (await newContext(browser, { ...(RUNS[0] as Run), name: 'host' })).page
-  for (const run of RUNS) {
-    if (ONLY && !ONLY.split(',').includes(run.name)) continue
-    const s = await newContext(browser, run)
-    const steps: StepResult[] = []
-    await flow(
-      s.page,
-      s.context,
-      run,
-      stepper(steps, () => shot(s.page, run, 'xx-failed')),
-      first ? setup : loginLink(dataDir),
-    )
-    first = false
-    await s.context.close()
-    report({ run: run.name, steps, consoleErrors: s.consoleErrors, expectedHttp: s.expectedHttp() })
+  const s = await newContext(browser, run)
+  const steps: StepResult[] = []
+  await flow(
+    s.page,
+    s.context,
+    run,
+    stepper(steps, () => shot(s.page, run, 'xx-failed')),
+    setup,
+  )
+  await s.context.close()
+  report({ run: run.name, steps, consoleErrors: s.consoleErrors, expectedHttp: s.expectedHttp() })
 
-    if (host.url() === 'about:blank') {
-      await host.goto(loginLink(dataDir))
-      await openLoginLink(host)
-      await host.waitForURL(/\/p\/prj_/)
-    }
-    const newcomerSteps: StepResult[] = []
-    const newcomerErrors: string[] = []
-    await newcomerFlow(
-      browser,
-      run,
-      host,
-      stepper(newcomerSteps, async () => {}),
-      newcomerErrors,
-    )
-    report({ run: `newcomers-${run.name}`, steps: newcomerSteps, consoleErrors: newcomerErrors, expectedHttp: 0 })
-  }
+  await host.goto(loginLink(dataDir))
+  await openLoginLink(host)
+  await host.waitForURL(/\/p\/prj_/)
+  const newcomerSteps: StepResult[] = []
+  const newcomerErrors: string[] = []
+  await newcomerFlow(
+    browser,
+    run,
+    host,
+    stepper(newcomerSteps, async () => {}),
+    newcomerErrors,
+  )
+  report({ run: `newcomers-${run.name}`, steps: newcomerSteps, consoleErrors: newcomerErrors, expectedHttp: 0 })
 
-  if (!ONLY) {
+  // Neither depends on the screen or the colors, so one of the runs does them for all.
+  if (run === RUNS[0]) {
     const conflictSteps: StepResult[] = []
     const conflictErrors: string[] = []
     await conflictFlow(
@@ -1484,26 +1527,7 @@ try {
   }
 
   await browser.close()
-  writeFileSync(join(OUT, 'report.json'), JSON.stringify(results, null, 2))
-
-  mkdirSync(ASSETS, { recursive: true })
-  for (const [from, to] of Object.entries(ONLY ? {} : PUBLISH)) {
-    const src = join(OUT, `${from}.png`)
-    try {
-      statSync(src)
-    } catch {
-      console.log(`  ASSET missing ${from}.png`)
-      failed = true
-      continue
-    }
-    const dest = join(ASSETS, `${to}.png`)
-    copyFileSync(src, dest)
-    const kb = statSync(dest).size / 1024
-    if (kb > 200) {
-      console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
-      failed = true
-    }
-  }
+  writeFileSync(join(OUT, run.name, 'report.json'), JSON.stringify(results, null, 2))
 } finally {
   server.proc.kill()
   rmSync(dataDir, { recursive: true, force: true })
