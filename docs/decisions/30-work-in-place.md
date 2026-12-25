@@ -78,7 +78,7 @@ git ─ 專案的代理 ─ 終端機程式 ─ 原本的 socket ─ aina ─ �
 - 清單是 repo 的 `app-kit/package.json`，版本全部鎖定。React 和圖示與平台建置用的是同一個版本，由測試檢查。
 - `workspaces/node_modules` 是指向它的連結。Node、tsc 和 Vite 會往上找 `node_modules`，所以每個專案都用得到，不用各複製一份，`~/app` 裡也不會多出東西。Bun 不進不能列出內容的資料夾（上一層不能列出，才看不到別的專案），所以另外設 `NODE_PATH`。
 - **放在哪裡**：映像裡是 `/opt/aina/kit/app-kit/node_modules`（`AINA_TERMINAL_KIT`），在 Mac 上是這個 repo 的 `app-kit/node_modules`。
-- **不佔用 `~/app/node_modules`**。那個資料夾是專案的，`pnpm install` 可以直接在裡面建立（決定 32）。專案自己裝的先被找到，沒裝的才用平台的。
+- **不佔用 `~/app/node_modules`**。那個資料夾是專案的，`pnpm install` 可以直接在裡面建立（決定 32）。專案自己裝的先被找到，沒裝的才用平台的。範本的 `package.json` 不列平台已經有的，不然每次 `pnpm install` 都會再裝一份（[決定 74](74-terminal-space.md)）。
 - 專案自己裝了另一份 React 時，平台的 `@aina/sdk` 和 `@aina/ui` 仍然用平台那一份。Vite 要設 `resolve.dedupe: ['react', 'react-dom']`，否則畫面上會有兩份 React。平台建置不受影響，它只用平台的版本。
 - `tsc` 和 `vite` 在 PATH 的最後面。
 

@@ -10,7 +10,7 @@ English · [繁體中文](zh-TW/data.md) · [日本語](ja/data.md) · [简体�
 
 `/data` is the only data volume, and everything is in it.
 
-To see how much disk each of your projects takes, and what takes it, open Settings → Storage. An admin also sees the size of everyone else’s projects, without their content, and the free disk space. Nothing can be deleted there.
+To see how much disk each of your projects takes, and what takes it, open Settings → Storage. An admin also sees the size of everyone else’s projects, without their content, and the free disk space. If the terminal of one of your own projects has packages that can be reinstalled, “Clean up” removes them right away.
 
 | Path | Contents |
 |---|---|
@@ -25,7 +25,7 @@ To see how much disk each of your projects takes, and what takes it, open Settin
 | `projects/<project id>/uploads/` | Unfinished uploads. Deleted automatically after 24 hours without activity |
 | `packages/` | The npm packages that apps use, stored as the original archives. Shared by all projects, 2 GB at most, and the least recently used go first. If you delete them, they’re simply downloaded again the next time, so there’s no need to back them up |
 | `users/<account id>/browser/<project id>/` | One person’s browser in one project: signed-in sites, tabs, site icons, the zoom of each site and downloads in progress. Whoever has this folder is signed in to those sites, so keep backups of it safe. It isn’t part of restore points. Deleting it only gives that person a brand-new browser |
-| `workspaces/<project id>/` | The project’s working folder in the terminal. It belongs to the project’s own system user (20000 to 39999), so don’t change the owner. It isn’t part of restore points. It stays when the project is archived, and is deleted together with the project. If the terminal is off at that moment, it’s deleted once the terminal is back on |
+| `workspaces/<project id>/` | The project’s working folder in the terminal. It belongs to the project’s own system user (20000 to 39999), so don’t change the owner. It isn’t part of restore points. `.<project id>.json` next to it says when it was last used. Both stay when the project is archived, and are deleted together with the project. If the terminal is off at that moment, they’re deleted once the terminal is back on |
 | `pre-migration/` | Databases copied automatically before an upgrade. See [Upgrading](install.md#upgrading) |
 | `*.db-wal`, `*.db-shm` | SQLite’s temporary files, there only while the server is running. On a clean shutdown, the server writes their contents back into the `.db` and deletes them. They belong together with the `.db`, so don’t delete them on their own |
 

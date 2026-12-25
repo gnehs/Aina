@@ -361,6 +361,19 @@ describe.skipIf(!able)('packages of a project', () => {
     expect(existsSync(join(t.home(B), '.local/share/pnpm/store'))).toBe(true)
   })
 
+  test.skipIf(mac)('are cleared as the project’s own user: what is somebody else’s stops it', async () => {
+    const t = await started()
+    await t.app(A)
+    const other = join(t.home(A), 'app/node_modules/.pnpm/other')
+    mkdirSync(other, { mode: 0o700 })
+    writeFileSync(join(other, 'f'), 'not the project’s')
+    expect(await t.clearable(A)).toBe(0)
+    expect(await t.clear(A)).toEqual({ bytes: 0, busy: false })
+    expect(readFileSync(join(other, 'f'), 'utf8')).toBe('not the project’s')
+    rmSync(other, { recursive: true })
+    expect((await t.clear(A)).bytes).toBeGreaterThan(3 * mb)
+  })
+
   test('and what is noted about them go with the project', async () => {
     const t = await started()
     for (const project of [A, B]) await t.sh(project, 'true')

@@ -6,6 +6,8 @@ AI 伙伴用 MCP 跑命令、读写文件，你在“终端”节点上看输出
 
 APP 要用其他 npm 软件包时，在 `~/app` 运行 `pnpm add <软件包名称>`。软件包由 Aina 代为下载，不用开放任何网站，而且只能下载，不能发布。`pip install` 和 `bun add` 要先由项目所有者在“详细信息”允许软件包的网站，那里有“加入 npm”和“加入 Python”，见[可以连到哪里](#可以连到哪里)。
 
+一个项目的终端 24 小时没有人用，Aina 会清掉 `~/app` 里装好的软件包（`node_modules`）和 pnpm 的 store。下一个命令或 shell 会先照 `pnpm-lock.yaml` 装回来。工作文件夹里其他的东西都留着，不能这样装回来的软件包也留着，例如用 `npm install` 装的，或没有 lockfile 的。
+
 > 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上实际跑过，下面“检查”的每一项都通过。amd64 只在模拟的虚拟机里试过，真的 amd64 主机和 Unraid 还没有。
 
 项目有 APP 时，它的 git repo 会自动放在 `~/app`，`git pull` 和 `git push` 直接能用，所以 AI 伙伴自己的电脑上什么都不用有。构建成功就上线，你会收到通知。

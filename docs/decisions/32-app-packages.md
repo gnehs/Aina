@@ -198,7 +198,7 @@ pnpm 只印 HTTP 狀態碼，看不出原因。所以 aina 把原因寫進那個
 | 最大的壓縮檔 | 10.7 MB（`typescript` 的執行檔） | 128 MB |
 | 整個刪掉（Linux） | 0.4 秒 | |
 
-`node_modules` 和 store 是同一份檔案的兩個名稱，不會佔兩倍。
+`node_modules` 和 store 是同一份檔案的兩個名稱，不會佔兩倍。一天沒用就清掉，下一個指令自己裝回來（[決定 74](74-terminal-space.md)）。
 
 終端機映像多了 pnpm 的執行檔：arm64 51 MB（下載 25 MB），amd64 65 MB（下載 28 MB）。它和 React、Vite 這些套件在同一層，改 Aina 的程式不會動到。
 
