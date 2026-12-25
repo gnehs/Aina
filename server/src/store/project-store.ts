@@ -84,18 +84,39 @@ export function createProjectStores(deps: {
     }
   }
 
+  /** What was opened of a project whose files turn out not to open is closed again: it is asked for over and over. */
   function openStore(id: ProjectId): Open {
+    const opened: Db[] = []
+    try {
+      return openFiles(id, (path, ...rest) => {
+        const db = deps.openDb(path, ...rest)
+        opened.push(db)
+        return db
+      })
+    } catch (e) {
+      for (const db of opened) {
+        try {
+          db.close()
+        } catch {
+          // The one that is broken cannot tidy up after itself; why it is broken is what is said.
+        }
+      }
+      throw e
+    }
+  }
+
+  function openFiles(id: ProjectId, openDb: typeof deps.openDb): Open {
     const p = deps.paths.project(id)
     for (const d of [p.dir, p.snapshots, p.blobs, p.incoming]) mkdirSync(d, { recursive: true, mode: folderMode })
-    const log = deps.openDb(p.logDb)
+    const log = openDb(p.logDb)
     deps.migrate(log, 'log', `${id}-log`)
     reconcile(id, log)
     // After reconciling, nothing in incoming/ is needed: a prepared file either became data.db or was aborted.
     for (const f of readdirSync(p.incoming)) rmSync(join(p.incoming, f), { force: true, recursive: true })
-    let db = deps.openDb(p.dataDb)
+    let db = openDb(p.dataDb)
     deps.migrate(db, 'project', `${id}-data`)
     db.run('INSERT OR IGNORE INTO _aina_meta (id, project_id, clock, floor) VALUES (1, ?, 0, 0)', [id])
-    const points = openPointsDb(join(p.snapshots, 'points.db'), deps.openDb)
+    const points = openPointsDb(join(p.snapshots, 'points.db'), openDb)
 
     // Whoever still holds this store after its project was deleted is told what a new call would be.
     let dropped = false

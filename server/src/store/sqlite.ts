@@ -55,23 +55,28 @@ export function openDb(
 ): Db {
   if (mode !== 'readonly') makeOwn(path)
   const db = mode === 'readonly' ? new Database(path, { readonly: true }) : new Database(path, { create: true })
-  if (layout && (db.query('SELECT count(*) AS n FROM sqlite_schema').get() as { n: number }).n === 0) {
-    db.run(`PRAGMA page_size = ${layout.pageSize}`)
-    db.run(`PRAGMA auto_vacuum = ${layout.incrementalVacuum ? 'INCREMENTAL' : 'NONE'}`)
+  try {
+    if (layout && (db.query('SELECT count(*) AS n FROM sqlite_schema').get() as { n: number }).n === 0) {
+      db.run(`PRAGMA page_size = ${layout.pageSize}`)
+      db.run(`PRAGMA auto_vacuum = ${layout.incrementalVacuum ? 'INCREMENTAL' : 'NONE'}`)
+    }
+    if (mode !== 'readonly') {
+      db.run(mode === 'scratch' ? 'PRAGMA journal_mode = DELETE' : 'PRAGMA journal_mode = WAL')
+      // macOS's SQLite keeps an empty -wal and the -shm after the last close; delete them like elsewhere.
+      if (mode === 'readwrite') db.fileControl(constants.SQLITE_FCNTL_PERSIST_WAL, 0)
+      // Every COMMIT reaches the disk before it returns. With NORMAL, a power cut could drop the last
+      // commits of data.db and log.db independently, so a change and its record would disagree and the
+      // clock could hand out a rev twice. fullfsync makes macOS flush the drive cache too (F_FULLFSYNC);
+      // other systems ignore it.
+      db.run('PRAGMA synchronous = FULL')
+      db.run('PRAGMA fullfsync = ON')
+    }
+    db.run('PRAGMA busy_timeout = 5000')
+    db.run('PRAGMA foreign_keys = ON')
+  } catch (e) {
+    db.close()
+    throw e
   }
-  if (mode !== 'readonly') {
-    db.run(mode === 'scratch' ? 'PRAGMA journal_mode = DELETE' : 'PRAGMA journal_mode = WAL')
-    // macOS's SQLite keeps an empty -wal and the -shm after the last close; delete them like elsewhere.
-    if (mode === 'readwrite') db.fileControl(constants.SQLITE_FCNTL_PERSIST_WAL, 0)
-    // Every COMMIT reaches the disk before it returns. With NORMAL, a power cut could drop the last
-    // commits of data.db and log.db independently, so a change and its record would disagree and the
-    // clock could hand out a rev twice. fullfsync makes macOS flush the drive cache too (F_FULLFSYNC);
-    // other systems ignore it.
-    db.run('PRAGMA synchronous = FULL')
-    db.run('PRAGMA fullfsync = ON')
-  }
-  db.run('PRAGMA busy_timeout = 5000')
-  db.run('PRAGMA foreign_keys = ON')
 
   let closed = false
   const self: Db = {
@@ -123,8 +128,11 @@ export function openDb(
       closed = true
       // Best effort: a reader in another process (a server command) may hold the WAL a moment longer,
       // and the last connection to close then folds it in.
-      if (mode === 'readwrite') db.query('PRAGMA wal_checkpoint(TRUNCATE)').get()
-      db.close()
+      try {
+        if (mode === 'readwrite') db.query('PRAGMA wal_checkpoint(TRUNCATE)').get()
+      } finally {
+        db.close()
+      }
     },
   }
   return self
