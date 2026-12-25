@@ -510,9 +510,9 @@ export class TableSession {
 
   // Reading
 
-  private opening: Promise<void> | null = null
+  private opening: Promise<boolean> | null = null
   /** The table is about to be on the screen: reads what is new, or all of it if that is not under way already. */
-  open(): Promise<unknown> {
+  open(): Promise<boolean> {
     if (this.ready) return this.sync()
     this.opening ??= this.load().finally(() => {
       this.opening = null
@@ -520,12 +520,13 @@ export class TableSession {
     return this.opening
   }
 
-  load(): Promise<void> {
+  /** False as for `sync`. */
+  load(): Promise<boolean> {
     return this.run(async () => {
       this.set({ phase: 'loading' })
       try {
         const r = await this.link.rows()
-        if (r.unchanged) return
+        if (r.unchanged) return true
         const had = this.server
         this.take(r, new Map(r.rows.map((x) => [x.id, x])))
         // Opened again after it was out of reach: what was not saved then still stands, or is a clash now.
@@ -534,9 +535,13 @@ export class TableSession {
         this.set({ phase: 'ready', stranded: null })
         void this.save()
       } catch (error) {
-        if (failureOf(error).code === 'not_found') this.missing()
-        else this.set({ phase: 'failed' })
+        if (failureOf(error).code !== 'not_found') {
+          this.set({ phase: 'failed' })
+          return false
+        }
+        this.missing()
       }
+      return true
     })
   }
 

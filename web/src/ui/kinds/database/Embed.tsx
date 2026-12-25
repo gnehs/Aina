@@ -3,13 +3,22 @@ import { AinaIcon, Button, Loading } from '@aina/ui'
 import './database.css'
 import './embed.css'
 import '../../../styles/files.css'
-import { type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { slotColumn, slotsOf, type TableRow } from '../../../../../server/src/kinds/database/model'
 import { isReadOnly, type NodeId, type ProjectId, type RestorePointId } from '../../../domain'
 import { navigate } from '../../../state/router'
 import { nodeById, useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
-import { useMediaQuery } from '../../hooks'
+import { useMediaQuery, useTryAgain } from '../../hooks'
 import { NodeIcon } from '../../icons'
 import {
   type BlockMemory,
@@ -36,7 +45,6 @@ import { InProject } from './values'
 
 const t = text.database
 const e = text.doc.embed.database
-const RETRY_MS = 5000
 /** Rows or cards shown at first, and how many more each time. */
 const PAGES = { table: [10, 20], timeline: [10, 20], gallery: [6, 12] } as const
 /** Room kept while loading what was never shown here; after that it is how tall it was. */
@@ -76,26 +84,20 @@ function useFollow(
   { wanted, editable, past }: { wanted: boolean; editable: boolean; past: boolean },
 ) {
   const clock = useWorkspace((s) => (past ? 0 : (s.clocks[projectId] ?? 0)))
-  const [tries, setTries] = useState(0)
+  const [unanswered, setUnanswered] = useState(false)
   useEffect(() => {
     if (!session) return
     session.setEditable(editable)
     // Back after signing in again: what waited for that goes out now.
     session.retry()
   }, [session, editable])
+  const ask = useCallback(async () => {
+    if (session) setUnanswered(!(await follow(session, clock)))
+  }, [session, clock])
   useEffect(() => {
-    if (!session || !wanted) return
-    void tries
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let live = true
-    void follow(session, clock).then((answered) => {
-      if (!answered && live) timer = setTimeout(() => setTries((n) => n + 1), RETRY_MS)
-    })
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [session, wanted, clock, tries])
+    if (wanted) void ask()
+  }, [wanted, ask])
+  useTryAgain(wanted && unanswered, ask)
 }
 
 const unsaved = ({ clashes, refused, save, stranded }: TableState) =>
@@ -293,6 +295,10 @@ function Shown({
   useCalledOffDeletes(state.clashes)
   useEffect(() => onMissing(phase === 'missing'), [phase, onMissing])
 
+  /** It says so while it tries again by itself, which would take the button away under the person's hands. */
+  const [failing, setFailing] = useState(false)
+  if (phase !== 'loading' && failing !== (phase === 'failed')) setFailing(phase === 'failed')
+
   const view = state.views.find((v) => v.id === (asked ?? state.viewId))
   const { tableId } = session
   const box = useRef<HTMLDivElement>(null)
@@ -307,7 +313,14 @@ function Shown({
         nodeId={nodeId}
         title={title}
         height={rememberedHeight(nodeId, heightOf) ?? ROOM.table}
-        failed={phase === 'failed' ? () => void session.load() : null}
+        failed={
+          failing
+            ? () => {
+                setFailing(false)
+                void session.load()
+              }
+            : null
+        }
       />
     )
   if (phase === 'missing' || !view)

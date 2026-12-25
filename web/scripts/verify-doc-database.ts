@@ -1,7 +1,7 @@
 /**
  * Databases shown in a doc, in headless Chromium and WebKit against a real server: the four views, a row
  * opened and changed, a new one, two views of one table, another browser's change arriving without a
- * timer, a view that was deleted, a restore point and a view link's visitor,
+ * timer, a view that was deleted, reads that fail or are slow, a restore point and a view link's visitor,
  * and the ways a press inside the block could have damaged the doc around it. Also measured: opening a doc
  * with five databases, one of ten thousand rows, typing in it, and the requests it makes while nothing changes.
  *
@@ -389,6 +389,81 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
       assert((await last.locator('table').count()) === 0, 'no other view in its place')
       await shot(page, 'view-gone')
       await last.getByRole('button', { name: '打開' }).waitFor()
+    })
+
+    /**
+     * A page that has read nothing yet, and from there to the doc. What a step does to the reads starts in between:
+     * WebKit, while requests are taken over, says of the page's own script that it was fetched for nothing.
+     */
+    const fresh = async () => {
+      await page.goto(`${base}/p/${projectId}`)
+      await page.getByRole('navigation', { name: '側邊欄' }).getByText('行程', { exact: true }).waitFor()
+    }
+    const toDoc = () => page.getByRole('navigation', { name: '側邊欄' }).getByText('行程', { exact: true }).click()
+
+    await step(page, say('第一次讀不到時有「再試一次」，不用按也會自己恢復；已經刪除的版面不會一直重問'), async () => {
+      const reads = /\/api\/actions\/database\.(rows|table_names)$/
+      const down = new Set(['database.table_names', 'database.rows'])
+      const turnedAway: string[] = []
+      await fresh()
+      await page.route(reads, async (route) => {
+        const name = route.request().url().split('/').at(-1) ?? ''
+        if (!down.has(name)) return route.fallback()
+        turnedAway.push(name)
+        await route.fulfill({ status: 409, body: '' })
+      })
+      await toDoc()
+      const first = embed(page, 0)
+      await first.scrollIntoViewIfNeeded()
+      for (const name of ['database.table_names', 'database.rows']) {
+        await until(
+          `${name} is asked again by itself`,
+          async () => turnedAway.filter((n) => n === name).length > 1,
+          12000,
+        )
+        await first.getByRole('button', { name: '再試一次' }).waitFor()
+        down.delete(name)
+      }
+      await first.locator('.db-days').waitFor()
+      await page.unroute(reads)
+      const last = embed(page, 3)
+      await last.scrollIntoViewIfNeeded()
+      await last.getByText('這個版面已經刪除').waitFor()
+      await page.waitForTimeout(2500)
+      let asked = 0
+      const count = (r: { url(): string }) => {
+        if (reads.test(r.url())) asked++
+      }
+      page.on('request', count)
+      await page.waitForTimeout(6000)
+      page.off('request', count)
+      assert(asked === 0, `${asked} requests about a view that is gone`)
+    })
+
+    await step(page, say('讀得慢又一直有人在改時，照樣讀得出來'), async () => {
+      const slow = '**/api/actions/database.table_names'
+      await fresh()
+      await page.route(slow, async (route) => {
+        await new Promise((r) => setTimeout(r, 5000))
+        await route.fallback()
+      })
+      await toDoc()
+      const first = embed(page, 0)
+      await first.scrollIntoViewIfNeeded()
+      let changing = true
+      const others = (async () => {
+        for (let i = 0; changing; i++) {
+          await write('database.write_rows', { nodeId: costs, table, rows: [{ cells: { 名稱: `一直在改 ${i}` } }] })
+          await new Promise((r) => setTimeout(r, 700))
+        }
+      })()
+      try {
+        await first.locator('.db-days').waitFor({ timeout: 15000 })
+      } finally {
+        changing = false
+        await others
+        await page.unroute(slow)
+      }
     })
 
     await step(page, say('還原點裡看到當時的內容，沒有「新增」'), async () => {
