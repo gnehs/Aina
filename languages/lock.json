@@ -18,7 +18,7 @@
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "2afb8f71.61cd93fd"
+    "": "6e8d2314.2de09df1"
   },
   "docs/guide/ja/browser.md": {
     "": "55ef904f.0d1476eb"
@@ -39,7 +39,7 @@
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "2afb8f71.ff8a85c0"
+    "": "6e8d2314.e28ec968"
   },
   "docs/guide/zh-TW/browser.md": {
     "": "55ef904f.83564042"
@@ -229,9 +229,9 @@
     "text.rules": "5d8b0ecd.0b48a39d",
     "text.scim": "bacd6892.0317964f",
     "text.secrets": "2c7cacb6.515d78c7",
-    "text.secrets.actions": "efd3e449.43d8eb2a",
+    "text.secrets.actions": "58a33ccb.a6e5bd74",
     "text.secrets.fieldNames": "740965ec.3dda84d5",
-    "text.secrets.problems": "0ac4052f.ecaa89a9",
+    "text.secrets.problems": "8b2bfb29.473ec4c4",
     "text.settings": "fc57b3ac.917c4ed0",
     "text.settings.actions": "4af2f9fc.2155d11b",
     "text.settings.applies": "8182d4ed.95683427",
@@ -427,9 +427,9 @@
     "text.rules": "5d8b0ecd.8c1f4626",
     "text.scim": "bacd6892.641cb07e",
     "text.secrets": "2c7cacb6.0d75f653",
-    "text.secrets.actions": "efd3e449.8127a8f6",
+    "text.secrets.actions": "58a33ccb.8c1d4f12",
     "text.secrets.fieldNames": "740965ec.a1f1955b",
-    "text.secrets.problems": "0ac4052f.ad545874",
+    "text.secrets.problems": "8b2bfb29.3c48ffcb",
     "text.settings": "fc57b3ac.8e320d69",
     "text.settings.actions": "4af2f9fc.5e202918",
     "text.settings.applies": "8182d4ed.5c31d7f0",
@@ -833,7 +833,7 @@
     "reorder": "44bea57a.972a7439",
     "roleHints": "ad80bc5c.c0ecca01",
     "roles": "76038390.7dc04217",
-    "secrets": "8f869cae.d05137c0",
+    "secrets": "59f358f5.fb188c2d",
     "secrets.again": "08fd79dc.d015ffb2",
     "secrets.fieldKinds": "651dd9be.8a5492d1",
     "secrets.kinds": "b5e3dbef.19133d77",
@@ -1077,7 +1077,7 @@
     "reorder": "44bea57a.c88d38be",
     "roleHints": "ad80bc5c.1b810d6f",
     "roles": "76038390.284325de",
-    "secrets": "8f869cae.36045372",
+    "secrets": "59f358f5.0fd7586c",
     "secrets.again": "08fd79dc.3ea0416d",
     "secrets.fieldKinds": "651dd9be.1147febf",
     "secrets.kinds": "b5e3dbef.6cf4c8fb",

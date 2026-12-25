@@ -3167,8 +3167,16 @@ export const text: WebWords = {
   },
   secrets: {
     title: '密码管理器',
+    /** Over the items that are the reader's own, among those of their projects. */
     myTitle: '你的所有项目',
-    myHint: '存在这里的，你的所有项目都能用。AI 伙伴和 APP 看不到隐藏字段的内容，由 Aina 代为送出或填入。',
+    myHint: '你自己的，和你拥有的项目的，都在这里。AI 伙伴和 APP 看不到隐藏字段的内容，由 Aina 代为送出或填入。',
+    projects: '能用的项目',
+    allProjects: '所有项目',
+    allProjectsHint: '你和你的 AI 伙伴在每个项目都能用。',
+    someProjects: '只在选的项目',
+    someProjectsHint:
+      '每个项目各存一份，之后分开修改。项目的 APP、自动化（只有密钥），和“开发”以上成员的 AI 伙伴也能用。',
+    pickProject: '至少选一个项目',
     projectHint:
       '只有这个项目能用：APP 登录网站、AI 伙伴在浏览器里填表，密钥给自动化和 AI 伙伴送出请求。AI 伙伴要有“开发”权限。成员只看得到名称。',
     memberHint: '由项目所有者设置，你只看得到名称。',

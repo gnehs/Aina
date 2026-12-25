@@ -18,8 +18,7 @@ const byPerson = { mcp: null, humanOnly: true } as const
 const own = { ...byPerson, scope: 'account' } as const
 const ofProject = { ...byPerson, scope: 'project', effect: 'platform' } as const
 
-const item = {
-  secretId: SecretIdSchema.optional(),
+const newItem = {
   kind: z.enum(secretKinds),
   name: z.string().trim().min(1).max(64),
   sites: z.array(z.string().trim().max(300)).max(limits.sites).nullable(),
@@ -35,9 +34,13 @@ const item = {
       }),
     )
     .max(limits.fields),
-  agreed: z.array(z.string().max(300)).max(1_000).optional(),
   header: z.string().trim().max(100).optional(),
   prefix: z.string().max(50).optional(),
+}
+const item = {
+  ...newItem,
+  secretId: SecretIdSchema.optional(),
+  agreed: z.array(z.string().max(300)).max(1_000).optional(),
 }
 const exampleItem = {
   kind: 'login' as const,
@@ -58,6 +61,26 @@ export const mySecrets = defineAction({
   input: z.object({}),
   example: {},
   run: ({ session, services }) => services.secrets.mine(session),
+})
+
+export const allSecrets = defineAction({
+  ...own,
+  name: 'secrets.all',
+  summary: said.all,
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: ({ session, services }) => services.secrets.all(session),
+})
+
+export const saveSecretToProjects = defineAction({
+  ...own,
+  name: 'secrets.save_to_projects',
+  summary: said.saveToProjects,
+  mutates: true,
+  input: z.object({ projectIds: z.array(ProjectIdSchema).min(1).max(limits.projects), ...newItem }),
+  example: { projectIds: [exampleProject], ...exampleItem },
+  run: ({ session, meta, services }, i) => services.secrets.saveToProjects(session, meta, i),
 })
 
 export const saveMySecret = defineAction({

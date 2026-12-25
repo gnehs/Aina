@@ -140,6 +140,93 @@ test("a personal secret is for its person's agents alone; a project's is set by 
   x.w.close()
 })
 
+type All = {
+  mine: { id: string; name: string }[]
+  projects: { projectId: string; secrets: { id: string; name: string }[] }[]
+}
+const written = async (x: Setup, projectId: string) => {
+  const { changes } = await x.w.ok<{ changes: { action: string }[] }>(x.ann.session, 'history.list_changes', {
+    projectId,
+  })
+  return changes.filter((c) => c.action === 'secrets.save_to_projects').length
+}
+
+test('one new item goes to several projects, a separate one in each that is noted there', async () => {
+  const x = await setup()
+  const other = await x.w.createProject(x.ann, '報稅')
+  const both = [x.projectId, other]
+  const { ids } = await x.w.ok<{ ids: string[] }>(x.ann.session, 'secrets.save_to_projects', {
+    projectIds: [...both, other],
+    ...secret(x),
+  })
+  expect(new Set(ids).size).toBe(2)
+  const [first = '', second = ''] = ids
+  for (const projectId of both) expect([projectId, await written(x, projectId)]).toEqual([projectId, 1])
+  for (const id of ids) await x.w.ok(x.bot, 'secrets.send', send(x, id))
+  expect(x.service.received.map((r) => r.headers.authorization)).toEqual([`Bearer ${value}`, `Bearer ${value}`])
+
+  await x.w.ok(x.ann.session, 'secrets.delete_project', { projectId: x.projectId, secretId: first })
+  expect(await x.w.invoke(x.bot, 'secrets.send', send(x, first))).toMatchObject({ error: { code: 'not_found' } })
+  await x.w.ok(x.bot, 'secrets.send', send(x, second))
+  x.w.close()
+})
+
+test('an item is saved in all of the projects or in none, whichever of them does not take it', async () => {
+  const x = await setup()
+  const [taken, archived] = [await x.w.createProject(x.ann, '報稅'), await x.w.createProject(x.ann, '去年')]
+  const bo = x.w.user('小博')
+  const [his, shared] = [await x.w.createProject(bo, '他的'), await x.w.createProject(bo, '一起的')]
+  x.w.grant(x.ann, shared, 'develop', bo)
+  await x.w.ok(x.ann.session, 'secrets.save_project', { projectId: taken, ...secret(x) })
+  await x.w.ok(x.ann.session, 'projects.retire', { projectId: archived })
+  const give = (projectIds: string[], session = x.ann.session) =>
+    x.w.invoke(session, 'secrets.save_to_projects', { projectIds, ...secret(x) })
+  const nowhere = await give([x.projectId, 'prj_01JEXAMPLE0000000000000000'])
+  for (const [last, error] of [
+    [taken, { code: 'invalid', issues: [{ path: 'name', message: expect.stringContaining('「報稅」') }] }],
+    [archived, { code: 'read_only' }],
+    [shared, { code: 'forbidden' }],
+    [his, { code: 'not_found' }],
+  ] as const) {
+    const refused = await give([x.projectId, last])
+    expect([last, refused]).toMatchObject([last, { ok: false, error }])
+    if (last === his) expect(refused).toEqual(nowhere)
+  }
+  expect(await give([])).toMatchObject({ error: { code: 'invalid' } })
+  expect(await give([x.projectId], x.bot)).toMatchObject({ error: { code: 'not_found' } })
+  expect(await x.w.ok(x.ann.session, 'secrets.of_project', { projectId: x.projectId })).toMatchObject({ secrets: [] })
+  expect(await written(x, x.projectId)).toBe(0)
+  x.w.close()
+})
+
+test('a person sees their own items and those of the projects they own together, and nothing that is hidden', async () => {
+  const x = await setup()
+  const [archived, empty] = [await x.w.createProject(x.ann, '去年'), await x.w.createProject(x.ann, '空的')]
+  const bo = x.w.user('小博')
+  const shared = await x.w.createProject(bo, '一起的')
+  x.w.grant(x.ann, shared, 'develop', bo)
+  const save = (session: typeof bo.session, projectId: string, name: string) =>
+    x.w.ok(session, 'secrets.save_project', { projectId, ...secret(x, { name }) })
+  await x.w.ok(x.ann.session, 'secrets.save_mine', secret(x, { name: '我的' }))
+  await save(x.ann.session, x.projectId, '專案的')
+  await save(x.ann.session, archived, '去年的')
+  await save(bo.session, shared, '小博的')
+  await x.w.ok(x.ann.session, 'projects.retire', { projectId: archived })
+
+  const all = await x.w.ok<All>(x.ann.session, 'secrets.all', {})
+  expect(all.mine.map((s) => s.name)).toEqual(['我的'])
+  expect(Object.fromEntries(all.projects.map((p) => [p.projectId, p.secrets.map((s) => s.name)]))).toEqual({
+    [x.projectId]: ['專案的'],
+    [archived]: ['去年的'],
+  })
+  expect(all.projects.map((p) => p.projectId)).not.toContain(empty)
+  expect(JSON.stringify(all)).not.toContain('hush')
+  const alone = await x.w.ok<{ secrets: object[] }>(x.ann.session, 'secrets.of_project', { projectId: x.projectId })
+  expect(all.projects.find((p) => p.projectId === x.projectId)?.secrets as object[]).toEqual(alone.secrets)
+  expect(await x.w.invoke(x.bot, 'secrets.all', {})).toMatchObject({ error: { code: 'not_found' } })
+  x.w.close()
+})
+
 test('where a kept secret goes cannot be changed without giving it again', async () => {
   const x = await setup()
   const { id: secretId } = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_mine', secret(x))

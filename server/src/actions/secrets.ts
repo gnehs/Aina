@@ -55,6 +55,8 @@ export type SecretInput = {
   readonly header?: string | undefined
   readonly prefix?: string | undefined
 }
+/** A new item for each of these projects. They are apart from then on. */
+export type NewInProjects = Omit<SecretInput, 'secretId' | 'agreed'> & { readonly projectIds: readonly ProjectId[] }
 export type SendInput = {
   readonly secretId: SecretId
   readonly method: string
@@ -167,7 +169,8 @@ export function createSecrets(deps: {
     return now.sites?.every((s) => sites.includes(s)) ?? false
   }
 
-  function save(owner: SecretOwner, session: Session, input: SecretInput): SecretRow {
+  /** `among`: the project it is for, when it is one of several that are being given the item. */
+  function save(owner: SecretOwner, session: Session, input: SecretInput, among?: string): SecretRow {
     const { actor } = session
     if (actor.kind !== 'human') return fail.notFound()
     const own = aina.secrets.of(owner)
@@ -175,8 +178,13 @@ export function createSecrets(deps: {
     const { kind, name, agents } = input
     if (before && before.kind !== kind) return fail.notFound()
     const { problems } = text.secrets
-    if (!before && own.length >= secretLimits.perOwner) fail.notAllowed(problems.tooMany(secretLimits.perOwner))
-    if (own.some((s) => s.name === name && s.id !== before?.id)) wrong('name', problems.nameTaken)
+    if (!before && own.length >= secretLimits.perOwner) {
+      const max = secretLimits.perOwner
+      fail.notAllowed(among === undefined ? problems.tooMany(max) : problems.tooManyIn(among, max))
+    }
+    if (own.some((s) => s.name === name && s.id !== before?.id)) {
+      wrong('name', among === undefined ? problems.nameTaken : problems.nameTakenIn(among))
+    }
     const sites = input.sites && [...new Set(input.sites.map(readSiteOf))].sort()
     if (sites?.length === 0 || (kind === 'key' && !sites)) wrong('sites', problems.noSite)
     const { header = '', prefix = '' } = input
@@ -204,8 +212,10 @@ export function createSecrets(deps: {
   }
   const readSiteOf = (s: string) => readDestination(s) ?? wrong('sites', text.secrets.problems.site(s))
 
+  const recorded = <T>(h: Handle, meta: WriteMeta, detail: ChangeDetail, fn: () => T): T =>
+    aina.withEvent(h.project.id, eventRecord(meta, 0, detail), fn)
   const logged = <T>(h: Handle, meta: WriteMeta, detail: ChangeDetail, fn: () => T): T => {
-    const value = aina.withEvent(h.project.id, eventRecord(meta, 0, detail), fn)
+    const value = recorded(h, meta, detail, fn)
     deps.stores.drainEvents(h.project.id)
     return value
   }
@@ -322,6 +332,35 @@ export function createSecrets(deps: {
     mine(session: Session) {
       const { userId } = humanOf(session)
       return { secrets: aina.secrets.of({ user: userId }).map((s) => full(s, userId)) }
+    },
+    /** Everything this person may change: their own, and what is in the projects they own. */
+    all(session: Session) {
+      const { userId } = humanOf(session)
+      const owned = gate.readable(session).filter((h) => h.role === 'owner')
+      return {
+        mine: account.mine(session).secrets,
+        projects: owned.flatMap(({ project: { id: projectId } }) => {
+          const secrets = aina.secrets.of({ project: projectId }).map((s) => full(s, userId))
+          return secrets.length ? [{ projectId, secrets }] : []
+        }),
+      }
+    },
+    /** In all of them or in none. */
+    saveToProjects(session: Session, meta: WriteMeta, { projectIds, ...input }: NewInProjects) {
+      const handles = [...new Set(projectIds)].map((id) => {
+        const h = gate.open(session, id, { mode: 'write', role: 'owner' })
+        if (!h.ok) throw new Abort(h.error)
+        return h.value
+      })
+      const detail = { change: 'secret', kind: input.kind, name: input.name, did: 'created' } as const
+      const ids = aina.transaction(() =>
+        handles.map((h) =>
+          recorded(h, meta, detail, () => save({ project: h.project.id }, session, input, h.project.name).id),
+        ),
+      )
+      // Only now: a project's log is a file of its own, and would keep what was undone here.
+      for (const h of handles) deps.stores.drainEvents(h.project.id)
+      return { ids }
     },
     save: (session: Session, input: SecretInput) => ({
       id: save({ user: humanOf(session).userId }, session, input).id,

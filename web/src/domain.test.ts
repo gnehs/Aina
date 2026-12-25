@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test'
-import { agentCeiling, agentLimit, listedCeiling, type Project, underCeiling, usableBy, widerThan } from './domain'
+import {
+  agentCeiling,
+  agentLimit,
+  inSidebarOrder,
+  listedCeiling,
+  type Project,
+  type Section,
+  underCeiling,
+  usableBy,
+  widerThan,
+} from './domain'
 
 const project = (id: string, more: Partial<Project> = {}) =>
   ({ id, name: id, icon: null, role: 'owner', lifecycle: 'active', draft: null, ...more }) as Project
@@ -64,4 +74,17 @@ test('where the members are listed too, the older of the two never widens what m
   expect(listedCeiling({ ...mine, role: 'view' }, 'write', 'develop')).toBe('read')
   expect(listedCeiling(mine, null, 'develop')).toBe('private')
   expect(listedCeiling({ ...mine, ...all('read') }, 'write', 'develop')).toBe('read')
+})
+
+test('projects in the order of the sidebar: drafts, their own sections, the rest, archived last', () => {
+  const work = { id: 'work', name: '工作' } as Section
+  const filed = { sectionId: work.id }
+  const all = [
+    project('old', { lifecycle: 'retired', ...filed }),
+    project('theirs', { role: 'develop' }),
+    project('mine'),
+    project('filed', filed),
+    project('new', { lifecycle: 'draft', ...filed }),
+  ]
+  expect(inSidebarOrder(all, [work]).map((p) => String(p.id))).toEqual(['new', 'filed', 'mine', 'theirs', 'old'])
 })

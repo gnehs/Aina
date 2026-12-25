@@ -2,7 +2,7 @@ import { AinaIcon, IconButton } from '@aina/ui'
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { useMemo } from 'react'
-import { type Me, nodeKey, type Project, projectKey, type SidebarSection, sectionOf } from '../../domain'
+import { groupProjects, type Me, nodeKey, projectKey, sectionOf } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { useInstalled } from '../../state/install'
 import { allCalendarRoute, hrefOf, navigate, openSettings, projectOfRoute, type Route } from '../../state/router'
@@ -48,17 +48,7 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
     else leaveDrawer(() => setPanel(panel, true))
   }
 
-  /** A project in one of the person's sections shows there; a draft or an archived one never does. */
-  const { bySection, filed } = useMemo(() => {
-    const out: Record<SidebarSection, Project[]> = { mine: [], shared: [], drafts: [], retired: [] }
-    const theirs = new Map<string, Project[]>(sections.map((s) => [s.id, []]))
-    for (const p of projects) {
-      const home = sectionOf(p)
-      const kept = home === 'mine' || home === 'shared' ? theirs.get(p.sectionId ?? '') : undefined
-      ;(kept ?? out[home]).push(p)
-    }
-    return { bySection: out, filed: theirs }
-  }, [projects, sections])
+  const { bySection, filed } = useMemo(() => groupProjects(projects, sections), [projects, sections])
   const owned = bySection.mine.length > 0 || projects.some((p) => sectionOf(p) === 'mine')
   const anyShared = bySection.shared.length > 0 || projects.some((p) => sectionOf(p) === 'shared')
   // Someone else's project on its way out of a section needs its own place to go, empty or not.

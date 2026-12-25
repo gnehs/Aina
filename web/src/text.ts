@@ -3167,8 +3167,16 @@ export const text = {
   },
   secrets: {
     title: '密碼管理器',
+    /** Over the items that are the reader's own, among those of their projects. */
     myTitle: '你的所有專案',
-    myHint: '存在這裡的，你的所有專案都能用。AI 夥伴和 APP 看不到隱藏欄位的內容，由 Aina 代為送出或填入。',
+    myHint: '你自己的，和你擁有的專案的，都在這裡。AI 夥伴和 APP 看不到隱藏欄位的內容，由 Aina 代為送出或填入。',
+    projects: '能用的專案',
+    allProjects: '所有專案',
+    allProjectsHint: '你和你的 AI 夥伴在每個專案都能用。',
+    someProjects: '只在選的專案',
+    someProjectsHint:
+      '每個專案各存一份，之後分開修改。專案的 APP、自動化（只有金鑰），和「開發」以上成員的 AI 夥伴也能用。',
+    pickProject: '至少選一個專案',
     projectHint:
       '只有這個專案能用：APP 登入網站、AI 夥伴在瀏覽器裡填表，金鑰給自動化和 AI 夥伴送出請求。AI 夥伴要有「開發」權限。成員只看得到名稱。',
     memberHint: '由專案擁有者設定，你只看得到名稱。',
