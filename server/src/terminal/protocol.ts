@@ -162,6 +162,11 @@ export type Requests = {
   stop_project: { in: On; out: Empty }
   /** Projects someone is looking at: they are not idle. */
   watched: { in: { readonly projects: readonly string[] }; out: Empty }
+  /**
+   * What a project's working folder takes on the disk, 0 when it has none. The project is not opened by asking,
+   * and nothing is made for it: only this program may read the folder (docs/decisions/67-storage-usage.md).
+   */
+  folder_size: { in: On; out: { readonly bytes: number } }
   /** Deletes the working folder of every project not named. */
   keep: { in: { readonly projects: readonly string[] }; out: { readonly deleted: number } }
 }

@@ -5,6 +5,7 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   realpathSync,
@@ -266,6 +267,12 @@ export function createMacos(opts: {
         },
       }
       return place
+    },
+
+    async sizeKb(project) {
+      const dir = join(opts.workspaces, project)
+      if (!lstatSync(dir, { throwIfNoEntry: false })) return 0
+      return folderKb('/usr/bin/du', dir, { cwd: '/', env: {} })
     },
 
     async remove(project) {
