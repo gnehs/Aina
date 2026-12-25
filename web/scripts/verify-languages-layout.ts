@@ -384,7 +384,10 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
       for (const n of tree) paths[whole ? n.kind : `welcome-${n.kind}`] = `/p/${id}/n/${n.id}`
       if (whole) {
         const page = `/p/${id}`
-        const more = { files: `${page}/files`, automation: `${page}/automation`, passwords: `${page}/passwords` }
+        const more = {
+          ...{ files: `${page}/files`, automation: `${page}/automation`, passwords: `${page}/passwords` },
+          calendar: `${page}/calendar`,
+        }
         Object.assign(paths, { project: page, ...more })
       }
     }
