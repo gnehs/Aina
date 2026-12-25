@@ -10,7 +10,7 @@ description: How to choose a kind of content, write reason, handle version confl
 | Content | Put it in | Tools |
 |---|---|---|
 | Text for people to read | A document | `read_doc`, `edit_doc`, `insert_doc` |
-| Records that all have the same fields, to filter, total or use in an app | A database | `list_tables`, `query_sql`, `write_rows`, `write_tables` |
+| Records that all have the same fields, to filter, total or use in an app | A database | `list_tables`, `query_sql`, `write_rows`, `write_tables`, `change_view` |
 | Cells with formulas, in a layout a person arranged | A spreadsheet | `read_sheet`, `edit_sheet` |
 | Images, PDFs and any finished file | Files | `create_upload_url`, `get_download_url` |
 | Something that needs its own screen or controls | An app | Read `build-app` first |
@@ -20,6 +20,8 @@ description: How to choose a kind of content, write reason, handle version confl
 - For anything that looks like a table, consider a database first. If entries will be added one by one, or will need filtering or totals later, use a database. If the user asks for a spreadsheet by name, use a spreadsheet.
 - Before you start, look at the tree with `get_project`, then use `search` to see if the content already exists. If it does, change the original. Don’t make a new copy.
 - Put related data in different tables of one database, not in one database per table.
+- For data with dates (a schedule, deadlines), make it a calendar view with `change_view`. Views are shared by everyone: to show a different filter, add a view instead of changing one people use.
+- When a plan or report in a document needs what is in a database, embed a view with `aina://` (`change_view` says how). Don’t copy the data into a table. The copy won’t change when the data does.
 - For Excel, CSV and Word files someone gives you, check the result with `preview_import`, then use `import_file`. Don’t read them yourself and write them cell by cell.
 - Files in the terminal aren’t in restore points, and people don’t easily see them. Save results to Files with `copy_file`, and push app code with `git push`.
 - “Welcome to Aina” and “Travel plans” are samples that come with Aina. The trip and the people in them are made up. Don’t treat them as the user’s data unless the user mentions them.
