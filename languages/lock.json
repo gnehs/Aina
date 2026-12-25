@@ -12,7 +12,7 @@
     "": "ba6b4a84.9a77ab25"
   },
   "docs/guide/ja/README.md": {
-    "": "ddcc2658.6c895cf4"
+    "": "5253baee.6c895cf4"
   },
   "docs/guide/ja/accounts.md": {
     "": "2a03f47f.b541750e"
@@ -33,7 +33,7 @@
     "": "5c020519.2f843304"
   },
   "docs/guide/zh-TW/README.md": {
-    "": "ddcc2658.239297e4"
+    "": "5253baee.239297e4"
   },
   "docs/guide/zh-TW/accounts.md": {
     "": "2a03f47f.e8432680"
@@ -343,7 +343,7 @@
     "text.appConnections": "55add547.8e705476",
     "text.appConnections.actions": "79284104.9cc3c00e",
     "text.appConnections.failed": "16bedb36.c2687af6",
-    "text.apps": "17363f50.9924bed3",
+    "text.apps": "17363f50.b2ef73f6",
     "text.apps.access": "51beaf15.f5af0eda",
     "text.apps.actions": "a00df0fd.a05da5dd",
     "text.apps.backend": "f2540b97.0abedece",
@@ -681,7 +681,7 @@
     "app.packages": "1529cdd0.378ce403",
     "app.reach": "f859aa44.07386a8c",
     "app.reach.state": "55d2ac18.1cf769f5",
-    "app.rewind": "fd9db525.fea57c4c",
+    "app.rewind": "1eb4e63f.49ac37b3",
     "app.sites": "c3c8e203.f5be2072",
     "app.standing": "f1b6d2f2.668618ce",
     "automation": "271343cc.80dc99c3",
@@ -926,7 +926,7 @@
     "app.packages": "1529cdd0.2e17a513",
     "app.reach": "f859aa44.1c741a2e",
     "app.reach.state": "55d2ac18.40c02820",
-    "app.rewind": "fd9db525.0ade6840",
+    "app.rewind": "1eb4e63f.6d439836",
     "app.sites": "c3c8e203.071cb687",
     "app.standing": "f1b6d2f2.f3a8a8fd",
     "automation": "271343cc.3c14fa07",

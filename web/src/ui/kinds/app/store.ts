@@ -12,6 +12,8 @@ import { useRoute } from '../../../state/router'
 import { useWorkspace } from '../../../state/workspace'
 
 export type App = Output<'apps.get'>
+/** The way back to before the last newer version, with the data. */
+export type Rewind = NonNullable<App['rewind']>
 export type Version = App['versions'][number]
 export type Connections = Output<'apps.connections'>
 export type Connection = Connections['connections'][number]
@@ -30,8 +32,8 @@ type State = {
   /** The details are asked to show who may open it, or what it connects to. */
   readonly toAccess: boolean
   readonly toConnections: boolean
-  /** Asked whether to rewind to before the last newer version (Rewind.tsx). */
-  readonly rewinding: boolean
+  /** What they are asked about going back to, with the data (Rewind.tsx). It stays that one while they decide. */
+  readonly rewinding: Pick<Rewind, 'point' | 'number'> | null
   /** The restore point whose bar about what was written was closed. Remembered in this browser. */
   readonly leftAlone: string | null
 }
@@ -49,7 +51,7 @@ const leftIn = (nodeId: NodeId) => {
 function createStore(projectId: ProjectId, nodeId: NodeId) {
   let state: State = {
     ...{ app: null, connections: null, failed: false, preview: null },
-    ...{ firstLive: false, toAccess: false, toConnections: false, rewinding: false, leftAlone: leftIn(nodeId) },
+    ...{ firstLive: false, toAccess: false, toConnections: false, rewinding: null, leftAlone: leftIn(nodeId) },
   }
   const listeners = new Set<() => void>()
   let latest = 0
@@ -116,7 +118,7 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
           clearTimeout(timer)
           document.removeEventListener('visibilitychange', wake)
           window.removeEventListener('focus', wake)
-          state = { ...state, preview: null, firstLive: false, toAccess: false, toConnections: false, rewinding: false }
+          state = { ...state, preview: null, firstLive: false, toAccess: false, toConnections: false, rewinding: null }
         })
       }
     },

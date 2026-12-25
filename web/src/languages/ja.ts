@@ -1,6 +1,6 @@
 import { link } from '../../../server/src/core/languages/link.ja'
 import type { AgentAccess, NodeKind, SecurityActor, SecurityEventKind } from '../domain'
-import type { WebWords } from '../text'
+import type { WebWords, WrittenData } from '../text'
 
 const kindName: Record<NodeKind, string> = {
   doc: 'ドキュメント',
@@ -1977,20 +1977,32 @@ export const text: WebWords = {
     goBackOf: (n: number) => `バージョン${n}に戻す`,
     rewind: {
       press: 'データも一緒に巻き戻す',
+      pressOf: (n: number) => `データごとバージョン${n}の公開前に巻き戻す`,
       title: (n: number) => `プロジェクト全体をバージョン${n}の公開前に巻き戻しますか？`,
-      lead: (when: string, count: number) => `${when}の状態に戻ります。それ以降の${count}件の変更も取り消されます：`,
-      leadMore: (when: string, count: number) =>
-        `${when}の状態に戻ります。それ以降の${count.toLocaleString('ja')}件を超える変更も取り消されます。含まれるもの：`,
-      byApp: (app: string, count: number | null) =>
-        count === null ? `アプリ「${app}」` : `アプリ「${app}」が書き込んだ${count}件`,
-      bySomeone: (name: string, count: number | null) => (count === null ? name : `${name}の変更 ${count}件`),
-      byAutomation: (count: number | null) =>
-        count === null ? 'スケジュールと自動化' : `スケジュールと自動化の変更 ${count}件`,
+      changed: (times: number, over: boolean, data: WrittenData | null) =>
+        `${times.toLocaleString('ja')}回${over ? 'を超える' : 'の'}変更${
+          data
+            ? `（${data.count.toLocaleString('ja')}${data.unit === 'rows' ? '行' : 'か所'}${data.more ? '超' : ''}）`
+            : ''
+        }`,
+      lead: (when: string, changed: string) => `${when}の状態に戻ります。それ以降の${changed}も取り消されます：`,
+      leadMore: (when: string, changed: string) =>
+        `${when}の状態に戻ります。それ以降の${changed}も取り消されます。変更したのは：`,
+      byApp: (app: string, changed: string | null) =>
+        changed === null ? `アプリ「${app}」` : `アプリ「${app}」：${changed}`,
+      bySomeone: (name: string, changed: string | null) => (changed === null ? name : `${name}：${changed}`),
+      byAutomation: (changed: string | null) =>
+        changed === null ? 'スケジュールと自動化' : `スケジュールと自動化：${changed}`,
       version: (before: number | null) =>
         before === null ? 'アプリは公開前の状態に戻ります。' : `アプリはバージョン${before}に戻ります。`,
+      other: (app: string, to: number | null) =>
+        to === null ? `「${app}」も公開前の状態に戻ります` : `「${app}」もバージョン${to}に戻ります`,
       rest: 'スケジュールと自動化は一時停止するので、自分で再開してください。外部に送ったものは取り消せません。',
       undo: '巻き戻す前に復元ポイントを自動で作成するので、元に戻せます。',
       confirm: '巻き戻す',
+      overtaken: (n: number) =>
+        `バージョン${n}が公開されたため、巻き戻していません。プロジェクトの内容は変わっていません`,
+      gone: 'この復元ポイントは使えなくなったため、巻き戻していません。プロジェクトの内容は変わっていません。ほかの復元ポイントはプロジェクトの変更履歴にあります',
       stillThere: (n: number) => `バージョン${n}の公開後に書き込まれたデータは残っています`,
       noPoint: 'バージョンを切り替える前の復元ポイントを作れませんでした。サーバーの空き容量を確認してください',
     },

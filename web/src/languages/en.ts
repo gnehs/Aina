@@ -1,6 +1,6 @@
 import { link } from '../../../server/src/core/languages/link.en'
 import type { AgentAccess, NodeKind, SecurityActor, SecurityEventKind } from '../domain'
-import type { WebWords } from '../text'
+import type { WebWords, WrittenData } from '../text'
 
 const kindName: Record<NodeKind, string> = {
   doc: 'Document',
@@ -1995,26 +1995,36 @@ export const text: WebWords = {
     goBack: 'Go back to this',
     goBackOf: (n: number) => `Go back to version ${n}`,
     rewind: {
-      press: 'Rewind the data too',
-      title: (n: number) => `Rewind the whole project to before version ${n} went live?`,
-      lead: (when: string, count: number) =>
-        count === 1
-          ? `It goes back to ${when}. The 1 change made since is undone with it:`
-          : `It goes back to ${when}. The ${count} changes made since are undone with it:`,
-      leadMore: (when: string, count: number) =>
-        `It goes back to ${when}. More than ${count.toLocaleString('en')} changes made since are undone with it, among them:`,
-      byApp: (app: string, count: number | null) =>
-        count === null ? `The app “${app}”` : `${count} written by the app “${app}”`,
-      bySomeone: (name: string, count: number | null) => (count === null ? name : `${count} by ${name}`),
-      byAutomation: (count: number | null) =>
-        count === null ? 'Schedules and automations' : `${count} by schedules and automations`,
+      press: 'Roll back the data too',
+      pressOf: (n: number) => `Roll back the data to before version ${n}`,
+      title: (n: number) => `Roll the whole project back to before version ${n} went live?`,
+      changed: (times: number, over: boolean, data: WrittenData | null) =>
+        `${over ? 'more than ' : ''}${times.toLocaleString('en')} ${times === 1 ? 'change' : 'changes'}${
+          data
+            ? ` ${data.unit === 'rows' ? 'to' : 'in'} ${data.more ? 'more than ' : ''}${data.count.toLocaleString('en')} ${data.unit}`
+            : ''
+        }`,
+      lead: (when: string, changed: string) =>
+        `It goes back to ${when}. Everything changed since is undone with it (${changed}):`,
+      leadMore: (when: string, changed: string) =>
+        `It goes back to ${when}. Everything changed since is undone with it (${changed}). Among those who made them:`,
+      byApp: (app: string, changed: string | null) =>
+        changed === null ? `The app “${app}”` : `The app “${app}”: ${changed}`,
+      bySomeone: (name: string, changed: string | null) => (changed === null ? name : `${name}: ${changed}`),
+      byAutomation: (changed: string | null) =>
+        changed === null ? 'Schedules and automations' : `Schedules and automations: ${changed}`,
       version: (before: number | null) =>
         before === null ? 'The app goes back to not being live.' : `The app goes back to version ${before}.`,
+      other: (app: string, to: number | null) =>
+        to === null ? `“${app}” also goes back to not being live` : `“${app}” also goes back to version ${to}`,
       rest: 'Schedules and automations are paused until you turn them on again. What was sent outside stays sent.',
-      undo: 'A restore point is made before rewinding, so you can undo it.',
-      confirm: 'Rewind',
+      undo: 'A restore point is created first, so you can undo this.',
+      confirm: 'Roll back',
+      overtaken: (n: number) =>
+        `Version ${n} has just gone live, so nothing was rolled back and the project hasn’t changed`,
+      gone: 'This restore point can’t be used anymore, so nothing was rolled back and the project hasn’t changed. The others are in the project’s history',
       stillThere: (n: number) => `What was written since version ${n} went live is still there`,
-      noPoint: 'No restore point could be made before switching versions. Check the server’s disk space',
+      noPoint: 'No restore point could be created before switching versions. Check the server’s disk space',
     },
     wasLive: 'Was live',
     ignore: 'Ignore',

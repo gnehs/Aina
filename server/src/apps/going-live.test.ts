@@ -17,6 +17,7 @@ import {
   serveWorld,
 } from '../testing/apps'
 import { createInProcessRunner } from '../testing/backend-runner'
+import { putFiles } from '../testing/files'
 import { type FakeNpm, fakeNpm } from '../testing/npm'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
@@ -1014,6 +1015,105 @@ describe('the restore point before an app goes live', () => {
       await note('重新上線之後寫的')
       expect(await offer()).toMatchObject({ number: 2, before: null, total: 1 })
     })
+  })
+
+  test('names the other apps it gives another version, and what each goes back to', async () => {
+    const create = async (title: string) => {
+      const id = await createNode(s.world, ann.session, project, 'app', title)
+      return { id, folder: (await overview(s.world, ann.session, project, id)).folder }
+    }
+    const [ledger, camera, gone] = [await create('記帳'), await create('相機'), await create('舊的')]
+    const code = (of: { folder: string }, says: string) => ({
+      [`${of.folder}/src/main.tsx`]: `document.body.textContent = '${says}'`,
+    })
+    const others = async () => (await offer())?.others.map(({ title, to }) => ({ title, to }))
+    await push('第一版', {}, { ...code(ledger, '一'), ...code(gone, '一') })
+    await push('第二版')
+    await pushFiles(code(ledger, '二'))
+    // Nothing was written, so going back a version is all there is to take back.
+    expect(await offer()).toBeNull()
+    await note('寫了')
+    expect(await others()).toEqual([{ title: '記帳', to: 2 }])
+
+    // The first to go live, one that went away and came back as it was, and one that is deleted.
+    await pushFiles({ ...code(camera, '一'), ...code(gone, '二') })
+    await pushFiles(code(ledger, '三'))
+    await s.world.ok(ann.session, 'tree.delete_node', {
+      projectId: project,
+      nodeId: gone.id,
+      basis: (await app()).basis,
+    })
+    expect(await others()).toEqual([
+      { title: '記帳', to: 2 },
+      { title: '相機', to: null },
+    ])
+    const of = (id: NodeId) => overview(s.world, ann.session, project, id)
+    const second = (await of(ledger.id)).versions.find((v) => v.number === 2)
+    await publish(s.world, ann, project, ledger.id, null)
+    expect(await others()).toContainEqual({ title: '記帳', to: 2 })
+    await publish(s.world, ann, project, ledger.id, second?.buildId ?? '')
+    expect(await others()).toEqual([{ title: '相機', to: null }])
+
+    await rewind((await offer())?.point ?? '')
+    expect([await live(), (await of(ledger.id)).live?.number, (await of(camera.id)).live]).toEqual([2, 2, null])
+  })
+
+  test('of two apps in one push says of each what the other goes back to', async () => {
+    const other = await createNode(s.world, ann.session, project, 'app', '記帳')
+    const { folder: theirs } = await overview(s.world, ann.session, project, other)
+    const both = (says: string) =>
+      push(says, {}, { [`${theirs}/src/main.tsx`]: `document.body.textContent = '${says}'` })
+    await both('一')
+    await both('二')
+    await note('寫了')
+    const [mine, its] = [await offer(), (await overview(s.world, ann.session, project, other)).rewind]
+    // One went live before the other, and its restore point is from before both.
+    expect([mine?.others, its?.others]).toEqual([[{ nodeId: other, title: '記帳', to: 2 }], []])
+  })
+
+  test('says how much data the changes were, where they were more than one thing each', async () => {
+    await push('第一版')
+    const write = async (kind: string, title: string, action: string, input: object) => {
+      const id = await createNode(s.world, ann.session, project, kind, title)
+      await act(action, { nodeId: id, basis: (await app()).basis, ...input })
+      return id
+    }
+    const amounts = async () => {
+      const found = await offer()
+      return [found?.total, found?.amount, found?.writers[0]?.amount]
+    }
+    const table = await write('database', '行程', 'database.write_rows', { rows: [{ cells: {} }] })
+    // A new table brings columns and a view, which are nothing anybody wrote.
+    expect(await amounts()).toEqual([2, null, null])
+    const rows = Array.from({ length: 200 }, () => ({ cells: {} }))
+    await act('database.write_rows', { nodeId: table, basis: (await app()).basis, rows })
+    const two = { count: 201, more: false, unit: 'rows' } as const
+    expect(await amounts()).toEqual([3, two, two])
+
+    // Cells and paragraphs are not what people call rows of data.
+    await write('sheet', '預算', 'sheet.edit_range', {
+      range: 'A1:B3',
+      values: [
+        [1, 2],
+        [3, 4],
+        [5, 6],
+      ],
+    })
+    await write('doc', '筆記', 'doc.insert_blocks', { afterBlockId: null, markdown: '一\n\n二\n\n三' })
+    putFiles(s.world, ann, project, (i) => ({ name: `${i}.txt` }), 5)
+    const all = { count: 201 + 6 + 3 + 5, more: false, unit: 'places' } as const
+    expect(await amounts()).toEqual([8, all, all])
+  })
+
+  test('counts no more than ten thousand of what one change wrote', async () => {
+    await push('第一版')
+    await note('寫了')
+    store().log.run(
+      `INSERT INTO change_rows (change_id, seq, tbl, row_key, node_id, rev, before, after)
+       WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 10100)
+       SELECT (SELECT id FROM changes ORDER BY rev DESC LIMIT 1), i, '_aina_db_rows', '["x",' || i || ']', 'x', 1, NULL, '{}' FROM n`,
+    )
+    expect(await offer()).toMatchObject({ total: 1, amount: { count: 10_000, more: true, unit: 'rows' } })
   })
 
   test('counts what is not moved over to the history yet', async () => {

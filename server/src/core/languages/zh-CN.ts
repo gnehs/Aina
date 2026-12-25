@@ -1484,10 +1484,10 @@ const words = {
       dismissNotice: '网页用：看过一条上线通知',
     },
     handOver: '把 url 原样交给用户，打开可以预览再按“上线”。这一版只有项目所有者能按，不用等。',
-    /** Why an agent's version is not live by itself (docs/decisions/54). */
     /** A restore point made before a version went live, to whoever sees the app. */
     pointName: (title: string, number: number) => `“${title}”第 ${number} 版上线前`,
     noPointBack: '已经换回去了，但这次没有建成还原点。请所有者看服务器的存储空间',
+    /** Why an agent's version is not live by itself (docs/decisions/54). */
     held: {
       person: '人推的版本由人自己上线',
       not_owners: '只有项目所有者的 AI 伙伴能自己上线',

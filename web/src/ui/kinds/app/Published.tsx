@@ -50,7 +50,7 @@ export function Published({
             </Button>
           )}
           {rewind?.number === number ? (
-            <Button disabled={busy} onClick={() => store.say({ rewinding: true })}>
+            <Button disabled={busy} onClick={() => store.say({ rewinding: rewind })}>
               {text.app.rewind.press}
             </Button>
           ) : null}

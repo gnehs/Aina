@@ -1701,11 +1701,11 @@ const words = {
     },
     handOver:
       'urlをそのままユーザーに渡してください。開くとプレビューでき、そのうえで「公開」を押せます。このバージョンで押せるのはプロジェクトのオーナーだけです。待つ必要はありません。',
-    /** Why an agent's version is not live by itself (docs/decisions/54). */
     /** A restore point made before a version went live, to whoever sees the app. */
-    pointName: (title: string, number: number) => `「${title}」バージョン ${number} 公開前`,
+    pointName: (title: string, number: number) => `「${title}」バージョン${number}の公開前`,
     noPointBack:
       '前のバージョンに戻しましたが、今回は復元ポイントを作れませんでした。オーナーにサーバーの空き容量を確認してもらってください',
+    /** Why an agent's version is not live by itself (docs/decisions/54). */
     held: {
       person: '人がpushしたバージョンは、その人が自分で公開します',
       not_owners: '自分で公開できるのは、プロジェクトのオーナーのAIエージェントだけです',
