@@ -10,7 +10,7 @@ description: 用 Aina 的工具时怎么选内容种类、写 reason、处理版
 | 内容 | 放 | 工具 |
 |---|---|---|
 | 一篇给人读的文字 | 文档 | `read_doc`、`edit_doc`、`insert_doc` |
-| 每一条都有同样字段的数据，会筛选、统计、给 APP 用 | 数据库 | `list_tables`、`query_sql`、`write_rows`、`write_tables` |
+| 每一条都有同样字段的数据，会筛选、统计、给 APP 用 | 数据库 | `list_tables`、`query_sql`、`write_rows`、`write_tables`、`change_view` |
 | 格子之间有公式，版面是人排好的 | 电子表格 | `read_sheet`、`edit_sheet` |
 | 图片、PDF、任何成品文件 | 文件库 | `create_upload_url`、`get_download_url` |
 | 需要自己的画面或操作 | APP | 先读 `build-app` |
@@ -20,6 +20,8 @@ description: 用 Aina 的工具时怎么选内容种类、写 reason、处理版
 - 看起来像表格的内容先考虑数据库。会一条一条增加，或之后要筛选、统计，就用数据库。用户指名要电子表格就用电子表格。
 - 动手前先 `get_project` 看树，再用 `search` 找有没有现成的。接着改原本那一份，不要另外做一份新的。
 - 有关系的数据放同一个数据库的不同张表，不要一张表一个数据库。
+- 有日期的数据（行程、期限），用 `change_view` 替它建一个日历视图。视图是大家共用的：要看不同的筛选就添加一个，不要改人正在用的。
+- 在文档里写计划或报告、要带到数据库的内容时，用 `aina://` 嵌入视图（写法见 `change_view`）。不要把数据抄成表格，抄的那份不会跟着改。
 - 别人给的 Excel、CSV、Word 用 `preview_import` 看结果，再 `import_file`。不要自己读出来再一格一格写。
 - 终端的文件不在还原点里，人也不容易看到。成果用 `copy_file` 存进文件库，APP 的程序用 `git push`。
 - “欢迎使用 Aina”和“旅行安排”是 Aina 附的范例，行程和人名是虚构的。用户没提到就不要当成他的数据。

@@ -10,7 +10,7 @@ description: 用 Aina 的工具時怎麼選內容種類、寫 reason、處理版
 | 內容 | 放 | 工具 |
 |---|---|---|
 | 一篇給人讀的文字 | 文件 | `read_doc`、`edit_doc`、`insert_doc` |
-| 每一筆都有同樣欄位的資料，會篩選、統計、給 APP 用 | 資料庫 | `list_tables`、`query_sql`、`write_rows`、`write_tables` |
+| 每一筆都有同樣欄位的資料，會篩選、統計、給 APP 用 | 資料庫 | `list_tables`、`query_sql`、`write_rows`、`write_tables`、`change_view` |
 | 格子之間有公式，版面是人排好的 | 試算表 | `read_sheet`、`edit_sheet` |
 | 圖片、PDF、任何成品檔 | 檔案庫 | `create_upload_url`、`get_download_url` |
 | 需要自己的畫面或操作 | APP | 先讀 `build-app` |
@@ -20,6 +20,8 @@ description: 用 Aina 的工具時怎麼選內容種類、寫 reason、處理版
 - 看起來像表格的內容先考慮資料庫。會一筆一筆增加，或之後要篩選、統計，就用資料庫。使用者指名要試算表就用試算表。
 - 動手前先 `get_project` 看樹，再用 `search` 找有沒有現成的。接著改原本那一份，不要另外做一份新的。
 - 有關係的資料放同一個資料庫的不同張表，不要一張表一個資料庫。
+- 有日期的資料（行程、期限），用 `change_view` 替它建一個月曆版面。版面是大家共用的：要看不同的篩選就新增一個，不要改人正在用的。
+- 在文件裡寫計畫或報告、要帶到資料庫的內容時，用 `aina://` 嵌入版面（寫法見 `change_view`）。不要把資料抄成表格，抄的那份不會跟著改。
 - 別人給的 Excel、CSV、Word 用 `preview_import` 看結果，再 `import_file`。不要自己讀出來再一格一格寫。
 - 終端機的檔案不在還原點裡，人也不容易看到。成果用 `copy_file` 存進檔案庫，APP 的程式用 `git push`。
 - 「歡迎使用 Aina」和「旅行安排」是 Aina 附的範例，行程和人名是虛構的。使用者沒提到就不要當成他的資料。
