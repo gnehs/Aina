@@ -13,6 +13,7 @@ import { type Chunk, chunk, OnDemand } from '../OnDemand'
 import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSettings'
 import { SectionDialog } from './SectionDialog'
 
+const notificationSettings = chunk(() => import('./NotificationSettings'))
 const agentSettings = chunk(() => import('./AgentSettings'))
 const secretSettings = chunk(() => import('./SecretSettings'))
 const storageUsage = chunk(() => import('./StorageUsage'))
@@ -33,6 +34,7 @@ const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: re
       { id: 'profile', icon: <AinaIcon name="user-rounded" />, of: here(ProfileSettings) },
       { id: 'login', icon: <AinaIcon name="key-minimalistic" />, of: here(LoginSettings) },
       { id: 'devices', icon: <AinaIcon name="devices" />, of: here(DeviceSettings) },
+      { id: 'notifications', icon: <AinaIcon name="bell" />, of: notificationSettings },
       { id: 'agents', icon: <AinaIcon name="bot" />, of: agentSettings },
       { id: 'secrets', icon: <AinaIcon name="lock-keyhole" />, of: secretSettings },
       { id: 'usage', icon: <AinaIcon name="pie-chart-2" />, of: storageUsage },

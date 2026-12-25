@@ -10,12 +10,14 @@ import { keepEscapeToTheList } from '@aina/ui/select-escape'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { holdInstallPrompt } from './state/install'
+import { listenForNotifications } from './state/push'
 import { App } from './ui/App'
 import { keepStrayFilesOut } from './ui/files/drop'
 import { noticeBrokenStyles } from './ui/OnDemand'
 
 noticeBrokenStyles()
 holdInstallPrompt()
+listenForNotifications()
 keepStrayFilesOut()
 keepEscapeToTheList()
 

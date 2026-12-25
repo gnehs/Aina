@@ -215,7 +215,7 @@ export function createPush(deps: {
       stop: stop.signal,
     })
     if (!sent.ok) {
-      const passing = ['unreachable', 'broken', 'timeout', 'aina_unknown'].includes(sent.problem)
+      const passing = ['unreachable', 'broken', 'timeout', 'aina_unknown', 'address_unknown'].includes(sent.problem)
       return passing ? { kind: 'later', after: null } : { kind: 'refused' }
     }
     const { status } = sent

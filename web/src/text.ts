@@ -1666,6 +1666,46 @@ export const text = {
     },
   },
 
+  push: {
+    lead: '你不在電腦前時，AI 夥伴在等你，手機或電腦會跳通知，點一下就到那個畫面。通知只說是哪一種事，不寫專案和內容。',
+    thisDevice: '在這台裝置通知我',
+    thisDeviceHint: '每台裝置各自開啟。這台登出之後就不會再收到。',
+    kinds: '要通知哪些事',
+    kind: {
+      approval: '有事等我核准',
+      help: 'AI 夥伴需要我幫忙',
+      app_live: '我的 AI 夥伴讓 APP 上線',
+      automation: '自動化失敗',
+    },
+    devices: '會收到通知的裝置',
+    noDevices: '還沒有任何裝置開啟通知。',
+    current: '這台',
+    lastSent: (when: string) => `上次送達：${when}`,
+    neverSent: '還沒送過',
+    problem: {
+      unreachable: '上次沒送到：連不上通知服務。請確認執行 Aina 的電腦能連到網際網路。',
+      refused: '上次沒送到：通知服務不接受。把這台移除，再重新開啟。',
+    },
+    gone: '這台裝置的通知已經失效，已從清單移除。請在那台裝置重新開啟。',
+    test: '傳一則試試看',
+    testOn: (device: string) => `傳一則給 ${device} 試試看`,
+    tested: '送出了。幾秒內沒有跳出來的話，看看系統的通知設定有沒有擋住瀏覽器。',
+    remove: '移除',
+    removeNamed: (device: string) => `移除 ${device}`,
+    removed: (device: string) => `${device} 不會再收到通知`,
+    cannot: {
+      insecure: '這個網址是 HTTP，瀏覽器不給通知。請改用 HTTPS 的網址開啟 Aina。',
+      homeScreen:
+        'iPhone 和 iPad 要先把 Aina 加到主畫面：在 Safari 按分享按鈕，選「加入主畫面」，再從主畫面打開 Aina，回到這一頁開啟。',
+      unsupported: '這個瀏覽器不支援通知。請換用新版的 Safari、Chrome、Edge 或 Firefox。',
+      denied:
+        '通知被擋住了。到瀏覽器的網站設定（網址列旁的圖示）把這個網站的通知改成允許，iPhone 和 iPad 到「設定」裡的「通知」找 Aina，再重新整理這一頁。',
+    },
+    failed: '開不起來：瀏覽器沒有給通知位址。請稍後再試。',
+    privacy:
+      '通知會經過 Apple、Google、Mozilla 或 Microsoft 的伺服器，看你用哪個瀏覽器。內容有加密，他們看得到的是什麼時候送、送到哪台裝置，和這台 Aina 的網址。',
+  },
+
   settings: {
     title: '設定',
     close: '關閉設定',
@@ -1679,6 +1719,7 @@ export const text = {
       profile: '個人資料',
       login: '登入方式',
       devices: '登入裝置',
+      notifications: '通知',
       agents: 'AI 夥伴',
       secrets: '密碼管理器',
       usage: '儲存空間',

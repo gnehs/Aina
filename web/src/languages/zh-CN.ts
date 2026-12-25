@@ -1666,6 +1666,46 @@ export const text: WebWords = {
     },
   },
 
+  push: {
+    lead: '你不在电脑前时，AI 伙伴在等你，手机或电脑会跳通知，点一下就到那个画面。通知只说是哪一种事，不写项目和内容。',
+    thisDevice: '在这台设备通知我',
+    thisDeviceHint: '每台设备各自打开。这台退出登录之后就不会再收到。',
+    kinds: '要通知哪些事',
+    kind: {
+      approval: '有事等我批准',
+      help: 'AI 伙伴需要我帮忙',
+      app_live: '我的 AI 伙伴让 APP 上线',
+      automation: '自动化失败',
+    },
+    devices: '会收到通知的设备',
+    noDevices: '还没有任何设备打开通知。',
+    current: '这台',
+    lastSent: (when: string) => `上次送达：${when}`,
+    neverSent: '还没送过',
+    problem: {
+      unreachable: '上次没送到：连不上通知服务。请确认运行 Aina 的电脑能连到互联网。',
+      refused: '上次没送到：通知服务不接受。把这台移除，再重新打开。',
+    },
+    gone: '这台设备的通知已经失效，已从列表移除。请在那台设备重新打开。',
+    test: '传一条试试看',
+    testOn: (device: string) => `传一条给 ${device} 试试看`,
+    tested: '送出了。几秒内没有跳出来的话，看看系统的通知设置有没有挡住浏览器。',
+    remove: '移除',
+    removeNamed: (device: string) => `移除 ${device}`,
+    removed: (device: string) => `${device} 不会再收到通知`,
+    cannot: {
+      insecure: '这个网址是 HTTP，浏览器不给通知。请改用 HTTPS 的网址打开 Aina。',
+      homeScreen:
+        'iPhone 和 iPad 要先把 Aina 加到主屏幕：在 Safari 按分享按钮，选“添加到主屏幕”，再从主屏幕打开 Aina，回到这一页打开。',
+      unsupported: '这个浏览器不支持通知。请换用新版的 Safari、Chrome、Edge 或 Firefox。',
+      denied:
+        '通知被挡住了。到浏览器的网站设置（地址栏旁的图标）把这个网站的通知改成允许，iPhone 和 iPad 到“设置”里的“通知”找 Aina，再刷新这一页。',
+    },
+    failed: '开不起来：浏览器没有给通知地址。请稍后再试。',
+    privacy:
+      '通知会经过 Apple、Google、Mozilla 或 Microsoft 的服务器，看你用哪个浏览器。内容有加密，他们看得到的是什么时候送、送到哪台设备，和这台 Aina 的网址。',
+  },
+
   settings: {
     title: '设置',
     close: '关闭设置',
@@ -1679,6 +1719,7 @@ export const text: WebWords = {
       profile: '个人资料',
       login: '登录方式',
       devices: '登录设备',
+      notifications: '通知',
       agents: 'AI 伙伴',
       secrets: '密码管理器',
       usage: '存储空间',

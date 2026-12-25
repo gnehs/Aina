@@ -1740,6 +1740,48 @@ export const text: WebWords = {
     },
   },
 
+  push: {
+    lead: 'When you are away and an AI agent is waiting for you, your phone or computer shows a notification. Press it to go to that screen. It says only what kind of thing it is, never the project or what is in it.',
+    thisDevice: 'Notify me on this device',
+    thisDeviceHint: 'Each device is turned on by itself. It gets nothing more once it is logged out.',
+    kinds: 'What to notify me about',
+    kind: {
+      approval: 'Something waits for my approval',
+      help: 'An AI agent needs my help',
+      app_live: 'My AI agent put an app live',
+      automation: 'An automation failed',
+    },
+    devices: 'Devices that are notified',
+    noDevices: 'No device has notifications on yet.',
+    current: 'This one',
+    lastSent: (when: string) => `Last delivered: ${when}`,
+    neverSent: 'Nothing sent yet',
+    problem: {
+      unreachable:
+        'The last one did not arrive: the push service could not be reached. Check that the computer running Aina can reach the internet.',
+      refused:
+        'The last one did not arrive: the push service would not take it. Remove this device and turn it on again.',
+    },
+    gone: 'Notifications on that device no longer work, so it was removed. Turn them on again there.',
+    test: 'Send a test',
+    testOn: (device: string) => `Send a test to ${device}`,
+    tested: 'Sent. If nothing shows in a few seconds, check that your system settings let the browser notify you.',
+    remove: 'Remove',
+    removeNamed: (device: string) => `Remove ${device}`,
+    removed: (device: string) => `${device} will not be notified any more`,
+    cannot: {
+      insecure: 'This address is HTTP, and browsers give no notifications there. Open Aina at an HTTPS address.',
+      homeScreen:
+        'On an iPhone or iPad, add Aina to the home screen first: press the share button in Safari, choose “Add to Home Screen”, then open Aina from there and come back to this page.',
+      unsupported: 'This browser has no notifications. Use a recent Safari, Chrome, Edge or Firefox.',
+      denied:
+        'Notifications are blocked. Allow them for this site in the browser’s site settings (the icon beside the address), or on an iPhone or iPad under Settings, Notifications, Aina. Then reload this page.',
+    },
+    failed: 'It could not be turned on: the browser gave no address for notifications. Try again later.',
+    privacy:
+      'Notifications pass through the servers of Apple, Google, Mozilla or Microsoft, depending on your browser. They are encrypted. What those servers can see is when one is sent, to which device, and the address of this Aina.',
+  },
+
   settings: {
     title: 'Settings',
     close: 'Close settings',
@@ -1753,6 +1795,7 @@ export const text: WebWords = {
       profile: 'Profile',
       login: 'Sign-in methods',
       devices: 'Devices',
+      notifications: 'Notifications',
       agents: 'Agents',
       secrets: 'Password manager',
       usage: 'Storage',

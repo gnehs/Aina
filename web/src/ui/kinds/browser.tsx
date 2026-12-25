@@ -11,7 +11,7 @@ import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
 import { refreshBrowsers } from '../../state/browsers'
 import { reportFailure } from '../../state/feedback'
-import { useRoute } from '../../state/router'
+import { linkAnswered, useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
@@ -47,7 +47,14 @@ export default function View() {
     route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
   )
   if (route.name !== 'node' || !project) return null
-  return <BrowserPane key={route.projectId} projectId={route.projectId} retired={project.lifecycle === 'retired'} />
+  return (
+    <BrowserPane
+      key={route.projectId}
+      projectId={route.projectId}
+      retired={project.lifecycle === 'retired'}
+      show={route.show}
+    />
+  )
 }
 
 /** Pictures are only made while someone can see them. */
@@ -61,10 +68,13 @@ function useOnScreen() {
   )
 }
 
-function BrowserPane({ projectId, retired }: { projectId: ProjectId; retired: boolean }) {
-  const live = useLive(projectId)
+/** `show`: the tab a notification is about, or the agent whose tab it is. */
+type PaneProps = { projectId: ProjectId; retired: boolean; show: string | undefined }
+
+function BrowserPane(props: PaneProps) {
+  const live = useLive(props.projectId)
   if (!live) return null
-  return <Pane live={live} projectId={projectId} retired={retired} />
+  return <Pane live={live} {...props} />
 }
 
 /** Tabs are numbered as they open, wherever they stand. */
@@ -87,7 +97,7 @@ function shownTab(desk: DeskState, picked: string | null): Tab | undefined {
   )
 }
 
-function Pane({ live, projectId, retired }: { live: LiveView; projectId: ProjectId; retired: boolean }) {
+function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }) {
   const state = useSyncExternalStore(live.subscribe, live.get)
   const { desk } = state
   const [picked, setPicked] = useState<string | null>(null)
@@ -101,6 +111,13 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
   const more = useRef<HTMLButtonElement>(null)
 
   const tab = desk ? shownTab(desk, picked) : undefined
+  // Once the tabs are here. A tab that is gone leaves what would be shown anyway.
+  useEffect(() => {
+    if (!show || !desk) return
+    const wanted = desk.tabs.find((x) => x.id === show) ?? newest(desk.tabs.filter((x) => x.lane === show))
+    if (wanted) setPicked(wanted.id)
+    linkAnswered()
+  }, [show, desk])
   const agent = tab?.lane ? desk?.agents.find((a) => a.agentId === tab.lane) : undefined
   const control = !!tab && !retired && (tab.lane === null || agent?.state === 'human')
   const tabId = tab?.id ?? null

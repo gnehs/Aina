@@ -6,6 +6,7 @@ import { watchBrowsers } from '../state/browsers'
 import { noteDrafts } from '../state/drafts'
 import { closeImport, useImportRequest } from '../state/imports'
 import { rememberPage } from '../state/lastView'
+import { useSeen } from '../state/push'
 import {
   closeSettings,
   navigate,
@@ -104,6 +105,21 @@ export default function Shell() {
   useEffect(() => {
     if (kinds !== null) return warmUp([...homeAhead, ...likely], kinds.split(','))
   }, [kinds])
+
+  // The screens a notification leads to say when someone is at them.
+  const holdsWork = useWorkspace((s) => {
+    if (route.name !== 'node' || route.at) return false
+    const tree = s.trees[route.projectId]
+    const kind = tree?.status === 'ready' ? tree.nodes.find((n) => n.id === route.nodeId)?.kind : null
+    return kind === 'browser' || kind === 'app'
+  })
+  useSeen(
+    route.name === 'automation'
+      ? { automation: route.projectId }
+      : route.name === 'node' && holdsWork
+        ? { node: route.nodeId }
+        : null,
+  )
 
   useEffect(workspace.watchProjects, [])
   useEffect(watchBrowsers, [])
