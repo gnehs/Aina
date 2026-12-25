@@ -18,7 +18,9 @@ if (job === '--bridge') {
   })
 } else if (job === '--clear') {
   const { clearHome } = await import('./clear')
-  process.stdout.write(`${JSON.stringify(clearHome(first, second === 'clear', console.error))}\n`)
+  process.stdout.write(
+    `${JSON.stringify(clearHome(first, second === 'all' || second === 'store' ? second : 'look', console.error))}\n`,
+  )
 } else {
   const { join } = await import('node:path')
   const { untilStopped } = await import('../programs/serve')

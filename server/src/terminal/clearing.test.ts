@@ -29,6 +29,7 @@ import { createLink } from './link'
 import { createLinux } from './linux'
 import { createMacos } from './macos'
 import type { Events } from './protocol'
+import type { Sandbox } from './sandbox'
 
 setDefaultTimeout(60_000)
 
@@ -46,7 +47,7 @@ afterEach(async () => {
 
 type Times = NonNullable<HostConfig['clearing']>
 /** Packages are cleared by themselves only where `times` says so. */
-async function started(times: Times = { unusedMs: day, sweepMs: day }) {
+async function started(times: Times = { unusedMs: day, sweepMs: day }, over = (sandbox: Sandbox) => sandbox) {
   const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'aina-clearing-')))
   if (!mac) chmodSync(dir, 0o711)
   const workspaces = join(dir, 'workspaces')
@@ -70,7 +71,8 @@ async function started(times: Times = { unusedMs: day, sweepMs: day }) {
     }
     const logged: string[] = []
     const log = (m: string) => void logged.push(m)
-    const host = await startHost(config, mac ? createMacos({ ...config, log }) : createLinux({ ...config, log }), log)
+    const sandbox = mac ? createMacos({ ...config, log }) : createLinux({ ...config, log })
+    const host = await startHost(config, over(sandbox), log)
     async function servePackage(e: Events['npm']) {
       const at = { project: e.project, exchange: e.exchange }
       const res = await mirror(e.project, e.path, e.accept)
@@ -202,6 +204,48 @@ describe.skipIf(!able)('packages of a project', () => {
     }
   })
 
+  test('stay when it was not noted that they go, as after a look in which pnpm did not start', async () => {
+    let looks = 0
+    const t = await started(undefined, (sandbox) => ({
+      ...sandbox,
+      within: (project, argv) =>
+        sandbox.within(project, (home) => {
+          const all = argv(home)
+          return all.at(-1) === 'look' && !looks++ ? ['/usr/bin/env', 'PATH=/nowhere', ...all] : all
+        }),
+    }))
+    await t.app(A)
+    // So that there is something to clear beside them.
+    await t.sh(A, `mkdir ~/.tmp/aina-cleared && head -c ${3 * mb} /dev/zero > ~/.tmp/aina-cleared/left`)
+    expect((await t.clear(A)).bytes).toBeGreaterThan(2 * mb)
+    expect(looks).toBe(1)
+    expect(await t.sh(A, use)).toMatchObject({ code: 0, out: 'found' })
+  })
+
+  test('are looked through once for each time the project was used, however often someone asks', async () => {
+    let looks = 0
+    const t = await started(undefined, (sandbox) => ({
+      ...sandbox,
+      within: (project, argv) => {
+        looks++
+        return sandbox.within(project, argv)
+      },
+    }))
+    await t.app(A)
+    await t.close(A)
+    const first = await t.clearable(A)
+    expect(first).toBeGreaterThan(3 * mb)
+    expect([await t.clearable(A), looks]).toEqual([first, 1])
+    await t.sh(A, 'rm -rf ~/app/node_modules ~/.local/share/pnpm/store')
+    await t.close(A)
+    expect([await t.clearable(A), looks]).toEqual([0, 2])
+    await t.app(A)
+    await t.close(A)
+    expect(await t.clearable(A)).toBeGreaterThan(3 * mb)
+    await t.clear(A)
+    expect(await t.clearable(A)).toBe(0)
+  })
+
   test('do not keep a command from running where ~/app leads nowhere', async () => {
     const t = await started()
     await t.app(A)
@@ -212,6 +256,16 @@ describe.skipIf(!able)('packages of a project', () => {
     expect(await t.sh(A, 'cat ~/app')).toMatchObject({ code: 0, out: 'mine' })
     await t.sh(A, 'cd ~ && rm app && mv app2 app')
     expect((await t.sh(A, use)).out).toBe('found')
+  })
+
+  test('are cleared also while someone asks how much there is', async () => {
+    const t = await started()
+    await t.app(A)
+    const asked = t.clearable(A)
+    await Bun.sleep(50)
+    const cleared = await t.clear(A)
+    expect(cleared).toEqual({ bytes: await asked, busy: false })
+    expect(cleared.bytes).toBeGreaterThan(3 * mb)
   })
 
   test('come back after a crash in the middle of it', async () => {

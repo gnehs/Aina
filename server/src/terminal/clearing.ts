@@ -5,7 +5,7 @@
 import { lstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { terminalWords } from '../core/text-programs'
-import { type Clearable, readClearable } from './clear'
+import { type Clearable, type Doing, readClearable } from './clear'
 import { quoted, type Sandbox, signal } from './sandbox'
 
 /** Nobody ran, opened or read anything in a project for this long: its packages go by themselves. */
@@ -45,6 +45,10 @@ export function createClearing(o: ClearingOptions) {
   const notedAt = new Map<string, number>()
   /** The use after which it was last looked at. Nothing changes in a project nobody uses. */
   const looked = new Map<string, number>()
+  /** What there was to clear after a use: a look installs everything once more to compare, which takes a while. */
+  const known = new Map<string, { readonly usedAt: number; readonly bytes: number }>()
+  /** One at a time for a project, since they would be in each other's way. */
+  const looks = new Map<string, Promise<number>>()
 
   const fileOf = (project: string) => join(o.workspaces, `.${project}.json`)
   function read(project: string): Note | null {
@@ -64,7 +68,7 @@ export function createClearing(o: ClearingOptions) {
   }
 
   /** Asks clear.ts, as the project. null: it gave no answer. */
-  async function ask(project: string, what: 'look' | 'clear', ms: number, work?: Work): Promise<Clearable | null> {
+  async function ask(project: string, what: Doing, ms: number, work?: Work): Promise<Clearable | null> {
     const start = o.sandbox.within(project, (home) => [...o.self, '--clear', home, what])
     if (!start || work?.stopped) return null
     const { argv, cwd, env } = start
@@ -91,7 +95,9 @@ export function createClearing(o: ClearingOptions) {
       const there = await ask(project, 'look', clearMs, work)
       if (!there?.bytes || work.stopped) return 0
       if (there.packages) write(project, { usedAt: read(project)?.usedAt ?? Date.now(), cleared: true })
-      const gone = await ask(project, 'clear', clearMs, work)
+      known.delete(project)
+      // It looks again. Packages it finds only now are not noted, so the next command would not bring them back.
+      const gone = await ask(project, there.packages ? 'all' : 'store', clearMs, work)
       // Also when it was cut short: something may be gone.
       o.onCleared(project)
       return gone?.bytes ?? 0
@@ -147,11 +153,27 @@ export function createClearing(o: ClearingOptions) {
 
   return {
     runs: (project: string) => works.has(project),
+    /** Until nobody looks through it: that runs as the project too, and is no reason to call it busy. */
+    looked: async (project: string) => void (await looks.get(project)),
     clear,
     stop,
     async bytes(project: string): Promise<number> {
       if (!o.pnpm || works.has(project)) return 0
-      return (await ask(project, 'look', lookMs))?.bytes ?? 0
+      const found = looks.get(project)
+      if (found) return found
+      const usedAt = () => (o.free(project) ? read(project)?.usedAt : undefined)
+      const before = usedAt()
+      const last = known.get(project)
+      if (last && last.usedAt === before) return last.bytes
+      const look = ask(project, 'look', lookMs)
+        .then((there) => {
+          if (there && before !== undefined && usedAt() === before && !works.has(project))
+            known.set(project, { usedAt: before, bytes: there.bytes })
+          return there?.bytes ?? 0
+        })
+        .finally(() => looks.delete(project))
+      looks.set(project, look)
+      return look
     },
     /** `now`: written down whenever the last time was. */
     used(project: string, usedAt: number, now = false) {
@@ -188,6 +210,7 @@ export function createClearing(o: ClearingOptions) {
       rmSync(fileOf(project), { force: true })
       notedAt.delete(project)
       looked.delete(project)
+      known.delete(project)
     },
     async close() {
       clearInterval(timer)
