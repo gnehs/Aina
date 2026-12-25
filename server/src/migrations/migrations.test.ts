@@ -169,6 +169,21 @@ test('an Aina that let agents in one by one comes out with the default for all, 
   db.close()
 })
 
+test('restore points from before it was written down which versions of apps they need say that this is not known', () => {
+  const db = openDb(join(tempDir(), 'log.db'))
+  const all = loadMigrations(srcRoot, 'log')
+  migrate(db, all.slice(0, 2), () => 'unused')
+  db.run(
+    `INSERT INTO restore_points (id, at, clock, kind, cause, name, by, sha256)
+     VALUES ('rp_a', 'T', 1, 'manual', 'manual', '出發前', '{}', 'x')`,
+  )
+  migrate(db, all, () => 'unused')
+  expect(db.all('SELECT id, name, live_builds FROM restore_points')).toEqual([
+    { id: 'rp_a', name: '出發前', live_builds: null },
+  ])
+  db.close()
+})
+
 test('schema.sql in docs is what the migrations produce', () => {
   expect(existsSync(schemaDocPath(srcRoot))).toBe(true)
   expect(readFileSync(schemaDocPath(srcRoot), 'utf8')).toBe(renderSchemaDoc(srcRoot))

@@ -89,21 +89,37 @@ export function ingest(points: Db, id: string, file: string, pageSize: number, p
   return image.digest('hex')
 }
 
+/** The pages of a point are not what was put in, and never will be again: chunks do not change. */
+class Damaged extends Error {}
+/** Anything else that goes wrong, a full disk or one that cannot be read just now, says nothing about the point. */
+const isDamage = (e: unknown) =>
+  e instanceof Damaged || /^SQLITE_(CORRUPT|NOTADB)/.test((e as { code?: unknown }).code?.toString() ?? '')
+
+function unpacked(data: Uint8Array): Uint8Array {
+  try {
+    return Bun.zstdDecompressSync(data)
+  } catch (cause) {
+    throw new Damaged('does not decompress', { cause })
+  }
+}
+
 function manifestOf(points: Db, id: string): { pageSize: number; ids: Uint32Array } | null {
   const row = points.get<{ page_size: number; page_count: number; manifest: Uint8Array }>(
     'SELECT page_size, page_count, manifest FROM point WHERE id = ?',
     [id],
   )
   if (!row) return null
-  const bytes = Bun.zstdDecompressSync(row.manifest)
+  const bytes = unpacked(row.manifest)
+  if (bytes.byteLength % 4 !== 0) throw new Damaged(`point ${id}: manifest has ${bytes.byteLength} bytes`)
   const ids = new Uint32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
-  if (ids.length !== row.page_count) throw new Error(`point ${id}: manifest has ${ids.length} pages`)
+  if (ids.length !== row.page_count) throw new Damaged(`point ${id}: manifest has ${ids.length} pages`)
   return { pageSize: row.page_size, ids }
 }
 
 /**
  * Writes point `id` to `dest` as a database file in rollback-journal mode, so opening it creates no
- * -wal or -shm. The image must hash to `expected`; otherwise `dest` is removed and 'damaged' returned.
+ * -wal or -shm. The image must hash to `expected`; otherwise `dest` is removed and 'damaged' returned, which
+ * is for good. What only went wrong this time is thrown.
  * Pauses after every batch. Whoever drives it may let other work in there: a chunk never changes, and
  * one goes only once no point is left that uses it.
  */
@@ -111,8 +127,9 @@ function* extraction(points: Db, id: string, dest: string, expected: string): Ge
   let m: ReturnType<typeof manifestOf>
   try {
     m = manifestOf(points, id)
-  } catch {
-    return 'damaged'
+  } catch (e) {
+    if (isDamage(e)) return 'damaged'
+    throw e
   }
   if (!m) return 'missing'
   const { pageSize, ids } = m
@@ -126,14 +143,15 @@ function* extraction(points: Db, id: string, dest: string, expected: string): Ge
         ids[first + i] ?? 0,
       ])
       if (!c) return false
-      const page = c.codec === ZSTD ? Bun.zstdDecompressSync(c.data) : c.data
+      const page = c.codec === ZSTD ? unpacked(c.data) : c.data
       if (page.length !== pageSize) return false
       image.update(page)
       buf.set(page, i * pageSize)
     }
     // Bytes 18–19 are the write and read format versions: 1 is rollback journal, 2 is WAL.
     if (first === 0) buf.set([1, 1], 18)
-    writeSync(fd, buf, 0, n * pageSize)
+    // A disk that is almost full takes a part and says so only here.
+    if (writeSync(fd, buf, 0, n * pageSize) !== n * pageSize) throw new Error(`${dest}: not all of it was written`)
     return true
   }
   let complete = false
@@ -145,10 +163,12 @@ function* extraction(points: Db, id: string, dest: string, expected: string): Ge
     }
     complete = first >= ids.length
     if (complete) fsyncSync(fd)
-  } catch {
+  } catch (e) {
     complete = false
+    if (!isDamage(e)) throw e
   } finally {
     closeSync(fd)
+    if (!complete) rmSync(dest, { force: true })
   }
   if (complete && image.digest('hex') === expected) return 'ok'
   rmSync(dest, { force: true })

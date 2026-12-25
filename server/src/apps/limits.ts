@@ -18,8 +18,12 @@ export const buildLimits = {
   timeoutMs: 20_000,
   memoryMb: 2048,
   outputBytes: 25 * MB,
-  /** Builds nobody published that are kept for each app. Published ones stay. */
+  /** Builds nobody published that are kept for each app. */
   keep: 20,
+  /** Older versions that were live, besides those that something still needs (`needed` in builds.ts). */
+  keepPublished: 20,
+  /** Builds of one app cleaned up in one go. An upgrade can leave hundreds, and others wait meanwhile. */
+  goAtOnce: 10,
 } as const
 
 /** The npm packages one app is built with (packages/). */

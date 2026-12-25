@@ -1,11 +1,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { LiveHandler } from '../adapters/live'
+import { builds } from '../apps/builds'
 import type { AppOverview } from '../apps/service'
 import { fileSignature, type PageKeys } from '../auth/apps'
-import type { Session } from '../core/actor'
+import type { ActorSnapshot, Session } from '../core/actor'
 import type { AccessLevel } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
+import type { ProjectStore } from '../store/project-store'
 import { tempDir } from './tmp'
 import { createWorld, type TestUser, type World, type WorldOptions } from './world'
 
@@ -134,12 +136,46 @@ export async function createNode(w: World, session: Session, projectId: ProjectI
   const input = { projectId, basis, parentId: null, kind, title, reason: '測試' }
   return (await w.ok<{ id: NodeId }>(session, 'tree.create_node', input)).id
 }
+const nobody: ActorSnapshot = { kind: 'automation', source: 'test', authorizedBy: 'platform' }
+/** A version as a push leaves it, without the push. `says` becomes the page's title; `server`: it has one. */
+export function addVersion(store: ProjectStore, nodeId: NodeId, says: string, server = false) {
+  const script = `document.title = ${JSON.stringify(says)}`
+  const program = `const app = { fetch: () => new Response(${JSON.stringify(says)}) }\nexport {\n  app as default\n};\n`
+  const build = builds.add(
+    store,
+    { nodeId, input: says, commit: 'c', message: says, by: nobody, at: new Date().toISOString() },
+    {
+      files: [{ path: 'app-ABCDEFGH.js', base64: Buffer.from(script).toString('base64') }],
+      map: '{}',
+      server: server ? { code: says, source: program, map: '{}' } : null,
+      manifest: { read: [], write: [], files: false, sites: [] },
+      packages: [],
+      notices: [],
+    },
+  )
+  return { id: build.id, number: build.number ?? 0 }
+}
 export const overview = (w: World, session: Session, projectId: ProjectId, nodeId: NodeId) =>
   w.ok<AppOverview>(session, 'apps.get', { projectId, nodeId })
 
 export async function publish(w: World, owner: TestUser, projectId: ProjectId, nodeId: NodeId, buildId: string | null) {
   const { basis } = await w.ok<{ basis: number }>(owner.session, 'projects.get', { projectId })
   return w.invoke(owner.session, 'apps.publish', { projectId, nodeId, basis, buildId })
+}
+
+/**
+ * Deletes the restore points made before each version went live, as time does within a month. Until then they
+ * keep the versions they have live.
+ */
+export async function dropPointsBefore(w: World, owner: TestUser, projectId: ProjectId): Promise<void> {
+  const { points } = await w.ok<{ points: { id: string; cause: string }[] }>(
+    owner.session,
+    'timemachine.list_restore_points',
+    { projectId },
+  )
+  for (const { id } of points.filter((p) => p.cause === 'before_publish')) {
+    await w.ok(owner.session, 'timemachine.delete_restore_point', { projectId, pointId: id })
+  }
 }
 
 /** The owner opens the app to these people, having seen what its live version reads. */

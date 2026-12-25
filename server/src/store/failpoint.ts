@@ -14,6 +14,7 @@ export const failpoints = [
   'snapshot.before_points_commit',
   'snapshot.after_points_commit',
   'collect.before_commit',
+  'prune.row_gone',
   'blob.before_rename',
   'blob.after_rename',
   'delete.before_commit',

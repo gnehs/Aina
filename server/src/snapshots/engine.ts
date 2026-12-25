@@ -9,6 +9,7 @@ import { type Handle, storeOf } from '../gate/gate'
 import { createView, type ReadView } from '../gate/view'
 import { failpoint } from '../store/failpoint'
 import { removeDbFiles, sha256File } from '../store/files'
+import { learned, liveBuildsIn, pointsToLearn } from '../store/point-builds'
 import type { ProjectStore } from '../store/project-store'
 import { type Db, openDb } from '../store/sqlite'
 import {
@@ -112,7 +113,13 @@ export function recoverPoints(store: ProjectStore, now: () => Date = () => new D
  * its pages. Swapping a point in goes through a journal in log.db that startup reconciles by file hash
  * (store/project-store.ts).
  */
-export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; code?: CodeInStep }) {
+export function createSnapshots(deps: {
+  upgrade: UpgradeCopy
+  now?: () => Date
+  code?: CodeInStep
+  /** Points are gone, and with them the reason to keep what only they had (docs/decisions/73). */
+  pointsGone?: (store: ProjectStore) => void
+}) {
   const now = deps.now ?? (() => new Date())
 
   function createIn(
@@ -139,8 +146,13 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
     }
     try {
       store.log.run(
-        'INSERT INTO restore_points (id, at, clock, kind, cause, name, by, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [id, point.at, point.clock, point.kind, point.cause, point.name, JSON.stringify(point.by), sha],
+        `INSERT INTO restore_points (id, at, clock, kind, cause, name, by, sha256, live_builds)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        // In the very row that lists the point, so there is none of which this could be missing.
+        [
+          ...[id, point.at, point.clock, point.kind, point.cause, point.name, JSON.stringify(point.by), sha],
+          JSON.stringify(liveBuildsIn(store.db)),
+        ],
       )
     } catch (error) {
       // Pages that no list names are of no use, and take room where there may be none left.
@@ -219,7 +231,41 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
       find(store, id)
       store.log.run('UPDATE restore_points SET deleted_at = ? WHERE id = ?', [now().toISOString(), id])
     }
-    if (ids.length > 0) collectIn(store)
+    if (ids.length === 0) return
+    collectIn(store)
+    deps.pointsGone?.(store)
+  }
+
+  /**
+   * Finds out which versions of apps the points from before `live_builds` have live, one after the other. A point
+   * that is damaged or has lost its pages can never be gone back to (`upgraded`), so it needs none. One that
+   * could not be read this time stays unknown for the next. Comes back with what went wrong.
+   */
+  async function learnBuilds(store: ProjectStore): Promise<unknown[]> {
+    const failed: unknown[] = []
+    for (const id of pointsToLearn(store)) {
+      const row = store.log.get<PointRow>('SELECT * FROM restore_points WHERE id = ? AND deleted_at IS NULL', [id])
+      if (!row) continue
+      const target = emptySpot(store, `builds-${newId.change()}`)
+      try {
+        const got = await extractSlowly(store.points, id, target, row.sha256)
+        learned(store, id, got === 'ok' ? buildsAt(target) : [])
+      } catch (error) {
+        failed.push(error)
+      } finally {
+        removeDbFiles(target)
+      }
+    }
+    return failed
+  }
+  /** As the point has them: nothing is migrated, as this is only a look. */
+  function buildsAt(target: string): string[] {
+    const db = openDb(target, 'readonly')
+    try {
+      return liveBuildsIn(db)
+    } finally {
+      db.close()
+    }
   }
 
   /**
@@ -358,7 +404,7 @@ export function createSnapshots(deps: { upgrade: UpgradeCopy; now?: () => Date; 
     /** Deletes a point and reclaims the pages no other point uses. */
     remove: (h: Handle, id: string) => removeIn(storeOf(h), [id]),
     /** Store-level access for the platform's own schedule (schedule.ts), which acts without a session. */
-    platform: { create: createIn, list: listIn, remove: removeIn, collect: collectIn },
+    platform: { create: createIn, list: listIn, remove: removeIn, collect: collectIn, learnBuilds },
   }
 }
 

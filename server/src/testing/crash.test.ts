@@ -1,12 +1,12 @@
 import { afterEach, expect, test } from 'bun:test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SiteOptions } from '../app'
 import type { ProjectId } from '../core/ids'
 import { storeOf } from '../gate/gate'
 import { trackedTables } from '../registry'
 import type { Failpoint } from '../store/failpoint'
-import { createNode, overview, publish, serveWorld } from './apps'
+import { addVersion, createNode, dropPointsBefore, overview, publish, serveWorld } from './apps'
 import { filesClient } from './files'
 import { logInvariantProblems } from './invariant'
 import { until } from './live-server'
@@ -15,6 +15,7 @@ import { createWorld, type TestUser, type World } from './world'
 
 afterEach(cleanupTempDirs)
 
+const upwards = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
 type Tree = { basis: number; tree: { id: string; title: string }[] }
 
 async function setup(site: SiteOptions = {}) {
@@ -147,6 +148,65 @@ test('killed mid-sweep: the deleted point stays deleted and every other point st
   expect(await everyPointReadable(w, ann, projectId)).toBe(1)
   w.close()
 })
+
+/** A project with an app whose live version is the first, a restore point of that, and `more` that were live since. */
+async function withApp(more: number) {
+  const { w, ann, projectId } = await setup()
+  const page = await createNode(w, ann.session, projectId, 'app', '地圖')
+  const store = () => {
+    const h = w.aina.gate.open(ann.session, projectId, { mode: 'read', role: 'view' })
+    if (!h.ok) throw new Error(h.error.code)
+    return storeOf(h.value)
+  }
+  const publishNext = async (n: number) => {
+    const done = await publish(w, ann, projectId, page, addVersion(store(), page, `第 ${n} 版`).id)
+    if (!done.ok) throw new Error(done.error.message)
+    await dropPointsBefore(w, ann, projectId)
+  }
+  await publishNext(1)
+  const point = await w.ok<{ id: string }>(ann.session, 'timemachine.create_restore_point', { projectId })
+  for (let n = 2; n <= more + 1; n++) await publishNext(n)
+  return {
+    ...{ w, ann, projectId, pointId: point.id },
+    /** The numbers there are, the one that is live, and whether every version has its files and there are no others. */
+    async versions() {
+      const { log, db, paths } = store()
+      const rows = log.all<{ id: string; number: number }>('SELECT id, number FROM app_builds ORDER BY number')
+      const { live } = db.get<{ live: string }>('SELECT live FROM _aina_apps') ?? {}
+      const folders = existsSync(paths.appBuilds) ? readdirSync(paths.appBuilds).sort() : []
+      return {
+        numbers: rows.map((r) => r.number),
+        live: rows.find((r) => r.id === live)?.number,
+        whole: JSON.stringify(folders) === JSON.stringify(rows.map((r) => r.id).sort()),
+      }
+    },
+  }
+}
+
+test('killed between the row and the files of an old version: the next round ends as if nothing had happened', async () => {
+  const { w, ann, projectId, pointId, versions } = await withApp(23)
+  expect(await versions()).toMatchObject({ numbers: [1, ...upwards(3, 24)], whole: true })
+  killAt(w, ann, 'prune.row_gone', 'timemachine.delete_restore_point', { projectId, pointId })
+  expect(await versions()).toEqual({ numbers: upwards(3, 24), live: 24, whole: false })
+  for (let i = 0; i < 2; i++) {
+    expect(await w.aina.tidyApps()).toEqual([])
+    expect(await versions()).toEqual({ numbers: upwards(3, 24), live: 24, whole: true })
+  }
+  w.close()
+})
+
+for (const [point, live] of [
+  ['swap.before_rename', 24],
+  ['swap.after_rename', 1],
+] as const) {
+  test(`killed mid-rewind at ${point}: the version that is live then is there, also after a round of cleaning`, async () => {
+    const { w, ann, projectId, pointId, versions } = await withApp(23)
+    killAt(w, ann, point, 'timemachine.rewind', { projectId, pointId })
+    await w.aina.tidyApps()
+    expect(await versions()).toEqual({ numbers: [1, ...upwards(3, 24)], live, whole: true })
+    w.close()
+  })
+}
 
 test('aina.db, data.db and log.db all sync every commit to disk, since a killed process cannot show a lost fsync', async () => {
   // Opened the way a real server opens them; every other test world leaves this out (quick-db.ts).

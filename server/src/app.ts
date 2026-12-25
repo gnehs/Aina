@@ -55,7 +55,7 @@ import { createLink } from './browser/link'
 import { isSession, principalOf, type Session } from './core/actor'
 import { clientAddress, type TrustedProxies } from './core/client-address'
 import { Abort, fail } from './core/errors'
-import type { TokenId } from './core/ids'
+import type { ProjectId, TokenId } from './core/ids'
 import { type Language, original } from './core/languages'
 import { httpsOrigin } from './core/origins'
 import type { OpenedAddress } from './core/reach'
@@ -344,6 +344,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     upgrade: (db) => migrate(db, migrations.project, () => db.path),
     now,
     code: apps.inStep,
+    pointsGone: apps.prune,
   })
   // The schedule is the platform acting on every project, not a session, so it reaches stores directly.
   const pointSchedule = createPointSchedule({
@@ -353,6 +354,24 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     now,
     keep: pointsToKeep,
   })
+  let closed = false
+  let tidying: ReturnType<typeof tidyProjects> | null = null
+  /** Old versions of apps, project by project (docs/decisions/73). Comes back with what went wrong. */
+  async function tidyProjects(): Promise<{ id: ProjectId; error: unknown }[]> {
+    const failed: { id: ProjectId; error: unknown }[] = []
+    for (const { id } of aina.projectSummaries()) {
+      if (closed) break
+      try {
+        const store = stores.get(id)
+        for (const error of await snapshots.platform.learnBuilds(store)) failed.push({ id, error })
+        await apps.tidy(store)
+      } catch (error) {
+        // Deleted, or the server stopped, while it was being looked at.
+        if (!closed && !aina.wasDeleted(id)) failed.push({ id, error })
+      }
+    }
+    return failed
+  }
   const rp = perOrigins(relyingParty)
   const limits = createLimits(loginLimits, () => now().getTime())
   const connections = createConnections(aina, { limits, now })
@@ -789,6 +808,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     backends,
     appConnections,
     pointSchedule,
+    /** One at a time: whoever asks meanwhile waits for the one that runs. */
+    tidyApps() {
+      tidying ??= tidyProjects().finally(() => {
+        tidying = null
+      })
+      return tidying
+    },
     deletion,
     sweepUploads: async () => {
       await exported.sweep()
@@ -853,6 +879,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       return token ? linkUrl.setup(base, token) : null
     },
     close() {
+      closed = true
       deletion.close()
       push.stop()
       automation.close()
