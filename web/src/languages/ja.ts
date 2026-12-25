@@ -1645,6 +1645,7 @@ export const text: WebWords = {
       devices: 'ログイン中のデバイス',
       agents: 'AIエージェント',
       secrets: 'パスワードマネージャー',
+      usage: 'ストレージ',
       people: 'アカウントと招待',
       site: 'ログインとSSO',
       address: 'URLとプロキシ',
@@ -3226,6 +3227,24 @@ export const text: WebWords = {
     },
   },
 
+  usage: {
+    mine: '自分のプロジェクト',
+    others: 'ほかの人のプロジェクト',
+    free: 'ディスクの空き容量',
+    none: '自分のプロジェクトはまだありません。',
+    unknown: '今は計測できません',
+    partial: '今は計測できない分があり、合計に含まれていません',
+    parts: {
+      content: 'コンテンツ（ドキュメント、スプレッドシート、データベース）',
+      files: 'ファイルライブラリ（旧バージョンとゴミ箱を含む）',
+      history: '変更履歴',
+      points: '復元ポイント',
+      apps: 'アプリ（コードとビルド結果）',
+      terminal: 'ターミナルの作業フォルダー',
+      browser: 'ブラウザ（ログイン状態とキャッシュ）',
+      other: 'その他（エクスポートと更新前のバックアップ）',
+    },
+  },
   secrets: {
     title: 'パスワードマネージャー',
     myTitle: 'すべてのプロジェクト',

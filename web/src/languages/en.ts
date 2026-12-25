@@ -1662,6 +1662,7 @@ export const text: WebWords = {
       devices: 'Devices',
       agents: 'Agents',
       secrets: 'Password manager',
+      usage: 'Storage',
       people: 'Accounts and invites',
       site: 'Sign-in and SSO',
       address: 'Address and proxy',
@@ -3226,6 +3227,24 @@ export const text: WebWords = {
     },
   },
 
+  usage: {
+    mine: 'My projects',
+    others: 'Other people’s projects',
+    free: 'Free disk space',
+    none: 'You don’t own any projects yet.',
+    unknown: 'Can’t be measured now',
+    partial: 'Part of it can’t be measured now and isn’t in the total',
+    parts: {
+      content: 'Content (docs, sheets, databases)',
+      files: 'File library (with old versions and trash)',
+      history: 'Change history',
+      points: 'Restore points',
+      apps: 'Apps (code and builds)',
+      terminal: 'Terminal working folder',
+      browser: 'Browser (sign-ins and cache)',
+      other: 'Other (exports and pre-upgrade copies)',
+    },
+  },
   secrets: {
     title: 'Password manager',
     myTitle: 'All your projects',

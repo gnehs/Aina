@@ -1583,6 +1583,7 @@ export const text = {
       devices: '登入裝置',
       agents: 'AI 夥伴',
       secrets: '密碼管理器',
+      usage: '儲存空間',
       people: '帳號和邀請',
       general: '一般',
       site: '登入和 SSO',
@@ -3049,6 +3050,24 @@ export const text = {
     },
   },
 
+  usage: {
+    mine: '我的專案',
+    others: '其他人的專案',
+    free: '磁碟剩餘空間',
+    none: '你還沒有自己的專案。',
+    unknown: '現在量不到',
+    partial: '有一部分現在量不到，沒有算進總量',
+    parts: {
+      content: '內容（文件、試算表、資料庫）',
+      files: '檔案庫（含舊版本和垃圾桶）',
+      history: '修改紀錄',
+      points: '還原點',
+      apps: 'APP（程式和建置結果）',
+      terminal: '終端機的工作資料夾',
+      browser: '瀏覽器（登入狀態和快取）',
+      other: '其他（匯出和升級前的備份）',
+    },
+  },
   secrets: {
     title: '密碼管理器',
     myTitle: '你的所有專案',

@@ -848,7 +848,7 @@
     "settings.avatar": "8d453dc3.8f784997",
     "settings.avatar.moved": "efa383cd.cce344e9",
     "settings.groups": "33e5e5a4.f576c773",
-    "settings.section": "091386fb.3e29877c",
+    "settings.section": "b4d04daa.041b98b1",
     "settings.zones": "e9e1d7bb.ac9d5e80",
     "share": "2b13e882.acbaf5b4",
     "share.agentAccessSet": "fca35cb3.2f984220",
@@ -873,7 +873,9 @@
     "timeMachine": "008b7ca7.d0fef7e9",
     "timeMachine.cause": "873dbdb1.9d53432e",
     "toast": "6295447e.f87af694",
-    "trouble": "f0fa9485.61eb5eee"
+    "trouble": "f0fa9485.61eb5eee",
+    "usage": "0720745e.332be48b",
+    "usage.parts": "8aa8d5d9.8c2ead32"
   },
   "web/src/languages/ja.ts": {
     "": "5f971eaf.4a52b225",
@@ -1087,7 +1089,7 @@
     "settings.avatar": "8d453dc3.debef6a0",
     "settings.avatar.moved": "efa383cd.b05e3d5d",
     "settings.groups": "33e5e5a4.a9fcc0d9",
-    "settings.section": "091386fb.b8d5e91c",
+    "settings.section": "b4d04daa.48bf4dce",
     "settings.zones": "e9e1d7bb.92555cdf",
     "share": "2b13e882.320c26a9",
     "share.agentAccessSet": "fca35cb3.4fbec4ce",
@@ -1112,6 +1114,8 @@
     "timeMachine": "008b7ca7.4c3ebccd",
     "timeMachine.cause": "873dbdb1.b83af545",
     "toast": "6295447e.b589892f",
-    "trouble": "f0fa9485.a53b2ca7"
+    "trouble": "f0fa9485.a53b2ca7",
+    "usage": "0720745e.d5b914e1",
+    "usage.parts": "8aa8d5d9.dbac3f41"
   }
 }

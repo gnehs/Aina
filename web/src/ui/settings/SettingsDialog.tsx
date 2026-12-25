@@ -20,6 +20,7 @@ import { DeviceSettings, LoginSettings, ProfileSettings } from './AccountSetting
 
 const agentSettings = chunk(() => import('./AgentSettings'))
 const secretSettings = chunk(() => import('./SecretSettings'))
+const storageUsage = chunk(() => import('./StorageUsage'))
 const signInSettings = chunk(() => import('./SignInSettings'))
 const peopleSettings = chunk<object>(() => import('./AdminSettings').then((m) => ({ default: m.PeopleSettings })))
 /** One that comes with the dialog. */
@@ -39,6 +40,7 @@ const groups: readonly { readonly id: 'account' | 'admin'; readonly sections: re
       { id: 'devices', icon: <AinaIcon name="devices" />, of: here(DeviceSettings) },
       { id: 'agents', icon: <AinaIcon name="bot" />, of: agentSettings },
       { id: 'secrets', icon: <AinaIcon name="lock-keyhole" />, of: secretSettings },
+      { id: 'usage', icon: <AinaIcon name="pie-chart-2" />, of: storageUsage },
     ],
   },
   {
