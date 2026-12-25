@@ -1,7 +1,7 @@
 import '../../styles/passwords.css'
 import { Button } from '@aina/ui'
 import { TimeField } from '@aina/ui/date'
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
 import type { Project } from '../../domain'
@@ -9,6 +9,7 @@ import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { PasswordsLink } from '../passwords/PasswordsLink'
+import { useAfterPasswords } from '../passwords/useAfterPasswords'
 import { AppFields, useApps } from './AppFields'
 import type { Trigger } from './AutomationPage'
 import { cronOf, type Picked, type Preset, presets, readSchedule } from './schedule'
@@ -58,10 +59,15 @@ export function TriggerForm({
   const cron = cronOf(picked)
   const next = usePreview(project, on === 'cron' ? cron : null, timezone)
 
+  const readKeys = useCallback(
+    () => void api.call('secrets.of_project', { projectId: project.id }).then((r) => setKeys(r.usable), reportFailure),
+    [project.id],
+  )
   useEffect(() => {
     first.current?.focus()
-    api.call('secrets.of_project', { projectId: project.id }).then((r) => setKeys(r.usable), reportFailure)
-  }, [project.id])
+    readKeys()
+  }, [readKeys])
+  useAfterPasswords(readKeys)
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()

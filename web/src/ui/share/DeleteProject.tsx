@@ -12,7 +12,7 @@ import { isNameOf } from '../../../../server/src/core/lifecycle'
 import { api } from '../../api/client'
 import type { Project } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
-import { getRoute, navigate, projectOfRoute } from '../../state/router'
+import { leaveProject } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { changeLifecycle } from '../sidebar/RowMenu'
@@ -82,11 +82,10 @@ function TypeName({ project, onDeleted }: { project: Project; onDeleted: () => v
     try {
       await api.call('projects.delete', { projectId: project.id, name })
       onDeleted()
-      // Its menu is there from any page; only one of its own has nothing left to show.
-      const at = getRoute()
-      if (projectOfRoute(at) === project.id) navigate({ name: 'home' }, { replace: true })
       notify(text.share.deleted(project.name), { type: 'success' })
       await workspace.refreshProjects()
+      // Its settings open from any page; only one of its own has nothing left to show.
+      leaveProject(project.id)
     } catch (error) {
       reportFailure(error)
       setBusy(false)

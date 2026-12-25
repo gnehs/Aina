@@ -22,7 +22,6 @@ import { NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain, kindMarks } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel, setSidebarAway, useSidebarAway } from '../overlays'
-import { AddSlot } from '../passwords/AddButton'
 import { HIDE_KEYS, HIDE_SHORTCUT } from '../sidebar/Sidebar'
 import { Switcher } from '../sidebar/Switcher'
 import { Details, DetailsButton } from './Details'
@@ -39,7 +38,6 @@ import { writeIn } from './writing'
 
 const calendarPage = chunk(() => import('../calendar/CalendarPage'))
 const automationPage = chunk(() => import('../automation/AutomationPage'))
-const passwordsPage = chunk(() => import('../passwords/PasswordsPage'))
 
 /**
  * When the node being shown disappears (deleted here or by someone else, undone, rewound), go to the
@@ -174,26 +172,17 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
           </>
         ) : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}
-        {project && route.name === 'passwords' ? <AddSlot /> : null}
       </header>
 
       <div className="main-body">
         {route.name === 'all-calendar' ||
-        (project &&
-          (route.name === 'files' ||
-            route.name === 'calendar' ||
-            route.name === 'automation' ||
-            route.name === 'passwords')) ? (
+        (project && (route.name === 'files' || route.name === 'calendar' || route.name === 'automation')) ? (
           <OnDemand
             key={route.name}
             of={
-              {
-                files: filesPage,
-                calendar: calendarPage,
-                'all-calendar': calendarPage,
-                automation: automationPage,
-                passwords: passwordsPage,
-              }[route.name]
+              { files: filesPage, calendar: calendarPage, 'all-calendar': calendarPage, automation: automationPage }[
+                route.name
+              ]
             }
             fallback={
               <div className="page">
@@ -295,11 +284,6 @@ function Crumbs({
       {route.name === 'automation' ? (
         <li>
           <span aria-current="page">{text.automation.title}</span>
-        </li>
-      ) : null}
-      {route.name === 'passwords' ? (
-        <li>
-          <span aria-current="page">{text.secrets.title}</span>
         </li>
       ) : null}
       {crumbs.map((c) => (

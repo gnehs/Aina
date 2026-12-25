@@ -1,13 +1,14 @@
 /** Which item of the password manager an app signs in with at one address (docs/decisions/65). */
 import { Button } from '@aina/ui'
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useId, useState } from 'react'
 import { api } from '../../../api/client'
 import { reportFailure } from '../../../state/feedback'
-import { openSettings, useSettingsSection } from '../../../state/router'
+import { openSettings } from '../../../state/router'
 import { text } from '../../../text'
 import { ItemForm } from '../../passwords/ItemForm'
 import { askedRows, type ItemValues } from '../../passwords/item'
 import { PasswordsLink } from '../../passwords/PasswordsLink'
+import { useAfterPasswords } from '../../passwords/useAfterPasswords'
 import type { Act } from './Connections'
 import { Stale } from './Moved'
 import type { AppStore, Connection } from './store'
@@ -42,13 +43,8 @@ export function Login({
   const [where, setWhere] = useState<'project' | 'mine'>('project')
   const shared = login.of === 'project'
   const set = login.state === 'set'
-  // What an item lacked may have been added in the settings, which lie over this: see again when they close.
-  const settings = useSettingsSection()
-  const settingsWere = useRef(settings)
-  useEffect(() => {
-    if (settingsWere.current === 'secrets' && settings !== 'secrets') void store.load().catch(reportFailure)
-    settingsWere.current = settings
-  }, [settings, store])
+  // What an item lacked may have been added in a password manager, which lies over this.
+  useAfterPasswords(useCallback(() => void store.load().catch(reportFailure), [store]))
   if (shared && !owner) return <p>{set ? l.set.shared : l.none}</p>
 
   const target = { projectId: store.projectId, nodeId: store.nodeId, name: c.name }

@@ -236,6 +236,22 @@ export const text: WebWords = {
     retired: (name: string) => `已封存“${name}”，内容变成只读`,
     activated: (name: string) => `“${name}”恢复使用中`,
     draftKept: (name: string) => `已启用“${name}”`,
+    settings: '项目设置…',
+  },
+
+  /** One project's settings, in a dialog of its own. */
+  projectSettings: {
+    title: (name: string) => `“${name}”的设置`,
+    /** The same words as the menu's, where it opens nothing more to choose. */
+    palette: '项目设置',
+    members: '成员与 AI 伙伴',
+    name: '名称',
+    lifecycle: '封存和删除',
+    retireHint: '内容变成只读，随时可以取消封存。',
+    activateHint: '这个项目已封存，内容是只读的。',
+    draftHint: '这是草稿。启用后就和其他项目一样。',
+    delete: '删除项目',
+    deleteHint: '内容全部永久删除，救不回来。',
   },
 
   icons: {
@@ -2354,8 +2370,9 @@ export const text: WebWords = {
   } as Record<AgentAccess, string>,
 
   share: {
-    open: '成员与分享',
     menu: '成员与分享…',
+    agentsTitle: 'AI 伙伴权限',
+    open: '成员与分享',
     takesEffect: '移除或降级后，对方和他的 AI 伙伴下一个动作就生效。',
     membersTitle: '成员',
     owner: '所有者',
@@ -2409,7 +2426,6 @@ export const text: WebWords = {
     role: '角色',
     add: '加入',
     added: (name: string, role: string) => `已加入${name}，角色是“${role}”`,
-    agentsTitle: 'AI 伙伴权限',
     agentsOf: (name: string) => `${name}的 AI 伙伴`,
     agentAccessLabel: '所有 AI 伙伴',
     agentAccessMine: '你的 AI 伙伴',
@@ -2433,7 +2449,7 @@ export const text: WebWords = {
     memberAgentsClosed: (owner: string) =>
       `你的 AI 伙伴还进不来。需要的话，请${owner}在这里打开“成员可以带自己的 AI 伙伴进来”。`,
     addedNotice: (by: string, project: string) => `${by}把你加进了“${project}”`,
-    addedNoticeBody: (role: string) => `你的角色是“${role}”。不想参加的话，在项目的“成员与分享”可以离开。`,
+    addedNoticeBody: (role: string) => `你的角色是“${role}”。不想参加的话，在项目设置的“成员与 AI 伙伴”可以离开。`,
     openAdded: '打开',
   },
 

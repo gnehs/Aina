@@ -9,7 +9,6 @@ import { notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { Confirm } from '../share/parts'
-import { TitlebarAdd } from './AddButton'
 import { GuardedDialog } from './GuardedDialog'
 import { ItemForm } from './ItemForm'
 import { type Item, type ItemValues, type Kind, kinds } from './item'
@@ -37,6 +36,8 @@ const KindIcon = ({ kind }: { kind: Kind }) => (
     }
   />
 )
+
+export const ProjectPasswords = ({ project }: { project: Project }) => <PasswordManager of={project} />
 
 /** The reader's own items, or those of a project. Whoever may not change them sees their names. */
 export function PasswordManager({ of }: { of: Project | 'me' }) {
@@ -96,31 +97,26 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
   }
   const { secrets, names, manages } = listing
   const changes = manages && !readOnly
-  // A project's page is headed by its own title.
-  const titleId = projectId ? 'page-title' : `${id}-title`
+  // In a project's settings the dialog's heading is over it, and says the same.
+  const named = projectId ? { 'aria-label': t.title } : { 'aria-labelledby': `${id}-title` }
   const empty = !(manages ? secrets.length : names.length)
   return (
-    <section className="secrets" aria-labelledby={titleId}>
-      {projectId ? (
-        changes ? (
-          <TitlebarAdd onClick={() => openEditor(null)} />
-        ) : null
-      ) : (
-        <div className="secrets-head">
-          <h2 id={titleId}>{t.myTitle}</h2>
-          {changes ? (
-            <Button small onClick={() => openEditor(null)}>
-              <AinaIcon name="add" />
-              {t.add}
-            </Button>
-          ) : null}
-        </div>
-      )}
+    <section className="secrets" {...named}>
+      {/* A project's settings head the section themselves, and there the button stands alone. */}
+      <div className="secrets-head">
+        {projectId ? null : <h2 id={`${id}-title`}>{t.myTitle}</h2>}
+        {changes ? (
+          <Button small onClick={() => openEditor(null)}>
+            <AinaIcon name="add" />
+            {t.add}
+          </Button>
+        ) : null}
+      </div>
       <p className="secrets-about">{!manages ? t.memberHint : projectId ? t.projectHint : t.myHint}</p>
       {readOnly ? <p className="secrets-about">{t.archived}</p> : null}
       {empty ? <p className="secrets-empty">{t.empty}</p> : null}
       {empty ? null : (
-        <ul className="item-list" aria-labelledby={titleId}>
+        <ul className="item-list" {...named}>
           {manages
             ? secrets.map((s) => (
                 <li key={s.id} className="item" data-kind={s.kind}>

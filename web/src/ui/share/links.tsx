@@ -1,4 +1,5 @@
-import { Badge, Button, Checkbox, ConfirmDialog, Dialog, DialogClose, Form, Inline } from '@aina/ui'
+import { Badge, Button, Checkbox, ConfirmDialog, Form, Inline } from '@aina/ui'
+import '../../styles/sharing.css'
 import { useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -7,7 +8,6 @@ import { notify, reportFailure } from '../../state/feedback'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { SettingRow } from '../parts'
 import { Reading, useReading } from '../settings/parts'
 import { CopyField } from './parts'
 
@@ -97,20 +97,16 @@ function LinkItem({ link, on }: { link: ViewLink; on: ViewLinks }) {
   )
 }
 
-/** Makes the link of the whole project: what it also shows, and whether the files come along. Inside a dialog. */
-export function WholeProjectForm({ on, onMade }: { on: ViewLinks; onMade?: () => void }) {
-  const create = async (form: FormData) => {
-    if (await on.create(null, form.get('library') === 'on')) onMade?.()
-  }
+/** Makes the link of the whole project: what it also shows, and whether the files come along. */
+function WholeProjectForm({ on }: { on: ViewLinks }) {
   return (
-    <Form onSubmit={create}>
+    <Form onSubmit={async (form) => void (await on.create(null, form.get('library') === 'on'))}>
       <p className="link-also">{t.also}</p>
       <Checkbox name="library" hint={t.libraryHint}>
         {t.library}
       </Checkbox>
       <Inline end>
-        <DialogClose>{text.share.cancel}</DialogClose>
-        <Button type="submit" variant="primary" disabled={on.busy || on.links === null}>
+        <Button type="submit" variant="primary" disabled={on.busy}>
           {t.create}
         </Button>
       </Inline>
@@ -118,24 +114,14 @@ export function WholeProjectForm({ on, onMade }: { on: ViewLinks; onMade?: () =>
   )
 }
 
-/** In the project's sharing: every link that is open, and a way to make one of the whole project. */
-export function ProjectLinks({ project, open }: { project: Project; open: boolean }) {
-  const on = useViewLinks(project.id, open)
-  const [making, setMaking] = useState(false)
-  const whole = on.links?.some((l) => l.nodeId === null) ?? true
+/** In the project's settings: every link that is open, and a way to make one of the whole project. */
+export function ProjectLinks({ project }: { project: Project }) {
+  const on = useViewLinks(project.id, true)
+  const whole = on.links?.some((l) => l.nodeId === null)
   return (
-    <section aria-label={t.title}>
-      <SettingRow title={t.title} hint={t.lead}>
-        {(tied) =>
-          on.links === null ? (
-            <Reading of={on.reading} />
-          ) : whole ? null : (
-            <Button {...tied} aria-label={t.create} onClick={() => setMaking(true)}>
-              {t.create}
-            </Button>
-          )
-        }
-      </SettingRow>
+    <section className="project-links" aria-label={t.title}>
+      <p className="link-also">{t.lead}</p>
+      {on.links === null ? <Reading of={on.reading} /> : null}
       {on.links?.length ? (
         <ul className="link-list" aria-label={t.title}>
           {on.links.map((l) => (
@@ -143,9 +129,13 @@ export function ProjectLinks({ project, open }: { project: Project; open: boolea
           ))}
         </ul>
       ) : null}
-      <Dialog title={t.projectTitle} description={t.projectShows} open={making} onOpenChange={setMaking}>
-        <WholeProjectForm on={on} onMade={() => setMaking(false)} />
-      </Dialog>
+      {on.links && !whole ? (
+        <div>
+          <h3>{t.projectTitle}</h3>
+          <p className="link-also">{t.projectShows}</p>
+          <WholeProjectForm on={on} />
+        </div>
+      ) : null}
     </section>
   )
 }

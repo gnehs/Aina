@@ -20,8 +20,6 @@ type Panels = {
   export: boolean
   link: boolean
   install: boolean
-  share: boolean
-  deleteProject: boolean
   drawer: boolean
   details: boolean
 }
@@ -32,8 +30,6 @@ let panels: Panels = {
   export: false,
   link: false,
   install: false,
-  share: false,
-  deleteProject: false,
   drawer: false,
   details: false,
 }
@@ -77,8 +73,8 @@ export function openExport(target: ExportTarget) {
   setPanel('export', true)
 }
 
-/** `nodeId` null: the whole project. */
-export type LinkTarget = { readonly projectId: ProjectId; readonly nodeId: NodeId | null; readonly name: string }
+/** One page. The whole project's link is in its settings. */
+export type LinkTarget = { readonly projectId: ProjectId; readonly nodeId: NodeId; readonly name: string }
 let linkTarget: LinkTarget | null = null
 
 /** What a view link of its own can show the content of. */
@@ -87,22 +83,6 @@ export const canLink = (kind: string) => kind === 'sheet' || kind === 'database'
 export function openLink(target: LinkTarget) {
   linkTarget = target
   setPanel('link', true)
-}
-
-/** The project that 成員與分享 or the question about deleting is about, whatever page is on screen. */
-let shareTarget: ProjectId | null = null
-let deleteTarget: ProjectId | null = null
-
-export function openShare(projectId: ProjectId) {
-  shareTarget = projectId
-  panels = { ...panels, share: true }
-  tell()
-}
-
-export function openDeleteProject(projectId: ProjectId) {
-  deleteTarget = projectId
-  panels = { ...panels, deleteProject: true }
-  tell()
 }
 
 const afterwards: { details?: () => void; drawer?: () => void } = {}
@@ -166,8 +146,6 @@ const subscribe = (l: () => void) => {
 }
 
 export const usePanel = (name: keyof Panels): boolean => useSyncExternalStore(subscribe, () => panels[name])
-export const useShareTarget = (): ProjectId | null => useSyncExternalStore(subscribe, () => shareTarget)
-export const useDeleteTarget = (): ProjectId | null => useSyncExternalStore(subscribe, () => deleteTarget)
 export const useExportTarget = (): ExportTarget | null => useSyncExternalStore(subscribe, () => exportTarget)
 export const useLinkTarget = (): LinkTarget | null => useSyncExternalStore(subscribe, () => linkTarget)
 export const useHistoryTarget = (): HistoryTarget | null => useSyncExternalStore(subscribe, () => historyTarget)

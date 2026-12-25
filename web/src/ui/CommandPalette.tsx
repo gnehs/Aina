@@ -25,6 +25,7 @@ import {
   filesRoute,
   isServerSection,
   navigate,
+  openProjectSettings,
   openSettings,
   projectOfRoute,
   type SettingsSection,
@@ -38,7 +39,7 @@ import { reveal } from './files/reveal'
 import { fileKey } from './files/rows'
 import { useTryAgain } from './hooks'
 import { iconOfKind, NodeIcon, ProjectIcon } from './icons'
-import { openHistory, openShare, setPanel, usePanel } from './overlays'
+import { openHistory, setPanel, usePanel } from './overlays'
 import { SearchIcon } from './parts'
 
 /** Opens a file in its own folder. When it is gone meanwhile, the library says so. */
@@ -72,6 +73,12 @@ const placesIn = (project: Project): readonly Place[] => [
     ? [{ value: 'history|', label: text.history.title, hint: project.name, icon: <AinaIcon name="history" /> }]
     : []),
   { value: 'share|', label: text.share.open, hint: project.name, icon: <AinaIcon name="users-group-rounded" /> },
+  {
+    value: 'project-settings|',
+    label: text.projectSettings.palette,
+    hint: project.name,
+    icon: <AinaIcon name="settings" />,
+  },
 ]
 
 const allCalendar: Place = {
@@ -170,7 +177,8 @@ export function CommandPalette() {
     else if (kind === 'calendar') navigate(calendarRoute(project.id))
     else if (kind === 'automation') navigate(automationRoute(project.id))
     else if (kind === 'history') openHistory({ projectId: project.id, nodeId: null })
-    else if (kind === 'share') openShare(project.id)
+    else if (kind === 'share') openProjectSettings({ projectId: project.id, section: 'members' })
+    else if (kind === 'project-settings') openProjectSettings({ projectId: project.id, section: 'general' })
   }
 
   const matches = (label: string) => !q || label.toLowerCase().includes(q.toLowerCase())

@@ -1,17 +1,19 @@
 import type { ReactNode } from 'react'
 import type { ProjectId } from '../../domain'
-import { hrefOf, navigate, passwordsRoute } from '../../state/router'
+import { projectSettingsPath } from '../../state/projectSettings'
+import { openProjectSettings } from '../../state/router'
 
+/** To the project's password manager, which lies over the page: what is being filled in there stays. */
 export function PasswordsLink({ projectId, children }: { projectId: ProjectId; children: ReactNode }) {
-  const route = passwordsRoute(projectId)
+  const at = { projectId, section: 'passwords' } as const
   return (
     <a
       className="passwords-link"
-      href={hrefOf(route)}
+      href={projectSettingsPath(at)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return
         e.preventDefault()
-        navigate(route)
+        openProjectSettings(at)
       }}
     >
       {children}

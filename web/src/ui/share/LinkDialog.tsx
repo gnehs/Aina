@@ -7,23 +7,23 @@ import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { type LinkTarget, setPanel, useLinkTarget, usePanel } from '../overlays'
 import { Reading, useReading } from '../settings/parts'
-import { CloseLink, useViewLinks, WholeProjectForm } from './links'
+import { CloseLink, useViewLinks } from './links'
 import { CopyField } from './parts'
 
 const t = text.links
 
-/** The view link of one page or of the whole project: what it shows, then the link, or the way to make it. */
+/** The view link of one page: what it shows, then the link, or the way to make it. The whole project's is in its settings. */
 export default function LinkDialog() {
   const target = useLinkTarget()
   const open = usePanel('link')
   return (
     <Dialog
       title={target ? t.dialogTitle(target.name) : t.title}
-      description={target && target.nodeId === null ? t.projectShows : t.pageShows}
+      description={t.pageShows}
       open={open}
       onOpenChange={(o) => setPanel('link', o)}
     >
-      {target ? <TargetLink key={target.nodeId ?? target.projectId} target={target} open={open} /> : null}
+      {target ? <TargetLink key={target.nodeId} target={target} open={open} /> : null}
     </Dialog>
   )
 }
@@ -31,12 +31,10 @@ export default function LinkDialog() {
 function TargetLink({ target, open }: { target: LinkTarget; open: boolean }) {
   const on = useViewLinks(target.projectId, open)
   const link = on.links?.find((l) => l.nodeId === target.nodeId)
-  // The whole project's has a choice to make first, the same one as in 成員與分享.
-  if (target.nodeId === null && on.links !== null && !link) return <WholeProjectForm on={on} />
   return (
     <div className="page-link">
       <p className="link-also">{t.also}</p>
-      {target.nodeId === null ? null : <UnseenEmbeds projectId={target.projectId} nodeId={target.nodeId} open={open} />}
+      <UnseenEmbeds projectId={target.projectId} nodeId={target.nodeId} open={open} />
       {link ? (
         <>
           <CopyField label={t.urlOf(target.name)} value={link.url} copyLabel={t.copy} labelled />
