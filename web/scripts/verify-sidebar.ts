@@ -461,6 +461,8 @@ await step(page, '瀏覽器畫面：尺寸正確；Ctrl+\\ 交給網頁，⌘\\ 
 
 await step(page, '收起時有新草稿：切換按鈕有圓點，面板裡打開後消失', async () => {
   await page.goto(at(nodes.doc ?? ''))
+  // The shortcut is heard once the workspace is drawn.
+  await page.locator('.titlebar').waitFor()
   if (!(await isAway())) await page.keyboard.press('Meta+Backslash')
   await switcher.waitFor()
   assert((await switcher.locator('.new-dot').count()) === 0, 'nothing new')
