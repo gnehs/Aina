@@ -414,6 +414,25 @@ async function lookAt(l: Language, port: number) {
         await shot(mine, `${l}-${width}-${screen}`)
         if (!screen.startsWith('welcome')) await pressEach(mine, l, width, screen, go)
       }
+      await mine.goto(base + (paths.files ?? '/'))
+      await settle(mine)
+      const row = mine.locator('[role="row"]', { hasText: 'note.txt' })
+      // The second width finds it there.
+      if (!(await row.count()))
+        await mine
+          .locator('input[type="file"]')
+          .first()
+          .setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('note') })
+      // With a mouse the box is there once the row is pointed at.
+      await row.hover()
+      await row.getByRole('checkbox').click()
+      const actions = mine.locator('.file-actions')
+      if (!(await actions.isVisible()))
+        await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+      await actions.waitFor()
+      await arrived(mine)
+      await check(mine, l, width, 'file-selected')
+      await shot(mine, `${l}-${width}-file-selected`)
       await mine.goto(base + (paths.project ?? '/'))
       await settle(mine)
       await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
