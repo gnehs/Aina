@@ -166,7 +166,14 @@ export function createClearing(o: ClearingOptions) {
     install(project: string, home: string): string | null {
       const note = read(project)
       if (!note?.cleared || !o.pnpm) return null
-      const there = (name: string) => lstatSync(join(home, 'app', name), { throwIfNoEntry: false }) !== undefined
+      const there = (name: string) => {
+        try {
+          return lstatSync(join(home, 'app', name), { throwIfNoEntry: false }) !== undefined
+        } catch {
+          // ~/app is a file or a link to itself: whatever the project made of it, its commands run.
+          return false
+        }
+      }
       // pnpm writes it when everything else is in place, whoever asked for it.
       if (there('node_modules/.modules.yaml')) {
         write(project, { ...note, cleared: false })
