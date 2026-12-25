@@ -450,7 +450,7 @@ export function createSecrets(deps: {
     for (const { project, stop } of sending) if (project === id) stop.abort()
   }
 
-  return { project, account, onPages, forSending, open: contents.open, noteSent, covers, forget }
+  return { project, account, onPages, openTo, forSending, open: contents.open, noteSent, covers, forget }
 }
 export type Secrets = ReturnType<typeof createSecrets>
 

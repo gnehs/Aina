@@ -82,13 +82,13 @@ description: APP 建置失敗、打開是空白、後端出錯、讀不到或寫
 { "projectId": "prj_…", "nodeId": "nd_…", "limit": 5 }
 ```
 
-`call_app` 打的是預覽，寫入一定失敗。回應是 `not_connected` 時，請人在 APP 節點的「詳細資訊」貼金鑰或從密碼管理器選項目。是 `not_agreed` 時，看 `reach.closed`：在裡面就是擁有者關掉了，不在就是這一版還沒上線。`console` 不要印出個人資料。
+`call_app` 打的是預覽，寫入一定失敗。回應是 `not_connected` 時，金鑰請人在專案首頁按「連接」貼上；登入的連接用 `list_secrets` 找出項目，再用 `suggest_login` 推薦，告訴使用者專案首頁在等他按。是 `not_agreed` 時，看 `reach.closed`：在裡面就是擁有者關掉了，不在就是這一版還沒上線。`console` 不要印出個人資料。
 
 `login` 的連接預覽時送不出登入，怎麼試見 `AGENTS.md` 的「登入網站」。上線後的錯誤：
 
 | 看到 | 怎麼做 |
 |---|---|
-| `not_connected` | 還沒選項目、選的那個刪掉了、缺了欄位或改了能用的網站，或連接的設定改過。請人到「詳細資訊」重選 |
+| `not_connected` | 還沒選項目、選的那個刪掉了、缺了欄位或改了能用的網站，或連接的設定改過。用 `suggest_login` 推薦，請人到專案首頁按一下 |
 | `field_not_declared` | 內文裡用了 `fields` 沒寫的欄位。加進去，上線後請人重選 |
 | `bad_request` | 多半是替身放錯地方，看 `Connection` 的型別說明 |
 | 登入後又被導回登入頁 | 通常是下一個請求沒帶 cookie，或登入回 3xx 時沒處理 |

@@ -121,6 +121,7 @@ import {
   removeConnectionLogin,
   setConnectionKey,
   setConnectionLogin,
+  suggestLogin,
 } from './kinds/app/connections'
 import { initApp } from './kinds/app/init'
 import {
@@ -433,6 +434,7 @@ export const actions: readonly ActionDef[] = [
   setConnectionKey,
   removeConnectionKey,
   setConnectionLogin,
+  suggestLogin,
   removeConnectionLogin,
   browserOpen,
   browserRead,
@@ -773,6 +775,7 @@ export const contracted = {
   'apps.set_connection_key': setConnectionKey,
   'apps.remove_connection_key': removeConnectionKey,
   'apps.set_connection_login': setConnectionLogin,
+  'apps.suggest_login': suggestLogin,
   'apps.remove_connection_login': removeConnectionLogin,
   'browser.open': browserOpen,
   'browser.read': browserRead,

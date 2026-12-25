@@ -82,13 +82,13 @@ description: APP 构建失败、打开是空白、后端出错、读不到或写
 { "projectId": "prj_…", "nodeId": "nd_…", "limit": 5 }
 ```
 
-`call_app` 打的是预览，写入一定失败。响应是 `not_connected` 时，请人在 APP 节点的“详细信息”贴密钥或从密码管理器选条目。是 `not_agreed` 时，看 `reach.closed`：在里面就是所有者关掉了，不在就是这一版还没上线。`console` 不要打印出个人资料。
+`call_app` 打的是预览，写入一定失败。响应是 `not_connected` 时，密钥请人在项目首页按“连接”粘贴；登录的连接用 `list_secrets` 找出条目，再用 `suggest_login` 推荐，告诉用户项目首页在等他按。是 `not_agreed` 时，看 `reach.closed`：在里面就是所有者关掉了，不在就是这一版还没上线。`console` 不要打印出个人资料。
 
 `login` 的连接预览时送不出登录，怎么试见 `AGENTS.md` 的“登录网站”。上线后的错误：
 
 | 看到 | 怎么做 |
 |---|---|
-| `not_connected` | 还没选条目、选的那个删掉了、缺了字段或改了能用的网站，或连接的设置改过。请人到“详细信息”重选 |
+| `not_connected` | 还没选条目、选的那个删掉了、缺了字段或改了能用的网站，或连接的设置改过。用 `suggest_login` 推荐，请人到项目首页按一下 |
 | `field_not_declared` | 正文里用了 `fields` 没写的字段。加进去，上线后请人重选 |
 | `bad_request` | 多半是替身放错地方，看 `Connection` 的类型说明 |
 | 登录后又被回调登录页 | 通常是下一个请求没带 cookie，或登录回 3xx 时没处理 |

@@ -1,4 +1,7 @@
-/** An app's connections to other services, on its node: for people only (docs/decisions/28, 65). */
+/**
+ * An app's connections to other services, on its node (docs/decisions/28, 65). What is given to one is for
+ * people; an agent may only suggest which item.
+ */
 import { defineAction } from '../../actions/define'
 import { idPrefix } from '../../core/ids'
 import { NodeIdSchema, ProjectIdSchema, SecretIdSchema, z } from '../../core/schema'
@@ -59,6 +62,25 @@ export const setConnectionLogin = defineAction({
     secretId: `${idPrefix.secret}01JEXAMPLE0000000000000000`,
   },
   run: ({ handle, meta, services }, input) => services.appConnections.setLogin(handle, meta, input),
+})
+
+export const suggestLogin = defineAction({
+  scope: 'project',
+  effect: 'platform',
+  mode: 'write',
+  role: 'develop',
+  mutates: true,
+  impact: 'adds',
+  name: 'apps.suggest_login',
+  summary: t.suggestLogin,
+  mcp: { tool: 'suggest_login' },
+  input: z.object({ ...named, secretId: SecretIdSchema, note: z.string().trim().min(1).max(200) }),
+  example: {
+    ...{ ...example, name: 'einvoice' },
+    secretId: `${idPrefix.secret}01JEXAMPLE0000000000000000`,
+    note: text.examples.suggestion,
+  },
+  run: ({ handle, services }, input) => services.appConnections.suggest(handle, input),
 })
 
 export const removeConnectionLogin = defineAction({
