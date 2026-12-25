@@ -674,14 +674,28 @@ await step(ann.page, '手機深色：點標題改名、點圖示換；設定先�
   name = '京都'
   await heading(page).waitFor()
   await checkNoOverflow(page, '.main')
+  // On a busy phone the row's menu can be opened again while the one before is still leaving, and then gives the
+  // focus back to the page behind the drawer. Slowed animations make that happen every time.
+  const animations = await phone.context.newCDPSession(page)
+  await animations.send('Animation.enable')
+  const speed = (playbackRate: number) => animations.send('Animation.setPlaybackRate', { playbackRate })
   await page.getByRole('button', { name: '打開側邊欄' }).tap()
   await row(page).getByLabel(`「${name}」的更多動作`).tap()
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
+  await speed(0.02)
   await pick(page, '改名')
   await row(page).getByRole('textbox').fill('京都行')
   await page.keyboard.press('Enter')
   name = '京都行'
   await until('the server has the name', async () => (await project()).name === name)
   await row(page).getByLabel(`「${name}」的更多動作`).tap()
+  await page.getByRole('menuitem', { name: '專案設定…' }).waitFor()
+  await speed(1)
+  // Fully open before it is chosen from: leaving, it then takes no time, and the drawer is closed after it.
+  await page.waitForFunction(() => {
+    const menu = document.querySelector('.aina-menu')
+    return !!menu && !menu.matches('[data-starting-style]') && menu.getAnimations().length === 0
+  })
   await pick(page, '專案設定…')
   const dialog = settings(page)
   const nav = dialog.getByRole('navigation')
@@ -705,9 +719,18 @@ await step(ann.page, '手機深色：點標題改名、點圖示換；設定先�
   await page.goBack()
   await dialog.waitFor({ state: 'hidden' })
   assert(path(page) === `/p/${projectId}`, path(page))
-  await until('the focus is where it opens the drawer', () =>
-    page.evaluate(() => document.activeElement?.getAttribute('aria-label')?.startsWith('打開側邊欄') ?? false),
-  )
+  const onOpener = () =>
+    page.evaluate(() => document.activeElement?.getAttribute('aria-label')?.startsWith('打開側邊欄') ?? false)
+  await until('the focus is where it opens the drawer', onOpener)
+  // The account's settings use the same dialog, and are left the same way.
+  await page.getByRole('button', { name: '打開側邊欄' }).tap()
+  await page.getByRole('button', { name: /^帳號選單/ }).tap()
+  await pick(page, '設定')
+  const account = page.getByRole('dialog', { name: '設定', exact: true })
+  await account.waitFor()
+  await page.keyboard.press('Escape')
+  await account.waitFor({ state: 'hidden' })
+  await until('the focus is where it opens the drawer, after the account settings', onOpener)
   await phone.context.close()
 })
 
