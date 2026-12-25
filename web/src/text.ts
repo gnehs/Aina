@@ -2021,10 +2021,9 @@ export const text = {
         connectYours: (host: string) => `選你的 ${host} 項目，這個 APP 才看得到你的資料`,
         connectShared: (host: string) => `選一個 ${host} 的項目給大家用，這個 APP 才看得到資料`,
         consent: {
-          each: (host: string) =>
-            `選了就是同意這個 APP 把上面列出的欄位送到 ${host}，做這個項目在那裡能做的事。APP 只拿得到列出的欄位，而且看不到內容，但送到那個網站的哪裡由它決定，只選給信得過的 APP。能改這個 APP 的人，可以讓它把讀到的內容存進專案。`,
+          each: (host: string) => `這個 APP 會把這些欄位送到 ${host}，但看不到內容。信得過它再選。`,
           project: (host: string) =>
-            `選了就是同意這個 APP 把上面列出的欄位送到 ${host}，做這個項目在那裡能做的事。打得開 APP 的人都用這一項，看得到它讀到的內容。APP 只拿得到列出的欄位，而且看不到內容，但送到那個網站的哪裡由它決定，只選給信得過的 APP。能改這個 APP 的人，可以讓它把內容存進專案。`,
+            `這個 APP 會把這些欄位送到 ${host}，但看不到內容。打得開 APP 的人都用這一項，也看得到它讀到的資料。信得過它再選。`,
         },
         opensByChoosing: {
           closed: '你之前關掉了這個網址，選了會重新打開。',
@@ -3169,13 +3168,12 @@ export const text = {
     title: '密碼管理器',
     /** Over the items that are the reader's own, among those of their projects. */
     myTitle: '你的所有專案',
-    myHint: '你自己的，和你擁有的專案的，都在這裡。AI 夥伴和 APP 看不到隱藏欄位的內容，由 Aina 代為送出或填入。',
+    myHint: '你自己的，和你擁有的專案的，都在這裡。AI 夥伴和 APP 看不到隱藏欄位的內容。',
     projects: '能用的專案',
     allProjects: '所有專案',
     allProjectsHint: '你和你的 AI 夥伴在每個專案都能用。',
     someProjects: '只在選的專案',
-    someProjectsHint:
-      '每個專案各存一份，之後分開修改。專案的 APP、自動化（只有金鑰），和「開發」以上成員的 AI 夥伴也能用。',
+    someProjectsHint: '每個專案各存一份，之後分開修改。專案的 APP 和「開發」以上成員的 AI 夥伴也能用。',
     pickProject: '至少選一個專案',
     projectHint:
       '只有這個專案能用：APP 登入網站、AI 夥伴在瀏覽器裡填表，金鑰給自動化和 AI 夥伴送出請求。AI 夥伴要有「開發」權限。成員只看得到名稱。',

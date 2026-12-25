@@ -193,7 +193,7 @@ Your agent writes which website an app signs in to, and which fields the app nee
 
 - You see the fields the app asks for. If an item lacks one, add it before you choose the item.
 - The app gets only those fields. Its code works with placeholders: Aina puts the contents into the request as it sends it.
-- Choosing an item means you agree that this app sends those fields to that address. If the address or the fields change, you have to choose again.
+- Choosing an item means you agree that this app sends those fields to that address. If the address or the fields change, you have to choose again. Whoever can change the app can make it save what it reads into the project.
 - Depending on the app, the owner chooses one item for everyone, or each person chooses their own. Scheduled runs and webhooks can only use the first kind.
 
 ### Recent use
