@@ -151,7 +151,7 @@ describe('an automation that fails', () => {
     expect(x.push.messages()).toHaveLength(2)
   })
 
-  test('is not told to someone who turned it off, is looking at it, or has lost the project', async () => {
+  test('is not told to someone who turned it off or has lost the project', async () => {
     const x = await world()
     await x.push.subscribe(x.w, x.ann.session)
     const t = await x.failing()
@@ -165,33 +165,14 @@ describe('an automation that fails', () => {
     expect((await x.settings()).off).toEqual(['automation'])
     expect(await after()).toBe(0)
     await x.w.ok(x.ann.session, 'account.push_set_kind', { kind: 'automation', on: true })
-
-    // On another device of theirs: a login of its own.
-    const desktop = x.w.humanSession(x.ann.id)
-    const see = () => x.w.ok(desktop, 'account.push_seen', { screen: { automation: x.projectId } })
-    await t.work()
-    x.skip(5 * minute)
-    await see()
-    await t.fail()
-    expect(x.push.messages()).toHaveLength(0)
-    await t.work()
-    await see()
-    x.skip(pushPolicy.viewingMs + 1)
-    await t.fail()
-    expect(x.push.messages()).toHaveLength(1)
-    await t.work()
-    x.skip(5 * minute)
-    await see()
-    await x.w.ok(desktop, 'account.push_seen', { screen: null })
-    await t.fail()
-    expect(x.push.messages()).toHaveLength(2)
+    expect(await after()).toBe(1)
 
     await t.work()
     x.skip(5 * minute)
     await x.w.ok(x.ann.session, 'projects.retire', { projectId: x.projectId })
     expect((await x.post(t.url, '{}')).status).toBe(410)
     await x.settle()
-    expect(x.push.messages()).toHaveLength(2)
+    expect(x.push.messages()).toHaveLength(1)
   })
 
   test('that runs as someone who may no longer develop there is told to nobody', async () => {
@@ -218,6 +199,101 @@ describe('an automation that fails', () => {
     })
     await x.settle()
     expect(x.push.messages()).toMatchObject([{ body: said.approval, url: `/p/${x.projectId}/automation?show=${t.id}` }])
+  })
+})
+
+describe('while they are looking at its screen', () => {
+  const viewing = 60
+  /** A failure on the automation page, which is open on another device of theirs: a login of its own. */
+  async function atTheDesk(timing: PushTiming = {}) {
+    const x = await world({ viewingMs: viewing, ...timing })
+    const phone = await x.push.subscribe(x.w, x.ann.session)
+    const desktop = x.w.humanSession(x.ann.id)
+    const sees = (screen: object | null) => x.w.ok(desktop, 'account.push_seen', { screen })
+    const see = () => sees({ automation: x.projectId })
+    const got = async () => {
+      await x.settle()
+      return x.push.messages(phone.endpoint).length
+    }
+    return { ...x, phone, desktop, sees, see, got, t: await x.failing() }
+  }
+
+  test('it waits, and goes at once when the page says they left', async () => {
+    const x = await atTheDesk()
+    await x.see()
+    await x.t.fail()
+    await x.see()
+    expect(await x.got()).toBe(0)
+    await x.sees(null)
+    expect(await x.got()).toBe(1)
+  })
+
+  test('it goes when the page has said nothing for a while, at the end of that and not a round later', async () => {
+    const round = 3_000
+    const x = await atTheDesk({ viewingMs: round })
+    await x.see()
+    x.skip(round - 100)
+    await x.t.fail()
+    // Said again, so the first end is not the one that counts.
+    await x.see()
+    x.skip(round - 100)
+    await Bun.sleep(200)
+    expect(await x.got()).toBe(0)
+    x.skip(100)
+    const left = performance.now()
+    await until(() => x.push.messages().length === 1)
+    expect(performance.now() - left).toBeLessThan(round / 2)
+  })
+
+  test('it waits for the last device that shows it, and for no other screen', async () => {
+    const x = await atTheDesk()
+    const tablet = x.w.humanSession(x.ann.id)
+    await x.see()
+    await x.w.ok(tablet, 'account.push_seen', { screen: { automation: x.projectId } })
+    await x.t.fail()
+    await x.sees({ automation: await x.w.createProject(x.ann, '另一個') })
+    expect(await x.got()).toBe(0)
+    await x.w.ok(tablet, 'account.push_seen', { screen: null })
+    expect(await x.got()).toBe(1)
+  })
+
+  test('nothing is said later of what was settled, or is of no use, by then', async () => {
+    const x = await atTheDesk()
+    await x.see()
+    await x.t.fail()
+    await x.t.work()
+    await x.sees(null)
+    expect(await x.got()).toBe(0)
+    await x.see()
+    await x.t.fail()
+    x.skip(25 * hour)
+    await x.sees(null)
+    expect(await x.got()).toBe(0)
+  })
+
+  test('the wait is no try: it is tried as often after', async () => {
+    const x = await atTheDesk()
+    x.push.answers(() => 503)
+    await x.see()
+    await x.t.fail()
+    for (let i = 0; i < 4; i++) {
+      x.skip(viewing - 1)
+      await x.see()
+      await Bun.sleep(viewing)
+    }
+    await x.sees(null)
+    await x.settle()
+    expect(x.push.requests).toHaveLength(3)
+  })
+
+  test('what waits takes nobody’s place, theirs included', async () => {
+    const x = await atTheDesk()
+    await x.see()
+    for (let i = 0; i < pushPolicy.sending + 1; i++) await (await x.failing(`${i}`)).fail()
+    const other = await x.w.createProject(x.ann, '另一個')
+    await x.post((await x.save(x.ann.session, { ...x.broken, name: '別的' }, other)).url, '{}')
+    await x.round()
+    expect(await x.got()).toBe(1)
   })
 })
 

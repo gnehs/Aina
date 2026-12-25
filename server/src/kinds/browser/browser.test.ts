@@ -1579,13 +1579,27 @@ describe('a person who is away is told (docs/decisions/72)', () => {
     expect(await x.got()).toHaveLength(2)
   })
 
-  test('not while they look at the browser, and not of what is answered or expired before it goes', async () => {
+  test('only once they have left the browser’s page, of what still waits then', async () => {
     const x = await away()
-    await x.w.ok(x.ann.session, 'account.push_seen', { screen: { node: x.node } })
-    await x.act('browser.request_approval', asked)
+    const see = (screen: object | null) => x.w.ok(x.ann.session, 'account.push_seen', { screen })
+    await see({ node: x.node })
+    const ask = async () => {
+      const r = await x.act('browser.request_approval', asked)
+      return r.ok ? (r.value as { approvalId: string }).approvalId : ''
+    }
+    const first = await ask()
     expect(await x.got()).toEqual([])
-    await x.w.ok(x.ann.session, 'account.push_seen', { screen: null })
+    await x.w.ok(x.ann.session, 'browser.decide', { projectId: x.project, approvalId: first, decision: 'approve' })
+    await see(null)
+    expect(await x.got()).toEqual([])
+    await see({ node: x.node })
+    await ask()
+    await see(null)
+    expect(await x.got()).toHaveLength(1)
+  })
 
+  test('not of what is answered or expired before it goes', async () => {
+    const x = await away()
     await x.act('browser.request_help', help)
     // Before anything is sent: sending begins only after this.
     await x.control('dismiss')

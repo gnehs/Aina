@@ -102,7 +102,7 @@ export function listenForNotifications() {
 /** How often a screen that is looked at says so. The server forgets after a little more than two of these. */
 const beatMs = 15_000
 /** A tab left open on a desk is not being looked at. */
-const idleMs = 2 * 60_000
+const idleMs = 60_000
 
 type Screen = Input<'account.push_seen'>['screen']
 
