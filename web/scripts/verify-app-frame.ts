@@ -150,8 +150,9 @@ async function assertFills(page: Page, mobile: boolean) {
   }
   const frame = await box('.app-frame iframe')
   const area = await box('.main-scroll')
-  // The one-line bar, when there is one, is above the frame.
-  const bar = (await page.locator('.app-bar').count()) ? (await box('.app-bar')).height : 0
+  // The one-line bars, when there are any, are above the frame.
+  let bar = 0
+  for (const each of await page.locator('.app-bar').all()) bar += (await each.boundingBox())?.height ?? 0
   area.y += bar
   area.height -= bar
   for (const key of ['x', 'y', 'width', 'height'] as const) {

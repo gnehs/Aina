@@ -296,7 +296,7 @@ export function createScript(script: {
       dark?: boolean
       state?: Awaited<ReturnType<BrowserContext['storageState']>>
       /** Over the above, for a screen of another size or kind. */
-      screen?: Pick<BrowserContextOptions, 'viewport' | 'deviceScaleFactor' | 'hasTouch' | 'isMobile'>
+      screen?: Pick<BrowserContextOptions, 'viewport' | 'deviceScaleFactor' | 'hasTouch' | 'isMobile' | 'locale'>
     } = {},
   ): Promise<Viewer> {
     const mobile = opts.mobile ?? false

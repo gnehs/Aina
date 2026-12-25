@@ -4,7 +4,9 @@
  * out, leads through the login back to itself, changes and runs nothing by being opened, leaves what the person
  * is doing alone, and says so once there is nothing left to press. The project has each version published by
  * its owner until the last steps, where the partner's push goes live by itself (decision 54): the owner is
- * told, sees what changed above the app and goes back with one press. Desktop and phone, light and dark.
+ * told, sees what changed above the app and goes back with one press. At the end a version writes bad data:
+ * the owner sees what would be lost and takes the data back with the version (decision 71), and undoes that.
+ * Desktop and phone, light and dark.
  *
  * Screenshots go to web/out/next-steps/, the chosen ones to docs/decisions/assets/next-steps-*.png. Exits
  * non-zero on any failed step or console error.
@@ -57,6 +59,9 @@ const { step, open, shot, finish } = createScript({
     'notice-mobile-dark': 'next-steps-notice-mobile-dark',
     'bar-light': 'next-steps-published',
     'bar-mobile-dark': 'next-steps-published-mobile-dark',
+    'rewind-strip': 'publish-point-strip',
+    'rewind-confirm': 'publish-point-confirm',
+    'rewind-confirm-mobile': 'publish-point-confirm-mobile',
   },
 })
 
@@ -84,10 +89,17 @@ const git = (cwd: string, ...args: string[]) =>
     proc.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`git ${args[0]}: ${said}`))))
   })
 /** A new version of the app, from the partner's own computer. */
-async function push(folder: string, code: string, message = '改版', sites?: readonly string[]) {
+async function push(
+  folder: string,
+  code: string,
+  message = '改版',
+  sites?: readonly string[],
+  writes?: readonly string[],
+) {
   await git(clone, 'pull', '-q', '--rebase')
   writeFileSync(join(clone, folder, 'src/main.tsx'), code)
   if (sites) writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ read: [], write: [], sites }))
+  if (writes) writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ read: [], write: writes }))
   await git(clone, 'add', '-A')
   await git(clone, 'commit', '-qm', message)
   await git(clone, 'push', '-q', 'origin', 'main')
@@ -99,6 +111,16 @@ document.body.textContent = '第三版'
 setTimeout(() => window.dispatchEvent(new ErrorEvent('error', { message: 'third-ran' })))`
 
 const fourth = `document.body.textContent = '第四版'`
+
+/** A version that writes what it should not, when its button is pressed. */
+const spoiling = (table: string) => `import { database } from '@aina/sdk'
+const button = document.createElement('button')
+button.textContent = '整理行程'
+button.onclick = async () => {
+  for (const 名稱 of ['1970-01-01', 'undefined', 'NaN']) await database('${table}').insert({ 名稱 })
+  button.textContent = '整理好了'
+}
+document.body.append(button)`
 
 async function signIn(page: Page) {
   await page.locator('input[name="username"]').fill('ann')
@@ -339,6 +361,139 @@ try {
     await shown.waitFor({ state: 'detached' })
     await gone()
     assert((await live())?.number === 5, 'seeing it changed what is live')
+  })
+
+  let table = ''
+  const names = async () => {
+    const found = await call<{ rows: { cells: Record<string, unknown> }[] }>(page, 'database.query', {
+      projectId,
+      nodeId: table,
+    })
+    return found.rows.map((r) => String(r.cells.名稱)).sort()
+  }
+  /** One row by the owner and one by the partner, neither through the app. */
+  const others = async (mine: string, theirs: string) => {
+    const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    const row = (名稱: string) => [{ cells: { 名稱 } }]
+    await call(page, 'database.write_rows', { projectId, nodeId: table, basis, rows: row(mine) })
+    const mcp = await connect(`${BASE}/mcp`, token)
+    const at = must(await tool<{ basis: number }>(mcp, 'get_project', { projectId })).basis
+    const written = { projectId, nodeId: table, basis: at, rows: row(theirs), reason: '加一筆' }
+    must(await tool(mcp, 'write_rows', written))
+    await mcp.close()
+  }
+  const press = () => page.getByRole('button', { name: '連資料一起倒回', exact: true })
+  const question = (p: Page) => p.getByRole('alertdialog')
+  const spoil = async () => {
+    const app = page.frameLocator('.app-frame iframe')
+    await app.getByRole('button', { name: '整理行程' }).click()
+    await app.getByRole('button', { name: '整理好了' }).waitFor()
+  }
+
+  await step(page, '壞的版本上線：上線後還沒有人寫過資料，就沒有「連資料一起倒回」', async () => {
+    const node = { projectId, basis: 0, parentId: null, kind: 'database', title: '景點' }
+    table = (await call<{ id: string }>(page, 'tree.create_node', node)).id
+    await others('清水寺', '金閣寺')
+    const { folder } = await seen()
+    await push(folder, spoiling(table), '整理行程資料', undefined, [table])
+    assert((await live())?.number === 6, `live is ${(await live())?.number}`)
+    await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+    await page.getByRole('region', { name: 'Rakazo 把第 6 版上線了' }).waitFor()
+    assert((await press().count()) === 0, 'offered with nothing to lose')
+  })
+
+  await step(page, 'APP 寫壞資料、別人也寫了：開著的頁面自己出現按鈕，按了先看到筆數', async () => {
+    await spoil()
+    await others('伏見稻荷', '嵐山')
+    await press().waitFor()
+    await look(page, 'rewind-strip')
+    // By keyboard alone.
+    await press().focus()
+    await page.keyboard.press('Enter')
+    const asked = question(page)
+    await asked.getByText('把整個專案倒回第 6 版上線前？').waitFor()
+    await asked.getByText('之後的 5 筆修改會一起退掉').waitFor()
+    await asked.getByText('「行程表」APP 寫的 3 筆').waitFor()
+    await asked.getByText('改的 1 筆').first().waitFor()
+    assert((await asked.getByText('改的 1 筆').count()) === 2, 'the person and the partner are not both there')
+    await asked.getByText('APP 換回第 5 版。').waitFor()
+    const cancel = asked.getByRole('button', { name: '取消' })
+    assert(await cancel.evaluate((b) => b === document.activeElement), 'cancel is not where the focus starts')
+    // What is written while it is asked shows up in it.
+    await others('天龍寺', '銀閣寺')
+    await asked.getByText('之後的 7 筆修改會一起退掉').waitFor()
+    await look(page, 'rewind-confirm')
+    await page.keyboard.press('Enter')
+    await asked.waitFor({ state: 'detached' })
+    assert((await live())?.number === 6, 'cancelling changed the version')
+
+    const phone = await open(chrome, { mobile: true, state: signedIn })
+    await phone.page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+    await phone.page.getByRole('button', { name: '知道了' }).waitFor()
+    await look(phone.page, 'rewind-strip-mobile')
+    await phone.page.getByRole('button', { name: '連資料一起倒回' }).click()
+    await question(phone.page).getByText('之後的 7 筆修改會一起退掉').waitFor()
+    await look(phone.page, 'rewind-confirm-mobile')
+    // The longest labels, where three buttons have the least room.
+    for (const [locale, press] of [
+      ['en', 'Rewind the data too'],
+      ['ja', 'データも一緒に巻き戻す'],
+    ] as const) {
+      const abroad = await open(chrome, { mobile: true, state: signedIn, screen: { locale } })
+      await abroad.page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+      const offered = abroad.page.getByRole('button', { name: press })
+      await offered.waitFor()
+      await look(abroad.page, `rewind-strip-mobile-${locale}`)
+      await offered.click()
+      await question(abroad.page).waitFor()
+      await look(abroad.page, `rewind-confirm-mobile-${locale}`)
+      await abroad.context.close()
+    }
+    await phone.context.close()
+  })
+
+  await step(page, '倒回：資料和版本都回來，提示列和按鈕消失；按「復原」又回到第 6 版', async () => {
+    const written = await names()
+    await press().click()
+    await question(page).getByRole('button', { name: '倒回', exact: true }).click()
+    const toasted = page.locator('.aina-toast').filter({ hasText: '已倒回' })
+    await toasted.waitFor()
+    await page.getByRole('region', { name: 'Rakazo 把第 6 版上線了' }).waitFor({ state: 'detached' })
+    assert((await live())?.number === 5, `live is ${(await live())?.number}`)
+    assert(String(await names()) === String(['清水寺', '金閣寺'].sort()), `rows are ${await names()}`)
+    await page.frameLocator('.app-frame iframe').getByRole('textbox', { name: '筆記' }).waitFor()
+    assert((await press().count()) === 0, 'still offered')
+    await toasted.getByRole('button', { name: '復原' }).click()
+    await page.locator('.aina-toast').filter({ hasText: '已回到倒回之前' }).waitFor()
+    await page.frameLocator('.app-frame iframe').getByRole('button', { name: '整理行程' }).waitFor()
+    assert((await live())?.number === 6, `live is ${(await live())?.number}`)
+    assert(String(await names()) === String(written), `rows are ${await names()}`)
+    assert((await press().count()) === 0, 'offered again after it was chosen')
+  })
+
+  await step(page, '先按「回到第 6 版」也來得及：通知、提示和詳細資訊都還能倒回', async () => {
+    await dismissToasts(page)
+    const { folder } = await seen()
+    await push(folder, `${spoiling(table)}\n// 再一次`, '再整理一次')
+    assert((await live())?.number === 7, `live is ${(await live())?.number}`)
+    const before = await names()
+    await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+    const shown = page.getByRole('region', { name: 'Rakazo 把第 7 版上線了' })
+    await shown.waitFor()
+    await spoil()
+    await shown.getByRole('button', { name: '回到第 6 版' }).click()
+    await page.locator('.aina-toast').getByRole('button', { name: '連資料一起倒回' }).waitFor()
+    await page.getByText('第 7 版上線後寫的資料還在').waitFor()
+    await look(page, 'rewind-went-back')
+    const details = page.getByRole('button', { name: '詳細資訊' })
+    await details.click()
+    await page.locator('[data-version="7"]').getByRole('button', { name: '連資料一起倒回' }).click()
+    await question(page).getByText('APP 換回第 6 版。').waitFor()
+    await question(page).getByRole('button', { name: '倒回', exact: true }).click()
+    await page.getByText('第 7 版上線後寫的資料還在').waitFor({ state: 'detached' })
+    await page.locator('.aina-toast').filter({ hasText: '已倒回' }).waitFor()
+    assert((await live())?.number === 6, `live is ${(await live())?.number}`)
+    assert(String(await names()) === String(before), `rows are ${await names()}`)
   })
 
   await step(page, '修改紀錄寫著誰上線了第幾版、新增連到哪裡', async () => {
