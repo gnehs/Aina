@@ -180,7 +180,8 @@ async function dismissToasts(page: Page) {
 
 /** Said at the password, which has the keyboard again and is read out with what is wrong. */
 async function refused(page: Page) {
-  await page.getByText('帳號或密碼不正確').waitFor()
+  // In the form: for a few seconds the same words are also in the hidden place they are read out from.
+  await page.getByRole('form', { name: '登入 Aina' }).getByText('帳號或密碼不正確').waitFor()
   const said = await page.evaluate(() => {
     const at = document.activeElement
     const about = document.getElementById(at?.getAttribute('aria-describedby') ?? '')
