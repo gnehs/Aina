@@ -281,9 +281,9 @@ function OpenTable({
   const addDated = (day: string) => openRow(createDated(dateColumn, day, session.step('add')), columns[0]?.id)
   /** Only the date that changed is written, over what it was when the person took hold of it. */
   const editDates = (rowId: string, from: Dates, to: Dates) => {
-    const step = session.step('dates')
-    if (dateColumn) look.edit(rowId, dateColumn, to.start, from.start, step)
-    if (endColumn) look.edit(rowId, endColumn, to.end, from.end, step)
+    const start = dateColumn ? [{ column: dateColumn, value: to.start, seen: from.start }] : []
+    const end = endColumn ? [{ column: endColumn, value: to.end, seen: from.end }] : []
+    look.editDates(rowId, [...start, ...end], session.step('dates'))
   }
 
   const addRow = (after?: string | null) => {

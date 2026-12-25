@@ -153,15 +153,17 @@ async function setup(seed = 1) {
     return s
   }
   const server = () => w.ok<Rows>(ann.session, 'database.rows', { projectId, nodeId })
+  const at = async () => ({ projectId, nodeId, basis: (await server()).basis })
+  /** What someone else does, whatever the network of the sessions here is like. */
+  const elsewhere = async (action: string, input: object) => w.ok(ann.session, action, { ...(await at()), ...input })
   /** One more view, that everyone who opens the table after this has. */
   const addView = async (config: Pick<ViewConfig, 'filters' | 'sorts'>) => {
-    const at = async () => ({ projectId, nodeId, basis: (await server()).basis })
     const change = { op: 'add', name: '另一個', type: 'table' }
     const { viewId } = await w.ok<{ viewId: string }>(ann.session, 'database.change_view', { ...(await at()), change })
     await w.ok(ann.session, 'database.change_view', { ...(await at()), change: { op: 'set', viewId }, config })
     return viewId
   }
-  return { nodeId, link, open, server, addView, net, chance, int, happen, through, close: () => w.close() }
+  return { nodeId, link, open, server, elsewhere, addView, net, chance, int, happen, through, close: () => w.close() }
 }
 
 const columnOf = (s: TableSession, id: string): Column => {
@@ -1048,6 +1050,138 @@ describe('undo', () => {
     ])
     await through(on(a).undo())
     expect(await both(a, server)).toEqual([{ col_name: '清水寺' }])
+    close()
+  })
+})
+
+describe('the two ends of something that lasts', () => {
+  /** A stay from the 15th to the 18th. */
+  const stay = async () => {
+    const it = await named('祇園町家')
+    const { a, id, through } = it
+    await through(a.change([{ op: 'add', name: '退房', type: 'date' }]))
+    const end = a.snapshot().columns.find((c) => c.name === '退房')?.id ?? ''
+    on(a).edit(id, columnOf(a, 'col_date'), '2026-04-15', null)
+    on(a).edit(id, columnOf(a, end), '2026-04-18', null)
+    await through(a.save())
+    const [day, last] = [columnOf(a, 'col_date'), columnOf(a, end)]
+    const move = (from: readonly [string, string], to: readonly [string, string]) =>
+      on(a).editDates(
+        id,
+        [
+          { column: day, value: to[0], seen: from[0] },
+          { column: last, value: to[1], seen: from[1] },
+        ],
+        a.step('dates'),
+      )
+    const other = (cells: object) => it.elsewhere('database.save_rows', { rows: [{ rowId: id, cells }] })
+    /** Out of reach while this is done here and that elsewhere, and then back. */
+    const apart = async (here: () => void, there: () => Promise<unknown>) => {
+      it.net.loss = 1
+      here()
+      await through(a.save())
+      await there()
+      it.net.loss = 0
+      await through(a.save())
+    }
+    const ends = (cells: Rows['rows'][number]['cells'] | undefined) => [cells?.col_date, cells?.[end]]
+    const saved = async () => ends((await it.server()).rows[0]?.cells)
+    const asked = () =>
+      cellClashes(a).map((c) => [c.column.name, c.mine, 'value' in c.theirs ? c.theirs.value : c.theirs.gone])
+    return { ...it, end, move, other, apart, saved, asked, onScreen: () => ends(a.row(id)?.cells) }
+  }
+  const [was, to] = [['2026-04-15', '2026-04-18'] as const, ['2026-04-22', '2026-04-25'] as const]
+  const both = [
+    ['日期', '2026-04-22', '2026-04-15'],
+    ['退房', '2026-04-25', '2026-04-19'],
+  ]
+
+  test('moved while out of reach, and someone else moved its end: neither is saved, and both are asked about', async () => {
+    const { a, end, move, other, apart, saved, asked, onScreen, through, close } = await stay()
+    await apart(
+      () => move(was, to),
+      () => other({ [end]: '2026-04-19' }),
+    )
+    expect(await saved()).toEqual(['2026-04-15', '2026-04-19'])
+    expect(onScreen()).toEqual(['2026-04-15', '2026-04-19'])
+    expect(asked()).toEqual(both)
+    for (const clash of cellClashes(a)) on(a).resolve(clash, 'mine')
+    await through(a.save())
+    expect(await saved()).toEqual([...to])
+    expect(a.unsaved()).toBe(false)
+    close()
+  })
+
+  test('what someone else did was read while it was in the hand: the same', async () => {
+    const { a, end, move, other, saved, asked, through, close } = await stay()
+    await other({ [end]: '2026-04-19' })
+    await through(a.sync())
+    move(was, to)
+    await through(a.save())
+    expect(await saved()).toEqual(['2026-04-15', '2026-04-19'])
+    expect(asked()).toEqual(both)
+    close()
+  })
+
+  test('moved, and then one end of it alone, before either was saved: they still go together', async () => {
+    const twice = async () => {
+      const it = await stay()
+      const moves = () => {
+        it.move(was, to)
+        it.move(to, ['2026-04-22', '2026-04-24'])
+      }
+      return { ...it, moves }
+    }
+    const met = await twice()
+    await met.apart(met.moves, () => met.other({ [met.end]: '2026-04-19' }))
+    expect(await met.saved()).toEqual(['2026-04-15', '2026-04-19'])
+    expect(met.asked().map(([, mine]) => mine)).toEqual(['2026-04-22', '2026-04-24'])
+    met.close()
+    const free = await twice()
+    await free.apart(free.moves, async () => {})
+    expect(await free.saved()).toEqual(['2026-04-22', '2026-04-24'])
+    await free.through(on(free.a).undo())
+    expect(await free.saved()).toEqual([...was])
+    free.close()
+  })
+
+  test('the column of the end was deleted meanwhile: the start does not go without it', async () => {
+    const { end, elsewhere, move, apart, saved, asked, close } = await stay()
+    await apart(
+      () => move(was, to),
+      () => elsewhere('database.change_schema', { ops: [{ op: 'delete', column: end }], discard: true }),
+    )
+    expect(await saved()).toEqual(['2026-04-15', undefined])
+    expect(asked()).toEqual([
+      ['日期', '2026-04-22', '2026-04-15'],
+      ['退房', '2026-04-25', 'column'],
+    ])
+    close()
+  })
+
+  test('someone else changed something else of the row, or nothing: both ends are saved', async () => {
+    const { a, move, other, apart, saved, close } = await stay()
+    await apart(
+      () => move(was, to),
+      () => other({ col_name: '町家' }),
+    )
+    expect(await saved()).toEqual([...to])
+    expect(a.unsaved()).toBe(false)
+    close()
+  })
+
+  test('two cells pasted into one row are still asked about one by one', async () => {
+    const { a, id, end, other, apart, saved, asked, close } = await stay()
+    const paste = [
+      { rowId: id, column: columnOf(a, 'col_date'), value: '2026-04-22' },
+      { rowId: id, column: columnOf(a, end), value: '2026-04-25' },
+    ]
+    await apart(
+      () => on(a).fill(paste, a.step('paste')),
+      () => other({ [end]: '2026-04-19' }),
+    )
+    expect(await saved()).toEqual(['2026-04-22', '2026-04-19'])
+    expect(asked()).toEqual([['退房', '2026-04-25', '2026-04-19']])
     close()
   })
 })

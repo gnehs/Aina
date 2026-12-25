@@ -30,7 +30,7 @@ import type { StrandedWork } from '../../../state/stranded'
 import { text } from '../../../text'
 import { toTsv } from './clipboard'
 import { addPatch, applyPatch, namedIn, TableLook } from './look'
-import { type CellEdit, type CellNow, carry, changedSince, judge, type Theirs } from './rules'
+import { askedOf, type CellEdit, type CellNow, carry, changedSince, judge, type Theirs } from './rules'
 import { type Deed, type Step, Steps } from './steps'
 
 type Loaded = Extract<Output<'database.rows'>, { unchanged: false }>
@@ -76,6 +76,9 @@ export type Clash = CellClash | RowClash
 export const clashKey = (c: Clash) => (c.kind === 'row' ? c.rowId : `${c.rowId} ${c.column.id}`)
 
 export type CellFill = { readonly rowId: string; readonly column: Column; readonly value: CellValue | null }
+
+/** One end of something that lasts: where it goes, and where it was when the person took hold of it. */
+export type DateEdit = { readonly column: Column; readonly value: string | null; readonly seen: string | null }
 
 /** What changing the columns does to the values in them, as of `basis`. */
 export type Preview = { readonly effects: Effects; readonly basis: number }
@@ -666,17 +669,25 @@ export class TableSession {
         if (p.create) p.move = null
         p.create = null
       }
-      for (const [columnId, edit] of [...p.cells]) {
+      const judged = [...p.cells].map(([columnId, edit]) => {
         const verdict = judge(edit, byId.get(columnId), row ?? (p.create ? 'new' : 'gone'))
-        if (typeof verdict === 'object' && 'keep' in verdict) {
-          p.cells.set(columnId, { ...verdict.keep, by: edit.by })
+        return { columnId, edit, verdict }
+      })
+      // Where one end of something that was moved clashes, the other does not go on without it.
+      const stuck = new Set(
+        judged.flatMap(({ edit: { by }, verdict }) =>
+          by.deed === 'dates' && typeof verdict === 'object' && 'clash' in verdict ? [by] : [],
+        ),
+      )
+      for (const { columnId, edit, verdict } of judged) {
+        const { column, value: mine, by } = edit
+        if (typeof verdict === 'object' && 'keep' in verdict && !stuck.has(by)) {
+          p.cells.set(columnId, { ...verdict.keep, by })
           continue
         }
         p.cells.delete(columnId)
-        if (verdict !== 'done') {
-          const { column, value: mine } = edit
-          fresh.push({ kind: 'cell', rowId: id, column, label, mine, theirs: verdict.clash, who: null })
-        }
+        if (verdict !== 'done')
+          fresh.push({ kind: 'cell', rowId: id, column, label, mine, theirs: askedOf(verdict), who: null })
       }
       if (!row && !p.create) this.pending.delete(id)
       const after = p.move?.after
@@ -789,6 +800,29 @@ export class TableSession {
     void this.save()
   }
 
+  /** Both ends of something that lasts, moved as one: where either cannot be, both are put to the person. */
+  editDates(from: TableLook, rowId: string, dates: readonly DateEdit[], step: Step) {
+    const row = this.withEdits(rowId) ?? 'gone'
+    const moved = dates.filter(({ value, seen }) => !sameValue(value, seen))
+    const judged = moved.map(({ column, value, seen }) => {
+      const now = this.columns.find((c) => c.id === column.id)
+      return { column, value, verdict: judge({ column, value, base: seen, sent: [] }, now, row) }
+    })
+    if (moved.length < 2 || !judged.some(({ verdict: v }) => typeof v === 'object' && 'clash' in v)) {
+      for (const { column, value, seen } of moved) this.edit(from, rowId, column, value, seen, step)
+      return
+    }
+    const label = this.labelOf(rowId)
+    this.clash(
+      judged.flatMap(({ column, value: mine, verdict }) =>
+        verdict === 'done'
+          ? []
+          : [{ kind: 'cell' as const, rowId, column, label, mine, theirs: askedOf(verdict), who: null }],
+      ),
+    )
+    this.keep()
+  }
+
   /** Many cells at once, over whatever is in them now. */
   fill(from: TableLook, cells: readonly CellFill[], step: Step) {
     const changed = new Set<string>()
@@ -823,8 +857,12 @@ export class TableSession {
       return clash({ value: now, column: to })
     }
     const p = this.pendingFor(rowId)
-    const { base, sent } = p.cells.get(to.id) ?? { base: now, sent: [] }
+    const had = p.cells.get(to.id)
+    const { base, sent } = had ?? { base: now, sent: [] }
     p.cells.set(to.id, { column: to, value: mine.value, base, sent, by: this.steps.use(step) })
+    // One end moved again before either was saved: the other still goes with it.
+    if (step.deed === 'dates' && had?.by.deed === 'dates')
+      for (const [id, e] of p.cells) if (e.by === had.by) p.cells.set(id, { ...e, by: step })
     // Back to what it was: nothing to send, unless a value in between may have reached the server, or did
     // and has not been read back.
     const known = this.server.get(rowId)?.cells[to.id] ?? null

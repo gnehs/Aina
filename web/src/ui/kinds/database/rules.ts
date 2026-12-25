@@ -39,6 +39,8 @@ export function carry(value: CellValue | null, from: Column, to: Column): { valu
   return { value: left.length ? left : null, lost: true }
 }
 
+export type Verdict = { readonly keep: CellEdit } | { readonly clash: Theirs } | 'done'
+
 /**
  * One waiting change against what was just read. Most still stand on what the person saw and go out
  * again; one on a cell that now holds something else, or nothing it fits in, is put to the person.
@@ -47,7 +49,7 @@ export function judge(
   edit: CellEdit,
   to: Column | undefined,
   row: { readonly cells: Cells } | 'new' | 'gone',
-): { readonly keep: CellEdit } | { readonly clash: Theirs } | 'done' {
+): Verdict {
   // Already saved, or put back to what it was: whoever changed the cell after that had seen it.
   const untouched = sameValue(edit.value, edit.base)
   if (row === 'gone' || !to) {
@@ -66,6 +68,10 @@ export function judge(
   if (mine.lost || (!own && !sameValue(now, carried(edit.base)))) return { clash: { value: now, column: to } }
   return { keep: { column: to, value: mine.value, base: now, sent: [] } }
 }
+
+/** What the person is asked about a change that is not to be made by itself, even where nothing stands in its way. */
+export const askedOf = (v: Exclude<Verdict, 'done'>): Theirs =>
+  'clash' in v ? v.clash : { value: v.keep.base, column: v.keep.column }
 
 /** Whether what the person typed can go in the cell as it is now. */
 export const fits = (mine: CellValue | null, column: Column, theirs: Theirs): boolean =>
