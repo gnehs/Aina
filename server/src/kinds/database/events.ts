@@ -21,7 +21,7 @@ export type RowEvent = {
   readonly end?: string
   /** The column that `end` is in. */
   readonly endColumn?: string
-  /** The date column's name, where the table is on calendars by more than one, which `title` would not tell apart. */
+  /** The date column's name, where it is not the one the table's first view by date goes by: `title` is taken for that one. */
   readonly label?: string
 }
 
@@ -74,7 +74,7 @@ export function eventsOf(
   const [name] = columns
   if (!name) return []
   const dated = datedViews(views, columns)
-  const several = new Set(dated.map((d) => d.date.id)).size > 1
+  const main = dated[0]?.date.id
   type Found = { cells: Cells; rowId: string; date: Column; start: string; last?: { column: string; value: string } }
   const found = new Map<string, Found>()
   for (const { view, date, end } of dated) {
@@ -99,7 +99,7 @@ export function eventsOf(
         title: cellText(cells[name.id], name).slice(0, TITLE),
         start,
         ...(last && { end: last.value, endColumn: last.column }),
-        ...(several ? { label: date.name } : {}),
+        ...(date.id !== main && { label: date.name }),
       }),
     )
     .sort(byStart)

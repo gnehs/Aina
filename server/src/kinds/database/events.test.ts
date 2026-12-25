@@ -36,16 +36,22 @@ test('a row on two views by one date column is there once, and lasts as the view
   expect(listed(rows, columns, [view('calendar', { end: 'end' })], april)).toEqual(['飯店 2026-04-03'])
 })
 
-test('two date columns make two events, named by column even where only one falls in the range', () => {
+test('two date columns make two events, and one that is not by the first dated view is named by its column', () => {
   const rows = [row('住宿', { start: '2026-05-10', due: '2026-04-20' })]
-  const views = [view('calendar'), { ...view('calendar', { date: 'due' }), id: 'view_due' }]
-  const both = eventsOf(rows, columns, views, { ...april, to: '2026-06-01' })
-  expect(both.map((e) => [e.label, e.start])).toEqual([
-    ['付款期限', '2026-04-20'],
-    ['入住', '2026-05-10'],
+  const [stay, due] = [view('calendar'), { ...view('calendar', { date: 'due' }), id: 'view_due' }]
+  const labels = (views: View[], range = { ...april, to: '2026-06-01' }) =>
+    eventsOf(rows, columns, views, range).map((e) => [e.start, e.label])
+  expect(labels([view('table'), stay, due])).toEqual([
+    ['2026-04-20', '付款期限'],
+    ['2026-05-10', undefined],
   ])
-  const one = eventsOf(rows, columns, views, april)
-  expect(one.map((e) => e.label)).toEqual(['付款期限'])
+  expect(labels([due, stay])).toEqual([
+    ['2026-04-20', undefined],
+    ['2026-05-10', '入住'],
+  ])
+  // Whatever else is in the range, and for a table with the one column nothing is named.
+  expect(labels([stay, due], april)).toEqual([['2026-04-20', '付款期限']])
+  expect(labels([due], april)).toEqual([['2026-04-20', undefined]])
 })
 
 test('a row is there when any view by the column shows it, and only a view that shows it says when it ends', () => {
