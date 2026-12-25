@@ -7,7 +7,9 @@
 #   deploy/release-notes.sh v0.2.0          the notes of that tag
 #   deploy/release-notes.sh v0.2.0 HEAD     the same, as if HEAD were tagged v0.2.0
 #
-# Fails when the version has no notes in either language. How they are written is in CLAUDE.md.
+# Fails when the version has no notes in either language, or when the root package.json of the commit does not
+# say that version: it is what Aina says of itself. Versions up to 0.3.0 were tagged before it said one.
+# How they are written is in CLAUDE.md.
 #
 # GITHUB_REPOSITORY   where the links go, gnehs/Aina if not set
 set -eu
@@ -31,6 +33,15 @@ git rev-parse -q --verify "$at^{commit}" >/dev/null || {
 	echo "there is no $at" >&2
 	exit 2
 }
+
+said="$(git show "$at:package.json" 2>/dev/null | sed -n 's/^  "version": "\([^"]*\)",*$/\1/p')"
+case "$said:$version" in
+"$version:$version" | :0.[12].* | :0.3.0 | :0.3.0-*) ;;
+*)
+	echo "::error::package.json of $at says version ${said:-nothing}, not $version. Set it, commit it and tag that commit." >&2
+	exit 1
+	;;
+esac
 
 # The version before. One that people are to use is compared with the last such one, not with its own betas.
 case "$version" in
