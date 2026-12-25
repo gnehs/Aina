@@ -1,6 +1,6 @@
 /** The tables this tab's calendars have opened, and dragging on them: `moves.ts` with the real tables behind it. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { isReadOnly } from '../../domain'
+import { isReadOnly, type ProjectId } from '../../domain'
 import { notify } from '../../state/feedback'
 import { hold } from '../../state/unsaved'
 import { getWorkspace, useWorkspace } from '../../state/workspace'
@@ -152,19 +152,25 @@ const having = (ids: ReadonlySet<string>, id: string, yes: boolean): ReadonlySet
  * read since the calendar was drawn, and any with changes that are not saved. They are kept up to date.
  */
 export function useOpenedTables(
-  projectId: string,
+  projects: readonly ProjectId[],
   sources: readonly Source[],
-  clock: number,
 ): ReadonlyMap<string, OpenedTable> {
   useSyncExternalStore(subscribeTouched, () => version)
   // A role that changes moves no clock, and says whether what waits may still be written.
-  const writable = useWorkspace((s) => s.projects.some((p) => p.id === projectId && !isReadOnly(p)))
+  const writable = useWorkspace((s) =>
+    s.projects
+      .filter((p) => projects.includes(p.id) && !isReadOnly(p))
+      .map((p) => p.id)
+      .join(),
+  )
+  const clocks = useWorkspace((s) => s.clocks)
+  const moved = projects.map((id) => clocks[id] ?? 0).join()
   // What was changed on the database's own page and not saved yet shows here too. One that is not on the
   // calendar any more, because it was deleted for one, is asked for nothing once nothing of it waits.
   const unsaved = (s: Source) => heldSession(s.tableId)?.unsaved() ?? false
   const mine = new Map(
     [
-      ...[...touched.values()].filter((s) => s.projectId === projectId && unsaved(s)),
+      ...[...touched.values()].filter((s) => projects.includes(s.projectId) && unsaved(s)),
       ...sources.filter((s) => touched.has(s.tableId) || unsaved(s)),
     ].map((s) => [s.tableId, s]),
   )
@@ -197,14 +203,14 @@ export function useOpenedTables(
   const ask = () => {
     for (const { source, session } of tables) {
       session.setEditable(maySave(source))
-      void follow(session, clock).then((answered) => {
+      void follow(session, clocks[source.projectId] ?? 0).then((answered) => {
         setUnanswered((had) => having(had, source.tableId, !answered))
         if (answered) setRead((had) => having(had, source.tableId, true))
       })
     }
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again when the clock moves or a table joins
-  useEffect(ask, [tables, clock, writable])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: asked again when a clock moves or a table joins
+  useEffect(ask, [tables, moved, writable])
   useTryAgain(
     tables.some(({ source }) => unanswered.has(source.tableId)),
     ask,
