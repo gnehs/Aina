@@ -1626,6 +1626,9 @@ When several agents share this connection (such as several bots on the same plat
     backend: {
       /** A build or a publish that could not try the program out. `detail` is what was said while loading. */
       load: (detail: string) => `The backend failed to load: ${detail}`,
+      /** Not what Bun prints then: a page of addresses, about something the app's author cannot change. */
+      loadMemory:
+        'The backend ran out of memory while loading. Move large files to Files and read them with env.readFile. If the program really needs this much, ask an admin to raise “Memory of one app backend process” under Settings → Terminal, then push a new change',
       busy: 'The place where backends run is very busy. Reopen this page in a moment to try again',
       noDefault: 'server/index.ts has to export default { async fetch(request, env, ctx) { … } }',
       pageOnly: (name: string) =>

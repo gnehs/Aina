@@ -1419,6 +1419,9 @@ const words = {
     backend: {
       /** A build or a publish that could not try the program out. `detail` is what was said while loading. */
       load: (detail: string) => `後端載入時出錯：${detail}`,
+      /** Not what Bun prints then: a page of addresses, about something the app's author cannot change. */
+      loadMemory:
+        '後端載入時記憶體不足。把大的檔案移到檔案庫，用 env.readFile 讀；程式本來就需要這麼多時，請管理員到「設定」的「終端機」，把「APP 後端一個程序的記憶體」調高，再推一次有改動的版本',
       busy: '執行後端的地方現在很忙，過一會兒重新打開這一頁會再試一次',
       noDefault: 'server/index.ts 要 export default { async fetch(request, env, ctx) { … } }',
       pageOnly: (name: string) => `後端不能引用 ${name}，那是畫面用的。@aina/sdk 在後端只有型別、links 和 newRowId`,

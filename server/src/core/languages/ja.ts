@@ -1613,6 +1613,9 @@ const words = {
     backend: {
       /** A build or a publish that could not try the program out. `detail` is what was said while loading. */
       load: (detail: string) => `バックエンドの読み込み中にエラーが起きました：${detail}`,
+      /** Not what Bun prints then: a page of addresses, about something the app's author cannot change. */
+      loadMemory:
+        'バックエンドの読み込み中にメモリが不足しました。大きなファイルはファイルライブラリに移し、env.readFileで読み込んでください。プログラムにそれだけのメモリが必要な場合は、管理者に「設定」の「ターミナル」で「アプリのバックエンド1プロセスのメモリ」を増やしてもらい、そのあと変更を加えてもう一度プッシュしてください',
       busy: 'バックエンドの実行環境が混み合っています。少し待ってからこのページを開き直すと、もう一度試します',
       noDefault: 'server/index.tsには、export default { async fetch(request, env, ctx) { … } }が必要です',
       pageOnly: (name: string) =>
