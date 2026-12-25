@@ -299,6 +299,7 @@ const words = {
     automation: '有自动化失败了',
     test: '这是一条测试通知',
     badSubscription: '这个浏览器给的订阅数据不能用',
+    needsHttps: '这台 Aina 还没有 HTTPS 的网址，不能开通知。请管理员把 HTTPS 的网址加进“设置 → 网址和代理”',
     tooMany: (most: number) => `最多 ${most} 台设备收通知，先移除一台`,
   },
   viewLinks: {

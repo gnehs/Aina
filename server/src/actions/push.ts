@@ -117,7 +117,8 @@ export function createPush(deps: {
   gate: Gate
   secrets: ServerSecrets
   send: Outbound['send']
-  siteUrl: () => string
+  /** Whom the push services are told it is from: an HTTPS address of this Aina. null: it has none. */
+  subject: () => string | null
   /** Whether that login would still let its person in. Asking does not count as using it. */
   loginStands: (userId: UserId, loginId: LoginId) => boolean
   now: () => Date
@@ -187,6 +188,7 @@ export function createPush(deps: {
     device: PushDevice,
     message: { body: string; url: string; tag: string },
     ttlMs: number,
+    subject: string,
   ): Promise<Arrival> {
     if (!URL.canParse(device.endpoint)) return { kind: 'refused' }
     const endpoint = new URL(device.endpoint)
@@ -199,7 +201,7 @@ export function createPush(deps: {
       method: 'POST',
       url: endpoint.href,
       headers: {
-        authorization: await vapidHeader(vapidKey(), endpoint.origin, deps.siteUrl(), at()),
+        authorization: await vapidHeader(vapidKey(), endpoint.origin, subject, at()),
         'content-type': 'application/octet-stream',
         'content-encoding': 'aes128gcm',
         ttl: String(Math.max(1, Math.ceil(ttlMs / 1000))),
@@ -244,10 +246,11 @@ export function createPush(deps: {
 
   async function attempt(job: Job): Promise<void> {
     const device = store.device(job.device)
-    if (!device || device.userId !== job.fact.userId || !concerns(device, job) || !rings(job)) return
+    const subject = deps.subject()
+    if (!device || !subject || device.userId !== job.fact.userId || !concerns(device, job) || !rings(job)) return
     const { plan } = job
     const body = inLanguage(languageOf(device), () => plan.words())
-    const arrival = await post(device, { body, url: plan.url, tag: plan.group }, plan.until - at())
+    const arrival = await post(device, { body, url: plan.url, tag: plan.group }, plan.until - at(), subject)
     if (stop.signal.aborted) return
     record(device, arrival)
     if (arrival.kind !== 'later') return
@@ -317,7 +320,11 @@ export function createPush(deps: {
 
   type Subscription = { readonly endpoint: string; readonly p256dh: string; readonly auth: string }
 
+  /** Apple refuses what is from an address without HTTPS, and one inside a network is not for them to know. */
+  const subjectNow = () => deps.subject() ?? fail.notAllowed(text.push.needsHttps)
+
   function put(session: Session, s: Subscription): PushDeviceId {
+    subjectNow()
     const { userId, loginId } = person(session)
     const url = URL.canParse(s.endpoint) ? new URL(s.endpoint) : null
     const p256dh = Buffer.from(s.p256dh, 'base64url')
@@ -341,7 +348,8 @@ export function createPush(deps: {
     settings(session: Session) {
       const { userId, loginId } = person(session)
       return {
-        publicKey: vapidPublicKey(vapidKey()),
+        /** null: Aina has no HTTPS address, so no device can be told of anything. */
+        publicKey: deps.subject() === null ? null : vapidPublicKey(vapidKey()),
         off: store.muted(userId),
         devices: store
           .devicesOf(userId)
@@ -375,7 +383,7 @@ export function createPush(deps: {
       const device = own(session, id)
       const body = inLanguage(languageOf(device), () => text.push.test)
       const message = { body, url: '/settings/notifications', tag: 'test' }
-      return { problem: record(device, await post(device, message, minute)) }
+      return { problem: record(device, await post(device, message, minute, subjectNow())) }
     },
     /** `screen` is in front of them now, or nothing they could be told of is. */
     seen(session: Session, screen: { readonly node: string } | { readonly automation: ProjectId } | null) {

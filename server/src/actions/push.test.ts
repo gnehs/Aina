@@ -6,7 +6,7 @@ import { text } from '../core/text'
 import { hour, minute, often, setup, stopServices, webhook } from '../testing/automation'
 import { pushService } from '../testing/push'
 import { cleanupTempDirs } from '../testing/tmp'
-import { pushPolicy } from './push'
+import { type PushTiming, pushPolicy } from './push'
 
 setDefaultTimeout(60_000)
 const worlds: { close(): void }[] = []
@@ -18,12 +18,15 @@ afterEach(() => {
 
 const said = text.push
 
-async function world() {
-  const push = pushService()
+async function world(timing: PushTiming = {}) {
+  let clock = Date.now
+  const push = pushService(() => clock())
   const x = await setup({
-    push: { send: push.send, timing: { retryMs: [5, 5] } },
-    origins: ['https://aina.example.com'],
+    push: { send: push.send, timing: { retryMs: [5, 5], ...timing } },
+    // The first is where people open it at home. No push service is told of that one.
+    origins: ['http://192.168.1.5:3000', 'https://aina.example.com'],
   })
+  clock = x.now
   worlds.push(x.w)
   const bo = x.w.user('阿寶')
   x.w.grant(bo, x.projectId, 'develop', x.ann)
@@ -48,7 +51,7 @@ async function world() {
   }
   const settings = (s: Session = x.ann.session) =>
     x.w.ok<{
-      publicKey: string
+      publicKey: string | null
       off: string[]
       devices: { id: PushDeviceId; name: string; current: boolean; sentAt: string | null; problem: string | null }[]
     }>(s, 'account.push_settings', {})
@@ -310,6 +313,30 @@ describe('a device', () => {
     expect((await x.settings(x.bo.session)).devices).toEqual([])
     expect(await renew(x.ann.session, old.endpoint)).toEqual({ renewed: true })
     expect((await x.settings()).devices).toHaveLength(1)
+  })
+})
+
+describe('the address the push services are told of', () => {
+  const subjectOf = (header = '') =>
+    (JSON.parse(Buffer.from(header.split('.')[1] ?? '', 'base64url').toString()) as { sub: string }).sub
+
+  test('is the first on HTTPS, not the first', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    await (await x.failing()).fail()
+    expect(x.push.requests.map((r) => subjectOf(r.headers.authorization))).toEqual(['https://aina.example.com'])
+  })
+
+  test('without one nothing can be turned on, and what was on is told nothing', async () => {
+    const x = await world()
+    const d = await x.push.subscribe(x.w, x.ann.session)
+    x.w.aina.settings.save(new Map([['origins', 'http://192.168.1.5:3000']]), null, new Date().toISOString())
+    expect((await x.settings()).publicKey).toBeNull()
+    const refused = { ok: false, error: { code: 'not_allowed', message: said.needsHttps } }
+    expect(await x.w.invoke(x.bo.session, 'account.push_subscribe', x.push.browser())).toMatchObject(refused)
+    expect(await x.w.invoke(x.ann.session, 'account.push_test', { deviceId: d.id })).toMatchObject(refused)
+    await (await x.failing()).fail()
+    expect(x.push.requests).toEqual([])
   })
 })
 

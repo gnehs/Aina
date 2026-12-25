@@ -305,6 +305,7 @@ const words = {
     automation: '有自動化失敗了',
     test: '這是一則測試通知',
     badSubscription: '這個瀏覽器給的訂閱資料不能用',
+    needsHttps: '這台 Aina 還沒有 HTTPS 的網址，不能開通知。請管理員把 HTTPS 的網址加進「設定 → 網址和代理」',
     tooMany: (most: number) => `最多 ${most} 台裝置收通知，先移除一台`,
   },
   viewLinks: {

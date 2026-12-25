@@ -345,6 +345,8 @@ const words = {
     automation: 'An automation failed',
     test: 'This is a test notification',
     badSubscription: 'This browser gave a subscription that can’t be used',
+    needsHttps:
+      'This Aina has no HTTPS address, so notifications can’t be turned on. Ask an admin to add one under “Settings → Address and proxy”.',
     tooMany: (most: number) => `At most ${most} devices can get notifications. Remove one first.`,
   },
   viewLinks: {

@@ -56,6 +56,7 @@ import { clientAddress, type TrustedProxies } from './core/client-address'
 import { Abort, fail } from './core/errors'
 import type { TokenId } from './core/ids'
 import { type Language, original } from './core/languages'
+import { httpsOrigin } from './core/origins'
 import type { OpenedAddress } from './core/reach'
 import { settingWords } from './core/setting-words'
 import { givenBy, isSettingId, meaning, type SettingTexts, startupSettings } from './core/settings'
@@ -293,7 +294,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     gate,
     secrets: serverSecrets,
     send: site.push?.send ?? pushOutbound.send,
-    siteUrl,
+    subject: () => httpsOrigin(origins()),
     loginStands: (userId, loginId) => loginStands(aina, userId, loginId, now()),
     now,
     log: (message, error) => console.error(message, error),

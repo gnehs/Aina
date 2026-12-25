@@ -10,6 +10,7 @@ import {
   verifyRegistrationResponse,
 } from '@simplewebauthn/server'
 import type { UserId } from '../core/ids'
+import { isHttps, sitesOf } from '../core/origins'
 import { z } from '../core/schema'
 import { isPast } from '../core/time'
 import type { AinaDb, ChallengePurpose, PasskeyFacts } from '../store/aina-db'
@@ -23,14 +24,7 @@ import { hashToken } from './session'
 export type RelyingParty = { readonly id: string; readonly name: string; readonly origins: readonly string[] }
 
 export function relyingParty(origins: readonly string[]): RelyingParty | null {
-  const usable = origins.flatMap((o) => {
-    try {
-      const u = new URL(o)
-      return u.protocol === 'https:' || u.hostname === 'localhost' ? [u] : []
-    } catch {
-      return []
-    }
-  })
+  const usable = sitesOf(origins).filter((u) => isHttps(u) || u.hostname === 'localhost')
   const first = usable[0]
   if (!first) return null
   const id = first.hostname

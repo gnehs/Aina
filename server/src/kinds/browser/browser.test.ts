@@ -1530,9 +1530,9 @@ describe('a person who is away is told (docs/decisions/72)', () => {
   const help = { why: 'login', message: '請登入某某訂位網站', waitSeconds: 0 }
 
   async function away() {
-    const push = pushService()
     let t = Date.now()
-    const x = await desk({ push: { send: push.send }, now: () => new Date(t) })
+    const push = pushService(() => t)
+    const x = await desk({ push: { send: push.send }, now: () => new Date(t), origins: ['https://aina.example.com'] })
     const bob = x.w.user('阿寶')
     x.w.grant(bob, x.project, 'develop', x.ann)
     const mine = await push.subscribe(x.w, x.ann.session)

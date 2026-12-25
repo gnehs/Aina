@@ -1,5 +1,9 @@
-/** Stands in for the push services, and for the browsers that subscribed with them. Nothing leaves this machine. */
+/**
+ * Stands in for the push services, and for the browsers that subscribed with them. Nothing leaves this machine.
+ * It refuses with 400 what the strictest of the real ones refuses, so a message that arrives here is a good one.
+ */
 import { createDecipheriv, createECDH, type ECDH, hkdfSync, randomBytes } from 'node:crypto'
+import { jwtVerify } from 'jose'
 import type { OutRequest, Sent } from '../actions/outbound'
 import type { Session } from '../core/actor'
 import type { PushDeviceId } from '../core/ids'
@@ -28,8 +32,35 @@ export function openPush(body: Uint8Array, own: ECDH, auth: Buffer): string {
 export type Message = { readonly title: string; readonly body: string; readonly url: string; readonly tag: string }
 export type Answering = number | Omit<Extract<Sent, { ok: false }>, 'host'>
 
-export function pushService() {
+const day = 24 * 60 * 60
+
+/** What is wrong with a request, as RFC 8030, 8188 and 8292 have it, or null. */
+export async function wrongWith({ method, url, headers, body }: OutRequest, now: number): Promise<string | null> {
+  if (method !== 'POST' || !body) return 'method'
+  if (headers['content-encoding'] !== 'aes128gcm') return 'content-encoding'
+  if (!/^\d{1,10}$/.test(headers.ttl ?? '')) return 'ttl'
+  if (!['very-low', 'low', 'normal', 'high'].includes(headers.urgency ?? '')) return 'urgency'
+  if (headers.topic !== undefined && !/^[A-Za-z0-9_-]{1,32}$/.test(headers.topic)) return 'topic'
+  const [, token = '', key = ''] = headers.authorization?.match(/^vapid t=([\w.-]+), k=([\w-]+)$/) ?? []
+  const point = Buffer.from(key, 'base64url')
+  if (point.length !== 65) return 'key'
+  const [x, y] = [point.subarray(1, 33).toString('base64url'), point.subarray(33).toString('base64url')]
+  const said = await jwtVerify(token, { kty: 'EC', crv: 'P-256', x, y }, { currentDate: new Date(now) }).catch(
+    () => null,
+  )
+  if (!said) return 'signature'
+  const { aud, sub, exp } = said.payload
+  if (aud !== new URL(url).origin) return 'aud'
+  if (typeof exp !== 'number' || exp - now / 1000 > day) return 'exp'
+  // Apple's refuses an address of this machine.
+  if (!sub || !/^(https:\/\/(?!localhost\b)|mailto:).+/.test(sub)) return 'sub'
+  return null
+}
+
+/** `clock`: the one Aina goes by in the test. */
+export function pushService(clock: () => number = Date.now) {
   const requests: OutRequest[] = []
+  const taken = new Set<OutRequest>()
   const keys = new Map<string, { own: ECDH; auth: Buffer }>()
   let answer: (r: OutRequest) => Answering | Promise<Answering> = () => 201
   let made = 0
@@ -47,8 +78,9 @@ export function pushService() {
     requests,
     async send(r: OutRequest): Promise<Sent> {
       requests.push(r)
-      const said = await answer(r)
+      const said = (await wrongWith(r, clock())) === null ? await answer(r) : 400
       if (typeof said !== 'number') return { ...said, host: 'push.example.com' }
+      if (said >= 200 && said < 300) taken.add(r)
       return { ok: true, host: 'push.example.com', status: said, headers: {}, text: '', cut: false }
     },
     answers(fn: typeof answer) {
@@ -63,7 +95,7 @@ export function pushService() {
     },
     /** What arrived at each, read with its keys. */
     messages(endpoint?: string): Message[] {
-      return requests.flatMap((r) => {
+      return [...taken].flatMap((r) => {
         const to = keys.get(r.url)
         if (!to || !r.body || (endpoint && r.url !== endpoint)) return []
         return [JSON.parse(openPush(r.body, to.own, to.auth)) as Message]

@@ -1694,6 +1694,7 @@ export const text = {
     removeNamed: (device: string) => `移除 ${device}`,
     removed: (device: string) => `${device} 不會再收到通知`,
     cannot: {
+      noHttps: '這台 Aina 還沒有 HTTPS 的網址，不能開通知。請管理員把 HTTPS 的網址加進「設定 → 網址和代理」。',
       insecure: '這個網址是 HTTP，瀏覽器不給通知。請改用 HTTPS 的網址開啟 Aina。',
       homeScreen:
         'iPhone 和 iPad 要先把 Aina 加到主畫面：在 Safari 按分享按鈕，選「加入主畫面」，再從主畫面打開 Aina，回到這一頁開啟。',

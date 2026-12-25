@@ -1753,6 +1753,8 @@ export const text: WebWords = {
     removeNamed: (device: string) => `${device} を削除`,
     removed: (device: string) => `${device} には通知が届かなくなります`,
     cannot: {
+      noHttps:
+        'このAinaには HTTPS のURLがないため、通知をオンにできません。管理者に「設定 → URLとプロキシ」への追加を依頼してください。',
       insecure: 'このアドレスは HTTP のため、ブラウザーは通知を使えません。HTTPS のアドレスでAinaを開いてください。',
       homeScreen:
         'iPhone と iPad では、先にAinaをホーム画面に追加してください。Safariの共有ボタンから「ホーム画面に追加」を選び、ホーム画面からAinaを開いて、このページでオンにします。',
