@@ -320,7 +320,7 @@ APP 开在 `<Aina 的网址>/app/<名称>/`，预览多一段 `preview/<第几�
   - 只能用 npm 上公开的、给浏览器用的软件包。要 Node 内置模块的、原生模块、git 或本机路径的都不行，构建错误会说是哪一个。
   - 软件包的 CSS 自己引用：`import 'leaflet/dist/leaflet.css'`。字体和图片会一起打包。
   - 图表、表格、对话框和日期先看 `@aina/ui` 有没有。软件包越少，APP 开得越快。
-- TypeScript、JSX、CSS（含 `*.module.css`）、JSON、图片、字体、音频、视频。用相对路径引用，不支持 tsconfig 的 paths。
+- TypeScript、JSX、CSS（含 `*.module.css`）、JSON、图片、字体、音频、视频。用相对路径引用，不支持 tsconfig 的 paths。只有后端能引用 `.wasm`（repo 和软件包里的），得到 `WebAssembly.Module`，和 Workers 一样。
 - 不能从外部加载程序、样式和字体，放进 repo。图片和数据要从外部来时看“连外部网站”。
 - 不能用 worker、service worker、iframe、`eval` 和 HTML 里的行内 script，也不能自己开新窗口或把整页带到别的网址。连到别的网站看“外部链接”。
 - `localStorage` 和 `sessionStorage` 刷新就清空，cookie 和 IndexedDB 不能用。要留下来的东西写进数据库。
