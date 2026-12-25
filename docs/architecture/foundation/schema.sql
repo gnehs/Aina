@@ -730,6 +730,15 @@ UPDATE app_keys SET declared_write = write;
 -- 介面語言（決定 59）。NULL 是沒有選過：網頁跟著瀏覽器，AI 夥伴讀到的跟著伺服器的預設語言。
 ALTER TABLE users ADD COLUMN language TEXT;
 
+-- migrations/aina/0011_project_order.sql
+-- 側邊欄裡專案的順序，每個人排自己的。沒有列就是還沒排過，排在排過的後面。
+CREATE TABLE project_places (
+  user_id    TEXT NOT NULL REFERENCES users(id),
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  place      INTEGER NOT NULL,
+  PRIMARY KEY (user_id, project_id)
+) WITHOUT ROWID;
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================

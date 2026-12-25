@@ -348,6 +348,14 @@ export function createServices(deps: ServiceDeps) {
         }),
       }))
     },
+    /** `after` null: first of all. A project they cannot see is answered like one that does not exist. */
+    move(session: Session, id: ProjectId, after: ProjectId | null) {
+      const actor = humanOf(session)
+      const seen = new Set(gate.readable(session).map((h) => h.project.id))
+      if (!seen.has(id) || (after !== null && !seen.has(after))) fail.notFound()
+      aina.placeProject(actor.userId, id, after)
+      return {}
+    },
     /**
      * How the list and the trees someone has on the screen are now, in as few bytes as it takes to see that
      * one of them changed. Only the projects asked about are opened; one they cannot read is left out.

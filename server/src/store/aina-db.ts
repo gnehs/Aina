@@ -431,6 +431,21 @@ export function createAinaDb(db: Db) {
     appsLiveFrom: r.apps_live_from,
   })
 
+  /**
+   * Candidates only: decide() still runs on each. Owned plus joined, in the person's own order: those
+   * they placed first, then the others oldest first, so a new project comes last.
+   */
+  const projectIdsFor = (user: UserId): ProjectId[] =>
+    db
+      .all<{ id: ProjectId }>(
+        `SELECT mine.id FROM (SELECT id FROM projects WHERE owner_id = ?1
+           UNION SELECT project_id AS id FROM members WHERE user_id = ?1) AS mine
+         LEFT JOIN project_places AS placed ON placed.user_id = ?1 AND placed.project_id = mine.id
+         ORDER BY placed.place IS NULL, placed.place, mine.id`,
+        [user],
+      )
+      .map((r) => r.id)
+
   /** Refused for a project deleted while the caller was waiting: its event would stay here for good. */
   const queueEvent = (project: ProjectId, event: ChangeRecord) => {
     if (!db.get('SELECT 1 AS x FROM projects WHERE id = ?', [project])) fail.notFound()
@@ -1120,16 +1135,22 @@ export function createAinaDb(db: Db) {
       )
     },
 
-    /** Candidates only: decide() still runs on each. Owned plus joined, oldest first. */
-    projectIdsFor(user: UserId): ProjectId[] {
-      return db
-        .all<{ id: ProjectId }>(
-          `SELECT id FROM projects WHERE owner_id = ?1
-           UNION SELECT project_id AS id FROM members WHERE user_id = ?1
-           ORDER BY id`,
-          [user],
-        )
-        .map((r) => r.id)
+    projectIdsFor,
+
+    /** Puts `project` right after `after` in this person's order, first of all for null. */
+    placeProject(user: UserId, project: ProjectId, after: ProjectId | null): void {
+      if (project === after) return
+      db.tx(() => {
+        const order = projectIdsFor(user).filter((id) => id !== project)
+        order.splice(after === null ? 0 : order.indexOf(after) + 1, 0, project)
+        order.forEach((id, place) => {
+          db.run(
+            `INSERT INTO project_places (user_id, project_id, place) VALUES (?, ?, ?)
+             ON CONFLICT (user_id, project_id) DO UPDATE SET place = excluded.place`,
+            [user, id, place],
+          )
+        })
+      })
     },
 
     createProject(p: ProjectFacts & { createdReason: string | null }, event: ChangeRecord): void {

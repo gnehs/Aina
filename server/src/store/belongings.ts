@@ -39,6 +39,7 @@ export const projectRows: readonly ProjectRows[] = [
   { table: 'token_projects', where: 'project_id = ?' },
   { table: 'members', where: 'project_id = ?' },
   { table: 'event_outbox', where: 'project_id = ?' },
+  { table: 'project_places', where: 'project_id = ?' },
   { table: 'projects', where: 'id = ?' },
 ]
 
