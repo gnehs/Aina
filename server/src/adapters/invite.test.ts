@@ -60,7 +60,7 @@ test('an invite opens a form, makes an account, and works once', async () => {
       notice: null,
     },
   })
-  expect(await (await b.action('projects.list')).json()).toEqual({ ok: true, value: { projects: [] } })
+  expect(await (await b.action('projects.list')).json()).toEqual({ ok: true, value: { projects: [], sections: [] } })
   expect(
     (await browser(w).postJson('/auth/password', { username: 'bob', password: '一二三四五六七八九十' })).status,
   ).toBe(200)
