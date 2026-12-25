@@ -9,7 +9,15 @@ import { createWorld, type WorldOptions } from '../../testing/world'
 
 afterEach(cleanupTempDirs)
 
-type Item = { rowId: string; title: string; start: string; end?: string; tableId: string; column: string }
+type Item = {
+  rowId: string
+  title: string
+  start: string
+  end?: string
+  label?: string
+  tableId: string
+  column: string
+}
 type Project = {
   projectId: ProjectId
   basis: number
@@ -91,6 +99,26 @@ test('the events of every project a person can open, with where each is from, in
     ['晚餐', '旅行安排', '行程', '資料表 1', '日期'],
   ])
   expect(Object.keys(listed.basis).sort()).toEqual([projectId, other].sort())
+  w.close()
+})
+
+test('a second date column is named beside its events, and list_events names every column', async () => {
+  const { w, ann, node, act, write, events, list } = await setup()
+  const nodeId = await node('database', '行程')
+  await act('database.change_schema', { nodeId, ops: [{ op: 'add', name: '付款期限', type: 'date' }] })
+  const add = (name: string, date: string) =>
+    act('database.change_view', { nodeId, change: { op: 'add', name, type: 'calendar' }, config: { date } })
+  await add('月曆', '日期')
+  await add('付款', '付款期限')
+  await write(nodeId, [{ cells: { 名稱: '嵐山小火車', 日期: '2026-04-12', 付款期限: '2026-04-09' } }])
+  expect((await events())[0]?.events.map((e) => [e.start, e.label])).toEqual([
+    ['2026-04-09', '付款期限'],
+    ['2026-04-12', undefined],
+  ])
+  expect((await list(ann.session)).events.map((e) => [e.start, e.column])).toEqual([
+    ['2026-04-09', '付款期限'],
+    ['2026-04-12', '日期'],
+  ])
   w.close()
 })
 
