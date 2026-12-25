@@ -42,6 +42,7 @@ import { leaveSwitcher, rowMenu, setPanel } from '../overlays'
 import { AgentAvatar, faceOf } from '../parts'
 import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
 import { placeFor, type Zone, zoneAt } from './file-drop'
+import { useFoldWhileDragging } from './fold-while-dragging'
 import { holdToDrag } from './long-press'
 import { buildSection, landingOf, type SectionModel } from './rows'
 
@@ -60,6 +61,8 @@ type Ctx = {
 type FileOver = { readonly key: string; readonly zone: Zone }
 const TreeContext = createContext<Ctx | null>(null)
 
+const noneOpen: readonly string[] = []
+
 const emptyMeta: RowMeta = { label: '', branch: false, expanded: false, current: false, position: 1, setSize: 1 }
 
 export function SectionTree({
@@ -75,10 +78,11 @@ export function SectionTree({
 }) {
   const trees = useWorkspace((s) => s.trees)
   const expanded = useWorkspace((s) => s.expanded)
-  const model = useMemo(
-    () => buildSection(projects, trees, expanded, currentKey),
-    [projects, trees, expanded, currentKey],
-  )
+  const root = useRef<HTMLDivElement>(null)
+  const fold = useFoldWhileDragging(root)
+  // Folded for the drag only: what is open is saved on the device and stays as it is.
+  const open = fold.folded ? noneOpen : expanded
+  const model = useMemo(() => buildSection(projects, trees, open, currentKey), [projects, trees, open, currentKey])
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id as string, p])), [projects])
   const nodeMap = useMemo(() => {
     const m = new Map<string, TreeNode>()
@@ -141,7 +145,6 @@ export function SectionTree({
 
   /** The row that has the focus, and the tree it was in: when someone else deletes it, the focus stays beside it. */
   const focused = useRef<string | null>(null)
-  const root = useRef<HTMLDivElement>(null)
   const shown = useRef(model)
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new model takes a row away
   useLayoutEffect(() => {
@@ -225,8 +228,10 @@ export function SectionTree({
       case 'move':
         return text.reorder.move(m.label, m.level, m.position, m.total, m.parent)
       case 'drop':
+        fold.ended('drop')
         return text.reorder.drop(m.label, m.position, m.total, m.parent)
       case 'cancel':
+        fold.ended('cancel')
         return text.reorder.cancel(m.label)
     }
   }
@@ -295,6 +300,7 @@ export function SectionTree({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: files are dragged here; the menus import without dragging */}
       <div
         ref={root}
+        style={fold.style}
         onFocus={(e) => {
           focused.current = e.target.dataset.rowKey ?? null
         }}
@@ -326,6 +332,9 @@ export function SectionTree({
               return (
                 <>
                   {moving?.keys.length ? <HoldTrees /> : null}
+                  {movingKey && moving?.pointer && moving.keys.length && parseKey(movingKey).kind === 'project' ? (
+                    <FoldProjects start={() => fold.start(movingKey)} stop={fold.stop} />
+                  ) : null}
                   {rows
                     .filter((r) => visibleKeys.has(r.key))
                     .map((r) => (
@@ -344,6 +353,16 @@ export function SectionTree({
 
 function HoldTrees() {
   useEffect(workspace.holdTrees, [])
+  return null
+}
+
+/** There for as long as a project is being dragged. */
+function FoldProjects({ start, stop }: { start: () => void; stop: () => void }) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one drag, measured once
+  useLayoutEffect(() => {
+    start()
+    return stop
+  }, [])
   return null
 }
 

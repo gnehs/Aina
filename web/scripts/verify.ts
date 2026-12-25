@@ -271,35 +271,51 @@ async function shot(page: Page, run: Run, name: string, clip?: Rect) {
   await page.screenshot({ path: join(dir, `${name}.png`), clip })
 }
 
-/** Drags a row until the pointer is at `toY`: with the mouse, or on touch by holding it first. */
-async function drag(page: Page, context: BrowserContext, run: Run, source: Locator, toY: number, picture: string) {
+/** Picks a row up where its name is: with the mouse, or on touch by holding it. */
+async function pickUp(page: Page, context: BrowserContext, run: Run, source: Locator) {
   const from = await source.boundingBox()
   const label = await source.locator('.tree-label').boundingBox()
   assert(from && label, 'the row and its label are visible')
   const x = label.x + Math.min(label.width / 2, 40)
-  const y0 = from.y + from.height / 2
-  const steps = async (move: (y: number) => Promise<unknown>) => {
-    for (let i = 1; i <= 12; i++) {
-      await move(y0 + ((toY - y0) * i) / 12)
-      await page.waitForTimeout(16)
-    }
-    await page.waitForTimeout(120)
-    await shot(page, run, picture)
-  }
-  if (!run.mobile) {
-    await page.mouse.move(x, y0)
+  let y = from.y + from.height / 2
+  let move: (to: number) => Promise<unknown>
+  let drop: () => Promise<unknown>
+  if (run.mobile) {
+    const cdp = await context.newCDPSession(page)
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', to?: number) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: to === undefined ? [] : [{ x, y: to }] })
+    await touch('touchStart', y)
+    await page.waitForTimeout(550)
+    move = (to) => touch('touchMove', to)
+    drop = () => touch('touchEnd')
+  } else {
+    await page.mouse.move(x, y)
     await page.mouse.down()
-    await steps((y) => page.mouse.move(x, y))
-    await page.mouse.up()
-    return
+    move = (to) => page.mouse.move(x, to)
+    drop = () => page.mouse.up()
   }
-  const cdp = await context.newCDPSession(page)
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y }] })
-  await touch('touchStart', y0)
-  await page.waitForTimeout(550)
-  await steps((y) => touch('touchMove', y))
-  await touch('touchEnd')
+  return {
+    /** Where the pointer was put down. */
+    y,
+    drop,
+    async moveTo(toY: number) {
+      const at = y
+      for (let i = 1; i <= 12; i++) {
+        await move(at + ((toY - at) * i) / 12)
+        await page.waitForTimeout(16)
+      }
+      y = toY
+      await page.waitForTimeout(120)
+    },
+  }
+}
+
+/** Drags a row until the pointer is at `toY`. */
+async function drag(page: Page, context: BrowserContext, run: Run, source: Locator, toY: number, picture: string) {
+  const held = await pickUp(page, context, run, source)
+  await held.moveTo(toY)
+  await shot(page, run, picture)
+  await held.drop()
 }
 
 async function renameInTree(page: Page, name: string, to: string) {
@@ -536,34 +552,84 @@ async function flow(page: Page, context: BrowserContext, run: Run, step: Step, f
     }
     await is(below, 'a new project comes last')
 
-    const head = await (await row(page, projectName)).boundingBox()
-    assert(head, 'rows have boxes')
-    await drag(page, context, run, await row(page, other), head.y + head.height / 2 - 8, '07b-dragging-project-up')
-    await is(above, 'dragged above the open project')
+    const rows = page.getByRole('tree', { name: tree }).getByRole('treeitem')
+    const pages = rows.and(page.locator(':not([aria-level="1"])'))
+    const boxOf = async (name: string) => {
+      const box = await (await row(page, name)).boundingBox()
+      assert(box, `${name} has a box`)
+      return box
+    }
+    const seen = async (name: string, when: string) => {
+      const inView = await (await row(page, name)).evaluate((e) => {
+        const { top, bottom } = e.getBoundingClientRect()
+        const list = e.closest('.sidebar-scroll')?.getBoundingClientRect()
+        return !!list && top >= list.top - 1 && bottom <= list.bottom + 1
+      })
+      assert(inView, `${when}: ${name} is on the screen`)
+    }
+    assert((await pages.count()) > 1, 'several pages show above the held project')
+
+    /**
+     * Picks a project up and moves it one row past its neighbor, folded as it is by then. `towards` is
+     * -1 for up and 1 for down.
+     */
+    const pass = async (name: string, towards: -1 | 1, picture: string, wanted: string[]) => {
+      const start = await boxOf(name)
+      const order = await these()
+      const held = await pickUp(page, context, run, await row(page, name))
+      await held.moveTo(held.y + towards * 8)
+      await pages.first().waitFor({ state: 'detached' })
+      const now = await boxOf(name)
+      assert(Math.abs(now.y - start.y) <= 3, `the held row stays by the pointer: ${start.y} then ${now.y}`)
+      assert((await rows.and(page.locator('[aria-expanded="true"]')).count()) === 0, 'every project shows folded')
+      const projects = order.filter((l) => l === projectName || l === other)
+      assert(JSON.stringify(await these()) === JSON.stringify(projects), `not moved yet: ${await these()}`)
+      // Past the neighbor's middle, which is where it gives way.
+      await held.moveTo(held.y + towards * (start.height + 4))
+      await shot(page, run, picture)
+      await held.drop()
+      await is(wanted, `one row moved ${name}`)
+      await seen(name, 'after the drop')
+    }
+
+    await pass(other, -1, '07b-dragging-project-up', above)
     await open()
     await is(above, 'the order survived a reload')
 
-    const last = await page
-      .getByRole('tree', { name: tree })
-      .getByRole('treeitem', { name: whole.at(-1) })
-      .boundingBox()
-    assert(last, 'rows have boxes')
-    await drag(page, context, run, await row(page, other), last.y + last.height / 2 + 8, '07c-dragging-project-down')
-    await is(below, 'dragged below all that is in the open project')
+    await pass(other, 1, '07c-dragging-project-down', below)
+    await open()
+    await is(below, 'the order survived a reload')
 
-    const after = await (await row(page, other)).boundingBox()
-    assert(after, 'rows have boxes')
-    await drag(
-      page,
-      context,
-      run,
-      await row(page, projectName),
-      after.y + after.height / 2 + 8,
-      '07d-dragging-open-project',
-    )
-    await is(above, 'the open project dragged, with all that is in it')
+    await pass(projectName, 1, '07d-dragging-open-project', above)
     await open()
     await is(above, 'its new place survived a reload')
+
+    if (!run.mobile) {
+      // Short enough that the list scrolls, so there is a scroll position to lose.
+      await page.setViewportSize({ width: run.width, height: 240 })
+      const list = page.locator('.sidebar-scroll')
+      await list.evaluate((e) => {
+        e.scrollTop = e.scrollHeight
+      })
+      const layout = async () => ({
+        scrolled: await list.evaluate((e) => e.scrollTop),
+        tops: await rows.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top)),
+      })
+      const before = await layout()
+      assert(before.scrolled > 0, `the list is scrolled: ${before.scrolled}`)
+      const held = await pickUp(page, context, run, await row(page, projectName))
+      const box = await list.boundingBox()
+      assert(box, 'the list has a box')
+      await held.moveTo(box.y + 4)
+      await pages.first().waitFor({ state: 'detached' })
+      await page.waitForFunction((was) => document.querySelector('.sidebar-scroll')?.scrollTop !== was, before.scrolled)
+      await page.keyboard.press('Escape')
+      await held.drop()
+      await is(above, 'Escape puts the order back')
+      const after = await layout()
+      assert(JSON.stringify(after) === JSON.stringify(before), `as it was: ${JSON.stringify([before, after])}`)
+      await page.setViewportSize({ width: run.width, height: run.height })
+    }
 
     if (!run.mobile) {
       const lifted = page.locator('[role="treeitem"][data-moving]').first()
