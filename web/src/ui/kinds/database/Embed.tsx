@@ -27,8 +27,8 @@ import type { OpenEditor } from './editing'
 import { follow, placeOf } from './embedded'
 import { Gallery } from './Gallery'
 import type { TableLook } from './look'
-import { Month } from './Month'
 import { useNames } from './names'
+import { RowMonth } from './RowMonth'
 import { RowWindows, useCalledOffDeletes, useRowWork } from './rows'
 import type { TableSession, TableState } from './session'
 import { pageLook, pastSession, sessionFor, showPastView } from './sessions'
@@ -375,7 +375,7 @@ function Shown({
   } else if (type === 'calendar' && dateColumn) {
     body = (
       <>
-        <Month
+        <RowMonth
           {...laid}
           key={view.id}
           rows={rows}

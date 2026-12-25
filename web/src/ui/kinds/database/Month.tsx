@@ -1,13 +1,21 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
-/** The rows on a calendar, by one date column. */
+/** Things on a calendar, a month at a time. */
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
-import { type CSSProperties, type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Column, TableRow } from '../../../../../server/src/kinds/database/model'
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
 import { clampDay, dayNumber, dayOf, monthFrom, onDay, today, weeksOf } from './dates'
 import { startDrag } from './drag'
-import { type LaidProps, RowList, titleOf, Undated, useMoved } from './laid'
+import { RowList, useMoved } from './laid'
+import type { CalendarItem } from './month-layout'
 import { showDate } from './values'
 
 const t = text.database.views
@@ -27,51 +35,44 @@ function nearestTo(days: Iterable<string>, month: string): string | null {
   return best
 }
 
-type Event = { readonly row: TableRow; readonly time: string }
-
 export function Month({
-  rows,
-  columns,
-  column,
-  editable,
+  items,
   compact,
   onOpen,
-  onDate,
+  onMove,
   onAdd,
-  still = false,
   memory,
-}: LaidProps & {
-  column: Column
-  onDate: (rowId: string, from: string, to: string) => void
-  onAdd: (day: string) => void
+  tools,
+}: {
+  items: readonly CalendarItem[]
+  compact: boolean
+  onOpen: (id: string) => void
+  onMove: (id: string, from: string, to: string) => void
+  /** Adds something on a day. Without it no day has a button for that. */
+  onAdd?: ((day: string) => void) | undefined
   /** Where it was left, written as it changes, for one that may be drawn anew at any moment. */
   memory?: { month?: string; picked?: string } | undefined
+  /** Stands after the buttons that turn the months. */
+  tools?: ReactNode
 }) {
-  const movable = editable && !still
   const now = today()
   const root = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLDivElement>(null)
   const ghost = useRef<HTMLDivElement>(null)
-  const [carried, setCarried] = useState<TableRow | null>(null)
+  const [carried, setCarried] = useState<CalendarItem | null>(null)
   const { said, moved } = useMoved(root)
-  const [byDay, undated] = useMemo(() => {
-    const days = new Map<string, Event[]>()
-    const none: TableRow[] = []
-    for (const row of rows) {
-      const value = row.cells[column.id]
-      if (typeof value !== 'string') {
-        none.push(row)
-        continue
-      }
-      const day = value.slice(0, 10)
-      const event = { row, time: value.slice(11) }
+  const byDay = useMemo(() => {
+    const days = new Map<string, CalendarItem[]>()
+    for (const item of items) {
+      const day = item.start.slice(0, 10)
       const list = days.get(day)
-      if (list) list.push(event)
-      else days.set(day, [event])
+      if (list) list.push(item)
+      else days.set(day, [item])
     }
-    for (const list of days.values()) list.sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0))
-    return [days, none] as const
-  }, [rows, column.id])
+    const time = (item: CalendarItem) => item.start.slice(11)
+    for (const list of days.values()) list.sort((a, b) => (time(a) < time(b) ? -1 : time(a) > time(b) ? 1 : 0))
+    return days
+  }, [items])
 
   /** Opens where there is something to see: this month, or the nearest one that has anything. */
   const [opened] = useState(() => nearestTo(byDay.keys(), monthFrom(now)) ?? now)
@@ -94,37 +95,36 @@ export function Month({
     return () => observer.disconnect()
   }, [weeks.length])
 
-  const move = (row: TableRow, day: string) => {
-    const value = row.cells[column.id]
-    if (typeof value !== 'string' || value.startsWith(day)) return
-    const next = onDay(value, day)
-    onDate(row.id, value, next)
-    moved(row.id, titleOf(row, columns), next)
+  const move = ({ id, title, start }: CalendarItem, day: string) => {
+    if (start.startsWith(day)) return
+    const next = onDay(start, day)
+    onMove(id, start, next)
+    moved(id, title, next)
   }
   const show = (day: string) => {
     setMonth(monthFrom(day))
     setPicked(day)
   }
 
-  const eventButton = ({ row, time }: Event, day: string) => (
+  const eventButton = (item: CalendarItem, day: string) => (
     <button
-      key={row.id}
+      key={item.id}
       type="button"
       className="db-event"
-      data-row={row.id}
-      {...dataAttrs({ 'data-carried': carried?.id === row.id })}
-      aria-description={movable ? t.monthKeys : undefined}
-      onClick={() => onOpen(row.id)}
+      data-row={item.id}
+      {...dataAttrs({ 'data-carried': carried?.id === item.id })}
+      aria-description={item.movable ? t.monthKeys : undefined}
+      onClick={() => onOpen(item.id)}
       onKeyDown={(e: KeyboardEvent) => {
         const by = STEPS[e.key]
-        if (!movable || !e.shiftKey || by === undefined) return
+        if (!item.movable || !e.shiftKey || by === undefined) return
         e.preventDefault()
         const to = dayOf(clampDay(dayNumber(day) + by))
         show(to)
-        move(row, to)
+        move(item, to)
       }}
       onPointerDown={(e) => {
-        if (!movable) return
+        if (!item.movable) return
         let over: HTMLElement | null = null
         const mark = (el: HTMLElement | null) => {
           if (over === el) return
@@ -133,7 +133,7 @@ export function Month({
           over = el
         }
         startDrag(e, {
-          onStart: () => setCarried(row),
+          onStart: () => setCarried(item),
           onMove({ x, y }) {
             ghost.current?.style.setProperty('translate', `${x + 8}px ${y + 8}px`)
             mark(document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-day]') ?? null)
@@ -142,17 +142,17 @@ export function Month({
             const to = over?.dataset.day
             mark(null)
             setCarried(null)
-            if (drop && to) move(row, to)
+            if (drop && to) move(item, to)
           },
         })
       }}
     >
-      {time ? <span className="db-event-time">{time}</span> : null}
-      <span className="db-event-name">{titleOf(row, columns)}</span>
+      {item.start.length > 10 ? <span className="db-event-time">{item.start.slice(11)}</span> : null}
+      <span className="db-event-name">{item.title}</span>
     </button>
   )
   const add = (day: string) =>
-    editable ? (
+    onAdd ? (
       <IconButton className="db-day-add" label={t.addOn(showDate(day))} onClick={() => onAdd(day)}>
         <AinaIcon name="add" />
       </IconButton>
@@ -178,7 +178,7 @@ export function Month({
             {t.nearest(nearest)}
           </Button>
         ) : null}
-        <Undated rows={undated} columns={columns} onOpen={onOpen} />
+        {tools}
       </div>
       <div className="db-weekdays" aria-hidden="true">
         {t.weekdays.map((d) => (
@@ -207,8 +207,8 @@ export function Month({
               >
                 {number}
                 <span className="db-dots" aria-hidden="true">
-                  {list.slice(0, 3).map(({ row }) => (
-                    <i key={row.id} />
+                  {list.slice(0, 3).map(({ id }) => (
+                    <i key={id} />
                   ))}
                 </span>
               </button>
@@ -228,7 +228,7 @@ export function Month({
                   <PopoverTrigger className="db-day-more">{t.moreOn(list.length - cut)}</PopoverTrigger>
                   <PopoverContent className="aina-popover db-popover" sideOffset={4}>
                     <PopoverTitle className="aina-popover-title">{showDate(day)}</PopoverTitle>
-                    <RowList rows={list.map((x) => x.row)} columns={columns} onOpen={onOpen} />
+                    <RowList items={list} onOpen={onOpen} />
                   </PopoverContent>
                 </Popover>
               ) : null}
@@ -248,7 +248,7 @@ export function Month({
       ) : null}
       {carried ? (
         <div className="db-ghost" ref={ghost} aria-hidden="true">
-          {titleOf(carried, columns)}
+          {carried.title}
         </div>
       ) : null}
       {said}
