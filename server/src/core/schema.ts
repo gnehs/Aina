@@ -18,6 +18,7 @@ import {
   type Rev,
   type RunId,
   type SecretId,
+  type SectionId,
   type TaskId,
   type TokenId,
   type TriggerId,
@@ -62,6 +63,7 @@ export const AddressIdSchema = prefixed<AddressId>(idPrefix.address)
 export const TriggerIdSchema = prefixed<TriggerId>(idPrefix.trigger)
 export const RunIdSchema = prefixed<RunId>(idPrefix.run)
 export const SecretIdSchema = prefixed<SecretId>(idPrefix.secret)
+export const SectionIdSchema = prefixed<SectionId>(idPrefix.section)
 export const ViewLinkIdSchema = prefixed<ViewLinkId>(idPrefix.viewLink)
 export const LoginLinkIdSchema = prefixed<LoginLinkId>(idPrefix.loginLink)
 export const ChangeIdSchema = z.string().min(1)

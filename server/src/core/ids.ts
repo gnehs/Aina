@@ -27,6 +27,8 @@ export type TableId = Brand<string, 'TableId'>
 export type TriggerId = Brand<string, 'TriggerId'>
 export type RunId = Brand<string, 'RunId'>
 export type SecretId = Brand<string, 'SecretId'>
+/** One of a person's own groups of projects in their sidebar (docs/decisions/69). */
+export type SectionId = Brand<string, 'SectionId'>
 export type ViewLinkId = Brand<string, 'ViewLinkId'>
 
 /** A value of the project clock. Strictly increasing per project, including across rewinds. */
@@ -57,6 +59,7 @@ export const idPrefix = {
   trigger: 'trg_',
   run: 'run_',
   secret: 'sec_',
+  section: 'sct_',
   viewLink: 'vln_',
 } as const
 
@@ -116,6 +119,7 @@ export const newId = {
   trigger: () => `${idPrefix.trigger}${ulid()}` as TriggerId,
   run: () => `${idPrefix.run}${ulid()}` as RunId,
   secret: () => `${idPrefix.secret}${ulid()}` as SecretId,
+  section: () => `${idPrefix.section}${ulid()}` as SectionId,
   viewLink: () => `${idPrefix.viewLink}${ulid()}` as ViewLinkId,
 }
 

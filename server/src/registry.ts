@@ -240,6 +240,7 @@ import {
   retireProject,
   setProjectIcon,
 } from './projects/actions'
+import { createSection, deleteSection, moveSection, renameSection } from './projects/sections'
 import { search } from './search/actions'
 import { readSkill } from './skills/actions'
 import {
@@ -265,6 +266,10 @@ export const actions: readonly ActionDef[] = [
   start,
   listProjects,
   moveProject,
+  createSection,
+  renameSection,
+  moveSection,
+  deleteSection,
   projectUsage,
   projectVersions,
   getProject,
@@ -599,6 +604,10 @@ export const contracted = {
   'projects.list': listProjects,
   'projects.versions': projectVersions,
   'projects.move': moveProject,
+  'sections.create': createSection,
+  'sections.rename': renameSection,
+  'sections.move': moveSection,
+  'sections.delete': deleteSection,
   'projects.usage': projectUsage,
   'projects.get': getProject,
   'projects.retire': retireProject,

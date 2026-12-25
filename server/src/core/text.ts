@@ -100,6 +100,7 @@ const words = {
     deleteArchivedOnly: '要先封存專案才能刪除',
     deleteOtherName: '名稱和專案不一樣，沒有刪除。請輸入完整的專案名稱',
     draftOnly: '只能封存你自己建立、還是草稿的專案。其他專案要由擁有者封存',
+    sectionLimit: (max: number) => `最多 ${max} 個區段。請先刪掉用不到的`,
   },
   issues: {
     changeOrGroup: 'changeId 和 groupId 要剛好填一個',
@@ -134,6 +135,11 @@ const words = {
     listProjects: '列出你看得到的專案。role 是 view 的只能讀。',
     projectUsage: '網頁用：自己的專案各占多少磁碟。管理員另外看得到其他人專案的名稱、擁有者和大小，看不到內容。',
     moveProject: '網頁用：調整側邊欄裡專案的順序，只影響自己看到的。afterId 是要排在誰後面，null 表示排第一個。',
+    createSection:
+      '網頁用：在自己的側邊欄新增一個區段，把專案分類，只影響自己看到的。afterId 是要排在哪個區段後面，null 表示排第一個；projectIds 是一起放進去的專案。',
+    renameSection: '網頁用：改自己側邊欄裡一個區段的名稱。',
+    moveSection: '網頁用：調整自己側邊欄裡區段的順序。',
+    deleteSection: '網頁用：刪除自己側邊欄裡的一個區段。裡面的專案回到原本的地方，不會刪除。',
     projectVersions: '專案列表和樹的版本，畫面用它得知別人改了什麼',
     getProject: '取得一個專案的資訊和整棵樹。回傳的 basis 是之後寫入要帶的版本。',
     retireProject: '封存一個專案：停止運作，內容變成唯讀，仍然可以搜尋和檢視。封存前自動建立還原點。',
@@ -1415,6 +1421,7 @@ const words = {
     lodging: '住宿',
     trip: '旅行安排',
     renamedTrip: '東京賞櫻',
+    section: '旅行',
     page: '行程',
     renamedPage: '京都行程',
     search: '飯店',
