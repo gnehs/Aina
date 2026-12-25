@@ -491,12 +491,12 @@ Aina can show a notification when something waits for you while you’re away: a
 
 Turn it on under “Settings → Notifications”, on each device you want notified. “Send a test” shows whether it arrives.
 
-- **HTTPS is required** (`localhost` works too). Over HTTP, browsers give no notifications.
+- **HTTPS is required.** Aina needs an HTTPS address in the list under “Settings → Address and proxy”, which it gives to the push services as the sender. Open Aina at that address: over HTTP, browsers give no notifications.
 - **iPhone and iPad:** add Aina to the home screen first, with the share button in Safari, then turn notifications on in the Aina opened from there.
 - **The server needs to reach the internet.** Aina sends each notification to the push service of the browser (Apple, Google, Mozilla or Microsoft), over HTTPS and directly, not through `HTTP_PROXY`. On a NAS that only answers your local network, allow it to connect out. If a proxy tool on your network answers DNS with addresses of its own, set the real DNS server under “Settings → Internal network and DNS”.
 - **What those services see:** the message is encrypted. They can see when one is sent, to which device, and the address of your Aina.
 
-Logging out on a device ends its notifications. After logging in again, turn them on again.
+Logging out on a device ends its notifications. After logging in again, turn them on again. If someone else logs in with the same browser, yours end there too.
 
 <a id="升級"></a>
 
