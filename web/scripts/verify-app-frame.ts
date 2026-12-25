@@ -378,12 +378,42 @@ try {
     await details.locator('[data-row="versions"]').waitFor()
     await page.locator('#node-details [data-node-menu]').click()
     await page.getByRole('menuitem', { name: '換圖示', exact: true }).waitFor()
+    const last = await page.getByRole('menuitem').last().textContent()
+    assert(last === '刪除', `the last item of the menu is ${last}`)
     await page.getByRole('menuitem', { name: '加到主畫面…', exact: true }).click()
     const install = page.getByRole('dialog', { name: '把 APP 加到主畫面' })
     await install.waitFor()
     await page.keyboard.press('Escape')
     await install.waitFor({ state: 'detached' })
     await details.locator('[data-node-menu]:focus').waitFor()
+    // In English what is said of 「開放」 is too long for a phone: it is cut short, and no row grows with it.
+    const state = await ann.context.storageState()
+    const context = await page.context().browser()?.newContext({ locale: 'en-US', storageState: state })
+    assert(context, 'no browser')
+    const narrow = await context.newPage()
+    for (const width of [1280, 320]) {
+      await narrow.setViewportSize({ width, height: 800 })
+      await narrow.goto(nodeUrl())
+      const column = narrow.locator('#node-details')
+      const button = narrow.getByRole('button', { name: 'Details', exact: true })
+      await button.waitFor()
+      if (!(await column.isVisible())) await button.click()
+      await column.locator('[data-row="access"]').waitFor()
+      const { list, rows, arrows, cut } = await column.locator('.details-actions').evaluate((ul) => ({
+        list: ul.getBoundingClientRect().right,
+        // A row is drawn 8px wider than the list on each side, for its highlight: its content ends with the list.
+        rows: [...ul.querySelectorAll('.details-action')].map((r) => r.getBoundingClientRect().right - 8),
+        arrows: [...ul.querySelectorAll('.details-action-more')].map((a) => a.getBoundingClientRect().x),
+        cut: [...ul.querySelectorAll('.details-action-value')].some((v) => v.scrollWidth > v.clientWidth),
+      }))
+      assert(
+        rows.every((right) => right <= list + 0.5),
+        `at ${width} rows end at ${rows}, the list at ${list}`,
+      )
+      assert(new Set(arrows).size === 1, `at ${width} the arrows are at ${arrows}`)
+      assert(width > 320 || cut, 'no status was long enough to be cut short')
+    }
+    await context.close()
   })
 
   await step('新版本上線和換回舊版，iframe 自動換掉', async () => {

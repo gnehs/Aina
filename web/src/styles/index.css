@@ -1124,6 +1124,8 @@ textarea:where(:not([class*="aina-"])) {
 
 .details-actions {
   display: grid;
+  /* A long status is cut short instead of widening every row. */
+  grid-template-columns: minmax(0, 1fr);
   margin: 12px 0 0;
   padding: 8px 0 0;
   border-top: 1px solid var(--aina-line);

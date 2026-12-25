@@ -70,7 +70,9 @@ function Stage({ store, project, developer, owner }: Opened) {
   useGiveMenuExtras(
     useMemo(
       () =>
-        installable ? [{ icon: 'smartphone', label: t.install.press, run: () => store.say({ installing: true }) }] : [],
+        installable
+          ? [{ icon: 'monitor-smartphone', label: t.install.press, run: () => store.say({ installing: true }) }]
+          : [],
       [installable, store],
     ),
   )
