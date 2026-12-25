@@ -20,7 +20,7 @@ docker compose up -d --build                  # ソースからビルド
 - `/data`をホストのパスからマウントしているとき（Unraidなど）は、[`compose.override.yaml`](install.md#変更はcomposeoverrideyamlに書く)で、`browser`の`/profiles`をその中の`users`フォルダに向けてください。こうすれば、古いバージョンのDockerでも動きます。
 - `deploy/browser-seccomp.json`は、Docker標準の一覧に、Chromium自身のサンドボックスに必要な4つのシステムコール（`clone`、`unshare`、`setns`、`chroot`）を加えたものです。これがないとChromiumは起動せず、ページにサンドボックスの問題と表示されます。代わりに`seccomp=unconfined`、`privileged`、`--no-sandbox`を使わないでください。Webページの悪意あるコードを防いでいるのは、このサンドボックスです。
 - ブラウザのサービスは、どれがAinaのURLかを知らないとブロックできません。Ainaは接続したときに今のURLを伝え、画面で変更したときにも伝え直します。それまでに`AINA_ORIGIN`が設定されていないか、読み取れないURLが1つでもあると、ブラウザは提供されず、起動ログに`not offered, no_address`と出ます。どのURLも`http://`か`https://`で始めてください。
-- Ainaから外したURLも、まだAinaにつながるかもしれないので、ブラウザのサービスを再起動するまでブロックしたままです。ターミナル、自動化、シークレットも同じです。自動化とシークレットの場合は、`aina`サービスの再起動が必要です。
+- Ainaから外したURLも、まだAinaにつながるかもしれないので、ブラウザのサービスを再起動するまでブロックしたままです。ターミナル、自動化、キーも同じです。自動化とキーの場合は、`aina`サービスの再起動が必要です。
 - サンドボックスの表示は、ホストでuser namespaceが無効になっているときにも出ます。Debian系は`sysctl kernel.unprivileged_userns_clone`、Ubuntuは`sysctl kernel.apparmor_restrict_unprivileged_userns`で確認してください。
 - Chromiumのセキュリティ更新：配布イメージは毎週月曜日に更新され、[アップグレード](install.md#アップグレード)のコマンドで最新になります。自分でビルドしているときは、同じ章の`--build-arg`を見てください。
 

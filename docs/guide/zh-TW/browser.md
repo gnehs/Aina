@@ -20,7 +20,7 @@ docker compose up -d --build                  # 從原始碼建置
 - `/data` 掛的是主機路徑（例如 Unraid）時，在 [`compose.override.yaml`](install.md#自己的修改放在-composeoverrideyaml) 把 `browser` 的 `/profiles` 指到它的 `users` 資料夾，舊版 Docker 也適用。
 - `deploy/browser-seccomp.json` 是 Docker 預設的清單，加上 Chromium 自己的沙箱要用的四個系統呼叫（`clone`、`unshare`、`setns`、`chroot`）。少了它 Chromium 不會啟動，畫面會說是沙箱的問題。不要改用 `seccomp=unconfined`、`privileged` 或 `--no-sandbox`，網頁裡的惡意程式就靠沙箱擋。
 - 瀏覽器服務要知道哪些網址是 Aina 的，才擋得住。Aina 連上時會把現在的網址告訴它，在畫面改過也會。在那之前沒有 `AINA_ORIGIN`，或有一個網址讀不懂時，不提供瀏覽器，啟動紀錄會寫 `not offered, no_address`。每個網址都要以 `http://` 或 `https://` 開頭。
-- 從 Aina 拿掉的網址，在瀏覽器服務重新啟動之前還是連不到，因為它可能仍然通到 Aina。終端機、自動化和密鑰也一樣，自動化和密鑰看的是 `aina` 服務。
+- 從 Aina 拿掉的網址，在瀏覽器服務重新啟動之前還是連不到，因為它可能仍然通到 Aina。終端機、自動化和金鑰也一樣，自動化和金鑰看的是 `aina` 服務。
 - 主機關掉了 user namespace 也會有同樣的訊息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
 - Chromium 的安全更新：發佈好的映像每週一更新一次，跑[升級](install.md#升級)的指令就拿得到。自己建置時見同一節的 `--build-arg`。
 

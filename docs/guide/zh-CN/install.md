@@ -276,7 +276,7 @@ bun run --cwd server settings set origins http://192.168.1.10:3000
 | `AINA_DATA` | 文件夹位置 | 设置就存在这个文件夹里，要先知道它在哪里 |
 | `PORT`、`AINA_PORT` | 端口 | 容器对外的端口由 Docker 决定，程序改不到 |
 | `PUID`、`PGID`、`UMASK` | 文件的所有者和权限 | 程序启动前就要换好，Aina、浏览器和终端要用一样的 |
-| `AINA_MASTER_KEY_FILE`、`AINA_MASTER_KEY` | 主密钥 | 用来解开存起来的密钥，不能和密钥放在一起 |
+| `AINA_MASTER_KEY_FILE`、`AINA_MASTER_KEY` | 主密钥 | 用来解开存起来的密码、密钥和其他机密，不能和它们放在一起 |
 | `AINA_BROWSER_SOCKET`、`AINA_BROWSER_USERS`、`AINA_TERMINAL_SOCKET`、`AINA_TERMINAL_WORKSPACES`、`AINA_TERMINAL_RUNTIME`、`AINA_BACKEND_SOCKET`、`AINA_BACKEND_RUNTIME` | 服务之间的位置 | 容器之间共用，要在 compose 两边一起改 |
 | `AINA_CHROMIUM` | Chromium 的位置 | 指定要运行哪个程序，能在画面改就等于能运行任何文件 |
 | `AINA_BROWSER_ALLOW_PRIVATE`、`AINA_TERMINAL_ALLOW_PRIVATE`、`AINA_AUTOMATION_ALLOW_PRIVATE` | 测试用的例外地址 | 能连到服务器自己，只给测试。一般的内网地址在“内网和 DNS”开放 |
