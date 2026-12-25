@@ -16,6 +16,7 @@ import type { Tab } from './TabIcon'
 const t = text.browser
 export type DeskAgent = DeskState['agents'][number]
 type Approval = DeskAgent['approvals'][number]
+type FillSite = Extract<Approval, { type: 'fill' }>['site']
 
 /** `agent`: it asks. Without one the page does, and gets neither a face nor the color of the agents. */
 function Card({
@@ -98,8 +99,8 @@ export function ApprovalCard({
   onDecide: (decision: 'approve' | 'reject' | 'take') => void
 }) {
   return (
-    <Card agent={agent} title={(a.site ? t.fillTitle : t.approvalTitle)(agent.name)}>
-      {a.site ? (
+    <Card agent={agent} title={(a.type === 'fill' ? t.fillTitle : t.approvalTitle)(agent.name)}>
+      {a.type === 'fill' ? (
         <Filled agent={agent.name} site={a.site} what={a.what} />
       ) : (
         <>
@@ -131,7 +132,7 @@ export function ApprovalCard({
       )}
       <div className="browser-card-actions">
         <Button variant="primary" disabled={busy} onClick={() => onDecide('approve')}>
-          {a.site ? t.fillAgree : t.approve}
+          {a.type === 'fill' ? t.fillAgree : t.approve}
         </Button>
         <Button disabled={busy} onClick={() => onDecide('reject')}>
           {t.reject}
@@ -153,7 +154,7 @@ export function ApprovalCard({
  * What it is to say yes to: which item, on which site, and which of what is hidden in it. The origin is written out
  * whole, however long: it is what tells one site from another that looks like it.
  */
-function Filled({ agent, site, what }: { agent: string; site: NonNullable<Approval['site']>; what: string }) {
+function Filled({ agent, site, what }: { agent: string; site: FillSite; what: string }) {
   return (
     <>
       <dl className="browser-facts browser-fill">
