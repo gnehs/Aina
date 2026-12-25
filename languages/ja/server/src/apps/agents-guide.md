@@ -320,7 +320,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
   - 使えるのは、npmで公開されているブラウザ用のパッケージだけです。Nodeの組み込みモジュールが必要なもの、ネイティブモジュール、git、ローカルのパスは使えません。どれが原因かは、ビルドのエラーに書かれます。
   - パッケージのCSSは自分でimportします：`import 'leaflet/dist/leaflet.css'`。フォントと画像も一緒にバンドルされます。
   - グラフ、表、ダイアログ、日付は、先に`@aina/ui`にないか確認してください。パッケージが少ないほど、アプリは速く開きます。
-- TypeScript、JSX、CSS（`*.module.css`を含む）、JSON、画像、フォント、音声、動画。相対パスでimportします。tsconfigのpathsには対応していません。`.wasm`（リポジトリとパッケージのもの）をimportできるのはバックエンドだけで、Workersと同じように`WebAssembly.Module`になります。自分でコンパイルするパッケージにはバイト列が必要です。`import bytes from '….wasm' with { type: 'bytes' }`と書くと`Uint8Array`になります。
+- TypeScript、JSX、CSS（`*.module.css`を含む）、JSON、画像、フォント、音声、動画。相対パスでimportします。tsconfigのpathsには対応していません。`.wasm`（リポジトリとパッケージのもの）をimportできるのはバックエンドだけで、Workersと同じように`WebAssembly.Module`になります。自分でコンパイルするパッケージにはバイト列が必要です。`import bytes from '….wasm' with { type: 'bytes' }`と書くと`Uint8Array`になります。型チェックは`.wasm`を知らないので、そのimportの上に`// @ts-expect-error`と書きます。
 - コード、スタイル、フォントは外部から読み込めません。リポジトリに入れてください。画像とデータを外部から取得するときは、「外部サイトへの接続」を見てください。
 - worker、service worker、iframe、`eval`、HTMLのインラインscriptは使えません。自分で新しいウィンドウを開いたり、ページ全体を別のURLに移動させたりもできません。ほかのサイトへのリンクは、「外部リンク」を見てください。
 - `localStorage`と`sessionStorage`は再読み込みすると消え、CookieとIndexedDBは使えません。残しておくものはデータベースに書き込みます。

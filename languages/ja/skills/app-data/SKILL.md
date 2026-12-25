@@ -82,3 +82,49 @@ export function usePaid() {
 ## 必要なデータだけを宣言する
 
 `aina.json`で宣言したものは、画面に出ていなくても、アプリを開ける人なら全員が読めます。オーナーがアプリをリンクで開けるようにしたときも同じで、データベースのすべてのテーブルが対象です。`files`を`true`にすると、ファイルライブラリ全体が対象になります。自分でアップロードしたファイルしか使わないなら、オンにしないでください。全員に見せてはいけないデータは、別のデータベースに置きます。
+
+## バックエンドでモデルを動かす
+
+バックエンドでは`onnxruntime-web`でONNXモデルを動かせます。画像の分類や数値の予測などです。`pnpm add onnxruntime-web`（1.24.3以上）を実行し、モデルは人にファイルライブラリへアップロードしてもらい、`aina.json`に`"files": true`と書きます。
+
+```ts
+import type { Backend, BackendData } from '@aina/sdk'
+import * as ort from 'onnxruntime-web/wasm'
+// @ts-expect-error 型チェックは .wasm を知らない
+import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm' with { type: 'bytes' }
+
+// この .wasm は共有メモリの最大値を 4 GB と宣言していて、バックエンドには出せないので下げる。単位は 64 KB で、8192 は 512 MB。
+const Memory = WebAssembly.Memory
+WebAssembly.Memory = class extends Memory {
+  constructor(d: WebAssembly.MemoryDescriptor) {
+    super(d.shared ? { ...d, maximum: Math.min(d.maximum ?? 8192, 8192) } : d)
+  }
+}
+ort.env.wasm.numThreads = 1
+ort.env.wasm.wasmBinary = wasm
+
+let session: ort.InferenceSession | undefined
+async function loaded(env: BackendData) {
+  if (session) return session
+  const { files } = await env.listFiles()
+  const file = files.find((f) => f.name === 'model.onnx')
+  if (!file) throw new Error('model.onnx is not in the library')
+  const model = new Uint8Array(await (await env.readFile(file)).arrayBuffer())
+  session = await ort.InferenceSession.create(model)
+  return session
+}
+
+export default {
+  async fetch(request, env) {
+    const { values } = (await request.json()) as { values: number[] }
+    const model = await loaded(env)
+    const input = new ort.Tensor('float32', Float32Array.from(values), [1, values.length])
+    const outputs = await model.run({ [model.inputNames[0]!]: input })
+    return Response.json(Array.from(outputs[model.outputNames[0]!]!.data as Float32Array))
+  },
+} satisfies Backend
+```
+
+- 管理者に「設定」の「アプリのバックエンド1プロセスのメモリ」を2048にしてもらいます。既定の512 MBでは読み込みもできず、pushするとビルドエラーになります。
+- この実行環境を入れると、バンドルしたバックエンドは約19 MBになります（上限は25 MB）。`.wasm`はバイト列として一度だけimportします。
+- 作ったsessionはモジュールの変数に置きます。同じプロセスへの次のリクエストは読み直しません。しばらく使わないプロセスは終了し、次に読み込み直します。

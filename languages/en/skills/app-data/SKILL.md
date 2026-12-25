@@ -82,3 +82,49 @@ A screen that lists rows also has to handle the ones it didn’t get. When `tota
 ## Only declare the data you need
 
 Everyone who can open the app can read everything `aina.json` declares, not only what’s on the screen. That’s also true when the owner opens the app to anyone with the link, and it means every table of the database. With `files` set to `true`, it’s everything in Files, so leave it off if you only use files the app uploaded. Put data that not everyone should see in another database.
+
+## Running a model in the backend
+
+The backend can run ONNX models with `onnxruntime-web`, such as for classifying images or predicting numbers. Run `pnpm add onnxruntime-web` (1.24.3 or newer), ask a person to upload the model to the file library, and write `"files": true` in `aina.json`.
+
+```ts
+import type { Backend, BackendData } from '@aina/sdk'
+import * as ort from 'onnxruntime-web/wasm'
+// @ts-expect-error the type check doesn’t know .wasm
+import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm' with { type: 'bytes' }
+
+// This .wasm declares a shared memory of up to 4 GB, more than the backend can give, so lower it. In units of 64 KB: 8192 is 512 MB.
+const Memory = WebAssembly.Memory
+WebAssembly.Memory = class extends Memory {
+  constructor(d: WebAssembly.MemoryDescriptor) {
+    super(d.shared ? { ...d, maximum: Math.min(d.maximum ?? 8192, 8192) } : d)
+  }
+}
+ort.env.wasm.numThreads = 1
+ort.env.wasm.wasmBinary = wasm
+
+let session: ort.InferenceSession | undefined
+async function loaded(env: BackendData) {
+  if (session) return session
+  const { files } = await env.listFiles()
+  const file = files.find((f) => f.name === 'model.onnx')
+  if (!file) throw new Error('model.onnx is not in the library')
+  const model = new Uint8Array(await (await env.readFile(file)).arrayBuffer())
+  session = await ort.InferenceSession.create(model)
+  return session
+}
+
+export default {
+  async fetch(request, env) {
+    const { values } = (await request.json()) as { values: number[] }
+    const model = await loaded(env)
+    const input = new ort.Tensor('float32', Float32Array.from(values), [1, values.length])
+    const outputs = await model.run({ [model.inputNames[0]!]: input })
+    return Response.json(Array.from(outputs[model.outputNames[0]!]!.data as Float32Array))
+  },
+} satisfies Backend
+```
+
+- Ask an admin to set “Memory of one app backend process” in Settings to 2048. At the default 512 MB it can’t even load, and the push ends in a build error.
+- This runtime makes the bundled backend about 19 MB, of 25 MB at most. Import the `.wasm` once, and only as bytes.
+- Keep the model’s session in a variable of the module. The next request to the same process doesn’t read it again. An idle process ends, and the next one loads it anew.

@@ -320,7 +320,7 @@ APP 開在 `<Aina 的網址>/app/<名稱>/`，預覽多一段 `preview/<第幾�
   - 只能用 npm 上公開的、給瀏覽器用的套件。要 Node 內建模組的、原生模組、git 或本機路徑的都不行，建置錯誤會說是哪一個。
   - 套件的 CSS 自己引用：`import 'leaflet/dist/leaflet.css'`。字型和圖片會一起打包。
   - 圖表、表格、對話框和日期先看 `@aina/ui` 有沒有。套件越少，APP 開得越快。
-- TypeScript、JSX、CSS（含 `*.module.css`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。只有後端能引用 `.wasm`（repo 和套件裡的），得到 `WebAssembly.Module`，和 Workers 一樣。自己編譯的套件要的是位元組：寫 `import bytes from '….wasm' with { type: 'bytes' }`，得到 `Uint8Array`。
+- TypeScript、JSX、CSS（含 `*.module.css`）、JSON、圖片、字型、音訊、影片。用相對路徑引用，不支援 tsconfig 的 paths。只有後端能引用 `.wasm`（repo 和套件裡的），得到 `WebAssembly.Module`，和 Workers 一樣。自己編譯的套件要的是位元組：寫 `import bytes from '….wasm' with { type: 'bytes' }`，得到 `Uint8Array`。型別檢查不認得 `.wasm`，在那行 import 上面寫 `// @ts-expect-error`。
 - 不能從外部載入程式、樣式和字型，放進 repo。圖片和資料要從外部來時看「連外部網站」。
 - 不能用 worker、service worker、iframe、`eval` 和 HTML 裡的行內 script，也不能自己開新視窗或把整頁帶到別的網址。連到別的網站看「外部連結」。
 - `localStorage` 和 `sessionStorage` 重新整理就清空，cookie 和 IndexedDB 不能用。要留下來的東西寫進資料庫。

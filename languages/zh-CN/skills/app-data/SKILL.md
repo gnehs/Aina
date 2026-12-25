@@ -82,3 +82,49 @@ export function usePaid() {
 ## 只列需要的数据
 
 `aina.json` 列出来的，打得开 APP 的人都读得到，不只画面上的。所有者把 APP 开放给有链接的人时也一样，而且是整个数据库的每一张表。`files` 设成 `true` 就是整个文件库，只用自己上传的文件时不要开。不该给所有人看的数据放在另一个数据库。
+
+## 在后端跑模型
+
+后端可以用 `onnxruntime-web` 跑 ONNX 模型，例如图片分类或数值预测。`pnpm add onnxruntime-web`（1.24.3 以上），模型请人上传到文件库，`aina.json` 写 `"files": true`。
+
+```ts
+import type { Backend, BackendData } from '@aina/sdk'
+import * as ort from 'onnxruntime-web/wasm'
+// @ts-expect-error 类型检查不认得 .wasm
+import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.wasm' with { type: 'bytes' }
+
+// 这个 .wasm 声明的共享内存最大值是 4 GB，后端给不起，要压低。单位是 64 KB，8192 是 512 MB。
+const Memory = WebAssembly.Memory
+WebAssembly.Memory = class extends Memory {
+  constructor(d: WebAssembly.MemoryDescriptor) {
+    super(d.shared ? { ...d, maximum: Math.min(d.maximum ?? 8192, 8192) } : d)
+  }
+}
+ort.env.wasm.numThreads = 1
+ort.env.wasm.wasmBinary = wasm
+
+let session: ort.InferenceSession | undefined
+async function loaded(env: BackendData) {
+  if (session) return session
+  const { files } = await env.listFiles()
+  const file = files.find((f) => f.name === 'model.onnx')
+  if (!file) throw new Error('model.onnx is not in the library')
+  const model = new Uint8Array(await (await env.readFile(file)).arrayBuffer())
+  session = await ort.InferenceSession.create(model)
+  return session
+}
+
+export default {
+  async fetch(request, env) {
+    const { values } = (await request.json()) as { values: number[] }
+    const model = await loaded(env)
+    const input = new ort.Tensor('float32', Float32Array.from(values), [1, values.length])
+    const outputs = await model.run({ [model.inputNames[0]!]: input })
+    return Response.json(Array.from(outputs[model.outputNames[0]!]!.data as Float32Array))
+  },
+} satisfies Backend
+```
+
+- 请管理员把“设置”的“APP 后端一个进程的内存”调到 2048。默认的 512 MB 连加载都过不了，推送时就是构建错误。
+- 这个运行环境让打包后的后端约 19 MB，上限 25 MB。`.wasm` 只导入一次，只导入字节。
+- 模型和建好的 session 放在模块的变量里。同一个进程的下一个请求不用重读，闲置久了进程会结束，下一次重新加载。
