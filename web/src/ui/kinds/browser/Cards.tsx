@@ -46,6 +46,7 @@ export function HelpCard({
   agent,
   host,
   busy,
+  over,
   onTake,
   onDismiss,
 }: {
@@ -53,21 +54,26 @@ export function HelpCard({
   /** The site its tab is on, as Aina sees it. Empty: none. */
   host: string
   busy: boolean
+  /** It stands over the page, where taking over is the last of the buttons, at the right. */
+  over: boolean
   onTake: () => void
   onDismiss: () => void
 }) {
+  const take = (
+    <Button key="take" variant="primary" disabled={busy} onClick={onTake}>
+      {t.take}
+    </Button>
+  )
+  const dismiss = (
+    <Button key="dismiss" disabled={busy} onClick={onDismiss}>
+      {t.dismiss}
+    </Button>
+  )
   return (
     <Card agent={agent} title={text.joins.labelled(t.needs.help(agent.name), t.helpWhy[agent.help.why])}>
       <p className="browser-words">{text.joins.quoted(agent.help.message)}</p>
       {host ? <p className="muted">{t.helpAt(host)}</p> : null}
-      <div className="browser-card-actions">
-        <Button variant="primary" disabled={busy} onClick={onTake}>
-          {t.take}
-        </Button>
-        <Button disabled={busy} onClick={onDismiss}>
-          {t.dismiss}
-        </Button>
-      </div>
+      <div className="browser-card-actions">{over ? [dismiss, take] : [take, dismiss]}</div>
     </Card>
   )
 }

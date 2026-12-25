@@ -410,6 +410,24 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
     ...(a.approvals.length ? [t.needs.approval(a.name)] : []),
   ])
 
+  /** An agent asks over its own page, which keeps its size. A page the person is using would be covered where they press. */
+  const overPage = !!tab && !!agent && !control && !blank
+  const helpOf = (a: DeskAgent) =>
+    a.help && a.state === 'on'
+      ? [
+          <HelpCard
+            key={`${a.agentId}-help`}
+            agent={{ ...a, help: a.help }}
+            host={hostOf(newest(desk.tabs.filter((x) => x.lane === a.agentId))?.url ?? '')}
+            busy={busy}
+            over={overPage}
+            onTake={() => steer(a, 'take')}
+            onDismiss={() => steer(a, 'dismiss')}
+          />,
+        ]
+      : []
+  const asksOverPage = overPage ? allowed.flatMap(helpOf) : []
+
   const compact = coarse && narrow
   const tools =
     tabId !== null && !blank && toolsOpen ? (
@@ -503,18 +521,7 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
 
         <div className="browser-cards">
           {allowed.flatMap((a) => [
-            ...(a.help && a.state === 'on'
-              ? [
-                  <HelpCard
-                    key={`${a.agentId}-help`}
-                    agent={{ ...a, help: a.help }}
-                    host={hostOf(newest(desk.tabs.filter((x) => x.lane === a.agentId))?.url ?? '')}
-                    busy={busy}
-                    onTake={() => steer(a, 'take')}
-                    onDismiss={() => steer(a, 'dismiss')}
-                  />,
-                ]
-              : []),
+            ...(overPage ? [] : helpOf(a)),
             ...a.approvals.map((ap) => (
               <ApprovalCard
                 key={ap.id}
@@ -592,20 +599,24 @@ function Pane({ live, projectId, retired }: { live: LiveView; projectId: Project
               )}
             </p>
           ) : null}
-          {tab && !blank && !trouble && state.frame && (!linked || !desk.running) ? (
-            <p className="browser-over" data-veil="" role="status">
-              {linked ? (
-                <>
-                  {t.crashed}{' '}
-                  <Button small onClick={() => live.watch(tab.id)}>
-                    {t.reopen}
-                  </Button>
-                </>
-              ) : (
-                t.lost
-              )}
-            </p>
-          ) : null}
+          {/* The foot of the page: what agents ask, then the word that the browser is gone. Neither covers the other. */}
+          <div className="browser-dock">
+            {asksOverPage.length ? <div className="browser-asks">{asksOverPage}</div> : null}
+            {tab && !blank && !trouble && state.frame && (!linked || !desk.running) ? (
+              <p className="browser-over" data-veil="" role="status">
+                {linked ? (
+                  <>
+                    {t.crashed}{' '}
+                    <Button small onClick={() => live.watch(tab.id)}>
+                      {t.reopen}
+                    </Button>
+                  </>
+                ) : (
+                  t.lost
+                )}
+              </p>
+            ) : null}
+          </div>
           {/* Over the page only: an agent's bar stays in reach. */}
           {narrow ? tools : null}
         </div>
