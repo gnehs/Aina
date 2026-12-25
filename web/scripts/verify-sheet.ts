@@ -810,6 +810,27 @@ try {
     }
   })
 
+  await step('視窗拉窄換成手機的工具列，拉寬換回來，剛打的字還在', async () => {
+    const other = await open(browser, { storage })
+    try {
+      await other.page.goto(sheetUrl)
+      await settled(other.page)
+      const touch = other.page.locator('.sheet-host [data-u-comp="mobile-compact-top-bar"]')
+      assert((await touch.count()) === 0, 'the touch workbench on a wide screen')
+      await typeInto(other.page, 'A9', '拉窗')
+      await other.page.setViewportSize({ width: 600, height: 900 })
+      await touch.waitFor()
+      await settled(other.page)
+      await waitCell(other.page, 'A9', '拉窗')
+      await other.page.setViewportSize({ width: 1280, height: 900 })
+      await touch.waitFor({ state: 'detached' })
+      await settled(other.page)
+      await waitCell(other.page, 'A9', '拉窗')
+    } finally {
+      await other.close()
+    }
+  })
+
   await step('5000×20 的試算表載入', async () => {
     const rows = Array.from({ length: 5000 }, (_, r) => [
       `item-${r}`,

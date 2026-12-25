@@ -5,6 +5,7 @@ import { type Shown, useShown } from '../../state/past'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
+import { useIsWide } from '../hooks'
 import { SaveStatus } from '../main/SaveStatus'
 import { type EditorStatus, type Saving, SheetEditor } from './sheet/editor'
 import './sheet/sheet.css'
@@ -12,16 +13,16 @@ import { describeEdit, forgetLosses, lossesOf, placeOf, watchLosses } from './sh
 
 export { ahead } from './sheet/ahead'
 
-/** Below this width the editor uses Univer's touch workbench. Decided once, when the sheet opens. */
-const MOBILE_MAX = 767
-
 /** The spreadsheet. Loaded on its own, only when a sheet is opened. */
 export default function View() {
   const shown = useShown()
-  return shown && <SheetPane key={`${shown.nodeId} ${shown.at}`} shown={shown} />
+  // A narrow screen has Univer's touch workbench. An editor is one or the other from its start.
+  const mobile = !useIsWide()
+  return shown && <SheetPane key={`${shown.nodeId} ${shown.at} ${mobile}`} shown={shown} mobile={mobile} />
 }
 
-function SheetPane({ shown: { projectId, nodeId, editable, at } }: { shown: Shown }) {
+function SheetPane({ shown, mobile }: { shown: Shown; mobile: boolean }) {
+  const { projectId, nodeId, editable, at } = shown
   const host = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<EditorStatus>('loading')
   const [saving, setSaving] = useState<Saving>('idle')
@@ -40,13 +41,13 @@ function SheetPane({ shown: { projectId, nodeId, editable, at } }: { shown: Show
       nodeId,
       at,
       readOnly: !editable,
-      mobile: matchMedia(`(max-width: ${MOBILE_MAX}px)`).matches,
+      mobile,
       onStatus: setStatus,
       onSaving: setSaving,
     })
     void editor.start()
     return () => editor.dispose()
-  }, [projectId, nodeId, at, editable, attempt, started])
+  }, [projectId, nodeId, at, editable, mobile, attempt, started])
 
   return (
     <section className="sheet-pane" aria-label={text.sheet.label} aria-busy={status === 'loading'}>

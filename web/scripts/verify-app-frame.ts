@@ -288,6 +288,25 @@ try {
     await shot(page, 'live')
   })
 
+  await step('視窗拉窄再拉寬：APP 不重新載入，裡面做到一半的還在', async () => {
+    const inside = page.frameLocator('.app-frame iframe').locator('#one')
+    await inside.evaluate((e) => e.setAttribute('data-half-done', ''))
+    for (const width of [1000, 700, 390, 800, 1360]) {
+      await page.setViewportSize({ width, height: 860 })
+      const drawer = page.getByRole('button', { name: '打開側邊欄' })
+      await drawer.waitFor({ state: width < 768 ? 'visible' : 'detached' })
+      assert((await inside.getAttribute('data-half-done')) === '', `the app was loaded again at ${width}`)
+      // The sidebar takes its size from the window a frame after it.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      await assertFills(page, width === 390)
+      if (width === 800) {
+        const side = (await page.locator('.split-sidebar').boundingBox())?.width
+        assert(side && Math.abs(side - 256) <= 1, `the sidebar came back ${side} wide`)
+      }
+      if (width === 700) await shot(page, 'narrowed')
+    }
+  })
+
   await step('sandbox：碰不到外層頁面和 cookie，不能把 Aina 導走，不能開新視窗', async () => {
     assert((await frame.getAttribute('sandbox')) === SANDBOX, `sandbox ${await frame.getAttribute('sandbox')}`)
     const said = await page.frameLocator('.app-frame iframe').locator('#results').innerText()
