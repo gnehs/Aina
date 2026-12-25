@@ -96,7 +96,11 @@ function leave(panel: 'details' | 'drawer', next: () => void) {
 export function hasLeft(panel: 'details' | 'drawer') {
   const next = afterwards[panel]
   delete afterwards[panel]
-  next?.()
+  if (!next) return
+  // What opens next returns the focus to whatever has it now. A menu that closed along with the drawer can
+  // have left it on the page behind, so it goes to the button that opens the drawer or the panel.
+  if (panel === 'drawer') document.querySelector<HTMLElement>('.sidebar-open, .crumb-switch')?.focus()
+  next()
 }
 
 /** Beside the content there is no drawer to wait for. */
