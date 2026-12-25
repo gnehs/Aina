@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
-import { fromVersion, removeSamples } from './harness'
+import { openDetails as detailsOf, fromVersion, removeSamples, toPage } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -219,11 +219,11 @@ try {
   const details = page.locator('#node-details')
   const version = (n: number) => details.locator(`.app-version[data-version="${n}"]`)
   const note = (title: string) => page.locator('.alone').getByRole('heading', { name: title, exact: true })
-  const openDetails = async () => {
-    if (!(await details.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
-    await details.waitFor()
+  const openDetails = () => detailsOf(page)
+  const liveIs = async (n: number) => {
+    await toPage(details, 'first')
+    await details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
   }
-  const liveIs = (n: number) => details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
   type Got = { versions: { buildId: string }[]; repo: string; folder: string; building: boolean }
   const get = () => call<Got>(page, 'apps.get', { projectId, nodeId: node })
   const basis = async () => (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis
@@ -268,6 +268,7 @@ try {
 
   await step('預覽最新版：同一塊畫面換成預覽，寫明第幾版，可以結束', async () => {
     await openDetails()
+    await toPage(details, 'versions')
     await version(1).getByRole('button', { name: '預覽第 1 版' }).click()
     await frame.waitFor()
     assert((await frame.getAttribute('src'))?.endsWith('/preview/1/'), 'the preview address')
@@ -341,22 +342,43 @@ try {
     await liveIs(1)
     const live = details.getByRole('region', { name: /上線中/ })
     await live.getByRole('link', { name: /^在新分頁開啟/ }).waitFor()
+    const fits = async () => {
+      await assertFills(page, false)
+      const over = await details.locator('.panel-body').evaluate((e) => e.scrollWidth > e.clientWidth)
+      assert(!over, 'the details column scrolls sideways')
+      await iconsOpaque(page)
+    }
+    await fits()
+    await shot(page, 'details')
     await fromVersion(details, 1)
-    for (const name of ['加到主畫面…', '預覽第 1 版', '在新分頁開啟預覽', '下線']) {
+    for (const name of ['預覽', '在新分頁開啟預覽', '下線']) {
       await page.getByRole('menuitem', { name, exact: true }).waitFor()
     }
     await page.keyboard.press('Escape')
-    const middles = await details
-      .locator('.app-access > *')
-      .evaluateAll((all) => all.map((e) => e.getBoundingClientRect().y + e.getBoundingClientRect().height / 2))
-    assert(middles.length === 2 && Math.abs((middles[0] ?? 0) - (middles[1] ?? 0)) <= 1, `「開放」 ${middles}`)
-    await details.getByLabel('Git 位址').waitFor()
-    await details.getByLabel('這個 APP 的資料夾').waitFor()
-    await assertFills(page, false)
-    const over = await details.locator('.panel-body').evaluate((e) => e.scrollWidth > e.clientWidth)
-    assert(!over, 'the details column scrolls sideways')
-    await iconsOpaque(page)
-    await shot(page, 'details')
+    await fits()
+    // The way back returns to the row that was pressed.
+    await details.getByRole('button', { name: '回到詳細資訊' }).click()
+    await details.locator('[data-row="versions"]:focus').waitFor()
+    await details.locator('[data-row="dev"]').click()
+    await details.getByRole('button', { name: '回到詳細資訊' }).and(page.locator(':focus')).waitFor()
+    await details.getByRole('button', { name: '複製 Git 位址' }).click()
+    await details.getByRole('button', { name: '已複製' }).waitFor()
+    await details.getByRole('button', { name: '複製資料夾' }).waitFor()
+    assert((await details.locator('input').count()) === 0, 'a box to select from, though copying works')
+    await fits()
+    // Closed and opened again, it is at the first page.
+    await details.getByRole('button', { name: '關閉詳細資訊' }).click()
+    await details.waitFor({ state: 'hidden' })
+    await openDetails()
+    await details.locator('[data-row="versions"]').waitFor()
+    await page.locator('#node-details [data-node-menu]').click()
+    await page.getByRole('menuitem', { name: '換圖示', exact: true }).waitFor()
+    await page.getByRole('menuitem', { name: '加到主畫面…', exact: true }).click()
+    const install = page.getByRole('dialog', { name: '把 APP 加到主畫面' })
+    await install.waitFor()
+    await page.keyboard.press('Escape')
+    await install.waitFor({ state: 'detached' })
+    await details.locator('[data-node-menu]:focus').waitFor()
   })
 
   await step('新版本上線和換回舊版，iframe 自動換掉', async () => {
@@ -370,10 +392,12 @@ try {
     folder = app.folder
     await run(work, ['clone', '-q', app.repo.replace('://', `://agent:${issued.token}@`), clone])
     await push({ [`${folder}/src/main.tsx`]: "document.title = '二'\n" }, '第二版')
+    await toPage(details, 'versions')
     await version(2).waitFor()
     const mark = () => frame.evaluate((e) => e.setAttribute('data-old', ''))
     const replaced = () => page.locator('.app-frame iframe:not([data-old])').waitFor()
     await mark()
+    await toPage(details, 'versions')
     await version(2).getByRole('button', { name: '把第 2 版上線' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await liveIs(2)
@@ -410,6 +434,7 @@ try {
     await frame.waitFor()
     await shot(page, 'build-failed')
     await page.getByRole('button', { name: '看問題' }).click()
+    await details.locator('.panel-head[data-page="versions"]').waitFor()
     await details.getByText('最新的程式建置失敗，有 1 個問題').waitFor()
   })
 
@@ -436,13 +461,40 @@ try {
     await shot(m, 'mobile-live')
     await m.getByRole('button', { name: '詳細資訊', exact: true }).tap()
     const drawer = m.locator('#node-details')
-    await drawer.locator('.app-version[data-version="2"]').waitFor()
-    await iconsOpaque(m)
-    for (const b of await drawer.locator('.app-details :is(.aina-button, .aina-icon-button, select, summary)').all()) {
-      const size = await b.boundingBox()
-      assert(!size || Math.round(size.height) >= 44, `a ${size?.height}px button on a phone`)
+    await drawer.locator('[data-row="versions"]').waitFor()
+    const pressable = '.app-details :is(.aina-button, .aina-icon-button, button.details-action, summary), .panel-back'
+    const tallEnough = async () => {
+      await iconsOpaque(m)
+      for (const b of await drawer.locator(pressable).all()) {
+        const size = await b.boundingBox()
+        assert(!size || Math.round(size.height) >= 44, `a ${size?.height}px button on a phone`)
+      }
     }
+    await tallEnough()
     await shot(m, 'mobile-details')
+    // From the ⋯ the drawer closes first; what it opens is still there, and leaves the focus on a button.
+    const opener = m.getByRole('button', { name: '詳細資訊', exact: true })
+    await drawer.locator('[data-node-menu]').tap()
+    await m.getByRole('menuitem', { name: '加到主畫面…', exact: true }).tap()
+    const install = m.getByRole('dialog', { name: '把 APP 加到主畫面' })
+    await install.waitFor()
+    await drawer.waitFor({ state: 'hidden' })
+    await m.keyboard.press('Escape')
+    await install.waitFor({ state: 'detached' })
+    await opener.and(m.locator(':focus')).waitFor({ timeout: 3000 })
+    await opener.tap()
+    await drawer.locator('[data-node-menu]').tap()
+    await m.getByRole('menuitem', { name: '換圖示', exact: true }).tap()
+    const picker = m.getByRole('dialog', { name: '選擇圖示' })
+    await picker.waitFor()
+    await shot(m, 'mobile-icon')
+    await m.keyboard.press('Escape')
+    await picker.waitFor({ state: 'detached' })
+    await opener.and(m.locator(':focus')).waitFor({ timeout: 3000 })
+    await opener.tap()
+    await toPage(drawer, 'versions')
+    await drawer.locator('.app-version[data-version="2"]').waitFor()
+    await tallEnough()
     await drawer.getByRole('button', { name: '第 2 版的動作', exact: true }).tap()
     await m.getByRole('menuitem', { name: '預覽', exact: true }).tap()
     await drawer.waitFor({ state: 'hidden' })
@@ -453,10 +505,13 @@ try {
 
   await step('鍵盤：從「⋯」打開的上線、下線確認框，取消後焦點回到那顆「⋯」', async () => {
     await push({ [`${folder}/src/main.tsx`]: "document.title = '三'\n" }, '第三版')
+    await openDetails()
+    await toPage(details, 'versions')
     await version(3).waitFor()
     await push({ [`${folder}/src/main.tsx`]: "document.title = '四'\n" }, '第四版')
     await version(4).waitFor()
     await openDetails()
+    await toPage(details, 'versions')
     for (const [n, item] of [
       [3, '上線'],
       [1, '下線'],
@@ -495,9 +550,10 @@ try {
     for (const name of [/預覽/, /上線$/, /下線/, /回到/]) {
       assert((await his.getByRole('button', { name }).count()) === 0, `a viewer has ${name}`)
     }
-    await fromVersion(his, 1)
+    assert((await his.locator('[data-row="versions"], [data-row="dev"]').count()) === 0, 'a viewer has versions')
+    await his.locator('[data-node-menu]').click()
     const offered = await bob.page.getByRole('menuitem').allInnerTexts()
-    assert(offered.join() === '加到主畫面…', `a viewer is offered ${offered}`)
+    assert(offered.includes('加到主畫面…') && !offered.includes('換圖示'), `a viewer is offered ${offered}`)
     await bob.page.keyboard.press('Escape')
     await openDetails()
     await fromVersion(details, 1, '下線')

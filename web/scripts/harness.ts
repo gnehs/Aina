@@ -367,11 +367,37 @@ export async function pressConnect(page: Page, name = '連接'): Promise<void> {
   await page.getByRole('button', { name, exact: true }).click()
 }
 
+/** The details of an APP: their column or drawer, opened if it is not. It opens at its first page. */
+export async function openDetails(page: Page): Promise<Locator> {
+  const button = page.getByRole('button', { name: '詳細資訊', exact: true })
+  const details = page.locator('#node-details')
+  await button.waitFor()
+  if (!(await details.isVisible())) await button.click()
+  await details.waitFor()
+  return details
+}
+
+export type DetailsPage = 'first' | 'access' | 'reach' | 'versions' | 'dev' | 'errors'
+
+/** Goes to a page of an APP's details, from whichever one is shown, by the way a person would. */
+export async function toPage(details: Locator, to: DetailsPage): Promise<void> {
+  const head = details.locator('.panel-head')
+  await head.waitFor()
+  const at = async () => (await head.getAttribute('data-page')) ?? 'first'
+  if ((await at()) === to) return
+  while ((await at()) !== 'first') await head.locator('.panel-back').click()
+  if (to === 'first') return
+  if (to === 'errors') await details.locator('[data-row="dev"]').click()
+  await details.locator(`[data-row="${to}"]`).click()
+  await details.locator(`.panel-head[data-page="${to}"]`).waitFor()
+}
+
 /**
  * Picks from the ⋯ of one version in an APP's details, opening whatever the version is folded into.
  * `item` left out: the menu is left open.
  */
 export async function fromVersion(details: Locator, n: number, item?: string): Promise<void> {
+  await toPage(details, 'versions')
   const row = details.locator(`.app-version[data-version="${n}"]`)
   await row.evaluate((el) => {
     for (let at = el.closest('details'); at; at = at.parentElement?.closest('details') ?? null) at.open = true
@@ -380,21 +406,17 @@ export async function fromVersion(details: Locator, n: number, item?: string): P
   if (item) await details.page().getByRole('menuitem', { name: item, exact: true }).click()
 }
 
-/** The closed 「連到哪裡」 of an APP's details, opened. One that opened by itself is left so. */
-export async function openReach(details: Locator): Promise<void> {
-  const fold = details.locator('.app-reach-section > details')
-  await fold.waitFor()
-  if (!(await fold.evaluate((d: HTMLDetailsElement) => d.open))) await fold.locator(':scope > summary').click()
-}
-
 /** The 「開放」 choice of an APP's details. */
-export const access = (details: Locator) => {
-  const box = details.getByRole('combobox', { name: '開放', exact: true })
-  return {
-    box,
-    choose: async (label: string) => void (await box.selectOption({ label })),
-    /** Waits until this is what is chosen. */
-    is: (level: 'private' | 'members' | 'link') =>
-      details.locator(`.app-access select:has(option[value="${level}"]:checked)`).waitFor(),
-  }
-}
+export const access = (details: Locator) => ({
+  /** The choice that holds, once it has the focus. */
+  held: details.locator('.app-levels input:checked'),
+  choose: async (label: string) => {
+    await toPage(details, 'access')
+    await details.getByRole('radio', { name: label, exact: true }).click()
+  },
+  /** Waits until this is what is chosen. */
+  is: async (level: 'private' | 'members' | 'link') => {
+    await toPage(details, 'access')
+    await details.locator(`.app-levels input[value="${level}"]:checked`).waitFor()
+  },
+})
