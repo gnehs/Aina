@@ -211,6 +211,10 @@ export function createApps(deps: AppDeps) {
     const r = await deps.backend.tryOut(server.code, source)
     if (r.ok) return null
     if (r.again) return { again: true as const, message: text.apps.backend.busy }
+    // As Bun says it when it gives up, and as the runner does when it was the one to end it (backend/host.ts).
+    if (/Bun has run out of memory|it used more memory than it may/.test(r.detail)) {
+      return { again: false as const, message: text.apps.backend.loadMemory }
+    }
     return { again: false as const, message: text.apps.backend.load(serverPlaces(r.detail, server.map)) }
   }
 

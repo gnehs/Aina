@@ -25,6 +25,8 @@ const inProcess = createInProcessRunner()
 /** What happens while a version's server is tried out, the one long wait before it goes live. Once. */
 let meanwhile: (() => Promise<unknown>) | null = null
 let tries = 0
+/** What the next try says instead of trying. */
+let ends: string | null = null
 const backend: BackendRunner = {
   ...inProcess.runner,
   async tryOut(...args) {
@@ -33,6 +35,7 @@ const backend: BackendRunner = {
     const now = tries === 2 ? meanwhile : null
     if (now) meanwhile = null
     await now?.()
+    if (ends !== null) return { ok: false, detail: ends }
     return inProcess.runner.tryOut(...args)
   },
 }
@@ -73,6 +76,7 @@ beforeEach(async () => {
   folder = (await app()).folder
   await anns.git('pull', '-q', '--rebase')
   meanwhile = null
+  ends = null
   tries = 0
 })
 afterEach(() => {
@@ -190,6 +194,19 @@ describe('what an agent of the owner pushes', () => {
     }
     expect(await push('壞的', {}, server('二'))).toContain('沒有上線')
     expect(await live()).toBe(good)
+  })
+
+  test('a server that needs more memory than it may is said in words, not with what Bun prints', async () => {
+    for (const [i, detail] of [
+      'ended by SIGABRT: Bun v1.4.4 Linux x64\nCrashed while parsing aina:program\noh no: Bun has run out of memory.',
+      'it used more memory than it may',
+    ].entries()) {
+      ends = detail
+      const said = await push('大的', {}, server(`${i}`))
+      expect(said).toContain('後端載入時記憶體不足')
+      expect(said).not.toContain(detail)
+      expect(await live()).toBeNull()
+    }
   })
 
   test('touches no other app, and a page nobody has written yet does not go live', async () => {
