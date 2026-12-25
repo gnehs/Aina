@@ -5,7 +5,8 @@
  * reads what is wrong in the push itself, mends it, pushes again and asks for it to go live. No tool of its
  * can do that last part: 小安 previews it and presses the button, on a desktop and on a dark phone.
  * In between it adds an npm package with pnpm, sees it in `aina-dev`, and has it built from its lockfile. The
- * packages come from an npm of this script's own, so nothing here needs a network.
+ * packages come from an npm of this script's own, so nothing here needs a network. 小安 clears them in 儲存空間,
+ * which is refused while a command runs, and the next command has them back.
  *
  * Screenshots go to web/out/work-in-place/, the chosen ones to docs/decisions/assets/work-in-place-*.png.
  * Exits non-zero on any failed step or console error (CSP violations included).
@@ -34,6 +35,7 @@ import {
   tool,
   toPage,
 } from './harness'
+import { openSettings, settingsDialog } from './settings'
 
 if (process.platform !== 'darwin') {
   console.log('\nwork-in-place: skipped, this script runs commands with sandbox-exec, which only macOS has')
@@ -45,11 +47,14 @@ const AGENT = 'Rakazo'
 
 const { step, open, shot, measured, finish } = createScript({
   name: 'work-in-place',
-  expected: /^An iframe which has both allow-scripts and allow-same-origin/,
+  // The second is the answer to clearing what is in use.
+  expected: /^An iframe which has both allow-scripts and allow-same-origin|status of 409/,
   pictures: {
     terminal: 'work-in-place-terminal',
     request: 'work-in-place-request',
     live: 'work-in-place-live-mobile-dark',
+    clear: 'terminal-space-clear',
+    'clear-mobile-dark': 'terminal-space-clear-mobile-dark',
   },
 })
 
@@ -210,7 +215,13 @@ try {
     const frame = tab.frameLocator('iframe')
     await frame.getByRole('heading', { name: '今天喝了幾杯水' }).waitFor()
     // pnpm installs it because `cheers` asks for it. It never runs: the platform's own does.
-    npm.add({ name: 'react', version: '19.3.1' }, { 'index.js': "throw new Error('the installed react')" })
+    npm.add(
+      { name: 'react', version: '19.3.1' },
+      {
+        'index.js': "throw new Error('the installed react')",
+        'data.bin': new Uint8Array(3 * 1024 * 1024),
+      },
+    )
     const started = performance.now()
     const added = await run('cd app && pnpm add cheers')
     measured.push(`pnpm add：${Math.round(performance.now() - started)} ms`)
@@ -243,6 +254,40 @@ try {
       npm.asked.every((a) => a.method === 'GET'),
       'npm was sent something',
     )
+  })
+
+  await step(page, '儲存空間：小安清掉終端機的套件，有指令在跑時不清，下一個指令自己裝回來', async () => {
+    const shown = async (p: Page) => {
+      await openSettings(p, '儲存空間')
+      const summary = settingsDialog(p).locator('.usage-list summary').first()
+      await summary.click()
+      const button = settingsDialog(p).getByRole('button', { name: /^清理「/ })
+      await button.waitFor()
+      return { summary, button, size: () => summary.locator('.usage-size').textContent() }
+    }
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    await phone.page.goto(`http://localhost:${PORT}/settings/storage`)
+    await (await shown(phone.page)).button.scrollIntoViewIfNeeded()
+    await checkNoOverflow(phone.page, '.settings-body')
+    await shot(phone.page, 'clear-mobile-dark')
+    await phone.context.close()
+
+    const { id } = await use<{ id: string }>('run_command', { command: 'sleep 600', waitSeconds: 0, reason: '還在忙' })
+    const { summary, button, size } = await shown(page)
+    await shot(page, 'clear')
+    const before = await size()
+    await button.click()
+    await page.getByText('終端機裡還有東西在執行，所以沒有清理').waitFor()
+    await use('check_command', { id, stop: true })
+    await button.click()
+    await page.getByText(/^已清理 .* MB$/).waitFor()
+    await button.waitFor({ state: 'detached' })
+    assert((await size()) !== before, `still ${before}`)
+    assert(await summary.evaluate((e) => e === document.activeElement), 'the focus is lost with the button')
+    const back = await run('cd app && bun run typecheck')
+    assert(back.exitCode === 0 && back.output.includes('正在裝回來'), back.output)
+    const again = await run('cd app && bun run typecheck')
+    assert(again.exitCode === 0 && !again.output.includes('裝回來'), again.output)
   })
 
   await step(page, '請人上線。由擁有者上線的專案裡沒有版本自己上線，指令也連不到 Aina 其他地方', async () => {
