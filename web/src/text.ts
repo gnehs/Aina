@@ -136,6 +136,20 @@ export const text = {
     treeEmpty: '還沒有內容',
   },
 
+  sections: {
+    add: '新增區段',
+    addInMenu: '新增區段…',
+    unnamed: '新區段',
+    move: '移到區段',
+    none: '不放進區段',
+    empty: '把專案拖到這裡',
+    moveUp: '往上移',
+    moveDown: '往下移',
+    delete: '刪除區段',
+    deleted: (name: string) => `已刪除區段「${name}」，專案都還在`,
+    moved: (project: string, section: string) => `「${project}」放到「${section}」。`,
+  },
+
   account: {
     menu: '帳號選單',
     signOut: '登出',

@@ -386,6 +386,83 @@ textarea:where(:not([class*="aina-"])) {
   color: var(--aina-ink-muted);
 }
 
+.sidebar-section-actions {
+  display: flex;
+}
+
+/* The person's own sections: the heading folds it, and its "⋯" comes with the pointer or the keyboard. */
+.section-heading {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.section-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 24px;
+  border: 0;
+  border-radius: var(--aina-radius-s);
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--aina-ink-muted);
+  text-align: start;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+
+  & svg {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--aina-icon);
+  }
+
+  &[aria-expanded="true"] svg {
+    rotate: 90deg;
+  }
+}
+
+.section-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.section-rename {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .section-toggle:not(:hover, :focus-visible)[aria-expanded="true"] svg {
+    visibility: hidden;
+  }
+  /* Clipped, not removed: the keyboard reaches it, and its menu gives the focus back to it. */
+  .sidebar-section-head:not(:hover, :focus-within, :has(.section-more[aria-expanded="true"])) .section-more {
+    clip-path: inset(50%);
+  }
+}
+
+/* Where a project being dragged would go: the section, and the line it goes at. */
+.sidebar-section[data-drop-target] {
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-accent-soft);
+}
+
+/* The row it was picked up from must not look like a second place to drop it. */
+.sidebar-scroll:has([data-drop-target]) .sidebar-section:not([data-drop-target]) .tree-row[data-moving] {
+  background: var(--aina-hover);
+}
+
 .sidebar-footer {
   padding: 6px 8px;
   padding-bottom: max(8px, env(safe-area-inset-bottom));
@@ -508,6 +585,24 @@ textarea:where(:not([class*="aina-"])) {
 
   &[data-file-drop="after"][data-open]::after {
     inset-inline-start: calc((var(--depth, 0) + 1) * var(--indent) + 4px);
+  }
+
+  &[data-project-drop]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 4px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--aina-accent);
+    pointer-events: none;
+  }
+
+  &[data-project-drop="before"]::after {
+    top: -1px;
+  }
+
+  &[data-project-drop="after"]::after {
+    bottom: -1px;
   }
 }
 

@@ -18,6 +18,10 @@ const server = {
   /** The moves of projects, as they came in. */
   moves: [] as string[],
   offline: false,
+  /** The person's sections and which project is in which, as the server has them. */
+  sections: [] as { id: string; name: string }[],
+  filed: new Map<string, string>(),
+  made: 0,
 }
 const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
 const project = { id: projectId, name: '旅行', icon: null, role: 'owner', lifecycle: 'active', draft: null }
@@ -25,7 +29,15 @@ const others = ['乙', '丙'].map((name) => ({ ...project, id: name, name }))
 /** The list as the server has it after the moves it was given. */
 let order: string[] = []
 
-type Asked = { nodeId?: string; title?: string; name?: string; projectId?: string; afterId?: string | null }
+type Asked = {
+  nodeId?: string
+  title?: string
+  name?: string
+  projectId?: string
+  afterId?: string | null
+  sectionId?: string | null
+  projectIds?: string[]
+}
 
 function answer(action: string, input: Asked) {
   switch (action) {
@@ -35,13 +47,31 @@ function answer(action: string, input: Asked) {
       return { value: { open: null } }
     case 'projects.list': {
       const all = [{ ...project, name: server.names.at(-1) ?? project.name }, ...others]
-      return { value: { projects: order.map((id) => all.find((p) => p.id === id)) } }
+      const listed = order.map((id) => ({
+        ...all.find((p) => p.id === id),
+        sectionId: server.filed.get(id) ?? null,
+      }))
+      return { value: { projects: listed, sections: server.sections } }
     }
+    case 'sections.create': {
+      const id = `sct_${++server.made}`
+      server.sections = [...server.sections, { id, name: input.name ?? '' }]
+      for (const p of input.projectIds ?? []) server.filed.set(p, id)
+      return { value: { id } }
+    }
+    case 'sections.rename':
+      server.sections = server.sections.map((s) => (s.id === input.sectionId ? { ...s, name: input.name ?? '' } : s))
+      return { value: {} }
+    case 'sections.delete':
+      server.sections = server.sections.filter((s) => s.id !== input.sectionId)
+      for (const [p, s] of server.filed) if (s === input.sectionId) server.filed.delete(p)
+      return { value: {} }
     case 'projects.move': {
       const rest = order.filter((id) => id !== input.projectId)
       rest.splice(input.afterId === null ? 0 : rest.indexOf(input.afterId ?? '') + 1, 0, input.projectId ?? '')
       order = rest
       server.moves.push(`${input.projectId}>${input.afterId}`)
+      if (input.sectionId) server.filed.set(input.projectId ?? '', input.sectionId)
       return { value: {} }
     }
     case 'projects.versions':
@@ -73,7 +103,7 @@ const globals = {
       return Response.json({ ok: false, error: { code: 'internal', message: '' } })
     }
     // A name counts when it gets there, which for one held back is later.
-    if (action === 'projects.rename' || action === 'projects.move') await server.slow.get(action)
+    if (['projects.rename', 'projects.move', 'sections.create'].includes(action)) await server.slow.get(action)
     const body = JSON.stringify({ ok: true, ...answer(action, JSON.parse(init.body)) })
     await server.slow.get(action)
     return new Response(body)
@@ -107,6 +137,8 @@ beforeEach(async () => {
     names: [],
     moves: [],
     offline: false,
+    sections: [],
+    filed: new Map(),
   })
   order = [projectId, '乙', '丙']
   await mods.workspace.refreshProjects()
@@ -243,4 +275,52 @@ test('two moves arrive in the order they were made, though they are of different
   await Promise.all([first, second])
   expect(server.moves).toEqual(['丙>null', '乙>丙'])
   expect(listed()).toEqual(['丙', '乙', projectId])
+})
+
+const shownSections = () =>
+  mods.getWorkspace().sections.map((s) => [
+    s.name,
+    mods
+      .getWorkspace()
+      .projects.filter((p) => p.sectionId === s.id)
+      .map((p) => p.id),
+  ])
+
+test('what is done to a section the server has not named yet shows at once and reaches it after it is made', async () => {
+  const letGo = holdBack('sections.create')
+  const id = mods.workspace.createSection('工作', [projectId])
+  void mods.workspace.renameSection(id, '公事')
+  void mods.workspace.fileProject('乙' as ProjectId, id)
+  await look()
+  expect(shownSections()).toEqual([['公事', [projectId, '乙' as ProjectId]]])
+  await letGo()
+  await soon()
+  expect(server.sections).toEqual([{ id: 'sct_1', name: '公事' }])
+  expect([...server.filed.values()]).toEqual(['sct_1', 'sct_1'])
+  expect(shownSections()).toEqual([['公事', [projectId, '乙' as ProjectId]]])
+  // The screen goes on knowing it by the id it was made under.
+  expect(mods.getWorkspace().sections[0]?.id).toBe(id)
+})
+
+test('a deleted section is brought back under the id it had, with its projects in it', async () => {
+  const id = mods.workspace.createSection('工作', [projectId])
+  await soon()
+  const putBack = await mods.workspace.deleteSection(id)
+  expect(shownSections()).toEqual([])
+  putBack?.()
+  expect(shownSections()).toEqual([['工作', [projectId]]])
+  await soon()
+  expect(shownSections()).toEqual([['工作', [projectId]]])
+  expect(mods.getWorkspace().sections[0]?.id).toBe(id)
+  await mods.workspace.renameSection(id, '公事')
+  expect(server.sections.map((s) => s.name)).toEqual(['公事'])
+})
+
+test('a section that could not be made is gone again, with its project back where it was', async () => {
+  server.offline = true
+  mods.workspace.createSection('工作', [projectId])
+  expect(shownSections()).toEqual([['工作', [projectId]]])
+  await soon()
+  expect(shownSections()).toEqual([])
+  expect(mods.getWorkspace().projects.every((p) => !p.sectionId)).toBe(true)
 })

@@ -27,7 +27,12 @@ export type Project = Pick<
   Output<'projects.list'>['projects'][number],
   'id' | 'name' | 'icon' | 'role' | 'lifecycle' | 'draft' | 'agentAccess'
 > &
-  Partial<Pick<Output<'projects.list'>['projects'][number], 'createdByAgent' | 'ownerName' | 'memberAgents'>>
+  Partial<
+    Pick<Output<'projects.list'>['projects'][number], 'createdByAgent' | 'ownerName' | 'memberAgents' | 'sectionId'>
+  >
+/** One of the person's own sections of the sidebar (docs/decisions/69). */
+export type Section = NonNullable<Output<'projects.list'>['sections']>[number]
+export type SectionId = Section['id']
 export type RestorePoint = Output<'timemachine.list_restore_points'>['points'][number]
 export type Change = Output<'history.read_changes'>['changes'][number]
 export type Login = Output<'account.list_logins'>['logins'][number]

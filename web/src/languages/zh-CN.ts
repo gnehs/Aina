@@ -136,6 +136,20 @@ export const text: WebWords = {
     treeEmpty: '还没有内容',
   },
 
+  sections: {
+    add: '添加区段',
+    addInMenu: '添加区段…',
+    unnamed: '新区段',
+    move: '移到区段',
+    none: '不放进区段',
+    empty: '把项目拖到这里',
+    moveUp: '往上移',
+    moveDown: '往下移',
+    delete: '删除区段',
+    deleted: (name: string) => `已删除区段“${name}”，项目都还在`,
+    moved: (project: string, section: string) => `“${project}”放到“${section}”。`,
+  },
+
   account: {
     menu: '账号菜单',
     signOut: '退出登录',

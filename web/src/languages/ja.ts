@@ -138,6 +138,20 @@ export const text: WebWords = {
     treeEmpty: 'まだ何もありません',
   },
 
+  sections: {
+    add: '新しいセクション',
+    addInMenu: '新しいセクション…',
+    unnamed: '新しいセクション',
+    move: 'セクションに移動',
+    none: 'セクションに入れない',
+    empty: 'ここにプロジェクトをドラッグ',
+    moveUp: '上へ移動',
+    moveDown: '下へ移動',
+    delete: 'セクションを削除',
+    deleted: (name: string) => `セクション「${name}」を削除しました。プロジェクトは残っています`,
+    moved: (project: string, section: string) => `「${project}」を「${section}」に移しました。`,
+  },
+
   account: {
     menu: 'アカウントメニュー',
     signOut: 'ログアウト',

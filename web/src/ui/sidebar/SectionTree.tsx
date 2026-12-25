@@ -6,6 +6,7 @@ import {
   createContext,
   type DragEvent,
   type PointerEvent,
+  type RefObject,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -19,6 +20,7 @@ import {
   isPrivate,
   isReadOnly,
   type Project,
+  type ProjectId,
   parseKey,
   type RowKey,
   type TreeNode,
@@ -45,6 +47,7 @@ import { placeFor, type Zone, zoneAt } from './file-drop'
 import { useFoldWhileDragging } from './fold-while-dragging'
 import { holdToDrag } from './long-press'
 import { buildSection, landingOf, type SectionModel } from './rows'
+import { followProject, getProjectDrag, useProjectDrag } from './section-drag'
 
 type Handle = ReturnType<typeof usePrimitive<typeof nodeTree>>
 type Ctx = {
@@ -73,6 +76,7 @@ export function SectionTree({
   currentKey,
   helpId,
   beside = false,
+  section = null,
 }: {
   label: string
   projects: Project[]
@@ -80,6 +84,8 @@ export function SectionTree({
   helpId: string
   /** The list stays beside the content when a row is pressed. */
   beside?: boolean
+  /** Where its projects can be dragged from and to: 'mine', 'shared' or one of the person's own. */
+  section?: string | null
 }) {
   const trees = useWorkspace((s) => s.trees)
   const expanded = useWorkspace((s) => s.expanded)
@@ -106,11 +112,14 @@ export function SectionTree({
     return m ? projectMap.get(m.projectId) : undefined
   }
 
-  /** A project moves among those of its section, anyone's to arrange. A page needs a project that can be written to. */
+  /**
+   * A project moves among those of its section and between sections, anyone's to arrange. A page needs a
+   * project that can be written to.
+   */
   const canPickUp = (key: string): boolean => {
     if (getWorkspace().renaming !== null) return false
     const ref = parseKey(key)
-    if (ref.kind === 'project') return projects.length > 1
+    if (ref.kind === 'project') return projects.length > 1 || (!!section && getWorkspace().sections.length > 0)
     const project = projectOf(key)
     return !!project && !isReadOnly(project) && !nodeMap.get(ref.id)?.pending
   }
@@ -125,6 +134,8 @@ export function SectionTree({
   const onMove = ({ key, parent, index }: RowMoveDetails): boolean => {
     const ref = parseKey(key)
     if (ref.kind === 'project') {
+      // Let go over another section: section-drag.ts moves it there.
+      if (getProjectDrag()?.over) return false
       // `index` counts the section's projects without this one.
       const before = projects.filter((p) => p.id !== ref.id)[index - 1]
       void workspace.moveProject(ref.id, before?.id ?? null)
@@ -166,7 +177,11 @@ export function SectionTree({
     if (!key || model.meta.has(key)) return
     // Moved to another section, a draft that was just activated say: the focus goes with it.
     const moved = root.current?.closest('.sidebar')?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)
-    if (moved) return moved.focus()
+    if (moved) {
+      // Into a folded section, its heading stands for it.
+      if (moved.getClientRects().length) return moved.focus()
+      return moved.closest('.sidebar-section')?.querySelector<HTMLElement>('.section-toggle')?.focus()
+    }
     const at = before.findIndex((r) => r.key === key)
     const stays = (r: { key: string }) => model.meta.has(r.key)
     const next = before.slice(at + 1).find(stays) ?? before.slice(0, at).findLast(stays)
@@ -234,6 +249,13 @@ export function SectionTree({
   }
 
   const message = (m: TreeReorderMessage) => {
+    const over = getProjectDrag()?.over
+    if (over && m.type !== 'grab') {
+      // The list is left where it was; the focus, which goes with the row, brings the row into view.
+      if (m.type !== 'move') fold.ended('cancel')
+      if (over.section) return text.sections.moved(m.label, sectionName(over.section))
+      return text.reorder.cancel(m.label)
+    }
     switch (m.type) {
       case 'grab':
         return text.reorder.grab(m.label, m.level, m.position, m.total, m.parent)
@@ -304,6 +326,9 @@ export function SectionTree({
     void readDrop(e.dataTransfer, '').then((picked) => receiveFiles(project.id, { kind: 'new', place }, picked))
   }
 
+  /** While it is held over another section, this one looks as it did before it was picked up. */
+  const away = useProjectDrag((d) => !!d?.over && projects.some((p) => p.id === d.project))
+
   const visibleKeys = useMemo(() => new Set(model.visible.map((r) => r.key)), [model.visible])
 
   return (
@@ -358,7 +383,14 @@ export function SectionTree({
                   {movingKey && moving?.pointer && moving.keys.length && parseKey(movingKey).kind === 'project' ? (
                     <FoldProjects start={() => fold.start(movingKey)} stop={fold.stop} />
                   ) : null}
-                  {rows
+                  {section &&
+                  movingKey &&
+                  moving?.pointer &&
+                  moving.keys.length &&
+                  parseKey(movingKey).kind === 'project' ? (
+                    <FollowProject id={movingKey.slice(2) as ProjectId} from={root} />
+                  ) : null}
+                  {(away ? model.visible : rows)
                     .filter((r) => visibleKeys.has(r.key))
                     .map((r) => (
                       <TreeRow key={r.key} rowKey={r.key as RowKey} invalid={invalid} />
@@ -379,6 +411,16 @@ function HoldTrees() {
   return null
 }
 
+/** There for as long as a project is being dragged: it may be let go in another section. */
+function FollowProject({ id, from }: { id: ProjectId; from: RefObject<HTMLElement | null> }) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: one drag, followed once
+  useEffect(() => {
+    const sidebar = from.current?.closest('.sidebar')
+    return sidebar ? followProject(id, sidebar) : undefined
+  }, [])
+  return null
+}
+
 /** There for as long as a project is being dragged. */
 function FoldProjects({ start, stop }: { start: () => void; stop: () => void }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: one drag, measured once
@@ -388,6 +430,13 @@ function FoldProjects({ start, stop }: { start: () => void; stop: () => void }) 
   }, [])
   return null
 }
+
+const sectionName = (section: string) =>
+  section === 'mine'
+    ? text.sidebar.mine
+    : section === 'shared'
+      ? text.sidebar.shared
+      : (getWorkspace().sections.find((s) => s.id === section)?.name ?? '')
 
 /** What agents are doing, on the row it happens in, or on the project's while that row is folded away. */
 function useMark(projectId: string, kind: string | null, expanded: boolean) {
@@ -439,6 +488,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
   const called = locked ? text.sidebar.privateBadge(name) : name
   const said = fresh ? text.sidebar.newDraft(called) : called
   const now = useMark(meta.projectId, node?.kind ?? null, meta.expanded)
+  const dropLine = useProjectDrag((d) => (d?.over?.line?.key === rowKey ? d.over.line.edge : null))
 
   return usePart(
     ctx.handle,
@@ -462,6 +512,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
         'data-invalid-drop': invalid,
         'data-pending': !!node?.pending,
         'data-file-drop': ctx.fileOver?.key === rowKey ? ctx.fileOver.zone : false,
+        'data-project-drop': dropLine ?? false,
         'data-open': meta.expanded,
       }),
       children: (state) => (

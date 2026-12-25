@@ -127,6 +127,22 @@ export const leaveDetails = (next: () => void) => leave('details', next)
  */
 export const leaveDrawer = (next: () => void) => leave('drawer', next)
 
+let arriving: (() => void) | undefined
+/**
+ * Runs `next` once the drawer or the panel is open and has taken the focus it takes: what `next` focuses
+ * then keeps it.
+ */
+export function enterDrawer(next: () => void) {
+  if (panels.drawer) return next()
+  arriving = next
+  setPanel('drawer', true)
+}
+export function hasArrived() {
+  const next = arriving
+  arriving = undefined
+  next?.()
+}
+
 const wide = () => matchMedia('(min-width: 768px)').matches
 
 /**
