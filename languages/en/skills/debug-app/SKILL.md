@@ -82,13 +82,14 @@ The server is running when the output shows an address that ends in `/dev/`. The
 { "projectId": "prj_…", "nodeId": "nd_…", "limit": 5 }
 ```
 
-`call_app` uses the preview, so writes always fail. If the response is `not_connected`, ask the user to paste a key or choose a login under “Details” in the app node. If it’s `not_agreed`, look at `reach.closed`: if the address is there, the owner turned it off, and if not, this version isn’t live yet. Don’t print personal data with `console`.
+`call_app` uses the preview, so writes always fail. If the response is `not_connected`, ask the user to paste a key or choose an item from the password manager under “Details” in the app node. If it’s `not_agreed`, look at `reach.closed`: if the address is there, the owner turned it off, and if not, this version isn’t live yet. Don’t print personal data with `console`.
 
 A preview can’t send the sign-in of a `login` connection. “Signing in to a site” in `AGENTS.md` says how to try it. Errors once it’s live:
 
 | What you see | What to do |
 |---|---|
-| `not_connected` | No login was chosen, the chosen one was deleted or its sites changed, or the connection’s settings changed. Ask the user to choose again under “Details” |
+| `not_connected` | No item was chosen, the chosen one was deleted, lacks a field or had its sites changed, or the connection’s settings changed. Ask the user to choose again under “Details” |
+| `field_not_declared` | A field that isn’t in `fields` is in the body. Add it, and once it’s live, ask the user to choose again |
 | `bad_request` | Most likely a stand-in is where it can’t go. See the type notes on `Connection` |
 | Sent back to the sign-in page after signing in | Usually the next request didn’t send the cookies, or a 3xx from signing in wasn’t handled |
 

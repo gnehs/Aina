@@ -87,10 +87,10 @@ Ainaのプロジェクトにあるアプリのコードです。`apps/<名前>/`
 - 既定ではGETとHEADしか送れません。ほかのメソッドを送るときだけ、`"write": true`と書きます。
 - キーのいらないサービスには、`sites`と同じように、公開すると接続できます。キーが必要なサービスでは、アプリのノードの「詳細」で、人に貼り付けてもらいます。貼り付ける人は、「読み取りのみ」か「変更も可」を選びます。`url`、`header`、`prefix`、`write`のどれか1つでも変えると、貼り付け直しが必要です。最初から正しく書いてください。
 - キーをあなたに送ってもらったり、アプリの画面に貼り付けてもらったり、コードに書いたりしないでください。バックエンドにもキーは見えません。応答にキーが含まれていると、`*`に置き換わります。
-- `fetch`は、アドレスにまだ接続できないときは`not_agreed`、キーが貼り付けられていないか、ログイン情報が選ばれていないときは`not_connected`、貼り付けた人がアプリに読み取りだけを許可しているのに書き込みを送ったときは`read_only_key`のエラーを投げます。どこで何をすればよいかを、画面で伝えてください。
+- `fetch`は、アドレスにまだ接続できないときは`not_agreed`、キーが貼り付けられていないか、項目が選ばれていないか、選んだ項目が使えなくなったときは`not_connected`、貼り付けた人がアプリに読み取りだけを許可しているのに書き込みを送ったときは`read_only_key`のエラーを投げます。どこで何をすればよいかを、画面で伝えてください。
 - あなたのタブで、持ち主が操作を交代しているか一時停止しているあいだは、バックエンドの`fetch`はGETも含めて必ず`held`を投げます。GETのリクエストなら、Ainaのデータは普段どおり読めます。タブを閉じると、まだ終わっていないリクエストは`waitUntil`も含めて止まります。
 - 内部アドレスに接続するには、先に管理者が「Ainaからの送信」に許可する必要があります。許可がないと、`fetch`は`address_not_opened`を投げます。管理者に「設定」の「内部ネットワークとDNS」で許可してもらうよう、ユーザーに伝えてください。同じホストで動くサービスには、そのホストのLANのIPアドレスと、外に公開しているポートを使います。
-- `each`の接続では、あなたのリクエスト（`call_app`とあなたのタブ）は持ち主が貼り付けたキーか選んだログイン情報を使い、GETとHEADしか送れません。
+- `each`の接続では、あなたのリクエスト（`call_app`とあなたのタブ）は持ち主が貼り付けたキーか選んだ項目を使い、GETとHEADしか送れません。
 - `env.<名前>.fetch`の応答は展開済みです。そのまま画面に`return`できます。Cookieを受け取れるのは`login`の接続だけです。
 - バックエンドは、プレビューと公開に合わせて切り替わります。プレビュー版は書き込みができず、外部にはGETとHEADしか送れません。あなたのブラウザは、公開版でも外部にはGETとHEADしか送れません。`aina-dev`の画面からもバックエンドを呼び出せます。動くのはターミナルに今ある`server/`と`packages/`で、保存すると次のリクエストから新しくなります。権限はプレビューと同じです。`connect`、`read`、`write`は、最後にビルドに成功したバージョンのものが使われます。変えたら先にpushしてください。
 - バックエンドは、ターミナルのサービスの中で動きます。`get_app`の`backendOff`に文字があるときは、このAinaではバックエンドを動かせず、バックエンドのあるバージョンも公開できません。
@@ -104,7 +104,7 @@ Cloudflare Workersを書いたことがあるなら、違いは次のとおり�
 | `export default { fetch, scheduled }`、`ctx.waitUntil` | 同じ。`waitUntil`は最長30秒 |
 | KV、D1 | ない。`env.database()`と`env.sql`を使う |
 | R2 | ない。ファイルライブラリを使う。バックエンドは`env.listFiles`と`env.readFile`で読み、書き込みはできない |
-| `env`の中のSecrets | ない。`connect`を使い、キーやログイン情報はAinaが付ける |
+| `env`の中のSecrets | ない。`connect`を使い、キーやパスワードマネージャーの内容はAinaが付ける |
 | グローバルの`fetch` | ネットワークがない。`env.<名前>.fetch`を使う |
 | `wrangler.toml`のcron | 設定ファイルには書かない。スケジュールとWebhookは、Ainaの自動化で設定する |
 | `wrangler dev`、`wrangler tail` | `aina-dev`と、MCPの`call_app`、`get_app_logs` |
@@ -112,12 +112,17 @@ Cloudflare Workersを書いたことがあるなら、違いは次のとおり�
 
 ### サイトへのログイン
 
-ユーザー名とパスワードが必要なサイトは、接続に`login`を書きます。人がパスワードマネージャーに保存したログイン情報を使います。内容はコードに渡りません。
+ユーザー名とパスワード、身分証番号などが必要なサイトは、接続に`login`を書きます。人がパスワードマネージャーに保存した項目を使います。内容はコードに渡りません。
 
 ```json
 {
   "connect": {
-    "einvoice": { "url": "https://www.example.com", "login": "project", "write": true }
+    "bank": {
+      "url": "https://www.example.com",
+      "login": "project",
+      "write": true,
+      "fields": ["身分証番号", "username", "password"]
+    }
   }
 }
 ```
@@ -125,22 +130,24 @@ Cloudflare Workersを書いたことがあるなら、違いは次のとおり�
 ```ts
 import type { Env } from '@aina/sdk'
 
-async function fetchInvoices(env: Env) {
-  const { username, password } = env.einvoice
-  const signedIn = await env.einvoice.fetch('/login', {
+async function fetchStatement(env: Env) {
+  const { bank } = env
+  const signedIn = await bank.fetch('/login', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ id: bank.field('身分証番号'), user: bank.username, password: bank.password }),
   })
   // Cookieは自分で付けます
   const cookie = signedIn.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
-  return env.einvoice.fetch('/invoices', { headers: { cookie } })
+  return bank.fetch('/statement', { headers: { cookie } })
 }
 ```
 
-- `login`が`project`ならオーナーが選んだ1件を全員で使い、`each`なら各自が自分のものを選びます。`key`と一緒には書けません。`"write": true`も必要で、ないとビルドに失敗します。
-- pushしたあと、アプリのノードの「詳細」で、人にログイン情報を選んでもらいます。一覧になければ、そこで追加できます。パスワードをあなたに送ってもらったり、アプリの画面やデータベースに貼り付けてもらったりしないでください。`url`か`login`を変えると、選び直しが必要です。
-- `username`と`password`は代わりの文字列です。入れられる場所は`Connection`の型の説明にあり、ほかの場所に入れると`bad_request`になります。JSONの中のJSON文字列には入れないでください。エスケープが正しくなりません。
+- `login`が`project`ならオーナーが選んだ1件の項目を全員で使い、`each`なら各自が自分の項目を選びます。`key`と一緒には書けません。`"write": true`も必要で、ないとビルドに失敗します。
+- `fields`には、プログラムが使うフィールドを1〜10個書きます。書かなければ`["username", "password"]`です。パスワードだけのサイトは`["password"]`と書きます。書いていないフィールドを本文に入れると`field_not_declared`になり、何も送られません。
+- フィールドは名前で探します。項目の中の名前と完全に同じにしてください。人がどう名付けたかは`list_secrets`で確認できます。`username`と`password`は例外で、ログイン情報の種類の項目なら、フィールドの名前を変えていても見つかります。
+- pushしたあと、アプリのノードの「詳細」で、人に項目を選んでもらいます。一覧になければ、そこで追加できます。`fields`のフィールドが足りない項目は、追加してからでないと選べません。パスワードや番号をあなたに送ってもらったり、アプリの画面やデータベースに貼り付けてもらったりしないでください。`url`、`login`、`fields`の中身を変えると、選び直しが必要です。
+- `username`、`password`、`field()`は代わりの文字列です。入れられる場所は`Connection`の型の説明にあり、ほかの場所に入れると`bad_request`になります。JSONの中のJSON文字列には入れないでください。エスケープは1回だけなので、サイトには誤った内容が届きます。
 - この接続はリダイレクトを自動でたどりません。3xxのときは`location`を自分で読み、そのパスをもう一度呼び出してください。サイトはリダイレクトの応答でCookieを渡すことがよくあります。
 - プレビュー、`call_app`、あなたのブラウザは、外部にはGETとHEADしか送れません。ログインを試せるのは公開したあとで、人がアプリを開くか、スケジュールが実行したときだけです。書いたら、人に試してもらってください。画面には、どの手順で失敗したかとエラーの`code`を表示します。ほかの人のリクエストは、`get_app_logs`ではステータスとエラーの場所しかわからず、`console`は見えません。
 

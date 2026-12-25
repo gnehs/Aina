@@ -1,7 +1,7 @@
 /**
- * The services an app's server side may have aina call, with a key or a login that only aina ever holds
+ * The services an app's server side may have aina call, with a key or an item that only aina ever holds
  * (docs/decisions/28, 65). The program names a connection from its aina.json and a path; aina decides here
- * whether that may go, adds the key or the login on the way out and takes it out of whatever comes back.
+ * whether that may go, adds the key or the fields on the way out and takes what is hidden out of what comes back.
  *
  * Neither the app's pages, its program, an agent nor another member can read a key or a password back: it
  * leaves this file only for the wire.
@@ -11,13 +11,20 @@ import type { Apps } from '../apps/service'
 import { type EnvAnswer, type EnvCall, type HeaderList, readStandIns, type UnitKey } from '../backend/contract'
 import type { WriteMeta } from '../changes/committer'
 import type { AppManifest } from '../core/apps'
-import { type AppConnection, type Connections, connectionDetail, connectionOf } from '../core/connections'
+import {
+  type AppConnection,
+  type Connections,
+  connectionDetail,
+  connectionOf,
+  loginFieldsOf,
+} from '../core/connections'
 import { fail } from '../core/errors'
 import { isHeaderName, overridesMethod, reservedHeader } from '../core/headers'
 import type { NodeId, ProjectId, SecretId, UserId } from '../core/ids'
 import { isPublicIp, parseIp } from '../core/ip'
 import { appsRun } from '../core/lifecycle'
 import { opens } from '../core/reach'
+import { fieldNamed, type SecretField } from '../core/secret-fields'
 import { whileAllowed } from '../core/streams'
 import { text } from '../core/text'
 import type { Handle } from '../gate/gate'
@@ -25,18 +32,18 @@ import type { AinaDb } from '../store/aina-db'
 import type { AppKey, KeyHolder } from '../store/app-keys'
 import type { AppLogin } from '../store/app-logins'
 import type { ProjectStores } from '../store/project-store'
-import type { LoginRow } from '../store/secrets'
+import type { ItemRow } from '../store/secrets'
 import type { Vault } from '../store/vault'
 import { recordReach } from './app-reach'
 import { createMask } from './mask'
 import { type Outbound, readTarget, type Streamed } from './outbound'
-import type { Login, Secrets } from './secrets'
+import type { Secrets } from './secrets'
 import { readSignIn } from './sign-in'
 
 export type ConnectCaller = {
   readonly projectId: ProjectId
   readonly app: NodeId
-  /** What the app is called, for whoever looks up what used their login. */
+  /** What the app is called, for whoever looks up what used their item. */
   readonly title: string
   /** Whose process this is. null: a schedule, a webhook or a visitor, which may use what is the `project`'s only. */
   readonly person: UserId | null
@@ -63,7 +70,7 @@ export const connectionPolicy = {
 
 /**
  * Of an answer's headers, those the program is given. Whatever signs someone in is not, but for the cookies a
- * connection with a login is there to get.
+ * connection with an item is there to get.
  */
 const passedOn = [
   'accept-ranges',
@@ -134,12 +141,20 @@ function headersOut(list: HeaderList, keyHeader: string | undefined): Record<str
 type Ready =
   | { readonly kind: 'open' }
   | { readonly kind: 'key'; readonly header: string; readonly prefix: string; readonly value: string }
-  | { readonly kind: 'login'; readonly row: LoginRow; readonly login: Login }
+  /** `fields`: those the connection declares, by the names it gives them. `own`: all the item has. */
+  | {
+      readonly kind: 'login'
+      readonly row: ItemRow
+      readonly fields: ReadonlyMap<string, SecretField>
+      readonly own: readonly SecretField[]
+    }
 /** Finds in an answer what may not come back with it. */
 const maskOf = (r: Ready) => {
   if (r.kind === 'key') return createMask(r.prefix, r.value)
-  // A username is not taken out: it is often the very data an app is after.
-  return r.kind === 'login' ? createMask('', r.login.password) : null
+  // Also what this app did not ask for: the site may know it, and show it. What is text is not taken out: it is
+  // often the very data an app is after.
+  const hidden = r.kind === 'login' ? r.own.filter((f) => f.kind === 'hidden') : []
+  return hidden.length ? createMask('', ...hidden.map((f) => f.value)) : null
 }
 type Refused = keyof typeof text.appConnections.failed
 
@@ -152,7 +167,7 @@ export function createAppConnections(deps: {
   vault: Vault
   outbound: Outbound
   apps: Apps['project']
-  secrets: Pick<Secrets, 'openLogin' | 'covers' | 'noteUse'>
+  secrets: Pick<Secrets, 'open' | 'covers' | 'noteSent'>
   now: () => Date
   log?: (message: string) => void
 }) {
@@ -167,22 +182,42 @@ export function createAppConnections(deps: {
   const pastedFor = (key: AppKey, c: AppConnection) =>
     key.url === c.url && key.header === c.key?.header && key.prefix === c.key.prefix && key.declaredWrite === c.write
 
-  /** Whether this login may be used on a connection held by `holder`: one that is theirs, for that address. */
-  function usable(row: LoginRow, project: { id: ProjectId; owner: UserId }, holder: KeyHolder, c: AppConnection) {
+  /**
+   * Whether this item may be used on a connection held by `holder`: one that is theirs, for that address. An item
+   * without a list of sites goes wherever it is chosen for, by whoever filled in what is hidden in it.
+   */
+  function usable(row: ItemRow, project: { id: ProjectId; owner: UserId }, holder: KeyHolder, c: AppConnection) {
     const { owner } = row
     const target = readTarget(c.url)?.target
-    if (!target || !secrets.covers(row)(target)) return false
+    if (!target || (row.sites && !secrets.covers(row)(target))) return false
     if ('project' in owner) return holder === 'project' && owner.project === project.id
     return owner.user === (holder === 'project' ? project.owner : holder) && aina.user(owner.user)?.disabled === false
   }
 
-  /** The login that was chosen, when all that was agreed to with it still holds. */
+  /** Of what a connection asks for, what an item has not. null: the master key no longer opens it. */
+  function fieldsFor(row: ItemRow, c: AppConnection) {
+    const own = secrets.open(row)
+    if (!own) return null
+    const found = loginFieldsOf(c).map((name) => [name, fieldNamed(own, name)] as const)
+    return {
+      own,
+      missing: found.flatMap(([name, f]) => (f ? [] : [name])),
+      fields: new Map(found.flatMap(([name, f]) => (f ? [[name, f] as const] : []))),
+    }
+  }
+  const sameFields = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && a.every((name) => b.includes(name))
+
+  /** The item that was chosen, when all that was agreed to with it still holds. */
   function chosenLogin(choice: AppLogin | null, c: AppConnection): Extract<Ready, { kind: 'login' }> | null {
     const project = choice && aina.project(choice.projectId)
     const row = choice && aina.secrets.get(choice.secretId)
-    if (!project || choice.url !== c.url || row?.kind !== 'login') return null
-    const login = usable(row, project, choice.holder, c) ? secrets.openLogin(row) : null
-    return login && { kind: 'login', row, login }
+    if (!project || !row || row.kind === 'key' || choice.url !== c.url) return null
+    if (!sameFields(choice.fields, loginFieldsOf(c)) || !usable(row, project, choice.holder, c)) return null
+    // Whoever may change the item but did not fill it in could otherwise have it sent wherever they like.
+    if (row.sites === null && row.filledBy !== choice.updatedBy) return null
+    const has = fieldsFor(row, c)
+    return has && !has.missing.length ? { kind: 'login', row, fields: has.fields, own: has.own } : null
   }
 
   /** What goes along, when this may go now, or why it may not. */
@@ -228,17 +263,22 @@ export function createAppConnections(deps: {
     const standIns = call.standIns ? readStandIns(call.standIns) : null
     const signIn = readSignIn(standIns, { ...call, body }, headers['content-type'])
     if ((call.standIns && !standIns) || signIn === 'misplaced' || (signIn && !c.login)) return failed('bad_request')
+    if (signIn?.fields.some((name) => !loginFieldsOf(c).includes(name))) return failed('field_not_declared')
 
     const may = () => ready(caller, call.connection, c, reads)
     const now = may()
     if (typeof now === 'string') return failed(now)
     const fixed = readTarget(c.url)?.target
     const mask = maskOf(now)
-    const filled = signIn && now.kind === 'login' ? signIn.fill(now.login, connectionPolicy.bodyBytes) : body
+    const filled =
+      signIn && now.kind === 'login'
+        ? signIn.fill((name) => now.fields.get(name)?.value ?? '', connectionPolicy.bodyBytes)
+        : body
     if (signIn && !filled) return failed('bad_request')
     const noteUse = (result: Streamed) => {
       if (!signIn || now.kind !== 'login') return
-      secrets.noteUse(now.row, { kind: 'app', name: caller.title }, method, url, result)
+      const names = signIn.fields.map((name) => now.fields.get(name)?.name ?? name)
+      secrets.noteSent(now.row, { kind: 'app', name: caller.title }, { method, url }, names, result)
     }
 
     const out = { project: caller.projectId, stop: new AbortController() }
@@ -323,17 +363,19 @@ export function createAppConnections(deps: {
     return chosenLogin(choice, c) ? 'set' : 'stale'
   }
 
-  /** The logins `person` may choose for a connection held by `holder`: theirs, and those of a project they own. */
-  function choicesFor(h: Handle, person: UserId, holder: KeyHolder, c: AppConnection): LoginRow[] {
+  /** The items `person` may choose for a connection held by `holder`: theirs, and those of a project they own. */
+  function choicesFor(h: Handle, person: UserId, holder: KeyHolder, c: AppConnection): ItemRow[] {
     if (holder === 'project' && person !== h.project.owner) return []
     const rows = [
       ...(holder === 'project' ? aina.secrets.of({ project: h.project.id }) : []),
       ...aina.secrets.of({ user: person }),
     ]
-    return rows.filter((s) => s.kind === 'login').filter((s) => usable(s, h.project, holder, c))
+    return rows.flatMap((s) =>
+      s.kind !== 'key' && (s.sites || s.filledBy === person) && usable(s, h.project, holder, c) ? [s] : [],
+    )
   }
 
-  /** What the screen says of the login of a connection. Which one it is, only to whoever chooses it. */
+  /** What the screen says of the item of a connection. Which one it is, only to whoever chooses it. */
   function loginShown(h: Handle, nodeId: NodeId, person: UserId, name: string, c: AppConnection) {
     if (!c.login) return null
     const holder: KeyHolder = c.login === 'project' ? 'project' : person
@@ -342,17 +384,23 @@ export function createAppConnections(deps: {
     const choice = chooses ? aina.appLogins.get(nodeId, name, holder) : null
     return {
       of: c.login,
+      /** What the app asks for and may send. Nothing else of the item goes to it. */
+      fields: loginFieldsOf(c),
       state,
       chosen: choice?.secretId ?? null,
       /** The address the one that no longer counts was chosen for. It is sent nowhere else. */
       wasFor: state === 'stale' ? (choice?.url ?? null) : null,
-      choices: (chooses ? choicesFor(h, person, holder, c) : []).map((s) => ({
-        id: s.id,
-        name: s.name,
-        in: 'project' in s.owner ? ('project' as const) : ('mine' as const),
-        /** null: the master key no longer opens it, so it is filled in again first. */
-        username: secrets.openLogin(s)?.username ?? null,
-      })),
+      choices: (chooses ? choicesFor(h, person, holder, c) : []).map((s) => {
+        const has = fieldsFor(s, c)
+        return {
+          ...{ id: s.id, kind: s.kind, name: s.name, sites: s.sites },
+          in: 'project' in s.owner ? ('project' as const) : ('mine' as const),
+          /** To tell two of them apart. */
+          username: has?.own.find((f) => f.role === 'username' && f.kind === 'text')?.value ?? null,
+          /** What it lacks, to be filled in first. null: the master key no longer opens it, so all of it is. */
+          missing: has?.missing ?? null,
+        }
+      }),
     }
   }
 
@@ -374,7 +422,7 @@ export function createAppConnections(deps: {
   }
 
   /**
-   * Keys and logins that are still kept for connections as they are no longer declared. Declared again, one
+   * Keys and items that are still kept for connections as they are no longer declared. Declared again, one
    * would count again, so whoever gave it can always see it and take it back. The live version may still use
    * one that the newest does not ask for: taking that one back stops it.
    */
@@ -454,11 +502,11 @@ export function createAppConnections(deps: {
     }
   }
 
-  /** Pasting a key, or choosing a login, opens the address too. */
+  /** Pasting a key, or choosing an item, opens the address too. */
   function openTo(h: Handle, meta: WriteMeta, nodeId: NodeId, c: AppConnection): void {
     const title = h.view().node(nodeId).title
     const what = { node: nodeId, title, opened: [c.url], closed: [], how: 'chosen' } as const
-    // The record says that the address was opened, and nothing of a key or a login.
+    // The record says that the address was opened, and nothing of a key or an item.
     recordReach(deps, h.project.id, { ...meta, action: 'apps.set_reach' }, what, () =>
       aina.appReach.set({ nodeId, projectId: h.project.id, address: c.url, open: true, at: deps.now().toISOString() }),
     )
@@ -510,7 +558,7 @@ export function createAppConnections(deps: {
       return list(h, nodeId)
     },
 
-    /** Choosing a login is agreeing that this app signs in with it at the address on the screen. As `setKey`. */
+    /** Choosing an item is agreeing that this app sends those fields of it at the address on the screen. As `setKey`. */
     setLogin(h: Handle, meta: WriteMeta, input: { nodeId: NodeId; name: string; detail: string; secretId: SecretId }) {
       const person = humanOf(h)
       const { nodeId, name, detail, secretId } = input
@@ -521,9 +569,11 @@ export function createAppConnections(deps: {
       const isOpen = aina.appReach.isOpen(nodeId, c.url)
       if (!isOpen && person !== h.project.owner) fail.notAllowed(text.appConnections.failed.not_agreed)
       const row = choicesFor(h, person, holder, c).find((s) => s.id === secretId) ?? fail.notFound()
-      if (!secrets.openLogin(row)) fail.notAllowed(text.appConnections.unreadableLogin)
+      const has = fieldsFor(row, c) ?? fail.notAllowed(text.appConnections.unreadableLogin)
+      if (has.missing.length) fail.notAllowed(text.appConnections.missingFields(has.missing))
       aina.appLogins.save({
         ...{ nodeId, projectId: h.project.id, connection: name, holder, url: c.url, secretId: row.id },
+        fields: loginFieldsOf(c),
         ...{ updatedBy: person, updatedAt: deps.now().toISOString() },
       })
       if (!isOpen) openTo(h, meta, nodeId, c)

@@ -236,10 +236,12 @@ export type ErrorCode =
   | 'read_only_key'
   /** env.<接続名>.fetch：内部アドレスで、管理者がまだ許可していません。 */
   | 'address_not_opened'
-  /** env.<接続名>.fetch：この人がまだキーを貼り付けていないか、ログイン情報を選んでいないか、今は使えません。 */
+  /** env.<接続名>.fetch：この人がまだキーを貼り付けていないか、項目を選んでいないか、今は使えません。 */
   | 'not_connected'
-  /** env.<接続名>.fetch：メソッド、パス、ヘッダー、本文のどれかが送れません。ログイン情報の代わりの文字列を入れられない場所に入れた場合などです。 */
+  /** env.<接続名>.fetch：メソッド、パス、ヘッダー、本文のどれかが送れません。代わりの文字列を入れられない場所に入れた場合などです。 */
   | 'bad_request'
+  /** env.<接続名>.fetch：この接続のfieldsに書いていないフィールドが本文にあるため、何も送っていません。 */
+  | 'field_not_declared'
   /** env.<接続名>.fetch：AIエージェントのタブで、今は人が操作しているか一時停止中です。操作が戻ってから、もう一度試してください。 */
   | 'held'
   | (string & {})
@@ -386,8 +388,8 @@ export type BackendData = {
   readFile(file: { id: string; version?: number }): Promise<Response>
 }
 /**
- * aina.jsonのconnectで宣言した1つの外部サイト。pathにはパスだけを書きます。キーはAinaが付け、応答に出てきたキーとパスワードは*に置き換えます。
- * キーかログイン情報を使うとき、Rangeを付けた部分的な応答を受け取れるのは、動画、音声、画像（SVGを除く）だけです。テキストは、UTF-8のように
+ * aina.jsonのconnectで宣言した1つの外部サイト。pathにはパスだけを書きます。キーはAinaが付け、応答に出てきたキーと非表示フィールドの内容は*に置き換えます。
+ * キーかパスワードマネージャーの項目を使うとき、Rangeを付けた部分的な応答を受け取れるのは、動画、音声、画像（SVGを除く）だけです。テキストは、UTF-8のように
  * ASCIIと互換性のある文字コードである必要があります。
  */
 export type Connection = {
@@ -402,6 +404,13 @@ export type Connection = {
   readonly username: string
   /** パスワードの代わりの文字列。決まりはusernameと同じです。 */
   readonly password: string
+  /**
+   * ほかのフィールドの代わりの文字列。決まりはusernameと同じです。nameはフィールドの名前で、たとえばfield('身分証番号')です。
+   * field('username')はusernameと同じです。
+   * 使うフィールドは、すべてこの接続のfieldsに書きます。書いていないものを本文に入れると、fetchはfield_not_declaredを投げます。
+   * fieldsを書かないと["username", "password"]です。パスワードだけのサイトは["password"]と書きます。
+   */
+  field(name: string): string
 }
 /** env.<接続名>が、そのConnectionです。 */
 export type Env = BackendData & { readonly [connection: string]: Connection }

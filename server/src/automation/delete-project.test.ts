@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
 import type { ProjectId } from '../core/ids'
 import { day, setup, stopServices, webhook } from '../testing/automation'
+import { keyItem } from '../testing/secrets'
 import { cleanupTempDirs } from '../testing/tmp'
 
 afterEach(() => {
@@ -14,9 +15,10 @@ test('a project deleted while it is sending: the connections close, nothing is w
   const other = await w.createProject(ann, '別的')
   const key = { sites: [`svc.example.com:${service.port}`], header: 'x-key', prefix: '', value: 'a-long-enough-key' }
   const shared = await w.ok<{ id: string }>(ann.session, 'secrets.save_project', {
-    ...{ projectId: x.projectId, name: '專案的', ...key },
+    projectId: x.projectId,
+    ...keyItem({ name: '專案的', ...key }),
   })
-  const mine = await w.ok<{ id: string }>(ann.session, 'secrets.save_mine', { name: '我的', ...key })
+  const mine = await w.ok<{ id: string }>(ann.session, 'secrets.save_mine', keyItem({ name: '我的', ...key }))
   // Each of them would be tried again after a connection that broke.
   const calling = await x.save(ann.session, { name: '呼叫', source: webhook, action: x.call('/call', get) })
   const stays = await x.save(ann.session, { name: '別的', source: webhook, action: x.call('/other', get) }, other)

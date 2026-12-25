@@ -12,19 +12,19 @@
     "": "ba6b4a84.9a77ab25"
   },
   "docs/guide/ja/README.md": {
-    "": "1e57a44f.f3b6fc37"
+    "": "adcc738a.405a275f"
   },
   "docs/guide/ja/accounts.md": {
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "ee5ebb80.eb343b5d"
+    "": "4cf5ee1f.d96f39c3"
   },
   "docs/guide/ja/browser.md": {
-    "": "3657e9a9.5479944b"
+    "": "be5b752b.a4574d72"
   },
   "docs/guide/ja/data.md": {
-    "": "a5438d67.b678d3d4"
+    "": "513d3747.ef95c46d"
   },
   "docs/guide/ja/install.md": {
     "": "85a0e638.c49f1f32"
@@ -33,19 +33,19 @@
     "": "5c020519.2f843304"
   },
   "docs/guide/zh-TW/README.md": {
-    "": "1e57a44f.c97e3117"
+    "": "adcc738a.9fba893d"
   },
   "docs/guide/zh-TW/accounts.md": {
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "ee5ebb80.e58ded18"
+    "": "4cf5ee1f.d9504ba2"
   },
   "docs/guide/zh-TW/browser.md": {
-    "": "3657e9a9.c9d6ac34"
+    "": "be5b752b.9f2c7181"
   },
   "docs/guide/zh-TW/data.md": {
-    "": "a5438d67.ba05b60c"
+    "": "513d3747.e3aba104"
   },
   "docs/guide/zh-TW/install.md": {
     "": "85a0e638.c76f99e5"
@@ -54,10 +54,10 @@
     "": "5c020519.bac3e7c7"
   },
   "languages/en/sdk/src/types.ts": {
-    "": "8d52f2e0.a1780624"
+    "": "0ceb1389.d5b014f0"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "90f6d020.6748dbbb"
+    "": "788c7e12.ec132e84"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.24910682"
@@ -66,7 +66,7 @@
     "": "2c34b7d0.9fad3fab"
   },
   "languages/en/skills/build-app/SKILL.md": {
-    "": "c70819a8.f6e4bc71"
+    "": "a20e081a.1330dea5"
   },
   "languages/en/skills/build-app/example/App.tsx": {
     "": "22be8c9d.f9864147"
@@ -75,10 +75,10 @@
     "": "81c1b3b8.81c1b3b8"
   },
   "languages/en/skills/debug-app/SKILL.md": {
-    "": "cb103a8d.88c3b63b"
+    "": "376b54ca.cc51f1eb"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "57a0d89e.fa7d56a5"
+    "": "58246f65.975e6799"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "670d8fb8.bfacf351"
@@ -87,10 +87,10 @@
     "": "b34f3b18.3beb9faa"
   },
   "languages/ja/sdk/src/types.ts": {
-    "": "8d52f2e0.04d637bb"
+    "": "0ceb1389.16be1459"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "90f6d020.442b1f38"
+    "": "788c7e12.2a5e9724"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.ba1e1069"
@@ -99,7 +99,7 @@
     "": "2c34b7d0.45f57ff4"
   },
   "languages/ja/skills/build-app/SKILL.md": {
-    "": "c70819a8.77ceb08e"
+    "": "a20e081a.68c1c781"
   },
   "languages/ja/skills/build-app/example/App.tsx": {
     "": "22be8c9d.d54a5352"
@@ -108,10 +108,10 @@
     "": "81c1b3b8.81c1b3b8"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
-    "": "cb103a8d.681a0143"
+    "": "376b54ca.3c061bd7"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "57a0d89e.3145d1a6"
+    "": "58246f65.afe5301b"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "670d8fb8.b18d26ba"
@@ -142,15 +142,15 @@
     "text.addresses.actions": "2a6b5a1f.dbca21b2",
     "text.addresses.problems": "85c2d4f6.21a378ae",
     "text.addresses.uses": "47e8fba0.f16ca2eb",
-    "text.appConnections": "8ae6b79b.031f474b",
-    "text.appConnections.actions": "6cb013da.04da2a57",
-    "text.appConnections.failed": "0af6288b.8c5673c7",
+    "text.appConnections": "55add547.147715f3",
+    "text.appConnections.actions": "79284104.50cdb902",
+    "text.appConnections.failed": "16bedb36.92acf6c8",
     "text.apps": "b6f792e7.960793a1",
     "text.apps.access": "51beaf15.54898122",
     "text.apps.actions": "a00df0fd.9a2123fc",
     "text.apps.backend": "f2540b97.0f379328",
     "text.apps.build": "ded68290.f5159270",
-    "text.apps.build.connect": "4ed600c8.d921e1af",
+    "text.apps.build.connect": "7515ffeb.bd886475",
     "text.apps.build.styles": "b2e252cf.71600685",
     "text.apps.files": "c7e9234d.b9ecff09",
     "text.apps.git": "94e15f20.4d83e831",
@@ -168,19 +168,19 @@
     "text.auth.ssoFailures": "3d850111.32be9b10",
     "text.automation": "1b41405d.d3ab9d31",
     "text.automation.actions": "830fae83.dac7f05a",
-    "text.automation.input.problems": "bf68bf3b.b5371bf3",
+    "text.automation.input.problems": "76ef1cc7.b762433a",
     "text.automation.problems": "bdbc8c16.b97b87da",
     "text.avatars": "ff82e551.49b20950",
     "text.avatars.actions": "62caeed1.1778c804",
     "text.avatars.unreadable": "40ec1f71.9ad72062",
     "text.browser": "d6971aae.f24ed0a7",
-    "text.browser.actions": "6f41bd14.840a409f",
+    "text.browser.actions": "9c643552.82a2054d",
     "text.browser.devtools": "c464f3b4.eb2dca2c",
     "text.browser.devtools.from": "f9a3ac7e.1ad75ea7",
-    "text.browser.failures": "68f1a86a.5d0709b8",
+    "text.browser.failures": "c2b9815e.f9947410",
     "text.browser.notReady": "b0416e04.740463b6",
     "text.browser.page": "7c71d9cb.dac9f5d3",
-    "text.browser.rules": "482f6e8a.9e5ffacf",
+    "text.browser.rules": "e4c10e27.7b69dca2",
     "text.cli": "f05400ad.319c5fb7",
     "text.connect": "c7b194e5.3bf1dc95",
     "text.connect.why": "69cbd9af.e4bad403",
@@ -228,9 +228,10 @@
     "text.personas.actions": "9bdd049c.bd7cdc35",
     "text.rules": "7436bbd6.2001951b",
     "text.scim": "bacd6892.0317964f",
-    "text.secrets": "31be8a57.fcee820e",
-    "text.secrets.actions": "c51d4cfc.8a81b48b",
-    "text.secrets.problems": "12f358aa.312670f8",
+    "text.secrets": "2c7cacb6.515d78c7",
+    "text.secrets.actions": "efd3e449.43d8eb2a",
+    "text.secrets.fieldNames": "740965ec.3dda84d5",
+    "text.secrets.problems": "0ac4052f.ecaa89a9",
     "text.settings": "fc57b3ac.917c4ed0",
     "text.settings.actions": "4af2f9fc.2155d11b",
     "text.settings.applies": "8182d4ed.95683427",
@@ -339,15 +340,15 @@
     "text.addresses.actions": "2a6b5a1f.d87317db",
     "text.addresses.problems": "85c2d4f6.2650fdbc",
     "text.addresses.uses": "47e8fba0.4b66541f",
-    "text.appConnections": "8ae6b79b.0c712a96",
-    "text.appConnections.actions": "6cb013da.d83cc1f4",
-    "text.appConnections.failed": "0af6288b.11cd7b66",
+    "text.appConnections": "55add547.8e705476",
+    "text.appConnections.actions": "79284104.9cc3c00e",
+    "text.appConnections.failed": "16bedb36.c2687af6",
     "text.apps": "b6f792e7.e6a7cb92",
     "text.apps.access": "51beaf15.f5af0eda",
     "text.apps.actions": "a00df0fd.a05da5dd",
     "text.apps.backend": "f2540b97.0abedece",
     "text.apps.build": "ded68290.e0ee1794",
-    "text.apps.build.connect": "4ed600c8.1e3f0cce",
+    "text.apps.build.connect": "7515ffeb.8a476d88",
     "text.apps.build.styles": "b2e252cf.d998553c",
     "text.apps.files": "c7e9234d.19d65453",
     "text.apps.git": "94e15f20.82d3aa02",
@@ -365,19 +366,19 @@
     "text.auth.ssoFailures": "3d850111.2e74d2a4",
     "text.automation": "1b41405d.9754d135",
     "text.automation.actions": "830fae83.74b7297f",
-    "text.automation.input.problems": "bf68bf3b.60850d29",
+    "text.automation.input.problems": "76ef1cc7.edcc71da",
     "text.automation.problems": "bdbc8c16.bea471a3",
     "text.avatars": "ff82e551.ac0c675c",
     "text.avatars.actions": "62caeed1.652e27d9",
     "text.avatars.unreadable": "40ec1f71.e87980fe",
     "text.browser": "d6971aae.d476a648",
-    "text.browser.actions": "6f41bd14.10bc8a9d",
+    "text.browser.actions": "9c643552.177c996b",
     "text.browser.devtools": "c464f3b4.5ad666b0",
     "text.browser.devtools.from": "f9a3ac7e.99ef0eef",
-    "text.browser.failures": "68f1a86a.34cbe1f8",
+    "text.browser.failures": "c2b9815e.cb0659d6",
     "text.browser.notReady": "b0416e04.88c628bb",
     "text.browser.page": "7c71d9cb.07cc1bbc",
-    "text.browser.rules": "482f6e8a.8922119a",
+    "text.browser.rules": "e4c10e27.3a96e47d",
     "text.cli": "f05400ad.dd5a2892",
     "text.connect": "c7b194e5.c4abdc37",
     "text.connect.why": "69cbd9af.dce1f7dc",
@@ -425,9 +426,10 @@
     "text.personas.actions": "9bdd049c.c3aa90fa",
     "text.rules": "7436bbd6.6dc232c1",
     "text.scim": "bacd6892.641cb07e",
-    "text.secrets": "31be8a57.8f890e65",
-    "text.secrets.actions": "c51d4cfc.e7eca001",
-    "text.secrets.problems": "12f358aa.dfe67321",
+    "text.secrets": "2c7cacb6.0d75f653",
+    "text.secrets.actions": "efd3e449.8127a8f6",
+    "text.secrets.fieldNames": "740965ec.a1f1955b",
+    "text.secrets.problems": "0ac4052f.ad545874",
     "text.settings": "fc57b3ac.8e320d69",
     "text.settings.actions": "4af2f9fc.5e202918",
     "text.settings.applies": "8182d4ed.5c31d7f0",
@@ -656,16 +658,16 @@
     "app.connect": "81279430.51d1d875",
     "app.connect.consent": "278cb86e.89ce4f30",
     "app.connect.kept": "13cdb754.d46c6b7a",
-    "app.connect.kept.title": "e5a6ac8a.8ddc97c6",
+    "app.connect.kept.title": "389f1ba8.06815b7d",
     "app.connect.kept.what.key": "acfb26cf.f07cd82c",
-    "app.connect.kept.what.login": "93dd5f0e.ee39ad69",
+    "app.connect.kept.what.login": "eea8a3b9.84a59663",
     "app.connect.keys": "05d0bf4b.6bd37409",
-    "app.connect.login": "7f5aa5e2.9685e5e3",
-    "app.connect.login.by": "4868f50f.6d69e038",
-    "app.connect.login.consent": "8d5c155d.1039dbb3",
+    "app.connect.login": "933ad242.96a42a05",
+    "app.connect.login.by": "b188f96e.5810613d",
+    "app.connect.login.consent": "511214c4.61c2b164",
     "app.connect.login.in": "c4026f1f.d28b45fa",
-    "app.connect.login.opensByChoosing": "da12b4a4.a7dc6f59",
-    "app.connect.login.set": "a9db25dd.e6529986",
+    "app.connect.login.opensByChoosing": "da12b4a4.b5f9830d",
+    "app.connect.login.set": "9d0f4ea6.d65b80b7",
     "app.connect.may": "f12f0c92.11769d18",
     "app.connect.moved": "494f8603.e6d0ac22",
     "app.connect.none": "eaaf5d58.50317004",
@@ -692,7 +694,7 @@
     "automation.states": "b5deaab0.b0ce643f",
     "avatar": "ffa5007c.cf2284ad",
     "boot": "c92dc1f0.89134761",
-    "browser": "2456dc39.5b7ebccb",
+    "browser": "9742b8c4.c65828e3",
     "browser.admin": "edae1e61.ec2c81c2",
     "browser.approvalKind": "a35cdd35.a6807dfe",
     "browser.badge": "54f0e04a.d6188c9e",
@@ -703,7 +705,7 @@
     "browser.devtools.from": "b7304c76.b7304c76",
     "browser.devtools.levelOf": "eb88e8bc.4134de64",
     "browser.devtools.levels": "85b0d99d.99980120",
-    "browser.entry": "37763875.15e482fa",
+    "browser.entry": "523eee6c.5be00065",
     "browser.find": "d86e3684.f6d60dc3",
     "browser.group": "05a2a298.9e800633",
     "browser.helpWhy": "f9ae83bd.37fd730b",
@@ -797,7 +799,7 @@
     "guest.notShown": "cf802b4e.c93b7830",
     "history": "764737a2.bbe2e282",
     "history.describe": "958881f8.0ec7a2df",
-    "history.describe.automation": "d382c582.5e6c875b",
+    "history.describe.automation": "08de6e64.84fdff95",
     "history.describe.terminal": "18e660d3.6c2eef36",
     "icons": "c6e1603d.30e902a3",
     "icons.categories": "7baea169.02b47eb3",
@@ -829,11 +831,15 @@
     "reorder": "44bea57a.972a7439",
     "roleHints": "ad80bc5c.c0ecca01",
     "roles": "76038390.7dc04217",
-    "secrets": "1e7c40cb.c409b228",
-    "secrets.kinds": "ca46019b.9200941d",
+    "secrets": "3013b7af.7880ae26",
+    "secrets.again": "08fd79dc.d015ffb2",
+    "secrets.fieldKinds": "651dd9be.8a5492d1",
+    "secrets.kinds": "b5e3dbef.19133d77",
+    "secrets.namePlaceholder": "a79fb2ad.f4704643",
     "secrets.places": "f97d7e35.3ecd38b6",
-    "secrets.removeBody": "a3aa7be4.07281b40",
-    "secrets.removeTitle": "6dac5eff.4e34aadf",
+    "secrets.removeBody": "f5351b52.a968bdd3",
+    "secrets.templates": "51e24c14.95819356",
+    "secrets.used": "c7cf72f2.70b0f5bc",
     "server": "68d9b6eb.d77b4422",
     "server.backTo": "c0c49c60.af22047d",
     "server.backend": "1473a2f4.f37e711d",
@@ -846,7 +852,7 @@
     "settings.zones": "e9e1d7bb.ac9d5e80",
     "share": "2b13e882.acbaf5b4",
     "share.agentAccessSet": "fca35cb3.2f984220",
-    "share.deleteList": "da221a63.7f2e4443",
+    "share.deleteList": "767d9331.033b0a1e",
     "sheet": "16ccfabe.7454c7ff",
     "sheet.lost": "8a979006.12630b4c",
     "sheet.lost.kinds": "5f841d01.fc0e6b9f",
@@ -891,16 +897,16 @@
     "app.connect": "81279430.b475f525",
     "app.connect.consent": "278cb86e.1dcecf26",
     "app.connect.kept": "13cdb754.ea810e1c",
-    "app.connect.kept.title": "e5a6ac8a.6237a687",
+    "app.connect.kept.title": "389f1ba8.a473dd3d",
     "app.connect.kept.what.key": "acfb26cf.f72de85e",
-    "app.connect.kept.what.login": "93dd5f0e.58608e86",
+    "app.connect.kept.what.login": "eea8a3b9.4ce65d3a",
     "app.connect.keys": "05d0bf4b.dbb6d84d",
-    "app.connect.login": "7f5aa5e2.20d0ee21",
-    "app.connect.login.by": "4868f50f.7ebc05ec",
-    "app.connect.login.consent": "8d5c155d.62def731",
+    "app.connect.login": "933ad242.c4752dd3",
+    "app.connect.login.by": "b188f96e.e341d98d",
+    "app.connect.login.consent": "511214c4.aa123225",
     "app.connect.login.in": "c4026f1f.ef7c4c41",
     "app.connect.login.opensByChoosing": "da12b4a4.dc7d4bc8",
-    "app.connect.login.set": "a9db25dd.de51a3b5",
+    "app.connect.login.set": "9d0f4ea6.760d1bae",
     "app.connect.may": "f12f0c92.ddef9c05",
     "app.connect.moved": "494f8603.a02697c3",
     "app.connect.none": "eaaf5d58.f78cfc06",
@@ -927,7 +933,7 @@
     "automation.states": "b5deaab0.46289118",
     "avatar": "ffa5007c.f1b67bc3",
     "boot": "c92dc1f0.835de593",
-    "browser": "2456dc39.3ce5a562",
+    "browser": "9742b8c4.d2219c63",
     "browser.admin": "edae1e61.9403a965",
     "browser.approvalKind": "a35cdd35.0bb39083",
     "browser.badge": "54f0e04a.42b3cb76",
@@ -938,7 +944,7 @@
     "browser.devtools.from": "b7304c76.b7304c76",
     "browser.devtools.levelOf": "eb88e8bc.bdb6b6e3",
     "browser.devtools.levels": "85b0d99d.11135976",
-    "browser.entry": "37763875.8237c81a",
+    "browser.entry": "523eee6c.f629c137",
     "browser.find": "d86e3684.c3a3e613",
     "browser.group": "05a2a298.cb59825a",
     "browser.helpWhy": "f9ae83bd.325be291",
@@ -1032,7 +1038,7 @@
     "guest.notShown": "cf802b4e.7172351d",
     "history": "764737a2.cb991dbc",
     "history.describe": "958881f8.6f0037ef",
-    "history.describe.automation": "d382c582.9b62d4d8",
+    "history.describe.automation": "08de6e64.e0bf997f",
     "history.describe.terminal": "18e660d3.2a48b190",
     "icons": "c6e1603d.9e1ad02e",
     "icons.categories": "7baea169.6940c17a",
@@ -1064,11 +1070,15 @@
     "reorder": "44bea57a.c88d38be",
     "roleHints": "ad80bc5c.1b810d6f",
     "roles": "76038390.284325de",
-    "secrets": "1e7c40cb.d0a674fc",
-    "secrets.kinds": "ca46019b.a03bb217",
-    "secrets.places": "f97d7e35.5c09df48",
-    "secrets.removeBody": "a3aa7be4.f8583e22",
-    "secrets.removeTitle": "6dac5eff.74b6cef0",
+    "secrets": "3013b7af.83ee54f2",
+    "secrets.again": "08fd79dc.3ea0416d",
+    "secrets.fieldKinds": "651dd9be.1147febf",
+    "secrets.kinds": "b5e3dbef.6cf4c8fb",
+    "secrets.namePlaceholder": "a79fb2ad.2a59beac",
+    "secrets.places": "f97d7e35.841ffcde",
+    "secrets.removeBody": "f5351b52.41750fa8",
+    "secrets.templates": "51e24c14.41a2c32b",
+    "secrets.used": "c7cf72f2.142bfd36",
     "server": "68d9b6eb.c5054771",
     "server.backTo": "c0c49c60.87e38bf5",
     "server.backend": "1473a2f4.ba1e76b2",
@@ -1081,7 +1091,7 @@
     "settings.zones": "e9e1d7bb.92555cdf",
     "share": "2b13e882.320c26a9",
     "share.agentAccessSet": "fca35cb3.4fbec4ce",
-    "share.deleteList": "da221a63.d746a33f",
+    "share.deleteList": "767d9331.d94e0c08",
     "sheet": "16ccfabe.dc550edc",
     "sheet.lost": "8a979006.db6b3da5",
     "sheet.lost.kinds": "5f841d01.45dcdba5",

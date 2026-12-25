@@ -255,10 +255,12 @@ export type ErrorCode =
   | 'read_only_key'
   /** env.<connection name>.fetch: this is an internal address, and an admin hasn’t allowed it yet. */
   | 'address_not_opened'
-  /** env.<connection name>.fetch: this person hasn’t pasted a key or chosen a login yet, or it can’t be used right now. */
+  /** env.<connection name>.fetch: this person hasn’t pasted a key or chosen an item yet, or it can’t be used right now. */
   | 'not_connected'
-  /** env.<connection name>.fetch: the method, path, headers or body can’t be sent, for example a stand-in of a login is where it can’t go. */
+  /** env.<connection name>.fetch: the method, path, headers or body can’t be sent, for example a stand-in is where it can’t go. */
   | 'bad_request'
+  /** env.<connection name>.fetch: the body uses a field that isn’t in this connection’s fields, so nothing was sent. */
+  | 'field_not_declared'
   /**
    * env.<connection name>.fetch: this is an agent’s tab, and a person has taken it over or paused it. Try again after it’s
    * handed back.
@@ -422,8 +424,8 @@ export type BackendData = {
 }
 /**
  * One external site declared in connect in aina.json. path is only the path. Aina adds the key, and replaces the key and
- * the password with * wherever they appear in the response.
- * With a key or a login, partial responses to a Range request only work for video, audio and images (except SVG), and text has to be
+ * the contents of hidden fields with * wherever they appear in the response.
+ * With a key or an item of the password manager, partial responses to a Range request only work for video, audio and images (except SVG), and text has to be
  * in an encoding compatible with ASCII, such as UTF-8.
  */
 export type Connection = {
@@ -438,6 +440,14 @@ export type Connection = {
   readonly username: string
   /** The stand-in for the password, with the same rules as username. */
   readonly password: string
+  /**
+   * The stand-in for any other field, with the same rules as username. name is the field’s name, for example
+   * field('National ID number'); field('username') is username.
+   * Every field you use has to be listed in this connection’s fields. If one that isn’t listed is put into the body,
+   * fetch throws field_not_declared.
+   * Without fields, it’s ["username", "password"]. For a site that only needs a password, write ["password"].
+   */
+  field(name: string): string
 }
 /** env.<connection name> is that Connection. */
 export type Env = BackendData & { readonly [connection: string]: Connection }

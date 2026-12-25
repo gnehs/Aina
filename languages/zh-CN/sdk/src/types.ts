@@ -224,10 +224,12 @@ export type ErrorCode =
   | 'read_only_key'
   /** env.<连接名称>.fetch：内网地址，管理员还没开放。 */
   | 'address_not_opened'
-  /** env.<连接名称>.fetch：这个人还没贴密钥或选账号密码，或现在不能用。 */
+  /** env.<连接名称>.fetch：这个人还没贴密钥或选条目，或现在不能用。 */
   | 'not_connected'
-  /** env.<连接名称>.fetch：方法、路径、标头或内容不能送出，例如账号密码的替身放错地方。 */
+  /** env.<连接名称>.fetch：方法、路径、标头或内容不能送出，例如替身放错地方。 */
   | 'bad_request'
+  /** env.<连接名称>.fetch：正文里用了这个连接的 fields 没有写的字段，什么都没送出。 */
+  | 'field_not_declared'
   /** env.<连接名称>.fetch：这是 AI 伙伴的标签页，现在由人接手或暂停。交还之后再试。 */
   | 'held'
   | (string & {})
@@ -362,8 +364,8 @@ export type BackendData = {
   readFile(file: { id: string; version?: number }): Promise<Response>
 }
 /**
- * aina.json 的 connect 里声明的一个外部网站。path 只写路径，密钥由 Aina 加上，响应里出现的密钥和密码会换成 *。
- * 用密钥或账号密码时，带 Range 的分段响应只收视频、声音和图片（SVG 除外），文字要是 UTF-8 这类和 ASCII 兼容的编码。
+ * aina.json 的 connect 里声明的一个外部网站。path 只写路径，密钥由 Aina 加上，响应里出现的密钥和隐藏字段的内容会换成 *。
+ * 用密钥或密码管理器的条目时，带 Range 的分段响应只收视频、声音和图片（SVG 除外），文字要是 UTF-8 这类和 ASCII 兼容的编码。
  */
 export type Connection = {
   fetch(path: string, init?: RequestInit): Promise<Response>
@@ -375,6 +377,12 @@ export type Connection = {
   readonly username: string
   /** 密码的替身，规则和 username 相同。 */
   readonly password: string
+  /**
+   * 别的字段的替身，规则和 username 相同。name 是字段的名称，例如 field('身份证字号')；field('username') 就是 username。
+   * 用到的字段都要写在这个连接的 fields，没写的放进正文，fetch 会丢出 field_not_declared。
+   * 不写 fields 是 ["username", "password"]，只要密码的网站写 ["password"]。
+   */
+  field(name: string): string
 }
 /** env.<连接名称> 就是那个 Connection。 */
 export type Env = BackendData & { readonly [connection: string]: Connection }

@@ -25,14 +25,16 @@ function logins(prefix: string, value: string): Buffer[] {
 }
 
 /**
- * Takes a secret out of what another service answered, in the ways a service writes back what it was
+ * Takes secrets out of what another service answered, in the ways a service writes back what it was
  * sent (core/spelled.ts). A service set on giving it away can always write it in another way: this is for
  * accidents.
  */
-export function createMask(prefix: string, value: string) {
-  // Pasted with its scheme, as in `Bearer …`: a service may write back the token alone.
-  const parts = value.split(/\s+/).filter((p) => p !== value && p.length >= 16)
-  const forms = [...[value, ...parts].map((v) => Buffer.from(v)), ...logins(prefix, value)]
+export function createMask(prefix: string, ...values: readonly string[]) {
+  const forms = values.flatMap((value) => {
+    // Pasted with its scheme, as in `Bearer …`: a service may write back the token alone.
+    const parts = value.split(/\s+/).filter((p) => p !== value && p.length >= 16)
+    return [...[value, ...parts].map((v) => Buffer.from(v)), ...logins(prefix, value)]
+  })
   const long = (list: Buffer[]) => list.filter((f) => f.length >= shortest)
   const begin = createFinder(long(forms), long(forms.flatMap(base64Middles)))
 

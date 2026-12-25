@@ -60,3 +60,46 @@ test('a program reads what stands for a login: new in every run, and told to ain
     { connection: 'tax', standIns: { username, password }, body: `username=${username}&password=${password}` },
   ])
 })
+
+test('field() makes one stand-in for each name of each connection, and sends along every one it made', async () => {
+  type Site = { field: (name: string) => string; username: string; fetch: (path: string) => Promise<Response> }
+  const runs: string[][] = []
+  const { fetch } = serveBackend({
+    async fetch(_request: Request, env: { bank: Site; shop: Site }) {
+      const { bank, shop } = env
+      const id = bank.field('身分證字號')
+      const odd = bank.field('__proto__')
+      const other = bank.field('constructor')
+      const theirs = shop.field('身分證字號')
+      expect([bank.field('身分證字號'), env.bank.field('__proto__')]).toEqual([id, odd])
+      expect(bank.field('username')).toBe(bank.username)
+      runs.push([id, odd, other, bank.username, theirs])
+      await bank.fetch('/')
+      await shop.fetch('/')
+      return new Response()
+    },
+  })
+  const asked: { connection: string; standIns: unknown }[] = []
+  const channel: Parameters<NonNullable<typeof fetch>>[1] = async (call) => {
+    if (call.kind !== 'connect') throw new Error(call.kind)
+    asked.push({ connection: call.connection, standIns: call.standIns })
+    return { kind: 'response', status: 204, headers: [], body: new ReadableStream() }
+  }
+  const run = () => fetch?.(new Request('http://app.invalid/'), channel, { waitUntil() {} })
+  await run()
+  await run()
+
+  expect(new Set(runs.flat()).size).toBe(10)
+  const [id = '', odd = '', other = '', username = '', theirs = ''] = runs[0] ?? []
+  const [bank, shop] = asked
+  expect(Object.entries(bank?.standIns ?? {})).toEqual([
+    ['身分證字號', id],
+    ['__proto__', odd],
+    ['constructor', other],
+    ['username', username],
+  ])
+  expect(shop).toEqual({ connection: 'shop', standIns: { 身分證字號: theirs } })
+  // As it is read on the other side of the socket the call goes over.
+  const read = readStandIns(JSON.parse(JSON.stringify(bank?.standIns)))
+  expect(Object.entries(read ?? {})).toEqual(Object.entries(bank?.standIns ?? {}))
+})

@@ -9,7 +9,8 @@ import { defineAction } from '../../actions/define'
 import { consoleLevels, tabSizes } from '../../core/browse'
 import { fail } from '../../core/errors'
 import { idPrefix } from '../../core/ids'
-import { AgentIdSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema'
+import { AgentIdSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, SecretIdSchema, z } from '../../core/schema'
+import { secretLimits } from '../../core/secret-fields'
 import { text } from '../../core/text'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
@@ -71,7 +72,7 @@ export const browserRead = defineAction({
 })
 
 const actionNames = [
-  ...(['click', 'click_at', 'type', 'select', 'scroll', 'press'] as const),
+  ...(['click', 'click_at', 'type', 'fill', 'select', 'scroll', 'press'] as const),
   ...(['back', 'reload', 'resize', 'upload', 'close'] as const),
 ] as const
 
@@ -91,6 +92,8 @@ export const browserAct = defineAction({
     y: z.number().min(0).max(4000).optional(),
     text: z.string().max(20_000).optional(),
     append: z.boolean().optional(),
+    secretId: SecretIdSchema.optional(),
+    field: z.string().min(1).max(secretLimits.fieldNameChars).optional(),
     options: z.array(z.string().max(500)).min(1).max(50).optional(),
     direction: z.enum(['up', 'down']).optional(),
     key: z.string().min(1).max(40).optional(),
@@ -116,6 +119,13 @@ export const browserAct = defineAction({
             ref: need(i.ref, 'ref'),
             text: need(i.text, 'text'),
             append: i.append ?? false,
+          } as const
+        case 'fill':
+          return {
+            type: 'fill',
+            ref: need(i.ref, 'ref'),
+            secretId: need(i.secretId, 'secretId'),
+            field: need(i.field, 'field'),
           } as const
         case 'select':
           return { type: 'select', ref: need(i.ref, 'ref'), options: need(i.options, 'options') } as const
@@ -216,6 +226,7 @@ export const requestApproval = defineAction({
     approvalId: z.string().max(40).optional(),
     tab: TabSchema.optional(),
     ref: RefSchema.optional(),
+    secretId: SecretIdSchema.optional(),
     kind: z.enum(['pay', 'send', 'publish', 'delete', 'other']).optional(),
     what: SentenceSchema.optional(),
     target: SentenceSchema.optional(),
@@ -235,6 +246,10 @@ export const requestApproval = defineAction({
     const waitSeconds = i.waitSeconds ?? 45
     if (i.approvalId !== undefined) {
       return services.browser.agent.requestApproval(handle, { approvalId: i.approvalId, waitSeconds })
+    }
+    if (i.secretId !== undefined && i.tab && i.ref) {
+      const about = { secretId: i.secretId, tab: i.tab, ref: i.ref, what: i.what ?? null }
+      return services.browser.agent.requestSite(handle, { ...about, waitSeconds })
     }
     if (!i.tab || !i.ref || !i.what) {
       return fail.invalid([

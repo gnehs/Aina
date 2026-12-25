@@ -4,9 +4,11 @@ import { randomBytes } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EnvAnswer, HeaderList, StandIns } from '../backend/contract'
+import type { Session } from '../core/actor'
 import type { AppManifest } from '../core/apps'
 import type { NodeId, ProjectId, SecretId } from '../core/ids'
 import { mayBeOpened } from '../programs/address'
+import { createVault, loadMasterKey } from '../store/vault'
 import {
   type Checkout,
   checkout,
@@ -15,12 +17,18 @@ import {
   overview,
   publish,
   type ServedWorld,
+  says,
   serveWorld,
+  visitor,
 } from '../testing/apps'
+import { createInProcessRunner } from '../testing/backend-runner'
 import { type Asked, type FakeService, fakeService, say } from '../testing/fake-service'
+import { asListed, keyItem, loginItem } from '../testing/secrets'
 import { cleanupTempDirs } from '../testing/tmp'
 import { everyChange, type TestAgent, type TestUser } from '../testing/world'
 import type { ConnectCaller, createAppConnections } from './app-connections'
+import type { FieldInput } from './secret-contents'
+import type { SecretInput } from './secrets'
 
 setDefaultTimeout(30_000)
 
@@ -44,18 +52,23 @@ let mine: SecretId
 let shared: SecretId
 let his: SecretId
 
+const bankFields = ['身分證字號', 'username', 'password']
 const siteName = () => `site.test:${site.port}`
 const url = () => `http://${siteName()}`
 const declared = (): NonNullable<AppManifest['connect']> => ({
   tax: { url: url(), key: null, login: 'project', write: true },
   shop: { url: url(), key: null, login: 'each', write: true },
   plain: { url: url(), key: null, write: true },
+  bank: { url: url(), key: null, login: 'project', write: true, fields: bankFields },
+  pin: { url: url(), key: null, login: 'project', write: true, fields: ['password'] },
   keyed: { url: url(), key: { of: 'project', header: 'x-api-key', prefix: '' }, write: true },
 })
 const written = (at = url()) => ({
   tax: { url: at, login: 'project', write: true },
   shop: { url: at, login: 'each', write: true },
   plain: { url: at, write: true },
+  bank: { url: at, login: 'project', write: true, fields: bankFields },
+  pin: { url: at, login: 'project', write: true, fields: ['password'] },
   keyed: { url: at, key: 'project', header: 'x-api-key', write: true },
 })
 
@@ -76,11 +89,53 @@ const tryChoose = async (who: TestUser, name: string, secretId: SecretId) => {
   return r.ok ? 'ok' : r.error.code
 }
 
-const login = (more: object = {}) => ({ name: '電子發票', sites: [siteName()], username, password, ...more })
-const saveMine = async (who: TestUser, more: object = {}) =>
-  (await s.world.ok<{ id: SecretId }>(who.session, 'secrets.save_my_login', login(more))).id
-const saveShared = async (more: object = {}, at = project) =>
-  (await s.world.ok<{ id: SecretId }>(ann.session, 'secrets.save_project_login', { projectId: at, ...login(more) })).id
+type LoginAbout = Partial<Parameters<typeof loginItem>[0]>
+const login = (more: LoginAbout = {}) =>
+  loginItem({ name: '電子發票', sites: [siteName()], username, password, ...more })
+const saveItem = async (item: SecretInput, who: TestUser = ann) =>
+  (await s.world.ok<{ id: SecretId }>(who.session, 'secrets.save_mine', item)).id
+const saveMine = (who: TestUser, more: LoginAbout = {}) => saveItem(login(more), who)
+const saveShared = async (more: LoginAbout = {}, at = project) =>
+  (await s.world.ok<{ id: SecretId }>(ann.session, 'secrets.save_project', { projectId: at, ...login(more) })).id
+
+const text = (name: string, value: string): FieldInput => ({ name, kind: 'text', value })
+const hidden = (name: string, value: string): FieldInput => ({ name, kind: 'hidden', value })
+const item = (fields: FieldInput[], more: Partial<SecretInput> = {}): SecretInput => ({
+  ...{ kind: 'identity', name: '身分', sites: [siteName()], agents: true },
+  ...more,
+  fields,
+})
+const bankItem = (more: Partial<SecretInput> = {}) =>
+  item(
+    [
+      hidden('身分證字號', 'A123456789'),
+      { ...text('使用者代號', 'taxpayer-01'), role: 'username' },
+      { ...hidden('網銀密碼', 'bank-pass-01'), role: 'password' },
+    ],
+    { kind: 'login', name: '網銀', ...more },
+  )
+const saveProjectItem = async (input: SecretInput) =>
+  (await s.world.ok<{ id: SecretId }>(ann.session, 'secrets.save_project', { projectId: project, ...input })).id
+type Stored = { secrets: { id: string; fields: FieldInput[] | null; uses: { fields: string[] }[] }[] }
+const stored = async (id: SecretId, who: TestUser = ann) => {
+  const { secrets } = await s.world.ok<Stored>(who.session, 'secrets.of_project', { projectId: project })
+  const found = secrets.find((x) => x.id === id)
+  if (!found) throw new Error(`no item ${id}`)
+  return found
+}
+/** As a program does with `field()`: a stand-in for each name, and all of them in a JSON body. */
+const sendFields = (
+  connection: string,
+  names: readonly string[],
+  more: Partial<ConnectCaller> = {},
+  unused = [] as string[],
+) => {
+  const made = [...names, ...unused].map((name) => [name, madeUp()] as const)
+  const body = JSON.stringify(made.slice(0, names.length).map(([, standIn]) => standIn))
+  const standIns = Object.fromEntries(made)
+  return call(null, { connection, method: 'POST', path: '/login', headers: asJson, body, standIns }, more)
+}
+const sentFields = () => JSON.parse(last().body) as string[]
 
 async function declare(connect: object) {
   repo.write({ [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], connect }) })
@@ -92,10 +147,8 @@ async function declare(connect: object) {
   await publish(s.world, ann, project, app, version.buildId)
 }
 
-const newStandIns = (): StandIns => ({
-  username: randomBytes(16).toString('hex'),
-  password: randomBytes(16).toString('hex'),
-})
+const madeUp = () => randomBytes(16).toString('hex')
+const newStandIns = () => ({ username: madeUp(), password: madeUp() })
 type Call = {
   connection?: string
   method?: string
@@ -142,6 +195,7 @@ beforeAll(async () => {
   site = await fakeService()
   dns = {}
   s = serveWorld({
+    backendRunner: createInProcessRunner().runner,
     outbound: {
       resolve: async (host) => dns[host] ?? ['127.0.0.1'],
       mayOpen: (address) => address === '127.0.0.1' || mayBeOpened(address),
@@ -326,9 +380,9 @@ test('only a login that is one’s own to give, for that very site, can be chose
   const elsewhere = await w.createProject(ann, '別的專案')
   const other = await saveShared({}, elsewhere)
   const wrongSite = await saveMine(ann, { name: '別的網站', sites: ['other.test:81', '*.site.test'] })
-  const about = { sites: [siteName()], header: 'x-api-key', prefix: '', value: 'a-key-0001' }
   const key = await w.ok<{ id: SecretId }>(ann.session, 'secrets.save_project', {
-    ...{ projectId: project, name: '金鑰', ...about },
+    projectId: project,
+    ...keyItem({ name: '金鑰', sites: [siteName()], header: 'x-api-key', value: 'a-key-0001' }),
   })
   for (const id of [his, other, wrongSite, key.id, 'sec_01JEXAMPLE0000000000000000' as SecretId]) {
     expect([id, await tryChoose(ann, 'tax', id)]).toEqual([id, 'not_found'])
@@ -355,7 +409,7 @@ test('only a login that is one’s own to give, for that very site, can be chose
 test('whose a login is counts again as it is sent, whatever was written down when it was chosen', async () => {
   const { appLogins } = s.world.aina.aina
   const elsewhere = await saveShared({}, await s.world.createProject(ann, '另一個專案'))
-  const by = { updatedBy: ann.id, updatedAt: new Date().toISOString() }
+  const by = { fields: ['username', 'password'], updatedBy: ann.id, updatedAt: new Date().toISOString() }
   const put = (connection: string, holder: TestUser['id'] | 'project', secretId: SecretId) =>
     appLogins.save({ nodeId: app, projectId: project, connection, holder, url: url(), secretId, ...by })
   for (const id of [his, elsewhere]) {
@@ -372,7 +426,9 @@ test('whose a login is counts again as it is sent, whatever was written down whe
 test('only who may change a login sees its username, and nobody the password', async () => {
   const w = s.world
   const seen = await shown(bo, 'tax')
-  expect(seen.login).toEqual({ of: 'project', state: 'set', chosen: null, wasFor: null, choices: [] })
+  expect(seen.login).toEqual({
+    ...{ of: 'project', fields: ['username', 'password'], state: 'set', chosen: null, wasFor: null, choices: [] },
+  })
   const names = await w.ok<{ names: object[] }>(bo.session, 'secrets.of_project', { projectId: project })
   expect(names.names).toEqual([{ kind: 'login', id: shared, name: '電子發票' }])
   await w.ok(bo.session, 'secrets.delete_mine', { secretId: his })
@@ -391,23 +447,46 @@ test('only who may change a login sees its username, and nobody the password', a
   }
 })
 
-test('agents and automations are told of no login, and one named by its id does not exist', async () => {
+test('to agents an item they may not use does not exist, and only a key is sent in a header', async () => {
   const w = s.world
   const bot = w.agentSession(agent)
-  expect(await w.ok(bot, 'secrets.list', {})).toEqual({ secrets: [] })
   const missing = 'sec_01JEXAMPLE0000000000000000'
   const send = (secretId: string) =>
     w.invoke(bot, 'secrets.send', { secretId, method: 'POST', url: `${url()}/x`, reason: '試試' })
-  const trigger = (secretId: string) =>
-    w.invoke(bot, 'automation.save', {
+  const trigger = (who: Session, secretId: string) =>
+    w.invoke(who, 'automation.save', {
       ...{ projectId: project, name: '每天', reason: '試試', source: { kind: 'webhook' } },
       action: { kind: 'call', method: 'POST', url: `${url()}/x`, secretId },
     })
-  const none = [await send(missing), await trigger(missing)]
-  expect(none.map((r) => r.ok)).toEqual([false, false])
-  for (const id of [mine, shared]) expect([await send(id), await trigger(id)]).toEqual(none)
-  const list = await w.ok<{ usable: object[] }>(ann.session, 'secrets.of_project', { projectId: project })
-  expect(list.usable).toEqual([])
+  const read = (secretId: string) => w.invoke(bot, 'secrets.list', { secretId })
+  const none = [await send(missing), await trigger(bot, missing), await read(missing)]
+  expect(none.map((r) => r.ok)).toEqual([false, false, false])
+  // A login may be read of by agents, and still is no key.
+  for (const id of [mine, shared]) {
+    expect([await send(id), await trigger(bot, id)]).toEqual(none.slice(0, 2))
+    expect(await read(id)).toMatchObject({ ok: true })
+  }
+  const key = { name: '不給', sites: [siteName()], value: 'a-key-0001', agents: false }
+  const about = { projectId: project, ...keyItem(key) }
+  const { id: hidden } = await w.ok<{ id: SecretId }>(ann.session, 'secrets.save_project', about)
+  const alone = [await saveMine(ann, { name: '不給', agents: false }), hidden]
+  for (const id of alone) expect([await send(id), await trigger(bot, id), await read(id)]).toEqual(none)
+  const listed = await w.ok<{ secrets: { id: SecretId }[] }>(bot, 'secrets.list', {})
+  for (const id of alone) expect(listed.secrets.map((x) => x.id)).not.toContain(id)
+
+  // People may have an automation send it. To the agent that automation then has a key without a name, and stays as it is.
+  const made = await trigger(ann.session, hidden)
+  expect(made).toMatchObject({ ok: true, value: { action: { secretId: hidden, secretName: '不給' } } })
+  const { triggers } = await w.ok<{ triggers: { id: string; action: object }[] }>(bot, 'automation.list', {
+    projectId: project,
+  })
+  expect(triggers).toMatchObject([{ action: { secretId: null, secretName: null } }])
+  const change = {
+    ...{ projectId: project, triggerId: triggers[0]?.id, name: '改', reason: '試試', source: { kind: 'webhook' } },
+    action: { kind: 'call', method: 'POST', url: `${url()}/elsewhere` },
+  }
+  expect(await w.invoke(bot, 'automation.save', change)).toMatchObject({ error: { code: 'not_allowed' } })
+  await w.ok(ann.session, 'automation.delete', { projectId: project, triggerId: triggers[0]?.id })
   expect(site.asked).toEqual([])
 })
 
@@ -449,12 +528,20 @@ test('a person who is disabled signs in nowhere, and one who left has to choose 
 
 test('a login that is deleted or no longer for that site is not used, and new sites need the password again', async () => {
   const w = s.world
-  const about = { secretId: shared, name: '電子發票', username }
-  const save = (more: object) =>
-    w.invoke(ann.session, 'secrets.save_project_login', { projectId: project, ...about, ...more })
+  const listed = await w.ok<{ secrets: { id: string; fields: FieldInput[] | null }[] }>(
+    ann.session,
+    'secrets.of_project',
+    { projectId: project },
+  )
+  const kept = asListed(listed.secrets.find((x) => x.id === shared)?.fields ?? null)
+  const save = ({ sites = [siteName()], ...values }: { sites?: string[]; username?: string; password?: string }) =>
+    w.invoke(ann.session, 'secrets.save_project', {
+      ...{ projectId: project, ...login({ sites }), secretId: shared },
+      fields: kept.map((f) => ({ ...f, value: f.role === 'username' ? values.username : values.password })),
+    })
   // Whoever takes a project over cannot have its logins sent to themselves.
   expect(await save({ sites: [siteName(), 'evil.example.com'] })).toMatchObject({
-    error: { code: 'invalid', issues: [{ path: 'password' }] },
+    error: { code: 'invalid', issues: [{ path: 'fields.1.value' }] },
   })
   // As it is but for the username, the password stays.
   expect(await save({ sites: [siteName()], username: 'new' })).toMatchObject({ ok: true })
@@ -503,7 +590,7 @@ test('another address in aina.json asks again, and the login chosen for the old 
   await act(ann, 'apps.set_reach', { address: moved, open: true })
   const there = { ...now, tax: { ...now.tax, url: moved } } as NonNullable<AppManifest['connect']>
   // Even a login that may go to both was chosen for the one on the screen.
-  await s.world.ok(ann.session, 'secrets.save_project_login', {
+  await s.world.ok(ann.session, 'secrets.save_project', {
     ...{ projectId: project, secretId: shared },
     ...login({ sites: [siteName(), `other.test:${site.port}`] }),
   })
@@ -541,24 +628,6 @@ test('the last uses say which app sent it where, and only of requests it went al
   expect(await uses()).toMatchObject(Array(100).fill(failed))
 })
 
-test('a password that could not be found in an answer is not taken, nor a username that could begin a new line', async () => {
-  const w = s.world
-  for (const [more, path] of [
-    [{ password: 'short' }, 'password'],
-    [{ password: '密碼密碼密碼' }, 'password'],
-    [{ password: 'line\r\nend' }, 'password'],
-    [{ username: 'a\r\nb' }, 'username'],
-    [{ username: ' ' }, 'username'],
-    [{ sites: [] }, 'sites'],
-  ] as const) {
-    const r = await w.invoke(ann.session, 'secrets.save_my_login', login({ name: '新的', ...more }))
-    expect([more, r]).toMatchObject([more, { error: { code: 'invalid', issues: [{ path }] } }])
-  }
-  // Neither kind turns into the other.
-  const asKey = { secretId: mine, name: '新的', sites: [siteName()], header: 'x-key', prefix: '', value: 'a-key-0001' }
-  expect(await w.invoke(ann.session, 'secrets.save_mine', asKey)).toMatchObject({ error: { code: 'not_found' } })
-})
-
 test('neither the username nor the password is in a file of the data folder, restore points included', async () => {
   site.answers((a, socket) => say(socket, a.body))
   await read(signIn(null))
@@ -575,6 +644,229 @@ test('neither the username nor the password is in a file of the data folder, res
       }
     }
   }
+})
+
+test('any field the connection declares reaches the site, and a site that needs a password alone gets no username', async () => {
+  const names = ['身分證字號', '__proto__', '生日']
+  const declaredNow = { ...declared(), bank: { ...declared().bank, fields: names } } as NonNullable<
+    AppManifest['connect']
+  >
+  await declare({ ...written(), bank: { ...written().bank, fields: names } })
+  try {
+    const id = await saveProjectItem(
+      item([hidden('身分證字號', 'A123456789'), hidden('__proto__', 'p"\\rot'), text('生日', '1990-01-02')]),
+    )
+    await choose(ann, 'bank', id)
+    await read(sendFields('bank', names, { declared: declaredNow }))
+    expect(sentFields()).toEqual(['A123456789', 'p"\\rot', '1990-01-02'])
+  } finally {
+    await declare(written())
+  }
+  const alone = await saveProjectItem(
+    item([{ ...hidden('通行碼', 'only-password'), role: 'password' }], { kind: 'login', name: '只有密碼' }),
+  )
+  await choose(ann, 'pin', alone)
+  await read(sendFields('pin', ['password']))
+  expect(sentFields()).toEqual(['only-password'])
+})
+
+test('a field is found by its name, and a login’s username and password whatever they are called', async () => {
+  const id = await saveProjectItem(bankItem())
+  await choose(ann, 'bank', id)
+  await read(sendFields('bank', bankFields))
+  expect(sentFields()).toEqual(['A123456789', 'taxpayer-01', 'bank-pass-01'])
+  // What it is called is a name of it too.
+  const named = { ...declared(), pin: { ...declared().pin, fields: ['網銀密碼'] } } as NonNullable<
+    AppManifest['connect']
+  >
+  await declare({ ...written(), pin: { ...written().pin, fields: ['網銀密碼'] } })
+  try {
+    await choose(ann, 'pin', id)
+    await read(sendFields('pin', ['網銀密碼'], { declared: named }))
+    expect(sentFields()).toEqual(['bank-pass-01'])
+  } finally {
+    await declare(written())
+  }
+})
+
+test('nothing is sent when the body has a field the connection does not declare', async () => {
+  const id = await saveProjectItem(
+    item([...bankItem().fields, hidden('護照號碼', 'P00000000')], { kind: 'login', name: '網銀' }),
+  )
+  await choose(ann, 'bank', id)
+  expect(await code(sendFields('bank', [...bankFields, '護照號碼']))).toBe('field_not_declared')
+  expect(await code(sendFields('tax', ['身分證字號']))).toBe('field_not_declared')
+  expect(site.asked).toEqual([])
+  // Made and never written into the body: there is nothing to refuse.
+  await read(sendFields('bank', bankFields, {}, ['護照號碼']))
+  expect(sentFields()).toEqual(['A123456789', 'taxpayer-01', 'bank-pass-01'])
+})
+
+test('other fields in aina.json ask again, the same ones in another order do not', async () => {
+  const change = async (fields: string[]) => {
+    await declare({ ...written(), tax: { ...written().tax, fields } })
+    const tax = { ...declared().tax, fields }
+    return { declared: { ...declared(), tax } as NonNullable<AppManifest['connect']> }
+  }
+  try {
+    // What the default is, named.
+    const reordered = await change(['password', 'username'])
+    expect((await shown(ann, 'tax')).login?.state).toBe('set')
+    await read(signIn(null, 'tax', reordered))
+    for (const fields of [['password'], ['username', 'password', '身分證字號']]) {
+      const changed = await change(fields)
+      // `password` is declared either way, so it is the choice that no longer holds.
+      expect([fields, await code(sendFields('tax', ['password'], changed))]).toEqual([fields, 'not_connected'])
+      expect((await shown(ann, 'tax')).login).toMatchObject({ state: 'stale', chosen: shared, fields })
+    }
+  } finally {
+    await declare(written())
+  }
+  await read(signIn(null))
+})
+
+test('what an item lacks is said before it is chosen, and taking a field out of a chosen one ends it', async () => {
+  const lacking = (await shown(ann, 'bank')).login?.choices.find((c) => c.id === shared)
+  expect(lacking?.missing).toEqual(['身分證字號'])
+  expect(await tryChoose(ann, 'bank', shared)).toBe('not_allowed')
+  expect(await code(sendFields('bank', bankFields))).toBe('not_connected')
+
+  const id = await saveProjectItem(bankItem())
+  expect((await shown(ann, 'bank')).login?.choices.find((c) => c.id === id)?.missing).toEqual([])
+  await choose(ann, 'bank', id)
+  await read(sendFields('bank', bankFields))
+  const fields = asListed((await stored(id)).fields).filter((f) => f.name !== '身分證字號')
+  await s.world.ok(ann.session, 'secrets.save_project', { projectId: project, ...bankItem(), secretId: id, fields })
+  expect(await code(sendFields('bank', bankFields))).toBe('not_connected')
+  expect((await shown(ann, 'bank')).login?.state).toBe('stale')
+})
+
+test('every hidden field of the item is taken out of the answer, also one the app did not ask for, and text is left', async () => {
+  const bank = bankItem()
+  const id = await saveProjectItem({ ...bank, fields: [...bank.fields, hidden('提款密碼', 'atm-314159')] })
+  await choose(ann, 'bank', id)
+  const contents = ['A123456789', 'taxpayer-01', 'bank-pass-01', 'atm-314159']
+  site.answers((_a, socket) =>
+    say(socket, contents.join('\n'), { location: `/next?a=${contents[0]}`, 'set-cookie': `p=${contents[2]}` }),
+  )
+  // Also in the answer to a request that had none of them along.
+  for (const answer of [sendFields('bank', bankFields), call(null, { connection: 'bank', path: '/profile' })]) {
+    const got = await read(answer)
+    expect(got.text).toBe(['*'.repeat(10), 'taxpayer-01', '*'.repeat(12), '*'.repeat(10)].join('\n'))
+    for (const gone of [contents[0], contents[2], contents[3]]) expect(JSON.stringify(got)).not.toContain(gone)
+  }
+})
+
+test('an item without a list of sites goes wherever it is chosen for', async () => {
+  const anywhere = await saveProjectItem(bankItem({ sites: null }))
+  const own = await saveMine(ann, { name: '自己的', sites: null })
+  await choose(ann, 'bank', anywhere)
+  await choose(ann, 'shop', own)
+  for (const name of ['tax', 'pin']) {
+    for (const id of [anywhere, own]) expect([name, await tryChoose(ann, name, id)]).toEqual([name, 'ok'])
+  }
+  await read(sendFields('bank', bankFields))
+  await read(signIn(ann, 'shop'))
+  expect(JSON.parse(last().body)).toMatchObject({ username, password })
+})
+
+test('a project’s item without a list of sites is chosen only by whoever filled in what is hidden in it', async () => {
+  const w = s.world
+  const id = await saveProjectItem(bankItem({ sites: null }))
+  await choose(ann, 'bank', id)
+  await w.ok(ann.session, 'members.transfer', { projectId: project, userId: cy.id })
+  try {
+    expect((await shown(cy, 'bank')).login?.choices.map((c) => c.id)).not.toContain(id)
+    expect(await tryChoose(cy, 'bank', id)).toBe('not_found')
+    expect(await code(sendFields('bank', bankFields))).toBe('not_connected')
+    // Renaming it keeps what is hidden, and so whose it is.
+    const fields = asListed((await stored(id, cy)).fields)
+    const about = { projectId: project, ...bankItem({ sites: null, name: '改名' }), secretId: id }
+    await w.ok(cy.session, 'secrets.save_project', {
+      ...about,
+      fields: fields.map((f) => ({ ...f, value: undefined })),
+    })
+    expect(await tryChoose(cy, 'bank', id)).toBe('not_found')
+    // Nor does a choice written down in their name count.
+    const by = { fields: bankFields, updatedBy: cy.id, updatedAt: new Date().toISOString() }
+    const choice = { nodeId: app, projectId: project, connection: 'bank', holder: 'project' as const }
+    w.aina.aina.appLogins.save({ ...choice, url: url(), secretId: id, ...by })
+    expect(await code(sendFields('bank', bankFields))).toBe('not_connected')
+    expect(site.asked).toEqual([])
+  } finally {
+    await w.ok(cy.session, 'members.transfer', { projectId: project, userId: ann.id })
+  }
+})
+
+test('a short content and one that is not English are taken, and one with a line’s end is not', async () => {
+  const short = await saveProjectItem(item([hidden('password', '1234'), text('姓名', '王小明')], { name: '很短' }))
+  const names = ['password', '姓名']
+  const two = { ...declared(), pin: { ...declared().pin, fields: names } } as NonNullable<AppManifest['connect']>
+  await declare({ ...written(), pin: { ...written().pin, fields: names } })
+  try {
+    await choose(ann, 'pin', short)
+    await read(sendFields('pin', names, { declared: two }))
+    expect(sentFields()).toEqual(['1234', '王小明'])
+  } finally {
+    await declare(written())
+  }
+  for (const [kind, value] of [
+    [hidden, 'pass\nword'],
+    [hidden, 'pass\r\n--boundary'],
+    [text, '王\n小明'],
+  ] as const) {
+    const input = { projectId: project, ...item([kind('欄位', value)], { name: '換行' }) }
+    const said = await s.world.invoke(ann.session, 'secrets.save_project', input)
+    expect([value, said]).toMatchObject([value, { error: { code: 'invalid', issues: [{ path: 'fields.0.value' }] } }])
+  }
+})
+
+test('a login as it was sealed before items had fields still goes out', async () => {
+  const { aina, paths } = s.world.aina
+  const row = aina.secrets.get(shared)
+  if (!row) throw new Error('no item')
+  const vault = createVault(loadMasterKey(paths.masterKey, {}))
+  aina.secrets.save({ ...row, sealed: vault.seal(`login:${shared}`, JSON.stringify([username, password])) })
+  await read(signIn(null))
+  expect(JSON.parse(last().body)).toMatchObject({ username, password })
+})
+
+test('the last uses say which fields went, by the item’s names and without what is in them', async () => {
+  const id = await saveProjectItem(bankItem())
+  await choose(ann, 'bank', id)
+  await read(sendFields('bank', bankFields))
+  const { uses } = await stored(id)
+  expect(uses).toMatchObject([{ fields: ['身分證字號', '使用者代號', '網銀密碼'] }])
+  for (const content of ['A123456789', 'taxpayer-01', 'bank-pass-01']) {
+    expect(JSON.stringify(uses)).not.toContain(content)
+  }
+})
+
+test('a program signs in with `field()`, built and run as an app’s server is, and never holds what it sends', async () => {
+  repo.write({
+    [`${folder}/server/index.ts`]: `export default {
+      async fetch(request, env) {
+        const { bank } = env
+        const mine = [bank.field('身分證字號'), bank.username, bank.password]
+        const headers = { 'content-type': 'application/json' }
+        const res = await bank.fetch('/login', { method: 'POST', headers, body: JSON.stringify(mine) })
+        return Response.json({ mine, said: await res.text() })
+      },
+    }`,
+  })
+  await declare(written())
+  await choose(ann, 'bank', await saveProjectItem(bankItem()))
+  site.answers((a, socket) => say(socket, a.body))
+  const live = (await overview(s.world, ann.session, project, app)).live?.url ?? ''
+  const page = await visitor(s, s.world.login(ann.id)).open(live)
+  const answer = await s.fetch(new URL(`${page.base}api/sign-in`, s.site).href, {
+    method: 'POST',
+    headers: { ...says.asking, authorization: `Bearer ${page.meta?.token}` },
+  })
+  const got = (await answer.json()) as { mine: string[]; said: string }
+  expect(sentFields()).toEqual(['A123456789', 'taxpayer-01', 'bank-pass-01'])
+  for (const standIn of got.mine) expect(standIn).toMatch(/^[0-9a-f]{32}$/)
+  expect(JSON.parse(got.said)).toEqual(['*'.repeat(10), 'taxpayer-01', '*'.repeat(12)])
 })
 
 test('deleting the app deletes what it signs in with, and restoring it asks again', async () => {

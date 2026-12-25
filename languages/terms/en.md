@@ -34,6 +34,11 @@ One Chinese term, one English term, everywhere: web, server, `ui`, skills and do
 | 自動化、排程、執行紀錄 | automation, schedule, run history | The page is “Automation” |
 | 密碼管理器 | password manager | |
 | 帳號密碼 | login | A saved username and password. The verb is still “sign in” |
+| 身分資料 | identity | A type of item in the password manager |
+| 項目（密碼管理器的） | item | |
+| 欄位（密碼管理器的） | field | A “column” is only in a table |
+| 文字（欄位）、隱藏（欄位） | text, hidden | The two kinds of field |
+| 只在這些網站、不限網站 | only these sites, any site | |
 | 金鑰、主金鑰 | key, master key | “secret” only for what Chinese still calls 密鑰, such as a webhook URL or a client secret. `list_secrets` and `secretId` keep their names |
 | 簽章 | signature, signing key | |
 | 允許、同意、開放 / 收回、作廢 | allow / revoke | |

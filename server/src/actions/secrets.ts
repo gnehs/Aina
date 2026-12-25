@@ -1,9 +1,9 @@
 /**
- * The password manager: other services' keys and logins that people hand to aina. There is one way to use
- * one: aina sends the request itself, to the sites its owner named. A key goes in the header they named, for
- * agents and automations. A login goes in the body of what an app's server side sends (app-connections.ts),
- * and agents and automations do not learn that there is one. Neither value leaves aina but for the wire, and
- * what comes back has it taken out.
+ * The password manager: what people hand to aina to use for them, as items with fields of their own making. What is
+ * hidden in one leaves aina in three ways, each decided at that moment. A key goes in a header, for agents and
+ * automations. What an app's connection asks for goes in the body of what its server side sends
+ * (app-connections.ts). And a field goes into a field of a page, for an agent that works the browser
+ * (browser.ts). Nobody gets it back, and whatever comes back has it taken out.
  */
 import type { WriteMeta } from '../changes/committer'
 import { atLeast } from '../core/access'
@@ -12,52 +12,67 @@ import type { SendProblem } from '../core/automation'
 import type { ChangeDetail } from '../core/change'
 import { Abort, fail } from '../core/errors'
 import { isHeaderName, reservedHeader } from '../core/headers'
-import { newId, type ProjectId, type SecretId } from '../core/ids'
-import { readDestination, siteCovers, type Target } from '../core/reach'
+import { newId, type ProjectId, type SecretId, type UserId } from '../core/ids'
+import {
+  type OpenedAddress,
+  type Origin,
+  opens,
+  readDestination,
+  readOrigin,
+  siteCovers,
+  type Target,
+} from '../core/reach'
+import { fieldNamed, type SecretField, type SecretKind, secretLimits } from '../core/secret-fields'
 import { text } from '../core/text'
 import type { Gate, Handle } from '../gate/gate'
 import type { AgentFacts, AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
-import type { KeyRow, LoginRow, SecretOwner, SecretRow, SecretUse } from '../store/secrets'
+import type { KeyRow, SecretOwner, SecretRow, SecretUse } from '../store/secrets'
 import type { Vault } from '../store/vault'
 import { createMask } from './mask'
 import { type Outbound, type OutRequest, readTarget, type Sent, type Streamed } from './outbound'
+import { createContents, type FieldInput, readFields } from './secret-contents'
 import { eventRecord } from './services'
 import { createWindow } from './window'
 
 export const secretPolicy = {
-  perOwner: 100,
-  minChars: 8,
-  maxChars: 8_000,
-  /** Shorter, a password could not be told from other text in an answer (mask.ts). */
-  minPasswordChars: 6,
-  maxPasswordChars: 1_000,
-  maxUsernameChars: 300,
-  maxSites: 20,
   sendsPerMinute: 60,
   /** What one answer gives an agent, in characters. */
   answerChars: 60_000,
 } as const
 
-type About = { readonly secretId?: SecretId | undefined; readonly name: string; readonly sites: readonly string[] }
-/** `value` or `password` left out: the one already there stays, as long as where it goes stays too. */
-export type SecretInput = About &
-  (
-    | {
-        readonly kind: 'key'
-        readonly header: string
-        readonly prefix: string
-        readonly value?: string | undefined
-      }
-    | { readonly kind: 'login'; readonly username: string; readonly password?: string | undefined }
-  )
-export type Login = { readonly username: string; readonly password: string }
+export type SecretInput = {
+  readonly secretId?: SecretId | undefined
+  readonly kind: SecretKind
+  readonly name: string
+  /** null: anywhere. Not for a key. */
+  readonly sites: readonly string[] | null
+  readonly agents: boolean
+  readonly fields: readonly FieldInput[]
+  /** Of the sites that were agreed to, those that stay. It adds none: only answering an agent that asks does. */
+  readonly agreed?: readonly string[] | undefined
+  /** Of a key alone. */
+  readonly header?: string | undefined
+  readonly prefix?: string | undefined
+}
 export type SendInput = {
   readonly secretId: SecretId
   readonly method: string
   readonly url: string
   readonly headers?: Readonly<Record<string, string>> | undefined
   readonly body?: string | undefined
+}
+/** One field on its way into a page. */
+export type Filling = { readonly row: SecretRow; readonly field: SecretField; readonly origin: string }
+/** What a person is asked before an agent fills in what is hidden in an item on a site that is new to it. */
+export type SiteQuestion = {
+  readonly secretId: SecretId
+  readonly name: string
+  readonly origin: string
+  /** By name. */
+  readonly hidden: readonly string[]
+  /** The item as it was when they were asked. */
+  readonly savedAt: string
 }
 
 /** Headers a caller writes for a request aina sends. Logins are what secrets are for. */
@@ -79,103 +94,77 @@ export function createSecrets(deps: {
   gate: Gate
   vault: Vault
   outbound: Outbound
+  /** What agents' browsers may reach inside the network. */
+  browserOpened: () => readonly OpenedAddress[]
   now: () => Date
 }) {
-  const { aina, gate, vault } = deps
-  const place = (id: SecretId) => `secret:${id}`
-  const loginPlace = (id: SecretId) => `login:${id}`
+  const { aina, gate } = deps
+  const contents = createContents(deps.vault)
   const sends = createWindow(secretPolicy.sendsPerMinute, 60_000)
 
   /** What is out with a secret of a project. */
   const sending = new Set<{ readonly project: ProjectId; readonly stop: AbortController }>()
 
-  const covers = (s: SecretRow) => (target: Target) => s.sites.some((site) => siteCovers(site, target))
+  /** Whether an item lists a site that covers this one. One without a list covers none: whoever uses it asks further. */
+  const covers = (s: SecretRow) => (target: Target) => s.sites?.some((site) => siteCovers(site, target)) ?? false
+  const keyIn = (s: KeyRow): string | null => contents.open(s)?.find((f) => f.role === 'key')?.value ?? null
+  const hiddenIn = (fields: readonly SecretField[]) => fields.filter((f) => f.kind === 'hidden')
 
   /** Ready for the wire, or null when the master key no longer opens it. */
   function forSending(s: KeyRow): Pick<OutRequest, 'secret' | 'mask'> | null {
-    const value = vault.open(place(s.id), s.sealed)
+    const value = keyIn(s)
     if (value === null) return null
     return {
       secret: { header: s.header, value: `${s.prefix}${value}`, covers: covers(s) },
       mask: createMask(s.prefix, value),
     }
   }
-  const noteUse = (s: SecretRow, by: SecretUse['by'], method: string, url: string, sent: Sent | Streamed) =>
-    aina.secrets.noteUse(s.id, {
-      at: deps.now().toISOString(),
-      by,
-      method,
-      host: ('host' in sent && sent.host) || (readTarget(url)?.target.host ?? ''),
+  const noteUse = (s: SecretRow, use: Omit<SecretUse, 'at'>) =>
+    aina.secrets.noteUse(s.id, { ...use, at: deps.now().toISOString() })
+  const noteSent = (
+    s: SecretRow,
+    by: SecretUse['by'],
+    asked: { readonly method: string; readonly url: string },
+    fields: readonly string[],
+    sent: Sent | Streamed,
+  ) =>
+    noteUse(s, {
+      ...{ by, fields, method: asked.method },
+      host: ('host' in sent && sent.host) || (readTarget(asked.url)?.target.host ?? ''),
       result: sent.ok ? String(sent.status) : sent.problem,
     })
 
-  /** null when the master key no longer opens it. */
-  function openLogin(s: LoginRow): Login | null {
-    const sealed = vault.open(loginPlace(s.id), s.sealed)
-    if (sealed === null) return null
-    const [username, password] = JSON.parse(sealed) as [string, string]
-    return { username, password }
-  }
-
-  const readable = (s: KeyRow) => vault.open(place(s.id), s.sealed) !== null
-  const about = (s: KeyRow) => ({ id: s.id, name: s.name, sites: s.sites, header: s.header })
-  /** For whoever may change it. No key and no password is here: nobody gets one back. */
-  const full = (s: SecretRow) => {
-    const kept = { updatedAt: s.updatedAt, uses: aina.secrets.uses(s.id) }
-    if (s.kind === 'key') return { kind: s.kind, ...about(s), prefix: s.prefix, readable: readable(s), ...kept }
-    const username = openLogin(s)?.username ?? null
-    return { kind: s.kind, id: s.id, name: s.name, sites: s.sites, username, readable: username !== null, ...kept }
+  /** For whoever may change it. What is hidden is not here: nobody gets it back. */
+  const full = (s: SecretRow, viewer: UserId) => {
+    const fields = contents.open(s)
+    const { id, kind, name, sites, agents, updatedAt } = s
+    return {
+      ...{ id, kind, name, sites, agents, updatedAt },
+      ...(s.kind === 'key' ? { header: s.header, prefix: s.prefix } : { header: null, prefix: null }),
+      /** null: the master key no longer opens it, and it is filled in again. */
+      fields:
+        fields?.map((f) => ({
+          ...{ id: f.id, name: f.name, kind: f.kind, role: f.role },
+          value: f.kind === 'text' ? f.value : null,
+        })) ?? null,
+      agreed: aina.secrets.agreed(id).map(({ origin, by, at }) => ({ origin, at, by: aina.user(by)?.name ?? '' })),
+      /** Somebody else filled in what is hidden, and only they send it anywhere new: until it is filled in again. */
+      refill: sites === null && s.filledBy !== viewer && hiddenIn(fields ?? []).length > 0,
+      uses: aina.secrets.uses(id),
+    }
   }
 
   const wrong = (path: string, message: string) => fail.invalid([{ path, message }])
-  // Whoever takes a project over must not be able to have its old keys and logins sent to themselves, so
-  // where one goes changes only together with what goes.
-  const sameSites = (sites: readonly string[], before: SecretRow) => before.sites.join() === sites.join()
 
-  function sealKey(
-    id: SecretId,
-    input: Extract<SecretInput, { kind: 'key' }>,
-    sites: readonly string[],
-    before: KeyRow | null,
-  ): Pick<KeyRow, 'kind' | 'header' | 'prefix' | 'sealed'> {
-    const { problems } = text.secrets
-    const { header, prefix } = input
-    if (!isHeaderName(header) || reservedHeader(header)) wrong('header', problems.header)
-    const kept = before?.header === header && before.prefix === prefix && sameSites(sites, before) ? before : null
-    const value = input.value?.trim()
-    if (!value) {
-      return {
-        kind: 'key',
-        header,
-        prefix,
-        sealed: kept?.sealed ?? wrong('value', before ? problems.valueAgain : problems.value),
-      }
-    }
-    if (value.length < secretPolicy.minChars || !/^[\x20-\x7e]+$/.test(value)) wrong('value', problems.value)
-    return { kind: 'key', header, prefix, sealed: vault.seal(place(id), value) }
-  }
-
-  function sealLogin(
-    id: SecretId,
-    input: Extract<SecretInput, { kind: 'login' }>,
-    sites: readonly string[],
-    before: LoginRow | null,
-  ): Pick<LoginRow, 'kind' | 'sealed'> {
-    const { problems } = text.secrets
-    const username = input.username.trim()
-    // A line's end would let what is written into a form's part begin another.
-    if (!username || /\p{Cc}/u.test(username)) wrong('username', problems.username)
-    // Not trimmed: a space may be part of it.
-    const { password } = input
-    if (password && (password.length < secretPolicy.minPasswordChars || !/^[\x20-\x7e]+$/.test(password))) {
-      wrong('password', problems.password(secretPolicy.minPasswordChars))
-    }
-    const kept = before && sameSites(sites, before) ? openLogin(before)?.password : undefined
-    const now = password || kept
-    if (!now) {
-      return wrong('password', before ? problems.passwordAgain : problems.password(secretPolicy.minPasswordChars))
-    }
-    return { kind: 'login', sealed: vault.seal(loginPlace(id), JSON.stringify([username, now])) }
+  /**
+   * Whether what is hidden may stay as it is. Whoever takes a project over must not be able to have what others
+   * filled in sent to themselves, so where it goes grows only together with what goes.
+   */
+  function mayKeep(before: SecretRow, by: UserId, now: Pick<SecretInput, 'sites' | 'header' | 'prefix'>): boolean {
+    if (before.kind === 'key' && (before.header !== now.header || before.prefix !== (now.prefix ?? ''))) return false
+    const { sites } = before
+    if (sites === null) return now.sites === null || before.filledBy === by
+    return now.sites?.every((s) => sites.includes(s)) ?? false
   }
 
   function save(owner: SecretOwner, session: Session, input: SecretInput): SecretRow {
@@ -183,22 +172,37 @@ export function createSecrets(deps: {
     if (actor.kind !== 'human') return fail.notFound()
     const own = aina.secrets.of(owner)
     const before = input.secretId ? (own.find((s) => s.id === input.secretId) ?? fail.notFound()) : null
-    if (before && before.kind !== input.kind) return fail.notFound()
+    const { kind, name, agents } = input
+    if (before && before.kind !== kind) return fail.notFound()
     const { problems } = text.secrets
-    if (!before && own.length >= secretPolicy.perOwner) fail.notAllowed(problems.tooMany(secretPolicy.perOwner))
-    if (own.some((s) => s.name === input.name && s.id !== before?.id)) wrong('name', problems.nameTaken)
-    const sites = [...new Set(input.sites.map((s) => readDestination(s) ?? wrong('sites', problems.site(s))))].sort()
-    if (!sites.length) wrong('sites', problems.noSite)
-    const id = before?.id ?? newId.secret()
-    const row: SecretRow = {
-      ...{ id, owner, name: input.name, sites, updatedBy: actor.userId, updatedAt: deps.now().toISOString() },
-      ...(input.kind === 'key'
-        ? sealKey(id, input, sites, before?.kind === 'key' ? before : null)
-        : sealLogin(id, input, sites, before?.kind === 'login' ? before : null)),
+    if (!before && own.length >= secretLimits.perOwner) fail.notAllowed(problems.tooMany(secretLimits.perOwner))
+    if (own.some((s) => s.name === name && s.id !== before?.id)) wrong('name', problems.nameTaken)
+    const sites = input.sites && [...new Set(input.sites.map(readSiteOf))].sort()
+    if (sites?.length === 0 || (kind === 'key' && !sites)) wrong('sites', problems.noSite)
+    const { header = '', prefix = '' } = input
+    if (kind === 'key' && (!isHeaderName(header) || reservedHeader(header) || !/^[\x20-\x7e]*$/.test(prefix))) {
+      wrong('header', problems.header)
     }
+    const by = actor.userId
+    const old = before && contents.open(before)
+    const read = readFields(kind, input.fields, old ?? [], before !== null && mayKeep(before, by, { ...input, sites }))
+    const id = before?.id ?? newId.secret()
+    const filledBy = before && read.kept ? before.filledBy : by
+    const about = {
+      ...{ id, owner, name, agents, filledBy, updatedBy: by, updatedAt: deps.now().toISOString() },
+      sealed: contents.seal(id, read.fields),
+    }
+    const row: SecretRow =
+      kind === 'key' ? { ...about, kind, sites: sites ?? [], header, prefix } : { ...about, kind, sites }
     aina.secrets.save(row)
+    // What was agreed to was about what is in it, and is of no use to an item that lists its sites.
+    const stay = sites === null && before?.filledBy === filledBy ? input.agreed : []
+    for (const { origin } of aina.secrets.agreed(id)) {
+      if (stay && !stay.includes(origin)) aina.secrets.disagree(id, origin)
+    }
     return row
   }
+  const readSiteOf = (s: string) => readDestination(s) ?? wrong('sites', text.secrets.problems.site(s))
 
   const logged = <T>(h: Handle, meta: WriteMeta, detail: ChangeDetail, fn: () => T): T => {
     const value = aina.withEvent(h.project.id, eventRecord(meta, 0, detail), fn)
@@ -214,9 +218,13 @@ export function createSecrets(deps: {
       return {
         manages,
         names: rows.map((s) => ({ kind: s.kind, id: s.id, name: s.name })),
-        secrets: manages ? rows.map(full) : [],
+        secrets: manages ? rows.map((s) => full(s, h.project.owner)) : [],
+        /** What an automation may name. */
         usable: atLeast(h.role, 'develop')
-          ? aina.secrets.keys({ project: h.project.id }).map((s) => ({ ...about(s), readable: readable(s) }))
+          ? aina.secrets.keys({ project: h.project.id }).map((s) => ({
+              ...{ id: s.id, name: s.name, sites: s.sites, header: s.header },
+              readable: keyIn(s) !== null,
+            }))
           : [],
       }
     },
@@ -233,12 +241,12 @@ export function createSecrets(deps: {
     },
   }
 
-  /** The key, if this agent may have it sent right now. */
-  function forAgent(session: Session, id: SecretId): { readonly row: KeyRow; readonly agent: AgentFacts } {
+  /** The item, if this agent may use it right now. */
+  function openTo(session: Session, id: SecretId): { readonly row: SecretRow; readonly agent: AgentFacts } {
     const { actor } = session
     const agent = actor.kind === 'agent' ? aina.agent(actor.agentId) : null
-    if (actor.kind !== 'agent' || !agent) return fail.notFound()
-    const row = aina.secrets.key(id) ?? fail.notFound()
+    const row = aina.secrets.get(id)
+    if (actor.kind !== 'agent' || !agent || !row?.agents) return fail.notFound()
     if ('project' in row.owner) {
       const h = gate.open(session, row.owner.project, { mode: 'write', role: 'develop' })
       if (!h.ok) throw new Abort(h.error)
@@ -249,10 +257,72 @@ export function createSecrets(deps: {
     return mine && !agent.revoked && person && !person.disabled ? { row, agent } : fail.notFound()
   }
 
+  /** The page something is to be filled in on: one that nobody on the way can read, and whose site is known. */
+  function pageAt(origin: string | null): Origin {
+    const page = readOrigin(origin)
+    if (!page) return fail.notAllowed(text.secrets.problems.noOrigin)
+    const { target, secure } = page
+    if (!secure && !deps.browserOpened().some((a) => opens(a, target, null))) {
+      fail.notAllowed(text.secrets.problems.notSecure(page.origin))
+    }
+    return page
+  }
+
+  /** For agents' browsers (browser.ts). `origin` is of the frame the field is in, as the browser says. */
+  const onPages = {
+    /** What goes into the field, when it may go there now. */
+    filling(session: Session, input: { secretId: SecretId; field: string; origin: string | null }): Filling {
+      const { row } = openTo(session, input.secretId)
+      const { problems } = text.secrets
+      const fields = contents.open(row) ?? fail.notAllowed(problems.unreadable)
+      const names = fields.map((f) => f.name)
+      const field = fieldNamed(fields, input.field) ?? fail.notAllowed(problems.noSuchField(input.field, names))
+      const { origin, target } = pageAt(input.origin)
+      if (row.sites) {
+        if (!covers(row)(target)) fail.notAllowed(problems.notThere(target.host, row.sites))
+      } else if (field.kind === 'hidden' && !aina.secrets.agreed(row.id).some((a) => a.origin === origin)) {
+        fail.notAllowed(problems.askFirst(origin))
+      }
+      return { row, field, origin }
+    },
+    filled(session: Session, { row, field, origin }: Filling, result: string): void {
+      const { actor } = session
+      const name = (actor.kind === 'agent' && aina.agent(actor.agentId)?.name) || ''
+      const host = readOrigin(origin)?.target.host ?? ''
+      noteUse(row, { by: { kind: 'agent', name }, host, method: 'fill', result, fields: [field.name] })
+    },
+
+    /** What to ask the agent's person, or `agreed` when they already have. */
+    question(session: Session, input: { secretId: SecretId; origin: string | null }): SiteQuestion | 'agreed' {
+      const { row } = openTo(session, input.secretId)
+      const { problems } = text.secrets
+      const fields = contents.open(row) ?? fail.notAllowed(problems.unreadable)
+      const { origin, target } = pageAt(input.origin)
+      if (row.sites) {
+        return covers(row)(target) ? 'agreed' : fail.notAllowed(problems.notThere(target.host, row.sites))
+      }
+      const hidden = hiddenIn(fields).map((f) => f.name)
+      if (!hidden.length || aina.secrets.agreed(row.id).some((a) => a.origin === origin)) return 'agreed'
+      const { actor } = session
+      if (actor.kind !== 'agent' || row.filledBy !== actor.owner) fail.notAllowed(problems.notYours)
+      return { secretId: row.id, name: row.name, origin, hidden, savedAt: row.updatedAt }
+    },
+    /** A person said yes to it. Not to an item that has changed since, which is not what they were shown. */
+    agree(person: UserId, q: SiteQuestion): boolean {
+      const row = aina.secrets.get(q.secretId)
+      if (row?.updatedAt !== q.savedAt || row.sites !== null || row.filledBy !== person) return false
+      aina.secrets.agree(row.id, { origin: q.origin, by: person, at: deps.now().toISOString() })
+      return true
+    },
+  }
+
   const humanOf = ({ actor }: Session) => (actor.kind === 'human' ? actor : fail.notFound())
 
   const account = {
-    mine: (session: Session) => ({ secrets: aina.secrets.of({ user: humanOf(session).userId }).map(full) }),
+    mine(session: Session) {
+      const { userId } = humanOf(session)
+      return { secrets: aina.secrets.of({ user: userId }).map((s) => full(s, userId)) }
+    },
     save: (session: Session, input: SecretInput) => ({
       id: save({ user: humanOf(session).userId }, session, input).id,
     }),
@@ -263,26 +333,47 @@ export function createSecrets(deps: {
       return {}
     },
 
-    /** The keys an agent can name in send_request: its person's own, and those of the projects it develops in. */
-    forAgent(session: Session) {
+    /**
+     * The items an agent can use: its person's own, and those of the projects it develops in. With `secretId` that
+     * one alone, and what its text says.
+     */
+    forAgent(session: Session, secretId: SecretId | null) {
       const { actor } = session
       if (actor.kind !== 'agent') return fail.notFound()
-      const personal = actor.tokenProjects === 'all' ? aina.secrets.keys({ user: actor.owner }) : []
-      const projects = gate.readable(session).filter((h) => atLeast(h.role, 'develop'))
-      return {
-        secrets: [
-          ...personal.map((s) => ({ ...about(s), project: null })),
-          ...projects.flatMap((h) =>
-            aina.secrets
-              .keys({ project: h.project.id })
-              .map((s) => ({ ...about(s), project: { id: h.project.id, name: h.project.name } })),
-          ),
-        ],
+      const said = (s: SecretRow, project: { id: ProjectId; name: string } | null, withText: boolean) => ({
+        ...{ id: s.id, kind: s.kind, name: s.name, sites: s.sites, project },
+        ...(s.kind === 'key' ? { header: s.header } : {}),
+        fields: (contents.open(s) ?? []).map((f) => ({
+          ...{ name: f.name, kind: f.kind },
+          ...(withText && f.kind === 'text' ? { value: f.value } : {}),
+        })),
+      })
+      if (secretId !== null) {
+        const { row, agent } = openTo(session, secretId)
+        const project = 'project' in row.owner ? aina.project(row.owner.project) : null
+        const secret = said(row, project && { id: project.id, name: project.name }, true)
+        const read = secret.fields.filter((f) => f.kind === 'text').map((f) => f.name)
+        const by = { kind: 'agent', name: agent.name } as const
+        if (read.length) noteUse(row, { by, host: '', method: 'read', result: 'ok', fields: read })
+        return { secrets: [secret] }
       }
+      const personal = actor.tokenProjects === 'all' ? aina.secrets.of({ user: actor.owner }) : []
+      const projects = gate.readable(session).filter((h) => atLeast(h.role, 'develop'))
+      const all = [
+        ...personal.map((s) => [s, null] as const),
+        ...projects.flatMap(({ project: { id, name } }) =>
+          aina.secrets.of({ project: id }).map((s) => [s, { id, name }] as const),
+        ),
+      ]
+      return { secrets: all.flatMap(([s, project]) => (s.agents ? [said(s, project, false)] : [])) }
     },
 
     async send(session: Session, input: SendInput) {
-      const { row, agent } = forAgent(session, input.secretId)
+      const keyFor = () => {
+        const { row, agent } = openTo(session, input.secretId)
+        return row.kind === 'key' ? { row, agent } : fail.notFound()
+      }
+      const { row, agent } = keyFor()
       const target = readTarget(input.url)?.target
       if (!target) return fail.invalid([{ path: 'url', message: text.automation.problems.bad_url }])
       if (!covers(row)(target)) fail.notAllowed(text.secrets.problems.notThere(target.host, row.sites))
@@ -304,9 +395,9 @@ export function createSecrets(deps: {
           stop: stop.signal,
         })
         .finally(() => out && sending.delete(out))
-      noteUse(row, { kind: 'agent', name: agent.name }, input.method, input.url, sent)
+      noteSent(row, { kind: 'agent', name: agent.name }, input, [], sent)
       // Whatever was taken away while it was out counts for the answer too.
-      forAgent(session, input.secretId)
+      keyFor()
       if (!sent.ok) return fail.notAllowed(problemText(sent.problem))
       const { status, headers } = sent
       const cut = sent.cut || (sent.text?.length ?? 0) > secretPolicy.answerChars
@@ -320,7 +411,7 @@ export function createSecrets(deps: {
     for (const { project, stop } of sending) if (project === id) stop.abort()
   }
 
-  return { project, account, forSending, openLogin, noteUse, covers, forget }
+  return { project, account, onPages, forSending, open: contents.open, noteSent, covers, forget }
 }
 export type Secrets = ReturnType<typeof createSecrets>
 

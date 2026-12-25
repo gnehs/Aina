@@ -1,27 +1,26 @@
 /**
- * Puts a username and a password into the body of a request, where the program wrote what stands for them
+ * Puts fields of the password manager into the body of a request, where the program wrote what stands for them
  * (docs/decisions/65). The program never has the real ones, so what would let it learn them is not sent: they
  * go in no address, no header and no kind of body whose rules for special characters aina does not know.
  */
 import type { HeaderList, StandIns } from '../backend/contract'
-import type { Login } from './secrets'
 
 /** How each kind of body writes a text inside another. */
 const writtenIn: Readonly<Record<string, (value: string) => string>> = {
   'application/json': (v) => JSON.stringify(v).slice(1, -1),
   'application/x-www-form-urlencoded': (v) => new URLSearchParams([['', v]]).toString().slice(1),
-  // A part is as it is. Neither a username nor a password has a line's end, so neither can begin another part.
+  // A part is as it is. No field has a line's end, so none can begin another part.
   'multipart/form-data': (v) => v,
 }
 
-type Place = { readonly at: number; readonly length: number; readonly of: keyof Login }
+type Place = { readonly at: number; readonly length: number; readonly of: string }
 
 function placesIn(body: Uint8Array, standIns: StandIns): Place[] {
   const bytes = Buffer.from(body.buffer, body.byteOffset, body.length)
-  const found = (['username', 'password'] as const).flatMap((of) => {
-    const { length } = standIns[of]
+  const found = Object.entries(standIns).flatMap(([of, written]) => {
+    const { length } = written
     const all: Place[] = []
-    for (let at = bytes.indexOf(standIns[of]); at >= 0; at = bytes.indexOf(standIns[of], at + length)) {
+    for (let at = bytes.indexOf(written); at >= 0; at = bytes.indexOf(written, at + length)) {
       all.push({ at, length, of })
     }
     return all
@@ -30,11 +29,13 @@ function placesIn(body: Uint8Array, standIns: StandIns): Place[] {
 }
 
 export type SignIn = {
+  /** The names of the fields that go along. */
+  readonly fields: readonly string[]
   /** The body as it goes out, or null when it would be larger than `most` bytes. */
-  fill(login: Login, most: number): Uint8Array | null
+  fill(contentOf: (field: string) => string, most: number): Uint8Array | null
 }
 
-/** null: nothing of the login goes along. `misplaced`: it stands where it may not go. */
+/** null: nothing of the item goes along. `misplaced`: it stands where it may not go. */
 export function readSignIn(
   standIns: StandIns | null,
   request: { readonly path: string; readonly headers: HeaderList; readonly body: Uint8Array | null },
@@ -43,7 +44,7 @@ export function readSignIn(
 ): SignIn | null | 'misplaced' {
   if (!standIns) return null
   const elsewhere = [request.path, ...request.headers.flat()].map((s) => s.toLowerCase())
-  if (elsewhere.some((s) => s.includes(standIns.username) || s.includes(standIns.password))) return 'misplaced'
+  if (elsewhere.some((s) => Object.values(standIns).some((written) => s.includes(written)))) return 'misplaced'
   const { body } = request
   const places = body ? placesIn(body, standIns) : []
   if (!body || !places.length) return null
@@ -51,17 +52,20 @@ export function readSignIn(
   const type = contentType?.includes(',') ? '' : (contentType?.split(';')[0]?.trim().toLowerCase() ?? '')
   const written = Object.hasOwn(writtenIn, type) ? writtenIn[type] : undefined
   if (!written) return 'misplaced'
+  const fields = [...new Set(places.map((p) => p.of))]
   return {
-    fill(login, most) {
-      const real = { username: Buffer.from(written(login.username)), password: Buffer.from(written(login.password)) }
+    fields,
+    fill(contentOf, most) {
+      const real = new Map(fields.map((f) => [f, Buffer.from(written(contentOf(f)))]))
+      const put = (p: Place) => real.get(p.of) ?? Buffer.alloc(0)
       // Before anything is made: a body can be nothing but stand-ins.
-      const size = places.reduce((sum, p) => sum + real[p.of].length - p.length, body.length)
+      const size = places.reduce((sum, p) => sum + put(p).length - p.length, body.length)
       if (size > most) return null
       let from = 0
       const parts = places.flatMap((p) => {
         const before = body.subarray(from, p.at)
         from = p.at + p.length
-        return [before, real[p.of]]
+        return [before, put(p)]
       })
       return Buffer.concat([...parts, body.subarray(from)])
     },

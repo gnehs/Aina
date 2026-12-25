@@ -100,7 +100,7 @@ The example is attached. Change it to fit your app, keep the way it’s written,
 
 `src/main.tsx` only puts `App` on the screen. A new app starts out in Traditional Chinese, so make one change there: write `document.documentElement.lang = 'en'` as the first line and keep the rest. Then the words, dates and numbers of `@aina/ui` are in English too. The template’s `src/App.tsx` is also in Chinese, and yours replaces all of it.
 
-To connect to another service with a key (such as a photo library) or to sign in to another site, you also have to write `server/index.ts`. First read “Backend” in `AGENTS.md`. If the data is in that service, you don’t need a database. After you push, ask the people who will use the app to paste their key under “Details” in the app node. Then try it once with `call_app`, as described in `debug-app`. For signing in, see “Signing in to a site” in `AGENTS.md` instead.
+To connect to another service with a key (such as a photo library) or to sign in to another site, you also have to write `server/index.ts`. First read “Backend” in `AGENTS.md`. If the data is in that service, you don’t need a database. After you push, ask the people who will use the app to paste their key under “Details” in the app node. Then try it once with `call_app`, as described in `debug-app`. For signing in, see “Signing in to a site” in `AGENTS.md` instead: check with `list_secrets` which fields the item for that site has, list the ones you need in `fields` under `connect`, have the program put them into the body with `field()`, and after you push, ask people to choose an item.
 
 The example only has one table and one list. Filter, load more rows and change numbers in place the way it does. For the rest, choose components that fit your data.
 

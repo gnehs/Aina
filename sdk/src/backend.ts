@@ -53,21 +53,22 @@ function envOf(channel: Channel): Env {
     },
     me: async () => ((await ask('me', {})) as { value: Me }).value,
   }
-  /** By connection. Only one the program has read is told to aina, which then looks for it in every request. */
-  const standIns = new Map<string, StandIns>()
-  const standInsOf = (name: string): StandIns => {
-    const before = standIns.get(name)
-    if (before) return before
-    const made = { username: madeUp(), password: madeUp() }
+  /** By connection, then by field. Only what the program has read is told to aina, which looks for it in requests. */
+  const standIns = new Map<string, Map<string, string>>()
+  const standInOf = (name: string, field: string): string => {
+    const made = standIns.get(name) ?? new Map<string, string>()
     standIns.set(name, made)
-    return made
+    const one = made.get(field) ?? madeUp()
+    made.set(field, one)
+    return one
   }
   const connection = (name: string) => ({
+    field: (field: string) => standInOf(name, field),
     get username() {
-      return standInsOf(name).username
+      return standInOf(name, 'username')
     },
     get password() {
-      return standInsOf(name).password
+      return standInOf(name, 'password')
     },
     async fetch(path: string, init?: RequestInit): Promise<Response> {
       // A Request reads the method, the headers and the body the way fetch would.
@@ -75,7 +76,10 @@ function envOf(channel: Channel): Env {
       const body = init?.body == null ? null : new Uint8Array(await read.arrayBuffer())
       const sent = [...read.headers]
       const about = { connection: name, method: read.method, path, headers: sent, body }
-      const call = { kind: 'connect' as const, ...about, standIns: standIns.get(name) ?? null }
+      const made = standIns.get(name)
+      // Entries, so a field called `__proto__` is one like any other.
+      const theirs: StandIns | null = made ? Object.fromEntries(made) : null
+      const call = { kind: 'connect' as const, ...about, standIns: theirs }
       const answer = await channel(call, init?.signal ?? never)
       if (answer.kind !== 'response') throw failureOf(answer)
       const bodiless = answer.status === 204 || answer.status === 205 || answer.status === 304
