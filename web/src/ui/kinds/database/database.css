@@ -639,7 +639,7 @@
 }
 
 /* The colors an option can have, on everything that takes one. */
-:is(.db-chip, .db-event, .db-dots i) {
+:is(.db-chip, .db-event, .db-dots i, .db-dot) {
   &[data-color="gray"] {
     --tint: light-dark(#8a8883, #a5a29b);
   }
@@ -670,6 +670,14 @@
   &[data-color="brown"] {
     --tint: light-dark(#8b5a34, #c79a74);
   }
+}
+
+.db-dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--tint, var(--aina-icon));
 }
 
 .db-chip {
@@ -1806,6 +1814,16 @@ button.db-goto {
 .db-goto-name {
   flex: 1;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-goto-from {
+  flex: 0 1 auto;
+  max-inline-size: 45%;
+  overflow: hidden;
+  color: var(--aina-ink-muted);
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -20,6 +20,7 @@ import { recallPages } from '../state/lastView'
 import { useOfferedKinds } from '../state/offered'
 import {
   automationRoute,
+  calendarRoute,
   filesRoute,
   isServerSection,
   navigate,
@@ -60,6 +61,7 @@ type Place = { readonly value: string; readonly label: string; readonly hint?: s
 
 /** Where a project has more than pages. */
 const placesIn = (project: Project): readonly Place[] => [
+  { value: 'calendar|', label: text.calendar.title, hint: project.name, icon: <AinaIcon name="calendar" /> },
   { value: 'files|', label: text.files.title, hint: project.name, icon: <AinaIcon name="folder" /> },
   ...(can(project, 'develop')
     ? [{ value: 'automation|', label: text.automation.title, hint: project.name, icon: <AinaIcon name="bolt" /> }]
@@ -155,6 +157,7 @@ export function CommandPalette() {
     } else if (kind === 'settings') openSettings(a as SettingsSection)
     else if (!project) return
     else if (kind === 'files') navigate(filesRoute(project.id))
+    else if (kind === 'calendar') navigate(calendarRoute(project.id))
     else if (kind === 'automation') navigate(automationRoute(project.id))
     else if (kind === 'history') openHistory({ projectId: project.id, nodeId: null })
     else if (kind === 'share') openShare(project.id)

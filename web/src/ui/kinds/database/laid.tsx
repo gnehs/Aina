@@ -2,7 +2,7 @@ import { AinaIcon } from '@aina/ui'
 /** What the views that are not a table share: naming a row, moving it by keyboard, and rows that have no date. */
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { type RefObject, useLayoutEffect, useRef, useState } from 'react'
-import { type Column, cellText, type TableRow } from '../../../../../server/src/kinds/database/model'
+import { type Column, cellText, type OptionColor, type TableRow } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import { showDate } from './values'
 
@@ -44,9 +44,18 @@ const LISTED = 100
 export function RowList({
   items,
   onOpen,
+  cut = t.views.listCut,
 }: {
-  items: readonly { readonly id: string; readonly title: string }[]
+  items: readonly {
+    readonly id: string
+    readonly title: string
+    readonly time?: string | undefined
+    readonly color?: OptionColor | undefined
+    readonly from?: string | undefined
+  }[]
   onOpen: (id: string) => void
+  /** How it says how many it left out. */
+  cut?: (left: number) => string
 }) {
   return (
     <>
@@ -54,12 +63,15 @@ export function RowList({
         {items.slice(0, LISTED).map((item) => (
           <li key={item.id}>
             <button type="button" className="db-goto" onClick={() => onOpen(item.id)}>
+              {item.color ? <i className="db-dot" aria-hidden="true" data-color={item.color} /> : null}
+              {item.time ? <span className="db-event-time">{item.time}</span> : null}
               <span className="db-goto-name">{item.title}</span>
+              {item.from ? <span className="db-goto-from">{item.from}</span> : null}
             </button>
           </li>
         ))}
       </ul>
-      {items.length > LISTED ? <p className="db-note">{t.views.listCut(items.length - LISTED)}</p> : null}
+      {items.length > LISTED ? <p className="db-note">{cut(items.length - LISTED)}</p> : null}
     </>
   )
 }

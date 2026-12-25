@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { onBack } from '../api/connection'
+import { today } from './kinds/database/dates'
 
 export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
@@ -31,6 +32,30 @@ export function useCovered(): number {
     }
   }, [])
   return covered
+}
+
+/** Today, also once midnight has gone by with the page open, or while the machine was asleep. */
+export function useToday(): string {
+  const [day, setDay] = useState(today)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>
+    const look = () => {
+      setDay(today())
+      clearTimeout(timer)
+      const now = new Date()
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+      timer = setTimeout(look, midnight.getTime() - now.getTime())
+    }
+    look()
+    document.addEventListener('visibilitychange', look)
+    window.addEventListener('focus', look)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', look)
+      window.removeEventListener('focus', look)
+    }
+  }, [])
+  return day
 }
 
 const AGAIN_MS = 4000

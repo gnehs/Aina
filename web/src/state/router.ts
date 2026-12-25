@@ -7,6 +7,7 @@ export type Route =
   | { name: 'project'; projectId: ProjectId; draft?: true }
   | NodeRoute
   | FilesRoute
+  | { name: 'calendar'; projectId: ProjectId }
   | { name: 'automation'; projectId: ProjectId }
   | { name: 'passwords'; projectId: ProjectId }
 
@@ -42,6 +43,7 @@ export const filesRoute = (projectId: ProjectId, folder = '', more: Partial<File
   ...more,
 })
 
+export const calendarRoute = (projectId: ProjectId): Route => ({ name: 'calendar', projectId })
 export const automationRoute = (projectId: ProjectId): Route => ({ name: 'automation', projectId })
 export const passwordsRoute = (projectId: ProjectId): Route => ({ name: 'passwords', projectId })
 
@@ -98,6 +100,7 @@ export function parseRoute(path: string, search = ''): Route {
         fileId: query.get('file'),
       })
     }
+    if (parts[2] === 'calendar') return calendarRoute(projectId)
     if (parts[2] === 'automation') return automationRoute(projectId)
     if (parts[2] === 'passwords') return passwordsRoute(projectId)
     return { name: 'project', projectId, ...(query.has('draft') ? { draft: true } : {}) }
@@ -172,6 +175,8 @@ function pathOf(route: Route): string {
       }).toString()
       return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${query && `?${query}`}`
     }
+    case 'calendar':
+      return `/p/${encodeURIComponent(route.projectId)}/calendar`
     case 'automation':
       return `/p/${encodeURIComponent(route.projectId)}/automation`
     case 'passwords':

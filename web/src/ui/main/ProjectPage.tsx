@@ -28,7 +28,7 @@ import { AgentAvatar, faceOf, PersonAvatar } from '../parts'
 import { ShareButton } from '../share/ShareButton'
 import { changeLifecycle } from '../sidebar/RowMenu'
 import type AsksOf from './home/Asks'
-import { AutomationRow, FilesRow } from './home/Rows'
+import { AutomationRow, CalendarRow, FilesRow } from './home/Rows'
 import type ThumbOf from './home/Thumb'
 import { PageTitle } from './PageTitle'
 
@@ -117,6 +117,7 @@ export function ProjectPage({
             </ul>
           </details>
         ) : null}
+        <CalendarRow project={project} />
         <FilesRow project={project} />
         <AutomationRow project={project} />
       </div>
