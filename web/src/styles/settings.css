@@ -901,6 +901,43 @@
   }
 }
 
+.about-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 6px 12px;
+  font-size: 20px;
+}
+
+.about .settings-section + .settings-section {
+  margin-top: 28px;
+}
+
+.about .copy-field {
+  padding-top: 12px;
+}
+
+/* What is shown is what is copied, wrapped to fit: a user agent is one long line. */
+.about .copy-field textarea.aina-input.mono {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.about-commit {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.about p > a,
+.about-commit {
+  color: var(--aina-accent);
+  text-decoration: underline;
+}
+
+.about p {
+  padding-top: 12px;
+  font-size: 14px;
+}
+
 /* One project in 儲存空間: its name takes the room, its size stands at the end. */
 .usage-list {
   display: grid;

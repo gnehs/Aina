@@ -642,6 +642,7 @@
   },
   "web/src/languages/en.ts": {
     "": "5f971eaf.c2183c96",
+    "about": "04b0b017.81ed666c",
     "account": "3828ef98.4cdc88ee",
     "actor": "b09bd28b.630044eb",
     "admin": "46a4c3d7.c7bacc26",
@@ -863,7 +864,7 @@
     "settings.avatar": "8d453dc3.8f784997",
     "settings.avatar.moved": "efa383cd.cce344e9",
     "settings.groups": "33e5e5a4.f576c773",
-    "settings.section": "9ec7136b.e4823160",
+    "settings.section": "2c90d55a.0c80f5b3",
     "settings.zones": "e9e1d7bb.ac9d5e80",
     "share": "d1040502.83b3d832",
     "share.agentAccessSet": "fca35cb3.2f984220",
@@ -894,6 +895,7 @@
   },
   "web/src/languages/ja.ts": {
     "": "5f971eaf.4a52b225",
+    "about": "04b0b017.28e70b2c",
     "account": "3828ef98.83bef316",
     "actor": "b09bd28b.355cec81",
     "admin": "46a4c3d7.dad11848",
@@ -1115,7 +1117,7 @@
     "settings.avatar": "8d453dc3.debef6a0",
     "settings.avatar.moved": "efa383cd.b05e3d5d",
     "settings.groups": "33e5e5a4.a9fcc0d9",
-    "settings.section": "9ec7136b.0c6f8d32",
+    "settings.section": "2c90d55a.ef11ad30",
     "settings.zones": "e9e1d7bb.92555cdf",
     "share": "d1040502.f6ad431d",
     "share.agentAccessSet": "fca35cb3.4fbec4ce",

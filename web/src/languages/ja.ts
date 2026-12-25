@@ -1785,6 +1785,7 @@ export const text: WebWords = {
       agents: 'AIエージェント',
       secrets: 'パスワードマネージャー',
       usage: 'ストレージ',
+      about: '情報',
       people: 'アカウントと招待',
       site: 'ログインとSSO',
       address: 'URLとプロキシ',
@@ -3442,6 +3443,17 @@ export const text: WebWords = {
       save: '保存',
       cancel: 'キャンセル',
     },
+  },
+
+  about: {
+    label: 'このAina',
+    version: 'バージョン',
+    commit: 'コミット',
+    noCommit: '記録がありません。このAinaは自分でビルドしたか、ソースコードから実行しています',
+    debug: 'デバッグ情報',
+    debugLead: '問題を報告するときに、これを貼り付けてください。アドレス、名前、内容は含まれません。',
+    copy: 'コピー',
+    report: 'GitHubで問題を報告',
   },
 
   usage: {

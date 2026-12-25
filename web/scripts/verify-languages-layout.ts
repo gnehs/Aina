@@ -38,6 +38,7 @@ const sections: typeof settingsPaths = {
   secrets: '/settings/secrets',
   notifications: '/settings/notifications',
   usage: '/settings/storage',
+  about: '/settings/about',
   people: '/admin',
   general: '/admin/general',
   site: '/admin/login',

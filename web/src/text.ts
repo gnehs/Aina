@@ -1724,6 +1724,7 @@ export const text = {
       agents: 'AI 夥伴',
       secrets: '密碼管理器',
       usage: '儲存空間',
+      about: '關於',
       people: '帳號和邀請',
       general: '一般',
       site: '登入和 SSO',
@@ -3263,6 +3264,17 @@ export const text = {
       save: '儲存',
       cancel: '取消',
     },
+  },
+
+  about: {
+    label: '這台 Aina',
+    version: '版本',
+    commit: 'Commit',
+    noCommit: '沒有紀錄：這台 Aina 是自己建置的，或從原始碼執行',
+    debug: '除錯資訊',
+    debugLead: '回報問題時把這段貼上。裡面沒有網址、名稱和任何內容。',
+    copy: '複製',
+    report: '到 GitHub 回報問題',
   },
 
   usage: {
