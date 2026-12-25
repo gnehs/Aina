@@ -369,6 +369,47 @@ describe('one table, step by step', () => {
     close()
   })
 
+  test('a row changed out of the filters stays until they change, and the own save coming back reorders nothing', async () => {
+    const { open, through, a, id, close } = await named('清水寺')
+    const name = columnOf(a, 'col_name')
+    const other = a.create(undefined)
+    a.edit(other, name, '嵐山', null)
+    await through(a.save())
+    a.setView({ filters: [{ column: 'col_name', op: 'contains', value: '寺' }] })
+    await through(a.save())
+    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id])
+    const arrivals = a.snapshot().arrivals
+    a.edit(id, name, '清水坂', '清水寺')
+    await through(a.save())
+    await through(a.sync())
+    expect([a.snapshot().rows.map((r) => r.id), a.snapshot().arrivals]).toEqual([[id], arrivals])
+    // Someone else's change is what filters and sorts again, and the row touched here is still kept.
+    const b = await open()
+    b.selectView('view_table')
+    b.setView({ filters: [] })
+    b.edit(other, columnOf(b, 'col_name'), '龍安寺', '嵐山')
+    await through(b.save())
+    await through(a.sync())
+    expect([a.snapshot().rows.map((r) => r.id), a.snapshot().arrivals]).toEqual([[id, other], arrivals + 1])
+    a.setView({ filters: [{ column: 'col_name', op: 'contains', value: '寺' }] })
+    expect(a.snapshot().rows.map((r) => r.id)).toEqual([other])
+    expect(a.reveal(id)).toBe(true)
+    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id, other])
+    expect(a.reveal('row_none')).toBe(false)
+    close()
+  })
+
+  test('the view chosen before the table is read is the one it opens with', async () => {
+    const { link, through, a, close } = await named('清水寺')
+    await through(a.changeView({ op: 'add', name: '圖庫', type: 'gallery' }))
+    const added = a.snapshot().viewId
+    const s = new TableSession(link)
+    s.selectView(added)
+    await through(s.load())
+    expect(s.snapshot().viewId).toBe(added)
+    close()
+  })
+
   test('each view keeps what is changed in it, and one deleted under someone gives way to the first', async () => {
     const { open, through, server, a, id, close } = await named('清水寺')
     await through(a.changeView({ op: 'add', name: '沒有日期的', type: 'gallery' }))
