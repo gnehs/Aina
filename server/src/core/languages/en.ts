@@ -1514,6 +1514,7 @@ const words = {
       get_run: 'Read run',
       list_secrets: 'List keys',
       send_request: 'Send request with key',
+      suggest_login: 'Suggest a login item',
     } as Readonly<Record<string, string>>,
     grouped: (groups: readonly string[]) =>
       `The URL of this connection lists only these groups of tools: ${groups.join(', ')}. If a tool mentioned above isn’t in the list, ask the user to change ?tools= in the MCP URL.`,
@@ -1583,6 +1584,16 @@ When several agents share this connection (such as several bots on the same plat
     badKey: 'A key needs at least 8 characters, and can only have English letters, numbers and symbols',
     unreadableLogin:
       'This item can’t be decrypted because the master key has changed. Enter it again in the password manager',
+    noLogin: (name: string) =>
+      `This app has no connection called “${name}” that signs in. Push an aina.json with login first`,
+    suggestion: {
+      bound: 'An item is already chosen for this connection, so there is nothing to suggest',
+      waiting: 'The suggestion is in. Tell the user that one press on the project’s page puts it to use',
+      lacking: ({ site, fields }: { site: string | null; fields: readonly string[] }) =>
+        `The suggestion is kept and the user sees it on the project’s page, but the item has to be completed in the password manager before it can be used.${site === null ? '' : ` Its sites don’t include ${site}.`}${
+          fields.length ? ` Fields missing: ${words.joins.list(fields)}.` : ''
+        }`,
+    },
     missingFields: (names: readonly string[]) =>
       `This item lacks fields the app asks for: ${names.join(', ')}. Add them in the password manager first`,
     actions: {
@@ -1590,6 +1601,8 @@ When several agents share this connection (such as several bots on the same plat
       setKey: 'For the web app: paste a key for a connection of an app.',
       removeKey: 'For the web app: remove a key.',
       setLogin: 'For the web app: choose the password manager item a connection of an app uses.',
+      suggestLogin:
+        'Suggest which password manager item a connection of an app signs in with. After pushing a version with login, or on not_connected, find the item with list_secrets and suggest it instead of asking the person to look for it. It binds nothing: it counts only once a person presses it on the project’s page. A project connection takes only an item of the project or its owner, an each one only your principal’s. name is the connection’s, note one sentence of reason for the person.',
       removeLogin: 'For the web app: stop letting the app use the chosen item.',
     },
   },
@@ -1607,6 +1620,7 @@ When several agents share this connection (such as several bots on the same plat
     laptop: 'Claude on my laptop',
     trigger: 'Check fares every morning',
     versionNote: 'Added a total column, and rows are cards on phones',
+    suggestion: 'The one you usually sign in to this site with',
     signIn: 'Please sign in to the booking site',
     order: 'Order one floor lamp',
     columns: { name: 'Name', date: 'Date', budget: 'Budget', number: 'Number', item: 'Item' },

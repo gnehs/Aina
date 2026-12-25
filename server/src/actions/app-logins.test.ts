@@ -427,7 +427,15 @@ test('only who may change a login sees its username, and nobody the password', a
   const w = s.world
   const seen = await shown(bo, 'tax')
   expect(seen.login).toEqual({
-    ...{ of: 'project', fields: ['username', 'password'], state: 'set', chosen: null, wasFor: null, choices: [] },
+    ...{
+      of: 'project',
+      fields: ['username', 'password'],
+      state: 'set',
+      chosen: null,
+      wasFor: null,
+      suggested: null,
+      choices: [],
+    },
   })
   const names = await w.ok<{ names: object[] }>(bo.session, 'secrets.of_project', { projectId: project })
   expect(names.names).toEqual([{ kind: 'login', id: shared, name: '電子發票' }])
@@ -869,12 +877,171 @@ test('a program signs in with `field()`, built and run as an app’s server is, 
   expect(JSON.parse(got.said)).toEqual(['*'.repeat(10), 'taxpayer-01', '*'.repeat(12)])
 })
 
+type Answer = { bound: boolean; ready: boolean; lacks: { site: string | null; fields: string[] } | null }
+const suggest = (by: TestAgent, name: string, secretId: SecretId, note = '這是平常登入用的') => {
+  const input = { projectId: project, nodeId: app, name, secretId, note, reason: '推薦' }
+  return s.world.invoke(s.world.agentSession(by), 'apps.suggest_login', input)
+}
+const suggested = async (by: TestAgent, name: string, secretId: SecretId) => {
+  const r = await suggest(by, name, secretId)
+  if (!r.ok) throw new Error(JSON.stringify(r.error))
+  return r.value as Answer
+}
+/** Members' own agents reach the project only when its owner lets them. */
+const memberAgents = (allowed: boolean) =>
+  s.world.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed })
+const shownSuggestion = async (who: TestUser, name: string) => (await shown(who, name)).login?.suggested ?? null
+const forget = async () => {
+  await act(ann, 'apps.remove_connection_login', { name: 'tax', whose: 'shared' })
+}
+
+test('a suggestion is shown to who decides alone, gives nothing, and choosing clears it', async () => {
+  await forget()
+  expect(await suggested(agent, 'tax', shared)).toMatchObject({ bound: false, ready: true, lacks: null })
+  expect(await shownSuggestion(ann, 'tax')).toMatchObject({
+    item: { id: shared, name: '電子發票', username, in: 'project' },
+    by: { id: agent.id, name: '助手' },
+    note: '這是平常登入用的',
+    lacks: null,
+  })
+  // It is nobody else's to see, and no agent reads this screen at all.
+  expect(await shownSuggestion(bo, 'tax')).toBeNull()
+  const input = { projectId: project, nodeId: app }
+  expect(await s.world.invoke(s.world.agentSession(agent), 'apps.connections', input)).toMatchObject({ ok: false })
+  // It is no choice: nothing is sent.
+  expect((await shown(ann, 'tax')).login?.state).toBe('none')
+  expect(await code(signIn(null))).toBe('not_connected')
+  expect(site.asked).toEqual([])
+  // A new one takes the place of the old one.
+  await suggested(agent, 'tax', mine)
+  expect((await shownSuggestion(ann, 'tax'))?.item).toMatchObject({ id: mine, in: 'mine' })
+  await choose(ann, 'tax', shared)
+  expect(await shownSuggestion(ann, 'tax')).toBeNull()
+  expect(s.world.aina.aina.appLogins.suggestion(app, 'tax', 'project')).toBeNull()
+  expect(await suggested(agent, 'tax', mine)).toMatchObject({ bound: true, ready: true })
+  expect(s.world.aina.aina.appLogins.suggestion(app, 'tax', 'project')).toBeNull()
+})
+
+test('for a connection of each person it goes to the agent’s own person', async () => {
+  const w = s.world
+  w.grant(bo, project, 'develop', ann)
+  try {
+    await memberAgents(true)
+    const bots = w.agent(bo, '博博的助手')
+    w.letAgents(bo, project, 'write')
+    await suggested(bots, 'shop', his)
+    await act(bo, 'apps.remove_connection_login', { name: 'shop', whose: 'mine' })
+    await suggested(bots, 'shop', his)
+    expect((await shownSuggestion(bo, 'shop'))?.item.id).toBe(his)
+    expect(await shownSuggestion(ann, 'shop')).toBeNull()
+  } finally {
+    w.grant(bo, project, 'use', ann)
+    await memberAgents(false)
+  }
+})
+
+test('an item the agent may not use, or nobody could choose there, does not exist for it', async () => {
+  const w = s.world
+  await forget()
+  // Where ann only uses, so her agent cannot use what is there; and where it could, but it is another project's.
+  const theirs = await w.createProject(bo, '博博的專案')
+  w.grant(ann, theirs, 'use', bo)
+  const inTheirs = { projectId: theirs, ...login({}) }
+  const undeveloped = (await w.ok<{ id: SecretId }>(bo.session, 'secrets.save_project', inTheirs)).id
+  const elsewhere = await saveShared({ name: '別處' }, await w.createProject(ann, '安安的另一個'))
+  const off = await saveMine(ann, { name: '不給', agents: false })
+  const key = await saveProjectItem(keyItem({ name: '金鑰', sites: [siteName()], value: 'a-key-0001' }))
+  const missing = 'sec_01JEXAMPLE0000000000000000' as SecretId
+  const none = await suggest(agent, 'tax', missing)
+  expect(none).toMatchObject({ ok: false, error: { code: 'not_found' } })
+  for (const id of [his, undeveloped, elsewhere, off, key])
+    expect([id, await suggest(agent, 'tax', id)]).toEqual([id, none])
+  // What everybody shares is no item of one's own.
+  expect(await suggest(agent, 'shop', shared)).toEqual(none)
+  // A connection that signs in with nothing is said to be one, whatever item is named.
+  expect(await suggest(agent, 'plain', mine)).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
+  expect(w.aina.aina.appLogins.suggestion(app, 'tax', 'project')).toBeNull()
+  // People do not suggest: they choose.
+  const input = { projectId: project, nodeId: app, name: 'tax', secretId: shared, note: 'x' }
+  expect(await w.invoke(ann.session, 'apps.suggest_login', input)).toMatchObject({ error: { code: 'not_found' } })
+})
+
+test('an item that lacks the site or a field is kept and says so, until it is filled in', async () => {
+  await forget()
+  const away = await saveMine(ann, { name: '別的網站', sites: ['www.example.com'] })
+  const lacks = { site: siteName(), fields: [] }
+  expect(await suggested(agent, 'tax', away)).toMatchObject({ ready: false, lacks })
+  expect((await shownSuggestion(ann, 'tax'))?.lacks).toEqual(lacks)
+  expect(await tryChoose(ann, 'tax', away)).toBe('not_found')
+
+  expect(await suggested(agent, 'bank', shared)).toMatchObject({
+    ready: false,
+    lacks: { site: null, fields: ['身分證字號'] },
+  })
+  expect((await shownSuggestion(ann, 'bank'))?.lacks).toEqual({ site: null, fields: ['身分證字號'] })
+  // Widening where it goes takes what is hidden in it again, as always.
+  await s.world.ok(ann.session, 'secrets.save_mine', {
+    ...login({ name: '別的網站', sites: ['www.example.com', siteName()] }),
+    secretId: away,
+  })
+  expect((await shownSuggestion(ann, 'tax'))?.lacks).toBeNull()
+})
+
+test('a suggestion counts only for what it was made for', async () => {
+  await forget()
+  await suggested(agent, 'tax', shared)
+  try {
+    await declare({ ...written(), tax: { ...written().tax, fields: ['password'] } })
+    expect(await shownSuggestion(ann, 'tax')).toBeNull()
+    const moved = `http://other.test:${site.port}`
+    await declare(written(moved))
+    expect(await shownSuggestion(ann, 'tax')).toBeNull()
+  } finally {
+    await declare(written())
+  }
+  expect(await shownSuggestion(ann, 'tax')).not.toBeNull()
+
+  await s.world.ok(ann.session, 'secrets.delete_project', { projectId: project, secretId: shared })
+  expect(s.world.aina.aina.appLogins.suggestion(app, 'tax', 'project')).toBeNull()
+})
+
+test('a suggestion goes where choices go: handed over, left, or from a revoked agent', async () => {
+  const w = s.world
+  const { appLogins } = w.aina.aina
+  await forget()
+  await suggested(agent, 'tax', shared)
+  await w.ok(ann.session, 'members.transfer', { projectId: project, userId: cy.id })
+  try {
+    expect(await shownSuggestion(cy, 'tax')).toBeNull()
+    expect(appLogins.suggestion(app, 'tax', 'project')).toBeNull()
+  } finally {
+    await w.ok(cy.session, 'members.transfer', { projectId: project, userId: ann.id })
+  }
+  w.grant(bo, project, 'develop', ann)
+  await memberAgents(true)
+  const bots = w.agent(bo, '要離開的助手')
+  await act(bo, 'apps.remove_connection_login', { name: 'shop', whose: 'mine' })
+  await suggested(bots, 'shop', his)
+  await w.ok(bo.session, 'members.leave', { projectId: project })
+  expect(appLogins.suggestion(app, 'shop', bo.id)).toBeNull()
+  w.grant(bo, project, 'use', ann)
+  await memberAgents(false)
+
+  const gone = w.agent(ann, '要撤銷的助手')
+  await suggested(gone, 'tax', mine)
+  expect(await shownSuggestion(ann, 'tax')).not.toBeNull()
+  w.aina.aina.revokeAgent(gone.id)
+  expect(await shownSuggestion(ann, 'tax')).toBeNull()
+})
+
 test('deleting the app deletes what it signs in with, and restoring it asks again', async () => {
   const w = s.world
+  await suggested(agent, 'bank', shared)
   const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
   await w.ok(ann.session, 'tree.delete_node', { projectId: project, basis, nodeId: app })
   const { appLogins } = w.aina.aina
   expect([appLogins.get(app, 'tax', 'project'), appLogins.apps(project)]).toEqual([null, []])
+  expect(appLogins.suggestion(app, 'bank', 'project')).toBeNull()
   expect(await code(signIn(null))).toBe('not_agreed')
   // The login itself is the project's, and stays.
   expect(w.aina.aina.secrets.get(shared)).not.toBeNull()

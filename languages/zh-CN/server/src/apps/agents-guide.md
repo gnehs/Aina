@@ -85,7 +85,7 @@ APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公�
 - `url` 只写到主机和端口，不含路径。最多 {{connections}} 个。
 - `key`：`each` 是每个人贴自己的密钥，`project` 是所有者放一把给大家用，不写就是不用密钥。有 `key` 就要写 `header`；`Authorization` 这类标头用 `"prefix": "Bearer "`。
 - 默认只能 GET 和 HEAD，要送其他方法才写 `"write": true`。
-- 不用密钥的服务和 `sites` 一样，上线后就连得到。要密钥的，请人在 APP 节点的“详细信息”粘贴。贴的人会选“只能读取”或“也能修改”。`url`、`header`、`prefix` 或 `write` 改了任何一项，都要重贴，所以第一次就写对。
+- 不用密钥的服务和 `sites` 一样，上线后就连得到。要密钥的，请人到项目首页按“连接”粘贴，APP 节点的“详细信息”也可以。贴的人会选“只能读取”或“也能修改”。`url`、`header`、`prefix` 或 `write` 改了任何一项，都要重贴，所以第一次就写对。
 - 不要请人把密钥贴给你、贴进 APP 的画面或写进程序。后端也看不到密钥，它出现在响应里时会换成 `*`。
 - 地址还不能连时，`fetch` 丢出 `not_agreed`；没贴密钥、没选条目或选的不能用了是 `not_connected`；贴的人只让 APP 读取，却送了写入，是 `read_only_key`。画面要说得出要去哪里处理。
 - 你的标签页由主人接手或暂停时，后端的 `fetch` 一律丢出 `held`，GET 也一样。GET 的请求照常读得到 Aina 的数据。标签页关掉时，它还没做完的请求就停了，`waitUntil` 也是。
@@ -146,7 +146,13 @@ async function fetchStatement(env: Env) {
 - `login`：`project` 是所有者选一个条目给大家用，`each` 是每个人选自己的。不能和 `key` 一起写，而且一定要 `"write": true`，不然构建失败。
 - `fields` 写程序要用的字段，1 到 10 个，不写就是 `["username", "password"]`。只要密码的网站写 `["password"]`。没写在里面的字段放进正文是 `field_not_declared`，什么都不会送出。
 - 字段用名称找，要和条目里的一模一样，可以先用 `list_secrets` 看人怎么命名。`username` 和 `password` 例外：账号密码类型的条目改过字段名称也找得到。
-- 推上去后，请人在 APP 节点的“详细信息”选一个条目，列表里没有就在那里添加。条目缺 `fields` 里的字段时，要他先补上才能选。不要请他把密码或证号贴给你、贴进 APP 的画面或数据库。改了 `url`、`login` 或 `fields` 的内容要重选。
+- 推上去后，用 `list_secrets` 找出那个网站的条目，再用 `suggest_login` 推荐给这个连接，不要请人自己去找。它只是推荐，不会绑定：告诉用户“项目首页有一张卡片，按一下就能用”。遇到 `not_connected` 也一样。
+
+```json suggest_login
+{ "projectId": "prj_…", "nodeId": "nd_…", "name": "bank", "secretId": "sec_…", "note": "你平常登录网银用的那一组", "reason": "让 APP 能查账" }
+```
+
+- 回 `ready: false` 是那一项的网站没行这个网址，或缺 `fields` 里的字段，`lacks` 写了是哪个。推荐会留着，请用户到密码管理器补好。没有合适的条目，就请他在项目首页的卡片按“连接”，在那里添加。不要请他把密码或证号贴给你、贴进 APP 的画面或数据库。改了 `url`、`login` 或 `fields` 的内容要重选，也要重新推荐。
 - `username`、`password` 和 `field()` 是替身，能放哪里看 `Connection` 的类型说明，放错是 `bad_request`。不要在 JSON 里再包一层 JSON 字符串放它们，跳脱只做一次，网站收到的内容会是错的。
 - 这种连接不自动跟着重定向。3xx 要自己看 `location`，再用它的路径打一次。网站常在重定向的那个响应给 cookie。
 - 预览、`call_app` 和你的浏览器往外只能 GET 和 HEAD，登录要上线后由人打开，或由定时任务运行才试得到。写好后请人试。画面要写出失败在哪一步和错误的 `code`：`get_app_logs` 对别人的请求只给状态和出错的位置，看不到 `console`。

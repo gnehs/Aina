@@ -35,6 +35,7 @@ import type { ProjectStores } from '../store/project-store'
 import type { ItemRow } from '../store/secrets'
 import type { Vault } from '../store/vault'
 import { recordReach } from './app-reach'
+import type { FaceBook } from './faces'
 import { createMask } from './mask'
 import { type Outbound, readTarget, type Streamed } from './outbound'
 import type { Secrets } from './secrets'
@@ -167,7 +168,8 @@ export function createAppConnections(deps: {
   vault: Vault
   outbound: Outbound
   apps: Apps['project']
-  secrets: Pick<Secrets, 'open' | 'covers' | 'noteSent'>
+  secrets: Pick<Secrets, 'open' | 'covers' | 'noteSent' | 'openTo'>
+  faces: FaceBook
   now: () => Date
   log?: (message: string) => void
 }) {
@@ -182,16 +184,24 @@ export function createAppConnections(deps: {
   const pastedFor = (key: AppKey, c: AppConnection) =>
     key.url === c.url && key.header === c.key?.header && key.prefix === c.key.prefix && key.declaredWrite === c.write
 
-  /**
-   * Whether this item may be used on a connection held by `holder`: one that is theirs, for that address. An item
-   * without a list of sites goes wherever it is chosen for, by whoever filled in what is hidden in it.
-   */
-  function usable(row: ItemRow, project: { id: ProjectId; owner: UserId }, holder: KeyHolder, c: AppConnection) {
-    const { owner } = row
-    const target = readTarget(c.url)?.target
-    if (!target || (row.sites && !secrets.covers(row)(target))) return false
+  /** Whether an item is one that a connection held by `holder` may be given: the project's, or that person's. */
+  function theirs({ owner }: ItemRow, project: { id: ProjectId; owner: UserId }, holder: KeyHolder) {
     if ('project' in owner) return holder === 'project' && owner.project === project.id
     return owner.user === (holder === 'project' ? project.owner : holder) && aina.user(owner.user)?.disabled === false
+  }
+
+  /** Whether an item may go to this address. One without a list of sites goes wherever it is chosen for. */
+  function coversUrl(row: ItemRow, url: string): boolean {
+    const target = readTarget(url)?.target
+    return target !== undefined && (!row.sites || secrets.covers(row)(target))
+  }
+
+  /**
+   * Whether this item may be used on a connection held by `holder`: one that is theirs, for that address. One
+   * without a list of sites is also for whoever filled in what is hidden in it to choose.
+   */
+  function usable(row: ItemRow, project: { id: ProjectId; owner: UserId }, holder: KeyHolder, c: AppConnection) {
+    return coversUrl(row, c.url) && theirs(row, project, holder)
   }
 
   /** Of what a connection asks for, what an item has not. null: the master key no longer opens it. */
@@ -375,6 +385,66 @@ export function createAppConnections(deps: {
     )
   }
 
+  const usernameOf = (own: readonly SecretField[] | undefined) =>
+    own?.find((f) => f.role === 'username' && f.kind === 'text')?.value ?? null
+  const about = (s: ItemRow) => ({
+    ...{ id: s.id, kind: s.kind, name: s.name, sites: s.sites },
+    in: 'project' in s.owner ? ('project' as const) : ('mine' as const),
+  })
+
+  /** Whether whoever decides for `holder` could ever choose this item, whatever it still lacks. */
+  const offerable = (row: ItemRow, project: { id: ProjectId; owner: UserId }, holder: KeyHolder, decider: UserId) =>
+    theirs(row, project, holder) && (row.sites !== null || row.filledBy === decider)
+
+  /** What an offerable item still lacks for this connection, and its username. null: it cannot be read. */
+  function fitOf(row: ItemRow, c: AppConnection) {
+    const has = fieldsFor(row, c)
+    if (!has) return null
+    const site = coversUrl(row, c.url) ? null : new URL(c.url).host
+    const lacks = site === null && !has.missing.length ? null : { site, fields: has.missing }
+    return { username: usernameOf(has.own), lacks }
+  }
+
+  /** What an agent suggested, for the one who decides, while everything it was suggested for still holds. */
+  function suggested(h: Handle, nodeId: NodeId, holder: KeyHolder, name: string, c: AppConnection) {
+    const person = humanOf(h)
+    const decider = holder === 'project' ? h.project.owner : holder
+    if (person !== decider) return null
+    const s = aina.appLogins.suggestion(nodeId, name, holder)
+    if (!s || s.projectId !== h.project.id || s.url !== c.url || !sameFields(s.fields, loginFieldsOf(c))) return null
+    const agent = aina.agent(s.agentId)
+    const row = aina.secrets.get(s.secretId)
+    if (!agent || agent.revoked || !row?.agents || row.kind === 'key') return null
+    const fit = offerable(row, h.project, holder, decider) ? fitOf(row, c) : null
+    const by = fit && deps.faces.of(h.session).agent(s.agentId)
+    return fit && by ? { item: { ...about(row), username: fit.username }, by, note: s.note, lacks: fit.lacks } : null
+  }
+
+  /** What an agent may do about a login: say which item it thinks it is. Nothing is bound, nothing is shown. */
+  function suggest(h: Handle, input: { nodeId: NodeId; name: string; secretId: SecretId; note: string }) {
+    const { actor } = h.session
+    if (actor.kind !== 'agent') return fail.notFound()
+    const { nodeId, name, secretId, note } = input
+    const { live, newest } = deps.apps.connections(h, nodeId)
+    const c = connectionOf(newest, name) ?? connectionOf(live, name)
+    if (!c?.login) return fail.notAllowed(text.appConnections.noLogin(name))
+    const holder: KeyHolder = c.login === 'project' ? 'project' : actor.owner
+    const decider = holder === 'project' ? h.project.owner : holder
+    const { row } = secrets.openTo(h.session, secretId)
+    if (row.kind === 'key' || !offerable(row, h.project, holder, decider)) return fail.notFound()
+    if (loginStateOf(nodeId, name, holder, c) === 'set') {
+      return { bound: true, ready: true, lacks: null, message: text.appConnections.suggestion.bound }
+    }
+    const fit = fitOf(row, c) ?? fail.notAllowed(text.appConnections.unreadableLogin)
+    aina.appLogins.suggest({
+      ...{ nodeId, projectId: h.project.id, connection: name, holder, url: c.url, fields: loginFieldsOf(c) },
+      ...{ secretId: row.id, agentId: actor.agentId, note, at: deps.now().toISOString() },
+    })
+    const { lacks } = fit
+    const said = text.appConnections.suggestion
+    return { bound: false, ready: lacks === null, lacks, message: lacks ? said.lacking(lacks) : said.waiting }
+  }
+
   /** What the screen says of the item of a connection. Which one it is, only to whoever chooses it. */
   function loginShown(h: Handle, nodeId: NodeId, person: UserId, name: string, c: AppConnection) {
     if (!c.login) return null
@@ -390,13 +460,14 @@ export function createAppConnections(deps: {
       chosen: choice?.secretId ?? null,
       /** The address the one that no longer counts was chosen for. It is sent nowhere else. */
       wasFor: state === 'stale' ? (choice?.url ?? null) : null,
+      /** What an agent thinks it should be, while nothing is. Only for whoever decides. */
+      suggested: state === 'set' ? null : suggested(h, nodeId, holder, name, c),
       choices: (chooses ? choicesFor(h, person, holder, c) : []).map((s) => {
         const has = fieldsFor(s, c)
         return {
-          ...{ id: s.id, kind: s.kind, name: s.name, sites: s.sites },
-          in: 'project' in s.owner ? ('project' as const) : ('mine' as const),
+          ...about(s),
           /** To tell two of them apart. */
-          username: has?.own.find((f) => f.role === 'username' && f.kind === 'text')?.value ?? null,
+          username: usernameOf(has?.own),
           /** What it lacks, to be filled in first. null: the master key no longer opens it, so all of it is. */
           missing: has?.missing ?? null,
         }
@@ -576,9 +647,12 @@ export function createAppConnections(deps: {
         fields: loginFieldsOf(c),
         ...{ updatedBy: person, updatedAt: deps.now().toISOString() },
       })
+      aina.appLogins.unsuggest(nodeId, name, holder)
       if (!isOpen) openTo(h, meta, nodeId, c)
       return list(h, nodeId)
     },
+
+    suggest,
 
     removeLogin(h: Handle, nodeId: NodeId, name: string, whose: 'mine' | 'shared') {
       const person = whose === 'shared' ? ownerOf(h) : humanOf(h)

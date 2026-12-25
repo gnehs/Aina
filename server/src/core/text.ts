@@ -1310,6 +1310,7 @@ const words = {
       get_run: '讀取執行內容',
       list_secrets: '列出金鑰',
       send_request: '代發請求',
+      suggest_login: '推薦登入項目',
     } as Readonly<Record<string, string>>,
     grouped: (groups: readonly string[]) =>
       `這條連線的網址只列出這幾組工具：${groups.join('、')}。上面提到的工具沒在清單裡時，請使用者改 MCP 網址的 ?tools=。`,
@@ -1373,12 +1374,24 @@ const words = {
     changed: '這個連接的設定剛剛改了，請重新看過',
     badKey: '金鑰要有 8 個字以上，只能是英文、數字和符號',
     unreadableLogin: '這一項解不開，因為主金鑰換過了。請在密碼管理器重新填內容',
+    noLogin: (name: string) => `這個 APP 沒有叫「${name}」、要登入的連接。先推送寫了 login 的 aina.json`,
+    /** What `suggest_login` tells the agent. */
+    suggestion: {
+      bound: '這個連接已經選好項目了，不用推薦',
+      waiting: '推薦好了。請告訴使用者：到專案首頁按一下就能用',
+      lacking: ({ site, fields }: { site: string | null; fields: readonly string[] }) =>
+        `推薦留著了，使用者在專案首頁看得到，但要先到密碼管理器補好才能用。${site === null ? '' : `能用的網站沒有 ${site}。`}${
+          fields.length ? `缺欄位：${words.joins.list(fields)}。` : ''
+        }`,
+    },
     missingFields: (names: readonly string[]) => `這一項少了 APP 要的欄位：${names.join('、')}。請先在密碼管理器補上`,
     actions: {
       list: '網頁用：一個 APP 宣告的連接、能不能連，和誰貼了金鑰、選了帳號密碼。沒有金鑰和密碼的內容。',
       setKey: '網頁用：貼上一把給 APP 連接用的金鑰。',
       removeKey: '網頁用：移除一把金鑰。',
       setLogin: '網頁用：從密碼管理器選一項給 APP 的連接用。',
+      suggestLogin:
+        '推薦 APP 的某個登入連接用密碼管理器的哪一項。推了寫 login 的版本後，或遇到 not_connected 時，先用 list_secrets 找出那一項再推薦，不要請人自己找。不會綁定，要人在專案首頁按下才算數。project 的連接只能推薦專案或擁有者的項目，each 只能推薦你主人的。name 是連接的名稱，note 是給人看的一句理由。',
       removeLogin: '網頁用：不再把選好的那一項給 APP 用。',
     },
   },
@@ -1396,6 +1409,7 @@ const words = {
     laptop: '筆電上的 Claude',
     trigger: '每天早上查票價',
     versionNote: '新增一欄合計，手機上改成卡片',
+    suggestion: '這是你平常登入這個網站用的那一組',
     signIn: '請登入訂位網站',
     order: '訂購一盞立燈',
     columns: { name: '名稱', date: '日期', budget: '預算', number: '編號', item: '品項' },

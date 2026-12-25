@@ -500,7 +500,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     browserOpened: () => aina.addresses.all().filter((a) => a.browser),
   })
   const appConnections = createAppConnections({
-    ...{ aina, stores, vault, outbound, now, secrets, apps: apps.project },
+    ...{ aina, stores, vault, outbound, now, secrets, faces, apps: apps.project },
     log: (message) => console.error(message),
   })
   const automation = createAutomation({

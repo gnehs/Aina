@@ -57,7 +57,7 @@
     "": "0ceb1389.d5b014f0"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "38b209e2.c32ebe2e"
+    "": "b9a46d23.dbbcecbf"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.24910682"
@@ -66,7 +66,7 @@
     "": "2c34b7d0.9fad3fab"
   },
   "languages/en/skills/build-app/SKILL.md": {
-    "": "a20e081a.1330dea5"
+    "": "6e2819a6.0138520a"
   },
   "languages/en/skills/build-app/example/App.tsx": {
     "": "22be8c9d.f9864147"
@@ -75,7 +75,7 @@
     "": "81c1b3b8.81c1b3b8"
   },
   "languages/en/skills/debug-app/SKILL.md": {
-    "": "376b54ca.cc51f1eb"
+    "": "ede82919.e8b06aea"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
     "": "1c48a2db.f80baae7"
@@ -90,7 +90,7 @@
     "": "0ceb1389.16be1459"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "38b209e2.d774dac0"
+    "": "b9a46d23.f1f5c2f7"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.ba1e1069"
@@ -99,7 +99,7 @@
     "": "2c34b7d0.45f57ff4"
   },
   "languages/ja/skills/build-app/SKILL.md": {
-    "": "a20e081a.68c1c781"
+    "": "6e2819a6.17dc7303"
   },
   "languages/ja/skills/build-app/example/App.tsx": {
     "": "22be8c9d.d54a5352"
@@ -108,7 +108,7 @@
     "": "81c1b3b8.81c1b3b8"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
-    "": "376b54ca.3c061bd7"
+    "": "ede82919.1fe7eef2"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
     "": "1c48a2db.c2b6d620"
@@ -142,9 +142,10 @@
     "text.addresses.actions": "2a6b5a1f.dbca21b2",
     "text.addresses.problems": "85c2d4f6.21a378ae",
     "text.addresses.uses": "47e8fba0.f16ca2eb",
-    "text.appConnections": "55add547.147715f3",
-    "text.appConnections.actions": "79284104.50cdb902",
+    "text.appConnections": "de2a2d36.5dfae4a0",
+    "text.appConnections.actions": "70262cbe.830a8a8d",
     "text.appConnections.failed": "16bedb36.92acf6c8",
+    "text.appConnections.suggestion": "d460f5bd.e8445d4c",
     "text.apps": "17363f50.8f0d1368",
     "text.apps.access": "51beaf15.54898122",
     "text.apps.actions": "a00df0fd.9a2123fc",
@@ -199,7 +200,7 @@
     "text.doc.issues": "da1f7cde.11d503a7",
     "text.doc.rules": "935572b5.457c10d3",
     "text.errors": "b33c3bec.d048d6ad",
-    "text.examples": "b921af69.692caba3",
+    "text.examples": "99e9cb34.9d1ee13e",
     "text.examples.columns": "8f832a06.a85fde35",
     "text.examples.tables": "82b70572.7449a42a",
     "text.exports": "e8891565.120a733a",
@@ -223,7 +224,7 @@
     "text.issues": "7fb70088.4408a7a9",
     "text.joins": "4c1657ad.f06d2cca",
     "text.mcp": "d51ea776.3e21d381",
-    "text.mcp.titles": "d682d48c.f54b18ea",
+    "text.mcp.titles": "3c8e9a1b.9cc29a32",
     "text.personas": "d3f07426.ea85805a",
     "text.personas.actions": "9bdd049c.bd7cdc35",
     "text.rules": "5d8b0ecd.0b48a39d",
@@ -340,9 +341,10 @@
     "text.addresses.actions": "2a6b5a1f.d87317db",
     "text.addresses.problems": "85c2d4f6.2650fdbc",
     "text.addresses.uses": "47e8fba0.4b66541f",
-    "text.appConnections": "55add547.8e705476",
-    "text.appConnections.actions": "79284104.9cc3c00e",
+    "text.appConnections": "de2a2d36.3814676a",
+    "text.appConnections.actions": "70262cbe.2292191b",
     "text.appConnections.failed": "16bedb36.c2687af6",
+    "text.appConnections.suggestion": "d460f5bd.ce7b3132",
     "text.apps": "17363f50.b2ef73f6",
     "text.apps.access": "51beaf15.f5af0eda",
     "text.apps.actions": "a00df0fd.a05da5dd",
@@ -397,7 +399,7 @@
     "text.doc.issues": "da1f7cde.1e896eba",
     "text.doc.rules": "935572b5.fd4202da",
     "text.errors": "b33c3bec.1963d3bc",
-    "text.examples": "b921af69.a2c39a15",
+    "text.examples": "99e9cb34.3c4d54f8",
     "text.examples.columns": "8f832a06.49503bdb",
     "text.examples.tables": "82b70572.abdd6091",
     "text.exports": "e8891565.19885f5f",
@@ -421,7 +423,7 @@
     "text.issues": "7fb70088.05d498dd",
     "text.joins": "4c1657ad.436c934c",
     "text.mcp": "d51ea776.4f818f9b",
-    "text.mcp.titles": "d682d48c.62561f22",
+    "text.mcp.titles": "3c8e9a1b.4362c8ec",
     "text.personas": "d3f07426.cbd4e68b",
     "text.personas.actions": "9bdd049c.c3aa90fa",
     "text.rules": "5d8b0ecd.8c1f4626",

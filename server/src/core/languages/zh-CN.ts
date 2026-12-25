@@ -1303,6 +1303,7 @@ const words = {
       get_run: '读取运行内容',
       list_secrets: '列出密钥',
       send_request: '代发请求',
+      suggest_login: '推荐登录条目',
     } as Readonly<Record<string, string>>,
     grouped: (groups: readonly string[]) =>
       `这条连接的网址只列出这几组工具：${groups.join('、')}。上面提到的工具没在列表里时，请用户改 MCP 网址的 ?tools=。`,
@@ -1366,12 +1367,24 @@ const words = {
     changed: '这个连接的设置刚刚改了，请重新看过',
     badKey: '密钥要有 8 个字以上，只能是英文、数字和符号',
     unreadableLogin: '这一项解不开，因为主密钥换过了。请在密码管理器重新填内容',
+    noLogin: (name: string) => `这个 APP 没有叫“${name}”、要登录的连接。先推送写了 login 的 aina.json`,
+    /** What `suggest_login` tells the agent. */
+    suggestion: {
+      bound: '这个连接已经选好条目了，不用推荐',
+      waiting: '推荐好了。请告诉用户：到项目首页按一下就能用',
+      lacking: ({ site, fields }: { site: string | null; fields: readonly string[] }) =>
+        `推荐留着了，用户在项目首页看得到，但要先到密码管理器补好才能用。${site === null ? '' : `能用的网站没有 ${site}。`}${
+          fields.length ? `缺字段：${words.joins.list(fields)}。` : ''
+        }`,
+    },
     missingFields: (names: readonly string[]) => `这一项少了 APP 要的字段：${names.join('、')}。请先在密码管理器补上`,
     actions: {
       list: '网页用：一个 APP 声明的连接、能不能连，和谁贴了密钥、选了账号密码。没有密钥和密码的内容。',
       setKey: '网页用：粘贴一把给 APP 连接用的密钥。',
       removeKey: '网页用：移除一把密钥。',
       setLogin: '网页用：从密码管理器选一项给 APP 的连接用。',
+      suggestLogin:
+        '推荐 APP 的某个登录连接用密码管理器的哪一项。推了写 login 的版本后，或遇到 not_connected 时，先用 list_secrets 找出那一项再推荐，不要请人自己找。不会绑定，要人在项目首页按下才算数。project 的连接只能推荐项目或所有者的条目，each 只能推荐你主人的。name 是连接的名称，note 是给人看的一句理由。',
       removeLogin: '网页用：不再把选好的那一项给 APP 用。',
     },
   },
@@ -1389,6 +1402,7 @@ const words = {
     laptop: '笔记本电脑上的 Claude',
     trigger: '每天早上查票价',
     versionNote: '添加一列合计，手机上改成卡片',
+    suggestion: '这是你平常登录这个网站用的那一组',
     signIn: '请登录预订网站',
     order: '订购一盏立灯',
     columns: { name: '名称', date: '日期', budget: '预算', number: '编号', item: '品项' },

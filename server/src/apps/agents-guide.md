@@ -85,7 +85,7 @@ APP 預設只連得到 Aina。要載入地圖圖磚、外部圖片或呼叫公�
 - `url` 只寫到主機和埠，不含路徑。最多 {{connections}} 個。
 - `key`：`each` 是每個人貼自己的金鑰，`project` 是擁有者放一把給大家用，不寫就是不用金鑰。有 `key` 就要寫 `header`；`Authorization` 這類標頭用 `"prefix": "Bearer "`。
 - 預設只能 GET 和 HEAD，要送其他方法才寫 `"write": true`。
-- 不用金鑰的服務和 `sites` 一樣，上線後就連得到。要金鑰的，請人在 APP 節點的「詳細資訊」貼上。貼的人會選「只能讀取」或「也能修改」。`url`、`header`、`prefix` 或 `write` 改了任何一項，都要重貼，所以第一次就寫對。
+- 不用金鑰的服務和 `sites` 一樣，上線後就連得到。要金鑰的，請人到專案首頁按「連接」貼上，APP 節點的「詳細資訊」也可以。貼的人會選「只能讀取」或「也能修改」。`url`、`header`、`prefix` 或 `write` 改了任何一項，都要重貼，所以第一次就寫對。
 - 不要請人把金鑰貼給你、貼進 APP 的畫面或寫進程式。後端也看不到金鑰，它出現在回應裡時會換成 `*`。
 - 位址還不能連時，`fetch` 丟出 `not_agreed`；沒貼金鑰、沒選項目或選的不能用了是 `not_connected`；貼的人只讓 APP 讀取，卻送了寫入，是 `read_only_key`。畫面要說得出要去哪裡處理。
 - 你的分頁由主人接手或暫停時，後端的 `fetch` 一律丟出 `held`，GET 也一樣。GET 的請求照常讀得到 Aina 的資料。分頁關掉時，它還沒做完的請求就停了，`waitUntil` 也是。
@@ -146,7 +146,13 @@ async function fetchStatement(env: Env) {
 - `login`：`project` 是擁有者選一個項目給大家用，`each` 是每個人選自己的。不能和 `key` 一起寫，而且一定要 `"write": true`，不然建置失敗。
 - `fields` 寫程式要用的欄位，1 到 10 個，不寫就是 `["username", "password"]`。只要密碼的網站寫 `["password"]`。沒寫在裡面的欄位放進內文是 `field_not_declared`，什麼都不會送出。
 - 欄位用名稱找，要和項目裡的一模一樣，可以先用 `list_secrets` 看人怎麼命名。`username` 和 `password` 例外：帳號密碼類型的項目改過欄位名稱也找得到。
-- 推上去後，請人在 APP 節點的「詳細資訊」選一個項目，清單裡沒有就在那裡新增。項目缺 `fields` 裡的欄位時，要他先補上才能選。不要請他把密碼或證號貼給你、貼進 APP 的畫面或資料庫。改了 `url`、`login` 或 `fields` 的內容要重選。
+- 推上去後，用 `list_secrets` 找出那個網站的項目，再用 `suggest_login` 推薦給這個連接，不要請人自己去找。它只是推薦，不會綁定：告訴使用者「專案首頁有一張卡片，按一下就能用」。遇到 `not_connected` 也一樣。
+
+```json suggest_login
+{ "projectId": "prj_…", "nodeId": "nd_…", "name": "bank", "secretId": "sec_…", "note": "你平常登入網銀用的那一組", "reason": "讓 APP 能查帳" }
+```
+
+- 回 `ready: false` 是那一項的網站沒列這個網址，或缺 `fields` 裡的欄位，`lacks` 寫了是哪個。推薦會留著，請使用者到密碼管理器補好。沒有合適的項目，就請他在專案首頁的卡片按「連接」，在那裡新增。不要請他把密碼或證號貼給你、貼進 APP 的畫面或資料庫。改了 `url`、`login` 或 `fields` 的內容要重選，也要重新推薦。
 - `username`、`password` 和 `field()` 是替身，能放哪裡看 `Connection` 的型別說明，放錯是 `bad_request`。不要在 JSON 裡再包一層 JSON 字串放它們，跳脫只做一次，網站收到的內容會是錯的。
 - 這種連接不自動跟著轉址。3xx 要自己看 `location`，再用它的路徑打一次。網站常在轉址的那個回應給 cookie。
 - 預覽、`call_app` 和你的瀏覽器往外只能 GET 和 HEAD，登入要上線後由人打開，或由排程執行才試得到。寫好後請人試。畫面要寫出失敗在哪一步和錯誤的 `code`：`get_app_logs` 對別人的請求只給狀態和出錯的位置，看不到 `console`。

@@ -41,11 +41,27 @@ const login: Connection = {
   ...each,
   key: null,
   yourKey: null,
-  login: { of: 'each', fields: ['username', 'password'], state: 'none', chosen: null, wasFor: null, choices: [] },
+  login: {
+    of: 'each',
+    fields: ['username', 'password'],
+    state: 'none',
+    chosen: null,
+    wasFor: null,
+    suggested: null,
+    choices: [],
+  },
 }
 const forAll: Connection = {
   ...login,
-  login: { of: 'project', fields: ['username', 'password'], state: 'none', chosen: null, wasFor: null, choices: [] },
+  login: {
+    of: 'project',
+    fields: ['username', 'password'],
+    state: 'none',
+    chosen: null,
+    wasFor: null,
+    suggested: null,
+    choices: [],
+  },
 }
 
 test('whoever is the one to choose an item is told while the app is without it', () => {
@@ -54,12 +70,28 @@ test('whoever is the one to choose an item is told while the app is without it',
   expect([need(forAll), need(forAll, true)?.press]).toEqual([null, '連接'])
   const stale: Connection = {
     ...login,
-    login: { of: 'each', fields: ['username', 'password'], state: 'stale', chosen: null, wasFor: null, choices: [] },
+    login: {
+      of: 'each',
+      fields: ['username', 'password'],
+      state: 'stale',
+      chosen: null,
+      wasFor: null,
+      suggested: null,
+      choices: [],
+    },
   }
   expect(need(stale)?.press).toBe('看看')
   const set: Connection = {
     ...login,
-    login: { of: 'each', fields: ['username', 'password'], state: 'set', chosen: null, wasFor: null, choices: [] },
+    login: {
+      of: 'each',
+      fields: ['username', 'password'],
+      state: 'set',
+      chosen: null,
+      wasFor: null,
+      suggested: null,
+      choices: [],
+    },
   }
   expect([need(set), need({ ...login, reach: 'new' })]).toEqual([null, null])
   // One that has its key does not hide one that wants an item.

@@ -1501,6 +1501,7 @@ const words = {
       get_run: '実行内容の読み取り',
       list_secrets: 'キーの一覧',
       send_request: 'Ainaからリクエストを送信',
+      suggest_login: 'ログイン項目をおすすめする',
     } as Readonly<Record<string, string>>,
     grouped: (groups: readonly string[]) =>
       `この接続のURLでは、次のグループのツールだけが一覧に出ます：${groups.join('、')}。上で触れたツールが一覧にないときは、MCPのURLの?tools=を変更するようユーザーに頼んでください。`,
@@ -1570,6 +1571,16 @@ const words = {
     badKey: 'キーは8文字以上で、使えるのは英字、数字、記号だけです',
     unreadableLogin:
       'マスターキーが変わったため、この項目を復号できません。パスワードマネージャーで入力し直してください',
+    noLogin: (name: string) =>
+      `このアプリには、ログインする「${name}」という接続がありません。先にloginを書いたaina.jsonをプッシュしてください`,
+    suggestion: {
+      bound: 'この接続の項目は選択済みなので、おすすめは不要です',
+      waiting: 'おすすめを登録しました。プロジェクトのトップページで1回押すと使えることを、ユーザーに伝えてください',
+      lacking: ({ site, fields }: { site: string | null; fields: readonly string[] }) =>
+        `おすすめは保存され、ユーザーはプロジェクトのトップページで確認できます。ただし、使う前にパスワードマネージャーで項目を補う必要があります。${site === null ? '' : `使えるサイトに${site}がありません。`}${
+          fields.length ? `足りないフィールド：${words.joins.list(fields)}。` : ''
+        }`,
+    },
     missingFields: (names: readonly string[]) =>
       `この項目には、アプリが求めるフィールドがありません：${names.join('、')}。先にパスワードマネージャーで追加してください`,
     actions: {
@@ -1577,6 +1588,8 @@ const words = {
       setKey: 'Web画面用：アプリの接続に使うキーを貼り付けます。',
       removeKey: 'Web画面用：キーを削除します。',
       setLogin: 'Web画面用：アプリの接続が使う、パスワードマネージャーの項目を選びます。',
+      suggestLogin:
+        'アプリのログイン接続に使うパスワードマネージャーの項目をおすすめします。loginを書いた版をプッシュした後や、not_connectedになった時は、ユーザーに探させず、list_secretsで項目を見つけておすすめしてください。紐付けはされず、ユーザーがプロジェクトのトップページで押して初めて有効になります。projectの接続にはプロジェクトかオーナーの項目、eachには持ち主の項目だけです。nameは接続名、noteはユーザーに見せる一言の理由です。',
       removeLogin: 'Web画面用：選んだ項目をアプリに使わせるのをやめます。',
     },
   },
@@ -1594,6 +1607,7 @@ const words = {
     laptop: 'ノートパソコンのClaude',
     trigger: '毎朝、運賃を確認',
     versionNote: '合計の列を追加し、スマートフォンではカード表示に変更',
+    suggestion: 'このサイトにいつもログインしている項目です',
     signIn: '予約サイトにログインしてください',
     order: 'フロアランプを1台注文',
     columns: { name: '名前', date: '日付', budget: '予算', number: '番号', item: '品目' },
