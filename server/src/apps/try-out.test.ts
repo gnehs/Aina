@@ -463,6 +463,21 @@ describe('who answers a page an agent tries out', () => {
     }
   })
 
+  test('the program going away while an agent opens one gives nothing back that the person took over', async () => {
+    const w = m.s.world
+    const of = { projectId: m.project, agentId: m.agent.id }
+    const live = await open(m.session, 'live')
+    p.tabs(live.profile, m.agent.id, [live])
+    p.next.fails = { stays: false, lost: () => w.ok(m.ann.session, 'browser.control', { ...of, to: 'take' }) }
+    const app = { nodeId: m.trip, version: 'preview' }
+    expect((await w.invoke(m.session, 'browser.open', { projectId: m.project, app })).ok).toBe(false)
+    await Bun.sleep(10)
+    type State = { agents: { agentId: string; state: string }[] }
+    const { agents } = await w.ok<State>(m.ann.session, 'browser.state', { projectId: m.project })
+    expect(agents.find((a) => a.agentId === m.agent.id)?.state).toBe('human')
+    await w.ok(m.ann.session, 'browser.control', { ...of, to: 'give_back' })
+  })
+
   test('a download counts only if the agent could act when it began and when it ended', async () => {
     const w = m.s.world
     const [live, preview] = [await open(m.session, 'live'), await open(m.session)]

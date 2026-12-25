@@ -532,6 +532,30 @@ try {
     await tabs.filter({ hasText: '木與光燈具' }).click()
   })
 
+  await step(p, '接手後關掉 AI 夥伴的全部分頁，就自動交還', async () => {
+    const client = mcp
+    if (!client) throw new Error('no agent')
+    const visit = (n: number) => tool(client, 'browser_open', { projectId, url: `${SITE}/shop/${n}` })
+    const group = p.getByRole('button', { name: new RegExp(`^${AGENT} 的分頁`) })
+    const last = tabs.filter({ hasText: names[3] })
+    await last.click()
+    await p
+      .locator('.browser-bar')
+      .getByRole('button', { name: `接手 ${AGENT} 的分頁` })
+      .click()
+    await group.getByText('你在操作').waitFor()
+    await tabs.filter({ hasText: names[2] }).locator('.browser-tab-close').click()
+    await until(p, 'one of its tabs closed', async () => (await tabs.count()) === 2)
+    await p.waitForTimeout(400)
+    assert(!(await visit(2)).ok, 'given back with a tab still open')
+    await last.locator('.browser-tab-close').click()
+    await group.waitFor({ state: 'detached' })
+    await until(p, 'given back', async () => (await visit(2)).ok)
+    must(await visit(3))
+    await until(p, 'its tabs again', async () => (await tabs.count()) === 3)
+    await tabs.filter({ hasText: '木與光燈具' }).click()
+  })
+
   await step(p, '手機：上面是網址列，分頁數量打開清單，⋮ 裡有上一頁', async () => {
     const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
     const m = phone.page
