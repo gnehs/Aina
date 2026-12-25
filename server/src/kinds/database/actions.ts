@@ -646,7 +646,12 @@ export const tableNames = defineAction({
   run(view, { nodeId }) {
     const databases = nodeId ? [databaseNode(view, nodeId)] : view.nodes().filter((n) => n.kind === 'database')
     const tables = databases.flatMap((d) =>
-      loadTables(view, d.id as NodeId).map(({ id, name }) => ({ nodeId: d.id, id, name })),
+      loadTables(view, d.id as NodeId).map((table) => ({
+        nodeId: d.id,
+        id: table.id,
+        name: table.name,
+        views: loadViews(view, table).map((v) => ({ id: v.view_id, name: v.name, type: v.type })),
+      })),
     )
     return { basis: view.basis(), tables }
   },

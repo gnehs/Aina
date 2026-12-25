@@ -4,7 +4,7 @@ import { createWorld } from '../testing/world'
 
 afterEach(cleanupTempDirs)
 
-type Versions = { list: string; trees: Record<string, number> }
+type Versions = { list: string; trees: Record<string, number>; clocks: Record<string, number> }
 
 async function setup() {
   const w = createWorld()
@@ -55,6 +55,25 @@ test('every way an agent changes the tree puts a tree read before it out of date
   w.close()
 })
 
+test('writing in a database moves the clock of its project, though its tree stays as it was', async () => {
+  const { w, ann, projectId, versions, byAgent } = await setup()
+  const { id: nodeId } = await byAgent<{ id: string }>('tree.create_node', {
+    parentId: null,
+    kind: 'database',
+    title: '花費',
+  })
+  const { tables } = await w.ok<{ tables: { id: string }[] }>(ann.session, 'database.table_names', {
+    projectId,
+    nodeId,
+  })
+  const before = await versions()
+  await byAgent('database.write_rows', { nodeId, table: tables[0]?.id, rows: [{ cells: { 名稱: '車票' } }] })
+  const after = await versions()
+  expect(after.trees).toEqual(before.trees)
+  expect(after.clocks[projectId]).toBeGreaterThan(before.clocks[projectId] ?? Number.NaN)
+  w.close()
+})
+
 test('the version of the list changes with what the list says, and not with what is in a project', async () => {
   const { w, ann, projectId, versions, byAgent } = await setup()
   const { list } = await versions()
@@ -71,6 +90,7 @@ test('a project someone cannot open is left out like one that does not exist, an
   const before = w.openCount(projectId)
   const asked = await versions([projectId, w.unknownProjectId()], bob.session)
   expect(asked.trees).toEqual({})
+  expect(asked.clocks).toEqual({})
   expect(asked).toEqual(await versions([], bob.session))
   expect(w.openCount(projectId)).toBe(before)
   w.close()

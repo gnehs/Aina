@@ -59,7 +59,8 @@ export const moveProject = defineAction({
 
 /**
  * Asked every two seconds by every open page. `list` changes when `projects.list` would answer differently.
- * A tree read at a `basis` below its number here is out of date. `faces` changes with the avatars the person
+ * A tree read at a `basis` below its number here is out of date. `clocks` moves with any write in the project,
+ * for what shows a page's content without asking on a timer of its own. `faces` changes with the avatars the person
  * may see, and `images` comes along when it is not what the page sent.
  */
 export const projectVersions = defineAction({
