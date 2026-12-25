@@ -31,9 +31,9 @@ const BASE = `http://localhost:${PORT}`
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-app-backend-'))
 const script = createScript({
   name: 'app-backend',
-  // A preview’s write is refused, the old page is told there is a new version, and a wrong name is not saved.
+  // A preview’s write is refused, the program is made to throw, the old page is told there is a new version, and a wrong name is not saved.
   expected:
-    /Failed to load resource: the server responded with a status of (403|404|409|422|503)|ERR_CONNECTION_REFUSED/,
+    /Failed to load resource: the server responded with a status of (403|404|409|422|500|503)|ERR_CONNECTION_REFUSED/,
   pictures: {},
 })
 
@@ -62,6 +62,8 @@ function App() {
       <h1>訂餐</h1>
       <img id="badge" src={apiUrl('/api/badge')} alt="標誌" width="40" height="40" />
       <button onClick={add}>加一筆</button>
+      <button onClick={() => void api('/api/boom')}>弄壞</button>
+      <button onClick={() => void api('/api/loud')}>印很多</button>
       <p id="said">{said}</p>
       <ul>{rows.map((r, i) => <li key={i}>{r}</li>)}</ul>
     </main>
@@ -85,6 +87,14 @@ export default {
       return Response.json({ took: item })
     }
     if (pathname === '/api/badge') return new Response(badge, { headers: { 'content-type': 'image/svg+xml' } })
+    if (pathname === '/api/boom') {
+      console.log('讀到 3 筆\\n<b>不是標籤</b> ' + 'x'.repeat(400))
+      throw new Error('壞了')
+    }
+    if (pathname === '/api/loud') {
+      console.log('很長的輸出 ' + 'y '.repeat(20000) + '結尾')
+      return new Response('ok')
+    }
     if (pathname !== '/api/orders') return new Response('', { status: 404 })
     if (request.method === 'GET') {
       const { rows } = await env.database(orders).query()
@@ -275,6 +285,88 @@ try {
     for (let i = 0; i < 50 && (await count()) === had; i++) await bob.page.waitForTimeout(100)
     assert((await count()) === had + 1, 'the old program wrote the old words')
   })
+
+  await script.step(
+    page,
+    '詳細資訊的後端日誌：出錯看得出來，展開看輸出，更新後還開著；沒有後端和不是開發者的沒有',
+    async () => {
+      await open(page, `${BASE}/p/${projectId}/n/${node}`)
+      for (const name of ['弄壞', '印很多', '印很多']) {
+        const answered = page.waitForResponse(
+          (r) => /\/api\/(boom|loud)/.test(r.url()) && r.request().method() === 'GET',
+        )
+        await (await inner(page)).getByRole('button', { name }).click()
+        await answered
+      }
+      const entry = page.locator('#node-details').getByRole('button', { name: '後端日誌' })
+      if (!(await entry.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+      await entry.click()
+      const dialog = page.getByRole('dialog', { name: '後端日誌' })
+      const rows = dialog.locator('.app-run')
+      const boom = rows.filter({ hasText: 'GET /api/boom' }).first()
+      await boom.getByText('程式出錯').waitFor()
+      await boom.locator('summary').click()
+      await boom.locator('pre').filter({ hasText: '<b>不是標籤</b>' }).waitFor()
+      await boom.locator('pre').filter({ hasText: 'server/index.ts' }).waitFor()
+      // The list leaves out what is past 64 KB, and the row reads it when it is opened.
+      const older = rows.filter({ hasText: 'GET /api/loud' }).nth(1)
+      await older.locator('summary').click()
+      await older.locator('pre').filter({ hasText: '結尾' }).waitFor()
+      await older.locator('summary').click()
+      await checkNoOverflow(page, '[role="dialog"]')
+      await add(bob.page)
+      await rows.first().filter({ hasText: '/api/orders' }).waitFor()
+      assert(await boom.locator('pre').first().isVisible(), 'the open run closed when the list was read again')
+      await script.shot(page, 'logs')
+      await dialog.getByRole('checkbox', { name: '只看出錯的' }).check()
+      await rows.filter({ hasText: '/api/loud' }).first().waitFor({ state: 'detached' })
+      assert((await rows.count()) === (await dialog.locator('.app-run[data-failed]').count()), 'one did not fail')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      await entry.and(page.locator(':focus')).waitFor()
+
+      const phone = await script.open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+      await open(phone.page, `${BASE}/p/${projectId}/n/${node}`)
+      await phone.page.getByRole('button', { name: '詳細資訊', exact: true }).tap()
+      await phone.page.getByRole('button', { name: '後端日誌' }).tap()
+      const sheet = phone.page.getByRole('dialog', { name: '後端日誌' })
+      await sheet.locator('.app-run').filter({ hasText: 'GET /api/boom' }).first().locator('summary').tap()
+      await sheet.locator('pre').first().waitFor()
+      await checkNoOverflow(phone.page, '[role="dialog"]:has(.app-logs)')
+      // It slides up, so wait until it is where it stays.
+      await phone.page.waitForFunction(() => {
+        const box = document.querySelector('.app-logs')?.closest('.aina-dialog')?.getBoundingClientRect()
+        return !!box && box.top < 1 && box.height >= window.innerHeight - 1
+      })
+      await script.shot(phone.page, 'logs-mobile-dark')
+      await phone.context.close()
+
+      await bob.page.goto(`${BASE}/p/${projectId}/n/${node}`)
+      await (await inner(bob.page)).getByRole('heading', { name: '訂餐' }).waitFor()
+      await bob.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+      await bob.page.locator('#node-details .app-version').first().waitFor()
+      assert((await bob.page.getByRole('button', { name: '後端日誌' }).count()) === 0, 'a member sees the logs')
+      await open(bob.page, live)
+
+      const plain = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'app', title: '沒有後端' }))
+        .id
+      const { folder: its } = await call<App>(page, 'apps.get', { projectId, nodeId: plain })
+      await git(clone, ['pull', '-q', '--rebase', 'origin', 'main'])
+      mkdirSync(join(clone, its, 'src'), { recursive: true })
+      writeFileSync(join(clone, its, 'src/main.tsx'), "document.body.textContent = '只有畫面'\n")
+      await git(clone, ['add', '-A'])
+      await git(clone, ['commit', '-qm', '只有畫面'])
+      await git(clone, ['push', '-q', 'origin', 'main'])
+      await page.goto(`${BASE}/p/${projectId}/n/${plain}`)
+      const details = page.locator('#node-details')
+      if (!(await details.isVisible())) await page.getByRole('button', { name: '詳細資訊', exact: true }).click()
+      await details
+        .getByRole('heading', { name: /第 \d+ 版/ })
+        .first()
+        .waitFor()
+      assert(!(await entry.count()), 'an app without a server side has logs')
+    },
+  )
 
   await script.step(page, '自動化：排程執行 APP 的 scheduled()，紀錄寫明是自動化做的', async () => {
     await page.goto(`${BASE}/p/${projectId}/automation`)

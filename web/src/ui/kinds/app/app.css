@@ -748,3 +748,114 @@
   border-radius: 50%;
   background: var(--aina-paper);
 }
+
+/* The runs of the app's server. */
+.app-logs {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  min-inline-size: 0;
+
+  & > ul {
+    justify-self: stretch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  & p {
+    margin: 0;
+  }
+}
+
+.app-logs-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 28px;
+}
+
+.app-run {
+  min-inline-size: 0;
+  border-top: 1px solid var(--aina-line);
+
+  &[data-failed] .app-run-status {
+    color: var(--aina-danger);
+    font-weight: 600;
+  }
+
+  & summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    padding-block: 8px;
+    cursor: pointer;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.app-run-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding-block: 8px;
+  color: var(--aina-ink-muted);
+}
+
+.app-run-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.app-run-request {
+  flex: 1;
+  min-inline-size: 12ch;
+  overflow-wrap: anywhere;
+  font-family: var(--aina-font-mono);
+}
+
+.app-run-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--aina-ink-muted);
+}
+
+.app-run-more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-block-end: 10px;
+
+  & pre {
+    max-block-size: 40dvh;
+    margin: 0;
+    padding: 10px;
+    overflow: auto;
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-hover);
+    font-family: var(--aina-font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* It holds its own place as rows come in above (Logs.tsx), and on a phone it takes the whole screen. */
+.aina-dialog:has(.app-logs) {
+  overflow-anchor: none;
+
+  &[data-presentation="sheet"] {
+    height: var(--available-height, 100dvh);
+    max-height: var(--available-height, 100dvh);
+    align-content: start;
+  }
+}
+
+@media (pointer: coarse) {
+  .app-logs-failed,
+  .app-run summary,
+  .app-logs > .aina-button {
+    min-block-size: 44px;
+  }
+}

@@ -539,6 +539,41 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     await arrived(mine)
     await check(mine, l, width, 'link-unseen')
     await shot(mine, `${l}-${width}-link-unseen`)
+    // The logs of an app's server. The sample's app has none, so what the server would say of one is put here.
+    await mine.route('**/api/actions/apps.get', async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      for (const v of body.value?.versions ?? []) v.server = true
+      await route.fulfill({ response, json: body })
+    })
+    const run = { at: '2026-01-02T03:04:05.000Z', version: 'preview', number: 12, who: 'Rakazo', ms: 1234 }
+    const used = { cpuMs: 12, memoryMb: 48 }
+    await mine.route('**/api/actions/apps.logs', (route) =>
+      route.fulfill({
+        json: {
+          ok: true,
+          data: {
+            runs: [
+              {
+                ...{ ...run, ...used, runId: 2, request: `GET /api/${'albums/'.repeat(12)}`, status: null },
+                ...{ error: 'unavailable', detail: 'server/index.ts:1', unfinished: true, output: 'x'.repeat(300) },
+              },
+              { ...run, ...used, runId: 1, request: 'scheduled', status: 200, version: 'dev', number: null },
+            ],
+          },
+        },
+      }),
+    )
+    await mine.goto(base + (paths.app ?? '/'))
+    await settle(mine)
+    const logs = mine.getByRole('button', { name: t.app.logs.title, exact: true })
+    if (!(await logs.isVisible()))
+      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+    await logs.click()
+    await mine.locator('.app-run summary').first().click()
+    await arrived(mine)
+    await check(mine, l, width, 'app-logs')
+    await shot(mine, `${l}-${width}-app-logs`)
     await context.close()
   })
   await setup.close()
