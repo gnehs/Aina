@@ -517,6 +517,34 @@
   }
 }
 
+/* What going back takes along, all of it read out as the question's description (Rewind.tsx). */
+.app-rewind {
+  & > ul {
+    display: grid;
+    gap: 10px;
+    margin: 12px 0;
+    padding: 0;
+    list-style: none;
+    color: var(--aina-ink);
+  }
+
+  & li {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  /* Every picture in the same 20 pixels, the ring of an agent's included. */
+  & li > :first-child {
+    justify-self: center;
+  }
+  & li > svg {
+    color: var(--aina-icon-strong);
+  }
+}
+
 .app-uses-name {
   min-inline-size: 0;
   overflow-wrap: anywhere;

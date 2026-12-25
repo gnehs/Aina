@@ -4,10 +4,11 @@
  * read from log.db: `store.drain()` comes first.
  */
 import type { ActorSnapshot } from '../core/actor'
-import { appsTable } from '../core/apps'
+import { appsTable, libraryTables } from '../core/apps'
 import type { NodeId, RestorePointId } from '../core/ids'
-import { createView } from '../gate/view'
+import { createView, type ReadView } from '../gate/view'
 import type { ProjectStore } from '../store/project-store'
+import { builds } from './builds'
 
 export type Upgrade = {
   /** The clock when it went live: what was written since has a greater one. */
@@ -78,8 +79,54 @@ export function upgradeOf(store: ProjectStore, nodeId: NodeId): Upgrade | null {
   return null
 }
 
-/** As many changes as are counted. */
+/** An app that the way back takes along, because it was given another version since. */
+export type AlongWith = {
+  readonly nodeId: NodeId
+  readonly title: string
+  /** The version it goes back to. null: it was not live then, or not there. */
+  readonly to: number | null
+}
+
+/** The other apps whose live version was another one at the clock `rev`, as far as they are still there. */
+export function othersBackFrom(store: ProjectStore, view: ReadView, nodeId: NodeId, rev: number): AlongWith[] {
+  // Asked of the rows, as undoing a change also gives an app another version.
+  const rows = store.log.all<{ row_key: string; before: string | null }>(
+    'SELECT row_key, before, min(rev) FROM change_rows WHERE tbl = ? AND rev > ? GROUP BY row_key ORDER BY min(rev)',
+    [appsTable.name, rev],
+  )
+  return rows.flatMap(({ row_key, before }) => {
+    const [id] = JSON.parse(row_key) as [NodeId]
+    const node = view.findNode(id)
+    const was = before === null ? null : (JSON.parse(before) as { live: string | null }).live
+    if (id === nodeId || !node || (view.get(appsTable, { node_id: id })?.live ?? null) === was) return []
+    return [{ nodeId: id, title: node.title, to: was === null ? null : (builds.find(store, was)?.number ?? null) }]
+  })
+}
+
+/** As many changes as are counted, and as many rows of them. */
 export const writesCounted = 1000
+export const rowsCounted = 10_000
+
+/**
+ * What is counted as data: one row of the history for each thing somebody would call one. The rest of what a
+ * change writes comes along with these or arranges them (a file's version, a table's columns and views, the
+ * order and the sizes of a sheet), and would make one file two and one new table five. Pages are left out for
+ * the same reason: each is a change of its own already.
+ */
+const dataTables = {
+  /** A row of a database, which people count in rows. */
+  rows: '_aina_db_rows',
+  /** A cell, a block of a doc and a file. Ten cells may well be one row to whoever filled them in. */
+  places: ['_aina_sheet_cells', '_aina_doc_blocks', libraryTables.files],
+} as const
+
+export type Amount = {
+  readonly count: number
+  /** There is more than is counted. */
+  readonly more: boolean
+  /** `rows`: all of it is rows of databases. */
+  readonly unit: 'rows' | 'places'
+}
 
 export type Writer = {
   /** Written by the app itself, through whoever had it open or what runs it. */
@@ -87,27 +134,58 @@ export type Writer = {
   /** Who, as last written down. Says nothing where `app` does. */
   readonly actor: ActorSnapshot
   readonly count: number
+  /** How much data that was, where it is more than `count` says. The same row written twice counts twice. */
+  readonly amount: Amount | null
 }
 
-/** The changes to the content after the clock `rev`, by who made them. Choosing what is live is not one. */
+const amountOf = (count: number, rowsOnly: boolean, changes: number): Amount | null =>
+  count > changes
+    ? { count: Math.min(count, rowsCounted), more: count > rowsCounted, unit: rowsOnly ? 'rows' : 'places' }
+    : null
+
+/**
+ * The changes to the content after the clock `rev`, by who made them. Choosing what is live is not one. A push is,
+ * as the code goes back too, but by itself it is no data: null when there was nothing else.
+ */
 export function writesSince(store: ProjectStore, nodeId: NodeId, rev: number) {
-  const groups = store.log.all<{ app: number; actor: string; count: number }>(
-    `SELECT own AS app, actor, count(*) AS count, max(rev) FROM (
-       SELECT rev, actor, actor_key, json_extract(via, '$.appId') IS ? AS own FROM changes
-       WHERE rev > ? AND kind = 'content' AND json_extract(detail, '$.change') IS NOT 'app_published'
+  const groups = store.log.all<{ app: number; actor: string; count: number; pushes: number; ids: string }>(
+    `SELECT own AS app, actor, count(*) AS count, sum(change IS 'app_pushed') AS pushes, json_group_array(id) AS ids, max(rev) FROM (
+       SELECT id, rev, actor, actor_key, json_extract(detail, '$.change') AS change,
+         json_extract(via, '$.appId') IS ? AS own
+       FROM changes WHERE rev > ? AND kind = 'content' AND change IS NOT 'app_published'
        ORDER BY rev LIMIT ?
      )
      GROUP BY own, iif(own, '', actor_key), iif(own, '', json_extract(actor, '$.persona.id'))
      ORDER BY own DESC, count DESC`,
     [nodeId, rev, writesCounted + 1],
   )
-  const total = groups.reduce((sum, g) => sum + g.count, 0)
-  const writers: Writer[] = groups.map((g) => ({
-    app: g.app === 1,
-    actor: JSON.parse(g.actor) as ActorSnapshot,
-    count: g.count,
-  }))
-  return { total: Math.min(total, writesCounted), more: total > writesCounted, writers }
+  const changes = groups.reduce((sum, g) => sum + g.count, 0)
+  if (groups.every((g) => g.count === g.pushes)) return null
+  const more = changes > writesCounted
+  // One change can hold a hundred thousand rows, so each writer's are read up to the limit and no further.
+  const dataIn = (ids: string) => {
+    const { rows, all } = store.log.get<{ rows: number; all: number }>(
+      `SELECT count(*) AS "all", count(iif(tbl = ?, 1, NULL)) AS rows FROM (
+         SELECT r.tbl FROM json_each(?) AS c CROSS JOIN change_rows AS r ON r.change_id = c.value
+         WHERE r.tbl IN (?, ?, ?, ?) LIMIT ?
+       )`,
+      [dataTables.rows, ids, dataTables.rows, ...dataTables.places, rowsCounted + 1],
+    ) ?? { rows: 0, all: 0 }
+    return { all, rowsOnly: rows === all }
+  }
+  // Past what is counted, a writer's part is not known, and neither is how much data that was.
+  const data = groups.map((g) => (more ? { all: 0, rowsOnly: true } : dataIn(g.ids)))
+  const writers = groups.map((g, i): Writer => {
+    const { all, rowsOnly } = data[i] ?? { all: 0, rowsOnly: true }
+    const actor = JSON.parse(g.actor) as ActorSnapshot
+    return { app: g.app === 1, actor, count: g.count, amount: amountOf(all, rowsOnly, g.count) }
+  })
+  const amount = amountOf(
+    data.reduce((sum, d) => sum + d.all, 0),
+    data.every((d) => d.rowsOnly),
+    changes,
+  )
+  return { total: Math.min(changes, writesCounted), more, amount, writers }
 }
 
 const day = 24 * 60 * 60 * 1000

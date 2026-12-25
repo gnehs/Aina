@@ -109,7 +109,7 @@ function Stage({ store, project, developer, owner }: Opened) {
       ) : null}
       {wentBack && owner && !app.notice && leftAlone !== wentBack.point ? (
         <Bar words={t.rewind.stillThere(wentBack.number)}>
-          <Button small onClick={() => store.say({ rewinding: true })}>
+          <Button small onClick={() => store.say({ rewinding: wentBack })}>
             {t.rewind.press}
           </Button>
           <IconButton label={t.dismiss} onClick={() => store.leaveAlone(wentBack.point)}>

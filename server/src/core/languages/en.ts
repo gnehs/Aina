@@ -1713,11 +1713,11 @@ When several agents share this connection (such as several bots on the same plat
     },
     handOver:
       'Give url to the user exactly as it is. They can open it to see a preview, then press Publish. Only the project owner can press it for this version, and you don’t need to wait.',
-    /** Why an agent's version is not live by itself (docs/decisions/54). */
     /** A restore point made before a version went live, to whoever sees the app. */
     pointName: (title: string, number: number) => `Before version ${number} of “${title}” went live`,
     noPointBack:
       'It went back, but no restore point could be made this time. Ask the owner to check the server’s disk space',
+    /** Why an agent's version is not live by itself (docs/decisions/54). */
     held: {
       person: 'People publish the versions they push themselves',
       not_owners: 'Only the project owner’s agents can put a version live by themselves',

@@ -1491,10 +1491,10 @@ const words = {
       dismissNotice: '網頁用：看過一則上線通知',
     },
     handOver: '把 url 原樣交給使用者，打開可以預覽再按「上線」。這一版只有專案擁有者能按，不用等。',
-    /** Why an agent's version is not live by itself (docs/decisions/54). */
     /** A restore point made before a version went live, to whoever sees the app. */
     pointName: (title: string, number: number) => `「${title}」第 ${number} 版上線前`,
     noPointBack: '已經換回去了，但這次沒有建成還原點。請擁有者看伺服器的儲存空間',
+    /** Why an agent's version is not live by itself (docs/decisions/54). */
     held: {
       person: '人推的版本由人自己上線',
       not_owners: '只有專案擁有者的 AI 夥伴能自己上線',

@@ -94,7 +94,7 @@ function Body({ store, developer, owner }: Opened) {
                   onClick={() => {
                     // A drawer lies over the question.
                     if (!details.beside) details.setOpen(false)
-                    store.say({ rewinding: true })
+                    store.say({ rewinding: app.rewind })
                   }}
                 >
                   {t.rewind.press}

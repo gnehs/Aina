@@ -10,35 +10,42 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../../../api/client'
-import { actorName, takeBack } from '../../../state/feedback'
+import { actorName, notify, takeBack } from '../../../state/feedback'
 import { text } from '../../../text'
 import { absoluteTime } from '../../format'
 import { iconOfKind } from '../../icons'
 import { ActorAvatar } from '../../parts'
 import { rewindTo } from '../../rewind'
 import { appNoticeId } from '../../share/AppNotices'
-import { type App, type AppStore, useAppState } from './store'
+import { type AppStore, type Rewind, useAppState } from './store'
 
 const t = text.app.rewind
 const AppIcon = iconOfKind('app')
-type Offer = NonNullable<App['rewind']>
 
 export function RewindDialog({ store }: { store: AppStore }) {
   const { app, rewinding } = useAppState(store)
-  const offer = app?.rewind ?? null
-  const open = rewinding && offer !== null
+  const offered = app?.rewind ?? null
+  /** As last read. It is what the question says and what pressing the button sends, also while it closes. */
+  const [asked, setAsked] = useState<Rewind | null>(null)
+  if (rewinding && offered?.point === rewinding.point && offered !== asked) setAsked(offered)
+  const open = rewinding !== null && asked?.point === rewinding.point
   useEffect(() => {
     if (rewinding) void store.load()
   }, [store, rewinding])
-  // Gone while it was asked about, or before it could be: the question does not come back with a later one.
-  const gone = rewinding && app !== null && offer === null
-  useEffect(() => {
-    if (gone) store.say({ rewinding: false })
-  }, [store, gone])
 
-  const go = async ({ point, name, at, number }: Offer) => {
+  // Another version is offered now, or none: what they were about to agree to is not there to be had.
+  const live = app?.live?.number ?? 0
+  const gone = rewinding !== null && app !== null && offered?.point !== rewinding.point
+  useEffect(() => {
+    const was = store.get().rewinding
+    if (!gone || !was) return
+    store.say({ rewinding: null })
+    notify(live > was.number ? t.overtaken(live) : t.gone, { type: 'warning' })
+  }, [store, gone, live])
+
+  const go = async ({ point, name, at, number }: Rewind) => {
     const { projectId, nodeId } = store
     if (!(await rewindTo(projectId, point, text.timeMachine.pointLabel(name, absoluteTime(at))))) return
     store.show(null)
@@ -49,43 +56,20 @@ export function RewindDialog({ store }: { store: AppStore }) {
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(o) => !o && store.say({ rewinding: false })}>
+    <AlertDialog open={open} onOpenChange={(o) => !o && store.say({ rewinding: null })}>
       <AlertDialogBackdrop className="aina-backdrop" />
       <AlertDialogContent className="aina-dialog">
-        {offer ? (
+        {asked ? (
           <>
-            <AlertDialogTitle className="aina-dialog-title">{t.title(offer.number)}</AlertDialogTitle>
-            <AlertDialogDescription className="aina-dialog-description">
-              {(offer.more ? t.leadMore : t.lead)(absoluteTime(offer.at), offer.total)}
+            <AlertDialogTitle className="aina-dialog-title">{t.title(asked.number)}</AlertDialogTitle>
+            <AlertDialogDescription render={<div className="aina-dialog-description app-rewind" />}>
+              <Losses asked={asked} title={app?.title ?? ''} />
             </AlertDialogDescription>
-            <ul className="app-uses app-rewind-writes">
-              {offer.writers.map((w) => {
-                // Past what is counted, only who is in it is said.
-                const count = offer.more ? null : w.count
-                const who = w.app ? null : w.actor
-                return (
-                  <li key={who ? JSON.stringify(who) : 'app'}>
-                    {who ? <ActorAvatar actor={who} /> : <AppIcon size={20} />}
-                    <span className="app-uses-name">
-                      {!who
-                        ? t.byApp(app?.title ?? '', count)
-                        : who.kind === 'automation'
-                          ? t.byAutomation(count)
-                          : t.bySomeone(actorName(who), count)}
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-            <p className="aina-dialog-description">
-              {text.joins.passage([t.version(offer.before), t.rest])}
-              <span className="dialog-reassure">{t.undo}</span>
-            </p>
             <div className="aina-inline" data-end="">
               <AlertDialogClose className="aina-button" autoFocus>
                 {text.timeMachine.confirmCancel}
               </AlertDialogClose>
-              <AlertDialogClose className="aina-button" data-variant="primary" onClick={() => void go(offer)}>
+              <AlertDialogClose className="aina-button" data-variant="primary" onClick={() => void go(asked)}>
                 {t.confirm}
               </AlertDialogClose>
             </div>
@@ -93,5 +77,50 @@ export function RewindDialog({ store }: { store: AppStore }) {
         ) : null}
       </AlertDialogContent>
     </AlertDialog>
+  )
+}
+
+function Losses({ asked, title }: { asked: Rewind; title: string }) {
+  const { at, more, total, amount, writers, others, before } = asked
+  return (
+    <>
+      <p>{(more ? t.leadMore : t.lead)(absoluteTime(at), t.changed(total, more, amount))}</p>
+      <ul>
+        {writers.map((w) => {
+          // Past what is counted, only who is in it is said.
+          const changed = more ? null : t.changed(w.count, false, w.amount)
+          const { actor } = w
+          return (
+            <li key={w.app ? 'app' : JSON.stringify(actor)}>
+              {w.app ? <AppIcon size={20} /> : <ActorAvatar actor={actor} size={actor.kind === 'agent' ? 16 : 20} />}
+              <span>
+                {w.app
+                  ? t.byApp(title, changed)
+                  : actor.kind === 'automation'
+                    ? t.byAutomation(changed)
+                    : t.bySomeone(actorName(actor), changed)}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {others.length ? (
+        <>
+          <p>{t.version(before)}</p>
+          <ul>
+            {others.map((o) => (
+              <li key={o.nodeId}>
+                <AppIcon size={20} />
+                <span>{t.other(o.title, o.to)}</span>
+              </li>
+            ))}
+          </ul>
+          <p>{t.rest}</p>
+        </>
+      ) : (
+        <p>{text.joins.passage([t.version(before), t.rest])}</p>
+      )}
+      <p className="dialog-reassure">{t.undo}</p>
+    </>
   )
 }

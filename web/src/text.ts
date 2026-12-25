@@ -16,6 +16,9 @@ const spaced = (name: string) => (/^[A-Za-z]/.test(name) ? ` ${name}` : name)
 /** And one before the Chinese after it: Momo 剛改過. */
 const latinEnd = (name: string) => (/[A-Za-z0-9]$/.test(name) ? `${name} ` : name)
 
+/** What some changes wrote. `rows`: all of it rows of databases. `places`: also cells, blocks of docs or files. */
+export type WrittenData = { readonly count: number; readonly more: boolean; readonly unit: 'rows' | 'places' }
+
 const causeName = {
   manual: '手動建立',
   hourly: '每小時自動建立',
@@ -1906,18 +1909,29 @@ export const text = {
     goBackOf: (n: number) => `回到第 ${n} 版`,
     rewind: {
       press: '連資料一起倒回',
+      /** Where the version it is said of is another one. */
+      pressOf: (n: number) => `連資料倒回第 ${n} 版上線前`,
       title: (n: number) => `把整個專案倒回第 ${n} 版上線前？`,
-      lead: (when: string, count: number) => `會回到 ${when}。之後的 ${count} 筆修改會一起退掉：`,
-      leadMore: (when: string, count: number) =>
-        `會回到 ${when}。之後超過 ${count.toLocaleString('zh-TW')} 筆修改會一起退掉，包括：`,
-      byApp: (app: string, count: number | null) =>
-        count === null ? `「${app}」APP 寫的` : `「${app}」APP 寫的 ${count} 筆`,
-      bySomeone: (name: string, count: number | null) => (count === null ? name : `${latinEnd(name)}改的 ${count} 筆`),
-      byAutomation: (count: number | null) => (count === null ? '排程和自動化改的' : `排程和自動化改的 ${count} 筆`),
+      /** `over`: more than that. `data`: what it came to, where that is more than one thing each. */
+      changed: (times: number, over: boolean, data: WrittenData | null) =>
+        `改了${over ? '超過' : ''} ${times.toLocaleString('zh-TW')} 次${
+          data
+            ? `，共${data.more ? '超過' : ''} ${data.count.toLocaleString('zh-TW')} ${data.unit === 'rows' ? '筆資料' : '處'}`
+            : ''
+        }`,
+      lead: (when: string, changed: string) => `會回到 ${when}。之後${changed}，會一起退掉：`,
+      leadMore: (when: string, changed: string) => `會回到 ${when}。之後${changed}，會一起退掉。改過的有：`,
+      byApp: (app: string, changed: string | null) => `「${app}」APP${changed === null ? '' : ` ${changed}`}`,
+      bySomeone: (name: string, changed: string | null) => (changed === null ? name : `${latinEnd(name)}${changed}`),
+      byAutomation: (changed: string | null) => `排程和自動化${changed ?? ''}`,
       version: (before: number | null) => (before === null ? 'APP 回到還沒上線的狀態。' : `APP 換回第 ${before} 版。`),
+      other: (app: string, to: number | null) =>
+        to === null ? `「${app}」也會回到還沒上線的狀態` : `「${app}」也會換回第 ${to} 版`,
       rest: '排程和自動化會暫停，要自己再打開。已經送到外面的收不回來。',
       undo: '倒回之前會自動建立還原點，改變主意可以復原。',
       confirm: '倒回',
+      overtaken: (n: number) => `第 ${n} 版剛上線，所以沒有倒回，專案沒有變`,
+      gone: '這個還原點不能用了，所以沒有倒回，專案沒有變。其他還原點在專案的修改紀錄裡',
       stillThere: (n: number) => `第 ${n} 版上線後寫的資料還在`,
       noPoint: '這次換版本前沒有建成還原點，請看伺服器的儲存空間',
     },

@@ -168,7 +168,7 @@ export function useChoosing(store: AppStore) {
           label: t.rewind.press,
           onAction: () => {
             navigate({ name: 'node', projectId: store.projectId, nodeId: store.nodeId })
-            store.say({ rewinding: true })
+            store.say({ rewinding: offered })
           },
         },
       }),

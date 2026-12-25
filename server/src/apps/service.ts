@@ -51,7 +51,7 @@ import { createMirror } from './packages/mirror'
 import { askingFor, npmAt } from './packages/npm'
 import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
-import { isNewer, upgradeOf, writesSince } from './published'
+import { isNewer, othersBackFrom, upgradeOf, writesSince } from './published'
 import { inspect } from './receive'
 import { type AppRun, addLeftOut, addRun, isLeftOut, type LeftOut, listRuns, runLimits } from './runs'
 import { folderHash, type RepoFile, templateFor } from './template'
@@ -513,13 +513,15 @@ export function createApps(deps: AppDeps) {
     }
     const last = upgradeOf(store, nodeId)
     if (!last) return null
-    const { total, more, writers } = writesSince(store, nodeId, last.rev)
-    if (total === 0) return null
+    const since = writesSince(store, nodeId, last.rev)
+    if (!since) return null
+    const { writers, ...counted } = since
     const who = deps.pictured(h.session)
     const { point, number, before, pointAt: at } = last
     return {
-      ...{ point, at, number, before, total, more, name: t.pointName(title, number) },
-      writers: writers.map((w) => ({ app: w.app, count: w.count, actor: who ? who(w.actor) : w.actor })),
+      ...{ point, at, number, before, ...counted, name: t.pointName(title, number) },
+      writers: writers.map((w) => ({ ...w, actor: who ? who(w.actor) : w.actor })),
+      others: othersBackFrom(store, h.view(), nodeId, last.rev),
     }
   }
 
