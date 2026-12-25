@@ -1,16 +1,22 @@
-/** Which login an app signs in with at one address (docs/decisions/65). */
+/** Which item of the password manager an app signs in with at one address (docs/decisions/65). */
 import { Button } from '@aina/ui'
-import { type FormEvent, useId, useState } from 'react'
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../../api/client'
 import { reportFailure } from '../../../state/feedback'
+import { openSettings, useSettingsSection } from '../../../state/router'
 import { text } from '../../../text'
-import { LoginForm, type LoginValues } from '../../passwords/LoginForm'
+import { ItemForm } from '../../passwords/ItemForm'
+import { askedRows, type ItemValues } from '../../passwords/item'
+import { PasswordsLink } from '../../passwords/PasswordsLink'
 import type { Act } from './Connections'
 import { Stale } from './Moved'
 import type { AppStore, Connection } from './store'
 
 const t = text.app.connect
 const l = t.login
+
+/** `username` and `password` are the words of aina.json: people know them by their fields' names. */
+const called = (field: string) => (field === 'username' || field === 'password' ? text.secrets.templates[field] : field)
 
 export function Login({
   store,
@@ -36,6 +42,13 @@ export function Login({
   const [where, setWhere] = useState<'project' | 'mine'>('project')
   const shared = login.of === 'project'
   const set = login.state === 'set'
+  // What an item lacked may have been added in the settings, which lie over this: see again when they close.
+  const settings = useSettingsSection()
+  const settingsWere = useRef(settings)
+  useEffect(() => {
+    if (settingsWere.current === 'secrets' && settings !== 'secrets') void store.load().catch(reportFailure)
+    settingsWere.current = settings
+  }, [settings, store])
   if (shared && !owner) return <p>{set ? l.set.shared : l.none}</p>
 
   const target = { projectId: store.projectId, nodeId: store.nodeId, name: c.name }
@@ -103,11 +116,12 @@ export function Login({
     const found = login.choices.find((o) => o.id === picked)
     if (found) void choose(found.id).then(done, reportFailure)
   }
-  const save = async (values: LoginValues) => {
+  const asked = askedRows(login.fields, text.secrets.templates)
+  const save = async (values: ItemValues) => {
     const { id: secretId } =
       shared && where === 'project'
-        ? await api.call('secrets.save_project_login', { projectId: store.projectId, ...values })
-        : await api.call('secrets.save_my_login', values)
+        ? await api.call('secrets.save_project', { projectId: store.projectId, ...values })
+        : await api.call('secrets.save_mine', values)
     // It is saved by now: what keeps it from being chosen is not a field's fault.
     await choose(secretId).catch(async (error) => {
       reportFailure(error)
@@ -128,14 +142,18 @@ export function Login({
         />
       ) : null}
       {/* What choosing does, said right where it is done. */}
+      <p>{l.wants(text.joins.list(login.fields.map(called)))}</p>
       <p id={`${id}-consent`}>{l.consent[login.of](host)}</p>
       {owner && c.reach !== 'open' ? <p>{l.opensByChoosing[c.reach]}</p> : null}
       {form ? (
         <>
           <p className="app-login-add">{login.choices.length ? l.add : l.addFirst(host)}</p>
-          <LoginForm
-            secret={null}
-            sites={host}
+          <ItemForm
+            // Only a login has a username and a password of its own.
+            kind={asked.some((f) => f.role) ? 'login' : 'custom'}
+            item={null}
+            asked={asked}
+            site={host}
             save={l.saveAndUse}
             // Shown by itself, it is not what the person asked for just now.
             focus={adding === true}
@@ -153,25 +171,52 @@ export function Login({
                 ))}
               </fieldset>
             ) : null}
-          </LoginForm>
+          </ItemForm>
           {remove ? <div className="app-actions">{remove}</div> : null}
         </>
       ) : (
         <form onSubmit={submit}>
           <fieldset className="app-key-may app-login-choices" aria-describedby={`${id}-consent`}>
             <legend className="aina-label">{l.choose}</legend>
-            {login.choices.map((o) => (
-              <label key={o.id}>
-                <input type="radio" name="login" value={o.id} required disabled={o.username === null} />
-                <span>
-                  {o.name}
-                  <small className="app-version-meta">
-                    {o.username ?? text.secrets.unreadable}
-                    {shared ? ` · ${l.in[o.in]}` : null}
-                  </small>
-                </span>
-              </label>
-            ))}
+            {login.choices.map((o) => {
+              const lacks = o.missing === null || o.missing.length > 0
+              return (
+                <div key={o.id} className="app-login-choice">
+                  <label>
+                    <input type="radio" name="login" value={o.id} required disabled={lacks} />
+                    <span>
+                      {o.name}
+                      <small className="app-version-meta">
+                        {text.joins.details(
+                          [text.secrets.kinds[o.kind], o.username, shared ? l.in[o.in] : null].filter(
+                            (x) => x !== null,
+                          ),
+                        )}
+                      </small>
+                    </span>
+                  </label>
+                  {lacks ? (
+                    <p className="app-login-lacks">
+                      <span>
+                        {o.missing ? l.missing(text.joins.list(o.missing.map(called))) : text.secrets.unreadable}
+                      </span>
+                      {o.in === 'project' ? (
+                        <PasswordsLink projectId={store.projectId}>{l.fill}</PasswordsLink>
+                      ) : (
+                        <button
+                          type="button"
+                          className="link-button"
+                          aria-label={l.fillOf(o.name)}
+                          onClick={() => openSettings('secrets')}
+                        >
+                          {l.fill}
+                        </button>
+                      )}
+                    </p>
+                  ) : null}
+                </div>
+              )
+            })}
           </fieldset>
           <div className="app-actions">
             <Button small type="submit" variant="primary" disabled={busy}>

@@ -9,21 +9,28 @@ import { notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { Confirm } from '../share/parts'
-import { KeyForm, type KeyValues } from './KeyForm'
-import { LoginForm, type LoginValues } from './LoginForm'
+import { ItemForm } from './ItemForm'
+import { type Item, type ItemValues, type Kind, kinds } from './item'
 
-type Secret = Output<'secrets.mine'>['secrets'][number]
-type Kind = Secret['kind']
 type Named = Output<'secrets.of_project'>['names'][number]
-type Listing = { readonly secrets: readonly Secret[]; readonly names: readonly Named[]; readonly manages: boolean }
+type Listing = { readonly secrets: readonly Item[]; readonly names: readonly Named[]; readonly manages: boolean }
 const t = text.secrets
-const kinds = ['login', 'key'] as const
 /** The names are written where the icon is, for the build to bring their drawings (web/icons.ts). */
 const KindIcon = ({ kind }: { kind: Kind }) => (
-  <AinaIcon name={kind === 'login' ? 'user-rounded' : 'key-minimalistic'} />
+  <AinaIcon
+    name={
+      kind === 'login'
+        ? 'user-rounded'
+        : kind === 'identity'
+          ? 'user-id'
+          : kind === 'custom'
+            ? 'notes'
+            : 'key-minimalistic'
+    }
+  />
 )
 
-/** The reader's own logins and keys, or those of a project. Whoever may not change them sees their names. */
+/** The reader's own items, or those of a project. Whoever may not change them sees their names. */
 export function PasswordManager({ of }: { of: Project | 'me' }) {
   const id = useId()
   const projectId = of === 'me' ? null : of.id
@@ -32,7 +39,7 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
   const [editing, setEditing] = useState<string | null>(null)
   /** `switched`: the focus is on the choice of kind, and stays there. */
   const [adding, setAdding] = useState<{ kind: Kind; switched: boolean } | null>(null)
-  const [removing, setRemoving] = useState<Secret | null>(null)
+  const [removing, setRemoving] = useState<Item | null>(null)
 
   const load = useCallback(async () => {
     if (!projectId) {
@@ -52,19 +59,13 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
     setAdding(null)
     await load()
   }
-  const saveLogin = async (values: LoginValues) => {
-    await (projectId
-      ? api.call('secrets.save_project_login', { projectId, ...values })
-      : api.call('secrets.save_my_login', values))
-    await saved(values.name)
-  }
-  const saveKey = async (values: KeyValues) => {
+  const save = async (values: ItemValues) => {
     await (projectId
       ? api.call('secrets.save_project', { projectId, ...values })
       : api.call('secrets.save_mine', values))
     await saved(values.name)
   }
-  const remove = async (s: Secret) => {
+  const remove = async (s: Item) => {
     setRemoving(null)
     try {
       await (projectId
@@ -101,18 +102,7 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
             ? secrets.map((s) => (
                 <li key={s.id} className="item" data-kind={s.kind}>
                   <KindIcon kind={s.kind} />
-                  <span className="item-main">
-                    <span className="item-title">
-                      {s.name}
-                      <span className="badge muted">{t.kinds[s.kind]}</span>
-                      {s.readable ? null : <span className="badge danger">{t.unreadable}</span>}
-                    </span>
-                    {s.kind === 'login' && s.username !== null ? (
-                      <span className="item-meta">{t.account(s.username)}</span>
-                    ) : null}
-                    <span className="item-meta">{t.goesTo(s.sites)}</span>
-                    <Uses secret={s} />
-                  </span>
+                  <About item={s} />
                   {changes ? (
                     <span className="item-actions">
                       <Button
@@ -138,11 +128,7 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
                     </span>
                   ) : null}
                   {changes && editing === s.id ? (
-                    s.kind === 'login' ? (
-                      <LoginForm secret={s} onSave={saveLogin} onClose={() => setEditing(null)} />
-                    ) : (
-                      <KeyForm secret={s} onSave={saveKey} onClose={() => setEditing(null)} />
-                    )
+                    <ItemForm kind={s.kind} item={s} onSave={save} onClose={() => setEditing(null)} />
                   ) : null}
                 </li>
               ))
@@ -165,11 +151,14 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
             value={adding.kind}
             onChange={(kind) => setAdding({ kind, switched: true })}
           />
-          {adding.kind === 'login' ? (
-            <LoginForm secret={null} focus={!adding.switched} onSave={saveLogin} onClose={() => setAdding(null)} />
-          ) : (
-            <KeyForm secret={null} focus={!adding.switched} onSave={saveKey} onClose={() => setAdding(null)} />
-          )}
+          <ItemForm
+            key={adding.kind}
+            kind={adding.kind}
+            item={null}
+            focus={!adding.switched}
+            onSave={save}
+            onClose={() => setAdding(null)}
+          />
         </div>
       ) : (
         <div className="form-actions">
@@ -186,8 +175,8 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
       )}
       <Confirm
         open={removing !== null}
-        title={t.removeTitle[removing?.kind ?? 'key'](removing?.name ?? '')}
-        body={t.removeBody[removing?.kind ?? 'key']}
+        title={t.removeTitle(removing?.name ?? '')}
+        body={t.removeBody[removing?.kind === 'key' ? 'key' : 'item']}
         confirm={t.remove}
         danger
         onClose={() => setRemoving(null)}
@@ -197,21 +186,44 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
   )
 }
 
-function Uses({ secret }: { secret: Secret }) {
-  const [last] = secret.uses
+/** What one item is, where it may be used and by whom, and what used it last. */
+function About({ item: s }: { item: Item }) {
+  const username = s.fields?.find((f) => f.role === 'username' && f.kind === 'text')?.value
+  return (
+    <span className="item-main">
+      <span className="item-title">
+        {s.name}
+        <span className="badge muted">{t.kinds[s.kind]}</span>
+        {s.fields ? null : <span className="badge danger">{t.unreadable}</span>}
+      </span>
+      {username ? <span className="item-meta">{t.account(username)}</span> : null}
+      <span className="item-meta">{s.sites ? t.goesTo(s.sites) : t.anywhere}</span>
+      <span className="item-meta">{s.agents ? t.agentsMay : t.agentsMayNot}</span>
+      <Uses item={s} />
+    </span>
+  )
+}
+
+function Uses({ item }: { item: Item }) {
+  const [last] = item.uses
   if (!last) return <span className="item-meta">{t.neverUsed}</span>
   return (
     <details className="item-meta">
       <summary>{t.lastUsed(last.by.name, relativeTime(last.at))}</summary>
       <ul className="secret-uses">
-        {secret.uses.map((u, i) => (
+        {item.uses.map((u, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: two uses may be alike in everything, and the list only grows at its start
-          <li key={i}>
-            {absoluteTime(u.at)} · {u.by.name} · {u.method} {u.host} ·{' '}
-            {/^\d+$/.test(u.result) ? u.result : t.didNotArrive}
-          </li>
+          <li key={i}>{text.joins.details([absoluteTime(u.at), u.by.name, ...whatWasDone(u)])}</li>
         ))}
       </ul>
     </details>
   )
+}
+
+/** A field filled into a page, its text read, or a request that was sent for them. */
+function whatWasDone({ method, host, fields, result }: Item['uses'][number]): string[] {
+  const names = text.joins.list(fields)
+  if (method === 'fill') return [t.used.fill(names, host), ...(result === 'ok' ? [] : [t.used.notFilled])]
+  if (method === 'read') return [t.used.read(names)]
+  return [`${method} ${host}`, ...(names ? [t.used.sent(names)] : []), /^\d+$/.test(result) ? result : t.didNotArrive]
 }

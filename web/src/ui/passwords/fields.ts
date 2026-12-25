@@ -5,7 +5,11 @@ import { failureOf, reportFailure } from '../../state/feedback'
 export const sitesOf = (typed: string) => typed.split(/[\s,，、;；]+/).filter(Boolean)
 
 /** A form that is sent once at a time, and takes what the server says is wrong back to its field. */
-export function useFields(send: (form: FormData) => Promise<void>) {
+export function useFields(
+  send: (form: FormData) => Promise<void>,
+  /** Which input, by its name, is about what the server points at. */
+  inputOf: (path: string) => string = (path) => path.split('.')[0] ?? '',
+) {
   const id = useId()
   const [problem, setProblem] = useState<{ field: string; message: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -21,11 +25,12 @@ export function useFields(send: (form: FormData) => Promise<void>) {
       setBusy(false)
       const failure = failureOf(error)
       const issue = failure.code === 'invalid' ? failure.issues?.[0] : undefined
-      const name = issue?.path.split('.')[0] ?? ''
+      const name = issue ? inputOf(issue.path) : ''
       const field = issue && form.elements.namedItem(name)
-      if (!issue || !(field instanceof HTMLElement)) return reportFailure(error)
+      // `fields` is all of them together, which has no one input.
+      if (!issue || !(field instanceof HTMLElement || name === 'fields')) return reportFailure(error)
       setProblem({ field: name, message: issue.message })
-      requestAnimationFrame(() => field.focus())
+      if (field instanceof HTMLElement) requestAnimationFrame(() => field.focus())
     }
   }
   return {
