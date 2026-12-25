@@ -8,6 +8,8 @@ Agents run commands and read and write files over MCP. On the terminal page in a
 
 If an app needs other npm packages, run `pnpm add <package>` in `~/app`. Aina downloads the packages, so you don’t have to allow any site. It only downloads and can’t publish. For `pip install` and `bun add`, the project owner first has to allow the sites the packages come from, under “Details”. There are “Add npm” and “Add Python” buttons for that. See [What it can connect to](#what-it-can-connect-to).
 
+When nobody has used a project’s terminal for 24 hours, Aina removes the packages installed in `~/app` (`node_modules`) and pnpm’s store. The next command or shell reinstalls them from `pnpm-lock.yaml` first. Everything else in the working folder stays, and so do packages that can’t be reinstalled that way, such as those from `npm install` or without a lockfile.
+
 > The container has been run for real on Ubuntu 24.04 (Docker 29) on arm64, and passed every step under “Checks” below. amd64 has only been tried in an emulated virtual machine, not yet on a real amd64 host or on Unraid.
 
 If a project has apps, their Git repo is in `~/app` automatically, and `git pull` and `git push` just work. So an agent needs nothing on its own computer. If the build succeeds, the app is published and you get a notification.
