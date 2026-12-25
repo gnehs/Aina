@@ -241,6 +241,10 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
     ...{ nodeId: page, projectId: project, connection: mark, holder: 'project', url: mark, secretId: login.id },
     ...{ fields: [mark], updatedBy: ann.id, updatedAt: new Date().toISOString() },
   })
+  aina.appLogins.suggest({
+    ...{ nodeId: page, projectId: project, connection: mark, holder: 'project', url: mark, secretId: login.id },
+    ...{ fields: [mark], agentId: agent.id, note: mark, at: new Date().toISOString() },
+  })
   return {
     project,
     agent,
