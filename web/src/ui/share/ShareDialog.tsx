@@ -2,7 +2,7 @@ import { AinaIcon, Badge, ConfirmDialog, Dialog, MenuItem } from '@aina/ui'
 import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import type { Project } from '../../domain'
+import type { AgentAccess, Project } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
@@ -11,12 +11,14 @@ import { AgentAvatar, faceOf, PersonAvatar, SwitchRow } from '../parts'
 import { MoreMenu, Reading, useReading } from '../settings/parts'
 import { AddMember } from './AddMember'
 import { AgentAccessChoice } from './AgentAccessChoice'
+import { AgentAccessSelect } from './AgentAccessSelect'
 import { ProjectLinks } from './links'
 import { type GrantRole, RoleSelect } from './parts'
 
 type Listing = Output<'members.list'>
 type Member = Listing['members'][number]
 type Person = Listing['owner']
+type Agent = Person['agents'][number]
 type Pending = { kind: 'transfer'; member: Member } | { kind: 'leave' }
 
 const t = text.share
@@ -72,6 +74,15 @@ export default function ShareDialog({
     })
     setAsked(null)
   }
+  const [askedAccess, setAskedAccess] = useState<{ agentId: string; access: AgentAccess } | null>(null)
+  const setAgent = async (a: Agent, access: AgentAccess) => {
+    setAskedAccess({ agentId: a.id, access })
+    await run(async () => {
+      await api.call('agents.set_project_access', { agentId: a.id, projectId: project.id, access })
+      return text.agentReach.saved(a.name, project.name)
+    })
+    setAskedAccess(null)
+  }
   const remove = (m: Member) =>
     run(async () => {
       await api.call('members.remove', { projectId: project.id, userId: m.userId })
@@ -121,6 +132,18 @@ export default function ShareDialog({
     <p className="share-note">{t.memberAgentsClosed(listing.owner.displayName)}</p>
   )
 
+  /** The control of one of the reader's own agents. `holds` is what all of theirs get at most, from the server. */
+  const choose = (a: Agent, holds: AgentAccess | null) => (
+    <AgentAccessSelect
+      agent={a.name}
+      project={project.name}
+      value={askedAccess?.agentId === a.id ? askedAccess.access : (a.access ?? 'private')}
+      ceiling={holds ?? 'private'}
+      disabled={busy}
+      onChange={(access) => void setAgent(a, access)}
+    />
+  )
+
   return (
     <Dialog title={t.open} open={open} onOpenChange={onOpenChange}>
       <div className="share">
@@ -137,13 +160,13 @@ export default function ShareDialog({
           <Reading of={reading} />
         ) : (
           <ul className="share-people" aria-label={t.membersTitle}>
-            <PersonGroup person={listing.owner} self={listing.owner.userId === you} mine={mine}>
+            <PersonGroup person={listing.owner} self={listing.owner.userId === you} mine={mine} choose={choose}>
               <span className="share-role">{t.owner}</span>
             </PersonGroup>
             {listing.members.map((m) => {
               const self = m.userId === you
               return (
-                <PersonGroup key={m.userId} person={m} self={self} off={m.disabled} mine={mine}>
+                <PersonGroup key={m.userId} person={m} self={self} off={m.disabled} mine={mine} choose={choose}>
                   {owner ? (
                     <RoleSelect
                       value={asked?.userId === m.userId ? asked.role : m.role}
@@ -226,6 +249,7 @@ function PersonGroup({
   self,
   off = false,
   mine,
+  choose,
   children,
 }: {
   person: Person
@@ -234,6 +258,7 @@ function PersonGroup({
   off?: boolean
   /** Shown under the one person who is reading. */
   mine: ReactNode
+  choose: (agent: Agent, holds: AgentAccess | null) => ReactNode
   children: ReactNode
 }) {
   const face = faceOf(person)
@@ -262,12 +287,13 @@ function PersonGroup({
                 <span className="share-name">{a.name}</span>
                 {a.system ? <span className="share-about">{a.system}</span> : null}
               </span>
-              {/* One's own are under the setting that covers them all: only one that gets less says so. */}
-              {(self ? a.access === agentAccess : a.access === null) ? null : (
+              {self ? (
+                <span className="share-actions">{choose(a, agentAccess)}</span>
+              ) : a.access ? (
                 <span className="share-actions">
-                  <span className="share-role">{a.access ? text.agentAccess[a.access] : t.agentShut}</span>
+                  <span className="share-role">{text.agentAccess[a.access]}</span>
                 </span>
-              )}
+              ) : null}
             </li>
           ))}
         </ul>

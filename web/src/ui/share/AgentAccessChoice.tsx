@@ -37,11 +37,8 @@ export function AgentAccessChoice({ project }: { project: Project }) {
       <p id={`${id}-about`}>
         {text.joins.passage([
           text.agentAccessHints[value],
-          ...(owner
-            ? [text.share.agentAccessAll]
-            : ofOwner === 'write'
-              ? []
-              : [text.share.ownerLimits(text.agentAccess[ofOwner])]),
+          owner ? text.share.agentAccessAll : text.share.agentAccessYours,
+          ...(owner || ofOwner === 'write' ? [] : [text.share.ownerLimits(text.agentAccess[ofOwner])]),
         ])}
       </p>
     </fieldset>

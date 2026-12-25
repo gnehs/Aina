@@ -89,6 +89,22 @@ export function agentLimit(project: Project): 'read' | 'private' | 'closed' | nu
   return both.includes('private') ? 'private' : both.includes('read') ? 'read' : null
 }
 
+/** Whether this gives more than the most that may be had. */
+export function widerThan(access: AgentAccess, ceiling: AgentAccess): boolean {
+  return agentAccesses.indexOf(access) < agentAccesses.indexOf(ceiling)
+}
+
+/** The most one agent of this person can get here, whatever is chosen for it. */
+export function agentCeiling(project: Project): AgentAccess {
+  const limit = agentLimit(project)
+  return limit === 'closed' ? 'private' : (limit ?? 'write')
+}
+
+/** What one agent really gets: what was chosen for it, no more than the ceiling. */
+export function underCeiling(chosen: AgentAccess, ceiling: AgentAccess): AgentAccess {
+  return widerThan(chosen, ceiling) ? ceiling : chosen
+}
+
 type Reach = Pick<Output<'agents.list'>['agents'][number], 'projectScope' | 'projects'>
 
 /** What a person chose for one agent in a project, before what holds for all of theirs. */
@@ -99,8 +115,7 @@ export function chosenFor(agent: Reach, project: Project): AgentAccess {
 
 /** Whether this one agent gets into the project, by everything that is set. */
 export function usableBy(agent: Reach, project: Project): boolean {
-  const limit = agentLimit(project)
-  return chosenFor(agent, project) !== 'private' && limit !== 'private' && limit !== 'closed'
+  return underCeiling(chosenFor(agent, project), agentCeiling(project)) !== 'private'
 }
 
 /** Viewers see the content only, not its history: changes and restore points (spec §11). */

@@ -35,7 +35,7 @@ export function RoleSelect({
 }) {
   return (
     <select
-      className="aina-input aina-select role-select"
+      className="aina-input aina-select quiet-select"
       id={id}
       aria-label={label}
       value={value}
