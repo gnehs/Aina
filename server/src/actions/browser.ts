@@ -15,6 +15,7 @@ import type { Answer, Link } from '../browser/link'
 import type {
   AgentAction,
   BrowserEvent,
+  Dots,
   Events,
   FailureCode,
   GraphicsReport,
@@ -40,6 +41,7 @@ import {
   type Pace,
   type PaceChoice,
   paceChoices,
+  pacing,
   pictureDropped,
   pictureShown,
   restarted,
@@ -213,7 +215,13 @@ export type FrameHead = {
   readonly tab: TabId
   readonly width: number
   readonly height: number
-  /** The picture is H.264, and `next` needs every one before it since a `key`. Left out: a JPEG. */
+  /** Which one it is. They can overtake each other on their way: an older one is not shown after a newer. */
+  readonly n: number
+  readonly dots: Dots
+  /**
+   * The picture is H.264, and `next` needs every one with as many `dots` before it since a `key`. Left out:
+   * a JPEG.
+   */
   readonly film?: 'key' | 'next'
 }
 export type LiveSink = {
@@ -255,18 +263,24 @@ type Viewer = {
   tab: TabId | null
   /** Tabs whose developer tools are open, also while another one is in front. */
   readonly tools: Set<TabId>
-  /** What its film is known by in the browser program. */
+  /** What its films are known by in the browser program, with the dots of their pictures. */
   readonly id: string
+  readonly films: Map<string, { ready: boolean; usedAt: number }>
+  /** How many pictures it has been given. */
+  given: number
   /** Pictures go as H.264. Once one cannot be made they are JPEGs, until the screen asks for a tab again. */
   film: boolean
   /** When each picture on its way to the screen was drawn by the page, the oldest first. */
   drawing: number[]
+  /** The last picture was shown soon after the page drew it. */
+  quick: boolean
   /** The newest one that finds no room waits here, older ones are dropped. */
-  next: { head: FrameHead; jpeg: Uint8Array; drawn: number } | null
+  next: { of: Shown; jpeg: Uint8Array; drawn: number } | null
   /** What the person picked for this screen, and what is measured of it. */
   choice: PaceChoice
   pace: Pace
 }
+type Shown = Omit<FrameHead, 'n' | 'film'>
 /** Whether this screen wants lighter pictures. */
 const wantsLight = (v: Viewer) => (v.choice === 'auto' ? v.pace.light : v.choice === 'light')
 
@@ -327,6 +341,10 @@ export function shownUrl(url: string): string {
 
 /** Pictures of a film are small, so the next ones leave before the first is on the screen: a far screen stays smooth. */
 const filmsAhead = 3
+/** After this long the browser program may have ended one, a little later. */
+const filmRestsMs = 4 * 60_000
+/** A JPEG is large: a second one leaves before the first is shown only where they arrive quickly. */
+const jpegsAhead = (quick: boolean) => (quick ? 2 : 1)
 
 /** Something is still to come of it. A yes to filling in or to reading has had its effect, and that is all. */
 const isWaiting = (a: Approval) => a.state === 'waiting' || (a.state === 'approved' && a.question.type === 'press')
@@ -599,10 +617,12 @@ export function createBrowser(deps: BrowserDeps) {
         return void answerSite(desk, e.value)
       case 'frame': {
         const drawn = performance.now() - e.value.age
+        // A browser program from before there were two sizes does not say.
+        const dots = e.value.dots === 2 ? 2 : 1
         // Only tabs someone watches send pictures.
         // Copied: what came from the program may be a view of a much larger piece.
         if (desk.viewers.size) shots.put(desk.key, { tab: e.value.tab, jpeg: Buffer.from(body), n: ++shown })
-        for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, e.value, body, drawn)
+        for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, { ...e.value, dots }, body, drawn)
         return
       }
       case 'devtools':
@@ -668,24 +688,48 @@ export function createBrowser(deps: BrowserDeps) {
     await quietly(link?.ask('site_answer', { profile: desk.key, ask: id, may }))
   }
 
-  function show(v: Viewer, head: FrameHead, jpeg: Uint8Array, drawn: number) {
-    const { tab, width, height } = head
-    if (v.drawing.length >= (v.film ? filmsAhead : 1)) {
+  function show(v: Viewer, { tab, width, height, dots }: Shown, jpeg: Uint8Array, drawn: number) {
+    if (v.drawing.length >= (v.film ? filmsAhead : jpegsAhead(v.quick))) {
       if (v.next) v.pace = pictureDropped(v.pace)
-      v.next = { head: { tab, width, height }, jpeg, drawn }
+      v.next = { of: { tab, width, height, dots }, jpeg, drawn }
       return
     }
     v.drawing.push(drawn)
-    if (v.film) void showFilm(v, { tab, width, height }, jpeg)
-    else v.sink.show({ tab, width, height }, jpeg)
+    const head = { tab, width, height, dots, n: ++v.given }
+    if (v.film) void showFilm(v, head, jpeg, drawn)
+    else v.sink.show(head, jpeg)
   }
-  /** What became part of the film is sent whatever happened since: the next one builds on it. */
-  async function showFilm(v: Viewer, head: FrameHead, jpeg: Uint8Array) {
-    const made = await link?.ask('film', { viewer: v.id }, jpeg).catch(() => null)
-    if (made && made.value.key !== null)
+  /**
+   * What became part of a film is sent whatever happened since: the next one builds on it. A card takes its time
+   * to begin one, and nobody waits for that: until then the JPEGs are shown, and the film's first picture comes
+   * after them, too old to be shown but there for the next.
+   */
+  async function showFilm(v: Viewer, head: FrameHead, jpeg: Uint8Array, drawn: number) {
+    const viewer = `${v.id}/${head.dots}`
+    const now = performance.now()
+    let film = v.films.get(viewer)
+    const begins = !film || now - film.usedAt > filmRestsMs
+    if (!film || begins) {
+      film = { ready: false, usedAt: now }
+      v.films.set(viewer, film)
+    }
+    const early = !film.ready
+    if (early) v.sink.show(head, jpeg)
+    if (early && !begins) return
+    film.usedAt = now
+    const made = await link?.ask('film', { viewer }, jpeg).catch(() => null)
+    if (made && made.value.key !== null) {
+      film.ready = true
+      if (early) v.drawing.push(drawn)
       return v.sink.show({ ...head, film: made.value.key ? 'key' : 'next' }, made.body)
+    }
     v.film = false
-    v.sink.show(head, jpeg)
+    endFilms(v)
+    if (!early) v.sink.show(head, jpeg)
+  }
+  function endFilms(v: Viewer) {
+    for (const viewer of v.films.keys()) void quietly(link?.ask('film_end', { viewer }))
+    v.films.clear()
   }
 
   // ——— Keeping up ———
@@ -1554,7 +1598,7 @@ export function createBrowser(deps: BrowserDeps) {
     desk.grantee = grantee
     const viewer: Viewer = {
       ...{ sink, grantee, tab: null, tools: new Set() },
-      ...{ id: randomUUID(), film: false, drawing: [], next: null },
+      ...{ id: randomUUID(), films: new Map(), given: 0, film: false, drawing: [], quick: false, next: null },
       ...{ choice: 'auto', pace: newPace(performance.now()) },
     }
     desk.viewers.add(viewer)
@@ -1616,9 +1660,11 @@ export function createBrowser(deps: BrowserDeps) {
             // The same tab again is how a page asks for a browser that closed to come back.
             if (c.tab !== tab) leave()
             viewer.film = c.film ?? false
+            if (!viewer.film) endFilms(viewer)
             viewer.choice = paceChoices.find((x) => x === c.pace) ?? 'auto'
             viewer.pace = restarted(viewer.pace, performance.now())
             viewer.drawing = []
+            viewer.quick = false
             viewer.next = null
             void watch(c.tab)
             return
@@ -1629,13 +1675,18 @@ export function createBrowser(deps: BrowserDeps) {
               deps.log(`film: a screen gets JPEG from now on, it could not show the H.264. ${why}`)
             }
             viewer.film = false
+            endFilms(viewer)
             return
           case 'drawn': {
             const { next } = viewer
             viewer.next = null
             const drawn = viewer.drawing.shift()
-            if (drawn !== undefined) viewer.pace = pictureShown(viewer.pace, performance.now() - drawn)
-            if (next) show(viewer, next.head, next.jpeg, next.drawn)
+            if (drawn !== undefined) {
+              const lag = performance.now() - drawn
+              viewer.quick = lag <= pacing.fastMs
+              viewer.pace = pictureShown(viewer.pace, lag)
+            }
+            if (next) show(viewer, next.of, next.jpeg, next.drawn)
             return
           }
           case 'pace': {
@@ -1687,6 +1738,7 @@ export function createBrowser(deps: BrowserDeps) {
       },
       close() {
         leave()
+        endFilms(viewer)
         for (const id of [...viewer.tools]) closeTools(id)
         desk.viewers.delete(viewer)
       },

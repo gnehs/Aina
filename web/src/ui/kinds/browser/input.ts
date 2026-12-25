@@ -84,20 +84,25 @@ export function takeInput({ canvas, field, size, touch, send, press, menu, copy,
       dy: 0,
       ...more,
     })
-  /** Moves and scrolling come faster than a page needs them: one of each per frame, wheel steps added up. */
+  /**
+   * Moves and scrolling come faster than a page needs them: the first goes at once, and after that one of each
+   * per frame, wheel steps added up.
+   */
   let frame = 0
   let move: (() => void) | null = null
   let wheel: { p: At; dx: number; dy: number; modifiers: number } | null = null
   const flush = () => {
-    cancelAnimationFrame(frame)
-    frame = 0
     move?.()
     move = null
     if (wheel) mouse('wheel', wheel.p, { dx: wheel.dx, dy: wheel.dy, modifiers: wheel.modifiers })
     wheel = null
   }
+  const next = () => {
+    frame = move || wheel ? requestAnimationFrame(next) : 0
+    flush()
+  }
   const soon = () => {
-    if (!frame) frame = requestAnimationFrame(flush)
+    if (!frame) next()
   }
   const roll = (p: At, dx: number, dy: number, modifiers = 0) => {
     wheel = { p, dx: (wheel?.dx ?? 0) + dx, dy: (wheel?.dy ?? 0) + dy, modifiers }

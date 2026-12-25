@@ -59,7 +59,9 @@ docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
 
 ## 显卡加速
 
-加速的是网页本身的绘制（Intel 另外包括视频解码）。传到你画面上的图像仍然由 Chromium 用 CPU 压成 JPEG，但显卡省下的 CPU 让 Aina 能传更多张：有用上显卡时每秒最多 60 张，高分辨率屏幕 30 张，没有时 20 张。网络或设备跟不上时会跳过一些画面，不会越来越慢。
+加速的是网页本身的绘制（Intel 另外包括视频解码）。传到你画面上的图像仍然由 Chromium 用 CPU 压成 JPEG，但显卡省下了绘制的 CPU。有没有显卡，Aina 每秒都最多传 60 张。CPU、网络或设备跟不上时会跳过一些画面，不会越来越慢，画面也会自动变轻。
+
+在高分辨率屏幕上，滚动时传的是一般分辨率，画面才跟得上手。停下来就会变回清晰。
 
 用 NVIDIA 而且用 HTTPS（或 `localhost`）打开 Aina 时，画面会再由显卡编成 H.264，流量少很多。用 HTTP 打开时浏览器不提供需要的解码功能，所以仍然传 JPEG。容器的 `NVIDIA_DRIVER_CAPABILITIES` 要有 `compute` 和 `video`，`compose.gpu-nvidia.yaml` 已经写好，自己写设置的要加上。编码或播放做不到时会自动改回 JPEG，记录里会有 `film:` 开头的一行：编不出来记在 `browser`，观看的设备播不出来记在 `aina`。
 

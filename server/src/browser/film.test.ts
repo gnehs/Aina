@@ -48,6 +48,10 @@ test('each person has a film of their own, and it starts anew when its program e
     expect(await Promise.all([picture('ann', 'die'), picture('ann', 'a4')])).toEqual([null, null])
     expect(await picture('ann', 'a5')).toEqual([true, 'a5'])
     expect(await picture('bob', 'b2')).toEqual([false, 'b2'])
+    films.end('bob')
+    films.end('nobody')
+    expect(await picture('bob', 'b3')).toEqual([true, 'b3'])
+    expect(await picture('ann', 'a6')).toEqual([false, 'a6'])
   } finally {
     films.stop()
   }

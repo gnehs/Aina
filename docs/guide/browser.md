@@ -69,7 +69,9 @@ Change these under “Settings → Browser”. For ranges and defaults, see [All
 
 ## Graphics acceleration
 
-This speeds up drawing the web pages themselves (and on Intel, decoding video). Chromium still uses the CPU to compress the picture sent to you as JPEG, but the CPU time that the graphics card saves lets Aina send more frames: up to 60 per second with a graphics card in use, 30 on high-resolution screens, and 20 without one. When the network or your device can’t keep up, some frames are skipped, so it never falls further and further behind.
+This speeds up drawing the web pages themselves (and on Intel, decoding video). Chromium still uses the CPU to compress the picture sent to you as JPEG, but the graphics card saves the CPU time of drawing. Aina sends up to 60 frames per second either way. When the CPU, the network or your device can’t keep up, some frames are skipped, so it never falls further and further behind, and the picture becomes lighter by itself.
+
+On a high-resolution screen, the picture has normal resolution while you scroll, so that it follows your hand sooner. It’s sharp again as soon as you stop.
 
 With NVIDIA, and with Aina opened over HTTPS (or on `localhost`), the graphics card also encodes the picture as H.264, which uses much less bandwidth. Over HTTP, browsers don’t offer the decoder this needs, so the picture is still sent as JPEG. The container’s `NVIDIA_DRIVER_CAPABILITIES` has to include `compute` and `video`. `compose.gpu-nvidia.yaml` already does, so add them if you write your own configuration. If encoding or playing doesn’t work, Aina goes back to JPEG by itself, and the log has a line that starts with `film:`. Encoding problems are logged by `browser`, and problems playing it on the viewer’s device by `aina`.
 

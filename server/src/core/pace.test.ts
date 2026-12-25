@@ -93,7 +93,7 @@ function twentyMinutes(o: { read: number; scroll: number; full: number; light: n
       next = null
     }
     const scrolls = at % ((o.read + o.scroll) * 1000) >= o.read * 1000
-    if (scrolls && at - drew >= Math.max(pace.light ? 100 : 50, o.everyMs ?? 0)) {
+    if (scrolls && at - drew >= Math.max(pace.light ? 33 : 17, o.everyMs ?? 0)) {
       drew = at
       if (!sent) sent = send(at, at)
       else {
