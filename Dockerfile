@@ -224,6 +224,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10m --retries=3 \
 	CMD bun -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["bun", "server/src/main.ts"]
+# The commit this image is of, for the About page: a file, as it is not a setting. Empty when not given. Last,
+# so that a new commit makes only this layer anew.
+ARG AINA_COMMIT=
+RUN printf %s "$AINA_COMMIT" > /app/commit
 
 # What is needed to run the published images with compose, without the source: deploy/publish.sh
 # pushes it as aina-deploy, and docs/guide/install.md says how to take the files out of it.
@@ -266,3 +270,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10m --retries=3 \
 	CMD bun -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["bun", "server/src/main.ts"]
+# The commit this image is of, for the About page: a file, as it is not a setting. Empty when not given. Last,
+# so that a new commit makes only this layer anew.
+ARG AINA_COMMIT=
+RUN printf %s "$AINA_COMMIT" > /app/commit
