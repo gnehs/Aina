@@ -8,6 +8,7 @@ export type Route =
   | NodeRoute
   | FilesRoute
   | { name: 'automation'; projectId: ProjectId }
+  | { name: 'passwords'; projectId: ProjectId }
 
 /**
  * `tableId`: the table of a database to show. Left out: the one last looked at.
@@ -42,6 +43,7 @@ export const filesRoute = (projectId: ProjectId, folder = '', more: Partial<File
 })
 
 export const automationRoute = (projectId: ProjectId): Route => ({ name: 'automation', projectId })
+export const passwordsRoute = (projectId: ProjectId): Route => ({ name: 'passwords', projectId })
 
 /**
  * The sections of the settings dialog. Each has an address, so links, reloads and the trip to an identity
@@ -96,6 +98,7 @@ export function parseRoute(path: string, search = ''): Route {
       })
     }
     if (parts[2] === 'automation') return automationRoute(projectId)
+    if (parts[2] === 'passwords') return passwordsRoute(projectId)
     return { name: 'project', projectId, ...(query.has('draft') ? { draft: true } : {}) }
   }
   return { name: 'home' }
@@ -170,6 +173,8 @@ function pathOf(route: Route): string {
     }
     case 'automation':
       return `/p/${encodeURIComponent(route.projectId)}/automation`
+    case 'passwords':
+      return `/p/${encodeURIComponent(route.projectId)}/passwords`
     case 'files': {
       const path = ['p', route.projectId, 'files', ...route.folder.split('/').filter(Boolean)]
       const query = route.trash ? '?trash' : route.fileId ? `?file=${encodeURIComponent(route.fileId)}` : ''

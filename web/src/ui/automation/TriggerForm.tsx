@@ -1,3 +1,4 @@
+import '../../styles/passwords.css'
 import { Button } from '@aina/ui'
 import { TimeField } from '@aina/ui/date'
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
@@ -7,6 +8,7 @@ import type { Project } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
+import { PasswordsLink } from '../passwords/PasswordsLink'
 import { AppFields, useApps } from './AppFields'
 import type { Trigger } from './AutomationPage'
 import { cronOf, type Picked, type Preset, presets, readSchedule } from './schedule'
@@ -48,7 +50,9 @@ export function TriggerForm({
   const [timezone, setTimezone] = useState(source?.kind === 'cron' ? source.timezone : 'Asia/Taipei')
   const [method, setMethod] = useState<string>(call?.method ?? 'POST')
   const [forward, setForward] = useState(call?.forward ?? false)
-  const [secrets, setSecrets] = useState<Usable>([])
+  /** null until they are read. */
+  const [keys, setKeys] = useState<Usable | null>(null)
+  const secrets = keys ?? []
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>({})
   const [busy, setBusy] = useState(false)
   const cron = cronOf(picked)
@@ -56,7 +60,7 @@ export function TriggerForm({
 
   useEffect(() => {
     first.current?.focus()
-    api.call('secrets.of_project', { projectId: project.id }).then((r) => setSecrets(r.usable), reportFailure)
+    api.call('secrets.of_project', { projectId: project.id }).then((r) => setKeys(r.usable), reportFailure)
   }, [project.id])
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -308,6 +312,11 @@ export function TriggerForm({
               <small className="aina-hint" id={`${id}-secretId-hint`}>
                 {f.secretHint}
               </small>
+              {keys?.length === 0 ? (
+                <small className="aina-hint">
+                  <PasswordsLink projectId={project.id}>{f.addSecret}</PasswordsLink>
+                </small>
+              ) : null}
               {problem('secretId')}
             </div>
             {plain.has(method) ? null : (

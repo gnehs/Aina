@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import type { SiteOptions } from '../app'
-import { type AddressId, type BuildId, newId, type ProjectId } from '../core/ids'
+import { type AddressId, type BuildId, newId, type ProjectId, type SecretId } from '../core/ids'
 import { ProgramFailure } from '../programs/wire'
 import type { Failpoint } from '../store/failpoint'
 import type { DataPaths } from '../store/paths'
@@ -228,6 +228,13 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
     sealed: mark,
     updatedBy: ann.id,
     updatedAt: new Date().toISOString(),
+  })
+  const login = await w.ok<{ id: SecretId }>(ann.session, 'secrets.save_project_login', {
+    ...{ projectId: project, name: `${mark} 帳號`, sites: [site], username: mark, password: `${mark} password` },
+  })
+  aina.appLogins.save({
+    ...{ nodeId: page, projectId: project, connection: mark, holder: 'project', url: mark, secretId: login.id },
+    ...{ updatedBy: ann.id, updatedAt: new Date().toISOString() },
   })
   return {
     project,

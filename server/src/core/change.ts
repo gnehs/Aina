@@ -203,8 +203,13 @@ export type ChangeDetail =
   | { readonly change: 'automation_site'; readonly site: string; readonly allowed: boolean }
   /** No longer written: from when a trigger could wake an agent. Kept so that history still reads. */
   | { readonly change: 'wake_consent'; readonly name: string; readonly agent: string; readonly allowed: boolean }
-  /** A project's secret, by its name. */
-  | { readonly change: 'secret'; readonly name: string; readonly did: 'created' | 'changed' | 'deleted' }
+  /** A project's key or login, by its name. Those written down before there were logins have no `kind`. */
+  | {
+      readonly change: 'secret'
+      readonly kind?: 'key' | 'login'
+      readonly name: string
+      readonly did: 'created' | 'changed' | 'deleted'
+    }
 
 /** What a write did to the columns of a table, and its first rows and cells in words. The counts are of all. */
 export type TableChange = {

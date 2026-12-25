@@ -158,7 +158,7 @@ export function createAutomation(deps: {
     return { kind: 'person', userId, name: aina.user(userId)?.name ?? '' }
   }
   const secretOf = (t: Trigger, id: SecretId) =>
-    aina.secrets.of({ project: t.projectId }).find((s) => s.id === id) ?? null
+    aina.secrets.keys({ project: t.projectId }).find((s) => s.id === id) ?? null
   const approved = (project: ProjectId, target: Target) => store.sites(project).some((s) => siteCovers(s, target))
   const targetOf = (url: string) => readTarget(url)?.target ?? null
 
@@ -510,7 +510,7 @@ export function createAutomation(deps: {
     if (!target) return wrong('url', problems.url)
     if (deps.outbound.neverTo(target)) return wrong('url', text.automation.problems.address_never)
     const secretId = a.secretId ?? null
-    const secret = secretId && aina.secrets.of({ project: h.project.id }).find((s) => s.id === secretId)
+    const secret = secretId && aina.secrets.keys({ project: h.project.id }).find((s) => s.id === secretId)
     if (secretId && !secret) return wrong('secretId', problems.secret)
     if (secret && !secrets.covers(secret)(target)) {
       return wrong('url', text.secrets.problems.notThere(target.host, secret.sites))

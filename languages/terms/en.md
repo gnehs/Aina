@@ -32,7 +32,9 @@ One Chinese term, one English term, everywhere: web, server, `ui`, skills and do
 | 使用中 | active | |
 | 封存 / 取消封存 | archive / unarchive | |
 | 自動化、排程、執行紀錄 | automation, schedule, run history | The page is “Automation” |
-| 密鑰、金鑰、主金鑰 | secret, key, master key | |
+| 密碼管理器 | password manager | |
+| 帳號密碼 | login | A saved username and password. The verb is still “sign in” |
+| 金鑰、主金鑰 | key, master key | “secret” only for what Chinese still calls 密鑰, such as a webhook URL or a client secret. `list_secrets` and `secretId` keep their names |
 | 簽章 | signature, signing key | |
 | 允許、同意、開放 / 收回、作廢 | allow / revoke | |
 | 核准 / 拒絕 | approve / decline | “Approve once” for buttons on web pages |
@@ -58,7 +60,7 @@ One Chinese term, one English term, everywhere: web, server, `ui`, skills and do
 | 推送、宣告、退回 | push, declare, refuse | For agents: a write is “refused” |
 | 詳細資訊、使用說明 | Details, the guide | |
 
-Settings: Profile, Sign-in methods, Devices, Agents, Secrets, Accounts and invites, Sign-in and SSO, Address and proxy, Files, Browser, Terminal, Internal network and DNS, Logs and other. A path is “Settings → Sign-in and SSO”.
+Settings: Profile, Sign-in methods, Devices, Agents, Password manager, Accounts and invites, Sign-in and SSO, Address and proxy, Files, Browser, Terminal, Internal network and DNS, Logs and other. A path is “Settings → Sign-in and SSO”.
 
 Sections of the guide: “Browser”, “Terminal”, “All settings”, “Isolation of child processes”, “The kernel app backends need”, “Updating compose.yaml”, “Graphics acceleration”.
 

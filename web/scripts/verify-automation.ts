@@ -3,7 +3,8 @@
  * address called by a schedule and forwards what a webhook receives. Her agent makes an automation of its
  * own through MCP, which waits for her because it goes somewhere new. Archiving stops all of it and then
  * asks what to start again.
- * Secrets are kept in the settings and in the project. Then a phone in the dark theme.
+ * Logins and keys are kept in the password manager, in the settings and of the project. Then a phone in the dark
+ * theme.
  *
  * Nothing goes to the internet. The schedules are run by hand: their times are for the server's tests,
  * which have a clock of their own.
@@ -17,7 +18,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { chromium, type Page } from 'playwright'
+import { chromium, type Locator, type Page } from 'playwright'
 import {
   assert,
   call,
@@ -49,6 +50,8 @@ const { step, open, shot, finish } = createScript({
     asks: 'automation-asks',
     reopen: 'automation-reopen',
     secrets: 'automation-secrets',
+    passwords: 'automation-passwords',
+    'passwords-mobile-dark': 'automation-passwords-mobile-dark',
     'desktop-dark': 'automation-desktop-dark',
     'mobile-dark': 'automation-mobile-dark',
     'mobile-form': 'automation-mobile-form',
@@ -130,6 +133,8 @@ try {
     await main.getByRole('button', { name: '新增', exact: true }).click()
     await main.getByLabel('名稱').and(page.locator(':focus')).waitFor()
     await main.getByLabel('名稱').fill('每天早上查票價')
+    // With no key yet, the form says where one is added.
+    await main.getByRole('link', { name: '到密碼管理器新增金鑰' }).waitFor()
     await main.getByLabel('時間', { exact: true }).fill('07:00')
     await main.getByText(/接下來：.*07:00、.*07:00、.*07:00/).waitFor()
     await main.getByLabel('多久一次').selectOption({ label: '自訂' })
@@ -164,7 +169,7 @@ try {
     await main.getByLabel('標頭（選填）').fill('Authorization: Bearer abc')
     await main.getByLabel('把 webhook 收到的內容原樣轉送').check()
     await main.getByRole('button', { name: '儲存' }).click()
-    await main.getByText('登入用的標頭請改用密鑰').waitFor()
+    await main.getByText('登入用的標頭請改用金鑰').waitFor()
     await main.getByLabel('標頭（選填）').and(page.locator(':focus')).waitFor()
     await main.getByLabel('標頭（選填）').fill('X-Source: aina')
     await main.getByRole('button', { name: '儲存' }).click()
@@ -237,32 +242,103 @@ try {
     await dismissToasts(page)
   })
 
-  await step(page, '密鑰：個人的在設定，專案的在自動化頁，存好後看不到內容', async () => {
-    await openSettings(page, '密鑰')
+  const PASSWORD = 'made-up-password-1'
+  /** Fills the form that is open for a login. */
+  const fillLogin = async (at: Locator, name: string, username: string, site: string) => {
+    await at.getByLabel('名稱').fill(name)
+    await at.getByLabel('帳號', { exact: true }).fill(username)
+    await at.getByLabel('密碼', { exact: true }).fill(PASSWORD)
+    await at.getByLabel('能送往的網站').fill(site)
+    await at.getByRole('button', { name: '儲存' }).click()
+  }
+  const noValue = async () => {
+    const shown = await page.evaluate(
+      () => document.documentElement.outerHTML + [...document.querySelectorAll('input')].map((i) => i.value).join(' '),
+    )
+    assert(!shown.includes('made-up'), 'a password or a key is on the page')
+  }
+
+  await step(page, '密碼管理器在設定裡：先選帳號密碼，存好後看不到密碼，改網站要重填', async () => {
+    await openSettings(page, '密碼管理器')
     const dialog = settingsDialog(page)
-    await dialog.getByRole('button', { name: '新增密鑰' }).click()
-    await dialog.getByLabel('名稱').fill('GitHub（只能讀）')
-    await dialog.getByLabel('密鑰', { exact: true }).fill('ghp_made-up-for-this-test')
-    await dialog.getByLabel('能送往的網站').fill('localhost')
-    await dialog.getByRole('button', { name: '儲存' }).click()
+    await dialog.getByRole('button', { name: '新增', exact: true }).click()
+    assert(await dialog.getByRole('radio', { name: '帳號密碼' }).isChecked(), 'a login is not first')
+    await fillLogin(dialog, '電子發票', 'ann@example.com', 'localhost')
     await dialog.getByText('「localhost」不是網域').waitFor()
+    await dialog.getByLabel('能送往的網站').fill('www.example.com')
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await dialog.getByText('帳號 ann@example.com').waitFor()
+    await dialog.getByText('送往 www.example.com').waitFor()
+    await noValue()
+    await dialog.getByRole('button', { name: '修改「電子發票」' }).click()
+    await dialog.getByLabel('能送往的網站').fill('other.example.com')
+    await dialog.getByRole('button', { name: '儲存' }).click()
+    await dialog.getByLabel('密碼', { exact: true }).and(page.locator('[aria-invalid="true"]:focus')).waitFor()
+    await dialog.getByRole('button', { name: '取消' }).click()
+
+    await dialog.getByRole('button', { name: '新增', exact: true }).click()
+    await dialog.getByRole('radio', { name: '金鑰' }).check()
+    // Choosing with the keys stays on the choice.
+    await dialog.getByRole('radio', { name: '金鑰' }).and(page.locator(':focus')).waitFor()
+    await dialog.getByLabel('名稱').fill('GitHub（只能讀）')
+    await dialog
+      .getByLabel('金鑰', { exact: true })
+      .and(page.locator('input[type="password"]'))
+      .fill('ghp_made-up-for-this-test')
     await dialog.getByLabel('能送往的網站').fill('api.github.com')
     await dialog.getByRole('button', { name: '儲存' }).click()
     await dialog.getByText('送往 api.github.com').waitFor()
-    assert(!(await page.content()).includes('ghp_made-up'), 'the secret is still on the page')
+    await noValue()
     await dismissToasts(page)
     await shot(page, 'secrets')
     await closeSettings(page)
-    await main.getByRole('button', { name: '新增密鑰' }).click()
+  })
+
+  await step(page, '專案的密碼管理器在專案選單裡，AI 夥伴只知道金鑰', async () => {
+    await page.goto(`${BASE}/p/${projectId}`)
+    await main.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
+    await page.getByRole('menuitem', { name: '密碼管理器' }).click()
+    await main.getByText('還沒有帳號密碼或金鑰').waitFor()
+    assert(page.url() === `${BASE}/p/${projectId}/passwords`, page.url())
+    await main.getByRole('button', { name: '新增', exact: true }).click()
+    await fillLogin(main, '訂房帳號', 'trip@example.com', 'booking.example.com')
+    await main.getByText('帳號 trip@example.com').waitFor()
+    await main.getByRole('button', { name: '新增', exact: true }).click()
+    await main.getByRole('radio', { name: '金鑰' }).check()
     await main.getByLabel('名稱').fill('訂房網站')
-    await main.getByLabel('密鑰', { exact: true }).fill('another-made-up-key')
+    await main.locator('input[name="value"]').fill('another-made-up-key')
     await main.getByLabel('能送往的網站').fill('api.example.com')
     await main.getByRole('button', { name: '儲存' }).click()
     await main.getByText('送往 api.example.com').waitFor()
+    await noValue()
     assert(mcp, 'no MCP client')
     const seen = JSON.stringify(must(await tool(mcp, 'list_secrets', {})))
     assert(seen.includes('GitHub') && seen.includes('訂房網站') && !seen.includes('made-up'), seen)
+    assert(!seen.includes('訂房帳號') && !seen.includes('電子發票'), seen)
     await dismissToasts(page)
+    await shot(page, 'passwords')
+    // Each kind has its picture, which the build brings only for names it can read.
+    assert((await main.locator('.secrets .item > svg > *').count()) >= 2, 'no picture of the kind')
+    await checkNoOverflow(page, 'main')
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    await phone.page.goto(`${BASE}/p/${projectId}/passwords`)
+    await phone.page.getByRole('main').getByRole('button', { name: '新增', exact: true }).tap()
+    await dismissToasts(phone.page)
+    await checkNoOverflow(phone.page, 'main')
+    await shot(phone.page, 'passwords-mobile-dark')
+    const faded = await checkIconsOpaque(phone.page)
+    assert(faded.length === 0, faded.join('; '))
+    await phone.context.close()
+
+    // The automations' page leads here, and no longer keeps keys itself.
+    await show()
+    assert((await main.getByText('送往 api.example.com').count()) === 0, 'keys are still on the automations page')
+    await main.getByRole('link', { name: '密碼管理器' }).click()
+    await main.getByText('帳號 trip@example.com').waitFor()
+    await show()
   })
 
   await step(page, '封存後 webhook 回 410，取消封存後讓人勾選要開哪些', async () => {

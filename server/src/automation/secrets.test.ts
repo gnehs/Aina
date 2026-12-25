@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { openDb } from '../store/sqlite'
 import { hour, setup, stopServices, webhook } from '../testing/automation'
 import { cleanupTempDirs } from '../testing/tmp'
 
@@ -53,7 +54,7 @@ test('aina sends the request with the secret in its header, and takes it out of 
   expect(x.service.received[0]?.headers['content-type']).toBe('application/json')
   expect(answer.status).toBe(201)
   expect(answer.body).toContain('the rest')
-  expect(answer.body?.match(/〔密鑰〕/g)).toHaveLength(5)
+  expect(answer.body?.match(/〔金鑰〕/g)).toHaveLength(5)
   const all = JSON.stringify(answer)
   for (const form of [value, encodeURIComponent(value), Buffer.from(value).toString('hex')])
     expect(all).not.toContain(form)
@@ -93,7 +94,7 @@ test('a call takes a secret along to its own sites and leaves it at home for the
   expect(
     await x.w.ok(x.ann.session, 'automation.run_detail', { projectId: x.projectId, runId: run?.id }),
   ).toMatchObject({
-    response: '〔密鑰〕',
+    response: '〔金鑰〕',
   })
   x.w.close()
 })
@@ -125,7 +126,12 @@ test("a personal secret is for its person's agents alone; a project's is set by 
   const viewer = x.w.user('小希')
   x.w.grant(viewer, x.projectId, 'view', x.ann)
   const seen = await x.w.ok(viewer.session, 'secrets.of_project', { projectId: x.projectId })
-  expect(seen).toEqual({ manages: false, names: [{ id: shared.id, name: '專案的' }], secrets: [], usable: [] })
+  expect(seen).toEqual({
+    manages: false,
+    names: [{ kind: 'key', id: shared.id, name: '專案的' }],
+    secrets: [],
+    usable: [],
+  })
   const change = { projectId: x.projectId, secretId: shared.id, ...secret(x, { name: '專案的' }) }
   expect(await x.w.invoke(bo.session, 'secrets.save_project', change)).toMatchObject({ ok: false })
   expect(await x.w.invoke(x.bot, 'secrets.save_project', change)).toMatchObject({ ok: false })
@@ -247,4 +253,38 @@ test('with another master key nothing is sent, and each says that it has to be g
     triggers: [{ id: t.id, standing: { code: 'secret_unreadable' } }],
   })
   w.close()
+})
+
+test('a secret from before the password manager is a key, goes out as it did and never turns into a login', async () => {
+  const x = await setup()
+  const mine = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_mine', secret(x))
+  const about = { projectId: x.projectId, ...secret(x, { name: '專案的' }) }
+  const shared = await x.w.ok<{ id: string }>(x.ann.session, 'secrets.save_project', about)
+  const t = await x.save(x.ann.session, {
+    name: '呼叫',
+    source: webhook,
+    action: x.call('/v1', { secretId: shared.id }),
+  })
+  x.w.close()
+  // aina.db as the version before left it.
+  const db = openDb(join(x.w.dir, 'aina.db'))
+  db.exec(`
+    DROP TABLE app_logins;
+    ALTER TABLE secrets DROP COLUMN kind;
+    DELETE FROM _aina_migrations WHERE set_name = 'aina' AND version >= 12;
+  `)
+  db.close()
+  x.w.reopen()
+
+  const listed = await x.w.ok<{ secrets: object[] }>(x.ann.session, 'secrets.mine', {})
+  expect(listed.secrets).toMatchObject([{ id: mine.id, kind: 'key', name: 'Example API', readable: true }])
+  expect(await x.w.ok(x.bot, 'secrets.send', send(x, mine.id))).toMatchObject({ status: 200 })
+  await x.act(x.ann.session, 'run', { triggerId: t.id })
+  await x.round()
+  expect(x.service.received.map((r) => r.headers.authorization)).toEqual([`Bearer ${value}`, `Bearer ${value}`])
+  const login = { name: '帳號', sites: ['www.example.com'], username: 'ann', password: 'password-1' }
+  expect(await x.w.invoke(x.ann.session, 'secrets.save_my_login', { ...login, secretId: mine.id })).toMatchObject({
+    error: { code: 'not_found' },
+  })
+  x.w.close()
 })

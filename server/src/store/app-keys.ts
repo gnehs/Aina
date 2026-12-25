@@ -5,7 +5,7 @@ import type { Db } from './sqlite'
 /** What goes with a project (belongings.ts). */
 export const appKeyRows: readonly ProjectRows[] = [{ table: 'app_keys', where: 'project_id = ?' }]
 
-/** Whose key it is: one person's, or the one the project's owner pasted for everybody. */
+/** Whose key or login it is: one person's, or the one the project's owner gave for everybody. */
 export type KeyHolder = UserId | 'project'
 
 export type AppKey = {

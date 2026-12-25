@@ -1,7 +1,9 @@
 /**
- * Other services' keys that people hand to aina. There is one way to use one: aina sends the request
- * itself, to the sites the key's owner named, in the header they named. Agents and members see a name;
- * the value leaves this file only for the wire, and what comes back has it taken out.
+ * The password manager: other services' keys and logins that people hand to aina. There is one way to use
+ * one: aina sends the request itself, to the sites its owner named. A key goes in the header they named, for
+ * agents and automations. A login goes in the body of what an app's server side sends (app-connections.ts),
+ * and agents and automations do not learn that there is one. Neither value leaves aina but for the wire, and
+ * what comes back has it taken out.
  */
 import type { WriteMeta } from '../changes/committer'
 import { atLeast } from '../core/access'
@@ -16,10 +18,10 @@ import { text } from '../core/text'
 import type { Gate, Handle } from '../gate/gate'
 import type { AgentFacts, AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
-import type { SecretOwner, SecretRow, SecretUse } from '../store/secrets'
+import type { KeyRow, LoginRow, SecretOwner, SecretRow, SecretUse } from '../store/secrets'
 import type { Vault } from '../store/vault'
 import { createMask } from './mask'
-import { type Outbound, type OutRequest, readTarget, type Sent } from './outbound'
+import { type Outbound, type OutRequest, readTarget, type Sent, type Streamed } from './outbound'
 import { eventRecord } from './services'
 import { createWindow } from './window'
 
@@ -27,21 +29,29 @@ export const secretPolicy = {
   perOwner: 100,
   minChars: 8,
   maxChars: 8_000,
+  /** Shorter, a password could not be told from other text in an answer (mask.ts). */
+  minPasswordChars: 6,
+  maxPasswordChars: 1_000,
+  maxUsernameChars: 300,
   maxSites: 20,
   sendsPerMinute: 60,
   /** What one answer gives an agent, in characters. */
   answerChars: 60_000,
 } as const
 
-export type SecretInput = {
-  readonly secretId?: SecretId | undefined
-  readonly name: string
-  readonly sites: readonly string[]
-  readonly header: string
-  readonly prefix: string
-  /** Left out: the one already there stays, as long as where it goes stays too. */
-  readonly value?: string | undefined
-}
+type About = { readonly secretId?: SecretId | undefined; readonly name: string; readonly sites: readonly string[] }
+/** `value` or `password` left out: the one already there stays, as long as where it goes stays too. */
+export type SecretInput = About &
+  (
+    | {
+        readonly kind: 'key'
+        readonly header: string
+        readonly prefix: string
+        readonly value?: string | undefined
+      }
+    | { readonly kind: 'login'; readonly username: string; readonly password?: string | undefined }
+  )
+export type Login = { readonly username: string; readonly password: string }
 export type SendInput = {
   readonly secretId: SecretId
   readonly method: string
@@ -73,6 +83,7 @@ export function createSecrets(deps: {
 }) {
   const { aina, gate, vault } = deps
   const place = (id: SecretId) => `secret:${id}`
+  const loginPlace = (id: SecretId) => `login:${id}`
   const sends = createWindow(secretPolicy.sendsPerMinute, 60_000)
 
   /** What is out with a secret of a project. */
@@ -81,7 +92,7 @@ export function createSecrets(deps: {
   const covers = (s: SecretRow) => (target: Target) => s.sites.some((site) => siteCovers(site, target))
 
   /** Ready for the wire, or null when the master key no longer opens it. */
-  function forSending(s: SecretRow): Pick<OutRequest, 'secret' | 'mask'> | null {
+  function forSending(s: KeyRow): Pick<OutRequest, 'secret' | 'mask'> | null {
     const value = vault.open(place(s.id), s.sealed)
     if (value === null) return null
     return {
@@ -89,55 +100,101 @@ export function createSecrets(deps: {
       mask: createMask(s.prefix, value),
     }
   }
-  const noteUse = (s: SecretRow, by: SecretUse['by'], method: string, url: string, sent: Sent) =>
+  const noteUse = (s: SecretRow, by: SecretUse['by'], method: string, url: string, sent: Sent | Streamed) =>
     aina.secrets.noteUse(s.id, {
       at: deps.now().toISOString(),
       by,
       method,
-      host: sent.host ?? readTarget(url)?.target.host ?? '',
+      host: ('host' in sent && sent.host) || (readTarget(url)?.target.host ?? ''),
       result: sent.ok ? String(sent.status) : sent.problem,
     })
 
-  const readable = (s: SecretRow) => vault.open(place(s.id), s.sealed) !== null
-  const about = (s: SecretRow) => ({ id: s.id, name: s.name, sites: s.sites, header: s.header })
-  /** For whoever may change it. The value is not here: nobody gets it back. */
-  const full = (s: SecretRow) => ({
-    ...about(s),
-    prefix: s.prefix,
-    updatedAt: s.updatedAt,
-    readable: readable(s),
-    uses: aina.secrets.uses(s.id),
-  })
+  /** null when the master key no longer opens it. */
+  function openLogin(s: LoginRow): Login | null {
+    const sealed = vault.open(loginPlace(s.id), s.sealed)
+    if (sealed === null) return null
+    const [username, password] = JSON.parse(sealed) as [string, string]
+    return { username, password }
+  }
+
+  const readable = (s: KeyRow) => vault.open(place(s.id), s.sealed) !== null
+  const about = (s: KeyRow) => ({ id: s.id, name: s.name, sites: s.sites, header: s.header })
+  /** For whoever may change it. No key and no password is here: nobody gets one back. */
+  const full = (s: SecretRow) => {
+    const kept = { updatedAt: s.updatedAt, uses: aina.secrets.uses(s.id) }
+    if (s.kind === 'key') return { kind: s.kind, ...about(s), prefix: s.prefix, readable: readable(s), ...kept }
+    const username = openLogin(s)?.username ?? null
+    return { kind: s.kind, id: s.id, name: s.name, sites: s.sites, username, readable: username !== null, ...kept }
+  }
+
+  const wrong = (path: string, message: string) => fail.invalid([{ path, message }])
+  // Whoever takes a project over must not be able to have its old keys and logins sent to themselves, so
+  // where one goes changes only together with what goes.
+  const sameSites = (sites: readonly string[], before: SecretRow) => before.sites.join() === sites.join()
+
+  function sealKey(
+    id: SecretId,
+    input: Extract<SecretInput, { kind: 'key' }>,
+    sites: readonly string[],
+    before: KeyRow | null,
+  ): Pick<KeyRow, 'kind' | 'header' | 'prefix' | 'sealed'> {
+    const { problems } = text.secrets
+    const { header, prefix } = input
+    if (!isHeaderName(header) || reservedHeader(header)) wrong('header', problems.header)
+    const kept = before?.header === header && before.prefix === prefix && sameSites(sites, before) ? before : null
+    const value = input.value?.trim()
+    if (!value) {
+      return {
+        kind: 'key',
+        header,
+        prefix,
+        sealed: kept?.sealed ?? wrong('value', before ? problems.valueAgain : problems.value),
+      }
+    }
+    if (value.length < secretPolicy.minChars || !/^[\x20-\x7e]+$/.test(value)) wrong('value', problems.value)
+    return { kind: 'key', header, prefix, sealed: vault.seal(place(id), value) }
+  }
+
+  function sealLogin(
+    id: SecretId,
+    input: Extract<SecretInput, { kind: 'login' }>,
+    sites: readonly string[],
+    before: LoginRow | null,
+  ): Pick<LoginRow, 'kind' | 'sealed'> {
+    const { problems } = text.secrets
+    const username = input.username.trim()
+    // A line's end would let what is written into a form's part begin another.
+    if (!username || /\p{Cc}/u.test(username)) wrong('username', problems.username)
+    // Not trimmed: a space may be part of it.
+    const { password } = input
+    if (password && (password.length < secretPolicy.minPasswordChars || !/^[\x20-\x7e]+$/.test(password))) {
+      wrong('password', problems.password(secretPolicy.minPasswordChars))
+    }
+    const kept = before && sameSites(sites, before) ? openLogin(before)?.password : undefined
+    const now = password || kept
+    if (!now) {
+      return wrong('password', before ? problems.passwordAgain : problems.password(secretPolicy.minPasswordChars))
+    }
+    return { kind: 'login', sealed: vault.seal(loginPlace(id), JSON.stringify([username, now])) }
+  }
 
   function save(owner: SecretOwner, session: Session, input: SecretInput): SecretRow {
     const { actor } = session
     if (actor.kind !== 'human') return fail.notFound()
     const own = aina.secrets.of(owner)
     const before = input.secretId ? (own.find((s) => s.id === input.secretId) ?? fail.notFound()) : null
+    if (before && before.kind !== input.kind) return fail.notFound()
     const { problems } = text.secrets
-    const wrong = (path: string, message: string) => fail.invalid([{ path, message }])
     if (!before && own.length >= secretPolicy.perOwner) fail.notAllowed(problems.tooMany(secretPolicy.perOwner))
     if (own.some((s) => s.name === input.name && s.id !== before?.id)) wrong('name', problems.nameTaken)
-    if (!isHeaderName(input.header) || reservedHeader(input.header)) wrong('header', problems.header)
     const sites = [...new Set(input.sites.map((s) => readDestination(s) ?? wrong('sites', problems.site(s))))].sort()
     if (!sites.length) wrong('sites', problems.noSite)
-    // Whoever takes a project over must not be able to have its old keys sent to themselves.
-    const sameWay =
-      before?.header === input.header && before.prefix === input.prefix && before.sites.join() === sites.join()
-    const value = input.value?.trim()
-    if (!value && (!before || !sameWay)) wrong('value', before ? problems.valueAgain : problems.value)
-    if (value && (value.length < secretPolicy.minChars || !/^[\x20-\x7e]+$/.test(value))) wrong('value', problems.value)
     const id = before?.id ?? newId.secret()
     const row: SecretRow = {
-      id,
-      owner,
-      name: input.name,
-      sites,
-      header: input.header,
-      prefix: input.prefix,
-      sealed: value || !before ? vault.seal(place(id), value ?? '') : before.sealed,
-      updatedBy: actor.userId,
-      updatedAt: deps.now().toISOString(),
+      ...{ id, owner, name: input.name, sites, updatedBy: actor.userId, updatedAt: deps.now().toISOString() },
+      ...(input.kind === 'key'
+        ? sealKey(id, input, sites, before?.kind === 'key' ? before : null)
+        : sealLogin(id, input, sites, before?.kind === 'login' ? before : null)),
     }
     aina.secrets.save(row)
     return row
@@ -156,28 +213,32 @@ export function createSecrets(deps: {
       const manages = h.role === 'owner' && h.session.actor.kind === 'human'
       return {
         manages,
-        names: rows.map((s) => ({ id: s.id, name: s.name })),
+        names: rows.map((s) => ({ kind: s.kind, id: s.id, name: s.name })),
         secrets: manages ? rows.map(full) : [],
-        usable: atLeast(h.role, 'develop') ? rows.map((s) => ({ ...about(s), readable: readable(s) })) : [],
+        usable: atLeast(h.role, 'develop')
+          ? aina.secrets.keys({ project: h.project.id }).map((s) => ({ ...about(s), readable: readable(s) }))
+          : [],
       }
     },
     save(h: Handle<'write', 'owner'>, meta: WriteMeta, input: SecretInput) {
-      const detail = { change: 'secret', name: input.name, did: input.secretId ? 'changed' : 'created' } as const
+      const did = input.secretId ? 'changed' : 'created'
+      const detail = { change: 'secret', kind: input.kind, name: input.name, did } as const
       return { id: logged(h, meta, detail, () => save({ project: h.project.id }, h.session, input)).id }
     },
     remove(h: Handle<'manage', 'owner'>, meta: WriteMeta, id: SecretId) {
       const row = aina.secrets.of({ project: h.project.id }).find((s) => s.id === id) ?? fail.notFound()
-      logged(h, meta, { change: 'secret', name: row.name, did: 'deleted' }, () => aina.secrets.remove(id))
+      const detail = { change: 'secret', kind: row.kind, name: row.name, did: 'deleted' } as const
+      logged(h, meta, detail, () => aina.secrets.remove(id))
       return {}
     },
   }
 
-  /** The secret, if this agent may have it sent right now. */
-  function forAgent(session: Session, id: SecretId): { readonly row: SecretRow; readonly agent: AgentFacts } {
+  /** The key, if this agent may have it sent right now. */
+  function forAgent(session: Session, id: SecretId): { readonly row: KeyRow; readonly agent: AgentFacts } {
     const { actor } = session
     const agent = actor.kind === 'agent' ? aina.agent(actor.agentId) : null
     if (actor.kind !== 'agent' || !agent) return fail.notFound()
-    const row = aina.secrets.get(id) ?? fail.notFound()
+    const row = aina.secrets.key(id) ?? fail.notFound()
     if ('project' in row.owner) {
       const h = gate.open(session, row.owner.project, { mode: 'write', role: 'develop' })
       if (!h.ok) throw new Abort(h.error)
@@ -202,18 +263,18 @@ export function createSecrets(deps: {
       return {}
     },
 
-    /** What an agent can name in send_request: its person's own, and those of the projects it develops in. */
+    /** The keys an agent can name in send_request: its person's own, and those of the projects it develops in. */
     forAgent(session: Session) {
       const { actor } = session
       if (actor.kind !== 'agent') return fail.notFound()
-      const personal = actor.tokenProjects === 'all' ? aina.secrets.of({ user: actor.owner }) : []
+      const personal = actor.tokenProjects === 'all' ? aina.secrets.keys({ user: actor.owner }) : []
       const projects = gate.readable(session).filter((h) => atLeast(h.role, 'develop'))
       return {
         secrets: [
           ...personal.map((s) => ({ ...about(s), project: null })),
           ...projects.flatMap((h) =>
             aina.secrets
-              .of({ project: h.project.id })
+              .keys({ project: h.project.id })
               .map((s) => ({ ...about(s), project: { id: h.project.id, name: h.project.name } })),
           ),
         ],
@@ -259,7 +320,7 @@ export function createSecrets(deps: {
     for (const { project, stop } of sending) if (project === id) stop.abort()
   }
 
-  return { project, account, forSending, noteUse, covers, forget }
+  return { project, account, forSending, openLogin, noteUse, covers, forget }
 }
 export type Secrets = ReturnType<typeof createSecrets>
 
