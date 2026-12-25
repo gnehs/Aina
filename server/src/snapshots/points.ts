@@ -174,6 +174,10 @@ export async function extractSlowly(...args: Parameters<typeof extraction>): Pro
   }
 }
 
+export function hasPoint(points: Db, id: string): boolean {
+  return !!points.get('SELECT 1 AS x FROM point WHERE id = ?', [id])
+}
+
 export function storedPointIds(points: Db): string[] {
   return points.all<{ id: string }>('SELECT id FROM point').map((r) => r.id)
 }

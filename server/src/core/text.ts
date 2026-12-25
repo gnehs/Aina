@@ -1492,6 +1492,9 @@ const words = {
     },
     handOver: '把 url 原樣交給使用者，打開可以預覽再按「上線」。這一版只有專案擁有者能按，不用等。',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
+    /** A restore point made before a version went live, to whoever sees the app. */
+    pointName: (title: string, number: number) => `「${title}」第 ${number} 版上線前`,
+    noPointBack: '已經換回去了，但這次沒有建成還原點。請擁有者看伺服器的儲存空間',
     held: {
       person: '人推的版本由人自己上線',
       not_owners: '只有專案擁有者的 AI 夥伴能自己上線',
@@ -1504,6 +1507,7 @@ const words = {
       person_chose: '擁有者在這一版推上來之後，選了現在的版本',
       went_back: '換回舊版之後，這個 APP 自己的程式還沒有改過',
       not_back: '只能換回擁有者最後選的那一版，或那之後上線過的版本',
+      no_point: '建不出上線前的還原點，舊版照常。可能是伺服器的儲存空間滿了，請擁有者看過再上線',
       outdated: '這不是 repo 現在最新的程式。先用 get_app 看建置的結果',
     },
     access: {
@@ -1552,6 +1556,7 @@ ${lines}`,
       notAnApp: '這個節點不是 APP',
       noBuild: '找不到這個版本，或它沒有建置成功',
       alreadyLive: '這個版本已經在線上了',
+      noPoint: '建不出上線前的還原點，所以沒有上線，舊版照常。可能是伺服器的儲存空間滿了，原因寫在伺服器紀錄裡',
       notLive: '這個 APP 沒有上線，不需要下線',
       notBuiltYet: '還沒有建置，所以沒有版本可以上線。先用 get_app，它會等建置完成再回傳',
       nothingToPublish: '最近一次建置沒有成功，先用 get_app 看錯誤，修好再 push',

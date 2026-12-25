@@ -23,6 +23,7 @@ const causeName = {
   before_retire: '封存前自動建立',
   before_migration: '升級前自動建立',
   before_schema_change: '改欄位前自動建立',
+  before_publish: '上線前自動建立',
 } as const
 
 /** Rows by name: 「伏見稻荷」、「嵐山」等 5 列. Rows without a name only count. */

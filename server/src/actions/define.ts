@@ -1,7 +1,7 @@
 import type { WriteMeta, WriteTx } from '../changes/committer'
 import type { ProjectFacts, Role } from '../core/access'
 import type { Actor, ActorSnapshot, Session } from '../core/actor'
-import type { ProjectId, Rev, UserId } from '../core/ids'
+import type { NodeId, ProjectId, RestorePointId, Rev, UserId } from '../core/ids'
 import type { BasisSchema, z } from '../core/schema'
 import { translatedAmong } from '../core/speaking'
 import { text } from '../core/text'
@@ -107,10 +107,18 @@ export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = un
   /**
    * Whether to make a restore point of the project as it is before this write, for writes that throw
    * content away on purpose. The point is dropped again if the write is refused or changes nothing.
+   * With `app`, for a version of an app going live: `required` refuses the write when no point can be made.
    */
-  restorePointBefore?(view: ReadView, input: z.output<S> & WriteInput): boolean
-  /** Synchronous: it runs inside the project's single write transaction. Write only via tx.put / tx.del. */
-  run(tx: WriteTx, input: z.output<S> & WriteInput, prepared: P): O
+  restorePointBefore?(
+    view: ReadView,
+    input: z.output<S> & WriteInput,
+    prepared: P,
+  ): boolean | { readonly app: { readonly nodeId: NodeId; readonly number: number }; readonly required: boolean }
+  /**
+   * Synchronous: it runs inside the project's single write transaction. Write only via tx.put / tx.del.
+   * `point`: the one made or reused for it. null: `restorePointBefore` asked and none could be made.
+   */
+  run(tx: WriteTx, input: z.output<S> & WriteInput, prepared: P, point?: RestorePointId | null): O
   /**
    * Synchronous, right after the transaction: what goes with the write and is kept outside the project's
    * databases. A write that was refused, by a conflict for one, never gets here.

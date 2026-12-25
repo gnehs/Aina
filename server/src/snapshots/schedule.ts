@@ -21,6 +21,8 @@ export function createPointSchedule(deps: {
   store: (id: ProjectId) => ProjectStore
   now: () => Date
   dayOf?: (d: Date) => string
+  /** Points kept beyond one a day: what an app can still be gone back from. */
+  keep?: (store: ProjectStore, now: Date) => ReadonlySet<string>
 }) {
   const { platform } = deps.snapshots
 
@@ -31,7 +33,7 @@ export function createPointSchedule(deps: {
     const lastHourly = points.find((p) => p.cause === 'hourly')
     const due = !lastHourly || now.getTime() - new Date(lastHourly.at).getTime() >= hour
     if (changed && due) platform.create(store, { kind: 'auto', cause: 'hourly', by: scheduler })
-    const drop = retentionDrops(platform.list(store), now, deps.dayOf ?? localDay)
+    const drop = retentionDrops(platform.list(store), now, deps.dayOf ?? localDay, deps.keep?.(store, now))
     platform.remove(store, drop)
     return { created: changed && due, dropped: drop.length }
   }

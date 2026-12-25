@@ -173,6 +173,8 @@ export type ChangeDetail =
       readonly number: number | null
       readonly before: number | null
       readonly opened?: readonly string[]
+      /** The restore point of the project as it was before. Not told to anybody who reads the history. */
+      readonly point?: string
     }
   | AppReachChange
   | AppAccessChange

@@ -28,6 +28,7 @@ import { uploadFinisher } from './adapters/files'
 import { createGitRoutes } from './adapters/git'
 import { createGuestBudget, type GuestBudget } from './adapters/guest-budget'
 import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } from './adapters/http'
+import { pointsToKeep } from './apps/published'
 import { createApps } from './apps/service'
 import { createAppPages } from './auth/apps'
 import { automationCaller, automationSession } from './auth/automation'
@@ -279,6 +280,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     now,
     npm: site.npm,
     hasFolder,
+    // There by the time a version can go live.
+    pointBefore: (h, by, app) => snapshots.beforePublish(h, by, app),
     metaFor: (session, action, reason) => writeMetaFor(aina, session, action, reason === null ? {} : { reason }),
     pictured: (session) => (viewerOf(session) ? faces.of(session).actor : null),
     // There by the time a page in development can be open.
@@ -315,6 +318,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     projects: () => aina.projectSummaries().map((p) => p.id),
     store: (id) => stores.get(id),
     now,
+    keep: pointsToKeep,
   })
   const rp = perOrigins(relyingParty)
   const limits = createLimits(loginLimits, () => now().getTime())

@@ -147,8 +147,15 @@ function detailFor(h: Handle, stored: string | null): { detail: Told<ChangeDetai
   const audience = detail ? detailAudience[detail.change] : 'people'
   const app = detail?.change === 'trigger' ? detail.app : undefined
   return mayRead[audience](h) && (app === undefined || mayKnowApp(h, app))
-    ? { detail: told(detail), withheld: false }
+    ? { detail: told(detail && publicOf(detail)), withheld: false }
     : { detail: null, withheld: stored !== null }
+}
+
+/** Without what Aina keeps for itself: the way back is offered by `apps.get`, to the owner alone. */
+function publicOf(detail: ChangeDetail): ChangeDetail {
+  if (detail.change !== 'app_published') return detail
+  const { point: _, ...rest } = detail
+  return rest
 }
 
 /** Logged rows as this handle may have them. A row on a node it sees can name others it does not. */

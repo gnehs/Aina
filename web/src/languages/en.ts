@@ -36,6 +36,7 @@ const causeName = {
   before_retire: 'Automatic, before archiving',
   before_migration: 'Automatic, before an update',
   before_schema_change: 'Automatic, before a column change',
+  before_publish: 'Automatic, before a publish',
 } as const
 
 /** Rows by name: “Fushimi Inari”, “Arashiyama” and 3 more rows. Rows without a name only count. */

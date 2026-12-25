@@ -39,9 +39,10 @@ import { isPast } from '../core/time'
 import { searchProjects } from '../fts/search'
 import type { Gate, Handle, WriteHandle } from '../gate/gate'
 import type { ReadView } from '../gate/view'
-import type { RestorePoint, Snapshots } from '../snapshots/engine'
+import type { AppVersion, RestorePoint, Snapshots } from '../snapshots/engine'
 import { activeAdmin, changeAdmin, disableAccount, enableAccount, ssoOnly } from '../store/account-state'
 import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '../store/aina-db'
+import { failpoint } from '../store/failpoint'
 import type { PersonaFacts } from '../store/personas'
 import type { ProjectStores } from '../store/project-store'
 import type { Addresses } from './addresses'
@@ -882,12 +883,20 @@ export function createServices(deps: ServiceDeps) {
       undo(h, meta, tables, target, resolutions),
   }
 
+  const made = (id: RestorePointId, h: Handle) => ({ id, drop: () => snapshots.remove(h, id) })
+
   const restorePoints = {
     create: (h: Handle<'write', AtLeast<'develop'>>, meta: WriteMeta, name: string | null) =>
       snapshots.create(h, { kind: 'manual', cause: 'manual', name, by: meta.actor }),
     list(h: Handle) {
       const seen = faces.of(h.session)
-      return snapshots.list(h).map((p) => ({ ...p, by: seen.actor(p.by) }))
+      const view = h.view()
+      return snapshots.list(h).map(({ app, by, ...p }) => {
+        // Named only to whoever sees the app: its title may be kept from an agent.
+        const node = app && view.findNode(app.nodeId)
+        const name = app && node ? text.apps.pointName(node.title, app.number) : p.name
+        return { ...p, name, by: seen.actor(by) }
+      })
     },
     /** Reads a restore point as this handle may, after making sure it still may: taking the point out takes a while. */
     readAt: <T>(h: Handle, id: RestorePointId, read: (view: ReadView, point: RestorePoint) => T): Promise<T> =>
@@ -917,16 +926,29 @@ export function createServices(deps: ServiceDeps) {
       }
     },
     remove: (h: Handle<'manage', 'owner'>, id: string) => snapshots.remove(h, id),
-    /** Runs one write with a restore point made just before it, kept only if the write changed something. */
-    around<T extends { readonly receipt: ChangeReceipt | null }>(h: WriteHandle, meta: WriteMeta, write: () => T): T {
-      const point = snapshots.create(h, { kind: 'auto', cause: 'before_schema_change', by: meta.actor })
+    /**
+     * Runs one write with a restore point made just before it, kept only if the write changed something.
+     * `wanted`: true for a write that throws content away, or the version of an app that goes live.
+     */
+    around<T extends { readonly receipt: ChangeReceipt | null }>(
+      h: WriteHandle,
+      meta: WriteMeta,
+      wanted: true | { readonly app: AppVersion; readonly required: boolean },
+      write: (point: RestorePointId | null) => T,
+    ): T {
+      const point =
+        wanted === true
+          ? made(snapshots.create(h, { kind: 'auto', cause: 'before_schema_change', by: meta.actor }).id, h)
+          : snapshots.beforePublish(h, meta.actor, wanted.app)
+      if (!point && wanted !== true && wanted.required) fail.notAllowed(text.apps.issues.noPoint)
+      if (wanted !== true) failpoint('publish.after_point')
       let kept = false
       try {
-        const result = write()
+        const result = write(point?.id ?? null)
         kept = result.receipt !== null
         return result
       } finally {
-        if (!kept) snapshots.remove(h, point.id)
+        if (!kept) point?.drop()
       }
     },
   }

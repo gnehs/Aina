@@ -141,13 +141,21 @@ export const publish = defineAction({
   input: z.object({ ...target, basis: BasisSchema, buildId: BuildIdSchema.nullable() }),
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, buildId: exampleBuild },
   prepare: async (_view, input, { handle, services }) => services.apps.release(handle, input.nodeId, input.buildId),
-  run(tx, input, { next, before, opened }) {
+  // A newer version does not go live without a restore point; going back to an older one is never held up.
+  restorePointBefore(view, input, { next, before }) {
+    const app = view.get(appsTable, { node_id: input.nodeId })
+    if (!next || !app || app.live === next.id) return false
+    return { app: { nodeId: input.nodeId, number: next.number }, required: next.number > (before ?? 0) }
+  },
+  run(tx, input, { next, before, opened }, point) {
     tx.node(input.nodeId)
     const app = tx.get(appsTable, { node_id: input.nodeId }) ?? fail.notFound()
     if (app.live === (next?.id ?? null)) fail.notAllowed(next ? t.issues.alreadyLive : t.issues.notLive)
     tx.put(appsTable, { ...app, live: next?.id ?? null })
-    tx.detail({ change: 'app_published', number: next?.number ?? null, before, ...(opened.length && { opened }) })
-    return { live: next && { buildId: next.id, number: next.number } }
+    const detail = { change: 'app_published', number: next?.number ?? null, before } as const
+    tx.detail({ ...detail, ...(opened.length && { opened }), ...(point && { point }) })
+    const live = next && { buildId: next.id, number: next.number }
+    return { live, ...(point === null && { noPoint: true as const }) }
   },
   landed: ({ landed }) => landed(),
 })
