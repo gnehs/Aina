@@ -3174,6 +3174,7 @@ export const text: WebWords = {
     memberHint: '由项目所有者设置，你只看得到名称。',
     archived: '项目已封存，不能修改。',
     empty: '还没有条目',
+    howMany: (n: number) => (n ? `${n.toLocaleString('zh-CN')} 项` : '还没有条目'),
     risk: '请用权限最小的密钥。能用它的 AI 伙伴可以对这些网站做任何事，包括删除和花钱；对方把密钥改写后传回来，Aina 认不出来。',
     kindLabel: '类型',
     kinds: { login: '账号密码', identity: '身份数据', custom: '自定义', key: '密钥' },

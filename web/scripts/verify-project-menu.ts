@@ -88,6 +88,8 @@ const to = async (dialog: Locator, section: string) => {
   await dialog.getByRole('navigation').getByRole('button', { name: section, exact: true }).click()
   await onSection(dialog, section)
 }
+/** On the project's own page. */
+const passwordsRow = (page: Page) => page.getByRole('main').getByRole('link', { name: /^密碼管理器/ })
 const path = (page: Page) => new URL(page.url()).pathname
 /** From the row's menu, by keys, so that the row is where the focus returns. */
 async function openSettingsOf(page: Page, id = projectId, of?: string) {
@@ -428,6 +430,28 @@ await step(ann.page, '網址重新整理回到同一類，蓋在專案頁上；�
   assert(path(ann.page) === `/p/${projectId}`, 'one Back closes it, whichever sections were seen')
 })
 
+await step(ann.page, '專案頁列出「密碼管理器」和項目數，打開再關掉後數字跟上', async () => {
+  const entry = passwordsRow(ann.page)
+  await entry.getByText('1 項', { exact: true }).waitFor()
+  await entry.click()
+  const dialog = settings(ann.page)
+  await onSection(dialog, '密碼管理器')
+  assert(path(ann.page) === `/p/${projectId}/passwords`, path(ann.page))
+  await dialog.getByRole('button', { name: '新增', exact: true }).click()
+  const editor = itemDialog(ann.page)
+  await editor.getByRole('radio', { name: '金鑰' }).check()
+  await editor.getByLabel('名稱', { exact: true }).fill('天氣')
+  await editor.locator('form.secret-form input[type="password"]').fill('made-up-key')
+  await editor.getByLabel('網站', { exact: true }).fill('weather.example.com')
+  await editor.getByRole('button', { name: '儲存', exact: true }).click()
+  await editor.waitFor({ state: 'hidden' })
+  await dismissToasts(ann.page)
+  await closeByEscape(ann.page)
+  assert(path(ann.page) === `/p/${projectId}`, path(ann.page))
+  await entry.getByText('2 項', { exact: true }).waitFor()
+  await entry.and(ann.page.locator(':focus')).waitFor()
+})
+
 await step(ann.page, '分享按鈕和 ⌘K 打開「成員與 AI 夥伴」，⌘K 也有「專案設定」', async () => {
   await ann.page.getByRole('button', { name: '成員與分享' }).click()
   await onSection(settings(ann.page), '成員與 AI 夥伴')
@@ -469,6 +493,15 @@ await step(dev.page, '能開發的成員和只能檢視的成員：選單和對�
   ] as const) {
     await who.page.goto(url)
     await heading(who.page).waitFor()
+    if (who === dev) await passwordsRow(who.page).getByText('2 項', { exact: true }).waitFor()
+    else {
+      // The rows come together: the one beside it is there, so this one is not late.
+      await who.page
+        .getByRole('main')
+        .getByRole('link', { name: `打開「${name}」的檔案` })
+        .waitFor()
+      assert((await passwordsRow(who.page).count()) === 0, 'not for who may only view')
+    }
     await rowMenu(who.page)
     const got = (await items(who.page)).join('')
     // 小明 sees history only where the server lets a viewer.

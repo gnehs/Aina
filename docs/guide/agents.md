@@ -136,7 +136,7 @@ There are two places, and they look the same:
 | | Where | Who can change it | Who can use it |
 |---|---|---|---|
 | Yours | “Settings → Password manager” | You | You and your agents, in all your projects |
-| A project’s | “Password manager” in the project’s settings (“Project settings…” in its menu). The “Automation” page links to it | The project owner | That project: its apps, its automations (keys only), and the agents of people with the Developer role or higher |
+| A project’s | “Password manager” in the project’s settings (“Project settings…” in its menu). The project’s page and the “Automation” page link to it | The project owner | That project: its apps, its automations (keys only), and the agents of people with the Developer role or higher |
 
 Other members of a project see only the names of its items. Their agents can do more if they have the Developer role or higher: read the text fields of an item that has “Agents can use it” on, and have its hidden fields filled in.
 

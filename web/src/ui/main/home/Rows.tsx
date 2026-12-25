@@ -1,10 +1,19 @@
 import { AinaIcon } from '@aina/ui'
-import { type ComponentProps, type DragEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ComponentProps, type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
-import { can, isReadOnly, type Project } from '../../../domain'
+import { can, isReadOnly, type Project, type ProjectId } from '../../../domain'
 import { notify } from '../../../state/feedback'
-import { automationRoute, calendarRoute, filesRoute, hrefOf, navigate, type Route } from '../../../state/router'
+import { projectSettingsPath } from '../../../state/projectSettings'
+import {
+  automationRoute,
+  calendarRoute,
+  filesRoute,
+  hrefOf,
+  navigate,
+  openProjectSettings,
+  type Route,
+} from '../../../state/router'
 import { addUploads } from '../../../state/uploads'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
@@ -13,23 +22,30 @@ import { hidden, useHidden } from '../../calendar/useHidden'
 import { carriesFiles, readDrop } from '../../files/drop'
 import { approachFiles, passBy } from '../../kinds/ahead'
 import { dayNumber, dayOf, today } from '../../kinds/database/dates'
+import { useAfterPasswords } from '../../passwords/useAfterPasswords'
+import { sectionsFor } from '../../project-settings/sections'
 
 /** The way to what a project has besides its pages, with how much there is once that is known. */
-function Row({
-  to,
+function Row({ to, ...row }: { to: Route } & Omit<ComponentProps<typeof RowLink>, 'href' | 'open'>) {
+  return <RowLink {...row} href={hrefOf(to)} open={() => navigate(to)} />
+}
+
+function RowLink({
+  href,
+  open,
   icon,
   name,
   count,
   ...link
-}: { to: Route; icon: ReactNode; name: string; count: string } & ComponentProps<'a'>) {
+}: { href: string; open: () => void; icon: ReactNode; name: string; count: string } & ComponentProps<'a'>) {
   return (
     <a
       {...link}
       className="home-row"
-      href={hrefOf(to)}
+      href={href}
       onClick={(e) => {
         e.preventDefault()
-        navigate(to)
+        open()
       }}
     >
       {icon}
@@ -167,5 +183,39 @@ export function AutomationRow({ project }: { project: Project }) {
   if (count === null) return null
   return (
     <Row to={automationRoute(project.id)} icon={<AinaIcon name="bolt" />} name={text.automation.title} count={count} />
+  )
+}
+
+/** For whoever has it among the project's settings, which it opens over this page. */
+export function PasswordsRow({ project }: { project: Project }) {
+  return sectionsFor(project).includes('passwords') ? <Passwords projectId={project.id} /> : null
+}
+
+function Passwords({ projectId }: { projectId: ProjectId }) {
+  const [count, setCount] = useState('')
+  const [again, setAgain] = useState(0)
+  useAfterPasswords(useCallback(() => setAgain((n) => n + 1), []))
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what is in it may have changed while it was open
+  useEffect(() => {
+    let live = true
+    api.call('secrets.of_project', { projectId }).then(
+      (r) => live && setCount(text.secrets.howMany((r.manages ? r.secrets : r.names).length)),
+      () => live && setCount(''),
+    )
+    return () => {
+      live = false
+    }
+  }, [projectId, again])
+
+  const at = { projectId, section: 'passwords' } as const
+  return (
+    <RowLink
+      href={projectSettingsPath(at)}
+      open={() => openProjectSettings(at)}
+      icon={<AinaIcon name="lock-keyhole" />}
+      name={text.secrets.title}
+      count={count}
+    />
   )
 }
