@@ -86,6 +86,14 @@ export const failureCodes = [
   'not_visible',
   'covered',
   'secret_field',
+  /** Something in it is not the agent's to change a part of. */
+  'filled_field',
+  /** The field is on another site than the one it was allowed for. */
+  'other_site',
+  /** The page took the text for something else, as a date field does of what is no date. */
+  'not_taken',
+  /** A picture would show what was filled in for an agent. */
+  'not_hidden',
   'captcha',
   'not_editable',
   'no_option',
@@ -110,6 +118,8 @@ export type Inspected = {
   readonly label: string
   readonly guard: GuardKind | null
   readonly url: string
+  /** Of the frame it is in, as that frame says. null: nobody's, as in a sandbox, or a page an agent made. */
+  readonly origin: string | null
   /** Changes when the page moves on or anything filled in on it changes. */
   readonly fingerprint: string
 }
@@ -119,6 +129,17 @@ export type AgentAction =
   /** A place on the page instead of an element, for what the reading has no number for. */
   | { readonly type: 'click_at'; readonly x: number; readonly y: number }
   | { readonly type: 'type'; readonly ref: ElementRef; readonly text: string; readonly append: boolean }
+  /**
+   * Aina fills in what a person keeps in the password manager: the whole field at once, in the frame it is in, and
+   * only while that frame is of `origin`. `hidden`: the agent is never shown the text, wherever a page writes it.
+   */
+  | {
+      readonly type: 'fill'
+      readonly ref: ElementRef
+      readonly text: string
+      readonly hidden: boolean
+      readonly origin: string
+    }
   | { readonly type: 'select'; readonly ref: ElementRef; readonly options: readonly string[] }
   | { readonly type: 'scroll'; readonly ref: ElementRef | null; readonly direction: 'up' | 'down' }
   | { readonly type: 'press'; readonly key: string }

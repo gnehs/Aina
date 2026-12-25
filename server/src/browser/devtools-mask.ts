@@ -1,5 +1,6 @@
 /** What an agent may read of a console line or an address: no password, no key, no value of a parameter. */
 import { hideAppKeys } from '../core/app-tab'
+import { formsOf, patternFor } from './contents'
 
 /** Shorter pieces of a password are everywhere in ordinary text. */
 const shortestPiece = 4
@@ -38,13 +39,11 @@ const bearer = /\b(Bearer\s+)[\w.~+/=-]{8,}/gi
 
 /** `ofApp`: said in a tab with an app, whose page holds keys that Aina gave it. */
 export function maskFor(secrets: Iterable<string>, hidden: string, ofApp = false) {
-  const forms = new Set<string>()
-  for (const s of secrets) {
-    for (const form of [s, encodeURIComponent(s), JSON.stringify(s).slice(1, -1)]) forms.add(form)
-    forms.add(new URLSearchParams([['', s]]).toString().slice(1))
-  }
+  const known = [...secrets]
+  const pattern = patternFor(known)
+  const whole = pattern === null ? null : new RegExp(pattern, 'giu')
   // The longest first: a password that starts with another must not leave its rest behind.
-  const all = [...forms].sort((a, b) => b.length - a.length)
+  const all = known.flatMap(formsOf).sort((a, b) => b.length - a.length)
 
   /** Chromium shortens long text with a `…` in the middle, and so does this program at the end. */
   const besideCut = (text: string) => {
@@ -58,8 +57,9 @@ export function maskFor(secrets: Iterable<string>, hidden: string, ofApp = false
     return out
   }
   const secretsIn = (text: string) => {
-    const known = all.reduce((t, s) => t.replaceAll(s, hidden), besideCut(text)).replace(bearer, `$1${hiddenValue}`)
-    return ofApp ? hideAppKeys(known, hiddenValue) : known
+    const left = besideCut(text)
+    const said = (whole ? left.replace(whole, hidden) : left).replace(bearer, `$1${hiddenValue}`)
+    return ofApp ? hideAppKeys(said, hiddenValue) : said
   }
   return {
     text: (text: string) =>

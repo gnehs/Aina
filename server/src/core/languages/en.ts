@@ -2347,6 +2347,13 @@ ${lines}`,
       no_chromium: 'Chromium wasn’t found on the server, so the browser can’t be used. Ask an admin to install it',
       no_address:
         'The browser service doesn’t know Aina’s own addresses, or can’t understand one of them, so it can’t be used. Ask an admin to check AINA_ORIGIN',
+      filled_field: (label: string) =>
+        `“${label}” holds something your user or Aina filled in, so you can’t change just a part of it. Use fill to fill it in again, or type to replace all of it`,
+      other_site: 'This field is on another site now, so nothing was filled in. Check again with browser_read',
+      not_taken: (label: string) =>
+        `“${label}” didn’t accept this, perhaps because it wants another format. You can type a text field the way the page wants it. For a hidden one, ask your user to take over with request_help`,
+      not_hidden:
+        'The page shows something hidden that was filled in, and it couldn’t be covered, so there’s no picture. Read the text with browser_read',
       no_sandbox:
         'This server doesn’t let Chromium start its own sandbox, so the browser can’t be used. Aina doesn’t turn the sandbox off. Ask an admin to set the container’s seccomp as described under “Browser” in the guide',
       busy: 'The limit of browsers open at once is reached. Wait for another one to close when idle, and try again in about a minute',

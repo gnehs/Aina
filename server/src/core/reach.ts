@@ -95,3 +95,13 @@ export const refusals = [
   'stand_in',
 ] as const
 export type Refusal = (typeof refusals)[number]
+
+export type Origin = { readonly origin: string; readonly target: Target; readonly secure: boolean }
+/** The origin of a page as a browser writes it, or null for one that is nobody's: `null`, `file:`, `data:`. */
+export function readOrigin(written: string | null): Origin | null {
+  if (written === null || !/^https?:\/\//.test(written) || !URL.canParse(written)) return null
+  const url = new URL(written)
+  if (url.origin !== written) return null
+  const secure = url.protocol === 'https:'
+  return { origin: written, secure, target: { host: url.hostname, port: Number(url.port || (secure ? 443 : 80)) } }
+}

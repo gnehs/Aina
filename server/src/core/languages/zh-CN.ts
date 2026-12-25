@@ -2038,6 +2038,12 @@ ${lines}`,
     failures: {
       no_chromium: '服务器上找不到 Chromium，所以浏览器不能用。请管理员安装',
       no_address: '浏览器服务不知道 Aina 自己的网址，或有一个读不懂，所以不能用。请管理员检查 AINA_ORIGIN',
+      filled_field: (label: string) =>
+        `“${label}”里有主人或 Aina 填的内容，不能只改一部分。要重填就用 fill，或用 type 整格换掉`,
+      other_site: '这一格现在在别的网站上，所以没有填。请重新用 browser_read 确认',
+      not_taken: (label: string) =>
+        `“${label}”没有收下这个内容，可能是格式不同。文字字段可以自己照网页的格式填，隐藏的请用 request_help 请主人接手`,
+      not_hidden: '画面上有填过的隐藏内容，而且遮不住，所以没有给图片。请用 browser_read 读文字',
       no_sandbox:
         '这台服务器不让 Chromium 启动自己的沙箱，所以浏览器不能用。Aina 不会关掉沙箱。请管理员照使用说明“浏览器”一节设置容器的 seccomp',
       busy: '同时开着的浏览器已经到上限。请等别的浏览器闲置关闭，大约一分钟后再试',

@@ -19,6 +19,8 @@ import { act, entryBeside, inspect, shortcut } from './acting'
 import { type AppAnswer, type AppTicket, createAppRequests } from './app-requests'
 import { type Cast, createCast } from './cast'
 import { type Cdp, type CdpEvent, type CdpTooLong, connectCdp, type Json } from './cdp'
+import { createContents } from './contents'
+import { covered } from './covering'
 import { createDevtools, type Devtools } from './devtools'
 import { maskFor } from './devtools-mask'
 import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
@@ -49,7 +51,7 @@ import {
   type TabInfo,
 } from './protocol'
 import { filledFields, keyOf, readPage } from './reading'
-import { guardListens, script } from './script'
+import { guardListens, longestLabel, script } from './script'
 import { cut } from './shown'
 import { createTravel, type Whereabouts, webUrl, whereabouts } from './travel'
 import { createTurnedAway, type NoWay, targetOf } from './trouble'
@@ -236,8 +238,8 @@ export function createChrome(opts: ChromeOptions) {
     turnedAway.since(at).flatMap(({ target, why }) => (isRefusal(why) ? [{ target, why }] : []))
   const zooms = createZooms(paths.zooms, writePrivate)
   const icons = createIcons(paths.icons, openPainter)
-  /** Passwords seen in fields when a person gave control back. In memory only, to take them out of readings. */
-  const secrets = new Set<string>()
+  /** Passwords seen in fields when a person gave control back, and what Aina filled in for an agent. */
+  const contents = createContents(opts.words.hidden)
   type Running = {
     proc: ChildProcess
     cdp: Cdp
@@ -292,11 +294,7 @@ export function createChrome(opts: ChromeOptions) {
     tabs.set(id, Object.assign(makeTab(id, lane, url, title), { layout }))
   }
 
-  const redact = (s: string) => {
-    let out = s
-    for (const secret of secrets) out = out.replaceAll(secret, opts.words.hidden)
-    return out
-  }
+  const { redact } = contents
   const infoOf = (t: Tab): TabInfo => ({
     id: t.id,
     lane: t.lane,
@@ -1040,7 +1038,7 @@ export function createChrome(opts: ChromeOptions) {
           tab: t.id,
           app: t.app?.ticket ?? null,
           id,
-          name: cleanName(String(params.suggestedFilename)),
+          name: cleanName(redact(String(params.suggestedFilename))),
         }
         downloads.set(id, { of, done: false })
         emit('download', { profile, ...of, size: 0, state: 'started' })
@@ -1071,7 +1069,7 @@ export function createChrome(opts: ChromeOptions) {
         refOf(t)(p)
         t.sealed.add(keyOf(p))
       }
-      for (const s of found.secrets) if (s.length >= 4) secrets.add(s)
+      for (const s of found.secrets) contents.add(s)
       if (t.size) {
         t.size = null
         await applySize(t, page)
@@ -1113,7 +1111,7 @@ export function createChrome(opts: ChromeOptions) {
       return
     }
     // A question may be the last step of paying or deleting: for an agent the answer is always no.
-    t.lastDialog = { message: redact(message), accepted: type === 'alert' }
+    t.lastDialog = { message: cut(redact(String(params.message)), 2000), accepted: type === 'alert' }
     answer(type === 'alert')
   }
 
@@ -1187,7 +1185,10 @@ export function createChrome(opts: ChromeOptions) {
       const begun = closings
       const run = work(signal).catch((e) => {
         // Chromium closed while this was going on: whatever it said on its way out, that is the reason.
-        throw closing || closings !== begun ? new BrowserFailure('crashed') : e
+        if (closing || closings !== begun) throw new BrowserFailure('crashed')
+        // It names what is on the page: a button, or the choices there are, one a line.
+        if (!(e instanceof BrowserFailure) || !e.detail) throw e
+        throw new BrowserFailure(e.code, e.detail.split('\n').map(named).join('\n'))
       })
       try {
         return await Promise.race([run, stopped])
@@ -1216,6 +1217,7 @@ export function createChrome(opts: ChromeOptions) {
     frames: page.frames,
     refOf: refOf(t),
     sealed: t.sealed,
+    contents,
     words: opts.words,
   })
   const scene = (t: Tab, page: Page, signal: AbortSignal) => ({
@@ -1223,6 +1225,7 @@ export function createChrome(opts: ChromeOptions) {
     page,
     signal,
     refOf: refOf(t),
+    contents,
     onPoint: (x: number, y: number) => emit('point', { profile, tab: t.id, x, y }),
     async layOut(as: TabSize) {
       t.layout = as
@@ -1231,7 +1234,9 @@ export function createChrome(opts: ChromeOptions) {
       if (t.watched) await cast(t)
     },
   })
-  const masked = (i: Inspected): Inspected => ({ ...i, label: redact(i.label), url: redact(i.url) })
+  /** What a page calls something, which script.ts has cut. */
+  const named = (label: string) => contents.redactCut(label, longestLabel)
+  const masked = (i: Inspected): Inspected => ({ ...i, label: named(i.label), url: redact(i.url) })
 
   return {
     /** Settles once Chromium is not on its way out. */
@@ -1416,7 +1421,7 @@ export function createChrome(opts: ChromeOptions) {
         return {
           blocked: null,
           tab: infoOf(t),
-          label: redact(r.label),
+          label: named(r.label),
           dialog: t.lastDialog,
           newErrors: t.tools?.wanted ? t.tools.errorsSince(said) : null,
           newTabs: [...tabs.values()].filter((x) => !before.has(x.id) && x.lane === lane).map(infoOf),
@@ -1433,19 +1438,11 @@ export function createChrome(opts: ChromeOptions) {
       inLane(lane, turn, async (): Promise<{ tab: TabInfo; jpeg: Buffer }> => {
         const t = tabOf(id, lane)
         const page = await front(t)
-        const hidden = [...t.sealed].flatMap((key) => {
-          const p = t.refs.get(t.refByPlace.get(key) ?? '')
-          return p ? [p] : []
-        })
-        const dots = (on: boolean) =>
-          Promise.all(hidden.map((p) => page.frames.call(p, script.dots, [on]).catch(() => undefined)))
-        await dots(true)
-        try {
-          const { data } = await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 })
-          return { tab: infoOf(t), jpeg: Buffer.from(String(data), 'base64') }
-        } finally {
-          await dots(false)
-        }
+        const sealed = [...t.sealed].flatMap((key) => t.refs.get(t.refByPlace.get(key) ?? '') ?? [])
+        const { data } = await covered(page, contents.pattern(), sealed, () =>
+          page.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 }),
+        )
+        return { tab: infoOf(t), jpeg: Buffer.from(String(data), 'base64') }
       }),
 
     look: (lane: LaneId, turn: AbortSignal, id: TabId, want: AgentLook) =>
@@ -1454,7 +1451,7 @@ export function createChrome(opts: ChromeOptions) {
         const fresh = !t.tools?.wanted
         await openTools(t, 'agent')
         await wake(t)
-        const mask = () => maskFor(secrets, opts.words.hidden, t.app !== null)
+        const mask = () => maskFor(contents.all, opts.words.hidden, t.app !== null)
         const seen = await toolsOf(t).agentLook(
           want,
           mask,
@@ -1641,7 +1638,7 @@ export function createChrome(opts: ChromeOptions) {
       changed = null
       tabs.clear()
       lanes.clear()
-      secrets.clear()
+      contents.clear()
       zooms.clear()
       rmSync(dir, { recursive: true, force: true })
       mkdirSync(dir, { recursive: true, mode: 0o700 })

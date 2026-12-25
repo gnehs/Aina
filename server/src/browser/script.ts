@@ -68,8 +68,11 @@ const harmless =
 /** A field only the person fills in: passwords, one-time codes, card numbers. */
 const secretAutofill = '(^|\\s)(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp)'
 
+/** Of what a page calls an element. */
+export const longestLabel = 120
+
 const helpers = `
-  const clean = (s) => String(s ?? '').replace(/\\s+/g, ' ').trim().slice(0, 120)
+  const clean = (s) => String(s ?? '').replace(/\\s+/g, ' ').trim().slice(0, ${longestLabel})
   // Asked of the platform: a form answers with a field of that name when it is asked itself.
   const parentOf = Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement').get
   const slotOf = Object.getOwnPropertyDescriptor(Element.prototype, 'assignedSlot').get
@@ -274,6 +277,43 @@ export const heldJudged = 'globalThis.ainaPress.judged'
 
 const inPage = (args: string, body: string) => `function(${args}) {${helpers}${body}}`
 
+/** What is covered in this frame for the picture that is being taken, and what is to be put back after it. */
+const coverState = `const c = (globalThis.ainaCover ??= {
+    highlight: null, word: '', ranges: new Map(), sheets: new Map(), was: [],
+    style(el, name, value) {
+      if (!el?.style) return false
+      if (el.style.getPropertyValue(name) === value && el.style.getPropertyPriority(name) === 'important') return false
+      this.was.push([el, name, el.style.getPropertyValue(name), el.style.getPropertyPriority(name)])
+      el.style.setProperty(name, value, 'important')
+      return true
+    },
+    /** Up to the nearest one that is painted as one, which a line of a drawing or of a list is not. */
+    hide(el) {
+      let e = el?.closest('select') ?? el
+      for (; e?.ownerSVGElement; e = e.ownerSVGElement);
+      while (e && (!e.style || getComputedStyle(e).display === 'contents')) e = e.parentElement ?? e.getRootNode().host
+      const still = this.style(e, 'transition-property', 'none')
+      const gone = this.style(e, 'opacity', '0')
+      if (getComputedStyle(e).opacity !== '0') throw new Error('still shows')
+      return still || gone
+    },
+  });`
+/** Puts everything back as the page had it. */
+export const uncover = `(() => {
+  const c = globalThis.ainaCover
+  globalThis.ainaCover = undefined
+  if (!c) return
+  if (c.word) CSS.highlights.delete(c.word)
+  for (const [root, sheet] of c.sheets) root.adoptedStyleSheets = root.adoptedStyleSheets.filter((s) => s !== sheet)
+  const back = ([el, name, value, priority]) => value ? el.style.setProperty(name, value, priority) : el.style.removeProperty(name)
+  const still = (w) => w[1] === 'transition-property'
+  // What moves when it changes is let go only once it is back in its place.
+  const moved = c.was.filter((w) => !still(w))
+  for (const w of moved) back(w)
+  for (const [el] of moved) getComputedStyle(el).opacity
+  for (const w of c.was) if (still(w)) back(w)
+})()`
+
 /** Each takes the element as `this`. */
 export const script = {
   /** A point on the element that can be pressed, in its own frame. null: nothing of it is showing. */
@@ -327,6 +367,41 @@ export const script = {
     else { const s = getSelection(); s.selectAllChildren(el); if (append) s.collapseToEnd() }
     return 'type'`,
   ),
+  /**
+   * Puts a whole text in a field, and tells the page as if it had been typed. What it looks at first and what it
+   * writes are one step no page can get in between of: the field is still in this frame, and the frame still of
+   * \`origin\`. Not by keys, which go wherever the page has put the focus by then.
+   */
+  put: inPage(
+    'text, origin',
+    `const el = controlOf(asElement(this)), area = el.localName === 'textarea'
+    if (!area && (el.localName !== 'input' || !/^(text|password|tel|email|url|search|number|date|time|month|week|datetime-local)$/.test(el.type))) return 'not_editable'
+    el.focus({ preventScroll: true })
+    if (el.disabled || el.readOnly || !el.isConnected || el.ownerDocument !== document || document.defaultView !== self) return 'not_editable'
+    if (self.origin !== origin || origin === 'null') return 'other_site'
+    if (el.maxLength > 0 && text.length > el.maxLength) return 'not_taken'
+    const { get, set } = Object.getOwnPropertyDescriptor((area ? HTMLTextAreaElement : HTMLInputElement).prototype, 'value')
+    set.call(el, text)
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertReplacementText' }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    // Many a page puts spaces or dashes in, or writes it in capitals.
+    const bare = (s) => s.replace(/[^\\p{L}\\p{N}]+/gu, '').toLowerCase()
+    return text === get.call(el) || (bare(text) && bare(text) === bare(get.call(el))) ? 'ok' : 'not_taken'`,
+  ),
+  /** Takes out what is in a field. false: something is still there. What is no field is emptied by typing over it. */
+  empty: inPage(
+    '',
+    `const el = controlOf(asElement(this))
+    if (!/^(input|textarea)$/.test(el.localName)) return true
+    const { get, set } = Object.getOwnPropertyDescriptor((el.localName === 'textarea' ? HTMLTextAreaElement : HTMLInputElement).prototype, 'value')
+    if (el.disabled || el.readOnly) return true
+    set.call(el, '')
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'deleteContentBackward' }))
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+    return get.call(el) === ''`,
+  ),
+  /** The origin of the frame this is in, as the frame itself has it: a sandbox has none, whatever its address says. */
+  origin: `function() { return this.ownerDocument?.defaultView === self && self.origin !== 'null' ? self.origin : null }`,
   /** Date and time fields take a whole value, not keys. */
   setValue: inPage(
     'value',
@@ -347,7 +422,11 @@ export const script = {
     el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }))
     return { ok: true, choices: null }`,
   ),
-  label: inPage('', 'const el = controlOf(asElement(this)); return { label: nameOf(el), secret: isSecret(el) }'),
+  /** `steps`: the arrow keys change what is in it. */
+  label: inPage(
+    '',
+    'const el = controlOf(asElement(this)); return { label: nameOf(el), secret: isSecret(el), steps: /^(number|date|time|month|week|datetime-local)$/.test(el.type) }',
+  ),
   isFileInput: inPage('', `const el = asElement(this); return el.localName === 'input' && el.type === 'file'`),
   /** What a password field holds, so the same text can be taken out wherever else the page shows it. */
   secretValue: inPage('', `const el = asElement(this); return isSecret(el) ? el.value : ''`),
@@ -381,8 +460,44 @@ export const script = {
     return spot`,
   ),
   selected: inPage('', 'return selected()'),
-  /** Turns a field's text into dots for one picture, and back. */
-  dots: `function(on) { const s = this.style; if (!s) return; if (on) s.setProperty('-webkit-text-security', 'disc', 'important'); else s.removeProperty('-webkit-text-security') }`,
+  /**
+   * Covers what a text node says of \`pattern\` for one picture, or the element it is in where that cannot be done,
+   * and says whether anything was not covered yet. Nothing of what the page consists of is touched: a highlight,
+   * and for the rest a style that \`uncover\` takes back.
+   */
+  cover: `function(pattern, word) {
+    ${coverState}
+    const real = (n) => { let e = n; while (e && !(e instanceof Element)) e = e.parentNode ?? null; return e }
+    const inOwn = this.nodeType === 3 && this.parentElement?.namespaceURI === 'http://www.w3.org/1999/xhtml'
+    if (!inOwn) return c.hide(real(this) ?? this.getRootNode().host)
+    const root = this.getRootNode()
+    // A shadow is cast by the text below what covers it.
+    const cast = getComputedStyle(this.parentElement).textShadow !== 'none' && c.style(this.parentElement, 'text-shadow', 'none')
+    const found = [...this.data.matchAll(new RegExp(pattern, 'giu'))].map((m) => [m.index, m.index + m[0].length])
+    // Only a part of it is here, and the rest in what stands beside it.
+    if (!found.length) found.push([0, this.data.length])
+    const has = c.ranges.get(this) ?? []
+    if (found.every(([from, to]) => has.some((r) => r.startContainer === this && r.endContainer === this && r.startOffset <= from && r.endOffset >= to)) && root.adoptedStyleSheets?.includes(c.sheets.get(root))) return cast
+    if (!root.adoptedStyleSheets) return c.hide(this.parentElement)
+    if (!root.adoptedStyleSheets.includes(c.sheets.get(root))) {
+      const sheet = new CSSStyleSheet()
+      const black = 'color: transparent !important; background-color: #000 !important; -webkit-text-fill-color: transparent !important; -webkit-text-stroke-color: transparent !important; text-shadow: none !important;'
+      sheet.replaceSync('::highlight(' + word + ') {' + black + '} ::selection {' + black + '}')
+      c.sheets.set(root, sheet)
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+    }
+    const made = found.map(([from, to]) => { const r = document.createRange(); r.setStart(this, from); r.setEnd(this, to); return r })
+    c.ranges.set(this, made)
+    c.highlight ??= new Highlight()
+    c.highlight.priority = 2147483647
+    for (const r of made) c.highlight.add(r)
+    CSS.highlights.set((c.word = word), c.highlight)
+    return true
+  }`,
+  /** The same for a whole element, whose text is not in the page itself: an image's, a list's, what a style adds. */
+  hide: `function() { ${coverState} return c.hide(this) }`,
+  /** Turns a field's text into dots for one picture. */
+  dots: `function() { ${coverState} return c.style(this, '-webkit-text-security', 'disc') }`,
 } as const
 
 export type Judged = {
