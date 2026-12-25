@@ -222,7 +222,7 @@
 .db-canvas {
   position: relative;
   display: grid;
-  grid-template-rows: auto auto auto auto 1fr auto;
+  align-content: start;
   inline-size: max(var(--width), 100%);
   min-block-size: 100%;
   font-size: 14px;
@@ -273,12 +273,14 @@
   }
 }
 
+/* Adding a row, the count and the summaries. Under the last row, and over the rows once there are more than fit. */
 .db-foot {
-  grid-row: 6;
+  grid-row: 4;
   position: sticky;
   inset-block-end: 0;
   z-index: 4;
   block-size: var(--foot);
+  margin-block-start: -1px;
   border-block-start: 1px solid var(--aina-line);
   font-size: 13px;
   color: var(--aina-ink-muted);
@@ -684,6 +686,10 @@
 .db-count {
   font-weight: 400;
   white-space: nowrap;
+
+  .db-add-row + & {
+    margin-inline-start: auto;
+  }
 }
 
 .db-summary {
@@ -730,31 +736,15 @@
   color: var(--aina-ink-muted);
 }
 
-/* Under the last row, and over the rows once there are more than fit: it is always where it was. */
-.db-add-line {
-  grid-row: 4;
-  position: sticky;
-  inset-block-end: var(--foot);
-  z-index: 4;
-  display: grid;
-  block-size: var(--row);
-  margin-block-start: -1px;
-  border-block-start: 1px solid var(--aina-line);
-  background: var(--aina-paper);
-}
-
-.db-add-cell {
-  position: sticky;
-  inset-inline-start: 0;
-  justify-self: start;
-}
-
 .db-add-row {
   display: flex;
   align-items: center;
   gap: 20px;
+  min-inline-size: 0;
   block-size: 100%;
-  padding: 0 14px 0 calc(var(--gutter) - 26px);
+  /* Over the gutter, so the plus stands under the row numbers. */
+  margin-inline-start: calc(-10px - var(--gutter));
+  padding: 0 4px 0 calc(var(--gutter) - 26px);
   border: 0;
   background: transparent;
   color: var(--aina-ink-muted);
@@ -762,9 +752,28 @@
   cursor: pointer;
 
   & svg {
+    flex: none;
     inline-size: 16px;
     block-size: 16px;
     color: var(--aina-icon-strong);
+  }
+}
+
+/* Shown whole or not at all: next to a long count in a narrow column it wraps to a second line, which is cut off. */
+.db-add-label {
+  display: flex;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  block-size: 20px;
+  overflow: hidden;
+  line-height: 20px;
+  white-space: nowrap;
+
+  &::before {
+    content: "";
+    inline-size: 1px;
+    block-size: 20px;
+    margin-inline-end: -1px;
   }
 }
 

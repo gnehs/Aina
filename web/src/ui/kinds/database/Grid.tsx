@@ -267,7 +267,8 @@ const Foot = memo(function Foot({
   config,
   active,
   editable,
-}: Pick<GridProps, 'columns' | 'rows' | 'total' | 'config' | 'editable'> & { active: string | null }) {
+  onAddRow,
+}: Pick<GridProps, 'columns' | 'rows' | 'total' | 'config' | 'editable' | 'onAddRow'> & { active: string | null }) {
   return (
     <div role="row" className="db-row db-foot" aria-rowindex={rows.length + 2}>
       <div role="gridcell" className="db-cell db-gutter" aria-colindex={1} />
@@ -287,7 +288,26 @@ const Foot = memo(function Foot({
             aria-label={i > 0 && !kind ? t.summary.menu(c.name) : undefined}
           >
             {i === 0 ? (
-              <span className="db-count">{t.count(rows.length, total)}</span>
+              <>
+                {editable ? (
+                  <button
+                    type="button"
+                    className="db-add-row"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      // The new row takes the focus; the table would give it to this cell.
+                      e.stopPropagation()
+                      onAddRow()
+                    }}
+                  >
+                    <AinaIcon name="add" />
+                    <span className="db-add-label">
+                      <span>{t.addRow}</span>
+                    </span>
+                  </button>
+                ) : null}
+                <span className="db-count">{t.count(rows.length, total)}</span>
+              </>
             ) : kind ? (
               <span className="db-summary">
                 <span className="db-summary-kind">{t.summary[kind]}</span>
@@ -364,9 +384,6 @@ export function Grid(props: GridProps) {
     return () => observer.disconnect()
   }, [measure])
 
-  /** What stays at the bottom over the rows: the summaries, and the line that adds a row. */
-  const floor = layout.footHeight + (editable ? layout.rowHeight : 0)
-
   const element = useCallback(
     (at: At) => canvas.current?.querySelector<HTMLElement>(`[data-at="${CSS.escape(keyOf(at))}"]`) ?? null,
     [],
@@ -380,7 +397,7 @@ export function Grid(props: GridProps) {
       const index = indexOf.get(at.row)
       if (index !== undefined) {
         const top = index * layout.rowHeight
-        const room = el.clientHeight - layout.headHeight - floor
+        const room = el.clientHeight - layout.headHeight - layout.footHeight
         if (top < el.scrollTop) el.scrollTop = top
         else if (top + layout.rowHeight > el.scrollTop + room) el.scrollTop = top + layout.rowHeight - room
       }
@@ -395,7 +412,7 @@ export function Grid(props: GridProps) {
       if (start + shift < el.scrollLeft) el.scrollLeft = start
       else if (right > el.scrollLeft + el.clientWidth - pinned) el.scrollLeft = right - (el.clientWidth - pinned)
     },
-    [columns, floor, indexOf, layout, widths],
+    [columns, indexOf, layout, widths],
   )
 
   const go = useCallback(
@@ -597,7 +614,7 @@ export function Grid(props: GridProps) {
     const pull = (at: number, low: number, high: number) => (at < low ? at - low : at > high ? at - high : 0) / 3
     const reach = () => {
       const box = el.getBoundingClientRect()
-      const [top, bottom] = [box.top + layout.headHeight + 2, box.bottom - floor - 2]
+      const [top, bottom] = [box.top + layout.headHeight + 2, box.bottom - layout.footHeight - 2]
       const x = Math.min(box.right - 4, Math.max(box.left + 4, point.x))
       const y = Math.min(bottom, Math.max(top, point.y))
       const at = bodyCell(document.elementFromPoint(x, y))
@@ -609,7 +626,7 @@ export function Grid(props: GridProps) {
     const scroll = () => {
       const box = el.getBoundingClientRect()
       if (dragged.current) {
-        el.scrollTop += pull(point.y, box.top + layout.headHeight + EDGE, box.bottom - floor - EDGE)
+        el.scrollTop += pull(point.y, box.top + layout.headHeight + EDGE, box.bottom - layout.footHeight - EDGE)
         el.scrollLeft += pull(point.x, box.left + layout.gutter + (widths[0] ?? 0), box.right - EDGE)
         reach()
       }
@@ -805,16 +822,6 @@ export function Grid(props: GridProps) {
           ))}
         </div>
         {props.empty}
-        {editable ? (
-          <div role="row" className="db-add-line">
-            <div role="gridcell" className="db-add-cell">
-              <button type="button" className="db-add-row" tabIndex={-1} onClick={props.onAddRow}>
-                <AinaIcon name="add" />
-                {t.addRow}
-              </button>
-            </div>
-          </div>
-        ) : null}
         <Foot
           columns={columns}
           rows={rows}
@@ -822,6 +829,7 @@ export function Grid(props: GridProps) {
           config={config}
           active={activeIn(FOOT)}
           editable={editable}
+          onAddRow={props.onAddRow}
         />
       </div>
       <p className="visually-hidden" role="status">

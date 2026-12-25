@@ -331,7 +331,7 @@ try {
 
   await step('新增列後直接打字；Tab 一格一格往下填，日期選日曆，類別就地新增選項', async () => {
     const { page } = ann
-    await page.locator('.db-add-row').click()
+    await page.locator('.db-foot', { hasText: '共 0 列' }).locator('.db-add-row').click()
     await editor(page).waitFor()
     await page.keyboard.type('伏見稻荷大社')
     await page.keyboard.press('Tab')
