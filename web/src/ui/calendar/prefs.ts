@@ -1,4 +1,4 @@
-/** What this device remembers of the calendar. Storage may be off; then it is forgotten. */
+/** What this device remembers of the calendars. Storage may be off; then it is forgotten. */
 export type Mode = 'month' | 'list'
 
 const MODE = 'aina-calendar-mode'

@@ -19,12 +19,14 @@ import {
 import { recallPages } from '../state/lastView'
 import { useOfferedKinds } from '../state/offered'
 import {
+  allCalendarRoute,
   automationRoute,
   calendarRoute,
   filesRoute,
   isServerSection,
   navigate,
   openSettings,
+  projectOfRoute,
   type SettingsSection,
   settingsPaths,
   useRoute,
@@ -72,6 +74,13 @@ const placesIn = (project: Project): readonly Place[] => [
   { value: 'share|', label: text.share.open, hint: project.name, icon: <AinaIcon name="users-group-rounded" /> },
 ]
 
+const allCalendar: Place = {
+  value: 'all-calendar|',
+  label: text.calendar.title,
+  hint: text.calendar.allProjects,
+  icon: <AinaIcon name="calendar" />,
+}
+
 const sections = Object.keys(settingsPaths) as SettingsSection[]
 const settingsPlace = (s: SettingsSection): Place => ({
   value: `settings|${s}`,
@@ -95,7 +104,7 @@ export function CommandPalette() {
   const route = useRoute()
   const projects = useWorkspace((s) => s.projects)
   const trees = useWorkspace((s) => s.trees)
-  const project = route.name === 'home' ? undefined : projects.find((p) => p.id === route.projectId)
+  const project = projects.find((p) => p.id === projectOfRoute(route))
   const me = useWorkspace((s) => s.me)
   const kinds = useOfferedKinds()
   const [query, setQuery] = useState('')
@@ -145,7 +154,8 @@ export function CommandPalette() {
     else if (kind === 'block') {
       const [blockId = '', tableId] = value.split('|').slice(3)
       workspace.jumpTo(a as ProjectId, b as NodeId, blockId, tableId || undefined)
-    } else if (kind === 'file') await openFile(a as ProjectId, b)
+    } else if (kind === 'all-calendar') navigate(allCalendarRoute)
+    else if (kind === 'file') await openFile(a as ProjectId, b)
     else if (kind === 'project') navigate({ name: 'project', projectId: a as ProjectId })
     else if (kind === 'new-project') setPanel('newProject', true)
     else if (kind === 'new-node' && project) {
@@ -175,6 +185,7 @@ export function CommandPalette() {
     : (me ? recallPages(me.id) : []).flatMap(([, id]) => (id === at ? [] : (nodeById(id) ?? []))).slice(0, RECENT)
   const places = [
     ...(project ? placesIn(project) : []),
+    allCalendar,
     ...sections.filter((s) => (q || s === 'profile') && (!isServerSection(s) || me?.isAdmin)).map(settingsPlace),
   ].filter((p) => matches(p.label))
   const shownProjects = projects.filter((p) => matches(p.name))

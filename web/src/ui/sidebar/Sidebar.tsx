@@ -5,7 +5,7 @@ import { useMemo } from 'react'
 import { type Me, nodeKey, type Project, projectKey, type SidebarSection, sectionOf } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { useInstalled } from '../../state/install'
-import { navigate, openSettings, type Route } from '../../state/router'
+import { allCalendarRoute, hrefOf, navigate, openSettings, projectOfRoute, type Route } from '../../state/router'
 import { reloadSaved } from '../../state/unsaved'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -93,6 +93,21 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
           {SHORTCUT}
         </span>
       </button>
+
+      <a
+        className="sidebar-calendar"
+        href={hrefOf(allCalendarRoute)}
+        aria-current={route.name === 'all-calendar' ? 'page' : undefined}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return
+          e.preventDefault()
+          setPanel('drawer', false)
+          navigate(allCalendarRoute)
+        }}
+      >
+        <AinaIcon name="calendar" />
+        {text.calendar.title}
+      </a>
 
       <p id={HELP_ID} hidden>
         {text.sidebar.treeHelp}
@@ -191,7 +206,7 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
         {bySection.retired.length ? (
           <details
             className="sidebar-fold"
-            open={bySection.retired.some((p) => route.name !== 'home' && route.projectId === p.id) || undefined}
+            open={bySection.retired.some((p) => projectOfRoute(route) === p.id) || undefined}
           >
             <summary>
               <AinaIcon name="alt-arrow-right" />

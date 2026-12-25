@@ -4,9 +4,11 @@ import type { DayRange } from '../../../../server/src/kinds/database/events'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import type { ProjectId } from '../../domain'
-import { useWorkspace } from '../../state/workspace'
+import { useWorkspace, workspace } from '../../state/workspace'
 import { useTryAgain } from '../hooks'
+import type { CalendarOf } from './hidden'
 import type { Answered, Source } from './items'
+import { hidden, useUnsure } from './useHidden'
 
 type Part = Extract<Output<'calendar.events'>['projects'][number], { sources: unknown }>
 export type Addable = NonNullable<Part['addable']>[number] & { readonly projectId: ProjectId }
@@ -22,10 +24,10 @@ type Read = {
 }
 
 /**
- * `calendar`: whose calendar it is, a project's id. `ids`: the projects on it. One that leaves them is off
+ * `calendar`: whose calendar it is, a project's id or null for that of all. `ids`: the projects on it. One that leaves them is off
  * the calendar at once, whether or not the next read succeeds.
  */
-export function useCalendar(calendar: ProjectId, ids: readonly ProjectId[], { from, to }: DayRange) {
+export function useCalendar(calendar: CalendarOf, ids: readonly ProjectId[], { from, to }: DayRange) {
   const clocks = useWorkspace((s) => s.clocks)
   const members = [...ids].sort().join()
   const key = `${calendar} ${from} ${to}`
@@ -50,15 +52,18 @@ export function useCalendar(calendar: ProjectId, ids: readonly ProjectId[], { fr
     going.current = mine
     const had = latest.current?.key === key ? latest.current : null
     const at = clocks
+    const mark = hidden.mark(calendar)
     try {
       const known = had && Object.fromEntries([...had.parts].map(([id, part]) => [id, part.basis]))
+      const which = calendar === null ? {} : { projectId: calendar }
       const r = await api.call(
         'calendar.events',
-        { projectId: calendar, from, to, ...(known && { known }) },
+        { ...which, from, to, ...(known && { known }) },
         { signal: mine.stop.signal },
       )
       if (going.current !== mine) return
       setFailed(false)
+      if (!hidden.heard(calendar, r.hidden, mark)) mine.again = true
       const parts = new Map<ProjectId, Part>()
       for (const now of r.projects) {
         const part = 'sources' in now ? now : had?.parts.get(now.projectId)
@@ -76,7 +81,9 @@ export function useCalendar(calendar: ProjectId, ids: readonly ProjectId[], { fr
     if (mine.again) void loadRef.current()
   }
 
+  const unsure = useUnsure(calendar)
   const stale =
+    unsure ||
     read?.key !== key ||
     read.members !== members ||
     ids.some((id) => {
@@ -90,7 +97,7 @@ export function useCalendar(calendar: ProjectId, ids: readonly ProjectId[], { fr
   // biome-ignore lint/correctness/useExhaustiveDependencies: the days, the projects, their clocks and what was read say when to ask
   useEffect(() => {
     if (stale && going.current?.key !== key) void loadRef.current()
-  }, [key, members, moved, read])
+  }, [key, members, moved, unsure, read])
   useEffect(
     () => () => {
       going.current?.stop.abort()
@@ -98,6 +105,16 @@ export function useCalendar(calendar: ProjectId, ids: readonly ProjectId[], { fr
     },
     [],
   )
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the projects say whose clocks to follow
+  useEffect(() => workspace.watchClocks(ids), [members])
+  // What was turned off somewhere else moves no clock, so it is asked for when the page is looked at again.
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState === 'visible') void loadRef.current()
+    }
+    document.addEventListener('visibilitychange', seen)
+    return () => document.removeEventListener('visibilitychange', seen)
+  }, [])
   const retried = useCallback(() => void loadRef.current(), [])
   useTryAgain(failed, retried)
 

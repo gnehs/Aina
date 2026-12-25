@@ -1,12 +1,15 @@
 import { AinaIcon } from '@aina/ui'
-import { type ComponentProps, type DragEvent, type ReactNode, useEffect, useState } from 'react'
+import { type ComponentProps, type DragEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
 import { api } from '../../../api/client'
+import type { Output } from '../../../api/contract'
 import { can, isReadOnly, type Project } from '../../../domain'
 import { notify } from '../../../state/feedback'
 import { automationRoute, calendarRoute, filesRoute, hrefOf, navigate, type Route } from '../../../state/router'
 import { addUploads } from '../../../state/uploads'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
+import { isShown } from '../../calendar/choices'
+import { hidden, useHidden } from '../../calendar/useHidden'
 import { carriesFiles, readDrop } from '../../files/drop'
 import { approachFiles, passBy } from '../../kinds/ahead'
 import { dayNumber, dayOf, today } from '../../kinds/database/dates'
@@ -40,23 +43,34 @@ function Row({
 /** How much is on the calendar in the next seven days, said only when something is. */
 export function CalendarRow({ project }: { project: Project }) {
   const clock = useWorkspace((s) => s.clocks[project.id] ?? 0)
-  const [count, setCount] = useState('')
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a moved clock means something was written
+  const [read, setRead] = useState<Output<'calendar.events'>['projects'][number] | null>(null)
+  const off = useHidden(project.id)
+  const [again, setAgain] = useState(0)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a moved clock means something was written, and a tick that ended meanwhile that the answer may be from before it
   useEffect(() => {
     let live = true
     const from = today()
+    const mark = hidden.mark(project.id)
     api.call('calendar.events', { projectId: project.id, from, to: dayOf(dayNumber(from) + 7) }).then(
       (r) => {
-        const [found] = r.projects
-        const n = found && 'events' in found ? found.events.length : 0
-        if (live) setCount(n ? text.calendar.soon(n) : '')
+        if (!live) return
+        if (!hidden.heard(project.id, r.hidden, mark)) setAgain((n) => n + 1)
+        setRead(r.projects[0] ?? null)
       },
-      () => live && setCount(''),
+      () => live && setRead(null),
     )
     return () => {
       live = false
     }
-  }, [project.id, clock])
+  }, [project.id, clock, again])
+  const count = useMemo(() => {
+    if (!read || !('events' in read)) return ''
+    const shown = new Set(
+      read.sources.filter((s) => isShown({ projectId: read.projectId, nodeId: s.nodeId }, off)).map((s) => s.tableId),
+    )
+    const n = read.events.filter((e) => shown.has(e.tableId)).length
+    return n ? text.calendar.soon(n) : ''
+  }, [read, off])
   return (
     <Row
       to={calendarRoute(project.id)}

@@ -1,13 +1,17 @@
-/** A project's calendar (decision 68): the month or the list of what is on, and what can be done with it. */
+/**
+ * The calendar (decision 68), of one project or of all of them: the month or the list of what is on, and what
+ * can be done with it. The two differ in which projects are on it and in what the colors tell apart.
+ */
 import '../kinds/database/database.css'
 import './calendar.css'
 import { AinaIcon, Button, IconButton, Loading, SegmentedControl } from '@aina/ui'
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { createPopoverController } from '@ui-sdk/react/popover'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { type DayRange, eventsOf } from '../../../../server/src/kinds/database/events'
-import { isReadOnly, type NodeId, type Project, type ProjectId } from '../../domain'
+import { isReadOnly, type Project, type ProjectId, sectionOf } from '../../domain'
 import { notify, takeBack } from '../../state/feedback'
-import { navigate, useRoute } from '../../state/router'
+import { calendarRoute, hrefOf, navigate, useRoute } from '../../state/router'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
@@ -17,7 +21,10 @@ import { Month, type MonthWords } from '../kinds/database/Month'
 import { type CalendarItem, spanOf, touches } from '../kinds/database/month-layout'
 import { unsaved } from '../kinds/database/useFollow'
 import { showDate } from '../kinds/database/values'
+import { NoProjects } from '../main/NoProjects'
 import { Agenda, type Shown } from './Agenda'
+import { choicesOf, countOff, isShown } from './choices'
+import type { CalendarOf } from './hidden'
 import {
   databasesOf,
   daysOf,
@@ -28,14 +35,17 @@ import {
   listRange,
   monthCells,
   monthRange,
+  projectGroups,
   type Source,
   widen,
 } from './items'
 import { moveOf } from './moves'
 import { OpenItem, type What } from './OpenItem'
 import { type Mode, recallMode, recallTableAdded, rememberMode, rememberTableAdded } from './prefs'
+import { ShownPanel } from './ShownPanel'
 import { mover, sessionOf, toastOf, undo, undone, useOpenedTables } from './tables'
 import { type Addable, useCalendar } from './useCalendar'
+import { hidden, useHidden } from './useHidden'
 
 const t = text.calendar
 
@@ -50,20 +60,30 @@ const words: MonthWords = {
 
 export default function CalendarPage() {
   const route = useRoute()
-  const project = useWorkspace((s) =>
-    route.name === 'calendar' ? s.projects.find((p) => p.id === route.projectId) : null,
+  const all = useWorkspace((s) => s.projects)
+  const id = route.name === 'calendar' ? route.projectId : null
+  // Of all projects: those in use. A draft has not started and an archived one is over.
+  const projects = useMemo(
+    () => all.filter((p) => (id === null ? sectionOf(p) === 'mine' || sectionOf(p) === 'shared' : p.id === id)),
+    [all, id],
   )
-  const projects = useMemo(() => (project ? [project] : []), [project])
-  return project ? <Calendar key={project.id} calendar={project.id} projects={projects} /> : null
+  if (projects.length === 0)
+    return id === null ? (
+      <div className="main-scroll">
+        <NoProjects />
+      </div>
+    ) : null
+  return <Calendar key={id ?? 'all'} calendar={id} projects={projects} />
 }
 
 /** The window that is up, and what it was asked for. */
 type Opening = { readonly source: Source; readonly what: What }
 
 /** `calendar`: whose it is. `projects`: what is on it. Everything done to an item goes by its own project. */
-function Calendar({ calendar, projects }: { calendar: ProjectId; projects: readonly Project[] }) {
+function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: readonly Project[] }) {
   const ids = useMemo(() => projects.map((p) => p.id), [projects])
   const writable = useMemo(() => new Set(projects.filter((p) => !isReadOnly(p)).map((p) => p.id)), [projects])
+  const names = useMemo(() => new Map(projects.map((p) => [p.id, p.name])), [projects])
   const compact = useMediaQuery('(max-width: 640px), (pointer: coarse)')
   const [chosenMode, setMode] = useState(recallMode)
   const mode: Mode = chosenMode ?? (compact ? 'list' : 'month')
@@ -77,36 +97,58 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
 
   const cal = useCalendar(calendar, ids, range)
   const { sources } = cal
+  const off = useHidden(calendar)
   const opened = useOpenedTables(ids, sources)
   const waiting = useSyncExternalStore(mover.subscribe, mover.waiting)
-  const unanswered = [...waiting.values()].some((m) => m.unanswered)
+  /** Of all projects, everything that waits; of one, its own. */
+  const owed = [...waiting.values()].filter((m) => calendar === null || m.source.projectId === calendar)
+  const unanswered = owed.some((m) => m.unanswered)
   useTryAgain(unanswered, () => mover.retry())
 
   const items = useMemo(
-    () => (cal.answered ? itemsOf(cal.answered, opened, waiting, range) : []),
-    [cal.answered, opened, waiting, range],
+    () =>
+      cal.answered ? itemsOf(cal.answered, opened, waiting, range).filter((item) => isShown(item.source, off)) : [],
+    [cal.answered, opened, waiting, range, off],
   )
-  const tree = useWorkspace((s) => s.trees[calendar])
-  const databases = useMemo(() => databasesOf(sources, tree?.status === 'ready' ? tree.nodes : []), [sources, tree])
+  const visible = sources.filter((s) => isShown(s, off))
+  const tree = useWorkspace((s) => (calendar === null ? undefined : s.trees[calendar]))
+  // The colors come from everything there is, shown or not, so turning one off moves no other.
+  const groups = useMemo(
+    () =>
+      calendar === null
+        ? projectGroups(sources, names)
+        : databasesOf(sources, tree?.status === 'ready' ? tree.nodes : []),
+    [calendar, sources, names, tree],
+  )
+  const groupOf = (source: Source): string => (calendar === null ? source.projectId : source.nodeId)
+  const legend = groups.filter((g) => visible.some((s) => groupOf(s) === g.key))
+  /** With one project on it, which one is said once, by the legend. */
+  const spread = new Set(sources.map((s) => s.projectId)).size > 1
 
+  /** The database, its table where it has more than one here, after its project where there are several. */
+  const nameOf = useCallback(
+    (source: Pick<Source, 'projectId' | 'nodeId' | 'title' | 'table'>) => {
+      const tables = sources.filter((s) => s.nodeId === source.nodeId).length
+      const database = tables > 1 ? `${source.title}・${source.table}` : source.title
+      return spread ? `${names.get(source.projectId)}・${database}` : database
+    },
+    [sources, spread, names],
+  )
   const shownAs = useMemo(() => {
-    const colors = new Map<NodeId, Shown['color']>(databases.map((d) => [d.nodeId, d.color]))
-    const tables = Map.groupBy(sources, (s) => s.nodeId)
+    const colors = new Map<string, Shown['color']>(groups.map((g) => [g.key, g.color]))
     return (item: Item): Shown => {
-      const { nodeId, title, table } = item.source
       const name = item.title || text.database.untitled
       return {
         title: item.label ? `${name}・${item.label}` : name,
-        color: colors.get(nodeId),
-        from: (tables.get(nodeId)?.length ?? 0) > 1 ? `${title}・${table}` : title,
+        color: colors.get(calendar === null ? item.source.projectId : item.source.nodeId),
+        from: nameOf(item.source),
         movable: writable.has(item.source.projectId),
       }
     }
-  }, [databases, sources, writable])
-  /** Where something new may go. */
-  const addSources = sources.filter((s) => writable.has(s.projectId))
-  const editable = writable.size > 0
-  const several = databases.length > 1 || sources.length > 1
+  }, [calendar, groups, nameOf, writable])
+  /** Where something new may go: what is on the screen and may be written. */
+  const addSources = visible.filter((s) => writable.has(s.projectId))
+  const several = sources.length > 1
   const monthItems = useMemo(
     () =>
       items.map((item): CalendarItem => {
@@ -116,6 +158,8 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
       }),
     [items, shownAs, several],
   )
+  const [panel] = useState(() => createPopoverController())
+  const [panelOpen, setPanelOpen] = useState(false)
   const days = useMemo(() => (mode === 'list' ? daysOf(items, range, today) : []), [mode, items, range, today])
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
 
@@ -189,7 +233,7 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
 
   const addTo = (source: Source, day: string) => {
     setPicking(null)
-    rememberTableAdded(calendar, source.tableId)
+    rememberTableAdded(calendar ?? 'all', source.tableId)
     setOpening({ source, what: { day } })
   }
   const add = (day: string) => {
@@ -250,34 +294,75 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
 
   /** A database is told by its title alone until it is here with more than one table. */
   const tablesOf = Map.groupBy([...sources, ...cal.addable], (s) => s.nodeId)
-  const addable =
-    editable && cal.addable.length ? (
-      <ul className="cal-addable">
-        {cal.addable.map((found) => (
-          <li key={found.tableId}>
-            <span>
-              {(tablesOf.get(found.nodeId)?.length ?? 0) > 1 ? `${found.title}・${found.table}` : found.title}
-            </span>
-            <Button small onClick={() => void put(found)}>
-              {t.putOn}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    ) : null
+  const found = cal.addable.filter((a) => writable.has(a.projectId))
+  const addable = found.length ? (
+    <ul className="cal-addable">
+      {found.map((table) => (
+        <li key={table.tableId}>
+          <span>{(tablesOf.get(table.nodeId)?.length ?? 0) > 1 ? `${table.title}・${table.table}` : table.title}</span>
+          <Button small onClick={() => void put(table)}>
+            {t.putOn}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  ) : null
 
   if (sources.length === 0) {
+    const own = calendar === null ? projects.filter((p) => p.role === 'owner') : []
     return (
       <div className="main-scroll">
         <div className="page cal-empty">
           <h1>{t.title}</h1>
-          <p>{!editable ? t.emptyReadOnly : addable ? t.emptyAddable : t.emptyNone}</p>
+          {calendar === null ? (
+            <>
+              <p>{t.emptyAll}</p>
+              {own.length ? (
+                <>
+                  <p>{t.emptyAllOwn}</p>
+                  <ul className="cal-own">
+                    {own.map((p) => (
+                      <li key={p.id}>
+                        <a
+                          href={hrefOf(calendarRoute(p.id))}
+                          onClick={(e) => {
+                            e.preventDefault()
+                            navigate(calendarRoute(p.id))
+                          }}
+                        >
+                          {p.name}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <p>{!writable.has(calendar) ? t.emptyReadOnly : addable ? t.emptyAddable : t.emptyNone}</p>
+          )}
           {addable}
         </div>
       </div>
     )
   }
 
+  const choices = choicesOf(sources, off)
+  const offered = choices.reduce((n, c) => n + c.databases.length, 0)
+  // Nothing to choose with one database and nothing to put on; it stays while open, so ticking cannot close it.
+  const choosing = offered > 1 || countOff(choices) > 0 || addable !== null || panelOpen
+  const addButton = addSources.length ? (
+    compact ? (
+      <IconButton className="cal-add" label={t.add} onClick={() => add(todayNow())}>
+        <AinaIcon name="add" />
+      </IconButton>
+    ) : (
+      <Button className="cal-add" small variant="primary" onClick={() => add(todayNow())}>
+        <AinaIcon name="add" />
+        {t.add}
+      </Button>
+    )
+  ) : null
   const tools = (
     <>
       <div className="cal-tools">
@@ -293,35 +378,49 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
             setMode(next)
           }}
         />
-        {editable ? (
-          compact ? (
-            <IconButton className="cal-add" label={t.add} onClick={() => add(todayNow())}>
-              <AinaIcon name="add" />
-            </IconButton>
-          ) : (
-            <Button className="cal-add" small variant="primary" onClick={() => add(todayNow())}>
-              <AinaIcon name="add" />
-              {t.add}
-            </Button>
-          )
+        {choosing ? (
+          <ShownPanel
+            choices={choices}
+            names={calendar === null ? names : null}
+            controller={panel}
+            onOpenChange={setPanelOpen}
+            onChange={(changes) => hidden.set(calendar, changes)}
+          >
+            {addable ? (
+              <>
+                <h3 className="cal-shown-head">{t.addable}</h3>
+                {addable}
+              </>
+            ) : null}
+          </ShownPanel>
         ) : null}
+        {addButton}
       </div>
-      {databases.length > 1 ? (
-        <ul className="cal-legend" aria-label={t.legend}>
-          {databases.map((d) => (
-            <li key={d.nodeId}>
-              <i className="db-dot" aria-hidden="true" {...dataAttrs({ 'data-color': d.color })} />
-              {d.title}
+      {legend.length > (calendar === null ? 0 : 1) ? (
+        <ul className="cal-legend" aria-label={calendar === null ? t.legendProjects : t.legend}>
+          {legend.map((g) => (
+            <li key={g.key}>
+              <i className="db-dot" aria-hidden="true" {...dataAttrs({ 'data-color': g.color })} />
+              {g.title}
             </li>
           ))}
         </ul>
       ) : null}
     </>
   )
+  const allOff =
+    visible.length === 0 ? (
+      <p className="cal-month-note">
+        {t.allOff}{' '}
+        <Button small onClick={() => panel.open()}>
+          {t.shown}
+        </Button>
+      </p>
+    ) : null
 
   const unsavedTables = [...opened.values()].filter((o) => unsaved(o.state))
   const nothingThisMonth =
-    cal.current && !items.some((i) => touches(spanOf({ start: i.start, end: i.end ?? null }), month))
+    !allOff && cal.current && !items.some((i) => touches(spanOf({ start: i.start, end: i.end ?? null }), month))
 
   return (
     <>
@@ -340,7 +439,7 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
           ) : null}
           {unsavedTables.map(({ source }) => (
             <p key={source.tableId}>
-              {t.unsaved(source.title)}{' '}
+              {t.unsaved(nameOf(source))}{' '}
               <Button
                 small
                 onClick={() => {
@@ -354,7 +453,7 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
           ))}
           {unanswered ? (
             <p>
-              {t.waiting(waiting.size)}{' '}
+              {t.waiting(owed.length)}{' '}
               <Button small onClick={() => mover.retry()}>
                 {t.retry}
               </Button>
@@ -368,12 +467,12 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
             words={words}
             onOpen={open}
             onMove={move}
-            onAdd={editable ? add : undefined}
+            onAdd={addSources.length ? add : undefined}
             onMonth={setMonth}
             tools={
               <>
                 {tools}
-                {nothingThisMonth ? <p className="cal-month-note">{t.nothingMonth}</p> : null}
+                {allOff ?? (nothingThisMonth ? <p className="cal-month-note">{t.nothingMonth}</p> : null)}
               </>
             }
           />
@@ -387,18 +486,15 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
             onOpen={open}
             onMove={move}
             onWiden={(which) => setSpan((had) => widen(had, which))}
-            head={tools}
+            head={
+              <>
+                {tools}
+                {allOff}
+              </>
+            }
+            empty={!allOff}
           />
         )}
-        {addable ? (
-          <details className="cal-more">
-            <summary>
-              {t.addable}
-              <span>{cal.addable.length}</span>
-            </summary>
-            {addable}
-          </details>
-        ) : null}
       </div>
       {opening ? (
         <OpenItem
@@ -411,7 +507,8 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
       <AddTo
         day={picking}
         sources={addSources}
-        last={recallTableAdded(calendar)}
+        last={recallTableAdded(calendar ?? 'all')}
+        names={calendar === null ? names : null}
         label={(s) => (sources.filter((x) => x.nodeId === s.nodeId).length > 1 ? `${s.title}・${s.table}` : s.title)}
         onPick={(source) => picking && addTo(source, picking)}
         onClose={() => setPicking(null)}
@@ -420,11 +517,15 @@ function Calendar({ calendar, projects }: { calendar: ProjectId; projects: reado
   )
 }
 
-/** Which table a new row goes into; the one used last time is first, where the focus starts. */
+/**
+ * Which table a new row goes into; the one used last time is first, where the focus starts. Where `names`
+ * has the projects, they are listed by project, that one's first.
+ */
 function AddTo({
   day,
   sources,
   last,
+  names,
   label,
   onPick,
   onClose,
@@ -432,25 +533,36 @@ function AddTo({
   day: string | null
   sources: readonly Source[]
   last: string | null
+  names: ReadonlyMap<ProjectId, string> | null
   label: (source: Source) => string
   onPick: (source: Source) => void
   onClose: () => void
 }) {
   const inOrder = [...sources].sort((a, b) => Number(b.tableId === last) - Number(a.tableId === last))
+  const list = (theirs: readonly Source[]) => (
+    <ul className="cal-pick">
+      {theirs.map((source) => (
+        <li key={source.tableId}>
+          <Button wide onClick={() => onPick(source)}>
+            {label(source)}
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
   return (
     <Dialog presentation="auto" open={day !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog" initialFocus="auto">
+      <DialogContent className="aina-dialog cal-add-to" initialFocus="auto">
         <DialogTitle className="aina-dialog-title">{t.addTo}</DialogTitle>
-        <ul className="cal-pick">
-          {inOrder.map((source) => (
-            <li key={source.tableId}>
-              <Button wide onClick={() => onPick(source)}>
-                {label(source)}
-              </Button>
-            </li>
-          ))}
-        </ul>
+        {names
+          ? [...Map.groupBy(inOrder, (s) => s.projectId)].map(([projectId, theirs]) => (
+              <section key={projectId} aria-label={names.get(projectId)}>
+                <h3 className="cal-shown-head">{names.get(projectId)}</h3>
+                {list(theirs)}
+              </section>
+            ))
+          : list(inOrder)}
         <DialogClose className="aina-icon-button aina-dialog-close" aria-label={text.database.views.close}>
           <AinaIcon name="close" />
         </DialogClose>
