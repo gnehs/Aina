@@ -38,11 +38,16 @@ export function Month({
   onOpen,
   onDate,
   onAdd,
+  still = false,
+  memory,
 }: LaidProps & {
   column: Column
   onDate: (rowId: string, from: string, to: string) => void
   onAdd: (day: string) => void
+  /** Where it was left, written as it changes, for one that may be drawn anew at any moment. */
+  memory?: { month?: string; picked?: string } | undefined
 }) {
+  const movable = editable && !still
   const now = today()
   const root = useRef<HTMLDivElement>(null)
   const grid = useRef<HTMLDivElement>(null)
@@ -70,8 +75,11 @@ export function Month({
 
   /** Opens where there is something to see: this month, or the nearest one that has anything. */
   const [opened] = useState(() => nearestTo(byDay.keys(), monthFrom(now)) ?? now)
-  const [month, setMonth] = useState(() => monthFrom(opened))
-  const [picked, setPicked] = useState(opened)
+  const [month, setMonth] = useState(() => memory?.month ?? monthFrom(opened))
+  const [picked, setPicked] = useState(() => memory?.picked ?? opened)
+  useLayoutEffect(() => {
+    if (memory) Object.assign(memory, { month, picked })
+  }, [memory, month, picked])
   const weeks = useMemo(() => weeksOf(month), [month])
   const nearest = useMemo(() => nearestTo(byDay.keys(), month), [byDay, month])
 
@@ -105,18 +113,18 @@ export function Month({
       className="db-event"
       data-row={row.id}
       {...dataAttrs({ 'data-carried': carried?.id === row.id })}
-      aria-description={editable ? t.monthKeys : undefined}
+      aria-description={movable ? t.monthKeys : undefined}
       onClick={() => onOpen(row.id)}
       onKeyDown={(e: KeyboardEvent) => {
         const by = STEPS[e.key]
-        if (!editable || !e.shiftKey || by === undefined) return
+        if (!movable || !e.shiftKey || by === undefined) return
         e.preventDefault()
         const to = dayOf(clampDay(dayNumber(day) + by))
         show(to)
         move(row, to)
       }}
       onPointerDown={(e) => {
-        if (!editable) return
+        if (!movable) return
         let over: HTMLElement | null = null
         const mark = (el: HTMLElement | null) => {
           if (over === el) return

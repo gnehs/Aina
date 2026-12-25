@@ -79,6 +79,12 @@ export function useRowWork({
     }
     return id
   }
+  /** Where a view goes by dates, a new row gets one, or it would not show. */
+  const createDated = (dateColumn: Column | undefined, day: string, step: Step) => {
+    const id = create(undefined, step)
+    if (dateColumn) look.edit(id, dateColumn, day, null, step)
+    return id
+  }
 
   const removeRow = (rowId: string) => {
     const [title] = columns
@@ -147,7 +153,7 @@ export function useRowWork({
   })
 
   return {
-    ...{ opened, setOpened, openRow, closeRow, create, removeRow },
+    ...{ opened, setOpened, openRow, closeRow, create, createDated, removeRow },
     ...{ actionsFor, createOption, refused, uploadTo, previewing, setPreviewing },
   }
 }
@@ -162,6 +168,7 @@ export function RowWindows({
   editable,
   editor,
   work,
+  notice,
 }: {
   projectId: ProjectId
   look: TableLook
@@ -169,6 +176,8 @@ export function RowWindows({
   editable: boolean
   editor: RefObject<OpenEditor | null>
   work: ReturnType<typeof useRowWork>
+  /** Said in the row's window, where what is behind it cannot be read. */
+  notice?: string | undefined
 }) {
   const { opened } = work
   return (
@@ -180,6 +189,7 @@ export function RowWindows({
         columns={columns}
         editable={editable}
         editor={editor}
+        notice={notice}
         actionsFor={work.actionsFor}
         onField={(columnId) => opened && work.openRow(opened.rowId, columnId ?? undefined)}
         onEdit={(rowId, column, value, seen) => look.edit(rowId, column, value, seen)}

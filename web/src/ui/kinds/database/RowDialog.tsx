@@ -27,6 +27,7 @@ export function RowDialog({
   columns,
   editable,
   editor,
+  notice,
   actionsFor,
   onField,
   onEdit,
@@ -41,6 +42,7 @@ export function RowDialog({
   columns: readonly Column[]
   editable: boolean
   editor: RefObject<OpenEditor | null>
+  notice?: string | undefined
   actionsFor: (rowId: string, column: Column) => CellActions
   onField: (columnId: string | null) => void
   onEdit: (rowId: string, column: Column, value: CellValue | null, seen: CellValue | null) => void
@@ -94,6 +96,11 @@ export function RowDialog({
         {open && row ? (
           <>
             <DialogTitle className="aina-dialog-title">{titleOf(row, columns)}</DialogTitle>
+            {notice ? (
+              <p className="db-row-notice" role="status">
+                {notice}
+              </p>
+            ) : null}
             <div className="db-row-fields" ref={list}>
               {columns.map((column) => {
                 const value = row.cells[column.id] ?? null

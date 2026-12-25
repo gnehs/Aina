@@ -1,6 +1,15 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
 /** The rows as bars from one date to another. */
-import { type CSSProperties, type PointerEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type CSSProperties,
+  type PointerEvent,
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { flushSync } from 'react-dom'
 import type { Column, TableRow } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
@@ -54,6 +63,8 @@ export function Timeline({
   compact,
   onOpen,
   onDates,
+  still = false,
+  memory,
 }: LaidProps & {
   start: Column
   end: Column | undefined
@@ -61,7 +72,12 @@ export function Timeline({
   sorted: boolean
   /** `from`: the dates it was moved from. */
   onDates: (rowId: string, from: Dates, to: Dates) => void
+  /** Where it was left, written as it changes, for one that may be drawn anew at any moment. */
+  memory?: { scale?: Scale; day?: number; left?: number } | undefined
 }) {
+  const movable = editable && !still
+  /** The scales are one group of radios for each timeline on the page. */
+  const scaleGroup = useId()
   const endId = endColumn?.id
   const [items, undated] = useMemo(() => {
     const dated: Item[] = []
@@ -80,10 +96,11 @@ export function Timeline({
   }, [rows, startColumn.id, endId, sorted])
 
   const now = dayNumber(today())
-  const [scale, setScale] = useState<Scale>('week')
+  const [scale, setScale] = useState<Scale>(memory?.scale ?? 'week')
   const px = scales[scale]
   /** Opens on today, or where the rows are when none is near. An object, so going to the same day again still goes there. */
   const [focus, setFocus] = useState(() => {
+    if (memory?.day !== undefined) return { day: memory.day }
     const near = items.some((i) => Math.abs(dayNumber(i.start) - now) < 90)
     return { day: near || !items[0] ? now : dayNumber(items[0].start) }
   })
@@ -106,11 +123,17 @@ export function Timeline({
       v.row === next.row && v.count === next.count && v.left === next.left && v.right === next.right ? v : next,
     )
   }, [line])
+  /** How far it was scrolled when it was last drawn: applies once. */
+  const restore = useRef(memory?.left)
+  useLayoutEffect(() => {
+    if (memory) Object.assign(memory, { scale, day: focus.day })
+  }, [memory, scale, focus])
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new focus is what moves the page
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    el.scrollLeft = REACH * px - (el.clientWidth - side) / 4
+    el.scrollLeft = restore.current ?? REACH * px - (el.clientWidth - side) / 4
+    restore.current = undefined
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
@@ -129,7 +152,7 @@ export function Timeline({
     moved(item.row.id, titleOf(item.row, columns), dates.start)
   }
   const drag = (e: PointerEvent<HTMLElement>, item: Item) => {
-    if (!editable) return
+    if (!movable) return
     const { part = 'whole' } = (e.target as HTMLElement).dataset as { part?: Part }
     const { id } = item.row
     let days = 0
@@ -165,7 +188,7 @@ export function Timeline({
               <input
                 className="visually-hidden"
                 type="radio"
-                name="scale"
+                name={scaleGroup}
                 checked={scale === s}
                 onChange={() => zoom(s)}
               />
@@ -178,7 +201,14 @@ export function Timeline({
         </Button>
         <Undated rows={undated} columns={columns} onOpen={onOpen} />
       </div>
-      <div className="db-lines-scroll" ref={scroller} onScroll={() => flushSync(measure)}>
+      <div
+        className="db-lines-scroll"
+        ref={scroller}
+        onScroll={(e) => {
+          if (memory) memory.left = e.currentTarget.scrollLeft
+          flushSync(measure)
+        }}
+      >
         <div
           className="db-lines"
           style={
@@ -250,23 +280,23 @@ export function Timeline({
                       'data-narrow': right - left < (held ? 100 : title.length * 13 + 24),
                     })}
                     aria-label={text.joins.details([title, span])}
-                    aria-description={editable ? t.timelineKeys(endColumn !== undefined) : undefined}
+                    aria-description={movable ? t.timelineKeys(endColumn !== undefined) : undefined}
                     title={span}
                     style={{ insetInlineStart: left, inlineSize: Math.max(right - left - 2, 8) }}
                     onClick={() => onOpen(row.id)}
                     onPointerDown={(e) => drag(e, item)}
                     onKeyDown={(e) => {
                       const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0
-                      if (!editable || !e.shiftKey || !by) return
+                      if (!movable || !e.shiftKey || !by) return
                       e.preventDefault()
                       save(item, dragDates(item, e.altKey && endColumn ? 'end' : 'whole', by))
                     }}
                   >
-                    {editable && endColumn ? <span className="db-bar-edge" data-part="start" /> : null}
+                    {movable && endColumn ? <span className="db-bar-edge" data-part="start" /> : null}
                     <span className="db-bar-name">
                       {held ? monthDay(start) + (end ? `–${monthDay(end)}` : '') : title}
                     </span>
-                    {editable && endColumn ? <span className="db-bar-edge" data-part="end" /> : null}
+                    {movable && endColumn ? <span className="db-bar-edge" data-part="end" /> : null}
                   </button>
                 ) : null}
               </div>

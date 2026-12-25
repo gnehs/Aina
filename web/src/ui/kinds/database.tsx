@@ -277,14 +277,8 @@ function OpenTable({
   const store = (e: Editing, value: CellValue | null) => look.edit(e.at.row, e.column, value, e.value)
 
   const work = useRowWork({ projectId, look, columns, config })
-  const { openRow, setOpened, create, removeRow, actionsFor, refused, uploadTo, setPreviewing } = work
-  /** Where a view goes by dates, a new row gets one, or it would not show. */
-  const addDated = (day: string) => {
-    const step = session.step('add')
-    const id = create(undefined, step)
-    if (dateColumn) look.edit(id, dateColumn, day, null, step)
-    openRow(id, columns[0]?.id)
-  }
+  const { openRow, setOpened, create, createDated, removeRow, actionsFor, refused, uploadTo, setPreviewing } = work
+  const addDated = (day: string) => openRow(createDated(dateColumn, day, session.step('add')), columns[0]?.id)
   /** Only the date that changed is written, over what it was when the person took hold of it. */
   const editDates = (rowId: string, from: Dates, to: Dates) => {
     const step = session.step('dates')
