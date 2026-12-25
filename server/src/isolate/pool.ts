@@ -110,6 +110,8 @@ export const defaultLimits: Limits = {
 const restMs = 2000
 const restShare = 0.2
 const defaultMaxMemoryMb = 1024
+/** A child that holds more than this after a job is not kept, however much the job itself may use. */
+const keptMemoryMb = 512
 const defaultMaxBytes = 128 * 1024 * 1024
 /** Of a job's output file. */
 const maxWritten = 1024 * 1024 * 1024
@@ -313,7 +315,7 @@ export function createIsolates(
         return finish(child, { ok: false, why: 'failed' })
       case 'done':
         // A child that keeps growing is replaced before the next job has less room than the first.
-        if (m.rssMb > child.options.maxMemoryMb / 2) kill(child)
+        if (m.rssMb > Math.min(child.options.maxMemoryMb / 2, keptMemoryMb)) kill(child)
         return finish(child, { ok: true, value: body.toString('utf8') })
       case 'read':
       case 'resolve':
