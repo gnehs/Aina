@@ -138,6 +138,7 @@
   }
 
   & > .aina-select {
+    inline-size: auto;
     min-inline-size: 0;
     max-inline-size: 100%;
   }
@@ -365,6 +366,11 @@
   & > .block-title {
     margin: 0;
   }
+}
+
+/* Open, it says the same again below. */
+.app-reach-section > .fold[open] .app-reach-summary {
+  display: none;
 }
 
 .app-reach-summary {

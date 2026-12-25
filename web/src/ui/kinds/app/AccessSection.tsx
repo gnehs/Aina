@@ -91,6 +91,8 @@ export function AccessSection({ control, owner, store }: { control: AccessContro
   }
   /** Showing things to people without an account is asked about first, and so is ending their link. */
   const choose = (level: AccessLevel) => {
+    // The press was on an entry of the list, which is gone: the question gives the focus back to the box.
+    levels.current?.focus()
     if (level === 'link') askToOpen()
     else if (access.level === 'link') setClosing(level)
     else void act(() => control.set(level))
