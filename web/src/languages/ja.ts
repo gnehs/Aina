@@ -1512,6 +1512,14 @@ export const text: WebWords = {
       open: '開く',
       missing: '見つかりません。削除されたか、見る権限がない可能性があります',
       untitled: '（無題）',
+      database: {
+        label: (name: string) => `データベース：${name}`,
+        add: '追加',
+        more: 'さらに表示',
+        viewGone: 'このビューは削除されました',
+        needsDate: 'このビューの日付の列が選ばれていません',
+        unsaved: '保存できていない変更があります',
+      },
     },
     /** Wording over BlockNote's dictionary, in the words the rest of Aina uses. */
     editor: {

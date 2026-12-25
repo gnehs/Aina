@@ -9,8 +9,10 @@ import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { MarkdownButton } from '../main/MarkdownButton'
 import { SaveStatus } from '../main/SaveStatus'
+import { OnDemand } from '../OnDemand'
 import { imageBlockFor, textOf } from './doc/blocks'
 import { blockIn, DocEditor, jumpToBlock } from './doc/DocEditor'
+import { createEmbeds, EmbedsContext, embeddedRow, type RowAsked } from './doc/embeds'
 import { ImageSettings, PendingPictures, PicturePicker, PictureSettings } from './doc/images'
 import { MarkdownEditor, type MarkdownHandle } from './doc/MarkdownEditor'
 import { News, Notes, useMarks } from './doc/Notes'
@@ -127,6 +129,13 @@ function Doc({ shown }: { shown: Shown }) {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [picking, setPicking] = useState<{ after: string | null } | null>(null)
   const [settingsOf, setSettingsOf] = useState<string | null>(null)
+  /** The row of an embedded database whose window is up; `n` sets one asked for again apart from the last. */
+  const [row, setRow] = useState<{ n: number; asked: RowAsked } | null>(null)
+  const embeds = useMemo(
+    () => createEmbeds(projectId, at, (asked) => setRow((had) => ({ n: (had?.n ?? 0) + 1, asked }))),
+    [projectId, at],
+  )
+  useEffect(() => () => embeds.close(), [embeds])
   const touched = useRef(false)
   const pending = usePendingPictures(nodeId)
   const onEditor = useCallback((e: Editor | null) => setEditor(e), [])
@@ -250,26 +259,29 @@ function Doc({ shown }: { shown: Shown }) {
           ))}
         </ul>
       ) : null}
-      <ImageSettings.Provider value={setSettingsOf}>
-        {markdown ? (
-          <MarkdownEditor
-            key={`${nodeId}:${state.loaded}`}
-            session={session}
-            onHandle={setSource}
-            onPictures={upload}
-            onPickPicture={insertAt}
-          />
-        ) : (
-          <DocEditor
-            key={`${nodeId}:${state.loaded}`}
-            session={session}
-            editable={editable}
-            onEditor={onEditor}
-            onPictures={upload}
-            onPickPicture={insertAt}
-          />
-        )}
-      </ImageSettings.Provider>
+      <EmbedsContext.Provider value={embeds}>
+        <ImageSettings.Provider value={setSettingsOf}>
+          {markdown ? (
+            <MarkdownEditor
+              key={`${nodeId}:${state.loaded}`}
+              session={session}
+              onHandle={setSource}
+              onPictures={upload}
+              onPickPicture={insertAt}
+            />
+          ) : (
+            <DocEditor
+              key={`${nodeId}:${state.loaded}`}
+              session={session}
+              editable={editable}
+              onEditor={onEditor}
+              onPictures={upload}
+              onPickPicture={insertAt}
+            />
+          )}
+        </ImageSettings.Provider>
+        {row ? <OnDemand key={row.n} of={embeddedRow} fallback={null} props={{ asked: row.asked }} /> : null}
+      </EmbedsContext.Provider>
       {editor ? <Notes {...{ projectId, nodeId, session, marks, editor }} /> : null}
       {at ? null : <PendingPictures uploads={pending} />}
       {picking ? (

@@ -74,6 +74,11 @@ export function useTables(projectId: ProjectId, nodeId: NodeId, at: RestorePoint
   useEffect(() => {
     void openTables(projectId, nodeId, at)
   }, [projectId, nodeId, at])
+  return useKnownTables(nodeId, at)
+}
+
+/** `knownTables`, drawn again as they change. */
+export function useKnownTables(nodeId: NodeId, at: RestorePointId | null): Tables {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l)

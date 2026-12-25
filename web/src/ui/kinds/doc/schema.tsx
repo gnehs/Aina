@@ -8,16 +8,17 @@ import {
   imageParse,
 } from '@blocknote/core'
 import { createReactBlockSpec } from '@blocknote/react'
-import { useEffect, useState } from 'react'
-import { api } from '../../../api/client'
+import { useContext } from 'react'
 import type { NodeId, ProjectId } from '../../../domain'
 import { navigate } from '../../../state/router'
-import { nodeById } from '../../../state/workspace'
+import { nodeById, useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { copyText } from '../../clipboard'
 import { NodeIcon } from '../../icons'
+import { OnDemand } from '../../OnDemand'
 import '../../../styles/import.css'
 import { parseStoredImage } from './blocks'
+import { databaseEmbed, EmbedsContext, rememberedHeight } from './embeds'
 import { StoredImage } from './images'
 
 /** The kinds an embed may point at, as in server/src/kinds/doc/blocks.ts. */
@@ -35,31 +36,13 @@ function parseEmbedUrl(url: string): { kind: EmbedKind; target: string; view: st
 const embedUrl = (p: { kind: string; target: string; view: string }) =>
   `aina://${p.kind}/${p.target}${p.view ? `?view=${p.view}` : ''}`
 
-/** What the table an embedded database shows is called, or null: none was said, it is gone, or it is not read yet. */
-function useTableName(kind: string, projectId: string | undefined, nodeId: string, tableId: string) {
-  const [name, setName] = useState<string | null>(null)
-  useEffect(() => {
-    if (kind !== 'database' || !projectId || !tableId) return
-    const stop = new AbortController()
-    api.call('database.table_names', { projectId, nodeId }, { signal: stop.signal }).then(
-      ({ tables }) => setName(tables.find((x) => x.id === tableId)?.name ?? null),
-      () => {},
-    )
-    return () => stop.abort()
-  }, [kind, projectId, nodeId, tableId])
-  return name
-}
-
-function EmbedCard({ kind, target, view }: { kind: string; target: string; view: string }) {
+function EmbedCard({ kind, target }: { kind: string; target: string }) {
   const node = nodeById(target)
-  const table = useTableName(kind, node?.projectId, target, view)
-  const title = node?.title ?? text.doc.embed.untitled
-  const name = table && table !== title ? `${title}・${table}` : title
   return (
     <div className="doc-embed" contentEditable={false} data-embed-kind={kind}>
       <NodeIcon kind={kind} icon={node?.icon ?? null} size={18} />
       <span className="doc-embed-text">
-        <span className="doc-embed-title">{name}</span>
+        <span className="doc-embed-title">{node?.title ?? text.doc.embed.untitled}</span>
         <span className="doc-embed-meta">
           {text.doc.embed.kind[kind] ?? kind}
           {node ? null : ` · ${text.doc.embed.missing}`}
@@ -68,12 +51,7 @@ function EmbedCard({ kind, target, view }: { kind: string; target: string; view:
       {node ? (
         <Button
           small
-          onClick={() =>
-            navigate({
-              ...{ name: 'node', projectId: node.projectId as ProjectId, nodeId: node.id as NodeId },
-              ...(table ? { tableId: view } : {}),
-            })
-          }
+          onClick={() => navigate({ name: 'node', projectId: node.projectId as ProjectId, nodeId: node.id as NodeId })}
         >
           {text.doc.embed.open}
         </Button>
@@ -83,11 +61,56 @@ function EmbedCard({ kind, target, view }: { kind: string; target: string; view:
 }
 
 /**
+ * A database shows one of its views, where the page can keep what that takes. One that is not to be had is the
+ * same card as any other embed: gone, or not for this reader, and nothing tells those apart.
+ */
+function DatabaseBlock({ blockId, target, view }: { blockId: string; target: string; view: string }) {
+  const embeds = useContext(EmbedsContext)
+  const projectId = useWorkspace(() => nodeById(target)?.projectId)
+  const title = useWorkspace(() => nodeById(target)?.title)
+  // A restore point is one project's: another project's database has nothing in it to show.
+  if (!embeds || !projectId || (embeds.at && projectId !== embeds.projectId))
+    return <EmbedCard kind="database" target={target} />
+  return (
+    <FocusBox label={text.doc.embed.database.label(title ?? text.doc.embed.untitled)}>
+      <OnDemand
+        of={databaseEmbed}
+        fallback={<div style={{ minBlockSize: rememberedHeight(target, view) ?? 240 }} />}
+        props={{ blockId, nodeId: target as NodeId, projectId: projectId as ProjectId, view }}
+      />
+    </FocusBox>
+  )
+}
+
+/**
+ * Focus alone does not take the browser's selection out of the text, and keys go by that: Cmd+A would choose the
+ * whole doc from here, and Safari would type into it. The editor puts its own back when it is focused again.
+ */
+function FocusBox({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a group of controls, not of form fields
+    <div
+      className="doc-embed-database"
+      role="group"
+      aria-label={label}
+      contentEditable={false}
+      tabIndex={-1}
+      onFocus={(e) => {
+        // What is drawn elsewhere from in here has a selection of its own.
+        if (e.currentTarget.contains(e.target)) getSelection()?.removeAllRanges()
+      }}
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
  * A placeholder for a sheet, database, dashboard or app shown inside a doc. In Markdown it is an image
  * line with an `aina://` address (decision 15-1 section 3); here it is a card that opens the node. Its
  * title is the node's own, looked up when shown, never stored in the doc.
  */
-const embedBlock = createReactBlockSpec(
+const embedSpec = createReactBlockSpec(
   {
     type: 'embed',
     propSchema: {
@@ -103,10 +126,41 @@ const embedBlock = createReactBlockSpec(
       return parseEmbedUrl(el.getAttribute('src') ?? '') ?? undefined
     },
     runsBefore: ['image'],
-    render: ({ block }) => <EmbedCard kind={block.props.kind} target={block.props.target} view={block.props.view} />,
+    render: ({ block }) =>
+      block.props.kind === 'database' ? (
+        <DatabaseBlock blockId={block.id} target={block.props.target} view={block.props.view} />
+      ) : (
+        <EmbedCard kind={block.props.kind} target={block.props.target} />
+      ),
     toExternalHTML: ({ block }) => <img src={embedUrl(block.props)} alt={nodeById(block.props.target)?.title ?? ''} />,
   },
 )
+
+/**
+ * What is pressed and typed in an embedded database is its own: without this a press on a row selects the block,
+ * and the next Backspace takes it out of the doc. The editor still hears what is dragged over it, so blocks can
+ * be let go beside it. Reading only needs the second: selecting words in it is not selecting it.
+ */
+const embedBlock = (): ReturnType<typeof embedSpec> => {
+  const spec = embedSpec()
+  const draw = spec.implementation.render
+  if (!draw) return spec
+  return {
+    ...spec,
+    implementation: {
+      ...spec.implementation,
+      render(...args) {
+        const view = draw.apply(this, args)
+        if (args[0].props.kind !== 'database') return view
+        // Set on it and not copied: what draws it is a class, and its methods are not its own.
+        return Object.assign(view, {
+          stopEvent: (e: Event) => !/^(drag|drop)/.test(e.type),
+          ignoreMutation: () => true,
+        })
+      },
+    },
+  }
+}
 
 function ImageLink({ url, name }: { url: string; name: string }) {
   const t = text.doc.image

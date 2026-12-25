@@ -1526,6 +1526,14 @@ export const text: WebWords = {
       open: 'Open',
       missing: 'Page not found. It may have been deleted, or you may not have access',
       untitled: '(unnamed)',
+      database: {
+        label: (name: string) => `Database: ${name}`,
+        add: 'New',
+        more: 'Show more',
+        viewGone: 'This view has been deleted',
+        needsDate: 'This view has no date column set',
+        unsaved: 'Some changes are not saved yet',
+      },
     },
     /** Wording over BlockNote's own dictionary, in the words the rest of Aina uses. */
     editor: {

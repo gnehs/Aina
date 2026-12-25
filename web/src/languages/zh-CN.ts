@@ -1453,6 +1453,15 @@ export const text: WebWords = {
       open: '打开',
       missing: '找不到这个节点，可能已删除或你看不到',
       untitled: '（没有名称）',
+      /** A database shown in the doc. */
+      database: {
+        label: (name: string) => `数据库：${name}`,
+        add: '添加',
+        more: '显示更多',
+        viewGone: '这个视图已经删除',
+        needsDate: '这个视图还没选日期列',
+        unsaved: '有修改还没存好',
+      },
     },
     /** Wording over BlockNote's zh-TW dictionary, in the words the rest of Aina uses. */
     editor: {
