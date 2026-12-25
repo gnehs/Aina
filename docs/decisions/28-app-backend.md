@@ -48,12 +48,12 @@ export default {
 
 - `/app/{id}/api/…` 進後端，其他路徑是靜態檔。後端看到的路徑沒有 `/app/{id}`。
 - 打包時平台在 `server/index.ts` 外面包一層（`sdk/src/backend.ts`），`env.database()` 等在後端程序自己裡面組出來，執行程式只轉呼叫。`export default` 沒有 `fetch` 也沒有 `scheduled`、或載入就出錯的，建置失敗。
-- `import '@aina/sdk'` 在後端只有型別、`links` 和 `newRowId`。`react`、`@aina/ui` 這些畫面用的套件和 CSS、圖片都不能引用。
+- `import '@aina/sdk'` 在後端只有型別、`links` 和 `newRowId`。`react`、`@aina/ui` 這些畫面用的套件和 CSS、圖片都不能引用。`.wasm` 可以（決定 66）。
 - `connect` 的名稱變成 `env.<名稱>.fetch(路徑, init)`，和 Workers 的 service binding 同一種寫法，差別是網址只寫路徑。
 - `key`：`each` 是每個人用自己的，`project` 是擁有者放一把給大家用，不寫就是不用金鑰。
 - `header` 是金鑰放的標頭，有 `key` 就要寫。要在金鑰前面加字就寫 `prefix`，例如 `"Bearer "`。
 - `write` 預設 false，只能送 GET 和 HEAD。
-- `env` 其他的東西和前端 SDK 同名同型別：`env.database(id)`、`env.sql()`、`env.readDoc()`、`env.readSheet()`、`env.sheetTabs()`、`env.writeSheet()`、`env.listFiles()`、`env.me()`。範圍一樣是 `aina.json` 宣告過的節點。這些名字和 `then` 不能當連接名稱。
+- `env` 其他的東西和前端 SDK 同名同型別：`env.database(id)`、`env.sql()`、`env.readDoc()`、`env.readSheet()`、`env.sheetTabs()`、`env.writeSheet()`、`env.listFiles()`、`env.readFile()`（決定 66）、`env.me()`。範圍一樣是 `aina.json` 宣告過的節點。這些名字和 `then` 不能當連接名稱。
 - GET 和 HEAD 的請求只能讀 Aina 的資料，要寫入就用 POST、PUT、PATCH 或 DELETE。圖片網址和連結因此不會改到資料。
 
 看過 Immich `main` 分支的原始碼（2026-12-22）：相簿 `GET /api/albums`、裡面的照片 `GET /api/timeline/buckets` 和 `/bucket`（帶 `albumId`）、縮圖 `GET /api/assets/{id}/thumbnail`，全部是 GET。相簿的回應已經沒有照片清單，Agent 要用 timeline。金鑰需要的權限是讀相簿、讀照片和看照片。Immich 改版很快，還沒有對真的 Immich 試過。
@@ -73,7 +73,7 @@ export default {
 | Node 內建模組 | 可以 import。沒有網路，也沒有能留下來的磁碟 |
 | 記憶體、時間 | 不同，見「上限」 |
 | D1 | 沒有。用 `env.database()` 和 `env.sql()` |
-| R2 | 沒有。檔案庫這一輪只能讀 |
+| R2 | 沒有。檔案庫只能讀，用 `env.listFiles` 和 `env.readFile`（決定 66） |
 | KV、Cache API、Queues | 沒有。要保存就寫進資料庫 |
 | Durable Objects、WebSocket | 沒有。前端用 `watch()` 等資料改變 |
 | `request.cf`、`passThroughOnException`、`cloudflare:*`、Workers AI | 沒有 |
