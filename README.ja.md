@@ -16,7 +16,7 @@
   <a href="https://aina.gnehs.net/ja/#film">動画で見る</a> ·
   <a href="#はじめる">はじめる</a> ·
   <a href="docs/guide/ja/README.md">ガイド</a> ·
-  <a href="docs/v0.3.md#ideas">次に作るかもしれないもの（中国語）</a>
+  <a href="docs/v0.4.md">次に作るかもしれないもの（中国語）</a>
 </p>
 
 ![エージェントが行き先を書き込んだ予定表。横の変更履歴には何をなぜ変えたかが残り、1件ずつ元に戻せる](docs/images/ja/hero.webp)
