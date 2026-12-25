@@ -376,6 +376,19 @@ try {
     await shot(page, 'written')
   })
 
+  await step('游標在別的輸入框時按 Cmd+Z，不會復原文件的字', async () => {
+    const page = ann.page
+    await saved(page)
+    const before = await blockTexts(page)
+    await page.locator('.page-title button').click()
+    await page.locator('.page-title-input').waitFor()
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ControlOrMeta+z')
+    await page.waitForTimeout(500)
+    const after = await blockTexts(page)
+    await page.keyboard.press('Escape')
+    assert(JSON.stringify(after) === JSON.stringify(before), `the doc was not touched:\n${before}\n${after}`)
+  })
+
   await step('用輸入法（CDP 組字）打中文：組字中不存檔、不斷字，確定後才存', async () => {
     const page = ann.page
     await saved(page)
