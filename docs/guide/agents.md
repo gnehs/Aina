@@ -189,7 +189,9 @@ Agents and automations send requests with a key, and Aina puts the key in the he
 
 ### Signing in from an app
 
-Your agent writes which website an app signs in to, and which fields the app needs, such as a password alone or a national ID number too. You then choose an item under “Details” in the app node, or add one there.
+Your agent writes which website an app signs in to, and which fields the app needs, such as a password alone or a national ID number too. The project’s page then shows a card asking for it. Your agent can suggest which item to use. If it hasn’t, and only one of your items lists that site and has the fields, Aina suggests that one. Check what the card says and press “Use this item”, or press “Choose another” to choose or add another under “Details” in the app node.
+
+A suggestion gives the app nothing until you press it. If the suggested item doesn’t list the site or lacks a field, the card says so and takes you to the password manager. As always, adding a site means typing the hidden fields again.
 
 - You see the fields the app asks for. If an item lacks one, add it before you choose the item.
 - The app gets only those fields. Its code works with placeholders: Aina puts the contents into the request as it sends it.

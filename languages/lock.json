@@ -18,7 +18,7 @@
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "de7bb95d.4fc7ca4e"
+    "": "d3a909b1.217aaf95"
   },
   "docs/guide/ja/browser.md": {
     "": "55ef904f.0d1476eb"
@@ -39,7 +39,7 @@
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "de7bb95d.f5eecf76"
+    "": "d3a909b1.c823373e"
   },
   "docs/guide/zh-TW/browser.md": {
     "": "55ef904f.83564042"
@@ -144,7 +144,7 @@
     "text.addresses.uses": "47e8fba0.f16ca2eb",
     "text.appConnections": "de2a2d36.5dfae4a0",
     "text.appConnections.actions": "70262cbe.830a8a8d",
-    "text.appConnections.failed": "16bedb36.92acf6c8",
+    "text.appConnections.failed": "9575a5bc.abc538d1",
     "text.appConnections.suggestion": "d460f5bd.e8445d4c",
     "text.apps": "17363f50.8f0d1368",
     "text.apps.access": "51beaf15.54898122",
@@ -343,7 +343,7 @@
     "text.addresses.uses": "47e8fba0.4b66541f",
     "text.appConnections": "de2a2d36.3814676a",
     "text.appConnections.actions": "70262cbe.2292191b",
-    "text.appConnections.failed": "16bedb36.c2687af6",
+    "text.appConnections.failed": "9575a5bc.1803508c",
     "text.appConnections.suggestion": "d460f5bd.ce7b3132",
     "text.apps": "17363f50.b2ef73f6",
     "text.apps.access": "51beaf15.f5af0eda",
@@ -666,6 +666,7 @@
     "app.connect.keys": "05d0bf4b.6bd37409",
     "app.connect.login": "933ad242.96a42a05",
     "app.connect.login.by": "b188f96e.5810613d",
+    "app.connect.login.card": "8c4e8368.4485527e",
     "app.connect.login.consent": "3a874a9d.768b4002",
     "app.connect.login.in": "c4026f1f.d28b45fa",
     "app.connect.login.opensByChoosing": "da12b4a4.b5f9830d",
@@ -911,6 +912,7 @@
     "app.connect.keys": "05d0bf4b.dbb6d84d",
     "app.connect.login": "933ad242.c4752dd3",
     "app.connect.login.by": "b188f96e.e341d98d",
+    "app.connect.login.card": "8c4e8368.d47b1e1e",
     "app.connect.login.consent": "3a874a9d.b6b0d67c",
     "app.connect.login.in": "c4026f1f.ef7c4c41",
     "app.connect.login.opensByChoosing": "da12b4a4.dc7d4bc8",

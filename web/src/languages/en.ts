@@ -2168,6 +2168,14 @@ export const text: WebWords = {
           closed: 'You turned this address off. Choosing an item turns it on again.',
           new: 'Choosing an item turns this address on first, and previews can reach it too.',
         },
+        card: {
+          suggested: (agent: string, app: string, item: string, host: string) =>
+            `${agent} suggests using “${item}” so “${app}” can sign in to ${host}`,
+          wantsLogin: (app: string, host: string) => `“${app}” wants to sign in to ${host}`,
+          wantsKey: (app: string, host: string) => `“${app}” wants to connect to ${host}`,
+          byAina: 'Aina suggests this one: of the items you can choose, only it lists this site.',
+          noSite: (host: string) => `This item’s sites don’t include ${host}`,
+        },
         wants: (fields: string) => `Fields it asks for: ${fields}`,
         choose: 'Which item',
         use: 'Use this item',

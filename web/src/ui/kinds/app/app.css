@@ -618,3 +618,47 @@
     margin: 0;
   }
 }
+
+/* The cards on a project's page for what an app waits to be connected. They say what one press does, so the
+   buttons come after that. */
+.ask:has(.app-need) {
+  align-items: start;
+
+  & > .ask-actions {
+    grid-column: 2;
+
+    @media (max-width: 767px) {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+.app-need {
+  display: grid;
+  gap: 4px;
+
+  & p {
+    margin: 0;
+  }
+}
+
+.app-need-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--aina-ink);
+}
+
+.app-need-lacks {
+  color: var(--aina-ink);
+  font-weight: 600;
+}
+
+.app-need-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+  background: var(--aina-paper);
+}

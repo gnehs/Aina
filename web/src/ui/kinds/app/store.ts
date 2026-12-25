@@ -55,8 +55,8 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
   }
   const listeners = new Set<() => void>()
   let latest = 0
-  /** The preview its page opens with. Another page asked for it, and what that one shows goes when it closes. */
-  let first: string | null = null
+  /** What its page opens with. Another page asked for it, and what that one shows goes when it closes. */
+  let first: Partial<Pick<State, 'preview' | 'toConnections'>> = {}
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const set = (next: Partial<State>) => {
@@ -88,8 +88,8 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
     load,
     get: () => state,
     show: (preview: string | null) => set({ preview }),
-    openWith(preview: string) {
-      first = preview
+    openWith(next: typeof first) {
+      first = next
     },
     say: (next: Partial<Omit<State, 'app' | 'connections' | 'failed' | 'preview' | 'leftAlone'>>) => set(next),
     leaveAlone(point: string) {
@@ -104,8 +104,8 @@ function createStore(projectId: ProjectId, nodeId: NodeId) {
       listeners.add(listener)
       if (listeners.size === 1) {
         // What failed before anyone looked is asked again now.
-        state = { ...state, failed: false, preview: first ?? state.preview }
-        first = null
+        state = { ...state, failed: false, ...first }
+        first = {}
         document.addEventListener('visibilitychange', wake)
         window.addEventListener('focus', wake)
         wake()

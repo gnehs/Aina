@@ -1568,7 +1568,7 @@ When several agents share this connection (such as several bots on the same plat
       not_agreed:
         'This app can’t connect to this service yet: either the version has never been live, or the owner turned the address off. The owner can turn it on under Details in the app node',
       not_connected:
-        'There’s no key or item to use yet, or the declared fields have changed since it was chosen. Under Details in the app node, a key has to be pasted or an item of the password manager chosen',
+        'There’s no key or item to use yet, or the declared fields have changed since it was chosen. On the project’s page, or under Details in the app node, a key has to be pasted or an item of the password manager chosen',
       read_only:
         'Only GET and HEAD can be sent here. To write, set write to true in aina.json and publish. Previews and apps in development can only ever read',
       read_only_key:

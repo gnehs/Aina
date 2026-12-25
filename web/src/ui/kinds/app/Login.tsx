@@ -10,6 +10,7 @@ import { askedRows, type ItemValues } from '../../passwords/item'
 import { PasswordsLink } from '../../passwords/PasswordsLink'
 import { useAfterPasswords } from '../../passwords/useAfterPasswords'
 import type { Act } from './Connections'
+import { recommended } from './connections-need'
 import { Stale } from './Moved'
 import type { AppStore, Connection } from './store'
 
@@ -17,7 +18,8 @@ const t = text.app.connect
 const l = t.login
 
 /** `username` and `password` are the words of aina.json: people know them by their fields' names. */
-const called = (field: string) => (field === 'username' || field === 'password' ? text.secrets.templates[field] : field)
+export const called = (field: string) =>
+  field === 'username' || field === 'password' ? text.secrets.templates[field] : field
 
 export function Login({
   store,
@@ -71,6 +73,7 @@ export function Login({
       </Button>
     )
 
+  const offered = recommended(c)?.item.id
   const chosen = login.choices.find((o) => o.id === login.chosen)
   const said = set ? (
     <>
@@ -179,7 +182,14 @@ export function Login({
               return (
                 <div key={o.id} className="app-login-choice">
                   <label>
-                    <input type="radio" name="login" value={o.id} required disabled={lacks} />
+                    <input
+                      type="radio"
+                      name="login"
+                      value={o.id}
+                      required
+                      disabled={lacks}
+                      defaultChecked={o.id === offered && !lacks}
+                    />
                     <span>
                       {o.name}
                       <small className="app-version-meta">

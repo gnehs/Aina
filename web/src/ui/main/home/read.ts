@@ -205,6 +205,14 @@ export function readApp({ projectId, id: nodeId }: TreeNode, stamp: string): Pro
   return app
 }
 
+/** Not kept: what was chosen or suggested a moment ago is what counts. */
+export function readConnections({ projectId, id: nodeId }: TreeNode): Promise<Output<'apps.connections'> | null> {
+  return light(
+    () => true,
+    () => api.call('apps.connections', { projectId, nodeId }).catch(() => null),
+  )
+}
+
 /**
  * A terminal and a browser move on without the project doing so, so they are asked each time, and answer
  * that nothing changed when what was kept is still so. A browser's picture is one person's: a tab that
