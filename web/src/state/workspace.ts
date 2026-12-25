@@ -53,6 +53,8 @@ export type WorkspaceState = {
   readonly faces: Readonly<Record<string, string | null>>
   readonly projects: readonly Project[]
   readonly trees: Readonly<Record<string, TreeState>>
+  /** By project: moves with any write in it. What shows a page's content reads it again when this does. */
+  readonly clocks: Readonly<Record<string, number>>
   /** Row keys (`p:<id>` or `n:<id>`) open in the sidebar. Kept on this device. */
   readonly expanded: readonly string[]
   /** The project or node whose name is being edited in place, and where. */
@@ -84,6 +86,7 @@ let state: WorkspaceState = {
   faces: {},
   projects: [],
   trees: {},
+  clocks: {},
   expanded: readExpanded(),
   renaming: null,
   revision: 0,
@@ -370,11 +373,17 @@ const readChanged = latest(async () => {
   if (state.status !== 'ready') return
   facesAt = now.faces
   if (now.images) tookFaces(now.images)
+  tookClocks(now.clocks)
   for (const id of trees) void catchUp(id, now.trees[id] ?? 0)
   if (now.list === listed) return
   await readProjects()
   listed = now.list
 })
+
+function tookClocks(clocks: Readonly<Record<string, number>> = {}) {
+  if (Object.entries(clocks).some(([id, at]) => state.clocks[id] !== at))
+    set((s) => ({ clocks: { ...s.clocks, ...clocks } }))
+}
 
 const projectKeyOf = (key: string) => (key.startsWith('p:') ? (key.slice(2) as ProjectId) : null)
 
@@ -464,6 +473,7 @@ export const workspace = {
     const { projectId: id, name, icon } = r
     const project: Project = { id, name, icon, role: 'view', lifecycle: 'active', draft: null }
     const nodes = r.tree.map((n) => nodeFromWire(r.projectId, n))
+    tookClocks({ [id]: r.basis })
     set({ guest: true, projects: [project], trees: { [r.projectId]: treeOf(r.basis, nodes) } })
   },
 
@@ -474,7 +484,16 @@ export const workspace = {
       facesAt = ''
       projectsSaid = []
       listWrites = []
-      set({ status: 'signed-out', expired: false, me: null, faces: {}, projects: [], trees: {}, renaming: null })
+      set({
+        status: 'signed-out',
+        expired: false,
+        me: null,
+        faces: {},
+        projects: [],
+        trees: {},
+        clocks: {},
+        renaming: null,
+      })
     }
   },
 
