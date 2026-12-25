@@ -26,21 +26,35 @@ type Program = {
  * The program's one export turned into what a script answers with, so it can be run under the name
  * `server.js` without loading a module. Node's own modules, which the real runner has, are not there.
  */
-function load(source: Uint8Array): Program {
+function load(source: Uint8Array, print: (...said: unknown[]) => void): Program {
   const code = Buffer.from(source).toString('utf8')
   const exported = /export \{\s*([\w$]+) as default\s*\};/
   if (!exported.test(code)) throw new Error('not a bundled program')
   // On the first line, so every line keeps its number.
-  const script = `(() => {${code.replace(exported, 'return $1')}\n})()`
-  return runInThisContext(script, { filename: 'server.js' }) as Program
+  const script = `(console) => {${code.replace(exported, 'return $1')}\n}`
+  const made = runInThisContext(script, { filename: 'server.js' }) as (console: object) => Program
+  return made({ log: print, info: print, warn: print, error: print, debug: print })
 }
 
 export function createInProcessRunner() {
   /** `retired`: it may finish what it has in hand, and is gone then. What comes next gets another. */
-  type Running = { id: string; key: UnitKey; program: Promise<Program>; requests: number; retired: boolean }
+  type Running = {
+    id: string
+    key: UnitKey
+    program: Promise<Program>
+    /** What it has printed since its last run ended. Runs at the same time share it. */
+    printed: string[]
+    requests: number
+    retired: boolean
+  }
   const units = new Set<Running>()
 
-  const said = (e: unknown) => (e instanceof Error ? (e.stack ?? e.message) : String(e))
+  /** Without the frames of this process's own files, which a program run apart does not have. */
+  const said = (e: unknown) =>
+    (e instanceof Error ? (e.stack ?? e.message) : String(e))
+      .split('\n')
+      .filter((line) => !line.includes('/server/src/'))
+      .join('\n')
 
   const control = {
     /** Why nothing runs here; a test sets it. */
@@ -62,7 +76,7 @@ export function createInProcessRunner() {
     /** Each scheduled call that began. */
     ticks: [] as { cron: string; scheduledTime: number; share: string; who: string }[],
     stopped: false,
-    /** What the next runs say they printed; a test sets it. */
+    /** What the next runs say they printed, before what the program did print; a test sets it. */
     printing: '',
   }
   const listeners: ((run: RunRecord) => void)[] = []
@@ -77,15 +91,19 @@ export function createInProcessRunner() {
   ): Promise<T> {
     const startedAt = new Date().toISOString()
     const ran = (status: number | null, failure: RunRecord['failure']) => {
-      const measured = { ms: 1, finished: true, cpuMs: null, memoryMb: null, output: control.printing }
+      const output = [control.printing, ...(running?.printed.splice(0) ?? [])].filter(Boolean).join('\n')
+      const measured = { ms: 1, finished: true, cpuMs: null, memoryMb: null, output }
       for (const listener of listeners) listener({ unit: key, what, startedAt, status, failure, ...measured })
     }
+    let running: Running | undefined
     if (control.failing) throw new RunFailure(control.failing)
     const id = `${key.app} ${key.build} ${key.who} ${key.mode}`
-    let running = [...units].find((u) => u.id === id && !u.retired)
+    running = [...units].find((u) => u.id === id && !u.retired)
     if (!running) {
       // A scope of its own for each process: what one keeps in a variable, another does not see.
-      running = { id, key, program: source().then(load), requests: 0, retired: false }
+      const printed: string[] = []
+      const program = source().then((bytes) => load(bytes, (...said) => void printed.push(said.map(String).join(' '))))
+      running = { id, key, program, printed, requests: 0, retired: false }
       units.add(running)
     }
     const its = running
@@ -126,7 +144,7 @@ export function createInProcessRunner() {
     async tryOut(_code, source) {
       if (control.failing) throw new RunFailure(control.failing)
       try {
-        load(source)
+        load(source, () => {})
         return { ok: true }
       } catch (e) {
         return { ok: false, detail: said(e) }
