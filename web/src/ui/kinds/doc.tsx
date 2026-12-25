@@ -7,6 +7,7 @@ import type { FileInfo } from '../../state/files'
 import { type Shown, useShown } from '../../state/past'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { MarkdownButton } from '../main/MarkdownButton'
 import { SaveStatus } from '../main/SaveStatus'
 import { imageBlockFor, textOf } from './doc/blocks'
 import { blockIn, DocEditor, jumpToBlock } from './doc/DocEditor'
@@ -226,17 +227,6 @@ function Doc({ shown }: { shown: Shown }) {
         ) : at || guest ? null : (
           <p className="doc-status">{text.doc.readOnly}</p>
         )}
-        {editable ? (
-          <Button
-            small
-            variant="ghost"
-            className="doc-markdown-toggle"
-            aria-pressed={markdown}
-            onClick={toggleMarkdown}
-          >
-            {text.doc.markdown.toggle}
-          </Button>
-        ) : null}
         <News
           unseen={marks.unseen}
           onJump={({ ids: [id = ''] }) =>
@@ -244,6 +234,7 @@ function Doc({ shown }: { shown: Shown }) {
           }
         />
       </div>
+      {editable ? <MarkdownButton pressed={markdown} onClick={toggleMarkdown} /> : null}
       {state.clashes.length ? (
         <ul className="doc-clashes" aria-live="polite">
           {state.clashes.map((c) => (
