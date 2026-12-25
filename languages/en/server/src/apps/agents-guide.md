@@ -95,13 +95,15 @@ List the services in `connect`. The backend reaches them with `env.<name>.fetch`
 - The backend is part of the version, so it changes together with the screens, in the preview and when it goes live. In a preview, it can’t write, and it can only send GET and HEAD to other services. The same limit on other services applies when your own browser opens the live version. With `aina-dev`, the screens can call the backend too. It runs what’s in `server/` and `packages/` in the terminal right now, so the next request after you save uses the new code. It has the same permissions as a preview. `connect`, `read` and `write` come from the last successful build, so push first if you changed them.
 - The backend runs in the terminal service. If `backendOff` from `get_app` has text, this Aina can’t run backends, and versions with a backend can’t go live.
 
+Put data files that the backend needs and the repo can’t hold (a model or a large dictionary, for example) in Files, and read them with `env.readFile`.
+
 If you know Cloudflare Workers, this is what’s different:
 
 | Workers | Here |
 |---|---|
 | `export default { fetch, scheduled }`, `ctx.waitUntil` | The same. `waitUntil` is at most 30 seconds |
 | KV, D1 | Not available. Use `env.database()` and `env.sql` |
-| R2 | Not available. Use Files. A backend can only use `env.listFiles` |
+| R2 | Not available. Use Files. A backend reads it with `env.listFiles` and `env.readFile`, and can’t write to it |
 | Secrets in `env` | Not available. Use `connect`, and Aina adds the key or the login |
 | The global `fetch` | Has no network. Use `env.<name>.fetch` |
 | cron in `wrangler.toml` | Not in a configuration file. Set up schedules and webhooks in Aina’s automation |

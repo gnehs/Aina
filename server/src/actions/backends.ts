@@ -23,13 +23,15 @@ import { principalOf, type Session, type Stop } from '../core/actor'
 import { type AppPlace, pathOf } from '../core/app-places'
 import type { ServerCaller } from '../core/apps'
 import { fail, notFound } from '../core/errors'
-import type { NodeId, ProjectId } from '../core/ids'
+import type { FileId, NodeId, ProjectId } from '../core/ids'
+import { FileIdSchema } from '../core/schema'
 import { speaking } from '../core/speaking'
 import { untilCut } from '../core/streams'
 import { text } from '../core/text'
 import type { AppConnections } from './app-connections'
 import type { ActionDef } from './define'
 import { mutates } from './define'
+import type { ServedFile } from './files'
 import type { Invoke } from './invoke'
 
 const t = text.apps.backend
@@ -130,6 +132,8 @@ export function createBackends(deps: {
   apps: ServedApps
   invoke: () => Invoke
   action: (name: string) => ActionDef | null
+  /** The bytes of a file, if this session may read them: what a page's `fileUrl` is answered from. */
+  file: (session: Session, projectId: ProjectId, fileId: FileId, version: number | null) => ServedFile | null
   /** How often it is checked that what runs is still wanted. */
   sweepMs: number
 }) {
@@ -267,6 +271,25 @@ export function createBackends(deps: {
     return { kind: 'value', value: { value, ...(change && { change }) } }
   }
 
+  /** `env.readFile`. Whatever is wrong with what was asked for, the answer is the same. */
+  function read(
+    session: Session,
+    projectId: ProjectId,
+    call: Extract<EnvCall, { kind: 'file' }>,
+    stop: AbortSignal,
+  ): EnvAnswer {
+    const id = FileIdSchema.safeParse(call.id)
+    const file = id.success && !stop.aborted ? deps.file(session, projectId, id.data, call.version) : null
+    if (!file) return failed('not_found', notFound.message)
+    const headers: HeaderList = [
+      ['content-type', file.mime],
+      ['content-length', String(file.size)],
+    ]
+    // Closed as soon as it is read out, given up or cut: a stream of a Bun file holds it no longer than that.
+    const body = untilCut(Bun.file(file.path).stream(), stop, () => undefined)
+    return { kind: 'response', status: 200, headers, body }
+  }
+
   const no = (why: Failed['why'], began = false, detail = '', places: string[] = []): Failed => ({
     ok: false,
     ...{ why, began, detail, places },
@@ -370,6 +393,8 @@ export function createBackends(deps: {
       if (held()) return failed('not_allowed', text.apps.rules.held)
       visit.at = Date.now()
       if (call.kind === 'action') return act(now.session, now.app, call, { reading, preview: mode !== 'live' })
+      // Aina's own data, like a read of a database: not counted with what goes out.
+      if (call.kind === 'file') return read(now.session, app.projectId, call, AbortSignal.any([signal, cut]))
       outgoing++
       if (outgoing > mostOutgoing) return failed('not_allowed', t.tooManyOut(mostOutgoing))
       const method = call.method.toUpperCase()

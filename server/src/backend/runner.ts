@@ -121,7 +121,7 @@ export function createBackendRunner(env: Environment | null, opts: { told: () =>
     const call: Call = { abort: new AbortController(), reader: null, left: null }
     run.calls.set(e.call, call)
     const what: EnvCall =
-      e.asked.kind === 'action'
+      e.asked.kind !== 'connect'
         ? e.asked
         : {
             kind: 'connect',

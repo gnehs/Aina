@@ -99,7 +99,8 @@ export function createInProcessRunner() {
     const waiting: Promise<unknown>[] = []
     const ask: Env = async (call, signal) => {
       if (over) throw new Error('the run is over')
-      const what = call.kind === 'action' ? call.name : `${call.method} ${call.connection}`
+      const what =
+        call.kind === 'action' ? call.name : call.kind === 'file' ? 'file' : `${call.method} ${call.connection}`
       const answering = env(call, signal)
       control.onAsk?.(what)
       const answer = await answering

@@ -15,7 +15,7 @@ description: APP 讀寫資料時容易做錯的地方：該用哪一種讀法、
 | 合計、分組、好幾張表接起來 | `sql()`，再用 `watch()` 重查 |
 | 按了按鈕才查一次 | `query()` |
 | 使用者上傳的照片和檔案 | `useFiles()`、`files.upload()`，存在這個 APP 自己的資料夾，不用宣告 |
-| 檔案庫裡原本就有的檔案 | `listFiles()`，只能讀，`aina.json` 要有 `files` |
+| 檔案庫裡原本就有的檔案 | `listFiles()`，只能讀，`aina.json` 要有 `files`。後端讀內容用 `env.readFile` |
 | 人已經排好版面的試算表 | `readSheet()`、`writeSheet()` |
 | 文件的內容 | `readDoc()`，只能讀 |
 

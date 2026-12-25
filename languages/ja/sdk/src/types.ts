@@ -377,6 +377,13 @@ export type BackendData = {
   writeSheet: Sdk['writeSheet']
   /** aina.jsonに"files": trueが必要です。 */
   listFiles: Sdk['listFiles']
+  /**
+   * ファイルライブラリのファイル1つの中身。少しずつ届くResponseで、content-typeとcontent-lengthが付きます。渡すものはfileUrlと同じで、
+   * FileInfoか、links()で分解した1件です。versionがなければ現在の版です。読める範囲もfileUrlと同じで、このアプリのフォルダー、
+   * aina.jsonに"files": trueがあればファイルライブラリ全体です。読めないときはnot_foundを投げます。GETのリクエストとプレビューでも読めます。
+   * 全部をメモリーに読み込む（arrayBuffer()）とバックエンドのメモリー上限に含まれるので、大きいファイルは届いた分から処理します。
+   */
+  readFile(file: { id: string; version?: number }): Promise<Response>
 }
 /**
  * aina.jsonのconnectで宣言した1つの外部サイト。pathにはパスだけを書きます。キーはAinaが付け、応答に出てきたキーとパスワードは*に置き換えます。

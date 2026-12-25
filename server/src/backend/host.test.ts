@@ -229,6 +229,44 @@ describe.skipIf(!able)('the backend program', () => {
     })
   })
 
+  test('a file comes to the program whole, and one it does not read out is let go with the run', async () => {
+    const content = new Uint8Array(1024 * 1024 + 7).map((_, n) => n % 251)
+    const wanted: unknown[] = []
+    let letGo = 0
+    const env: Env = async (call) => {
+      wanted.push(call)
+      let at = 0
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          if (at >= content.length) return c.close()
+          c.enqueue(content.slice(at, at + 400_000))
+          at += 400_000
+        },
+        cancel() {
+          letGo++
+        },
+      })
+      return { kind: 'response', status: 200, headers: [['content-type', 'application/wasm']], body }
+    }
+    const got = await act(
+      b.runner,
+      unit(actor),
+      `const whole = await env({ kind: 'file', id: 'fil_one', version: 2 })
+       const all = new Uint8Array(await new Response(whole.body).arrayBuffer())
+       const half = await env({ kind: 'file', id: 'fil_two', version: null })
+       await half.body.getReader().read()
+       const bad = await env({ kind: 'file', id: 'x'.repeat(101), version: null })
+       return { length: all.length, same: all.every((v, n) => v === n % 251), bad: bad.code }`,
+      env,
+    )
+    expect(got).toEqual({ length: content.length, same: true, bad: 'invalid' })
+    expect(wanted).toEqual([
+      { kind: 'file', id: 'fil_one', version: 2 },
+      { kind: 'file', id: 'fil_two', version: null },
+    ])
+    await eventually(() => letGo === 1)
+  })
+
   test('a call of env that is given up is given up in aina too', async () => {
     let given: AbortSignal | null = null
     const env: Env = (_call, signal) => {
@@ -251,7 +289,7 @@ describe.skipIf(!able)('the backend program', () => {
     const u = unit(actor)
     const calls: string[] = []
     const env: Env = async (call) => {
-      calls.push(call.kind === 'action' ? call.name : call.connection)
+      calls.push(call.kind === 'action' ? call.name : call.kind)
       return { kind: 'value', value: 'ok' }
     }
     const first = await act(

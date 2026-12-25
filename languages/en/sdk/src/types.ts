@@ -410,6 +410,15 @@ export type BackendData = {
   writeSheet: Sdk['writeSheet']
   /** aina.json needs "files": true. */
   listFiles: Sdk['listFiles']
+  /**
+   * The contents of one file in Files, as a Response that comes in pieces, with content-type and content-length. Give it
+   * what you give fileUrl: a FileInfo, or one item from links(). Without a version it is the current one. It reads what
+   * fileUrl can show: the app’s own folder, and all of Files when aina.json says "files": true. It throws not_found for
+   * what it can’t read. GET requests and previews may read too.
+   * Reading it all into memory (arrayBuffer()) counts towards the server’s memory limit, so work through a large file as
+   * it comes.
+   */
+  readFile(file: { id: string; version?: number }): Promise<Response>
 }
 /**
  * One external site declared in connect in aina.json. path is only the path. Aina adds the key, and replaces the key and

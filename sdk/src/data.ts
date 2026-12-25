@@ -120,7 +120,7 @@ export function createData(call: Call) {
     }
   }
 
-  const data: Omit<BackendData, 'me'> = {
+  const data: Omit<BackendData, 'me' | 'readFile'> = {
     database,
     async sql(query) {
       const { value } = await call('database.sql', { sql: query, limit: 500 })

@@ -19,6 +19,7 @@ export type AskedOfAina =
       readonly hasBody: boolean
       readonly standIns: StandIns | null
     }
+  | { readonly kind: 'file'; readonly id: string; readonly version: number | null }
 /** `EnvAnswer` without its bytes, which follow as the program asks for them. */
 export type AnswerHead =
   | { readonly kind: 'value'; readonly value: unknown }
