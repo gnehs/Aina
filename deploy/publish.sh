@@ -72,7 +72,7 @@ build() {
 		# then makes the container anew. Only Aina's own carry it: the browser and the terminal stay running.
 		case "$name" in
 		aina | aina-single)
-			set -- "$@" --provenance=mode=min --label "org.opencontainers.image.revision=$AINA_COMMIT" \
+			set -- "$@" --build-arg "AINA_COMMIT=$AINA_COMMIT" --provenance=mode=min --label "org.opencontainers.image.revision=$AINA_COMMIT" \
 				--label "io.github.aina.packages-date=$stamp"
 			;;
 		*) set -- "$@" --provenance=false ;;
