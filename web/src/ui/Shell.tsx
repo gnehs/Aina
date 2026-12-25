@@ -124,32 +124,33 @@ export default function Shell() {
 
   return (
     <div className="shell">
-      {wide ? (
-        <Resizable className="split" autoSaveId="aina-sidebar" data-away={away ? '' : undefined}>
-          <ResizablePanel id="sidebar" className="split-sidebar" defaultSize="256px" minSize="208px" maxSize="420px">
-            {away && gone ? null : <Sidebar route={route} beside />}
-          </ResizablePanel>
-          <ResizableHandle className="split-handle" aria-label={text.sidebar.resize} />
-          <ResizablePanel id="content" className="split-main">
-            <Main route={route} wide />
-          </ResizablePanel>
-        </Resizable>
-      ) : (
-        <>
-          <Main route={route} wide={false} />
-          <Drawer
-            open={drawerOpen}
-            onOpenChange={(o) => setPanel('drawer', o)}
-            onOpenChangeComplete={(o) => (o ? hasArrived() : hasLeft('drawer'))}
-            side="left"
-          >
-            <DrawerBackdrop className="drawer-backdrop" />
-            <DrawerContent className="nav-drawer" initialFocus="content">
-              <DrawerTitle className="visually-hidden">{text.sidebar.label}</DrawerTitle>
-              <Sidebar route={route} onClose={() => setPanel('drawer', false)} />
-            </DrawerContent>
-          </Drawer>
-        </>
+      {/* The page keeps its place here at every width: put anywhere else, an app in it would load again. */}
+      <Resizable className="split" autoSaveId="aina-sidebar" data-away={wide && away ? '' : undefined}>
+        {wide ? (
+          <>
+            <ResizablePanel id="sidebar" className="split-sidebar" defaultSize="256px" minSize="208px" maxSize="420px">
+              {away && gone ? null : <Sidebar route={route} beside />}
+            </ResizablePanel>
+            <ResizableHandle className="split-handle" aria-label={text.sidebar.resize} />
+          </>
+        ) : null}
+        <ResizablePanel id="content" className="split-main">
+          <Main route={route} wide={wide} />
+        </ResizablePanel>
+      </Resizable>
+      {wide ? null : (
+        <Drawer
+          open={drawerOpen}
+          onOpenChange={(o) => setPanel('drawer', o)}
+          onOpenChangeComplete={(o) => (o ? hasArrived() : hasLeft('drawer'))}
+          side="left"
+        >
+          <DrawerBackdrop className="drawer-backdrop" />
+          <DrawerContent className="nav-drawer" initialFocus="content">
+            <DrawerTitle className="visually-hidden">{text.sidebar.label}</DrawerTitle>
+            <Sidebar route={route} onClose={() => setPanel('drawer', false)} />
+          </DrawerContent>
+        </Drawer>
       )}
       <RowMenu />
       <AddedNotices />

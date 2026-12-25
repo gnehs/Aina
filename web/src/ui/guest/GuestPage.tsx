@@ -143,21 +143,20 @@ function Reader({ link }: { link: Extract<LinkState, { status: 'open' }> }) {
     </main>
   )
   if (!roams) return <div className="shell guest">{page}</div>
-  return wide ? (
-    <div className="shell guest guest-split">
-      {pages()}
+  // The page is the second of three at every width, so that it stays as it is when the window is resized.
+  return (
+    <div className={wide ? 'shell guest guest-split' : 'shell guest'}>
+      {wide ? pages() : null}
       {page}
-    </div>
-  ) : (
-    <div className="shell guest">
-      {page}
-      <Drawer open={drawer} onOpenChange={setDrawer} side="left">
-        <DrawerBackdrop className="drawer-backdrop" />
-        <DrawerContent className="nav-drawer" initialFocus="content">
-          <DrawerTitle className="visually-hidden">{t.pages}</DrawerTitle>
-          {pages(() => setDrawer(false))}
-        </DrawerContent>
-      </Drawer>
+      {wide ? null : (
+        <Drawer open={drawer} onOpenChange={setDrawer} side="left">
+          <DrawerBackdrop className="drawer-backdrop" />
+          <DrawerContent className="nav-drawer" initialFocus="content">
+            <DrawerTitle className="visually-hidden">{t.pages}</DrawerTitle>
+            {pages(() => setDrawer(false))}
+          </DrawerContent>
+        </Drawer>
+      )}
     </div>
   )
 }

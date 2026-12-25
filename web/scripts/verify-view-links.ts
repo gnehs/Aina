@@ -271,6 +271,19 @@ try {
     await guest.page.getByText('伏見稻荷').waitFor()
   })
 
+  await step(guest.page, '視窗拉窄再拉寬，正在看的頁面原地不動', async () => {
+    const size = guest.page.viewportSize()
+    assert(size, 'no viewport')
+    const shown = guest.page.locator('main.main .main-scroll > *').first()
+    await shown.evaluate((e) => e.setAttribute('data-same', ''))
+    for (const width of [700, 390, size.width]) {
+      await guest.page.setViewportSize({ ...size, width })
+      const pages = guest.page.getByRole('button', { name: '打開頁面清單' })
+      await pages.waitFor({ state: width < 768 ? 'visible' : 'detached' })
+      assert((await shown.getAttribute('data-same')) === '', `the page was drawn again at ${width}`)
+    }
+  })
+
   await step(guest.page, '資料庫的另一張表看得到，也只能看', async () => {
     await guest.page.getByRole('link', { name: '花費' }).click()
     const tab = guest.page.getByRole('tab', { name: '交通' })

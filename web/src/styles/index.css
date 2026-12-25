@@ -202,13 +202,16 @@ textarea:where(:not([class*="aina-"])) {
 
 .split-main {
   min-width: 0;
-  padding: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
-  overflow: hidden;
 
-  & > .main {
-    border: 1px solid var(--sheet-line);
-    border-radius: var(--aina-radius-l);
+  @media (min-width: 768px) {
+    padding: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
     overflow: hidden;
+
+    & > .main {
+      border: 1px solid var(--sheet-line);
+      border-radius: var(--aina-radius-l);
+      overflow: hidden;
+    }
   }
 }
 
