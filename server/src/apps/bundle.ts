@@ -160,9 +160,9 @@ const packageLoaders: Readonly<Record<string, esbuild.Loader>> = {
 }
 const extensionOf = (path: string) => posix.extname(path).toLowerCase()
 /**
- * In a program, what imports a `.wasm` gets the compiled `WebAssembly.Module`, as on Cloudflare Workers. The
- * bytes go along inside the program; nothing compiles or runs them before it is loaded. Pages get no such thing:
- * their policy stops WebAssembly.
+ * In a program, what imports a `.wasm` gets the compiled `WebAssembly.Module`, as on Cloudflare Workers, or its
+ * bytes when it says `with { type: 'bytes' }`, for what compiles it itself. The bytes go along inside the program;
+ * nothing compiles or runs them before it is loaded. Pages get neither: their policy stops WebAssembly.
  */
 const wasmModule = (bytes: Uint8Array): esbuild.OnLoadResult => ({
   contents: `export default new WebAssembly.Module(Buffer.from('${Buffer.from(bytes).toString('base64')}', 'base64'))`,
@@ -382,13 +382,14 @@ function sources(
         const contents = file.encoding === 'utf8' ? file.content : Buffer.from(file.content, 'base64')
         const head = typeof contents === 'string' ? contents : contents.subarray(0, 60).toString('latin1')
         if (head.startsWith(lfsPointer)) return { errors: [{ text: t.lfs }] }
-        return wasm ? wasmModule(Buffer.from(contents)) : { contents, loader }
+        return wasm && a.with.type !== 'bytes' ? wasmModule(Buffer.from(contents)) : { contents, loader }
       })
       b.onLoad({ filter: /.*/, namespace: 'npm' }, (a) => {
         const file = modules?.read(a.path)
         if (!file) return { errors: [{ text: t.missing(a.path) }] }
         const ext = extensionOf(file.file)
-        if (server && ext === '.wasm') return wasmModule(file.bytes)
+        if (server && ext === '.wasm')
+          return a.with.type === 'bytes' ? { contents: file.bytes, loader: 'binary' } : wasmModule(file.bytes)
         const loader = packageLoaders[ext]
         if (!loader || (server && forPagesOnly.has(loader))) {
           return refusePackage(text.apps.packages.fileType(file.id, ext || file.file))

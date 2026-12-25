@@ -157,14 +157,17 @@ test('another npm is for tests: on this machine, and never where Aina is in use'
   expect(configFromEnv({ NODE_ENV: 'production' }).npm).toBeUndefined()
 })
 
-test('a program imports a .wasm of the repo or of a package as a WebAssembly.Module, and a page may not', async () => {
+test('a program imports a .wasm of the repo or of a package as a WebAssembly.Module or as bytes, and a page may not', async () => {
   const [folder] = folders
   const server = [
     "import added from 'adder'",
     "import theirs from 'adder/add.wasm'",
     "import ours from './add.wasm'",
+    "import theirBytes from 'adder/add.wasm' with { type: 'bytes' }",
+    "import ourBytes from './add.wasm' with { type: 'bytes' }",
     'const add = (module) => new WebAssembly.Instance(module).exports.add(40, 2)',
-    'export default { fetch: () => Response.json([add(ours), add(theirs), added(1, 2)]) }',
+    'const compiled = (bytes) => add(new WebAssembly.Module(bytes))',
+    'export default { fetch: () => Response.json([add(ours), add(theirs), compiled(ourBytes), compiled(theirBytes), added(1, 2)]) }',
   ].join('\n')
   repo.write({ [`${folder}/server/add.wasm`]: addWasm })
   await push({
@@ -179,7 +182,7 @@ test('a program imports a .wasm of the repo or of a package as a WebAssembly.Mod
   )
   const headers = { ...says.asking, authorization: `Bearer ${page.meta?.token}` }
   const answer = await s.fetch(new URL(`${page.base}api/sum`, s.site).href, { headers })
-  expect(await answer.json()).toEqual([42, 42, 3])
+  expect(await answer.json()).toEqual([42, 42, 42, 42, 3])
 
   for (const from of ['adder/add.wasm', '../server/add.wasm']) {
     repo.write({ [`${folder}/src/main.tsx`]: `import m from '${from}'\nconsole.log(m)\n` })
