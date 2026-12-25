@@ -6,7 +6,7 @@ import { watchBrowsers } from '../state/browsers'
 import { noteDrafts } from '../state/drafts'
 import { closeImport, useImportRequest } from '../state/imports'
 import { rememberPage } from '../state/lastView'
-import { useSeen } from '../state/push'
+import { arrivesHere, useSeen } from '../state/push'
 import {
   closeSettings,
   navigate,
@@ -120,6 +120,8 @@ export default function Shell() {
         ? { node: route.nodeId }
         : null,
   )
+
+  useEffect(() => void arrivesHere().catch(() => {}), [])
 
   useEffect(workspace.watchProjects, [])
   useEffect(watchBrowsers, [])

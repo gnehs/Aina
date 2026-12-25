@@ -13,18 +13,20 @@ const scope = '/push/'
 /** Why there can be no notifications here. `noHttps` is the server's: it has no address for push services. */
 export type Cannot = 'noHttps' | 'insecure' | 'homeScreen' | 'unsupported' | 'denied'
 
+const able = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+
 export function whyNot(installed: boolean): Exclude<Cannot, 'noHttps'> | null {
   if (!window.isSecureContext) return 'insecure'
   // Safari on an iPhone has notifications only in what was added to the home screen.
   if (thisDevice() === 'iphone' && !installed) return 'homeScreen'
-  if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) return 'unsupported'
+  if (!able()) return 'unsupported'
   return Notification.permission === 'denied' ? 'denied' : null
 }
 
 const registration = () => navigator.serviceWorker.getRegistration(scope)
 
 /** This browser's subscription, if it has one. */
-export async function subscription(): Promise<PushSubscription | null> {
+async function subscription(): Promise<PushSubscription | null> {
   if (!('serviceWorker' in navigator)) return null
   return (await (await registration())?.pushManager.getSubscription()) ?? null
 }
@@ -50,12 +52,8 @@ const bytesOf = (base64url: string) =>
 const sameKey = (held: ArrayBuffer | null, wanted: Uint8Array) =>
   held !== null && new Uint8Array(held).join() === wanted.join()
 
-/**
- * Turns notifications on here. Call it straight from a press: the browser only asks for the permission then.
- * 'denied' when the person said no, or closed the question.
- */
-export async function turnOn(publicKey: string): Promise<'on' | 'denied'> {
-  if ((await Notification.requestPermission()) !== 'granted') return 'denied'
+/** The one it has for this server key, or a new one. */
+async function subscribed(publicKey: string): Promise<Input<'account.push_subscribe'>> {
   const reg = await activeWorker()
   const key = bytesOf(publicKey)
   let held = await reg.pushManager.getSubscription()
@@ -66,15 +64,47 @@ export async function turnOn(publicKey: string): Promise<'on' | 'denied'> {
   }
   const made = held ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }))
   const { endpoint, keys } = made.toJSON()
-  await api.call('account.push_subscribe', {
-    endpoint: endpoint ?? '',
-    p256dh: keys?.p256dh ?? '',
-    auth: keys?.auth ?? '',
+  return { endpoint: endpoint ?? '', p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' }
+}
+
+/** The server is known to send to the subscription this browser has. */
+let inStep = false
+let comparing: Promise<boolean> | null = null
+
+/**
+ * Whether messages for this login come to this browser. A browser drops or changes its subscription by itself
+ * and may say so to nobody, so a tab compares it with the server's once, and puts a new one in its place.
+ */
+export function arrivesHere(): Promise<boolean> {
+  comparing ??= compare().finally(() => {
+    comparing = null
   })
+  return comparing
+}
+
+async function compare(): Promise<boolean> {
+  if (!able() || Notification.permission !== 'granted') return false
+  if (inStep && (await subscription()) !== null) return true
+  inStep = false
+  const { publicKey, devices } = await api.call('account.push_settings', {})
+  if (publicKey === null || !devices.some((d) => d.current)) return false
+  inStep = (await api.call('account.push_renew', await subscribed(publicKey))).on
+  return inStep
+}
+
+/**
+ * Turns notifications on here. Call it straight from a press: the browser only asks for the permission then.
+ * 'denied' when the person said no, or closed the question.
+ */
+export async function turnOn(publicKey: string): Promise<'on' | 'denied'> {
+  if ((await Notification.requestPermission()) !== 'granted') return 'denied'
+  await api.call('account.push_subscribe', await subscribed(publicKey))
+  inStep = true
   return 'on'
 }
 
 export async function turnOffHere(): Promise<void> {
+  inStep = false
   await (await subscription())?.unsubscribe()
 }
 

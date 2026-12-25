@@ -58,18 +58,18 @@ const base64url = (bytes) =>
     .replaceAll('/', '_')
     .replaceAll('=', '')
 
-// The browser replaced the subscription by itself. The server takes the new one only from the login that had the old.
+// The browser replaced the subscription by itself. When it says neither which, or this fails, the next page of
+// Aina that is opened finds out (state/push.ts).
 self.addEventListener('pushsubscriptionchange', (event) => {
   event.waitUntil(
     (async () => {
-      const old = event.oldSubscription
-      if (!old) return
-      const next = event.newSubscription ?? (await self.registration.pushManager.subscribe(old.options))
+      const options = event.oldSubscription?.options
+      const next = event.newSubscription ?? (options && (await self.registration.pushManager.subscribe(options)))
+      if (!next) return
       await fetch('/api/actions/account.push_renew', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          from: old.endpoint,
           endpoint: next.endpoint,
           p256dh: base64url(next.getKey('p256dh')),
           auth: base64url(next.getKey('auth')),

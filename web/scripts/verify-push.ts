@@ -40,13 +40,18 @@ const { step, open, openTab, shot, finish } = createScript({
 })
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-push-'))
-const server = startServer(join(work, 'data'), PORT, { AINA_TERMINAL: 'off' })
+// The push services are named the HTTPS address. This browser uses the other one, which is secure enough for it.
+const server = startServer(join(work, 'data'), PORT, {
+  AINA_TERMINAL: 'off',
+  AINA_ORIGIN: `${origin},https://aina.example.com`,
+})
 const built = new URL('../dist/push-sw.js', import.meta.url).pathname
 const builtWas = readFileSync(built, 'utf8')
 
 /**
  * In place of the browser's push service, which a headless browser has none of, and which this may not
- * reach: the keys are the standard's example, and the address is under a name that never resolves.
+ * reach: the keys are the standard's example, and the address is under a name that never resolves. The page's
+ * storage holds what it is subscribed with, so that a step can change it as a browser does by itself.
  */
 const standIn = (context: BrowserContext) =>
   context.addInitScript(() => {
@@ -54,10 +59,11 @@ const standIn = (context: BrowserContext) =>
     const made = () => {
       const key = localStorage.getItem('stand-in-key')
       if (key === null) return null
+      const endpoint = `https://push.invalid/send/${localStorage.getItem('stand-in-id') ?? 1}`
       return {
-        endpoint: 'https://push.invalid/send/1',
+        endpoint,
         options: { applicationServerKey: Uint8Array.from(key.split(','), Number).buffer },
-        toJSON: () => ({ endpoint: 'https://push.invalid/send/1', keys: { p256dh, auth: 'BTBZMqHH6r4Tts7J_aSIgg' } }),
+        toJSON: () => ({ endpoint, keys: { p256dh, auth: 'BTBZMqHH6r4Tts7J_aSIgg' } }),
         unsubscribe: async () => {
           localStorage.removeItem('stand-in-key')
           return true
@@ -68,6 +74,7 @@ const standIn = (context: BrowserContext) =>
     Object.assign(PushManager.prototype, {
       getSubscription: async () => made(),
       subscribe: async (options: { applicationServerKey: Uint8Array }) => {
+        if (localStorage.getItem('stand-in-refuses')) throw new DOMException('no', 'AbortError')
         localStorage.setItem('stand-in-key', options.applicationServerKey.join())
         return made()
       },
@@ -75,12 +82,14 @@ const standIn = (context: BrowserContext) =>
   })
 
 const chrome = await chromium.launch({ channel: 'chromium' })
-type Shown = { title: string; body: string; url: string }
+type Shown = { title: string; body?: string; url?: string }
 /** What the worker's own global has that a page's does not, and what this leaves there. */
 type WorkerScope = {
-  __shown?: { title: string; options: { body: string; data: { url: string } } }[]
+  __shown?: { title: string; options?: { body?: string; data: { url?: string } } }[]
   __wrapped?: boolean
-  registration: { showNotification(title: string, options: unknown): Promise<void> }
+  /** Whether it takes no options at all, as an older browser might some of them. */
+  __strict?: boolean
+  registration: { showNotification(title: string, options?: unknown): Promise<void> }
   clients: { openWindow(url: string): Promise<null> }
   WindowClient: { prototype: { focus(): Promise<unknown> } }
   dispatchEvent(e: Event): boolean
@@ -97,13 +106,15 @@ const shown = async (context: BrowserContext): Promise<Shown[]> =>
   (await workerOf(context)).evaluate(() =>
     ((self as unknown as WorkerScope).__shown ?? []).map((n) => ({
       title: n.title,
-      body: n.options.body,
-      url: n.options.data.url,
+      body: n.options?.body,
+      url: n.options?.data.url,
     })),
   )
 
 /** What arrives for the worker, as if a push service had brought it, and what it then shows. */
-async function deliver(page: Page, message: { body: string; url: string; tag: string }): Promise<Shown> {
+const deliver = (page: Page, message: { body: string; url: string; tag: string }): Promise<Shown> =>
+  deliverText(page, JSON.stringify({ title: 'Aina', ...message }))
+async function deliverText(page: Page, data: string): Promise<Shown> {
   const worker = await workerOf(page.context())
   await worker.evaluate(() => {
     const scope = self as unknown as WorkerScope
@@ -112,9 +123,10 @@ async function deliver(page: Page, message: { body: string; url: string; tag: st
     scope.__wrapped = true
     const show = scope.registration.showNotification.bind(scope.registration)
     scope.registration.showNotification = async (title, options) => {
+      if (scope.__strict && options) throw new TypeError('an option is not known')
       // The real one first, so that options a browser refuses fail here.
       await show(title, options)
-      scope.__shown?.push({ title, options: options as { body: string; data: { url: string } } })
+      scope.__shown?.push({ title, options: options as { body: string; data: { url: string } } | undefined })
     }
   })
   const cdp = await page.context().newCDPSession(page)
@@ -128,7 +140,7 @@ async function deliver(page: Page, message: { body: string; url: string; tag: st
   await cdp.send('ServiceWorker.deliverPushMessage', {
     origin,
     registrationId: await registration,
-    data: JSON.stringify({ title: 'Aina', ...message }),
+    data,
   })
   for (const end = Date.now() + 10_000; Date.now() < end; await page.waitForTimeout(100)) {
     const [first] = await shown(page.context())
@@ -153,11 +165,11 @@ async function press(context: BrowserContext): Promise<{ opened: string[] }> {
     scope.WindowClient.prototype.focus = async function () {
       return this
     }
-    const last = scope.__shown?.at(-1)
+    const last = scope.__shown?.at(-1)?.options
     if (!last) throw new Error('there is no notification to press')
     let work: Promise<unknown> = Promise.resolve()
     const event = Object.assign(new Event('notificationclick'), {
-      notification: { data: last.options.data, close: () => {} },
+      notification: { data: last.data, close: () => {} },
       waitUntil: (p: Promise<unknown>) => {
         work = p
       },
@@ -230,6 +242,80 @@ try {
     await page.getByRole('button', { name: /^傳一則給/ }).click()
     await page.getByText('上次沒送到：連不上通知服務', { exact: false }).first().waitFor()
     await dismissToasts(page)
+  })
+
+  await step(
+    page,
+    'a subscription the browser changed or lost is put right when Aina is opened, once a tab',
+    async () => {
+      const renewed: string[] = []
+      page.on('request', (r) => {
+        if (r.url().endsWith('/account.push_renew')) renewed.push((r.postDataJSON() as { endpoint: string }).endpoint)
+      })
+      const opened = async (change: () => void) => {
+        renewed.length = 0
+        await page.evaluate(change)
+        await page.goto(`${origin}/`)
+        await page.waitForURL(/\/p\//)
+        for (const end = Date.now() + 5_000; !renewed.length && Date.now() < end; ) await page.waitForTimeout(50)
+        await page.getByRole('link', { name: '行事曆' }).first().click()
+        await page.goBack()
+        await page.waitForTimeout(200)
+        return renewed.map((e) => e.split('/').at(-1)).join()
+      }
+      assert((await opened(() => localStorage.setItem('stand-in-id', '2'))) === '2', `renewed ${renewed.join()}`)
+      assert((await opened(() => localStorage.removeItem('stand-in-key'))) === '2', `renewed ${renewed.join()}`)
+      await settingsAt(page)
+      await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[role=switch]')?.checked)
+      await page.evaluate(() => {
+        localStorage.removeItem('stand-in-key')
+        localStorage.setItem('stand-in-refuses', 'yes')
+      })
+      await settingsAt(page)
+      assert(!(await row(page).isChecked()), 'on although the browser has no subscription')
+      await page.evaluate(() => localStorage.removeItem('stand-in-refuses'))
+      await settingsAt(page)
+      await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[role=switch]')?.checked)
+    },
+  )
+
+  await step(page, 'a changed subscription is sent on by the worker, when the browser says which it is', async () => {
+    const sent = await (await workerOf(context)).evaluate(async () => {
+      const asked: string[] = []
+      const { fetch } = self
+      const heard = async (url: unknown, init?: { body?: unknown }) => {
+        asked.push(`${url} ${(JSON.parse(String(init?.body)) as { endpoint: string }).endpoint}`)
+        return new Response()
+      }
+      self.fetch = Object.assign(heard, { preconnect: fetch.preconnect })
+      for (const newSubscription of [null, { endpoint: 'https://push.invalid/3', getKey: () => new ArrayBuffer(1) }]) {
+        let work: unknown
+        const event = new Event('pushsubscriptionchange')
+        for (const [name, value] of Object.entries({
+          ...{ oldSubscription: null, newSubscription },
+          waitUntil: (p: unknown) => {
+            work = p
+          },
+        })) {
+          Object.defineProperty(event, name, { value })
+        }
+        self.dispatchEvent(event)
+        await work
+      }
+      self.fetch = fetch
+      return asked
+    })
+    assert(sent.join() === '/api/actions/account.push_renew https://push.invalid/3', `sent ${sent.join()}`)
+  })
+
+  await step(page, 'without an HTTPS address the page says to have one first', async () => {
+    const set = (origins: string | null) =>
+      call<{ saved: boolean }>(page, 'admin.update_server_settings', { changes: { origins } })
+    assert((await set(origin)).saved, 'the address was not saved')
+    await settingsAt(page)
+    await page.getByText('這台 Aina 還沒有 HTTPS 的網址', { exact: false }).waitFor()
+    assert(await row(page).isDisabled(), 'it can be switched on without an HTTPS address')
+    await set(null)
   })
 
   await step(page, 'on a phone the page fits', async () => {
