@@ -22,6 +22,7 @@ import { createServices, writeMetaFor } from './actions/services'
 import { createSettingsAdmin } from './actions/settings'
 import { createStarters } from './actions/starters'
 import { createTerminal, type TerminalDeps } from './actions/terminal'
+import { createUsage } from './actions/usage'
 import { createAppSite } from './adapters/apps'
 import { uploadFinisher } from './adapters/files'
 import { createGitRoutes } from './adapters/git'
@@ -535,6 +536,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       avatars: nothing,
       personas: nothing,
       appCalls: nothing,
+      // Holds nothing: what it measures meanwhile is left out of its answer.
+      usage: nothing,
     },
     has: (program) => ({ browser, terminal })[program].exists,
     log: (message, error) => console.error(message, error),
@@ -596,7 +599,13 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     site: (...asked) => appSite.call(...asked),
     tick: (...asked) => appSite.tick(...asked),
   })
+  const usage = createUsage({
+    aina,
+    paths,
+    terminalFolder: terminal.exists ? terminal.folderBytes : null,
+  })
   const services = createServices({
+    usage,
     appCalls,
     aina,
     stores,

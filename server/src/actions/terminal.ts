@@ -1384,6 +1384,18 @@ export function createTerminal(deps: TerminalDeps) {
       /** Whether commands can be run on this Aina at all. */
       ready: async () => (await check()) === null,
     },
+    /** What the project's working folder takes on the disk. null: the program cannot say now. */
+    async folderBytes(projectId: ProjectId): Promise<number | null> {
+      // No folder is nothing, whatever the program is doing.
+      if (!deps.hasFolder(projectId)) return 0
+      const problem = await check()
+      if (!link || isShut() || problem === 'no_program') return null
+      // A program too old to know the question answers with a failure, like one that is gone.
+      return link.ask('folder_size', { project: projectId }).then(
+        (a) => a.value.bytes,
+        () => null,
+      )
+    },
     account,
     live,
     dev,

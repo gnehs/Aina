@@ -144,6 +144,8 @@ const words = {
     createProject:
       'Create a new project. One created by a person is active right away. One created by an agent that is allowed to create projects is a draft, owned by the agent’s user.',
     listProjects: 'List the projects you can see. Where role is view, you can only read.',
+    projectUsage:
+      'For the web page: how much disk each of your projects takes. An admin also gets the name, owner and size of everyone else’s projects, never their content.',
     moveProject:
       'For the web page: change where a project sits in the sidebar, only as you see it. afterId is the project it goes after; null puts it first.',
     projectVersions:

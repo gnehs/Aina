@@ -44,6 +44,19 @@ export const listProjects = defineAction({
   run: (ctx) => ({ projects: ctx.services.projects.list(ctx.session) }),
 })
 
+/** How much of the disk each project takes. Only people: an agent or an app has no use for who owns what. */
+export const projectUsage = defineAction({
+  name: 'projects.usage',
+  summary: text.actions.projectUsage,
+  mcp: null,
+  humanOnly: true,
+  scope: 'account',
+  mutates: false,
+  input: z.object({}),
+  example: {},
+  run: (ctx) => ctx.services.usage.read(ctx.session),
+})
+
 /** Where a project sits in the sidebar, for the person asking and nobody else, so any role may say. */
 export const moveProject = defineAction({
   name: 'projects.move',
