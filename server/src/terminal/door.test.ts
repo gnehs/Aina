@@ -580,6 +580,10 @@ describe.skipIf(!able)('pnpm from inside', () => {
         expect.stringMatching(/(^|\n)404/),
       ])
     }
+    // pnpm asks so by itself, and nobody has to read about it.
+    const quiet = (await t.sh(A, `${way}; ${curl} -I -x "$WAY" http://aina.internal/npm/left`)).out
+    expect(quiet).toMatch(/(^|\n)404/)
+    expect(quiet).not.toContain('[Aina]')
     expect(t.packages.length).toBe(asked)
     // The key says who asks, and opens no site.
     for (const site of [

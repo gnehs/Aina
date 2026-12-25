@@ -665,6 +665,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     aina,
     paths,
     terminalFolder: terminal.exists ? terminal.folderBytes : null,
+    clearable: terminal.clearableBytes,
   })
   const about = createAbout({
     aina,

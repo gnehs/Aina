@@ -1,7 +1,7 @@
 /**
  * The terminal program's own entry. Beside aina in compose (`AINA_TERMINAL_SOCKET` names the shared
  * socket), or on a Mac started by aina, in which case it ends when aina does. The same file also is the
- * two small helpers that run inside a project.
+ * small helpers that run inside a project.
  */
 export {}
 
@@ -16,6 +16,9 @@ if (job === '--bridge') {
   await fileJob(first, Bun.stdin.stream(), async (b) => {
     if (!process.stdout.write(b)) await new Promise((r) => process.stdout.once('drain', r))
   })
+} else if (job === '--clear') {
+  const { clearHome } = await import('./clear')
+  process.stdout.write(`${JSON.stringify(clearHome(first, second === 'clear', console.error))}\n`)
 } else {
   const { join } = await import('node:path')
   const { untilStopped } = await import('../programs/serve')

@@ -137,7 +137,8 @@ export function openDoor(o: {
     const key = proxyKey(request)
     if (o.tagOf(key) === null) return plain(o.expired, 403)
     if (request.method !== 'GET' || search || !path) {
-      o.say(key, o.onlyPackages)
+      // pnpm tries a HEAD before some lists by itself, and goes on without: nobody asked for anything else.
+      if (request.method !== 'HEAD') o.say(key, o.onlyPackages)
       return plain(o.onlyPackages, 404)
     }
     if (npms >= npmAtOnce + npmWaiting) return plain('', 503)

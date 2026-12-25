@@ -83,7 +83,11 @@ const places: Readonly<Record<PlaceName, Places>> = {
     by: 'browser',
     of: (paths, id) => foldersIn(paths.users).map((user) => join(paths.users, user, 'browser', id)),
   },
-  workspaces: { by: 'terminal', of: (paths, id) => [join(paths.workspaces, id)] },
+  /** The folder, and what the program notes about it (terminal/clearing.ts). */
+  workspaces: {
+    by: 'terminal',
+    of: (paths, id) => [join(paths.workspaces, id), join(paths.workspaces, `.${id}.json`)],
+  },
   /** Every project's, as npm publishes them. Nothing there says who uses which (apps/packages/store.ts). */
   packages: { by: 'aina', of: () => [] },
   /** Only aina writes here, and what it starts itself: git, builds, imports and exports. */

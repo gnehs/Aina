@@ -137,7 +137,7 @@
     "linkText": "98cfbb3d.9efe48a5",
     "linkText.refused": "138ffc08.270e0c35",
     "roleNames": "76038390.7dc04217",
-    "text.actions": "8fa196b7.2abe64cb",
+    "text.actions": "b5c911de.1a761063",
     "text.addresses": "89cb8c45.baf272fb",
     "text.addresses.actions": "2a6b5a1f.dbca21b2",
     "text.addresses.problems": "85c2d4f6.21a378ae",
@@ -312,7 +312,7 @@
     "text.skills.actions": "800584d8.e5346a5c",
     "text.skills.issues": "ad36f73d.e18528f7",
     "text.starters": "5d3ff938.e31741ec",
-    "text.terminal": "a251b9c5.d239ddb4",
+    "text.terminal": "a4a53563.4bcd5a94",
     "text.terminal.actions": "ce5d4299.baf59f35",
     "text.terminal.blocked": "485f8b10.34726ab6",
     "text.terminal.ended": "5490d9fe.c3f159c3",
@@ -337,7 +337,7 @@
     "linkText": "98cfbb3d.75167f83",
     "linkText.refused": "138ffc08.5ea54c80",
     "roleNames": "76038390.284325de",
-    "text.actions": "8fa196b7.24ccf030",
+    "text.actions": "b5c911de.451cba0c",
     "text.addresses": "89cb8c45.575e939e",
     "text.addresses.actions": "2a6b5a1f.d87317db",
     "text.addresses.problems": "85c2d4f6.2650fdbc",
@@ -512,7 +512,7 @@
     "text.skills.actions": "800584d8.180622a4",
     "text.skills.issues": "ad36f73d.5ac72c57",
     "text.starters": "5d3ff938.61125eba",
-    "text.terminal": "a251b9c5.4a4f0f4b",
+    "text.terminal": "a4a53563.b9e447a5",
     "text.terminal.actions": "ce5d4299.1b7f9abf",
     "text.terminal.blocked": "485f8b10.44682abf",
     "text.terminal.ended": "5490d9fe.450cc6a5",
@@ -546,6 +546,7 @@
     "settingValueWords": "f79c9689.c544d663",
     "terminalWords": "609a952d.97f8b5da",
     "terminalWords.notReady": "ddfc1510.8055e820",
+    "terminalWords.packages": "f89af653.63906900",
     "terminalWords.refused": "92a8e545.7cd13d39"
   },
   "server/src/core/languages/programs.ja.ts": {
@@ -556,6 +557,7 @@
     "settingValueWords": "f79c9689.48e065ab",
     "terminalWords": "609a952d.48612e9f",
     "terminalWords.notReady": "ddfc1510.dd0df6c3",
+    "terminalWords.packages": "f89af653.50a1d724",
     "terminalWords.refused": "92a8e545.f00f5b74"
   },
   "server/src/core/languages/starters.en.ts": {
@@ -892,7 +894,7 @@
     "timeMachine.cause": "68f63439.1dcb3e3f",
     "toast": "6295447e.f87af694",
     "trouble": "f0fa9485.61eb5eee",
-    "usage": "0720745e.332be48b",
+    "usage": "3a0f21d5.da02a7d3",
     "usage.parts": "8aa8d5d9.8c2ead32"
   },
   "web/src/languages/ja.ts": {
@@ -1147,7 +1149,7 @@
     "timeMachine.cause": "68f63439.a7e84b1a",
     "toast": "6295447e.b589892f",
     "trouble": "f0fa9485.a53b2ca7",
-    "usage": "0720745e.d5b914e1",
+    "usage": "3a0f21d5.0ced41cb",
     "usage.parts": "8aa8d5d9.dbac3f41"
   }
 }

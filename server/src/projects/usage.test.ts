@@ -2,15 +2,18 @@
 import { expect, test } from 'bun:test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ProjectUsage } from '../actions/usage'
+import type { OwnUsage, ProjectUsage } from '../actions/usage'
 import { mintSession } from '../core/actor'
+import { notFound } from '../core/errors'
 import type { NodeId } from '../core/ids'
+import { text } from '../core/text'
+import { ProgramFailure } from '../programs/wire'
 import { createNode } from '../testing/apps'
 import { tempDir } from '../testing/tmp'
 import { createWorld } from '../testing/world'
 
 type Answer = {
-  mine: ProjectUsage[]
+  mine: OwnUsage[]
   others: (ProjectUsage & { owner: string })[] | null
   freeBytes: number | null
 }
@@ -132,4 +135,82 @@ test('with the terminal program unreachable the working folder is unknown and th
   expect(of(withFolder)?.terminal).toBeNull()
   expect(of(withFolder)?.content).toBeGreaterThan(0)
   expect(of(without)?.terminal).toBe(0)
+})
+
+/** A terminal program that answers as told. `failing`: one too old to know what it is asked. */
+async function withTerminal(answers: { clearable: number; busy: boolean; failing: boolean }) {
+  const dir = tempDir('aina-usage-world')
+  const asked: { name: string; project: string }[] = []
+  const w = createWorld(dir, {
+    terminalLink: () =>
+      ({
+        connected: true,
+        rest: () => undefined,
+        wake: () => undefined,
+        stop: async () => undefined,
+        ask: async (name: string, input: { project: string }) => {
+          if (name.startsWith('clear')) {
+            asked.push({ name, project: input.project })
+            if (answers.failing) throw new ProgramFailure('internal')
+            return { value: { bytes: answers.busy ? 0 : answers.clearable, busy: answers.busy }, body: Buffer.alloc(0) }
+          }
+          if (name === 'folder_size') return { value: { bytes: 300 * 1024 * 1024 }, body: Buffer.alloc(0) }
+          if (name === 'hello') return { value: { problem: null, kind: 'linux', limits: {}, given: {} } }
+          if (name === 'list') return { value: { commands: [], usage: { memoryMb: 0, diskMb: null } } }
+          return { value: {}, body: Buffer.alloc(0) }
+        },
+      }) as never,
+  })
+  const ann = w.user('小安', { admin: true })
+  const bob = w.user('小布')
+  const his = await w.createProject(bob, '小布的旅行')
+  mkdirSync(join(dir, 'workspaces', his), { recursive: true })
+  return { w, ann, bob, his, asked }
+}
+
+test('the owner is told how much of the terminal can be cleared, an admin is not, and an old program has nothing', async () => {
+  const answers = { clearable: 200 * 1024 * 1024, busy: false, failing: false }
+  const { w, ann, bob, his } = await withTerminal(answers)
+  const mine = async () => (await w.ok<Answer>(bob.session, 'projects.usage', {})).mine[0]
+  expect(await mine()).toMatchObject({ id: his, clearable: answers.clearable })
+  const seen = (await w.ok<Answer>(ann.session, 'projects.usage', {})).others?.[0]
+  expect(seen?.id).toBe(his)
+  expect(seen).not.toHaveProperty('clearable')
+  answers.failing = true
+  expect(await mine()).toMatchObject({ clearable: 0, parts: { terminal: 300 * 1024 * 1024 } })
+})
+
+test('the owner clears it, archived or not, and is told why when something runs there', async () => {
+  const answers = { clearable: 5_000_000, busy: false, failing: false }
+  const { w, bob, his, asked } = await withTerminal(answers)
+  const clear = () => w.invoke(bob.session, 'projects.clear_terminal', { projectId: his })
+  expect(await clear()).toMatchObject({ ok: true, value: { cleared: 5_000_000 } })
+  answers.busy = true
+  expect(await clear()).toMatchObject({ ok: false, error: { code: 'not_allowed', message: text.terminal.inUse } })
+  answers.busy = false
+  await w.ok(bob.session, 'projects.retire', { projectId: his })
+  expect(await clear()).toMatchObject({ ok: true, value: { cleared: 5_000_000 } })
+  answers.failing = true
+  expect(await clear()).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
+  expect(asked.map((a) => a.project)).toEqual([his, his, his, his])
+})
+
+test('nobody else clears it: no admin, no member, no AI agent and no app, and all are told the same', async () => {
+  const { w, ann, bob, his, asked } = await withTerminal({ clearable: 5_000_000, busy: false, failing: false })
+  const cat = w.user('小城')
+  const dan = w.user('小丹')
+  w.grant(cat, his, 'develop', bob)
+  const page = { id: 'nod_app' as NodeId, title: null }
+  const scope = { project: his, page, nodes: new Map(), files: true, preview: false }
+  const none = { ok: false as const, error: notFound }
+  for (const [who, session] of [
+    ['an admin', ann.session],
+    ['a member', cat.session],
+    ['a stranger', dan.session],
+    ['the owner’s own agent', w.agentSession(w.agent(bob, 'Rakazo'))],
+    ['an app the owner has open', mintSession(bob.session.actor, { kind: 'app', appId: page.id }, scope)],
+  ] as const) {
+    expect([who, await w.invoke(session, 'projects.clear_terminal', { projectId: his })]).toEqual([who, none])
+  }
+  expect(asked).toEqual([])
 })

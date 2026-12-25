@@ -44,6 +44,12 @@ describe('npm for a project’s own commands', () => {
     expect(npm.asked).toEqual([])
   })
 
+  test('what pnpm asks for by itself and does without is refused without a word', async () => {
+    const res = await mirror('p1', '-/npm/v1/attestations/left@1.0.0', null)
+    expect([res.status, await res.text()]).toEqual([404, ''])
+    expect(npm.asked).toEqual([])
+  })
+
   test('npm learns no more than which package: not who asks, nor with what', async () => {
     await mirror('p1', 'left', 'application/vnd.npm.install-v1+json; q=1.0, secret/thing')
     const [asked] = npm.asked

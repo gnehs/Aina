@@ -167,6 +167,10 @@ export type Requests = {
    * and nothing is made for it: only this program may read the folder (docs/decisions/67-storage-usage.md).
    */
   folder_size: { in: On; out: { readonly bytes: number } }
+  /** How much of that is packages the next command brings back (decision 74). 0 when there is nothing to clear. */
+  clearable: { in: On; out: { readonly bytes: number } }
+  /** Clears them. `busy`: something runs there, so nothing was. It may still be deleting when this answers. */
+  clear: { in: On; out: { readonly bytes: number; readonly busy: boolean } }
   /** Deletes the working folder of every project not named. */
   keep: { in: { readonly projects: readonly string[] }; out: { readonly deleted: number } }
 }

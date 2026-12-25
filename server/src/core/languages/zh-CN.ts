@@ -127,6 +127,7 @@ const words = {
   actions: {
     createProject: '创建一个新项目。人创建的直接是使用中；有创建权限的 AI 伙伴创建的是草稿，所有者是 AI 伙伴的主人。',
     listProjects: '列出你看得到的项目。role 是 view 的只能读。',
+    clearTerminal: '网页用：所有者清掉终端里装好的软件包，下次用终端时会自动装回来。',
     projectUsage: '网页用：自己的项目各占多少磁盘。管理员另外看得到其他人项目的名称、所有者和大小，看不到内容。',
     aboutRead: '网页用：这台 Aina 的版本和 commit。管理员另外看得到服务器的系统，和浏览器、终端能不能用。',
     moveProject: '网页用：调整侧边栏里项目的顺序，只影响自己看到的。afterId 是要排在谁后面，null 表示排第一个。',
@@ -1921,6 +1922,8 @@ ${lines}`,
     } satisfies Record<RunProblem, string>,
   },
   terminal: {
+    /** To the owner who clears its packages. */
+    inUse: '终端里还有东西在运行，所以没有清理。等它结束或停止后再试一次',
     actions: {
       run: '在项目的工作文件夹（~）跑一段 bash，返回输出和退出码。文件会留着，下次接着用。git、grep、ls 都用它跑。有 Bun、tsc、Python、git、ffmpeg、qpdf、pdftotext；node、npm 的命令改用 bun、bunx；没有 root，Python 软件包装进 venv。项目有 APP 时，它的 repo 在 ~/app，git pull 和 git push 直接能用，push 的输出就有构建结果。timeout 是最多跑几秒（默认 600，上限 3600，写更大也只会跑 3600 秒，除非管理员改过上限）。最多等 waitSeconds 秒（默认 45，最多 50，包含准备 ~/app 的时间），还没跑完会返回 running 和 id，用 check_command 接着等，不要重跑。不会结束的命令（例如开发服务器）把 waitSeconds 设为 2；命令结束时，它在后台启动的程序也会结束。默认连不到外面的网站，要连的域名由项目所有者允许。项目还没有终端时，先用 create_node 建一个 kind 为 terminal 的节点。',
       check:

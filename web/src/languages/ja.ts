@@ -3490,6 +3490,12 @@ export const text: WebWords = {
       browser: 'ブラウザ（ログイン状態とキャッシュ）',
       other: 'その他（エクスポートと更新前のバックアップ）',
     },
+    clear: 'クリーンアップ',
+    clearOf: (name: string) => `「${name}」のターミナルをクリーンアップ`,
+    clearable: (size: string) =>
+      `このうち${size}はインストール済みのパッケージで、削除できます。次にターミナルを使うときに自動で再インストールされます。`,
+    cleared: (size: string) => `${size}を削除しました`,
+    clearing: 'まだクリーンアップ中です。しばらくしてからもう一度確認してください',
   },
   secrets: {
     title: 'パスワードマネージャー',

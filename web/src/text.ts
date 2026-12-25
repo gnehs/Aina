@@ -3312,6 +3312,11 @@ export const text = {
       browser: '瀏覽器（登入狀態和快取）',
       other: '其他（匯出和升級前的備份）',
     },
+    clear: '清理',
+    clearOf: (name: string) => `清理「${name}」的終端機`,
+    clearable: (size: string) => `${size} 是裝好的套件，可以清理。下次用終端機時會自動裝回來。`,
+    cleared: (size: string) => `已清理 ${size}`,
+    clearing: '還在清理，過一會再回來看',
   },
   secrets: {
     title: '密碼管理器',

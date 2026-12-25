@@ -1072,6 +1072,14 @@ export function createTerminal(deps: TerminalDeps) {
   }
 
   const personSide = {
+    /** Clears the packages of a project, whenever it was last used (docs/decisions/74-terminal-space.md). */
+    async clear(h: Handle<'manage'>): Promise<{ cleared: number }> {
+      if (h.role !== 'owner') return fail.notFound()
+      personOf(h)
+      const { value } = await askFor('clear', { project: h.project.id })
+      return value.busy ? fail.notAllowed(text.terminal.inUse) : { cleared: value.bytes }
+    },
+
     /** No more than `state` and the live view show this person: what developers see, and their own shell. */
     async preview(h: Handle, have: string | null): Promise<TerminalPreview> {
       const developer = () => {
@@ -1407,6 +1415,14 @@ export function createTerminal(deps: TerminalDeps) {
       return link.ask('folder_size', { project: projectId }).then(
         (a) => a.value.bytes,
         () => null,
+      )
+    },
+    /** How much of it is packages that come back by themselves. A program too old to clear any has none. */
+    async clearableBytes(projectId: ProjectId): Promise<number> {
+      if (!deps.hasFolder(projectId) || !link || isShut() || (await check())) return 0
+      return link.ask('clearable', { project: projectId }).then(
+        (a) => a.value.bytes,
+        () => 0,
       )
     },
     account,

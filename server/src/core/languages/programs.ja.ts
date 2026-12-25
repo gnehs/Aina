@@ -42,6 +42,12 @@ const terminal = {
   },
   /** What a command's git reads once its command has ended. git shows it after `remote: `. */
   gitExpired: 'このコマンドは終了しているため、その権限でリポジトリに接続することはできません\n',
+  /** Before a command whose packages went while nobody used them (docs/decisions/74-terminal-space.md). */
+  packages: {
+    installing: '容量を空けるためにパッケージを削除していました。再インストールしてからコマンドを実行します',
+    notInstalled:
+      '~/appのパッケージを再インストールできませんでした。理由は上に表示されています。パッケージが必要な場合は、cd ~/app && pnpm installを実行してください',
+  },
   npmOnlyPackages:
     'ここでnpmからできるのは、公開パッケージのダウンロードだけです。公開、ログイン、検索、監査はできません。インストールはpnpm add <パッケージ名>、バージョンの確認はpnpm view <パッケージ名> versionsを使ってください',
   /** What a refused connection reads, so the agent knows whom to ask for what. */

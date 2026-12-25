@@ -42,6 +42,12 @@ const terminal = {
   },
   /** What a command's git reads once its command has ended. git shows it after `remote: `. */
   gitExpired: 'This command has ended, so its identity can no longer be used to reach the repo\n',
+  /** Before a command whose packages went while nobody used them (docs/decisions/74-terminal-space.md). */
+  packages: {
+    installing: 'Packages were removed to save space. Reinstalling them before running the command',
+    notInstalled:
+      'The packages in ~/app weren’t reinstalled. The reason is shown above. If you need them, run cd ~/app && pnpm install',
+  },
   npmOnlyPackages:
     'Only public packages can be downloaded from npm here. Publishing, signing in, searching and auditing aren’t possible. To install, use pnpm add <package>. To see the versions, use pnpm view <package> versions',
   /** What a refused connection reads, so the agent knows whom to ask for what. */

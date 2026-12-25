@@ -970,6 +970,13 @@
   }
 }
 
+/* Its hint and its button stand under the name, so the sizes stay in line. */
+.usage-clearable {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
 .usage-size {
   flex: none;
   font-variant-numeric: tabular-nums;

@@ -69,6 +69,8 @@ export function createMirror(o: { readonly npm: NpmFor; readonly base: string })
   /** One GET. `path` is what follows `base`, still encoded, without a query: there is no way to give one. */
   return async (project: string, path: string, accept: string | null): Promise<Response> => {
     const asked = askedFor(path)
+    // How a package was published, which pnpm asks for by itself and does without. Nothing to tell anyone.
+    if (path.startsWith('-/npm/v1/attestations/')) return plain(404)
     if (!asked) return plain(404, words.noPath(path.slice(0, 100)))
     const { name, file } = asked
     const list = accept?.includes(lists.short) ? lists.short : lists.full
