@@ -59,10 +59,15 @@ let projectUrl = ''
 let appUrl = ''
 
 const question = (page: Page) => page.getByRole('alertdialog', { name: `刪除「${PROJECT}」？` })
-/** From the ⋯ of the project's own page. */
+/** From the ⋯ of the project's own page, through its settings. */
 async function chooseDelete(page: Page) {
   await page.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
-  await page.getByRole('menuitem', { name: '刪除專案…' }).click()
+  await page.getByRole('menuitem', { name: '專案設定…' }).click()
+  // A phone lists the sections first.
+  const general = page.getByRole('dialog').getByRole('navigation').getByRole('button', { name: '一般' })
+  await general.waitFor()
+  if ((page.viewportSize()?.width ?? 0) < 700) await general.click()
+  await page.getByRole('button', { name: /^刪除專案/ }).click()
   await question(page).waitFor()
 }
 const basis = async () => (await call<{ basis: number }>(ann.page, 'projects.get', { projectId })).basis
@@ -125,8 +130,10 @@ await step(ann.page, '使用中的專案先要封存才能刪除，成員沒有�
   await move('activate')
   await ming.page.goto(projectUrl)
   await ming.page.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
-  await ming.page.getByRole('menuitem', { name: '成員與分享…' }).waitFor()
-  assert((await ming.page.getByRole('menuitem', { name: '刪除專案…' }).count()) === 0, '小明 is not offered it')
+  await ming.page.getByRole('menuitem', { name: '專案設定…' }).click()
+  const his = ming.page.getByRole('dialog', { name: /^「.*」的設定$/ })
+  await his.getByRole('heading', { level: 2, name: '一般' }).waitFor()
+  assert((await his.getByRole('button', { name: /^刪除專案/ }).count()) === 0, '小明 is not offered it')
   await ming.page.keyboard.press('Escape')
 })
 

@@ -532,18 +532,20 @@ try {
     await closeSettings(page)
   })
 
-  await step(page, '專案的密碼管理器在專案選單裡，AI 夥伴只知道金鑰', async () => {
+  await step(page, '專案的密碼管理器在專案設定裡，AI 夥伴只知道金鑰', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
     await main.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
-    await page.getByRole('menuitem', { name: '密碼管理器' }).click()
-    await main.getByText('還沒有項目').waitFor()
+    await page.getByRole('menuitem', { name: '專案設定…' }).click()
+    const vault = page.getByRole('dialog', { name: /^「.*」的設定$/ })
+    await vault.getByRole('navigation').getByRole('button', { name: '密碼管理器' }).click()
+    await vault.getByText('還沒有項目').waitFor()
     assert(page.url() === `${BASE}/p/${projectId}/passwords`, page.url())
     const editor = itemDialog(page)
-    const adds = main.locator('.titlebar').getByRole('button', { name: '新增', exact: true })
+    const adds = vault.getByRole('button', { name: '新增', exact: true })
     await adds.click()
     await fillLogin(editor, '訂房帳號', 'trip@example.com', 'booking.example.com')
-    await main.getByText('帳號 trip@example.com').waitFor()
-    assert((await main.getByRole('button', { name: '新增', exact: true }).count()) === 1, 'a second button to add')
+    await vault.getByText('帳號 trip@example.com').waitFor()
+    assert((await vault.getByRole('button', { name: '新增', exact: true }).count()) === 1, 'a second button to add')
     await adds.and(page.locator(':focus')).waitFor()
     await adds.click()
     await editor.getByRole('radio', { name: '金鑰' }).check()
@@ -552,8 +554,8 @@ try {
     await editor.getByLabel('網站', exact).fill('api.example.com')
     await dismissToasts(page)
     await shot(page, 'passwords-add')
-    await editor.getByRole('button', { name: '儲存' }).click()
-    await main.getByText('能用在 api.example.com').waitFor()
+    await editor.getByRole('button', { name: '儲存', exact: true }).click()
+    await vault.getByText('能用在 api.example.com').waitFor()
     await editor.waitFor({ state: 'hidden' })
     await noValue()
     assert(mcp, 'no MCP client')
@@ -564,20 +566,22 @@ try {
     await dismissToasts(page)
     await shot(page, 'passwords')
     // Each kind has its picture, which the build brings only for names it can read.
-    assert((await main.locator('.secrets .item > svg > *').count()) >= 2, 'no picture of the kind')
-    await checkNoOverflow(page, 'main')
+    assert((await vault.locator('.secrets .item > svg > *').count()) >= 2, 'no picture of the kind')
+    await checkNoOverflow(page, '[role=dialog]')
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
 
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     await phone.page.goto(`${BASE}/p/${projectId}/passwords`)
-    const small = phone.page.getByRole('main')
-    await small.locator('.titlebar').getByRole('button', { name: '新增', exact: true }).tap()
+    const small = phone.page.getByRole('dialog', { name: /^「.*」的設定$/ })
+    await small.getByRole('button', { name: '新增', exact: true }).tap()
     const sheet = itemDialog(phone.page)
     // The sheet comes up from below: reaching into it on its way would drag it.
     const up = () =>
       phone.page.waitForFunction(
-        () => (document.querySelector('.aina-dialog')?.getBoundingClientRect().bottom ?? Infinity) < innerHeight + 1,
+        () =>
+          (document.querySelector('.aina-dialog:not(.settings)')?.getBoundingClientRect().bottom ?? Infinity) <
+          innerHeight + 1,
       )
     /** A finger on the title, drawn down to the foot of the screen. */
     const swipeDown = async () => {
@@ -598,7 +602,7 @@ try {
     // With nothing filled in, it goes.
     await swipeDown()
     await sheet.waitFor({ state: 'hidden' })
-    await small.locator('.titlebar').getByRole('button', { name: '新增', exact: true }).tap()
+    await small.getByRole('button', { name: '新增', exact: true }).tap()
     await up()
     await sheet.getByLabel('名稱', exact).fill('滑滑看')
     await swipeDown()
@@ -612,7 +616,7 @@ try {
     await content(sheet, '中文姓名').fill('王小安')
     await content(sheet, '身分證字號').fill('1234')
     await dismissToasts(phone.page)
-    await checkNoOverflow(phone.page, 'main')
+    await checkNoOverflow(phone.page, '.aina-dialog:not(.settings)')
     const wide = await sheet.evaluate((f) => f.scrollWidth - f.clientWidth)
     assert(wide <= 0, `the form scrolls sideways by ${wide}`)
     await sheet.locator('.secret-field').first().scrollIntoViewIfNeeded()
@@ -632,8 +636,10 @@ try {
     await show()
     assert((await main.getByText('能用在 api.example.com').count()) === 0, 'keys are still on the automations page')
     await main.getByRole('link', { name: '密碼管理器' }).click()
-    await main.getByText('帳號 trip@example.com').waitFor()
-    await show()
+    await vault.getByText('帳號 trip@example.com').waitFor()
+    await page.keyboard.press('Escape')
+    await vault.waitFor({ state: 'hidden' })
+    assert(page.url().endsWith('/automation'), `the automations stayed under it: ${page.url()}`)
   })
 
   await step(page, '封存後 webhook 回 410，取消封存後讓人勾選要開哪些', async () => {

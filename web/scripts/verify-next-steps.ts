@@ -274,7 +274,7 @@ try {
   await step(page, '在「成員與分享」打開自動上線，AI 夥伴推上去就自己上線', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
     await page.getByRole('button', { name: '成員與分享' }).click()
-    const dialog = page.getByRole('dialog', { name: '成員與分享', exact: true })
+    const dialog = page.getByRole('dialog', { name: /^「.*」的設定$/ })
     const auto = dialog.getByRole('switch', { name: 'AI 夥伴的新版自動上線' })
     assert(!(await auto.isChecked()), 'on though it was turned off')
     await auto.click()

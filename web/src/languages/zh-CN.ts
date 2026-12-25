@@ -2370,8 +2370,6 @@ export const text: WebWords = {
   } as Record<AgentAccess, string>,
 
   share: {
-    menu: '成员与分享…',
-    agentsTitle: 'AI 伙伴权限',
     open: '成员与分享',
     takesEffect: '移除或降级后，对方和他的 AI 伙伴下一个动作就生效。',
     membersTitle: '成员',

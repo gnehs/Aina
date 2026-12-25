@@ -315,7 +315,8 @@ const layer = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="list
  * The toolbar inside a spreadsheet is its maker's.
  */
 async function pressEach(page: Page, l: Language, width: number, screen: string, go: () => Promise<void>) {
-  const outside = screen === 'project' ? '' : ':not(.sidebar *)'
+  // The first row of a project's lifecycle archives it at once, and every screen after it would be read-only.
+  const outside = `${screen === 'project' ? '' : ':not(.sidebar *)'}:not(.project-lifecycle > :first-child *)`
   const buttons = page.locator(`:is(button, summary, [role="button"])${outside}:not(.sheet-host *):visible`)
   const count = Math.min(await buttons.count(), screen === 'project' ? 40 : 24)
   for (let i = 0; i < count; i++) {
@@ -402,7 +403,12 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
       if (whole) {
         const page = `/p/${id}`
         const more = {
-          ...{ files: `${page}/files`, automation: `${page}/automation`, passwords: `${page}/passwords` },
+          files: `${page}/files`,
+          automation: `${page}/automation`,
+          'project-general': `${page}/settings`,
+          'project-members': `${page}/settings/members`,
+          'project-links': `${page}/settings/links`,
+          passwords: `${page}/passwords`,
           calendar: `${page}/calendar`,
         }
         Object.assign(paths, { project: page, ...more })
@@ -500,7 +506,8 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     await settle(mine)
     await check(mine, l, width, 'share')
     await shot(mine, `${l}-${width}-share`)
-    await catches(mine, l, width, '[role="dialog"]')
+    // The project's settings scroll in their body, not as a whole.
+    await catches(mine, l, width, '[role="dialog"] .settings-body')
     // A page that embeds what a link to it does not show, so that its dialog says which.
     const [, , projectId] = (paths.project ?? '').split('/')
     const { basis } = await call<{ basis: number }>(mine, 'projects.get', { projectId })

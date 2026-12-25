@@ -2370,8 +2370,6 @@ export const text = {
   } as Record<AgentAccess, string>,
 
   share: {
-    menu: '成員與分享…',
-    agentsTitle: 'AI 夥伴權限',
     open: '成員與分享',
     takesEffect: '移除或降級後，對方和他的 AI 夥伴下一個動作就生效。',
     membersTitle: '成員',

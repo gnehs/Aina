@@ -2508,8 +2508,6 @@ export const text: WebWords = {
   } as Record<AgentAccess, string>,
 
   share: {
-    menu: 'Sharing…',
-    agentsTitle: 'Agent access',
     open: 'Sharing',
     takesEffect:
       'After you remove someone or lower their role, it applies from the next thing they or their agents do.',

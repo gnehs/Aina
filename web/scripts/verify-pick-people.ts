@@ -41,7 +41,7 @@ const { page } = ann
 let projectId = ''
 let projectUrl = ''
 
-const dialog = (p: Page) => p.getByRole('dialog', { name: '成員與分享', exact: true })
+const dialog = (p: Page) => p.getByRole('dialog', { name: /^「.*」的設定$/ })
 const openShare = async (p: Page) => {
   await p.getByRole('button', { name: '成員與分享' }).click()
   await dialog(p).getByRole('list', { name: '成員' }).waitFor()
@@ -92,7 +92,7 @@ await step(page, '沒打字就列出人，一起用專案的在前面', async ()
   }
   const second = await call<{ id: string }>(page, 'projects.create', { name: '讀書會' })
   await call(page, 'members.add', { projectId: second.id, username: 'zhe', role: 'use' })
-  await page.reload()
+  await page.goto(projectUrl)
   await openShare(page)
   await field(page).click()
   await option(page, 'ming.bb').waitFor()
@@ -181,7 +181,7 @@ await step(page, '清單還沒回來就按 Enter 不會選到別人', async () =
 
 await step(page, '只用鍵盤：方向鍵選人、Tab 到加入、Enter', async () => {
   // A dialog of its own: nothing left over from the failed search above.
-  await page.reload()
+  await page.goto(projectUrl)
   await openShare(page)
   await field(page).fill('')
   await field(page).focus()

@@ -1356,7 +1356,12 @@ async function notificationFlow(browser: Browser, dataDir: string, step: Step, c
           .locator('.titlebar')
           .getByRole('button', { name: /的動作$/ })
           .click()
-        await page.getByRole('menuitem', { name: '封存' }).click()
+        await page.getByRole('menuitem', { name: '專案設定…' }).click()
+        const settings = page.getByRole('dialog', { name: `「${name}」的設定` })
+        await settings.getByRole('button', { name: '封存專案' }).click()
+        await settings.getByRole('button', { name: '取消封存' }).waitFor()
+        await settings.getByRole('button', { name: '關閉設定' }).click()
+        await settings.waitFor({ state: 'detached' })
         await page.locator('.aina-toast').getByText(`已封存「${name}」`).waitFor()
       }
       await away()

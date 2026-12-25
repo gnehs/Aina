@@ -16,8 +16,6 @@ import {
 } from '@ui-sdk/react/menu'
 import { type ComponentProps, Fragment, type ReactNode } from 'react'
 import {
-  type AgentAccess,
-  agentAccesses,
   can,
   canNameProject,
   canSeeHistory,
@@ -117,7 +115,6 @@ function targetOf(payload: RowMenuPayload | undefined) {
 }
 type Target = NonNullable<ReturnType<typeof targetOf>>
 
-const canRetire = (p: Project) => p.lifecycle === 'active' && can(p, 'owner')
 const canActivate = (p: Project) => p.lifecycle !== 'active' && can(p, 'owner')
 
 export async function changeLifecycle(project: Project, to: 'retired' | 'active') {
@@ -202,44 +199,6 @@ function SectionMenu({ project, fromRow }: { project: Project; fromRow: boolean 
   )
 }
 
-/** The same setting as in the project's 成員與分享, where the owner's own limit is explained. */
-function AgentAccessMenu({ project }: { project: Project }) {
-  return (
-    <MenuSub>
-      <MenuSubTrigger className="aina-menu-item">
-        <MenuItemIcon className="aina-menu-icon">
-          <AinaIcon name="leaf" />
-        </MenuItemIcon>
-        {text.share.agentsTitle}
-        <AinaIcon className="menu-sub-chevron" name="alt-arrow-right" />
-      </MenuSubTrigger>
-      <MenuSubContent className="aina-menu">
-        <MenuRadioGroup<AgentAccess>
-          name="agent-access"
-          aria-label={text.share.agentsTitle}
-          value={project.agentAccess?.mine ?? 'write'}
-          onValueChange={(access) => {
-            void workspace.setAgentAccess(project, access).then((done) => {
-              if (done) notify(text.share.agentAccessSet[access], { type: 'success' })
-            })
-          }}
-        >
-          {agentAccesses.map((a) => (
-            <MenuRadioItem key={a} value={a} closeOnSelect className="aina-menu-item">
-              <span className="aina-menu-icon menu-check" aria-hidden="true">
-                <MenuItemIndicator>
-                  <AinaIcon name="check" />
-                </MenuItemIndicator>
-              </span>
-              {text.agentAccess[a]}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuSubContent>
-    </MenuSub>
-  )
-}
-
 export function RowMenu() {
   useWorkspace((s) => s.trees)
 
@@ -268,34 +227,25 @@ export function RowMenu() {
     } else if (value === 'automation') {
       navigate(automationRoute(project.id))
       setPanel('drawer', false)
-    } else if (value === 'passwords') {
-      leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'passwords' }))
     } else if (value === 'rename') {
       workspace.startRename(target.key, onPage ? 'title' : 'tree')
     } else if (value === 'new-section') {
       newSectionFor(project)
     } else if (value === 'icon') {
-      // Where the menu was: beside the icon on the page, whose row may be scrolled away, or beside the row.
-      const beside = document.querySelector<HTMLElement>(
-        `[${onPage ? 'data-icon-of' : 'data-row-key'}="${CSS.escape(target.key)}"]`,
-      )
+      // Only a row in the tree offers it for a node, and the picker opens beside that row.
+      const beside = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(target.key)}"]`)
       void iconPicker.open({ payload: { key: target.key, icon: target.icon }, anchor: beside ?? undefined })
-    } else if (value === 'share') {
-      leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'members' }))
-    } else if (value === 'remove-project') {
+    } else if (value === 'settings') {
       leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'general' }))
     } else if (value === 'history') {
       leaveSwitcher(() => openHistory({ projectId: project.id, nodeId: node ? node.id : null }))
     } else if (value === 'export' && node && canExport(node.kind)) {
       const { id: nodeId, kind, title: name } = node
       leaveSwitcher(() => openExport({ projectId: project.id, nodeId, kind, name }))
-    } else if (value === 'link') {
-      if (node) leaveSwitcher(() => openLink({ projectId: project.id, nodeId: node.id, name: target.name }))
-      else leaveDrawer(() => openProjectSettings({ projectId: project.id, section: 'links' }))
+    } else if (value === 'link' && node) {
+      leaveSwitcher(() => openLink({ projectId: project.id, nodeId: node.id, name: target.name }))
     } else if (value === 'delete' && node) {
       void workspace.remove(node.id)
-    } else if (value === 'retire') {
-      void changeLifecycle(project, 'retired')
     } else if (value === 'activate') {
       void changeLifecycle(project, 'active')
     } else if (value === 'import') {
@@ -360,8 +310,8 @@ function naming(target: Target, onPage: boolean): ReactNode[] {
         {onPage ? null : <kbd className="menu-shortcut">F2</kbd>}
       </Item>
     ) : null,
-    // A node's page has its icon in the details column that holds this menu.
-    target.nameable && !(node && onPage) ? (
+    // A node's page has its icon in the details column that holds this menu. A project's is in its settings.
+    target.nameable && node && !onPage ? (
       <Item key="icon" value="icon" icon={<AinaIcon name="smile-circle" />}>
         {text.nodeMenu.changeIcon}
       </Item>
@@ -401,51 +351,31 @@ function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
   const { project } = target
   return [
     [open(onPage)],
-    naming(target, onPage),
-    [canFile(project) ? <SectionMenu key="section" project={project} fromRow={!onPage} /> : null],
     [
-      <Item key="calendar" value="calendar" icon={<AinaIcon name="calendar" />}>
-        {text.calendar.title}
-      </Item>,
+      ...naming(target, onPage),
+      canFile(project) ? <SectionMenu key="section" project={project} fromRow={!onPage} /> : null,
+    ],
+    [
       <Item key="files" value="files" icon={<AinaIcon name="folder" />}>
         {text.files.menu}
+      </Item>,
+      <Item key="calendar" value="calendar" icon={<AinaIcon name="calendar" />}>
+        {text.calendar.title}
       </Item>,
       can(project, 'develop') ? (
         <Item key="automation" value="automation" icon={<AinaIcon name="bolt" />}>
           {text.automation.title}
         </Item>
       ) : null,
-      can(project, 'develop') ? (
-        <Item key="passwords" value="passwords" icon={<AinaIcon name="lock-keyhole" />}>
-          {text.secrets.title}
-        </Item>
-      ) : null,
       history(project),
     ],
     [
-      <AgentAccessMenu key="agents" project={project} />,
-      <Item key="share" value="share" icon={<AinaIcon name="users-group-rounded" />}>
-        {text.share.menu}
+      <Item key="settings" value="settings" icon={<AinaIcon name="settings" />}>
+        {text.projectMenu.settings}
       </Item>,
-      can(project, 'owner') ? (
-        <Item key="link" value="link" icon={<AinaIcon name="link" />}>
-          {text.links.menu}
-        </Item>
-      ) : null,
-    ],
-    [
-      canRetire(project) ? (
-        <Item key="retire" value="retire" icon={<AinaIcon name="archive" />}>
-          {text.projectMenu.retire}
-        </Item>
-      ) : canActivate(project) ? (
+      canActivate(project) ? (
         <Item key="activate" value="activate" icon={<AinaIcon name="archive-up" />}>
           {project.lifecycle === 'draft' ? text.projectMenu.keepDraft : text.projectMenu.activate}
-        </Item>
-      ) : null,
-      can(project, 'owner') ? (
-        <Item key="remove" value="remove-project" destructive icon={<AinaIcon name="trash-bin-trash" />}>
-          {text.share.deleteOpen}
         </Item>
       ) : null,
     ],

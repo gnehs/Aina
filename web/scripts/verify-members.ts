@@ -41,7 +41,6 @@ const PUBLISH: Record<string, string> = {
   'share-dialog': 'members-share',
   'ming-added-notice': 'members-added-notice',
   'share-private': 'members-agents-private',
-  'agent-access-menu': 'members-agent-access-menu',
   'ming-view-only': 'members-view-only',
   'agents-issued': 'members-token-issued',
   'agents-tokens': 'members-tokens',
@@ -250,7 +249,7 @@ try {
   let token = ''
   let mcp: Client | null = null
 
-  /** The control of one agent here, in 成員與分享 and in 設定 alike. */
+  /** The control of one agent here, in the project's settings and in 設定 alike. */
   const oneAgent = (root: Locator, agent: string) =>
     root.getByRole('combobox', { name: `「${agent}」在「${PROJECT}」的權限` })
   const saved = `已更新「${AGENT}」在「${PROJECT}」的權限`
@@ -262,7 +261,7 @@ try {
     return oneAgent(row, agent)
   }
 
-  const shareDialog = (page: Page) => page.getByRole('dialog', { name: '成員與分享', exact: true })
+  const shareDialog = (page: Page) => page.getByRole('dialog', { name: /^「.*」的設定$/ })
   const openShare = async (page: Page) => {
     await page.getByRole('button', { name: '成員與分享' }).click()
     await shareDialog(page).getByRole('list', { name: '成員' }).waitFor()
@@ -479,17 +478,20 @@ try {
     await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
   })
 
-  await step('從側邊欄的專案選單改回「可以寫入」', async () => {
+  await step('從側邊欄的「專案設定」改回「可以寫入」', async () => {
     await ann.page.getByRole('treeitem', { name: `${PROJECT}，AI 夥伴看不到` }).click({ button: 'right' })
-    await ann.page.getByRole('menuitem', { name: 'AI 夥伴權限' }).click()
-    const choices = ann.page.getByRole('menuitemradio')
-    await choices.filter({ hasText: '可以寫入' }).waitFor()
-    assert((await choices.filter({ hasText: '私人' }).getAttribute('aria-checked')) === 'true', '私人 is marked')
-    await shot(ann.page, 'agent-access-menu')
-    await choices.filter({ hasText: '可以寫入' }).click()
+    await ann.page.getByRole('menuitem', { name: '專案設定…' }).click()
+    await shareDialog(ann.page).getByRole('navigation').getByRole('button', { name: '成員與 AI 夥伴' }).click()
+    const choices = shareDialog(ann.page).getByRole('radio')
+    await choices.first().waitFor()
+    assert(await shareDialog(ann.page).getByRole('radio', { name: /^私人/ }).isChecked(), '私人 is marked')
+    await shareDialog(ann.page)
+      .getByRole('radio', { name: /^可以寫入/ })
+      .click()
     await ann.page.getByText('AI 夥伴現在可以寫入').first().waitFor()
-    await ann.page.getByRole('treeitem', { name: PROJECT, exact: true }).waitFor()
     await dismissToasts(ann.page)
+    await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()
+    await ann.page.getByRole('treeitem', { name: PROJECT, exact: true }).waitFor()
     assert(await mingSees(), 'his agent sees it again')
     await mingMcp.close()
   })
