@@ -270,6 +270,11 @@
   }
 }
 
+/* None of it may be out of sight: the whole address, and every field that would be filled in. */
+.browser-fill dd {
+  max-block-size: none;
+}
+
 /* Above it is what Aina saw, below it what the agent says. */
 .browser-says {
   padding-block-start: 8px;

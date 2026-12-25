@@ -52,6 +52,7 @@ export function AgentList({
 /** What the agent did, and between it what the person did and what happened by itself. */
 const byPerson: ReadonlySet<Entry['kind']> = new Set([
   'approved',
+  'site_agreed',
   'rejected',
   'paused',
   'resumed',

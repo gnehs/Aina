@@ -98,34 +98,40 @@ export function ApprovalCard({
   onDecide: (decision: 'approve' | 'reject' | 'take') => void
 }) {
   return (
-    <Card agent={agent} title={t.approvalTitle(agent.name)}>
-      <dl className="browser-facts">
-        <dt>{t.approvalSite}</dt>
-        <dd className="browser-fact-site">{app ? t.approvalApp(app.title) : (a.host ?? t.approvalNoSite)}</dd>
-        <dt>{t.approvalButton}</dt>
-        <dd>{text.joins.quoted(a.button)}</dd>
-      </dl>
-      <p className="browser-says">{t.approvalSays(agent.name)}</p>
-      <dl className="browser-facts">
-        <dt>{t.approvalDoes}</dt>
-        <dd>{text.joins.labelled(t.approvalKind[a.kind], a.what)}</dd>
-        {a.target ? (
-          <>
-            <dt>{t.approvalTarget}</dt>
-            <dd>{a.target}</dd>
-          </>
-        ) : null}
-        {a.amount ? (
-          <>
-            <dt>{t.approvalAmount}</dt>
-            <dd>{a.amount}</dd>
-          </>
-        ) : null}
-      </dl>
-      <p className="muted">{t.approvalCheck}</p>
+    <Card agent={agent} title={(a.site ? t.fillTitle : t.approvalTitle)(agent.name)}>
+      {a.site ? (
+        <Filled agent={agent.name} site={a.site} what={a.what} />
+      ) : (
+        <>
+          <dl className="browser-facts">
+            <dt>{t.approvalSite}</dt>
+            <dd className="browser-fact-site">{app ? t.approvalApp(app.title) : (a.host ?? t.approvalNoSite)}</dd>
+            <dt>{t.approvalButton}</dt>
+            <dd>{text.joins.quoted(a.button)}</dd>
+          </dl>
+          <p className="browser-says">{t.approvalSays(agent.name)}</p>
+          <dl className="browser-facts">
+            <dt>{t.approvalDoes}</dt>
+            <dd>{text.joins.labelled(t.approvalKind[a.kind], a.what)}</dd>
+            {a.target ? (
+              <>
+                <dt>{t.approvalTarget}</dt>
+                <dd>{a.target}</dd>
+              </>
+            ) : null}
+            {a.amount ? (
+              <>
+                <dt>{t.approvalAmount}</dt>
+                <dd>{a.amount}</dd>
+              </>
+            ) : null}
+          </dl>
+          <p className="muted">{t.approvalCheck}</p>
+        </>
+      )}
       <div className="browser-card-actions">
         <Button variant="primary" disabled={busy} onClick={() => onDecide('approve')}>
-          {t.approve}
+          {a.site ? t.fillAgree : t.approve}
         </Button>
         <Button disabled={busy} onClick={() => onDecide('reject')}>
           {t.reject}
@@ -140,6 +146,32 @@ export function ApprovalCard({
         )}
       </div>
     </Card>
+  )
+}
+
+/**
+ * What it is to say yes to: which item, on which site, and which of what is hidden in it. The origin is written out
+ * whole, however long: it is what tells one site from another that looks like it.
+ */
+function Filled({ agent, site, what }: { agent: string; site: NonNullable<Approval['site']>; what: string }) {
+  return (
+    <>
+      <dl className="browser-facts browser-fill">
+        <dt>{t.fillItem}</dt>
+        <dd>{site.name}</dd>
+        <dt>{t.approvalSite}</dt>
+        <dd className="browser-fact-site">{site.origin}</dd>
+        <dt>{t.fillFields}</dt>
+        <dd>{text.joins.list(site.hidden)}</dd>
+      </dl>
+      <p className="muted">{t.fillRemember}</p>
+      {what ? (
+        <>
+          <p className="browser-says">{t.approvalSays(agent)}</p>
+          <p className="browser-words">{text.joins.quoted(what)}</p>
+        </>
+      ) : null}
+    </>
   )
 }
 
