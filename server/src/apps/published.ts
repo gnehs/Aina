@@ -21,28 +21,61 @@ export type Upgrade = {
   readonly pointAt: string
 }
 
+/** A moment in the project's history. */
+export type When = { readonly rev: number; readonly at: string }
+export const never: When = { rev: 0, at: '' }
+
+/** Read from the journal, which is short where the history is not. */
+export const lastRewind = (store: ProjectStore): When =>
+  store.log.get<When>(
+    "SELECT new_clock AS rev, at FROM restore_journal WHERE state = 'done' ORDER BY new_clock DESC LIMIT 1",
+  ) ?? never
+
+/** `number`: null for taking the app down. `before`: null when none was live. */
+export type Choice = When & {
+  readonly byPerson: boolean
+  readonly number: number | null
+  readonly before: number | null
+  readonly point: RestorePointId | null
+}
+
+/** Every time what is live of this app was chosen since the clock `rev`, newest first. */
+export const choicesOf = (store: ProjectStore, nodeId: NodeId, rev = 0): Choice[] =>
+  store.log
+    .all<Omit<Choice, 'byPerson'> & { actor: string }>(
+      `SELECT c.rev, c.at, c.actor, json_extract(c.detail, '$.number') AS number,
+         json_extract(c.detail, '$.before') AS before, json_extract(c.detail, '$.point') AS point
+       FROM change_rows r JOIN changes c ON c.id = r.change_id
+       WHERE r.tbl = ? AND r.row_key = ? AND r.rev > ? AND json_extract(c.detail, '$.change') = 'app_published'
+       ORDER BY r.rev DESC`,
+      [appsTable.name, JSON.stringify([nodeId]), rev],
+    )
+    .map(({ actor, ...c }) => ({ ...c, byPerson: (JSON.parse(actor) as ActorSnapshot).kind !== 'agent' }))
+
+/**
+ * Whether this is a version its people did not have yet, and not a way back. After the app was taken down that
+ * is asked of the version that was live until then. `earlier`: the choices before this one, since the rewind.
+ */
+const newer = (number: number, before: number | null, earlier: readonly Choice[]) =>
+  number > (before ?? earlier.find((c) => c.number === null)?.before ?? 0)
+
+/** The same, of a version about to go live. */
+export const isNewer = (store: ProjectStore, nodeId: NodeId, number: number, before: number | null) =>
+  newer(number, before, choicesOf(store, nodeId, lastRewind(store).rev))
+
 /** null: there was none, the project has been rewound since, or its restore point is not there any more. */
 export function upgradeOf(store: ProjectStore, nodeId: NodeId): Upgrade | null {
+  // A rewind sets the clock above every one there was.
+  const choices = choicesOf(store, nodeId, lastRewind(store).rev)
   // Going back to an older version is not one, so the version it left stays on offer.
-  const last = store.log.get<Omit<Upgrade, 'point' | 'pointAt'> & { point: RestorePointId | null }>(
-    `SELECT c.rev, c.at, json_extract(c.detail, '$.number') AS number, json_extract(c.detail, '$.before') AS before,
-       json_extract(c.detail, '$.point') AS point
-     FROM change_rows r JOIN changes c ON c.id = r.change_id
-     WHERE r.tbl = ? AND r.row_key = ? AND json_extract(c.detail, '$.change') = 'app_published'
-       AND json_extract(c.detail, '$.number') > coalesce(json_extract(c.detail, '$.before'), 0)
-     ORDER BY r.rev DESC LIMIT 1`,
-    [appsTable.name, JSON.stringify([nodeId])],
-  )
-  if (!last?.point) return null
-  // A rewind sets the clock above every one there was, and the journal is short where the history is not.
-  const rewound = store.log.get<{ rev: number | null }>(
-    "SELECT max(new_clock) AS rev FROM restore_journal WHERE state = 'done'",
-  )
-  if ((rewound?.rev ?? 0) > last.rev) return null
-  const point = store.log.get<{ at: string }>('SELECT at FROM restore_points WHERE id = ? AND deleted_at IS NULL', [
-    last.point,
-  ])
-  return point ? { ...last, point: last.point, pointAt: point.at } : null
+  for (const [i, { rev, at, number, before, point }] of choices.entries()) {
+    if (number === null || !newer(number, before, choices.slice(i + 1))) continue
+    const made =
+      point &&
+      store.log.get<{ at: string }>('SELECT at FROM restore_points WHERE id = ? AND deleted_at IS NULL', [point])
+    return made ? { rev, at, number, before, point, pointAt: made.at } : null
+  }
+  return null
 }
 
 /** As many changes as are counted. */

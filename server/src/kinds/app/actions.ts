@@ -142,10 +142,10 @@ export const publish = defineAction({
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, buildId: exampleBuild },
   prepare: async (_view, input, { handle, services }) => services.apps.release(handle, input.nodeId, input.buildId),
   // A newer version does not go live without a restore point; going back to an older one is never held up.
-  restorePointBefore(view, input, { next, before }) {
+  restorePointBefore(view, input, { next, newer }) {
     const app = view.get(appsTable, { node_id: input.nodeId })
     if (!next || !app || app.live === next.id) return false
-    return { app: { nodeId: input.nodeId, number: next.number }, required: next.number > (before ?? 0) }
+    return { app: { nodeId: input.nodeId, number: next.number }, required: newer }
   },
   run(tx, input, { next, before, opened }, point) {
     tx.node(input.nodeId)
