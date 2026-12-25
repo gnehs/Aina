@@ -51,6 +51,8 @@ const placed: readonly Rule[] = [
 
 /** The longest wins, whatever the order here. */
 const words: readonly Rule[] = [
+  // A message a server sends to a device by itself.
+  ['推播', '推送'],
   // As they are: what languages call themselves
   ['繁體中文', '繁體中文'],
   ['日本語', '日本語'],

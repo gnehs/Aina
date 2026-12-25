@@ -30,6 +30,7 @@ import { Abort, fail, RuleViolation } from '../core/errors'
 import { type AgentId, type BuildId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
 import { publishLink } from '../core/links'
+import type { Tell } from '../core/push'
 import { whileAllowed } from '../core/streams'
 import { text } from '../core/text'
 import { type Gate, type Handle, type LinkHandle, storeOf, type WriteHandle } from '../gate/gate'
@@ -65,6 +66,8 @@ export type Unattended =
   | { readonly ok: false; readonly why: AppStanding }
 
 export type AppDeps = {
+  /** Told of what a person may want to hear of while away (core/push.ts). */
+  tell: Tell
   readonly aina: AinaDb
   readonly gate: Gate
   readonly paths: DataPaths
@@ -495,7 +498,8 @@ export function createApps(deps: AppDeps) {
   const sourcesAt = async (h: Handle, nodeId: NodeId, heads: readonly string[]): Promise<Source[]> =>
     inputsAt(repoOf(h.project.id), heads, appOf(h.view(), nodeId))
   const goingLive = createGoingLive({
-    ...{ aina, gate, now: deps.now, metaFor: deps.metaFor, sourcesAt, trial: trialOf, pointBefore: deps.pointBefore },
+    ...{ aina, gate, now: deps.now, metaFor: deps.metaFor, sourcesAt, trial: trialOf },
+    ...{ pointBefore: deps.pointBefore, tell: deps.tell },
   })
 
   /** For the owner: the way back to before the last newer version, once something was written since it. */
@@ -809,6 +813,17 @@ export function createApps(deps: AppDeps) {
       const done = await goingLive.newest(h.session, h.project.id, nodeId, note)
       if (done.live) return { live: true as const, number: done.number, opened: done.opened, ...noticesOf(done.number) }
       builds.request(store, latest.id, { at: iso(), note, by: meta.actor })
+      const { owner, id: projectId } = h.project
+      const { actor } = h.session
+      if (actor.kind !== 'human' || actor.userId !== owner) {
+        deps.tell({
+          ...{ what: 'publish_asked', userId: owner, projectId, nodeId, number: latest.number, id: latest.id },
+          holds() {
+            const asked = builds.find(store, latest.id)
+            return !!asked?.requested && !asked.kept && aina.project(projectId)?.owner === owner
+          },
+        })
+      }
       return {
         live: false as const,
         number: latest.number,

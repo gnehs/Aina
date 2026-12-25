@@ -168,6 +168,13 @@ const words = {
     listLogins: '列出我的登录设备，标出目前这一个。',
     logoutOthers: '退出登录目前这个浏览器以外的所有设备。',
     endLogin: '退出登录我的一台登录设备。',
+    pushSettings: '看我的推送通知设置和开了通知的设备。',
+    pushSubscribe: '在这个浏览器打开推送通知。',
+    pushRenew: '浏览器换了推送订阅时，换成新的。',
+    pushRemove: '移除我的一台通知设备。',
+    pushSetKind: '开或关一种推送通知。',
+    pushTest: '传一条测试通知到我的设备。',
+    pushSeen: '反馈我正在看哪个画面，正在看的不推送。',
     updateProfile: '改我的显示名称和时区。',
     security: '我的登录方式：有没有密码、我的 passkey、全站是否允许密码登录。',
     setPassword: '设置或修改我的密码。修改时要附上目前的密码，改完会退出登录其他设备。',
@@ -283,6 +290,16 @@ const words = {
       already_linked: '你的账号已经绑定了另一个身份。请先解除，再绑定新的',
       username_taken: '这个账号名称已经有人用了，请换一个',
     },
+  },
+  /** What a notification says (docs/decisions/72). The kind of thing only: a lock screen is not private. */
+  push: {
+    approval: '有一件事等你批准',
+    help: 'AI 伙伴需要你帮忙',
+    appLive: '有 APP 更新上线了',
+    automation: '有自动化失败了',
+    test: '这是一条测试通知',
+    badSubscription: '这个浏览器给的订阅数据不能用',
+    tooMany: (most: number) => `最多 ${most} 台设备收通知，先移除一台`,
   },
   viewLinks: {
     actions: {

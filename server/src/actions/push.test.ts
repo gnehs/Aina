@@ -1,0 +1,420 @@
+/** Who is told of what, what the message says, and what becomes of one that cannot be sent (docs/decisions/72). */
+import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import type { Session } from '../core/actor'
+import type { PushDeviceId } from '../core/ids'
+import { text } from '../core/text'
+import { hour, minute, often, setup, stopServices, webhook } from '../testing/automation'
+import { pushService } from '../testing/push'
+import { cleanupTempDirs } from '../testing/tmp'
+import { pushPolicy } from './push'
+
+setDefaultTimeout(60_000)
+const worlds: { close(): void }[] = []
+afterEach(() => {
+  for (const w of worlds.splice(0)) w.close()
+  stopServices()
+  cleanupTempDirs()
+})
+
+const said = text.push
+
+async function world() {
+  const push = pushService()
+  const x = await setup({
+    push: { send: push.send, timing: { retryMs: [5, 5] } },
+    origins: ['https://aina.example.com'],
+  })
+  worlds.push(x.w)
+  const bo = x.w.user('阿寶')
+  x.w.grant(bo, x.projectId, 'develop', x.ann)
+  const settle = () => x.w.aina.push.idle()
+  /** A call that fails for good: the service says no, which is not worth another try for a POST. */
+  const failing = async (name = '秘密的自動化') => {
+    x.service.answers(() => new Response('no', { status: 400 }))
+    const t = await x.save(x.ann.session, { name, source: webhook, action: x.call() })
+    return {
+      ...t,
+      async fail() {
+        expect((await x.post(t.url, '{}')).status).toBe(200)
+        await x.round()
+        await settle()
+      },
+      async work() {
+        x.service.answers(() => new Response('ok'))
+        await this.fail()
+        x.service.answers(() => new Response('no', { status: 400 }))
+      },
+    }
+  }
+  const settings = (s: Session = x.ann.session) =>
+    x.w.ok<{
+      publicKey: string
+      off: string[]
+      devices: { id: PushDeviceId; name: string; current: boolean; sentAt: string | null; problem: string | null }[]
+    }>(s, 'account.push_settings', {})
+  return { ...x, push, bo, settle, failing, settings }
+}
+
+describe('an automation that fails', () => {
+  test('tells whom it runs as, in words that name nothing, and only the first time until it has worked', async () => {
+    const x = await world()
+    const mine = await x.push.subscribe(x.w, x.ann.session)
+    const theirs = await x.push.subscribe(x.w, x.bo.session)
+    const t = await x.failing()
+    await t.fail()
+    expect(x.push.messages(mine.endpoint)).toEqual([
+      {
+        title: 'Aina',
+        body: said.automation,
+        url: `/p/${x.projectId}/automation?show=${t.id}`,
+        tag: `automation:${x.projectId}`,
+      },
+    ])
+    expect(x.push.messages(theirs.endpoint)).toEqual([])
+    const [sent] = x.push.requests
+    expect(sent?.follow).toBe(false)
+    expect(sent?.headers).toMatchObject({ 'content-encoding': 'aes128gcm', urgency: 'high' })
+    expect(Number(sent?.headers.ttl)).toBeGreaterThan(23 * 3600)
+    // Nothing of what it was about is outside the seal, or inside it.
+    for (const secret of ['秘密的自動化', '旅行安排', '小幫手']) {
+      expect(JSON.stringify([sent?.url, sent?.headers, x.push.messages()])).not.toContain(secret)
+    }
+
+    x.skip(5 * minute)
+    await t.fail()
+    expect(x.push.messages()).toHaveLength(1)
+    await t.work()
+    x.skip(5 * minute)
+    await t.fail()
+    expect(x.push.messages()).toHaveLength(2)
+  })
+
+  test('tells again after a person changed it or turned it on again, not after an agent did', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    const t = await x.failing()
+    await t.fail()
+    const again = async () => {
+      x.skip(5 * minute)
+      await t.fail()
+      return x.push.messages().length
+    }
+    await x.act(x.bot, 'set_paused', { triggerIds: [t.id], paused: true })
+    await x.act(x.bot, 'set_paused', { triggerIds: [t.id], paused: false })
+    expect(await again()).toBe(1)
+    await x.act(x.ann.session, 'set_paused', { triggerIds: [t.id], paused: true })
+    await x.act(x.ann.session, 'set_paused', { triggerIds: [t.id], paused: false })
+    expect(await again()).toBe(2)
+    await x.save(x.ann.session, { triggerId: t.id, name: '改過', source: webhook, action: x.call() })
+    expect(await again()).toBe(3)
+  })
+
+  test('says nothing while it is still being tried, or about a time it was skipped', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    x.service.answers(() => new Response('busy', { status: 503 }))
+    const t = await x.save(x.ann.session, { name: '每分鐘', source: often, action: x.call() })
+    await x.pass(minute)
+    await x.settle()
+    expect(await x.runs(t.id)).toMatchObject([{ state: 'waiting' }])
+    expect(x.push.messages()).toEqual([])
+    // The next time comes while this one still waits, and is skipped.
+    x.skip(minute)
+    x.w.aina.automation.tick()
+    await x.w.aina.automation.idle()
+    await x.settle()
+    expect((await x.runs(t.id)).map((r) => r.state)).toContain('skipped')
+    for (let i = 0; i < 4; i++) await x.pass(10 * minute)
+    await x.settle()
+    expect(x.push.messages()).toHaveLength(1)
+  })
+
+  test('several of one project at once make one sound', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    const [a, b] = [await x.failing('甲'), await x.failing('乙')]
+    await a.fail()
+    await b.fail()
+    expect(x.push.messages()).toHaveLength(1)
+    await a.work()
+    x.skip(pushPolicy.mergeMs + 1)
+    await a.fail()
+    expect(x.push.messages()).toHaveLength(2)
+  })
+
+  test('is not told to someone who turned it off, is looking at it, or has lost the project', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    const t = await x.failing()
+    const after = async () => {
+      await t.work()
+      x.skip(5 * minute)
+      await t.fail()
+      return x.push.messages().length
+    }
+    await x.w.ok(x.ann.session, 'account.push_set_kind', { kind: 'automation', on: false })
+    expect((await x.settings()).off).toEqual(['automation'])
+    expect(await after()).toBe(0)
+    await x.w.ok(x.ann.session, 'account.push_set_kind', { kind: 'automation', on: true })
+
+    // On another device of theirs: a login of its own.
+    const desktop = x.w.humanSession(x.ann.id)
+    const see = () => x.w.ok(desktop, 'account.push_seen', { screen: { automation: x.projectId } })
+    await t.work()
+    x.skip(5 * minute)
+    await see()
+    await t.fail()
+    expect(x.push.messages()).toHaveLength(0)
+    await t.work()
+    await see()
+    x.skip(pushPolicy.viewingMs + 1)
+    await t.fail()
+    expect(x.push.messages()).toHaveLength(1)
+    await t.work()
+    x.skip(5 * minute)
+    await see()
+    await x.w.ok(desktop, 'account.push_seen', { screen: null })
+    await t.fail()
+    expect(x.push.messages()).toHaveLength(2)
+
+    await t.work()
+    x.skip(5 * minute)
+    await x.w.ok(x.ann.session, 'projects.retire', { projectId: x.projectId })
+    expect((await x.post(t.url, '{}')).status).toBe(410)
+    await x.settle()
+    expect(x.push.messages()).toHaveLength(2)
+  })
+
+  test('that runs as someone who may no longer develop there is told to nobody', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.bo.session)
+    const t = await x.failing()
+    await x.act(x.bo.session, 'set_paused', { triggerIds: [t.id], paused: true })
+    await x.act(x.bo.session, 'set_paused', { triggerIds: [t.id], paused: false })
+    x.service.answers(async () => {
+      x.w.grant(x.bo, x.projectId, 'view', x.ann)
+      return new Response('no', { status: 400 })
+    })
+    await t.fail()
+    expect(x.push.messages()).toEqual([])
+  })
+
+  test('a site an agent asks for is put to the project’s owner', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    const t = await x.save(x.bot, {
+      name: '送出去',
+      source: webhook,
+      action: { kind: 'call', method: 'POST', url: 'https://new.example.com/in', body: '{}' },
+    })
+    await x.settle()
+    expect(x.push.messages()).toMatchObject([{ body: said.approval, url: `/p/${x.projectId}/automation?show=${t.id}` }])
+  })
+})
+
+describe('a device', () => {
+  test('gets nothing once its login has ended, however that came about', async () => {
+    const x = await world()
+    const count = async () => {
+      const before = x.push.messages().length
+      const t = await x.failing()
+      await t.fail()
+      x.skip(5 * minute)
+      return x.push.messages().length - before
+    }
+    const devicesLeft = () => x.w.aina.aina.push.devicesOf(x.ann.id).length
+    const phone = x.w.humanSession(x.ann.id)
+    await x.push.subscribe(x.w, phone)
+    expect(await count()).toBe(1)
+    await x.w.ok(phone, 'account.logout', {})
+    expect(devicesLeft()).toBe(0)
+
+    const tablet = x.w.humanSession(x.ann.id)
+    await x.push.subscribe(x.w, tablet)
+    await x.w.ok(x.ann.session, 'account.logout_others', {})
+    expect(devicesLeft()).toBe(0)
+
+    // The password's logins end when the password changes. This one was opened with it.
+    await x.push.subscribe(x.w, x.w.humanSession(x.ann.id))
+    x.w.aina.aina.deleteLoginsOf(x.ann.id)
+    expect(devicesLeft()).toBe(0)
+
+    await x.push.subscribe(x.w, x.w.humanSession(x.ann.id))
+    x.skip(120 * 24 * hour)
+    expect(await count()).toBe(0)
+  })
+
+  test('of someone who was disabled is gone', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.bo.session)
+    await x.w.ok(x.ann.session, 'admin.set_disabled', { userId: x.bo.id, disabled: true })
+    expect(x.w.aina.aina.push.devicesOf(x.bo.id)).toEqual([])
+  })
+
+  test('is its person’s alone to see, test and remove, and no agent has any of this', async () => {
+    const x = await world()
+    const mine = await x.push.subscribe(x.w, x.ann.session)
+    expect((await x.settings()).devices).toMatchObject([{ id: mine.id, current: true, sentAt: null }])
+    expect((await x.settings(x.bo.session)).devices).toEqual([])
+    expect(JSON.stringify(await x.settings())).not.toContain(mine.endpoint)
+    for (const action of ['account.push_remove', 'account.push_test']) {
+      expect(await x.w.invoke(x.bo.session, action, { deviceId: mine.id })).toMatchObject({
+        ok: false,
+        error: { code: 'not_found' },
+      })
+    }
+    for (const [action, input] of [
+      ['account.push_settings', {}],
+      ['account.push_subscribe', x.push.browser()],
+      ['account.push_test', { deviceId: mine.id }],
+      ['account.push_remove', { deviceId: mine.id }],
+      ['account.push_set_kind', { kind: 'help', on: false }],
+      ['account.push_seen', { screen: null }],
+    ] as const) {
+      expect([action, await x.w.invoke(x.bot, action, input)]).toMatchObject([action, { ok: false }])
+    }
+    await x.w.ok(x.ann.session, 'account.push_remove', { deviceId: mine.id })
+    expect((await x.settings()).devices).toEqual([])
+  })
+
+  test('one browser has one, at most ten for a person, and only what a browser gives is taken', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    await x.push.subscribe(x.w, x.ann.session)
+    expect((await x.settings()).devices).toHaveLength(1)
+    for (let i = 1; i < pushPolicy.devicesEach; i++) await x.push.subscribe(x.w, x.w.humanSession(x.ann.id))
+    const one = x.w.invoke(x.w.humanSession(x.ann.id), 'account.push_subscribe', x.push.browser())
+    expect(await one).toMatchObject({ ok: false, error: { code: 'not_allowed' } })
+    const good = x.push.browser()
+    for (const bad of [
+      { endpoint: 'http://push.example.com/a' },
+      { endpoint: 'https://u:p@push.example.com/a' },
+      { endpoint: 'nowhere' },
+      { p256dh: 'AAAA' },
+      { p256dh: Buffer.alloc(65, 4).toString('base64url') },
+      { auth: 'AAAA' },
+    ]) {
+      expect([bad, await x.w.invoke(x.bo.session, 'account.push_subscribe', { ...good, ...bad })]).toMatchObject([
+        bad,
+        { ok: false, error: { code: 'invalid' } },
+      ])
+    }
+  })
+
+  test('a subscription the browser replaced is carried over only from one this login had', async () => {
+    const x = await world()
+    const old = await x.push.subscribe(x.w, x.ann.session)
+    const renew = (s: Session, from: string) =>
+      x.w.ok<{ renewed: boolean }>(s, 'account.push_renew', { from, ...x.push.browser() })
+    expect(await renew(x.bo.session, old.endpoint)).toEqual({ renewed: false })
+    expect((await x.settings(x.bo.session)).devices).toEqual([])
+    expect(await renew(x.ann.session, old.endpoint)).toEqual({ renewed: true })
+    expect((await x.settings()).devices).toHaveLength(1)
+  })
+})
+
+describe('sending', () => {
+  const test_ = async (x: Awaited<ReturnType<typeof world>>, id: PushDeviceId) =>
+    (await x.w.ok<{ problem: string | null }>(x.ann.session, 'account.push_test', { deviceId: id })).problem
+
+  test('a test goes now, whatever is off or looked at, and says what became of it', async () => {
+    const x = await world()
+    const d = await x.push.subscribe(x.w, x.ann.session)
+    await x.w.ok(x.ann.session, 'account.push_set_kind', { kind: 'approval', on: false })
+    expect(await test_(x, d.id)).toBeNull()
+    expect(x.push.messages()).toMatchObject([{ body: said.test, url: '/settings/notifications' }])
+    expect((await x.settings()).devices[0]?.sentAt).not.toBeNull()
+    for (const [answer, problem] of [
+      [403, 'refused'],
+      [302, 'refused'],
+      [503, 'unreachable'],
+      [{ ok: false, problem: 'address_never', reached: false }, 'refused'],
+      [{ ok: false, problem: 'timeout', reached: false }, 'unreachable'],
+    ] as const) {
+      x.push.answers(() => answer)
+      expect([answer, await test_(x, d.id), (await x.settings()).devices[0]?.problem]).toEqual([
+        answer,
+        problem,
+        problem,
+      ])
+    }
+  })
+
+  test('a browser the service no longer knows is forgotten', async () => {
+    const x = await world()
+    for (const status of [404, 410]) {
+      const d = await x.push.subscribe(x.w, x.ann.session)
+      x.push.answers(() => status)
+      expect(await test_(x, d.id)).toBe('gone')
+      expect((await x.settings()).devices).toEqual([])
+    }
+  })
+
+  test('is tried again after what may pass, and given up', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    for (const passing of [429, 500, { ok: false, problem: 'broken', reached: true }] as const) {
+      const before = x.push.requests.length
+      x.push.answers(() => passing)
+      const t = await x.failing()
+      await t.fail()
+      // The first, and one for each wait.
+      expect([passing, x.push.requests.length - before]).toEqual([passing, 3])
+      x.skip(5 * minute)
+    }
+    const before = x.push.requests.length
+    let answered = 0
+    x.push.answers(() => (++answered === 1 ? 502 : 201))
+    await (await x.failing()).fail()
+    expect(x.push.requests.length - before).toBe(2)
+    expect((await x.settings()).devices[0]?.problem).toBeNull()
+  })
+
+  test('is given up once it is of no use any more', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    x.push.answers(() => {
+      x.skip(25 * hour)
+      return 503
+    })
+    await (await x.failing()).fail()
+    expect(x.push.requests).toHaveLength(1)
+  })
+
+  test('that hangs holds nothing else up', async () => {
+    const x = await world()
+    await x.push.subscribe(x.w, x.ann.session)
+    let answer = () => {}
+    x.push.answers(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve(201)
+        }),
+    )
+    const t = await x.failing()
+    const before = performance.now()
+    expect((await x.post(t.url, '{}')).status).toBe(200)
+    await x.round()
+    expect(performance.now() - before).toBeLessThan(2_000)
+    expect(await x.runs(t.id)).toMatchObject([{ state: 'failed' }])
+    answer()
+  })
+
+  test('goes to no address inside, and nothing that was opened for other things changes that', async () => {
+    const x = await setup({
+      push: { outbound: { resolve: async () => ['192.168.1.20'] } },
+      outbound: { allowPrivate: ['push.example.com:443'] },
+      origins: ['https://aina.example.com'],
+    })
+    worlds.push(x.w)
+    const d = await pushService().subscribe(x.w, x.ann.session)
+    await x.w.ok(x.ann.session, 'admin.open_address', {
+      host: 'push.example.com',
+      ports: [443],
+      browser: true,
+      automation: true,
+      terminal: true,
+    })
+    expect(await x.w.ok(x.ann.session, 'account.push_test', { deviceId: d.id })).toEqual({ problem: 'refused' })
+  })
+})

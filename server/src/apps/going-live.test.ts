@@ -19,6 +19,7 @@ import {
 import { createInProcessRunner } from '../testing/backend-runner'
 import { putFiles } from '../testing/files'
 import { type FakeNpm, fakeNpm } from '../testing/npm'
+import { pushService } from '../testing/push'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
 
@@ -44,6 +45,7 @@ const backend: BackendRunner = {
   },
 }
 
+const pushes = pushService()
 let npm: FakeNpm
 let s: ServedWorld
 let ann: TestUser
@@ -54,7 +56,7 @@ beforeAll(() => {
   npm = fakeNpm()
   for (const name of ['right', 'other'])
     npm.add({ name, version: '1.0.0' }, { 'index.js': `module.exports = '${name}'` })
-  s = serveWorld({ backendRunner: backend, npm: npm.url })
+  s = serveWorld({ backendRunner: backend, npm: npm.url, push: { send: pushes.send } })
   ann = s.world.user('安安')
   di = s.world.user('迪迪')
   bot = s.world.agent(ann, '夥伴甲')
@@ -1182,5 +1184,41 @@ describe('the restore point before an app goes live', () => {
     expect(made()).toBe(0)
     await act('apps.publish', { nodeId: page, basis, buildId })
     expect(made()).toBe(1)
+  })
+})
+
+describe('a person who is away is told (docs/decisions/72)', () => {
+  /** Where this person's phone would get it, after everything that is to be sent has gone. */
+  async function phone(who: TestUser) {
+    const { endpoint } = await pushes.subscribe(s.world, s.world.humanSession(who.id))
+    return async () => {
+      await s.world.aina.push.idle()
+      return pushes.messages(endpoint)
+    }
+  }
+  test('that an app went live, to the project’s owner alone, once it is', async () => {
+    const [anns_, dis_] = [await phone(ann), await phone(di)]
+    await push('第一版')
+    expect(await anns_()).toEqual([
+      { title: 'Aina', body: text.push.appLive, url: `/p/${project}/n/${page}`, tag: `app:${page}` },
+    ])
+    expect(await dis_()).toEqual([])
+  })
+
+  test('that a version waits for them to press, when a member’s agent asks', async () => {
+    await push('第一版')
+    const theirs = await checkout(s, project, s.world.agentToken(dis))
+    const got = await phone(ann)
+    await push('別人的', {}, {}, theirs)
+    const done = await went(dis)
+    expect(done.live).toBe(false)
+    expect(await got()).toEqual([
+      {
+        title: 'Aina',
+        body: text.push.approval,
+        url: `/p/${project}/n/${page}?ask=${done.number}`,
+        tag: `approval:${project}`,
+      },
+    ])
   })
 })

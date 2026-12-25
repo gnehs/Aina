@@ -196,6 +196,13 @@ const words = {
     listLogins: 'List the devices I’m signed in on, with the current one marked.',
     logoutOthers: 'Sign out of every device except this browser.',
     endLogin: 'Sign out one of my devices.',
+    pushSettings: 'See my push notification settings and the devices that have them on.',
+    pushSubscribe: 'Turn on push notifications in this browser.',
+    pushRenew: 'Carry over a subscription the browser replaced.',
+    pushRemove: 'Remove one of my notification devices.',
+    pushSetKind: 'Turn one kind of push notification on or off.',
+    pushTest: 'Send a test notification to one of my devices.',
+    pushSeen: 'Say which screen I’m looking at, so nothing is pushed about it.',
     updateProfile: 'Change my display name and time zone.',
     security:
       'My ways to sign in: whether I have a password, my passkeys, and whether this Aina allows password sign-in.',
@@ -330,6 +337,15 @@ const words = {
       already_linked: 'Your account is already linked to another identity. Unlink that one first',
       username_taken: 'This username is already taken. Choose another',
     },
+  },
+  push: {
+    approval: 'Something is waiting for your approval',
+    help: 'Your AI partner needs your help',
+    appLive: 'An app update went live',
+    automation: 'An automation failed',
+    test: 'This is a test notification',
+    badSubscription: 'This browser gave a subscription that can’t be used',
+    tooMany: (most: number) => `At most ${most} devices can get notifications. Remove one first.`,
   },
   viewLinks: {
     actions: {

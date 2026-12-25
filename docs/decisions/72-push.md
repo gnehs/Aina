@@ -76,7 +76,7 @@ VAPID 金鑰第一次用到時產生，用主金鑰封起來存在 `server_secre
 
 ## 資料
 
-`aina/0016_push.sql`：
+`aina/0017_push.sql`：
 
 | 東西 | 內容 |
 |---|---|

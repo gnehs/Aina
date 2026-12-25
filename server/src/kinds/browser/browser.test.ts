@@ -7,6 +7,8 @@ import type { Link } from '../../browser/link'
 import { type BrowserEvent, BrowserFailure, type RequestName, type TabInfo } from '../../browser/protocol'
 import type { Outcome } from '../../core/errors'
 import type { SecretId } from '../../core/ids'
+import { text } from '../../core/text'
+import { pushService } from '../../testing/push'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld, someSweeps, type TestUser } from '../../testing/world'
 
@@ -166,9 +168,9 @@ function fakeProgram() {
   }
 }
 
-async function desk() {
+async function desk(options: Parameters<typeof createWorld>[1] = {}) {
   const program = fakeProgram()
-  const w = createWorld(undefined, { browserLink: program.connect })
+  const w = createWorld(undefined, { ...options, browserLink: program.connect })
   worlds.push(w)
   const ann = w.user('小安')
   const project = await w.createProject(ann)
@@ -1520,5 +1522,84 @@ describe('the card on the project’s page', () => {
     const projectId = await w.createProject(ann)
     expect(await w.ok(ann.session, 'browser.preview', { projectId })).toMatchObject({ picture: null, tabs: [] })
     w.close()
+  })
+})
+
+describe('a person who is away is told (docs/decisions/72)', () => {
+  const asked = { tab: 't1', ref: 'e1', kind: 'pay', what: '付給某某旅館的訂金', waitSeconds: 0 }
+  const help = { why: 'login', message: '請登入某某訂位網站', waitSeconds: 0 }
+
+  async function away() {
+    const push = pushService()
+    let t = Date.now()
+    const x = await desk({ push: { send: push.send }, now: () => new Date(t) })
+    const bob = x.w.user('阿寶')
+    x.w.grant(bob, x.project, 'develop', x.ann)
+    const mine = await push.subscribe(x.w, x.ann.session)
+    const theirs = await push.subscribe(x.w, bob.session)
+    const { tree } = await x.w.ok<{ tree: { id: string; kind: string }[] }>(x.ann.session, 'projects.get', {
+      projectId: x.project,
+    })
+    const node = tree.find((n) => n.kind === 'browser')?.id ?? ''
+    const got = async () => {
+      await x.w.aina.push.idle()
+      return push.messages(mine.endpoint)
+    }
+    return {
+      ...{ ...x, push, mine, theirs, node, got },
+      later: (ms: number) => {
+        t += ms
+      },
+      page: (show: string) => `/p/${x.project}/n/${node}?show=${show}`,
+    }
+  }
+
+  test('of a request to approve and of a cry for help, each leading to it, and nobody else is', async () => {
+    const x = await away()
+    await x.act('browser.request_approval', asked)
+    await x.act('browser.request_help', help)
+    const got = await x.got()
+    expect(got.toSorted((a, b) => a.tag.localeCompare(b.tag))).toEqual([
+      { title: 'Aina', body: text.push.approval, url: x.page('t1'), tag: `approval:${x.project}` },
+      { title: 'Aina', body: text.push.help, url: x.page(x.agent.id), tag: `help:${x.project}` },
+    ])
+    expect(x.push.messages(x.theirs.endpoint)).toEqual([])
+    for (const secret of ['某某', 'Rakazo', '旅行安排']) expect(JSON.stringify(x.push.messages())).not.toContain(secret)
+  })
+
+  test('once of several that wait together, and again when the first has been answered', async () => {
+    const x = await away()
+    const first = await x.act('browser.request_approval', asked)
+    await x.got()
+    await x.act('browser.request_approval', { ...asked, what: '第二件' })
+    expect(await x.got()).toHaveLength(1)
+    const id = first.ok ? (first.value as { approvalId: string }).approvalId : ''
+    await x.w.ok(x.ann.session, 'browser.decide', { projectId: x.project, approvalId: id, decision: 'approve' })
+    await x.act('browser.request_approval', { ...asked, what: '第三件' })
+    expect(await x.got()).toHaveLength(2)
+  })
+
+  test('not while they look at the browser, and not of what is answered or expired before it goes', async () => {
+    const x = await away()
+    await x.w.ok(x.ann.session, 'account.push_seen', { screen: { node: x.node } })
+    await x.act('browser.request_approval', asked)
+    expect(await x.got()).toEqual([])
+    await x.w.ok(x.ann.session, 'account.push_seen', { screen: null })
+
+    await x.act('browser.request_help', help)
+    // Before anything is sent: sending begins only after this.
+    await x.control('dismiss')
+    expect(await x.got()).toEqual([])
+
+    await x.act('browser.request_approval', { ...asked, what: '過期的' })
+    x.later(11 * 60_000)
+    expect(await x.got()).toEqual([])
+  })
+
+  test('of nothing when the push service is down, and the request still waits', async () => {
+    const x = await away()
+    x.push.answers(() => ({ ok: false, problem: 'unreachable', reached: false }))
+    expect(await x.act('browser.request_approval', asked)).toMatchObject({ ok: true, value: { state: 'waiting' } })
+    x.w.close()
   })
 })

@@ -1,5 +1,5 @@
 import type { Session, Via } from '../core/actor'
-import type { UserId } from '../core/ids'
+import type { LoginId, UserId } from '../core/ids'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
 import { activeAdmin } from '../store/account-state'
@@ -75,10 +75,20 @@ export function sessionFromLogin(aina: AinaDb, secret: string, via: Via, now: Da
 }
 
 /** The same checks for a login already looked up: what a stored Grantee resumes through. */
+export const loginExpired = (login: LoginFacts, t: number): boolean =>
+  isPast(login.expiresAt, t) || isPast(Date.parse(login.lastUsedAt) + loginPolicy.idleMs, t)
+
+/** Whether that login would still let its person in. Asking does not count as using it. */
+export function loginStands(aina: AinaDb, userId: UserId, loginId: LoginId, now: Date): boolean {
+  const login = aina.loginsOf(userId).find((l) => l.id === loginId)
+  if (!login || loginExpired(login, now.getTime())) return false
+  return aina.user(userId)?.disabled === false
+}
+
 export function sessionOfLogin(aina: AinaDb, login: LoginFacts, via: Via, now: Date = new Date()): Session | null {
   const t = now.getTime()
   const lastUsed = Date.parse(login.lastUsedAt)
-  if (isPast(login.expiresAt, t) || isPast(lastUsed + loginPolicy.idleMs, t)) {
+  if (loginExpired(login, t)) {
     aina.deleteLogin(login.id)
     return null
   }

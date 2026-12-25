@@ -28,6 +28,7 @@ import { createCalendarHiddenTable } from './calendar-hidden'
 import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
 import { createPersonaTable } from './personas'
+import { createPushTables } from './push'
 import { createSecretTables } from './secrets'
 import { createSectionTable } from './sections'
 import { createSettingTables } from './settings'
@@ -495,6 +496,8 @@ export function createAinaDb(db: Db) {
     terminal: createTerminalTables(db),
     /** Schedules, webhooks and their runs (store/automation.ts), and the sealed keys they send (store/secrets.ts). */
     automation: createAutomationTables(db),
+    /** Who is told of what while away, and on which browsers (store/push.ts). */
+    push: createPushTables(db),
     secrets: createSecretTables(db),
     viewLinks: createViewLinkTable(db),
     /** Each person's own groups of projects in the sidebar (store/sections.ts). */

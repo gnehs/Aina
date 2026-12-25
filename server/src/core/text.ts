@@ -174,6 +174,13 @@ const words = {
     listLogins: '列出我的登入裝置，標出目前這一個。',
     logoutOthers: '登出目前這個瀏覽器以外的所有裝置。',
     endLogin: '登出我的一台登入裝置。',
+    pushSettings: '看我的推播通知設定和開了通知的裝置。',
+    pushSubscribe: '在這個瀏覽器開啟推播通知。',
+    pushRenew: '瀏覽器換了推播訂閱時，換成新的。',
+    pushRemove: '移除我的一台通知裝置。',
+    pushSetKind: '開或關一種推播通知。',
+    pushTest: '傳一則測試通知到我的裝置。',
+    pushSeen: '回報我正在看哪個畫面，正在看的不推播。',
     updateProfile: '改我的顯示名稱和時區。',
     security: '我的登入方式：有沒有密碼、我的 passkey、全站是否允許密碼登入。',
     setPassword: '設定或修改我的密碼。修改時要附上目前的密碼，改完會登出其他裝置。',
@@ -289,6 +296,16 @@ const words = {
       already_linked: '你的帳號已經連結了另一個身分。請先解除，再連結新的',
       username_taken: '這個帳號名稱已經有人用了，請換一個',
     },
+  },
+  /** What a notification says (docs/decisions/72). The kind of thing only: a lock screen is not private. */
+  push: {
+    approval: '有一件事等你核准',
+    help: 'AI 夥伴需要你幫忙',
+    appLive: '有 APP 更新上線了',
+    automation: '有自動化失敗了',
+    test: '這是一則測試通知',
+    badSubscription: '這個瀏覽器給的訂閱資料不能用',
+    tooMany: (most: number) => `最多 ${most} 台裝置收通知，先移除一台`,
   },
   viewLinks: {
     actions: {

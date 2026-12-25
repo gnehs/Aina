@@ -14,8 +14,9 @@ import { createExports } from './actions/exports'
 import { createFaces, viewerOf } from './actions/faces'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke, createVisitorInvoke, type Invoke, visibleTo } from './actions/invoke'
-import { allowedPrivately, createOutbound, type OutboundOptions } from './actions/outbound'
+import { allowedPrivately, createOutbound, type Outbound, type OutboundOptions } from './actions/outbound'
 import { createPersonas } from './actions/personas'
+import { createPush, type PushTiming } from './actions/push'
 import { createSecrets } from './actions/secrets'
 import type { CredentialOps } from './actions/services'
 import { createServices, writeMetaFor } from './actions/services'
@@ -37,7 +38,7 @@ import { createDirectory } from './auth/directory'
 import { resumeSession } from './auth/grantee'
 import { issueInvite, issueResetLink } from './auth/invites'
 import { createLimits, loginLimits } from './auth/limits'
-import { firstRunSetupLink } from './auth/logins'
+import { firstRunSetupLink, loginStands } from './auth/logins'
 import { registrationOptions, relyingParty, verifyRegistration } from './auth/passkeys'
 import { checkPassword, createArgon2Queue } from './auth/passwords'
 import { agentSessionFromToken } from './auth/session'
@@ -160,6 +161,12 @@ export type SiteOptions = {
   terminalLink?: TerminalDeps['connect']
   /** How automations and secrets reach other services. */
   outbound?: Partial<Omit<OutboundOptions, 'opened' | 'own'>>
+  /** The same for push notifications, and what stands in for the push services in tests. */
+  push?: {
+    send?: Outbound['send']
+    outbound?: Partial<Omit<OutboundOptions, 'opened' | 'own'>>
+    timing?: PushTiming
+  }
   /** Free space on the disk holding a folder. Tests give their own. */
   freeBytes?: (dir: string) => number
   /** How much of the server people without an account may take. Tests give less. */
@@ -271,6 +278,27 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     }
   }
   const faces = createFaces(aina)
+  const ownNow = () => everyOwnName(env, siteNames())
+  // Only public addresses: what the pages open inside the network, and AINA_AUTOMATION_ALLOW_PRIVATE, are not for it.
+  const pushOutbound = createOutbound({
+    allowPrivate: [],
+    realDns: () => settings.value('network.dns'),
+    timeoutMs: 10_000,
+    ...site.push?.outbound,
+    own: ownNow(),
+    opened: () => [],
+  })
+  const push = createPush({
+    aina,
+    gate,
+    secrets: serverSecrets,
+    send: site.push?.send ?? pushOutbound.send,
+    siteUrl,
+    loginStands: (userId, loginId) => loginStands(aina, userId, loginId, now()),
+    now,
+    log: (message, error) => console.error(message, error),
+    ...(site.push?.timing && { timing: site.push.timing }),
+  })
   const apps = createApps({
     aina,
     gate,
@@ -286,6 +314,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     pictured: (session) => (viewerOf(session) ? faces.of(session).actor : null),
     // There by the time a page in development can be open.
     dev: () => terminal.dev,
+    tell: push.tell,
     backend: { problem: () => backends.problem(), tryOut: (code, source) => backends.tryOut(code, source) },
   })
   // In the terminal's container and with its settings, so it is reached and told like the terminal.
@@ -441,6 +470,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     reaches: (...asked) => appSite.reaches(...asked),
     resume: (grantee) => resumeSession(aina, grantee, now()),
     finishUpload,
+    tell: push.tell,
     secrets: () => secrets.onPages,
     users: paths.users,
     connect:
@@ -487,7 +517,6 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     log: (message) => console.error(message),
     sweepMs: site.sweepMs,
   })
-  const ownNow = () => everyOwnName(env, siteNames())
   const outbound = createOutbound({
     allowPrivate: allowedPrivately(env),
     realDns: () => settings.value('network.dns'),
@@ -505,6 +534,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const automation = createAutomation({
     ...{ aina, stores, gate, vault, secrets, outbound, siteUrl, now },
+    tell: push.tell,
     apps: { unattended: apps.web.unattended, backends, session: automationSession, caller: automationCaller },
     log: (message, error) => console.error(message, error),
   })
@@ -524,6 +554,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       appConnections: appConnections.forget,
       // Its rows went with it.
       aina: nothing,
+      // Keeps nothing for a project, and asks again before anything is sent.
+      push: nothing,
       addresses: nothing,
       connect: nothing,
       // These work on what the stores hand them, only while they are asked to.
@@ -553,6 +585,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     backendRunner.settingsChanged()
     outbound.learn(ownNow())
     void outbound.recheck()
+    pushOutbound.learn(ownNow())
   })
   const settingsAdmin = createSettingsAdmin({
     aina,
@@ -611,6 +644,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const services = createServices({
     usage,
+    push,
     appCalls,
     aina,
     stores,
@@ -738,6 +772,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     browser,
     terminal,
     automation,
+    push,
     backends,
     appConnections,
     pointSchedule,
@@ -767,6 +802,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       const { origins: fixed, trustedProxies } = opts
       port = opts.port ?? port
       outbound.learn(ownNow())
+      pushOutbound.learn(ownNow())
       return createHttpApp({
         registry,
         invoke,
@@ -805,6 +841,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     },
     close() {
       deletion.close()
+      push.stop()
       automation.close()
       backends.stop().catch((e) => console.error(text.cli.backendStopFailed, e))
       browser.close()

@@ -47,6 +47,7 @@ import {
   restarted,
 } from '../core/pace'
 import { Picture } from '../core/picture'
+import type { Tell } from '../core/push'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
 import { inLanguage, serverLanguage } from '../core/speaking'
@@ -285,6 +286,8 @@ type Shown = Omit<FrameHead, 'n' | 'film'>
 const wantsLight = (v: Viewer) => (v.choice === 'auto' ? v.pace.light : v.choice === 'light')
 
 export type BrowserDeps = {
+  /** Told of what waits for a person (core/push.ts). */
+  tell: Tell
   /** Moves with every change of a project's content. */
   readonly clockOf: (projectId: ProjectId) => number
   readonly aina: AinaDb
@@ -1120,13 +1123,19 @@ export function createBrowser(deps: BrowserDeps) {
     },
 
     async requestHelp(h: Handle, input: { why: Help['why']; message: string; waitSeconds: number }) {
-      const { desk, lane } = callOf(h)
+      const call = callOf(h)
+      const { desk, lane } = call
       const now = browsing(lane.agentId, desk.projectId)
       if (now === null) return fail.notFound()
       if (now === 'paused') return fail.notAllowed(text.browser.rules.paused)
       if (now === 'on' && !lane.help) {
-        lane.help = { why: input.why, message: input.message, at: Date.now() }
+        const help = { why: input.why, message: input.message, at: Date.now() }
+        lane.help = help
         note(desk, lane.agentId, 'help', { label: input.message })
+        deps.tell({
+          ...{ what: 'help', ...forPerson(call), agentId: lane.agentId, id: `${lane.agentId}:${help.at}` },
+          holds: () => lane.help === help && browsing(lane.agentId, desk.projectId) === 'on',
+        })
       }
       // Given back, or waved off: either way the agent goes on.
       const answered = await until(desk, input.waitSeconds, () => {
@@ -1231,9 +1240,21 @@ export function createBrowser(deps: BrowserDeps) {
         ...recordOf(question),
         reason: question.what || null,
       })
+      deps.tell({
+        ...{ what: 'browser_ask', ...forPerson(call), tab, id, expiresAt: approval.at + browserPolicy.approvalMs },
+        holds: () =>
+          approval.state === 'waiting' && !expired(approval) && browsing(lane.agentId, desk.projectId) !== null,
+      })
       return approval
     })
   }
+  /** Whose it is, and the page of the project's browser. */
+  const forPerson = ({ desk, h }: Call) => ({
+    userId: desk.userId,
+    projectId: desk.projectId,
+    nodeId: browserNode(h)?.id ?? null,
+  })
+
   async function decided(desk: Desk, a: Approval, waitSeconds: number) {
     await until(desk, waitSeconds, () => (a.state === 'waiting' && !expired(a) ? null : true))
     if (a.state === 'waiting' && expired(a)) a.state = 'expired'
