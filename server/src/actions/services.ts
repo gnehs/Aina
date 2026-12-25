@@ -24,6 +24,7 @@ import {
   type PasskeyId,
   type ProjectId,
   type RestorePointId,
+  type SectionId,
   type UserId,
 } from '../core/ids'
 import type { Language } from '../core/languages'
@@ -56,6 +57,7 @@ import { avatarPath, type FaceBook, type Faces, viewerOf } from './faces'
 import type { Files } from './files'
 import type { Personas } from './personas'
 import type { Secrets } from './secrets'
+import { createSections } from './sections'
 import { type SettingsAdmin, ssoConnection } from './settings'
 import { createSharing, type TokenIssuer } from './sharing'
 import { refuseSimilarName } from './similar'
@@ -216,6 +218,8 @@ export type DraftInfo = {
 export type ProjectSummary = ProjectFacts & {
   readonly role: string
   readonly draft: DraftInfo | null
+  /** Only for people: which of their own sections of the sidebar it is in (actions/sections.ts). */
+  readonly sectionId?: SectionId | null
   /** Only for people, and only of projects that are someone else's. */
   readonly ownerName?: string | null
   /** Only for people: an agent is not told that its person, or the owner, keeps anything from it. */
@@ -293,6 +297,8 @@ export function createServices(deps: ServiceDeps) {
     }
   }
 
+  const sections = createSections(aina, gate)
+
   const projects = {
     /** A new project as its creator is answered. An agent also gets what to hand its person, and what to do next. */
     created(facts: ProjectFacts, site: string | null) {
@@ -340,26 +346,20 @@ export function createServices(deps: ServiceDeps) {
     list(session: Session): ProjectSummary[] {
       const seen = faces.of(session)
       const human = session.actor.kind === 'human'
+      const filed = human ? sections.filed(session) : null
       return gate.readable(session).map((h) => ({
         ...h.project,
         role: h.role,
         draft: draftOf(h.project, seen),
         ...(human && {
           agentAccess: sharing.agentAccessOf(h),
+          sectionId: filed?.get(h.project.id) ?? null,
           ...(h.role !== 'owner' && { ownerName: aina.user(h.project.owner)?.name ?? null }),
         }),
       }))
     },
     /** Every project this session can read, to be read through its own view. */
     readable: (session: Session) => gate.readable(session),
-    /** `after` null: first of all. A project they cannot see is answered like one that does not exist. */
-    move(session: Session, id: ProjectId, after: ProjectId | null) {
-      const actor = humanOf(session)
-      const seen = new Set(gate.readable(session).map((h) => h.project.id))
-      if (!seen.has(id) || (after !== null && !seen.has(after))) fail.notFound()
-      aina.placeProject(actor.userId, id, after)
-      return {}
-    },
     /**
      * How the list and the trees someone has on the screen are now, in as few bytes as it takes to see that
      * one of them changed. Only the projects asked about are opened; one they cannot read is left out.
@@ -371,7 +371,7 @@ export function createServices(deps: ServiceDeps) {
       const seen = [...(viewer ? aina.avatars.seenBy(viewer) : [])]
       const faces = Bun.hash(JSON.stringify(seen.toSorted())).toString(36)
       return {
-        list: Bun.hash(JSON.stringify(projects.list(session))).toString(36),
+        list: Bun.hash(JSON.stringify([projects.list(session), sections.list(session)])).toString(36),
         trees: Object.fromEntries(open.map((h) => [h.project.id, h.view().treeChangedAt()])),
         clocks: Object.fromEntries(open.map((h) => [h.project.id, h.view().basis()])),
         faces,
@@ -937,6 +937,7 @@ export function createServices(deps: ServiceDeps) {
     },
     account: {
       projects,
+      sections,
       usage: deps.usage,
       search,
       me,

@@ -1,5 +1,5 @@
 import { defineAction } from '../actions/define'
-import { IconSchema, ProjectIdSchema, TitleSchema, z } from '../core/schema'
+import { IconSchema, ProjectIdSchema, SectionIdSchema, TitleSchema, z } from '../core/schema'
 import { sampleKinds } from '../core/starters'
 import { text } from '../core/text'
 
@@ -41,7 +41,11 @@ export const listProjects = defineAction({
   mutates: false,
   input: z.object({}),
   example: {},
-  run: (ctx) => ({ projects: ctx.services.projects.list(ctx.session) }),
+  run: (ctx) => ({
+    projects: ctx.services.projects.list(ctx.session),
+    /** Only for people: their own sections of the sidebar, in order. */
+    ...(ctx.session.actor.kind === 'human' && { sections: ctx.services.sections.list(ctx.session) }),
+  }),
 })
 
 /** How much of the disk each project takes. Only people: an agent or an app has no use for who owns what. */
@@ -65,9 +69,14 @@ export const moveProject = defineAction({
   humanOnly: true,
   scope: 'account',
   mutates: true,
-  input: z.object({ projectId: ProjectIdSchema, afterId: ProjectIdSchema.nullable() }),
+  /** sectionId: the section it is in from now on, null for none. Left out, it stays where it is. */
+  input: z.object({
+    projectId: ProjectIdSchema,
+    afterId: ProjectIdSchema.nullable(),
+    sectionId: SectionIdSchema.nullable().optional(),
+  }),
   example: { projectId: 'prj_01JEXAMPLE0000000000000000', afterId: null },
-  run: (ctx, input) => ctx.services.projects.move(ctx.session, input.projectId, input.afterId),
+  run: (ctx, input) => ctx.services.sections.moveProject(ctx.session, input.projectId, input.afterId, input.sectionId),
 })
 
 /**

@@ -108,6 +108,7 @@ const words = {
     deleteOtherName: 'The name doesn’t match the project, so nothing was deleted. Enter the full project name',
     draftOnly:
       'You can only archive projects that you created and that are still drafts. Other projects have to be archived by their owner',
+    sectionLimit: (max: number) => `You can have at most ${max} sections. Delete one you don’t use first`,
   },
   issues: {
     changeOrGroup: 'Give exactly one of changeId and groupId',
@@ -148,6 +149,12 @@ const words = {
       'For the web page: how much disk each of your projects takes. An admin also gets the name, owner and size of everyone else’s projects, never their content.',
     moveProject:
       'For the web page: change where a project sits in the sidebar, only as you see it. afterId is the project it goes after; null puts it first.',
+    createSection:
+      'For the web page: add a section to your own sidebar to group projects, only as you see it. afterId is the section it goes after; null puts it first. projectIds are filed in it at once.',
+    renameSection: 'For the web page: rename a section of your own sidebar.',
+    moveSection: 'For the web page: change the order of the sections in your own sidebar.',
+    deleteSection:
+      'For the web page: delete a section of your own sidebar. Its projects go back to where they were; none is deleted.',
     projectVersions:
       'The versions of the project list and trees, which the screen uses to notice other people’s changes',
     getProject:
@@ -1623,6 +1630,7 @@ When several agents share this connection (such as several bots on the same plat
     lodging: 'Lodging',
     trip: 'Trip plans',
     renamedTrip: 'Cherry blossoms in Tokyo',
+    section: 'Trips',
     page: 'Itinerary',
     renamedPage: 'Kyoto itinerary',
     search: 'hotel',

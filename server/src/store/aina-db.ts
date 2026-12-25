@@ -28,6 +28,7 @@ import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
 import { createPersonaTable } from './personas'
 import { createSecretTables } from './secrets'
+import { createSectionTable } from './sections'
 import { createSettingTables } from './settings'
 import type { Db } from './sqlite'
 import { createTerminalTables } from './terminal'
@@ -460,6 +461,16 @@ export function createAinaDb(db: Db) {
   /** One transaction, joining the caller's when one is already open. */
   const transaction = <T>(fn: () => T): T => (db.inTransaction ? fn() : db.tx(fn))
 
+  const writeOrder = (user: UserId, order: readonly ProjectId[]) =>
+    order.forEach((id, place) => {
+      db.run(
+        `INSERT INTO project_places (user_id, project_id, place) VALUES (?, ?, ?)
+         ON CONFLICT (user_id, project_id) DO UPDATE SET place = excluded.place`,
+        [user, id, place],
+      )
+    })
+  const sections = createSectionTable(db, (user) => writeOrder(user, projectIdsFor(user)))
+
   const avatars = createAvatarTable(db)
   const personas = createPersonaTable(db)
 
@@ -485,6 +496,8 @@ export function createAinaDb(db: Db) {
     automation: createAutomationTables(db),
     secrets: createSecretTables(db),
     viewLinks: createViewLinkTable(db),
+    /** Each person's own groups of projects in the sidebar (store/sections.ts). */
+    sections,
     settings: createSettingTables(db),
 
     /** Whether this account has had its sample projects, and which are being filled right now. */
@@ -1142,16 +1155,10 @@ export function createAinaDb(db: Db) {
     /** Puts `project` right after `after` in this person's order, first of all for null. */
     placeProject(user: UserId, project: ProjectId, after: ProjectId | null): void {
       if (project === after) return
-      db.tx(() => {
+      transaction(() => {
         const order = projectIdsFor(user).filter((id) => id !== project)
         order.splice(after === null ? 0 : order.indexOf(after) + 1, 0, project)
-        order.forEach((id, place) => {
-          db.run(
-            `INSERT INTO project_places (user_id, project_id, place) VALUES (?, ?, ?)
-             ON CONFLICT (user_id, project_id) DO UPDATE SET place = excluded.place`,
-            [user, id, place],
-          )
-        })
+        writeOrder(user, order)
       })
     },
 
