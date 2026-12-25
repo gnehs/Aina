@@ -960,6 +960,28 @@ test('refuses names that are not a project', async () => {
   await t.stop()
 })
 
+test('says what a working folder takes without opening the project or making anything', async () => {
+  if (!able) return
+  const t = await started()
+  const size = async (project: string) => (await t.link.ask('folder_size', { project })).value.bytes
+  const at = (project: string) => join(t.config.workspaces, project)
+  // Never opened: put there as a copy from elsewhere would be.
+  mkdirSync(at(A), { recursive: true, mode: 0o700 })
+  writeFileSync(join(at(A), 'f'), crypto.getRandomValues(new Uint8Array(65536)))
+  const before = lstatSync(at(A))
+  expect(await size(A)).toBeGreaterThanOrEqual(65536)
+  // Opening would give the folder to the project's user on Linux, and a .tmp of its own on either.
+  expect(readdirSync(at(A))).toEqual(['f'])
+  expect(lstatSync(at(A)).uid).toBe(before.uid)
+  expect(await size(B)).toBe(0)
+  expect(existsSync(at(B))).toBe(false)
+  // Once opened it is the project user's own, closed to everyone else.
+  await toolsFor(t.link).sh(C, 'head -c 200000 /dev/urandom > big')
+  expect(await size(C)).toBeGreaterThanOrEqual(200000)
+  for (const bad of ['..', '../x', 'prj_x', `${A}/..`, '']) expect(await failure(size(bad))).toBe('internal')
+  await t.stop()
+})
+
 describe.skipIf(!able || mac)('Linux', () => {
   const uidOf = (t: Awaited<ReturnType<typeof started>>, project: string) =>
     statSync(join(t.config.workspaces, project)).uid

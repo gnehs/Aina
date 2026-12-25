@@ -975,6 +975,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       for (const p of projects.values()) p.watched = ids.includes(p.id)
       return {}
     },
+    async folder_size({ project }) {
+      if (!isProjectId(project)) throw new TerminalFailure('internal', 'project')
+      return { bytes: (await sandbox.sizeKb(project)) * 1024 }
+    },
     async keep({ projects: ids }) {
       const gone = problem() ? [] : sandbox.projects().filter((id) => isProjectId(id) && !ids.includes(id))
       let deleted = 0

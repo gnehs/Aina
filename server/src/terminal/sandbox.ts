@@ -60,6 +60,8 @@ export type Sandbox = {
   open(project: string, exit: Exit, given: Given): Promise<Place>
   /** The folders there are. */
   projects(): readonly string[]
+  /** What a project's folder takes on the disk, 0 when there is none. Opens and makes nothing. */
+  sizeKb(project: string): Promise<number>
   /** false when something of the project still runs: the folder then stays. */
   remove(project: string): Promise<boolean>
   /** For the last moment of the program. */

@@ -53,6 +53,7 @@ const withoutTools = (detail: string): Sandbox => ({
   check: async () => ({ problem: 'missing_tools', detail }),
   projects: () => [],
   open: () => Promise.reject(new Error(`no ${detail}`)),
+  sizeKb: () => Promise.reject(new Error(`no ${detail}`)),
   remove: async () => false,
   kill: () => undefined,
 })
@@ -315,6 +316,12 @@ export function createLinux(opts: {
         },
       }
       return place
+    },
+
+    async sizeKb(project) {
+      const dir = join(opts.workspaces, project)
+      if (!lstatSync(dir, { throwIfNoEntry: false })) return 0
+      return folderKb(tools.du, dir, system)
     },
 
     async remove(project) {
