@@ -32,6 +32,7 @@ import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
 import { InlineRename } from '../../InlineRename'
 import { ActorAvatar } from '../../parts'
+import { startDrag } from './drag'
 import type { Agent } from './fresh'
 import { type Layout, MAX_WIDTH, MIN_WIDTH, widthOf } from './layout'
 import { CellContent, showSummary } from './values'
@@ -44,6 +45,11 @@ export const HEAD = 'head'
 export const FOOT = 'foot'
 export const GUTTER = 'gutter'
 export const ADD = 'add'
+
+/** How near an edge of the table a held pointer starts to scroll it. */
+const EDGE = 28
+/** How far to scroll in a frame for a pointer at `at`, outside of `low` to `high`. */
+const pull = (at: number, low: number, high: number) => (at < low ? at - low : at > high ? at - high : 0) / 3
 
 const keyOf = (at: At) => `${at.row}|${at.col}`
 const parseAt = (key: string | undefined): At | null => {
@@ -93,6 +99,8 @@ type GridProps = {
   readonly onFile: (at: At, fileId: string) => void
   readonly onAddRow: () => void
   readonly onResize: (columnId: string, width: number) => void
+  /** Puts a column after another, or first. */
+  readonly onMove: (columnId: string, after: string | null) => void
   readonly onMenu: (at: At, element: HTMLElement) => void
   readonly handle: RefObject<GridHandle | null>
 }
@@ -198,9 +206,16 @@ function Head({
   active,
   editable,
   renaming,
+  moving,
   onRename,
-}: Pick<GridProps, 'columns' | 'config' | 'editable' | 'renaming' | 'onRename'> & { active: string | null }) {
+}: Pick<GridProps, 'columns' | 'config' | 'editable' | 'renaming' | 'onRename'> & {
+  active: string | null
+  /** The column being dragged. */
+  moving: string | null
+}) {
   const [sort]: readonly (Sort | undefined)[] = config.sorts
+  // The other side of a relation stays at the end, so those count for nothing here.
+  const movable = editable && columns.filter((c) => !c.inverseOf).length > 1
   return (
     <div role="row" className="db-row db-head" aria-rowindex={1}>
       <div role="columnheader" className="db-cell db-gutter" aria-colindex={1}>
@@ -215,7 +230,8 @@ function Head({
             role="columnheader"
             className="db-cell"
             data-at={keyOf({ row: HEAD, col: c.id })}
-            {...dataAttrs({ 'data-first': i === 0 })}
+            data-move={movable && !c.inverseOf ? c.id : undefined}
+            {...dataAttrs({ 'data-first': i === 0, 'data-dragged': moving === c.id })}
             tabIndex={active === c.id ? 0 : -1}
             aria-colindex={i + 2}
             aria-haspopup="menu"
@@ -610,8 +626,6 @@ export function Grid(props: GridProps) {
     const el = scroller.current
     if (!start || !el || (e.target as Element).closest('[data-editor], a, input')) return
     const point = { x: e.clientX, y: e.clientY }
-    const EDGE = 28
-    const pull = (at: number, low: number, high: number) => (at < low ? at - low : at > high ? at - high : 0) / 3
     const reach = () => {
       const box = el.getBoundingClientRect()
       const [top, bottom] = [box.top + layout.headHeight + 2, box.bottom - layout.footHeight - 2]
@@ -650,6 +664,68 @@ export function Grid(props: GridProps) {
     frame = requestAnimationFrame(scroll)
   }
 
+  /** The column being dragged by its header, and where in the canvas the line for it is. */
+  const [moving, setMoving] = useState<string | null>(null)
+  const [line, setLine] = useState<number | null>(null)
+  /** Where the column would go if let go at `x`, or null when that is where it is. */
+  const placeAt = (id: string, x: number) => {
+    const heads = [...(canvas.current?.querySelectorAll<HTMLElement>('[data-move]') ?? [])]
+    const boxes = heads.map((h) => h.getBoundingClientRect())
+    const from = heads.findIndex((h) => h.dataset.move === id)
+    const first = boxes[0]
+    const view = scroller.current?.getBoundingClientRect()
+    const origin = canvas.current?.getBoundingClientRect().left
+    if (from < 0 || !first || !view || origin === undefined) return null
+    const at = Math.min(view.right, Math.max(view.left, x))
+    const before = (box: DOMRect) => at < box.left + box.width / 2
+    // The first column stays put, over the headers that have scrolled under it.
+    let to = before(first) ? 0 : 1
+    if (at >= first.right) {
+      const next = boxes.findIndex((box, i) => i > 0 && before(box))
+      to = next < 0 ? boxes.length : next
+      // Its left edge is out of sight: the nearest place to be seen is after it.
+      if ((boxes[to]?.left ?? first.right) < first.right - 1) to++
+    }
+    if (to === from || to === from + 1) return null
+    const edge = to === 0 ? first.left : (boxes[to - 1]?.right ?? first.right)
+    return { after: heads[to - 1]?.dataset.move ?? null, line: edge - origin }
+  }
+  const startMoving = (e: PointerEvent<HTMLDivElement>, id: string) => {
+    const el = scroller.current
+    if (!el) return
+    let pointer = { x: e.clientX, dx: 0 }
+    let frame = 0
+    // Every frame: the table can be scrolled from here or by a wheel while the pointer is still.
+    const follow = () => {
+      const box = el.getBoundingClientRect()
+      const pinned = (layout.compact ? 0 : layout.gutter) + (widths[0] ?? 0)
+      const by = pull(pointer.x, box.left + pinned + EDGE, box.right - EDGE)
+      // Only the way it is being taken: one picked up next to an edge does not set the table off.
+      if (by * pointer.dx > 0) el.scrollLeft += by
+      setLine(placeAt(id, pointer.x)?.line ?? null)
+      frame = requestAnimationFrame(follow)
+    }
+    startDrag(e, {
+      onStart: () => {
+        // Also after Escape, the click that comes of letting go is not one on the header.
+        dragged.current = true
+        setMoving(id)
+        frame = requestAnimationFrame(follow)
+      },
+      onMove: ({ x, dx }) => {
+        pointer = { x, dx }
+        setLine(placeAt(id, x)?.line ?? null)
+      },
+      onEnd: (drop) => {
+        cancelAnimationFrame(frame)
+        const place = drop ? placeAt(id, pointer.x) : null
+        setMoving(null)
+        setLine(null)
+        if (place) props.onMove(id, place.after)
+      },
+    })
+  }
+
   const onClipboard = (what: 'copy' | 'cut' | 'paste') => (e: ReactClipboardEvent) => {
     if ((e.target as Element).closest('[data-editor], input, textarea')) return
     props.onClipboard(what, e.nativeEvent)
@@ -673,7 +749,10 @@ export function Grid(props: GridProps) {
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     dragged.current = false
     if (e.button === 0 && e.pointerType === 'mouse' && !e.shiftKey) startSelecting(e)
-    const edge = (e.target as HTMLElement).closest<HTMLElement>('[data-resize]')
+    const target = e.target as HTMLElement
+    const head = target.closest<HTMLElement>('[data-move]')?.dataset.move
+    if (head && !target.closest('[data-resize], input')) return startMoving(e, head)
+    const edge = target.closest<HTMLElement>('[data-resize]')
     const el = canvas.current
     const id = edge?.dataset.resize
     const i = columns.findIndex((c) => c.id === id)
@@ -742,6 +821,7 @@ export function Grid(props: GridProps) {
         aria-multiselectable={true}
         aria-readonly={!editable}
         tabIndex={-1}
+        {...dataAttrs({ 'data-moving': moving !== null })}
         style={
           {
             '--columns': template(widths),
@@ -786,6 +866,8 @@ export function Grid(props: GridProps) {
           else props.onOpen(hit.at, hit.el)
         }}
         onContextMenu={(e) => {
+          // A long press that is picking a column up.
+          if (e.defaultPrevented) return
           const hit = cellAt(e.target)
           if (!hit || !editable || hit.at.row === FOOT || hit.at.col === ADD) return
           e.preventDefault()
@@ -799,6 +881,7 @@ export function Grid(props: GridProps) {
           active={activeIn(HEAD)}
           editable={editable}
           renaming={renaming}
+          moving={moving}
           onRename={props.onRename}
         />
         <div role="rowgroup" className="db-body">
@@ -831,6 +914,7 @@ export function Grid(props: GridProps) {
           editable={editable}
           onAddRow={props.onAddRow}
         />
+        {line === null ? null : <div className="db-move-line" style={{ left: line }} aria-hidden="true" />}
       </div>
       <p className="visually-hidden" role="status">
         {picked ? t.picked(picked.lines[1] - picked.lines[0] + 1, picked.cols[1] - picked.cols[0] + 1) : ''}
