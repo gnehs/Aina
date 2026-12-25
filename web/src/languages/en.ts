@@ -3295,6 +3295,10 @@ export const text: WebWords = {
     saved: (name: string) => `Saved “${name}”`,
     save: 'Save',
     cancel: 'Cancel',
+    close: 'Close',
+    discardTitle: 'Discard what you filled in?',
+    discardBody: 'It isn’t saved. Closing loses it.',
+    discard: 'Discard',
     name: 'Name',
     namePlaceholder: {
       login: 'Such as: Online shop',
