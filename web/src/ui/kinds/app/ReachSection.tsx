@@ -84,7 +84,7 @@ export function ReachSection({ store, owner }: { store: AppStore; owner: boolean
             const [only, ...more] = there
             const state =
               only && !more.length
-                ? text.joins.details([t.state[reach], only.write ? text.app.connect.writes : text.app.connect.reads])
+                ? text.app.meta(t.state[reach], only.write ? text.app.connect.writes : text.app.connect.reads)
                 : t.state[reach]
             return (
               <li key={address} data-address={address} data-reach={reach}>
