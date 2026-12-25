@@ -38,6 +38,8 @@ export function ReachPage({ store, owner }: { store: AppStore; owner: boolean })
   return (
     <>
       <section aria-label={t.title}>
+        {/* Above the switches, so that what one does is read before it is pressed. */}
+        {rows.length ? <p className="app-hint">{owner ? t.warning : t.ownerDecides}</p> : null}
         <ul className="app-reach">
           {rows.map(({ address, reach }) => {
             const there = services.filter((c) => c.url === address)
@@ -92,7 +94,6 @@ export function ReachPage({ store, owner }: { store: AppStore; owner: boolean })
             )
           })}
         </ul>
-        {rows.length ? <p className="app-hint">{owner ? t.warning : t.ownerDecides}</p> : null}
         {kept.length ? <Kept store={store} kept={kept} busy={busy} act={act} /> : null}
       </section>
       <Confirm
