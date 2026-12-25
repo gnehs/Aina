@@ -907,6 +907,9 @@ const words = {
         'テーブルのビュー（開いたときに見える表、カレンダー、タイムライン、ギャラリー）を追加、変更、削除します（tableはテーブル名かID。テーブルが1つだけなら省略できます）。ビューとその設定は全員で共有します。change.op：add 追加（nameとtype。configも付けると一度に設定できます）、set 設定の変更（viewIdを省略すると最初のビュー。configは必須）、rename 名前の変更、move afterのビューの後ろに移動（nullは先頭で、データベースを開くと最初に表示されます）、delete 削除（最後の1つは削除できません）。configはchangeと並べて指定し、変更する部分だけを書きます。filters（書き方はquery_tableのfilterと同じ）、sorts、hidden（表示しない列）は指定するとまるごと置き換わります。matchはallかany。widths（列の幅）とsummaries（下部の集計）は列ごとに反映し、nullで取り除きます。dateはカレンダーとタイムラインで使う日付の列（指定しないと最初の日付の列）、endはタイムラインの終了日の列、coverはギャラリーの表紙にするファイルの列です。列は名前かIDで指定します。ドキュメントに表示するには、返されたviewIdを使って![タイトル](aina://database/ノードID?view=viewId)を1行で書きます。',
       tableNames: 'Web画面用：データベースにあるテーブルの一覧。',
       linkable: 'Web画面用：リレーションでつなげられる行を探します。',
+      events: 'Web画面用：指定した期間のカレンダーの項目。',
+      listEvents:
+        '期間を指定して予定を調べます。データベースのカレンダーとタイムラインのビューにある項目を、見られるすべてのプロジェクトから集めます。projectIdを指定するとそのプロジェクトだけです。予定を答えたり日時を決めたりする前に、データベースを1つずつ調べる代わりにこれを使ってください。カレンダーかタイムラインのビューがないテーブルは出てこないので、見つからなくても予定がないとは限りません。fromとtoは2026-04-01の形で書きます。fromの日は含み、toの日は含みません（4月全体は2026-04-01と2026-05-01）。最長400日です。数日にわたる項目は、1日でも期間に入れば出てきます。startとendは入力したときの現地時刻で、タイムゾーンはありません。endの日も項目に含みます。2026-04-01は終日、2026-04-01T09:30は時刻ありです。日付を変えるにはwrite_rowsを使います。projectId、nodeId、rowIdを渡し、tableにはtableIdを指定します。cellsにはcolumnの列名を使い（endColumnがあれば両方変えます）、basisにはbasisにあるそのプロジェクトの数値を使います。下書きとアーカイブしたプロジェクトは、指定しない限り含みません。開始順で最大200件です。それより多いときはtruncatedに全部の件数が出ます。',
       rows: 'Web画面用：データベースにあるテーブルと、そのうち1つの列、ビュー、指定したバージョンのあとに変更された行を返します。',
     },
     rules: {
@@ -999,6 +1002,11 @@ const words = {
       noOp: (column: string, type: string, ops: string) =>
         `「${column}」は${type}の列です。絞り込みに使えるもの：${ops}`,
       filterTooLong: '絞り込みの値は1,000文字までです',
+      day: '日付は2026-04-01の形で書いてください',
+      rangeBackwards: 'toはfromより後の日にしてください',
+      rangeTooLong: (days: number) => `一度に調べられるのは${days}日までです`,
+      eventsCut: (total: number, shown: number) =>
+        `この期間には${total}件あり、最初の${shown}件だけを表示しています。期間を短くするか、projectIdを指定してください。それでも多いときはquery_tableを使ってください`,
       noView: 'このビューは見つかりません。削除された可能性があります',
       configWith: 'configはchange.opがaddかsetのときだけ指定できます。setでは必須です',
       notSlot: {
@@ -1431,6 +1439,7 @@ const words = {
       query_table: 'テーブルの検索',
       list_tables: 'テーブルの一覧',
       query_sql: 'SQLで検索',
+      list_events: '予定を一覧表示',
       write_rows: '行の書き込み',
       change_schema: '列の変更',
       change_tables: 'テーブルの変更',

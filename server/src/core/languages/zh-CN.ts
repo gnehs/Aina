@@ -770,6 +770,9 @@ const words = {
         '添加、修改或删除数据表的视图，也就是大家打开它时看到的表格、日历、时间轴或图库（table 写表名或编号，数据库只有一张表时可以不写）。视图和设置是大家共用的。change.op：add 添加（name、type，附 config 就一次设好）、set 改设置（viewId 不写是第一个，一定要附 config）、rename 改名、move 搬到 after 视图后面（null 是最前面，打开数据库先看到它）、delete 删除（最后一个不能删）。config 和 change 并列，只送要改的部分：filters（写法同 query_table 的 filter）、sorts、hidden（不显示的字段）给了就整组换掉；match 是 all 或 any；widths（列宽）和 summaries（底部小计）一列一列合并，null 是拿掉；date 是日历和时间轴用的日期列（不给就用第一个），end 是时间轴的结束日期列，cover 是图库封面的文件列。字段写名称或编号。要在文档里显示，单独写一行 ![标题](aina://database/节点编号?view=返回的 viewId)。',
       tableNames: '网页用：数据库有哪些表。',
       linkable: '网页用：找可以关联的行。',
+      events: '网页用：日历上这段期间的条目。',
+      listEvents:
+        '查一段期间的行程：数据库里日历和时间轴视图上的条目，跨你看得到的项目，给 projectId 就只查那一个。问行程、排时间之前先用它，不用一个一个数据库查。没有日历或时间轴视图的数据表不会列出，所以查不到不代表没有。from 和 to 写成 2026-04-01，from 那天算在内，to 那天不算（查整个 4 月写 2026-04-01 和 2026-05-01），最长 400 天。跨好几天的条目只要有一天在范围里就会列出。返回的 start 和 end 是填写时的当地时间，没有时区，end 那天算在内；写成 2026-04-01 是整天，2026-04-01T09:30 有时间。要改日期就用 write_rows：projectId、nodeId、table 给 tableId、rowId，cells 用 column 的名称（有 endColumn 时两列一起改），basis 用 basis 里那个项目的数字。没指定项目时不含草稿和封存的项目。照开始时间排，最多 200 项，超过时 truncated 会说总共几项。',
       rows: '网页用：读数据库有哪些表，和其中一张的字段、视图、某个版本之后改过的行。',
     },
     rules: {
@@ -845,6 +848,11 @@ const words = {
         `有 ${ids.length} 个数据库叫“${ref}”，请改写 nodeId：${ids.slice(0, 10).join('、')}`,
       noOp: (column: string, type: string, ops: string) => `“${column}”是${type}列，筛选可以用：${ops}`,
       filterTooLong: '筛选的值最多 1,000 个字',
+      day: '日期要写成 2026-04-01',
+      rangeBackwards: 'to 要比 from 晚',
+      rangeTooLong: (days: number) => `一次最多查 ${days} 天`,
+      eventsCut: (total: number, shown: number) =>
+        `这段期间共有 ${total} 项，只列出最前面的 ${shown} 项。请缩短日期范围或指定 projectId 再查，还是太多就改用 query_table`,
       noView: '找不到这个视图，它可能已经被删除',
       configWith: 'config 只能和 change.op 是 add 或 set 一起给，set 一定要给',
       notSlot: {
@@ -1236,6 +1244,7 @@ const words = {
       query_table: '查询数据表',
       list_tables: '列出数据表',
       query_sql: '用 SQL 查询',
+      list_events: '列出行程',
       write_rows: '写入数据行',
       change_schema: '修改字段',
       change_tables: '修改数据表',

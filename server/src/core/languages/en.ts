@@ -926,6 +926,9 @@ const words = {
         'Add, change or delete a table’s views: the table, calendar, timeline or gallery people see when they open it (table is the table’s name or id, and can be left out when the database has only one). Views and their settings are shared by everyone. change.op: add (name and type; with config it is set up in one go), set to change settings (the first view if viewId is left out; config is required), rename, move behind the view after (null is the front, which is what opening the database shows), delete (not the last one). config goes beside change. Send only what changes in it: filters (written like query_table’s filter), sorts and hidden (columns not shown) each replace the whole list; match is all or any; widths and summaries (the totals at the bottom) merge column by column, null removes one; date is the date column of a calendar or timeline (the first one if not given), end the timeline’s end date column, cover the file column used as a gallery’s cover. Columns go by name or id. To show a view in a document, write ![title](aina://database/nodeId?view=viewId) on a line of its own, with the viewId returned here.',
       tableNames: 'For the web app: which tables a database has.',
       linkable: 'For the web app: find rows that can be linked.',
+      events: 'For the web app: what is on the calendar in a range of days.',
+      listEvents:
+        'Look up what is scheduled in a range of days: the items on the calendar and timeline views of databases, across every project you can see, or one with projectId. Use it before answering about plans or choosing a time, rather than querying one database after another. Tables without a calendar or timeline view are not listed, so finding nothing does not mean there is nothing. Write from and to as 2026-04-01. The day of from is included and the day of to is not (for all of April: 2026-04-01 and 2026-05-01). At most 400 days. An item that lasts several days is listed when any of them is in the range. start and end are local times as they were filled in, with no time zone, and the day of end is part of the item. 2026-04-01 is a whole day and 2026-04-01T09:30 has a time. To change a date, use write_rows with projectId, nodeId, tableId as table, and rowId. In cells use the name in column (change both when there is an endColumn), and as basis the number for that project in basis. Drafts and archived projects are left out unless you name one. Items are ordered by start, at most 200. When there are more, truncated says how many there are.',
       rows: 'For the web app: read which tables a database has, and for one of them its columns, its views and the rows changed after a certain version.',
     },
     rules: {
@@ -1015,6 +1018,11 @@ const words = {
       noOp: (column: string, type: string, ops: string) =>
         `“${column}” is a column of type ${type}. Its filters can use: ${ops}`,
       filterTooLong: 'The value of a filter can have at most 1,000 characters',
+      day: 'Write dates as 2026-04-01',
+      rangeBackwards: 'to has to be later than from',
+      rangeTooLong: (days: number) => `You can look up at most ${days} days at a time`,
+      eventsCut: (total: number, shown: number) =>
+        `There are ${total} items in these days, and only the first ${shown} are listed. Ask for fewer days, or name a projectId. If there are still too many, use query_table`,
       noView: 'This view wasn’t found. It may have been deleted',
       configWith: 'config goes only with change.op add or set, and set requires it',
       notSlot: {
@@ -1444,6 +1452,7 @@ const words = {
       query_table: 'Query table',
       list_tables: 'List tables',
       query_sql: 'Query with SQL',
+      list_events: 'List events',
       write_rows: 'Write rows',
       change_schema: 'Change columns',
       change_tables: 'Change tables',

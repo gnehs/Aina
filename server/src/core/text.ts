@@ -776,6 +776,9 @@ const words = {
         '新增、修改或刪除資料表的版面，也就是大家打開它時看到的表格、月曆、時間軸或圖庫（table 寫表名或編號，資料庫只有一張表時可以不寫）。版面和設定是大家共用的。change.op：add 新增（name、type，附 config 就一次設好）、set 改設定（viewId 不寫是第一個，一定要附 config）、rename 改名、move 搬到 after 版面後面（null 是最前面，打開資料庫先看到它）、delete 刪除（最後一個不能刪）。config 和 change 並列，只送要改的部分：filters（寫法同 query_table 的 filter）、sorts、hidden（不顯示的欄位）給了就整組換掉；match 是 all 或 any；widths（欄寬）和 summaries（底部小計）一欄一欄合併，null 是拿掉；date 是月曆和時間軸用的日期欄（不給就用第一個），end 是時間軸的結束日期欄，cover 是圖庫封面的檔案欄。欄位寫名稱或編號。要在文件裡顯示，單獨寫一行 ![標題](aina://database/節點編號?view=回傳的 viewId)。',
       tableNames: '網頁用：資料庫有哪些表。',
       linkable: '網頁用：找可以關聯的列。',
+      events: '網頁用：行事曆上這段期間的項目。',
+      listEvents:
+        '查一段期間的行程：資料庫裡月曆和時間軸版面上的項目，跨你看得到的專案，給 projectId 就只查那一個。問行程、排時間之前先用它，不用一個一個資料庫查。沒有月曆或時間軸版面的資料表不會列出，所以查不到不代表沒有。from 和 to 寫成 2026-04-01，from 那天算在內，to 那天不算（查整個 4 月寫 2026-04-01 和 2026-05-01），最長 400 天。跨好幾天的項目只要有一天在範圍裡就會列出。回傳的 start 和 end 是填寫時的當地時間，沒有時區，end 那天算在內；寫成 2026-04-01 是整天，2026-04-01T09:30 有時間。要改日期就用 write_rows：projectId、nodeId、table 給 tableId、rowId，cells 用 column 的名稱（有 endColumn 時兩欄一起改），basis 用 basis 裡那個專案的數字。沒指定專案時不含草稿和封存的專案。照開始時間排，最多 200 項，超過時 truncated 會說總共幾項。',
       rows: '網頁用：讀資料庫有哪些表，和其中一張的欄位、版面、某個版本之後改過的列。',
     },
     rules: {
@@ -852,6 +855,11 @@ const words = {
         `有 ${ids.length} 個資料庫叫「${ref}」，請改寫 nodeId：${ids.slice(0, 10).join('、')}`,
       noOp: (column: string, type: string, ops: string) => `「${column}」是${type}欄，篩選可以用：${ops}`,
       filterTooLong: '篩選的值最多 1,000 個字',
+      day: '日期要寫成 2026-04-01',
+      rangeBackwards: 'to 要比 from 晚',
+      rangeTooLong: (days: number) => `一次最多查 ${days} 天`,
+      eventsCut: (total: number, shown: number) =>
+        `這段期間共有 ${total} 項，只列出最前面的 ${shown} 項。請縮短日期範圍或指定 projectId 再查，還是太多就改用 query_table`,
       noView: '找不到這個版面，它可能已經被刪除',
       configWith: 'config 只能和 change.op 是 add 或 set 一起給，set 一定要給',
       notSlot: {
@@ -1243,6 +1251,7 @@ const words = {
       query_table: '查詢資料表',
       list_tables: '列出資料表',
       query_sql: '用 SQL 查詢',
+      list_events: '列出行程',
       write_rows: '寫入資料列',
       change_schema: '修改欄位',
       change_tables: '修改資料表',
