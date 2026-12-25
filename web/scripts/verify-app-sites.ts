@@ -22,6 +22,8 @@ import {
   checkNoOverflow,
   connect,
   createScript,
+  type DetailsPage,
+  openDetails as detailsOf,
   dismissToasts,
   fromVersion,
   must,
@@ -30,6 +32,7 @@ import {
   startServer,
   stopServer,
   tool,
+  toPage,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3996)
@@ -143,12 +146,7 @@ try {
   const get = () => call<App>(page, 'apps.get', { projectId, nodeId: node })
   const nodeUrl = () => `${BASE}/p/${projectId}/n/${node}`
   const details = page.locator('#node-details')
-  const openDetails = async (on: Page = page) => {
-    await on.getByRole('button', { name: '詳細資訊', exact: true }).waitFor()
-    const panel = on.locator('#node-details')
-    if (!(await panel.isVisible())) await on.getByRole('button', { name: '詳細資訊', exact: true }).click()
-    await panel.waitFor()
-  }
+  const openDetails = async (to: DetailsPage, on: Page = page) => toPage(await detailsOf(on), to)
   /** What the app in the only frame of this tab got, asked again until it is what is wanted. */
   const gets = async (tab: Page, want: { tile: string; api: string; other: string }) => {
     let got = ''
@@ -223,14 +221,18 @@ try {
     await item(page, host).getByText('已關掉，之後的新版也不會打開').waitFor()
   }
   const publish = async (n: number) => {
+    await toPage(details, 'versions')
     await details.getByRole('button', { name: `把第 ${n} 版上線` }).click()
     return page.getByRole('alertdialog')
   }
-  const isLive = (n: number) => details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
+  const isLive = async (n: number) => {
+    await toPage(details, 'first')
+    await details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
+  }
 
   await script.step(page, '上線的對話框列出會新打開的網站，只有「上線」，上線後就連得到', async () => {
     await page.goto(nodeUrl())
-    await openDetails()
+    await openDetails('reach')
     await item(page, TILES).getByText('上線後會連').waitFor()
     const dialog = await publish(2)
     await dialog.getByText('上線後新增連到').waitFor()
@@ -253,7 +255,7 @@ try {
     await dismissToasts(page)
     await version('第二版', [TILES, API])
     await page.reload()
-    await openDetails()
+    await openDetails('reach')
     await item(page, API).getByText('上線後會連').waitFor()
     assert(!(await toggle(page, API).isChecked()), 'open before it is live')
     const dialog = await publish(3)
@@ -270,6 +272,7 @@ try {
     await isLive(3)
     await gets(page, both)
     await dismissToasts(page)
+    await toPage(details, 'reach')
     await item(page, API).getByText('可以連').waitFor()
     await settled(page)
     await toggle(page, API).scrollIntoViewIfNeeded()
@@ -282,6 +285,7 @@ try {
     const tab = await script.openTab(ann.context)
     await tab.goto(live)
     await gets(tab, both)
+    await toPage(details, 'reach')
     await close(TILES)
     const without = { tile: 'blocked', api: 'ok', other: 'blocked' }
     await gets(page, without)
@@ -319,7 +323,10 @@ try {
     await gets(guest, given)
 
     // One more is opened for members: the owner is told, and leaves visitors with what they had.
+    await toPage(details, 'reach')
     await toggle(page, TILES).click()
+    await item(page, TILES).getByText('可以連').waitFor()
+    await toPage(details, 'access')
     const told = details.getByText('訪客還連不到新加的網站')
     await told.waitFor()
     await settled(page)
@@ -339,7 +346,7 @@ try {
     ] as const) {
       const { page: other } = await script.open(browser, { ...look, state })
       await other.goto(nodeUrl())
-      await openDetails(other)
+      await openDetails('access', other)
       await other.locator('#node-details').getByRole('button', { name: '看看是哪些' }).click()
       await other.getByRole('alertdialog').getByText('訪客還連不到', { exact: true }).waitFor()
       await settled(other)
@@ -352,6 +359,7 @@ try {
     await guest.reload()
     await gets(guest, given)
     await guest.context().close()
+    await toPage(details, 'reach')
     await close(TILES)
   })
 
@@ -376,7 +384,7 @@ try {
       await settled(phone)
       await script.shot(phone, 'publish-mobile-dark')
       await dialog.getByRole('button', { name: '取消' }).click()
-      await openDetails(phone)
+      await openDetails('reach', phone)
       await item(phone, TILES).getByText('已關掉，之後的新版也不會打開').waitFor()
       await item(phone, more).getByText('上線後會連').waitFor()
       await toggle(phone, TILES).scrollIntoViewIfNeeded()
