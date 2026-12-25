@@ -288,6 +288,11 @@ try {
     await assertFills(page, false)
     await page.locator('.aina-toast').first().waitFor({ state: 'detached', timeout: 15000 })
     await shot(page, 'live')
+    // The bar's button goes straight to the page it is about, at the choice.
+    await page.getByRole('button', { name: '開放給別人' }).click()
+    await details.locator('.panel-head[data-page="access"]').waitFor()
+    await details.locator('.app-levels input[value="private"]:focus').waitFor()
+    await toPage(details, 'first')
   })
 
   await step('視窗拉窄再拉寬：APP 不重新載入，裡面做到一半的還在', async () => {
