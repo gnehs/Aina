@@ -10,6 +10,8 @@ const allowed: ReadonlySet<string> = new Set([
   'web/src/ui/clipboard.ts',
   // Passkeys: the pages say why there are none, and offer the other ways to log in.
   'web/src/api/auth.ts',
+  // Notifications: does nothing without them, and the settings say why there are none.
+  'web/src/state/push.ts',
   // Runs in an app's server side, never in a page.
   'sdk/src/backend.ts',
 ])
