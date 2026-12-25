@@ -5,16 +5,19 @@ import './app.css'
 import { text } from '../../../text'
 import { relativeTime } from '../../format'
 import { useDetails } from '../../main/Details'
+import { chunk } from '../../OnDemand'
+import { OnOpen } from '../../OnOpen'
 import { ActorAvatar, Fold } from '../../parts'
 import { CopyField } from '../../share/parts'
 import { AccessSection } from './AccessSection'
 import { useAccess } from './access'
 import { addressOf, startOf } from './address'
 import { InstallApp } from './InstallApp'
+import type { LogsProps } from './Logs'
 import { OpenLink, useChoosing } from './parts'
 import { ReachSection } from './ReachSection'
 import { requestIn, waitingIn } from './standing'
-import { type Opened, useAppState, useOpened, type Version } from './store'
+import { type AppStore, type Opened, useAppState, useOpened, type Version } from './store'
 
 const t = text.app
 /** Versions shown before the rest are folded away. */
@@ -255,6 +258,8 @@ function Body({ store, developer, owner }: Opened) {
       {access ? <AccessSection control={access} owner={owner} store={store} /> : null}
       <ReachSection store={store} owner={owner} />
 
+      {developer && versions.some((v) => v.server) ? <BackendLogs key={store.nodeId} store={store} /> : null}
+
       {developer ? (
         <>
           {!versions.length ? (
@@ -313,6 +318,27 @@ function Body({ store, developer, owner }: Opened) {
       ) : null}
       {choosing.dialogs}
     </div>
+  )
+}
+
+const logsDialog = chunk<LogsProps>(() => import('./Logs'))
+
+/** The way to what the app's server did. Nothing of it is read before it is asked for. */
+function BackendLogs({ store }: { store: AppStore }) {
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+  return (
+    <section className="app-logs-line">
+      <Button small onClick={() => setOpen(true)}>
+        {t.logs.title}
+      </Button>
+      <OnOpen
+        of={logsDialog}
+        open={open}
+        props={{ projectId: store.projectId, nodeId: store.nodeId, open, onClose: close }}
+        onClose={close}
+      />
+    </section>
   )
 }
 
