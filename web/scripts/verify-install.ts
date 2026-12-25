@@ -53,6 +53,11 @@ async function openAppDialog(page: Page, app: { projectId: string; nodeId: strin
   const details = page.getByRole('button', { name: '詳細資訊', exact: true })
   await details.waitFor()
   if (!(await page.locator('#node-details').isVisible())) await details.click()
+  // The menu holds what is known when it is pressed: wait for the live version.
+  await page
+    .locator('#node-details')
+    .getByRole('heading', { name: /第 1 版/ })
+    .waitFor()
   await more(page).click()
   await page.getByRole('menuitem', { name: '加到主畫面…' }).click()
   await appDialog(page).waitFor()

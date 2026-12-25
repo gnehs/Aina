@@ -294,7 +294,7 @@ export function RowMenu() {
             </Item>
           ))
           const own = state.payload?.icon === true
-          const groups = (target.node ? [...nodeGroups(target, onPage, own), extra] : projectGroups(target, onPage))
+          const groups = (target.node ? nodeGroups(target, onPage, own, extra) : projectGroups(target, onPage))
             .map((items) => items.filter(Boolean))
             .filter((items) => items.length)
           return groups.map((items, i) => (
@@ -393,7 +393,7 @@ function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
   ]
 }
 
-function nodeGroups(target: Target, onPage: boolean, own: boolean): ReactNode[][] {
+function nodeGroups(target: Target, onPage: boolean, own: boolean, extra: ReactNode[]): ReactNode[][] {
   const { node, project } = target
   if (!node) return []
   const readOnly = isReadOnly(project)
@@ -422,6 +422,7 @@ function nodeGroups(target: Target, onPage: boolean, own: boolean): ReactNode[][
         </Item>
       ) : null,
     ],
+    extra,
     [
       readOnly ? null : (
         <Item key="delete" value="delete" destructive icon={<AinaIcon name="trash-bin-trash" />}>
