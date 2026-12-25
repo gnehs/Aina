@@ -487,6 +487,57 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
       await page.goto(url)
     })
 
+    await step(page, say('打到一半時被移出那個專案：說的是不在專案裡，打的字還在'), async () => {
+      const made = await call<{ id: string }>(page, 'projects.create', { name: '共用的旅費' })
+      const shared = async <T>(name: string, input: object) =>
+        call<T>(page, name, {
+          projectId: made.id,
+          basis: (await call<{ basis: number }>(page, 'projects.get', { projectId: made.id })).basis,
+          ...input,
+        })
+      const { id: fares } = await shared<{ id: string }>('tree.create_node', {
+        ...{ parentId: null, kind: 'database', title: '車資' },
+      })
+      await shared('database.write_rows', { nodeId: fares, rows: [{ cells: { 名稱: '新幹線' } }] })
+      const trip = await node('doc', '交通')
+      await write('doc.insert_blocks', { nodeId: trip, afterBlockId: null, markdown: `![](${at(fares)})` })
+      const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'dan', isAdmin: false })
+      const dan = await viewer(browser)
+      await dan.page.goto(`${base}${invite.path}`)
+      await dan.page.locator('input[name="displayName"]').fill('小丹')
+      await dan.page.locator('input[name="password"]').fill('correct horse battery')
+      await dan.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+      await removeSamples(dan.page)
+      const { members } = await call<{ members: { userId: string; username: string }[] }>(page, 'members.add', {
+        ...{ projectId: made.id, username: 'dan', role: 'use' },
+      })
+      const userId = members.find((m) => m.username === 'dan')?.userId
+      await call(page, 'members.add', { projectId, username: 'dan', role: 'use' })
+      // Opened once, so its tree is among those this tab knows.
+      await dan.page.goto(`${base}/p/${made.id}/n/${fares}`)
+      await dan.page.getByText('新幹線').waitFor()
+      await dan.page.goto(`${base}/p/${projectId}/n/${trip}`)
+      const first = embed(dan.page, 0)
+      await shown(first, 'tbody tr')
+      await first.locator('tbody tr button').first().click()
+      const window = dan.page.locator('.db-row-dialog')
+      await window.getByRole('button', { name: /名稱/ }).click()
+      await window.locator('input, textarea').first().fill('新幹線自由席')
+      await call(page, 'members.remove', { projectId: made.id, userId })
+      const card = dan.page.locator('.stranded')
+      await card.waitFor()
+      const said = (await card.textContent()) ?? ''
+      assert(
+        said.includes('車資') && said.includes('不在這個專案裡') && !said.includes('只能檢視'),
+        `says why: ${said}`,
+      )
+      const kept = await card.getByRole('textbox').inputValue()
+      assert(kept.includes('新幹線自由席'), `what was typed is kept: ${kept}`)
+      await window.waitFor({ state: 'hidden' })
+      await dan.page.locator('.doc-embed').getByText('找不到這個節點').waitFor()
+      await dan.context.close()
+    })
+
     await step(page, say('只能看的成員看得到、打得開列，不能改，沒有「新增」'), async () => {
       const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
       const bob = await viewer(browser)
