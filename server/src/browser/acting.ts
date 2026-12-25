@@ -4,10 +4,11 @@
  */
 import type { TabSize } from '../core/browse'
 import type { Page, Tab } from './chrome'
+import type { Contents } from './contents'
 import type { Place } from './frames'
 import type { Sending } from './press-guard'
 import { type AgentAction, BrowserFailure, type ElementRef, type Inspected, type Pass } from './protocol'
-import { isChallenge } from './reading'
+import { isChallenge, keyOf } from './reading'
 import { type Judged, script } from './script'
 
 type Scene = {
@@ -15,6 +16,7 @@ type Scene = {
   readonly page: Page
   readonly signal: AbortSignal
   readonly refOf: (p: Place) => ElementRef
+  readonly contents: Contents
   readonly onPoint: (x: number, y: number) => void
   readonly layOut: (as: TabSize) => Promise<void>
 }
@@ -85,8 +87,11 @@ const inspected = (s: Scene, p: Place, j: Judged): Inspected => ({
   label: j.label,
   guard: s.tab.app?.readOnly ? null : j.guard,
   url: s.tab.url,
+  origin: null,
   fingerprint: j.fingerprint,
 })
+/** Where the field is, as its own frame has it. A page an agent made is no site. */
+const originOf = (s: Scene, p: Place) => (s.tab.app ? null : s.page.frames.call<string | null>(p, script.origin))
 
 /** null when the press may go ahead. */
 function guard(i: Inspected, pass: Pass | null): Inspected | null {
@@ -194,10 +199,11 @@ export async function inspect(s: Scene, ref: ElementRef): Promise<Inspected> {
   const p = placeOf(s, ref)
   await refuseChallenge(s, p)
   if (await s.page.frames.call<boolean>(p, script.isField)) {
-    return inspected(s, p, await s.page.frames.call<Judged>(p, script.enter))
+    return { ...inspected(s, p, await s.page.frames.call<Judged>(p, script.enter)), origin: await originOf(s, p) }
   }
   const { hit } = await reach(s, p)
-  return { ...inspected(s, p, await s.page.frames.call<Judged>(hit, script.judge)), ref }
+  const judged = await s.page.frames.call<Judged>(hit, script.judge)
+  return { ...inspected(s, p, judged), ref, origin: await originOf(s, p) }
 }
 
 async function click(s: Scene, ref: ElementRef, pass: Pass | null): Promise<Done> {
@@ -236,8 +242,15 @@ async function type(s: Scene, ref: ElementRef, text: string, append: boolean): P
   const p = placeOf(s, ref)
   await refuseChallenge(s, p)
   await scrollTo(s, p)
-  const { label } = await s.page.frames.call<{ label: string }>(p, script.label)
+  const { label, secret } = await s.page.frames.call<{ label: string; secret: boolean }>(p, script.label)
   step(s)
+  // Of what the agent may not read it changes no part: the page would show it what is left.
+  if (!secret && s.tab.sealed.has(keyOf(p))) {
+    if (append || !(await s.page.frames.call<boolean>(p, script.empty))) {
+      throw new BrowserFailure('filled_field', label)
+    }
+    step(s)
+  }
   const how = await s.page.frames.call<'secret' | 'not_editable' | 'value' | 'type'>(p, script.fill, [append])
   if (how === 'secret') throw new BrowserFailure('secret_field', label)
   if (how === 'not_editable') throw new BrowserFailure('not_editable', label)
@@ -249,7 +262,32 @@ async function type(s: Scene, ref: ElementRef, text: string, append: boolean): P
   if (text) await s.page.send('Input.insertText', { text })
   else if (!append) await key(s, 'Delete', 0)
   // What is in it now is the agent's own text.
-  s.tab.sealed.delete(`${p.frame}:${p.node}`)
+  s.tab.sealed.delete(keyOf(p))
+  return { blocked: null, label }
+}
+
+/**
+ * What a person keeps, put in by Aina. The agent is told that it was, and never what. A page hears of it while it
+ * is written and may say it anywhere at once, so it is known here, and the field sealed, before that.
+ */
+async function fill(s: Scene, a: Extract<AgentAction, { type: 'fill' }>): Promise<Done> {
+  const p = placeOf(s, a.ref)
+  if (s.tab.app) throw new BrowserFailure('other_site')
+  await refuseChallenge(s, p)
+  await scrollTo(s, p)
+  const { label } = await s.page.frames.call<{ label: string }>(p, script.label)
+  if (a.hidden) {
+    s.contents.add(a.text)
+    s.tab.sealed.add(keyOf(p))
+  }
+  step(s)
+  const done = await s.page.frames.call<'ok' | 'not_editable' | 'other_site' | 'not_taken'>(p, script.put, [
+    a.text,
+    a.origin,
+  ])
+  if (done !== 'ok') throw new BrowserFailure(done, label)
+  // A text the agent may read is all that is in it now.
+  if (!a.hidden) s.tab.sealed.delete(keyOf(p))
   return { blocked: null, label }
 }
 
@@ -334,6 +372,12 @@ async function press(s: Scene, spec: string, pass: Pass | null): Promise<Done> {
   const presses = name === 'Enter' || name === 'Space'
   const focused = await s.page.frames.active(script.active)
   await refuseChallenge(s, focused)
+  // One letter less, and the page says the rest of what the agent may not read somewhere else.
+  if (s.tab.sealed.has(keyOf(focused))) {
+    const field = await s.page.frames.call<{ label: string; steps: boolean }>(focused, script.label)
+    const leaves = field.steps ? /^(Tab|Enter|Escape)$/ : /^(Tab|Enter|Escape|ArrowUp|ArrowDown)$/
+    if (!leaves.test(name) || modifiers & ~8) throw new BrowserFailure('filled_field', field.label)
+  }
   if (presses) {
     const fn = name === 'Enter' ? script.enter : script.judge
     const j = await s.page.frames.call<Judged>(focused, fn)
@@ -409,6 +453,8 @@ export async function act(s: Scene, a: AgentAction, pass: Pass | null, fileOf: (
       return clickAt(s, a, pass)
     case 'type':
       return type(s, a.ref, a.text, a.append)
+    case 'fill':
+      return fill(s, a)
     case 'select':
       return select(s, a.ref, a.options)
     case 'scroll':

@@ -16,6 +16,7 @@ export const browserLogKinds = [
   'read',
   'click',
   'type',
+  'fill',
   'select',
   'scroll',
   'press',
@@ -29,6 +30,8 @@ export const browserLogKinds = [
   'help',
   'asked',
   'approved',
+  /** To fill in what an item of the password manager hides, on this site from now on. */
+  'site_agreed',
   'rejected',
   'paused',
   'resumed',

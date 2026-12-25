@@ -4,6 +4,7 @@
  * numbers say exactly what to press.
  */
 import type { Json } from './cdp'
+import type { Contents } from './contents'
 import { type Frame, type FrameId, type Frames, maxFrames, type Place } from './frames'
 import type { ElementRef } from './protocol'
 import { script } from './script'
@@ -48,8 +49,9 @@ export type Reader = {
   readonly send: (method: string, params: Json, session: string) => Promise<Json>
   readonly frames: Frames
   readonly refOf: (p: Place) => ElementRef
-  /** Fields the person filled in while in control. */
+  /** Fields the person filled in while in control, or that Aina filled in with what the agent may not read. */
   readonly sealed: ReadonlySet<string>
+  readonly contents: Contents
   /** Words for the lines that are this program's, not the page's. */
   readonly words: { readonly hidden: string; readonly captcha: string }
 }
@@ -66,6 +68,8 @@ export async function readPage(r: Reader): Promise<{ text: string; captcha: bool
   const all = (await r.frames.list()).slice(0, maxFrames)
   const lines: string[] = []
   let captcha = false
+  /** Before it is quoted or cut, which would leave a part. */
+  const said = (v: AxValue | undefined) => r.contents.redact(text(v))
 
   async function frame(f: Frame, depth: number): Promise<void> {
     const { byId, root } = await treeOf(r, f)
@@ -81,12 +85,12 @@ export async function readPage(r: Reader): Promise<{ text: string; captcha: bool
     let lastName = ''
     let lastText = ''
     const flush = () => {
-      const said = run.join(' ').replace(/\s+/g, ' ').trim()
+      const line = run.join(' ').replace(/\s+/g, ' ').trim()
       run = []
-      if (!said || said === lastName) return
-      lines.push(`${'  '.repeat(runDepth)}${said}`)
+      if (!line || line === lastName) return
+      lines.push(`${'  '.repeat(runDepth)}${line}`)
       lastName = ''
-      lastText = said
+      lastText = line
     }
     const visit = async (n: AxNode, d: number, named: string): Promise<void> => {
       const children = async (depth: number, name: string) => {
@@ -105,14 +109,14 @@ export async function readPage(r: Reader): Promise<{ text: string; captcha: bool
           lines.push(`${'  '.repeat(d)}- ${r.words.captcha}`)
           return
         }
-        lines.push(`${'  '.repeat(d)}- frame "${text(n.name)}"`)
+        lines.push(`${'  '.repeat(d)}- frame "${said(n.name)}"`)
         const before = lines.length
         await frame(held, d + 1).catch(() => undefined)
         if (lines.length === before) lines.pop()
         return
       }
       if (n.ignored) return children(d, named)
-      const name = text(n.name)
+      const name = said(n.name)
       if (role === 'StaticText') {
         // A name already said once on the element's own line.
         if (name && !named.includes(name)) {
@@ -142,14 +146,15 @@ export async function readPage(r: Reader): Promise<{ text: string; captcha: bool
         parts.push(v === true || v === 'true' ? `(${p.name})` : `(${p.name}=${String(v)})`)
       }
       const value = text(n.value)
-      const hide = place !== null && (r.sealed.has(keyOf(place)) || dots.test(value))
-      if (value && value !== name) parts.push(`= ${hide ? r.words.hidden : JSON.stringify(value.slice(0, 500))}`)
+      const hide = place !== null && (r.sealed.has(keyOf(place)) || dots.test(value) || r.contents.is(value))
+      const shown = hide ? r.words.hidden : JSON.stringify(r.contents.redact(value).slice(0, 500))
+      if (value && value !== text(n.name)) parts.push(`= ${shown}`)
       if (act && name && name === lastText) lines.pop()
       lines.push(`${'  '.repeat(d)}${parts.join(' ')}`)
       lastName = act ? name : ''
       lastText = ''
       // What is inside a field is its value over again.
-      if (editableRoot && (hide || role !== 'generic')) return
+      if (hide || (editableRoot && role !== 'generic')) return
       if (role === 'combobox' && value) return
       await children(d + 1, name)
       flush()

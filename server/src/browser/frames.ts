@@ -158,9 +158,10 @@ export function createFrames(
     f: { id: FrameId; session: Session },
     expression: string,
     timeoutMs: number,
+    awaitPromise = false,
   ): Promise<unknown> {
     const contextId = await worldOf(f)
-    const ask = { expression, contextId, returnByValue: true, timeout: timeoutMs }
+    const ask = { expression, contextId, returnByValue: true, awaitPromise, timeout: timeoutMs }
     const r = await send('Runtime.evaluate', ask, f.session, timeoutMs + 1_000)
     if (r.exceptionDetails) throw new BrowserFailure('timeout', 'evaluate')
     return (r.result as { value?: unknown }).value
