@@ -1210,6 +1210,22 @@ describe('a person who is away is told (docs/decisions/72)', () => {
     expect(await dis_()).toEqual([])
   })
 
+  test('once an hour of versions they have not seen, and of the next one after they saw one', async () => {
+    const got = await phone(ann)
+    await push('第一版')
+    expect(await got()).toHaveLength(1)
+    s.advance(50 * 60_000)
+    await push('第二版')
+    expect(await got()).toHaveLength(1)
+    // An hour after the one that was heard, not after the last.
+    s.advance(11 * 60_000)
+    await push('第三版')
+    expect(await got()).toHaveLength(2)
+    await act('apps.dismiss_notice', { nodeId: page, number: await live() })
+    await push('第四版')
+    expect(await got()).toHaveLength(3)
+  })
+
   test('that a version waits for them to press, when a member’s agent asks', async () => {
     await push('第一版')
     const theirs = await checkout(s, project, s.world.agentToken(dis))

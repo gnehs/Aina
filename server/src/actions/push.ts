@@ -31,6 +31,8 @@ export const pushPolicy = {
   retryMs: [5_000, 30_000, 120_000, 600_000] as readonly number[],
   /** Another of the same kind on the same screen within this makes no sound, while the first still waits. */
   mergeMs: 2 * 60_000,
+  /** The same of an app that goes live again and again, while its owner has seen none of it. */
+  appMergeMs: 60 * 60_000,
   /** A screen counts as looked at for this long after its page last said so. It says so every 15 seconds. */
   viewingMs: 35_000,
   remembered: 1_000,
@@ -200,9 +202,14 @@ export function createPush(deps: {
 
   const placeOf = (job: Job) => `${job.device} ${job.plan.group}`
 
-  /** Whether another of its group needs no sound of its own: this one arrived just now and still waits. */
-  const covers = (last: Rung): boolean =>
-    last.arrivedAt !== null && at() - last.arrivedAt < pushPolicy.mergeMs && stillWaits(() => last.job.fact.holds())
+  /** Whether `job` needs no sound of its own: the last of its group arrived just now, and still waits. */
+  function covers(last: Rung, { fact }: Job): boolean {
+    if (last.arrivedAt === null) return false
+    const ago = at() - last.arrivedAt
+    // The first version is gone by now, so whether it was seen is asked of what took its place.
+    if (fact.what === 'app_live') return ago < pushPolicy.appMergeMs && fact.another
+    return ago < pushPolicy.mergeMs && stillWaits(() => last.job.fact.holds())
+  }
 
   async function post(
     device: PushDevice,
@@ -298,7 +305,7 @@ export function createPush(deps: {
     const place = placeOf(job)
     const last = rung.get(place)
     if (last && last.job !== job) {
-      if (covers(last)) {
+      if (covers(last, job)) {
         over(job)
         return false
       }
