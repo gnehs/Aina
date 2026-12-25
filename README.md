@@ -71,7 +71,7 @@ Personal assistants keep popping up too, and Grok, Claude Duet and ChatGPT Dots 
 | **Files** | Drop in files or whole folders. Old versions are kept automatically |
 | **Browser** | Your agent uses a real Chromium while you watch. Pause it or take over at any time |
 | **Terminal** | Your agent runs commands and works on files. Projects are isolated from each other |
-| **Automation** | On a schedule or when a webhook arrives, call an external URL or run the backend of an app. Aina fills in the secrets and does not hand them to your agent |
+| **Automation** | On a schedule or when a webhook arrives, call an external URL or run the backend of an app. Aina fills in the keys and does not hand them to your agent |
 
 When a site needs a login, your agent asks you to take over. Before it pays or submits something, Aina stops it and waits for your approval. Buttons made from images may slip through unrecognized.
 

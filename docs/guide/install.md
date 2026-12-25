@@ -294,7 +294,7 @@ This table has every environment variable the server knows. Those that more than
 | `AINA_DATA` | Location of the data folder | Settings are stored in this folder, so its location has to be known first |
 | `PORT`, `AINA_PORT` | Ports | Docker decides which ports the container publishes, and the program can’t change that |
 | `PUID`, `PGID`, `UMASK` | Owner and permissions of files | They have to be set before the program starts, and be the same for Aina, the browser and the terminal |
-| `AINA_MASTER_KEY_FILE`, `AINA_MASTER_KEY` | Master key | It decrypts stored secrets, so it can’t be kept with them |
+| `AINA_MASTER_KEY_FILE`, `AINA_MASTER_KEY` | Master key | It decrypts stored passwords, keys and secrets, so it can’t be kept with them |
 | `AINA_BROWSER_SOCKET`, `AINA_BROWSER_USERS`, `AINA_TERMINAL_SOCKET`, `AINA_TERMINAL_WORKSPACES`, `AINA_TERMINAL_RUNTIME`, `AINA_BACKEND_SOCKET`, `AINA_BACKEND_RUNTIME` | Locations shared between services | Containers share them, so both sides have to be changed together in compose |
 | `AINA_CHROMIUM` | Location of Chromium | It says which program to run. Being able to change it on screen would mean being able to run any file |
 | `AINA_BROWSER_ALLOW_PRIVATE`, `AINA_TERMINAL_ALLOW_PRIVATE`, `AINA_AUTOMATION_ALLOW_PRIVATE` | Exception addresses for tests | They can reach the server itself, so they’re only for tests. Allow regular internal addresses under “Internal network and DNS” |

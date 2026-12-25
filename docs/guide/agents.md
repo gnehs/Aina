@@ -68,7 +68,7 @@ When an agent connects, the description of every tool goes into its context. For
 | `app` | Building apps: `get_app`, the terminal and the browser. Add `data` to read and write databases |
 | `terminal` | The terminal |
 | `browser` | The browser |
-| `automation` | Automation and secrets |
+| `automation` | Automation and keys |
 | `manage` | Renaming projects and changing their icons, node icons, archiving, restore points, avatars and uploading them |
 
 Without it, all tools are listed. Groups only decide what’s listed. They aren’t permissions: what an agent may do is up to the next section. With a misspelled group the agent can’t connect, and the response lists the names you can use. After you change the URL, connect again. Tools that use OAuth may ask you to allow them once more.
@@ -96,11 +96,11 @@ Both places have the same options:
 - If the two places differ, the stricter one counts. Setting one agent to “Can edit” doesn’t override “Read-only” or “Private” under “All agents”.
 - An agent set to “Only some projects” can’t see projects you didn’t check, or projects you add later. Projects it creates itself are included automatically.
 - When you first switch an agent to “Only some projects” on the settings page, it keeps the projects it can use at that moment, and only projects added later are hidden. To take one away, set it to “Private”. If you switch to all projects and back again, the list is the same as before.
-- Such an agent can still use your personal secrets.
+- Such an agent can still use the keys in your password manager.
 - Older tokens that were limited to selected projects still work only for those projects. You can’t create such tokens anymore. If you connect again, the new token follows this agent’s settings and not the old limit.
 - In other people’s projects, you can only manage your own agents, and the owner has to turn on “Members can bring their own agents” first. What the owner sets applies to everyone’s agents.
 - Agents can use sites you’ve signed in to in Aina’s browser. If you don’t want that, open the agent under “Settings → Agents” and turn off “Can use the browser”. Before an agent presses a button that sends, pays or deletes something, Aina asks you first. It goes by what the button says and can miss some, so keep an eye on anything important.
-- Only people can paste keys, decide who can open an app, turn an app’s sites on or off, share a link, change members, delete projects or roll back to a restore point. Agents can’t do any of these. Apps made by your own agents are published automatically. You get a notification and can bring the previous version back with one press. If you’d rather press the button yourself every time, turn off “Publish agents’ new versions automatically” under “Sharing” in the project. Anything another member’s agent has changed always waits for you.
+- Only people can save logins and keys, paste a key or choose a login for an app, decide who can open an app, turn an app’s sites on or off, share a link, change members, delete projects or roll back to a restore point. Agents can’t do any of these. Apps made by your own agents are published automatically. You get a notification and can bring the previous version back with one press. If you’d rather press the button yourself every time, turn off “Publish agents’ new versions automatically” under “Sharing” in the project. Anything another member’s agent has changed always waits for you.
 
 <a id="請它做事"></a>
 
@@ -116,13 +116,41 @@ Open “Automation” from the project menu. You need the Developer role to see 
 
 - **Schedules** use cron. Each has its own time zone, `Asia/Taipei` by default. If the previous run hasn’t finished, the next one is skipped. Runs missed while the server was off are made up for with one run at most after it starts.
 - **Webhooks** have the URL `<the first address under “Settings → Address and proxy”>/hooks/<id>/<secret>`. If there’s a reverse proxy, VPN or WAF in front, let the other service reach `/hooks/`. You can keep the other paths blocked. The URL itself is a secret, so don’t let the proxy write the full path to logs others can read. A request can be at most 256 KB, and there can be 60 a minute.
-- **What they do** is one of two things. **Call a URL**: whoever creates it writes the method, URL, headers and body, and can include one project secret. Sending to a new site needs the project owner’s approval. **Run an app**: this runs the backend of the live version with the permissions of whoever last saved the automation, and never more than the User role. It doesn’t run if the app isn’t published, if a service it connects to has been turned off, or if that person is no longer a Developer. The page says why.
+- **What they do** is one of two things. **Call a URL**: whoever creates it writes the method, URL, headers and body, and can include one of the project’s keys. Sending to a new site needs the project owner’s approval. **Run an app**: this runs the backend of the live version with the permissions of whoever last saved the automation, and never more than the User role. It doesn’t run if the app isn’t published, if a service it connects to has been turned off, or if that person is no longer a Developer. The page says why.
 - **Failed app runs aren’t retried automatically**, because there’s no telling how far they got. What was received is kept, so after fixing the app you can press “Replay”.
 - **Automations don’t notify agents.** To have an agent do something regularly, use the scheduler of its own platform. If the platform doesn’t have one, it can’t be done.
 - **Agents can set up automations too.** The list and the run history say which agent did. These run with your permissions, so removing the agent doesn’t stop them. To stop them, turn off the switch in the list or press “Pause all”. Agents can’t turn on again what you’ve turned off.
 - **The run history** keeps the latest 100 runs of each automation, for at most 30 days.
 - **Archiving or rolling back a project** stops its automations. Afterwards, you check the ones to turn on again.
 
-**Secrets** are kept under “Settings → Secrets” (only your own agents can use these), or at the bottom of a project’s “Automation” page (set by the project owner). Each secret is sent only to the sites you list, and is masked if it appears in a response. There are two things Aina can’t prevent: an agent that can use a secret can do anything on those sites that the secret allows, and Aina doesn’t recognize a secret that the other side sends back in a different form. Use secrets with as few permissions as possible.
+By default, automations can’t reach the internal network. To allow it, an admin allows the address under “Settings → Internal network and DNS” and checks “Requests by Aina” (automations, keys and app connections share this one). `AINA_AUTOMATION_ALLOW_PRIVATE` (`host:port`, separated by commas) isn’t limited by that list. It’s only for tests and special cases.
 
-By default, automations can’t reach the internal network. To allow it, an admin allows the address under “Settings → Internal network and DNS” and checks “Requests by Aina” (automations, secrets and app connections share this one). `AINA_AUTOMATION_ALLOW_PRIVATE` (`host:port`, separated by commas) isn’t limited by that list. It’s only for tests and special cases.
+<a id="密碼管理器"></a>
+
+## Password manager
+
+The password manager keeps two kinds of things, so that programs can use them without seeing them:
+
+- **Logins:** a username and a password, with the sites they can be sent to. The backend of an app uses one to sign in to a website. Agents can’t see logins or use them themselves.
+- **Keys:** such as an API key. Aina puts it into a request header. Agents and automations use keys and never see them. These used to be called “secrets”.
+
+There are two places, and they look the same:
+
+| | Where | Who can change it | Who can use it |
+|---|---|---|---|
+| Yours | “Settings → Password manager” | You | Your logins: you, in all your projects. Your keys: your own agents |
+| A project’s | “Password manager” in the project menu. The “Automation” page links to it | The project owner | That project. Its keys can be used by its automations and by the agents of people with the Developer role or higher |
+
+A saved password can’t be shown again, only replaced. Only the people who can change a login see its username. Other members of a project see just the names. A password needs at least 6 characters, and can only have English letters, numbers and symbols. Each login and key keeps a record of the last 100 times it was used.
+
+**Signing in from an app.** Your agent writes which website the app signs in to. You then choose a login under “Details” in the app node. The list only has logins that can be sent to that site, and you can add one right there. Choosing it means you agree that this app signs in with it at that address. Depending on the app, the owner chooses one login for everyone, or each person chooses their own. Scheduled runs and webhooks can only use the first kind. If the address changes, you have to choose again.
+
+**What Aina can’t prevent:**
+
+- The website that receives a password can keep it, or send it back in a different form. Aina hides the password if it comes back as it is, but not the username.
+- The app’s code decides where in a request the password goes, and which page of that website it goes to. If the website lets people post in public, a malicious app could post your password there. Only choose a login for apps you trust.
+- After signing in, the app can see what the website uses to remember the sign-in (cookies and tokens). It can only send requests with them to the same address through Aina, but it can save them in a database.
+- Signing in doesn’t work on websites that scramble the password in your browser before sending it.
+- An agent that can use a key can do anything on those sites that the key allows, and Aina doesn’t recognize a key that comes back in a different form. Use keys with as few permissions as possible.
+
+It isn’t a password manager for your browser: it doesn’t fill in forms or generate passwords.

@@ -1,9 +1,9 @@
 {
   "README.ja.md": {
-    "": "4fe18a40.50ceed42"
+    "": "64f418b8.5d84c981"
   },
   "README.zh-TW.md": {
-    "": "4fe18a40.7fab9b51"
+    "": "64f418b8.a7fd4061"
   },
   "app-kit/bin/words/en.ts": {
     "": "ba6b4a84.1b0a6e58"
@@ -12,46 +12,46 @@
     "": "ba6b4a84.9a77ab25"
   },
   "docs/guide/ja/README.md": {
-    "": "468be7b3.c6c2cb92"
+    "": "1e57a44f.f3b6fc37"
   },
   "docs/guide/ja/accounts.md": {
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "827947c9.2f55fdd6"
+    "": "ee5ebb80.eb343b5d"
   },
   "docs/guide/ja/browser.md": {
-    "": "d8dd5702.5d4faf14"
+    "": "3657e9a9.5479944b"
   },
   "docs/guide/ja/data.md": {
-    "": "ca080358.fe82d881"
+    "": "a5438d67.b678d3d4"
   },
   "docs/guide/ja/install.md": {
-    "": "d5ca6ead.4136a464"
+    "": "85a0e638.c49f1f32"
   },
   "docs/guide/ja/terminal.md": {
-    "": "c59b0518.c673c0a0"
+    "": "5c020519.2f843304"
   },
   "docs/guide/zh-TW/README.md": {
-    "": "468be7b3.3ff6427e"
+    "": "1e57a44f.c97e3117"
   },
   "docs/guide/zh-TW/accounts.md": {
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "827947c9.0a2896fb"
+    "": "ee5ebb80.e58ded18"
   },
   "docs/guide/zh-TW/browser.md": {
-    "": "d8dd5702.c6c04167"
+    "": "3657e9a9.c9d6ac34"
   },
   "docs/guide/zh-TW/data.md": {
-    "": "ca080358.d9730df8"
+    "": "a5438d67.ba05b60c"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "d5ca6ead.0949b3c0"
+    "": "85a0e638.c76f99e5"
   },
   "docs/guide/zh-TW/terminal.md": {
-    "": "c59b0518.33dfd20d"
+    "": "5c020519.bac3e7c7"
   },
   "languages/en/sdk/src/types.ts": {
     "": "7579eb19.91e7c419"

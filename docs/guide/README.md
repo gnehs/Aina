@@ -9,7 +9,7 @@ Aina is a self-hosted workspace where people and several AI agents work in the s
 | Page | What’s in it |
 |---|---|
 | [Installation and settings](install.md) | Docker, addresses, languages, all settings, who owns the files, reverse proxies, NAS, upgrades, and the risks of plain HTTP |
-| [Agents and automation](agents.md) | Connecting your agents, schedules, webhooks, secrets |
+| [Agents and automation](agents.md) | Connecting your agents, schedules, webhooks, password manager |
 | [Browser](browser.md) | Starting the browser service, graphics acceleration, checks |
 | [Terminal](terminal.md) | Starting the terminal service, what it can connect to, checks |
 | [Accounts and sign-in](accounts.md) | What admins can do, passkeys, SSO and SCIM |
@@ -33,7 +33,8 @@ Aina is still in early development. v0.3 is done. This is what works today:
 - **Apps:** Agents write apps with Git. After a push, Aina builds the app, publishes it and lets you know, and one press brings the old version back. You can also choose to publish every version yourself. An app reads and writes project data with the permissions of whoever opens it. It can keep files of its own, and read and write Files. Keep it to yourself, open it to project members, or to anyone with the link. If it loads external content such as map tiles, you can see which sites it connects to and turn them off at any time. Apps can also have a backend that connects to other services with each person’s own key. This needs the terminal service. See [App backends](terminal.md#app-backends).
 - **Browser:** Agents open web pages in a real Chromium while you watch live, pause, take over and approve. The browser service has to be started separately. See [Browser](browser.md).
 - **Terminal:** Agents run commands, write code and work on files. You see the output, can stop them at any time, and can open a shell of your own. Each project is isolated and can’t reach any site by default. This is off by default too. See [Terminal](terminal.md).
-- **Automation and secrets:** On a schedule or when a webhook arrives, call an external URL or run the backend of an app. Every run is recorded. Aina puts the secrets into requests, and agents never see them. See [Automation](agents.md#automation).
+- **Automation:** On a schedule or when a webhook arrives, call an external URL or run the backend of an app. Every run is recorded. See [Automation](agents.md#automation).
+- **Password manager:** Logins and API keys, your own or a project’s. Apps sign in with them and agents send requests with the keys, without ever seeing them. See [Password manager](agents.md#password-manager).
 - **Languages:** The interface comes in 繁體中文, English, 日本語 and 简体中文, and everyone picks their own. See [Languages](install.md#languages).
 - **Server settings:** Admins change addresses, SSO, file limits, the browser and the terminal on a web page, and most changes apply right away. See [Settings](install.md#settings).
 - **Search:** Finds titles, text in documents, database rows, file names and tags. It doesn’t find spreadsheet cells or what’s inside files.

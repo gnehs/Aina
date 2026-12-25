@@ -276,7 +276,7 @@ Dockerでは、`docker compose exec aina bun server/src/cli.ts settings reset or
 | `AINA_DATA` | データフォルダの場所 | 設定自体がこのフォルダに保存されるため、先に場所がわかっている必要があります |
 | `PORT`、`AINA_PORT` | ポート | コンテナの外側のポートはDockerが決めるため、プログラムからは変えられません |
 | `PUID`、`PGID`、`UMASK` | ファイルの所有者と権限 | プログラムの起動前に切り替える必要があり、Aina、ブラウザ、ターミナルで揃えます |
-| `AINA_MASTER_KEY_FILE`、`AINA_MASTER_KEY` | マスターキー | 保存したシークレットの復号に使うため、シークレットと同じ場所には置けません |
+| `AINA_MASTER_KEY_FILE`、`AINA_MASTER_KEY` | マスターキー | 保存したパスワード、キー、シークレットの復号に使うため、それらと同じ場所には置けません |
 | `AINA_BROWSER_SOCKET`、`AINA_BROWSER_USERS`、`AINA_TERMINAL_SOCKET`、`AINA_TERMINAL_WORKSPACES`、`AINA_TERMINAL_RUNTIME`、`AINA_BACKEND_SOCKET`、`AINA_BACKEND_RUNTIME` | サービス間の接続場所 | コンテナ間で共有するため、composeで両方を一緒に変えます |
 | `AINA_CHROMIUM` | Chromiumの場所 | 実行するプログラムの指定です。画面で変えられると、どのファイルでも実行できることになります |
 | `AINA_BROWSER_ALLOW_PRIVATE`、`AINA_TERMINAL_ALLOW_PRIVATE`、`AINA_AUTOMATION_ALLOW_PRIVATE` | テスト用の例外アドレス | サーバー自身に接続できるため、テスト専用です。通常の内部アドレスは「内部ネットワークとDNS」で許可します |

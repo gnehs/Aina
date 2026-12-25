@@ -276,7 +276,7 @@ bun run --cwd server settings set origins http://192.168.1.10:3000
 | `AINA_DATA` | 資料夾位置 | 設定就存在這個資料夾裡，要先知道它在哪裡 |
 | `PORT`、`AINA_PORT` | 連接埠 | 容器對外的連接埠由 Docker 決定，程式改不到 |
 | `PUID`、`PGID`、`UMASK` | 檔案的擁有者和權限 | 程式啟動前就要換好，Aina、瀏覽器和終端機要用一樣的 |
-| `AINA_MASTER_KEY_FILE`、`AINA_MASTER_KEY` | 主金鑰 | 用來解開存起來的密鑰，不能和密鑰放在一起 |
+| `AINA_MASTER_KEY_FILE`、`AINA_MASTER_KEY` | 主金鑰 | 用來解開存起來的密碼、金鑰和其他機密，不能和它們放在一起 |
 | `AINA_BROWSER_SOCKET`、`AINA_BROWSER_USERS`、`AINA_TERMINAL_SOCKET`、`AINA_TERMINAL_WORKSPACES`、`AINA_TERMINAL_RUNTIME`、`AINA_BACKEND_SOCKET`、`AINA_BACKEND_RUNTIME` | 服務之間的位置 | 容器之間共用，要在 compose 兩邊一起改 |
 | `AINA_CHROMIUM` | Chromium 的位置 | 指定要執行哪個程式，能在畫面改就等於能執行任何檔案 |
 | `AINA_BROWSER_ALLOW_PRIVATE`、`AINA_TERMINAL_ALLOW_PRIVATE`、`AINA_AUTOMATION_ALLOW_PRIVATE` | 測試用的例外位址 | 能連到伺服器自己，只給測試。一般的內網位址在「內網和 DNS」開放 |

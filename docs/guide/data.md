@@ -12,7 +12,7 @@ English · [繁體中文](zh-TW/data.md) · [日本語](ja/data.md) · [简体�
 
 | Path | Contents |
 |---|---|
-| `aina.db` | Accounts, avatars, sessions, tokens, the list of projects and who can use them, automations (including what webhooks received and how the other side responded, kept for at most 30 days) and encrypted secrets |
+| `aina.db` | Accounts, avatars, sessions, tokens, the list of projects and who can use them, automations (including what webhooks received and how the other side responded, kept for at most 30 days) and the password manager’s logins and keys, encrypted |
 | `master.key` | The master key. See “The master key” below. Don’t delete it |
 | `projects/<project id>/data.db` | The project’s pages and their contents |
 | `projects/<project id>/log.db` | The project’s history |
@@ -27,16 +27,16 @@ English · [繁體中文](zh-TW/data.md) · [日本語](ja/data.md) · [简体�
 | `pre-migration/` | Databases copied automatically before an upgrade. See [Upgrading](install.md#upgrading) |
 | `*.db-wal`, `*.db-shm` | SQLite’s temporary files, there only while the server is running. On a clean shutdown, the server writes their contents back into the `.db` and deletes them. They belong together with the `.db`, so don’t delete them on their own |
 
-The owner can delete an archived project with “Delete project…” in the project menu. Everything that belongs to it in the folders above is deleted, along with its automations, secrets and restore points, and can’t be recovered. The copies of `aina.db` made before upgrades (the latest 3) and backups you made yourself aren’t touched.
+The owner can delete an archived project with “Delete project…” in the project menu. Everything that belongs to it in the folders above is deleted, along with its automations, its password manager and restore points, and can’t be recovered. The copies of `aina.db` made before upgrades (the latest 3) and backups you made yourself aren’t touched.
 
 <a id="主金鑰"></a>
 
 ### The master key
 
-Aina encrypts the passwords and secrets it keeps for you with the master key before storing them in `aina.db`. The master key is in `/data/master.key`. It’s created on the first start, and only the user that runs the server can read it.
+Aina encrypts the logins, keys and other secrets it keeps for you with the master key before storing them in `aina.db`. The master key is in `/data/master.key`. It’s created on the first start, and only the user that runs the server can read it.
 
-- **If you lose it, nothing can be decrypted.** Accounts and project contents aren’t affected, but every secret has to be entered again. The server still starts, and lists in its log which settings you have to enter again.
-- **If you deleted it by accident, stop the server first, put `master.key` back from your backup, then start it.** If the file isn’t there, the server creates a new key, and secrets you enter from then on are encrypted with the new one.
+- **If you lose it, nothing can be decrypted.** Accounts and project contents aren’t affected, but every password, key and secret has to be entered again. The server still starts, and lists in its log which settings you have to enter again.
+- **If you deleted it by accident, stop the server first, put `master.key` back from your backup, then start it.** If the file isn’t there, the server creates a new key, and whatever you enter from then on is encrypted with the new one.
 - **Whoever gets a backup of all of `/data` also gets the master key.** If you don’t want that, provide the key from elsewhere with `AINA_MASTER_KEY_FILE` or `AINA_MASTER_KEY`, and keep a copy yourself. Set this up before the first start. If you’re already using Aina, move the contents of `master.key` over exactly as they are.
 - The master key protects against someone who has only `aina.db`. It doesn’t protect against someone who can read all of `/data`.
 
