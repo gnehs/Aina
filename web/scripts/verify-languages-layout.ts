@@ -337,6 +337,17 @@ async function pressEach(page: Page, l: Language, width: number, screen: string,
   }
 }
 
+/** The sample doc shows no database of its own: one is put at its end, once. */
+async function embedDatabase(page: Page, doc: string, database: string) {
+  const [, , projectId = '', , nodeId = ''] = doc.split('/')
+  const target = database.split('/').at(-1)
+  const { markdown } = await call<{ markdown: string }>(page, 'doc.read', { projectId, nodeId })
+  if (markdown.includes(`aina://database/${target}`)) return
+  const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+  const insert = { projectId, nodeId, basis, afterBlockId: null, markdown: `![](aina://database/${target})` }
+  await call(page, 'doc.insert_blocks', insert)
+}
+
 const browser = await chromium.launch()
 /** One language, on a server at a port of its own, so that all of them are looked at side by side. */
 async function lookAt(l: Language, port: number) {
@@ -407,6 +418,7 @@ async function lookAt(l: Language, port: number) {
       await mine.goto(base + (paths.project ?? '/'))
       await settle(mine)
       await catches(mine, l, width, '.main-scroll')
+      await embedDatabase(mine, paths.doc ?? '', paths.database ?? '')
       for (const [screen, path] of Object.entries(screens)) {
         const go = async () => {
           await mine.goto(base + path)
@@ -437,6 +449,27 @@ async function lookAt(l: Language, port: number) {
       await arrived(mine)
       await check(mine, l, width, 'file-selected')
       await shot(mine, `${l}-${width}-file-selected`)
+      // The doc's database: the block, the view menu over it, and the window that inserts another.
+      // Pressing each button left the doc in Markdown, where the view has no button.
+      await mine.evaluate(() => localStorage.removeItem('aina.doc.markdown'))
+      await mine.goto(base + (paths.doc ?? '/'))
+      await settle(mine)
+      const embed = mine.locator('.doc-editor .doc-embed-database').first()
+      await embed.scrollIntoViewIfNeeded()
+      await embed.locator('.db-embed-switch').click()
+      await mine.getByRole('menu').waitFor()
+      await arrived(mine)
+      await check(mine, l, width, 'database-views')
+      await shot(mine, `${l}-${width}-database-views`)
+      await mine.keyboard.press('Escape')
+      const insert = mine.getByRole('button', { name: t.doc.embed.database.insert, exact: true })
+      if (!(await insert.isVisible()))
+        await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+      await insert.click()
+      await mine.locator('.db-picker-view').first().waitFor()
+      await arrived(mine)
+      await check(mine, l, width, 'database-picker')
+      await shot(mine, `${l}-${width}-database-picker`)
       await mine.goto(base + (paths.project ?? '/'))
       await settle(mine)
       await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
