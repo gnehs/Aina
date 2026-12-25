@@ -10,6 +10,8 @@ English · [繁體中文](zh-TW/data.md) · [日本語](ja/data.md) · [简体�
 
 `/data` is the only data volume, and everything is in it.
 
+To see how much disk each of your projects takes, and what takes it, open Settings → Storage. An admin also sees the size of everyone else’s projects, without their content, and the free disk space. Nothing can be deleted there.
+
 | Path | Contents |
 |---|---|
 | `aina.db` | Accounts, avatars, sessions, tokens, the list of projects and who can use them, automations (including what webhooks received and how the other side responded, kept for at most 30 days) and the fields in the password manager, encrypted |
