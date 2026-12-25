@@ -4,11 +4,7 @@ import {
   type Column,
   cellText,
   digestOf,
-  emptyConfig,
-  filterRows,
-  fitConfig,
   idsOf,
-  isLink,
   type Links,
   limits,
   linkColumns,
@@ -17,11 +13,9 @@ import {
   searchText,
   slots,
   sortFor,
-  sortRows,
   type TableRow,
   typeSpecs,
   type View,
-  type ViewConfig,
   withCells,
 } from '../../../../../server/src/kinds/database/model'
 import type { ApiFailure } from '../../../api/client'
@@ -31,6 +25,7 @@ import { failureOf, whyOf } from '../../../state/feedback'
 import type { StrandedWork } from '../../../state/stranded'
 import { text } from '../../../text'
 import { toTsv } from './clipboard'
+import { addPatch, applyPatch, namedIn, TableLook } from './look'
 import { type CellEdit, type CellNow, carry, changedSince, judge, type Theirs } from './rules'
 import { type Deed, type Step, Steps } from './steps'
 
@@ -125,14 +120,7 @@ export type TableState = {
   readonly refused: readonly Refusal[]
   readonly columns: readonly Column[]
   readonly views: readonly View[]
-  /** The view on screen, with what the person changed about it in `config`. */
-  readonly viewId: string
-  readonly config: ViewConfig
-  /** The rows to show, in order, with what the person typed already in them. */
-  readonly rows: readonly TableRow[]
   readonly total: number
-  /** How often something came in that was not already on screen: mostly what others did. */
-  readonly arrivals: number
   readonly canUndo: boolean
   readonly canRedo: boolean
   /** Set while there are unsaved changes and no right, or nowhere, to save them. */
@@ -212,29 +200,6 @@ export const unanswered = (f: ApiFailure) => f.code === 'network' || f.code === 
 export const newRowId = () =>
   `row_${[...crypto.getRandomValues(new Uint8Array(13))].map((b) => b.toString(16).padStart(2, '0')).join('')}`
 
-const applyPatch = (config: ViewConfig, { widths, summaries, date, end, cover, ...rest }: ViewPatch): ViewConfig => {
-  const merged = <V>(now: { readonly [k: string]: V }, patch: { readonly [k: string]: V | null } | undefined) =>
-    Object.fromEntries(Object.entries({ ...now, ...patch }).filter((e): e is [string, V] => e[1] !== null))
-  const laid = Object.entries({ date, end, cover }).filter(([, id]) => id !== undefined)
-  const next = {
-    ...config,
-    ...(rest as Partial<ViewConfig>),
-    widths: merged(config.widths, widths),
-    summaries: merged(config.summaries, summaries),
-    ...Object.fromEntries(laid),
-  }
-  return laid.some(([, id]) => id === null)
-    ? (Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null)) as ViewConfig)
-    : next
-}
-
-const namedIn = ({ filters, sorts, hidden, widths, summaries, date, end, cover }: ViewConfig) => [
-  ...[date, end, cover].flatMap((id) => id ?? []),
-  ...[...filters, ...sorts].map((x) => x.column),
-  ...hidden,
-  ...Object.keys(widths),
-  ...Object.keys(summaries),
-]
 /** The server refuses a change to the view that names a column nobody has any more, and all else in it. */
 function withColumns(patch: ViewPatch, known: ReadonlySet<string>): ViewPatch {
   const only = <V>(record: { readonly [k: string]: V }) =>
@@ -252,8 +217,9 @@ function withColumns(patch: ViewPatch, known: ReadonlySet<string>): ViewPatch {
 }
 
 /**
- * One open table: the server's rows, columns and view as last read (`basis`), and over them what
- * the person changed. The screen shows both together at once; saves send only the changes, one at a
+ * One open table: the server's rows, columns and views as last read (`basis`), and over them what
+ * the person changed. There is one for each table, however many places on screen show it: what each of
+ * those shows is its `TableLook`. They show both together at once; saves send only the changes, one at a
  * time. A refused save reads what is there now: changes to other cells are kept and sent again, and
  * only a cell that someone else changed too is put to the person. A session outlives its page while
  * something in it is unsaved.
@@ -271,24 +237,17 @@ export class TableSession {
   /** By column: rows and files picked here that the server has not named yet. */
   private readonly picked = new Map<string, Map<string, Ref>>()
   private views: readonly View[] = []
-  /** The view the person chose; the first one while that is not there. */
-  private chosen: string | null = null
 
   private readonly steps = new Steps()
   private pending = new Map<string, Pending>()
   private deletes = new Map<string, Removed>()
   /** Changes to views, by view. */
-  private arrivals = 0
   private viewPatches = new Map<string, ViewPatch>()
-  /** How someone who may only look has arranged them for themselves. Never sent, and let go when they may change it. */
-  private ownViews = new Map<string, ViewPatch>()
-  /** A viewer may filter and resize for themselves; it is never sent. */
+  /** What a viewer filters and resizes is their look's own, and is never sent. */
   private editable = false
 
-  /** The ids shown, in order. Kept while the person types, so a row does not jump or vanish under them. */
-  private shown: string[] = []
-  /** Rows touched here stay in view until the filters or sorting change. */
-  private pinned = new Set<string>()
+  /** What is showing this table. */
+  private readonly looks = new Set<TableLook>()
 
   private queue: Promise<unknown> = Promise.resolve()
   private viewTimer: (() => void) | null = null
@@ -301,11 +260,7 @@ export class TableSession {
     refused: [],
     columns: [],
     views: [],
-    viewId: '',
-    config: emptyConfig,
-    rows: [],
     total: 0,
-    arrivals: 0,
     canUndo: false,
     canRedo: false,
     stranded: null,
@@ -315,10 +270,34 @@ export class TableSession {
   constructor(private readonly link: Link) {}
 
   /**
-   * Set by the page: puts what is in an editor that is still open with the other changes here. False when
-   * it cannot be read as what the column holds, and so would be lost with the page.
+   * Puts what is in editors that are still open with the other changes here. False when one of them
+   * cannot be read as what its column holds, and so would be lost with the page.
    */
-  takeOpen: () => boolean = () => true
+  takeOpen(): boolean {
+    // Each of them is asked, also after one has said no.
+    return [...this.looks].map((look) => look.takeOpen()).every(Boolean)
+  }
+
+  /** One more place that shows this table, starting with this view. `close` it when it goes. */
+  look(viewId: string | null): TableLook {
+    const look = new TableLook(
+      this,
+      {
+        columns: () => this.columns,
+        views: () => this.views,
+        patch: (id) => this.viewPatches.get(id),
+        row: (id) => this.withEdits(id),
+        ordered: () => this.ordered(),
+      },
+      viewId,
+    )
+    this.looks.add(look)
+    return look
+  }
+  /** For `TableLook.close`. */
+  forget(look: TableLook) {
+    this.looks.delete(look)
+  }
 
   subscribe = (l: () => void) => {
     this.listeners.add(l)
@@ -327,7 +306,9 @@ export class TableSession {
   snapshot = () => this.state
   private set(patch: Partial<TableState>) {
     this.state = { ...this.state, ...patch }
+    for (const look of this.looks) look.merge()
     for (const l of this.listeners) l()
+    for (const look of this.looks) look.tell()
   }
 
   get ready() {
@@ -339,9 +320,10 @@ export class TableSession {
     if (editable === this.editable) return
     if (!editable && this.ready) this.strand('readOnly')
     this.editable = editable
-    if (editable && this.ownViews.size) {
-      this.ownViews.clear()
-      this.arrange()
+    if (editable) {
+      const arranged = [...this.looks].filter((look) => look.dropOwn())
+      for (const look of arranged) look.arrange()
+      if (arranged.length) this.render()
     }
     if (editable && this.state.stranded) this.set({ stranded: null })
     if (editable) void this.save()
@@ -447,35 +429,18 @@ export class TableSession {
     return ids
   }
 
-  /** Filters and sorts from scratch; `render` alone only redraws the rows already shown. */
+  /** Every look filters and sorts from scratch; `render` alone only redraws the rows each already shows. */
   private arrange() {
-    const config = this.shownConfig()
-    const all = this.ordered().flatMap((id) => this.withEdits(id) ?? [])
-    const kept = new Set(filterRows(all, this.columns, config.filters, config.match).map((r) => r.id))
-    const rows = all.filter((r) => kept.has(r.id) || this.pinned.has(r.id))
-    this.shown = sortRows(rows, this.columns, config.sorts).map((r) => r.id)
+    for (const look of this.looks) look.arrange()
     this.render()
   }
 
-  private shownConfig(): ViewConfig {
-    const view = this.view()
-    if (!view) return emptyConfig
-    const patches = [this.viewPatches.get(view.id), this.ownViews.get(view.id)]
-    return fitConfig(
-      patches.reduce((config, patch) => (patch ? applyPatch(config, patch) : config), view.config),
-      this.columns,
-    )
-  }
-  private view(): View | undefined {
-    return this.views.find((v) => v.id === this.chosen) ?? this.views[0]
-  }
-
-  private render(patch: Partial<TableState> = {}) {
-    const rows = this.shown.flatMap((id) => this.withEdits(id) ?? [])
+  private render() {
+    for (const look of this.looks) look.draw()
     const created = [...this.pending].filter(([id, p]) => p.create && !this.server.has(id)).length
     const total = this.server.size + created - [...this.deletes.keys()].filter((id) => this.server.has(id)).length
-    const seen = { columns: this.columns, views: this.views, viewId: this.view()?.id ?? '', config: this.shownConfig() }
-    this.set({ rows, total, ...seen, refused: this.refusals(), ...this.travels(), ...patch })
+    const seen = { columns: this.columns, views: this.views }
+    this.set({ total, ...seen, refused: this.refusals(), ...this.travels() })
   }
 
   private refusals(): readonly Refusal[] {
@@ -498,7 +463,7 @@ export class TableSession {
   }
 
   private travels() {
-    return { arrivals: this.arrivals, canUndo: this.steps.done.length > 0, canRedo: this.steps.undone.length > 0 }
+    return { canUndo: this.steps.done.length > 0, canRedo: this.steps.undone.length > 0 }
   }
 
   row(id: string): TableRow | null {
@@ -620,43 +585,17 @@ export class TableSession {
         if (had?.rev === row.rev && had.pos === row.pos) next.set(id, had)
       }
     }
-    const before = this.shown.map((id) => this.withEdits(id))
-    const [stored, columns, config] = [this.stored, this.columns, JSON.stringify(this.view())]
+    const before = [...this.looks].map((look) => [look, look.seen()] as const)
+    const stored = this.stored
     const had = this.server
     this.take(read, next)
     const back = this.rebase(had)
-    const onScreen = new Set(this.shown)
-    const same =
-      !back &&
-      stored === this.stored &&
-      !this.reordering(columns) &&
-      JSON.stringify(this.view()) === config &&
-      ((this.view()?.config.sorts.length ?? 0) > 0 ||
-        String(this.shown) === String(this.ordered().filter((id) => onScreen.has(id)))) &&
-      [...next.keys()].every((id) => had.has(id) || this.shown.includes(id)) &&
-      this.shown.every((id, i) => {
-        const [a, b] = [before[i], this.withEdits(id)]
-        return a === b || (a && b && sameCells(a.cells, b.cells))
-      })
     // The person's own save coming back is no reason to filter and sort again under their hands.
-    if (same) this.render()
-    else {
-      this.arrivals++
-      this.arrange()
+    for (const [look, seen] of before) {
+      if (back || stored !== this.stored || !look.stays(seen, had, next)) look.arrive()
     }
+    this.render()
     return true
-  }
-
-  /** Whether the rows may belong in another order, or in another selection, because what they link to has another name now. */
-  private reordering(before: readonly Column[]): boolean {
-    if (before === this.columns) return false
-    const { filters, sorts } = this.shownConfig()
-    const by = new Set([...filters, ...sorts].map((x) => x.column))
-    return before.some((c) => {
-      if (!by.has(c.id) || !isLink(c)) return false
-      const now = new Map(this.columns.find((x) => x.id === c.id)?.refs?.map((r) => [r.id, r.name]))
-      return (c.refs ?? []).some((r) => now.get(r.id) !== r.name)
-    })
   }
 
   /**
@@ -676,7 +615,7 @@ export class TableSession {
       // What they typed before deleting it goes on as if they had not; the clash keeps its own record of it.
       const own = removed.own && { ...removed.own, cells: new Map(removed.own.cells) }
       if (own) this.pending.set(id, own)
-      this.pinned.add(id)
+      this.pin(id)
       fresh.push(...removed.clashes, { kind: 'row', rowId: id, label: this.labelOf(id), changed, who: null, removed })
       back = true
     }
@@ -773,8 +712,18 @@ export class TableSession {
     const p = this.pending.get(id) ?? { create: null, move: null, by: null, cells: new Map() }
     this.pending.set(id, p)
     this.touch(id)
-    this.pinned.add(id)
+    this.pin(id)
     return p
+  }
+
+  /** A row touched here stays in every look until that one's view, filters or sorting change. */
+  private pin(id: string) {
+    for (const look of this.looks) look.pin(id)
+  }
+
+  /** A row changed in one place may be what another one is filtering for. */
+  private admit(ids: readonly string[]) {
+    for (const look of this.looks) look.admit(ids)
   }
 
   /** One thing to undo, for a change that takes several calls. It counts from the first that does something. */
@@ -788,6 +737,7 @@ export class TableSession {
   edit(rowId: string, column: Column, value: CellValue | null, seen: CellValue | null, step?: Step) {
     if (sameValue(value, seen) || column.inverseOf) return
     if (!this.put(rowId, column, value, seen, step ?? this.step('edit', { row: rowId, col: column.id }))) return
+    this.admit([rowId])
     this.render()
     this.keep()
     void this.save()
@@ -799,6 +749,7 @@ export class TableSession {
       const now = this.withEdits(rowId)?.cells[column.id] ?? null
       if (!sameValue(value, now)) this.put(rowId, column, value, now, step)
     }
+    this.admit(cells.map((c) => c.rowId))
     this.render()
     this.keep()
     void this.save()
@@ -841,9 +792,7 @@ export class TableSession {
   create(after: string | null | undefined, step = this.step('add')): string {
     const id = newRowId()
     this.place(id, { create: 'new', move: { after }, by: this.steps.use(step), cells: new Map() }, after)
-    const at = after === undefined ? 0 : after === null ? 0 : this.shown.indexOf(after) + 1
-    const known = after === null || at > 0
-    this.shown = known ? this.shown.toSpliced(at, 0, id) : [...this.shown, id]
+    for (const look of this.looks) look.insert(id, after)
     this.render()
     void this.save()
     return id
@@ -859,7 +808,7 @@ export class TableSession {
         undefined,
       )
     }
-    this.shown = [...this.shown, ...ids]
+    for (const look of this.looks) look.append(ids)
     this.render()
     void this.save()
     return ids
@@ -881,7 +830,7 @@ export class TableSession {
     }
     this.pending.set(id, p)
     this.touch(id)
-    this.pinned.add(id)
+    this.pin(id)
   }
 
   /**
@@ -932,7 +881,7 @@ export class TableSession {
     }
     this.closeGap(rowId)
     this.pending.delete(rowId)
-    this.shown = this.shown.filter((id) => id !== rowId)
+    for (const look of this.looks) look.drop(rowId)
     // One that never went out is simply forgotten. One that may have arrived is deleted once a read shows it there.
     if (own?.create !== 'new') this.deletes.set(rowId, removed)
     this.set({ clashes: this.state.clashes.filter((c) => c.rowId !== rowId) })
@@ -1083,13 +1032,13 @@ export class TableSession {
     void this.save()
   }
 
-  /** The refused cells, as they can be pasted into this table or any other. */
-  refusedText(step: Step): string {
+  /** The refused cells, as they can be pasted into this table or any other, in the order of `order`. */
+  refusedText(step: Step, order: readonly string[]): string {
     const mine = [...this.pending].flatMap(([id, p]) => {
       const cells = new Map([...p.cells].filter(([, e]) => e.by === step))
       return cells.size ? [[id, cells] as const] : []
     })
-    const at = new Map(this.shown.map((id, i) => [id, i]))
+    const at = new Map(order.map((id, i) => [id, i]))
     mine.sort(([a], [b]) => (at.get(a) ?? 0) - (at.get(b) ?? 0))
     const columns = this.columns.filter((c) => mine.some(([, cells]) => cells.has(c.id)))
     return toTsv(mine.map(([, cells]) => columns.map((c) => cellText(cells.get(c.id)?.value ?? undefined, c))))
@@ -1106,7 +1055,7 @@ export class TableSession {
         else {
           this.closeGap(id)
           this.pending.delete(id)
-          this.shown = this.shown.filter((x) => x !== id)
+          for (const look of this.looks) look.drop(id)
           continue
         }
       }
@@ -1361,24 +1310,15 @@ export class TableSession {
 
   // The view and the columns
 
-  /** Shows another view. Which one is each person's own business; before the table is read, it is the one to open with. */
-  selectView(viewId: string) {
-    if (this.view()?.id === viewId) return
-    this.chosen = viewId
-    if (!this.ready) return
-    this.pinned.clear()
-    this.arrange()
-  }
-
-  /** Adds, renames, moves or deletes a view; an added one is shown. Null when that did not happen. */
-  changeView(change: ViewChange, step = this.step('view')): Promise<{ changeId: string | null } | null> {
+  /** For `TableLook.changeView`: a view added from there is the one it shows. */
+  changeView(from: TableLook, change: ViewChange, step: Step): Promise<{ changeId: string | null } | null> {
     return this.run(async () => {
       await this.saveNow()
       const done = await this.insist((basis) => this.writes.changeView({ basis, change }))
       if (!done) return null
       const { viewId, changeId } = done
       this.became(step, changeId)
-      if (change.op === 'add') this.chosen = viewId
+      if (change.op === 'add') from.chosen = viewId
       if (change.op === 'delete') this.viewPatches.delete(viewId)
       await this.syncNow().catch(() => undefined)
       this.arrange()
@@ -1386,30 +1326,20 @@ export class TableSession {
     })
   }
 
-  setView(patch: ViewPatch) {
-    const id = this.view()?.id
-    if (id === undefined) return
-    const patches = this.editable ? this.viewPatches : this.ownViews
-    patches.set(id, addPatch(patches.get(id) ?? null, patch))
+  /** For `TableLook.setView`. What someone who may edit sets is everyone's, and so is every look's at that view. */
+  setView(from: TableLook, viewId: string, patch: ViewPatch) {
+    if (this.editable) this.viewPatches.set(viewId, addPatch(this.viewPatches.get(viewId), patch))
+    else from.keepOwn(viewId, patch)
     if (patch.filters || patch.sorts || patch.match) {
-      this.pinned.clear()
-      this.arrange()
-    } else this.render()
+      for (const look of this.editable ? this.looks : [from]) if (look.viewId === viewId) look.refilter()
+    }
+    this.render()
     if (!this.editable) return
     this.viewTimer?.()
     this.viewTimer = this.link.later(VIEW_QUIET_MS, () => {
       this.viewTimer = null
       void this.save()
     })
-  }
-
-  /** Shows a row the filters would leave out, for a search that led to it. False when there is no such row. */
-  reveal(rowId: string): boolean {
-    if (!this.withEdits(rowId)) return false
-    if (this.shown.includes(rowId)) return true
-    this.pinned.add(rowId)
-    this.arrange()
-    return true
   }
 
   /** What changing the columns this way would do, without doing it. null: it could not be asked. */
@@ -1460,8 +1390,8 @@ export class TableSession {
     this.became(step, done.changeId)
     // It is done, whether or not it can be read just now; the next read shows it.
     await this.syncNow().catch(() => undefined)
-    this.pinned.clear()
-    this.arrange()
+    for (const look of this.looks) look.refilter()
+    this.render()
     return done
   }
 
@@ -1479,18 +1409,4 @@ export class TableSession {
       }
     }
   }
-}
-
-function addPatch(earlier: ViewPatch | null, { widths, summaries, ...rest }: ViewPatch): ViewPatch {
-  return {
-    ...earlier,
-    ...rest,
-    ...(widths ? { widths: { ...earlier?.widths, ...widths } } : {}),
-    ...(summaries ? { summaries: { ...earlier?.summaries, ...summaries } } : {}),
-  }
-}
-
-function sameCells(a: Cells, b: Cells): boolean {
-  const keys = Object.keys(a)
-  return keys.length === Object.keys(b).length && keys.every((k) => sameValue(a[k], b[k]))
 }

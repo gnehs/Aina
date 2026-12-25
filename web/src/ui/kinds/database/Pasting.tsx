@@ -17,9 +17,9 @@ import { text } from '../../../text'
 import { type Clip, copyCells, type Grabbed, putCells, readClip } from './clipboard'
 import type { Area, GridHandle } from './Grid'
 import { refOfFile } from './linked'
+import type { TableLook } from './look'
 import { type Cut, carried, layOut, type Miss, most, namesIn, readSpots, type Spot } from './paste'
 import { writable } from './rules'
-import type { TableSession } from './session'
 import type { Step } from './steps'
 
 const t = text.database.paste
@@ -57,18 +57,19 @@ async function lookUp(projectId: ProjectId, column: Column, names: ReadonlySet<s
 export function usePasting({
   projectId,
   nodeId,
-  session,
+  look,
   grid,
   shown,
   onUndo,
 }: {
   projectId: ProjectId
   nodeId: string
-  session: TableSession
+  look: TableLook
   grid: RefObject<GridHandle | null>
   shown: readonly Column[]
   onUndo: (step: Step) => void
 }) {
+  const { session } = look
   const [report, setReport] = useState<Report | null>(null)
   /** The row a paste asked for from its menu begins at. */
   const [asking, setAsking] = useState<string | null>(null)
@@ -115,7 +116,7 @@ export function usePasting({
   }
 
   const paste = async (clip: Clip, area: Pick<Area, 'line' | 'rows' | 'columns'>) => {
-    const { rows, total } = session.snapshot()
+    const { rows, total } = look.snapshot()
     const first = shown.findIndex((c) => c.id === area.columns[0]?.id)
     const target = { projectId, nodeId, line: area.line, columns: shown.slice(first) }
     if (clip.words.length > most.rows) return notify(t.tooMany(most.rows), { type: 'warning' })
@@ -196,7 +197,7 @@ export function usePasting({
           onPaste={(clip) => {
             setAsking(null)
             // Where the row is now: others may have added some above it meanwhile.
-            const line = session.snapshot().rows.findIndex((r) => r.id === asking)
+            const line = look.snapshot().rows.findIndex((r) => r.id === asking)
             if (line === -1) notify(t.nowhere, { type: 'warning' })
             else void paste(clip, { line, rows: [], columns: shown.slice(0, 1) })
           }}

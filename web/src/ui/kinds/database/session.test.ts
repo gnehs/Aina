@@ -16,12 +16,21 @@ import { createWorld } from '../../../../../server/src/testing/world'
 import { ApiError, type ApiFailure } from '../../../api/client'
 import type { Output } from '../../../api/contract'
 import { failureOf } from '../../../api/failure'
+import type { TableLook } from './look'
 import { fits, judge } from './rules'
 import { type ColumnOp, type Link, type Preview, TableSession } from './session'
 
 afterAll(cleanupTempDirs)
 
 type Rows = Extract<Output<'database.rows'>, { unchanged: false }>
+
+/** The one look each session here has, as the database's page has one. Made before anything happens to the table. */
+const looks = new WeakMap<TableSession, TableLook>()
+function on(s: TableSession): TableLook {
+  const look = looks.get(s) ?? s.look(null)
+  looks.set(s, look)
+  return look
+}
 
 function random(seed: number) {
   let s = seed
@@ -133,6 +142,7 @@ async function setup(seed = 1) {
   }
   const open = async () => {
     const s = new TableSession(link)
+    on(s)
     s.setEditable(true)
     await through(s.load())
     return s
@@ -166,9 +176,10 @@ describe('one table, step by step', () => {
     const { link, through, server, id, close } = await named('清水寺')
     const before = await server()
     const s = new TableSession({ ...link, write: null })
+    on(s)
     s.setEditable(true)
     await through(s.load())
-    s.setView({ sorts: [{ column: 'col_name', desc: true }] })
+    on(s).setView({ sorts: [{ column: 'col_name', desc: true }] })
     s.edit(id, columnOf(s, 'col_name'), '改了', '清水寺')
     s.flush()
     await through(s.save())
@@ -316,7 +327,7 @@ describe('one table, step by step', () => {
     expect(rows.filter((r) => String(r.cells.col_name).startsWith('第'))).toHaveLength(39)
     expect(rows.find((r) => r.id === ids[7])?.cells).toEqual({})
     const [first, second] = a.snapshot().refused
-    if (first) expect(a.refusedText(first.step)).toBe('禁字一')
+    if (first) expect(on(a).refusedText(first.step)).toBe('禁字一')
     if (second) a.abandon(second.step)
     expect(a.row(id)?.cells.col_name).toBe('清水寺')
     // Typing something that fits in the cell is as good as an answer.
@@ -330,8 +341,8 @@ describe('one table, step by step', () => {
   test('undoing what would leave no view says so, and not that someone changed it', async () => {
     const { through, a, close } = await named('清水寺')
     const adding = a.step('view')
-    await through(a.changeView({ op: 'add', name: '月曆', type: 'calendar' }, adding))
-    await through(a.changeView({ op: 'delete', viewId: 'view_table' }))
+    await through(on(a).changeView({ op: 'add', name: '月曆', type: 'calendar' }, adding))
+    await through(on(a).changeView({ op: 'delete', viewId: 'view_table' }))
     expect(await through(a.undo(adding))).toMatchObject({ kind: 'refused', rule: '這是最後一個版面，不能刪除' })
     expect(a.snapshot().views.map((v) => v.name)).toEqual(['月曆'])
     close()
@@ -355,9 +366,12 @@ describe('one table, step by step', () => {
     a.pick(near, [{ id: last, name: '錦市場' }])
     a.edit(other, columnOf(a, near), [last], null)
     await through(a.save())
-    a.setView({ sorts: [{ column: near, desc: false }] })
+    on(a).setView({ sorts: [{ column: near, desc: false }] })
     await through(a.save())
-    const order = () => a.snapshot().rows.map((r) => r.id)
+    const order = () =>
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id)
     const before = order()
     const b = await open()
     b.edit(other, columnOf(b, 'col_name'), '鷹峯', '嵐山')
@@ -375,60 +389,90 @@ describe('one table, step by step', () => {
     const other = a.create(undefined)
     a.edit(other, name, '嵐山', null)
     await through(a.save())
-    a.setView({ filters: [{ column: 'col_name', op: 'contains', value: '寺' }] })
+    on(a).setView({ filters: [{ column: 'col_name', op: 'contains', value: '寺' }] })
     await through(a.save())
-    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id])
-    const arrivals = a.snapshot().arrivals
+    expect(
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id),
+    ).toEqual([id])
+    const arrivals = on(a).snapshot().arrivals
     a.edit(id, name, '清水坂', '清水寺')
     await through(a.save())
     await through(a.sync())
-    expect([a.snapshot().rows.map((r) => r.id), a.snapshot().arrivals]).toEqual([[id], arrivals])
+    expect([
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id),
+      on(a).snapshot().arrivals,
+    ]).toEqual([[id], arrivals])
     // Someone else's change is what filters and sorts again, and the row touched here is still kept.
     const b = await open()
-    b.selectView('view_table')
-    b.setView({ filters: [] })
+    on(b).select('view_table')
+    on(b).setView({ filters: [] })
     b.edit(other, columnOf(b, 'col_name'), '龍安寺', '嵐山')
     await through(b.save())
     await through(a.sync())
-    expect([a.snapshot().rows.map((r) => r.id), a.snapshot().arrivals]).toEqual([[id, other], arrivals + 1])
-    a.setView({ filters: [{ column: 'col_name', op: 'contains', value: '寺' }] })
-    expect(a.snapshot().rows.map((r) => r.id)).toEqual([other])
-    expect(a.reveal(id)).toBe(true)
-    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id, other])
-    expect(a.reveal('row_none')).toBe(false)
+    expect([
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id),
+      on(a).snapshot().arrivals,
+    ]).toEqual([[id, other], arrivals + 1])
+    on(a).setView({ filters: [{ column: 'col_name', op: 'contains', value: '寺' }] })
+    expect(
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id),
+    ).toEqual([other])
+    expect(on(a).reveal(id)).toBe(true)
+    expect(
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id),
+    ).toEqual([id, other])
+    expect(on(a).reveal('row_none')).toBe(false)
     close()
   })
 
   test('the view chosen before the table is read is the one it opens with', async () => {
     const { link, through, a, close } = await named('清水寺')
-    await through(a.changeView({ op: 'add', name: '圖庫', type: 'gallery' }))
-    const added = a.snapshot().viewId
+    await through(on(a).changeView({ op: 'add', name: '圖庫', type: 'gallery' }))
+    const added = on(a).snapshot().viewId
     const s = new TableSession(link)
-    s.selectView(added)
+    on(s).select(added)
     await through(s.load())
-    expect(s.snapshot().viewId).toBe(added)
+    expect(on(s).snapshot().viewId).toBe(added)
     close()
   })
 
   test('each view keeps what is changed in it, and one deleted under someone gives way to the first', async () => {
     const { open, through, server, a, id, close } = await named('清水寺')
-    await through(a.changeView({ op: 'add', name: '沒有日期的', type: 'gallery' }))
-    const added = a.snapshot().viewId
-    a.setView({ filters: [{ column: 'col_date', op: 'not_empty' }] })
+    await through(on(a).changeView({ op: 'add', name: '沒有日期的', type: 'gallery' }))
+    const added = on(a).snapshot().viewId
+    on(a).setView({ filters: [{ column: 'col_date', op: 'not_empty' }] })
     // Gone to another view before the change went out.
-    a.selectView('view_table')
-    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id])
-    a.setView({ widths: { col_name: 300 } })
+    on(a).select('view_table')
+    expect(
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id),
+    ).toEqual([id])
+    on(a).setView({ widths: { col_name: 300 } })
     a.flush()
     await through(a.save())
     const b = await open()
-    b.selectView(added)
-    expect([b.snapshot().rows.length, b.snapshot().config.widths]).toEqual([0, {}])
-    await through(a.changeView({ op: 'delete', viewId: added }))
-    b.setView({ hidden: ['col_type'] })
+    on(b).select(added)
+    expect([on(b).snapshot().rows.length, on(b).snapshot().config.widths]).toEqual([0, {}])
+    await through(on(a).changeView({ op: 'delete', viewId: added }))
+    on(b).setView({ hidden: ['col_type'] })
     b.flush()
     await through(b.save())
-    expect([b.snapshot().viewId, b.snapshot().rows.length, b.snapshot().save.kind]).toEqual(['view_table', 1, 'saved'])
+    expect([on(b).snapshot().viewId, on(b).snapshot().rows.length, b.snapshot().save.kind]).toEqual([
+      'view_table',
+      1,
+      'saved',
+    ])
     expect(b.unsaved()).toBe(false)
     expect((await server()).views.map((v) => [v.id, v.config.widths])).toEqual([['view_table', { col_name: 300 }]])
     close()
@@ -539,7 +583,11 @@ describe('one table, step by step', () => {
     await through(a.save())
     await through(a.sync())
     expect((await server()).rows.map((r) => r.id)).toEqual([id])
-    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id])
+    expect(
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id),
+    ).toEqual([id])
     expect(a.unsaved()).toBe(false)
     close()
   })
@@ -593,7 +641,7 @@ describe('one table, step by step', () => {
     ]
     expect(shown((await server()).rows)).toEqual(want)
     const b = await open()
-    for (const s of [a, b]) expect(shown(s.snapshot().rows)).toEqual(want)
+    for (const s of [a, b]) expect(shown(on(s).snapshot().rows)).toEqual(want)
     expect(a.snapshot().clashes).toEqual([])
     close()
   })
@@ -616,7 +664,7 @@ describe('one table, step by step', () => {
     })
     // Meanwhile the row is there, with what was typed in it before it was deleted.
     const both = { col_name: '清水寺（早上）', col_date: '2026-04-01' }
-    expect(shown(a.snapshot().rows)).toEqual([[id, both]])
+    expect(shown(on(a).snapshot().rows)).toEqual([[id, both]])
     await through(a.save())
     expect(shown((await server()).rows)).toEqual([[id, both]])
 
@@ -637,7 +685,7 @@ describe('one table, step by step', () => {
     await through(a.save())
     await through(back())
     await through(a.save())
-    expect(a.snapshot()).toMatchObject({ clashes: [], rows: [{ id, cells: { col_date: '2026-04-01' } }] })
+    expect(on(a).snapshot()).toMatchObject({ clashes: [], rows: [{ id, cells: { col_date: '2026-04-01' } }] })
     expect((await server()).rows.map((r) => r.cells)).toEqual([{ col_name: '清水寺', col_date: '2026-04-01' }])
     close()
   })
@@ -661,7 +709,7 @@ describe('one table, step by step', () => {
     const b = await open()
     await through(b.change([{ op: 'delete', column: 'col_date' }]))
     const filter = { column: 'col_name', op: 'contains', value: '清水' } as const
-    a.setView({
+    on(a).setView({
       filters: [filter, { column: 'col_date', op: 'empty' }],
       widths: { col_name: 300, col_date: 222 },
     })
@@ -669,7 +717,7 @@ describe('one table, step by step', () => {
     await through(a.save())
     expect(a.snapshot().save).toEqual({ kind: 'saved' })
     expect(a.unsaved()).toBe(false)
-    expect((await open()).snapshot().config).toMatchObject({ filters: [filter], widths: { col_name: 300 } })
+    expect(on(await open()).snapshot().config).toMatchObject({ filters: [filter], widths: { col_name: 300 } })
     close()
   })
 
@@ -678,16 +726,16 @@ describe('one table, step by step', () => {
     a.create(undefined)
     await through(a.save())
     a.setEditable(false)
-    a.setView({ filters: [{ column: 'col_name', op: 'contains', value: '清水' }], widths: { col_name: 300 } })
-    expect(a.snapshot().rows).toHaveLength(1)
+    on(a).setView({ filters: [{ column: 'col_name', op: 'contains', value: '清水' }], widths: { col_name: 300 } })
+    expect(on(a).snapshot().rows).toHaveLength(1)
     a.setEditable(true)
-    expect(a.snapshot().rows).toHaveLength(2)
+    expect(on(a).snapshot().rows).toHaveLength(2)
     expect(a.unsaved()).toBe(false)
     // What they change from now on is for everyone, and brings nothing of the other along.
-    a.setView({ widths: { col_date: 222 } })
+    on(a).setView({ widths: { col_date: 222 } })
     await happen(20)
     await through(a.save())
-    const { config } = (await open()).snapshot()
+    const { config } = on(await open()).snapshot()
     expect(config).toMatchObject({ filters: [], widths: { col_date: 222 } })
     expect(config.widths.col_name).not.toBe(300)
     close()
@@ -732,7 +780,11 @@ describe('one table, step by step', () => {
     await through(back())
     await through(a.save())
     expect((await server()).rows.map((r) => r.id)).toEqual([id])
-    expect(a.snapshot().rows.map((r) => r.id)).toEqual([id])
+    expect(
+      on(a)
+        .snapshot()
+        .rows.map((r) => r.id),
+    ).toEqual([id])
     close()
   })
 
@@ -858,7 +910,7 @@ describe('undo', () => {
   /** What the server has, and what is on screen, which must not differ. */
   const both = async (a: TableSession, server: () => Promise<Rows>) => {
     const now = shown([...(await server()).rows].sort((x, y) => (x.pos < y.pos ? -1 : 1)))
-    expect(shown(a.snapshot().rows)).toEqual(now)
+    expect(shown(on(a).snapshot().rows)).toEqual(now)
     return now.map(([, cells]) => cells)
   }
 
@@ -983,7 +1035,7 @@ describe('two people, a bad network', () => {
     net.loss = 0.2
     for (let i = 0; i < 80; i++) {
       const s = chance(0.7) ? a : b
-      const { rows } = s.snapshot()
+      const { rows } = on(s).snapshot()
       const [row, other] = [rows[int(rows.length)], rows[int(rows.length)]]
       const what = int(100)
       if (!row || !other || what < 10) s.create(chance(0.5) ? other?.id : undefined)
@@ -1013,7 +1065,7 @@ describe('two people, a bad network', () => {
     for (const s of [a, b]) {
       expect(s.snapshot().save).not.toMatchObject({ kind: 'failed' })
       expect(s.unsaved()).toBe(false)
-      expect(shown(s.snapshot().rows)).toEqual(now)
+      expect(shown(on(s).snapshot().rows)).toEqual(now)
     }
     close()
   })
@@ -1035,7 +1087,7 @@ describe('two people, a bad network', () => {
         const mine = chance(0.5)
         const s = mine ? a : b
         const column = mine ? 'col_name' : budget
-        const { rows } = s.snapshot()
+        const { rows } = on(s).snapshot()
         const any = () => rows[int(rows.length)]
         const [row, other] = [any(), any()]
         const what = int(100)
@@ -1056,7 +1108,7 @@ describe('two people, a bad network', () => {
 
       const now = await server()
       for (const s of [a, b]) {
-        const state = s.snapshot()
+        const state = on(s).snapshot()
         expect(state.save).not.toMatchObject({ kind: 'failed' })
         expect(shown(state.rows)).toEqual(shown([...now.rows].sort((x, y) => (x.pos < y.pos ? -1 : 1))))
         expect(state.clashes.filter((c) => !removed.has(c.rowId))).toEqual([])
@@ -1191,7 +1243,7 @@ describe('two people, a bad network', () => {
       let names = 0
       for (let i = 0; i < 90; i++) {
         const s = chance(0.5) ? a : b
-        const { rows, columns: all } = s.snapshot()
+        const { rows, columns: all } = on(s).snapshot()
         const columns = all.filter((c) => c.type === 'text' || c.type === 'number')
         const row = rows[int(rows.length)]
         const column = columns[int(columns.length)]
@@ -1250,7 +1302,7 @@ describe('two people, a bad network', () => {
         expect(s.snapshot()).toMatchObject({ clashes: [], stranded: null, columns: now.columns })
         expect(s.snapshot().save).not.toMatchObject({ kind: 'failed' })
         expect(s.unsaved()).toBe(false)
-        expect(shown(s.snapshot().rows)).toEqual(shown(ordered))
+        expect(shown(on(s).snapshot().rows)).toEqual(shown(ordered))
       }
       const stored = new Map(now.rows.map((r) => [r.id, r.cells]))
       // Undoing a deletion brings back what still has a column to go in.
