@@ -59,7 +59,7 @@ import {
   type ViewChange,
   type ViewPatch,
 } from './database/session'
-import { pastSession, sessionFor } from './database/sessions'
+import { pageLook, pastLook, sessionFor } from './database/sessions'
 import type { Step } from './database/steps'
 import { TableTabs } from './database/TableTabs'
 import { Timeline } from './database/Timeline'
@@ -170,17 +170,18 @@ function OpenTable({
   past: RestorePointId | null
 }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: another name is not another table
-  const session = useMemo(
-    () => (past ? pastSession(projectId, nodeId, table, past) : sessionFor(projectId, nodeId, table)),
+  const look = useMemo(
+    () => (past ? pastLook(projectId, nodeId, table, past) : pageLook(projectId, nodeId, table)),
     [projectId, nodeId, table.id, past],
   )
+  const { session } = look
   useEffect(() => {
     session.setEditable(editable)
     void session.open()
     return () => session.flush()
   }, [session, editable])
   usePolling(past ? null : session)
-  const state = useSyncExternalStore(session.subscribe, session.snapshot)
+  const state = useSyncExternalStore(look.subscribe, look.snapshot)
   const { columns, config, rows } = state
   const compact = useMediaQuery('(max-width: 640px), (pointer: coarse)')
   const layout = useMemo(() => layoutFor(compact), [compact])
@@ -219,11 +220,11 @@ function OpenTable({
   /** The editor that is open in the table or beside it. */
   const editorRef = useRef<OpenEditor | null>(null)
   useEffect(() => {
-    session.takeOpen = () => editorRef.current?.save() ?? true
+    look.takeOpen = () => editorRef.current?.save() ?? true
     return () => {
-      session.takeOpen = () => true
+      look.takeOpen = () => true
     }
-  }, [session])
+  }, [look])
   const [renaming, setRenaming] = useState<string | null>(null)
   const [options, setOptions] = useState<string | null>(null)
   const [relating, setRelating] = useState<string | null>(null)
@@ -401,7 +402,7 @@ function OpenTable({
   const viewChanged = useRef(false)
   const setView = (patch: ViewPatch) => {
     if (patch.filters || patch.sorts) viewChanged.current = true
-    session.setView(patch)
+    look.setView(patch)
   }
 
   /** Undoes the newest thing done here, or `step`, and says what became of that. */
@@ -466,7 +467,7 @@ function OpenTable({
       ...(step.changes.length ? { action: { label: t.row.undo, onAction: () => void travel('undo', step) } } : {}),
     })
   const pasting = usePasting({
-    ...{ projectId, nodeId, session, grid, shown },
+    ...{ projectId, nodeId, look, grid, shown },
     onUndo: (step) => void travel('undo', step),
   })
 
@@ -500,7 +501,7 @@ function OpenTable({
   const changeView = async (change: ViewChange) => {
     const name = change.op === 'delete' && state.views.find((v) => v.id === change.viewId)?.name
     const step = session.step('view')
-    const done = await session.changeView(change, step)
+    const done = await look.changeView(change, step)
     if (done && name) undoable(t.views.deleted(name), step)
   }
 
@@ -531,7 +532,7 @@ function OpenTable({
         void session.change([{ op: 'move', column: column.id, after: shown[i + 1]?.id ?? null }])
         return
       case 'hide':
-        return session.setView({ hidden: [...config.hidden, column.id] })
+        return look.setView({ hidden: [...config.hidden, column.id] })
       case 'delete':
         void changeColumn(column, { op: 'delete', column: column.id })
     }
@@ -584,11 +585,11 @@ function OpenTable({
     workspace.clearJump()
     const [first] = session.snapshot().columns
     if (!jump.blockId.startsWith('row_')) return grid.current?.focus({ row: HEAD, col: jump.blockId })
-    if (!first || !session.reveal(jump.blockId)) return notify(t.jump.gone, { type: 'warning' })
+    if (!first || !look.reveal(jump.blockId)) return notify(t.jump.gone, { type: 'warning' })
     setFlashing(jump.blockId)
     if (view !== 'table') return setOpened({ rowId: jump.blockId, field: null })
     requestAnimationFrame(() => grid.current?.focus({ row: jump.blockId, col: first.id }))
-  }, [jump, nodeId, table.id, ready, session, view])
+  }, [jump, nodeId, table.id, ready, session, look, view])
   useEffect(() => {
     if (!flashing) return
     const timer = setTimeout(() => setFlashing(null), FLASH_MS)
@@ -661,7 +662,7 @@ function OpenTable({
               columns={columns}
               config={config}
               editable={editable}
-              onSelect={(viewId) => session.selectView(viewId)}
+              onSelect={(viewId) => look.select(viewId)}
               onChange={(change) => void changeView(change)}
               onView={setView}
             />
@@ -684,7 +685,7 @@ function OpenTable({
         {state.clashes.length || state.refused.length ? (
           <ul className="db-clashes" aria-live="polite">
             {state.refused.map((r) => (
-              <RefusedCard key={r.step.n} refusal={r} session={session} />
+              <RefusedCard key={r.step.n} refusal={r} look={look} />
             ))}
             {state.clashes.map((c) =>
               c.kind === 'cell' ? (
@@ -750,7 +751,7 @@ function OpenTable({
                 if (element) openCell(at, element)
               }}
               onAddRow={() => addRow()}
-              onResize={(columnId, width) => session.setView({ widths: { [columnId]: width } })}
+              onResize={(columnId, width) => look.setView({ widths: { [columnId]: width } })}
               onMenu={(at, element) => {
                 if (at.row === HEAD || at.row === FOOT) onOpen(at, element)
                 else if (editable) void popovers.row.open({ payload: at.row, anchor: element })
@@ -863,7 +864,7 @@ function OpenTable({
           controller={popovers.summary}
           columns={shown}
           chosen={config.summaries}
-          onChoose={(columnId, kind) => session.setView({ summaries: { [columnId]: kind } })}
+          onChoose={(columnId, kind) => look.setView({ summaries: { [columnId]: kind } })}
         />
         <OptionsDialog
           column={columns.find((c) => c.id === options) ?? null}
@@ -1173,7 +1174,7 @@ export async function ahead(projectId: ProjectId, nodeId: NodeId) {
   const last = recallTable(nodeId)
   const table = tables.list.find((x) => x.id === last) ?? tables.list[0]
   if (!table) return
-  const session = sessionFor(projectId, nodeId, table)
+  const { session } = pageLook(projectId, nodeId, table)
   if (!session.ready) void session.open()
 }
 

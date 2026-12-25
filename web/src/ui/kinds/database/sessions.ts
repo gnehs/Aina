@@ -8,6 +8,7 @@ import { keepStranded } from '../../../state/stranded'
 import { hold } from '../../../state/unsaved'
 import { getWorkspace, nodeById, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
+import type { TableLook } from './look'
 import { type Link, TableSession, type Writes } from './session'
 import { type TableInfo, tookTables } from './tables'
 
@@ -86,8 +87,6 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId, { id, name }: T
   const known = sessions.get(id)
   if (known) return known
   const session = new TableSession(serverLink(projectId, nodeId, id))
-  const last = recallView(id)
-  if (last) session.selectView(last)
   let title = ''
   session.subscribe(() => {
     title = nodeById(nodeId)?.title ?? title
@@ -105,6 +104,19 @@ export function sessionFor(projectId: ProjectId, nodeId: NodeId, { id, name }: T
   return session
 }
 
+const pages = new WeakMap<TableSession, TableLook>()
+
+/**
+ * What the database's own page shows of a table. It is never closed, so that coming back finds the view
+ * and the rows as they were left.
+ */
+export function pageLook(projectId: ProjectId, nodeId: NodeId, table: TableInfo): TableLook {
+  const session = sessionFor(projectId, nodeId, table)
+  const look = pages.get(session) ?? session.look(recallView(table.id))
+  pages.set(session, look)
+  return look
+}
+
 /** A table as a restore point has it. It takes no edits, so nothing is lost when the page lets go of it. */
-export const pastSession = (projectId: ProjectId, nodeId: NodeId, { id }: TableInfo, at: RestorePointId) =>
-  new TableSession(serverLink(projectId, nodeId, id, at))
+export const pastLook = (projectId: ProjectId, nodeId: NodeId, { id }: TableInfo, at: RestorePointId) =>
+  new TableSession(serverLink(projectId, nodeId, id, at)).look(null)

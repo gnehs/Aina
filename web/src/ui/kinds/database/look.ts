@@ -1,0 +1,303 @@
+import {
+  type Cells,
+  type Column,
+  emptyConfig,
+  filterRows,
+  fitConfig,
+  isLink,
+  sameValue,
+  sortRows,
+  type TableRow,
+  type View,
+  type ViewConfig,
+} from '../../../../../server/src/kinds/database/model'
+import type { TableSession, TableState, ViewChange, ViewPatch } from './session'
+import type { Step } from './steps'
+
+/** What one place on screen shows of a table. */
+export type LookState = TableState & {
+  /** The view on screen, with what the person changed about it in `config`. */
+  readonly viewId: string
+  readonly config: ViewConfig
+  /** The rows to show, in order, with what the person typed already in them. */
+  readonly rows: readonly TableRow[]
+  /** How often something came in that was not already on screen: mostly what others did. */
+  readonly arrivals: number
+}
+type Own = Pick<LookState, 'viewId' | 'config' | 'rows' | 'arrivals'>
+
+/** What a look reads of its table: as it is this moment, which the table's snapshot need not be yet. */
+export type Table = {
+  columns(): readonly Column[]
+  views(): readonly View[]
+  /** What is being changed about a view for everyone, and not yet on the server. */
+  patch(viewId: string): ViewPatch | undefined
+  /** Every row's id in the table's own order. */
+  ordered(): string[]
+  /** A row with the person's changes in it; null when there is no such row. */
+  row(id: string): TableRow | null
+}
+
+/** What was on screen before something read was taken in. */
+type Seen = { readonly rows: readonly (TableRow | null)[]; readonly columns: readonly Column[]; readonly view: string }
+
+/**
+ * One place on screen that shows a table: which view, and which rows in which order. The rows, the
+ * unsaved changes and undo are the table's (`session`), which also tells each look when they change.
+ */
+export class TableLook {
+  /** The view the person chose; the first one while that is not there. */
+  chosen: string | null
+  /** The ids shown, in order. Kept while the person types, so a row does not jump or vanish under them. */
+  private ids: string[] = []
+  /** Rows touched stay in view until the view, filters or sorting change. */
+  private readonly pinned = new Set<string>()
+  /** How someone who may only look has arranged views for themselves. Never sent, and let go when they may change them. */
+  private readonly own = new Map<string, ViewPatch>()
+  private arrivals = 0
+  private drawn: Own = { viewId: '', config: emptyConfig, rows: [], arrivals: 0 }
+  private state!: LookState
+  private readonly listeners = new Set<() => void>()
+
+  /** Made by `TableSession.look`. */
+  constructor(
+    readonly session: TableSession,
+    private readonly table: Table,
+    viewId: string | null,
+  ) {
+    this.chosen = viewId
+    this.arrange()
+    this.draw()
+    this.merge()
+  }
+
+  /**
+   * Set by the screen: puts what is in an editor that is still open there with the other changes. False
+   * when it cannot be read as what the column holds, and so would be lost with the screen.
+   */
+  takeOpen: () => boolean = () => true
+
+  subscribe = (l: () => void) => {
+    this.listeners.add(l)
+    return () => this.listeners.delete(l)
+  }
+  snapshot = () => this.state
+
+  /** Nothing of the table comes here any more. */
+  close() {
+    this.session.forget(this)
+    this.listeners.clear()
+  }
+
+  // What the person does here
+
+  /** Shows another view. Which one is each person's own business; before the table is read, it is the one to open with. */
+  select(viewId: string) {
+    if (this.view()?.id === viewId) return
+    this.chosen = viewId
+    if (!this.session.ready) return
+    this.refilter()
+    this.redraw()
+  }
+
+  setView(patch: ViewPatch) {
+    const id = this.view()?.id
+    if (id !== undefined) this.session.setView(this, id, patch)
+  }
+
+  /** Adds, renames, moves or deletes a view; an added one is shown here. Null when that did not happen. */
+  changeView(change: ViewChange, step: Step = this.session.step('view')) {
+    return this.session.changeView(this, change, step)
+  }
+
+  /** Shows a row the filters would leave out, for a search that led to it. False when there is no such row. */
+  reveal(rowId: string): boolean {
+    if (!this.table.row(rowId)) return false
+    if (this.ids.includes(rowId)) return true
+    this.pinned.add(rowId)
+    this.arrange()
+    this.redraw()
+    return true
+  }
+
+  refusedText(step: Step): string {
+    return this.session.refusedText(step, this.ids)
+  }
+
+  // For the table: what happens to it, told to each of its looks
+
+  get viewId(): string | undefined {
+    return this.view()?.id
+  }
+
+  /** Filters and sorts from scratch. */
+  arrange() {
+    const columns = this.table.columns()
+    const config = this.config()
+    const all = this.table.ordered().flatMap((id) => this.table.row(id) ?? [])
+    const kept = new Set(filterRows(all, columns, config.filters, config.match).map((r) => r.id))
+    const rows = all.filter((r) => kept.has(r.id) || this.pinned.has(r.id))
+    this.ids = sortRows(rows, columns, config.sorts).map((r) => r.id)
+  }
+
+  /** As `arrange`, letting go of the rows that were only here because they had been touched. */
+  refilter() {
+    this.pinned.clear()
+    this.arrange()
+  }
+
+  /** Reads the rows it shows, without moving them. */
+  draw() {
+    const rows = this.ids.flatMap((id) => this.table.row(id) ?? [])
+    this.drawn = { viewId: this.view()?.id ?? '', config: this.config(), rows, arrivals: this.arrivals }
+  }
+
+  /** Puts its own together with the table's; `tell` then says so. */
+  merge() {
+    this.state = { ...this.session.snapshot(), ...this.drawn }
+  }
+  tell() {
+    for (const l of this.listeners) l()
+  }
+
+  pin(id: string) {
+    this.pinned.add(id)
+  }
+
+  /** A new row, after `after` (null: first). Last when that is undefined, or not shown here. */
+  insert(id: string, after: string | null | undefined) {
+    const at = typeof after === 'string' ? this.ids.indexOf(after) + 1 : 0
+    this.ids = after === null || at > 0 ? this.ids.toSpliced(at, 0, id) : [...this.ids, id]
+  }
+  append(ids: readonly string[]) {
+    this.ids = [...this.ids, ...ids]
+  }
+  drop(id: string) {
+    this.ids = this.ids.filter((x) => x !== id)
+  }
+
+  /** Rows just changed that the filters now let in, put where they belong without moving the others. */
+  admit(changed: readonly string[]) {
+    const there = new Set(this.ids)
+    const missing = changed.flatMap((id) => (there.has(id) ? [] : (this.table.row(id) ?? [])))
+    if (!missing.length) return
+    const columns = this.table.columns()
+    const { filters, match, sorts } = this.config()
+    for (const { id } of filterRows(missing, columns, filters, match)) {
+      there.add(id)
+      const rows = this.table.ordered().flatMap((x) => (there.has(x) ? (this.table.row(x) ?? []) : []))
+      const sorted = sortRows(rows, columns, sorts)
+      this.insert(id, sorted[sorted.findIndex((r) => r.id === id) - 1]?.id ?? null)
+    }
+  }
+
+  keepOwn(viewId: string, patch: ViewPatch) {
+    this.own.set(viewId, addPatch(this.own.get(viewId), patch))
+  }
+  /** Lets go of what was arranged only here. False when there was nothing. */
+  dropOwn(): boolean {
+    if (!this.own.size) return false
+    this.own.clear()
+    return true
+  }
+
+  seen(): Seen {
+    const rows = this.ids.map((id) => this.table.row(id))
+    return { rows, columns: this.table.columns(), view: JSON.stringify(this.view()) }
+  }
+
+  /** Whether what is on screen can stay where it is after `next` was read in place of `had`. */
+  stays(seen: Seen, had: ReadonlyMap<string, unknown>, next: ReadonlyMap<string, unknown>): boolean {
+    const onScreen = new Set(this.ids)
+    return (
+      !this.reordering(seen.columns) &&
+      JSON.stringify(this.view()) === seen.view &&
+      ((this.view()?.config.sorts.length ?? 0) > 0 ||
+        String(this.ids) === String(this.table.ordered().filter((id) => onScreen.has(id)))) &&
+      [...next.keys()].every((id) => had.has(id) || this.ids.includes(id)) &&
+      this.ids.every((id, i) => {
+        const [a, b] = [seen.rows[i], this.table.row(id)]
+        return a === b || (a && b && sameCells(a.cells, b.cells))
+      })
+    )
+  }
+
+  /** Something came in that was not on screen. */
+  arrive() {
+    this.arrivals++
+    this.arrange()
+  }
+
+  private redraw() {
+    this.draw()
+    this.merge()
+    this.tell()
+  }
+
+  private view(): View | undefined {
+    const views = this.table.views()
+    return views.find((v) => v.id === this.chosen) ?? views[0]
+  }
+
+  private config(): ViewConfig {
+    const view = this.view()
+    if (!view) return emptyConfig
+    const patches = [this.table.patch(view.id), this.own.get(view.id)]
+    return fitConfig(
+      patches.reduce((config, patch) => (patch ? applyPatch(config, patch) : config), view.config),
+      this.table.columns(),
+    )
+  }
+
+  /** Whether the rows may belong in another order, or in another selection, because what they link to has another name now. */
+  private reordering(before: readonly Column[]): boolean {
+    const columns = this.table.columns()
+    if (before === columns) return false
+    const { filters, sorts } = this.config()
+    const by = new Set([...filters, ...sorts].map((x) => x.column))
+    return before.some((c) => {
+      if (!by.has(c.id) || !isLink(c)) return false
+      const now = new Map(columns.find((x) => x.id === c.id)?.refs?.map((r) => [r.id, r.name]))
+      return (c.refs ?? []).some((r) => now.get(r.id) !== r.name)
+    })
+  }
+}
+
+export const applyPatch = (config: ViewConfig, { widths, summaries, date, end, cover, ...rest }: ViewPatch) => {
+  const merged = <V>(now: { readonly [k: string]: V }, patch: { readonly [k: string]: V | null } | undefined) =>
+    Object.fromEntries(Object.entries({ ...now, ...patch }).filter((e): e is [string, V] => e[1] !== null))
+  const laid = Object.entries({ date, end, cover }).filter(([, id]) => id !== undefined)
+  const next: ViewConfig = {
+    ...config,
+    ...(rest as Partial<ViewConfig>),
+    widths: merged(config.widths, widths),
+    summaries: merged(config.summaries, summaries),
+    ...Object.fromEntries(laid),
+  }
+  return laid.some(([, id]) => id === null)
+    ? (Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null)) as ViewConfig)
+    : next
+}
+
+/** Every column a view's settings name, whether or not it is still there. */
+export const namedIn = ({ filters, sorts, hidden, widths, summaries, date, end, cover }: ViewConfig) => [
+  ...[date, end, cover].flatMap((id) => id ?? []),
+  ...[...filters, ...sorts].map((x) => x.column),
+  ...hidden,
+  ...Object.keys(widths),
+  ...Object.keys(summaries),
+]
+
+export function addPatch(earlier: ViewPatch | undefined, { widths, summaries, ...rest }: ViewPatch): ViewPatch {
+  return {
+    ...earlier,
+    ...rest,
+    ...(widths ? { widths: { ...earlier?.widths, ...widths } } : {}),
+    ...(summaries ? { summaries: { ...earlier?.summaries, ...summaries } } : {}),
+  }
+}
+
+function sameCells(a: Cells, b: Cells): boolean {
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((k) => sameValue(a[k], b[k]))
+}

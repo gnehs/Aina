@@ -4,6 +4,7 @@ import { type CellValue, type Column, cellText } from '../../../../../server/src
 import { text } from '../../../text'
 import { copyText } from '../../clipboard'
 import { CopyField } from '../../share/parts'
+import type { TableLook } from './look'
 import { fits } from './rules'
 import type { CellClash, Refusal, RowClash, TableSession } from './session'
 
@@ -94,11 +95,12 @@ export function RowClashCard({
 }
 
 /** Something the server would not have. It stands in the way of nothing else: try again, take it along, or let it go. */
-export function RefusedCard({ refusal, session }: { refusal: Refusal; session: TableSession }) {
+export function RefusedCard({ refusal, look }: { refusal: Refusal; look: TableLook }) {
+  const { session } = look
   const c = t.refused
   const { step, message, rows, cells, partly } = refusal
   const [copied, setCopied] = useState<boolean | null>(null)
-  const copy = async () => setCopied((await copyText(session.refusedText(step))) === 'copied')
+  const copy = async () => setCopied((await copyText(look.refusedText(step))) === 'copied')
   return (
     <li className="db-clash">
       <p className="db-clash-title">{c.title(t.undo.deeds[step.deed], cells ? c.cells(cells) : c.rows(rows))}</p>
