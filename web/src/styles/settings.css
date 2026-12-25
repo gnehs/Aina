@@ -976,6 +976,14 @@
   justify-items: start;
   gap: 6px;
 }
+.aina-details > div:has(.usage-clearable) {
+  flex-wrap: nowrap;
+
+  & dd {
+    flex: none;
+    min-width: 0;
+  }
+}
 
 .usage-size {
   flex: none;
