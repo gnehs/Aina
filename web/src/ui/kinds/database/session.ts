@@ -4,6 +4,9 @@ import {
   type Column,
   cellText,
   digestOf,
+  type Filter,
+  filterFits,
+  fitsSlot,
   idsOf,
   type Links,
   limits,
@@ -13,6 +16,7 @@ import {
   searchText,
   slots,
   sortFor,
+  summariesOf,
   type TableRow,
   typeSpecs,
   type View,
@@ -34,8 +38,14 @@ type ServerRow = Loaded['rows'][number]
 sortFor(() => language)
 
 export type ColumnOp = Input<'database.change_schema'>['ops'][number]
-export type ViewPatch = Input<'database.set_view'>['config']
-export type ViewChange = Input<'database.change_view'>['change']
+type SentChange = Input<'database.change_view'>['change']
+type ViewSettings = NonNullable<Input<'database.change_view'>['config']>
+/** What a screen changes about a view. Its filters are whole ones, with values as they are stored. */
+export type ViewPatch = Omit<ViewSettings, 'filters'> & {
+  filters?: (Omit<Filter, 'value'> & { value?: string | number | true | string[] })[] | undefined
+}
+/** What is done to the list of views. Their settings go through `setView`, which waits and sends them together. */
+export type ViewChange = Exclude<SentChange, { op: 'set' }>
 export type Effects = Output<'database.change_schema'>['effects']
 
 /** A cell someone else changed, or whose row or column is gone, while the person had their own value for it. */
@@ -93,7 +103,7 @@ type Target = 'projectId' | 'nodeId' | 'table'
 export type Writes = {
   /** The id of the change it became, or null when it changed nothing. */
   writeRows(input: Omit<Input<'database.save_rows'>, Target>): Promise<string | null>
-  setView(input: Omit<Input<'database.set_view'>, Target>): Promise<void>
+  setView(input: { basis: number; viewId: string; config: ViewPatch }): Promise<void>
   changeView(input: Omit<Input<'database.change_view'>, Target>): Promise<{ viewId: string; changeId: string | null }>
   changeSchema(input: Omit<Input<'database.change_schema'>, Target> & { dry_run?: boolean }): Promise<SchemaChange>
   /** Undoes a change in the history; the id is of the change that did it. Throws when that was refused or got no answer. */
@@ -202,19 +212,33 @@ export const unanswered = (f: ApiFailure) => f.code === 'network' || f.code === 
 export const newRowId = () =>
   `row_${[...crypto.getRandomValues(new Uint8Array(13))].map((b) => b.toString(16).padStart(2, '0')).join('')}`
 
-/** The server refuses a change to the view that names a column nobody has any more, and all else in it. */
-function withColumns(patch: ViewPatch, known: ReadonlySet<string>): ViewPatch {
+/**
+ * The server refuses a change to the view that names a column nobody has any more, or one whose type it
+ * does not fit, and all else in it. Someone else may have deleted or retyped one since it was chosen.
+ */
+function withColumns(patch: ViewPatch, known: ReadonlySet<string>, columns: readonly Column[]): ViewPatch {
+  const byId = new Map(columns.map((c) => [c.id, c]))
+  const fits = (id: string, test: (column: Column) => boolean) => {
+    const column = byId.get(id)
+    return column ? test(column) : known.has(id)
+  }
   const only = <V>(record: { readonly [k: string]: V }) =>
     Object.fromEntries(Object.entries(record).filter(([id]) => known.has(id)))
-  const laid = slots.filter((slot) => patch[slot] && !known.has(patch[slot]))
+  const laid = slots.filter((slot) => patch[slot] && !fits(patch[slot], (c) => fitsSlot(slot, c)))
   return {
     ...patch,
     ...Object.fromEntries(laid.map((slot) => [slot, undefined])),
-    ...(patch.filters && { filters: patch.filters.filter((f) => known.has(f.column)) }),
+    ...(patch.filters && { filters: patch.filters.filter((f) => fits(f.column, (c) => filterFits(f, c))) }),
     ...(patch.sorts && { sorts: patch.sorts.filter((s) => known.has(s.column)) }),
     ...(patch.hidden && { hidden: patch.hidden.filter((id) => known.has(id)) }),
     ...(patch.widths && { widths: only(patch.widths) }),
-    ...(patch.summaries && { summaries: only(patch.summaries) }),
+    ...(patch.summaries && {
+      summaries: Object.fromEntries(
+        Object.entries(only(patch.summaries)).filter(
+          ([id, kind]) => kind === null || fits(id, (c) => summariesOf(c.type).includes(kind)),
+        ),
+      ),
+    }),
   }
 }
 
@@ -1191,7 +1215,7 @@ export class TableSession {
       const view = this.views.find((v) => v.id === viewId)
       if (view) {
         const known = new Set([...this.columns.map((c) => c.id), ...namedIn(view.config)])
-        await this.writes.setView({ basis: this.basis, viewId, config: withColumns(patch, known) })
+        await this.writes.setView({ basis: this.basis, viewId, config: withColumns(patch, known, this.columns) })
         const config = applyPatch(view.config, patch)
         this.views = this.views.map((v) => (v.id === viewId ? { ...v, config } : v))
       }

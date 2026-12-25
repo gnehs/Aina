@@ -759,7 +759,7 @@ const words = {
       query:
         '查資料庫裡的一張資料表（table 寫表名或編號，資料庫只有一張表時可以不寫；有哪些表用 list_tables 看）。依欄位篩選、排序，一次最多 500 列（預設 100，用 offset 接著讀，nextOffset 是 null 就讀完了）。欄位一律用名稱。回傳欄位定義（單選、多選附選項）、符合的總列數和每一列的 rowId 與值；沒出現在 cells 裡的欄位就是空白（勾選欄是沒勾）。filter 的 op：文字和網址用 contains、not_contains、eq、neq，數字和日期用 eq、neq、gt、gte、lt、lte，單選用 eq、neq，多選、關聯和檔案用 contains、not_contains（關聯和檔案比對名稱的一部分），勾選用 eq 配 true 或 false，每種都能用 empty、not_empty。要總和、平均或筆數就用 summaries，會算符合條件的全部列，不只這一頁；要分組統計或一次查好幾張表就用 query_sql。關聯欄的值是「那一列第一欄的文字 (那一列的 rowId)」，檔案欄是「檔名 (檔案編號)」，原樣寫回去就是同一筆。readOnly 的欄位是別的表關聯過來的，要改就到那張表改；這種欄位一格最多列 20 個，超過時 totals 是那一格的總數，要全部就用 filter 查那張表。回傳的 basis 是之後寫入要帶的版本。',
       tables:
-        '列出專案裡的資料庫和裡面的每一張資料表：表名、編號、欄位和類型、選項、列數，關聯欄多一個 linksTo 說明連到哪張表。sql 是那張表在 query_sql 裡要寫的名稱，join 是怎麼把有關聯的表接起來的例子。讀寫資料庫之前先讀這個。',
+        '列出專案裡的資料庫和裡面的每一張資料表：表名、編號、欄位和類型、選項、列數、版面，關聯欄多一個 linksTo 說明連到哪張表。views 是版面（viewId、名稱、種類），第一個是預設，用 change_view 改；要在文件裡顯示其中一個，單獨寫一行 ![標題](aina://database/節點編號?view=viewId)。sql 是那張表在 query_sql 裡要寫的名稱，join 是怎麼把有關聯的表接起來的例子。讀寫資料庫之前先讀這個。',
       sql: '用 SQL 查專案裡的資料表，同一個資料庫和不同資料庫的表都可以 JOIN、GROUP BY、用子查詢和視窗函式（SQLite 語法）。表名用 list_tables 的 sql，欄位名稱用雙引號包起來，文字用單引號，例如 SELECT "類別", SUM("金額") AS 合計 FROM "開銷" GROUP BY "類別"。好幾個資料庫有同名的表時寫 "資料庫"."表"，也可以用表的編號。數字欄是 REAL，日期是 2026-04-01 或 2026-04-01T09:30 的文字，勾選是 1 或 0，單選是選項名稱，多選是選項名稱的 JSON 陣列（用 json_each 展開），檔案是檔名的 JSON 陣列，關聯是對方 _row_id 的 JSON 陣列（寫法看 list_tables 的 join），空白是 NULL。每張表都有 _row_id，要修改查到的列，就把它交給 write_rows 的 rowId，basis 用這裡回傳的。只能查，不能寫；一次一句，最多回 500 列，要更多就自己加 LIMIT 和 OFFSET。',
       writeRows:
         '寫入一張資料表的列。table 寫表名或編號，資料庫只有一張表時可以不寫；要一次寫好幾張表用 write_tables。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。關聯寫對方第一欄的文字或 rowId，檔案寫檔名、「資料夾/檔名」或檔案編號，好幾個就用陣列；有同名的會退回並列出編號。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
@@ -770,8 +770,8 @@ const words = {
       saveRows: '網頁用：儲存人在表格裡改的格子。',
       changeSchema:
         '改一張資料表的欄位（table 寫表名或編號，資料庫只有一張表時可以不寫），一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 選項名稱，relation 要附 table：要連到的表的名稱或編號，可以是自己；在另一個資料庫的話再附 database：那個資料庫的標題或 nodeId）、rename 改名、retype 改類型、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。帶 discard: true 刪除欄位、改類型或換選項之前會自動建立還原點。欄位名稱在同一張表裡不能重複。要新增或刪除整張表用 change_tables。',
-      changeView: '網頁用：新增、改名、移動或刪除資料表的版面。',
-      setView: '網頁用：儲存資料表的篩選、排序、欄寬、隱藏的欄位和底部小計。',
+      changeView:
+        '新增、修改或刪除資料表的版面，也就是大家打開它時看到的表格、月曆、時間軸或圖庫（table 寫表名或編號，資料庫只有一張表時可以不寫）。版面和設定是大家共用的。change.op：add 新增（name、type，附 config 就一次設好）、set 改設定（viewId 不寫是第一個，一定要附 config）、rename 改名、move 搬到 after 版面後面（null 是最前面，打開資料庫先看到它）、delete 刪除（最後一個不能刪）。config 和 change 並列，只送要改的部分：filters（寫法同 query_table 的 filter）、sorts、hidden（不顯示的欄位）給了就整組換掉；match 是 all 或 any；widths（欄寬）和 summaries（底部小計）一欄一欄合併，null 是拿掉；date 是月曆和時間軸用的日期欄（不給就用第一個），end 是時間軸的結束日期欄，cover 是圖庫封面的檔案欄。欄位寫名稱或編號。要在文件裡顯示，單獨寫一行 ![標題](aina://database/節點編號?view=回傳的 viewId)。',
       tableNames: '網頁用：資料庫有哪些表。',
       linkable: '網頁用：找可以關聯的列。',
       rows: '網頁用：讀資料庫有哪些表，和其中一張的欄位、版面、某個版本之後改過的列。',
@@ -851,6 +851,12 @@ const words = {
       noOp: (column: string, type: string, ops: string) => `「${column}」是${type}欄，篩選可以用：${ops}`,
       filterTooLong: '篩選的值最多 1,000 個字',
       noView: '找不到這個版面，它可能已經被刪除',
+      configWith: 'config 只能和 change.op 是 add 或 set 一起給，set 一定要給',
+      notSlot: {
+        date: (column: string) => `「${column}」不是日期欄。版面的 date 要用日期欄`,
+        end: (column: string) => `「${column}」不是日期欄。版面的 end 要用日期欄`,
+        cover: (column: string) => `「${column}」不是檔案欄。版面的 cover 要用檔案欄`,
+      },
       tooManyViews: (n: number) => `一張資料表最多 ${n} 個版面，請先刪掉用不到的`,
       viewTooBig: '版面的設定太多了，請刪掉幾個篩選條件',
       filterNeedsValue: '這個篩選條件要附上 value。要找空白的格子請用 op: empty',
@@ -913,7 +919,7 @@ const words = {
   },
   doc: {
     actions: {
-      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定；start 和 end 相同的是空白段落。編號清單的數字是依位置算出來的，只有清單第一項的數字會存下來。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；aina://database/節點編號?view=資料表編號 是資料庫裡的某一張資料表，標題會是「資料庫・資料表」；標題空白表示找不到那個節點，或你看不到它。圖片是自成一段的 ![替代文字](aina://file/檔案編號/版本)，只能指向專案檔案庫裡的圖片（編號和版本用 list_files 查）；網址後面的 ?width=480&size=1200x800 是顯示寬度和原圖大小，移動圖片時照抄，新增時可以省略。',
+      read: '把一份文件讀成 Markdown。blocks 是每個頂層區塊的編號和它在 markdown 裡的起訖位置（start、end，字元索引），改某一段時用它指定；start 和 end 相同的是空白段落。編號清單的數字是依位置算出來的，只有清單第一項的數字會存下來。回傳的 basis 是之後寫入要帶的版本。嵌入是一行 ![標題](aina://sheet/節點編號)，標題是那個節點現在的標題，要改標題請用 rename_node；aina://database/節點編號?view=編號 是資料庫裡的某一張資料表（tableId）或某一個版面（viewId），標題會是「資料庫・資料表」或「資料庫・版面」；標題空白表示找不到那個節點，或你看不到它。圖片是自成一段的 ![替代文字](aina://file/檔案編號/版本)，只能指向專案檔案庫裡的圖片（編號和版本用 list_files 查）；網址後面的 ?width=480&size=1200x800 是顯示寬度和原圖大小，移動圖片時照抄，新增時可以省略。',
       replaceSpan:
         '把文件裡的一段文字換成另一段（Markdown）。find 必須在 read_doc 讀到的 markdown 裡剛好出現一次，找不到或出現多次都會退回；請多帶一些前後文讓它唯一。只會重寫被 find 碰到的段落，其他段落不動。',
       insert:
@@ -1238,6 +1244,7 @@ const words = {
       write_rows: '寫入資料列',
       change_schema: '修改欄位',
       change_tables: '修改資料表',
+      change_view: '修改版面',
       write_tables: '寫入多張表',
       list_files: '列出檔案',
       get_file: '讀取檔案資訊',

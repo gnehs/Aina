@@ -22,7 +22,7 @@ import {
 } from '../../sql/query'
 import { firstTableId } from './ids'
 import { loadTable } from './links'
-import { countRows, type DbTable, loadColumns, loadTables, type StoredColumn } from './load'
+import { countRows, type DbTable, loadColumns, loadTables, loadViews, type StoredColumn } from './load'
 import { type CellValue, type Column, type ColumnType, idsOf, isBlank, limits, namedValue, refOf } from './model'
 
 const t = text.database.sql
@@ -229,6 +229,10 @@ export const listTables = defineAction({
           tableId: table.id,
           sql,
           rows: countRows(view, table),
+          // Not for an app's page, which has no use for how a table is looked at (decision 64).
+          ...(view.throughApp()
+            ? {}
+            : { views: loadViews(view, table).map((v) => ({ viewId: v.view_id, name: v.name, type: v.type })) }),
           columns: columns.map(({ name, column: { type, options, target } }) => ({
             name,
             type,

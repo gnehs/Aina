@@ -359,8 +359,9 @@ describe('a database the reader may not see', () => {
     const rowId = made.ok && (made.value as { rows: { rowId: string }[] }).rows[0]?.rowId
     const filters = [{ column: '地點', op: 'contains', value: '清水寺' }]
     const relation = (await query(costs)).columns.find((c) => c.name === '地點')?.id
-    await must(ann.session, 'database.set_view', {
+    await must(ann.session, 'database.change_view', {
       nodeId: costs,
+      change: { op: 'set' },
       config: { filters: filters.map((f) => ({ ...f, column: relation })) },
     })
     w.hide(ann, projectId, places)
@@ -385,7 +386,11 @@ describe('a database the reader may not see', () => {
     const { w, ann, agent, projectId, places, costs, rows, must } = await setup()
     const hidden = (await rows(places)).links?.now?.inverse.map((c) => c.id)
     expect(hidden?.[0]).toContain(costs)
-    await must(ann.session, 'database.set_view', { nodeId: places, config: { hidden, widths: { [`${hidden}`]: 90 } } })
+    await must(ann.session, 'database.change_view', {
+      nodeId: places,
+      change: { op: 'set' },
+      config: { hidden, widths: { [`${hidden}`]: 90 } },
+    })
     w.hide(ann, projectId, costs)
     expect(JSON.stringify(await everyChange(w, agent, projectId))).not.toContain(costs)
     expect(JSON.stringify(await w.ok(ann.session, 'history.read_changes', { projectId }))).toContain(costs)

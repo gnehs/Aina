@@ -176,7 +176,13 @@ describe('what one request may ask', () => {
   test('a view takes settings only for columns that exist, and only so many', async () => {
     const { w, ann, projectId, nodeId, basis, rows } = await setup()
     const set = async (config: unknown) =>
-      w.invoke(ann.session, 'database.set_view', { projectId, nodeId, basis: await basis(), config })
+      w.invoke(ann.session, 'database.change_view', {
+        projectId,
+        nodeId,
+        basis: await basis(),
+        change: { op: 'set' },
+        config,
+      })
     const filter = { column: 'col_name', op: 'contains', value: '寺' }
     for (const config of [
       { widths: { col_nope: 100 } },
@@ -800,7 +806,13 @@ describe('what the web reads', () => {
   test('the view is kept piece by piece, and what a deleted column left in it is not shown', async () => {
     const { w, ann, projectId, nodeId, basis, rows, schema } = await setup()
     const set = async (config: unknown) =>
-      w.ok(ann.session, 'database.set_view', { projectId, nodeId, basis: await basis(), config })
+      w.ok(ann.session, 'database.change_view', {
+        projectId,
+        nodeId,
+        basis: await basis(),
+        change: { op: 'set' },
+        config,
+      })
     await set({ widths: { col_name: 300 } })
     await set({ widths: { col_date: 120 }, filters: [{ column: 'col_date', op: 'not_empty' }] })
     expect((await rows()).views[0]?.config).toMatchObject({ widths: { col_name: 300, col_date: 120 } })
@@ -814,7 +826,13 @@ describe('what deleted columns leave in a view', () => {
   test('never keeps the view from opening or being saved, and comes back with the column', async () => {
     const { w, ann, projectId, nodeId, basis, rows, schema, changes } = await setup()
     const set = async (config: unknown) =>
-      w.ok(ann.session, 'database.set_view', { projectId, nodeId, basis: await basis(), config })
+      w.ok(ann.session, 'database.change_view', {
+        projectId,
+        nodeId,
+        basis: await basis(),
+        change: { op: 'set' },
+        config,
+      })
     const filters = [{ column: 'col_date', op: 'not_empty' }]
     await set({ widths: { col_date: 120 }, summaries: { col_date: 'count' }, filters })
     value(await schema([{ op: 'delete', column: '日期' }]))
@@ -837,10 +855,11 @@ describe('what deleted columns leave in a view', () => {
       const config = { ...JSON.parse(view.config), widths: { ...gone, col_name: 200 }, hidden: ['col_type'] }
       tx.put(dbViewsTable, { ...view, config: JSON.stringify(config) })
     })
-    await w.ok(ann.session, 'database.set_view', {
+    await w.ok(ann.session, 'database.change_view', {
       projectId,
       nodeId,
       basis: await basis(),
+      change: { op: 'set' },
       config: { widths: { col_date: 90 } },
     })
     expect((await rows()).views[0]?.config).toMatchObject({

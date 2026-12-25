@@ -753,7 +753,7 @@ const words = {
       query:
         '查数据库里的一张数据表（table 写表名或编号，数据库只有一张表时可以不写；有哪些表用 list_tables 看）。按字段筛选、排序，一次最多 500 行（默认 100，用 offset 接着读，nextOffset 是 null 就读完了）。字段一律用名称。返回字段定义（单选、多选附选项）、符合的总行数和每一行的 rowId 与值；没出现在 cells 里的字段就是空白（勾选列是没勾）。filter 的 op：文字和网址用 contains、not_contains、eq、neq，数字和日期用 eq、neq、gt、gte、lt、lte，单选用 eq、neq，多选、关联和文件用 contains、not_contains（关联和文件比对名称的一部分），勾选用 eq 配 true 或 false，每种都能用 empty、not_empty。要总和、平均或条数就用 summaries，会算符合条件的全部行，不只这一页；要分组统计或一次查好几张表就用 query_sql。关联列的值是“那一行第一列的文字 (那一行的 rowId)”，文件列是“文件名 (文件编号)”，原样写回去就是同一条。readOnly 的字段是别的表关联过来的，要改就到那张表改；这种字段一格最多列 20 个，超过时 totals 是那一格的总数，要全部就用 filter 查那张表。返回的 basis 是之后写入要带的版本。',
       tables:
-        '列出项目里的数据库和里面的每一张数据表：表名、编号、字段和类型、选项、行数，关联列多一个 linksTo 说明连到哪张表。sql 是那张表在 query_sql 里要写的名称，join 是怎么把有关联的表接起来的例子。读写数据库之前先读这个。',
+        '列出项目里的数据库和里面的每一张数据表：表名、编号、字段和类型、选项、行数、视图，关联列多一个 linksTo 说明连到哪张表。views 是视图（viewId、名称、种类），第一个是默认，用 change_view 改；要在文档里显示其中一个，单独写一行 ![标题](aina://database/节点编号?view=viewId)。sql 是那张表在 query_sql 里要写的名称，join 是怎么把有关联的表接起来的例子。读写数据库之前先读这个。',
       sql: '用 SQL 查项目里的数据表，同一个数据库和不同数据库的表都可以 JOIN、GROUP BY、用子查询和窗口函数（SQLite 语法）。表名用 list_tables 的 sql，字段名称用双引号包起来，文字用单引号，例如 SELECT "类别", SUM("金额") AS 合计 FROM "开销" GROUP BY "类别"。好几个数据库有同名的表时写 "数据库"."表"，也可以用表的编号。数字列是 REAL，日期是 2026-04-01 或 2026-04-01T09:30 的文字，勾选是 1 或 0，单选是选项名称，多选是选项名称的 JSON 数组（用 json_each 展开），文件是文件名的 JSON 数组，关联是对方 _row_id 的 JSON 数组（写法看 list_tables 的 join），空白是 NULL。每张表都有 _row_id，要修改查到的行，就把它交给 write_rows 的 rowId，basis 用这里返回的。只能查，不能写；一次一句，最多回 500 行，要更多就自己加 LIMIT 和 OFFSET。',
       writeRows:
         '写入一张数据表的行。table 写表名或编号，数据库只有一张表时可以不写；要一次写好几张表用 write_tables。rows 的每一条不给 rowId 就是添加一行，给 query_table 读到的 rowId 就是修改那一行；cells 写“字段名称: 值”，只会改有写到的字段，null 清掉那一格。日期写 2026-04-01 或 2026-04-01T09:30（当地时间，不换时区），数字写数字，勾选写 true 或 false，单选写选项名称，多选写选项名称的数组。关联写对方第一列的文字或 rowId，文件写文件名、“文件夹/文件名”或文件编号，好几个就用数组；有同名的会退回并列出编号。单选、多选的值要是现有的选项，要顺便添加没有的选项时加 addOptions: true。after 指定排在哪一行后面（null 是最前面），不写就加在最后。deletes 是要删除的 rowId。整批一起成功或一起退回。有人在你读取后改了同一行或你用到的字段时会被退回，请重新 query_table 再写。',
@@ -764,8 +764,8 @@ const words = {
       saveRows: '网页用：保存人在表格里改的格子。',
       changeSchema:
         '改一张数据表的字段（table 写表名或编号，数据库只有一张表时可以不写），一次可以做好几件，照顺序运行。op：add 添加（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 选项名称，relation 要附 table：要连到的表的名称或编号，可以是自己；在另一个数据库的话再附 database：那个数据库的标题或 nodeId）、rename 改名、retype 改类型、add_options 加选项、set_options 换掉整份选项（照给的顺序；改名写 { name: 新名称, from: 旧名称 }，没列到的选项会删掉）、move 搬到 after 字段后面（null 是最前面）、delete 删除。column 和 after 都写字段名称。会清掉格子内容的操作会先被退回并说明影响几格，确定要做再加 discard: true；想先看影响可以用 dry_run: true 加 discard: true。带 discard: true 删除字段、改类型或换选项之前会自动创建还原点。字段名称在同一张表里不能重复。要添加或删除整张表用 change_tables。',
-      changeView: '网页用：添加、改名、移动或删除数据表的视图。',
-      setView: '网页用：保存数据表的筛选、排序、列宽、隐藏的字段和底部小计。',
+      changeView:
+        '添加、修改或删除数据表的视图，也就是大家打开它时看到的表格、日历、时间轴或图库（table 写表名或编号，数据库只有一张表时可以不写）。视图和设置是大家共用的。change.op：add 添加（name、type，附 config 就一次设好）、set 改设置（viewId 不写是第一个，一定要附 config）、rename 改名、move 搬到 after 视图后面（null 是最前面，打开数据库先看到它）、delete 删除（最后一个不能删）。config 和 change 并列，只送要改的部分：filters（写法同 query_table 的 filter）、sorts、hidden（不显示的字段）给了就整组换掉；match 是 all 或 any；widths（列宽）和 summaries（底部小计）一列一列合并，null 是拿掉；date 是日历和时间轴用的日期列（不给就用第一个），end 是时间轴的结束日期列，cover 是图库封面的文件列。字段写名称或编号。要在文档里显示，单独写一行 ![标题](aina://database/节点编号?view=返回的 viewId)。',
       tableNames: '网页用：数据库有哪些表。',
       linkable: '网页用：找可以关联的行。',
       rows: '网页用：读数据库有哪些表，和其中一张的字段、视图、某个版本之后改过的行。',
@@ -844,6 +844,12 @@ const words = {
       noOp: (column: string, type: string, ops: string) => `“${column}”是${type}列，筛选可以用：${ops}`,
       filterTooLong: '筛选的值最多 1,000 个字',
       noView: '找不到这个视图，它可能已经被删除',
+      configWith: 'config 只能和 change.op 是 add 或 set 一起给，set 一定要给',
+      notSlot: {
+        date: (column: string) => `“${column}”不是日期列。视图的 date 要用日期列`,
+        end: (column: string) => `“${column}”不是日期列。视图的 end 要用日期列`,
+        cover: (column: string) => `“${column}”不是文件列。视图的 cover 要用文件列`,
+      },
       tooManyViews: (n: number) => `一张数据表最多 ${n} 个视图，请先删掉用不到的`,
       viewTooBig: '视图的设置太多了，请删掉几个筛选条件',
       filterNeedsValue: '这个筛选条件要附上 value。要找空白的格子请用 op: empty',
@@ -906,7 +912,7 @@ const words = {
   },
   doc: {
     actions: {
-      read: '把一份文档读成 Markdown。blocks 是每个顶层区块的编号和它在 markdown 里的起止位置（start、end，字符索引），改某一段时用它指定；start 和 end 相同的是空白段落。编号列表的数字是按位置算出来的，只有列表第一项的数字会存下来。返回的 basis 是之后写入要带的版本。嵌入是一行 ![标题](aina://sheet/节点编号)，标题是那个节点现在的标题，要改标题请用 rename_node；aina://database/节点编号?view=数据表编号 是数据库里的某一张数据表，标题会是“数据库・数据表”；标题空白表示找不到那个节点，或你看不到它。图片是自成一段的 ![替代文字](aina://file/文件编号/版本)，只能指向项目文件库里的图片（编号和版本用 list_files 查）；网址后面的 ?width=480&size=1200x800 是显示宽度和原图大小，移动图片时照抄，添加时可以省略。',
+      read: '把一份文档读成 Markdown。blocks 是每个顶层区块的编号和它在 markdown 里的起止位置（start、end，字符索引），改某一段时用它指定；start 和 end 相同的是空白段落。编号列表的数字是按位置算出来的，只有列表第一项的数字会存下来。返回的 basis 是之后写入要带的版本。嵌入是一行 ![标题](aina://sheet/节点编号)，标题是那个节点现在的标题，要改标题请用 rename_node；aina://database/节点编号?view=编号 是数据库里的某一张数据表（tableId）或某一个视图（viewId），标题会是“数据库・数据表”或“数据库・视图”；标题空白表示找不到那个节点，或你看不到它。图片是自成一段的 ![替代文字](aina://file/文件编号/版本)，只能指向项目文件库里的图片（编号和版本用 list_files 查）；网址后面的 ?width=480&size=1200x800 是显示宽度和原图大小，移动图片时照抄，添加时可以省略。',
       replaceSpan:
         '把文档里的一段文字换成另一段（Markdown）。find 必须在 read_doc 读到的 markdown 里刚好出现一次，找不到或出现多次都会退回；请多带一些前后文让它唯一。只会重写被 find 碰到的段落，其他段落不动。',
       insert:
@@ -1231,6 +1237,7 @@ const words = {
       write_rows: '写入数据行',
       change_schema: '修改字段',
       change_tables: '修改数据表',
+      change_view: '修改视图',
       write_tables: '写入多张表',
       list_files: '列出文件',
       get_file: '读取文件信息',

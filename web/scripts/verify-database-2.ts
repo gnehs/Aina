@@ -727,9 +727,9 @@ try {
 
   await step('兩個人：各看各的版面，篩選各自獨立；正在看的被刪掉就回第一個，復原後又在', async () => {
     const { page } = ann
-    await act('database.set_view', {
+    await act('database.change_view', {
       nodeId: trip,
-      viewId: 'view_table',
+      change: { op: 'set', viewId: 'view_table' },
       config: { filters: [{ column: 'col_date', op: 'empty' }] },
     })
     const other = await open(browser, { state: await ann.context.storageState() })
@@ -764,7 +764,11 @@ try {
     current = ann.page
     const { page } = ann
     await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
-    await act('database.set_view', { nodeId: trip, viewId: 'view_table', config: { filters: [] } })
+    await act('database.change_view', {
+      nodeId: trip,
+      change: { op: 'set', viewId: 'view_table' },
+      config: { filters: [] },
+    })
     await goToView(page, '表格')
     await grid(page).waitFor()
     await until('every row', async () => (await page.locator('.db-body .db-row').count()) === 9)

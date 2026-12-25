@@ -49,7 +49,7 @@ export type RowWrite = {
 }
 
 /** By id, by exact name, then ignoring case and width. */
-function findColumn<C extends Column>(columns: readonly C[], ref: string): C | undefined {
+export function findColumn<C extends Column>(columns: readonly C[], ref: string): C | undefined {
   const fold = (s: string) => s.normalize('NFKC').trim().toLowerCase()
   const folded = fold(ref)
   return (

@@ -21,7 +21,8 @@ function writesTo(projectId: ProjectId, nodeId: NodeId, tableId: string): Writes
       return change?.changeId ?? null
     },
     async setView(input) {
-      await api.commit('database.set_view', { ...at, ...input })
+      const { viewId, config, basis } = input
+      await api.commit('database.change_view', { ...at, basis, change: { op: 'set', viewId }, config })
     },
     async changeView(input) {
       const { value, change } = await api.commit('database.change_view', { ...at, ...input })
