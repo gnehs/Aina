@@ -453,15 +453,21 @@ test('an id a sheet used in the restore point is not given out again', async () 
 })
 
 describe('what cannot be looked at or put back', () => {
-  test('a node that was not there yet, was in the trash then, or never was: all answer the same', async () => {
+  test('a node that was not there yet, was in the trash then, is in a project of others, or never was: all answer the same', async () => {
     const h = await setup()
+    const bobs = await h.w.createProject(h.bob)
+    const { basis } = await h.w.ok<{ basis: number }>(h.bob.session, 'projects.get', { projectId: bobs })
+    const theirs = await h.w.ok<{ id: string }>(h.bob.session, 'tree.create_node', {
+      ...{ projectId: bobs, basis, parentId: null, kind: 'database', title: '小布的薪資' },
+    })
     const trashed = await h.create('doc', '已經刪掉')
     await h.must('tree.delete_node', { nodeId: trashed })
     const p = await h.point()
     const later = await h.create('doc', '之後才有')
-    for (const nodeId of [trashed, later, h.w.unknownNodeId()]) {
+    for (const nodeId of [trashed, later, theirs.id, h.w.unknownNodeId()]) {
       expect(await h.lookAt(p, nodeId)).toEqual(notFound)
       expect(await h.readAt(p, 'doc.blocks', { nodeId })).toEqual(notFound)
+      expect(await h.readAt(p, 'database.table_names', { nodeId })).toEqual(notFound)
       expect(await h.restore(p, nodeId)).toEqual(notFound)
     }
     h.w.close()

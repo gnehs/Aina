@@ -1086,6 +1086,10 @@ img.ProseMirror-separator {
 }
 
 /* A database shown in the doc. The frame is here, with the doc; what is in it comes with the database's code. */
+.doc-embed-past {
+  width: 100%;
+  min-width: 0;
+}
 .doc-embed-database {
   width: 100%;
   min-width: 0;
