@@ -23,5 +23,6 @@
   "migrations/aina/0017_push.sql": "572acf81234bb5986ce7ac829afd449d7fb9e1c827bdd30d92c93b611be76e12",
   "migrations/log/0001_init.sql": "b9ebd5ebf50bb773cb9231c668ed8ef8283a265c0cb73c85c1af7115ea6b53fb",
   "migrations/log/0002_app_runs.sql": "9d46e4f6f334d66a1c8156128ee872d6f20074d6ba0941685bfe4fbbae90f3c6",
+  "migrations/log/0003_point_builds.sql": "4fdf4cdb4950656b964621c90e01f8f364c65f4def48155efdd53a03275d0a63",
   "migrations/project/0001_init.sql": "2003ede3f20766bb16d594c33e3226347c146fba3aff8e3415e1f17fd83e342c"
 }

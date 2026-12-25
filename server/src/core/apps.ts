@@ -210,7 +210,7 @@ export type AppBuild = {
   readonly manifest: AppManifest | null
   /** The hash of the program `server/index.ts` was bundled into. null: this version has no server side. */
   readonly server: string | null
-  /** It has been live, or was about to be: it is never cleaned up. */
+  /** It has been live, or was about to be. Such versions are kept longer (docs/decisions/73). */
   readonly kept: boolean
   readonly requested: { readonly at: string; readonly note: string; readonly by: ActorSnapshot } | null
 }

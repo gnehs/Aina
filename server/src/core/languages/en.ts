@@ -1814,7 +1814,7 @@ ${lines}`,
     byItself: 'An automation ran the app',
     issues: {
       notAnApp: 'This node isn’t an app',
-      noBuild: 'This version wasn’t found, or it wasn’t built successfully',
+      noBuild: 'This version wasn’t found. It may be too old and cleaned up, or it wasn’t built successfully',
       alreadyLive: 'This version is already live',
       noPoint:
         'No restore point could be made, so this version didn’t go live and the old one stays. The server’s disk may be full; the server log says why',

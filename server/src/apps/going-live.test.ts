@@ -601,7 +601,7 @@ test('trying out what putting a version live would do does nothing', async () =>
   expect(await push('甲的')).toContain(held.others_work)
 })
 
-test('a version a person put live is never cleaned up, and reaches what it asks for, also when Aina stopped right after', async () => {
+test('a version a person put live stays while it is, and reaches what it asks for, also when Aina stopped right after', async () => {
   await act('apps.set_auto_publish', { on: false })
   await push('一', { sites: ['a.example.com'] })
   const { aina } = s.world.aina

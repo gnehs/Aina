@@ -86,6 +86,12 @@ const pointTimer = setInterval(tickPoints, 5 * 60_000)
 const sweepUploads = () => aina.sweepUploads().catch((e) => console.error(text.cli.sweepFailed, e))
 void sweepUploads()
 const sweepTimer = setInterval(sweepUploads, 5 * 60_000)
+/** Old versions of apps, and restore points from before it was written down which of those they need. */
+const tidyApps = async () => {
+  for (const f of await aina.tidyApps()) console.error(`apps: old versions in ${f.id} were not all looked at`, f.error)
+}
+void tidyApps()
+const appsTimer = setInterval(tidyApps, 60 * 60_000)
 /** Deleted projects whose files are not all gone: a stop in the middle, or the terminal program was away. */
 const clearDeleted = () => aina.deletion.settle().catch((e) => console.error(text.cli.sweepFailed, e))
 void clearDeleted()
@@ -125,6 +131,7 @@ async function shutdown() {
   stopping = true
   clearInterval(pointTimer)
   clearInterval(sweepTimer)
+  clearInterval(appsTimer)
   clearInterval(deletedTimer)
   clearInterval(automationTimer)
   clearInterval(followSettings)

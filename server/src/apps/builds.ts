@@ -1,16 +1,19 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ActorSnapshot } from '../core/actor'
 import {
   type AppBuild,
   type AppManifest,
+  appsTable,
   type BuildIssue,
   isReady,
   type ReadyBuild,
   type UsedPackage,
 } from '../core/apps'
-import { type BuildId, type NodeId, newId } from '../core/ids'
+import { type BuildId, idPrefix, type NodeId, newId } from '../core/ids'
+import { failpoint } from '../store/failpoint'
+import { buildsInPoints, liveBuildsIn } from '../store/point-builds'
 import type { ProjectStore } from '../store/project-store'
 import type { OutputFile } from './bundle'
 import { buildLimits } from './limits'
@@ -94,6 +97,24 @@ function writeFiles(store: ProjectStore, id: BuildId, done: Files): void {
   writeFileSync(join(dir, serverMapFile), done.server.map)
 }
 
+/**
+ * The versions of an app that stay however old they are: what is live, in the trash as well; what was live just
+ * before, which is what one press goes back to and what pages still open were made of; and what a restore point
+ * has live. null: that is not known of every point, so nothing may go.
+ */
+function needed(store: ProjectStore, node: NodeId): ReadonlySet<string> | null {
+  const inPoints = buildsInPoints(store)
+  if (!inPoints) return null
+  const last = store.log.get<{ before: number | null }>(
+    `SELECT json_extract(c.detail, '$.before') AS before FROM change_rows r JOIN changes c ON c.id = r.change_id
+     WHERE r.tbl = ? AND r.row_key = ? AND json_extract(c.detail, '$.change') = 'app_published'
+     ORDER BY r.rev DESC LIMIT 1`,
+    [appsTable.name, JSON.stringify([node])],
+  )
+  const before = last?.before == null ? null : builds.numbered(store, node, last.before)
+  return new Set([...inPoints, ...liveBuildsIn(store.db), ...(before ? [before.id] : [])])
+}
+
 type NewBuild = Pick<AppBuild, 'nodeId' | 'input' | 'commit' | 'message' | 'by'> & { readonly at: string }
 type Finished =
   | (Files & {
@@ -162,15 +183,51 @@ export const builds = {
     return builds.find(store, id) as AppBuild
   },
 
-  /** Versions that were never published make room for newer ones. Published ones, and what a restore point may name, stay. */
-  prune(store: ProjectStore, node: NodeId): void {
-    const old = store.log.all<{ id: string }>(
-      `SELECT id FROM app_builds WHERE node_id = ? AND kept_at IS NULL ORDER BY at DESC, id DESC LIMIT -1 OFFSET ?`,
-      [node, buildLimits.keep],
-    )
-    for (const { id } of old) {
-      store.log.run('DELETE FROM app_builds WHERE id = ?', [id])
-      rmSync(join(store.paths.appBuilds, id), { recursive: true, force: true })
+  /**
+   * Old versions make room for newer ones (docs/decisions/73). Comes back with how many went. It works from what
+   * is there now and never waits, so nothing goes live in the middle, and one that was stopped is finished by the
+   * next. It throws nothing: whoever calls it has just done something else, which is done.
+   */
+  prune(store: ProjectStore, node: NodeId): number {
+    try {
+      const inUse = needed(store, node)
+      if (!inUse) return 0
+      const over = (order: string, keep: number) =>
+        store.log
+          .all<{ id: string }>(`SELECT id FROM app_builds WHERE node_id = ? AND ${order}`, [node])
+          .filter(({ id }) => !inUse.has(id))
+          .slice(keep)
+      const old = [
+        ...over('kept_at IS NOT NULL ORDER BY number DESC, id DESC', buildLimits.keepPublished),
+        ...over('kept_at IS NULL ORDER BY at DESC, id DESC', buildLimits.keep),
+      ]
+      const going = old.slice(-buildLimits.goAtOnce)
+      for (const { id } of going) {
+        // The row first. The other way round, a stop in between would leave a version to choose that has no files.
+        store.log.run('DELETE FROM app_builds WHERE id = ?', [id])
+        failpoint('prune.row_gone')
+        rmSync(join(store.paths.appBuilds, id), { recursive: true, force: true })
+      }
+      return going.length
+    } catch (error) {
+      console.error(`apps: old versions of ${node} are still there`, error)
+      return 0
+    }
+  },
+  /** The apps that have builds, also those that are in no tree any more. */
+  nodes(store: ProjectStore): NodeId[] {
+    return store.log.all<{ node_id: NodeId }>('SELECT DISTINCT node_id FROM app_builds').map((r) => r.node_id)
+  },
+  /**
+   * Folders that no row names: a stop came between the two of `add` or of `prune`. Neither ever waits in between,
+   * so what is found here is never under way.
+   */
+  sweep(store: ProjectStore): void {
+    const dir = store.paths.appBuilds
+    if (!existsSync(dir)) return
+    const known = new Set(store.log.all<{ id: string }>('SELECT id FROM app_builds').map((r) => r.id))
+    for (const name of readdirSync(dir)) {
+      if (name.startsWith(idPrefix.build) && !known.has(name)) rmSync(join(dir, name), { recursive: true, force: true })
     }
   },
 
@@ -179,7 +236,7 @@ export const builds = {
     store.log.run('UPDATE app_builds SET input = ? WHERE id = ?', [input, id])
   },
 
-  /** Before a version goes live: from now on it is never cleaned up. */
+  /** Before a version goes live: from now on it counts as one that was. */
   keep(store: ProjectStore, id: BuildId, at: string): void {
     store.log.run('UPDATE app_builds SET kept_at = ? WHERE id = ? AND kept_at IS NULL', [at, id])
   },

@@ -147,8 +147,10 @@ export const publish = defineAction({
     if (!next || !app || app.live === next.id) return false
     return { app: { nodeId: input.nodeId, number: next.number }, required: newer }
   },
-  run(tx, input, { next, before, opened }, point) {
+  run(tx, input, { next, there, before, opened }, point) {
     tx.node(input.nodeId)
+    // Old versions are cleaned up, and this one may have become one while its server was tried out.
+    if (!there()) fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
     const app = tx.get(appsTable, { node_id: input.nodeId }) ?? fail.notFound()
     if (app.live === (next?.id ?? null)) fail.notAllowed(next ? t.issues.alreadyLive : t.issues.notLive)
     tx.put(appsTable, { ...app, live: next?.id ?? null })

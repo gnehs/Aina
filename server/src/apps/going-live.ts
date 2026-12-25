@@ -221,6 +221,8 @@ export function createGoingLive(deps: GoingLiveDeps) {
       point?.drop()
       throw e
     }
+    // Only now: until the version is live, nothing but its place among the newest would keep it.
+    builds.prune(storeOf(h), build.nodeId)
     const { owner, id: projectId } = h.project
     deps.tell({
       ...{ what: 'app_live', userId: owner, projectId, nodeId: build.nodeId, another },
@@ -290,8 +292,9 @@ export function createGoingLive(deps: GoingLiveDeps) {
     reason: string,
   ): Promise<Outcome> {
     const early = open(session, id)
+    const gone = () => fail.invalid([{ path: 'number', message: text.apps.issues.noBuild }])
     const build = builds.numbered(storeOf(early), nodeId, number)
-    if (!build || !isReady(build)) return fail.invalid([{ path: 'number', message: text.apps.issues.noBuild }])
+    if (!build || !isReady(build)) return gone()
     if (appIn(early.view(), nodeId).live === build.id) return already(number)
     const broken = await deps.trial(early, build)
 
@@ -300,6 +303,8 @@ export function createGoingLive(deps: GoingLiveDeps) {
     const app = appIn(view, nodeId)
     const store = storeOf(h)
     if (app.live === build.id) return already(number)
+    // It is an old one, and others went live or were built meanwhile.
+    if (!builds.find(store, build.id)) return gone()
     const choices = choicesOf(store, nodeId)
     const chosen = personChose(store, choices)
     const since = choices.filter((c) => c.rev > chosen.rev).flatMap((c) => [c.number, c.before])

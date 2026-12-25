@@ -492,6 +492,7 @@ export function createApps(deps: AppDeps) {
     const off = await deps.backend.problem()
     if (off) return off
     const store = storeOf(h)
+    if (!builds.find(store, build.id)) return t.issues.noBuild
     const [source, map] = [builds.server(store, build.id), builds.serverMap(store, build.id)]
     return (await tried({ code: build.server, source, map }))?.message ?? null
   }
@@ -865,7 +866,8 @@ export function createApps(deps: AppDeps) {
 
     /**
      * A version a person puts live, whether it is a newer one or a way back, the number of the one that is, and
-     * the addresses that this opens. `landed` does so, and is for when the version is live.
+     * the addresses that this opens. `landed` does so, and is for when the version is live. `there`: whether it
+     * still is, for right before that.
      */
     async release(h: Handle<'write'>, nodeId: NodeId, buildId: BuildId | null) {
       const store = storeOf(h)
@@ -875,9 +877,12 @@ export function createApps(deps: AppDeps) {
         // They have seen what was live, or they would not choose.
         aina.appNotices.remove(nodeId)
         if (next) goingLive.admit(h, next)
+        builds.prune(store, nodeId)
       }
       const before = numberOf(app.live)
-      if (buildId === null) return { next: null, newer: false, before, opened: [], landed: landed(null) }
+      if (buildId === null) {
+        return { next: null, there: () => true, newer: false, before, opened: [], landed: landed(null) }
+      }
       const next = builds.find(store, buildId)
       if (!next || next.nodeId !== nodeId || !isReady(next)) {
         return fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
@@ -885,7 +890,9 @@ export function createApps(deps: AppDeps) {
       const broken = await trialOf(h, next)
       if (broken !== null) return fail.notAllowed(broken)
       const { opens } = goingLive.undecided(store, next)
-      return { next, newer: isNewer(store, nodeId, next.number, before), before, opened: opens, landed: landed(next) }
+      const newer = isNewer(store, nodeId, next.number, before)
+      const there = () => builds.find(store, next.id) !== null
+      return { next, there, newer, before, opened: opens, landed: landed(next) }
     },
   }
 
@@ -1279,6 +1286,18 @@ export function createApps(deps: AppDeps) {
     after: follow,
   }
 
+  /** Cleans up after every app of a project (docs/decisions/73). Safe to repeat, and lets others in on the way. */
+  async function tidy(store: ProjectStore): Promise<void> {
+    builds.sweep(store)
+    for (const node of builds.nodes(store)) {
+      while (builds.prune(store, node) > 0) await new Promise<void>((resolve) => setImmediate(resolve))
+    }
+  }
+  /** Something that kept old versions is gone. */
+  const prune = (store: ProjectStore): void => {
+    for (const node of builds.nodes(store)) builds.prune(store, node)
+  }
+
   /**
    * The project was deleted: pushes and clones of it are cut off. A build is not. It ends by itself within its
    * limits, in a process that has nothing of the project but what it was given. Then the store is gone
@@ -1290,7 +1309,7 @@ export function createApps(deps: AppDeps) {
     await locks.get(id)
   }
 
-  return { project, code, web, npmAs, inStep, follow, forget }
+  return { project, code, web, npmAs, inStep, follow, prune, tidy, forget }
 }
 export type Apps = ReturnType<typeof createApps>
 export type AppOverview = Awaited<ReturnType<Apps['project']['overview']>>
