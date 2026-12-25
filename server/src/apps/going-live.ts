@@ -24,6 +24,7 @@ import type { AinaDb } from '../store/aina-db'
 import { failpoint } from '../store/failpoint'
 import type { ProjectStore } from '../store/project-store'
 import { builds } from './builds'
+import { type Choice, choicesOf, isNewer, lastRewind, never, type When } from './published'
 
 type Developer = WriteHandle<AtLeast<'develop'>>
 /**
@@ -63,16 +64,12 @@ export type GoingLiveDeps = {
   readonly trial: (h: Handle, build: ReadyBuild) => Promise<string | null>
 }
 
-/** A moment in the project's history. */
-type When = { readonly rev: number; readonly at: string }
-const never: When = { rev: 0, at: '' }
 type Push = When & {
   readonly by: ActorSnapshot
   readonly seeded: boolean
   readonly before: string | null
   readonly after: string
 }
-type Choice = When & { readonly byPerson: boolean; readonly number: number | null; readonly before: number | null }
 
 /** How many pushes are looked at at once. */
 const page = 50
@@ -94,25 +91,6 @@ const pushesBefore = (store: ProjectStore, rev: number): Push[] =>
       ...{ rev, at, before, after, by: JSON.parse(actor) as ActorSnapshot },
       seeded: seeded === 1,
     }))
-
-/** Every time another version of this app was chosen, newest first. */
-const choicesOf = (store: ProjectStore, nodeId: NodeId): Choice[] =>
-  store.log
-    .all<{ rev: number; at: string; actor: string; number: number | null; before: number | null }>(
-      `SELECT c.rev, c.at, c.actor, json_extract(c.detail, '$.number') AS number, json_extract(c.detail, '$.before') AS before
-       FROM change_rows r JOIN changes c ON c.id = r.change_id
-       WHERE r.tbl = ? AND r.row_key = ? AND json_extract(c.detail, '$.change') = 'app_published' ORDER BY r.rev DESC`,
-      [appsTable.name, JSON.stringify([nodeId])],
-    )
-    .map((r) => ({
-      ...{ rev: r.rev, at: r.at, number: r.number, before: r.before },
-      byPerson: (JSON.parse(r.actor) as ActorSnapshot).kind !== 'agent',
-    }))
-const lastRewind = (store: ProjectStore): When =>
-  store.log.get<When>(
-    `SELECT rev, at FROM changes WHERE kind = 'event' AND json_extract(detail, '$.change') = 'rewound'
-     ORDER BY rev DESC LIMIT 1`,
-  ) ?? never
 
 export function createGoingLive(deps: GoingLiveDeps) {
   const { aina, gate } = deps
@@ -213,8 +191,9 @@ export function createGoingLive(deps: GoingLiveDeps) {
   function put(session: Session, h: Developer, build: ReadyBuild, was: AppBuild | null, reason: string): Outcome {
     const meta = deps.metaFor(session, 'apps.publish', reason)
     const at = deps.now().toISOString()
+    const before = was?.number ?? null
     const point = deps.pointBefore(h, meta.actor, { nodeId: build.nodeId, number: build.number })
-    if (!point && build.number > (was?.number ?? 0)) return held(build.number, 'no_point')
+    if (!point && isNewer(storeOf(h), build.nodeId, build.number, before)) return held(build.number, 'no_point')
     try {
       failpoint('publish.after_point')
       // Aina.db first, and in one piece: stopped before the version is live, the next try finds the addresses
@@ -229,7 +208,7 @@ export function createGoingLive(deps: GoingLiveDeps) {
       })
       commit(h, meta, storeOf(h).clock().clock, (tx) => {
         tx.put(appsTable, { ...appIn(tx, build.nodeId), live: build.id })
-        const detail = { change: 'app_published', number: build.number, before: was?.number ?? null } as const
+        const detail = { change: 'app_published', number: build.number, before } as const
         tx.detail({ ...detail, ...(opened.length && { opened }), ...(point && { point: point.id }) })
       })
       return { live: true, number: build.number, opened, already: false, ...(!point && { noPoint: true as const }) }

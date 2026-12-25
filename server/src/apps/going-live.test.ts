@@ -948,6 +948,74 @@ describe('the restore point before an app goes live', () => {
     said.mockRestore()
   })
 
+  describe('after the app was taken down', () => {
+    beforeEach(async () => {
+      await push('第一版')
+      await push('第二版')
+      await note('第二版寫壞的')
+    })
+
+    test('an older version is a way back: what the bad one wrote can still go, and nothing holds it up', async () => {
+      const bad = await offer()
+      expect(bad).toMatchObject({ number: 3, before: 2, total: 1 })
+      await choose(null)
+      expect(await offer()).toMatchObject({ point: bad?.point, number: 3, before: 2 })
+      const said = spyOn(console, 'error').mockImplementation(() => {})
+      breakPoints()
+      const back = await publish(s.world, ann, project, page, (await versionOf(2))?.buildId ?? '')
+      expect(back).toMatchObject({ ok: true, value: { noPoint: true, live: { number: 2 } } })
+      mend()
+      said.mockRestore()
+      await note('換回之後寫的')
+      expect(await offer()).toMatchObject({ point: bad?.point, number: 3, before: 2, total: 2 })
+
+      // It is held on to for as long as it is offered, with a newer point on the same day.
+      await s.world.ok(ann.session, 'timemachine.create_restore_point', { projectId: project })
+      s.advance(3 * 24 * 60 * 60 * 1000)
+      s.world.aina.pointSchedule.tick()
+      expect(await offer()).toMatchObject({ point: bad?.point })
+    })
+
+    test('the same version again is no newer one', async () => {
+      const bad = await offer()
+      await choose(null)
+      await choose(3)
+      await note('又寫壞的')
+      expect(await offer()).toMatchObject({ point: bad?.point, number: 3, before: 2, total: 2 })
+    })
+
+    test('a newer one is, and does not go live without a restore point', async () => {
+      await act('apps.set_auto_publish', { on: false })
+      await push('第三版')
+      await choose(null)
+      const said = spyOn(console, 'error').mockImplementation(() => {})
+      breakPoints()
+      const newest = (await versionOf(4))?.buildId ?? ''
+      expect((await publish(s.world, ann, project, page, newest)).ok).toBe(false)
+      mend()
+      said.mockRestore()
+      await choose(4)
+      expect(await offer()).toBeNull()
+      await note('第三版寫的')
+      expect(await offer()).toMatchObject({ number: 4, before: null, total: 1 })
+      // And one that is older than the one before it went down is a way back from that.
+      await choose(null)
+      await choose(3)
+      expect(await offer()).toMatchObject({ number: 4, before: null })
+    })
+
+    test('and once the project was rewound, the first version to go live is a new one again', async () => {
+      const first = (await points()).findLast((p) => p.name === '「地圖」第 2 版上線前')
+      await choose(null)
+      await rewind(first?.id ?? '')
+      expect(await live()).toBeNull()
+      await choose(2)
+      expect(await offer()).toBeNull()
+      await note('重新上線之後寫的')
+      expect(await offer()).toMatchObject({ number: 2, before: null, total: 1 })
+    })
+  })
+
   test('counts what is not moved over to the history yet', async () => {
     await push('第一版')
     await note('一')

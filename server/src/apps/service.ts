@@ -51,7 +51,7 @@ import { createMirror } from './packages/mirror'
 import { askingFor, npmAt } from './packages/npm'
 import { createPackageStore } from './packages/store'
 import { pkt } from './pktline'
-import { upgradeOf, writesSince } from './published'
+import { isNewer, upgradeOf, writesSince } from './published'
 import { inspect } from './receive'
 import { type AppRun, addLeftOut, addRun, isLeftOut, type LeftOut, listRuns, runLimits } from './runs'
 import { folderHash, type RepoFile, templateFor } from './template'
@@ -846,8 +846,8 @@ export function createApps(deps: AppDeps) {
     },
 
     /**
-     * A version a person puts live, the number of the one that is, and the addresses that this opens. `landed`
-     * does so, and is for when the version is live.
+     * A version a person puts live, whether it is a newer one or a way back, the number of the one that is, and
+     * the addresses that this opens. `landed` does so, and is for when the version is live.
      */
     async release(h: Handle<'write'>, nodeId: NodeId, buildId: BuildId | null) {
       const store = storeOf(h)
@@ -858,7 +858,8 @@ export function createApps(deps: AppDeps) {
         aina.appNotices.remove(nodeId)
         if (next) goingLive.admit(h, next)
       }
-      if (buildId === null) return { next: null, before: numberOf(app.live), opened: [], landed: landed(null) }
+      const before = numberOf(app.live)
+      if (buildId === null) return { next: null, newer: false, before, opened: [], landed: landed(null) }
       const next = builds.find(store, buildId)
       if (!next || next.nodeId !== nodeId || !isReady(next)) {
         return fail.invalid([{ path: 'buildId', message: t.issues.noBuild }])
@@ -866,7 +867,7 @@ export function createApps(deps: AppDeps) {
       const broken = await trialOf(h, next)
       if (broken !== null) return fail.notAllowed(broken)
       const { opens } = goingLive.undecided(store, next)
-      return { next, before: numberOf(app.live), opened: opens, landed: landed(next) }
+      return { next, newer: isNewer(store, nodeId, next.number, before), before, opened: opens, landed: landed(next) }
     },
   }
 
