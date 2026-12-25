@@ -16,7 +16,7 @@ export const pushLimits = {
 
 export const buildLimits = {
   timeoutMs: 20_000,
-  memoryMb: 1024,
+  memoryMb: 2048,
   outputBytes: 25 * MB,
   /** Builds nobody published that are kept for each app. Published ones stay. */
   keep: 20,
@@ -26,13 +26,14 @@ export const buildLimits = {
 export const packageLimits = {
   packages: 400,
   /** Compressed, as npm sends them. */
-  tarballBytes: 25 * MB,
-  totalBytes: 80 * MB,
+  tarballBytes: 128 * MB,
+  totalBytes: 200 * MB,
   /** Unpacked, over the packages a build really opens. */
-  unpackedBytes: 300 * MB,
+  unpackedBytes: 600 * MB,
   files: 60_000,
   /** While at least one of a build's downloads runs, not while they wait for a turn. */
-  downloadMs: 60_000,
+  /** 200 MB in this time takes about 9 Mbps. */
+  downloadMs: 180_000,
   /** Requests to npm at once, over every build. */
   atOnce: 12,
   /** Everything kept for later builds. What was used longest ago goes first. */
@@ -51,5 +52,6 @@ export const mirrorLimits = {
   /** Over every project: a list can be tens of megabytes. */
   atOnce: 8,
   listBytes: 64 * MB,
-  timeoutMs: 60_000,
+  /** For a whole answer: a package may be 128 MB, and goes no faster than the command reads it. */
+  timeoutMs: 180_000,
 } as const

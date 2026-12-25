@@ -390,6 +390,17 @@ describe('npm from inside', () => {
     expect(said()).toEqual([])
   })
 
+  test('a package’s file bigger than a project may have waiting goes through all the same', async () => {
+    const { npm, packages } = await withNpm()
+    const data = randomBytes(100 * 1024 * 1024)
+    npm.add({ name: 'huge', version: '1.0.0' }, { 'data.bin': data })
+    const { status, body } = await packages('huge/-/huge-1.0.0.tgz')
+    expect([status, `sha512-${createHash('sha512').update(body).digest('base64')}`]).toEqual([
+      200,
+      npm.integrity('huge'),
+    ])
+  })
+
   const all: typeof losses = {
     ...losses,
     archived: ({ w, ann, project }) => w.ok(ann.session, 'projects.retire', { projectId: project }),
