@@ -1,6 +1,6 @@
 /** Keeping a table that is shown outside its database's page up to date: in a doc, and on a calendar. */
 import { useCallback, useEffect, useState } from 'react'
-import type { ProjectId } from '../../../domain'
+import { isReadOnly, type ProjectId, type RestorePointId } from '../../../domain'
 import { useWorkspace } from '../../../state/workspace'
 import { useTryAgain } from '../../hooks'
 import { follow } from './embedded'
@@ -8,6 +8,15 @@ import type { TableSession, TableState } from './session'
 
 /** `gone`: the project is not among the person's any more, which is not the same as only being let look. */
 export type Access = 'edit' | 'look' | 'gone'
+
+/** `at`: as a restore point has it, which nobody changes. */
+export function useAccess(projectId: ProjectId, at: RestorePointId | null): Access {
+  return useWorkspace((s) => {
+    const project = s.projects.find((p) => p.id === projectId)
+    if (!project) return 'gone'
+    return at || isReadOnly(project) ? 'look' : 'edit'
+  })
+}
 
 /**
  * Keeps a table up to date while `wanted`. Nothing here runs on a timer: it is asked again when the clock of

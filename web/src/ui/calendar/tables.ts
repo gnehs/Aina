@@ -34,7 +34,7 @@ const subscribeTouched = (l: () => void) => {
 }
 
 /** Whether rows may be written, as the database's own page has it. */
-export function maySave({ projectId }: Source): boolean {
+function maySave({ projectId }: Source): boolean {
   const project = getWorkspace().projects.find((p) => p.id === projectId)
   return !!project && !isReadOnly(project)
 }

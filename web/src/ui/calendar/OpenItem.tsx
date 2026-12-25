@@ -12,10 +12,10 @@ import type { OpenEditor } from '../kinds/database/editing'
 import { titleOf } from '../kinds/database/laid'
 import type { TableLook } from '../kinds/database/look'
 import { RowWindows, useCalledOffDeletes, useRowWork } from '../kinds/database/rows'
-import { unsaved, useFollow } from '../kinds/database/useFollow'
+import { unsaved, useAccess, useFollow } from '../kinds/database/useFollow'
 import { InProject } from '../kinds/database/values'
 import type { Source } from './items'
-import { maySave, sessionOf, touch } from './tables'
+import { sessionOf, touch } from './tables'
 
 const t = text.calendar
 
@@ -25,7 +25,6 @@ export type What = { readonly rowId: string; readonly column: string } | { reado
 type Props = {
   source: Source
   what: What
-  editable: boolean
   /** `rowId`: the row it showed, if it is still there to look for. */
   onClose: (rowId: string | null) => void
 }
@@ -36,7 +35,8 @@ export function OpenItem(props: Props) {
   useEffect(() => touch(source), [source])
   // The window goes by its project's tree too, which nothing may have read yet: to lead to the database, for one.
   useEffect(() => void workspace.ensureTree(source.projectId), [source.projectId])
-  useFollow(session, source.projectId, { wanted: true, access: maySave(source) ? 'edit' : 'look', past: false })
+  const access = useAccess(source.projectId, null)
+  useFollow(session, source.projectId, { wanted: true, access, past: false })
   const [look, setLook] = useState<TableLook | null>(null)
   const viewId = source.views[0]?.id ?? null
   useEffect(() => {
@@ -45,16 +45,18 @@ export function OpenItem(props: Props) {
     return () => made.close()
   }, [session, viewId])
   const state = useSyncExternalStore(session.subscribe, session.snapshot)
+  // What was being typed is handed to the table as the window goes, and shows above the calendar if it cannot be saved.
+  const lost = access === 'gone' || state.phase === 'missing'
   useEffect(() => {
-    if (state.phase !== 'missing') return
+    if (!lost) return
     notify(text.database.gone, { type: 'warning' })
     onClose(null)
-  }, [state.phase, onClose])
+  }, [lost, onClose])
   /** It says so while it tries again by itself, which would take the button away under the person's hands. */
   const [failing, setFailing] = useState(false)
   if (state.phase !== 'loading' && failing !== (state.phase === 'failed')) setFailing(state.phase === 'failed')
 
-  if (state.phase === 'ready' && look) return <Window {...props} look={look} />
+  if (state.phase === 'ready' && look) return <Window {...props} look={look} editable={access === 'edit'} />
   return (
     <Dialog presentation="auto" open onOpenChange={(open) => !open && onClose(null)}>
       <DialogBackdrop className="aina-backdrop" />
@@ -83,7 +85,7 @@ export function OpenItem(props: Props) {
   )
 }
 
-function Window({ source, what, editable, look, onClose }: Props & { look: TableLook }) {
+function Window({ source, what, editable, look, onClose }: Props & { look: TableLook; editable: boolean }) {
   const state = useSyncExternalStore(look.subscribe, look.snapshot)
   const { columns, config } = state
   const { session } = look
