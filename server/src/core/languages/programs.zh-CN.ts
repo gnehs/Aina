@@ -34,6 +34,11 @@ const terminal = {
   },
   /** What a command's git reads once its command has ended. git shows it after `remote: `. */
   gitExpired: '这个命令已经结束，不能再用它的身份连到 repo\n',
+  /** Before a command whose packages went while nobody used them (docs/decisions/74-terminal-space.md). */
+  packages: {
+    installing: '软件包为了省空间清掉了。正在装回来，装好就运行命令',
+    notInstalled: '~/app 的软件包没有装回来，原因看上面。要用到软件包的话，运行 cd ~/app && pnpm install',
+  },
   npmOnlyPackages:
     '在这里只能从 npm 下载公开的软件包，不能发布、登录、搜索或审核。安装用 pnpm add <软件包名称>，查版本用 pnpm view <软件包名称> versions',
   /** What a refused connection reads, so the agent knows whom to ask for what. */

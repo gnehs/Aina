@@ -3490,6 +3490,12 @@ export const text: WebWords = {
       browser: 'Browser (sign-ins and cache)',
       other: 'Other (exports and pre-upgrade copies)',
     },
+    clear: 'Clean up',
+    clearOf: (name: string) => `Clean up the terminal of “${name}”`,
+    clearable: (size: string) =>
+      `${size} is installed packages, which you can remove. They’re reinstalled the next time the terminal is used.`,
+    cleared: (size: string) => `Removed ${size}`,
+    clearing: 'Still cleaning up. Check back in a moment',
   },
   secrets: {
     title: 'Password manager',

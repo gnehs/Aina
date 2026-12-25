@@ -20,6 +20,8 @@ export type ProjectUsage = {
   readonly total: number
   readonly parts: Parts
 }
+/** `clearable`: how much of the terminal's folder is packages that come back by themselves. */
+export type OwnUsage = ProjectUsage & { readonly clearable: number }
 export type OthersUsage = ProjectUsage & { readonly owner: string }
 
 export type UsageDeps = {
@@ -27,10 +29,15 @@ export type UsageDeps = {
   readonly paths: DataPaths
   /** What a project's working folder takes, asked of the terminal program. null: this aina has none. */
   readonly terminalFolder: ((id: ProjectId) => Promise<number | null>) | null
+  /** How much of that can be cleared. */
+  readonly clearable: (id: ProjectId) => Promise<number>
 }
 
+/** A smaller folder is not looked through for something to clear. */
+const worthLooking = 1024 * 1024
+
 export function createUsage(deps: UsageDeps) {
-  const { aina, paths, terminalFolder } = deps
+  const { aina, paths, terminalFolder, clearable } = deps
   /** Each project is measured once at a time: who asks meanwhile gets the same answer. */
   const measuring = new Map<ProjectId, Promise<Parts>>()
 
@@ -63,15 +70,19 @@ export function createUsage(deps: UsageDeps) {
       const me = session.actor.userId
       const all = isAdmin(me)
       const measured = new Map<ProjectId, Parts>()
+      const toClear = new Map<ProjectId, number>()
       // One after the other: a disk, and the terminal program, have other things to do too.
       for (const p of aina.projectSummaries()) {
-        if (all || p.owner === me) measured.set(p.id, await measure(p.id))
+        if (!all && p.owner !== me) continue
+        const parts = await measure(p.id)
+        measured.set(p.id, parts)
+        if (p.owner === me && (parts.terminal ?? 0) > worthLooking) toClear.set(p.id, await clearable(p.id))
       }
       const freeBytes = all ? await free() : null
 
       // It took a while: a project may be gone or be someone else's by now, and an admin no longer one.
       const admin = all && isAdmin(me)
-      const mine: ProjectUsage[] = []
+      const mine: OwnUsage[] = []
       const others: OthersUsage[] = []
       for (const { id, owner } of aina.projectSummaries()) {
         const parts = measured.get(id)
@@ -85,7 +96,7 @@ export function createUsage(deps: UsageDeps) {
           total: usageParts.reduce((n, part) => n + (parts[part] ?? 0), 0),
           parts,
         }
-        if (owner === me) mine.push(usage)
+        if (owner === me) mine.push({ ...usage, clearable: toClear.get(id) ?? 0 })
         else others.push({ ...usage, owner: aina.user(owner)?.name ?? owner })
       }
       return { mine, others: admin ? others : null, freeBytes: admin ? freeBytes : null }

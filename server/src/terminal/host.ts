@@ -16,6 +16,7 @@ import type { Lookup } from '../programs/dial'
 import { createReach, insideName } from '../programs/reach'
 import { type Handlers, serveProgram } from '../programs/serve'
 import { type CheckedOut, checkedOut, checkoutScript } from './checkout'
+import { createClearing, installMinutes } from './clearing'
 import type { Live } from './config'
 import { createDevClient, type DevClient, type DevLimits } from './dev'
 import { type Door, gitSettings, npmSettings, openDoor } from './door'
@@ -35,7 +36,7 @@ import {
   type Usage,
   type Why,
 } from './protocol'
-import { familyOf, type OwnProcess, type Place, quoted, type Sandbox, signal } from './sandbox'
+import { familyOf, kitPnpm, type OwnProcess, type Place, quoted, type Sandbox, signal } from './sandbox'
 
 export type HostConfig = Omit<Lookup, 'realDns'> & {
   readonly socket: string
@@ -62,6 +63,8 @@ export type HostConfig = Omit<Lookup, 'realDns'> & {
   readonly mayOpen?: (address: string) => boolean
   /** Other than what servers in development are held to. */
   readonly dev?: Partial<DevLimits>
+  /** Other than the times after which packages nobody uses are cleared. */
+  readonly clearing?: { readonly unusedMs: number; readonly sweepMs: number }
 }
 
 type Command = {
@@ -101,6 +104,8 @@ type Project = {
   readonly commands: Map<string, Command>
   /** Let in, and not yet among the commands. */
   readonly starting: Record<CommandInfo['kind'], number>
+  /** Others on their way in or at work, for a file or for ~/app. */
+  entering: number
   /** The file helpers that run now. */
   readonly helpers: Set<number>
   readonly rooms: Set<Room>
@@ -133,6 +138,8 @@ const eventMs = 16
 const graceMs = 1_500
 /** With the wait for a command after it, one call stays below the server's idleTimeout (main.ts). */
 const checkoutMs = 40_000
+/** Before aina stops waiting for an answer (programs/link.ts). */
+const answerMs = 45_000
 const prelude = 'umask 077\nexec 2>&1\n'
 
 /** At once when it was quiet, so typing is echoed without delay, then at most once in `ms`. */
@@ -194,6 +201,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         closing: null,
         commands: new Map(),
         starting: { command: 0, shell: 0 },
+        entering: 0,
         helpers: new Set(),
         rooms: new Set(),
         usedAt: Date.now(),
@@ -218,12 +226,33 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     return c
   }
 
+  const clearing = createClearing({
+    ...{ workspaces: config.workspaces, self: config.self, sandbox, log, times: config.clearing },
+    pnpm: config.kit && join(kitPnpm(config.kit), 'pnpm'),
+    free: (id) => {
+      const p = projects.get(id)
+      return isProjectId(id) && !problem() && (!p || (!p.place && !p.closing && !someoneIn(p)))
+    },
+    onCleared(id) {
+      const p = projects.get(id)
+      if (!p) return
+      p.disk = null
+      p.usage = { ...p.usage, diskMb: null }
+      emit('usage', { project: id, ...p.usage })
+    },
+  })
+  const someoneIn = (p: Project) => p.starting.command + p.starting.shell + p.entering > 0
+
   /** The project's place, opened when it is not. */
   async function placeOf(p: Project): Promise<Place> {
     const why = problem()
     if (why) throw new TerminalFailure('not_ready', why.problem)
-    await p.closing
+    while (p.closing || clearing.runs(p.id)) {
+      await p.closing
+      await clearing.stop(p.id)
+    }
     p.usedAt = Date.now()
+    clearing.used(p.id, p.usedAt)
     if (!p.place) {
       p.promised = live.limits
       const door = openDoorOf(p)
@@ -248,6 +277,15 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     return p.place.catch(() => {
       throw new TerminalFailure('not_ready', 'system')
     })
+  }
+
+  async function inPlace<T>(p: Project, work: (place: Place) => Promise<T>): Promise<T> {
+    p.entering++
+    try {
+      return await work(await placeOf(p))
+    } finally {
+      p.entering--
+    }
   }
 
   function openDoorOf(p: Project) {
@@ -355,6 +393,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       p.place = null
       p.promised = null
       p.usage = { ...p.usage, memoryMb: 0 }
+      clearing.used(p.id, p.usedAt, true)
       emit('usage', { project: p.id, ...p.usage })
     })().finally(() => {
       p.closing = null
@@ -424,7 +463,9 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     const name = inNameOf(p, place, id, input, (text) => add(Buffer.from(text)))
     const file = `${id}.sh`
     const typed = kind === 'shell'
-    const script = place.script(file, `${name.exports}${typed ? shellRc : `${prelude}${input.text}\n`}`)
+    const install = clearing.install(p.id, place.home)
+    const text = typed ? `${shellRc}${install ?? ''}` : `${prelude}${install ?? ''}${input.text}\n`
+    const script = place.script(file, `${name.exports}${text}`)
     const forget = () => {
       name.end()
       place.dropScript(file)
@@ -503,7 +544,8 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     const gate = Promise.withResolvers<void>()
     const command: Command = { info, output, pid: proc.pid, write, resize, why: null, ended: gate.promise }
     p.commands.set(id, command)
-    const timer = setTimeout(() => void endCommand(p, command, 'timeout'), input.minutes * 60_000)
+    const minutes = input.minutes + (install ? installMinutes : 0)
+    const timer = setTimeout(() => void endCommand(p, command, 'timeout'), minutes * 60_000)
     if (kind === 'shell') clearTimeout(timer)
     emit('command', { project: p.id, command: info })
     void finish()
@@ -640,20 +682,21 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   }
   const startRead = async (project: string, path: string, offset: number, max: number | null) => {
     const p = projectOf(project)
-    const job = await startJob(p, await placeOf(p), { do: 'read', path, offset, max })
+    const job = await inPlace(p, (place) => startJob(p, place, { do: 'read', path, offset, max }))
     void job.child.stdin.end()
     return job
   }
   const startWrite = async (project: string, path: string, size: number) => {
     const p = projectOf(project)
-    const place = await placeOf(p)
-    const room = await roomFor(p, place, size)
-    try {
-      return { room, job: await startJob(p, place, { do: 'write', path, size }) }
-    } catch (e) {
-      endRoom(room)
-      throw e
-    }
+    return inPlace(p, async (place) => {
+      const room = await roomFor(p, place, size)
+      try {
+        return { room, job: await startJob(p, place, { do: 'write', path, size }) }
+      } catch (e) {
+        endRoom(room)
+        throw e
+      }
+    })
   }
 
   const transferOf = (id: string): Transfer => {
@@ -717,6 +760,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     if (room) room.endedAt ??= performance.now()
   }
 
+  /** Whether something runs that is neither the place itself nor one of the file helpers. */
+  const strays = (p: Project, place: Place, all: readonly OwnProcess[]) =>
+    all.some((q) => q.pid !== place.keeper() && !p.helpers.has(q.pid))
+
   async function look(p: Project, place: Place) {
     const all = place.processes()
     const memoryMb = Math.round(all.reduce((n, q) => n + q.memoryKb, 0) / 1024)
@@ -735,8 +782,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       else if (stray) signal(stray.pid, 'SIGKILL')
     }
     const free = freeMb()
-    const works = all.some((q) => q.pid !== place.keeper() && !p.helpers.has(q.pid))
-    if (free < live.minFreeMb && (running(p).length || works)) return closeProject(p, 'disk')
+    if (free < live.minFreeMb && (running(p).length || strays(p, place, all))) return closeProject(p, 'disk')
     const { disk } = p
     const wrote = disk ? disk.freeMb - free : 0
     const due = performance.now() - p.measuredAt > Math.max(15_000, (disk?.tookMs ?? 0) * 20)
@@ -745,8 +791,10 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     }
 
     const active = p.watched || running(p).some((c) => c.info.kind === 'command')
-    if (active) p.usedAt = Date.now()
-    else if (Date.now() - p.usedAt > live.limits.idleMinutes * 60_000) await closeProject(p, 'idle')
+    if (active) {
+      p.usedAt = Date.now()
+      clearing.used(p.id, p.usedAt)
+    } else if (Date.now() - p.usedAt > live.limits.idleMinutes * 60_000) await closeProject(p, 'idle')
   }
   const timer = setInterval(() => {
     for (const p of projects.values()) {
@@ -795,28 +843,29 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
         if (p.stops !== stops) throw new TerminalFailure('stopped')
       }
       const cut = setRules(p, rules, rulesAt)
-      const place = await placeOf(p)
-      await cut
-      still()
-      const answer = (state: CheckedOut) => ({ state, movedAt: p.movedAt })
-      // Two at once would be in each other's way. Whoever wants the same as the first gets its answer.
-      for (let first = p.checkingOut; first; first = p.checkingOut) {
-        const state = await first.done.catch(() => null)
+      return inPlace(p, async (place) => {
+        await cut
         still()
-        if (state && first.head === head) return answer(state)
-      }
-      const known = p.current !== undefined && (head === null || p.current === head)
-      if (known && lstatSync(join(place.home, 'app'), { throwIfNoEntry: false })) return answer('ready')
-      const done = checkout(p, place, { who: { tag, author }, head, until, still })
-        .then((state) => {
-          p.current = state === 'ready' ? head : undefined
-          return state
-        })
-        .finally(() => {
-          p.checkingOut = null
-        })
-      p.checkingOut = { head, done }
-      return answer(await done)
+        const answer = (state: CheckedOut) => ({ state, movedAt: p.movedAt })
+        // Two at once would be in each other's way. Whoever wants the same as the first gets its answer.
+        for (let first = p.checkingOut; first; first = p.checkingOut) {
+          const state = await first.done.catch(() => null)
+          still()
+          if (state && first.head === head) return answer(state)
+        }
+        const known = p.current !== undefined && (head === null || p.current === head)
+        if (known && lstatSync(join(place.home, 'app'), { throwIfNoEntry: false })) return answer('ready')
+        const done = checkout(p, place, { who: { tag, author }, head, until, still })
+          .then((state) => {
+            p.current = state === 'ready' ? head : undefined
+            return state
+          })
+          .finally(() => {
+            p.checkingOut = null
+          })
+        p.checkingOut = { head, done }
+        return answer(await done)
+      })
     },
     async wait({ project, id, ms }) {
       const c = commandOf(project, id)
@@ -979,14 +1028,34 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       if (!isProjectId(project)) throw new TerminalFailure('internal', 'project')
       return { bytes: (await sandbox.sizeKb(project)) * 1024 }
     },
+    async clearable({ project }) {
+      if (!isProjectId(project)) throw new TerminalFailure('internal', 'project')
+      return { bytes: problem() ? 0 : await clearing.bytes(project) }
+    },
+    async clear({ project }) {
+      const p = projectOf(project)
+      if (problem() || !config.kit) return { bytes: 0, busy: false }
+      const place = await p.place?.catch(() => null)
+      // From here to `clear` nothing waits, so nobody gets in between.
+      const works = place && strays(p, place, place.processes())
+      if (someoneIn(p) || running(p).length || p.helpers.size || works) return { bytes: 0, busy: true }
+      if ([...transfers.values()].some((t) => t.project === project)) return { bytes: 0, busy: true }
+      const done = clearing.clear(project, () => closeProject(p, 'idle'))
+      return { bytes: await Promise.race([done, Bun.sleep(answerMs).then(() => 0)]), busy: false }
+    },
     async keep({ projects: ids }) {
-      const gone = problem() ? [] : sandbox.projects().filter((id) => isProjectId(id) && !ids.includes(id))
+      const all = problem() ? [] : [...new Set([...sandbox.projects(), ...clearing.noted()])]
+      const gone = all.filter((id) => isProjectId(id) && !ids.includes(id))
       let deleted = 0
       for (const id of gone) {
         const p = projects.get(id)
         if (p) await closeProject(p, 'stopped')
+        await clearing.stop(id)
         projects.delete(id)
-        if (await sandbox.remove(id)) deleted++
+        if (await sandbox.remove(id)) {
+          clearing.forget(id)
+          deleted++
+        }
       }
       return { deleted }
     },
@@ -1009,7 +1078,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     kill: () => sandbox.kill(),
     async stop() {
       clearInterval(timer)
-      await closeAll('lost')
+      await Promise.all([clearing.close(), closeAll('lost')])
       server.close()
     },
   }

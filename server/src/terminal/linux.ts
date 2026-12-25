@@ -54,11 +54,15 @@ const withoutTools = (detail: string): Sandbox => ({
   projects: () => [],
   open: () => Promise.reject(new Error(`no ${detail}`)),
   sizeKb: () => Promise.reject(new Error(`no ${detail}`)),
+  within: () => null,
+  end: async () => false,
   remove: async () => false,
   kill: () => undefined,
 })
 
 const probeProcesses = 50
+/** Of the project together, so also while it runs commands of its own. */
+const helperProcesses = 4096
 
 export function createLinux(opts: {
   readonly workspaces: string
@@ -82,6 +86,11 @@ export function createLinux(opts: {
     Bun.spawnSync([...argv], { cwd, env, stdio: ['ignore', 'ignore', 'ignore'] })
 
   const endProjectUser = (uid: number) => endUser(uid, { tools, steps }, (m) => opts.log(`terminal: ${m}`))
+
+  async function end(project: string) {
+    const uid = lstatSync(join(opts.workspaces, project), { throwIfNoEntry: false })?.uid
+    return uid === undefined || !isProjectUser(uid) || endProjectUser(uid)
+  }
 
   function prepare() {
     mkdirSync(opts.workspaces, { recursive: true })
@@ -324,11 +333,20 @@ export function createLinux(opts: {
       return folderKb(tools.du, dir, system)
     },
 
+    within(project, argv) {
+      const found = lstatSync(join(opts.workspaces, project), { throwIfNoEntry: false })
+      if (!found?.isDirectory() || !isProjectUser(found.uid)) return null
+      const home = join(realpathSync(opts.workspaces), project)
+      const path = [...(opts.kit ? [kitPnpm(opts.kit)] : []), systemPath].join(':')
+      return steps.apart(found.uid, helperProcesses, [tools.env, `PATH=${path}`, ...argv(home)])
+    },
+
+    end,
+
     async remove(project) {
       const dir = join(opts.workspaces, project)
-      const uid = lstatSync(dir, { throwIfNoEntry: false })?.uid
       // What still runs could put links where this deletes as root.
-      if (uid !== undefined && isProjectUser(uid) && !(await endProjectUser(uid))) return false
+      if (!(await end(project))) return false
       rmSync(dir, { recursive: true, force: true })
       return true
     },

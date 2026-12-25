@@ -61,6 +61,26 @@ export const projectUsage = defineAction({
   run: (ctx) => ctx.services.usage.read(ctx.session),
 })
 
+/**
+ * Its owner's button beside what the terminal takes. Archived projects too: their packages are of no more use.
+ * Whoever is not the owner, an admin included, is told that there is no such project.
+ */
+export const clearTerminal = defineAction({
+  name: 'projects.clear_terminal',
+  summary: text.actions.clearTerminal,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  // The lowest, so that a member too hears what a stranger does. Only the owner gets further (actions/terminal.ts).
+  role: 'view',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000' },
+  run: (ctx) => ctx.services.terminal.person.clear(ctx.handle),
+})
+
 /** Where a project sits in the sidebar, for the person asking and nobody else, so any role may say. */
 export const moveProject = defineAction({
   name: 'projects.move',

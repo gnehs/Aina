@@ -62,6 +62,13 @@ export type Sandbox = {
   projects(): readonly string[]
   /** What a project's folder takes on the disk, 0 when there is none. Opens and makes nothing. */
   sizeKb(project: string): Promise<number>
+  /**
+   * What to start so that `argv` runs as the project and in no network, whether its place is open or not. It finds
+   * the pnpm and the git of this machine and nothing the project brought. null: there is no folder that is its own.
+   */
+  within(project: string, argv: (home: string) => readonly string[]): Start | null
+  /** Ends whatever of the project runs, also what a program before this one left. false: something still does. */
+  end(project: string): Promise<boolean>
   /** false when something of the project still runs: the folder then stays. */
   remove(project: string): Promise<boolean>
   /** For the last moment of the program. */

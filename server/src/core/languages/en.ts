@@ -145,6 +145,8 @@ const words = {
     createProject:
       'Create a new project. One created by a person is active right away. One created by an agent that is allowed to create projects is a draft, owned by the agent’s user.',
     listProjects: 'List the projects you can see. Where role is view, you can only read.',
+    clearTerminal:
+      'For the web app: the owner removes the packages installed in the terminal. They’re reinstalled the next time the terminal is used.',
     projectUsage:
       'For the web page: how much disk each of your projects takes. An admin also gets the name, owner and size of everyone else’s projects, never their content.',
     aboutRead:
@@ -2207,6 +2209,9 @@ ${lines}`,
     } satisfies Record<RunProblem, string>,
   },
   terminal: {
+    /** To the owner who clears its packages. */
+    inUse:
+      'Something is still running in the terminal, so nothing was removed. Try again after it finishes or is stopped',
     actions: {
       run: 'Run bash in the project’s working folder (~) and return its output and exit code. Files stay, so you can use them next time. Use it for git, grep and ls too. It has Bun, tsc, Python, git, ffmpeg, qpdf and pdftotext. Use bun and bunx instead of node and npm commands. There’s no root, so install Python packages in a venv. If the project has an app, its repo is at ~/app, where git pull and git push work right away, and the output of push has the build result. timeout is the most seconds it can run (600 by default, at most 3600; a larger number still runs for only 3600 seconds unless an admin changed the limit). It waits at most waitSeconds seconds (45 by default, at most 50, including the time to prepare ~/app). If the command hasn’t finished by then, it returns running and an id. Keep waiting with check_command, and don’t run it again. For commands that don’t end, such as a development server, set waitSeconds to 2. When a command ends, programs it started in the background end too. By default, external sites can’t be reached, and the project owner allows the domains you need. If the project has no terminal yet, first create a node with kind terminal using create_node.',
       check:

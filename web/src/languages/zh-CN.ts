@@ -3312,6 +3312,11 @@ export const text: WebWords = {
       browser: '浏览器（登录状态和缓存）',
       other: '其他（导出和升级前的备份）',
     },
+    clear: '清理',
+    clearOf: (name: string) => `清理“${name}”的终端`,
+    clearable: (size: string) => `${size} 是装好的软件包，可以清理。下次用终端时会自动装回来。`,
+    cleared: (size: string) => `已清理 ${size}`,
+    clearing: '还在清理，过一会再回来看',
   },
   secrets: {
     title: '密码管理器',

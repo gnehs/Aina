@@ -92,6 +92,8 @@ async function started({ limits, minFreeMb, env, origins = elsewhere, sandbox: o
       return place
     },
     sizeKb: async () => 0,
+    within: () => null,
+    end: async () => true,
     async remove(project) {
       rmSync(join(workspaces, project), { recursive: true, force: true })
       return true

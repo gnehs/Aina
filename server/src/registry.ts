@@ -233,6 +233,7 @@ import { closeViewLink, getShared, listViewLinks, openViewLink, unseenViewLinkEm
 import {
   activateProject,
   addSample,
+  clearTerminal,
   createProject,
   deleteProject,
   getProject,
@@ -277,6 +278,7 @@ export const actions: readonly ActionDef[] = [
   deleteSection,
   readAbout,
   projectUsage,
+  clearTerminal,
   projectVersions,
   getProject,
   retireProject,
@@ -627,6 +629,7 @@ export const contracted = {
   'sections.delete': deleteSection,
   'projects.usage': projectUsage,
   'about.read': readAbout,
+  'projects.clear_terminal': clearTerminal,
   'projects.get': getProject,
   'projects.retire': retireProject,
   'projects.activate': activateProject,

@@ -275,6 +275,16 @@ export function createMacos(opts: {
       return folderKb('/usr/bin/du', dir, { cwd: '/', env: {} })
     },
 
+    within(project, argv) {
+      const dir = join(opts.workspaces, project)
+      if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return null
+      const home = join(realpathSync(opts.workspaces), project)
+      // Port 1 for the way out: nothing answers there.
+      return { argv: inside(home, 1, argv(home)), cwd: '/', env: { PATH: tools.join(':') } }
+    },
+
+    end,
+
     async remove(project) {
       if (!(await end(project))) return false
       rmSync(join(opts.workspaces, project), { recursive: true, force: true })
