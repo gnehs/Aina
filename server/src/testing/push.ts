@@ -52,7 +52,7 @@ export async function wrongWith({ method, url, headers, body }: OutRequest, now:
   const { aud, sub, exp } = said.payload
   if (aud !== new URL(url).origin) return 'aud'
   if (typeof exp !== 'number' || exp - now / 1000 > day) return 'exp'
-  // Apple's refuses an address of this machine.
+  // What RFC 8292 has there, less the addresses of this machine, which Apple's is said to refuse.
   if (!sub || !/^(https:\/\/(?!localhost\b)|mailto:).+/.test(sub)) return 'sub'
   return null
 }
