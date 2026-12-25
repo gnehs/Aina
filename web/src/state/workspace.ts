@@ -17,12 +17,25 @@ import {
   positionAfter,
   type RestorePointId,
   type RowKey,
+  type Section,
+  type SectionId,
   type TreeNode,
 } from '../domain'
 import { text } from '../text'
 import { actorName, failureOf, notify, reportFailure, takeBack } from './feedback'
 import { latest } from './latest'
 import { getRoute, navigate } from './router'
+import {
+  created,
+  endOf,
+  type Listing,
+  type ListWrite,
+  moved,
+  removed,
+  renamed,
+  reordered,
+  sectionIds,
+} from './sections'
 
 type Apply = (nodes: readonly TreeNode[]) => readonly TreeNode[]
 /**
@@ -52,6 +65,12 @@ export type WorkspaceState = {
   /** The picture each person and AI partner has now, where it may differ from what came with a name. */
   readonly faces: Readonly<Record<string, string | null>>
   readonly projects: readonly Project[]
+  /** The person's own sections of the sidebar, in their order. */
+  readonly sections: readonly Section[]
+  /** Sections folded away in the sidebar, by the server's ids. Kept on this device. */
+  readonly foldedSections: readonly string[]
+  /** The section whose name is being typed; `new`: one that is not made until it has a name. */
+  readonly namingSection: SectionId | 'new' | null
   readonly trees: Readonly<Record<string, TreeState>>
   /** By project: moves with any write in it. What shows a page's content reads it again when this does. */
   readonly clocks: Readonly<Record<string, number>>
@@ -68,12 +87,14 @@ export type WorkspaceState = {
 
 const WATCH_MS = 2000
 const EXPANDED_KEY = 'aina-expanded'
-const readExpanded = (): string[] => {
+const FOLDED_KEY = 'aina-folded-sections'
+/** Without it every branch starts closed and every section open, which is fine. */
+const readKept = (key: string): string[] => {
   try {
-    const raw = localStorage.getItem(EXPANDED_KEY)
+    const raw = localStorage.getItem(key)
     if (raw) return JSON.parse(raw) as string[]
   } catch {
-    // Starting with every branch closed is fine.
+    // As if nothing was kept.
   }
   return []
 }
@@ -85,24 +106,29 @@ let state: WorkspaceState = {
   me: null,
   faces: {},
   projects: [],
+  sections: [],
+  foldedSections: readKept(FOLDED_KEY),
+  namingSection: null,
   trees: {},
   clocks: {},
-  expanded: readExpanded(),
+  expanded: readKept(EXPANDED_KEY),
   renaming: null,
   revision: 0,
   jump: null,
 }
 const listeners = new Set<() => void>()
-function set(patch: Partial<WorkspaceState> | ((s: WorkspaceState) => Partial<WorkspaceState>)) {
-  const prev = state.expanded
-  state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }
-  if (state.expanded !== prev) {
-    try {
-      localStorage.setItem(EXPANDED_KEY, JSON.stringify(state.expanded))
-    } catch {
-      // Losing the open branches on reload is acceptable.
-    }
+const keep = (key: string, open: readonly string[]) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(open))
+  } catch {
+    // Losing what is open on reload is acceptable.
   }
+}
+function set(patch: Partial<WorkspaceState> | ((s: WorkspaceState) => Partial<WorkspaceState>)) {
+  const prev = state
+  state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) }
+  if (state.expanded !== prev.expanded) keep(EXPANDED_KEY, state.expanded)
+  if (state.foldedSections !== prev.foldedSections) keep(FOLDED_KEY, state.foldedSections)
   for (const l of listeners) l()
 }
 
@@ -173,44 +199,42 @@ function tookFaces(images: Readonly<Record<string, string>>) {
   })
 }
 
+/** The ids the screen knows sections by (state/sections.ts). */
+const ids = sectionIds()
+
+/** How many sections are on their way to being made: a list read meanwhile may have one the screen has as another. */
+let making = 0
+
 /** One at a time, so a slow answer never puts back a list from before a project was made. */
 const readProjects = latest(async () => {
-  const { projects } = await api.call('projects.list', {})
+  const answer = await api.call('projects.list', {})
   listed = null
-  if (state.status === 'ready') tookProjects(projects)
+  if (state.status === 'ready') tookList(answer)
 })
 
-/** A write to the list of projects, as what it does to the list. */
-type ListWrite = (projects: readonly Project[]) => readonly Project[]
-/** The projects as the server last said them, and the writes to the list on their way there, oldest first. */
-let projectsSaid: readonly Project[] = []
+/** The list as the server last said it, and the writes to it on their way there, oldest first. */
+let listSaid: Listing = { projects: [], sections: [] }
 let listWrites: readonly ListWrite[] = []
-const shownList = () => listWrites.reduce((all, write) => write(all), projectsSaid)
+const shownList = () => listWrites.reduce((all, write) => write(all), listSaid)
 
-const shownAs =
-  (id: ProjectId, shown: Partial<Pick<Project, 'name' | 'icon'>>): ListWrite =>
-  (all) =>
-    all.map((p) => (p.id === id ? { ...p, ...shown } : p))
+const onProjects =
+  (change: (projects: readonly Project[]) => readonly Project[]): ListWrite =>
+  (list) => ({ ...list, projects: change(list.projects) })
 
-/** As `projects.move` does it: right after `afterId`, first of all for null. */
-const movedAfter =
-  (id: ProjectId, afterId: ProjectId | null): ListWrite =>
-  (all) => {
-    const moving = all.find((p) => p.id === id)
-    if (!moving || id === afterId) return all
-    const rest = all.filter((p) => p !== moving)
-    return rest.toSpliced(rest.findIndex((p) => p.id === afterId) + 1, 0, moving)
-  }
+const shownAs = (id: ProjectId, shown: Partial<Pick<Project, 'name' | 'icon'>>): ListWrite =>
+  onProjects((all) => all.map((p) => (p.id === id ? { ...p, ...shown } : p)))
 
 /** What the person can open now. Nothing read of a project before it came or after it went is kept. */
-function tookProjects(said: readonly Project[]) {
-  if (JSON.stringify(said) === JSON.stringify(projectsSaid)) return
-  projectsSaid = said
-  const projects = shownList()
+function tookList(answer: Output<'projects.list'>) {
+  if (making) return
+  const said = ids.shown(answer)
+  if (JSON.stringify(said) === JSON.stringify(listSaid)) return
+  listSaid = said
+  const { projects, sections } = shownList()
   const had = new Set<string>(state.projects.map((p) => p.id))
   const has = new Set<string>(projects.map((p) => p.id))
   const kept = Object.entries(state.trees).filter(([id, t]) => has.has(id) && (had.has(id) || t.status === 'ready'))
-  set({ projects, trees: Object.fromEntries(kept) })
+  set({ projects, sections, trees: Object.fromEntries(kept) })
   for (const key of state.expanded) {
     const id = projectKeyOf(key)
     if (id && has.has(id)) void workspace.ensureTree(id)
@@ -245,35 +269,34 @@ async function lastWriterOf(projectId: ProjectId, nodes: readonly (string | null
 type Sent<T> = { value: T; change?: ChangeReceipt }
 
 /**
- * A project's name, icon or place in the list: shown at once, sent in turn, and on failure shown without it.
+ * A project's name, icon or place in the list, or a section: shown at once, sent in turn, and on failure shown
+ * without it. Answers whether it was saved.
  */
-async function writeProject(
-  queue: Queue,
-  write: ListWrite,
-  send: () => Promise<unknown>,
-  retry: () => void,
-): Promise<void> {
+async function writeList(queue: Queue, write: ListWrite, send: () => Promise<unknown>, retry: () => void) {
   listWrites = [...listWrites, write]
-  set({ projects: shownList() })
-  const answered = (saved: boolean) => {
+  set(shownList())
+  let saved = false
+  const answered = () => {
     // Signed out meanwhile: the list is empty, or the next login reads its own.
     if (!listWrites.includes(write)) return
     listWrites = listWrites.filter((w) => w !== write)
-    if (saved) projectsSaid = write(projectsSaid)
-    set({ projects: shownList() })
+    if (saved) listSaid = write(listSaid)
+    set(shownList())
   }
   await enqueue(queue, async () => {
     try {
       await send()
-      answered(true)
+      saved = true
+      answered()
       set((s) => ({ revision: s.revision + 1 }))
     } catch (error) {
-      answered(false)
+      answered()
       reportFailure(error, retry)
     }
   })
   // What was written is settled above; a list that cannot be read now is left to the next look.
   await readProjects().catch(() => {})
+  return saved
 }
 
 /** Puts back what was just deleted. Anything else done to a tree is then the last thing, and this forgets it. */
@@ -377,7 +400,8 @@ const readChanged = latest(async () => {
   for (const id of trees) void catchUp(id, now.trees[id] ?? 0)
   if (now.list === listed) return
   await readProjects()
-  listed = now.list
+  // A list that was not taken is asked for again.
+  if (!making) listed = now.list
 })
 
 function tookClocks(clocks: Readonly<Record<string, number>> = {}) {
@@ -450,10 +474,11 @@ export const workspace = {
       const list = () => api.call('projects.list', {})
       // A new account is given its sample projects here, which a list read meanwhile lacks. Aina opens without them too.
       const [given, first] = await Promise.all([api.call('account.start', {}).catch(() => null), list()])
-      const { projects } = given?.open || !first.projects.length ? await list() : first
-      projectsSaid = projects
+      ids.forget()
+      listSaid = ids.shown(given?.open || !first.projects.length ? await list() : first)
       listWrites = []
-      set({ status: 'ready', expired: false, me, projects })
+      const { projects } = listSaid
+      set({ status: 'ready', expired: false, me, ...listSaid })
       // Someone who came with an address of their own stays there.
       if (given?.open && location.pathname === '/') {
         const { projectId, nodeId } = given.open
@@ -482,14 +507,17 @@ export const workspace = {
       await api.call('account.logout', {})
     } finally {
       facesAt = ''
-      projectsSaid = []
+      listSaid = { projects: [], sections: [] }
       listWrites = []
+      ids.forget()
       set({
         status: 'signed-out',
         expired: false,
         me: null,
         faces: {},
         projects: [],
+        sections: [],
+        namingSection: null,
         trees: {},
         clocks: {},
         renaming: null,
@@ -653,12 +681,13 @@ export const workspace = {
     if (ref.kind === 'project') {
       const project = projectById(ref.id)
       if (!project || trimmed === project.name) return
-      return writeProject(
+      await writeList(
         ref.id,
         shownAs(ref.id, { name: trimmed }),
         () => api.call('projects.rename', { projectId: ref.id, name: trimmed }),
         () => void workspace.rename(key, name),
       )
+      return
     }
     const { id } = ref
     const node = nodeById(id)
@@ -676,12 +705,13 @@ export const workspace = {
     if (ref.kind === 'project') {
       const project = projectById(ref.id)
       if (!project || icon === project.icon) return
-      return writeProject(
+      await writeList(
         ref.id,
         shownAs(ref.id, { icon }),
         () => api.call('projects.set_icon', { projectId: ref.id, icon }),
         () => void workspace.setIcon(key, icon),
       )
+      return
     }
     const { id } = ref
     const node = nodeById(id)
@@ -694,15 +724,128 @@ export const workspace = {
     })
   },
 
-  /** Puts a project right after `afterId` in this person's sidebar, first of all for null. */
-  moveProject(id: ProjectId, afterId: ProjectId | null): Promise<void> {
-    return writeProject(
+  /**
+   * Puts a project right after `afterId` in this person's sidebar, first of all for null, and in `sectionId`,
+   * which stays as it is when left out.
+   */
+  async moveProject(id: ProjectId, afterId: ProjectId | null, sectionId?: SectionId | null): Promise<void> {
+    await writeList(
       'order',
-      movedAfter(id, afterId),
-      () => api.call('projects.move', { projectId: id, afterId }),
-      () => void workspace.moveProject(id, afterId),
+      moved(id, afterId, sectionId),
+      async () => {
+        // A section that was never made is nowhere to put it.
+        if (sectionId && !ids.made(sectionId)) return
+        const section = sectionId === undefined ? {} : { sectionId: sectionId && ids.toServer(sectionId) }
+        await api.call('projects.move', { projectId: id, afterId, ...section })
+      },
+      () => void workspace.moveProject(id, afterId, sectionId),
     )
   },
+
+  /** Puts a project at the end of a section, or out of every one for null. */
+  fileProject(id: ProjectId, sectionId: SectionId | null): Promise<void> {
+    if (sectionId) workspace.unfoldSection(sectionId)
+    return workspace.moveProject(id, endOf(state.projects, id, sectionId), sectionId)
+  },
+
+  /**
+   * A new section with these projects in it, shown at once under the id returned, which the screen keeps for
+   * it from then on. It goes after `afterId`, or last. `as`: the id a deleted one had, so it comes back as it was.
+   */
+  createSection(
+    name: string,
+    projectIds: readonly ProjectId[],
+    { afterId, as }: { afterId?: SectionId | null; as?: SectionId } = {},
+  ): SectionId {
+    const id = as ?? ids.draft()
+    const after = afterId === undefined ? (state.sections.at(-1)?.id ?? null) : afterId
+    making++
+    void writeList(
+      'order',
+      created({ id, name: name.trim() }, after, projectIds),
+      async () => {
+        try {
+          const made = await api.call('sections.create', {
+            name,
+            afterId: after && ids.made(after) ? ids.toServer(after) : null,
+            projectIds: [...projectIds],
+          })
+          const before = ids.toServer(id)
+          ids.link(id, made.id)
+          set((s) => ({ foldedSections: s.foldedSections.map((f) => (f === before ? made.id : f)) }))
+        } finally {
+          making--
+        }
+      },
+      () => void workspace.createSection(name, projectIds, { afterId: after, as: id }),
+    )
+    return id
+  },
+
+  async renameSection(id: SectionId, name: string): Promise<void> {
+    const trimmed = name.trim()
+    if (!trimmed || state.sections.find((s) => s.id === id)?.name === trimmed) return
+    await writeList(
+      'order',
+      renamed(id, trimmed),
+      async () => {
+        if (ids.made(id)) await api.call('sections.rename', { sectionId: ids.toServer(id), name: trimmed })
+      },
+      () => void workspace.renameSection(id, name),
+    )
+  },
+
+  async moveSection(id: SectionId, afterId: SectionId | null): Promise<void> {
+    await writeList(
+      'order',
+      reordered(id, afterId),
+      async () => {
+        if (!ids.made(id) || (afterId && !ids.made(afterId))) return
+        const after = afterId && ids.toServer(afterId)
+        await api.call('sections.move', { sectionId: ids.toServer(id), afterId: after })
+      },
+      () => void workspace.moveSection(id, afterId),
+    )
+  },
+
+  /** Deletes a section and keeps its projects. What it answers puts it back, and is null if nothing was deleted. */
+  async deleteSection(id: SectionId): Promise<(() => void) | null> {
+    const at = state.sections.findIndex((s) => s.id === id)
+    const section = state.sections[at]
+    if (!section) return null
+    const afterId = state.sections[at - 1]?.id ?? null
+    const inside = state.projects.filter((p) => p.sectionId === id).map((p) => p.id)
+    const saved = await writeList(
+      'order',
+      removed(id),
+      async () => {
+        if (ids.made(id)) await api.call('sections.delete', { sectionId: ids.toServer(id) })
+      },
+      () => void workspace.deleteSection(id),
+    )
+    if (!saved) return null
+    return () => {
+      // What the person can no longer open cannot be put anywhere.
+      const still = inside.filter((p) => projectById(p))
+      workspace.createSection(section.name, still, { afterId, as: id })
+    }
+  },
+
+  nameSection(id: SectionId | 'new' | null) {
+    set({ namingSection: id })
+  },
+  toggleSection(id: SectionId) {
+    const real = ids.toServer(id)
+    set((s) => ({
+      foldedSections: s.foldedSections.includes(real)
+        ? s.foldedSections.filter((f) => f !== real)
+        : [...s.foldedSections, real],
+    }))
+  },
+  unfoldSection(id: SectionId) {
+    if (workspace.isFolded(id)) workspace.toggleSection(id)
+  },
+  isFolded: (id: SectionId) => state.foldedSections.includes(ids.toServer(id)),
 
   /** Moves `id` under `parentId` to sit at `index` among the siblings it will have there. */
   async move(id: NodeId, parentId: NodeId | null, index: number) {

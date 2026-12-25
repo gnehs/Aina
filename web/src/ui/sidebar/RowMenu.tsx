@@ -26,6 +26,9 @@ import {
   nodeKey,
   type Project,
   parseKey,
+  projectKey,
+  type RowKey,
+  type SectionId,
 } from '../../domain'
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
@@ -37,6 +40,7 @@ import { iconOfKind } from '../icons'
 import {
   canExport,
   canLink,
+  enterDrawer,
   iconPicker,
   leaveDetails,
   leaveDrawer,
@@ -125,6 +129,74 @@ export async function changeLifecycle(project: Project, to: 'retired' | 'active'
   }
 }
 
+/** No section id is this. */
+const NONE = 'none'
+/** A draft or an archived project is listed with those, so only the others go in a section. */
+const canFile = (project: Project) => project.lifecycle === 'active'
+
+/**
+ * The row moves to another of the lists, each a tree of its own, so the focus is put on it once the menu has
+ * closed and it is drawn there.
+ */
+const followRow = (key: RowKey) =>
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`.sidebar [data-row-key="${CSS.escape(key)}"]`)?.focus(),
+    ),
+  )
+
+/** A new section with the project in it, named where its heading shows. */
+function newSectionFor(project: Project) {
+  const id = workspace.createSection(text.sections.unnamed, [project.id])
+  const nameIt = () => workspace.nameSection(id)
+  // Chosen on a page while the list is put away: it comes to show the name being typed.
+  if (document.querySelector('.sidebar')) nameIt()
+  else enterDrawer(nameIt)
+}
+
+/** `fromRow`: chosen from the menu of its row, which the focus goes back to. */
+function SectionMenu({ project, fromRow }: { project: Project; fromRow: boolean }) {
+  const sections = useWorkspace((s) => s.sections)
+  return (
+    <MenuSub>
+      <MenuSubTrigger className="aina-menu-item">
+        <MenuItemIcon className="aina-menu-icon">
+          <AinaIcon name="move-to-folder" />
+        </MenuItemIcon>
+        {text.sections.move}
+        <AinaIcon className="menu-sub-chevron" name="alt-arrow-right" />
+      </MenuSubTrigger>
+      <MenuSubContent className="aina-menu">
+        <MenuRadioGroup<string>
+          name="section"
+          aria-label={text.sections.move}
+          value={project.sectionId ?? NONE}
+          onValueChange={(value) => {
+            const id = value === NONE ? null : (value as SectionId)
+            void workspace.fileProject(project.id, id)
+            if (fromRow) followRow(projectKey(project.id))
+          }}
+        >
+          {[...sections, { id: NONE, name: text.sections.none }].map((s) => (
+            <MenuRadioItem key={s.id} value={s.id} closeOnSelect className="aina-menu-item">
+              <span className="aina-menu-icon menu-check" aria-hidden="true">
+                <MenuItemIndicator>
+                  <AinaIcon name="check" />
+                </MenuItemIndicator>
+              </span>
+              {s.name}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+        <MenuSeparator className="aina-menu-separator" />
+        <Item value="new-section" icon={<AinaIcon name="add-folder" />}>
+          {text.sections.addInMenu}
+        </Item>
+      </MenuSubContent>
+    </MenuSub>
+  )
+}
+
 /** The same setting as in the project's 成員與分享, where the owner's own limit is explained. */
 function AgentAccessMenu({ project }: { project: Project }) {
   return (
@@ -193,6 +265,8 @@ export function RowMenu() {
       setPanel('drawer', false)
     } else if (value === 'rename') {
       workspace.startRename(target.key, onPage ? 'title' : 'tree')
+    } else if (value === 'new-section') {
+      newSectionFor(project)
     } else if (value === 'icon') {
       // Where the menu was: beside the icon on the page, whose row may be scrolled away, or beside the row.
       const beside = document.querySelector<HTMLElement>(
@@ -323,6 +397,7 @@ function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
   return [
     [open(onPage)],
     naming(target, onPage),
+    [canFile(project) ? <SectionMenu key="section" project={project} fromRow={!onPage} /> : null],
     [
       <Item key="files" value="files" icon={<AinaIcon name="folder" />}>
         {text.files.menu}

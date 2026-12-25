@@ -21,7 +21,7 @@ import { Main } from './main/Main'
 import { homeAhead } from './main/ProjectPage'
 import { type Chunk, chunk, preload } from './OnDemand'
 import { OnOpen } from './OnOpen'
-import { hasLeft, setPanel, toggleSidebar, usePanel, useSidebarAway } from './overlays'
+import { hasArrived, hasLeft, setPanel, toggleSidebar, usePanel, useSidebarAway } from './overlays'
 import { AddedNotices } from './share/AddedNotices'
 import { AppNotices } from './share/AppNotices'
 import { ProjectDialogs } from './share/ShareButton'
@@ -131,7 +131,7 @@ export default function Shell() {
           <Drawer
             open={drawerOpen}
             onOpenChange={(o) => setPanel('drawer', o)}
-            onOpenChangeComplete={(o) => !o && hasLeft('drawer')}
+            onOpenChangeComplete={(o) => (o ? hasArrived() : hasLeft('drawer'))}
             side="left"
           >
             <DrawerBackdrop className="drawer-backdrop" />

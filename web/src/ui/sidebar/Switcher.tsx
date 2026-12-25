@@ -7,7 +7,7 @@ import type { Route } from '../../state/router'
 import { getWorkspace, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { ProjectIcon } from '../icons'
-import { hasLeft, setPanel, usePanel } from '../overlays'
+import { hasArrived, hasLeft, setPanel, usePanel } from '../overlays'
 import { Sidebar } from './Sidebar'
 
 /** Opens the branches above the page on screen, so that the list has a row to show it by. */
@@ -49,7 +49,7 @@ export function Switcher({ route, project }: { route: Route; project?: Project }
         if (next) unfoldTo(route)
         setPanel('drawer', next)
       }}
-      onOpenChangeComplete={(next) => !next && hasLeft('drawer')}
+      onOpenChangeComplete={(next) => (next ? hasArrived() : hasLeft('drawer'))}
     >
       <PopoverTrigger
         className="crumb-switch"

@@ -148,6 +148,20 @@ export const text: WebWords = {
     treeEmpty: 'Nothing here yet',
   },
 
+  sections: {
+    add: 'New section',
+    addInMenu: 'New section…',
+    unnamed: 'New section',
+    move: 'Move to section',
+    none: 'No section',
+    empty: 'Drag projects here',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    delete: 'Delete section',
+    deleted: (name: string) => `Deleted the section “${name}”. Its projects are all still there`,
+    moved: (project: string, section: string) => `Moved “${project}” to “${section}”.`,
+  },
+
   account: {
     menu: 'Account menu',
     signOut: 'Sign out',

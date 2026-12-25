@@ -12,7 +12,9 @@ import { text } from '../../text'
 import { leaveSafely } from '../account/WayIn'
 import { leaveDrawer, setPanel, setSidebarAway } from '../overlays'
 import { faceOf, PersonAvatar, SearchIcon } from '../parts'
+import { CustomSection, NewSection } from './Sections'
 import { SectionTree } from './SectionTree'
+import { useProjectDrag } from './section-drag'
 
 const HELP_ID = 'tree-help'
 const APPLE = /Mac|iP(hone|ad|od)/.test(navigator.platform)
@@ -33,6 +35,10 @@ function currentKeyOf(route: Route): string | null {
 export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boolean; onClose?: () => void }) {
   const projects = useWorkspace((s) => s.projects)
   const me = useWorkspace((s) => s.me)
+  const sections = useWorkspace((s) => s.sections)
+  const namingNew = useWorkspace((s) => s.namingSection === 'new')
+  const dragged = useProjectDrag((d) => d?.project)
+  const target = useProjectDrag((d) => d?.over?.section)
   const currentKey = currentKeyOf(route)
 
   /** The palette and the dialog take over the screen: the panel goes first, so they give the focus back to its button. */
@@ -41,11 +47,22 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
     else leaveDrawer(() => setPanel(panel, true))
   }
 
-  const bySection = useMemo(() => {
+  /** A project in one of the person's sections shows there; a draft or an archived one never does. */
+  const { bySection, filed } = useMemo(() => {
     const out: Record<SidebarSection, Project[]> = { mine: [], shared: [], drafts: [], retired: [] }
-    for (const p of projects) out[sectionOf(p)].push(p)
-    return out
-  }, [projects])
+    const theirs = new Map<string, Project[]>(sections.map((s) => [s.id, []]))
+    for (const p of projects) {
+      const home = sectionOf(p)
+      const kept = home === 'mine' || home === 'shared' ? theirs.get(p.sectionId ?? '') : undefined
+      ;(kept ?? out[home]).push(p)
+    }
+    return { bySection: out, filed: theirs }
+  }, [projects, sections])
+  const owned = bySection.mine.length > 0 || projects.some((p) => sectionOf(p) === 'mine')
+  const anyShared = bySection.shared.length > 0 || projects.some((p) => sectionOf(p) === 'shared')
+  // Someone else's project on its way out of a section needs its own place to go, empty or not.
+  const comingBack = projects.some((p) => p.id === dragged && !!p.sectionId && sectionOf(p) === 'shared')
+  const tree = { currentKey, helpId: HELP_ID, beside }
 
   return (
     <nav className="sidebar" data-aina-on="side" aria-label={text.sidebar.label}>
@@ -82,7 +99,12 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
 
       <div className="sidebar-scroll">
         {/* Hidden rather than gone when empty: its tree then sees a row leave, and follows it with the focus. */}
-        <section className="sidebar-section" aria-labelledby="sec-drafts" hidden={!bySection.drafts.length}>
+        <section
+          className="sidebar-section"
+          aria-labelledby="sec-drafts"
+          hidden={!bySection.drafts.length}
+          data-drop-section="drafts"
+        >
           <div className="sidebar-section-head">
             <h2 id="sec-drafts" className="sidebar-section-title">
               {text.sidebar.drafts}
@@ -97,50 +119,69 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
           />
         </section>
 
-        <section className="sidebar-section" aria-labelledby="sec-mine">
+        {sections.map((s) => (
+          <CustomSection key={s.id} section={s} projects={filed.get(s.id) ?? []} {...tree} />
+        ))}
+        {namingNew ? <NewSection /> : null}
+
+        <section
+          className="sidebar-section"
+          aria-labelledby="sec-mine"
+          data-drop-section="mine"
+          data-drop-target={target === 'mine' ? '' : undefined}
+        >
           <div className="sidebar-section-head">
             <h2 id="sec-mine" className="sidebar-section-title">
               {text.sidebar.mine}
             </h2>
-            <Tooltip>
-              <TooltipTrigger
-                className="aina-icon-button"
-                data-small=""
-                aria-label={text.sidebar.newProject}
-                onClick={() => open('newProject')}
-              >
-                <AinaIcon name="add" />
-              </TooltipTrigger>
-              <TooltipContent className="tooltip">{text.sidebar.newProject}</TooltipContent>
-            </Tooltip>
+            <span className="sidebar-section-actions">
+              <Tooltip>
+                <TooltipTrigger
+                  className="aina-icon-button section-new"
+                  data-small=""
+                  aria-label={text.sections.add}
+                  onClick={() => workspace.nameSection('new')}
+                >
+                  <AinaIcon name="add-folder" />
+                </TooltipTrigger>
+                <TooltipContent className="tooltip">{text.sections.add}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  className="aina-icon-button"
+                  data-small=""
+                  aria-label={text.sidebar.newProject}
+                  onClick={() => open('newProject')}
+                >
+                  <AinaIcon name="add" />
+                </TooltipTrigger>
+                <TooltipContent className="tooltip">{text.sidebar.newProject}</TooltipContent>
+              </Tooltip>
+            </span>
           </div>
           {bySection.mine.length ? (
-            <SectionTree
-              label={text.sidebar.mine}
-              projects={bySection.mine}
-              currentKey={currentKey}
-              helpId={HELP_ID}
-              beside={beside}
-            />
+            <SectionTree label={text.sidebar.mine} projects={bySection.mine} section="mine" {...tree} />
           ) : (
-            <p className="sidebar-empty">{text.sidebar.emptyMine}</p>
+            <p className="sidebar-empty">{owned ? text.sections.empty : text.sidebar.emptyMine}</p>
           )}
         </section>
 
-        {bySection.shared.length ? (
-          <section className="sidebar-section" aria-labelledby="sec-shared">
+        {/* With all of them filed it is hidden rather than gone: one dragged out of a section lands here. */}
+        {anyShared ? (
+          <section
+            className="sidebar-section"
+            aria-labelledby="sec-shared"
+            data-drop-section="shared"
+            data-drop-target={target === 'shared' ? '' : undefined}
+            hidden={!bySection.shared.length && !comingBack}
+          >
             <div className="sidebar-section-head">
               <h2 id="sec-shared" className="sidebar-section-title">
                 {text.sidebar.shared}
               </h2>
             </div>
-            <SectionTree
-              label={text.sidebar.shared}
-              projects={bySection.shared}
-              currentKey={currentKey}
-              helpId={HELP_ID}
-              beside={beside}
-            />
+            <SectionTree label={text.sidebar.shared} projects={bySection.shared} section="shared" {...tree} />
+            {bySection.shared.length ? null : <p className="sidebar-empty">{text.sections.empty}</p>}
           </section>
         ) : null}
       </div>

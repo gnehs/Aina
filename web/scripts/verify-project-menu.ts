@@ -117,7 +117,8 @@ await step(ann.page, '小安是擁有者，小開能開發，小明只能檢視'
 
 await step(ann.page, '右鍵和 ⋯ 的項目和順序', async () => {
   await rowMenu(ann.page)
-  const all = '打開|改名換圖示新增|檔案自動化密碼管理器修改紀錄|AI 夥伴權限成員與分享…檢視連結…|封存專案刪除專案…'
+  const all =
+    '打開|改名換圖示新增|移到區段|檔案自動化密碼管理器修改紀錄|AI 夥伴權限成員與分享…檢視連結…|封存專案刪除專案…'
   assert((await items(ann.page)).join('') === all, `owner: ${(await items(ann.page)).join('')}`)
   await shot(ann.page, 'menu')
   await closeMenu(ann.page)
@@ -267,8 +268,8 @@ await step(ann.page, '成員與分享沒有名稱、圖示和刪除', async () =
 
 await step(dev.page, '能開發的成員和只能檢視的成員：沒有改名、換圖示、封存和刪除', async () => {
   for (const [who, expected] of [
-    [dev, '打開|新增|檔案自動化密碼管理器修改紀錄|AI 夥伴權限成員與分享…'],
-    [ming, '打開|檔案|AI 夥伴權限成員與分享…'],
+    [dev, '打開|新增|移到區段|檔案自動化密碼管理器修改紀錄|AI 夥伴權限成員與分享…'],
+    [ming, '打開|移到區段|檔案|AI 夥伴權限成員與分享…'],
   ] as const) {
     await who.page.goto(url)
     await heading(who.page).waitFor()

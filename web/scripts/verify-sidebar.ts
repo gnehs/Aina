@@ -4,6 +4,9 @@
  * what fills it (sheet, timeline, terminal, the browser's picture) follows, Ctrl+\ goes where the focus is,
  * and nothing done inside the panel closes it early.
  *
+ * The person's own sections (docs/decisions/69): made, named, filled by the menu and by dragging, and gone
+ * again, with the pointer, a finger and the keyboard.
+ *
  * Screenshots go to web/out/sidebar/, the chosen ones to docs/decisions/assets/sidebar-after*.png.
  *
  *   VERIFY_PORT=9750 bun scripts/verify-sidebar.ts    after a build
@@ -27,6 +30,7 @@ import {
   stopServer,
   tool,
 } from './harness'
+import { invitePerson } from './settings'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 47
 const BASE = `http://localhost:${PORT}`
@@ -57,6 +61,9 @@ const { step, open, shot, measured, finish } = createScript({
     panel: 'sidebar-after-panel',
     'panel-dark': 'sidebar-after-panel-dark',
     'long-path': 'sidebar-after-long-path',
+    sections: 'sidebar-sections',
+    'sections-dark': 'sidebar-sections-dark',
+    'sections-phone': 'sidebar-sections-phone',
   },
 })
 
@@ -512,6 +519,381 @@ await step(page, '沒有打開專案也打得開面板；長路徑時按得到�
   const bad = await checkIconsOpaque(page)
   assert(bad.length === 0, bad.join('; '))
   await shot(page, 'panel-dark')
+})
+
+/** The sections are checked in the sidebar beside the content, on a wide screen. */
+const nav = side.locator('.sidebar')
+const sectionOfName = (title: string) =>
+  nav.locator('[data-drop-section]').filter({ has: page.locator(`.section-name:text-is("${title}")`) })
+const mine = nav.locator('[data-drop-section="mine"]')
+const toggle = (title: string) => sectionOfName(title).locator('.section-toggle')
+const sectionNames = () => nav.locator('.section-name').allInnerTexts()
+/** The projects a section shows, in order. */
+const inside = (section: ReturnType<typeof sectionOfName>) =>
+  section.locator('[role="treeitem"][aria-level="1"] > .tree-row-inner .tree-label').allInnerTexts()
+const holds = (title: string, projects: string[]) =>
+  until(`${title} holds ${projects}`, async () => (await inside(sectionOfName(title))).join() === projects.join())
+const projectRow = (title: string) =>
+  nav.locator('[role="treeitem"][aria-level="1"]').filter({ has: page.locator(`.tree-label:text-is("${title}")`) })
+/** The "⋯" of a section comes with the pointer on its heading. */
+async function more(title: string) {
+  await toggle(title).hover()
+  await sectionOfName(title)
+    .getByRole('button', { name: `「${title}」的更多動作` })
+    .click()
+}
+const nameBox = nav.getByRole('textbox')
+const focused = () => page.evaluate(() => document.activeElement?.textContent ?? '')
+
+/** A new section from the button beside 「新增專案」. */
+async function addSection(title: string) {
+  await nav.getByRole('button', { name: '新增區段' }).click()
+  await nameBox.fill(title)
+  await page.keyboard.press('Enter')
+  await toggle(title).waitFor()
+}
+
+type Spot = ReturnType<typeof projectRow>
+/** Takes a project by its row and holds it over `to`, `at` of the way down it. */
+async function carry(project: string, to: Spot, at = 0.5) {
+  const from = await projectRow(project).boundingBox()
+  assert(from, `${project} to drag`)
+  await page.mouse.move(from.x + 60, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 60, from.y + from.height / 2 + 8, { steps: 2 })
+  // Measured while it is held: the list may have made room.
+  await page.waitForTimeout(120)
+  const box = await to.boundingBox()
+  assert(box, 'somewhere to drag to')
+  await page.mouse.move(box.x + 60, box.y + box.height * at, { steps: 10 })
+  await page.waitForTimeout(120)
+}
+async function drag(project: string, to: Spot, at = 0.5) {
+  await carry(project, to, at)
+  await page.mouse.up()
+}
+
+/** The order the server has, which a reload shows. */
+const saved = async () => {
+  const listed = await call<{
+    projects: { name: string; sectionId: string | null; lifecycle: string }[]
+    sections: { id: string; name: string }[]
+  }>(page, 'projects.list', {})
+  const named = (id: string | null) => listed.sections.find((s) => s.id === id)?.name ?? ''
+  return listed.projects.filter((p) => p.lifecycle === 'active').map((p) => `${named(p.sectionId)}/${p.name}`)
+}
+const stored = (what: string, expected: string[]) =>
+  until(what, async () => {
+    const now = await saved()
+    return expected.every((e) => now.includes(e))
+  })
+
+await step(page, '區段：沒有區段時只多一個按鈕；就地命名，Esc 和空白不建立，注音的 Enter 不送出', async () => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  if (await isAway()) await show.click()
+  for (const extra of ['東京出差', '週末露營']) await call(page, 'projects.create', { name: extra })
+  await page.goto(at(nodes.doc ?? ''))
+  await projectRow('週末露營').waitFor()
+  assert((await nav.locator('.section-toggle, .section-more').count()) === 0, 'no section yet')
+  await nav.getByRole('button', { name: '新增區段' }).click()
+  await nameBox.press('Escape')
+  await nameBox.waitFor({ state: 'detached' })
+  await nav.getByRole('button', { name: '新增區段' }).click()
+  await nameBox.fill('  ')
+  await page.keyboard.press('Enter')
+  await nameBox.waitFor({ state: 'detached' })
+  assert((await sectionNames()).length === 0, 'nothing was made')
+
+  await nav.getByRole('button', { name: '新增區段' }).click()
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', { text: 'ㄌㄩ', selectionStart: 2, selectionEnd: 2 })
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(150)
+  assert(await nameBox.isVisible(), 'Enter while composing keeps the box')
+  await cdp.send('Input.insertText', { text: '旅' })
+  await nameBox.fill('旅行')
+  await page.keyboard.press('Enter')
+  await toggle('旅行').waitFor()
+  await until('the focus is on the new heading', async () => (await focused()) === '旅行')
+  await addSection('工作')
+  assert((await sectionNames()).join() === '旅行,工作', `${await sectionNames()}`)
+  assert((await sectionOfName('旅行').innerText()).includes('把專案拖到這裡'), 'an empty one says what to do')
+})
+
+await step(page, '區段：點標題收合展開，名字點兩下改名且不留在收合，F2 和選單也能改名', async () => {
+  const open = () => toggle('旅行').getAttribute('aria-expanded')
+  await toggle('旅行').click()
+  await until('folded', async () => (await open()) === 'false')
+  await page.reload()
+  await toggle('旅行').waitFor()
+  assert((await open()) === 'false', 'folded on this device')
+  await toggle('旅行').click()
+  await until('open', async () => (await open()) === 'true')
+
+  // Both ways a double click comes: before the first press has folded it, and after.
+  for (const delay of [60, 350]) {
+    await toggle('旅行').locator('.section-name').dblclick({ delay })
+    await nameBox.waitFor()
+    await page.keyboard.press('Escape')
+    await nameBox.waitFor({ state: 'detached' })
+    await page.waitForTimeout(400)
+    assert((await open()) === 'true', `still open after a double click (${delay}ms)`)
+  }
+  await toggle('旅行').focus()
+  await page.keyboard.press('F2')
+  await nameBox.fill('出遊')
+  await page.keyboard.press('Enter')
+  await toggle('出遊').waitFor()
+  await more('出遊')
+  await page.getByRole('menuitem', { name: '改名' }).click()
+  await nameBox.waitFor()
+  await page.waitForTimeout(300)
+  await nameBox.fill('旅行')
+  await page.keyboard.press('Enter')
+  await toggle('旅行').waitFor()
+
+  await more('工作')
+  await page.getByRole('menuitem', { name: '往上移' }).click()
+  await until('moved up', async () => (await sectionNames()).join() === '工作,旅行')
+  await more('工作')
+  await page.getByRole('menuitem', { name: '往下移' }).click()
+  await until('moved down', async () => (await sectionNames()).join() === '旅行,工作')
+})
+
+await step(page, '區段：只用鍵盤從選單移入移出，焦點跟著走', async () => {
+  const pick = async (name: RegExp) => {
+    for (let i = 0; i < 20; i++) {
+      if (name.test(await focused())) return
+      await page.keyboard.press('ArrowDown')
+    }
+    throw new Error(`no ${name} in the menu`)
+  }
+  const file = async (project: string, to: RegExp) => {
+    await projectRow(project).focus()
+    await page.keyboard.press('Shift+F10')
+    await page.getByRole('menu').first().waitFor()
+    await pick(/^移到區段/)
+    await page.keyboard.press('ArrowRight')
+    await page.getByRole('menuitemradio').first().waitFor()
+    await pick(to)
+    await page.keyboard.press('Enter')
+    await page.getByRole('menu').waitFor({ state: 'detached' })
+    await until(`the focus is on ${project}`, () =>
+      page.evaluate((p) => !!document.activeElement?.querySelector('.tree-label')?.textContent?.includes(p), project),
+    )
+  }
+  await file('東京出差', /^工作$/)
+  await holds('工作', ['東京出差'])
+  await file('東京出差', /^不放進區段$/)
+  await holds('工作', [])
+  await file('東京出差', /^工作$/)
+  await stored('filed', ['工作/東京出差'])
+
+  await projectRow('週末露營').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '移到區段' }).click()
+  await page.getByRole('menuitem', { name: '新增區段…' }).click()
+  await nameBox.waitFor()
+  await page.waitForTimeout(300)
+  assert((await nameBox.inputValue()) === '新區段', 'a name to change')
+  await nameBox.fill('戶外')
+  await page.keyboard.press('Enter')
+  await holds('戶外', ['週末露營'])
+  await stored('made with it inside', ['戶外/週末露營'])
+})
+
+await step(page, '區段：滑鼠拖到有東西的、空的、收合的區段，指定位置，拖回我的專案，Esc 取消', async () => {
+  // To an empty one.
+  await drag(name, sectionOfName('旅行').locator('.sidebar-empty'))
+  await holds('旅行', [name])
+  // In front of the one that is there, with a line to say so.
+  await carry('新家裝潢', projectRow(name), 0.2)
+  assert((await projectRow(name).getAttribute('data-project-drop')) === 'before', 'a line in front of it')
+  assert((await sectionOfName('旅行').getAttribute('data-drop-target')) !== null, 'the section is marked')
+  await shot(page, 'sections-drag')
+  await page.mouse.up()
+  await holds('旅行', ['新家裝潢', name])
+  // After a row, in a section with something in it.
+  await drag('東京出差', projectRow('新家裝潢'), 0.8)
+  await holds('旅行', ['新家裝潢', '東京出差', name])
+  // Within its own section a drag sorts, as it did.
+  await drag(name, projectRow('新家裝潢'), 0.2)
+  await holds('旅行', [name, '新家裝潢', '東京出差'])
+  // To a folded one, by its heading.
+  await toggle('工作').click()
+  await drag('東京出差', toggle('工作'))
+  await until('it left', async () => (await inside(sectionOfName('旅行'))).length === 2)
+  assert((await toggle('工作').getAttribute('aria-expanded')) === 'false', 'it stays folded')
+  await toggle('工作').click()
+  await holds('工作', ['東京出差'])
+
+  // Escape: nothing moves.
+  const before = await saved()
+  await carry(name, toggle('工作'))
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await page.waitForTimeout(500)
+  assert((await saved()).join() === before.join(), 'nothing moved')
+  await holds('旅行', [name, '新家裝潢'])
+  assert((await nav.locator('[data-drop-target], [data-project-drop]').count()) === 0, 'no marks left')
+
+  // Back out of every section.
+  await drag('東京出差', mine.locator('h2'))
+  await holds('工作', [])
+  await until('it is among my projects', async () => (await inside(mine)).includes('東京出差'))
+  await stored('moved', [`旅行/${name}`, '旅行/新家裝潢', '/東京出差'])
+  await page.reload()
+  await holds('旅行', [name, '新家裝潢'])
+  await holds('戶外', ['週末露營'])
+  await shot(page, 'sections')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const bad = await checkIconsOpaque(page)
+  assert(bad.length === 0, bad.join('; '))
+  await shot(page, 'sections-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+})
+
+await step(page, '區段：刪除後專案都在，復原後位置和裡面的專案都回來', async () => {
+  await dismissToasts(page)
+  await more('旅行')
+  await page.getByRole('menuitem', { name: '刪除區段' }).click()
+  await page.getByText('已刪除區段「旅行」，專案都還在').waitFor()
+  await until('it is gone', async () => (await sectionNames()).join() === '工作,戶外')
+  await until('its projects are with mine', async () => (await inside(mine)).includes('新家裝潢'))
+  await until('the focus has somewhere to be', async () => (await focused()) === '工作')
+  await page.getByRole('button', { name: '復原' }).click()
+  await until('it is back where it was', async () => (await sectionNames()).join() === '旅行,工作,戶外')
+  await holds('旅行', [name, '新家裝潢'])
+  await stored('brought back', [`旅行/${name}`, '旅行/新家裝潢'])
+})
+
+await step(page, '區段：切換面板裡也能用', async () => {
+  await dismissToasts(page)
+  await hide.click()
+  await openPanel()
+  const head = panel.locator('.section-toggle').filter({ hasText: '旅行' })
+  await head.click()
+  await panelStays('folding')
+  await head.click()
+  await head.locator('.section-name').dblclick({ delay: 60 })
+  await panel.getByRole('textbox').waitFor()
+  await panelStays('naming')
+  await page.keyboard.press('Escape')
+  await panelStays('Escape out of a name')
+  // Folded, so that the rows to drag between are on the screen.
+  await head.click()
+  await until('folded', async () => (await head.getAttribute('aria-expanded')) === 'false')
+  const inPanel = panel.locator('[role="treeitem"][aria-level="1"]').filter({ hasText: '東京出差' })
+  const onto = panel.locator('.section-toggle').filter({ hasText: '戶外' })
+  const from = await inPanel.boundingBox()
+  const to = await onto.boundingBox()
+  assert(from && to, 'something to drag in the panel')
+  await page.mouse.move(from.x + 60, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 10 })
+  await page.waitForTimeout(120)
+  await page.mouse.up()
+  await stored('dragged in the panel', ['戶外/東京出差'])
+  await panelStays('dragged to another section')
+  await head.click()
+  await page.keyboard.press('Escape')
+  await closed()
+  await page.getByRole('button', { name: '展開側邊欄' }).click()
+})
+
+await step(page, '區段：別人看不到我的區段，分享給他的專案他自己分', async () => {
+  const invite = await invitePerson(page, 'ming')
+  await page.goto(at(nodes.doc ?? ''))
+  const ming = await open(browser)
+  await ming.page.goto(invite)
+  await ming.page.locator('input[name="displayName"]').fill('阿明')
+  await ming.page.locator('input[name="password"]').fill('a password for ming 2026')
+  await ming.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+  await removeSamples(ming.page)
+  await call(page, 'members.add', { projectId, username: 'ming', role: 'view' })
+  const theirs = ming.page.locator('.split-sidebar .sidebar')
+  await theirs.getByText(name).first().waitFor()
+  assert((await theirs.locator('.section-toggle').count()) === 0, 'none of mine')
+  const listed = await call<{ sections: unknown[] }>(ming.page, 'projects.list', {})
+  assert(listed.sections.length === 0, 'none in the answer either')
+
+  // Theirs to file; taken out again it goes back to what is shared with them, which is not there until then.
+  await call(ming.page, 'sections.create', { name: '朋友的', afterId: null, projectIds: [projectId] })
+  const filed = theirs.locator('.sidebar-section').filter({ has: ming.page.locator('.section-toggle') })
+  await filed.locator(`[data-row-key="p:${projectId}"]`).waitFor()
+  const shared = theirs.locator('[data-drop-section="shared"]')
+  await shared.waitFor({ state: 'hidden' })
+  const from = await filed.locator(`[data-row-key="p:${projectId}"]`).boundingBox()
+  assert(from, 'their row')
+  await ming.page.mouse.move(from.x + 60, from.y + from.height / 2)
+  await ming.page.mouse.down()
+  await ming.page.mouse.move(from.x + 60, from.y + from.height / 2 + 8, { steps: 2 })
+  await shared.waitFor()
+  const to = await shared.boundingBox()
+  assert(to, 'what is shared with them, while the row is held')
+  await ming.page.mouse.move(to.x + 60, to.y + to.height / 2, { steps: 10 })
+  await ming.page.waitForTimeout(120)
+  await ming.page.mouse.up()
+  await shared.locator(`[data-row-key="p:${projectId}"]`).waitFor()
+  await until('they took it out', async () => {
+    const now = await call<{ projects: { sectionId: string | null }[] }>(ming.page, 'projects.list', {})
+    return now.projects.every((p) => p.sectionId === null)
+  })
+  await ming.context.close()
+})
+
+await step(page, '區段：手機長按拖到別的區段', async () => {
+  const phone = await open(browser, { mobile: true, state: await context.storageState() })
+  await phone.page.goto(at(nodes.doc ?? ''))
+  await phone.page.getByRole('button', { name: '打開側邊欄' }).click()
+  const drawer = phone.page.locator('.nav-drawer')
+  const from = drawer.locator('[role="treeitem"][aria-level="1"]').filter({ hasText: '週末露營' })
+  // Folded, so that the rest of the list is on the screen.
+  await drawer.locator('.section-toggle').filter({ hasText: '旅行' }).click()
+  await from.scrollIntoViewIfNeeded()
+  await phone.page.waitForTimeout(500)
+  const start = await from.boundingBox()
+  assert(start, 'a row to hold')
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+    phone.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+  const x = start.x + 80
+  let y = start.y + start.height / 2
+  await touch('touchStart', x, y)
+  await phone.page.waitForTimeout(500)
+  await touch('touchMove', x, y - 8)
+  await phone.page.waitForTimeout(150)
+  const to = await drawer.locator('.section-toggle').filter({ hasText: '工作' }).boundingBox()
+  assert(to, 'the section to hold it over')
+  const end = to.y + to.height / 2
+  while (y - 8 > end) {
+    y -= 12
+    await touch('touchMove', x, Math.max(y, end))
+    await phone.page.waitForTimeout(30)
+  }
+  await touch('touchMove', x, end)
+  await phone.page.waitForTimeout(150)
+  await shot(phone.page, 'sections-phone-drag')
+  await touch('touchEnd')
+  await stored('dragged with a finger', ['工作/週末露營'])
+  await drawer.waitFor()
+  await dismissToasts(phone.page)
+  await phone.page.waitForTimeout(500)
+  await shot(phone.page, 'sections-phone')
+
+  // From a page's "⋯", with the drawer closed: it opens to show the name being typed.
+  await phone.page.keyboard.press('Escape')
+  await drawer.waitFor({ state: 'detached' })
+  await phone.page.goto(`${BASE}/p/${projectId}`)
+  await phone.page.getByRole('button', { name: `「${name}」的動作` }).click()
+  await phone.page.getByRole('menuitem', { name: '移到區段' }).click()
+  await phone.page.getByRole('menuitem', { name: '新增區段…' }).click()
+  const box = drawer.getByRole('textbox')
+  await box.waitFor()
+  await phone.page.waitForTimeout(600)
+  assert(await box.evaluate((e) => e === document.activeElement), 'the name is still being typed')
+  await box.fill('手機建的')
+  await phone.page.keyboard.press('Enter')
+  await stored('made from the page', [`手機建的/${name}`])
+  await phone.context.close()
 })
 
 await browser.close()
