@@ -14,7 +14,18 @@ import { flushSync } from 'react-dom'
 import type { Column, TableRow } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
-import { clampDay, type Dates, dayNumber, dayOf, dragDates, endDrawn, monthFrom, today, weekdayOf } from './dates'
+import {
+  clampDay,
+  type Dates,
+  dayNumber,
+  dayOf,
+  dragDates,
+  endDrawn,
+  monthFrom,
+  opensOn,
+  today,
+  weekdayOf,
+} from './dates'
 import { startDrag } from './drag'
 import { type LaidProps, titleOf, Undated, useMoved } from './laid'
 import { showDate } from './values'
@@ -123,6 +134,14 @@ export function Timeline({
       v.row === next.row && v.count === next.count && v.left === next.left && v.right === next.right ? v : next,
     )
   }, [line])
+  // Beside other things, where nobody goes looking sideways for the first bar, one of them is on the screen.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only as it opens, before it is noted where it is
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!still || memory?.day !== undefined || !el) return
+    const days = (el.clientWidth - side) / px
+    setFocus({ day: opensOn(items, now, days / 4, (days * 3) / 4) })
+  }, [])
   /** How far it was scrolled when it was last drawn: applies once. */
   const restore = useRef(memory?.left)
   useLayoutEffect(() => {

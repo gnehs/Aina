@@ -1,9 +1,9 @@
 /**
  * Databases shown in a doc, in headless Chromium and WebKit against a real server: the four views, a row
  * opened and changed, a new one, two views of one table, another browser's change arriving without a
- * timer, a view that was deleted, a restore point and a view link's visitor, and the ways a press inside
- * the block could have damaged the doc around it. Also measured: opening a doc with five databases, one of
- * ten thousand rows, typing in it, and the requests it makes while nothing changes.
+ * timer, a view that was deleted, a restore point and a view link's visitor,
+ * and the ways a press inside the block could have damaged the doc around it. Also measured: opening a doc
+ * with five databases, one of ten thousand rows, typing in it, and the requests it makes while nothing changes.
  *
  * Screenshots go to web/out/doc-database/, the chosen ones to docs/decisions/assets/doc-database-*.png.
  * Exits non-zero on any failed step or console error.
@@ -209,8 +209,18 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
       await shot(page, 'table-and-calendar')
       await shown(timelineBox, '.db-lines')
       await until('10 bars', async () => (await timelineBox.locator('.db-line').count()) === 10)
+      // Its first rows may all be over by now, and then it opens where they are.
+      const inSight = await timelineBox.locator('.db-lines-scroll').evaluate((el) => {
+        const [box, corner] = [el, el.querySelector('.db-lines-corner')].map((x) => x?.getBoundingClientRect())
+        return [...el.querySelectorAll('.db-bar')].filter((bar) => {
+          const { left, right } = bar.getBoundingClientRect()
+          return !!box && !!corner && right > corner.right && left < box.right
+        }).length
+      })
+      assert(inSight > 0, 'no bar in sight in the timeline')
       await shown(galleryBox, '.db-cards')
       await until('6 cards', async () => (await galleryBox.locator('.db-card').count()) === 6)
+      await timelineBox.evaluate((el) => el.scrollIntoView({ block: 'start' }))
       await shot(page, 'timeline-and-gallery')
       for (const box of [calendarBox, timelineBox, galleryBox]) {
         const scrolls = await box.evaluate((el) =>
