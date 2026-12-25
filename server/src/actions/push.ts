@@ -29,7 +29,7 @@ export const pushPolicy = {
   waitingEach: 100,
   /** How long after each failed try the next one is. */
   retryMs: [5_000, 30_000, 120_000, 600_000] as readonly number[],
-  /** Another of the same kind from the same project within this makes no sound, while the first still waits. */
+  /** Another of the same kind on the same screen within this makes no sound, while the first still waits. */
   mergeMs: 2 * 60_000,
   /** A screen counts as looked at for this long after its page last said so. It says so every 15 seconds. */
   viewingMs: 35_000,
@@ -54,7 +54,7 @@ type Plan = {
   words(): string
   /** After this it is of no use. */
   readonly until: number
-  /** What is merged with what, and what one replaces on a phone. */
+  /** The kind and the screen. What is merged with what, and what one replaces on a phone. */
   readonly group: string
 }
 
@@ -62,45 +62,42 @@ type Plan = {
 function planOf(f: PushFact, now: number): Plan {
   const project = `/p/${encodeURIComponent(f.projectId)}`
   const node = (id: string) => `${project}/n/${encodeURIComponent(id)}`
-  const automation = `automation:${f.projectId}`
+  // What leads to different screens is never merged: the one that rang would not show the others.
+  const plan = (p: Omit<Plan, 'group'>): Plan => ({ ...p, group: `${p.kind}:${p.screen}` })
   switch (f.what) {
     case 'browser_ask':
     case 'help': {
       const asked = f.what === 'browser_ask'
       const show = encodeURIComponent(asked ? f.tab : f.agentId)
-      return {
+      return plan({
         ...{ kind: asked ? 'approval' : 'help', role: 'view' },
         screen: f.nodeId ? `node:${f.nodeId}` : `project:${f.projectId}`,
         url: f.nodeId ? `${node(f.nodeId)}?show=${show}` : project,
         words: () => (asked ? text.push.approval : text.push.help),
         until: asked ? f.expiresAt : now + helpLasts,
-        group: `${asked ? 'approval' : 'help'}:${f.projectId}`,
-      }
+      })
     }
     case 'publish_asked':
-      return {
+      return plan({
         ...{ kind: 'approval', role: 'view', screen: `node:${f.nodeId}`, url: `${node(f.nodeId)}?ask=${f.number}` },
         words: () => text.push.approval,
         until: now + day,
-        group: `approval:${f.projectId}`,
-      }
+      })
     case 'app_live':
-      return {
+      return plan({
         ...{ kind: 'app_live', role: 'view', screen: `node:${f.nodeId}`, url: node(f.nodeId) },
         words: () => text.push.appLive,
         until: now + day,
-        group: `app:${f.nodeId}`,
-      }
+      })
     case 'site_asked':
     case 'automation_failed': {
       const site = f.what === 'site_asked'
-      return {
-        ...{ kind: site ? 'approval' : 'automation', role: 'develop', screen: automation },
+      return plan({
+        ...{ kind: site ? 'approval' : 'automation', role: 'develop', screen: `automation:${f.projectId}` },
         url: `${project}/automation?show=${encodeURIComponent(f.triggerId)}`,
         words: () => (site ? text.push.approval : text.push.automation),
         until: now + day,
-        group: `${site ? 'approval' : 'automation'}:${f.projectId}`,
-      }
+      })
     }
   }
 }
@@ -112,12 +109,16 @@ type Job = {
   tries: number
   /**
    * `line`: it has its turn as soon as there is a place. `sending`: it is out. `again`: it did not arrive, and
-   * is tried once more later. `seen`: they are looking at its screen, and it goes when they stop.
+   * is tried once more later. `seen`: they are looking at its screen, and it goes when they stop. `behind`:
+   * another of its group is on its way to this device, and it goes only if that one does not arrive.
    */
-  state: 'line' | 'sending' | 'again' | 'seen'
+  state: 'line' | 'sending' | 'again' | 'seen' | 'behind'
+  readonly behind: Job[]
   /** Until it has its turn again. */
   timer: ReturnType<typeof setTimeout> | null
 }
+/** The one of a group that rang last on a device, or is about to. */
+type Rung = { readonly job: Job; arrivedAt: number | null }
 type Arrival =
   | { readonly kind: 'arrived' | 'gone' | 'refused' }
   /** Worth another try. `after`: what the service asked for. */
@@ -162,9 +163,10 @@ export function createPush(deps: {
 
   // ── Sending ──────────────────────────────────────────────────────────────────────────────────────
 
-  /** Things already told of, oldest first, and the last message of each group. */
+  /** Things already told of, oldest first. */
   const told = new Set<string>()
-  const lately = new Map<string, { id: string; at: number; holds: () => boolean }>()
+  /** By device and group, oldest first. */
+  const rung = new Map<string, Rung>()
   /** Everything not over yet, by person. */
   const pending = new Map<UserId, Set<Job>>()
   const line = createTurns<UserId, Job>({
@@ -196,14 +198,11 @@ export function createPush(deps: {
     return stillWaits(() => fact.holds())
   }
 
-  /** false when another of its group just went, and that one still waits. Takes the group's place otherwise. */
-  function rings({ fact, plan }: Job): boolean {
-    const group = `${fact.userId} ${plan.group}`
-    const last = lately.get(group)
-    if (last && last.id !== fact.id && at() - last.at < timing.mergeMs && stillWaits(last.holds)) return false
-    if (last?.id !== fact.id) lately.set(group, { id: fact.id, at: at(), holds: () => fact.holds() })
-    return true
-  }
+  const placeOf = (job: Job) => `${job.device} ${job.plan.group}`
+
+  /** Whether another of its group needs no sound of its own: this one arrived just now and still waits. */
+  const covers = (last: Rung): boolean =>
+    last.arrivedAt !== null && at() - last.arrivedAt < pushPolicy.mergeMs && stillWaits(() => last.job.fact.holds())
 
   async function post(
     device: PushDevice,
@@ -283,6 +282,10 @@ export function createPush(deps: {
     const theirs = pending.get(userId)
     theirs?.delete(job)
     if (theirs?.size === 0) pending.delete(userId)
+    const place = placeOf(job)
+    const last = rung.get(place)
+    if (last?.job === job && last.arrivedAt === null) rung.delete(place)
+    for (const next of job.behind.splice(0)) enter(next)
   }
   /** Has its turn again after this long. */
   function later(job: Job, state: 'again' | 'seen', ms: number): void {
@@ -290,26 +293,57 @@ export function createPush(deps: {
     job.timer = setTimeout(() => enter(job), ms)
   }
 
+  /** Whether it is this one's turn to ring on its device. If not it was dropped, or waits behind the one it is. */
+  function leads(device: PushDevice, job: Job): boolean {
+    const place = placeOf(job)
+    const last = rung.get(place)
+    if (last && last.job !== job) {
+      if (covers(last)) {
+        over(job)
+        return false
+      }
+      if (last.arrivedAt === null) {
+        if (last.job.state === 'sending' || concerns(device, last.job)) {
+          job.state = 'behind'
+          last.job.behind.push(job)
+          return false
+        }
+        // Settled before it arrived: it gives way now, and not at its next try.
+        over(last.job)
+      }
+    }
+    rung.delete(place)
+    rung.set(place, { job, arrivedAt: null })
+    if (rung.size > pushPolicy.remembered) {
+      const [oldest] = [...rung].find(([, r]) => r.arrivedAt !== null) ?? []
+      if (oldest) rung.delete(oldest)
+    }
+    return true
+  }
+
   async function attempt(job: Job): Promise<void> {
+    // It gave way while it stood in line.
+    if (!pending.get(job.fact.userId)?.has(job)) return
     const device = store.device(job.device)
     const subject = deps.subject()
     if (!device || !subject || device.userId !== job.fact.userId || !concerns(device, job)) return over(job)
     const { fact, plan } = job
     const looked = lookingFor(fact.userId, plan.screen)
     if (looked > 0) return later(job, 'seen', looked)
-    if (!rings(job)) return over(job)
+    if (!leads(device, job)) return
     job.state = 'sending'
     const body = inLanguage(languageOf(device), () => plan.words())
     const arrival = await post(device, { body, url: plan.url, tag: plan.group }, plan.until - at(), subject)
     if (stop.signal.aborted) return
     record(device, arrival)
+    if (arrival.kind === 'arrived') {
+      const mine = rung.get(placeOf(job))
+      if (mine) mine.arrivedAt = at()
+    }
     if (arrival.kind !== 'later') return over(job)
     const step = timing.retryMs[job.tries++]
     const wait = step === undefined ? null : Math.max(step, Math.min(arrival.after ?? 0, 10 * minute))
     if (wait !== null && at() + wait < plan.until) return later(job, 'again', wait)
-    // It never arrived, so the next one of its group rings.
-    const group = `${job.fact.userId} ${plan.group}`
-    if (lately.get(group)?.id === job.fact.id) lately.delete(group)
     over(job)
   }
 
@@ -322,7 +356,7 @@ export function createPush(deps: {
       if (told.size > timing.remembered) told.delete(told.values().next().value ?? key)
       const plan = planOf(fact, at())
       for (const { id } of store.devicesOf(fact.userId))
-        add({ device: id, fact, plan, tries: 0, state: 'line', timer: null })
+        add({ device: id, fact, plan, tries: 0, state: 'line', behind: [], timer: null })
     } catch (error) {
       deps.log('push', error)
     }
@@ -421,7 +455,8 @@ export function createPush(deps: {
     account,
     /** For tests: once nothing is left but what waits for someone to stop looking. */
     async idle() {
-      while ([...pending.values()].some((theirs) => [...theirs].some((j) => j.state !== 'seen'))) await Bun.sleep(5)
+      const moving = ({ state }: Job) => state !== 'seen' && state !== 'behind'
+      while ([...pending.values()].some((theirs) => [...theirs].some(moving))) await Bun.sleep(5)
     },
     stop() {
       stop.abort()
