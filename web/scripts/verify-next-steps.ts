@@ -333,6 +333,12 @@ try {
       await bar(other.page).waitFor()
       await other.page.waitForLoadState('networkidle')
       assert((await toast(other.page).count()) === 0, 'the app says it twice')
+      if (v.mobile) {
+        const widths = await bar(other.page)
+          .locator('.ask-actions > *')
+          .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().width))
+        assert(widths.length === 2 && Math.abs((widths[0] ?? 0) - (widths[1] ?? 0)) < 1, `two buttons: ${widths}`)
+      }
       await look(other.page, `bar-${v.name}`)
       await other.context.close()
     })
@@ -371,57 +377,113 @@ try {
     })
     return found.rows.map((r) => String(r.cells.名稱)).sort()
   }
-  /** One row by the owner and one by the partner, neither through the app. */
-  const others = async (mine: string, theirs: string) => {
+  /** The owner in one write and the partner with one row, neither through the app. */
+  const others = async (mine: readonly string[], theirs: string) => {
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
-    const row = (名稱: string) => [{ cells: { 名稱 } }]
-    await call(page, 'database.write_rows', { projectId, nodeId: table, basis, rows: row(mine) })
+    const rows = mine.map((名稱) => ({ cells: { 名稱 } }))
+    await call(page, 'database.write_rows', { projectId, nodeId: table, basis, rows })
     const mcp = await connect(`${BASE}/mcp`, token)
     const at = must(await tool<{ basis: number }>(mcp, 'get_project', { projectId })).basis
-    const written = { projectId, nodeId: table, basis: at, rows: row(theirs), reason: '加一筆' }
+    const written = { projectId, nodeId: table, basis: at, rows: [{ cells: { 名稱: theirs } }], reason: '加一筆' }
     must(await tool(mcp, 'write_rows', written))
     await mcp.close()
   }
   const press = () => page.getByRole('button', { name: '連資料一起倒回', exact: true })
   const question = (p: Page) => p.getByRole('alertdialog')
+  const toasted = (words: string) => page.locator('.aina-toast').filter({ hasText: words })
+  const published = (n: number) => page.getByRole('region', { name: `Rakazo 把第 ${n} 版上線了` })
   const spoil = async () => {
     const app = page.frameLocator('.app-frame iframe')
     await app.getByRole('button', { name: '整理行程' }).click()
     await app.getByRole('button', { name: '整理好了' }).waitFor()
   }
+  /** The pictures all as large, over each other's middle and beside the middle of their words, which begin on one line. */
+  const assertAligned = async (p: Page) => {
+    // It opens a little smaller than it is.
+    await p.waitForFunction(() => {
+      const dialog = document.querySelector<HTMLElement>('[role="alertdialog"]')
+      return dialog && Math.abs(dialog.getBoundingClientRect().width - dialog.offsetWidth) < 0.01
+    })
+    const rows = await question(p)
+      .locator('.app-rewind li')
+      .evaluateAll((all) =>
+        all.map((li) => {
+          const picture = li.firstElementChild as Element
+          const ring = Number.parseFloat(
+            getComputedStyle(picture.querySelector('.avatar-picture') ?? picture).outlineWidth,
+          )
+          const agent = picture.hasAttribute('data-agent')
+          const [box, words] = [picture.getBoundingClientRect(), document.createRange()]
+          words.selectNodeContents(li.lastChild as Node)
+          const said = words.getBoundingClientRect()
+          return {
+            size: box.width + (agent ? 2 * ring : 0),
+            middle: box.x + box.width / 2,
+            off: Math.abs(box.y + box.height / 2 - (said.y + said.height / 2)),
+            words: said.x,
+          }
+        }),
+      )
+    const [first] = rows
+    assert(first && rows.length >= 4, `rows: ${rows.length}`)
+    for (const r of rows) {
+      const apart = [r.size - 20, r.middle - first.middle, r.words - first.words].map(Math.abs)
+      assert(Math.max(...apart) < 0.1 && r.off <= 1, JSON.stringify(rows))
+    }
+  }
+
+  let ledger = ''
+  const ledgerFolder = async () =>
+    (await call<{ folder: string }>(page, 'apps.get', { projectId, nodeId: ledger })).folder
+  const pushLedger = async (says: string) =>
+    push(await ledgerFolder(), `document.body.textContent = '${says}'`, `記帳${says}`)
 
   await step(page, '壞的版本上線：上線後還沒有人寫過資料，就沒有「連資料一起倒回」', async () => {
-    const node = { projectId, basis: 0, parentId: null, kind: 'database', title: '景點' }
-    table = (await call<{ id: string }>(page, 'tree.create_node', node)).id
-    await others('清水寺', '金閣寺')
+    const node = { projectId, basis: 0, parentId: null }
+    table = (await call<{ id: string }>(page, 'tree.create_node', { ...node, kind: 'database', title: '景點' })).id
+    ledger = (await call<{ id: string }>(page, 'tree.create_node', { ...node, kind: 'app', title: '記帳' })).id
+    await others(['清水寺'], '金閣寺')
+    await pushLedger('第一版')
     const { folder } = await seen()
     await push(folder, spoiling(table), '整理行程資料', undefined, [table])
     assert((await live())?.number === 6, `live is ${(await live())?.number}`)
+    // Another app's new version is no data either.
+    await pushLedger('第二版')
     await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
-    await page.getByRole('region', { name: 'Rakazo 把第 6 版上線了' }).waitFor()
+    await published(6).waitFor()
     assert((await press().count()) === 0, 'offered with nothing to lose')
   })
 
-  await step(page, 'APP 寫壞資料、別人也寫了：開著的頁面自己出現按鈕，按了先看到筆數', async () => {
+  await step(page, 'APP 寫壞資料、別人也寫了：開著的頁面自己出現按鈕，按了先看到會失去什麼', async () => {
     await spoil()
-    await others('伏見稻荷', '嵐山')
+    const forty = Array.from({ length: 40 }, (_, i) => `伏見稻荷 ${i + 1}`)
+    await others(forty, '嵐山')
     await press().waitFor()
+    await dismissToasts(page)
     await look(page, 'rewind-strip')
     // By keyboard alone.
     await press().focus()
     await page.keyboard.press('Enter')
     const asked = question(page)
     await asked.getByText('把整個專案倒回第 6 版上線前？').waitFor()
-    await asked.getByText('之後的 5 筆修改會一起退掉').waitFor()
-    await asked.getByText('「行程表」APP 寫的 3 筆').waitFor()
-    await asked.getByText('改的 1 筆').first().waitFor()
-    assert((await asked.getByText('改的 1 筆').count()) === 2, 'the person and the partner are not both there')
+    await asked.getByText('之後改了 6 次，共 44 筆資料，會一起退掉').waitFor()
+    await asked.getByText('「行程表」APP 改了 3 次', { exact: true }).waitFor()
+    await asked.getByText('小安改了 1 次，共 40 筆資料', { exact: true }).waitFor()
+    // One row, and the code of the other app.
+    await asked.getByText('Rakazo（代表小安）改了 2 次', { exact: true }).waitFor()
     await asked.getByText('APP 換回第 5 版。').waitFor()
+    await asked.getByText('「記帳」也會換回第 2 版', { exact: true }).waitFor()
     const cancel = asked.getByRole('button', { name: '取消' })
     assert(await cancel.evaluate((b) => b === document.activeElement), 'cancel is not where the focus starts')
     // What is written while it is asked shows up in it.
-    await others('天龍寺', '銀閣寺')
-    await asked.getByText('之後的 7 筆修改會一起退掉').waitFor()
+    await others(['天龍寺'], '銀閣寺')
+    await asked.getByText('之後改了 8 次，共 46 筆資料，會一起退掉').waitFor()
+    const described = await asked.evaluate(
+      (d) => document.getElementById(d.getAttribute('aria-describedby') ?? '')?.textContent,
+    )
+    for (const said of ['小安改了 2 次', '「記帳」也會', 'APP 換回第 5 版', '收不回來', '可以復原'])
+      assert(described?.includes(said), `not read out: ${said} in ${described}`)
+    await assertAligned(page)
     await look(page, 'rewind-confirm')
     await page.keyboard.press('Enter')
     await asked.waitFor({ state: 'detached' })
@@ -430,19 +492,22 @@ try {
     const phone = await open(chrome, { mobile: true, state: signedIn })
     await phone.page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
     await phone.page.getByRole('button', { name: '知道了' }).waitFor()
+    await dismissToasts(phone.page)
     await look(phone.page, 'rewind-strip-mobile')
     await phone.page.getByRole('button', { name: '連資料一起倒回' }).click()
-    await question(phone.page).getByText('之後的 7 筆修改會一起退掉').waitFor()
+    await question(phone.page).getByText('之後改了 8 次，共 46 筆資料').waitFor()
+    await assertAligned(phone.page)
     await look(phone.page, 'rewind-confirm-mobile')
     // The longest labels, where three buttons have the least room.
     for (const [locale, press] of [
-      ['en', 'Rewind the data too'],
+      ['en', 'Roll back the data too'],
       ['ja', 'データも一緒に巻き戻す'],
     ] as const) {
       const abroad = await open(chrome, { mobile: true, state: signedIn, screen: { locale } })
       await abroad.page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
       const offered = abroad.page.getByRole('button', { name: press })
       await offered.waitFor()
+      await dismissToasts(abroad.page)
       await look(abroad.page, `rewind-strip-mobile-${locale}`)
       await offered.click()
       await question(abroad.page).waitFor()
@@ -454,46 +519,110 @@ try {
 
   await step(page, '倒回：資料和版本都回來，提示列和按鈕消失；按「復原」又回到第 6 版', async () => {
     const written = await names()
+    const other = async () =>
+      (await call<{ live: { number: number } | null }>(page, 'apps.get', { projectId, nodeId: ledger })).live?.number
     await press().click()
     await question(page).getByRole('button', { name: '倒回', exact: true }).click()
-    const toasted = page.locator('.aina-toast').filter({ hasText: '已倒回' })
-    await toasted.waitFor()
-    await page.getByRole('region', { name: 'Rakazo 把第 6 版上線了' }).waitFor({ state: 'detached' })
-    assert((await live())?.number === 5, `live is ${(await live())?.number}`)
+    await toasted('已倒回').waitFor()
+    await published(6).waitFor({ state: 'detached' })
+    assert((await live())?.number === 5 && (await other()) === 2, `live is ${(await live())?.number}, ${await other()}`)
     assert(String(await names()) === String(['清水寺', '金閣寺'].sort()), `rows are ${await names()}`)
     await page.frameLocator('.app-frame iframe').getByRole('textbox', { name: '筆記' }).waitFor()
     assert((await press().count()) === 0, 'still offered')
-    await toasted.getByRole('button', { name: '復原' }).click()
-    await page.locator('.aina-toast').filter({ hasText: '已回到倒回之前' }).waitFor()
+    await toasted('已倒回').getByRole('button', { name: '復原' }).click()
+    await toasted('已回到倒回之前').waitFor()
     await page.frameLocator('.app-frame iframe').getByRole('button', { name: '整理行程' }).waitFor()
-    assert((await live())?.number === 6, `live is ${(await live())?.number}`)
+    assert((await live())?.number === 6 && (await other()) === 3, `live is ${(await live())?.number}, ${await other()}`)
     assert(String(await names()) === String(written), `rows are ${await names()}`)
     assert((await press().count()) === 0, 'offered again after it was chosen')
   })
 
-  await step(page, '先按「回到第 6 版」也來得及：通知、提示和詳細資訊都還能倒回', async () => {
-    await dismissToasts(page)
+  /** Another version that writes the same, and the page with it. */
+  const again = async (n: number) => {
     const { folder } = await seen()
-    await push(folder, `${spoiling(table)}\n// 再一次`, '再整理一次')
-    assert((await live())?.number === 7, `live is ${(await live())?.number}`)
-    const before = await names()
+    await push(folder, `${spoiling(table)}\n// ${n}`, `再整理一次 ${n}`)
+    assert((await live())?.number === n, `live is ${(await live())?.number}`)
+  }
+
+  await step(page, '先按「回到第 6 版」也來得及；還原點在問的時候刪掉了，視窗就關上並說明', async () => {
+    await dismissToasts(page)
+    await again(7)
     await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
-    const shown = page.getByRole('region', { name: 'Rakazo 把第 7 版上線了' })
-    await shown.waitFor()
+    await published(7).waitFor()
     await spoil()
-    await shown.getByRole('button', { name: '回到第 6 版' }).click()
-    await page.locator('.aina-toast').getByRole('button', { name: '連資料一起倒回' }).waitFor()
+    await published(7).getByRole('button', { name: '回到第 6 版' }).click()
     await page.getByText('第 7 版上線後寫的資料還在').waitFor()
-    await look(page, 'rewind-went-back')
-    const details = page.getByRole('button', { name: '詳細資訊' })
-    await details.click()
-    await page.locator('[data-version="7"]').getByRole('button', { name: '連資料一起倒回' }).click()
-    await question(page).getByText('APP 換回第 6 版。').waitFor()
+    await toasted('第 6 版上線了').getByRole('button', { name: '連資料一起倒回' }).click()
+    await question(page).getByText('把整個專案倒回第 7 版上線前？').waitFor()
+    const { rewind } = await call<{ rewind: { point: string } | null }>(page, 'apps.get', { projectId, nodeId })
+    await call(page, 'timemachine.delete_restore_point', { projectId, pointId: rewind?.point })
+    await question(page).waitFor({ state: 'detached' })
+    await toasted('這個還原點不能用了，所以沒有倒回').waitFor()
+    assert((await live())?.number === 6, 'something was rolled back')
+  })
+
+  await step(page, '問的時候又上線了新版：不會改成問另一版，視窗關上並說明', async () => {
+    await dismissToasts(page)
+    await again(8)
+    await page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+    await published(8).waitFor()
+    await spoil()
+    await press().click()
+    await question(page).getByText('把整個專案倒回第 8 版上線前？').waitFor()
+    await again(9)
+    await question(page).waitFor({ state: 'detached' })
+    await toasted('第 9 版剛上線，所以沒有倒回').waitFor()
+    assert((await live())?.number === 9, 'something was rolled back')
+  })
+
+  await step(page, 'AI 夥伴自己換回舊版：提示列寫清楚倒回的是哪一版上線前，手機放得下', async () => {
+    await dismissToasts(page)
+    await published(9).waitFor()
+    await spoil()
+    const mcp = await connect(`${BASE}/mcp`, token)
+    must(await tool(mcp, 'publish_app', { projectId, nodeId, number: 8, note: '第 9 版寫壞了', reason: '先換回來' }))
+    await mcp.close()
+    await published(8).getByRole('button', { name: '連資料倒回第 9 版上線前' }).waitFor()
+    await look(page, 'rewind-agent-back')
+    for (const [locale, press] of [
+      ['zh-TW', '連資料倒回第 9 版上線前'],
+      ['en', 'Roll back the data to before version 9'],
+      ['ja', 'データごとバージョン9の公開前に巻き戻す'],
+    ] as const) {
+      const phone = await open(chrome, { mobile: true, state: signedIn, screen: { locale } })
+      await phone.page.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+      await phone.page.getByRole('button', { name: press }).waitFor()
+      await look(phone.page, `rewind-agent-back-mobile-${locale}`)
+      await phone.context.close()
+    }
+  })
+
+  await step(page, '下線之後、再換上舊版之後，都還找得到「連資料一起倒回」', async () => {
+    const before = (await names()).filter((n) => !['1970-01-01', 'undefined', 'NaN'].includes(n))
+    const nine = page.locator('[data-version="9"]').getByRole('button', { name: '連資料一起倒回' })
+    await page.getByRole('button', { name: '詳細資訊' }).click()
+    await page.getByRole('button', { name: '下線', exact: true }).click()
+    await question(page).getByRole('button', { name: '下線', exact: true }).click()
+    await toasted('已下線').getByRole('button', { name: '連資料一起倒回' }).waitFor()
+    await nine.waitFor()
+    assert((await live()) === null, 'still live')
+    // Not `look`: the errors folded away at the end of the column have a long line, which scrolls once it is open.
+    await shot(page, 'rewind-taken-down')
+    await dismissToasts(page)
+    await page.getByRole('button', { name: '回到第 8 版' }).click()
+    await toasted('第 8 版上線了').getByRole('button', { name: '連資料一起倒回' }).waitFor()
+    await page.getByText('第 9 版上線後寫的資料還在').waitFor()
+    await shot(page, 'rewind-went-back')
+    await nine.click()
+    await question(page).getByText('APP 換回第 8 版。').waitFor()
     await question(page).getByRole('button', { name: '倒回', exact: true }).click()
-    await page.getByText('第 7 版上線後寫的資料還在').waitFor({ state: 'detached' })
-    await page.locator('.aina-toast').filter({ hasText: '已倒回' }).waitFor()
-    assert((await live())?.number === 6, `live is ${(await live())?.number}`)
-    assert(String(await names()) === String(before), `rows are ${await names()}`)
+    await page.getByText('第 9 版上線後寫的資料還在').waitFor({ state: 'detached' })
+    await toasted('已倒回').waitFor()
+    assert((await live())?.number === 8, `live is ${(await live())?.number}`)
+    const kept = (await names()).filter((n) => !['1970-01-01', 'undefined', 'NaN'].includes(n))
+    assert(String(kept) === String(before), `rows are ${kept}`)
+    // Those of version 6, 7 and 8 were there before the ninth.
+    assert((await names()).filter((n) => n === 'NaN').length === 3, `rows are ${await names()}`)
   })
 
   await step(page, '修改紀錄寫著誰上線了第幾版、新增連到哪裡', async () => {
