@@ -483,6 +483,21 @@ With any other error, backends don’t run: Aina uses the second method only whe
 
 Backends and the terminal commands of all projects share the memory of the terminal container (`mem_limit` in `compose.yaml`, 6 GB). Aina checks usage about every 0.1 seconds and ends whatever is over its limit, but it can’t stop something that fills the memory in an instant. When that happens, the kernel kills backends first and commands second, so an app that did nothing wrong may have one failed request. It starts again with the next one. If this happens often, raise `mem_limit`, or lower “App backend processes at once” and “Memory per project”.
 
+<a id="notifications"></a>
+
+## Notifications on your phone and computer
+
+Aina can show a notification when something waits for you while you’re away: an approval, an agent asking for help, an app your agent put live, or a failed automation. Pressing it opens that screen. The text says only which of the four it is.
+
+Turn it on under “Settings → Notifications”, on each device you want notified. “Send a test” shows whether it arrives.
+
+- **HTTPS is required** (`localhost` works too). Over HTTP, browsers give no notifications.
+- **iPhone and iPad:** add Aina to the home screen first, with the share button in Safari, then turn notifications on in the Aina opened from there.
+- **The server needs to reach the internet.** Aina sends each notification to the push service of the browser (Apple, Google, Mozilla or Microsoft), over HTTPS and directly, not through `HTTP_PROXY`. On a NAS that only answers your local network, allow it to connect out. If a proxy tool on your network answers DNS with addresses of its own, set the real DNS server under “Settings → Internal network and DNS”.
+- **What those services see:** the message is encrypted. They can see when one is sent, to which device, and the address of your Aina.
+
+Logging out on a device ends its notifications. After logging in again, turn them on again.
+
 <a id="升級"></a>
 
 ## Upgrading
