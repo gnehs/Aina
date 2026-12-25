@@ -20,6 +20,7 @@ const actionFolders = [
   'search/',
   'automation/',
   'skills/',
+  'about/',
   'kinds/',
 ]
 

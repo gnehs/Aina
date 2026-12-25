@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, statfsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { remakeAvatar } from './account/avatar/remake'
+import { createAbout, readCommit, readVersion } from './actions/about'
 import { createAddresses } from './actions/addresses'
 import { createAppCalls } from './actions/app-calls'
 import { type AppConnections, createAppConnections } from './actions/app-connections'
@@ -174,6 +175,8 @@ export type SiteOptions = {
   guestBudget?: GuestBudget
   /** How often the browser and the terminal check that who runs something still may. Tests check more often. */
   sweepMs?: number
+  /** Where the commit of this build is written, instead of beside the code. Only for tests. */
+  commitFile?: string
   /** How the live databases are opened. Only tests give their own, which does not wait for the disk. */
   openDb?: typeof openDb | undefined
 }
@@ -576,6 +579,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       appCalls: nothing,
       // Holds nothing: what it measures meanwhile is left out of its answer.
       usage: nothing,
+      about: nothing,
     },
     has: (program) => ({ browser, terminal })[program].exists,
     log: (message, error) => console.error(message, error),
@@ -643,8 +647,16 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     paths,
     terminalFolder: terminal.exists ? terminal.folderBytes : null,
   })
+  const about = createAbout({
+    aina,
+    version: readVersion(join(srcRoot, '../../package.json')),
+    commit: readCommit(site.commitFile ?? join(srcRoot, '../../commit')),
+    browser: browser.account.notReady,
+    terminal: terminal.account.notReady,
+  })
   const services = createServices({
     usage,
+    about,
     push,
     appCalls,
     aina,

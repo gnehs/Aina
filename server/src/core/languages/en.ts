@@ -147,6 +147,8 @@ const words = {
     listProjects: 'List the projects you can see. Where role is view, you can only read.',
     projectUsage:
       'For the web page: how much disk each of your projects takes. An admin also gets the name, owner and size of everyone else’s projects, never their content.',
+    aboutRead:
+      'For the web page: the version and commit of this Aina. An admin also gets the server’s system, and whether the browser and the terminal work.',
     moveProject:
       'For the web page: change where a project sits in the sidebar, only as you see it. afterId is the project it goes after; null puts it first.',
     createSection:
