@@ -79,8 +79,9 @@ test.skipIf(!able)(
     const content = new Uint8Array(SIZE)
     let expected = 0
     for (let n = 0; n < SIZE; n++) {
-      content[n] = (n * 31 + (n >>> 16)) & 0xff
-      expected = (expected + content[n]!) >>> 0
+      const byte = (n * 31 + (n >>> 16)) & 0xff
+      content[n] = byte
+      expected = (expected + byte) >>> 0
     }
     const file = await filesClient(w, ann, project, s.site).upload('weights.bin', content)
 
