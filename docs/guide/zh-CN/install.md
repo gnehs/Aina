@@ -562,6 +562,6 @@ HTTP 下浏览器也不让网页读剪贴板，所以在电子表格和浏览器
 
 账号菜单的“安装 Aina…”可以把 Aina 加到主屏幕，有自己的窗口。iPhone 和 iPad 用 HTTP 也可以；Android 用 HTTP 只能加成快捷方式，电脑上的 Chrome 和 Edge 用 HTTP 不会提供安装。
 
-APP 上线后，详细信息的“加到主屏幕…”可以把那个 APP 单独加到主屏幕，有自己的图标和名称。用 HTTPS（或 `localhost`）开 Aina、浏览器是 Chrome 或 Edge 158 起时，里面有“安装到这个设备”，按了打开 APP，再按一次就装好，已经装了 Aina 也可以。没有这个按钮时，已经装了 Aina 的 Chrome 和 Edge 不会让你再装 APP，先移除 Aina，装好 APP，再把 Aina 装回来。
+APP 上线后，详细信息里上线版“⋯”的“加到主屏幕…”可以把那个 APP 单独加到主屏幕，有自己的图标和名称。用 HTTPS（或 `localhost`）开 Aina、浏览器是 Chrome 或 Edge 158 起时，里面有“安装到这个设备”，按了打开 APP，再按一次就装好，已经装了 Aina 也可以。没有这个按钮时，已经装了 Aina 的 Chrome 和 Edge 不会让你再装 APP，先移除 Aina，装好 APP，再把 Aina 装回来。
 
 对外开放时，请放在有 HTTPS 的反向代理或隧道后面。
