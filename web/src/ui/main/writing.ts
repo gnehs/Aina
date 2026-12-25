@@ -12,7 +12,8 @@ export function writeIn(id: NodeId) {
     if (route.name !== 'node' || route.nodeId !== id || performance.now() > until) return
     // The panel under the project's name gives the focus back to its button as it closes.
     if (at && at !== document.body && !at.closest('[role="tree"], .crumb-switch')) return
-    const editor = document.querySelector<HTMLElement>('#main .bn-editor[contenteditable="true"]')
+    // The Markdown editor writes in its box; its preview cannot be typed in.
+    const editor = document.querySelector<HTMLElement>('#main .bn-editor[contenteditable="true"], #main .doc-source')
     if (editor) editor.focus()
     else requestAnimationFrame(look)
   }

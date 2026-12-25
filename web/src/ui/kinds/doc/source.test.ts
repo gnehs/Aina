@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test'
 import { parseBlock } from '../../../../../server/src/kinds/doc/blocks'
 import { type Block, normalize } from './blocks'
-import { blockAt, blocksOf, edited, folded, fromBlocks, type Memory, read, remember, textOf } from './source'
+import { blockAt, blocksOf, edited, folded, fromBlocks, type Memory, read, remember, startsOf, textOf } from './source'
 import { codec } from './testing'
 
 const plain = { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' }
@@ -297,4 +297,17 @@ describe('the cursor when someone else saves', () => {
     expect(textOf(r.now)).toBe('- one  \n- two\n* 別人')
     expect(blocksOf(r.now)).toEqual(r.next)
   })
+})
+
+test('each block begins where it is in the text, the items of a list one by one', () => {
+  const typed = '## 標題\n緊接著的一段\n\n\n\n* 一\n  * 裡面\n* 二\n\n```\n程式\n\n還是程式\n```'
+  const source = edited({ pieces: [], tail: '' }, typed, codec)
+  const starts = startsOf(source, codec)
+  // The line right under the heading is not told apart from it: only a list is cut further.
+  expect(starts.map((s) => s.id)).toEqual(
+    blocksOf(source)
+      .toSpliced(1, 1)
+      .map((b) => b.id),
+  )
+  expect(starts.map((s) => typed.slice(s.start).split('\n')[0])).toEqual(['## 標題', '* 一', '* 二', '```'])
 })
