@@ -1,9 +1,10 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { issueLink, loginPolicy } from '../auth/logins'
 import type { UserId } from '../core/ids'
 import { browser, site } from '../testing/browser'
+import { pushService } from '../testing/push'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
 
@@ -269,4 +270,59 @@ test('aina.db holds no login or link secret in the clear', async () => {
     expect(rows.includes(s)).toBe(false)
     for (const f of files) expect(f.includes(s)).toBe(false)
   }
+})
+
+describe('a browser that logs in while it is logged in (docs/decisions/72)', () => {
+  const https = 'https://aina.example.com'
+  function phone() {
+    const w = createWorld(undefined, { origins: [https] })
+    const [ann, bob] = [w.user('小安'), w.user('小明')]
+    const b = browser(w, { origins: [https] })
+    const push = pushService()
+    return {
+      ...{ w, ann, bob, b, push },
+      devices: () => [ann, bob].map((u) => w.aina.aina.push.devicesOf(u.id).length),
+      logins: () => [ann, bob].map((u) => w.aina.aina.loginsOf(u.id).length),
+      subscribe: async (s = push.browser()) => {
+        expect((await b.action('account.push_subscribe', s)).status).toBe(200)
+        return s
+      },
+    }
+  }
+
+  test('as someone else gets no more of the first one’s notifications, whose login goes on', async () => {
+    const x = phone()
+    await x.b.redeem(linkFor(x.w, x.ann.id))
+    await x.subscribe()
+    expect(x.devices()).toEqual([1, 0])
+    const before = x.logins()
+    await x.b.redeem(linkFor(x.w, x.bob.id))
+    expect(x.devices()).toEqual([0, 0])
+    expect(x.logins()).toEqual([before[0] ?? 0, (before[1] ?? 0) + 1])
+    x.w.close()
+  })
+
+  test('as the same person goes on being told, as one device', async () => {
+    const x = phone()
+    await x.b.redeem(linkFor(x.w, x.ann.id))
+    const { endpoint } = await x.subscribe()
+    await x.b.redeem(linkFor(x.w, x.ann.id))
+    expect(x.w.aina.aina.push.devicesOf(x.ann.id).map((d) => d.endpoint)).toEqual([endpoint])
+    const settings = await (await x.b.action('account.push_settings')).json()
+    expect(settings).toMatchObject({ value: { devices: [{ current: true }] } })
+    x.w.close()
+  })
+
+  test('has one address for messages, which is of one login', async () => {
+    const x = phone()
+    await x.b.redeem(linkFor(x.w, x.ann.id))
+    const s = await x.subscribe()
+    // Without the cookie of the login before, which is what clearing the site's data leaves.
+    x.b.forgetLogin()
+    await x.b.redeem(linkFor(x.w, x.bob.id))
+    expect(x.devices()).toEqual([1, 0])
+    await x.subscribe(s)
+    expect(x.devices()).toEqual([0, 1])
+    x.w.close()
+  })
 })

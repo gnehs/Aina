@@ -58,6 +58,13 @@ export function createPushTables(db: Db) {
         [d.id, d.userId, d.loginId, d.endpoint, d.p256dh, d.auth, d.language, d.createdAt],
       )
     },
+    /** The same browser, on another login. */
+    move: (from: LoginId, to: LoginId): void => {
+      db.run('UPDATE push_devices SET login_id = ? WHERE login_id = ?', [to, from])
+    },
+    removeOf: (loginId: LoginId): void => {
+      db.run('DELETE FROM push_devices WHERE login_id = ?', [loginId])
+    },
     remove: (id: PushDeviceId): void => {
       db.run('DELETE FROM push_devices WHERE id = ?', [id])
     },

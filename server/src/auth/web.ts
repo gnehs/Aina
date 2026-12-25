@@ -14,6 +14,7 @@ import {
   loginPolicy,
   type Profile,
   redeemLoginLink,
+  replaceLogin,
   sessionFromLogin,
   setupLinkUsable,
   startLogin,
@@ -104,6 +105,8 @@ export function createWebAuth(
       const login = aina.loginByHash(hashToken(secret))
       return login ? rememberDevice(aina, login.userId, client.devices) : null
     },
+
+    replaceLogin: (before: string, after: string) => replaceLogin(aina, before, after),
 
     /** Free to ask for: the challenge is signed, not stored (auth/passkeys.ts). */
     async passkeyLoginOptions() {

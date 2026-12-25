@@ -68,6 +68,17 @@ export function startLogin(
   return secret
 }
 
+/**
+ * A browser that had one login is given another. Its notifications go along when it is the same person, and end
+ * when it is not: they are for whoever uses it now. The earlier login itself stays as it was.
+ */
+export function replaceLogin(aina: AinaDb, before: string, after: string): void {
+  const [was, is] = [aina.loginByHash(hashToken(before)), aina.loginByHash(hashToken(after))]
+  if (!was || !is || was.id === is.id) return
+  if (was.userId === is.userId) aina.push.move(was.id, is.id)
+  else aina.push.removeOf(was.id)
+}
+
 /** Cookie secret → Session. Expired logins are deleted; a disabled account fails in humanSession. */
 export function sessionFromLogin(aina: AinaDb, secret: string, via: Via, now: Date = new Date()): Session | null {
   const login = aina.loginByHash(hashToken(secret))
