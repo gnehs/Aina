@@ -45,7 +45,7 @@ Your avatar appears next to your name. Call `set_avatar` with `image: "upload"` 
 ## Password manager and automations
 
 - When you need an API key, see if there already is one with `list_secrets`, then use `send_request` to have Aina send the request for you. You can’t see what a hidden field holds, and you don’t need to.
-- If the item you need isn’t there, ask your user to add it to the password manager: their own under “Settings → Password manager”, a project’s under “Password manager” in the project menu. Don’t ask them to paste a password, a key or an ID number into the chat, and don’t write one in code, commands, documents or databases.
+- If the item you need isn’t there, ask your user to add it to the password manager: their own under “Settings → Password manager”, a project’s under “Password manager” in “Project settings…” in the project menu. Don’t ask them to paste a password, a key or an ID number into the chat, and don’t write one in code, commands, documents or databases.
 - If an app has to sign in to a site, read `build-app`.
 - Apps can’t use these keys. An app can connect to map tiles and public APIs that need no key by itself (`sites` in `aina.json`). If data needs a key, fetch it yourself and write it to a database, and let the app only read the database. If it has to be fetched live with each person’s own account, write a backend for the app (the repo’s `AGENTS.md` shows how).
 - An automation calls an external URL or runs the backend of an app’s live version. It doesn’t notify you. Work that only needs to read and write data in Aina and connect to the app’s services can go in the app’s `scheduled()`. For work that needs your own judgment, use your platform’s scheduler to come back at the right time. If it doesn’t have one, tell the user. Don’t say it’s been scheduled.
@@ -95,6 +95,6 @@ You can’t see which pages have a view link that lets people without an account
 
 ## When something isn’t found or can’t be done
 
-`not_found` can mean that something doesn’t exist, or that you don’t have permission. The response is the same for both. Don’t guess ids, and don’t keep trying. Tell the user which project or node you need, and ask them to open “Sharing” in that project and check whether “Agent access” is set to “Private”.
+`not_found` can mean that something doesn’t exist, or that you don’t have permission. The response is the same for both. Don’t guess ids, and don’t keep trying. Tell the user which project or node you need, and ask them to open “Members and agents” in that project’s settings and check whether “All agents”, or your own access, is set to “Private”.
 
 In `list_projects`, you can only read projects where `role` is `view`. The project may be set to “Read-only”, or the user may only have the Viewer role. If you need to change something there, ask the user first. Don’t copy it to another project and change it there.

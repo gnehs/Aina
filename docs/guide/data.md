@@ -29,7 +29,7 @@ To see how much disk each of your projects takes, and what takes it, open Settin
 | `pre-migration/` | Databases copied automatically before an upgrade. See [Upgrading](install.md#upgrading) |
 | `*.db-wal`, `*.db-shm` | SQLite’s temporary files, there only while the server is running. On a clean shutdown, the server writes their contents back into the `.db` and deletes them. They belong together with the `.db`, so don’t delete them on their own |
 
-The owner can delete an archived project with “Delete project…” in the project menu. Everything that belongs to it in the folders above is deleted, along with its automations, its password manager and restore points, and can’t be recovered. The copies of `aina.db` made before upgrades (the latest 3) and backups you made yourself aren’t touched.
+The owner can delete an archived project with “Delete project…” under “General” in the project’s settings. Everything that belongs to it in the folders above is deleted, along with its automations, its password manager and restore points, and can’t be recovered. The copies of `aina.db` made before upgrades (the latest 3) and backups you made yourself aren’t touched.
 
 <a id="主金鑰"></a>
 
