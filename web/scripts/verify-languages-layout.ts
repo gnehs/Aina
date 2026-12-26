@@ -660,6 +660,35 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
       await look(`terminal-${name}`)
       await head.locator('.panel-back').click()
     }
+    // A browser's new tab and history. What was visited is put here, as above.
+    const at = Date.parse(run.at)
+    const long = `https://example.com/${'albums/'.repeat(12)}`
+    const site = { url: long, title: 'x'.repeat(80), icon: null, pinned: false }
+    const kept = { sites: [site, { ...site, url: 'https://example.org/', title: '', pinned: true }], visited: true }
+    const past = { items: [{ url: long, title: site.title, icon: null, at }], next: at }
+    for (const [action, value] of Object.entries({ sites: kept, history: past }))
+      await mine.route(`**/api/actions/browser.${action}`, (route) => route.fulfill({ json: { ok: true, value } }))
+    const browsing = await call<{ id: string }>(mine, 'tree.create_node', {
+      ...{ projectId: ofTrip, parentId: null, kind: 'browser', title: `Browser ${width}` },
+      basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId: ofTrip })).basis,
+    })
+    await mine.goto(`${base}/p/${ofTrip}/n/${browsing.id}`)
+    await settle(mine)
+    await mine.locator('.browser-tile-more').first().click()
+    await mine.getByRole('menu').waitFor()
+    await look('browser-site-menu')
+    await mine.keyboard.press('Escape')
+    await look('browser-new')
+    await mine.locator('.browser-tile-go', { hasText: t.browser.sites.add }).click()
+    await mine.getByRole('dialog').waitFor()
+    await look('browser-add-site')
+    await mine.keyboard.press('Escape')
+    await mine.locator('.browser-places').getByRole('button', { name: t.browser.history.title }).click()
+    await mine.locator('.browser-history li').first().waitFor()
+    await look('browser-history')
+    await mine.locator('.browser-history').getByRole('button', { name: t.browser.history.clear }).click()
+    await mine.getByRole('alertdialog').waitFor()
+    await look('browser-history-clear')
     await context.close()
   })
   await setup.close()

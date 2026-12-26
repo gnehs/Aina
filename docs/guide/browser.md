@@ -8,6 +8,12 @@ Agents control a real Chromium over MCP. You watch it live on the browser page i
 
 > The container has been run for real on Ubuntu 24.04 (Docker 29) on arm64, and passed steps 1–6 and 10 under “Checks” below. **Graphics cards (7–9) have been tried with only two models**: an RTX 5060 Ti works, and a UHD 730 can’t get into the sandbox, so Aina uses the CPU instead. Encoding the picture on the graphics card (8) works on the 5060 Ti, but the first version couldn’t be played in Chrome on a Mac. It has been fixed, but not yet tried again on this card. Go through “Checks” once after the first start.
 
+## Top sites and history
+
+A new tab shows up to 8 sites under the search box: the ones you added first, then the ones you’ve been to most lately. You can pin or remove each from its menu. “History” lists the pages you’ve opened, by day, and you can search it, delete one entry or clear all of it. Open it from a new tab, from “⋮”, or with ⌘Y (Ctrl+H on other systems).
+
+Only pages you open in your own tabs are kept, not what agents do, up to 2,000 pages and 90 days. Each project has its own, and only you can see it. “Clear browsing data” deletes it too.
+
 <a id="用-compose-啟動"></a>
 
 ## Starting it with Compose
