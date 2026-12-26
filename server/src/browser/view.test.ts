@@ -66,6 +66,8 @@ function startOddSite(secretPort: number) {
         },
       }) as unknown as string,
     )
+  /** Answers of `/held/…`, by path, until they are let go. */
+  const held = new Map<string, () => void>()
   let agains = 0
   let lasts = 0
   const made: Readonly<Record<string, () => Response | Promise<Response>>> = {
@@ -109,6 +111,10 @@ function startOddSite(secretPort: number) {
       await Bun.sleep(60_000)
       return image('')
     },
+    '/nothing': () => new Response(null, { status: 204 }),
+    '/file': () => new Response('a,b', { headers: { 'content-disposition': 'attachment; filename="a.csv"' } }),
+    '/away': () => Response.redirect('/first', 302),
+    '/to-a-file': () => Response.redirect('file:///etc/hosts', 302),
     '/first': () => page('第一頁', ''),
     '/second': async () => {
       await Bun.sleep(300)
@@ -167,9 +173,13 @@ function startOddSite(secretPort: number) {
     port: 0,
     hostname: '127.0.0.1',
     idleTimeout: 0,
-    fetch(req) {
+    async fetch(req) {
       const { pathname } = new URL(req.url)
       hits.push({ path: pathname, cookie: req.headers.get('cookie') })
+      if (pathname.startsWith('/held/')) {
+        await new Promise<void>((go) => held.set(pathname, go))
+        return page(pathname, '')
+      }
       return made[pathname]?.() ?? new Response('nope', { status: 404 })
     },
   })
@@ -177,6 +187,7 @@ function startOddSite(secretPort: number) {
     url: `http://localhost:${server.port}`,
     host: `localhost:${server.port}`,
     hits,
+    held,
     stop: () => server.stop(true),
   }
 }
@@ -387,6 +398,165 @@ describe.skipIf(!exe)('around the page', () => {
     }
     return rows.filter(([, pid]) => pid && found.has(pid))
   }
+
+  const signalPages = (signal: 'SIGSTOP' | 'SIGCONT' | 'SIGKILL') => {
+    for (const [, pid, , command] of below()) {
+      if (!command?.includes('--type=renderer')) continue
+      try {
+        process.kill(Number(pid), signal)
+      } catch {
+        // It ended since the list was made.
+      }
+    }
+  }
+  const letGo = (path: string) => {
+    odd.held.get(path)?.()
+    odd.held.delete(path)
+  }
+  /** The page was asked for, and waits. */
+  const asked = async (path: string) => {
+    for (const end = Date.now() + 10_000; !odd.held.has(path); await Bun.sleep(10))
+      if (Date.now() > end) throw new Error(`${path} was never asked for`)
+  }
+  /**
+   * Lets the held page answer while no page can move, so Chromium has said it goes there and the page itself
+   * is not there yet: usually too short to see. `meanwhile` happens then.
+   */
+  const between = async (path: string, meanwhile: () => Promise<unknown>) => {
+    await asked(path)
+    try {
+      signalPages('SIGSTOP')
+      letGo(path)
+      await Bun.sleep(300)
+      await meanwhile()
+    } finally {
+      signalPages('SIGCONT')
+    }
+  }
+  /** Sends the tab there, and gives every address it is said to be at from then on, while the work goes on. */
+  const addressesFrom = async (id: string, path: string, work: () => Promise<unknown>) => {
+    const seen = new Set<string>()
+    const see = (all: readonly TabInfo[]) => {
+      for (const t of all) if (t.id === id) seen.add(t.url.replace(odd.url, ''))
+    }
+    await visit(path, id)
+    const from = events.length
+    let goesOn = true
+    const looks = (async () => {
+      for (; goesOn; await Bun.sleep(1)) see(await tabs())
+    })()
+    await work().finally(() => {
+      goesOn = false
+    })
+    await looks
+    for (const e of events.slice(from)) if (e.name === 'tabs') see((e.value as Events['tabs']).tabs)
+    return [...seen]
+  }
+  const there = (id: string, title: string) => until(id, (x) => !x.loading && x.title === title)
+
+  test('a tab is at the address it was sent to from then on, not where it was, until the page is there', async () => {
+    const { id } = await visit('/nothing')
+    expect(await until(id, (x) => !x.loading)).toMatchObject({ url: '', trouble: null })
+    const seen = (path: string) =>
+      addressesFrom(id, path, async () => {
+        await between(path, () => Bun.sleep(100))
+        await there(id, path)
+      })
+    // From a tab that was nowhere yet, and from a page.
+    expect([await seen('/held/one'), await seen('/held/two')]).toEqual([['/held/one'], ['/held/two']])
+    await close(id)
+  })
+
+  test('sent on just before a page is there, a tab stays at the last address when that page comes after all', async () => {
+    const { id } = await visit('/first')
+    await until(id, loaded)
+    const sentOn = async (from: string, to: string) => {
+      let seen: Promise<readonly string[]> = Promise.resolve([])
+      await between(from, async () => {
+        seen = addressesFrom(id, to, async () => {
+          // The first has come, and then the second is asked for.
+          await asked(to)
+          await Bun.sleep(300)
+          expect(await tabNow(id)).toMatchObject({ url: odd.url + to, loading: true })
+          letGo(to)
+          await there(id, to)
+        })
+        await Bun.sleep(100)
+      })
+      expect(await seen).toEqual([to])
+    }
+    await visit('/held/three', id)
+    await sentOn('/held/three', '/held/four')
+    // The first was never looked at.
+    const { items } = (await link.ask('history', { profile, find: 'held/', before: null })).value
+    expect(items.map((v) => v.url.replace(odd.url, ''))).toEqual(['/held/four', '/held/two', '/held/one'])
+
+    // And when it was only waking up where it was.
+    await link.ask('sleep', { profile })
+    const looks = link.ask('watch', { profile, tab: id })
+    await sentOn('/held/four', '/held/five')
+    await looks
+    await link.ask('unwatch', { profile, tab: id })
+    await close(id)
+  })
+
+  test('whatever comes of an address, the tab is there until it has come of it, and not on its way for good', async () => {
+    const { id } = await visit('/first')
+    await until(id, loaded)
+    const refused = `http://127.0.0.1:${sites.secret.port}/x`
+    const stop = () => human(id, { type: 'go', to: 'stop' })
+    const cases: readonly { to: string; ends: string; trouble?: string; meanwhile?: () => Promise<unknown> }[] = [
+      { to: '/first#part', ends: '/first#part' },
+      { to: '/nothing', ends: '/first#part' },
+      { to: '/file', ends: '/first#part' },
+      { to: '/slow', ends: '/first#part', meanwhile: stop },
+      { to: '/away', ends: '/first' },
+      { to: refused, ends: refused, trouble: 'refused_address' },
+      { to: '/to-a-file', ends: '/to-a-file', trouble: 'other' },
+      { to: `http://${nobody}/`, ends: `http://${nobody}/`, trouble: 'no_answer' },
+      { to: '/first', ends: '/first' },
+    ]
+    for (const { to, ends, trouble, meanwhile } of cases) {
+      const seen = await addressesFrom(id, to, async () => {
+        await meanwhile?.()
+        await until(id, (x) => !x.loading && (x.trouble !== null) === (trouble !== undefined))
+        await Bun.sleep(300)
+      })
+      expect(seen).toEqual([...new Set([to, ends])])
+      const { url, loading, trouble: why } = (await tabNow(id)) ?? {}
+      expect([to, url?.replace(odd.url, ''), loading, why?.kind]).toEqual([to, ends, false, trouble])
+    }
+    await close(id)
+  })
+
+  test('a browser that closes or a page that dies just before it is there leaves the tab where it was sent', async () => {
+    const { id } = await visit('/first')
+    await until(id, loaded)
+    await visit('/held/six', id)
+    await between('/held/six', () => link.ask('sleep', { profile }))
+    expect(await tabNow(id)).toMatchObject({ url: `${odd.url}/held/six`, loading: false, trouble: null })
+    // Answered once the page is there.
+    const looks = link.ask('watch', { profile, tab: id })
+    await asked('/held/six')
+    letGo('/held/six')
+    await looks
+    await there(id, '/held/six')
+    await link.ask('unwatch', { profile, tab: id })
+
+    await visit('/held/seven', id)
+    await between('/held/seven', async () => signalPages('SIGKILL'))
+    const url = `${odd.url}/held/seven`
+    expect(await until(id, (x) => x.trouble !== null)).toMatchObject({
+      url,
+      loading: false,
+      trouble: { kind: 'crashed', url },
+    })
+    await human(id, { type: 'go', to: 'reload' })
+    await asked('/held/seven')
+    letGo('/held/seven')
+    await there(id, '/held/seven')
+    await close(id)
+  })
 
   test('a page that crashes says so and opens again, and one crashed with it that drew icons is replaced', async () => {
     const drawn = await visit('/icon-moves')
