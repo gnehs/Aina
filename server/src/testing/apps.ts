@@ -26,6 +26,8 @@ export function serveWorld({ alsoAt, ...site }: WorldOptions & { alsoAt?: string
   let app = world.aina.http({ port })
   const server = Bun.serve({
     port,
+    // As in the images. Otherwise Bun prints every answer Aina breaks off on purpose, and GitHub shows it as an error.
+    development: false,
     idleTimeout: 60,
     fetch: (request, bun) =>
       app.fetch(request, {
