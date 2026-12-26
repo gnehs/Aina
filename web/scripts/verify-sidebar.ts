@@ -386,7 +386,7 @@ await step(page, '試算表和資料庫時間軸跟著寬度', async () => {
     ops: [{ op: 'add', name: '出發日', type: 'date' }],
   })
   await page.getByRole('button', { name: /^版面：/ }).click()
-  await page.getByRole('menuitem', { name: '新增版面' }).click()
+  await page.getByRole('button', { name: '新增版面' }).click()
   await page.getByRole('menuitem', { name: '時間軸', exact: true }).click()
   await page.locator('.db-timeline').waitFor()
   await resizes('資料庫時間軸', '.db-timeline', 'database')

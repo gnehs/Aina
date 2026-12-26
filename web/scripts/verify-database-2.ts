@@ -576,12 +576,12 @@ try {
     page.getByRole('button', { name: `版面：${name}`, exact: true }).waitFor()
   const goToView = async (page: Page, name: string) => {
     await viewButton(page).click()
-    await page.getByRole('menuitemradio', { name, exact: true }).click()
+    await page.locator('.db-view-list').getByRole('button', { name, exact: true }).click()
     await onView(page, name)
   }
   const addView = async (page: Page, type: string) => {
     await viewButton(page).click()
-    await page.getByRole('menuitem', { name: '新增版面' }).click()
+    await page.getByRole('button', { name: '新增版面' }).click()
     await pick(page, type)
     await onView(page, `${type}版面`)
   }
@@ -741,7 +741,7 @@ try {
       assert((await other.page.locator('.db-card').count()) === 9, 'all of them on the cards')
       await goToView(page, '圖庫版面')
       await viewButton(page).click()
-      await pick(page, '版面設定…')
+      await page.getByRole('button', { name: '版面設定…' }).click()
       await page.getByRole('button', { name: '刪除版面' }).click()
       await onView(page, '表格')
       await onView(other.page, '表格')
@@ -1174,7 +1174,7 @@ try {
     await page.goto(url(id))
     await grid(page).waitFor()
     await viewButton(page).click()
-    await page.getByRole('menuitem', { name: '新增版面' }).click()
+    await page.getByRole('button', { name: '新增版面' }).click()
     await page.getByRole('menu').getByText('同一份資料，另一種看法').waitFor()
     await shot(page, 'add-view')
     await pick(page, '表格')
@@ -1185,8 +1185,11 @@ try {
     const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
     try {
       await phone.page.goto(url(id))
+      // The notice about signing in again lies over the end of the sheet.
+      await phone.page.locator('.aina-toast').first().waitFor()
+      await dismissToasts(phone.page)
       await viewButton(phone.page).tap()
-      await phone.page.getByRole('menuitem', { name: '新增版面' }).tap()
+      await phone.page.getByRole('button', { name: '新增版面' }).tap()
       await phone.page.getByText('同一份資料，另一種看法').waitFor()
       await shot(phone.page, 'mobile-add-view')
       const bad = await checkIconsOpaque(phone.page)
