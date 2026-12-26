@@ -514,12 +514,14 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
           ) : null}
           <Omnibox
             key={tabId}
+            projectId={projectId}
             tab={tab}
             editable={tab ? control : !retired}
             fresh={fresh !== null && fresh === tabId && !coarse}
             spins={compact}
             input={address}
             onGo={goTo}
+            onOpen={open}
             onReload={page.reload}
             onLeave={toPage}
           />
@@ -613,7 +615,13 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
           ) : retired ? (
             <p className="browser-over muted">{t.retired}</p>
           ) : (
-            <NewTab key={tabId} onGo={(url) => void goTo(url)}>
+            <NewTab
+              key={tabId}
+              projectId={projectId}
+              suggests={!tab || control}
+              onGo={(url) => void goTo(url)}
+              onOpen={open}
+            >
               {!tab || control ? (
                 <TopSites projectId={projectId} version={places} onOpen={open} onHistory={() => setHistoryOpen(true)} />
               ) : null}

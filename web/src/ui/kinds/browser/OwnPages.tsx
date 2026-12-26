@@ -1,42 +1,48 @@
 import { AinaIcon, Button } from '@aina/ui'
-import { noAutofill } from '@aina/ui/no-autofill'
 /** What stands where a page would: a new tab, and a page that did not open. */
-import { isComposing } from '@ui-sdk/core'
 import { type ReactNode, useState } from 'react'
 import type { Trouble } from '../../../../../server/src/core/browse-view'
+import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
 import { SearchIcon } from '../../parts'
+import { AddressField } from './AddressField'
 import { destination } from './address'
+import type { Open } from './History'
 import { hostOf } from './shown-url'
 
 const t = text.browser
 
-export function NewTab({ onGo, children }: { onGo: (url: string) => void; children?: ReactNode }) {
+type NewTabProps = {
+  projectId: ProjectId
+  /** The tab is the person's to work: only then are pages offered. */
+  suggests: boolean
+  onGo: (url: string) => void
+  onOpen: Open
+  children?: ReactNode
+}
+
+export function NewTab({ projectId, suggests, onGo, onOpen, children }: NewTabProps) {
   const [words, setWords] = useState('')
+  const [box, setBox] = useState<HTMLFormElement | null>(null)
   return (
     <div className="browser-new">
       <form
+        ref={setBox}
         onSubmit={(e) => {
           e.preventDefault()
           if (words.trim()) onGo(destination(words))
         }}
       >
         <SearchIcon size={18} />
-        <input
-          type="text"
-          inputMode="url"
-          enterKeyHint="go"
-          autoCapitalize="off"
-          {...noAutofill}
-          autoCorrect="off"
-          spellCheck={false}
+        <AddressField
+          projectId={projectId}
+          box={box}
+          value={words}
+          quiet={!suggests}
+          onType={setWords}
+          onOpen={onOpen}
           aria-label={t.addressHint}
           placeholder={t.addressHint}
-          value={words}
-          onChange={(e) => setWords(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && isComposing(e)) e.preventDefault()
-          }}
         />
       </form>
       {children}

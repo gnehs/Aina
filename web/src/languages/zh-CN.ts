@@ -2891,6 +2891,7 @@ export const text: WebWords = {
     stop: '停止加载',
     address: '网址',
     addressHint: '搜索或输入网址',
+    suggestions: '网址建议',
     menu: {
       label: '网页菜单',
       openLink: '在新标签页打开链接',

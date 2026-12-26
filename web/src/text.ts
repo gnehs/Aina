@@ -2891,6 +2891,7 @@ export const text = {
     stop: '停止載入',
     address: '網址',
     addressHint: '搜尋或輸入網址',
+    suggestions: '網址建議',
     menu: {
       label: '網頁選單',
       openLink: '在新分頁開啟連結',

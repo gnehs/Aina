@@ -3048,6 +3048,7 @@ export const text: WebWords = {
     stop: 'Stop loading',
     address: 'Address',
     addressHint: 'Search or enter an address',
+    suggestions: 'Suggestions',
     menu: {
       label: 'Page menu',
       openLink: 'Open link in new tab',
