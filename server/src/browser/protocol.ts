@@ -227,6 +227,8 @@ export type Visit = {
   readonly at: number
   readonly icon: string | null
 }
+/** A page offered while an address is typed. */
+export type Suggestion = Pick<Visit, 'url' | 'title' | 'icon'>
 /** A site on a new tab. `pinned`: the person keeps it there. */
 export type Site = {
   readonly url: string
@@ -348,7 +350,7 @@ export type Requests = {
   zoom: { in: { profile: ProfileKey; tab: TabId; zoom: number }; out: object }
   /** The picture itself is the body, empty when there is none. */
   icon: { in: { profile: ProfileKey; icon: string }; out: object }
-  /** The sites of a new tab. None of the five starts a browser. */
+  /** The sites of a new tab. None of the six starts a browser. */
   sites: { in: { profile: ProfileKey }; out: Sites }
   set_site: { in: { profile: ProfileKey; url: string; to: SiteChange }; out: Sites }
   /** Newest first, a part at a time: `before` is what the part before answered as `next`. */
@@ -356,6 +358,8 @@ export type Requests = {
     in: { profile: ProfileKey; find: string; before: number | null }
     out: { items: readonly Visit[]; next: number | null }
   }
+  /** The pages offered for what is typed into the address, the likeliest first. */
+  suggest: { in: { profile: ProfileKey; typed: string }; out: { items: readonly Suggestion[] } }
   /** Takes one address out of the history, or with null all of it. */
   forget_history: { in: { profile: ProfileKey; url: string | null }; out: object }
   /** null: the usual desktop size. */

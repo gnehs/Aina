@@ -820,6 +820,8 @@ describe.skipIf(!exe)('browser program', () => {
       expect((await link.ask('sites', { profile: p })).value.sites).toMatchObject([{ title: '轉不完', pinned: false }])
       const kept = await link.ask('set_site', { profile: p, url: `${sites.url}/menu`, to: 'pin' })
       expect(kept.value.sites.map((s) => s.pinned)).toEqual([true])
+      const offered = (await link.ask('suggest', { profile: p, typed: 'menu' })).value.items
+      expect(offered.map((v) => v.url)).toEqual([`${sites.url}/menu`])
       expect(await failure(link.ask('set_site', { profile: p, url: 'file:///etc/passwd', to: 'pin' }))).toBe('bad_url')
       expect(chromiums()).toEqual([])
       await link.ask('wipe', { profile: p })
