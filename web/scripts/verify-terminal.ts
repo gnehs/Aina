@@ -31,6 +31,7 @@ import {
   createScript,
   dismissToasts,
   must,
+  pressableHeight,
   removeSamples,
   setupLink,
   startServer,
@@ -618,10 +619,10 @@ try {
     await m.getByRole('button', { name: '上', exact: true }).tap()
     await m.waitForTimeout(200)
     await shot(m, 'mobile-shell')
-    const small = await m
-      .locator('.terminal-keys button')
-      .evaluateAll((all) => all.filter((b) => b.getBoundingClientRect().height < 36).map((b) => b.textContent))
-    assert(small.length === 0, `too small to press: ${small}`)
+    for (const key of await m.locator('.terminal-keys button').all()) {
+      const height = await pressableHeight(key)
+      assert(height === undefined || height >= 40, `${await key.textContent()} is ${height}px to press`)
+    }
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
     await phone.context.close()

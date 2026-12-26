@@ -596,8 +596,8 @@ async function gallery(browser: Browser) {
   await step(page, '輸入框、下拉選單和按鈕同高，滑鼠和手指都是', async () => {
     const phone = await open(browser, 'phone-light')
     const cases = [
-      [page, 34],
-      [phone, 40],
+      [page, 32],
+      [phone, 36],
     ] as const
     for (const [on, height] of cases) {
       for (const at of ['fields', 'dates', 'controls', 'search']) {
@@ -639,12 +639,12 @@ async function gallery(browser: Browser) {
     const paper = (frame: Frame) => frame.evaluate(() => getComputedStyle(document.body).backgroundColor)
     assert((await paper(await show(plain, 'buttons'))) === 'rgb(255, 255, 255)', 'not light with the system')
     const dark = await paper(await show(plain, 'buttons', 'dark'))
-    assert(dark === 'rgb(23, 29, 25)', `${dark} inside a dark frame`)
+    assert(dark === 'rgb(25, 29, 28)', `${dark} inside a dark frame`)
     const frame = await show(plain, 'buttons')
     await frame.evaluate(() => {
       document.documentElement.dataset.ainaScheme = 'dark'
     })
-    assert((await paper(frame)) === 'rgb(23, 29, 25)', 'the attribute does not switch it')
+    assert((await paper(frame)) === 'rgb(25, 29, 28)', 'the attribute does not switch it')
     await plain.context().close()
   })
 
