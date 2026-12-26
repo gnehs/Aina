@@ -620,6 +620,43 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
       }
       while (await head.getAttribute('data-page')) await head.locator('.panel-back').click()
     }
+    // The details of a terminal. Which systems have one differs, so what the server would say of a busy one is
+    // put here.
+    const desk = {
+      ...{ problem: null, why: null, kind: 'macos', running: [] },
+      inside: {
+        commands: Array.from({ length: 8 }, (_, i) => ({
+          ...{ id: `c${i}`, kind: 'command', text: `python3 ${'albums/'.repeat(8)}`, by: 'Rakazo', agent: null },
+          ...{ reason: null, startedAt: run.at, end: { why: 'exited', code: 1, at: run.at } },
+        })),
+        otherShells: 2,
+        usage: { memoryMb: 512, diskMb: 2048 },
+        limits: { memoryMb: 2048, diskMb: 10_240, commands: 4, maxMinutes: 60 },
+        agents: [{ agentId: 'a', name: 'Rakazo', owner: 'Ann', paused: true, mayPause: true }],
+        mayAllow: true,
+        sites: ['registry.npmjs.org', '*.githubusercontent.com'],
+        addresses: [{ id: 'd', host: '192.168.100.200', ports: [8123, 8443], allowed: true }],
+        blocked: [{ host: `${'files.'.repeat(8)}example.com`, port: 8443, why: 'not_listed', count: 12, at: run.at }],
+      },
+    }
+    await mine.routeWebSocket(/\/api\/terminal\/live\//, (socket) => socket.send(JSON.stringify({ state: desk })))
+    const [, , ofTrip] = (paths.project ?? '').split('/')
+    const terminal = await call<{ id: string }>(mine, 'tree.create_node', {
+      ...{ projectId: ofTrip, parentId: null, kind: 'terminal', title: `Terminal ${width}` },
+      basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId: ofTrip })).basis,
+    })
+    await mine.goto(`${base}/p/${ofTrip}/n/${terminal.id}`)
+    await settle(mine)
+    if (!(await column.isVisible()))
+      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+    await column.locator('[data-row="sites"]').waitFor()
+    await look('terminal-details')
+    for (const name of ['agents', 'sites', 'addresses', 'folder', 'older'] as const) {
+      await column.locator(`[data-row="${name}"]`).click()
+      await column.locator(`.panel-head[data-page="${name}"]`).waitFor()
+      await look(`terminal-${name}`)
+      await head.locator('.panel-back').click()
+    }
     await context.close()
   })
   await setup.close()
