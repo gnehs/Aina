@@ -25,16 +25,21 @@ export type Screen = {
 
 const idsOf = (agents: TerminalDesk['running'] | undefined) => agents?.map((a) => a.id).join()
 
+/** A page of the details, under the first one. */
+export type Page = 'agents' | 'sites' | 'addresses' | 'folder' | 'older'
+
 type State = {
   readonly link: LinkState
   readonly desk: TerminalDesk | null
   readonly picked: string | null
   /** The desk's, each in the place it was first shown at. */
   readonly blocked: readonly Refused[]
+  /** The page of its details that is shown. null: the first one. */
+  readonly page: Page | null
 }
 
 class TerminalView {
-  private state: State = { link: 'connecting', desk: null, picked: null, blocked: [] }
+  private state: State = { link: 'connecting', desk: null, picked: null, blocked: [], page: null }
   private readonly listeners = new Set<() => void>()
   private readonly socket: LiveSocket
   private watching: { readonly id: string; readonly screen: Screen; begun: boolean } | null = null
@@ -68,6 +73,9 @@ class TerminalView {
 
   pick(id: string | null) {
     this.set({ picked: id })
+  }
+  show(page: Page | null) {
+    this.set({ page })
   }
 
   /** Shows one from its beginning, on a screen of its own. */

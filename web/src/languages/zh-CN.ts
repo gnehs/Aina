@@ -468,6 +468,8 @@ export const text: WebWords = {
     title: '详细信息',
     hint: '类型、图标和更多动作',
     ownHint: '版本、开放和更多动作',
+    terminalHint: '网站、工作文件夹和更多动作',
+    back: '回到详细信息',
     filesHint: '选取的文件、版本、标签',
     close: '关闭详细信息',
     kind: '类型',
@@ -1916,7 +1918,6 @@ export const text: WebWords = {
       versions: '版本',
       dev: '开发',
       errors: '打开时的错误',
-      back: '回到详细信息',
       backToDev: '回到开发',
     },
     /** Beside a row of the first page: how it stands, or what waits to be done there. Kept short. */
@@ -3490,6 +3491,14 @@ export const text: WebWords = {
     seeAll: '看列表',
     dismiss: '先不要',
 
+    row: {
+      paused: (n: number) => `${n} 个暂停`,
+      blocked: (n: number) => `${n} 个被挡下`,
+      open: (n: number) => `开了 ${n} 个`,
+      closed: '没有开',
+      size: (mb: number) => megabytes(mb),
+    },
+
     agents: 'AI 伙伴',
     agentName: (name: string, owner: string | null) => (owner ? `${name}（${owner}）` : name),
     paused: '已暂停，不能跑新的命令',
@@ -3504,7 +3513,7 @@ export const text: WebWords = {
     addSet: (name: string) => `加入 ${name}`,
     commonSites: '常用的网站',
     forbid: (site: string) => `不再允许 ${site}`,
-    sitesNote: '可以写 *.example.com 或 example.com:8443。允许能上传的网站，等于允许把工作文件夹的内容送过去。',
+    sitesNote: '允许能上传的网站，等于允许把工作文件夹的内容送过去。',
     ownerDecides: '由项目所有者决定。',
 
     blocked: '被挡下的连接',
@@ -3518,7 +3527,6 @@ export const text: WebWords = {
 
     addresses: '内网地址',
     address: (host: string, ports: readonly number[]) => (ports.length ? `${host}，端口 ${ports.join('、')}` : host),
-    addressesNote: '这些是管理员开放给终端的。打开后，这个项目的命令才连得到。',
 
     folder: '工作文件夹',
     usage: (u: { memoryMb: number; diskMb: number | null }, l: { memoryMb: number; diskMb: number }) =>

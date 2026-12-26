@@ -1132,6 +1132,41 @@ textarea:where(:not([class*="aina-"])) {
   list-style: none;
 }
 
+/*
+ * Details with a first page of one line each and a page for each line (main/detailsPages.ts). The column is
+ * narrow, so everything stacks, 16px from block to block and 8px inside one.
+ */
+.details-pages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-size: 13px;
+
+  & .block-title {
+    margin-block-end: 6px;
+  }
+
+  & p {
+    margin: 0;
+  }
+
+  /* One line between what stands above the rows and the rows. */
+  & > .details-actions {
+    margin: 0;
+  }
+
+  @media (pointer: coarse) {
+    & .aina-button {
+      min-block-size: 44px;
+    }
+
+    & .aina-icon-button {
+      inline-size: 44px;
+      block-size: 44px;
+    }
+  }
+}
+
 .details-action {
   display: flex;
   align-items: center;

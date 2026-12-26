@@ -314,34 +314,13 @@
   }
 }
 
-/*
- * The details of an app: a first page of one line each, and a page for each line. The column is narrow, so
- * everything stacks, 16px from block to block and 8px inside one.
- */
+/* What an app's details add to .details-pages (styles/index.css). */
 .app-details {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  font-size: 13px;
-
-  & .block-title {
-    margin-block-end: 6px;
-  }
-
   & section > .app-actions {
     margin-block-start: 8px;
   }
 
   & .callout {
-    margin: 0;
-  }
-
-  & p {
-    margin: 0;
-  }
-
-  /* One line between what is live and the rows. */
-  & > .details-actions {
     margin: 0;
   }
 
@@ -628,14 +607,8 @@
 }
 
 @media (pointer: coarse) {
-  .app-stage .aina-button,
-  .app-details .aina-button {
+  .app-stage .aina-button {
     min-block-size: 44px;
-  }
-
-  .app-details .aina-icon-button {
-    inline-size: 44px;
-    block-size: 44px;
   }
 }
 

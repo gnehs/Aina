@@ -6,7 +6,8 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { useDetails } from '../main/Details'
-import { useGiveDetailsPage, useGiveMenuExtras } from '../main/detailsSlot'
+import { useNodeDetailsPage } from '../main/detailsPages'
+import { useGiveMenuExtras } from '../main/detailsSlot'
 import { detailsOpener } from '../overlays'
 import { Alone } from './Alone'
 import { addressOf, frameAllow, frameMessage, frameSandbox, startOf } from './app/address'
@@ -42,18 +43,7 @@ function Stage({ store, project, developer, owner }: Opened) {
   const revision = useWorkspace((s) => s.revision)
   const choosing = useChoosing(store)
   const details = useDetails()
-  // Asked from the project's page: the details open at that page.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: asked once, and may be closed again after
-  useEffect(() => {
-    if (page) details.setOpen(true)
-  }, [page])
-  // Closed, they open at their first page the next time.
-  const wasOpen = useRef(details.open)
-  useEffect(() => {
-    if (wasOpen.current && !details.open) store.say({ page: null })
-    wasOpen.current = details.open
-  }, [details.open, store])
-  useGiveDetailsPage(
+  useNodeDetailsPage(
     useMemo(() => {
       if (!page) return null
       const above = pageAbove(page)
@@ -61,10 +51,11 @@ function Stage({ store, project, developer, owner }: Opened) {
       return {
         id: page,
         title: titles[page],
-        back: above === 'dev' ? t.page.backToDev : t.page.back,
+        back: above === 'dev' ? t.page.backToDev : text.details.back,
         onBack: () => store.say({ page: above }),
       }
     }, [page, store]),
+    () => store.say({ page: null }),
   )
   const installable = !!app?.live
   useGiveMenuExtras(

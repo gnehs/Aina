@@ -474,6 +474,8 @@ export const text: WebWords = {
     title: '詳細',
     hint: '種類、アイコン、その他の操作',
     ownHint: 'バージョン、公開範囲、その他の操作',
+    terminalHint: 'サイト、作業フォルダ、その他の操作',
+    back: '詳細に戻る',
     filesHint: '選択したファイル、バージョン、タグ',
     close: '詳細を閉じる',
     kind: '種類',
@@ -1980,7 +1982,6 @@ export const text: WebWords = {
       versions: 'バージョン',
       dev: '開発',
       errors: '開いたときのエラー',
-      back: '詳細に戻る',
       backToDev: '開発に戻る',
     },
     row: {
@@ -3669,6 +3670,14 @@ export const text: WebWords = {
     seeAll: '一覧を見る',
     dismiss: '今はしない',
 
+    row: {
+      paused: (n: number) => `${n}件が一時停止`,
+      blocked: (n: number) => `${n}件をブロック`,
+      open: (n: number) => `${n}件がオン`,
+      closed: 'すべてオフ',
+      size: (mb: number) => megabytes(mb),
+    },
+
     agents: 'AIエージェント',
     agentName: (name: string, owner: string | null) => (owner ? `${name}（${owner}さん）` : name),
     paused: '一時停止中。新しいコマンドは実行できません',
@@ -3683,8 +3692,7 @@ export const text: WebWords = {
     addSet: (name: string) => `${name}を追加`,
     commonSites: 'よく使うサイト',
     forbid: (site: string) => `${site}の許可を取り消す`,
-    sitesNote:
-      '*.example.comやexample.com:8443のようにも書けます。アップロードできるサイトを許可すると、作業フォルダの内容をそこへ送れるようになります。',
+    sitesNote: 'アップロードできるサイトを許可すると、作業フォルダの内容をそこへ送れるようになります。',
     ownerDecides: 'プロジェクトのオーナーが決めます。',
 
     blocked: 'ブロックした接続',
@@ -3698,8 +3706,6 @@ export const text: WebWords = {
 
     addresses: '内部アドレス',
     address: (host: string, ports: readonly number[]) => (ports.length ? `${host}、ポート${ports.join('、')}` : host),
-    addressesNote:
-      '管理者がターミナルに許可したアドレスです。オンにすると、このプロジェクトのコマンドが接続できるようになります。',
 
     folder: '作業フォルダ',
     usage: (u: { memoryMb: number; diskMb: number | null }, l: { memoryMb: number; diskMb: number }) =>
