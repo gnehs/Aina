@@ -203,6 +203,13 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       return {}
     },
     icon: async (i) => ({ value: {}, body: chromeOf(i.profile).icon(i.icon) ?? Buffer.alloc(0) }),
+    sites: async (i) => chromeOf(i.profile).sites(),
+    set_site: async (i) => chromeOf(i.profile).setSite(i.url, i.to),
+    history: async (i) => chromeOf(i.profile).history(i.find, i.before),
+    forget_history: async (i) => {
+      chromeOf(i.profile).forget(i.url)
+      return {}
+    },
     read: (i) => inTurn(i, (c, turn) => c.read(i.lane, turn, i.tab, i.from, i.limit)),
     act: (i) => {
       const fileOf = (id: string) => handedOver(i.profile, id)
@@ -335,6 +342,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
 
   const closeAll = async () => {
     await Promise.all([...chromes.values()].map((c) => c.stop('asked')))
+    for (const c of chromes.values()) c.flush()
   }
 
   const server = await serveProgram<Requests, Events>({

@@ -136,6 +136,15 @@ const pages: Readonly<Record<string, Make>> = {
       '對話框',
       `<button type="button" onclick="document.getElementById('r').textContent=String(confirm('真的要刪掉嗎'))">清一下</button><p id="r">還沒</p>`,
     ),
+  // Changes its address without a new page, and says its new name only after.
+  '/spa': () =>
+    page(
+      '第一部',
+      `<h1>影片</h1><script>setTimeout(() => { history.pushState(null, '', '/spa/next'); setTimeout(() => { document.title = '下一部' }, 500) }, 1000)</script>`,
+    ),
+  // Read to the end at once, and never done loading.
+  '/endless': () => page('轉不完', '<h1>轉不完</h1><img src="/never">'),
+  '/never': () => new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'image/png' } }),
   '/popup': () => page('開新視窗', `<a href="/menu" target="_blank">在新分頁看菜單</a>`),
   '/files': () =>
     page(

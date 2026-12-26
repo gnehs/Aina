@@ -32,6 +32,7 @@ import { createIcons, type IconKey, type Painter } from './icons'
 import { jpegSize } from './image'
 import { identityOf, launchChromium, narrowestWindow, viewport, windowBar } from './launch'
 import { createOutside, type Outside } from './outside'
+import { createPlaces, keptAddress } from './places'
 import { createPressGuard, type PressGuard } from './press-guard'
 import {
   type ActResult,
@@ -47,6 +48,8 @@ import {
   type LaneId,
   type PageSize,
   type Pass,
+  type SiteChange,
+  type Sites,
   type Snapshot,
   type Spot,
   type TabId,
@@ -225,6 +228,8 @@ export function createChrome(opts: ChromeOptions) {
     downloads: join(dir, 'aina-downloads'),
     zooms: join(dir, 'aina-zooms.json'),
     icons: join(dir, 'aina-icons'),
+    history: join(dir, 'aina-history.json'),
+    sites: join(dir, 'aina-sites.json'),
   }
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   chmodSync(dir, 0o700)
@@ -239,6 +244,15 @@ export function createChrome(opts: ChromeOptions) {
     turnedAway.since(at).flatMap(({ target, why }) => (isRefusal(why) ? [{ target, why }] : []))
   const zooms = createZooms(paths.zooms, writePrivate)
   const icons = createIcons(paths.icons, openPainter)
+  const places = createPlaces(paths, (path, content) => {
+    if (!existsSync(dir)) return
+    try {
+      writePrivate(path, content)
+    } catch (e) {
+      // A full disk loses a line of the history, not the browser.
+      console.error(`browser places: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  })
   /** Passwords seen in fields when a person gave control back, and what Aina filled in for an agent. */
   const contents = createContents(opts.words.hidden)
   type Running = {
@@ -293,7 +307,8 @@ export function createChrome(opts: ChromeOptions) {
   const saved = readJson<{ next: number; tabs: Saved[] }>(paths.tabs, { next: 1, tabs: [] })
   nextTab = saved.next
   for (const { id, lane, url, title, layout = 'desktop' } of saved.tabs) {
-    tabs.set(id, Object.assign(makeTab(id, lane, url, title), { layout }))
+    // Where it was saved at has been counted: waking it is not going there again.
+    tabs.set(id, Object.assign(makeTab(id, lane, url, title), { layout, recorded: url }))
   }
 
   const { redact } = contents
@@ -304,7 +319,7 @@ export function createChrome(opts: ChromeOptions) {
     title: redact(t.title),
     loading: t.loading,
     opener: t.opener !== null && tabs.has(t.opener) ? t.opener : null,
-    icon: t.icon,
+    icon: t.icon && icons.keyOf(t.icon.name),
     ...t.beside,
     zoom: t.zoom,
     trouble: t.trouble,
@@ -834,12 +849,29 @@ export function createChrome(opts: ChromeOptions) {
     },
     turnedAway,
     icons,
+    places: {
+      visit: (url, title, icon) => asKept(url, (to) => places.visit(to, redact(title), icon)),
+      name: (url, title) => asKept(url, (to) => places.name(to, redact(title))),
+      icon: (url, icon) => asKept(url, (to) => places.icon(to, icon)),
+    },
     moved(t, url) {
       t.page?.find.forget()
       void applyZoom(t, url)
     },
     changed: tabsChanged,
   })
+  /** Written down as it may be shown: what was filled in for an agent stays out. */
+  function asKept(url: string, keep: (address: string) => void) {
+    const address = keptAddress(url, redact)
+    if (address !== null) keep(address)
+  }
+  const sitesNow = (): Sites => {
+    const { sites, visited } = places.sites()
+    return { sites: sites.map(keyed), visited }
+  }
+  /** The name of an icon's file stays here: what leaves is the key of this run. */
+  const keyed = <T extends { readonly icon: string | null }>(x: T): T => ({ ...x, icon: x.icon && icons.keyOf(x.icon) })
+
   /** The tab's page, started and showing its address if it was asleep. */
   async function wake(t: Tab): Promise<Page> {
     await ensure()
@@ -986,7 +1018,7 @@ export function createChrome(opts: ChromeOptions) {
         if (params.frameId === page.target) travel.loading(t, method === 'Page.frameStartedLoading')
         return
       case 'Page.domContentEventFired':
-        if (session === page.session) void travel.lookForIcon(t)
+        if (session === page.session) travel.parsed(t)
         return
       case 'Page.navigatedWithinDocument':
         if (params.frameId === page.target) travel.movedWithin(t)
@@ -1405,6 +1437,21 @@ export function createChrome(opts: ChromeOptions) {
       await Promise.all([...tabs.values()].map((x) => applyZoom(x, x.url)))
     },
     icon: (key: IconKey): Buffer | null => icons.read(key),
+    sites: sitesNow,
+    setSite(url: string, to: SiteChange): Sites {
+      const address = keptAddress(url)
+      if (address === null) throw new BrowserFailure('bad_url', url.slice(0, 200))
+      if (to === 'pin') places.pin(address)
+      else if (to === 'unpin') places.unpin(address)
+      else places.remove(address)
+      return sitesNow()
+    },
+    history(find: string, before: number | null) {
+      const { items, next } = places.history(find, before)
+      return { items: items.map(keyed), next }
+    },
+    forget: (url: string | null) => places.forget(url),
+    flush: places.flush,
 
     read: (lane: LaneId, turn: AbortSignal, id: TabId, from: number, limit: number) =>
       inLane(lane, turn, async (): Promise<Snapshot> => {
@@ -1666,12 +1713,16 @@ export function createChrome(opts: ChromeOptions) {
       lanes.clear()
       contents.clear()
       zooms.clear()
+      places.clear()
       rmSync(dir, { recursive: true, force: true })
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       emit('tabs', { profile, running: false, tabs: [] })
     },
     /** Nothing may outlive the program. */
-    kill: () => running?.proc.kill('SIGKILL'),
+    kill() {
+      places.flush()
+      running?.proc.kill('SIGKILL')
+    },
   }
 }
 export type Chrome = ReturnType<typeof createChrome>
