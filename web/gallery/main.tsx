@@ -54,7 +54,7 @@ function Avatars() {
   return (
     <>
       <Section title="大小：20 到 27 只有灰框，28 以上放主人">
-        {['paper', 'side', 'raised', 'leaf'].map((on) => (
+        {['paper', 'side', 'raised', 'agent'].map((on) => (
           <On key={on} on={on}>
             {[20, 24, 28, 32, 40, 56, 64].map((size) => (
               <span key={size} className="pair">

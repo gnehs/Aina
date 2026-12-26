@@ -43,7 +43,7 @@ export function AgentBar({
     <div
       className="browser-bar"
       data-standing={standingOf(agent)}
-      data-aina-on={agent.state === 'paused' ? 'leaf' : undefined}
+      data-aina-on={agent.state === 'paused' ? 'agent' : undefined}
     >
       <AgentAvatar agent={agentFaceOf(agent)} size={24} beside />
       <p className="browser-bar-text">

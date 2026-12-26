@@ -18,7 +18,7 @@ export function Ask({
 }) {
   const id = useId()
   return (
-    <section className="ask" data-aina-on="leaf" aria-labelledby={id}>
+    <section className="ask" data-aina-on="agent" aria-labelledby={id}>
       {avatar}
       <div className="ask-words">
         <h3 id={id}>{title}</h3>

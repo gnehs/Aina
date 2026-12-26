@@ -126,15 +126,30 @@ function Stage({ store, project, developer, owner }: Opened) {
           </Button>
         </Bar>
       ) : null}
-      {app.notice ? (
-        <Published
-          notice={app.notice}
-          store={store}
-          busy={choosing.busy}
-          rewind={app.rewind}
-          onBack={choosing.goBack}
-          onTakeDown={choosing.takeDown}
-        />
+      {app.notice || asked?.requested ? (
+        <div className="app-asks">
+          {app.notice ? (
+            <Published
+              notice={app.notice}
+              store={store}
+              busy={choosing.busy}
+              rewind={app.rewind}
+              onBack={choosing.goBack}
+              onTakeDown={choosing.takeDown}
+            />
+          ) : null}
+          {asked?.requested ? (
+            <Request
+              asked={asked}
+              app={app}
+              previewing={preview?.buildId === asked.buildId}
+              busy={choosing.busy}
+              onPublish={() => choosing.publish(asked)}
+              onPreview={(on) => store.show(on ? asked.buildId : null)}
+              onIgnore={() => void choosing.ignore(asked)}
+            />
+          ) : null}
+        </div>
       ) : null}
       {wentBack && owner && !app.notice && leftAlone !== wentBack.point ? (
         <Bar words={t.rewind.stillThere(wentBack.number)}>
@@ -145,17 +160,6 @@ function Stage({ store, project, developer, owner }: Opened) {
             <AinaIcon name="close" />
           </IconButton>
         </Bar>
-      ) : null}
-      {asked?.requested ? (
-        <Request
-          asked={asked}
-          app={app}
-          previewing={preview?.buildId === asked.buildId}
-          busy={choosing.busy}
-          onPublish={() => choosing.publish(asked)}
-          onPreview={(on) => store.show(on ? asked.buildId : null)}
-          onIgnore={() => void choosing.ignore(asked)}
-        />
       ) : null}
       {preview && preview.buildId !== asked?.buildId ? (
         <Bar words={t.previewing(preview.number ?? 0)}>

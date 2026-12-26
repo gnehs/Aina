@@ -1,16 +1,17 @@
 /*
- * What several screens of Aina draw alike and apps do not have (index.ts). The leaf colors are only here:
+ * What several screens of Aina draw alike and apps do not have (index.ts). The agent colors are only here:
  * they mean an agent did something, and an app has no such thing to say.
  */
 :root {
-  --aina-leaf: light-dark(#b7dd62, #b5da5c);
-  --aina-leaf-soft: light-dark(#f3f9e4, #1f2a16);
-  --aina-leaf-line: light-dark(#dcebb8, #37482a);
-  --aina-leaf-ink: light-dark(#46620f, #cfe894);
-  --aina-ring: #7f8c84;
+  --aina-agent: light-dark(#5bb98a, #6fd6a0);
+  /* The grey a neutral notice has on the page, so the two read alike side by side. */
+  --aina-agent-soft: color-mix(in oklab, var(--aina-ink) 5%, var(--aina-paper));
+  --aina-agent-line: light-dark(#dfe4e2, #3b4441);
+  --aina-agent-ink: light-dark(#0f6b43, #9fe3c0);
+  --aina-ring: #7b8783;
 }
-[data-aina-on="leaf"] {
-  --aina-on: var(--aina-leaf-soft);
+[data-aina-on="agent"] {
+  --aina-on: var(--aina-agent-soft);
 }
 
 /* Avatars */
@@ -109,8 +110,8 @@
   display: inline-block;
   padding: 0 5px;
   border-radius: 5px;
-  background: var(--aina-leaf-soft);
-  color: var(--aina-leaf-ink);
+  background: var(--aina-agent-soft);
+  color: var(--aina-agent-ink);
   font-size: 12px;
   font-weight: 500;
   line-height: 18px;
@@ -126,7 +127,7 @@
   gap: 12px 18px;
   padding: 18px 20px;
   border-radius: var(--aina-radius-l);
-  background: var(--aina-leaf-soft);
+  background: var(--aina-agent-soft);
 
   & h3 {
     font-size: 15px;
@@ -154,9 +155,6 @@
   display: flex;
   gap: 8px;
 
-  & > .aina-button[data-variant="default"]:not(:hover, :active) {
-    background: var(--aina-paper);
-  }
   @media (max-width: 767px) {
     grid-column: 1 / -1;
     flex-wrap: wrap;
@@ -165,8 +163,34 @@
       /* As wide as each other, and on another line before a label is cut off. */
       flex: 1 1 0;
       min-width: max-content;
-      min-height: 44px;
+      min-height: 38px;
     }
+  }
+}
+
+/* A question that floats over what it is about: what an app's agent asks or did, and a browser tab's. */
+.app-asks > .ask,
+.browser-asks > .browser-card {
+  inline-size: min(600px, 100%);
+  border: 0;
+  border-radius: var(--aina-radius-xl);
+  background: var(--aina-frost);
+  backdrop-filter: var(--aina-frost-filter);
+  box-shadow: var(--aina-shadow-pop);
+  pointer-events: auto;
+  transition:
+    opacity 200ms var(--aina-ease-out),
+    translate 200ms var(--aina-ease-out);
+
+  @starting-style {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+  }
+  @media (forced-colors: active) {
+    outline: 1px solid CanvasText;
   }
 }
 
@@ -182,7 +206,7 @@
     inset-inline-start: -18px;
     width: 4px;
     border-radius: 2px;
-    background: var(--aina-leaf);
+    background: var(--aina-agent);
     transform-origin: top;
   }
   &[data-vein="new"]::before {
