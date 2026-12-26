@@ -150,9 +150,11 @@ function List({ all, readBefore }: { all: boolean; readBefore: RefObject<string 
     const id = read.changes.find((x) => x.id === c.id)?.projectId
     return projects.find((p) => p.id === id)
   }
-  const toHistory = (c: Change) => {
+  const toHistory = async (c: Change) => {
     const projectId = projectOf(c)?.id
     if (!projectId) return
+    // A page made a moment ago may not be in the tree yet.
+    if (!nodeOf(c) && c.rows.some((r) => r.node)) await workspace.refreshTree(projectId)
     const node = nodeOf(c)
     navigate(node ? { name: 'node', projectId, nodeId: node.id } : { name: 'project', projectId })
     openHistory({ projectId, nodeId: node?.id ?? null })
@@ -169,7 +171,7 @@ function List({ all, readBefore }: { all: boolean; readBefore: RefObject<string 
           reading={reading}
           project={projectOf(c)?.name ?? ''}
           end={
-            <Button small variant="ghost" aria-label={t.historyOf(describe(c))} onClick={() => toHistory(c)}>
+            <Button small variant="ghost" aria-label={t.historyOf(describe(c))} onClick={() => void toHistory(c)}>
               {t.history}
             </Button>
           }
