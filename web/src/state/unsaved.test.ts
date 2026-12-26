@@ -16,6 +16,7 @@ const globals = {
   window: page,
   document: doc,
   location: { pathname: '/', search: '', hash: '', origin: 'http://localhost', reload: () => void reloads++ },
+  history: { state: null },
   fetch: async (path: string, init: { body: string; keepalive?: boolean }) => {
     const action = path.replace('/api/actions/', '')
     if (network.down) throw new TypeError('Failed to fetch')
