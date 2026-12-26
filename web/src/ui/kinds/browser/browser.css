@@ -137,12 +137,8 @@
   font-size: 14px;
   line-height: 1.5;
 
-  &[data-aina-on="leaf"] {
-    border-color: var(--aina-leaf-line);
-
-    & .aina-button[data-variant="default"]:not(:hover, :active) {
-      background: var(--aina-paper);
-    }
+  &[data-aina-on="agent"] {
+    border-color: var(--aina-agent-line);
   }
 
   & h2 {
@@ -192,7 +188,7 @@
   @media (max-width: 767px) {
     & .aina-button {
       flex: 1 1 auto;
-      min-block-size: 44px;
+      min-block-size: 38px;
     }
   }
 }
@@ -222,26 +218,6 @@
   padding: 24px 12px 12px;
   overflow-y: auto;
   background: linear-gradient(transparent, var(--aina-backdrop));
-
-  & .browser-card {
-    inline-size: min(600px, 100%);
-    border: 1px solid var(--aina-leaf-line);
-    border-radius: var(--aina-radius-xl);
-    box-shadow: var(--aina-shadow-dialog);
-    pointer-events: auto;
-    transition:
-      opacity 200ms var(--aina-ease-out),
-      translate 200ms var(--aina-ease-out);
-
-    @starting-style {
-      opacity: 0;
-      translate: 0 8px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      transition-property: opacity;
-    }
-  }
 
   & .browser-card-actions {
     justify-content: flex-end;
@@ -278,7 +254,7 @@
 /* Above it is what Aina saw, below it what the agent says. */
 .browser-says {
   padding-block-start: 8px;
-  border-block-start: 1px solid var(--aina-leaf-line);
+  border-block-start: 1px solid var(--aina-agent-line);
   font-size: 13px;
   color: var(--aina-ink-muted);
 }

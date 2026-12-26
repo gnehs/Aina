@@ -140,7 +140,7 @@ const Row = memo(function Row({
       role="row"
       className="db-row"
       aria-rowindex={index + 2}
-      data-aina-on={by ? 'leaf' : undefined}
+      data-aina-on={by ? 'agent' : undefined}
       {...dataAttrs({ 'data-flash': flash, 'data-editing': editing !== null, 'data-fresh': by !== null })}
       style={{ '--at': index } as CSSProperties}
     >

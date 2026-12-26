@@ -2,7 +2,7 @@ import './parts.css'
 import type { ReactNode } from 'react'
 
 /**
- * Who changed what is beside it, why, and when. The thing it is about carries `data-vein`, a leaf-green line
+ * Who changed what is beside it, why, and when. The thing it is about carries `data-vein`, a green line
  * at its left edge (parts.css): `data-vein="new"` draws it once, for a change that happens while one looks.
  */
 export function Note({

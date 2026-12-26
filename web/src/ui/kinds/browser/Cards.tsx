@@ -34,7 +34,7 @@ function Card({
   const id = useId()
   const me = useWorkspace((s) => s.me)
   return (
-    <section className="browser-card" data-aina-on={agent ? 'leaf' : 'side'} aria-labelledby={id}>
+    <section className="browser-card" data-aina-on={agent ? 'agent' : 'side'} aria-labelledby={id}>
       {agent && me ? <AgentAvatar agent={{ ...agentFaceOf(agent), owner: faceOf(me) }} beside /> : icon}
       <div className="browser-card-body">
         <h2 id={id}>{title}</h2>

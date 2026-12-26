@@ -277,10 +277,10 @@
       z-index: 3;
     }
     &[data-fresh] {
-      background: var(--aina-leaf-soft);
+      background: var(--aina-agent-soft);
 
       & .db-gutter {
-        box-shadow: inset 4px 0 0 var(--aina-leaf);
+        box-shadow: inset 4px 0 0 var(--aina-agent);
       }
     }
   }
