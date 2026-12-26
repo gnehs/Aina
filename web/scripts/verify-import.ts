@@ -16,7 +16,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
-import { atRest, removeSamples } from './harness'
+import { assert, atRest, pressableHeight, removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -470,13 +470,18 @@ try {
     const small = await sheet.evaluate((root) =>
       [
         ...root.querySelectorAll(
-          'button, select, input:not([type=checkbox]):not([type=radio]), label:has(input[type=radio])',
+          'button:not(.aina-button), select, input:not([type=checkbox]):not([type=radio]), label:has(input[type=radio])',
         ),
       ]
         .filter((el) => el.checkVisibility() && el.getBoundingClientRect().height < 43.5)
         .map((el) => `${el.tagName}.${el.className} ${el.getBoundingClientRect().height}`),
     )
     same('small controls', small, [])
+    // A button is drawn shorter than what a finger can press.
+    for (const button of await sheet.locator('.aina-button:visible').all()) {
+      const height = await pressableHeight(button)
+      assert(height === undefined || height >= 40, `a button ${height}px to press on a phone`)
+    }
     const scroll = await sheet
       .locator('.import-scroll')
       .evaluate((el) => [el.scrollWidth > el.clientWidth, el.getBoundingClientRect().right <= 390])
