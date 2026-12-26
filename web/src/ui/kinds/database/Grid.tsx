@@ -85,6 +85,8 @@ type GridProps = {
   readonly fresh: ReadonlyMap<string, Agent> | null
   readonly empty: ReactNode
   readonly onRename: (columnId: string, name: string | null) => void
+  /** Two quick presses on a header. */
+  readonly onStartRename: (columnId: string) => void
   /** Enter, F2 or a click: edit a cell, open a header's, a row's or a summary's menu, add a column. */
   readonly onOpen: (at: At, element: HTMLElement) => void
   readonly onClear: (area: Area) => void
@@ -709,6 +711,8 @@ export function Grid(props: GridProps) {
     return el && at ? { at, el } : null
   }
 
+  const renames = (at: At) => editable && at.row === HEAD && columns.some((c) => c.id === at.col && !c.inverseOf)
+
   const from = Math.min(viewport.from, Math.max(0, rows.length - viewport.count))
   const visible = rows.slice(from, from + viewport.count).map((row, i) => ({ row, index: from + i }))
   if (activeIndex !== undefined && (activeIndex < from || activeIndex >= from + viewport.count)) {
@@ -781,9 +785,14 @@ export function Grid(props: GridProps) {
             return extend(hit.at)
           }
           go(hit.at)
+          if (e.detail > 1 && renames(hit.at)) return
           const file = (e.target as HTMLElement).closest<HTMLElement>('[data-file]')?.dataset.file
           if (file && !layout.compact) props.onFile(hit.at, file)
           else props.onOpen(hit.at, hit.el)
+        }}
+        onDoubleClick={(e) => {
+          const hit = cellAt(e.target)
+          if (hit && renames(hit.at)) props.onStartRename(hit.at.col)
         }}
         onContextMenu={(e) => {
           const hit = cellAt(e.target)
