@@ -10,6 +10,7 @@
     ".": "./src/index.ts",
     "./date": "./src/date/index.ts",
     "./language": "./src/language.ts",
+    "./no-autofill": "./src/no-autofill.ts",
     "./*.css": "./src/*.css",
     "./select-escape": "./src/select-escape.ts",
     "./solar.svg": "./src/solar.svg"

@@ -1,4 +1,5 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 /** Cells that hold rows of a table or files of the library: showing them, and choosing them. */
 import { isComposing } from '@ui-sdk/core'
 import { Command, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
@@ -299,7 +300,7 @@ export function RelationPanel(
         })}
       />
       <Command query={query} onQueryChange={setQuery} filter={false} onAction={pick}>
-        <CommandInput className="aina-input" aria-label={label} placeholder={label} maxLength={100} />
+        <CommandInput className="aina-input" {...noAutofill} aria-label={label} placeholder={label} maxLength={100} />
         <CommandList className="db-options" aria-label={column.name}>
           {rows.map((r) => (
             <CommandItem key={r.id} value={r.id} label={r.name || text.database.untitled} className="db-option">
@@ -390,7 +391,13 @@ export function FilePanel(
         }}
       />
       <Command query={query} onQueryChange={setQuery} filter={false} onAction={pick}>
-        <CommandInput className="aina-input" aria-label={t.searchFiles} placeholder={t.searchFiles} maxLength={100} />
+        <CommandInput
+          className="aina-input"
+          {...noAutofill}
+          aria-label={t.searchFiles}
+          placeholder={t.searchFiles}
+          maxLength={100}
+        />
         <CommandList className="db-options" aria-label={column.name}>
           {matching.slice(0, SHOWN).map((f) => (
             <CommandItem key={f.id} value={f.id} label={f.name} className="db-option">

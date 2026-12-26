@@ -1,4 +1,5 @@
 import { AinaIcon } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import {
   Combobox,
   ComboboxContent,
@@ -68,7 +69,7 @@ export function TimeZonePicker({
       autoHighlight
     >
       <div className="combo">
-        <ComboboxInput className="aina-input" {...tied} spellCheck={false} autoComplete="off" />
+        <ComboboxInput className="aina-input" {...tied} spellCheck={false} {...noAutofill} />
         <ComboboxTrigger className="combo-open" aria-label={t.open}>
           <AinaIcon name="alt-arrow-down" />
         </ComboboxTrigger>

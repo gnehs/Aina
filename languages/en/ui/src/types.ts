@@ -70,7 +70,7 @@ export type FieldProps = {
 }
 /**
  * The native input: value, defaultValue, onChange, name, required and type all work the same. For dates, use
- * DateInput.
+ * DateInput. With autoComplete="off", most password managers don’t fill it either.
  */
 export type InputProps = ComponentProps<'input'>
 export type TextareaProps = ComponentProps<'textarea'>

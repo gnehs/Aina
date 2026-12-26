@@ -1,4 +1,5 @@
 import { AinaIcon, Button } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 /** What stands where a page would: a new tab, and a page that did not open. */
 import { isComposing } from '@ui-sdk/core'
 import { useState } from 'react'
@@ -26,7 +27,7 @@ export function NewTab({ onGo }: { onGo: (url: string) => void }) {
           inputMode="url"
           enterKeyHint="go"
           autoCapitalize="off"
-          autoComplete="off"
+          {...noAutofill}
           autoCorrect="off"
           spellCheck={false}
           aria-label={t.addressHint}

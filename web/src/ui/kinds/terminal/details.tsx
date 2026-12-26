@@ -1,4 +1,5 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import './terminal.css'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { api } from '../../../api/client'
@@ -206,7 +207,7 @@ function Sites({ inside, view, busy, change }: Parts) {
               required
               maxLength={300}
               placeholder="example.com"
-              autoComplete="off"
+              {...noAutofill}
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}

@@ -2,6 +2,7 @@
  * The terminal emulator, xterm.js, and everything that is particular to it. The rest of the app knows only
  * `Emulator`, so another one can take its place here. See docs/decisions/16-terminal.md for what was compared.
  */
+import { noAutofill } from '@aina/ui/no-autofill'
 import '@xterm/xterm/css/xterm.css'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { type ITheme, Terminal } from '@xterm/xterm'
@@ -126,6 +127,7 @@ export function openEmulator(
   xterm.unicode.activeVersion = '11'
   const dropStyles = withOwnStyles(() => xterm.open(el))
   xterm.textarea?.setAttribute('aria-label', on.label)
+  for (const [name, value] of Object.entries(noAutofill)) xterm.textarea?.setAttribute(name, value)
   let typing = false
   xterm.attachCustomKeyEventHandler((e) => {
     // Ctrl+\ is the terminal's here (SIGQUIT), also where nothing can be typed: the sidebar leaves it alone.

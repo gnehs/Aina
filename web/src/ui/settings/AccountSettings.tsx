@@ -58,7 +58,6 @@ export function ProfileSettings() {
         title={text.settings.displayName}
         value={me.displayName}
         maxLength={64}
-        autoComplete="name"
         onSave={(displayName) => save({ displayName })}
       />
       <SettingRow title={text.settings.username} hint={text.settings.usernameFixed}>

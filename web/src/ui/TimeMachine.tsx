@@ -1,4 +1,5 @@
 import { AinaIcon, Button, Loading } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -131,6 +132,7 @@ export function TimeMachine({
                 <input
                   id="point-name"
                   className="aina-input"
+                  {...noAutofill}
                   value={name}
                   maxLength={100}
                   placeholder={text.timeMachine.createPlaceholder}

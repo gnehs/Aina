@@ -103,14 +103,12 @@ export function EditRow({
   hint,
   value,
   maxLength,
-  autoComplete = 'off',
   onSave,
 }: {
   title: string
   hint?: ReactNode
   value: string
   maxLength: number
-  autoComplete?: string
   onSave: (value: string) => Promise<unknown>
 }) {
   const [draft, setDraft] = useState(value)
@@ -135,7 +133,7 @@ export function EditRow({
               {...tied}
               value={draft}
               maxLength={maxLength}
-              autoComplete={autoComplete}
+              autoComplete="off"
               required
               aria-invalid={refused !== null || undefined}
               aria-errormessage={refused ? `${tied.id}-error` : undefined}

@@ -1,4 +1,5 @@
 import { AinaIcon, IconButton } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { type FindStep, type Found, longest, mostFound } from '../../../../../server/src/core/browse-view'
@@ -56,6 +57,7 @@ export function FindBar({
       <input
         ref={field}
         type="text"
+        {...noAutofill}
         aria-label={t.label}
         maxLength={longest.find}
         value={words}

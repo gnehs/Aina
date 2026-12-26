@@ -1,4 +1,5 @@
 import { AinaIcon, Button } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 /** What waits for the person: an agent asking for help or approval, or the page itself asking something. */
 import { isComposing } from '@ui-sdk/core'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
@@ -219,6 +220,7 @@ export function DialogCard({
         {dialog.kind === 'prompt' ? (
           <input
             className="aina-input"
+            {...noAutofill}
             aria-label={t.dialogAnswer}
             value={answer}
             maxLength={2000}
@@ -278,6 +280,7 @@ export function ChooserCard({
       <form className="browser-chooser" onSubmit={(e) => void send(e)}>
         <input
           className="aina-input"
+          {...noAutofill}
           type="search"
           aria-label={t.chooserFilter}
           placeholder={t.chooserFilter}

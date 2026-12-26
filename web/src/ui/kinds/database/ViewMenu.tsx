@@ -1,4 +1,5 @@
 import { AinaIcon, Button } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 /** The views of a table: going from one to another, adding one, and what each is called and laid out by. */
 import {
   Menu,
@@ -166,6 +167,7 @@ function ViewSettings({
         <input
           id={id}
           className="aina-input"
+          {...noAutofill}
           defaultValue={view.name}
           maxLength={limits.name}
           onBlur={(e) => rename(e.currentTarget.value)}

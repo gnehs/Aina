@@ -1,3 +1,4 @@
+import { noAutofill } from '@aina/ui/no-autofill'
 import './icon-grid.css'
 import { isComposing } from '@ui-sdk/core'
 import { type KeyboardEvent, useDeferredValue, useMemo, useRef, useState } from 'react'
@@ -96,7 +97,7 @@ export default function IconGrid({ chosen, onPick }: IconGridProps) {
         aria-label={text.icons.search}
         placeholder={text.icons.search}
         value={query}
-        autoComplete="off"
+        {...noAutofill}
         onChange={(e) => {
           setQuery(e.target.value)
           list.current?.scrollTo(0, 0)

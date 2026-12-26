@@ -23,7 +23,7 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { faceOf, PersonAvatar } from '../parts'
-import { CopyField, usernamePattern } from '../share/parts'
+import { CopyField, usernameRule } from '../share/parts'
 import { MoreMenu, Reading, Section, useReading } from './parts'
 
 type Listing = Output<'admin.list_users'>
@@ -140,7 +140,7 @@ function Invite({ reload }: { reload: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const [issued, setIssued] = useState<Issued | null>(null)
   const create = async (form: FormData) => {
-    const username = String(form.get('username') ?? '').trim()
+    const username = String(form.get('invitee') ?? '').trim()
     try {
       const r = await api.call('admin.create_invite', {
         username: username || null,
@@ -168,12 +168,13 @@ function Invite({ reload }: { reload: () => Promise<void> }) {
           <Form onSubmit={create}>
             <Field label={t.inviteUsername} hint={t.inviteUsernameHint}>
               <Input
-                name="username"
+                // iCloud Passwords offers the reader's own logins in any field named “username”.
+                name="invitee"
                 autoComplete="off"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                pattern={usernamePattern}
+                {...usernameRule}
               />
             </Field>
             <Checkbox name="isAdmin" hint={t.inviteAdminHint}>

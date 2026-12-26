@@ -1,4 +1,5 @@
 import { AinaIcon, Button } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { Command, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
 import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -243,7 +244,12 @@ export function CommandPalette() {
         >
           <div className="command-search">
             <SearchIcon />
-            <CommandInput className="command-input" aria-label={text.palette.input} placeholder={text.palette.input} />
+            <CommandInput
+              className="command-input"
+              {...noAutofill}
+              aria-label={text.palette.input}
+              placeholder={text.palette.input}
+            />
           </div>
           <p className="command-status" role="status">
             {q.length > 0 && q.length < MIN_QUERY

@@ -22,6 +22,7 @@ import { useContext, useMemo, useState } from 'react'
 import { Button } from './Button'
 import { InField } from './control'
 import { Check, Close } from './glyphs'
+import { noAutofill } from './no-autofill'
 import { text } from './text'
 import type { SearchSelectProps } from './types'
 
@@ -47,7 +48,12 @@ export function SearchSelect(props: SearchSelectProps) {
         : [...value]
 
   const input = (
-    <ComboboxInput className="aina-search-input" aria-label={props['aria-label']} placeholder={placeholder} />
+    <ComboboxInput
+      {...noAutofill}
+      className="aina-search-input"
+      aria-label={props['aria-label']}
+      placeholder={placeholder}
+    />
   )
 
   const combobox = (

@@ -6,6 +6,7 @@ import { Field as BaseField, FieldDescription, FieldError, FieldLabel } from '@u
 import { type CSSProperties, useId, useRef } from 'react'
 import { Control, InField } from './control'
 import { cx } from './cx'
+import { noAutofill } from './no-autofill'
 import { keepEscapeToTheList } from './select-escape'
 import type {
   CheckboxProps,
@@ -59,10 +60,13 @@ export function Field({ label, hint, error, children }: FieldProps) {
   )
 }
 
+/** Off is off for password managers too. */
+const autofill = (autoComplete: string | undefined) => (autoComplete === 'off' ? noAutofill : undefined)
+
 export function Input({ className, ...rest }: InputProps) {
   return (
     <Control>
-      <input {...rest} className={cx('aina-input', className)} />
+      <input {...autofill(rest.autoComplete)} {...rest} className={cx('aina-input', className)} />
     </Control>
   )
 }
@@ -73,7 +77,13 @@ export function Textarea({ className, rows, style, ...rest }: TextareaProps) {
   const sized: Rows = { ...style, '--aina-rows': rows }
   return (
     <Control>
-      <textarea {...rest} rows={rows} style={sized} className={cx('aina-input aina-textarea', className)} />
+      <textarea
+        {...autofill(rest.autoComplete)}
+        {...rest}
+        rows={rows}
+        style={sized}
+        className={cx('aina-input aina-textarea', className)}
+      />
     </Control>
   )
 }

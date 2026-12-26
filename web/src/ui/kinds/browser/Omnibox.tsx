@@ -1,5 +1,7 @@
 /** The address, short while it is only read and whole while it is worked on. */
+
 import { AinaIcon } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { type RefObject, useRef, useState } from 'react'
@@ -86,7 +88,7 @@ export function Omnibox({
           inputMode="url"
           enterKeyHint="go"
           autoCapitalize="off"
-          autoComplete="off"
+          {...noAutofill}
           autoCorrect="off"
           spellCheck={false}
           aria-label={t.address}

@@ -1,4 +1,5 @@
 import { AinaIcon, Button, Checkbox, IconButton, RadioGroup } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import '../../styles/passwords.css'
 import { text } from '../../text'
@@ -154,7 +155,7 @@ export function ItemForm({
           className="aina-input"
           required
           maxLength={64}
-          autoComplete="off"
+          {...noAutofill}
           // biome-ignore lint/a11y/noAutofocus: only when the person just asked for this form
           autoFocus={focus}
           ref={focus ? marked : undefined}
@@ -211,7 +212,7 @@ export function ItemForm({
           <input
             className="aina-input"
             required
-            autoComplete="off"
+            {...noAutofill}
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
@@ -283,7 +284,7 @@ export function ItemForm({
                 maxLength={100}
                 aria-label={t.header}
                 placeholder={t.header}
-                autoComplete="off"
+                {...noAutofill}
                 value={header}
                 onChange={(e) => setHeader(e.currentTarget.value)}
                 {...fields.field('header')}
@@ -293,7 +294,7 @@ export function ItemForm({
                 maxLength={50}
                 aria-label={t.prefix}
                 placeholder={t.prefix}
-                autoComplete="off"
+                {...noAutofill}
                 value={prefix}
                 onChange={(e) => setPrefix(e.currentTarget.value)}
                 {...fields.field('prefix')}
@@ -354,7 +355,7 @@ function FieldRow({
           placeholder={t.fieldName}
           required={row.value !== ''}
           maxLength={64}
-          autoComplete="off"
+          {...noAutofill}
           value={row.name}
           onChange={(e) => {
             const { value } = e.currentTarget
@@ -383,6 +384,7 @@ function FieldRow({
           type={hidden ? 'password' : 'text'}
           aria-label={t.contentOf(called)}
           // It is kept in the password manager, not filled in by the browser's own: nor is it the login to Aina.
+          {...noAutofill}
           autoComplete={hidden ? 'new-password' : 'off'}
           autoCapitalize={hidden || row.role === 'username' ? 'none' : undefined}
           autoCorrect="off"
