@@ -120,10 +120,10 @@ try {
     mcp = await connect(`${BASE}/mcp`, (await call<{ token: string }>(page, 'agents.issue_token', issue)).token)
   })
 
-  await step(page, '專案選單裡找得到自動化，沒有的時候就能新增', async () => {
+  await step(page, '專案選單和首頁都找得到自動化，沒有的時候就能新增', async () => {
     await page.goto(`${BASE}/p/${projectId}`)
     await main.getByRole('heading', { name: PROJECT }).waitFor()
-    assert((await main.getByRole('heading', { name: '自動化' }).count()) === 0, 'an empty project mentions it')
+    await main.getByRole('link', { name: '自動化 還沒有自動化' }).waitFor()
     await main.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
     await page.getByRole('menuitem', { name: '自動化' }).click()
     await main.getByText('還沒有自動化').waitFor()

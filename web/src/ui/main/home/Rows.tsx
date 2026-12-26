@@ -155,34 +155,35 @@ export function FilesRow({ project }: { project: Project }) {
   )
 }
 
-/** A project without any does not mention them. */
+/** For whoever may add one, also while there are none. */
 export function AutomationRow({ project }: { project: Project }) {
+  return can(project, 'develop') && !isReadOnly(project) ? <Automations projectId={project.id} /> : null
+}
+
+function Automations({ projectId }: { projectId: ProjectId }) {
   const revision = useWorkspace((s) => s.revision)
-  const [count, setCount] = useState<string | null>(null)
-  const may = can(project, 'develop') && !isReadOnly(project)
+  const [count, setCount] = useState('')
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new revision means something was written
   useEffect(() => {
-    if (!may) return setCount(null)
     let live = true
-    api.call('automation.list', { projectId: project.id }).then(
+    api.call('automation.list', { projectId }).then(
       ({ triggers }) => {
         // One that someone switched off is as they want it.
         const off = (t: (typeof triggers)[number]) =>
           t.paused === 'person' || t.paused === 'agent' || t.standing?.code === 'project_paused'
         const stuck = triggers.filter((t) => !off(t) && (t.standing || t.lastRun?.state === 'failed')).length
-        if (live) setCount(triggers.length ? text.automation.card(triggers.length, stuck) : null)
+        if (live) setCount(triggers.length ? text.automation.card(triggers.length, stuck) : text.automation.empty)
       },
-      () => live && setCount(null),
+      () => live && setCount(''),
     )
     return () => {
       live = false
     }
-  }, [project.id, revision, may])
+  }, [projectId, revision])
 
-  if (count === null) return null
   return (
-    <Row to={automationRoute(project.id)} icon={<AinaIcon name="bolt" />} name={text.automation.title} count={count} />
+    <Row to={automationRoute(projectId)} icon={<AinaIcon name="bolt" />} name={text.automation.title} count={count} />
   )
 }
 
