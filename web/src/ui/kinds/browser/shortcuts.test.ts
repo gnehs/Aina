@@ -44,3 +44,8 @@ test('Shift makes another one, or none', () => {
 test('what the person’s own browser keeps is left to it', () => {
   for (const key of ['t', 'w', 'n', '1', '9', 'c', 'v', 'a', 'z']) expect(mac(key, '⌘')).toBeNull()
 })
+
+test('history is where Chrome has it on each', () => {
+  expect([mac('y', '⌘'), pc('h', '⌃')]).toEqual(['history', 'history'])
+  expect([mac('h', '⌘'), pc('y', '⌃')]).toEqual([null, null])
+})

@@ -3329,7 +3329,30 @@ export const text: WebWords = {
     wipe: 'Clear browsing data',
     wipeTitle: 'Clear this project’s browsing data?',
     wipeBody:
-      'This closes all tabs and signs out of every website in this browser. It can’t be undone. It affects only your own browser, and the activity is kept.',
+      'This closes all tabs, signs out of every website in this browser, and clears your browsing history and top sites. It can’t be undone. It affects only your own browser, and the activity is kept.',
+    history: {
+      title: 'History',
+      search: 'Search history',
+      empty: 'No history yet',
+      none: 'No matching history',
+      remove: (title: string) => `Delete “${title}”`,
+      clear: 'Clear all',
+      clearTitle: 'Clear all browsing history?',
+      clearBody:
+        'This clears only your browsing history in this project. You stay signed in and your tabs stay open. It can’t be undone.',
+      more: 'Load more',
+    },
+    sites: {
+      label: 'Top sites',
+      add: 'Add site',
+      address: 'Address',
+      confirm: 'Add',
+      invalid: 'Enter an address, such as example.com',
+      options: (name: string) => `Options for ${name}`,
+      pin: 'Pin',
+      unpin: 'Unpin',
+      remove: 'Remove',
+    },
     wiped: 'Browsing data cleared',
 
     badge: { needs: 'Needs you', acting: 'Working', others: 'In use' },

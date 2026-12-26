@@ -7,7 +7,9 @@ import { Confirm } from '../../share/parts'
 
 const t = text.browser
 
-export function Wipe({ projectId, open, onClose }: { projectId: ProjectId; open: boolean; onClose: () => void }) {
+type Props = { projectId: ProjectId; open: boolean; onClose: () => void; onWiped?: () => void }
+
+export function Wipe({ projectId, open, onClose, onWiped }: Props) {
   return (
     <Confirm
       open={open}
@@ -21,6 +23,7 @@ export function Wipe({ projectId, open, onClose }: { projectId: ProjectId; open:
         void api.call('browser.wipe', { projectId }).then(() => {
           notify(t.wiped, { type: 'success' })
           refreshBrowsers()
+          onWiped?.()
         }, reportFailure)
       }}
     />

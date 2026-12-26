@@ -3155,7 +3155,30 @@ export const text = {
 
     wipe: '清除瀏覽資料',
     wipeTitle: '清除這個專案的瀏覽資料？',
-    wipeBody: '會關掉所有分頁，並登出這個瀏覽器登入過的網站。不能復原。只影響你自己的瀏覽器，動作紀錄會保留。',
+    wipeBody:
+      '會關掉所有分頁、登出這個瀏覽器登入過的網站，也會清掉瀏覽紀錄和常用網站。不能復原。只影響你自己的瀏覽器，動作紀錄會保留。',
+    history: {
+      title: '瀏覽紀錄',
+      search: '搜尋瀏覽紀錄',
+      empty: '還沒有瀏覽紀錄',
+      none: '找不到符合的紀錄',
+      remove: (title: string) => `刪除「${title}」`,
+      clear: '全部清除',
+      clearTitle: '清除所有瀏覽紀錄？',
+      clearBody: '只清除你在這個專案的瀏覽紀錄。不會登出網站，也不會關掉分頁。不能復原。',
+      more: '載入更多',
+    },
+    sites: {
+      label: '常用網站',
+      add: '新增網站',
+      address: '網址',
+      confirm: '新增',
+      invalid: '請輸入網址，例如 example.com',
+      options: (name: string) => `${name} 的選項`,
+      pin: '固定',
+      unpin: '取消固定',
+      remove: '移除',
+    },
     wiped: '已清除瀏覽資料',
 
     badge: { needs: '等你處理', acting: '操作中', others: '有人在用' },

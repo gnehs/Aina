@@ -13,6 +13,7 @@ export type Shortcut =
   | 'zoom_out'
   | 'zoom_reset'
   | 'stop'
+  | 'history'
 
 type Keys = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>
 
@@ -49,6 +50,8 @@ export function shortcutOf(e: Keys, mac: boolean): Shortcut | null {
     // By where the key is: with an input method on, or another layout, the bracket may be another character.
     if (mac && !e.shiftKey && e.code === 'BracketLeft') return 'back'
     if (mac && !e.shiftKey && e.code === 'BracketRight') return 'forward'
+    // As Chrome has it on each.
+    if (!e.shiftKey && key === (mac ? 'y' : 'h')) return 'history'
     return (e.shiftKey ? commandShift : command)[key] ?? null
   }
   if (e.ctrlKey || e.metaKey) return null
