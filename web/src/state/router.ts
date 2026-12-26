@@ -12,7 +12,12 @@ export type Route =
   | { name: 'calendar'; projectId: ProjectId }
   /** The calendar of all projects, which is in none of them. */
   | { name: 'all-calendar' }
+  /** What waits for the person, what went wrong and what changed, in every project. No tab: what waits. */
+  | { name: 'notices'; tab?: NoticesTab }
   | AutomationRoute
+
+const noticesTabs = ['errors', 'changes'] as const
+export type NoticesTab = (typeof noticesTabs)[number]
 
 /** `show`: came by a notification about that one, to have it open. */
 export type AutomationRoute = { name: 'automation'; projectId: ProjectId; show?: string }
@@ -53,6 +58,7 @@ export const filesRoute = (projectId: ProjectId, folder = '', more: Partial<File
 
 export const calendarRoute = (projectId: ProjectId): Route => ({ name: 'calendar', projectId })
 export const allCalendarRoute: Route = { name: 'all-calendar' }
+export const noticesRoute = (tab?: NoticesTab): Route => ({ name: 'notices', ...(tab ? { tab } : {}) })
 export const automationRoute = (projectId: ProjectId): Route => ({ name: 'automation', projectId })
 
 /**
@@ -120,10 +126,14 @@ export function parseRoute(path: string, search = ''): Route {
     return { name: 'project', projectId, ...(query.has('draft') ? { draft: true } : {}) }
   }
   if (parts[0] === 'calendar' && parts.length === 1) return allCalendarRoute
+  if (parts[0] === 'notices' && parts.length === 1) {
+    const asked = new URLSearchParams(search).get('tab')
+    return noticesRoute(noticesTabs.find((tab) => tab === asked))
+  }
   return { name: 'home' }
 }
 
-/** The project a place is in; none for home and for the calendar of all projects. */
+/** The project a place is in; none for home and for what spans all projects. */
 export const projectOfRoute = (route: Route): ProjectId | undefined =>
   'projectId' in route ? route.projectId : undefined
 
@@ -186,6 +196,8 @@ function pathOf(route: Route): string {
       return '/'
     case 'all-calendar':
       return '/calendar'
+    case 'notices':
+      return route.tab ? `/notices?tab=${route.tab}` : '/notices'
     case 'project':
       return `/p/${encodeURIComponent(route.projectId)}${route.draft ? '?draft' : ''}`
     case 'node': {

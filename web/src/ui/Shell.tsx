@@ -6,6 +6,7 @@ import { watchBrowsers } from '../state/browsers'
 import { noteDrafts } from '../state/drafts'
 import { closeImport, useImportRequest } from '../state/imports'
 import { rememberPage } from '../state/lastView'
+import { watchNotices } from '../state/notices'
 import { arrivesHere, useSeen } from '../state/push'
 import {
   closeSettings,
@@ -125,6 +126,7 @@ export default function Shell() {
 
   useEffect(workspace.watchProjects, [])
   useEffect(watchBrowsers, [])
+  useEffect(watchNotices, [])
   useEffect(terminalActivity.watch, [])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the drawer and the panel do not turn into each other

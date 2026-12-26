@@ -16,6 +16,7 @@ import { EmptyHero } from '../main/EmptyHero'
 import { RecentChanges } from '../main/RecentChanges'
 import { Fold } from '../parts'
 import { PasswordsLink } from '../passwords/PasswordsLink'
+import { SiteAsk, StoppedAsk } from './asks'
 import { SidePanel } from './SidePanel'
 import { scheduleText } from './schedule'
 import { TriggerDetails } from './TriggerDetails'
@@ -276,72 +277,18 @@ function Asks({ project, listing, act, busy }: { project: Project; listing: List
   const { triggers, manages } = listing
   const sites = manages ? [...new Set(triggers.flatMap((v) => (v.siteWanted ? [v.siteWanted] : [])))] : []
   const stopped = triggers.filter((v) => v.paused === 'archived' || v.paused === 'rewound')
-  const [left, setLeft] = useState<ReadonlySet<string>>(new Set())
-  const chosen = stopped.filter((v) => !left.has(v.id))
   return (
     <>
-      {stopped.length ? (
-        <form
-          className="aina-notice automation-ask"
-          data-tone="neutral"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void act(
-              () =>
-                api.call('automation.set_paused', {
-                  projectId: project.id,
-                  triggerIds: chosen.map((v) => v.id),
-                  paused: false,
-                }),
-              t.reopened(chosen.length),
-            )
-          }}
-        >
-          <fieldset className="check-group">
-            <legend>{stopped.some((v) => v.paused === 'rewound') ? t.afterRewind : t.afterArchive}</legend>
-            {stopped.map((v) => (
-              <label key={v.id} className="check-row compact">
-                <input
-                  type="checkbox"
-                  checked={!left.has(v.id)}
-                  onChange={(e) => {
-                    const next = new Set(left)
-                    if (e.currentTarget.checked) next.delete(v.id)
-                    else next.add(v.id)
-                    setLeft(next)
-                  }}
-                />
-                <span>{v.name}</span>
-              </label>
-            ))}
-          </fieldset>
-          <Button type="submit" small disabled={busy || chosen.length === 0}>
-            {t.reopen(chosen.length)}
-          </Button>
-        </form>
-      ) : null}
+      {stopped.length ? <StoppedAsk projectId={project.id} stopped={stopped} act={act} busy={busy} /> : null}
       {sites.map((site) => (
-        <div key={site} className="aina-notice" data-tone="neutral">
-          <p>
-            {t.askSite(
-              site,
-              triggers.filter((v) => v.siteWanted === site).map((v) => v.name),
-            )}
-          </p>
-          <Button
-            small
-            disabled={busy}
-            aria-label={t.allowSiteOf(site)}
-            onClick={() =>
-              void act(
-                () => api.call('automation.set_site', { projectId: project.id, site, allowed: true }),
-                t.siteAllowed(site),
-              )
-            }
-          >
-            {t.allow}
-          </Button>
-        </div>
+        <SiteAsk
+          key={site}
+          projectId={project.id}
+          site={site}
+          names={triggers.filter((v) => v.siteWanted === site).map((v) => v.name)}
+          act={act}
+          busy={busy}
+        />
       ))}
     </>
   )

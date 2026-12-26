@@ -333,8 +333,9 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
-/* One row of its own, over the projects: the calendar of all of them. */
-.sidebar-calendar {
+/* Rows of their own, over the projects: the calendar of all of them, and their notifications. */
+.sidebar-calendar,
+.sidebar-notices {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -357,8 +358,21 @@ textarea:where(:not([class*="aina-"])) {
     color: var(--aina-icon-strong);
   }
 }
+.sidebar-notices {
+  margin-block-start: 0;
+
+  & > .count {
+    margin-inline-start: auto;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  & > .new-dot {
+    margin-inline-start: auto;
+  }
+}
 @media (hover: hover) and (pointer: fine) {
-  .sidebar-calendar:hover {
+  .sidebar-calendar:hover,
+  .sidebar-notices:hover {
     background: var(--aina-hover);
   }
 }
@@ -366,6 +380,7 @@ textarea:where(:not([class*="aina-"])) {
 @media (pointer: coarse) {
   .account-button,
   .sidebar-calendar,
+  .sidebar-notices,
   .sidebar-search {
     min-height: 44px;
   }

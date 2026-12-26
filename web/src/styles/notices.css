@@ -1,0 +1,62 @@
+/* The page of notifications: what waits, by project; what went wrong; what changed. */
+
+.notices {
+  & .count {
+    font-variant-numeric: tabular-nums;
+  }
+  & .change-day > h2 {
+    margin-bottom: 2px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--aina-ink-muted);
+  }
+  /* What went wrong has an icon where a change has its actor. */
+  & .change > .aina-icon {
+    width: 20px;
+    height: 20px;
+    color: var(--aina-warning);
+  }
+}
+
+.notices-project > h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 500;
+
+  & > a {
+    color: var(--aina-ink-muted);
+    text-decoration: none;
+  }
+  & > a:hover {
+    text-decoration: underline;
+  }
+}
+
+.notices-tools,
+.notices-more {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.notices-more {
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.notices-seen {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--aina-accent);
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    border-block-start: 1px solid;
+  }
+}

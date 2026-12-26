@@ -18,7 +18,9 @@ import { type AppStore, ahead, storeOf, useAppState } from './store'
 const t = text.app.connect
 const l = t.login
 
-export function Needs({ node, project }: { node: TreeNode; project: Project }) {
+type Node = Pick<TreeNode, 'projectId' | 'id' | 'title' | 'kind' | 'icon'>
+
+export function Needs({ node, project }: { node: Node; project: Project }) {
   const store = storeOf(node.projectId, node.id)
   const { connections } = useAppState(store)
   useEffect(() => ahead(node.projectId, node.id), [node.projectId, node.id])
@@ -30,7 +32,7 @@ export function Needs({ node, project }: { node: TreeNode; project: Project }) {
   ))
 }
 
-function Card({ need, node, store, owner }: { need: Need; node: TreeNode; store: AppStore; owner: boolean }) {
+function Card({ need, node, store, owner }: { need: Need; node: Node; store: AppStore; owner: boolean }) {
   const [busy, setBusy] = useState(false)
   const { connection: c, what, shared, stale } = need
   const { login } = c
