@@ -400,6 +400,8 @@ try {
       await phone.context().close()
     },
   )
+  // Before the server, or a page still open asks one that is gone.
+  await browser.close()
 } finally {
   await stopServer(server)
   outside.close()

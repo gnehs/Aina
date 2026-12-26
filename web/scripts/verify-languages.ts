@@ -55,7 +55,7 @@ function watchScripts(page: Page) {
     if (name) seen.add(name)
   })
   return {
-    languages: () => new Set([...seen].flatMap((n) => n.match(/(?:words-)?(zh-TW|zh-CN|en|ja)-[\w-]{8}$/)?.[1] ?? [])),
+    languages: () => new Set([...seen].flatMap((n) => n.match(/^(?:words-)?(zh-TW|zh-CN|en|ja)-[\w-]{8}$/)?.[1] ?? [])),
     count: (l: Language) => [...seen].filter((n) => new RegExp(`^(words-)?${l}-[\\w-]{8}$`).test(n)).length,
   }
 }
