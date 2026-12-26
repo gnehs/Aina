@@ -44,17 +44,17 @@ export function TopSites({ projectId, version, onOpen, onHistory }: Props) {
   const full = had.sites.filter((s) => s.pinned).length >= most
   return (
     <div className="browser-places">
-      <ul className="browser-sites" aria-label={t.label}>
+      <ul className="browser-tiles" aria-label={t.label}>
         {had.sites.map((s) => (
           <Tile key={s.url} projectId={projectId} site={s} full={full} onOpen={onOpen} onChange={change} />
         ))}
         {full ? null : (
-          <li className="browser-site">
-            <button type="button" className="browser-site-go" onClick={() => setAdding(true)}>
-              <span className="browser-site-icon">
+          <li className="browser-tile">
+            <button type="button" className="browser-tile-go" onClick={() => setAdding(true)}>
+              <span className="browser-tile-icon">
                 <AinaIcon name="add" />
               </span>
-              <span className="browser-site-name">{t.add}</span>
+              <span className="browser-tile-name">{t.add}</span>
             </button>
           </li>
         )}
@@ -94,20 +94,20 @@ function Tile({
   const name = site.title || hostOf(site.url)
   return (
     <li
-      className="browser-site"
+      className="browser-tile"
       onContextMenu={(e) => {
         e.preventDefault()
         setMenu(true)
       }}
     >
-      <button type="button" className="browser-site-go" title={name} {...opening(site.url, onOpen)}>
-        <span className="browser-site-icon">
+      <button type="button" className="browser-tile-go" title={name} {...opening(site.url, onOpen)}>
+        <span className="browser-tile-icon">
           <SiteImage projectId={projectId} icon={site.icon} />
         </span>
-        <span className="browser-site-name">{name}</span>
+        <span className="browser-tile-name">{name}</span>
       </button>
       <Menu open={menu} onOpenChange={setMenu}>
-        <MenuTrigger className="aina-icon-button browser-site-more" aria-label={t.options(name)}>
+        <MenuTrigger className="aina-icon-button browser-tile-more" aria-label={t.options(name)}>
           <AinaIcon name="menu-dots" width={16} height={16} />
         </MenuTrigger>
         <MenuContent className="aina-menu" align="end" sideOffset={4} aria-label={t.options(name)}>
