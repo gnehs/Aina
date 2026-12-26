@@ -12,9 +12,9 @@
     box-sizing: border-box;
     min-height: var(--aina-control-height);
     padding: 0 28px 0 12px;
-    border: 1px solid var(--aina-line-strong);
+    border: var(--aina-hair) solid var(--aina-edge);
     border-radius: var(--aina-radius-m);
-    background-color: var(--aina-paper);
+    background-color: var(--aina-paper-raised);
     background-image:
       linear-gradient(45deg, transparent 50%, var(--aina-icon) 50%),
       linear-gradient(135deg, var(--aina-icon) 50%, transparent 50%);
@@ -69,8 +69,9 @@
           overflow-y: auto;
           overscroll-behavior: contain;
           border: 0;
-          border-radius: 11px;
-          background: var(--aina-paper-raised);
+          border-radius: 13px;
+          background: var(--aina-frost);
+          backdrop-filter: var(--aina-frost-filter);
           color: var(--aina-ink);
           box-shadow: var(--aina-shadow-pop);
           font: 400 var(--aina-text-control) / 1.5 var(--aina-font);

@@ -4,29 +4,22 @@
  */
 @layer aina {
   .aina-segments {
-    display: flex;
     justify-self: start;
-    gap: 2px;
-    width: max-content;
-    max-width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    padding: 3px;
-    border-radius: calc(var(--aina-radius-m) + 3px);
-    background: var(--aina-hover);
 
     &:empty {
       display: none;
     }
     &[aria-invalid="true"] {
-      box-shadow: inset 0 0 0 1px var(--aina-danger);
+      outline: 1px solid var(--aina-danger);
+      outline-offset: calc(-1 * var(--aina-grow) - 1px);
     }
   }
   .aina-segment {
     display: grid;
-    position: relative;
     flex: 1 1 auto;
     min-width: 4em;
+    /* The words may take two lines; the block around them sets the sides. */
+    padding-inline: 0;
 
     & > span {
       display: flex;
@@ -34,9 +27,8 @@
       justify-content: center;
       gap: 6px;
       position: relative;
-      min-height: 32px;
-      padding: 4px 14px;
-      color: var(--aina-ink-muted);
+      padding: 2px 18px;
+      color: inherit;
       font-size: var(--aina-text-control);
       font-weight: 500;
       line-height: 1.4;
@@ -51,14 +43,7 @@
       }
     }
     @media (pointer: coarse) {
-      & > span {
-        min-height: 38px;
-      }
-      /* 44px to a finger: the track around it counts. */
-      & > .aina-segment-input {
-        inset: -3px 0;
-        height: calc(100% + 6px);
-      }
+      padding-inline: 0;
     }
   }
   .aina-segment-input {
@@ -68,38 +53,16 @@
     width: 100%;
     height: 100%;
     margin: 0;
-    border: 1px solid transparent;
-    border-radius: var(--aina-radius-m);
+    border: 0;
+    border-radius: 7px;
     cursor: pointer;
 
+    /* The ring is the segment's, around what is drawn. */
     &:focus-visible {
-      outline-offset: -2px;
-    }
-    &:checked {
-      border-color: var(--aina-line-control);
-      background: var(--aina-on);
-      & + span {
-        color: var(--aina-ink);
-      }
+      outline: 0;
     }
     &:disabled {
       cursor: default;
-      & + span {
-        color: var(--aina-ink-subtle);
-      }
-      &:checked {
-        border-color: var(--aina-line-strong);
-      }
-    }
-    @media (hover: hover) and (pointer: fine) {
-      &:hover:not(:checked, :disabled) {
-        background: var(--aina-press);
-      }
-    }
-    @media (forced-colors: active) {
-      &:checked {
-        border: 2px solid Highlight;
-      }
     }
   }
 }

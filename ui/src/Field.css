@@ -55,7 +55,7 @@
     min-width: 0;
     min-height: var(--aina-control-height);
     padding: 0 12px;
-    border: 1px solid var(--aina-line-strong);
+    border: var(--aina-hair) solid var(--aina-edge);
     border-radius: var(--aina-radius-m);
     background-color: var(--aina-paper);
     color: var(--aina-ink);
@@ -93,6 +93,7 @@
     max-width: min(100%, 24ch);
   }
   .aina-select {
+    background-color: var(--aina-paper-raised);
     align-content: center;
     /* The arrow (select.css). */
     padding-inline-end: 28px;

@@ -36,9 +36,9 @@
       width: 38px;
       min-height: var(--aina-control-height);
       padding: 0;
-      border: 1px solid var(--aina-line-strong);
+      border: var(--aina-hair) solid var(--aina-edge);
       border-radius: var(--aina-radius-m);
-      background: var(--aina-on);
+      background: var(--aina-face);
       color: var(--aina-icon-strong);
       cursor: pointer;
       user-select: none;
@@ -51,7 +51,7 @@
       }
       @media (hover: hover) and (pointer: fine) {
         &:hover:not(:disabled) {
-          background: var(--aina-hover);
+          background: var(--aina-face-hover);
         }
       }
       &:active:not(:disabled) {
@@ -69,7 +69,7 @@
         &::after {
           content: "";
           position: absolute;
-          inset: -3px -1px;
+          inset: -4px -1px;
         }
       }
     }
