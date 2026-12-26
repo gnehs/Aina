@@ -3045,6 +3045,7 @@ export const text: WebWords = {
     stop: '読み込みを中止',
     address: 'URL',
     addressHint: '検索またはURLを入力',
+    suggestions: 'アドレスの候補',
     menu: {
       label: 'ページのメニュー',
       openLink: 'リンクを新しいタブで開く',

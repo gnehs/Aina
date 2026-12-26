@@ -161,3 +161,30 @@
   padding-block: 32px;
   text-align: center;
 }
+
+/* Under the address while it is typed. It comes and goes with every key, so it does not move. */
+.aina-menu.browser-suggest {
+  inline-size: var(--anchor-width);
+  max-block-size: var(--available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transition: none;
+
+  & .browser-suggest-item {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    align-content: center;
+    column-gap: 10px;
+    min-block-size: 44px;
+    padding: 4px 8px;
+    line-height: 1.35;
+    cursor: pointer;
+
+    & .browser-icon,
+    & > svg {
+      grid-row: span 2;
+      inline-size: 16px;
+      block-size: 16px;
+    }
+  }
+}

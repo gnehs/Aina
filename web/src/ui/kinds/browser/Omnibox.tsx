@@ -1,29 +1,33 @@
 /** The address, short while it is only read and whole while it is worked on. */
 
 import { AinaIcon } from '@aina/ui'
-import { noAutofill } from '@aina/ui/no-autofill'
-import { isComposing } from '@ui-sdk/core'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { type RefObject, useRef, useState } from 'react'
+import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
 import { SearchIcon } from '../../parts'
 import { Spin } from '../Spin'
+import { AddressField } from './AddressField'
 import { destination } from './address'
+import type { Open } from './History'
 import { hostOf, shownUrl } from './shown-url'
 import type { Tab } from './TabIcon'
 
 const t = text.browser
 
 export function Omnibox({
+  projectId,
   tab,
   editable,
   fresh,
   spins,
   input,
   onGo,
+  onOpen,
   onReload,
   onLeave,
 }: {
+  projectId: ProjectId
   tab: Tab | undefined
   editable: boolean
   /** The person just opened this tab, and types an address next. */
@@ -33,6 +37,8 @@ export function Omnibox({
   input: RefObject<HTMLInputElement | null>
   /** Answers whether it is on its way there. */
   onGo: (url: string) => Promise<boolean>
+  /** To one of the pages offered. */
+  onOpen: Open
   onReload: () => void
   /** Back to the page. */
   onLeave: () => void
@@ -47,6 +53,7 @@ export function Omnibox({
     if (!focused) setDraft(null)
   }
   const wasFocused = useRef(false)
+  const [box, setBox] = useState<HTMLFormElement | null>(null)
   const shown = shownUrl(url)
   const short = !focused && draft === null && url !== ''
 
@@ -63,6 +70,7 @@ export function Omnibox({
   }
   return (
     <form
+      ref={setBox}
       className="browser-omnibox"
       data-short={short || undefined}
       onSubmit={(e) => {
@@ -82,22 +90,20 @@ export function Omnibox({
         <SiteInfo tab={tab} connection={connectionOf(tab)} />
       )}
       <div className="browser-omni-text">
-        <input
-          ref={input}
-          type="text"
-          inputMode="url"
-          enterKeyHint="go"
-          autoCapitalize="off"
-          {...noAutofill}
-          autoCorrect="off"
-          spellCheck={false}
-          aria-label={t.address}
-          placeholder={t.addressHint}
+        <AddressField
+          projectId={projectId}
+          box={box}
           value={draft ?? url}
           readOnly={!editable}
-          // biome-ignore lint/a11y/noAutofocus: the person just asked for a new tab
+          onType={setDraft}
+          onOpen={(to, here) => {
+            onOpen(to, here)
+            if (here) setDraft(null)
+          }}
+          ref={input}
+          aria-label={t.address}
+          placeholder={t.addressHint}
           autoFocus={fresh}
-          onChange={(e) => setDraft(e.currentTarget.value)}
           onFocus={(e) => {
             setFocused(true)
             e.currentTarget.select()
@@ -111,12 +117,7 @@ export function Omnibox({
             const el = e.currentTarget
             if (!wasFocused.current && el.selectionStart === el.selectionEnd) el.select()
           }}
-          onKeyDown={(e) => {
-            if (isComposing(e)) {
-              if (e.key === 'Enter') e.preventDefault()
-              return
-            }
-            if (e.key !== 'Escape') return
+          onEscape={(e) => {
             e.preventDefault()
             if (draft === null) return onLeave()
             setDraft(null)
