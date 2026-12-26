@@ -36,7 +36,7 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--aina-line-control);
+  border: 1px solid var(--aina-line-strong);
   border-radius: var(--aina-radius-m);
   background: var(--aina-paper);
   transition: border-color 120ms ease-out;
@@ -133,7 +133,7 @@
       min-height: 46px;
       margin-bottom: 8px;
       padding: 0 12px;
-      border: 1px solid var(--aina-line-control);
+      border: 1px solid var(--aina-line-strong);
       border-radius: var(--aina-radius-m);
       background: var(--aina-paper);
       color: var(--aina-ink);

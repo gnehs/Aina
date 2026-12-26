@@ -40,7 +40,7 @@ Aina 還沒有的只有 `Switch` 和儀表板那幾個，用現成的變數畫�
 
 **核取和單選的外觀自己畫，行為還是原生的**（2026-12-23）。樣式只有 `ui/src/check.css` 一份：`appearance: none` 加 CSS，不用圖片也不用 JS，鍵盤、表單、讀屏和 label 照舊。它套在 `.aina-box`，以及 `<html data-aina-controls>` 底下所有原生的核取和單選。只有 Aina 自己的頁面標這個屬性，所以直接寫 `<input type="checkbox">` 就是這個樣子，APP 自己寫的 input 不受影響，Univer 的元件也跳過。所有 selector 的權重都是零，畫面要改大小或位置時直接寫就蓋得過。
 
-- 未選的框線用 `--aina-icon`，不是裝飾用的 `--aina-line-strong`：後者對白底只有 1.5:1，看不到框在哪裡。`--aina-icon` 淺色 3.8:1、深色 5.8:1。輸入框和下拉選單的框線用 `--aina-line-control`，淺色 3.5:1、深色 3.8:1。
+- 未選的框線用 `--aina-icon`，不是裝飾用的 `--aina-line-strong`：後者對白底只有 1.5:1，看不到框在哪裡。`--aina-icon` 淺色 3.8:1、深色 5.8:1。輸入框和下拉選單不照這條：框線和按鈕一樣用 `--aina-line-strong`（2026-12-26 改，原本是 `--aina-line-control`，淺色 3.5:1，擺在按鈕旁邊太深）。代價是框線對白底只剩 1.5:1，要靠標籤和裡面的字認出欄位，所以焦點和錯誤的框線不能跟著變淡。
 - 停用時未選是淡框淡底，已選是 `--aina-ink-subtle` 實心，兩種分得出來。
 - 手機上框還是 18px，按得到的範圍用看不見的 `::after` 撐到 32px。
 

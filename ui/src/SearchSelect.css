@@ -15,7 +15,7 @@
     min-height: 38px;
     box-sizing: border-box;
     padding-inline-end: 2px;
-    border: 1px solid var(--aina-line-control);
+    border: 1px solid var(--aina-line-strong);
     border-radius: var(--aina-radius-m);
     background: var(--aina-paper);
     color: var(--aina-ink);
@@ -201,7 +201,7 @@
         flex: none;
         box-sizing: border-box;
         margin-bottom: 8px;
-        border: 1px solid var(--aina-line-control);
+        border: 1px solid var(--aina-line-strong);
         border-radius: var(--aina-radius-m);
         background: var(--aina-paper);
         font-size: 16px;

@@ -15,7 +15,7 @@
     --aina-icon-strong: light-dark(#4c5a51, #b4c0b8);
     --aina-line: light-dark(#e3e8df, #28312b);
     --aina-line-strong: light-dark(#c9d2c5, #3a463f);
-    /* The edge of a field: the only line that has to be seen for the thing to be found. */
+    /* A line that alone says what is there or picked: an empty star, a step ahead, the picked segment. */
     --aina-line-control: light-dark(#7f8c84, #6b7a70);
     --aina-accent: light-dark(#17734a, #79cf9b);
     --aina-accent-ink: light-dark(#ffffff, #06200f);
