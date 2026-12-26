@@ -244,7 +244,7 @@ try {
   await step(page, '看過自己的瀏覽器之後，卡片是最後那個畫面', async () => {
     await page.goto(`${homeUrl}/n/${browserNode}`)
     await page.getByRole('button', { name: '新分頁', exact: true }).click()
-    await page.getByRole('textbox', { name: '網址', exact: true }).fill(SITE)
+    await page.getByRole('combobox', { name: '網址', exact: true }).fill(SITE)
     await page.keyboard.press('Enter')
     await page.getByText('木與光燈具').first().waitFor()
     // The picture of the loaded page, not of the blank one before it.

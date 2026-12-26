@@ -517,7 +517,7 @@ try {
   else
     await step(page, '瀏覽器：看得到畫面、能操作和複製連結，選單的貼上說明要按鍵盤，按鍵盤就貼得上', async () => {
       await page.goto(await create('browser', '瀏覽器'))
-      await page.getByRole('textbox', { name: '網址', exact: true }).fill(SITE)
+      await page.getByRole('combobox', { name: '網址', exact: true }).fill(SITE)
       await page.keyboard.press('Enter')
       await page.getByRole('img', { name: '瀏覽器畫面：便條' }).waitFor()
       await page.waitForTimeout(500)
