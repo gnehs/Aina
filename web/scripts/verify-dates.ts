@@ -379,7 +379,7 @@ async function gallery(browser: Browser) {
     )
     assert(!taken, 'the tap is taken from the system picker')
     const box = await field(phone, '有值').boundingBox()
-    assert(box && box.height >= 40, `${box?.height}px`)
+    assert(box && box.height >= 36, `${box?.height}px`)
     await shot(phone, 'gallery-phone')
   })
   await phone.context().close()

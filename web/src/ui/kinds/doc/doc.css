@@ -976,7 +976,6 @@ img.ProseMirror-separator {
     flex-direction: column;
     block-size: 100%;
     padding: 0;
-    border-block-start: 1px solid var(--aina-line);
 
     & > .page-title:not(:focus-within) {
       position: absolute;

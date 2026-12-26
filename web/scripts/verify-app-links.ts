@@ -21,6 +21,7 @@ import {
   checkNoOverflow,
   createScript,
   dismissToasts,
+  pressableHeight,
   removeSamples,
   setupLink,
   startServer,
@@ -533,8 +534,8 @@ try {
         await dismissToasts(who.tab)
         await checkNoOverflow(who.tab, '[role="alertdialog"], dialog.leave')
         for (const button of await dialogOn(who.tab).locator('button, a').all()) {
-          const box = await button.boundingBox()
-          assert(box && box.height >= 40, `a button is ${box?.height}px high`)
+          const height = (await pressableHeight(button)) ?? 0
+          assert(height >= 40, `a button is ${height}px to press`)
         }
         if (engine === 'chromium') {
           assert(!(await checkIconsOpaque(who.tab)).length, 'a see-through icon')
