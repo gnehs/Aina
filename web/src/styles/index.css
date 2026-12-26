@@ -811,7 +811,7 @@ textarea:where(:not([class*="aina-"])) {
   background: var(--lamp);
 }
 
-/* Clear of the dot's row, so it does not run into the avatar beside it. */
+/* Room between the dot and the avatar beside it. */
 .tree-row .new-dot {
   margin-inline-end: 4px;
 }
