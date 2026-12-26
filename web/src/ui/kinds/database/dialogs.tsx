@@ -16,9 +16,10 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/react/dialog'
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useState } from 'react'
 import { type Column, nextColor, type OptionColor, optionColors } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
+import { GuardedDialog } from '../../GuardedDialog'
 import type { ColumnOp, Preview } from './session'
 import { type TableChoice, TableSelect } from './Toolbar'
 import { keepComposing } from './values'
@@ -167,21 +168,36 @@ export function OptionsDialog({
   onClose: () => void
   onSave: (column: Column, options: Extract<ColumnOp, { op: 'set_options' }>['options']) => void
 }) {
+  // What stays on screen while the dialog fades out.
+  const [last, setLast] = useState(column)
+  if (column && column !== last) setLast(column)
   return (
-    <Dialog presentation="auto" open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
-      <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog">
-        {column ? <OptionsForm key={column.id} column={column} onSave={onSave} /> : null}
-      </DialogContent>
-    </Dialog>
+    <GuardedDialog
+      title={last ? t.options.title(last.name) : ''}
+      open={column !== null}
+      onClose={onClose}
+      onClosed={() => setLast(null)}
+    >
+      {(onDirty) =>
+        last ? <OptionsForm key={last.id} column={last} onDirty={onDirty} onClose={onClose} onSave={onSave} /> : null
+      }
+    </GuardedDialog>
   )
 }
 
-function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<typeof OptionsDialog>[0]['onSave'] }) {
+function OptionsForm({
+  column,
+  onDirty,
+  onClose,
+  onSave,
+}: Omit<Parameters<typeof OptionsDialog>[0], 'column'> & { column: Column; onDirty: (dirty: boolean) => void }) {
   const o = t.options
-  const [list, setList] = useState<readonly Draft[]>(() =>
+  const [began] = useState<readonly Draft[]>(() =>
     column.options.map((x) => ({ key: x.id, from: x.id, name: x.name, color: x.color })),
   )
+  const [list, setList] = useState(began)
+  const dirty = JSON.stringify(list) !== JSON.stringify(began)
+  useLayoutEffect(() => onDirty(dirty), [dirty, onDirty])
   const [wrong, setWrong] = useState(false)
   const errorId = useId()
   const patch = (key: string, change: Partial<Draft>) => {
@@ -206,10 +222,7 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
         )
       }}
     >
-      <div>
-        <DialogTitle className="aina-dialog-title">{o.title(column.name)}</DialogTitle>
-        <DialogDescription className="aina-dialog-description">{o.description}</DialogDescription>
-      </div>
+      <DialogDescription className="aina-dialog-description">{o.description}</DialogDescription>
       {list.length === 0 ? <p className="muted">{o.empty}</p> : null}
       <ul className="db-option-list">
         {list.map((d, i) => (
@@ -270,7 +283,7 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
         {o.add}
       </Button>
       <Inline end>
-        <DialogClose className="aina-button">{o.cancel}</DialogClose>
+        <Button onClick={onClose}>{o.cancel}</Button>
         <Button type="submit" variant="primary">
           {o.save}
         </Button>

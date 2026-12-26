@@ -107,6 +107,14 @@ export const text: WebWords = {
     reload: '再読み込み',
   },
 
+  /** A dialog with a form, and what is asked before something filled in and not saved goes off the screen. */
+  discard: {
+    close: '閉じる',
+    title: '入力した内容を破棄しますか？',
+    body: 'まだ保存していません。離れると失われます。',
+    confirm: '破棄',
+  },
+
   sidebar: {
     label: 'サイドバー',
     open: 'サイドバーを開く',
@@ -3534,10 +3542,6 @@ export const text: WebWords = {
     saved: (name: string) => `「${name}」を保存しました`,
     save: '保存',
     cancel: 'キャンセル',
-    close: '閉じる',
-    discardTitle: '入力した内容を破棄しますか？',
-    discardBody: 'まだ保存していません。閉じると失われます。',
-    discard: '破棄',
     name: '名前',
     namePlaceholder: {
       login: '例：ネットショップ',

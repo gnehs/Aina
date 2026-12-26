@@ -130,6 +130,55 @@ try {
     await shot(page, 'empty')
   })
 
+  await step(page, '填到一半要離開會先問：側邊欄、上一頁和 ⌘K 都一樣；沒改過、按取消都不問', async () => {
+    const asks = page.getByRole('alertdialog', { name: '捨棄填好的內容？' })
+    const name = main.getByLabel('名稱')
+    const home = page.locator(`[data-row-key="p:${projectId}"] .tree-label`).first()
+    const here = async () => {
+      await asks.getByRole('button', { name: '取消' }).click()
+      await asks.waitFor({ state: 'hidden' })
+      assert(new URL(page.url()).pathname === `/p/${projectId}/automation`, page.url())
+      assert((await name.inputValue()) === '填到一半', 'what was typed is gone')
+    }
+    await main.getByRole('button', { name: '新增', exact: true }).click()
+    assert((await main.getByLabel('時區').inputValue()) === 'Asia/Taipei', 'not the time zone of the profile')
+    await home.click()
+    await main.getByRole('link', { name: '自動化 還沒有自動化' }).click()
+    await main.getByRole('button', { name: '新增', exact: true }).click()
+    await name.fill('填到一半')
+    await home.click()
+    await asks.waitFor()
+    await shot(page, 'leaving')
+    await here()
+    for (let i = 0; i < 2; i++) {
+      await page.goBack()
+      await here()
+    }
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.getByRole('combobox', { name: '搜尋頁面、檔案和專案' }).fill(PROJECT)
+    await page.getByRole('option', { name: PROJECT }).first().click()
+    await here()
+    const closing = page.waitForEvent('dialog')
+    const reloading = page.reload().catch(() => null)
+    const dialog = await closing
+    assert(dialog.type() === 'beforeunload', dialog.type())
+    await dialog.dismiss()
+    await reloading
+    await page.goBack()
+    await asks.getByRole('button', { name: '捨棄' }).click()
+    await main.getByRole('heading', { name: PROJECT }).waitFor()
+    await main.getByRole('link', { name: '自動化 還沒有自動化' }).click()
+    await main.getByRole('button', { name: '新增', exact: true }).click()
+    assert((await name.inputValue()) === '', 'what was thrown away is back')
+    await main.getByLabel('時間', { exact: true }).fill('09:30')
+    await home.click()
+    await asks.getByRole('button', { name: '取消' }).click()
+    await asks.waitFor({ state: 'hidden' })
+    await main.getByRole('button', { name: '取消' }).click()
+    await main.getByText('還沒有自動化').waitFor()
+    assert((await asks.count()) === 0, 'the button asked')
+  })
+
   await step(page, '用選的設定排程，儲存前就看到接下來三次', async () => {
     await main.getByRole('button', { name: '新增', exact: true }).click()
     await main.getByLabel('名稱').and(page.locator(':focus')).waitFor()

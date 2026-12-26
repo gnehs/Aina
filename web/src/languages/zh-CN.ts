@@ -108,6 +108,14 @@ export const text: WebWords = {
     reload: '重新加载',
   },
 
+  /** A dialog with a form, and what is asked before something filled in and not saved goes off the screen. */
+  discard: {
+    close: '关闭',
+    title: '放弃填好的内容？',
+    body: '还没保存，离开就不见了。',
+    confirm: '放弃',
+  },
+
   sidebar: {
     label: '侧边栏',
     open: '打开侧边栏',
@@ -3354,10 +3362,6 @@ export const text: WebWords = {
     saved: (name: string) => `已保存“${name}”`,
     save: '保存',
     cancel: '取消',
-    close: '关闭',
-    discardTitle: '放弃填好的内容？',
-    discardBody: '还没保存，关掉就不见了。',
-    discard: '放弃',
     name: '名称',
     namePlaceholder: {
       login: '例如：电子发票',

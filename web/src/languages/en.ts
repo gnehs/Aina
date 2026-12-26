@@ -117,6 +117,14 @@ export const text: WebWords = {
     reload: 'Reload',
   },
 
+  /** A dialog with a form, and what is asked before something filled in and not saved goes off the screen. */
+  discard: {
+    close: 'Close',
+    title: 'Discard what you filled in?',
+    body: 'It isn’t saved. Leaving loses it.',
+    confirm: 'Discard',
+  },
+
   sidebar: {
     label: 'Sidebar',
     open: 'Open sidebar',
@@ -3534,10 +3542,6 @@ export const text: WebWords = {
     saved: (name: string) => `Saved “${name}”`,
     save: 'Save',
     cancel: 'Cancel',
-    close: 'Close',
-    discardTitle: 'Discard what you filled in?',
-    discardBody: 'It isn’t saved. Closing loses it.',
-    discard: 'Discard',
     name: 'Name',
     namePlaceholder: {
       login: 'Such as: Online shop',

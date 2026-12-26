@@ -108,6 +108,14 @@ export const text = {
     reload: '重新載入',
   },
 
+  /** A dialog with a form, and what is asked before something filled in and not saved goes off the screen. */
+  discard: {
+    close: '關閉',
+    title: '捨棄填好的內容？',
+    body: '還沒儲存，離開就不見了。',
+    confirm: '捨棄',
+  },
+
   sidebar: {
     label: '側邊欄',
     open: '打開側邊欄',
@@ -3354,10 +3362,6 @@ export const text = {
     saved: (name: string) => `已儲存「${name}」`,
     save: '儲存',
     cancel: '取消',
-    close: '關閉',
-    discardTitle: '捨棄填好的內容？',
-    discardBody: '還沒儲存，關掉就不見了。',
-    discard: '捨棄',
     name: '名稱',
     namePlaceholder: {
       login: '例如：電子發票',

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { NodeId, ProjectId, RestorePointId } from '../domain'
+import { formIn, type Place } from './leaving'
 import { type ProjectSettingsAt, projectSettingsOfPath, projectSettingsPath } from './projectSettings'
 
 export type Route =
@@ -257,15 +258,60 @@ function goBack(steps = 1) {
   goingBack = true
   history.go(-steps)
 }
+type Shown = { readonly overlay: Overlay | null; readonly route: Route }
+/** What the address asks for. A view link has no settings: its own addresses are all after the `#`. */
+const inAddress = (): Shown => {
+  const over = overlayOfPath(location.pathname)
+  return { overlay: over, route: over === null ? readAddress() : current }
+}
+/** The state of the history entry on screen. */
+let mark: unknown = history.state
+/** A person agreed to lose what they filled in, and the way they were going has yet to be gone. */
+let agreed = false
 const refresh = () => {
   goingBack = false
-  // A view link has no settings: its own addresses are all after the `#`.
-  overlay = overlayOfPath(location.pathname)
+  agreed = false
+  mark = history.state
+  const shown = inAddress()
+  overlay = shown.overlay
   listed = isListOfSections(overlay)
-  if (overlay === null) current = readAddress()
+  current = shown.route
   notify()
 }
-window.addEventListener('popstate', refresh)
+
+/** A page without what is only said once on it, which it stays the same page after. */
+const pageOf = ({ show: _, ask: __, draft: ___, ...page }: Route & { show?: string; ask?: number; draft?: true }) =>
+  hrefOf(page as Route)
+
+/** What going there takes off the screen. */
+const takes = (to: Shown): Place[] => [
+  ...(overlay && (!to.overlay || pathOfOverlay(to.overlay) !== pathOfOverlay(overlay)) ? (['settings'] as const) : []),
+  ...(pageOf(to.route) !== pageOf(current) ? (['page'] as const) : []),
+]
+
+/** Every way a person goes somewhere else comes through here, for a form that is not saved to ask first. */
+function leaveFor(to: Shown, go: () => void) {
+  const form = agreed ? undefined : formIn(takes(to))
+  if (!form) return go()
+  form.ask(() => {
+    agreed = true
+    go()
+    // Going back is over once the browser says so.
+    if (!goingBack) agreed = false
+  })
+}
+
+window.addEventListener('popstate', () => {
+  const to = inAddress()
+  const form = agreed ? undefined : formIn(takes(to))
+  if (!form) return refresh()
+  // The browser has gone already. What is on screen gets its address back until the person has answered.
+  history.pushState(mark, '', overlay ? pathOfOverlay(overlay) : hrefOf(current))
+  form.ask(() => {
+    agreed = true
+    goBack()
+  })
+})
 
 export function navigate(route: Route, { replace = false } = {}) {
   // A correction of what is under the dialog, such as the first project for "home", does not close it.
@@ -276,9 +322,15 @@ export function navigate(route: Route, { replace = false } = {}) {
   }
   const href = hrefOf(route)
   if (href === location.pathname + location.search + (shared ? location.hash : '')) return
-  if (replace) history.replaceState(null, '', href)
-  else history.pushState(null, '', href)
-  refresh()
+  // A correction is nobody's choice, and what it corrects is gone.
+  if (replace) {
+    history.replaceState(null, '', href)
+    return refresh()
+  }
+  leaveFor({ overlay: null, route }, () => {
+    history.pushState(null, '', href)
+    refresh()
+  })
 }
 
 /** What a handed-out address asked for has been answered here, so the page stops speaking of it. */
@@ -311,17 +363,21 @@ export function closeFile(route: FilesRoute) {
 
 /** From the list of sections to one of them, so that Back returns to the list. */
 function enterOverlay(to: Overlay) {
-  history.pushState(history.state === OPENED_HERE ? PAST_LIST : PAST_LIST_ALONE, '', pathOfOverlay(to))
-  refresh()
+  leaveFor({ overlay: to, route: current }, () => {
+    history.pushState(history.state === OPENED_HERE ? PAST_LIST : PAST_LIST_ALONE, '', pathOfOverlay(to))
+    refresh()
+  })
 }
 
 function openOverlay(to: Overlay) {
   const path = pathOfOverlay(to)
   if (overlay && pathOfOverlay(overlay) === path) return
-  // Moving between sections is not a step to go back through.
-  if (overlay !== null) history.replaceState(history.state, '', path)
-  else history.pushState(OPENED_HERE, '', path)
-  refresh()
+  leaveFor({ overlay: to, route: current }, () => {
+    // Moving between sections is not a step to go back through.
+    if (overlay !== null) history.replaceState(history.state, '', path)
+    else history.pushState(OPENED_HERE, '', path)
+    refresh()
+  })
 }
 
 export const enterSettings = (section: SettingsSection) => enterOverlay({ of: 'account', section })
@@ -330,14 +386,23 @@ export const enterProjectSettings = (at: ProjectSettingsAt) => enterOverlay({ of
 export const openProjectSettings = (at: ProjectSettingsAt) => openOverlay({ of: 'project', ...at })
 
 export function backToSettingsList() {
-  if (history.state === PAST_LIST || history.state === PAST_LIST_ALONE) return goBack()
   if (!overlay) return
-  history.replaceState(history.state, '', pathOfOverlay(firstOf(overlay)))
-  refresh()
+  const list = firstOf(overlay)
+  leaveFor({ overlay: list, route: current }, () => {
+    if (history.state === PAST_LIST || history.state === PAST_LIST_ALONE) return goBack()
+    history.replaceState(history.state, '', pathOfOverlay(list))
+    refresh()
+  })
 }
 
 export function closeSettings() {
+  if (overlay !== null) leaveFor({ overlay: null, route: current }, settingsGone)
+}
+
+/** What the settings are about is gone, or not this person's any more: they close, whatever was filled in. */
+export function settingsGone() {
   if (overlay === null) return
+  agreed = true
   if (history.state === OPENED_HERE) goBack()
   else if (history.state === PAST_LIST) goBack(2)
   else {
@@ -356,7 +421,7 @@ export function leaveProject(projectId: ProjectId) {
   if (projectOfRoute(current) === projectId) {
     history.replaceState(null, '', '/')
     refresh()
-  } else if (overlay?.of === 'project' && overlay.projectId === projectId) closeSettings()
+  } else if (overlay?.of === 'project' && overlay.projectId === projectId) settingsGone()
 }
 
 /**

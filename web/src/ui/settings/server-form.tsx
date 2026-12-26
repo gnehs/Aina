@@ -6,6 +6,7 @@ import type { Input, Output } from '../../api/contract'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { text } from '../../text'
 import { Fold, SettingRow, SwitchRow } from '../parts'
+import { useUnsaved } from '../unsaved'
 import { Section, useReading } from './parts'
 import { TimeZonePicker } from './TimeZonePicker'
 
@@ -129,9 +130,22 @@ export function Confirm({ saving, onSaved }: { saving: Saving; onSaved: () => vo
 }
 
 /** What was changed and not saved, at the lower edge for as long as there is something. */
-export function SaveBar({ save, busy, onDrop }: { save: string; busy: boolean; onDrop: () => void }) {
+export function SaveBar({
+  save,
+  busy,
+  kept = false,
+  onDrop,
+}: {
+  save: string
+  busy: boolean
+  /** It is kept elsewhere for now, so nothing is lost by leaving. */
+  kept?: boolean
+  onDrop: () => void
+}) {
+  const [question] = useUnsaved(!kept)
   return (
     <div className="settings-save">
+      {question}
       <p role="status">{t.unsaved}</p>
       <Button disabled={busy} onClick={onDrop}>
         {t.drop}

@@ -146,6 +146,35 @@ try {
     assert((await max.inputValue()) === '2', 'and goes back')
   })
 
+  await step(page, '改到一半換分類、按上一頁或關掉設定都先問；放棄的按鈕不問', async () => {
+    const asks = page.getByRole('alertdialog', { name: '捨棄填好的內容？' })
+    const max = region(page, '檔案大小').getByLabel('單一檔案', { exact: true })
+    const stay = async () => {
+      await asks.getByRole('button', { name: '取消' }).click()
+      await asks.waitFor({ state: 'hidden' })
+      assert((await max.inputValue()) === '3', 'what was typed is gone')
+    }
+    await max.fill('3')
+    await settingsDialog(page).getByRole('navigation').getByRole('button', { name: '網址和代理' }).click()
+    await asks.waitFor()
+    await shot(page, 'leaving')
+    await stay()
+    await page.keyboard.press('Escape')
+    await stay()
+    await page.mouse.click(5, 5)
+    await stay()
+    await settingsDialog(page).getByRole('button', { name: '關閉設定' }).click()
+    await stay()
+    await page.goBack()
+    await stay()
+    await region(page, '檔案大小').getByRole('button', { name: '捨棄' }).click()
+    assert((await asks.count()) === 0, 'the button asked')
+    await max.fill('3')
+    await settingsDialog(page).getByRole('navigation').getByRole('button', { name: '網址和代理' }).click()
+    await asks.getByRole('button', { name: '捨棄' }).click()
+    await region(page, '網址和反向代理').waitFor()
+  })
+
   await step(page, '網址：不能拿掉正在用的，加上去的立刻能用', async () => {
     await openSettings(page, '網址和代理')
     const form = region(page, '網址和反向代理')
@@ -326,6 +355,7 @@ try {
     await shot(page, 'sso-group')
     await ask.getByRole('button', { name: '取消' }).click()
     assert(command().includes(family.name), 'nothing was saved')
+    await sso.getByRole('button', { name: '捨棄' }).click()
   })
 
   await step(page, '瀏覽器：關掉立刻生效，再打開也是', async () => {

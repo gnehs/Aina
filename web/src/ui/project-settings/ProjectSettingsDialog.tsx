@@ -4,9 +4,9 @@ import { type ReactNode, useEffect, useState } from 'react'
 import type { Project } from '../../domain'
 import type { ProjectSection } from '../../state/projectSettings'
 import {
-  closeSettings,
   enterProjectSettings,
   openProjectSettings,
+  settingsGone,
   useProjectSettings,
   useSettingsListed,
 } from '../../state/router'
@@ -57,7 +57,7 @@ export default function ProjectSettingsDialog() {
   useEffect(() => {
     if (!at) return
     // Deleted, left, taken away from this person, or never theirs: the page under it says what is there.
-    if (!project) closeSettings()
+    if (!project) settingsGone()
     // Not theirs to see: the address says where they are.
     else if (section !== at.section) openProjectSettings({ projectId: project.id, section: 'general' })
   }, [at, project, section])

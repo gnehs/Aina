@@ -70,6 +70,8 @@ function SsoForm({ listing, onSaved }: { listing: Listing; onSaved: (now: Listin
   const [edits, setEdits] = useState<Edits>({})
   const [draft, setDraft] = useState<Draft | null>(null)
   const [tested, setTested] = useState<Tested | null>(null)
+  /** On the way to the identity service, with what was entered kept by the server. */
+  const [trying, setTrying] = useState(false)
   const saving = useSaving(onSaved)
   const form = useFirstWrong(saving.errors)
 
@@ -107,9 +109,11 @@ function SsoForm({ listing, onSaved }: { listing: Listing; onSaved: (now: Listin
     setTested(await saving.attempt(() => api.call('admin.test_sso', { changes, draft: draft?.id ?? null })))
   }
   const tryOut = async (toTry: string) => {
+    setTrying(true)
     try {
       await startSso({ purpose: 'try', draft: toTry })
     } catch (error) {
+      setTrying(false)
       failedTrip(error)
     }
   }
@@ -165,7 +169,7 @@ function SsoForm({ listing, onSaved }: { listing: Listing; onSaved: (now: Listin
           </div>
         ) : null}
         <Confirm saving={saving} onSaved={start} />
-        {isDirty ? <SaveBar save={t.ssoSave} busy={saving.busy} onDrop={start} /> : null}
+        {isDirty ? <SaveBar save={t.ssoSave} busy={saving.busy} kept={trying} onDrop={start} /> : null}
       </form>
     </Section>
   )
