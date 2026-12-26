@@ -82,7 +82,7 @@ export function SectionDialog<Id extends string>({
         data-shows={listOnly ? 'list' : 'section'}
         initialFocus={byKeyboard ? (listOnly ? '.settings-link' : '[aria-current]') : 'content'}
       >
-        <div className="settings-side">
+        <div className="settings-side" data-aina-on="side">
           <DialogTitle className="settings-title">{heading}</DialogTitle>
           <nav className="settings-nav" aria-label={text.settings.sections} ref={nav}>
             {groups.map((g) => (

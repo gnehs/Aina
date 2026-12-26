@@ -5,13 +5,8 @@
   grid-template-columns: minmax(208px, 256px) minmax(0, 1fr);
 }
 
-/* One sheet of paper: the list of pages lies on it, with nothing drawn between. */
-.guest .titlebar {
-  border-bottom: 0;
-}
-
 .guest-nav {
-  background: var(--aina-paper);
+  background: var(--aina-paper-side);
 
   & .tree-row {
     min-height: 34px;
@@ -19,10 +14,6 @@
     @media (pointer: coarse) {
       min-height: 44px;
     }
-  }
-
-  & .tree-row[data-current] {
-    background: var(--aina-paper-side);
   }
 
   & .tree-chevron svg {

@@ -9,7 +9,7 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { filesPage } from '../files/page'
 import { useIsWide, useTryAgain } from '../hooks'
-import { NodeIcon, ProjectIcon } from '../icons'
+import { MenuLines, NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain } from '../kinds/registry'
 import { EmptyHero } from '../main/EmptyHero'
 import { FileCrumbs } from '../main/FileCrumbs'
@@ -32,7 +32,7 @@ export default function GuestPage() {
   }
   if (link.status === 'open') return <Reader link={link} />
   return (
-    <main className="main">
+    <main className="page">
       {link.status === 'closed' ? (
         <EmptyHero title={t.closed} body={t.closedBody} />
       ) : link.status === 'busy' ? (
@@ -114,7 +114,7 @@ function Reader({ link }: { link: Extract<LinkState, { status: 'open' }> }) {
   const page = (
     <main className="main" id="main">
       {roams || (node && fillsMain(node.kind)) ? (
-        <header className="titlebar">
+        <header className="titlebar" data-aina-on="side">
           {roams && !wide ? (
             <IconButton
               label={t.openPages}
@@ -122,7 +122,7 @@ function Reader({ link }: { link: Extract<LinkState, { status: 'open' }> }) {
               aria-expanded={drawer}
               onClick={() => setDrawer(true)}
             >
-              <AinaIcon name="hamburger-menu" />
+              <MenuLines />
             </IconButton>
           ) : null}
           <nav className="breadcrumb guest-crumbs" aria-label={text.main.breadcrumb}>

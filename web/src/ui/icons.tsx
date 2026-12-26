@@ -15,6 +15,23 @@ function Drawn({ size = 16, className, d }: GlyphProps & { d: string }) {
   )
 }
 
+/** The phone's menu button: three plain lines, which no Solar icon is. */
+export const MenuLines = () => (
+  <svg
+    className="aina-icon"
+    width={18}
+    height={18}
+    viewBox="0 0 18 18"
+    fill="none"
+    stroke="currentColor"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    {/* On the path: a button sets the width of its icons' strokes on the svg. */}
+    <path d="M2.25 4.25h13.5M2.25 9h13.5M2.25 13.75h13.5" strokeWidth={1.5} />
+  </svg>
+)
+
 /* Solar Icons (bold): document-text, sheet, database, window-frame, compass, programming, kanban-square. */
 const DocGlyph = (p: GlyphProps) => (
   <Drawn
