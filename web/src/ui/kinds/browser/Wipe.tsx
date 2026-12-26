@@ -7,9 +7,15 @@ import { Confirm } from '../../share/parts'
 
 const t = text.browser
 
-type Props = { projectId: ProjectId; open: boolean; onClose: () => void; onWiped?: () => void }
+const cleared = new Set<() => void>()
 
-export function Wipe({ projectId, open, onClose, onWiped }: Props) {
+/** Told after browsing data was cleared, from wherever that was asked. */
+export function onCleared(told: () => void): () => void {
+  cleared.add(told)
+  return () => void cleared.delete(told)
+}
+
+export function Wipe({ projectId, open, onClose }: { projectId: ProjectId; open: boolean; onClose: () => void }) {
   return (
     <Confirm
       open={open}
@@ -23,7 +29,7 @@ export function Wipe({ projectId, open, onClose, onWiped }: Props) {
         void api.call('browser.wipe', { projectId }).then(() => {
           notify(t.wiped, { type: 'success' })
           refreshBrowsers()
-          onWiped?.()
+          for (const told of cleared) told()
         }, reportFailure)
       }}
     />
