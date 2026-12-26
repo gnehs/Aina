@@ -25,7 +25,7 @@ export const pageStyle = `
 :root{color-scheme:light dark;--paper:light-dark(#fff,#171d19);--paper-sidebar:light-dark(#eef2ea,#0f1411);
 --ink:light-dark(#19241d,#e4eae5);--ink-muted:light-dark(#55625a,#a3afa7);
 --ink-subtle:light-dark(#616e66,#8b998f);--line:light-dark(#e3e8df,#28312b);--line-strong:light-dark(#c9d2c5,#3a463f);
---line-control:light-dark(#7f8c84,#6b7a70);--accent:light-dark(#17734a,#79cf9b);--accent-ink:light-dark(#fff,#06200f);
+--accent:light-dark(#17734a,#79cf9b);--accent-ink:light-dark(#fff,#06200f);
 --accent-soft:color-mix(in oklab,var(--accent) 13%,var(--paper));--danger:light-dark(#b93a32,#f08a80);
 --danger-soft:color-mix(in oklab,var(--danger) 11%,var(--paper));
 --font:"PingFang TC","Noto Sans TC","Microsoft JhengHei",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
@@ -53,7 +53,7 @@ h1,h2,p{margin:0}
 .field-label{font-size:13px;font-weight:500}
 .field-hint{font-size:13px;line-height:1.5;color:var(--ink-muted)}
 .field-error{font-size:13px;line-height:1.5;color:var(--danger)}
-.input{width:100%;min-height:42px;padding:0 12px;border:1px solid var(--line-control);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px;transition:border-color 120ms ease}
+.input{width:100%;min-height:42px;padding:0 12px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px;transition:border-color 120ms ease}
 .input:focus-visible{outline:2px solid transparent;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .input[aria-invalid]{border-color:var(--danger)}
 .input[readonly]{border-color:var(--line);background:var(--paper-sidebar);color:var(--ink-muted)}
