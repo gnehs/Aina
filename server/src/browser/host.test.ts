@@ -780,7 +780,7 @@ describe.skipIf(!exe)('browser program', () => {
         await work()
         await eventually(() => loads() > had)
         await Bun.sleep(500)
-        expect((await history()).map((v) => v.at)).toEqual([first?.at])
+        expect((await history()).map((v) => v.at)).toEqual([first?.at ?? 0])
       }
       await again(() => link.ask('input', { profile: p, tab, input: { type: 'go', to: 'reload' } }))
       await link.ask('sleep', { profile: p })

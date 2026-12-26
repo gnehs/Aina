@@ -31,7 +31,7 @@ import type {
 } from '../browser/protocol'
 import { type Grantee, granteeOf, type Session } from '../core/actor'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
-import type { FindStep, Found, Under } from '../core/browse-view'
+import type { FindStep, Found, SiteChange, Under } from '../core/browse-view'
 import { Abort, fail } from '../core/errors'
 import type { AgentId, FileId, ProjectId, SecretId, UserId } from '../core/ids'
 import type { HangUp } from '../core/live'
@@ -1450,6 +1450,24 @@ export function createBrowser(deps: BrowserDeps) {
       personTab(desk, input.tab)
       const given = await handOver(h, desk, input.fileIds)
       await ask('answer_chooser', { profile: desk.key, tab: input.tab, files: given.ids })
+      return {}
+    },
+
+    /** What the person kept and where they have been are theirs: the profile is named by who asks, never by them. */
+    async sites(h: Handle) {
+      const { value } = await ask('sites', { profile: mine(h).key })
+      return value
+    },
+    async setSite(h: Handle, input: { url: string; to: SiteChange }) {
+      const { value } = await ask('set_site', { profile: mine(h).key, ...input })
+      return value
+    },
+    async history(h: Handle, input: { find: string; before: number | null }) {
+      const { value } = await ask('history', { profile: mine(h).key, ...input })
+      return value
+    },
+    async forgetHistory(h: Handle, url: string | null) {
+      await ask('forget_history', { profile: mine(h).key, url })
       return {}
     },
 

@@ -7,7 +7,7 @@
  */
 
 import type { TabSize } from '../core/browse'
-import type { FindStep, Found, Trouble, Under } from '../core/browse-view'
+import type { FindStep, Found, SiteChange, Trouble, Under } from '../core/browse-view'
 import type { OpenedAddress } from '../core/reach'
 import type { GivenSettings } from '../core/settings'
 import type { Told } from '../programs/config'
@@ -236,8 +236,6 @@ export type Site = {
 }
 /** `visited`: there is browsing history to look at. */
 export type Sites = { readonly sites: readonly Site[]; readonly visited: boolean }
-export const siteChanges = ['pin', 'unpin', 'remove'] as const
-export type SiteChange = (typeof siteChanges)[number]
 
 export type Requests = {
   /** Whether a browser can run here, and why not. */
