@@ -705,6 +705,8 @@ await step(page, '區段：只用鍵盤從選單移入移出，焦點跟著走',
 })
 
 await step(page, '區段：滑鼠拖到有東西的、空的、收合的區段，指定位置，拖回我的專案，Esc 取消', async () => {
+  // Tall enough that nothing dragged to sits at the edge where the list scrolls by itself.
+  await page.setViewportSize({ width: 1360, height: 900 })
   // To an empty one.
   await drag(name, sectionOfName('旅行').locator('.sidebar-empty'))
   await holds('旅行', [name])
@@ -747,6 +749,7 @@ await step(page, '區段：滑鼠拖到有東西的、空的、收合的區段�
   await page.reload()
   await holds('旅行', [name, '新家裝潢'])
   await holds('戶外', ['週末露營'])
+  await page.setViewportSize({ width: 1360, height: 860 })
   await shot(page, 'sections')
   await page.emulateMedia({ colorScheme: 'dark' })
   const bad = await checkIconsOpaque(page)

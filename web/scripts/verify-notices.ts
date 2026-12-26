@@ -294,7 +294,8 @@ try {
     await bob.page.getByRole('tab', { name: /^錯誤/ }).click()
     await bob.page.getByText('沒有新的錯誤。').waitFor()
     await bob.page.getByRole('tab', { name: /^修改紀錄/ }).click()
-    await bob.page.locator('.change').filter({ hasText: '住宿清單' }).first().waitFor()
+    // The newest fifty are what others, to him, did: the owner's notes among them.
+    await bob.page.locator('.change').filter({ hasText: '筆記 54' }).waitFor()
     assert((await bob.page.locator('.change').filter({ hasText: '菜單草稿' }).count()) === 0, 'not their project')
   })
 
@@ -318,6 +319,7 @@ try {
       await phone.page.getByRole('button', { name: '打開側邊欄，有事等你處理' }).locator('.new-dot').waitFor()
       await phone.page.locator('.notices-project').filter({ hasText: '伴手禮草稿' }).waitFor()
       await checkNoOverflow(phone.page, '#main')
+      await dismissToasts(phone.page)
       await shot(phone.page, dark ? 'mobile-dark' : 'mobile')
       await phone.page.getByRole('tab', { name: /^修改紀錄/ }).click()
       await phone.page.locator('.change').first().waitFor()
