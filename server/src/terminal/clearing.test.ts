@@ -272,7 +272,8 @@ describe.skipIf(!able)('packages of a project', () => {
     const t = await started({ unusedMs: day, sweepMs: day, answerMs: 1 })
     await t.app(A)
     expect(await t.clear(A)).toEqual({ bytes: null, busy: false })
-    await waitFor(() => !t.there(A))
+    // They are moved aside at once and deleted after that. Stopped in between, the next time has the rest to clear.
+    await waitFor(() => !t.there(A) && !existsSync(join(t.home(A), '.tmp/aina-cleared')))
     await t.restart({ unusedMs: day, sweepMs: day })
     expect(await t.clear(A)).toEqual({ bytes: 0, busy: false })
   })
