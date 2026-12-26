@@ -1,6 +1,6 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
 import './terminal/terminal.css'
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
 import { reportFailure } from '../../state/feedback'
@@ -9,6 +9,7 @@ import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useCovered } from '../hooks'
 import { useDetails } from '../main/Details'
+import { useNodeDetailsPage } from '../main/detailsPages'
 import { AgentAvatar } from '../parts'
 import { Alone, NotReady } from './Alone'
 import { Spin } from './Spin'
@@ -36,10 +37,17 @@ function TerminalPane({ projectId, retired }: { projectId: ProjectId; retired: b
 }
 
 function Pane({ view, retired }: { view: TerminalView; retired: boolean }) {
-  const { link, desk, picked, blocked } = useTerminalState(view)
+  const { link, desk, picked, blocked, page } = useTerminalState(view)
   const [busy, setBusy] = useState(false)
   const covered = useCovered()
   const { projectId } = view
+  useNodeDetailsPage(
+    useMemo(() => {
+      if (!page) return null
+      return { id: page, title: t[page], back: text.details.back, onBack: () => view.show(null) }
+    }, [page, view]),
+    () => view.show(null),
+  )
 
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true)
@@ -242,7 +250,7 @@ function Blocked({
   blocked: readonly Refused[]
   view: TerminalView
 }) {
-  const { open, setOpen } = useDetails()
+  const { open } = useDetails()
   const [busy, setBusy] = useState(false)
   const [resting, setResting] = useState(false)
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
@@ -274,7 +282,7 @@ function Blocked({
           {t.allow}
         </Button>
         {open ? null : (
-          <Button small variant="ghost" onClick={() => setOpen(true)}>
+          <Button small variant="ghost" onClick={() => view.show('sites')}>
             {t.seeAll}
           </Button>
         )}

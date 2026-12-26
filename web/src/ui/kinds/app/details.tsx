@@ -1,10 +1,11 @@
 import { AinaIcon } from '@aina/ui'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import './app.css'
 import { canSeeHistory, type Project } from '../../../domain'
 import { text } from '../../../text'
 import { relativeTime } from '../../format'
 import { DetailsAction } from '../../main/Details'
+import { useDrillDown } from '../../main/detailsPages'
 import { leaveDetails, openHistory } from '../../overlays'
 import { ActorAvatar } from '../../parts'
 import { AccessPage } from './AccessPage'
@@ -30,7 +31,7 @@ function Body({ store, project, developer, owner }: Opened) {
   const { app, connections, preview, page } = useAppState(store)
   const choosing = useChoosing(store)
   const access = useAccess(store)
-  const { root, go } = usePages(store, page)
+  const { root, go } = useDrillDown<Page>(page, (to) => store.say({ page: to }), pageAbove)
 
   const reach = app ? reachOfApp(app, preview, connections) : null
   const reachShown = !!reach && (reach.rows.length > 0 || reach.kept.length > 0)
@@ -53,7 +54,7 @@ function Body({ store, project, developer, owner }: Opened) {
   if (!app) return null
   const { live, latest, building } = app
   return (
-    <div className="app-details" ref={root}>
+    <div className="details-pages app-details" ref={root}>
       {/* How a build went is said whichever page is open, and shown on the one about versions. */}
       {developer ? (
         <div role="status" className={page === 'versions' && latest && !latest.ok ? undefined : 'visually-hidden'}>
@@ -92,31 +93,6 @@ function Body({ store, project, developer, owner }: Opened) {
       {choosing.dialogs}
     </div>
   )
-}
-
-/**
- * Going from page to page in the one column: a page starts at its top, and the way back returns to where the
- * first was scrolled to, with the focus on the row that was pressed.
- */
-function usePages(store: AppStore, page: Page | null) {
-  const root = useRef<HTMLDivElement>(null)
-  const scrolled = useRef(new Map<Page | null, number>())
-  const was = useRef(page)
-  const box = () => root.current?.closest('.panel-body')
-  useLayoutEffect(() => {
-    const from = was.current
-    was.current = page
-    if (from === page) return
-    const back = from !== null && pageAbove(from) === page
-    const scroller = root.current?.closest('.panel-body')
-    if (scroller) scroller.scrollTop = back ? (scrolled.current.get(page) ?? 0) : 0
-    if (back) root.current?.querySelector<HTMLElement>(`[data-row="${from}"]`)?.focus({ preventScroll: true })
-  }, [page])
-  const go = (to: Page) => {
-    scrolled.current.set(page, box()?.scrollTop ?? 0)
-    store.say({ page: to })
-  }
-  return { root, go }
 }
 
 /** How things stand, one line each. What is to be done is said in place of the line's words. */

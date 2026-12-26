@@ -168,7 +168,7 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
         {project && node ? (
           <>
             <MarkdownSlot />
-            <DetailsButton hint={ownDetails.has(node.kind) ? text.details.ownHint : undefined} />
+            <DetailsButton hint={text.details[ownDetails.get(node.kind) ?? 'hint']} />
           </>
         ) : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}

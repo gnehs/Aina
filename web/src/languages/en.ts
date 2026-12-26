@@ -481,6 +481,8 @@ export const text: WebWords = {
     title: 'Details',
     hint: 'Type, icon and more actions',
     ownHint: 'Versions, access and more actions',
+    terminalHint: 'Sites, workspace folder and more actions',
+    back: 'Back to details',
     filesHint: 'The selected file, its versions and tags',
     close: 'Close details',
     kind: 'Type',
@@ -1997,7 +1999,6 @@ export const text: WebWords = {
       versions: 'Versions',
       dev: 'Development',
       errors: 'Errors',
-      back: 'Back to details',
       backToDev: 'Back to development',
     },
     row: {
@@ -3669,6 +3670,14 @@ export const text: WebWords = {
     seeAll: 'See list',
     dismiss: 'Not now',
 
+    row: {
+      paused: (n: number) => `${n} paused`,
+      blocked: (n: number) => `${n} blocked`,
+      open: (n: number) => `${n} on`,
+      closed: 'None on',
+      size: (mb: number) => megabytes(mb),
+    },
+
     agents: 'Agents',
     agentName: (name: string, owner: string | null) => (owner ? `${name} (${owner})` : name),
     paused: 'Paused. It can’t run new commands',
@@ -3683,8 +3692,7 @@ export const text: WebWords = {
     addSet: (name: string) => `Add ${name}`,
     commonSites: 'Common sites',
     forbid: (site: string) => `Stop allowing ${site}`,
-    sitesNote:
-      'You can write *.example.com or example.com:8443. Allowing a site that takes uploads means the contents of the working folder can be sent there.',
+    sitesNote: 'Allowing a site that takes uploads means the contents of the working folder can be sent there.',
     ownerDecides: 'The project owner decides this.',
 
     blocked: 'Blocked connections',
@@ -3700,8 +3708,6 @@ export const text: WebWords = {
     addresses: 'Internal addresses',
     address: (host: string, ports: readonly number[]) =>
       ports.length ? `${host}, ${ports.length === 1 ? 'port' : 'ports'} ${ports.join(', ')}` : host,
-    addressesNote:
-      'An admin has allowed these for the terminal. Commands in this project can reach them only after you turn them on.',
 
     folder: 'Working folder',
     usage: (u: { memoryMb: number; diskMb: number | null }, l: { memoryMb: number; diskMb: number }) =>

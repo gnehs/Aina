@@ -468,6 +468,8 @@ export const text = {
     title: '詳細資訊',
     hint: '類型、圖示和更多動作',
     ownHint: '版本、開放和更多動作',
+    terminalHint: '網站、工作資料夾和更多動作',
+    back: '回到詳細資訊',
     filesHint: '選取的檔案、版本、標籤',
     close: '關閉詳細資訊',
     kind: '類型',
@@ -1916,7 +1918,6 @@ export const text = {
       versions: '版本',
       dev: '開發',
       errors: '打開時的錯誤',
-      back: '回到詳細資訊',
       backToDev: '回到開發',
     },
     /** Beside a row of the first page: how it stands, or what waits to be done there. Kept short. */
@@ -3490,6 +3491,14 @@ export const text = {
     seeAll: '看清單',
     dismiss: '先不要',
 
+    row: {
+      paused: (n: number) => `${n} 個暫停`,
+      blocked: (n: number) => `${n} 個被擋下`,
+      open: (n: number) => `開了 ${n} 個`,
+      closed: '沒有開',
+      size: (mb: number) => megabytes(mb),
+    },
+
     agents: 'AI 夥伴',
     agentName: (name: string, owner: string | null) => (owner ? `${name}（${owner}）` : name),
     paused: '已暫停，不能跑新的指令',
@@ -3504,7 +3513,7 @@ export const text = {
     addSet: (name: string) => `加入 ${name}`,
     commonSites: '常用的網站',
     forbid: (site: string) => `不再允許 ${site}`,
-    sitesNote: '可以寫 *.example.com 或 example.com:8443。允許能上傳的網站，等於允許把工作資料夾的內容送過去。',
+    sitesNote: '允許能上傳的網站，等於允許把工作資料夾的內容送過去。',
     ownerDecides: '由專案擁有者決定。',
 
     blocked: '被擋下的連線',
@@ -3518,7 +3527,6 @@ export const text = {
 
     addresses: '內網位址',
     address: (host: string, ports: readonly number[]) => (ports.length ? `${host}，埠 ${ports.join('、')}` : host),
-    addressesNote: '這些是管理員開放給終端機的。開啟後，這個專案的指令才連得到。',
 
     folder: '工作資料夾',
     usage: (u: { memoryMb: number; diskMb: number | null }, l: { memoryMb: number; diskMb: number }) =>

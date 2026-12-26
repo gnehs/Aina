@@ -1,11 +1,7 @@
 /* The terminal: tabs, one line about what is shown, and the screen. Everything else is in the details column. */
-.terminal-pane,
-.terminal-details {
+.terminal-pane {
   /* The same as in emulator.ts. */
   --terminal-ground: light-dark(var(--aina-paper), var(--aina-paper-side));
-}
-
-.terminal-pane {
   display: flex;
   flex-direction: column;
   block-size: 100%;
@@ -264,25 +260,29 @@
   gap: 4px;
 }
 
-/* In the details column */
+/* In the details column. What a first page and its pages share is .details-pages (styles/index.css). */
 
 .terminal-details {
-  display: grid;
-  gap: 20px;
-  margin-block-start: 20px;
-  font-size: 13px;
-  line-height: 1.6;
+  & > .details-actions:first-child {
+    padding-block-start: 0;
+    border-block-start: 0;
+  }
 
   & section {
     display: grid;
-    gap: 6px;
+    gap: 8px;
     min-inline-size: 0;
+  }
+
+  & section > .aina-button {
+    justify-self: start;
   }
 }
 
-.terminal-details .aina-button[data-variant="ghost"] {
-  justify-self: start;
-  margin-inline-start: -10px;
+/* What was turned away, a line, then what is let through. */
+.terminal-details section + .terminal-allowed {
+  padding-block-start: 14px;
+  border-block-start: 1px solid var(--aina-line);
 }
 
 .terminal-list {
@@ -326,12 +326,8 @@
 
 .terminal-sets {
   display: flex;
-  min-inline-size: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
 }
 
 .terminal-older {

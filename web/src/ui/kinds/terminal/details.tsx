@@ -1,38 +1,67 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { noAutofill } from '@aina/ui/no-autofill'
 import './terminal.css'
-import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react'
 import { api } from '../../../api/client'
-import type { ProjectId } from '../../../domain'
+import { canSeeHistory, type NodeId, type Project } from '../../../domain'
 import { reportFailure } from '../../../state/feedback'
 import { useRoute } from '../../../state/router'
+import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { absoluteTime, relativeTime } from '../../format'
+import { DetailsAction } from '../../main/Details'
+import { useDrillDown } from '../../main/detailsPages'
+import { leaveDetails, openHistory } from '../../overlays'
 import { AgentAvatar, agentFaceOf, SwitchRow } from '../../parts'
 import { Confirm } from '../../share/parts'
 import { isAllowed, keyOf, type Refused as RefusedOne } from './blocked'
-import { type Inside, type TerminalView, tabsOf, useTerminal, useTerminalState } from './live'
+import { type Command, type Inside, type Page, type TerminalView, tabsOf, useTerminal, useTerminalState } from './live'
 import { siteOf, siteSets } from './sites'
 
 const t = text.terminal
 
-/** What the terminal adds to the details column: everything that is not on the screen itself. */
+/** The details of a terminal: a first page that only says how things stand, and a page for each row of it. */
 export default function Details() {
   const route = useRoute()
-  return route.name === 'node' ? <OfProject projectId={route.projectId} /> : null
+  const project = useWorkspace((s) =>
+    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
+  )
+  return route.name === 'node' && project ? <OfNode project={project} nodeId={route.nodeId} /> : null
 }
-function OfProject({ projectId }: { projectId: ProjectId }) {
-  const view = useTerminal(projectId)
-  return view ? <Body view={view} /> : null
+function OfNode({ project, nodeId }: { project: Project; nodeId: NodeId }) {
+  const view = useTerminal(project.id)
+  return view ? <Body view={view} project={project} nodeId={nodeId} /> : null
 }
 
 type Change = (work: () => Promise<unknown>) => Promise<boolean>
 
-function Body({ view }: { view: TerminalView }) {
-  const { desk, picked, blocked } = useTerminalState(view)
+/** A connection this person can let through, and has not yet. */
+const waitsForThem = (inside: Inside, b: RefusedOne) =>
+  inside.mayAllow && b.why === 'not_listed' && !isAllowed(inside.sites, b)
+
+function Body({ view, project, nodeId }: { view: TerminalView; project: Project; nodeId: NodeId }) {
+  const { link, desk, picked, blocked, page } = useTerminalState(view)
   const [busy, setBusy] = useState(false)
-  const inside = desk?.inside
-  if (!inside || desk.problem) return null
+  const { root, go } = useDrillDown<Page>(page, (to) => view.show(to))
+  // Also none for whoever was turned away since: what was read before is not theirs to see.
+  const inside = link === 'ended' || desk?.problem ? null : (desk?.inside ?? null)
+  const tabs = new Set(inside ? tabsOf(inside, picked) : [])
+  const older = inside?.commands.filter((c) => !tabs.has(c)) ?? []
+
+  // What has a row on the first page, and so a page under it.
+  const has: Record<Page, boolean> = {
+    agents: !!inside?.agents.length,
+    sites: !!inside && (inside.mayAllow || inside.sites.length > 0 || blocked.length > 0),
+    addresses: !!inside?.addresses.length,
+    folder: !!inside,
+    older: older.length > 0,
+  }
+  // What a page was about can go while it is shown: a right is taken back, or what it listed is gone.
+  const gone = !!desk && page !== null && !has[page]
+  useEffect(() => {
+    if (gone) view.show(null)
+  }, [gone, view])
+
   const change: Change = async (work) => {
     setBusy(true)
     try {
@@ -45,60 +74,155 @@ function Body({ view }: { view: TerminalView }) {
       setBusy(false)
     }
   }
-  const parts = { inside, view, busy, change }
-  const tabs = new Set(tabsOf(inside, picked))
-  const older = inside.commands.filter((c) => !tabs.has(c))
+  const parts = inside && { inside, view, busy, change }
   return (
-    <div className="terminal-details">
-      <Agents {...parts} />
-      <Sites {...parts} />
-      <Refused {...parts} blocked={blocked} />
-      <Addresses {...parts} />
-      <Part title={t.folder}>
-        {inside.limits ? <p>{t.usage(inside.usage, inside.limits)}</p> : null}
-        {inside.otherShells ? <p>{t.otherShells(inside.otherShells)}</p> : null}
-        <p className="muted">{t.folderNote}</p>
-        {desk.kind === 'macos' ? <p className="muted">{t.macNote}</p> : null}
-        {inside.usage.memoryMb > 0 ? <StopAll {...parts} /> : null}
-      </Part>
-      {older.length ? (
-        <Part title={t.older}>
-          <ul className="terminal-older">
-            {older.map((c) => (
-              <li key={c.id}>
-                <button type="button" onClick={() => view.pick(c.id)}>
-                  {c.agent ? (
-                    <AgentAvatar agent={c.agent} size={20} beside />
-                  ) : (
-                    <AinaIcon name="programming" width={20} height={20} />
-                  )}
-                  <code>{t.tabName(c)}</code>
-                  <span className="muted">
-                    {text.joins.leading([c.agent ? c.by : '', t.status(c)].filter(Boolean))}
-                    <time dateTime={c.startedAt} title={absoluteTime(c.startedAt)}>
-                      {relativeTime(c.startedAt)}
-                    </time>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Part>
-      ) : null}
+    <div className="details-pages terminal-details" ref={root}>
+      {page === null ? (
+        <First
+          inside={inside}
+          blocked={blocked}
+          older={older.length}
+          has={has}
+          go={go}
+          onHistory={
+            canSeeHistory(project)
+              ? () => leaveDetails(() => openHistory({ projectId: project.id, nodeId }))
+              : undefined
+          }
+        />
+      ) : !parts || !has[page] ? null : page === 'agents' ? (
+        <Agents {...parts} />
+      ) : page === 'sites' ? (
+        <Sites {...parts} blocked={blocked} />
+      ) : page === 'addresses' ? (
+        <Addresses {...parts} />
+      ) : page === 'folder' ? (
+        <Folder {...parts} mac={desk?.kind === 'macos'} />
+      ) : (
+        <Older {...parts} commands={older} />
+      )}
     </div>
   )
 }
 type Parts = { inside: Inside; view: TerminalView; busy: boolean; change: Change }
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId()
+/** How things stand, one line each. What has nothing to say has no line. */
+function First({
+  inside,
+  blocked,
+  older,
+  has,
+  go,
+  onHistory,
+}: {
+  inside: Inside | null
+  blocked: readonly RefusedOne[]
+  older: number
+  has: Record<Page, boolean>
+  go: (page: Page) => void
+  onHistory: (() => void) | undefined
+}) {
+  const { row } = text.app
+  const paused = inside?.agents.filter((a) => a.paused).length ?? 0
+  const waiting = inside ? blocked.filter((b) => waitsForThem(inside, b)).length : 0
+  const open = inside?.addresses.filter((a) => a.allowed).length ?? 0
   return (
-    <section aria-labelledby={id}>
-      <h3 id={id} className="block-title">
-        {title}
-      </h3>
-      {children}
-    </section>
+    <ul className="details-actions">
+      {inside && has.agents ? (
+        <DetailsAction
+          row="agents"
+          icon={<AinaIcon name="bot" />}
+          label={t.agents}
+          value={paused ? t.row.paused(paused) : row.count(inside.agents.length)}
+          more
+          onPress={() => go('agents')}
+        />
+      ) : null}
+      {inside && has.sites ? (
+        <DetailsAction
+          row="sites"
+          icon={<AinaIcon name="global" />}
+          label={t.sites}
+          value={waiting ? t.row.blocked(waiting) : inside.sites.length ? row.count(inside.sites.length) : row.none}
+          warn={waiting > 0}
+          more
+          onPress={() => go('sites')}
+        />
+      ) : null}
+      {has.addresses ? (
+        <DetailsAction
+          row="addresses"
+          icon={<AinaIcon name="server" />}
+          label={t.addresses}
+          value={open ? t.row.open(open) : t.row.closed}
+          more
+          onPress={() => go('addresses')}
+        />
+      ) : null}
+      {inside && has.folder ? (
+        <DetailsAction
+          row="folder"
+          icon={<AinaIcon name="folder-open" />}
+          label={t.folder}
+          value={t.row.size(inside.usage.diskMb ?? inside.usage.memoryMb)}
+          more
+          onPress={() => go('folder')}
+        />
+      ) : null}
+      {has.older ? (
+        <DetailsAction
+          row="older"
+          icon={<AinaIcon name="clock-circle" />}
+          label={t.older}
+          value={row.count(older)}
+          more
+          onPress={() => go('older')}
+        />
+      ) : null}
+      {onHistory ? (
+        <DetailsAction icon={<AinaIcon name="history" />} label={text.history.title} more onPress={onHistory} />
+      ) : null}
+    </ul>
+  )
+}
+
+function Older({ commands, view }: Parts & { commands: readonly Command[] }) {
+  return (
+    <ul className="terminal-older">
+      {commands.map((c) => (
+        <li key={c.id}>
+          {/* The drawer lies over the screen it is shown on. */}
+          <button type="button" onClick={() => leaveDetails(() => view.pick(c.id))}>
+            {c.agent ? (
+              <AgentAvatar agent={c.agent} size={20} beside />
+            ) : (
+              <AinaIcon name="programming" width={20} height={20} />
+            )}
+            <code>{t.tabName(c)}</code>
+            <span className="muted">
+              {text.joins.leading([c.agent ? c.by : '', t.status(c)].filter(Boolean))}
+              <time dateTime={c.startedAt} title={absoluteTime(c.startedAt)}>
+                {relativeTime(c.startedAt)}
+              </time>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Folder({ inside, view, busy, change, mac }: Parts & { mac: boolean }) {
+  return (
+    <>
+      <section>
+        {inside.limits ? <p>{t.usage(inside.usage, inside.limits)}</p> : null}
+        {inside.otherShells ? <p>{t.otherShells(inside.otherShells)}</p> : null}
+        {inside.usage.memoryMb > 0 ? <StopAll {...{ inside, view, busy, change }} /> : null}
+      </section>
+      <p className="muted">{t.folderNote}</p>
+      {mac ? <p className="muted">{t.macNote}</p> : null}
+    </>
   )
 }
 
@@ -107,7 +231,7 @@ function StopAll({ view, busy, change }: Parts) {
   const [asking, setAsking] = useState(false)
   return (
     <>
-      <Button small variant="ghost" disabled={busy} onClick={() => setAsking(true)}>
+      <Button small disabled={busy} onClick={() => setAsking(true)}>
         {t.stopAll}
       </Button>
       <Confirm
@@ -127,39 +251,37 @@ function StopAll({ view, busy, change }: Parts) {
 }
 
 function Agents({ inside, view, busy, change }: Parts) {
-  if (!inside.agents.length) return null
   return (
-    <Part title={t.agents}>
-      <ul className="terminal-list">
-        {inside.agents.map((a) => (
-          <li key={a.agentId}>
-            <AgentAvatar agent={agentFaceOf(a)} size={24} beside />
-            <span className="terminal-list-name">
-              {t.agentName(a.name, a.owner)}
-              {a.paused ? <span className="muted">{t.paused}</span> : null}
-            </span>
-            {a.mayPause ? (
-              <IconButton
-                label={a.paused ? t.resumeOf(a.name) : t.pauseOf(a.name)}
-                title={a.paused ? t.resume : t.pause}
-                disabled={busy}
-                onClick={() =>
-                  void change(() =>
-                    api.call('terminal.pause', { projectId: view.projectId, agentId: a.agentId, paused: !a.paused }),
-                  )
-                }
-              >
-                {a.paused ? <AinaIcon name="play" /> : <AinaIcon name="pause" />}
-              </IconButton>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </Part>
+    <ul className="terminal-list">
+      {inside.agents.map((a) => (
+        <li key={a.agentId}>
+          <AgentAvatar agent={agentFaceOf(a)} size={24} beside />
+          <span className="terminal-list-name">
+            {t.agentName(a.name, a.owner)}
+            {a.paused ? <span className="muted">{t.paused}</span> : null}
+          </span>
+          {a.mayPause ? (
+            <IconButton
+              label={a.paused ? t.resumeOf(a.name) : t.pauseOf(a.name)}
+              title={a.paused ? t.resume : t.pause}
+              disabled={busy}
+              onClick={() =>
+                void change(() =>
+                  api.call('terminal.pause', { projectId: view.projectId, agentId: a.agentId, paused: !a.paused }),
+                )
+              }
+            >
+              {a.paused ? <AinaIcon name="play" /> : <AinaIcon name="pause" />}
+            </IconButton>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   )
 }
 
-function Sites({ inside, view, busy, change }: Parts) {
+/** What was turned away comes first: it is what somebody came here to decide. */
+function Sites({ inside, view, busy, change, blocked }: Parts & { blocked: readonly RefusedOne[] }) {
   const id = useId()
   const { projectId } = view
   const { sites, mayAllow } = inside
@@ -172,30 +294,31 @@ function Sites({ inside, view, busy, change }: Parts) {
   }
   const missing = siteSets.filter((s) => s.sites.some((x) => !sites.includes(x)))
   return (
-    <Part title={t.sites}>
-      {sites.length ? (
-        <ul className="terminal-list">
-          {sites.map((site) => (
-            <li key={site}>
-              <span className="terminal-list-name">{site}</span>
-              {mayAllow ? (
-                <IconButton
-                  label={t.forbid(site)}
-                  title={t.forbid(site)}
-                  disabled={busy}
-                  onClick={() => void change(() => set(site, false))}
-                >
-                  <AinaIcon name="close" />
-                </IconButton>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">{t.noSites}</p>
-      )}
-      {mayAllow ? (
-        <>
+    <>
+      {blocked.length ? <Refused {...{ inside, view, busy, change, blocked }} /> : null}
+      <section className="terminal-allowed">
+        {sites.length ? (
+          <ul className="terminal-list">
+            {sites.map((site) => (
+              <li key={site}>
+                <span className="terminal-list-name">{site}</span>
+                {mayAllow ? (
+                  <IconButton
+                    label={t.forbid(site)}
+                    title={t.forbid(site)}
+                    disabled={busy}
+                    onClick={() => void change(() => set(site, false))}
+                  >
+                    <AinaIcon name="close" />
+                  </IconButton>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted">{t.noSites}</p>
+        )}
+        {mayAllow ? (
           <form className="terminal-add" onSubmit={(e) => void add(e)}>
             <label className="visually-hidden" htmlFor={id}>
               {t.addSite}
@@ -215,44 +338,56 @@ function Sites({ inside, view, busy, change }: Parts) {
               enterKeyHint="done"
               aria-describedby={`${id}-note`}
             />
-            <Button type="submit" small disabled={busy}>
+            <Button type="submit" small variant="primary" disabled={busy}>
               {t.allow}
             </Button>
           </form>
-          {missing.length ? (
-            <fieldset className="terminal-sets" aria-label={t.commonSites}>
-              {missing.map((s) => (
-                <Button
-                  key={s.name}
-                  small
-                  variant="ghost"
-                  title={text.joins.list(s.sites)}
-                  disabled={busy}
-                  onClick={() =>
-                    void change(async () => {
-                      for (const site of s.sites) await set(site, true)
-                    })
-                  }
-                >
-                  {t.addSet(s.name)}
-                </Button>
-              ))}
-            </fieldset>
-          ) : null}
+        ) : null}
+        {mayAllow ? (
           <p className="muted" id={`${id}-note`}>
             {t.sitesNote}
           </p>
-        </>
-      ) : (
-        <p className="muted">{t.ownerDecides}</p>
-      )}
-    </Part>
+        ) : null}
+      </section>
+      {mayAllow && missing.length ? (
+        <Part title={t.commonSites}>
+          <div className="terminal-sets">
+            {missing.map((s) => (
+              <Button
+                key={s.name}
+                small
+                title={text.joins.list(s.sites)}
+                disabled={busy}
+                onClick={() =>
+                  void change(async () => {
+                    for (const site of s.sites) await set(site, true)
+                  })
+                }
+              >
+                {t.addSet(s.name)}
+              </Button>
+            ))}
+          </div>
+        </Part>
+      ) : null}
+    </>
+  )
+}
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id}>
+      <h3 id={id} className="block-title">
+        {title}
+      </h3>
+      {children}
+    </section>
   )
 }
 
 /** One that is let through stays, marked, so that the others do not move under the button just pressed. */
 function Refused({ inside, blocked, view, busy, change }: Parts & { blocked: readonly RefusedOne[] }) {
-  if (!blocked.length) return null
   return (
     <Part title={t.blocked}>
       <ul className="terminal-list">
@@ -265,7 +400,7 @@ function Refused({ inside, blocked, view, busy, change }: Parts & { blocked: rea
                 {site}
                 <span className="muted">{allowed ? t.allowedNow : t.blockedWhy[b.why](b.count)}</span>
               </span>
-              {b.why === 'not_listed' && inside.mayAllow && !allowed ? (
+              {waitsForThem(inside, b) ? (
                 <Button
                   small
                   aria-label={t.allowOf(site)}
@@ -281,38 +416,38 @@ function Refused({ inside, blocked, view, busy, change }: Parts & { blocked: rea
           )
         })}
       </ul>
+      {/* Who else to ask, where there is something to ask for and no button. */}
+      {!inside.mayAllow && blocked.some((b) => b.why === 'not_listed' && !isAllowed(inside.sites, b)) ? (
+        <p className="muted">{t.ownerDecides}</p>
+      ) : null}
     </Part>
   )
 }
 
 function Addresses({ inside, view, busy, change }: Parts) {
-  if (!inside.addresses.length) return null
   return (
-    <Part title={t.addresses}>
-      <ul className="terminal-list">
-        {inside.addresses.map((a) => {
-          const name = t.address(a.host, a.ports)
-          return (
-            <li key={a.id}>
-              {inside.mayAllow ? (
-                <SwitchRow
-                  title={name}
-                  checked={a.allowed}
-                  disabled={busy}
-                  onChange={(allowed) =>
-                    void change(() =>
-                      api.call('terminal.set_address', { projectId: view.projectId, addressId: a.id, allowed }),
-                    )
-                  }
-                />
-              ) : (
-                <span className="terminal-list-name">{name}</span>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      {inside.mayAllow ? <p className="muted">{t.addressesNote}</p> : null}
-    </Part>
+    <ul className="terminal-list">
+      {inside.addresses.map((a) => {
+        const name = t.address(a.host, a.ports)
+        return (
+          <li key={a.id}>
+            {inside.mayAllow ? (
+              <SwitchRow
+                title={name}
+                checked={a.allowed}
+                disabled={busy}
+                onChange={(allowed) =>
+                  void change(() =>
+                    api.call('terminal.set_address', { projectId: view.projectId, addressId: a.id, allowed }),
+                  )
+                }
+              />
+            ) : (
+              <span className="terminal-list-name">{name}</span>
+            )}
+          </li>
+        )
+      })}
+    </ul>
   )
 }
