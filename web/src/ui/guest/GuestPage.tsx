@@ -32,7 +32,7 @@ export default function GuestPage() {
   }
   if (link.status === 'open') return <Reader link={link} />
   return (
-    <main className="page">
+    <main>
       {link.status === 'closed' ? (
         <EmptyHero title={t.closed} body={t.closedBody} />
       ) : link.status === 'busy' ? (

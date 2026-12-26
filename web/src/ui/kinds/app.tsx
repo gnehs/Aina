@@ -199,7 +199,7 @@ function Stage({ store, project, developer, owner }: Opened) {
         <Nothing
           standing={standing ?? 'empty'}
           newest={developer ? app.versions[0] : undefined}
-          // The strip above has the two buttons then.
+          // The card at the foot has the two buttons then.
           asked={asked !== undefined}
           broken={broken}
           owner={owner}
