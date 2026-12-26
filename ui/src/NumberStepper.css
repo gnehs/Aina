@@ -32,8 +32,9 @@
       display: grid;
       place-items: center;
       flex: none;
+      position: relative;
       width: 38px;
-      min-height: 38px;
+      min-height: var(--aina-control-height);
       padding: 0;
       border: 1px solid var(--aina-line-strong);
       border-radius: var(--aina-radius-m);
@@ -64,7 +65,12 @@
       }
       @media (pointer: coarse) {
         width: 44px;
-        min-height: 44px;
+        /* 44px to a finger, whatever is drawn. */
+        &::after {
+          content: "";
+          position: absolute;
+          inset: -3px -1px;
+        }
       }
     }
   }

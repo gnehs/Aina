@@ -10,7 +10,7 @@
     :where(select:not([class*="aina-"], [class*="univer-"], :not(html)[class*="univer-"] *, [multiple], [size])) {
     appearance: none;
     box-sizing: border-box;
-    min-height: 38px;
+    min-height: var(--aina-control-height);
     padding: 0 28px 0 12px;
     border: 1px solid var(--aina-line-strong);
     border-radius: var(--aina-radius-m);
@@ -34,9 +34,6 @@
     }
     @media (pointer: fine) {
       font-size: var(--aina-text-control);
-    }
-    @media (pointer: coarse) {
-      min-height: 44px;
     }
     /* The gradients are the arrow, and forced colors drop them. */
     @media (forced-colors: active) {

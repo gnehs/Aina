@@ -44,6 +44,9 @@
     --aina-space-5: 28px;
     --aina-space-6: 44px;
 
+    /* A button and a field side by side are one height. */
+    --aina-control-height: 34px;
+
     --aina-radius-s: 6px;
     --aina-radius-m: 8px;
     --aina-radius-l: 14px;
@@ -58,6 +61,11 @@
     --aina-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --aina-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     --aina-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  @media (pointer: coarse) {
+    :root {
+      --aina-control-height: 40px;
+    }
   }
   @media (max-width: 767px) {
     :root {

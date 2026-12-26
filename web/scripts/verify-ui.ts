@@ -593,6 +593,33 @@ async function gallery(browser: Browser) {
     await frame.getByText('找不到欄位「日期」').waitFor()
   })
 
+  await step(page, '輸入框、下拉選單和按鈕同高，滑鼠和手指都是', async () => {
+    const phone = await open(browser, 'phone-light')
+    const cases = [
+      [page, 34],
+      [phone, 40],
+    ] as const
+    for (const [on, height] of cases) {
+      for (const at of ['fields', 'dates', 'controls', 'search']) {
+        const odd = await (await show(on, at)).evaluate(
+          ({ height }) =>
+            [
+              ...document.querySelectorAll<HTMLElement>(
+                '.aina-button:not([data-small], [data-wide]), .aina-input:not(textarea), select, .aina-search:not(:has(.aina-search-chip)), .aina-stepper > button',
+              ),
+            ]
+              // The month and year over a calendar are as high as the arrows beside them.
+              .filter((el) => !el.closest('.aina-calendar-jump'))
+              .filter((el) => el.checkVisibility() && el.offsetHeight !== height)
+              .map((el) => `${el.className || el.tagName} ${el.offsetHeight}px`),
+          { height },
+        )
+        assert(!odd.length, `${at}, not ${height}px: ${odd.join(', ')}`)
+      }
+    }
+    await phone.context().close()
+  })
+
   await step(page, '手機上的表格變成卡片，還是表格', async () => {
     const phone = await open(browser, 'phone-light')
     const frame = await show(phone, 'data')
