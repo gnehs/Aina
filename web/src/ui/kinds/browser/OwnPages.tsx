@@ -2,7 +2,7 @@ import { AinaIcon, Button } from '@aina/ui'
 import { noAutofill } from '@aina/ui/no-autofill'
 /** What stands where a page would: a new tab, and a page that did not open. */
 import { isComposing } from '@ui-sdk/core'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import type { Trouble } from '../../../../../server/src/core/browse-view'
 import { text } from '../../../text'
 import { SearchIcon } from '../../parts'
@@ -11,7 +11,7 @@ import { hostOf } from './shown-url'
 
 const t = text.browser
 
-export function NewTab({ onGo }: { onGo: (url: string) => void }) {
+export function NewTab({ onGo, children }: { onGo: (url: string) => void; children?: ReactNode }) {
   const [words, setWords] = useState('')
   return (
     <div className="browser-new">
@@ -39,6 +39,7 @@ export function NewTab({ onGo }: { onGo: (url: string) => void }) {
           }}
         />
       </form>
+      {children}
     </div>
   )
 }

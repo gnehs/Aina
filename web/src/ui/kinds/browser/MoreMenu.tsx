@@ -54,6 +54,7 @@ export function MoreMenu({
   canClear,
   wide,
   toolsOpen,
+  onHistory,
   trigger,
   page,
   onAdd,
@@ -77,6 +78,8 @@ export function MoreMenu({
   trigger: RefObject<HTMLButtonElement | null>
   page: PageActions
   onAdd: () => void
+  /** null: there is nobody's history to look at here. */
+  onHistory: (() => void) | null
   onTools: () => void
   onWide: (wide: boolean) => void
   onClear: () => void
@@ -130,6 +133,15 @@ export function MoreMenu({
               <AinaIcon name="add" />
             </MenuItemIcon>
             {t.newTab}
+          </MenuItem>
+        ) : null}
+        {onHistory ? (
+          <MenuItem value="history" className="aina-menu-item" onSelect={onHistory}>
+            <MenuItemIcon className="aina-menu-icon">
+              <AinaIcon name="history" />
+            </MenuItemIcon>
+            {t.history.title}
+            {keys ? <span className="menu-shortcut">{shortcutLabel(isMac() ? 'Y' : 'H', isMac())}</span> : null}
           </MenuItem>
         ) : null}
         {control && opened && !compact && !tab.app ? (

@@ -743,8 +743,10 @@
   align-content: start;
   justify-items: center;
   padding: clamp(24px, 22cqb, 200px) 20px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 
-  & form {
+  & > form {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -760,12 +762,12 @@
     }
   }
 
-  & svg {
+  & > form svg {
     flex: none;
     color: var(--aina-icon);
   }
 
-  & input {
+  & > form input {
     flex: 1;
     min-inline-size: 0;
     block-size: 100%;

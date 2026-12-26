@@ -1,0 +1,154 @@
+/* A new tab's sites, and the history. */
+.browser-places {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  inline-size: min(560px, 100%);
+  margin-block: 28px 20px;
+}
+
+.browser-sites {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 4px;
+  inline-size: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.browser-site {
+  position: relative;
+  min-inline-size: 0;
+
+  & .browser-site-more {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+    inline-size: 28px;
+    block-size: 28px;
+    min-block-size: 0;
+    color: var(--aina-ink-subtle);
+  }
+}
+
+.browser-site-go {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  padding: 14px 8px 10px;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--aina-paper-side);
+  }
+}
+
+.browser-site-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 50%;
+  background: var(--aina-paper-side);
+  color: var(--aina-icon);
+
+  & .browser-icon,
+  & svg {
+    inline-size: 20px;
+    block-size: 20px;
+  }
+}
+
+.browser-site-go:hover .browser-site-icon {
+  background: var(--aina-paper);
+}
+
+.browser-site-name,
+.browser-history-title,
+.browser-history-url {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.browser-site-name {
+  max-inline-size: 100%;
+  font-size: 13px;
+}
+
+@media (pointer: coarse) {
+  .browser-site .browser-site-more {
+    inline-size: 36px;
+    block-size: 36px;
+  }
+}
+
+.browser-history {
+  display: grid;
+  gap: 12px;
+
+  & h3 {
+    margin: 4px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--aina-ink-subtle);
+  }
+
+  & ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
+.browser-history-go {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  min-inline-size: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--aina-paper-side);
+  }
+}
+
+.browser-history-url {
+  grid-column: 2;
+  font-size: 12px;
+  color: var(--aina-ink-subtle);
+}
+
+.browser-history-time {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--aina-ink-subtle);
+}
+
+.browser-history-empty {
+  padding-block: 32px;
+  text-align: center;
+}

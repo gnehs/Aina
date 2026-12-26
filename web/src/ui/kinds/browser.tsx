@@ -21,6 +21,7 @@ import { ApprovalCard, ChooserCard, type DeskAgent, DialogCard, HelpCard } from 
 import { DevTools } from './browser/DevTools'
 import { DevtoolsLogs } from './browser/devtools-log'
 import { FindBar } from './browser/FindBar'
+import { History, type Open } from './browser/History'
 import { type LiveView, useLive } from './browser/live'
 import { MoreMenu, zoomFrom } from './browser/MoreMenu'
 import { Omnibox } from './browser/Omnibox'
@@ -33,6 +34,7 @@ import { hostOf } from './browser/shown-url'
 import type { Tab } from './browser/TabIcon'
 import { TabList } from './browser/TabList'
 import { type TabActions, TabStrip } from './browser/TabStrip'
+import { TopSites } from './browser/TopSites'
 import { afterClosing } from './browser/tab-order'
 import { Wipe } from './browser/Wipe'
 
@@ -361,12 +363,33 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
     find,
   }
   const [clearing, setClearing] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  /** Counts what changed a new tab's sites from outside it. */
+  const [places, setPlaces] = useState(0)
+  /** Here when the tab in front is the person's to work and can go anywhere, else in a new one. */
+  const open: Open = (url, here) => {
+    const into = control && tab && !tab.app ? tab : undefined
+    if (!here) return void visit(url, { beside: tabId, show: false })
+    setHistoryOpen(false)
+    if (into) toPage()
+    void visit(url, { into, beside: tabId })
+  }
+  const closeHistory = () => {
+    setHistoryOpen(false)
+    setPlaces((n) => n + 1)
+  }
 
   /** Answers whether it was done. What was not goes on to the page, or to the person's own browser. */
   const shortcut = (what: Shortcut, inPage: boolean): boolean => {
     if (what === 'address') {
       address.current?.focus()
       address.current?.select()
+      return true
+    }
+    if (what === 'history') {
+      // Over an agent's tab the key is left to the person's own browser.
+      if (retired || (tab && !control)) return false
+      setHistoryOpen(true)
       return true
     }
     if (!tab?.url || !control) return false
@@ -519,6 +542,7 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
             trigger={more}
             page={page}
             onAdd={actions.add}
+            onHistory={retired ? null : () => setHistoryOpen(true)}
             onTools={() => showTools(!toolsOpen)}
             onWide={setWideAnyway}
             onClear={() => setClearing(true)}
@@ -589,7 +613,11 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
           ) : retired ? (
             <p className="browser-over muted">{t.retired}</p>
           ) : (
-            <NewTab key={tabId} onGo={(url) => void goTo(url)} />
+            <NewTab key={tabId} onGo={(url) => void goTo(url)}>
+              {!tab || control ? (
+                <TopSites projectId={projectId} version={places} onOpen={open} onHistory={() => setHistoryOpen(true)} />
+              ) : null}
+            </NewTab>
           )}
           {findOpen ? (
             <FindBar
@@ -645,7 +673,13 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
         onInspect={() => showTools(true)}
         returnTo={() => (coarse ? null : field.current)}
       />
-      <Wipe projectId={projectId} open={clearing} onClose={() => setClearing(false)} />
+      <Wipe
+        projectId={projectId}
+        open={clearing}
+        onClose={() => setClearing(false)}
+        onWiped={() => setPlaces((n) => n + 1)}
+      />
+      <History projectId={projectId} open={historyOpen} onClose={closeHistory} onOpen={open} />
     </section>
   )
 }

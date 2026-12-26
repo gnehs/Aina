@@ -3155,7 +3155,30 @@ export const text: WebWords = {
 
     wipe: '清除浏览数据',
     wipeTitle: '清除这个项目的浏览数据？',
-    wipeBody: '会关掉所有标签页，并退出登录这个浏览器登录过的网站。不能恢复。只影响你自己的浏览器，动作记录会保留。',
+    wipeBody:
+      '会关掉所有标签页、退出登录这个浏览器登录过的网站，也会清掉浏览记录和常用网站。不能恢复。只影响你自己的浏览器，动作记录会保留。',
+    history: {
+      title: '浏览记录',
+      search: '搜索浏览记录',
+      empty: '还没有浏览记录',
+      none: '找不到符合的记录',
+      remove: (title: string) => `删除“${title}”`,
+      clear: '全部清除',
+      clearTitle: '清除所有浏览记录？',
+      clearBody: '只清除你在这个项目的浏览记录。不会退出登录网站，也不会关掉标签页。不能恢复。',
+      more: '加载更多',
+    },
+    sites: {
+      label: '常用网站',
+      add: '添加网站',
+      address: '网址',
+      confirm: '添加',
+      invalid: '请输入网址，例如 example.com',
+      options: (name: string) => `${name} 的选项`,
+      pin: '固定',
+      unpin: '取消固定',
+      remove: '移除',
+    },
     wiped: '已清除浏览数据',
 
     badge: { needs: '等你处理', acting: '操作中', others: '有人在用' },
