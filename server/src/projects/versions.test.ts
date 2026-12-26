@@ -134,9 +134,11 @@ test('a calendar follows the other projects while the file of one cannot be open
     expect(String(logged.mock.calls[0]?.[0])).toContain(broken)
     // Every page asks every two seconds, so what each try opened has to be closed again.
     const files = () => readdirSync('/dev/fd').length
+    // What tests before this one left behind is closed whenever memory is collected: now, not while counting.
+    Bun.gc(true)
     const before = files()
     for (let i = 0; i < 20; i++) await ask([projectId])
-    expect(files()).toBe(before)
+    expect(files()).toBeLessThanOrEqual(before)
     // A tree that is on the screen and cannot be read is still a failure.
     await expect(ask([broken])).rejects.toThrow()
 
