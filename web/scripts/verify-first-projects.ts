@@ -237,7 +237,7 @@ await step(page, '行程總覽、每日行程、資料庫的表格、圖庫和�
   await shot(page, 'database-places')
   const view = async (name: string) => {
     await main.getByRole('button', { name: /^版面：/ }).click()
-    await page.getByRole('menuitemradio', { name, exact: true }).click()
+    await page.locator('.db-view-list').getByRole('button', { name, exact: true }).click()
   }
   await view('圖庫')
   await shot(page, 'database-gallery')

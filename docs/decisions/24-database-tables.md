@@ -10,11 +10,11 @@
 - 刪除的表可以復原，欄位、列和檢視一起回來。
 - 資料庫只有一張表時，關聯、文件嵌入和搜尋結果都只寫資料庫的名稱。有好幾張時寫「資料庫・資料表」。
 
-![分頁是資料表，檢視是工具列最左邊的一顆選單](assets/database-tables.png)
+![分頁是資料表，檢視是工具列最左邊的一顆按鈕](assets/database-tables.png)
 
 ![分頁的選單](assets/database-tables-menu.png)
 
-![檢視的選單，新增檢視在第二層](assets/database-tables-views.png)
+![檢視的清單，拖右邊的把手排序](assets/database-tables-views.png)
 
 ![手機、深色](assets/database-tables-mobile-dark.png)
 

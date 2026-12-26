@@ -982,9 +982,7 @@
 }
 
 .db-view-on {
-  display: flex;
   margin-inline-start: auto;
-  padding-inline-start: 12px;
 }
 
 .db-view-actions {
@@ -1879,10 +1877,11 @@ button.db-goto {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  button.db-field-grip:hover {
+  button.db-grip:hover {
     color: var(--aina-icon-strong);
   }
 
+  button.db-view-pick:hover,
   button.db-goto:hover {
     background: var(--aina-hover);
   }
@@ -1925,7 +1924,7 @@ button.db-goto {
   inline-size: 380px;
   max-inline-size: calc(100vw - 24px);
 
-  &:has(.db-fields) {
+  &:has(.db-fields, .db-view-list) {
     inline-size: 280px;
   }
 }
@@ -2141,7 +2140,9 @@ button.db-goto {
   inline-size: auto;
 }
 
-.db-fields {
+/* A list with grips (sorting.tsx). */
+
+.db-sorted {
   /* The rows' places are measured from it while one is dragged. */
   position: relative;
   max-block-size: 50dvh;
@@ -2162,19 +2163,55 @@ button.db-goto {
       background: var(--aina-paper-raised);
       box-shadow: var(--aina-shadow-pop);
 
-      & .db-field-grip {
+      & .db-grip {
         color: var(--aina-icon-strong);
       }
     }
   }
 
-  & .db-check-line {
+  & .db-check-line,
+  & .db-view-pick {
     flex: 1;
     min-inline-size: 0;
   }
 }
 
-.db-field-grip {
+.db-view-list {
+  /* A line's highlight reaches as far as the panel's own margin. */
+  margin-inline: -6px;
+}
+
+.db-view-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  background: none;
+  color: var(--aina-ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+
+  & > svg {
+    flex: none;
+    inline-size: 16px;
+    block-size: 16px;
+    color: var(--aina-icon-strong);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--aina-accent);
+    outline-offset: -2px;
+  }
+  @media (pointer: coarse) {
+    min-block-size: 44px;
+  }
+}
+
+.db-grip {
   display: grid;
   flex: none;
   place-items: center;
@@ -2272,20 +2309,21 @@ button.db-goto {
 }
 
 .db-option-list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  /* Room for what is drawn around a field with the focus. */
+  margin: -4px;
+  padding: 4px;
 
   & li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) 84px auto auto auto;
-    align-items: center;
     gap: 4px;
+    /* Not a gap between the lines: what steps aside for a dragged line goes as far as it is high. */
+    padding-block: 3px;
   }
-  & .aina-icon-button:disabled {
-    color: var(--aina-line-strong);
+  & .aina-input {
+    flex: 1;
+    min-inline-size: 0;
+  }
+  & .aina-select {
+    flex: 0 0 84px;
   }
 }
 
@@ -2317,13 +2355,6 @@ button.db-goto {
     }
     & > :nth-child(3):not(.aina-icon-button) {
       grid-column: 1 / 3;
-    }
-  }
-  .db-option-list li {
-    grid-template-columns: auto minmax(0, 1fr) 76px auto;
-
-    & .aina-icon-button:nth-of-type(-n + 2) {
-      display: none;
     }
   }
 }

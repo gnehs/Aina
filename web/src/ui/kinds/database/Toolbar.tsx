@@ -17,8 +17,9 @@ import {
   type ViewConfig,
 } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
-import { Fields, useAskedOrder } from './Fields'
+import { Fields } from './Fields'
 import type { ViewPatch } from './session'
+import { useAskedOrder } from './sorting'
 import { type PopoverController, ToolPopover } from './ToolPopover'
 import { keepComposing, TypeIcon } from './values'
 

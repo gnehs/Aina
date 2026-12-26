@@ -550,7 +550,7 @@ function OpenTable({
               config={config}
               editable={editable}
               onSelect={(viewId) => look.select(viewId)}
-              onChange={(change) => void changeView(change)}
+              onChange={changeView}
               onView={setView}
             />
           }

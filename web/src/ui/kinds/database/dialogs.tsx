@@ -21,6 +21,7 @@ import { type Column, nextColor, type OptionColor, optionColors } from '../../..
 import { text } from '../../../text'
 import { GuardedDialog } from '../../GuardedDialog'
 import type { ColumnOp, Preview } from './session'
+import { Grip, moved, sorts, useSorting } from './sorting'
 import { type TableChoice, TableSelect } from './Toolbar'
 import { keepComposing } from './values'
 
@@ -157,7 +158,7 @@ export function ConfirmChange({
   )
 }
 
-type Draft = { readonly key: string; readonly from?: string; readonly name: string; readonly color: OptionColor }
+type Draft = { readonly id: string; readonly from?: string; readonly name: string; readonly color: OptionColor }
 
 export function OptionsDialog({
   column,
@@ -193,22 +194,18 @@ function OptionsForm({
 }: Omit<Parameters<typeof OptionsDialog>[0], 'column'> & { column: Column; onDirty: (dirty: boolean) => void }) {
   const o = t.options
   const [began] = useState<readonly Draft[]>(() =>
-    column.options.map((x) => ({ key: x.id, from: x.id, name: x.name, color: x.color })),
+    column.options.map((x) => ({ id: x.id, from: x.id, name: x.name, color: x.color })),
   )
   const [list, setList] = useState(began)
   const dirty = JSON.stringify(list) !== JSON.stringify(began)
   useLayoutEffect(() => onDirty(dirty), [dirty, onDirty])
   const [wrong, setWrong] = useState(false)
   const errorId = useId()
-  const patch = (key: string, change: Partial<Draft>) => {
+  const patch = (id: string, change: Partial<Draft>) => {
     setWrong(false)
-    setList((now) => now.map((d) => (d.key === key ? { ...d, ...change } : d)))
+    setList((now) => now.map((d) => (d.id === id ? { ...d, ...change } : d)))
   }
-  const swap = (i: number, by: number) =>
-    setList((now) => {
-      const [a, b] = [now[i], now[i + by]]
-      return a && b ? now.with(i, b).with(i + by, a) : now
-    })
+  const [lines, status] = useSorting(list, (id, after) => setList((now) => moved(now, { id, after })))
   return (
     <form
       className="aina-form"
@@ -224,9 +221,10 @@ function OptionsForm({
     >
       <DialogDescription className="aina-dialog-description">{o.description}</DialogDescription>
       {list.length === 0 ? <p className="muted">{o.empty}</p> : null}
-      <ul className="db-option-list">
+      {status}
+      <ul ref={lines} className="db-option-list db-sorted" data-scrolls="">
         {list.map((d, i) => (
-          <li key={d.key}>
+          <li key={d.id} {...sorts(d.id)}>
             <span className="db-chip db-swatch" data-color={d.color} aria-hidden="true" />
             <input
               className="aina-input"
@@ -237,13 +235,13 @@ function OptionsForm({
               // biome-ignore lint/a11y/noAutofocus: only a line the person just added is empty
               autoFocus={d.name === ''}
               onKeyDown={keepComposing}
-              onChange={(e) => patch(d.key, { name: e.currentTarget.value })}
+              onChange={(e) => patch(d.id, { name: e.currentTarget.value })}
             />
             <select
               className="aina-input aina-select"
               aria-label={o.color(d.name)}
               value={d.color}
-              onChange={(e) => patch(d.key, { color: optionColors.find((c) => c === e.currentTarget.value) ?? 'gray' })}
+              onChange={(e) => patch(d.id, { color: optionColors.find((c) => c === e.currentTarget.value) ?? 'gray' })}
             >
               {optionColors.map((c) => (
                 <option key={c} value={c}>
@@ -251,15 +249,10 @@ function OptionsForm({
                 </option>
               ))}
             </select>
-            <IconButton label={o.up(d.name)} disabled={i === 0} onClick={() => swap(i, -1)}>
-              <AinaIcon name="arrow-up" />
-            </IconButton>
-            <IconButton label={o.down(d.name)} disabled={i === list.length - 1} onClick={() => swap(i, 1)}>
-              <AinaIcon name="arrow-down" />
-            </IconButton>
-            <IconButton label={o.remove(d.name)} onClick={() => setList(list.filter((x) => x.key !== d.key))}>
+            <IconButton label={o.remove(d.name)} onClick={() => setList(list.filter((x) => x.id !== d.id))}>
               <AinaIcon name="trash-bin-minimalistic" />
             </IconButton>
+            {list.length > 1 ? <Grip label={o.moveOf(d.name)} /> : null}
           </li>
         ))}
       </ul>
@@ -272,12 +265,7 @@ function OptionsForm({
         className="db-start"
         small
         variant="subtle"
-        onClick={() =>
-          setList([
-            ...list,
-            { key: `new-${Date.now()}`, name: '', color: nextColor(list.map((d) => ({ ...d, id: d.key }))) },
-          ])
-        }
+        onClick={() => setList([...list, { id: `new-${Date.now()}`, name: '', color: nextColor(list) }])}
       >
         <AinaIcon name="add" />
         {o.add}
