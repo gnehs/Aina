@@ -16,7 +16,7 @@
   <a href="https://aina.gnehs.net/#film">操作影片</a> ·
   <a href="#開始使用">開始使用</a> ·
   <a href="docs/guide/zh-TW/README.md">使用說明</a> ·
-  <a href="docs/v0.4.md">接下來可能做的</a>
+  <a href="docs/v0.4.md#ideas">接下來可能做的</a>
 </p>
 
 ![行程表裡有 Agent 填進去的景點，旁邊的修改紀錄寫著它改了什麼、為什麼改，每一筆都能撤銷](docs/images/zh-TW/hero.webp)
