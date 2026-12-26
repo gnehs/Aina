@@ -3,6 +3,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/r
 import { useRef } from 'react'
 import { ancestorsOf, type NodeId, nodeKey, type Project } from '../../domain'
 import { useNewDrafts } from '../../state/drafts'
+import { useNoticeMark } from '../../state/notices'
 import type { Route } from '../../state/router'
 import { getWorkspace, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -29,6 +30,7 @@ export function Switcher({ route, project }: { route: Route; project?: Project }
       me,
       useWorkspace((s) => s.projects),
     ).size > 0
+  const mark = useNoticeMark()
   const open = usePanel('drawer')
   const panel = useRef<HTMLDivElement>(null)
 
@@ -55,14 +57,16 @@ export function Switcher({ route, project }: { route: Route; project?: Project }
         className="crumb-switch"
         aria-label={
           project
-            ? (newDrafts ? text.sidebar.switcherWithNew : text.sidebar.switcher)(project.name)
+            ? (mark ? text.notices.switcher[mark] : newDrafts ? text.sidebar.switcherWithNew : text.sidebar.switcher)(
+                project.name,
+              )
             : text.sidebar.switch
         }
       >
         {project ? <ProjectIcon project={project} size={14} /> : null}
         <span className="crumb-name">{project ? project.name : text.sidebar.switch}</span>
         <AinaIcon name="alt-arrow-down" />
-        {newDrafts ? <span className="new-dot" aria-hidden="true" /> : null}
+        {mark || newDrafts ? <span className="new-dot" aria-hidden="true" /> : null}
       </PopoverTrigger>
       <PopoverContent ref={panel} className="aina-popover switcher" align="start" sideOffset={4} initialFocus={landing}>
         <PopoverTitle className="visually-hidden">{text.sidebar.label}</PopoverTitle>

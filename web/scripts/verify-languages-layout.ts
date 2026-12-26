@@ -442,6 +442,9 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
       ...paths,
       ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
       'calendar-all': '/calendar',
+      notices: '/notices',
+      'notices-errors': '/notices?tab=errors',
+      'notices-changes': '/notices?tab=changes',
     }
     await mine.goto(base + (paths.project ?? '/'))
     await settle(mine)

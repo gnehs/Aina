@@ -1,5 +1,6 @@
 import { Button } from '@aina/ui'
 import { useEffect, useState } from 'react'
+import type { AgentFace } from '../../../../../server/src/core/avatar'
 import { can, isReadOnly, type NodeId, type Project, type TreeNode } from '../../../domain'
 import { useBrowserActivity } from '../../../state/browsers'
 import { navigate } from '../../../state/router'
@@ -47,25 +48,37 @@ export default function Asks({
       ))}
       {page
         ? needs.map((n) => (
-            <Ask
+            <BrowserAsk
               key={n.id}
-              avatar={<AgentAvatar agent={n.agent} size={SIZE} beside />}
-              title={text.browser.needs[n.kind](n.agent.name)}
-              actions={
-                <Button onClick={() => navigate({ name: 'node', projectId: project.id, nodeId: page.id })}>
-                  {text.browser.goSee}
-                </Button>
-              }
-            >
-              {text.main.said(n.message)}
-            </Ask>
+              need={n}
+              onSee={() => navigate({ name: 'node', projectId: project.id, nodeId: page.id })}
+            />
           ))
         : null}
     </div>
   )
 }
 
-function DraftAsk({ project, draft }: { project: Project; draft: NonNullable<Project['draft']> }) {
+/** An agent waits in the browser. Its screen has to be seen to answer, so this only leads there. */
+export function BrowserAsk({
+  need,
+  onSee,
+}: {
+  need: { readonly agent: AgentFace; readonly kind: 'approval' | 'help'; readonly message: string }
+  onSee: () => void
+}) {
+  return (
+    <Ask
+      avatar={<AgentAvatar agent={need.agent} size={SIZE} beside />}
+      title={text.browser.needs[need.kind](need.agent.name)}
+      actions={<Button onClick={onSee}>{text.browser.goSee}</Button>}
+    >
+      {text.main.said(need.message)}
+    </Ask>
+  )
+}
+
+export function DraftAsk({ project, draft }: { project: Project; draft: NonNullable<Project['draft']> }) {
   const { agentName: name, agentSystem, reason, ...picture } = draft
   const me = useWorkspace((s) => s.me)
   return (
@@ -133,7 +146,7 @@ function useAskingApps(project: Project, nodes: readonly TreeNode[], stamp: stri
   }
 }
 
-function AppAsk({ node }: { node: TreeNode }) {
+export function AppAsk({ node }: { node: Pick<TreeNode, 'projectId' | 'id' | 'title'> }) {
   const store = storeOf(node.projectId, node.id)
   const { app } = useAppState(store)
   const choosing = useChoosing(store)

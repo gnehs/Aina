@@ -5,7 +5,16 @@ import { useMemo } from 'react'
 import { groupProjects, type Me, nodeKey, projectKey, sectionOf } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { useInstalled } from '../../state/install'
-import { allCalendarRoute, hrefOf, navigate, openSettings, projectOfRoute, type Route } from '../../state/router'
+import { useNoticeMark, useNotices } from '../../state/notices'
+import {
+  allCalendarRoute,
+  hrefOf,
+  navigate,
+  noticesRoute,
+  openSettings,
+  projectOfRoute,
+  type Route,
+} from '../../state/router'
 import { reloadSaved } from '../../state/unsaved'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -98,6 +107,8 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
         <AinaIcon name="calendar" />
         {text.calendar.title}
       </a>
+
+      <NoticesLink current={route.name === 'notices'} />
 
       <p id={HELP_ID} hidden>
         {text.sidebar.treeHelp}
@@ -285,5 +296,38 @@ function AccountMenu({ me }: { me: Me | null }) {
         </MenuItem>
       </MenuContent>
     </Menu>
+  )
+}
+
+/** To the page of notifications, with how much waits there, or a dot when something only went wrong. */
+function NoticesLink({ current }: { current: boolean }) {
+  const { notices } = useNotices()
+  const mark = useNoticeMark()
+  const waiting = notices?.waiting.length ?? 0
+  return (
+    <a
+      className="sidebar-notices"
+      href={hrefOf(noticesRoute())}
+      aria-current={current ? 'page' : undefined}
+      aria-label={
+        mark === 'waiting' ? text.notices.markWaiting(waiting) : mark ? text.notices.markErrors : text.notices.title
+      }
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return
+        e.preventDefault()
+        setPanel('drawer', false)
+        navigate(noticesRoute())
+      }}
+    >
+      <AinaIcon name="bell" />
+      {text.notices.title}
+      {mark === 'waiting' ? (
+        <span className="count" aria-hidden="true">
+          {waiting}
+        </span>
+      ) : mark ? (
+        <span className="new-dot" aria-hidden="true" />
+      ) : null}
+    </a>
   )
 }

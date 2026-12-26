@@ -27,7 +27,7 @@
     "": "1dc12dc2.34b56556"
   },
   "docs/guide/ja/install.md": {
-    "": "04e74247.492c6eeb"
+    "": "19b17606.e7dda646"
   },
   "docs/guide/ja/terminal.md": {
     "": "a1a912a0.2a19a580"
@@ -48,7 +48,7 @@
     "": "1dc12dc2.5e189c10"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "04e74247.1219e5fc"
+    "": "19b17606.6266dcea"
   },
   "docs/guide/zh-TW/terminal.md": {
     "": "a1a912a0.e2a45050"
@@ -840,6 +840,9 @@
     "notReady.broken": "a9ca7b95.2bfe7c38",
     "notReady.off": "b0023d02.f3c451a0",
     "notReady.settings": "78a8c655.8236edfa",
+    "notices": "4a84288b.572b52af",
+    "notices.openSidebar": "357669d6.d4c9a0c1",
+    "notices.switcher": "9f2673b7.762ff3c7",
     "palette": "60ae5363.1040c1a7",
     "past": "bef89b45.0b54e3a2",
     "projectMenu": "3e837168.bc27e484",
@@ -1097,6 +1100,9 @@
     "notReady.broken": "a9ca7b95.7ac9e2bc",
     "notReady.off": "b0023d02.fbab3e77",
     "notReady.settings": "78a8c655.a0f7b863",
+    "notices": "4a84288b.df89f351",
+    "notices.openSidebar": "357669d6.9007ccd7",
+    "notices.switcher": "9f2673b7.88d2aa6e",
     "palette": "60ae5363.07cf39fc",
     "past": "bef89b45.f51a5c67",
     "projectMenu": "3e837168.7bcc3294",
