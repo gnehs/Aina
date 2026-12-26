@@ -1445,6 +1445,9 @@ export function createChrome(opts: ChromeOptions) {
       else places.remove(address)
       return sitesNow()
     },
+    suggest(typed: string) {
+      return { items: places.suggest(typed).map(keyed) }
+    },
     history(find: string, before: number | null) {
       const { items, next } = places.history(find, before)
       return { items: items.map(keyed), next }

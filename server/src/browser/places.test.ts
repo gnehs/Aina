@@ -2,7 +2,7 @@ import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
-import { createPlaces, keptAddress, placesPolicy } from './places'
+import { createPlaces, keptAddress, placesPolicy, suggest } from './places'
 
 const day = 86_400_000
 const start = Date.UTC(2026, 0, 1)
@@ -171,4 +171,56 @@ test('only web addresses are written down, without names and passwords, and whol
     expect(keptAddress(no)).toBeNull()
   }
   expect(keptAddress(`https://a.test/${'x'.repeat(placesPolicy.url)}`)).toBeNull()
+})
+
+describe('suggestions for what is typed', () => {
+  type Seen = Parameters<typeof suggest>[0] extends Iterable<infer E> ? E : never
+  const seen = (url: string, title: string, { times = 1, ago = 0 } = {}): Seen => ({
+    url,
+    title,
+    times,
+    at: start - ago * day,
+    icon: null,
+  })
+  const found = (visits: Seen[], typed: string, pinned: Parameters<typeof suggest>[1] = []) =>
+    suggest(visits, pinned, typed, start).map((s) => s.url)
+
+  test('the site’s name first, then the start of a word, then anywhere', () => {
+    const inside = seen('https://a.test/', 'digit', { times: 50 })
+    const word = seen('https://b.test/', 'My git notes', { times: 20 })
+    const path = seen('https://c.test/x/gitbook', '丙', { times: 10 })
+    const name = seen('https://www.github.com/', '丁')
+    expect(found([inside, word, path, name], 'GIT')).toEqual([name.url, word.url, path.url, inside.url])
+  })
+
+  test('among equals the one been to more, and lately', () => {
+    const often = seen('https://a.test/news', '甲', { times: 3 })
+    const once = seen('https://b.test/news', '乙', { ago: 1 })
+    const longAgo = seen('https://c.test/news', '丙', { times: 8, ago: 60 })
+    expect(found([once, longAgo, often], 'news')).toEqual([often.url, once.url, longAgo.url])
+  })
+
+  test('every word typed has to be there', () => {
+    const both = seen('https://shop.test/lamps', '橡木立燈')
+    const one = seen('https://shop.test/chairs', '橡木椅')
+    expect(found([both, one], 'shop　立燈')).toEqual([both.url])
+  })
+
+  test('an address written in Chinese is found by it', () => {
+    const lamp = seen(new URL('https://shop.test/商品/橡木').href, '')
+    expect(found([lamp], '商品')).toEqual([lamp.url])
+  })
+
+  test('what the person added is found without ever having been there, and once when they have', () => {
+    const own = { url: 'https://recipes.test/', title: '食譜', icon: null }
+    expect(found([], '食譜', [own])).toEqual([own.url])
+    expect(found([seen(own.url, '家常食譜')], 'recipes', [own])).toEqual([own.url])
+  })
+
+  test('six at most, and nothing for nothing typed', () => {
+    const many = Array.from({ length: 9 }, (_, i) => seen(`https://a.test/${i}`, '頁'))
+    expect(found(many, '頁')).toHaveLength(6)
+    expect(found(many, '')).toEqual([])
+    expect(found(many, ' 　 ')).toEqual([])
+  })
 })

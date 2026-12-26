@@ -1466,6 +1466,10 @@ export function createBrowser(deps: BrowserDeps) {
       const { value } = await ask('history', { profile: mine(h).key, ...input })
       return value
     },
+    async suggest(h: Handle, typed: string) {
+      const { value } = await ask('suggest', { profile: mine(h).key, typed })
+      return value
+    },
     async forgetHistory(h: Handle, url: string | null) {
       await ask('forget_history', { profile: mine(h).key, url })
       return {}

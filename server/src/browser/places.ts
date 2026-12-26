@@ -3,7 +3,7 @@
  * profile's folder, so clearing the browser clears them (docs/decisions/77-browser-places.md).
  */
 import { readFileSync } from 'node:fs'
-import type { Site, Visit } from './protocol'
+import type { Site, Suggestion, Visit } from './protocol'
 import { plain } from './shown'
 
 export const placesPolicy = {
@@ -22,6 +22,7 @@ export const placesPolicy = {
   namingMs: 10_000,
   writeMs: 1_000,
   page: 100,
+  suggested: 6,
 } as const
 
 /** `icon`: the name of its file in the icons' folder, never the key a page of aina asks by. */
@@ -42,6 +43,9 @@ export function keptAddress(url: string, redact: (s: string) => string = (s) => 
 /** What counts as one site. */
 const siteOf = (url: string): string => new URL(url).host.replace(/^www\./, '')
 
+/** How much the times somebody went somewhere count now. */
+const weightOf = (v: Readonly<Entry>, now: number) => v.times * 2 ** ((v.at - now) / placesPolicy.halfLifeMs)
+
 /** The sites of a new tab: the person's own first, then those they have been to most, lately. */
 export function topSites(
   visits: Iterable<Readonly<Entry>>,
@@ -54,7 +58,7 @@ export function topSites(
   const byUrl = new Map<string, Readonly<Entry>>()
   for (const v of visits) {
     byUrl.set(v.url, v)
-    const weight = v.times * 2 ** ((v.at - now) / placesPolicy.halfLifeMs)
+    const weight = weightOf(v, now)
     const key = siteOf(v.url)
     const seen = sites.get(key) ?? { weight: 0, best: v, bestWeight: 0, icon: null }
     sites.set(key, seen)
@@ -77,6 +81,51 @@ export function topSites(
       return { url: to.url, title: to.title, icon: to.icon ?? seen.icon, pinned: false }
     })
   return [...own, ...often].slice(0, placesPolicy.shown)
+}
+
+/** Whether `word` begins the text, or a run of letters and numbers in it. */
+function startsRun(text: string, word: string): boolean {
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    if (at === 0 || !/[\p{L}\p{N}]$/u.test(text.slice(Math.max(0, at - 2), at))) return true
+  }
+  return false
+}
+
+/**
+ * The pages offered while an address is typed, out of where the person has been and what they added
+ * themselves. Every word typed has to be in one. Those a word of which begins the site's name come
+ * first, then those where one begins some run of the title or address; then the ones been to most, lately.
+ */
+export function suggest(
+  visits: Iterable<Readonly<Entry>>,
+  pinned: readonly Pinned[],
+  typed: string,
+  now: number,
+): Suggestion[] {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const pages = new Map<string, Readonly<Entry>>()
+  for (const p of pinned) pages.set(p.url, { ...p, at: 0, times: 0 })
+  for (const v of visits) {
+    const own = pages.get(v.url)
+    pages.set(v.url, { ...v, title: v.title || own?.title || '', icon: v.icon ?? own?.icon ?? null })
+  }
+  const found: { page: Readonly<Entry>; rank: number; weight: number }[] = []
+  for (const page of pages.values()) {
+    const texts = [page.title, page.url, readable(page.url)].map((s) => s.toLowerCase())
+    if (!words.every((w) => texts.some((s) => s.includes(w)))) continue
+    const names = [new URL(page.url).host, siteOf(page.url)]
+    const rank = words.some((w) => names.some((s) => s.startsWith(w)))
+      ? 0
+      : words.some((w) => texts.some((s) => startsRun(s, w)))
+        ? 1
+        : 2
+    found.push({ page, rank, weight: weightOf(page, now) })
+  }
+  return found
+    .sort((a, b) => a.rank - b.rank || b.weight - a.weight || b.page.at - a.page.at)
+    .slice(0, placesPolicy.suggested)
+    .map(({ page: { url, title, icon } }) => ({ url, title, icon }))
 }
 
 const isIcon = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{24}$/.test(v)
@@ -207,6 +256,10 @@ export function createPlaces(
       })
       const items = found.slice(0, placesPolicy.page).map(({ url, title, at, icon }) => ({ url, title, at, icon }))
       return { items, next: found.length > items.length ? (items.at(-1)?.at ?? null) : null }
+    },
+    suggest(typed: string): Suggestion[] {
+      prune()
+      return suggest(visits.values(), pinned, typed, Date.now())
     },
     /** One address, or all of them. */
     forget(url: string | null) {

@@ -297,21 +297,24 @@ describe('who may use the browser', () => {
     program.answers.sites = () => ({ sites: [], visited: false })
     program.answers.set_site = () => ({ sites: [], visited: false })
     program.answers.history = () => ({ items: [], next: null })
+    program.answers.suggest = () => ({ items: [] })
     const calls = [
       ['browser.sites', {}],
       ['browser.set_site', { url: 'https://shop.test/', to: 'pin' }],
       ['browser.history', {}],
       ['browser.forget_history', { url: null }],
+      ['browser.suggest', { typed: 'shop' }],
     ] as const
     const mcp = await w.mcp(session)
     const listed = (await mcp.tools()).join()
     await mcp.close()
-    expect(listed).not.toMatch(/sites|set_site|history/)
+    expect(listed).not.toMatch(/sites|set_site|history|browser_suggest/)
     for (const [action, input] of calls) {
       const asAgent = await w.invoke(session, action, { projectId: project, ...input })
       expect([action, codeOf(asAgent)]).toEqual([action, 'not_found'])
     }
     expect(program.names()).not.toContain('history')
+    expect(program.names()).not.toContain('suggest')
     // Each is answered from their own browser, and a request cannot say whose.
     for (const who of [ann, bob, boss]) {
       for (const [action, input] of calls) {

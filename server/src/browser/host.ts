@@ -206,6 +206,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     sites: async (i) => chromeOf(i.profile).sites(),
     set_site: async (i) => chromeOf(i.profile).setSite(i.url, i.to),
     history: async (i) => chromeOf(i.profile).history(i.find, i.before),
+    suggest: async (i) => chromeOf(i.profile).suggest(i.typed),
     forget_history: async (i) => {
       chromeOf(i.profile).forget(i.url)
       return {}

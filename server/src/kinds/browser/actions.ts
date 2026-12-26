@@ -403,6 +403,17 @@ export const browserHistory = defineAction({
   run: ({ handle, services }, i) => services.browser.person.history(handle, { find: i.find, before: i.before }),
 })
 
+export const browserSuggest = defineAction({
+  ...own,
+  name: 'browser.suggest',
+  summary: said.suggest,
+  role: 'view',
+  mutates: false,
+  input: z.object({ ...project, typed: z.string().max(200) }),
+  example: { projectId: exampleProject, typed: 'exa' },
+  run: ({ handle, services }, i) => services.browser.person.suggest(handle, i.typed),
+})
+
 export const browserForgetHistory = defineAction({
   ...own,
   name: 'browser.forget_history',
