@@ -35,7 +35,9 @@
 .share-add-box {
   display: flex;
   flex: 1;
+  box-sizing: border-box;
   min-width: 0;
+  min-height: var(--aina-control-height);
   border: 1px solid var(--aina-line-strong);
   border-radius: var(--aina-radius-m);
   background: var(--aina-paper);
@@ -77,6 +79,11 @@
   }
 }
 
+/* The role stands inside the box, so the box's own height counts. */
+.share-add-box > .aina-select.quiet-select {
+  min-height: 0;
+}
+
 /* The list of people to add, under the field or, on a phone, in a sheet that stays above the keyboard. */
 
 .share-add-open {
@@ -97,7 +104,6 @@
 
   @media (pointer: coarse) {
     width: 44px;
-    min-height: 44px;
   }
 }
 
@@ -130,7 +136,7 @@
       box-sizing: border-box;
       flex: none;
       width: 100%;
-      min-height: 46px;
+      min-height: var(--aina-control-height);
       margin-bottom: 8px;
       padding: 0 12px;
       border: 1px solid var(--aina-line-strong);

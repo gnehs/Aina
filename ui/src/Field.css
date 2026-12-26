@@ -53,7 +53,7 @@
     display: block;
     width: 100%;
     min-width: 0;
-    min-height: 38px;
+    min-height: var(--aina-control-height);
     padding: 0 12px;
     border: 1px solid var(--aina-line-strong);
     border-radius: var(--aina-radius-m);
@@ -82,9 +82,6 @@
     }
     @media (pointer: fine) {
       font-size: var(--aina-text-control);
-    }
-    @media (pointer: coarse) {
-      min-height: 44px;
     }
   }
   .aina-inline > .aina-input {

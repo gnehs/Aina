@@ -12,7 +12,7 @@
     align-items: center;
     width: 100%;
     min-width: 0;
-    min-height: 38px;
+    min-height: var(--aina-control-height);
     box-sizing: border-box;
     padding-inline-end: 2px;
     border: 1px solid var(--aina-line-strong);
@@ -37,9 +37,6 @@
     @media (pointer: fine) {
       font-size: var(--aina-text-control);
     }
-    @media (pointer: coarse) {
-      min-height: 46px;
-    }
     @media (forced-colors: active) {
       &:has(.aina-search-input:focus) {
         outline: 2px solid Highlight;
@@ -54,7 +51,7 @@
     flex: 1 1 0;
     min-width: 0;
     width: 100%;
-    min-height: 36px;
+    min-height: calc(var(--aina-control-height) - 2px);
     padding: 0 0 0 11px;
     border: 0;
     outline: none;
@@ -64,9 +61,6 @@
     text-overflow: ellipsis;
     &::placeholder {
       color: var(--aina-ink-subtle);
-    }
-    @media (pointer: coarse) {
-      min-height: 44px;
     }
   }
   .aina-search-chips {
@@ -135,7 +129,7 @@
     }
     @media (pointer: coarse) {
       width: 44px;
-      height: 44px;
+      height: calc(var(--aina-control-height) - 2px);
     }
   }
   .aina-search-remove {
@@ -200,6 +194,7 @@
       & .aina-search-input {
         flex: none;
         box-sizing: border-box;
+        min-height: var(--aina-control-height);
         margin-bottom: 8px;
         border: 1px solid var(--aina-line-strong);
         border-radius: var(--aina-radius-m);
