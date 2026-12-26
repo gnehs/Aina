@@ -393,8 +393,18 @@ function OpenTable({
     setBusy(false)
     setConfirm(null)
     if (!done) return
+    // Open until now: whoever says no, or whose change did not arrive, still has what they filled in.
+    if (op.op === 'set_options') setOptions((open) => (open === column.id ? null : open))
     if (op.op === 'retype') undoable(t.columnMenu.retyped(column.name, t.types[op.type]), step)
     if (op.op === 'delete') undoable(t.columnMenu.deleted(column.name), step)
+  }
+
+  /** What is asked about the options is asked in their dialog, so that it lies over it. */
+  const overOptions = confirm?.op.op === 'set_options' && confirm.column.id === options
+  const confirming = {
+    busy,
+    onCancel: () => setConfirm(null),
+    onConfirm: (p: Pending) => void changeColumn(p.column, p.op, p.preview),
   }
 
   const changeView = async (change: ViewChange) => {
@@ -763,16 +773,12 @@ function OpenTable({
           column={columns.find((c) => c.id === options) ?? null}
           onClose={() => setOptions(null)}
           onSave={(column, list) => {
-            setOptions(null)
-            void changeColumn(column, { op: 'set_options', column: column.id, options: list })
+            if (!busy) void changeColumn(column, { op: 'set_options', column: column.id, options: list })
           }}
-        />
-        <ConfirmChange
-          pending={confirm}
-          busy={busy}
-          onCancel={() => setConfirm(null)}
-          onConfirm={(p) => void changeColumn(p.column, p.op, p.preview)}
-        />
+        >
+          <ConfirmChange pending={overOptions ? confirm : null} {...confirming} />
+        </OptionsDialog>
+        <ConfirmChange pending={overOptions ? null : confirm} {...confirming} />
         <RelateDialog
           column={columns.find((c) => c.id === relating) ?? null}
           targets={targets}
