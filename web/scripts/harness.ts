@@ -93,6 +93,26 @@ export async function removeSamples(page: Page): Promise<void> {
 }
 
 /**
+ * How tall the area is that a finger on this button gets, which may reach beyond what is drawn. Undefined where
+ * there is no button to see.
+ */
+export async function pressableHeight(target: Locator): Promise<number | undefined> {
+  if (!(await target.boundingBox())) return
+  return target.evaluate((el) => {
+    el.scrollIntoView({ block: 'center', inline: 'nearest' })
+    const box = el.getBoundingClientRect()
+    const x = box.x + box.width / 2
+    const middle = box.y + box.height / 2
+    const hits = (y: number) => el.contains(document.elementFromPoint(x, y))
+    let above = 0
+    while (above < 40 && hits(middle - above - 1)) above++
+    let below = 0
+    while (below < 40 && hits(middle + below + 1)) below++
+    return above + below + 1
+  })
+}
+
+/**
  * Waits until `target` has come to rest, `subtree` with everything in it. Only for what runs on the clock and
  * has an end: a sheet open on a phone keeps animations that follow its scrolling (@ui-sdk), and those, like a
  * spinner, never finish. One that should have ended within the time allowed is named with where it is.

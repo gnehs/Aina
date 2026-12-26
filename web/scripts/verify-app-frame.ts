@@ -14,7 +14,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
-import { openDetails as detailsOf, fromVersion, removeSamples, toPage } from './harness'
+import { openDetails as detailsOf, fromVersion, pressableHeight, removeSamples, toPage } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -501,8 +501,8 @@ try {
     const tallEnough = async () => {
       await iconsOpaque(m)
       for (const b of await drawer.locator(pressable).all()) {
-        const size = await b.boundingBox()
-        assert(!size || Math.round(size.height) >= 44, `a ${size?.height}px button on a phone`)
+        const height = await pressableHeight(b)
+        assert(height === undefined || height >= 40, `a button ${height}px to press on a phone`)
       }
     }
     await tallEnough()

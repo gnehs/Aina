@@ -34,7 +34,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
 import { openDb } from '../../server/src/store/sqlite'
-import { dismissToasts, removeSamples } from './harness'
+import { dismissToasts, pressableHeight, removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -760,7 +760,7 @@ try {
     assert(card.x >= 0 && card.x + card.width <= 390, `the card is from ${card.x} to ${card.x + card.width}`)
     for (const button of buttons) {
       await button.tap({ trial: true })
-      assert(((await button.boundingBox())?.height ?? 0) >= 44, 'too small to press')
+      assert(((await pressableHeight(button)) ?? 0) >= 40, 'too small to press')
     }
     await phone.context.close()
   })

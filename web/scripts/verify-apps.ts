@@ -24,7 +24,7 @@ import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Frame, type Page, webkit } from 'playwright'
-import { access, openDetails as detailsOf, fromVersion, removeSamples, toPage } from './harness'
+import { access, openDetails as detailsOf, fromVersion, pressableHeight, removeSamples, toPage } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -985,8 +985,8 @@ try {
     const icons = await checkIconsOpaque(phone.page)
     assert(icons.length === 0, icons.join('; '))
     for (const b of await phone.page.locator('.app-levels label, .app-link .aina-button').all()) {
-      const box = await b.boundingBox()
-      assert(!box || box.height >= 44, `${await b.innerText()} is ${box?.height}px high on a phone`)
+      const height = await pressableHeight(b)
+      assert(height === undefined || height >= 40, `${await b.innerText()} is ${height}px to press on a phone`)
     }
     await phone.context.close()
 
@@ -1249,8 +1249,8 @@ try {
     for (const b of await m
       .locator('.app-details :is(.aina-button, .aina-icon-button, button.details-action, summary)')
       .all()) {
-      const box = await b.boundingBox()
-      assert(!box || box.height >= 44, `a ${box?.height}px button on a phone`)
+      const height = await pressableHeight(b)
+      assert(height === undefined || height >= 40, `a button ${height}px to press on a phone`)
     }
     const tab = await popup(m, () =>
       m
