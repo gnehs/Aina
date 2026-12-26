@@ -5,26 +5,36 @@
  */
 @layer aina {
   :root {
-    --aina-paper: light-dark(#ffffff, #171d19);
-    --aina-paper-side: light-dark(#eef2ea, #0f1411);
-    --aina-paper-raised: light-dark(#ffffff, #1f2722);
-    --aina-ink: light-dark(#19241d, #e4eae5);
-    --aina-ink-muted: light-dark(#55625a, #a3afa7);
-    --aina-ink-subtle: light-dark(#616e66, #8b998f);
-    --aina-icon: light-dark(#7a877f, #8b998f);
-    --aina-icon-strong: light-dark(#4c5a51, #b4c0b8);
-    --aina-line: light-dark(#e3e8df, #28312b);
-    --aina-line-strong: light-dark(#c9d2c5, #3a463f);
-    /* A line that alone says what is there or picked: an empty star, a step ahead, the picked segment. */
-    --aina-line-control: light-dark(#7f8c84, #6b7a70);
+    --aina-paper: light-dark(#ffffff, #191d1c);
+    --aina-paper-side: light-dark(#f4f6f5, #101312);
+    --aina-paper-raised: light-dark(#ffffff, #232827);
+    --aina-ink: light-dark(#161c1a, #e6ebe9);
+    --aina-ink-muted: light-dark(#4c5754, #a5b0ac);
+    --aina-ink-subtle: light-dark(#58635f, #919d99);
+    --aina-icon: light-dark(#727e7a, #8a9692);
+    --aina-icon-strong: light-dark(#414c48, #b7c2be);
+    --aina-line: light-dark(#e9eceb, #29302e);
+    --aina-line-strong: light-dark(#d3d9d6, #3b4441);
+    /* A line that alone says what is there or picked: an empty star, a step ahead. */
+    --aina-line-control: light-dark(#7b8783, #6b7773);
+    /* The edge of what can be pressed or typed in, and its face. */
+    --aina-edge: light-dark(#c9d0cd, #4a5450);
+    --aina-face: light-dark(#ffffff, #2b3230);
+    --aina-face-hover: light-dark(#f3f6f5, #343c39);
+    /* The block that says which one in a trough is picked, and the line that sets it off where both are light. */
+    --aina-picked: light-dark(#ffffff, #47514d);
+    --aina-picked-line: light-dark(#cdd4d1, transparent);
     --aina-accent: light-dark(#17734a, #79cf9b);
     --aina-accent-ink: light-dark(#ffffff, #06200f);
     --aina-danger: light-dark(#b93a32, #f08a80);
     --aina-danger-ink: light-dark(#ffffff, #2b0906);
     --aina-warning: light-dark(#8f5a00, #e6b45c);
     --aina-success: light-dark(#17734a, #79cf9b);
-    --aina-backdrop: light-dark(rgb(25 36 29 / 0.28), rgb(0 0 0 / 0.55));
-    --aina-scrollbar: light-dark(#c9d2c5, #3a463f);
+    --aina-backdrop: light-dark(rgb(22 28 26 / 0.22), rgb(0 0 0 / 0.6));
+    --aina-scrollbar: light-dark(#d0d6d3, #3b4441);
+    /* The ground of what floats: what is behind shows its colors through, and words on it stay readable. */
+    --aina-frost: light-dark(rgb(250 252 251 / 0.9), rgb(37 43 41 / 0.9));
+    --aina-frost-filter: blur(24px) saturate(1.7);
 
     --aina-font:
       "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
@@ -45,18 +55,18 @@
     --aina-space-6: 44px;
 
     /* A button and a field side by side are one height. */
-    --aina-control-height: 34px;
+    --aina-control-height: 32px;
+    /* A hairline: one device pixel where the screen is dense enough. */
+    --aina-hair: 1px;
 
-    --aina-radius-s: 6px;
+    --aina-radius-s: 5px;
     --aina-radius-m: 8px;
-    --aina-radius-l: 14px;
-    --aina-radius-xl: 18px;
+    --aina-radius-l: 12px;
+    --aina-radius-xl: 16px;
+    /* Only what floats has a shadow. */
     --aina-shadow-pop:
-      0 0 0 1px light-dark(rgb(25 36 29 / 0.08), #36423b), 0 2px 6px rgb(12 24 16 / 0.08),
-      0 12px 32px rgb(12 24 16 / 0.14);
-    --aina-shadow-dialog:
-      0 0 0 1px light-dark(rgb(25 36 29 / 0.08), #36423b), 0 2px 6px rgb(12 24 16 / 0.08),
-      0 24px 60px rgb(12 24 16 / 0.2);
+      0 0 0 var(--aina-hair) light-dark(rgb(16 24 21 / 0.2), rgb(255 255 255 / 0.18)), 0 12px 40px rgb(16 24 21 / 0.16);
+    --aina-shadow-dialog: 0 20px 70px rgb(16 24 21 / 0.22);
 
     --aina-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --aina-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -64,7 +74,18 @@
   }
   @media (pointer: coarse) {
     :root {
-      --aina-control-height: 40px;
+      --aina-control-height: 36px;
+    }
+  }
+  @media (min-resolution: 2dppx) {
+    :root {
+      --aina-hair: 0.5px;
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root {
+      --aina-frost: var(--aina-paper-raised);
+      --aina-frost-filter: none;
     }
   }
   @media (max-width: 767px) {
@@ -108,6 +129,11 @@
   .aina-nav {
     --aina-hover: color-mix(in oklab, var(--aina-ink) 5%, var(--aina-on));
     --aina-press: color-mix(in oklab, var(--aina-ink) 10%, var(--aina-on));
+    /* The ground of a row of choices, a search box: a step into the surface it lies on. */
+    --aina-trough: light-dark(
+      color-mix(in oklab, var(--aina-ink) 5.5%, var(--aina-on)),
+      color-mix(in oklab, var(--aina-ink) 8%, var(--aina-on))
+    );
     --aina-accent-soft: color-mix(in oklab, var(--aina-accent) 13%, var(--aina-on));
     --aina-danger-soft: color-mix(in oklab, var(--aina-danger) 11%, var(--aina-on));
   }

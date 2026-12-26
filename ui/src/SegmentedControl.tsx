@@ -1,5 +1,6 @@
 import './base.css'
 import './Field.css'
+import './trough.css'
 import './SegmentedControl.css'
 import { useContext, useId } from 'react'
 import { Control, InField } from './control'
@@ -11,9 +12,9 @@ export function SegmentedControl<Value extends string>(props: SegmentedControlPr
   const inField = useContext(InField)
   return (
     <Control>
-      <div className="aina-segments" role="radiogroup" aria-label={inField ? undefined : label}>
+      <div className="aina-trough aina-segments" role="radiogroup" aria-label={inField ? undefined : label}>
         {options.map((o) => (
-          <label key={o.value} className="aina-segment">
+          <label key={o.value} className="aina-trough-item aina-segment">
             <input
               type="radio"
               className="aina-segment-input"

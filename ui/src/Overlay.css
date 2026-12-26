@@ -163,8 +163,9 @@
   .aina-popover {
     padding: 5px;
     border: 0;
-    border-radius: 11px;
-    background: var(--aina-paper-raised);
+    border-radius: 13px;
+    background: var(--aina-frost);
+    backdrop-filter: var(--aina-frost-filter);
     color: var(--aina-ink);
     box-shadow: var(--aina-shadow-pop);
     font-size: var(--aina-text-control);
@@ -284,8 +285,9 @@
     gap: 10px;
     padding: 11px 10px 11px 14px;
     border: 0;
-    border-radius: 12px;
-    background: var(--aina-paper-raised);
+    border-radius: 13px;
+    background: var(--aina-frost);
+    backdrop-filter: var(--aina-frost-filter);
     color: var(--aina-ink);
     box-shadow: var(--aina-shadow-pop);
     font-size: var(--aina-text-control);
