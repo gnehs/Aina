@@ -70,6 +70,12 @@ export type ChangeFilter = {
   readonly also?: readonly ChangeDetail['change'][] | undefined
   /** Only changes that touched this one row, for things that are not nodes (a file). */
   readonly row?: { readonly table: string; readonly key: readonly Cell[] } | undefined
+  /** Only those older than this place in a list of several projects: by time, then by id. */
+  readonly before?: { readonly at: string; readonly id: string } | undefined
+  /** Leaves out what this one did (core/actor.ts actorKey). */
+  readonly notBy?: string | undefined
+  /** How many are read from the log at a time. */
+  readonly page?: number | undefined
 }
 
 const parse = <T>(s: string | null): T | null => (s === null ? null : (JSON.parse(s) as T))
@@ -95,8 +101,7 @@ function historyView(h: Handle) {
         .filter((r) => r.node_id === null || !h.visibility.hideAgentHidden || reach.reachable(r.node_id))
     },
     /** Changes newest first, `limit` of them counted after hidden-only changes are skipped. */
-    *changes({ changeId, after, groupId, kind, also = [], row }: ChangeFilter): Generator<ChangeRowDb> {
-      const page = 200
+    *changes({ changeId, after, groupId, kind, also = [], row, before, notBy, page = 200 }: ChangeFilter) {
       // The same three columns the order is by.
       const sorted = groupId ? ['rev', 'at', 'id'] : ['at', 'rev', 'id']
       const where = [
@@ -105,6 +110,8 @@ function historyView(h: Handle) {
         ...(kind ? [`(kind = ? OR json_extract(detail, '$.change') IN (${also.map(() => '?').join(', ')}))`] : []),
         ...(row ? ['id IN (SELECT change_id FROM change_rows WHERE tbl = ? AND row_key = ?)'] : []),
         ...(after ? [`(${sorted}) ${after.including ? '<=' : '<'} (SELECT ${sorted} FROM changes WHERE id = ?)`] : []),
+        ...(before ? ['(at < ? OR (at = ? AND id < ?))'] : []),
+        ...(notBy ? ['actor_key <> ?'] : []),
       ].join(' AND ')
       const params = [
         ...(changeId ? [changeId] : []),
@@ -112,6 +119,8 @@ function historyView(h: Handle) {
         ...(kind ? [kind, ...also] : []),
         ...(row ? [row.table, JSON.stringify(row.key)] : []),
         ...(after ? [after.id] : []),
+        ...(before ? [before.at, before.at, before.id] : []),
+        ...(notBy ? [notBy] : []),
       ]
       const order = sorted.map((column) => `${column} DESC`).join(', ')
       for (let offset = 0; ; offset += page) {
@@ -169,12 +178,20 @@ function rowsFor(h: Handle, tables: TableResolver) {
  * out, and so are events whose detail this handle may not read.
  */
 export function listChanges(h: Handle, tables: TableResolver, opts: { limit: number } & ChangeFilter): ChangeSummary[] {
+  const out: ChangeSummary[] = []
+  if (opts.limit <= 0) return out
+  for (const change of changesOf(h, tables, opts)) {
+    if (out.push(change) >= opts.limit) break
+  }
+  return out
+}
+
+/** The same, one at a time as they are asked for: for who merges several projects. */
+export function* changesOf(h: Handle, tables: TableResolver, opts: ChangeFilter): Generator<ChangeSummary> {
   const history = historyView(h)
   const shown = rowsFor(h, tables)
   const wanted = opts.row && { table: opts.row.table, key: JSON.stringify(opts.row.key) }
-  const out: ChangeSummary[] = []
   for (const c of history.changes(opts)) {
-    if (out.length >= opts.limit) break
     const rows = history.rows([c.id])
     if (c.kind === 'content' && rows.length === 0) continue
     // The change may hold the row asked for only among those left out just now; saying so would show it exists.
@@ -183,7 +200,7 @@ export function listChanges(h: Handle, tables: TableResolver, opts: { limit: num
     if (c.kind === 'event' && withheld) continue
     const via = JSON.parse(c.via) as Via
     const app = via.kind === 'app' ? NodeIdSchema.safeParse(via.appId) : null
-    out.push({
+    yield {
       id: c.id,
       kind: c.kind,
       rev: c.rev,
@@ -206,9 +223,8 @@ export function listChanges(h: Handle, tables: TableResolver, opts: { limit: num
         before: shown(r.tbl, parse<Row>(r.before)),
         after: shown(r.tbl, parse<Row>(r.after)),
       })),
-    })
+    }
   }
-  return out
 }
 
 export type UndoTarget = { readonly changeId: string } | { readonly groupId: string }

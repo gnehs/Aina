@@ -60,6 +60,7 @@ import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import { avatarPath, type FaceBook, type Faces, viewerOf } from './faces'
 import type { Files } from './files'
+import { createNotices } from './notices'
 import type { Personas } from './personas'
 import type { Push } from './push'
 import type { Secrets } from './secrets'
@@ -967,6 +968,15 @@ export function createServices(deps: ServiceDeps) {
   const appAccess = createAppAccess({ aina, stores, apps: deps.apps })
   const appReach = createAppReach({ aina, stores, apps: deps.apps })
 
+  const notices = createNotices({
+    ...{ aina, gate, tables, faces },
+    apps: deps.apps,
+    connections: deps.appConnections,
+    browser: deps.browser.account,
+    automation: deps.automation.project,
+    opens: (h) => clockOf(h) !== null,
+  })
+
   return {
     project: {
       lifecycle,
@@ -993,6 +1003,7 @@ export function createServices(deps: ServiceDeps) {
       projects,
       sections,
       calendar,
+      notices,
       usage: deps.usage,
       about: deps.about,
       push: deps.push.account,

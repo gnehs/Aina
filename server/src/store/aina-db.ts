@@ -27,6 +27,7 @@ import { projectRows } from './belongings'
 import { createCalendarHiddenTable } from './calendar-hidden'
 import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
+import { createNoticeTables } from './notices'
 import { createPersonaTable } from './personas'
 import { createPushTables } from './push'
 import { createSecretTables } from './secrets'
@@ -504,6 +505,8 @@ export function createAinaDb(db: Db) {
     sections,
     /** What each person turned off on their calendars (store/calendar-hidden.ts). */
     calendarHidden: createCalendarHiddenTable(db),
+    /** What each person has seen of their notifications (store/notices.ts). */
+    notices: createNoticeTables(db),
     settings: createSettingTables(db),
 
     /** Whether this account has had its sample projects, and which are being filled right now. */

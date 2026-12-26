@@ -1465,6 +1465,15 @@ const words = {
     restorePoint: '改版前',
   },
   /** What `list_changes` adds to an answer that does not have all of it. */
+  notices: {
+    actions: {
+      current: '網頁用：所有看得到的專案裡等自己處理的事，和出的錯。',
+      changes: '網頁用：所有看得到的專案最近的修改。',
+      dismiss: '網頁用：把幾項錯誤標成知道了，之後又發生才再列出來。只影響自己。',
+      seen: '網頁用：記下修改紀錄看到哪裡，只影響自己。',
+    },
+  },
+
   history: {
     more: '這裡沒有全部。要接著看，把 next 填進 cursor、其他欄位照舊再查一次',
     longText: (start: string, length: number) => `${start}…（共 ${length} 字）`,

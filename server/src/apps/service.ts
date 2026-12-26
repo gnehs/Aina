@@ -30,6 +30,7 @@ import { Abort, fail, RuleViolation } from '../core/errors'
 import { type AgentId, type BuildId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
 import { publishLink } from '../core/links'
+import { requestIn } from '../core/notices'
 import type { Tell } from '../core/push'
 import { whileAllowed } from '../core/streams'
 import { text } from '../core/text'
@@ -39,6 +40,7 @@ import type { AinaDb } from '../store/aina-db'
 import type { DataPaths } from '../store/paths'
 import type { ProjectStore } from '../store/project-store'
 import type { Db } from '../store/sqlite'
+import { type AppFacts, askedOf, createAttention } from './attention'
 import { build, planOf } from './build'
 import { builds } from './builds'
 import { isTextSource, type SourceFile } from './bundle'
@@ -206,6 +208,7 @@ export function createApps(deps: AppDeps) {
   const issue = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
 
   const running = new Set<string>()
+  const attention = createAttention()
 
   const codeOf = (source: string) => createHash('sha256').update(source).digest('hex')
   /**
@@ -815,10 +818,8 @@ export function createApps(deps: AppDeps) {
       if (!latest.requested && (actor.kind !== 'human' || actor.userId !== owner)) {
         deps.tell({
           ...{ what: 'publish_asked', userId: owner, projectId, nodeId, number: latest.number, id: latest.id },
-          holds() {
-            const asked = builds.find(store, latest.id)
-            return !!asked?.requested && !asked.kept && aina.project(projectId)?.owner === owner
-          },
+          // As the app's page and the notifications page have it: a newer version going live answers it.
+          holds: () => requestIn(askedOf(store, nodeId))?.id === latest.id && aina.project(projectId)?.owner === owner,
         })
       }
       return {
@@ -829,6 +830,12 @@ export function createApps(deps: AppDeps) {
         next: t.handOver,
         ...noticesOf(latest.number),
       }
+    },
+
+    /** For a person's page of notifications (docs/decisions/76): what this project's apps wait for and did wrong. */
+    attention(h: Handle): readonly AppFacts[] {
+      if (h.session.actor.kind !== 'human') return fail.notFound()
+      return attention(storeOf(h), h.view(), deps.now())
     },
 
     /** What agents put live in this project that its owner has not seen. */

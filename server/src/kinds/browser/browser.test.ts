@@ -274,6 +274,20 @@ describe('who may use the browser', () => {
     w.close()
   })
 
+  test('a request is on its person’s page of notifications and on nobody else’s', async () => {
+    const { w, act, allow, ann, project } = await desk()
+    await allow(true)
+    const bob = w.user('阿寶')
+    w.grant(bob, project, 'develop', ann)
+    await act('browser.open', { url: 'https://shop.test' })
+    await act('browser.request_help', { why: 'login', message: '請登入訂位網站', waitSeconds: 0 })
+    expect(await w.ok(ann.session, 'notices.current', {})).toMatchObject({
+      waiting: [{ what: 'browser', kind: 'help', message: '請登入訂位網站', projectId: project }],
+    })
+    expect(await w.ok(bob.session, 'notices.current', {})).toMatchObject({ waiting: [] })
+    w.close()
+  })
+
   test('others see only whose agent is at work', async () => {
     const { w, act, ann, project, state } = await desk()
     await act('browser.open', { url: 'https://shop.test' })
