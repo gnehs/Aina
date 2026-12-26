@@ -32,8 +32,8 @@
     --aina-success: light-dark(#17734a, #79cf9b);
     --aina-backdrop: light-dark(rgb(22 28 26 / 0.22), rgb(0 0 0 / 0.6));
     --aina-scrollbar: light-dark(#d0d6d3, #3b4441);
-    /* The ground of what floats: what is behind shows its colors through, and words on it stay readable. */
-    --aina-frost: light-dark(rgb(250 252 251 / 0.9), rgb(37 43 41 / 0.9));
+    /* The ground of what floats: what is behind shows its colors through. The palest words on it keep 4.5:1, over a white web page in dark too. */
+    --aina-frost: light-dark(rgb(250 252 251 / 0.92), rgb(37 43 41 / 0.96));
     --aina-frost-filter: blur(24px) saturate(1.7);
 
     --aina-font:
