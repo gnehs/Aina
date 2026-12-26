@@ -93,6 +93,7 @@ const globals = {
   window: new EventTarget(),
   document: doc,
   location: { pathname: '/', search: '', hash: '', origin: 'http://localhost' },
+  history: { state: null },
   localStorage: { getItem: () => null, setItem() {} },
   fetch: async (path: string, init: { body: string }) => {
     const action = path.replace('/api/actions/', '')

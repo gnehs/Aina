@@ -25,6 +25,7 @@ const globals = {
   window: page,
   document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
   location: page.location,
+  history: { state: null },
   fetch: (path: string, init: RequestInit) => network.fetch(path.replace('/api/actions/', ''), init),
 }
 const before = new Map<string, PropertyDescriptor | undefined>()

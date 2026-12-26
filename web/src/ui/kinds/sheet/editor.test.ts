@@ -68,6 +68,7 @@ const globals = {
   window: page,
   document: doc,
   location: page.location,
+  history: { state: null },
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   HTMLCanvasElement: class {},
   fetch: (path: string, init: { body: string }) => network.fetch(path.replace('/api/actions/', ''), init.body),
