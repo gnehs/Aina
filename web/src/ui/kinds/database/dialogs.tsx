@@ -16,7 +16,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from '@ui-sdk/react/dialog'
-import { useId, useLayoutEffect, useState } from 'react'
+import { type ReactNode, useId, useLayoutEffect, useState } from 'react'
 import { type Column, nextColor, type OptionColor, optionColors } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import { GuardedDialog } from '../../GuardedDialog'
@@ -160,15 +160,18 @@ export function ConfirmChange({
 
 type Draft = { readonly id: string; readonly from?: string; readonly name: string; readonly color: OptionColor }
 
+type OptionsProps = {
+  onClose: () => void
+  onSave: (column: Column, options: Extract<ColumnOp, { op: 'set_options' }>['options']) => void
+}
+
+/** `children`: what is asked before they are saved. */
 export function OptionsDialog({
   column,
   onClose,
   onSave,
-}: {
-  column: Column | null
-  onClose: () => void
-  onSave: (column: Column, options: Extract<ColumnOp, { op: 'set_options' }>['options']) => void
-}) {
+  children,
+}: OptionsProps & { column: Column | null; children: ReactNode }) {
   // What stays on screen while the dialog fades out.
   const [last, setLast] = useState(column)
   if (column && column !== last) setLast(column)
@@ -179,9 +182,14 @@ export function OptionsDialog({
       onClose={onClose}
       onClosed={() => setLast(null)}
     >
-      {(onDirty) =>
-        last ? <OptionsForm key={last.id} column={last} onDirty={onDirty} onClose={onClose} onSave={onSave} /> : null
-      }
+      {(onDirty) => (
+        <>
+          {last ? (
+            <OptionsForm key={last.id} column={last} onDirty={onDirty} onClose={onClose} onSave={onSave} />
+          ) : null}
+          {children}
+        </>
+      )}
     </GuardedDialog>
   )
 }
@@ -191,7 +199,7 @@ function OptionsForm({
   onDirty,
   onClose,
   onSave,
-}: Omit<Parameters<typeof OptionsDialog>[0], 'column'> & { column: Column; onDirty: (dirty: boolean) => void }) {
+}: OptionsProps & { column: Column; onDirty: (dirty: boolean) => void }) {
   const o = t.options
   const [began] = useState<readonly Draft[]>(() =>
     column.options.map((x) => ({ id: x.id, from: x.id, name: x.name, color: x.color })),
