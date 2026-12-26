@@ -58,7 +58,7 @@
 }
 
 .db-toolbar :is(.db-view, .db-tool)[aria-expanded="true"] {
-  background: var(--aina-press);
+  background: var(--aina-trough);
 }
 
 /* In use: said by its ground and its number, both without a hover. */
