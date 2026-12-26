@@ -16,7 +16,7 @@
   <a href="https://aina.gnehs.net/en/#film">Watch it work</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="docs/guide/README.md">Guide</a> ·
-  <a href="docs/v0.4.md">What’s next (in Chinese)</a>
+  <a href="docs/v0.4.md#ideas">What’s next (in Chinese)</a>
 </p>
 
 ![A schedule with places filled in by an agent. Beside it, the history says what changed and why, and each change can be undone](docs/images/hero.webp)
