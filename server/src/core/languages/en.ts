@@ -1678,6 +1678,16 @@ When several agents share this connection (such as several bots on the same plat
     restorePoint: 'Before the redesign',
   },
   /** What `list_changes` adds to an answer that does not have all of it. */
+  notices: {
+    actions: {
+      current: 'For the web app: what waits for you, and what went wrong, in every project you can see.',
+      changes: 'For the web app: recent changes in every project you can see.',
+      dismiss:
+        'For the web app: mark errors as seen. They are listed again when they happen again. Only you are affected.',
+      seen: 'For the web app: remember how far you have read the changes. Only you are affected.',
+    },
+  },
+
   history: {
     more: 'This isn’t all of it. To go on, call it again with next as cursor and the other fields unchanged',
     longText: (start: string, length: number) => `${start}… (${length} characters in all)`,

@@ -68,6 +68,13 @@ export type NewRun = Pick<
   readonly at: string
 }
 
+export type Failure = {
+  readonly triggerId: TriggerId
+  readonly count: number
+  readonly lastAt: string
+  readonly problem: RunProblem | null
+}
+
 type TriggerRow = {
   id: TriggerId
   project_id: ProjectId
@@ -334,6 +341,22 @@ export function createAutomationTables(db: Db) {
     hasEvent: (trigger: TriggerId, event: string): boolean =>
       db.get('SELECT 1 AS x FROM hook_events WHERE trigger_id = ? AND event_id = ?', [trigger, event]) !== null,
 
+    /**
+     * Of each trigger of a project that has failed since it last worked: how often, and the latest of those
+     * times. A run that only says it was stopped by someone is not a failure of it.
+     */
+    failures: (project: ProjectId): Failure[] =>
+      db.all(
+        // With one max() SQLite takes the other columns from the row that has it.
+        `SELECT t.id AS triggerId, count(*) AS count, max(r.ended_at) AS lastAt, r.problem AS problem
+         FROM triggers t JOIN runs r ON r.trigger_id = t.id
+         WHERE t.project_id = ? AND r.state = 'failed'
+           AND coalesce(r.problem, '') NOT IN ('paused', 'project_paused', 'person_gone')
+           AND r.ended_at > coalesce(
+             (SELECT max(ended_at) FROM runs WHERE trigger_id = t.id AND state = 'done'), '')
+         GROUP BY t.id`,
+        [project],
+      ),
     /** Keeps the newest `runs` of a trigger. What has not ended stays. */
     pruneRuns(trigger: TriggerId, kept: number): void {
       db.run(

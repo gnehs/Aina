@@ -1458,6 +1458,15 @@ const words = {
     restorePoint: '改版前',
   },
   /** What `list_changes` adds to an answer that does not have all of it. */
+  notices: {
+    actions: {
+      current: '网页用：所有看得到的项目里等自己处理的事，和出的错。',
+      changes: '网页用：所有看得到的项目最近的修改。',
+      dismiss: '网页用：把几项错误标成知道了，之后又发生才再列出来。只影响自己。',
+      seen: '网页用：记下修改记录看到哪里，只影响自己。',
+    },
+  },
+
   history: {
     more: '这里没有全部。要接着看，把 next 填进 cursor、其他字段照旧再查一次',
     longText: (start: string, length: number) => `${start}…（共 ${length} 字）`,

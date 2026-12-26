@@ -1665,6 +1665,15 @@ const words = {
     restorePoint: 'リニューアル前',
   },
   /** What `list_changes` adds to an answer that does not have all of it. */
+  notices: {
+    actions: {
+      current: 'Web画面用：見られるすべてのプロジェクトで、自分の対応を待っていることと、起きたエラー。',
+      changes: 'Web画面用：見られるすべてのプロジェクトの最近の変更。',
+      dismiss: 'Web画面用：エラーを確認済みにします。もう一度起きると再び表示されます。影響があるのは自分だけです。',
+      seen: 'Web画面用：変更履歴をどこまで読んだかを記録します。影響があるのは自分だけです。',
+    },
+  },
+
   history: {
     more: 'これで全部ではありません。続きを読むには、nextをcursorに入れ、ほかのフィールドは同じままもう一度呼び出してください',
     longText: (start: string, length: number) => `${start}…（全${length}文字）`,

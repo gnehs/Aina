@@ -230,6 +230,7 @@ import {
   transferProject,
 } from './members/actions'
 import { closeViewLink, getShared, listViewLinks, openViewLink, unseenViewLinkEmbeds } from './members/view-links'
+import { currentNotices, dismissNotices, noticeChanges, seeNotices } from './notices/actions'
 import {
   activateProject,
   addSample,
@@ -293,6 +294,10 @@ export const actions: readonly ActionDef[] = [
   listChanges,
   readChanges,
   recentChanges,
+  currentNotices,
+  noticeChanges,
+  dismissNotices,
+  seeNotices,
   undo,
   createRestorePoint,
   listRestorePoints,
@@ -643,6 +648,10 @@ export const contracted = {
   'history.list_changes': listChanges,
   'history.read_changes': readChanges,
   'history.recent': recentChanges,
+  'notices.current': currentNotices,
+  'notices.changes': noticeChanges,
+  'notices.dismiss': dismissNotices,
+  'notices.seen': seeNotices,
   'history.undo': undo,
   'timemachine.create_restore_point': createRestorePoint,
   'timemachine.list_restore_points': listRestorePoints,

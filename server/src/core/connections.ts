@@ -51,3 +51,34 @@ export const loginFieldsOf = ({ fields }: AppConnection): readonly string[] => f
 
 export const connectionOf = (declared: Connections | undefined, name: string): AppConnection | undefined =>
   declared && Object.hasOwn(declared, name) ? declared[name] : undefined
+
+/** A connection as far as what it still waits for goes: what `apps.connections` answers. */
+export type ConnectionNow = {
+  /** Whether it may be reached: the owner said yes, no, or nothing yet. */
+  readonly reach: 'open' | 'closed' | 'new'
+  readonly login: { readonly of: ConnectionLogin; readonly state: 'none' | 'set' | 'stale' } | null
+  readonly key: { readonly of: 'each' | 'project' } | null
+  readonly yourKey: 'none' | 'set' | 'read_only' | 'stale' | null
+  readonly sharedKey: 'none' | 'set' | 'read_only' | 'stale' | null
+}
+
+/**
+ * What this person is the one to give, when the app is without it: there is none, or what was given no longer
+ * counts. Null also while the address is one they cannot give it for: the owner said no, or has not yet.
+ */
+function missing(c: ConnectionNow, owner: boolean) {
+  if (c.reach === 'closed' || (!owner && c.reach !== 'open')) return null
+  const of = c.login?.of ?? c.key?.of
+  if (of !== 'each' && !(of === 'project' && owner)) return null
+  const state = c.login?.state ?? (of === 'each' ? c.yourKey : c.sharedKey)
+  if (state !== 'none' && state !== 'stale') return null
+  return { what: c.login ? ('login' as const) : ('key' as const), shared: of === 'project', stale: state === 'stale' }
+}
+
+/** Everything this person is the one to give. `owner`: of the project, while it can still be changed. */
+export function needsOfConnections<C extends ConnectionNow>(connections: readonly C[], owner: boolean) {
+  return connections.flatMap((connection) => {
+    const m = missing(connection, owner)
+    return m ? [{ connection, ...m }] : []
+  })
+}

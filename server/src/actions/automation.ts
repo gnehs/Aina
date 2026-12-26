@@ -606,6 +606,36 @@ export function createAutomation(deps: {
       return { ...now, triggers: await withApps(now.triggers) }
     },
 
+    /**
+     * For a person's page of notifications (docs/decisions/76): what of the project's automations waits for its
+     * owner, and which failed since they last worked. Like the push notification, a failure of one that nobody
+     * wants to run now is not told of.
+     */
+    attention(h: Handle) {
+      if (h.session.actor.kind !== 'human') return fail.notFound()
+      const triggers = store.triggersOf(h.project.id).filter((t) => shownTo(h, t))
+      const manages = h.role === 'owner'
+      const wanted = new Map(manages ? triggers.map((t) => [t.id, siteWanted(t)]) : [])
+      const failures = store.failures(h.project.id).flatMap((f) => {
+        const t = triggers.find((x) => x.id === f.triggerId)
+        // One that waits for its owner to allow the site is told to them as that.
+        if (!t || wantedNow(t) !== null || (f.problem === 'needs_site' && wanted.get(t.id))) return []
+        const said = f.problem ? text.automation.problems[f.problem] : ''
+        return [{ triggerId: t.id, name: t.name, count: f.count, lastAt: f.lastAt, said }]
+      })
+      const bySite = new Map<string, string[]>()
+      for (const t of triggers) {
+        const site = wanted.get(t.id)
+        if (site) bySite.set(site, [...(bySite.get(site) ?? []), t.name])
+      }
+      const stopped = manages
+        ? triggers.flatMap((t) =>
+            t.paused === 'archived' || t.paused === 'rewound' ? [{ id: t.id, name: t.name, paused: t.paused }] : [],
+          )
+        : []
+      return { sites: [...bySite].map(([site, names]) => ({ site, names })), stopped, failures }
+    },
+
     /** The next times of a schedule before it is saved. */
     preview(cron: string, timezone: string) {
       const read = isTimeZone(timezone) ? readCron(cron, timezone) : null

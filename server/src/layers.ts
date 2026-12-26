@@ -21,6 +21,7 @@ const actionFolders = [
   'automation/',
   'skills/',
   'about/',
+  'notices/',
   'kinds/',
 ]
 
