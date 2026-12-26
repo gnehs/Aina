@@ -138,7 +138,7 @@ button.home-icon {
   height: var(--frame);
   margin-bottom: 8px;
   overflow: hidden;
-  border: 1px solid var(--aina-line);
+  border: var(--aina-hair) solid var(--aina-line);
   border-radius: var(--aina-radius-l);
   transition:
     translate 180ms ease-out,

@@ -167,14 +167,14 @@ function Tabs({ tabs, shown, onPick }: { tabs: readonly Command[]; shown: string
     to.focus()
   }
   return (
-    <div className="terminal-tabs" role="tablist" aria-label={t.tabs} ref={list} onKeyDown={move}>
+    <div className="aina-trough terminal-tabs" role="tablist" aria-label={t.tabs} ref={list} onKeyDown={move}>
       {tabs.map((c) => (
         <button
           key={c.id}
           id={tabId(c)}
           type="button"
           role="tab"
-          className="terminal-tab"
+          className="aina-trough-item terminal-tab"
           aria-selected={c.id === shown}
           tabIndex={c.id === shown ? 0 : -1}
           onClick={() => onPick(c.id)}

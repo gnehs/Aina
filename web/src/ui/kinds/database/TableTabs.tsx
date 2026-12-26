@@ -72,11 +72,11 @@ export function TableTabs({
 
   return (
     <div className="db-tables">
-      <div className="db-tabs" role="tablist" aria-label={t.label} ref={list} onKeyDown={onKeyDown}>
+      <div className="aina-trough db-tabs" role="tablist" aria-label={t.label} ref={list} onKeyDown={onKeyDown}>
         {tables.map((table) => {
           const here = table.id === current
           return renaming === table.id ? (
-            <div key={table.id} className="db-tab" data-current={here || undefined}>
+            <div key={table.id} className="aina-trough-item db-tab" data-current={here || undefined}>
               <InlineRename
                 className="db-tab-name"
                 initial={table.name}
@@ -92,7 +92,7 @@ export function TableTabs({
               key={table.id}
               type="button"
               role="tab"
-              className="db-tab"
+              className="aina-trough-item db-tab"
               aria-selected={here}
               aria-controls={here ? panelId : undefined}
               aria-haspopup={here && editable ? 'menu' : undefined}

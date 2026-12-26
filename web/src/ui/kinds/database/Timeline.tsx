@@ -200,10 +200,10 @@ export function Timeline({
   return (
     <div className="db-timeline">
       <div className="db-laid-head">
-        <fieldset className="db-scales">
+        <fieldset className="aina-trough db-scales">
           <legend className="visually-hidden">{t.scale}</legend>
           {scaleNames.map((s) => (
-            <label key={s} className="db-scale">
+            <label key={s} className="aina-trough-item db-scale">
               <input
                 className="visually-hidden"
                 type="radio"

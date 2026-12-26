@@ -93,14 +93,9 @@
 
 /* One of a few, as the scales of a timeline are. */
 .import-segmented {
-  display: flex;
   justify-self: start;
-  padding: 2px;
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-side);
 }
 
-.import-segmented label,
 .import-radio,
 .import-include {
   display: flex;
@@ -110,12 +105,7 @@
 }
 
 .import-segmented label {
-  position: relative;
-  padding: 0 14px;
-  border-radius: var(--aina-radius-s);
-  color: var(--aina-ink-muted);
   font-size: 14px;
-  cursor: pointer;
 
   & input {
     position: absolute;
@@ -123,16 +113,6 @@
     margin: 0;
     opacity: 0;
     cursor: pointer;
-  }
-  &:has(:checked) {
-    background: var(--aina-paper-raised);
-    box-shadow: 0 0 0 1px var(--aina-line);
-    color: var(--aina-ink);
-    font-weight: 600;
-  }
-  &:has(:focus-visible) {
-    outline: 2px solid var(--aina-accent);
-    outline-offset: 1px;
   }
 }
 
@@ -446,9 +426,7 @@
 
 @media (pointer: coarse) {
   .aina-dialog.import {
-    & .aina-button,
     & .aina-input,
-    & .import-segmented label,
     & .import-radio,
     & .import-include,
     & summary {

@@ -91,6 +91,7 @@ export function DevTools({
     <button
       type="button"
       role="tab"
+      className="aina-trough-item"
       id={`devtools-${id}`}
       aria-selected={view === id}
       tabIndex={view === id ? 0 : -1}
@@ -121,7 +122,7 @@ export function DevTools({
     >
       {full ? null : <Grip height={height} onHeight={setHeight} />}
       <header className="devtools-head">
-        <div role="tablist" aria-label={t.label} className="devtools-tabs">
+        <div role="tablist" aria-label={t.label} className="aina-trough devtools-tabs">
           {tab('console', t.console, errors)}
           {tab('network', t.network)}
         </div>
