@@ -7,9 +7,10 @@
   margin-block: 28px 20px;
 }
 
-.browser-sites {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+.browser-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 4px;
   inline-size: 100%;
   margin: 0;
@@ -17,11 +18,13 @@
   list-style: none;
 }
 
-.browser-site {
+.browser-tile {
   position: relative;
+  /* Four to a row on a phone. */
+  inline-size: min(104px, calc((100% - 12px) / 4));
   min-inline-size: 0;
 
-  & .browser-site-more {
+  & .browser-tile-more {
     position: absolute;
     inset-block-start: 2px;
     inset-inline-end: 2px;
@@ -32,7 +35,7 @@
   }
 }
 
-.browser-site-go {
+.browser-tile-go {
   display: grid;
   justify-items: center;
   gap: 8px;
@@ -50,7 +53,7 @@
   }
 }
 
-.browser-site-icon {
+.browser-tile-icon {
   display: grid;
   place-items: center;
   inline-size: 44px;
@@ -66,11 +69,11 @@
   }
 }
 
-.browser-site-go:hover .browser-site-icon {
+.browser-tile-go:hover .browser-tile-icon {
   background: var(--aina-paper);
 }
 
-.browser-site-name,
+.browser-tile-name,
 .browser-history-title,
 .browser-history-url {
   overflow: hidden;
@@ -78,15 +81,21 @@
   text-overflow: ellipsis;
 }
 
-.browser-site-name {
+.browser-tile-name {
   max-inline-size: 100%;
   font-size: 13px;
 }
 
 @media (pointer: coarse) {
-  .browser-site .browser-site-more {
-    inline-size: 36px;
-    block-size: 36px;
+  /* The ⋯ is a finger wide, and sits over the icon instead of on it. */
+  .browser-tile .browser-tile-more {
+    inset-block-start: 0;
+    inline-size: 40px;
+    block-size: 40px;
+  }
+
+  .browser-tile-go {
+    padding-block-start: 36px;
   }
 }
 
