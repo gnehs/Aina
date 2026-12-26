@@ -3,7 +3,7 @@ import { AinaIcon, Button, Dialog, DialogClose, Field, Inline, Input } from '@ai
 import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuTrigger } from '@ui-sdk/react/menu'
-import { type FormEvent, useCallback, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import type { Site, Sites } from '../../../../../server/src/browser/protocol'
 import type { SiteChange } from '../../../../../server/src/core/browse-view'
 import { api } from '../../../api/client'
@@ -14,6 +14,7 @@ import { useReading } from '../../settings/parts'
 import { addressOf } from './address'
 import { type Open, opening, SiteImage } from './History'
 import { hostOf } from './shown-url'
+import { onCleared } from './Wipe'
 
 const t = text.browser.sites
 /** As many as the server keeps of the person's own. */
@@ -32,7 +33,8 @@ export function TopSites({ projectId, version, onOpen, onHistory }: Props) {
   const [adding, setAdding] = useState(false)
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again when `version` changes
   const read = useCallback(async () => setHad(await api.call('browser.sites', { projectId })), [projectId, version])
-  useReading(read)
+  const { again } = useReading(read)
+  useEffect(() => onCleared(() => void again()), [again])
   const change = async (url: string, to: SiteChange) => {
     try {
       setHad(await api.call('browser.set_site', { projectId, url, to }))

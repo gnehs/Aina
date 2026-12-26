@@ -673,12 +673,7 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
         onInspect={() => showTools(true)}
         returnTo={() => (coarse ? null : field.current)}
       />
-      <Wipe
-        projectId={projectId}
-        open={clearing}
-        onClose={() => setClearing(false)}
-        onWiped={() => setPlaces((n) => n + 1)}
-      />
+      <Wipe projectId={projectId} open={clearing} onClose={() => setClearing(false)} />
       <History projectId={projectId} open={historyOpen} onClose={closeHistory} onOpen={open} />
     </section>
   )
