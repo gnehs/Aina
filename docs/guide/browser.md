@@ -10,7 +10,7 @@ Agents control a real Chromium over MCP. You watch it live on the browser page i
 
 ## Top sites and history
 
-A new tab shows up to 8 sites under the search box: the ones you added first, then the ones you’ve been to most lately. You can pin or remove each from its menu. “History” lists the pages you’ve opened, by day, and you can search it, delete one entry or clear all of it. Open it from a new tab, from “⋮”, or with ⌘Y (Ctrl+H on other systems).
+A new tab shows up to 8 sites under the search box: the ones you added first, then the ones you’ve been to most lately. You can pin or remove each from its menu. “History” lists the pages you’ve opened, by day, and you can search it, delete one entry or clear all of it. Open it from a new tab, from “⋮”, or with ⌘Y (Ctrl+H on other systems). While you type an address, up to 6 pages from your history and the sites you added are offered: Enter still goes to what you typed, so pick one with the arrow keys or click it.
 
 Only pages you open in your own tabs are kept, not what agents do, up to 2,000 pages and 90 days. Each project has its own, and only you can see it. “Clear browsing data” deletes it too.
 
