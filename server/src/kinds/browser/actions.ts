@@ -7,6 +7,7 @@
  */
 import { defineAction } from '../../actions/define'
 import { consoleLevels, tabSizes } from '../../core/browse'
+import { siteChanges } from '../../core/browse-view'
 import { fail } from '../../core/errors'
 import { idPrefix } from '../../core/ids'
 import { AgentIdSchema, FileIdSchema, NodeIdSchema, ProjectIdSchema, SecretIdSchema, z } from '../../core/schema'
@@ -363,6 +364,54 @@ export const browserMoveTab = defineAction({
   input: z.object({ ...project, tab: TabSchema, before: TabSchema.nullable() }),
   example: { projectId: exampleProject, tab: 't2', before: 't1' },
   run: ({ handle, services }, i) => services.browser.person.moveTab(handle, i.tab, i.before),
+})
+
+export const browserSites = defineAction({
+  ...own,
+  name: 'browser.sites',
+  summary: said.sites,
+  role: 'view',
+  mutates: false,
+  input: z.object(project),
+  example: { projectId: exampleProject },
+  run: ({ handle, services }) => services.browser.person.sites(handle),
+})
+
+export const browserSetSite = defineAction({
+  ...own,
+  name: 'browser.set_site',
+  summary: said.setSite,
+  role: 'view',
+  mutates: true,
+  input: z.object({ ...project, url: UrlSchema, to: z.enum(siteChanges) }),
+  example: { projectId: exampleProject, url: 'https://example.com/', to: 'pin' },
+  run: ({ handle, services }, i) => services.browser.person.setSite(handle, { url: i.url, to: i.to }),
+})
+
+export const browserHistory = defineAction({
+  ...own,
+  name: 'browser.history',
+  summary: said.history,
+  role: 'view',
+  mutates: false,
+  input: z.object({
+    ...project,
+    find: z.string().max(200).default(''),
+    before: z.number().int().nullable().default(null),
+  }),
+  example: { projectId: exampleProject, find: '', before: null },
+  run: ({ handle, services }, i) => services.browser.person.history(handle, { find: i.find, before: i.before }),
+})
+
+export const browserForgetHistory = defineAction({
+  ...own,
+  name: 'browser.forget_history',
+  summary: said.forgetHistory,
+  role: 'view',
+  mutates: true,
+  input: z.object({ ...project, url: UrlSchema.nullable() }),
+  example: { projectId: exampleProject, url: 'https://example.com/' },
+  run: ({ handle, services }, i) => services.browser.person.forgetHistory(handle, i.url),
 })
 
 export const browserAttach = defineAction({

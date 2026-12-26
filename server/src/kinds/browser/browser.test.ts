@@ -288,6 +288,44 @@ describe('who may use the browser', () => {
     w.close()
   })
 
+  test('the sites and history of a person are nobody else’s: no agent, no other member, no admin', async () => {
+    const { w, program, ann, project, session } = await desk()
+    const boss = w.user('管理員', { admin: true })
+    const bob = w.user('阿寶')
+    w.grant(boss, project, 'develop', ann)
+    w.grant(bob, project, 'view', ann)
+    program.answers.sites = () => ({ sites: [], visited: false })
+    program.answers.set_site = () => ({ sites: [], visited: false })
+    program.answers.history = () => ({ items: [], next: null })
+    const calls = [
+      ['browser.sites', {}],
+      ['browser.set_site', { url: 'https://shop.test/', to: 'pin' }],
+      ['browser.history', {}],
+      ['browser.forget_history', { url: null }],
+    ] as const
+    const mcp = await w.mcp(session)
+    const listed = (await mcp.tools()).join()
+    await mcp.close()
+    expect(listed).not.toMatch(/sites|set_site|history/)
+    for (const [action, input] of calls) {
+      const asAgent = await w.invoke(session, action, { projectId: project, ...input })
+      expect([action, codeOf(asAgent)]).toEqual([action, 'not_found'])
+    }
+    expect(program.names()).not.toContain('history')
+    // Each is answered from their own browser, and a request cannot say whose.
+    for (const who of [ann, bob, boss]) {
+      for (const [action, input] of calls) {
+        const from = program.calls.length
+        await w.ok(who.session, action, { projectId: project, ...input })
+        const asked = program.calls.slice(from).filter((c) => c.name !== 'hello' && c.name !== 'configure')
+        expect(asked.map((c) => c.input.profile)).toEqual([`${who.id}/${project}`])
+        const named = { projectId: project, ...input, profile: `${ann.id}/${project}` }
+        expect(codeOf(await w.invoke(who.session, action, named))).toBe('invalid')
+      }
+    }
+    w.close()
+  })
+
   test('others see only whose agent is at work', async () => {
     const { w, act, ann, project, state } = await desk()
     await act('browser.open', { url: 'https://shop.test' })

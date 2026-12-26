@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { hideAppKeys, isAppAddress, isNextOf } from '../core/app-tab'
 import type { TabSize } from '../core/browse'
-import { type FindStep, type Found, longest } from '../core/browse-view'
+import { type FindStep, type Found, longest, type SiteChange } from '../core/browse-view'
 import { cleanName } from '../core/filename'
 import type { Refusal } from '../core/reach'
 import { movedBefore, placed } from '../core/tab-row'
@@ -48,7 +48,6 @@ import {
   type LaneId,
   type PageSize,
   type Pass,
-  type SiteChange,
   type Sites,
   type Snapshot,
   type Spot,
