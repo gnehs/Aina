@@ -117,6 +117,10 @@ const {
     'phone-more-dark': 'browser-ui-phone-more',
     'fill-light': 'browser-ui-fill',
     'fill-phone-dark': 'browser-ui-fill-phone',
+    'places-light': 'browser-ui-places',
+    'history-light': 'browser-ui-history',
+    'phone-places-dark': 'browser-ui-phone-places',
+    'phone-history-dark': 'browser-ui-phone-history',
   },
 })
 /** Every picture is also a look at where the tab meets the toolbar. */
@@ -127,7 +131,8 @@ const shot = async (p: Page, name: string) => {
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-browser-ui-'))
 const server = startServer(join(work, 'data'), PORT, {
-  AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},localhost:${CLOSED}`,
+  // 127.0.0.1 is the same website under a second name: a second site for the new tab.
+  AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},127.0.0.1:${site.port},localhost:${CLOSED}`,
 })
 
 const both = async (p: Page, name: string, now: 'light' | 'dark' = 'light') => {
@@ -203,7 +208,9 @@ try {
     await p.locator('.browser-new input').waitFor()
     await p.keyboard.press('Enter')
     paneUrl = p.url()
-    assert((await p.locator('.browser-main').innerText()).trim() === '新分頁', 'there is more to read than that')
+    await p.locator('.browser-tiles').getByRole('button', { name: '新增網站' }).waitFor()
+    const said = (await p.locator('.browser-main').innerText()).replace(/\s+/g, ' ').trim()
+    assert(said === '新分頁 新增網站', `there is more to read than that: ${said}`)
     await both(p, 'new')
   })
 
@@ -647,6 +654,96 @@ try {
     await phone.context.close()
   })
 
+  await step(p, '新分頁有常用網站：加、移除、固定，點了在目前分頁開，Ctrl 或 ⌘ 開在新分頁', async () => {
+    await go(`http://127.0.0.1:${site.port}/shop/4`, '週末市集')
+    await go(HERE, '木與光燈具')
+    const before = await tabs.count()
+    await p.getByRole('button', { name: '新分頁', exact: true }).click()
+    const sites = p.locator('.browser-tiles')
+    const tile = (name: string) => sites.locator('.browser-tile-go', { hasText: name })
+    await tile('木與光燈具').waitFor()
+    await tile('週末市集').waitFor()
+
+    await tile('新增網站').click()
+    const dialog = p.getByRole('dialog', { name: '新增網站' })
+    await dialog.getByRole('textbox', { name: '網址' }).fill('兩個 字')
+    await dialog.getByRole('textbox', { name: '網址' }).press('Enter')
+    await dialog.getByText('請輸入網址，例如 example.com').waitFor()
+    await dialog.getByRole('textbox', { name: '網址' }).fill('example.com/recipes')
+    await dialog.getByRole('button', { name: '新增', exact: true }).click()
+    await tile('example.com').waitFor()
+    assert(
+      (await sites.locator('.browser-tile-name').first().innerText()) === 'example.com',
+      'the added one is not first',
+    )
+
+    // With the keyboard: the ⋯ of a tile is a stop of its own.
+    await tile('週末市集').focus()
+    await p.keyboard.press('Tab')
+    await p.keyboard.press('Enter')
+    const menu = p.getByRole('menu', { name: '週末市集　第 5 頁 的選項' })
+    await menu.getByRole('menuitem', { name: '固定' }).click()
+    await until(p, 'pinned beside the added one', async () =>
+      (await sites.locator('.browser-tile-name').nth(1).innerText()).includes('週末市集'),
+    )
+    // And with the right button.
+    await tile('example.com').click({ button: 'right' })
+    await p.getByRole('menu', { name: 'example.com 的選項' }).getByRole('menuitem', { name: '移除' }).click()
+    await tile('example.com').waitFor({ state: 'detached' })
+    await p.mouse.move(5, 400)
+    await both(p, 'places')
+    const icons = await checkIconsOpaque(p)
+    assert(icons.length === 0, icons.join('; '))
+
+    await tile('週末市集').click({ modifiers: ['ControlOrMeta'] })
+    await until(p, 'a tab behind', async () => (await tabs.count()) === before + 2)
+    assert((await p.locator('.browser-new').count()) === 1, 'the new tab was left')
+    await tile('木與光燈具').click()
+    await p.locator('.browser-new').waitFor({ state: 'detached' })
+    await front.locator('.browser-tab-title', { hasText: '木與光燈具' }).waitFor()
+    assert((await tabs.count()) === before + 2, 'it did not open where the new tab was')
+    for (const title of ['週末市集', '木與光燈具']) {
+      await tabs.filter({ hasText: title }).last().click({ button: 'middle' })
+    }
+    await until(p, 'the two closed', async () => (await tabs.count()) === before)
+    await tabs.filter({ hasText: '木與光燈具' }).click()
+  })
+
+  await step(p, '瀏覽紀錄：⋮ 和快捷鍵都打得開，可以搜尋、刪一筆、點了就開', async () => {
+    const history = p.getByRole('dialog', { name: '瀏覽紀錄' })
+    const rows = history.locator('li')
+    await more.click()
+    await moreMenu.getByRole('menuitem', { name: /瀏覽紀錄/ }).click()
+    await history.getByRole('heading', { name: '今天' }).waitFor()
+    await both(p, 'history')
+    const icons = await checkIconsOpaque(p)
+    assert(icons.length === 0, icons.join('; '))
+    await checkNoOverflow(p, '.browser-history')
+    await p.keyboard.press('Escape')
+    await history.waitFor({ state: 'detached' })
+
+    await p.locator('.browser-field').focus()
+    await p.keyboard.press(process.platform === 'darwin' ? 'Meta+y' : 'Control+h')
+    const search = history.getByRole('searchbox', { name: '搜尋瀏覽紀錄' })
+    await search.fill('橡木')
+    // The lamp's page under two addresses.
+    await until(p, 'only the lamp', async () => (await rows.count()) === 2)
+    await history.getByRole('button', { name: '刪除「橡木立燈」' }).first().click()
+    await until(p, 'one gone', async () => (await rows.count()) === 1)
+    await until(p, 'the keyboard on what is left', async () =>
+      p.evaluate(() => document.activeElement?.hasAttribute('data-remove')),
+    )
+    await p.keyboard.press('Enter')
+    await history.getByText('找不到符合的紀錄').waitFor()
+    await search.fill('沒有這種')
+    await history.getByText('找不到符合的紀錄').waitFor()
+    await search.fill('市集')
+    await rows.first().locator('.browser-history-go').click()
+    await history.waitFor({ state: 'detached' })
+    await front.locator('.browser-tab-title', { hasText: '週末市集' }).waitFor()
+    await go(HERE, '木與光燈具')
+  })
+
   await step(p, '手機：上面是網址列，分頁數量打開清單，⋮ 裡有上一頁', async () => {
     const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
     const m = phone.page
@@ -676,9 +773,25 @@ try {
     await m.locator('.browser-count').tap()
     await list.getByRole('button', { name: '新分頁' }).tap()
     await m.locator('.browser-new input').waitFor()
-    await shot(m, 'phone-new-dark')
+    await m.locator('.browser-tile-go', { hasText: '木與光燈具' }).waitFor()
+    await both(m, 'phone-places', 'dark')
+    await checkNoOverflow(m, '.browser-new')
+    // A tile's ⋯ is there without hovering.
+    await m.locator('.browser-tile-more').first().tap()
+    await m.getByRole('menuitem', { name: '移除' }).waitFor()
+    await m.keyboard.press('Escape')
     const icons = await checkIconsOpaque(m)
     assert(icons.length === 0, icons.join('; '))
+
+    await m.getByRole('button', { name: '瀏覽紀錄' }).tap()
+    const history = m.getByRole('dialog', { name: '瀏覽紀錄' })
+    await history.getByRole('heading', { name: '今天' }).waitFor()
+    await both(m, 'phone-history', 'dark')
+    await checkNoOverflow(m, '.browser-history')
+    await history.getByRole('button', { name: '全部清除' }).tap()
+    const sure = m.getByRole('alertdialog', { name: '清除所有瀏覽紀錄？' })
+    await sure.getByRole('button', { name: '全部清除' }).tap()
+    await history.getByText('還沒有瀏覽紀錄').waitFor()
     await phone.context.close()
   })
 
@@ -689,8 +802,12 @@ try {
     assert((await status()) === 200, 'no icon to clear')
     await more.click()
     await moreMenu.getByRole('menuitem', { name: /清除瀏覽資料/ }).click()
+    await p.getByRole('alertdialog').getByText('瀏覽紀錄和常用網站').waitFor()
     await p.getByRole('alertdialog').getByRole('button', { name: '清除瀏覽資料' }).click()
     await p.locator('.browser-new').waitFor()
+    const sites = p.locator('.browser-tiles .browser-tile-name')
+    await until(p, 'no site left', async () => (await sites.allInnerTexts()).join() === '新增網站')
+    assert((await p.locator('.browser-places > button').count()) === 0, 'offers a history there is none of')
     await until(p, 'no tab left', async () => (await p.locator('.browser-tab-close').count()) === 0)
     assert((await status()) === 404, 'the icon is still there')
   })
