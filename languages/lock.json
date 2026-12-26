@@ -21,7 +21,7 @@
     "": "71ec87c0.9a2c5de1"
   },
   "docs/guide/ja/browser.md": {
-    "": "d0b6da8a.81e20757"
+    "": "7346d8e4.0a67f056"
   },
   "docs/guide/ja/data.md": {
     "": "1dc12dc2.34b56556"
@@ -42,7 +42,7 @@
     "": "71ec87c0.cf2a05f5"
   },
   "docs/guide/zh-TW/browser.md": {
-    "": "d0b6da8a.b9ccb659"
+    "": "7346d8e4.f842da6c"
   },
   "docs/guide/zh-TW/data.md": {
     "": "1dc12dc2.5e189c10"
@@ -175,7 +175,7 @@
     "text.avatars.actions": "62caeed1.1778c804",
     "text.avatars.unreadable": "40ec1f71.9ad72062",
     "text.browser": "d6971aae.f24ed0a7",
-    "text.browser.actions": "b3f4b81a.909e094e",
+    "text.browser.actions": "a9d907bf.fdfddcb2",
     "text.browser.devtools": "fed53c6a.a405dc61",
     "text.browser.devtools.from": "f9a3ac7e.1ad75ea7",
     "text.browser.failures": "c2b9815e.f9947410",
@@ -376,7 +376,7 @@
     "text.avatars.actions": "62caeed1.652e27d9",
     "text.avatars.unreadable": "40ec1f71.e87980fe",
     "text.browser": "d6971aae.d476a648",
-    "text.browser.actions": "b3f4b81a.c2073e41",
+    "text.browser.actions": "a9d907bf.7b4c2177",
     "text.browser.devtools": "fed53c6a.c5bafc4d",
     "text.browser.devtools.from": "f9a3ac7e.99ef0eef",
     "text.browser.failures": "c2b9815e.cb0659d6",
@@ -709,7 +709,7 @@
     "automation.states": "b5deaab0.b0ce643f",
     "avatar": "ffa5007c.cf2284ad",
     "boot": "c92dc1f0.89134761",
-    "browser": "50cddfab.a1947595",
+    "browser": "cbb5cd1e.74774433",
     "browser.admin": "edae1e61.ec2c81c2",
     "browser.approvalKind": "a35cdd35.a6807dfe",
     "browser.badge": "54f0e04a.d6188c9e",
@@ -971,7 +971,7 @@
     "automation.states": "b5deaab0.46289118",
     "avatar": "ffa5007c.f1b67bc3",
     "boot": "c92dc1f0.835de593",
-    "browser": "50cddfab.98db47ba",
+    "browser": "cbb5cd1e.eb664a38",
     "browser.admin": "edae1e61.9403a965",
     "browser.approvalKind": "a35cdd35.0bb39083",
     "browser.badge": "54f0e04a.42b3cb76",

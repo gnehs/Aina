@@ -57,4 +57,5 @@
 |---|---|
 | 常用網站 | ![常用網站](assets/browser-ui-places.png) |
 | 瀏覽紀錄 | ![瀏覽紀錄](assets/browser-ui-history.png) |
+| 打字時的建議 | ![網址建議](assets/browser-ui-suggest.png) ![手機，深色](assets/browser-ui-phone-suggest.png) |
 | 手機 | ![常用網站，深色](assets/browser-ui-phone-places.png) ![瀏覽紀錄，深色](assets/browser-ui-phone-history.png) |
