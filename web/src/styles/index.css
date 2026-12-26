@@ -979,8 +979,9 @@ textarea:where(:not([class*="aina-"])) {
     color: var(--aina-ink-subtle);
   }
 
-  & a,
-  & span[aria-current] {
+  /* Its own links only: the sidebar opens inside it while it is folded away. */
+  & > ol > li > a,
+  & > ol > li > span[aria-current] {
     display: block;
     padding: 4px 6px;
     border-radius: var(--aina-radius-m);
@@ -1049,7 +1050,7 @@ textarea:where(:not([class*="aina-"])) {
 @media (hover: hover) and (pointer: fine) {
   .crumb-icon:hover:not(:disabled),
   .crumb-title:hover,
-  .breadcrumb a:hover {
+  .breadcrumb > ol > li > a:hover {
     background: var(--aina-hover);
     color: var(--aina-ink);
   }
