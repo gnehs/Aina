@@ -1,4 +1,5 @@
 import { AinaIcon, Button, IconButton, Inline } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -216,6 +217,7 @@ function OptionsForm({ column, onSave }: { column: Column; onSave: Parameters<ty
             <span className="db-chip db-swatch" data-color={d.color} aria-hidden="true" />
             <input
               className="aina-input"
+              {...noAutofill}
               aria-label={o.name(i + 1)}
               value={d.name}
               maxLength={100}

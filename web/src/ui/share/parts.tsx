@@ -1,4 +1,5 @@
 import { AinaIcon, Button } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -16,8 +17,11 @@ export type GrantRole = (typeof grantRoles)[number]
 /** Days a token may last; null for one that does not expire. */
 export const expiryChoices = [null, 7, 30, 90] as const
 
-/** What a username may be, as the server has it (server/src/auth). */
-export const usernamePattern = '[A-Za-z0-9][A-Za-z0-9._\\-]{1,31}'
+/**
+ * What a username may be, as the server has it (server/src/core/schema.ts). The length is not in the pattern:
+ * iCloud Passwords takes a field whose pattern allows “123456” but not “a” for a one-time code.
+ */
+export const usernameRule = { pattern: '[A-Za-z0-9][A-Za-z0-9._\\-]*', minLength: 2, maxLength: 32 } as const
 
 /** A role picker with the spec's names. Where Aina draws the open list, it says what each role may do. */
 export function RoleSelect({
@@ -89,6 +93,7 @@ export function CopyField({
         {multiline ? (
           <textarea
             className="aina-input mono"
+            {...noAutofill}
             id={id}
             value={value}
             readOnly
@@ -96,7 +101,7 @@ export function CopyField({
             onFocus={select}
           />
         ) : (
-          <input className="aina-input mono" id={id} value={value} readOnly onFocus={select} />
+          <input className="aina-input mono" {...noAutofill} id={id} value={value} readOnly onFocus={select} />
         )}
         <Button data-copied={state === 'copied' || undefined} onClick={() => void copy()}>
           <AinaIcon name={state === 'copied' ? 'check' : 'copy'} />

@@ -1,5 +1,6 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
 import { DateInput } from '@aina/ui/date'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { createPopoverController } from '@ui-sdk/react/popover'
 import { type ReactNode, useId, useRef, useState } from 'react'
 import {
@@ -108,6 +109,7 @@ function FilterValue({ column, draft, onChange }: { column: Column; draft: Draft
   return (
     <input
       className="aina-input"
+      {...noAutofill}
       type="text"
       inputMode={column.type === 'number' ? 'decimal' : undefined}
       {...common}
@@ -484,6 +486,7 @@ export function NewColumnForm({
       <input
         id={`${id}-name`}
         className="aina-input"
+        {...noAutofill}
         value={name}
         maxLength={100}
         onFocus={(e) => e.currentTarget.select()}

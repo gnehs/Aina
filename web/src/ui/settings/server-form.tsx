@@ -1,4 +1,5 @@
 import { Button, ConfirmDialog, Notice, Select, Textarea, Input as TextInput } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
@@ -156,7 +157,7 @@ type FieldProps = {
   readonly children?: ReactNode
 }
 
-const plain = { autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } as const
+const plain = { autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false } as const
 
 /** One setting: its name, where its value comes from, and the control its kind asks for. */
 export function SettingField({ item, value, onChange, saving, onReset, onSwitch, onBlur, children }: FieldProps) {
@@ -245,6 +246,7 @@ function Control({ item, value, onChange, onBlur, shared }: ControlProps) {
         <Textarea
           {...shared}
           {...plain}
+          autoComplete="off"
           rows={2}
           value={value.replaceAll(',', '\n')}
           onChange={(e) => onChange(e.currentTarget.value.replaceAll('\n', ','))}
@@ -258,6 +260,7 @@ function Control({ item, value, onChange, onBlur, shared }: ControlProps) {
           <TextInput
             {...shared}
             {...plain}
+            autoComplete="off"
             inputMode="numeric"
             value={value}
             onChange={(e) => onChange(e.currentTarget.value)}
@@ -270,6 +273,7 @@ function Control({ item, value, onChange, onBlur, shared }: ControlProps) {
         <TextInput
           {...shared}
           {...plain}
+          autoComplete="off"
           {...(item.kind === 'url' ? { inputMode: 'url' as const } : {})}
           value={value}
           onChange={(e) => onChange(e.currentTarget.value)}
@@ -314,6 +318,7 @@ function SizeControl({
       <TextInput
         {...shared}
         {...plain}
+        autoComplete="off"
         inputMode="decimal"
         value={size.written}
         onChange={(e) => enter({ ...size, written: e.currentTarget.value })}
@@ -392,6 +397,8 @@ function SecretControl({ item, value, onChange, shared }: ControlProps) {
         type="password"
         {...shared}
         {...plain}
+        {...noAutofill}
+        autoComplete="new-password"
         required={replacing}
         value={value === item.value ? '' : value}
         onChange={(e) => onChange(replacing ? e.currentTarget.value : e.currentTarget.value || null)}

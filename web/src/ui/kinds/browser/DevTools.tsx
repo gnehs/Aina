@@ -1,4 +1,5 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 /**
  * The developer tools under the page: its console and its requests. Everything in here was written by the
  * website, so all of it is shown as plain text: never as HTML, and never as a link to press.
@@ -127,6 +128,7 @@ export function DevTools({
         <div className="devtools-tools">
           <input
             className="aina-input"
+            {...noAutofill}
             type="search"
             aria-label={t.filter}
             placeholder={t.filter}
@@ -405,7 +407,7 @@ function Prompt({ ask, onRan }: { ask: Ask; onRan: () => void }) {
         value={code}
         rows={1}
         autoCapitalize="off"
-        autoComplete="off"
+        {...noAutofill}
         autoCorrect="off"
         spellCheck={false}
         maxLength={100_000}

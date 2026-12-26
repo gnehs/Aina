@@ -62,7 +62,7 @@ export type FieldProps = {
   /** 放一個 Input、Textarea、Select 或 DateInput。標籤、說明和錯誤會自動接上。 */
   children: ReactNode
 }
-/** 就是原生的 input：value、defaultValue、onChange、name、required、type 都一樣。日期用 DateInput。 */
+/** 就是原生的 input：value、defaultValue、onChange、name、required、type 都一樣。日期用 DateInput。autoComplete="off" 時，大多數密碼管理器也不會填。 */
 export type InputProps = ComponentProps<'input'>
 export type TextareaProps = ComponentProps<'textarea'>
 /** 就是原生的 select，裡面放 <option>。 */

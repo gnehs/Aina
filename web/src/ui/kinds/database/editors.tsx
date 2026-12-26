@@ -5,6 +5,7 @@ import { AinaIcon, Button, ButtonLink } from '@aina/ui'
  * an editor closes, other than Escape, keeps what was entered.
  */
 import { DateCalendar, TimeField } from '@aina/ui/date'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -99,6 +100,7 @@ export function CellInput(props: EditorProps) {
     <div className="db-input" data-editor="">
       <textarea
         ref={ref}
+        {...noAutofill}
         rows={1}
         aria-label={t.title(props.column.name)}
         aria-describedby={wrong ? errorId : undefined}
@@ -129,9 +131,16 @@ export function TypedPanel(props: EditorProps) {
       }}
     >
       {column.type === 'text' ? (
-        <textarea id={id} className="aina-input db-panel-text" rows={5} aria-label={t.title(column.name)} {...field} />
+        <textarea
+          id={id}
+          className="aina-input db-panel-text"
+          {...noAutofill}
+          rows={5}
+          aria-label={t.title(column.name)}
+          {...field}
+        />
       ) : (
-        <input id={id} className="aina-input" aria-label={t.title(column.name)} {...field} />
+        <input id={id} className="aina-input" {...noAutofill} aria-label={t.title(column.name)} {...field} />
       )}
       {wrong ? (
         <p className="aina-error" role="alert">
@@ -202,6 +211,7 @@ export function DatePanel(props: EditorProps) {
       <div className="db-date-fields">
         <input
           className="aina-input"
+          {...noAutofill}
           aria-label={t.date}
           aria-invalid={wrong || undefined}
           aria-describedby={wrong ? `${id}-wrong` : undefined}
@@ -358,7 +368,13 @@ export function ChoicePanel(
         filter="contains"
         onAction={(v) => (v.startsWith('new:') ? create() : toggle(v))}
       >
-        <CommandInput className="aina-input" aria-label={t.search} placeholder={t.search} maxLength={100} />
+        <CommandInput
+          className="aina-input"
+          {...noAutofill}
+          aria-label={t.search}
+          placeholder={t.search}
+          maxLength={100}
+        />
         <CommandEmpty className="db-choice-empty">{column.options.length ? t.noMatch : t.noOptions}</CommandEmpty>
         <CommandList className="db-options" aria-label={column.name}>
           {column.options.map((o) => (

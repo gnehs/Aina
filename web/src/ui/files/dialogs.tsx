@@ -1,4 +1,5 @@
 import { AinaIcon } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -84,6 +85,7 @@ export function MoveDialog({
             <SearchIcon />
             <CommandInput
               className="command-input"
+              {...noAutofill}
               aria-label={text.files.moveTitle(whatOf(moving))}
               placeholder={text.files.moveInput}
             />

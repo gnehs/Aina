@@ -1,3 +1,4 @@
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { useEffect, useRef, useState } from 'react'
 import { workspace } from '../state/workspace'
@@ -63,6 +64,7 @@ export function InlineRename({
     <input
       ref={ref}
       className={className}
+      {...noAutofill}
       value={value}
       aria-label={t.rename.label}
       data-no-drag=""

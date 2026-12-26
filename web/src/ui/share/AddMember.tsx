@@ -1,4 +1,5 @@
 import { AinaIcon, Badge, Button, Form } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { useAsyncOptions } from '@ui-sdk/react/async-options'
 import {
@@ -19,12 +20,13 @@ import { failureOf, notify, reportFailure } from '../../state/feedback'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { PersonAvatar } from '../parts'
-import { type GrantRole, RoleSelect, usernamePattern } from './parts'
+import { type GrantRole, RoleSelect, usernameRule } from './parts'
 
 type Person = Output<'members.candidates'>['people'][number] & { username: string }
 
 const t = text.share
-const wholeUsername = new RegExp(`^${usernamePattern}$`)
+const { pattern, minLength, maxLength } = usernameRule
+const wholeUsername = new RegExp(`^(?=.{${minLength},${maxLength}}$)${pattern}$`)
 
 /**
  * Picks who to add from the people on this server: those worked with most before anything is typed, then
@@ -175,7 +177,7 @@ export function AddMember({
               aria-invalid={refused !== null || undefined}
               aria-errormessage={refused ? `${id}-refused` : undefined}
               placeholder={t.whoHint}
-              autoComplete="off"
+              {...noAutofill}
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}

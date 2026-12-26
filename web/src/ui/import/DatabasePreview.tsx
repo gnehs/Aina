@@ -1,3 +1,4 @@
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { useState } from 'react'
 import { type PlainType, plainTypes } from '../../../../server/src/kinds/database/model'
@@ -48,6 +49,7 @@ function NameInput({
   return (
     <input
       className="aina-input"
+      {...noAutofill}
       aria-label={label}
       value={draft ?? value}
       maxLength={100}

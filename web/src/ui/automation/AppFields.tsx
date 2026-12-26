@@ -1,3 +1,4 @@
+import { noAutofill } from '@aina/ui/no-autofill'
 import type { Project, TreeNode } from '../../domain'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -64,7 +65,7 @@ export function AppFields({
             className="aina-input mono"
             required
             maxLength={63}
-            autoComplete="off"
+            {...noAutofill}
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}

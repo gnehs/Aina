@@ -62,7 +62,7 @@ export type FieldProps = {
   /** Input、Textarea、Select、DateInputのどれか1つ。ラベル、説明、エラーは自動で結び付く。 */
   children: ReactNode
 }
-/** 標準のinputそのもの。value、defaultValue、onChange、name、required、typeも同じ。日付はDateInputを使う。 */
+/** 標準のinputそのもの。value、defaultValue、onChange、name、required、typeも同じ。日付はDateInputを使う。autoComplete="off"なら、たいていのパスワードマネージャーも入力しない。 */
 export type InputProps = ComponentProps<'input'>
 export type TextareaProps = ComponentProps<'textarea'>
 /** 標準のselectそのもの。中に<option>を入れる。 */

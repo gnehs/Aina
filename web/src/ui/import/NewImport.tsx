@@ -1,4 +1,5 @@
 import { Button } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { type ReactNode, useId, useRef, useState } from 'react'
@@ -194,6 +195,7 @@ export function NewImport({
                 </span>
                 <input
                   className="aina-input"
+                  {...noAutofill}
                   aria-labelledby={titleId}
                   value={name}
                   maxLength={200}

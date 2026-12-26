@@ -116,7 +116,7 @@ function AskCode({
   onCode: (typed: string) => void
 }) {
   const submit = (form: FormData) => {
-    const typed = String(form.get('code') ?? '').trim()
+    const typed = String(form.get('request') ?? '').trim()
     if (typed) onCode(typed)
   }
   return (
@@ -128,7 +128,8 @@ function AskCode({
         <Field label={text.connect.code}>
           <Input
             className="connect-code-input"
-            name="code"
+            // iCloud Passwords offers one-time codes in a field named “code”.
+            name="request"
             required
             maxLength={40}
             autoComplete="off"

@@ -1,3 +1,4 @@
+import { noAutofill } from '@aina/ui/no-autofill'
 import '../../styles/passwords.css'
 import { Button } from '@aina/ui'
 import { TimeField } from '@aina/ui/date'
@@ -150,7 +151,7 @@ export function TriggerForm({
           className="aina-input"
           required
           maxLength={100}
-          autoComplete="off"
+          {...noAutofill}
           defaultValue={trigger?.name ?? ''}
           placeholder={f.namePlaceholder}
           {...field('name')}
@@ -208,7 +209,7 @@ export function TriggerForm({
                   aria-label={f.cron}
                   required
                   maxLength={200}
-                  autoComplete="off"
+                  {...noAutofill}
                   spellCheck={false}
                   value={picked.cron}
                   onChange={(e) => setPicked({ ...picked, cron: e.currentTarget.value })}
@@ -289,7 +290,7 @@ export function TriggerForm({
                   type="url"
                   required
                   maxLength={2_000}
-                  autoComplete="off"
+                  {...noAutofill}
                   defaultValue={call?.url ?? ''}
                   placeholder="https://"
                   {...field('url')}
@@ -340,6 +341,7 @@ export function TriggerForm({
                     </label>
                     <textarea
                       className="aina-input mono"
+                      {...noAutofill}
                       rows={4}
                       maxLength={64_000}
                       spellCheck={false}
@@ -358,6 +360,7 @@ export function TriggerForm({
               </label>
               <textarea
                 className="aina-input mono"
+                {...noAutofill}
                 rows={2}
                 spellCheck={false}
                 defaultValue={Object.entries(call?.headers ?? {})

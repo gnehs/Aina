@@ -1,4 +1,5 @@
 import { AinaIcon } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import {
   Autocomplete,
@@ -88,6 +89,7 @@ export function TagEditor({
         >
           <AutocompleteInput
             className="tag-input"
+            {...noAutofill}
             aria-label={text.files.tagAdd}
             placeholder={text.files.tagAdd}
             maxLength={200}

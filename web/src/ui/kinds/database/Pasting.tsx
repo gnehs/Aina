@@ -1,4 +1,5 @@
 import { Button, Inline } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 /** Copying cells out of the table and pasting into it, with what did not fit put before the person. */
 import {
   Dialog,
@@ -240,6 +241,7 @@ function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => v
           <textarea
             name="cells"
             className="aina-input db-paste-box"
+            {...noAutofill}
             aria-label={t.box}
             placeholder={t.box}
             rows={5}

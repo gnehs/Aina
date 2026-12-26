@@ -1,4 +1,5 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { createFileInputController, FileInput, type FileInputController } from '@ui-sdk/react/file-input'
 import {
   Menu,
@@ -89,7 +90,7 @@ export function Toolbar({
           aria-label={text.files.search}
           placeholder={text.files.search}
           value={filter.query}
-          autoComplete="off"
+          {...noAutofill}
           enterKeyHint="search"
           onChange={(e) => onFilter({ ...filter, query: e.target.value })}
         />

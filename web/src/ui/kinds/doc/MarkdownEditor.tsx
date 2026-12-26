@@ -1,4 +1,5 @@
 import { Button } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { type ClipboardEvent, type DragEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CODE_IN_LINK } from '../../../../../server/src/kinds/doc/parsing'
 import { text } from '../../../text'
@@ -262,6 +263,7 @@ export function MarkdownEditor({
       <textarea
         ref={area}
         className="doc-source"
+        {...noAutofill}
         aria-label={t.source}
         spellCheck={false}
         autoCapitalize="off"

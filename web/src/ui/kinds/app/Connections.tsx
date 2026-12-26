@@ -1,5 +1,7 @@
 /** A service an APP's server side calls: whose key or login it goes with, and what people give it. */
+
 import { Button } from '@aina/ui'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { api } from '../../../api/client'
 import { failureOf, reportFailure } from '../../../state/feedback'
@@ -216,6 +218,7 @@ function Key({ store, connection: c, owner, busy, act, host }: Props & { host: s
           minLength={8}
           maxLength={8_000}
           // A password manager would take it for the reader's login to Aina.
+          {...noAutofill}
           autoComplete="new-password"
           aria-invalid={problem !== null || undefined}
           aria-describedby={[problem && `${id}-problem`, state === 'stale' && `${id}-stale`, `${id}-hint`]

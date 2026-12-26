@@ -1,4 +1,5 @@
 /** The picture of the page, where the agent pressed, and the person's own hand on it while they are in control. */
+import { noAutofill } from '@aina/ui/no-autofill'
 import { useCallback, useEffect, useRef } from 'react'
 import { text } from '../../../text'
 import { takeInput } from './input'
@@ -116,7 +117,7 @@ export function Stage({
           aria-label={t.field}
           aria-describedby="browser-field-hint"
           autoCapitalize="off"
-          autoComplete="off"
+          {...noAutofill}
           autoCorrect="off"
           spellCheck={false}
           rows={1}
