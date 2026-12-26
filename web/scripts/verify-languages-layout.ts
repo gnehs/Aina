@@ -666,7 +666,8 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     const site = { url: long, title: 'x'.repeat(80), icon: null, pinned: false }
     const kept = { sites: [site, { ...site, url: 'https://example.org/', title: '', pinned: true }], visited: true }
     const past = { items: [{ url: long, title: site.title, icon: null, at }], next: at }
-    for (const [action, value] of Object.entries({ sites: kept, history: past }))
+    const offered = { items: [{ url: long, title: site.title, icon: null }] }
+    for (const [action, value] of Object.entries({ sites: kept, history: past, suggest: offered }))
       await mine.route(`**/api/actions/browser.${action}`, (route) => route.fulfill({ json: { ok: true, value } }))
     const browsing = await call<{ id: string }>(mine, 'tree.create_node', {
       ...{ projectId: ofTrip, parentId: null, kind: 'browser', title: `Browser ${width}` },
@@ -679,6 +680,10 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     await look('browser-site-menu')
     await mine.keyboard.press('Escape')
     await look('browser-new')
+    await mine.locator('.browser-new input').fill('example')
+    await mine.locator('.browser-suggest').waitFor()
+    await look('browser-suggest')
+    await mine.keyboard.press('Escape')
     await mine.locator('.browser-tile-go', { hasText: t.browser.sites.add }).click()
     await mine.getByRole('dialog').waitFor()
     await look('browser-add-site')

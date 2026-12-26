@@ -117,6 +117,8 @@ const {
     'phone-more-dark': 'browser-ui-phone-more',
     'fill-light': 'browser-ui-fill',
     'fill-phone-dark': 'browser-ui-fill-phone',
+    'suggest-light': 'browser-ui-suggest',
+    'phone-suggest-dark': 'browser-ui-phone-suggest',
     'places-light': 'browser-ui-places',
     'history-light': 'browser-ui-history',
     'phone-places-dark': 'browser-ui-phone-places',
@@ -172,7 +174,7 @@ try {
 
   const tabs = p.locator('.browser-tab')
   const front = p.locator('.browser-tab[data-shown]')
-  const address = p.getByRole('textbox', { name: '網址', exact: true })
+  const address = p.getByRole('combobox', { name: '網址', exact: true })
   const short = p.locator('.browser-omni-short')
   const more = p.getByRole('button', { name: '更多' })
   const moreMenu = p.getByRole('menu', { name: '更多' })
@@ -522,6 +524,8 @@ try {
     await use('browser_read', { tab })
     await both(p, 'agent')
     assert((await address.getAttribute('readonly')) !== null, 'the address of an agent’s tab can be written')
+    await address.press('ArrowDown')
+    assert((await p.getByRole('listbox').count()) === 0, 'offers pages in the tab of an agent')
     assert(
       (await p.locator('.browser-main').innerText()).includes('我的分頁') === false,
       'own tabs still carry a label',
@@ -709,6 +713,184 @@ try {
     await tabs.filter({ hasText: '木與光燈具' }).click()
   })
 
+  await step(p, '打網址時有建議：Enter 去打的字，方向鍵或按一下才去建議的網頁，Esc 分兩段', async () => {
+    const list = p.getByRole('listbox', { name: '網址建議' })
+    const options = list.getByRole('option')
+    const picked = () => address.getAttribute('aria-activedescendant')
+    const titled = (title: string) => front.locator('.browser-tab-title', { hasText: title }).waitFor()
+    /** Types over the address as a person does, a key at a time, and waits for the rows it brings. */
+    const type = async (words: string, row: string) => {
+      await address.click()
+      await address.press('ControlOrMeta+a')
+      await address.pressSequentially(words)
+      await list
+        .getByRole('option', { name: new RegExp(row) })
+        .first()
+        .waitFor()
+    }
+    const before = await tabs.count()
+
+    await type('橡木', '橡木立燈')
+    assert((await picked()) === null, 'a row is picked before anyone asked')
+    assert((await address.inputValue()) === '橡木', `the field holds ${await address.inputValue()}`)
+    const wide = await p.locator('.browser-omnibox').boundingBox()
+    const under = await p.locator('.browser-suggest').boundingBox()
+    assert(wide && under && Math.abs(wide.width - under.width) < 1 && under.y >= wide.y + wide.height, 'not under it')
+    const covered = await p.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.browser-suggest'), {
+      x: under.x + 20,
+      y: under.y + 20,
+    })
+    assert(covered, 'the page is over the list')
+
+    // Esc takes the list away, and only the next one takes the words.
+    await p.keyboard.press('Escape')
+    await list.waitFor({ state: 'detached' })
+    assert((await address.inputValue()) === '橡木', 'the first Esc took the words too')
+    await p.keyboard.press('Escape')
+    await until(p, 'the address again', async () => (await address.inputValue()).startsWith('http'))
+    assert((await focusOn(p)) === 'address', 'the keyboard left')
+
+    // Enter goes to what was typed, though a page under it is offered, also with the mouse resting on that.
+    const other = `127.0.0.1:${site.port}`
+    await type(other, '週末市集')
+    await options.first().hover()
+    await until(p, 'the row under the mouse', async () => (await picked()) !== null)
+    await p.keyboard.press('Enter')
+    await titled('木與光燈具')
+    await until(p, 'the address typed', async () => (await short.innerText()).trim() === other)
+    await list.waitFor({ state: 'detached' })
+
+    // An arrow picks, typing on takes the pick back, and the words stay what was typed.
+    await type('橡', '橡木立燈')
+    await p.keyboard.press('ArrowDown')
+    await until(p, 'a row picked', async () => (await picked()) !== null)
+    await address.pressSequentially('木')
+    await until(p, 'the pick taken back', async () => (await picked()) === null)
+    await p.keyboard.press('ArrowDown')
+    await until(p, 'a row picked again', async () => (await picked()) !== null)
+    assert((await address.inputValue()) === '橡木', `the field holds ${await address.inputValue()}`)
+    await p.keyboard.press('Enter')
+    await titled('橡木立燈')
+    await list.waitFor({ state: 'detached' })
+    assert((await focusOn(p)) === 'page', `the keyboard is on ${await focusOn(p)}`)
+    assert((await tabs.count()) === before, 'it opened a tab')
+
+    // A press opens here, with Ctrl or ⌘ or the middle button behind.
+    await type('市集', '週末市集')
+    await options.first().click({ modifiers: ['ControlOrMeta'] })
+    await until(p, 'a tab behind', async () => (await tabs.count()) === before + 1)
+    assert((await front.innerText()).includes('橡木立燈'), 'the one behind came to the front')
+    await type('市集', '週末市集')
+    await options.first().click({ button: 'middle' })
+    await until(p, 'another behind', async () => (await tabs.count()) === before + 2)
+    for (const n of [before + 1, before]) await tabs.nth(n).click({ button: 'middle' })
+    await until(p, 'the two closed', async () => (await tabs.count()) === before)
+    await type('市集', '週末市集')
+    await options.first().click()
+    await titled('週末市集')
+    await list.waitFor({ state: 'detached' })
+    assert((await tabs.count()) === before, 'it opened a tab')
+
+    // While an input method spells, its keys are its own and nothing is asked.
+    await type('橡木', '橡木立燈')
+    let asked = 0
+    const count = (r: { url(): string }) => {
+      if (r.url().endsWith('/browser.suggest')) asked++
+    }
+    p.on('request', count)
+    await address.press('ControlOrMeta+a')
+    await ann.cdp.send('Input.imeSetComposition', { text: 'ㄕˋ', selectionStart: 2, selectionEnd: 2 })
+    for (const key of ['ArrowDown', 'Enter', 'Escape']) await address.press(key)
+    assert((await picked()) === null, 'an arrow of the input method picked a row')
+    assert((await focusOn(p)) === 'address', 'the Enter of an input method opened something')
+    assert(await list.isVisible(), 'the Esc of an input method closed the list')
+    assert((await front.innerText()).includes('週末市集'), 'the Enter of an input method opened something')
+    assert(asked === 0, `asked ${asked} times about half a word`)
+    await ann.cdp.send('Input.insertText', { text: '市集' })
+    await list
+      .getByRole('option', { name: /週末市集/ })
+      .first()
+      .waitFor()
+    p.off('request', count)
+
+    // Leaving the field takes the list away.
+    await p.locator('.browser-field').focus()
+    await list.waitFor({ state: 'detached' })
+
+    // Only the answer to what was asked last counts, and none at all says nothing and stops nothing.
+    const held: (() => Promise<void>)[] = []
+    await p.route('**/api/actions/browser.suggest', async (route) => {
+      const { typed } = route.request().postDataJSON() as { typed: string }
+      if (typed === '橡') held.push(() => route.continue())
+      else if (typed === '沒回')
+        await route.fulfill({ json: { ok: false, error: { code: 'internal', message: '壞了' } } })
+      else await route.continue()
+    })
+    await address.click()
+    await address.fill('橡')
+    await address.fill('市集')
+    await list
+      .getByRole('option', { name: /週末市集/ })
+      .first()
+      .waitFor()
+    await until(p, 'the first question held', () => held.length === 1)
+    const late = p.waitForResponse((r) => r.request().postData()?.includes('"橡"') === true)
+    await held[0]?.()
+    await late
+    await p.waitForTimeout(200)
+    assert((await list.getByRole('option', { name: /橡木/ }).count()) === 0, 'an older answer replaced a newer one')
+    await address.fill('橡')
+    await until(p, 'held again', () => held.length === 2)
+    await p.keyboard.press('Enter')
+    await held[1]?.()
+    await p.waitForTimeout(400)
+    assert((await list.count()) === 0, 'an answer after Enter brought the list back')
+    const toasts = await p.locator('.toast').count()
+    await address.click()
+    await address.fill('沒回')
+    await p.waitForTimeout(400)
+    assert((await list.count()) === 0 && (await p.locator('.toast').count()) === toasts, 'it says something')
+    await p.unroute('**/api/actions/browser.suggest')
+
+    // Long titles and addresses stay on one line each.
+    await go(`${HERE}/shop/1?${'long-address-'.repeat(30)}`, '島上郵局')
+    await go(HERE, '木與光燈具')
+    await type('localhost', '島上郵局')
+    const rows = await options.evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height)))
+    assert(rows.length === 6 && rows.every((h) => h === rows[0]), `rows ${rows}`)
+    await checkNoOverflow(p, '.browser-suggest')
+    const wider = await list.evaluate((el) => el.scrollWidth - el.clientWidth)
+    assert(wider <= 0, `the list scrolls sideways by ${wider}`)
+    await p.keyboard.press('ArrowDown')
+    await both(p, 'suggest')
+    const icons = await checkIconsOpaque(p)
+    assert(icons.length === 0, icons.join('; '))
+    await p.keyboard.press('Escape')
+    await p.keyboard.press('Escape')
+
+    // The box of a new tab offers the same.
+    await p.getByRole('button', { name: '新分頁', exact: true }).click()
+    await p.locator('.browser-tiles').waitFor()
+    const box = p.locator('.browser-new input')
+    await box.click()
+    await box.pressSequentially('橡木')
+    await options.first().waitFor()
+    await shot(p, 'suggest-new')
+    await p.keyboard.press('Escape')
+    await list.waitFor({ state: 'detached' })
+    assert((await box.inputValue()) === '橡木', 'Esc took the words')
+    await p.keyboard.press('ArrowDown')
+    await options.first().waitFor()
+    if (!(await box.getAttribute('aria-activedescendant'))) await p.keyboard.press('ArrowDown')
+    await p.keyboard.press('Enter')
+    await p.locator('.browser-new').waitFor({ state: 'detached' })
+    await titled('橡木立燈')
+    assert((await tabs.count()) === before + 1, 'it did not open where the new tab was')
+    await front.getByRole('button', { name: /^關閉分頁/ }).click()
+    await until(p, 'as before', async () => (await tabs.count()) === before)
+    await tabs.filter({ hasText: '木與光燈具' }).click()
+  })
+
   await step(p, '瀏覽紀錄：⋮ 和快捷鍵都打得開，可以搜尋、刪一筆、點了就開', async () => {
     const history = p.getByRole('dialog', { name: '瀏覽紀錄' })
     const rows = history.locator('li')
@@ -762,6 +944,37 @@ try {
     await m.waitForTimeout(700)
     await both(m, 'phone')
     await checkNoOverflow(m, '.browser-pane')
+
+    // A finger: the list is there, within what a keyboard leaves of the screen, and a tap goes there.
+    const field = m.getByRole('combobox', { name: '網址', exact: true })
+    const offered = m.getByRole('listbox', { name: '網址建議' })
+    const size = m.viewportSize()
+    assert(size, 'no size')
+    await field.tap()
+    await field.fill('localhost')
+    await offered.getByRole('option').first().waitFor()
+    await both(m, 'phone-suggest', 'light')
+    await m.setViewportSize({ width: size.width, height: 360 })
+    await until(m, 'the list within the screen', async () => {
+      const at = await m.locator('.browser-suggest').boundingBox()
+      return !!at && at.y >= 0 && at.y + at.height <= 360 && at.height > 100
+    })
+    await checkNoOverflow(m, '.browser-suggest')
+    await m.setViewportSize(size)
+    await field.fill('市集')
+    await offered
+      .getByRole('option', { name: /第 5 頁/ })
+      .first()
+      .tap()
+    await offered.waitFor({ state: 'detached' })
+    await m.locator('.browser-omni-short', { hasText: '/shop/4' }).waitFor()
+    await field.tap()
+    await field.fill('localhost')
+    await offered
+      .getByRole('option', { name: /木與光燈具/ })
+      .first()
+      .tap()
+    await offered.waitFor({ state: 'detached' })
     await m.emulateMedia({ colorScheme: 'dark' })
     await m.getByRole('button', { name: '更多' }).tap()
     const menu = m.getByRole('menu', { name: '更多' })

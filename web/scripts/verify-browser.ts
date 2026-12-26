@@ -912,7 +912,7 @@ try {
 
   await step(page, '自己開的分頁不用接手就能操作，延遲在一秒內', async () => {
     await page.getByRole('button', { name: '新分頁', exact: true }).click()
-    await page.getByRole('textbox', { name: '網址', exact: true }).fill(SITE)
+    await page.getByRole('combobox', { name: '網址', exact: true }).fill(SITE)
     await page.keyboard.press('Enter')
     await page.getByRole('img', { name: '瀏覽器畫面：木與光燈具' }).waitFor()
     await checkBare(page)
@@ -1053,7 +1053,7 @@ try {
   await step(page, '開發者工具：主控台、網路、執行程式，內容都是純文字，高度可以調', async () => {
     const tools = page.getByRole('region', { name: '開發者工具' })
     const go = async (url: string) => {
-      await page.getByRole('textbox', { name: '網址', exact: true }).fill(url)
+      await page.getByRole('combobox', { name: '網址', exact: true }).fill(url)
       await page.keyboard.press('Enter')
     }
     await go(`${SITE}/remote`)
@@ -1306,7 +1306,7 @@ try {
     await detailsOf(page).click()
 
     // Its own address stays closed to the person's tab, which would be them and not the agent.
-    const address = page.getByRole('textbox', { name: '網址', exact: true })
+    const address = page.getByRole('combobox', { name: '網址', exact: true })
     const url = await address.inputValue()
     await page.getByRole('button', { name: '新分頁', exact: true }).click()
     await address.fill(url)
