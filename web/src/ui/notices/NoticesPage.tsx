@@ -72,7 +72,8 @@ export default function NoticesPage() {
               label: counted(t.errors, notices?.errors.length),
               content: known((n) => <Errors items={n.errors} />),
             },
-            { value: 'changes', label: t.changes, content: <Changes /> },
+            // Hidden panels stay drawn, and drawing this one says the changes have been seen.
+            { value: 'changes', label: t.changes, content: route.tab === 'changes' ? <Changes /> : null },
           ]}
         />
       </div>
