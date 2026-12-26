@@ -12,6 +12,7 @@ import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { PasswordsLink } from '../passwords/PasswordsLink'
 import { useAfterPasswords } from '../passwords/useAfterPasswords'
+import { useUnsaved } from '../unsaved'
 import { AppFields, useApps } from './AppFields'
 import type { Trigger } from './AutomationPage'
 import { cronOf, type Picked, type Preset, presets, readSchedule } from './schedule'
@@ -59,6 +60,8 @@ export function TriggerForm({
   const secrets = keys ?? []
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>({})
   const [busy, setBusy] = useState(false)
+  const [changed, setChanged] = useState(false)
+  const [question] = useUnsaved(changed)
   const cron = cronOf(picked)
   const next = usePreview(project, on === 'cron' ? cron : null, timezone)
 
@@ -140,7 +143,13 @@ export function TriggerForm({
     ) : null
 
   return (
-    <form className="page automation-form" aria-labelledby={`${id}-title`} onSubmit={(e) => void submit(e)}>
+    <form
+      className="page automation-form"
+      aria-labelledby={`${id}-title`}
+      onChange={() => setChanged(true)}
+      onSubmit={(e) => void submit(e)}
+    >
+      {question}
       <h1 id={`${id}-title`} className="page-title">
         {trigger ? f.editTitle : f.newTitle}
       </h1>

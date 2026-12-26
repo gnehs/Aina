@@ -6,6 +6,7 @@ import { Fragment, type ReactNode, useEffect, useRef } from 'react'
 import { backToSettingsList, closeSettings } from '../../state/router'
 import { text } from '../../text'
 import { useIsWide } from '../hooks'
+import { PlaceContext } from '../unsaved'
 
 export type DialogSection<Id extends string> = {
   readonly id: Id
@@ -127,7 +128,9 @@ export function SectionDialog<Id extends string>({
             </h2>
           </div>
           <div className="settings-body" ref={body}>
-            {listOnly ? null : <Fragment key={shown.id}>{shown.content}</Fragment>}
+            <PlaceContext value="settings">
+              {listOnly ? null : <Fragment key={shown.id}>{shown.content}</Fragment>}
+            </PlaceContext>
           </div>
         </div>
         <DialogClose className="aina-icon-button settings-close" type="button" aria-label={text.settings.close}>
