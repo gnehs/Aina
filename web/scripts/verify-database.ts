@@ -666,6 +666,15 @@ try {
       (await query()).columns.some((c) => c.name === '去過了'),
       'renamed on the server',
     )
+    await header(page, '去過了').dblclick()
+    await page.locator('.db-rename').and(page.locator(':focus')).waitFor()
+    assert((await page.getByRole('menu').count()) === 0, 'no menu in the way')
+    await page.keyboard.type('走過了')
+    await page.keyboard.press('Enter')
+    await header(page, '走過了').dblclick()
+    await page.keyboard.type('去過了')
+    await page.keyboard.press('Enter')
+    await header(page, '去過了').waitFor()
   })
 
   await step('刪除一列後可以復原，回到原本的位置', async () => {
@@ -1045,6 +1054,11 @@ try {
       assert((await page.locator('.db-field-grip').count()) === 0, 'no way to move a column')
       await page.keyboard.press('Escape')
       await page.locator('.db-popover').waitFor({ state: 'detached' })
+      await header(page, '名稱').dblclick()
+      await page.waitForTimeout(300)
+      assert((await page.locator('.db-rename').count()) === 0, 'no way to rename a column')
+      await page.keyboard.press('Escape')
+      await page.getByRole('menu').waitFor({ state: 'detached' })
       const bad = await checkIconsOpaque(page)
       assert(bad.length === 0, bad.join('; '))
       await dismissNotice(page)

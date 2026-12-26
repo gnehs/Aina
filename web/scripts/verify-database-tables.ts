@@ -321,7 +321,20 @@ try {
     await page.keyboard.press('F2')
     await naming(page).waitFor()
     await page.keyboard.press('Escape')
-    await tab(page, '景點').waitFor()
+    // One that is open already, whose first press opens its menu, and one that is not.
+    for (const name of ['景點', '美食']) {
+      await tab(page, name).dblclick()
+      await naming(page).and(page.locator(':focus')).waitFor()
+      assert((await page.getByRole('menu').count()) === 0, 'no menu in the way')
+      await page.keyboard.type(`${name}清單`)
+      await page.keyboard.press('Enter')
+      await tab(page, `${name}清單`).dblclick()
+      await page.keyboard.type(name)
+      await page.keyboard.press('Enter')
+      await tab(page, name).waitFor()
+    }
+    await tab(page, '景點').click()
+    await showing(page, '景點')
   })
 
   await step(ann.page, '刪除一張表會切到旁邊那張；復原後列、欄位、位置都回來', async () => {

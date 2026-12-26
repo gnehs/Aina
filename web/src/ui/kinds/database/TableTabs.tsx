@@ -102,7 +102,16 @@ export function TableTabs({
               data-dragged={drop?.id === table.id || undefined}
               data-drop={drop && drop.before === table.id ? '' : undefined}
               // The one on screen has nowhere to go: a second press opens what can be done with it.
-              onClick={(e) => (here ? editable && openMenu(table.id, e.currentTarget) : onSelect(table.id))}
+              onClick={(e) => {
+                if (!here) onSelect(table.id)
+                else if (editable && e.detail < 2) openMenu(table.id, e.currentTarget)
+              }}
+              onDoubleClick={() => {
+                if (!editable) return
+                // The first of the two presses opened it.
+                menu.close()
+                onRename(table.id)
+              }}
               onContextMenu={(e) => {
                 if (!editable) return
                 e.preventDefault()

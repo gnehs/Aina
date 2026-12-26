@@ -627,6 +627,11 @@ function OpenTable({
               }
               empty={rows.length === 0 ? <div className="db-empty">{nothing}</div> : null}
               onRename={onRename}
+              onStartRename={(columnId) => {
+                // The first of the two presses opened it.
+                popovers.column.close()
+                setRenaming(columnId)
+              }}
               onOpen={onOpen}
               onClear={(area) => (editable ? pasting.clear(area) : undefined)}
               onClipboard={(what, e) => pasting.onClipboard(what, e, editable)}
