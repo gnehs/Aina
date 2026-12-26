@@ -103,7 +103,7 @@
     &[data-fill] {
       box-shadow: inset 0 0 0 0.5px var(--aina-paper);
       background: light-dark(var(--fill), color-mix(in oklab, var(--fill) 26%, var(--aina-paper)));
-      color: light-dark(var(--ink, #1a211d), var(--aina-ink));
+      color: light-dark(var(--ink, #161c1a), var(--aina-ink));
     }
   }
   & i {

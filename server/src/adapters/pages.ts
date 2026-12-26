@@ -22,9 +22,9 @@ const icon = readFileSync(new URL('./icon.png', import.meta.url)).toString('base
 
 /** Served at /auth/page.css. A file, not a <style> element, so the CSP needs no 'unsafe-inline'. */
 export const pageStyle = `
-:root{color-scheme:light dark;--paper:light-dark(#fff,#171d19);--paper-sidebar:light-dark(#eef2ea,#0f1411);
---ink:light-dark(#19241d,#e4eae5);--ink-muted:light-dark(#55625a,#a3afa7);
---ink-subtle:light-dark(#616e66,#8b998f);--line:light-dark(#e3e8df,#28312b);--line-strong:light-dark(#c9d2c5,#3a463f);
+:root{color-scheme:light dark;--paper:light-dark(#fff,#191d1c);--paper-sidebar:light-dark(#f4f6f5,#101312);
+--ink:light-dark(#161c1a,#e6ebe9);--ink-muted:light-dark(#4c5754,#a5b0ac);
+--ink-subtle:light-dark(#58635f,#919d99);--line:light-dark(#e9eceb,#29302e);--line-strong:light-dark(#d3d9d6,#3b4441);
 --accent:light-dark(#17734a,#79cf9b);--accent-ink:light-dark(#fff,#06200f);
 --accent-soft:color-mix(in oklab,var(--accent) 13%,var(--paper));--danger:light-dark(#b93a32,#f08a80);
 --danger-soft:color-mix(in oklab,var(--danger) 11%,var(--paper));
@@ -57,15 +57,14 @@ h1,h2,p{margin:0}
 .input:focus-visible{outline:2px solid transparent;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .input[aria-invalid]{border-color:var(--danger)}
 .input[readonly]{border-color:var(--line);background:var(--paper-sidebar);color:var(--ink-muted)}
-.button{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:42px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer;touch-action:manipulation;transition:background-color 120ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+.button{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:42px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer;touch-action:manipulation;transition:background-color 120ms ease}
 .button.primary{background:var(--accent);border-color:transparent;color:var(--accent-ink);font-weight:600}
 .button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.button:active:not(:disabled){transform:scale(.97)}
 .button:disabled{cursor:default;border-color:var(--line);color:var(--ink-subtle);background:var(--paper-sidebar)}
 @media (hover:hover) and (pointer:fine){.button:hover:not(:disabled){background:color-mix(in oklab,var(--ink) 5%,var(--paper))}
-.button.primary:hover:not(:disabled){background:color-mix(in oklab,var(--accent) 88%,var(--ink))}}
+.button.primary:hover:not(:disabled){background:color-mix(in oklab,var(--accent) 90%,var(--ink))}}
 @media (pointer:coarse){.input,.button{min-height:44px}}
-@media (prefers-reduced-motion:reduce){.input,.button{transition:none}.button:active:not(:disabled){transform:none}}
+@media (prefers-reduced-motion:reduce){.input,.button{transition:none}}
 .divider{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-subtle)}
 .divider::before,.divider::after{content:"";flex:1;border-top:1px solid var(--line)}
 .notice{padding:10px 14px;border-radius:8px;font-size:14px;line-height:1.5;background:var(--paper-sidebar);color:var(--ink)}
