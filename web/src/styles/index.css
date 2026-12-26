@@ -4,8 +4,10 @@
   color-scheme: light dark;
 
   /* The sheet of paper everything is on, and the desk around it. */
-  --sheet-line: light-dark(#dfe6da, #222a25);
+  --sheet-line: light-dark(#dfe4e2, #29302e);
   --sheet-gap: 8px;
+  /* The dot on what waits to be looked at. */
+  --lamp: light-dark(#10a35c, #58eb9c);
 
   --row-h: 32px;
   --indent: 18px;
@@ -149,11 +151,12 @@ textarea:where(:not([class*="aina-"])) {
 
 @media (min-width: 768px) {
   .boot[data-shell] {
-    padding: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 256px;
+    padding: 46px 0 0 256px;
   }
   .boot-paper {
-    border: 1px solid var(--sheet-line);
-    border-radius: var(--aina-radius-l);
+    border: solid var(--sheet-line);
+    border-width: var(--aina-hair) 0 0 var(--aina-hair);
+    border-start-start-radius: 14px;
   }
 }
 
@@ -204,14 +207,7 @@ textarea:where(:not([class*="aina-"])) {
   min-width: 0;
 
   @media (min-width: 768px) {
-    padding: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
     overflow: hidden;
-
-    & > .main {
-      border: 1px solid var(--sheet-line);
-      border-radius: var(--aina-radius-l);
-      overflow: hidden;
-    }
   }
 }
 
@@ -232,7 +228,7 @@ textarea:where(:not([class*="aina-"])) {
   &::after {
     content: "";
     position: absolute;
-    inset: calc(var(--sheet-gap) + var(--aina-radius-l)) -1px;
+    inset: 60px -1px 14px;
     border-radius: 2px;
     transition: background-color 120ms ease;
   }
@@ -270,6 +266,11 @@ textarea:where(:not([class*="aina-"])) {
   gap: 4px;
   padding: 10px 8px 0;
   padding-top: max(10px, env(safe-area-inset-top));
+
+  /* The name lines up with the words of the title bar. */
+  @media (min-width: 768px) {
+    padding-top: 5px;
+  }
 }
 
 .account-button {
@@ -313,7 +314,7 @@ textarea:where(:not([class*="aina-"])) {
   padding: 0 10px;
   border: 0;
   border-radius: var(--aina-radius-m);
-  background: var(--aina-hover);
+  background: var(--aina-trough);
   color: var(--aina-ink-muted);
   text-align: start;
   cursor: pointer;
@@ -330,6 +331,7 @@ textarea:where(:not([class*="aina-"])) {
   & > .kbd {
     margin-inline-start: auto;
     color: inherit;
+    font-size: 11px;
   }
 }
 
@@ -347,8 +349,12 @@ textarea:where(:not([class*="aina-"])) {
   color: var(--aina-ink);
   text-decoration: none;
 
-  &[aria-current="page"] {
+  &:active {
     background: var(--aina-press);
+  }
+  &[aria-current="page"] {
+    background: var(--aina-face);
+    box-shadow: 0 0 0 var(--aina-hair) var(--aina-picked-line);
     font-weight: 600;
   }
   & > svg {
@@ -362,17 +368,28 @@ textarea:where(:not([class*="aina-"])) {
   margin-block-start: 0;
 
   & > .count {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     margin-inline-start: auto;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+
+    &::before {
+      content: "";
+      inline-size: 7px;
+      block-size: 7px;
+      border-radius: 50%;
+      background: var(--lamp);
+    }
   }
   & > .new-dot {
     margin-inline-start: auto;
   }
 }
 @media (hover: hover) and (pointer: fine) {
-  .sidebar-calendar:hover,
-  .sidebar-notices:hover {
+  .sidebar-calendar:hover:not([aria-current="page"]),
+  .sidebar-notices:hover:not([aria-current="page"]) {
     background: var(--aina-hover);
   }
 }
@@ -585,8 +602,13 @@ textarea:where(:not([class*="aina-"])) {
   }
 
   &[data-current] {
-    background: var(--aina-paper-raised);
+    background: var(--aina-face);
+    box-shadow: 0 0 0 var(--aina-hair) var(--aina-picked-line);
     font-weight: 600;
+  }
+
+  &[data-current]:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--aina-accent);
   }
 
   &[data-pending] .tree-label {
@@ -783,10 +805,25 @@ textarea:where(:not([class*="aina-"])) {
 /* Something not looked at yet. */
 .new-dot {
   flex: none;
-  inline-size: 8px;
-  block-size: 8px;
+  inline-size: 7px;
+  block-size: 7px;
   border-radius: 50%;
-  background: var(--aina-accent);
+  background: var(--lamp);
+}
+
+/* Clear of the dot's row, so it does not run into the avatar beside it. */
+.tree-row .new-dot {
+  margin-inline-end: 4px;
+}
+
+/* What is picked still shows where colors are forced. */
+@media (forced-colors: active) {
+  .tree-row[data-current],
+  .sidebar-calendar[aria-current="page"],
+  .sidebar-notices[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .sidebar-open {
@@ -794,8 +831,10 @@ textarea:where(:not([class*="aina-"])) {
 
   & > .new-dot {
     position: absolute;
-    inset-block-start: 6px;
+    inset-block-start: 7px;
     inset-inline-end: 6px;
+    inline-size: 6px;
+    block-size: 6px;
   }
 }
 
@@ -900,22 +939,16 @@ textarea:where(:not([class*="aina-"])) {
   flex-direction: column;
   height: 100%;
   min-width: 0;
-  background: var(--aina-paper);
+  background: var(--aina-paper-side);
 }
 
 .titlebar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 46px;
   padding: 6px 12px;
   padding-top: max(6px, env(safe-area-inset-top));
-  border-bottom: 1px solid transparent;
-
-  /* What takes everything under the bar starts right at it. A page that scrolls has room there instead. */
-  .main[data-fills] > & {
-    border-bottom-color: var(--aina-line);
-  }
 }
 
 .breadcrumb {
@@ -1062,11 +1095,33 @@ textarea:where(:not([class*="aina-"])) {
   display: contents;
 }
 
-.titlebar-action {
+/* The bar's actions are accent words and icons with no box around them. */
+.titlebar :is(.titlebar-action, .titlebar-more) {
   flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--aina-accent);
 
-  &[data-open] {
-    background: var(--aina-hover);
+  & svg {
+    color: var(--aina-accent);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not([data-open], [aria-expanded="true"]) {
+      background: var(--aina-hover);
+    }
+  }
+  &:is([data-open], [aria-expanded="true"], :active) {
+    background: var(--aina-trough);
+  }
+}
+
+.titlebar .titlebar-action {
+  min-height: 32px;
+  padding-inline: 11px;
+
+  @media (pointer: coarse) {
+    min-height: var(--aina-control-height);
   }
 }
 
@@ -1076,12 +1131,21 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
+/* The page, set into the ground that the title bar and the sidebar share. Square on a phone. */
 .main-body {
   position: relative;
   display: flex;
   flex: 1;
   min-block-size: 0;
   overflow: clip;
+  border: solid var(--sheet-line);
+  border-width: var(--aina-hair) 0 0;
+  background: var(--aina-paper);
+
+  @media (min-width: 768px) {
+    border-width: var(--aina-hair) 0 0 var(--aina-hair);
+    border-start-start-radius: 14px;
+  }
 }
 
 .details {
@@ -1171,10 +1235,6 @@ textarea:where(:not([class*="aina-"])) {
   }
 
   @media (pointer: coarse) {
-    & .aina-button {
-      min-block-size: 44px;
-    }
-
     & .aina-icon-button {
       inline-size: 44px;
       block-size: 44px;
@@ -1515,7 +1575,7 @@ textarea:where(:not([class*="aina-"])) {
     right: 392px;
   }
   body:has(.details) .aina-toasts {
-    right: calc(320px + var(--sheet-gap) + 16px);
+    right: calc(320px + 16px);
   }
   body:has(.panel[data-side="right"]) .aina-toasts {
     right: calc(min(420px, 100vw) + 16px);
@@ -1800,8 +1860,8 @@ textarea:where(:not([class*="aina-"])) {
 .tooltip {
   padding: 4px 8px;
   border-radius: var(--aina-radius-s);
-  background: light-dark(#19241d, #e4eae5);
-  color: light-dark(#f4f7f2, #19241d);
+  background: light-dark(#161c1a, #e6ebe9);
+  color: light-dark(#f4f6f5, #161c1a);
   font-size: 12px;
   line-height: 1.4;
   transform-origin: var(--transform-origin);
@@ -1820,7 +1880,7 @@ textarea:where(:not([class*="aina-"])) {
   }
 
   & .kbd {
-    color: light-dark(#b4c0b8, #55625a);
+    color: light-dark(#b7c2be, #4c5754);
   }
 }
 
@@ -1891,10 +1951,6 @@ textarea:where(:not([class*="aina-"])) {
 
 .breadcrumb .node-glyph {
   margin-inline-end: 2px;
-}
-
-.titlebar-more {
-  flex: none;
 }
 
 .callout {

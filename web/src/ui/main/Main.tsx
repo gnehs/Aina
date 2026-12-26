@@ -19,7 +19,7 @@ import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { filesPage } from '../files/page'
 import { InlineRename } from '../InlineRename'
-import { NodeIcon, ProjectIcon } from '../icons'
+import { MenuLines, NodeIcon, ProjectIcon } from '../icons'
 import { fillsMain, kindMarks, ownDetails } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel, setSidebarAway, useSidebarAway } from '../overlays'
@@ -102,14 +102,14 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
           : undefined
       }
     >
-      <header className="titlebar">
+      <header className="titlebar" data-aina-on="side">
         {!wide ? (
           <IconButton
             className="sidebar-open"
             label={mark ? text.notices.openSidebar[mark] : newDrafts ? text.sidebar.openWithNew : text.sidebar.open}
             onClick={() => setPanel('drawer', true)}
           >
-            <AinaIcon name="hamburger-menu" />
+            <MenuLines />
             {mark || newDrafts ? <span className="new-dot" aria-hidden="true" /> : null}
           </IconButton>
         ) : null}

@@ -16,10 +16,9 @@
 }
 
 .settings-side {
-  --aina-on: var(--aina-paper-side);
-  --aina-hover: color-mix(in oklab, var(--aina-ink) 5%, var(--aina-on));
   min-block-size: 0;
   padding: 20px 10px;
+  border-inline-end: var(--aina-hair) solid var(--sheet-line);
   background: var(--aina-paper-side);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -79,12 +78,16 @@
   }
 
   &[aria-current] {
-    background: var(--aina-paper-raised);
+    background: var(--aina-face);
     font-weight: 500;
-    box-shadow: 0 0 0 1px var(--aina-line);
+    box-shadow: 0 0 0 var(--aina-hair) var(--aina-picked-line);
 
     & svg {
-      color: var(--aina-accent);
+      color: var(--aina-icon-strong);
+    }
+    @media (forced-colors: active) {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
     }
   }
 
@@ -827,6 +830,7 @@
 
   .settings-side {
     padding: max(12px, env(safe-area-inset-top)) 8px max(24px, env(safe-area-inset-bottom));
+    border: 0;
     background: var(--aina-paper-raised);
   }
 
