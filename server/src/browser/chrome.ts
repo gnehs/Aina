@@ -1031,6 +1031,7 @@ export function createChrome(opts: ChromeOptions) {
           page,
           frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? ''),
           frame.unreachableUrl !== undefined,
+          frame.loaderId ?? '',
         )
         t.refs.clear()
         t.refByPlace.clear()

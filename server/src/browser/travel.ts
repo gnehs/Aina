@@ -24,6 +24,8 @@ export type Whereabouts = {
   pending: string | null
   /** Counts the times it was sent somewhere: only the last one matters. */
   visits: number
+  /** The last document Chromium said is on its way, and the visit it is of. Nothing keeps it from arriving. */
+  coming: { readonly loader: string; readonly visit: number } | null
   /** Counts the documents it has had. Its address may change without a new one. */
   documents: number
   trouble: Trouble | null
@@ -46,6 +48,7 @@ export const whereabouts = (url: string, title: string): Whereabouts => ({
   blank: true,
   pending: null,
   visits: 0,
+  coming: null,
   documents: 0,
   trouble: null,
   beside: { back: false, forward: false },
@@ -112,7 +115,7 @@ export function createTravel(deps: TravelDeps) {
     changed()
     const page = await createPage(t)
     if (back && t.visits === visits) {
-      await page.send('Page.navigate', { url }).catch(() => undefined)
+      await take(t, page, url)
       await settle(t)
     }
     return page
@@ -132,6 +135,19 @@ export function createTravel(deps: TravelDeps) {
     if (now) told(t, now)
   }
 
+  /** Sends the page there, and says what comes of it. */
+  async function take(t: Traveller, page: Page, url: string, waitMs?: number) {
+    const visit = t.visits
+    const r = await page
+      .send('Page.navigate', { url }, page.session, waitMs)
+      .catch((e: unknown) => ({ errorText: String(e), loaderId: undefined }))
+    // Without one it is a place in the same document. A download and a page that was stopped have one all the same.
+    if (r.loaderId === undefined) return r.errorText === undefined ? 'moved' : 'nothing'
+    if (r.errorText === 'net::ERR_ABORTED') return 'nothing'
+    t.coming = { loader: String(r.loaderId), visit }
+    return 'document'
+  }
+
   /** For the person. Answered once there is a page to send there. */
   async function sendTo(t: Traveller, url: string) {
     const mine = ++t.visits
@@ -149,13 +165,11 @@ export function createTravel(deps: TravelDeps) {
   async function goTo(t: Traveller, page: Page, url: string) {
     const mine = t.visits
     // As long as the site keeps it waiting: the person can stop it.
-    const r = await page
-      .send('Page.navigate', { url }, page.session, 600_000)
-      .catch((e: unknown) => ({ errorText: String(e), loaderId: undefined }))
-    if (t.visits !== mine || t.page !== page) return
-    // A place in the same document, a download, or stopped before anything came of it.
-    if (r.loaderId === undefined || r.errorText === 'net::ERR_ABORTED') t.loading = false
-    t.pending = null
+    const comes = await take(t, page, url, 600_000)
+    // A document is said to come a moment before it does. Until then the tab is still on its way.
+    if (t.visits !== mine || t.page !== page || comes === 'document') return
+    if (comes === 'moved') t.url = keptUrl(url)
+    Object.assign(t, { loading: false, pending: null })
     changed()
   }
 
@@ -166,11 +180,14 @@ export function createTravel(deps: TravelDeps) {
   }
 
   /** A document has taken the tab: what it is, or why there is none. */
-  async function arrived(t: Traveller, page: Page, url: string, failed: boolean) {
-    if (!mayShow(url) || (t.blank && url === 'about:blank')) return
+  async function arrived(t: Traveller, page: Page, url: string, failed: boolean, loader: string) {
+    if (t.blank && url === 'about:blank') return
+    // One the person was sent on from before it had come leaves where they go now as it is.
+    if (t.coming?.loader !== loader || t.coming.visit === t.visits) t.pending = null
+    if (!mayShow(url)) return
     t.documents++
     if (t.icon && t.icon.site !== siteOf(url)) t.icon = null
-    Object.assign(t, { pending: null, blank: false, trouble: null, failed, url: keptUrl(url) })
+    Object.assign(t, { blank: false, trouble: null, failed, url: keptUrl(url) })
     deps.moved(t, url)
     void lookBeside(t)
     changed()
@@ -326,7 +343,7 @@ export function createTravel(deps: TravelDeps) {
       Object.assign(t, { url, title: '' })
     },
     crashed(t: Traveller) {
-      t.trouble = { kind: 'crashed', url: cut(t.url, longest.url), code: '' }
+      t.trouble = { kind: 'crashed', url: cut(t.pending ?? t.url, longest.url), code: '' }
     },
   }
 }
