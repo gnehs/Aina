@@ -31,22 +31,22 @@ export type Emulator = {
 
 /** The app's own paper and ink, with colours that can be read on each. */
 const light: ITheme = {
-  ...{ background: '#ffffff', foreground: '#19241d', cursor: '#19241d', cursorAccent: '#ffffff' },
-  ...{ selectionBackground: '#cbe3d5', black: '#19241d', red: '#b3352d', green: '#2f7d45', yellow: '#8a5a00' },
-  ...{ blue: '#2f63bd', magenta: '#9a3a86', cyan: '#12707a', white: '#55625a', brightBlack: '#55625a' },
+  ...{ background: '#ffffff', foreground: '#161c1a', cursor: '#161c1a', cursorAccent: '#ffffff' },
+  ...{ selectionBackground: '#cbe3d5', black: '#161c1a', red: '#b3352d', green: '#2f7d45', yellow: '#8a5a00' },
+  ...{ blue: '#2f63bd', magenta: '#9a3a86', cyan: '#12707a', white: '#4c5754', brightBlack: '#4c5754' },
   ...{ brightRed: '#c8423a', brightGreen: '#2f8a4c', brightYellow: '#96640a', brightBlue: '#2f6bd0' },
-  ...{ brightMagenta: '#b0447a', brightCyan: '#14808a', brightWhite: '#19241d' },
-  ...{ scrollbarSliderBackground: '#c9d2c5', scrollbarSliderHoverBackground: '#a9b5a9' },
-  ...{ scrollbarSliderActiveBackground: '#7a877f' },
+  ...{ brightMagenta: '#b0447a', brightCyan: '#14808a', brightWhite: '#161c1a' },
+  ...{ scrollbarSliderBackground: '#d0d6d3', scrollbarSliderHoverBackground: '#a9b3b0' },
+  ...{ scrollbarSliderActiveBackground: '#727e7a' },
 }
 const dark: ITheme = {
-  ...{ background: '#0f1411', foreground: '#e4eae5', cursor: '#e4eae5', cursorAccent: '#0f1411' },
-  ...{ selectionBackground: '#2c4a39', black: '#3a463f', red: '#f07a70', green: '#6cc78c', yellow: '#e9b45a' },
-  ...{ blue: '#78a8f2', magenta: '#ee93bd', cyan: '#5fc4cd', white: '#b4c0b8', brightBlack: '#a3afa7' },
+  ...{ background: '#101312', foreground: '#e6ebe9', cursor: '#e6ebe9', cursorAccent: '#101312' },
+  ...{ selectionBackground: '#2c4a39', black: '#3b4441', red: '#f07a70', green: '#6cc78c', yellow: '#e9b45a' },
+  ...{ blue: '#78a8f2', magenta: '#ee93bd', cyan: '#5fc4cd', white: '#b7c2be', brightBlack: '#a5b0ac' },
   ...{ brightRed: '#f59a92', brightGreen: '#8cd8a6', brightYellow: '#f1c87f', brightBlue: '#9dbff6' },
   ...{ brightMagenta: '#f4b3d0', brightCyan: '#86d5dc', brightWhite: '#ffffff' },
-  ...{ scrollbarSliderBackground: '#3a463f', scrollbarSliderHoverBackground: '#4f5d54' },
-  ...{ scrollbarSliderActiveBackground: '#6b7a70' },
+  ...{ scrollbarSliderBackground: '#3b4441', scrollbarSliderHoverBackground: '#505b57' },
+  ...{ scrollbarSliderActiveBackground: '#6b7773' },
 }
 /** What xterm.js keeps free for its scrollbar. */
 const scrollbarPx = 14
