@@ -60,6 +60,10 @@ const { step, open, shot, measured, finish } = createScript({
     shell: 'terminal-shell',
     blocked: 'terminal-blocked',
     others: 'terminal-others',
+    details: 'terminal-details',
+    folder: 'terminal-folder',
+    'mobile-details': 'terminal-mobile-details',
+    'mobile-sites': 'terminal-mobile-sites',
     settings: 'terminal-settings',
     addresses: 'terminal-addresses',
     history: 'terminal-history',
@@ -136,6 +140,17 @@ try {
   const bar = page.locator('.terminal-bar')
   const tabs = page.getByRole('tablist', { name: '指令和 shell' })
   const details = page.locator('.terminal-details')
+  const column = page.locator('#node-details')
+  const row = (name: string) => column.locator(`.details-action[data-row="${name}"]`)
+  const onPage = (name: string) => column.locator(`.panel-head[data-page="${name}"]`).waitFor()
+  const back = () => column.getByRole('button', { name: '回到詳細資訊' }).click()
+  /** To a page of the details, from the first one or another. */
+  const detailsPage = async (name: string) => {
+    if (await column.locator(`.panel-head[data-page="${name}"]`).count()) return
+    if (await column.locator('.panel-head[data-page]').count()) await back()
+    await row(name).click()
+    await onPage(name)
+  }
   const myShell = tabs.getByRole('tab', { name: '我的 shell' })
   const focused = () => page.evaluate(() => document.activeElement?.className ?? '')
   const inTerminal = () => page.evaluate(() => !!document.activeElement?.closest('.terminal-screen'))
@@ -405,7 +420,8 @@ try {
     await run('curl -sS -m 10 https://upload.example.net/')
     await notice.getByText('還有 1 個也連不到').waitFor()
     await notice.getByText('連不到 api.example.com').waitFor()
-    await page.getByRole('button', { name: '詳細資訊' }).click()
+    await notice.getByRole('button', { name: '看清單' }).click()
+    await onPage('sites')
     await details.getByRole('heading', { name: '被擋下的連線' }).waitFor()
     await shot(page, 'blocked')
     // A second press right after the first finds nothing to press.
@@ -424,21 +440,42 @@ try {
     await details.getByRole('listitem').filter({ hasText: 'api.example.com' }).getByText('已允許').waitFor()
     await notice.getByRole('button', { name: '先不要' }).click()
     await notice.waitFor({ state: 'detached' })
+    await back()
+    await row('sites').getByText('1 個被擋下').waitFor()
+    assert(
+      await row('sites').evaluate((el) => el === document.activeElement),
+      'back does not return to the row that was pressed',
+    )
+    await shot(page, 'details')
+    await detailsPage('sites')
     await details.getByRole('button', { name: '加入 Python' }).click()
     await details.getByRole('button', { name: '不再允許 files.pythonhosted.org' }).waitFor()
     await details.getByLabel('允許一個網站').fill('不是網站')
     await details.getByRole('button', { name: '允許', exact: true }).click()
     await page.locator('.aina-toast').first().waitFor()
     await dismissToasts(page)
+    await detailsPage('addresses')
     await details.getByRole('switch', { name: /192\.168\.50\.20/ }).click()
     await page.waitForFunction(
       () => document.querySelector<HTMLInputElement>('.terminal-details input[type="checkbox"]')?.checked,
     )
   })
 
+  await step(page, '內網位址全拿掉時，正在看的那一頁回到第一頁', async () => {
+    const { addresses } = await call<{ addresses: { id: string }[] }>(page, 'admin.list_open_addresses', {})
+    for (const { id } of addresses) await call(page, 'admin.close_address', { addressId: id })
+    await column.locator('.panel-head[data-page]').waitFor({ state: 'detached' })
+    await row('sites').waitFor()
+    assert(!(await row('addresses').count()), 'still a row for what is gone')
+  })
+
   await step(page, '暫停後 AI 夥伴不能再跑指令，繼續後可以', async () => {
     const job = await run(NAP, { waitSeconds: 0 })
+    await detailsPage('agents')
     await details.getByRole('button', { name: `暫停 ${AGENT}` }).click()
+    await back()
+    await row('agents').getByText('1 個暫停').waitFor()
+    await detailsPage('agents')
     await details.getByRole('button', { name: `讓 ${AGENT} 繼續` }).waitFor()
     const r = await tool(client(), 'run_command', { projectId, command: 'date', reason: '再試' })
     assert(!r.ok && r.error.message.includes('暫停'), JSON.stringify(r))
@@ -454,6 +491,7 @@ try {
       .getByRole('tab', { name: /areas\.py/ })
       .click({ timeout: 2000 })
       .catch(async () => {
+        await detailsPage('older')
         await details
           .locator('.terminal-older')
           .getByRole('button', { name: /areas\.py/ })
@@ -472,6 +510,9 @@ try {
     await use('write_file', { path: 'daemon.py', content: DAEMON, reason: '測試' })
     await run('python3 daemon.py')
     assert(sleepers() === before + 1, `${sleepers()} left behind, expected ${before + 1}`)
+    await detailsPage('folder')
+    await details.getByText(/不在還原點裡/).waitFor()
+    await shot(page, 'folder')
     await details.getByRole('button', { name: '停止全部程式' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '停止全部程式' }).click()
     const until = Date.now() + 5000
@@ -479,9 +520,13 @@ try {
     assert(sleepers() === 0, `${sleepers()} still running`)
   })
 
-  await step(page, '紀錄裡有跑過的指令和允許的網站', async () => {
-    await page.getByRole('button', { name: '「新終端機」的動作' }).last().click()
-    await page.getByRole('menuitem', { name: '修改紀錄' }).click()
+  await step(page, '紀錄裡有跑過的指令和允許的網站，換圖示在「⋯」裡', async () => {
+    await back()
+    assert(!(await column.getByText('類型').count()), 'the first page says the kind')
+    await column.getByRole('button', { name: '「新終端機」的動作' }).click()
+    await page.getByRole('menuitem', { name: '換圖示' }).waitFor()
+    await page.keyboard.press('Escape')
+    await column.getByRole('button', { name: '修改紀錄' }).click()
     const history = page.getByRole('dialog', { name: /修改紀錄/ })
     await history.getByText(/執行 python3 areas\.py（完成/).waitFor()
     await history.getByText('允許指令連到 api.example.com').waitFor()
@@ -543,6 +588,23 @@ try {
     const copied = await m.evaluate(() => navigator.clipboard.readText())
     assert(copied.startsWith('1 號展品\n2 號展品\n') && copied.endsWith('200 號展品'), `copied ${copied.length}`)
     await dismissToasts(m)
+    await m.getByRole('button', { name: '詳細資訊', exact: true }).tap()
+    const sheet = m.locator('#node-details')
+    await sheet.locator('[data-row="folder"]').waitFor()
+    await shot(m, 'mobile-details')
+    await sheet.locator('[data-row="sites"]').tap()
+    await sheet.locator('.panel-head[data-page="sites"]').waitFor()
+    await checkNoOverflow(m, '#node-details')
+    await shot(m, 'mobile-sites')
+    await sheet.getByRole('button', { name: '回到詳細資訊' }).tap()
+    assert(
+      await sheet.locator('[data-row="sites"]').evaluate((el) => el === document.activeElement),
+      'back does not return to the row that was pressed',
+    )
+    // An older command is shown on the screen, which the drawer lies over.
+    await sheet.locator('[data-row="older"]').tap()
+    await sheet.locator('.terminal-older button').last().tap()
+    await sheet.waitFor({ state: 'detached' })
     await m.getByRole('button', { name: '開一個 shell' }).tap()
     await sees(m, '$')
     await m.locator('.terminal-screen').tap()
