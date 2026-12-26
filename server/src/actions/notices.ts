@@ -158,7 +158,7 @@ export function createNotices(from: NoticeSources) {
       const open = new Map(projectsOf(session).map((h) => [h.project.id, h]))
       for (const { projectId } of items) {
         const h = open.get(projectId)
-        if (!h || !atLeast(h.role, 'develop')) return fail.notFound()
+        if (!h || !atLeast(h.role, 'develop')) fail.notFound()
       }
       aina.transaction(() => {
         for (const item of items) aina.notices.dismiss(user, item)
