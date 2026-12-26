@@ -209,9 +209,9 @@ export function NewImport({
             {answer && !added && answer.choices.length > 1 ? (
               <fieldset className="aina-field">
                 <legend className="aina-label">{t.as}</legend>
-                <span className="import-segmented">
+                <span className="aina-trough import-segmented">
                   {answer.choices.map((c) => (
-                    <label key={c}>
+                    <label key={c} className="aina-trough-item">
                       <input type="radio" name="import-as" checked={kind === c} onChange={() => setAsked(c)} />
                       {text.kindName[c]}
                     </label>

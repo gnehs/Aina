@@ -26,9 +26,9 @@ export function AgentAccessChoice({ project }: { project: Project }) {
   return (
     <fieldset className="access-choice" aria-describedby={`${id}-about`}>
       <legend>{owner ? text.share.agentAccessLabel : text.share.agentAccessMine}</legend>
-      <div className="access-options">
+      <div className="aina-trough access-options">
         {agentAccesses.map((access) => (
-          <label key={access}>
+          <label key={access} className="aina-trough-item">
             <input type="radio" name={id} value={access} checked={access === value} onChange={() => void set(access)} />
             <span>{text.agentAccess[access]}</span>
           </label>

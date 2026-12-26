@@ -14,7 +14,7 @@
   align-items: center;
   gap: 4px;
   flex: none;
-  padding: 4px 8px 0;
+  padding: 6px 8px;
   border-block-end: 1px solid var(--aina-line);
 }
 
@@ -64,38 +64,8 @@
 }
 
 .terminal-tab {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
   max-inline-size: 200px;
-  min-block-size: 34px;
-  padding: 0 10px;
-  border: 0;
-  background: none;
   font-size: 13px;
-  color: var(--aina-ink-muted);
-  cursor: pointer;
-
-  &:focus-visible {
-    outline-offset: -2px;
-  }
-
-  &:hover {
-    color: var(--aina-ink);
-  }
-
-  &[aria-selected="true"] {
-    color: var(--aina-ink);
-
-    &::after {
-      content: "";
-      position: absolute;
-      inset: auto 6px 0;
-      border-block-end: 2px solid var(--aina-accent);
-    }
-  }
 }
 
 .terminal-tab-name {

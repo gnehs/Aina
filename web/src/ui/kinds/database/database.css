@@ -30,23 +30,43 @@
   grid-row: 1;
   display: flex;
   align-items: center;
-  gap: 2px;
   min-block-size: 46px;
-  padding: 0 12px 0 8px;
+  padding-inline: 10px;
   min-inline-size: 0;
+}
 
-  & .db-view svg,
-  & .db-tool svg {
-    color: var(--aina-icon);
+/* The tools are accent words and icons with no box around them; the view's name stays in ink. */
+.db-view,
+.db-tool,
+.db-undo {
+  block-size: 28px;
+}
+
+.db-tool,
+.db-undo {
+  &:not(:disabled) {
+    color: var(--aina-accent);
+
+    & svg {
+      color: var(--aina-accent);
+    }
   }
 }
 
-/* In use: said by its color and its number, both without a hover. */
-.aina-button.db-tool[data-on] {
-  color: var(--aina-ink);
+.db-view svg {
+  color: var(--aina-icon);
+}
 
-  & svg {
-    color: var(--aina-accent);
+.db-toolbar :is(.db-view, .db-tool)[aria-expanded="true"] {
+  background: var(--aina-press);
+}
+
+/* In use: said by its ground and its number, both without a hover. */
+.aina-button.db-tool[data-on] {
+  background: var(--aina-accent-soft);
+
+  & .db-tool-count {
+    background: var(--aina-paper);
   }
 }
 
@@ -69,21 +89,14 @@
 @media (pointer: coarse) {
   .db-toolbar {
     min-block-size: 52px;
-
-    & .aina-button {
-      min-block-size: 44px;
-    }
   }
-  .db-pasting .aina-button {
-    min-block-size: 44px;
+  .db-view,
+  .db-tool {
+    block-size: 32px;
   }
   .db .aina-icon-button {
     inline-size: 44px;
     block-size: 44px;
-  }
-  .db-laid-head .aina-button,
-  .db-status-bar .aina-button {
-    min-block-size: 44px;
   }
 }
 
@@ -873,34 +886,17 @@
   align-items: center;
   gap: 2px;
   min-inline-size: 0;
-  min-block-size: 40px;
-  padding-inline: 8px;
-  border-block-end: 1px solid var(--aina-line);
+  padding: 7px 10px 1px;
 }
 
 .db-tabs {
-  display: flex;
   flex: 0 1 auto;
   min-inline-size: 0;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
 }
 
 .db-tab {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
   max-inline-size: 200px;
-  min-block-size: 40px;
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  color: var(--aina-ink-muted);
   font-size: 14px;
-  cursor: pointer;
 
   & svg {
     flex: none;
@@ -914,24 +910,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  &[data-current] {
-    color: var(--aina-ink);
-    font-weight: 600;
-
-    /* A border, so it still shows where colors are forced. */
-    &::after {
-      content: "";
-      position: absolute;
-      inset-inline: 10px;
-      inset-block-end: 0;
-      border-block-end: 2px solid var(--aina-ink);
-    }
-  }
-  &:focus-visible {
-    outline-offset: -2px;
-  }
-  &[data-dragged] {
-    background: var(--aina-hover);
+  &[data-dragged]::after {
+    background: var(--aina-press);
   }
   /* Where the dragged one goes when it is let go. */
   &[data-drop]::before {
@@ -1337,33 +1317,13 @@
 }
 
 .db-scales {
-  display: flex;
-  margin: 0;
-  padding: 2px;
-  border: 0;
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-side);
+  margin-inline: 0;
 }
 
 .db-scale {
-  display: grid;
-  place-items: center;
   min-inline-size: 36px;
-  min-block-size: 26px;
-  border-radius: var(--aina-radius-s);
-  color: var(--aina-ink-muted);
+  padding-inline: 12px;
   font-size: 13px;
-  cursor: pointer;
-
-  &:has(:checked) {
-    background: var(--aina-paper-raised);
-    box-shadow: 0 0 0 1px var(--aina-line);
-    color: var(--aina-ink);
-    font-weight: 600;
-  }
-  &:has(:focus-visible) {
-    outline: 2px solid var(--aina-accent);
-  }
 }
 
 .db-lines-scroll {
@@ -1615,9 +1575,6 @@
   .db-event[data-color]:hover:not([data-carried]) {
     background: color-mix(in oklab, var(--tint) 30%, var(--aina-paper));
   }
-  .db-tab:hover:not([data-current]) {
-    color: var(--aina-ink);
-  }
   .db-day-more:hover,
   .db-line-name:hover {
     background: var(--aina-hover);
@@ -1749,7 +1706,6 @@ button.db-row-field:not(:disabled) {
 
 @media (pointer: coarse) {
   .db-row-field,
-  .db-tab,
   .db-tables > .aina-icon-button {
     min-block-size: 44px;
   }

@@ -53,40 +53,8 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 0 12px;
-  padding-inline: 8px 6px;
+  padding: 4px 6px 4px 8px;
   border-block-end: 1px solid var(--aina-line);
-}
-
-.devtools-tabs {
-  display: flex;
-
-  & [role="tab"] {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-block-size: 38px;
-    padding: 0 10px;
-    border: 0;
-    background: none;
-    color: var(--aina-ink-muted);
-    cursor: pointer;
-
-    &[aria-selected="true"] {
-      color: var(--aina-ink);
-
-      &::after {
-        content: "";
-        position: absolute;
-        inset: auto 6px -1px;
-        border-block-end: 2px solid var(--aina-accent);
-      }
-    }
-
-    &:focus-visible {
-      outline-offset: -3px;
-    }
-  }
 }
 
 .devtools-badge,
