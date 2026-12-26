@@ -897,8 +897,14 @@ img.ProseMirror-separator {
   border-radius: var(--aina-radius-m);
   background: var(--aina-paper);
   color: var(--aina-ink);
+  caret-color: var(--aina-accent);
   resize: vertical;
   overflow-anchor: none;
+
+  /* A page to write on, not a field: the caret says where the keyboard is. */
+  &:focus-visible {
+    outline: none;
+  }
 }
 
 /* Takes no room and adds nothing to what the page can scroll. */
@@ -1054,14 +1060,7 @@ img.ProseMirror-separator {
     border: 0;
     border-radius: 0;
     background: var(--aina-paper-side);
-    caret-color: var(--aina-accent);
     resize: none;
-
-    /* The caret, and a line along the top: a ring would run over the line between the halves. */
-    &:focus-visible {
-      outline: none;
-      box-shadow: inset 0 2px 0 var(--aina-accent);
-    }
   }
 
   .doc-preview {
