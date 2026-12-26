@@ -7,6 +7,7 @@ import { api } from '../../api/client'
 import type { Input, Output } from '../../api/contract'
 import type { Project } from '../../domain'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
+import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime } from '../format'
 import { PasswordsLink } from '../passwords/PasswordsLink'
@@ -49,7 +50,8 @@ export function TriggerForm({
   const [does, setDoes] = useState<'call' | 'app'>(action?.kind ?? 'call')
   const [on, setOn] = useState<'cron' | 'webhook'>(source?.kind ?? 'cron')
   const [picked, setPicked] = useState<Picked>(() => readSchedule(source?.kind === 'cron' ? source.cron : '0 9 * * *'))
-  const [timezone, setTimezone] = useState(source?.kind === 'cron' ? source.timezone : 'Asia/Taipei')
+  const mine = useWorkspace((s) => s.me?.timezone ?? 'UTC')
+  const [timezone, setTimezone] = useState(source?.kind === 'cron' ? source.timezone : mine)
   const [method, setMethod] = useState<string>(call?.method ?? 'POST')
   const [forward, setForward] = useState(call?.forward ?? false)
   /** null until they are read. */
@@ -230,7 +232,7 @@ export function TriggerForm({
                 onChange={(e) => setTimezone(e.currentTarget.value)}
                 {...field('timezone')}
               >
-                {[...new Set([timezone, 'Asia/Taipei', ...Intl.supportedValuesOf('timeZone')])].map((z) => (
+                {[...new Set([timezone, ...Intl.supportedValuesOf('timeZone')])].map((z) => (
                   <option key={z} value={z}>
                     {z}
                   </option>
