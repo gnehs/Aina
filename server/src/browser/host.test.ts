@@ -734,6 +734,98 @@ describe.skipIf(!exe)('browser program', () => {
     expect((await read(again.id)).text).toContain('請先登入')
   })
 
+  describe('the places the person has been', () => {
+    const p = 'u_places/p_one'
+    const history = async () => (await link.ask('history', { profile: p, find: '', before: null })).value.items
+    const addresses = async () => (await history()).map((v) => v.url.replace(sites.url, ''))
+    const goTo = async (path: string, tab: string | null = null) => {
+      const url = path.startsWith('http') ? path : sites.url + path
+      return (await link.ask('visit', { profile: p, lane: 'owner', tab, url })).value.id
+    }
+    const comesTo = async (expected: string[]) => {
+      const until = Date.now() + 10_000
+      while (Bun.deepEquals(await addresses(), expected) === false && Date.now() < until) await Bun.sleep(50)
+      expect(await addresses()).toEqual(expected)
+    }
+    const folder = () => readdirSync(join(dir, 'users', 'u_places', 'browser', 'p_one'))
+
+    test('keeps what the person opens, and nothing of an agent, also while the person has its tab', async () => {
+      const tab = await goTo('/menu')
+      await comesTo(['/menu'])
+      const theirs = (await link.ask('navigate', { profile: p, lane, tab: null, url: `${sites.url}/dialogs` })).value
+      await link.ask('interrupt', { profile: p, lane, human: true })
+      await link.ask('visit', { profile: p, lane, tab: theirs.id, url: `${sites.url}/things` })
+      await eventually(() => sites.hits.includes('GET /things'))
+      await link.ask('seal', { profile: p, lane })
+      // A page that did not open, and an address that only leads on.
+      await goTo(`http://127.0.0.1:${sites.secret.port}/inside`, tab)
+      await goTo('/bounce?to=/account', tab)
+      await comesTo(['/account', '/menu'])
+      expect((await history())[0]?.title).toBe('帳號')
+      await link.ask('wipe', { profile: p })
+    })
+
+    test('counts coming to an address once, whatever reloads, sleeps or restarts, and keeps it on disk', async () => {
+      const tab = await goTo('/with-icon')
+      await comesTo(['/with-icon'])
+      const until = Date.now() + 10_000
+      while (!(await history())[0]?.icon && Date.now() < until) await Bun.sleep(50)
+      const [first] = await history()
+      const picture = async (icon: string) => (await link.ask('icon', { profile: p, icon })).body
+      expect((await picture(first?.icon ?? '')).subarray(1, 4).toString()).toBe('PNG')
+
+      const loads = () => sites.hits.filter((h) => h === 'GET /with-icon').length
+      const again = async (work: () => Promise<unknown>) => {
+        const had = loads()
+        await work()
+        await eventually(() => loads() > had)
+        await Bun.sleep(500)
+        expect((await history()).map((v) => v.at)).toEqual([first?.at])
+      }
+      await again(() => link.ask('input', { profile: p, tab, input: { type: 'go', to: 'reload' } }))
+      await link.ask('sleep', { profile: p })
+      await again(() => link.ask('watch', { profile: p, tab }))
+      await link.stop()
+      link = start()
+      await again(() => link.ask('watch', { profile: p, tab }))
+      // Under another key: the address of an icon says nothing from one run to the next.
+      const key = (await history())[0]?.icon ?? ''
+      expect(key).not.toBe(first?.icon)
+      expect((await picture(key)).subarray(1, 4).toString()).toBe('PNG')
+
+      await goTo('/menu', tab)
+      await comesTo(['/menu', '/with-icon'])
+      await goTo('/with-icon', tab)
+      await comesTo(['/with-icon', '/menu'])
+      await link.ask('wipe', { profile: p })
+      // Also after the time it takes to write by itself.
+      await Bun.sleep(1_300)
+      expect(folder()).toEqual([])
+    })
+
+    test('counts an address changed within a page, under the name the page takes after', async () => {
+      await goTo('/spa')
+      await comesTo(['/spa/next', '/spa'])
+      const until = Date.now() + 5_000
+      while ((await history())[0]?.title !== '下一部' && Date.now() < until) await Bun.sleep(50)
+      expect((await history()).map((v) => v.title)).toEqual(['下一部', '第一部'])
+      await link.ask('wipe', { profile: p })
+    })
+
+    test('counts a page that never finishes loading, and reads its lists without starting a browser', async () => {
+      await goTo('/endless')
+      await comesTo(['/endless'])
+      await link.ask('sleep', { profile: p })
+      await noneLeft()
+      expect((await link.ask('sites', { profile: p })).value.sites).toMatchObject([{ title: '轉不完', pinned: false }])
+      const kept = await link.ask('set_site', { profile: p, url: `${sites.url}/menu`, to: 'pin' })
+      expect(kept.value.sites.map((s) => s.pinned)).toEqual([true])
+      expect(await failure(link.ask('set_site', { profile: p, url: 'file:///etc/passwd', to: 'pin' }))).toBe('bad_url')
+      expect(chromiums()).toEqual([])
+      await link.ask('wipe', { profile: p })
+    })
+  })
+
   test('runs as a program of its own, from one bundled file, and closes its browsers when aina leaves', async () => {
     const built = await Bun.build({
       entrypoints: [join(import.meta.dir, 'main.ts')],

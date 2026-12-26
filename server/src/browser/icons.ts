@@ -28,7 +28,7 @@ export const iconPolicy = {
  */
 export type IconKey = string
 /** The file's name. It stays on the disk. */
-type FileName = string
+export type FileName = string
 /** The blank page. `hear` is told its events. */
 export type Painter = {
   readonly send: (method: string, params?: Json, timeoutMs?: number) => Promise<Json>
@@ -222,16 +222,17 @@ export function createIcons(dir: string, open: () => Promise<Painter>) {
       page: string,
       inPage: (expression: string) => Promise<unknown>,
       isThere: () => boolean,
-    ): Promise<IconKey | null> {
+    ): Promise<FileName | null> {
       if (!/^https?:/i.test(page) || !URL.canParse(page)) return null
       const links = await inPage(linksInPage).catch(() => null)
       for (const url of inOrder(Array.isArray(links) ? links.filter(isLink) : [], page)) {
         if (!isThere()) return null
         const name = await one(url, isThere)
-        if (name) return keyOf(name)
+        if (name) return name
       }
       return null
     },
+    keyOf,
     read(key: IconKey): Buffer | null {
       if (!/^[0-9a-f]{24}$/.test(key) || !existsSync(dir)) return null
       const file = readdirSync(dir).find((f) => f.endsWith('.png') && keyOf(f.slice(0, -4)) === key)

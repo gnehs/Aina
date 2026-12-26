@@ -219,6 +219,26 @@ export type GraphicsReport = {
   readonly note: 'none' | 'no_device' | 'not_used' | 'not_sandboxed' | 'gpu_crashed'
 }
 
+/** A page the person has been to in a tab of their own. */
+export type Visit = {
+  readonly url: string
+  readonly title: string
+  /** When, last. */
+  readonly at: number
+  readonly icon: string | null
+}
+/** A site on a new tab. `pinned`: the person keeps it there. */
+export type Site = {
+  readonly url: string
+  readonly title: string
+  readonly icon: string | null
+  readonly pinned: boolean
+}
+/** `visited`: there is browsing history to look at. */
+export type Sites = { readonly sites: readonly Site[]; readonly visited: boolean }
+export const siteChanges = ['pin', 'unpin', 'remove'] as const
+export type SiteChange = (typeof siteChanges)[number]
+
 export type Requests = {
   /** Whether a browser can run here, and why not. */
   hello: {
@@ -330,6 +350,16 @@ export type Requests = {
   zoom: { in: { profile: ProfileKey; tab: TabId; zoom: number }; out: object }
   /** The picture itself is the body, empty when there is none. */
   icon: { in: { profile: ProfileKey; icon: string }; out: object }
+  /** The sites of a new tab. None of the five starts a browser. */
+  sites: { in: { profile: ProfileKey }; out: Sites }
+  set_site: { in: { profile: ProfileKey; url: string; to: SiteChange }; out: Sites }
+  /** Newest first, a part at a time: `before` is what the part before answered as `next`. */
+  history: {
+    in: { profile: ProfileKey; find: string; before: number | null }
+    out: { items: readonly Visit[]; next: number | null }
+  }
+  /** Takes one address out of the history, or with null all of it. */
+  forget_history: { in: { profile: ProfileKey; url: string | null }; out: object }
   /** null: the usual desktop size. */
   resize: { in: { profile: ProfileKey; tab: TabId; size: PageSize | null }; out: object }
   answer_dialog: { in: { profile: ProfileKey; tab: TabId; accept: boolean; text: string }; out: object }

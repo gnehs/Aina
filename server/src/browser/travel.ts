@@ -8,7 +8,7 @@ import { longest } from '../core/browse-view'
 import { entryBeside } from './acting'
 import type { Json } from './cdp'
 import type { Page, Tab } from './chrome'
-import type { createIcons, IconKey } from './icons'
+import type { createIcons, FileName } from './icons'
 import { cut, plain } from './shown'
 import { codeInPage, type createTurnedAway, targetOf, troubleFrom } from './trouble'
 import { siteOf } from './zooms'
@@ -28,7 +28,12 @@ export type Whereabouts = {
   documents: number
   trouble: Trouble | null
   beside: { readonly back: boolean; readonly forward: boolean }
-  icon: IconKey | null
+  /** And the site it is of. */
+  icon: { readonly name: FileName; readonly site: string } | null
+  /** The address last counted as a visit: a reload, a wake and a restart come to the same one. */
+  recorded: string
+  /** The document it shows did not open. */
+  failed: boolean
 }
 /** The same tab, to the one file that may change where it is. */
 type Traveller = Omit<Tab, keyof Whereabouts> & Whereabouts
@@ -45,6 +50,8 @@ export const whereabouts = (url: string, title: string): Whereabouts => ({
   trouble: null,
   beside: { back: false, forward: false },
   icon: null,
+  recorded: '',
+  failed: false,
 })
 
 export const webUrl = (url: string) => /^https?:\/\//i.test(url)
@@ -54,6 +61,13 @@ const keptUrl = (url: string) =>
   url.length <= longestUrl ? url : webUrl(url) && URL.canParse(url) ? `${new URL(url).origin}/` : url.slice(0, 100)
 /** What a tab may show: the web, a blank page, and Chromium's own page for a site that did not answer. */
 const mayShow = (url: string) => url === '' || /^(https?|blob|data|chrome-error):|^about:(blank|srcdoc)/i.test(url)
+
+/** A page that never finishes loading is counted this long after its document was read. */
+const settledMs = 3_000
+/** How long an address changed within a document is let settle before it counts. */
+const withinMs = 200
+/** Chromium may say nothing when a page renames itself, so one just come to is asked about again. */
+const namedMs = [1_000, 5_000]
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -65,6 +79,12 @@ type TravelDeps = {
   readonly targetInfo: (target: string) => Promise<Json | null>
   readonly turnedAway: ReturnType<typeof createTurnedAway>
   readonly icons: Pick<ReturnType<typeof createIcons>, 'of'>
+  /** The person has come to a page in a tab of their own, or learnt more of one. */
+  readonly places: {
+    readonly visit: (url: string, title: string, icon: FileName | null) => void
+    readonly name: (url: string, title: string) => void
+    readonly icon: (url: string, icon: FileName) => void
+  }
   /** The tab shows another site now. */
   readonly moved: (t: Tab, url: string) => void
   readonly changed: () => void
@@ -149,8 +169,8 @@ export function createTravel(deps: TravelDeps) {
   async function arrived(t: Traveller, page: Page, url: string, failed: boolean) {
     if (!mayShow(url) || (t.blank && url === 'about:blank')) return
     t.documents++
-    if (siteOf(url) !== siteOf(t.url)) t.icon = null
-    Object.assign(t, { pending: null, blank: false, trouble: null, url: keptUrl(url) })
+    if (t.icon && t.icon.site !== siteOf(url)) t.icon = null
+    Object.assign(t, { pending: null, blank: false, trouble: null, failed, url: keptUrl(url) })
     deps.moved(t, url)
     void lookBeside(t)
     changed()
@@ -161,6 +181,7 @@ export function createTravel(deps: TravelDeps) {
       ? undefined
       : deps.turnedAway.since(t.loadingSince - 1_000).findLast((x) => x.target === targetOf(url))
     if (!away && !failed) return
+    t.failed = true
     const code = failed ? await inTop(page, codeInPage).catch(() => '') : ''
     if (t.page !== page || t.pending !== null) return
     t.trouble = troubleFrom(url, away?.why ?? null, String(code))
@@ -179,6 +200,27 @@ export function createTravel(deps: TravelDeps) {
     if (t.page !== page || (t.beside.back === (back !== null) && t.beside.forward === (forward !== null))) return
     t.beside = { back: back !== null, forward: forward !== null }
     changed()
+  }
+
+  /** Only the person's own tabs, and only a page that opened. */
+  const counts = (t: Traveller) =>
+    t.lane === 'owner' && !t.app && !t.blank && !t.failed && t.pending === null && webUrl(t.url)
+
+  /** A page stands in the tab: a visit when the tab was not at this address already. */
+  function stood(t: Traveller) {
+    if (!t.page || !counts(t) || t.url === t.recorded) return
+    t.recorded = t.url
+    deps.places.visit(t.url, t.title, t.icon?.site === siteOf(t.url) ? t.icon.name : null)
+    for (const ms of namedMs) setTimeout(() => void lookAgain(t), ms)
+  }
+
+  /** Its document has been read. */
+  function parsed(t: Traveller) {
+    void lookForIcon(t)
+    const { page, documents } = t
+    setTimeout(() => {
+      if (t.page === page && t.documents === documents && t.loading) void lookAgain(t).then(() => stood(t))
+    }, settledMs)
   }
 
   /**
@@ -209,9 +251,11 @@ export function createTravel(deps: TravelDeps) {
     // A page an agent made asks aina for everything, and this would not go that way.
     if (!page || t.app || t.trouble || !webUrl(url)) return
     const isThere = () => t.page === page && t.documents === documents
-    const icon = await deps.icons.of(url, (expression) => inTop(page, expression), isThere).catch(() => null)
-    if (!isThere() || icon === t.icon) return
-    t.icon = icon
+    const name = await deps.icons.of(url, (expression) => inTop(page, expression), isThere).catch(() => null)
+    if (!isThere()) return
+    if (name && counts(t)) deps.places.icon(t.url, name)
+    if (name === (t.icon?.name ?? null)) return
+    t.icon = name === null ? null : { name, site: siteOf(url) }
     changed()
   }
 
@@ -225,6 +269,7 @@ export function createTravel(deps: TravelDeps) {
     if (!url.startsWith('chrome-error:') && !t.blank) {
       t.url = keptUrl(url)
       t.title = plain(String(info.title ?? ''), longest.title)
+      if (t.url === t.recorded && counts(t)) deps.places.name(t.url, t.title)
     }
     changed()
   }
@@ -235,7 +280,10 @@ export function createTravel(deps: TravelDeps) {
     t.loading = begins
     if (begins) t.loadingSince = Date.now()
     else {
-      void lookAgain(t).then(() => lookForIcon(t))
+      void lookAgain(t).then(() => {
+        stood(t)
+        return lookForIcon(t)
+      })
       void lookBeside(t)
     }
     changed()
@@ -249,7 +297,9 @@ export function createTravel(deps: TravelDeps) {
     setTimeout(() => {
       waitingFor.delete(t)
       void lookBeside(t)
-    }, 200)
+      // While it loads, the end of that says where it is.
+      if (!t.loading) void lookAgain(t).then(() => stood(t))
+    }, withinMs)
   }
 
   return {
@@ -261,7 +311,7 @@ export function createTravel(deps: TravelDeps) {
     told,
     loading,
     movedWithin,
-    lookForIcon,
+    parsed,
     /** A page opened this one, and knows where. */
     openedAt(t: Traveller) {
       t.blank = false
