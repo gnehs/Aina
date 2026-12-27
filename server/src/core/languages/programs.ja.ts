@@ -5,7 +5,6 @@ const browser = {
   /** Said in the middle of a page's text, so never in words a page would use. */
   page: {
     hidden: '〔人が入力した内容のため、提供しません〕',
-    captcha: '〔人間かどうかの確認です。request_helpで持ち主に対応を頼んでください〕',
   },
   notReady: {
     off: 'ブラウザが有効になっていません。管理者が「設定」の「ブラウザ」で有効にできます',

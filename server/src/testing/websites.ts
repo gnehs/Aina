@@ -241,6 +241,4 @@ const pages: Readonly<Record<string, Make>> = {
         headers: { 'content-type': 'image/svg+xml' },
       },
     ),
-  '/captcha': (_, __, { port }) =>
-    page('驗證', `<h1>請證明你是人</h1><iframe title="驗證" src="http://other.localhost:${port}/menu"></iframe>`),
 }

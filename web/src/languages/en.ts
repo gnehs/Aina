@@ -3317,7 +3317,6 @@ export const text: WebWords = {
       download: (l: string) => `Downloaded ${l} to Files`,
       download_failed: (l: string) => `Couldn’t download: ${l}`,
       refused_address: (_l: string, h: string) => `Couldn’t open ${h || 'a page'}`,
-      captcha: () => 'Ran into a human verification, which you have to do',
       crashed: () => 'The browser crashed and was closed',
       memory: () => 'The browser used too much memory and was closed',
       allowed: (l: string) => `You let ${l} use the browser`,

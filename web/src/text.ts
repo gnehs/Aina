@@ -3144,7 +3144,6 @@ export const text = {
       download: (l: string) => `下載了 ${l}，放在檔案庫`,
       download_failed: (l: string) => `沒有下載成功：${l}`,
       refused_address: (_l: string, h: string) => `打不開 ${h || '網頁'}`,
-      captcha: () => '遇到真人驗證，要由你處理',
       crashed: () => '瀏覽器當掉，已關閉',
       memory: () => '瀏覽器用太多記憶體，已關閉',
       allowed: (l: string) => `你允許 ${l} 使用瀏覽器`,

@@ -44,7 +44,6 @@ export const browserLogKinds = [
   'download',
   'download_failed',
   'refused_address',
-  'captcha',
   'crashed',
   'memory',
   'allowed',

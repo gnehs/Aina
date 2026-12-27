@@ -53,7 +53,7 @@ export function createBrowserProgram() {
       if (name === 'navigate' && i.app) opened.push({ profile: i.profile, app: i.app, tab })
       const at = { id: tab, lane: i.lane, url: 'http://a.test/', title: '', loading: false, opener: null, app: null }
       const answers: Partial<Record<RequestName, unknown>> = {
-        read: { tab: at, text: '', next: null, captcha: false },
+        read: { tab: at, text: '', next: null },
         hello: {
           version: '/chromium',
           graphics: { asked: 'off', using: 'cpu', features: {}, device: '', note: 'none' },

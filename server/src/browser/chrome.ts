@@ -169,7 +169,7 @@ export type ChromeOptions = {
   /** For the next start. A browser that runs keeps what it started with. */
   readonly atStart: () => StartedWith
   readonly maxDownloadBytes: number
-  readonly words: { readonly hidden: string; readonly captcha: string }
+  readonly words: { readonly hidden: string }
   readonly emit: Emit
 }
 
@@ -1460,8 +1460,7 @@ export function createChrome(opts: ChromeOptions) {
       inLane(lane, turn, async (): Promise<Snapshot> => {
         const t = tabOf(id, lane)
         const page = await front(t)
-        const whole = await readPage(readerOf(t, page))
-        const known = redact(whole.text)
+        const known = redact(await readPage(readerOf(t, page)))
         const text = t.app ? hideAppKeys(known, opts.words.hidden) : known
         let end = Math.min(text.length, from + limit)
         if (end < text.length) end = Math.max(text.lastIndexOf('\n', end), from + 1)
@@ -1469,7 +1468,6 @@ export function createChrome(opts: ChromeOptions) {
           tab: infoOf(t),
           text: text.slice(from, end),
           next: end < text.length ? end : null,
-          captcha: whole.captcha,
         }
       }),
 

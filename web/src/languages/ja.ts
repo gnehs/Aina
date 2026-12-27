@@ -3319,7 +3319,6 @@ export const text: WebWords = {
       download: (l: string) => `${l}をダウンロードし、ファイルライブラリに保存`,
       download_failed: (l: string) => `ダウンロードに失敗：${l}`,
       refused_address: (_l: string, h: string) => `${h || 'ページ'}を開けなかった`,
-      captcha: () => '人間かどうかの確認が出たため、あなたの対応が必要',
       crashed: () => 'ブラウザが異常終了したため、閉じた',
       memory: () => 'ブラウザがメモリを使いすぎたため、閉じた',
       allowed: (l: string) => `あなたが${l}にブラウザの使用を許可`,

@@ -945,7 +945,6 @@ export function createBrowser(deps: BrowserDeps) {
       notice: text.browser.outsideNotice,
       page: text.browser.outside(randomBytes(4).toString('hex'), value.text),
       next: value.next,
-      ...(value.captcha ? { hint: text.browser.captchaHint } : {}),
     }
   }
 

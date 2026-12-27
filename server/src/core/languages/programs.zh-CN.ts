@@ -5,7 +5,6 @@ const browser = {
   /** Said in the middle of a page's text, so never in words a page would use. */
   page: {
     hidden: '〔用户填的内容，不提供〕',
-    captcha: '〔真人验证，请用 request_help 请主人处理〕',
   },
   notReady: {
     off: '还没启用浏览器。管理员可以在“设置”的“浏览器”启用',

@@ -8,7 +8,7 @@ import type { Contents } from './contents'
 import type { Place } from './frames'
 import type { Sending } from './press-guard'
 import { type AgentAction, BrowserFailure, type ElementRef, type Inspected, type Pass } from './protocol'
-import { isChallenge, keyOf } from './reading'
+import { keyOf } from './reading'
 import { type Judged, script } from './script'
 
 type Scene = {
@@ -69,17 +69,6 @@ async function reach(s: Scene, p: Place): Promise<{ x: number; y: number; hit: P
   const same = hit.frame === p.frame && (await s.page.frames.call<boolean>(p, script.related, [], hit))
   if (!same) throw new BrowserFailure('covered', (await s.page.frames.call<{ label: string }>(hit, script.label)).label)
   return { x, y, hit }
-}
-
-async function refuseChallenge(s: Scene, p: Place) {
-  const all = await s.page.frames.list()
-  const inside = all.find((f) => f.id === p.frame)
-  if (inside && isChallenge(inside.url)) throw new BrowserFailure('captcha')
-  for (const f of all) {
-    if (f.parent !== p.frame || !isChallenge(f.url)) continue
-    const parent = all.find((x) => x.id === f.parent)
-    if (parent && (await s.page.frames.owner(f, parent)).node === p.node) throw new BrowserFailure('captcha')
-  }
 }
 
 const inspected = (s: Scene, p: Place, j: Judged): Inspected => ({
@@ -197,7 +186,6 @@ async function pressAt(
 /** What pressing this would do, or for a field, what Enter in it would send. */
 export async function inspect(s: Scene, ref: ElementRef): Promise<Inspected> {
   const p = placeOf(s, ref)
-  await refuseChallenge(s, p)
   if (await s.page.frames.call<boolean>(p, script.isField)) {
     return { ...inspected(s, p, await s.page.frames.call<Judged>(p, script.enter)), origin: await originOf(s, p) }
   }
@@ -208,7 +196,6 @@ export async function inspect(s: Scene, ref: ElementRef): Promise<Inspected> {
 
 async function click(s: Scene, ref: ElementRef, pass: Pass | null): Promise<Done> {
   const p = placeOf(s, ref)
-  await refuseChallenge(s, p)
   const { x, y, hit } = await reach(s, p)
   const j = await s.page.frames.call<Judged>(hit, script.judge)
   const i = { ...inspected(s, p, j), ref }
@@ -229,7 +216,6 @@ async function clickAt(s: Scene, picture: { x: number; y: number }, pass: Pass |
     y: whole(picture.y / shown.scale + shown.offsetY, shown.pageY, shown.offsetY),
   }
   const hit = await s.page.frames.at(at.x, at.y)
-  await refuseChallenge(s, hit)
   const j = await s.page.frames.call<Judged>(hit, script.judge)
   const blocked = guard(inspected(s, hit, j), pass)
   if (blocked) return { blocked }
@@ -240,7 +226,6 @@ async function clickAt(s: Scene, picture: { x: number; y: number }, pass: Pass |
 
 async function type(s: Scene, ref: ElementRef, text: string, append: boolean): Promise<Done> {
   const p = placeOf(s, ref)
-  await refuseChallenge(s, p)
   await scrollTo(s, p)
   const { label, secret } = await s.page.frames.call<{ label: string; secret: boolean }>(p, script.label)
   step(s)
@@ -273,7 +258,6 @@ async function type(s: Scene, ref: ElementRef, text: string, append: boolean): P
 async function fill(s: Scene, a: Extract<AgentAction, { type: 'fill' }>): Promise<Done> {
   const p = placeOf(s, a.ref)
   if (s.tab.app) throw new BrowserFailure('other_site')
-  await refuseChallenge(s, p)
   await scrollTo(s, p)
   const { label } = await s.page.frames.call<{ label: string }>(p, script.label)
   if (a.hidden) {
@@ -371,7 +355,6 @@ async function press(s: Scene, spec: string, pass: Pass | null): Promise<Done> {
   if (name.toLowerCase() === 'v' && modifiers & 6) throw new BrowserFailure('no_paste')
   const presses = name === 'Enter' || name === 'Space'
   const focused = await s.page.frames.active(script.active)
-  await refuseChallenge(s, focused)
   // One letter less, and the page says the rest of what the agent may not read somewhere else.
   if (s.tab.sealed.has(keyOf(focused))) {
     const field = await s.page.frames.call<{ label: string; steps: boolean }>(focused, script.label)

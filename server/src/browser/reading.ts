@@ -34,11 +34,6 @@ const silent = new Set([
 ])
 const states = ['checked', 'pressed', 'expanded', 'selected', 'disabled', 'required', 'invalid', 'level'] as const
 
-/** Challenges that exist to be answered by a person. The invisible kind asks nothing and is left alone. */
-const challenge =
-  /^https:\/\/([\w-]+\.)*(recaptcha\.net|hcaptcha\.com|challenges\.cloudflare\.com|arkoselabs\.com|funcaptcha\.com|geetest\.com)\/|^https:\/\/www\.google\.com\/recaptcha\//
-export const isChallenge = (url: string) => challenge.test(url) && !/[?&]size=invisible/.test(url)
-
 const text = (v: AxValue | undefined) => (typeof v?.value === 'string' ? v.value.replace(/\s+/g, ' ').trim() : '')
 /** What a field shows of a password. */
 const dots = /^[•●*]+$/
@@ -53,7 +48,7 @@ export type Reader = {
   readonly sealed: ReadonlySet<string>
   readonly contents: Contents
   /** Words for the lines that are this program's, not the page's. */
-  readonly words: { readonly hidden: string; readonly captcha: string }
+  readonly words: { readonly hidden: string }
 }
 
 async function treeOf(r: Reader, f: Frame): Promise<{ byId: Map<string, AxNode>; root: AxNode | undefined }> {
@@ -64,10 +59,9 @@ async function treeOf(r: Reader, f: Frame): Promise<{ byId: Map<string, AxNode>;
 
 const isEditable = (n: AxNode) => n.properties?.some((p) => p.name === 'editable') === true
 
-export async function readPage(r: Reader): Promise<{ text: string; captcha: boolean }> {
+export async function readPage(r: Reader): Promise<string> {
   const all = (await r.frames.list()).slice(0, maxFrames)
   const lines: string[] = []
-  let captcha = false
   /** Before it is quoted or cut, which would leave a part. */
   const said = (v: AxValue | undefined) => r.contents.redact(text(v))
 
@@ -104,11 +98,6 @@ export async function readPage(r: Reader): Promise<{ text: string; captcha: bool
       const held = n.backendDOMNodeId === undefined ? undefined : inner.get(n.backendDOMNodeId)
       if (held) {
         flush()
-        if (isChallenge(held.url)) {
-          captcha = true
-          lines.push(`${'  '.repeat(d)}- ${r.words.captcha}`)
-          return
-        }
         lines.push(`${'  '.repeat(d)}- frame "${said(n.name)}"`)
         const before = lines.length
         await frame(held, d + 1).catch(() => undefined)
@@ -165,7 +154,7 @@ export async function readPage(r: Reader): Promise<{ text: string; captcha: bool
 
   const top = all[0]
   if (top) await frame(top, 0)
-  return { text: lines.join('\n'), captcha }
+  return lines.join('\n')
 }
 
 /** Every field with something in it, and the text of the password fields among them. */

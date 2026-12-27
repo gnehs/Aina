@@ -3144,7 +3144,6 @@ export const text: WebWords = {
       download: (l: string) => `下载了 ${l}，放在文件库`,
       download_failed: (l: string) => `没有下载成功：${l}`,
       refused_address: (_l: string, h: string) => `打不开 ${h || '网页'}`,
-      captcha: () => '遇到真人验证，要由你处理',
       crashed: () => '浏览器崩溃，已关闭',
       memory: () => '浏览器用太多内存，已关闭',
       allowed: (l: string) => `你允许 ${l} 使用浏览器`,

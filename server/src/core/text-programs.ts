@@ -16,7 +16,6 @@ const browser = {
   /** Said in the middle of a page's text, so never in words a page would use. */
   page: {
     hidden: '〔使用者填的內容，不提供〕',
-    captcha: '〔真人驗證，請用 request_help 請主人處理〕',
   },
   notReady: {
     off: '還沒啟用瀏覽器。管理員可以在「設定」的「瀏覽器」啟用',

@@ -5,7 +5,6 @@ const browser = {
   /** Said in the middle of a page's text, so never in words a page would use. */
   page: {
     hidden: '[filled in by the user, not provided]',
-    captcha: '[human verification: use request_help to ask your user to do it]',
   },
   notReady: {
     off: 'The browser isn’t enabled. An admin can enable it under Settings → Browser',

@@ -96,7 +96,6 @@ export const failureCodes = [
   'not_taken',
   /** A picture would show what was filled in for an agent. */
   'not_hidden',
-  'captcha',
   'not_editable',
   'no_option',
   'bad_key',
@@ -172,8 +171,6 @@ export type Snapshot = {
   readonly text: string
   /** Where the next part starts, or null at the end. */
   readonly next: number | null
-  /** A challenge only a person may answer is on the page. */
-  readonly captcha: boolean
 }
 
 export type Pointer = {

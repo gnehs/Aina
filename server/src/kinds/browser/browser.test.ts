@@ -109,7 +109,7 @@ function fakeProgram() {
       case 'screenshot':
         return tab
       case 'read':
-        return { tab, text: '- heading "購物車"', next: null, captcha: false }
+        return { tab, text: '- heading "購物車"', next: null }
       case 'inspect':
         return inspected
       case 'act':

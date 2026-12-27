@@ -34,7 +34,7 @@ export type HostConfig = {
   readonly given: GivenSettings
   /** The settings, with what aina told last. */
   readonly read: (told: Told) => Live
-  readonly words: { readonly hidden: string; readonly captcha: string }
+  readonly words: { readonly hidden: string }
   /** Where names lead and how they are reached. Tests, which open no real site, say so themselves. */
   readonly lookup?: Lookup
 }
