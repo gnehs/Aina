@@ -15,8 +15,8 @@ import { join } from 'node:path'
 const WEB = join(import.meta.dir, '..')
 /** No check looks further than this past its VERIFY_PORT. The last one is held while the others are in use. */
 const PORTS = 100
-/** A check is a server, its builds and a browser or two. On a full machine they fail for no reason. */
-const atOnce = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)))
+/** A check is up to six servers, each with a browser, at the same time. On a full machine they fail for no reason. */
+const atOnce = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 6)))
 
 /** This takes minutes. Started last, everything else would be done long before it. */
 const slowest = ['verify-languages-layout']
