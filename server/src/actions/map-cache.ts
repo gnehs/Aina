@@ -77,7 +77,6 @@ export const mapKey = ({ bbox, maxzoom }: MapArea): string =>
     .digest('hex')
 
 const fileName = (row: Pick<MapRow, 'key' | 'sha256'>) => `${row.key}.${row.sha256}.pmtiles`
-const megabytes = (bytes: number) => Math.ceil(bytes / 1e6)
 
 /** Why there is no map, in words read when somebody asks. */
 class NotMade extends Error {
@@ -182,6 +181,9 @@ export function createMapCache(deps: MapCacheDeps) {
   /** Cuts the area into `part`. Every way it cannot be done is a `NotMade`. */
   async function cutInto(part: string, area: MapArea, making: Making): Promise<void> {
     const say = () => text.apps.maps
+    // The size rounded up and the limit down, so the one never reads as within the other.
+    const tooLarge = (bytes: number, max: number) =>
+      new NotMade(() => say().tooLarge(Math.ceil(bytes / 1e6), Math.floor(max / 1e6)))
     if (!deps.on()) throw new NotMade(() => say().off)
     const program = Bun.which(deps.program)
     if (!program) throw new NotMade(() => say().noTool, `${deps.program} is not there`)
@@ -194,14 +196,14 @@ export function createMapCache(deps: MapCacheDeps) {
       const cut = { ...area, source }
       const expected = await estimate(program, cut, run)
       const max = Math.min(mapLimits.maxBytes, deps.maxBytes())
-      if (expected > max) throw new NotMade(() => say().tooLarge(megabytes(expected), megabytes(max)))
+      if (expected > max) throw tooLarge(expected, max)
       if (deps.freeBytes(dir) - expected < deps.reserveBytes) throw new NotMade(() => say().diskFull)
       await extract(program, cut, part, run, (done) => {
         making.progress = done
       })
       // The estimate is the program's own word; what is on the disk is what counts.
       const { size } = await stat(part)
-      if (size > max) throw new NotMade(() => say().tooLarge(megabytes(size), megabytes(max)))
+      if (size > max) throw tooLarge(size, max)
     } catch (e) {
       if (late.aborted) throw new NotMade(() => say().tooLong)
       if (making.stop.signal.aborted) throw new NotMade(() => (deps.on() ? say().stopped : say().off))
