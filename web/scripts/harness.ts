@@ -126,6 +126,29 @@ export async function signUp(page: Page, setup: string): Promise<void> {
 }
 
 /**
+ * Takes up an invite made for that username, without its page or the samples. Leaves whoever did signed in, in no
+ * project, at an address with nothing of the app on it.
+ */
+export async function takeInvite(
+  page: Page,
+  invite: string,
+  account: { username: string; displayName: string; password: string },
+): Promise<void> {
+  await withoutSamples(page.context())
+  await page.goto(new URL('/healthz', invite).href)
+  const refused = await page.evaluate(
+    async ([to, account]) => {
+      const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
+      const body = new URLSearchParams({ ...account, timezone: timeZone })
+      const res = await fetch(to, { method: 'POST', body, redirect: 'manual' })
+      return res.type === 'opaqueredirect' ? null : `${res.status} ${await res.text()}`
+    },
+    [invite, account] as const,
+  )
+  assert(refused === null, `the invite was not taken: ${refused?.slice(0, 2000)}`)
+}
+
+/**
  * A server and a browser that a track has to itself, the clipboard included, so that it sees nothing of the
  * tracks beside it, in its pictures neither. Nobody is signed up yet, unless it starts from a copy of `data`, the
  * folder of one that was stopped: what every track needs is then made once. Both are there until the check ends.

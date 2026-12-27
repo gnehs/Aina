@@ -686,21 +686,8 @@ async function takesBack(port: number) {
 }
 
 async function pointGone(port: number) {
-  const {
-    step,
-    BASE,
-    page,
-    projectId,
-    nodeId,
-    live,
-    upTo,
-    makeTable,
-    question,
-    toasted,
-    published,
-    spoil,
-    again,
-  } = await desk('point gone', port)
+  const { step, BASE, page, projectId, nodeId, live, upTo, makeTable, question, toasted, published, spoil, again } =
+    await desk('point gone', port)
 
   await step(page, '寫壞資料的第 2 版上線了', async () => {
     const table = await makeTable()
