@@ -7,30 +7,25 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-browser-ui.ts    when the default port is taken
  */
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { chromium, type Page } from 'playwright'
+import type { Page } from 'playwright'
 import type { DeskState } from '../../server/src/actions/browser'
 import {
   assert,
   call,
+  calm,
   checkIconsOpaque,
   checkNoOverflow,
   checkTabJoined,
   connect,
   createScript,
   must,
-  removeSamples,
-  setupLink,
-  startServer,
-  stopServer,
+  signUp,
+  startWorkspace,
   tool,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 4197)
-const BASE = `http://localhost:${PORT}`
 /** Nothing listens there. Chromium itself refuses the usual ones. */
 const CLOSED = 47111
 const AGENT = '採購小幫手'
@@ -91,7 +86,7 @@ const HERE = `localhost:${site.port}`
 const SITE = `http://${HERE}`
 
 const {
-  step,
+  track,
   open,
   shot: take,
   measured,
@@ -131,12 +126,6 @@ const shot = async (p: Page, name: string) => {
   await take(p, name)
 }
 
-const work = mkdtempSync(join(tmpdir(), 'aina-verify-browser-ui-'))
-const server = startServer(join(work, 'data'), PORT, {
-  // 127.0.0.1 is the same website under a second name: a second site for the new tab.
-  AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},127.0.0.1:${site.port},localhost:${CLOSED}`,
-})
-
 const both = async (p: Page, name: string, now: 'light' | 'dark' = 'light') => {
   for (const scheme of ['light', 'dark'] as const) {
     await p.emulateMedia({ colorScheme: scheme })
@@ -163,14 +152,49 @@ const until = async (p: Page, what: string, ask: () => Promise<unknown> | unknow
   }
 }
 
-try {
-  const setup = await setupLink(server)
-  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
-  const ann = await open(browser)
+/**
+ * 小安 with a browser and an agent that may use it, on a server of their own: a track sees nothing of the tabs
+ * and the history of the others. The first step of the track is getting there.
+ */
+async function arrive(nth: number, what: string) {
+  const step = track()
+  const at = await startWorkspace(PORT + nth, {
+    // 127.0.0.1 is the same website under a second name: a second site for the new tab.
+    env: { AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},127.0.0.1:${site.port},localhost:${CLOSED}` },
+  })
+  const { base } = at
+  const ann = await open(at.browser)
   const p = ann.page
   let projectId = ''
   let paneUrl = ''
   let mcp: Client | null = null
+  await step(p, `${what}：小安建立瀏覽器節點，接上一個 AI 夥伴`, async () => {
+    await signUp(p, at.setup)
+    projectId = (await call<{ id: string }>(p, 'projects.create', { name: '客廳重新布置' })).id
+    await p.goto(`${base}/p/${projectId}`)
+    await p
+      .getByRole('main')
+      .getByRole('button', { name: /^在「.*」裡面新增$/ })
+      .click()
+    await p.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
+    await p.locator('.browser-new input').waitFor()
+    await p.keyboard.press('Enter')
+    paneUrl = p.url()
+    const agentId = (await call<{ id: string }>(p, 'agents.create', { name: AGENT })).id
+    const issue = { agentId, name: null, expiresAt: null }
+    mcp = await connect(`${base}/mcp`, (await call<{ token: string }>(p, 'agents.issue_token', issue)).token)
+  })
+  const client = () => {
+    assert(mcp, 'no MCP client')
+    return mcp
+  }
+  const use = async <T>(name: string, args: Record<string, unknown>) =>
+    must(await tool<T>(client(), name, { projectId, ...args }))
+  const leave = async () => {
+    await mcp?.close()
+    await at.browser.close()
+    await at.stop()
+  }
 
   const tabs = p.locator('.browser-tab')
   const front = p.locator('.browser-tab[data-shown]')
@@ -193,23 +217,17 @@ try {
     return { x: box.x + x, y: box.y + y }
   }
 
+  return {
+    ...{ ...at, step, ann, p, projectId, paneUrl, client, use, leave },
+    ...{ tabs, front, address, short, more, moreMenu, screen, button, go, spot },
+  }
+}
+
+async function frame() {
+  const { step, ann, p, projectId, leave, ...at } = await arrive(0, '一個分頁')
+  const { front, address, short, more, moreMenu, screen, button, go, spot } = at
+
   await step(p, '一打開是新分頁：一個搜尋框，什麼都還沒啟動', async () => {
-    await p.goto(setup)
-    await p.locator('input[name="username"]').fill('ann')
-    await p.locator('input[name="displayName"]').fill('小安')
-    await p.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(p)
-    await p.getByRole('navigation', { name: '側邊欄' }).waitFor()
-    projectId = (await call<{ id: string }>(p, 'projects.create', { name: '客廳重新布置' })).id
-    await p.goto(`${BASE}/p/${projectId}`)
-    await p
-      .getByRole('main')
-      .getByRole('button', { name: /^在「.*」裡面新增$/ })
-      .click()
-    await p.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
-    await p.locator('.browser-new input').waitFor()
-    await p.keyboard.press('Enter')
-    paneUrl = p.url()
     await p.locator('.browser-tiles').getByRole('button', { name: '新增網站' }).waitFor()
     const said = (await p.locator('.browser-main').innerText()).replace(/\s+/g, ' ').trim()
     assert(said === '新分頁 新增網站', `there is more to read than that: ${said}`)
@@ -386,7 +404,15 @@ try {
     assert((await focusOn(p)) === 'page', `the keyboard is on ${await focusOn(p)}`)
   })
 
+  await leave()
+}
+
+async function manyTabs() {
+  const { browser, step, ann, p, projectId, paneUrl, client, use, leave, ...at } = await arrive(1, '很多分頁')
+  const { tabs, front, address, more, moreMenu, go } = at
+
   await step(p, '十二個分頁：等寬縮窄，加號在最後一個後面，游標下的叉叉不會跑掉', async () => {
+    await go(HERE, '木與光燈具')
     await p.getByRole('button', { name: '新分頁', exact: true }).click()
     await until(p, 'the keyboard on the address', async () => (await focusOn(p)) === 'address')
     await go(`${HERE}/shop/1`, '島上郵局')
@@ -470,47 +496,45 @@ try {
 
   await step(p, '串流畫面不經過介面：畫了很多張，介面一次都沒動', async () => {
     let pictures = 0
+    let states = 0
     const watched = await open(browser, { state: await ann.context.storageState() })
     watched.page.on('websocket', (ws) =>
       ws.on('framereceived', ({ payload }) => {
         if (typeof payload !== 'string') pictures++
+        else if (payload.startsWith('{"type":"state"')) states++
       }),
     )
     await go(`${HERE}/moving`, '動來動去')
     const w = watched.page
     await w.goto(paneUrl)
     await w.locator('.browser-screen[data-ready]').waitFor()
-    await w.waitForTimeout(1500)
-    const from = pictures
-    const changes = await w.evaluate(async () => {
-      let n = 0
-      const pane = document.querySelector('.browser-pane')
-      if (!pane) return -1
-      const watch = new MutationObserver((all) => {
-        n += all.length
+    await calm(w, 1500)
+    const look = async () => {
+      const [pictured, told] = [pictures, states]
+      const changes = await w.evaluate(async () => {
+        let n = 0
+        const pane = document.querySelector('.browser-pane')
+        if (!pane) return -1
+        const watch = new MutationObserver((all) => {
+          n += all.length
+        })
+        watch.observe(pane, { subtree: true, childList: true, attributes: true, characterData: true })
+        await new Promise((r) => setTimeout(r, 2000))
+        watch.disconnect()
+        return n
       })
-      watch.observe(pane, { subtree: true, childList: true, attributes: true, characterData: true })
-      await new Promise((r) => setTimeout(r, 3000))
-      watch.disconnect()
-      return n
-    })
-    measured.push(`3 seconds of a moving page: ${pictures - from} pictures, ${changes} changes to the page around it`)
-    assert(pictures - from > 20 && changes === 0, `${pictures - from} pictures, ${changes} changes`)
+      return { shown: pictures - pictured, told: states - told, changes }
+    }
+    let seen = await look()
+    // The browser may say how it is at any moment, which is drawn, and is no picture.
+    for (let i = 0; i < 3 && seen.told; i++) seen = await look()
+    measured.push(`2 seconds of a moving page: ${seen.shown} pictures, ${seen.changes} changes to the page around it`)
+    assert(seen.shown > 20 && seen.changes === 0, `${JSON.stringify(seen)}`)
     await watched.context.close()
     await go(HERE, '木與光燈具')
   })
 
   await step(p, 'AI 夥伴的分頁成一組：名字、狀態、顏色，暫停和接手一直看得到', async () => {
-    const agentId = (await call<{ id: string }>(p, 'agents.create', { name: AGENT })).id
-    const { token } = await call<{ token: string }>(p, 'agents.issue_token', {
-      agentId,
-      name: null,
-      expiresAt: null,
-    })
-    mcp = await connect(`${BASE}/mcp`, token)
-    const client = mcp
-    const use = async <T>(name: string, args: Record<string, unknown>) =>
-      must(await tool<T>(client, name, { projectId, ...args }))
     await use('browser_open', { url: `${SITE}/shop/2` })
     const { tab } = await use<{ tab: string }>('browser_open', { url: `${SITE}/shop/3` })
     const group = p.getByRole('button', { name: new RegExp(`^${AGENT} 的分頁`) })
@@ -547,9 +571,7 @@ try {
   })
 
   await step(p, '接手後關掉 AI 夥伴的全部分頁，就自動交還', async () => {
-    const client = mcp
-    if (!client) throw new Error('no agent')
-    const visit = (n: number) => tool(client, 'browser_open', { projectId, url: `${SITE}/shop/${n}` })
+    const visit = (n: number) => tool(client(), 'browser_open', { projectId, url: `${SITE}/shop/${n}` })
     const group = p.getByRole('button', { name: new RegExp(`^${AGENT} 的分頁`) })
     const last = tabs.filter({ hasText: names[3] })
     await last.click()
@@ -658,6 +680,31 @@ try {
     await phone.context.close()
   })
 
+  await leave()
+}
+
+async function places() {
+  const { base, browser, step, ann, p, paneUrl, use, leave, ...at } = await arrive(2, '去過的地方')
+  const { tabs, front, address, short, more, moreMenu, go } = at
+  let visiting = 0
+  p.on('request', (r) => {
+    if (r.url().endsWith('/browser.visit')) visiting++
+  })
+  p.on('response', (r) => {
+    if (r.url().endsWith('/browser.visit')) visiting--
+  })
+  /** A tab closed on its way to a page fails the visit. */
+  const arrived = () => until(p, 'every visit answered', () => visiting === 0)
+
+  await step(p, '小安逛過幾頁，AI 夥伴也開著兩個分頁', async () => {
+    await go(`${HERE}/商品/橡木立燈?from=home`, '橡木立燈')
+    await go(`${HERE}/shop/1`, '島上郵局')
+    await go(`${HERE}/商品/橡木立燈`, '橡木立燈')
+    for (const n of [2, 3]) await go(`${HERE}/shop/${n}`, names[n] ?? '')
+    for (const n of [2, 3]) await use('browser_open', { url: `${SITE}/shop/${n}` })
+    await until(p, 'its tabs', async () => (await tabs.count()) === 3)
+  })
+
   await step(p, '新分頁有常用網站：加、移除、固定，點了在目前分頁開，Ctrl 或 ⌘ 開在新分頁', async () => {
     await go(`http://127.0.0.1:${site.port}/shop/4`, '週末市集')
     await go(HERE, '木與光燈具')
@@ -706,6 +753,7 @@ try {
     await p.locator('.browser-new').waitFor({ state: 'detached' })
     await front.locator('.browser-tab-title', { hasText: '木與光燈具' }).waitFor()
     assert((await tabs.count()) === before + 2, 'it did not open where the new tab was')
+    await arrived()
     for (const title of ['週末市集', '木與光燈具']) {
       await tabs.filter({ hasText: title }).last().click({ button: 'middle' })
     }
@@ -783,6 +831,7 @@ try {
     await type('市集', '週末市集')
     await options.first().click({ button: 'middle' })
     await until(p, 'another behind', async () => (await tabs.count()) === before + 2)
+    await arrived()
     for (const n of [before + 1, before]) await tabs.nth(n).click({ button: 'middle' })
     await until(p, 'the two closed', async () => (await tabs.count()) === before)
     await type('市集', '週末市集')
@@ -1011,7 +1060,7 @@ try {
   await step(p, '清除瀏覽資料：分頁和圖示都不在了', async () => {
     await tabs.filter({ hasText: '木與光燈具' }).click()
     const icon = await front.locator('img').getAttribute('src')
-    const status = () => p.request.get(`${BASE}${icon}`).then((r) => r.status())
+    const status = () => p.request.get(`${base}${icon}`).then((r) => r.status())
     assert((await status()) === 200, 'no icon to clear')
     await more.click()
     await moreMenu.getByRole('menuitem', { name: /清除瀏覽資料/ }).click()
@@ -1025,12 +1074,9 @@ try {
     assert((await status()) === 404, 'the icon is still there')
   })
 
-  await (mcp as Client | null)?.close()
-  await browser.close()
-} finally {
-  for (const answer of waiting) answer()
-  if (server.proc.exitCode === null) await stopServer(server)
-  await site.stop(true)
-  rmSync(work, { recursive: true, force: true })
+  await leave()
 }
+
+await Promise.all([frame(), manyTabs(), places()])
+await site.stop(true)
 finish()
