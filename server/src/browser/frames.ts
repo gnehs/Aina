@@ -11,6 +11,8 @@ export type FrameId = string
 export type Session = string
 /** An element: Chromium's own number for it within its frame's process. */
 export type Place = { readonly frame: FrameId; readonly node: number }
+/** What is on top somewhere. `added`: it is there only by what styles add to it, as `::after`. */
+export type Hit = Place & { readonly added: boolean }
 export type Frame = {
   readonly id: FrameId
   readonly session: Session
@@ -32,6 +34,18 @@ type Described = {
   /** Of an element that holds a frame. */
   readonly frameId?: string
   readonly shadowRoots?: readonly { readonly backendNodeId: number; readonly shadowRootType?: string }[]
+  /** Of what styles add to an element, as `::after`. */
+  readonly pseudoType?: string
+}
+/** What Chromium lists of the pages in one process, for finding what a node is in. */
+type Listed = {
+  readonly documents: readonly {
+    readonly nodes: {
+      readonly parentIndex: readonly number[]
+      readonly backendNodeId: readonly number[]
+      readonly pseudoType?: { readonly index: readonly number[] }
+    }
+  }[]
 }
 
 /** Ours in every page, by name. */
@@ -212,8 +226,33 @@ export function createFrames(
     return (r.result as { value: Point }).value
   }
 
+  /**
+   * The element itself where styles added to it: no script can be given a `::after`, and the page hears of a
+   * press on it as one on its element. Chromium says whose it is only in a list of everything.
+   */
+  async function elementOf(node: number, session: Session): Promise<{ node: number; added: boolean }> {
+    const ask = (method: string, params: Json) =>
+      send(method, params, session).catch((e) => {
+        // Chromium does not know the node or the frame any more.
+        throw e instanceof BrowserFailure ? e : new BrowserFailure('stale_ref')
+      })
+    const { pseudoType } = (await ask('DOM.describeNode', { backendNodeId: node })).node as Described
+    if (!pseudoType) return { node, added: false }
+    const { documents } = (await ask('DOMSnapshot.captureSnapshot', { computedStyles: [] })) as Listed
+    for (const { nodes } of documents) {
+      let i = nodes.backendNodeId.indexOf(node)
+      if (i < 0) continue
+      const pseudo = new Set(nodes.pseudoType?.index)
+      while (pseudo.has(i)) i = nodes.parentIndex[i] ?? -1
+      const element = nodes.backendNodeId[i]
+      if (element !== undefined) return { node: element, added: true }
+    }
+    // It went away between the two.
+    throw new BrowserFailure('stale_ref')
+  }
+
   /** What is on top at a point of the page, however many frames deep. */
-  async function at(x: number, y: number): Promise<Place> {
+  async function at(x: number, y: number): Promise<Hit> {
     const all = await list()
     let frame = all[0]
     for (;;) {
@@ -228,7 +267,7 @@ export function createFrames(
       ).catch(() => {
         throw new BrowserFailure('not_visible')
       })
-      const place = { frame: String(hit.frameId ?? f.id), node: Number(hit.backendNodeId) }
+      const place = { frame: String(hit.frameId ?? f.id), ...(await elementOf(Number(hit.backendNodeId), f.session)) }
       const inside = all.filter((c) => c.parent === place.frame && c.session !== f.session)
       let inner: Frame | undefined
       for (const c of inside) {

@@ -336,10 +336,12 @@ export const script = {
   }`,
   /** Whether pressing \`hit\` is pressing this element. */
   related: inPage(
-    'hit',
+    'hit, added',
     `const [a, b] = [asElement(this), asElement(hit)]
     const within = (outer, el) => { for (let e = el; e; e = up(e)) if (e === outer) return true; return false }
-    return within(a, b) || within(b, a) || controlOf(a) === controlOf(b) || a.control === b || b.control === a || within(controlOf(b), a)`,
+    if (within(a, b) || controlOf(a) === controlOf(b) || a.control === b || b.control === a) return true
+    // What styles add to an element lies over what is in it, and a press there does not reach that.
+    return !added && (within(b, a) || within(controlOf(b), a))`,
   ),
   /** What a press here does, as far as can be told from the document. */
   judge: inPage('', 'return judged(pressed(asElement(this)))'),

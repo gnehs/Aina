@@ -68,7 +68,7 @@ async function reach(s: Scene, p: Place): Promise<{ x: number; y: number; hit: P
   if (!frame) throw new BrowserFailure('stale_ref')
   const { x, y } = await s.page.frames.onPage(frame, all, at)
   const hit = await s.page.frames.at(x, y)
-  const same = hit.frame === p.frame && (await s.page.frames.call<boolean>(p, script.related, [], hit))
+  const same = hit.frame === p.frame && (await s.page.frames.call<boolean>(p, script.related, [hit.added], hit))
   if (!same) throw new BrowserFailure('covered', (await s.page.frames.call<{ label: string }>(hit, script.label)).label)
   return { x, y, hit }
 }
