@@ -8,105 +8,64 @@
  * edits. Measures the round trips on the way. Screenshots go to web/out/sheet/, the chosen ones to
  * docs/decisions/assets/sheet-*.png. Exits non-zero on any failed step or console error.
  *
- *   bun run --cwd web verify     build, then check (this runs after scripts/verify-members.ts)
- *   VERIFY_PORT=4000 ...         when the default port is taken
+ * The steps run in five tracks at the same time, each with a server and a browser of its own.
+ *
+ *
+ *   bun run --cwd web verify sheet     build, then check
+ *   VERIFY_PORT=4000 bun scripts/verify-sheet.ts    takes that port and the four after it
  */
-import { type ChildProcess, spawn } from 'node:child_process'
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, chromium, type Page } from 'playwright'
-import { calm, dismissToasts, removeSamples, takePicture } from './harness'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { Browser, Page } from 'playwright'
+import {
+  assert,
+  call,
+  calm,
+  connect,
+  createScript,
+  dismissToasts,
+  tool as outcome,
+  signUp,
+  startWorkspace,
+  takePicture,
+  type Viewer,
+} from './harness'
 
-const WEB = new URL('..', import.meta.url).pathname
-const REPO = join(WEB, '..')
-const OUT = join(WEB, 'out', 'sheet')
-const MCP_LOG = join(OUT, 'mcp.log')
-const ASSETS = process.env.VERIFY_PICTURES ? join(REPO, 'docs/decisions/assets') : join(REPO, 'web/out/for-docs')
 const PORT = Number(process.env.VERIFY_PORT ?? 3950)
-const BASE = `http://localhost:${PORT}`
 const PROJECT = '家庭旅行'
 const AGENT = 'Rakazo'
 
-/** Answers the app gets on purpose: a refused write (409 conflict, 400 invalid), or none while a step cuts the connection. */
-const EXPECTED_HTTP = /Failed to load resource: (the server responded with a status of (400|409)|net::ERR_FAILED)/
+const {
+  out: OUT,
+  track,
+  open: openViewer,
+  measured,
+  finish,
+} = createScript({
+  name: 'sheet',
+  // Answers the app gets on purpose: a refused write (409 conflict, 400 invalid), or none while a step cuts the connection.
+  expected: /Failed to load resource: (the server responded with a status of (400|409)|net::ERR_FAILED)/,
+  pictures: {
+    'typed-formula': 'sheet-formula',
+    formatted: 'sheet-formatted',
+    'agent-wrote': 'sheet-agent-write',
+    'changes-agent': 'sheet-agent-change',
+    'conflict-same-cell': 'sheet-conflict',
+    'conflict-moved-row': 'sheet-conflict-moved',
+    'mobile-edit': 'sheet-mobile',
+    'dark-desktop': 'sheet-dark',
+  },
+})
+const MCP_LOG = join(OUT, 'mcp.log')
 
-const PUBLISH: Record<string, string> = {
-  'typed-formula': 'sheet-formula',
-  formatted: 'sheet-formatted',
-  'agent-wrote': 'sheet-agent-write',
-  'changes-agent': 'sheet-agent-change',
-  'conflict-same-cell': 'sheet-conflict',
-  'conflict-moved-row': 'sheet-conflict-moved',
-  'mobile-edit': 'sheet-mobile',
-  'dark-desktop': 'sheet-dark',
-}
-
-type StepResult = { step: string; ok: boolean; detail?: string }
-
-function assert(cond: unknown, message: string): asserts cond {
-  if (!cond) throw new Error(message)
-}
-
-function startServer(dataDir: string): { proc: ChildProcess; setupLink: Promise<string> } {
-  const proc = spawn('bun', ['server/src/main.ts'], {
-    cwd: REPO,
-    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE },
-    stdio: ['ignore', 'pipe', 'pipe'],
+async function open(browser: Browser, opts: Parameters<typeof openViewer>[1] = {}): Promise<Viewer> {
+  const viewer = await openViewer(browser, {
+    screen: opts.mobile ? {} : { viewport: { width: 1280, height: 900 } },
+    ...opts,
   })
-  let log = ''
-  const setupLink = new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no setup link in the startup log:\n${log}`)), 15000)
-    const onData = (chunk: Buffer) => {
-      log += chunk.toString()
-      const m = log.match(/https?:\/\/\S+\/auth\/setup\/\S+/)
-      if (m) {
-        clearTimeout(timer)
-        resolve(m[0])
-      }
-    }
-    proc.stdout?.on('data', onData)
-    proc.stderr?.on('data', onData)
-  })
-  return { proc, setupLink }
-}
-
-type Viewer = { page: Page; close: () => Promise<void> }
-const consoleErrors: string[] = []
-let expectedHttp = 0
-
-async function open(
-  browser: Browser,
-  opts: { scheme?: 'light' | 'dark'; mobile?: boolean; storage?: string } = {},
-): Promise<Viewer> {
-  const mobile = opts.mobile ?? false
-  const context = await browser.newContext({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 },
-    colorScheme: opts.scheme ?? 'light',
-    isMobile: mobile,
-    hasTouch: mobile,
-    deviceScaleFactor: 1,
-    locale: 'zh-TW',
-    timezoneId: 'Asia/Taipei',
-    ...(opts.storage ? { storageState: opts.storage } : {}),
-  })
-  const page = await context.newPage()
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      console.error(
-        `CSP ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}:${e.columnNumber} ${e.sample}`,
-      )
-    })
-  })
-  page.on('console', (m) => {
-    if (m.type() !== 'error' && m.type() !== 'warning') return
-    if (EXPECTED_HTTP.test(m.text())) expectedHttp++
-    else consoleErrors.push(`${m.type()}: ${m.text()}`)
-  })
-  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
-  return { page, close: () => context.close() }
+  viewer.page.setDefaultTimeout(30_000)
+  return viewer
 }
 
 const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`), 300)
@@ -145,10 +104,6 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
   })
 }
 
-async function signedIn(page: Page) {
-  await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
-}
-
 /** The notice of an edit that was not saved, with the cell and the value in it. */
 async function expectLost(page: Page, a1: string, value: string) {
   const line = page.locator('.sheet-lost dl > div', { hasText: `!${a1}` })
@@ -162,38 +117,18 @@ async function dismissLost(page: Page) {
   await page.locator('.sheet-lost').waitFor({ state: 'detached' })
 }
 
-/** One action through the same endpoint the app uses, as the signed-in person. */
-async function call(page: Page, name: string, input: unknown): Promise<{ status: number; body: string }> {
-  return page.evaluate(
-    async ([n, i]) => {
-      const r = await fetch(`/api/actions/${n}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(i),
-      })
-      return { status: r.status, body: await r.text() }
-    },
-    [name, input] as const,
-  )
-}
-
-function logMcp(label: string, value: unknown) {
-  appendFileSync(MCP_LOG, `## ${label}\n${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}\n\n`)
-}
-
-type ToolText = { content: { type: string; text: string }[]; isError?: boolean }
-async function tool(client: Client, name: string, args: Record<string, unknown>) {
-  const r = (await client.callTool({ name, arguments: args })) as ToolText
-  const text = r.content.map((c) => c.text).join('')
-  logMcp(`callTool ${name} ${JSON.stringify(args)}`, text)
-  return JSON.parse(text) as { ok: boolean; value?: Record<string, unknown>; error?: { code: string } }
+async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
+  const got = await outcome<T>(client, name, args)
+  appendFileSync(MCP_LOG, `## callTool ${name} ${JSON.stringify(args)}\n${JSON.stringify(got, null, 2)}\n\n`)
+  assert(got.ok, `${name}: ${JSON.stringify(got)}`)
+  return got.value
 }
 
 /**
  * Waits until the editor on this page takes typing and has sent everything typed so far. The grid shows about
  * 150 ms before Univer's hidden input is there; nobody clicks and types that fast, this script does.
  */
-async function settled(page: Page) {
+async function settled(page: Page, within = 15_000) {
   await page.waitForFunction(
     () =>
       window.ainaSheet?.settled === true &&
@@ -201,7 +136,7 @@ async function settled(page: Page) {
       document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
       [...document.querySelectorAll('.sheet-host canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200),
     null,
-    { timeout: 15000 },
+    { timeout: within },
   )
 }
 
@@ -248,65 +183,68 @@ async function waitCell(page: Page, a1: string, want: unknown, timeout = 10000) 
   throw new Error(`${a1} shows ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`)
 }
 
-const steps: StepResult[] = []
-const measures: string[] = []
-let broken = false
-async function step(name: string, fn: () => Promise<void>) {
-  if (broken) {
-    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
-    return
+/** A row of steps with a server, a browser and 小安 to itself. `at` is the sheet they are about, once there is one. */
+async function desk(port: number) {
+  const step = track()
+  const { base, setup, browser } = await startWorkspace(port)
+  const ann = await open(browser)
+  const at = { projectId: '', nodeId: '', url: '' }
+  const sheet = () => ({ projectId: at.projectId, nodeId: at.nodeId })
+  /** Another tab of 小安, in a browser that knows nothing of the first one's edits but what the server says. */
+  const another = async (opts: Parameters<typeof openViewer>[1] = {}) =>
+    open(browser, { ...opts, state: await ann.context.storageState() })
+  const create = async (title: string) => {
+    const { basis } = await call<{ basis: number }>(ann.page, 'projects.get', { projectId: at.projectId })
+    const made = { projectId: at.projectId, basis, parentId: null, kind: 'sheet', title }
+    at.nodeId = (await call<{ id: string }>(ann.page, 'tree.create_node', made)).id
+    at.url = `${base}/p/${at.projectId}/n/${at.nodeId}`
+    await ann.page.goto(at.url)
+    await settled(ann.page)
   }
-  try {
-    await fn()
-    steps.push({ step: name, ok: true })
-  } catch (e) {
-    broken = true
-    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 900) })
+  const begin = async () => {
+    await signUp(ann.page, setup)
+    at.projectId = (await call<{ id: string }>(ann.page, 'projects.create', { name: PROJECT })).id
   }
+  /** The sheet as the steps of `byHand` leave it, for those that only go on from there. */
+  const filled = async () => {
+    await begin()
+    await create('旅費')
+    await ann.page.evaluate(() => {
+      const ws = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet()
+      ws?.getRange('A1:B5').setValues([
+        ['項目', '金額'],
+        ['機票', 18000],
+        ['', ''],
+        ['住宿', 24000],
+        ['合計', '=SUM(B2:B4)'],
+      ])
+      ws?.getRange('A1:B1').setFontWeight('bold')
+      ws?.getRange('A5:B5').setBackground('#FFF2CC')
+      ws?.getRange('C1:D1').merge()
+      ws?.setFrozenRows(1)
+    })
+    await settled(ann.page)
+    await waitCell(ann.page, 'B5', 42000)
+  }
+  return { step, base, setup, ann, at, sheet, another, create, begin, filled }
 }
 
-const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-sheet-'))
-const server = startServer(dataDir)
-let failed = false
-rmSync(OUT, { recursive: true, force: true })
-mkdirSync(OUT, { recursive: true })
-try {
-  const setup = await server.setupLink
-  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
-  const ann = await open(browser)
-  let projectId = ''
-  let nodeId = ''
-  let sheetUrl = ''
+/** A sheet filled in by hand, changed by an agent, undone and rewound. */
+async function byHand(port: number) {
+  const { step, setup, ann, at, sheet, create } = await desk(port)
 
-  await step('小安建立帳號、專案和一張試算表', async () => {
-    await ann.page.goto(setup)
-    await ann.page.locator('input[name="username"]').fill('ann')
-    await ann.page.locator('input[name="displayName"]').fill('小安')
-    await ann.page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(ann.page)
-    await signedIn(ann.page)
+  await step(ann.page, '小安建立帳號、專案和一張試算表', async () => {
+    await signUp(ann.page, setup)
     await ann.page.getByRole('button', { name: '新增專案' }).click()
     const dialog = ann.page.getByRole('dialog', { name: '新增專案' })
     await dialog.getByLabel('專案名稱').fill(PROJECT)
     await dialog.getByRole('button', { name: '建立' }).click()
     await ann.page.getByRole('heading', { name: PROJECT, level: 1 }).waitFor()
-    projectId = ann.page.url().split('/p/')[1]?.split('/')[0] ?? ''
-    const got = JSON.parse((await call(ann.page, 'projects.get', { projectId })).body)
-    const r = await call(ann.page, 'tree.create_node', {
-      projectId,
-      basis: got.value.basis,
-      parentId: null,
-      kind: 'sheet',
-      title: '旅費',
-    })
-    assert(r.status === 200, `created the sheet: ${r.body}`)
-    nodeId = JSON.parse(r.body).value.id
-    sheetUrl = `${BASE}/p/${projectId}/n/${nodeId}`
-    await ann.page.goto(sheetUrl)
-    await settled(ann.page)
+    at.projectId = ann.page.url().split('/p/')[1]?.split('/')[0] ?? ''
+    await create('旅費')
   })
 
-  await step('打字輸入值和公式，看到算出的結果', async () => {
+  await step(ann.page, '打字輸入值和公式，看到算出的結果', async () => {
     await typeInto(ann.page, 'A1', '項目')
     await typeInto(ann.page, 'B1', '金額')
     await typeInto(ann.page, 'A2', '機票')
@@ -328,23 +266,24 @@ try {
     await shot(ann.page, 'typed-formula')
   })
 
-  await step('單格編輯的來回時間', async () => {
-    const before = JSON.parse((await call(ann.page, 'sheet.version', { projectId, nodeId })).body).value.version
+  await step(ann.page, '單格編輯的來回時間', async () => {
+    const before = (await call<{ version: number }>(ann.page, 'sheet.version', sheet())).version
     const p = await cellPoint(ann.page, 'C1')
     await ann.page.mouse.click(p.x, p.y)
     await ann.page.waitForTimeout(80)
     await ann.page.keyboard.type('備註', { delay: 15 })
     const t0 = Date.now()
-    await ann.page.keyboard.press('Enter')
-    await ann.page.waitForFunction(() => window.ainaSheet?.settled === false, null, { timeout: 2000 }).catch(() => {})
+    // Asked for before the key: an edit may be on the server again before the page is asked.
+    const sending = ann.page.waitForFunction(() => window.ainaSheet?.settled === false, null, { timeout: 2000 })
+    await Promise.all([sending.catch(() => {}), ann.page.keyboard.press('Enter')])
     await settled(ann.page)
     const ms = Date.now() - t0
-    const after = JSON.parse((await call(ann.page, 'sheet.version', { projectId, nodeId })).body).value.version
+    const after = (await call<{ version: number }>(ann.page, 'sheet.version', sheet())).version
     assert(after > before, 'the edit reached the server')
-    measures.push(`單格編輯：按下 Enter 到伺服器確認 ${ms} ms（含 60 ms 批次等待）`)
+    measured.push(`單格編輯：按下 Enter 到伺服器確認 ${ms} ms（含 60 ms 批次等待）`)
   })
 
-  await step('粗體、底色、合併、凍結', async () => {
+  await step(ann.page, '粗體、底色、合併、凍結', async () => {
     const p = await cellPoint(ann.page, 'A1')
     await ann.page.mouse.click(p.x, p.y)
     await ann.page.keyboard.press('ControlOrMeta+b')
@@ -371,19 +310,23 @@ try {
     await shot(ann.page, 'formatted')
   })
 
-  await step('插入一列，公式的參照跟著移動；記下寫了幾列', async () => {
+  await step(ann.page, '插入一列，公式的參照跟著移動；記下寫了幾列', async () => {
     const t0 = Date.now()
     await ann.page.evaluate(() => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().insertRowBefore(2))
     await settled(ann.page)
     const ms = Date.now() - t0
     const b5 = await cell(ann.page, 'B5')
     assert(b5.f === '=SUM(B2:B4)' && b5.v === 42000, `B5 after the insert: ${JSON.stringify(b5)}`)
-    const changes = JSON.parse((await call(ann.page, 'history.read_changes', { projectId, limit: 1 })).body).value
-      .changes
-    measures.push(`插入一列（小表）：${ms} ms，寫了 ${changes[0]?.rows.length} 列`)
+    const changes = (
+      await call<{ changes: { action: string; rows: unknown[] }[] }>(ann.page, 'history.read_changes', {
+        projectId: at.projectId,
+        limit: 1,
+      })
+    ).changes
+    measured.push(`插入一列（小表）：${ms} ms，寫了 ${changes[0]?.rows.length} 列`)
   })
 
-  await step('重新整理後一切都還在', async () => {
+  await step(ann.page, '重新整理後一切都還在', async () => {
     await ann.page.reload()
     await settled(ann.page)
     await waitCell(ann.page, 'B5', 42000)
@@ -409,47 +352,36 @@ try {
     )
   })
 
-  const clients: Client[] = []
-  await step('MCP 客戶端讀同一個範圍，帶理由寫一格；瀏覽器看到新值和重算的公式', async () => {
-    const agent = JSON.parse((await call(ann.page, 'agents.create', { name: AGENT })).body)
-    assert(agent.ok, `agent: ${JSON.stringify(agent)}`)
-    const agentId = agent.value.id ?? agent.value.agent?.id
-    const issued = JSON.parse(
-      (await call(ann.page, 'agents.issue_token', { agentId, name: 'verify', expiresAt: null })).body,
-    )
-    assert(issued.ok, `token: ${JSON.stringify(issued)}`)
-    const token: string = issued.value.token ?? issued.value.secret
-    const mcp = new Client({ name: 'aina-verify', version: '1.0.0' })
-    clients.push(mcp)
-    await mcp.connect(
-      new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), {
-        requestInit: { headers: { Authorization: `Bearer ${token}` } },
-      }),
-    )
-    const read = await tool(mcp, 'read_sheet', { projectId, nodeId, range: 'A1:B5' })
-    assert(read.ok, `read_sheet: ${JSON.stringify(read)}`)
-    const values = read.value?.values as unknown[][]
+  await step(ann.page, 'MCP 客戶端讀同一個範圍，帶理由寫一格；瀏覽器看到新值和重算的公式', async () => {
+    const agent = await call<{ id: string }>(ann.page, 'agents.create', { name: AGENT })
+    const issued = await call<{ token: string; mcpUrl: string }>(ann.page, 'agents.issue_token', {
+      agentId: agent.id,
+      name: 'verify',
+      expiresAt: null,
+    })
+    const mcp = await connect(issued.mcpUrl, issued.token)
+    const read = await tool<{ basis: number; values: unknown[][] }>(mcp, 'read_sheet', { ...sheet(), range: 'A1:B5' })
+    const { values } = read
     assert(values[4]?.[1] === 42000 && values[1]?.[0] === '機票', `read values: ${JSON.stringify(values)}`)
     const t0 = Date.now()
-    const wrote = await tool(mcp, 'edit_sheet', {
-      projectId,
-      nodeId,
-      basis: read.value?.basis,
+    await tool(mcp, 'edit_sheet', {
+      ...sheet(),
+      basis: read.basis,
       range: 'B2',
       values: [[20000]],
       reason: '機票漲價，改成兩萬',
     })
     const agentMs = Date.now() - t0
-    assert(wrote.ok, `edit_sheet: ${JSON.stringify(wrote)}`)
     const t1 = Date.now()
     await waitCell(ann.page, 'B2', 20000, 8000)
     await waitCell(ann.page, 'B5', 44000, 4000)
-    measures.push(`AI 夥伴寫一格（含伺服器重算）：${agentMs} ms；瀏覽器在 ${Date.now() - t1} ms 後顯示（輪詢 2 秒）`)
+    measured.push(`AI 夥伴寫一格（含伺服器重算）：${agentMs} ms；瀏覽器在 ${Date.now() - t1} ms 後顯示（輪詢 2 秒）`)
     await settled(ann.page)
     await shot(ann.page, 'agent-wrote')
+    await mcp.close()
   })
 
-  await step('修改紀錄寫出是哪個 AI 夥伴改了哪一格，並撤銷它', async () => {
+  await step(ann.page, '修改紀錄寫出是哪個 AI 夥伴改了哪一格，並撤銷它', async () => {
     await ann.page.getByRole('button', { name: '詳細資訊', exact: true }).click()
     await ann.page
       .locator('#node-details')
@@ -470,11 +402,32 @@ try {
     await dismissToasts(ann.page)
   })
 
-  const storage = join(OUT, 'ann-state.json')
-  await ann.page.context().storageState({ path: storage })
-  const other = await open(browser, { storage })
-  await step('兩個瀏覽器改不同格都成功', async () => {
-    await other.page.goto(sheetUrl)
+  await step(ann.page, '建立還原點、修改、倒回，內容回來', async () => {
+    const before = [await cell(ann.page, 'A2'), await cell(ann.page, 'B2'), await cell(ann.page, 'B5')]
+    const { projectId } = at
+    const point = await call<{ id: string }>(ann.page, 'timemachine.create_restore_point', {
+      projectId,
+      name: '改之前',
+    })
+    await typeInto(ann.page, 'A2', '改掉的機票')
+    await ann.page.evaluate(() => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().deleteRows(4, 2))
+    await settled(ann.page)
+    await waitCell(ann.page, 'A2', '改掉的機票')
+    await call(ann.page, 'timemachine.rewind', { projectId, pointId: point.id })
+    await waitCell(ann.page, 'A2', before[0]?.v, 8000)
+    await waitCell(ann.page, 'B5', before[2]?.v, 4000)
+    const after = [await cell(ann.page, 'A2'), await cell(ann.page, 'B2'), await cell(ann.page, 'B5')]
+    assert(JSON.stringify(after) === JSON.stringify(before), `back as it was: ${JSON.stringify([before, after])}`)
+  })
+}
+
+/** Two browsers write to the same sheet. */
+async function together(port: number) {
+  const { step, ann, at, another, filled } = await desk(port)
+  await filled()
+  const other = await another()
+  await step(other.page, '兩個瀏覽器改不同格都成功', async () => {
+    await other.page.goto(at.url)
     await settled(other.page)
     await typeInto(ann.page, 'E2', '安')
     await typeInto(other.page, 'E3', '另一邊')
@@ -486,7 +439,7 @@ try {
     await waitCell(other.page, 'E2', '安', 8000)
   })
 
-  await step('兩個瀏覽器改同一格：後送的看到衝突說明，換成先送的內容', async () => {
+  await step(other.page, '兩個瀏覽器改同一格：後送的看到衝突說明，換成先送的內容', async () => {
     await settled(ann.page)
     await settled(other.page)
     const pa = await cellPoint(ann.page, 'E4')
@@ -515,7 +468,7 @@ try {
     assert((await other.page.locator('.aina-toast').count()) > 0, 'the toast was still showing')
   })
 
-  await step('一邊插入列之後，另一邊照舊位置寫入被退回並說明', async () => {
+  await step(other.page, '一邊插入列之後，另一邊照舊位置寫入被退回並說明', async () => {
     await settled(ann.page)
     await settled(other.page)
     const pb = await cellPoint(other.page, 'F3')
@@ -535,7 +488,7 @@ try {
     await dismissLost(other.page)
   })
 
-  await step('別人改了別處，自己連續改同一格都存到；重新載入途中改的格子撞到別人會看得到', async () => {
+  await step(other.page, '別人改了別處，自己連續改同一格都存到；重新載入途中改的格子撞到別人會看得到', async () => {
     await settled(ann.page)
     await settled(other.page)
     // Slow enough that both edits below happen on the old screen.
@@ -559,14 +512,26 @@ try {
     assert((await cell(ann.page, 'H8')).v === '安的', 'nothing was overwritten')
     await dismissLost(other.page)
   })
+}
 
-  await step('斷線時修改留著、不能搬動列欄，連上後全部存到；回應遺失的不會寫兩次', async () => {
+/** The connection goes, and she leaves with something still on its way. */
+async function cutOff(port: number) {
+  const { step, ann, at, another, filled } = await desk(port)
+  await filled()
+  const other = await another()
+  await other.page.goto(at.url)
+  await settled(other.page)
+
+  await step(other.page, '斷線時修改留著、不能搬動列欄，連上後全部存到；回應遺失的不會寫兩次', async () => {
     await settled(other.page)
     const writes = '**/api/actions/sheet.*'
     const wrote = async () =>
-      JSON.parse((await call(ann.page, 'history.read_changes', { projectId, limit: 200 })).body).value.changes.filter(
-        (c: { action: string }) => c.action === 'sheet.apply',
-      ).length
+      (
+        await call<{ changes: { action: string; rows: unknown[] }[] }>(ann.page, 'history.read_changes', {
+          projectId: at.projectId,
+          limit: 200,
+        })
+      ).changes.filter((c) => c.action === 'sheet.apply').length
     const before = await wrote()
     await other.page.route(writes, (route) => route.abort())
     await typeInto(other.page, 'G9', '斷線一')
@@ -615,7 +580,7 @@ try {
     await dismissToasts(other.page)
   })
 
-  await step('打完馬上離開，連還沒按 Enter 的都存到；斷線時關閉頁面會先問', async () => {
+  await step(other.page, '打完馬上離開，連還沒按 Enter 的都存到；斷線時關閉頁面會先問', async () => {
     const away = other.page.getByRole('navigation', { name: '側邊欄' }).getByText(PROJECT, { exact: true }).first()
     await typeInto(other.page, 'G11', '馬上離開')
     await away.click()
@@ -644,44 +609,50 @@ try {
     await settled(other.page)
     await waitCell(ann.page, 'G13', '還在路上', 8000)
   })
+}
 
-  await step('選單裡沒有保護範圍和表格主題，從別處叫出來也不會做', async () => {
+/** What the menus leave out, and the sheet in a window of any size and color. */
+async function looks(port: number) {
+  const { step, ann, at, another, filled } = await desk(port)
+  await filled()
+
+  await step(ann.page, '選單裡沒有保護範圍和表格主題，從別處叫出來也不會做', async () => {
     const shown: string[] = []
     const look = async (where: string) => {
-      const words = await other.page.evaluate(() =>
+      const words = await ann.page.evaluate(() =>
         [...document.querySelectorAll('body *')]
           .filter((e) => e.childElementCount === 0 && e.checkVisibility())
           .map((e) => e.textContent?.trim() ?? '')
           .filter((t) => /保護|權限|主題|名稱/.test(t)),
       )
-      const labels = await other.page.locator('[aria-label*="保護"], [title*="保護"], [aria-label*="主題"]').count()
+      const labels = await ann.page.locator('[aria-label*="保護"], [title*="保護"], [aria-label*="主題"]').count()
       if (words.length || labels) shown.push(`${where}: ${words.join('、')} ${labels}`)
     }
     for (const tab of ['插入', '公式', '資料', '視圖', '開始']) {
-      await other.page.locator('.sheet-host').getByText(tab, { exact: true }).first().click()
-      await other.page.waitForTimeout(300)
-      const more = other.page.locator('.sheet-host button[aria-label="更多"]:visible').last()
+      await ann.page.locator('.sheet-host').getByText(tab, { exact: true }).first().click()
+      await ann.page.waitForTimeout(300)
+      const more = ann.page.locator('.sheet-host button[aria-label="更多"]:visible').last()
       const overflows = await more.isVisible()
       if (overflows) await more.click()
-      await other.page.waitForTimeout(300)
-      await shot(other.page, `ribbon-${tab}`)
+      await ann.page.waitForTimeout(300)
+      await shot(ann.page, `ribbon-${tab}`)
       await look(tab)
-      if (overflows) await other.page.keyboard.press('Escape')
+      if (overflows) await ann.page.keyboard.press('Escape')
     }
-    const p = await cellPoint(other.page, 'C6')
-    await other.page.mouse.click(p.x, p.y, { button: 'right' })
-    await other.page.waitForTimeout(500)
-    await shot(other.page, 'context-menu')
+    const p = await cellPoint(ann.page, 'C6')
+    await ann.page.mouse.click(p.x, p.y, { button: 'right' })
+    await ann.page.waitForTimeout(500)
+    await shot(ann.page, 'context-menu')
     await look('格子的右鍵選單')
-    await other.page.keyboard.press('Escape')
-    await other.page.locator('[data-u-comp="slide-tab-item"]').first().click({ button: 'right' })
-    await other.page.waitForTimeout(500)
+    await ann.page.keyboard.press('Escape')
+    await ann.page.locator('[data-u-comp="slide-tab-item"]').first().click({ button: 'right' })
+    await ann.page.waitForTimeout(500)
     await look('工作表的右鍵選單')
-    await shot(other.page, 'tab-menu')
-    await other.page.keyboard.press('Escape')
-    await other.page.mouse.click(p.x, p.y)
+    await shot(ann.page, 'tab-menu')
+    await ann.page.keyboard.press('Escape')
+    await ann.page.mouse.click(p.x, p.y)
     assert(shown.length === 0, shown.join('; '))
-    const done = await other.page.evaluate(() => {
+    const done = await ann.page.evaluate(() => {
       try {
         const book = window.ainaSheet?.api.getActiveWorkbook()
         return (
@@ -692,31 +663,12 @@ try {
       }
     })
     assert(!done, 'naming a range did nothing')
-    await other.page.getByText('這裡沒有這個功能').first().waitFor()
-    await settled(other.page)
-    await dismissToasts(other.page)
-  })
-
-  await step('建立還原點、修改、倒回，內容回來', async () => {
-    await other.close()
-    const before = [await cell(ann.page, 'A3'), await cell(ann.page, 'B3'), await cell(ann.page, 'B6')]
-    const point = JSON.parse(
-      (await call(ann.page, 'timemachine.create_restore_point', { projectId, name: '改之前' })).body,
-    )
-    assert(point.ok, `restore point: ${JSON.stringify(point)}`)
-    await typeInto(ann.page, 'A3', '改掉的機票')
-    await ann.page.evaluate(() => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().deleteRows(5, 2))
+    await ann.page.getByText('這裡沒有這個功能').first().waitFor()
     await settled(ann.page)
-    await waitCell(ann.page, 'A3', '改掉的機票')
-    const r = await call(ann.page, 'timemachine.rewind', { projectId, pointId: point.value.id })
-    assert(r.status === 200, `rewind: ${r.body}`)
-    await waitCell(ann.page, 'A3', before[0]?.v, 8000)
-    await waitCell(ann.page, 'B6', before[2]?.v, 4000)
-    const after = [await cell(ann.page, 'A3'), await cell(ann.page, 'B3'), await cell(ann.page, 'B6')]
-    assert(JSON.stringify(after) === JSON.stringify(before), `back as it was: ${JSON.stringify([before, after])}`)
+    await dismissToasts(ann.page)
   })
 
-  await step('試算表填滿標題列以下的畫面，開關詳細資訊時跟著縮放', async () => {
+  await step(ann.page, '試算表填滿標題列以下的畫面，開關詳細資訊時跟著縮放', async () => {
     const gaps = () =>
       ann.page.evaluate(() => {
         const box = (s: string) => document.querySelector(s)?.getBoundingClientRect()
@@ -734,50 +686,26 @@ try {
     await ann.page.getByRole('button', { name: '關閉詳細資訊' }).click()
   })
 
-  await step('慢慢打新試算表的名稱不會被載入打斷，打完就能填格子', async () => {
-    const other = await open(browser, { storage })
+  await step(ann.page, '深色模式', async () => {
+    const dark = await another({ dark: true })
     try {
-      await other.page.goto(`${BASE}/p/${projectId}`)
-      await other.page
-        .getByRole('main')
-        .getByRole('button', { name: /^在「.*」裡面新增$/ })
-        .click()
-      await other.page.getByRole('menuitem', { name: '試算表', exact: true }).click()
-      const name = other.page.getByRole('main').getByRole('textbox', { name: '名稱' })
-      await name.waitFor()
-      await other.page.waitForTimeout(2000)
-      await other.page.keyboard.type('慢慢取名')
-      await other.page.keyboard.press('Enter')
-      await other.page.getByRole('heading', { name: '慢慢取名', level: 1 }).waitFor()
-      await settled(other.page)
-      await typeInto(other.page, 'A1', 'hello')
-      await settled(other.page)
-      await waitCell(other.page, 'A1', 'hello')
-    } finally {
-      await other.close()
-    }
-  })
-
-  await step('深色模式', async () => {
-    const dark = await open(browser, { storage, scheme: 'dark' })
-    try {
-      await dark.page.goto(sheetUrl)
+      await dark.page.goto(at.url)
       await settled(dark.page)
       const bad = await checkIconsOpaque(dark.page)
       assert(bad.length === 0, `icons: ${bad.join('; ')}`)
       await shot(dark.page, 'dark-desktop')
     } finally {
-      await dark.close()
+      await dark.context.close()
     }
   })
 
-  await step('手機寬度：捲動並編輯一格', async () => {
-    const phone = await open(browser, { storage, mobile: true })
+  await step(ann.page, '手機寬度：捲動並編輯一格', async () => {
+    const phone = await another({ mobile: true })
     try {
       const t0 = Date.now()
-      await phone.page.goto(sheetUrl)
+      await phone.page.goto(at.url)
       await settled(phone.page)
-      measures.push(`手機開啟試算表到可編輯：${Date.now() - t0} ms`)
+      measured.push(`手機開啟試算表到可編輯：${Date.now() - t0} ms`)
       const host = await phone.page.locator('.sheet-host').boundingBox()
       assert(host, 'the sheet is on the page')
       const x = host.x + host.width / 2
@@ -803,14 +731,14 @@ try {
       assert(bad.length === 0, `icons: ${bad.join('; ')}`)
       await shot(phone.page, 'mobile-edit')
     } finally {
-      await phone.close()
+      await phone.context.close()
     }
   })
 
-  await step('視窗拉窄換成手機的工具列，拉寬換回來，剛打的字還在', async () => {
-    const other = await open(browser, { storage })
+  await step(ann.page, '視窗拉窄換成手機的工具列，拉寬換回來，剛打的字還在', async () => {
+    const other = await another()
     try {
-      await other.page.goto(sheetUrl)
+      await other.page.goto(at.url)
       await settled(other.page)
       const touch = other.page.locator('.sheet-host [data-u-comp="mobile-compact-top-bar"]')
       assert((await touch.count()) === 0, 'the touch workbench on a wide screen')
@@ -824,75 +752,61 @@ try {
       await settled(other.page)
       await waitCell(other.page, 'A9', '拉窗')
     } finally {
-      await other.close()
+      await other.context.close()
+    }
+  })
+}
+
+/** Sheets of their own: one that gets its name slowly, and a large one. */
+async function newSheets(port: number) {
+  const { step, base, ann, at, another, create, begin } = await desk(port)
+  await begin()
+
+  await step(ann.page, '慢慢打新試算表的名稱不會被載入打斷，打完就能填格子', async () => {
+    const other = await another()
+    try {
+      await other.page.goto(`${base}/p/${at.projectId}`)
+      await other.page
+        .getByRole('main')
+        .getByRole('button', { name: /^在「.*」裡面新增$/ })
+        .click()
+      await other.page.getByRole('menuitem', { name: '試算表', exact: true }).click()
+      const name = other.page.getByRole('main').getByRole('textbox', { name: '名稱' })
+      await name.waitFor()
+      await other.page.waitForTimeout(2000)
+      await other.page.keyboard.type('慢慢取名')
+      await other.page.keyboard.press('Enter')
+      await other.page.getByRole('heading', { name: '慢慢取名', level: 1 }).waitFor()
+      await settled(other.page)
+      await typeInto(other.page, 'A1', 'hello')
+      await settled(other.page)
+      await waitCell(other.page, 'A1', 'hello')
+    } finally {
+      await other.context.close()
     }
   })
 
-  await step('5000×20 的試算表載入', async () => {
+  await step(ann.page, '5000×20 的試算表載入', async () => {
     const rows = Array.from({ length: 5000 }, (_, r) => [
       `item-${r}`,
       ...Array.from({ length: 18 }, (_, c) => r * 100 + c),
       `=SUM(B${r + 1}:S${r + 1})`,
     ])
-    const got = JSON.parse((await call(ann.page, 'projects.get', { projectId })).body)
-    const created = JSON.parse(
-      (
-        await call(ann.page, 'tree.create_node', {
-          projectId,
-          basis: got.value.basis,
-          parentId: null,
-          kind: 'sheet',
-          title: '大表',
-        })
-      ).body,
-    )
-    const bigUrl = `${BASE}/p/${projectId}/n/${created.value.id}`
-    await ann.page.goto(bigUrl)
-    await settled(ann.page)
+    await create('大表')
     await ann.page.evaluate((data) => {
       const ws = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet()
       ws?.setRowCount(5010)
       ws?.getRange(0, 0, 5000, 20).setValues(data)
     }, rows)
-    await settled(ann.page)
+    // A hundred thousand cells in one go, which a server beside others takes its time for.
+    await settled(ann.page, 60_000)
     const t0 = Date.now()
     await ann.page.reload()
     await settled(ann.page)
     await waitCell(ann.page, 'T5000', rows.length ? 4999 * 100 * 18 + 153 : 0, 20000)
-    measures.push(`5000×20 重新整理到畫面可用、公式算完：${Date.now() - t0} ms`)
+    measured.push(`5000×20 重新整理到畫面可用、公式算完：${Date.now() - t0} ms`)
   })
-
-  for (const c of clients) await c.close()
-  await ann.close()
-  await browser.close()
-
-  mkdirSync(ASSETS, { recursive: true })
-  for (const [from, to] of Object.entries(PUBLISH)) {
-    const src = join(OUT, `${from}.png`)
-    try {
-      statSync(src)
-    } catch {
-      console.log(`  ASSET missing ${from}.png`)
-      failed = true
-      continue
-    }
-    const dest = join(ASSETS, `${to}.png`)
-    copyFileSync(src, dest)
-    const kb = statSync(dest).size / 1024
-    if (kb > 200) {
-      console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
-      failed = true
-    }
-  }
-} finally {
-  server.proc.kill()
 }
 
-console.log(
-  `\nsheet: ${steps.filter((s) => s.ok).length}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected refusals`,
-)
-for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
-for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
-for (const m of measures) console.log(`  MEASURE ${m}`)
-rmSync(dataDir, { recursive: true, force: true })
-process.exit(failed || steps.some((s) => !s.ok) || consoleErrors.length ? 1 : 0)
+await Promise.all([byHand, together, cutOff, looks, newSheets].map((run, i) => run(PORT + i)))
+finish()
