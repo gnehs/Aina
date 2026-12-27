@@ -17,8 +17,8 @@ const PORTS = 100
 /** A check is a server, its builds and a browser or two. On a full machine they fail for no reason. */
 const atOnce = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)))
 
-/** These take minutes. Started last, everything else would be done long before them. */
-const slowest = ['verify-languages-layout', 'verify-app-links']
+/** This takes minutes. Started last, everything else would be done long before it. */
+const slowest = ['verify-languages-layout']
 const source = (name: string) => readFileSync(join(import.meta.dir, `${name}.ts`), 'utf8')
 const all = readdirSync(import.meta.dir)
   .filter((file) => /^verify.*\.ts$/.test(file))

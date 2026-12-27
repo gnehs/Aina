@@ -36,10 +36,9 @@
 
 伺服器的測試裡，用 `beforeRelease`（`server/src/testing/before-release.ts`）取代 `test` 的，`bun test <檔案>` 會略過，只有 `bun run test --release`、`test:terminal`、`test:confined` 和 CI 會跑。正在改它守的東西時，用 `AINA_ALL_TESTS=1 bun test <檔案>`。新的測試一個要等超過三秒，而且同一個檔裡已經有較快的測試守同一件事（要等時限到、同一個守衛換個地方再試、重複很多次），就標成 `beforeRelease`。一件事唯一的測試不要標。大多在等真的瀏覽器或伺服器的測試，用 `testing/side-by-side.ts` 讓它們並排跑。
 
-整套 `bun run test --release` 和全部的 `bun run --cwd web verify` 在發佈前跑。平常也不要單獨跑這幾支慢的：
+整套 `bun run test --release` 和全部的 `bun run --cwd web verify` 在發佈前跑。平常也不要單獨跑這兩支慢的：
 
 - `languages-layout`（四種語言的版面）：只在發佈前跑，改了文字也一樣。新的畫面和選單還是要加進它看的清單。
-- `app-links`（APP 的連結，約六分鐘，大多在等時效過去）：只在改到 APP 的連結時跑，其餘留到發佈前。
 - `verify`（主流程）：只在改到登入、外框、側邊欄或 `state/workspace.ts` 這類每個畫面都用到的東西時跑，跑一次就好。
 
 權限、隔離、資料不遺失和 migration 的改動一定要有測試。一般的畫面改動不用各寫一支瀏覽器檢查，值得檢查的步驟加進現有的那一支。
