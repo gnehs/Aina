@@ -22,7 +22,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { chromium, type Locator, type Page } from 'playwright'
+import type { Locator, Page } from 'playwright'
 import { openDb } from '../../server/src/store/sqlite'
 import {
   assert,
@@ -33,18 +33,17 @@ import {
   connect,
   createScript,
   dismissToasts,
+  lookAgain,
   must,
   pressableHeight,
   removeSamples,
-  setupLink,
-  startServer,
-  stopServer,
+  signUp,
+  startWorkspace,
   tool,
 } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3985)
-const BASE = `http://localhost:${PORT}`
 const PROJECT = '新家佈置'
 const AGENT = 'Rakazo'
 const TOKEN = 'lamp-token-5519'
@@ -53,7 +52,7 @@ const SAID = 'lamp-serial-7731'
 const PASSWORD = 'horse-7-電池-staple'
 const PASSPORT = 'X31415926'
 
-const { out, step, open, shot, measured, finish } = createScript({
+const { out, track, open, shot, measured, finish } = createScript({
   name: 'browser',
   // The server going away at the end, and this script reading pixels of the picture.
   expected: /willReadFrequently|WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/,
@@ -113,7 +112,6 @@ createRoot(document.getElementById('root')!).render(<Budget />)
 `
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-browser-'))
-const dataDir = join(work, 'data')
 
 // ——— A small shop on this machine. Everything stands at a fixed place, so a press can be aimed. ———
 
@@ -166,6 +164,12 @@ const shop = Bun.serve({
           headers: { location: '/cart', 'set-cookie': 'member=1; Path=/; HttpOnly' },
         })
       }
+      // A member at once, for what is not about logging in.
+      case 'GET /join':
+        return new Response(null, {
+          status: 303,
+          headers: { location: '/remote', 'set-cookie': 'member=1; Path=/; HttpOnly' },
+        })
       case 'GET /cart':
         return member
           ? html(
@@ -355,30 +359,47 @@ async function tabTo(page: Page, className: string) {
   throw new Error(`Tab does not reach .${className}`)
 }
 
-const chromiums = () =>
+const chromiums = (dataDir: string) =>
   execFileSync('ps', ['-axo', 'command='], { maxBuffer: 1 << 26 })
     .toString()
     .split('\n')
     .filter((l) => l.includes(`--user-data-dir=${dataDir}`)).length
 
-const server = startServer(dataDir, PORT, { AINA_BROWSER_ALLOW_PRIVATE: `localhost:${shop.port}` })
-try {
-  const setup = await setupLink(server)
-  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
-  const ann = await open(browser)
+/**
+ * 小安 with a browser, on a server of their own: a track sees nothing of the tabs, the notices and the record of
+ * the others. The first step of the track is getting there, `hire` brings the agent in.
+ */
+async function arrive(nth: number, what: string) {
+  const step = track()
+  const at = await startWorkspace(PORT + nth, {
+    env: { AINA_BROWSER_ALLOW_PRIVATE: `localhost:${shop.port}` },
+  })
+  const { base } = at
+  const ann = await open(at.browser)
   const { page } = ann
-  const pictures: number[] = []
-  page.on('websocket', (ws) =>
-    ws.on('framereceived', ({ payload }) => {
-      if (typeof payload !== 'string') pictures.push(payload.length)
-    }),
-  )
   let projectId = ''
   let mcp: Client | null = null
-  let agentId = ''
-  let token = ''
-  let tab = ''
   let paneUrl = ''
+  await step(page, `${what}：小安建立瀏覽器節點`, async () => {
+    await signUp(page, at.setup)
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    await page.goto(`${base}/p/${projectId}`)
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: /^在「.*」裡面新增$/ })
+      .click()
+    await page.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
+    await page.locator('.browser-new').waitFor()
+    await page.keyboard.press('Enter')
+    paneUrl = page.url()
+  })
+  const hire = async () => {
+    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
+    const issue = { agentId, name: null, expiresAt: null }
+    const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
+    mcp = await connect(`${base}/mcp`, token)
+    return { agentId, token }
+  }
   const client = () => {
     assert(mcp, 'no MCP client')
     return mcp
@@ -390,9 +411,6 @@ try {
     assert(!r.ok, `${name} went through`)
     return r.error.message
   }
-  const act = (args: Record<string, unknown>) => use<Read>('browser_act', { tab, reason: '看看這盞燈', ...args })
-  const read = () => use<Read>('browser_read', { tab })
-
   /** Presses a place of the website through the picture of it. */
   const spotAt = async (p: Page, x: number, y: number) => {
     const box = await p.locator('.browser-screen canvas').boundingBox()
@@ -422,23 +440,59 @@ try {
   const log = page.locator('#node-details .browser-log')
   const detailsOf = (p: Page) => p.getByRole('button', { name: '詳細資訊', exact: true })
 
-  await step(page, '小安建立瀏覽器節點，還沒有 AI 夥伴時詳細資訊寫明誰能用', async () => {
-    await page.goto(setup)
-    await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
-    await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
-    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
-    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
-    await page.goto(`${BASE}/p/${projectId}`)
-    await page
-      .getByRole('main')
-      .getByRole('button', { name: /^在「.*」裡面新增$/ })
-      .click()
-    await page.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
-    await page.locator('.browser-new').waitFor()
-    await page.keyboard.press('Enter')
-    paneUrl = page.url()
+  /** Ends the server, and looks at what is left of the browser and of what nobody may keep. */
+  const leave = () =>
+    step(page, `${what}：關掉伺服器後沒有留下 Chromium，資料夾和紀錄裡都沒有密碼`, async () => {
+      await mcp?.close()
+      const { dataDir } = at
+      assert(chromiums(dataDir) > 0, 'no agent browser was running, so this proves nothing')
+      await at.stop()
+      assert(chromiums(dataDir) === 0, `${chromiums(dataDir)} left`)
+      const needles = [PASSWORD, encodeURIComponent(PASSWORD), 'horse-7', SAID, PASSPORT].flatMap((s) => [
+        Buffer.from(s),
+        Buffer.from(s, 'utf16le'),
+      ])
+      let looked = 0
+      for (const name of readdirSync(dataDir, { recursive: true }) as string[]) {
+        const path = join(dataDir, name)
+        if (!statSync(path).isFile()) continue
+        looked++
+        const bytes = readFileSync(path)
+        assert(!needles.some((n) => bytes.includes(n)), `the password or what the console said is in ${name}`)
+      }
+      assert(looked > 20, `only ${looked} files`)
+      for (const s of ['horse-7', SAID, TOKEN, PASSPORT]) assert(!at.log().includes(s), `${s} is in the server log`)
+      await at.browser.close()
+    })
+
+  return {
+    ...{ ...at, step, ann, page, projectId, paneUrl, hire, client, use, refused, leave },
+    ...{ pressAt, menu, pick, copied, bar, log, detailsOf },
+  }
+}
+
+/** The tab of the agent that a track is about: `tab` is told once the agent has opened it. */
+const working = (use: <T>(name: string, args?: Record<string, unknown>) => Promise<T>) => {
+  const its = { tab: '' }
+  return {
+    its,
+    act: (args: Record<string, unknown>) => use<Read>('browser_act', { tab: its.tab, reason: '看看這盞燈', ...args }),
+    read: () => use<Read>('browser_read', { tab: its.tab }),
+  }
+}
+
+async function itsTab() {
+  const { base, browser, dataDir, step, ann, page, projectId, paneUrl, ...at } = await arrive(0, '它的分頁')
+  const { hire, client, use, refused, leave, pressAt, bar, log, detailsOf } = at
+  const { its, act, read } = working(use)
+  const pictures: number[] = []
+  page.on('websocket', (ws) =>
+    ws.on('framereceived', ({ payload }) => {
+      if (typeof payload !== 'string') pictures.push(payload.length)
+    }),
+  )
+
+  await step(page, '還沒有 AI 夥伴時詳細資訊寫明誰能用', async () => {
     await detailsOf(page).click()
     await page.getByText('沒有 AI 夥伴能在這裡用瀏覽器。').waitFor()
     await shot(page, 'empty')
@@ -446,15 +500,7 @@ try {
   })
 
   await step(page, 'AI 夥伴預設有瀏覽器工具，本人在設定裡關掉就沒有，再打開就回來', async () => {
-    agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
-    token = (
-      await call<{ token: string }>(page, 'agents.issue_token', {
-        agentId,
-        name: null,
-        expiresAt: null,
-      })
-    ).token
-    mcp = await connect(`${BASE}/mcp`, token)
+    await hire()
     const listed = async () => (await client().listTools()).tools.some((t) => t.name === 'browser_open')
     assert(await listed(), 'not there without anyone allowing it')
     await openSettings(page, 'AI 夥伴')
@@ -473,7 +519,7 @@ try {
 
   await step(page, 'AI 夥伴打開網頁，畫面即時出現，按的位置有標記', async () => {
     const opened = await use<Read>('browser_open', { url: SITE, read: true })
-    tab = opened.tab
+    its.tab = opened.tab
     assert(opened.page.includes('橡木立燈'), opened.page)
     await page.locator('.browser-screen[data-ready] canvas').waitFor()
     await page.getByRole('img', { name: '瀏覽器畫面：木與光燈具' }).waitFor()
@@ -532,7 +578,7 @@ try {
     await pause.click()
     let message = ''
     while (!message) {
-      const r = await tool(client(), 'browser_read', { projectId, tab })
+      const r = await tool(client(), 'browser_read', { projectId, tab: its.tab })
       if (!r.ok) message = r.error.message
       assert(Date.now() - at < 1000, 'still working after a second')
     }
@@ -546,9 +592,10 @@ try {
   })
 
   await step(page, 'AI 夥伴請人登入，人在別的頁面也會收到通知', async () => {
-    await page.goto(`${BASE}/p/${projectId}`)
-    await use('browser_open', { url: `${SITE}/login`, tab })
+    await page.goto(`${base}/p/${projectId}`)
+    await use('browser_open', { url: `${SITE}/login`, tab: its.tab })
     await use('request_help', { why: 'login', message: '請登入木與光的會員，我才能看購物車', waitSeconds: 0 })
+    await lookAgain(page)
     await page.locator('.aina-toast').getByText(`${AGENT} 請你幫忙`).waitFor()
     await page.getByRole('treeitem', { name: /等你處理/ }).waitFor()
     await page.locator('.aina-toast').getByRole('button', { name: '去看看' }).click()
@@ -601,8 +648,8 @@ try {
     }, PASSWORD)
     await page.waitForTimeout(400)
     await shot(page, 'control')
-    assert((await refused('browser_read', { tab })).includes('主人正在接手'), 'the agent could read')
-    assert((await refused('browser_screenshot', { tab })).includes('主人正在接手'), 'the agent could look')
+    assert((await refused('browser_read', { tab: its.tab })).includes('主人正在接手'), 'the agent could read')
+    assert((await refused('browser_screenshot', { tab: its.tab })).includes('主人正在接手'), 'the agent could look')
     await page.keyboard.press('Enter')
     await page.getByRole('img', { name: '瀏覽器畫面：購物車' }).waitFor()
     assert(logins[0] === `u=ann小安&p=${PASSWORD}`, `the site received ${logins[0]?.replace(PASSWORD, '***')}`)
@@ -613,11 +660,11 @@ try {
 
   await step(page, '付款先攔下，核准後只付一次', async () => {
     const pay = refOf(await read(), /確認付款/)
-    const held = await refused('browser_act', { tab, action: 'click', ref: pay, reason: '結帳' })
+    const held = await refused('browser_act', { tab: its.tab, action: 'click', ref: pay, reason: '結帳' })
     assert(held.includes('request_approval'), held)
     assert(paid() === 0, 'paid without asking')
     const asked = await use<{ approvalId: string; state: string }>('request_approval', {
-      tab,
+      tab: its.tab,
       ref: pay,
       kind: 'pay',
       what: '訂購一盞橡木立燈，送到台南',
@@ -636,7 +683,7 @@ try {
     assert((await answer).state === 'approved', 'not told of the approval')
     const pressed = { action: 'click', ref: pay, approvalId: asked.approvalId, reason: '你核准的訂單' }
     assert((await act(pressed)).title === '訂購完成', 'the order did not go through')
-    await refused('browser_act', { tab, ...pressed })
+    await refused('browser_act', { tab: its.tab, ...pressed })
     assert(paid() === 1, `${paid()} orders`)
     await log.getByText('你核准了「確認付款」').waitFor()
   })
@@ -663,13 +710,13 @@ try {
     const item = must(await tool<Items>(client(), 'list_secrets', { secretId })).secrets[0]
     assert(item?.fields.find((f) => f.name === '護照英文姓')?.value === 'LIN', 'its text cannot be read')
     const heard = [JSON.stringify(item)]
-    const form = await use<Read>('browser_open', { url: `${SITE}/checkin`, tab, read: true })
+    const form = await use<Read>('browser_open', { url: `${SITE}/checkin`, tab: its.tab, read: true })
     const [name, number] = [refOf(form, /textbox "英文姓"/), refOf(form, /textbox "護照號碼"/)]
     await act({ action: 'type', ref: name, text: 'LIN' })
     const fill = { action: 'fill', ref: number, secretId, field: '護照號碼', reason: '線上報到' }
-    const held = await refused('browser_act', { tab, ...fill })
+    const held = await refused('browser_act', { tab: its.tab, ...fill })
     assert(held.includes('request_approval'), held)
-    const ask = { tab, ref: number, secretId, what: '幫你線上報到', waitSeconds: 0 }
+    const ask = { tab: its.tab, ref: number, secretId, what: '幫你線上報到', waitSeconds: 0 }
     await use('request_approval', ask)
     const card = page.locator('.browser-card')
     await card.getByText(SITE, { exact: true }).waitFor()
@@ -680,14 +727,17 @@ try {
     heard.push(JSON.stringify(await act({ ...fill, read: true })))
     const filled = refOf(await read(), /確認資料/)
     const { approvalId } = await use<{ approvalId: string }>('request_approval', {
-      ...{ tab, ref: filled, kind: 'send', what: '送出報到資料', waitSeconds: 0 },
+      ...{ tab: its.tab, ref: filled, kind: 'send', what: '送出報到資料', waitSeconds: 0 },
     })
     await card.getByRole('button', { name: '核准這一次' }).click()
     const done = await act({ action: 'click', ref: filled, approvalId, read: true })
     heard.push(JSON.stringify(done))
     assert(checkins[0] === `LIN ${PASSPORT}`, 'the site did not get what was filled in')
     assert(done.title === '請確認' && done.page.includes('座位 12A'), done.page)
-    const looked = (await client().callTool({ name: 'browser_screenshot', arguments: { projectId, tab } })) as {
+    const looked = (await client().callTool({
+      name: 'browser_screenshot',
+      arguments: { projectId, tab: its.tab },
+    })) as {
       content: { type: string; data?: string }[]
     }
     const picture = looked.content.find((c) => c.type === 'image')?.data
@@ -699,12 +749,12 @@ try {
   })
 
   await step(page, '下載進檔案庫，再從檔案庫交給網頁', async () => {
-    const cart = await use<Read>('browser_open', { url: `${SITE}/cart`, tab, read: true })
+    const cart = await use<Read>('browser_open', { url: `${SITE}/cart`, tab: its.tab, read: true })
     await act({ action: 'click', ref: refOf(cart, /下載估價單/), reason: '留一份估價單' })
     await log.getByText('下載了 估價單.csv，放在檔案庫').waitFor()
     const { files } = await call<{ files: { name: string; folder: string }[] }>(page, 'files.list', { projectId })
     assert(files[0]?.name === '估價單.csv' && files[0].folder === '瀏覽器下載', JSON.stringify(files))
-    await use('browser_open', { url: `${SITE}/service`, tab })
+    await use('browser_open', { url: `${SITE}/service`, tab: its.tab })
     await bar.getByRole('button', { name: `接手 ${AGENT} 的分頁` }).click()
     await bar.getByText(`你正在操作 ${AGENT} 的分頁`).waitFor()
     await page.getByRole('img', { name: '瀏覽器畫面：客服' }).waitFor()
@@ -722,6 +772,28 @@ try {
     await bar.getByRole('button', { name: `暫停 ${AGENT}` }).waitFor()
     await page.getByRole('button', { name: '關閉詳細資訊' }).click()
     await log.waitFor({ state: 'detached' })
+  })
+
+  await leave()
+  const kb = pictures.toSorted((a, b) => a - b).map((n) => Math.round(n / 1024))
+  measured.push(`${kb.length} pictures, middle ${kb[kb.length >> 1]} KB, largest ${kb.at(-1)} KB`)
+}
+
+async function herTab() {
+  const { base, browser, step, ann, page, projectId, paneUrl, hire, client, use, refused, leave, ...at } = await arrive(
+    1,
+    '自己的分頁',
+  )
+  const { pressAt, menu, pick, copied, bar, detailsOf } = at
+  const { its, act, read } = working(use)
+  let agentId = ''
+
+  await step(page, 'AI 夥伴先開著一個分頁', async () => {
+    agentId = (await hire()).agentId
+    const opened = await use<Read>('browser_open', { url: SITE, read: true })
+    its.tab = opened.tab
+    await act({ action: 'click', ref: refOf(opened, /開燈看看/), reason: '看開燈的樣子' })
+    await use('browser_open', { url: `${SITE}/service`, tab: its.tab })
   })
 
   await step(page, '自己開的分頁不用接手就能操作，延遲在一秒內', async () => {
@@ -979,10 +1051,58 @@ try {
     await tools.waitFor({ state: 'detached' })
   })
 
+  await step(page, '阿寶只看得到小安的 AI 夥伴正在用，看不到畫面和紀錄', async () => {
+    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
+    const bob = await open(browser)
+    await bob.page.goto(base + invite.path)
+    await bob.page.locator('input[name="displayName"]').fill('阿寶')
+    await bob.page.locator('input[name="password"]').fill('correct horse battery 8')
+    await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(bob.page)
+    await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await call(page, 'members.add', { projectId, username: 'bob', role: 'develop' })
+    await read()
+    await bob.page.goto(paneUrl)
+    await detailsOf(bob.page).click()
+    await bob.page.getByText('小安 的 AI 夥伴正在使用瀏覽器').waitFor()
+    assert((await bob.page.locator('.browser-screen').count()) === 0, 'sees a picture')
+    await bob.page.getByText('還沒有動作。').waitFor()
+    const body = await bob.page.locator('main').innerText()
+    for (const theirs of ['木與光', AGENT, '開燈看看', 'localhost']) {
+      assert(!body.includes(theirs), `sees「${theirs}」`)
+    }
+    await shot(bob.page, 'others')
+    await bob.context.close()
+  })
+
+  await step(page, '關掉它的瀏覽器後，工具和分頁都立刻消失', async () => {
+    await call(page, 'agents.update', { agentId, name: AGENT, canCreateProjects: true, canBrowse: false })
+    const r = await tool(client(), 'browser_read', { projectId, tab: its.tab })
+    assert(!r.ok && r.error.code === 'not_found', JSON.stringify(r))
+    assert(!(await client().listTools()).tools.some((t) => t.name === 'browser_open'), 'still listed')
+  })
+
+  await leave()
+}
+
+async function itsWork() {
+  const { browser, step, ann, page, paneUrl, hire, use, leave, bar, log, detailsOf } = await arrive(2, '它自己試的')
+  const { its, act, read } = working(use)
+  let token = ''
+
+  await step(page, '兩個人各開著一個分頁，都是會員', async () => {
+    token = (await hire()).token
+    its.tab = (await use<Read>('browser_open', { url: `${SITE}/join` })).tab
+    await page.getByRole('button', { name: '新分頁', exact: true }).click()
+    await page.getByRole('combobox', { name: '網址', exact: true }).fill(`${SITE}/remote`)
+    await page.keyboard.press('Enter')
+    await page.getByRole('img', { name: '瀏覽器畫面：燈光遙控' }).waitFor()
+  })
+
   await step(page, 'AI 夥伴讀得到自己分頁的主控台和請求，讀不到標頭，也讀不到人接手時發生的事', async () => {
     type Tools = { console?: string; network?: string; notice: string }
-    const look = (show: string) => use<Tools>('browser_devtools', { tab, show })
-    await use('browser_open', { url: `${SITE}/remote`, tab })
+    const look = (show: string) => use<Tools>('browser_devtools', { tab: its.tab, show })
+    await use('browser_open', { url: `${SITE}/remote`, tab: its.tab })
     const lines = (await look('console')).console ?? ''
     assert(
       lines.includes(SAID) && lines.includes('遙控器已連線') && lines.includes('電池剩下 12%'),
@@ -990,7 +1110,7 @@ try {
     )
     const pressed = await act({ action: 'click', ref: refOf(await read(), /調暗/) })
     assert('console' in pressed, `no word of the new error: ${JSON.stringify(pressed).slice(0, 300)}`)
-    await use('browser_open', { url: `${SITE}/remote`, tab })
+    await use('browser_open', { url: `${SITE}/remote`, tab: its.tab })
     await page.waitForTimeout(300)
     const requests = (await look('network')).network ?? ''
     assert(requests.includes('404') && requests.includes('/firmware?token=***'), `network:\n${requests}`)
@@ -999,10 +1119,11 @@ try {
     // What the site answered is the person's to open up, for this tab and this site.
     const firmware = Number(requests.match(/^(\d+) GET \S+\/firmware/m)?.[1])
     const answered = async () =>
-      (await use<{ request?: string }>('browser_devtools', { tab, show: 'request', request: firmware })).request ?? ''
+      (await use<{ request?: string }>('browser_devtools', { tab: its.tab, show: 'request', request: firmware }))
+        .request ?? ''
     assert(!(await answered()).includes('沒有這一頁'), 'told before anybody agreed')
     const asked = await use<{ approvalId: string }>('request_approval', {
-      ...{ tab, request: firmware, what: '看韌體查詢回了什麼', waitSeconds: 0 },
+      ...{ tab: its.tab, request: firmware, what: '看韌體查詢回了什麼', waitSeconds: 0 },
     })
     const card = page.locator('.browser-card')
     await card.getByRole('heading', { name: `${AGENT} 想讀取網站的回應內容` }).waitFor()
@@ -1149,32 +1270,8 @@ try {
     await bar.waitFor({ state: 'detached' })
   })
 
-  await step(page, '阿寶只看得到小安的 AI 夥伴正在用，看不到畫面和紀錄', async () => {
-    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
-    const bob = await open(browser)
-    await bob.page.goto(BASE + invite.path)
-    await bob.page.locator('input[name="displayName"]').fill('阿寶')
-    await bob.page.locator('input[name="password"]').fill('correct horse battery 8')
-    await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
-    await removeSamples(bob.page)
-    await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
-    await call(page, 'members.add', { projectId, username: 'bob', role: 'develop' })
-    await read()
-    await bob.page.goto(paneUrl)
-    await detailsOf(bob.page).click()
-    await bob.page.getByText('小安 的 AI 夥伴正在使用瀏覽器').waitFor()
-    assert((await bob.page.locator('.browser-screen').count()) === 0, 'sees a picture')
-    await bob.page.getByText('還沒有動作。').waitFor()
-    const body = await bob.page.locator('main').innerText()
-    for (const theirs of ['木與光', AGENT, '估價單', 'localhost']) {
-      assert(!body.includes(theirs), `sees「${theirs}」`)
-    }
-    await shot(bob.page, 'others')
-    await bob.context.close()
-  })
-
   await step(page, '手機深色：全寬畫面、紀錄在詳細資訊，接手後換成手機版面，可以點和打字', async () => {
-    await use('browser_open', { url: `${SITE}/login`, tab })
+    await use('browser_open', { url: `${SITE}/login`, tab: its.tab })
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     const m = phone.page
     await m.goto(paneUrl)
@@ -1278,40 +1375,10 @@ try {
     await phone.context.close()
   })
 
-  await step(page, '關掉它的瀏覽器後，工具和分頁都立刻消失', async () => {
-    await call(page, 'agents.update', { agentId, name: AGENT, canCreateProjects: true, canBrowse: false })
-    const r = await tool(client(), 'browser_read', { projectId, tab })
-    assert(!r.ok && r.error.code === 'not_found', JSON.stringify(r))
-    assert(!(await client().listTools()).tools.some((t) => t.name === 'browser_open'), 'still listed')
-  })
-
-  await (mcp as Client | null)?.close()
-
-  await step(page, '關掉伺服器後沒有留下 Chromium，資料夾和紀錄裡都沒有密碼', async () => {
-    assert(chromiums() > 0, 'no agent browser was running, so this proves nothing')
-    await stopServer(server)
-    assert(chromiums() === 0, `${chromiums()} left`)
-    const needles = [PASSWORD, encodeURIComponent(PASSWORD), 'horse-7', SAID, PASSPORT].flatMap((s) => [
-      Buffer.from(s),
-      Buffer.from(s, 'utf16le'),
-    ])
-    let looked = 0
-    for (const name of readdirSync(dataDir, { recursive: true }) as string[]) {
-      const path = join(dataDir, name)
-      if (!statSync(path).isFile()) continue
-      looked++
-      const bytes = readFileSync(path)
-      assert(!needles.some((n) => bytes.includes(n)), `the password or what the console said is in ${name}`)
-    }
-    assert(looked > 20, `only ${looked} files`)
-    for (const s of ['horse-7', SAID, TOKEN, PASSPORT]) assert(!server.log().includes(s), `${s} is in the server log`)
-  })
-  await browser.close()
-  const kb = pictures.toSorted((a, b) => a - b).map((n) => Math.round(n / 1024))
-  measured.push(`${kb.length} pictures, middle ${kb[kb.length >> 1]} KB, largest ${kb.at(-1)} KB`)
-} finally {
-  if (server.proc.exitCode === null) await stopServer(server)
-  await shop.stop(true)
-  rmSync(work, { recursive: true, force: true })
+  await leave()
 }
+
+await Promise.all([itsTab(), herTab(), itsWork()])
+await shop.stop(true)
+rmSync(work, { recursive: true, force: true })
 finish()
