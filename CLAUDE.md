@@ -173,4 +173,5 @@ AI 夥伴讀的是 `skills/`、`server/src/apps/agents-guide.md`（repo 的 `AGE
 - 不要對 `data.db` 跑 `VACUUM`。它會重排所有頁，下一個還原點幾乎沒有塊能和之前共用（決定 15-8）。`VACUUM INTO` 只讀來源，可以用。`snapshots/no-vacuum.test.ts` 會擋。
 - 不要直接讀寫 `snapshots/points.db`。還原點一律經過 `snapshots/engine.ts`。
 - 不要做規格「不做」清單和 `docs/decisions/` 取消的東西（解析器、OCR、備份指令等）。
+- 不要把使用者的私事寫進 repo，包括文件、測試資料、範例、截圖和 commit 訊息。repo 是公開的。生活上的事、所在地、他真實專案的名稱和內容，都換成虛構的例子。寫決定時只寫結論和理由，不要引用他在對話裡說的話。
 - 不要 push。commit 用 Conventional Commits。
