@@ -507,10 +507,17 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     await shot(mine, `${l}-${width}-database-picker`)
     // The options of a column, and what is asked before what was changed in them is lost.
     const [, , inProject, , nodeId] = (paths.database ?? '').split('/')
-    type Columns = { columns: { id: string; type: string }[] }
-    const { columns } = await call<Columns>(mine, 'database.rows', { projectId: inProject, nodeId })
+    type Columns = { tableId: string; columns: { id: string; type: string }[] }
+    const { columns, tableId } = await call<Columns>(mine, 'database.rows', { projectId: inProject, nodeId })
     const choice = columns.find((c) => c.type === 'select' || c.type === 'multi')
     assert(choice, 'the sample database has a column of options')
+    // Pressing each button added a table and left that one open. This is about the first, in its first view.
+    await mine.evaluate(
+      (keys) => {
+        for (const key of keys) localStorage.removeItem(key)
+      },
+      [`aina-table-${nodeId}`, `aina-view-${tableId}`],
+    )
     await mine.goto(base + (paths.database ?? '/'))
     await settle(mine)
     await mine.locator(`.db-head [data-at="head|${choice.id}"]`).click()
