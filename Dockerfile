@@ -205,6 +205,7 @@ WORKDIR /app
 ENV AINA_DATA=/data PORT=3000
 # Before what changes with Aina, so that an update does not fetch it again.
 COPY --from=pmtiles /go-pmtiles /usr/local/bin/pmtiles
+COPY deploy/licenses/go-pmtiles.txt /usr/local/share/licenses/go-pmtiles/LICENSE
 COPY --from=prod-layers /big node_modules/
 COPY --from=prod-layers /app/node_modules node_modules
 COPY --from=prod-deps /app/server/node_modules server/node_modules
@@ -253,6 +254,7 @@ WORKDIR /app
 ENV AINA_DATA=/data PORT=3000
 # Before what changes with Aina, so that an update does not fetch it again.
 COPY --from=pmtiles /go-pmtiles /usr/local/bin/pmtiles
+COPY deploy/licenses/go-pmtiles.txt /usr/local/share/licenses/go-pmtiles/LICENSE
 COPY --from=prod-layers /big node_modules/
 COPY --from=prod-layers /app/node_modules node_modules
 COPY --from=prod-deps /app/server/node_modules server/node_modules
