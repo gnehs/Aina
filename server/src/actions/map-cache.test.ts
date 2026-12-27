@@ -8,7 +8,7 @@ import type { MapArea } from '../core/maps'
 import { fakeCutter, testSource, until } from '../testing/maps'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld } from '../testing/world'
-import type { MapState } from './map-cache'
+import { type MapState, mapKey } from './map-cache'
 
 setDefaultTimeout(30_000)
 
@@ -126,9 +126,12 @@ test('a remake that fails keeps the old map and waits a day', async () => {
   ahead += 31 * day
   fake.tell({ fail: 'dial tcp: no such host' })
   const ran = fake.runs().length
-  expect(w.aina.maps.state(one, want)).toEqual({ state: 'ready' })
-  await until(() => fake.runs().length === ran + 1, 'the remake')
-  await Bun.sleep(100)
+  // Asked until it starts: the first making may still be tidying up, and one that asks then starts nothing.
+  await until(() => {
+    expect(w.aina.maps.state(one, want)).toEqual({ state: 'ready' })
+    return fake.runs().length > ran
+  }, 'the remake')
+  await until(() => w.aina.aina.mapCache.get(mapKey(want))?.retryAt != null, 'the failure being noted')
   expect(w.aina.maps.state(one, want)).toEqual({ state: 'ready' })
   await Bun.sleep(100)
   expect(fake.runs().length).toBe(ran + 1)
