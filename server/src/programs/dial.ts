@@ -5,7 +5,7 @@
  */
 import { lookup, Resolver } from 'node:dns/promises'
 import { connect, isIP, type Socket } from 'node:net'
-import { isStandIn } from '../core/ip'
+import { isSixToFour, isStandIn } from '../core/ip'
 import type { Refusal, Target } from '../core/reach'
 
 export type Policy = {
@@ -67,9 +67,12 @@ async function allowed(target: Target, o: DialOptions): Promise<readonly string[
   if (o.policy.trusts(target)) return (o.resolve ?? systemResolve)(host).catch(noName)
   const refused = o.policy.byName(target)
   if (refused) return refused
-  const addresses = await resolveWith(o, host).catch(noName)
-  if (typeof addresses === 'string') return addresses
-  if (!addresses.length) return noName()
+  const found = await resolveWith(o, host).catch(noName)
+  if (typeof found === 'string') return found
+  if (!found.length) return noName()
+  // Never connected to, so beside another address it says nothing against the name. Alone it is refused.
+  const others = found.filter((a) => !isSixToFour(a))
+  const addresses = others.length ? others : found
   for (const a of addresses) {
     const why = await o.policy.byAddress(target, a)
     if (why) return why

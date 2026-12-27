@@ -164,6 +164,33 @@ describe('proxy', () => {
     expect(o.seen).toEqual([])
   })
 
+  test('passes over a 6to4 address when the name has another, and still refuses it alone or beside a private one', async () => {
+    const real: Record<string, string[]> = {
+      'both.test': ['93.184.216.34', '2002::5db8:d822'],
+      'only.test': ['2002::5db8:d822'],
+      'inside.test': ['127.0.0.1', '2002::5db8:d822'],
+    }
+    const tried: string[] = []
+    const refused: [string, Refusal][] = []
+    const port = await proxy({
+      resolve: async (host) => real[host] ?? [],
+      connect: async (where) => {
+        tried.push('host' in where ? where.host : where.path)
+        throw new Error('nobody there')
+      },
+      onRefused: (t, why) => refused.push([t, why]),
+    })
+    expect(await raw(port, tunnel('both.test:443'))).toStartWith('HTTP/1.1 502')
+    expect(tried).toEqual(['93.184.216.34'])
+    expect(await raw(port, tunnel('only.test:443'))).toStartWith('HTTP/1.1 403')
+    expect(await raw(port, tunnel('inside.test:443'))).toStartWith('HTTP/1.1 403')
+    expect(refused).toEqual([
+      ['only.test:443', 'never'],
+      ['inside.test:443', 'never'],
+    ])
+    expect(tried).toHaveLength(1)
+  })
+
   test('looks past a stand-in address to the real one, and judges that', async () => {
     const o = origin()
     const real: Record<string, string[]> = {

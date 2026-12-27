@@ -91,6 +91,16 @@ export function isStandIn(address: string): boolean {
   return ip !== null && within(ip, standIn)
 }
 
+const sixToFour = range('2002::/16')
+/**
+ * 6to4, a way to carry IPv6 over IPv4 that was retired (RFC 7526). Some sites still list such an address
+ * next to the one they are really at.
+ */
+export function isSixToFour(address: string): boolean {
+  const ip = parseIp(address)
+  return ip !== null && within(ip, sixToFour)
+}
+
 /** What homes, offices and private networks such as Tailscale give out. Only these can be opened. */
 const openable = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', 'fc00::/7'].map(range)
 /** Inside those, but where clouds keep the credentials of the machine. */
