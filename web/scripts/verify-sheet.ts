@@ -169,6 +169,9 @@ async function typeInto(page: Page, a1: string, value: string) {
   await page.mouse.click(p.x, p.y)
   await page.waitForTimeout(80)
   await page.keyboard.type(value, { delay: 15 })
+  // After 300 ms without a key the sheet lists functions, and Enter then takes the first. Where a slow machine had it
+  // list those for half a name, that goes as long after the last key. Counted by the page, which sets that timer.
+  if (value.startsWith('=')) await page.evaluate(() => new Promise((done) => setTimeout(done, 400)))
   await page.keyboard.press('Enter')
 }
 
