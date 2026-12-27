@@ -1,11 +1,13 @@
-import { ButtonLink, List, ListItem, Notice } from '@aina/ui'
+import { Button, ButtonLink, ConfirmDialog, List, ListItem, Notice } from '@aina/ui'
 import type { Language } from '@aina/ui/language'
 import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
 import { language } from '../../language'
+import { reportFailure } from '../../state/feedback'
 import { text } from '../../text'
-import { absoluteTime } from '../format'
+import { absoluteTime, fileSize } from '../format'
+import { SettingRow } from '../parts'
 import { OpenAddresses } from './OpenAddresses'
 import { Reading, Section, useReading } from './parts'
 import { type Listing, Problems, type Setting, SettingsForm, useServerSettings } from './server-form'
@@ -95,7 +97,41 @@ export function StorageSettings() {
     <>
       <Problems listing={listing} />
       <SettingsForm title={t.storageTitle} alone items={items} onSaved={setListing} />
+      <MapCache />
     </>
+  )
+}
+
+/** How much the offline maps of all projects take, and throwing them away. */
+function MapCache() {
+  const [cache, setCache] = useState<Output<'admin.map_cache'> | null>(null)
+  const read = useCallback(async () => setCache(await api.call('admin.map_cache', {})), [])
+  const reading = useReading(read)
+  const [asking, setAsking] = useState(false)
+  if (!cache) return <Reading of={reading} />
+  const clear = () =>
+    api.call('admin.clear_map_cache', {}).then((now) => {
+      setCache(now)
+      setAsking(false)
+    }, reportFailure)
+  return (
+    <Section label={t.maps.title}>
+      <SettingRow title={t.maps.title} hint={t.maps.used(fileSize(cache.bytes), cache.maps)}>
+        {() => (
+          <Button small disabled={cache.maps === 0} onClick={() => setAsking(true)}>
+            {t.maps.clear}
+          </Button>
+        )}
+      </SettingRow>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t.maps.confirmTitle}
+        description={t.maps.confirmWhy}
+        confirm={t.maps.clear}
+        onConfirm={() => void clear()}
+      />
+    </Section>
   )
 }
 

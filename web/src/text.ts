@@ -2462,6 +2462,13 @@ export const text = {
       address === null ? '這樣設，Aina 看不出你的位址' : `這樣設，Aina 看到你的位址是 ${address}`,
     seenAsWhy: '和你裝置的位址不一樣，或每個人都一樣，就是設錯了。層數設太多時，別人可以假造位址，躲過登入次數的限制。',
     storageTitle: '檔案大小',
+    maps: {
+      title: '地圖快取',
+      used: (size: string, count: number) => `離線地圖用了 ${size}，共 ${count} 塊`,
+      clear: '清空',
+      confirmTitle: '清空地圖快取？',
+      confirmWhy: 'APP 要用地圖時會重新下載。',
+    },
     browserLimits: '開關和上限',
     terminalLimits: '開關和上限',
     backend: {

@@ -2598,6 +2598,13 @@ export const text: WebWords = {
     seenAsWhy:
       'If it differs from your device’s address, or is the same for everyone, the setting is wrong. If the number of proxies is too high, others can fake their address and get around the limit on sign-in attempts.',
     storageTitle: 'File sizes',
+    maps: {
+      title: 'Map cache',
+      used: (size: string, count: number) => `Offline maps take ${size}, ${count} in all`,
+      clear: 'Clear',
+      confirmTitle: 'Clear the map cache?',
+      confirmWhy: 'Maps are downloaded again when apps need them.',
+    },
     browserLimits: 'On/off and limits',
     terminalLimits: 'On/off and limits',
     backend: {

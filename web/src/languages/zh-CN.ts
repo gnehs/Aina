@@ -2462,6 +2462,13 @@ export const text: WebWords = {
       address === null ? '这样设，Aina 看不出你的地址' : `这样设，Aina 看到你的地址是 ${address}`,
     seenAsWhy: '和你设备的地址不一样，或每个人都一样，就是设错了。层数设太多时，别人可以假造地址，躲过登录次数的限制。',
     storageTitle: '文件大小',
+    maps: {
+      title: '地图缓存',
+      used: (size: string, count: number) => `脱机地图用了 ${size}，共 ${count} 块`,
+      clear: '清空',
+      confirmTitle: '清空地图缓存？',
+      confirmWhy: 'APP 要用地图时会重新下载。',
+    },
     browserLimits: '开关和上限',
     terminalLimits: '开关和上限',
     backend: {

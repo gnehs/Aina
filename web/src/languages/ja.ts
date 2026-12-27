@@ -2591,6 +2591,13 @@ export const text: WebWords = {
     seenAsWhy:
       'お使いのデバイスのアドレスと違う場合や、全員が同じアドレスになる場合は、設定が間違っています。段数が多すぎると、アドレスを偽装してログイン回数の制限を逃れられるようになります。',
     storageTitle: 'ファイルサイズ',
+    maps: {
+      title: '地図のキャッシュ',
+      used: (size: string, count: number) => `オフライン地図は${size}、全部で${count}件です`,
+      clear: '空にする',
+      confirmTitle: '地図のキャッシュを空にしますか？',
+      confirmWhy: '地図はアプリが必要としたときにまたダウンロードします。',
+    },
     browserLimits: 'オン・オフと上限',
     terminalLimits: 'オン・オフと上限',
     backend: {
