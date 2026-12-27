@@ -18,7 +18,7 @@
 | `bun run --cwd server settings` | 列出伺服器的設定和從哪裡來。`settings reset <項目>` 改回，`settings set <項目> <值>` 改，伺服器執行中也能用 |
 | `bun run --cwd server settings:doc` | 從 `server/src/core/settings.ts` 重新產生 `docs/guide/` 每種語言的 `install.md` 的設定表 |
 | `bun run languages` | 產生簡體中文、更新翻譯的鎖，並列出哪些翻譯少了、過期了或混到別的語言（決定 59）。原文改了但翻譯不用改時加 `--same <檔案>[:<段落>]` |
-| `bun web/scripts/verify-languages-layout.ts` | 每種語言在 390 和 1280 寬度逐一打開主要畫面、設定和選單，找出撐破、被切掉和互相蓋住的字。只在發佈前跑。先 `bun run build:web` |
+| `bun web/scripts/verify-languages-layout.ts` | 每種語言在 390 和 1280 寬度逐一打開主要畫面、設定和選單，找出撐破、被切掉和互相蓋住的字。約三到四分鐘。先 `bun run build:web` |
 | `bun run --cwd web dev` | Vite 開發伺服器（http://localhost:5173），把 `/api`、`/auth`、`/mcp`、`/healthz`、`/git`、`/app/`、`/hooks` 轉給 `AINA_BACKEND`（預設 http://localhost:3000）。後端一定要用 `AINA_ORIGIN=http://localhost:5173 bun run --cwd server start` 起：伺服器只回應 `AINA_ORIGIN` 的網址（沒設時只有 `localhost:<PORT>`），印出的登入連結也才會指到開發伺服器。語言只看瀏覽器，要換就在網址加 `?lang=en` |
 | `bun run --cwd web verify <名稱…>` | 建置前端，再跑指名的瀏覽器檢查（`web/scripts/verify*.ts`，`sidebar` 就是 `verify-sidebar.ts`）：用全新的暫存資料夾啟動真的伺服器，以 headless Chromium 操作。`--list` 列出每一支檢查什麼。不寫名稱就全部跑，同時跑幾支由它依電腦的核心數決定，不要在外面再包一層迴圈或分批。截圖在 `web/out/`。要更新文件裡的截圖時才加 `--pictures`，挑過的會蓋掉 `docs/decisions/assets/` 裡的；不加就只放在 `web/out/for-docs/`。第一次先 `bunx playwright install chromium` |
 | `bun run --cwd server test:terminal` | 在 Docker 裡用 `compose.yaml` 的同一組權限跑終端機的測試，包括 `bun run test` 會跳過的 Linux 隔離測試。要有 Docker，後面可以加 `bun test` 的參數，例如 `-t apart`。改到 `server/src/terminal/`、`server/src/programs/` 或 `compose.yaml` 的 `terminal` 時要跑 |
@@ -36,10 +36,12 @@
 
 伺服器的測試裡，用 `beforeRelease`（`server/src/testing/before-release.ts`）取代 `test` 的，`bun test <檔案>` 會略過，只有 `bun run test --release`、`test:terminal`、`test:confined` 和 CI 會跑。正在改它守的東西時，用 `AINA_ALL_TESTS=1 bun test <檔案>`。新的測試一個要等超過三秒，而且同一個檔裡已經有較快的測試守同一件事（要等時限到、同一個守衛換個地方再試、重複很多次），就標成 `beforeRelease`。一件事唯一的測試不要標。大多在等真的瀏覽器或伺服器的測試，用 `testing/side-by-side.ts` 讓它們並排跑。
 
-整套 `bun run test --release` 和全部的 `bun run --cwd web verify` 在發佈前跑。平常也不要單獨跑這兩支慢的：
+整套 `bun run test --release` 和全部的 `bun run --cwd web verify`（約十分鐘）在發佈前跑。瀏覽器檢查單獨跑大多在半分鐘內，只有這一支慢：
 
-- `languages-layout`（四種語言的版面）：只在發佈前跑，改了文字也一樣。新的畫面和選單還是要加進它看的清單。
-- `verify`（主流程）：只在改到登入、外框、側邊欄或 `state/workspace.ts` 這類每個畫面都用到的東西時跑，跑一次就好。
+- `languages-layout`（四種語言的版面，約三到四分鐘，會用掉大半的核心）：改了介面文字或新增畫面、選單時跑一次，其餘留到發佈前。只看一種語言：先 `bun run build:web`，再在 `web/` 跑 `bun scripts/verify-languages-layout.ts en`。新的畫面和選單還是要加進它看的清單。
+- `verify`（主流程）：只在改到登入、外框、側邊欄或 `state/workspace.ts` 這類每個畫面都用到的東西時跑。
+
+瀏覽器檢查裡互不相干的步驟要並排跑，各用自己的伺服器和分頁（`web/scripts/harness.ts` 的 `startWorkspace`）。新增步驟時加進現有的一排，或自己開一排，不要接在整支的最後面依序跑。不要寫固定的等待，等東西本身出現。
 
 權限、隔離、資料不遺失和 migration 的改動一定要有測試。一般的畫面改動不用各寫一支瀏覽器檢查，值得檢查的步驟加進現有的那一支。
 

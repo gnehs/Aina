@@ -695,6 +695,8 @@ try {
       assert(inView, 'the tab on screen scrolls into view')
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'nothing sticks out')
       await shot(page, 'mobile-dark')
+      // A second tap right after the first is a double tap, which renames. This one is to open the menu.
+      await page.waitForTimeout(500)
       await tab(page, '想去但還沒決定的餐廳').tap()
       await page.getByRole('menuitem', { name: '改名' }).waitFor()
       await shot(page, 'mobile-menu-dark')
