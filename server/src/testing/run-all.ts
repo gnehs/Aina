@@ -1,8 +1,8 @@
 /**
- * `bun run test`: every test that needs no browser window of its own. The server's files run side by side,
- * and web/, ui/, sdk/ and languages/ beside them. How long each file took is kept, so that the next run starts the
- * slowest first; it is only a hint, and may be deleted. `--shard=1/3` runs a third of the files, for as many
- * machines.
+ * `bun run test --release`: every test that needs no browser window of its own. The server's files run side by
+ * side, and web/, ui/, sdk/ and languages/ beside them. How long each file took is kept, so that the next run
+ * starts the slowest first; it is only a hint, and may be deleted. `--shard=1/3` runs a third of the files, for as
+ * many machines. Without either it runs nothing and says what to run instead: this is for before a release.
  */
 import { mkdirSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
@@ -19,8 +19,21 @@ const atOnce = Math.min(mostAtOnce, Math.max(1, availableParallelism() - 1))
 const times = join(cache, 'test-times.json')
 const asked = process.argv.slice(2)
 const shard = asked.filter((a) => /^--shard=[1-9]\d*\/[1-9]\d*$/.test(a))
-if (shard.length !== asked.length || shard.length > 1) {
-  console.error('usage: bun run test [--shard=<n>/<of>]')
+const release = asked.filter((a) => a === '--release')
+if (shard.length + release.length !== asked.length || shard.length > 1 || asked.length === 0) {
+  // Asked for with nothing after it, it was run hundreds of times a week while code was being written.
+  console.error(
+    [
+      'This is every test there is, which takes minutes and is for before a release.',
+      '',
+      'While writing code, run what your change touches:',
+      '  cd server && bun test ./src/<folder>/<file>.test.ts   the file beside what you changed, and what uses it',
+      '  bun run --cwd web verify <name>                        the one or two browser checks that go past it',
+      '  bun run typecheck && bun run lint',
+      '',
+      'Before a release: bun run test --release   (CI: --shard=<n>/<of>)',
+    ].join('\n'),
+  )
   process.exit(2)
 }
 const test = [process.execPath, 'test', '--timeout', '30000', ...shard]
