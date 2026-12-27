@@ -12,80 +12,59 @@
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-database-2.ts    when the default port is taken
  */
-import { type ChildProcess, spawn } from 'node:child_process'
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
-import { checkIconsOpaque, dismissToasts, removeSamples, takePicture } from './harness'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import type { Browser, BrowserContext, Locator, Page } from 'playwright'
+import {
+  assert,
+  type Viewer as BaseViewer,
+  call,
+  checkIconsOpaque,
+  connect,
+  createScript,
+  dismissToasts,
+  tool as outcome,
+  signUp,
+  startWorkspace,
+  takePicture,
+} from './harness'
 
-const WEB = new URL('..', import.meta.url).pathname
-const REPO = join(WEB, '..')
-const OUT = join(WEB, 'out', 'database-2')
-const MCP_LOG = join(OUT, 'mcp.log')
-const ASSETS = join(REPO, 'docs/decisions/assets')
 const PORT = Number(process.env.VERIFY_PORT ?? 3990)
-const BASE = `http://localhost:${PORT}`
 const PROJECT = '京都旅行'
 const AGENT = 'Rakazo'
 
-/** Statuses the app gets on purpose: a conflict on save, more than a database holds, a view that is gone, a project one was removed from, a save after someone else logged in, a request while offline or cut off here. */
-const EXPECTED =
-  /Failed to load resource: (the server responded with a status of (401|404|409|422)|net::ERR_INTERNET_DISCONNECTED|net::ERR_FAILED)/
+const {
+  out: OUT,
+  track,
+  open: openViewer,
+  finish,
+} = createScript({
+  name: 'database-2',
+  // Statuses the app gets on purpose: a conflict on save, more than a database holds, a view that is gone, a project one was removed from, a save after someone else logged in, a request while offline or cut off here.
+  expected:
+    /Failed to load resource: (the server responded with a status of (401|404|409|422)|net::ERR_INTERNET_DISCONNECTED|net::ERR_FAILED)/,
+  pictures: {
+    relation: 'database-2-relation',
+    'other-side': 'database-2-other-side',
+    files: 'database-2-files',
+    'file-preview': 'database-2-file-preview',
+    'mobile-relation': 'database-2-mobile-relation',
+    calendar: 'database-2-calendar',
+    timeline: 'database-2-timeline',
+    gallery: 'database-2-gallery',
+    row: 'database-2-row',
+    range: 'database-2-range',
+    missed: 'database-2-missed',
+    refused: 'database-2-undo-refused',
+    'not-saved': 'database-2-not-saved',
+    'mobile-calendar': 'database-2-mobile-calendar',
+    'mobile-gallery': 'database-2-mobile-gallery',
+  },
+})
+const MCP_LOG = join(OUT, 'mcp.log')
 
-const PUBLISH: Record<string, string> = {
-  relation: 'database-2-relation',
-  'other-side': 'database-2-other-side',
-  files: 'database-2-files',
-  'file-preview': 'database-2-file-preview',
-  'mobile-relation': 'database-2-mobile-relation',
-  calendar: 'database-2-calendar',
-  timeline: 'database-2-timeline',
-  gallery: 'database-2-gallery',
-  row: 'database-2-row',
-  range: 'database-2-range',
-  missed: 'database-2-missed',
-  refused: 'database-2-undo-refused',
-  'not-saved': 'database-2-not-saved',
-  'mobile-calendar': 'database-2-mobile-calendar',
-  'mobile-gallery': 'database-2-mobile-gallery',
-}
-
-type StepResult = { step: string; ok: boolean; detail?: string }
-
-function assert(cond: unknown, message: string): asserts cond {
-  if (!cond) throw new Error(message)
-}
-
-function startServer(dataDir: string): { proc: ChildProcess; setupLink: Promise<string> } {
-  const proc = spawn('bun', ['server/src/main.ts'], {
-    cwd: REPO,
-    env: { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  let log = ''
-  const setupLink = new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`no setup link in the startup log:\n${log}`)), 15000)
-    const onData = (chunk: Buffer) => {
-      log += chunk.toString()
-      const m = log.match(/https?:\/\/\S+\/auth\/setup\/\S+/)
-      if (m) {
-        clearTimeout(timer)
-        resolve(m[0])
-      }
-    }
-    proc.stdout?.on('data', onData)
-    proc.stderr?.on('data', onData)
-  })
-  return { proc, setupLink }
-}
-
-const consoleErrors: string[] = []
-let expectedHttp = 0
-
-type Viewer = { page: Page; context: BrowserContext; close: () => Promise<void> }
+type Viewer = BaseViewer & { close: () => Promise<void> }
 async function open(
   browser: Browser,
   opts: {
@@ -94,99 +73,27 @@ async function open(
     state?: Awaited<ReturnType<BrowserContext['storageState']>>
   } = {},
 ): Promise<Viewer> {
-  const mobile = opts.mobile ?? false
-  const context = await browser.newContext({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 },
-    colorScheme: opts.scheme ?? 'light',
-    isMobile: mobile,
-    hasTouch: mobile,
-    deviceScaleFactor: 1,
-    locale: 'zh-TW',
-    timezoneId: 'Asia/Taipei',
-    ...(opts.state ? { storageState: opts.state } : {}),
+  const viewer = await openViewer(browser, {
+    mobile: opts.mobile,
+    dark: opts.scheme === 'dark',
+    state: opts.state,
+    screen: opts.mobile ? {} : { viewport: { width: 1280, height: 860 } },
   })
-  await context.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      console.error(
-        `CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber} sample=${JSON.stringify(e.sample)}`,
-      )
-    })
-  })
-  const page = await context.newPage()
-  current = page
-  page.setDefaultTimeout(8000)
-  page.on('console', (m) => {
-    if (m.type() !== 'error' && m.type() !== 'warning') return
-    if (EXPECTED.test(m.text())) expectedHttp++
-    else consoleErrors.push(`${m.type()}: ${m.text()}`)
-  })
-  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
-  return { page, context, close: () => context.close() }
+  viewer.page.setDefaultTimeout(8000)
+  return { ...viewer, close: () => viewer.context.close() }
 }
 
 const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`), 600)
 
-type Outcome<T> =
-  { ok: true; value: T } | { ok: false; error: { code: string; message: string; issues?: { message: string }[] } }
-
-/** One action through the same endpoint the app uses, as the signed-in person. */
-async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
-  const r = await page.evaluate(
-    async ([n, i]) => {
-      const res = await fetch(`/api/actions/${n}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(i),
-      })
-      return res.text()
-    },
-    [name, input] as const,
-  )
-  const out = JSON.parse(r) as Outcome<T>
-  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
-  return out.value
-}
-
 function logMcp(label: string, value: unknown) {
-  appendFileSync(MCP_LOG, `## ${label}\n${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}\n\n`)
+  appendFileSync(MCP_LOG, `## ${label}\n${JSON.stringify(value, null, 2)}\n\n`)
 }
 
-async function connect(url: string, token: string): Promise<Client> {
-  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
-  const transport = new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
-  })
-  await client.connect(transport)
-  return client
-}
-
-type ToolText = { content: { type: string; text: string }[]; isError?: boolean }
 async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
-  const r = (await client.callTool({ name, arguments: args })) as ToolText
-  const text = r.content.map((c) => c.text).join('')
-  logMcp(`callTool ${name} ${JSON.stringify(args)}`, text)
-  const out = JSON.parse(text) as Outcome<T>
+  const out = await outcome<T>(client, name, args)
+  logMcp(`callTool ${name} ${JSON.stringify(args)}`, out)
   if (!out.ok) throw new Error(`${name}: ${JSON.stringify(out.error)}`)
   return out.value
-}
-
-const steps: StepResult[] = []
-/** The page last opened, for a picture of what went wrong. */
-let current: Page | null = null
-let broken = false
-async function step(name: string, fn: () => Promise<void>) {
-  if (broken) {
-    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
-    return
-  }
-  try {
-    await fn()
-    steps.push({ step: name, ok: true })
-  } catch (e) {
-    broken = true
-    await current?.screenshot({ path: join(OUT, 'failed.png') }).catch(() => {})
-    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
-  }
 }
 
 type Queried = {
@@ -237,26 +144,61 @@ async function pick(page: Page, menuItem: string) {
   await page.getByRole('menuitem', { name: menuItem, exact: true }).click()
 }
 
-const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-database2-'))
-const server = startServer(dataDir)
-let failed = false
-rmSync(OUT, { recursive: true, force: true })
-mkdirSync(OUT, { recursive: true })
-const measured: string[] = []
-try {
-  const setup = await server.setupLink
-  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+/** A picture of a torii, drawn by the browser itself. */
+const torii = (page: Page) =>
+  page.evaluate(async () => {
+    const c = new OffscreenCanvas(320, 240)
+    const g = c.getContext('2d') as OffscreenCanvasRenderingContext2D
+    const sky = g.createLinearGradient(0, 0, 0, 240)
+    sky.addColorStop(0, '#f4b16a')
+    sky.addColorStop(1, '#7c4a6b')
+    g.fillStyle = sky
+    g.fillRect(0, 0, 320, 240)
+    g.fillStyle = '#b3261e'
+    g.fillRect(70, 90, 180, 16)
+    g.fillRect(95, 90, 14, 130)
+    g.fillRect(210, 90, 14, 130)
+    g.fillRect(85, 122, 150, 10)
+    return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())]
+  })
+
+const RECEIPT = '清水寺 拜觀料 500 圓'
+
+const viewButton = (page: Page) => page.getByRole('button', { name: /^版面：/ })
+const onView = (page: Page, name: string) => page.getByRole('button', { name: `版面：${name}`, exact: true }).waitFor()
+const goToView = async (page: Page, name: string) => {
+  await viewButton(page).click()
+  await page.locator('.db-view-list').getByRole('button', { name, exact: true }).click()
+  await onView(page, name)
+}
+const addView = async (page: Page, type: string) => {
+  await viewButton(page).click()
+  await page.getByRole('button', { name: '新增版面' }).click()
+  await pick(page, type)
+  await onView(page, `${type}版面`)
+}
+const drag = async (page: Page, from: Locator, dx: number, dy: number, at: 'middle' | 'end' = 'middle') => {
+  const box = await from.boundingBox()
+  assert(box, 'something to drag')
+  const [x, y] = [at === 'end' ? box.x + box.width - 2 : box.x + Math.min(30, box.width / 2), box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 })
+  await page.mouse.move(x + dx, y + dy, { steps: 4 })
+}
+
+/** A row of steps with a server, a browser and 小安 to itself. `at` is the project they are about. */
+async function desk(port: number) {
+  const step = track()
+  const { base: BASE, setup, browser } = await startWorkspace(port)
   const ann = await open(browser)
-  let projectId = ''
-  let mcp = null as Client | null
-  const createNode = async (kind: string, title: string) => {
-    const { basis } = await call<{ basis: number }>(ann.page, 'projects.get', { projectId })
-    return call<{ id: string }>(ann.page, 'tree.create_node', { projectId, basis, parentId: null, kind, title })
-  }
+  const at = { projectId: '' }
   const act = async <T>(action: string, input: object) => {
-    const { basis } = await call<{ basis: number }>(ann.page, 'projects.get', { projectId })
-    return call<T>(ann.page, action, { projectId, basis, ...input })
+    const { basis } = await call<{ basis: number }>(ann.page, 'projects.get', { projectId: at.projectId })
+    return call<T>(ann.page, action, { projectId: at.projectId, basis, ...input })
   }
+  const createNode = (kind: string, title: string) =>
+    act<{ id: string }>('tree.create_node', { parentId: null, kind, title })
   const write = async (nodeId: string, ...rows: Record<string, unknown>[]) =>
     (
       await act<{ rows: { rowId: string }[] }>('database.write_rows', {
@@ -265,8 +207,74 @@ try {
         rows: rows.map((cells) => ({ cells })),
       })
     ).rows.map((r) => r.rowId)
-  const query = (nodeId: string) => call<Queried>(ann.page, 'database.query', { projectId, nodeId })
-  const url = (nodeId: string) => `${BASE}/p/${projectId}/n/${nodeId}`
+  const query = (nodeId: string) => call<Queried>(ann.page, 'database.query', { projectId: at.projectId, nodeId })
+  const url = (nodeId: string) => `${BASE}/p/${at.projectId}/n/${nodeId}`
+  const begin = async () => {
+    await signUp(ann.page, setup)
+    at.projectId = (await call<{ id: string }>(ann.page, 'projects.create', { name: PROJECT })).id
+  }
+  /** Puts a file in the library. */
+  const upload = async (name: string, bytes: number[]) => {
+    const input = { projectId: at.projectId, folder: '', name, size: bytes.length }
+    const { uploadId } = await call<{ uploadId: string }>(ann.page, 'files.start_upload', input)
+    const done = await ann.page.evaluate(
+      async ([to, body]) => (await fetch(to, { method: 'PUT', body: new Uint8Array(body) })).ok,
+      [`/api/files/uploads/${at.projectId}/${uploadId}?offset=0`, bytes] as const,
+    )
+    assert(done, `「${name}」 did not go up`)
+  }
+  return { step, BASE, browser, ann, at, act, createNode, write, query, url, begin, upload }
+}
+type Desk = Awaited<ReturnType<typeof desk>>
+
+const MONTH = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Taipei' }).slice(0, 7)
+const on = (day: number) => `${MONTH}-${String(day).padStart(2, '0')}`
+
+/** The days of a trip, on a table with dates to drag and a picture for each; its files are in the library. */
+async function planTrip({ ann, at, act, createNode, write, query, begin, upload }: Desk) {
+  await begin()
+  await upload('鳥居.png', await torii(ann.page))
+  await upload('門票收據.txt', [...Buffer.from(RECEIPT)])
+  const trip = (await createNode('database', '行程')).id
+  await act('database.change_schema', {
+    nodeId: trip,
+    ops: [
+      { op: 'add', name: '到', type: 'date' },
+      { op: 'add', name: '照片', type: 'file' },
+    ],
+  })
+  const stops = await write(
+    trip,
+    { 名稱: '搭新幹線', 日期: `${on(7)}T09:30`, 類別: '交通' },
+    { 名稱: '清水寺', 日期: on(8), 到: on(10), 類別: '景點' },
+    { 名稱: '嵐山竹林', 日期: on(9), 到: on(9), 類別: '景點' },
+    { 名稱: '住町家', 日期: on(8), 到: on(13), 類別: '住宿' },
+    { 名稱: '錦市場', 日期: on(8), 類別: '美食' },
+    { 名稱: '抹茶', 日期: on(8), 類別: '美食' },
+    { 名稱: '和服體驗', 日期: on(8), 類別: '景點' },
+    { 名稱: '還沒決定' },
+  )
+  const stop = async (i: number) => (await query(trip)).rows.find((r) => r.rowId === stops[i])?.cells ?? {}
+  const givePictures = async () => {
+    const { files } = await call<{ files: { id: string; name: string }[] }>(ann.page, 'files.list', {
+      projectId: at.projectId,
+      limit: 100,
+    })
+    const file = (name: string) => files.find((f) => f.name === name)?.id ?? ''
+    await act('database.write_rows', {
+      nodeId: trip,
+      rows: [
+        { rowId: stops[1], cells: { 照片: [file('鳥居.png')] } },
+        { rowId: stops[4], cells: { 照片: [file('門票收據.txt')] } },
+      ],
+    })
+  }
+  return { trip, stops, stop, givePictures }
+}
+
+/** Rows that link to rows of another table, and files in a cell. */
+async function linked(port: number) {
+  const { step, BASE, browser, ann, at, act, createNode, write, query, url, begin } = await desk(port)
   let [places, costs] = ['', '']
   let spots: string[] = []
 
@@ -275,15 +283,9 @@ try {
     await pick(page, '刪除這一列')
   }
 
-  await step('關聯：新增欄位時選資料庫，在格子裡搜尋、選兩列，另一邊看得到', async () => {
+  await step(ann.page, '關聯：新增欄位時選資料庫，在格子裡搜尋、選兩列，另一邊看得到', async () => {
     const { page } = ann
-    await page.goto(setup)
-    await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
-    await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
-    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
-    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    await begin()
     places = (await createNode('database', '景點')).id
     spots = await write(
       places,
@@ -325,8 +327,9 @@ try {
       JSON.stringify(stored),
     )
   })
+  const { projectId } = at
 
-  await step('點進去到那一列；那邊有反向欄位，只能看，說得出要去哪裡改', async () => {
+  await step(ann.page, '點進去到那一列；那邊有反向欄位，只能看，說得出要去哪裡改', async () => {
     const { page } = ann
     await openPanel(page, 1, '地點')
     await panel(page)
@@ -344,7 +347,7 @@ try {
     await page.keyboard.press('Escape')
   })
 
-  await step('刪掉一列：連到它的格子跟著少一筆；復原後兩邊都回來', async () => {
+  await step(ann.page, '刪掉一列：連到它的格子跟著少一筆；復原後兩邊都回來', async () => {
     const { page } = ann
     await deleteRow(page, 1)
     await saved(page)
@@ -356,7 +359,7 @@ try {
     await dismissToasts(page)
   })
 
-  await step('兩個人：對方改了那一列的名字，這邊的格子幾秒內跟著變；離線選的列，連線後存好', async () => {
+  await step(ann.page, '兩個人：對方改了那一列的名字，這邊的格子幾秒內跟著變；離線選的列，連線後存好', async () => {
     const { page, context } = ann
     await page.goto(url(costs))
     await grid(page).waitFor()
@@ -378,7 +381,7 @@ try {
     )
   })
 
-  await step('AI 夥伴用名字寫關聯，重名會被告知是哪幾列；SQL 照 list_tables 的寫法就能接', async () => {
+  await step(ann.page, 'AI 夥伴用名字寫關聯，重名會被告知是哪幾列；SQL 照 list_tables 的寫法就能接', async () => {
     const { page } = ann
     await act('database.write_rows', { nodeId: places, rows: [{ rowId: spots[0], cells: { 名稱: '清水寺' } }] })
     const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
@@ -387,7 +390,7 @@ try {
       name: null,
       expiresAt: null,
     })
-    mcp = await connect(issued.mcpUrl, issued.token)
+    const mcp = await connect(issued.mcpUrl, issued.token)
     const at = { projectId, nodeId: costs }
     const { basis } = await tool<Queried>(mcp, 'query_table', at)
     const rows = (地點: string) => [{ cells: { 名稱: '紀念品', 地點 } }]
@@ -404,7 +407,7 @@ try {
     await until('the row on screen', async () => (await cellText(page, 4, '地點')) === '清水寺', 10000)
   })
 
-  await step('檔案：從電腦選、從檔案庫找、拖進格子；縮圖點開就預覽', async () => {
+  await step(ann.page, '檔案：從電腦選、從檔案庫找、拖進格子；縮圖點開就預覽', async () => {
     const { page } = ann
     await page.getByRole('columnheader', { name: '新增欄位' }).click()
     await page.getByLabel('名稱', { exact: true }).fill('單據')
@@ -412,26 +415,12 @@ try {
     await page.keyboard.press('Enter')
     await header(page, '單據').waitFor()
     await openPanel(page, 1, '單據')
-    const picture = await page.evaluate(async () => {
-      const c = new OffscreenCanvas(320, 240)
-      const g = c.getContext('2d') as OffscreenCanvasRenderingContext2D
-      const sky = g.createLinearGradient(0, 0, 0, 240)
-      sky.addColorStop(0, '#f4b16a')
-      sky.addColorStop(1, '#7c4a6b')
-      g.fillStyle = sky
-      g.fillRect(0, 0, 320, 240)
-      g.fillStyle = '#b3261e'
-      g.fillRect(70, 90, 180, 16)
-      g.fillRect(95, 90, 14, 130)
-      g.fillRect(210, 90, 14, 130)
-      g.fillRect(85, 122, 150, 10)
-      return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())]
-    })
+    const picture = await torii(page)
     await panel(page)
       .locator('input[type=file]')
       .setInputFiles([
         { name: '鳥居.png', mimeType: 'image/png', buffer: Buffer.from(picture) },
-        { name: '門票收據.txt', mimeType: 'text/plain', buffer: Buffer.from('清水寺 拜觀料 500 圓') },
+        { name: '門票收據.txt', mimeType: 'text/plain', buffer: Buffer.from(RECEIPT) },
       ])
     await until('both in the cell', async () => (await (await cell(page, 1, '單據')).locator('.db-file').count()) === 2)
     await saved(page)
@@ -469,7 +458,7 @@ try {
     await until('closed', async () => (await page.locator('.preview').count()) === 0)
   })
 
-  await step('檔案刪掉後，格子說得出它已刪除；從垃圾桶救回來就恢復', async () => {
+  await step(ann.page, '檔案刪掉後，格子說得出它已刪除；從垃圾桶救回來就恢復', async () => {
     const { page } = ann
     const { files } = await call<{ files: { id: string; name: string }[] }>(page, 'files.list', {
       projectId,
@@ -490,7 +479,7 @@ try {
     assert(bad.length === 0, bad.join('; '))
   })
 
-  await step('手機、深色：點格子從底下選列，控制項夠大，畫面沒有東西超出去', async () => {
+  await step(ann.page, '手機、深色：點格子從底下選列，控制項夠大，畫面沒有東西超出去', async () => {
     const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
     try {
       const { page } = phone
@@ -518,57 +507,79 @@ try {
     }
   })
 
-  const month = await ann.page.evaluate(() => new Date().toLocaleDateString('sv').slice(0, 7))
-  const on = (day: number) => `${month}-${String(day).padStart(2, '0')}`
-  let trip = ''
-  let stops: string[] = []
-  const stop = async (i: number) => (await query(trip)).rows.find((r) => r.rowId === stops[i])?.cells ?? {}
-  const viewButton = (page: Page) => page.getByRole('button', { name: /^版面：/ })
-  const onView = (page: Page, name: string) =>
-    page.getByRole('button', { name: `版面：${name}`, exact: true }).waitFor()
-  const goToView = async (page: Page, name: string) => {
-    await viewButton(page).click()
-    await page.locator('.db-view-list').getByRole('button', { name, exact: true }).click()
-    await onView(page, name)
-  }
-  const addView = async (page: Page, type: string) => {
-    await viewButton(page).click()
-    await page.getByRole('button', { name: '新增版面' }).click()
-    await pick(page, type)
-    await onView(page, `${type}版面`)
-  }
-  const drag = async (page: Page, from: Locator, dx: number, dy: number, at: 'middle' | 'end' = 'middle') => {
-    const box = await from.boundingBox()
-    assert(box, 'something to drag')
-    const [x, y] = [at === 'end' ? box.x + box.width - 2 : box.x + Math.min(30, box.width / 2), box.y + box.height / 2]
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 4 })
-    await page.mouse.move(x + dx, y + dy, { steps: 4 })
-  }
-
-  await step('月曆：新增後照日期欄排好；拖到別天就改日期，時間留著；鍵盤也能改', async () => {
+  await step(ann.page, '和試算表互貼：複製過去成為格子，複製回來關聯和檔案用名稱對上，同名的列出來', async () => {
     const { page } = ann
-    current = page
-    trip = (await createNode('database', '行程')).id
-    await act('database.change_schema', {
-      nodeId: trip,
-      ops: [
-        { op: 'add', name: '到', type: 'date' },
-        { op: 'add', name: '照片', type: 'file' },
-      ],
-    })
-    stops = await write(
-      trip,
-      { 名稱: '搭新幹線', 日期: `${on(7)}T09:30`, 類別: '交通' },
-      { 名稱: '清水寺', 日期: on(8), 到: on(10), 類別: '景點' },
-      { 名稱: '嵐山竹林', 日期: on(9), 到: on(9), 類別: '景點' },
-      { 名稱: '住町家', 日期: on(8), 到: on(13), 類別: '住宿' },
-      { 名稱: '錦市場', 日期: on(8), 類別: '美食' },
-      { 名稱: '抹茶', 日期: on(8), 類別: '美食' },
-      { 名稱: '和服體驗', 日期: on(8), 類別: '景點' },
-      { 名稱: '還沒決定' },
+    await page.goto(url(costs))
+    await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+    await grid(page).waitFor()
+    await (await cell(page, 1, '名稱')).focus()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.press('ControlOrMeta+c')
+    const sheet = (await createNode('sheet', '對帳')).id
+    await page.goto(url(sheet))
+    await page.waitForFunction(
+      () =>
+        window.ainaSheet?.settled === true &&
+        !document.querySelector('.sheet-overlay') &&
+        document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
+        [...document.querySelectorAll('.sheet-host canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200),
     )
+    const at = await page.evaluate(() => {
+      const cell = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange('A1').getCellRect()
+      const canvas = [...document.querySelectorAll('.sheet-host canvas')].sort(
+        (a, b) => b.clientWidth - a.clientWidth,
+      )[0]
+      const c = canvas?.getBoundingClientRect()
+      if (!cell || !c) throw new Error('no sheet on the page')
+      return { x: c.left + cell.left + cell.width / 2, y: c.top + cell.top + cell.height / 2 }
+    })
+    await page.mouse.click(at.x, at.y)
+    await page.keyboard.press('ControlOrMeta+v')
+    const read = () =>
+      call<{ values: unknown[][] }>(page, 'sheet.read', { projectId, nodeId: sheet, tab: '工作表1', range: 'A1:D3' })
+    await until('the cells in the sheet', async () => (await read()).values[0]?.[0] === '門票')
+    await shot(page, 'in-sheet')
+    await page.keyboard.press('ControlOrMeta+c')
+    // The sheet writes the clipboard a moment later; until then it holds what the table put there.
+    await until('the copy of the sheet', () =>
+      page
+        .evaluate(async () => {
+          const [item] = await navigator.clipboard.read()
+          const html = item?.types.includes('text/html') ? await (await item.getType('text/html')).text() : ''
+          return html.includes('門票') && !html.includes('mso-number-format')
+        })
+        .catch(() => false),
+    )
+    await page.goto(url(costs))
+    await grid(page).waitFor()
+    await page.locator('.db-foot [aria-colindex="2"]').focus()
+    await page.keyboard.press('ControlOrMeta+v')
+    const missed = page.getByRole('dialog', { name: '2 格沒有貼上' })
+    await missed.getByText('有好幾個同名').first().waitFor()
+    await missed.getByRole('button', { name: '關閉' }).click()
+    await saved(page)
+    const { rows } = await query(costs)
+    const cells = rows.map((r) => JSON.stringify(r.cells))
+    assert(cells.length === 8, `${cells.length} rows`)
+    assert(cells[1]?.includes('錦市場 (row_') && cells[1]?.includes('鳥居.png (fl_'), `linked before: ${cells[1]}`)
+    assert(cells[5] === cells[1] && cells[6] === cells[2], `the rows that came back: ${cells.slice(4).join()}`)
+    assert(rows[4]?.cells.單據 !== undefined && rows[4]?.cells.地點 === undefined, `one of two names: ${cells[4]}`)
+  })
+}
+
+/** One table as a calendar, a timeline and cards, and its cells copied, pasted and undone. */
+async function viewed(port: number) {
+  const d = await desk(port)
+  const { step, BASE, browser, ann, act, query, url } = d
+  let plan = null as Awaited<ReturnType<typeof planTrip>> | null
+  await step(ann.page, '一張行程表，檔案庫裡有照片', async () => {
+    plan = await planTrip(d)
+  })
+  if (!plan) return
+  const { trip, stops, stop, givePictures } = plan
+
+  await step(ann.page, '月曆：新增後照日期欄排好；拖到別天就改日期，時間留著；鍵盤也能改', async () => {
+    const { page } = ann
     await page.goto(url(trip))
     await grid(page).waitFor()
     await addView(page, '月曆')
@@ -600,7 +611,7 @@ try {
     await shot(page, 'calendar')
   })
 
-  await step('在月曆的某一天新增一列：帶著那天的日期，一欄一欄往下填', async () => {
+  await step(ann.page, '在月曆的某一天新增一列：帶著那天的日期，一欄一欄往下填', async () => {
     const { page } = ann
     const day = page.locator(`[data-day="${on(22)}"]`)
     await day.hover()
@@ -623,7 +634,7 @@ try {
     )
   })
 
-  await step('時間軸：拖整條改兩個日期，拖尾端只改結束', async () => {
+  await step(ann.page, '時間軸：拖整條改兩個日期，拖尾端只改結束', async () => {
     const { page } = ann
     await addView(page, '時間軸')
     await page.getByText('日', { exact: true }).click()
@@ -646,20 +657,9 @@ try {
     await page.locator(`[data-day="${on(10)}"]`, { hasText: '清水寺' }).waitFor()
   })
 
-  await step('圖庫：用檔案欄當封面；卡片點開看得到全部欄位，也能直接改', async () => {
+  await step(ann.page, '圖庫：用檔案欄當封面；卡片點開看得到全部欄位，也能直接改', async () => {
     const { page } = ann
-    const { files } = await call<{ files: { id: string; name: string }[] }>(page, 'files.list', {
-      projectId,
-      limit: 100,
-    })
-    const file = (name: string) => files.find((f) => f.name === name)?.id ?? ''
-    await act('database.write_rows', {
-      nodeId: trip,
-      rows: [
-        { rowId: stops[1], cells: { 照片: [file('鳥居.png')] } },
-        { rowId: stops[4], cells: { 照片: [file('門票收據.txt')] } },
-      ],
-    })
+    await givePictures()
     await addView(page, '圖庫')
     const card = page.locator('.db-card', { hasText: '清水寺' })
     await until('the picture', () =>
@@ -677,7 +677,7 @@ try {
     assert((await stop(1)).類別 === '住宿', JSON.stringify(await stop(1)))
   })
 
-  await step('兩個人：各看各的版面，篩選各自獨立；正在看的被刪掉就回第一個，復原後又在', async () => {
+  await step(ann.page, '兩個人：各看各的版面，篩選各自獨立；正在看的被刪掉就回第一個，復原後又在', async () => {
     const { page } = ann
     await act('database.change_view', {
       nodeId: trip,
@@ -706,14 +706,12 @@ try {
     } finally {
       await other.close()
     }
-    current = page
     await dismissToasts(page)
     const bad = await checkIconsOpaque(page)
     assert(bad.length === 0, bad.join('; '))
   })
 
-  await step('選多格：Shift 加方向鍵或拖曳，複製貼上照原樣，單選和日期都在；⌘Z 一步復原', async () => {
-    current = ann.page
+  await step(ann.page, '選多格：Shift 加方向鍵或拖曳，複製貼上照原樣，單選和日期都在；⌘Z 一步復原', async () => {
     const { page } = ann
     await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
     await act('database.change_view', {
@@ -776,7 +774,7 @@ try {
     await until('back', async () => JSON.stringify((await query(trip)).rows) === before)
   })
 
-  await step('從 Excel 貼上：依欄位轉換，多的列自動新增，轉不了的列出來，缺的選項可以一次補上', async () => {
+  await step(ann.page, '從 Excel 貼上：依欄位轉換，多的列自動新增，轉不了的列出來，缺的選項可以一次補上', async () => {
     const { page } = ann
     await dismissToasts(page)
     await page.evaluate(() =>
@@ -801,65 +799,7 @@ try {
     await until('as it was', async () => (await query(trip)).total === 9)
   })
 
-  await step('和試算表互貼：複製過去成為格子，複製回來關聯和檔案用名稱對上，同名的列出來', async () => {
-    const { page } = ann
-    await page.goto(url(costs))
-    await grid(page).waitFor()
-    await (await cell(page, 1, '名稱')).focus()
-    await page.keyboard.press('ControlOrMeta+a')
-    await page.keyboard.press('ControlOrMeta+c')
-    const sheet = (await createNode('sheet', '對帳')).id
-    await page.goto(url(sheet))
-    await page.waitForFunction(
-      () =>
-        window.ainaSheet?.settled === true &&
-        !document.querySelector('.sheet-overlay') &&
-        document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
-        [...document.querySelectorAll('.sheet-host canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200),
-    )
-    const at = await page.evaluate(() => {
-      const cell = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange('A1').getCellRect()
-      const canvas = [...document.querySelectorAll('.sheet-host canvas')].sort(
-        (a, b) => b.clientWidth - a.clientWidth,
-      )[0]
-      const c = canvas?.getBoundingClientRect()
-      if (!cell || !c) throw new Error('no sheet on the page')
-      return { x: c.left + cell.left + cell.width / 2, y: c.top + cell.top + cell.height / 2 }
-    })
-    await page.mouse.click(at.x, at.y)
-    await page.keyboard.press('ControlOrMeta+v')
-    const read = () =>
-      call<{ values: unknown[][] }>(page, 'sheet.read', { projectId, nodeId: sheet, tab: '工作表1', range: 'A1:D3' })
-    await until('the cells in the sheet', async () => (await read()).values[0]?.[0] === '門票')
-    await shot(page, 'in-sheet')
-    await page.keyboard.press('ControlOrMeta+c')
-    // The sheet writes the clipboard a moment later; until then it holds what the table put there.
-    await until('the copy of the sheet', () =>
-      page
-        .evaluate(async () => {
-          const [item] = await navigator.clipboard.read()
-          const html = item?.types.includes('text/html') ? await (await item.getType('text/html')).text() : ''
-          return html.includes('門票') && !html.includes('mso-number-format')
-        })
-        .catch(() => false),
-    )
-    await page.goto(url(costs))
-    await grid(page).waitFor()
-    await page.locator('.db-foot [aria-colindex="2"]').focus()
-    await page.keyboard.press('ControlOrMeta+v')
-    const missed = page.getByRole('dialog', { name: '2 格沒有貼上' })
-    await missed.getByText('有好幾個同名').first().waitFor()
-    await missed.getByRole('button', { name: '關閉' }).click()
-    await saved(page)
-    const { rows } = await query(costs)
-    const cells = rows.map((r) => JSON.stringify(r.cells))
-    assert(cells.length === 8, `${cells.length} rows`)
-    assert(cells[1]?.includes('錦市場 (row_') && cells[1]?.includes('鳥居.png (fl_'), `linked before: ${cells[1]}`)
-    assert(cells[5] === cells[1] && cells[6] === cells[2], `the rows that came back: ${cells.slice(4).join()}`)
-    assert(rows[4]?.cells.單據 !== undefined && rows[4]?.cells.地點 === undefined, `one of two names: ${cells[4]}`)
-  })
-
-  await step('對方後來改過：⌘Z 說明不能復原，什麼都不動；更早的還是能復原', async () => {
+  await step(ann.page, '對方後來改過：⌘Z 說明不能復原，什麼都不動；更早的還是能復原', async () => {
     const { page } = ann
     await page.goto(url(trip))
     await goToView(page, '表格')
@@ -883,8 +823,27 @@ try {
     await until('the one before', async () => (await stop(3)).名稱 === '住町家')
     await dismissToasts(page)
   })
+}
 
-  await step('手機：從列的選單複製整列，再貼到別的地方；按鈕就能復原', async () => {
+/** The same views on a phone. */
+async function onAPhone(port: number) {
+  const d = await desk(port)
+  const { step, BASE, browser, ann, query, url } = d
+  let plan = null as Awaited<ReturnType<typeof planTrip>> | null
+  await step(ann.page, '一張行程表，已經有月曆、時間軸和圖庫', async () => {
+    plan = await planTrip(d)
+    await plan.givePictures()
+    // Without one the app says so over the foot of the phone's screen until that leaves by itself.
+    await call(ann.page, 'account.set_password', { newPassword: 'correct horse battery 9' })
+    await ann.page.goto(url(plan.trip))
+    await grid(ann.page).waitFor()
+    for (const type of ['月曆', '時間軸', '圖庫']) await addView(ann.page, type)
+    await ann.page.locator('.db-card img').waitFor()
+  })
+  if (!plan) return
+  const { trip } = plan
+
+  await step(ann.page, '手機：從列的選單複製整列，再貼到別的地方；按鈕就能復原', async () => {
     const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
     try {
       const { page } = phone
@@ -915,7 +874,7 @@ try {
     }
   })
 
-  await step('手機、深色：月曆點日子看當天，時間軸和圖庫都看得完整', async () => {
+  await step(ann.page, '手機、深色：月曆點日子看當天，時間軸和圖庫都看得完整', async () => {
     const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
     try {
       const { page } = phone
@@ -948,8 +907,15 @@ try {
       await phone.close()
     }
   })
+}
 
-  await step('時間軸：結束比開始早的列說得出來，移動後結束日期還在', async () => {
+/** Tables of their own for one situation each, up to as much as one holds. */
+async function atTheLimits(port: number) {
+  const { step, BASE, browser, ann, at, act, createNode, write, query, url, begin } = await desk(port)
+  await step(ann.page, '一個專案，供各自一張表的步驟用', begin)
+  const { projectId } = at
+
+  await step(ann.page, '時間軸：結束比開始早的列說得出來，移動後結束日期還在', async () => {
     const { page } = ann
     const plan = (await createNode('database', '退房')).id
     await act('database.change_schema', { nodeId: plan, ops: [{ op: 'add', name: '到', type: 'date' }] })
@@ -979,7 +945,7 @@ try {
     await saved(page)
   })
 
-  await step('很多列連到同一列：格子說總數，打開可以一直往下列完', async () => {
+  await step(ann.page, '很多列連到同一列：格子說總數，打開可以一直往下列完', async () => {
     const { page } = ann
     const [town, days] = [(await createNode('database', '城市')).id, (await createNode('database', '日子')).id]
     await act('database.change_schema', {
@@ -1008,7 +974,7 @@ try {
     await page.keyboard.press('Escape')
   })
 
-  await step('一格最多 200 個：選第 201 列、一次上傳 201 個檔案都先擋下來，直接說原因', async () => {
+  await step(ann.page, '一格最多 200 個：選第 201 列、一次上傳 201 個檔案都先擋下來，直接說原因', async () => {
     const { page } = ann
     const [many, one] = [(await createNode('database', '候選')).id, (await createNode('database', '清單')).id]
     await act('database.change_schema', {
@@ -1046,10 +1012,11 @@ try {
     await dismissToasts(page)
   })
 
-  await step('匯出：上次看的版面被別人刪掉後，改用第一個版面', async () => {
+  await step(ann.page, '匯出：上次看的版面被別人刪掉後，改用第一個版面', async () => {
     const { page } = ann
     const { id, title } = { ...(await createNode('database', '會員')), title: '會員' }
     await write(id, { 名稱: '小安' })
+    const elsewhere = (await createNode('database', '開銷')).id
     await page.goto(url(id))
     await grid(page).waitFor()
     await addView(page, '圖庫')
@@ -1060,7 +1027,7 @@ try {
       projectId,
       nodeId: id,
     })
-    await page.goto(url(costs))
+    await page.goto(url(elsewhere))
     await grid(page).waitFor()
     await act('database.change_view', { nodeId: id, change: { op: 'delete', viewId: views[1]?.id } })
     const row = page.getByRole('treeitem', { name: title })
@@ -1074,7 +1041,7 @@ try {
     assert((await download).suggestedFilename().startsWith(title), 'a file came')
   })
 
-  await step('資料庫滿了：貼不進去的說得出來、可以帶走，後面的修改照常存，⌘Z 直接丟掉', async () => {
+  await step(ann.page, '資料庫滿了：貼不進去的說得出來、可以帶走，後面的修改照常存，⌘Z 直接丟掉', async () => {
     const { page } = ann
     const full = (await createNode('database', '書摘')).id
     const words = '一'.repeat(19_990)
@@ -1083,6 +1050,7 @@ try {
     await page.goto(url(full))
     await grid(page).waitFor()
     await page.locator('.db-foot [aria-colindex="2"]').focus()
+    await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
     await page.evaluate(
       (text) => navigator.clipboard.writeText(text),
       Array.from({ length: 12 }, (_, i) => `${i}${words}`).join('\n'),
@@ -1118,9 +1086,8 @@ try {
     assert((await query(full)).total === 997, 'none of it was there')
   })
 
-  await step('新增版面的選單寫明是同一份資料；加出來的看得到同樣的列，名字分得出來', async () => {
+  await step(ann.page, '新增版面的選單寫明是同一份資料；加出來的看得到同樣的列，名字分得出來', async () => {
     const { page } = ann
-    current = page
     const { id } = await createNode('database', '報帳')
     await write(id, { 名稱: '車票' })
     await page.goto(url(id))
@@ -1150,38 +1117,7 @@ try {
       await phone.close()
     }
   })
+}
 
-  await mcp?.close()
-  await browser.close()
-} finally {
-  server.proc.kill()
-  rmSync(dataDir, { recursive: true, force: true })
-}
-const okCount = steps.filter((s) => s.ok).length
-console.log(
-  `\ndatabase-2: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
-)
-for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
-for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
-for (const m of measured) console.log(`  MEASURE ${m}`)
-if (okCount !== steps.length || consoleErrors.length) failed = true
-console.log(`  MCP log: ${MCP_LOG}`)
-mkdirSync(ASSETS, { recursive: true })
-for (const [from, to] of Object.entries(PUBLISH)) {
-  const src = join(OUT, `${from}.png`)
-  try {
-    statSync(src)
-  } catch {
-    console.log(`  ASSET missing ${from}.png`)
-    failed = true
-    continue
-  }
-  const dest = join(ASSETS, `${to}.png`)
-  copyFileSync(src, dest)
-  const kb = statSync(dest).size / 1024
-  if (kb > 200) {
-    console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
-    failed = true
-  }
-}
-process.exit(failed ? 1 : 0)
+await Promise.all([linked(PORT), viewed(PORT + 1), onAPhone(PORT + 2), atTheLimits(PORT + 3)])
+finish()
