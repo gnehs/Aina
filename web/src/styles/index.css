@@ -1603,8 +1603,8 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 @media (max-width: 767px) {
-  /* The title bar stays in use beside an app's asks. A panel or a dialog, below, covers it. */
-  body:has(.app-asks) .aina-toasts {
+  /* The title bar stays in use beside these. A panel or a dialog, below, covers it. */
+  body:has(.app-asks, .browser-asks, .doc-uploads, .sheet-lost) .aina-toasts {
     bottom: auto;
     top: calc(max(6px, env(safe-area-inset-top)) + 54px);
   }
@@ -1612,10 +1612,7 @@ textarea:where(:not([class*="aina-"])) {
       .uploads,
       .panel,
       .aina-dialog,
-      .db-editor,
-      .browser-asks,
-      .doc-uploads,
-      .sheet-lost
+      .db-editor
     ) .aina-toasts {
     right: 50%;
     bottom: auto;
