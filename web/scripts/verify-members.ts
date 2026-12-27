@@ -26,7 +26,7 @@ const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
 const OUT = join(WEB, 'out', 'members')
 const MCP_LOG = join(OUT, 'mcp.log')
-const ASSETS = join(REPO, 'docs/decisions/assets')
+const ASSETS = process.env.VERIFY_PICTURES ? join(REPO, 'docs/decisions/assets') : join(REPO, 'web/out/for-docs')
 const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 3
 const BASE = `http://localhost:${PORT}`
 // Test values for a throwaway data folder.

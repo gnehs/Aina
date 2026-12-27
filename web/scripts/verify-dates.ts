@@ -28,7 +28,8 @@ import { assert, call, checkIconsOpaque, removeSamples, setupLink, startServer, 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
 const OUT = join(WEB, 'out', 'dates')
-const ASSETS = join(REPO, 'docs/decisions/assets')
+const ASSETS = process.env.VERIFY_PICTURES ? join(REPO, 'docs/decisions/assets') : join(REPO, 'web/out/for-docs')
+mkdirSync(ASSETS, { recursive: true })
 const PORT = Number(process.env.VERIFY_PORT ?? 3970)
 const BASE = `http://localhost:${PORT}`
 const PUBLISH = ['gallery-edge', 'database-cell', 'app-datetime', 'app-datetime-dark', 'app-phone']

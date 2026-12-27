@@ -24,7 +24,8 @@ import { calm, removeSamples } from './harness'
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
 const OUT = join(WEB, 'out', 'ui')
-const ASSETS = join(REPO, 'docs/decisions/assets')
+const ASSETS = process.env.VERIFY_PICTURES ? join(REPO, 'docs/decisions/assets') : join(REPO, 'web/out/for-docs')
+mkdirSync(ASSETS, { recursive: true })
 const PORT = Number(process.env.VERIFY_PORT ?? 3990)
 const BASE = `http://localhost:${PORT}`
 const PUBLISH = [

@@ -24,7 +24,8 @@ import { invitePerson, openSettings, pickMore, settingsDialog } from './settings
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
 const OUT = join(WEB, 'out', 'sso')
-const ASSETS = join(REPO, 'docs/decisions/assets')
+const ASSETS = process.env.VERIFY_PICTURES ? join(REPO, 'docs/decisions/assets') : join(REPO, 'web/out/for-docs')
+mkdirSync(ASSETS, { recursive: true })
 /** The other scenarios use the base port and the three after it. */
 const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 4
 const BASE = `http://localhost:${PORT}`

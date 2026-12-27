@@ -5,6 +5,7 @@
  *   bun run --cwd web verify                       all of them, before a release
  *   bun run --cwd web verify sidebar members       verify-sidebar.ts and verify-members.ts
  *   bun run --cwd web verify --list                what each of them looks at
+ *   bun run --cwd web verify --pictures sidebar    and put its chosen pictures into docs/decisions/assets/
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -26,7 +27,10 @@ const all = readdirSync(import.meta.dir)
   // After those, the longest files take about the longest.
   .sort((a, b) => slowest.indexOf(b) - slowest.indexOf(a) || source(b).length - source(a).length)
 
-const args = process.argv.slice(2)
+const asked = process.argv.slice(2)
+/** Without it the pictures chosen for the docs stay in web/out/for-docs/. */
+const pictures = asked.includes('--pictures')
+const args = asked.filter((a) => a !== '--pictures')
 if (args.includes('--list')) {
   for (const name of all.toSorted()) {
     const about =
@@ -73,7 +77,7 @@ async function work() {
     const start = Date.now()
     const run = Bun.spawn(['bun', `scripts/${name}.ts`], {
       cwd: WEB,
-      env: { ...process.env, VERIFY_PORT: String(port) },
+      env: { ...process.env, VERIFY_PORT: String(port), ...(pictures ? { VERIFY_PICTURES: '1' } : {}) },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const [out, err, code] = await Promise.all([

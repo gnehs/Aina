@@ -21,7 +21,7 @@ import { closeSettings, openSettings, pickMore, settingsDialog } from './setting
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
 const OUT = join(WEB, 'out', 'auth')
-const ASSETS = join(REPO, 'docs/decisions/assets')
+const ASSETS = process.env.VERIFY_PICTURES ? join(REPO, 'docs/decisions/assets') : join(REPO, 'web/out/for-docs')
 /** The base port is the first scenario's; this one runs two servers beside it. */
 const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 1
 const BASE = `http://localhost:${PORT}`

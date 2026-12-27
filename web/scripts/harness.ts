@@ -22,7 +22,11 @@ import {
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
-const ASSETS = join(REPO, 'docs/decisions/assets')
+/**
+ * Where the pictures chosen for the docs go. Only `bun run --cwd web verify --pictures <name>` puts them in the
+ * docs; any other run would leave hundreds of changed pictures behind that nobody meant to change.
+ */
+export const ASSETS = process.env.VERIFY_PICTURES ? join(REPO, 'docs/decisions/assets') : join(WEB, 'out/for-docs')
 
 // The scripts read what a server logs and answers, whatever language this machine is in.
 process.env.AINA_LANGUAGE ??= 'zh-TW'
