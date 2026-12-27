@@ -405,7 +405,9 @@ export function createTerminal(deps: TerminalDeps) {
   const unwritten = new Map<ChangeId, { readonly projectId: ProjectId; readonly event: ChangeRecord }>()
   /** Something is in aina.db and not yet in its project's log. */
   let unmoved = false
-  let retryMs: number = terminalPolicy.retryMs[0]
+  /** The first time no later than the next look at everything. */
+  const soonMs = Math.min(terminalPolicy.retryMs[0], deps.sweepMs ?? Number.POSITIVE_INFINITY)
+  let retryMs = soonMs
   let retryAt = 0
 
   /**
@@ -435,7 +437,7 @@ export function createTerminal(deps: TerminalDeps) {
       failures.push(e)
     }
     if (failures.length === 0) {
-      retryMs = terminalPolicy.retryMs[0]
+      retryMs = soonMs
       retryAt = 0
       return
     }

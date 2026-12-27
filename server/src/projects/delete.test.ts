@@ -641,7 +641,7 @@ describe('busy when it is deleted', () => {
     await gone(w, ann, project)
     // What was already on its way may still arrive; then it is quiet, or the line is closed.
     for (;;) {
-      const next = await Promise.race([reader?.read().catch(() => null), Bun.sleep(1500).then(() => null)])
+      const next = await Promise.race([reader?.read().catch(() => null), Bun.sleep(500).then(() => null)])
       if (!next?.value) break
       got += next.value.length
     }

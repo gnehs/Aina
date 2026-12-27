@@ -37,11 +37,14 @@ async function startServer(dataDir: string, until: RegExp) {
   return { base, log, stop }
 }
 
-function command(dataDir: string, base: string, ...args: string[]) {
-  const r = Bun.spawnSync(['bun', join(src, 'cli.ts'), ...args], {
+async function command(dataDir: string, base: string, ...args: string[]) {
+  const r = Bun.spawn(['bun', join(src, 'cli.ts'), ...args], {
     env: { ...process.env, AINA_LANGUAGE: 'zh-TW', AINA_DATA: dataDir, AINA_ORIGIN: base },
+    stdout: 'pipe',
+    stderr: 'pipe',
   })
-  return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() }
+  const [out, err, code] = await Promise.all([r.stdout.text(), r.stderr.text(), r.exited])
+  return { code, out, err }
 }
 
 const cookieOf = (res: Response) => res.headers.get('set-cookie')?.match(/aina_login=[^;]+/)?.[0] ?? ''
@@ -58,7 +61,7 @@ test('a login link printed by the command while the server runs is redeemed by t
   })
   expect(created.status).toBe(303)
 
-  const printed = command(dir, server.base, 'login-link', 'ann')
+  const printed = await command(dir, server.base, 'login-link', 'ann')
   expect({ code: printed.code, err: printed.err }).toEqual({ code: 0, err: '' })
   const link = printed.out.match(/http:\/\/\S+\/auth\/login\/\S+/)?.[0] ?? ''
   expect(link.startsWith(`${server.base}/auth/login/`)).toBe(true)
@@ -74,7 +77,7 @@ test('a login link printed by the command while the server runs is redeemed by t
   expect(await me.json()).toMatchObject({ ok: true, value: { username: 'ann', isAdmin: true } })
   expect((await fetch(link, { redirect: 'manual' })).status).toBe(404)
 
-  const reset = command(dir, server.base, 'reset-link', 'ann')
+  const reset = await command(dir, server.base, 'reset-link', 'ann')
   expect({ code: reset.code, err: reset.err }).toEqual({ code: 0, err: '' })
   const resetLink = reset.out.match(/http:\/\/\S+\/auth\/reset\/\S+/)?.[0] ?? ''
   expect(resetLink.startsWith(`${server.base}/auth/reset/`)).toBe(true)
@@ -91,11 +94,10 @@ test('a login link printed by the command while the server runs is redeemed by t
     body: '{}',
   })
   expect(old.status).toBe(401)
-  expect(command(dir, server.base, 'reset-link', 'nobody').code).toBe(1)
 
-  expect(command(dir, server.base, 'login-link', 'nobody').code).toBe(1)
-  expect(command(dir, server.base, 'login-link').code).toBe(2)
-  expect(command(dir, server.base, 'no-such-command').code).toBe(2)
+  const wrong = [['reset-link', 'nobody'], ['login-link', 'nobody'], ['login-link'], ['no-such-command']]
+  const refused = await Promise.all(wrong.map((args) => command(dir, server.base, ...args)))
+  expect(refused.map((r) => r.code)).toEqual([1, 1, 2, 2])
 }, 20_000)
 
 test('a restart after the first account exists prints no setup link', async () => {
@@ -125,26 +127,25 @@ test('settings that keep everyone out are taken back by the command while the se
   }
   expect(await answers()).toBe(200)
 
-  const set = command(dir, '', 'settings', 'set', 'origins', 'https://typo.example')
+  const set = await command(dir, '', 'settings', 'set', 'origins', 'https://typo.example')
   expect([set.code, set.err]).toEqual([0, ''])
   expect(await becomes(403)).toBe(403)
 
-  const listed = command(dir, '', 'settings')
+  const listed = await command(dir, '', 'settings')
   expect(listed.out).toContain('https://typo.example')
-  const reset = command(dir, '', 'settings', 'reset', 'origins')
+  const reset = await command(dir, '', 'settings', 'reset', 'origins')
   expect([reset.code, reset.err]).toEqual([0, ''])
   expect(await becomes(200)).toBe(200)
 
-  for (const args of [
+  const wrong = [
     ['set', 'sso.client_secret', 'in-the-shell-history'],
     ['set', 'files.max_mb', 'many'],
     ['set', 'no.such', '1'],
     ['reset', 'no.such'],
-  ]) {
-    const refused = command(dir, '', 'settings', ...args)
-    expect([args[1], refused.code]).toEqual([args[1], 1])
-    expect(refused.err).not.toContain('in-the-shell-history')
-  }
+  ]
+  const refused = await Promise.all(wrong.map((args) => command(dir, '', 'settings', ...args)))
+  expect(refused.map((r) => r.code)).toEqual([1, 1, 1, 1])
+  for (const { err } of refused) expect(err).not.toContain('in-the-shell-history')
   const log = await server.stop()
   expect(log).not.toContain('in-the-shell-history')
 }, 30_000)
@@ -154,6 +155,6 @@ test('the settings command neither needs the master key nor makes one', async ()
   const server = await startServer(dir, /\/auth\/setup\/\S+\n/)
   await server.stop()
   rmSync(join(dir, 'master.key'))
-  expect(command(dir, '', 'settings', 'reset', 'all').code).toBe(0)
+  expect((await command(dir, '', 'settings', 'reset', 'all')).code).toBe(0)
   expect(existsSync(join(dir, 'master.key'))).toBe(false)
 }, 30_000)

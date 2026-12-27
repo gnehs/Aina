@@ -6,6 +6,7 @@ import type { AgentId } from '../core/ids'
 import { text } from '../core/text'
 import { checkout, createNode, metaOf, openTo, overview, publish, says, serveWorld, visitor } from '../testing/apps'
 import { type AgentTab as At, createBrowserProgram as program } from '../testing/browser-program'
+import { sideBySide } from '../testing/side-by-side'
 import { cleanupTempDirs } from '../testing/tmp'
 
 // A test that runs out of time takes the browser program with it, which the tests after it share. So the time
@@ -16,7 +17,7 @@ const exe = findChromium(process.env.AINA_CHROMIUM || null)
 
 /** Does what is typed into it, and keeps everything it hears: what a page of a curious agent could do. */
 const page = `import { files, me } from '@aina/sdk'
-type Order = { do: string; url?: string; name?: string; body?: object; ms?: number; text?: string }
+type Order = { do: string; url?: string; name?: string; body?: object; ms?: number; text?: string; all?: Order[] }
 const mine = JSON.parse(document.querySelector<HTMLMetaElement>('meta[name="aina-app"]')?.content ?? '')
 const out = document.createElement('pre')
 const field = document.createElement('input')
@@ -54,6 +55,8 @@ const reach = (url: string) =>
   )
 async function run(o: Order): Promise<unknown> {
   switch (o.do) {
+    case 'all':
+      return 'all ' + JSON.stringify(await Promise.all((o.all ?? []).map(async (x) => String(await run(x)))))
     case 'me':
       return JSON.stringify(await me())
     case 'call':
@@ -133,7 +136,7 @@ async function made(site: Parameters<typeof serveWorld>[0]) {
   const trip = await createNode(w, ann.session, project, 'app', '行程地圖')
   const repo = await checkout(s, project, w.agentToken(agent))
   const { folder } = await overview(w, session, project, trip)
-  await repo.git('pull', '-q', '--rebase')
+  await repo.catchUp()
   repo.write({
     [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [trips] }),
     [`${folder}/src/main.tsx`]: page,
@@ -558,13 +561,14 @@ describe('who answers a page an agent tries out', () => {
   })
 })
 
-describe.skipIf(!exe)('an agent tries out its own page', () => {
-  let m: Made
-  let session: Made['session']
-  let project: Made['project']
+type Opened = { tab: string; url: string; title: string; page?: string; version?: number }
+
+/** The app and a Chromium that are all one test's while it runs, and what its agent does with them. */
+async function setUp() {
+  const m = await made({ browser: { ...process.env } })
+  const { session, project } = m
   const annSession = () => m.ann.session
 
-  type Opened = { tab: string; url: string; title: string; page?: string; version?: number }
   const ask = <T>(name: string, input: object, by = session) =>
     m.s.world.ok<T>(by, name, { projectId: project, reason: '測試', ...input })
   const refusal = async (name: string, input: object, by = session) => {
@@ -605,6 +609,9 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     })
     return said
   }
+  /** Many at once. Each order of its own takes most of a second, to type and press it and for the page to come to rest. */
+  const orderAll = async (tab: string, all: readonly object[]) =>
+    JSON.parse((await order(tab, { do: 'all', all })).match(/all (\[.*\])/)?.[1] ?? '[]') as string[]
   const control = (to: string) =>
     m.s.world.ok(annSession(), 'browser.control', { projectId: project, agentId: m.agent.id, to })
   /** The names of what is in the file library. */
@@ -618,18 +625,23 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     const { tabs } = await m.s.world.ok<State>(annSession(), 'browser.state', { projectId: project })
     for (const t of tabs) await m.s.world.invoke(annSession(), 'browser.close_tab', { projectId: project, tab: t.id })
   }
+  return {
+    ...{ m, session, project, annSession, ask, refusal, browse, open, textOf, settled, refOf, start },
+    ...{ order, orderAll, control, saved, closeAll },
+  }
+}
 
-  beforeAll(async () => {
-    m = await made({ browser: { ...process.env } })
-    ;({ session, project } = m)
-  })
-  afterAll(async () => {
-    await m.s.close()
-    cleanupTempDirs()
-  })
+const beside = sideBySide(() => {
+  const ready = setUp()
+  return { ready, tidy: async () => (await ready).closeAll(), end: async () => (await ready).m.s.close() }
+}, 180_000)
+type Work = (made: Awaited<ReturnType<typeof setUp>>) => Promise<void>
+const tries = (name: string, work: Work) => beside.test(name, async ({ ready }) => work(await ready))
+afterAll(cleanupTempDirs)
 
-  test('the page takes it for the visitor, and what goes wrong is told in places of the source', async () => {
-    await closeAll()
+describe.skipIf(!exe)('an agent tries out its own page', () => {
+  tries('the page takes it for the visitor, and what goes wrong is told in places of the source', async (made) => {
+    const { m, browse, open, textOf, settled, start, order } = made
     const t = await open()
     expect(t.version).toBe(m.app.versions[0]?.number ?? -1)
     expect(t.url).toBe(m.previewUrl)
@@ -648,8 +660,8 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(seen.console).not.toMatch(/iframe|sandbox|Content.Security/i)
   })
 
-  test('what one request sent and got can be read, without a header; of any other site it cannot', async () => {
-    await closeAll()
+  tries('what one request sent and got can be read, without a header; of any other site it cannot', async (made) => {
+    const { m, browse, open, order } = made
     const t = await open()
     await order(t.tab, { do: 'call', name: 'database.query', body: { nodeId: m.trips } })
     const { network } = await browse<{ network: string }>('devtools', { tab: t.tab, show: 'network' })
@@ -662,8 +674,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(request.toLowerCase()).not.toMatch(/content-type|cookie|authorization|user-agent|origin:/)
   })
 
-  test('the keys Aina gives a page are in nothing the agent reads', async () => {
-    await closeAll()
+  tries('the keys Aina gives a page are in nothing the agent reads', async ({ browse, open, order }) => {
     const t = await open()
     const read: string[] = [await order(t.tab, { do: 'keys' })]
     expect(read[0]).toContain('my key is')
@@ -681,8 +692,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(read.join('\n')).not.toMatch(/Kp-|a1B_a1B_|short-one/)
   })
 
-  test('a preview writes nothing, and says so the same way it does to a person', async () => {
-    await closeAll()
+  tries('a preview writes nothing, and says so the same way it does to a person', async ({ m, open, order }) => {
     const t = await open()
     const { name, body } = await m.insert('預覽寫的')
     const said = await order(t.tab, { do: 'call', name, body })
@@ -692,8 +702,8 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(await m.rows()).not.toContain('預覽寫的')
   })
 
-  test('the live page writes as the agent through the app, and the button is held like any other', async () => {
-    await closeAll()
+  tries('the live page writes as the agent through the app, and the button is held like any other', async (made) => {
+    const { m, project, annSession, ask, refusal, browse, open, textOf, settled, refOf } = made
     const t = await open('live')
     const at = await textOf(t.tab)
     const what = await m.insert('清水寺')
@@ -720,8 +730,8 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(history).toContain('Rakazo')
   })
 
-  test('the live page keeps a file of more than one piece, once the person agrees to the press', async () => {
-    await closeAll()
+  tries('the live page keeps a file of more than one piece, once the person agrees to the press', async (made) => {
+    const { m, project, annSession, ask, browse, open, textOf, settled, refOf, saved } = made
     const t = await open('live')
     const at = await textOf(t.tab)
     const text = JSON.stringify({ do: 'upload', name: '大.txt', ms: 5e6 })
@@ -748,37 +758,41 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     })
   })
 
-  test('a node the page did not declare is refused as for a person, and never named', async () => {
-    await closeAll()
+  tries('a node the page did not declare is refused as for a person, and never named', async (made) => {
+    const { m, open, orderAll } = made
     const t = await open()
     const body = { nodeId: m.secret }
-    const said = await order(t.tab, { do: 'call', name: 'database.query', body })
-    expect(said).toContain('404')
-    expect(said).not.toContain('薪資')
-    // Nothing that is not made for pages is there either.
-    expect(await order(t.tab, { do: 'call', name: 'projects.get', body: {} })).toContain('404')
-    expect(await order(t.tab, { do: 'reach', url: '~/_aina/nothing' })).toContain('reached 404')
+    const said = await orderAll(t.tab, [
+      { do: 'call', name: 'database.query', body },
+      // Nothing that is not made for pages is there either.
+      { do: 'call', name: 'projects.get', body: {} },
+      { do: 'reach', url: '~/_aina/nothing' },
+    ])
+    expect(said).toEqual([expect.stringMatching(/^404 /), expect.stringMatching(/^404 /), 'reached 404'])
+    expect(said[0]).not.toContain('薪資')
   })
 
-  test('its program reaches its own address and nothing else', async () => {
-    await closeAll()
+  tries('its program reaches its own address and nothing else', async ({ m, open, orderAll }) => {
     const t = await open()
-    for (const url of [
+    const closed = [
       `${m.s.site}/healthz`,
       `${m.liveUrl}_aina/me`,
       `${m.s.site}/api/actions/projects.get`,
       'https://example.com/',
       'http://127.0.0.1:22/',
-    ]) {
-      expect([url, await order(t.tab, { do: 'reach', url })]).toEqual([url, expect.stringContaining('blocked')])
-    }
+    ]
     const socket = `${m.s.site.replace('http', 'ws')}/api/browser/live`
-    expect(await order(t.tab, { do: 'socket', url: socket })).toContain('blocked')
-    expect(await order(t.tab, { do: 'reach', url: '~/_aina/me' })).toContain('reached 200')
+    const [own, ws, ...others] = await orderAll(t.tab, [
+      { do: 'reach', url: '~/_aina/me' },
+      { do: 'socket', url: socket },
+      ...closed.map((url) => ({ do: 'reach', url })),
+    ])
+    expect(closed.map((url, i) => [url, others[i]])).toEqual(closed.map((url) => [url, 'blocked']))
+    expect([ws, own]).toEqual(['blocked', 'reached 200'])
   })
 
-  test('its address stays closed in every other tab, and its tab is for nothing else', async () => {
-    await closeAll()
+  tries('its address stays closed in every other tab, and its tab is for nothing else', async (made) => {
+    const { m, project, annSession, refusal, open, settled } = made
     const t = await open()
     for (const url of [m.previewUrl, m.liveUrl, `${m.s.site}/`]) {
       expect(await refusal('browser.open', { url })).toContain('不能連到')
@@ -807,8 +821,7 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(await refusal('browser.read', { tab: t.tab }, bo)).toContain('沒有分頁')
   })
 
-  test('tabs share nothing: not what a page saved, and no cookie', async () => {
-    await closeAll()
+  tries('tabs share nothing: not what a page saved, and no cookie', async ({ open, order }) => {
     const [one, two] = [await open(), await open()]
     await order(one.tab, { do: 'keep', text: '第一個分頁的' })
     const there = await order(two.tab, { do: 'kept' })
@@ -816,8 +829,8 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(there).not.toContain('第一個分頁的')
   })
 
-  test('back with the agent while somebody watches, the tab is read once its page is there', async () => {
-    await closeAll()
+  tries('back with the agent while somebody watches, the tab is read once its page is there', async (made) => {
+    const { m, project, annSession, browse, open, control } = made
     const t = await open('preview', '/list?tab=2')
     const watching = m.s.world.aina.browser.live(annSession(), project, {
       tell: () => undefined,
@@ -838,61 +851,64 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(urls).toEqual(urls.map(() => t.url))
   })
 
-  test('what a person types while in control is gone when the agent is back, and nothing was written or saved', async () => {
-    await closeAll()
-    const t = await open('preview', '/list?tab=2')
-    const live = await open('live')
-    const typed = '私底下說的話'
-    await control('take')
-    const sink: { menus: number } = { menus: 0 }
-    const watching = m.s.world.aina.browser.live(annSession(), project, {
-      tell: () => void sink.menus++,
-      show: () => watching?.command({ type: 'drawn' }),
-      end: () => undefined,
-    })
-    const type = async (tab: string, text: string) => {
-      watching?.command({ type: 'watch', tab })
-      await Bun.sleep(700)
-      const at = { x: 60, y: 20, button: 'left', clicks: 1, modifiers: 0 } as const
-      for (const kind of ['down', 'up'] as const) {
-        const input = { type: 'pointer', kind, ...at, buttons: kind === 'down' ? 1 : 0, dx: 0, dy: 0 } as const
-        watching?.command({ type: 'input', input })
-      }
-      watching?.command({ type: 'input', input: { type: 'text', text } })
-      await Bun.sleep(300)
-    }
-    const run = async (tab: string, code: string) => {
-      watching?.command({ type: 'devtools', ask: 1, tab, want: { kind: 'run', code } })
-      await Bun.sleep(500)
-    }
-    await type(t.tab, typed)
-    await type(live.tab, typed)
-    const save = `(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['${typed}'])); a.download = 'h.txt'; a.click() })()`
-    await run(live.tab, save)
-    const { body } = await m.insert(typed)
-    const post = `(({ base, token }) => fetch(base + '_aina/api/database.write_rows', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: '${JSON.stringify(body)}' }))(JSON.parse(document.querySelector('meta[name="aina-app"]').content))`
-    await run(live.tab, post)
-    expect(await m.rows()).not.toContain(typed)
-    await control('give_back')
-    watching?.close()
-
-    for (const { tab } of [t, live]) {
-      const back = await browse<Opened>('read', { tab })
-      expect(JSON.stringify(back)).not.toContain(typed)
-      expect(back.url).not.toContain('#')
-      const { console: said } = await browse<{ console: string }>('devtools', {
-        ...{ tab, show: 'console', level: 'debug', since: 0 },
+  tries(
+    'what a person types while in control is gone when the agent is back, and nothing was written or saved',
+    async (made) => {
+      const { m, project, annSession, browse, open, textOf, order, control, saved } = made
+      const t = await open('preview', '/list?tab=2')
+      const live = await open('live')
+      const typed = '私底下說的話'
+      await control('take')
+      const sink: { menus: number } = { menus: 0 }
+      const watching = m.s.world.aina.browser.live(annSession(), project, {
+        tell: () => void sink.menus++,
+        show: () => watching?.command({ type: 'drawn' }),
+        end: () => undefined,
       })
-      expect(said).not.toContain(typed)
-    }
-    expect(await order(t.tab, { do: 'kept' })).toContain('/list?tab=2')
-    expect(await textOf(t.tab)).not.toContain(typed)
-    expect(await saved()).toEqual([])
-    expect(await m.rows()).not.toContain(typed)
-  })
+      const type = async (tab: string, text: string) => {
+        watching?.command({ type: 'watch', tab })
+        await Bun.sleep(700)
+        const at = { x: 60, y: 20, button: 'left', clicks: 1, modifiers: 0 } as const
+        for (const kind of ['down', 'up'] as const) {
+          const input = { type: 'pointer', kind, ...at, buttons: kind === 'down' ? 1 : 0, dx: 0, dy: 0 } as const
+          watching?.command({ type: 'input', input })
+        }
+        watching?.command({ type: 'input', input: { type: 'text', text } })
+        await Bun.sleep(300)
+      }
+      const run = async (tab: string, code: string) => {
+        watching?.command({ type: 'devtools', ask: 1, tab, want: { kind: 'run', code } })
+        await Bun.sleep(500)
+      }
+      await type(t.tab, typed)
+      await type(live.tab, typed)
+      const save = `(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['${typed}'])); a.download = 'h.txt'; a.click() })()`
+      await run(live.tab, save)
+      const { body } = await m.insert(typed)
+      const post = `(({ base, token }) => fetch(base + '_aina/api/database.write_rows', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: '${JSON.stringify(body)}' }))(JSON.parse(document.querySelector('meta[name="aina-app"]').content))`
+      await run(live.tab, post)
+      expect(await m.rows()).not.toContain(typed)
+      await control('give_back')
+      watching?.close()
 
-  test('what a page has waiting when the person gives the tab back is never written as the agent', async () => {
-    await closeAll()
+      for (const { tab } of [t, live]) {
+        const back = await browse<Opened>('read', { tab })
+        expect(JSON.stringify(back)).not.toContain(typed)
+        expect(back.url).not.toContain('#')
+        const { console: said } = await browse<{ console: string }>('devtools', {
+          ...{ tab, show: 'console', level: 'debug', since: 0 },
+        })
+        expect(said).not.toContain(typed)
+      }
+      expect(await order(t.tab, { do: 'kept' })).toContain('/list?tab=2')
+      expect(await textOf(t.tab)).not.toContain(typed)
+      expect(await saved()).toEqual([])
+      expect(await m.rows()).not.toContain(typed)
+    },
+  )
+
+  tries('what a page has waiting when the person gives the tab back is never written as the agent', async (made) => {
+    const { m, project, annSession, ask, browse, open, textOf, settled, refOf, control } = made
     const t = await open('live')
     const typed = '私底下寫的'
     const { body } = await m.insert('TYPED')
@@ -920,9 +936,9 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     expect(await m.rows()).not.toContain(typed)
   })
 
-  test('taken over while it opens, the tab works once it is given back', async () => {
+  tries('taken over while it opens, the tab works once it is given back', async (made) => {
+    const { m, project, annSession, refusal, textOf, settled, control } = made
     for (const ms of [30, 150, 350]) {
-      await closeAll()
       const opening = refusal('browser.open', { app: { nodeId: m.trip, version: 'live' } })
       await Bun.sleep(ms)
       await control('take')
@@ -938,8 +954,8 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     }
   })
 
-  test('a preview saves no file in the library, by a press or by itself while paused', async () => {
-    await closeAll()
+  tries('a preview saves no file in the library, by a press or by itself while paused', async (made) => {
+    const { m, project, annSession, open, settled, order, control, saved } = made
     const preview = await open()
     await order(preview.tab, { do: 'save', text: '預覽' })
     type State = { log: { kind: string; reason: string | null }[] }
@@ -954,17 +970,15 @@ describe.skipIf(!exe)('an agent tries out its own page', () => {
     await control('resume')
   })
 
-  test('a request with far too much in it is told so, and the others go on', async () => {
-    await closeAll()
+  tries('a request with far too much in it is told so, and the others go on', async ({ open, order, orderAll }) => {
     const t = await open()
-    for (const bytes of [6e6, 40e6]) {
-      expect([bytes, await order(t.tab, { do: 'send', ms: bytes })]).toEqual([bytes, expect.stringContaining('413')])
-    }
+    const sent = [6e6, 40e6].map((ms) => ({ do: 'send', ms }))
+    expect(await orderAll(t.tab, sent)).toEqual(['413', '413'])
     expect(await order(t.tab, { do: 'reach', url: '~/_aina/me' })).toContain('reached 200')
   })
 
-  test('paused, its page writes nothing on its own', async () => {
-    await closeAll()
+  tries('paused, its page writes nothing on its own', async (made) => {
+    const { m, project, annSession, ask, browse, open, textOf, settled, refOf, control } = made
     const t = await open('live')
     const { name, body } = await m.insert('暫停時寫的')
     await control('take')

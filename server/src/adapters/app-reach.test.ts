@@ -42,7 +42,7 @@ const newest = async () => {
 }
 /** Pushes a version that declares these sites, unless the repo already says so. What the build said. */
 async function push(sites: readonly string[]) {
-  await repo.git('pull', '-q', '--rebase')
+  await repo.catchUp()
   repo.write({ [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], sites }) })
   if ((await repo.git('status', '--porcelain')).out === '') return ''
   const pushed = await repo.push('宣告')
@@ -116,15 +116,19 @@ beforeAll(async () => {
   page = await createNode(w, ann.session, project, 'app', '地圖')
   repo = await checkout(s, project, w.agentToken(agent))
   folder = (await app()).folder
-  await repo.git('pull', '-q', '--rebase')
+  await repo.catchUp()
   await release([tiles])
   live = (await app()).live?.url ?? ''
 })
 /** Each test starts from a live version asking for one site, with every site closed and no link. */
 beforeEach(async () => {
   await open('private')
-  await release([tiles, weather])
-  for (const site of [tiles, weather]) await withdraw(site)
+  for (const site of [tiles, weather]) {
+    if ((await withdraw(site)).ok) continue
+    // No version that is still there names it.
+    await release([tiles, weather])
+    expect((await withdraw(site)).ok).toBe(true)
+  }
   await release([tiles])
 })
 afterAll(async () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { LiveHandler } from '../adapters/live'
 import { builds } from '../apps/builds'
@@ -112,10 +112,22 @@ export async function checkout(s: ServedWorld, project: ProjectId | string, toke
   const url = `http://agent:${token}@localhost:${s.port}/git/${project}.git`
   const cloned = await runGit(dirname(dir), ['clone', '-q', url, dir])
   if (cloned.code !== 0) throw new Error(cloned.out)
+  const git = (...args: string[]) => runGit(dir, args)
+  const mainIn = (gitDir: string) => {
+    const ref = join(gitDir, 'refs/heads/main')
+    return existsSync(ref) ? readFileSync(ref, 'utf8') : null
+  }
   return {
     dir,
     url,
-    git: (...args: string[]) => runGit(dir, args),
+    git,
+    /** Pulls what others pushed, and Aina itself. When there is nothing new git is not asked, which takes it a while. */
+    async catchUp(): Promise<void> {
+      const here = mainIn(join(dir, '.git'))
+      if (here !== null && here === mainIn(join(s.world.dir, 'projects', project, 'app.git'))) return
+      const pulled = await git('pull', '-q', '--rebase')
+      if (pulled.code !== 0) throw new Error(pulled.out)
+    },
     write(files: Record<string, string | Uint8Array>) {
       for (const [path, content] of Object.entries(files)) {
         mkdirSync(dirname(join(dir, path)), { recursive: true })

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { Session } from '../../core/actor'
 import type { Outcome } from '../../core/errors'
+import { newId } from '../../core/ids'
 import { trackedTables } from '../../registry'
 import { logInvariantProblems } from '../../testing/invariant'
 import { cleanupTempDirs } from '../../testing/tmp'
@@ -30,9 +31,12 @@ const paragraph = (id: string, words: string) =>
     children: [],
   })
 
+/** The same person in every test, for whom Markdown is read in one process. */
+const annId = newId.user()
+
 async function setup(markdown = source) {
   const w = createWorld()
-  const ann = w.user('小安')
+  const ann = w.user('小安', { id: annId })
   const bob = w.user('阿寶')
   const projectId = await w.createProject(ann)
   w.grant(bob, projectId, 'use', ann)

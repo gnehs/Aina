@@ -9,6 +9,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { allTests } from './before-release'
 import { repoRoot } from './compose'
 import { docker } from './docker'
 import { boundariesOf, judge, readReport, type Seen, skippedEverywhere } from './isolation'
@@ -82,7 +83,7 @@ const run: Readonly<Record<Where, (names: ReadonlySet<string>) => Promise<Ran>>>
   async containers(names) {
     const dir = mkdtempSync(join(tmpdir(), 'aina-isolation-'))
     const report = join(dir, 'report.xml')
-    const env = { AINA_TEST_CONTAINERS: images.name, AINA_TEST_PLATFORM: platform ?? '' }
+    const env = { AINA_TEST_CONTAINERS: images.name, AINA_TEST_PLATFORM: platform ?? '', [allTests]: '1' }
     const { code } = await shown(testCommand(names, report), env, join(repoRoot, 'server'))
     if (!existsSync(report)) throw new Error('bun test left no report')
     const seen = readReport(readFileSync(report, 'utf8'))
@@ -114,7 +115,7 @@ async function inContainer(place: PlaceName, names: ReadonlySet<string>, env: re
   // halfway when nobody reads fast enough, and half a report looks like tests that were never run.
   const tests = `{ ${testCommand(names, report).join(' ')}; echo $? > ${code}; } 2>&1 | cat`
   const script = `${tests}; echo '${mark}'; cat ${report}; exit "$(cat ${code})"`
-  const ran = await shown(['docker', ...inPlace(images, place, ['sh', '-c', script], env)])
+  const ran = await shown(['docker', ...inPlace(images, place, ['sh', '-c', script], [...env, `${allTests}=1`])])
   const [, xml = ''] = ran.out.split(mark)
   return { code: ran.code, seen: readReport(xml) }
 }

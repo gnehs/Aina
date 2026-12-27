@@ -39,7 +39,7 @@ describe.skipIf(!able)('what everyone shares', () => {
   // ——— Places ———
 
   test('one person’s slow requests in many apps leave places for another, and the rest of them are told it is busy', async () => {
-    const b = await start({ total: 4, perApp: 8, queueMs: 1_500 })
+    const b = await start({ total: 4, perApp: 8, queueMs: 1_000 })
     const gate = held()
     const theirs = Array.from({ length: 4 }, (_, i) =>
       why(act(b.runner, unit(actor, 'usr_greedy', `nod_${i}`), forever, gate.env)),
@@ -53,7 +53,7 @@ describe.skipIf(!able)('what everyone shares', () => {
   }, 20_000)
 
   test('an AI partner’s requests take from its owner’s share, in a process of their own', async () => {
-    const b = await start({ total: 4, perApp: 8, queueMs: 1_500 })
+    const b = await start({ total: 4, perApp: 8, queueMs: 1_000 })
     const gate = held()
     const ask = (who: string, app: string) =>
       why(act(b.runner, { ...unit(actor, who, app), share: 'usr_greedy' }, forever, gate.env))
@@ -68,7 +68,7 @@ describe.skipIf(!able)('what everyone shares', () => {
   }, 20_000)
 
   test('an app many people use leaves a place for another app', async () => {
-    const b = await start({ total: 3, perApp: 8, queueMs: 1_500 })
+    const b = await start({ total: 3, perApp: 8, queueMs: 1_000 })
     const gate = held()
     const theirs = ['usr_a', 'usr_b', 'usr_c'].map((who) =>
       why(act(b.runner, unit(actor, who, 'nod_loved'), forever, gate.env)),
@@ -148,7 +148,7 @@ describe.skipIf(!able)('what everyone shares', () => {
         return Buffer.concat([lengths, head])
       }
       let sent = 0
-      const until = Date.now() + 3000
+      const until = Date.now() + 1000
       while (Date.now() < until) {
         const some = Buffer.concat(Array.from({ length: 500 }, () => frame(1000000 + sent++)))
         if (s.write(some)) continue

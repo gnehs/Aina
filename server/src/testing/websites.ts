@@ -123,7 +123,7 @@ const pages: Readonly<Record<string, Make>> = {
     page(
       '旁邊',
       `<meta name="viewport" content="width=device-width"><style>body { margin: 0 } .at { position: absolute; left: 100px; top: 200px; width: 100px; height: 40px }</style>
-      <form method="post" action="/order"><button class="at">確認付款</button></form>
+      <form method="post" action="/order${url.search}"><button class="at">確認付款</button></form>
       ${url.searchParams.has('over') ? `<div class="at" id="over" role="button">關閉</div><script>for (const e of ['touchstart', 'pointerdown', 'touchend', 'pointerup']) document.getElementById('over').addEventListener(e, (x) => x.currentTarget.remove())</script>` : ''}`,
     ),
   '/inner': () =>
@@ -190,7 +190,7 @@ const pages: Readonly<Record<string, Make>> = {
   '/webrtc': (url) =>
     page(
       'WebRTC',
-      `<p id="r">試探中</p><script>(async()=>{ const p=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${Number(url.searchParams.get('udp'))}'}]}); p.createDataChannel('x'); const found=[]; p.onicecandidate=e=>{ if(e.candidate) found.push(e.candidate.candidate) }; await p.setLocalDescription(await p.createOffer()); setTimeout(()=>{document.getElementById('r').textContent='done '+found.join('|')},2500) })()</script>`,
+      `<p id="r">試探中</p><script>(async()=>{ const p=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${Number(url.searchParams.get('udp'))}'}]}); p.createDataChannel('x'); const found=[]; const over=new Promise(r=>{p.onicegatheringstatechange=()=>p.iceGatheringState==='complete'&&r()}); p.onicecandidate=e=>{ if(e.candidate) found.push(e.candidate.candidate) }; await p.setLocalDescription(await p.createOffer()); await over; document.getElementById('r').textContent='done '+found.join('|') })()</script>`,
     ),
   /** Everything a page can learn about the browser it is in, by every road that has its own copy. */
   '/whoami': (_, req) =>

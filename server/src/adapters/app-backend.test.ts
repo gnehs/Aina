@@ -6,6 +6,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 import type { AppConnections, ConnectCaller } from '../actions/app-connections'
+import { endPolicy } from '../actions/backends'
 import type { AppOverview } from '../apps/service'
 import { apiSignature } from '../auth/apps'
 import { sessionFromLogin } from '../auth/logins'
@@ -143,7 +144,7 @@ export default {
 `
 
 const write = async (files: Record<string, string>, of: NodeId = page) => {
-  await repo.git('pull', '-q', '--rebase')
+  await repo.catchUp()
   repo.write(files)
   const r = await repo.push('改')
   if (r.code !== 0) throw new Error(r.out)
@@ -1222,14 +1223,18 @@ describe('a rewind', () => {
     const { answer, go } = await working()
     const never = Promise.withResolvers<void>()
     backend.ending = never.promise
-    const refused = await s.world.invoke(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
+    const { waitMs } = endPolicy
+    endPolicy.waitMs = 200
+    const refused = await s.world
+      .invoke(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
+      .finally(() => Object.assign(endPolicy, { waitMs }))
     expect(refused).toMatchObject({ ok: false, error: { code: 'not_allowed', message: text.apps.backend.notStopped } })
     go()
     await answer
     expect(await rowsNamed('之前')).toBe(before + 1)
     never.resolve()
     expect((await api(await open(bo), 'api/rows')).status).toBe(200)
-  }, 10_000)
+  })
 
   test('ends the processes of a version that was replaced and may still finish', async () => {
     const { live: now, versions } = await overview(s.world, ann.session, project, page)

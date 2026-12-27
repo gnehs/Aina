@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import type { OpenedAddress } from '../core/reach'
 import { inLanguage } from '../core/speaking'
 import { findTools, type Tools } from '../programs/linux-steps'
+import { beforeRelease } from '../testing/before-release'
 import { alive, failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
 import { type HostConfig, startHost } from './host'
@@ -461,8 +462,8 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
 
     test('the texts of commands do not show in the list of processes', async () => {
       const word = crypto.randomUUID()
-      const id = await begin(B, `sleep 20 # ${word}`)
-      await Bun.sleep(300)
+      const id = await begin(B, `echo begun; sleep 20 # ${word}`)
+      await until(B, id, 'begun')
       const list = mac
         ? Bun.spawnSync(['ps', '-axww', '-o', 'args']).stdout.toString()
         : readdirSync('/proc')
@@ -769,15 +770,15 @@ describe.skipIf(!able)('answers of a server an app is developed with', () => {
   }
 
   test('so many are asked for at once, and one that is stuck does not keep the rest waiting', async () => {
-    const { t, get, took } = await serving({ atOnce: 2, asideMs: 700, inAll: 5, answerMs: 2500 })
+    const { t, get, took } = await serving({ atOnce: 2, asideMs: 300, inAll: 5, answerMs: 1200 })
     const began = performance.now()
     const held = [failure(get('/stuck')), failure(get('/stuck'))]
     const third = await took(get('/quick'))
-    expect([third > 500, third < 2000]).toEqual([true, true])
+    expect([third > 200, third < 1100]).toEqual([true, true])
     const more = Array.from({ length: 4 }, () => failure(get('/stuck')))
     expect((await Promise.all(more)).filter((r) => r === 'busy')).toEqual(['busy'])
     expect(await Promise.all(held)).toEqual(['no_server', 'no_server'])
-    expect(performance.now() - began).toBeGreaterThan(2400)
+    expect(performance.now() - began).toBeGreaterThan(1100)
     await t.stop()
   })
 
@@ -794,7 +795,9 @@ describe.skipIf(!able)('answers of a server an app is developed with', () => {
 })
 
 describe.skipIf(!able)('limits', () => {
-  const startLimited = (limits: Partial<Limits>) => started({ limits, kept: 3 })
+  // Looked at more often than usual, so that nothing here has to last for seconds.
+  const quickly = { kept: 3, lookMs: 200 }
+  const startLimited = (limits: Partial<Limits>) => started({ limits, ...quickly })
 
   test('time, commands at once, and how many ended ones are kept', async () => {
     const t = await startLimited({ commands: 2 })
@@ -825,13 +828,13 @@ describe.skipIf(!able)('limits', () => {
   }, 60_000)
 
   test('told of a lower limit, what runs keeps the one it started with; a higher one holds at once', async () => {
-    const t = await started({ kept: 3 })
+    const t = await started(quickly)
     const { begin, ended } = toolsFor(t.link)
     const tell = (set: Record<string, string>) => t.link.ask('configure', { set, origins: '' })
     await tell({ 'terminal.commands': '2', 'terminal.memory_mb': '1024' })
     const greedy = await begin(
       A,
-      `python3 -c 'import time; b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(4)'`,
+      `python3 -c 'import time; b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(1.2)'`,
     )
     await tell({ 'terminal.commands': '1', 'terminal.memory_mb': '128' })
     expect(await failure(begin(A, 'true'))).toBe('busy')
@@ -850,16 +853,15 @@ if os.fork()==0:
     print("stray=%d" % os.getpid(), flush=True)
     while not os.path.exists("go"): time.sleep(.05)
     ${work}
-  time.sleep(2)
-time.sleep(4)'`
-  const strayOf = async (t: Awaited<ReturnType<typeof started>>, work: string) => {
+  time.sleep(.8)
+time.sleep(1.2)'`
+  const strayOf = async (t: Awaited<ReturnType<typeof started>>, project: string, work: string) => {
     const { sh, begin, until, ended } = toolsFor(t.link)
-    await sh(A, 'rm -f go')
-    const id = await begin(A, stray(work))
-    const pid = Number((await until(A, id, 'stray=')).match(/stray=(\d+)/)?.[1])
-    await ended(A, id)
+    const id = await begin(project, stray(work))
+    const pid = Number((await until(project, id, 'stray=')).match(/stray=(\d+)/)?.[1])
+    await ended(project, id)
     expect(alive(pid)).toBe(true)
-    await sh(A, 'touch go')
+    await sh(project, 'touch go')
     return pid
   }
   const gone = async (pid: number) => {
@@ -867,23 +869,24 @@ time.sleep(4)'`
     return !alive(pid)
   }
 
-  test('disk and memory: what left its command is ended too', async () => {
-    const t = await startLimited({ diskMb: 50, memoryMb: 300 })
-    const { sh } = toolsFor(t.link)
-    const writer = await strayOf(
-      t,
-      '[(open("f%d" % i, "wb").write(os.urandom(4_000_000)), time.sleep(.05)) for i in range(600)]',
-    )
-    expect(await gone(writer)).toBe(true)
-    expect(readdirSync(join(t.config.workspaces, A)).length).toBeLessThan(300)
-    await sh(A, 'rm -f f*')
-    const greedy = await strayOf(t, 'b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(60)')
-    expect(await gone(greedy)).toBe(true)
-    await t.stop()
-  }, 60_000)
+  // host-counts.test.ts ends a command that fills the disk, and `memory` above one that takes too much of it.
+  beforeRelease(
+    'disk and memory: what left its command is ended too',
+    async () => {
+      const t = await startLimited({ diskMb: 50, memoryMb: 300 })
+      const [writer, greedy] = await Promise.all([
+        strayOf(t, A, '[(open("f%d" % i, "wb").write(os.urandom(4_000_000)), time.sleep(.05)) for i in range(600)]'),
+        strayOf(t, B, 'b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(60)'),
+      ])
+      expect(await Promise.all([gone(writer), gone(greedy)])).toEqual([true, true])
+      expect(readdirSync(join(t.config.workspaces, A)).length).toBeLessThan(300)
+      await t.stop()
+    },
+    60_000,
+  )
 
   test('a project nobody uses is closed; a running command or someone watching keeps it', async () => {
-    const t = await startLimited({ idleMinutes: 0.02 })
+    const t = await startLimited({ idleMinutes: 0.01 })
     const { begin, ended, sh } = toolsFor(t.link)
     const { value: shell } = await t.link.ask('shell', {
       project: A,
@@ -894,12 +897,12 @@ time.sleep(4)'`
       rulesAt: 0,
     })
     await t.link.ask('watched', { projects: [A] })
-    // It is looked at every second, and this is longer than that and the time allowed.
-    await Bun.sleep(2_500)
+    const id = await begin(B, 'sleep 1.2; echo whole')
+    // Longer than the time allowed and a look or two.
+    await Bun.sleep(1_000)
     expect((await t.link.ask('wait', { project: A, id: shell.id, ms: 0 })).value.end).toBeNull()
     await t.link.ask('watched', { projects: [] })
     expect((await ended(A, shell.id)).end?.why).toBe('idle')
-    const id = await begin(B, 'sleep 3; echo whole')
     expect((await ended(B, id)).end?.why).toBe('exited')
     expect((await sh(A, 'echo back')).out).toBe('back')
     await t.stop()

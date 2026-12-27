@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Session } from '../../core/actor'
 import type { NodeId, ProjectId } from '../../core/ids'
+import { beforeRelease } from '../../testing/before-release'
 import { cleanupTempDirs, tempDir } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 
@@ -240,18 +241,25 @@ describe('what a query cannot reach', () => {
     w.close()
   })
 
-  test('more than its share: one that never ends or fills the memory is stopped, and the next one runs', async () => {
+  const forever = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT'
+  test('more than its share: one that fills the memory is stopped, and the next one runs', async () => {
     const { w, rows, refused } = await trip()
-    const forever = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT'
-    const [endless, huge] = await Promise.all([
-      refused(`${forever} COUNT(*) FROM n`),
-      refused(`${forever} randomblob(1000000) FROM n`),
-    ])
-    expect(endless).toContain('查太久')
-    expect(huge).toMatch(/查太久|記憶體/)
+    expect(await refused(`${forever} randomblob(1000000) FROM n`)).toMatch(/查太久|記憶體/)
     expect(await rows('SELECT COUNT(*) FROM "開銷"')).toEqual([[3]])
     w.close()
   }, 30_000)
+
+  // All the time a query may take has to run out.
+  beforeRelease(
+    'more than its share: one that never ends is stopped, and the next one runs',
+    async () => {
+      const { w, rows, refused } = await trip()
+      expect(await refused(`${forever} COUNT(*) FROM n`)).toContain('查太久')
+      expect(await rows('SELECT COUNT(*) FROM "開銷"')).toEqual([[3]])
+      w.close()
+    },
+    30_000,
+  )
 
   test('a long answer stops at a size an agent can read', async () => {
     const { w, sql } = await trip()

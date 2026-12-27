@@ -4,12 +4,13 @@
  * (kinds/terminal/terminal.test.ts, work-in-place.test.ts).
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMirror } from '../apps/packages/mirror'
 import { askingFor, npmAt } from '../apps/packages/npm'
 import { templateFor } from '../apps/template'
+import { beforeRelease } from '../testing/before-release'
 import { fakeNpm } from '../testing/npm'
 import { failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
 import { hostConfig } from './config'
@@ -77,13 +78,18 @@ async function started() {
   git(dir, 'init', '-q', '--bare', '-b', 'main', bare)
   git(outside, 'init', '-q', '-b', 'main')
   /** Someone else pushes from their own computer. */
+  const main = join(bare, 'refs/heads/main')
+  let pushed = ''
   const commit = async (files: Record<string, string>, message: string) => {
-    if (existsSync(join(bare, 'refs/heads/main'))) git(outside, 'pull', '-q', '--rebase', bare, 'main')
+    // Only when a project has pushed since: each git takes its time.
+    if (existsSync(main) && readFileSync(main, 'utf8').trim() !== pushed)
+      git(outside, 'pull', '-q', '--rebase', bare, 'main')
     for (const [name, content] of Object.entries(files)) await Bun.write(join(outside, name), content)
     git(outside, 'add', '-A')
     git(outside, 'commit', '-qm', message)
     git(outside, 'push', '-q', bare, 'main')
-    return git(outside, 'rev-parse', 'HEAD')
+    pushed = git(outside, 'rev-parse', 'HEAD')
+    return pushed
   }
   const template = Object.fromEntries(templateFor(['trip'], true).map((f) => [f.path, f.content]))
   await commit({ ...template, 'a.txt': 'one\n', 'b.txt': 'one\n' }, 'first')
@@ -181,7 +187,8 @@ describe.skipIf(!able)('git from inside', () => {
   })
 
   test('what others pushed comes in by itself, and never over what is not committed or not pushed', async () => {
-    const read = async () => (await t.sh(A, 'cd app && cat a.txt b.txt; git status --porcelain')).out
+    const shown = 'cat a.txt b.txt; git status --porcelain'
+    const read = async () => (await t.sh(A, `cd app && ${shown}`)).out
     const hook = 'touch ~/hooked\n'
     await t.sh(A, `cd app && echo '${hook}' > .git/hooks/post-merge && chmod +x .git/hooks/post-merge`)
     expect(await t.checkout(A, await t.commit({ 'a.txt': 'theirs 1\n' }, 'x'))).toBe('ready')
@@ -194,8 +201,7 @@ describe.skipIf(!able)('git from inside', () => {
       ['git switch -qc try', 'git switch -q main', 'branch'],
       ['git rebase -q --exec false HEAD~1', 'git rebase --abort', 'rebasing'],
     ] as const) {
-      await t.sh(A, `cd app && ${mine}`)
-      const before = await read()
+      const before = (await t.sh(A, `cd app && { ${mine}; } > ~/said 2>&1; ${shown}`)).out
       const head = await t.commit({ 'a.txt': `theirs ${mine}\n` }, 'x')
       expect([mine, await t.checkout(A, head), await t.checkout(A, head)]).toEqual([mine, state, state])
       expect([mine, await read()]).toEqual([mine, before])
@@ -305,15 +311,16 @@ describe.skipIf(!able)('git from inside', () => {
 if os.fork() == 0:
     os.setsid()
     if os.fork() == 0:
-        time.sleep(1.5)
+        while not os.path.exists("over"): time.sleep(.02)
         r = subprocess.run(["git", "-C", "app", "ls-remote"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         open("left.txt", "wb").write(b"%d" % r.returncode)
     os._exit(0)
-time.sleep(0.5)`
+time.sleep(0.2)`
     expect((await t.sh(A, `python3 -c '${left}'`)).code).toBe(0)
     const asked = t.asks.length
     expect(
-      (await t.sh(A, 'for i in 1 2 3 4 5 6 7 8 9 10; do [ -s left.txt ] && break; sleep 0.5; done; cat left.txt')).out,
+      (await t.sh(A, 'touch over; for i in $(seq 100); do [ -s left.txt ] && break; sleep 0.05; done; cat left.txt'))
+        .out,
     ).toBe('128')
     expect(t.asks.length).toBe(asked)
   })
@@ -333,7 +340,7 @@ if os.fork() == 0:
     t.hold.answers = false
     await t.sh(A, 'touch go')
     await t.ended(A, id)
-    const said = await t.sh(A, 'for i in 1 2 3 4 5 6; do [ -s cut.txt ] && break; sleep 0.5; done; cat cut.txt')
+    const said = await t.sh(A, 'for i in $(seq 60); do [ -s cut.txt ] && break; sleep 0.05; done; cat cut.txt')
     expect([t.asks.length, said.out]).toEqual([asked + 1, '128'])
   })
 
@@ -347,7 +354,7 @@ if os.fork() == 0:
 
   test('nothing else is behind that name, and nothing else is told to aina', async () => {
     const asked = t.asks.length
-    for (const url of [
+    const urls = [
       ...['/', '/api/actions/apps.publish', '/mcp', '/healthz', '/auth/login/x', '/app.git', '/app.git/HEAD'],
       ...[
         `/git/${B}.git/info/refs?service=git-upload-pack`,
@@ -355,13 +362,10 @@ if os.fork() == 0:
         '/app.git//info/refs',
       ],
       ...['/app.git/info/refs/../../../mcp', '/app.git/info%2frefs', '/x/app.git/info/refs'],
-    ]) {
-      const { out } = await t.sh(
-        A,
-        `${ownKey}; ${curl} --path-as-is -X POST -d '{}' -H "$KEY" 'http://aina.internal${url}'`,
-      )
-      expect([url, out]).toEqual([url, '404'])
-    }
+    ]
+    const posts = urls.map((url) => `${curl} --path-as-is -X POST -d '{}' -H "$KEY" 'http://aina.internal${url}'; echo`)
+    const { out: codes } = await t.sh(A, `${ownKey}; ${posts.join('\n')}`)
+    expect(codes.split('\n').map((code, i) => [urls[i], code])).toEqual(urls.map((url) => [url, '404']))
     for (const base of ['https://aina.internal', 'http://aina.internal:3000', 'http://x.aina.internal']) {
       const { out } = await t.sh(A, `${ownKey}; ${curl} -H "$KEY" '${base}/app.git/info/refs?service=git-upload-pack'`)
       expect([base, out]).toEqual([base, expect.stringMatching(/^(000|403)$/)])
@@ -459,7 +463,7 @@ if os.fork() == 0:
     )
     const served = await t.sh(
       B,
-      'cd app/apps/trip && (vite --port 5199 > vite.log 2>&1 &) ; for i in $(seq 40); do grep -q ready vite.log && break; sleep 0.25; done; cat vite.log',
+      'cd app/apps/trip && (vite --port 5199 > vite.log 2>&1 &) ; for i in $(seq 200); do grep -q ready vite.log && break; sleep 0.05; done; cat vite.log',
     )
     expect(served.out).toContain('ready')
     // What a project installs stands beside it: its own come first, the rest is still found.
@@ -553,15 +557,24 @@ describe.skipIf(!able)('pnpm from inside', () => {
     await t.link.ask('stop', { project: A, id: shell.id })
   })
 
-  test('without npm it gives up soon and says why, and what is there still installs', async () => {
+  /** `first`: what is said before pnpm is started. */
+  async function withoutNpm(first = '') {
     t.npm.state.down = true
-    const started = performance.now()
-    const r = await t.sh(A, 'cd app && pnpm add nothing-yet')
+    const r = await t.sh(A, `cd app && ${first} pnpm add nothing-yet`)
     const again = await t.sh(A, 'cd app && rm -rf node_modules && pnpm install --frozen-lockfile && ls node_modules')
     t.npm.state.down = false
     expect([again.code, again.out]).toEqual([0, expect.stringMatching(/\nleft$/)])
-    expect(performance.now() - started).toBeLessThan(20_000)
     expect([r.code, r.out.split('現在連不到 npm').length]).toEqual([1, 2])
+  }
+
+  test('without npm it says why, and what is there still installs', () =>
+    withoutNpm('pnpm_config_fetch_retry_mintimeout=10 pnpm_config_fetch_retry_maxtimeout=10'))
+
+  // As long as pnpm waits between its tries, which the test above cuts short.
+  beforeRelease('without npm it gives up soon', async () => {
+    const started = performance.now()
+    await withoutNpm()
+    expect(performance.now() - started).toBeLessThan(20_000)
   })
 
   test('that way leads to packages and nowhere else', async () => {

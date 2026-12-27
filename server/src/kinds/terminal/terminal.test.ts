@@ -65,7 +65,8 @@ describe('who may use the terminal', () => {
   })
 
   test('losing develop, the project or the token stops what the agent runs', async () => {
-    for (const take of ['read', 'private', 'owner', 'role', 'project', 'agent', 'this agent', 'listed'] as const) {
+    const ways = ['read', 'private', 'owner', 'role', 'project', 'agent', 'this agent', 'listed'] as const
+    const stops = ways.map(async (take) => {
       const { w, run, program, project, ann, bob, agent } = await desk()
       const { id } = valueIn(await run('sleep 60'))
       await someSweeps()
@@ -81,7 +82,8 @@ describe('who may use the terminal', () => {
       else await w.ok(bob.session, 'agents.revoke', { agentId: agent.id })
       await until(() => program.stopped().includes(id))
       w.close()
-    }
+    })
+    await Promise.all(stops)
   }, 20_000)
 })
 

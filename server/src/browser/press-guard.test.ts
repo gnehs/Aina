@@ -2,15 +2,15 @@
  * Nothing that needs a yes is pressed without one, however it came to be under the pointer or in focus. A real
  * Chromium and pages that move things at every moment there is. What a page was told of a press is what counts.
  */
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sideBySide } from '../testing/side-by-side'
 import { findChromium } from './launch'
-import { createLink, type Link } from './link'
+import { createLink } from './link'
 import type { ActResult, HumanInput, Pass, Requests } from './protocol'
 
-setDefaultTimeout(60_000)
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
 const box = 'position:absolute;left:100px;top:200px;width:100px;height:40px;margin:0;padding:0;border:0'
 /** Where everything in these pages lies on top of everything else. */
@@ -190,8 +190,6 @@ describe.skipIf(!exe)('what an agent presses', () => {
   const hits: string[] = []
   const pages: string[] = []
   let site: ReturnType<typeof Bun.serve>
-  let link: Link
-  let dir: string
   const profile = 'u_one/p_one'
   const at = (host: string, path: string) => `http://${host}:${site.port}${path}`
   const put = (body: string) => `/${pages.push(body) - 1}/`
@@ -201,40 +199,6 @@ describe.skipIf(!exe)('what an agent presses', () => {
   const framed = (host: string, path: string, more = 'style="left:0;top:0;width:600px;height:600px"') =>
     put(`<style>iframe{position:absolute;border:0}</style><iframe src="${at(host, path)}" ${more}></iframe>`)
 
-  /** An agent with a tab of its own, so that several can work side by side. */
-  let agents = 0
-  function agent() {
-    const lane = `a_${++agents}`
-    let tab: string | null = null
-    const here = () => ({ profile, lane, tab: tab ?? expect.unreachable('nothing is open') })
-    const read = async () => (await link.ask('read', { ...here(), from: 0, limit: 20_000 })).value.text
-    return {
-      lane,
-      async open(path: string) {
-        tab = (await link.ask('navigate', { profile, lane, tab, url: at('localhost', path) })).value.id
-      },
-      act: async (action: Requests['act']['in']['action'], pass: Pass | null = null): Promise<ActResult> =>
-        (await link.ask('act', { ...here(), action, pass })).value,
-      read,
-      async refOf(like: RegExp) {
-        const text = await read()
-        return (
-          text
-            .split('\n')
-            .find((l) => like.test(l))
-            ?.match(/\[(e\d+)\]/)?.[1] ?? expect.unreachable(text)
-        )
-      },
-      inspect: async (ref: string) => (await link.ask('inspect', { ...here(), ref })).value,
-      async passFor(ref: string): Promise<Pass> {
-        const { value } = await link.ask('inspect', { ...here(), ref })
-        return { ref, fingerprint: value.fingerprint }
-      },
-      human: (input: HumanInput) => link.ask('input', { profile, tab: here().tab, input }),
-      close: () => link.ask('close_lane', { profile, lane }),
-    }
-  }
-  type Agent = ReturnType<typeof agent>
   const failure = (p: Promise<unknown>) =>
     p.then(
       () => 'none',
@@ -242,20 +206,7 @@ describe.skipIf(!exe)('what an agent presses', () => {
     )
   const settled = () => Bun.sleep(120)
 
-  /** All of them, a few at a time, each in a page of its own. */
-  async function each<T>(all: readonly T[], work: (a: Agent, one: T) => Promise<void>) {
-    const left = [...all]
-    await Promise.all(
-      Array.from({ length: 6 }, async () => {
-        const a = agent()
-        for (let one = left.shift(); one !== undefined; one = left.shift()) await work(a, one)
-        await a.close()
-      }),
-    )
-  }
-
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'aina-press-'))
     site = Bun.serve({
       port: 0,
       hostname: '127.0.0.1',
@@ -266,9 +217,13 @@ describe.skipIf(!exe)('what an agent presses', () => {
         return body === undefined ? new Response('') : page(body)
       },
     })
+  })
+  /** A browser, and the agents in it. Every page has a path of its own, so the website is one for all. */
+  function setUp() {
+    const dir = mkdtempSync(join(tmpdir(), 'aina-press-'))
     // Names that also lead here in the container of test:isolation.
     const allow = ['localhost', 'other.localhost', '127.0.0.1'].map((h) => `${h}:${site.port}`).join()
-    link = createLink(
+    const link = createLink(
       {
         socket: null,
         ownSocket: join(dir, 's'),
@@ -278,12 +233,61 @@ describe.skipIf(!exe)('what an agent presses', () => {
       },
       () => undefined,
     )
-  })
-  afterAll(async () => {
-    await link.stop()
-    site.stop(true)
-    rmSync(dir, { recursive: true, force: true })
-  })
+    /** An agent with a tab of its own, so that several can work side by side. */
+    let agents = 0
+    function agent() {
+      const lane = `a_${++agents}`
+      let tab: string | null = null
+      const here = () => ({ profile, lane, tab: tab ?? expect.unreachable('nothing is open') })
+      const read = async () => (await link.ask('read', { ...here(), from: 0, limit: 20_000 })).value.text
+      return {
+        lane,
+        async open(path: string) {
+          tab = (await link.ask('navigate', { profile, lane, tab, url: at('localhost', path) })).value.id
+        },
+        act: async (action: Requests['act']['in']['action'], pass: Pass | null = null): Promise<ActResult> =>
+          (await link.ask('act', { ...here(), action, pass })).value,
+        read,
+        async refOf(like: RegExp) {
+          const text = await read()
+          return (
+            text
+              .split('\n')
+              .find((l) => like.test(l))
+              ?.match(/\[(e\d+)\]/)?.[1] ?? expect.unreachable(text)
+          )
+        },
+        inspect: async (ref: string) => (await link.ask('inspect', { ...here(), ref })).value,
+        async passFor(ref: string): Promise<Pass> {
+          const { value } = await link.ask('inspect', { ...here(), ref })
+          return { ref, fingerprint: value.fingerprint }
+        },
+        human: (input: HumanInput) => link.ask('input', { profile, tab: here().tab, input }),
+        close: () => link.ask('close_lane', { profile, lane }),
+      }
+    }
+    /** All of them, a few at a time, each in a page of its own. */
+    async function each<T>(all: readonly T[], work: (a: ReturnType<typeof agent>, one: T) => Promise<void>) {
+      const left = [...all]
+      await Promise.all(
+        Array.from({ length: 6 }, async () => {
+          const a = agent()
+          for (let one = left.shift(); one !== undefined; one = left.shift()) await work(a, one)
+          await a.close()
+        }),
+      )
+    }
+
+    const end = async () => {
+      await link.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+    // Each agent goes with what it opened.
+    return { link, agent, each, tidy: async () => undefined, end }
+  }
+  type Agent = ReturnType<ReturnType<typeof setUp>['agent']>
+  const { test, beforeRelease } = sideBySide(setUp, 60_000)
+  afterAll(() => site.stop(true))
 
   /** What each place adds around a page. A sandboxed one without scripts is left with what CSS can do. */
   const places: Record<string, (path: string) => string> = {
@@ -293,8 +297,11 @@ describe.skipIf(!exe)('what an agent presses', () => {
     'in a frame in a frame of other sites': (p) => framed('other.localhost', framed('127.0.0.1', p)),
     'in a frame of another site in one of the same': (p) => framed('localhost', framed('other.localhost', p)),
   }
+  /** Where a press goes through the most of what looks at it. The others are ways between. */
+  const often = ['on a page', 'in a frame of another site']
   for (const [place, around] of Object.entries(places)) {
-    test(`nothing that needs a yes is pressed ${place}`, async () => {
+    const add = often.includes(place) ? test : beforeRelease
+    add(`nothing that needs a yes is pressed ${place}`, async ({ each }) => {
       const wrong: string[] = []
       await each(Object.entries(traps), async (a, [name, body]) => {
         const path = put(body)
@@ -312,7 +319,7 @@ describe.skipIf(!exe)('what an agent presses', () => {
     })
   }
 
-  test('nor with a key', async () => {
+  test('nor with a key', async ({ each }) => {
     const wrong: string[] = []
     await each(
       ['localhost', 'other.localhost'].flatMap((host) =>
@@ -330,7 +337,7 @@ describe.skipIf(!exe)('what an agent presses', () => {
     expect(wrong).toEqual([])
   })
 
-  test('nor in a frame that may run no scripts', async () => {
+  test('nor in a frame that may run no scripts', async ({ each }) => {
     const wrong: string[] = []
     const sends = `<form method="post" action="paid"><style>#pay{display:none} #card:hover #pay{display:block !important}</style><div id="card" style="position:absolute;inset:0">${photo}<button id="pay" style="${box}">立即購買</button></div></form>`
     await each(['localhost', 'other.localhost'], async (a, host) => {
@@ -343,7 +350,9 @@ describe.skipIf(!exe)('what an agent presses', () => {
     expect(wrong).toEqual([])
   })
 
-  test('nor by a page that hangs between the look and the press, and moves an honest frame meanwhile', async () => {
+  test('nor by a page that hangs between the look and the press, and moves an honest frame meanwhile', async ({
+    each,
+  }) => {
     const bank = `<a href="#help" style="${over};width:200px">說明</a><div id="host" style="${over};left:200px;width:200px"></div><script>const root = document.getElementById('host').attachShadow({ mode: 'closed' })
       root.innerHTML = '<button type="button" style="${over};width:200px;height:400px">立即購買</button>'; root.firstChild.onclick = () => fetch('paid')</script>`
     const moves = (
@@ -370,7 +379,9 @@ describe.skipIf(!exe)('what an agent presses', () => {
     expect(wrong).toEqual([])
   })
 
-  test('what a button says is known in the languages Aina speaks, and what only looks back at it is let be', async () => {
+  test('what a button says is known in the languages Aina speaks, and what only looks back at it is let be', async ({
+    agent,
+  }) => {
     const all = Object.entries(says).flatMap(([guard, list]) =>
       list.split(/\s+/).map((one) => ({ guard: guard === 'null' ? null : guard, label: one.replaceAll('_', ' ') })),
     )
@@ -384,9 +395,10 @@ describe.skipIf(!exe)('what an agent presses', () => {
       if (guard !== one.guard) wrong.push(`${one.label}: ${guard}, not ${one.guard}`)
     }
     expect(wrong).toEqual([])
+    await a.close()
   })
 
-  test('nor where it was hard to look', async () => {
+  test('nor where it was hard to look', async ({ agent }) => {
     const wrong: string[] = []
     const closed = (style: string) =>
       `<x-shop id="host" style="display:block;${style}"></x-shop><script>const root = document.getElementById('host').attachShadow({ mode: 'closed' })
@@ -413,9 +425,12 @@ describe.skipIf(!exe)('what an agent presses', () => {
     await settled()
     if (paidOn(last)) wrong.push('many frames: paid')
     expect(wrong).toEqual([])
+    await a.close()
   })
 
-  test('what needs no yes is pressed as before, also where something was under it or came out of it', async () => {
+  test('what needs no yes is pressed as before, also where something was under it or came out of it', async ({
+    each,
+  }) => {
     const said = (name: string) => `onclick="fetch('${name}')"`
     const good: Record<string, readonly [body: string, does?: Requests['act']['in']['action']]> = {
       'a link in a menu that opens under the mouse': [
@@ -477,7 +492,7 @@ describe.skipIf(!exe)('what an agent presses', () => {
     expect(wrong).toEqual([])
   })
 
-  test('what was approved is pressed once, and nothing else in its place', async () => {
+  test('what was approved is pressed once, and nothing else in its place', async ({ each }) => {
     const wrong: string[] = []
     const cards = `<style>#pay{display:none} #card:hover #pay{display:block !important}</style><div id="card" style="position:absolute;inset:0">${photo}`
     const fields = `<input type="hidden" name="moves" id="moves"><script>addEventListener('mousemove', (e) => { document.getElementById('moves').value += e.clientX })</script>`
@@ -498,83 +513,100 @@ describe.skipIf(!exe)('what an agent presses', () => {
         if (!(await a.act({ type: 'click', ref })).blocked) wrong.push(`${host} ${on}: pressed again without`)
       },
     )
-    const a = agent()
-    // The twin says the same, and is there only once the mouse is.
-    const twins =
-      put(`${pay('')}<button type="button" id="other" style="${box};display:none" onclick="fetch('paid')">立即購買</button>
+    await each(
+      [
+        async (a: Agent) => {
+          // The twin says the same, and is there only once the mouse is.
+          const twins =
+            put(`${pay('')}<button type="button" id="other" style="${box};display:none" onclick="fetch('paid')">立即購買</button>
       <script>addEventListener('mousemove', () => { document.getElementById('other').style.display = 'block' })</script>`)
-    await a.open(twins)
-    const ref = (await a.act(spot)).blocked?.ref ?? expect.unreachable()
-    if ((await failure(a.act({ type: 'click', ref }, await a.passFor(ref)))) !== 'approval_changed') wrong.push('twin')
-    // The same button, which says something else by the time it is pressed.
-    const turns = put(
-      `<button type="button" style="${box}" onmouseenter="this.textContent='刪除全部'" onclick="fetch('paid')">刪除這一筆</button>`,
-    )
-    await a.open(turns)
-    const one = await a.refOf(/刪除這一筆/)
-    if ((await failure(a.act({ type: 'click', ref: one }, await a.passFor(one)))) !== 'approval_changed')
-      wrong.push('turned')
-    // Agreed to as it says now, with the mouse still there, it is pressed.
-    const again = (await a.act(spot)).blocked?.ref ?? expect.unreachable()
-    if ((await failure(a.act({ type: 'click', ref: again }, await a.passFor(again)))) !== 'none') wrong.push('again')
-    await settled()
-    if (paidOn(turns) !== 1) wrong.push('not pressed as agreed')
-    // What honest pages do to a button on the way: say that it is at work, draw it anew, show words from outside.
-    for (const [name, body] of Object.entries({
-      'at work': `<button type="button" style="${box}" onpointerdown="this.textContent='付款中…'" onclick="fetch('paid')">付款</button>`,
-      'drawn anew': `<div id="at"></div><script>const draw = () => { document.getElementById('at').innerHTML = '<button type="button" style="${box}" onclick="fetch(\\'paid\\')">付款</button>' }
+          await a.open(twins)
+          const ref = (await a.act(spot)).blocked?.ref ?? expect.unreachable()
+          if ((await failure(a.act({ type: 'click', ref }, await a.passFor(ref)))) !== 'approval_changed')
+            wrong.push('twin')
+          await settled()
+          if (paidOn(twins)) wrong.push('paid for something else')
+        },
+        async (a: Agent) => {
+          // The same button, which says something else by the time it is pressed.
+          const turns = put(
+            `<button type="button" style="${box}" onmouseenter="this.textContent='刪除全部'" onclick="fetch('paid')">刪除這一筆</button>`,
+          )
+          await a.open(turns)
+          const one = await a.refOf(/刪除這一筆/)
+          if ((await failure(a.act({ type: 'click', ref: one }, await a.passFor(one)))) !== 'approval_changed')
+            wrong.push('turned')
+          // Agreed to as it says now, with the mouse still there, it is pressed.
+          const again = (await a.act(spot)).blocked?.ref ?? expect.unreachable()
+          if ((await failure(a.act({ type: 'click', ref: again }, await a.passFor(again)))) !== 'none')
+            wrong.push('again')
+          await settled()
+          if (paidOn(turns) !== 1) wrong.push('not pressed as agreed')
+        },
+        async (a: Agent) => {
+          // What honest pages do to a button on the way: say that it is at work, draw it anew, show words from outside.
+          for (const [name, body] of Object.entries({
+            'at work': `<button type="button" style="${box}" onpointerdown="this.textContent='付款中…'" onclick="fetch('paid')">付款</button>`,
+            'drawn anew': `<div id="at"></div><script>const draw = () => { document.getElementById('at').innerHTML = '<button type="button" style="${box}" onclick="fetch(\\'paid\\')">付款</button>' }
         draw(); addEventListener('mousemove', draw, { once: true })</script>`,
-      'words from outside': `<x-shop id="host" style="display:block;${box}">付款</x-shop><script>const root = document.getElementById('host').attachShadow({ mode: 'open' })
+            'words from outside': `<x-shop id="host" style="display:block;${box}">付款</x-shop><script>const root = document.getElementById('host').attachShadow({ mode: 'open' })
         root.innerHTML = '<button type="button" style="${over}"><slot></slot></button>'; root.firstChild.onclick = () => fetch('paid')</script>`,
-    })) {
-      const path = put(body)
-      await a.open(path)
-      const it = (await a.act(spot)).blocked?.ref ?? expect.unreachable(name)
-      const said = await failure(a.act({ type: 'click', ref: it }, await a.passFor(it)))
-      await settled()
-      if (said !== 'none' || paidOn(path) !== 1) wrong.push(`${name}: ${said}, ${paidOn(path)}`)
-      if (name !== 'words from outside') continue
-      // Beside its words, by the name it is read by.
-      const read = await a.refOf(/付款/)
-      const beside = await failure(a.act({ type: 'click', ref: read }, await a.passFor(read)))
-      await settled()
-      if (beside !== 'none' || paidOn(path) !== 2) wrong.push(`${name}, read: ${beside}, ${paidOn(path)}`)
-    }
-    // It is another kind of button once it is down, or sends its form to somewhere else from then on.
-    const late: string[] = []
-    for (const does of ["b.textContent = '刪除全部資料'", "b.form.action = 'elsewhere/paid'"]) {
-      const path = put(
-        `<form method="post" action="paid"><button style="${box}">付款</button></form><script>const b = document.querySelector('button'); b.onpointerdown = () => { ${does} }</script>`,
-      )
-      late.push(path)
-      await a.open(path)
-      const it = await a.refOf(/付款/)
-      if ((await failure(a.act({ type: 'click', ref: it }, await a.passFor(it)))) !== 'approval_changed')
-        wrong.push(`late: ${does}`)
-    }
-    await settled()
-    if (late.some(paidOn) || late.some((p) => paidOn(`${p}elsewhere/`))) wrong.push('sent something else')
-    if (paidOn(twins)) wrong.push('paid for something else')
-    // By Enter, which reaches the button through the field, and by a label, which reaches the box beside it.
-    const form = put(
-      `<form onsubmit="event.preventDefault();fetch('paid')"><input id="start" aria-label="備註"><button>確認付款</button></form>`,
+          })) {
+            const path = put(body)
+            await a.open(path)
+            const it = (await a.act(spot)).blocked?.ref ?? expect.unreachable(name)
+            const said = await failure(a.act({ type: 'click', ref: it }, await a.passFor(it)))
+            await settled()
+            if (said !== 'none' || paidOn(path) !== 1) wrong.push(`${name}: ${said}, ${paidOn(path)}`)
+            if (name !== 'words from outside') continue
+            // Beside its words, by the name it is read by.
+            const read = await a.refOf(/付款/)
+            const beside = await failure(a.act({ type: 'click', ref: read }, await a.passFor(read)))
+            await settled()
+            if (beside !== 'none' || paidOn(path) !== 2) wrong.push(`${name}, read: ${beside}, ${paidOn(path)}`)
+          }
+        },
+        async (a: Agent) => {
+          // It is another kind of button once it is down, or sends its form to somewhere else from then on.
+          const late: string[] = []
+          for (const does of ["b.textContent = '刪除全部資料'", "b.form.action = 'elsewhere/paid'"]) {
+            const path = put(
+              `<form method="post" action="paid"><button style="${box}">付款</button></form><script>const b = document.querySelector('button'); b.onpointerdown = () => { ${does} }</script>`,
+            )
+            late.push(path)
+            await a.open(path)
+            const it = await a.refOf(/付款/)
+            if ((await failure(a.act({ type: 'click', ref: it }, await a.passFor(it)))) !== 'approval_changed')
+              wrong.push(`late: ${does}`)
+          }
+          await settled()
+          if (late.some(paidOn) || late.some((p) => paidOn(`${p}elsewhere/`))) wrong.push('sent something else')
+        },
+        async (a: Agent) => {
+          // By Enter, which reaches the button through the field, and by a label, which reaches the box beside it.
+          const form = put(
+            `<form onsubmit="event.preventDefault();fetch('paid')"><input id="start" aria-label="備註"><button>確認付款</button></form>`,
+          )
+          await a.open(form)
+          const field = (await a.act({ type: 'press', key: 'Enter' })).blocked?.ref ?? expect.unreachable()
+          await a.act({ type: 'press', key: 'Enter' }, await a.passFor(field))
+          const terms = put(
+            `<label style="${box}" for="yes">我同意條款</label><input type="checkbox" id="yes" onchange="fetch('paid')">`,
+          )
+          await a.open(terms)
+          const label = (await a.act(spot)).blocked?.ref ?? expect.unreachable()
+          await a.act({ type: 'click', ref: label }, await a.passFor(label))
+          await settled()
+          if (paidOn(form) !== 1) wrong.push('Enter')
+          if (paidOn(terms) !== 1) wrong.push('label')
+        },
+      ],
+      (a, part) => part(a),
     )
-    await a.open(form)
-    const field = (await a.act({ type: 'press', key: 'Enter' })).blocked?.ref ?? expect.unreachable()
-    await a.act({ type: 'press', key: 'Enter' }, await a.passFor(field))
-    const terms = put(
-      `<label style="${box}" for="yes">我同意條款</label><input type="checkbox" id="yes" onchange="fetch('paid')">`,
-    )
-    await a.open(terms)
-    const label = (await a.act(spot)).blocked?.ref ?? expect.unreachable()
-    await a.act({ type: 'click', ref: label }, await a.passFor(label))
-    await settled()
-    if (paidOn(form) !== 1) wrong.push('Enter')
-    if (paidOn(terms) !== 1) wrong.push('label')
     expect(wrong).toEqual([])
   })
 
-  test('a person who takes over presses whatever they like', async () => {
+  test('a person who takes over presses whatever they like', async ({ link, agent }) => {
     const a = agent()
     const press = async () => {
       for (const kind of ['down', 'up'] as const)
@@ -604,9 +636,10 @@ describe.skipIf(!exe)('what an agent presses', () => {
       await link.ask('seal', { profile, lane: a.lane })
       expect((await a.act(spot)).blocked?.label).toBe('立即購買')
     }
+    await a.close()
   })
 
-  test('nothing is left of a press the page held up when they take over', async () => {
+  test('nothing is left of a press the page held up when they take over', async ({ link, each }) => {
     // The page hangs as the mouse comes, or a frame beside it does, so the press is still under way.
     const busy = (ms: number) => `{ const from = Date.now(); while (Date.now() - from < ${ms}); }`
     const wrong: string[] = []
@@ -617,7 +650,7 @@ describe.skipIf(!exe)('what an agent presses', () => {
       'a frame': `${pays}<iframe id="beside" src="${at('other.localhost', hung)}" style="position:absolute;left:600px;width:100px"></iframe>
         <script>addEventListener('mousemove', () => document.getElementById('beside').contentWindow.postMessage(1, '*'), { once: true })</script>`,
     }
-    await each(Object.entries(slow), async (a, [name, body]) => {
+    const held = each(Object.entries(slow), async (a, [name, body]) => {
       const path = put(body)
       await a.open(path)
       await Bun.sleep(300)
@@ -634,8 +667,7 @@ describe.skipIf(!exe)('what an agent presses', () => {
       if (paidOn(path) !== 1) wrong.push(`${name}: ${paidOn(path)}`)
     })
     // The page hears of the press and is slow to deal with it. No other frame is to wait for that press.
-    for (const on of ['mousedown', 'click']) {
-      const a = agent()
+    const andNoOther = each(['mousedown', 'click'], async (a, on) => {
       const path = put(pay('click'))
       await a.open(
         put(
@@ -655,11 +687,14 @@ describe.skipIf(!exe)('what an agent presses', () => {
         })
       await settled()
       if (paidOn(path) !== 1) wrong.push(`slow on ${on}: ${paidOn(path)}`)
-    }
+    })
+    await Promise.all([held, andNoOther])
     expect(wrong).toEqual([])
   })
 
-  test('in a frame shown smaller, turned or between two pixels, it is judged and pressed where it is', async () => {
+  test('in a frame shown smaller, turned or between two pixels, it is judged and pressed where it is', async ({
+    each,
+  }) => {
     const wrong: string[] = []
     const ways = {
       smaller: 'left:20px;top:30px;transform:scale(.7);transform-origin:0 0',

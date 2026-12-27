@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { cpSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ActionDef } from './actions/define'
 import { exampleOf, mutates } from './actions/define'
@@ -9,11 +9,11 @@ import type { Outcome } from './core/errors'
 import { idPrefix } from './core/ids'
 import { text } from './core/text'
 import { actions } from './registry'
-import { cleanupTempDirs } from './testing/tmp'
-import { createWorld } from './testing/world'
+import { cleanupTempDirs, tempDir } from './testing/tmp'
+import { createWorld, type TestAgent, type TestUser, type World } from './testing/world'
 
 // One world for every call that is refused or only reads: nothing one test does there can reach the next.
-// What may change something gets a world of its own.
+// What may change something gets a world of its own: a copy of one, which takes a third of making it anew.
 const shared: { close(): void }[] = []
 afterAll(() => {
   for (const w of shared) w.close()
@@ -123,7 +123,24 @@ test('every write an agent can make over MCP says which persona it counted for',
   w.close()
 })
 
-const onlyReads = (def: ActionDef) => def.scope === 'project' && def.effect === 'read'
+type Made = { readonly w: World; readonly ann: TestUser; readonly agent: TestAgent }
+/** Made once and closed, for `copyOf`. */
+function closed<T extends Made>(make: () => Promise<T>) {
+  let made: Promise<T> | null = null
+  return () => {
+    made ??= make().then((m) => {
+      m.w.close()
+      return m
+    })
+    return made
+  }
+}
+function copyOf(made: Made) {
+  const dir = tempDir('aina-world')
+  cpSync(made.w.dir, dir, { recursive: true })
+  const w = createWorld(dir)
+  return { w, ann: { id: made.ann.id, session: w.humanSession(made.ann.id) }, agent: w.agentSession(made.agent) }
+}
 
 /** Replaces example ids with ones from a real world, so the contract run reaches the action body. */
 function liveInput(def: ActionDef, projectId: string): Record<string, unknown> {
@@ -145,13 +162,14 @@ async function contractWorld() {
   const project = await w.createProject(ann)
   // Its own person's agent, kept out of this one project: for it the project is not there either.
   w.letAgents(ann, project, 'private')
-  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+  const agent = w.agent(ann, 'Rakazo')
   const strangers = await Promise.all(
-    [outsider.session, agent].map(async (session) => ({ session, mcp: await w.mcp(session) })),
+    [outsider.session, w.agentSession(agent)].map(async (session) => ({ session, mcp: await w.mcp(session) })),
   )
-  return { w, ann, project, strangers }
+  return { w, ann, agent, project, strangers }
 }
 const contract = once(contractWorld, (c) => c.w)
+const contractFiles = closed(contractWorld)
 
 describe('contract, for every registered action', () => {
   for (const def of actions) {
@@ -163,7 +181,9 @@ describe('contract, for every registered action', () => {
       })
 
       test('it runs once over HTTP and once over MCP and answers with an outcome', async () => {
-        const { w, ann, project } = await (onlyReads(def) ? contract() : contractWorld())
+        const made = await (mutates(def) ? contractFiles() : contract())
+        const { w, ann } = mutates(def) ? copyOf(made) : made
+        const { project } = made
         const input = { ...liveInput(def, project), reason: '契約測試' }
         const sent = wireSchema(def).shape.reason ? input : liveInput(def, project)
         const http = await w.http(ann.session, def.name, sent)
@@ -175,7 +195,7 @@ describe('contract, for every registered action', () => {
           expect(isOutcome(r.text)).toBe(true)
           await mcp.close()
         }
-        if (!onlyReads(def)) w.close()
+        if (mutates(def)) w.close()
       })
 
       if (def.scope === 'project' && def.effect === 'write') {
@@ -234,6 +254,9 @@ describe('contract, for every registered action', () => {
   }
 })
 
+const clockOf = async (w: World, { session }: TestUser, projectId: string) =>
+  (await w.ok<{ basis: number }>(session, 'projects.get', { projectId })).basis
+
 /**
  * A project with a node hidden from agents that has history on both sides of being hidden: a restore
  * point from before, a task group shared with a visible node, and a later edit by someone else.
@@ -244,7 +267,7 @@ async function hiddenWorld() {
   const bob = w.user('阿寶')
   const project = await w.createProject(ann)
   w.grant(bob, project, 'use', ann)
-  const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })).basis
+  const basis = () => clockOf(w, ann, project)
   const node = async (title: string) =>
     (
       await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
@@ -286,27 +309,28 @@ async function hiddenWorld() {
   const secretChange = changes.changes.find(
     (c) => c.groupId.startsWith('task:') && c.rows.some((r) => r.key[0] === secret),
   )
-  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
   return {
     w,
-    agent,
+    ann,
+    agent: w.agent(ann, 'Rakazo'),
     project,
     open,
     secret,
     point: point.id,
     change: secretChange?.id,
     group: secretChange?.groupId,
-    basis,
   }
 }
 
 const secretWord = '薪資機密'
 const hidden = once(hiddenWorld, (h) => h.w)
+const hiddenFiles = closed(hiddenWorld)
 
 describe('an agent never reads a hidden node through any action, error responses included', () => {
   for (const def of actions) {
     test(def.name, async () => {
-      const h = await (onlyReads(def) ? hidden() : hiddenWorld())
+      const h = await (mutates(def) ? hiddenFiles() : hidden())
+      const { w, ann, agent } = mutates(def) ? copyOf(h) : { ...h, agent: h.w.agentSession(h.agent) }
       const example = exampleOf(def)
       const fill = (target: string, basis: number) =>
         Object.fromEntries(
@@ -322,7 +346,7 @@ describe('an agent never reads a hidden node through any action, error responses
         )
       const variants: Record<string, unknown>[] = []
       for (const target of [h.secret, h.open]) {
-        for (const basis of [0, await h.basis()]) {
+        for (const basis of [0, await clockOf(w, ann, h.project)]) {
           const input = fill(target, basis)
           variants.push(input)
           if ('changeId' in input) {
@@ -331,14 +355,14 @@ describe('an agent never reads a hidden node through any action, error responses
           }
         }
       }
-      const mcp = def.mcp ? await h.w.mcp(h.agent) : null
+      const mcp = def.mcp ? await w.mcp(agent) : null
       for (const input of variants) {
         const sent = wireSchema(def).shape.reason ? { ...input, reason: '探測' } : input
-        expect((await h.w.http(h.agent, def.name, sent)).body).not.toContain(secretWord)
+        expect((await w.http(agent, def.name, sent)).body).not.toContain(secretWord)
         if (mcp && def.mcp) expect((await mcp.call(def.mcp.tool, sent)).text).not.toContain(secretWord)
       }
       await mcp?.close()
-      if (!onlyReads(def)) h.w.close()
+      if (mutates(def)) w.close()
     })
   }
 })

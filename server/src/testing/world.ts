@@ -76,9 +76,14 @@ export function createWorld(dir: string = tempDir('aina-world'), options: WorldO
     get aina() {
       return aina
     },
-    user(name: string, opts: { admin?: boolean; username?: string } = {}): TestUser {
+    /**
+     * With the `id` of someone in an earlier world, work done apart from the server finds the process that one
+     * left warm (isolate/pool.ts), which saves a third of a second.
+     */
+    user(name: string, opts: { admin?: boolean; username?: string; id?: UserId } = {}): TestUser {
       users += 1
       const id = aina.aina.createUser({
+        ...(opts.id ? { id: opts.id } : {}),
         username: opts.username ?? `user${users}`,
         name,
         isAdmin: opts.admin ?? false,

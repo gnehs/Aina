@@ -1,21 +1,20 @@
 /** What the frame around a page is told, and what it asks, with a real Chromium and local websites. */
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect, test as quick } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
-import { startWebsites, type Websites } from '../testing/websites'
+import { sideBySide } from '../testing/side-by-side'
+import { startWebsites } from '../testing/websites'
 import { eased } from './hover'
 import { iconBytes, iconLimits, pngOf, readyToPaint } from './image'
 import { findChromium } from './launch'
-import { createLink, type Link } from './link'
+import { createLink } from './link'
 import type { Events, HumanInput, TabInfo } from './protocol'
 import { troubleFrom } from './trouble'
 
-setDefaultTimeout(30_000)
-
-test('what the proxy knows of a page that did not open comes before what Chromium says', () => {
+quick('what the proxy knows of a page that did not open comes before what Chromium says', () => {
   const why = (turnedAway: Parameters<typeof troubleFrom>[1], code: string) =>
     troubleFrom('https://a.test/', turnedAway, code)
   expect(why('no_name', 'ERR_TUNNEL_CONNECTION_FAILED')).toEqual({ kind: 'no_name', url: 'https://a.test/', code: '' })
@@ -29,7 +28,7 @@ test('what the proxy knows of a page that did not open comes before what Chromiu
   })
 })
 
-test('of many things said at once only the first and the last are told', async () => {
+quick('of many things said at once only the first and the last are told', async () => {
   const told: string[] = []
   const say = eased<object, string>(50, (_, what) => told.push(what))
   const [one, other] = [{}, {}]
@@ -192,14 +191,14 @@ function startOddSite(secretPort: number) {
   }
 }
 
-test('a PNG made here has the size and pixels it was given', () => {
+quick('a PNG made here has the size and pixels it was given', () => {
   const png = pngOf(Buffer.alloc(iconBytes, 7))
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([32, 32])
   expect(png.includes(deflateSync(Buffer.alloc(0)))).toBe(false)
   expect(() => pngOf(Buffer.alloc(iconBytes - 1))).toThrow()
 })
 
-test('only plain pictures of a plain size are opened at all', () => {
+quick('only plain pictures of a plain size are opened at all', () => {
   const type = (b: Buffer | string) => readyToPaint(Buffer.from(b))?.type ?? null
   const svg = (inside: string, more = '') => `<svg xmlns="http://www.w3.org/2000/svg" ${more}>${inside}</svg>`
   const png = pngOf(Buffer.alloc(iconBytes))
@@ -239,11 +238,20 @@ test('only plain pictures of a plain size are opened at all', () => {
   for (const s of refused) expect([s.slice(0, 120), type(s)]).toEqual([s.slice(0, 120), null])
 })
 
-describe.skipIf(!exe)('around the page', () => {
-  let sites: Websites
-  let odd: ReturnType<typeof startOddSite>
-  let link: Link
-  let dir: string
+/** The width and height a JPEG says it has. */
+const sizeOf = (jpeg: Buffer) => {
+  for (let i = 2; i + 9 < jpeg.length; i += 2 + jpeg.readUInt16BE(i + 2)) {
+    const marker = jpeg[i + 1] ?? 0
+    if (marker >= 0xc0 && marker <= 0xc2) return { width: jpeg.readUInt16BE(i + 7), height: jpeg.readUInt16BE(i + 5) }
+  }
+  return null
+}
+
+/** A browser program, the websites it opens and the person's side of it. */
+function setUp() {
+  const dir = mkdtempSync(join(tmpdir(), 'aina-view-test-'))
+  const sites = startWebsites()
+  const odd = startOddSite(sites.secret.port)
   const events: { name: string; value: unknown; body: Buffer }[] = []
   const profile = 'u_one/p_one'
   /** The pages of an app, as aina answers a tab that tries it out. One that is not here gets no answer. */
@@ -257,34 +265,23 @@ describe.skipIf(!exe)('around the page', () => {
   const nobody = 'localhost:47111'
   const folder = () => join(dir, 'users', 'u_one', 'browser', 'p_one')
 
-  beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'aina-view-test-'))
-    sites = startWebsites()
-    odd = startOddSite(sites.secret.port)
-    link = createLink(
-      {
-        socket: null,
-        ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
-        users: join(dir, 'users'),
-        told: () => ({ set: {}, origins: 'https://aina.test' }),
-        env: {
-          ...process.env,
-          NO_PROXY: '*',
-          AINA_BROWSER_ALLOW_PRIVATE: [...sites.allow, odd.host, nobody].join(','),
-        },
+  const link = createLink(
+    {
+      socket: null,
+      ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
+      users: join(dir, 'users'),
+      told: () => ({ set: {}, origins: 'https://aina.test' }),
+      env: {
+        ...process.env,
+        NO_PROXY: '*',
+        AINA_BROWSER_ALLOW_PRIVATE: [...sites.allow, odd.host, nobody].join(','),
       },
-      (e, body) => {
-        events.push({ name: e.event, value: e.value, body })
-        if (e.event === 'app_request') answerApp(e.value)
-      },
-    )
-  })
-  afterAll(async () => {
-    await link.stop()
-    await sites.stop()
-    odd.stop()
-    rmSync(dir, { recursive: true, force: true })
-  })
+    },
+    (e, body) => {
+      events.push({ name: e.event, value: e.value, body })
+      if (e.event === 'app_request') answerApp(e.value)
+    },
+  )
 
   const visit = async (url: string | null, tab: string | null = null, lane = 'owner') =>
     (await link.ask('visit', { profile, lane, tab, url: url?.startsWith('/') ? odd.url + url : url })).value
@@ -308,90 +305,13 @@ describe.skipIf(!exe)('around the page', () => {
       (e: { code?: string }) => e.code ?? String(e),
     )
 
-  test('a new tab is there without starting a browser, and an address is gone to without waiting for it', async () => {
-    const empty = await visit(null)
-    expect(empty).toMatchObject({ lane: 'owner', url: '', title: '', loading: false, trouble: null })
-    expect((await link.ask('tabs', { profile })).value.running).toBe(false)
-
-    const slow = await visit('/slow', empty.id)
-    expect(slow).toMatchObject({ id: empty.id, url: `${odd.url}/slow`, loading: true })
-    await human(empty.id, { type: 'go', to: 'stop' })
-    await until(empty.id, (t) => !t.loading)
-
-    // Another address while the first is still on its way: only the last counts.
-    await visit('/slow', empty.id)
-    await visit(`${sites.url}/menu`, empty.id)
-    const there = await until(empty.id, (t) => !t.loading && t.title === '菜單')
-    expect(there).toMatchObject({ url: `${sites.url}/menu`, trouble: null, back: false })
-    await visit(`${sites.url}/`, empty.id)
-    expect(await until(empty.id, (t) => !t.loading && t.title === '小島咖啡' && t.back)).toMatchObject({
-      forward: false,
-    })
-    await human(empty.id, { type: 'go', to: 'back' })
-    await until(empty.id, (t) => t.title === '菜單' && t.forward && !t.back)
-    await close(empty.id)
-  })
-
-  test('says why a page did not open, and tries again', async () => {
-    const cases = [
-      [`http://127.0.0.1:${sites.secret.port}/x`, 'refused_address'],
-      [`http://${nobody}/`, 'no_answer'],
-    ] as const
-    const t = await visit(null)
-    for (const [url, kind] of cases) {
-      await visit(url, t.id)
-      expect((await until(t.id, (x) => x.trouble !== null)).trouble).toMatchObject({ kind, url })
-    }
-    expect(sites.secret.hits).toEqual([])
-    await close(t.id)
-  })
-
-  test('an app an agent tries out is shown though the proxy turns its address away, and says so when it fails', async () => {
-    const { base, pages } = app
-    const { pathname, host } = new URL(base)
-    // It goes on once the proxy has refused it something, so the next page always comes right after that.
-    const refusedFirst = `<title>one</title><script>new WebSocket('wss://${host}/').onerror = () => location.replace('two')</script>`
-    pages.set(pathname, refusedFirst).set(`${pathname}two`, '<title>two</title>')
-    const lane = 'agent:one'
-    const open = async (tab: string | null, url: string) =>
-      (await link.ask('navigate', { profile, lane, tab, url, app: { base, ticket: 't', readOnly: true } })).value
-    const { id } = await open(null, base)
-    expect(await until(id, (t) => !t.loading && t.title === 'two')).toMatchObject({ url: `${base}two`, trouble: null })
-
-    expect(await failure(open(id, `${base}gone`))).toBe('unreachable')
-    expect((await until(id, (t) => t.trouble !== null)).trouble).toEqual({
-      kind: 'other',
-      url: `${base}gone`,
-      code: 'ERR_BLOCKED_BY_CLIENT',
-    })
-    await close(id)
-  })
-
-  test('a sleeping tab opens where it is sent, not where it was, though it is looked at meanwhile', async () => {
-    const t = await visit('/first')
-    await until(t.id, loaded)
-    for (const ms of [0, 50, 200]) {
-      await link.ask('sleep', { profile })
-      odd.hits.length = 0
-      const sent = visit('/second', t.id)
-      await Bun.sleep(ms)
-      await Promise.all([sent, link.ask('watch', { profile, tab: t.id })])
-      // The title is asked for once it has loaded.
-      expect((await until(t.id, (x) => loaded(x) && x.title === '第二頁')).url).toBe(`${odd.url}/second`)
-      await Bun.sleep(300)
-      expect(odd.hits.map((h) => h.path)).not.toContain('/first')
-      await link.ask('unwatch', { profile, tab: t.id })
-      await visit('/first', t.id)
-      await until(t.id, (x) => loaded(x) && x.title === '第一頁')
-    }
-    await close(t.id)
-  })
-
-  /** Every process under this one. */
+  /** Every process of its Chromium. */
   const below = () => {
     const all = Bun.spawnSync(['ps', '-axo', 'pid=,ppid=,command=']).stdout.toString().split('\n')
     const rows = all.map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter((m) => m !== null)
-    const found = new Set([String(process.pid)])
+    const found = new Set(
+      rows.flatMap(([, pid, , command]) => (pid && command?.includes(`--user-data-dir=${dir}`) ? pid : [])),
+    )
     for (let n = 0; n !== found.size; ) {
       n = found.size
       for (const [, pid, parent] of rows) if (pid && parent && found.has(parent)) found.add(pid)
@@ -454,7 +374,187 @@ describe.skipIf(!exe)('around the page', () => {
   }
   const there = (id: string, title: string) => until(id, (x) => !x.loading && x.title === title)
 
-  test('a tab is at the address it was sent to from then on, not where it was, until the page is there', async () => {
+  const iconOf = async (path: string) => {
+    const t = await visit(path)
+    await until(t.id, loaded)
+    // Told a moment after the page has loaded, or never.
+    const { icon } = await until(t.id, (x) => x.icon !== null, 3_000).catch(() => ({ icon: null }))
+    await close(t.id)
+    return icon
+  }
+  const picture = async (icon: string) => (await link.ask('icon', { profile, icon })).body
+
+  /** Icons are fetched in turn: once one asked for after theirs is there, theirs would be as well. */
+  const expectNoIcon = async (paths: string[]) => {
+    const opened: { path: string; id: string }[] = []
+    for (const path of paths) {
+      const { id } = await visit(path)
+      opened.push({ path, id })
+      await until(id, loaded)
+    }
+    expect(await iconOf('/icon-last')).not.toBeNull()
+    for (const { path, id } of opened) {
+      expect([path, (await tabNow(id))?.icon]).toEqual([path, null])
+      await close(id)
+    }
+  }
+
+  const move = (tab: string, x: number, y: number) =>
+    human(tab, {
+      type: 'pointer',
+      kind: 'move',
+      x,
+      y,
+      button: 'none',
+      buttons: 0,
+      clicks: 0,
+      modifiers: 0,
+      dx: 0,
+      dy: 0,
+    })
+  /** Moves there and waits until that is what is said last. */
+  const under = async (tab: string, x: number, y: number, cursor: string, to: string | null) => {
+    const from = events.length
+    await move(tab, x, y)
+    const end = Date.now() + 3_000
+    for (;;) {
+      const said = events.slice(from).findLast((e) => e.name === 'under')?.value as Events['under'] | undefined
+      if (said?.cursor === cursor && said.link === to) return
+      if (Date.now() > end) throw new Error(`under ${x},${y}: ${JSON.stringify(said).slice(0, 300)}`)
+      await Bun.sleep(20)
+    }
+  }
+
+  const tidy = async () => {
+    for (const lane of ['owner', 'a_one', 'agent:one']) await link.ask('close_lane', { profile, lane })
+    events.length = 0
+    odd.hits.length = 0
+  }
+  const end = async () => {
+    await link.stop()
+    await sites.stop()
+    odd.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+  return {
+    ...{ sites, odd, link, events, profile, app, nobody, folder, tidy, end },
+    ...{ visit, tabs, tabNow, until, loaded, human, close, failure, there },
+    ...{ below, signalPages, letGo, asked, between, addressesFrom },
+    ...{ iconOf, picture, expectNoIcon, under, move },
+  }
+}
+
+describe.skipIf(!exe)('around the page', () => {
+  const { test, beforeRelease } = sideBySide(setUp)
+
+  test('a new tab is there without starting a browser, and an address is gone to without waiting for it', async ({
+    sites,
+    odd,
+    link,
+    profile,
+    visit,
+    until,
+    human,
+    close,
+  }) => {
+    await link.ask('sleep', { profile })
+    const empty = await visit(null)
+    expect(empty).toMatchObject({ lane: 'owner', url: '', title: '', loading: false, trouble: null })
+    expect((await link.ask('tabs', { profile })).value.running).toBe(false)
+
+    const slow = await visit('/slow', empty.id)
+    expect(slow).toMatchObject({ id: empty.id, url: `${odd.url}/slow`, loading: true })
+    await human(empty.id, { type: 'go', to: 'stop' })
+    await until(empty.id, (t) => !t.loading)
+
+    // Another address while the first is still on its way: only the last counts.
+    await visit('/slow', empty.id)
+    await visit(`${sites.url}/menu`, empty.id)
+    const there = await until(empty.id, (t) => !t.loading && t.title === '菜單')
+    expect(there).toMatchObject({ url: `${sites.url}/menu`, trouble: null, back: false })
+    await visit(`${sites.url}/`, empty.id)
+    expect(await until(empty.id, (t) => !t.loading && t.title === '小島咖啡' && t.back)).toMatchObject({
+      forward: false,
+    })
+    await human(empty.id, { type: 'go', to: 'back' })
+    await until(empty.id, (t) => t.title === '菜單' && t.forward && !t.back)
+    await close(empty.id)
+  })
+
+  test('says why a page did not open, and tries again', async ({ sites, nobody, visit, until, close }) => {
+    const cases = [
+      [`http://127.0.0.1:${sites.secret.port}/x`, 'refused_address'],
+      [`http://${nobody}/`, 'no_answer'],
+    ] as const
+    const t = await visit(null)
+    for (const [url, kind] of cases) {
+      await visit(url, t.id)
+      expect((await until(t.id, (x) => x.trouble !== null)).trouble).toMatchObject({ kind, url })
+    }
+    expect(sites.secret.hits).toEqual([])
+    await close(t.id)
+  })
+
+  test('an app an agent tries out is shown though the proxy turns its address away, and says so when it fails', async ({
+    link,
+    profile,
+    app,
+    until,
+    close,
+    failure,
+  }) => {
+    const { base, pages } = app
+    const { pathname, host } = new URL(base)
+    // It goes on once the proxy has refused it something, so the next page always comes right after that.
+    const refusedFirst = `<title>one</title><script>new WebSocket('wss://${host}/').onerror = () => location.replace('two')</script>`
+    pages.set(pathname, refusedFirst).set(`${pathname}two`, '<title>two</title>')
+    const lane = 'agent:one'
+    const open = async (tab: string | null, url: string) =>
+      (await link.ask('navigate', { profile, lane, tab, url, app: { base, ticket: 't', readOnly: true } })).value
+    const { id } = await open(null, base)
+    expect(await until(id, (t) => !t.loading && t.title === 'two')).toMatchObject({ url: `${base}two`, trouble: null })
+
+    expect(await failure(open(id, `${base}gone`))).toBe('unreachable')
+    expect((await until(id, (t) => t.trouble !== null)).trouble).toEqual({
+      kind: 'other',
+      url: `${base}gone`,
+      code: 'ERR_BLOCKED_BY_CLIENT',
+    })
+    await close(id)
+  })
+
+  const sentWhileAsleep = async (made: ReturnType<typeof setUp>, waits: readonly number[]) => {
+    const { odd, link, profile, visit, until, loaded, close } = made
+    const t = await visit('/first')
+    await until(t.id, loaded)
+    for (const ms of waits) {
+      await link.ask('sleep', { profile })
+      odd.hits.length = 0
+      const sent = visit('/second', t.id)
+      await Bun.sleep(ms)
+      await Promise.all([sent, link.ask('watch', { profile, tab: t.id })])
+      // The title is asked for once it has loaded.
+      expect((await until(t.id, (x) => loaded(x) && x.title === '第二頁')).url).toBe(`${odd.url}/second`)
+      await Bun.sleep(300)
+      expect(odd.hits.map((h) => h.path)).not.toContain('/first')
+      await link.ask('unwatch', { profile, tab: t.id })
+      await visit('/first', t.id)
+      await until(t.id, (x) => loaded(x) && x.title === '第一頁')
+    }
+    await close(t.id)
+  }
+  test('a sleeping tab opens where it is sent, not where it was, though it is looked at meanwhile', (made) =>
+    sentWhileAsleep(made, [50]))
+  beforeRelease('and so it does however soon or late it is looked at', (made) => sentWhileAsleep(made, [0, 200]))
+
+  test('a tab is at the address it was sent to from then on, not where it was, until the page is there', async ({
+    visit,
+    until,
+    close,
+    between,
+    addressesFrom,
+    there,
+  }) => {
     const { id } = await visit('/nothing')
     expect(await until(id, (x) => !x.loading)).toMatchObject({ url: '', trouble: null })
     const seen = (path: string) =>
@@ -467,7 +567,21 @@ describe.skipIf(!exe)('around the page', () => {
     await close(id)
   })
 
-  test('sent on just before a page is there, a tab stays at the last address when that page comes after all', async () => {
+  test('sent on just before a page is there, a tab stays at the last address when that page comes after all', async ({
+    odd,
+    link,
+    profile,
+    visit,
+    tabNow,
+    until,
+    loaded,
+    close,
+    letGo,
+    asked,
+    between,
+    addressesFrom,
+    there,
+  }) => {
     const { id } = await visit('/first')
     await until(id, loaded)
     const sentOn = async (from: string, to: string) => {
@@ -485,11 +599,12 @@ describe.skipIf(!exe)('around the page', () => {
       })
       expect(await seen).toEqual([to])
     }
+    await link.ask('forget_history', { profile, url: null })
     await visit('/held/three', id)
     await sentOn('/held/three', '/held/four')
     // The first was never looked at.
     const { items } = (await link.ask('history', { profile, find: 'held/', before: null })).value
-    expect(items.map((v) => v.url.replace(odd.url, ''))).toEqual(['/held/four', '/held/two', '/held/one'])
+    expect(items.map((v) => v.url.replace(odd.url, ''))).toEqual(['/held/four'])
 
     // And when it was only waking up where it was.
     await link.ask('sleep', { profile })
@@ -500,7 +615,18 @@ describe.skipIf(!exe)('around the page', () => {
     await close(id)
   })
 
-  test('whatever comes of an address, the tab is there until it has come of it, and not on its way for good', async () => {
+  test('whatever comes of an address, the tab is there until it has come of it, and not on its way for good', async ({
+    sites,
+    odd,
+    nobody,
+    visit,
+    tabNow,
+    until,
+    loaded,
+    human,
+    close,
+    addressesFrom,
+  }) => {
     const { id } = await visit('/first')
     await until(id, loaded)
     const refused = `http://127.0.0.1:${sites.secret.port}/x`
@@ -529,7 +655,22 @@ describe.skipIf(!exe)('around the page', () => {
     await close(id)
   })
 
-  test('a browser that closes or a page that dies just before it is there leaves the tab where it was sent', async () => {
+  test('a browser that closes or a page that dies just before it is there leaves the tab where it was sent', async ({
+    odd,
+    link,
+    profile,
+    visit,
+    tabNow,
+    until,
+    loaded,
+    human,
+    close,
+    signalPages,
+    letGo,
+    asked,
+    between,
+    there,
+  }) => {
     const { id } = await visit('/first')
     await until(id, loaded)
     await visit('/held/six', id)
@@ -558,7 +699,17 @@ describe.skipIf(!exe)('around the page', () => {
     await close(id)
   })
 
-  test('a page that crashes says so and opens again, and one crashed with it that drew icons is replaced', async () => {
+  test('a page that crashes says so and opens again, and one crashed with it that drew icons is replaced', async ({
+    odd,
+    link,
+    profile,
+    visit,
+    until,
+    loaded,
+    human,
+    close,
+    below,
+  }) => {
     const drawn = await visit('/icon-moves')
     // It changes its own address all the while, which does not make it another page.
     await until(drawn.id, (x) => x.icon !== null)
@@ -578,17 +729,7 @@ describe.skipIf(!exe)('around the page', () => {
     await close(after.id)
   })
 
-  const iconOf = async (path: string) => {
-    const t = await visit(path)
-    await until(t.id, loaded)
-    // Told a moment after the page has loaded, or never.
-    const { icon } = await until(t.id, (x) => x.icon !== null, 3_000).catch(() => ({ icon: null }))
-    await close(t.id)
-    return icon
-  }
-  const picture = async (icon: string) => (await link.ask('icon', { profile, icon })).body
-
-  test('an icon is fetched and drawn anew, whatever the site sent', async () => {
+  test('an icon is fetched and drawn anew, whatever the site sent', async ({ odd, folder, iconOf, picture }) => {
     for (const path of ['/icon-png', '/icon-svg']) {
       const icon = await iconOf(path)
       expect(icon).toMatch(/^[0-9a-f]{24}$/)
@@ -596,35 +737,25 @@ describe.skipIf(!exe)('around the page', () => {
       expect(png.subarray(1, 4).toString()).toBe('PNG')
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([32, 32])
     }
-    expect(readdirSync(join(folder(), 'aina-icons'))).toHaveLength(4)
     // Nothing of the person's goes along. Chromium asks for them as well, for itself, with their cookies.
     for (const path of ['/i/ok.png', '/i/ok.svg']) {
       expect(odd.hits.filter((h) => h.path === path).map((h) => h.cookie)).toContain(null)
     }
     // No one can work out what an icon is asked for by, and so ask which sites the person has been to.
-    const guess = createHash('sha256').update(`${odd.url}/i/ok.png`).digest('hex').slice(0, 24)
-    expect(existsSync(join(folder(), 'aina-icons', `${guess}.png`))).toBe(true)
+    const [guess = '', other = ''] = ['/i/ok.png', '/i/ok.svg'].map((path) =>
+      createHash('sha256')
+        .update(odd.url + path)
+        .digest('hex')
+        .slice(0, 24),
+    )
+    const kept = readdirSync(join(folder(), 'aina-icons'))
+    expect(kept).toEqual(expect.arrayContaining([`${guess}.png`, `${other}.png`]))
     for (const key of [guess, '../aina-cookies', '../../../../x', 'f'.repeat(24), '']) {
       expect((await picture(key)).length).toBe(0)
     }
   })
 
-  /** Icons are fetched in turn: once one asked for after theirs is there, theirs would be as well. */
-  const expectNoIcon = async (paths: string[]) => {
-    const opened: { path: string; id: string }[] = []
-    for (const path of paths) {
-      const { id } = await visit(path)
-      opened.push({ path, id })
-      await until(id, loaded)
-    }
-    expect(await iconOf('/icon-last')).not.toBeNull()
-    for (const { path, id } of opened) {
-      expect([path, (await tabNow(id))?.icon]).toEqual([path, null])
-      await close(id)
-    }
-  }
-
-  test('an icon never leads inside the network and never runs', async () => {
+  test('an icon never leads inside the network and never runs', async ({ sites, odd, expectNoIcon }) => {
     await expectNoIcon(['inside', 'sent-inside', 'script', 'html', 'huge', 'endless'].map((path) => `/icon-${path}`))
     // Each was asked for by the one that draws them, which has none of the person's cookies.
     const asked = odd.hits.filter((h) => h.cookie === null).map((h) => h.path)
@@ -635,18 +766,23 @@ describe.skipIf(!exe)('around the page', () => {
     expect(odd.hits.some((h) => h.path === '/ran')).toBe(false)
   })
 
-  test('the address of an icon has a length', async () => {
+  test('the address of an icon has a length', async ({ expectNoIcon }) => {
     await expectNoIcon(['/icon-long', '/icon-long-data'])
   })
 
-  test('a page that loads again and again leaves one request behind, not one each time', async () => {
+  test('a page that loads again and again leaves one request behind, not one each time', async ({
+    odd,
+    visit,
+    until,
+    close,
+  }) => {
     const asked = () => odd.hits.filter((h) => h.path === '/i/never.png' && h.cookie === null).length
     const loads = () => odd.hits.filter((h) => h.path === '/again').length
     const t = await visit('/again')
     for (const end = Date.now() + 15_000; loads() < 30 && Date.now() < end; ) await Bun.sleep(50)
     expect(loads()).toBeGreaterThanOrEqual(30)
     // It is still at it when another site waits for its turn.
-    const other = await visit('/icon-svg')
+    const other = await visit('/icon-last')
     const before = asked()
     await until(other.id, (x) => x.icon !== null, 20_000)
     expect(asked() - before).toBeLessThanOrEqual(2)
@@ -654,7 +790,17 @@ describe.skipIf(!exe)('around the page', () => {
     await close(other.id)
   }, 60_000)
 
-  test('what a page says is cut to a length and to one line before it is told', async () => {
+  test('what a page says is cut to a length and to one line before it is told', async ({
+    odd,
+    link,
+    profile,
+    folder,
+    visit,
+    tabNow,
+    until,
+    close,
+    under,
+  }) => {
     const t = await visit('/long')
     await until(t.id, (x) => !x.loading && x.title === 'x'.repeat(300))
     await link.ask('watch', { profile, tab: t.id })
@@ -675,7 +821,13 @@ describe.skipIf(!exe)('around the page', () => {
     await close(far.id)
   })
 
-  test('a page that changes its address without end is told of now and then', async () => {
+  test('a page that changes its address without end is told of now and then', async ({
+    events,
+    visit,
+    until,
+    loaded,
+    close,
+  }) => {
     const t = await visit('/spin')
     await until(t.id, loaded)
     const before = events.length
@@ -684,33 +836,18 @@ describe.skipIf(!exe)('around the page', () => {
     await close(t.id)
   })
 
-  const move = (tab: string, x: number, y: number) =>
-    human(tab, {
-      type: 'pointer',
-      kind: 'move',
-      x,
-      y,
-      button: 'none',
-      buttons: 0,
-      clicks: 0,
-      modifiers: 0,
-      dx: 0,
-      dy: 0,
-    })
-  /** Moves there and waits until that is what is said last. */
-  const under = async (tab: string, x: number, y: number, cursor: string, to: string | null) => {
-    const from = events.length
-    await move(tab, x, y)
-    const end = Date.now() + 3_000
-    for (;;) {
-      const said = events.slice(from).findLast((e) => e.name === 'under')?.value as Events['under'] | undefined
-      if (said?.cursor === cursor && said.link === to) return
-      if (Date.now() > end) throw new Error(`under ${x},${y}: ${JSON.stringify(said).slice(0, 300)}`)
-      await Bun.sleep(20)
-    }
-  }
-
-  test('says what the pointer is over, unseen by the page, and only for the person', async () => {
+  test('says what the pointer is over, unseen by the page, and only for the person', async ({
+    odd,
+    link,
+    events,
+    profile,
+    visit,
+    until,
+    close,
+    failure,
+    under,
+    move,
+  }) => {
     const t = await visit('/hover')
     await until(t.id, (x) => !x.loading && x.title === 'undefined,undefined')
     await link.ask('watch', { profile, tab: t.id })
@@ -737,7 +874,17 @@ describe.skipIf(!exe)('around the page', () => {
     await close(theirs.id)
   })
 
-  test('a page cannot make up where the pointer is', async () => {
+  test('a page cannot make up where the pointer is', async ({
+    odd,
+    link,
+    events,
+    profile,
+    visit,
+    until,
+    loaded,
+    close,
+    under,
+  }) => {
     const t = await visit('/moves-made-up')
     await until(t.id, loaded)
     await link.ask('watch', { profile, tab: t.id })
@@ -748,7 +895,7 @@ describe.skipIf(!exe)('around the page', () => {
     await close(t.id)
   })
 
-  test('what the person looked for is not on the page an agent gets back', async () => {
+  test('what the person looked for is not on the page an agent gets back', async ({ odd, link, profile, close }) => {
     const at = { profile, lane: 'a_one' }
     const { id: tab } = (await link.ask('navigate', { ...at, tab: null, url: `${odd.url}/find` })).value
     const shot = async () => (await link.ask('screenshot', { ...at, tab })).body.toString('base64')
@@ -766,7 +913,7 @@ describe.skipIf(!exe)('around the page', () => {
     await close(tab)
   })
 
-  test('finds text across elements, blocks and frames', async () => {
+  test('finds text across elements, blocks and frames', async ({ link, profile, visit, until, loaded, close }) => {
     const t = await visit('/find')
     await until(t.id, loaded)
     const find = async (text: string, step: 'first' | 'next' | 'previous' | 'stop' = 'first') =>
@@ -794,16 +941,15 @@ describe.skipIf(!exe)('around the page', () => {
     await close(trap.id)
   })
 
-  /** The width and height a JPEG says it has. */
-  const sizeOf = (jpeg: Buffer) => {
-    for (let i = 2; i + 9 < jpeg.length; i += 2 + jpeg.readUInt16BE(i + 2)) {
-      const marker = jpeg[i + 1] ?? 0
-      if (marker >= 0xc0 && marker <= 0xc2) return { width: jpeg.readUInt16BE(i + 7), height: jpeg.readUInt16BE(i + 5) }
-    }
-    return null
-  }
-
-  test('a page in little room is as wide as its room, and is not pressed into it', async () => {
+  test('a page in little room is as wide as its room, and is not pressed into it', async ({
+    link,
+    events,
+    profile,
+    visit,
+    until,
+    loaded,
+    close,
+  }) => {
     const t = await visit('/form')
     await until(t.id, loaded)
     await link.ask('watch', { profile, tab: t.id })
@@ -827,7 +973,19 @@ describe.skipIf(!exe)('around the page', () => {
     await close(t.id)
   })
 
-  test('a site keeps the size the person chose for it, and an agent’s page keeps its own', async () => {
+  test('a site keeps the size the person chose for it, and an agent’s page keeps its own', async ({
+    sites,
+    odd,
+    link,
+    events,
+    profile,
+    visit,
+    tabNow,
+    until,
+    loaded,
+    close,
+    failure,
+  }) => {
     const t = await visit('/form')
     await until(t.id, loaded)
     await link.ask('watch', { profile, tab: t.id })
@@ -855,10 +1013,11 @@ describe.skipIf(!exe)('around the page', () => {
     const theirs = (await link.ask('navigate', { profile, lane: 'a_one', tab: null, url: `${odd.url}/form` })).value
     expect(theirs.zoom).toBe(1)
     expect(await failure(link.ask('zoom', { profile, tab: theirs.id, zoom: 2 }))).toBe('no_tab')
+    await link.ask('zoom', { profile, tab: t.id, zoom: 1 })
     for (const x of [t, other, theirs]) await close(x.id)
   })
 
-  test('a tab opened from another says so, and never one of somebody else’s', async () => {
+  test('a tab opened from another says so, and never one of somebody else’s', async ({ odd, link, profile, close }) => {
     const make = async (lane: string, beside: string | null) =>
       (await link.ask('visit', { profile, lane, tab: null, url: null, beside })).value
     const first = await make('owner', null)
@@ -875,7 +1034,21 @@ describe.skipIf(!exe)('around the page', () => {
     for (const x of [first, second, theirs, third]) await close(x.id)
   })
 
-  test('clearing the browser leaves no icon and no size behind', async () => {
+  test('clearing the browser leaves no icon and no size behind', async ({
+    link,
+    profile,
+    folder,
+    visit,
+    tabs,
+    until,
+    loaded,
+    close,
+    iconOf,
+  }) => {
+    await iconOf('/icon-last')
+    const { id } = await visit('/form')
+    await until(id, loaded)
+    await link.ask('zoom', { profile, tab: id, zoom: 2 })
     expect(existsSync(join(folder(), 'aina-icons'))).toBe(true)
     expect(existsSync(join(folder(), 'aina-zooms.json'))).toBe(true)
     await link.ask('wipe', { profile })

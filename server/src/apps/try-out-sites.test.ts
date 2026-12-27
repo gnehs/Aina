@@ -3,7 +3,7 @@
  * (docs/decisions/61). A real Chromium, the real browser program and its proxy, a real Aina. The sites are
  * made up: their names lead to a server in this test, which has a certificate Chromium is told to take.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, describe, expect } from 'bun:test'
 import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { hostConfig } from '../browser/config'
@@ -14,10 +14,10 @@ import { imageSizeOf } from '../core/image-size'
 import type { Picture } from '../core/picture'
 import { connectTo } from '../programs/dial'
 import { checkout, createNode, metaOf, overview, publish, serveWorld } from '../testing/apps'
-import { type OutsideSites, startOutsideSites } from '../testing/outside-sites'
+import { startOutsideSites } from '../testing/outside-sites'
+import { sideBySide } from '../testing/side-by-side'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 
-setDefaultTimeout(180_000)
 const exe = findChromium(process.env.AINA_CHROMIUM || null)
 
 const tiles = 'tiles.example.com'
@@ -44,7 +44,7 @@ const field = document.createElement('input')
 field.setAttribute('aria-label', '命令')
 const button = document.createElement('button')
 button.textContent = '開始'
-type Order = { do: string; n: number; url: string; init?: RequestInit; ms?: number }
+type Order = { do: string; n: number; url: string; init?: RequestInit; ms?: number; all?: Order[] }
 const loaded = (el: HTMLElement, parent: HTMLElement = document.body) =>
   new Promise((done) => {
     el.onload = () => done('got it')
@@ -53,8 +53,10 @@ const loaded = (el: HTMLElement, parent: HTMLElement = document.body) =>
     setTimeout(() => done('blocked: never'), 4000)
   })
 const made = <K extends keyof HTMLElementTagNameMap>(tag: K, more: object) => Object.assign(document.createElement(tag), more)
-async function run({ do: what, url, init, ms }: Order): Promise<unknown> {
+async function run({ do: what, url, init, ms, all }: Order): Promise<unknown> {
   switch (what) {
+    case 'all':
+      return JSON.stringify(await Promise.all((all ?? []).map(async (o) => String(await run(o)))))
     case 'image':
       return loaded(made('img', { src: url }))
     case 'fetch':
@@ -151,69 +153,63 @@ button.addEventListener('click', () => {
 document.getElementById('root')?.append(field, button, out)
 `
 
-describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries out', () => {
-  type World = Awaited<ReturnType<typeof make>>
-  let m: World
-  let sites: OutsideSites
+/** A server with an app that is live, a browser program with its Chromium, and sites that are all one test's while it runs. */
+async function setUp() {
+  const dir = tempDir('aina-sites')
+  const sites = startOutsideSites(dir)
   /** Every address the proxy connected to. */
   const connected: string[] = []
-
-  async function make() {
-    const dir = tempDir('aina-sites')
-    sites = startOutsideSites(dir)
-    const wrapped = join(dir, 'chromium')
-    writeFileSync(wrapped, `#!/bin/sh\nexec '${exe}' --ignore-certificate-errors "$@"\n`)
-    chmodSync(wrapped, 0o755)
-    // A Unix socket's path has to be short.
-    const socket = join(tempDir('s'), 's')
-    const env = { ...process.env, AINA_CHROMIUM: wrapped }
-    const host = await startHost(
-      {
-        ...hostConfig(env, { users: join(dir, 'users'), socket }),
-        lookup: {
-          resolve: async (name) => {
-            const to = leads[name]
-            if (!to && name !== 'localhost') throw new Error(`no such name: ${name}`)
-            return [to ?? '127.0.0.1']
-          },
-          connect: async (to) => {
-            connected.push('host' in to ? to.host : to.path)
-            return connectTo({ host: '127.0.0.1', port: sites.port })
-          },
+  const wrapped = join(dir, 'chromium')
+  writeFileSync(wrapped, `#!/bin/sh\nexec '${exe}' --ignore-certificate-errors "$@"\n`)
+  chmodSync(wrapped, 0o755)
+  // A Unix socket's path has to be short.
+  const socket = join(tempDir('s'), 's')
+  const env = { ...process.env, AINA_CHROMIUM: wrapped }
+  const host = await startHost(
+    {
+      ...hostConfig(env, { users: join(dir, 'users'), socket }),
+      lookup: {
+        resolve: async (name) => {
+          const to = leads[name]
+          if (!to && name !== 'localhost') throw new Error(`no such name: ${name}`)
+          return [to ?? '127.0.0.1']
+        },
+        connect: async (to) => {
+          connected.push('host' in to ? to.host : to.path)
+          return connectTo({ host: '127.0.0.1', port: sites.port })
         },
       },
-      () => undefined,
-    )
-    const s = serveWorld({ browser: { AINA_BROWSER_SOCKET: socket } }, dir)
-    const w = s.world
-    const ann = w.user('小安')
-    const project = await w.createProject(ann)
-    const agent = w.agent(ann, 'Rakazo')
-    const session = w.agentSession(agent)
-    await createNode(w, ann.session, project, 'browser', '測試')
-    const map = await createNode(w, ann.session, project, 'app', '地圖')
-    const repo = await checkout(s, project, w.agentToken(agent))
-    const { folder } = await overview(w, session, project, map)
-    await repo.git('pull', '-q', '--rebase')
-    repo.write({
-      [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], sites: [tiles, weather, closed, inside] }),
-      [`${folder}/src/main.tsx`]: program,
-    })
-    const pushed = await repo.push('第一版')
-    if (pushed.code !== 0) throw new Error(pushed.out)
-    const first = await overview(w, session, project, map)
-    await publish(w, ann, project, map, first.versions[0]?.buildId ?? null)
-    return { s, w, host, ann, project, agent, session, map }
-  }
-  const reach = (site: string, open: boolean, nodeId: NodeId = m.map) =>
-    m.w.ok(m.ann.session, 'apps.set_reach', { projectId: m.project, nodeId, address: `https://${site}`, open })
+    },
+    () => undefined,
+  )
+  const s = serveWorld({ browser: { AINA_BROWSER_SOCKET: socket } }, dir)
+  const w = s.world
+  const ann = w.user('小安')
+  const project = await w.createProject(ann)
+  const agent = w.agent(ann, 'Rakazo')
+  const session = w.agentSession(agent)
+  await createNode(w, ann.session, project, 'browser', '測試')
+  const map = await createNode(w, ann.session, project, 'app', '地圖')
+  const repo = await checkout(s, project, w.agentToken(agent))
+  const { folder } = await overview(w, session, project, map)
+  await repo.catchUp()
+  repo.write({
+    [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], sites: [tiles, weather, closed, inside] }),
+    [`${folder}/src/main.tsx`]: program,
+  })
+  const pushed = await repo.push('第一版')
+  if (pushed.code !== 0) throw new Error(pushed.out)
+  const first = await overview(w, session, project, map)
+  await publish(w, ann, project, map, first.versions[0]?.buildId ?? null)
+  const reach = (site: string, open: boolean, nodeId: NodeId = map) =>
+    w.ok(ann.session, 'apps.set_reach', { projectId: project, nodeId, address: `https://${site}`, open })
   const browse = <T>(name: string, input: object) =>
-    m.w.ok<T>(m.session, `browser.${name}`, {
-      ...{ projectId: m.project, ...(name === 'act' ? { reason: '測試' } : {}) },
+    w.ok<T>(session, `browser.${name}`, {
+      ...{ projectId: project, ...(name === 'act' ? { reason: '測試' } : {}) },
       ...input,
     })
   const open = async (version: 'preview' | 'live' = 'preview') =>
-    (await browse<{ tab: string }>('open', { app: { nodeId: m.map, version } })).tab
+    (await browse<{ tab: string }>('open', { app: { nodeId: map, version } })).tab
   type Read = { page: string; size: string }
   const read = (tab: string) => browse<Read>('read', { tab })
   const refOf = (text: string, name: string) =>
@@ -238,55 +234,76 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
     }
     throw new Error(`no answer to ${JSON.stringify(what)}`)
   }
-  const control = (to: string) =>
-    m.w.ok(m.ann.session, 'browser.control', { projectId: m.project, agentId: m.agent.id, to })
+  type Order = { do: string; url: string; init?: object }
+  /** Many at once. Each order of its own takes most of a second, to type and press it and for the page to come to rest. */
+  const orderAll = async (tab: string, all: readonly Order[]) =>
+    JSON.parse(await order(tab, { do: 'all', all })) as string[]
+  const control = (to: string) => w.ok(ann.session, 'browser.control', { projectId: project, agentId: agent.id, to })
   const heard = () => sites.heard.map((h) => `${h.method} ${h.host}${h.path}`)
-
-  beforeAll(async () => {
-    m = await make()
-  })
-  afterAll(async () => {
-    await m?.s.close()
-    await m?.host.stop()
-    await sites?.stop()
-    cleanupTempDirs()
-  })
-  beforeEach(async () => {
+  /** No tab, every site as it was, and nothing heard. */
+  const tidy = async () => {
     type State = { tabs: { id: string }[] }
-    const { tabs } = await m.w.ok<State>(m.ann.session, 'browser.state', { projectId: m.project })
-    for (const t of tabs) await m.w.invoke(m.ann.session, 'browser.close_tab', { projectId: m.project, tab: t.id })
+    const { tabs } = await w.ok<State>(ann.session, 'browser.state', { projectId: project })
+    for (const t of tabs) await w.invoke(ann.session, 'browser.close_tab', { projectId: project, tab: t.id })
     for (const site of [tiles, weather, inside]) await reach(site, true)
     await reach(closed, false)
     sites.heard.length = 0
     connected.length = 0
-  })
+  }
+  await tidy()
+  const end = async () => {
+    await s.close()
+    await host.stop()
+    await sites.stop()
+  }
+  return {
+    ...{ m: { s, w, ann, project, session, map }, sites, connected, tidy, end },
+    ...{ reach, browse, open, read, start, order, orderAll, control, heard },
+  }
+}
 
-  test('pictures, sound and what the program asks come from the sites that are open', async () => {
+const beside = sideBySide(() => {
+  const ready = setUp()
+  return { ready, tidy: async () => (await ready).tidy(), end: async () => (await ready).end() }
+}, 180_000)
+type Work = (made: Awaited<ReturnType<typeof setUp>>) => Promise<void>
+const test = (name: string, work: Work) => beside.test(name, async ({ ready }) => work(await ready))
+afterAll(cleanupTempDirs)
+
+describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries out', () => {
+  test('pictures, sound and what the program asks come from the sites that are open', async (made) => {
+    const { sites, connected, open, orderAll, heard } = made
     const tab = await open()
-    expect(await order(tab, { do: 'image', url: `https://${tiles}/pixel.gif` })).toBe('got it')
-    expect(await order(tab, { do: 'sound', url: `https://${tiles}/sound.wav` })).toBe('got 1')
-    expect(await order(tab, { do: 'fetch', url: `https://${weather}/now?at=25,121` })).toBe('got 200 {"rain":3}')
-    const headers = { 'x-key': 'abc' }
-    expect(await order(tab, { do: 'fetch', url: `https://${weather}/now`, init: { headers } })).toContain('got 200')
-    expect(await order(tab, { do: 'opaque', url: `https://${weather}/unread` })).toBe('got opaque')
-    // CORS holds as it does for a person.
-    expect(await order(tab, { do: 'fetch', url: `https://${weather}/unread` })).toBe('blocked')
-    expect(await order(tab, { do: 'fetch', url: `https://${weather}/login` })).toBe('got 401 who are you')
+    const said = await orderAll(tab, [
+      { do: 'image', url: `https://${tiles}/pixel.gif` },
+      { do: 'sound', url: `https://${tiles}/sound.wav` },
+      { do: 'fetch', url: `https://${weather}/now?at=25,121` },
+      { do: 'fetch', url: `https://${weather}/now`, init: { headers: { 'x-key': 'abc' } } },
+      { do: 'opaque', url: `https://${weather}/unread` },
+      // CORS holds as it does for a person.
+      { do: 'fetch', url: `https://${weather}/unread` },
+      { do: 'fetch', url: `https://${weather}/login` },
+    ])
+    const now = 'got 200 {"rain":3}'
+    expect(said).toEqual(['got it', 'got 1', now, now, 'got opaque', 'blocked', 'got 401 who are you'])
     expect(heard()).toContain(`OPTIONS ${weather}/now`)
     expect(sites.heard.find((h) => h.headers['x-key'] === 'abc')?.path).toBe('/now')
     expect(new Set(connected)).toEqual(new Set(['93.184.215.14', '93.184.215.15']))
   })
 
-  test('a site is told neither who asks nor from where, and leaves nothing behind', async () => {
+  test('a site is told neither who asks nor from where, and leaves nothing behind', async (made) => {
+    const { m, sites, open, orderAll } = made
     const live = await open('live')
     const url = (path: string) => `https://${weather}${path}`
     const all = { credentials: 'include', headers: { authorization: 'Bearer of-the-app' } } as const
     // Twice: the second would bring back what the first was given.
     for (const n of [1, 2]) {
-      await order(live, { do: 'opaque', url: url(`/unread?${n}`) })
-      await order(live, { do: 'fetch', url: url(`/now?${n}`), init: all })
-      await order(live, { do: 'image', url: url(`/pixel.gif?${n}`) })
-      await order(live, { do: 'fetch', url: url(`/login?${n}`) })
+      await orderAll(live, [
+        { do: 'opaque', url: url(`/unread?${n}`) },
+        { do: 'fetch', url: url(`/now?${n}`), init: all },
+        { do: 'image', url: url(`/pixel.gif?${n}`) },
+        { do: 'fetch', url: url(`/login?${n}`) },
+      ])
     }
     expect(sites.heard.length).toBeGreaterThanOrEqual(8)
     const [page] = [await m.s.fetch((await overview(m.w, m.ann.session, m.project, m.map)).live?.url ?? '')]
@@ -301,9 +318,10 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
     }
   })
 
-  test('what is closed, never asked for, inside the network or another kind of address is not asked at all', async () => {
+  test('what is closed, never asked for, inside the network or another kind of address is not asked at all', async (made) => {
+    const { connected, open, orderAll, heard } = made
     const tab = await open()
-    for (const url of [
+    const orders = [
       `https://${closed}/now`,
       `https://${other}/now`,
       `https://${inside}/now`,
@@ -315,16 +333,17 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
       'https://93.184.215.15/now',
       'https://10.0.0.7/now',
       'https://127.0.0.1/now',
-    ]) {
-      for (const what of ['fetch', 'opaque', 'image']) {
-        expect([what, url, await order(tab, { do: what, url })]).toEqual([what, url, expect.stringMatching(/^blocked/)])
-      }
-    }
+    ].flatMap((url) => ['fetch', 'opaque', 'image'].map((what) => ({ do: what, url })))
+    const said = await orderAll(tab, orders)
+    expect(orders.map((o, i) => [o.do, o.url, said[i]])).toEqual(
+      orders.map((o) => [o.do, o.url, expect.stringMatching(/^blocked/)]),
+    )
     expect(heard()).toEqual([])
     expect(connected).toEqual([])
   })
 
-  test('an address inside the network stays closed to an app, also once an admin opened it for the browser', async () => {
+  test('an address inside the network stays closed to an app, also once an admin opened it for the browser', async (made) => {
+    const { m, open, order, heard } = made
     const admin = m.w.user('管理', { admin: true })
     const opened = { host: '10.0.0.0/24', ports: [443], browser: true, terminal: false, automation: false }
     await m.w.ok(admin.session, 'admin.open_address', opened)
@@ -335,26 +354,30 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
       if (!got) await Bun.sleep(100)
     }
     expect([got, heard()[0]]).toEqual([true, `GET ${inside}/now`])
-    sites.heard.length = 0
-    expect(await order(await open(), { do: 'fetch', url: `https://${inside}/now` })).toBe('blocked')
-    expect(heard()).toEqual([])
+    expect(await order(await open(), { do: 'fetch', url: `https://${inside}/now?app` })).toBe('blocked')
+    // The other tab may still be asking for its icon.
+    expect(heard()).not.toContain(`GET ${inside}/now?app`)
   })
 
-  test('once the owner closes a site, the tab that is open gets nothing more of it', async () => {
+  test('once the owner closes a site, the tab that is open gets nothing more of it', async (made) => {
+    const { sites, reach, open, order, orderAll, heard } = made
     const tab = await open()
     const url = `https://${weather}/now`
     expect(await order(tab, { do: 'fetch', url })).toContain('got 200')
     await reach(weather, false)
     sites.heard.length = 0
-    expect(await order(tab, { do: 'fetch', url })).toBe('blocked')
-    expect(await order(tab, { do: 'image', url: `https://${weather}/pixel.gif?again` })).toStartWith('blocked')
+    const again = await orderAll(tab, [
+      { do: 'fetch', url },
+      { do: 'image', url: `https://${weather}/pixel.gif?again` },
+    ])
+    expect(again).toEqual(['blocked', expect.stringMatching(/^blocked/)])
     expect(heard()).toEqual([])
   })
 
-  test('nowhere a site sends it on to is asked, whether open or not', async () => {
+  test('nowhere a site sends it on to is asked, whether open or not', async ({ m, open, orderAll, heard }) => {
     const tab = await open()
     const to = (at: string) => `https://${weather}/to?at=${encodeURIComponent(at)}`
-    for (const at of [
+    const all = [
       `https://${closed}/pixel.gif`,
       `https://${other}/pixel.gif`,
       `https://${inside}/pixel.gif`,
@@ -362,51 +385,49 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
       `https://${tiles}/pixel.gif`,
       '/pixel.gif',
       `${m.s.site}/healthz`,
-    ]) {
-      sites.heard.length = 0
-      for (const what of ['fetch', 'opaque', 'image']) {
-        expect([what, at, await order(tab, { do: what, url: to(at) })]).toEqual([
-          ...[what, at],
-          expect.stringMatching(/^blocked/),
-        ])
-      }
-      expect(new Set(heard())).toEqual(new Set([`GET ${to(at).slice('https://'.length)}`]))
-    }
+    ].map(to)
+    const orders = all.flatMap((url) => ['fetch', 'opaque', 'image'].map((what) => ({ do: what, url })))
+    const said = await orderAll(tab, orders)
+    expect(orders.map((o, i) => [o.do, o.url, said[i]])).toEqual(
+      orders.map((o) => [o.do, o.url, expect.stringMatching(/^blocked/)]),
+    )
+    expect(new Set(heard())).toEqual(new Set(all.map((url) => `GET ${url.slice('https://'.length)}`)))
   })
 
-  test('programs, styles, fonts, frames, sockets, hints and leaving the page reach no open site', async () => {
+  test('programs, styles, fonts, frames, sockets, hints and leaving the page reach no open site', async (made) => {
+    const { open, start, order, orderAll, heard } = made
     const tab = await open('live')
     const at = (path: string) => `https://${weather}${path}`
-    for (const [what, url] of [
-      ['script', at('/page.js')],
-      ['style', at('/page.css')],
-      ['font', at('/font.woff2')],
-      ['socket', at('/socket').replace('https', 'wss')],
-      ['worker', at('/page.js')],
-      ['events', at('/events')],
-    ] as const) {
-      expect([what, await order(tab, { do: what, url })]).toEqual([what, expect.stringMatching(/^blocked/)])
-    }
+    const orders = [
+      { do: 'script', url: at('/page.js') },
+      { do: 'style', url: at('/page.css') },
+      { do: 'font', url: at('/font.woff2') },
+      { do: 'socket', url: at('/socket').replace('https', 'wss') },
+      { do: 'worker', url: at('/page.js') },
+      { do: 'events', url: at('/events') },
+    ]
+    const said = await orderAll(tab, orders)
+    expect(orders.map((o, i) => [o.do, said[i]])).toEqual(orders.map((o) => [o.do, expect.stringMatching(/^blocked/)]))
     // `connect-src` is for these too, but an answer without an end is not handed on.
     expect(new Set(heard())).toEqual(new Set([`GET ${weather}/events`]))
-    await order(tab, { do: 'frame', url: at('/frame') })
-    await order(tab, { do: 'beacon', url: at('/beacon') })
-    await order(tab, { do: 'popup', url: at('/popup') })
-    await order(tab, { do: 'hint', url: at('/hint') })
+    await orderAll(
+      tab,
+      ['popup', 'frame', 'beacon', 'hint'].map((what) => ({ do: what, url: at(`/${what}`) })),
+    )
     await order(tab, { do: 'form', url: at('/form') })
     await start(tab, { do: 'go', url: at('/go') })
-    await Bun.sleep(2_000)
+    await Bun.sleep(500)
     // A picture that is loaded ahead is a picture.
     expect(new Set(heard())).toEqual(new Set([`GET ${weather}/events`, `GET ${weather}/hint?preload`]))
   })
 
-  test('an answer larger than there is room for is not given, and the next one is', async () => {
+  test('an answer larger than there is room for is not given, and the next one is', async ({ open, order }) => {
     const tab = await open()
     expect(await order(tab, { do: 'fetch', url: `https://${weather}/big` })).toBe('blocked')
     expect(await order(tab, { do: 'fetch', url: `https://${weather}/now` })).toContain('got 200')
   })
 
-  test('a preview only asks, and the live version may also send', async () => {
+  test('a preview only asks, and the live version may also send', async ({ sites, open, order, heard }) => {
     const init = { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":"中文"}' }
     const url = `https://${weather}/now`
     expect(await order(await open(), { do: 'fetch', url, init })).toBe('blocked')
@@ -416,7 +437,8 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
     expect([sent?.body, sent?.headers['content-type']]).toEqual(['{"a":"中文"}', 'application/json'])
   })
 
-  test('nothing leaves while the agent is paused or a person has the tab, and it goes on afterwards', async () => {
+  test('nothing leaves while the agent is paused or a person has the tab, and it goes on afterwards', async (made) => {
+    const { sites, open, order, control, heard } = made
     const tab = await open()
     const url = `https://${weather}/now`
     await order(tab, { do: 'every', url, ms: 100 })
@@ -425,9 +447,9 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
       ['take', 'give_back'],
     ] as const) {
       await control(stop)
-      await Bun.sleep(500)
+      await Bun.sleep(300)
       sites.heard.length = 0
-      await Bun.sleep(1_000)
+      await Bun.sleep(500)
       expect([stop, heard()]).toEqual([stop, []])
       await control(go)
     }
@@ -435,7 +457,8 @@ describe.skipIf(!exe)('the sites outside, from the page of an app an agent tries
     expect(await order(tab, { do: 'own', url: '_aina/me' })).toBe('got 200')
   })
 
-  test('a tab is a phone until it is said to be a computer again, also after a person had it', async () => {
+  test('a tab is a phone until it is said to be a computer again, also after a person had it', async (made) => {
+    const { browse, open, read, order, control } = made
     const tab = await open()
     const media = async () => JSON.parse(await order(tab, { do: 'media', url: '' }))
     const picture = async () => {

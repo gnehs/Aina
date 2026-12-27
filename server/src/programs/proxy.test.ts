@@ -118,13 +118,22 @@ describe('proxy', () => {
     return p
   }
   const proxy = async (rules: Rules) => (await start(rules)).port
-  /** Sends exact bytes and answers with everything that came back. */
-  const raw = (port: number, bytes: string) =>
+  /** Whether all of the answer is there, for a request after which nothing else is asked. */
+  const isWhole = (request: string, got: string) => {
+    const end = got.indexOf('\r\n\r\n') + 4
+    if (end < 4) return false
+    if (request.startsWith('CONNECT')) return got.startsWith('HTTP/1.1 200')
+    const length = got.slice(0, end).match(/\r\ncontent-length: (\d+)/i)?.[1]
+    return request.startsWith('GET') && length !== undefined && got.length - end >= Number(length)
+  }
+  /** Sends exact bytes and answers with everything that came back. `hold`: until the other side ends it. */
+  const raw = (port: number, bytes: string, { hold = false } = {}) =>
     new Promise<string>((resolve) => {
       let got = ''
       const s = connect(port, '127.0.0.1', () => s.write(bytes))
       s.on('data', (d) => {
         got += d
+        if (!hold && isWhole(bytes, got)) s.destroy()
       })
       s.on('error', () => undefined)
       s.once('close', () => resolve(got))
@@ -412,9 +421,9 @@ describe('proxy', () => {
     })
 
     test('closing one ends the connections it had opened, and no others', async () => {
-      const held: { closed: boolean }[] = []
+      const held: { closed: boolean; end: () => unknown }[] = []
       const server = createServer((s) => {
-        const h = { closed: false }
+        const h = { closed: false, end: () => s.destroy() }
         held.push(h)
         s.on('error', () => undefined)
         s.once('close', () => {
@@ -426,12 +435,13 @@ describe('proxy', () => {
       const at = (server.address() as AddressInfo).port
       let opened: OpenedAddress[] = ['a.test', 'b.test'].map((host) => ({ host, ports: [at] }))
       const p = await start({ ...anyway, opened: () => opened })
-      const [a, b] = ['a.test', 'b.test'].map((host) => raw(p.port, tunnel(`${host}:${at}`)))
+      const [a, b] = ['a.test', 'b.test'].map((host) => raw(p.port, tunnel(`${host}:${at}`), { hold: true }))
       while (held.length < 2) await Bun.sleep(5)
       opened = [{ host: 'b.test', ports: [at] }]
       await p.recheck()
       expect(await a).toStartWith('HTTP/1.1 200')
       expect(held.filter((h) => h.closed).length).toBe(1)
+      for (const h of held) h.end()
       await b
     })
   })

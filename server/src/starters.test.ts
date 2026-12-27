@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { acceptInvite, issueInvite } from './auth/invites'
 import { completeSetup, issueLink, sessionFromLogin } from './auth/logins'
 import type { Session } from './core/actor'
-import type { ProjectId } from './core/ids'
+import { newId, type ProjectId } from './core/ids'
 import { languages } from './core/languages'
 import { inLanguage } from './core/speaking'
 import { addDays, dayIn } from './core/starters/dates'
@@ -105,9 +105,12 @@ test('SSO gives them on the first login; a person SCIM sent has nothing until th
   await idp.stop()
 }, 30_000)
 
+/** The same person in every test, for whom apps are built in one process. */
+const annId = newId.user()
+
 async function fresh() {
   const w = createWorld()
-  const ann = w.user('小安')
+  const ann = w.user('小安', { id: annId })
   return { w, ann }
 }
 

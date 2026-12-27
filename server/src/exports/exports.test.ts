@@ -3,6 +3,7 @@ import { createWriteStream } from 'node:fs'
 import { join } from 'node:path'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
+import { newId } from '../core/ids'
 import { openDb } from '../store/sqlite'
 import { createNode } from '../testing/apps'
 import { filesClient } from '../testing/files'
@@ -24,9 +25,12 @@ type Workbook = {
   resources: { name: string; data: string }[]
 }
 
+/** The same person in every test, for whom files are read and written in one process of each kind. */
+const annId = newId.user()
+
 async function setup() {
   const w = createWorld()
-  const ann = w.user('小安')
+  const ann = w.user('小安', { id: annId })
   const projectId = await w.createProject(ann)
   const files = filesClient(w, ann, projectId)
   const basis = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis

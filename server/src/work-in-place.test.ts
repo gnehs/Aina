@@ -93,7 +93,7 @@ async function inside(npm?: string) {
   const appNow = () => overview(w, session, project, app)
   const spent = () => door.expire([...keys.keys()].at(-1) ?? '')
   const more = { app, clone, main, git, gitOf, command, commit, appNow, during, from, spent, packages, said }
-  return { ...d, ...more, closed: () => open.splice(0) }
+  return { ...d, ...more }
 }
 type Inside = Awaited<ReturnType<typeof inside>>
 
@@ -274,14 +274,14 @@ describe('the repo at ~/app', () => {
   test('making it ready counts as part of the wait', async () => {
     const { w, run, project, session, program } = await desk()
     await createNode(w, session, project, 'app', '記帳')
-    program.meanwhile = (name) => (name === 'checkout' ? Bun.sleep(600) : undefined)
+    program.meanwhile = (name) => (name === 'checkout' ? Bun.sleep(200) : undefined)
     const waited = async (waitSeconds: number) => {
       await run('ls', { waitSeconds })
       return Number(program.calls.findLast((c) => c.name === 'wait')?.input.ms)
     }
     expect(await waited(0)).toBe(0)
     const left = await waited(2)
-    expect([left > 0, left <= 1_400]).toEqual([true, true])
+    expect([left > 0, left <= 1_800]).toEqual([true, true])
     w.close()
   })
 
@@ -316,7 +316,7 @@ const losses: Record<string, (d: Inside) => unknown> = {
 describe('git from inside is refused at once, and says nothing of why', () => {
   for (const [how, lose] of Object.entries(losses)) {
     test(`${how}: before it asks, and while a push is on its way`, async () => {
-      for (const late of [false, true]) {
+      const tried = [false, true].map(async (late) => {
         const d = await inside()
         const { git, commit, during } = d
         const repo = d.w.aina.paths.project(d.project).appRepo
@@ -332,8 +332,8 @@ describe('git from inside is refused at once, and says nothing of why', () => {
         expect(pushed.out).not.toContain('記帳')
         expect(await git('fetch')).toMatchObject({ code: 128 })
         expect(await head()).toBe(before)
-        for (const close of d.closed()) await close()
-      }
+      })
+      await Promise.all(tried)
     }, 30_000)
   }
 })
@@ -407,7 +407,7 @@ describe('npm from inside', () => {
   }
   for (const [how, lose] of Object.entries(all)) {
     test(`${how}: refused at once, and also what npm was already asked for`, async () => {
-      for (const late of [false, true]) {
+      const tried = [false, true].map(async (late) => {
         const d = await withNpm()
         expect((await d.packages('left')).status).toBe(200)
         const asked = d.npm.asked.length
@@ -426,8 +426,8 @@ describe('npm from inside', () => {
           ...(how === 'paused' ? [403, `${text.terminal.rules.paused}\n`] : [404, text.terminal.npm.notAllowed]),
         ])
         expect(d.npm.asked.length).toBe(asked + (late ? 1 : 0))
-        for (const close of d.closed()) await close()
-      }
+      })
+      await Promise.all(tried)
     }, 30_000)
   }
 

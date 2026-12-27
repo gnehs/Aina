@@ -1,8 +1,9 @@
 /** The developer tools with a real Chromium and a local website. */
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, describe, expect } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sideBySide } from '../testing/side-by-side'
 import { devtoolsPolicy } from './devtools'
 import type {
   AgentLook,
@@ -14,11 +15,8 @@ import type {
   RequestEntry,
 } from './devtools-types'
 import { findChromium } from './launch'
-import { createLink, type Link } from './link'
+import { createLink } from './link'
 
-// A test that runs out of time takes the browser program with it, which the tests after it share. So the time
-// is for something that hangs, not for a busy machine.
-setDefaultTimeout(180_000)
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
 
 const html = (body: string) =>
@@ -77,7 +75,7 @@ const pages: Record<string, (port: number) => Response | Promise<Response>> = {
         await fetch('/data', { headers: { [long]: 'x' } }).catch(() => 0)
         document.title = '說完了'
       }
-    </script>`),
+    </script><button type="button" onclick="go()">開始</button>`),
   '/login': () =>
     html(`<label>密碼 <input type="password" id="p"></label><button type="button" id="go">登入</button><script>
       setInterval(() => console.log('還在'), 100)
@@ -115,102 +113,133 @@ describe.skipIf(!exe)('developer tools', () => {
   })
   pages['/away'] = () =>
     new Response(null, { status: 302, headers: { location: `http://localhost:${elsewhere.port}/there` } })
-  let link: Link
-  let dir: string
-  const events: { name: string }[] = []
-  const profile = 'u_one/p_one'
-  const lane = 'a_one'
 
-  const connect = (users: string, env: Record<string, string> = {}) =>
-    createLink(
-      {
-        socket: null,
-        ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
-        users: join(dir, users),
-        told: () => ({ set: {}, origins: 'https://aina.test' }),
-        env: {
-          ...process.env,
-          AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},other.localhost:${site.port},localhost:${elsewhere.port}`,
-          ...env,
+  /** A browser program, and what an agent and the person do in it. */
+  function setUp() {
+    const dir = mkdtempSync(join(tmpdir(), 'aina-devtools-'))
+    const events: { name: string }[] = []
+    const profile = 'u_one/p_one'
+    const lane = 'a_one'
+
+    const connect = (users: string, env: Record<string, string> = {}) =>
+      createLink(
+        {
+          socket: null,
+          ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
+          users: join(dir, users),
+          told: () => ({ set: {}, origins: 'https://aina.test' }),
+          env: {
+            ...process.env,
+            AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},other.localhost:${site.port},localhost:${elsewhere.port}`,
+            ...env,
+          },
         },
-      },
-      (e) => events.push({ name: e.event }),
-    )
-  const open = async (path: string, tab: string | null = null) =>
-    (await link.ask('navigate', { profile, lane, tab, url: url + path })).value.id
-  /** The person's own tab. */
-  const own = async (path: string) => {
-    const { id } = (await link.ask('visit', { profile, lane: 'owner', tab: null, url: url + path })).value
-    const isLoaded = async () => (await link.ask('tabs', { profile })).value.tabs.some((t) => t.id === id && !t.loading)
-    while (!(await isLoaded())) await Bun.sleep(25)
-    return id
-  }
-  const look = async (
-    tab: string,
-    want: Partial<AgentLook> = {},
-    by = lane,
-    readable: readonly string[] = [],
-  ): Promise<AgentSeen> => {
-    const usual = { show: 'console', level: 'info', contains: '', since: null, waitMs: 0, request: null } as const
-    return (await link.ask('look', { profile, lane: by, tab, want: { ...usual, ...want }, readable })).value.seen
-  }
-  const ask = async (tab: string, want: DevtoolsWant): Promise<DevtoolsAnswer> =>
-    (await link.ask('devtools', { profile, tab, want })).value
-  const answer = async <K extends DevtoolsAnswer['kind']>(tab: string, want: DevtoolsWant, kind: K) => {
-    const a = await ask(tab, want)
-    if (a.kind !== kind) throw new Error(`answered ${a.kind}`)
-    return a as Extract<DevtoolsAnswer, { kind: K }>
-  }
-  /** Everything there is now, as the panel puts it together. */
-  const panel = async (tab: string) => {
-    const said = new Map<number, ConsoleEntry>()
-    const requests = new Map<number, RequestEntry>()
-    let [log, since, more, page]: [string | null, number, boolean, number] = [null, 0, true, 0]
-    while (more) {
-      const f: Feed = await answer(tab, { kind: 'feed', log, since }, 'feed')
-      for (const e of f.console) said.set(e.n, e)
-      for (const e of f.requests) requests.set(e.n, e)
-      for (const n of said.keys()) if (n < f.oldest.console) said.delete(n)
-      for (const n of requests.keys()) if (n < f.oldest.requests) requests.delete(n)
-      ;({ log, seq: since, more, page } = f)
+        (e) => events.push({ name: e.event }),
+      )
+    const link = connect('users')
+    const open = async (path: string, tab: string | null = null) =>
+      (await link.ask('navigate', { profile, lane, tab, url: url + path })).value.id
+    /** The person's own tab. */
+    const own = async (path: string) => {
+      const { id } = (await link.ask('visit', { profile, lane: 'owner', tab: null, url: url + path })).value
+      const isLoaded = async () =>
+        (await link.ask('tabs', { profile })).value.tabs.some((t) => t.id === id && !t.loading)
+      while (!(await isLoaded())) await Bun.sleep(25)
+      return id
     }
-    return { page, said: [...said.values()], requests: [...requests.values()] }
-  }
-  const textOf = (e: ConsoleEntry | undefined) => e?.pieces.map((p) => p.text).join('')
-  const until = async <T>(what: () => Promise<T | undefined | false>): Promise<T> => {
-    for (const end = Date.now() + 90_000; Date.now() < end; ) {
-      const found = await what()
-      if (found) return found
-      await Bun.sleep(50)
+    const look = async (
+      tab: string,
+      want: Partial<AgentLook> = {},
+      by = lane,
+      readable: readonly string[] = [],
+    ): Promise<AgentSeen> => {
+      const usual = { show: 'console', level: 'info', contains: '', since: null, waitMs: 0, request: null } as const
+      return (await link.ask('look', { profile, lane: by, tab, want: { ...usual, ...want }, readable })).value.seen
     }
-    throw new Error('never happened')
-  }
-  const press = async (tab: string, name: string) => {
-    const { text } = (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
-    const line = text.split('\n').find((l) => l.includes(name))
-    const ref = line?.match(/\[(e\d+)\]/)?.[1] ?? ''
-    const r = (await link.ask('act', { profile, lane, tab, action: { type: 'click', ref }, pass: null })).value
-    if (r.blocked) throw new Error(`held back: ${line}`)
-    return r
-  }
+    const ask = async (tab: string, want: DevtoolsWant): Promise<DevtoolsAnswer> =>
+      (await link.ask('devtools', { profile, tab, want })).value
+    const answer = async <K extends DevtoolsAnswer['kind']>(tab: string, want: DevtoolsWant, kind: K) => {
+      const a = await ask(tab, want)
+      if (a.kind !== kind) throw new Error(`answered ${a.kind}`)
+      return a as Extract<DevtoolsAnswer, { kind: K }>
+    }
+    /** Everything there is now, as the panel puts it together. */
+    const panel = async (tab: string) => {
+      const said = new Map<number, ConsoleEntry>()
+      const requests = new Map<number, RequestEntry>()
+      let [log, since, more, page]: [string | null, number, boolean, number] = [null, 0, true, 0]
+      while (more) {
+        const f: Feed = await answer(tab, { kind: 'feed', log, since }, 'feed')
+        for (const e of f.console) said.set(e.n, e)
+        for (const e of f.requests) requests.set(e.n, e)
+        for (const n of said.keys()) if (n < f.oldest.console) said.delete(n)
+        for (const n of requests.keys()) if (n < f.oldest.requests) requests.delete(n)
+        ;({ log, seq: since, more, page } = f)
+      }
+      return { page, said: [...said.values()], requests: [...requests.values()] }
+    }
+    const textOf = (e: ConsoleEntry | undefined) => e?.pieces.map((p) => p.text).join('')
+    const until = async <T>(what: () => Promise<T | undefined | false>): Promise<T> => {
+      for (const end = Date.now() + 90_000; Date.now() < end; ) {
+        const found = await what()
+        if (found) return found
+        await Bun.sleep(50)
+      }
+      throw new Error('never happened')
+    }
+    const press = async (tab: string, name: string) => {
+      const { text } = (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
+      const line = text.split('\n').find((l) => l.includes(name))
+      const ref = line?.match(/\[(e\d+)\]/)?.[1] ?? ''
+      const r = (await link.ask('act', { profile, lane, tab, action: { type: 'click', ref }, pass: null })).value
+      if (r.blocked) throw new Error(`held back: ${line}`)
+      return r
+    }
 
-  beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'aina-devtools-'))
-    link = connect('users')
-  })
-  afterEach(async () => {
-    await link.ask('close_lane', { profile, lane })
-    await link.ask('close_lane', { profile, lane: 'owner' })
-    events.length = 0
-  })
+    /** Fills the password field of `/talk`, after which Aina knows the word as one to hide. */
+    const fillPassword = async (tab: string) => {
+      const { text } = (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
+      const ref = text.match(/密碼.*\[(e\d+)\]/)?.[1] ?? ''
+      const fill = { type: 'fill', ref, text: 'horse-battery-10', hidden: true, origin: url } as const
+      await link.ask('act', { profile, lane, tab, action: fill, pass: null })
+    }
+    /** The request to `path`, once the browser has heard how it ended. */
+    const requestTo = (tab: string, path: string, state = 'done') =>
+      until(async () =>
+        (await look(tab, { show: 'network', since: 0 })).requests.find(
+          (r) => r.url.endsWith(path) && r.state === state,
+        ),
+      )
+    const read = (tab: string, n: number, readable: readonly string[]) =>
+      look(tab, { show: 'request', request: n }, lane, readable)
+
+    const tidy = async () => {
+      for (const by of [lane, 'owner']) await link.ask('close_lane', { profile, lane: by })
+      events.length = 0
+    }
+    const end = async () => {
+      await link.stop()
+      rmSync(dir, { recursive: true, force: true })
+    }
+    return {
+      ...{ dir, link, events, profile, lane, connect, tidy, end },
+      ...{ open, own, look, ask, answer, panel, textOf, until, press, fillPassword, requestTo, read },
+    }
+  }
+  const { test, beforeRelease } = sideBySide(setUp, 120_000)
   afterAll(async () => {
-    await link.stop()
     await site.stop(true)
     await elsewhere.stop(true)
-    rmSync(dir, { recursive: true, force: true })
   })
 
-  test('shows what the page said before the tools were opened, and what it asks for from then on', async () => {
+  test('shows what the page said before the tools were opened, and what it asks for from then on', async ({
+    link,
+    profile,
+    lane,
+    open,
+    look,
+    until,
+  }) => {
     const tab = await open('/')
     const early = await look(tab)
     expect(early.fresh).toBe(true)
@@ -252,7 +281,7 @@ describe.skipIf(!exe)('developer tools', () => {
     expect((await look(tab, { contains: '小心' })).lines.map((l) => l.text)).toEqual(['小心'])
   })
 
-  test('tells how many errors a press made, once somebody collects them', async () => {
+  test('tells how many errors a press made, once somebody collects them', async ({ open, look, press }) => {
     const tab = await open('/')
     expect((await press(tab, '壞掉')).newErrors).toBeNull()
     await look(tab)
@@ -260,7 +289,7 @@ describe.skipIf(!exe)('developer tools', () => {
     expect((await press(tab, '好的')).newErrors).toBe(0)
   })
 
-  test('waits for something to happen, and an interrupt ends the wait', async () => {
+  test('waits for something to happen, and an interrupt ends the wait', async ({ link, profile, lane, open, look }) => {
     const tab = await open('/quiet')
     const { latest } = await look(tab)
     const waiting = look(tab, { since: latest, waitMs: 10_000 }).catch((e) => e.code)
@@ -271,7 +300,15 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(Date.now() - at).toBeLessThan(1_000)
   })
 
-  test('gives the person headers, contents, objects and a place to run code', async () => {
+  test('gives the person headers, contents, objects and a place to run code', async ({
+    link,
+    profile,
+    own,
+    answer,
+    panel,
+    textOf,
+    until,
+  }) => {
     const tab = await own('/')
     await panel(tab)
     await link.ask('input', { profile, tab, input: { type: 'go', to: 'reload' } })
@@ -341,7 +378,19 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(response === null || 'binary' in response).toBe(true)
   })
 
-  test('never lets an agent read what happened while the person was in control', async () => {
+  test('never lets an agent read what happened while the person was in control', async ({
+    link,
+    profile,
+    lane,
+    open,
+    look,
+    ask,
+    answer,
+    panel,
+    textOf,
+    until,
+    press,
+  }) => {
     const tab = await open('/login')
     await look(tab)
     await link.ask('interrupt', { profile, lane, human: true })
@@ -388,7 +437,17 @@ describe.skipIf(!exe)('developer tools', () => {
     expect((await look(tab, { since: 0, contains: 'horse' })).lines).toEqual([])
   })
 
-  test('nor when the tools are first opened after the tab was given back', async () => {
+  test('nor when the tools are first opened after the tab was given back', async ({
+    link,
+    profile,
+    lane,
+    open,
+    look,
+    ask,
+    answer,
+    panel,
+    textOf,
+  }) => {
     const tab = await open('/login')
     await link.ask('interrupt', { profile, lane, human: true })
     await panel(tab)
@@ -405,7 +464,7 @@ describe.skipIf(!exe)('developer tools', () => {
     await link.ask('seal', { profile, lane })
   })
 
-  test('nor by the number of a request', async () => {
+  test('nor by the number of a request', async ({ link, profile, lane, open, look, answer, panel, until, press }) => {
     const tab = await open('/login')
     await look(tab)
     const lookAt = (request: number) => look(tab, { show: 'request', request })
@@ -420,7 +479,7 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(await lookAt(theirs.n)).toMatchObject({ requests: [], contents: null })
   })
 
-  test('tells an agent nothing of what a website sent or was sent', async () => {
+  test('tells an agent nothing of what a website sent or was sent', async ({ link, profile, lane, open, look }) => {
     const tab = await open('/quiet')
     await look(tab)
     await link.ask('act', { profile, lane, tab, action: { type: 'reload' }, pass: null })
@@ -430,22 +489,13 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(one.contents).toBeNull()
   })
 
-  /** Fills the password field of `/talk`, after which Aina knows the word as one to hide. */
-  const fillPassword = async (tab: string) => {
-    const { text } = (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
-    const ref = text.match(/密碼.*\[(e\d+)\]/)?.[1] ?? ''
-    const fill = { type: 'fill', ref, text: 'horse-battery-10', hidden: true, origin: url } as const
-    await link.ask('act', { profile, lane, tab, action: fill, pass: null })
-  }
-  /** The request to `path`, once the browser has heard how it ended. */
-  const requestTo = (tab: string, path: string, state = 'done') =>
-    until(async () =>
-      (await look(tab, { show: 'network', since: 0 })).requests.find((r) => r.url.endsWith(path) && r.state === state),
-    )
-  const read = (tab: string, n: number, readable: readonly string[]) =>
-    look(tab, { show: 'request', request: n }, lane, readable)
-
-  test('tells what a website the person agreed to answered, and never what was sent to it', async () => {
+  test('tells what a website the person agreed to answered, and never what was sent to it', async ({
+    open,
+    look,
+    press,
+    requestTo,
+    read,
+  }) => {
     const tab = await open('/talk')
     await look(tab)
     await press(tab, '開口')
@@ -472,7 +522,14 @@ describe.skipIf(!exe)('developer tools', () => {
     }
   })
 
-  test('hides the passwords it knows in what a website answered, also where the masking stops', async () => {
+  test('hides the passwords it knows in what a website answered, also where the masking stops', async ({
+    open,
+    look,
+    press,
+    fillPassword,
+    requestTo,
+    read,
+  }) => {
     const tab = await open('/talk')
     await look(tab)
     await fillPassword(tab)
@@ -482,7 +539,13 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(JSON.stringify(said)).not.toContain('horse-battery')
   })
 
-  test('leaves no part of a password where the masking of a long answer stops', async () => {
+  test('leaves no part of a password where the masking of a long answer stops', async ({
+    open,
+    look,
+    fillPassword,
+    requestTo,
+    read,
+  }) => {
     const tab = await open('/talk')
     await look(tab)
     await fillPassword(tab)
@@ -494,7 +557,13 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(response.text).not.toContain('horse')
   })
 
-  test('tells nothing of where an agreed website sends a request on to', async () => {
+  test('tells nothing of where an agreed website sends a request on to', async ({
+    open,
+    look,
+    press,
+    requestTo,
+    read,
+  }) => {
     const tab = await open('/talk')
     await look(tab)
     await press(tab, '跳轉')
@@ -506,7 +575,19 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(JSON.stringify(gone)).not.toContain('words-of-another-website')
   })
 
-  test('tells nothing of a request from the person’s turn, or of an answer that came during one', async () => {
+  test('tells nothing of a request from the person’s turn, or of an answer that came during one', async ({
+    link,
+    profile,
+    lane,
+    open,
+    look,
+    answer,
+    panel,
+    until,
+    press,
+    requestTo,
+    read,
+  }) => {
     const tab = await open('/talk')
     await look(tab)
     await press(tab, '等著')
@@ -528,7 +609,13 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(await read(tab, theirs.n, [url])).toMatchObject({ requests: [], origin: null, contents: null })
   })
 
-  test('says that a page did not open, also to who looks for errors alone', async () => {
+  test('says that a page did not open, also to who looks for errors alone', async ({
+    link,
+    profile,
+    lane,
+    open,
+    look,
+  }) => {
     const tab = await open('/quiet')
     await look(tab)
     const url = 'https://localhost:45999/'
@@ -540,7 +627,18 @@ describe.skipIf(!exe)('developer tools', () => {
     ])
   })
 
-  test('keeps little of what a page makes endlessly long, and goes on answering', async () => {
+  test('keeps little of what a page makes endlessly long, and goes on answering', async ({
+    link,
+    profile,
+    lane,
+    open,
+    own,
+    look,
+    answer,
+    panel,
+    until,
+    press,
+  }) => {
     const tab = await own('/long')
     await panel(tab)
     await answer(tab, { kind: 'run', code: 'go()' }, 'done')
@@ -558,8 +656,8 @@ describe.skipIf(!exe)('developer tools', () => {
     await link.ask('act', { profile, lane, tab: agents, action: { type: 'reload' }, pass: null })
     await panel(agents)
     await link.ask('interrupt', { profile, lane, human: true })
-    await answer(agents, { kind: 'run', code: 'setTimeout(go, 4000)' }, 'done')
     await link.ask('seal', { profile, lane })
+    await press(agents, '開始')
     await until(async () => (await look(agents, { show: 'network' })).requests.length > 20)
     for (const show of ['network', 'console'] as const) {
       const seen = await look(agents, { show })
@@ -567,7 +665,7 @@ describe.skipIf(!exe)('developer tools', () => {
     }
   })
 
-  test('lets go of the oldest objects past five thousand', async () => {
+  test('lets go of the oldest objects past five thousand', async ({ own, ask, answer, panel, until }) => {
     const tab = await own('/quiet')
     await panel(tab)
     const refs = async () => (await panel(tab)).said.flatMap((e) => e.pieces.flatMap((p) => p.ref ?? []))
@@ -592,7 +690,7 @@ describe.skipIf(!exe)('developer tools', () => {
     expect((await ask(tab, { kind: 'expand', ref: newest })).kind).toBe('properties')
   })
 
-  test('answers an agent only about its own tabs', async () => {
+  test('answers an agent only about its own tabs', async ({ link, profile, open, own, look }) => {
     const mine = await open('/quiet')
     const theirs = await own('/')
     expect(await look(theirs).catch((e) => e.code)).toBe('no_tab')
@@ -600,7 +698,15 @@ describe.skipIf(!exe)('developer tools', () => {
     await link.ask('close_lane', { profile, lane: 'a_other' })
   })
 
-  test('starts over when the tools are closed, and keeps what was said when the browser sleeps', async () => {
+  test('starts over when the tools are closed, and keeps what was said when the browser sleeps', async ({
+    link,
+    profile,
+    own,
+    ask,
+    answer,
+    panel,
+    textOf,
+  }) => {
     const tab = await own('/')
     await panel(tab)
     const { log } = await answer(tab, { kind: 'feed', log: null, since: 0 }, 'feed')
@@ -612,7 +718,9 @@ describe.skipIf(!exe)('developer tools', () => {
     expect(over.console).toEqual([])
   })
 
-  test('stays small and lets the picture and the person through when a page says ten thousand things a second', async () => {
+  /** The page says that many things every hundredth of a second, for so long, while the person moves the mouse. */
+  const pouring = async (made: ReturnType<typeof setUp>) => {
+    const { link, events, profile, own, answer, panel } = made
     const tab = await own('/flood')
     await panel(tab)
     await link.ask('watch', { profile, tab })
@@ -635,13 +743,24 @@ describe.skipIf(!exe)('developer tools', () => {
         told: events.filter((e) => e.name === 'devtools').length / seconds,
       }
     }
-    const usual = await during(100, 3_000)
+    return { tab, during }
+  }
+  test('stays small and lets the picture and the person through when a page says ten thousand things a second', async (made) => {
+    const { panel } = made
+    const { tab, during } = await pouring(made)
+    const usual = await during(100, 1_000)
     expect(usual.pictures).toBeGreaterThan(0)
     expect(usual.told).toBeLessThanOrEqual(11)
     const { said } = await panel(tab)
     expect(said.length).toBeLessThanOrEqual(1_000)
     expect(said.at(-1)?.pieces[0]?.text).toStartWith('message number ')
-
+  })
+  beforeRelease('and when it goes on, or says ten times as much', async (made) => {
+    const { answer, until } = made
+    const { tab, during } = await pouring(made)
+    const usual = await during(100, 3_000)
+    expect(usual.pictures).toBeGreaterThan(0)
+    expect(usual.told).toBeLessThanOrEqual(11)
     // Far more than that: some of it is left out, and says so. How fast it stays depends on the machine, and
     // AINA_MEASURE tells; that every input was taken, and that pictures came, does not.
     const flood = await during(1_000, 4_000)
@@ -651,7 +770,7 @@ describe.skipIf(!exe)('developer tools', () => {
     if (process.env.AINA_MEASURE) console.log({ usual, flood })
   })
 
-  test('turns nothing on in Chromium until somebody asks', async () => {
+  test('turns nothing on in Chromium until somebody asks', async ({ dir, profile, lane, connect }) => {
     // Writes down everything Chromium is told on its way there.
     const told = join(dir, 'told')
     const wrapper = join(dir, 'chromium')

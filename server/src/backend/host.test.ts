@@ -444,27 +444,6 @@ describe.skipIf(!able)('the backend program', () => {
     }
   })
 
-  test('one person’s requests share a process, which is gone two seconds after the last', async () => {
-    const u = unit(actor)
-    let read = 0
-    const counted: Unit = {
-      ...u,
-      source: () => {
-        read++
-        return u.source()
-      },
-    }
-    const count = 'return (keep.n = (keep.n ?? 0) + 1)'
-    expect(await act<number>(b.runner, counted, count)).toBe(1)
-    expect(await act<number>(b.runner, counted, count)).toBe(2)
-    await Bun.sleep(1_000)
-    expect(await act<number>(b.runner, counted, count)).toBe(3)
-    expect(read).toBe(1)
-    await Bun.sleep(2_600)
-    expect(await act<number>(b.runner, counted, count)).toBe(1)
-    expect(read).toBe(2)
-  }, 15_000)
-
   test('one who asked for the program and left does not take the others with them', async () => {
     const u = unit(actor)
     const slow: Unit = { ...u, source: () => Bun.sleep(300).then(u.source) }
@@ -569,6 +548,28 @@ describe.skipIf(!able)('its limits', () => {
     expect(await act<number>(b.runner, u, 'return 2')).toBe(2)
   })
 
+  test('one person’s requests share a process, which is gone some time after the last', async () => {
+    const b = await start({ idleMs: 800 })
+    const u = unit(actor)
+    let read = 0
+    const counted: Unit = {
+      ...u,
+      source: () => {
+        read++
+        return u.source()
+      },
+    }
+    const count = 'return (keep.n = (keep.n ?? 0) + 1)'
+    expect(await act<number>(b.runner, counted, count)).toBe(1)
+    expect(await act<number>(b.runner, counted, count)).toBe(2)
+    await Bun.sleep(400)
+    expect(await act<number>(b.runner, counted, count)).toBe(3)
+    expect(read).toBe(1)
+    await Bun.sleep(1_200)
+    expect(await act<number>(b.runner, counted, count)).toBe(1)
+    expect(read).toBe(2)
+  }, 15_000)
+
   test('an answer that does not end in time is cut off', async () => {
     const b = await start({ streamMs: 800 })
     const u = unit(`export default {
@@ -598,7 +599,7 @@ describe.skipIf(!able)('its limits', () => {
   test('a process that uses up its CPU time is ended, and replaced when half of it is used', async () => {
     // Starting takes some too, and on a slow machine as much as two seconds: enough is left after it.
     const spent = `const used = process.cpuUsage(); return (used.user + used.system) / 1_000_000`
-    const cpuSeconds = Math.max(2, Math.ceil(4 * (await act<number>((await start()).runner, other, spent))))
+    const cpuSeconds = Math.max(1, Math.ceil(4 * (await act<number>((await start()).runner, other, spent))))
     const b = await start({ process: { cpuSeconds } })
     const u = unit(actor)
     // By the CPU time it has really had, however busy the machine is. Asked seldom: asking costs some itself.
@@ -653,8 +654,7 @@ describe.skipIf(!able)('its limits', () => {
     const running = [hold('usr_one'), hold('usr_one'), hold('usr_two')]
     await eventually(() => gate.calls.length === 3)
     // Its own process is full; the app has its two processes.
-    expect(await why(hold('usr_one'))).toBe('busy')
-    expect(await why(hold('usr_three'))).toBe('busy')
+    expect(await Promise.all([why(hold('usr_one')), why(hold('usr_three'))])).toEqual(['busy', 'busy'])
     // Another app still has a place, and then all are taken.
     running.push(hold('usr_one', 'nod_second'))
     await eventually(() => gate.calls.length === 4)
@@ -732,8 +732,9 @@ describe.skipIf(!able)('its limits', () => {
     expect(await cut).toBe('crashed')
     // Once aina has noticed. What it hands over before that counts as begun.
     await eventually(() => b.runner.problem())
-    expect(await why(act(b.runner, unit(actor), 'return 1'))).toBe('unavailable')
-    expect(await b.runner.problem()).toBe(backendWords.no_program)
+    // Each waits a while for a program that may only be starting again.
+    const asked = [why(act(b.runner, unit(actor), 'return 1')), b.runner.problem()]
+    expect(await Promise.all(asked)).toEqual(['unavailable', backendWords.no_program])
   }, 20_000)
 })
 

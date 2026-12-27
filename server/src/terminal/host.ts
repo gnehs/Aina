@@ -61,6 +61,8 @@ export type HostConfig = Omit<Lookup, 'realDns'> & {
   /** How long the file helper may take for its answer, or for one piece. */
   readonly fileJobMs: number
   readonly mayOpen?: (address: string) => boolean
+  /** Other than once a second: how often what runs is looked at, and what follows from that. */
+  readonly lookMs?: number
   /** Other than what servers in development are held to. */
   readonly dev?: Partial<DevLimits>
   /** Other than the times after which packages nobody uses are cleared. */
@@ -164,6 +166,7 @@ export const isProjectId = (id: string) => /^prj_[0-9A-Z]{26}$/.test(id)
 
 export async function startHost(config: HostConfig, sandbox: Sandbox, log: (message: string) => void = console.error) {
   let live = config.read(nothingTold)
+  const lookMs = config.lookMs ?? 1_000
   const projects = new Map<string, Project>()
   const transfers = new Map<string, Transfer>()
   const reach = createReach({ ...config, own: live.network.own, realDns: () => live.network.realDns })
@@ -713,7 +716,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   }
   const pieceBytes = 1024 * 1024
 
-  // ——— Limits, looked at once a second ———
+  // ——— Limits, looked at every `lookMs` ———
 
   const freeMb = () => {
     const s = statfsSync(config.workspaces)
@@ -785,7 +788,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
     if (free < live.minFreeMb && (running(p).length || strays(p, place, all))) return closeProject(p, 'disk')
     const { disk } = p
     const wrote = disk ? disk.freeMb - free : 0
-    const due = performance.now() - p.measuredAt > Math.max(15_000, (disk?.tookMs ?? 0) * 20)
+    const due = performance.now() - p.measuredAt > Math.max(15 * lookMs, (disk?.tookMs ?? 0) * 20)
     if (due || (disk && wrote > 64 && disk.kb / 1024 + wrote > most(p, 'diskMb'))) {
       measureDisk(p, place).catch(failed(p))
     }
@@ -801,7 +804,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
       if (p.place && !p.closing) void p.place.then((place) => look(p, place)).catch(() => undefined)
     }
     for (const [id, t] of transfers) if (Date.now() - t.usedAt > 60_000) dropTransfer(id)
-  }, 1_000)
+  }, lookMs)
 
   const closeAll = (why: Why) => Promise.all([...projects.values()].map((p) => closeProject(p, why)))
 

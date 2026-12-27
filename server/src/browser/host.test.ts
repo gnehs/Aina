@@ -1,15 +1,15 @@
 /** The browser program with a real Chromium and local websites. */
-import { afterAll, afterEach, beforeAll, test as bunTest, describe, expect, setDefaultTimeout } from 'bun:test'
+import { test as bunTest, describe, expect } from 'bun:test'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseStat } from '../programs/processes'
-import { startWebsites, type Websites } from '../testing/websites'
+import { sideBySide } from '../testing/side-by-side'
+import { startWebsites } from '../testing/websites'
 import { findChromium } from './launch'
 import { createLink, type Link } from './link'
 import type { ActResult, Events, HumanInput, Requests, TabInfo } from './protocol'
 
-setDefaultTimeout(30_000)
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
 
 bunTest('reads a process from /proc whatever it is called', () => {
@@ -17,10 +17,17 @@ bunTest('reads a process from /proc whatever it is called', () => {
   expect(parseStat(stat)).toEqual({ pid: 4242, parent: 17, session: 4242, residentKb: 10_000 })
 })
 
-describe.skipIf(!exe)('browser program', () => {
-  let sites: Websites
-  let link: Link
-  let dir: string
+const refIn = (text: string, like: RegExp): string => {
+  const line = text.split('\n').find((l) => like.test(l))
+  const ref = line?.match(/\[(e\d+)\]/)?.[1]
+  if (!ref) throw new Error(`no ref for ${like} in\n${text}`)
+  return ref
+}
+
+/** A browser program with websites of its own. Nothing starts before it is asked for something. */
+function setUp() {
+  const dir = mkdtempSync(join(tmpdir(), 'aina-browser-test-'))
+  const sites = startWebsites()
   const events: { name: string; value: unknown; body: Buffer }[] = []
   const profile = 'u_one/p_one'
   const lane = 'a_one'
@@ -38,27 +45,30 @@ describe.skipIf(!exe)('browser program', () => {
       (e, body) => events.push({ name: e.event, value: e.value, body }),
     )
   }
-  const open = async (path: string, tab: string | null = null): Promise<TabInfo> =>
+  let program = start()
+  const ask: Link['ask'] = (name, input, body) => program.ask(name, input, body)
+  const link = { ask }
+  /** The program ends, and another takes its place with the same folder. */
+  const restart = async () => {
+    await program.stop()
+    program = start()
+  }
+  const open = async (path: string, tab: string | null = null, by = lane): Promise<TabInfo> =>
     (
       await link.ask('navigate', {
         profile,
-        lane,
+        lane: by,
         tab,
         url: path.startsWith('http') ? path : sites.url + path,
       })
     ).value
   const read = async (tab: string) => (await link.ask('read', { profile, lane, tab, from: 0, limit: 20_000 })).value
-  const refIn = (text: string, like: RegExp): string => {
-    const line = text.split('\n').find((l) => like.test(l))
-    const ref = line?.match(/\[(e\d+)\]/)?.[1]
-    if (!ref) throw new Error(`no ref for ${like} in\n${text}`)
-    return ref
-  }
   const act = async (
     tab: string,
     action: Requests['act']['in']['action'],
     pass: Requests['act']['in']['pass'] = null,
-  ): Promise<ActResult> => (await link.ask('act', { profile, lane, tab, action, pass })).value
+    by = lane,
+  ): Promise<ActResult> => (await link.ask('act', { profile, lane: by, tab, action, pass })).value
   const failure = async (p: Promise<unknown>) => {
     try {
       await p
@@ -77,55 +87,75 @@ describe.skipIf(!exe)('browser program', () => {
     const last = events.findLast((e) => e.name === 'tabs')?.value as Events['tabs'] | undefined
     return last?.tabs.find((t) => t.id === tab)?.title ?? ''
   }
-  const chromiums = () =>
+  /** The processes of its browsers, or of one profile's. */
+  const chromiums = (of = '') =>
     Bun.spawnSync(['ps', '-axo', 'pid=,command='])
       .stdout.toString()
       .split('\n')
-      .filter((l) => l.includes(`--user-data-dir=${dir}`))
+      .filter((l) => l.includes(`--user-data-dir=${join(dir, 'users', of.replace('/', '/browser/'))}`))
 
   /** The helpers of a Chromium that closed notice a moment after it. One that stays is a failure. */
-  const noneLeft = async () => {
-    for (let i = 0; i < 40 && chromiums().length; i++) await Bun.sleep(50)
-    expect(chromiums()).toEqual([])
+  const noneLeft = async (of = '') => {
+    for (let i = 0; i < 40 && chromiums(of).length; i++) await Bun.sleep(50)
+    expect(chromiums(of)).toEqual([])
   }
 
-  /** Set while a test runs, and left set by one that failed or ran out of time. */
-  let unfinished: object | null = null
-  const test = (name: string, work: () => Promise<void> | void, ms?: number) =>
-    bunTest(
-      name,
-      async () => {
-        const mine = {}
-        unfinished = mine
-        await work()
-        if (unfinished === mine) unfinished = null
-      },
-      ms,
-    )
+  const owner = async (path: string) => {
+    const url = sites.url + path
+    const { value } = await link.ask('visit', { profile, lane: 'owner', tab: null, url })
+    for (let t = value; t.loading; t = (await tabsNow()).find((x) => x.id === value.id) ?? t) await Bun.sleep(25)
+    await link.ask('watch', { profile, tab: value.id })
+    return value.id
+  }
+  const tabsNow = async () => (await link.ask('tabs', { profile })).value.tabs
+  const menuAt = async (tab: string, x: number, y: number, word = false) => {
+    const { value } = await link.ask('menu', { profile, tab, at: { x, y }, modifiers: 0, word })
+    const up = { kind: 'up', button: 'right', buttons: 0, clicks: 1, modifiers: 0, dx: 0, dy: 0 } as const
+    await human(tab, { type: 'pointer', ...up, x, y })
+    return value.spot
+  }
+  const click = async (tab: string, x: number, y: number, more: { modifiers?: number; button?: 'middle' } = {}) => {
+    const at = { type: 'pointer', x, y, button: 'left', clicks: 1, modifiers: 0, dx: 0, dy: 0, ...more } as const
+    await human(tab, { ...at, kind: 'down', buttons: more.button ? 4 : 1 })
+    await human(tab, { ...at, kind: 'up', buttons: 0 })
+  }
 
-  beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'aina-browser-test-'))
-    sites = startWebsites()
-    link = start()
-  })
-  afterEach(async () => {
-    if (unfinished) {
-      // When a test runs out of time, bun ends every program started so far, the one all tests share
-      // too, and the test itself goes on. A new program, once the old one is gone, keeps that from the next test.
-      await link.stop()
-      link = start()
-      await link.ask('wipe', { profile })
-    }
-    await link.ask('close_lane', { profile, lane })
-  })
-  afterAll(async () => {
-    await link.stop()
+  const tidy = async () => {
+    for (const by of [lane, 'owner']) await link.ask('close_lane', { profile, lane: by })
+    sites.hits.length = 0
+    events.length = 0
+  }
+  const end = async () => {
+    await program.stop()
     await sites.stop()
     await noneLeft()
     rmSync(dir, { recursive: true, force: true })
-  })
+  }
+  const made = { dir, sites, events, profile, lane, start, link, restart, tidy, end }
+  return {
+    ...{ ...made, open, read, act, failure, eventually, human, titleOf, chromiums, noneLeft },
+    ...{ owner, tabsNow, menuAt, click },
+  }
+}
 
-  test('on a phone it presses what it sees, also where the page is shown smaller or larger', async () => {
+/** The size a JPEG says it has, in its start-of-frame part. */
+const dots = (jpeg: Buffer) => {
+  for (let i = 2; i < jpeg.length; i += 2 + jpeg.readUInt16BE(i + 2)) {
+    if ([0xc0, 0xc1, 0xc2].includes(jpeg[i + 1] ?? 0)) return [jpeg.readUInt16BE(i + 7), jpeg.readUInt16BE(i + 5)]
+  }
+  return []
+}
+
+const { test, beforeRelease } = sideBySide(setUp)
+
+describe.skipIf(!exe)('browser program', () => {
+  test('on a phone it presses what it sees, also where the page is shown smaller or larger', async ({
+    open,
+    read,
+    act,
+    eventually,
+    titleOf,
+  }) => {
     const t = await open('/wide')
     expect(t.size).toBe('desktop')
     await act(t.id, { type: 'resize', size: 'phone' })
@@ -143,40 +173,64 @@ describe.skipIf(!exe)('browser program', () => {
     const { text } = await read(t.id)
     expect((await act(t.id, { type: 'click', ref: refIn(text, /刪除/) })).blocked?.label).toBe('刪除')
     await press(/底下/, '底下 mouse')
-    // The next time the program runs too.
-    await link.stop()
-    link = start()
+  })
+
+  test('a tab laid out like a phone is so the next time the program runs too, until it is not wanted', async ({
+    restart,
+    open,
+    read,
+    act,
+    eventually,
+    titleOf,
+  }) => {
+    const t = await open('/menu')
+    await act(t.id, { type: 'resize', size: 'phone' })
+    await restart()
     expect((await read(t.id)).tab.size).toBe('phone')
     await act(t.id, { type: 'resize', size: 'desktop' })
     await open('/wide', t.id)
-    await press(/按這裡/, '按這裡 mouse')
+    await act(t.id, { type: 'click', ref: refIn((await read(t.id)).text, /按這裡/) })
+    await eventually(() => titleOf(t.id) === '按這裡 mouse')
   })
 
-  test('a press goes to what was judged and nothing near it or under it', async () => {
-    const t = await open('/near')
-    for (const size of ['desktop', 'phone'] as const) {
-      await act(t.id, { type: 'resize', size })
-      for (const [path, places] of [
-        // The button is from 100 to 200 and from 200 to 240.
-        ['/near', [98, 99.4, 199.6, 200, 201, 204].map((x) => [x, 220])],
-        ['/near', [198, 199.4, 239.6, 240, 244].map((y) => [150, y])],
-        ['/near?over', [[150, 220]]],
-      ] as const) {
-        for (const [x = 0, y = 0] of places) {
-          await open(path, t.id)
-          sites.hits.length = 0
-          await act(t.id, { type: 'click_at', x, y })
-          await Bun.sleep(150)
-          const sent = sites.hits.filter((h) => h.startsWith('POST'))
-          expect([size, path, x, y, sent]).toEqual([size, path, x, y, []])
-        }
+  test('a press goes to what was judged and nothing near it or under it', async ({
+    sites,
+    profile,
+    link,
+    open,
+    act,
+  }) => {
+    const places = [
+      // The button is from 100 to 200 and from 200 to 240.
+      ...[98, 99.4, 199.6, 200, 201, 204].map((x) => ({ x, y: 220, over: '' })),
+      ...[198, 199.4, 239.6, 240, 244].map((y) => ({ x: 150, y, over: '' })),
+      { x: 150, y: 220, over: '&over' },
+    ]
+    const agent = async (size: 'desktop' | 'phone', left: typeof places, n: number) => {
+      const by = `a_${size}${n}`
+      const { id } = await open('/near', null, by)
+      await act(id, { type: 'resize', size }, null, by)
+      for (let next = left.shift(); next; next = left.shift()) {
+        const { x, y, over } = next
+        // What it sends says which press sent it.
+        await open(`/near?${size},${x},${y}${over}`, id, by)
+        await act(id, { type: 'click_at', x, y }, null, by)
       }
-      await open('/near', t.id)
-      expect((await act(t.id, { type: 'click_at', x: 150, y: 220 })).blocked?.label).toBe('確認付款')
+      await open('/near', id, by)
+      expect((await act(id, { type: 'click_at', x: 150, y: 220 }, null, by)).blocked?.label).toBe('確認付款')
+      await link.ask('close_lane', { profile, lane: by })
     }
+    await Promise.all(
+      (['desktop', 'phone'] as const).flatMap((size) => {
+        const left = [...places]
+        return [1, 2, 3, 4].map((n) => agent(size, left, n))
+      }),
+    )
+    await Bun.sleep(150)
+    expect(sites.hits.filter((h) => h.startsWith('POST'))).toEqual([])
   })
 
-  test('reads a page as numbered lines and acts on them', async () => {
+  test('reads a page as numbered lines and acts on them', async ({ open, read, act, failure }) => {
     const t = await open('/')
     expect(t.title).toBe('小島咖啡')
     const page = await read(t.id)
@@ -195,7 +249,7 @@ describe.skipIf(!exe)('browser program', () => {
     )
   })
 
-  test('numbers from before a page change are refused, and back works', async () => {
+  test('numbers from before a page change are refused, and back works', async ({ open, read, act, failure }) => {
     const t = await open('/')
     const old = refIn((await read(t.id)).text, /查空位/)
     await act(t.id, { type: 'click', ref: refIn((await read(t.id)).text, /看菜單/) })
@@ -205,7 +259,7 @@ describe.skipIf(!exe)('browser program', () => {
     expect((await read(t.id)).text).toContain('小島咖啡訂位')
   })
 
-  test('works inside a frame from another site', async () => {
+  test('works inside a frame from another site', async ({ open, read, act }) => {
     const t = await open('/frames')
     const page = await read(t.id)
     expect(page.text).toContain('frame "付款框"')
@@ -214,7 +268,16 @@ describe.skipIf(!exe)('browser program', () => {
     expect((await read(t.id)).text).toContain('套用了 OK10')
   })
 
-  test('holds back buttons that send something, however they are reached', async () => {
+  test('holds back buttons that send something, however they are reached', async ({
+    sites,
+    profile,
+    lane,
+    link,
+    open,
+    read,
+    act,
+    failure,
+  }) => {
     const t = await open('/shop')
     const { text } = await read(t.id)
     const pay = refIn(text, /確認付款/)
@@ -250,7 +313,7 @@ describe.skipIf(!exe)('browser program', () => {
     expect(sites.hits.at(-1)).toContain(`POST /order note=${encodeURIComponent('改了')}`)
   })
 
-  test('a search goes through without asking', async () => {
+  test('a search goes through without asking', async ({ open, read, act }) => {
     const t = await open('/shop')
     const { text } = await read(t.id)
     await act(t.id, { type: 'type', ref: refIn(text, /找商品/), text: '燈', append: false })
@@ -258,14 +321,22 @@ describe.skipIf(!exe)('browser program', () => {
     expect((await read(t.id)).text).toContain('找到 燈')
   })
 
-  test('answers no to a question the page asks an agent', async () => {
+  test('answers no to a question the page asks an agent', async ({ open, read, act }) => {
     const t = await open('/dialogs')
     const r = await act(t.id, { type: 'click', ref: refIn((await read(t.id)).text, /清一下/) })
     expect(r).toMatchObject({ dialog: { message: '真的要刪掉嗎', accepted: false } })
     expect((await read(t.id)).text).toContain('false')
   })
 
-  test('a new tab the page opens belongs to the same agent and nobody else', async () => {
+  test('a new tab the page opens belongs to the same agent and nobody else', async ({
+    profile,
+    lane,
+    link,
+    open,
+    read,
+    act,
+    failure,
+  }) => {
     const t = await open('/popup')
     const r = await act(t.id, { type: 'click', ref: refIn((await read(t.id)).text, /新分頁/) })
     const child = r.blocked === null ? r.newTabs[0] : undefined
@@ -277,7 +348,16 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane, tab: child?.id ?? '' })
   })
 
-  test('never gives an agent what the person typed', async () => {
+  test('never gives an agent what the person typed', async ({
+    profile,
+    lane,
+    link,
+    open,
+    read,
+    act,
+    failure,
+    human,
+  }) => {
     const t = await open('/login')
     const password = 'sup3r-Secret-詞'
     const field = refIn((await read(t.id)).text, /密碼/)
@@ -301,27 +381,12 @@ describe.skipIf(!exe)('browser program', () => {
     expect(after).toContain('不提供')
   })
 
-  const owner = async (path: string) => {
-    const url = sites.url + path
-    const { value } = await link.ask('visit', { profile, lane: 'owner', tab: null, url })
-    for (let t = value; t.loading; t = (await tabsNow()).find((x) => x.id === value.id) ?? t) await Bun.sleep(25)
-    await link.ask('watch', { profile, tab: value.id })
-    return value.id
-  }
-  const tabsNow = async () => (await link.ask('tabs', { profile })).value.tabs
-  const menuAt = async (tab: string, x: number, y: number, word = false) => {
-    const { value } = await link.ask('menu', { profile, tab, at: { x, y }, modifiers: 0, word })
-    const up = { kind: 'up', button: 'right', buttons: 0, clicks: 1, modifiers: 0, dx: 0, dy: 0 } as const
-    await human(tab, { type: 'pointer', ...up, x, y })
-    return value.spot
-  }
-  const click = async (tab: string, x: number, y: number, more: { modifiers?: number; button?: 'middle' } = {}) => {
-    const at = { type: 'pointer', x, y, button: 'left', clicks: 1, modifiers: 0, dx: 0, dy: 0, ...more } as const
-    await human(tab, { ...at, kind: 'down', buttons: more.button ? 4 : 1 })
-    await human(tab, { ...at, kind: 'up', buttons: 0 })
-  }
-
-  test('an agent pastes nothing: the clipboard may hold what the person copied', async () => {
+  test('an agent pastes nothing: the clipboard may hold what the person copied', async ({
+    open,
+    read,
+    act,
+    failure,
+  }) => {
     const t = await open('/')
     await act(t.id, { type: 'type', ref: refIn((await read(t.id)).text, /姓名/), text: '王', append: false })
     for (const key of ['Control+v', 'Meta+V', 'Control+Shift+v']) {
@@ -330,7 +395,14 @@ describe.skipIf(!exe)('browser program', () => {
     await act(t.id, { type: 'press', key: 'Shift+v' })
   })
 
-  test('looks like any Chrome to a page, and says a program drives it only while one does', async () => {
+  test('looks like any Chrome to a page, and says a program drives it only while one does', async ({
+    profile,
+    lane,
+    link,
+    open,
+    read,
+    human,
+  }) => {
     type Seen = Record<string, string> & {
       hints: { architecture: string; uaFullVersion: string; fullVersionList: { brand: string; version: string }[] }
       driven: boolean
@@ -376,7 +448,16 @@ describe.skipIf(!exe)('browser program', () => {
     expect(theirs.window.slice(0, 3)).toEqual([1500, 900, 1500])
   })
 
-  test('says what is under the pointer, and leaves pages their own menus', async () => {
+  test('says what is under the pointer, and leaves pages their own menus', async ({
+    sites,
+    profile,
+    link,
+    failure,
+    human,
+    owner,
+    menuAt,
+    click,
+  }) => {
     const tab = await owner('/things')
     const nothing = { link: null, image: null, selection: '', editable: false, back: false, forward: false }
     expect(await menuAt(tab, 300, 20)).toEqual(nothing)
@@ -411,15 +492,7 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
-  /** The size a JPEG says it has, in its start-of-frame part. */
-  const dots = (jpeg: Buffer) => {
-    for (let i = 2; i < jpeg.length; i += 2 + jpeg.readUInt16BE(i + 2)) {
-      if ([0xc0, 0xc1, 0xc2].includes(jpeg[i + 1] ?? 0)) return [jpeg.readUInt16BE(i + 7), jpeg.readUInt16BE(i + 5)]
-    }
-    return []
-  }
-
-  test('sends pictures as sharp as the page is large', async () => {
+  test('sends pictures as sharp as the page is large', async ({ events, profile, link, eventually, owner }) => {
     const tab = await owner('/menu')
     for (const [width, height, sharp] of [
       [900, 620, false],
@@ -436,7 +509,13 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
-  test('a sharp page that is scrolled has quick pictures, and is sharp again once it stands', async () => {
+  test('a sharp page that is scrolled has quick pictures, and is sharp again once it stands', async ({
+    events,
+    profile,
+    link,
+    eventually,
+    owner,
+  }) => {
     const tab = await owner('/menu')
     await link.ask('resize', { profile, tab, size: { width: 1100, height: 700, sharp: true, touch: false } })
     await link.ask('watch', { profile, tab })
@@ -452,7 +531,13 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
-  test('light pictures are fewer, but each change of a page that then stands still is shown', async () => {
+  test('light pictures are fewer, but each change of a page that then stands still is shown', async ({
+    events,
+    profile,
+    link,
+    eventually,
+    owner,
+  }) => {
     const tab = await owner('/menu')
     await link.ask('watch', { profile, tab, light: true })
     const run = (code: string) => link.ask('devtools', { profile, tab, want: { kind: 'run', code } })
@@ -469,13 +554,19 @@ describe.skipIf(!exe)('browser program', () => {
     )
     const pictures = () => events.filter((e) => e.name === 'frame').length
     await Bun.sleep(200)
-    const before = pictures()
+    const [before, from] = [pictures(), performance.now()]
     await Bun.sleep(1000)
-    expect(pictures() - before).toBeLessThanOrEqual(32)
+    expect((pictures() - before) / ((performance.now() - from) / 1000)).toBeLessThanOrEqual(32)
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
-  test('pictures asked to be light stay so for somebody who comes as the last one leaves', async () => {
+  test('pictures asked to be light stay so for somebody who comes as the last one leaves', async ({
+    events,
+    profile,
+    link,
+    eventually,
+    owner,
+  }) => {
     const tab = await owner('/menu')
     const size = { width: 1100, height: 700, sharp: true, touch: false }
     await link.ask('resize', { profile, tab, size })
@@ -492,7 +583,7 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
-  test('nobody asks about an agent’s page unless a person has it', async () => {
+  test('nobody asks about an agent’s page unless a person has it', async ({ profile, link, open }) => {
     const t = await open('/things')
     expect(
       (await link.ask('menu', { profile, tab: t.id, at: { x: 20, y: 60 }, modifiers: 0, word: true })).value.spot,
@@ -500,7 +591,17 @@ describe.skipIf(!exe)('browser program', () => {
     expect((await link.ask('selection', { profile, tab: t.id })).value.text).toBe('')
   })
 
-  test('Ctrl, Cmd and the middle button open a link in a new tab; back and forward walk the history', async () => {
+  test('Ctrl, Cmd and the middle button open a link in a new tab; back and forward walk the history', async ({
+    profile,
+    link,
+    eventually,
+    human,
+    titleOf,
+    owner,
+    tabsNow,
+    menuAt,
+    click,
+  }) => {
     const tab = await owner('/things')
     for (const more of [{ modifiers: 2 }, { modifiers: 4 }, { button: 'middle' }] as const) {
       const before = (await tabsNow()).length
@@ -525,7 +626,17 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
-  test('takes a download and hands a file over', async () => {
+  test('takes a download and hands a file over', async ({
+    events,
+    profile,
+    lane,
+    link,
+    open,
+    read,
+    act,
+    failure,
+    eventually,
+  }) => {
     const t = await open('/files')
     const { text } = await read(t.id)
     await act(t.id, { type: 'click', ref: refIn(text, /下載報表/) })
@@ -546,7 +657,7 @@ describe.skipIf(!exe)('browser program', () => {
     expect(await failure(act(t.id, { type: 'upload', ref: refIn(text, /附件/), files: ['../../x'] }))).toBe('internal')
   })
 
-  test('reaches nothing inside the network', async () => {
+  test('reaches nothing inside the network', async ({ sites, open, read, failure }) => {
     const before = sites.secret.hits.length
     const t = await open('/probe')
     let text = ''
@@ -558,7 +669,7 @@ describe.skipIf(!exe)('browser program', () => {
     expect(text).toContain('own-ws-ok')
     expect(text).not.toContain('REACHED')
     const s = sites.secret.port
-    for (const url of [
+    const addresses = [
       `http://127.0.0.1:${s}/`,
       `http://[::1]:${s}/`,
       `http://[::ffff:7f00:1]:${s}/`,
@@ -566,17 +677,16 @@ describe.skipIf(!exe)('browser program', () => {
       'http://aina.internal/',
       'https://aina.internal/app.git/info/refs',
       `${sites.url}/bounce?to=${encodeURIComponent(`http://127.0.0.1:${s}/redirected`)}`,
-    ]) {
-      const code = await failure(open(url))
-      expect([url, code]).toEqual([url, 'refused_address'])
-    }
+    ]
+    const codes = await Promise.all(addresses.map((url, i) => failure(open(url, null, `a_reach${i}`))))
+    expect(addresses.map((url, i) => [url, codes[i]])).toEqual(addresses.map((url) => [url, 'refused_address']))
     expect(await failure(open('http://10.255.255.254/'))).toBe('closed_address')
     expect(sites.secret.hits.length).toBe(before)
   })
 
-  test('what is asked for while the browser closes gets a new one', async () => {
-    const waits = Array.from({ length: 13 }, (_, i) => i * 10)
-    // Thirteen browsers are started and closed, four people's at a time.
+  /** Asks for a page this long after a browser was told to close, and again for each of `waits`. */
+  const askedWhileClosing = async ({ start, sites, lane }: ReturnType<typeof setUp>, waits: number[]) => {
+    // As many browsers are started and closed, four people's at a time.
     const many = start({ AINA_BROWSER_MAX: '8' })
     const person = async (who: number) => {
       const profile = `u_closing${who}/p_one`
@@ -596,13 +706,24 @@ describe.skipIf(!exe)('browser program', () => {
     } finally {
       await many.stop()
     }
-  }, 180_000)
+  }
+  test('what is asked for while the browser closes gets a new one', (made) => askedWhileClosing(made, [40]))
+  beforeRelease(
+    'however far the closing has come',
+    (made) =>
+      askedWhileClosing(
+        made,
+        Array.from({ length: 13 }, (_, i) => i * 10),
+      ),
+    180_000,
+  )
 
-  test('told of lower limits, an open browser stays open; the next one has to fit', async () => {
+  const lowered = { 'browser.memory_mb': '512', 'browser.max': '1' }
+  test('told of lower limits, an open browser stays open; the next one has to fit', async (made) => {
+    const { sites, profile, lane, link, open, read, failure } = made
     const tell = (set: Record<string, string>) => link.ask('configure', { set, origins: 'https://aina.test' })
     const t = await open('/')
-    await tell({ 'browser.memory_mb': '512', 'browser.max': '1' })
-    await Bun.sleep(3_000)
+    await tell(lowered)
     expect((await link.ask('tabs', { profile })).value.running).toBe(true)
     expect((await read(t.id)).text).toContain('小島咖啡')
     const second = { profile: 'u_two/p_one', lane, tab: null, url: sites.url, person: false }
@@ -612,8 +733,16 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_lane', { profile: second.profile, lane })
     await link.ask('sleep', { profile: second.profile })
   })
+  beforeRelease('and is still open once what it takes has been looked at', async ({ profile, link, open }) => {
+    await open('/')
+    await link.ask('configure', { set: lowered, origins: 'https://aina.test' })
+    // The program looks every five seconds.
+    await Bun.sleep(5_500)
+    expect((await link.ask('tabs', { profile })).value.running).toBe(true)
+    await link.ask('configure', { set: {}, origins: 'https://aina.test' })
+  })
 
-  test('opens only the web: no files, no browser pages', async () => {
+  test('opens only the web: no files, no browser pages', async ({ profile, lane, link, failure }) => {
     for (const url of [
       'file:///etc/passwd',
       'chrome://version',
@@ -626,7 +755,7 @@ describe.skipIf(!exe)('browser program', () => {
     }
   })
 
-  test('sends no UDP around the proxy for WebRTC', async () => {
+  test('sends no UDP around the proxy for WebRTC', async ({ open, read }) => {
     let packets = 0
     const udp = await Bun.udpSocket({ hostname: '127.0.0.1', socket: { data: () => void packets++ } })
     const t = await open(`/webrtc?udp=${udp.port}`)
@@ -642,14 +771,23 @@ describe.skipIf(!exe)('browser program', () => {
     expect(text).not.toMatch(/typ host|typ srflx/)
   })
 
-  test('listens on no debugging port', () => {
+  test('listens on no debugging port', async ({ open, chromiums }) => {
+    await open('/menu')
     const line = chromiums().find((l) => !l.includes('--type='))
     expect(line).toContain('--remote-debugging-pipe')
     const all = chromiums().join('\n')
     expect(all).not.toMatch(/--remote-debugging-port|--no-sandbox|--disable-gpu-sandbox|--disable-setuid-sandbox/)
   })
 
-  test('streams pictures while watched, and shows where an agent pressed', async () => {
+  test('streams pictures while watched, and shows where an agent pressed', async ({
+    events,
+    profile,
+    link,
+    open,
+    read,
+    act,
+    eventually,
+  }) => {
     const t = await open('/slow-click')
     const { text } = await read(t.id)
     await link.ask('watch', { profile, tab: t.id })
@@ -664,22 +802,26 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('unwatch', { profile, tab: t.id })
   })
 
-  test('the last picture shows the page as it stands, also when it was busy until then', async () => {
-    const sizes: number[] = []
-    // Not every time does Chromium have three pictures on their way just as the page stops.
-    for (let i = 0; i < 5; i++) {
+  const stopsAndIsShown = async (made: ReturnType<typeof setUp>, times: number) => {
+    const { events, profile, lane, eventually, link, open } = made
+    for (let i = 0; i < times; i++) {
       const t = await open('/stops')
       await link.ask('watch', { profile, tab: t.id })
-      await Bun.sleep(1200)
-      const last = events.findLast((e) => e.name === 'frame' && (e.value as Events['frame']).tab === t.id)
-      sizes.push(last?.body.length ?? Number.POSITIVE_INFINITY)
+      const last = () => events.findLast((e) => e.name === 'frame' && (e.value as Events['frame']).tab === t.id)
+      // Text all over takes many times more than an empty page.
+      const isEmpty = () => (last()?.body.length ?? Number.POSITIVE_INFINITY) < 15_000
+      await eventually(isEmpty)
+      await Bun.sleep(200)
+      expect(isEmpty()).toBe(true)
       await link.ask('close_tab', { profile, lane, tab: t.id })
     }
-    // Text all over takes many times more than an empty page.
-    expect(Math.max(...sizes)).toBeLessThan(15_000)
-  })
+  }
+  test('the last picture shows the page as it stands, also when it was busy until then', (made) =>
+    stopsAndIsShown(made, 1))
+  // Not every time does Chromium have three pictures on their way just as the page stops.
+  beforeRelease('and so it is time after time', (made) => stopsAndIsShown(made, 5))
 
-  test('an interrupt ends what runs and what waits', async () => {
+  test('an interrupt ends what runs and what waits', async ({ profile, lane, link, open, read, act, failure }) => {
     const t = await open('/slow-click')
     const ref = refIn((await read(t.id)).text, /加一/)
     const calls = [1, 2, 3].map(() => failure(act(t.id, { type: 'click', ref })))
@@ -694,7 +836,14 @@ describe.skipIf(!exe)('browser program', () => {
     expect(Number(count)).toBeLessThanOrEqual(1)
   })
 
-  test('an interrupt also ends a request still waiting for the browser to start', async () => {
+  test('an interrupt also ends a request still waiting for the browser to start', async ({
+    sites,
+    profile,
+    lane,
+    link,
+    open,
+    failure,
+  }) => {
     const t = await open('/slow-click')
     await link.ask('sleep', { profile })
     const before = sites.hits.length
@@ -705,21 +854,31 @@ describe.skipIf(!exe)('browser program', () => {
     expect(sites.hits.slice(before)).not.toContain('GET /shop')
   })
 
-  test('comes back after a crash with its tabs and logins', async () => {
+  test('comes back after a crash with its tabs and logins', async ({
+    sites,
+    events,
+    profile,
+    link,
+    open,
+    read,
+    eventually,
+    chromiums,
+    noneLeft,
+  }) => {
     const t = await open('/session')
     expect((await read(t.id)).text).toContain('已登入')
     await Bun.sleep(300)
     await link.ask('sleep', { profile })
-    await noneLeft()
+    await noneLeft(profile)
     expect((await read(t.id)).text).toContain('已登入')
 
-    const main = chromiums().find((l) => !l.includes('--type='))
+    const main = chromiums(profile).find((l) => !l.includes('--type='))
     process.kill(Number(main?.trim().split(' ')[0]), 'SIGKILL')
     await eventually(() => events.some((e) => e.name === 'stopped' && (e.value as Events['stopped']).why === 'crashed'))
     expect((await read(t.id)).tab.url).toBe(`${sites.url}/account`)
   })
 
-  test('forgets everything when wiped', async () => {
+  test('forgets everything when wiped', async ({ dir, profile, link, open, read }) => {
     const t = await open('/session')
     expect((await read(t.id)).text).toContain('已登入')
     await link.ask('put_file', { profile, id: null, name: '附件.txt' }, Buffer.from('hello'))
@@ -734,8 +893,9 @@ describe.skipIf(!exe)('browser program', () => {
     expect((await read(again.id)).text).toContain('請先登入')
   })
 
-  describe('the places the person has been', () => {
-    const p = 'u_places/p_one'
+  /** What the person's own list of places says, empty at first, and going to some. */
+  const placesOf = async ({ link, sites, dir, profile: p }: ReturnType<typeof setUp>) => {
+    await link.ask('forget_history', { profile: p, url: null })
     const history = async () => (await link.ask('history', { profile: p, find: '', before: null })).value.items
     const addresses = async () => (await history()).map((v) => v.url.replace(sites.url, ''))
     const goTo = async (path: string, tab: string | null = null) => {
@@ -747,9 +907,14 @@ describe.skipIf(!exe)('browser program', () => {
       while (Bun.deepEquals(await addresses(), expected) === false && Date.now() < until) await Bun.sleep(50)
       expect(await addresses()).toEqual(expected)
     }
-    const folder = () => readdirSync(join(dir, 'users', 'u_places', 'browser', 'p_one'))
+    const folder = () => readdirSync(join(dir, 'users', 'u_one', 'browser', 'p_one'))
+    return { p, history, goTo, comesTo, folder }
+  }
 
-    test('keeps what the person opens, and nothing of an agent, also while the person has its tab', async () => {
+  describe('the places the person has been', () => {
+    test('keeps what the person opens, and nothing of an agent, also while the person has its tab', async (made) => {
+      const { sites, lane, link, eventually } = made
+      const { p, history, goTo, comesTo } = await placesOf(made)
       const tab = await goTo('/menu')
       await comesTo(['/menu'])
       const theirs = (await link.ask('navigate', { profile: p, lane, tab: null, url: `${sites.url}/dialogs` })).value
@@ -762,10 +927,11 @@ describe.skipIf(!exe)('browser program', () => {
       await goTo('/bounce?to=/account', tab)
       await comesTo(['/account', '/menu'])
       expect((await history())[0]?.title).toBe('帳號')
-      await link.ask('wipe', { profile: p })
     })
 
-    test('counts coming to an address once, whatever reloads, sleeps or restarts, and keeps it on disk', async () => {
+    test('counts coming to an address once, whatever reloads, sleeps or restarts, and keeps it on disk', async (made) => {
+      const { sites, link, restart, eventually } = made
+      const { p, history, goTo, comesTo } = await placesOf(made)
       const tab = await goTo('/with-icon')
       await comesTo(['/with-icon'])
       const until = Date.now() + 10_000
@@ -785,14 +951,19 @@ describe.skipIf(!exe)('browser program', () => {
       await again(() => link.ask('input', { profile: p, tab, input: { type: 'go', to: 'reload' } }))
       await link.ask('sleep', { profile: p })
       await again(() => link.ask('watch', { profile: p, tab }))
-      await link.stop()
-      link = start()
+      await restart()
       await again(() => link.ask('watch', { profile: p, tab }))
       // Under another key: the address of an icon says nothing from one run to the next.
       const key = (await history())[0]?.icon ?? ''
       expect(key).not.toBe(first?.icon)
       expect((await picture(key)).subarray(1, 4).toString()).toBe('PNG')
+    })
 
+    test('counts coming back to an address, and keeps nothing on disk once it is wiped', async (made) => {
+      const { link } = made
+      const { p, goTo, comesTo, folder } = await placesOf(made)
+      const tab = await goTo('/with-icon')
+      await comesTo(['/with-icon'])
       await goTo('/menu', tab)
       await comesTo(['/menu', '/with-icon'])
       await goTo('/with-icon', tab)
@@ -803,32 +974,41 @@ describe.skipIf(!exe)('browser program', () => {
       expect(folder()).toEqual([])
     })
 
-    test('counts an address changed within a page, under the name the page takes after', async () => {
+    test('counts an address changed within a page, under the name the page takes after', async (made) => {
+      const { history, goTo, comesTo } = await placesOf(made)
       await goTo('/spa')
       await comesTo(['/spa/next', '/spa'])
       const until = Date.now() + 5_000
       while ((await history())[0]?.title !== '下一部' && Date.now() < until) await Bun.sleep(50)
       expect((await history()).map((v) => v.title)).toEqual(['下一部', '第一部'])
-      await link.ask('wipe', { profile: p })
     })
 
-    test('counts a page that never finishes loading, and reads its lists without starting a browser', async () => {
+    test('counts a page that never finishes loading, and reads its lists without starting a browser', async (made) => {
+      const { sites, link, failure, chromiums, noneLeft } = made
+      const { p, goTo, comesTo } = await placesOf(made)
       await goTo('/endless')
       await comesTo(['/endless'])
       await link.ask('sleep', { profile: p })
-      await noneLeft()
+      await noneLeft(p)
       expect((await link.ask('sites', { profile: p })).value.sites).toMatchObject([{ title: '轉不完', pinned: false }])
       const kept = await link.ask('set_site', { profile: p, url: `${sites.url}/menu`, to: 'pin' })
       expect(kept.value.sites.map((s) => s.pinned)).toEqual([true])
       const offered = (await link.ask('suggest', { profile: p, typed: 'menu' })).value.items
       expect(offered.map((v) => v.url)).toEqual([`${sites.url}/menu`])
       expect(await failure(link.ask('set_site', { profile: p, url: 'file:///etc/passwd', to: 'pin' }))).toBe('bad_url')
-      expect(chromiums()).toEqual([])
+      expect(chromiums(p)).toEqual([])
       await link.ask('wipe', { profile: p })
     })
   })
 
-  test('runs as a program of its own, from one bundled file, and closes its browsers when aina leaves', async () => {
+  test('runs as a program of its own, from one bundled file, and closes its browsers when aina leaves', async ({
+    dir,
+    sites,
+    profile,
+    lane,
+    failure,
+    eventually,
+  }) => {
     const built = await Bun.build({
       entrypoints: [join(import.meta.dir, 'main.ts')],
       target: 'bun',
@@ -873,11 +1053,14 @@ describe.skipIf(!exe)('browser program', () => {
     }
   })
 
-  test('draws with the CPU unless asked, and stops trying a card whose process keeps dying', async () => {
+  test('draws with the CPU unless asked', async ({ link }) => {
+    expect((await link.ask('hello', {})).value.graphics).toMatchObject({ asked: 'off', using: 'cpu' })
+  })
+
+  beforeRelease('stops trying a card whose process keeps dying', async ({ dir, sites, lane, start }) => {
     const card = start({ AINA_BROWSER_GPU: 'auto' })
     const graphics = async () => (await card.ask('hello', {})).value.graphics
     try {
-      expect((await link.ask('hello', {})).value.graphics).toMatchObject({ asked: 'off', using: 'cpu' })
       const p = 'u_gpu/p_one'
       await card.ask('navigate', { profile: p, lane, tab: null, url: `${sites.url}/moves` })
       const until = Date.now() + 6_000
@@ -907,34 +1090,45 @@ describe.skipIf(!exe)('browser program', () => {
     }
   })
 
-  test('closes when nobody uses it, and opens again with the same tabs', async () => {
-    const quick = start({ AINA_BROWSER_IDLE_MINUTES: '0.02' })
-    const p = 'u_idle/p_one'
-    const tabs = async () => (await quick.ask('tabs', { profile: p })).value
-    try {
-      // Made by the other program, which does not close it meanwhile, and left asleep.
-      const page = { profile: p, lane, tab: null, url: `${sites.url}/menu` }
-      const tab = (await link.ask('navigate', page)).value.id
-      await link.ask('sleep', { profile: p })
-      // While somebody watches it, it stays open however long the next steps take.
-      await quick.ask('watch', { profile: p, tab })
-      expect((await tabs()).running).toBe(true)
-      await quick.ask('unwatch', { profile: p, tab })
-      const stops = () => events.filter((e) => e.name === 'stopped' && (e.value as Events['stopped']).profile === p)
-      await eventually(() => stops().length > 0, 40_000)
-      expect(stops().map((e) => e.value)).toEqual([{ profile: p, why: 'idle' }])
-      expect((await tabs()).running).toBe(false)
-      await quick.ask('watch', { profile: p, tab })
-      const again = (await quick.ask('read', { profile: p, lane, tab, from: 0, limit: 20_000 })).value
-      expect(again.tab.url).toBe(`${sites.url}/menu`)
-      expect(again.text).toContain('手沖 160 元')
-      expect((await tabs()).running).toBe(true)
-    } finally {
-      await quick.stop()
-    }
-  }, 90_000)
+  beforeRelease(
+    'closes when nobody uses it, and opens again with the same tabs',
+    async ({ sites, events, lane, start, link, eventually }) => {
+      const quick = start({ AINA_BROWSER_IDLE_MINUTES: '0.02' })
+      const p = 'u_idle/p_one'
+      const tabs = async () => (await quick.ask('tabs', { profile: p })).value
+      try {
+        // Made by the other program, which does not close it meanwhile, and left asleep.
+        const page = { profile: p, lane, tab: null, url: `${sites.url}/menu` }
+        const tab = (await link.ask('navigate', page)).value.id
+        await link.ask('sleep', { profile: p })
+        // While somebody watches it, it stays open however long the next steps take.
+        await quick.ask('watch', { profile: p, tab })
+        expect((await tabs()).running).toBe(true)
+        await quick.ask('unwatch', { profile: p, tab })
+        const stops = () => events.filter((e) => e.name === 'stopped' && (e.value as Events['stopped']).profile === p)
+        await eventually(() => stops().length > 0, 40_000)
+        expect(stops().map((e) => e.value)).toEqual([{ profile: p, why: 'idle' }])
+        expect((await tabs()).running).toBe(false)
+        await quick.ask('watch', { profile: p, tab })
+        const again = (await quick.ask('read', { profile: p, lane, tab, from: 0, limit: 20_000 })).value
+        expect(again.tab.url).toBe(`${sites.url}/menu`)
+        expect(again.text).toContain('手沖 160 元')
+        expect((await tabs()).running).toBe(true)
+      } finally {
+        await quick.stop()
+      }
+    },
+    90_000,
+  )
 
-  test('never runs without its sandbox: says so when the machine refuses one', async () => {
+  test('never runs without its sandbox: says so when the machine refuses one', async ({
+    dir,
+    sites,
+    profile,
+    lane,
+    start,
+    failure,
+  }) => {
     const fake = join(dir, 'chromium-without-sandbox')
     await Bun.write(
       fake,
@@ -947,7 +1141,13 @@ describe.skipIf(!exe)('browser program', () => {
     await refused.stop()
   })
 
-  test('opens nothing without an address of Aina’s to keep it from', async () => {
+  test('opens nothing without an address of Aina’s to keep it from', async ({
+    sites,
+    profile,
+    lane,
+    start,
+    failure,
+  }) => {
     const lost = start({}, '')
     expect((await lost.ask('hello', {})).value.problem).toBe('no_address')
     const asked = lost.ask('navigate', { profile, lane, tab: null, url: sites.url })
@@ -956,7 +1156,12 @@ describe.skipIf(!exe)('browser program', () => {
     await lost.stop()
   })
 
-  test('told later where Aina is, it opens pages from then on; one address it cannot read closes it again', async () => {
+  test('told later where Aina is, it opens pages from then on; one address it cannot read closes it again', async ({
+    sites,
+    lane,
+    start,
+    failure,
+  }) => {
     const late = start({ AINA_ORIGIN: '' }, '')
     const problemNow = async (origins: string) => {
       await late.ask('configure', { set: {}, origins })
@@ -971,7 +1176,7 @@ describe.skipIf(!exe)('browser program', () => {
     await late.stop()
   })
 
-  test('says so when there is no Chromium', async () => {
+  test('says so when there is no Chromium', async ({ dir, sites, profile, lane, start, failure }) => {
     const none = start({ AINA_CHROMIUM: '/nowhere/chromium' })
     expect((await none.ask('hello', {})).value.version).toBeNull()
     expect(await failure(none.ask('navigate', { profile, lane, tab: null, url: sites.url }))).toBe('no_chromium')

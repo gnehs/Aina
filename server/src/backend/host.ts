@@ -39,6 +39,8 @@ export type Live = {
   readonly timeZone: string | null
   /** Bytes kept here for one person, of their requests and of answers their processes have not read yet. */
   readonly keptEach: number
+  /** How long a process without anything to do stays for the next request. */
+  readonly idleMs: number
 }
 export type HostConfig = {
   readonly socket: string
@@ -46,8 +48,6 @@ export type HostConfig = {
   readonly read: (told: Told) => Live
 }
 
-/** How long a process without anything to do stays for the next request. */
-export const idleMs = 2_000
 /** How long a turn that has come waits before a place is made for it, and then before another is. */
 const turnMs = 500
 /** A program that loads longer than this is not tried out. */
@@ -419,7 +419,7 @@ export async function startHost(config: HostConfig, sandbox: Sandbox, log: (mess
   function rest(p: Process) {
     p.idleSince = Date.now()
     if (p.retired) return void close(p)
-    p.idle = setTimeout(() => void close(p), idleMs)
+    p.idle = setTimeout(() => void close(p), live.idleMs)
   }
 
   function close(p: Process): Promise<void> {

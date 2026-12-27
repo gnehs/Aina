@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import type { Session } from '../../core/actor'
+import { beforeRelease } from '../../testing/before-release'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 import { MAX_BLOCKS, MAX_LINES, MAX_MARKDOWN, MAX_NESTING, MAX_SAVE, MAX_TABLE_ROWS, tooMuch } from './limits'
@@ -87,24 +88,29 @@ describe('Markdown that is too much', () => {
     w.close()
   })
 
-  test('what gets past the limits and is still slow is stopped, and the server answers all along', async () => {
-    const { w, ann, write, read, put } = await setup(['甲'])
-    const slow = longestHold(() => write('doc.insert_blocks', { afterBlockId: 'p0', markdown: '*a '.repeat(40_000) }))
-    // Someone else's work in the same doc goes on while the parser is stuck.
-    expect(await put(ann.session, [{ blockId: 'p0', content: paragraph('p0', '照常存檔') }])).toMatchObject({
-      ok: true,
-    })
-    const { value, ms } = await slow
-    expect(value).toMatchObject({
-      ok: false,
-      error: { code: 'invalid', issues: [{ path: 'markdown', message: expect.stringContaining('太複雜') }] },
-    })
-    expect(ms).toBeLessThan(1000)
-    expect((await read()).markdown).toBe('照常存檔\n')
-    // The next edit gets a new child.
-    expect(await write('doc.insert_blocks', { afterBlockId: 'p0', markdown: '乙' })).toMatchObject({ ok: true })
-    w.close()
-  }, 20_000)
+  // All the time a parse may take has to run out. That it is away from the server the tests below say too.
+  beforeRelease(
+    'what gets past the limits and is still slow is stopped, and the server answers all along',
+    async () => {
+      const { w, ann, write, read, put } = await setup(['甲'])
+      const slow = longestHold(() => write('doc.insert_blocks', { afterBlockId: 'p0', markdown: '*a '.repeat(40_000) }))
+      // Someone else's work in the same doc goes on while the parser is stuck.
+      expect(await put(ann.session, [{ blockId: 'p0', content: paragraph('p0', '照常存檔') }])).toMatchObject({
+        ok: true,
+      })
+      const { value, ms } = await slow
+      expect(value).toMatchObject({
+        ok: false,
+        error: { code: 'invalid', issues: [{ path: 'markdown', message: expect.stringContaining('太複雜') }] },
+      })
+      expect(ms).toBeLessThan(1000)
+      expect((await read()).markdown).toBe('照常存檔\n')
+      // The next edit gets a new child.
+      expect(await write('doc.insert_blocks', { afterBlockId: 'p0', markdown: '乙' })).toMatchObject({ ok: true })
+      w.close()
+    },
+    20_000,
+  )
 
   test('limits do not count what only looks nested, and let ordinary long documents through', () => {
     const prose = `${'第二天去嵐山，搭小火車。'.repeat(4)}\n\n`

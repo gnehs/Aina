@@ -23,6 +23,7 @@ export function reader(env: Env) {
       scheduledMs: value('backend.scheduled_minutes') * 60_000,
       timeZone: value('network.timezone'),
       keptEach: 64 * 1024 * 1024,
+      idleMs: 2_000,
     }
   }
 }

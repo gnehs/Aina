@@ -41,6 +41,8 @@ export function createShooter(opts: {
   readonly log: (message: string) => void
   /** `shotPolicy.maxMemoryMb`, but for a test. */
   readonly maxMemoryMb?: () => number
+  /** `shotPolicy.totalMs`, but for a test. */
+  readonly totalMs?: number | undefined
   readonly asks: (ask: number, ticket: string, request: AppRequest, body: Buffer) => void
 }) {
   const dir = join(tmpdir(), `aina-shot-${Bun.hash(opts.users).toString(36)}`)
@@ -169,7 +171,10 @@ export function createShooter(opts: {
       gaveUp.promise.catch(() => undefined)
       const done = Promise.withResolvers<void>()
       running = { end: gaveUp.reject, done: done.promise }
-      const timer = setTimeout(() => gaveUp.reject(new BrowserFailure('timeout', 'shot')), shotPolicy.totalMs)
+      const timer = setTimeout(
+        () => gaveUp.reject(new BrowserFailure('timeout', 'shot')),
+        opts.totalMs ?? shotPolicy.totalMs,
+      )
       const quit: Array<() => unknown> = []
       try {
         return await take(wish, gaveUp.promise, quit)

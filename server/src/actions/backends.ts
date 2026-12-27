@@ -86,8 +86,8 @@ export type ScheduledAsk = RunFor & {
 const mostOutgoing = 100
 /** How long an old version may take to finish what it has in hand (decision 28). */
 const drainMs = 30_000
-/** How long whoever caused an end waits for it. */
-const waitMs = 5_000
+/** `waitMs`: how long whoever caused an end waits for it. */
+export const endPolicy = { waitMs: 5_000 }
 /** Longer than `waitUntil` has once an answer is out. */
 const forgetMs = 6 * 60_000
 
@@ -227,7 +227,7 @@ export function createBackends(deps: {
           runner.end((unit) => keyOf(unit) === keyOf(p.key), drainMs).catch(failedToEnd)
         }
       }
-      if (left.length) await Promise.race([stopped(left).catch(failedToEnd), Bun.sleep(waitMs)])
+      if (left.length) await Promise.race([stopped(left).catch(failedToEnd), Bun.sleep(endPolicy.waitMs)])
     } catch (e) {
       console.error('backend: could not end what should not run any more', e)
     }
@@ -443,7 +443,7 @@ export function createBackends(deps: {
   async function admitted(whose: RunFor, reading: boolean) {
     const run = admit(whose, reading)
     if (run.ok || !('again' in run)) return run
-    await Promise.race([run.again.catch(() => undefined), Bun.sleep(waitMs)])
+    await Promise.race([run.again.catch(() => undefined), Bun.sleep(endPolicy.waitMs)])
     const next = admit(whose, reading)
     return !next.ok && 'again' in next ? no('busy') : next
   }
@@ -521,7 +521,7 @@ export function createBackends(deps: {
             return false
           },
         )
-        if (!(await Promise.race([ended, Bun.sleep(waitMs)]))) fail.notAllowed(t.notStopped)
+        if (!(await Promise.race([ended, Bun.sleep(endPolicy.waitMs)]))) fail.notAllowed(t.notStopped)
         return work()
       } finally {
         const others = (closed.get(projectId) ?? 1) - 1

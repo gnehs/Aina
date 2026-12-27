@@ -45,7 +45,7 @@ let preview: string
 
 const write = async (files: Record<string, string>, message = '改') => {
   // A page made since has put its template in the repo.
-  await repo.git('pull', '-q', '--rebase')
+  await repo.catchUp()
   repo.write(files)
   const r = await repo.push(message)
   if (r.code !== 0) throw new Error(r.out)
@@ -985,7 +985,7 @@ test('a document, a sheet and a file it declared are read through its own addres
   const page = await files.upload('note.html', '<script>top.stolen = 1</script>')
   const clone = await checkout(s, p, w.agentToken(w.agent(ann, '展示')))
   const { folder } = await overview(w, ann.session, p, showing)
-  await clone.git('pull', '-q', '--rebase')
+  await clone.catchUp()
   const declare = async (manifest: object) => {
     clone.write({ [`${folder}/aina.json`]: JSON.stringify(manifest) })
     const pushed = await clone.push('宣告')
