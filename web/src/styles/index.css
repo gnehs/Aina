@@ -1592,15 +1592,27 @@ textarea:where(:not([class*="aina-"])) {
     visibility: hidden;
   }
 }
-/* An app's asks float at the foot of the page, where a notification would come. */
+/*
+ * These float at the foot of the page, where a notification would come. Notifications are in the top layer, so
+ * no z-index puts a new one of these above them: list it here and below.
+ */
 @media (min-width: 768px) {
-  body:has(.app-asks) .aina-toasts {
+  body:has(.app-asks, .browser-asks, .doc-uploads, .sheet-lost) .aina-toasts {
     top: 54px;
     bottom: auto;
   }
 }
 @media (max-width: 767px) {
-  body:has(.uploads, .panel, .aina-dialog, .db-editor, .app-asks) .aina-toasts {
+  body:has(
+      .uploads,
+      .panel,
+      .aina-dialog,
+      .db-editor,
+      .app-asks,
+      .browser-asks,
+      .doc-uploads,
+      .sheet-lost
+    ) .aina-toasts {
     right: 50%;
     bottom: auto;
     top: max(6px, env(safe-area-inset-top));

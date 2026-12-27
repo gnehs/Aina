@@ -716,8 +716,10 @@ try {
     const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
     await phone.page.goto(paneUrl)
     await phone.page.locator('.browser-screen[data-ready] canvas').waitFor()
-    // A new device is told its account has no way back in, and that stands where the card does.
+    // A new device is told its account has no way back in. That leaves the card's buttons free.
     const nag = phone.page.locator('.aina-toast')
+    await nag.waitFor()
+    for (const button of (await helpCard(phone.page)).buttons) await button.tap({ trial: true, timeout: 2000 })
     await nag.getByRole('button', { name: '關閉' }).tap()
     await nag.waitFor({ state: 'detached' })
     await shot(phone.page, 'help-phone')

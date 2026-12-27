@@ -158,9 +158,7 @@ async function expectLost(page: Page, a1: string, value: string) {
 }
 
 async function dismissLost(page: Page) {
-  // A toast lies over the button until it goes by itself.
-  await dismissToasts(page)
-  await page.locator('.sheet-lost').getByRole('button', { name: '知道了' }).click()
+  await page.locator('.sheet-lost').getByRole('button', { name: '知道了' }).click({ timeout: 2000 })
   await page.locator('.sheet-lost').waitFor({ state: 'detached' })
 }
 
@@ -504,7 +502,17 @@ try {
     await expectLost(other.page, 'E4', '後')
     await waitCell(other.page, 'E4', '先', 8000)
     await shot(other.page, 'conflict-same-cell')
+    // Refusing to name a range brings out a toast, which must leave the buttons free.
+    await other.page.evaluate(() => {
+      try {
+        window.ainaSheet?.api.getActiveWorkbook()?.insertDefinedName('總額', '工作表1!$A$1')
+      } catch {
+        // Univer throws when a command is cancelled from outside its own menus.
+      }
+    })
+    await other.page.locator('.aina-toast', { hasText: '這裡沒有這個功能' }).waitFor()
     await dismissLost(other.page)
+    assert((await other.page.locator('.aina-toast').count()) > 0, 'the toast was still showing')
   })
 
   await step('一邊插入列之後，另一邊照舊位置寫入被退回並說明', async () => {
