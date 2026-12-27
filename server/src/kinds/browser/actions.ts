@@ -6,7 +6,7 @@
  * is what the person does on the web, for themselves only.
  */
 import { defineAction } from '../../actions/define'
-import { consoleLevels, tabSizes } from '../../core/browse'
+import { consoleLevels, longestTypedByKeys, tabSizes } from '../../core/browse'
 import { siteChanges } from '../../core/browse-view'
 import { fail } from '../../core/errors'
 import { idPrefix } from '../../core/ids'
@@ -93,6 +93,7 @@ export const browserAct = defineAction({
     y: z.number().min(0).max(4000).optional(),
     text: z.string().max(20_000).optional(),
     append: z.boolean().optional(),
+    keys: z.boolean().optional(),
     secretId: SecretIdSchema.optional(),
     field: z.string().min(1).max(secretLimits.fieldNameChars).optional(),
     options: z.array(z.string().max(500)).min(1).max(50).optional(),
@@ -114,13 +115,19 @@ export const browserAct = defineAction({
           return { type: 'click', ref: need(i.ref, 'ref') } as const
         case 'click_at':
           return { type: 'click_at', x: need(i.x, 'x'), y: need(i.y, 'y') } as const
-        case 'type':
+        case 'type': {
+          const typed = need(i.text, 'text')
+          if (i.keys && typed.length > longestTypedByKeys) {
+            fail.invalid([{ path: 'text', message: text.browser.rules.tooLongForKeys(String(longestTypedByKeys)) }])
+          }
           return {
             type: 'type',
             ref: need(i.ref, 'ref'),
-            text: need(i.text, 'text'),
+            text: typed,
             append: i.append ?? false,
+            keys: i.keys ?? false,
           } as const
+        }
         case 'fill':
           return {
             type: 'fill',

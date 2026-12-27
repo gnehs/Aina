@@ -236,7 +236,7 @@ describe.skipIf(!exe)('browser program', () => {
     const page = await read(t.id)
     expect(page.text).toContain('- heading "小島咖啡訂位"')
     expect(page.text).toContain('週一公休。')
-    await act(t.id, { type: 'type', ref: refIn(page.text, /姓名/), text: '王小明', append: false })
+    await act(t.id, { type: 'type', ref: refIn(page.text, /姓名/), text: '王小明', append: false, keys: false })
     await act(t.id, { type: 'select', ref: refIn(page.text, /人數/), options: ['4 位'] })
     await act(t.id, { type: 'click', ref: refIn(page.text, /查空位/) })
     expect((await read(t.id)).text).toContain('查到 王小明 4 位')
@@ -263,7 +263,7 @@ describe.skipIf(!exe)('browser program', () => {
     const t = await open('/frames')
     const page = await read(t.id)
     expect(page.text).toContain('frame "付款框"')
-    await act(t.id, { type: 'type', ref: refIn(page.text, /優惠碼/), text: 'OK10', append: false })
+    await act(t.id, { type: 'type', ref: refIn(page.text, /優惠碼/), text: 'OK10', append: false, keys: false })
     await act(t.id, { type: 'click', ref: refIn(page.text, /套用/) })
     expect((await read(t.id)).text).toContain('套用了 OK10')
   })
@@ -285,7 +285,7 @@ describe.skipIf(!exe)('browser program', () => {
     const held = await act(t.id, { type: 'click', ref: pay })
     expect(held.blocked).toMatchObject({ label: '確認付款', guard: 'pay' })
     // Enter in the form's field is the same press.
-    await act(t.id, { type: 'type', ref: refIn(text, /備註/), text: '門口放', append: false })
+    await act(t.id, { type: 'type', ref: refIn(text, /備註/), text: '門口放', append: false, keys: false })
     const enter = (await act(t.id, { type: 'press', key: 'Enter' })).blocked
     expect(enter?.guard).toBe('pay')
     // What the person is shown for that field is what Enter would do, so it can be approved too.
@@ -302,7 +302,7 @@ describe.skipIf(!exe)('browser program', () => {
     expect(orders()).toBe(0)
 
     const seen = (await link.ask('inspect', { profile, lane, tab: t.id, ref: pay })).value
-    await act(t.id, { type: 'type', ref: refIn(text, /備註/), text: '改了', append: false })
+    await act(t.id, { type: 'type', ref: refIn(text, /備註/), text: '改了', append: false, keys: false })
     expect(await failure(act(t.id, { type: 'click', ref: pay }, { ref: pay, fingerprint: seen.fingerprint }))).toBe(
       'approval_changed',
     )
@@ -316,7 +316,7 @@ describe.skipIf(!exe)('browser program', () => {
   test('a search goes through without asking', async ({ open, read, act }) => {
     const t = await open('/shop')
     const { text } = await read(t.id)
-    await act(t.id, { type: 'type', ref: refIn(text, /找商品/), text: '燈', append: false })
+    await act(t.id, { type: 'type', ref: refIn(text, /找商品/), text: '燈', append: false, keys: false })
     expect((await act(t.id, { type: 'press', key: 'Enter' })).blocked).toBeNull()
     expect((await read(t.id)).text).toContain('找到 燈')
   })
@@ -361,7 +361,9 @@ describe.skipIf(!exe)('browser program', () => {
     const t = await open('/login')
     const password = 'sup3r-Secret-詞'
     const field = refIn((await read(t.id)).text, /密碼/)
-    expect(await failure(act(t.id, { type: 'type', ref: field, text: 'x', append: false }))).toBe('secret_field')
+    expect(await failure(act(t.id, { type: 'type', ref: field, text: 'x', append: false, keys: false }))).toBe(
+      'secret_field',
+    )
 
     await link.ask('interrupt', { profile, lane, human: true })
     await link.ask('watch', { profile, tab: t.id })
@@ -388,7 +390,13 @@ describe.skipIf(!exe)('browser program', () => {
     failure,
   }) => {
     const t = await open('/')
-    await act(t.id, { type: 'type', ref: refIn((await read(t.id)).text, /姓名/), text: '王', append: false })
+    await act(t.id, {
+      type: 'type',
+      ref: refIn((await read(t.id)).text, /姓名/),
+      text: '王',
+      append: false,
+      keys: false,
+    })
     for (const key of ['Control+v', 'Meta+V', 'Control+Shift+v']) {
       expect([key, await failure(act(t.id, { type: 'press', key }))]).toEqual([key, 'no_paste'])
     }

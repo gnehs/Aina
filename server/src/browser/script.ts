@@ -367,6 +367,25 @@ export const script = {
     else { const s = getSelection(); s.selectAllChildren(el); if (append) s.collapseToEnd() }
     return 'type'`,
   ),
+  /** Whether typing may go on in this element, which has focus now. */
+  takes: inPage(
+    '',
+    `const el = asElement(this)
+    if (isSecret(el) || el.disabled || el.readOnly) return false
+    if (el.isContentEditable || el.localName === 'textarea') return true
+    return el.localName === 'input' && !/^(submit|button|image|reset|checkbox|radio|file|hidden|color|range|date|time|month|week|datetime-local)$/.test(el.type)`,
+  ),
+  /** A field of one line, which a line break on its own would send. */
+  oneLine: inPage('', `return asElement(this).localName === 'input'`),
+  /** Text that is edited in the page itself, which nothing empties but typing over it. */
+  editable: inPage('', 'return controlOf(asElement(this)).isContentEditable'),
+  /** What is in the field that was typed in. null: focus went on to another field. */
+  typed: inPage(
+    '',
+    `const el = controlOf(asElement(this)), now = rootOf(el).activeElement
+    if (now && now !== el && !el.contains(now) && isField(now)) return null
+    return /^(input|textarea)$/.test(el.localName) ? el.value : el.innerText`,
+  ),
   /**
    * Puts a whole text in a field, and tells the page as if it had been typed. What it looks at first and what it
    * writes are one step no page can get in between of: the field is still in this frame, and the frame still of

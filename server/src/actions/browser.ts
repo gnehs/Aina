@@ -1113,6 +1113,7 @@ export function createBrowser(deps: BrowserDeps) {
         note(desk, lane.agentId, kind, { label, host: hostOf(value.tab.url), reason: input.reason }, kind === 'scroll')
         return {
           ...(input.read ? await reading(call, step, input.tab, 0) : tabShape(value.tab)),
+          ...(value.differs ? { typed: text.browser.typedDiffers } : {}),
           ...(value.dialog ? { dialog: text.browser.dialog(value.dialog.message, value.dialog.accepted) } : {}),
           ...(value.newErrors ? { console: text.browser.devtools.newErrors(value.newErrors) } : {}),
           ...(value.newTabs.length ? { newTabs: value.newTabs.map(tabShape) } : {}),

@@ -6,6 +6,7 @@ import type { TabSize } from '../core/browse'
 import type { Page, Tab } from './chrome'
 import type { Contents } from './contents'
 import type { Place } from './frames'
+import { characters, strokeOf } from './keyboard'
 import type { Sending } from './press-guard'
 import { type AgentAction, BrowserFailure, type ElementRef, type Inspected, type Pass } from './protocol'
 import { keyOf } from './reading'
@@ -20,7 +21,8 @@ type Scene = {
   readonly onPoint: (x: number, y: number) => void
   readonly layOut: (as: TabSize) => Promise<void>
 }
-type Done = { readonly blocked: Inspected } | { readonly blocked: null; readonly label: string }
+type Done =
+  { readonly blocked: Inspected } | { readonly blocked: null; readonly label: string; readonly differs?: boolean }
 
 /** Called before every step that touches the page. */
 const step = (s: Scene) => {
@@ -224,7 +226,69 @@ async function clickAt(s: Scene, picture: { x: number; y: number }, pass: Pass |
   return held ? { blocked: held } : { blocked: null, label: j.label }
 }
 
-async function type(s: Scene, ref: ElementRef, text: string, append: boolean): Promise<Done> {
+/**
+ * Puts text where the focus is, without a key. Chromium takes a line break put into a field of one line all by
+ * itself for Enter and sends the form, so such a field gets the space it would make of one in a longer text.
+ */
+async function insert(s: Scene, text: string) {
+  const alone =
+    text === '\n' && (await s.page.frames.call<boolean>(await s.page.frames.active(script.active), script.oneLine))
+  step(s)
+  await s.page.send('Input.insertText', { text: alone ? ' ' : text })
+}
+
+/** Whether what is in the field is other than what was typed, give or take what a page adds to it. */
+async function differs(s: Scene, p: Place, text: string, append: boolean): Promise<boolean> {
+  // Best effort: the typing is done, and a page that moved on has nothing to compare.
+  const held = await s.page.frames.call<string | null>(p, script.typed).catch(() => null)
+  // Nothing is said of a field that shows what the agent may not read: a yes or no would tell about it.
+  if (held === null || s.contents.is(held) || s.contents.redact(held) !== held) return false
+  const bare = (t: string) => t.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase()
+  const same = (a: string, b: string) => (append ? a.endsWith(b) : a === b)
+  return !same(held, text) && !(bare(text) && same(bare(held), bare(text)))
+}
+
+/** Where typing by keys goes next, which is wherever the page has put the focus by now. */
+async function typingPlace(s: Scene, field: Place): Promise<Place> {
+  const now = await s.page.frames.active(script.active)
+  const another = keyOf(now) !== keyOf(field)
+  if (now.frame !== field.frame || (another && s.tab.sealed.has(keyOf(now)))) throw new BrowserFailure('typing_stopped')
+  if (!(await s.page.frames.call<boolean>(now, script.takes))) throw new BrowserFailure('typing_stopped')
+  return now
+}
+
+/**
+ * One character after the other, each only where typing may go on. A line break is put in as text and never
+ * sent as Enter, so no form is sent by it.
+ */
+async function typeByKeys(s: Scene, field: Place, text: string, label: string) {
+  try {
+    for (const character of characters(text)) {
+      step(s)
+      const at = await typingPlace(s, field)
+      step(s)
+      const known = strokeOf(character)
+      if (!known) await insert(s, character)
+      // Space presses a button, should the page put one in focus between the look and the key.
+      else if (character === ' ') {
+        const look = () => lookAgain(s, () => s.page.frames.active(script.active))
+        const held = await guarded(s, at, null, async (sending) => {
+          await sending(() => stroke(s, known, character, look))
+        })
+        if (held) throw new BrowserFailure('typing_stopped')
+      } else await stroke(s, known, character, null)
+    }
+  } catch (e) {
+    const itself = e instanceof BrowserFailure && ['interrupted', 'timeout', 'crashed'].includes(e.code)
+    if (itself || !(e instanceof BrowserFailure)) throw e
+    throw new BrowserFailure('typing_stopped', label)
+  }
+}
+
+async function type(
+  s: Scene,
+  { ref, text, append, keys: byKeys }: Extract<AgentAction, { type: 'type' }>,
+): Promise<Done> {
   const p = placeOf(s, ref)
   await scrollTo(s, p)
   const { label, secret } = await s.page.frames.call<{ label: string; secret: boolean }>(p, script.label)
@@ -244,11 +308,14 @@ async function type(s: Scene, ref: ElementRef, text: string, append: boolean): P
     return { blocked: null, label }
   }
   step(s)
-  if (text) await s.page.send('Input.insertText', { text })
+  // A page can keep keys from changing what is selected, and what was not emptied would still be in it.
+  const kept = byKeys && s.tab.sealed.has(keyOf(p)) && (await s.page.frames.call<boolean>(p, script.editable))
+  if (text && byKeys) await typeByKeys(s, p, text, label)
+  else if (text) await insert(s, text)
   else if (!append) await key(s, 'Delete', 0)
   // What is in it now is the agent's own text.
-  s.tab.sealed.delete(keyOf(p))
-  return { blocked: null, label }
+  if (!kept) s.tab.sealed.delete(keyOf(p))
+  return { blocked: null, label, differs: await differs(s, p, text, append) }
 }
 
 /**
@@ -334,6 +401,11 @@ async function key(s: Scene, name: string, modifiers: number, look: (() => Promi
     windowsVirtualKeyCode: keyCode,
     ...shortcut(name, modifiers),
   }
+  await stroke(s, event, text, look)
+}
+
+/** A key going down and up, with what it types. */
+async function stroke(s: Scene, event: object, text: string | undefined, look: (() => Promise<void>) | null) {
   const tell = (type: string, more: object = {}) => s.page.send('Input.dispatchKeyEvent', { ...event, type, ...more })
   if (!look) await tell(text ? 'keyDown' : 'rawKeyDown', text ? { text } : {})
   else {
@@ -435,7 +507,7 @@ export async function act(s: Scene, a: AgentAction, pass: Pass | null, fileOf: (
     case 'click_at':
       return clickAt(s, a, pass)
     case 'type':
-      return type(s, a.ref, a.text, a.append)
+      return type(s, a)
     case 'fill':
       return fill(s, a)
     case 'select':

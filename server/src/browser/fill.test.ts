@@ -136,10 +136,10 @@ describe.skipIf(!exe)('filling in', () => {
     expect((await read(tab)).match(/= 〔使用者填的內容，不提供〕/g)).toHaveLength(3)
     // A password field is still nothing an agent types in.
     expect(
-      await failure(act(tab, { type: 'type', ref: await ref(tab, '密碼'), text: 'x', append: false })),
+      await failure(act(tab, { type: 'type', ref: await ref(tab, '密碼'), text: 'x', append: false, keys: false })),
     ).toStartWith('secret_field')
     // A one-time code is the agent's to type.
-    await act(tab, { type: 'type', ref: await ref(tab, '驗證碼'), text: '135790', append: false })
+    await act(tab, { type: 'type', ref: await ref(tab, '驗證碼'), text: '135790', append: false, keys: false })
     expect(await read(tab)).toContain('= "135790"')
   })
 
@@ -319,7 +319,7 @@ describe.skipIf(!exe)('filling in', () => {
     )
     await fill(tab, '護照號碼', passport)
     const field = await ref(tab, '護照號碼')
-    const type = (text: string, append: boolean) => act(tab, { type: 'type', ref: field, text, append })
+    const type = (text: string, append: boolean) => act(tab, { type: 'type', ref: field, text, append, keys: false })
     expect(await failure(type('9', true))).toStartWith('filled_field')
     for (const key of ['Backspace', 'Delete', 'a', 'Control+a', 'ArrowLeft', 'Shift+Home'])
       expect([key, await failure(act(tab, { type: 'press', key }))]).toEqual([key, 'filled_field: 護照號碼'])
@@ -339,7 +339,7 @@ describe.skipIf(!exe)('filling in', () => {
     )
     await fill(tab, '末三碼', '907')
     expect(
-      await failure(act(tab, { type: 'type', ref: await ref(tab, '末三碼'), text: '1', append: false })),
+      await failure(act(tab, { type: 'type', ref: await ref(tab, '末三碼'), text: '1', append: false, keys: false })),
     ).toStartWith('filled_field')
     expect(await read(tab)).not.toContain('907')
   })

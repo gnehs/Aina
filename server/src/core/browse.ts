@@ -58,3 +58,6 @@ export type BrowserLogEntry = {
   /** Why, in the agent's words. */
   readonly reason: string | null
 }
+
+/** Characters an agent may type by keys in one action: each is looked at before it is sent. */
+export const longestTypedByKeys = 1000

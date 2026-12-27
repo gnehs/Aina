@@ -434,6 +434,36 @@ describe('what an agent is given', () => {
   })
 })
 
+describe('typing', () => {
+  test('goes to the program as asked, refuses too much for keys, and says when the field differs', async () => {
+    const { w, program, act } = await desk()
+    const type = (more: Record<string, unknown>) =>
+      act('browser.act', { tab: 't1', action: 'type', ref: 'e2', text: '秘密路 1 號', reason: '填地址', ...more })
+    const sent = () => program.calls.flatMap((c) => (c.name === 'act' ? [c.input.action] : []))
+    expect([codeOf(await type({})), codeOf(await type({ keys: true }))]).toEqual(['ok', 'ok'])
+    expect(sent()).toMatchObject([{ keys: false }, { keys: true }])
+
+    const long = { text: '字'.repeat(1001) }
+    expect(codeOf(await type({ ...long, keys: true }))).toBe('invalid')
+    expect(sent()).toHaveLength(2)
+    expect(codeOf(await type(long))).toBe('ok')
+
+    program.answers.act = () => ({
+      blocked: null,
+      tab: tabOf('l', 't1'),
+      label: '地址',
+      dialog: null,
+      newTabs: [],
+      newErrors: null,
+      differs: true,
+    })
+    const said = JSON.stringify(await type({}))
+    expect(said).toContain('keys 填 true 再填一次')
+    expect(said).not.toContain('秘密路')
+    w.close()
+  })
+})
+
 describe('pause and take over', () => {
   test('a paused agent is refused at once, and what it was doing comes to nothing', async () => {
     const { w, program, act, control } = await desk()

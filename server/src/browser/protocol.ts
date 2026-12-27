@@ -94,6 +94,8 @@ export const failureCodes = [
   'other_site',
   /** The page took the text for something else, as a date field does of what is no date. */
   'not_taken',
+  /** Typing by keys came to where it may not go on: a part of the text is typed. */
+  'typing_stopped',
   /** A picture would show what was filled in for an agent. */
   'not_hidden',
   'not_editable',
@@ -129,7 +131,14 @@ export type AgentAction =
   | { readonly type: 'click'; readonly ref: ElementRef }
   /** A place on the page instead of an element, for what the reading has no number for. */
   | { readonly type: 'click_at'; readonly x: number; readonly y: number }
-  | { readonly type: 'type'; readonly ref: ElementRef; readonly text: string; readonly append: boolean }
+  /** `keys`: a key at a time, for a field that only listens to the keyboard. */
+  | {
+      readonly type: 'type'
+      readonly ref: ElementRef
+      readonly text: string
+      readonly append: boolean
+      readonly keys: boolean
+    }
   /**
    * Aina fills in what a person keeps in the password manager: the whole field at once, in the frame it is in, and
    * only while that frame is of `origin`. `hidden`: the agent is never shown the text, wherever a page writes it.
@@ -164,6 +173,8 @@ export type ActResult =
       readonly newTabs: readonly TabInfo[]
       /** Errors in the console since. null: the developer tools are not open. */
       readonly newErrors: number | null
+      /** The field typed in holds something else than what was typed. */
+      readonly differs: boolean
     }
 
 export type Snapshot = {

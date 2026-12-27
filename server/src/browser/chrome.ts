@@ -1492,6 +1492,7 @@ export function createChrome(opts: ChromeOptions) {
           blocked: null,
           tab: infoOf(t),
           label: named(r.label),
+          differs: r.differs === true,
           dialog: t.lastDialog,
           newErrors: t.tools?.wanted ? t.tools.errorsSince(said) : null,
           newTabs: [...tabs.values()].filter((x) => !before.has(x.id) && x.lane === lane).map(infoOf),
