@@ -65,8 +65,8 @@ const looksBack = [
 const harmless =
   '搜尋|搜索|查詢|篩選|下一步|上一步|下一頁|查找|查询|筛选|下一页|検索|絞り込|次へ|前へ|戻る|\\b(search|find|filter|look up|next|previous)\\b'
 
-/** A field only the person fills in: passwords, one-time codes, card numbers. */
-const secretAutofill = '(^|\\s)(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp)'
+/** A field only the person fills in: passwords, card numbers. */
+const secretAutofill = '(^|\\s)(current-password|new-password|cc-number|cc-csc|cc-exp)'
 
 /** Of what a page calls an element. */
 export const longestLabel = 120

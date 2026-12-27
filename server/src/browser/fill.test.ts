@@ -126,7 +126,7 @@ describe.skipIf(!exe)('filling in', () => {
 
   test('a password, an ordinary field and a long one are filled in whole, and the page hears of it', async () => {
     const tab = await open(
-      `<label>密碼 <input type="password" value="舊的"></label><label>護照號碼 <input></label><label>備註 <textarea></textarea></label>${echo}`,
+      `<label>密碼 <input type="password" value="舊的"></label><label>護照號碼 <input></label><label>備註 <textarea></textarea></label><label>驗證碼 <input autocomplete="one-time-code"></label>${echo}`,
     )
     for (const field of ['密碼', '護照號碼', '備註']) {
       const done = await fill(tab, field, passport)
@@ -138,6 +138,9 @@ describe.skipIf(!exe)('filling in', () => {
     expect(
       await failure(act(tab, { type: 'type', ref: await ref(tab, '密碼'), text: 'x', append: false })),
     ).toStartWith('secret_field')
+    // A one-time code is the agent's to type.
+    await act(tab, { type: 'type', ref: await ref(tab, '驗證碼'), text: '135790', append: false })
+    expect(await read(tab)).toContain('= "135790"')
   })
 
   test('a text the agent may read is filled in as well, and read', async () => {
