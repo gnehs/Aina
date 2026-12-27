@@ -15,6 +15,7 @@ import {
   type CDPSession,
   chromium,
   type Frame,
+  type LaunchOptions,
   type Locator,
   type Page,
 } from 'playwright'
@@ -116,9 +117,12 @@ export async function signUp(page: Page, setup: string): Promise<void> {
  * A server and a browser that a track has to itself, the clipboard included, so that it sees nothing of the
  * tracks beside it, in its pictures neither. Nobody is signed up yet. Both are there until the check ends.
  */
-export async function startWorkspace(port: number) {
+export async function startWorkspace(
+  port: number,
+  { env = {}, launch = {} }: { env?: Record<string, string>; launch?: LaunchOptions } = {},
+) {
   const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-'))
-  const server = startServer(dataDir, port, {})
+  let server = startServer(dataDir, port, env)
   // Also when a track goes wrong between two steps, which ends the check at once. The browser ends by itself.
   process.on('exit', () => {
     server.proc.kill()
@@ -126,9 +130,15 @@ export async function startWorkspace(port: number) {
   })
   const [setup, browser] = await Promise.all([
     setupLink(server),
-    chromium.launch({ args: ['--proxy-server=direct://'] }),
+    chromium.launch({ args: ['--proxy-server=direct://'], ...launch }),
   ])
-  return { base: `http://localhost:${port}`, setup, browser }
+  const stop = () => stopServer(server)
+  /** Once more on the same data, after a stop. */
+  const start = async () => {
+    server = startServer(dataDir, port, env)
+    await server.ready
+  }
+  return { base: `http://localhost:${port}`, setup, browser, dataDir, stop, start }
 }
 
 /**
