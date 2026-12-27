@@ -27,7 +27,8 @@ Don’t rename the folder `apps/<name>/`. The platform uses that name to find th
   "write": ["nd_database_or_spreadsheet_to_write"],
   "files": false,
   "sites": [],
-  "connect": {}
+  "connect": {},
+  "maps": {}
 }
 ```
 
@@ -35,11 +36,12 @@ Don’t rename the folder `apps/<name>/`. The platform uses that name to find th
 - Find the ids of nodes with the MCP tool `get_project`, and the tables and columns of a database with `list_tables`. When you declare a database, you can use all its tables.
 - Files this app uploaded don’t have to be declared. Only set `files` to true if you need to read the rest of Files. Those files are read-only.
 - `sites` are the external sites the screens connect to. See the next section. Leave it empty if there are none.
+- `maps` are the areas the screens show a map of, such as `{ "area": { "bbox": [135.72, 34.95, 135.79, 35.02] } }` (west, south, east, north: longitude first). Aina downloads them itself, with nothing to add to `sites`. `maps.md` of the `app-ui` skill shows how.
 - `connect` are the services the backend connects to. See “Backend”. Leave it empty if there’s no backend.
 
 ## Connecting to external sites
 
-By default, an app can only reach Aina. To load map tiles or external images, or to call a public API, add the site to `sites`, such as `["tiles.example.com", "api.example.com"]`.
+By default, an app can only reach Aina. Maps come from `maps` above and need no external site. To load external images, to call a public API, or for tiles `maps` doesn’t have (satellite imagery, for one), add the site to `sites`, such as `["tiles.example.com", "api.example.com"]`.
 
 If book covers always come from the same image host, add that host to `sites`, such as `["covers.example.com"]`. Use the host in the image URLs, not the home page of the service. Store the URL of the image in the database, and show it with `<Image src={url} alt="Book title" />`. Data added later then has a cover too. If images come from hosts that change, save the images to Files first.
 

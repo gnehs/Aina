@@ -38,6 +38,9 @@ export function uiDeclaration(): string {
 /** A whole page that works once its node ids are real. */
 export const dashboardExample = () => document(currentLanguage(), 'ui/examples/budget.tsx')
 
+/** A whole page with a map, for an app that declares `maps` in aina.json. */
+export const mapExample = () => document(currentLanguage(), 'ui/examples/map.tsx')
+
 /** What the comment above `Ui` says of all of them: the language they speak. */
 const aboutAll = () => typesNow().match(/\/\*\* ([^\n]*) \*\/\nexport interface Ui \{/)?.[1] ?? ''
 

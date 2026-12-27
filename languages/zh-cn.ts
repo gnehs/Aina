@@ -79,6 +79,7 @@ const words: readonly Rule[] = [
     "组件自己的字、日期和数字默认是台湾的繁体中文。APP 用简体中文写时，程序第一行写 document.documentElement.lang = 'zh-CN'（英文 'en'，日文 'ja'）。",
   ],
   ["toLocaleString('zh-TW')", "toLocaleString('zh-CN')"],
+  ["lang: 'zh-Hant'", "lang: 'zh-Hans'"],
 
   // As the components say it, and as cron has it
   ['篩選列', '筛选栏'],

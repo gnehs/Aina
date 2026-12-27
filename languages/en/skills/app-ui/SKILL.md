@@ -12,6 +12,7 @@ Use the components of `@aina/ui`. The rules are under “Screens” in the repo�
 | Which components there are, each with a one-line example | The attached [components.md](components.md). Read it before you write code. If a component is in there, don’t make your own |
 | All props of one component | `types/aina-ui.d.ts` in the repo, or the attached [aina-ui.d.ts](aina-ui.d.ts) |
 | A complete page with totals, charts and budgets | The attached [dashboard.tsx](dashboard.tsx) |
+| A map | The attached [maps.md](maps.md), with the example [map.tsx](map.tsx). Nothing to install, and nothing under `sites` |
 
 `@aina/ui` has a few words of its own, and it formats dates and numbers. All of that is in Traditional Chinese until you set the language. When the app is in another language, write `document.documentElement.lang = 'en'` as the first line of `src/main.tsx` (`'ja'` for Japanese). The template of a new app is in Chinese too, so replace its text as well.
 
@@ -127,7 +128,7 @@ Most people open apps on a phone, so design for a width of 390px first.
 
 - `<style>` tags and CSS-in-JS do nothing. Write styles in a CSS file and import it. `style={{ }}` in React works.
 - Location, camera and microphone aren’t available. If the user wants something that needs them, say first that it can’t be done. Don’t build something that doesn’t work.
-- Map tiles, external images and external APIs have to be declared first. See “Connecting to external sites” in the repo’s `AGENTS.md`.
+- External images and external APIs have to be declared first. See “Connecting to external sites” in the repo’s `AGENTS.md`. A map needs no external site: see the attached [maps.md](maps.md).
 - Don’t read `e.currentTarget` inside a function that updates state. By then it’s `null`, and the whole screen goes blank. Store the value first, with `const { value } = e.currentTarget`, then use `value`.
 
 ## Text

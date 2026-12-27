@@ -57,13 +57,16 @@
     "": "ca801432.fdedff71"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "10b6d56b.a6893335"
+    "": "32fc46d0.72904f52"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.24910682"
   },
   "languages/en/skills/app-ui/SKILL.md": {
-    "": "2c34b7d0.9fad3fab"
+    "": "0e0b7859.4c3a31fd"
+  },
+  "languages/en/skills/app-ui/maps.md": {
+    "": "9fa8cb27.a70f2cab"
   },
   "languages/en/skills/build-app/SKILL.md": {
     "": "bed9a524.30c4c02e"
@@ -72,16 +75,19 @@
     "": "22be8c9d.f9864147"
   },
   "languages/en/skills/build-app/example/aina.json": {
-    "": "81c1b3b8.81c1b3b8"
+    "": "833bd8c8.833bd8c8"
   },
   "languages/en/skills/debug-app/SKILL.md": {
     "": "868a22de.ef0b6384"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "1c48a2db.f80baae7"
+    "": "079b828f.99d59c79"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "670d8fb8.bfacf351"
+  },
+  "languages/en/ui/examples/map.tsx": {
+    "": "6d50671b.ba82311e"
   },
   "languages/en/ui/src/types.ts": {
     "": "d516158c.ac72aad5"
@@ -90,13 +96,16 @@
     "": "ca801432.d42e0bc5"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "10b6d56b.45c86abf"
+    "": "32fc46d0.c08124c2"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.ba1e1069"
   },
   "languages/ja/skills/app-ui/SKILL.md": {
-    "": "2c34b7d0.45f57ff4"
+    "": "0e0b7859.9d359b9d"
+  },
+  "languages/ja/skills/app-ui/maps.md": {
+    "": "9fa8cb27.95f29785"
   },
   "languages/ja/skills/build-app/SKILL.md": {
     "": "bed9a524.99e08792"
@@ -105,16 +114,19 @@
     "": "22be8c9d.d54a5352"
   },
   "languages/ja/skills/build-app/example/aina.json": {
-    "": "81c1b3b8.81c1b3b8"
+    "": "833bd8c8.833bd8c8"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
     "": "868a22de.2ec907d6"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "1c48a2db.c2b6d620"
+    "": "079b828f.b6079bbb"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "670d8fb8.b18d26ba"
+  },
+  "languages/ja/ui/examples/map.tsx": {
+    "": "6d50671b.16a1e428"
   },
   "languages/ja/ui/src/types.ts": {
     "": "d516158c.05805874"

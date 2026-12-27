@@ -12,6 +12,7 @@ description: APP 的画面怎么做：有哪些组件、版面怎么排、每个
 | 有哪些组件，各一行范例 | 附件 [components.md](components.md)。写程序之前先读，有的就不要自己做 |
 | 一个组件的所有 props | repo 的 `types/aina-ui.d.ts`，或附件 [aina-ui.d.ts](aina-ui.d.ts) |
 | 合计、图表和预算的完整一页 | 附件 [dashboard.tsx](dashboard.tsx) |
+| 地图 | 附件 [maps.md](maps.md)，范例是 [map.tsx](map.tsx)。不用装东西，也不用写 `sites` |
 
 ## 选组件
 
@@ -125,7 +126,7 @@ export function Books({ rows }: { rows: Row[] }) {
 
 - `<style>` 标签和 CSS-in-JS 没有作用。样式写在 CSS 文件再 import，React 的 `style={{ }}` 可以用。
 - 定位、相机和麦克风拿不到。用户要这些时先说明做不到，不要做一个坏的。
-- 地图瓦片、外部图片和外部 API 要先声明。做法在 repo 的 `AGENTS.md`“连外部网站”。
+- 外部图片和外部 API 要先声明，做法在 repo 的 `AGENTS.md`“连外部网站”。地图不用连外部网站，见附件 [maps.md](maps.md)。
 - 更新状态的函数里不要读 `e.currentTarget`，那时它已经是 `null`，整个画面会变白。先存起来：`const { value } = e.currentTarget`，再用 `value`。
 
 ## 文字

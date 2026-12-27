@@ -33,6 +33,10 @@ const budgets: Sdk.QueryResult = {
   total: kinds.length,
 }
 
+// What the map example asks for. The gallery does not show it: there is no map file here.
+export const useMap: Sdk.Sdk['useMap'] = () => ({ state: 'preparing' })
+export const mapUrl: Sdk.Sdk['mapUrl'] = (name) => name
+
 const sdk: Pick<Sdk.Sdk, 'useRows' | 'watch' | 'sql'> = {
   useRows: (from) => ({
     data: JSON.stringify(from).includes('預算') ? budgets : expenses,

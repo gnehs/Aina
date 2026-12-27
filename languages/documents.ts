@@ -52,7 +52,8 @@ export const families: readonly Family[] = [
   {
     name: 'types',
     original: 'zh-TW',
-    documents: () => ['sdk/src/types.ts', 'ui/src/types.ts', 'ui/examples/budget.tsx'].map(translated),
+    documents: () =>
+      ['sdk/src/types.ts', 'ui/src/types.ts', 'ui/examples/budget.tsx', 'ui/examples/map.tsx'].map(translated),
     same: (path, content) => (path.endsWith('types.ts') ? codeOf(content) : null),
   },
   {

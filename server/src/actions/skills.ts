@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { document, documentIn } from '../apps/documents'
 import { agentsGuide, sdkDeclaration } from '../apps/template'
-import { dashboardExample, uiCatalog, uiDeclaration } from '../apps/ui-guide'
+import { dashboardExample, mapExample, uiCatalog, uiDeclaration } from '../apps/ui-guide'
 import { type Language, languages, original } from '../core/languages'
 import { currentLanguage, inLanguage } from '../core/speaking'
 
@@ -30,6 +30,7 @@ const kept: { readonly [name in SkillName]?: () => Readonly<Record<string, strin
   'app-ui': () => ({
     'components.md': uiCatalog(),
     'dashboard.tsx': dashboardExample(),
+    'map.tsx': mapExample(),
     'aina-ui.d.ts': uiDeclaration(),
   }),
 }

@@ -12,6 +12,7 @@ description: アプリの画面の作り方。使えるコンポーネント、�
 | どんなコンポーネントがあるか。それぞれに1行の例付き | 付属の[components.md](components.md)。コードを書く前に読む。ここにあるものは自作しない |
 | 1つのコンポーネントのすべてのprops | リポジトリの`types/aina-ui.d.ts`、または付属の[aina-ui.d.ts](aina-ui.d.ts) |
 | 合計、グラフ、予算を並べた1ページ分のコード | 付属の[dashboard.tsx](dashboard.tsx) |
+| 地図 | 付属の[maps.md](maps.md)。例は[map.tsx](map.tsx)です。インストールも`sites`への記入も不要です |
 
 アプリの言語が台湾の中国語でないときは、`src/main.tsx`の1行目に言語を書きます。日本語なら`document.documentElement.lang = 'ja'`です。これで、`@aina/ui`が表示する文字、日付、数字も日本語になります。新しいアプリのテンプレートは中国語なので、画面の文字もすべて置き換えてください。
 
@@ -127,7 +128,7 @@ export function Books({ rows }: { rows: Row[] }) {
 
 - `<style>`タグとCSS-in-JSは効きません。スタイルはCSSファイルに書いてimportします。Reactの`style={{ }}`は使えます。
 - 位置情報、カメラ、マイクは使えません。ユーザーに頼まれたら、先に「できない」と伝えてください。動かないものを作らないでください。
-- 地図のタイル、外部の画像、外部のAPIは、先に宣言が必要です。方法は、リポジトリの`AGENTS.md`の「外部サイトへの接続」にあります。
+- 外部の画像と外部のAPIは、先に宣言が必要です。方法は、リポジトリの`AGENTS.md`の「外部サイトへの接続」にあります。地図は外部サイトが不要です。付属の[maps.md](maps.md)を見てください。
 - 状態を更新する関数の中で`e.currentTarget`を読まないでください。そのときにはもう`null`になっていて、画面全体が真っ白になります。先に`const { value } = e.currentTarget`と取り出し、`value`を使います。
 
 ## 文章

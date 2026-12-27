@@ -27,7 +27,8 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
   "write": ["nd_要写入的数据库或电子表格"],
   "files": false,
   "sites": [],
-  "connect": {}
+  "connect": {},
+  "maps": {}
 }
 ```
 
@@ -35,11 +36,12 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
 - 节点编号用 MCP 的 `get_project` 查，数据库有哪些表和字段用 `list_tables` 查。声明一个数据库，里面的表就都能用。
 - 这个 APP 自己上传的文件不用声明。要读文件库其他地方才把 `files` 设成 true，那些只能读。
 - `sites` 是画面要连的外部网站，见下一节。不用连外就留空。
+- `maps` 是画面要显示的地图范围，例如 `{ "area": { "bbox": [135.72, 34.95, 135.79, 35.02] } }`（西、南、东、北，经度在前）。Aina 自己下载，不用写 `sites`。写法在 skill `app-ui` 的附件 `maps.md`。
 - `connect` 是后端要连的服务，见“后端”。没有后端就留空。
 
 ## 连外部网站
 
-APP 默认只连得到 Aina。要加载地图瓦片、外部图片或调用公开 API，把网站写在 `sites`，例如 `["tiles.example.com", "api.example.com"]`。
+APP 默认只连得到 Aina。地图用上面的 `maps`，不用连外部网站。要加载外部图片、调用公开 API，或要 `maps` 没有的瓦片（例如卫星图像），把网站写在 `sites`，例如 `["tiles.example.com", "api.example.com"]`。
 
 封面来自固定的图片主机时，把那个主机写进 `sites`，例如 `["covers.example.com"]`。写图片网址里的主机，不是那个服务的首页。数据库存图片的网址，画面用 `<Image src={网址} alt="书名" />`，之后添加的数据也会有封面。主机不固定的图片，先存进文件库再用。
 
