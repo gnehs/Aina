@@ -175,6 +175,32 @@ describe.skipIf(!exe)('browser program', () => {
     await press(/底下/, '底下 mouse')
   })
 
+  test('what the styles of an element add to it is that element, for a press and for what needs a yes', async ({
+    open,
+    read,
+    act,
+    failure,
+    eventually,
+    titleOf,
+  }) => {
+    const t = await open('/pseudo')
+    for (const size of ['desktop', 'phone'] as const) {
+      await act(t.id, { type: 'resize', size })
+      await open('/pseudo', t.id)
+      const { text } = await read(t.id)
+      for (const name of ['大一點', '整張卡片', '藏起來的']) {
+        expect((await act(t.id, { type: 'click', ref: refIn(text, new RegExp(name)) })).blocked).toBeNull()
+        await eventually(() => titleOf(t.id) === name)
+      }
+      expect((await act(t.id, { type: 'click', ref: refIn(text, /確認付款/) })).blocked?.label).toBe('確認付款')
+      // What it is in lies over it: a press there does not reach it.
+      expect(await failure(act(t.id, { type: 'click', ref: refIn(text, /還在載入/) }))).toBe('covered')
+    }
+    // Nothing but the card's own addition is there.
+    await act(t.id, { type: 'click_at', x: 200, y: 130 })
+    await eventually(() => titleOf(t.id) === '整張卡片')
+  })
+
   test('a tab laid out like a phone is so the next time the program runs too, until it is not wanted', async ({
     restart,
     open,

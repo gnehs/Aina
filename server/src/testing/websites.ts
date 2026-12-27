@@ -126,6 +126,26 @@ const pages: Readonly<Record<string, Make>> = {
       <form method="post" action="/order${url.search}"><button class="at">確認付款</button></form>
       ${url.searchParams.has('over') ? `<div class="at" id="over" role="button">關閉</div><script>for (const e of ['touchstart', 'pointerdown', 'touchend', 'pointerup']) document.getElementById('over').addEventListener(e, (x) => x.currentTarget.remove())</script>` : ''}`,
     ),
+  // Pressed on what the styles add to it: a larger place on a phone, a whole card, one in a closed shadow root.
+  '/pseudo': () =>
+    page(
+      '偽元素',
+      `<meta name="viewport" content="width=device-width"><style>
+        button, .card { position: relative; display: block; width: 200px; margin: 20px }
+        .busy { position: relative } .busy::after { content: ""; position: absolute; inset: 0 }
+        .card { height: 80px } .card a::after { content: ""; position: absolute; inset: 0 }
+        @media (pointer: coarse) { button::after { content: ""; position: absolute; inset: -8px } }
+      </style>
+      <button type="button">大一點</button><div class="card"><a href="#card">整張卡片</a></div>
+      <form method="post" action="/order"><button id="pay">確認付款</button></form><div id="host"></div>
+      <div class="busy"><button type="button">還在載入</button></div>
+      <script>
+        const root = document.getElementById('host').attachShadow({ mode: 'closed' })
+        root.innerHTML = '<style>button { position: relative } button::before { content: ""; position: absolute; inset: 0 }</style><button type="button">藏起來的</button>'
+        root.querySelector('button').onclick = () => { document.title = '藏起來的' }
+        addEventListener('click', (e) => { if (e.target.id !== 'host') document.title = e.target.textContent })
+      </script>`,
+    ),
   '/inner': () =>
     page(
       '內層',
