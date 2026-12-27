@@ -252,7 +252,7 @@ export class LiveView {
       picture.close()
     } catch {
       // A broken picture: the next one replaces it.
-      this.send({ type: 'drawn' })
+      this.send({ type: 'drawn', n: head.n })
     }
   }
 
@@ -271,7 +271,7 @@ export class LiveView {
       }
     }
     // Only now may the next one come, so a slow screen skips pictures instead of falling behind.
-    this.send({ type: 'drawn' })
+    this.send({ type: 'drawn', n: head.n })
   }
 }
 

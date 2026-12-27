@@ -84,7 +84,7 @@ const browserCommand = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('pace'), choice: z.enum(paceChoices) }),
   z.object({ type: z.literal('film_over'), why: z.enum(['stuck', 'failed']) }),
-  z.object({ type: z.literal('drawn') }),
+  z.object({ type: z.literal('drawn'), n: z.number().int().min(0).optional() }),
   z.object({ type: z.literal('input'), input }),
   z.object({
     type: z.literal('menu'),

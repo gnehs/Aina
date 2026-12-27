@@ -30,6 +30,7 @@ import type {
   TabInfo,
 } from '../browser/protocol'
 import { type Grantee, granteeOf, type Session } from '../core/actor'
+import { type Ahead, arrived, everyMs, newAhead } from '../core/ahead'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
 import type { FindStep, Found, SiteChange, Under } from '../core/browse-view'
 import { Abort, fail } from '../core/errors'
@@ -240,7 +241,8 @@ export type LiveCommand =
       readonly pace?: PaceChoice | undefined
     }
   | { readonly type: 'pace'; readonly choice: PaceChoice }
-  | { readonly type: 'drawn' }
+  /** `n`: of the picture. A page from before it was said leaves it out. */
+  | { readonly type: 'drawn'; readonly n?: number | undefined }
   /** The screen gave H.264 up: nothing came out of its decoder in time, or the decoder failed. */
   | { readonly type: 'film_over'; readonly why: 'stuck' | 'failed' }
   | { readonly type: 'input'; readonly input: HumanInput }
@@ -271,17 +273,33 @@ type Viewer = {
   given: number
   /** Pictures go as H.264. Once one cannot be made they are JPEGs, until the screen asks for a tab again. */
   film: boolean
-  /** When each picture on its way to the screen was drawn by the page, the oldest first. */
-  drawing: number[]
+  /** The pictures on their way to the screen, the oldest first, and how many of a film may be. */
+  drawing: OnItsWay[]
+  ahead: Ahead
   /** The last picture was shown soon after the page drew it. */
   quick: boolean
   /** The newest one that finds no room waits here, older ones are dropped. */
-  next: { of: Shown; jpeg: Uint8Array; drawn: number } | null
+  next: Arrived | null
   /** What the person picked for this screen, and what is measured of it. */
   choice: PaceChoice
   pace: Pace
 }
-type Shown = Omit<FrameHead, 'n' | 'film'>
+/** A picture as the browser program sent it. */
+type Arrived = {
+  readonly of: Omit<FrameHead, 'n' | 'film'>
+  readonly jpeg: Uint8Array
+  /** When the page drew it. */
+  readonly drawn: number
+  /** Says how well the screen keeps up. Not so a sharp one of a tab whose pictures are light: it is far larger. */
+  readonly counts: boolean
+}
+type OnItsWay = {
+  readonly n: number
+  readonly drawn: number
+  readonly counts: boolean
+  /** When it was given to become part of a film. null: it goes as a JPEG. */
+  filmed: number | null
+}
 /** Whether this screen wants lighter pictures. */
 const wantsLight = (v: Viewer) => (v.choice === 'auto' ? v.pace.light : v.choice === 'light')
 
@@ -342,8 +360,6 @@ export function shownUrl(url: string): string {
   return u.href
 }
 
-/** Pictures of a film are small, so the next ones leave before the first is on the screen: a far screen stays smooth. */
-const filmsAhead = 3
 /** After this long the browser program may have ended one, a little later. */
 const filmRestsMs = 4 * 60_000
 /** A JPEG is large: a second one leaves before the first is shown only where they arrive quickly. */
@@ -625,7 +641,11 @@ export function createBrowser(deps: BrowserDeps) {
         // Only tabs someone watches send pictures.
         // Copied: what came from the program may be a view of a much larger piece.
         if (desk.viewers.size) shots.put(desk.key, { tab: e.value.tab, jpeg: Buffer.from(body), n: ++shown })
-        for (const v of desk.viewers) if (v.tab === e.value.tab) show(v, { ...e.value, dots }, body, drawn)
+        const { tab, width, height } = e.value
+        const counts = dots === 1 || !lightFor(desk, tab)
+        for (const v of desk.viewers) {
+          if (v.tab === tab) show(v, { of: { tab, width, height, dots }, jpeg: body, drawn, counts })
+        }
         return
       }
       case 'devtools':
@@ -691,15 +711,17 @@ export function createBrowser(deps: BrowserDeps) {
     await quietly(link?.ask('site_answer', { profile: desk.key, ask: id, may }))
   }
 
-  function show(v: Viewer, { tab, width, height, dots }: Shown, jpeg: Uint8Array, drawn: number) {
-    if (v.drawing.length >= (v.film ? filmsAhead : jpegsAhead(v.quick))) {
-      if (v.next) v.pace = pictureDropped(v.pace)
-      v.next = { of: { tab, width, height, dots }, jpeg, drawn }
+  function show(v: Viewer, picture: Arrived) {
+    if (v.drawing.length >= (v.film ? v.ahead.many : jpegsAhead(v.quick))) {
+      if (v.next?.counts) v.pace = pictureDropped(v.pace)
+      v.next = picture
       return
     }
-    v.drawing.push(drawn)
-    const head = { tab, width, height, dots, n: ++v.given }
-    if (v.film) void showFilm(v, head, jpeg, drawn)
+    const { of, jpeg, drawn, counts } = picture
+    const head = { ...of, n: ++v.given }
+    const way: OnItsWay = { n: head.n, drawn, counts, filmed: null }
+    v.drawing.push(way)
+    if (v.film) void showFilm(v, head, jpeg, way)
     else v.sink.show(head, jpeg)
   }
   /**
@@ -707,7 +729,7 @@ export function createBrowser(deps: BrowserDeps) {
    * to begin one, and nobody waits for that: until then the JPEGs are shown, and the film's first picture comes
    * after them, too old to be shown but there for the next.
    */
-  async function showFilm(v: Viewer, head: FrameHead, jpeg: Uint8Array, drawn: number) {
+  async function showFilm(v: Viewer, head: FrameHead, jpeg: Uint8Array, way: OnItsWay) {
     const viewer = `${v.id}/${head.dots}`
     const now = performance.now()
     let film = v.films.get(viewer)
@@ -720,10 +742,11 @@ export function createBrowser(deps: BrowserDeps) {
     if (early) v.sink.show(head, jpeg)
     if (early && !begins) return
     film.usedAt = now
+    if (!early) way.filmed = now
     const made = await link?.ask('film', { viewer }, jpeg).catch(() => null)
     if (made && made.value.key !== null) {
       film.ready = true
-      if (early) v.drawing.push(drawn)
+      if (early) v.drawing.push({ ...way, filmed: now })
       return v.sink.show({ ...head, film: made.value.key ? 'key' : 'next' }, made.body)
     }
     v.film = false
@@ -748,9 +771,11 @@ export function createBrowser(deps: BrowserDeps) {
     const light = lightFor(desk, tab)
     void quietly(link?.ask('pace', { profile: desk.key, tab, light }))
     const now = performance.now()
+    const every = everyMs[light ? 'light' : 'sharp']
     for (const v of desk.viewers) {
       if (v.tab !== tab) continue
       v.pace = restarted(v.pace, now)
+      if (v.ahead.everyMs !== every) v.ahead = newAhead(every, now)
       v.sink.tell({ type: 'pace', tab, light, own: wantsLight(v) })
     }
   }
@@ -762,8 +787,8 @@ export function createBrowser(deps: BrowserDeps) {
       for (const v of desk.viewers) {
         if (v.tab === null) continue
         const was = wantsLight(v)
-        const oldest = v.drawing[0]
-        v.pace = judged(v.pace, now, oldest === undefined ? 0 : now - oldest)
+        const oldest = v.drawing.find((way) => way.counts)
+        v.pace = judged(v.pace, now, oldest ? now - oldest.drawn : 0)
         if (wantsLight(v) !== was) paced(desk, v.tab)
       }
     }
@@ -1645,7 +1670,7 @@ export function createBrowser(deps: BrowserDeps) {
     const viewer: Viewer = {
       ...{ sink, grantee, tab: null, tools: new Set() },
       ...{ id: randomUUID(), films: new Map(), given: 0, film: false, drawing: [], quick: false, next: null },
-      ...{ choice: 'auto', pace: newPace(performance.now()) },
+      ...{ choice: 'auto', pace: newPace(performance.now()), ahead: newAhead(everyMs.sharp, performance.now()) },
     }
     desk.viewers.add(viewer)
     void check().then(async () => {
@@ -1709,6 +1734,7 @@ export function createBrowser(deps: BrowserDeps) {
             if (!viewer.film) endFilms(viewer)
             viewer.choice = paceChoices.find((x) => x === c.pace) ?? 'auto'
             viewer.pace = restarted(viewer.pace, performance.now())
+            viewer.ahead = newAhead(everyMs.sharp, performance.now())
             viewer.drawing = []
             viewer.quick = false
             viewer.next = null
@@ -1726,13 +1752,17 @@ export function createBrowser(deps: BrowserDeps) {
           case 'drawn': {
             const { next } = viewer
             viewer.next = null
-            const drawn = viewer.drawing.shift()
-            if (drawn !== undefined) {
-              const lag = performance.now() - drawn
+            // Not found: it was sent before the screen asked for another tab, and takes no room any more.
+            const at = c.n === undefined ? 0 : viewer.drawing.findIndex((way) => way.n === c.n)
+            const [way] = at < 0 ? [] : viewer.drawing.splice(at, 1)
+            if (way?.counts) {
+              const now = performance.now()
+              const lag = now - way.drawn
               viewer.quick = lag <= pacing.fastMs
               viewer.pace = pictureShown(viewer.pace, lag)
+              if (way.filmed !== null) viewer.ahead = arrived(viewer.ahead, now - way.filmed, now)
             }
-            if (next) show(viewer, next.of, next.jpeg, next.drawn)
+            if (next) show(viewer, next)
             return
           }
           case 'pace': {

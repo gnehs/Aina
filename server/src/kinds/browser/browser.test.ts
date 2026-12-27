@@ -5,6 +5,7 @@ import type { SecretInput } from '../../actions/secrets'
 import type { AgentSeen } from '../../browser/devtools-types'
 import type { Link } from '../../browser/link'
 import { type BrowserEvent, BrowserFailure, type RequestName, type TabInfo } from '../../browser/protocol'
+import { aheadLimits } from '../../core/ahead'
 import type { Outcome } from '../../core/errors'
 import type { SecretId } from '../../core/ids'
 import { text } from '../../core/text'
@@ -1439,6 +1440,101 @@ describe('watching live', () => {
       }
       expect(mine.frames).toEqual(['1'])
       expect(program.names().filter((n) => n === 'film')).toHaveLength(look)
+    }
+    viewer?.close()
+    w.close()
+  })
+
+  /** A person on their own tab, whose pictures go as a film, and the numbers of those that were sent. The first took `tookMs`. */
+  async function filmed(tookMs = 0) {
+    const { w, ann, project, program } = await desk()
+    const profile = `${ann.id}/${project}`
+    const sent: number[] = []
+    const viewer = w.aina.browser.live(ann.session, project, { ...sink().s, show: (h) => void sent.push(h.n) })
+    if (!viewer) throw new Error('nobody may look')
+    const tabs = [tabOf('owner'), tabOf('owner', 't2')]
+    program.tell({ event: 'tabs', value: { profile, running: true, tabs } })
+    program.answers.film = () => ({ key: false })
+    const frame = async (tab = 't1') => {
+      program.tell({ event: 'frame', value: { profile, tab, width: 1280, height: 800, dots: 2, age: 0 } })
+      await Bun.sleep(5)
+    }
+    const watch = async (tab: string) => {
+      viewer.command({ type: 'watch', tab, film: true, pace: 'sharp' })
+      await Bun.sleep(5)
+    }
+    await watch('t1')
+    // The card begins the film: the first picture goes twice.
+    await frame()
+    await Bun.sleep(tookMs)
+    for (const n of sent.splice(0)) viewer.command({ type: 'drawn', n })
+    return { viewer, frame, watch, sent }
+  }
+
+  test('more pictures of a film leave before the first is shown where all of them take long', async () => {
+    const { viewer, frame, sent } = await filmed(200)
+    let drawn = 0
+    let most = 0
+    const until = performance.now() + 2_500
+    while (performance.now() < until) {
+      const before = sent.length
+      await frame()
+      for (const n of sent.slice(before)) {
+        setTimeout(() => {
+          drawn++
+          viewer.command({ type: 'drawn', n })
+        }, 200)
+      }
+      most = Math.max(most, sent.length - drawn)
+    }
+    expect(most).toBeGreaterThan(aheadLimits.first)
+    expect(most).toBeLessThanOrEqual(aheadLimits.most)
+    viewer.close()
+  })
+
+  test('pictures of the tab before that are still shown make no room for those of this one', async () => {
+    const { viewer, frame, watch, sent } = await filmed()
+    for (let i = 0; i < 20; i++) await frame()
+    const [old] = sent
+    await watch('t2')
+    sent.length = 0
+    for (let i = 0; i < 20; i++) await frame('t2')
+    const full = sent.length
+    viewer.command({ type: 'drawn', n: old })
+    await Bun.sleep(5)
+    expect(sent).toHaveLength(full)
+    viewer.command({ type: 'drawn', n: sent[0] })
+    await Bun.sleep(5)
+    expect(sent).toHaveLength(full + 1)
+    viewer.close()
+  })
+
+  test('a sharp picture of a tab whose pictures are light does not say how well the screen keeps up', async () => {
+    const { w, ann, project, program } = await desk()
+    const profile = `${ann.id}/${project}`
+    const mine = sink()
+    const viewer = w.aina.browser.live(ann.session, project, mine.s)
+    program.tell({ event: 'tabs', value: { profile, running: true, tabs: [tabOf('owner')] } })
+    const frame = (n: string, dots: 1 | 2, age: number) =>
+      program.tell(
+        { event: 'frame', value: { profile, tab: 't1', width: 1280, height: 800, dots, age } },
+        Buffer.from(n),
+      )
+    const drawn = () => viewer?.command({ type: 'drawn' })
+    // How many leave at once says whether the one before was shown soon.
+    for (const [pace, leave] of [
+      ['light', ['3', '4']],
+      ['sharp', ['3']],
+    ] as const) {
+      viewer?.command({ type: 'watch', tab: 't1', pace })
+      await Bun.sleep(5)
+      frame('1', 1, 0)
+      drawn()
+      frame('2', 2, 600)
+      drawn()
+      mine.frames.length = 0
+      for (const n of ['3', '4']) frame(n, 1, 0)
+      expect(mine.frames).toEqual([...leave])
     }
     viewer?.close()
     w.close()
