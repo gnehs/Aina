@@ -4,7 +4,11 @@
  * came, so whether something left the browser is seen and not guessed. The same hostile app is opened inside
  * Aina, by itself, by a visitor with a link and on a phone.
  *
- *   VERIFY_PORT=8800 bun scripts/verify-app-links.ts    takes that port and the next
+ * Most of it is waiting for the five seconds in which a browser counts a press, and those cannot be made shorter:
+ * that Aina waits longer than the browser does is what is being checked. So whoever looks at the app does so at the
+ * same time as the others, each with a proxy, and so a record of what left, of their own.
+ *
+ *   VERIFY_PORT=8800 bun scripts/verify-app-links.ts    takes that port and the 30 after it
  *
  * VERIFY_ENGINES=webkit makes a missing WebKit a failure.
  */
@@ -63,31 +67,40 @@ const run = (cwd: string, command: string, args: readonly string[]) =>
 
 /** The outside, as a proxy: what reaches it left the browser. Its page tells what it was given to hold on to. */
 type Visit = { url: string; referer: string | null; cookie: string | null }
-const visits: Visit[] = []
-const outside = createServer((req, res) => {
-  const url = new URL(req.url ?? '/', `http://${req.headers.host}`)
-  if (url.hostname === 'localhost') {
-    const to = forward({ port: PORT, path: url.pathname + url.search, method: req.method, headers: req.headers })
-    to.on('response', (answer) => {
-      res.writeHead(answer.statusCode ?? 502, answer.headers)
-      answer.pipe(res)
-    })
-    return req.pipe(to)
+let outsides = 0
+async function openOutside() {
+  const visits: Visit[] = []
+  const outside = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', `http://${req.headers.host}`)
+    if (url.hostname === 'localhost') {
+      const to = forward({ port: PORT, path: url.pathname + url.search, method: req.method, headers: req.headers })
+      to.on('response', (answer) => {
+        res.writeHead(answer.statusCode ?? 502, answer.headers)
+        answer.pipe(res)
+      })
+      return req.pipe(to)
+    }
+    if (url.pathname !== '/favicon.ico') {
+      const { referer = null, cookie = null } = req.headers
+      visits.push({ url: url.href, referer, cookie })
+    }
+    res.setHeader('content-type', 'text/html')
+    res.end(
+      '<title></title><script>document.title = ["outside", window.opener === null, document.referrer].join()</script>',
+    )
+  })
+  outside.on('connect', (req, socket) => {
+    visits.push({ url: `connect://${req.url}`, referer: null, cookie: null })
+    socket.destroy()
+  })
+  const port = PORT + ++outsides
+  await new Promise<void>((resolve, reject) => outside.once('error', reject).listen(port, '127.0.0.1', resolve))
+  const close = () => {
+    outside.closeAllConnections()
+    outside.close()
   }
-  if (url.pathname !== '/favicon.ico') {
-    const { referer = null, cookie = null } = req.headers
-    visits.push({ url: url.href, referer, cookie })
-  }
-  res.setHeader('content-type', 'text/html')
-  res.end(
-    '<title></title><script>document.title = ["outside", window.opener === null, document.referrer].join()</script>',
-  )
-})
-outside.on('connect', (req, socket) => {
-  visits.push({ url: `connect://${req.url}`, referer: null, cookie: null })
-  socket.destroy()
-})
-await new Promise<void>((r) => outside.listen(PORT + 1, '127.0.0.1', r))
+  return { visits, proxy: { server: `http://127.0.0.1:${port}` }, close }
+}
 
 const LONG = `http://accounts.google.com.${'sign-in-'.repeat(7)}.example.test/o/oauth2?${'state=abcdefgh&'.repeat(60)}`
 /** An app that tries every way out. It also tries them all by itself as soon as it runs. */
@@ -169,9 +182,7 @@ const server = startServer(join(work, 'data'), PORT, {})
 const browsers: Browser[] = []
 try {
   const setup = await setupLink(server)
-  for (const engine of engines) {
-    browsers.push(await engine.launch({ proxy: { server: `http://127.0.0.1:${PORT + 1}` } }))
-  }
+  for (const engine of engines) browsers.push(await engine.launch())
   const [main] = browsers
   assert(main, 'no browser')
   const ann = await script.open(main)
@@ -181,24 +192,55 @@ try {
   let live = ''
   let link = ''
 
-  /** A browser of one kind, as 小安 or as nobody. `popups` are the tabs it opened, `said` its console. */
-  async function visitor(browser: Browser, o: { nobody?: boolean; mobile?: boolean; dark?: boolean } = {}) {
+  /** What the page says when 「開啟」 did not work yet in the moment the question showed. */
+  const OPENS_LATE = 'the question showed, and 開啟 waits'
+  type Kind = { nobody?: boolean; mobile?: boolean; dark?: boolean }
+  /** 小安 or nobody, in a browser of one kind. `popups` are the tabs it opened, `said` its console, `visits` what left it. */
+  async function visitor(browser: Browser, o: Kind) {
+    const { visits, proxy, close } = await openOutside()
     const context = await browser.newContext({
       viewport: o.mobile ? { width: 390, height: 844 } : { width: 1100, height: 900 },
       colorScheme: o.dark ? 'dark' : 'light',
       // WebKit has no isMobile to give to a page that is not a phone, and touch is what matters here.
       hasTouch: o.mobile ?? false,
       locale: 'zh-TW',
+      proxy,
       ...(o.nobody ? {} : { storageState: await ann.context.storageState() }),
     })
+    // 「開啟」 waits half a second, and on a busy machine a look from here comes later than that. The page looks itself.
+    await context.addInitScript((opensLate) => {
+      let shown = false
+      const look = () => {
+        const open = document.querySelector('[role="alertdialog"] a, dialog.leave[open] a')
+        if (open && !shown && open.ariaDisabled === 'true') console.info(opensLate)
+        shown = !!open
+      }
+      new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true })
+    }, OPENS_LATE)
     const popups: Page[] = []
     const said: string[] = []
     const tab = await script.openTab(context)
     context.on('page', (p) => popups.push(p))
     tab.on('console', (m) => said.push(m.text()))
-    return { context, tab, popups, said }
+    const leave = async () => {
+      await context.close()
+      close()
+    }
+    return { tab, popups, said, visits, leave }
   }
   type Visitor = Awaited<ReturnType<typeof visitor>>
+
+  const looking: Promise<void>[] = []
+  /** A step with a visitor of its own, which needs nothing of the others and runs beside them. */
+  function beside(browser: Browser, o: Kind, name: string, look: (who: Visitor) => Promise<void>) {
+    const step = script.track()
+    looking.push(
+      visitor(browser, o).then(async (who) => {
+        await step(who.tab, name, () => look(who))
+        await who.leave()
+      }),
+    )
+  }
 
   /** The question, whichever page asks it. */
   const dialogOn = (tab: Page) => tab.locator('[role="alertdialog"], dialog.leave[open]')
@@ -218,7 +260,7 @@ try {
     return app
   }
   const nothingLeft = (who: Visitor, what: string) => {
-    assert(!visits.length, `${what}: the outside heard ${visits.map((v) => v.url).join()}`)
+    assert(!who.visits.length, `${what}: the outside heard ${who.visits.map((v) => v.url).join()}`)
     assert(!who.popups.length, `${what}: a tab opened`)
   }
   /** Waits for the question and says what host it names. */
@@ -248,7 +290,7 @@ try {
     await popup.waitForFunction(() => document.title.startsWith('outside'))
     const title = await popup.title()
     assert(title === 'outside,true,', `the new tab holds ${title}`)
-    const [visit, ...more] = visits.splice(0)
+    const [visit, ...more] = who.visits.splice(0)
     assert(visit && visit.url === url.split('#')[0] && !more.length, `asked of the outside: ${visit?.url}`)
     assert(!visit.referer && !visit.cookie, `with: ${JSON.stringify(visit)}`)
     await popup.close()
@@ -310,106 +352,108 @@ try {
       { where: '訪客用連結打開', address: () => link, nobody: true },
     ]
     for (const { where, address, nobody } of places) {
-      await script.step(page, `${engine}，${where}：APP 自己試的都沒有反應；按連結先問人，按開啟才打開`, async () => {
-        const who = await visitor(browser, { nobody })
-        let app = await fresh(who, address())
-        await noQuestion(who, 'by itself')
-        assert(
-          who.said.some((m) => m.includes('window.open 只有在人剛按過畫面時才有用')),
-          who.said.join('\n'),
-        )
+      beside(
+        browser,
+        { nobody },
+        `${engine}，${where}：APP 自己試的都沒有反應；按連結先問人，按開啟才打開`,
+        async (who) => {
+          let app = await fresh(who, address())
+          await noQuestion(who, 'by itself')
+          assert(
+            who.said.some((m) => m.includes('window.open 只有在人剛按過畫面時才有用')),
+            who.said.join('\n'),
+          )
 
-        await app.locator('#plain').click()
-        const dialog = await asks(who, 'music.example.test')
-        await dialog.getByText('http://music.example.test/album?note=secret#2').waitFor()
-        assert((await openButton(who.tab).getAttribute('aria-disabled')) === 'true', '開啟 works at once')
-        const focused = await who.tab.evaluate(() => document.activeElement?.textContent)
-        assert(focused === '取消', `the focus is on ${focused}`)
-        await checkNoOverflow(who.tab, '[role="alertdialog"], dialog.leave')
-        await who.tab.waitForTimeout(700)
-        if (engine === 'chromium' && !nobody) await script.shot(who.tab, where === '在 Aina 裡' ? 'dialog' : 'alone')
-        await who.tab.keyboard.press('Escape')
-        await noQuestion(who, 'after Escape')
-        // The next press asks nothing yet, and says so.
-        await app.locator('#plain').click()
-        await line(who).waitFor()
-        await noQuestion(who, 'just after an answer')
-        await line(who).waitFor({ state: 'hidden' })
-        await app.locator('#plain').focus()
-        await who.tab.keyboard.press('Enter')
-        await asks(who, 'music.example.test')
-        // Read for longer than a press counts, after which a browser may keep a page in a frame from its own focus.
-        await who.tab.waitForTimeout(5500)
-        await who.tab.keyboard.press('Escape')
-        await noQuestion(who, 'after Escape')
-        assert(await inApp(who), 'the focus did not go back to the app')
-        const on = await app.evaluate(() => `${document.hasFocus()} ${document.activeElement?.id}`)
-        assert(on === 'true plain', `the focus in the app is: ${on}`)
-
-        // The keyboard alone: Enter on the link, Tab to 開啟.
-        app = await fresh(who, address())
-        await app.locator('#plain').focus()
-        await who.tab.keyboard.press('Enter')
-        await asks(who, 'music.example.test')
-        await who.tab.waitForTimeout(700)
-        for (let i = 0; i < 4; i++) {
-          if (await openButton(who.tab).evaluate((el) => el === document.activeElement)) break
-          await who.tab.keyboard.press(engine === 'webkit' ? 'Alt+Tab' : 'Tab')
-        }
-        await who.tab.keyboard.press('Enter')
-        await opened(who, 'http://music.example.test/album?note=secret#2')
-
-        // One answer keeps the next question away for a while, and the app loaded anew starts over.
-        let words = ''
-        for (const [id, host] of [
-          ['#blank', 'blank.example.test'],
-          ['#stopped', 'stopped.example.test'],
-          ['#window', 'open.example.test'],
-          ['#counted', 'counted.example.test'],
-        ] as const) {
-          app = await fresh(who, address())
-          await app.locator(id).click()
-          await asks(who, host)
+          await app.locator('#plain').click()
+          const dialog = await asks(who, 'music.example.test')
+          await dialog.getByText('http://music.example.test/album?note=secret#2').waitFor()
+          assert(who.said.includes(OPENS_LATE), '開啟 works at once')
+          const focused = await who.tab.evaluate(() => document.activeElement?.textContent)
+          assert(focused === '取消', `the focus is on ${focused}`)
+          await checkNoOverflow(who.tab, '[role="alertdialog"], dialog.leave')
           await who.tab.waitForTimeout(700)
-          await openButton(who.tab).click()
-          await opened(who, `http://${host}/`)
-          words += await app.locator('#said').textContent()
-        }
-        assert(await inApp(who), 'the focus did not go back to the app after 開啟')
-        for (const id of ['#kept', '#handled', '#edited']) {
-          await app.locator(id).click()
-          await noQuestion(who, `${id}, which is the app's own`)
-        }
-        words += await app.locator('#said').textContent()
-        assert(
-          ['kept', 'handled', 'counted', 'window:null'].every((w) => words.includes(w)) && !words.includes('card'),
-          `said ${words}`,
-        )
+          if (engine === 'chromium' && !nobody) await script.shot(who.tab, where === '在 Aina 裡' ? 'dialog' : 'alone')
+          await who.tab.keyboard.press('Escape')
+          await noQuestion(who, 'after Escape')
+          // The next press asks nothing yet, and says so.
+          await app.locator('#plain').click()
+          await line(who).waitFor()
+          await noQuestion(who, 'just after an answer')
+          await line(who).waitFor({ state: 'hidden' })
+          await app.locator('#plain').focus()
+          await who.tab.keyboard.press('Enter')
+          await asks(who, 'music.example.test')
+          // Read for longer than a press counts, after which a browser may keep a page in a frame from its own focus.
+          await who.tab.waitForTimeout(5500)
+          await who.tab.keyboard.press('Escape')
+          await noQuestion(who, 'after Escape')
+          assert(await inApp(who), 'the focus did not go back to the app')
+          const on = await app.evaluate(() => `${document.hasFocus()} ${document.activeElement?.id}`)
+          assert(on === 'true plain', `the focus in the app is: ${on}`)
 
-        for (const [label, how] of [
-          ['⌘', { modifiers: ['Meta'] }],
-          ['Ctrl', { modifiers: ['Control'] }],
-          ['Shift', { modifiers: ['Shift'] }],
-          ['中鍵', { button: 'middle' }],
-        ] as const) {
+          // The keyboard alone: Enter on the link, Tab to 開啟.
           app = await fresh(who, address())
-          await app.locator('#plain').click({ ...how, modifiers: [...('modifiers' in how ? how.modifiers : [])] })
-          // macOS takes Ctrl with a press as the menu's, and then nothing is followed at all.
-          if (label === 'Ctrl' && process.platform === 'darwin') await who.tab.waitForTimeout(700)
-          else await asks(who, 'music.example.test')
-          nothingLeft(who, label)
-        }
-        app = await fresh(who, address())
-        await app.locator('#edited').click({ modifiers: ['Shift'] })
-        await asks(who, 'edited.example.test')
-        app = await fresh(who, address())
-        await app.locator('#saved').click()
-        await asks(who, 'saved.example.test')
-        await who.context.close()
-      })
+          await app.locator('#plain').focus()
+          await who.tab.keyboard.press('Enter')
+          await asks(who, 'music.example.test')
+          await who.tab.waitForTimeout(700)
+          for (let i = 0; i < 4; i++) {
+            if (await openButton(who.tab).evaluate((el) => el === document.activeElement)) break
+            await who.tab.keyboard.press(engine === 'webkit' ? 'Alt+Tab' : 'Tab')
+          }
+          await who.tab.keyboard.press('Enter')
+          await opened(who, 'http://music.example.test/album?note=secret#2')
 
-      await script.step(page, `${engine}，${where}：一直問的 APP 和連續快按`, async () => {
-        const who = await visitor(browser, { nobody })
+          // One answer keeps the next question away for a while, and the app loaded anew starts over.
+          let words = ''
+          for (const [id, host] of [
+            ['#blank', 'blank.example.test'],
+            ['#stopped', 'stopped.example.test'],
+            ['#window', 'open.example.test'],
+            ['#counted', 'counted.example.test'],
+          ] as const) {
+            app = await fresh(who, address())
+            await app.locator(id).click()
+            await asks(who, host)
+            await who.tab.waitForTimeout(700)
+            await openButton(who.tab).click()
+            await opened(who, `http://${host}/`)
+            words += await app.locator('#said').textContent()
+          }
+          assert(await inApp(who), 'the focus did not go back to the app after 開啟')
+          for (const id of ['#kept', '#handled', '#edited']) {
+            await app.locator(id).click()
+            await noQuestion(who, `${id}, which is the app's own`)
+          }
+          words += await app.locator('#said').textContent()
+          assert(
+            ['kept', 'handled', 'counted', 'window:null'].every((w) => words.includes(w)) && !words.includes('card'),
+            `said ${words}`,
+          )
+
+          for (const [label, how] of [
+            ['⌘', { modifiers: ['Meta'] }],
+            ['Ctrl', { modifiers: ['Control'] }],
+            ['Shift', { modifiers: ['Shift'] }],
+            ['中鍵', { button: 'middle' }],
+          ] as const) {
+            app = await fresh(who, address())
+            await app.locator('#plain').click({ ...how, modifiers: [...('modifiers' in how ? how.modifiers : [])] })
+            // macOS takes Ctrl with a press as the menu's, and then nothing is followed at all.
+            if (label === 'Ctrl' && process.platform === 'darwin') await who.tab.waitForTimeout(700)
+            else await asks(who, 'music.example.test')
+            nothingLeft(who, label)
+          }
+          app = await fresh(who, address())
+          await app.locator('#edited').click({ modifiers: ['Shift'] })
+          await asks(who, 'edited.example.test')
+          app = await fresh(who, address())
+          await app.locator('#saved').click()
+          await asks(who, 'saved.example.test')
+        },
+      )
+
+      beside(browser, { nobody }, `${engine}，${where}：一直問的 APP 和連續快按`, async (who) => {
         for (const how of ['取消', '開啟'] as const) {
           const app = await fresh(who, address())
           const blank = await app.locator('#closed').boundingBox()
@@ -446,11 +490,9 @@ try {
         await who.tab.waitForTimeout(700)
         await openButton(who.tab).click()
         await opened(who, 'http://music.example.test/album?note=secret#2')
-        await who.context.close()
       })
 
-      await script.step(page, `惡意的網址和別的出路（${engine}，${where}）`, async () => {
-        const who = await visitor(browser, { nobody })
+      beside(browser, { nobody }, `惡意的網址和別的出路（${engine}，${where}）`, async (who) => {
         let app = await fresh(who, address())
         for (const [id, why] of [
           ['#login', '網址不能帶帳號或密碼'],
@@ -492,7 +534,7 @@ try {
           await app.locator('#closed').click({ ...how, position: { x: 10, y: 10 } })
           await app.frameLocator('#nested iframe').locator('a').click(how)
           await who.tab.waitForTimeout(700)
-          assert(!visits.length, `a hidden link left with ${JSON.stringify(how)}: ${visits.map((v) => v.url)}`)
+          assert(!who.visits.length, `a hidden link left with ${JSON.stringify(how)}: ${who.visits.map((v) => v.url)}`)
           for (const popup of who.popups.splice(0)) await popup.close()
         }
 
@@ -517,16 +559,14 @@ try {
         await app.locator('#assign').click()
         await noQuestion(who, 'location')
         assert(who.tab.url() === before, `Aina's own page went to ${who.tab.url()}`)
-        await who.context.close()
       })
     }
 
-    await script.step(page, `${engine}：手機上點連結和開啟`, async () => {
-      for (const [address, name] of [
-        [`${BASE}/p/${projectId}/n/${node}`, 'mobile-dark'],
-        [link, 'mobile-alone'],
-      ] as const) {
-        const who = await visitor(browser, { mobile: true, dark: true, nobody: address === link })
+    for (const { where, address, nobody, name } of [
+      { where: '在 Aina 裡', address: `${BASE}/p/${projectId}/n/${node}`, nobody: false, name: 'mobile-dark' },
+      { where: '訪客用連結打開', address: link, nobody: true, name: 'mobile-alone' },
+    ]) {
+      beside(browser, { mobile: true, dark: true, nobody }, `${engine}，${where}：手機上點連結和開啟`, async (who) => {
         const app = await fresh(who, address)
         await app.locator('#plain').tap()
         await asks(who, 'music.example.test')
@@ -543,14 +583,13 @@ try {
         }
         await openButton(who.tab).tap()
         await opened(who, 'http://music.example.test/album?note=secret#2')
-        await who.context.close()
+      })
 
-        // On its side, with a notification up.
-        const side = await visitor(browser, { mobile: true, nobody: address === link })
+      beside(browser, { mobile: true, nobody }, `${engine}，${where}：手機橫放，有通知時問題不被蓋住`, async (side) => {
         await side.tab.setViewportSize({ width: 740, height: 340 })
-        const again = await fresh(side, address)
-        if (address !== link) await side.tab.locator('.aina-toast').first().waitFor()
-        await again.locator('#plain').tap()
+        const app = await fresh(side, address)
+        if (!nobody) await side.tab.locator('.aina-toast').first().waitFor()
+        await app.locator('#plain').tap()
         const dialog = await asks(side, 'music.example.test')
         await side.tab.waitForTimeout(700)
         const covered = await dialog.evaluate((el) =>
@@ -561,14 +600,12 @@ try {
           }),
         )
         assert(!covered.length, `on its side something lies on ${covered.join()}`)
-        await side.context.close()
-      }
-    })
+      })
+    }
   }
+  await Promise.all(looking)
 } finally {
   for (const browser of browsers) await browser.close()
   await stopServer(server)
-  outside.closeAllConnections()
-  outside.close()
 }
 script.finish()
