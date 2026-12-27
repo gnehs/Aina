@@ -1770,9 +1770,15 @@ export function createBrowser(deps: BrowserDeps) {
             if (tab !== null) paced(desk, tab)
             return
           }
-          case 'input':
-            if (tab !== null) control('input', { profile: desk.key, tab, input: c.input })
+          case 'input': {
+            const { input } = c
+            if (tab === null) return
+            // A slow line has one JPEG on its way at a time. A glide would fill it with places nobody stops at, and
+            // where the notch leads would show later.
+            const whole = input.type === 'pointer' && input.notch && !viewer.film && !viewer.quick
+            control('input', { profile: desk.key, tab, input: whole ? { ...input, notch: false } : input })
             return
+          }
           case 'menu': {
             const { ask, at, modifiers, word } = c
             const look = tab === null ? null : lookUp('menu', { profile: desk.key, tab, at, modifiers, word })

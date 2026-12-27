@@ -8,6 +8,8 @@
  *   REPS=5 CHOICES=sharp,light,auto LINKS=local,8mbit SECONDS=60 GPU=off …
  *   READ=40 SCROLL=6 …   the page stands still for 40 seconds before each 6 it moves
  *   HAND=wheel …         the page stands still, and a hand on the wheel scrolls it: how far behind the hand it is
+ *   HAND=notch EVERY=300 …   the same for a mouse, a notch of 120 pixels every so many ms: when the page first moves,
+ *                        in how many places it is seen on the way, and when it stands where it should
  *   HAND=move …          the same for a pointer that moves over a page that follows it
  *
  * `switches`: how often the size changed in the whole run of one row. `back_s`: after `auto`, how long
@@ -20,7 +22,9 @@ import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
 import { call, removeSamples, setupLink, startServer, stopServer } from './harness'
 
-const HAND = process.env.HAND === 'wheel' || process.env.HAND === 'move' ? process.env.HAND : null
+const HAND = (['wheel', 'notch', 'move'] as const).find((h) => h === process.env.HAND) ?? null
+const EVERY = HAND === 'notch' ? Number(process.env.EVERY ?? 300) : 0
+const WHEEL = HAND === 'wheel' || HAND === 'notch'
 const PORT = Number(process.env.VERIFY_PORT ?? 9200)
 const BACK = PORT + 1
 const BASE = `http://localhost:${PORT}`
@@ -76,9 +80,9 @@ const moving = `<!doctype html><meta charset="utf-8"><title>動的頁面</title>
 #t i{width:${100 / 64}vw;height:100%;background:#000}main{padding:40px 32px;columns:3}p{margin:0 0 12px}b{display:block;height:90px;border-radius:8px}</style>
 <div id="t"></div><main id="m"></main><script>
 const words='慢慢旅行木與光燈具島上郵局巷口書店週末市集山屋預約'
-let h='';for(let i=0;i<${HAND === 'wheel' ? 2400 : 240};i++){h+='<p>'+i+' '+words.repeat(2).slice(i%9)+'</p>';if(i%7===0)h+='<b style="background:linear-gradient(90deg,hsl('+i*11+' 60% 60%),hsl('+i*23+' 60% 40%))"></b>'}
+let h='';for(let i=0;i<${WHEEL ? 2400 : 240};i++){h+='<p>'+i+' '+words.repeat(2).slice(i%9)+'</p>';if(i%7===0)h+='<b style="background:linear-gradient(90deg,hsl('+i*11+' 60% 60%),hsl('+i*23+' 60% 40%))"></b>'}
 m.innerHTML=h;const s=[];for(let i=0;i<42;i++)s.push(t.appendChild(document.createElement('i')))
-const hand=${HAND === 'wheel'},point=${HAND === 'move'}
+const hand=${WHEEL},point=${HAND === 'move'}
 const mark=()=>{const now=Date.now();s.forEach((el,i)=>el.style.background=Math.floor(now/2**i)%2?'#fff':'#000')}
 if(hand){document.body.style.overflow='auto';t.style.position='absolute';t.style.height=document.documentElement.scrollHeight+'px';t.style.background='none';t.style.width='25vw';s.forEach((el,i)=>{if(i>15)el.remove();else el.style.background='repeating-linear-gradient(#000 0 '+4*2**i+'px,#fff 0 '+8*2**i+'px)'})}
 if(point)addEventListener('pointermove',(e)=>s.forEach((el,i)=>{el.style.background=(e.clientX/4>>i)&1?'#fff':'#000'}))
@@ -112,7 +116,7 @@ const probe = (hand: boolean) => {
 }
 
 /** A hand for `ms`, that turns the wheel or moves the pointer to the right. What it asked for, as it asked. */
-const act = ([ms, hand, wide]: [number, string, number]) =>
+const act = ([ms, hand, wide, every]: [number, string, number, number]) =>
   new Promise<{ at: number; y: number }[]>((done) => {
     const canvas = document.querySelector('.browser-screen canvas')
     const box = canvas?.getBoundingClientRect()
@@ -125,14 +129,16 @@ const act = ([ms, hand, wide]: [number, string, number]) =>
     const turn = () => {
       const at = performance.now()
       if (at - began > ms) return done(asked)
-      y += hand === 'wheel' ? 14 : 4
+      const deltaY = hand === 'notch' ? 120 : 14
+      y += hand === 'move' ? 4 : deltaY
       asked.push({ at, y })
       const [clientX, clientY] = [box.left + box.width / 2, box.top + box.height / 2]
-      if (hand === 'wheel')
-        canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 14, clientX, clientY, bubbles: true, cancelable: true }))
+      if (hand !== 'move')
+        canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, clientX, clientY, bubbles: true, cancelable: true }))
       else
         canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + (y / wide) * box.width, clientY }))
-      requestAnimationFrame(step)
+      if (every) setTimeout(turn, every)
+      else requestAnimationFrame(step)
     }
     step()
   })
@@ -148,6 +154,19 @@ function followed(asked: { at: number; y: number }[], seen: { at: number; y: num
   const gaps = moved.slice(1).map((s, i) => s.at - (moved[i]?.at ?? s.at))
   const steps = moved.slice(1).map((s, i) => s.y - (moved[i]?.y ?? s.y))
   return { lags, gaps, steps }
+}
+
+/** Of each notch: when the first picture shows it, the last, how many there were and the largest step. */
+function notchesSeen(asked: { at: number; y: number }[], seen: { at: number; y: number }[], from: number) {
+  return asked.flatMap((a, i) => {
+    const [start, end] = [from + a.y - 120, from + a.y]
+    const own = seen.filter((s, n) => s.at > a.at && s.at < (asked[i + 1]?.at ?? Infinity) && s.y !== seen[n - 1]?.y)
+    const on = own.filter((s) => s.y > start + 3)
+    const there = on.find((s) => s.y >= end - 3)
+    const jumps = on.map((s, n) => s.y - (on[n - 1]?.y ?? start))
+    if (!on[0] || !there) return []
+    return [{ first: on[0].at - a.at, there: there.at - a.at, places: on.length, jump: Math.max(...jumps) }]
+  })
 }
 
 const work = mkdtempSync(join(tmpdir(), 'aina-measure-pictures-'))
@@ -223,7 +242,8 @@ try {
           (await p.evaluate(() =>
             Number(getComputedStyle(document.querySelector('.browser-screen') as Element).getPropertyValue('--page-w')),
           )) || 1,
-        ] as [number, string, number])
+          EVERY,
+        ] as [number, string, number, number])
         const sent = bytes
         await p.waitForTimeout(800)
         const seen = (await at()).filter((s) => s.at >= began)
@@ -239,6 +259,22 @@ try {
               )
           })
           console.log('first moved', Math.round((f[0]?.at ?? 0) - began), 'began wall', Math.round(o + began))
+        }
+        if (EVERY >= 250) {
+          const by = notchesSeen(asked, seen, from)
+          const of = (key: 'first' | 'there' | 'places' | 'jump', q: number) =>
+            pick(
+              by.map((n) => n[key]),
+              q,
+            )
+          console.log(
+            [
+              ...[rep, name, 'notches', `${by.length}/${asked.length}`, 'first', of('first', 0.5), of('first', 0.95)],
+              ...['there', of('there', 0.5), of('there', 0.95), 'places', of('places', 0.5), 'jump', of('jump', 0.5)],
+              ...['asked', asked.at(-1)?.y ?? 0, 'reached', (seen.at(-1)?.y ?? 0) - from],
+            ].join(' '),
+          )
+          continue
         }
         const during = seen.filter((s) => s.at < began + ms).length
         console.log(

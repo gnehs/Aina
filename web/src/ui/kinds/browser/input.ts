@@ -3,6 +3,7 @@
  * field, so input methods, phone keyboards, dictation and paste work the way they do anywhere else.
  */
 import type { HumanInput } from '../../../../../server/src/browser/protocol'
+import { createNotches } from './notches'
 
 type Surface = {
   readonly canvas: HTMLCanvasElement
@@ -90,11 +91,15 @@ export function takeInput({ canvas, field, size, touch, send, press, menu, copy,
    */
   let frame = 0
   let move: (() => void) | null = null
-  let wheel: { p: At; dx: number; dy: number; modifiers: number } | null = null
+  let wheel: { p: At; dx: number; dy: number; modifiers: number; notch: boolean } | null = null
+  const isNotch = createNotches()
   const flush = () => {
     move?.()
     move = null
-    if (wheel) mouse('wheel', wheel.p, { dx: wheel.dx, dy: wheel.dy, modifiers: wheel.modifiers })
+    if (wheel) {
+      const { p, ...turned } = wheel
+      mouse('wheel', p, turned)
+    }
     wheel = null
   }
   const next = () => {
@@ -104,8 +109,11 @@ export function takeInput({ canvas, field, size, touch, send, press, menu, copy,
   const soon = () => {
     if (!frame) next()
   }
-  const roll = (p: At, dx: number, dy: number, modifiers = 0) => {
-    wheel = { p, dx: (wheel?.dx ?? 0) + dx, dy: (wheel?.dy ?? 0) + dy, modifiers }
+  const roll = (p: At, dx: number, dy: number, modifiers = 0, notch = false) => {
+    wheel = {
+      ...{ p, dx: (wheel?.dx ?? 0) + dx, dy: (wheel?.dy ?? 0) + dy, modifiers },
+      notch: notch || (wheel?.notch ?? false),
+    }
     soon()
   }
 
@@ -231,7 +239,10 @@ export function takeInput({ canvas, field, size, touch, send, press, menu, copy,
       if (!p || e.ctrlKey) return
       e.preventDefault()
       const unit = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : LINE_PX
-      roll(p, e.deltaX * unit, e.deltaY * unit, modifiersOf(e))
+      const [dx, dy] = [e.deltaX * unit, e.deltaY * unit]
+      const notch = isNotch(e.timeStamp, Math.max(Math.abs(dx), Math.abs(dy)))
+      // With Alt or Cmd it is no scrolling but something of the page's own, which counts each time.
+      roll(p, dx, dy, modifiersOf(e), notch && !e.altKey && !e.metaKey)
     },
     { ...on, passive: false },
   )

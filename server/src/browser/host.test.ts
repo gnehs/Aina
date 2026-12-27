@@ -565,6 +565,119 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
+  const sum = (all: readonly number[]) => all.reduce((a, b) => a + b, 0)
+  /** A long page that notes where it was in each frame, and what it was told of the wheel. */
+  const longPage = async (
+    { profile, link, owner, sites, eventually, human }: ReturnType<typeof setUp>,
+    script = '',
+  ) => {
+    const tab = await owner('/menu')
+    const run = (code: string) => link.ask('devtools', { profile, tab, want: { kind: 'run', code } })
+    await run(`document.body.style.height = '9000px'; window.at = [0]; window.told = []
+      addEventListener('wheel', (e) => told.push(Math.round(e.deltaY)), { passive: true })
+      const look = () => { if (scrollY !== at.at(-1)) at.push(scrollY); requestAnimationFrame(look) }; look(); ${script}`)
+    const wheel = (dy: number, notch: boolean) =>
+      human(tab, {
+        ...{ type: 'pointer', kind: 'wheel', x: 300, y: 300, button: 'none', buttons: 0, clicks: 0, modifiers: 0 },
+        ...{ dx: 0, dy, notch },
+      })
+    let asked = 0
+    const seen = async (): Promise<{ at: number[]; told: number[] }> => {
+      const mark = `POST /noted?${++asked} `
+      await run(`fetch('/noted?${asked}', { method: 'POST', body: JSON.stringify({ at, told }) })`)
+      await eventually(() => sites.hits.some((h) => h.startsWith(mark)))
+      return JSON.parse(sites.hits.find((h) => h.startsWith(mark))?.slice(mark.length) ?? '')
+    }
+    const forget = async () => {
+      await run('at = [scrollY]; told = []')
+      // Nobody is told when the code has run.
+      await seen()
+    }
+    return { tab, wheel, seen, forget, close: () => link.ask('close_tab', { profile, lane: null, tab }) }
+  }
+
+  test('a notch of the wheel glides to exactly where it should; the steps of a pad go straight through', async (w) => {
+    const p = await longPage(w)
+    let places = 0
+    // A machine with much else to do may leave frames out.
+    for (let i = 0; i < 5 && places < 5; i++) {
+      await p.forget()
+      await p.wheel(120, true)
+      await Bun.sleep(400)
+      const { at } = await p.seen()
+      expect((at.at(-1) ?? 0) - (at[0] ?? 0)).toBe(120)
+      places = at.length
+    }
+    expect(places).toBeGreaterThanOrEqual(5)
+
+    await p.forget()
+    await Promise.all([p.wheel(120, true), p.wheel(120, true)])
+    await Bun.sleep(400)
+    const twice = (await p.seen()).at
+    expect((twice.at(-1) ?? 0) - (twice[0] ?? 0)).toBe(240)
+
+    // What was left of the first when it turned is not made up for.
+    await p.forget()
+    await Promise.all([p.wheel(120, true), p.wheel(-120, true)])
+    await Bun.sleep(400)
+    const back = (await p.seen()).at
+    expect((back.at(-1) ?? 0) - (back[0] ?? 0)).toBeLessThan(-60)
+
+    await p.forget()
+    for (const dy of [130, 60, 130]) await p.wheel(dy, false)
+    await Bun.sleep(300)
+    expect((await p.seen()).told).toHaveLength(3)
+    await p.close()
+  })
+
+  test('nothing is left of a notch once the mouse is pressed, a key is or the page is another', async (w) => {
+    const { human, link, profile, sites, titleOf, eventually } = w
+    const p = await longPage(w)
+    const key = { type: 'key', key: 'a', code: 'KeyA', keyCode: 65, text: 'a', modifiers: 0 } as const
+    const mouse = { x: 300, y: 300, button: 'left', clicks: 1, modifiers: 0, dx: 0, dy: 0 } as const
+    for (const stop of [
+      () => human(p.tab, { type: 'pointer', kind: 'down', buttons: 1, ...mouse }),
+      () => human(p.tab, { ...key, kind: 'down' }),
+    ]) {
+      await p.forget()
+      await Promise.all([p.wheel(900, true), stop()])
+      await Bun.sleep(400)
+      const { at } = await p.seen()
+      const went = (at.at(-1) ?? 0) - (at[0] ?? 0)
+      expect(went).toBeGreaterThan(0)
+      expect(went).toBeLessThan(450)
+      await human(p.tab, { type: 'pointer', kind: 'up', buttons: 0, ...mouse })
+    }
+    // The first step is the old page's: what Chromium has is not called back.
+    await p.wheel(900, true)
+    await Bun.sleep(50)
+    await link.ask('visit', { profile, lane: 'owner', tab: p.tab, url: `${sites.url}/` })
+    await eventually(() => titleOf(p.tab) === '小島咖啡')
+    await Bun.sleep(300)
+    await link.ask('devtools', { profile, tab: p.tab, want: { kind: 'run', code: `document.title = 'at ' + scrollY` } })
+    await eventually(() => titleOf(p.tab) === 'at 0')
+    await p.close()
+  })
+
+  test('a page that answers the wheel itself is told of a notch once, after the first', async (w) => {
+    for (const page of [
+      `addEventListener('wheel', (e) => e.preventDefault(), { passive: false })`,
+      // It only listens, and nothing of it scrolls.
+      `document.body.style.overflow = 'hidden'`,
+    ]) {
+      const p = await longPage(w, page)
+      const told = async () => {
+        await p.forget()
+        await p.wheel(120, true)
+        await Bun.sleep(400)
+        return (await p.seen()).told
+      }
+      const whole = sum(await told())
+      for (let i = 0; i < 3; i++) expect(await told()).toEqual([whole])
+      await p.close()
+    }
+  })
+
   test('light pictures are fewer, but each change of a page that then stands still is shown', async ({
     events,
     profile,

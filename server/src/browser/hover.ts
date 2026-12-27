@@ -1,5 +1,5 @@
 /**
- * What is under the pointer, told by the page as it changes: asking on every move would be a round trip
+ * What is under the pointer and who answers the wheel there, told by the page as it changes: asking on every move would be a round trip
  * each time. It runs beside the page's own scripts, which can neither see it nor call what it calls, and it
  * hears only what a hand did: a page can make moves up, and without end.
  */
@@ -8,6 +8,10 @@ import { cursors, longest, type Under } from '../core/browse-view'
 import { plain } from './shown'
 
 export const underBinding = 'ainaUnder'
+/** What it says of a wheel, once the page's own scripts have had it: they took it or nothing there scrolls, or not. */
+export const wheelSaid = { kept: 'wheel kept', let: 'wheel let' } as const
+/** Turned again sooner than this, the page is taken to answer as it did. */
+const wheelQuietMs = 200
 
 export const underScript = `(() => {
   if (globalThis.ainaWatching) return
@@ -43,6 +47,21 @@ export const underScript = `(() => {
   const later = (e) => { if (!e.isTrusted) return; const { clientX, clientY } = e, path = e.composedPath(); event = { clientX, clientY, composedPath: () => path }; timer ||= setTimeout(look, 30) }
   addEventListener('mousemove', later, { capture: true, passive: true })
   addEventListener('mouseover', later, { capture: true, passive: true })
+  // Of a frame nobody knows here whether what is around it scrolls.
+  const scrolls = (path, long, room, flow) => {
+    const root = document.documentElement, all = document.scrollingElement ?? root
+    const flows = (el) => getComputedStyle(el)[flow]
+    const ofPage = flows(root) === 'visible' && document.body ? flows(document.body) : flows(root)
+    return top !== self || (all[long] > all[room] && !/hidden|clip/.test(ofPage)) ||
+      path.some((el) => el.nodeType === 1 && el !== root && el !== document.body && el[long] > el[room] && /auto|scroll/.test(flows(el)))
+  }
+  let wheel = { at: -Infinity, still: false, kept: false }
+  addEventListener('wheel', (e) => e.isTrusted && setTimeout((path) => {
+    const was = wheel, at = performance.now(), begins = at - was.at > ${wheelQuietMs}
+    const still = begins ? !scrolls(path, ...(Math.abs(e.deltaX) > Math.abs(e.deltaY) ? ['scrollWidth', 'clientWidth', 'overflowX'] : ['scrollHeight', 'clientHeight', 'overflowY'])) : was.still
+    wheel = { at, still, kept: still || e.defaultPrevented }
+    if ((begins || wheel.kept !== was.kept) && typeof ${underBinding} === 'function') ${underBinding}(wheel.kept ? '${wheelSaid.kept}' : '${wheelSaid.let}')
+  }, 0, e.composedPath()), { capture: true, passive: true })
   document.addEventListener('mouseout', (e) => { if (e.isTrusted && !e.relatedTarget) { event = null; tell('default', null) } }, { capture: true, passive: true })
 })()`
 

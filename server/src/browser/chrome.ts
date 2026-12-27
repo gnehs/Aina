@@ -28,7 +28,7 @@ import { createDots } from './dots'
 import { createFind } from './find'
 import { createFrames, type Frames, isolatedWorld, type Place } from './frames'
 import type { Graphics } from './graphics'
-import { eased, underBinding, underFrom, underMs, underScript } from './hover'
+import { eased, underBinding, underFrom, underMs, underScript, wheelSaid } from './hover'
 import { createIcons, type IconKey, type Painter } from './icons'
 import { jpegSize } from './image'
 import { identityOf, launchChromium, narrowestWindow, viewport, windowBar } from './launch'
@@ -49,6 +49,7 @@ import {
   type LaneId,
   type PageSize,
   type Pass,
+  type Pointer,
   type Sites,
   type Snapshot,
   type Spot,
@@ -60,6 +61,7 @@ import { guardListens, longestLabel, script } from './script'
 import { cut } from './shown'
 import { createTravel, type Whereabouts, webUrl, whereabouts } from './travel'
 import { createTurnedAway, type NoWay, targetOf } from './trouble'
+import { createWheel, type Wheel } from './wheel'
 import { createZooms, siteOf } from './zooms'
 
 /** The running side of a tab. */
@@ -70,6 +72,7 @@ export type Page = {
   readonly cast: Cast
   readonly guard: PressGuard
   readonly find: ReturnType<typeof createFind>
+  readonly wheel: Wheel
   /** By session. Only the developer tools listen to them. */
   readonly workers: Map<string, { readonly target: string; readonly url: string }>
   /** Of a page an agent made: what asks sites in its place. There once it has been let to one. */
@@ -495,6 +498,7 @@ export function createChrome(opts: ChromeOptions) {
   function asleep(t: Tab) {
     stopLooking(t)
     t.page?.cast.drop()
+    t.page?.wheel.stop()
     if (t.page) appRequests.forget(t.page)
     void t.page?.outside?.then((o) => o.close()).catch(() => undefined)
     t.page = null
@@ -557,6 +561,7 @@ export function createChrome(opts: ChromeOptions) {
       cast: createCast(send),
       guard: createPressGuard(send, frames),
       find: createFind(frames),
+      wheel: createWheel((p) => sendPointer(send, p)),
       workers: new Map(),
       outside: null,
     }
@@ -1037,6 +1042,7 @@ export function createChrome(opts: ChromeOptions) {
           frame.unreachableUrl !== undefined,
           frame.loaderId ?? '',
         )
+        page.wheel.arrived()
         t.refs.clear()
         t.refByPlace.clear()
         t.sealed.clear()
@@ -1120,6 +1126,7 @@ export function createChrome(opts: ChromeOptions) {
     }
     // What is still on its way here from before this moment was the person's as well.
     Object.assign(laneOf(id), { human: false, givenBackAt: Date.now() + 1 })
+    for (const t of tabs.values()) if (t.lane === id) t.page?.wheel.stop()
     await introduceAll(id)
     for (const t of tabs.values()) {
       // One that was woken while this went on was still made for the person.
@@ -1134,6 +1141,8 @@ export function createChrome(opts: ChromeOptions) {
 
   function onUnder(t: Tab, params: Json) {
     if (params.name !== underBinding || !t.watched || !laneOf(t.lane).human) return
+    if (params.payload === wheelSaid.kept) return t.page?.wheel.answered(true)
+    if (params.payload === wheelSaid.let) return t.page?.wheel.answered(false)
     tellUnder(t, String(params.payload))
   }
   const tellUnder = eased<Tab, string>(underMs, (t, payload) => {
@@ -1432,6 +1441,7 @@ export function createChrome(opts: ChromeOptions) {
       const t = tabOf(id, lane)
       if (url !== null) {
         if (t.app && !isAppAddress(t.app.base, url)) throw new BrowserFailure('app_tab')
+        t.page?.wheel.stop()
         await travel.sendTo(t, url)
       }
       return infoOf(t)
@@ -1620,6 +1630,7 @@ export function createChrome(opts: ChromeOptions) {
       if (!t) return
       t.watched = false
       stopLooking(t)
+      t.page?.wheel.stop()
       lastUsed = Date.now()
       await t.page?.cast.stop()
     },
@@ -1634,11 +1645,17 @@ export function createChrome(opts: ChromeOptions) {
       if (!page) return
       if (input.type === 'pointer' && input.kind !== 'move') pressed = { tab: id, at: Date.now() }
       await t.pressing
-      const sent = humanInput(page, input)
-      if ((input.type === 'pointer' && input.kind === 'wheel') || (input.type === 'touch' && input.kind === 'move')) {
+      const scrolled = () => {
         t.dots.scrolled(performance.now())
         recast(t)
       }
+      if (input.type === 'pointer' && input.kind === 'wheel') return page.wheel.turn(input, scrolled)
+      // A hand that only moves, or lets go, does nothing new.
+      if (input.type === 'pointer' ? input.kind === 'down' : input.type !== 'key' || input.kind === 'down') {
+        page.wheel.stop()
+      }
+      const sent = humanInput(page, input)
+      if (input.type === 'touch' && input.kind === 'move') scrolled()
       await sent
     },
     async menu(
@@ -1651,6 +1668,7 @@ export function createChrome(opts: ChromeOptions) {
       const { page } = t
       if (!laneOf(t.lane).human || !page) return { spot: null }
       lastUsed = Date.now()
+      page.wheel.stop()
       const press = async (p: { x: number; y: number }) => {
         const place = await page.frames.at(p.x, p.y)
         await page.frames.call(place, script.expectMenu)
@@ -1747,19 +1765,22 @@ const forMouse = (modifiers: number) => ({
   modifiers: modifiers & 6 ? (modifiers & ~6) | (process.platform === 'darwin' ? 4 : 2) : modifiers,
 })
 
+const sendPointer = (send: Page['send'], i: Pointer) =>
+  send('Input.dispatchMouseEvent', {
+    type: pointerTypes[i.kind],
+    x: i.x,
+    y: i.y,
+    button: i.button,
+    buttons: i.buttons,
+    clickCount: i.clicks,
+    ...forMouse(i.modifiers),
+    ...(i.kind === 'wheel' ? { deltaX: i.dx, deltaY: i.dy } : {}),
+  })
+
 async function humanInput(page: Page, i: HumanInput): Promise<void> {
   switch (i.type) {
     case 'pointer':
-      await page.send('Input.dispatchMouseEvent', {
-        type: pointerTypes[i.kind],
-        x: i.x,
-        y: i.y,
-        button: i.button,
-        buttons: i.buttons,
-        clickCount: i.clicks,
-        ...forMouse(i.modifiers),
-        ...(i.kind === 'wheel' ? { deltaX: i.dx, deltaY: i.dy } : {}),
-      })
+      await sendPointer(page.send, i)
       return
     case 'touch':
       await page.send('Input.dispatchTouchEvent', { type: touchTypes[i.kind], touchPoints: i.points })

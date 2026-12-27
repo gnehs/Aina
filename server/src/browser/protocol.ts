@@ -194,6 +194,8 @@ export type Pointer = {
   readonly modifiers: number
   readonly dx: number
   readonly dy: number
+  /** Of a wheel: a whole notch at once, not one of the many small steps of a pad. */
+  readonly notch?: boolean | undefined
 }
 export type HumanInput =
   | ({ readonly type: 'pointer' } & Pointer)

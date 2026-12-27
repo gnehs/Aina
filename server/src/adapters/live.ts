@@ -46,6 +46,7 @@ const input = z.discriminatedUnion('type', [
     modifiers,
     dx: point,
     dy: point,
+    notch: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('touch'),

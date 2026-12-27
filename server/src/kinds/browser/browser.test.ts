@@ -1380,6 +1380,27 @@ describe('watching live', () => {
     w.close()
   })
 
+  test('lets a notch of the wheel glide only where the JPEGs of it would arrive quickly', async () => {
+    const { w, ann, project, agent, control, program } = await desk()
+    const viewer = w.aina.browser.live(ann.session, project, sink().s)
+    const profile = `${ann.id}/${project}`
+    program.tell({ event: 'tabs', value: { profile, running: true, tabs: [tabOf(agent.id)] } })
+    viewer?.command({ type: 'watch', tab: 't1' })
+    await control('take')
+    const turned = (age: number) => {
+      const value = { profile, tab: 't1', width: 1280, height: 800, dots: 1, age } as const
+      program.tell({ event: 'frame', value }, Buffer.from('picture'))
+      viewer?.command({ type: 'drawn' })
+      const at = { x: 1, y: 1, button: 'none', buttons: 0, clicks: 0, modifiers: 0, dx: 0, dy: 120 } as const
+      viewer?.command({ type: 'input', input: { type: 'pointer', kind: 'wheel', ...at, notch: true } })
+      return program.calls.findLast((c) => c.name === 'input')?.input.input
+    }
+    expect(turned(0)).toMatchObject({ dy: 120, notch: true })
+    expect(turned(400)).toMatchObject({ dy: 120, notch: false })
+    viewer?.close()
+    w.close()
+  })
+
   test('shows JPEGs until the card has begun a film, one for each size, and gives both back', async () => {
     const { w, ann, project, program } = await desk()
     const profile = `${ann.id}/${project}`
