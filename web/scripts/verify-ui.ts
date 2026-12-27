@@ -90,8 +90,12 @@ async function step(page: Page, name: string, fn: () => Promise<void>) {
     await fn()
     steps.push({ step: name, ok: true })
   } catch (e) {
-    await page.screenshot({ path: join(OUT, `failure-${steps.length}.png`) }).catch(() => {})
-    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 500) })
+    const failure = steps.push({
+      step: name,
+      ok: false,
+      detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 500),
+    })
+    await page.screenshot({ path: join(OUT, `failure-${failure}.png`) }).catch(() => {})
   }
 }
 
@@ -162,54 +166,63 @@ async function gallery(browser: Browser) {
     return frame
   }
 
-  for (const view of Object.keys(views) as View[]) {
-    const page = await open(browser, view)
-    await step(page, `展示頁 ${view}：每一頁都畫得出來，圖示不透明，沒有東西超出畫面`, async () => {
-      for (const at of [
-        'buttons',
-        'fields',
-        'dates',
-        'data',
-        'first',
-        'layouts',
-        'controls',
-        'search',
-        'charts',
-        'budget',
-      ]) {
-        const frame = await show(page, at)
-        await calm(frame, 600)
-        const found = await untidy(frame)
-        assert(!found.length, `${at}: ${found.join(', ')}`)
-        const wide = await frame.locator('.aina-badge').evaluateAll((all) =>
-          all
-            .filter((b) => {
-              const words = document.createRange()
-              words.selectNodeContents(b)
-              const { right } = b.getBoundingClientRect()
-              const box = b.parentElement?.getBoundingClientRect().right ?? 0
-              return words.getBoundingClientRect().right > right + 1 || right > box + 1
-            })
-            .map((b) => b.textContent),
-        )
-        assert(!wide.length, `${at}: words out of their badge: ${wide.join(', ')}`)
-        if (at === 'budget') assert(!(await frame.getByText('找不到欄位').count()), 'the example misses a column')
-        const tall = await frame.evaluate(() => document.documentElement.scrollHeight)
-        const size = views[view].viewport
-        await page.setViewportSize({ width: size.width, height: Math.max(size.height, tall) })
-        await calm(frame, 250)
-        await page.screenshot({ path: join(OUT, `${view}-${at}.png`), animations: 'disabled' })
-        await page.setViewportSize(size)
-      }
+  /** Each has a page to itself and starts from an address, so any of them may run beside any other. */
+  const alone: (() => Promise<void>)[] = []
+  const onItsOwn = (name: string, fn: (page: Page, keys: Page['keyboard']) => Promise<void>, view: View = 'light') =>
+    alone.push(async () => {
+      const page = await open(browser, view)
+      await step(page, name, () => fn(page, page.keyboard))
+      await page.context().close()
     })
-    await page.context().close()
+
+  for (const view of Object.keys(views) as View[]) {
+    onItsOwn(
+      `展示頁 ${view}：每一頁都畫得出來，圖示不透明，沒有東西超出畫面`,
+      async (page) => {
+        for (const at of [
+          'buttons',
+          'fields',
+          'dates',
+          'data',
+          'first',
+          'layouts',
+          'controls',
+          'search',
+          'charts',
+          'budget',
+        ]) {
+          const frame = await show(page, at)
+          await calm(frame, 600)
+          const found = await untidy(frame)
+          assert(!found.length, `${at}: ${found.join(', ')}`)
+          const wide = await frame.locator('.aina-badge').evaluateAll((all) =>
+            all
+              .filter((b) => {
+                const words = document.createRange()
+                words.selectNodeContents(b)
+                const { right } = b.getBoundingClientRect()
+                const box = b.parentElement?.getBoundingClientRect().right ?? 0
+                return words.getBoundingClientRect().right > right + 1 || right > box + 1
+              })
+              .map((b) => b.textContent),
+          )
+          assert(!wide.length, `${at}: words out of their badge: ${wide.join(', ')}`)
+          if (at === 'budget') assert(!(await frame.getByText('找不到欄位').count()), 'the example misses a column')
+          const tall = await frame.evaluate(() => document.documentElement.scrollHeight)
+          const size = views[view].viewport
+          await page.setViewportSize({ width: size.width, height: Math.max(size.height, tall) })
+          await calm(frame, 250)
+          await page.screenshot({ path: join(OUT, `${view}-${at}.png`), animations: 'disabled' })
+          await page.setViewportSize(size)
+        }
+      },
+      view,
+    )
   }
 
-  const page = await open(browser, 'light')
-  const keys = page.keyboard
   const says = (frame: Frame, text: string) => frame.locator('[data-last]', { hasText: text }).waitFor()
 
-  await step(page, '在 sandbox 裡沒有來源、不能讀 localStorage，表單照樣送得出去', async () => {
+  onItsOwn('在 sandbox 裡沒有來源、不能讀 localStorage，表單照樣送得出去', async (page, keys) => {
     const frame = await show(page, 'buttons')
     const origin = await frame.evaluate(() => {
       try {
@@ -234,7 +247,7 @@ async function gallery(browser: Browser) {
     assert((await focused(frame)) === '對話框', `focus went to ${await focused(frame)}`)
   })
 
-  await step(page, '必填沒填時，錯誤寫在欄位下面，焦點在那個欄位', async () => {
+  onItsOwn('必填沒填時，錯誤寫在欄位下面，焦點在那個欄位', async (page) => {
     const frame = await show(page, 'fields')
     await frame.getByRole('button', { name: '儲存' }).click()
     const name = frame.getByLabel('名稱')
@@ -250,7 +263,7 @@ async function gallery(browser: Browser) {
     await page.screenshot({ path: join(OUT, 'light-field-error.png') })
   })
 
-  await step(page, '確認對話框：焦點先在取消，Escape 關掉，按了才算', async () => {
+  onItsOwn('確認對話框：焦點先在取消，Escape 關掉，按了才算', async (page, keys) => {
     const frame = await show(page, 'buttons')
     const open = frame.getByRole('button', { name: '確認對話框' })
     await open.focus()
@@ -270,7 +283,7 @@ async function gallery(browser: Browser) {
     await says(frame, '刪除了午餐')
   })
 
-  await step(page, '選單：上下鍵移動、跳過不能選的、Enter 選、焦點回到按鈕', async () => {
+  onItsOwn('選單：上下鍵移動、跳過不能選的、Enter 選、焦點回到按鈕', async (page, keys) => {
     const frame = await show(page, 'buttons')
     await frame.getByRole('button', { name: '選單' }).focus()
     await keys.press('ArrowDown')
@@ -283,7 +296,7 @@ async function gallery(browser: Browser) {
     assert((await focused(frame)) === '選單', `focus went to ${await focused(frame)}`)
   })
 
-  await step(page, '浮出面板、分頁和提示訊息的按鈕都能用鍵盤', async () => {
+  onItsOwn('浮出面板、分頁和提示訊息的按鈕都能用鍵盤', async (page, keys) => {
     let frame = await show(page, 'buttons')
     await frame.getByRole('button', { name: '浮出面板' }).focus()
     await keys.press('Enter')
@@ -305,7 +318,7 @@ async function gallery(browser: Browser) {
     await frame.getByText('地圖的內容').waitFor()
   })
 
-  await step(page, '篩選列和日期列：方向鍵選、一行不換、日期列自己選一天', async () => {
+  onItsOwn('篩選列和日期列：方向鍵選、一行不換、日期列自己選一天', async () => {
     const phone = await open(browser, 'phone-light')
     const frame = await show(phone, 'first')
     const said = (at: string) => frame.locator(`p[${at}]`).textContent()
@@ -328,7 +341,7 @@ async function gallery(browser: Browser) {
     await phone.context().close()
   })
 
-  await step(page, '圖片格：手機一排兩張，看大圖用鍵盤和滑動換張，Escape 關掉回到原本那張', async () => {
+  onItsOwn('圖片格：手機一排兩張，看大圖用鍵盤和滑動換張，Escape 關掉回到原本那張', async () => {
     const phone = await open(browser, 'phone-dark')
     const frame = await show(phone, 'first')
     const thumbs = frame.getByRole('list', { name: '旅行照片' }).getByRole('button')
@@ -352,7 +365,7 @@ async function gallery(browser: Browser) {
     await phone.context().close()
   })
 
-  await step(page, '分段、評分、日期範圍和數字加減：鍵盤改得了，進 FormData，重填回到原樣', async () => {
+  onItsOwn('分段、評分、日期範圍和數字加減：鍵盤改得了，進 FormData，重填回到原樣', async (page, keys) => {
     const frame = await show(page, 'controls')
     const form = frame.locator('#controls-form')
     await form.getByRole('radio', { name: '地圖' }).focus()
@@ -373,7 +386,7 @@ async function gallery(browser: Browser) {
     assert((await form.getByLabel('開始').inputValue()) === '', 'the reset kept the date')
   })
 
-  await step(page, '清單上的數字加減和評分：停下來就存，存不進去會回到原樣並說原因', async () => {
+  onItsOwn('清單上的數字加減和評分：停下來就存，存不進去會回到原樣並說原因', async (page) => {
     const frame = await show(page, 'controls')
     const row = (name: string) => frame.getByRole('listitem').filter({ hasText: name })
     const saved = frame.locator('#stock-saved')
@@ -404,7 +417,7 @@ async function gallery(browser: Browser) {
     assert(await stars('存不進去的評分', 2).isChecked(), 'the score that was not saved stayed')
   })
 
-  await step(page, '可搜尋的選單：打字選、多選進 FormData、重複的選項只列一次，對話框裡 Esc 先關清單', async () => {
+  onItsOwn('可搜尋的選單：打字選、多選進 FormData、重複的選項只列一次，對話框裡 Esc 先關清單', async (page, keys) => {
     const frame = await show(page, 'search')
     const box = (name: string) => frame.getByRole('combobox', { name, exact: true })
     await box('集合地點').pressSequentially('奈良')
@@ -427,7 +440,7 @@ async function gallery(browser: Browser) {
     assert(await dialog.isVisible(), 'Escape closed the dialog with the list')
   })
 
-  await step(page, '收著的區塊裡有必填欄位時，按送出會打開並停在那一格', async () => {
+  onItsOwn('收著的區塊裡有必填欄位時，按送出會打開並停在那一格', async (page) => {
     const frame = await show(page, 'layouts')
     await frame.getByRole('button', { name: '送出電話' }).click()
     const field = frame.getByRole('textbox', { name: '電話' })
@@ -436,7 +449,7 @@ async function gallery(browser: Browser) {
     assert(await field.evaluate((el) => el === document.activeElement), 'the field did not get the focus')
   })
 
-  await step(page, '核取和單選：Tab、空白鍵、方向鍵，焦點看得到，停用的改不了，三種狀態畫得不一樣', async () => {
+  onItsOwn('核取和單選：Tab、空白鍵、方向鍵，焦點看得到，停用的改不了，三種狀態畫得不一樣', async (page, keys) => {
     const frame = await show(page, 'fields')
     const box = (name: string) => frame.getByRole('checkbox', { name, exact: true })
     const radio = (name: string) => frame.getByRole('radio', { name, exact: true }).first()
@@ -476,7 +489,7 @@ async function gallery(browser: Browser) {
     assert(await box('停用，勾了').isChecked(), 'a disabled box was unticked')
   })
 
-  await step(page, '手機上核取和單選按得到的範圍有 32px', async () => {
+  onItsOwn('手機上核取和單選按得到的範圍有 32px', async () => {
     const phone = await open(browser, 'phone-light')
     const frame = await show(phone, 'fields')
     for (const at of [
@@ -502,7 +515,7 @@ async function gallery(browser: Browser) {
     await phone.context().close()
   })
 
-  await step(page, '下拉選單：鍵盤打開、移動、打字找、Esc 只關清單，選了照常通知', async () => {
+  onItsOwn('下拉選單：鍵盤打開、移動、打字找、Esc 只關清單，選了照常通知', async (page, keys) => {
     const frame = await show(page, 'fields')
     const group = frame.getByRole('combobox', { name: '分組' })
     const open = () => group.evaluate((el) => el.matches(':open'))
@@ -557,7 +570,7 @@ async function gallery(browser: Browser) {
     await dialog.waitFor({ state: 'hidden' })
   })
 
-  await step(page, '選檔：收下合的，不合的說明原因', async () => {
+  onItsOwn('選檔：收下合的，不合的說明原因', async (page) => {
     const frame = await show(page, 'fields')
     const pick = async (names: string[]) => {
       const [chooser] = await Promise.all([
@@ -572,7 +585,7 @@ async function gallery(browser: Browser) {
     await frame.getByText('不收這種檔案：c.txt').waitFor()
   })
 
-  await step(page, '圖表：左右鍵念出每一筆，指到哪裡顯示哪裡，能換成表格', async () => {
+  onItsOwn('圖表：左右鍵念出每一筆，指到哪裡顯示哪裡，能換成表格', async (page, keys) => {
     const frame = await show(page, 'charts')
     const chart = frame.getByRole('figure', { name: '每月收支' })
     const plot = chart.getByRole('slider', { name: '每月收支' })
@@ -593,7 +606,7 @@ async function gallery(browser: Browser) {
     await frame.getByText('找不到欄位「日期」').waitFor()
   })
 
-  await step(page, '輸入框、下拉選單和按鈕同高，滑鼠和手指都是', async () => {
+  onItsOwn('輸入框、下拉選單和按鈕同高，滑鼠和手指都是', async (page) => {
     const phone = await open(browser, 'phone-light')
     const cases = [
       [page, 32],
@@ -620,7 +633,7 @@ async function gallery(browser: Browser) {
     await phone.context().close()
   })
 
-  await step(page, '手機上的表格變成卡片，還是表格', async () => {
+  onItsOwn('手機上的表格變成卡片，還是表格', async () => {
     const phone = await open(browser, 'phone-light')
     const frame = await show(phone, 'data')
     const table = frame.getByRole('table', { name: '行程' })
@@ -633,7 +646,7 @@ async function gallery(browser: Browser) {
     await phone.context().close()
   })
 
-  await step(page, '外層是深色時，裡面也是深色；外層沒說時跟著系統', async () => {
+  onItsOwn('外層是深色時，裡面也是深色；外層沒說時跟著系統', async () => {
     // Emulating a scheme overrides what a frame gets from the page around it, so this one emulates none.
     const plain = await open(browser, 'light', undefined, null)
     const paper = (frame: Frame) => frame.evaluate(() => getComputedStyle(document.body).backgroundColor)
@@ -648,7 +661,7 @@ async function gallery(browser: Browser) {
     await plain.context().close()
   })
 
-  await step(page, '和 @aina/sdk/style.css 一起載入時，元件的樣子不變', async () => {
+  onItsOwn('和 @aina/sdk/style.css 一起載入時，元件的樣子不變', async (page) => {
     const frame = await show(page, 'fields')
     const look = () =>
       frame.evaluate(() =>
@@ -678,7 +691,10 @@ async function gallery(browser: Browser) {
     assert(!changed.length, `${changed.length} changed: ${changed.slice(0, 3).join(' | ')}`)
   })
 
-  await page.context().close()
+  const row = async () => {
+    for (let next = alone.shift(); next; next = alone.shift()) await next()
+  }
+  await Promise.all(Array.from({ length: 8 }, row))
   await site.stop(true)
 }
 
@@ -877,8 +893,7 @@ if (root) createRoot(root).render(<Budget />)
 
 const browser = await chromium.launch()
 try {
-  await gallery(browser)
-  await platform(browser)
+  await Promise.all([gallery(browser), platform(browser)])
 } finally {
   await browser.close()
   rmSync(work, { recursive: true, force: true })
