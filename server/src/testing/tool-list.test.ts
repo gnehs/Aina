@@ -25,7 +25,8 @@ describe('size', () => {
   test('tools stay short, one by one and together', async () => {
     const listed = await listedTools()
     const all = sizeOf(listed)
-    expect(all.total / all.tools).toBeLessThanOrEqual(850)
+    // 860 since browser_act says when to type by keys instead of all at once.
+    expect(all.total / all.tools).toBeLessThanOrEqual(860)
     expect(Math.max(...listed.map((t) => JSON.stringify(t).length))).toBeLessThanOrEqual(5_000)
     expect(all.total).toBeLessThanOrEqual(80_000)
     expect(sizeOf(await listedTools('core')).total).toBeLessThanOrEqual(9_000)
