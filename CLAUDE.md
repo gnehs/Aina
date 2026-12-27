@@ -34,6 +34,8 @@
 - 改到 `server/src/terminal/` 或 `server/src/programs/`：`bun run --cwd server test:terminal`。
 - 改到 `server/src/isolate/`、任何 `*child.ts` 或 `Dockerfile`：`bun run --cwd server test:confined`。
 
+伺服器的測試裡，用 `beforeRelease`（`server/src/testing/before-release.ts`）取代 `test` 的，`bun test <檔案>` 會略過，只有 `bun run test`、`test:terminal`、`test:confined` 和 CI 會跑。正在改它守的東西時，用 `AINA_ALL_TESTS=1 bun test <檔案>`。新的測試一個要等超過三秒，而且同一個檔裡已經有較快的測試守同一件事（要等時限到、同一個守衛換個地方再試、重複很多次），就標成 `beforeRelease`。一件事唯一的測試不要標。大多在等真的瀏覽器或伺服器的測試，用 `testing/side-by-side.ts` 讓它們並排跑。
+
 整套 `bun run test` 和全部的 `bun run --cwd web verify` 在發佈前跑。平常也不要單獨跑這兩支慢的：
 
 - `languages-layout`（四種語言的版面）：只在發佈前跑，改了文字也一樣。新的畫面和選單還是要加進它看的清單。
