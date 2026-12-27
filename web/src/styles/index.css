@@ -1603,12 +1603,16 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 @media (max-width: 767px) {
+  /* The title bar stays in use beside an app's asks. A panel or a dialog, below, covers it. */
+  body:has(.app-asks) .aina-toasts {
+    bottom: auto;
+    top: calc(max(6px, env(safe-area-inset-top)) + 54px);
+  }
   body:has(
       .uploads,
       .panel,
       .aina-dialog,
       .db-editor,
-      .app-asks,
       .browser-asks,
       .doc-uploads,
       .sheet-lost

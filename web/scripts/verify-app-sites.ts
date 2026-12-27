@@ -384,6 +384,8 @@ try {
       await settled(phone)
       await script.shot(phone, 'publish-mobile-dark')
       await dialog.getByRole('button', { name: '取消' }).click()
+      // The one about a way to sign in shows on every load, and leaves the title bar free beside the ask.
+      await phone.locator('.aina-toast').waitFor()
       await openDetails('reach', phone)
       await item(phone, TILES).getByText('已關掉，之後的新版也不會打開').waitFor()
       await item(phone, more).getByText('上線後會連').waitFor()
