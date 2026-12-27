@@ -8,35 +8,23 @@
  * admin, sees none of it. Screenshots go to web/out/settings/, the chosen ones to
  * docs/decisions/assets/settings-*.png.
  *
+ * Each part of it has a server and a browser of its own, at the same time: the 20th port after VERIFY_PORT and the
+ * three after that.
+ *
  *   bun run --cwd web verify     build, then check (this runs after scripts/verify-sso.ts)
  */
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, type Page } from 'playwright'
+import type { Page } from 'playwright'
 import { startIdp } from '../../server/src/testing/idp'
-import {
-  assert,
-  call,
-  checkIconsOpaque,
-  checkNoOverflow,
-  createScript,
-  dismissToasts,
-  setupLink,
-  startServer,
-  stopServer,
-} from './harness'
+import { assert, call, checkIconsOpaque, checkNoOverflow, createScript, dismissToasts, startWorkspace } from './harness'
 import { openSettings, settingsDialog } from './settings'
 
 const REPO = new URL('../..', import.meta.url).pathname
 const PORT = Number(process.env.VERIFY_PORT ?? 3917) + 20
-const BASE = `http://localhost:${PORT}`
-const OTHER = `http://127.0.0.1:${PORT}`
 
 /** Values the server does not take (422), an address it does not answer (403), a page not for them (404). */
 const EXPECTED = /Failed to load resource: the server responded with a status of (401|403|404|409|422)/
-const { step, open, shot, finish } = createScript({
+const { track, open, shot, finish } = createScript({
   name: 'settings',
   expected: EXPECTED,
   pictures: {
@@ -57,14 +45,6 @@ const ann = idp.addPerson('ann', { displayName: '小安', groups: [family, admin
 const bob = idp.addPerson('bob', { displayName: '小布', groups: [family] })
 const { clientId } = idp.config()
 
-const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-settings-'))
-const start = () => startServer(dataDir, PORT, {})
-const command = (...args: string[]) => {
-  const env = { ...process.env, AINA_DATA: dataDir, PORT: String(PORT), AINA_ORIGIN: BASE }
-  const r = spawnSync('bun', ['src/cli.ts', 'settings', ...args], { cwd: join(REPO, 'server'), env, encoding: 'utf8' })
-  assert(r.status === 0, `settings ${args.join(' ')}: ${r.stderr}`)
-  return r.stdout
-}
 const serverPages = [
   '帳號和邀請',
   '登入和 SSO',
@@ -93,19 +73,59 @@ const saved = async (page: Page) => {
   await dismissToasts(page)
 }
 
-let server = start()
-let failed = true
-try {
-  const setup = await setupLink(server)
-  const browser = await chromium.launch()
+/** A server that is given nothing but its folder, port and address, and 小安 in front of it. */
+async function desk(port: number) {
+  const step = track()
+  const { base: BASE, setup, browser, dataDir, stop, start } = await startWorkspace(port)
+  const OTHER = `http://127.0.0.1:${port}`
   const { page } = await open(browser)
-
-  await step(page, '小安建立管理員帳號，設定分成個人和伺服器兩組', async () => {
+  const signUp = async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
     await page.getByRole('button', { name: '建立並登入' }).click()
-    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    // Her first look waits for her two sample projects to be made, and here four servers make them at once.
+    await page.getByRole('navigation', { name: '側邊欄' }).waitFor({ timeout: 30_000 })
+  }
+  const command = async (...args: string[]) => {
+    const env = { ...process.env, AINA_DATA: dataDir, PORT: String(port), AINA_ORIGIN: BASE }
+    const cwd = join(REPO, 'server')
+    const run = Bun.spawn(['bun', 'src/cli.ts', 'settings', ...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const [out, err] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()])
+    assert((await run.exited) === 0, `settings ${args.join(' ')}: ${err}`)
+    return out
+  }
+  /** What another part of the check does by hand. */
+  const set = async (changes: Record<string, string>) => {
+    const answer = await call<{ saved: boolean }>(page, 'admin.update_server_settings', { changes })
+    assert(answer.saved, `not saved: ${JSON.stringify(answer)}`)
+  }
+  const keepBooks = async () => {
+    const made = await call<{ id: string }>(page, 'projects.create', { name: '小安的帳本' })
+    await call(page, 'projects.retire', { projectId: made.id })
+  }
+  return {
+    step,
+    BASE,
+    OTHER,
+    browser,
+    dataDir,
+    stop,
+    start,
+    page,
+    sso: region(page, 'SSO'),
+    signUp,
+    command,
+    set,
+    keepBooks,
+  }
+}
+
+async function everyPage(port: number) {
+  const { step, BASE, browser, page, signUp } = await desk(port)
+
+  await step(page, '小安建立管理員帳號，設定分成個人和伺服器兩組', async () => {
+    await signUp()
     for (const name of serverPages) {
       await openSettings(page, name)
       await settingsDialog(page).getByText('讀取中…').first().waitFor({ state: 'detached' })
@@ -115,6 +135,52 @@ try {
     const groups = await settingsDialog(page).getByRole('navigation').getByRole('heading').allTextContents()
     assert(groups.join() === '個人,伺服器', groups.join())
   })
+
+  await step(page, '關於：版本和沒有 commit 的說法，複製到的就是畫面上那一段，寬窄和深淺都放得下', async () => {
+    const { version } = (await Bun.file(join(REPO, 'package.json')).json()) as { version: string }
+    for (const [name, mobile, dark] of [
+      ['1280-light', false, false],
+      ['1280-dark', false, true],
+      ['390-light', true, false],
+      ['390-dark', true, true],
+    ] as const) {
+      const state = await page.context().storageState()
+      const screen = mobile ? undefined : { viewport: { width: 1280, height: 860 } }
+      const about = await open(browser, { mobile, dark, state, ...(screen && { screen }) })
+      await about.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
+      await about.page.goto(`${BASE}/settings/about`)
+      const dialog = settingsDialog(about.page)
+      await dialog.getByText('沒有紀錄：這台 Aina 是自己建置的，或從原始碼執行').waitFor()
+      assert((await dialog.locator('.about dd').first().innerText()) === version, 'the version')
+      assert((await dialog.locator('a[href*="/commit/"]').count()) === 0, 'no link without a commit')
+      const issues = await dialog.getByRole('link', { name: '到 GitHub 回報問題' }).getAttribute('href')
+      assert(issues === 'https://github.com/gnehs/Aina/issues/new', String(issues))
+      await dialog.getByRole('button', { name: '複製', exact: true }).click()
+      await dialog.getByText('已複製', { exact: true }).waitFor()
+      const shown = await debugReport(about.page).inputValue()
+      const copied = await about.page.evaluate(() => navigator.clipboard.readText())
+      assert(copied === shown, `copied ${copied}, shown ${shown}`)
+      for (const line of [`aina: ${version}`, 'commit: unknown', 'server_bun: ', `color_scheme: ${name.split('-')[1]}`])
+        assert(shown.includes(line), `${line} in ${shown}`)
+      assert(!shown.includes('localhost'), shown)
+      const cut = await debugReport(about.page).evaluate(
+        (el) => el.scrollHeight - el.clientHeight + (el.scrollWidth - el.clientWidth),
+      )
+      assert(cut <= 0, `the block is cut by ${cut}px`)
+      await checkNoOverflow(about.page, '.settings-body')
+      const bad = await checkIconsOpaque(about.page)
+      assert(bad.length === 0, bad.join('; '))
+      await shot(about.page, `about-${name}-debug`)
+      await dialog.locator('.settings-body').evaluate((el) => el.scrollTo(0, 0))
+      await shot(about.page, `about-${name}`)
+      await about.context.close()
+    }
+  })
+}
+
+async function byHand(port: number) {
+  const { step, BASE, OTHER, page, signUp, stop, start } = await desk(port)
+  await signUp()
 
   await step(page, '檔案上限：看不懂的值說明原因並移到那一格，好的值存了就看得到，也能改回預設', async () => {
     await openSettings(page, '檔案')
@@ -205,11 +271,39 @@ try {
     assert((await form.getByLabel('反向代理', { exact: true }).inputValue()) === '', 'nothing was saved')
   })
 
-  const sso = region(page, 'SSO')
-  await step(page, '小安有一個封存的專案', async () => {
-    const made = await call<{ id: string }>(page, 'projects.create', { name: '小安的帳本' })
-    await call(page, 'projects.retire', { projectId: made.id })
+  await step(page, '瀏覽器：關掉立刻生效，再打開也是', async () => {
+    await openSettings(page, '瀏覽器')
+    const form = region(page, '開關和上限')
+    await form.getByRole('switch', { name: '提供瀏覽器' }).uncheck()
+    await saved(page)
+    await settingsDialog(page).getByText('還沒啟用瀏覽器').waitFor()
+    await form.getByRole('switch', { name: '提供瀏覽器' }).check()
+    await saved(page)
+    await form.getByLabel('一個瀏覽器的記憶體', { exact: true }).fill('3')
+    await save(page, '開關和上限')
+    await saved(page)
+    await settingsDialog(page).getByText('還沒啟用瀏覽器').waitFor({ state: 'detached' })
+    await shot(page, 'browser')
   })
+
+  await step(page, '重新啟動後都還在', async () => {
+    // A page left open goes on asking for what changed, and would find nobody there.
+    await page.goto('about:blank')
+    await stop()
+    await start()
+    assert((await answers(OTHER)) === 200, 'the address')
+    await page.goto(`${BASE}/admin/browser`)
+    const memory = region(page, '開關和上限').getByLabel('一個瀏覽器的記憶體', { exact: true })
+    assert((await memory.inputValue()) === '3', 'the limit')
+  })
+}
+
+async function singleSignOn(port: number) {
+  const { step, BASE, OTHER, browser, dataDir, page, sso, signUp, command, set, keepBooks } = await desk(port)
+  await signUp()
+  await set({ 'files.max_mb': '1024', origins: `${BASE},${OTHER}` })
+
+  await step(page, '小安有一個封存的專案', keepBooks)
   await step(page, 'SSO：密鑰錯的測試不過，對的可以試登入，試完才儲存，不用重新啟動', async () => {
     await openSettings(page, '登入和 SSO')
     await sso.getByLabel('身分服務的網址', { exact: true }).fill(idp.issuer)
@@ -257,7 +351,7 @@ try {
     idp.signIn(bob)
     await other.page.goto(BASE)
     await other.page.getByRole('button', { name: '用 Pocket ID 登入' }).click()
-    await other.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+    await other.page.getByRole('navigation', { name: '側邊欄' }).waitFor({ timeout: 30_000 })
     await openSettings(other.page, '個人資料')
     const names = await settingsDialog(other.page).getByRole('navigation').getByRole('button').allTextContents()
     assert(!names.some((n) => serverPages.some((p) => p === n.trim())), names.join())
@@ -284,47 +378,6 @@ try {
     await other.context.close()
   })
 
-  await step(page, '關於：版本和沒有 commit 的說法，複製到的就是畫面上那一段，寬窄和深淺都放得下', async () => {
-    const { version } = (await Bun.file(join(REPO, 'package.json')).json()) as { version: string }
-    for (const [name, mobile, dark] of [
-      ['1280-light', false, false],
-      ['1280-dark', false, true],
-      ['390-light', true, false],
-      ['390-dark', true, true],
-    ] as const) {
-      const state = await page.context().storageState()
-      const screen = mobile ? undefined : { viewport: { width: 1280, height: 860 } }
-      const about = await open(browser, { mobile, dark, state, ...(screen && { screen }) })
-      await about.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
-      await about.page.goto(`${BASE}/settings/about`)
-      const dialog = settingsDialog(about.page)
-      await dialog.getByText('沒有紀錄：這台 Aina 是自己建置的，或從原始碼執行').waitFor()
-      assert((await dialog.locator('.about dd').first().innerText()) === version, 'the version')
-      assert((await dialog.locator('a[href*="/commit/"]').count()) === 0, 'no link without a commit')
-      const issues = await dialog.getByRole('link', { name: '到 GitHub 回報問題' }).getAttribute('href')
-      assert(issues === 'https://github.com/gnehs/Aina/issues/new', String(issues))
-      await dialog.getByRole('button', { name: '複製', exact: true }).click()
-      await dialog.getByText('已複製', { exact: true }).waitFor()
-      const shown = await debugReport(about.page).inputValue()
-      const copied = await about.page.evaluate(() => navigator.clipboard.readText())
-      assert(copied === shown, `copied ${copied}, shown ${shown}`)
-      for (const line of [`aina: ${version}`, 'commit: unknown', 'server_bun: ', `color_scheme: ${name.split('-')[1]}`])
-        assert(shown.includes(line), `${line} in ${shown}`)
-      assert(!shown.includes('localhost'), shown)
-      const cut = await debugReport(about.page).evaluate(
-        (el) => el.scrollHeight - el.clientHeight + (el.scrollWidth - el.clientWidth),
-      )
-      assert(cut <= 0, `the block is cut by ${cut}px`)
-      await checkNoOverflow(about.page, '.settings-body')
-      const bad = await checkIconsOpaque(about.page)
-      assert(bad.length === 0, bad.join('; '))
-      await shot(about.page, `about-${name}-debug`)
-      await dialog.locator('.settings-body').evaluate((el) => el.scrollTo(0, 0))
-      await shot(about.page, `about-${name}`)
-      await about.context.close()
-    }
-  })
-
   await step(page, '儲存空間：小安看得到自己的和別人的專案各占多少，展開一個看占在哪裡', async () => {
     await openSettings(page, '儲存空間')
     const mine = region(page, '我的專案')
@@ -344,35 +397,6 @@ try {
     await shot(page, 'usage')
   })
 
-  await step(page, '換加入的群組：先列出只能靠群組登入的人，不同意就不存', async () => {
-    await page.reload()
-    await openSettings(page, '登入和 SSO')
-    await sso.getByText('群組', { exact: true }).click()
-    await sso.getByLabel('可以自己加入的群組', { exact: true }).fill('neighbours')
-    await sso.getByRole('button', { name: '儲存 SSO 設定' }).click()
-    const ask = page.getByRole('alertdialog', { name: '儲存前請先確認' })
-    await ask.getByText(/這些人只能靠群組登入/).waitFor()
-    await shot(page, 'sso-group')
-    await ask.getByRole('button', { name: '取消' }).click()
-    assert(command().includes(family.name), 'nothing was saved')
-    await sso.getByRole('button', { name: '捨棄' }).click()
-  })
-
-  await step(page, '瀏覽器：關掉立刻生效，再打開也是', async () => {
-    await openSettings(page, '瀏覽器')
-    const form = region(page, '開關和上限')
-    await form.getByRole('switch', { name: '提供瀏覽器' }).uncheck()
-    await saved(page)
-    await settingsDialog(page).getByText('還沒啟用瀏覽器').waitFor()
-    await form.getByRole('switch', { name: '提供瀏覽器' }).check()
-    await saved(page)
-    await form.getByLabel('一個瀏覽器的記憶體', { exact: true }).fill('3')
-    await save(page, '開關和上限')
-    await saved(page)
-    await settingsDialog(page).getByText('還沒啟用瀏覽器').waitFor({ state: 'detached' })
-    await shot(page, 'browser')
-  })
-
   await step(page, '紀錄寫得出誰改了什麼，沒有密鑰的內容；啟動前決定的只能看', async () => {
     await openSettings(page, '紀錄和其他')
     const changes = region(page, '修改紀錄').getByRole('listitem')
@@ -384,6 +408,51 @@ try {
     await startup.getByText(`AINA_DATA = ${dataDir}`).waitFor()
     assert((await startup.locator('input, textarea, select, button').count()) === 0, 'read only')
     await shot(page, 'other')
+  })
+
+  await step(page, '換加入的群組：先列出只能靠群組登入的人，不同意就不存', async () => {
+    await page.reload()
+    await openSettings(page, '登入和 SSO')
+    await sso.getByText('群組', { exact: true }).click()
+    await sso.getByLabel('可以自己加入的群組', { exact: true }).fill('neighbours')
+    await sso.getByRole('button', { name: '儲存 SSO 設定' }).click()
+    const ask = page.getByRole('alertdialog', { name: '儲存前請先確認' })
+    await ask.getByText(/這些人只能靠群組登入/).waitFor()
+    await shot(page, 'sso-group')
+    await ask.getByRole('button', { name: '取消' }).click()
+    assert((await command()).includes(family.name), 'nothing was saved')
+    await sso.getByRole('button', { name: '捨棄' }).click()
+  })
+
+  await step(page, '伺服器指令在執行中救得回來', async () => {
+    assert((await answers(OTHER)) === 200, 'the other address is open')
+    const list = await command()
+    assert(list.includes('sso.issuer') && !list.includes(idp.clientSecret), 'the list names settings, not the secret')
+    await command('reset', 'origins')
+    await eventually('the other address is closed again', async () => (await answers(OTHER)) === 403)
+    await command('reset', 'sso')
+    await eventually('SSO is off again', async () =>
+      fetch(`${BASE}/auth/methods`).then(async (r) => ((await r.json()) as { sso: unknown }).sso === null),
+    )
+    await openSettings(page, '紀錄和其他')
+    await region(page, '修改紀錄')
+      .getByText(/伺服器指令 · /)
+      .first()
+      .waitFor()
+  })
+}
+
+async function onPhone(port: number) {
+  const { step, BASE, browser, page, signUp, set, keepBooks } = await desk(port)
+  await signUp()
+  await keepBooks()
+  await set({
+    'sso.issuer': idp.issuer,
+    'sso.client_id': clientId,
+    'sso.client_secret': idp.clientSecret,
+    'sso.name': 'Pocket ID',
+    'sso.group': family.name,
+    'sso.admin_group': admins.name,
   })
 
   await step(page, '手機和深色：每一頁都放得下', async () => {
@@ -407,41 +476,8 @@ try {
     await shot(phone.page, 'usage-mobile-dark')
     await phone.context.close()
   })
-
-  await step(page, '重新啟動後都還在', async () => {
-    // A page left open goes on asking for what changed, and would find nobody there.
-    await page.goto('about:blank')
-    await stopServer(server)
-    server = start()
-    await server.ready
-    assert((await answers(OTHER)) === 200, 'the address')
-    await page.goto(`${BASE}/admin/browser`)
-    const memory = region(page, '開關和上限').getByLabel('一個瀏覽器的記憶體', { exact: true })
-    assert((await memory.inputValue()) === '3', 'the limit')
-  })
-
-  await step(page, '伺服器指令在執行中救得回來', async () => {
-    const list = command()
-    assert(list.includes('sso.issuer') && !list.includes(idp.clientSecret), 'the list names settings, not the secret')
-    command('reset', 'origins')
-    await eventually('the other address is closed again', async () => (await answers(OTHER)) === 403)
-    command('reset', 'sso')
-    await eventually('SSO is off again', async () =>
-      fetch(`${BASE}/auth/methods`).then(async (r) => ((await r.json()) as { sso: unknown }).sso === null),
-    )
-    await openSettings(page, '紀錄和其他')
-    await region(page, '修改紀錄')
-      .getByText(/伺服器指令 · /)
-      .first()
-      .waitFor()
-  })
-
-  await browser.close()
-  failed = false
-} finally {
-  await stopServer(server)
-  await idp.stop()
-  if (failed) console.log(server.log())
-  rmSync(dataDir, { recursive: true, force: true })
 }
+
+await Promise.all([everyPage(PORT), byHand(PORT + 1), singleSignOn(PORT + 2), onPhone(PORT + 3)])
+await idp.stop()
 finish()
