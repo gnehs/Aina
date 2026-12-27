@@ -4,6 +4,7 @@
  * else. Those of backends run twice, see `asIfNoLandlock`. Anything after the command goes to `bun test`,
  * e.g. `-t 'apart'`.
  */
+import { allTests } from './before-release'
 import { repoRoot } from './compose'
 import { asIfNoLandlock, buildPlace, inPlace } from './places'
 
@@ -22,7 +23,7 @@ let bad = false
 for (const { which, env } of rounds) {
   console.log(env.length ? '\nas if the kernel had no Landlock' : '')
   const command = ['bun', 'test', '--timeout', '30000', ...which, ...asked]
-  const run = Bun.spawn(['docker', ...inPlace(images, 'terminal', command, env)], {
+  const run = Bun.spawn(['docker', ...inPlace(images, 'terminal', command, [...env, `${allTests}=1`])], {
     // The seccomp list is named relative to compose.yaml.
     cwd: repoRoot,
     stdio: ['ignore', 'inherit', 'inherit'],

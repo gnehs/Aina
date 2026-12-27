@@ -7,6 +7,7 @@
 import { mkdirSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
+import { allTests } from './before-release'
 
 const root = join(import.meta.dir, '../../..')
 const cache = join(root, 'node_modules/.cache/aina')
@@ -23,12 +24,15 @@ if (shard.length !== asked.length || shard.length > 1) {
   process.exit(2)
 }
 const test = [process.execPath, 'test', '--timeout', '30000', ...shard]
+/** Also the tests that `bun test <file>` leaves out, see before-release.ts. */
+const env = { ...process.env, [allTests]: '1' }
 
 // Bun would also share the files out by these times. Machines that kept other times, or a second shard here
 // after the first has changed them, would then leave some files out and run others twice.
 const hint = shard.length ? [] : [`--timings=${times}`, '--update-timings']
 const server = Bun.spawn([...test, `--parallel=${atOnce}`, ...hint], {
   cwd: join(root, 'server'),
+  env,
   stdio: ['ignore', 'inherit', 'inherit'],
 })
 // Files that share nothing here too (web/'s used to pass only after one another). What these say is held back

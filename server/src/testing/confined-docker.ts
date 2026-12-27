@@ -8,6 +8,7 @@
  * e.g. linux/amd64, is for a machine that has that processor: what emulates one has no locks to try.
  */
 import { join } from 'node:path'
+import { allTests } from './before-release'
 import { guideFolder, repoRoot } from './compose'
 
 /** One of them with AINA_TEST_TARGET: for a machine without room for both, or to have each on its own. */
@@ -59,7 +60,7 @@ async function build(tag: string, args: readonly string[], files: Blob) {
 
 const rights = [
   ...['--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--user', '1000:1000'],
-  ...['--tmpfs', '/tmp:mode=1777', '-e', 'HOME=/tmp', '-e', 'NODE_ENV=test'],
+  ...['--tmpfs', '/tmp:mode=1777', '-e', 'HOME=/tmp', '-e', 'NODE_ENV=test', '-e', `${allTests}=1`],
 ]
 const asked = process.argv.slice(2)
 const named = asked.some((a) => a.startsWith('src/'))
