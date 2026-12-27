@@ -163,6 +163,21 @@ export async function startWorkspace(
 }
 
 /**
+ * 小安 in an empty workspace, for tracks that each start from a copy of `data`, with her logged in by `login`. Making
+ * her takes an app to be built, which every track would wait for beside the others.
+ */
+export async function prepareAccount(port: number) {
+  const { setup, browser, dataDir: data, stop } = await startWorkspace(port)
+  const context = await browser.newContext({ locale: 'zh-TW' })
+  await signUp(await context.newPage(), setup)
+  const login = { cookies: (await context.storageState()).cookies, origins: [] }
+  await browser.close()
+  await stop()
+  return { data, login }
+}
+export type Account = Awaited<ReturnType<typeof prepareAccount>>
+
+/**
  * How tall the area is that a finger on this button gets, which may reach beyond what is drawn. Undefined where
  * there is no button to see.
  */
