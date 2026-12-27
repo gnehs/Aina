@@ -19,7 +19,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Frame, type Locator, type Page } from 'playwright'
 import { build } from 'vite'
-import { removeSamples } from './harness'
+import { calm, removeSamples } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -178,7 +178,7 @@ async function gallery(browser: Browser) {
         'budget',
       ]) {
         const frame = await show(page, at)
-        await page.waitForTimeout(600)
+        await calm(frame, 600)
         const found = await untidy(frame)
         assert(!found.length, `${at}: ${found.join(', ')}`)
         const wide = await frame.locator('.aina-badge').evaluateAll((all) =>
@@ -197,7 +197,7 @@ async function gallery(browser: Browser) {
         const tall = await frame.evaluate(() => document.documentElement.scrollHeight)
         const size = views[view].viewport
         await page.setViewportSize({ width: size.width, height: Math.max(size.height, tall) })
-        await page.waitForTimeout(250)
+        await calm(frame, 250)
         await page.screenshot({ path: join(OUT, `${view}-${at}.png`), animations: 'disabled' })
         await page.setViewportSize(size)
       }
@@ -770,7 +770,7 @@ async function platform(browser: Browser) {
       await ready(app).waitFor()
       const width = visitor.viewportSize()?.width ?? 0
       await visitor.setViewportSize({ width, height: await app.evaluate(() => document.documentElement.scrollHeight) })
-      await visitor.waitForTimeout(500)
+      await calm(app, 500)
       const found = await untidy(app)
       assert(!found.length, found.join(', '))
       await visitor.screenshot({ path: join(OUT, `${name}.png`), fullPage: true })

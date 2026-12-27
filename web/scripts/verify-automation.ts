@@ -159,7 +159,8 @@ try {
     await page.getByRole('option', { name: PROJECT }).first().click()
     await here()
     const closing = page.waitForEvent('dialog')
-    const reloading = page.reload().catch(() => null)
+    // Not page.reload(): called off, it waits for the page until its time is up.
+    const reloading = page.evaluate(() => location.reload())
     const dialog = await closing
     assert(dialog.type() === 'beforeunload', dialog.type())
     await dialog.dismiss()

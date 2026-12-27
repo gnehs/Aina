@@ -18,7 +18,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, chromium, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { calm, dismissToasts, removeSamples, takePicture } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -109,14 +109,10 @@ async function open(
   return { page, close: () => context.close() }
 }
 
-async function shot(page: Page, name: string) {
-  mkdirSync(OUT, { recursive: true })
-  await page.waitForTimeout(300)
-  await page.screenshot({ path: join(OUT, `${name}.png`) })
-}
+const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`), 300)
 
 async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
+  await calm(page, 700)
   return page.evaluate(() => {
     const bad: string[] = []
     const alphaOf = (color: string) => {
@@ -153,15 +149,6 @@ async function signedIn(page: Page) {
   await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
 }
 
-async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
-  await page
-    .locator('.aina-toast')
-    .first()
-    .waitFor({ state: 'detached' })
-    .catch(() => {})
-}
-
 /** The notice of an edit that was not saved, with the cell and the value in it. */
 async function expectLost(page: Page, a1: string, value: string) {
   const line = page.locator('.sheet-lost dl > div', { hasText: `!${a1}` })
@@ -171,6 +158,8 @@ async function expectLost(page: Page, a1: string, value: string) {
 }
 
 async function dismissLost(page: Page) {
+  // A toast lies over the button until it goes by itself.
+  await dismissToasts(page)
   await page.locator('.sheet-lost').getByRole('button', { name: '知道了' }).click()
   await page.locator('.sheet-lost').waitFor({ state: 'detached' })
 }

@@ -21,7 +21,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { calm, checkIconsOpaque, dismissToasts, lookAgain, readAgain, removeSamples, takePicture } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -124,43 +124,7 @@ async function open(
   return { page, context, close: () => context.close() }
 }
 
-async function shot(page: Page, name: string) {
-  // Long enough for a sheet to come to rest.
-  await page.waitForTimeout(600)
-  await page.screenshot({ path: join(OUT, `${name}.png`) })
-}
-
-async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
-  return page.evaluate(() => {
-    const bad: string[] = []
-    const alphaOf = (color: string) => {
-      const m = color.match(/rgba?\(([^)]+)\)/)
-      if (m?.[1]) {
-        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
-        return parts.length === 4 ? Number(parts[3]) : 1
-      }
-      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
-      return c?.[1] ? Number(c[1]) : 1
-    }
-    for (const svg of document.querySelectorAll('svg')) {
-      const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        const cs = getComputedStyle(el)
-        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
-    }
-    return [...new Set(bad)]
-  })
-}
+const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`), 600)
 
 /** 「小安把你加進了…」, when it is there. */
 const dismissNotice = (page: Page) =>
@@ -169,18 +133,6 @@ const dismissNotice = (page: Page) =>
     .locator('.aina-icon-button')
     .click({ timeout: 1000 })
     .catch(() => {})
-
-/** One at a time: closing a toast brings out the one behind it. */
-async function dismissToasts(page: Page) {
-  const close = page.locator('.aina-toast > .aina-icon-button')
-  await until('the toasts gone', async () => {
-    await close
-      .first()
-      .click({ timeout: 500 })
-      .catch(() => {})
-    return (await page.locator('.aina-toast').count()) === 0
-  })
-}
 
 type Outcome<T> =
   { ok: true; value: T } | { ok: false; error: { code: string; message: string; issues?: { message: string }[] } }
@@ -816,7 +768,7 @@ try {
     await type(a, 5, '名稱', '嵐山竹林（清晨）')
     await a.keyboard.press('Enter')
     await saved(a)
-    await b.waitForTimeout(3500)
+    await readAgain(b, 'database.rows')
     assert((await editor(b).inputValue()) === '嵐山竹林（下午）', 'typing is not interrupted by the other save')
     await b.keyboard.press('Enter')
     const clash = b.locator('.db-clash')
@@ -1005,7 +957,6 @@ try {
     await until('back to how things are', async () => same(await inList(), pressed))
     await page.unroute(slow)
     assert(same(await onServer(), pressed), 'nothing was moved')
-    await dismissNotice(page)
     if (!(await list.isVisible())) await openList()
 
     await closeList()
@@ -1066,7 +1017,6 @@ try {
     }
     await page.keyboard.press('Escape')
     await page.getByRole('menu').waitFor({ state: 'detached' })
-    await dismissNotice(page)
   })
 
   await step('只能看的人看得到整格內容、改不了；打字打到一半被移出專案，沒存到的字還能複製', async () => {
@@ -1243,6 +1193,7 @@ try {
     await editor(page).waitFor()
     await page.keyboard.type('早上去比較好')
     await it.schema([{ op: 'delete', column: '備註' }], { discard: true })
+    await lookAgain(page)
     const card = page.locator('.db-clash')
     await card.waitFor()
     assert((await card.textContent())?.includes('「備註」'), 'says which column')
@@ -1262,6 +1213,7 @@ try {
     await editor(page).waitFor()
     await page.keyboard.type('早上去比較好')
     await it.schema([{ op: 'retype', column: '備註', type: 'number' }])
+    await lookAgain(page)
     await until('the new type', async () =>
       ((await header(page, '備註').getAttribute('aria-label')) ?? '').includes('數字'),
     )
@@ -1290,16 +1242,21 @@ try {
         await page.locator('input[name="password"]').fill(MING.password)
         await page.getByRole('button', { name: '登入', exact: true }).click()
       }
-      const typeAndLeave = async (words: string) => {
-        await page.route(writes, (r) => r.abort())
+      /** Leaves with an edit that failed `tries` times more, after two seconds and then four. The next is after twice that. */
+      const typeAndLeave = async (words: string, tries: 1 | 2) => {
+        let failed = 0
+        await page.route(writes, async (r) => {
+          failed++
+          await r.abort()
+        })
         await (await cell(page, 1, '名稱')).click()
         await editor(page).waitFor()
         await page.keyboard.press(`${mod}+A`)
         await page.keyboard.type(words)
         await page.keyboard.press('Enter')
         await page.locator('.db-status[data-state="offline"]').waitFor()
-        // Two more tries fail, so the next one is eight seconds away.
-        await page.waitForTimeout(6500)
+        await until('the tries that fail', async () => failed > tries)
+        const last = Date.now()
         await page
           .getByRole('button', { name: /小明二/ })
           .first()
@@ -1307,22 +1264,27 @@ try {
         await page.getByRole('menuitem', { name: '登出' }).click()
         await page.locator('input[name="username"]').waitFor()
         await page.unroute(writes)
+        return last + 2000 * 2 ** tries
       }
-      await typeAndLeave('小明二改的')
+      await typeAndLeave('小明二改的', 2)
       await login('ming2')
       await openFromSidebar(page, '換人登入')
       const back = Date.now()
       await until('saved once the same person is back', async () => (await it.cells())[0]?.名稱 === '小明二改的')
       assert(Date.now() - back < 1000, `at once, not at the next retry: ${Date.now() - back} ms`)
 
-      await typeAndLeave('小明二沒存到的')
-      // A slow answer to who is signed in now: the edits must not go out meanwhile.
-      await page.route('**/api/actions/account.me', async (r) => {
-        await new Promise((x) => setTimeout(x, 9000))
+      const nextTry = await typeAndLeave('小明二沒存到的', 1)
+      // Who is signed in now is not answered before the next try is due: the edits must not go out meanwhile.
+      const me = '**/api/actions/account.me'
+      const heldUntil = nextTry + 1000
+      await page.route(me, async (r) => {
+        await new Promise((x) => setTimeout(x, Math.max(0, heldUntil - Date.now())))
         await r.continue().catch(() => {})
       })
+      const told = page.waitForResponse(me)
       await login('hua')
-      await page.waitForTimeout(10500)
+      await told
+      await page.waitForTimeout(1500)
       same('nothing saved under another name', await it.cells(), [{ 名稱: '小明二改的' }])
     } finally {
       await ming.close()
@@ -1377,7 +1339,7 @@ try {
     await page.keyboard.press('Escape')
     await deleteRow(page, 2)
     await saved(page)
-    await page.waitForTimeout(3300)
+    await readAgain(page, 'database.rows')
     await page.unroute(writes)
     same('on the server', await it.cells(), [{ 名稱: '清水寺' }])
     assert((await page.locator('.db-body .db-row').count()) === 1, 'and on screen')
@@ -1395,7 +1357,7 @@ try {
     await (await cell(page, 1, '名稱')).click()
     await editor(page).waitFor()
     // A read is under way, so what is typed now has to wait behind it.
-    await page.waitForRequest(reads)
+    await Promise.all([page.waitForRequest(reads), lookAgain(page)])
     await page.keyboard.type('（剛打的字）')
     await page.keyboard.press('Enter')
     await deleteRow(page, 1)
@@ -1446,7 +1408,7 @@ try {
         { rowId: it.ids[2], cells: { 日期: '2026-03-03' } },
       ],
     })
-    await page.waitForTimeout(3500)
+    await readAgain(page, 'database.rows')
     await dialog.getByRole('button', { name: '刪除' }).click()
     await dialog.getByText('這一欄有 3 格有內容').waitFor()
     await dialog.getByText('剛才有人改了這一欄').waitFor()
@@ -1543,7 +1505,8 @@ try {
       await openFromSidebar(page, '自己的篩選')
       await page.locator('.db-add-row').waitFor()
       await page.getByText('共 2 列').waitFor()
-      await page.waitForTimeout(1500)
+      // Longer than a filter waits before it is saved for everyone.
+      await page.waitForTimeout(1000)
       await ann.page.goto(it.url)
       await ann.page.getByText('共 2 列').waitFor()
     } finally {
@@ -1561,7 +1524,7 @@ try {
       await grid(page).waitFor()
       await (await cell(page, 1, '類別')).tap()
       await page.getByRole('option').first().waitFor()
-      await page.waitForTimeout(600)
+      await calm(page, 600)
       const out = await panel(page).evaluate((el) =>
         [...el.querySelectorAll('input, .db-option, .db-chip, .db-unpick, .db-option-on')]
           .map((x) => ({ is: x.className || x.tagName, right: x.getBoundingClientRect().right }))

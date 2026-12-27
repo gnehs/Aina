@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Locator, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { checkIconsOpaque, dismissToasts, removeSamples, takePicture } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -124,55 +124,7 @@ async function open(
   return { page, context, close: () => context.close() }
 }
 
-async function shot(page: Page, name: string) {
-  // Long enough for a sheet to come to rest.
-  await page.waitForTimeout(600)
-  await page.screenshot({ path: join(OUT, `${name}.png`) })
-}
-
-async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
-  return page.evaluate(() => {
-    const bad: string[] = []
-    const alphaOf = (color: string) => {
-      const m = color.match(/rgba?\(([^)]+)\)/)
-      if (m?.[1]) {
-        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
-        return parts.length === 4 ? Number(parts[3]) : 1
-      }
-      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
-      return c?.[1] ? Number(c[1]) : 1
-    }
-    for (const svg of document.querySelectorAll('svg')) {
-      const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        const cs = getComputedStyle(el)
-        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
-    }
-    return [...new Set(bad)]
-  })
-}
-
-/** One at a time: closing a toast brings out the one behind it. */
-async function dismissToasts(page: Page) {
-  const close = page.locator('.aina-toast > .aina-icon-button')
-  await until('the toasts gone', async () => {
-    await close
-      .first()
-      .click({ timeout: 500 })
-      .catch(() => {})
-    return (await page.locator('.aina-toast').count()) === 0
-  })
-}
+const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`), 600)
 
 type Outcome<T> =
   { ok: true; value: T } | { ok: false; error: { code: string; message: string; issues?: { message: string }[] } }

@@ -179,7 +179,8 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
     const url = `${base}/p/${projectId}/n/${doc}`
     const intact = await blocksOf(page, projectId, doc)
     const same = async (when: string) => {
-      await page.waitForTimeout(1500)
+      // Longer than a pause in typing takes to be saved.
+      await page.waitForTimeout(1000)
       const now = await blocksOf(page, projectId, doc)
       assert(String(now) === String(intact), `${when} changed the doc's blocks: ${intact.length} -> ${now.length}`)
     }
@@ -302,7 +303,8 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
         if (/database\.(rows|table_names)$/.test(r.url())) asked++
       }
       page.on('request', count)
-      await page.waitForTimeout(7000)
+      // Longer than any of the turns something is asked for at.
+      await page.waitForTimeout(4500)
       page.off('request', count)
       assert(asked === 0, `${asked} requests about databases while nothing changed`)
       const other = await viewer(browser, { storageState: await context.storageState() })
@@ -435,7 +437,7 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
         if (reads.test(r.url())) asked++
       }
       page.on('request', count)
-      await page.waitForTimeout(6000)
+      await page.waitForTimeout(4500)
       page.off('request', count)
       assert(asked === 0, `${asked} requests about a view that is gone`)
     })
@@ -674,5 +676,6 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
   }
 }
 
-for (const [i, engine] of (['chromium', 'webkit'] as const).entries()) await run(engine, PORT + i)
+// Each has a server of its own.
+await Promise.all((['chromium', 'webkit'] as const).map((engine, i) => run(engine, PORT + i)))
 finish()

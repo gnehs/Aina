@@ -490,7 +490,7 @@ try {
     await page.emulateMedia({ colorScheme: 'dark' })
     await tabs
       .getByRole('tab', { name: /areas\.py/ })
-      .click({ timeout: 2000 })
+      .click({ timeout: 500 })
       .catch(async () => {
         await detailsPage('older')
         await details

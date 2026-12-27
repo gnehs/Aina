@@ -24,7 +24,18 @@ import { dirname, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Frame, type Page, webkit } from 'playwright'
-import { access, openDetails as detailsOf, fromVersion, pressableHeight, removeSamples, toPage } from './harness'
+import {
+  access,
+  checkIconsOpaque,
+  openDetails as detailsOf,
+  dismissToasts,
+  fromVersion,
+  lookAgain,
+  pressableHeight,
+  removeSamples,
+  takePicture,
+  toPage,
+} from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -166,42 +177,7 @@ async function open(
   return { page, context }
 }
 
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(350)
-  await page.screenshot({ path: join(OUT, `${name}.png`) })
-}
-
-async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
-  return page.evaluate(() => {
-    const bad: string[] = []
-    const alphaOf = (color: string) => {
-      const m = color.match(/rgba?\(([^)]+)\)/)
-      if (m?.[1]) {
-        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
-        return parts.length === 4 ? Number(parts[3]) : 1
-      }
-      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
-      return c?.[1] ? Number(c[1]) : 1
-    }
-    for (const svg of document.querySelectorAll('svg')) {
-      const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        const cs = getComputedStyle(el)
-        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
-    }
-    return [...new Set(bad)]
-  })
-}
+const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`))
 
 /** The app in a page of its own: Aina's page around it holds nothing but the frame. */
 const inApp = (tab: Page) => tab.frameLocator('iframe.app-alone')
@@ -250,11 +226,6 @@ async function connect(url: string, token: string): Promise<Client> {
   })
   await client.connect(transport)
   return client
-}
-
-async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
-  await page.locator('.aina-toast').first().waitFor({ state: 'detached' })
 }
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
@@ -612,6 +583,7 @@ try {
   const details = page.locator('#node-details')
   const openDetails = () => detailsOf(page)
   const liveIs = async (n: number) => {
+    await lookAgain(page)
     await toPage(details, 'first')
     await details.getByRole('region', { name: new RegExp(`^第 ${n} 版\\s*上線中`) }).waitFor()
   }
@@ -718,6 +690,7 @@ try {
       }),
     )
     const asks = page.getByRole('region', { name: `${AGENT} 請你把第 2 版上線` })
+    await lookAgain(page)
     await asks.waitFor()
     await shot(page, 'request')
     const tab = await popup(page, () =>
@@ -1193,7 +1166,7 @@ try {
         await leave(tab, `${OUTSIDE}/leave?with=secret`)
         await tab.close()
       }
-      for (const to of [
+      const ways = [
         `form:${OUTSIDE}/form`,
         `form:${BASE}/api/actions/account.logout`,
         'data:text/html,left',
@@ -1201,13 +1174,16 @@ try {
         `${BASE}/auth/methods`,
         live,
         'own-html',
-      ]) {
-        const tab = await context.newPage()
-        await tab.goto(`${at}?quiet`)
-        await inApp(tab).locator('#results').waitFor()
-        await leave(tab, to)
-        await tab.close()
-      }
+      ]
+      await Promise.all(
+        ways.map(async (to) => {
+          const tab = await context.newPage()
+          await tab.goto(`${at}?quiet`)
+          await inApp(tab).locator('#results').waitFor()
+          await leave(tab, to)
+          await tab.close()
+        }),
+      )
       assert(visits.length === 0, `${engine}: the outside heard: ${visits.join(' ')}`)
       assert(packets === 0, `${engine}: ${packets} UDP packets reached the outside`)
       // A connection with nothing said on it: only Chromium has a policy for those.

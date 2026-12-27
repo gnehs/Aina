@@ -33,7 +33,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { checkIconsOpaque, dismissToasts, lookAgain, readAgain, removeSamples, takePicture } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -133,42 +133,7 @@ async function open(
   return { page, context, cdp: await context.newCDPSession(page) }
 }
 
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(350)
-  await page.screenshot({ path: join(OUT, `${name}.png`) })
-}
-
-async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
-  return page.evaluate(() => {
-    const bad: string[] = []
-    const alphaOf = (color: string) => {
-      const m = color.match(/rgba?\(([^)]+)\)/)
-      if (m?.[1]) {
-        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
-        return parts.length === 4 ? Number(parts[3]) : 1
-      }
-      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
-      return c?.[1] ? Number(c[1]) : 1
-    }
-    for (const svg of document.querySelectorAll('svg')) {
-      const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        const cs = getComputedStyle(el)
-        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
-    }
-    return [...new Set(bad)]
-  })
-}
+const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`))
 
 async function checkNoOverflow(page: Page, selector: string): Promise<void> {
   const over = await page.evaluate((sel) => {
@@ -315,11 +280,6 @@ const drawn = (page: Page) =>
     if (!png) throw new Error('no picture')
     return { png: await bytes(png), webm: await bytes(new Blob(parts)) }
   })
-
-async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
-  await page.locator('.aina-toast').first().waitFor({ state: 'detached' })
-}
 
 type FileInfo = {
   id: string
@@ -525,22 +485,24 @@ try {
     await page.waitForFunction(() => (document.querySelector<HTMLAudioElement>('.preview-audio')?.duration ?? 0) > 0.9)
     await closePreview()
     await openFile('住宿確認.pdf')
-    await page.waitForTimeout(1200)
-    const frame = await page.locator('.preview-frame').screenshot()
-    const colors = await page.evaluate(
-      async (bytes) => {
-        const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]))
-        const canvas = new OffscreenCanvas(image.width, image.height)
-        const g = canvas.getContext('2d')
-        g?.drawImage(image, 0, 0)
-        const { data } = g?.getImageData(0, 0, image.width, image.height) ?? { data: [] }
-        const seen = new Set<number>()
-        for (let i = 0; i < data.length; i += 4)
-          seen.add(((data[i] ?? 0) << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0))
-        return seen.size
-      },
-      [...frame],
-    )
+    const colorsIn = async (picture: Buffer) =>
+      page.evaluate(
+        async (bytes) => {
+          const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]))
+          const canvas = new OffscreenCanvas(image.width, image.height)
+          const g = canvas.getContext('2d')
+          g?.drawImage(image, 0, 0)
+          const { data } = g?.getImageData(0, 0, image.width, image.height) ?? { data: [] }
+          const seen = new Set<number>()
+          for (let i = 0; i < data.length; i += 4)
+            seen.add(((data[i] ?? 0) << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0))
+          return seen.size
+        },
+        [...picture],
+      )
+    let colors = 0
+    for (const end = Date.now() + 10000; colors <= 20 && Date.now() < end; )
+      colors = await colorsIn(await page.locator('.preview-frame').screenshot())
     assert(colors > 20, `the PDF frame looks blank (${colors} colors)`)
     await shot(page, 'preview-pdf')
     await closePreview()
@@ -916,6 +878,7 @@ try {
   /** Until this page has read the list again: a tag Bob puts on another file is on screen. */
   const seenBob = async (tag: string) => {
     await byBob('files.tag', { fileIds: [await idOf('旁邊的.txt')], add: [tag] })
+    await lookAgain(page)
     await row('旁邊的.txt').getByText(tag, { exact: true }).waitFor()
   }
   const toast = (words: string | RegExp) => page.locator('.aina-toast').filter({ hasText: words })
@@ -993,7 +956,7 @@ try {
     await fromMenu('附件.txt', '搬移…')
     await page.keyboard.type('小安放的')
     await byBob('files.move', { fileIds: [await idOf('附件.txt')], folder: 'Bob 放的' })
-    await page.waitForTimeout(5500)
+    await readAgain(page, 'files.list')
     await page.getByRole('option', { name: /新增「小安放的」/ }).click()
     await toast('別人剛改過').waitFor()
     assert((await saved()).includes('Bob 放的/附件.txt'), 'the move of Bob stands')

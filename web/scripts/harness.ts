@@ -3,7 +3,7 @@
  * own, a page that reports every console error, an MCP client, steps and the pictures they leave.
  */
 import { type ChildProcess, spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -148,8 +148,74 @@ export async function atRest(target: Locator, { subtree = false, within = 10_000
   assert(moving.length === 0, `still moving after ${within} ms: ${moving.join('; ')}`)
 }
 
+/** This long without a change is taken for the end of one. Several frames, and more than an answer from this machine. */
+const CALM_MS = 100
+
+/**
+ * Waits until the page has stopped changing: its elements, its pictures and every animation that has an end.
+ * Never longer than `within`, so what goes on for ever, a spinner or a page on its way out, takes just that.
+ * Only for what follows from something that is already there; wait for a thing itself where it has a name.
+ */
+export async function calm(page: Page | Frame, within: number): Promise<void> {
+  const watched = page.evaluate(
+    (calmMs) =>
+      new Promise<void>((resolve) => {
+        let last = performance.now()
+        const changed = () => {
+          last = performance.now()
+        }
+        const watch = new MutationObserver(changed)
+        watch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+        const moves = (a: Animation) =>
+          a.playState === 'running' &&
+          a.timeline instanceof DocumentTimeline &&
+          a.effect?.getComputedTiming().endTime !== Infinity
+        const look = () => {
+          const loading = [...document.images].some((i) => !i.complete && i.loading !== 'lazy')
+          if (loading || document.getAnimations().some(moves)) changed()
+          if (performance.now() - last < calmMs) return void setTimeout(look, 16)
+          watch.disconnect()
+          resolve()
+        }
+        look()
+      }),
+    CALM_MS,
+  )
+  // A page that leaves, or whose clock a check has stopped, never says so.
+  await Promise.race([page.waitForTimeout(within), watched.catch(() => new Promise<never>(() => {}))])
+}
+
+/**
+ * Keeps a picture of the page at rest. Two in a row have to be the same, which also covers what `calm` does
+ * not see: a canvas, a frame, a list still scrolling. One that never rests is taken after `within`.
+ */
+export async function takePicture(page: Page, path: string, within = 350): Promise<void> {
+  const end = Date.now() + within
+  await calm(page, within)
+  let picture = await page.screenshot()
+  while (Date.now() < end) {
+    const next = await page.screenshot()
+    const same = next.equals(picture)
+    picture = next
+    if (same) break
+  }
+  writeFileSync(path, picture)
+}
+
+/** Has the page look for others' changes now, as when someone comes back to its tab, not at its next turn. */
+export const lookAgain = (page: Page): Promise<void> =>
+  page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')))
+
+/** Waits until the page has asked for `action` once more and shows what it was told. */
+export async function readAgain(page: Page, action: string): Promise<void> {
+  const asked = page.waitForRequest(`**/api/actions/${action}`)
+  await lookAgain(page)
+  await (await asked).response()
+  await calm(page, 500)
+}
+
 export async function checkIconsOpaque(page: Page | Frame): Promise<string[]> {
-  await page.waitForTimeout(700)
+  await calm(page, 700)
   return page.evaluate(() => {
     const bad: string[] = []
     const alphaOf = (color: string) => {
@@ -237,17 +303,15 @@ export async function connect(url: string, token: string): Promise<Client> {
   return client
 }
 
-/** One at a time: closing a toast brings out the one behind it. */
+/** One at a time: closing a toast brings out the one behind it. One on its way out has no button to press. */
 export async function dismissToasts(page: Page) {
   const toasts = page.locator('.aina-toast')
+  const close = page.locator('.aina-toast:not([data-ending-style]) > .aina-icon-button').first()
   const end = Date.now() + 10000
   while ((await toasts.count()) > 0) {
     assert(Date.now() < end, 'the toasts do not close')
-    await page
-      .locator('.aina-toast > .aina-icon-button')
-      .first()
-      .click({ timeout: 500 })
-      .catch(() => {})
+    if (await close.count()) await close.click({ timeout: 500 }).catch(() => {})
+    else await page.waitForTimeout(20)
   }
 }
 
@@ -343,8 +407,7 @@ export function createScript(script: {
   }
 
   async function shot(page: Page, name: string) {
-    await page.waitForTimeout(350)
-    await page.screenshot({ path: join(out, `${name}.png`) })
+    await takePicture(page, join(out, `${name}.png`))
   }
 
   /** Says how it went, keeps the pictures and ends the process. */

@@ -27,6 +27,7 @@ import {
   checkIconsOpaque,
   checkNoOverflow,
   createScript,
+  lookAgain,
   removeSamples,
   setupLink,
   startServer,
@@ -174,7 +175,8 @@ await step(page, '切到 Markdown：不改就不存，內容和原本一樣', as
   const value = await source(page).inputValue()
   assert(value.includes('## 第一天') && value.includes('* 帶水\n* 帶傘'), `source: ${value}`)
   await preview(page).locator('table').waitFor()
-  await page.waitForTimeout(1500)
+  // Longer than a pause in typing takes to be saved.
+  await page.waitForTimeout(1000)
   assert(saves === count, 'opening it saved something')
   assert((await read()).basis === before.basis, 'the doc changed')
 })
@@ -215,7 +217,8 @@ await step(page, '組字中途別人改了另一段：原文不動，組完兩�
   await caretAfter('午餐')
   await ann.cdp.send('Input.imeSetComposition', { text: 'ㄓㄣ', selectionStart: 2, selectionEnd: 2 })
   await otherChanges('伏見', '早上改去嵐山。')
-  await page.waitForTimeout(4500)
+  await lookAgain(page)
+  await page.waitForTimeout(500)
   assert(!(await source(page).inputValue()).includes('嵐山'), 'the source was written during composition')
   await ann.cdp.send('Input.insertText', { text: '真的' })
   await until(async () => (await source(page).inputValue()).includes('嵐山'), 'the change shows afterwards')
@@ -287,7 +290,10 @@ async function newDoc(title: string, markdown: string) {
 }
 const value = () => source(page).inputValue()
 /** Waits until a change made elsewhere is in the box. */
-const shows = (words: string) => until(async () => (await value()).includes(words), `it shows: ${words}`)
+const shows = async (words: string) => {
+  await lookAgain(page)
+  await until(async () => (await value()).includes(words), `it shows: ${words}`)
+}
 
 await step(page, '別人存檔時游標留在原地：清單第三項、兩段中間的空行、文件最後的空行', async () => {
   await newDoc('清單', '* 一\n* 二\n* 三')
@@ -462,7 +468,7 @@ async function still() {
     const now = JSON.stringify(await sides())
     const same = now === before
     before = now
-    if (!same) await page.waitForTimeout(400)
+    if (!same) await page.waitForTimeout(150)
     return same
   }, 'the two sides never came to rest')
   return sides()

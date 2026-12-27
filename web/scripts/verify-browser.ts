@@ -34,7 +34,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
 import { openDb } from '../../server/src/store/sqlite'
-import { dismissToasts, pressableHeight, removeSamples } from './harness'
+import { calm, checkIconsOpaque, dismissToasts, pressableHeight, removeSamples, takePicture } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -306,42 +306,7 @@ async function open(
   return { page, context, cdp: await context.newCDPSession(page) }
 }
 
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(350)
-  await page.screenshot({ path: join(OUT, `${name}.png`) })
-}
-
-async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
-  return page.evaluate(() => {
-    const bad: string[] = []
-    const alphaOf = (color: string) => {
-      const m = color.match(/rgba?\(([^)]+)\)/)
-      if (m?.[1]) {
-        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
-        return parts.length === 4 ? Number(parts[3]) : 1
-      }
-      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
-      return c?.[1] ? Number(c[1]) : 1
-    }
-    for (const svg of document.querySelectorAll('svg')) {
-      const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        const cs = getComputedStyle(el)
-        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
-    }
-    return [...new Set(bad)]
-  })
-}
+const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`))
 
 async function checkNoOverflow(page: Page, selector: string): Promise<void> {
   const over = await page.evaluate((sel) => {
@@ -365,7 +330,7 @@ async function helpCard(page: Page) {
     card.getByRole('button', { name: '不用了，讓它繼續' }),
   ] as const
   await card.waitFor()
-  await page.waitForTimeout(400)
+  await calm(page, 400)
   const box = async (at: Locator) => {
     const found = await at.boundingBox()
     assert(found, 'not on screen')
@@ -970,7 +935,6 @@ try {
       wide.width > before.width && wide.height > before.height,
       `${JSON.stringify(before)} → ${JSON.stringify(wide)}`,
     )
-    await page.waitForTimeout(300)
     await shot(page, 'filled')
     await page.setViewportSize({ width: 1360, height: 860 })
     await checkFills(page)
@@ -1324,7 +1288,7 @@ try {
     await shot(page, 'own-page-taken')
     const wide = page.viewportSize()
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.waitForTimeout(900)
+    await calm(page, 900)
     await checkNoOverflow(page, '.browser-bar')
     await shot(page, 'own-page-mobile')
     if (wide) await page.setViewportSize(wide)
@@ -1378,7 +1342,7 @@ try {
     await shot(m, 'mobile-dark')
     await detailsOf(m).tap()
     await m.locator('#node-details .browser-log').waitFor()
-    await m.waitForTimeout(500)
+    await calm(m, 500)
     await checkNoOverflow(m, '#node-details .panel-body')
     await shot(m, 'mobile-details')
     await m.getByRole('button', { name: '關閉詳細資訊' }).tap()
@@ -1392,7 +1356,7 @@ try {
       const c = document.querySelector<HTMLCanvasElement>('.browser-screen canvas')
       return c && c.height > c.width
     })
-    await m.waitForTimeout(500)
+    await calm(m, 500)
     const box = await canvas.boundingBox()
     assert(box, 'no picture')
     // The developer tools take the place of the page.
@@ -1443,7 +1407,7 @@ try {
     await more.tap()
     await m.getByRole('menuitemcheckbox', { name: '電腦版面' }).waitFor()
     await m.keyboard.press('Escape')
-    await m.waitForTimeout(500)
+    await calm(m, 500)
     await shot(m, 'mobile-own-dark')
     await m.emulateMedia({ colorScheme: 'light' })
     await shot(m, 'mobile-own-light')

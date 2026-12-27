@@ -715,7 +715,7 @@ await step(ann.page, '手機深色：點標題改名、點圖示換；設定先�
   await page.getByRole('button', { name: '打開側邊欄' }).tap()
   await row(page).getByLabel(`「${name}」的更多動作`).tap()
   await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'))
-  await speed(0.02)
+  await speed(0.05)
   await pick(page, '改名')
   await row(page).getByRole('textbox').fill('京都行')
   await page.keyboard.press('Enter')

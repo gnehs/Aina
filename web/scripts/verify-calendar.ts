@@ -1084,6 +1084,6 @@ async function run(engine: 'chromium' | 'webkit', port: number) {
   }
 }
 
-await run('chromium', PORT)
-await run('webkit', PORT + 1)
+// Each has a server of its own.
+await Promise.all((['chromium', 'webkit'] as const).map((engine, i) => run(engine, PORT + i)))
 finish()

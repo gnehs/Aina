@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, chromium, type Locator, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { checkIconsOpaque, dismissToasts, removeSamples, takePicture } from './harness'
 import { agentRow, closeSettings, createAgent, invitePerson, issueToken, openAgent, pickMore } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -107,43 +107,7 @@ async function open(browser: Browser, opts: { scheme?: 'light' | 'dark'; mobile?
   return { page, close: () => context.close() }
 }
 
-async function shot(page: Page, name: string, opts: { fullPage?: boolean } = {}) {
-  mkdirSync(OUT, { recursive: true })
-  await page.waitForTimeout(250)
-  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: opts.fullPage ?? false })
-}
-
-async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
-  return page.evaluate(() => {
-    const bad: string[] = []
-    const alphaOf = (color: string) => {
-      const m = color.match(/rgba?\(([^)]+)\)/)
-      if (m?.[1]) {
-        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
-        return parts.length === 4 ? Number(parts[3]) : 1
-      }
-      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
-      return c?.[1] ? Number(c[1]) : 1
-    }
-    for (const svg of document.querySelectorAll('svg')) {
-      const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        const cs = getComputedStyle(el)
-        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
-    }
-    return [...new Set(bad)]
-  })
-}
+const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`), 250)
 
 /** No horizontal scrolling at this width: everything wraps inside the viewport. */
 async function checkNoOverflow(page: Page, selector: string): Promise<void> {
@@ -162,15 +126,6 @@ async function checkNoOverflow(page: Page, selector: string): Promise<void> {
 
 async function signedIn(page: Page) {
   await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
-}
-
-async function dismissToasts(page: Page) {
-  for (const close of await page.locator('.aina-toast > .aina-icon-button').all()) await close.click().catch(() => {})
-  await page
-    .locator('.aina-toast')
-    .first()
-    .waitFor({ state: 'detached' })
-    .catch(() => {})
 }
 
 /** One action through the same endpoint the app uses, as the signed-in person. */

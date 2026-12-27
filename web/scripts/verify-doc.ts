@@ -25,7 +25,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
-import { dismissToasts, removeSamples } from './harness'
+import { calm, checkIconsOpaque, dismissToasts, lookAgain, removeSamples, takePicture } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -137,43 +137,7 @@ async function open(
   return { page, context, close: () => context.close() }
 }
 
-async function shot(page: Page, name: string, opts: { fullPage?: boolean } = {}) {
-  mkdirSync(OUT, { recursive: true })
-  await page.waitForTimeout(250)
-  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage: opts.fullPage ?? false })
-}
-
-async function checkIconsOpaque(page: Page): Promise<string[]> {
-  await page.waitForTimeout(700)
-  return page.evaluate(() => {
-    const bad: string[] = []
-    const alphaOf = (color: string) => {
-      const m = color.match(/rgba?\(([^)]+)\)/)
-      if (m?.[1]) {
-        const parts = m[1].split(/[ ,/]+/).filter(Boolean)
-        return parts.length === 4 ? Number(parts[3]) : 1
-      }
-      const c = color.match(/color\([^)]*\/\s*([\d.]+)\)/)
-      return c?.[1] ? Number(c[1]) : 1
-    }
-    for (const svg of document.querySelectorAll('svg')) {
-      const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        const cs = getComputedStyle(el)
-        if (Number(cs.opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          bad.push(`opacity ${cs.opacity} on ${el.tagName.toLowerCase()}.${el.getAttribute('class') ?? ''}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (alphaOf(color) < 1) bad.push(`translucent icon color ${color} in .${svg.parentElement?.className}`)
-    }
-    return [...new Set(bad)]
-  })
-}
+const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`), 250)
 
 async function checkNoOverflow(page: Page, selector: string): Promise<void> {
   const over = await page.evaluate((sel) => {
@@ -295,6 +259,15 @@ try {
   let mcp = null as Client | null
   let second = null as Viewer | null
   const read = () => call<DocRead>(ann.page, 'doc.read', { projectId, nodeId: docId })
+  /** The Markdown on the server once `there` holds for it, or as it is after a while. */
+  const readUntil = async (there: (markdown: string) => boolean) => {
+    const until = Date.now() + 10000
+    for (;;) {
+      const { markdown } = await read()
+      if (there(markdown) || Date.now() > until) return markdown
+      await ann.page.waitForTimeout(100)
+    }
+  }
 
   await step('小安建立帳號、專案和一份文件，打開它', async () => {
     await ann.page.goto(setup)
@@ -356,10 +329,8 @@ try {
     await k.type('1/12')
     await k.press('Tab')
     await k.type('伏見稻荷')
+    const md = await readUntil((md) => /\| *1\/12 *\| *伏見稻荷 *\|/.test(md))
     await saved(page)
-    await page.waitForTimeout(1500)
-    await saved(page)
-    const md = (await read()).markdown
     for (const want of [
       '# 京都五天',
       '第一天去伏見稻荷',
@@ -399,7 +370,8 @@ try {
     await cdp.send('Input.imeSetComposition', { text: 'ㄐㄧㄥ', selectionStart: 3, selectionEnd: 3 })
     await page.waitForTimeout(300)
     await cdp.send('Input.imeSetComposition', { text: '京都車站', selectionStart: 4, selectionEnd: 4 })
-    await page.waitForTimeout(2000)
+    // Longer than a pause in typing takes to be saved.
+    await page.waitForTimeout(1000)
     assert(saves.length === before, `no save while composing (${saves.length - before} sent)`)
     await cdp.send('Input.dispatchKeyEvent', {
       type: 'rawKeyDown',
@@ -478,10 +450,8 @@ try {
       texts[order + 1] === '第二天去嵐山，搭小火車。',
       `inserted right after the first day: ${JSON.stringify(texts)}`,
     )
-    const n = saves.length
-    await waitForSave(page, n - 1)
-    await page.waitForTimeout(1200)
-    const md = (await read()).markdown
+    const md = await readUntil((md) => md.includes(`要帶的東西${typed}`))
+    await saved(page)
     assert(
       md.includes(`要帶的東西${typed}`) && md.includes('七日券') && md.includes('第二天去嵐山'),
       `both kept:\n${md}`,
@@ -570,7 +540,8 @@ try {
     const tab = await page.context().newPage()
     await tab.goto(docUrl)
     await tab.locator('.doc-editor').getByText('先訂和服。').waitFor()
-    await tab.waitForTimeout(2000)
+    // Longer than a note waits for the text to be on screen.
+    await tab.waitForTimeout(1000)
     assert((await tab.locator('.doc-note').count()) === 0, 'seen in one tab is seen in another')
     await tab.close()
 
@@ -586,6 +557,7 @@ try {
 
     const { basis } = await read()
     await tool(agent, 'delete_doc_blocks', { projectId, nodeId: docId, basis, blockIds, reason: '收拾' })
+    await lookAgain(page)
     await page.locator('.doc-editor').getByText('先訂和服。').waitFor({ state: 'detached', timeout: 8000 })
   })
 
@@ -663,6 +635,7 @@ try {
     const mine = clash === a ? '早上出發' : '下午回來'
     const theirs = clash === a ? '下午回來' : '早上出發'
     await waitForSave(clash, saves.length - 1)
+    await lookAgain(other)
     await other.locator('.doc-editor').getByText(`搭小火車。${mine}`).waitFor({ timeout: 8000 })
     const final = (await read()).markdown
     assert(final.includes(`搭小火車。${mine}`) && !final.includes(theirs), `kept the chosen version:\n${final}`)
@@ -714,8 +687,9 @@ try {
     assert(!(await read()).markdown.includes('京都五天'), 'the mess is saved')
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await call(page, 'timemachine.rewind', { projectId, pointId: point.id })
+    await lookAgain(page)
     await page.locator('.doc-editor').getByText('京都五天（冬天）').waitFor({ timeout: 10000 })
-    await page.waitForTimeout(800)
+    await calm(page, 800)
     const after = await blockTexts(page)
     assert(JSON.stringify(after) === JSON.stringify(before), `back to the point:\n${before}\n${after}`)
   })
@@ -750,13 +724,14 @@ try {
     await ann.context.setOffline(true)
     await page.keyboard.type('、離線時寫的')
     await page.locator('.doc-status[data-state="offline"]').waitFor({ timeout: 10000 })
+    const nextTry = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/actions/doc.put_blocks'))
     await shot(page, 'offline')
     await page.getByRole('navigation', { name: '側邊欄' }).getByText('沒開過').click()
     await page.getByRole('heading', { name: '現在打不開' }).waitFor()
-    // Longer than the first tries to save, so that it is the connection that sets off the next one.
-    await page.waitForTimeout(8000)
+    // After it the next one is four seconds away, so that it is the connection that sets off a try before then.
+    await nextTry
     assert(await page.getByRole('navigation', { name: '側邊欄' }).isVisible(), 'the sidebar stays')
-    const back = page.waitForResponse('**/api/actions/doc.put_blocks', { timeout: 3000 })
+    const back = page.waitForResponse('**/api/actions/doc.put_blocks', { timeout: 2500 })
     await ann.context.setOffline(false)
     await back
     await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 15000 })
@@ -786,11 +761,10 @@ try {
     await b.keyboard.type('和零錢')
     await caretAtEnd(b, '搭小火車')
     await b.keyboard.type('記得先訂票')
-    await waitForSave(b, saves.length - 1)
-    await b.waitForTimeout(1500)
-    const theirs = (await read()).markdown
+    const theirs = await readUntil((md) => md.includes('和零錢') && md.includes('記得先訂票'))
     assert(theirs.includes('和零錢') && theirs.includes('記得先訂票'), `the other browser saved both:\n${theirs}`)
-    await a.waitForTimeout(4000)
+    await lookAgain(a)
+    await a.waitForTimeout(500)
     assert(JSON.stringify(await blockTexts(a)) === JSON.stringify(before), 'nothing changes under the composition')
 
     await cdp.send('Input.insertText', { text: '傍晚下山' })
@@ -803,6 +777,7 @@ try {
     assert(kept.includes('記得先訂票') && !kept.includes('傍晚下山'), `theirs is not overwritten:\n${kept}`)
     await card.getByRole('button', { name: '保留我的' }).click()
     await card.waitFor({ state: 'detached' })
+    await lookAgain(b)
     await b.locator('.doc-editor').getByText('傍晚下山').waitFor({ timeout: 10000 })
     const final = (await read()).markdown
     assert(final.includes('傍晚下山') && final.includes('和零錢'), `both edits are in the doc:\n${final}`)
@@ -854,7 +829,10 @@ try {
         assert(copied.includes('小明寫的一大段還沒存'), `on the clipboard: ${copied}`)
         const bad = await checkIconsOpaque(page)
         assert(bad.length === 0, bad.join('; '))
-        await page.waitForTimeout(4000)
+        await lookAgain(page)
+        const sidebar = page.getByRole('navigation', { name: '側邊欄' })
+        await sidebar.getByText(PROJECT, { exact: true }).waitFor({ state: 'detached' })
+        await calm(page, 500)
         assert(await card.isVisible(), 'still there after the app noticed')
         await page
           .locator('.aina-toast', { hasText: '把你加進了' })
