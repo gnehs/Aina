@@ -60,6 +60,7 @@ import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import { avatarPath, type FaceBook, type Faces, viewerOf } from './faces'
 import type { Files } from './files'
+import type { MapCache } from './map-cache'
 import { createNotices } from './notices'
 import type { Personas } from './personas'
 import type { Push } from './push'
@@ -132,6 +133,7 @@ export type ServiceDeps = {
   readonly appCalls: AppCalls
   readonly terminal: Terminal
   readonly usage: Usage
+  readonly maps: MapCache
   readonly about: About
   readonly push: Push
   readonly addresses: Addresses
@@ -1005,6 +1007,7 @@ export function createServices(deps: ServiceDeps) {
       calendar,
       notices,
       usage: deps.usage,
+      maps: deps.maps.account,
       about: deps.about,
       push: deps.push.account,
       search,

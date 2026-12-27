@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import type { LiveHandler } from '../adapters/live'
 import { builds } from '../apps/builds'
 import type { AppOverview } from '../apps/service'
-import { fileSignature, type PageKeys } from '../auth/apps'
+import { fileSignature, mapSignature, type PageKeys } from '../auth/apps'
 import type { ActorSnapshot, Session } from '../core/actor'
 import type { AccessLevel } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
@@ -279,6 +279,11 @@ export function visitor(s: ServedWorld, loginSecret: string | null) {
         file: (path: string, headers: Record<string, string> = says.asking) =>
           s.fetch(new URL(path, s.site).href, { headers }),
         script: () => body.match(/src="([^"]+\/app-[A-Z0-9]+\.js)"/)?.[1] ?? '',
+        /** The signed address of a declared map, as the SDK makes it. */
+        mapUrl(name: string, until = (meta?.now ?? 0) + 30 * 60_000) {
+          const mac = mapSignature(meta?.fileKey ?? '', name, until)
+          return `${s.site}${base}_aina/map/${meta?.page}/${until}/${mac}/${name}`
+        },
         /** The signed address of a file in the library, as the SDK makes it. */
         fileUrl(id: string, version: number, until = (meta?.now ?? 0) + 30 * 60_000) {
           const mac = fileSignature(meta?.fileKey ?? '', id, version, until)

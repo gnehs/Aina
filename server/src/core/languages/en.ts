@@ -237,6 +237,8 @@ const words = {
       'Admins: disable or enable an account. Disabling it ends its sessions and its agents’ tokens right away.',
     adminSetAdmin: 'Admins: make someone an admin, or remove their admin rights.',
     adminSettings: 'Admins: read the settings for the whole site.',
+    adminMapCache: 'Admins: see how large the offline map cache is, and its limit.',
+    adminClearMapCache: 'Admins: empty the offline map cache. Maps are downloaded again when apps need them.',
     adminUpdateSettings: 'Admins: change the settings for the whole site, such as turning off password sign-in.',
     renameProject:
       'Rename a project, whether it’s a draft or active. Only the owner and the owner’s agents can do this, and an agent needs write access to the project.',
@@ -587,6 +589,14 @@ const words = {
       'files.project_mb': {
         label: 'Total file size per project',
         help: 'The actual size on disk, including old versions and deleted files. Identical contents count once',
+      },
+      'maps.on': {
+        label: 'Offline maps',
+        help: 'Aina downloads the piece of map an app asks for. Switched off, nothing more is downloaded and what is there still works',
+      },
+      'maps.cache_mb': {
+        label: 'Map cache limit',
+        help: 'One cache for all projects. Over the limit, what has gone unused longest is deleted and downloaded again when needed',
       },
       'browser.on': { label: 'Offer the browser', help: 'Lets agents and people use a browser in projects' },
       'browser.max': { label: 'Browsers open at once', help: 'For everyone together' },
@@ -1696,6 +1706,18 @@ When several agents share this connection (such as several bots on the same plat
       'Some values were too long, so only their beginning is here. To read one row in full, call it with changeId and row (that row’s table and key)',
   },
   apps: {
+    maps: {
+      off: 'An admin switched offline maps off',
+      noTool: 'This Aina has no tool to cut maps with (pmtiles)',
+      unreachable: 'The site of the map data can’t be reached. Try again later',
+      unreadable: 'The map data that was downloaded can’t be read. Try again later',
+      tooLarge: (mb: number, max: number) =>
+        `This map is about ${mb} MB and the limit is ${max} MB. Make bbox smaller or maxzoom lower`,
+      diskFull: 'The server is short of disk space',
+      tooLong: 'The download took too long and was stopped',
+      stopped: 'The download was stopped',
+      undeclared: 'This version’s aina.json doesn’t declare this map',
+    },
     /** The server side of apps (docs/decisions/28). */
     backend: {
       /** A build or a publish that could not try the program out. `detail` is what was said while loading. */
@@ -1920,6 +1942,23 @@ ${lines}`,
       tooLarge: 'The code and images together are too large',
       badSite: (site: string) =>
         `sites in aina.json only takes host names of external sites, such as tiles.example.com: lowercase, without https://, a path, a port or *, and not an IP address, localhost or Aina itself. “${site.slice(0, 80)}” can’t be used`,
+      maps: {
+        tooMany: (max: number) => `maps in aina.json takes at most ${max} areas`,
+        name: (name: string) =>
+          `“${name}” can’t be a name under maps in aina.json. Start with a letter, then letters, digits, _ and -, at most 40 characters`,
+        entry: (name: string, problem: string) => `maps.${name} in aina.json: ${problem}`,
+        shape:
+          'Write { "bbox": [west, south, east, north] }: four numbers, longitude before latitude, like [135.72, 34.95, 135.79, 35.02]',
+        unknown: (keys: string) => `Remove ${keys}: there is only bbox and maxzoom`,
+        swapped:
+          'Latitude and longitude look swapped. The order is [west, south, east, north], like [135.72, 34.95, 135.79, 35.02]',
+        longitude: 'West and east must be between -180 and 180',
+        southNorth: 'South (the second number) must be less than north (the fourth)',
+        westEast:
+          'West (the first number) must be less than east (the third). An area across 180 degrees takes two maps',
+        maxzoom: (max: number) =>
+          `maxzoom is a whole number from 0 to ${max}. Left out it is ${max}, which is the most`,
+      },
       manifestMissing: 'aina.json is missing. It needs at least { "read": [], "write": [] }',
       manifestJson: (message: string) => `aina.json isn’t valid JSON: ${message}`,
       manifestShape: (path: string, message: string) => `${path} in aina.json: ${message}`,

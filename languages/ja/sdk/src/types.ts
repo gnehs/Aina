@@ -258,6 +258,15 @@ export type RowsState = {
   refresh: () => void
 }
 
+export type MapState = {
+  state: 'preparing' | 'ready' | 'failed'
+  /** 0から1。まだわからないときはありません。 */
+  progress?: number
+  /** 失敗した理由。そのまま表示できます。 */
+  message?: string
+}
+export type WhenMapOptions = { onProgress?: (progress: number) => void; signal?: AbortSignal }
+
 export interface Sdk {
   me(): Promise<Me>
   database(id: NodeId): Database
@@ -314,12 +323,29 @@ export interface Sdk {
    * GETとHEADでしか使えません。URLには期限があります。使うたびに呼び、保存しないでください。
    */
   apiUrl(path: string): string
+  /**
+   * aina.json の maps にあるその名前の地図ファイル（.pmtiles）の URL です。Range を付けると一部だけ読めます。応答には
+   * ETag があり、地図が新しくなると変わります。準備ができる前のこの URL は not_found です（準備も始まります）。先に useMap か
+   * whenMap で待ってください。URL には期限があるので、読むたびに呼び直し、保存しないでください。地図の表示方法は
+   * skill app-ui の maps.md にあります。
+   */
+  mapUrl(name: string): string
+  /**
+   * maps のその地図が読めるようになるまで待ちます。準備中は2秒ごとに確認し、onProgress には0から1が渡ります（ダウンロードが
+   * 始まってから）。地図が用意できないときは AinaError を投げます。message はそのまま表示できます。
+   */
+  whenMap(name: string, options?: WhenMapOptions): Promise<void>
   /** どれか1つのノードが変更、削除、復元されるたびに、onChangeを1回呼びます。 */
   watch(ids: NodeId[], onChange: () => void): () => void
   /** React hook：テーブルを検索し、データが変わると自動で更新します。IDだけを渡すと、データベースの最初のテーブルを使います。 */
   useRows(from: NodeId | { database: NodeId; table: string }, options?: QueryOptions): RowsState
   /** React hook：このアプリ専用のファイル。変わると自動で更新します。 */
   useFiles(options?: ListOptions): FilesState
+  /**
+   * React hook：maps の地図の準備ができたかどうか。最初の返事が来るまでは preparing です。失敗するとそれ以上確認しません。
+   * ページを読み込み直すともう一度試します。
+   */
+  useMap(name: string): MapState
 }
 
 /**

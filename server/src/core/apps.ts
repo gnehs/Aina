@@ -1,6 +1,7 @@
 import type { ActorSnapshot, Session, Stop } from './actor'
 import type { Connections } from './connections'
 import type { BuildId, NodeId, ProjectId } from './ids'
+import type { MapArea } from './maps'
 import { z } from './schema'
 import { defineTable, type RowOf, type RowRule } from './table'
 import { text } from './text'
@@ -16,6 +17,8 @@ export type AppManifest = {
   readonly sites: readonly string[]
   /** The services its server side may have aina call (core/connections.ts). Left out: none. */
   readonly connect?: Connections
+  /** The pieces of the world its pages ask for by name (docs/decisions/79). Left out: none. */
+  readonly maps?: Readonly<Record<string, MapArea>>
 }
 
 /** Where an app may reach is decided by address: `http(s)://host[:port]`, for a site as for a service. */

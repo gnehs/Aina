@@ -68,6 +68,8 @@ export type Unattended =
   | { readonly ok: false; readonly why: AppStanding }
 
 export type AppDeps = {
+  /** Has the maps a new version declares on their way (actions/map-cache.ts). */
+  maps: (project: ProjectId, maps: NonNullable<AppManifest['maps']>) => void
   /** Told of what a person may want to hear of while away (core/push.ts). */
   tell: Tell
   readonly aina: AinaDb
@@ -288,6 +290,7 @@ export function createApps(deps: AppDeps) {
           return builds.add(store, { ...facts, input: '' }, { issues: said })
         }
         const added = builds.add(store, { ...facts, input }, { ...built, server, manifest: manifest.manifest })
+        if (manifest.manifest.maps) deps.maps(h.project.id, manifest.manifest.maps)
         await builds.pack(store, node)
         return added
       } finally {
@@ -1321,7 +1324,9 @@ export type { AppPlace }
 
 /** The addresses in an error hold keys to the app's files, or the code of its link, and whoever reads it is someone else. */
 const withoutKeys = (s: string) =>
-  s.replace(/(\/link\/)[\w-]{32}/g, '$1…').replace(/(_aina\/(?:p|file)\/)[^\s"'<>()/]+(?:[^\s"'<>()]*(?=\/))?/g, '$1…')
+  s
+    .replace(/(\/link\/)[\w-]{32}/g, '$1…')
+    .replace(/(_aina\/(?:p|file|map)\/)[^\s"'<>()/]+(?:[^\s"'<>()]*(?=\/))?/g, '$1…')
 
 /** A place in one of the platform's maps, as whoever wrote the app knows the file. null: not in the map. */
 function sourcePlace(source: SourceMap, line: string, column: string): string | null {

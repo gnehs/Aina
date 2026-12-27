@@ -232,6 +232,9 @@ const words = {
       '管理者：アカウントを無効または有効にします。無効にすると、その人のログインとAIエージェントのトークンはすぐに使えなくなります。',
     adminSetAdmin: '管理者：アカウントを管理者にするか、管理者から外します。',
     adminSettings: '管理者：サーバー全体の設定を返します。',
+    adminMapCache: '管理者：オフライン地図のキャッシュの大きさと上限を確認します。',
+    adminClearMapCache:
+      '管理者：オフライン地図のキャッシュを空にします。アプリが必要としたときにまたダウンロードします。',
     adminUpdateSettings: '管理者：サーバー全体の設定を変更します。例えば、パスワードでのログインをオフにします。',
     renameProject:
       'プロジェクトの名前を変更します。下書きでも、有効なものでも変更できます。変更できるのは、オーナー本人とオーナーのAIエージェントだけです。AIエージェントには、このプロジェクトへの書き込み権限が必要です。',
@@ -583,6 +586,14 @@ const words = {
       'files.project_mb': {
         label: 'プロジェクトごとのファイルの合計',
         help: 'ディスク上の実際のサイズで、以前のバージョンと削除済みファイルも含みます。同じ内容は1回だけ数えます',
+      },
+      'maps.on': {
+        label: 'オフライン地図',
+        help: 'アプリが必要とする地図の範囲をAinaがダウンロードします。オフにすると新しくダウンロードしませんが、あるものは使えます',
+      },
+      'maps.cache_mb': {
+        label: '地図キャッシュの上限',
+        help: '全プロジェクトで共有します。上限を超えると、長く使われていないものから削除し、必要になったらまたダウンロードします',
       },
       'browser.on': {
         label: 'ブラウザを提供',
@@ -1682,6 +1693,18 @@ const words = {
       '長すぎる内容は先頭だけを返しています。ある行の内容をすべて読むには、changeIdとrow（その行のtableとkey）を指定して呼び出してください',
   },
   apps: {
+    maps: {
+      off: '管理者がオフライン地図をオフにしています',
+      noTool: 'このAinaには地図を切り出すツール（pmtiles）がありません',
+      unreachable: '地図データのサイトに接続できません。しばらくしてからもう一度試してください',
+      unreadable: 'ダウンロードした地図データを読めません。しばらくしてからもう一度試してください',
+      tooLarge: (mb: number, max: number) =>
+        `この地図は約${mb} MBで、上限は${max} MBです。bboxを小さくするか、maxzoomを下げてください`,
+      diskFull: 'サーバーのディスク容量が足りません',
+      tooLong: 'ダウンロードに時間がかかりすぎたため、停止しました',
+      stopped: 'ダウンロードは停止されました',
+      undeclared: 'このバージョンのaina.jsonは、この地図を宣言していません',
+    },
     /** The server side of apps (docs/decisions/28). */
     backend: {
       /** A build or a publish that could not try the program out. `detail` is what was said while loading. */
@@ -1908,6 +1931,20 @@ ${lines}`,
       tooLarge: 'コードと画像の合計が大きすぎます',
       badSite: (site: string) =>
         `aina.jsonのsitesに書けるのは、外部サイトのホスト名だけです（例：tiles.example.com）。小文字で書き、https://、パス、ポート、*は含めません。IPアドレス、localhost、Aina自身も指定できません。「${site.slice(0, 80)}」は使えません`,
+      maps: {
+        tooMany: (max: number) => `aina.jsonのmapsは${max}件までです`,
+        name: (name: string) =>
+          `aina.jsonのmapsの「${name}」は名前にできません。英字で始め、英数字、_、-を使い、40文字以内にしてください`,
+        entry: (name: string, problem: string) => `aina.jsonのmaps.${name}：${problem}`,
+        shape:
+          '{ "bbox": [西, 南, 東, 北] } の形で書いてください。数字は4つで、経度が緯度より先です。例：[135.72, 34.95, 135.79, 35.02]',
+        unknown: (keys: string) => `${keys}を削除してください。書けるのはbboxとmaxzoomだけです`,
+        swapped: '緯度と経度が逆のようです。順序は[西, 南, 東, 北]です。例：[135.72, 34.95, 135.79, 35.02]',
+        longitude: '西と東は-180から180の間にしてください',
+        southNorth: '南（2番目の数字）は北（4番目）より小さくしてください',
+        westEast: '西（1番目の数字）は東（3番目）より小さくしてください。180度をまたぐ範囲は2つに分けます',
+        maxzoom: (max: number) => `maxzoomは0から${max}の整数です。省略すると${max}で、これが最大です`,
+      },
       manifestMissing: 'aina.jsonがありません。少なくとも{ "read": [], "write": [] }と書いてください',
       manifestJson: (message: string) => `aina.jsonが正しいJSONではありません：${message}`,
       manifestShape: (path: string, message: string) => `aina.jsonの${path}：${message}`,

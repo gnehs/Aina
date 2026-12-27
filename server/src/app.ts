@@ -15,6 +15,8 @@ import { createExports } from './actions/exports'
 import { createFaces, viewerOf } from './actions/faces'
 import { createFiles, type FileLimits } from './actions/files'
 import { createInvoke, createVisitorInvoke, type Invoke, visibleTo } from './actions/invoke'
+import { createMapCache, type MapTiming } from './actions/map-cache'
+import { type MapSource, protomapsSource } from './actions/map-source'
 import { allowedPrivately, createOutbound, type Outbound, type OutboundOptions } from './actions/outbound'
 import { createPersonas } from './actions/personas'
 import { createPush, type PushTiming } from './actions/push'
@@ -30,6 +32,7 @@ import { uploadFinisher } from './adapters/files'
 import { createGitRoutes } from './adapters/git'
 import { createGuestBudget, type GuestBudget } from './adapters/guest-budget'
 import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } from './adapters/http'
+import { builds } from './apps/builds'
 import { pointsToKeep } from './apps/published'
 import { createApps } from './apps/service'
 import { createAppPages } from './auth/apps'
@@ -75,6 +78,7 @@ import { createPointSchedule } from './snapshots/schedule'
 import type { AddressUse } from './store/addresses'
 import { type AinaDb, createAinaDb } from './store/aina-db'
 import { dataPaths, folderMode, pathsOfExisting } from './store/paths'
+import { liveBuildsIn } from './store/point-builds'
 import { createProjectStores } from './store/project-store'
 import { createServerSecrets } from './store/server-secrets'
 import { besideOf, createServerSettings, type ServerSettings } from './store/server-settings'
@@ -163,6 +167,12 @@ export type SiteOptions = {
   terminalLink?: TerminalDeps['connect']
   /** How automations and secrets reach other services. */
   outbound?: Partial<Omit<OutboundOptions, 'opened' | 'own'>>
+  /** Offline maps (docs/decisions/79): another program and source of map data, and shorter waits, for tests. */
+  maps?: {
+    program?: string
+    source?: MapSource
+    timing?: Partial<MapTiming>
+  }
   /** The same for push notifications, and what stands in for the push services in tests. */
   push?: {
     send?: Outbound['send']
@@ -319,6 +329,8 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     // There by the time a page in development can be open.
     dev: () => terminal.dev,
     tell: push.tell,
+    // There by the time a build can be done.
+    maps: (project, declared) => maps.prepare(project, declared),
     backend: { problem: () => backends.problem(), tryOut: (code, source) => backends.tryOut(code, source) },
   })
   // In the terminal's container and with its settings, so it is reached and told like the terminal.
@@ -561,6 +573,30 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     apps: { unattended: apps.web.unattended, backends, session: automationSession, caller: automationCaller },
     log: (message, error) => console.error(message, error),
   })
+  const maps = createMapCache({
+    aina,
+    dir: join(paths.cache, 'maps'),
+    on: () => settings.value('maps.on'),
+    maxBytes: () => settings.value('maps.cache_mb') * MB,
+    program: site.maps?.program ?? 'pmtiles',
+    source: site.maps?.source ?? protomapsSource(),
+    live: () =>
+      aina.projectSummaries().flatMap(({ id }) => {
+        try {
+          const store = stores.get(id)
+          return [...liveBuildsIn(store.db)].flatMap((b) => Object.values(builds.find(store, b)?.manifest?.maps ?? {}))
+        } catch (error) {
+          // Being deleted: what it declared may go like anything else.
+          console.error(`maps: the apps of ${id} cannot be read`, error)
+          return []
+        }
+      }),
+    freeBytes,
+    reserveBytes: fileLimits.reserveBytes,
+    now,
+    log: (message, error) => console.error(message, error),
+    timing: site.maps?.timing,
+  })
   const deletion = createDeletion({
     aina,
     paths: everywhere,
@@ -598,12 +634,15 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       appCalls: nothing,
       // Holds nothing: what it measures meanwhile is left out of its answer.
       usage: nothing,
+      // Belongs to no project: what was cut for one of its apps is any app's.
+      maps: nothing,
       about: nothing,
     },
     has: (program) => ({ browser, terminal })[program].exists,
     log: (message, error) => console.error(message, error),
   })
   settings.onChange(() => {
+    maps.settingsChanged()
     void browser.settingsChanged()
     void terminal.settingsChanged()
     backendRunner.settingsChanged()
@@ -677,6 +716,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   const services = createServices({
     usage,
     about,
+    maps,
     push,
     appCalls,
     aina,
@@ -785,6 +825,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     files: files.web,
     backends,
     dev: terminal.dev,
+    maps,
     siteUrl,
     siteHosts,
   })
@@ -809,6 +850,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     backends,
     appConnections,
     pointSchedule,
+    maps,
     /** One at a time: whoever asks meanwhile waits for the one that runs. */
     tidyApps() {
       tidying ??= tidyProjects().finally(() => {
@@ -884,6 +926,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       deletion.close()
       push.stop()
       automation.close()
+      maps.stop().catch((e) => console.error('maps: stopping failed', e))
       backends.stop().catch((e) => console.error(text.cli.backendStopFailed, e))
       browser.close()
       terminal.close()

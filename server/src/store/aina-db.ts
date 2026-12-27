@@ -27,6 +27,7 @@ import { projectRows } from './belongings'
 import { createCalendarHiddenTable } from './calendar-hidden'
 import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
+import { createMapCacheTable } from './map-cache'
 import { createNoticeTables } from './notices'
 import { createPersonaTable } from './personas'
 import { createPushTables } from './push'
@@ -494,6 +495,7 @@ export function createAinaDb(db: Db) {
     appKeys: createAppKeyTable(db),
     appLogins: createAppLoginTable(db),
     addresses: createAddressTable(db),
+    mapCache: createMapCacheTable(db),
     terminal: createTerminalTables(db),
     /** Schedules, webhooks and their runs (store/automation.ts), and the sealed keys they send (store/secrets.ts). */
     automation: createAutomationTables(db),

@@ -224,6 +224,8 @@ Dockerでは、`docker compose exec aina bun server/src/cli.ts settings reset or
 | --- | --- | --- | --- | --- |
 | 1ファイルの上限 | 2048 | 1–1048576 MB | すぐに反映 | `AINA_MAX_FILE_MB` |
 | プロジェクトごとのファイルの合計 | 51200 | 1–104857600 MB | すぐに反映 | `AINA_MAX_PROJECT_FILES_MB` |
+| オフライン地図 | オン | オン、オフ | すぐに反映 | `AINA_MAPS` |
+| 地図キャッシュの上限 | 5120 | 1–104857600 MB | すぐに反映 | `AINA_MAPS_CACHE_MB` |
 
 **ブラウザ**
 

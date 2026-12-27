@@ -140,11 +140,12 @@ async function shutdown() {
   const terminalGone = aina.terminal.stop().catch((e) => console.error(text.cli.terminalStopFailed, e))
   const sent = aina.automation.stop()
   aina.push.stop()
+  const mapsGone = aina.maps.stop().catch((e) => console.error('maps: stopping failed', e))
   const backendGone = aina.backends.stop().catch((e) => console.error(text.cli.backendStopFailed, e))
   const drained = await Promise.race([server.stop().then(() => true), Bun.sleep(drainMs).then(() => false)])
   if (!drained) await server.stop(true)
   else await Promise.race([sent, Bun.sleep(1_000)])
-  await Promise.all([browserGone, terminalGone, backendGone])
+  await Promise.all([browserGone, terminalGone, backendGone, mapsGone])
   aina.close()
   process.exit(0)
 }

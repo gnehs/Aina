@@ -302,6 +302,23 @@ export const serverSettings = {
     applies: 'now',
   }),
 
+  'maps.on': row({
+    page: 'files',
+    type: onOff,
+    default: 'on',
+    env: ['AINA_MAPS'],
+    by: ['aina'],
+    applies: 'now',
+  }),
+  'maps.cache_mb': row({
+    page: 'files',
+    type: fileMb(100 * 1024 ** 2),
+    default: '5120',
+    env: ['AINA_MAPS_CACHE_MB'],
+    by: ['aina'],
+    applies: 'now',
+  }),
+
   'browser.on': row({
     page: 'browser',
     // Anything but `off` has always meant on.

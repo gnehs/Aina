@@ -27,12 +27,14 @@ import type { ActionDef, VisitorRead } from './actions/define'
 import { registerFileRefs } from './actions/file-refs'
 import { nodeTable, registerKindHistories, registerNodeInit, registerPartName } from './actions/kinds'
 import {
+  clearMapCache,
   closeAddress,
   createInvite,
   createResetLink,
   issueScimToken,
   listOpenAddresses,
   listUsers,
+  mapCacheUsage,
   openAddress,
   previewProxies,
   revokeInvite,
@@ -350,6 +352,8 @@ export const actions: readonly ActionDef[] = [
   setAdmin,
   siteSettings,
   updateSiteSettings,
+  mapCacheUsage,
+  clearMapCache,
   ssoStatus,
   setSsoOnly,
   issueScimToken,
@@ -709,6 +713,8 @@ export const contracted = {
   'admin.set_admin': setAdmin,
   'admin.settings': siteSettings,
   'admin.update_settings': updateSiteSettings,
+  'admin.map_cache': mapCacheUsage,
+  'admin.clear_map_cache': clearMapCache,
   'admin.sso': ssoStatus,
   'admin.set_sso_only': setSsoOnly,
   'admin.issue_scim_token': issueScimToken,

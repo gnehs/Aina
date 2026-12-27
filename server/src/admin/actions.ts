@@ -127,6 +127,31 @@ export const updateSiteSettings = defineAction({
   run: (ctx, input) => ctx.services.admin.updateSettings(ctx.session, input),
 })
 
+const mapCache = {
+  mcp: null,
+  humanOnly: true,
+  adminOnly: true,
+  scope: 'account',
+  input: z.object({}),
+  example: {},
+} as const
+
+export const mapCacheUsage = defineAction({
+  ...mapCache,
+  name: 'admin.map_cache',
+  summary: text.actions.adminMapCache,
+  mutates: false,
+  run: (ctx) => ctx.services.maps.usage(ctx.session),
+})
+
+export const clearMapCache = defineAction({
+  ...mapCache,
+  name: 'admin.clear_map_cache',
+  summary: text.actions.adminClearMapCache,
+  mutates: true,
+  run: (ctx) => ctx.services.maps.clear(ctx.session),
+})
+
 export const ssoStatus = defineAction({
   name: 'admin.sso',
   summary: text.actions.adminSso,

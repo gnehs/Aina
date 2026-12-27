@@ -84,16 +84,33 @@ export const report = (path: string, init: RequestInit) => send(path, { ...init,
 
 const hour = 60 * 60_000
 const addresses = new Map<string, { url: string; until: number }>()
-/** The address of one version of a file, or of the current one without a version. The same one for half an hour, so a picture is not loaded again at every render. */
-export function fileAddress(file: string, version = 0): string {
+/** A signed address by what it is of: the same one for half an hour, so a picture is not loaded again at every render. */
+function signed(name: string, make: (until: number) => string): string {
   const now = Date.now() + ahead
-  const name = `${file}/${version}`
   const had = addresses.get(name)
   if (had && had.until - now > hour / 2) return had.url
   const until = Math.floor(now + hour - 60_000)
-  const url = `${base}_aina/file/${keys.page}/${until}/${hmac(keys.fileKey, `${name}/${until}`)}/${name}`
+  const url = make(until)
   addresses.set(name, { url, until })
   return url
+}
+
+/** The address of one version of a file, or of the current one without a version. */
+export function fileAddress(file: string, version = 0): string {
+  const name = `${file}/${version}`
+  return signed(
+    name,
+    (until) => `${base}_aina/file/${keys.page}/${until}/${hmac(keys.fileKey, `${name}/${until}`)}/${name}`,
+  )
+}
+
+/** The address of a map aina.json declares, by its name there. */
+export function mapAddress(name: string): string {
+  const of = encodeURIComponent(name)
+  return signed(
+    `map ${of}`,
+    (until) => `${base}_aina/map/${keys.page}/${until}/${hmac(keys.fileKey, `map ${of}/${until}`)}/${of}`,
+  )
 }
 
 /** `/api/…` as the server will be asked for it, without the app's own address. */
@@ -128,14 +145,9 @@ export async function askBackend(path: string, init: RequestInit = {}): Promise<
 
 /** An address a picture can use: signed by the page, like a file's, and the same for half an hour. */
 export function apiAddress(path: string): string {
-  const now = Date.now() + ahead
   const wanted = backendPath(path)
-  const name = `api ${wanted}`
-  const had = addresses.get(name)
-  if (had && had.until - now > hour / 2) return had.url
-  const until = Math.floor(now + hour - 60_000)
-  const mac = hmac(keys.fileKey, `api /${wanted}/${until}`)
-  const url = `${base}${wanted}${wanted.includes('?') ? '&' : '?'}_aina=${keys.page}.${until}.${mac}`
-  addresses.set(name, { url, until })
-  return url
+  return signed(`api ${wanted}`, (until) => {
+    const mac = hmac(keys.fileKey, `api /${wanted}/${until}`)
+    return `${base}${wanted}${wanted.includes('?') ? '&' : '?'}_aina=${keys.page}.${until}.${mac}`
+  })
 }

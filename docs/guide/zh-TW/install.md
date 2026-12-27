@@ -224,6 +224,8 @@ bun run --cwd server settings set origins http://192.168.1.10:3000
 | --- | --- | --- | --- | --- |
 | 單一檔案 | 2048 | 1–1048576 MB | 立刻 | `AINA_MAX_FILE_MB` |
 | 每個專案的檔案總量 | 51200 | 1–104857600 MB | 立刻 | `AINA_MAX_PROJECT_FILES_MB` |
+| 離線地圖 | 開 | 開、關 | 立刻 | `AINA_MAPS` |
+| 地圖快取的上限 | 5120 | 1–104857600 MB | 立刻 | `AINA_MAPS_CACHE_MB` |
 
 **瀏覽器**
 

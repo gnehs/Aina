@@ -4,7 +4,8 @@ import type { Watched } from './basis'
 import { get } from './client'
 import { links, newRowId } from './data'
 import { files, useFiles } from './files'
-import { apiAddress, askBackend, fileAddress } from './host'
+import { apiAddress, askBackend, fileAddress, mapAddress } from './host'
+import { useMap, whenMap } from './maps'
 import { page } from './page-data'
 import type { AinaError, Database, Me, NodeId, QueryOptions, QueryResult, RowsState, Sdk, Table } from './types'
 
@@ -118,6 +119,9 @@ const sdk: Sdk = {
   fileUrl: (file, options = {}) => `${fileAddress(file.id, file.version)}${options.download ? '?download' : ''}`,
   api: askBackend,
   apiUrl: apiAddress,
+  mapUrl: mapAddress,
+  whenMap,
+  useMap,
   watch: (ids, onChange) =>
     follow(
       () => ({ ifThere: ids }),
@@ -129,4 +133,5 @@ const sdk: Sdk = {
 }
 
 export const { me, sql, readDoc, readSheet, sheetTabs, writeSheet, listFiles, fileUrl, api, apiUrl, watch } = sdk
-export { database, files, links, newRowId, useFiles, useRows }
+export const { mapUrl } = sdk
+export { database, files, links, newRowId, useFiles, useMap, useRows, whenMap }

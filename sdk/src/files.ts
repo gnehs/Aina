@@ -50,7 +50,7 @@ const changed = () => {
   for (const tell of watching) tell()
 }
 
-const pause = (ms: number, signal: AbortSignal | undefined) =>
+export const pause = (ms: number, signal: AbortSignal | undefined) =>
   new Promise<void>((resolve, reject) => {
     const done = () => {
       clearTimeout(timer)
@@ -65,7 +65,7 @@ const pause = (ms: number, signal: AbortSignal | undefined) =>
   })
 
 /** Trouble on the way, which goes by; everything else the server refused for a reason. */
-const passing = (e: unknown) => e instanceof ApiError && (e.code === 'offline' || e.code === 'internal')
+export const passing = (e: unknown) => e instanceof ApiError && (e.code === 'offline' || e.code === 'internal')
 
 async function bytesOf(piece: Blob): Promise<ArrayBuffer> {
   try {

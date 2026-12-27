@@ -5,6 +5,7 @@ import type { AppTabDeps } from '../actions/browser-apps'
 import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
+import type { MapCache } from '../actions/map-cache'
 import type { DevServers, Unsaid } from '../actions/terminal-dev'
 import { devStart, forPage, isDevProtocol } from '../apps/dev'
 import { appPicture } from '../apps/picture'
@@ -148,6 +149,12 @@ const fixed: Readonly<Record<string, readonly [body: () => string, type: string]
   [platformFiles.hop]: [() => appHopScript, 'text/javascript'],
 }
 
+/** The map the version declared under this name, and nothing that only looks like one. */
+const declaredMap = (app: Standing, name: string) => {
+  const maps = app.build.manifest.maps
+  return maps && Object.hasOwn(maps, name) ? maps[name] : undefined
+}
+
 export const isAppPath = (path: string) => path === appsPath.slice(0, -1) || path.startsWith(appsPath)
 
 /**
@@ -165,6 +172,7 @@ export function createAppSite(deps: {
   registry: Registry
   files: Files['web']
   backends: Backends
+  maps: Pick<MapCache, 'state' | 'file'>
   dev: Pick<DevServers, 'there' | 'get' | 'listen'>
   /** The address the tabs of agents are at. */
   siteUrl: () => string
@@ -415,6 +423,19 @@ export function createAppSite(deps: {
         : fileNotFound()
     }
 
+    if (get && what === 'map') {
+      const [page = '', until = '', mac = '', name = '', extra] = more
+      if (extra !== undefined || !/^\d{1,15}$/.test(until)) return fileNotFound()
+      const visit = pages.map({ page, until: Number(until), mac, name }, place, web, trial)
+      const area = visit && declaredMap(visit.app, name)
+      const found = area && deps.maps.file(visit.app.projectId, area)
+      if (!found) return fileNotFound()
+      const res = fileResponse(request, found, { inline: false, link: false })
+      // A reader of pieces has to see that the file was replaced between two of them.
+      res.headers.set('access-control-expose-headers', 'etag')
+      return res
+    }
+
     if (request.method === 'POST' && what === 'renew') {
       const keys = pages.renew(token, place, web, trial)
       return keys ? json(JSON.stringify({ ok: true, value: keys })) : refused()
@@ -426,6 +447,11 @@ export function createAppSite(deps: {
       const nobody = { id: null, name: null, preview: false, canWrite: false }
       const value = visit.by === 'member' ? web.me(visit.session, app, place.at.kind !== 'live') : nobody
       return json(JSON.stringify({ ok: true, value }))
+    }
+    if (get && what === 'map-state') {
+      const area = declaredMap(app, more.join('/'))
+      if (!area) return failure('not_found', text.apps.maps.undeclared, 404)
+      return json(JSON.stringify({ ok: true, value: deps.maps.state(app.projectId, area) }))
     }
     if (request.method === 'PUT' && what === 'uploads' && visit.by === 'member') {
       // A preview is refused further on, in the words everybody gets.

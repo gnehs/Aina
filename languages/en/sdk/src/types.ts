@@ -280,6 +280,15 @@ export type RowsState = {
   refresh: () => void
 }
 
+export type MapState = {
+  state: 'preparing' | 'ready' | 'failed'
+  /** 0 to 1. Missing when it isn’t known yet. */
+  progress?: number
+  /** Why it failed. You can show it as it is. */
+  message?: string
+}
+export type WhenMapOptions = { onProgress?: (progress: number) => void; signal?: AbortSignal }
+
 export interface Sdk {
   me(): Promise<Me>
   database(id: NodeId): Database
@@ -342,12 +351,30 @@ export interface Sdk {
    * don’t store the result.
    */
   apiUrl(path: string): string
+  /**
+   * The URL of the map file (.pmtiles) under that name in maps of aina.json. Send Range to read a part of it. Responses
+   * carry an ETag, which differs once the map has been replaced. Before it is ready this URL is not_found (and it gets
+   * prepared), so wait with useMap or whenMap first. The URL expires: call this again before each read, and don’t store
+   * it. maps.md of the app-ui skill shows how to draw the map.
+   */
+  mapUrl(name: string): string
+  /**
+   * Waits until that map of maps can be read. While it is being prepared it asks every two seconds, and onProgress
+   * gets 0 to 1 (once the download has started). It throws an AinaError when there is no map to be had, with a message
+   * you can show as it is.
+   */
+  whenMap(name: string, options?: WhenMapOptions): Promise<void>
   /** Calls onChange each time any of these nodes is changed, deleted or restored. */
   watch(ids: NodeId[], onChange: () => void): () => void
   /** React hook: queries a table and updates when the data changes. With only an id, it uses the database’s first table. */
   useRows(from: NodeId | { database: NodeId; table: string }, options?: QueryOptions): RowsState
   /** React hook: this app’s own files. Updates when they change. */
   useFiles(options?: ListOptions): FilesState
+  /**
+   * React hook: whether a map of maps is ready. It is preparing until the first answer. After a failure it stops
+   * asking; reloading the page tries again.
+   */
+  useMap(name: string): MapState
 }
 
 /**

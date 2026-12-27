@@ -101,6 +101,9 @@ export type PageKeys = {
 /** An address of one file: who may read it is the page's business, which file and until when is signed. */
 export const fileSignature = (fileKey: string, file: string, version: number, until: number) =>
   createHmac('sha256', fileKey).update(`${file}/${version}/${until}`).digest('base64url')
+/** The address of one map the version declares, by its name there. */
+export const mapSignature = (fileKey: string, name: string, until: number) =>
+  createHmac('sha256', fileKey).update(`map ${name}/${until}`).digest('base64url')
 /** The address of one GET of the app's server: which path and query, and until when (sdk/src/host.ts). */
 export const apiSignature = (fileKey: string, path: string, until: number) =>
   createHmac('sha256', fileKey).update(`api ${path}/${until}`).digest('base64url')
@@ -195,6 +198,21 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
         return { app, session: mintSession(who.actor, { kind: 'app', appId: app.nodeId }, app.scope, stopped) }
       },
     }
+  }
+
+  /** Whoever's page made an address that is signed with its key, if it still holds. */
+  function signed<A extends Resolved, V extends Resolved<VisitorScope>>(
+    at: { page: string; until: number; mac: string },
+    signs: (fileKey: string) => string,
+    place: AppPlace,
+    resolve: Resolve<A, V>,
+    tab: Tab | null,
+  ): AppVisit<A, V> | null {
+    const page = pages.get(at.page)
+    if (!page || time() >= at.until || at.until > time() + pageLimits.fileMs) return null
+    if (!same(at.mac, signs(page.fileKey))) return null
+    if (time() - page.usedAt > pageLimits.idleMs || time() >= page.endsAt) return null
+    return visit(page, place, resolve, tab)
   }
 
   function hold(held: Held, lastsMs = Number.POSITIVE_INFINITY): { keys: PageKeys; program: string } {
@@ -344,11 +362,18 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
       resolve: Resolve<A, V>,
       tab: Tab | null,
     ): AppVisit<A, V> | null {
-      const page = pages.get(at.page)
-      if (!page || time() >= at.until || at.until > time() + pageLimits.fileMs) return null
-      if (!same(at.mac, fileSignature(page.fileKey, at.file, at.version, at.until))) return null
-      if (time() - page.usedAt > pageLimits.idleMs || time() >= page.endsAt) return null
-      return visit(page, place, resolve, tab)
+      const signs = (fileKey: string) => fileSignature(fileKey, at.file, at.version, at.until)
+      return signed(at, signs, place, resolve, tab)
+    },
+
+    /** The same for a map, by its name. */
+    map<A extends Resolved, V extends Resolved<VisitorScope>>(
+      at: { page: string; until: number; mac: string; name: string },
+      place: AppPlace,
+      resolve: Resolve<A, V>,
+      tab: Tab | null,
+    ): AppVisit<A, V> | null {
+      return signed(at, (fileKey) => mapSignature(fileKey, at.name, at.until), place, resolve, tab)
     },
   }
 }

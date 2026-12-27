@@ -246,6 +246,15 @@ export type RowsState = {
   refresh: () => void
 }
 
+export type MapState = {
+  state: 'preparing' | 'ready' | 'failed'
+  /** 0 到 1。还不知道时没有。 */
+  progress?: number
+  /** 失败的原因，可以直接显示。 */
+  message?: string
+}
+export type WhenMapOptions = { onProgress?: (progress: number) => void; signal?: AbortSignal }
+
 export interface Sdk {
   me(): Promise<Me>
   database(id: NodeId): Database
@@ -296,12 +305,25 @@ export interface Sdk {
    * 只能用在 GET 和 HEAD。网址会过期，要用时再调用，不要存起来。
    */
   apiUrl(path: string): string
+  /**
+   * aina.json 的 maps 里那个名称的地图文件（.pmtiles）的网址。可以带 Range 只读一段，响应有 ETag；地图换新时 ETag 会不同。
+   * 还没准备好时这个网址是 not_found（也会开始准备），所以先用 useMap 或 whenMap 等它好。网址会过期，每次读之前重新调用，不要存起来。
+   * 显示地图的写法见 skill app-ui 的 maps.md。
+   */
+  mapUrl(name: string): string
+  /**
+   * 等到 maps 里的那一块可以读。正在准备时每两秒问一次，onProgress 拿到 0 到 1（下载开始后才有）。
+   * 拿不到时丢出 AinaError，message 可以直接显示。
+   */
+  whenMap(name: string, options?: WhenMapOptions): Promise<void>
   /** 任何一个节点有变、被删除或还原，就调用一次。 */
   watch(ids: NodeId[], onChange: () => void): () => void
   /** React hook：查一张表，数据有变时自动更新。只给编号就是数据库的第一张表。 */
   useRows(from: NodeId | { database: NodeId; table: string }, options?: QueryOptions): RowsState
   /** React hook：这个 APP 自己的文件，有变时自动更新。 */
   useFiles(options?: ListOptions): FilesState
+  /** React hook：maps 里的一块准备好了没。第一次问到之前是 preparing。失败后不再问，刷新页面会再试。 */
+  useMap(name: string): MapState
 }
 
 /**

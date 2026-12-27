@@ -27,7 +27,7 @@
     "": "1dc12dc2.34b56556"
   },
   "docs/guide/ja/install.md": {
-    "": "19b17606.e7dda646"
+    "": "daa79d23.3a62a567"
   },
   "docs/guide/ja/terminal.md": {
     "": "a1a912a0.2a19a580"
@@ -48,13 +48,13 @@
     "": "1dc12dc2.5e189c10"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "19b17606.6266dcea"
+    "": "daa79d23.42bf6238"
   },
   "docs/guide/zh-TW/terminal.md": {
     "": "a1a912a0.e2a45050"
   },
   "languages/en/sdk/src/types.ts": {
-    "": "0ceb1389.d5b014f0"
+    "": "ca801432.fdedff71"
   },
   "languages/en/server/src/apps/agents-guide.md": {
     "": "10b6d56b.a6893335"
@@ -87,7 +87,7 @@
     "": "d516158c.ac72aad5"
   },
   "languages/ja/sdk/src/types.ts": {
-    "": "0ceb1389.16be1459"
+    "": "ca801432.d42e0bc5"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
     "": "10b6d56b.45c86abf"
@@ -137,7 +137,7 @@
     "linkText": "98cfbb3d.9efe48a5",
     "linkText.refused": "138ffc08.270e0c35",
     "roleNames": "76038390.7dc04217",
-    "text.actions": "b5c911de.1a761063",
+    "text.actions": "676028f4.74d5b7d9",
     "text.addresses": "89cb8c45.baf272fb",
     "text.addresses.actions": "2a6b5a1f.dbca21b2",
     "text.addresses.problems": "85c2d4f6.21a378ae",
@@ -152,6 +152,7 @@
     "text.apps.backend": "f2540b97.0f379328",
     "text.apps.build": "ded68290.f5159270",
     "text.apps.build.connect": "7515ffeb.bd886475",
+    "text.apps.build.maps": "7e518677.39f3228a",
     "text.apps.build.styles": "b2e252cf.71600685",
     "text.apps.files": "c7e9234d.b9ecff09",
     "text.apps.git": "94e15f20.4d83e831",
@@ -159,6 +160,7 @@
     "text.apps.http": "3cb30f00.a34922e1",
     "text.apps.install": "692b5ee3.8e01bff9",
     "text.apps.issues": "aef59baa.58fa961f",
+    "text.apps.maps": "50993878.fe2e8c6f",
     "text.apps.packages": "399eb537.b2796c4a",
     "text.apps.packages.spent": "7c60d48f.1be05f0f",
     "text.apps.packages.stopped": "8ac911aa.85b013cd",
@@ -266,6 +268,8 @@
     "text.settings.items.files.max_mb": "fb651c65.1a4bb679",
     "text.settings.items.files.project_mb": "5ab807d8.05c75c83",
     "text.settings.items.language": "e71a7340.5a7cedeb",
+    "text.settings.items.maps.cache_mb": "5144df4a.7890aaab",
+    "text.settings.items.maps.on": "e9f0a0b4.2e3310ce",
     "text.settings.items.network.dns": "7fa6ba39.e5157bf5",
     "text.settings.items.network.timezone": "9ddaf13b.1cbfba1e",
     "text.settings.items.origins": "5f0d64e8.e73b9576",
@@ -338,7 +342,7 @@
     "linkText": "98cfbb3d.75167f83",
     "linkText.refused": "138ffc08.5ea54c80",
     "roleNames": "76038390.284325de",
-    "text.actions": "b5c911de.451cba0c",
+    "text.actions": "676028f4.2dfa8e52",
     "text.addresses": "89cb8c45.575e939e",
     "text.addresses.actions": "2a6b5a1f.d87317db",
     "text.addresses.problems": "85c2d4f6.2650fdbc",
@@ -353,6 +357,7 @@
     "text.apps.backend": "f2540b97.0abedece",
     "text.apps.build": "ded68290.e0ee1794",
     "text.apps.build.connect": "7515ffeb.8a476d88",
+    "text.apps.build.maps": "7e518677.62f31258",
     "text.apps.build.styles": "b2e252cf.d998553c",
     "text.apps.files": "c7e9234d.19d65453",
     "text.apps.git": "94e15f20.82d3aa02",
@@ -360,6 +365,7 @@
     "text.apps.http": "3cb30f00.5e5ec98f",
     "text.apps.install": "692b5ee3.d0c4cab3",
     "text.apps.issues": "aef59baa.4c696c3a",
+    "text.apps.maps": "50993878.f037dca2",
     "text.apps.packages": "399eb537.a21341e6",
     "text.apps.packages.spent": "7c60d48f.f1c790ae",
     "text.apps.packages.stopped": "8ac911aa.dba58f56",
@@ -467,6 +473,8 @@
     "text.settings.items.files.max_mb": "fb651c65.f116d3c3",
     "text.settings.items.files.project_mb": "5ab807d8.f9631a5a",
     "text.settings.items.language": "e71a7340.f089b0c5",
+    "text.settings.items.maps.cache_mb": "5144df4a.ded7b54f",
+    "text.settings.items.maps.on": "e9f0a0b4.438c57cb",
     "text.settings.items.network.dns": "7fa6ba39.e077493f",
     "text.settings.items.network.timezone": "9ddaf13b.456d1d4a",
     "text.settings.items.origins": "5f0d64e8.8628869d",

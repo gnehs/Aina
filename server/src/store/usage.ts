@@ -32,6 +32,7 @@ const elsewhere: Readonly<Record<Exclude<PlaceName, 'project'>, UsagePart>> = {
   ainaDb: 'other',
   masterKey: 'other',
   packages: 'other',
+  cache: 'other',
   preMigration: 'other',
   users: 'browser',
   workspaces: 'terminal',

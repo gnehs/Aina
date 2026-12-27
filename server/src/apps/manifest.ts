@@ -1,4 +1,5 @@
 import { type AppManifest, type BuildIssue, maxSites, outsideHost } from '../core/apps'
+import { type MapArea, mapLimits, readMapArea } from '../core/maps'
 import { explainIssues, NodeIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
 import type { ReadView } from '../gate/view'
@@ -12,7 +13,11 @@ export const ManifestSchema = z.strictObject({
   files: z.boolean().default(false),
   sites: z.array(z.string().max(253)).max(maxSites).default([]),
   connect: ConnectSchema,
+  /** Each entry is read by `readMapArea`, which says better what is wrong. */
+  maps: z.record(z.string(), z.unknown()).default({}),
 })
+/** A name goes into an address, and the SDK is asked for it. */
+const mapName = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/
 
 type Parsed = { ok: true; manifest: AppManifest } | { ok: false; issues: BuildIssue[] }
 
@@ -58,8 +63,24 @@ export function readManifest(file: string, source: string | null, view: ReadView
   for (const site of new Set(sites)) {
     if (!outsideHost(site, own)) issues.push(issue(t.badSite(site), at(site)))
   }
+  const declared = Object.entries(parsed.data.maps)
+  if (declared.length > mapLimits.perVersion) issues.push(issue(t.maps.tooMany(mapLimits.perVersion), at('"maps"')))
+  const maps: Record<string, MapArea> = {}
+  for (const [name, raw] of declared) {
+    const line = at(`"${name}"`) || null
+    if (!mapName.test(name)) {
+      issues.push(issue(t.maps.name(name.slice(0, 80)), line))
+      continue
+    }
+    const read = readMapArea(raw)
+    if ('problem' in read) issues.push(issue(t.maps.entry(name, read.problem), line))
+    else maps[name] = read.area
+  }
   if (issues.length) return { ok: false, issues }
   const unique = <T>(list: readonly T[]) => [...new Set(list)]
   const manifest = { read: unique(read), write: unique(write), files, sites: unique(sites) }
-  return { ok: true, manifest: { ...manifest, ...(connect && { connect }) } }
+  return {
+    ok: true,
+    manifest: { ...manifest, ...(connect && { connect }), ...(declared.length && { maps }) },
+  }
 }

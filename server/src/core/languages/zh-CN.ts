@@ -200,6 +200,8 @@ const words = {
     adminSetDisabled: '管理员：停用或启用一个账号。停用后他的登录和 AI 伙伴的 token 立刻失效。',
     adminSetAdmin: '管理员：设成或取消管理员。',
     adminSettings: '管理员：读取全站设置。',
+    adminMapCache: '管理员：看脱机地图的缓存多大、上限是多少。',
+    adminClearMapCache: '管理员：清空脱机地图的缓存。APP 要用时会重新下载。',
     adminUpdateSettings: '管理员：修改全站设置，例如关掉密码登录。',
     renameProject:
       '改项目名称，草稿和已启用的都可以。只有所有者本人和所有者的 AI 伙伴能改，AI 伙伴要对这个项目可以写入。',
@@ -513,6 +515,11 @@ const words = {
       'files.project_mb': {
         label: '每个项目的文件总量',
         help: '算磁盘上实际的大小，包括旧版本和已删除的文件。内容相同的只算一次',
+      },
+      'maps.on': { label: '脱机地图', help: 'APP 要哪一块地图，Aina 自己下载。关掉后不再下载，已经有的照常能用' },
+      'maps.cache_mb': {
+        label: '地图缓存的上限',
+        help: '所有项目共用。超过时从最久没用到的开始删，要用时再下载',
       },
       'browser.on': { label: '提供浏览器', help: '让 AI 伙伴和人在项目里用浏览器' },
       'browser.max': { label: '同时开着的浏览器', help: '所有人加起来' },
@@ -1474,6 +1481,18 @@ const words = {
     shortened: '有的内容太长，只给开头。要看某一行的完整内容，用 changeId 加上 row（那一行的 table 和 key）再查',
   },
   apps: {
+    /** What an app's page is told about a map it asked for (actions/map-cache.ts). */
+    maps: {
+      off: '管理员关掉了脱机地图',
+      noTool: '这台 Aina 没有切地图的工具（pmtiles）',
+      unreachable: '连不到地图数据的网站，等一下再试',
+      unreadable: '下载到的地图数据读不出来，等一下再试',
+      tooLarge: (mb: number, max: number) => `这块地图约 ${mb} MB，上限是 ${max} MB。把 bbox 改小或 maxzoom 改低`,
+      diskFull: '服务器的磁盘空间不够',
+      tooLong: '下载太久了，已经停掉',
+      stopped: '下载被停掉了',
+      undeclared: '这一版的 aina.json 没有声明这块地图',
+    },
     /** The server side of apps (docs/decisions/28). */
     backend: {
       /** A build or a publish that could not try the program out. `detail` is what was said while loading. */
@@ -1676,6 +1695,19 @@ ${lines}`,
       tooLarge: '程序和图片加起来太大了',
       badSite: (site: string) =>
         `aina.json 的 sites 只收外部网站的主机名称，例如 tiles.example.com：小写，不含 https://、路径、端口和 *，不能是 IP、localhost 或 Aina 自己。“${site.slice(0, 80)}”不行`,
+      maps: {
+        tooMany: (max: number) => `aina.json 的 maps 最多 ${max} 块`,
+        name: (name: string) =>
+          `aina.json 的 maps 里“${name}”不能当名称。用英文字母开头的字母和数字、_ 和 -，最多 40 字`,
+        entry: (name: string, problem: string) => `aina.json 的 maps.${name}：${problem}`,
+        shape: '写成 { "bbox": [西, 南, 东, 北] }，四个数字，经度在纬度前面，例如 [135.72, 34.95, 135.79, 35.02]',
+        unknown: (keys: string) => `拿掉 ${keys}，只有 bbox 和 maxzoom`,
+        swapped: '经度和纬度好像写反了。顺序是 [西, 南, 东, 北]，例如 [135.72, 34.95, 135.79, 35.02]',
+        longitude: '西和东要在 -180 到 180 之间',
+        southNorth: '南（第二个数字）要小于北（第四个）',
+        westEast: '西（第一个数字）要小于东（第三个）。跨过 180 度的区域要分成两块',
+        maxzoom: (max: number) => `maxzoom 是 0 到 ${max} 的整数。不写就是 ${max}，也是最多`,
+      },
       manifestMissing: '缺少 aina.json。至少要写 { "read": [], "write": [] }',
       manifestJson: (message: string) => `aina.json 不是正确的 JSON：${message}`,
       manifestShape: (path: string, message: string) => `aina.json 的 ${path}：${message}`,
