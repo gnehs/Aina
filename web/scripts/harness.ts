@@ -3,7 +3,7 @@
  * own, a page that reports every console error, an MCP client, steps and the pictures they leave.
  */
 import { type ChildProcess, spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -12,6 +12,7 @@ import {
   type Browser,
   type BrowserContext,
   type BrowserContextOptions,
+  type BrowserType,
   type CDPSession,
   chromium,
   type Frame,
@@ -107,6 +108,13 @@ export async function removeSamples(page: Page): Promise<void> {
   await page.goto(home)
 }
 
+/**
+ * Someone beside 小安 in this context goes without the two sample projects, which take an app to be built and are
+ * made one after the other for all who come. The app is told what it is told when they were made long ago.
+ */
+export const withoutSamples = (context: BrowserContext): Promise<unknown> =>
+  context.route('**/api/actions/account.start', (route) => route.fulfill({ json: { ok: true, value: { open: null } } }))
+
 /** Makes the first account, 小安, and leaves her in an empty workspace. */
 export async function signUp(page: Page, setup: string): Promise<void> {
   await page.goto(setup)
@@ -119,13 +127,20 @@ export async function signUp(page: Page, setup: string): Promise<void> {
 
 /**
  * A server and a browser that a track has to itself, the clipboard included, so that it sees nothing of the
- * tracks beside it, in its pictures neither. Nobody is signed up yet. Both are there until the check ends.
+ * tracks beside it, in its pictures neither. Nobody is signed up yet, unless it starts from a copy of `data`, the
+ * folder of one that was stopped: what every track needs is then made once. Both are there until the check ends.
  */
 export async function startWorkspace(
   port: number,
-  { env = {}, launch = {} }: { env?: Record<string, string>; launch?: LaunchOptions } = {},
+  {
+    env = {},
+    launch = {},
+    engine = chromium,
+    data,
+  }: { env?: Record<string, string>; launch?: LaunchOptions; engine?: BrowserType; data?: string } = {},
 ) {
   const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-'))
+  if (data) cpSync(data, dataDir, { recursive: true })
   let server = startServer(dataDir, port, env)
   // Also when a track goes wrong between two steps, which ends the check at once. The browser ends by itself.
   process.on('exit', () => {
@@ -133,8 +148,8 @@ export async function startWorkspace(
     rmSync(dataDir, { recursive: true, force: true })
   })
   const [setup, browser] = await Promise.all([
-    setupLink(server),
-    chromium.launch({ args: ['--proxy-server=direct://'], ...launch }),
+    data ? server.ready.then(() => '') : setupLink(server),
+    engine.launch({ ...(engine === chromium && { args: ['--proxy-server=direct://'] }), ...launch }),
   ])
   const stop = () => stopServer(server)
   /** Once more on the same data, after a stop. */
