@@ -138,7 +138,9 @@ export async function startWorkspace(
     server = startServer(dataDir, port, env)
     await server.ready
   }
-  return { base: `http://localhost:${port}`, setup, browser, dataDir, stop, start }
+  /** What the server has said since it was last started. */
+  const log = () => server.log()
+  return { base: `http://localhost:${port}`, setup, browser, dataDir, log, stop, start }
 }
 
 /**
