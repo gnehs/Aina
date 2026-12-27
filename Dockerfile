@@ -65,6 +65,10 @@ RUN mkdir -p /leaves/assets && cd web/dist/assets && for f in *; do \
 		for g in "$f" "$f.gz" "$f.br"; do [ ! -f "$g" ] || mv "$g" /leaves/assets/; done; \
 	done
 
+# go-pmtiles, which cuts the pieces of the world apps declare out of the map data (docs/decisions/79). One
+# static program, for the kind of machine that runs it.
+FROM protomaps/go-pmtiles:v1.31.2@sha256:06574f01f55a78f78f887bc7ebf729a5c093c0d6e17d9876300cfcb0758b59d3 AS pmtiles
+
 # Debian as of DEBIAN_SNAPSHOT, with its security updates. `aina-apt` installs from there and removes
 # what is different each time: lists, logs, caches and the random number of the machine.
 FROM oven/bun:${BUN_VERSION}-slim@${BUN_SLIM_DIGEST} AS debian
@@ -199,6 +203,8 @@ USER 0:0
 RUN aina-apt install -y --no-install-recommends git && mkdir /data && chown 1000:1000 /data
 WORKDIR /app
 ENV AINA_DATA=/data PORT=3000
+# Before what changes with Aina, so that an update does not fetch it again.
+COPY --from=pmtiles /go-pmtiles /usr/local/bin/pmtiles
 COPY --from=prod-layers /big node_modules/
 COPY --from=prod-layers /app/node_modules node_modules
 COPY --from=prod-deps /app/server/node_modules server/node_modules
@@ -245,6 +251,8 @@ RUN echo "packages as of $ALPINE_REFRESH" && apk upgrade --no-cache && apk add -
 ENV NODE_ENV=production
 WORKDIR /app
 ENV AINA_DATA=/data PORT=3000
+# Before what changes with Aina, so that an update does not fetch it again.
+COPY --from=pmtiles /go-pmtiles /usr/local/bin/pmtiles
 COPY --from=prod-layers /big node_modules/
 COPY --from=prod-layers /app/node_modules node_modules
 COPY --from=prod-deps /app/server/node_modules server/node_modules
