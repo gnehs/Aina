@@ -57,7 +57,7 @@
     "": "ca801432.fdedff71"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "32fc46d0.72904f52"
+    "": "d5d98811.71795c17"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.24910682"
@@ -66,7 +66,7 @@
     "": "0e0b7859.4c3a31fd"
   },
   "languages/en/skills/app-ui/maps.md": {
-    "": "181d0610.5c6a3605"
+    "": "6f38d3fc.a174e4de"
   },
   "languages/en/skills/build-app/SKILL.md": {
     "": "bed9a524.30c4c02e"
@@ -87,7 +87,7 @@
     "": "670d8fb8.bfacf351"
   },
   "languages/en/ui/examples/map.tsx": {
-    "": "fbcc41eb.e935e559"
+    "": "0ae7573e.d25dfb99"
   },
   "languages/en/ui/src/types.ts": {
     "": "d516158c.ac72aad5"
@@ -96,7 +96,7 @@
     "": "ca801432.d42e0bc5"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "32fc46d0.c08124c2"
+    "": "d5d98811.abdc023a"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.ba1e1069"
@@ -105,7 +105,7 @@
     "": "0e0b7859.9d359b9d"
   },
   "languages/ja/skills/app-ui/maps.md": {
-    "": "181d0610.d49cfa1d"
+    "": "6f38d3fc.147aa738"
   },
   "languages/ja/skills/build-app/SKILL.md": {
     "": "bed9a524.99e08792"
@@ -126,7 +126,7 @@
     "": "670d8fb8.b18d26ba"
   },
   "languages/ja/ui/examples/map.tsx": {
-    "": "fbcc41eb.e702820e"
+    "": "0ae7573e.3ceac4d9"
   },
   "languages/ja/ui/src/types.ts": {
     "": "d516158c.05805874"
@@ -164,7 +164,7 @@
     "text.apps.backend": "f2540b97.0f379328",
     "text.apps.build": "ded68290.f5159270",
     "text.apps.build.connect": "7515ffeb.bd886475",
-    "text.apps.build.maps": "7e518677.39f3228a",
+    "text.apps.build.maps": "1dea1837.25451c25",
     "text.apps.build.styles": "b2e252cf.71600685",
     "text.apps.files": "c7e9234d.b9ecff09",
     "text.apps.git": "94e15f20.4d83e831",
@@ -369,7 +369,7 @@
     "text.apps.backend": "f2540b97.0abedece",
     "text.apps.build": "ded68290.e0ee1794",
     "text.apps.build.connect": "7515ffeb.8a476d88",
-    "text.apps.build.maps": "7e518677.62f31258",
+    "text.apps.build.maps": "1dea1837.bfd8fb63",
     "text.apps.build.styles": "b2e252cf.d998553c",
     "text.apps.files": "c7e9234d.19d65453",
     "text.apps.git": "94e15f20.82d3aa02",
