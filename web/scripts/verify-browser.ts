@@ -17,30 +17,32 @@
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-browser.ts    when the default port is taken
  */
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { chromium, type Locator, type Page } from 'playwright'
 import { openDb } from '../../server/src/store/sqlite'
-import { calm, checkIconsOpaque, dismissToasts, pressableHeight, removeSamples, takePicture } from './harness'
+import {
+  assert,
+  call,
+  calm,
+  checkIconsOpaque,
+  checkNoOverflow,
+  connect,
+  createScript,
+  dismissToasts,
+  must,
+  pressableHeight,
+  removeSamples,
+  setupLink,
+  startServer,
+  stopServer,
+  tool,
+} from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
-const WEB = new URL('..', import.meta.url).pathname
-const REPO = join(WEB, '..')
-const OUT = join(WEB, 'out', 'browser')
-const ASSETS = join(REPO, 'docs/decisions/assets')
 const PORT = Number(process.env.VERIFY_PORT ?? 3985)
 const BASE = `http://localhost:${PORT}`
 const PROJECT = '新家佈置'
@@ -51,42 +53,37 @@ const SAID = 'lamp-serial-7731'
 const PASSWORD = 'horse-7-電池-staple'
 const PASSPORT = 'X31415926'
 
-/** The server going away at the end, and this script reading pixels of the picture. */
-const EXPECTED =
-  /willReadFrequently|WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/
-
-const PUBLISH: Record<string, string> = {
-  empty: 'browser-empty',
-  settings: 'browser-settings',
-  watching: 'browser-watching',
-  'agent-phone': 'browser-agent-phone',
-  press: 'browser-press',
-  paused: 'browser-paused',
-  help: 'browser-help',
-  control: 'browser-control',
-  approval: 'browser-approval',
-  chooser: 'browser-chooser',
-  others: 'browser-others',
-  filled: 'browser-own-tab',
-  'menu-link': 'browser-menu',
-  'devtools-console': 'browser-devtools-console',
-  'devtools-network': 'browser-devtools-network',
-  'devtools-dark': 'browser-devtools-dark',
-  'mobile-devtools': 'browser-mobile-devtools',
-  'own-page': 'browser-own-page',
-  'own-page-taken': 'browser-own-page-taken',
-  'own-page-mobile': 'browser-own-page-mobile',
-  'desktop-dark': 'browser-desktop-dark',
-  'mobile-dark': 'browser-mobile-dark',
-  'mobile-control': 'browser-mobile-control',
-  'mobile-details': 'browser-mobile-details',
-}
-
-type StepResult = { step: string; ok: boolean; detail?: string }
-
-function assert(cond: unknown, message: string): asserts cond {
-  if (!cond) throw new Error(message)
-}
+const { out, step, open, shot, measured, finish } = createScript({
+  name: 'browser',
+  // The server going away at the end, and this script reading pixels of the picture.
+  expected: /willReadFrequently|WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/,
+  pictures: {
+    empty: 'browser-empty',
+    settings: 'browser-settings',
+    watching: 'browser-watching',
+    'agent-phone': 'browser-agent-phone',
+    press: 'browser-press',
+    paused: 'browser-paused',
+    help: 'browser-help',
+    control: 'browser-control',
+    approval: 'browser-approval',
+    chooser: 'browser-chooser',
+    others: 'browser-others',
+    filled: 'browser-own-tab',
+    'menu-link': 'browser-menu',
+    'devtools-console': 'browser-devtools-console',
+    'devtools-network': 'browser-devtools-network',
+    'devtools-dark': 'browser-devtools-dark',
+    'mobile-devtools': 'browser-mobile-devtools',
+    'own-page': 'browser-own-page',
+    'own-page-taken': 'browser-own-page-taken',
+    'own-page-mobile': 'browser-own-page-mobile',
+    'desktop-dark': 'browser-desktop-dark',
+    'mobile-dark': 'browser-mobile-dark',
+    'mobile-control': 'browser-mobile-control',
+    'mobile-details': 'browser-mobile-details',
+  },
+})
 
 /** A page the agent writes. With a column that is not there, adding up the prices goes wrong. */
 const budgetPage = (database: string, column: string) => `import { type Me, me, useRows } from '@aina/sdk'
@@ -236,92 +233,6 @@ const shop = Bun.serve({
 })
 const SITE = `http://localhost:${shop.port}`
 
-type Server = { proc: ChildProcess; log: () => string; ready: Promise<void> }
-function startServer(): Server {
-  const proc = spawn('bun', ['server/src/main.ts'], {
-    cwd: REPO,
-    env: {
-      ...process.env,
-      AINA_DATA: dataDir,
-      PORT: String(PORT),
-      AINA_ORIGIN: BASE,
-      AINA_BROWSER_ALLOW_PRIVATE: `localhost:${shop.port}`,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  let log = ''
-  const ready = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`the server did not start:\n${log}`)), 15000)
-    const onData = (chunk: Buffer) => {
-      log += chunk.toString()
-      if (!log.includes('listening on')) return
-      clearTimeout(timer)
-      resolve()
-    }
-    proc.stdout?.on('data', onData)
-    proc.stderr?.on('data', onData)
-  })
-  return { proc, log: () => log, ready }
-}
-
-const stopServer = (s: Server) =>
-  new Promise<void>((resolve) => {
-    if (s.proc.exitCode !== null || s.proc.signalCode !== null) return resolve()
-    s.proc.once('exit', () => resolve())
-    s.proc.kill()
-  })
-
-const consoleErrors: string[] = []
-let expectedHttp = 0
-
-type Viewer = { page: Page; context: BrowserContext; cdp: CDPSession }
-async function open(
-  browser: Browser,
-  opts: { mobile?: boolean; dark?: boolean; state?: Awaited<ReturnType<BrowserContext['storageState']>> } = {},
-): Promise<Viewer> {
-  const mobile = opts.mobile ?? false
-  const context = await browser.newContext({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 860 },
-    colorScheme: opts.dark ? 'dark' : 'light',
-    isMobile: mobile,
-    hasTouch: mobile,
-    deviceScaleFactor: 1,
-    locale: 'zh-TW',
-    timezoneId: 'Asia/Taipei',
-    ...(opts.state ? { storageState: opts.state } : {}),
-  })
-  await context.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      console.error(`CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber}`)
-    })
-  })
-  const page = await context.newPage()
-  page.setDefaultTimeout(10000)
-  page.on('console', (m) => {
-    if (m.type() !== 'error' && m.type() !== 'warning') return
-    if (EXPECTED.test(m.text())) expectedHttp++
-    else consoleErrors.push(`${m.type()}: ${m.text()}`)
-  })
-  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
-  return { page, context, cdp: await context.newCDPSession(page) }
-}
-
-const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`))
-
-async function checkNoOverflow(page: Page, selector: string): Promise<void> {
-  const over = await page.evaluate((sel) => {
-    const out: string[] = []
-    for (const root of document.querySelectorAll(sel)) {
-      for (const el of root.querySelectorAll('*')) {
-        const r = el.getBoundingClientRect()
-        if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName.toLowerCase()}.${el.className}`)
-      }
-    }
-    return out.slice(0, 5)
-  }, selector)
-  assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
-}
-
 /** Where an agent's request for help is, and the page's room, once it has stopped moving. */
 async function helpCard(page: Page) {
   const card = page.locator('.browser-card')
@@ -358,62 +269,6 @@ async function checkOverPage(page: Page) {
   assert(card.y + card.height <= stage.y + stage.height, 'the card goes past the foot of the page')
   assert(take.x >= dismiss.x + dismiss.width, 'taking over is not at the far end')
   return found
-}
-
-/** One action through the same endpoint the app uses, as the signed-in person. */
-async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
-  const r = await page.evaluate(
-    async ([n, i]) => {
-      const res = await fetch(`/api/actions/${n}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(i),
-      })
-      return res.text()
-    },
-    [name, input] as const,
-  )
-  const out = JSON.parse(r) as Outcome<T>
-  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
-  return out.value
-}
-
-async function connect(url: string, token: string): Promise<Client> {
-  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
-  const transport = new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
-  })
-  await client.connect(transport)
-  return client
-}
-
-type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
-type ToolText = { content: { type: string; text: string }[] }
-
-async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<Outcome<T>> {
-  const r = (await client.callTool({ name, arguments: args })) as ToolText
-  return JSON.parse(r.content.map((c) => c.text).join('')) as Outcome<T>
-}
-const must = <T>(o: Outcome<T>): T => {
-  if (!o.ok) throw new Error(`${o.error.code} ${o.error.message}`)
-  return o.value
-}
-
-const steps: StepResult[] = []
-let broken = false
-async function step(page: Page, name: string, fn: () => Promise<void>) {
-  if (broken) {
-    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
-    return
-  }
-  try {
-    await fn()
-    steps.push({ step: name, ok: true })
-  } catch (e) {
-    broken = true
-    await shot(page, 'failure').catch(() => undefined)
-    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
-  }
 }
 
 type Read = { tab: string; url: string; page: string; title: string }
@@ -506,17 +361,9 @@ const chromiums = () =>
     .split('\n')
     .filter((l) => l.includes(`--user-data-dir=${dataDir}`)).length
 
-const server = startServer()
-let failed = false
-rmSync(OUT, { recursive: true, force: true })
-mkdirSync(OUT, { recursive: true })
-const measured: string[] = []
+const server = startServer(dataDir, PORT, { AINA_BROWSER_ALLOW_PRIVATE: `localhost:${shop.port}` })
 try {
-  await server.ready
-  const setupLink = () => server.log().match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
-  for (let i = 0; i < 50 && !setupLink(); i++) await new Promise((r) => setTimeout(r, 100))
-  const setup = setupLink()
-  assert(setup, 'no setup link in the startup log')
+  const setup = await setupLink(server)
   const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
   const ann = await open(browser)
   const { page } = ann
@@ -644,7 +491,7 @@ try {
       took.push((await turned(page, at)).at - at)
       if (i === 0) {
         assert(await page.locator('.browser-point').count(), 'no ring where it pressed')
-        await page.screenshot({ path: join(OUT, 'press.png') })
+        await page.screenshot({ path: join(out, 'press.png') })
       }
     }
     measured.push(`agent calls browser_act → the press shows on the person's screen: ${took.join(', ')} ms`)
@@ -845,7 +692,7 @@ try {
     }
     const picture = looked.content.find((c) => c.type === 'image')?.data
     assert(picture, 'no picture')
-    await Bun.write(join(OUT, 'fill-agent-sees.jpg'), Buffer.from(picture, 'base64'))
+    await Bun.write(join(out, 'fill-agent-sees.jpg'), Buffer.from(picture, 'base64'))
     assert(!heard.some((h) => h.includes(PASSPORT)), 'the agent was told the number')
     await log.getByText('我的護照').first().waitFor()
     await shot(page, 'fill-done')
@@ -1467,30 +1314,4 @@ try {
   await shop.stop(true)
   rmSync(work, { recursive: true, force: true })
 }
-const okCount = steps.filter((s) => s.ok).length
-console.log(
-  `\nbrowser: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
-)
-for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
-for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
-for (const m of measured) console.log(`  MEASURE ${m}`)
-if (okCount !== steps.length || consoleErrors.length) failed = true
-mkdirSync(ASSETS, { recursive: true })
-for (const [from, to] of Object.entries(PUBLISH)) {
-  const src = join(OUT, `${from}.png`)
-  try {
-    statSync(src)
-  } catch {
-    console.log(`  ASSET missing ${from}.png`)
-    failed = true
-    continue
-  }
-  const dest = join(ASSETS, `${to}.png`)
-  copyFileSync(src, dest)
-  const kb = statSync(dest).size / 1024
-  if (kb > 200) {
-    console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
-    failed = true
-  }
-}
-process.exit(failed ? 1 : 0)
+finish()

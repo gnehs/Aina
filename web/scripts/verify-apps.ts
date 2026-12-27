@@ -15,43 +15,63 @@
  * The hostile page also runs in WebKit, where it is installed (bunx playwright install webkit).
  * VERIFY_ENGINES=webkit makes a missing one a failure.
  */
-import { type ChildProcess, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { type Browser, type BrowserContext, chromium, type Frame, type Page, webkit } from 'playwright'
 import {
   access,
+  assert,
+  call,
   checkIconsOpaque,
+  checkNoOverflow,
+  connect,
+  createScript,
   openDetails as detailsOf,
   dismissToasts,
   fromVersion,
   lookAgain,
+  must,
   pressableHeight,
   removeSamples,
-  takePicture,
+  setupLink,
+  startServer,
+  stopServer,
+  tool,
   toPage,
 } from './harness'
 
-const WEB = new URL('..', import.meta.url).pathname
-const REPO = join(WEB, '..')
-const OUT = join(WEB, 'out', 'apps')
-const ASSETS = join(REPO, 'docs/decisions/assets')
 const PORT = Number(process.env.VERIFY_PORT ?? 3980)
 const BASE = `http://localhost:${PORT}`
 const PROJECT = '京都旅行'
 const AGENT = 'Rakazo'
 const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-password-1' }
 
-/**
- * Statuses the pages get on purpose: no login yet or one that ended, and an app that may not be opened.
- * And Chromium's advice about iframes, which it also gives for a page that sandboxes itself.
- */
-const EXPECTED = /Failed to load resource: the server responded with a status of (401|404)/
+const { out, step, open, shot, measured, finish } = createScript({
+  name: 'apps',
+  // Statuses the pages get on purpose: no login yet or one that ended, and an app that may not be opened.
+  expected: /Failed to load resource: the server responded with a status of (401|404)/,
+  pictures: {
+    'access-confirm': 'apps-access-confirm',
+    'access-link': 'apps-access-link',
+    'access-added': 'apps-access-added',
+    'access-more': 'apps-access-more',
+    'access-mobile-dark': 'apps-access-mobile-dark',
+    guest: 'apps-guest',
+    empty: 'apps-new',
+    request: 'apps-request',
+    publish: 'apps-publish',
+    app: 'apps-page',
+    failed: 'apps-build-failed',
+    versions: 'apps-versions',
+    'mobile-dark': 'apps-mobile-dark',
+    'mobile-app': 'apps-page-mobile-dark',
+  },
+})
 
 /** WebKit, to try the hostile page in too, or nothing and a line that says so. */
 async function otherEngines(): Promise<{ name: string; browser: Browser }[]> {
@@ -65,29 +85,6 @@ async function otherEngines(): Promise<{ name: string; browser: Browser }[]> {
   assert(!required.length, `${name} is not installed`)
   measured.push(`惡意 APP 沒有在 ${name} 裡試：沒有安裝`)
   return []
-}
-
-const PUBLISH: Record<string, string> = {
-  'access-confirm': 'apps-access-confirm',
-  'access-link': 'apps-access-link',
-  'access-added': 'apps-access-added',
-  'access-more': 'apps-access-more',
-  'access-mobile-dark': 'apps-access-mobile-dark',
-  guest: 'apps-guest',
-  empty: 'apps-new',
-  request: 'apps-request',
-  publish: 'apps-publish',
-  app: 'apps-page',
-  failed: 'apps-build-failed',
-  versions: 'apps-versions',
-  'mobile-dark': 'apps-mobile-dark',
-  'mobile-app': 'apps-page-mobile-dark',
-}
-
-type StepResult = { step: string; ok: boolean; detail?: string }
-
-function assert(cond: unknown, message: string): asserts cond {
-  if (!cond) throw new Error(message)
 }
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-apps-'))
@@ -107,154 +104,12 @@ await new Promise<void>((r) => visited.listen(0, '127.0.0.1', r))
 const visitedAt = visited.address()
 const VISITED = `localhost:${typeof visitedAt === 'object' && visitedAt ? visitedAt.port : 0}`
 
-type Server = { proc: ChildProcess; log: () => string; ready: Promise<void> }
-function startServer(): Server {
-  const proc = spawn('bun', ['server/src/main.ts'], {
-    cwd: REPO,
-    env: {
-      ...process.env,
-      AINA_DATA: dataDir,
-      PORT: String(PORT),
-      AINA_ORIGIN: BASE,
-      AINA_BROWSER_ALLOW_PRIVATE: VISITED,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  let log = ''
-  const ready = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`the server did not start:\n${log}`)), 15000)
-    const onData = (chunk: Buffer) => {
-      log += chunk.toString()
-      if (!log.includes('listening on')) return
-      clearTimeout(timer)
-      resolve()
-    }
-    proc.stdout?.on('data', onData)
-    proc.stderr?.on('data', onData)
-  })
-  return { proc, log: () => log, ready }
-}
-
-const stopServer = (s: Server) =>
-  new Promise<void>((resolve) => {
-    if (s.proc.exitCode !== null || s.proc.signalCode !== null) return resolve()
-    s.proc.once('exit', () => resolve())
-    s.proc.kill()
-  })
-
-const consoleErrors: string[] = []
-let expectedHttp = 0
-
-type Viewer = { page: Page; context: BrowserContext }
-async function open(
-  browser: Browser,
-  opts: { mobile?: boolean; state?: Awaited<ReturnType<BrowserContext['storageState']>> } = {},
-): Promise<Viewer> {
-  const mobile = opts.mobile ?? false
-  const context = await browser.newContext({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 860 },
-    colorScheme: mobile ? 'dark' : 'light',
-    isMobile: mobile,
-    hasTouch: mobile,
-    deviceScaleFactor: 1,
-    locale: 'zh-TW',
-    timezoneId: 'Asia/Taipei',
-    ...(opts.state ? { storageState: opts.state } : {}),
-  })
-  await context.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      console.error(`CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber}`)
-    })
-  })
-  const page = await context.newPage()
-  page.setDefaultTimeout(10000)
-  page.on('console', (m) => {
-    if (m.type() !== 'error' && m.type() !== 'warning') return
-    if (EXPECTED.test(m.text())) expectedHttp++
-    else consoleErrors.push(`${m.type()}: ${m.text()}`)
-  })
-  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`))
-  return { page, context }
-}
-
-const shot = (page: Page, name: string) => takePicture(page, join(OUT, `${name}.png`))
-
 /** The app in a page of its own: Aina's page around it holds nothing but the frame. */
 const inApp = (tab: Page) => tab.frameLocator('iframe.app-alone')
 async function appFrame(page: Page): Promise<Frame> {
   const frame = await (await page.waitForSelector('iframe')).contentFrame()
   assert(frame, 'no app in a frame')
   return frame
-}
-
-async function checkNoOverflow(page: Page | Frame, selector: string): Promise<void> {
-  const over = await page.evaluate((sel) => {
-    const out: string[] = []
-    for (const root of document.querySelectorAll(sel)) {
-      for (const el of root.querySelectorAll('*')) {
-        const r = el.getBoundingClientRect()
-        if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName.toLowerCase()}.${el.className}`)
-      }
-    }
-    return out.slice(0, 5)
-  }, selector)
-  assert(over.length === 0, `overflows the viewport: ${over.join(', ')}`)
-}
-
-/** One action through the same endpoint the app uses, as the signed-in person. */
-async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
-  const r = await page.evaluate(
-    async ([n, i]) => {
-      const res = await fetch(`/api/actions/${n}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(i),
-      })
-      return res.text()
-    },
-    [name, input] as const,
-  )
-  const out = JSON.parse(r) as Outcome<T>
-  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
-  return out.value
-}
-
-async function connect(url: string, token: string): Promise<Client> {
-  const client = new Client({ name: 'aina-verify', version: '1.0.0' })
-  const transport = new StreamableHTTPClientTransport(new URL(url), {
-    requestInit: { headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'aina-verify/1.0' } },
-  })
-  await client.connect(transport)
-  return client
-}
-
-type Outcome<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
-type ToolText = { content: { type: string; text: string }[] }
-
-async function tool<T>(client: Client, name: string, args: Record<string, unknown>): Promise<Outcome<T>> {
-  const r = (await client.callTool({ name, arguments: args })) as ToolText
-  return JSON.parse(r.content.map((c) => c.text).join('')) as Outcome<T>
-}
-const must = <T>(o: Outcome<T>): T => {
-  if (!o.ok) throw new Error(`${o.error.code} ${o.error.message}`)
-  return o.value
-}
-
-const steps: StepResult[] = []
-let broken = false
-async function step(page: Page, name: string, fn: () => Promise<void>) {
-  if (broken) {
-    steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
-    return
-  }
-  try {
-    await fn()
-    steps.push({ step: name, ok: true })
-  } catch (e) {
-    broken = true
-    for (const [i, p] of page.context().pages().entries()) await shot(p, `failure-${i}`).catch(() => undefined)
-    steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
-  }
 }
 
 type Built = { buildId: string; number: number | null; previewUrl: string | null; live: boolean }
@@ -515,11 +370,7 @@ Object.assign(window, { leave: (to: string) => {
 } })
 `
 
-const server = startServer()
-let failed = false
-rmSync(OUT, { recursive: true, force: true })
-mkdirSync(OUT, { recursive: true })
-const measured: string[] = []
+const server = startServer(dataDir, PORT, { AINA_BROWSER_ALLOW_PRIVATE: VISITED })
 
 /** The outside: a site and a STUN server that write down whoever comes. */
 const visits: string[] = []
@@ -546,11 +397,7 @@ stun.on('message', () => packets++)
 await new Promise<void>((r) => stun.bind(0, '127.0.0.1', r))
 
 try {
-  await server.ready
-  const setupLink = () => server.log().match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
-  for (let i = 0; i < 50 && !setupLink(); i++) await new Promise((r) => setTimeout(r, 100))
-  const setup = setupLink()
-  assert(setup, 'no setup link in the startup log')
+  const setup = await setupLink(server)
   const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
   const ann = await open(browser)
   const { page } = ann
@@ -737,7 +584,7 @@ try {
         })
       }, width)
       assert(lines.length === 2 && lines.every((n) => n === 1), `lines at ${width || 'full width'}: ${lines}`)
-      await dialog.screenshot({ path: join(OUT, `publish-long-${width || 'full'}.png`) })
+      await dialog.screenshot({ path: join(out, `publish-long-${width || 'full'}.png`) })
     }
     await dialog.getByRole('button', { name: '上線', exact: true }).click()
     await liveIs(2)
@@ -949,7 +796,7 @@ try {
     await liveIs(2)
     await toPage(details, 'access')
 
-    const phone = await open(browser, { mobile: true, state: await page.context().storageState() })
+    const phone = await open(browser, { mobile: true, dark: true, state: await page.context().storageState() })
     await phone.page.goto(nodeUrl())
     await phone.page.getByRole('button', { name: '詳細資訊', exact: true }).tap()
     await toPage(phone.page.locator('#node-details'), 'access')
@@ -1098,7 +945,7 @@ try {
         if (said) results = JSON.parse(said)
       }
       assert(results, 'the page an agent tries out never finished')
-      writeFileSync(join(OUT, 'hostile-agent.json'), JSON.stringify(results, null, 1))
+      writeFileSync(join(out, 'hostile-agent.json'), JSON.stringify(results, null, 1))
       refusals('agent', results)
       const count = Object.keys(results).length
       assert(count > 70, `only ${count} ways were tried`)
@@ -1138,7 +985,7 @@ try {
         const app = await appFrame(tab)
         const results: Record<string, string> = JSON.parse(await app.locator('#results').innerText({ timeout: 60000 }))
         count = Object.keys(results).length
-        writeFileSync(join(OUT, `hostile-${engine}-${how}.json`), JSON.stringify(results, null, 1))
+        writeFileSync(join(out, `hostile-${engine}-${how}.json`), JSON.stringify(results, null, 1))
         await shot(tab, `hostile-${engine}-${how}`)
         const is = refusals(`${engine} ${how}`, results)
         is('parent-page', /^refused/)
@@ -1213,7 +1060,7 @@ try {
   })
 
   await step(page, '手機、深色：節點頁和 APP 都不超出畫面，icon 不透明', async () => {
-    const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     const m = phone.page
     await m.goto(nodeUrl())
     await m.getByRole('button', { name: '詳細資訊', exact: true }).tap()
@@ -1360,30 +1207,4 @@ try {
   stun.close()
   rmSync(work, { recursive: true, force: true })
 }
-const okCount = steps.filter((s) => s.ok).length
-console.log(
-  `\napps: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
-)
-for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
-for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
-for (const m of measured) console.log(`  MEASURE ${m}`)
-if (okCount !== steps.length || consoleErrors.length) failed = true
-mkdirSync(ASSETS, { recursive: true })
-for (const [from, to] of Object.entries(PUBLISH)) {
-  const src = join(OUT, `${from}.png`)
-  try {
-    statSync(src)
-  } catch {
-    console.log(`  ASSET missing ${from}.png`)
-    failed = true
-    continue
-  }
-  const dest = join(ASSETS, `${to}.png`)
-  copyFileSync(src, dest)
-  const kb = statSync(dest).size / 1024
-  if (kb > 200) {
-    console.log(`  ASSET ${to}.png is ${kb.toFixed(0)} KB, over the 200 KB limit`)
-    failed = true
-  }
-}
-process.exit(failed ? 1 : 0)
+finish()
