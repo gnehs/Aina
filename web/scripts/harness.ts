@@ -341,24 +341,37 @@ export function createScript(script: {
   mkdirSync(out, { recursive: true })
   const consoleErrors: string[] = []
   let expectedHttp = 0
-  type StepResult = { step: string; ok: boolean; detail?: string }
-  const steps: StepResult[] = []
+  type StepResult = { step: string; ok: boolean; detail?: string; ms?: number }
   const measured: string[] = []
-  let broken = false
-  async function step(page: Page, name: string, fn: () => Promise<void>) {
-    if (broken) {
-      steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
-      return
-    }
-    try {
-      await fn()
-      steps.push({ step: name, ok: true })
-    } catch (e) {
-      broken = true
-      await shot(page, 'failure').catch(() => undefined)
-      steps.push({ step: name, ok: false, detail: (e as Error).message.replace(/\s+/g, ' ').slice(0, 400) })
+  const tracks: StepResult[][] = []
+  type Step = (page: Page, name: string, fn: () => Promise<void>) => Promise<void>
+  /**
+   * A row of steps that build on each other. Those of another track need nothing of them and may run at the
+   * same time. One that fails leaves out the rest of its own track only. Reported in the order they are made.
+   */
+  function track(): Step {
+    const steps: StepResult[] = []
+    const failure = tracks.length ? `failure-${tracks.length + 1}` : 'failure'
+    tracks.push(steps)
+    let broken = false
+    return async (page, name, fn) => {
+      if (broken) {
+        steps.push({ step: name, ok: false, detail: 'skipped after an earlier failure' })
+        return
+      }
+      const start = Date.now()
+      try {
+        await fn()
+        steps.push({ step: name, ok: true, ms: Date.now() - start })
+      } catch (e) {
+        broken = true
+        await shot(page, failure).catch(() => undefined)
+        const detail = (e as Error).message.replace(/\s+/g, ' ').slice(0, 400)
+        steps.push({ step: name, ok: false, detail, ms: Date.now() - start })
+      }
     }
   }
+  const step = track()
 
   /** One more tab for the same person. */
   async function openTab(context: BrowserContext): Promise<Page> {
@@ -413,11 +426,15 @@ export function createScript(script: {
   /** Says how it went, keeps the pictures and ends the process. */
   function finish(): never {
     let failed = false
+    const steps = tracks.flat()
     const okCount = steps.filter((s) => s.ok).length
     console.log(
       `\n${script.name}: ${okCount}/${steps.length} steps, ${consoleErrors.length} console errors, ${expectedHttp} expected`,
     )
-    for (const s of steps) console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${s.detail ? ` (${s.detail})` : ''}`)
+    for (const s of steps) {
+      const took = s.ms === undefined ? '' : ` ${(s.ms / 1000).toFixed(1)}s`
+      console.log(`  ${s.ok ? 'PASS' : 'FAIL'} ${s.step}${took}${s.detail ? ` (${s.detail})` : ''}`)
+    }
     for (const e of consoleErrors) console.log(`  CONSOLE ${e}`)
     for (const m of measured) console.log(`  MEASURE ${m}`)
     if (okCount !== steps.length || consoleErrors.length) failed = true
@@ -441,7 +458,7 @@ export function createScript(script: {
     }
     process.exit(failed ? 1 : 0)
   }
-  return { out, step, open, openTab, shot, measured, finish }
+  return { out, step, track, open, openTab, shot, measured, finish }
 }
 
 /** 「連接」is taken only once the confirm page has been in front for a moment (web/src/state/settled.ts). */
