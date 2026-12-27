@@ -17,11 +17,8 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { chromium, type Page } from 'playwright'
+import type { Page } from 'playwright'
 import {
   assert,
   call,
@@ -33,9 +30,8 @@ import {
   must,
   pressableHeight,
   removeSamples,
-  setupLink,
-  startServer,
-  stopServer,
+  signUp,
+  startWorkspace,
   tool,
 } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
@@ -46,11 +42,10 @@ if (process.platform !== 'darwin') {
 }
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3986)
-const BASE = `http://localhost:${PORT}`
 const PROJECT = '展覽資料'
 const AGENT = 'Rakazo'
 
-const { step, open, shot, measured, finish } = createScript({
+const { track, open, shot, measured, finish } = createScript({
   name: 'terminal',
   // The server going away at the end, and a site that is not one.
   expected: /status of 422|WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/,
@@ -74,33 +69,26 @@ const { step, open, shot, measured, finish } = createScript({
   },
 })
 
-const work = mkdtempSync(join(tmpdir(), 'aina-verify-terminal-'))
-const dataDir = join(work, 'data')
-const start = () => startServer(dataDir, PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'macos' })
-let server = start()
-
 const commandLines = () =>
   execFileSync('ps', ['-axo', 'command='], { maxBuffer: 1 << 26 })
     .toString()
     .split('\n')
-/** For as many seconds as the port says. Another run on this machine has another port, and is not counted. */
-const NAP = `sleep ${PORT}`
-const sleepers = () => commandLines().filter((l) => new RegExp(`^\\S*${NAP}$`).test(l.trim())).length
-const programs = () => sleepers() + commandLines().filter((l) => l.includes(work)).length
 
-const PROGRAM = `import time
+/** `pause` seconds between its lines. */
+const program = (pause: number) => `import time
 names = ["入口", "常設展", "特展", "兒童區", "書店"]
 for i, name in enumerate(names, 1):
     print(f"\\033[32m完成\\033[0m {i}/{len(names)} {name}", flush=True)
-    time.sleep(0.6)
+    time.sleep(${pause})
 print("共 5 區，\\033[33m2 區缺照片\\033[0m")
 `
 
-const DAEMON = `import os, time
+/** Leaves its session and its parent, the way a daemon does. */
+const daemon = (seconds: number) => `import os, time
 if os.fork() == 0:
     os.setsid()
     if os.fork() == 0:
-        os.execvp("sleep", ["sleep", "${PORT}"])
+        os.execvp("sleep", ["sleep", "${seconds}"])
     time.sleep(2)
 time.sleep(2.5)
 `
@@ -121,15 +109,37 @@ async function sees(page: Page, what: string | RegExp, ms = 5000): Promise<reado
   throw new Error(`「${what}」 is not on the screen:\n${text}`)
 }
 
-try {
-  const setup = await setupLink(server)
-  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
-  const ann = await open(browser)
+/**
+ * 小安 with a terminal and an agent that may use it, on a server of their own: a track sees nothing of what the
+ * others run. The first step of the track is getting there.
+ */
+async function arrive(nth: number, what: string) {
+  const step = track()
+  const port = PORT + nth
+  const at = await startWorkspace(port, { env: { AINA_BROWSER: 'off', AINA_TERMINAL: 'macos' } })
+  const { base } = at
+  const ann = await open(at.browser)
   const { page } = ann
   let projectId = ''
-  let agentId = ''
   let paneUrl = ''
   let mcp: Client | null = null
+  await step(page, `${what}：小安加入終端機節點`, async () => {
+    await signUp(page, at.setup)
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    await page.goto(`${base}/p/${projectId}`)
+    await page
+      .getByRole('main')
+      .getByRole('button', { name: /^在「.*」裡面新增$/ })
+      .click()
+    await page.getByRole('menuitem', { name: '終端機', exact: true }).click()
+    await page.getByRole('heading', { name: '還沒有跑過指令' }).waitFor()
+    await page.keyboard.press('Enter')
+    paneUrl = page.url()
+    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
+    const issue = { agentId, name: null, expiresAt: null }
+    const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
+    mcp = await connect(`${base}/mcp`, token)
+  })
   const client = () => {
     assert(mcp, 'no MCP client')
     return mcp
@@ -160,32 +170,36 @@ try {
     await page.keyboard.press('Enter')
   }
 
-  await step(page, '小安加入終端機節點，空的時候說明會看到什麼', async () => {
-    await page.goto(setup)
-    await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
-    await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
-    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
-    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
-    await page.goto(`${BASE}/p/${projectId}`)
-    await page
-      .getByRole('main')
-      .getByRole('button', { name: /^在「.*」裡面新增$/ })
-      .click()
-    await page.getByRole('menuitem', { name: '終端機', exact: true }).click()
-    await page.getByRole('heading', { name: '還沒有跑過指令' }).waitFor()
-    await page.keyboard.press('Enter')
-    paneUrl = page.url()
-    await shot(page, 'empty')
-  })
+  /** For as many seconds as the port says. Another server on this machine has another port, and is not counted. */
+  const nap = `sleep ${port}`
+  const sleepers = () => commandLines().filter((l) => new RegExp(`^\\S*${nap}$`).test(l.trim())).length
+  const programs = () => sleepers() + commandLines().filter((l) => l.includes(at.dataDir)).length
+  /** Ends the server while something runs, and looks at what is left of it. */
+  const leave = () =>
+    step(page, `${what}：關掉伺服器後沒有留下在跑的東西`, async () => {
+      await run(nap, { waitSeconds: 1 })
+      assert(programs() > 0, 'nothing was running, so this proves nothing')
+      await mcp?.close()
+      await at.stop()
+      await page.waitForTimeout(300)
+      assert(programs() === 0, `${programs()} left`)
+      await at.browser.close()
+    })
 
-  await step(page, 'AI 夥伴寫程式並執行，輸出一邊寫一邊出現，中文和顏色都對', async () => {
-    agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
-    const issue = { agentId, name: null, expiresAt: null }
-    const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
-    mcp = await connect(`${BASE}/mcp`, token)
-    await use('write_file', { path: 'areas.py', content: PROGRAM, reason: '寫整理展區的程式' })
+  return {
+    ...{ ...at, port, step, ann, page, projectId, paneUrl, client, use, run, leave },
+    ...{ bar, tabs, details, column, row, onPage, back, detailsPage, myShell, focused, inTerminal, enter },
+    ...{ nap, sleepers },
+  }
+}
+
+async function commands() {
+  const { step, ann, page, use, run, leave, bar, tabs, myShell, focused, inTerminal, enter, nap, sleepers } =
+    await arrive(0, '指令')
+
+  await step(page, '空的時候說明會看到什麼；AI 夥伴寫程式並執行，輸出一邊寫一邊出現，中文和顏色都對', async () => {
+    await shot(page, 'empty')
+    await use('write_file', { path: 'areas.py', content: program(0.6), reason: '寫整理展區的程式' })
     const { id } = await run('python3 areas.py', { waitSeconds: 0 })
     await sees(page, '完成 1/5 入口')
     assert(!(await screenText(page)).includes('書店'), 'the output came all at once')
@@ -267,7 +281,7 @@ try {
   })
 
   await step(page, '小安停止一個指令，AI 夥伴知道是人停的', async () => {
-    const { id } = await run(`echo 開始; ${NAP}`, { waitSeconds: 0 })
+    const { id } = await run(`echo 開始; ${nap}`, { waitSeconds: 0 })
     await bar.getByText(/執行中/).waitFor()
     await sees(page, '開始')
     const at = Date.now()
@@ -302,7 +316,7 @@ try {
     const [, rows, columns] = await sees(page, /\n(\d+) (\d+)\n/)
     assert(Number(columns) > 60 && Number(rows) > 15, `the shell thinks it is ${rows} by ${columns}`)
     // Interrupting, and what is on the screen when the window gets narrower.
-    await page.keyboard.type(NAP)
+    await page.keyboard.type(nap)
     await page.keyboard.press('Enter')
     await page.waitForTimeout(200)
     await page.keyboard.press('Control+c')
@@ -383,6 +397,23 @@ try {
     const want = createHash('sha256').update(long).digest('hex')
     assert(sum === want, `what arrived is not what was pasted: ${(await run('wc big.txt')).output}`)
     await myShell.click()
+    await bar.getByRole('button', { name: '關閉' }).click()
+    await myShell.waitFor({ state: 'detached' })
+  })
+
+  await leave()
+}
+
+async function asides() {
+  const at = await arrive(1, '詳細資訊')
+  const { port, step, page, projectId, client, use, run, leave, bar, tabs, details, column, row, onPage, back } = at
+  const { detailsPage, myShell, nap, sleepers } = at
+
+  await step(page, '跑一個指令，開一個 shell 再關掉', async () => {
+    await use('write_file', { path: 'areas.py', content: program(0), reason: '寫整理展區的程式' })
+    await run('python3 areas.py')
+    await page.getByRole('button', { name: '開一個 shell' }).click()
+    await sees(page, '$')
     await bar.getByRole('button', { name: '關閉' }).click()
     await myShell.waitFor({ state: 'detached' })
   })
@@ -471,7 +502,7 @@ try {
   })
 
   await step(page, '暫停後 AI 夥伴不能再跑指令，繼續後可以', async () => {
-    const job = await run(NAP, { waitSeconds: 0 })
+    const job = await run(nap, { waitSeconds: 0 })
     await detailsPage('agents')
     await details.getByRole('button', { name: `暫停 ${AGENT}` }).click()
     await back()
@@ -507,8 +538,7 @@ try {
 
   await step(page, '留在背景的程式可以從詳細資訊全部停止', async () => {
     const before = sleepers()
-    // Leaves its session and its parent, the way a daemon does.
-    await use('write_file', { path: 'daemon.py', content: DAEMON, reason: '測試' })
+    await use('write_file', { path: 'daemon.py', content: daemon(port), reason: '測試' })
     await run('python3 daemon.py')
     assert(sleepers() === before + 1, `${sleepers()} left behind, expected ${before + 1}`)
     await detailsPage('folder')
@@ -538,17 +568,24 @@ try {
     await history.waitFor({ state: 'detached' })
   })
 
+  await leave()
+}
+
+async function others() {
+  const at = await arrive(2, '別人、手機和重開')
+  const { base, browser, step, ann, page, projectId, paneUrl, use, run, leave, tabs, nap } = at
+
   await step(page, '阿寶只有「使用」權限，看不到指令和輸出', async () => {
     const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
     const bob = await open(browser)
-    await bob.page.goto(BASE + invite.path)
+    await bob.page.goto(base + invite.path)
     await bob.page.locator('input[name="displayName"]').fill('阿寶')
     await bob.page.locator('input[name="password"]').fill('correct horse battery 8')
     await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
     await removeSamples(bob.page)
     await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(page, 'members.add', { projectId, username: 'bob', role: 'use' })
-    const { id } = await run(`echo 機密; ${NAP}`, { waitSeconds: 0 })
+    const { id } = await run(`echo 機密; ${nap}`, { waitSeconds: 0 })
     await bob.page.goto(paneUrl)
     await bob.page.getByText('有「開發」權限的成員才能看指令和輸出。').waitFor()
     await bob.page
@@ -565,6 +602,8 @@ try {
   await step(page, '手機深色：分頁可以滑動，用手指捲動輸出，特殊按鍵能用', async () => {
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     const m = phone.page
+    // More than there are tabs for, so that there is an older one to go back to.
+    for (const area of ['入口', '常設展', '特展', '兒童區', '書店', '倉庫']) await run(`echo ${area}`)
     await run('seq 1 200 | sed "s/$/ 號展品/"')
     await m.goto(paneUrl)
     await sees(m, '200 號展品')
@@ -632,10 +671,9 @@ try {
     await run('echo 重開之前')
     await tabs.getByRole('tab', { name: '重開之前' }).click()
     await sees(page, '重開之前')
-    await stopServer(server)
+    await at.stop()
     await page.getByText('連線中斷，正在重新連線…').first().waitFor()
-    server = start()
-    await server.ready
+    await at.start()
     await page.getByText('連線中斷，正在重新連線…').first().waitFor({ state: 'detached' })
     assert(!(await page.getByText('你不能再看這個終端機了').count()), 'turned away')
     await run('echo 重開之後')
@@ -643,17 +681,8 @@ try {
     await sees(page, '重開之後')
   })
 
-  await step(page, '關掉伺服器後沒有留下在跑的東西', async () => {
-    await run(NAP, { waitSeconds: 1 })
-    assert(programs() > 0, 'nothing was running, so this proves nothing')
-    await (mcp as Client | null)?.close()
-    await stopServer(server)
-    await page.waitForTimeout(300)
-    assert(programs() === 0, `${programs()} left`)
-  })
-  await browser.close()
-} finally {
-  if (server.proc.exitCode === null) await stopServer(server)
-  rmSync(work, { recursive: true, force: true })
+  await leave()
 }
+
+await Promise.all([commands(), asides(), others()])
 finish()
