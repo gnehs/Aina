@@ -12,7 +12,7 @@ const MAP = 'area'
 // 要标的地点：[纬度, 经度]。注意和 bbox 的顺序相反。
 const places: { name: string; at: [number, number] }[] = [{ name: '京都站', at: [34.9858, 135.7588] }]
 
-export default function App() {
+export function App() {
   const map = useMap(MAP)
   return (
     <Page title="地图">

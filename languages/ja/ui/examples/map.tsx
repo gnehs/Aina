@@ -12,7 +12,7 @@ const MAP = 'area'
 // 印を付ける場所：[緯度, 経度]。bboxとは順序が逆です。
 const places: { name: string; at: [number, number] }[] = [{ name: '京都駅', at: [34.9858, 135.7588] }]
 
-export default function App() {
+export function App() {
   const map = useMap(MAP)
   return (
     <Page title="地図">

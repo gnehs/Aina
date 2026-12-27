@@ -12,7 +12,7 @@ const MAP = 'area'
 // The places to mark: [latitude, longitude]. Note that bbox has them the other way round.
 const places: { name: string; at: [number, number] }[] = [{ name: 'Kyoto Station', at: [34.9858, 135.7588] }]
 
-export default function App() {
+export function App() {
   const map = useMap(MAP)
   return (
     <Page title="Map">

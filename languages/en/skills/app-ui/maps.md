@@ -16,7 +16,7 @@ The app says which area it shows, and Aina downloads the map of that area itself
 
 ## Write the page
 
-The attached [map.tsx](map.tsx) is a whole page that works, with the preparing, failed and ready states. Install first:
+The attached [map.tsx](map.tsx) is a whole page that works as `apps/<name>/src/App.tsx`, with the preparing, failed and ready states. Install first:
 
 ```sh
 pnpm add leaflet@1.9.4 protomaps-leaflet@5.1.0 pmtiles@3.2.1

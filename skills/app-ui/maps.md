@@ -16,7 +16,7 @@ APP 寫出它要顯示哪一區，Aina 自己下載那一區的地圖，不用�
 
 ## 寫畫面
 
-附檔 [map.tsx](map.tsx) 是整頁能用的範例：準備中、失敗和地圖三種狀態都有。先裝：
+附檔 [map.tsx](map.tsx) 是整頁能用的範例，放進 `apps/<名稱>/src/App.tsx` 就能用：準備中、失敗和地圖三種狀態都有。先裝：
 
 ```sh
 pnpm add leaflet@1.9.4 protomaps-leaflet@5.1.0 pmtiles@3.2.1
