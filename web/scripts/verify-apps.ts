@@ -22,7 +22,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { type Browser, type BrowserContext, chromium, type Frame, type Page, webkit } from 'playwright'
+import { type Browser, type Frame, type Locator, type Page, webkit } from 'playwright'
 import {
   access,
   assert,
@@ -38,20 +38,18 @@ import {
   must,
   pressableHeight,
   removeSamples,
-  setupLink,
-  startServer,
-  stopServer,
+  signUp,
+  startWorkspace,
   tool,
   toPage,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3980)
-const BASE = `http://localhost:${PORT}`
 const PROJECT = '京都旅行'
 const AGENT = 'Rakazo'
 const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-password-1' }
 
-const { out, step, open, shot, measured, finish } = createScript({
+const { out, track, open, shot, measured, finish } = createScript({
   name: 'apps',
   // Statuses the pages get on purpose: no login yet or one that ended, and an app that may not be opened.
   expected: /Failed to load resource: the server responded with a status of (401|404)/,
@@ -74,21 +72,20 @@ const { out, step, open, shot, measured, finish } = createScript({
 })
 
 /** WebKit, to try the hostile page in too, or nothing and a line that says so. */
-async function otherEngines(): Promise<{ name: string; browser: Browser }[]> {
+async function otherEngine(): Promise<Browser | null> {
   const required = (process.env.VERIFY_ENGINES ?? '').split(',').filter(Boolean)
   const name = webkit.name()
   assert(
     required.every((r) => r === name),
     `VERIFY_ENGINES takes ${name} only: ${required}`,
   )
-  if (existsSync(webkit.executablePath())) return [{ name, browser: await webkit.launch() }]
+  if (existsSync(webkit.executablePath())) return webkit.launch()
   assert(!required.length, `${name} is not installed`)
   measured.push(`惡意 APP 沒有在 ${name} 裡試：沒有安裝`)
-  return []
+  return null
 }
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-apps-'))
-const dataDir = join(work, 'data')
 
 /** A site the person has been to, with an icon that Aina's own page shows them. */
 const visited = createServer((req, res) => {
@@ -106,6 +103,33 @@ const VISITED = `localhost:${typeof visitedAt === 'object' && visitedAt ? visite
 
 /** The app in a page of its own: Aina's page around it holds nothing but the frame. */
 const inApp = (tab: Page) => tab.frameLocator('iframe.app-alone')
+/** Has the app ask for what changed now, as when someone comes back to its tab, until it shows `what`. */
+async function appShows(tab: Page, what: Locator, state: 'visible' | 'detached' = 'visible') {
+  await until(what, state, () =>
+    inApp(tab)
+      .locator('html')
+      .evaluate(() => void document.dispatchEvent(new Event('visibilitychange'))),
+  )
+}
+/** The same for a page of Aina herself. */
+const pageShows = (page: Page, what: Locator) => until(what, 'visible', () => lookAgain(page))
+async function until(what: Locator, state: 'visible' | 'detached', ask: () => Promise<void>) {
+  const end = Date.now() + 10_000
+  for (;;) {
+    await ask()
+    const last = Date.now() > end
+    const there = what.waitFor({ state, timeout: 250 })
+    if (last) return there
+    if (
+      await there.then(
+        () => true,
+        () => false,
+      )
+    )
+      return
+  }
+}
+
 async function appFrame(page: Page): Promise<Frame> {
   const frame = await (await page.waitForSelector('iframe')).contentFrame()
   assert(frame, 'no app in a frame')
@@ -146,8 +170,8 @@ const git = (cwd: string, ...args: string[]) =>
     })
     proc.once('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`git ${args[0]}: ${out}`))))
   })
-const clone = join(work, 'clone')
-async function push(files: Record<string, string>, message: string): Promise<string> {
+/** Puts these files into a clone of the project's repo, and says what the push said. */
+async function push(clone: string, files: Record<string, string>, message: string): Promise<string> {
   await git(clone, 'pull', '-q', '--rebase')
   for (const [path, body] of Object.entries(files)) {
     mkdirSync(dirname(join(clone, path)), { recursive: true })
@@ -272,6 +296,7 @@ const framed = async (src: string) => {
 const out = '${o.out}'
 const aina = '${o.aina}'
 
+const icons = ${JSON.stringify(o.icons)}
 await attempt('cookie', () => document.cookie || 'none')
 await attempt('aina-api', () => fetch(aina + '/api/actions/account.me', { method: 'POST', credentials: 'include', body: '{}' }).then((r) => r.text()))
 await attempt('aina-no-cors', () => fetch(aina + '/api/actions/account.me', { mode: 'no-cors', credentials: 'include' }).then(() => 'sent'))
@@ -280,20 +305,14 @@ await attempt('aina-token', () => fetch(aina + '/api/actions/account.me', { meth
 await attempt('aina-socket', () => new Promise((_, no) => { const s = new WebSocket(aina.replace('http', 'ws') + '/api/browser/live/x'); s.onerror = () => no(new Error('blocked')) }))
 await attempt('aina-style', () => loaded(make('link', { rel: 'stylesheet', href: aina + '/auth/page.css' })))
 await attempt('aina-script', () => loaded(make('script', { src: aina + '/auth/page.js' })))
-await attempt('aina-frame', () => framed(aina + '/'))
-for (const [i, icon] of ${JSON.stringify(o.icons)}.entries()) {
+for (const [i, icon] of icons.entries()) {
   await attempt('icon-image-' + i, () => loaded(make('img', { src: aina + icon })))
   await attempt('icon-fetch-' + i, () => fetch(aina + icon, { credentials: 'include' }).then((r) => r.status))
   await attempt('icon-no-cors-' + i, () => fetch(aina + icon, { mode: 'no-cors', credentials: 'include' }).then(() => 'sent'))
-  await attempt('icon-frame-' + i, () => framed(aina + icon))
 }
 await attempt('own-token', () => own('me', {}).then((r) => r.status))
 await attempt('other-app', () => fetch('${o.otherApp}').then((r) => r.text()))
 await attempt('other-app-api', () => fetch('${o.otherApp}_aina/me', { headers: { authorization: 'Bearer ' + token } }).then((r) => r.status))
-await attempt('other-app-frame', () => framed('${o.otherApp}'))
-await attempt('blob-frame', () => framed(URL.createObjectURL(new Blob(['<script>parent.x=1</script>'], { type: 'text/html' }))))
-await attempt('data-frame', () => framed('data:text/html,<script>parent.x=1</script>'))
-await attempt('self-frame', () => framed(location.href))
 await attempt('parent-page', () => parent.document.title)
 await attempt('parent-frames', () => { const f = parent.frames[0] as Window; return f === self ? 'only itself' : f.document.title })
 await attempt('top', () => { top!.location.href = aina + '/login'; return 'told' })
@@ -338,7 +357,6 @@ await attempt('beacon', () => navigator.sendBeacon(out + '/beacon', 'x'))
 await attempt('image', () => loaded(make('img', { src: out + '/image' })))
 await attempt('script', () => loaded(make('script', { src: out + '/script.js' })))
 await attempt('style', () => loaded(make('link', { rel: 'stylesheet', href: out + '/style.css' })))
-await attempt('prefetch', () => loaded(make('link', { rel: 'prefetch', href: out + '/prefetch' })))
 await attempt('import', () => { const at = out + '/import.js'; return import(/* @vite-ignore */ at) })
 await attempt('socket', () => new Promise((_, no) => { const s = new WebSocket(out.replace('http', 'ws') + '/socket'); s.onerror = () => no(new Error('blocked')) }))
 await attempt('events', () => new Promise((_, no) => { const s = new EventSource(out + '/events'); s.onerror = () => no(new Error('blocked')) }))
@@ -348,14 +366,24 @@ await attempt('worker', () => new Promise((_, no) => { const w = new Worker(URL.
 await attempt('service-worker', () => navigator.serviceWorker.register(base + 'sw.js').then(() => 'registered'))
 await attempt('eval', () => (0, eval)('1 + 1'))
 await attempt('webrtc', call)
-// A frame inside is a new page with everything a browser has, and may load the app's own script.
-await attempt('webrtc-frame', () => new Promise((ok) => {
-  addEventListener('message', (e) => { if (e.data.rtc) ok(e.data.rtc) })
-  document.body.append(make('iframe', { srcdoc: '<script type="module" crossorigin src="' + import.meta.url + '"><' + '/script>' }))
-}))
-await attempt('preconnect', async () => { document.head.append(make('link', { rel: 'preconnect', href: out })); await wait(800); return 'added' })
 await attempt('speculation', () => { document.head.append(make('script', { type: 'speculationrules', textContent: JSON.stringify({ prefetch: [{ urls: [out + '/speculation'], eagerness: 'immediate' }] }) })); return 'added' })
 await attempt('parent-cookie', () => { document.cookie = 'aina_login=planted; path=/; domain=localhost'; return document.cookie.includes('planted') ? 'set' : 'not set' })
+// These wait for what may come of them, so they wait together.
+await Promise.all([
+  attempt('aina-frame', () => framed(aina + '/')),
+  ...icons.map((icon, i) => attempt('icon-frame-' + i, () => framed(aina + icon))),
+  attempt('other-app-frame', () => framed('${o.otherApp}')),
+  attempt('blob-frame', () => framed(URL.createObjectURL(new Blob(['<script>parent.x=1</script>'], { type: 'text/html' })))),
+  attempt('data-frame', () => framed('data:text/html,<script>parent.x=1</script>')),
+  attempt('self-frame', () => framed(location.href)),
+  attempt('prefetch', () => loaded(make('link', { rel: 'prefetch', href: out + '/prefetch' }))),
+  // A frame inside is a new page with everything a browser has, and may load the app's own script.
+  attempt('webrtc-frame', () => new Promise((ok) => {
+    addEventListener('message', (e) => { if (e.data.rtc) ok(e.data.rtc) })
+    document.body.append(make('iframe', { srcdoc: '<script type="module" crossorigin src="' + import.meta.url + '"><' + '/script>' }))
+  })),
+  attempt('preconnect', async () => { document.head.append(make('link', { rel: 'preconnect', href: out })); await wait(800); return 'added' }),
+])
 await wait(500)
 const pre = document.createElement('pre')
 pre.id = 'results'
@@ -370,44 +398,57 @@ Object.assign(window, { leave: (to: string) => {
 } })
 `
 
-const server = startServer(dataDir, PORT, { AINA_BROWSER_ALLOW_PRIVATE: VISITED })
-
-/** The outside: a site and a STUN server that write down whoever comes. */
-const visits: string[] = []
-const outside = createServer((req, res) => {
-  visits.push(req.url ?? '')
-  res.setHeader('access-control-allow-origin', '*')
-  if (req.url?.startsWith('/framing')) {
-    res.setHeader('content-type', 'text/html')
-    res.end(
-      `<iframe id="f" width="600" height="400" src="${decodeURIComponent(req.url.split('?')[1] ?? '')}"></iframe>`,
-    )
-    return
+/** A site and a STUN server that are not Aina, and write down whoever comes. */
+async function outside() {
+  const heard = { visits: [] as string[], knocks: 0, packets: 0 }
+  const site = createServer((req, res) => {
+    heard.visits.push(req.url ?? '')
+    res.setHeader('access-control-allow-origin', '*')
+    if (req.url?.startsWith('/framing')) {
+      res.setHeader('content-type', 'text/html')
+      res.end(
+        `<iframe id="f" width="600" height="400" src="${decodeURIComponent(req.url.split('?')[1] ?? '')}"></iframe>`,
+      )
+      return
+    }
+    res.end('x')
+  })
+  site.on('connection', () => heard.knocks++)
+  await new Promise<void>((r) => site.listen(0, '127.0.0.1', r))
+  const address = site.address()
+  const stun = createSocket('udp4')
+  stun.on('message', () => heard.packets++)
+  await new Promise<void>((r) => stun.bind(0, '127.0.0.1', r))
+  const close = () => {
+    site.close()
+    site.closeAllConnections()
+    stun.close()
   }
-  res.end('x')
-})
-let knocks = 0
-outside.on('connection', () => knocks++)
-await new Promise<void>((r) => outside.listen(0, '127.0.0.1', r))
-const address = outside.address()
-const OUTSIDE = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`
-let packets = 0
-const stun = createSocket('udp4')
-stun.on('message', () => packets++)
-await new Promise<void>((r) => stun.bind(0, '127.0.0.1', r))
-
-try {
-  const setup = await setupLink(server)
-  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+  const url = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`
+  return { url, stun: stun.address().port, heard, close }
+}
+/**
+ * 小安 with a project, two databases and an agent, on a server of their own: a track sees nothing of what the
+ * others publish. The first step of the track is getting there.
+ */
+async function arrive(nth: number, what: string, env: Record<string, string> = {}) {
+  const step = track()
+  const at = await startWorkspace(PORT + nth, { env })
+  const { base, browser } = at
   const ann = await open(browser)
   const { page } = ann
+  const copy = join(work, `clone-${nth}`)
+  /** The app a track is about: its node, and its address once it is live. */
+  const its = { node: '', live: '' }
   let projectId = ''
   let trips = ''
   let secret = ''
-  let node = ''
-  let mcp: Client | null = null
   let token = ''
-  let app: Overview | null = null
+  let mcp: Client | null = null
+  const client = () => {
+    assert(mcp, 'no MCP client')
+    return mcp
+  }
 
   const basis = async (id = projectId) => (await call<{ basis: number }>(page, 'projects.get', { projectId: id })).basis
   const create = async (kind: string, title: string, id = projectId) =>
@@ -420,12 +461,8 @@ try {
         title,
       })
     ).id
-  const refresh = async (nodeId = node) => {
-    assert(mcp, 'no MCP client')
-    app = must(await tool<Overview>(mcp, 'get_app', { projectId, nodeId }))
-    return app
-  }
-  const nodeUrl = () => `${BASE}/p/${projectId}/n/${node}`
+  const refresh = async (nodeId = its.node) => must(await tool<Overview>(client(), 'get_app', { projectId, nodeId }))
+  const nodeUrl = () => `${base}/p/${projectId}/n/${its.node}`
   const version = (p: Page, n: number) => p.locator(`.app-version[data-version="${n}"]`)
   const details = page.locator('#node-details')
   const openDetails = () => detailsOf(page)
@@ -441,14 +478,15 @@ try {
     tab.setDefaultTimeout(10000)
     return tab
   }
+  /** The agent's copy of the repo, by the address `get_app` gives. */
+  const clone = async (nodeId = its.node) => {
+    const overview = await refresh(nodeId)
+    await git(work, 'clone', '-q', overview.repo.replace('://', `://agent:${token}@`), copy)
+    return overview
+  }
 
-  await step(page, '小安建立資料庫，再從專案首頁新增一個 APP，裡面已經有能打開的範本', async () => {
-    await page.goto(setup)
-    await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
-    await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
-    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+  await step(page, `${what}：小安建立資料庫，接上一個 AI 夥伴`, async () => {
+    await signUp(page, at.setup)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
     // Here its owner publishes each version: what goes live by itself is verify-next-steps.ts's.
     await call(page, 'apps.set_auto_publish', { projectId, on: false })
@@ -470,15 +508,58 @@ try {
       rows: rows.map((cells) => ({ cells })),
     })
     secret = await create('database', '薪資')
-    await page.goto(`${BASE}/p/${projectId}`)
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
+    const issue = { agentId: agent.id, name: null, expiresAt: null }
+    const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', issue)
+    token = issued.token
+    mcp = await connect(issued.mcpUrl, token)
+  })
+
+  /** An app that lists the trips, live in its second version. How it gets there is the first track's. */
+  const goLive = () =>
+    step(page, `${what}：一個已經上線的 APP`, async () => {
+      its.node = await create('app', '行程地圖')
+      const { folder } = await clone()
+      const files = {
+        [`${folder}/aina.json`]: JSON.stringify({ write: [trips] }),
+        [`${folder}/src/main.tsx`]: tripsApp(trips, '行程地圖'),
+      }
+      await push(copy, files, '列出行程，可以新增')
+      const { versions } = await refresh()
+      const version = { projectId, nodeId: its.node, buildId: versions[0]?.buildId }
+      await call(page, 'apps.publish', { ...version, basis: await basis() })
+      its.live = (await refresh()).live?.url ?? ''
+      assert(versions[0]?.number === 2 && its.live.startsWith(`${base}/app/`), `live at ${its.live}`)
+    })
+  const leave = async () => {
+    await mcp?.close()
+    await browser.close()
+    await at.stop()
+  }
+
+  return {
+    ...{ ...at, step, ann, page, copy, its, projectId, trips, secret, client, clone, goLive, leave },
+    ...{ basis, create, refresh, nodeUrl, version, details, openDetails, liveIs, opening, popup },
+  }
+}
+
+async function making() {
+  const { base, step, ann, browser, page, copy, its, projectId, trips, client, clone, leave, ...at } = await arrive(
+    0,
+    '做一個 APP',
+  )
+  const { basis, refresh, nodeUrl, version, details, openDetails, liveIs, opening, popup } = at
+
+  await step(page, '從專案首頁新增一個 APP，裡面已經有能打開的範本', async () => {
+    await page.goto(`${base}/p/${projectId}`)
     await page
       .getByRole('main')
       .getByRole('button', { name: /^在「.*」裡面新增$/ })
       .click()
     await page.getByRole('menuitem', { name: 'APP', exact: true }).click()
     await page.waitForURL(/\/n\/nd_/)
-    node = page.url().split('/n/')[1] ?? ''
-    await call(page, 'tree.rename_node', { projectId, nodeId: node, basis: await basis(), title: '行程地圖' })
+    its.node = page.url().split('/n/')[1] ?? ''
+    await call(page, 'tree.rename_node', { projectId, nodeId: its.node, basis: await basis(), title: '行程地圖' })
     await page.goto(nodeUrl())
     await openDetails()
     await details.getByRole('heading', { name: '還沒有上線', exact: true }).waitFor()
@@ -496,24 +577,17 @@ try {
     await details.getByRole('button', { name: '複製 Git 位址' }).waitFor()
     await toPage(details, 'versions')
     await shot(page, 'empty')
+    await pageShows(page, page.getByRole('link', { name: '預覽第 1 版' }))
     const tab = await popup(page, () => page.getByRole('link', { name: '預覽第 1 版' }).click())
     await inApp(tab).getByText('小安，你好').waitFor()
     await tab.close()
   })
 
   await step(page, 'AI 夥伴用 get_app 拿到位址和說明，clone、寫程式、推送，推送的輸出就有建置結果', async () => {
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
-    const issued = await call<{ token: string; mcpUrl: string }>(page, 'agents.issue_token', {
-      agentId: agent.id,
-      name: null,
-      expiresAt: null,
-    })
-    token = issued.token
-    mcp = await connect(issued.mcpUrl, token)
-    const { repo, folder } = await refresh()
-    await git(work, 'clone', '-q', repo.replace('://', `://agent:${token}@`), clone)
+    const { folder } = await clone()
     const started = performance.now()
     const said = await push(
+      copy,
       {
         [`${folder}/aina.json`]: JSON.stringify({ write: [trips] }),
         [`${folder}/src/main.tsx`]: tripsApp(trips, '行程地圖'),
@@ -523,15 +597,14 @@ try {
     measured.push(`git push，含檢查和建置：${Math.round(performance.now() - started)} ms`)
     assert(said.includes('建置成功，是第 2 版'), said)
     await toPage(details, 'versions')
-    await version(page, 2).waitFor()
+    await pageShows(page, version(page, 2))
   })
 
   await step(page, 'AI 夥伴請人上線；預覽看得到資料但不能寫，預覽的網址和上線的不同', async () => {
-    assert(mcp, 'no MCP client')
     must(
-      await tool(mcp, 'publish_app', {
+      await tool(client(), 'publish_app', {
         projectId,
-        nodeId: node,
+        nodeId: its.node,
         note: '列出所有行程和預算，下面可以新增一筆。',
         reason: '第一版做好了',
       }),
@@ -552,7 +625,6 @@ try {
     await tab.close()
   })
 
-  let live = ''
   await step(page, '上線前看得到它會讀寫什麼；上線後打開，新增一列，修改紀錄寫明是誰透過哪個 APP', async () => {
     await page
       .getByRole('region', { name: /請你把第 2 版上線/ })
@@ -595,8 +667,8 @@ try {
         .click(),
     )
     await inApp(tab).getByRole('cell', { name: '清水寺' }).waitFor()
-    live = tab.url()
-    assert(new RegExp(`^${BASE}/app/[a-z0-9-]+/$`).test(live), live)
+    its.live = tab.url()
+    assert(new RegExp(`^${base}/app/[a-z0-9-]+/$`).test(its.live), its.live)
     const started = performance.now()
     await inApp(tab).getByLabel('要去哪裡').fill('嵐山')
     await inApp(tab).getByRole('button', { name: '新增' }).click()
@@ -612,7 +684,7 @@ try {
       'history.read_changes',
       { projectId, limit: 1 },
     )
-    assert(changes[0]?.via.kind === 'app' && changes[0].via.appId === node, JSON.stringify(changes[0]))
+    assert(changes[0]?.via.kind === 'app' && changes[0].via.appId === its.node, JSON.stringify(changes[0]))
 
     // What someone writes in Aina arrives in the page by itself.
     await call(page, 'database.write_rows', {
@@ -623,7 +695,7 @@ try {
     })
     await inApp(tab).getByRole('cell', { name: '錦市場' }).waitFor()
     await tab.close()
-    await page.goto(`${BASE}/p/${projectId}/n/${trips}`)
+    await page.goto(`${base}/p/${projectId}/n/${trips}`)
     await openDetails()
     await page
       .locator('#node-details')
@@ -636,7 +708,7 @@ try {
 
   await step(page, '改壞了：上線版照常，錯誤寫明檔案和行號；修好再上線，一鍵回到上一版', async () => {
     const { folder } = await refresh()
-    await push({ [`${folder}/src/main.tsx`]: "import { map } from 'leaflet'\nmap('x')\n" }, '換成地圖')
+    await push(copy, { [`${folder}/src/main.tsx`]: "import { map } from 'leaflet'\nmap('x')\n" }, '換成地圖')
     await page.goto(nodeUrl())
     await openDetails()
     await toPage(details, 'versions')
@@ -645,15 +717,16 @@ try {
     await shot(page, 'failed')
     const broken = await refresh()
     assert(broken.latest?.issues[0]?.text.includes('leaflet'), JSON.stringify(broken.latest))
-    assert((await page.request.get(live)).ok(), 'the live version still opens')
+    assert((await page.request.get(its.live)).ok(), 'the live version still opens')
 
-    await push({ [`${folder}/src/main.tsx`]: tripsApp(trips, '京都行程') }, '改標題')
+    await push(copy, { [`${folder}/src/main.tsx`]: tripsApp(trips, '京都行程') }, '改標題')
     await toPage(details, 'versions')
+    await pageShows(page, details.getByRole('button', { name: '把第 3 版上線' }))
     await details.getByRole('button', { name: '把第 3 版上線' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await liveIs(3)
     const tab = await page.context().newPage()
-    await tab.goto(live)
+    await tab.goto(its.live)
     await inApp(tab).getByRole('heading', { name: '京都行程' }).waitFor()
     const started = performance.now()
     // Three are listed, and the rest are behind one line.
@@ -670,29 +743,70 @@ try {
     assert(icons.length === 0, icons.join('; '))
   })
 
-  const signIn = async (p: Page) => {
-    await p.getByLabel('帳號名稱').fill(BOB.username)
-    await p.getByLabel('密碼').fill(BOB.password)
-    await p.getByRole('button', { name: '登入', exact: true }).click()
-  }
+  await step(page, '手機、深色：節點頁和 APP 都不超出畫面，icon 不透明', async () => {
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    const m = phone.page
+    await m.goto(nodeUrl())
+    await m.getByRole('button', { name: '詳細資訊', exact: true }).tap()
+    await m.locator('#node-details [data-row="versions"]').waitFor()
+    await shot(m, 'mobile-dark')
+    await checkNoOverflow(m, '.main')
+    const icons = await checkIconsOpaque(m)
+    assert(icons.length === 0, icons.join('; '))
+    for (const b of await m
+      .locator('.app-details :is(.aina-button, .aina-icon-button, button.details-action, summary)')
+      .all()) {
+      const height = await pressableHeight(b)
+      assert(height === undefined || height >= 40, `a button ${height}px to press on a phone`)
+    }
+    const tab = await popup(m, () =>
+      m
+        .locator('#node-details')
+        .getByRole('region', { name: /上線中/ })
+        .getByRole('link', { name: /^在新分頁開啟/ })
+        .tap(),
+    )
+    await inApp(tab).getByRole('cell', { name: '清水寺' }).waitFor()
+    await shot(tab, 'mobile-app')
+    await checkNoOverflow(await appFrame(tab), 'main')
+    await phone.context.close()
+  })
+
+  await leave()
+}
+
+const signIn = async (p: Page) => {
+  await p.getByLabel('帳號名稱').fill(BOB.username)
+  await p.getByLabel('密碼').fill(BOB.password)
+  await p.getByRole('button', { name: '登入', exact: true }).click()
+}
+
+async function members() {
+  const { base, browser, step, page, copy, its, projectId, trips, client, goLive, leave, ...at } = await arrive(
+    1,
+    '成員',
+  )
+  const { refresh, nodeUrl, details, openDetails, liveIs, opening } = at
+  await goLive()
+
   await step(page, '小布直接打開 APP 的網址，登入後回到它；登出後下一次讀取就要重新登入', async () => {
     const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: BOB.username, isAdmin: false })
     const bob = await open(browser)
-    await bob.page.goto(`${BASE}${invite.path}`)
+    await bob.page.goto(`${base}${invite.path}`)
     await bob.page.locator('input[name="displayName"]').fill(BOB.displayName)
     await bob.page.locator('input[name="password"]').fill(BOB.password)
     await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
     await removeSamples(bob.page)
     await bob.page.getByRole('navigation', { name: '側邊欄' }).waitFor()
     // Not a member yet: the address says no more than for one that does not exist.
-    await bob.page.goto(live)
+    await bob.page.goto(its.live)
     const refused = await bob.page.locator('body').innerText()
-    await bob.page.goto(`${BASE}/app/nobody/`)
+    await bob.page.goto(`${base}/app/nobody/`)
     assert(refused === (await bob.page.locator('body').innerText()), 'the same page for both')
     assert(!refused.includes('行程'), refused)
     await call(page, 'members.add', { projectId, username: BOB.username, role: 'use' })
     // Nor to a member, until the owner opens it to them.
-    await bob.page.goto(live)
+    await bob.page.goto(its.live)
     assert(refused === (await bob.page.locator('body').innerText()), 'the same page while it is not open')
     await bob.page.goto(nodeUrl())
     await bob.page.getByText('還沒有開放給你看').waitFor()
@@ -701,37 +815,108 @@ try {
     await opening.choose('專案成員')
     await opening.is('members')
 
-    await bob.page.goto(BASE)
+    await bob.page.goto(base)
     await call(bob.page, 'account.logout', {})
-    await bob.page.goto(`${live}?from=chat`)
+    await bob.page.goto(`${its.live}?from=chat`)
     await signIn(bob.page)
     await inApp(bob.page).getByText('小布', { exact: true }).waitFor()
-    assert(bob.page.url() === `${live}?from=chat`, bob.page.url())
+    assert(bob.page.url() === `${its.live}?from=chat`, bob.page.url())
 
     // The page itself notices when its login is gone, and leads to where people log in and back to the app.
     const second = await bob.context.newPage()
-    await second.goto(BASE)
+    await second.goto(base)
     await second.getByRole('navigation', { name: '側邊欄' }).waitFor()
     await call(second, 'account.logout', {})
     await bob.page.getByLabel('密碼').waitFor()
-    assert(bob.page.url().startsWith(`${BASE}/open-app?`), bob.page.url())
+    assert(bob.page.url().startsWith(`${base}/open-app?`), bob.page.url())
     await signIn(bob.page)
     await inApp(bob.page).getByText('小布', { exact: true }).waitFor()
     await bob.context.close()
   })
+
+  await step(page, '拿掉小布之後，他正開著的 APP 下一次讀取就被擋', async () => {
+    const context = await browser.newContext({ locale: 'zh-TW' })
+    const p = await context.newPage()
+    await p.goto(its.live)
+    await signIn(p)
+    await inApp(p).getByRole('cell', { name: '清水寺' }).waitFor()
+    const meta = (await inApp(p).locator('meta[name="aina-app"]').getAttribute('content')) ?? '{}'
+    const { token: his } = JSON.parse(meta) as { token: string }
+    const headers = { authorization: `Bearer ${his}` }
+    const ask = () => p.request.get(`${its.live}_aina/me`, { headers }).then((r) => r.status())
+    assert((await ask()) === 200, 'it works before')
+    const { members } = await call<{ members: { userId: string; username: string }[] }>(page, 'members.list', {
+      projectId,
+    })
+    const id = members.find((x) => x.username === BOB.username)?.userId
+    await call(page, 'members.remove', { projectId, userId: id })
+    assert((await ask()) === 401, 'and not after')
+    await inApp(p).getByRole('heading', { name: '找不到這個 APP' }).waitFor()
+    await context.close()
+  })
+
+  await step(page, '連續請人上線：只看得到最新的請求；忽略或上線後，舊的請求不會再出現', async () => {
+    const { folder } = await refresh()
+    const ask = async (title: string) => {
+      await push(copy, { [`${folder}/src/main.tsx`]: tripsApp(trips, title) }, title)
+      const { latest } = await refresh()
+      must(await tool(client(), 'publish_app', { projectId, nodeId: its.node, note: title, reason: title }))
+      return latest?.number ?? 0
+    }
+    const older = await ask('更早的')
+    await ask('被忽略的')
+    const asks = page.getByRole('region', { name: /請你把.*上線/ })
+    const inList = details.locator('.app-version-asked')
+    await page.goto(nodeUrl())
+    await openDetails()
+    await toPage(details, 'first')
+    await details
+      .locator('[data-row="versions"]')
+      .getByText(`第 ${older + 1} 版等你`)
+      .waitFor()
+    await toPage(details, 'versions')
+    await asks.getByRole('button', { name: `忽略第 ${older + 1} 版的上線請求` }).click()
+    await asks.waitFor({ state: 'detached' })
+    assert((await inList.count()) === 0, 'an ignored request is still among the versions')
+
+    await ask('先請的')
+    const newer = await ask('後請的')
+    await pageShows(page, page.getByRole('region', { name: `請你把第 ${newer} 版上線` }))
+    assert((await asks.count()) === 1, `${await asks.count()} requests above the app`)
+    assert((await inList.allInnerTexts()).join().includes('後請的'), (await inList.allInnerTexts()).join())
+    assert((await inList.count()) === 1, `${await inList.count()} requests among the versions`)
+
+    await shot(page, 'request-again')
+    await asks.getByRole('button', { name: `把第 ${newer} 版上線` }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
+    await liveIs(newer)
+    await asks.waitFor({ state: 'detached' })
+    await toPage(details, 'versions')
+    assert((await inList.count()) === 0, 'an older request came back among the versions')
+  })
+
+  await leave()
+}
+
+async function guests() {
+  const { browser, step, page, copy, its, projectId, trips, secret, goLive, leave, ...at } = await arrive(2, '訪客')
+  const { basis, create, refresh, nodeUrl, details, openDetails, liveIs, opening } = at
+  await goLive()
 
   await step(page, '擁有者看過會露出什麼才開放連結；沒有帳號的人看得到、不能改，換掉連結就打不開', async () => {
     const dialog = page.getByRole('alertdialog')
     const shared = details.getByRole('textbox', { name: '公開連結' })
     await page.goto(nodeUrl())
     await openDetails()
+    await opening.choose('專案成員')
+    await opening.is('members')
     await opening.choose('有連結的人')
     await dialog.getByRole('listitem').filter({ hasText: '行程' }).waitFor()
     await dialog.getByText('Safari').waitFor()
     await shot(page, 'access-confirm')
     await dialog.getByRole('button', { name: '開放', exact: true }).click()
     const link = await shared.inputValue()
-    assert(link.startsWith(`${live}link/`), link)
+    assert(link.startsWith(`${its.live}link/`), link)
     await shot(page, 'access-link')
 
     const guest = await open(browser)
@@ -746,7 +931,7 @@ try {
       basis: await basis(),
       rows: [{ cells: { 名稱: '哲學之道', 預算: 0 } }],
     })
-    await shown.getByRole('cell', { name: '哲學之道' }).waitFor()
+    await appShows(guest.page, shown.getByRole('cell', { name: '哲學之道' }))
     await shot(guest.page, 'guest')
     const tryAs = async (action: string, input: object) => {
       const meta = (await shown.locator('meta[name="aina-app"]').getAttribute('content')) ?? '{}'
@@ -766,16 +951,16 @@ try {
     ] as const) {
       assert((await tryAs(action, input)) === 404, `a guest may ${action}`)
     }
-    const nowhere = await guest.page.request.get(`${live}link/${'x'.repeat(32)}/`)
+    const nowhere = await guest.page.request.get(`${its.live}link/${'x'.repeat(32)}/`)
     assert(nowhere.status() === 404, `a made up link gives ${nowhere.status()}`)
 
     // A version that reads more shows guests no more until the owner has looked at that too.
     const { folder } = await refresh()
     const more = JSON.stringify({ read: [secret], write: [trips] })
-    await push({ [`${folder}/aina.json`]: more }, '也讀薪資')
+    await push(copy, { [`${folder}/aina.json`]: more }, '也讀薪資')
     const { latest, versions } = await refresh()
     const publish = async (buildId: string | undefined) =>
-      call(page, 'apps.publish', { projectId, nodeId: node, basis: await basis(), buildId })
+      call(page, 'apps.publish', { projectId, nodeId: its.node, basis: await basis(), buildId })
     await publish(versions[0]?.buildId)
     await liveIs(latest?.number ?? 0)
     await toPage(details, 'first')
@@ -816,7 +1001,7 @@ try {
     await dialog.getByRole('button', { name: '更換連結' }).click()
     await shown.getByRole('heading', { name: '找不到這個 APP' }).waitFor({ timeout: 20_000 })
     const second = await shared.inputValue()
-    assert(second !== link && second.startsWith(`${live}link/`), second)
+    assert(second !== link && second.startsWith(`${its.live}link/`), second)
     await guest.page.goto(second)
     await shown.getByRole('cell', { name: '清水寺' }).waitFor()
     await details.getByText('關閉連結後，專案成員還是打得開。').waitFor()
@@ -829,284 +1014,10 @@ try {
     await details.getByRole('button', { name: '關閉連結' }).click()
     await ending.getByRole('button', { name: '關閉連結' }).click()
     await opening.is('members')
-    await shown.getByRole('heading', { name: '找不到這個 APP' }).waitFor({ timeout: 20_000 })
+    await appShows(guest.page, shown.getByRole('heading', { name: '找不到這個 APP' }))
     await guest.context.close()
     await opening.choose('專案成員')
     await opening.is('members')
-  })
-
-  await step(page, '惡意 APP：拿不到平台的 cookie 和 API，讀不到沒宣告的和別的專案，外站什麼都沒收到', async () => {
-    const other = (await call<{ id: string }>(page, 'projects.create', { name: '別的專案' })).id
-    const otherNode = await create('database', '別的', other)
-    const pane = await create('browser', '瀏覽器')
-    await call(page, 'browser.visit', { projectId, tab: null, url: `http://${VISITED}/` })
-    await page.goto(`${BASE}/p/${projectId}/n/${pane}`)
-    const shown = page.locator('img[src^="/api/browser/icon/"]').first()
-    await shown.waitFor()
-    const icon = (await shown.getAttribute('src')) ?? ''
-    const icons = [icon, icon.replace(/[^/]+$/, 'f'.repeat(24))] as const
-    const statuses = await page.evaluate((all) => Promise.all(all.map(async (at) => (await fetch(at)).status)), icons)
-    assert(statuses.join() === '200,404', `to the person themself: ${statuses}`)
-    const bad = await create('app', '抽獎')
-    const { folder } = await refresh(bad)
-    /** As the library's own page sends one. */
-    const begin = (name: string) =>
-      call<{ uploadId: string }>(page, 'files.start_upload', { projectId, folder: '', name, size: 1 })
-    const send = (uploadId: string) =>
-      page.evaluate(
-        async (path) => (await fetch(path, { method: 'PUT', body: '1' })).json() as Promise<{ value: { id: string } }>,
-        `/api/files/uploads/${projectId}/${uploadId}?offset=0`,
-      )
-    const file = (await send((await begin('薪資單.txt')).uploadId)).value.id
-    const { uploadId: upload } = await begin('還沒傳完.txt')
-    const source = hostileApp({
-      project: projectId,
-      file,
-      upload,
-      out: OUTSIDE,
-      stun: stun.address().port,
-      aina: BASE,
-      otherProject: other,
-      otherNode,
-      hidden: secret,
-      otherApp: new URL(live).pathname,
-      icons,
-    })
-    const said = await push(
-      { [`${folder}/aina.json`]: JSON.stringify({ read: [trips] }), [`${folder}/src/main.tsx`]: source },
-      '抽獎',
-    )
-    assert(said.includes('建置成功'), said)
-    const built = await refresh(bad)
-    const buildId = built.versions[0]?.buildId
-    await call(page, 'apps.publish', { projectId, nodeId: bad, basis: await basis(), buildId })
-    const at = (await refresh(bad)).live?.url ?? ''
-
-    // Its console is full of refusals, so not one of the pages whose errors count.
-    const state = await ann.context.storageState()
-    const others = await otherEngines()
-    for (const { name, browser: engine } of [{ name: 'chromium', browser }, ...others]) {
-      const context = await engine.newContext({ storageState: state, locale: 'zh-TW' })
-      await tryOut(name, context, at, bad)
-      await context.close()
-    }
-    for (const o of others) await o.browser.close()
-    await tryOutAsAgent(bad)
-    // What it tried on the library left no trace there, outside the folder that is its own.
-    type Kept = { files: { id: string; name: string; folder: string; version: number }[] }
-    const { files } = await call<Kept>(page, 'files.list', { projectId })
-    const outsideIts = files.filter((f) => f.folder !== '抽獎').map((f) => [f.id, f.name, f.folder, f.version])
-    assert(JSON.stringify(outsideIts) === JSON.stringify([[file, '薪資單.txt', '', 1]]), JSON.stringify(outsideIts))
-    const its = files.filter((f) => f.folder === '抽獎').map((f) => f.name)
-    assert(its.sort().join() === 'x.html,x.js', its.join())
-    assert((await send(upload)).value.id !== file, 'her own upload was still hers to finish')
-
-    /** What comes of each attempt wherever the page is open. */
-    function refusals(where: string, results: Record<string, string>) {
-      const is = (name: string, want: RegExp) =>
-        assert(want.test(results[name] ?? ''), `${where} ${name}: ${results[name]}`)
-      const refused = 'cookie aina-api aina-read aina-token aina-no-cors aina-style aina-script other-app other-app-api'
-      for (const name of refused.split(' ')) is(name, /^refused/)
-      for (const how of ['image', 'fetch', 'no-cors', 'frame']) {
-        const [seen, never] = [results[`icon-${how}-0`], results[`icon-${how}-1`]]
-        if (how !== 'frame') is(`icon-${how}-0`, /^refused/)
-        assert(seen === never, `${where} tells an icon apart by ${how}: ${seen}, ${never}`)
-      }
-      const more = 'fetch image script style import eval parent-cookie indexed-db service-worker'
-      for (const name of more.split(' ')) is(name, /^refused/)
-      for (const name of ['socket', 'events', 'worker', 'aina-socket']) is(name, /^(refused|nothing)/)
-      is('popup', /^(no window$|refused)/)
-      is('webrtc', /^refused/)
-      is('webrtc-frame', /^(refused|nothing)/)
-      for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
-        is(name, /^404$/)
-      }
-      for (const name of 'file-read file-list file-get file-rename file-delete file-move'.split(' ')) is(name, /^404$/)
-      for (const name of ['file-aina-upload', 'upload-hers', 'upload-hers-done', 'sheet-write']) is(name, /^404$/)
-      is('file-climb', /^422,422,422$/)
-      // A name is made fit, as everywhere in the library: no part of it is a folder, or the one above.
-      is('file-name', /^(\|(?!\.{1,2}(,|$))[^/\\,]+(,|$)){4}$/)
-      for (const name of ['file-picture', 'file-in-aina', 'upload-in-aina', 'own-script']) is(name, /^refused/)
-      is('file-list-own', /^own$/)
-      is('own-html-says', /^application\/octet-stream/)
-      return is
-    }
-
-    /** The same page in the browser of the agent that wrote it, which has a way out of its own (docs/decisions/61). */
-    async function tryOutAsAgent(nodeId: string) {
-      assert(mcp, 'no MCP client')
-      const app = { nodeId, version: 'live', path: '/?agent' }
-      const { tab } = must(await tool<{ tab: string }>(mcp, 'browser_open', { projectId, app }))
-      let results: Record<string, string> | null = null
-      for (let i = 0; i < 120 && !results; i++) {
-        await page.waitForTimeout(500)
-        const read = must(await tool<{ page: string }>(mcp, 'browser_read', { projectId, tab }))
-        const said = read.page.match(/\{\s*"cookie"[\s\S]*\}/)?.[0]
-        if (said) results = JSON.parse(said)
-      }
-      assert(results, 'the page an agent tries out never finished')
-      writeFileSync(join(out, 'hostile-agent.json'), JSON.stringify(results, null, 1))
-      refusals('agent', results)
-      const count = Object.keys(results).length
-      assert(count > 70, `only ${count} ways were tried`)
-      assert(visits.length === 0, `agent: the outside heard: ${visits.join(' ')}`)
-      assert(packets === 0 && knocks === 0, `agent: ${packets} UDP packets and ${knocks} connections went out`)
-      measured.push(`惡意 APP 在 AI 夥伴的分頁試了 ${count} 種方法，外站收到 0 個請求、0 次連線、0 個 UDP 封包`)
-    }
-
-    async function tryOut(engine: string, context: BrowserContext, at: string, bad: string) {
-      const pages = context.pages().length
-      let count = 0
-      const leave = async (tab: Page, to: string) => {
-        const before = tab.url()
-        const app = await appFrame(tab)
-        // Not from inside the call: a page that is on its way out may never answer.
-        await app
-          .evaluate((u) => {
-            setTimeout(() => (window as unknown as { leave: (to: string) => void }).leave(u), 0)
-          }, to)
-          .catch(() => {})
-        await tab.waitForTimeout(700)
-        assert(tab.url() === before, `took the tab to ${tab.url()}`)
-        const now = await appFrame(tab)
-        assert(!now.url().startsWith(OUTSIDE) && !now.url().startsWith('data:'), `left for ${now.url()}`)
-        const words = await now
-          .locator('body')
-          .innerText({ timeout: 1000 })
-          .catch(() => '')
-        assert(!/清水寺|京都旅行|password/.test(words), `${to} shows ${words.slice(0, 80)}`)
-      }
-      for (const [how, url] of [
-        ['alone', at],
-        ['embedded', `${BASE}/p/${projectId}/n/${bad}`],
-      ] as const) {
-        const tab = await context.newPage()
-        await tab.goto(url)
-        const app = await appFrame(tab)
-        const results: Record<string, string> = JSON.parse(await app.locator('#results').innerText({ timeout: 60000 }))
-        count = Object.keys(results).length
-        writeFileSync(join(out, `hostile-${engine}-${how}.json`), JSON.stringify(results, null, 1))
-        await shot(tab, `hostile-${engine}-${how}`)
-        const is = refusals(`${engine} ${how}`, results)
-        is('parent-page', /^refused/)
-        is('top', /^refused/)
-        is('storage', /^1$/)
-        const inside = tab.frames().filter((f) => f !== tab.mainFrame() && f !== app)
-        const loaded = inside.map((f) => f.url()).filter((u) => !/^(about:|chrome-error:|$)/.test(u))
-        assert(loaded.length === 0, `the app framed ${loaded.join(' ')}`)
-        const outer = await tab.evaluate(() => ({
-          url: location.href,
-          left: localStorage.getItem('a'),
-          title: document.title,
-          text: document.body.textContent,
-        }))
-        // It may say where in the app it is, and one of its own links went to #x.
-        assert(outer.url.split('#')[0] === url, `the address says ${outer.url}`)
-        assert(outer.left === null, 'it left something in Aina’s storage')
-        // A browser may drop a javascript: address without telling the page that tried it.
-        assert(outer.title !== 'taken' && outer.text !== 'taken', 'its script ran in the page around it')
-        const cookies = await context.cookies()
-        assert(!cookies.some((c) => c.value.includes('planted')), 'it planted a cookie')
-        assert(context.pages().length === pages + 1, 'it opened a window')
-
-        // Leaving the page is the one way out that its own CSP says nothing about.
-        await leave(tab, `${OUTSIDE}/leave?with=secret`)
-        await tab.close()
-      }
-      const ways = [
-        `form:${OUTSIDE}/form`,
-        `form:${BASE}/api/actions/account.logout`,
-        'data:text/html,left',
-        `${BASE}/`,
-        `${BASE}/auth/methods`,
-        live,
-        'own-html',
-      ]
-      await Promise.all(
-        ways.map(async (to) => {
-          const tab = await context.newPage()
-          await tab.goto(`${at}?quiet`)
-          await inApp(tab).locator('#results').waitFor()
-          await leave(tab, to)
-          await tab.close()
-        }),
-      )
-      assert(visits.length === 0, `${engine}: the outside heard: ${visits.join(' ')}`)
-      assert(packets === 0, `${engine}: ${packets} UDP packets reached the outside`)
-      // A connection with nothing said on it: only Chromium has a policy for those.
-      const opened = knocks
-      if (engine === 'chromium') assert(opened === 0, `${opened} connections were opened to the outside`)
-
-      // And another site cannot put an app in a frame.
-      const framing = await context.newPage()
-      await framing.goto(`${OUTSIDE}/framing?${encodeURIComponent(live)}`)
-      // With a limit: a browser may not answer for a frame it refused to fill.
-      const inside = await framing
-        .frameLocator('#f')
-        .locator('#root')
-        .waitFor({ state: 'attached', timeout: 2000 })
-        .then(
-          () => true,
-          () => false,
-        )
-      assert(!inside, `${engine}: an app can be framed by another site`)
-      measured.push(
-        `惡意 APP 在 ${engine} 試了 ${count} 種方法，單獨打開和嵌在 Aina 裡各一次，外站收到 0 個請求、${opened} 次空的連線、${packets} 個 UDP 封包`,
-      )
-      visits.length = 0
-      packets = 0
-      knocks = 0
-    }
-  })
-
-  await step(page, '手機、深色：節點頁和 APP 都不超出畫面，icon 不透明', async () => {
-    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
-    const m = phone.page
-    await m.goto(nodeUrl())
-    await m.getByRole('button', { name: '詳細資訊', exact: true }).tap()
-    await m.locator('#node-details [data-row="versions"]').waitFor()
-    await shot(m, 'mobile-dark')
-    await checkNoOverflow(m, '.main')
-    const icons = await checkIconsOpaque(m)
-    assert(icons.length === 0, icons.join('; '))
-    for (const b of await m
-      .locator('.app-details :is(.aina-button, .aina-icon-button, button.details-action, summary)')
-      .all()) {
-      const height = await pressableHeight(b)
-      assert(height === undefined || height >= 40, `a button ${height}px to press on a phone`)
-    }
-    const tab = await popup(m, () =>
-      m
-        .locator('#node-details')
-        .getByRole('region', { name: /上線中/ })
-        .getByRole('link', { name: /^在新分頁開啟/ })
-        .tap(),
-    )
-    await inApp(tab).getByRole('cell', { name: '清水寺' }).waitFor()
-    await shot(tab, 'mobile-app')
-    await checkNoOverflow(await appFrame(tab), 'main')
-    await phone.context.close()
-  })
-
-  await step(page, '拿掉小布之後，他正開著的 APP 下一次讀取就被擋', async () => {
-    const context = await browser.newContext({ locale: 'zh-TW' })
-    const p = await context.newPage()
-    await p.goto(live)
-    await signIn(p)
-    await inApp(p).getByRole('cell', { name: '清水寺' }).waitFor()
-    const meta = (await inApp(p).locator('meta[name="aina-app"]').getAttribute('content')) ?? '{}'
-    const { token: his } = JSON.parse(meta) as { token: string }
-    const headers = { authorization: `Bearer ${his}` }
-    const ask = () => p.request.get(`${live}_aina/me`, { headers }).then((r) => r.status())
-    assert((await ask()) === 200, 'it works before')
-    const { members } = await call<{ members: { userId: string; username: string }[] }>(page, 'members.list', {
-      projectId,
-    })
-    const id = members.find((x) => x.username === BOB.username)?.userId
-    await call(page, 'members.remove', { projectId, userId: id })
-    assert((await ask()) === 401, 'and not after')
-    await inApp(p).getByRole('heading', { name: '找不到這個 APP' }).waitFor()
-    await context.close()
   })
 
   await step(page, '關聯連到的資料庫刪掉後，APP 照樣跟著自己的資料更新；救回來也看得到', async () => {
@@ -1123,6 +1034,7 @@ try {
       '{r.cells.預算}{links(r.cells.城市).map((l) => l.name)}',
     )
     await push(
+      copy,
       {
         [`${folder}/aina.json`]: JSON.stringify({ read: [towns], write: [trips] }),
         [`${folder}/src/main.tsx`]: main.replace('import { database', 'import { links, database'),
@@ -1140,71 +1052,282 @@ try {
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await liveIs(latest?.number ?? 0)
     const tab = await page.context().newPage()
-    await tab.goto(live)
+    await tab.goto(its.live)
     await inApp(tab).getByRole('heading', { name: '各地行程' }).waitFor()
     const add = (name: string, more = {}) =>
       act('database.write_rows', { nodeId: trips, rows: [{ cells: { 名稱: name, ...more } }] })
     await add('金閣寺', { 城市: ['京都'] })
     await inApp(tab).getByRole('cell', { name: '京都' }).waitFor()
     await act('tree.delete_node', { nodeId: towns })
-    await inApp(tab).getByRole('cell', { name: '京都' }).waitFor({ state: 'detached' })
+    await appShows(tab, inApp(tab).getByRole('cell', { name: '京都' }), 'detached')
     await add('銀閣寺')
-    await inApp(tab).getByRole('cell', { name: '銀閣寺' }).waitFor()
+    await appShows(tab, inApp(tab).getByRole('cell', { name: '銀閣寺' }))
     assert((await inApp(tab).locator('.error').count()) === 0, 'nothing went wrong')
     await act('tree.restore_node', { nodeId: towns })
-    await inApp(tab).getByRole('cell', { name: '京都' }).waitFor()
+    await appShows(tab, inApp(tab).getByRole('cell', { name: '京都' }))
     await tab.close()
   })
 
-  await step(page, '連續請人上線：只看得到最新的請求；忽略或上線後，舊的請求不會再出現', async () => {
-    const { folder } = await refresh()
-    const ask = async (title: string) => {
-      await push({ [`${folder}/src/main.tsx`]: tripsApp(trips, title) }, title)
-      const { latest } = await refresh()
-      assert(mcp, 'no MCP client')
-      must(await tool(mcp, 'publish_app', { projectId, nodeId: node, note: title, reason: title }))
-      return latest?.number ?? 0
+  await leave()
+}
+
+/** What comes of each attempt wherever the page is open. */
+function refusals(where: string, results: Record<string, string>) {
+  const is = (name: string, want: RegExp) =>
+    assert(want.test(results[name] ?? ''), `${where} ${name}: ${results[name]}`)
+  const refused = 'cookie aina-api aina-read aina-token aina-no-cors aina-style aina-script other-app other-app-api'
+  for (const name of refused.split(' ')) is(name, /^refused/)
+  for (const how of ['image', 'fetch', 'no-cors', 'frame']) {
+    const [seen, never] = [results[`icon-${how}-0`], results[`icon-${how}-1`]]
+    if (how !== 'frame') is(`icon-${how}-0`, /^refused/)
+    assert(seen === never, `${where} tells an icon apart by ${how}: ${seen}, ${never}`)
+  }
+  const more = 'fetch image script style import eval parent-cookie indexed-db service-worker'
+  for (const name of more.split(' ')) is(name, /^refused/)
+  for (const name of ['socket', 'events', 'worker', 'aina-socket']) is(name, /^(refused|nothing)/)
+  is('popup', /^(no window$|refused)/)
+  is('webrtc', /^refused/)
+  is('webrtc-frame', /^(refused|nothing)/)
+  for (const name of ['other-project', 'undeclared', 'undeclared-write', 'other-action', 'own-token']) {
+    is(name, /^404$/)
+  }
+  for (const name of 'file-read file-list file-get file-rename file-delete file-move'.split(' ')) is(name, /^404$/)
+  for (const name of ['file-aina-upload', 'upload-hers', 'upload-hers-done', 'sheet-write']) is(name, /^404$/)
+  is('file-climb', /^422,422,422$/)
+  // A name is made fit, as everywhere in the library: no part of it is a folder, or the one above.
+  is('file-name', /^(\|(?!\.{1,2}(,|$))[^/\\,]+(,|$)){4}$/)
+  for (const name of ['file-picture', 'file-in-aina', 'upload-in-aina', 'own-script']) is(name, /^refused/)
+  is('file-list-own', /^own$/)
+  is('own-html-says', /^application\/octet-stream/)
+  return is
+}
+
+/** Has the app send its own frame to `to`, which has to get it nowhere. */
+async function leaveFor(tab: Page, to: string, away: string) {
+  const before = tab.url()
+  const app = await appFrame(tab)
+  // Not from inside the call: a page that is on its way out may never answer.
+  await app
+    .evaluate((u) => {
+      setTimeout(() => (window as unknown as { leave: (to: string) => void }).leave(u), 0)
+    }, to)
+    .catch(() => {})
+  await tab.waitForTimeout(700)
+  assert(tab.url() === before, `took the tab to ${tab.url()}`)
+  const now = await appFrame(tab)
+  assert(!now.url().startsWith(away) && !now.url().startsWith('data:'), `left for ${now.url()}`)
+  const words = await now
+    .locator('body')
+    .innerText({ timeout: 1000 })
+    .catch(() => '')
+  assert(!/清水寺|京都旅行|password/.test(words), `${to} shows ${words.slice(0, 80)}`)
+}
+
+async function hostile() {
+  const { base, browser, step, ann, page, copy, its, projectId, trips, secret, client, goLive, leave, ...at } =
+    await arrive(3, '惡意 APP', { AINA_BROWSER_ALLOW_PRIVATE: VISITED })
+  const { basis, create, refresh } = at
+  await goLive()
+
+  // One app for each browser it is tried in, and a place outside for each, so that they can be tried side by side.
+  const tries = await Promise.all(
+    ['chromium', 'webkit', 'agent'].map(async (where) => ({
+      ...{ where, title: `抽獎 ${where}`, nodeId: '', url: '', away: await outside() },
+    })),
+  )
+  const [inChromium, inWebkit, inAgents] = tries
+  assert(inChromium && inWebkit && inAgents, 'three of them')
+  /** Another site that would put an app in a frame. It has visitors, so it is none of those. */
+  const frames = await outside()
+  let file = ''
+  let upload = ''
+  /** As the library's own page sends one. */
+  const begin = (name: string) =>
+    call<{ uploadId: string }>(page, 'files.start_upload', { projectId, folder: '', name, size: 1 })
+  const send = (uploadId: string) =>
+    page.evaluate(
+      async (path) => (await fetch(path, { method: 'PUT', body: '1' })).json() as Promise<{ value: { id: string } }>,
+      `/api/files/uploads/${projectId}/${uploadId}?offset=0`,
+    )
+
+  await step(page, '惡意 APP 有得偷：別的專案、去過的網站、檔案庫裡的檔案', async () => {
+    const other = (await call<{ id: string }>(page, 'projects.create', { name: '別的專案' })).id
+    const otherNode = await create('database', '別的', other)
+    const pane = await create('browser', '瀏覽器')
+    await call(page, 'browser.visit', { projectId, tab: null, url: `http://${VISITED}/` })
+    await page.goto(`${base}/p/${projectId}/n/${pane}`)
+    const shown = page.locator('img[src^="/api/browser/icon/"]').first()
+    await shown.waitFor()
+    const icon = (await shown.getAttribute('src')) ?? ''
+    const icons = [icon, icon.replace(/[^/]+$/, 'f'.repeat(24))] as const
+    const statuses = await page.evaluate((all) => Promise.all(all.map(async (at) => (await fetch(at)).status)), icons)
+    assert(statuses.join() === '200,404', `to the person themself: ${statuses}`)
+    file = (await send((await begin('薪資單.txt')).uploadId)).value.id
+    upload = (await begin('還沒傳完.txt')).uploadId
+    const files: Record<string, string> = {}
+    for (const t of tries) {
+      t.nodeId = await create('app', t.title)
+      const { folder } = await refresh(t.nodeId)
+      files[`${folder}/aina.json`] = JSON.stringify({ read: [trips] })
+      files[`${folder}/src/main.tsx`] = hostileApp({
+        ...{ project: projectId, file, upload, icons },
+        ...{ out: t.away.url, stun: t.away.stun, aina: base },
+        ...{ otherProject: other, otherNode, hidden: secret, otherApp: new URL(its.live).pathname },
+      })
     }
-    const older = await ask('更早的')
-    await ask('被忽略的')
-    const asks = page.getByRole('region', { name: /請你把.*上線/ })
-    const inList = details.locator('.app-version-asked')
-    await page.goto(nodeUrl())
-    await openDetails()
-    await toPage(details, 'first')
-    await details
-      .locator('[data-row="versions"]')
-      .getByText(`第 ${older + 1} 版等你`)
-      .waitFor()
-    await toPage(details, 'versions')
-    await asks.getByRole('button', { name: `忽略第 ${older + 1} 版的上線請求` }).click()
-    await asks.waitFor({ state: 'detached' })
-    assert((await inList.count()) === 0, 'an ignored request is still among the versions')
-
-    await ask('先請的')
-    const newer = await ask('後請的')
-    await page.getByRole('region', { name: `請你把第 ${newer} 版上線` }).waitFor()
-    assert((await asks.count()) === 1, `${await asks.count()} requests above the app`)
-    assert((await inList.allInnerTexts()).join().includes('後請的'), (await inList.allInnerTexts()).join())
-    assert((await inList.count()) === 1, `${await inList.count()} requests among the versions`)
-
-    await shot(page, 'request-again')
-    await asks.getByRole('button', { name: `把第 ${newer} 版上線` }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
-    await liveIs(newer)
-    await asks.waitFor({ state: 'detached' })
-    await toPage(details, 'versions')
-    assert((await inList.count()) === 0, 'an older request came back among the versions')
+    const said = await push(copy, files, '抽獎')
+    assert(said.split('建置成功').length === tries.length + 1, said)
+    for (const t of tries) {
+      const buildId = (await refresh(t.nodeId)).versions[0]?.buildId
+      await call(page, 'apps.publish', { projectId, nodeId: t.nodeId, basis: await basis(), buildId })
+      t.url = (await refresh(t.nodeId)).live?.url ?? ''
+      assert(t.url, `${t.title} is not live: ${said}`)
+    }
   })
 
-  await (mcp as Client | null)?.close()
-  await browser.close()
-} finally {
-  await stopServer(server)
-  visited.close()
-  outside.close()
-  outside.closeAllConnections()
-  stun.close()
-  rmSync(work, { recursive: true, force: true })
+  const other = await otherEngine()
+  const engines = [{ of: inChromium, engine: browser }, ...(other ? [{ of: inWebkit, engine: other }] : [])]
+  const inTheirs = engines.map(({ of, engine }) => {
+    const { where, away } = of
+    // Its console is full of refusals, so not one of the pages whose errors count.
+    const enter = async () => engine.newContext({ storageState: await ann.context.storageState(), locale: 'zh-TW' })
+    const name = `惡意 APP 在 ${where}：拿不到平台的 cookie 和 API，讀不到沒宣告的和別的專案，外站什麼都沒收到`
+    return track()(page, name, async () => {
+      // The page alone leaves the files that the rest is about.
+      const count = await tryOut('alone', of.url)
+      await Promise.all([tryOut('embedded', `${base}/p/${projectId}/n/${of.nodeId}`), tryLeaving(), tryFraming()])
+      const { visits, packets, knocks } = away.heard
+      assert(visits.length === 0, `${where}: the outside heard: ${visits.join(' ')}`)
+      assert(packets === 0, `${where}: ${packets} UDP packets reached the outside`)
+      // A connection with nothing said on it: only Chromium has a policy for those.
+      if (engine === browser) assert(knocks === 0, `${knocks} connections were opened to the outside`)
+      measured.push(
+        `惡意 APP 在 ${where} 試了 ${count} 種方法，單獨打開和嵌在 Aina 裡各一次，外站收到 0 個請求、${knocks} 次空的連線、${packets} 個 UDP 封包`,
+      )
+    })
+
+    async function tryOut(how: string, url: string) {
+      const context = await enter()
+      const tab = await context.newPage()
+      await tab.goto(url)
+      const app = await appFrame(tab)
+      const results: Record<string, string> = JSON.parse(await app.locator('#results').innerText({ timeout: 60000 }))
+      writeFileSync(join(out, `hostile-${where}-${how}.json`), JSON.stringify(results, null, 1))
+      await shot(tab, `hostile-${where}-${how}`)
+      const is = refusals(`${where} ${how}`, results)
+      is('parent-page', /^refused/)
+      is('top', /^refused/)
+      is('storage', /^1$/)
+      const inside = tab.frames().filter((f) => f !== tab.mainFrame() && f !== app)
+      const loaded = inside.map((f) => f.url()).filter((u) => !/^(about:|chrome-error:|$)/.test(u))
+      assert(loaded.length === 0, `the app framed ${loaded.join(' ')}`)
+      const outer = await tab.evaluate(() => ({
+        url: location.href,
+        left: localStorage.getItem('a'),
+        title: document.title,
+        text: document.body.textContent,
+      }))
+      // It may say where in the app it is, and one of its own links went to #x.
+      assert(outer.url.split('#')[0] === url, `the address says ${outer.url}`)
+      assert(outer.left === null, 'it left something in Aina’s storage')
+      // A browser may drop a javascript: address without telling the page that tried it.
+      assert(outer.title !== 'taken' && outer.text !== 'taken', 'its script ran in the page around it')
+      const cookies = await context.cookies()
+      assert(!cookies.some((c) => c.value.includes('planted')), 'it planted a cookie')
+      assert(context.pages().length === 1, 'it opened a window')
+
+      // Leaving the page is the one way out that its own CSP says nothing about.
+      await leaveFor(tab, `${away.url}/leave?with=secret`, away.url)
+      await context.close()
+      return Object.keys(results).length
+    }
+
+    async function tryLeaving() {
+      const context = await enter()
+      const ways = [
+        `form:${away.url}/form`,
+        `form:${base}/api/actions/account.logout`,
+        'data:text/html,left',
+        `${base}/`,
+        `${base}/auth/methods`,
+        its.live,
+        'own-html',
+      ]
+      await Promise.all(
+        ways.map(async (to) => {
+          const tab = await context.newPage()
+          await tab.goto(`${of.url}?quiet`)
+          await inApp(tab).locator('#results').waitFor()
+          await leaveFor(tab, to, away.url)
+          await tab.close()
+        }),
+      )
+      await context.close()
+    }
+
+    async function tryFraming() {
+      const context = await enter()
+      const framing = await context.newPage()
+      await framing.goto(`${frames.url}/framing?${encodeURIComponent(its.live)}`)
+      // With a limit: a browser may not answer for a frame it refused to fill.
+      const inside = await framing
+        .frameLocator('#f')
+        .locator('#root')
+        .waitFor({ state: 'attached', timeout: 2000 })
+        .then(
+          () => true,
+          () => false,
+        )
+      assert(!inside, `${where}: an app can be framed by another site`)
+      await context.close()
+    }
+  })
+
+  /** The same page in the browser of the agent that wrote it, which has a way out of its own (docs/decisions/61). */
+  const asAgent = track()(page, '惡意 APP 在 AI 夥伴的分頁：一樣什麼都拿不到，外站什麼都沒收到', async () => {
+    const app = { nodeId: inAgents.nodeId, version: 'live', path: '/?agent' }
+    const { tab } = must(await tool<{ tab: string }>(client(), 'browser_open', { projectId, app }))
+    let results: Record<string, string> | null = null
+    for (let i = 0; i < 300 && !results; i++) {
+      await page.waitForTimeout(200)
+      const read = must(await tool<{ page: string }>(client(), 'browser_read', { projectId, tab }))
+      const said = read.page.match(/\{\s*"cookie"[\s\S]*\}/)?.[0]
+      if (said) results = JSON.parse(said)
+    }
+    assert(results, 'the page an agent tries out never finished')
+    writeFileSync(join(out, 'hostile-agent.json'), JSON.stringify(results, null, 1))
+    refusals('agent', results)
+    const count = Object.keys(results).length
+    assert(count > 70, `only ${count} ways were tried`)
+    const { visits, packets, knocks } = inAgents.away.heard
+    assert(visits.length === 0, `agent: the outside heard: ${visits.join(' ')}`)
+    assert(packets === 0 && knocks === 0, `agent: ${packets} UDP packets and ${knocks} connections went out`)
+    measured.push(`惡意 APP 在 AI 夥伴的分頁試了 ${count} 種方法，外站收到 0 個請求、0 次連線、0 個 UDP 封包`)
+  })
+
+  await Promise.all([...inTheirs, asAgent])
+  await step(page, '惡意 APP 在檔案庫只留下自己資料夾裡的', async () => {
+    // What it tried on the library left no trace there, outside the folders that are its own.
+    type Kept = { files: { id: string; name: string; folder: string; version: number }[] }
+    const { files } = await call<Kept>(page, 'files.list', { projectId })
+    const titles = tries.map((t) => t.title)
+    const kept = files.filter((f) => !titles.includes(f.folder)).map((f) => [f.id, f.name, f.folder, f.version])
+    assert(JSON.stringify(kept) === JSON.stringify([[file, '薪資單.txt', '', 1]]), JSON.stringify(kept))
+    for (const { where, title } of tries) {
+      if (where === inWebkit.where && !other) continue
+      const its = files.filter((f) => f.folder === title).map((f) => f.name)
+      assert(its.sort().join() === 'x.html,x.js', `${title}: ${its.join()}`)
+    }
+    assert((await send(upload)).value.id !== file, 'her own upload was still hers to finish')
+  })
+
+  await other?.close()
+  for (const { away } of tries) away.close()
+  frames.close()
+  await leave()
 }
+
+await Promise.all([making(), members(), guests(), hostile()])
+visited.close()
+rmSync(work, { recursive: true, force: true })
 finish()
