@@ -1,6 +1,6 @@
 /**
  * Moving tabs about (mouse, finger, keys, a second screen, a reload) and pictures made lighter: the same
- * page at one dot to a pixel, with clicks and typing where they were. A real server and Chromium.
+ * page at one dot to a pixel while it moves and at two once it stands, with clicks and typing where they were. A real server and Chromium.
  *
  * Pictures go to web/out/browser-tabs/, the chosen ones to docs/decisions/assets/browser-tabs-*.png.
  *
@@ -250,7 +250,7 @@ try {
     await p.emulateMedia({ reducedMotion: 'no-preference' })
   })
 
-  await step(p, '省資源：一般解析度的畫面，點擊和打字還在原位；選擇會記住', async () => {
+  await step(p, '省資源：動的時候一般解析度，停下來變清晰，點擊和打字還在原位；選擇會記住', async () => {
     await p.locator('.browser-tab-pick', { hasText: '燈具' }).click()
     // A click is not a long press: no menu of the tab's own comes up.
     assert((await p.getByRole('menu', { name: '分頁選單' }).count()) === 0, 'a click opened the tab menu')
@@ -261,7 +261,16 @@ try {
     await until(p, 'two dots to a pixel', async () => (await width()) > shown.width * 1.8)
     await p.getByRole('button', { name: '更多' }).click()
     await p.getByRole('menuitemradio', { name: '省資源' }).click()
-    await until(p, `one dot to a pixel, not ${await width()}`, async () => (await width()) < shown.width * 1.2)
+    await p.keyboard.press('Escape')
+    const scrolls = async () => {
+      await p.mouse.move(shown.x + 300, shown.y + 300)
+      await until(p, 'one dot to a pixel while it scrolls', async () => {
+        await p.mouse.wheel(0, 1)
+        return (await width()) < shown.width * 1.2
+      })
+    }
+    await scrolls()
+    await until(p, 'two dots to a pixel once it stands', async () => (await width()) > shown.width * 1.8)
     await p.getByRole('button', { name: '更多' }).click()
     await both(p, 'menu')
     await p.keyboard.press('Escape')
@@ -269,6 +278,7 @@ try {
     const title = p.locator('.browser-tab[data-shown] .browser-tab-title')
     const at = await canvas.boundingBox()
     assert(at, 'no picture')
+    await scrolls()
     await p.mouse.click(at.x + 124, at.y + 114)
     await until(p, 'the button pressed', async () => (await title.innerText()) === '按到了')
     await p.mouse.click(at.x + 124, at.y + 184)
@@ -278,15 +288,12 @@ try {
     await p.setViewportSize({ width: 1000, height: 700 })
     await until(p, 'the smaller page', async () => {
       const now = await canvas.boundingBox()
-      return !!now && now.width < at.width - 100 && Math.abs((await width()) - now.width) < 20
+      return !!now && now.width < at.width - 100 && Math.abs((await width()) - now.width * 2) < 20
     })
     await p.reload()
     await canvas.waitFor()
-    await until(p, 'still light after a reload', async () => {
-      const now = await canvas.boundingBox()
-      return !!now && Math.abs((await width()) - now.width) < 20
-    })
     await p.getByRole('button', { name: '更多' }).click()
+    await p.getByRole('menuitemradio', { name: '省資源', checked: true }).waitFor()
     await p.getByRole('menuitemradio', { name: '清晰' }).click()
     await until(p, 'sharp again', async () => (await width()) > 1200)
     const icons = await checkIconsOpaque(p)

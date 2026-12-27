@@ -24,6 +24,7 @@ import { covered } from './covering'
 import { createDevtools, type Devtools } from './devtools'
 import { maskFor } from './devtools-mask'
 import type { AgentLook, AgentSeen, DevtoolsAnswer, DevtoolsWant } from './devtools-types'
+import { createDots } from './dots'
 import { createFind } from './find'
 import { createFrames, type Frames, isolatedWorld, type Place } from './frames'
 import type { Graphics } from './graphics'
@@ -89,10 +90,14 @@ export type Tab = Readonly<Whereabouts> & {
   layout: TabSize
   /** For the person who has it. null: as the agent has it. */
   size: PageSize | null
-  /** Whoever watches cannot keep up: drawn at one dot to a pixel, and fewer pictures of it. */
+  /** Whoever watches cannot keep up: fewer pictures of it, and sharp ones only once it stands. */
   light: boolean
-  /** The person is scrolling: until this ends pictures have one dot to a pixel. null: they are not. */
-  scrolling: ReturnType<typeof setTimeout> | null
+  /** For a screen with two dots to a pixel. */
+  readonly dots: ReturnType<typeof createDots>
+  /** What the pictures were last asked to have. */
+  castDots: Dots
+  /** Until the page may stand still. */
+  looking: ReturnType<typeof setTimeout> | null
   opener: TabId | null
   /** The right button is going down: what comes after it waits until the page has seen it. */
   pressing: Promise<unknown>
@@ -193,8 +198,6 @@ type Blank = { readonly session: string; readonly send: Painter['send']; readonl
 
 /** For a screen that cannot keep up: 30 a second, not the 60 Chromium draws. */
 const lightFrameMs = 33
-/** A hand on a wheel or a pad pauses for less than this. */
-const scrolledMs = 200
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
@@ -286,7 +289,9 @@ export function createChrome(opts: ChromeOptions) {
     layout: 'desktop',
     size: null,
     light: false,
-    scrolling: null,
+    dots: createDots(),
+    castDots: 1,
+    looking: null,
     opener: null,
     pressing: Promise.resolve(),
     watched: false,
@@ -488,6 +493,7 @@ export function createChrome(opts: ChromeOptions) {
   }
   /** The page is gone. The tab may stay, and get another. */
   function asleep(t: Tab) {
+    stopLooking(t)
     t.page?.cast.drop()
     if (t.page) appRequests.forget(t.page)
     void t.page?.outside?.then((o) => o.close()).catch(() => undefined)
@@ -639,12 +645,10 @@ export function createChrome(opts: ChromeOptions) {
     if (t.watched) await cast(t)
   }
 
-  /** Dots to a pixel. The layout, and so where a press lands, is the same with either. */
-  const dotsOf = (t: Tab) => (sizeOf(t).sharp && !t.light ? 2 : 1)
-
   async function applySize(t: Tab, page: Page) {
-    const { width, height, touch } = sizeOf(t)
-    const metrics = { ...layoutOf(t), deviceScaleFactor: dotsOf(t) * t.zoom, mobile: touch }
+    const { width, height, touch, sharp } = sizeOf(t)
+    // Also while the pictures have fewer dots: a page that is told of another number lays itself out again.
+    const metrics = { ...layoutOf(t), deviceScaleFactor: (sharp ? 2 : 1) * t.zoom, mobile: touch }
     const fitWindow = async () => {
       const { windowId } = await page.send('Browser.getWindowForTarget', { targetId: page.target })
       await page.send('Browser.setWindowBounds', { windowId, bounds: { width, height: height + windowBar } })
@@ -1049,6 +1053,8 @@ export function createChrome(opts: ChromeOptions) {
           t.lastFrame = Math.max(now, t.lastFrame + lightFrameMs)
           setTimeout(ack, t.lastFrame - now)
         } else ack()
+        t.dots.pictured(performance.now())
+        recast(t)
         const drawn = (params.metadata as { timestamp?: number } | undefined)?.timestamp ?? Date.now() / 1000
         if (!page.cast.seen(drawn)) return
         const age = Math.max(0, Date.now() - drawn * 1000)
@@ -1180,25 +1186,37 @@ export function createChrome(opts: ChromeOptions) {
   /** Sends pictures of the tab from now on. */
   async function cast(t: Tab) {
     const { width, height } = sizeOf(t)
-    const dots = t.scrolling ? 1 : dotsOf(t)
+    const dots = wantedDots(t)
+    t.castDots = dots
+    lookAgain(t)
     // Two dots to a pixel hide what a lower quality costs, and the picture is a fifth smaller.
     const quality = dots === 2 ? 60 : 75
     await t.page?.cast.start({ width: width * dots, height: height * dots, quality })
   }
 
-  /**
-   * Pictures with two dots to a pixel take a frame longer to make and to show. What scrolls is not read, so
-   * it is quick instead, and sharp again as soon as it stands.
-   */
-  function scrolls(t: Tab) {
-    if (dotsOf(t) === 1) return
-    const began = t.scrolling === null
-    if (t.scrolling) clearTimeout(t.scrolling)
-    t.scrolling = setTimeout(() => {
-      t.scrolling = null
-      if (t.watched) void cast(t)
-    }, scrolledMs)
-    if (began && t.watched) void cast(t)
+  function lighten(t: Tab, light: boolean) {
+    t.light = light
+    t.dots.lighten(light)
+  }
+  const wantedDots = (t: Tab): Dots => (sizeOf(t).sharp ? t.dots.at(performance.now()) : 1)
+  /** Pictures with other dots, if that is what they should have by now. */
+  function recast(t: Tab) {
+    if (!t.watched || !t.page) return
+    if (wantedDots(t) !== t.castDots) void cast(t)
+    else lookAgain(t)
+  }
+  /** Nothing happens when a page stands still, so that has to be looked for. */
+  function lookAgain(t: Tab) {
+    const wait = t.dots.wait(performance.now())
+    if (t.looking || wait === null || !sizeOf(t).sharp || !t.page) return
+    t.looking = setTimeout(() => {
+      t.looking = null
+      recast(t)
+    }, wait)
+  }
+  function stopLooking(t: Tab) {
+    if (t.looking) clearTimeout(t.looking)
+    t.looking = null
   }
 
   // ——— Developer tools ———
@@ -1590,26 +1608,20 @@ export function createChrome(opts: ChromeOptions) {
 
     async watch(id: TabId, light = false) {
       const t = tabOf(id)
+      const first = !t.watched
       t.watched = true
-      const changed = t.light !== light
-      t.light = light
-      const { page } = t
+      lighten(t, light)
       await front(t)
-      // A page that was already there has its size; one that is only now being made takes it as it is made.
-      if (changed && page) await applySize(t, page)
+      if (first) t.dots.begin(performance.now())
       await cast(t)
     },
     async unwatch(id: TabId) {
       const t = tabs.get(id)
       if (!t) return
       t.watched = false
+      stopLooking(t)
       lastUsed = Date.now()
       await t.page?.cast.stop()
-      // Somebody may have come to look meanwhile, and said how.
-      if (t.watched || !t.light) return
-      // An agent's screenshots are as sharp as ever once nobody looks.
-      t.light = false
-      if (t.page) await applySize(t, t.page)
     },
 
     async input(id: TabId, input: HumanInput) {
@@ -1623,8 +1635,10 @@ export function createChrome(opts: ChromeOptions) {
       if (input.type === 'pointer' && input.kind !== 'move') pressed = { tab: id, at: Date.now() }
       await t.pressing
       const sent = humanInput(page, input)
-      if ((input.type === 'pointer' && input.kind === 'wheel') || (input.type === 'touch' && input.kind === 'move'))
-        scrolls(t)
+      if ((input.type === 'pointer' && input.kind === 'wheel') || (input.type === 'touch' && input.kind === 'move')) {
+        t.dots.scrolled(performance.now())
+        recast(t)
+      }
       await sent
     },
     async menu(
@@ -1664,12 +1678,8 @@ export function createChrome(opts: ChromeOptions) {
     },
     async pace(id: TabId, light: boolean) {
       const t = tabOf(id)
-      if (t.light === light) return
-      t.light = light
-      // Only the size of the picture changes for a screen with two dots to a pixel; the rest is how often.
-      if (!t.page || !sizeOf(t).sharp) return
-      await applySize(t, t.page)
-      if (t.watched) await cast(t)
+      lighten(t, light)
+      recast(t)
     },
     async resize(id: TabId, size: PageSize | null) {
       const t = tabOf(id)

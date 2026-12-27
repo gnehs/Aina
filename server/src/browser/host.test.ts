@@ -594,26 +594,97 @@ describe.skipIf(!exe)('browser program', () => {
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
-  test('pictures asked to be light stay so for somebody who comes as the last one leaves', async ({
+  /** A page of a sharp screen, what its pictures had while something went on, each once, and a way to move it. */
+  const onSharpScreen = async ({
     events,
     profile,
     link,
-    eventually,
     owner,
-  }) => {
+  }: Pick<ReturnType<typeof setUp>, 'events' | 'profile' | 'link' | 'owner'>) => {
     const tab = await owner('/menu')
-    const size = { width: 1100, height: 700, sharp: true, touch: false }
-    await link.ask('resize', { profile, tab, size })
-    const shown = () => String(dots(events.findLast((e) => e.name === 'frame')?.body ?? Buffer.alloc(0)))
+    await link.ask('resize', { profile, tab, size: { width: 1100, height: 700, sharp: true, touch: false } })
+    const pictures = () => events.filter((e) => e.name === 'frame').map((e) => String(dots(e.body)))
+    const repaint = (every: number) =>
+      link.ask('devtools', {
+        profile,
+        tab,
+        want: {
+          kind: 'run',
+          code: `clearInterval(window.moves); window.moves = setInterval(() => { document.documentElement.style.background = 'hsl(' + performance.now() + ' 50% 50%)' }, ${every})`,
+        },
+      })
+    const stand = () =>
+      link.ask('devtools', { profile, tab, want: { kind: 'run', code: 'clearInterval(window.moves)' } })
+    /** From the picture it has now. */
+    const steps = async (during: () => Promise<unknown>) => {
+      const from = pictures().length - 1
+      await during()
+      return pictures()
+        .slice(from)
+        .filter((p, i, all) => p !== all[i - 1])
+    }
+    return { tab, shown: () => pictures().at(-1), repaint, stand, steps }
+  }
+  const [quick, full] = ['1100,700', '2200,1400']
+
+  test('light pictures of a sharp screen are quick while the page moves, and sharp once it stands', async (w) => {
+    const { profile, link, eventually, human } = w
+    const { tab, shown, repaint, stand, steps } = await onSharpScreen(w)
+    await link.ask('unwatch', { profile, tab })
     await link.ask('watch', { profile, tab, light: true })
-    await eventually(() => shown() === '1100,700')
+    await eventually(() => shown() === quick)
+    await eventually(() => shown() === full)
+    // Nobody touches it: a script moves it, as an agent or a key could.
+    expect(
+      await steps(async () => {
+        await repaint(8)
+        await Bun.sleep(900)
+      }),
+    ).toEqual([full, quick])
+    expect(
+      await steps(async () => {
+        await stand()
+        await Bun.sleep(1200)
+      }),
+    ).toEqual([quick, full])
+    const wheel = { type: 'pointer', kind: 'wheel', x: 300, y: 300, button: 'none', buttons: 0, clicks: 0 } as const
+    expect(
+      await steps(async () => {
+        await human(tab, { ...wheel, modifiers: 0, dx: 0, dy: 10 })
+        await eventually(() => shown() === quick)
+        await eventually(() => shown() === full)
+      }),
+    ).toEqual([full, quick, full])
+    await link.ask('close_tab', { profile, lane: null, tab })
+  })
+
+  test('something that blinks neither blurs a light page that stands nor keeps it blurred', async (w) => {
+    const { events, profile, link, eventually } = w
+    const { tab, shown, repaint, steps } = await onSharpScreen(w)
+    await repaint(530)
+    await link.ask('unwatch', { profile, tab })
+    await link.ask('watch', { profile, tab, light: true })
+    await eventually(() => shown() === quick)
+    await eventually(() => shown() === full)
+    const before = events.length
+    expect(await steps(() => Bun.sleep(1800))).toEqual([full])
+    expect(events.slice(before).filter((e) => e.name === 'frame').length).toBeGreaterThanOrEqual(3)
+    await link.ask('close_tab', { profile, lane: null, tab })
+  })
+
+  test('pictures asked to be light stay so for somebody who comes as the last one leaves', async (w) => {
+    const { profile, link, eventually } = w
+    const { tab, shown, repaint, steps } = await onSharpScreen(w)
+    await repaint(8)
+    await link.ask('watch', { profile, tab, light: true })
+    await eventually(() => shown() === quick)
     await Promise.all([link.ask('unwatch', { profile, tab }), link.ask('watch', { profile, tab, light: true })])
-    // Long enough for a size set too late to be seen.
-    await Bun.sleep(700)
-    expect(shown()).toBe('1100,700')
+    // Long enough for a stop that comes too late to be seen.
+    expect(await steps(() => Bun.sleep(700))).toEqual([quick])
     await link.ask('unwatch', { profile, tab })
     await link.ask('watch', { profile, tab })
-    await eventually(() => shown() === '2200,1400')
+    await eventually(() => shown() === full)
+    expect(await steps(() => Bun.sleep(300))).toEqual([full])
     await link.ask('close_tab', { profile, lane: null, tab })
   })
 
