@@ -1,19 +1,19 @@
 /**
  * Whether the words of each language fit where they stand (docs/decisions/59). For each language, at 390
- * and at 1280 pixels, a real server of its own, so the sample projects are in it too: every main screen, every section
- * of the settings, and each menu, dialog and part that a button of theirs opens. The servers are at VERIFY_PORT and the
- * seven after it. A program looks for text that leaves its button, is cut off or leaves the screen, and for controls that lie on each other. What Traditional
- * Chinese has too is not about language, and is left out.
+ * and at 1280 pixels, real servers of its own, so the sample projects are in it too: every main screen, every section
+ * of the settings, and each menu, dialog and part that a button of theirs opens. These are split into `rows`, a server
+ * and a browser each, several at a time, at VERIFY_PORT and the ports after it. A program looks for text that leaves
+ * its button, is cut off or leaves the screen, and for controls that lie on each other. What Traditional Chinese has
+ * too is not about language, and is left out.
  *
  * What is only worth a look, buttons whose words take two lines or end in an ellipsis, is listed and does not
  * fail. Screenshots go to web/out/languages-layout/<language>-<width>-<screen>.png.
  *
  *   VERIFY_PORT=4000 bun scripts/verify-languages-layout.ts [en ja …]   (after build:web)
  */
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
-import { type BrowserContext, chromium, type Page } from 'playwright'
+import { chromium, type Page } from 'playwright'
 import { isLanguage, type Language, languages } from '../../server/src/core/languages'
 import { inLanguage } from '../../server/src/core/speaking'
 import { text as server } from '../../server/src/core/text'
@@ -22,7 +22,7 @@ import { text as ja } from '../src/languages/ja'
 import { text as zhCN } from '../src/languages/zh-CN'
 import type { settingsPaths } from '../src/state/router'
 import { type WebWords, text as zhTW } from '../src/text'
-import { assert, call, createScript, setupLink, startServer, stopServer } from './harness'
+import { assert, call, calm, createScript, startWorkspace, takePicture } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3997)
 const words: Record<Language, WebWords> = { 'zh-TW': zhTW, en, ja, 'zh-CN': zhCN }
@@ -50,13 +50,12 @@ const sections: typeof settingsPaths = {
   other: '/admin/other',
 }
 const widths = [1280, 390] as const
-const { step, openTab, shot, finish } = createScript({
+const { out, track, openTab, finish } = createScript({
   name: 'languages-layout',
   expected: /status of 40[134]/,
   pictures: {},
 })
 
-type State = Awaited<ReturnType<BrowserContext['storageState']>>
 type Finding = {
   readonly kind: 'outside' | 'sideways' | 'spills' | 'cut' | 'overlaps' | 'wraps' | 'shortened' | 'touches'
   readonly at: string
@@ -225,18 +224,40 @@ function look(width: number): { found: Finding[]; seenAny: boolean } {
 }
 
 const all = new Map<string, Map<string, Finding>>()
-const settle = async (page: Page) => {
-  await page.waitForLoadState('networkidle', { timeout: 1000 }).catch(() => undefined)
-  await page.waitForTimeout(350)
+
+/** How many answers each page still waits for, and how many requests it has made. */
+const traffic = new WeakMap<Page, { waiting: number; made: number }>()
+function follow(page: Page): Page {
+  const t = { waiting: 0, made: 0 }
+  traffic.set(page, t)
+  page.on('request', () => {
+    t.waiting++
+    t.made++
+  })
+  const answered = () => void t.waiting--
+  page.on('requestfinished', answered)
+  page.on('requestfailed', answered)
+  return page
 }
 
-/** What slides in is outside of the screen until it is there. What turns for ever is not waited for. */
-const arrived = (page: Page) =>
-  page.evaluate(async () => {
-    const ending = document.getAnimations().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime))
-    const late = new Promise((resolve) => setTimeout(resolve, 2000))
-    await Promise.race([Promise.allSettled(ending.map((a) => a.finished)), late])
-  })
+/**
+ * Until everything asked for is there and drawn, and nothing moves any more: what slides in is outside of the screen
+ * until then. Never longer than this, which only a page that goes on for ever takes.
+ */
+const settle = async (page: Page, within = 10_000) => {
+  const t = traffic.get(page)
+  assert(t, 'a page that is not followed')
+  const end = Date.now() + within
+  for (let made = -1; (t.waiting > 0 || t.made !== made) && Date.now() < end; ) {
+    made = t.made
+    await calm(page, Math.max(1, end - Date.now()))
+    // What is loaded once it can be seen, a thumbnail, is asked for with the next frame.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  }
+}
+
+/** Of a page that has settled, so there is nothing to wait for. */
+const shot = (page: Page, name: string) => takePicture(page, join(out, `${name}.png`), 0)
 
 async function check(page: Page, l: Language, width: number, screen: string) {
   const here = all.get(`${l} ${width}`) ?? new Map<string, Finding>()
@@ -313,25 +334,31 @@ async function catches(page: Page, l: Language, width: number, within: string) {
 const layer = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
 /**
  * Presses each button of a screen, one after another, and looks at what that opens or unfolds. Their order is
- * the same in every language, and the data is thrown away. The sidebar is on every screen and pressed on one.
- * The toolbar inside a spreadsheet is its maker's.
+ * the same in every language, and the data is thrown away. The sidebar is on every screen and pressed on one, and so
+ * is the list of sections beside the settings. The toolbar inside a spreadsheet is its maker's.
  */
 async function pressEach(page: Page, l: Language, width: number, screen: string, go: () => Promise<void>) {
-  // The first row of a project's lifecycle archives it at once, and every screen after it would be read-only.
-  const outside = `${screen === 'project' ? '' : ':not(.sidebar *)'}:not(.project-lifecycle > :first-child *)`
-  const buttons = page.locator(`:is(button, summary, [role="button"])${outside}:not(.sheet-host *):visible`)
+  const outside = [
+    ...(screen === 'project' ? [] : ['.sidebar *']),
+    ...(screen === 'settings-profile' || screen === 'project-general' ? [] : ['.settings-nav *']),
+    // It archives the project at once, and every screen after it would be read-only.
+    '.project-lifecycle > :first-child *',
+    '.sheet-host *',
+  ]
+  // The page behind the settings cannot be pressed.
+  const within = (await page.locator('.settings[role="dialog"]').isVisible()) ? '.settings[role="dialog"] ' : ''
+  const buttons = page.locator(`${within}:is(button, summary, [role="button"]):not(${outside.join()}):visible`)
   const count = Math.min(await buttons.count(), screen === 'project' ? 40 : 24)
   for (let i = 0; i < count; i++) {
     const button = buttons.nth(i)
     if (!(await button.isVisible().catch(() => false)) || !(await button.isEnabled().catch(() => false))) continue
     const before = await page.locator('body').innerText()
-    const pressed = await button.click({ timeout: 700 }).then(
+    const pressed = await button.click({ timeout: 5000 }).then(
       () => true,
       () => false,
     )
     if (!pressed) continue
-    await page.waitForTimeout(250)
-    await arrived(page)
+    await settle(page)
     const opened = (await page.locator(layer).filter({ visible: true }).count()) > 0
     if (!opened && (await page.locator('body').innerText()) === before) continue
     await check(page, l, width, `${screen} pressed ${i}`)
@@ -368,33 +395,331 @@ async function putOnCalendar(page: Page, database: string) {
   }
 }
 
-const browser = await chromium.launch()
-/** One language at one width, on a server of its own, so that all of them are looked at side by side. */
-async function lookAt(l: Language, width: (typeof widths)[number], port: number) {
-  const base = `http://localhost:${port}`
-  const work = mkdtempSync(join(tmpdir(), 'aina-verify-languages-layout-'))
-  const running = startServer(join(work, 'data'), port, { AINA_LANGUAGE: l, AINA_BROWSER: 'on', AINA_TERMINAL: 'on' })
-  const link = await setupLink(running)
-  const contextOf = (width: number, storageState?: State) =>
-    browser.newContext({
+type Desk = {
+  readonly mine: Page
+  readonly l: Language
+  readonly width: (typeof widths)[number]
+  readonly base: string
+  /** The address of each screen. */
+  readonly screens: Readonly<Record<string, string>>
+}
+
+/** Every screen that `takes` picks, and what each of its buttons opens. */
+const walk = (takes: (screen: string) => boolean) => async (desk: Desk) => {
+  const { mine, l, width, base, screens } = desk
+  await mine.goto(base + (screens.project ?? '/'))
+  await embedDatabase(mine, screens.doc ?? '', screens.database ?? '')
+  await putOnCalendar(mine, screens.database ?? '')
+  for (const [screen, path] of Object.entries(screens)) {
+    if (!takes(screen)) continue
+    const go = async () => {
+      await mine.goto(base + path)
+      await settle(mine)
+    }
+    await go()
+    assert((await mine.locator('html').getAttribute('lang')) === l, 'the page is in the language')
+    await check(mine, l, width, screen)
+    await shot(mine, `${l}-${width}-${screen}`)
+    if (!screen.startsWith('welcome')) await pressEach(mine, l, width, screen, go)
+  }
+}
+
+/** What takes more than one press to reach. */
+async function reach({ mine, l, width, base, screens: paths }: Desk) {
+  const t = words[l]
+  await mine.goto(base + (paths.project ?? '/'))
+  await settle(mine)
+  await catches(mine, l, width, '.main-scroll')
+  await embedDatabase(mine, paths.doc ?? '', paths.database ?? '')
+  // The calendar of all projects, first with nothing on it and then with two databases to choose between.
+  await mine.goto(`${base}/calendar`)
+  await settle(mine)
+  await check(mine, l, width, 'calendar-all-empty')
+  await shot(mine, `${l}-${width}-calendar-all-empty`)
+  await putOnCalendar(mine, paths.database ?? '')
+  await mine.goto(base + (paths.files ?? '/'))
+  await settle(mine)
+  const row = mine.locator('[role="row"]', { hasText: 'note.txt' })
+  await mine
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('note') })
+  // With a mouse the box is there once the row is pointed at.
+  await row.hover()
+  await row.getByRole('checkbox').click()
+  const actions = mine.locator('.file-actions')
+  if (!(await actions.isVisible()))
+    await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+  await actions.waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'file-selected')
+  await shot(mine, `${l}-${width}-file-selected`)
+  // The doc's database: the block, the view menu over it, and the window that inserts another.
+  // In Markdown, as pressing each button leaves it, the view has no button.
+  await mine.evaluate(() => localStorage.removeItem('aina.doc.markdown'))
+  await mine.goto(base + (paths.doc ?? '/'))
+  await settle(mine)
+  const embed = mine.locator('.doc-editor .doc-embed-database').first()
+  await embed.scrollIntoViewIfNeeded()
+  await embed.locator('.db-embed-switch').click()
+  await mine.getByRole('menu').waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'database-views')
+  await shot(mine, `${l}-${width}-database-views`)
+  await mine.keyboard.press('Escape')
+  const insert = mine.getByRole('button', { name: t.doc.embed.database.insert, exact: true })
+  if (!(await insert.isVisible()))
+    await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+  await insert.click()
+  await mine.locator('.db-picker-view').first().waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'database-picker')
+  await shot(mine, `${l}-${width}-database-picker`)
+  // The options of a column, and what is asked before what was changed in them is lost.
+  const [, , inProject, , nodeId] = (paths.database ?? '').split('/')
+  type Columns = { tableId: string; columns: { id: string; type: string }[] }
+  const { columns, tableId } = await call<Columns>(mine, 'database.rows', { projectId: inProject, nodeId })
+  const choice = columns.find((c) => c.type === 'select' || c.type === 'multi')
+  assert(choice, 'the sample database has a column of options')
+  // Pressing each button adds a table and leaves that one open. This is about the first, in its first view.
+  await mine.evaluate(
+    (keys) => {
+      for (const key of keys) localStorage.removeItem(key)
+    },
+    [`aina-table-${nodeId}`, `aina-view-${tableId}`],
+  )
+  await mine.goto(base + (paths.database ?? '/'))
+  await settle(mine)
+  await mine.locator(`.db-head [data-at="head|${choice.id}"]`).click()
+  await mine.getByRole('menuitem', { name: t.database.columnMenu.options, exact: true }).click()
+  const options = mine.getByRole('dialog').locator('.db-option-list')
+  await options.waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'database-options')
+  await shot(mine, `${l}-${width}-database-options`)
+  await options.locator('input').first().fill('A')
+  await mine.keyboard.press('Escape')
+  await mine.getByRole('alertdialog').waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'discard')
+  await shot(mine, `${l}-${width}-discard`)
+  await mine.goto(base + (paths.project ?? '/'))
+  await settle(mine)
+  await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
+  await settle(mine)
+  await check(mine, l, width, 'share')
+  await shot(mine, `${l}-${width}-share`)
+  // The project's settings scroll in their body, not as a whole.
+  await catches(mine, l, width, '[role="dialog"] .settings-body')
+  // A page that embeds what a link to it does not show, so that its dialog says which.
+  const [, , projectId] = (paths.project ?? '').split('/')
+  const { basis } = await call<{ basis: number }>(mine, 'projects.get', { projectId })
+  const page = await call<{ id: string }>(mine, 'tree.create_node', {
+    ...{ projectId, basis, parentId: null, kind: 'doc', title: `Share ${width}` },
+  })
+  const embeds = (['database', 'sheet', 'app'] as const).map(
+    (kind) => `![](aina://${kind}/${paths[kind]?.split('/').at(-1)})`,
+  )
+  await call(mine, 'doc.insert_blocks', {
+    ...{ projectId, nodeId: page.id, afterBlockId: null, markdown: embeds.join('\n\n') },
+    basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId })).basis,
+  })
+  await mine.goto(`${base}/p/${projectId}/n/${page.id}`)
+  await settle(mine)
+  const menu = mine.getByRole('button', { name: t.nodeMenu.actions(`Share ${width}`), exact: true })
+  // The details may still be open from the file above.
+  if (!(await menu.isVisible())) await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+  await menu.click()
+  await mine.getByRole('menuitem', { name: t.links.menu }).click()
+  // The three titles are the sample's, in quotes of the language: the first is enough to wait for.
+  await mine
+    .getByRole('dialog')
+    .getByRole('status')
+    .filter({ hasText: t.links.unseen([''], 1).slice(0, 4) })
+    .waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'link-unseen')
+  await shot(mine, `${l}-${width}-link-unseen`)
+  // The logs of an app's server. The sample's app has none, so what the server would say of one is put here.
+  await mine.route('**/api/actions/apps.get', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const site = 'tiles.example.com'
+    for (const v of body.value?.versions ?? []) Object.assign(v, { server: true, sites: [site] })
+    if (body.value) {
+      body.value.reach = { open: [`https://${site}`], closed: [] }
+      const error = { buildId: 'b', number: 1, count: 3, lastAt: '2026-01-02T03:04:05.000Z', stack: '', path: '/' }
+      body.value.runtimeErrors = [{ ...error, message: `TypeError: ${'x'.repeat(200)}` }]
+    }
+    await route.fulfill({ response, json: body })
+  })
+  const run = { at: '2026-01-02T03:04:05.000Z', version: 'preview', number: 12, who: 'Rakazo', ms: 1234 }
+  const used = { cpuMs: 12, memoryMb: 48 }
+  await mine.route('**/api/actions/apps.logs', (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        value: {
+          runs: [
+            {
+              ...{ ...run, ...used, runId: 2, request: `GET /api/${'albums/'.repeat(12)}`, status: null },
+              ...{ error: 'unavailable', detail: 'server/index.ts:1', unfinished: true, output: 'x'.repeat(300) },
+            },
+            { ...run, ...used, runId: 1, request: 'scheduled', status: 200, version: 'dev', number: null },
+          ],
+        },
+      },
+    }),
+  )
+  await mine.goto(base + (paths.app ?? '/'))
+  await settle(mine)
+  const column = mine.locator('#node-details')
+  if (!(await column.isVisible()))
+    await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+  const head = column.locator('.panel-head')
+  // On a phone the page before slides back in, and nothing on it can be pressed until it is there.
+  const back = async () => {
+    await head.locator('.panel-back').click()
+    await settle(mine)
+  }
+  const look = async (screen: string) => {
+    await settle(mine)
+    await check(mine, l, width, screen)
+    await shot(mine, `${l}-${width}-${screen}`)
+  }
+  await column.locator('[data-row="versions"]').waitFor()
+  await look('app-details')
+  for (const name of ['access', 'reach', 'versions', 'dev', 'errors'] as const) {
+    // The page about errors is one step further in, from the one about development.
+    if (name === 'errors') await column.locator('[data-row="dev"]').click()
+    await column.locator(`[data-row="${name}"]`).click()
+    await column.locator(`.panel-head[data-page="${name}"]`).waitFor()
+    await look(`app-${name}`)
+    if (name === 'dev') {
+      await column.getByRole('button', { name: t.app.logs.title, exact: true }).click()
+      await mine.locator('.app-run summary').first().click()
+      await look('app-logs')
+      await mine.keyboard.press('Escape')
+      await mine.locator('.app-run').first().waitFor({ state: 'detached' })
+    }
+    while (await head.getAttribute('data-page')) await back()
+  }
+  // The details of a terminal. Which systems have one differs, so what the server would say of a busy one is
+  // put here.
+  const desk = {
+    ...{ problem: null, why: null, kind: 'macos', running: [] },
+    inside: {
+      commands: Array.from({ length: 8 }, (_, i) => ({
+        ...{ id: `c${i}`, kind: 'command', text: `python3 ${'albums/'.repeat(8)}`, by: 'Rakazo', agent: null },
+        ...{ reason: null, startedAt: run.at, end: { why: 'exited', code: 1, at: run.at } },
+      })),
+      otherShells: 2,
+      usage: { memoryMb: 512, diskMb: 2048 },
+      limits: { memoryMb: 2048, diskMb: 10_240, commands: 4, maxMinutes: 60 },
+      agents: [{ agentId: 'a', name: 'Rakazo', owner: 'Ann', paused: true, mayPause: true }],
+      mayAllow: true,
+      sites: ['registry.npmjs.org', '*.githubusercontent.com'],
+      addresses: [{ id: 'd', host: '192.168.100.200', ports: [8123, 8443], allowed: true }],
+      blocked: [{ host: `${'files.'.repeat(8)}example.com`, port: 8443, why: 'not_listed', count: 12, at: run.at }],
+    },
+  }
+  await mine.routeWebSocket(/\/api\/terminal\/live\//, (socket) => socket.send(JSON.stringify({ state: desk })))
+  const [, , ofTrip] = (paths.project ?? '').split('/')
+  const terminal = await call<{ id: string }>(mine, 'tree.create_node', {
+    ...{ projectId: ofTrip, parentId: null, kind: 'terminal', title: `Terminal ${width}` },
+    basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId: ofTrip })).basis,
+  })
+  await mine.goto(`${base}/p/${ofTrip}/n/${terminal.id}`)
+  await settle(mine)
+  if (!(await column.isVisible()))
+    await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
+  await column.locator('[data-row="sites"]').waitFor()
+  await look('terminal-details')
+  for (const name of ['agents', 'sites', 'addresses', 'folder', 'older'] as const) {
+    await column.locator(`[data-row="${name}"]`).click()
+    await column.locator(`.panel-head[data-page="${name}"]`).waitFor()
+    await look(`terminal-${name}`)
+    await back()
+  }
+  // A browser's new tab and history. What was visited is put here, as above.
+  const at = Date.parse(run.at)
+  const long = `https://example.com/${'albums/'.repeat(12)}`
+  const site = { url: long, title: 'x'.repeat(80), icon: null, pinned: false }
+  const kept = { sites: [site, { ...site, url: 'https://example.org/', title: '', pinned: true }], visited: true }
+  const past = { items: [{ url: long, title: site.title, icon: null, at }], next: at }
+  const offered = { items: [{ url: long, title: site.title, icon: null }] }
+  for (const [action, value] of Object.entries({ sites: kept, history: past, suggest: offered }))
+    await mine.route(`**/api/actions/browser.${action}`, (route) => route.fulfill({ json: { ok: true, value } }))
+  const browsing = await call<{ id: string }>(mine, 'tree.create_node', {
+    ...{ projectId: ofTrip, parentId: null, kind: 'browser', title: `Browser ${width}` },
+    basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId: ofTrip })).basis,
+  })
+  await mine.goto(`${base}/p/${ofTrip}/n/${browsing.id}`)
+  await settle(mine)
+  await mine.locator('.browser-tile-more').first().click()
+  await mine.getByRole('menu').waitFor()
+  await look('browser-site-menu')
+  await mine.keyboard.press('Escape')
+  await look('browser-new')
+  await mine.locator('.browser-new input').fill('example')
+  await mine.locator('.browser-suggest').waitFor()
+  await look('browser-suggest')
+  await mine.keyboard.press('Escape')
+  await mine.locator('.browser-tile-go', { hasText: t.browser.sites.add }).click()
+  await mine.getByRole('dialog').waitFor()
+  await look('browser-add-site')
+  await mine.keyboard.press('Escape')
+  await mine.locator('.browser-places').getByRole('button', { name: t.browser.history.title }).click()
+  await mine.locator('.browser-history li').first().waitFor()
+  await look('browser-history')
+  await mine.locator('.browser-history').getByRole('button', { name: t.browser.history.clear }).click()
+  await mine.getByRole('alertdialog').waitFor()
+  await look('browser-history-clear')
+}
+
+const ofServer = new Set(
+  Object.entries(sections).flatMap(([s, p]) => (p.startsWith('/admin') ? [`settings-${s}`] : [])),
+)
+const ofAccount = (screen: string) => screen.startsWith('settings-') && !ofServer.has(screen)
+/** In this order: pressing the buttons of the database makes the tables that a calendar then offers to add. */
+const contents = /^(welcome-.*|doc|sheet|database|app|files|project|calendar|calendar-all)$/
+/** The rows need nothing of each other. The longest is first. A screen that no other row takes is in the second. */
+const rows: readonly { readonly name: string; readonly run: (desk: Desk) => Promise<void> }[] = [
+  { name: 'the contents of a project and the calendars', run: walk((screen) => contents.test(screen)) },
+  {
+    name: 'the rest of the workspace',
+    run: walk((screen) => !contents.test(screen) && !screen.startsWith('settings-')),
+  },
+  { name: 'the settings of the account', run: walk(ofAccount) },
+  { name: 'what is further in', run: reach },
+  { name: 'the settings of the server', run: walk((screen) => ofServer.has(screen)) },
+]
+
+type Job = Pick<Desk, 'l' | 'width'> & { readonly row: (typeof rows)[number]; readonly step: ReturnType<typeof track> }
+
+/** One row in one language at one width, on a server and in a browser of its own. */
+async function lookAt({ l, width, row, step }: Job, port: number) {
+  const env = { AINA_LANGUAGE: l, AINA_BROWSER: 'on', AINA_TERMINAL: 'on' }
+  const { base, setup: link, browser, stop } = await startWorkspace(port, { env })
+  const open = async (width: number, from?: Page) => {
+    const context = await browser.newContext({
       viewport: { width, height: width === 390 ? 844 : 800 },
       isMobile: width === 390,
       hasTouch: width === 390,
       locale: l,
       timezoneId: 'Asia/Taipei',
-      ...(storageState && { storageState }),
+      ...(from && { storageState: await from.context().storageState() }),
     })
-  const setup = await contextOf(1280)
-  const page = await openTab(setup)
-  const said = <T>(word: () => T) => inLanguage(l, word)
-  const t = words[l]
+    return follow(await openTab(context))
+  }
+  const page = await open(1280)
   const paths: Record<string, string> = {}
 
-  await step(page, `${l} ${width}: the first account, with samples of its language`, async () => {
+  await step(page, `${l} ${width} ${row.name}: the first account, with samples of its language`, async () => {
     await page.goto(link)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('Ann')
-    await page.getByRole('button', { name: said(() => server.auth.setupSubmit), exact: true }).click()
+    await page.getByRole('button', { name: inLanguage(l, () => server.auth.setupSubmit), exact: true }).click()
     await page.waitForURL(/\/p\/[^/]+\/n\//, { timeout: 30_000 })
     const { projects } = await call<{ projects: { id: string }[] }>(page, 'projects.list', {})
     for (const { id } of projects) {
@@ -417,302 +742,67 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
       }
     }
     assert(paths.doc && paths.database && paths.sheet && paths.app, 'the sample trip has one of each')
+    // Its app is built from now on, and what is said of it differs until that is done.
+    const [, , projectId, , nodeId] = paths.app.split('/')
+    type Built = { building: boolean; versions: unknown[] }
+    const built = async () => {
+      const app = await call<Built>(page, 'apps.get', { projectId, nodeId })
+      return !app.building && app.versions.length > 0
+    }
+    const end = Date.now() + 60_000
+    while (!(await built())) {
+      assert(Date.now() < end, 'the app of the sample is not built')
+      await page.waitForTimeout(100)
+    }
   })
-  const state = await setup.storageState()
-
-  await step(page, `${l} ${width}: before anyone is signed in`, async () => {
-    const context = await contextOf(width)
-    const stranger = await openTab(context)
-    for (const [screen, path] of [
-      ['login', '/'],
-      ['link-gone', '/auth/login/nothing'],
-      ['invite-gone', '/auth/invite/nothing'],
-    ] as const) {
-      await stranger.goto(base + path)
-      await settle(stranger)
-      await check(stranger, l, width, screen)
-      await shot(stranger, `${l}-${width}-${screen}`)
-    }
-    await context.close()
-  })
-  const context = await contextOf(width, state)
-  const mine = await openTab(context)
-  await step(mine, `${l} ${width}: the workspace and all of the settings`, async () => {
-    const screens = {
-      ...paths,
-      ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
-      'calendar-all': '/calendar',
-      notices: '/notices',
-      'notices-errors': '/notices?tab=errors',
-      'notices-changes': '/notices?tab=changes',
-    }
-    await mine.goto(base + (paths.project ?? '/'))
-    await settle(mine)
-    await catches(mine, l, width, '.main-scroll')
-    await embedDatabase(mine, paths.doc ?? '', paths.database ?? '')
-    // The calendar of all projects, first with nothing on it and then with two databases to choose between.
-    await mine.goto(`${base}/calendar`)
-    await settle(mine)
-    await check(mine, l, width, 'calendar-all-empty')
-    await shot(mine, `${l}-${width}-calendar-all-empty`)
-    await putOnCalendar(mine, paths.database ?? '')
-    for (const [screen, path] of Object.entries(screens)) {
-      const go = async () => {
-        await mine.goto(base + path)
-        await settle(mine)
+  if (row === rows[0]) {
+    const stranger = await open(width)
+    await step(stranger, `${l} ${width}: before anyone is signed in`, async () => {
+      for (const [screen, path] of [
+        ['login', '/'],
+        ['link-gone', '/auth/login/nothing'],
+        ['invite-gone', '/auth/invite/nothing'],
+      ] as const) {
+        await stranger.goto(base + path)
+        await settle(stranger)
+        await check(stranger, l, width, screen)
+        await shot(stranger, `${l}-${width}-${screen}`)
       }
-      await go()
-      assert((await mine.locator('html').getAttribute('lang')) === l, 'the page is in the language')
-      await check(mine, l, width, screen)
-      await shot(mine, `${l}-${width}-${screen}`)
-      if (!screen.startsWith('welcome')) await pressEach(mine, l, width, screen, go)
-    }
-    await mine.goto(base + (paths.files ?? '/'))
-    await settle(mine)
-    const row = mine.locator('[role="row"]', { hasText: 'note.txt' })
-    await mine
-      .locator('input[type="file"]')
-      .first()
-      .setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('note') })
-    // With a mouse the box is there once the row is pointed at.
-    await row.hover()
-    await row.getByRole('checkbox').click()
-    const actions = mine.locator('.file-actions')
-    if (!(await actions.isVisible()))
-      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-    await actions.waitFor()
-    await arrived(mine)
-    await check(mine, l, width, 'file-selected')
-    await shot(mine, `${l}-${width}-file-selected`)
-    // The doc's database: the block, the view menu over it, and the window that inserts another.
-    // Pressing each button left the doc in Markdown, where the view has no button.
-    await mine.evaluate(() => localStorage.removeItem('aina.doc.markdown'))
-    await mine.goto(base + (paths.doc ?? '/'))
-    await settle(mine)
-    const embed = mine.locator('.doc-editor .doc-embed-database').first()
-    await embed.scrollIntoViewIfNeeded()
-    await embed.locator('.db-embed-switch').click()
-    await mine.getByRole('menu').waitFor()
-    await arrived(mine)
-    await check(mine, l, width, 'database-views')
-    await shot(mine, `${l}-${width}-database-views`)
-    await mine.keyboard.press('Escape')
-    const insert = mine.getByRole('button', { name: t.doc.embed.database.insert, exact: true })
-    if (!(await insert.isVisible()))
-      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-    await insert.click()
-    await mine.locator('.db-picker-view').first().waitFor()
-    await arrived(mine)
-    await check(mine, l, width, 'database-picker')
-    await shot(mine, `${l}-${width}-database-picker`)
-    // The options of a column, and what is asked before what was changed in them is lost.
-    const [, , inProject, , nodeId] = (paths.database ?? '').split('/')
-    type Columns = { tableId: string; columns: { id: string; type: string }[] }
-    const { columns, tableId } = await call<Columns>(mine, 'database.rows', { projectId: inProject, nodeId })
-    const choice = columns.find((c) => c.type === 'select' || c.type === 'multi')
-    assert(choice, 'the sample database has a column of options')
-    // Pressing each button added a table and left that one open. This is about the first, in its first view.
-    await mine.evaluate(
-      (keys) => {
-        for (const key of keys) localStorage.removeItem(key)
-      },
-      [`aina-table-${nodeId}`, `aina-view-${tableId}`],
-    )
-    await mine.goto(base + (paths.database ?? '/'))
-    await settle(mine)
-    await mine.locator(`.db-head [data-at="head|${choice.id}"]`).click()
-    await mine.getByRole('menuitem', { name: t.database.columnMenu.options, exact: true }).click()
-    const options = mine.getByRole('dialog').locator('.db-option-list')
-    await options.waitFor()
-    await arrived(mine)
-    await check(mine, l, width, 'database-options')
-    await shot(mine, `${l}-${width}-database-options`)
-    await options.locator('input').first().fill('A')
-    await mine.keyboard.press('Escape')
-    await mine.getByRole('alertdialog').waitFor()
-    await arrived(mine)
-    await check(mine, l, width, 'discard')
-    await shot(mine, `${l}-${width}-discard`)
-    await mine.goto(base + (paths.project ?? '/'))
-    await settle(mine)
-    await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()
-    await settle(mine)
-    await check(mine, l, width, 'share')
-    await shot(mine, `${l}-${width}-share`)
-    // The project's settings scroll in their body, not as a whole.
-    await catches(mine, l, width, '[role="dialog"] .settings-body')
-    // A page that embeds what a link to it does not show, so that its dialog says which.
-    const [, , projectId] = (paths.project ?? '').split('/')
-    const { basis } = await call<{ basis: number }>(mine, 'projects.get', { projectId })
-    const page = await call<{ id: string }>(mine, 'tree.create_node', {
-      ...{ projectId, basis, parentId: null, kind: 'doc', title: `Share ${width}` },
     })
-    const embeds = (['database', 'sheet', 'app'] as const).map(
-      (kind) => `![](aina://${kind}/${paths[kind]?.split('/').at(-1)})`,
-    )
-    await call(mine, 'doc.insert_blocks', {
-      ...{ projectId, nodeId: page.id, afterBlockId: null, markdown: embeds.join('\n\n') },
-      basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId })).basis,
-    })
-    await mine.goto(`${base}/p/${projectId}/n/${page.id}`)
-    await settle(mine)
-    const menu = mine.getByRole('button', { name: t.nodeMenu.actions(`Share ${width}`), exact: true })
-    // The details may still be open from the file above.
-    if (!(await menu.isVisible()))
-      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-    await menu.click()
-    await mine.getByRole('menuitem', { name: t.links.menu }).click()
-    // The three titles are the sample's, in quotes of the language: the first is enough to wait for.
-    await mine
-      .getByRole('dialog')
-      .getByRole('status')
-      .filter({ hasText: t.links.unseen([''], 1).slice(0, 4) })
-      .waitFor()
-    await arrived(mine)
-    await check(mine, l, width, 'link-unseen')
-    await shot(mine, `${l}-${width}-link-unseen`)
-    // The logs of an app's server. The sample's app has none, so what the server would say of one is put here.
-    await mine.route('**/api/actions/apps.get', async (route) => {
-      const response = await route.fetch()
-      const body = await response.json()
-      const site = 'tiles.example.com'
-      for (const v of body.value?.versions ?? []) Object.assign(v, { server: true, sites: [site] })
-      if (body.value) {
-        body.value.reach = { open: [`https://${site}`], closed: [] }
-        const error = { buildId: 'b', number: 1, count: 3, lastAt: '2026-01-02T03:04:05.000Z', stack: '', path: '/' }
-        body.value.runtimeErrors = [{ ...error, message: `TypeError: ${'x'.repeat(200)}` }]
-      }
-      await route.fulfill({ response, json: body })
-    })
-    const run = { at: '2026-01-02T03:04:05.000Z', version: 'preview', number: 12, who: 'Rakazo', ms: 1234 }
-    const used = { cpuMs: 12, memoryMb: 48 }
-    await mine.route('**/api/actions/apps.logs', (route) =>
-      route.fulfill({
-        json: {
-          ok: true,
-          value: {
-            runs: [
-              {
-                ...{ ...run, ...used, runId: 2, request: `GET /api/${'albums/'.repeat(12)}`, status: null },
-                ...{ error: 'unavailable', detail: 'server/index.ts:1', unfinished: true, output: 'x'.repeat(300) },
-              },
-              { ...run, ...used, runId: 1, request: 'scheduled', status: 200, version: 'dev', number: null },
-            ],
-          },
-        },
-      }),
-    )
-    await mine.goto(base + (paths.app ?? '/'))
-    await settle(mine)
-    const column = mine.locator('#node-details')
-    if (!(await column.isVisible()))
-      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-    const head = column.locator('.panel-head')
-    const look = async (screen: string) => {
-      await arrived(mine)
-      await check(mine, l, width, screen)
-      await shot(mine, `${l}-${width}-${screen}`)
-    }
-    await column.locator('[data-row="versions"]').waitFor()
-    await look('app-details')
-    for (const name of ['access', 'reach', 'versions', 'dev', 'errors'] as const) {
-      // The page about errors is one step further in, from the one about development.
-      if (name === 'errors') await column.locator('[data-row="dev"]').click()
-      await column.locator(`[data-row="${name}"]`).click()
-      await column.locator(`.panel-head[data-page="${name}"]`).waitFor()
-      await look(`app-${name}`)
-      if (name === 'dev') {
-        await column.getByRole('button', { name: t.app.logs.title, exact: true }).click()
-        await mine.locator('.app-run summary').first().click()
-        await look('app-logs')
-        await mine.keyboard.press('Escape')
-        await mine.locator('.app-run').first().waitFor({ state: 'detached' })
-      }
-      while (await head.getAttribute('data-page')) await head.locator('.panel-back').click()
-    }
-    // The details of a terminal. Which systems have one differs, so what the server would say of a busy one is
-    // put here.
-    const desk = {
-      ...{ problem: null, why: null, kind: 'macos', running: [] },
-      inside: {
-        commands: Array.from({ length: 8 }, (_, i) => ({
-          ...{ id: `c${i}`, kind: 'command', text: `python3 ${'albums/'.repeat(8)}`, by: 'Rakazo', agent: null },
-          ...{ reason: null, startedAt: run.at, end: { why: 'exited', code: 1, at: run.at } },
-        })),
-        otherShells: 2,
-        usage: { memoryMb: 512, diskMb: 2048 },
-        limits: { memoryMb: 2048, diskMb: 10_240, commands: 4, maxMinutes: 60 },
-        agents: [{ agentId: 'a', name: 'Rakazo', owner: 'Ann', paused: true, mayPause: true }],
-        mayAllow: true,
-        sites: ['registry.npmjs.org', '*.githubusercontent.com'],
-        addresses: [{ id: 'd', host: '192.168.100.200', ports: [8123, 8443], allowed: true }],
-        blocked: [{ host: `${'files.'.repeat(8)}example.com`, port: 8443, why: 'not_listed', count: 12, at: run.at }],
-      },
-    }
-    await mine.routeWebSocket(/\/api\/terminal\/live\//, (socket) => socket.send(JSON.stringify({ state: desk })))
-    const [, , ofTrip] = (paths.project ?? '').split('/')
-    const terminal = await call<{ id: string }>(mine, 'tree.create_node', {
-      ...{ projectId: ofTrip, parentId: null, kind: 'terminal', title: `Terminal ${width}` },
-      basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId: ofTrip })).basis,
-    })
-    await mine.goto(`${base}/p/${ofTrip}/n/${terminal.id}`)
-    await settle(mine)
-    if (!(await column.isVisible()))
-      await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
-    await column.locator('[data-row="sites"]').waitFor()
-    await look('terminal-details')
-    for (const name of ['agents', 'sites', 'addresses', 'folder', 'older'] as const) {
-      await column.locator(`[data-row="${name}"]`).click()
-      await column.locator(`.panel-head[data-page="${name}"]`).waitFor()
-      await look(`terminal-${name}`)
-      await head.locator('.panel-back').click()
-    }
-    // A browser's new tab and history. What was visited is put here, as above.
-    const at = Date.parse(run.at)
-    const long = `https://example.com/${'albums/'.repeat(12)}`
-    const site = { url: long, title: 'x'.repeat(80), icon: null, pinned: false }
-    const kept = { sites: [site, { ...site, url: 'https://example.org/', title: '', pinned: true }], visited: true }
-    const past = { items: [{ url: long, title: site.title, icon: null, at }], next: at }
-    const offered = { items: [{ url: long, title: site.title, icon: null }] }
-    for (const [action, value] of Object.entries({ sites: kept, history: past, suggest: offered }))
-      await mine.route(`**/api/actions/browser.${action}`, (route) => route.fulfill({ json: { ok: true, value } }))
-    const browsing = await call<{ id: string }>(mine, 'tree.create_node', {
-      ...{ projectId: ofTrip, parentId: null, kind: 'browser', title: `Browser ${width}` },
-      basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId: ofTrip })).basis,
-    })
-    await mine.goto(`${base}/p/${ofTrip}/n/${browsing.id}`)
-    await settle(mine)
-    await mine.locator('.browser-tile-more').first().click()
-    await mine.getByRole('menu').waitFor()
-    await look('browser-site-menu')
-    await mine.keyboard.press('Escape')
-    await look('browser-new')
-    await mine.locator('.browser-new input').fill('example')
-    await mine.locator('.browser-suggest').waitFor()
-    await look('browser-suggest')
-    await mine.keyboard.press('Escape')
-    await mine.locator('.browser-tile-go', { hasText: t.browser.sites.add }).click()
-    await mine.getByRole('dialog').waitFor()
-    await look('browser-add-site')
-    await mine.keyboard.press('Escape')
-    await mine.locator('.browser-places').getByRole('button', { name: t.browser.history.title }).click()
-    await mine.locator('.browser-history li').first().waitFor()
-    await look('browser-history')
-    await mine.locator('.browser-history').getByRole('button', { name: t.browser.history.clear }).click()
-    await mine.getByRole('alertdialog').waitFor()
-    await look('browser-history-clear')
-  })
-  // Also after a failure: a page left open asks the stopped server for as long as the other languages take.
-  await context.close()
-  await setup.close()
-  await stopServer(running)
-  rmSync(work, { recursive: true, force: true })
+    await stranger.close()
+  }
+  const mine = await open(width, page)
+  // It would go on asking its server for what is new.
+  await page.close()
+  const screens = {
+    ...paths,
+    ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
+    'calendar-all': '/calendar',
+    notices: '/notices',
+    'notices-errors': '/notices?tab=errors',
+    'notices-changes': '/notices?tab=changes',
+  }
+  await step(mine, `${l} ${width}: ${row.name}`, () => row.run({ mine, l, width, base, screens }))
+  // Also after a failure: a page left open asks the stopped server for as long as the others take.
+  await browser.close()
+  await stop()
 }
-const looksAt = checked.flatMap((l) => widths.map((width) => ({ l, width })))
-await Promise.all(looksAt.map(({ l, width }, i) => lookAt(l, width, PORT + i)))
+const jobs: Job[] = checked.flatMap((l) =>
+  widths.flatMap((width) => rows.map((row) => ({ l, width, row, step: track() }))),
+)
+const compare = track()
+const waiting = rows.flatMap((row) => jobs.filter((job) => job.row === row))
+/** Each keeps more than one core busy. With more at once they wait for each other, and time out on a full machine. */
+const atOnce = Math.max(1, Math.floor((availableParallelism() * 2) / 3))
+await Promise.all(
+  Array.from({ length: Math.min(atOnce, waiting.length) }, async (_, i) => {
+    for (let job = waiting.shift(); job; job = waiting.shift()) await lookAt(job, PORT + i)
+  }),
+)
 
 const looks: ReadonlySet<Finding['kind']> = new Set(['wraps', 'shortened'])
-await step(
+const browser = await chromium.launch()
+await compare(
   await openTab(await browser.newContext()),
   'every language fits where Traditional Chinese does',
   async () => {
