@@ -225,3 +225,33 @@ const dry = { discard: true, dry_run: true }
   await t.time('delete the full one', 'database.change_tables', { ops: [{ op: 'delete', table: '資料表 1' }] }, 1)
   t.close()
 }
+{
+  // As many cells as one table takes, short ones: most of what is stored is the ids of their columns.
+  const names = Array.from({ length: 30 }, (_, c) => `欄${c}`)
+  const cells = (i: number) =>
+    Object.fromEntries(names.map((name, c) => [name, c % 2 ? (i * (c + 3)) % 5000 : words(6, i + c)]))
+  const rows = Math.floor(limits.cells / names.length) - 1
+  const t = await table(`${rows} rows of ${names.length} columns`, cells, rows)
+  await t.columns(names.map((name, c) => ({ op: 'add', name, type: c % 2 ? 'number' : 'text' })))
+  await t.fillUp()
+  await t.time('first load', 'database.rows', {})
+  await t.time('one page', 'database.query', { limit: 500, offset: 1000 })
+  await t.time('20 conditions that match nothing', 'database.query', {
+    match: 'any',
+    filter: Array.from({ length: limits.filters }, (_, i) => ({
+      column: names[(i * 2) % names.length],
+      op: 'contains',
+      value: 'xq',
+    })),
+  })
+  await t.time('one cell', 'database.write_rows', (run) => ({
+    rows: [{ rowId: 'row_5', cells: { 欄0: `${run}改改改改改改改` } }],
+  }))
+  await t.time(
+    'delete a full column',
+    'database.change_schema',
+    { discard: true, ops: [{ op: 'delete', column: '欄0' }] },
+    1,
+  )
+  t.close()
+}

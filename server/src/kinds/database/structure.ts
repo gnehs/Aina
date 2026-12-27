@@ -25,6 +25,7 @@ import {
   optionColors,
   optionNamed,
   splitNames,
+  weightOf,
 } from './model'
 import { byPos, keysAt } from './positions'
 import { columnOrFail, withOptions } from './rows'
@@ -105,8 +106,7 @@ type WorkingRow = {
   size: number
 }
 
-const sizeIn = (columnId: string, value: CellValue | null) =>
-  value === null ? 0 : columnId.length + 4 + JSON.stringify(value).length
+const sizeIn = (value: CellValue | null) => (value === null ? 0 : JSON.stringify(value).length)
 
 function only(cells: Cells, ids: readonly string[]): Cells {
   const some: Record<string, CellValue> = {}
@@ -121,7 +121,7 @@ const sizeOf = (rows: readonly WorkingRow[]) => rows.reduce((sum, r) => sum + r.
 
 const workingRows = (tx: WriteTx, table: DbTable): WorkingRow[] =>
   listRows(tx, table)
-    .map((r) => ({ id: r.row_id, pos: r.pos, was: cellsOf(r), size: r.cells.length + r.pos.length }))
+    .map((r) => ({ id: r.row_id, pos: r.pos, was: cellsOf(r), size: weightOf(r).size }))
     .map((r) => ({ ...r, cells: r.was }))
     .sort(byPos)
 
@@ -269,7 +269,7 @@ export function changeSchema(tx: WriteTx, table: DbTable, input: { ops: readonly
       if (next.lost || op === 'retype') {
         log.changed(before, only(r.cells, seen), [from], { to: [to ?? from], title: columns[0] })
       }
-      const [had, has] = [sizeIn(from.id, value), sizeIn(from.id, next.value)]
+      const [had, has] = [sizeIn(value), sizeIn(next.value)]
       r.size += has - had
       size += r.size
       // Room for every value once: only the same long values going back and forth come to more.

@@ -36,6 +36,7 @@ import {
   searchText,
   splitNames,
   type TableRow,
+  weightOf,
   withCells,
 } from './model'
 import { byPos, keysBetween } from './positions'
@@ -334,8 +335,19 @@ export function writeRows(
     tx.del(dbRowsTable, { node_id: nodeId, row_id: id })
   }
   if (growth > 0) {
-    const size = listRows(tx, table).reduce((sum, r) => sum + r.cells.length + r.pos.length, 0)
-    if (size > limits.size) fail.invalid([{ path: `${at}rows`, message: text.database.issues.tooBig }])
+    const rows = listRows(tx, table)
+    // Counting is for the few tables that come near: with their column ids, that many cells are longer than this.
+    if (rows.reduce((sum, r) => sum + r.cells.length + r.pos.length, 0) > limits.size) {
+      let [cells, size] = [0, 0]
+      for (const row of rows) {
+        const weight = weightOf(row)
+        cells += weight.cells
+        size += weight.size
+      }
+      if (cells > limits.cells || size > limits.size) {
+        fail.invalid([{ path: `${at}rows`, message: text.database.issues.tooBig }])
+      }
+    }
   }
   return {
     log,

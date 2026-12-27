@@ -850,7 +850,7 @@ const words = {
       noOption: (column: string, got: string, options: string) =>
         `「${column}」沒有「${got}」這個選項。${options ? `現有的選項：${options}` : '目前沒有任何選項'}。要新增的話，寫入時加 addOptions: true，或先用 change_schema 的 add_options`,
       tooLong: (column: string) => `「${column}」的內容太長了`,
-      tooBig: '一張資料表最多 50,000 列、全部內容 2,000 萬字。請刪掉不需要的列，或分成幾張表',
+      tooBig: '一張資料表最多 50,000 列、120 萬個填了內容的格子、全部內容 2,000 萬字。請刪掉不需要的列，或分成幾張表',
       tooMuchAtOnce: '一次寫入牽涉到的內容最多 500 萬字（改到或刪掉的列原本的內容也算），請分成幾次',
       rewritesTooLong: '這些修改合起來要重寫的內容太多，請分成幾次',
       tooManyRewrites: (rows: number, ops: number) =>

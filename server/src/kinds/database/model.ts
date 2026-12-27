@@ -92,8 +92,13 @@ export const limits = {
   name: 100,
   /** Of one database. */
   tables: 50,
-  /** Of one table, since every query reads all of it: rows, and characters of their cells and places. */
+  /**
+   * Of one table, since every query reads all of it: rows, cells with something in them, and characters
+   * of what is in them and of the rows' places. The column ids stored with each cell are no text of
+   * anyone's, so they do not count as characters: `cells` bounds what they cost.
+   */
   rows: 50_000,
+  cells: 1_200_000,
   size: 20_000_000,
   /** Rows times columns one request may retype, delete or take options out of. One column always may. */
   rewrites: 500_000,
@@ -111,6 +116,22 @@ export const limits = {
   /** Characters of a view's stored settings. */
   view: 200_000,
 } as const
+
+/** A stored row's cells with something in them, and what it takes up of `limits.size`, give or take a comma. */
+export function weightOf(row: { readonly cells: string; readonly pos: string }): { cells: number; size: number } {
+  const { cells: json, pos } = row
+  let cells = 0
+  let size = json.length + pos.length
+  // Inside a value every quote has a backslash before it, so one right after `{` or `,` starts a column id.
+  for (let at = json.indexOf('{"col_'); at !== -1; at = json.indexOf(',"col_', at)) {
+    const end = json.indexOf('":', at)
+    if (end === -1) break
+    cells++
+    size -= end + 1 - at
+    at = end
+  }
+  return { cells, size }
+}
 
 /** Option ids are recognisable on their own, so a row's search text can leave them out. */
 export const isOptionId = (s: string) => /^opt_[0-9A-Za-z]{1,40}$/.test(s)

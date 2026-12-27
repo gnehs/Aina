@@ -844,7 +844,7 @@ const words = {
       noOption: (column: string, got: string, options: string) =>
         `“${column}”没有“${got}”这个选项。${options ? `现有的选项：${options}` : '目前没有任何选项'}。要添加的话，写入时加 addOptions: true，或先用 change_schema 的 add_options`,
       tooLong: (column: string) => `“${column}”的内容太长了`,
-      tooBig: '一张数据表最多 50,000 行、全部内容 2,000 万字。请删掉不需要的行，或分成几张表',
+      tooBig: '一张数据表最多 50,000 行、120 万个填了内容的格子、全部内容 2,000 万字。请删掉不需要的行，或分成几张表',
       tooMuchAtOnce: '一次写入牵涉到的内容最多 500 万字（改到或删掉的行原本的内容也算），请分成几次',
       rewritesTooLong: '这些修改合起来要重写的内容太多，请分成几次',
       tooManyRewrites: (rows: number, ops: number) =>

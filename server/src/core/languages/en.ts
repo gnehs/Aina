@@ -1013,7 +1013,7 @@ const words = {
         `“${column}” has no option “${got}”. ${options ? `The options are: ${options}` : 'It has no options yet'}. To add it, write with addOptions: true, or first use add_options of change_schema`,
       tooLong: (column: string) => `The contents of “${column}” are too long`,
       tooBig:
-        'A table can have at most 50,000 rows and 20 million characters in total. Delete rows you don’t need, or split it into several tables',
+        'A table can have at most 50,000 rows, 1.2 million filled cells and 20 million characters in total. Delete rows you don’t need, or split it into several tables',
       tooMuchAtOnce:
         'One write can involve at most 5 million characters (including what changed or deleted rows held before). Split it into several writes',
       rewritesTooLong: 'Together, these changes have too much to rewrite. Split them into several calls',

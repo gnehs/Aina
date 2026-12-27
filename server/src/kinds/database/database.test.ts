@@ -11,7 +11,7 @@ import { logInvariantProblems } from '../../testing/invariant'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld } from '../../testing/world'
 import { firstTableId } from './ids'
-import { digestOf } from './model'
+import { digestOf, limits, weightOf } from './model'
 import { dbRowsTable, dbViewsTable } from './tables'
 
 afterEach(cleanupTempDirs)
@@ -227,7 +227,7 @@ describe('a table that is full', () => {
 
   test('takes no more text, still takes less, and only so much of it changes in one write', async () => {
     const s = await setup()
-    fill(s, 1000, () => 'x'.repeat(19_980))
+    fill(s, 1000, () => 'x'.repeat(19_990))
     const all = Array.from({ length: 1000 }, (_, i) => `row_${i}`)
     expect(issues(await s.write({ rows: [{ cells: { 名稱: '字'.repeat(6000) } }] }))).toContain('2,000 萬字')
     value(await s.write({ rows: [{ rowId: 'row_0', cells: { 名稱: '短' } }] }))
@@ -238,6 +238,38 @@ describe('a table that is full', () => {
     expect((await s.query()).total).toBe(1001)
     s.w.close()
   }, 30_000)
+
+  test('column ids are not counted as text, and the cells filled in have a limit of their own', async () => {
+    const s = await setup()
+    const names = Array.from({ length: limits.columns - 3 }, (_, i) => `數字${i}`)
+    value(await s.schema(names.map((name) => ({ op: 'add', name, type: 'number' }))))
+    const { columns } = await s.query({ limit: 1 })
+    const some = columns.filter((c) => c.type === 'number').map((c) => `"${c.id}":1`)
+    const full = `{"col_name":"甲","col_date":"2026-01-01",${some.join(',')}}`
+    const n = Math.floor(limits.cells / (some.length + 2))
+    expect(full.length * n).toBeGreaterThan(limits.size * 1.5)
+    s.raw((tx) => {
+      for (let i = 0; i < n; i++) {
+        const pos = `d${(36 ** 3 + i).toString(36)}1`
+        tx.put(dbRowsTable, { ...tableOf(s.nodeId), row_id: `row_${i}`, pos, cells: full })
+      }
+    })
+    const spare = limits.cells - n * (some.length + 2)
+    const row = Object.fromEntries(names.slice(0, spare + 1).map((name) => [name, 1]))
+    expect(issues(await s.write({ rows: [{ cells: row }] }))).toContain('120 萬')
+    value(await s.write({ rows: [{ rowId: 'row_0', cells: { 數字0: 20 } }] }))
+    value(await s.write({ rows: [{ cells: row }], deletes: ['row_1'] }))
+    s.w.close()
+  }, 30_000)
+
+  test('text that looks like a column id is still counted', () => {
+    const text = ',"col_x":{"col_y":'.repeat(50)
+    const stored = JSON.stringify({ col_name: text, col_01ABC: ['opt_1', 'opt_2'], col_date: 5 })
+    const { cells, size } = weightOf({ cells: stored, pos: 'a1' })
+    expect(cells).toBe(3)
+    expect(size).toBeGreaterThan(JSON.stringify(text).length)
+    expect(size).toBeLessThan(JSON.stringify(text).length + 30)
+  })
 
   test('long values go from one type to another once in a request, not back and forth', async () => {
     const s = await setup()
