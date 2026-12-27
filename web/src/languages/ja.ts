@@ -2593,7 +2593,7 @@ export const text: WebWords = {
     storageTitle: 'ファイルサイズ',
     maps: {
       title: '地図のキャッシュ',
-      used: (size: string, count: number) => `オフライン地図は${size}、全部で${count}件です`,
+      used: (size: string, count: number) => `内蔵地図は${size}、全部で${count}件です`,
       clear: '空にする',
       confirmTitle: '地図のキャッシュを空にしますか？',
       confirmWhy: '地図はアプリが必要としたときにまたダウンロードします。',

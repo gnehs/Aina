@@ -2464,7 +2464,7 @@ export const text: WebWords = {
     storageTitle: '文件大小',
     maps: {
       title: '地图缓存',
-      used: (size: string, count: number) => `脱机地图用了 ${size}，共 ${count} 块`,
+      used: (size: string, count: number) => `内置地图用了 ${size}，共 ${count} 块`,
       clear: '清空',
       confirmTitle: '清空地图缓存？',
       confirmWhy: 'APP 要用地图时会重新下载。',

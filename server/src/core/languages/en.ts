@@ -237,8 +237,8 @@ const words = {
       'Admins: disable or enable an account. Disabling it ends its sessions and its agents’ tokens right away.',
     adminSetAdmin: 'Admins: make someone an admin, or remove their admin rights.',
     adminSettings: 'Admins: read the settings for the whole site.',
-    adminMapCache: 'Admins: see how large the offline map cache is, and its limit.',
-    adminClearMapCache: 'Admins: empty the offline map cache. Maps are downloaded again when apps need them.',
+    adminMapCache: 'Admins: see how large the built-in map cache is, and its limit.',
+    adminClearMapCache: 'Admins: empty the built-in map cache. Maps are downloaded again when apps need them.',
     adminUpdateSettings: 'Admins: change the settings for the whole site, such as turning off password sign-in.',
     renameProject:
       'Rename a project, whether it’s a draft or active. Only the owner and the owner’s agents can do this, and an agent needs write access to the project.',
@@ -591,7 +591,7 @@ const words = {
         help: 'The actual size on disk, including old versions and deleted files. Identical contents count once',
       },
       'maps.on': {
-        label: 'Offline maps',
+        label: 'Built-in maps',
         help: 'Aina downloads the piece of map an app asks for. Switched off, nothing more is downloaded and what is there still works',
       },
       'maps.cache_mb': {
@@ -1707,7 +1707,7 @@ When several agents share this connection (such as several bots on the same plat
   },
   apps: {
     maps: {
-      off: 'An admin switched offline maps off',
+      off: 'An admin switched the built-in maps off',
       noTool: 'This Aina has no tool to cut maps with (pmtiles)',
       unreachable: 'The site of the map data can’t be reached. Try again later',
       unreadable: 'The map data that was downloaded can’t be read. Try again later',

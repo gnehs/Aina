@@ -27,7 +27,7 @@
     "": "1dc12dc2.34b56556"
   },
   "docs/guide/ja/install.md": {
-    "": "daa79d23.3a62a567"
+    "": "e806ec4e.966fbd59"
   },
   "docs/guide/ja/terminal.md": {
     "": "a1a912a0.2a19a580"
@@ -48,7 +48,7 @@
     "": "1dc12dc2.5e189c10"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "daa79d23.42bf6238"
+    "": "e806ec4e.0c781b3f"
   },
   "docs/guide/zh-TW/terminal.md": {
     "": "a1a912a0.e2a45050"
@@ -66,7 +66,7 @@
     "": "0e0b7859.4c3a31fd"
   },
   "languages/en/skills/app-ui/maps.md": {
-    "": "0646f441.adf7feba"
+    "": "181d0610.5c6a3605"
   },
   "languages/en/skills/build-app/SKILL.md": {
     "": "bed9a524.30c4c02e"
@@ -105,7 +105,7 @@
     "": "0e0b7859.9d359b9d"
   },
   "languages/ja/skills/app-ui/maps.md": {
-    "": "0646f441.6b771b7f"
+    "": "181d0610.d49cfa1d"
   },
   "languages/ja/skills/build-app/SKILL.md": {
     "": "bed9a524.99e08792"
@@ -149,7 +149,7 @@
     "linkText": "98cfbb3d.9efe48a5",
     "linkText.refused": "138ffc08.270e0c35",
     "roleNames": "76038390.7dc04217",
-    "text.actions": "676028f4.74d5b7d9",
+    "text.actions": "7992fe39.31d76e44",
     "text.addresses": "89cb8c45.baf272fb",
     "text.addresses.actions": "2a6b5a1f.dbca21b2",
     "text.addresses.problems": "85c2d4f6.21a378ae",
@@ -172,7 +172,7 @@
     "text.apps.http": "3cb30f00.a34922e1",
     "text.apps.install": "692b5ee3.8e01bff9",
     "text.apps.issues": "aef59baa.58fa961f",
-    "text.apps.maps": "50993878.fe2e8c6f",
+    "text.apps.maps": "4bdc8376.67c860d4",
     "text.apps.packages": "399eb537.b2796c4a",
     "text.apps.packages.spent": "7c60d48f.1be05f0f",
     "text.apps.packages.stopped": "8ac911aa.85b013cd",
@@ -281,7 +281,7 @@
     "text.settings.items.files.project_mb": "5ab807d8.05c75c83",
     "text.settings.items.language": "e71a7340.5a7cedeb",
     "text.settings.items.maps.cache_mb": "5144df4a.7890aaab",
-    "text.settings.items.maps.on": "e9f0a0b4.2e3310ce",
+    "text.settings.items.maps.on": "0f7c7d89.bdd2e5d7",
     "text.settings.items.network.dns": "7fa6ba39.e5157bf5",
     "text.settings.items.network.timezone": "9ddaf13b.1cbfba1e",
     "text.settings.items.origins": "5f0d64e8.e73b9576",
@@ -354,7 +354,7 @@
     "linkText": "98cfbb3d.75167f83",
     "linkText.refused": "138ffc08.5ea54c80",
     "roleNames": "76038390.284325de",
-    "text.actions": "676028f4.2dfa8e52",
+    "text.actions": "7992fe39.6fa7ec2b",
     "text.addresses": "89cb8c45.575e939e",
     "text.addresses.actions": "2a6b5a1f.d87317db",
     "text.addresses.problems": "85c2d4f6.2650fdbc",
@@ -377,7 +377,7 @@
     "text.apps.http": "3cb30f00.5e5ec98f",
     "text.apps.install": "692b5ee3.d0c4cab3",
     "text.apps.issues": "aef59baa.4c696c3a",
-    "text.apps.maps": "50993878.f037dca2",
+    "text.apps.maps": "4bdc8376.4801e350",
     "text.apps.packages": "399eb537.a21341e6",
     "text.apps.packages.spent": "7c60d48f.f1c790ae",
     "text.apps.packages.stopped": "8ac911aa.dba58f56",
@@ -486,7 +486,7 @@
     "text.settings.items.files.project_mb": "5ab807d8.f9631a5a",
     "text.settings.items.language": "e71a7340.f089b0c5",
     "text.settings.items.maps.cache_mb": "5144df4a.ded7b54f",
-    "text.settings.items.maps.on": "e9f0a0b4.438c57cb",
+    "text.settings.items.maps.on": "0f7c7d89.592068b2",
     "text.settings.items.network.dns": "7fa6ba39.e077493f",
     "text.settings.items.network.timezone": "9ddaf13b.456d1d4a",
     "text.settings.items.origins": "5f0d64e8.8628869d",
@@ -891,7 +891,7 @@
     "server": "68d9b6eb.d77b4422",
     "server.backTo": "c0c49c60.af22047d",
     "server.backend": "1473a2f4.f37e711d",
-    "server.maps": "3bf2e9b3.847f5522",
+    "server.maps": "29fe7361.b9816066",
     "server.ssoTriedAccount": "c64785ef.3e5e92ef",
     "settings": "6b86d685.fa49f43e",
     "settings.avatar": "8d453dc3.8f784997",
@@ -1154,7 +1154,7 @@
     "server": "68d9b6eb.c5054771",
     "server.backTo": "c0c49c60.87e38bf5",
     "server.backend": "1473a2f4.ba1e76b2",
-    "server.maps": "3bf2e9b3.154d4082",
+    "server.maps": "29fe7361.ea1d0d09",
     "server.ssoTriedAccount": "c64785ef.ca2f9e24",
     "settings": "6b86d685.8fe88d9d",
     "settings.avatar": "8d453dc3.debef6a0",

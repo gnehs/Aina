@@ -102,7 +102,7 @@ export function StorageSettings() {
   )
 }
 
-/** How much the offline maps of all projects take, and throwing them away. */
+/** How much the built-in maps of all projects take, and throwing them away. */
 function MapCache() {
   const [cache, setCache] = useState<Output<'admin.map_cache'> | null>(null)
   const read = useCallback(async () => setCache(await api.call('admin.map_cache', {})), [])

@@ -2600,7 +2600,7 @@ export const text: WebWords = {
     storageTitle: 'File sizes',
     maps: {
       title: 'Map cache',
-      used: (size: string, count: number) => `Offline maps take ${size}, ${count} in all`,
+      used: (size: string, count: number) => `Built-in maps take ${size}, ${count} in all`,
       clear: 'Clear',
       confirmTitle: 'Clear the map cache?',
       confirmWhy: 'Maps are downloaded again when apps need them.',

@@ -1,5 +1,5 @@
 /**
- * Offline maps (docs/decisions/79): one copy on the server of each piece of the world any app declares, in
+ * Built-in maps (docs/decisions/79): one copy on the server of each piece of the world any app declares, in
  * `<data>/cache/maps/`, with a row each in aina.db. Nothing else writes either. A file is named by the area and
  * by what is in it, so one that is replaced is a new file and a read under way is left alone.
  */

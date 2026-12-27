@@ -195,7 +195,7 @@ try {
       const dialog = settingsDialog(admin.page)
       await dialog.waitFor()
       const clear = dialog.getByRole('button', { name: '清空', exact: true })
-      await dialog.getByText(mobile ? /共 0 塊/ : /離線地圖用了 [\d.]+ KB，共 1 塊/).waitFor()
+      await dialog.getByText(mobile ? /共 0 塊/ : /內建地圖用了 [\d.]+ KB，共 1 塊/).waitFor()
       await clear.scrollIntoViewIfNeeded()
       await checkNoOverflow(admin.page, '.settings-body')
       const bad = await checkIconsOpaque(admin.page)

@@ -167,7 +167,7 @@ export type SiteOptions = {
   terminalLink?: TerminalDeps['connect']
   /** How automations and secrets reach other services. */
   outbound?: Partial<Omit<OutboundOptions, 'opened' | 'own'>>
-  /** Offline maps (docs/decisions/79): another program and source of map data, and shorter waits, for tests. */
+  /** Built-in maps (docs/decisions/79): another program and source of map data, and shorter waits, for tests. */
   maps?: {
     program?: string
     source?: MapSource

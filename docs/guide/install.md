@@ -242,7 +242,7 @@ This table has every environment variable the server knows. Those that more than
 | --- | --- | --- | --- | --- |
 | Size of one file | 2048 | 1–1048576 MB | Right away | `AINA_MAX_FILE_MB` |
 | Total file size per project | 51200 | 1–104857600 MB | Right away | `AINA_MAX_PROJECT_FILES_MB` |
-| Offline maps | On | On, Off | Right away | `AINA_MAPS` |
+| Built-in maps | On | On, Off | Right away | `AINA_MAPS` |
 | Map cache limit | 5120 | 1–104857600 MB | Right away | `AINA_MAPS_CACHE_MB` |
 
 **Browser**

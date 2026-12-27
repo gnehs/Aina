@@ -35,6 +35,6 @@ pnpm add -D @types/leaflet@1.9.23
 
 ## When there is no map
 
-- “This Aina has no tool to cut maps with” or “An admin switched offline maps off”: tell the user, who can ask the admin of the server.
+- “This Aina has no tool to cut maps with” or “An admin switched the built-in maps off”: tell the user, who can ask the admin of the server.
 - “The site of the map data can’t be reached”: the server cannot connect out. Reload a little later.
 - The map is blank or out at sea: longitude and latitude are swapped, in `bbox` or in a place.

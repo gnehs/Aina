@@ -147,7 +147,7 @@ test('switched off nothing is downloaded, and what is there still works', async 
   await w.ok(admin.session, 'admin.update_server_settings', { changes: { 'maps.on': 'off' } })
   const ran = fake.runs().length
   expect(w.aina.maps.state(one, kept)).toEqual({ state: 'ready' })
-  expect(w.aina.maps.state(one, other)).toEqual({ state: 'failed', message: '管理員關掉了離線地圖' })
+  expect(w.aina.maps.state(one, other)).toEqual({ state: 'failed', message: '管理員關掉了內建地圖' })
   expect(w.aina.maps.file(one, other)).toBeNull()
   expect(fake.runs().length).toBe(ran)
   w.close()

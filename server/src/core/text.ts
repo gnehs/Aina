@@ -206,8 +206,8 @@ const words = {
     adminSetDisabled: '管理員：停用或啟用一個帳號。停用後他的登入和 AI 夥伴的 token 立刻失效。',
     adminSetAdmin: '管理員：設成或取消管理員。',
     adminSettings: '管理員：讀取全站設定。',
-    adminMapCache: '管理員：看離線地圖的快取多大、上限是多少。',
-    adminClearMapCache: '管理員：清空離線地圖的快取。APP 要用時會重新下載。',
+    adminMapCache: '管理員：看內建地圖的快取多大、上限是多少。',
+    adminClearMapCache: '管理員：清空內建地圖的快取。APP 要用時會重新下載。',
     adminUpdateSettings: '管理員：修改全站設定，例如關掉密碼登入。',
     renameProject:
       '改專案名稱，草稿和已啟用的都可以。只有擁有者本人和擁有者的 AI 夥伴能改，AI 夥伴要對這個專案可以寫入。',
@@ -522,7 +522,7 @@ const words = {
         label: '每個專案的檔案總量',
         help: '算磁碟上實際的大小，包括舊版本和已刪除的檔案。內容相同的只算一次',
       },
-      'maps.on': { label: '離線地圖', help: 'APP 要哪一塊地圖，Aina 自己下載。關掉後不再下載，已經有的照常能用' },
+      'maps.on': { label: '內建地圖', help: 'APP 要哪一塊地圖，Aina 自己下載。關掉後不再下載，已經有的照常能用' },
       'maps.cache_mb': {
         label: '地圖快取的上限',
         help: '所有專案共用。超過時從最久沒用到的開始刪，要用時再下載',
@@ -1490,7 +1490,7 @@ const words = {
   apps: {
     /** What an app's page is told about a map it asked for (actions/map-cache.ts). */
     maps: {
-      off: '管理員關掉了離線地圖',
+      off: '管理員關掉了內建地圖',
       noTool: '這台 Aina 沒有切地圖的工具（pmtiles）',
       unreachable: '連不到地圖資料的網站，等一下再試',
       unreadable: '下載到的地圖資料讀不出來，等一下再試',

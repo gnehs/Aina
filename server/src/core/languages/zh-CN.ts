@@ -200,8 +200,8 @@ const words = {
     adminSetDisabled: '管理员：停用或启用一个账号。停用后他的登录和 AI 伙伴的 token 立刻失效。',
     adminSetAdmin: '管理员：设成或取消管理员。',
     adminSettings: '管理员：读取全站设置。',
-    adminMapCache: '管理员：看脱机地图的缓存多大、上限是多少。',
-    adminClearMapCache: '管理员：清空脱机地图的缓存。APP 要用时会重新下载。',
+    adminMapCache: '管理员：看内置地图的缓存多大、上限是多少。',
+    adminClearMapCache: '管理员：清空内置地图的缓存。APP 要用时会重新下载。',
     adminUpdateSettings: '管理员：修改全站设置，例如关掉密码登录。',
     renameProject:
       '改项目名称，草稿和已启用的都可以。只有所有者本人和所有者的 AI 伙伴能改，AI 伙伴要对这个项目可以写入。',
@@ -516,7 +516,7 @@ const words = {
         label: '每个项目的文件总量',
         help: '算磁盘上实际的大小，包括旧版本和已删除的文件。内容相同的只算一次',
       },
-      'maps.on': { label: '脱机地图', help: 'APP 要哪一块地图，Aina 自己下载。关掉后不再下载，已经有的照常能用' },
+      'maps.on': { label: '内置地图', help: 'APP 要哪一块地图，Aina 自己下载。关掉后不再下载，已经有的照常能用' },
       'maps.cache_mb': {
         label: '地图缓存的上限',
         help: '所有项目共用。超过时从最久没用到的开始删，要用时再下载',
@@ -1483,7 +1483,7 @@ const words = {
   apps: {
     /** What an app's page is told about a map it asked for (actions/map-cache.ts). */
     maps: {
-      off: '管理员关掉了脱机地图',
+      off: '管理员关掉了内置地图',
       noTool: '这台 Aina 没有切地图的工具（pmtiles）',
       unreachable: '连不到地图数据的网站，等一下再试',
       unreadable: '下载到的地图数据读不出来，等一下再试',

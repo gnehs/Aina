@@ -2464,7 +2464,7 @@ export const text = {
     storageTitle: '檔案大小',
     maps: {
       title: '地圖快取',
-      used: (size: string, count: number) => `離線地圖用了 ${size}，共 ${count} 塊`,
+      used: (size: string, count: number) => `內建地圖用了 ${size}，共 ${count} 塊`,
       clear: '清空',
       confirmTitle: '清空地圖快取？',
       confirmWhy: 'APP 要用地圖時會重新下載。',
