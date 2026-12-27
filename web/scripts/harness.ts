@@ -3,11 +3,21 @@
  * own, a page that reports every console error, an MCP client, steps and the pictures they leave.
  */
 import { type ChildProcess, spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { Browser, BrowserContext, BrowserContextOptions, CDPSession, Frame, Locator, Page } from 'playwright'
+import {
+  type Browser,
+  type BrowserContext,
+  type BrowserContextOptions,
+  type CDPSession,
+  chromium,
+  type Frame,
+  type Locator,
+  type Page,
+} from 'playwright'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -90,6 +100,35 @@ export async function removeSamples(page: Page): Promise<void> {
     await call(page, 'projects.delete', { projectId: id, name })
   }
   await page.goto(home)
+}
+
+/** Makes the first account, 小安, and leaves her in an empty workspace. */
+export async function signUp(page: Page, setup: string): Promise<void> {
+  await page.goto(setup)
+  await page.locator('input[name="username"]').fill('ann')
+  await page.locator('input[name="displayName"]').fill('小安')
+  await page.getByRole('button', { name: '建立並登入' }).click()
+  await removeSamples(page)
+  await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+}
+
+/**
+ * A server and a browser that a track has to itself, the clipboard included, so that it sees nothing of the
+ * tracks beside it, in its pictures neither. Nobody is signed up yet. Both are there until the check ends.
+ */
+export async function startWorkspace(port: number) {
+  const dataDir = mkdtempSync(join(tmpdir(), 'aina-verify-'))
+  const server = startServer(dataDir, port, {})
+  // Also when a track goes wrong between two steps, which ends the check at once. The browser ends by itself.
+  process.on('exit', () => {
+    server.proc.kill()
+    rmSync(dataDir, { recursive: true, force: true })
+  })
+  const [setup, browser] = await Promise.all([
+    setupLink(server),
+    chromium.launch({ args: ['--proxy-server=direct://'] }),
+  ])
+  return { base: `http://localhost:${port}`, setup, browser }
 }
 
 /**
