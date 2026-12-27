@@ -14,11 +14,9 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-automation.ts    when the default port is taken
  */
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { chromium, type Locator, type Page } from 'playwright'
+import type { Locator, Page } from 'playwright'
 import {
   assert,
   call,
@@ -28,21 +26,18 @@ import {
   createScript,
   dismissToasts,
   must,
-  removeSamples,
-  setupLink,
-  startServer,
-  stopServer,
+  signUp,
+  startWorkspace,
   tool,
 } from './harness'
 import { closeSettings, itemDialog, openSettings, settingsDialog } from './settings'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3987)
-const BASE = `http://localhost:${PORT}`
 const PROJECT = '東京賞櫻'
 const AGENT = 'Rakazo'
 const OUT = new URL('../out/automation/', import.meta.url).pathname
 
-const { step, open, shot, finish } = createScript({
+const { track, open, shot, finish } = createScript({
   name: 'automation',
   expected: /status of 4(00|22)/,
   pictures: {
@@ -73,12 +68,37 @@ const service = Bun.serve({
 })
 const SERVICE = `127.0.0.1:${service.port}`
 
-const work = mkdtempSync(join(tmpdir(), 'aina-verify-automation-'))
-const server = startServer(join(work, 'data'), PORT, {
-  AINA_BROWSER: 'off',
-  AINA_TERMINAL: 'off',
-  AINA_AUTOMATION_ALLOW_PRIVATE: SERVICE,
-})
+/**
+ * 小安 with a project and an agent, on a server of their own: a track sees nothing of what the others make.
+ * The first step of the track is getting there.
+ */
+async function arrive(nth: number, what: string) {
+  const step = track()
+  const at = await startWorkspace(PORT + nth, {
+    env: { AINA_BROWSER: 'off', AINA_TERMINAL: 'off', AINA_AUTOMATION_ALLOW_PRIVATE: SERVICE },
+  })
+  const ann = await open(at.browser)
+  const { page } = ann
+  let projectId = ''
+  let mcp: Client | null = null
+  await step(page, `${what}：小安建立帳號和專案，接上一個 AI 夥伴`, async () => {
+    await signUp(page, at.setup)
+    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
+    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
+    const issue = { agentId, name: null, expiresAt: null }
+    mcp = await connect(`${at.base}/mcp`, (await call<{ token: string }>(page, 'agents.issue_token', issue)).token)
+  })
+  const client = () => {
+    assert(mcp, 'no MCP client')
+    return mcp
+  }
+  const leave = async () => {
+    await mcp?.close()
+    await at.browser.close()
+    await at.stop()
+  }
+  return { ...at, step, ann, page, projectId, client, leave, main: page.getByRole('main') }
+}
 
 const item = (page: Page, name: string) =>
   page.getByRole('listitem').filter({ has: page.getByRole('button', { name, exact: true }) })
@@ -96,32 +116,56 @@ async function until(what: string, ok: () => boolean) {
   }
 }
 
-try {
-  const setup = await setupLink(server)
-  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
-  const ann = await open(browser)
-  const { page } = ann
-  const main = page.getByRole('main')
-  let projectId = ''
-  let mcp: Client | null = null
-  let hookUrl = ''
-  const show = (p: Page = page) => p.goto(`${BASE}/p/${projectId}/automation`)
-
-  await step(page, '小安建立帳號和專案，接上一個 AI 夥伴', async () => {
-    await page.goto(setup)
-    await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
-    await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
-    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
-    projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
-    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: AGENT })).id
-    const issue = { agentId, name: null, expiresAt: null }
-    mcp = await connect(`${BASE}/mcp`, (await call<{ token: string }>(page, 'agents.issue_token', issue)).token)
+const PASSWORD = 'made-up-password-1'
+const exact = { exact: true } as const
+/** What a field holds, by the name of the field. */
+const content = (at: Locator, field: string) => at.getByLabel(`「${field}」的內容`, exact)
+const field = (at: Locator, name: string) => at.locator(`.secret-field[data-field="${name}"]`)
+/** Fills the form that is open for a login. */
+const fillLogin = async (at: Locator, name: string, username: string, site: string) => {
+  await at.getByLabel('名稱', exact).fill(name)
+  await content(at, '帳號').fill(username)
+  await content(at, '密碼').fill(PASSWORD)
+  await at.getByLabel('網站', exact).fill(site)
+  await at.getByRole('button', { name: '儲存' }).click()
+}
+/** An item's sheet comes up from below: reaching into it on its way would drag it. */
+const sheetUp = (p: Page) =>
+  p.waitForFunction(
+    () =>
+      (document.querySelector('.aina-dialog:not(.settings)')?.getBoundingClientRect().bottom ?? Infinity) <
+      innerHeight + 1,
+  )
+const discard = (p: Page) => p.getByRole('alertdialog', { name: '捨棄填好的內容？' })
+const noValue = async (page: Page) => {
+  const shown = await page.evaluate(
+    () => document.documentElement.outerHTML + [...document.querySelectorAll('input')].map((i) => i.value).join(' '),
+  )
+  assert(!shown.includes('made-up'), 'a password or a key is on the page')
+}
+/** The whole of the form that is open, which is often longer than the screen. */
+const form = async (p: Page, name: string) => {
+  const size = p.viewportSize()
+  assert(size, 'no viewport')
+  await p.setViewportSize({ width: size.width, height: 3000 })
+  await p.locator('form.secret-form').screenshot({ path: join(OUT, `${name}.png`) })
+  await p.setViewportSize(size)
+}
+const sentTo = (p: Page, action: string) => {
+  const bodies: { agreed?: string[] }[] = []
+  p.on('request', (r) => {
+    if (r.url().endsWith(`/api/actions/${action}`)) bodies.push(r.postDataJSON())
   })
+  return bodies
+}
+
+async function automations() {
+  const { base, browser, step, ann, page, projectId, client, leave, main } = await arrive(0, '自動化')
+  let hookUrl = ''
+  const show = (p: Page = page) => p.goto(`${base}/p/${projectId}/automation`)
 
   await step(page, '專案選單和首頁都找得到自動化，沒有的時候就能新增', async () => {
-    await page.goto(`${BASE}/p/${projectId}`)
+    await page.goto(`${base}/p/${projectId}`)
     await main.getByRole('heading', { name: PROJECT }).waitFor()
     await main.getByRole('link', { name: '自動化 還沒有自動化' }).waitFor()
     await main.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
@@ -226,7 +270,7 @@ try {
     await main.getByRole('button', { name: '儲存' }).click()
     const it = panel(page, '訂位通知')
     hookUrl = await it.getByLabel('Webhook 網址').inputValue()
-    assert(hookUrl.startsWith(`${BASE}/hooks/trg_`), hookUrl)
+    assert(hookUrl.startsWith(`${base}/hooks/trg_`), hookUrl)
     const post = () =>
       fetch(hookUrl, {
         method: 'POST',
@@ -273,10 +317,9 @@ try {
   })
 
   await step(page, 'AI 夥伴建立的自動化要送到新的網站，等小安允許', async () => {
-    assert(mcp, 'no MCP client')
     const site = 'hooks.example.com'
     const made = must(
-      await tool<{ standing: { code: string } }>(mcp, 'save_trigger', {
+      await tool<{ standing: { code: string } }>(client(), 'save_trigger', {
         projectId,
         name: '每週整理行程',
         source: { kind: 'cron', cron: '0 20 * * 0' },
@@ -285,6 +328,8 @@ try {
       }),
     )
     assert(made.standing.code === 'needs_site', JSON.stringify(made))
+    // That the list keeps up by itself is seen where a call fails, above.
+    await show()
     await main.getByText(`「每週整理行程」要把資料送到 ${site}`).waitFor()
     await shot(page, 'asks')
     await main.getByRole('button', { name: `允許送到 ${site}` }).click()
@@ -293,48 +338,61 @@ try {
     await dismissToasts(page)
   })
 
-  const PASSWORD = 'made-up-password-1'
-  const exact = { exact: true } as const
-  /** What a field holds, by the name of the field. */
-  const content = (at: Locator, field: string) => at.getByLabel(`「${field}」的內容`, exact)
-  const field = (at: Locator, name: string) => at.locator(`.secret-field[data-field="${name}"]`)
-  /** Fills the form that is open for a login. */
-  const fillLogin = async (at: Locator, name: string, username: string, site: string) => {
-    await at.getByLabel('名稱', exact).fill(name)
-    await content(at, '帳號').fill(username)
-    await content(at, '密碼').fill(PASSWORD)
-    await at.getByLabel('網站', exact).fill(site)
-    await at.getByRole('button', { name: '儲存' }).click()
-  }
-  /** An item's sheet comes up from below: reaching into it on its way would drag it. */
-  const sheetUp = (p: Page) =>
-    p.waitForFunction(
-      () =>
-        (document.querySelector('.aina-dialog:not(.settings)')?.getBoundingClientRect().bottom ?? Infinity) <
-        innerHeight + 1,
-    )
-  const discard = (p: Page) => p.getByRole('alertdialog', { name: '捨棄填好的內容？' })
-  const noValue = async () => {
-    const shown = await page.evaluate(
-      () => document.documentElement.outerHTML + [...document.querySelectorAll('input')].map((i) => i.value).join(' '),
-    )
-    assert(!shown.includes('made-up'), 'a password or a key is on the page')
-  }
-  /** The whole of the form that is open, which is often longer than the screen. */
-  const form = async (p: Page, name: string) => {
-    const size = p.viewportSize()
-    assert(size, 'no viewport')
-    await p.setViewportSize({ width: size.width, height: 3000 })
-    await p.locator('form.secret-form').screenshot({ path: join(OUT, `${name}.png`) })
-    await p.setViewportSize(size)
-  }
-  const sentTo = (p: Page, action: string) => {
-    const bodies: { agreed?: string[] }[] = []
-    p.on('request', (r) => {
-      if (r.url().endsWith(`/api/actions/${action}`)) bodies.push(r.postDataJSON())
-    })
-    return bodies
-  }
+  await step(page, '封存後 webhook 回 410，取消封存後讓人勾選要開哪些', async () => {
+    await call(page, 'projects.retire', { projectId })
+    assert((await fetch(hookUrl, { method: 'POST', body: 'x' })).status === 410, 'still takes requests')
+    await call(page, 'projects.activate', { projectId })
+    await show()
+    await main.getByText('封存時停下了這些').waitFor()
+    await main
+      .getByRole('group', { name: /封存時停下了這些/ })
+      .getByLabel('每週整理行程')
+      .uncheck()
+    await shot(page, 'reopen')
+    await main.getByRole('button', { name: '開啟 2 個' }).click()
+    await main.getByLabel('開啟「訂位通知」').and(page.locator(':checked')).waitFor()
+    assert(!(await main.getByLabel('開啟「每週整理行程」').isChecked()), 'opened one that was left out')
+    await main.getByText('修改紀錄').click()
+    await main.getByText('允許送到 hooks.example.com').waitFor()
+    await dismissToasts(page)
+  })
+
+  await step(page, '專案首頁有一行入口，深色也看得清楚', async () => {
+    await page.goto(`${base}/p/${projectId}`)
+    const card = main.getByRole('link', { name: /3 個，2 個需要處理/ })
+    await card.waitFor()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await card.click()
+    await item(page, '訂位通知').getByRole('button', { name: '訂位通知', exact: true }).click()
+    await panel(page, '訂位通知').locator('[data-state="failed"]').waitFor()
+    await shot(page, 'desktop-dark')
+    const icons = await checkIconsOpaque(page)
+    assert(icons.length === 0, icons.join('; '))
+    await page.emulateMedia({ colorScheme: 'light' })
+  })
+
+  await step(page, '手機深色：清單、詳細內容和表單都放得下', async () => {
+    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+    const m = phone.page
+    await show(m)
+    await item(m, '訂位通知').getByRole('button', { name: '訂位通知', exact: true }).tap()
+    await panel(m, '訂位通知').locator('[data-state="failed"]').waitFor()
+    await checkNoOverflow(m, 'main')
+    await shot(m, 'mobile-dark')
+    await panel(m, '訂位通知').getByRole('button', { name: '編輯' }).tap()
+    await m.getByRole('heading', { name: '編輯自動化' }).waitFor()
+    await checkNoOverflow(m, 'main')
+    await shot(m, 'mobile-form')
+    const icons = await checkIconsOpaque(m)
+    assert(icons.length === 0, icons.join('; '))
+    await phone.context.close()
+  })
+
+  await leave()
+}
+
+async function herPasswords() {
+  const { step, page, client, leave } = await arrive(1, '她的密碼')
   const saves = sentTo(page, 'secrets.save_mine')
 
   await step(page, '密碼管理器在設定裡：先選類型，帳號密碼存好後看不到密碼，改網站要先重填', async () => {
@@ -364,7 +422,7 @@ try {
     await adds.and(page.locator(':focus')).waitFor()
     await dialog.getByText('帳號 ann@example.com').waitFor()
     await dialog.getByText('能用在 www.example.com').waitFor()
-    await noValue()
+    await noValue(page)
 
     await dialog.getByRole('button', { name: '修改「電子發票」' }).click()
     assert((await editor.getByRole('radio', { name: '身分資料' }).count()) === 0, 'the kind can be changed')
@@ -494,7 +552,7 @@ try {
     await form(page, 'form-identity')
     await editor.getByRole('button', { name: '儲存' }).click()
     await editor.waitFor({ state: 'hidden' })
-    await noValue()
+    await noValue(page)
 
     await dialog.getByRole('button', { name: '修改「我的護照」' }).click()
     const names = await editor
@@ -549,18 +607,22 @@ try {
     await dialog.getByText('能用在 api.github.com').waitFor()
     // What was typed goes with the dialog, once it has finished closing.
     await editor.waitFor({ state: 'hidden' })
-    await noValue()
+    await noValue(page)
     await dismissToasts(page)
     await shot(page, 'secrets')
     await closeSettings(page)
   })
 
   await step(page, '同意過的網站列在項目裡，可以逐一移除；AI 夥伴讀文字欄位有紀錄', async () => {
-    assert(mcp, 'no MCP client')
     type Listed = { secrets: { id: string; name: string }[] }
-    const passport = must(await tool<Listed>(mcp, 'list_secrets', {})).secrets.find((x) => x.name === '我的護照')
+    const listed = must(await tool<Listed>(client(), 'list_secrets', {})).secrets
+    const seen = JSON.stringify(listed)
+    for (const name of ['GitHub', '電子發票', '我的護照']) assert(seen.includes(name), seen)
+    // Not the one she keeps from agents, and no content of any.
+    assert(!seen.includes('社區門禁') && !seen.includes('made-up') && !seen.includes('@example.com'), seen)
+    const passport = listed.find((x) => x.name === '我的護照')
     assert(passport, 'the agent does not see it')
-    const read = JSON.stringify(must(await tool(mcp, 'list_secrets', { secretId: passport.id })))
+    const read = JSON.stringify(must(await tool(client(), 'list_secrets', { secretId: passport.id })))
     assert(read.includes('0900000000') && !read.includes('made-up'), read)
     // Sites are agreed to by answering an agent in its browser, which there is none of here.
     const origins = ['https://www.example.com:8443', 'https://checkin.example.com']
@@ -589,14 +651,32 @@ try {
     await closeSettings(page)
   })
 
+  await leave()
+}
+
+async function theirPasswords() {
+  const { base, browser, step, ann, page, projectId, client, leave, main } = await arrive(2, '專案的密碼')
+  const beside = track()
+
   await step(page, '專案的密碼管理器在專案設定裡，AI 夥伴只知道金鑰', async () => {
-    await page.goto(`${BASE}/p/${projectId}`)
+    // Of her own. How she fills them in is the other track's.
+    const hers = { ...{ kind: 'login', name: '電子發票' }, sites: ['www.example.com'], agents: true }
+    const typed = [
+      { name: '帳號', kind: 'text', role: 'username', value: 'ann@example.com' },
+      { name: '密碼', kind: 'hidden', role: 'password', value: PASSWORD },
+    ]
+    await call(page, 'secrets.save_mine', { ...hers, fields: typed })
+    const passport = [{ name: '護照號碼', kind: 'hidden', value: 'made-up-passport-9' }]
+    await call(page, 'secrets.save_mine', {
+      ...{ kind: 'identity', name: '我的護照', sites: null, agents: true, fields: passport },
+    })
+    await page.goto(`${base}/p/${projectId}`)
     await main.getByRole('button', { name: `「${PROJECT}」的動作` }).click()
     await page.getByRole('menuitem', { name: '專案設定…' }).click()
     const vault = page.getByRole('dialog', { name: /^「.*」的設定$/ })
     await vault.getByRole('navigation').getByRole('button', { name: '密碼管理器' }).click()
     await vault.getByText('還沒有項目').waitFor()
-    assert(page.url() === `${BASE}/p/${projectId}/passwords`, page.url())
+    assert(page.url() === `${base}/p/${projectId}/passwords`, page.url())
     const editor = itemDialog(page)
     const adds = vault.getByRole('button', { name: '新增', exact: true })
     await adds.click()
@@ -614,12 +694,11 @@ try {
     await editor.getByRole('button', { name: '儲存', exact: true }).click()
     await vault.getByText('能用在 api.example.com').waitFor()
     await editor.waitFor({ state: 'hidden' })
-    await noValue()
-    assert(mcp, 'no MCP client')
-    const seen = JSON.stringify(must(await tool(mcp, 'list_secrets', {})))
-    for (const name of ['GitHub', '訂房網站', '訂房帳號', '電子發票', '我的護照']) assert(seen.includes(name), seen)
-    // Not the one she keeps from agents, and no content of any.
-    assert(!seen.includes('社區門禁') && !seen.includes('made-up') && !seen.includes('@example.com'), seen)
+    await noValue(page)
+    const seen = JSON.stringify(must(await tool(client(), 'list_secrets', {})))
+    for (const name of ['訂房網站', '訂房帳號', '電子發票', '我的護照']) assert(seen.includes(name), seen)
+    // No content of any.
+    assert(!seen.includes('made-up') && !seen.includes('@example.com'), seen)
     await dismissToasts(page)
     await shot(page, 'passwords')
     // Each kind has its picture, which the build brings only for names it can read.
@@ -628,8 +707,19 @@ try {
     const icons = await checkIconsOpaque(page)
     assert(icons.length === 0, icons.join('; '))
 
-    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
-    await phone.page.goto(`${BASE}/p/${projectId}/passwords`)
+    // The automations' page leads here, and no longer keeps keys itself.
+    await page.goto(`${base}/p/${projectId}/automation`)
+    assert((await main.getByText('能用在 api.example.com').count()) === 0, 'keys are still on the automations page')
+    await main.getByRole('link', { name: '密碼管理器' }).click()
+    await vault.getByText('帳號 trip@example.com').waitFor()
+    await page.keyboard.press('Escape')
+    await vault.waitFor({ state: 'hidden' })
+    assert(page.url().endsWith('/automation'), `the automations stayed under it: ${page.url()}`)
+  })
+
+  const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
+  const onPhone = beside(phone.page, '手機深色：往下滑就關，填了東西先問；長的表單按得到儲存', async () => {
+    await phone.page.goto(`${base}/p/${projectId}/passwords`)
     const small = phone.page.getByRole('dialog', { name: /^「.*」的設定$/ })
     await small.getByRole('button', { name: '新增', exact: true }).tap()
     const sheet = itemDialog(phone.page)
@@ -682,15 +772,6 @@ try {
     const faded = await checkIconsOpaque(phone.page)
     assert(faded.length === 0, faded.join('; '))
     await phone.context.close()
-
-    // The automations' page leads here, and no longer keeps keys itself.
-    await show()
-    assert((await main.getByText('能用在 api.example.com').count()) === 0, 'keys are still on the automations page')
-    await main.getByRole('link', { name: '密碼管理器' }).click()
-    await vault.getByText('帳號 trip@example.com').waitFor()
-    await page.keyboard.press('Escape')
-    await vault.waitFor({ state: 'hidden' })
-    assert(page.url().endsWith('/automation'), `the automations stayed under it: ${page.url()}`)
   })
 
   await step(page, '設定裡管得到全部的密碼：新增時選好幾個專案，各存一份、各改各的', async () => {
@@ -704,7 +785,7 @@ try {
     }
     await call(page, 'secrets.save_project', { projectId: archived, ...old })
     await call(page, 'projects.retire', { projectId: archived })
-    await page.goto(`${BASE}/p/${projectId}`)
+    await page.goto(`${base}/p/${projectId}`)
     await openSettings(page, '密碼管理器')
     const dialog = settingsDialog(page)
     const editor = itemDialog(page)
@@ -748,7 +829,7 @@ try {
     await editor.getByRole('button', { name: '儲存' }).click()
     await editor.waitFor({ state: 'hidden' })
     for (const name of [PROJECT, '公司報帳']) await group(name).getByText('航空公司').waitFor()
-    await noValue()
+    await noValue(page)
 
     await group('公司報帳').getByRole('button', { name: '修改「航空公司」' }).click()
     assert((await some.count()) === 0, 'asks a stored item for its projects')
@@ -769,7 +850,7 @@ try {
     assert(icons.length === 0, icons.join('; '))
 
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
-    await phone.page.goto(`${BASE}/settings/secrets`)
+    await phone.page.goto(`${base}/settings/secrets`)
     const small = settingsDialog(phone.page)
     await small.getByRole('region', { name: '公司報帳', exact: true }).getByText('航空公司（公司）').waitFor()
     await checkNoOverflow(phone.page, '[role=dialog]')
@@ -783,7 +864,7 @@ try {
     await shot(phone.page, 'passwords-projects-mobile-dark')
     await phone.context.close()
     // The project's own settings do not ask.
-    await page.goto(`${BASE}/p/${projectId}/passwords`)
+    await page.goto(`${base}/p/${projectId}/passwords`)
     const vault = page.getByRole('dialog', { name: /^「.*」的設定$/ })
     await vault.getByRole('button', { name: '新增', exact: true }).click()
     await editor.getByLabel('名稱', exact).waitFor()
@@ -792,61 +873,10 @@ try {
     await editor.waitFor({ state: 'hidden' })
   })
 
-  await step(page, '封存後 webhook 回 410，取消封存後讓人勾選要開哪些', async () => {
-    await call(page, 'projects.retire', { projectId })
-    assert((await fetch(hookUrl, { method: 'POST', body: 'x' })).status === 410, 'still takes requests')
-    await call(page, 'projects.activate', { projectId })
-    await show()
-    await main.getByText('封存時停下了這些').waitFor()
-    await main
-      .getByRole('group', { name: /封存時停下了這些/ })
-      .getByLabel('每週整理行程')
-      .uncheck()
-    await shot(page, 'reopen')
-    await main.getByRole('button', { name: '開啟 2 個' }).click()
-    await main.getByLabel('開啟「訂位通知」').and(page.locator(':checked')).waitFor()
-    assert(!(await main.getByLabel('開啟「每週整理行程」').isChecked()), 'opened one that was left out')
-    await main.getByText('修改紀錄').click()
-    await main.getByText('允許送到 hooks.example.com').waitFor()
-    await dismissToasts(page)
-  })
-
-  await step(page, '專案首頁有一行入口，深色也看得清楚', async () => {
-    await page.goto(`${BASE}/p/${projectId}`)
-    const card = main.getByRole('link', { name: /3 個，2 個需要處理/ })
-    await card.waitFor()
-    await page.emulateMedia({ colorScheme: 'dark' })
-    await card.click()
-    await item(page, '訂位通知').getByRole('button', { name: '訂位通知', exact: true }).click()
-    await panel(page, '訂位通知').locator('[data-state="failed"]').waitFor()
-    await shot(page, 'desktop-dark')
-    const icons = await checkIconsOpaque(page)
-    assert(icons.length === 0, icons.join('; '))
-    await page.emulateMedia({ colorScheme: 'light' })
-  })
-
-  await step(page, '手機深色：清單、詳細內容和表單都放得下', async () => {
-    const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
-    const m = phone.page
-    await show(m)
-    await item(m, '訂位通知').getByRole('button', { name: '訂位通知', exact: true }).tap()
-    await panel(m, '訂位通知').locator('[data-state="failed"]').waitFor()
-    await checkNoOverflow(m, 'main')
-    await shot(m, 'mobile-dark')
-    await panel(m, '訂位通知').getByRole('button', { name: '編輯' }).tap()
-    await m.getByRole('heading', { name: '編輯自動化' }).waitFor()
-    await checkNoOverflow(m, 'main')
-    await shot(m, 'mobile-form')
-    const icons = await checkIconsOpaque(m)
-    assert(icons.length === 0, icons.join('; '))
-    await phone.context.close()
-  })
-
-  await (mcp as Client | null)?.close()
-  await browser.close()
-} finally {
-  if (server.proc.exitCode === null) await stopServer(server)
-  service.stop(true)
-  rmSync(work, { recursive: true, force: true })
+  await onPhone
+  await leave()
 }
+
+await Promise.all([automations(), herPasswords(), theirPasswords()])
+service.stop(true)
 finish()
