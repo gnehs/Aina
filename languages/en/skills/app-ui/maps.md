@@ -9,7 +9,7 @@ The app says which area it shows, and Aina downloads the map of that area itself
 ```
 
 - `bbox` is `[west, south, east, north]`, **longitude before latitude**. Leaflet writes a place as `[latitude, longitude]`, the other way round.
-- Take the box from the places you mark, with about a tenth of room on each side. The app sees only this box.
+- Take the box from the places you mark, with about a tenth of room on each side. Zoomed in, there is no map outside the box.
 - Without `maxzoom` it is 15, which shows lanes and is the most there is. Each level less makes the file about half as large. Use 12 to 14 for a whole country.
 - A version takes at most 5 areas, named in English letters.
 - Size and waiting time: a square of 7 km is about 3 MB and under half a minute; Taipei is about 26 MB; all of Taiwan about 250 MB. An area over 1 GB is refused.

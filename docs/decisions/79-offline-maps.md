@@ -6,7 +6,7 @@ APP 可以顯示地圖，不用連任何地圖網站。APP 寫要哪一塊，Ain
 
 - APP 裡的地圖直接能用。第一次還沒準備好時顯示「正在準備地圖」，好了自己出現。
 - 開地圖的人，瀏覽器只連 Aina。地圖商不知道誰在看哪裡。
-- 管理員在「設定 → 檔案」可以關掉離線地圖、改快取上限、看現在用了多少，也可以清空。關掉後 Aina 不再下載，已經有的照常能用。
+- 管理員在「設定 → 伺服器 → 檔案」可以關掉離線地圖（`maps.on`，`AINA_MAPS`）、改快取上限（`maps.cache_mb`，`AINA_MAPS_CACHE_MB`）、看現在用了多少，也可以清空（`admin.map_cache`、`admin.clear_map_cache`，只有管理員本人能用）。關掉後 Aina 不再下載，已經有的照常能用。
 
 ## APP 怎麼寫
 
@@ -15,7 +15,8 @@ APP 可以顯示地圖，不用連任何地圖網站。APP 寫要哪一塊，Ain
 ```
 
 - `bbox` 是 `[西, 南, 東, 北]`。`maxzoom` 不寫是 15，也是最多。一版最多 5 塊。寫錯時建置失敗，並說要改什麼。
-- SDK 的 `mapUrl('area')` 給網址，可以用 `Range` 只讀一段；`useMap('area')` 說準備好了沒。
+- SDK 的 `mapUrl('area')` 給網址，可以用 `Range` 只讀一段；`useMap('area')` 說準備好了沒（`preparing`、`ready`、`failed`），不用 React 時用 `whenMap('area')` 等。
+- 整頁的範例在 `ui/examples/map.tsx`，AI 夥伴用 skill `app-ui` 的 `maps.md` 和 `map.tsx` 拿。
 - 畫面用 Leaflet 加 `protomaps-leaflet`。MapLibre 需要 worker，APP 不准用（決定 26）。
 - 一定要標「© OpenStreetMap」。
 
@@ -24,11 +25,25 @@ APP 可以顯示地圖，不用連任何地圖網站。APP 寫要哪一塊，Ain
 ## 地圖從哪裡來
 
 - Protomaps 每天把整個 OpenStreetMap 做成一個約 140 GB 的檔案。官方工具 `pmtiles extract` 只抓需要的部分。
-- 工具放進 `aina` 和 `aina-single` 的映像，約 16 MB，版本和雜湊鎖定。不在容器裡跑時，要自己裝 `pmtiles`；沒有的話，APP 會看到「這台 Aina 沒有切地圖的工具」。
-- 它在另一個程序執行，參數不經過 shell，環境變數只給必要的，只連固定的地圖網站，有時限，跟著 Aina 一起停。
+- 工具放進 `aina` 和 `aina-single` 的映像，解開約 53 MB、下載約 16 MB，版本和雜湊鎖定。不在容器裡跑時，要自己裝 `pmtiles`；沒有的話，APP 會看到「這台 Aina 沒有切地圖的工具」。
+- 它在另一個程序執行，參數不經過 shell，Aina 的環境變數一個都不給（只有指到快取資料夾的 `HOME` 和 `TMPDIR`），下載 30 分鐘沒做完就停掉，跟著 Aina 一起停。網址由 Aina 決定，是 Protomaps 最新的每日版本。它不在 `isolate/` 裡，因為那裡的子程序連不到網路；它自己沒有被鎖起來，靠的是固定版本和固定參數。
 - 2026-12-27 實測（到第 15 級，各量一次）：幾公里見方的兩塊是 2.9 MB、17 秒和 7.5 MB、13 秒，全台灣 250 MB、24 秒。
 - 一塊最大 1 GB，下載前先估。
 - 不抓 OSM 官方的圖磚：他們不准大量下載。
+
+## 實際跑一次（2026-12-27）
+
+在 `aina` 映像（arm64）裡，資料夾全新，宣告一塊約 7 公里見方的範圍，用 skill 裡的範例原樣推上去：
+
+- 推上去到地圖做好 23.8 秒，到打開著的頁面畫出來 25 秒。檔案 2,864,536 bytes。
+- `pmtiles` 最多用約 50 MB 記憶體，Aina 的主程序約 225 MB。
+- 瀏覽器一共 224 個請求，全部到 Aina。頁面在原本的 sandbox 和 CSP 底下，console 沒有錯誤。
+
+![電腦上的地圖](assets/maps-app.png)
+
+<img src="assets/maps-app-mobile-dark.png" alt="手機深色" width="390">
+
+可重複的檢查是 `bun run --cwd web verify app-maps`：不連網路，地圖用 `web/scripts/fixtures/maps/` 裡的幾個街廓（© OpenStreetMap 貢獻者，ODbL）。
 
 ## 快取
 
