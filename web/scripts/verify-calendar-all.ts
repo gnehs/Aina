@@ -26,6 +26,7 @@ import {
   webkit,
 } from 'playwright'
 import {
+  addRow,
   assert,
   call,
   checkIconsOpaque,
@@ -422,7 +423,7 @@ async function onIt(engine: Engine, port: number, made: Made) {
     await pick.waitFor()
     const groups = await pick.locator('section h3').allTextContents()
     assert(groups.join() === '京都旅行,工作', `grouped by project: ${groups.join()}`)
-    await pick.locator('section', { hasText: '工作' }).getByRole('button', { name: '待辦' }).click()
+    await addRow(pick.locator('section', { hasText: '工作' }).getByRole('button', { name: '待辦' }))
     await rowWindow.locator('input, textarea').first().fill('新的待辦')
     await page.keyboard.press('Enter')
     await closeWindow()

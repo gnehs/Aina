@@ -17,6 +17,7 @@
 import { type Browser, type BrowserContextOptions, chromium, type Locator, type Page, webkit } from 'playwright'
 import {
   type Account,
+  addRow,
   assert,
   call,
   checkIconsOpaque,
@@ -475,7 +476,7 @@ async function oneCalendar(engine: Engine, port: number, account: Account) {
   await step(page, say('好幾個資料庫時新增先選，上次用的在最前面'), async () => {
     await openCalendar()
     await page.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
-    await page.locator('.cal-pick').getByRole('button', { name: '住宿' }).click()
+    await addRow(page.locator('.cal-pick').getByRole('button', { name: '住宿' }))
     await rowWindow.locator('input, textarea').first().fill('新的住宿')
     await page.keyboard.press('Enter')
     await closeWindow()
@@ -705,7 +706,7 @@ async function others(engine: Engine, port: number, account: Account) {
     await late.goto(it.url)
     await late.locator('.db-event', { hasText: '昨天的' }).waitFor()
     await late.clock.setSystemTime(`${next}T00:05:00+08:00`)
-    await late.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
+    await addRow(late.locator('.cal-tools').getByRole('button', { name: '新增' }))
     await late.locator('.db-row-dialog input, .db-row-dialog textarea').first().fill('過了午夜的')
     await late.keyboard.press('Enter')
     await until('saved', async () =>
@@ -746,7 +747,7 @@ async function small(engine: Engine, port: number, account: Account) {
     await month.waitFor()
     assert((await page.locator('.cal-legend').count()) === 0, 'no legend')
     await page.getByText('這個月沒有東西。').waitFor()
-    await page.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
+    await addRow(page.locator('.cal-tools').getByRole('button', { name: '新增' }))
     await rowWindow.waitFor()
     assert((await page.locator('.cal-pick').count()) === 0, 'nothing to pick')
     await rowWindow.locator('input, textarea').first().fill('第一件事')
@@ -771,7 +772,7 @@ async function small(engine: Engine, port: number, account: Account) {
     await list.view('公開活動', 'calendar', { filters: [{ column: '對象', op: 'eq', value: '公開' }] })
     await page.goto(club.url)
     await event('迎新').waitFor()
-    await page.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
+    await addRow(page.locator('.cal-tools').getByRole('button', { name: '新增' }))
     await rowWindow.locator('input, textarea').first().fill('社課')
     await page.keyboard.press('Enter')
     await closeWindow()

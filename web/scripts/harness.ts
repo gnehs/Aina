@@ -201,6 +201,19 @@ export async function prepareAccount(port: number) {
 export type Account = Awaited<ReturnType<typeof prepareAccount>>
 
 /**
+ * Presses what adds a row to a database, and waits until the table was read again with the row in it. In WebKit, what
+ * is typed in the very millisecond that this read arrives is lost, and a script types that soon.
+ */
+export async function addRow(button: Locator): Promise<void> {
+  let saved = false
+  const read = button.page().waitForResponse((r) => {
+    saved ||= r.url().endsWith('/api/actions/database.save_rows')
+    return saved && r.url().endsWith('/api/actions/database.rows')
+  })
+  await Promise.all([read, button.click()])
+}
+
+/**
  * How tall the area is that a finger on this button gets, which may reach beyond what is drawn. Undefined where
  * there is no button to see.
  */
