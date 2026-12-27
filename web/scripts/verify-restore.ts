@@ -8,16 +8,15 @@
  * was. Then a phone in the dark theme. Only looking, then or now, sends no change. Renamed or deleted while
  * she looks, the page says so and leads back to somewhere that is there.
  *
+ * Each part of it has a server and a browser of its own, on VERIFY_PORT and the five after it, at the same time.
+ *
  * Screenshots go to web/out/restore/, the chosen ones to docs/decisions/assets/restore-*.png. Exits
  * non-zero on any failed step or console error (CSP violations included).
  *
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-restore.ts    when the default port is taken
  */
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { chromium, type Page } from 'playwright'
+import type { Page } from 'playwright'
 import {
   assert,
   call,
@@ -25,16 +24,13 @@ import {
   checkNoOverflow,
   createScript,
   dismissToasts,
-  removeSamples,
-  setupLink,
-  startServer,
-  stopServer,
+  signUp,
+  startWorkspace,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3992)
-const BASE = `http://localhost:${PORT}`
 
-const { step, open, shot, finish } = createScript({
+const { track, open, shot, finish } = createScript({
   name: 'restore',
   // On purpose: a node that was not there yet, and one changed while she looked at how it was.
   expected: /the server responded with a status of (404|409)/,
@@ -48,15 +44,14 @@ const { step, open, shot, finish } = createScript({
   },
 })
 
-const work = mkdtempSync(join(tmpdir(), 'aina-verify-restore-'))
-const server = startServer(join(work, 'data'), PORT, { AINA_BROWSER: 'off', AINA_TERMINAL: 'off' })
-
+const old = '早上去清水寺，下午走到祇園。'
 const bar = (page: Page) => page.getByRole('region', { name: '還原點當時的內容' })
 const toast = (page: Page, words: string | RegExp) => page.locator('.aina-toast').getByText(words).first()
 
-try {
-  const setup = await setupLink(server)
-  const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+/** A server and a browser with 小安 in it, her project with a restore point 「出發前」, and all that is in it spoiled since. */
+async function desk(part: string, port: number) {
+  const step = track()
+  const { base, setup, browser } = await startWorkspace(port, { env: { AINA_BROWSER: 'off', AINA_TERMINAL: 'off' } })
   const { page, context } = await open(browser)
   let projectId = ''
   const ids = { trip: '', plan: '', budget: '', places: '' }
@@ -67,7 +62,7 @@ try {
   const markdown = async (nodeId: string) =>
     (await call<{ markdown: string }>(page, 'doc.read', { projectId, nodeId })).markdown
   const goTo = async (who: Page, nodeId: string) => {
-    await who.goto(`${BASE}/p/${projectId}/n/${nodeId}`)
+    await who.goto(`${base}/p/${projectId}/n/${nodeId}`)
     await who.locator('#main').waitFor()
   }
   /** The way a person goes: details, ⋯, the change list, and one step further in. */
@@ -94,13 +89,8 @@ try {
   }
   const restore = (who: Page) => bar(who).getByRole('button', { name: '還原成這樣' })
 
-  await step(page, '小安登入，寫好一份文件、一張試算表和一個資料庫，建還原點', async () => {
-    await page.goto(setup)
-    await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
-    await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
-    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+  await step(page, `${part}：小安登入，寫好一份文件、一張試算表和一個資料庫，建還原點`, async () => {
+    await signUp(page, setup)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     const create = async (kind: string, title: string, parentId: string | null) =>
       (await act<{ id: string }>('tree.create_node', { kind, title, parentId })).id
@@ -128,11 +118,7 @@ try {
     await call(page, 'timemachine.create_restore_point', { projectId, name: '出發前' })
   })
 
-  const other = await open(browser, { state: await context.storageState() })
-  const bob = other.page
-  const old = '早上去清水寺，下午走到祇園。'
-
-  await step(page, '之後每一份都被改壞', async () => {
+  await step(page, `${part}：之後每一份都被改壞`, async () => {
     const { blocks } = await call<{ blocks: { id: string }[] }>(page, 'doc.read', { projectId, nodeId: ids.plan })
     await act('doc.delete_blocks', { nodeId: ids.plan, blockIds: blocks.map((b) => b.id) })
     await write(ids.plan, '全部改成去大阪。')
@@ -142,9 +128,36 @@ try {
       ...{ table: '資料表 1', ops: [{ op: 'rename', column: '名稱', name: '改掉的欄位' }] },
     })
     await act('database.change_tables', { nodeId: ids.places, ops: [{ op: 'delete', table: '餐廳' }] })
-    await goTo(bob, ids.plan)
-    await bob.locator('.doc-editor').getByText('全部改成去大阪。').waitFor()
   })
+
+  return {
+    step,
+    base,
+    browser,
+    page,
+    context,
+    projectId,
+    ids,
+    basis,
+    act,
+    write,
+    markdown,
+    goTo,
+    openPoints,
+    lookAt,
+    restore,
+  }
+}
+
+/** 阿寶 has it open in another browser. */
+async function documentOf(port: number) {
+  const { step, browser, page, context, ids, write, markdown, goTo, openPoints, lookAt, restore } = await desk(
+    '文件',
+    port,
+  )
+  const { page: bob } = await open(browser, { state: await context.storageState() })
+  await goTo(bob, ids.plan)
+  await bob.locator('.doc-editor').getByText('全部改成去大阪。').waitFor()
 
   await step(page, '從文件的詳細資訊進到還原點，這裡只有「看內容」，沒有倒回整個專案', async () => {
     await goTo(page, ids.plan)
@@ -215,6 +228,10 @@ try {
     await shot(page, 'history')
     await panel.getByRole('button', { name: '關閉' }).click()
   })
+}
+
+async function sheetOf(port: number) {
+  const { step, base, page, projectId, ids, act, goTo, openPoints, lookAt, restore } = await desk('試算表', port)
 
   await step(page, '試算表用自己的畫面顯示當時的格子和算好的公式，不能改，還原後回來', async () => {
     const cells = () =>
@@ -251,6 +268,35 @@ try {
     await dismissToasts(page)
   })
 
+  await step(page, '刪掉的試算表：從專案的還原點找到，看過再還原，回到原本的位置', async () => {
+    await act('tree.delete_node', { nodeId: ids.budget })
+    await page.goto(`${base}/p/${projectId}`)
+    await page.locator('#main').waitFor()
+    const panel = await openPoints(page)
+    await panel
+      .getByRole('listitem')
+      .filter({ hasText: '出發前' })
+      .getByRole('button', { name: /^看看當時/ })
+      .click()
+    await shot(page, 'past-tree')
+    await panel.getByRole('link', { name: '預算' }).click()
+    await bar(page).getByText('「預算」現在已經刪除').waitFor()
+    await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 30000 })
+    await shot(page, 'deleted')
+    await restore(page).click()
+    await toast(page, '已放回原本的位置。').waitFor()
+    const { tree } = await call<{ tree: { id: string; parentId: string | null }[] }>(page, 'projects.get', {
+      projectId,
+    })
+    assert(tree.find((n) => n.id === ids.budget)?.parentId === ids.trip, 'under the node it was under')
+    await page.locator('.breadcrumb').getByText('旅行', { exact: true }).waitFor()
+    await dismissToasts(page)
+  })
+}
+
+async function databaseOf(port: number) {
+  const { step, browser, page, context, ids, goTo, lookAt, restore } = await desk('資料庫', port)
+
   await step(page, '資料庫顯示當時的每張資料表、欄位和列，還原後刪掉的表和欄位名稱回來', async () => {
     await goTo(page, ids.places)
     await page.getByRole('columnheader', { name: /改掉的欄位/ }).waitFor()
@@ -273,30 +319,18 @@ try {
     await dismissToasts(page)
   })
 
-  await step(page, '刪掉的試算表：從專案的還原點找到，看過再還原，回到原本的位置', async () => {
-    await act('tree.delete_node', { nodeId: ids.budget })
-    await page.goto(`${BASE}/p/${projectId}`)
-    await page.locator('#main').waitFor()
-    const panel = await openPoints(page)
-    await panel
-      .getByRole('listitem')
-      .filter({ hasText: '出發前' })
-      .getByRole('button', { name: /^看看當時/ })
-      .click()
-    await shot(page, 'past-tree')
-    await panel.getByRole('link', { name: '預算' }).click()
-    await bar(page).getByText('「預算」現在已經刪除').waitFor()
-    await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 30000 })
-    await shot(page, 'deleted')
-    await restore(page).click()
-    await toast(page, '已放回原本的位置。').waitFor()
-    const { tree } = await call<{ tree: { id: string; parentId: string | null }[] }>(page, 'projects.get', {
-      projectId,
-    })
-    assert(tree.find((n) => n.id === ids.budget)?.parentId === ids.trip, 'under the node it was under')
-    await page.locator('.breadcrumb').getByText('旅行', { exact: true }).waitFor()
-    await dismissToasts(page)
+  await step(page, '深色桌面', async () => {
+    const dark = await open(browser, { dark: true, state: await context.storageState() })
+    await goTo(dark.page, ids.places)
+    await lookAt(dark.page, '出發前')
+    await dark.page.getByText('清水寺').first().waitFor()
+    await shot(dark.page, 'desktop-dark')
+    await dark.context.close()
   })
+}
+
+async function onPhone(port: number) {
+  const { step, browser, page, context, ids, goTo, lookAt, restore } = await desk('手機', port)
 
   await step(page, '手機、深色：看當時的內容並還原，沒有東西超出畫面', async () => {
     const phone = await open(browser, { mobile: true, dark: true, state: await context.storageState() })
@@ -320,15 +354,10 @@ try {
     await shot(phone.page, 'mobile-dark-sheet')
     await phone.context.close()
   })
+}
 
-  await step(page, '深色桌面', async () => {
-    const dark = await open(browser, { dark: true, state: await context.storageState() })
-    await goTo(dark.page, ids.places)
-    await lookAt(dark.page, '出發前')
-    await dark.page.getByText('清水寺').first().waitFor()
-    await shot(dark.page, 'desktop-dark')
-    await dark.context.close()
-  })
+async function onlyLooking(port: number) {
+  const { step, base, page, projectId, basis, act } = await desk('只看', port)
 
   await step(page, '只是打開來看：當時的和現在的都不會送出修改，文字存得比較碎也一樣', async () => {
     const { id: nodeId } = await act<{ id: string }>('tree.create_node', { kind: 'doc', title: '匯入', parentId: null })
@@ -360,7 +389,7 @@ try {
     })
     const look = async (now: string) => {
       const before = await basis()
-      await page.goto(`${BASE}/p/${projectId}/n/${nodeId}?at=${point}`)
+      await page.goto(`${base}/p/${projectId}/n/${nodeId}?at=${point}`)
       await page.locator('.doc-editor').getByText('一般 底線 後面').waitFor()
       await bar(page).getByRole('button', { name: '回到現在' }).click()
       await bar(page).waitFor({ state: 'hidden' })
@@ -377,6 +406,10 @@ try {
     sent.length = 0
     await look('後來改過')
   })
+}
+
+async function changedMeanwhile(port: number) {
+  const { step, base, page, projectId, ids, act, write, goTo, lookAt } = await desk('看的時候有變', port)
 
   await step(page, '看的時候改了名字、被刪掉：標題和橫條跟著說清楚，不會停在找不到的頁面', async () => {
     const draft = async (title: string) =>
@@ -403,19 +436,17 @@ try {
     await page.locator('.doc-editor').getByText('原本的草稿。').waitFor()
     await shot(page, 'deleted-while-looking')
     await bar(page).getByRole('button', { name: '回到專案' }).click()
-    await page.waitForURL(`${BASE}/p/${projectId}`)
+    await page.waitForURL(`${base}/p/${projectId}`)
 
     // Deleted by someone else: going back finds out, and moves on to what it was under.
     await goTo(page, theirs)
     await lookAt(page, '改名前')
     await act('tree.delete_node', { nodeId: theirs })
     await bar(page).getByRole('button', { name: '回到現在' }).click()
-    await page.waitForURL(`${BASE}/p/${projectId}/n/${ids.trip}`)
+    await page.waitForURL(`${base}/p/${projectId}/n/${ids.trip}`)
   })
-
-  await browser.close()
-} finally {
-  await stopServer(server)
-  rmSync(work, { recursive: true, force: true })
 }
+
+const parts = [documentOf, sheetOf, databaseOf, onPhone, onlyLooking, changedMeanwhile]
+await Promise.all(parts.map((part, i) => part(PORT + i)))
 finish()

@@ -2,6 +2,8 @@
  * What an AI partner does in a project while 小安 has it open: the sidebar and the page follow by themselves,
  * and what she is in the middle of goes on. Says how long a change takes to show and what an idle page asks.
  *
+ * Each part of it has a server and a browser of its own, on VERIFY_PORT and the three after it, at the same time.
+ *
  * Screenshots go to web/out/live-tree/. Exits non-zero on any failed step or console error.
  *
  *   bun run --cwd web verify     build, then check
