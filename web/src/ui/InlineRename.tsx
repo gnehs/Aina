@@ -8,6 +8,9 @@ import { text as t } from '../text'
  * A name field that commits on Enter or blur and cancels on Escape. While an
  * input method is composing, Enter and Escape belong to it: they confirm or
  * drop the candidate and must not commit or cancel the rename.
+ *
+ * The field itself holds what is typed: given a `value`, React would write it back over a character it has not
+ * heard of yet when something else is drawn at that moment.
  */
 export function InlineRename({
   initial,
@@ -34,7 +37,8 @@ export function InlineRename({
   keepExtension?: boolean
 }) {
   const [from] = useState(initial)
-  const [value, setValue] = useState(draft ?? initial)
+  const [opened] = useState(draft ?? initial)
+  const typed = useRef(opened)
   const composing = useRef(false)
   const settled = useRef(false)
   const ref = useRef<HTMLInputElement>(null)
@@ -52,11 +56,12 @@ export function InlineRename({
 
   const finish = (commit: boolean, leaving = false) => {
     if (settled.current) return
-    const typed = commit && value.trim() !== '' && value.trim() !== from
-    const refused = typed && refuse?.(value, leaving)
+    const value = typed.current
+    const renamed = commit && value.trim() !== '' && value.trim() !== from
+    const refused = renamed && refuse?.(value, leaving)
     if (refused && !leaving) return
     settled.current = true
-    if (typed && !refused) onCommit(value)
+    if (renamed && !refused) onCommit(value)
     else onCancel()
   }
 
@@ -65,13 +70,15 @@ export function InlineRename({
       ref={ref}
       className={className}
       {...noAutofill}
-      value={value}
+      defaultValue={opened}
       aria-label={t.rename.label}
       data-no-drag=""
       data-no-press=""
       enterKeyHint="done"
       spellCheck={false}
-      onChange={(e) => setValue(e.target.value)}
+      onChange={(e) => {
+        typed.current = e.target.value
+      }}
       onCompositionStart={() => {
         composing.current = true
       }}

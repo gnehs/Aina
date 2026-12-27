@@ -467,7 +467,8 @@ export function NewColumnForm({
   taken: (name: string) => boolean
   onSubmit: (column: { name: string; type: Column['type']; table?: string }) => void
 }) {
-  const [name, setName] = useState(suggested)
+  const [opened] = useState(suggested)
+  const [name, setName] = useState(opened)
   const [type, setType] = useState<Column['type']>('text')
   const [chosen, setChosen] = useState<string>()
   const table = chosen ?? targets[0]?.id ?? ''
@@ -488,7 +489,8 @@ export function NewColumnForm({
         id={`${id}-name`}
         className="aina-input"
         {...noAutofill}
-        value={name}
+        // Not `value`, which would be written back over what is typed as rows arrive; see `useTyped`.
+        defaultValue={opened}
         maxLength={100}
         onFocus={(e) => e.currentTarget.select()}
         aria-invalid={clash || undefined}

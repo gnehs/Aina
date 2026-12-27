@@ -17,7 +17,6 @@
 import { type Browser, type BrowserContextOptions, chromium, type Locator, type Page, webkit } from 'playwright'
 import {
   type Account,
-  addRow,
   assert,
   call,
   checkIconsOpaque,
@@ -30,6 +29,7 @@ import {
   prepareAccount,
   startWorkspace,
   tool,
+  typeAsRead,
   withoutSamples,
 } from './harness'
 
@@ -476,7 +476,7 @@ async function oneCalendar(engine: Engine, port: number, account: Account) {
   await step(page, say('好幾個資料庫時新增先選，上次用的在最前面'), async () => {
     await openCalendar()
     await page.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
-    await addRow(page.locator('.cal-pick').getByRole('button', { name: '住宿' }))
+    await page.locator('.cal-pick').getByRole('button', { name: '住宿' }).click()
     await rowWindow.locator('input, textarea').first().fill('新的住宿')
     await page.keyboard.press('Enter')
     await closeWindow()
@@ -706,7 +706,7 @@ async function others(engine: Engine, port: number, account: Account) {
     await late.goto(it.url)
     await late.locator('.db-event', { hasText: '昨天的' }).waitFor()
     await late.clock.setSystemTime(`${next}T00:05:00+08:00`)
-    await addRow(late.locator('.cal-tools').getByRole('button', { name: '新增' }))
+    await late.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
     await late.locator('.db-row-dialog input, .db-row-dialog textarea').first().fill('過了午夜的')
     await late.keyboard.press('Enter')
     await until('saved', async () =>
@@ -736,8 +736,22 @@ async function others(engine: Engine, port: number, account: Account) {
 
 /** Projects with one database, or none: what a new row gets, and what is put on the calendar. */
 async function small(engine: Engine, port: number, account: Account) {
-  const { step, say, shot, base, page, project, month, event, drag, rowWindow, closeWindow, openCalendarAt, plain } =
-    await desk(engine, port, account)
+  const {
+    step,
+    say,
+    shot,
+    base,
+    page,
+    project,
+    month,
+    dayCell,
+    event,
+    drag,
+    rowWindow,
+    closeWindow,
+    openCalendarAt,
+    plain,
+  } = await desk(engine, port, account)
 
   await step(page, say('只有一個資料庫：不列顏色，新增直接開'), async () => {
     const work = await project('工作')
@@ -747,13 +761,14 @@ async function small(engine: Engine, port: number, account: Account) {
     await month.waitFor()
     assert((await page.locator('.cal-legend').count()) === 0, 'no legend')
     await page.getByText('這個月沒有東西。').waitFor()
-    await addRow(page.locator('.cal-tools').getByRole('button', { name: '新增' }))
-    await rowWindow.waitFor()
+    const add = page.locator('.cal-tools').getByRole('button', { name: '新增' })
+    await typeAsRead(page, () => add.click(), rowWindow.locator('textarea'), '第一件事')
     assert((await page.locator('.cal-pick').count()) === 0, 'nothing to pick')
-    await rowWindow.locator('input, textarea').first().fill('第一件事')
+    // On to the date: the name is saved, and the table read again for it while the date is typed.
+    await typeAsRead(page, () => page.keyboard.press('Tab'), rowWindow.locator('.db-date input').first(), mid(15))
     await page.keyboard.press('Enter')
     await closeWindow()
-    await event('第一件事').waitFor()
+    await dayCell(mid(15)).locator('.db-event', { hasText: '第一件事' }).waitFor()
   })
 
   await step(page, say('版面有篩選時，新增的那一列帶著篩選的值；封存的專案只能看'), async () => {
@@ -772,7 +787,7 @@ async function small(engine: Engine, port: number, account: Account) {
     await list.view('公開活動', 'calendar', { filters: [{ column: '對象', op: 'eq', value: '公開' }] })
     await page.goto(club.url)
     await event('迎新').waitFor()
-    await addRow(page.locator('.cal-tools').getByRole('button', { name: '新增' }))
+    await page.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
     await rowWindow.locator('input, textarea').first().fill('社課')
     await page.keyboard.press('Enter')
     await closeWindow()

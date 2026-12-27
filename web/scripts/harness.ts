@@ -201,16 +201,43 @@ export async function prepareAccount(port: number) {
 export type Account = Awaited<ReturnType<typeof prepareAccount>>
 
 /**
- * Presses what adds a row to a database, and waits until the table was read again with the row in it. In WebKit, what
- * is typed in the very millisecond that this read arrives is lost, and a script types that soon.
+ * Types `words` in `field` at the worst moment there is. `does` has a table read again, and the answer is held back
+ * until the browser has put the words in and React has not heard of it yet: what is drawn then must leave them be.
+ * In WebKit it comes by itself about once in fifty times on a busy machine.
  */
-export async function addRow(button: Locator): Promise<void> {
-  let saved = false
-  const read = button.page().waitForResponse((r) => {
-    saved ||= r.url().endsWith('/api/actions/database.save_rows')
-    return saved && r.url().endsWith('/api/actions/database.rows')
-  })
-  await Promise.all([read, button.click()])
+export async function typeAsRead(page: Page, does: () => Promise<unknown>, field: Locator, words: string) {
+  const held = page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const real = window.fetch
+        const typed = new Promise<void>((go) => {
+          const heard = () => {
+            window.fetch = real
+            go()
+          }
+          window.addEventListener('input', heard, { capture: true, once: true })
+        })
+        const holding = async (...[input, init]: Parameters<typeof fetch>) => {
+          const answer = await real(input, init)
+          if (!String(input).endsWith('/database.rows') || !String(init?.body).includes('"since":')) return answer
+          const read = await answer.json()
+          answer.json = async () => {
+            if (read.value?.unchanged) return read
+            resolve()
+            await typed
+            return read
+          }
+          return answer
+        }
+        window.fetch = Object.assign(holding, real)
+      }),
+  )
+  await does()
+  await field.waitFor()
+  await held
+  await field.fill(words)
+  const left = await field.inputValue()
+  assert(left === words, `"${words}" was typed as the table was read again, and "${left}" is left of it`)
 }
 
 /**

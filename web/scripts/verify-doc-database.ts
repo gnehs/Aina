@@ -17,7 +17,6 @@
 import { type Browser, type BrowserContextOptions, chromium, type Locator, type Page, webkit } from 'playwright'
 import {
   type Account,
-  addRow,
   assert,
   atRest,
   call,
@@ -342,7 +341,7 @@ async function inTheDoc(engine: Engine, port: number, account: Account) {
   )
 
   await step(page, say('按「新增」開出新的一列，打完名字就在這一塊裡'), async () => {
-    await addRow(tableBox.getByRole('button', { name: '新增' }))
+    await tableBox.getByRole('button', { name: '新增' }).click()
     await rowWindow.locator('input, textarea').first().fill('新的花費')
     await page.keyboard.press('Enter')
     await page.keyboard.press('Escape')

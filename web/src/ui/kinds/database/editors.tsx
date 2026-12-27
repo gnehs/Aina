@@ -31,13 +31,17 @@ export const isTyped = (c: Column) => c.type === 'text' || c.type === 'number' |
 
 const inputModeOf = (c: Column) => (c.type === 'number' ? 'decimal' : c.type === 'url' ? 'url' : 'text')
 
-/** Shared by the in-cell and the sheet editor: Enter saves, Shift+Enter breaks a line, Escape gives up. */
+/**
+ * Shared by the in-cell and the sheet editor: Enter saves, Shift+Enter breaks a line, Escape gives up.
+ *
+ * The field itself holds what is typed. Given a `value`, React writes that back whenever it draws, also when rows
+ * arrive between the browser putting a character in and React hearing of it, and what was typed is gone.
+ */
 function useTyped(props: EditorProps) {
   const { column, value } = props
-  const [draft, setDraft] = useState(cellText(value ?? undefined, column))
   const composing = useRef(false)
-  const latest = useRef(draft)
-  const [opened] = useState(draft)
+  const [opened] = useState(() => cellText(value ?? undefined, column))
+  const latest = useRef(opened)
   const { wrong, setWrong, cancel, finish } = useEditing(props, {
     touched: () => latest.current !== opened,
     entered() {
@@ -49,7 +53,7 @@ function useTyped(props: EditorProps) {
     wrong,
     finish,
     field: {
-      value: draft,
+      defaultValue: opened,
       'aria-invalid': wrong || undefined,
       inputMode: inputModeOf(column) as 'text' | 'decimal' | 'url',
       enterKeyHint: 'done' as const,
@@ -57,7 +61,6 @@ function useTyped(props: EditorProps) {
       spellCheck: false,
       onChange: (e: { currentTarget: { value: string } }) => {
         latest.current = e.currentTarget.value
-        setDraft(e.currentTarget.value)
         setWrong(false)
       },
       onCompositionStart: () => {
@@ -182,6 +185,8 @@ export function DatePanel(props: EditorProps) {
   const [time, setTime] = useState(start.slice(11))
   const [timed, setTimed] = useState(start.length > 10)
   const [typed, setTyped] = useState<string | null>(null)
+  /** Holds what is typed by itself, as in `useTyped`. */
+  const field = useRef<HTMLInputElement>(null)
   const id = useId()
 
   const whole = (d: string, on: boolean, at: string) => (d ? (on ? `${d}T${at || '09:00'}` : d) : null)
@@ -198,6 +203,12 @@ export function DatePanel(props: EditorProps) {
       return { value: given && given.length > 10 ? given : whole(given ?? '', timed, time) }
     },
   })
+  /** The day as something other than typing it says, in place of what was typed. */
+  const put = (d: string) => {
+    setDay(d)
+    setTyped(null)
+    if (field.current) field.current.value = d
+  }
   const onKeyDown = (e: KeyboardEvent) => {
     if (isComposing(e)) return
     if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
@@ -210,6 +221,7 @@ export function DatePanel(props: EditorProps) {
     <div className="db-panel db-date" data-editor="" onKeyDown={onKeyDown}>
       <div className="db-date-fields">
         <input
+          ref={field}
           className="aina-input"
           {...noAutofill}
           aria-label={t.date}
@@ -217,7 +229,7 @@ export function DatePanel(props: EditorProps) {
           aria-describedby={wrong ? `${id}-wrong` : undefined}
           placeholder="2026-04-01"
           inputMode="numeric"
-          value={typed ?? day}
+          defaultValue={day}
           onChange={(e) => {
             const words = e.currentTarget.value
             setTyped(words)
@@ -239,7 +251,7 @@ export function DatePanel(props: EditorProps) {
             value={time || '09:00'}
             onChange={(e) => {
               setTime(e.currentTarget.value)
-              if (typed !== null && read(typed)) setTyped(null)
+              if (typed !== null && read(typed)) put(day)
             }}
           />
         ) : null}
@@ -252,8 +264,7 @@ export function DatePanel(props: EditorProps) {
       <DateCalendar
         value={day || null}
         onPick={(v) => {
-          setDay(v)
-          setTyped(null)
+          put(v)
           setWrong(false)
           if (!timed) commit(v)
         }}
@@ -278,8 +289,7 @@ export function DatePanel(props: EditorProps) {
         <Button
           small
           onClick={() => {
-            setTyped(null)
-            setDay(today())
+            put(today())
             if (!timed) commit(today())
           }}
         >

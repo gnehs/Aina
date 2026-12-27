@@ -26,12 +26,14 @@ import {
   connect,
   createScript,
   dismissToasts,
+  lookAgain,
   must,
   removeSamples,
   setupLink,
   startServer,
   stopServer,
   tool,
+  typeAsRead,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3987)
@@ -269,11 +271,26 @@ try {
 
   await step(ann.page, '分頁再按一下或按右鍵開選單：改名、複製欄位；重複的名稱被退回', async () => {
     const { page } = ann
+    /** Someone else renames the second table, which draws the tabs and the toolbar again. */
+    const second = (await tablesOf(trip))[1]?.id
+    const renamed = async (name: string) => {
+      await act('database.change_tables', { nodeId: trip, ops: [{ op: 'rename', table: second, name }] })
+      await lookAgain(page)
+    }
     await tab(page, '資料表 1').click()
     await pick(page, '改名')
-    await naming(page).fill('景點')
+    await naming(page).waitFor()
+    await typeAsRead(page, () => renamed('吃的'), naming(page), '景點')
     await page.keyboard.press('Enter')
     await tab(page, '景點').waitFor()
+    await tab(page, '吃的').waitFor()
+    await page.getByRole('columnheader', { name: '新增欄位' }).click()
+    const columnName = page.getByLabel('名稱', { exact: true })
+    await columnName.waitFor()
+    await typeAsRead(page, () => renamed('美食'), columnName, '門票')
+    await page.locator('.db-type', { hasText: '數字' }).click()
+    await page.getByRole('button', { name: '新增', exact: true }).click()
+    await page.getByRole('columnheader', { name: '門票，' }).waitFor()
     await tab(page, '美食').click({ button: 'right' })
     await page.getByRole('menuitem', { name: '改名' }).waitFor()
     await shot(page, 'menu')
@@ -283,11 +300,6 @@ try {
     await page.locator('.aina-toast').getByText(/景點/).waitFor()
     await until('the old name', async () => (await tabs(page)).join() === '景點,美食')
     await dismissToasts(page)
-    await page.getByRole('columnheader', { name: '新增欄位' }).click()
-    await page.getByLabel('名稱', { exact: true }).fill('門票')
-    await page.locator('.db-type', { hasText: '數字' }).click()
-    await page.getByRole('button', { name: '新增', exact: true }).click()
-    await page.getByRole('columnheader', { name: '門票，' }).waitFor()
     await tab(page, '景點').click()
     await pick(page, '複製欄位和版面')
     await naming(page).waitFor()

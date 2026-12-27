@@ -238,7 +238,8 @@ function OptionsForm({
               className="aina-input"
               {...noAutofill}
               aria-label={o.name(i + 1)}
-              value={d.name}
+              // As in `useTyped`: not `value`, which would be written back over what is typed as rows arrive.
+              defaultValue={d.name}
               maxLength={100}
               // biome-ignore lint/a11y/noAutofocus: only a line the person just added is empty
               autoFocus={d.name === ''}
