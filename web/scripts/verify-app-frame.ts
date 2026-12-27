@@ -1,58 +1,50 @@
 /**
  * The APP node's own screen in headless Chromium against a real server: the frame over the main area, the
- * details column, previews, and every state in which there is no page to show.
+ * details column, previews, and every state in which there is no page to show. Five tracks at the same time,
+ * each with a server and an app of its own.
  *
  * The pages inside the frame are stand-ins served by Playwright, with none of the server's headers. So this
  * checks what the web app does, and that its own frame already keeps a page in. verify-apps.ts has the real
  * pages in the same frame.
  *
  *   bun run --cwd web verify     build, then check
- *   VERIFY_PORT=4000 bun scripts/verify-app-frame.ts    when the default port is taken
+ *   VERIFY_PORT=4000 bun scripts/verify-app-frame.ts    takes that port and the four after it
  */
-import { type ChildProcess, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { type Browser, type BrowserContext, chromium, type Page } from 'playwright'
-import { openDetails as detailsOf, fromVersion, pressableHeight, removeSamples, toPage } from './harness'
+import { join } from 'node:path'
+import type { Browser, BrowserContext, Page } from 'playwright'
+import {
+  assert,
+  call,
+  checkIconsOpaque,
+  createScript,
+  openDetails as detailsOf,
+  dismissToasts,
+  fromVersion,
+  lookAgain,
+  pressableHeight,
+  readAgain,
+  removeSamples,
+  signUp,
+  startWorkspace,
+  toPage,
+} from './harness'
 
-const WEB = new URL('..', import.meta.url).pathname
-const REPO = join(WEB, '..')
-const OUT = join(WEB, 'out', 'app-frame')
 const PORT = Number(process.env.VERIFY_PORT ?? 3982)
-const BASE = `http://localhost:${PORT}`
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-downloads'
 const APP = '行程地圖'
 const BOB = { username: 'bob', displayName: '小布', password: 'verify-only-password-1' }
 
-function assert(cond: unknown, message: string): asserts cond {
-  if (!cond) throw new Error(message)
-}
-
+const script = createScript({
+  name: 'app-frame',
+  // The sandbox refusing what the stand-in page tries is the point of trying.
+  expected: /status of (401|404)|Unsafe attempt to initiate navigation|Blocked opening|sandboxed/,
+  pictures: {},
+})
+const { shot, track } = script
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-frame-'))
-rmSync(OUT, { recursive: true, force: true })
-mkdirSync(OUT, { recursive: true })
-
-function startServer(): { proc: ChildProcess; log: () => string; ready: Promise<void> } {
-  const proc = spawn('bun', ['server/src/main.ts'], {
-    cwd: REPO,
-    env: { ...process.env, AINA_DATA: join(work, 'data'), PORT: String(PORT), AINA_ORIGIN: BASE },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
-  let log = ''
-  const ready = new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`the server did not start:\n${log}`)), 15000)
-    const onData = (chunk: Buffer) => {
-      log += chunk.toString()
-      if (!log.includes('listening on')) return
-      clearTimeout(timer)
-      resolve()
-    }
-    proc.stdout?.on('data', onData)
-    proc.stderr?.on('data', onData)
-  })
-  return { proc, log: () => log, ready }
-}
 
 /** What a page in the frame could try against the one around it. */
 const fakePage = (what: string) => `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
@@ -70,17 +62,9 @@ r.origin = self.origin
 document.getElementById('results').textContent = JSON.stringify(r)
 </script>`
 
-const errors: string[] = []
-type Viewer = { page: Page; context: BrowserContext; hang: { on: boolean } }
+/** Someone whose apps show the stand-ins, and nothing at all while `hang` is on. */
 async function open(browser: Browser, mobile = false, state?: Awaited<ReturnType<BrowserContext['storageState']>>) {
-  const context = await browser.newContext({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 860 },
-    colorScheme: mobile ? 'dark' : 'light',
-    isMobile: mobile,
-    hasTouch: mobile,
-    locale: 'zh-TW',
-    ...(state ? { storageState: state } : {}),
-  })
+  const { page, context } = await script.open(browser, { mobile, dark: mobile, ...(state ? { state } : {}) })
   const hang = { on: false }
   await context.route(/\/app\/[a-z0-9-]+\//, async (route) => {
     if (hang.on) return
@@ -88,32 +72,7 @@ async function open(browser: Browser, mobile = false, state?: Awaited<ReturnType
     const what = url.pathname.includes('/preview/') ? '預覽的假頁面' : '上線版的假頁面'
     await route.fulfill({ contentType: 'text/html', body: fakePage(what) })
   })
-  const page = await context.newPage()
-  page.setDefaultTimeout(10000)
-  page.on('pageerror', (e) => errors.push(e.message))
-  page.on('console', (m) => {
-    // The sandbox refusing what the stand-in page tries is the point of trying.
-    const expected = /status of (401|404)|Unsafe attempt to initiate navigation|Blocked opening|sandboxed/
-    if (m.type() === 'error' && !expected.test(m.text())) errors.push(m.text())
-  })
-  return { page, context, hang } satisfies Viewer
-}
-
-async function call<T>(page: Page, name: string, input: unknown): Promise<T> {
-  const r = await page.evaluate(
-    async ([n, i]) => {
-      const res = await fetch(`/api/actions/${n}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(i),
-      })
-      return res.text()
-    },
-    [name, input] as const,
-  )
-  const out = JSON.parse(r) as { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
-  if (!out.ok) throw new Error(`${name}: ${out.error.code} ${out.error.message}`)
-  return out.value
+  return { page, context, hang }
 }
 
 const run = (cwd: string, args: string[]) =>
@@ -135,11 +94,6 @@ const run = (cwd: string, args: string[]) =>
     })
     proc.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`git ${args[0]}: ${out}`))))
   })
-
-async function shot(page: Page, name: string) {
-  await page.waitForTimeout(400)
-  await page.screenshot({ path: join(OUT, `${name}.png`) })
-}
 
 /** The frame covers what is under the title bar (and the bar) and beside the details column, to the pixel. */
 async function assertFills(page: Page, mobile: boolean) {
@@ -164,57 +118,22 @@ async function assertFills(page: Page, mobile: boolean) {
 }
 
 async function iconsOpaque(page: Page) {
-  await page.waitForTimeout(500)
-  const bad = await page.evaluate(() => {
-    const out: string[] = []
-    for (const svg of document.querySelectorAll('svg')) {
-      if (!svg.getBoundingClientRect().width || !svg.checkVisibility()) continue
-      let el: Element | null = svg
-      while (el && el !== document.documentElement) {
-        if (Number(getComputedStyle(el).opacity) < 1 && !el.matches('[data-starting-style],[data-ending-style]')) {
-          out.push(`opacity on ${el.tagName}.${el.getAttribute('class')}`)
-          break
-        }
-        el = el.parentElement
-      }
-      const color = getComputedStyle(svg).color
-      if (/^rgba\(.*,\s*0?\.\d+\)$|\/\s*0?\.\d+\)/.test(color)) out.push(`translucent ${color}`)
-    }
-    return [...new Set(out)]
-  })
+  const bad = await checkIconsOpaque(page)
   assert(bad.length === 0, bad.join('; '))
 }
 
-const steps: string[] = []
-let failed = false
-async function step(name: string, fn: () => Promise<void>) {
-  if (failed) return
-  try {
-    await fn()
-    steps.push(`PASS ${name}`)
-  } catch (e) {
-    failed = true
-    steps.push(`FAIL ${name} (${(e as Error).message.replace(/\s+/g, ' ').slice(0, 500)})`)
-  }
-}
-
-const server = startServer()
-let browser: Browser | null = null
-try {
-  await server.ready
-  const setupLink = () => server.log().match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
-  for (let i = 0; i < 50 && !setupLink(); i++) await new Promise((r) => setTimeout(r, 100))
-  const setup = setupLink()
-  assert(setup, 'no setup link in the startup log')
-  browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
+/** A server with 小安 on it, her app and a doc beside it. `live`: the first version of the app is live already. */
+async function settle(nth: number, name: string, { live = false } = {}) {
+  const step = track()
+  const { base, setup, browser } = await startWorkspace(PORT + nth)
   const ann = await open(browser)
   const { page } = ann
   let projectId = ''
   let node = ''
   let other = ''
   let folder = ''
-  const clone = join(work, 'clone')
-  const nodeUrl = () => `${BASE}/p/${projectId}/n/${node}`
+  const clone = join(work, `clone-${nth}`)
+  const nodeUrl = () => `${base}/p/${projectId}/n/${node}`
   const frame = page.locator('.app-frame iframe')
   const details = page.locator('#node-details')
   const version = (n: number) => details.locator(`.app-version[data-version="${n}"]`)
@@ -231,30 +150,72 @@ try {
     const input = { projectId, basis: await basis(), parentId: null, kind, title }
     return (await call<{ id: string }>(page, 'tree.create_node', input)).id
   }
-  const push = async (files: Record<string, string>, message: string) => {
-    await run(clone, ['pull', '-q', '--rebase'])
-    for (const [path, body] of Object.entries(files)) {
-      mkdirSync(dirname(join(clone, path)), { recursive: true })
-      writeFileSync(join(clone, path), body)
-    }
+  /** What the next push goes into, as someone who works on the app has it. */
+  const cloned = async () => {
+    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
+    const issued = await call<{ token: string }>(page, 'agents.issue_token', {
+      agentId: agent.id,
+      name: null,
+      expiresAt: null,
+    })
+    const app = await get()
+    folder = app.folder
+    await run(work, ['clone', '-q', app.repo.replace('://', `://agent:${issued.token}@`), clone])
+  }
+  /** Puts another src/main.tsx in the app. */
+  const push = async (main: string, message: string) => {
+    if (!folder) await cloned()
+    else await run(clone, ['pull', '-q', '--rebase'])
+    writeFileSync(join(clone, folder, 'src/main.tsx'), main)
     await run(clone, ['add', '-A'])
     await run(clone, ['commit', '-qm', message])
     await run(clone, ['push', '-q', 'origin', 'main'])
   }
+  const publish = async (buildId: string | undefined) =>
+    call(page, 'apps.publish', { projectId, nodeId: node, basis: await basis(), buildId })
+  /** A second version, which was live until someone went back to the first. */
+  const tookBack = async () => {
+    await push("document.title = '二'\n", '第二版')
+    const { versions } = await get()
+    for (const v of [versions[0], versions[1]]) await publish(v?.buildId)
+  }
+  const appears = (heading: string) =>
+    page.frameLocator('.app-frame iframe').getByRole('heading', { name: heading }).waitFor()
 
-  await step('剛建立：只有範本，教人跟 AI 夥伴說要什麼，不催人上線', async () => {
-    await page.goto(setup)
-    await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
-    await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
-    await page.getByRole('navigation', { name: '側邊欄' }).waitFor()
+  /** What Aina builds of the template, a moment after the app is made. */
+  const built = async () => {
+    for (;;) {
+      const [first] = (await get()).versions
+      if (first) return first.buildId
+      await page.waitForTimeout(50)
+    }
+  }
+
+  await step(page, name, async () => {
+    await signUp(page, setup)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     // What goes live here is what the owner puts live.
     await call(page, 'apps.set_auto_publish', { projectId, on: false })
     node = await create('app', APP)
     other = await create('doc', '筆記本')
+    if (live) await publish(await built())
     await page.goto(nodeUrl())
+    if (live) await appears('上線版的假頁面')
+  })
+  return {
+    ...{ step, base, browser, ann, page, projectId, node, other, nodeUrl },
+    ...{ frame, details, version, note, openDetails, liveIs, get, push, publish, tookBack, appears },
+  }
+}
+
+/** From the template to the first version live, the frame around it and its details. */
+async function first() {
+  const { step, ann, page, nodeUrl, frame, details, version, note, openDetails, liveIs } = await settle(
+    0,
+    '小安加了一個 APP',
+  )
+
+  await step(page, '剛建立：只有範本，教人跟 AI 夥伴說要什麼，不催人上線', async () => {
     await note('跟 AI 夥伴說你要什麼').waitFor()
     await page.getByRole('button', { name: '複製這句話' }).waitFor()
     assert(
@@ -266,7 +227,7 @@ try {
     await shot(page, 'not-live')
   })
 
-  await step('預覽最新版：同一塊畫面換成預覽，寫明第幾版，可以結束', async () => {
+  await step(page, '預覽最新版：同一塊畫面換成預覽，寫明第幾版，可以結束', async () => {
     await openDetails()
     await toPage(details, 'versions')
     await version(1).getByRole('button', { name: '預覽第 1 版' }).click()
@@ -279,14 +240,14 @@ try {
     await note('跟 AI 夥伴說你要什麼').waitFor()
   })
 
-  await step('上線後只有一個 iframe 填滿標題列以下，名稱是節點名稱', async () => {
+  await step(page, '上線後只有一個 iframe 填滿標題列以下，名稱是節點名稱', async () => {
     await version(1).getByRole('button', { name: '把第 1 版上線' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: '上線', exact: true }).click()
     await page.frameLocator('.app-frame iframe').getByRole('heading', { name: '上線版的假頁面' }).waitFor()
     assert((await page.locator('iframe').count()) === 1, 'one frame')
     assert((await frame.getAttribute('title')) === APP, 'the title is the node name')
     await assertFills(page, false)
-    await page.locator('.aina-toast').first().waitFor({ state: 'detached', timeout: 15000 })
+    await dismissToasts(page)
     await shot(page, 'live')
     // The bar's button goes straight to the page it is about, at the choice.
     await page.getByRole('button', { name: '開放給別人' }).click()
@@ -295,7 +256,7 @@ try {
     await toPage(details, 'first')
   })
 
-  await step('視窗拉窄再拉寬：APP 不重新載入，裡面做到一半的還在', async () => {
+  await step(page, '視窗拉窄再拉寬：APP 不重新載入，裡面做到一半的還在', async () => {
     const inside = page.frameLocator('.app-frame iframe').locator('#one')
     await inside.evaluate((e) => e.setAttribute('data-half-done', ''))
     for (const width of [1000, 700, 390, 800, 1360]) {
@@ -314,7 +275,7 @@ try {
     }
   })
 
-  await step('sandbox：碰不到外層頁面和 cookie，不能把 Aina 導走，不能開新視窗', async () => {
+  await step(page, 'sandbox：碰不到外層頁面和 cookie，不能把 Aina 導走，不能開新視窗', async () => {
     assert((await frame.getAttribute('sandbox')) === SANDBOX, `sandbox ${await frame.getAttribute('sandbox')}`)
     const said = await page.frameLocator('.app-frame iframe').locator('#results').innerText()
     const got = JSON.parse(said) as Record<string, string>
@@ -325,7 +286,7 @@ try {
     assert(page.url() === nodeUrl(), `Aina went to ${page.url()}`)
   })
 
-  await step('鍵盤：Tab 進得去網頁，也出得來', async () => {
+  await step(page, '鍵盤：Tab 進得去網頁，也出得來', async () => {
     const inFrame = () =>
       page
         .frameLocator('.app-frame iframe')
@@ -342,7 +303,7 @@ try {
     assert(back !== 'IFRAME', `Shift+Tab did not get out (${back})`)
   })
 
-  await step('詳細資訊放得下原本的內容，窄欄不超出', async () => {
+  await step(page, '詳細資訊放得下原本的內容，窄欄不超出', async () => {
     await openDetails()
     await liveIs(1)
     const live = details.getByRole('region', { name: /上線中/ })
@@ -415,19 +376,21 @@ try {
     }
     await context.close()
   })
+}
 
-  await step('新版本上線和換回舊版，iframe 自動換掉', async () => {
-    const agent = await call<{ id: string }>(page, 'agents.create', { name: 'Rakazo' })
-    const issued = await call<{ token: string }>(page, 'agents.issue_token', {
-      agentId: agent.id,
-      name: null,
-      expiresAt: null,
-    })
-    const app = await get()
-    folder = app.folder
-    await run(work, ['clone', '-q', app.repo.replace('://', `://agent:${issued.token}@`), clone])
-    await push({ [`${folder}/src/main.tsx`]: "document.title = '二'\n" }, '第二版')
+/** Newer versions, their previews, one that does not build. */
+async function versions() {
+  const { step, page, other, frame, details, version, openDetails, liveIs, get, push, publish } = await settle(
+    1,
+    '小安的 APP 已經上線，之後有新版本',
+    { live: true },
+  )
+
+  await step(page, '新版本上線和換回舊版，iframe 自動換掉', async () => {
+    await push("document.title = '二'\n", '第二版')
+    await openDetails()
     await toPage(details, 'versions')
+    await lookAgain(page)
     await version(2).waitFor()
     const mark = () => frame.evaluate((e) => e.setAttribute('data-old', ''))
     const replaced = () => page.locator('.app-frame iframe:not([data-old])').waitFor()
@@ -438,15 +401,15 @@ try {
     await liveIs(2)
     await replaced()
     // Chosen by someone else: the page finds out by asking.
+    // Chosen by someone else: the page finds out by asking.
     await mark()
-    const got = await get()
-    const buildId = got.versions[1]?.buildId
-    await call(page, 'apps.publish', { projectId, nodeId: node, basis: await basis(), buildId })
+    await publish((await get()).versions[1]?.buildId)
+    await lookAgain(page)
     await replaced()
     await liveIs(1)
   })
 
-  await step('在詳細資訊按預覽，再回到上線版；切到別的節點再回來是上線版', async () => {
+  await step(page, '在詳細資訊按預覽，再回到上線版；切到別的節點再回來是上線版', async () => {
     await fromVersion(details, 2, '預覽')
     await page.getByText('正在預覽第 2 版，只能看、不能寫入').waitFor()
     assert((await frame.getAttribute('src'))?.includes('/preview/'), 'previewing')
@@ -462,9 +425,10 @@ try {
     assert((await page.getByRole('button', { name: '回到上線版' }).count()) === 0, 'the preview stayed')
   })
 
-  await step('建置失敗：上線版照常顯示，上面一行說明，按了打開詳細資訊看問題', async () => {
+  await step(page, '建置失敗：上線版照常顯示，上面一行說明，按了打開詳細資訊看問題', async () => {
     await details.getByRole('button', { name: '關閉詳細資訊' }).click()
-    await push({ [`${folder}/src/main.tsx`]: "import 'leaflet'\n" }, '壞掉')
+    await push("import 'leaflet'\n", '壞掉')
+    await lookAgain(page)
     await page.getByText('最新的程式建置失敗', { exact: true }).waitFor()
     await frame.waitFor()
     await shot(page, 'build-failed')
@@ -473,7 +437,40 @@ try {
     await details.getByText('最新的程式建置失敗，有 1 個問題').waitFor()
   })
 
-  await step('載入中，以及載不進來時可以再試一次或開新分頁', async () => {
+  await step(page, '鍵盤：從「⋯」打開的上線、下線確認框，取消後焦點回到那顆「⋯」', async () => {
+    await push("document.title = '三'\n", '第三版')
+    await lookAgain(page)
+    await openDetails()
+    await toPage(details, 'versions')
+    await version(3).waitFor()
+    await push("document.title = '四'\n", '第四版')
+    await lookAgain(page)
+    await version(4).waitFor()
+    await openDetails()
+    await toPage(details, 'versions')
+    for (const [n, item] of [
+      [3, '上線'],
+      [1, '下線'],
+    ] as const) {
+      const more = version(n).getByRole('button', { name: `第 ${n} 版的動作`, exact: true })
+      await version(n).evaluate((el) => {
+        for (let at = el.closest('details'); at; at = at.parentElement?.closest('details') ?? null) at.open = true
+      })
+      await more.press('Enter')
+      await page.getByRole('menuitem', { name: item, exact: true }).press('Enter')
+      const asked = page.getByRole('alertdialog')
+      await asked.getByRole('button', { name: '取消' }).press('Enter')
+      await asked.waitFor({ state: 'detached' })
+      await more.and(page.locator(':focus')).waitFor({ timeout: 3000 })
+    }
+  })
+}
+
+/** A page that does not come. Aina waits a quarter of a minute for it, and that cannot be set. */
+async function waiting() {
+  const { step, ann, page, note } = await settle(2, '小安的 APP 已經上線，之後載不進來', { live: true })
+
+  await step(page, '載入中，以及載不進來時可以再試一次或開新分頁', async () => {
     ann.hang.on = true
     await page.reload()
     await note('讀取中…').waitFor()
@@ -484,11 +481,18 @@ try {
     await page.locator('.alone').getByRole('button', { name: '再試一次' }).click()
     await page.frameLocator('.app-frame iframe').getByRole('heading', { name: '上線版的假頁面' }).waitFor()
   })
+}
 
-  let phoneState: Awaited<ReturnType<BrowserContext['storageState']>>
-  await step('手機、深色：iframe 填滿，詳細資訊照舊打開，按預覽會收起來', async () => {
-    phoneState = await ann.context.storageState()
-    const phone = await open(browser as Browser, true, phoneState)
+/** On a phone, with a preview to look at and a newest version that does not build. */
+async function onPhone() {
+  const { step, browser, ann, page, nodeUrl, push, tookBack } = await settle(3, '小安的 APP 已經上線，要用手機看', {
+    live: true,
+  })
+
+  await step(page, '手機、深色：iframe 填滿，詳細資訊照舊打開，按預覽會收起來', async () => {
+    await tookBack()
+    await push("import 'leaflet'\n", '壞掉')
+    const phone = await open(browser, true, await ann.context.storageState())
     const m = phone.page
     await m.goto(nodeUrl())
     await m.frameLocator('.app-frame iframe').getByRole('heading', { name: '上線版的假頁面' }).waitFor()
@@ -537,37 +541,21 @@ try {
     await shot(m, 'mobile-preview')
     await phone.context.close()
   })
+}
 
-  await step('鍵盤：從「⋯」打開的上線、下線確認框，取消後焦點回到那顆「⋯」', async () => {
-    await push({ [`${folder}/src/main.tsx`]: "document.title = '三'\n" }, '第三版')
-    await openDetails()
-    await toPage(details, 'versions')
-    await version(3).waitFor()
-    await push({ [`${folder}/src/main.tsx`]: "document.title = '四'\n" }, '第四版')
-    await version(4).waitFor()
-    await openDetails()
-    await toPage(details, 'versions')
-    for (const [n, item] of [
-      [3, '上線'],
-      [1, '下線'],
-    ] as const) {
-      const more = version(n).getByRole('button', { name: `第 ${n} 版的動作`, exact: true })
-      await version(n).evaluate((el) => {
-        for (let at = el.closest('details'); at; at = at.parentElement?.closest('details') ?? null) at.open = true
-      })
-      await more.press('Enter')
-      await page.getByRole('menuitem', { name: item, exact: true }).press('Enter')
-      const asked = page.getByRole('alertdialog')
-      await asked.getByRole('button', { name: '取消' }).press('Enter')
-      await asked.waitFor({ state: 'detached' })
-      await more.and(page.locator(':focus')).waitFor({ timeout: 3000 })
-    }
-  })
+/** Someone who may only look, and an app that is taken down. */
+async function viewer() {
+  const { step, base, browser, page, projectId, node, nodeUrl, details, note, openDetails, tookBack } = await settle(
+    4,
+    '小安的 APP 已經上線，小布只能檢視',
+    { live: true },
+  )
 
-  await step('下線後寫「已下線」；只能檢視的人看不到任何不能按的按鈕', async () => {
+  await step(page, '下線後寫「已下線」；只能檢視的人看不到任何不能按的按鈕', async () => {
+    await tookBack()
     const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: BOB.username, isAdmin: false })
-    const bob = await open(browser as Browser)
-    await bob.page.goto(`${BASE}${invite.path}`)
+    const bob = await open(browser)
+    await bob.page.goto(`${base}${invite.path}`)
     await bob.page.locator('input[name="displayName"]').fill(BOB.displayName)
     await bob.page.locator('input[name="password"]').fill(BOB.password)
     await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
@@ -590,6 +578,8 @@ try {
     const offered = await bob.page.getByRole('menuitem').allInnerTexts()
     assert(offered.includes('加到主畫面…') && !offered.includes('換圖示'), `a viewer is offered ${offered}`)
     await bob.page.keyboard.press('Escape')
+    // Her page knows by now whom it is open to.
+    await readAgain(page, 'apps.get')
     await openDetails()
     await fromVersion(details, 1, '下線')
     await page.getByRole('alertdialog').getByRole('button', { name: '下線' }).click()
@@ -599,20 +589,14 @@ try {
       .getByRole('button', { name: /^把第 \d 版上線/ })
       .waitFor()
     await shot(page, 'taken-down')
-    await bob.page.locator('.alone').getByRole('heading', { name: '已下線', exact: true }).waitFor({ timeout: 15000 })
+    await lookAgain(bob.page)
+    await bob.page.locator('.alone').getByRole('heading', { name: '已下線', exact: true }).waitFor()
     assert((await bob.page.locator('.app-stage .aina-button').count()) === 0, 'a viewer has a button')
     await shot(bob.page, 'taken-down-viewer')
     await bob.context.close()
   })
-} finally {
-  await browser?.close()
-  server.proc.kill()
-  await new Promise((r) => server.proc.once('exit', r))
-  rmSync(work, { recursive: true, force: true })
 }
-console.log(
-  `\napp-frame: ${steps.filter((s) => s.startsWith('PASS')).length}/${steps.length} steps, ${errors.length} console errors`,
-)
-for (const s of steps) console.log(`  ${s}`)
-for (const e of errors) console.log(`  CONSOLE ${e}`)
-process.exit(failed || errors.length ? 1 : 0)
+
+await Promise.all([first(), versions(), waiting(), onPhone(), viewer()])
+rmSync(work, { recursive: true, force: true })
+script.finish()
