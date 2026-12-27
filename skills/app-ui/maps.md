@@ -25,6 +25,7 @@ pnpm add -D @types/leaflet@1.9.23
 
 - 版本照上面寫。`protomaps-leaflet` 用的是 `pmtiles` 3，裝 4 型別會對不上。
 - 不要用 MapLibre GL：它要開 worker，APP 的網頁不能開。
+- 用 `aina-dev` 看的時候，讀的是最後推上去那一版的 `maps`，新加的地圖要先推一次。
 - 推上去就開始下載。沒準備好以前 `useMap()` 是 `preparing`，一定要有這個畫面；`failed` 時把 `message` 顯示出來。
 - 左下角或右下角的 `© OpenStreetMap` 要一直看得到，這是地圖資料的授權條件。
 - 標記用 `L.circleMarker`。`L.marker` 預設的圖示是另外的圖片檔，不會出現。

@@ -25,6 +25,7 @@ pnpm add -D @types/leaflet@1.9.23
 
 - バージョンは上のとおりにします。`protomaps-leaflet`は`pmtiles` 3を使うので、4を入れると型が合いません。
 - MapLibre GLは使わないでください。workerを起動するため、アプリのページでは動きません。
+- `aina-dev`で表示するときは、最後にpushしたバージョンの`maps`が使われます。地図を追加したら、一度pushしてください。
 - pushするとダウンロードが始まります。終わるまで`useMap()`は`preparing`なので、この状態の画面を必ず用意します。`failed`のときは`message`を表示します。
 - 隅の`© OpenStreetMap`は常に見えるようにします。地図データのライセンス条件です。
 - 印には`L.circleMarker`を使います。`L.marker`の標準アイコンは別の画像ファイルなので表示されません。

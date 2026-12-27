@@ -25,6 +25,7 @@ pnpm add -D @types/leaflet@1.9.23
 
 - Keep these versions. `protomaps-leaflet` uses `pmtiles` 3, and the types of 4 do not match.
 - Don't use MapLibre GL: it starts a worker, which the page of an app may not.
+- Under `aina-dev` the page gets the `maps` of the version pushed last, so push once after adding a map.
 - The download starts when you push. Until it is done `useMap()` is `preparing`, so the page must have that state; on `failed`, show `message`.
 - `© OpenStreetMap` in the corner has to stay visible. It is a condition of the licence of the map data.
 - Mark places with `L.circleMarker`. The default icon of `L.marker` is a separate picture file and does not show up.

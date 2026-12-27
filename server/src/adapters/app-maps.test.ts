@@ -128,6 +128,15 @@ test('what a live app declares is the last to make room', async () => {
   await set('5120')
 })
 
+test('the preview of a version has the maps that version declares', async () => {
+  await s.world.ok(ann.session, 'apps.set_auto_publish', { projectId: project, on: false })
+  expect((await push({ area: station, city: taipei })).code).toBe(0)
+  const { versions } = await overview(s.world, ann.session, project, app)
+  const preview = await visitor(s, s.world.login(ann.id)).open(versions[0]?.previewUrl ?? '')
+  expect((await stateOf(preview, 'city'))[0]).toBe(200)
+  expect((await stateOf(await open(ann), 'city'))[0]).toBe(404)
+})
+
 test('a wrong aina.json fails the build and says what to change', async () => {
   const out = async (maps: object) => (await push(maps)).out
   expect(await out({ area: { bbox: [34.95, 135.72, 35.02, 135.79] } })).toContain(
