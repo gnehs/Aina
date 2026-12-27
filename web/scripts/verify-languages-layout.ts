@@ -435,9 +435,9 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     }
     await context.close()
   })
-  await step(page, `${l} ${width}: the workspace and all of the settings`, async () => {
-    const context = await contextOf(width, state)
-    const mine = await openTab(context)
+  const context = await contextOf(width, state)
+  const mine = await openTab(context)
+  await step(mine, `${l} ${width}: the workspace and all of the settings`, async () => {
     const screens = {
       ...paths,
       ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
@@ -701,8 +701,9 @@ async function lookAt(l: Language, width: (typeof widths)[number], port: number)
     await mine.locator('.browser-history').getByRole('button', { name: t.browser.history.clear }).click()
     await mine.getByRole('alertdialog').waitFor()
     await look('browser-history-clear')
-    await context.close()
   })
+  // Also after a failure: a page left open asks the stopped server for as long as the other languages take.
+  await context.close()
   await setup.close()
   await stopServer(running)
   rmSync(work, { recursive: true, force: true })
