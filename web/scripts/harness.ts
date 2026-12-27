@@ -175,9 +175,9 @@ export async function startWorkspace(
     engine.launch({ ...(engine === chromium && { args: ['--proxy-server=direct://'] }), ...launch }),
   ])
   const stop = () => stopServer(server)
-  /** Once more on the same data, after a stop. */
-  const start = async () => {
-    server = startServer(dataDir, port, env)
+  /** Once more on the same data, after a stop. `changed` is what is set otherwise than at first. */
+  const start = async (changed: Record<string, string> = {}) => {
+    server = startServer(dataDir, port, { ...env, ...changed })
     await server.ready
   }
   /** What the server has said since it was last started. */

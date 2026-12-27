@@ -12,24 +12,23 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { chromium, type Page } from 'playwright'
+import type { Page } from 'playwright'
 import {
   assert,
   call,
+  calm,
   checkIconsOpaque,
   checkNoOverflow,
   connect,
   createScript,
   must,
   removeSamples,
-  setupLink,
-  startServer,
-  stopServer,
+  signUp,
+  startWorkspace,
   tool,
 } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3996)
-const BASE = `http://localhost:${PORT}`
 /** Commands run with sandbox-exec, which only macOS has. */
 const TERMINAL = process.platform === 'darwin'
 
@@ -47,7 +46,6 @@ const { step, open, shot, finish } = createScript({
 })
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-previews-'))
-const dataDir = join(work, 'data')
 
 const shop = Bun.serve({
   port: 0,
@@ -63,20 +61,27 @@ const shop = Bun.serve({
 })
 const SITE = `http://localhost:${shop.port}/`
 
-const start = (browser: 'auto' | 'off') =>
-  startServer(dataDir, PORT, {
-    AINA_BROWSER: browser,
+const {
+  base: BASE,
+  setup,
+  browser: people,
+  dataDir,
+  stop,
+  start,
+} = await startWorkspace(PORT, {
+  env: {
+    AINA_BROWSER: 'auto',
     AINA_BROWSER_ALLOW_PRIVATE: `localhost:${shop.port}`,
     AINA_TERMINAL: TERMINAL ? 'macos' : 'off',
-  })
-let server = start('auto')
+  },
+})
 
 /** Chromiums of the project's browser, not the one the people here use. */
 const chromiums = () =>
   execFileSync('ps', ['-axo', 'command='], { maxBuffer: 1 << 26 })
     .toString()
     .split('\n')
-    .filter((l) => l.includes(`--user-data-dir=${work}`) || l.includes(`--user-data-dir=/private${work}`)).length
+    .filter((l) => l.includes(`--user-data-dir=${dataDir}`) || l.includes(`--user-data-dir=/private${dataDir}`)).length
 
 const card = (page: Page, name: string) => page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) })
 /** What Rakazo writes: a list, so that the picture shows who it was taken as. */
@@ -113,12 +118,10 @@ async function home(page: Page, url: string) {
   await page.goto(url)
   const answer = await asked
   assert(answer.headers()['cache-control'] === 'no-store', `cached: ${answer.headers()['cache-control']}`)
-  await page.waitForTimeout(500)
+  await calm(page, 500)
 }
 
 try {
-  const setup = await setupLink(server)
-  const people = await chromium.launch({ args: ['--proxy-server=direct://'] })
   const ann = await open(people)
   const { page } = ann
   let projectId = ''
@@ -131,22 +134,30 @@ try {
     p.waitForFunction(() =>
       [...document.querySelectorAll<HTMLImageElement>('img.thumb-shot')].every((i) => i.naturalWidth),
     )
+  /** Puts another version of the app live. */
+  let renew = async () => {}
   /**
-   * One is not taken while someone is using a browser, nor for half a minute after: the card is asked for
-   * again until it has one, as by someone who comes back to the page.
+   * Waits until each of them has a picture of the app. One that took too long to take is not tried again for ten
+   * minutes, which happens on a machine that is busy enough, but the next version is.
    */
-  const appTaken = async (p: Page) => {
-    for (let turn = 0; turn < 8; turn++) {
-      const there = await appShot(p)
-        .waitFor({ timeout: 15_000 })
-        .then(
-          () => true,
-          () => false,
-        )
-      if (there) return
-      await home(p, homeUrl)
+  const appTaken = async (...whose: Page[]) => {
+    for (let turn = 0; ; turn++) {
+      const there = await Promise.all(
+        whose.map((p) =>
+          appShot(p)
+            .waitFor({ timeout: 20_000 })
+            .then(
+              () => true,
+              () => false,
+            ),
+        ),
+      )
+      if (there.every(Boolean)) break
+      assert(turn < 3, 'no picture was taken of the app')
+      await renew()
+      for (const p of whose) await home(p, homeUrl)
     }
-    await appShot(p).waitFor()
+    await Promise.all(whose.map(drawn))
   }
   let agent: { id: string; token: string } | null = null
   const rakazo = async () => {
@@ -162,12 +173,19 @@ try {
   }
   const lines = (p: Page) => card(p, '終端機').locator('.thumb-terminal')
 
+  const bob = await open(people)
+  let joining: Promise<void> | undefined
+  /** 阿寶 makes his account while 小安 goes on. */
+  const enters = async (invite: string) => {
+    await bob.page.goto(BASE + invite)
+    await bob.page.locator('input[name="displayName"]').fill('阿寶')
+    await bob.page.locator('input[name="password"]').fill('correct horse battery 8')
+    await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
+    await removeSamples(bob.page)
+  }
+
   await step(page, '還沒有內容時，兩張卡片都是圖示', async () => {
-    await page.goto(setup)
-    await page.locator('input[name="username"]').fill('ann')
-    await page.locator('input[name="displayName"]').fill('小安')
-    await page.getByRole('button', { name: '建立並登入' }).click()
-    await removeSamples(page)
+    await signUp(page, setup)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '新家佈置' })).id
     // What goes live here is what the owner puts live.
     await call(page, 'apps.set_auto_publish', { projectId, on: false })
@@ -186,6 +204,10 @@ try {
     await home(page, homeUrl)
     assert((await page.locator('.thumb .thumb-plain').count()) === 2, 'not two icons')
     assert(chromiums() === 0, 'looking at the cards started a browser')
+    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
+    joining = enters(invite.path)
+    // A failure is told where he is waited for.
+    joining.catch(() => undefined)
   })
 
   if (TERMINAL) {
@@ -226,19 +248,40 @@ try {
     const app = await get()
     const clone = join(work, 'clone')
     git(work, 'clone', '-q', app.repo.replace('://', `://agent:${token}@`), clone)
-    writeFileSync(join(clone, app.folder, 'src/main.tsx'), guests)
-    git(clone, 'commit', '-qam', '名單')
-    git(clone, 'push', '-q', 'origin', 'main')
+    let written = 0
+    const push = () => {
+      writeFileSync(join(clone, app.folder, 'src/main.tsx'), `${guests}// ${++written}\n`)
+      git(clone, 'commit', '-qam', '名單')
+      git(clone, 'push', '-q', 'origin', 'main')
+    }
+    const publish = async () => {
+      const buildId = (await get()).versions[0]?.buildId
+      const now = await call<{ basis: number }>(page, 'projects.get', { projectId })
+      await call(page, 'apps.publish', { projectId, nodeId: made.id, buildId, basis: now.basis })
+    }
+    renew = async () => {
+      push()
+      await publish()
+    }
+    push()
     await home(page, homeUrl)
     assert((await appShot(page).count()) === 0, 'an app that is not live was run')
-    const buildId = (await get()).versions[0]?.buildId
-    const now = await call<{ basis: number }>(page, 'projects.get', { projectId })
-    await call(page, 'apps.publish', { projectId, nodeId: made.id, buildId, basis: now.basis })
+    await publish()
     await home(page, homeUrl)
-    await appShot(page).waitFor({ timeout: 20_000 })
-    await drawn(page)
+    await appTaken(page)
     await checkNoOverflow(page, '.home')
     await shot(page, 'app')
+  })
+
+  // Aina takes no picture of an app while someone uses a browser, nor for half a minute after: his is taken first.
+  await step(bob.page, '阿寶看到的 APP 是他自己的畫面，終端機也看得到', async () => {
+    await joining
+    await call(page, 'members.add', { projectId, username: 'bob', role: 'develop' })
+    await home(bob.page, homeUrl)
+    await appTaken(page, bob.page)
+    const [mine, his] = [await appShot(page).getAttribute('src'), await appShot(bob.page).getAttribute('src')]
+    assert(mine !== his, 'was given the same picture of the app')
+    if (TERMINAL) await lines(bob.page).waitFor()
   })
 
   await step(page, '看過自己的瀏覽器之後，卡片是最後那個畫面', async () => {
@@ -247,33 +290,27 @@ try {
     await page.getByRole('combobox', { name: '網址', exact: true }).fill(SITE)
     await page.keyboard.press('Enter')
     await page.getByText('木與光燈具').first().waitFor()
-    // The picture of the loaded page, not of the blank one before it.
-    await page.waitForTimeout(2500)
+    // What is kept is the last that she was shown: the loaded page with its green head, not the blank one before it.
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('.browser-screen canvas')
+      const pen = new OffscreenCanvas(1, 1).getContext('2d')
+      if (!canvas?.width || !pen) return false
+      pen.drawImage(canvas, -canvas.width / 2, -8)
+      const [red = 0, green = 0] = pen.getImageData(0, 0, 1, 1).data
+      return green > 70 && green < 110 && red < 80
+    })
     await home(page, homeUrl)
     await shotCard().waitFor()
-    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('img.thumb-shot')?.naturalWidth)
+    await drawn(page)
     assert((await checkIconsOpaque(page)).length === 0, 'translucent icons')
     await shot(page, 'home')
   })
 
-  const bob = await open(people)
-  await step(page, '阿寶看到的是自己的瀏覽器：沒有小安的畫面', async () => {
-    const invite = await call<{ path: string }>(page, 'admin.create_invite', { username: 'bob', isAdmin: false })
-    await bob.page.goto(BASE + invite.path)
-    await bob.page.locator('input[name="displayName"]').fill('阿寶')
-    await bob.page.locator('input[name="password"]').fill('correct horse battery 8')
-    await bob.page.getByRole('button', { name: '用密碼建立帳號' }).click()
-    await removeSamples(bob.page)
-    await call(page, 'members.add', { projectId, username: 'bob', role: 'develop' })
+  await step(bob.page, '阿寶看到的是自己的瀏覽器：沒有小安的畫面', async () => {
     await home(bob.page, homeUrl)
+    await appShot(bob.page).waitFor()
     const theirs = card(bob.page, '瀏覽器').locator('img.thumb-shot, .thumb-tabs')
     assert((await theirs.count()) === 0, 'sees another person’s browser')
-    await appTaken(bob.page)
-    await home(page, homeUrl)
-    await appTaken(page)
-    const [mine, his] = [await appShot(page).getAttribute('src'), await appShot(bob.page).getAttribute('src')]
-    assert(mine !== his, 'was given the same picture of the app')
-    if (TERMINAL) await lines(bob.page).waitFor()
   })
 
   await step(page, '不能開發之後，終端機的卡片回到圖示', async () => {
@@ -299,7 +336,7 @@ try {
       const other = await open(people, { ...screen, state })
       await home(other.page, homeUrl)
       await shotCard(other.page).waitFor()
-      await appTaken(other.page)
+      await appShot(other.page).waitFor()
       await drawn(other.page)
       if (TERMINAL) await lines(other.page).waitFor()
       await checkNoOverflow(other.page, '.home')
@@ -309,9 +346,8 @@ try {
   })
 
   await step(page, '伺服器重開後畫面沒有留下，列出分頁，也不為此開瀏覽器', async () => {
-    await stopServer(server)
-    server = start('auto')
-    await server.ready
+    await stop()
+    await start()
     await home(page, homeUrl)
     await card(page, '瀏覽器').locator('.thumb-tabs').getByText('木與光燈具').waitFor()
     assert((await shotCard().count()) === 0, 'the picture was kept somewhere')
@@ -326,9 +362,8 @@ try {
   })
 
   await step(page, '沒有瀏覽器服務時是圖示', async () => {
-    await stopServer(server)
-    server = start('off')
-    await server.ready
+    await stop()
+    await start({ AINA_BROWSER: 'off' })
     await home(page, homeUrl)
     await card(page, '瀏覽器').locator('.thumb-plain').waitFor()
     await card(page, '茶會名單').locator('.thumb-plain').getByText('上線中').waitFor()
@@ -337,7 +372,7 @@ try {
   await Promise.all(clients.map((c) => c.close().catch(() => undefined)))
   await people.close()
 } finally {
-  await stopServer(server)
+  await stop()
   shop.stop(true)
   rmSync(work, { recursive: true, force: true })
 }
