@@ -35,6 +35,7 @@ export function RowDialog({
   onRefused,
   onDelete,
   onClose,
+  finalFocus,
 }: {
   projectId: ProjectId
   open: OpenRow | null
@@ -52,6 +53,8 @@ export function RowDialog({
   onRefused: (typed: string, why: string) => void
   onDelete: (rowId: string) => void
   onClose: () => void
+  /** Where the focus goes once it is closed; without it, to what it was opened from or what is next to that. */
+  finalFocus?: (() => HTMLElement | null) | undefined
 }) {
   const list = useRef<HTMLDivElement>(null)
   const field = open?.field ?? null
@@ -87,6 +90,7 @@ export function RowDialog({
       <DialogBackdrop className="aina-backdrop" />
       <DialogContent
         className="aina-dialog db-row-dialog"
+        finalFocus={finalFocus}
         onKeyDownCapture={(e) => {
           // The first Escape is about what is being edited; the next one closes the row.
           if (e.key !== 'Escape' || !field || isComposing(e)) return

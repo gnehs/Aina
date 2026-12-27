@@ -27,10 +27,12 @@ type Props = {
   what: What
   /** `rowId`: the row it showed, if it is still there to look for. */
   onClose: (rowId: string | null) => void
+  /** Where the focus goes from here, asked once the window is gone. `rowId`: the row it showed, there or not. */
+  backTo: (rowId: string | null) => HTMLElement | null
 }
 
 export function OpenItem(props: Props) {
-  const { source, onClose } = props
+  const { source, what, onClose, backTo } = props
   const session = sessionOf(source)
   useEffect(() => touch(source), [source])
   // The window goes by its project's tree too, which nothing may have read yet: to lead to the database, for one.
@@ -60,7 +62,11 @@ export function OpenItem(props: Props) {
   return (
     <Dialog presentation="auto" open onOpenChange={(open) => !open && onClose(null)}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog" initialFocus="content">
+      <DialogContent
+        className="aina-dialog"
+        initialFocus="content"
+        finalFocus={() => backTo('rowId' in what ? what.rowId : null)}
+      >
         <DialogTitle className="aina-dialog-title">{source.title}</DialogTitle>
         {failing ? (
           <p role="alert">
@@ -85,7 +91,7 @@ export function OpenItem(props: Props) {
   )
 }
 
-function Window({ source, what, editable, look, onClose }: Props & { look: TableLook; editable: boolean }) {
+function Window({ source, what, editable, look, onClose, backTo }: Props & { look: TableLook; editable: boolean }) {
   const state = useSyncExternalStore(look.subscribe, look.snapshot)
   const { columns, config } = state
   const { session } = look
@@ -135,6 +141,7 @@ function Window({ source, what, editable, look, onClose }: Props & { look: Table
       <RowWindows
         {...{ projectId, look, columns, editor, work, editable }}
         notice={unsaved(state) ? t.unsaved(title) : undefined}
+        finalFocus={() => backTo(rowRef.current)}
         source={{ label: t.open(title), open: () => navigate({ name: 'node', projectId, nodeId, tableId }) }}
       />
     </InProject>

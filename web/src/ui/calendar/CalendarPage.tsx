@@ -197,27 +197,28 @@ function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: read
 
   const root = useRef<HTMLDivElement>(null)
   /**
-   * The window goes with its table's session, so it has nothing to hand the focus back to: the row may stand on
-   * another day by now, or have gone. Without its item on screen the focus goes to what adds one, or to the title.
+   * Where the focus goes from a window that is gone. Not to what it was opened from: the row may stand on another
+   * day by now, or have gone. Without its item on screen it is what adds one, or the title.
    */
-  const focusOn = ({ source, what }: Opening, rowId: string | null) =>
-    requestAnimationFrame(() => {
-      const at = root.current
-      if (!at || (document.activeElement && document.activeElement !== document.body)) return
-      const row = rowId === null ? '' : itemId(source.tableId, rowId, '')
-      const shown = [...at.querySelectorAll<HTMLElement>('[data-row]')].filter(
-        (el) => row && el.tabIndex >= 0 && el.dataset.row?.startsWith(row),
-      )
-      const same = 'rowId' in what ? shown.find((el) => el.dataset.row === row + what.column) : null
-      const to = same ?? shown[0] ?? at.querySelector<HTMLElement>('.cal-add') ?? at.querySelector('h1')
-      to?.focus()
-    })
+  const backFrom = ({ source, what }: Opening, rowId: string | null): HTMLElement | null => {
+    const at = root.current
+    if (!at) return null
+    const row = rowId === null ? '' : itemId(source.tableId, rowId, '')
+    const shown = [...at.querySelectorAll<HTMLElement>('[data-row]')].filter(
+      (el) => row && el.tabIndex >= 0 && el.dataset.row?.startsWith(row),
+    )
+    const same = 'rowId' in what ? shown.find((el) => el.dataset.row === row + what.column) : null
+    const to = same ?? shown[0] ?? at.querySelector<HTMLElement>('.cal-add') ?? at.querySelector<HTMLElement>('h1')
+    // While a stylesheet loads, as one does when code is fetched ahead, WebKit still takes what was behind the window
+    // for inert and refuses the focus. Asked for a size, it looks again.
+    void to?.offsetWidth
+    return to
+  }
 
   /** After its window has closed, a row that is not on what is shown is said where it is. */
   const closed = (rowId: string | null) => {
     const was = opening
     setOpening(null)
-    if (was) focusOn(was, rowId)
     if (!was || rowId === null) return
     const session = sessionOf(was.source)
     const row = session.row(rowId)
@@ -506,6 +507,7 @@ function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: read
           key={`${opening.source.tableId} ${'rowId' in opening.what ? opening.what.rowId : opening.what.day}`}
           {...opening}
           onClose={closed}
+          backTo={(rowId) => backFrom(opening, rowId)}
         />
       ) : null}
       <AddTo

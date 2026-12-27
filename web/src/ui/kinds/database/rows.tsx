@@ -170,6 +170,7 @@ export function RowWindows({
   work,
   notice,
   source,
+  finalFocus,
 }: {
   projectId: ProjectId
   look: TableLook
@@ -180,6 +181,7 @@ export function RowWindows({
   /** Said in the row's window, where what is behind it cannot be read. */
   notice?: string | undefined
   source?: Parameters<typeof RowDialog>[0]['source']
+  finalFocus?: Parameters<typeof RowDialog>[0]['finalFocus']
 }) {
   const { opened } = work
   return (
@@ -199,6 +201,7 @@ export function RowWindows({
         onRefused={work.refused}
         onDelete={work.removeRow}
         onClose={work.closeRow}
+        finalFocus={finalFocus}
       />
       <CellFiles projectId={projectId} open={work.previewing} onStep={work.setPreviewing} />
     </>

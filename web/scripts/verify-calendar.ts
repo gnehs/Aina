@@ -881,6 +881,7 @@ async function after(engine: Engine, port: number, account: Account) {
     toast,
     focused,
     elsewhere,
+    hold,
   } = await desk(engine, port, account)
 
   await step(page, say('關掉列的視窗，焦點回到那一項；它改期了跟過去，刪掉了就到「新增」'), async () => {
@@ -894,16 +895,56 @@ async function after(engine: Engine, port: number, account: Account) {
       await page.keyboard.press('Enter')
       await rowWindow.waitFor()
     }
+    const deleteRow = () => rowWindow.getByRole('button', { name: '刪除這一列' }).click()
+    const isOn = (name: string, day: string) => async () =>
+      (await focused()) === name && (await dayCell(day).locator('.db-event:focus').count()) === 1
     await openByKey('午餐')
     await leaveWindow()
-    await until('focus is back', async () => (await focused()) === '午餐')
+    await until('focus is back', isOn('午餐', mid(10)))
+    // Code fetched ahead brings its stylesheet at any moment, also as the window closes.
+    let styled = () => {}
+    const arrives = new Promise<void>((resolve) => {
+      styled = resolve
+    })
+    await page.route('**/assets/late.css', async (route) => {
+      await arrives
+      await route.fulfill({ contentType: 'text/css', body: '' })
+    })
+    await openByKey('午餐')
+    await page.locator('[inert] .db-event').first().waitFor({ state: 'attached' })
+    await page.evaluate(async () => {
+      // Drawn as inert first: that is what is out of date while the stylesheet loads.
+      await new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn)))
+      const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/assets/late.css' })
+      document.head.append(link)
+    })
+    await leaveWindow()
+    await until('focus is back while a stylesheet loads', isOn('午餐', mid(10)))
+    styled()
     await openByKey('午餐')
     await setDay(mid(20))
+    const saves = await hold('database.save_rows')
     await leaveWindow()
-    await until('focus followed it', async () => (await focused()) === '午餐')
-    await dayCell(mid(20)).locator('.db-event:focus').waitFor()
+    await until('focus followed it', isOn('午餐', mid(20)))
+    // Opened while a change is on its way, the window has the item to give the focus back to, moved or gone by then.
+    await openByKey('午餐')
+    await leaveWindow()
+    await until('focus is back while saving', isOn('午餐', mid(20)))
+    await openByKey('午餐')
+    await setDay(mid(21))
+    await leaveWindow()
+    await until('focus followed it while saving', isOn('午餐', mid(21)))
     await openByKey('晚餐')
-    await rowWindow.getByRole('button', { name: '刪除這一列' }).click()
+    await deleteRow()
+    await until('focus on what adds one while saving', async () => (await focused()) === '新增')
+    await saves()
+    await until('all is saved', async () => {
+      const { rows } = await it.db.read()
+      return rows.length === 1 && (await it.db.cell('午餐', '日期')) === mid(21)
+    })
+    assert((await focused()) === '新增', `the answer took the focus to ${await focused()}`)
+    await openByKey('午餐')
+    await deleteRow()
     await until('focus on what adds one', async () => (await focused()) === '新增')
   })
 
