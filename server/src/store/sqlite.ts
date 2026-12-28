@@ -5,6 +5,12 @@
 import { constants, Database } from 'bun:sqlite'
 import { closeSync, existsSync, openSync } from 'node:fs'
 
+/**
+ * How many statements each connection keeps compiled. One write of a cell has some 20 for data.db, which is
+ * all Bun keeps by itself, and one more would have every one of them compiled again each time.
+ */
+Database.MAX_QUERY_CACHE_SIZE = 100
+
 export type Param = string | number | null | Uint8Array
 
 export interface Db {
