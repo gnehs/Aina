@@ -1,0 +1,18 @@
+diff --git a/dist/parser/index.js b/dist/parser/index.js
+index 04532dc7f57783a5bfd1b4568e6b2a8e5ff09447..753c515ecbd84c982cf936545e20138615a7c9b5 100644
+--- a/dist/parser/index.js
++++ b/dist/parser/index.js
+@@ -415,10 +415,10 @@ export class Parser {
+     }
+     /** @protected */
+     _adoptNodes(donor, recipient) {
+-        // Detaching from the end keeps an array-backed child list from shifting once per child.
++        // From the start: jsdom counts the siblings before a node that is taken out, each time anew.
+         const children = [...this.treeAdapter.getChildNodes(donor)];
+-        for (let i = children.length - 1; i >= 0; i--) {
+-            this.treeAdapter.detachNode(children[i]);
++        for (const child of children) {
++            this.treeAdapter.detachNode(child);
+         }
+         for (const child of children) {
+             this.treeAdapter.appendChild(recipient, child);
