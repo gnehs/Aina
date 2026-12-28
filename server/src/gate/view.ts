@@ -4,6 +4,7 @@ import { fail } from '../core/errors'
 import { inFolder } from '../core/filename'
 import { asRev, type NodeId, type Rev } from '../core/ids'
 import { type NodeRow, nodesTable } from '../core/nodes'
+import { rowDocsMoved, rowDocTables } from '../core/row-docs'
 import {
   type AnyTable,
   type Cell,
@@ -36,6 +37,8 @@ export interface ReadView {
    * never there, is there no more, or this reader may not reach it.
    */
   storedNode(id: NodeId): NodeRow | null
+  /** Whose document a visible node is, when it is the document of a row (core/row-docs.ts); null otherwise. */
+  rowDoc(id: NodeId): RowDoc | null
   /** Every visible node, parents before children, siblings by position. */
   nodes(): NodeRow[]
   children(parent: NodeId | null): NodeRow[]
@@ -101,7 +104,16 @@ const noFiles: LinkedLibrary = { whole: false, versionsOf: () => undefined }
  */
 const librariesNow = new WeakMap<Db, { readonly clock: Rev; readonly of: Map<string, LinkedLibrary> }>()
 
-type Tree = { visible: Map<string, NodeRow>; order: NodeRow[]; all: Map<string, NodeRow> }
+/** `tableId` null: the row is gone, or its table is in the trash, and the document is not there. */
+export type RowDoc = { readonly databaseId: NodeId; readonly rowId: string; readonly tableId: string | null }
+
+type Tree = {
+  visible: Map<string, NodeRow>
+  order: NodeRow[]
+  all: Map<string, NodeRow>
+  /** The nodes that are the document of a row, whether or not they are there. */
+  docs: Map<string, RowDoc>
+}
 
 export type ViewHandle = {
   readonly view: ReadView
@@ -128,8 +140,34 @@ export function createView(
   let tree: Tree | null = null
   let folder: AppFolder | null = null
   const { app, link } = visibility
-  /** An app reaches a node it declared even when it did not declare the ones above it. */
-  const declared = (id: string) => app === null || app.nodes.has(id)
+  /** A row's document is not shown through a link, to a member's view link or to a visitor of an app. */
+  const noRowDocs = link !== null || app?.visitor === true
+
+  /**
+   * Only the documents rows have are looked up, in one query. Where a node is not under the database any
+   * more, it is an ordinary document (one that was replaced, say).
+   */
+  const rowDocs = (all: ReadonlyMap<string, NodeRow>) => {
+    const rows = db.all<{ doc_id: string; node_id: string; row_id: string; table_id: string | null }>(
+      `SELECT d.doc_id, d.node_id, d.row_id, t.table_id FROM ${rowDocTables.docs} d
+       LEFT JOIN ${rowDocTables.rows} r ON r.node_id = d.node_id AND r.row_id = d.row_id
+       LEFT JOIN ${rowDocTables.tables} t ON t.table_id = r.table_id AND t.node_id = d.node_id AND t.deleted_at IS NULL`,
+    )
+    const out = new Map<string, RowDoc>()
+    for (const r of rows) {
+      if (all.get(r.doc_id)?.parent_id !== r.node_id) continue
+      out.set(r.doc_id, { databaseId: r.node_id as NodeId, rowId: r.row_id, tableId: r.table_id })
+    }
+    return out
+  }
+
+  /** An app reaches a node it declared even when it did not declare the ones above it, and the documents of its rows. */
+  const declared = (id: string, docs: ReadonlyMap<string, RowDoc>) => {
+    if (app === null) return true
+    const doc = docs.get(id)
+    if (!doc) return app.nodes.has(id)
+    return !app.visitor && app.nodes.has(doc.databaseId)
+  }
 
   const hidden = (r: NodeRow) => (visibility.hideAgentHidden && r.agent_hidden === 1) || alsoHidden.has(r.id)
 
@@ -143,13 +181,16 @@ export function createView(
       list.push(r)
       kids.set(r.parent_id, list)
     }
+    const docs = rowDocs(all)
     const visible = new Map<string, NodeRow>()
     const order: NodeRow[] = []
     const walk = (parent: string | null, within: boolean) => {
       for (const r of kids.get(parent) ?? []) {
         if (r.deleted_at !== null || hidden(r)) continue
+        const doc = docs.get(r.id)
+        if (doc && (doc.tableId === null || noRowDocs)) continue
         const top = !within && r.id === link?.root
-        if ((within || top) && declared(r.id)) {
+        if ((within || top) && declared(r.id, docs)) {
           // Where the page a link shows sits is not part of what it shows.
           const row = top ? { ...r, parent_id: null } : r
           visible.set(r.id, row)
@@ -159,7 +200,7 @@ export function createView(
       }
     }
     walk(null, link === null || link.root === null)
-    tree = { visible, order, all }
+    tree = { visible, order, all, docs }
     return tree
   }
 
@@ -198,8 +239,8 @@ export function createView(
   }
 
   const reachable = (id: string) => {
-    if (!declared(id)) return false
-    const all = load().all
+    const { all, docs } = load()
+    if (!declared(id, docs) || (noRowDocs && docs.has(id))) return false
     const seen = new Set<string>()
     let cur = all.get(id)
     while (cur) {
@@ -282,11 +323,18 @@ export function createView(
       const row = t.all.get(id)
       if (!row || row.deleted_at === null) return fail.notFound()
       if (hidden(row)) return fail.notFound()
+      // A row's document in the trash whose row is gone cannot come back by itself.
+      const doc = t.docs.get(id)
+      if (doc && (doc.tableId === null || noRowDocs)) return fail.notFound()
       if (row.parent_id !== null && !t.visible.has(row.parent_id)) return fail.notFound()
       return row
     },
     storedNode(id) {
       return reachable(id) ? (load().all.get(id) ?? null) : null
+    },
+    rowDoc(id) {
+      const t = load()
+      return t.visible.has(id) ? (t.docs.get(id) ?? null) : null
     },
     nodes() {
       return [...load().order]
@@ -319,9 +367,10 @@ export function createView(
         `SELECT max(
            (SELECT floor FROM _aina_meta WHERE id = 1),
            (SELECT coalesce(max(_rev), 0) FROM ${nodesTable.name}),
-           (SELECT coalesce(max(rev), 0) FROM _aina_tombstones WHERE tbl = ?)
+           (SELECT coalesce(max(rev), 0) FROM _aina_tombstones WHERE tbl = ?),
+           (SELECT coalesce(max(rev), 0) FROM _aina_node_revs WHERE node_id = ?)
          ) AS rev`,
-        [nodesTable.name],
+        [nodesTable.name, rowDocsMoved],
       )
       return asRev(r?.rev ?? 0)
     },
@@ -369,7 +418,7 @@ export function createView(
       const walk = (parent: string | null) => {
         for (const r of kids.get(parent) ?? []) {
           if (hidden(r)) continue
-          if (declared(r.id)) reached.add(r.id)
+          if (declared(r.id, t.docs)) reached.add(r.id)
           walk(r.id)
         }
       }

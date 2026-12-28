@@ -85,6 +85,7 @@ export type AppScope = {
   readonly files: boolean
   /** A build nobody has published yet only reads: there is no copy of the data for it to try things on. */
   readonly preview: boolean
+  readonly visitor?: never
 }
 
 export function scopeOf(project: ProjectId, page: AppPage, manifest: AppManifest, preview: boolean): AppScope {
@@ -177,13 +178,15 @@ export type VisitorScope = {
   readonly nodes: ReadonlyMap<string, 'read'>
   readonly files: boolean
   readonly preview: true
+  /** A visitor is not shown the documents of rows (decision 81). */
+  readonly visitor: true
 }
 /** What a visitor with the link may read of a version: what it declares and the owner agreed to. Never a write. */
 export function visitorScope(project: ProjectId, app: NodeId, manifest: AppManifest, agreed: Agreed): VisitorScope {
   const declared = new Set([...manifest.read, ...manifest.write])
   const nodes = new Map(agreed.nodes.filter((id) => declared.has(id)).map((id) => [id, 'read'] as const))
   const page = agreed.own ? { id: app, title: null } : null
-  return { project, page, nodes, files: manifest.files && agreed.library, preview: true }
+  return { project, page, nodes, files: manifest.files && agreed.library, preview: true, visitor: true }
 }
 
 /** Something a build could not accept, said so that whoever wrote the code can fix it. */

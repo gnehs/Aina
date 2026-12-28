@@ -165,7 +165,10 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
       return null
     const store = () => stores.get(id)
     const nodes = new Map([[nodeId, 'read'] as const])
-    const alone: VisitorScope = { project: id, page: null, nodes, files: false, preview: true }
+    const alone: VisitorScope = {
+      ...{ project: id, page: null, nodes, files: false },
+      ...{ preview: true, visitor: true },
+    }
     const handle = {
       project,
       nodeId,

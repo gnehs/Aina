@@ -3,6 +3,8 @@ import type { ActorSnapshot, Via } from '../core/actor'
 import { type Audience, type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
 import type { ChangeId, NodeId } from '../core/ids'
+import { nodesTable } from '../core/nodes'
+import { rowDocTables } from '../core/row-docs'
 import { type Told, told } from '../core/saying'
 import { NodeIdSchema } from '../core/schema'
 import { type AnyTable, type Cell, type Row, sameContent, type TableResolver } from '../core/table'
@@ -247,10 +249,16 @@ type Plan = {
  * holds what that change left; anything else means someone changed it in between, even when the
  * group's last change was made on top of that edit. Returns where the chain broke, or null.
  */
-function unwind(p: Plan, current: Row | null): { expected: Row | null; found: Row | null } | null {
+function unwind(
+  p: Plan,
+  current: Row | null,
+  /** A column that follows from other rows, and says nothing of whether someone else changed this one. */
+  follows: string | null,
+): { expected: Row | null; found: Row | null } | null {
   let state = current
   for (const step of [...p.steps].reverse()) {
-    if (!sameContent(p.table, state, step.after)) return { expected: step.after, found: state }
+    const left = follows && state && step.after ? { ...step.after, [follows]: state[follows] ?? null } : step.after
+    if (!sameContent(p.table, state, left)) return { expected: step.after, found: state }
     state = step.before
   }
   return null
@@ -280,6 +288,18 @@ export function undo(
   if (rows.length === 0) fail.notFound()
   const undone = ids.filter((id) => rows.some((r) => r.change_id === id))
   const shown = rowsFor(h, tables)
+  // The title of a row's document is a cell of the row, written again from there (decision 81).
+  const docs = new Set(
+    storeOf(h)
+      .db.all<{ doc_id: string }>(`SELECT doc_id FROM ${rowDocTables.docs}`)
+      .map((d) => d.doc_id),
+  )
+  for (const r of rows) {
+    if (r.tbl !== rowDocTables.docs) continue
+    for (const side of [r.before, r.after]) docs.add(parse<{ doc_id: string }>(side)?.doc_id ?? '')
+  }
+  const titleFollows = (p: Plan) =>
+    p.table.name === nodesTable.name && docs.has(String(p.keyCells[0])) ? 'title' : null
   const plans = new Map<string, Plan>()
   for (const r of rows) {
     const table = tables(r.tbl)
@@ -309,7 +329,9 @@ export function undo(
       for (const p of plans.values()) {
         const choice = choiceOf(p)
         if (choice === 'keep') continue
-        const broken = choice === 'revert' ? null : unwind(p, raw.current(p.table, p.keyCells))
+        const current = raw.current(p.table, p.keyCells)
+        const follows = titleFollows(p)
+        const broken = choice === 'revert' ? null : unwind(p, current, follows)
         if (broken) {
           conflicts.push(conflictOf(p, broken.expected, broken.found))
           continue
@@ -317,7 +339,10 @@ export function undo(
         const [first] = p.steps
         const target = first?.before ?? null
         if (target === null) raw.del(p.table, p.keyCells, first?.rev)
-        else raw.put(p.table, target, first?.rev)
+        else {
+          const kept = follows && current ? { ...target, [follows]: current[follows] ?? null } : target
+          raw.put(p.table, kept, first?.rev)
+        }
       }
       if (conflicts.length) throw new Abort({ code: 'undo_conflict', message: text.errors.undoConflict, conflicts })
       return { undone }

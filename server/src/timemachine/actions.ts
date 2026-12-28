@@ -2,6 +2,7 @@ import { defineAction } from '../actions/define'
 import { screenRead } from '../actions/kinds'
 import { principalOf } from '../core/actor'
 import { fail } from '../core/errors'
+import type { NodeId } from '../core/ids'
 import { idPrefix } from '../core/ids'
 import { isRestorable } from '../core/kinds'
 import { BasisSchema, explainIssues, NodeIdSchema, ProjectIdSchema, RestorePointIdSchema, z } from '../core/schema'
@@ -54,7 +55,11 @@ export const treeAtRestorePoint = defineAction({
   example: { projectId: exampleProject, pointId: examplePoint },
   run: (ctx, input) =>
     ctx.services.restorePoints.readAt(ctx.handle, input.pointId, (view) => ({
-      tree: view.nodes().map((n) => ({ id: n.id, parentId: n.parent_id, kind: n.kind, title: n.title })),
+      // The documents of rows are not pages of the tree (decision 81).
+      tree: view
+        .nodes()
+        .filter((n) => !view.rowDoc(n.id as NodeId))
+        .map((n) => ({ id: n.id, parentId: n.parent_id, kind: n.kind, title: n.title })),
     })),
 })
 

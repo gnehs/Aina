@@ -1,13 +1,24 @@
 import { fileRefs } from '../../actions/file-refs'
+import { docContent } from '../../actions/kinds'
 import { idPrefix, type NodeId } from '../../core/ids'
 import { nodesTable } from '../../core/nodes'
+import { maxRowDocs, rowDocTables } from '../../core/row-docs'
 import { z } from '../../core/schema'
-import { defineTable, type Reach, type RowOf, type RowRule, type RuleReader } from '../../core/table'
+import {
+  defineTable,
+  type Reach,
+  type RowOf,
+  type RowRule,
+  type RuleReader,
+  type Settle,
+  type SettleWriter,
+} from '../../core/table'
 import { text } from '../../core/text'
 import { inverseSource } from './ids'
 import {
   type Cells,
   type Column,
+  cellText,
   columnTypes,
   filterOps,
   fold,
@@ -101,6 +112,8 @@ export type StoredTable = RowOf<typeof tableColumns>
 export type ColumnRow = RowOf<typeof columnColumns>
 export type DataRow = RowOf<typeof rowColumns>
 export type ViewRow = RowOf<typeof viewColumns>
+const rowDocColumns = { node_id: z.string(), row_id: z.string(), doc_id: z.string() }
+export type RowDocRow = RowOf<typeof rowDocColumns>
 
 const configOf = (config: string): ColumnConfig | null => ConfigSchema.safeParse(json(config)).data ?? null
 
@@ -338,6 +351,105 @@ const inTable = ({ table_id }: InTable, to: Reach) => {
   return table && { id: table.table_id, name: table.name }
 }
 
+/**
+ * The title of a row's document: what the first column of the row says, on one line. A relation or a file
+ * names what a reader of the title may not see, so those are left out like a blank cell.
+ */
+export function rowDocTitle(first: Column | undefined, cells: Cells): string {
+  const said = first && first.type !== 'relation' && first.type !== 'file' ? cellText(cells[first.id], first) : ''
+  const line = said.replace(/[\s\p{Cc}]+/gu, ' ').trim()
+  const cut = line.length > 200 ? `${line.slice(0, 199).replace(/[\uD800-\uDBFF]$/, '')}…` : line
+  return cut || text.database.untitledDoc
+}
+
+/** Writes the title where it no longer says what the row does. */
+function retitle(io: SettleWriter, mappings: readonly RowDocRow[]) {
+  const firsts = new Map<string, Column | undefined>()
+  for (const { node_id, row_id, doc_id } of mappings) {
+    const row = io.get(dbRowsTable, { node_id, row_id })
+    const node = io.get(nodesTable, { id: doc_id })
+    if (!row || node?.parent_id !== node_id) continue
+    const key = keyOf(row)
+    if (!firsts.has(key)) {
+      const [first] = io
+        .list(dbColumnsTable, placeOf(key))
+        .sort((a, b) => (a.pos === b.pos ? (a.column_id < b.column_id ? -1 : 1) : a.pos < b.pos ? -1 : 1))
+      firsts.set(key, first && toColumn(first))
+    }
+    const title = rowDocTitle(firsts.get(key), cellsOf(row))
+    if (node.title !== title) io.put(nodesTable, { ...node, title })
+  }
+}
+
+/** A row that comes or goes takes its document with it, and a row that changes may rename it. */
+const rowsSettled: Settle<DataRow> = (changes, io) => {
+  const mappings = changes.flatMap(({ before, after }) => {
+    const { node_id, row_id } = (after ?? before) as DataRow
+    const doc = io.get(rowDocsTable, { node_id, row_id })
+    if (doc && (!before || !after)) io.moved()
+    return doc && after ? [doc] : []
+  })
+  retitle(io, mappings)
+}
+
+/** Which column is the first, and what its options are called, decide the titles. */
+const columnsSettled: Settle<ColumnRow> = (changes, io) => {
+  const databases = new Set(changes.map(({ before, after }) => ((after ?? before) as ColumnRow).node_id))
+  for (const node_id of databases) retitle(io, io.list(rowDocsTable, { node_id }))
+}
+
+const tablesSettled: Settle<StoredTable> = (changes, io) => {
+  for (const { before, after } of changes) {
+    if (before && after && before.deleted_at === after.deleted_at) continue
+    const { node_id } = (after ?? before) as StoredTable
+    if (io.list(rowDocsTable, { node_id }).length > 0) io.moved()
+  }
+}
+
+/** Undoing the creation of a row would leave the document someone has since made for it with nothing to show it. */
+const keepsItsDoc: RowRule<DataRow> = ({ before, after, undoes }, read) => {
+  if (!before || after || undoes === null) return null
+  const doc = read.get(rowDocsTable, { node_id: before.node_id, row_id: before.row_id })
+  const node = doc && read.get(nodesTable, { id: doc.doc_id })
+  return node && node.deleted_at === null ? text.database.rules.rowHasDoc : null
+}
+
+const docsIn = oncePer((read: RuleReader, node_id) => read.list(rowDocsTable, { node_id }).length)
+
+/** A row has one document at a time, under its database, and another only once that one is in the trash. */
+const oneDoc: RowRule<RowDocRow> = ({ before, after, undoes }, read) => {
+  if (!after || before?.doc_id === after.doc_id) return null
+  if (read.get(nodesTable, { id: after.doc_id })?.parent_id !== after.node_id) return text.database.rules.badRowDoc
+  const old = before && read.get(nodesTable, { id: before.doc_id })
+  if (undoes === null && old && old.deleted_at === null) return text.database.rules.rowHasDoc
+  return !before && docsIn(read, after.node_id) > maxRowDocs ? text.database.rules.tooManyRowDocs(maxRowDocs) : null
+}
+
+/** Undoing the making of a document may not strand what was written in it since. */
+const keepsWhatWasWritten: RowRule<RowDocRow> = ({ before, after, undoes }, read) =>
+  before &&
+  undoes !== null &&
+  before.doc_id !== after?.doc_id &&
+  docContent().writtenSince(read, before.doc_id as NodeId, undoes)
+    ? text.database.rules.rowDocWritten
+    : null
+
+/** Which row's document a doc node is (decision 81). Restoring a database leaves it as it is. */
+export const rowDocsTable = defineTable({
+  name: rowDocTables.docs,
+  key: ['node_id', 'row_id'],
+  columns: rowDocColumns,
+  node: (r) => r.node_id as NodeId,
+  shown: (r, to) => (to.findNode(r.doc_id as NodeId) ? r : { ...r, doc_id: '' }),
+  throughLink: () => null,
+  settle: (changes, io) => {
+    const made = changes.flatMap(({ after }) => (after ? [after] : []))
+    io.moved()
+    retitle(io, made)
+  },
+  rules: [oneDoc, keepsWhatWasWritten],
+})
+
 export const dbTablesTable = defineTable({
   name: '_aina_db_tables',
   key: ['table_id'],
@@ -347,6 +459,7 @@ export const dbTablesTable = defineTable({
   shown: 'asStored',
   within: inTable,
   rules: [validTable, notTheLastTable, leavesNothing],
+  settle: tablesSettled,
 })
 
 export const dbColumnsTable = defineTable({
@@ -358,6 +471,7 @@ export const dbColumnsTable = defineTable({
   shown: shownColumn,
   within: inTable,
   rules: [staysInTable, validColumn, noOrphanedValues],
+  settle: columnsSettled,
 })
 
 export const dbRowsTable = defineTable({
@@ -375,7 +489,8 @@ export const dbRowsTable = defineTable({
   },
   shown: shownRow,
   within: inTable,
-  rules: [staysInTable, cellsFitColumns],
+  rules: [staysInTable, cellsFitColumns, keepsItsDoc],
+  settle: rowsSettled,
 })
 
 export const dbViewsTable = defineTable({

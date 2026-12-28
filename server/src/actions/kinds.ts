@@ -1,9 +1,9 @@
 import type { WriteTx } from '../changes/committer'
 import type { NodeId } from '../core/ids'
 import type { NodeKind, RestorableKind } from '../core/kinds'
-import { type Row, rowKey, sameContent, type TableDef } from '../core/table'
+import { type Row, type RuleReader, rowKey, sameContent, type TableDef } from '../core/table'
 import type { ReadView } from '../gate/view'
-import type { ReadAction } from './define'
+import type { PrepareContext, ReadAction } from './define'
 
 /** Content a kind writes when one of its nodes is created, in the same transaction as the node row. */
 export type NodeInit = (tx: WriteTx, nodeId: NodeId) => void
@@ -40,6 +40,41 @@ export function titleWithPart(view: ReadView, nodeId: NodeId, partId: string): s
   if (!node) return null
   const part = partId ? partNames.get(node.kind)?.(view, nodeId, partId) : null
   return part && part !== node.title ? `${node.title}・${part}` : node.title
+}
+
+/** A row's document that is there (gate/view.ts). */
+export type RowDoc = { readonly databaseId: NodeId; readonly tableId: string; readonly rowId: string }
+
+let renameDoc: ((tx: WriteTx, doc: RowDoc, title: string) => void) | null = null
+
+/** The title of a row's document is a cell of the row, which the database kind writes. */
+export function registerRowDocRename(rename: (tx: WriteTx, doc: RowDoc, title: string) => void): void {
+  if (renameDoc) throw new Error('registerRowDocRename: already registered')
+  renameDoc = rename
+}
+
+export function renameRowOf(tx: WriteTx, doc: RowDoc, title: string): void {
+  renameDoc?.(tx, doc, title)
+}
+
+/** What a new document is given from Markdown, and what has been written in one: the doc kind's to say. */
+export type DocContent = {
+  prepare(view: ReadView, ctx: PrepareContext, markdown: string): Promise<NodeInit>
+  /** Whether any of the text of this document was written at version `rev` or later. */
+  writtenSince(read: RuleReader, nodeId: NodeId, rev: number): boolean
+}
+
+let docs: DocContent | null = null
+
+/** Called once by registry.ts: the database kind makes documents for rows, and may not import the doc kind. */
+export function registerDocContent(content: DocContent): void {
+  if (docs) throw new Error('registerDocContent: already registered')
+  docs = content
+}
+
+export function docContent(): DocContent {
+  if (!docs) throw new Error('registerDocContent: nothing is registered')
+  return docs
 }
 
 /** Takes what a node had out of a restore point, and gives back the write that makes the node have it again. */

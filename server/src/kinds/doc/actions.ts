@@ -98,7 +98,13 @@ export const readDoc = defineAction({
     const node = docNode(view, input.nodeId)
     const doc = loadDoc(view, input.nodeId)
     const { markdown, spans } = markdownOf(view, doc)
-    return { nodeId: node.id, title: node.title, basis: view.basis(), markdown, blocks: spans }
+    const at = view.rowDoc(input.nodeId)
+    const database = at && view.findNode(at.databaseId)
+    return {
+      ...{ nodeId: node.id, title: node.title, basis: view.basis(), markdown, blocks: spans },
+      // Whose document this is, for one that a database row has.
+      ...(at && database ? { row: { ...at, databaseTitle: database.title } } : {}),
+    }
   },
 })
 

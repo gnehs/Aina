@@ -6,7 +6,7 @@
  *   - rows the write relies on but does not change are registered with tx.depend
  */
 import { defineAction, type WriteTx } from '../actions/define'
-import { initNode } from '../actions/kinds'
+import { initNode, renameRowOf } from '../actions/kinds'
 import { fail } from '../core/errors'
 import { idPrefix, type NodeId, newId } from '../core/ids'
 import { type NodeKind, NodeKindSchema } from '../core/kinds'
@@ -54,6 +54,7 @@ export function addNode(
 function placeUnder(tx: WriteTx, parent: NodeId | null, afterId: NodeId | null, moving: NodeId | null): string {
   if (parent !== null) {
     const p = tx.node(parent)
+    if (tx.rowDoc(parent)) fail.notAllowed(text.rules.underRowDoc)
     tx.depend(nodesTable, { id: p.id })
     for (const a of tx.ancestors(parent)) tx.depend(nodesTable, { id: a.id })
   }
@@ -124,6 +125,9 @@ export const renameNode = defineAction({
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, title: text.examples.renamedPage },
   run(tx, input) {
     const node = tx.node(input.nodeId)
+    const doc = tx.rowDoc(input.nodeId)
+    // The committer writes the title again from the cell, so they cannot differ.
+    if (doc?.tableId) renameRowOf(tx, { ...doc, tableId: doc.tableId }, input.title)
     tx.put(nodesTable, { ...node, title: input.title })
     return shape(tx.node(input.nodeId))
   },
@@ -144,6 +148,7 @@ export const moveNode = defineAction({
   }),
   example: { projectId: exampleProject, basis: 0, nodeId: exampleNode, parentId: null, afterId: null },
   run(tx, input) {
+    if (tx.rowDoc(input.nodeId)) fail.notAllowed(text.rules.moveRowDoc)
     const node = tx.node(input.nodeId)
     const pos = placeUnder(tx, input.parentId, input.afterId, input.nodeId)
     // Moving a node under itself is refused by the table's rules when the write is checked.

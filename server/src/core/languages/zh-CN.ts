@@ -57,6 +57,8 @@ const words = {
     nodeNotDeleted: '这个节点没有被删除，不需要恢复',
     parentDeleted: '要放进去的位置已经被删除',
     afterNotSibling: 'afterId 必须是新父节点下面的节点，或填 null 排第一个',
+    underRowDoc: '数据行的正文下面不能放别的节点',
+    moveRowDoc: '数据行的正文跟着它的数据库，不能搬走',
     agentCannotCreateProjects: '这个 AI 伙伴没有创建项目的权限',
     notRestorable: '这种内容不能单独还原',
     noSuchScreen: '这个动作不能用来读还原点',
@@ -315,6 +317,7 @@ const words = {
     },
     rules: {
       kind: 'APP、浏览器和终端不能用只读链接分享',
+      rowDoc: '数据行的正文不能用链接分享',
       libraryOfPage: '只有整个项目的链接能显示文件库',
       other: '整个项目已经有一条链接了。要改成别的内容，请先关闭它',
       tooMany: (max: number) => `一个项目最多 ${max} 条只读链接。请先关闭不用的，或分享它们的上层页面`,
@@ -776,6 +779,7 @@ const words = {
     },
   },
   database: {
+    untitledDoc: '未命名',
     defaults: { table: (n: number) => `数据表 ${n}`, name: '名称', date: '日期', category: '类别', view: '表格' },
     copyOf: (name: string) => `${name} 副本`,
     types: {
@@ -795,6 +799,8 @@ const words = {
       tables:
         '列出项目里的数据库和里面的每一张数据表：表名、编号、字段和类型、选项、行数、视图，关联列多一个 linksTo 说明连到哪张表。views 是视图（viewId、名称、种类），第一个是默认，用 change_view 改；要在文档里显示其中一个，单独写一行 ![标题](aina://database/节点编号?view=viewId)。sql 是那张表在 query_sql 里要写的名称，join 是怎么把有关联的表接起来的例子。读写数据库之前先读这个。',
       sql: '用 SQL 查项目里的数据表，同一个数据库和不同数据库的表都可以 JOIN、GROUP BY、用子查询和窗口函数（SQLite 语法）。表名用 list_tables 的 sql，字段名称用双引号包起来，文字用单引号，例如 SELECT "类别", SUM("金额") AS 合计 FROM "开销" GROUP BY "类别"。好几个数据库有同名的表时写 "数据库"."表"，也可以用表的编号。数字列是 REAL，日期是 2026-04-01 或 2026-04-01T09:30 的文字，勾选是 1 或 0，单选是选项名称，多选是选项名称的 JSON 数组（用 json_each 展开），文件是文件名的 JSON 数组，关联是对方 _row_id 的 JSON 数组（写法看 list_tables 的 join），空白是 NULL。每张表都有 _row_id，要修改查到的行，就把它交给 write_rows 的 rowId，basis 用这里返回的。只能查，不能写；一次一句，最多回 500 行，要更多就自己加 LIMIT 和 OFFSET。',
+      addDoc:
+        '让数据库的一行有自己的文档，像是一本书的心得或一个地点的笔记。nodeId 是数据库，rowId 用 query_table 读到的。markdown 是开头的内容，可以不给。返回 docId，之后当一般文档读写。一行只有一份，已经有的会退回并告诉你是哪一份。文档的标题就是那一行第一列的值',
       writeRows:
         '写入一张数据表的行。table 写表名或编号，数据库只有一张表时可以不写；要一次写好几张表用 write_tables。rows 的每一条不给 rowId 就是添加一行，给 query_table 读到的 rowId 就是修改那一行；cells 写“字段名称: 值”，只会改有写到的字段，null 清掉那一格。日期写 2026-04-01 或 2026-04-01T09:30（当地时间，不换时区），数字写数字，勾选写 true 或 false，单选写选项名称，多选写选项名称的数组。关联写对方第一列的文字或 rowId，文件写文件名、“文件夹/文件名”或文件编号，好几个就用数组；有同名的会退回并列出编号。单选、多选的值要是现有的选项，要顺便添加没有的选项时加 addOptions: true。after 指定排在哪一行后面（null 是最前面），不写就加在最后。deletes 是要删除的 rowId。整批一起成功或一起退回。有人在你读取后改了同一行或你用到的字段时会被退回，请重新 query_table 再写。',
       writeTables:
@@ -823,6 +829,12 @@ const words = {
       sameOption: '同一个字段不能有两个同名的选项',
       stranded: (column: string) => `“${column}”里还有值，这样改会让那些值找不到位置`,
       badView: '视图的设置不正确',
+      rowHasDoc: '这一行已经有正文。要先删掉正文',
+      rowDocIs: (docId: string) => `这一行已经有正文：${docId}`,
+      badRowDoc: '数据行的正文要是它数据库下面的文档',
+      tooManyRowDocs: (n: number) => `一个数据库最多 ${n} 份正文`,
+      rowDocWritten: '这份正文在创建之后又有人写了东西，不能当作没创建过。请改用删除',
+      rowDocTitle: (column: string) => `这份文档的标题是“${column}”列的值，它不是文字或网址列，要在数据库里改`,
       lastView: '这是最后一个视图，不能删除',
       badTable: '数据表的设置不正确',
       noTable: '要写入的数据表已经不存在',
@@ -1305,6 +1317,7 @@ const words = {
       list_tables: '列出数据表',
       query_sql: '用 SQL 查询',
       list_events: '列出行程',
+      add_row_doc: '为数据行添加文档',
       write_rows: '写入数据行',
       change_schema: '修改字段',
       change_tables: '修改数据表',

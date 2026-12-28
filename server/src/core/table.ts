@@ -54,6 +54,24 @@ export type TableDef<R extends Row = Row> = {
    * no `_rev`, are not logged, not conflict-checked and not undone; they rewind with data.db.
    */
   readonly derived: boolean
+  /** What else has to be written so that it keeps saying what these rows say. See Settle. */
+  readonly settle?: Settle<R>
+}
+
+/**
+ * Writes that follow from others, such as the title of a row's document. The committer calls it once per
+ * write with the changed rows of the table, after it has checked who may write them and before the rules.
+ * What it writes is the platform's: not asked about visibility or versions, and logged like any row.
+ */
+export type Settle<R> = (
+  changes: readonly { readonly before: R | null; readonly after: R | null }[],
+  io: SettleWriter,
+) => void
+
+export type SettleWriter = Pick<RuleReader, 'get' | 'list'> & {
+  put<R extends Row>(table: TableDef<R>, row: R): void
+  /** Which nodes are there for a reader changed although none of them was written. */
+  moved(): void
 }
 
 export type Part = { readonly id: string; readonly name: string }
@@ -134,6 +152,7 @@ type TableSpec<S extends Shape> = Belonging<RowOf<S>> & {
   readonly throughLink?: (row: RowOf<S>, library: LinkedLibrary) => RowOf<S> | null
   readonly rules?: readonly RowRule<RowOf<S>>[]
   readonly derived?: true
+  readonly settle?: Settle<RowOf<S>>
 }
 
 export function defineTable<S extends Shape>(def: TableSpec<S>): TableDef<RowOf<S>> {
@@ -160,9 +179,10 @@ export function defineTable<S extends Shape>(def: TableSpec<S>): TableDef<RowOf<
     ...(def.throughLink ? { throughLink: def.throughLink } : {}),
     rules: def.rules ?? [],
     derived: def.derived === true,
+    ...(def.settle ? { settle: def.settle } : {}),
   }
-  if (table.derived && (table.rules.length > 0 || table.search)) {
-    throw new Error(`defineTable(${def.name}): a derived table has no rules and no search text`)
+  if (table.derived && (table.rules.length > 0 || table.search || table.settle)) {
+    throw new Error(`defineTable(${def.name}): a derived table has no rules, search text or follow-up writes`)
   }
   return Object.freeze(table)
 }
@@ -214,10 +234,12 @@ export type AnyTable = {
   readonly derived: boolean
   /** The first broken rule's message for this change, or null. */
   readonly brokenRule: (change: RuleChange<Row>, read: RuleReader) => string | null
+  /** `TableDef.settle`. */
+  readonly settle: ((changes: readonly Omit<RuleChange<Row>, 'undoes'>[], io: SettleWriter) => void) | null
 }
 
 export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
-  const { search, shown, within, folder, files } = t
+  const { search, shown, within, folder, files, settle } = t
   const typed = (row: Row | null) => (row === null ? null : t.parse(content(t, row)))
   return {
     name: t.name,
@@ -240,6 +262,13 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
       }
       return null
     },
+    settle: settle
+      ? (changes, io) =>
+          settle(
+            changes.map(({ before, after }) => ({ before: typed(before), after: typed(after) })),
+            io,
+          )
+      : null,
   }
 }
 

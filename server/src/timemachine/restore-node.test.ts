@@ -607,6 +607,8 @@ test('taking a big restore point out lets others in, and several at once do not 
 test('every tracked table that keeps its rows under a node goes back with one of the kinds', () => {
   /** An app's own versions: its repo, what it had live and where its files are (decision 35, not done). */
   const apps = ['_aina_apps', '_aina_app_folders']
+  /** Which row a document belongs to is not the content of either, and does not go back (decision 81). */
+  const links = ['_aina_row_docs']
   const underNode = trackedTables.filter((t) => t.columns.includes('node_id') && t.name !== nodesTable.name)
   const claimed = new Set(restorableKinds.flatMap((k) => historyOf(k)?.tables.map((t) => t.name) ?? []))
   expect(
@@ -614,5 +616,5 @@ test('every tracked table that keeps its rows under a node goes back with one of
       .map((t) => t.name)
       .filter((name) => !claimed.has(name))
       .sort(),
-  ).toEqual(apps.sort())
+  ).toEqual([...apps, ...links].sort())
 })

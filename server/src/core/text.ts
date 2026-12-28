@@ -63,6 +63,8 @@ const words = {
     nodeNotDeleted: '這個節點沒有被刪除，不需要復原',
     parentDeleted: '要放進去的位置已經被刪除',
     afterNotSibling: 'afterId 必須是新父節點底下的節點，或填 null 排第一個',
+    underRowDoc: '資料列的內文底下不能放別的節點',
+    moveRowDoc: '資料列的內文跟著它的資料庫，不能搬走',
     agentCannotCreateProjects: '這個 AI 夥伴沒有建立專案的權限',
     notRestorable: '這種內容不能單獨還原',
     noSuchScreen: '這個動作不能用來讀還原點',
@@ -321,6 +323,7 @@ const words = {
     },
     rules: {
       kind: 'APP、瀏覽器和終端機不能用檢視連結分享',
+      rowDoc: '資料列的內文不能用連結分享',
       libraryOfPage: '只有整個專案的連結能顯示檔案庫',
       other: '整個專案已經有一條連結了。要改成別的內容，請先關閉它',
       tooMany: (max: number) => `一個專案最多 ${max} 條檢視連結。請先關閉不用的，或分享它們的上層頁面`,
@@ -782,6 +785,7 @@ const words = {
     },
   },
   database: {
+    untitledDoc: '未命名',
     defaults: { table: (n: number) => `資料表 ${n}`, name: '名稱', date: '日期', category: '類別', view: '表格' },
     copyOf: (name: string) => `${name} 副本`,
     types: {
@@ -801,6 +805,8 @@ const words = {
       tables:
         '列出專案裡的資料庫和裡面的每一張資料表：表名、編號、欄位和類型、選項、列數、版面，關聯欄多一個 linksTo 說明連到哪張表。views 是版面（viewId、名稱、種類），第一個是預設，用 change_view 改；要在文件裡顯示其中一個，單獨寫一行 ![標題](aina://database/節點編號?view=viewId)。sql 是那張表在 query_sql 裡要寫的名稱，join 是怎麼把有關聯的表接起來的例子。讀寫資料庫之前先讀這個。',
       sql: '用 SQL 查專案裡的資料表，同一個資料庫和不同資料庫的表都可以 JOIN、GROUP BY、用子查詢和視窗函式（SQLite 語法）。表名用 list_tables 的 sql，欄位名稱用雙引號包起來，文字用單引號，例如 SELECT "類別", SUM("金額") AS 合計 FROM "開銷" GROUP BY "類別"。好幾個資料庫有同名的表時寫 "資料庫"."表"，也可以用表的編號。數字欄是 REAL，日期是 2026-04-01 或 2026-04-01T09:30 的文字，勾選是 1 或 0，單選是選項名稱，多選是選項名稱的 JSON 陣列（用 json_each 展開），檔案是檔名的 JSON 陣列，關聯是對方 _row_id 的 JSON 陣列（寫法看 list_tables 的 join），空白是 NULL。每張表都有 _row_id，要修改查到的列，就把它交給 write_rows 的 rowId，basis 用這裡回傳的。只能查，不能寫；一次一句，最多回 500 列，要更多就自己加 LIMIT 和 OFFSET。',
+      addDoc:
+        '讓資料庫的一列有自己的文件，像是一本書的心得或一個地點的筆記。nodeId 是資料庫，rowId 用 query_table 讀到的。markdown 是開頭的內容，可以不給。回傳 docId，之後當一般文件讀寫。一列只有一份，已經有的會退回並告訴你是哪一份。文件的標題就是那一列第一欄的值',
       writeRows:
         '寫入一張資料表的列。table 寫表名或編號，資料庫只有一張表時可以不寫；要一次寫好幾張表用 write_tables。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。關聯寫對方第一欄的文字或 rowId，檔案寫檔名、「資料夾/檔名」或檔案編號，好幾個就用陣列；有同名的會退回並列出編號。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
       writeTables:
@@ -829,6 +835,12 @@ const words = {
       sameOption: '同一個欄位不能有兩個同名的選項',
       stranded: (column: string) => `「${column}」裡還有值，這樣改會讓那些值找不到位置`,
       badView: '版面的設定不正確',
+      rowHasDoc: '這一列已經有內文。要先刪掉內文',
+      rowDocIs: (docId: string) => `這一列已經有內文：${docId}`,
+      badRowDoc: '資料列的內文要是它資料庫底下的文件',
+      tooManyRowDocs: (n: number) => `一個資料庫最多 ${n} 份內文`,
+      rowDocWritten: '這份內文在建立之後又有人寫了東西，不能當作沒建立過。請改用刪除',
+      rowDocTitle: (column: string) => `這份文件的標題是「${column}」欄的值，它不是文字或網址欄，要在資料庫裡改`,
       lastView: '這是最後一個版面，不能刪除',
       badTable: '資料表的設定不正確',
       noTable: '要寫入的資料表已經不存在',
@@ -1312,6 +1324,7 @@ const words = {
       list_tables: '列出資料表',
       query_sql: '用 SQL 查詢',
       list_events: '列出行程',
+      add_row_doc: '為資料列新增文件',
       write_rows: '寫入資料列',
       change_schema: '修改欄位',
       change_tables: '修改資料表',

@@ -13,6 +13,7 @@ import {
 } from '../core/errors'
 import { asRev, type ChangeId, type NodeId, newId, type Rev, type TaskId } from '../core/ids'
 import { nodesTable } from '../core/nodes'
+import { rowDocsMoved, rowDocTables } from '../core/row-docs'
 import {
   type AnyTable,
   type Cell,
@@ -22,6 +23,7 @@ import {
   keyValues,
   type Row,
   type RuleReader,
+  type SettleWriter,
   type Stamped,
   sameContent,
   type TableDef,
@@ -96,6 +98,8 @@ type Touched = {
   /** The row as this transaction last left it. Every write goes through `raw`, so nothing has to read it back. */
   after: Stamped<Row> | null
   undoes: number | null
+  /** Written only because of another row (core/table.ts Settle): not the caller's, so not in the receipt. */
+  settled: boolean
 }
 
 /**
@@ -106,7 +110,7 @@ type Touched = {
 export type Basis = Rev | 'unchecked'
 
 /** The tables that decide what a view shows of the others. */
-const deciding: ReadonlySet<string> = new Set([nodesTable.name, libraryTables.appFolders])
+const deciding: ReadonlySet<string> = new Set([nodesTable.name, libraryTables.appFolders, rowDocTables.docs])
 
 /** Thrown to roll back a dry run after the receipt is computed. */
 const dryRunRollback = Symbol('dry run')
@@ -151,6 +155,7 @@ export function commit<T>(
   const own = new Set<number>()
   const { app } = handle.visibility
   let detail: ChangeDetail | null = null
+  let settling = false
 
   const touch = (table: AnyTable, keyCells: Cell[]): Touched => {
     const key = JSON.stringify(keyCells)
@@ -163,7 +168,7 @@ export function commit<T>(
         db.get<{ rev: number }>('SELECT rev FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [table.name, key])
           ?.rev ??
         0
-      t = { table, keyCells, key, before, version, written: false, after: before, undoes: null }
+      t = { table, keyCells, key, before, version, written: false, after: before, undoes: null, settled: settling }
       touched.set(id, t)
     }
     return t
@@ -261,50 +266,74 @@ export function commit<T>(
     },
   }
 
+  /** Rows that ended where they started were not written, and keep the version they had. */
+  const dropUnchanged = () => {
+    for (const t of touched.values()) {
+      if (!t.written || !sameContent(t.table, t.before, t.after)) continue
+      if (t.after && t.before)
+        db.run(`UPDATE ${t.table.name} SET _rev = ? WHERE ${whereKey(t.table)}`, [t.before._rev, ...t.keyCells])
+      t.written = false
+    }
+  }
+
+  const settle = () => {
+    const changed = new Map<AnyTable['name'], { table: AnyTable; changes: Pick<Touched, 'before' | 'after'>[] }>()
+    for (const t of touched.values()) {
+      if (!t.written || !t.table.settle) continue
+      const of = changed.get(t.table.name) ?? { table: t.table, changes: [] }
+      of.changes.push({ before: t.before, after: t.after })
+      changed.set(t.table.name, of)
+    }
+    if (changed.size === 0) return
+    const io: SettleWriter = {
+      get: ruleReader.get,
+      list: ruleReader.list,
+      put: (table, row) => raw.put(eraseTable(table), row),
+      moved: () => {
+        db.run(
+          'INSERT INTO _aina_node_revs (node_id, rev) VALUES (?, ?) ON CONFLICT (node_id) DO UPDATE SET rev = excluded.rev',
+          [rowDocsMoved, rev],
+        )
+      },
+    }
+    settling = true
+    for (const { table, changes } of changed.values()) {
+      const rows = changes.map(({ before, after }) => ({
+        before: before && content(table, before),
+        after: after && content(table, after),
+      }))
+      table.settle?.(rows, io)
+    }
+    settling = false
+    dropUnchanged()
+  }
+
   let dry: Committed<T> | null = null
   const finish = (value: T): Committed<T> => {
-    const rows: RowChange[] = []
-    const receiptRows: ChangeReceipt['rows'][number][] = []
-    for (const t of touched.values()) {
-      if (!t.written) continue
-      const { after } = t
-      if (sameContent(t.table, t.before, after)) {
-        if (after && t.before)
-          db.run(`UPDATE ${t.table.name} SET _rev = ? WHERE ${whereKey(t.table)}`, [t.before._rev, ...t.keyCells])
-        t.written = false
-        continue
-      }
-      const holder = after ?? t.before
-      rows.push({
-        table: t.table.name,
-        key: t.key,
-        node: holder ? t.table.nodeOf(holder) : null,
-        before: t.before ? content(t.table, t.before) : null,
-        after: after ? content(t.table, after) : null,
-      })
-      if (receiptRows.length < receiptRowsMax) {
-        receiptRows.push({
-          table: t.table.name,
-          key: t.keyCells,
-          op: !t.before ? 'insert' : !after ? 'delete' : 'update',
-        })
-      }
-    }
-    if (rows.length === 0) return { value, receipt: null }
+    dropUnchanged()
+    if (![...touched.values()].some((t) => t.written)) return { value, receipt: null }
 
     // Visibility comes first, so nothing below (conflict rows, rule messages) can describe a row this
     // handle may not see. A row may be changed or depended on only if its node was reachable before
     // the write (trash counts, agent-hidden does not); a new row only if it lands on a visible node, or on
     // one this write itself trashes, as undoing a restore does: it could have come first just as well.
     const end = createView(db, handle.visibility)
+    // An app may add a row's document where it may write the database, and never changes one that was there.
+    const appMayWrite = (node: NodeId) => {
+      const doc = end.view.rowDoc(node) ?? startView.view.rowDoc(node)
+      if (!doc) return app?.nodes.get(node) === 'write'
+      const made = touched.get(`${nodesTable.name}\u0000${JSON.stringify([node])}`)
+      return made !== undefined && made.before === null && app?.nodes.get(doc.databaseId) === 'write'
+    }
     const landsOn = (node: NodeId) =>
       end.view.findNode(node) !== null || (startView.view.findNode(node) !== null && end.reachable(node))
     for (const t of touched.values()) {
       const row = t.before ?? t.after
       const node = row ? t.table.nodeOf(row) : null
       // An app writes only where it declared it would, and in the library only from its own folder to it.
-      if (app !== null && t.written && node !== null && app.nodes.get(node) !== 'write') {
-        throw new Abort(app.nodes.has(node) ? { code: 'not_allowed', message: text.apps.rules.notDeclared } : notFound)
+      if (app !== null && t.written && node !== null && !appMayWrite(node)) {
+        const known = app.nodes.has(node) || startView.view.findNode(node) !== null
+        throw new Abort(known ? { code: 'not_allowed', message: text.apps.rules.notDeclared } : notFound)
       }
       if (app !== null && t.written && node === null) {
         const own = (row: Row | null, view: ReadView) => {
@@ -337,6 +366,31 @@ export function commit<T>(
       }
       if (stale.length) throw new Abort({ code: 'conflict', message: text.errors.conflict, basis, rows: stale })
     }
+
+    settle()
+
+    const rows: RowChange[] = []
+    const receiptRows: ChangeReceipt['rows'][number][] = []
+    for (const t of touched.values()) {
+      if (!t.written) continue
+      const holder = t.after ?? t.before
+      rows.push({
+        table: t.table.name,
+        key: t.key,
+        node: holder ? t.table.nodeOf(holder) : null,
+        before: t.before ? content(t.table, t.before) : null,
+        after: t.after ? content(t.table, t.after) : null,
+      })
+      if (!t.settled && receiptRows.length < receiptRowsMax) {
+        receiptRows.push({
+          table: t.table.name,
+          key: t.keyCells,
+          op: !t.before ? 'insert' : !t.after ? 'delete' : 'update',
+        })
+      }
+    }
+    // Everything the caller wrote may have been put back by what follows from it.
+    if (rows.length === 0) return { value, receipt: null }
 
     const broken: BrokenRule[] = []
     for (const t of touched.values()) {
@@ -406,7 +460,7 @@ export function commit<T>(
       changeId: record.id,
       rev,
       dryRun: meta.dryRun,
-      total: rows.length,
+      total: rows.length - [...touched.values()].filter((t) => t.written && t.settled).length,
       rows: receiptRows,
     }
     if (meta.dryRun) {

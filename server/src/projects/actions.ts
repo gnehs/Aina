@@ -1,4 +1,5 @@
 import { defineAction } from '../actions/define'
+import type { NodeId } from '../core/ids'
 import { IconSchema, ProjectIdSchema, SectionIdSchema, TitleSchema, z } from '../core/schema'
 import { sampleKinds } from '../core/starters'
 import { text } from '../core/text'
@@ -128,20 +129,30 @@ export const getProject = defineAction({
   scope: 'project',
   effect: 'read',
   role: 'view',
-  input: z.object({ projectId: ProjectIdSchema }),
+  input: z.object({
+    projectId: ProjectIdSchema,
+    /** Also the documents of database rows (decision 81), each saying its row. There can be thousands. */
+    rowDocs: z.boolean().default(false),
+  }),
   example: { projectId: 'prj_01JEXAMPLE0000000000000000' },
-  run: (view, _input, ctx) => ({
+  run: (view, input, ctx) => ({
     project: { ...ctx.project, role: ctx.role },
     basis: view.basis(),
-    tree: view.nodes().map((n) => ({
-      id: n.id,
-      parentId: n.parent_id,
-      kind: n.kind,
-      title: n.title,
-      icon: n.icon,
-      pos: n.pos,
-      rev: n._rev,
-    })),
+    tree: view.nodes().flatMap((n) => {
+      const doc = view.rowDoc(n.id as NodeId)
+      if (doc && !input.rowDocs) return []
+      const row = doc?.tableId ? { id: doc.rowId, tableId: doc.tableId } : null
+      return {
+        id: n.id,
+        parentId: n.parent_id,
+        kind: n.kind,
+        title: n.title,
+        icon: n.icon,
+        pos: n.pos,
+        rev: n._rev,
+        ...(row && { row }),
+      }
+    }),
   }),
 })
 

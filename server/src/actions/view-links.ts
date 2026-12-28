@@ -62,6 +62,8 @@ export function createViewLinks({ aina, stores, siteUrl, gate }: Deps) {
       const node = nodeId && h.view().node(nodeId)
       if (node && closedKinds.has(node.kind)) fail.notAllowed(text.viewLinks.rules.kind)
       if (node && library) fail.notAllowed(text.viewLinks.rules.libraryOfPage)
+      // A link would show nothing of it (decision 81).
+      if (nodeId && h.view().rowDoc(nodeId)) fail.notAllowed(text.viewLinks.rules.rowDoc)
       const { actor } = h.session
       if (actor.kind !== 'human') return fail.notFound()
       const links = aina.viewLinks.of(h.project.id)

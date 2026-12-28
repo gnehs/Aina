@@ -25,7 +25,14 @@ import {
 import { pushRemove, pushRenew, pushSeen, pushSetKind, pushSettings, pushSubscribe, pushTest } from './account/push'
 import type { ActionDef, VisitorRead } from './actions/define'
 import { registerFileRefs } from './actions/file-refs'
-import { nodeTable, registerKindHistories, registerNodeInit, registerPartName } from './actions/kinds'
+import {
+  nodeTable,
+  registerDocContent,
+  registerKindHistories,
+  registerNodeInit,
+  registerPartName,
+  registerRowDocRename,
+} from './actions/kinds'
 import {
   clearMapCache,
   closeAddress,
@@ -167,8 +174,9 @@ import {
 } from './kinds/database/actions'
 import { calendarEvents, listEvents, showOnCalendar } from './kinds/database/calendar'
 import { findTable, findView, initDatabase } from './kinds/database/load'
+import { addRowDoc, renameRowDoc } from './kinds/database/row-docs'
 import { listTables, querySql } from './kinds/database/sql'
-import { dbColumnsTable, dbRowsTable, dbTablesTable, dbViewsTable } from './kinds/database/tables'
+import { dbColumnsTable, dbRowsTable, dbTablesTable, dbViewsTable, rowDocsTable } from './kinds/database/tables'
 import {
   deleteBlocks,
   docBlocks,
@@ -178,6 +186,7 @@ import {
   replaceBlock,
   replaceSpan,
 } from './kinds/doc/actions'
+import { docContent } from './kinds/doc/content'
 import { docBlocksTable } from './kinds/doc/tables'
 import {
   cancelUpload,
@@ -408,6 +417,7 @@ export const actions: readonly ActionDef[] = [
   listTables,
   querySql,
   writeRowsAction,
+  addRowDoc,
   saveRows,
   changeSchemaAction,
   changeTablesAction,
@@ -544,6 +554,8 @@ registerPartName('database', (view, nodeId, id) => {
   const table = findTable(view, id)
   return table?.nodeId === nodeId ? table.name : (findView(view, nodeId, id)?.name ?? null)
 })
+registerRowDocRename(renameRowDoc)
+registerDocContent(docContent)
 registerNodeInit('app', initApp)
 registerFileRefs(refsOfFiles, mimeOfVersion)
 
@@ -621,6 +633,7 @@ export const trackedTables: readonly AnyTable[] = [
   eraseTable(dbTablesTable),
   eraseTable(dbRowsTable),
   eraseTable(dbViewsTable),
+  eraseTable(rowDocsTable),
   eraseTable(filesTable),
   eraseTable(versionsTable),
   eraseTable(appFoldersTable),
@@ -770,6 +783,7 @@ export const contracted = {
   'database.tables': listTables,
   'database.sql': querySql,
   'database.write_rows': writeRowsAction,
+  'database.add_doc': addRowDoc,
   'database.save_rows': saveRows,
   'database.change_schema': changeSchemaAction,
   'database.change_tables': changeTablesAction,

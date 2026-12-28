@@ -13,6 +13,8 @@ export type SearchHit = {
   readonly nodeId: string | null
   /** The node's title, or the file's name. */
   readonly title: string
+  /** For the document of a database row: the database it is in. */
+  readonly database?: { readonly id: string; readonly title: string }
   /** Set when the words are in the node's content (a doc's paragraph) rather than its title. */
   readonly match: {
     readonly table: string
@@ -91,7 +93,13 @@ export function searchProjects(
       }
       const node = view.findNode(hit.node)
       if (!node) continue
-      const base = { ...project, nodeId: node.id, title: node.title }
+      const doc = view.rowDoc(hit.node)
+      const database = doc && view.findNode(doc.databaseId)
+      const base = {
+        ...{ ...project, nodeId: node.id, title: node.title },
+        // The document of a row is in no list of pages, so where it belongs is said (decision 81).
+        ...(database && { database: { id: database.id, title: database.title } }),
+      }
       if (!table || table.name === nodesTable.name || !table.searchOf) {
         titles.push({ ...base, match: null, relevance: relevance(node.title, query), order: '' })
         continue

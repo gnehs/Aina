@@ -66,6 +66,8 @@ const words = {
     nodeNotDeleted: 'This node isn’t deleted, so there’s nothing to restore',
     parentDeleted: 'The place to put it in has been deleted',
     afterNotSibling: 'afterId has to be a node under the new parent, or null to put it first',
+    underRowDoc: 'Nothing can be put under the document of a row',
+    moveRowDoc: 'The document of a row stays with its database and can’t be moved',
     agentCannotCreateProjects: 'This agent isn’t allowed to create projects',
     notRestorable: 'This kind of content can’t be restored on its own',
     noSuchScreen: 'This action can’t be used to read a restore point',
@@ -364,6 +366,7 @@ const words = {
     },
     rules: {
       kind: 'Apps, browsers and terminals can’t be shared with a view link',
+      rowDoc: 'The document of a database row can’t be shared by link',
       libraryOfPage: 'Only a link to the whole project can show Files',
       other: 'The whole project already has a link. To show something else, close that one first',
       tooMany: (max: number) =>
@@ -933,6 +936,7 @@ const words = {
     },
   },
   database: {
+    untitledDoc: 'Untitled',
     defaults: {
       table: (n: number) => `Table ${n}`,
       name: 'Name',
@@ -958,6 +962,8 @@ const words = {
       tables:
         'List the databases in a project and every table in them: name, id, columns and their types, options, number of rows and views. Relation columns also have linksTo, which says which table they link to. views are the table’s views (viewId, name, type). The first is the default. Change them with change_view. To show one in a document, write ![title](aina://database/nodeId?view=viewId) on a line of its own. sql is the name to use for the table in query_sql, and join is an example of how to join related tables. Read this before reading or writing a database.',
       sql: 'Query a project’s tables with SQL. Tables in the same database or in different ones can be used with JOIN, GROUP BY, subqueries and window functions (SQLite syntax). Use the sql name from list_tables for tables, double quotes around column names and single quotes around text, for example SELECT "Category", SUM("Amount") AS total FROM "Expenses" GROUP BY "Category". When several databases have a table with the same name, write "Database"."Table", or use the table’s id. Number columns are REAL. Dates are text like 2026-04-01 or 2026-04-01T09:30. Checkboxes are 1 or 0. Select is the option’s name. Multi-select is a JSON array of option names (expand it with json_each). Files are a JSON array of file names. Relations are a JSON array of the other rows’ _row_id (see join in list_tables for how to write it). Blank is NULL. Every table has _row_id. To change a row you found, pass it as rowId to write_rows, with the basis returned here. This can only read, not write. One statement at a time, at most 500 rows. For more, add your own LIMIT and OFFSET.',
+      addDoc:
+        'Give one row of a database a document of its own, such as notes on a book or a place. nodeId is the database and rowId is the one query_table returns. markdown is what it starts with, and may be left out. Returns a docId, which is read and written like any document. A row has only one: asking again is refused and says which it is. The title of the document is the value of the row’s first column',
       writeRows:
         'Write rows of one table. table is the table’s name or id, and can be left out when the database has only one table. To write several tables at once, use write_tables. An item in rows without rowId adds a row, and one with a rowId read from query_table changes that row. cells is “column name: value”. Only the columns you include are changed, and null clears the cell. Write dates as 2026-04-01 or 2026-04-01T09:30 (local time, no time zone conversion), numbers as numbers, checkboxes as true or false, select as the option’s name, and multi-select as an array of option names. For relations, write the text in the other row’s first column or its rowId. For files, write the file name, “folder/file name” or the file id. Use an array for several. If several have the same name, the write is refused and their ids are listed. Values of select and multi-select have to be existing options. To add missing options along the way, set addOptions: true. after says which row to put new ones after (null is the very top). Without it, they go at the end. deletes has the rowIds to delete. The whole batch succeeds or is refused together. If someone changed the same row, or a column you use, after you read it, the write is refused. Run query_table again before writing.',
       writeTables:
@@ -987,6 +993,14 @@ const words = {
       sameOption: 'A column can’t have two options with the same name',
       stranded: (column: string) => `“${column}” still has values, and this change would leave them with no place`,
       badView: 'The settings of the view aren’t valid',
+      rowHasDoc: 'This row already has a document. Delete the document first',
+      rowDocIs: (docId: string) => `This row already has a document: ${docId}`,
+      badRowDoc: 'The document of a row has to be a document under its database',
+      tooManyRowDocs: (n: number) => `A database can have at most ${n} row documents`,
+      rowDocWritten:
+        'Something was written in this document after it was made, so its making can’t be undone. Delete it instead',
+      rowDocTitle: (column: string) =>
+        `The title of this document is the value of “${column}”, which is not a text or URL column. Change it in the database`,
       lastView: 'This is the last view, so it can’t be deleted',
       badTable: 'The settings of the table aren’t valid',
       noTable: 'The table to write to no longer exists',
@@ -1526,6 +1540,7 @@ const words = {
       list_tables: 'List tables',
       query_sql: 'Query with SQL',
       list_events: 'List events',
+      add_row_doc: 'Add a document to a row',
       write_rows: 'Write rows',
       change_schema: 'Change columns',
       change_tables: 'Change tables',

@@ -17,6 +17,7 @@ import {
   dbTablesTable,
   dbViewsTable,
   liveTable,
+  rowDocsTable,
   type StoredTable,
   tableNameKey,
   toColumn,
@@ -261,3 +262,13 @@ export const putColumn = (tx: WriteTx, table: DbTable, c: StoredColumn): void =>
     config: configJson(c),
     pos: c.pos,
   })
+
+/** The documents the rows of a database have, as far as this caller may read them. */
+export function loadRowDocs(view: ReadView, nodeId: NodeId): ReadonlyMap<string, NodeId> {
+  const mapped = view.list(rowDocsTable, { node_id: nodeId })
+  return new Map(
+    mapped.flatMap(({ row_id, doc_id }) =>
+      view.rowDoc(doc_id as NodeId)?.databaseId === nodeId ? [[row_id, doc_id as NodeId] as const] : [],
+    ),
+  )
+}

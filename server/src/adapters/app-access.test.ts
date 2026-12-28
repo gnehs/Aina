@@ -526,7 +526,14 @@ test('what visitors may reach is named one by one, and each thing only when the 
   ])
   const scope = visitorScope(project, page, { read: [doc, sheet], write: [trips], files: true, sites: [] }, agreed)
   // Whoever gives an app more to reach finds out here whether visitors get it. They do not by themselves.
-  expect(scope).toStrictEqual({ project, page: null, nodes: new Map([[doc, 'read']]), files: true, preview: true })
+  expect(scope).toStrictEqual({
+    project,
+    page: null,
+    nodes: new Map([[doc, 'read']]),
+    files: true,
+    preview: true,
+    visitor: true,
+  })
   const files = agreedTo([{ kind: 'own', id: 'own', name: '它的檔案' }])
   expect(visitorScope(project, page, { read: [doc], write: [], files: true, sites: [] }, files)).toStrictEqual({
     project,
@@ -534,6 +541,7 @@ test('what visitors may reach is named one by one, and each thing only when the 
     nodes: new Map(),
     files: false,
     preview: true,
+    visitor: true,
   })
 })
 

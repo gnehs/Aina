@@ -54,6 +54,7 @@ export const toolGroups: Readonly<Record<string, readonly string[]>> = {
     'list_events',
     'write_rows',
     'write_tables',
+    'add_row_doc',
     'change_schema',
     'change_tables',
     'change_view',
