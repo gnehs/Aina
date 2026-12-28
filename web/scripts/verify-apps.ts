@@ -644,7 +644,7 @@ async function making() {
       const [, name, how] = li.children
       if (!name || !how) throw new Error('a row has a name and what is done with it')
       name.textContent = '家庭旅行推薦｜一月關西限定活動與空檔提案，還有下雨天的備案'
-      how.insertAdjacentHTML('afterend', '<span class="badge">新增</span>')
+      how.insertAdjacentHTML('afterend', '<span class="aina-badge" data-tone="accent">新增</span>')
     })
     // The dialog is made as narrow as on a phone, and not the window: that would put another page there.
     for (const width of ['358px', '']) {

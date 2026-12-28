@@ -185,15 +185,6 @@
   gap: 6px;
 }
 
-.item-icon {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  color: var(--aina-icon-strong);
-  flex: none;
-}
-
 .fact-list {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

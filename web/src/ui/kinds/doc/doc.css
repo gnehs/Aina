@@ -630,9 +630,8 @@
 
 .doc-clash {
   padding: 14px 16px;
-  border: 1px solid color-mix(in oklab, var(--aina-warning) 45%, var(--aina-paper));
-  border-radius: var(--aina-radius-l);
-  background: color-mix(in oklab, var(--aina-warning) 7%, var(--aina-paper));
+  border-radius: var(--aina-radius-m);
+  background: color-mix(in oklab, var(--aina-warning) 9%, var(--aina-paper));
 }
 
 .doc-clash-title {

@@ -167,7 +167,7 @@ APP 不自己決定，跟著 Aina。
 
 只有 Aina 用、APP 用不到的元件在 `web/src/ui/parts/`：頭貼、「請你決定」、AI 夥伴修改的旁註、設定列、載入中的灰塊。它們的嫩葉色和灰框也在那裡，不寫進元件目錄。展示頁是 `bun run --cwd web gallery`。
 
-還沒搬的，由改那個畫面的人一起換：`auth.css` 的 `.item*`、`.badge`、`.check-row`、`.notice-box`、`.choice*`，以及 `Sidebar` 的 `.tooltip`。
+還沒搬的，由改那個畫面的人一起換：`auth.css` 的 `.item*`、`.check-row`、`.notice-box`、`.choice*`，以及 `Sidebar` 的 `.tooltip`。
 
 每一步都在同一個 commit 刪掉舊樣式，不留兩套。側邊欄的樹、標題列、命令面板、試算表、資料庫格子和編輯器是 Aina 才有的東西，不放進 `@aina/ui`。
 

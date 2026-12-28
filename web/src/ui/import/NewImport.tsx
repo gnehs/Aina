@@ -265,7 +265,7 @@ export function NewImport({
 
         {preview.busy ? <Working label={answer ? t.updating : t.reading} /> : null}
         {(refused ?? preview.error ?? problem ?? none ?? (elsewhere ? t.fixTab(elsewhere.name) : null)) ? (
-          <p className="callout warning import-problem" role="alert">
+          <p className="aina-notice import-problem" data-tone="warning" role="alert">
             {refused ?? preview.error ?? problem ?? none ?? (elsewhere ? t.fixTab(elsewhere.name) : null)}
             {preview.retry && !problem && !refused ? (
               <Button small onClick={preview.again}>

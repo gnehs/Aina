@@ -337,10 +337,6 @@
     margin-block-start: 8px;
   }
 
-  & .callout {
-    margin: 0;
-  }
-
   /* A list of rows that starts a page has nothing to be told apart from. */
   & > .details-actions:first-of-type:not(.app-live + *) {
     padding-block-start: 0;
@@ -689,6 +685,10 @@
 
   & p {
     margin: 0;
+  }
+
+  & .aina-notice {
+    margin-block: 4px 8px;
   }
 }
 

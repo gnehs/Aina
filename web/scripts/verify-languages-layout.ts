@@ -111,7 +111,7 @@ function look(width: number): { found: Finding[]; seenAny: boolean } {
     return false
   }
   const holder =
-    'button, a[class], [role="tab"], [role="button"], [role="menuitem"], [role="option"], label, th, .badge, select'
+    'button, a[class], [role="tab"], [role="button"], [role="menuitem"], [role="option"], label, th, .aina-badge, select'
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const el = node.parentElement
@@ -139,7 +139,7 @@ function look(width: number): { found: Finding[]; seenAny: boolean } {
     if (box.right > held.right + 1 || box.left < held.left - 1 || box.bottom > held.bottom + 2)
       say('spills', control, node.nodeValue)
     const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top / 4)))
-    if (lines.size > 1 && control.matches('button, [role="tab"], .badge')) say('wraps', control, node.nodeValue)
+    if (lines.size > 1 && control.matches('button, [role="tab"], .aina-badge')) say('wraps', control, node.nodeValue)
   }
   // Two sentences put together with nothing between them, which only a language with spaces shows.
   if (document.documentElement.lang === 'en')

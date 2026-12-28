@@ -55,7 +55,7 @@ h1,h2,p{margin:0}
 .field-hint{font-size:13px;line-height:1.5;color:var(--ink-muted)}
 .field-error{font-size:13px;line-height:1.5;color:var(--danger)}
 .input{width:100%;min-height:42px;padding:0 12px;border:1px solid var(--edge);border-radius:7px;background:var(--paper);color:var(--ink);font:inherit;font-size:16px;transition:border-color 120ms ease}
-.input:focus-visible{outline:2px solid transparent;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.input:focus-visible{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .input[aria-invalid]{border-color:var(--danger)}
 .input[readonly]{border-color:var(--line);background:var(--paper-sidebar);color:var(--ink-muted)}
 .button{display:inline-flex;align-items:center;justify-content:center;width:100%;min-height:42px;padding:0 14px;border:1px solid var(--edge);border-radius:7px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px;font-weight:500;text-decoration:none;cursor:pointer;touch-action:manipulation;transition:background-color 120ms ease}

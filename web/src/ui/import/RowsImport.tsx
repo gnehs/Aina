@@ -58,7 +58,7 @@ export function IntoDatabase({
           {tables.status === 'loading' ? (
             <Working label={t.reading} />
           ) : (
-            <p className="callout warning import-problem" role="alert">
+            <p className="aina-notice import-problem" data-tone="warning" role="alert">
               {tables.status === 'missing' ? text.database.gone : text.database.loadFailed}
             </p>
           )}
@@ -240,7 +240,7 @@ function RowsImport({
 
         {source.busy || database.phase === 'loading' ? <Working label={head ? t.updating : t.reading} /> : null}
         {problem ? (
-          <p className="callout warning import-problem" role="alert">
+          <p className="aina-notice import-problem" data-tone="warning" role="alert">
             {problem}
             {source.retry || plan.retry ? (
               <Button small onClick={() => (source.retry ? source.again() : plan.again())}>
