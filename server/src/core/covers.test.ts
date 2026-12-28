@@ -1,0 +1,36 @@
+import { expect, test } from 'bun:test'
+import { colorOf, coverColorNames, coverColors, coverInks } from './covers'
+import { newId } from './ids'
+
+const light = (hex: string) => {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5]
+    .map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: string, b: string) => {
+  const [low = 0, high = 0] = [light(a), light(b)].sort((x, y) => x - y)
+  return (high + 0.05) / (low + 0.05)
+}
+
+test('all words on a cover can be read, and its shapes made out, in every colour', () => {
+  for (const name of coverColorNames) {
+    const { deep, main, pale } = coverColors[name]
+    const words = [
+      ['#ffffff', deep],
+      [pale, deep],
+      [coverInks.ink, pale],
+      [coverInks.muted, pale],
+    ] as const
+    for (const [ink, ground] of words) expect([name, ink, contrast(ink, ground) >= 4.5]).toEqual([name, ink, true])
+    // The large icon is there for its looks. White on `main` is what tells one app from another.
+    expect([name, contrast('#ffffff', main) >= 3.5, contrast(main, pale) >= 3]).toEqual([name, true, true])
+  }
+})
+
+test('an app that names no colour has one that comes from its node, and all of them are used', () => {
+  const nodes = Array.from({ length: 600 }, () => newId.node())
+  for (const node of nodes) expect(colorOf(node, undefined)).toBe(colorOf(node, { line: 'x' }))
+  expect(new Set(nodes.map((n) => colorOf(n, undefined))).size).toBe(coverColorNames.length)
+  expect(colorOf(nodes[0] ?? newId.node(), { color: 'pink' })).toBe('pink')
+})

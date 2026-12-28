@@ -53,7 +53,8 @@ RUN cd ui/node_modules/lucide-react/dist && rm -rf cjs umd && find . -name '*.ma
 # The big packages that move seldom, apart from the rest: another dependency does not fetch them again.
 FROM prod-deps AS prod-layers
 RUN mkdir -p /big/.bun && cd node_modules/.bun \
-	&& mv @univerjs+* lucide-react@* exceljs@* docx@* esbuild-wasm@* /big/.bun/
+	&& mv @univerjs+* lucide-react@* exceljs@* docx@* esbuild-wasm@* \
+		@fontsource-variable+* @takumi-rs+* twemoji-colr-font@* /big/.bun/
 
 # The files of the web app that name no other file of it: languages, icons, hyphenation. A change to the
 # app renames what imports it, and these keep their names, so they are fetched only when they change.

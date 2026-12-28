@@ -154,3 +154,5 @@ Rather not get up at 3 a.m. to restart a server? A cloud version isn’t open ye
 Aina is licensed under the [MIT license](LICENSE). The packages it uses have their own licenses.
 
 The icons of pages and projects come from [Solar Icons](https://solar-icons.dev), drawn by [480 Design](https://www.figma.com/community/file/1166831539721848736) and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The package is MIT licensed. Aina uses only the solid (Bold) style, with coordinates rounded to two decimal places.
+
+The covers of apps are drawn with [Takumi](https://takumi.kane.tw) (MIT or Apache-2.0) in [Noto Sans](https://fonts.google.com/noto) ([SIL Open Font License](https://openfontlicense.org)). Their emoji come from [Twemoji](https://github.com/jdecked/twemoji) by Twitter and other contributors, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and packaged as a font by [twemoji-colr-font](https://www.npmjs.com/package/twemoji-colr-font).

@@ -128,3 +128,5 @@ docker compose logs aina
 Aina 以 [MIT](LICENSE) 授權。用到的套件依各自的授權。
 
 頁面和專案的圖示來自 [Solar Icons](https://solar-icons.dev)，圖案由 [480 Design](https://www.figma.com/community/file/1166831539721848736) 設計，以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授權，套件是 MIT 授權。Aina 只用其中的實心（Bold）樣式，並把座標四捨五入到小數第二位。
+
+APP 的封面用 [Takumi](https://takumi.kane.tw)（MIT 或 Apache-2.0）畫，字型是 [Noto Sans](https://fonts.google.com/noto)（[SIL Open Font License](https://openfontlicense.org)）。表情符號來自 Twitter 和其他貢獻者的 [Twemoji](https://github.com/jdecked/twemoji)，以 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授權，由 [twemoji-colr-font](https://www.npmjs.com/package/twemoji-colr-font) 做成字型。

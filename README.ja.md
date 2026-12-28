@@ -128,3 +128,5 @@ docker compose logs aina
 Ainaは[MITライセンス](LICENSE)です。使っているパッケージには、それぞれのライセンスがあります。
 
 ページとプロジェクトのアイコンは、[480 Design](https://www.figma.com/community/file/1166831539721848736)による[Solar Icons](https://solar-icons.dev)で、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)で提供されています。パッケージはMITライセンスです。Ainaでは塗りつぶし（Bold）のスタイルだけを使い、座標を小数点以下2桁に丸めています。
+
+アプリのカバーは[Takumi](https://takumi.kane.tw)（MITまたはApache-2.0）で描き、フォントは[Noto Sans](https://fonts.google.com/noto)（[SIL Open Font License](https://openfontlicense.org)）です。絵文字はTwitterとほかの貢献者による[Twemoji](https://github.com/jdecked/twemoji)で、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)で提供され、[twemoji-colr-font](https://www.npmjs.com/package/twemoji-colr-font)がフォントにしたものです。

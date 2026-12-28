@@ -92,6 +92,7 @@ describe('out of reach for a child', () => {
     expect(children).toEqual([
       'account/avatar/child.ts',
       'apps/build-child.ts',
+      'apps/drawing/child.ts',
       'exports/child.ts',
       'imports/child.ts',
       'isolate/trial-child.ts',
