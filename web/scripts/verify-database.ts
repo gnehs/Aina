@@ -1254,6 +1254,26 @@ async function seenByOthers(port: number) {
       }
       await page.locator('.db-scroll').evaluate((el) => el.scrollTo({ top: 0 }))
       await (await cell(page, 1, '名稱')).click()
+      await page.keyboard.press(`${mod}+A`)
+      await page.keyboard.type('打到一半')
+      /** Moves there as the scroll bar does, and says how much of the screen has no rows once the next frame is drawn. */
+      const land = (part: number) =>
+        page.locator('.db-scroll').evaluate(async (el, part) => {
+          const whole = el.scrollHeight
+          el.scrollTop = (whole - el.clientHeight) * part
+          await new Promise((r) => requestAnimationFrame(() => setTimeout(r)))
+          const box = el.getBoundingClientRect()
+          let bare = 0
+          for (let y = box.top + 45; y < box.bottom - 45; y += 10)
+            if (!document.elementFromPoint(box.left + 400, y)?.closest('.db-body .db-row')) bare++
+          return { bare, moved: el.scrollHeight - whole }
+        }, part)
+      for (const part of [0.5, 1, 0.3, 0]) {
+        const { bare, moved } = await land(part)
+        assert(bare === 0 && moved === 0, `at ${part} of the way: ${bare} places without a row, ${moved} px longer`)
+      }
+      const typed = await page.evaluate(() => (document.activeElement as HTMLTextAreaElement | null)?.value)
+      assert(typed === '打到一半', `what was being typed is still there: ${typed}`)
       await page.keyboard.press('Escape')
       await page.keyboard.press(`${mod}+ArrowDown`)
       await until('focus on the last row', async () => (await focusedAt(page)) === '10000|名稱')

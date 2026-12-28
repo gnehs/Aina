@@ -4,7 +4,17 @@
 
 import { AinaIcon } from '@aina/ui'
 import { MenuContextTrigger, MenuTrigger } from '@ui-sdk/react/menu'
-import { type KeyboardEvent, type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  memo,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { flushSync } from 'react-dom'
 import { actorShortName } from '../../../../server/src/core/actor'
 import { actorName } from '../../state/feedback'
 import type { AppFolder } from '../../state/files'
@@ -15,6 +25,7 @@ import { absoluteTime, fileSize, relativeTime } from '../format'
 import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon } from '../icons'
+import { useLines } from '../lines'
 import { ActorAvatar } from '../parts'
 import { FileIcon } from './fileIcon'
 import { fileMenu } from './fileMenu'
@@ -25,7 +36,8 @@ const NARROW = 560
 /** From here on there is room for who added each. */
 const ROOM_FOR_WHO = 720
 const ROW = { wide: 38, coarse: 48, narrow: 60 } as const
-const OVERSCAN = 8
+/** Rows on each side of the visible ones, on average. */
+const SPARE = 8
 
 export type Selection = { readonly keys: ReadonlySet<string>; readonly active: string | null; readonly anchor: number }
 export const noSelection: Selection = { keys: new Set(), active: null, anchor: 0 }
@@ -65,26 +77,27 @@ export function FileList(props: ListProps) {
   // Held as state: the menu's trigger can replace the elements inside it, and what is measured must follow.
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null)
   const grid = useRef<HTMLDivElement>(null)
-  const [view, setView] = useState({ top: 0, height: 800, width: 0 })
+  const [width, setWidth] = useState(0)
   const coarse = useMediaQuery('(pointer: coarse)')
-  const narrow = view.width > 0 && view.width < NARROW
+  const narrow = width > 0 && width < NARROW
   const guest = useWorkspace((s) => s.guest)
-  const who = view.width >= ROOM_FOR_WHO && !props.trash && !guest
+  const who = width >= ROOM_FOR_WHO && !props.trash && !guest
   const rowHeight = narrow ? ROW.narrow : coarse ? ROW.coarse : ROW.wide
+
+  const [lines, look] = useLines(rowHeight, SPARE)
 
   useLayoutEffect(() => {
     const el = scroller
     if (!el) return
-    const measure = () => setView({ top: el.scrollTop, height: el.clientHeight, width: el.clientWidth })
+    const measure = () => {
+      setWidth(el.clientWidth)
+      look(el)
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
-    el.addEventListener('scroll', measure, { passive: true })
-    return () => {
-      observer.disconnect()
-      el.removeEventListener('scroll', measure)
-    }
-  }, [scroller])
+    return () => observer.disconnect()
+  }, [scroller, look])
 
   const active = selection.active === null ? -1 : rows.findIndex((r) => r.key === selection.active)
   // Only a new active row is brought into view. Files arriving above it must not pull the list back to it.
@@ -103,8 +116,8 @@ export function FileList(props: ListProps) {
     wasRenaming.current = renaming !== null
   }, [renaming])
 
-  const first = Math.max(0, Math.floor(view.top / rowHeight) - OVERSCAN)
-  const last = Math.min(rows.length, Math.ceil((view.top + view.height) / rowHeight) + OVERSCAN)
+  const last = Math.min(rows.length, lines.to)
+  const first = Math.max(0, Math.min(lines.from, last - (lines.to - lines.from)))
   // A name being typed stays on the page however far the list scrolls. The rows stay in order, because
   // moving an element takes the focus out of it.
   const kept = [active, renaming === null ? -1 : rows.findIndex((r) => r.key === renaming.key)]
@@ -138,7 +151,7 @@ export function FileList(props: ListProps) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return
-    const page = Math.max(1, Math.floor(view.height / rowHeight) - 1)
+    const page = Math.max(1, Math.floor((scroller?.clientHeight ?? 0) / rowHeight) - 1)
     const moves: Record<string, number> = {
       ArrowDown: active + 1,
       ArrowUp: active < 0 ? 0 : active - 1,
@@ -168,6 +181,21 @@ export function FileList(props: ListProps) {
     else goTo(index, e.shiftKey)
   }
 
+  const handlers: RowHandlers = {
+    onClick,
+    onToggle(index) {
+      toggle(index)
+      takeKeys()
+    },
+    onOpen: props.onOpen,
+    onRename: props.onRename,
+    onRefuseName: props.onRefuseName,
+  }
+  const on = useRef(handlers)
+  useLayoutEffect(() => {
+    on.current = handlers
+  })
+
   return (
     <MenuContextTrigger
       controller={fileMenu}
@@ -195,7 +223,7 @@ export function FileList(props: ListProps) {
         onFocus={(e) => {
           // A press picks its own row; the keyboard starts from the first one in view.
           if (e.target !== e.currentTarget || active >= 0 || !e.currentTarget.matches(':focus-visible')) return
-          const index = Math.min(rows.length - 1, Math.ceil(view.top / rowHeight))
+          const index = Math.min(rows.length - 1, Math.ceil((scroller?.scrollTop ?? 0) / rowHeight))
           const row = rows[index]
           if (row) props.onSelect({ ...selection, active: row.key, anchor: index })
         }}
@@ -210,27 +238,35 @@ export function FileList(props: ListProps) {
             if (!document.activeElement?.matches(':focus-visible')) takeKeys()
           }}
         />
-        <div ref={setScroller} className="files-scroll" role="rowgroup">
+        <div
+          ref={setScroller}
+          className="files-scroll"
+          role="rowgroup"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            flushSync(() => look(el))
+          }}
+        >
           <div className="files-space" role="presentation" style={{ blockSize: rows.length * rowHeight }}>
             {shown.map((index) => {
               const row = rows[index]
               return row ? (
-                <FileRowView
+                <FileRow
                   key={row.key}
-                  {...props}
                   row={row}
-                  who={who}
-                  narrow={narrow}
                   index={index}
                   top={index * rowHeight}
                   height={rowHeight}
+                  who={who}
+                  narrow={narrow}
+                  trash={props.trash}
+                  flat={props.flat}
+                  app={row.kind === 'folder' ? props.apps.get(row.path) : undefined}
+                  renaming={renaming?.key === row.key ? renaming : null}
+                  over={row.kind === 'folder' && props.dropFolder === row.path}
                   selected={selection.keys.has(row.key)}
                   active={index === active}
-                  onClick={onClick}
-                  onToggle={(i) => {
-                    toggle(i)
-                    takeKeys()
-                  }}
+                  on={on}
                 />
               ) : null
             })}
@@ -299,36 +335,44 @@ function Header({
   )
 }
 
-function FileRowView({
+type RowHandlers = Pick<ListProps, 'onOpen' | 'onRename' | 'onRefuseName'> & {
+  onClick: (e: MouseEvent, index: number) => void
+  onToggle: (index: number) => void
+}
+
+/** Drawn again only when something about it changed: while the list scrolls, most of its rows stay as they are. */
+const FileRow = memo(function FileRow({
   row,
-  who,
-  narrow,
-  apps,
   index,
   top,
   height,
+  who,
+  narrow,
+  trash,
+  flat,
+  app,
+  renaming,
+  over,
   selected,
   active,
-  flat,
-  trash,
-  renaming,
-  dropFolder,
-  onClick,
-  onToggle,
-  onOpen,
-  onRename,
-  onRefuseName,
-}: ListProps & {
+  on,
+}: {
   row: Row
-  who: boolean
-  narrow: boolean
   index: number
   top: number
   height: number
+  who: boolean
+  narrow: boolean
+  trash: boolean
+  flat: boolean
+  app: AppFolder | undefined
+  /** What is being typed for its name, or null when it is not being renamed. */
+  renaming: Renaming | null
+  /** Files are being dragged over it. */
+  over: boolean
   selected: boolean
   active: boolean
-  onClick: (e: MouseEvent, index: number) => void
-  onToggle: (index: number) => void
+  on: RefObject<RowHandlers>
 }) {
   const file = row.kind === 'file' ? row.file : null
   const at = file
@@ -338,7 +382,6 @@ function FileRowView({
     : row.kind === 'folder' && row.updatedAt
   const size = fileSize(file ? file.size : row.kind === 'folder' ? row.size : 0)
   const count = row.kind === 'folder' ? text.files.count(row.count) : null
-  const app = row.kind === 'folder' ? apps.get(row.path) : undefined
   return (
     <div
       id={rowId(index)}
@@ -351,14 +394,14 @@ function FileRowView({
         'data-selected': selected,
         'data-active': active,
         'data-folder': row.kind === 'folder' ? row.path : undefined,
-        'data-drop': row.kind === 'folder' && dropFolder === row.path,
+        'data-drop': over,
       })}
       style={{ translate: `0 ${top}px`, blockSize: height }}
       onClick={(e) => {
-        if (!(e.target as HTMLElement).closest('[data-own-press]')) onClick(e, index)
+        if (!(e.target as HTMLElement).closest('[data-own-press]')) on.current.onClick(e, index)
       }}
       onDoubleClick={(e) => {
-        if (!(e.target as HTMLElement).closest('[data-own-press]')) onOpen(row)
+        if (!(e.target as HTMLElement).closest('[data-own-press]')) on.current.onOpen(row)
       }}
     >
       <span role="gridcell" className="files-cell-check" data-own-press="">
@@ -368,22 +411,22 @@ function FileRowView({
           tabIndex={-1}
           aria-label={text.files.select(row.name)}
           checked={selected}
-          onChange={() => onToggle(index)}
+          onChange={() => on.current.onToggle(index)}
         />
       </span>
       <span role="gridcell" className="files-cell-name">
         <FileIcon family={file ? file.family : 'folder'} />
         <span className="files-name-lines">
-          {renaming?.key === row.key ? (
+          {renaming ? (
             <span data-own-press="" className="files-rename-box">
               <InlineRename
                 className="files-rename"
                 initial={row.name}
                 draft={renaming.draft}
                 keepExtension={file !== null}
-                onCommit={(name) => onRename(row, name)}
-                onCancel={() => onRename(row, null)}
-                refuse={(name, leaving) => onRefuseName(row, name, leaving)}
+                onCommit={(name) => on.current.onRename(row, name)}
+                onCancel={() => on.current.onRename(row, null)}
+                refuse={(name, leaving) => on.current.onRefuseName(row, name, leaving)}
               />
             </span>
           ) : (
@@ -456,7 +499,7 @@ function FileRowView({
       </span>
     </div>
   )
-}
+})
 
 /** A long name is cut in the middle: the extension says what the file is, so it always stays. */
 export function FileName({ name }: { name: string }) {

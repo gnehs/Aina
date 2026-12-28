@@ -6,6 +6,7 @@ import { type Column, isBlank, type TableRow } from '../../../../../server/src/k
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
 import { FileIcon } from '../../files/fileIcon'
+import { useLines } from '../../lines'
 import { BodyMark } from './body'
 import { type LaidProps, titleOf } from './laid'
 import { FileThumb, filesIn, isPicture, Pictured, pictureUrl } from './linked'
@@ -36,25 +37,20 @@ export function Gallery({
   cover: Column | undefined
 }) {
   const scroller = useRef<HTMLDivElement>(null)
-  const [seen, setSeen] = useState({ across: 4, width: 220, line: 0, lines: 4 })
+  const [{ across, width }, setAcross] = useState({ across: 4, width: 220 })
   const picture = cover ? (compact ? 110 : 150) : 0
   const fields = shown.slice(1).filter((c) => c.id !== cover?.id)
   const height = picture + 46 + Math.min(FIELDS, fields.length) * FIELD
+  const [lines, look] = useLines(height + GAP, 1, PAD)
   const measure = useCallback(() => {
     const el = scroller.current
     if (!el) return
     const room = el.clientWidth - PAD * 2
     const across = Math.max(1, Math.floor((room + GAP) / ((compact ? 150 : 210) + GAP)))
-    const next = {
-      across,
-      width: Math.floor((room - GAP * (across - 1)) / across),
-      line: Math.max(0, Math.floor((el.scrollTop - PAD) / (height + GAP)) - 1),
-      lines: Math.ceil(el.clientHeight / (height + GAP)) + 3,
-    }
-    setSeen((v) =>
-      v.across === next.across && v.width === next.width && v.line === next.line && v.lines === next.lines ? v : next,
-    )
-  }, [height, compact])
+    const width = Math.floor((room - GAP * (across - 1)) / across)
+    look(el)
+    setAcross((v) => (v.across === across && v.width === width ? v : { across, width }))
+  }, [look, compact])
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
@@ -64,8 +60,7 @@ export function Gallery({
     return () => observer.disconnect()
   }, [measure])
 
-  const { across, width } = seen
-  const first = seen.line * across
+  const first = lines.from * across
   return (
     <div className="db-gallery" ref={scroller} onScroll={() => flushSync(measure)}>
       <ul
@@ -73,7 +68,7 @@ export function Gallery({
         aria-label={text.database.views.cards(rows.length)}
         style={{ blockSize: PAD * 2 + Math.ceil(rows.length / across) * (height + GAP) - GAP }}
       >
-        {rows.slice(first, first + seen.lines * across).map((row, i) => (
+        {rows.slice(first, lines.to * across).map((row, i) => (
           <li
             key={row.id}
             style={

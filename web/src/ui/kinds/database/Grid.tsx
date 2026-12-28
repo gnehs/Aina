@@ -31,6 +31,7 @@ import {
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
 import { InlineRename } from '../../InlineRename'
+import { useLines } from '../../lines'
 import { ActorAvatar } from '../../parts'
 import { BodyMark } from './body'
 import type { Agent } from './fresh'
@@ -100,7 +101,8 @@ type GridProps = {
   readonly handle: RefObject<GridHandle | null>
 }
 
-const OVERSCAN = 6
+/** Rows on each side of the visible ones, on average. */
+const SPARE = 6
 
 const Row = memo(function Row({
   row,
@@ -338,7 +340,7 @@ export function Grid(props: GridProps) {
   const { columns, rows, config, layout, editable, editing, renaming, handle } = props
   const scroller = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLDivElement>(null)
-  const [viewport, setViewport] = useState({ from: 0, count: 40 })
+  const [lines, look] = useLines(layout.rowHeight, SPARE)
   const [active, setActive] = useState<At>({ row: HEAD, col: columns[0]?.id ?? GUTTER })
   /** The other corner of a selection that starts at the active cell. */
   const [extent, setExtent] = useState<At | null>(null)
@@ -371,14 +373,8 @@ export function Grid(props: GridProps) {
   }, [active, activeIndex, columns, rows])
 
   const measure = useCallback(() => {
-    const el = scroller.current
-    if (!el) return
-    const from = Math.max(0, Math.floor(el.scrollTop / layout.rowHeight) - OVERSCAN)
-    const count = Math.ceil(el.clientHeight / layout.rowHeight) + OVERSCAN * 2
-    // A few rows of slack, so most scroll events change nothing.
-    const near = (a: number) => a === from || (from > 0 && Math.abs(a - from) < OVERSCAN / 2)
-    setViewport((v) => (near(v.from) && v.count === count ? v : { from, count }))
-  }, [layout])
+    if (scroller.current) look(scroller.current)
+  }, [look])
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
@@ -715,9 +711,9 @@ export function Grid(props: GridProps) {
 
   const renames = (at: At) => editable && at.row === HEAD && columns.some((c) => c.id === at.col && !c.inverseOf)
 
-  const from = Math.min(viewport.from, Math.max(0, rows.length - viewport.count))
-  const visible = rows.slice(from, from + viewport.count).map((row, i) => ({ row, index: from + i }))
-  if (activeIndex !== undefined && (activeIndex < from || activeIndex >= from + viewport.count)) {
+  const from = Math.min(lines.from, Math.max(0, rows.length - (lines.to - lines.from)))
+  const visible = rows.slice(from, lines.to).map((row, i) => ({ row, index: from + i }))
+  if (activeIndex !== undefined && (activeIndex < from || activeIndex >= lines.to)) {
     const row = rows[activeIndex]
     if (row) visible[activeIndex < from ? 'unshift' : 'push']({ row, index: activeIndex })
   }
@@ -729,7 +725,6 @@ export function Grid(props: GridProps) {
   const activeIn = (row: string) => (active.row === row ? active.col : null)
 
   return (
-    // Drawn at once: left to React's own timing the rows arrive a frame late, and a fast flick shows blank paper.
     <div
       className="db-scroll"
       ref={scroller}

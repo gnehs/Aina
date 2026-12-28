@@ -14,6 +14,7 @@ import { flushSync } from 'react-dom'
 import type { Column, TableRow } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
+import { useLines } from '../../lines'
 import { BodyMark } from './body'
 import {
   clampDay,
@@ -38,7 +39,7 @@ type Scale = keyof typeof scales
 const scaleNames = Object.keys(scales) as Scale[]
 /** Days drawn on either side of the one in focus. Dates further out are reached by going to them. */
 const REACH = 1000
-const OVERSCAN = 8
+const SPARE = 8
 const HEAD = 52
 /** How far the page scrolls before what is drawn sideways is worked out again. */
 const CHUNK = 100
@@ -121,20 +122,18 @@ export function Timeline({
 
   const scroller = useRef<HTMLDivElement>(null)
   const { said, moved } = useMoved(scroller)
-  const [seen, setSeen] = useState({ row: 0, count: 30, left: 0, right: 2000 })
+  const [lines, look] = useLines(line, SPARE)
+  const [seen, setSeen] = useState({ left: 0, right: 2000 })
   const measure = useCallback(() => {
     const el = scroller.current
     if (!el) return
     const next = {
-      row: Math.max(0, Math.floor(el.scrollTop / line / 4) * 4 - OVERSCAN),
-      count: Math.ceil(el.clientHeight / line) + OVERSCAN * 2 + 4,
       left: Math.floor(el.scrollLeft / CHUNK) * CHUNK,
       right: (Math.ceil((el.scrollLeft + el.clientWidth) / CHUNK) + 1) * CHUNK,
     }
-    setSeen((v) =>
-      v.row === next.row && v.count === next.count && v.left === next.left && v.right === next.right ? v : next,
-    )
-  }, [line])
+    look(el)
+    setSeen((v) => (v.left === next.left && v.right === next.right ? v : next))
+  }, [look])
   // Beside other things, where nobody goes looking sideways for the first bar, one of them is on the screen.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only as it opens, before it is noted where it is
   useLayoutEffect(() => {
@@ -267,7 +266,7 @@ export function Timeline({
           {Math.abs(now - focus.day) <= REACH ? (
             <div className="db-now" aria-hidden="true" style={{ insetInlineStart: place(now) + px / 2 }} />
           ) : null}
-          {items.slice(seen.row, seen.row + seen.count).map((item, i) => {
+          {items.slice(lines.from, lines.to).map((item, i) => {
             const { row } = item
             const title = titleOf(row, columns)
             const held = dragged?.id === row.id ? dragged : null
@@ -279,7 +278,7 @@ export function Timeline({
             const span = dates.end ? says(showDate(start), showDate(dates.end)) : showDate(start)
             const out = away(left, right)
             return (
-              <div key={row.id} className="db-line" style={{ insetBlockStart: HEAD + (seen.row + i) * line }}>
+              <div key={row.id} className="db-line" style={{ insetBlockStart: HEAD + (lines.from + i) * line }}>
                 <div className="db-line-title">
                   <button type="button" className="db-line-name" onClick={() => onOpen(row.id)}>
                     {title}
