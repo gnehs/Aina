@@ -24,7 +24,14 @@ const why: Readonly<Record<FailureReason, () => string>> = {
   too_large: () => text.apps.build.tooLarge,
   unconfined: () => text.isolate.off,
 }
-const about = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
+const about = (message: string, code?: BuildIssue['code']): BuildIssue => ({
+  file: null,
+  line: null,
+  column: null,
+  message,
+  source: null,
+  ...(code && { code }),
+})
 
 type Source = Pick<BundleInput, 'root' | 'files' | 'only'>
 type Again = {
@@ -56,7 +63,10 @@ export async function build(
 ): Promise<BundleResult & Again> {
   const once = async (): Promise<BundleResult & Again> => {
     const got = plan && (await store.get(plan.packages))
-    if (got && !got.ok) return { ok: false, issues: [about(got.why)], ...(got.again && { again: true }) }
+    if (got && !got.ok) {
+      const issues = [about(got.why, got.offline ? 'offline' : undefined)]
+      return { ok: false, issues, ...(got.again && { again: true }) }
+    }
     const tarballs = got?.tarballs ?? {}
     const packages = plan && { plan, tarballs }
     // Its child is handed these files and no other: not the folder they are in, which every project shares.

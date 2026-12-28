@@ -327,7 +327,7 @@ describe('the platform believes the lockfile, and only npm’s files that match 
     npm.state.down = true
     expect(await refused({ ...repo, ...use })).toMatchObject({
       again: true,
-      issues: [{ message: t.unreachable('left@1.0.0') }],
+      issues: [{ message: t.unreachable('left@1.0.0'), code: 'offline' }],
     })
     npm.state.down = false
     await built({ ...repo, ...use })
@@ -339,6 +339,24 @@ describe('the platform believes the lockfile, and only npm’s files that match 
     npm.state.down = false
     expect(run((await built({ ...repo, ...use })).js)).toBe('LEFT')
     expect(integrityOf(readFileSync(join(dir, kept)))).toBe(npm.integrity('left'))
+  })
+
+  test('one that came with Aina builds without npm, and only when it is what the lockfile says', async () => {
+    const repo = npm.repo({ left: '1.0.0' })
+    await built({ ...repo, ...use })
+    const [name = ''] = readdirSync(dir).filter((f) => f.endsWith('.tgz'))
+    const bundled = tempDir('aina-bundled')
+    writeFileSync(join(bundled, name), readFileSync(join(dir, name)))
+    npm.state.down = true
+    const asked = npm.asked.length
+    const fresh = () => createPackageStore({ dir: tempDir('aina-packages'), bundled, npm: asking() })('prj')
+    store = fresh()
+    expect(run((await built({ ...repo, ...use })).js)).toBe('LEFT')
+    expect(npm.asked.length).toBe(asked)
+
+    writeFileSync(join(bundled, name), 'something else under the same name')
+    store = fresh()
+    expect(await messages({ ...repo, ...use })).toBe(t.unreachable('left@1.0.0'))
   })
 
   test('two builds at once ask npm once', async () => {

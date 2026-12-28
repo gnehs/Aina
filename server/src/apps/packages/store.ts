@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
+import { basename, join } from 'node:path'
 import { turns } from '../../core/flow'
 import { text } from '../../core/text'
 import { packageLimits } from '../limits'
@@ -13,6 +23,9 @@ import { type NpmFor, Spent } from './npm'
  * lockfile gave, which was checked before the file got that name. A lockfile that gives lodash the hash of
  * something else finds no such file, asks npm for lodash, and gets what does not match.
  *
+ * The image may bring some of them along (bundled.ts). One of those is taken in place of a download, under
+ * the same check.
+ *
  * Only downloads here. Files are unpacked in the child process that builds.
  */
 const t = text.apps.packages
@@ -20,13 +33,17 @@ const MB = 1024 * 1024
 
 export type Got =
   | { readonly ok: true; readonly tarballs: Readonly<Record<string, string>> }
-  /** `again`: npm could not be reached, so the same source is worth another try later. */
-  | { readonly ok: false; readonly why: string; readonly again: boolean }
+  /**
+   * `again`: nothing is wrong with the source, so the same one is worth another try later. `offline`: that is
+   * because npm could not be reached.
+   */
+  | { readonly ok: false; readonly why: string; readonly again: boolean; readonly offline?: true }
 
 class Refused extends Error {
   constructor(
     message: string,
     readonly again = false,
+    readonly offline = false,
   ) {
     super(message)
   }
@@ -70,6 +87,8 @@ export function createPackageStore(o: {
   readonly dir: string
   readonly npm: NpmFor
   readonly downloadMs?: number
+  /** A folder of packages that came with Aina, when there is one. Only read. */
+  readonly bundled?: string
   /** Where a download is written. Another one only in tests. */
   readonly sink?: (path: string) => Sink
 }) {
@@ -95,10 +114,10 @@ export function createPackageStore(o: {
       res = await o.npm(build.project, tarballPath(p.name, p.version), { signal })
     } catch (e) {
       if (e instanceof Spent) throw new Refused(t.spent[e.why](Math.ceil(e.seconds / 60)), true)
-      throw signal.aborted ? slow() : new Refused(t.unreachable(p.id), true)
+      throw signal.aborted ? slow() : new Refused(t.unreachable(p.id), true, true)
     }
     if (res.status === 404 || res.status === 410) throw new Refused(t.notOnNpm(p.id))
-    if (!res.ok || !res.body) throw new Refused(t.unreachable(p.id), true)
+    if (!res.ok || !res.body) throw new Refused(t.unreachable(p.id), true, true)
     mkdirSync(incoming, { recursive: true })
     const part = join(incoming, crypto.randomUUID())
     const sink = sinkAt(part)
@@ -120,7 +139,7 @@ export function createPackageStore(o: {
       if (e instanceof Refused) throw e
       if (diskTrouble.has(codeOf(e))) throw e
       if (signal.aborted) throw slow()
-      throw new Refused(t.unreachable(p.id), true)
+      throw new Refused(t.unreachable(p.id), true, true)
     } finally {
       await Promise.resolve()
         .then(() => sink.end())
@@ -129,10 +148,30 @@ export function createPackageStore(o: {
     }
   }
 
+  /** Copies the one that came with Aina, if there is one and its bytes are what the lockfile says. */
+  function takeBundled(p: Locked, file: string, build: Build): boolean {
+    if (!o.bundled) return false
+    const from = join(o.bundled, basename(file))
+    if (!existsSync(from)) return false
+    const bytes = readFileSync(from)
+    if (createHash('sha512').update(bytes).digest('hex') !== digestOf(p.integrity)) return false
+    build.bytes -= bytes.length
+    if (build.bytes < 0) throw new Refused(t.allTooBig(packageLimits.totalBytes / MB))
+    mkdirSync(incoming, { recursive: true })
+    const part = join(incoming, crypto.randomUUID())
+    try {
+      writeFileSync(part, bytes)
+      renameSync(part, file)
+    } finally {
+      rmSync(part, { force: true })
+    }
+    return true
+  }
+
   /** Two builds that miss the same file wait for one download. What stopped the other build does not stop this one. */
   async function arrive(p: Locked, file: string, build: Build): Promise<void> {
     for (let other = arriving.get(file); other; other = arriving.get(file)) await other.catch(() => undefined)
-    if (existsSync(file)) return
+    if (existsSync(file) || takeBundled(p, file, build)) return
     const mine = inTurn(() => build.watch.while(() => download(p, file, build))).finally(() => arriving.delete(file))
     arriving.set(file, mine)
     return mine
@@ -174,7 +213,8 @@ export function createPackageStore(o: {
         if (missing.length) prune()
         return { ok: true, tarballs: Object.fromEntries(files.map(([p, file]) => [p.id, file])) }
       } catch (e) {
-        if (e instanceof Refused) return { ok: false, why: e.message, again: e.again }
+        if (e instanceof Refused)
+          return { ok: false, why: e.message, again: e.again, ...(e.offline && { offline: true as const }) }
         console.error('packages: could not keep what npm sent', e)
         return { ok: false, why: diskFull.has(codeOf(e)) ? t.diskFull : t.notKept, again: true }
       }

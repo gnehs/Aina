@@ -202,8 +202,8 @@ export type BuildIssue = {
   readonly message: string
   /** The line of source it points at. */
   readonly source: string | null
-  /** Set where people are told something in their own words instead. `no_look`: aina.json has no `look`. */
-  readonly code?: 'no_look'
+  /** Set where people are told something in their own words instead. `no_look`: aina.json has no `look`. `offline`: npm could not be reached. */
+  readonly code?: 'no_look' | 'offline'
 }
 
 /** An npm package that is part of a build, and how much of the built files came from it. */

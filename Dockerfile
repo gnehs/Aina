@@ -63,6 +63,11 @@ FROM prod-deps AS packs
 COPY server server
 RUN bun server/src/isolate/pack.ts
 
+# The npm packages of the sample APPs (server/samples), so that they build without a network: what their
+# lockfiles list, each checked against its SHA-512. The same for every kind of processor.
+FROM build AS sample-packages
+RUN bun server/src/apps/packages/bundle-samples.ts
+
 # The files of the web app that name no other file of it: languages, icons, hyphenation. A change to the
 # app renames what imports it, and these keep their names, so they are fetched only when they change.
 # Not the stylesheets: the app's own name no other file either, and change with it.
@@ -220,6 +225,7 @@ COPY --from=prod-deps /app/server/node_modules server/node_modules
 COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
 COPY --from=prod-deps /app/ui/node_modules ui/node_modules
 COPY --from=packs /app/server/packs server/packs
+COPY --from=sample-packages /app/server/sample-packages server/sample-packages
 COPY docker-entrypoint.sh /usr/local/bin/
 COPY package.json ./
 # What agents read with the read_skill tool.
@@ -270,6 +276,7 @@ COPY --from=prod-deps /app/server/node_modules server/node_modules
 COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
 COPY --from=prod-deps /app/ui/node_modules ui/node_modules
 COPY --from=packs /app/server/packs server/packs
+COPY --from=sample-packages /app/server/sample-packages server/sample-packages
 COPY docker-entrypoint.sh /usr/local/bin/
 COPY package.json ./
 # What agents read with the read_skill tool.

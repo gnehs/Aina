@@ -11,3 +11,4 @@ playwright-report/
 test-results/
 web/out/
 server/packs/
+server/sample-packages/

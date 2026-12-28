@@ -10,6 +10,7 @@ docs
 **/dist
 **/*.test.ts
 server/packs
+server/sample-packages
 server/src/testing
 web/scripts
 web/out

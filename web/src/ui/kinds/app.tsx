@@ -19,7 +19,7 @@ import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
 import { RewindDialog } from './app/Rewind'
 import { reachedBy } from './app/reach'
-import { type Linked, linkedRequest, needsLook, requestIn, type Standing, standingOf } from './app/standing'
+import { isOffline, type Linked, linkedRequest, needsLook, requestIn, type Standing, standingOf } from './app/standing'
 import { type Opened, type Page, pageAbove, useAppState, useOpened, type Version } from './app/store'
 
 export { ahead } from './app/store'
@@ -196,7 +196,11 @@ function Stage({ store, project, developer, owner }: Opened) {
           </IconButton>
         </Bar>
       ) : src && broken ? (
-        <Bar words={needsLook(app) ? t.needsLook(app.live !== null) : t.standing.failed}>
+        <Bar
+          words={
+            needsLook(app) ? t.needsLook(app.live !== null) : isOffline(app) ? t.standing.offline : t.standing.failed
+          }
+        >
           <Button small onClick={() => showDetails('versions')}>
             {t.seeProblems}
           </Button>
@@ -223,6 +227,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           asked={asked !== undefined}
           broken={broken}
           oldLook={needsLook(app)}
+          offline={isOffline(app)}
           owner={owner}
           busy={choosing.busy}
           onPublish={choosing.publish}
@@ -359,6 +364,8 @@ function Nothing(p: {
   broken: boolean
   /** What broke the build is that it still has the old look. */
   oldLook: boolean
+  /** Nothing is wrong with the app: the packages it needs could not be fetched. */
+  offline: boolean
   owner: boolean
   busy: boolean
   onPublish: (v: Version) => void
@@ -366,7 +373,10 @@ function Nothing(p: {
   onProblems: () => void
 }) {
   const { standing, newest, broken } = p
-  const title = standing === 'ready' ? t.ready(newest?.number ?? 0) : t.standing[standing]
+  const title =
+    standing === 'ready'
+      ? t.ready(newest?.number ?? 0)
+      : t.standing[standing === 'failed' && p.offline ? 'offline' : standing]
   if (standing === 'building') {
     return (
       <Alone title={title} body={t.buildingBody}>
@@ -376,7 +386,8 @@ function Nothing(p: {
   }
   // A version from before the build that failed is no news: only what was live once is offered again.
   const publish = p.owner && !p.asked && newest && standing !== 'failed' ? newest : null
-  const why = p.oldLook ? t.needsLook(false) : standing === 'failed' ? t.failedAsk : t.standing.failed
+  const failed = standing === 'failed' ? t.failedAsk : t.standing.failed
+  const why = p.offline ? t.offlineRetry : p.oldLook ? t.needsLook(false) : failed
   return (
     <Alone title={title} body={broken ? why : null}>
       {publish ? (

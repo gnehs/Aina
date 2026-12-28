@@ -55,6 +55,7 @@ import { endGit, gitStream, type Repo, repoAt } from './git'
 import { askedIn, createGoingLive, type GoingLiveDeps, type Outcome, type Source } from './going-live'
 import { pushLimits } from './limits'
 import { readManifest } from './manifest'
+import { bundledFolder } from './packages/bundled'
 import { lockfileName, type Plan } from './packages/lockfile'
 import { createMirror } from './packages/mirror'
 import { askingFor, npmAt } from './packages/npm'
@@ -167,7 +168,7 @@ export function createApps(deps: AppDeps) {
   const npm = askingFor({ ask: npmAt(deps.npm), now: () => deps.now().getTime() })
   /** npm for the commands of projects, which know it as `base`. Counted with what builds ask for. */
   const npmAs = (base: string) => createMirror({ npm, base })
-  const packagesFor = createPackageStore({ dir: deps.paths.packages, npm })
+  const packagesFor = createPackageStore({ dir: deps.paths.packages, bundled: bundledFolder, npm })
   const devPrograms = createDevPrograms({ dev: deps.dev, packagesFor })
 
   /**

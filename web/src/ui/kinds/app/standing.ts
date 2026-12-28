@@ -7,6 +7,10 @@ export { requestIn }
 export const needsLook = (app: Pick<App, 'latest'>): boolean =>
   app.latest?.issues.some((i) => i.code === 'no_look') ?? false
 
+/** All that stopped the newest build is that npm could not be reached, so nobody has anything to fix. */
+export const isOffline = (app: Pick<App, 'latest'>): boolean =>
+  !!app.latest?.issues.length && app.latest.issues.every((i) => i.code === 'offline')
+
 /** Why there is no app on screen. A build that failed or runs beside a live version is not here: that one shows. */
 export type Standing = 'closed' | 'notLive' | 'takenDown' | 'building' | 'failed' | 'empty' | 'template' | 'ready'
 
