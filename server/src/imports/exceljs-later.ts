@@ -4,5 +4,5 @@
  */
 import { createRequire } from 'node:module'
 
-const fromExcelJs = createRequire(createRequire(import.meta.url).resolve('exceljs'))
+const fromExcelJs = createRequire(createRequire(import.meta.url).resolve('exceljs/package.json'))
 for (const part of ['async_iterator', 'from']) fromExcelJs(`readable-stream/lib/internal/streams/${part}.js`)

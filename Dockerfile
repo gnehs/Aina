@@ -56,6 +56,13 @@ RUN mkdir -p /big/.bun && cd node_modules/.bun \
 	&& mv @univerjs+* lucide-react@* exceljs@* docx@* esbuild-wasm@* \
 		@fontsource-variable+* @takumi-rs+* twemoji-colr-font@* /big/.bun/
 
+# The packages of the children that open files and documents, each child's in one file and compiled, so that it
+# starts in a fraction of the time (server/src/isolate/pack.ts). Nothing of Aina's is in them: the layer stays
+# the same until those packages change. Made on the kind of processor that runs them.
+FROM prod-deps AS packs
+COPY server server
+RUN bun server/src/isolate/pack.ts
+
 # The files of the web app that name no other file of it: languages, icons, hyphenation. A change to the
 # app renames what imports it, and these keep their names, so they are fetched only when they change.
 # Not the stylesheets: the app's own name no other file either, and change with it.
@@ -212,6 +219,7 @@ COPY --from=prod-layers /app/node_modules node_modules
 COPY --from=prod-deps /app/server/node_modules server/node_modules
 COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
 COPY --from=prod-deps /app/ui/node_modules ui/node_modules
+COPY --from=packs /app/server/packs server/packs
 COPY docker-entrypoint.sh /usr/local/bin/
 COPY package.json ./
 # What agents read with the read_skill tool.
@@ -261,6 +269,7 @@ COPY --from=prod-layers /app/node_modules node_modules
 COPY --from=prod-deps /app/server/node_modules server/node_modules
 COPY --from=prod-deps /app/sdk/node_modules sdk/node_modules
 COPY --from=prod-deps /app/ui/node_modules ui/node_modules
+COPY --from=packs /app/server/packs server/packs
 COPY docker-entrypoint.sh /usr/local/bin/
 COPY package.json ./
 # What agents read with the read_skill tool.

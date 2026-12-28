@@ -9,6 +9,7 @@ experiments
 docs
 **/dist
 **/*.test.ts
+server/packs
 server/src/testing
 web/scripts
 web/out

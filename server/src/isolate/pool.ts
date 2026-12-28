@@ -34,6 +34,7 @@ import { currentLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import type { Targets } from './attempts'
 import { type Line, lineTo } from './line'
+import { packOf, packsFolder } from './packs'
 import { usageOf } from './usage'
 import { type FromChild, frames, headOf, type OpenReason } from './wire'
 
@@ -118,7 +119,10 @@ const maxWritten = 1024 * 1024 * 1024
 const perRead = 1024 * 1024
 
 type Settled = { ok: true; value: string } | { ok: false; why: FailureReason }
-type Options = Required<IsolateOptions>
+type Options = Required<IsolateOptions> & {
+  /** Its packages in one file (packs.ts). */
+  readonly pack: string | null
+}
 type Task = {
   readonly options: Options
   readonly owner: string
@@ -176,6 +180,7 @@ export function createIsolates(
   overrides: Partial<Limits> = {},
   /** What tries the locks. Tests put one here that is not locked in. */
   trialEntry = join(import.meta.dir, 'trial-child.ts'),
+  packs = packsFolder,
 ) {
   const limits = { ...defaultLimits, ...overrides }
   /** In the order they last worked. */
@@ -190,7 +195,9 @@ export function createIsolates(
   const running = () => [...children].flatMap((c) => c.busy ?? [])
 
   function start(options: Options, owner: string): Child {
-    const proc = Bun.spawn([process.execPath, '--no-env-file', options.entry, String(options.maxMemoryMb)], {
+    const { entry, pack } = options
+    const packages = pack === null ? [] : ['--preload', pack]
+    const proc = Bun.spawn([process.execPath, '--no-env-file', ...packages, entry, String(options.maxMemoryMb)], {
       cwd: import.meta.dir,
       env: { NODE_ENV: process.env.NODE_ENV ?? 'production' },
       stdio: ['ignore', 'ignore', 'inherit', 'pipe'],
@@ -435,6 +442,7 @@ export function createIsolates(
     maxBytes: defaultMaxBytes,
     ...given,
     folders: (given.folders ?? []).map((f) => realpathSync(f)),
+    pack: packOf(given.entry, packs),
   })
 
   /** One child, locked in like all others, tries what it must not be able to do. */
