@@ -13,7 +13,7 @@ import {
 } from '../core/errors'
 import { asRev, type ChangeId, type NodeId, newId, type Rev, type TaskId } from '../core/ids'
 import { nodesTable } from '../core/nodes'
-import { rowDocsMoved, rowDocTables } from '../core/row-docs'
+import { mayMoveRowDocs, rowDocsMoved, rowDocTables } from '../core/row-docs'
 import {
   type AnyTable,
   type Cell,
@@ -31,6 +31,7 @@ import {
 import { text } from '../core/text'
 import { type IndexedRow, reindexRows } from '../fts/index'
 import { storeOf, type WriteHandle } from '../gate/gate'
+import { byParent, treeStands } from '../gate/tree'
 import { createView, type ReadView, type ViewHandle, whereOf } from '../gate/view'
 import { failpoint } from '../store/failpoint'
 import type { Db } from '../store/sqlite'
@@ -148,14 +149,28 @@ export function commit<T>(
   }
   const rev = asRev(clock + 1)
   const startView = createView(db, handle.visibility)
-  startView.view.nodes()
+  const startTree = startView.tree()
   startView.view.appFolder()
-  const live = createView(db, handle.visibility)
+  /** Whether this write may have changed which nodes there are, or what they are. */
+  let treeMoved = false
+  const live = createView(db, handle.visibility, { known: () => (treeMoved ? null : startTree) })
   const touched = new Map<string, Touched>()
   const own = new Set<number>()
   const { app } = handle.visibility
   let detail: ChangeDetail | null = null
   let settling = false
+
+  /** After every write to a tracked row. */
+  const wrote = ({ table, keyCells }: Touched, before: Row | null, after: Row | null) => {
+    if (deciding.has(table.name)) {
+      treeMoved = true
+      live.invalidate()
+    }
+    if (treeMoved || startTree.stored.docs.size === 0 || !mayMoveRowDocs(table.name, before, after)) return
+    treeMoved =
+      table.name !== rowDocTables.rows ||
+      db.get(`SELECT 1 FROM ${rowDocTables.docs} WHERE node_id = ? AND row_id = ?`, keyCells) !== null
+  }
 
   const touch = (table: AnyTable, keyCells: Cell[]): Touched => {
     const key = JSON.stringify(keyCells)
@@ -209,9 +224,10 @@ export function commit<T>(
          ON CONFLICT (${table.key.join(', ')}) DO UPDATE SET ${[...updates, '_rev = excluded._rev'].join(', ')}`,
         [...table.columns.map((c) => parsed[c] ?? null), rev],
       )
+      const was = t.after
       t.written = true
       t.after = { ...parsed, _rev: rev }
-      if (deciding.has(table.name)) live.invalidate()
+      wrote(t, was, t.after)
     },
     del(table, keyCells, undoes) {
       if (table.derived) {
@@ -225,9 +241,10 @@ export function commit<T>(
       t.undoes = undoes ?? null
       if (!t.after) return
       db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, t.keyCells)
+      const was = t.after
       t.written = true
       t.after = null
-      if (deciding.has(table.name)) live.invalidate()
+      wrote(t, was, null)
     },
   }
 
@@ -317,7 +334,7 @@ export function commit<T>(
     // handle may not see. A row may be changed or depended on only if its node was reachable before
     // the write (trash counts, agent-hidden does not); a new row only if it lands on a visible node, or on
     // one this write itself trashes, as undoing a restore does: it could have come first just as well.
-    const end = createView(db, handle.visibility)
+    const end = treeMoved ? createView(db, handle.visibility) : startView
     // An app may add a row's document where it may write the database, and never changes one that was there.
     const appMayWrite = (node: NodeId) => {
       const doc = end.view.rowDoc(node) ?? startView.view.rowDoc(node)
@@ -483,13 +500,17 @@ export function commit<T>(
   try {
     result = db.tx(() => finish(body(tx, raw)))
   } catch (e) {
-    if (e === dryRunRollback && dry) return dry
+    if (e === dryRunRollback && dry) {
+      treeStands(db, startTree.stored, clock)
+      return dry
+    }
     throw e
   }
   if (result.receipt) {
     failpoint('commit.after_commit')
     store.drain()
   }
+  if (!treeMoved) treeStands(db, startTree.stored, result.receipt ? rev : clock)
   return result
 }
 
@@ -508,13 +529,11 @@ function hiddenAlong(db: Db, touched: Iterable<Touched>, writerView: ViewHandle)
   }
   if (trashed.length === 0) return null
   const unseen = writerView.unreachable()
-  const kids = new Map<string, { id: string; deleted_at: string | null }[]>()
-  for (const r of db.all<{ id: string; parent_id: string | null; deleted_at: string | null }>(
-    `SELECT id, parent_id, deleted_at FROM ${nodesTable.name} WHERE parent_id IS NOT NULL`,
-  )) {
-    const parent = r.parent_id as string
-    kids.set(parent, [...(kids.get(parent) ?? []), r])
-  }
+  const kids = byParent(
+    db.all<{ id: string; parent_id: string | null; deleted_at: string | null }>(
+      `SELECT id, parent_id, deleted_at FROM ${nodesTable.name}`,
+    ),
+  )
   let nodes = 0
   const walk = (id: string) => {
     for (const k of kids.get(id) ?? []) {

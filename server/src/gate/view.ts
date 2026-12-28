@@ -4,7 +4,7 @@ import { fail } from '../core/errors'
 import { inFolder } from '../core/filename'
 import { asRev, type NodeId, type Rev } from '../core/ids'
 import { type NodeRow, nodesTable } from '../core/nodes'
-import { rowDocsMoved, rowDocTables } from '../core/row-docs'
+import { rowDocsMoved } from '../core/row-docs'
 import {
   type AnyTable,
   type Cell,
@@ -18,6 +18,9 @@ import {
 } from '../core/table'
 import type { LinkScope } from '../core/visitor'
 import type { Db, Param } from '../store/sqlite'
+import { type RowDoc, type SeenTree, type StoredTree, treeOf } from './tree'
+
+export type { RowDoc } from './tree'
 
 /**
  * The only way action bodies read project content. Every read is filtered by the handle's visibility:
@@ -104,19 +107,12 @@ const noFiles: LinkedLibrary = { whole: false, versionsOf: () => undefined }
  */
 const librariesNow = new WeakMap<Db, { readonly clock: Rev; readonly of: Map<string, LinkedLibrary> }>()
 
-/** `tableId` null: the row is gone, or its table is in the trash, and the document is not there. */
-export type RowDoc = { readonly databaseId: NodeId; readonly rowId: string; readonly tableId: string | null }
-
-type Tree = {
-  visible: Map<string, NodeRow>
-  order: NodeRow[]
-  all: Map<string, NodeRow>
-  /** The nodes that are the document of a row, whether or not they are there. */
-  docs: Map<string, RowDoc>
-}
+/** What a handle reads from: the project's tree, and what its reader sees of it. */
+export type Tree = SeenTree & { readonly stored: StoredTree }
 
 export type ViewHandle = {
   readonly view: ReadView
+  tree(): Tree
   invalidate(): void
   /**
    * Whether this handle may touch the node at all: it exists and, for agents, neither it nor an
@@ -130,36 +126,23 @@ export type ViewHandle = {
 /**
  * `alsoHidden` hides more nodes than `visibility` would: a restore point's view passes the nodes that
  * are hidden now, so marking a node agent_hidden also hides it in every older point.
+ * `known` gives what another handle of the same reader has read, while that still holds; null: read it.
  */
 export function createView(
   db: Db,
   visibility: Visibility,
-  opts: { readonly alsoHidden?: ReadonlySet<string>; readonly filesShown?: FilesShown } = {},
+  opts: {
+    readonly alsoHidden?: ReadonlySet<string>
+    readonly filesShown?: FilesShown
+    readonly known?: () => Tree | null
+  } = {},
 ): ViewHandle {
-  const { alsoHidden = new Set(), filesShown } = opts
+  const { alsoHidden, filesShown, known } = opts
   let tree: Tree | null = null
   let folder: AppFolder | null = null
   const { app, link } = visibility
   /** A row's document is not shown through a link, to a member's view link or to a visitor of an app. */
   const noRowDocs = link !== null || app?.visitor === true
-
-  /**
-   * Only the documents rows have are looked up, in one query. Where a node is not under the database any
-   * more, it is an ordinary document (one that was replaced, say).
-   */
-  const rowDocs = (all: ReadonlyMap<string, NodeRow>) => {
-    const rows = db.all<{ doc_id: string; node_id: string; row_id: string; table_id: string | null }>(
-      `SELECT d.doc_id, d.node_id, d.row_id, t.table_id FROM ${rowDocTables.docs} d
-       LEFT JOIN ${rowDocTables.rows} r ON r.node_id = d.node_id AND r.row_id = d.row_id
-       LEFT JOIN ${rowDocTables.tables} t ON t.table_id = r.table_id AND t.node_id = d.node_id AND t.deleted_at IS NULL`,
-    )
-    const out = new Map<string, RowDoc>()
-    for (const r of rows) {
-      if (all.get(r.doc_id)?.parent_id !== r.node_id) continue
-      out.set(r.doc_id, { databaseId: r.node_id as NodeId, rowId: r.row_id, tableId: r.table_id })
-    }
-    return out
-  }
 
   /** An app reaches a node it declared even when it did not declare the ones above it, and the documents of its rows. */
   const declared = (id: string, docs: ReadonlyMap<string, RowDoc>) => {
@@ -169,19 +152,15 @@ export function createView(
     return !app.visitor && app.nodes.has(doc.databaseId)
   }
 
-  const hidden = (r: NodeRow) => (visibility.hideAgentHidden && r.agent_hidden === 1) || alsoHidden.has(r.id)
+  const hidden = (r: NodeRow) => (visibility.hideAgentHidden && r.agent_hidden === 1) || alsoHidden?.has(r.id) === true
 
-  const load = (): Tree => {
-    if (tree) return tree
-    const rows = db.all<NodeRow>(`SELECT * FROM ${nodesTable.name} ORDER BY parent_id, pos, id`)
-    const all = new Map(rows.map((r) => [r.id, r]))
-    const kids = new Map<string | null, NodeRow[]>()
-    for (const r of rows) {
-      const list = kids.get(r.parent_id) ?? []
-      list.push(r)
-      kids.set(r.parent_id, list)
-    }
-    const docs = rowDocs(all)
+  /**
+   * Everyone who reads as themselves sees one of two trees, so those are kept. An app, a link and a restore
+   * point have a tree of their own, worked out each time.
+   */
+  const shared = app === null && link === null && !alsoHidden ? String(visibility.hideAgentHidden) : null
+
+  const see = ({ kids, docs }: StoredTree): SeenTree => {
     const visible = new Map<string, NodeRow>()
     const order: NodeRow[] = []
     const walk = (parent: string | null, within: boolean) => {
@@ -200,13 +179,22 @@ export function createView(
       }
     }
     walk(null, link === null || link.root === null)
-    tree = { visible, order, all, docs }
+    return { visible, order }
+  }
+
+  const load = (): Tree => {
+    tree ??= known?.() ?? null
+    if (tree) return tree
+    const { stored, seen } = treeOf(db)
+    const now = (shared !== null && seen?.get(shared)) || see(stored)
+    if (shared !== null) seen?.set(shared, now)
+    tree = { ...now, stored }
     return tree
   }
 
   /** Whether a node and everything above it is out of the trash, whoever may see it. */
   const standing = (id: string) => {
-    const { all } = load()
+    const { all } = load().stored
     let row = all.get(id)
     while (row && row.deleted_at === null && row.parent_id !== null) row = all.get(row.parent_id)
     return row !== undefined && row.deleted_at === null
@@ -239,7 +227,7 @@ export function createView(
   }
 
   const reachable = (id: string) => {
-    const { all, docs } = load()
+    const { all, docs } = load().stored
     if (!declared(id, docs) || (noRowDocs && docs.has(id))) return false
     const seen = new Set<string>()
     let cur = all.get(id)
@@ -320,21 +308,21 @@ export function createView(
     },
     trashedNode(id) {
       const t = load()
-      const row = t.all.get(id)
+      const row = t.stored.all.get(id)
       if (!row || row.deleted_at === null) return fail.notFound()
       if (hidden(row)) return fail.notFound()
       // A row's document in the trash whose row is gone cannot come back by itself.
-      const doc = t.docs.get(id)
+      const doc = t.stored.docs.get(id)
       if (doc && (doc.tableId === null || noRowDocs)) return fail.notFound()
       if (row.parent_id !== null && !t.visible.has(row.parent_id)) return fail.notFound()
       return row
     },
     storedNode(id) {
-      return reachable(id) ? (load().all.get(id) ?? null) : null
+      return reachable(id) ? (load().stored.all.get(id) ?? null) : null
     },
     rowDoc(id) {
       const t = load()
-      return t.visible.has(id) ? (t.docs.get(id) ?? null) : null
+      return t.visible.has(id) ? (t.stored.docs.get(id) ?? null) : null
     },
     nodes() {
       return [...load().order]
@@ -404,6 +392,7 @@ export function createView(
   }
   return {
     view,
+    tree: load,
     invalidate() {
       tree = null
       folder = null
@@ -411,19 +400,17 @@ export function createView(
     },
     reachable,
     unreachable() {
-      const t = load()
-      const kids = new Map<string | null, NodeRow[]>()
-      for (const r of t.all.values()) kids.set(r.parent_id, [...(kids.get(r.parent_id) ?? []), r])
+      const { all, kids, docs } = load().stored
       const reached = new Set<string>()
       const walk = (parent: string | null) => {
         for (const r of kids.get(parent) ?? []) {
           if (hidden(r)) continue
-          if (declared(r.id, t.docs)) reached.add(r.id)
+          if (declared(r.id, docs)) reached.add(r.id)
           walk(r.id)
         }
       }
       walk(null)
-      return new Set([...t.all.keys()].filter((id) => !reached.has(id)))
+      return new Set([...all.keys()].filter((id) => !reached.has(id)))
     },
   }
 }
