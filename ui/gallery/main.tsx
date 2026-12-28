@@ -63,6 +63,7 @@ import {
   Plane,
   Plus,
   Receipt,
+  Rows3,
   Search as SearchIcon,
   SlidersHorizontal,
   SquarePen,
@@ -76,6 +77,7 @@ import { solar } from '../src/solar'
 import { FirstParts } from './first-parts'
 import './gallery.css'
 import { Looks } from './looks'
+import { Cases } from './scan/cases'
 import { Money } from './scan/money'
 import { Receipts } from './scan/receipts'
 import { Shows } from './scan/shows'
@@ -875,6 +877,7 @@ const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentTyp
   controls: { name: '選擇和輸入', icon: SlidersHorizontal, body: Controls },
   search: { name: '打字找選項', icon: SearchIcon, body: Search },
   looks: { name: '風格', icon: Palette, body: Looks },
+  cases: { name: '重點和分組', icon: Rows3, body: Cases },
   shows: { name: '範例：追劇', icon: Clapperboard, body: Shows },
   trip: { name: '範例：行程', icon: MapPin, body: Trip },
   money: { name: '範例：記帳', icon: Wallet, body: Money },

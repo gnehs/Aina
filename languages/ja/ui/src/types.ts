@@ -8,6 +8,10 @@
  */
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 
+/** 分類に使う色。aina.jsonのlook.colorと同じ名前。 */
+export type ColorName =
+  'red' | 'orange' | 'amber' | 'olive' | 'green' | 'teal' | 'sky' | 'blue' | 'indigo' | 'purple' | 'pink' | 'gray'
+
 /** 色の意味。既定はneutral。 */
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -165,8 +169,9 @@ export type TabsProps<Value extends string> = {
   defaultValue?: Value
   onChange?: (value: Value) => void
 }
-/** 絞り込みの選択肢1つ。文字列だけなら、値と表示が同じになる。 */
-export type FilterOption<Value extends string> = Value | { value: Value; label?: ReactNode; count?: number }
+/** 絞り込みの選択肢1つ。文字列だけなら、値と表示が同じになる。colorは文字の前に色の点を付ける。リストの同じ分類のTileと同じ色にする。 */
+export type FilterOption<Value extends string> =
+  Value | { value: Value; label?: ReactNode; count?: number; color?: ColorName }
 export type FilterBarProps<Value extends string> = {
   /** 読み上げ用の名前。例：「カテゴリ」。 */
   label: string
@@ -223,12 +228,22 @@ export type ListItemProps = {
   title: ReactNode
   /** タイトルの下の小さい文字。短いものを1つか2つだけ。いくつもの品目（1件の注文の中身など）は、ここに並べて書かずDetailListを使う。 */
   meta?: ReactNode
-  /** AinaIcon。1行が1人ならAvatar。 */
+  /** 目で追いやすいように、どの行にも付ける：Tile（分類）、Avatar（人）、Image（作品や商品）、AinaIcon。 */
   icon?: ReactNode
+  /** 右端の大きく太い数値や短い文字。例：formatNumber(45, 'money')。比べたり探したりする数値はmetaに書かず、ここに渡す。 */
+  value?: ReactNode
   /** 右側のボタン、Badge、Menu、または変更するとすぐ保存するNumberStepper。 */
   actions?: ReactNode
-  /** 行を押したときの処理。 */
+  /** 行を押したときの処理。ふつうはDetailで詳細を開く。 */
   onClick?: () => void
+  /** 今開いている行。 */
+  current?: boolean
+}
+export type TileProps = {
+  /** 同じ分類にはいつも同じ色を使う。 */
+  color: ColorName
+  /** 1文字、またはAinaIcon。 */
+  children: ReactNode
 }
 export type TimelineProps = {
   /** 読み上げ用の名前。 */
@@ -239,13 +254,13 @@ export type TimelineProps = {
   now?: string
 }
 export type TimelineItemProps = {
-  /** 09:30、2026-04-01、2026-04-01T09:30のどれか。日付の列の値をそのまま渡す。ほかの文字はそのまま表示する。 */
+  /** 09:30、2026-04-01、2026-04-01T09:30のどれか。日付の列の値をそのまま渡す。日付だけなら、日と曜日を大きく出す。ほかの文字はそのまま表示する。 */
   time?: ReactNode
-  /** 何時まで。例：'10:30'。どのくらいかかるか分かるときだけ渡す。線が時間の長さになる。 */
+  /** 何時まで。例：'10:30'。どのくらいかかるか分かるときだけ渡す。lookがstoryかposterなら、線が時間の長さになる。 */
   until?: string
   title: ReactNode
   meta?: ReactNode
-  /** 線の上のアイコン。既定は丸い点。 */
+  /** AinaIcon、または作品のImage。 */
   icon?: ReactNode
   actions?: ReactNode
   /** タイトルを押したときの処理。 */
@@ -253,8 +268,14 @@ export type TimelineItemProps = {
   children?: ReactNode
 }
 export type CardProps = {
+  /** タイトルの上の小さい文字。例：「次の予定」。 */
+  label?: ReactNode
   title?: ReactNode
+  /** カードで一番大きい文字。時刻、金額、数など。例：'18:00'。 */
+  value?: string
   meta?: ReactNode
+  /** この画面で一番大事なこと。次の予定など。背景がメインカラーになる。Statのmainと合わせて1画面に1つ。Imageを入れると左に出る。 */
+  main?: boolean
   icon?: ReactNode
   children?: ReactNode
   /** カード全体が押せるようになる。中にボタンを置かない。 */
@@ -292,12 +313,14 @@ export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => 
 export type GridProps = {
   /** small（既定）はStatや小さいカード、largeはグラフ用。幅が足りなければ自動で折り返す。スマホでは1列。 */
   size?: 'small' | 'large'
-  /** スマホでの列数。既定は1列。2は短い数値カード（Stat）や小さいカード用。グラフや長い内容には使わない。 */
-  phoneColumns?: 2
+  /** スマホでの列数。既定は1列。2は短い数値カード（Stat）や小さいカード用、3はポスターや表紙など縦長の小さい画像だけ。グラフや長い内容には使わない。 */
+  phoneColumns?: 2 | 3
   children: ReactNode
 }
 export type StatProps = {
   label: string
+  /** この画面で一番大事な数値。メインカラーの背景で、一番大きく出る。Cardのmainと合わせて1画面に1つ。 */
+  main?: boolean
   /** nullとundefinedは「—」と表示する。読み込み中や値がないときに使う。 */
   value: number | null | undefined
   format?: NumberFormat
@@ -342,6 +365,15 @@ export type ChartProps = {
   /** データがないときの文字。 */
   empty?: ReactNode
 }
+export type BarChartProps = ChartProps & {
+  /** 注目する棒のx。例：'2026-12'、'食費'。ほかの棒は薄くなる。系列が1つのときだけ使う。 */
+  main?: string
+  /**
+   * 棒を押したときの処理。その棒のxを受け取る。ふつうは保存してmainに渡す。なければ押せない。
+   * xが日付で1本ずつ並べきれないときは月ごとに合計し、'2026-12'を受け取る。
+   */
+  onPick?: (x: string) => void
+}
 
 export type NoticeProps = {
   tone?: Tone
@@ -383,7 +415,11 @@ export type DetailProps = {
   onClose: () => void
   children: ReactNode
 }
-export type SectionProps = { title: ReactNode; actions?: ReactNode; children: ReactNode }
+export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
+  | { title: ReactNode; date?: never }
+  /** 2026-12-27：左に日と曜日を大きく出す。今月でなければ月も付く。日付のある記録は1日に1つ使い、中にその日のListを入れる。 */
+  | { date: string; title?: never }
+)
 export type NavProps = {
   /** 読み上げ用の名前。サイドバーの上にも表示する。 */
   label: string
@@ -413,8 +449,8 @@ export interface Ui {
   /** ページの外枠：タイトル、右のボタン、サイドバー、内容。どのアプリも一番外側はこれ。
    * @example <Page title="支出" actions={<Button variant="primary">追加</Button>}>…</Page> */
   Page(props: PageProps): ReactElement
-  /** 小見出し付きの区切り。
-   * @example <Section title="今月">…</Section> */
+  /** 小見出し付きの区切り。日付のある記録はdateを渡す。
+   * @example <Section date="2026-12-27">…</Section> */
   Section(props: SectionProps): ReactElement
   /** メインの内容の横に置くもの。Pageに直接入れ、1ページに1つ。
    * @example <Aside><Section title="買うもの">…</Section></Aside> */
@@ -509,13 +545,16 @@ export interface Ui {
   /** 連続した日から1日を選ぶ。上が曜日、下が日付。
    * @example <DateBar label="日付" dates={data?.rows.map((r) => r.cells['日付']) ?? []} value="" onChange={() => {}} /> */
   DateBar(props: DateBarProps): ReactElement
-  /** スマホでは各行がカードになる表。
+  /** 列ごとに見比べる表。ほかはList。
    * @example <Table label="支出" columns={[{ label: '名前', cell: (r) => r.cells['名前'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
   Table<Item>(props: TableProps<Item>): ReactElement
-  /** 中はListItem：題名、小さい文字、アイコン、右の操作。1行が1人ならiconにAvatar。1行に品目がいくつもあるなら、CardとDetailList。
-   * @example <List label="同行者"><ListItem icon={<Avatar name="美咲" />} title="美咲" meta="4月1日参加" actions={<Badge tone="success">支払済み</Badge>} /></List> */
+  /** 中はListItem。1行に品目がいくつもあるなら、CardとDetailList。
+   * @example <List label="支出"><ListItem icon={<Tile color="orange">麺</Tile>} title="うどん" value="860円" /></List> */
   List(props: ListProps): ReactElement
   ListItem(props: ListItemProps): ReactElement
+  /** 分類を表す色の四角。ListItemのiconに使う。
+   * @example <Tile color="teal">コ</Tile> */
+  Tile(props: TileProps): ReactElement
   /** 旅程や記録を時間順に。中はTimelineItem。
    * @example <Timeline label="旅程"><TimelineItem time="09:00" title="清水寺" meta="拝観料500円" /></Timeline> */
   Timeline(props: TimelineProps): ReactElement
@@ -526,14 +565,14 @@ export interface Ui {
   /** 画像の一覧。スマホでも横に2枚以上。押すと拡大し、左右に送れる。captionは写真の下に出る文字。
    * @example <Gallery label="写真" images={[{ src: fileUrl(file), alt: '夕方の清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** カード。複数ならGridに入れる。
+  /** カード。複数ならGridに入れる。一番大事なことにmain。
    * @example <Card title="京都" meta="4日間" onClick={() => {}} /> */
   Card(props: CardProps): ReactElement
   /** 状態や分類を示す小さいラベル。
    * @example <Badge tone="warning">未確認</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 重要な数値を1つ見せる。変化も出せる。複数ならGridに。
+  /** 重要な数値を1つ見せる。変化も出せる。複数ならGridに入れ、一番大事なものにmain。
    * @example <Stat label="支出合計" value={48200} format="money" change={-3200} changeLabel="予算比" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 進み具合のバー。予算の使用率にも。
@@ -541,7 +580,7 @@ export interface Ui {
   Progress(props: ProgressProps): ReactElement
   /** 大小を比べる棒グラフ。xが日付なら縦棒、分類なら1行に1本。useRowsやsqlの結果をそのまま渡す。同じxは合計する。
    * @example <BarChart title="カテゴリ別の支出" data={data} x="カテゴリ" y="金額" format="money" /> */
-  BarChart(props: ChartProps): ReactElement
+  BarChart(props: BarChartProps): ReactElement
   /** 変化を見る折れ線グラフ。データはBarChartと同じ。
    * @example <LineChart title="毎日の支出" data={data} x="日付" y="金額" format="money" /> */
   LineChart(props: ChartProps): ReactElement

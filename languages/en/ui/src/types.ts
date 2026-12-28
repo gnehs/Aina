@@ -8,6 +8,10 @@
  */
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 
+/** Colors for categories: the same names as look.color in aina.json. */
+export type ColorName =
+  'red' | 'orange' | 'amber' | 'olive' | 'green' | 'teal' | 'sky' | 'blue' | 'indigo' | 'purple' | 'pink' | 'gray'
+
 /** The tone. The default is neutral. */
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -175,8 +179,9 @@ export type TabsProps<Value extends string> = {
   defaultValue?: Value
   onChange?: (value: Value) => void
 }
-/** One option of a filter. If you give only a string, it’s both the value and the text. */
-export type FilterOption<Value extends string> = Value | { value: Value; label?: ReactNode; count?: number }
+/** One option of a filter. If you give only a string, it’s both the value and the text. color puts a dot before the text, in the color of that category’s Tile in the list. */
+export type FilterOption<Value extends string> =
+  Value | { value: Value; label?: ReactNode; count?: number; color?: ColorName }
 export type FilterBarProps<Value extends string> = {
   /** The name a screen reader says, such as “Category”. */
   label: string
@@ -245,12 +250,25 @@ export type ListItemProps = {
    * items of an order). See DetailList.
    */
   meta?: ReactNode
-  /** An AinaIcon, or an Avatar if each row is a person. */
+  /**
+   * Give one to every row, so the list is easy to scan: a Tile (categories), an Avatar (people), an Image (films,
+   * products) or an AinaIcon.
+   */
   icon?: ReactNode
+  /** A large number or short word at the end, such as formatNumber(45, 'money'). Use it instead of meta for any number people compare or look for. */
+  value?: ReactNode
   /** On the right: buttons, a Badge, a Menu, or a NumberStepper that saves on change. */
   actions?: ReactNode
-  /** What happens when the row is pressed. */
+  /** What happens when the row is pressed. Usually it opens a Detail. */
   onClick?: () => void
+  /** The row that is open now. */
+  current?: boolean
+}
+export type TileProps = {
+  /** Always use the same color for the same category. */
+  color: ColorName
+  /** One letter or character, or an AinaIcon. */
+  children: ReactNode
 }
 export type TimelineProps = {
   /** The name a screen reader says. */
@@ -265,15 +283,15 @@ export type TimelineProps = {
 }
 export type TimelineItemProps = {
   /**
-   * 09:30, 2026-04-01 or 2026-04-01T09:30. Give the value of the date column as it is. Any other text is shown
-   * unchanged.
+   * 09:30, 2026-04-01 or 2026-04-01T09:30. Give the value of the date column as it is. A date alone shows the day
+   * and weekday in large text. Any other text is shown unchanged.
    */
   time?: ReactNode
-  /** Until when, such as '10:30'. Only when you know how long it takes. The line is drawn to scale. */
+  /** Until when, such as '10:30'. Only when you know how long it takes. With the looks story and poster, the line is drawn to scale. */
   until?: string
   title: ReactNode
   meta?: ReactNode
-  /** The icon on the line. The default is a dot. */
+  /** An AinaIcon, or the Image of a work. */
   icon?: ReactNode
   actions?: ReactNode
   /** What happens when the title is pressed. */
@@ -281,8 +299,17 @@ export type TimelineItemProps = {
   children?: ReactNode
 }
 export type CardProps = {
+  /** Small text above the title, such as “Up next”. */
+  label?: ReactNode
   title?: ReactNode
+  /** The largest text on the card: a time, an amount or a count, such as '18:00'. */
+  value?: string
   meta?: ReactNode
+  /**
+   * The one thing this screen is about, such as the next stop. It gets the main color as its background. One per screen,
+   * counting Stat’s main. An Image inside goes on the left.
+   */
+  main?: boolean
   icon?: ReactNode
   children?: ReactNode
   /** Makes the whole card a button. Then don’t put other buttons inside. */
@@ -330,14 +357,16 @@ export type GridProps = {
    */
   size?: 'small' | 'large'
   /**
-   * How many columns on phones. The default is one. Use 2 for small cards with short numbers (Stat), not for charts or
-   * long contents.
+   * How many columns on phones. The default is one. Use 2 for small cards with short numbers (Stat), and 3 only for small
+   * upright pictures such as posters and covers. Not for charts or long contents.
    */
-  phoneColumns?: 2
+  phoneColumns?: 2 | 3
   children: ReactNode
 }
 export type StatProps = {
   label: string
+  /** The one number this screen is about: largest, on the main color. One per screen, counting Card’s main. */
+  main?: boolean
   /** null and undefined are shown as “—”. Use them while loading or when there is no value. */
   value: number | null | undefined
   format?: NumberFormat
@@ -382,6 +411,16 @@ export type ChartProps = {
   format?: NumberFormat
   /** The text when there is no data. */
   empty?: ReactNode
+}
+export type BarChartProps = ChartProps & {
+  /** The x of the bar to look at, such as '2026-12' or 'Food'. The others turn pale. Only with one series. */
+  main?: string
+  /**
+   * What happens when a bar is pressed. It gets the bar’s x, which you usually keep and give to main. Without it, bars
+   * can’t be pressed. When x is a date and there are too many bars to fit, they’re added up by month and it gets
+   * '2026-12'.
+   */
+  onPick?: (x: string) => void
 }
 
 export type NoticeProps = {
@@ -430,7 +469,14 @@ export type DetailProps = {
   onClose: () => void
   children: ReactNode
 }
-export type SectionProps = { title: ReactNode; actions?: ReactNode; children: ReactNode }
+export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
+  | { title: ReactNode; date?: never }
+  /**
+   * 2026-12-27: the day and weekday in large text on the left, with the month if it isn’t this one. For records with
+   * dates, use one Section per day with that day’s List inside.
+   */
+  | { date: string; title?: never }
+)
 export type NavProps = {
   /** The name a screen reader says. It’s also shown above the sidebar. */
   label: string
@@ -463,8 +509,8 @@ export interface Ui {
   /** The frame of a page: title, buttons on the right, sidebar and contents. Use it as the outermost component of every app.
    * @example <Page title="Expenses" actions={<Button variant="primary">Add</Button>}>…</Page> */
   Page(props: PageProps): ReactElement
-  /** A part of a page, with a small title.
-   * @example <Section title="This month">…</Section> */
+  /** A part of a page, with a small title. For records with dates, give date.
+   * @example <Section date="2026-12-27">…</Section> */
   Section(props: SectionProps): ReactElement
   /** What goes beside the main content. Directly in Page, one a page.
    * @example <Aside><Section title="To buy">…</Section></Aside> */
@@ -559,13 +605,16 @@ export interface Ui {
   /** A bar of consecutive days to choose one from. Shows the weekday above the date.
    * @example <DateBar label="Date" dates={data?.rows.map((r) => r.cells['Date']) ?? []} value="" onChange={() => {}} /> */
   DateBar(props: DateBarProps): ReactElement
-  /** A table. On phones, each row becomes a card.
+  /** A table, for data people compare column by column. For anything else, use List.
    * @example <Table label="Expenses" columns={[{ label: 'Name', cell: (r) => r.cells['Name'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
   Table<Item>(props: TableProps<Item>): ReactElement
-  /** A list, with ListItem inside: title, small text, icon, and actions on the right. If each row is a person, put an Avatar in icon. If a row holds several items, use Card with DetailList instead.
-   * @example <List label="Travelers"><ListItem icon={<Avatar name="Amy" />} title="Amy" meta="Joined Apr 1" actions={<Badge tone="success">Paid</Badge>} /></List> */
+  /** A list, with ListItem inside. If a row holds several items, use Card with DetailList instead.
+   * @example <List label="Expenses"><ListItem icon={<Tile color="orange">N</Tile>} title="Noodles" value="$860" /></List> */
   List(props: ListProps): ReactElement
   ListItem(props: ListItemProps): ReactElement
+  /** A colored square for a category, for the icon of a ListItem.
+   * @example <Tile color="teal">G</Tile> */
+  Tile(props: TileProps): ReactElement
   /** A timeline for plans and logs, with TimelineItem inside.
    * @example <Timeline label="Plans"><TimelineItem time="09:00" title="British Museum" meta="Free entry" /></Timeline> */
   Timeline(props: TimelineProps): ReactElement
@@ -576,14 +625,14 @@ export interface Ui {
   /** A grid of images, at least two in a row on phones. Press one to see it large and move to the next. caption is the text people see below the photo.
    * @example <Gallery label="Photos" images={[{ src: fileUrl(file), alt: 'The British Museum at dusk', caption: 'British Museum' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** A card. For several, put them in a Grid.
+  /** A card. For several, put them in a Grid. Give main to the one thing the screen is about.
    * @example <Card title="London" meta="4 days" onClick={() => {}} /> */
   Card(props: CardProps): ReactElement
   /** A small label for a status or category.
    * @example <Badge tone="warning">Not confirmed</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** A card for one important number. It can also show the change from before. For several, put them in a Grid.
+  /** A card for one important number. It can also show the change from before. For several, put them in a Grid and give main to the most important.
    * @example <Stat label="Total spent" value={48200} format="money" change={-3200} changeLabel="vs budget" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** A progress bar. Also shows how much of a budget is used.
@@ -591,7 +640,7 @@ export interface Ui {
   Progress(props: ProgressProps): ReactElement
   /** A bar chart, for comparing sizes. If x is a date, the bars stand side by side. If it’s a category, each bar gets its own row. Takes the result of useRows or sql as it is, and adds up rows with the same x.
    * @example <BarChart title="Expenses by category" data={data} x="Category" y="Amount" format="money" /> */
-  BarChart(props: ChartProps): ReactElement
+  BarChart(props: BarChartProps): ReactElement
   /** A line chart, for changes over time. Takes data the same way as BarChart.
    * @example <LineChart title="Expenses by day" data={data} x="Date" y="Amount" format="money" /> */
   LineChart(props: ChartProps): ReactElement

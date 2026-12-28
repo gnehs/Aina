@@ -449,8 +449,8 @@ export interface Ui {
   /** 頁面的外框：標題、右邊的按鈕、側欄和內容。每個 APP 的最外層都用它。
    * @example <Page title="花費" actions={<Button variant="primary">新增</Button>}>…</Page> */
   Page(props: PageProps): ReactElement
-  /** 頁面裡的一段，有小標題。紀錄照日期分組時給 date，不用 title。
-   * @example <Section date="2026-12-27"><List label="花費">…</List></Section> */
+  /** 頁面裡的一段，有小標題。有日期的紀錄給 date。
+   * @example <Section date="2026-12-27">…</Section> */
   Section(props: SectionProps): ReactElement
   /** 主要內容旁邊的東西，直接放在 Page 裡，一頁一個。
    * @example <Aside><Section title="要買的">…</Section></Aside> */
@@ -545,14 +545,14 @@ export interface Ui {
   /** 日期列：連續幾天選一天，星期在上、日期在下。
    * @example <DateBar label="日期" dates={data?.rows.map((r) => r.cells['日期']) ?? []} value="" onChange={() => {}} /> */
   DateBar(props: DateBarProps): ReactElement
-  /** 表格，只給真的要一欄一欄比對的資料，手機上每列變成兩行。一筆一筆看的（花費、待辦、片單）用 List。
+  /** 表格，給要逐欄比對的資料。其他用 List。
    * @example <Table label="花費" columns={[{ label: '名稱', cell: (r) => r.cells['名稱'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
   Table<Item>(props: TableProps<Item>): ReactElement
-  /** 清單，裡面是 ListItem：左邊的圖、名稱、一行小字、右邊的數字和動作。一列裡有好幾樣東西時改用 Card 加 DetailList。
-   * @example <List label="花費"><ListItem icon={<Tile color="orange">麵</Tile>} title="烏龍麵" meta="兩人晚餐" value="$860" actions={<Badge tone="success">已付</Badge>} /></List> */
+  /** 清單，裡面是 ListItem。一列裡有好幾樣東西時改用 Card 加 DetailList。
+   * @example <List label="花費"><ListItem icon={<Tile color="orange">麵</Tile>} title="烏龍麵" value="$860" /></List> */
   List(props: ListProps): ReactElement
   ListItem(props: ListItemProps): ReactElement
-  /** 分類的色塊，給 ListItem 的 icon。是人就用 Avatar。
+  /** 分類的色塊，給 ListItem 的 icon。
    * @example <Tile color="teal">超</Tile> */
   Tile(props: TileProps): ReactElement
   /** 時間軸：行程和紀錄，裡面是 TimelineItem。
@@ -565,20 +565,20 @@ export interface Ui {
   /** 圖片格：手機一排兩張以上，點了看大圖，可以左右換張。caption 是照片下面看得到的字。
    * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '傍晚的清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** 卡片。好幾張放進 Grid。畫面最重要的一件事給 main，單獨放。
+  /** 卡片。好幾張放進 Grid。最重要的一件事給 main。
    * @example <Card title="京都" meta="4 天" onClick={() => {}} /> */
   Card(props: CardProps): ReactElement
   /** 小標籤，標狀態或分類。
    * @example <Badge tone="warning">待確認</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 數字卡：一個重要的數字，可以附上變化。好幾張放進 Grid，最重要的那張給 main。
+  /** 數字卡，可以附上變化。好幾張放進 Grid，最重要的給 main。
    * @example <Stat label="總花費" value={48200} format="money" change={-3200} changeLabel="比預算" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 進度條，也能看預算用了多少。
    * @example <Progress label="住宿" value={82} detail="$8,200 / $10,000" /> */
   Progress(props: ProgressProps): ReactElement
-  /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。要按月份看時給 main 和 onPick。
+  /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。
    * @example <BarChart title="各類花費" data={data} x="類別" y="金額" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
   /** 折線圖，看變化。資料的用法和 BarChart 相同。

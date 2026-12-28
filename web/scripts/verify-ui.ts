@@ -215,6 +215,11 @@ async function gallery(browser: Browser) {
           'charts',
           'budget',
           'looks',
+          'cases',
+          'shows',
+          'trip',
+          'money',
+          'receipts',
         ]) {
           const frame = await show(page, at)
           await calm(frame, 600)
@@ -323,6 +328,185 @@ async function gallery(browser: Browser) {
       view,
     )
   }
+
+  for (const view of Object.keys(views) as View[]) {
+    onItsOwn(
+      `好掃視的範例 ${view}：四頁和每種重點在三種風格、三種疏密都畫得出來，沒有東西超出畫面`,
+      async (page) => {
+        for (const asked of [
+          'look=tool&color=amber',
+          'look=tool&color=gray&density=compact',
+          'look=story&color=orange&density=roomy',
+          'look=poster&color=purple',
+        ])
+          for (const at of ['cases', 'shows', 'trip', 'money', 'receipts']) {
+            const frame = await show(page, at, undefined, asked)
+            await calm(frame, 600)
+            const found = await untidy(frame)
+            assert(!found.length, `${asked} ${at}: ${found.join(', ')}`)
+            const biggest = await frame.evaluate(() => {
+              const main = document.querySelector('.aina-main [data-main]:is(.aina-stat, .aina-card)')
+              const sizes = (all: Iterable<Element>) =>
+                [...all].map((el) => Number.parseFloat(getComputedStyle(el).fontSize))
+              if (!main) return 'nothing is the main one'
+              const own = Math.max(...sizes(main.querySelectorAll('*')))
+              const others = Math.max(
+                0,
+                ...sizes(document.querySelectorAll('.aina-main .aina-stat:not([data-main]) *')),
+              )
+              return own >= others ? '' : `${own}px beside ${others}px`
+            })
+            assert(!biggest, `${asked} ${at}: ${biggest}`)
+          }
+      },
+      view,
+    )
+  }
+
+  onItsOwn('內容比畫面短時，每一段照自己的高度排，不會被撐開', async (page) => {
+    for (const look of ['', 'look=tool&color=teal', 'look=story&color=teal', 'look=poster&color=teal'])
+      for (const at of ['search', 'receipts', 'trip']) {
+        const app = await show(page, at, undefined, look)
+        await calm(app, 400)
+        const heights = () =>
+          app
+            .locator('.aina-main > *')
+            .evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height)))
+        await page.setViewportSize({ width: 1280, height: 700 })
+        const short = await heights()
+        await page.setViewportSize({ width: 1280, height: 4000 })
+        const tall = await heights()
+        await page.setViewportSize({ width: 1280, height: 900 })
+        // The head of a poster is as high as the page on purpose.
+        const own = (all: number[]) => (look.includes('poster') ? all.slice(1) : all).join()
+        assert(own(short) === own(tall), `${look} ${at}: ${short} became ${tall}`)
+      }
+  })
+
+  onItsOwn('數字和單位之間的空格一致，「1 小時 17 分」不會黏在一起', async (page) => {
+    const app = await show(page, 'cases', undefined, 'look=tool&color=teal')
+    const stat = app.locator('.aina-stat', { hasText: '走了' })
+    assert((await stat.innerText()).replace(/\s+/g, ' ').includes('1 小時 17 分'), await stat.innerText())
+    const gaps = await stat.locator('.aina-stat-value').evaluate((el) => {
+      const found: number[] = []
+      let last: DOMRect | undefined
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const words = node.textContent ?? ''
+        if (!words.trim()) continue
+        const range = document.createRange()
+        range.setStart(node, words.length - words.trimStart().length)
+        range.setEnd(node, words.trimEnd().length)
+        const box = range.getBoundingClientRect()
+        if (last) found.push(box.left - last.right)
+        last = box
+      }
+      return found
+    })
+    assert(gaps.length === 3 && gaps.every((g) => g > 1.5), `gaps of ${gaps}`)
+  })
+
+  onItsOwn('表格有一欄很長時，第一欄的名稱照樣讀得到', async (page) => {
+    for (const look of ['look=tool&color=teal', 'look=story&color=teal']) {
+      await page.setViewportSize({ width: 800, height: 900 })
+      const app = await show(page, 'cases', undefined, look)
+      const name = app.getByRole('table', { name: '長備註' }).getByText('伏見稻荷大社')
+      const lines = await name.evaluate((el) => {
+        const words = document.createRange()
+        words.selectNodeContents(el)
+        return new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size
+      })
+      assert(lines === 1, `${look}: the name takes ${lines} lines`)
+    }
+  })
+
+  onItsOwn(
+    '手機上表格的長欄位會換行，不會超出畫面',
+    async (page) => {
+      for (const look of ['look=tool&color=teal', 'look=story&color=teal']) {
+        const app = await show(page, 'cases', undefined, look)
+        const out = await app
+          .getByRole('table', { name: '長備註' })
+          .locator('td, th')
+          .evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().right > innerWidth).length)
+        assert(out === 0, `${look}: ${out} cells past the edge`)
+        const note = await app
+          .getByRole('cell', { name: /清水寺和三年坂/ })
+          .first()
+          .boundingBox()
+        assert(note && note.width > 280, `${look}: a long note is squeezed into ${note?.width}px`)
+      }
+    },
+    'phone-light',
+  )
+
+  onItsOwn('很長的對話框從最上面開始，下面的「再列出」不搶焦點，短的照樣先到第一欄', async (page, keys) => {
+    let app = await show(page, 'cases')
+    await app.getByRole('button', { name: '全部紀錄' }).focus()
+    await keys.press('Enter')
+    const dialog = app.getByRole('dialog', { name: '全部紀錄' })
+    await dialog.waitFor()
+    await calm(app, 300)
+    assert(await dialog.evaluate((el) => el === document.activeElement), `focus went to ${await focused(app)}`)
+    const top = await dialog.evaluate((el) => {
+      let most = 0
+      for (let at: Element | null = el; at && at !== document.documentElement; at = at.parentElement)
+        most = Math.max(most, at.scrollTop)
+      return most
+    })
+    assert(top === 0, `opened ${top}px down`)
+    await keys.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    app = await show(page, 'buttons')
+    await app.getByRole('button', { name: '對話框', exact: true }).click()
+    await app.getByRole('dialog', { name: '新增花費' }).waitFor()
+    assert(
+      await app.getByLabel('名稱').evaluate((el) => el === document.activeElement),
+      'the first field is not focused',
+    )
+  })
+
+  onItsOwn('按得到的長條：滑鼠、方向鍵和讀屏都知道是哪一條，沒給 onPick 時不能按', async (page, keys) => {
+    const app = await show(page, 'receipts', undefined, 'look=tool&color=gray')
+    const chart = app.getByRole('figure', { name: '每個月' })
+    const bars = chart.locator('.aina-picks').getByRole('button')
+    assert((await bars.count()) === 12, `${await bars.count()} bars to press`)
+    const june = bars.nth(5)
+    assert(
+      /6月.*\$/.test((await june.getAttribute('aria-label')) ?? ''),
+      `says ${await june.getAttribute('aria-label')}`,
+    )
+    await june.click()
+    await app.getByText('6 月花了').waitFor()
+    assert((await june.getAttribute('aria-pressed')) === 'true', 'the bar picked does not say so')
+    await keys.press('ArrowRight')
+    await keys.press('Enter')
+    await app.getByText('7 月花了').waitFor()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await calm(app, 400)
+    assert((await bars.count()) === 12, 'on a phone the months were added up')
+    const box = await bars.first().boundingBox()
+    assert(box && box.width >= 24 && box.height >= 44, `on a phone a bar is ${box?.width} by ${box?.height}`)
+    const cases = await show(page, 'cases', undefined, 'look=tool&color=gray')
+    const kinds = cases.getByRole('figure', { name: /各類/ })
+    await kinds.getByRole('button', { name: /門票/ }).click()
+    await cases.getByText('各類：門票').waitFor()
+    const still = cases.getByRole('figure', { name: '只標出來，不能按' })
+    assert(
+      !(await still.getByRole('button', { name: /住宿|餐飲|門票/ }).count()),
+      'a chart without onPick can be pressed',
+    )
+  })
+
+  onItsOwn('依日期分段、清單的數字和正在看的那一列，讀屏念得到', async (page) => {
+    const app = await show(page, 'cases', undefined, 'look=tool&color=gray')
+    const heading = app.getByRole('heading', { name: /2 ?月.*28/ })
+    await heading.waitFor()
+    const row = app.getByRole('listitem').filter({ hasText: '別的月份' })
+    const [day, list] = [await heading.boundingBox(), await row.boundingBox()]
+    assert(day && list && day.x + day.width <= list.x && day.y < list.y + list.height, 'the day is not beside its list')
+    assert((await app.locator('.aina-item [aria-current="true"]').count()) === 1, 'the row being read does not say so')
+  })
 
   const says = (frame: Frame, text: string) => frame.locator('[data-last]', { hasText: text }).waitFor()
 

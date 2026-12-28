@@ -114,3 +114,8 @@ test.each(coverColorNames.flatMap((name) => [[name, 'light'] as const, [name, 'd
       expect({ what, enough: apart(words, on) >= least, apart: apart(words, on) }).toMatchObject({ what, enough: true })
   },
 )
+
+test('a category may have every colour an app may have, and no other', () => {
+  const named = read('./types.ts').match(/export type ColorName =([^;]*?)\n\n/)?.[1] ?? ''
+  expect([...named.matchAll(/'(\w+)'/g)].map((m) => m[1] ?? '').toSorted()).toEqual([...coverColorNames].toSorted())
+})

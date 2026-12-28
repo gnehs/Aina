@@ -1123,6 +1123,10 @@
   }
   :root[data-aina-look="story"] {
     @media (min-width: 900px) {
+      /* On the page's own two columns, with the space the page has between them. */
+      .aina-main:not(:has(> .aina-aside)) > .aina-section[data-date] {
+        column-gap: normal;
+      }
       .aina-main:has(> .aina-aside) > .aina-section[data-date] {
         display: grid;
         grid-template-columns: 64px minmax(0, 1fr);

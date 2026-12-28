@@ -41,7 +41,10 @@ export function Receipts() {
   const [view, setView] = useState<'list' | 'sums'>('list')
   const [month, setMonth] = useState('2026-12')
   const [kind, setKind] = useState<string | null>(null)
-  const [at, setAt] = useState<string | null>(() => (innerWidth < 1000 ? null : 'a'))
+  const [at, setAt] = useState<string | null>(() =>
+    // Where the detail is a dialog, a page does not begin with one open.
+    innerWidth < 1000 || document.documentElement.dataset.ainaLook === 'poster' ? null : 'a',
+  )
   const shown = receipts.filter((r) => !kind || r.kind === kind)
   const row = receipts.find((r) => r.id === at)
   const sum = months.find((m) => m.月份 === month)?.金額 ?? 0
