@@ -24,7 +24,7 @@ import { text } from '../core/text'
 import { type Losses, losses } from '../imports/shape'
 import { readGiven } from '../isolate/files'
 import { type DocBlock, escapeAlt, type ListItem, parseFileUrl } from '../kinds/doc/blocks'
-import { documentMarkdown } from '../kinds/doc/markdown'
+import { documentMarkdown } from '../kinds/doc/serialize'
 import { type ImageSource, xmlSafe } from './shape'
 
 const t = text.exports.lost

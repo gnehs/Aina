@@ -11,8 +11,8 @@ import type { DocBlock } from './blocks'
 import type { Rendered } from './document'
 import type { Unfit } from './fit'
 import { MAX_BLOCKS, tooMuch } from './limits'
-import { blockMarkdown } from './markdown'
 import type { MarkdownJobs } from './markdown-child'
+import { blockMarkdown } from './serialize'
 
 /** The longest text allowed takes about a second; this leaves room for a slow machine. */
 export const TIMEOUT_MS = 5_000

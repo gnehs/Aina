@@ -1,7 +1,7 @@
 /** A page for someone who sees only part of the project: what it says of pages elsewhere is taken out. */
 import type { NodeId } from '../../core/ids'
 import { type DocBlock, EMBED_URL, type Inline, isListItem, type ListChild, parseBlock, parseEmbedUrl } from './blocks'
-import { blockMarkdown } from './markdown'
+import { blockMarkdown } from './serialize'
 
 const EMBED_URLS = new RegExp(EMBED_URL.source.slice(1, -1), 'g')
 /** No node has this id, so what names it is shown as naming nothing. */

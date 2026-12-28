@@ -13,10 +13,10 @@ import { align, editedBlocks, sameText } from './agent-edit'
 import { type DocBlock, MAX_BLOCK_JSON, parseBlock } from './blocks'
 import { dependOn, docNode, loadDoc, type Rendered, type Stored, writeRun } from './document'
 import { MAX_MARKDOWN, MAX_SAVE } from './limits'
-import { documentMarkdown, readerMarkdown, type TitleOf } from './markdown'
 import { parsed, rendered } from './markdown-worker'
 import { checkPictures, sized } from './pictures'
 import { applySave } from './save'
+import { documentMarkdown, readerMarkdown, type TitleOf } from './serialize'
 import { docBlocksTable } from './tables'
 
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
