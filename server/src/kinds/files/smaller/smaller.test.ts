@@ -96,7 +96,7 @@ describe('HEIC', () => {
       used.push(pool.processes())
     }
     expect(used[0]).toHaveLength(1)
-    expect(used.slice(1)).toEqual([used[0], used[0]])
+    expect(used).toEqual(Array(3).fill(used[0]))
   })
 
   test('one that is cut short or claims to be enormous is left as it is', async () => {
