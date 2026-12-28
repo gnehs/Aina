@@ -221,6 +221,11 @@ export type AnyTable = {
   readonly key: readonly string[]
   readonly columns: readonly string[]
   readonly parse: (raw: unknown) => Row
+  /**
+   * The declared columns of a row, checked by the table's schema, for handing to the functions below more
+   * than once: they check every other row again. Not to be changed afterwards.
+   */
+  readonly typed: (row: Row) => Row
   readonly nodeOf: (row: Row) => NodeId | null
   readonly folderOf: (row: Row, read: Pick<Reach, 'get'>) => string | null
   readonly searchOf: ((row: Row) => string | null) | null
@@ -238,24 +243,43 @@ export type AnyTable = {
   readonly settle: ((changes: readonly Omit<RuleChange<Row>, 'undoes'>[], io: SettleWriter) => void) | null
 }
 
+const erased = new WeakMap<object, AnyTable>()
+
+/** One for each table, however often it is asked for. */
 export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
+  const known = erased.get(t)
+  if (known) return known
+  const made = erase(t)
+  erased.set(t, made)
+  return made
+}
+
+function erase<R extends Row>(t: TableDef<R>): AnyTable {
   const { search, shown, within, folder, files, settle } = t
-  const typed = (row: Row | null) => (row === null ? null : t.parse(content(t, row)))
+  const checked = new WeakSet<Row>()
+  const isChecked = (row: Row): row is R => checked.has(row)
+  const asTyped = (row: Row): R => (isChecked(row) ? row : t.parse(content(t, row)))
+  const orNull = (row: Row | null) => (row === null ? null : asTyped(row))
   return {
     name: t.name,
     key: t.key,
     columns: t.columns,
     parse: t.parse,
-    nodeOf: (row) => t.node(t.parse(content(t, row))),
-    folderOf: (row, read) => folder?.(t.parse(content(t, row)), read) ?? null,
-    searchOf: search ? (row) => search(t.parse(content(t, row))) : null,
-    shownTo: typeof shown === 'function' ? (row, to) => shown(t.parse(content(t, row)), to) : (row) => row,
+    typed(row) {
+      const r = asTyped(row)
+      checked.add(r)
+      return r
+    },
+    nodeOf: (row) => t.node(asTyped(row)),
+    folderOf: (row, read) => folder?.(asTyped(row), read) ?? null,
+    searchOf: search ? (row) => search(asTyped(row)) : null,
+    shownTo: typeof shown === 'function' ? (row, to) => shown(asTyped(row), to) : (row) => row,
     asStored: shown === 'asStored',
-    partOf: within ? (row, to) => within(t.parse(content(t, row)), to) : null,
-    files: files ? { in: files.in, of: (row) => files.of(t.parse(content(t, row))) } : null,
+    partOf: within ? (row, to) => within(asTyped(row), to) : null,
+    files: files ? { in: files.in, of: (row) => files.of(asTyped(row)) } : null,
     derived: t.derived,
     brokenRule({ before, after, undoes }, read) {
-      const change = { before: typed(before), after: typed(after), undoes }
+      const change = { before: orNull(before), after: orNull(after), undoes }
       for (const rule of t.rules) {
         const broken = rule(change, read)
         if (broken !== null) return broken
@@ -265,7 +289,7 @@ export function eraseTable<R extends Row>(t: TableDef<R>): AnyTable {
     settle: settle
       ? (changes, io) =>
           settle(
-            changes.map(({ before, after }) => ({ before: typed(before), after: typed(after) })),
+            changes.map(({ before, after }) => ({ before: orNull(before), after: orNull(after) })),
             io,
           )
       : null,

@@ -92,12 +92,15 @@ type Touched = {
   readonly table: AnyTable
   readonly keyCells: Cell[]
   readonly key: string
-  readonly before: Stamped<Row> | null
+  /** As the table's schema has it, like `after`: checked once, when it comes in. */
+  readonly before: Row | null
+  /** The `_rev` of `before`. */
+  readonly beforeRev: Rev | null
   /** The row's version for the conflict check: its _rev, or when it was deleted (tombstone), or 0. */
   readonly version: number
   written: boolean
   /** The row as this transaction last left it. Every write goes through `raw`, so nothing has to read it back. */
-  after: Stamped<Row> | null
+  after: Row | null
   undoes: number | null
   /** Written only because of another row (core/table.ts Settle): not the caller's, so not in the receipt. */
   settled: boolean
@@ -122,9 +125,28 @@ const asStored = (row: Row): Row =>
     ? row
     : Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? v.toWellFormed() : v]))
 
-const whereKey = (t: AnyTable) => t.key.map((k) => `${k} = ?`).join(' AND ')
-const select = (db: Db, t: AnyTable, keyCells: readonly Cell[]) =>
-  db.get<Stamped<Row>>(`SELECT * FROM ${t.name} WHERE ${whereKey(t)}`, keyCells)
+type Statements = { readonly select: string; readonly put: string; readonly del: string; readonly restamp: string }
+const statements = new WeakMap<AnyTable, Statements>()
+
+/** The same few for every row of a table, so they are put together once. */
+function sqlOf(t: AnyTable): Statements {
+  const known = statements.get(t)
+  if (known) return known
+  const where = t.key.map((k) => `${k} = ?`).join(' AND ')
+  const columns = t.derived ? t.columns : [...t.columns, '_rev']
+  const updates = columns.filter((c) => !t.key.includes(c)).map((c) => `${c} = excluded.${c}`)
+  const made = {
+    select: `SELECT * FROM ${t.name} WHERE ${where}`,
+    put: `INSERT INTO ${t.name} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})
+      ON CONFLICT (${t.key.join(', ')}) DO ${updates.length ? `UPDATE SET ${updates.join(', ')}` : 'NOTHING'}`,
+    del: `DELETE FROM ${t.name} WHERE ${where}`,
+    restamp: `UPDATE ${t.name} SET _rev = ? WHERE ${where}`,
+  }
+  statements.set(t, made)
+  return made
+}
+
+const select = (db: Db, t: AnyTable, keyCells: readonly Cell[]) => db.get<Stamped<Row>>(sqlOf(t).select, keyCells)
 
 /**
  * Runs one write body in one synchronous SQLite transaction on the project's only connection.
@@ -177,13 +199,18 @@ export function commit<T>(
     const id = `${table.name}\u0000${key}`
     let t = touched.get(id)
     if (!t) {
-      const before = select(db, table, keyCells)
+      const stored = select(db, table, keyCells)
+      const before = stored && table.typed(stored)
+      const beforeRev = stored?._rev ?? null
       const version =
-        before?._rev ??
+        beforeRev ??
         db.get<{ rev: number }>('SELECT rev FROM _aina_tombstones WHERE tbl = ? AND row_key = ?', [table.name, key])
           ?.rev ??
         0
-      t = { table, keyCells, key, before, version, written: false, after: before, undoes: null, settled: settling }
+      t = {
+        ...{ table, keyCells, key, before, beforeRev, version },
+        ...{ written: false, after: before, undoes: null, settled: settling },
+      }
       touched.set(id, t)
     }
     return t
@@ -201,13 +228,11 @@ export function commit<T>(
       return row ? content(table, row) : null
     },
     put(table, input, undoes) {
-      const parsed = asStored(table.parse(content(table, input)))
+      const parsed = table.typed(asStored(content(table, input)))
       if (table.derived) {
         reachDerived(table, parsed)
-        const updates = table.columns.filter((c) => !table.key.includes(c)).map((c) => `${c} = excluded.${c}`)
         db.run(
-          `INSERT INTO ${table.name} (${table.columns.join(', ')}) VALUES (${table.columns.map(() => '?').join(', ')})
-           ON CONFLICT (${table.key.join(', ')}) DO ${updates.length ? `UPDATE SET ${updates.join(', ')}` : 'NOTHING'}`,
+          sqlOf(table).put,
           table.columns.map((c) => parsed[c] ?? null),
         )
         return
@@ -218,29 +243,24 @@ export function commit<T>(
       )
       t.undoes = undoes ?? null
       if (sameContent(table, t.after, parsed)) return
-      const updates = table.columns.filter((c) => !table.key.includes(c)).map((c) => `${c} = excluded.${c}`)
-      db.run(
-        `INSERT INTO ${table.name} (${table.columns.join(', ')}, _rev) VALUES (${table.columns.map(() => '?').join(', ')}, ?)
-         ON CONFLICT (${table.key.join(', ')}) DO UPDATE SET ${[...updates, '_rev = excluded._rev'].join(', ')}`,
-        [...table.columns.map((c) => parsed[c] ?? null), rev],
-      )
+      db.run(sqlOf(table).put, [...table.columns.map((c) => parsed[c] ?? null), rev])
       const was = t.after
       t.written = true
-      t.after = { ...parsed, _rev: rev }
-      wrote(t, was, t.after)
+      t.after = parsed
+      wrote(t, was, parsed)
     },
     del(table, keyCells, undoes) {
       if (table.derived) {
         const row = select(db, table, keyCells)
         if (!row) return
         reachDerived(table, row)
-        db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, keyCells)
+        db.run(sqlOf(table).del, keyCells)
         return
       }
       const t = touch(table, [...keyCells])
       t.undoes = undoes ?? null
       if (!t.after) return
-      db.run(`DELETE FROM ${table.name} WHERE ${whereKey(table)}`, t.keyCells)
+      db.run(sqlOf(table).del, t.keyCells)
       const was = t.after
       t.written = true
       t.after = null
@@ -287,8 +307,7 @@ export function commit<T>(
   const dropUnchanged = () => {
     for (const t of touched.values()) {
       if (!t.written || !sameContent(t.table, t.before, t.after)) continue
-      if (t.after && t.before)
-        db.run(`UPDATE ${t.table.name} SET _rev = ? WHERE ${whereKey(t.table)}`, [t.before._rev, ...t.keyCells])
+      if (t.after && t.beforeRev !== null) db.run(sqlOf(t.table).restamp, [t.beforeRev, ...t.keyCells])
       t.written = false
     }
   }
@@ -315,11 +334,7 @@ export function commit<T>(
     }
     settling = true
     for (const { table, changes } of changed.values()) {
-      const rows = changes.map(({ before, after }) => ({
-        before: before && content(table, before),
-        after: after && content(table, after),
-      }))
-      table.settle?.(rows, io)
+      table.settle?.(changes, io)
     }
     settling = false
     dropUnchanged()
@@ -377,9 +392,10 @@ export function commit<T>(
           key: t.keyCells,
           node: t.before ? t.table.nodeOf(t.before) : null,
           rev: effective,
-          current: t.before
-            ? { ...t.table.shownTo(content(t.table, t.before), startView.view), _rev: t.before._rev }
-            : null,
+          current:
+            t.before && t.beforeRev !== null
+              ? { ...t.table.shownTo(t.before, startView.view), _rev: t.beforeRev }
+              : null,
         })
       }
       if (stale.length) throw new Abort({ code: 'conflict', message: text.errors.conflict, basis, rows: stale })
@@ -396,8 +412,8 @@ export function commit<T>(
         table: t.table.name,
         key: t.key,
         node: holder ? t.table.nodeOf(holder) : null,
-        before: t.before ? content(t.table, t.before) : null,
-        after: t.after ? content(t.table, t.after) : null,
+        before: t.before,
+        after: t.after,
       })
       if (!t.settled && receiptRows.length < receiptRowsMax) {
         receiptRows.push({
@@ -413,11 +429,7 @@ export function commit<T>(
     const broken: BrokenRule[] = []
     for (const t of touched.values()) {
       if (!t.written) continue
-      const before = t.before ? content(t.table, t.before) : null
-      const message = t.table.brokenRule(
-        { before, after: t.after ? content(t.table, t.after) : null, undoes: t.undoes },
-        ruleReader,
-      )
+      const message = t.table.brokenRule({ before: t.before, after: t.after, undoes: t.undoes }, ruleReader)
       if (message !== null) broken.push({ table: t.table.name, key: t.keyCells, message })
     }
     const [first] = broken

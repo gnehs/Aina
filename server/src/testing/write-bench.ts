@@ -10,7 +10,7 @@ import { createWorld } from './world'
 const RUNS = Number(process.env.RUNS ?? 9)
 /** How often the same cell is changed before searching again. */
 const EDITS = Number(process.env.EDITS ?? 300)
-const BESIDE = (process.env.BESIDE ?? '0,10000,50000').split(',').map(Number)
+const BESIDE = (process.env.BESIDE ?? '0,10000,50000').split(',').filter(Boolean).map(Number)
 
 type Input = Record<string, unknown>
 const words = (n: number, seed: number) =>
