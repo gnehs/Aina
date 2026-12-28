@@ -96,6 +96,7 @@ describe('out of reach for a child', () => {
       'imports/child.ts',
       'isolate/trial-child.ts',
       'kinds/doc/markdown-child.ts',
+      'kinds/files/smaller/child.ts',
       'kinds/sheet/engine-child.ts',
       'sql/child.ts',
     ])

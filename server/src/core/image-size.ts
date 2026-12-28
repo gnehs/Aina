@@ -83,14 +83,14 @@ function jpeg(b: Uint8Array, view: DataView): ImageSize | null {
       const [height, width] = [view.getUint16(at + 5), view.getUint16(at + 7)]
       return { type: 'jpg', width: sideways ? height : width, height: sideways ? width : height }
     }
-    if (marker === 0xe1 && ascii(b, at + 4, 4) === 'Exif') sideways = orientation(b, view, at + 10) >= 5
+    if (marker === 0xe1 && ascii(b, at + 4, 4) === 'Exif') sideways = exifOrientation(b, view, at + 10) >= 5
     at += 2 + view.getUint16(at + 2)
   }
   return null
 }
 
 /** EXIF's orientation tag, from the TIFF header at `tiff`. 5 to 8 are the quarter turns. */
-function orientation(b: Uint8Array, view: DataView, tiff: number): number {
+export function exifOrientation(b: Uint8Array, view: DataView, tiff: number): number {
   if (tiff + 8 > b.length) return 1
   const little = b[tiff] === 0x49
   const directory = tiff + view.getUint32(tiff + 4, little)

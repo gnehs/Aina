@@ -18,7 +18,14 @@ const targets = process.env.AINA_TEST_TARGET ? [process.env.AINA_TEST_TARGET] : 
  * the packages of apps/packages/real.test.ts.
  */
 const withAll = [
-  ...['src/isolate/', 'src/imports/', 'src/exports/', 'src/account/avatar/', 'src/apps/build.test.ts'],
+  ...[
+    'src/isolate/',
+    'src/imports/',
+    'src/exports/',
+    'src/account/avatar/',
+    'src/kinds/files/smaller/',
+    'src/apps/build.test.ts',
+  ],
   ...[
     'src/apps/packages/packages.test.ts',
     'src/apps/packages/mirror.test.ts',
@@ -32,7 +39,14 @@ const withAll = [
  * `single` too, but not all that is tested around it, which is the same program in both.
  */
 const withEachChild = [
-  ...['src/isolate/', 'src/imports/', 'src/exports/', 'src/account/avatar/', 'src/apps/build.test.ts'],
+  ...[
+    'src/isolate/',
+    'src/imports/',
+    'src/exports/',
+    'src/account/avatar/',
+    'src/kinds/files/smaller/',
+    'src/apps/build.test.ts',
+  ],
   ...['src/kinds/database/sql.test.ts', 'src/kinds/sheet/calc.test.ts', 'src/kinds/sheet/formulas.test.ts'],
   'src/kinds/doc/markdown-worker.test.ts',
 ]

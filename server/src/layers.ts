@@ -95,6 +95,8 @@ export const packageHomes: Readonly<Record<string, readonly string[]>> = {
   exceljs: ['imports/xlsx.ts', 'imports/book.ts', 'exports/sheet.ts', 'exports/table.ts'],
   mammoth: ['imports/document.ts'],
   jszip: ['imports/zip.ts', 'imports/xlsx.ts', 'exports/doc.ts'],
+  // Opens HEIC files people brought, which happens only in a child process.
+  'libheif-js': ['kinds/files/smaller/child.ts'],
   // Files are built only in the exporter's child process.
   docx: ['exports/doc.ts'],
   // Only the child process that builds loads it, and nothing of an app's own code runs even there.
