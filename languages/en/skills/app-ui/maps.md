@@ -29,7 +29,7 @@ pnpm add -D @types/leaflet@1.9.23
 - The download starts when you push. Until it is done `useMap()` is `preparing`, so the page must have that state; on `failed`, show `message`.
 - `© OpenStreetMap` in the corner has to stay visible. It is a condition of the licence of the map data.
 - In a map of your own, always set `layer.labelers.maxLabeledTiles = 1024` after `leafletLayer()` and before `addTo`. The default of 16 is too few for a larger view, and zooming in and out then freezes the whole tab. `levelDiff: 0` makes it more likely.
-- For smooth zooming, take the whole `smoothZoom()` from the example and call it after `L.map(…, { zoomSnap: 0 })`. Without it, the wheel jumps a whole level at a time. When a user says an older map zooms in steps, add these two.
+- For smooth zooming, take the whole `smoothZoom()` from the example, together with `gliding` and the three `L.*.include()` above it, and call it after `L.map(…, { zoomSnap: 0 })`. Without it, the wheel jumps a whole level at a time. When a user says an older map zooms in steps, add these two. A map that shakes while zooming lacks the `gliding` part: Leaflet rounds positions to whole pixels in every frame.
 - Mark places with `L.circleMarker`. The default icon of `L.marker` is a separate picture file and does not show up.
 - `lang` is the language of the place names: `zh-Hant`, `zh-Hans`, `en`, `ja`.
 - The map is as it was when downloaded. After a month, a map in use is replaced in the background. A shop that has just opened may be missing.

@@ -29,7 +29,7 @@ pnpm add -D @types/leaflet@1.9.23
 - 推上去就开始下载。没准备好以前 `useMap()` 是 `preparing`，一定要有这个画面；`failed` 时把 `message` 显示出来。
 - 左下角或右下角的 `© OpenStreetMap` 要一直看得到，这是地图数据的授权条件。
 - 自己写地图时，`leafletLayer()` 之后一定要设 `layer.labelers.maxLabeledTiles = 1024`，再 `addTo`。默认的 16 在大一点的画面不够用，来回缩放会让整个标签页卡死。`levelDiff: 0` 更容易遇到。
-- 缩放要顺，就把范例的 `smoothZoom()` 整段带走，在 `L.map(…, { zoomSnap: 0 })` 之后调用。少了它，滚轮一次跳一整级。用户说旧的地图缩放一段一段的，也是补这两处。
+- 缩放要顺，就把范例的 `smoothZoom()` 连同它上面的 `gliding`、三个 `L.*.include()` 整段带走，在 `L.map(…, { zoomSnap: 0 })` 之后调用。少了它，滚轮一次跳一整级。用户说旧的地图缩放一段一段的，也是补这两处。说缩放时会抖，就是少了 `gliding` 那一段：Leaflet 每一格都把位置舍入到整数像素。
 - 标记用 `L.circleMarker`。`L.marker` 默认的图标是另外的图片文件，不会出现。
 - 地名的语言是 `lang`：`zh-Hant`、`zh-Hans`、`en`、`ja`。
 - 地图是下载当时的样子，超过一个月、有人在用时会在背后换新。找不到刚开的店是正常的。

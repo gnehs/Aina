@@ -21,7 +21,7 @@ APP 可以顯示地圖，不用連任何地圖網站。APP 寫要哪一塊，Ain
 - 整頁的範例在 `ui/examples/map.tsx`，AI 夥伴用 skill `app-ui` 的 `maps.md` 和 `map.tsx` 拿。
 - 畫面用 Leaflet 加 `protomaps-leaflet`。MapLibre 需要 worker，APP 不准用（決定 26）。
 - `protomaps-leaflet` 5.1.0 預設只留 16 塊資料的標籤（`maxLabeledTiles`）。畫面需要更多時，圖磚會互相要求重畫；資料都在快取裡時，這一圈不會讓出主執行緒，分頁就卡死。範例改成 1024。2026-12-28 用無頭 Chromium、2 倍像素來回縮放實測，各跑兩次：16 時，範例的設定在 2560×1440 卡死，`levelDiff: 0` 在 1200×1000 就卡死；1024 時都正常。
-- 滾輪和觸控板是連續縮放（2026-12-28）。Leaflet 內建的一次跳一級，`zoomSnap: 0` 也只是停在小數，中間還是一段一段的，所以範例的 `smoothZoom` 自己逐格移動。它用到 Leaflet 沒公開的 `_moveStart`、`_move`、`_moveEnd` 和 `_reset`，換 Leaflet 版本時要重新確認。已經上線的 APP 不會自己變，要請 AI 夥伴補上再推一次。
+- 滾輪和觸控板是連續縮放（2026-12-28）。Leaflet 內建的一次跳一級，`zoomSnap: 0` 也只是停在小數，中間還是一段一段的，所以範例的 `smoothZoom` 自己逐格移動。它用到 Leaflet 沒公開的 `_moveStart`、`_move`、`_moveEnd` 和 `_reset`，換 Leaflet 版本時要重新確認。Leaflet 每一格把圖磚、標記和圓各自捨入到整數像素，縮放時會抖，所以途中改用小數，停下來才對齊（2026-12-29，三個地圖用滾輪來回縮放逐格量，位置最多偏 1.1～1.5 像素，改後不到 0.01），多用到 `_setZoomTransform`、`_getNewPixelOrigin`、`_updateCircle` 和 `_limitCenter`。已經上線的 APP 不會自己變，要請 AI 夥伴補上再推一次。
 - 一定要標「© OpenStreetMap」。
 
 建置成功時就開始準備，所以第一個打開的人通常不用等。打開時沒有也會開始準備，訪客打開也算：要哪一塊由那一版的 `aina.json` 決定，打開的人改不了。
