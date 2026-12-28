@@ -539,6 +539,7 @@ export const text: WebWords = {
       imported: (name: string, amount: number, kind: NodeKind) =>
         `Imported from “${name}” (${count(amount, kind === 'sheet' ? 'cell' : kind === 'database' ? 'row' : 'block')})`,
       rename: (from: string, to: string) => `Renamed “${from}” to “${to}”`,
+      addDoc: (title: string) => `Added a document to the row “${title}”`,
       move: (title: string) => `Moved “${title}”`,
       delete: (title: string) => `Deleted “${title}”`,
       hiddenAlong: (n: number) => `, along with ${count(n, 'page')} hidden from agents (undo brings them back too)`,

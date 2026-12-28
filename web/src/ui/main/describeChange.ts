@@ -134,6 +134,9 @@ export function describe(c: Change, { page, byId, mark }: Reading = {}): string 
     // An undo of an undo of an undo says how many, not all of it.
     return taken ? d.undoOf(describe(taken, { page })) : at + d.undo(c.undoes.length)
   }
+  // The document of a row is made and named beside writes to the row, so its node is picked out by its table.
+  const own = c.rows.find((r) => r.table === '_aina_nodes')
+  if (c.action === 'database.add_doc') return d.addDoc(titled(titleOf(own?.after ?? null) ?? text.history.untitledRow))
   if (isDocChange(c)) {
     const added = c.rows.filter((r) => !r.before && r.after).length
     const removed = c.rows.filter((r) => r.before && !r.after).length
@@ -146,8 +149,10 @@ export function describe(c: Change, { page, byId, mark }: Reading = {}): string 
   switch (c.action) {
     case 'tree.create_node':
       return d.create(title)
-    case 'tree.rename_node':
-      return d.rename(titled(titleOf(first?.before ?? null) ?? title), title)
+    case 'tree.rename_node': {
+      const to = titled(titleOf(own?.after ?? null) ?? title)
+      return d.rename(titled(titleOf(own?.before ?? null) ?? to), to)
+    }
     case 'tree.move_node':
       return d.move(title)
     case 'tree.delete_node':

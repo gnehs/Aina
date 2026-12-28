@@ -525,6 +525,7 @@ export const text = {
       imported: (name: string, amount: number, kind: NodeKind) =>
         `從「${name}」匯入（${amount.toLocaleString('zh-TW')} ${kind === 'sheet' ? '格' : kind === 'database' ? '列' : '段'}）`,
       rename: (from: string, to: string) => `把「${from}」改名為「${to}」`,
+      addDoc: (title: string) => `替「${title}」這一列新增內文`,
       move: (title: string) => `搬移「${title}」`,
       delete: (title: string) => `刪除「${title}」`,
       hiddenAlong: (n: number) => `，連帶 ${n} 個不給 AI 夥伴看的頁面（撤銷時一起回來）`,

@@ -525,6 +525,7 @@ export const text: WebWords = {
       imported: (name: string, amount: number, kind: NodeKind) =>
         `从“${name}”导入（${amount.toLocaleString('zh-CN')} ${kind === 'sheet' ? '格' : kind === 'database' ? '行' : '段'}）`,
       rename: (from: string, to: string) => `把“${from}”改名为“${to}”`,
+      addDoc: (title: string) => `替“${title}”这一行添加正文`,
       move: (title: string) => `移动“${title}”`,
       delete: (title: string) => `删除“${title}”`,
       hiddenAlong: (n: number) => `，连带 ${n} 个不给 AI 伙伴看的页面（撤销时一起回来）`,

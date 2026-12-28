@@ -532,6 +532,7 @@ export const text: WebWords = {
       create: (title: string) => `「${title}」を作成`,
       imported: (name: string, amount: number, kind: NodeKind) =>
         `「${name}」からインポート（${count(amount)}${kind === 'sheet' ? 'セル' : kind === 'database' ? '行' : 'ブロック'}）`,
+      addDoc: (title: string) => `「${title}」の行に本文を追加`,
       rename: (from: string, to: string) => `「${from}」の名前を「${to}」に変更`,
       move: (title: string) => `「${title}」を移動`,
       delete: (title: string) => `「${title}」を削除`,
