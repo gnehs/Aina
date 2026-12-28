@@ -57,7 +57,7 @@
     "": "c8a3a2e4.4ad0a41b"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "a6f4c958.8656bbe3"
+    "": "973bdcb2.3bb48cc3"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "4876b7d5.486f934b"
@@ -93,7 +93,7 @@
     "": "bc2bcb57.4d5be6d0"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "04eb0595.51a3027d"
+    "": "1704b8c8.b8cd8560"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "670d8fb8.bfacf351"
@@ -108,7 +108,7 @@
     "": "c8a3a2e4.2c870728"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "a6f4c958.9526604b"
+    "": "973bdcb2.1fb794fc"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "4876b7d5.77577b04"
@@ -144,7 +144,7 @@
     "": "bc2bcb57.0e378367"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "04eb0595.76e8ea96"
+    "": "1704b8c8.61e69224"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "670d8fb8.b18d26ba"
@@ -265,7 +265,7 @@
     "text.issues": "7fb70088.4408a7a9",
     "text.joins": "4c1657ad.f06d2cca",
     "text.mcp": "d51ea776.3e21d381",
-    "text.mcp.titles": "d4d6fc16.304a4b4c",
+    "text.mcp.titles": "445afb5a.04677427",
     "text.notices.actions": "46132dac.6539dd05",
     "text.personas": "d3f07426.ea85805a",
     "text.personas.actions": "9bdd049c.bd7cdc35",
@@ -474,7 +474,7 @@
     "text.issues": "7fb70088.05d498dd",
     "text.joins": "4c1657ad.436c934c",
     "text.mcp": "d51ea776.4f818f9b",
-    "text.mcp.titles": "d4d6fc16.40fae802",
+    "text.mcp.titles": "445afb5a.4fd307f5",
     "text.notices.actions": "46132dac.7970024b",
     "text.personas": "d3f07426.cbd4e68b",
     "text.personas.actions": "9bdd049c.c3aa90fa",
