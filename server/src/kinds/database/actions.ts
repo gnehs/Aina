@@ -605,8 +605,6 @@ export const tableRows = defineAction({
     since: z.number().int().nonnegative().optional(),
     /** The `mark` of the links the reader has: sent again only when they are others. */
     links: z.string().max(100).optional(),
-    /** The same for which rows have a document. */
-    docs: z.string().max(100).optional(),
   }),
   example: { projectId: exampleProject, nodeId: exampleNode },
   run(view, input) {
@@ -616,19 +614,13 @@ export const tableRows = defineAction({
     const asked = tables.find((t) => t.id === input.tableId)
     const table = asked ?? tables[0] ?? fail.notFound()
     // What the reader has is of the table it asked for.
-    const have = asked
-      ? { since: input.since, links: input.links, docs: input.docs }
-      : { since: undefined, links: undefined, docs: undefined }
-    // A document going to the trash writes nothing of the database, so these are told apart by their own mark.
-    const docs = Object.fromEntries(loadRowDocs(view, input.nodeId))
-    const docsNow = Object.keys(docs).length ? Bun.hash(JSON.stringify(docs)).toString(36) : '0'
+    const have = asked ? { since: input.since, links: input.links } : { since: undefined, links: undefined }
     const columns = loadColumns(view, table)
     const state = linksState(view, table, columns)
     const [shape, content] = have.links?.split('.') ?? []
     if (
       have.since !== undefined &&
       (have.links === undefined ? !state.any : shape === state.shape) &&
-      (have.docs ?? '0') === docsNow &&
       Math.max(view.changedAt(input.nodeId), state.changedAt) <= have.since
     ) {
       return { basis, unchanged: true as const }
@@ -645,7 +637,6 @@ export const tableRows = defineAction({
       tables: tables.map(({ id, name }) => ({ id, name })),
       columns: columns.map(({ pos: _, ...c }) => c),
       links: { mark: `${state.shape}.${now}`, ...(content === now && shape === state.shape ? {} : { now: links }) },
-      docs: { mark: docsNow, ...(have.docs === docsNow ? {} : { now: docs }) },
       views: loadViews(view, table).map(
         (v): View => ({ id: v.view_id, name: v.name, type: v.type, config: fitConfig(viewConfigOf(v), all) }),
       ),
