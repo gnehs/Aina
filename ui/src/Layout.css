@@ -1224,6 +1224,9 @@
   :root[data-aina-look="tool"] .aina-card .aina-grid {
     gap: calc(16px * var(--aina-loose)) calc(12px + 16px * var(--aina-loose));
   }
+  :root[data-aina-look="tool"] .aina-main .aina-grid > .aina-details:not(.aina-block *) {
+    align-self: stretch;
+  }
   .aina-card .aina-stack {
     gap: calc(4px + 12px * var(--aina-loose));
     & > .aina-button:not([data-wide]) {

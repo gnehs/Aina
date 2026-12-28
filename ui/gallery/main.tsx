@@ -79,6 +79,7 @@ import './gallery.css'
 import { Looks } from './looks'
 import { Cases } from './scan/cases'
 import { Money } from './scan/money'
+import { Parts } from './scan/parts'
 import { Receipts } from './scan/receipts'
 import { Shows } from './scan/shows'
 import { Trip } from './scan/trip'
@@ -878,6 +879,7 @@ const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentTyp
   search: { name: '打字找選項', icon: SearchIcon, body: Search },
   looks: { name: '風格', icon: Palette, body: Looks },
   cases: { name: '重點和分組', icon: Rows3, body: Cases },
+  parts: { name: '零件放在哪裡', icon: Layers, body: Parts },
   shows: { name: '範例：追劇', icon: Clapperboard, body: Shows },
   trip: { name: '範例：行程', icon: MapPin, body: Trip },
   money: { name: '範例：記帳', icon: Wallet, body: Money },

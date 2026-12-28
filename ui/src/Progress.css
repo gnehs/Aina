@@ -76,7 +76,7 @@
     .aina-progress-track {
       height: 10px;
     }
-    .aina-main .aina-progress:not(.aina-block *, .aina-stack > *) {
+    .aina-main .aina-progress:not(.aina-block *, .aina-stack:not(:has(> :not(.aina-progress))) > *) {
       padding: calc(var(--aina-inset) - 6px) var(--aina-inset);
     }
   }

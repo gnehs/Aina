@@ -60,7 +60,7 @@ export function Plot({
   centersOf: (area: Area) => readonly number[]
   /** Shows which key is read, under everything else. */
   mark: (i: number, area: Area) => ReactNode
-  /** With no numbers up the side: the one to look at has its own over it, and the others are there to compare. */
+  /** With no numbers up the side: the bars are there to compare, and what one comes to is said when it is pointed at. */
   bare?: boolean
   /** The key that is picked, and what a press on one does. With it each key is a button. */
   picked?: number
@@ -71,7 +71,7 @@ export function Plot({
   const [active, setActive] = useState<number | null>(null)
   const labels = ticks.map((t) => axisNumber(t, format))
   const height = bare ? short : tall
-  const head = bare ? 24 : top
+  const head = top
   const area: Area = {
     left: bare ? 0 : Math.ceil(Math.max(...labels.map(textWidth))) + 8,
     right: width - room - (bare ? 0 : 6),
@@ -119,8 +119,6 @@ export function Plot({
   const own = picked === undefined ? undefined : all[picked]
   // The one to look at always has its name, and those with no room beside it go without.
   const dates = own ? [...spaced(all).filter((d) => Math.abs(d.x - own.x) >= d.half + own.half + 6), own] : spaced(all)
-  const mainValue = picked === undefined ? null : (points.series[0]?.values[picked] ?? null)
-  const said = mainValue === null ? '' : axisNumber(mainValue, format)
 
   const tipAt = shown === null ? 0 : (centers[shown] ?? 0)
   return (
@@ -174,16 +172,6 @@ export function Plot({
           </text>
         ))}
         {children(area)}
-        {bare && own && mainValue !== null ? (
-          <text
-            x={Math.max(textWidth(said) / 2, Math.min(width - textWidth(said) / 2, own.at))}
-            y={area.at(Math.max(0, mainValue)) - 8}
-            textAnchor="middle"
-            data-main
-          >
-            {said}
-          </text>
-        ) : null}
       </svg>
       {onPick ? (
         <div className="aina-picks" ref={buttons} style={{ left: area.left, width: area.right - area.left }}>

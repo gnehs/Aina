@@ -280,7 +280,7 @@
   :root:is([data-aina-look="tool"], [data-aina-look="story"])
     .aina-main
     .aina-card[data-main]
-    .aina-button:not(:disabled, [aria-disabled]) {
+    .aina-button[data-variant="primary"]:not(:disabled, [aria-disabled]) {
     border-color: transparent;
     background: var(--aina-field-button);
     color: var(--aina-field-button-ink);
@@ -294,6 +294,20 @@
     }
     &:active {
       background: color-mix(in oklab, var(--aina-field-button) 78%, var(--aina-field));
+    }
+  }
+  /* The others there are a tint of the ground, so the one to press is still told from them. */
+  :root:is([data-aina-look="tool"], [data-aina-look="story"]) .aina-main .aina-card[data-main] .aina-button:not([data-variant="primary"], [data-variant="ghost"], :disabled, [aria-disabled]) {
+    border-color: transparent;
+    background: var(--aina-press);
+    color: var(--aina-ink);
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: var(--aina-line);
+      }
+    }
+    &:active {
+      background: var(--aina-line-strong);
     }
   }
 }

@@ -1,4 +1,6 @@
 import {
+  Avatar,
+  Badge,
   BarChart,
   Button,
   Card,
@@ -7,6 +9,7 @@ import {
   FilterBar,
   formatNumber,
   Grid,
+  IconButton,
   List,
   ListItem,
   LoadMore,
@@ -15,7 +18,10 @@ import {
   Stat,
   Table,
   Tile,
+  Timeline,
+  TimelineItem,
 } from '@aina/ui'
+import { X } from 'lucide-react'
 import { useState } from 'react'
 
 const long = '清水寺和三年坂、二年坂一路走到八坂神社，傍晚再到祇園找晚餐吃'
@@ -90,6 +96,37 @@ export function Cases() {
             />
           ))}
         </List>
+      </Section>
+      <Section title="一列有標籤和按鈕">
+        <List label="預約">
+          {['林小雨', long, 'Maximilian-Alexander Featherstonehaugh'].map((name, i) => (
+            <ListItem
+              key={name}
+              icon={<Avatar name={name} small={i === 0} />}
+              title={name}
+              meta="護髮，阿哲"
+              value={i < 2 ? '10:00' : undefined}
+              actions={
+                <>
+                  <Badge tone="warning">待確認</Badge>
+                  <IconButton label="取消">
+                    <X />
+                  </IconButton>
+                </>
+              }
+            />
+          ))}
+          <ListItem icon={<Avatar name="小博" />} title="小博" meta="只有按鈕" value="14:30" />
+        </List>
+      </Section>
+      <Section title="一天的時間">
+        <Timeline label="一天的時間" now="18:30">
+          <TimelineItem time="09:00" until="09:40" title="搭巴士去水族館" />
+          <TimelineItem time="11:11" title={long} meta={long} />
+          <TimelineItem time="18:00" until="20:30" title="晚餐" meta="車站拉麵街" />
+          <TimelineItem time="20:30" title="看夜景" actions={<Button small>改</Button>} />
+          <TimelineItem time="23:40" until="00:20" title="搭末班車回旅館" meta="兩站" />
+        </Timeline>
       </Section>
       <Section date="2026-02-28">
         <List label="2 月 28 日">

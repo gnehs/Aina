@@ -449,4 +449,18 @@
       }
     }
   }
+  :root[data-aina-look="tool"] {
+    /* In the corner, where it takes no room from the small words. */
+    .aina-event-body:not(:has(> .aina-event-actions)) > .aina-event-now {
+      position: absolute;
+      inset: calc(14px * var(--aina-loose)) calc(var(--aina-inset) - 2px) auto auto;
+    }
+    .aina-event-body:has(> .aina-event-now):not(:has(> .aina-event-actions)) .aina-event-title {
+      padding-inline-end: 48px;
+    }
+  }
+  /* A button is taller than a line of words, and does not push the name off the line its hour is on. */
+  :root[data-aina-look="tool"] .aina-event-actions {
+    margin-block: -10px;
+  }
 }

@@ -1,5 +1,5 @@
 /** A colon stands on the line, and between figures it belongs at the middle of them. */
-const clock = (said: string) =>
+export const clock = (said: string) =>
   said.split(/(?<=\d)(:)(?=\d)/).map((part, i) =>
     part === ':' ? (
       // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text, always in this order

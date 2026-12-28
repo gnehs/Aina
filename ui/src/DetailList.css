@@ -105,7 +105,13 @@
         font-weight: 500;
       }
       & > [data-strong] {
-        font-size: 19px;
+        flex-wrap: nowrap;
+        & > dd {
+          font-size: calc(28px * var(--aina-scale));
+          font-weight: 600;
+          line-height: 1.2;
+          font-variant-numeric: proportional-nums;
+        }
       }
     }
     .aina-main .aina-details:not(.aina-block *) {

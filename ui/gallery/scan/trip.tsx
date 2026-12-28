@@ -37,7 +37,9 @@ export function Trip() {
           </DetailList>
         </Grid>
         <Divider />
-        <ButtonLink href="#map">打開地圖</ButtonLink>
+        <ButtonLink variant="primary" href="#map">
+          打開地圖
+        </ButtonLink>
       </Card>
       <Section title="今天">
         <Timeline label="今天" now="12:40">

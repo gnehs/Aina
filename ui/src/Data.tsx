@@ -2,6 +2,7 @@ import './base.css'
 import './Chart.css'
 import './Data.css'
 import type { ReactNode } from 'react'
+import { clock } from './Figure'
 import { CheckCircle, DangerCircle, DangerTriangle } from './glyphs'
 import type { BadgeProps, CardProps, EmptyStateProps, ListItemProps, ListProps, NoticeProps, TileProps } from './types'
 
@@ -24,6 +25,16 @@ export function List({ label, children }: ListProps) {
   )
 }
 
+/** An amount lines up with those over and under it. An hour is read by itself, and is set as one. */
+function Value({ children }: { children: ReactNode }) {
+  const hour = typeof children === 'string' && /^\d{1,2}:\d{2}$/.test(children)
+  return (
+    <div className="aina-item-value" data-hour={hour || undefined}>
+      {hour ? clock(children) : children}
+    </div>
+  )
+}
+
 export function ListItem({ title, meta, icon, value, actions, onClick, current }: ListItemProps) {
   return (
     <li
@@ -38,7 +49,7 @@ export function ListItem({ title, meta, icon, value, actions, onClick, current }
         </Title>
         {meta ? <div className="aina-meta">{meta}</div> : null}
       </div>
-      {value === undefined || value === null ? null : <div className="aina-item-value">{value}</div>}
+      {value === undefined || value === null ? null : <Value>{value}</Value>}
       {actions ? <div className="aina-item-actions">{actions}</div> : null}
     </li>
   )

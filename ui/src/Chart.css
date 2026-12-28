@@ -522,7 +522,7 @@
   /* A large figure stands alone, so it is set as a word and not as a column of a table. */
   :root[data-aina-look] :is(.aina-stat-value, .aina-dated > strong) {
     font-variant-numeric: proportional-nums;
-    letter-spacing: -0.022em;
+    letter-spacing: -0.015em;
   }
   :root[data-aina-look] .aina-stat-value > small {
     letter-spacing: 0;
