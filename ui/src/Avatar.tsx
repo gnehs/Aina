@@ -2,6 +2,7 @@ import './base.css'
 import './Avatar.css'
 import { useState } from 'react'
 import { initials } from './initials'
+import { sized } from './sized'
 import type { AvatarProps } from './types'
 
 /** FNV-1a: the same name gets the same color in every browser and in both themes. */
@@ -28,7 +29,7 @@ export function Avatar({ name: given, src, small }: AvatarProps) {
     >
       {src && loaded === src ? null : <span aria-hidden="true">{initials(name)}</span>}
       {src && failed !== src ? (
-        <img src={src} alt="" onLoad={() => setLoaded(src)} onError={() => setFailed(src)} />
+        <img src={sized(src, 'small')} alt="" onLoad={() => setLoaded(src)} onError={() => setFailed(src)} />
       ) : null}
     </span>
   )
