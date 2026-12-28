@@ -64,6 +64,42 @@
   }
 }
 
+/*
+ * BlockNote writes these on the root at every open, one by one, with a measurement between them. Inherited, as
+ * they are until they are declared, each of them styles every element of the doc again. The one that needs them,
+ * the toolbar over a phone's keyboard, hangs from the body and takes them down to itself.
+ */
+@property --bn-vv-top {
+  syntax: "*";
+  inherits: false;
+}
+@property --bn-vv-left {
+  syntax: "*";
+  inherits: false;
+}
+@property --bn-vv-width {
+  syntax: "*";
+  inherits: false;
+}
+@property --bn-vv-height {
+  syntax: "*";
+  inherits: false;
+}
+@property --bn-vv-scale {
+  syntax: "*";
+  inherits: false;
+}
+body,
+body > .bn-root,
+body > .bn-root > div,
+.bn-mobile-formatting-toolbar {
+  --bn-vv-top: inherit;
+  --bn-vv-left: inherit;
+  --bn-vv-width: inherit;
+  --bn-vv-height: inherit;
+  --bn-vv-scale: inherit;
+}
+
 /* The text. BlockNote sets its own sizes and spaces with longer selectors than it needs. */
 
 .doc-editor .bn-container {
@@ -103,6 +139,21 @@
 .doc-editor .bn-block-outer {
   line-height: 1.85;
   transition: none;
+}
+
+/*
+ * A block far from the screen is neither styled nor laid out until it comes near, and is still found, selected and
+ * read out. Not in Safari: it has no `overflow-clip-margin`, which keeps what stands out of the text (an agent's
+ * line, a table's handles) from being cut off, and it moves the text as the blocks above get their real height. Nor where the cursor is (writing.ts).
+ */
+@supports (content-visibility: auto) and (overflow-clip-margin: 40px) {
+  @media screen {
+    .doc-editor .bn-editor > .bn-block-group > .bn-block-outer:not([data-writing]) {
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto 3lh;
+      overflow-clip-margin: 40px;
+    }
+  }
 }
 
 .doc-editor .bn-block-content {

@@ -992,7 +992,7 @@ async function besides(port: number) {
     },
   )
 
-  await step(ann.page, '手機寬度、深色：可以編輯，不超出畫面', async () => {
+  await step(ann.page, '手機寬度、深色：可以編輯，不超出畫面，鍵盤打開時工具列在鍵盤上面', async () => {
     const phone = await open(browser, { mobile: true, scheme: 'dark', state: await ann.context.storageState() })
     try {
       const page = phone.page
@@ -1007,6 +1007,20 @@ async function besides(port: number) {
       assert(bad.length === 0, bad.join('; '))
       await page.locator('.doc-editor').getByText('京都五天').scrollIntoViewIfNeeded()
       await shot(page, 'mobile-dark')
+      // The keyboard takes the lower part of the window, and the toolbar for chosen words stands right on it.
+      const size = page.viewportSize()
+      assert(size, 'the phone has a size')
+      await caretAtEnd(page, '京都五天')
+      await page.keyboard.press('Shift+ArrowLeft')
+      await page.setViewportSize({ ...size, height: size.height - 320 })
+      await page.waitForFunction(
+        (bottom) => {
+          const bar = document.querySelector('.bn-mobile-formatting-toolbar')?.getBoundingClientRect()
+          return !!bar?.height && Math.abs(bar.bottom - bottom) < 1
+        },
+        size.height - 320,
+        { timeout: 5000 },
+      )
     } finally {
       await phone.close()
     }

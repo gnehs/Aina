@@ -48,6 +48,7 @@ import { docSchema, type DocEditor as Editor } from './schema'
 import type { DocSession, Surface } from './session'
 import { veins } from './veins'
 import { docWords } from './words'
+import { writing } from './writing'
 
 const t = text.doc.editor
 
@@ -304,7 +305,7 @@ export function DocEditor({
       // Both of these write inline <style> elements, which the CSP blocks; doc.css and placeholder.ts
       // carry the same rules instead.
       disableExtensions: ['placeholder'],
-      extensions: [placeholders(placeholderText, t.placeholder), veins, dates],
+      extensions: [placeholders(placeholderText, t.placeholder), veins, writing, dates],
       domAttributes: { editor: { 'aria-label': text.doc.label, 'aria-description': text.doc.leave } },
       _tiptapOptions: { injectCSS: false },
       ...(initial.length ? { initialContent: editorBlocks(initial) } : {}),
