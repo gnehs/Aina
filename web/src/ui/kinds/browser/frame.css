@@ -1,17 +1,15 @@
 /* The frame around a page: tabs, toolbar, an agent's bar, and what stands in for a page. Laid out like any
    browser's, in Aina's own colors. */
 
-/* The tab in front and the rows under it are one surface. On an agent's tab all of it takes the agents' color. */
+/* The tab in front and the rows under it are one surface. On an agent's tab all of it
+   turns a misty blue: apart from the grey strip and the person's own white, and quieter than the page. */
 .browser-main {
   --front: var(--aina-paper);
   --front-line: var(--aina-line);
 
   &[data-agents] {
-    --front: light-dark(
-      color-mix(in oklab, var(--aina-agent) 40%, var(--aina-paper)),
-      color-mix(in oklab, var(--aina-agent) 24%, var(--aina-paper))
-    );
-    --front-line: color-mix(in oklab, var(--aina-agent) 55%, var(--aina-paper));
+    --front: light-dark(oklch(0.895 0.022 245), oklch(0.33 0.028 250));
+    --front-line: light-dark(oklch(0.83 0.03 245), oklch(0.42 0.03 250));
   }
 
   & [data-aina-on="agent-tab"] {
