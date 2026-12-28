@@ -26,9 +26,12 @@ export const imageTypes: ReadonlySet<string> = new Set([
 
 const ascii = (b: Uint8Array, at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n))
 
-/** Reads no further than `headerBytes`, and answers only with sides a block can hold. */
-export function imageSizeOf(bytes: Uint8Array): ImageSize | null {
-  const found = headerSize(bytes.subarray(0, headerBytes))
+/**
+ * Reads no further than `reach`, and answers only with sides a block can hold. Only a child process, which
+ * has the whole file and a time limit, has reason to reach further than `headerBytes`.
+ */
+export function imageSizeOf(bytes: Uint8Array, reach = headerBytes): ImageSize | null {
+  const found = headerSize(bytes.subarray(0, reach))
   const fits = (n: number) => n >= 1 && n <= longestSide
   return found && fits(found.width) && fits(found.height) ? found : null
 }

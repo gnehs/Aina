@@ -72,7 +72,8 @@ async function opened(bytes: Buffer): Promise<Bun.Image | null> {
     const png = await unheic(bytes)
     return png && new Bun.Image(png, options)
   }
-  const head = imageSizeOf(bytes)
+  // All of it: an editor's JPEG may carry more than a megabyte of notes before it says its size.
+  const head = imageSizeOf(bytes, bytes.length)
   if (!head || tooLarge(head.width, head.height)) return null
   const { moving, orientation } = told(head.type, bytes)
   return moving ? null : stoodUp(new Bun.Image(bytes, options), orientation)

@@ -23,6 +23,7 @@ import {
 import { cleanupTempDirs, tempDir } from '../../../testing/tmp'
 import { heicProfile } from './heic'
 import { smallerMaker } from './make'
+import { unpackedPng } from './png'
 
 setDefaultTimeout(60_000)
 
@@ -55,7 +56,12 @@ async function look(webp: Buffer) {
     const at = (y * width + x) * channels
     return (data[at] ?? 0) > 150 && (data[at + 2] ?? 255) < 100
   }
-  const corners = { 'top left': [4, 4], 'top right': [width - 5, 4], 'bottom left': [4, height - 5] } as const
+  const corners = {
+    'top left': [4, 4],
+    'top right': [width - 5, 4],
+    'bottom right': [width - 5, height - 5],
+    'bottom left': [4, height - 5],
+  } as const
   return {
     size: `${width}×${height}`,
     red: Object.entries(corners).flatMap(([name, [x, y]]) => (red(x, y) ? [name] : [])),
@@ -77,9 +83,20 @@ describe('HEIC', () => {
     expect(webp && (await look(webp))).toEqual({ size: '48×32', red: ['top left'] })
   })
 
-  // Both, because the second meets a process the first has been in.
-  test('the largest that is allowed fits in the memory a child may take, time after time', async () => {
+  // Each in a child of its own: one that has held this much is replaced.
+  test('the largest that is allowed fits in the memory a child may take, at both sizes', async () => {
     for (const side of [2560, 640]) expect((await smaller(fixture('largest.heic'), side)).attempt).toBe('made')
+  })
+
+  test('one child makes one ordinary picture after another', async () => {
+    // Whatever ran before, the child this one leaves behind is a small one.
+    const used: number[][] = []
+    for (const name of ['turned.heic', 'wide.heic', 'turned.heic']) {
+      expect((await smaller(fixture(name))).attempt).toBe('made')
+      used.push(pool.processes())
+    }
+    expect(used[0]).toHaveLength(1)
+    expect(used.slice(1)).toEqual([used[0], used[0]])
   })
 
   test('one that is cut short or claims to be enormous is left as it is', async () => {
@@ -113,13 +130,50 @@ test('a JPEG comes out upright, with nothing of what the camera noted', async ()
   expect(webp?.includes(told) || webp?.includes('Exif')).toBe(false)
 })
 
-test('a PNG and a WebP that say which way up they are stand that way', async () => {
-  const drawing = speckled(90, 60)
-  const png = await smaller(pngWith(drawing, 'eXIf', exif(6)))
-  const webp = await smaller(await webpWith(drawing, 0x08, exif(8)))
-  for (const made of [png, webp]) {
-    expect(made.webp && (await new Bun.Image(made.webp).metadata())).toMatchObject({ width: 60, height: 90 })
-    expect(made.webp && chunksOf(made.webp).includes('EXIF')).toBe(false)
+test('a JPEG with more notes before its frame than the head of a file is read for has a smaller one', async () => {
+  // Ten application segments of 64 KB each.
+  const notes = Buffer.alloc(65_004)
+  notes.writeUInt32BE(0xffe5_fdea)
+  const jpeg = await jpegOf(speckled(900, 600))
+  const padded = (of: Buffer) => Buffer.concat([of.subarray(0, 2), ...Array(10).fill(notes), of.subarray(2)])
+  const { webp } = await smaller(padded(jpeg))
+  expect(webp && (await new Bun.Image(webp).metadata())).toMatchObject({ width: 640, height: 427 })
+  // Its size is still asked before it is decoded.
+  const huge = Buffer.from(jpeg)
+  huge.writeUInt32BE(0x7530_7530, huge.indexOf(Buffer.from([0xff, 0xc0])) + 5)
+  expect((await smaller(padded(huge))).attempt).toBe('original')
+})
+
+/**
+ * Where the red corner of the stored picture is shown, for each EXIF orientation from 1 to 8, and whether
+ * that lays the picture on its side.
+ */
+const shownAt = [
+  ['top left', false],
+  ['top right', false],
+  ['bottom right', false],
+  ['bottom left', false],
+  ['top left', true],
+  ['top right', true],
+  ['bottom right', true],
+  ['bottom left', true],
+] as const
+
+test.each([1, 2, 3, 4, 5, 6, 7, 8])('a picture of orientation %d stands that way in every format', async (turn) => {
+  const rgba = new Uint8Array(90 * 60 * 4)
+  for (let y = 0; y < 60; y++) {
+    for (let x = 0; x < 90; x++) rgba.set(x < 30 && y < 20 ? [220, 0, 0, 255] : [0, 0, 220, 255], (y * 90 + x) * 4)
+  }
+  const drawing = unpackedPng(90, 60, rgba, false, null)
+  const [corner, sideways] = shownAt[turn - 1] ?? shownAt[0]
+  for (const bytes of [
+    pngWith(drawing, 'eXIf', exif(turn)),
+    await webpWith(drawing, 0x08, exif(turn)),
+    fromCamera(await jpegOf(drawing), turn),
+  ]) {
+    const { webp } = await smaller(bytes)
+    expect(webp && (await look(webp))).toEqual({ size: sideways ? '60×90' : '90×60', red: [corner] })
+    expect(webp && chunksOf(webp).includes('EXIF')).toBe(false)
   }
 })
 
