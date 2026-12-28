@@ -163,6 +163,10 @@ test('it has the look aina.json asks for in the working folder, whatever was bui
   expect(await mark()).toEndWith('data-aina-look="story" data-aina-color="sky" data-aina-density="compact">')
   working(JSON.stringify({ look: { style: 'poster', color: 'pink' }, cover: { color: 'sky' } }))
   expect(await mark()).toEndWith('data-aina-look="poster" data-aina-color="pink">')
+  working(JSON.stringify({ look: { style: 'story', color: 'pink' } }))
+  expect(await mark()).toEndWith('data-aina-look="story" data-aina-color="pink">')
+  working(JSON.stringify({ cover: { color: 'sky' } }))
+  expect(await mark()).toEndWith('data-aina-look="tool" data-aina-color="sky">')
   // Half written, not one of the names, or far too large.
   for (const wrong of ['{', '{}', '{"look":{"style":"fancy"}}', '{"look":{"style":"story","color":"#000"}}']) {
     working(wrong)

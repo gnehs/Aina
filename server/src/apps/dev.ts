@@ -61,7 +61,7 @@ function readdressed(body: Buffer, from: string, to: string, first: Buffer): Buf
 /** aina.json in the working folder, as `aina-dev` serves it. */
 export const devManifest = '@aina/look'
 const manifestBytes = 64 * 1024
-const lookSaid = z.object({ look: z.unknown(), cover: z.unknown() })
+const lookSaid = z.object({ look: z.unknown().optional(), cover: z.unknown().optional() })
 
 /**
  * The look of a page in development goes by aina.json as it is in the working folder now, so that an app can be

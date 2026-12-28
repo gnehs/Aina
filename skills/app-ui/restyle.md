@@ -21,7 +21,8 @@
 ## 3. 換型別，選風格
 
 - repo 的 `types/aina-ui.d.ts` 裡找不到 `DetailProps`，就是舊的。用附檔 `aina-ui.d.ts` 整份換掉，不然型別檢查不認得新元件。
-- 照 `app-ui` 的「選風格」選，寫進 `aina.json`，例如 `"look": { "style": "tool" }`。原本有主色的，`color` 挑最接近的。
+- repo 的 `AGENTS.md` 寫著「沒有 `look` 的舊 APP 維持原本的樣子」，或沒提到 `look`，也是舊的。用 `build-app` 的附檔 `AGENTS.md` 整份換掉，使用者自己加的段落留著。
+- 照 `app-ui` 的「選風格」選，寫進 `aina.json`，例如 `"look": { "style": "tool" }`。原本有主色的，`color` 挑最接近的，名稱列在 `AGENTS.md` 的「封面」。
 
 ## 4. 重寫每個畫面
 

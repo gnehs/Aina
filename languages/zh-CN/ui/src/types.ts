@@ -189,6 +189,7 @@ export type DateBarProps = {
   onChange: (date: string) => void
 }
 export type Column<Item> = {
+  /** 放每一行的按钮时写“动作”。那一列放最后，用小的 Button，aria-label 写出是哪一条。 */
   label: string
   cell: (item: Item) => ReactNode
   /** 靠右，数字对齐。 */
@@ -197,7 +198,7 @@ export type Column<Item> = {
 export type TableProps<Item> = {
   /** 读屏念的名称，例如“花费”。 */
   label: string
-  /** 第一列是每一行的名称，一行是一个人时名字前面放 Avatar。手机上每一行变成一张卡片。 */
+  /** 第一列是每一行的名称，一行是一个人时名字前面放 Avatar。手机上每一行变成两行。 */
   columns: readonly Column<Item>[]
   rows: readonly Item[]
   rowKey: (item: Item) => string

@@ -1728,7 +1728,7 @@ ${lines}`,
       /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
       /** Why a version of an app without a look does not build. Written for the agent to follow to the end. */
       noLook:
-        'aina.json 沒有 look，這一版不能上線。線上的版本還是原來那一版，不受影響。@aina/ui 現在只有新的樣子，所以要換過去：\n1. 動手前先告訴使用者畫面會變。\n2. 用 read_skill 讀 app-ui 的「把舊 APP 換成新風格」。\n3. 在 aina.json 加 "look"，例如 "look": { "style": "tool" }。style 三個選一個：tool 給會一直回來做事的，story 給拿來讀的，poster 給邀請和活動。\n4. 不能只加這一行：每一個畫面都要用 @aina/ui 現在的元件重寫。自己寫的元件和顏色，找得到的列在下面。\n5. 推送。建置成功後才會換掉線上的版本。\n這次沒有要改這個 APP 的話，不用動它',
+        '沒有 look，這一版不能上線。已經上線的版本不受影響。@aina/ui 現在只有新的樣子，所以要換過去：\n1. 動手前先告訴使用者畫面會變。\n2. 用 read_skill 讀 app-ui 的「把舊 APP 換成新風格」。\n3. 在 aina.json 加 "look"，例如 "look": { "style": "tool" }。style 三個選一個：tool 給會一直回來做事的，story 給拿來讀的，poster 給邀請和活動。\n4. 不能只加這一行：每一個畫面都要用 @aina/ui 現在的元件重寫。自己寫的元件和顏色，找得到的列在下面。那些本身不擋上線，沒有合適的元件、要自己畫的可以留著。\n5. 推送。建置成功後才會換掉線上的版本。\n這次沒有要改這個 APP 的話，不用動它',
       /** Each says where an app draws or colours something itself, and what to use (apps/own-parts.ts). */
       own: {
         button: '自己寫的 <button>：改用 Button，只有圖示的用 IconButton',

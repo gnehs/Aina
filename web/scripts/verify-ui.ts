@@ -950,7 +950,10 @@ const root = document.getElementById('root')
 if (root) createRoot(root).render(<Budget />)
 `
       writeFileSync(join(clone, folder, 'src/main.tsx'), `import { createRoot } from 'react-dom/client'\n${main}`)
-      writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ look: { style: 'tool' }, read: [expenses, budgets] }))
+      writeFileSync(
+        join(clone, folder, 'aina.json'),
+        JSON.stringify({ look: { style: 'tool' }, read: [expenses, budgets] }),
+      )
       await git(clone, 'commit', '-qam', '旅行預算')
       const said = await git(clone, 'push', 'origin', 'main')
       assert(said.includes('建置成功，是第 2 版'), said)

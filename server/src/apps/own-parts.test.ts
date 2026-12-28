@@ -76,3 +76,10 @@ test('what is not a colour written out is left alone', () => {
   `
   expect(colorsIn(css)).toEqual([])
 })
+
+test('a style sheet made to be expensive is read once', () => {
+  const css = `a { color: #fff }\n${'url( '.repeat(200_000)}"${' '.repeat(100_000)}`
+  const from = performance.now()
+  expect(ownParts([{ path: 'a.css', content: css }])).toHaveLength(1)
+  expect(performance.now() - from).toBeLessThan(2_000)
+})

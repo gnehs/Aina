@@ -515,15 +515,17 @@ const common = {
 } as const satisfies esbuild.BuildOptions
 
 type Built = esbuild.BuildResult<{ write: false; metafile: true }>
-type Attempt =
+type Attempt = {
+  /** The files of the repo it is made of, as far as it got. */
+  readonly loaded: Findings['loaded']
+} & (
   | {
       readonly ok: true
       readonly built: Built
       readonly stopped: Findings['stopped']
-      /** The files of the repo it was made of. */
-      readonly loaded: Findings['loaded']
     }
   | { readonly ok: false; readonly issues: readonly BuildIssue[]; readonly damaged?: string }
+)
 
 async function attempt(target: Target, input: BundleInput, icons: ReturnType<typeof iconsIn>): Promise<Attempt> {
   const modules = input.packages && openModules(input.packages.plan, input.packages.tarballs, target)
@@ -562,12 +564,13 @@ async function attempt(target: Target, input: BundleInput, icons: ReturnType<typ
     // Not about the source: running out of stack, for one. What it left behind goes with this process.
     if (!messages) throw e
     for (const m of messages) if (m.detail instanceof Damaged) damaged = m.detail.id
-    if (damaged) return { ok: false, issues: [at(null, text.apps.packages.damaged(damaged))], damaged }
+    if (damaged)
+      return { ok: false, issues: [at(null, text.apps.packages.damaged(damaged))], damaged, loaded: found.loaded }
     const wrong = target === 'browser' ? await drawnWrong(icons.wrong, input, found) : []
-    return { ok: false, issues: [...wrong, ...issuesOf(messages, found)].slice(0, maxIssues) }
+    return { ok: false, issues: [...wrong, ...issuesOf(messages, found)].slice(0, maxIssues), loaded: found.loaded }
   }
   const wrong = target === 'browser' ? await drawnWrong(icons.wrong, input, found) : []
-  if (wrong.length) return { ok: false, issues: wrong.slice(0, maxIssues) }
+  if (wrong.length) return { ok: false, issues: wrong.slice(0, maxIssues), loaded: found.loaded }
   return { ok: true, built, stopped: found.stopped, loaded: found.loaded }
 }
 
@@ -594,17 +597,11 @@ async function serverOnly(input: BundleInput): Promise<BundleResult> {
 export async function bundle(input: BundleInput): Promise<BundleResult> {
   const entry = `${input.root}/src/main.tsx`
   if (input.only === 'server') return serverOnly(input)
-  const own = ownParts(
-    input.files.filter(
-      (f) =>
-        f.encoding === 'utf8' &&
-        (f.path.startsWith('packages/') || f.path.startsWith(`${input.root}/`)) &&
-        !f.path.startsWith(`${input.root}/server/`),
-    ),
-  )
-  if (!input.files.some((f) => f.path === entry)) return { ok: false, issues: [at(entry, t.noEntry)], own }
+  if (!input.files.some((f) => f.path === entry)) return { ok: false, issues: [at(entry, t.noEntry)], own: [] }
   const icons = iconsIn(input.files)
   const page = await attempt('browser', input, icons)
+  // Only what the page is made of: what else is in packages/ may be another app's.
+  const own = ownParts(input.files.filter((f) => f.encoding === 'utf8' && page.loaded.has(f.path)))
   const has = input.files.some((f) => f.path === serverEntry(input.root))
   const server = has ? await attempt('server', input, icons) : null
   if (!page.ok || (server && !server.ok)) {

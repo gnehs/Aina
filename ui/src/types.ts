@@ -189,6 +189,7 @@ export type DateBarProps = {
   onChange: (date: string) => void
 }
 export type Column<Item> = {
+  /** 放每一列的按鈕時寫「動作」。那一欄放最後，用小的 Button，aria-label 寫出是哪一筆。 */
   label: string
   cell: (item: Item) => ReactNode
   /** 靠右，數字對齊。 */
@@ -197,7 +198,7 @@ export type Column<Item> = {
 export type TableProps<Item> = {
   /** 讀屏念的名稱，例如「花費」。 */
   label: string
-  /** 第一欄是每一列的名稱，一列是一個人時名字前面放 Avatar。手機上每一列變成一張卡片。 */
+  /** 第一欄是每一列的名稱，一列是一個人時名字前面放 Avatar。手機上每一列變成兩行。 */
   columns: readonly Column<Item>[]
   rows: readonly Item[]
   rowKey: (item: Item) => string

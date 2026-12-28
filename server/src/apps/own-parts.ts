@@ -77,7 +77,7 @@ const blank = (s: string) => s.replace(/[^\n]/g, ' ')
 /** The style sheet with nothing left that cannot hold a colour, every place where it was. */
 function onlyRules(css: string): string {
   const plain = css.replace(
-    /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|\burl\(\s*(?:"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|[^)"']*)\s*\)/gi,
+    /\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|\burl\((?:"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|[^)"'])*\)?/gi,
     blank,
   )
   let out = ''

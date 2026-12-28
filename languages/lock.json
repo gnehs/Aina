@@ -69,7 +69,7 @@
     "": "cd521231.fe2dd587"
   },
   "languages/en/skills/app-ui/restyle.md": {
-    "": "4a55edbf.1fdd2e89"
+    "": "9870a79f.a5995dcf"
   },
   "languages/en/skills/build-app/SKILL.md": {
     "": "a16f87c0.deb4121d"
@@ -105,7 +105,7 @@
     "": "ba1c4e04.061b0823"
   },
   "languages/en/ui/src/types.ts": {
-    "": "535b7ec7.7b5749e3"
+    "": "85e3ccf6.10edf259"
   },
   "languages/ja/sdk/src/types.ts": {
     "": "c8a3a2e4.2c870728"
@@ -123,7 +123,7 @@
     "": "cd521231.fabd72e4"
   },
   "languages/ja/skills/app-ui/restyle.md": {
-    "": "4a55edbf.7245d483"
+    "": "9870a79f.711f950c"
   },
   "languages/ja/skills/build-app/SKILL.md": {
     "": "a16f87c0.2c151fb0"
@@ -159,7 +159,7 @@
     "": "ba1c4e04.59061b9a"
   },
   "languages/ja/ui/src/types.ts": {
-    "": "535b7ec7.58b68c15"
+    "": "85e3ccf6.eb38616c"
   },
   "sdk/src/languages/en.ts": {
     "": "5b151d1a.b9fd99ca"
@@ -192,7 +192,7 @@
     "text.apps.access": "51beaf15.54898122",
     "text.apps.actions": "832e04a3.037b1f93",
     "text.apps.backend": "f3f4532c.6bdd3889",
-    "text.apps.build": "1fc50b6d.5e4b88ff",
+    "text.apps.build": "d411d2bc.104e8a5e",
     "text.apps.build.connect": "7515ffeb.bd886475",
     "text.apps.build.cover": "b45cc05a.5cdd89bf",
     "text.apps.build.maps": "1dea1837.25451c25",
@@ -402,7 +402,7 @@
     "text.apps.access": "51beaf15.f5af0eda",
     "text.apps.actions": "832e04a3.bc39d8de",
     "text.apps.backend": "f3f4532c.88361f90",
-    "text.apps.build": "1fc50b6d.1d9eed57",
+    "text.apps.build": "d411d2bc.ae393814",
     "text.apps.build.connect": "7515ffeb.8a476d88",
     "text.apps.build.cover": "b45cc05a.02ac4104",
     "text.apps.build.maps": "1dea1837.bfd8fb63",

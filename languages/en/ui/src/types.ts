@@ -205,6 +205,7 @@ export type DateBarProps = {
   onChange: (date: string) => void
 }
 export type Column<Item> = {
+  /** For a column of buttons, write “Actions”. Put it last, with small Buttons whose aria-label names the row. */
   label: string
   cell: (item: Item) => ReactNode
   /** Aligns to the right, so numbers line up. */
@@ -215,7 +216,7 @@ export type TableProps<Item> = {
   label: string
   /**
    * The first column names the row. If each row is a person, put an Avatar before the name. On phones, each row
-   * becomes a card.
+   * takes two lines.
    */
   columns: readonly Column<Item>[]
   rows: readonly Item[]

@@ -47,7 +47,14 @@ type Parsed = { ok: true; manifest: AppManifest } | { ok: false; issues: BuildIs
  * Reads aina.json against the project as whoever pushed it sees it, so it can only name what they can.
  * `own`: the host names Aina is at, which are not outside sites.
  */
-export function readManifest(file: string, source: string | null, view: ReadView, own: readonly string[]): Parsed {
+export function readManifest(
+  file: string,
+  source: string | null,
+  view: ReadView,
+  own: readonly string[],
+  /** The app is still as Aina put it there, maybe before there were looks: it is a `tool`, not refused. */
+  untouched = false,
+): Parsed {
   const issue = (message: string, line: number | null = null): BuildIssue => ({
     file,
     line,
@@ -62,11 +69,11 @@ export function readManifest(file: string, source: string | null, view: ReadView
   } catch (e) {
     return { ok: false, issues: [issue(t.manifestJson(e instanceof Error ? e.message : String(e)))] }
   }
-  // Said first, and along with whatever else is wrong. A look of the wrong shape is the schema's to explain.
-  const noLook: BuildIssue[] =
-    typeof json === 'object' && json !== null && !Array.isArray(json) && !('look' in json)
-      ? [{ ...issue(t.noLook), code: 'no_look' }]
-      : []
+  const said = z.record(z.string(), z.unknown()).safeParse(json).data
+  const missing = said !== undefined && !z.record(z.string(), z.unknown()).safeParse(said.look).success
+  if (missing) json = { ...said, look: untouched && said.look === undefined ? { style: 'tool' } : undefined }
+  // Said first, and along with whatever else is wrong. What a look that is there has wrong is the schema's to explain.
+  const noLook: BuildIssue[] = missing && !untouched ? [{ ...issue(t.noLook), code: 'no_look' }] : []
   const refused = (issues: readonly BuildIssue[]): Parsed => ({ ok: false, issues: [...noLook, ...issues] })
   const parsed = ManifestSchema.safeParse(json)
   if (!parsed.success) {

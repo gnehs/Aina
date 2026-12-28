@@ -189,6 +189,7 @@ export type DateBarProps = {
   onChange: (date: string) => void
 }
 export type Column<Item> = {
+  /** 行ごとのボタンの列なら「操作」と書く。最後の列に置き、小さいButtonのaria-labelにどの行かを書く。 */
   label: string
   cell: (item: Item) => ReactNode
   /** 右寄せ。数字の桁がそろう。 */
@@ -197,7 +198,7 @@ export type Column<Item> = {
 export type TableProps<Item> = {
   /** 読み上げ用の名前。例：「支出」。 */
   label: string
-  /** 最初の列は、その行の名前。1行が1人なら、名前の前にAvatarを置く。スマホでは、各行が1枚のカードになる。 */
+  /** 最初の列は、その行の名前。1行が1人なら、名前の前にAvatarを置く。スマホでは、各行が2行で表示される。 */
   columns: readonly Column<Item>[]
   rows: readonly Item[]
   rowKey: (item: Item) => string

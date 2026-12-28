@@ -183,8 +183,35 @@ test('without a look it does not build, and is told what to do and where its own
   ])
 })
 
-test('with a look its own parts are only mentioned', async () => {
-  const { app: now } = await push({ look: { style: 'tool' } }, mine)
+test('a look that says nothing is none', async () => {
+  for (const look of [null, 'tool', ['tool']]) {
+    const { app: now } = await push({ look })
+    expect(now.latest?.issues).toMatchObject([{ code: 'no_look' }])
+  }
+  const { app: now } = await push({ look: { style: 'fancy' } })
+  expect(now.latest?.issues.map((i) => i.code ?? null)).toEqual([null])
+})
+
+test('one still as Aina put it there builds without a look, until anybody changes it', async () => {
+  const w = s.world
+  const helped = w.agentSession(helper)
+  const sample = await createNode(w, ann.session, project, 'app', '範例')
+  const { folder: at } = await overview(w, helped, project, sample)
+  await repo.catchUp()
+  const without = async (says: string, ...by: string[]) => {
+    repo.write({ [`${at}/aina.json`]: '{}', [`${at}/src/main.tsx`]: `document.title = '${says}'` })
+    await repo.git('add', '-A')
+    await repo.git('commit', '-qm', says, ...by)
+    expect(await repo.git('push', '-q', 'origin', 'main')).toMatchObject({ code: 0 })
+    return (await overview(w, helped, project, sample)).latest
+  }
+  expect(await without('範例', '--author=Aina <aina@localhost>')).toMatchObject({ ok: true })
+  expect(await without('改過')).toMatchObject({ ok: false, issues: [{ code: 'no_look' }] })
+})
+
+test('with a look its own parts are only mentioned, and only what the page is made of', async () => {
+  const other = { '../../packages/other/src/index.ts': "export const x = () => document.createElement('table')" }
+  const { app: now } = await push({ look: { style: 'tool' } }, { ...mine, ...other })
   expect(now.latest?.ok).toBe(true)
   expect(now.latest?.issues.map((i) => i.message)).toEqual([text.apps.build.own.color, text.apps.build.own.button])
 })

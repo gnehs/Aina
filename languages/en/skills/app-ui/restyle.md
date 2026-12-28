@@ -21,7 +21,8 @@ You need this list in step 5.
 ## 3. Replace the types and choose a style
 
 - If you can’t find `DetailProps` in `types/aina-ui.d.ts` in the repo, that file is old. Replace all of it with the attached `aina-ui.d.ts`. Otherwise, the type check doesn’t know the new components.
-- Choose by “Choose a style” in `app-ui` and write it in `aina.json`, such as `"look": { "style": "tool" }`. If the app had a main color, pick the closest `color`.
+- If `AGENTS.md` in the repo says that an old app without `look` stays as it was, or doesn’t mention `look`, it’s old too. Replace all of it with the `AGENTS.md` attached to `build-app`, and keep any sections the user added.
+- Choose by “Choose a style” in `app-ui` and write it in `aina.json`, such as `"look": { "style": "tool" }`. If the app had a main color, pick the closest `color`. The names are under “Cover” in `AGENTS.md`.
 
 ## 4. Rewrite every screen
 

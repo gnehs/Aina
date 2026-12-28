@@ -249,6 +249,11 @@ export function repoAt(dir: string) {
     async everHad(commit: string, folder: string): Promise<boolean> {
       return (await run(['log', '-1', '--format=%H', commit, '--', folder])).length > 0
     },
+    /** Whether nobody but Aina itself (`add`) ever changed the folder. */
+    async onlyOurs(commit: string, folder: string): Promise<boolean> {
+      const by = (await run(['log', '--format=%ae', commit, '--', folder])).toString('utf8').split('\n').filter(Boolean)
+      return by.length > 0 && by.every((email) => email === author.GIT_AUTHOR_EMAIL)
+    },
     async contains(ancestor: string, commit: string, extra?: GitEnv): Promise<boolean> {
       return (await git(dir, ['merge-base', '--is-ancestor', ancestor, commit], extra ? { env: extra } : {})).ok
     },

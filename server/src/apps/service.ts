@@ -347,6 +347,7 @@ export function createApps(deps: AppDeps) {
           files.find((f) => f.path === manifestFile)?.content ?? null,
           h.view(),
           deps.siteHosts(),
+          await repo.onlyOurs(head, folderOf(app)),
         )
         const built = planned.ok ? await build(owner, source, planned.plan, packagesFor(h.project.id)) : planned
         const own = ('own' in built && built.own) || []
