@@ -67,9 +67,11 @@ const templates: Readonly<Record<CoverTemplate, (c: Drawn) => string>> = {
   points({ title, line, points, hues, icon: at }) {
     const size = sizeFor(title, 480, 2, [84, 72, 62, 54, 48])
     const dot = block(`flex:none;width:16px;height:16px;border-radius:8px;background:${hues.main}`, '')
+    // Four of two lines each still leave room above and below.
+    const inside = points.length > 3 ? 16 : 26
     const row = (p: string) =>
       block(
-        'display:flex;align-items:center;gap:24px;background:#ffffff;border-radius:22px;padding:26px 32px;font-size:34px;font-weight:500;line-height:1.35',
+        `display:flex;align-items:center;gap:24px;background:#ffffff;border-radius:22px;padding:${inside}px 32px;font-size:34px;font-weight:500;line-height:1.35`,
         dot + text('line-clamp:2', p),
       )
     return block(
