@@ -45,13 +45,14 @@
 
 | 原本的排法 | 换成 |
 |---|---|
-| 最大的那个数字，或接下来要做的那一块 | `<Stat main>`，或 `<Card main>` |
+| 最大的那个数字 | `<Stat main>`，要主色底就放进 `<Card main>` |
 | 照日期分开、日期写得很大 | 一天一个 `<Section date="…">` |
 | 用颜色分类 | `ListItem` 的 `icon` 放 `Tile`，每一类沿用接近的颜色 |
 | 列表旁边就是明细 | `Aside` 加 `Detail`，正在看的那一行给 `current` |
+| 一个总数分成几份 | `Breakdown`，前面放 `Stat main` |
 | 可以按的长条图 | `BarChart` 加 `onPick` 和 `main` |
 | 一整面图片 | `Grid` 里放 `Image`，用 `ratio` 维持原本的比例。海报这种直的小图给 `phoneColumns={3}` |
-| 票卡这种没有现成组件的 | 照原本的样子自己排 |
+| 票卡、收据这种有自己样子的 | 用 `Card`、`Stat`、`DetailList` 和 `Divider` 组。组不出原本好找的地方才自己画 |
 
 | 原本自己写的 | 换成 |
 |---|---|

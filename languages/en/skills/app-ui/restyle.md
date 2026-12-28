@@ -45,13 +45,14 @@ First read the attached `components.md` and “Easy to scan” in `app-ui`. Writ
 
 | The layout it had | Replace it with |
 |---|---|
-| The largest number, or a block with what comes next | `<Stat main>`, or `<Card main>` |
+| The largest number | `<Stat main>`, inside `<Card main>` if it needs the main color behind it |
 | Days set apart, with the date in large type | A `<Section date="…">` for each day |
 | Colors for categories | A `Tile` in `icon` of `ListItem`, with a color close to the one each category had |
 | Details beside the list | `Aside` with `Detail`, and `current` on the row that’s open |
+| One total in several parts | `Breakdown`, with `Stat main` before it |
 | A bar chart people can press | `BarChart` with `onPick` and `main` |
 | A wall of pictures | `Image`s in a `Grid`, with `ratio` set to the shape they had. For small upright ones such as posters, `phoneColumns={3}` |
-| Something no component does, such as tickets | Lay it out yourself the way it was |
+| Something with a shape of its own, such as tickets and receipts | Build it from `Card`, `Stat`, `DetailList` and `Divider`. Only draw a part yourself if it was easy to find before and these can’t do it |
 
 | What the app made itself | Replace it with |
 |---|---|

@@ -63,13 +63,19 @@
     "": "4876b7d5.486f934b"
   },
   "languages/en/skills/app-ui/SKILL.md": {
-    "": "0028d1aa.6c9e4034"
+    "": "729ba82c.06ebc009"
+  },
+  "languages/en/skills/app-ui/compose.tsx": {
+    "": "6909a801.95e3c7cb"
+  },
+  "languages/en/skills/app-ui/days.tsx": {
+    "": "78719ae2.9bac7dc0"
   },
   "languages/en/skills/app-ui/maps.md": {
     "": "0b644024.ea1e8b92"
   },
   "languages/en/skills/app-ui/restyle.md": {
-    "": "7d900b88.854e51ba"
+    "": "37f2eab6.f8a7e45b"
   },
   "languages/en/skills/build-app/SKILL.md": {
     "": "73a8f997.e1687195"
@@ -117,13 +123,19 @@
     "": "4876b7d5.77577b04"
   },
   "languages/ja/skills/app-ui/SKILL.md": {
-    "": "0028d1aa.5aaa30e3"
+    "": "729ba82c.40f83c46"
+  },
+  "languages/ja/skills/app-ui/compose.tsx": {
+    "": "6909a801.441a1648"
+  },
+  "languages/ja/skills/app-ui/days.tsx": {
+    "": "78719ae2.3ce9d478"
   },
   "languages/ja/skills/app-ui/maps.md": {
     "": "0b644024.56a6df46"
   },
   "languages/ja/skills/app-ui/restyle.md": {
-    "": "7d900b88.7f764276"
+    "": "37f2eab6.dab1443f"
   },
   "languages/ja/skills/build-app/SKILL.md": {
     "": "73a8f997.2efe4fa9"
