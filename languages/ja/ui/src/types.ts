@@ -256,7 +256,10 @@ export type TimelineProps = {
 export type TimelineItemProps = {
   /** 09:30、2026-04-01、2026-04-01T09:30のどれか。日付の列の値をそのまま渡す。日付だけなら、日と曜日を大きく出す。ほかの文字はそのまま表示する。 */
   time?: ReactNode
-  /** 何時まで。例：'10:30'。どのくらいかかるか分かるときだけ渡す。lookがstoryかposterなら、線が時間の長さになる。 */
+  /**
+   * 何時まで。例：'10:30'。日をまたぐなら翌日の時刻。「10:30まで」と小さく出るので、metaには書かない。
+   * lookがstoryかposterなら、線が時間の長さになる。
+   */
   until?: string
   title: ReactNode
   meta?: ReactNode
@@ -268,15 +271,12 @@ export type TimelineItemProps = {
   children?: ReactNode
 }
 export type CardProps = {
-  /** タイトルの上の小さい文字。例：「次の予定」。 */
-  label?: ReactNode
   title?: ReactNode
-  /** カードで一番大きい文字。時刻、金額、数など。例：'18:00'。 */
-  value?: string
   meta?: ReactNode
-  /** この画面で一番大事なこと。次の予定など。背景がメインカラーになる。Statのmainと合わせて1画面に1つ。Imageを入れると左に出る。 */
+  /** メインカラーの面。この画面で一番大事なことに使い、1画面に1つまで。特に大事なものがなければ付けない。中の文字、線、ボタン、グラフの色は自動で変わる。 */
   main?: boolean
   icon?: ReactNode
+  /** どの部品も入れられ、上から順に並ぶ。Stat、Divider、DetailList、Grid、グラフ、Buttonなど。Cardは入れない。 */
   children?: ReactNode
   /** カード全体が押せるようになる。中にボタンを置かない。 */
   onClick?: () => void
@@ -311,18 +311,25 @@ export type LoadingProps = {
 /** numberは12,345、moneyはNT$12,345（常に台湾ドル）、percentは45%（値は45）。ほかの単位は関数で渡す：(n) => `${n.toLocaleString('ja')}円` */
 export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => string)
 export type GridProps = {
-  /** small（既定）はStatや小さいカード、largeはグラフ用。幅が足りなければ自動で折り返す。スマホでは1列。 */
-  size?: 'small' | 'large'
-  /** スマホでの列数。既定は1列。2は短い数値カード（Stat）や小さいカード用、3はポスターや表紙など縦長の小さい画像だけ。グラフや長い内容には使わない。 */
+  /**
+   * small（既定）はStatや小さいカード用。largeはグラフ用で、Sectionを2つ左右に並べると見出しと面がそろう。
+   * splitは左が狭く右が広い2つ用。左にStatで右にグラフ、左にImageで右にStackなど。
+   * 幅が足りなければ自動で折り返す。スマホでは1列。
+   */
+  size?: 'small' | 'large' | 'split'
+  /** スマホでの列数。既定は1列。2は短い数値（Stat）、小さいカード、画像と文字のsplit用。3はポスターや表紙など縦長の小さい画像か、とても短いStat3つ用。グラフや長い内容には使わない。 */
   phoneColumns?: 2 | 3
   children: ReactNode
 }
 export type StatProps = {
   label: string
-  /** この画面で一番大事な数値。メインカラーの背景で、一番大きく出る。Cardのmainと合わせて1画面に1つ。 */
+  /** この画面で一番大事な数値。一番大きく出る。1画面に1つ。変わるのは大きさだけなので、メインカラーの背景にするならCardのmainに入れる。 */
   main?: boolean
-  /** nullとundefinedは「—」と表示する。読み込み中や値がないときに使う。 */
-  value: number | null | undefined
+  /**
+   * 数値、または数えない短い文字。時刻の'18:00'や名前など。'18:00 夕食'と続けて書くと、数字が大きく、後ろの文字は一回り小さくなり、ひとまとまりに読める。
+   * nullとundefinedは「—」と表示する。読み込み中や値がないときに使う。
+   */
+  value: number | string | null | undefined
   format?: NumberFormat
   /** 前と比べてどれだけ増えたか、減ったか。表示形式はvalueと同じ。 */
   change?: number
@@ -373,6 +380,15 @@ export type BarChartProps = ChartProps & {
    * xが日付で1本ずつ並べきれないときは月ごとに合計し、'2026-12'を受け取る。
    */
   onPick?: (x: string) => void
+}
+export type BreakdownProps = {
+  /** スクリーンリーダーが読む名前。例：「今年のお金」。目に見える大きな数値は、前にStatを置く。 */
+  label: string
+  /** 合わせて全体になる部分。並べたい順に渡す。valueは0以上の数値。colorがなければ濃淡で分け、渡せば同じ分類のTileと同じ色になる。 */
+  parts: readonly { label: string; value: number; color?: ColorName }[]
+  /** 注目する部分のlabel。例：「残り」。太字になり、colorがなければメインカラーになる。 */
+  main?: string
+  format?: NumberFormat
 }
 
 export type NoticeProps = {
@@ -565,14 +581,16 @@ export interface Ui {
   /** 画像の一覧。スマホでも横に2枚以上。押すと拡大し、左右に送れる。captionは写真の下に出る文字。
    * @example <Gallery label="写真" images={[{ src: fileUrl(file), alt: '夕方の清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** カード。複数ならGridに入れる。一番大事なことにmain。
-   * @example <Card title="京都" meta="4日間" onClick={() => {}} /> */
+  /** 中身を自由に組み合わせる面。複数ならGridに入れる。
+   * @example <Card main><Stat main label="次の予定" value="18:00 夕食" /><Divider /></Card> */
   Card(props: CardProps): ReactElement
+  /** Cardの中を2つに分ける線。 */
+  Divider(): ReactElement
   /** 状態や分類を示す小さいラベル。
    * @example <Badge tone="warning">未確認</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 重要な数値を1つ見せる。変化も出せる。複数ならGridに入れ、一番大事なものにmain。
+  /** 大きな数値。変化も出せる。CardかGridに入れる。
    * @example <Stat label="支出合計" value={48200} format="money" change={-3200} changeLabel="予算比" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 進み具合のバー。予算の使用率にも。
@@ -581,6 +599,9 @@ export interface Ui {
   /** 大小を比べる棒グラフ。xが日付なら縦棒、分類なら1行に1本。useRowsやsqlの結果をそのまま渡す。同じxは合計する。
    * @example <BarChart title="カテゴリ別の支出" data={data} x="カテゴリ" y="金額" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
+  /** 全体の内訳を、区切った1本の棒で見せる。
+   * @example <Breakdown label="予算" parts={[{ label: '宿泊', value: 600 }, { label: '残り', value: 400 }]} main="残り" format="money" /> */
+  Breakdown(props: BreakdownProps): ReactElement
   /** 変化を見る折れ線グラフ。データはBarChartと同じ。
    * @example <LineChart title="毎日の支出" data={data} x="日付" y="金額" format="money" /> */
   LineChart(props: ChartProps): ReactElement

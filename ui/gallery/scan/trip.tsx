@@ -5,7 +5,6 @@ import {
   ButtonLink,
   Card,
   DateBar,
-  Divider,
   Grid,
   List,
   ListItem,
@@ -34,7 +33,6 @@ export function Trip() {
             <Stat label="最後點餐" value="20:30" />
           </Grid>
         </Grid>
-        <Divider />
         <ButtonLink variant="primary" href="#map">
           打開地圖
         </ButtonLink>
@@ -43,7 +41,7 @@ export function Trip() {
         <Timeline label="今天" now="12:40">
           <TimelineItem time="09:00" until="09:40" title="搭巴士去水族館" />
           <TimelineItem time="12:00" until="15:00" title="京都水族館" meta="先看企鵝，再看海豚表演" />
-          <TimelineItem time="18:00" title="晚餐，車站拉麵街" actions={<Badge tone="accent">接下來</Badge>} />
+          <TimelineItem time="18:00" title="車站拉麵街" meta="晚餐" actions={<Badge tone="accent">接下來</Badge>} />
           <TimelineItem time="20:30" title="車站大樓看夜景" meta="天台開到 23:00" />
         </Timeline>
       </Section>

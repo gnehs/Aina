@@ -592,7 +592,7 @@ export interface Ui {
   /** 进度条，也能看预算用了多少。
    * @example <Progress label="住宿" value={82} detail="$8,200 / $10,000" /> */
   Progress(props: ProgressProps): ReactElement
-  /** 长条图，比大小。x 是日期就排成直条，是分类就一行一条。直接吃 useRows 或 sql 的结果，相同的 x 会合计。
+  /** 长条图，比大小。x 是日期排成直条，是分类一行一条。data 直接给 useRows 或 sql 的结果，相同的 x 会合计。
    * @example <BarChart title="各类花费" data={data} x="类别" y="金额" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
   /** 全部分成几份：一条分段的长条。

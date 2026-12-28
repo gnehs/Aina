@@ -574,3 +574,10 @@
     margin-inline-start: 0.42em;
   }
 }
+/* Seen from a phone held at arm's length, the way to the table. */
+@layer aina {
+  :root[data-aina-look="tool"] .aina-chart > figcaption > .aina-icon-button svg {
+    width: 20px;
+    height: 20px;
+  }
+}

@@ -287,7 +287,10 @@ export type TimelineItemProps = {
    * and weekday in large text. Any other text is shown unchanged.
    */
   time?: ReactNode
-  /** Until when, such as '10:30'. Only when you know how long it takes. With the looks story and poster, the line is drawn to scale. */
+  /**
+   * Until when, such as '10:30'. If it runs past midnight, give the time on the next day. It is written as small text,
+   * “until 10:30”, so don’t repeat it in meta. With the looks story and poster, the line is drawn to scale.
+   */
   until?: string
   title: ReactNode
   meta?: ReactNode
@@ -299,18 +302,15 @@ export type TimelineItemProps = {
   children?: ReactNode
 }
 export type CardProps = {
-  /** Small text above the title, such as “Up next”. */
-  label?: ReactNode
   title?: ReactNode
-  /** The largest text on the card: a time, an amount or a count, such as '18:00'. */
-  value?: string
   meta?: ReactNode
   /**
-   * The one thing this screen is about, such as the next stop. It gets the main color as its background. One per screen,
-   * counting Stat’s main. An Image inside goes on the left.
+   * A block of the main color, for the one thing this screen is about. At most one per screen, and none if nothing stands
+   * out. The text, lines, buttons and charts inside change color by themselves.
    */
   main?: boolean
   icon?: ReactNode
+  /** Any component, laid out from top to bottom: Stat, Divider, DetailList, Grid, a chart, Button. But not another Card. */
   children?: ReactNode
   /** Makes the whole card a button. Then don’t put other buttons inside. */
   onClick?: () => void
@@ -352,23 +352,29 @@ export type LoadingProps = {
 export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => string)
 export type GridProps = {
   /**
-   * small (default) is for Stat and small cards, large is for charts. It wraps when there isn’t enough room. On phones
-   * it’s one column.
+   * small (default) is for Stat and small cards. large is for charts, or for two Sections side by side, whose headings and
+   * blocks then line up. split is for two things, the left one narrow: a Stat and a chart, or an Image and a Stack. It
+   * wraps when there isn’t enough room. On phones it’s one column.
    */
-  size?: 'small' | 'large'
+  size?: 'small' | 'large' | 'split'
   /**
-   * How many columns on phones. The default is one. Use 2 for small cards with short numbers (Stat), and 3 only for small
-   * upright pictures such as posters and covers. Not for charts or long contents.
+   * How many columns on phones. The default is one. Use 2 for short numbers (Stat), small cards, and a split with a picture
+   * beside text. Use 3 for small upright pictures such as posters and covers, or for three very short Stats. Not for charts
+   * or long contents.
    */
   phoneColumns?: 2 | 3
   children: ReactNode
 }
 export type StatProps = {
   label: string
-  /** The one number this screen is about: largest, on the main color. One per screen, counting Card’s main. */
+  /** The one number this screen is about, in the largest size. One per screen. It only sets the size: for the main color, put it in a Card with main. */
   main?: boolean
-  /** null and undefined are shown as “—”. Use them while loading or when there is no value. */
-  value: number | null | undefined
+  /**
+   * A number, or short text that isn’t counted: a time such as '18:00', or a name. Write '18:00 Dinner' as one: the number
+   * is large and the words after it a size smaller, so they read as one thing. null and undefined are shown as “—”. Use
+   * them while loading or when there is no value.
+   */
+  value: number | string | null | undefined
   format?: NumberFormat
   /** How much more or less than before, in the same format. */
   change?: number
@@ -421,6 +427,18 @@ export type BarChartProps = ChartProps & {
    * '2026-12'.
    */
   onPick?: (x: string) => void
+}
+export type BreakdownProps = {
+  /** What screen readers say, such as “This year’s money”. For a large number people can see, put a Stat before it. */
+  label: string
+  /**
+   * The parts that make up the whole, in the order to show them. value is 0 or more. Without color they differ in shade.
+   * With it, a part has the same color as the Tile of that category.
+   */
+  parts: readonly { label: string; value: number; color?: ColorName }[]
+  /** The label of the part to look at, such as “Left”. It is bold, and in the main color if it has no color. */
+  main?: string
+  format?: NumberFormat
 }
 
 export type NoticeProps = {
@@ -625,14 +643,16 @@ export interface Ui {
   /** A grid of images, at least two in a row on phones. Press one to see it large and move to the next. caption is the text people see below the photo.
    * @example <Gallery label="Photos" images={[{ src: fileUrl(file), alt: 'The British Museum at dusk', caption: 'British Museum' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** A card. For several, put them in a Grid. Give main to the one thing the screen is about.
-   * @example <Card title="London" meta="4 days" onClick={() => {}} /> */
+  /** A block that holds whatever you put together. For several, put them in a Grid.
+   * @example <Card main><Stat main label="Up next" value="18:00 Dinner" /><Divider /></Card> */
   Card(props: CardProps): ReactElement
+  /** A line between two parts of a Card. */
+  Divider(): ReactElement
   /** A small label for a status or category.
    * @example <Badge tone="warning">Not confirmed</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** A card for one important number. It can also show the change from before. For several, put them in a Grid and give main to the most important.
+  /** A large number. It can also show the change from before. Goes in a Card or a Grid.
    * @example <Stat label="Total spent" value={48200} format="money" change={-3200} changeLabel="vs budget" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** A progress bar. Also shows how much of a budget is used.
@@ -641,6 +661,9 @@ export interface Ui {
   /** A bar chart, for comparing sizes. If x is a date, the bars stand side by side. If it’s a category, each bar gets its own row. Takes the result of useRows or sql as it is, and adds up rows with the same x.
    * @example <BarChart title="Expenses by category" data={data} x="Category" y="Amount" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
+  /** What a whole is made of: one bar in parts.
+   * @example <Breakdown label="Budget" parts={[{ label: 'Hotel', value: 600 }, { label: 'Left', value: 400 }]} main="Left" format="money" /> */
+  Breakdown(props: BreakdownProps): ReactElement
   /** A line chart, for changes over time. Takes data the same way as BarChart.
    * @example <LineChart title="Expenses by day" data={data} x="Date" y="Amount" format="money" /> */
   LineChart(props: ChartProps): ReactElement

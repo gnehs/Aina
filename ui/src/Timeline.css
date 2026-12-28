@@ -467,6 +467,9 @@
   :root[data-aina-look="tool"] .aina-event-body:has(> .aina-event-mark .aina-image) {
     padding: calc(14px * var(--aina-loose));
     align-content: center;
+    & > .aina-event-mark {
+      align-self: center;
+    }
     & > .aina-event-main {
       align-self: center;
     }

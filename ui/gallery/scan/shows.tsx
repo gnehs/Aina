@@ -75,7 +75,7 @@ export function Shows() {
             <Stack>
               <Stat main label="今晚 21:00，第 3 集" value="巷口咖啡店" meta="公共頻道，播到 2 月 7 日" />
               <Progress label="看到第 1 集" value={8} detail="共 12 集" />
-              <Button variant="primary">第 2 集看完了</Button>
+              <Button variant="primary">標記第 2 集看完</Button>
             </Stack>
           </Grid>
         </Card>
