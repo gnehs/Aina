@@ -4,7 +4,7 @@ import type { ChangeRecord } from '../core/change'
 import type { ChangeId, TaskId } from '../core/ids'
 import { loadMigrations, migrate, srcRoot } from '../migrations/migrate'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
-import { appendRecord, grouping } from './outbox'
+import { appendRecord, drainOutbox, grouping } from './outbox'
 import { openDb } from './sqlite'
 
 afterEach(cleanupTempDirs)
@@ -50,4 +50,27 @@ test("a task_id groups one actor's changes, and reusing it after the gap starts 
   expect(otherAgent).not.toBe(first)
   expect(monthLater).not.toBe(first)
   log.close()
+})
+
+test('a record handed on by its write lands like one read back, along with what an earlier stop left behind', () => {
+  const kept = (handOn: boolean) => {
+    const dir = tempDir()
+    const [data, log] = [openDb(join(dir, 'data.db')), openDb(join(dir, 'log.db'))]
+    migrate(data, loadMigrations(srcRoot, 'project'), () => data.path)
+    migrate(log, loadMigrations(srcRoot, 'log'), () => log.path)
+    const [left, now] = [record('chg_left', 1, 'agent:a', null), record('chg_now', 2, 'agent:a', null)]
+    const row = { table: 't', key: '["a"]', node: null, before: null, after: { id: 'a', words: '\ud800 "飯店"' } }
+    for (const r of [left, { ...now, rows: [row] }]) {
+      data.run('INSERT INTO _aina_outbox (change_id, rev, body) VALUES (?, ?, ?)', [r.id, r.rev, JSON.stringify(r)])
+    }
+    expect(drainOutbox(data, log, handOn ? { ...now, rows: [row] } : undefined)).toBe(2)
+    expect(data.all('SELECT * FROM _aina_outbox')).toEqual([])
+    const all = [log.all('SELECT * FROM changes ORDER BY rev'), log.all('SELECT * FROM change_rows')]
+    data.close()
+    log.close()
+    return all
+  }
+  const landed = kept(true)
+  expect(landed.map((rows) => rows.length)).toEqual([2, 1])
+  expect(landed).toEqual(kept(false))
 })
