@@ -4,7 +4,6 @@ import type { ReactNode, RefObject } from 'react'
 import { text } from '../../../text'
 import { AgentAvatar, agentFaceOf } from '../../parts'
 import type { DeskAgent } from './Cards'
-import { standingOf } from './group'
 import { type ControlTo, statusOf } from './Side'
 import type { Tab } from './TabIcon'
 
@@ -40,11 +39,7 @@ export function AgentBar({
     </Button>
   )
   return (
-    <div
-      className="browser-bar"
-      data-standing={standingOf(agent)}
-      data-aina-on={agent.state === 'paused' ? 'agent' : undefined}
-    >
+    <div className="browser-bar" data-aina-on="agent-tab">
       <AgentAvatar agent={agentFaceOf(agent)} size={24} beside />
       <p className="browser-bar-text">
         <strong>{statusOf(agent)}</strong>

@@ -1,6 +1,24 @@
 /* The frame around a page: tabs, toolbar, an agent's bar, and what stands in for a page. Laid out like any
    browser's, in Aina's own colors. */
 
+/* The tab in front and the rows under it are one surface. On an agent's tab all of it takes the agents' color. */
+.browser-main {
+  --front: var(--aina-paper);
+  --front-line: var(--aina-line);
+
+  &[data-agents] {
+    --front: light-dark(
+      color-mix(in oklab, var(--aina-agent) 40%, var(--aina-paper)),
+      color-mix(in oklab, var(--aina-agent) 24%, var(--aina-paper))
+    );
+    --front-line: color-mix(in oklab, var(--aina-agent) 55%, var(--aina-paper));
+  }
+
+  & [data-aina-on="agent-tab"] {
+    --aina-on: var(--front);
+  }
+}
+
 /* Dragging tabs about. The one in the hand follows the pointer, the others step aside. */
 
 .browser-tabs ul,
@@ -64,7 +82,7 @@
     z-index: 1;
     min-inline-size: 64px;
     border-radius: var(--round) var(--round) 0 0;
-    background: var(--aina-paper);
+    background: var(--front);
 
     /* Its feet, which join it to the toolbar below. */
     &::before,
@@ -79,12 +97,12 @@
 
     &::before {
       inset-inline-end: 100%;
-      background: radial-gradient(circle at 0 0, transparent var(--round), var(--aina-paper) calc(var(--round) + 0.5px));
+      background: radial-gradient(circle at 0 0, transparent var(--round), var(--front) calc(var(--round) + 0.5px));
     }
 
     &::after {
       inset-inline-start: 100%;
-      background: radial-gradient(circle at 100% 0, transparent var(--round), var(--aina-paper) calc(var(--round) + 0.5px));
+      background: radial-gradient(circle at 100% 0, transparent var(--round), var(--front) calc(var(--round) + 0.5px));
     }
   }
 
@@ -349,7 +367,13 @@
   align-items: center;
   gap: 2px;
   padding: 5px 8px;
-  border-block-end: 1px solid var(--aina-line);
+  border-block-end: 1px solid var(--front-line);
+  background: var(--front);
+
+  /* The agent's bar goes on below it without a line. */
+  &[data-aina-on] {
+    border-block-end: 0;
+  }
 
   & > .aina-icon-button {
     border-radius: 50%;
@@ -359,7 +383,7 @@
     }
 
     &:disabled svg {
-      color: var(--aina-line-strong);
+      color: color-mix(in oklab, var(--aina-ink) 26%, var(--front));
     }
   }
 }
@@ -383,6 +407,10 @@
     background: var(--aina-paper);
     outline: 2px solid var(--aina-accent);
     outline-offset: -1px;
+  }
+
+  [data-aina-on="agent-tab"] > & {
+    background: color-mix(in oklab, var(--aina-paper) 72%, var(--front));
   }
 }
 
@@ -610,17 +638,9 @@
   align-items: center;
   gap: 4px 8px;
   padding: 4px 8px 4px 16px;
-  border-block-end: 1px solid var(--aina-line);
+  border-block-end: 1px solid var(--front-line);
+  background: var(--front);
   font-size: 13px;
-
-  &[data-standing="human"] {
-    background: var(--aina-accent-soft);
-  }
-
-  &[data-aina-on="agent"] {
-    border-color: var(--aina-agent-line);
-    background: var(--aina-on);
-  }
 }
 
 .browser-bar-text {
@@ -908,7 +928,10 @@
 .browser-tab[data-lifted] {
   z-index: 3;
   border-radius: var(--round) var(--round) 0 0;
-  background: var(--aina-paper);
+
+  &:not([data-shown]) {
+    background: var(--aina-paper);
+  }
 }
 
 .browser-list-title {

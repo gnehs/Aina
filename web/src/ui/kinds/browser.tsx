@@ -486,14 +486,18 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
 
   return (
     <section ref={pane} className="browser-pane" aria-label={t.label}>
-      <div className="browser-main">
+      <div className="browser-main" data-agents={agent ? '' : undefined}>
         <p className="visually-hidden" role="status">
           {t.announced([agent ? statusOf(agent) : '', ...waitingWords].filter(Boolean))}
         </p>
 
         {compact ? null : <TabStrip {...strip} />}
 
-        <div className="browser-tools" data-compact={compact || undefined}>
+        <div
+          className="browser-tools"
+          data-compact={compact || undefined}
+          data-aina-on={agent ? 'agent-tab' : undefined}
+        >
           {(tab ? control : !retired) && !compact ? (
             <>
               <IconButton label={t.back} title={t.back} disabled={!tab?.back} onClick={page.back}>
