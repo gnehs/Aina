@@ -90,7 +90,9 @@ export type PrepareContext = {
   /** The caller by the name they have now, for what a file or a version says about who made it. */
   readonly by: ActorSnapshot
   readonly handle: Handle<'write'>
-  readonly services: Pick<ProjectServices, 'files' | 'exports' | 'apps' | 'restorePoints'>
+  /** Nothing will be written, so nothing should be put in place for it. */
+  readonly dryRun: boolean
+  readonly services: Pick<ProjectServices, 'files' | 'exports' | 'drawing' | 'apps' | 'restorePoints'>
 }
 
 export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = undefined> = Common<S> & {

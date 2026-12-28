@@ -17,6 +17,7 @@ import {
   serveWorld,
   visitor,
 } from '../testing/apps'
+import { putFiles } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
 import { createGuestBudget } from './guest-budget'
@@ -175,12 +176,14 @@ describe('drawn by the app itself', () => {
   })
 
   test('one that cannot be drawn stops nothing, is said at the push and by get_app, and Aina’s stands in', async () => {
-    const html = own('<img src="photo.png"><img src="file:fil_01JEXAMPLE0000000000000000">한')
+    // One that is really there, and that whoever pushes may see.
+    const [file] = putFiles(s.world, ann, project, () => ({ name: '照片.png' }), 1)
+    const html = own(`<img src="photo.png"><img src="file:${file}">한`)
     const { said, app: now, build } = await push({ 'cover.html': html })
     for (const text of [said, now.latest?.issues.map((i) => i.text).join('\n') ?? '']) {
       expect(text).toContain('photo.png')
       // Nothing of the project gets on a cover: neither its files nor its data.
-      expect(text).toContain('不能用外部的「file:fil_01JEXAMPLE0000000000000000」')
+      expect(text).toContain(`不能用外部的「file:${file}」`)
       expect(text).toContain('cover.html')
     }
     expect(now.latest?.ok).toBe(true)

@@ -1,6 +1,6 @@
 /**
  * Draws HTML and CSS as a picture, in a child process (child.ts), with no browser and no network. For the covers of
- * apps (covers.ts, docs/decisions/81).
+ * apps (covers.ts, docs/decisions/81) and what agents draw into the library (kinds/files/draw.ts, 82).
  */
 import { join } from 'node:path'
 import type { DrawnType } from '../../core/drawing'

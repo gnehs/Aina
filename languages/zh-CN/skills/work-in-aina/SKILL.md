@@ -13,6 +13,7 @@ description: 用 Aina 的工具时怎么选内容种类、写 reason、处理版
 | 每一条都有同样字段的数据，会筛选、统计、给 APP 用 | 数据库 | `list_tables`、`query_sql`、`write_rows`、`write_tables`、`change_view` |
 | 格子之间有公式，版面是人排好的 | 电子表格 | `read_sheet`、`edit_sheet` |
 | 图片、PDF、任何成品文件 | 文件库 | `create_upload_url`、`get_download_url` |
+| 海报、数据卡、流程图这类一张图 | 文件库 | 先读 `draw-picture`，用 `draw_picture` |
 | 需要自己的画面或操作 | APP | 先读 `build-app` |
 | 要跑程序、转文件、算大量数据 | 终端 | `run_command`、`read_file`、`write_file` |
 | 定时或收到通知时调用外部网址、运行 APP | 自动化 | `save_trigger`、`list_runs` |

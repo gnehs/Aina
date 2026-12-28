@@ -1,4 +1,5 @@
 import type { PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/server'
+import type { Drawing } from '../apps/drawing/draw'
 import type { Apps } from '../apps/service'
 import type { WriteMeta } from '../changes/committer'
 import { type ChangeFilter, listChanges, type UndoResolution, type UndoTarget, undo } from '../changes/history'
@@ -126,6 +127,7 @@ export type ServiceDeps = {
   readonly credentials: CredentialOps
   readonly files: Files['project']
   readonly exports: Exports['project']
+  readonly drawing: Pick<Drawing, 'page'>
   readonly apps: Apps['project']
   readonly backends: Pick<Backends, 'whileStopped' | 'problem'>
   readonly appConnections: AppConnectionsService
@@ -991,6 +993,7 @@ export function createServices(deps: ServiceDeps) {
       /** Of the people and agents an answer names, as its reader may see them. */
       pictures: (h: Handle) => faces.of(h.session),
       exports: deps.exports,
+      drawing: deps.drawing,
       apps: deps.apps,
       appAccess,
       appReach,

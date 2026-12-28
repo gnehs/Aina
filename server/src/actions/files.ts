@@ -447,13 +447,19 @@ export function createFiles(deps: FileDeps) {
 
     /**
      * Bytes the server took out of another file (a picture in a document), in place as a blob. Only
-     * after this may a transaction list them; if none does, the blob is what a refused upload leaves.
+     * after this may a transaction list them; if none does, the blob is what a refused upload leaves. `dryRun`:
+     * only says what they are, and whether they would fit.
      */
-    keep(h: WriteHandle, bytes: Uint8Array): { readonly sha256: string; readonly size: number; readonly mime: string } {
+    keep(
+      h: WriteHandle,
+      bytes: Uint8Array,
+      dryRun = false,
+    ): { readonly sha256: string; readonly size: number; readonly mime: string } {
       const { sha256, size, mime } = inspectBytes(bytes)
       const { uploads: dir, blobs: blobDir } = dirs(h.project.id)
       if (blobs.find(blobDir, sha256, size)) return { sha256, size, mime }
       refuseUnlessFits(h.project.id, size)
+      if (dryRun) return { sha256, size, mime }
       mkdirSync(dir, { recursive: true })
       const part = join(dir, `${newId.upload()}.part`)
       writeFileSync(part, bytes, { flush: true })

@@ -13,6 +13,7 @@ description: Ainaのツールを使うときの、置き場所の選び方、rea
 | どの行も同じ項目を持ち、絞り込みや集計をしたり、アプリで使ったりするデータ | データベース | `list_tables`、`query_sql`、`write_rows`、`write_tables`、`change_view` |
 | セルどうしを数式で計算し、人がレイアウトを整えたもの | スプレッドシート | `read_sheet`、`edit_sheet` |
 | 画像、PDF、そのほかの完成したファイル | ファイルライブラリ | `create_upload_url`、`get_download_url` |
+| ポスター、データカード、フローチャートなどの1枚の画像 | ファイルライブラリ | 先に`draw-picture`を読み、`draw_picture` |
 | 独自の画面や操作が必要なもの | アプリ | 先に`build-app`を読む |
 | プログラムの実行、ファイルの変換、大量のデータの計算 | ターミナル | `run_command`、`read_file`、`write_file` |
 | 決まった時刻や通知を受けたときの、外部URLの呼び出しやアプリの実行 | 自動化 | `save_trigger`、`list_runs` |

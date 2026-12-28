@@ -1195,6 +1195,26 @@ const words = {
       linkTooBig: (max: number) => `内容超过这个上传网址的上限 ${sizeText(max)}`,
       longerThanSaid: (size: number) => `内容比一开始说的 ${size} 个字节还长，请重新上传`,
     },
+    drawing: {
+      action:
+        '把 HTML 和 CSS 画成一张图存进文件库，响应附上成品，不用生图模型。海报、数据卡、流程图、横幅都可以。文件名的扩展名决定格式：.png、.webp 或 .jpg。最外层元素要自己写满宽高。不运行 JavaScript，不抓外部网址。放文件库的图写 src="file:文件编号"，图标写 src="icon:名称#色码"。同文件夹同名就多一个新版本，旧版还在，要改就用同样的名称重画。只看不存用 dry_run。第一次用之前，先用 read_skill 读 draw-picture，里面有范例。',
+      name: '文件名要以 .png、.webp 或 .jpg 结尾，格式照它决定',
+      html: (kb: number) => `html 最多 ${kb} KB`,
+      files: (count: number, mb: number) => `一张图最多放 ${count} 个文件，加起来 ${mb} MB。先用 list_files 看大小`,
+      busy: '同时在画的图太多了，等一下再试',
+      lost: '画太久或用太多内存，已经停止。把 html 改简单，图片改小',
+      problems: {
+        missing: (path: string) => `找不到图片“${path}”。文件库的图写 file:文件编号，编号用 list_files 查`,
+        outside: (address: string) => `不能用外部的“${address}”。先把图存进文件库，再写 file:文件编号。字体用内置的`,
+        picture: (path: string) => `“${path}”不是看得懂的 PNG、JPEG、WebP 或 SVG`,
+        icon: (name: string) => `没有“${name}”这个图标。名称和项目图标相同，例如 icon:map-point`,
+        letters: (letters: string) => `没有字体可以画“${letters}”。拿掉这些字`,
+        unreadable: (why: string) => `画不出来：${why}`,
+        pixels: '放进来的图片尺寸太大。先缩小再放',
+        blank: '画出来只有一种颜色。最外层要有自己的宽、高和内容，宽高和 width、height 相同',
+        large: '画出来的文件太大。文件名改成 .jpg 或 .webp，或把 width 和 height 改小',
+      },
+    },
     http: {
       linkGone: '这个网址无效、已经用过、过期，或生成它的人已经没有权限。请重新获取',
       elsewhere: '请从服务器收到的位置继续传',
@@ -1294,6 +1314,7 @@ const words = {
       get_file: '读取文件信息',
       get_download_url: '获取下载网址',
       create_upload_url: '获取上传网址',
+      draw_picture: '画图',
       restore_file_version: '取回旧版文件',
       rename_file: '文件改名',
       move_files: '移动文件',
@@ -1357,7 +1378,7 @@ const words = {
 - 数据库：每一条字段都相同的数据，例如名单、预订、开销、待办、库存。可以筛选、用 SQL 统计、让几张表互相关联，也能用日历、时间轴和图库看。APP 的数据也放这里。
 - 电子表格：格子之间要用公式互相计算，或版面要自己排，例如预算试算、报价单。
 - 文档：给人读的文字。里面可以嵌入电子表格和数据库。
-- 文件库：图片、PDF 和其他成品文件。
+- 文件库：图片、PDF 和其他成品文件。海报、数据卡和流程图可以用 draw_picture 画，先读 draw-picture。
 - APP：你写的网页，需要自己的画面或操作时才做。
 
 看起来像表格的内容先考虑数据库。会一条一条增加，或之后要筛选、统计，就用数据库。用户只说“做个表格”时也这样选，并告诉他你选了哪一种。他指名要电子表格就用电子表格。

@@ -1410,6 +1410,31 @@ const words = {
       longerThanSaid: (size: number) =>
         `The contents are longer than the ${count(size, 'byte')} given at the start. Upload the file again`,
     },
+    drawing: {
+      action:
+        'Draw HTML and CSS as a picture and save it to Files. The answer shows you the result. No image model needed. Good for posters, data cards, flowcharts and banners. The extension of the name sets the format: .png, .webp or .jpg. The outermost element has to fill the width and height itself. No scripts run and no external URLs are fetched. For a picture in Files write src="file:<file id>", for an icon src="icon:name#color". If the folder has a file with that name, it gets a new version and the old ones stay, so to change a picture, draw it again under the same name. Use dry_run to look without saving. Before the first one, read draw-picture with read_skill. It has examples.',
+      name: 'The name has to end in .png, .webp or .jpg, which sets the format',
+      html: (kb: number) => `html can be at most ${kb} KB`,
+      files: (count: number, mb: number) =>
+        `A picture can show at most ${count} files, ${mb} MB in all. Check their sizes with list_files`,
+      busy: 'Too many pictures are being drawn right now. Try again in a moment',
+      lost: 'It took too long or too much memory and was stopped. Make the html simpler and its pictures smaller',
+      problems: {
+        missing: (path: string) =>
+          `There’s no picture “${path}”. For one in Files, write file:<file id>. Find the id with list_files`,
+        outside: (address: string) =>
+          `“${address}” is external and can’t be used. Save the picture to Files first and write file:<file id>. Fonts are built in`,
+        picture: (path: string) => `“${path}” isn’t a readable PNG, JPEG, WebP or SVG`,
+        icon: (name: string) =>
+          `There’s no icon “${name}”. The names are those of project icons, such as icon:map-point`,
+        letters: (letters: string) => `No font can draw “${letters}”. Take these characters out`,
+        unreadable: (why: string) => `It can’t be drawn: ${why}`,
+        pixels: 'The pictures in it have too many pixels. Make them smaller first',
+        blank:
+          'It came out as a single color. The outermost element needs its own width, height and content, the same size as width and height',
+        large: 'The result is too large. Use a name ending in .jpg or .webp, or make width and height smaller',
+      },
+    },
     http: {
       linkGone:
         'This URL isn’t valid, was already used or has expired, or the person who created it no longer has permission. Get a new one',
@@ -1510,6 +1535,7 @@ const words = {
       get_file: 'Read file information',
       get_download_url: 'Get download URL',
       create_upload_url: 'Get upload URL',
+      draw_picture: 'Draw a picture',
       restore_file_version: 'Restore old file version',
       rename_file: 'Rename file',
       move_files: 'Move files',
@@ -1573,7 +1599,7 @@ Before you start, choose the right place:
 - Database: records that all have the same fields, such as lists of people, bookings, expenses, to-dos or inventory. You can filter them, get totals with SQL, link several tables to each other, and view them as a calendar, timeline or gallery. Data of apps goes here too.
 - Spreadsheet: when cells need formulas that use each other, or you need your own layout, such as a budget estimate or a quote.
 - Document: text for people to read. You can embed spreadsheets and databases in it.
-- Files: images, PDFs and other finished files.
+- Files: images, PDFs and other finished files. Draw posters, data cards and flowcharts with draw_picture; read draw-picture first.
 - App: a web page you write. Only make one when it needs its own screen or controls.
 
 For anything that looks like a table, consider a database first. If entries will be added one by one, or will need filtering or totals later, use a database. Choose this way too when the user only says “make a table”, and tell them which one you chose. If they ask for a spreadsheet by name, use a spreadsheet.

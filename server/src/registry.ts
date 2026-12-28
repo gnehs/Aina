@@ -200,6 +200,7 @@ import {
   tagFiles,
   uploadUrl,
 } from './kinds/files/actions'
+import { drawPicture } from './kinds/files/draw'
 import { mimeOfVersion, refsOfFiles } from './kinds/files/library'
 import { appFoldersTable, filesTable, versionsTable } from './kinds/files/tables'
 import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
@@ -434,6 +435,7 @@ export const actions: readonly ActionDef[] = [
   tagFiles,
   deleteFiles,
   restoreFiles,
+  drawPicture,
   previewImport,
   importFile,
   previewRows,
@@ -795,6 +797,7 @@ export const contracted = {
   'files.tag': tagFiles,
   'files.delete': deleteFiles,
   'files.restore': restoreFiles,
+  'files.draw': drawPicture,
   'import.preview': previewImport,
   'import.run': importFile,
   'import.preview_rows': previewRows,

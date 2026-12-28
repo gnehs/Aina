@@ -349,7 +349,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 
 - 最外層一定要寬 1200px、高 630px。用 flex 或 grid 排版，樣式寫在 `style` 或 `<style>`。
 - 圖片用這個資料夾裡的 PNG、JPEG、WebP 或 SVG，寫相對路徑，最多 {{coverPictures}} 張、共 {{coverPicturesMB}} MB。圖示寫 `icon:名稱#顏色`，名稱和專案圖示相同。不能用外部網址和檔案庫的檔案。
-- 不執行程式。直排文字（`writing-mode`）和多欄（`columns`）沒有作用。字型只有內建的一種，有繁中、簡中、日文、英文和表情符號，沒有韓文。
+- 不執行 JavaScript。直排文字（`writing-mode`）和多欄（`columns`）沒有作用。字型只有內建的一種，有繁中、簡中、日文、英文和表情符號，沒有韓文。
 - 疊在圖上面的文字要加 `position:relative`，不然會被蓋住。
 - 畫不出來時版本照常上線，封面改用範本，push 的輸出和 `get_app` 會說原因。
 - 名稱是畫進圖裡的，APP 改名後要自己改 `cover.html`。

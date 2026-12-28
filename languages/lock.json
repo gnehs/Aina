@@ -57,7 +57,7 @@
     "": "ee66b47b.d9e4fd0c"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "e4f523ad.8656bbe3"
+    "": "a6f4c958.8656bbe3"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.24910682"
@@ -80,8 +80,20 @@
   "languages/en/skills/debug-app/SKILL.md": {
     "": "868a22de.ef0b6384"
   },
+  "languages/en/skills/draw-picture/SKILL.md": {
+    "": "f1b56082.aa88e3f9"
+  },
+  "languages/en/skills/draw-picture/card.html": {
+    "": "b1984ed8.d56be231"
+  },
+  "languages/en/skills/draw-picture/flow.html": {
+    "": "95587ba8.ffffa599"
+  },
+  "languages/en/skills/draw-picture/poster.html": {
+    "": "bc2bcb57.4d5be6d0"
+  },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "079b828f.99d59c79"
+    "": "04eb0595.51a3027d"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "670d8fb8.bfacf351"
@@ -96,7 +108,7 @@
     "": "ee66b47b.f2d725dd"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "e4f523ad.9526604b"
+    "": "a6f4c958.9526604b"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.ba1e1069"
@@ -119,8 +131,20 @@
   "languages/ja/skills/debug-app/SKILL.md": {
     "": "868a22de.2ec907d6"
   },
+  "languages/ja/skills/draw-picture/SKILL.md": {
+    "": "f1b56082.ff56ff8e"
+  },
+  "languages/ja/skills/draw-picture/card.html": {
+    "": "b1984ed8.d906e93d"
+  },
+  "languages/ja/skills/draw-picture/flow.html": {
+    "": "95587ba8.ddc4505d"
+  },
+  "languages/ja/skills/draw-picture/poster.html": {
+    "": "bc2bcb57.0e378367"
+  },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "079b828f.b6079bbb"
+    "": "04eb0595.76e8ea96"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "670d8fb8.b18d26ba"
@@ -224,6 +248,8 @@
     "text.exports.lost": "419aebca.eeebbca6",
     "text.files": "d57c5ab1.2a61d806",
     "text.files.actions": "c70a6dd2.811dd824",
+    "text.files.drawing": "fcc3fb7e.d03fc63e",
+    "text.files.drawing.problems": "e21efad3.79550a66",
     "text.files.http": "935f418c.f762de73",
     "text.files.issues": "535bf457.7e12431f",
     "text.files.rules": "9327c231.1d26cbb5",
@@ -239,7 +265,7 @@
     "text.issues": "7fb70088.4408a7a9",
     "text.joins": "4c1657ad.f06d2cca",
     "text.mcp": "d51ea776.3e21d381",
-    "text.mcp.titles": "3c8e9a1b.9cc29a32",
+    "text.mcp.titles": "d4d6fc16.304a4b4c",
     "text.notices.actions": "46132dac.6539dd05",
     "text.personas": "d3f07426.ea85805a",
     "text.personas.actions": "9bdd049c.bd7cdc35",
@@ -327,7 +353,7 @@
     "text.sheet.actions": "a67bd3a9.9ad0f886",
     "text.sheet.calc": "d595cb16.7fdb70e5",
     "text.sheet.describe": "d816d0f1.0aae56b1",
-    "text.skills": "c4922969.689409f8",
+    "text.skills": "b30e0e1b.415f3753",
     "text.skills.actions": "800584d8.e5346a5c",
     "text.skills.issues": "ad36f73d.e18528f7",
     "text.starters": "5d3ff938.e31741ec",
@@ -431,6 +457,8 @@
     "text.exports.lost": "419aebca.cc6d565c",
     "text.files": "d57c5ab1.97705e16",
     "text.files.actions": "c70a6dd2.f59609c5",
+    "text.files.drawing": "fcc3fb7e.f16d0811",
+    "text.files.drawing.problems": "e21efad3.1d1609bc",
     "text.files.http": "935f418c.4363eba3",
     "text.files.issues": "535bf457.aa02d508",
     "text.files.rules": "9327c231.c1c592eb",
@@ -446,7 +474,7 @@
     "text.issues": "7fb70088.05d498dd",
     "text.joins": "4c1657ad.436c934c",
     "text.mcp": "d51ea776.4f818f9b",
-    "text.mcp.titles": "3c8e9a1b.4362c8ec",
+    "text.mcp.titles": "d4d6fc16.40fae802",
     "text.notices.actions": "46132dac.7970024b",
     "text.personas": "d3f07426.cbd4e68b",
     "text.personas.actions": "9bdd049c.c3aa90fa",
@@ -534,7 +562,7 @@
     "text.sheet.actions": "a67bd3a9.2bc08e6f",
     "text.sheet.calc": "d595cb16.a7dcb55a",
     "text.sheet.describe": "d816d0f1.b820b628",
-    "text.skills": "c4922969.fec4b43a",
+    "text.skills": "b30e0e1b.ffbae52f",
     "text.skills.actions": "800584d8.180622a4",
     "text.skills.issues": "ad36f73d.5ac72c57",
     "text.starters": "5d3ff938.61125eba",

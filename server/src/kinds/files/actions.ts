@@ -50,9 +50,9 @@ const checked = (problem: (s: string) => string | null, clean: (s: string) => st
       ctx.addIssue({ code: 'custom', message })
       return z.NEVER
     })
-const NameSchema = checked(nameProblem, (s) => s.trim())
+export const NameSchema = checked(nameProblem, (s) => s.trim())
 /** 「/報告/2026/」 and 「報告/2026」 are the same folder. */
-const FolderSchema = checked(folderProblem, (s) => s.replace(/^\/+|\/+$/g, ''))
+export const FolderSchema = checked(folderProblem, (s) => s.replace(/^\/+|\/+$/g, ''))
 const TagSchema = checked(tagProblem, (s) => s.trim())
 /** As many as one listing returns, so everything on screen can be selected and moved at once. */
 const MAX_LISTED = 20_000

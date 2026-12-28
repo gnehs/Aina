@@ -260,6 +260,7 @@ export function createInvoke(deps: {
               principal: principalOf(session.actor),
               by: v.meta.actor,
               handle: early.value,
+              dryRun: v.meta.dryRun,
               services: deps.services.project,
             })
           }

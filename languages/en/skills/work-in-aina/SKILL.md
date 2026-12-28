@@ -13,6 +13,7 @@ description: How to choose a kind of content, write reason, handle version confl
 | Records that all have the same fields, to filter, total or use in an app | A database | `list_tables`, `query_sql`, `write_rows`, `write_tables`, `change_view` |
 | Cells with formulas, in a layout a person arranged | A spreadsheet | `read_sheet`, `edit_sheet` |
 | Images, PDFs and any finished file | Files | `create_upload_url`, `get_download_url` |
+| One picture, such as a poster, a data card or a flowchart | Files | Read `draw-picture` first, then `draw_picture` |
 | Something that needs its own screen or controls | An app | Read `build-app` first |
 | Running programs, converting files, computing over a lot of data | The terminal | `run_command`, `read_file`, `write_file` |
 | Calling an external URL or running an app, on a schedule or when a notification arrives | An automation | `save_trigger`, `list_runs` |

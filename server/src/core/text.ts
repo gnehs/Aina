@@ -1202,6 +1202,26 @@ const words = {
       linkTooBig: (max: number) => `內容超過這個上傳網址的上限 ${sizeText(max)}`,
       longerThanSaid: (size: number) => `內容比一開始說的 ${size} 個位元組還長，請重新上傳`,
     },
+    drawing: {
+      action:
+        '把 HTML 和 CSS 畫成一張圖存進檔案庫，回應附上成品，不用生圖模型。海報、資料卡、流程圖、橫幅都可以。檔名的副檔名決定格式：.png、.webp 或 .jpg。最外層元素要自己寫滿寬高。不執行 JavaScript，不抓外部網址。放檔案庫的圖寫 src="file:檔案編號"，圖示寫 src="icon:名稱#色碼"。同資料夾同名就多一個新版本，舊版還在，要改就用同樣的名稱重畫。只看不存用 dry_run。第一次用之前，先用 read_skill 讀 draw-picture，裡面有範例。',
+      name: '檔名要以 .png、.webp 或 .jpg 結尾，格式照它決定',
+      html: (kb: number) => `html 最多 ${kb} KB`,
+      files: (count: number, mb: number) => `一張圖最多放 ${count} 個檔案，加起來 ${mb} MB。先用 list_files 看大小`,
+      busy: '同時在畫的圖太多了，等一下再試',
+      lost: '畫太久或用太多記憶體，已經停止。把 html 改簡單，圖片改小',
+      problems: {
+        missing: (path: string) => `找不到圖片「${path}」。檔案庫的圖寫 file:檔案編號，編號用 list_files 查`,
+        outside: (address: string) => `不能用外部的「${address}」。先把圖存進檔案庫，再寫 file:檔案編號。字型用內建的`,
+        picture: (path: string) => `「${path}」不是看得懂的 PNG、JPEG、WebP 或 SVG`,
+        icon: (name: string) => `沒有「${name}」這個圖示。名稱和專案圖示相同，例如 icon:map-point`,
+        letters: (letters: string) => `沒有字型可以畫「${letters}」。拿掉這些字`,
+        unreadable: (why: string) => `畫不出來：${why}`,
+        pixels: '放進來的圖片尺寸太大。先縮小再放',
+        blank: '畫出來只有一種顏色。最外層要有自己的寬、高和內容，寬高和 width、height 相同',
+        large: '畫出來的檔案太大。檔名改成 .jpg 或 .webp，或把 width 和 height 改小',
+      },
+    },
     http: {
       linkGone: '這個網址無效、已經用過、過期，或產生它的人已經沒有權限。請重新取得',
       elsewhere: '請從伺服器收到的位置繼續傳',
@@ -1301,6 +1321,7 @@ const words = {
       get_file: '讀取檔案資訊',
       get_download_url: '取得下載網址',
       create_upload_url: '取得上傳網址',
+      draw_picture: '畫圖',
       restore_file_version: '取回舊版檔案',
       rename_file: '檔案改名',
       move_files: '搬移檔案',
@@ -1364,7 +1385,7 @@ const words = {
 - 資料庫：每一筆欄位都相同的資料，例如名單、訂位、開銷、待辦、庫存。可以篩選、用 SQL 統計、讓幾張表互相關聯，也能用月曆、時間軸和圖庫看。APP 的資料也放這裡。
 - 試算表：格子之間要用公式互相計算，或版面要自己排，例如預算試算、報價單。
 - 文件：給人讀的文字。裡面可以嵌入試算表和資料庫。
-- 檔案庫：圖片、PDF 和其他成品檔。
+- 檔案庫：圖片、PDF 和其他成品檔。海報、資料卡和流程圖可以用 draw_picture 畫，先讀 draw-picture。
 - APP：你寫的網頁，需要自己的畫面或操作時才做。
 
 看起來像表格的內容先考慮資料庫。會一筆一筆增加，或之後要篩選、統計，就用資料庫。使用者只說「做個表格」時也這樣選，並告訴他你選了哪一種。他指名要試算表就用試算表。

@@ -644,6 +644,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       gate: nothing,
       snapshots: nothing,
       exports: nothing,
+      drawing: nothing,
       // Not about projects.
       tables: nothing,
       credentials: nothing,
@@ -752,6 +753,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     siteUrl,
     files: files.project,
     exports: exported.project,
+    drawing,
     apps: apps.project,
     backends,
     browser,

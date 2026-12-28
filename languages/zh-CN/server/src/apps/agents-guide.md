@@ -349,7 +349,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 
 - 最外层一定要宽 1200px、高 630px。用 flex 或 grid 排版，样式写在 `style` 或 `<style>`。
 - 图片用这个文件夹里的 PNG、JPEG、WebP 或 SVG，写相对路径，最多 {{coverPictures}} 张、共 {{coverPicturesMB}} MB。图标写 `icon:名称#颜色`，名称和项目图标相同。不能用外部网址和文件库的文件。
-- 不执行程式。直排文字（`writing-mode`）和多列（`columns`）没有作用。字体只有内置的一种，有繁中、简中、日文、英文和表情符号，没有韩文。
+- 不运行 JavaScript。直排文字（`writing-mode`）和多列（`columns`）没有作用。字体只有内置的一种，有繁中、简中、日文、英文和表情符号，没有韩文。
 - 叠在图上面的文字要加 `position:relative`，不然会被盖住。
 - 画不出来时版本照常上线，封面改用模板，push 的输出和 `get_app` 会说原因。
 - 名称是画进图里的，APP 改名后要自己改 `cover.html`。

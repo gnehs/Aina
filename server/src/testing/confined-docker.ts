@@ -27,6 +27,7 @@ const withAll = [
     'src/apps/build.test.ts',
     'src/apps/covers.test.ts',
     'src/apps/drawing/',
+    'src/kinds/files/draw.test.ts',
   ],
   ...[
     'src/apps/packages/packages.test.ts',
@@ -50,6 +51,7 @@ const withEachChild = [
     'src/apps/build.test.ts',
     'src/apps/covers.test.ts',
     'src/apps/drawing/',
+    'src/kinds/files/draw.test.ts',
   ],
   ...['src/kinds/database/sql.test.ts', 'src/kinds/sheet/calc.test.ts', 'src/kinds/sheet/formulas.test.ts'],
   'src/kinds/doc/markdown-worker.test.ts',

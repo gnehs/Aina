@@ -1,0 +1,37 @@
+<style>
+  .flow { box-sizing: border-box; width: 1400px; height: 744px; padding: 68px 84px; display: flex; flex-direction: column; gap: 36px; background: #f6f8fc; color: #161c2a }
+  .title { font-size: 46px; font-weight: 800 }
+  .row { display: flex; align-items: center; justify-content: space-between }
+  .step { box-sizing: border-box; width: 262px; height: 170px; padding: 20px 22px; display: flex; flex-direction: column; justify-content: center; gap: 8px; border: 3px solid #2f66c8; border-radius: 20px; background: #ffffff; font-size: 30px; font-weight: 700 }
+  .who { font-size: 28px; font-weight: 500; color: #55617a }
+  .ask { border-color: #b26a00; background: #fff6e6 }
+  .done { border-color: #1c7a4f; background: #eaf6f0 }
+  .arrow { width: 56px; height: 56px }
+  .way { position: relative; width: 56px; height: 56px; font-size: 28px; color: #55617a }
+  .yes { position: absolute; top: -36px; width: 56px; text-align: center }
+  .down { width: 262px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 28px; color: #55617a }
+</style>
+<div class="flow">
+  <div class="title">Borrowing a work for an exhibition</div>
+  <div class="row">
+    <div class="step">Ask for loan<span class="who">Curator</span></div>
+    <img class="arrow" src="icon:arrow-right#7a869c">
+    <div class="step">Check dates<span class="who">Collector</span></div>
+    <img class="arrow" src="icon:arrow-right#7a869c">
+    <div class="step ask">Available?<span class="who">Reply in 3 days</span></div>
+    <div class="way"><span class="yes">Yes</span><img class="arrow" src="icon:arrow-right#1c7a4f"></div>
+    <div class="step done">Sign, insure<span class="who">Office</span></div>
+  </div>
+  <div class="row">
+    <div class="down"></div>
+    <div class="down"></div>
+    <div class="down"><img class="arrow" src="icon:arrow-down#b26a00">No</div>
+    <div class="down"><img class="arrow" src="icon:arrow-down#1c7a4f"></div>
+  </div>
+  <div class="row">
+    <div class="down"></div>
+    <div class="down"></div>
+    <div class="step">Pick another<span class="who">Curator</span></div>
+    <div class="step done">Ship and hang<span class="who">Installers</span></div>
+  </div>
+</div>

@@ -18,7 +18,7 @@ export type Skill = {
   readonly content: string
   readonly files: ReadonlyMap<string, string>
 }
-export const skillNames = ['build-app', 'app-data', 'app-ui', 'debug-app', 'work-in-aina'] as const
+export const skillNames = ['build-app', 'app-data', 'app-ui', 'debug-app', 'draw-picture', 'work-in-aina'] as const
 export type SkillName = (typeof skillNames)[number]
 
 const root = join(import.meta.dir, '..', '..', '..')

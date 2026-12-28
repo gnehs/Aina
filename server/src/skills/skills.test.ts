@@ -219,6 +219,7 @@ describe.each(languages)('in %s', (l) => {
         'aina-dev',
         'non-fast-forward',
         'writing-mode',
+        'font-weight',
       ]
       const names = spoken
         .map(([, word]) => word)

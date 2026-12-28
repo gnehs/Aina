@@ -1,4 +1,4 @@
-/** Pictures drawn from HTML and CSS without a browser: covers of apps (docs/decisions/81). */
+/** Pictures drawn from HTML and CSS without a browser: covers of apps and files of the library (docs/decisions/81, 82). */
 
 export type DrawnType = 'png' | 'jpeg' | 'webp'
 
