@@ -2,7 +2,15 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 import type { ProjectId } from '../domain'
 
-type Wire = { id: string; parentId: null; kind: string; title: string; icon: null; pos: string }
+type Wire = {
+  id: string
+  parentId: null
+  kind: string
+  title: string
+  icon: null
+  pos: string
+  row?: { id: string; tableId: string }
+}
 const projectId = 'prj' as ProjectId
 const node = (id: string, title: string): Wire => ({ id, parentId: null, kind: 'doc', title, icon: null, pos: id })
 
@@ -105,7 +113,12 @@ const globals = {
     }
     // A name counts when it gets there, which for one held back is later.
     if (['projects.rename', 'projects.move', 'sections.create'].includes(action)) await server.slow.get(action)
-    const body = JSON.stringify({ ok: true, ...answer(action, JSON.parse(init.body)) })
+    const input = JSON.parse(init.body)
+    // The name of a row's document is a cell, so anything written to the row since `basis` turns it away.
+    if (action === 'tree.rename_node' && server.nodes.some((n) => n.id === input.nodeId && n.row))
+      if (input.basis < server.rev)
+        return Response.json({ ok: false, error: { code: 'conflict', message: '', basis: server.rev, rows: [] } })
+    const body = JSON.stringify({ ok: true, ...answer(action, input) })
     await server.slow.get(action)
     return new Response(body)
   },
@@ -201,6 +214,29 @@ test('a name given while the tree is being read stays on the screen, and is save
   await save()
   await renamed
   expect(titles()).toEqual(['第一天', '住宿'])
+})
+
+/** A row's document on the screen, and then a write to its row that the tree does not move for. */
+async function rowWritten(title = '京都') {
+  server.nodes = [{ ...node('d', '京都'), row: { id: 'row_1', tableId: 'tbl_1' } }]
+  server.rev++
+  await mods.workspace.loadTree(projectId)
+  server.nodes = server.nodes.map((n) => ({ ...n, title }))
+  server.rev++
+}
+
+test('a row’s document is renamed after another field of its row was written', async () => {
+  await rowWritten()
+  await mods.workspace.rename('n:d', '嵐山')
+  expect(server.nodes[0]?.title).toBe('嵐山')
+  expect(titles()).toEqual(['嵐山'])
+})
+
+test('a row’s document that someone else has renamed since is not renamed over theirs', async () => {
+  await rowWritten('奈良')
+  await mods.workspace.rename('n:d', '嵐山')
+  expect(server.nodes[0]?.title).toBe('奈良')
+  expect(titles()).toEqual(['奈良'])
 })
 
 test('a write that fails takes back only itself', async () => {

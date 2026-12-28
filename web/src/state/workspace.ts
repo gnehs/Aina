@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Opening } from '../../../server/src/actions/starters'
+import type { Rev } from '../../../server/src/core/ids'
 import type { SampleKind } from '../../../server/src/core/starters'
 import { ApiError, actAs, api, onSignedOut } from '../api/client'
 import type { ChangeReceipt, Input, Output } from '../api/contract'
@@ -372,6 +373,18 @@ async function readTree(projectId: ProjectId): Promise<TreeState> {
   }
 }
 
+/** How far the tree has come, if the node still has the name the person saw; a conflict if not. */
+async function basisWhileNamed({ projectId, id, title }: TreeNode): Promise<number> {
+  const tree = await readTree(projectId)
+  if (tree.status !== 'ready') throw new ApiError({ code: 'network', message: 'network' })
+  const now = tree.nodes.find((n) => n.id === id)
+  if (now && now.title !== title) {
+    const rows = [{ table: '_aina_nodes', key: [id], node: id, rev: tree.basis, current: null }]
+    throw new ApiError({ code: 'conflict', message: '', basis: tree.basis as Rev, rows })
+  }
+  return tree.basis
+}
+
 export async function loadTree(projectId: ProjectId, answered?: Apply): Promise<void> {
   if (!state.trees[projectId]) setTree(projectId, { status: 'loading' })
   showTree(projectId, await readTree(projectId), answered)
@@ -729,7 +742,13 @@ export const workspace = {
     if (!node || trimmed === node.title) return
     await mutate(node.projectId, {
       apply: (nodes) => nodes.map((n) => (n.id === id ? { ...n, title: trimmed } : n)),
-      send: (basis) => api.commit('tree.rename_node', { projectId: node.projectId, basis, nodeId: id, title: trimmed }),
+      send: async (basis) => {
+        const input = { projectId: node.projectId, basis, nodeId: id, title: trimmed }
+        // The name of a row's document is a cell, and the row is written apart from the tree: a write to any
+        // of its fields since the tree was read would turn this one away.
+        if (node.row) input.basis = await basisWhileNamed(node)
+        return api.commit('tree.rename_node', input)
+      },
       settle: (nodes, value) => nodes.map((n) => (n.id === id ? { ...n, title: value.title } : n)),
       retry: () => void workspace.rename(key, name),
     })

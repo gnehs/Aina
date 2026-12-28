@@ -350,7 +350,7 @@ export function navigate(route: Route, { replace = false } = {}) {
  * going back goes there.
  */
 export function keepAppPage(path: string) {
-  if (history.state === null) history.replaceState({ appPage: path }, '')
+  if (history.state === null || keptAppPage() !== null) history.replaceState({ appPage: path }, '')
 }
 export function keptAppPage(): string | null {
   const state: unknown = history.state

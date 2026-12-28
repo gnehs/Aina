@@ -772,6 +772,12 @@ async function rearranged(port: number) {
     await fields.locator('[data-open] :is(input, textarea)').fill('400')
     await page.keyboard.press('Enter')
     await until('the field', async () => (await query()).rows.some((r) => r.cells.預算 === 400))
+    // Renaming right after a field: the row is newer than the tree, and the name is still taken.
+    await page.getByRole('heading', { name: '清水寺' }).getByRole('button').click()
+    await page.locator('.page-title-input').fill('清水寺本堂')
+    await page.keyboard.press('Enter')
+    await until('the new name', async () => (await query()).rows.some((r) => r.cells.名稱 === '清水寺本堂'))
+    await page.getByRole('heading', { name: '清水寺本堂' }).waitFor()
     await shot(page, 'row-doc-page')
     const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
     try {
@@ -791,6 +797,25 @@ async function rearranged(port: number) {
     await shot(page, 'row-doc-mark')
     const { rows } = await query()
     assert(rows.filter((r) => 'docId' in r).length === 1, 'one row has a document')
+    assert((await row.textContent())?.includes('清水寺本堂'), 'the table shows the new name')
+    const rowId = rows.find((r) => 'docId' in r)?.rowId
+    const rename = async (名稱: string) =>
+      call(page, 'database.write_rows', {
+        projectId: at.projectId,
+        nodeId: at.tableId,
+        basis: (await call<{ basis: number }>(page, 'projects.get', { projectId: at.projectId })).basis,
+        rows: [{ rowId, cells: { 名稱 } }],
+      })
+    // A cell that says more than a title can is changed in its field, not over the page's name.
+    await rename('清水寺\n舞台')
+    await row.getByRole('link', { name: '打開內文' }).click()
+    const heading = page.getByRole('heading', { name: '清水寺 舞台' })
+    await fields.locator('button[data-field]').filter({ hasText: '名稱' }).waitFor()
+    await until('a name that cannot be typed over', async () => (await heading.getByRole('button').count()) === 0)
+    // The steps after this one know the row by the name it had.
+    await rename('清水寺')
+    await page.getByRole('navigation', { name: '所在位置' }).getByText('景點清單').click()
+    await until('the old name', async () => (await row.textContent())?.includes('舞台') === false)
   })
 
   await step(ann.page, '修改紀錄說得出哪一列哪一格從什麼變成什麼，撤銷後回來', async () => {
