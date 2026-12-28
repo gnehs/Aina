@@ -178,6 +178,27 @@ async function gallery(browser: Browser) {
       await page.context().close()
     })
 
+  onItsOwn('捲動時側邊選單留在原位，放不下時自己捲，手機上照樣跟著頁面走', async (page) => {
+    await page.setViewportSize({ width: 1280, height: 320 })
+    for (const look of ['tool', 'story', 'poster']) {
+      const app = await show(page, 'buttons', undefined, look)
+      const nav = app.getByRole('navigation', { name: '元件' })
+      const top = () => nav.evaluate((el) => Math.round(el.getBoundingClientRect().top))
+      await app.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+      assert((await app.evaluate(() => scrollY)) > 100, `${look}: the page did not scroll`)
+      assert((await top()) === 0, `${look}: the menu went to ${await top()}px with the page`)
+      const last = nav.getByRole('button').last()
+      await last.scrollIntoViewIfNeeded()
+      const seen = await last.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight)
+      assert(seen && (await top()) === 0, `${look}: the end of a long menu is out of reach`)
+    }
+    await page.setViewportSize({ width: 390, height: 320 })
+    const app = await show(page, 'buttons', undefined, 'tool')
+    await app.evaluate(() => scrollTo(0, document.documentElement.scrollHeight))
+    const bottom = await app.locator('.aina-nav').evaluate((el) => el.getBoundingClientRect().bottom)
+    assert(bottom < 0, 'the menu covers the page of a phone')
+  })
+
   for (const view of Object.keys(views) as View[]) {
     onItsOwn(
       `展示頁 ${view}：每一頁都畫得出來，圖示不透明，沒有東西超出畫面`,
