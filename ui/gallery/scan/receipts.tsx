@@ -8,14 +8,12 @@ import {
   DetailRow,
   FilterBar,
   formatNumber,
-  Grid,
   Input,
   List,
   ListItem,
   Page,
   Section,
   SegmentedControl,
-  Stat,
   Tile,
 } from '@aina/ui'
 import { useState } from 'react'
@@ -67,16 +65,17 @@ export function Receipts() {
         </>
       }
     >
-      <Grid size="large">
-        <Stat
-          main
-          label={`${Number(month.slice(5))} 月花了`}
-          value={sum}
-          format="money"
-          meta={`一天 ${money(Math.round(sum / 30))}`}
-        />
-        <BarChart title="每個月" data={months} x="月份" y="金額" format="money" main={month} onPick={setMonth} />
-      </Grid>
+      <BarChart
+        title={`${Number(month.slice(5))} 月花了`}
+        value={money(sum)}
+        meta={`一天 ${money(Math.round(sum / 30))}`}
+        data={months}
+        x="月份"
+        y="金額"
+        format="money"
+        main={month}
+        onPick={setMonth}
+      />
       <FilterBar
         label="分類"
         options={Object.entries(kinds).map(([value, color]) => ({ value, color }))}
@@ -104,12 +103,17 @@ export function Receipts() {
       ))}
       <Aside>
         {row ? (
-          <Detail title={row.shop} description="12 月 27 日 19:44" onClose={() => setAt(null)}>
-            <Stat label="合計" value={row.cost} format="money" />
+          <Detail shape="receipt" title={row.shop} description="12 月 27 日 19:44" onClose={() => setAt(null)}>
             <DetailList>
               <DetailRow label={row.what}>{money(row.cost + 25)}</DetailRow>
               <DetailRow label="第 2 件折扣">{money(-25)}</DetailRow>
+              <DetailRow label="合計" strong>
+                {money(row.cost)}
+              </DetailRow>
+            </DetailList>
+            <DetailList>
               <DetailRow label="發票號碼">AB-12345678</DetailRow>
+              <DetailRow label="付款">現金</DetailRow>
             </DetailList>
             <Button wide>看這家的 34 張</Button>
           </Detail>

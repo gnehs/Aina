@@ -3,6 +3,7 @@ import './Chart.css'
 import { type ReactNode, useCallback, useId, useState } from 'react'
 import { IconButton } from './Button'
 import { fullLabel, type Points, read } from './chart-data'
+import { Figure } from './Figure'
 import { formatNumber } from './format'
 import { Bars, Grid } from './glyphs'
 import { Loading } from './Loading'
@@ -53,6 +54,8 @@ export function ChartFrame({
   y,
   format = 'number',
   empty = text.chart.empty,
+  value,
+  meta,
   draw,
 }: ChartProps & { draw: (points: Points) => ReactNode }) {
   const id = useId()
@@ -63,9 +66,19 @@ export function ChartFrame({
   const drawn = points?.series.some((s) => s.values.some((v) => v !== null)) ? points : null
   const partial = found?.missing === null ? found.partial : null
   return (
-    <figure className="aina-chart aina-block" aria-labelledby={id}>
+    <figure className="aina-chart aina-block" data-headline={value ? '' : undefined} aria-labelledby={id}>
       <figcaption>
-        <span id={id}>{title}</span>
+        {value ? (
+          <div>
+            <span id={id}>{title}</span>
+            <div className="aina-stat-value">
+              <Figure>{value}</Figure>
+            </div>
+            {meta ? <div className="aina-meta">{meta}</div> : null}
+          </div>
+        ) : (
+          <span id={id}>{title}</span>
+        )}
         {drawn ? (
           <IconButton
             small

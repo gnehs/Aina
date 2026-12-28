@@ -130,6 +130,13 @@
       background: var(--aina-paper);
     }
   }
+  :root[data-aina-look] {
+    --aina-main-ground: light-dark(var(--aina-field), color-mix(in oklab, var(--aina-field) 90%, #000));
+    /* Graphite would sink into a dark page. */
+    &[data-aina-color="gray"] {
+      --aina-main-ground: light-dark(var(--aina-field), oklch(0.43 0.016 180));
+    }
+  }
   /*
    * The one thing a screen is about (Stat and Card with `main`) stands on the app's own colour. A poster has a whole
    * sheet of it already, so there it is only the largest.
@@ -138,12 +145,8 @@
     padding: var(--aina-inset, 24px);
     border: 0;
     border-radius: var(--aina-radius-xl);
-    background: light-dark(var(--aina-field), color-mix(in oklab, var(--aina-field) 90%, #000));
+    background: var(--aina-main-ground);
     color: var(--aina-field-ink);
-    /* Graphite would sink into a dark page. */
-    [data-aina-color="gray"] & {
-      background: light-dark(var(--aina-field), oklch(0.43 0.016 180));
-    }
     & :is(
         .aina-stat-label,
         .aina-stat-change,

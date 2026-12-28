@@ -54,10 +54,10 @@ export function Tile({ color, children }: TileProps) {
 }
 
 /** What matters most is read first: on the main card its figure, on any other what the figure is of. */
-export function Card({ label, title, value, meta, icon, main, children, onClick }: CardProps) {
+export function Card({ label, title, value, meta, icon, main, shape, children, onClick }: CardProps) {
   const name = title ? <Title onClick={onClick}>{title}</Title> : null
-  return (
-    <div className="aina-card aina-block" data-main={main || undefined}>
+  const said = (
+    <>
       {icon ? <span className="aina-card-icon">{icon}</span> : null}
       {label ? <div className="aina-card-label">{label}</div> : null}
       {main ? null : name}
@@ -68,7 +68,12 @@ export function Card({ label, title, value, meta, icon, main, children, onClick 
       ) : null}
       {main ? name : null}
       {meta ? <div className="aina-meta">{meta}</div> : null}
-      {children}
+    </>
+  )
+  return (
+    <div className="aina-card aina-block" data-main={main || undefined} data-shape={shape}>
+      {shape ? <div className="aina-ticket">{said}</div> : said}
+      {shape && children ? <div className="aina-ticket aina-stub">{children}</div> : children}
     </div>
   )
 }

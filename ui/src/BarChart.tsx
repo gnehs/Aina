@@ -26,7 +26,7 @@ const span = (points: Points) => {
 
 type Picking = { points: Points; format: NumberFormat } & Pick<BarChartProps, 'main' | 'onPick'>
 
-function Columns({ title, points: given, format, main, onPick }: Picking & { title: string }) {
+function Columns({ title, points: given, format, main, onPick, quiet }: Picking & { title: string; quiet: boolean }) {
   const [width, watch] = useWidth()
   const count = given.series.length
   // At least 3px for each column, and 2px between.
@@ -52,6 +52,7 @@ function Columns({ title, points: given, format, main, onPick }: Picking & { tit
             format={format}
             centersOf={centersOf}
             bare={bare}
+            quiet={quiet}
             picked={picked}
             onPick={onPick}
             mark={(i, area) => (
@@ -190,7 +191,7 @@ export function BarChart({ main, onPick, ...props }: BarChartProps) {
         points.kind === 'name' ? (
           <Bars points={points} {...picking} />
         ) : (
-          <Columns title={props.title} points={points} {...picking} />
+          <Columns title={props.title} quiet={props.value !== undefined} points={points} {...picking} />
         )
       }
     />

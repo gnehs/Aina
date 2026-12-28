@@ -502,4 +502,22 @@
       }
     }
   }
+  /* A chart that says its own number: small what it is, large how much. */
+  :root .aina-chart[data-headline] > figcaption {
+    align-items: flex-start;
+    font-size: var(--aina-text);
+    font-weight: 400;
+    color: var(--aina-ink-muted);
+    & .aina-stat-value {
+      font-size: var(--aina-text-main);
+      line-height: 1.15;
+      color: var(--aina-ink);
+    }
+    & .aina-meta {
+      font-size: var(--aina-text);
+    }
+  }
+  :root .aina-main .aina-grid > .aina-chart[data-headline] > figcaption .aina-stat-value {
+    font-size: var(--aina-text-figure);
+  }
 }

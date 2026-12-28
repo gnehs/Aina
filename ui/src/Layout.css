@@ -316,7 +316,7 @@
         grid-column: 1;
         min-width: 0;
       }
-      .aina-main:has(> .aina-aside) > :is(.aina-head, .aina-head + .aina-grid) {
+      .aina-main:has(> .aina-aside) > :is(.aina-head, .aina-head + :is(.aina-grid, .aina-breakdown)) {
         grid-column: 1 / -1;
       }
       .aina-main > .aina-aside {
@@ -335,7 +335,7 @@
       .aina-aside > .aina-section:first-child > .aina-section-head {
         margin-top: 0;
       }
-      .aina-main > .aina-head + .aina-grid ~ .aina-aside {
+      .aina-main > .aina-head + :is(.aina-grid, .aina-breakdown) ~ .aina-aside {
         grid-row: 3 / -1;
       }
     }
@@ -1038,6 +1038,12 @@
     .aina-main > :where(:not(.aina-head)) + :not(.aina-section, .aina-grid, .aina-aside, dialog, [popover]) {
       margin-top: calc(6px + 16px * var(--aina-loose));
     }
+    .aina-main > :not(.aina-head) + :is(.aina-chart, .aina-breakdown):not(.aina-block *) {
+      margin-top: calc(8px + 8px * var(--aina-loose));
+    }
+    .aina-main > .aina-head + :is(.aina-chart, .aina-breakdown):not(.aina-block *) {
+      margin-top: calc(20px * var(--aina-loose) + 6px);
+    }
     /* Pictures with their words under them, and nothing around them. */
     .aina-grid:has(> .aina-card > .aina-image) {
       row-gap: calc(12px + 12px * var(--aina-loose));
@@ -1103,6 +1109,26 @@
         }
       }
     }
+  }
+  :root[data-aina-look="tool"] .aina-main:has(> .aina-head + .aina-chart) > .aina-aside {
+    @media (min-width: 1000px) {
+      margin-top: calc(20px * var(--aina-loose) + 6px);
+    }
+  }
+  :root[data-aina-look="tool"] .aina-main > .aina-section ~ .aina-aside {
+    @media (max-width: 999px) {
+      margin-top: var(--aina-part);
+    }
+  }
+  /* A wall of posters: many to a line, for the one that matters stands larger. */
+  :root[data-aina-look] .aina-main .aina-grid[data-phone="3"] {
+    @media (min-width: 481px) {
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    }
+  }
+  :root[data-aina-look="tool"] .aina-main > .aina-breakdown + :is(.aina-section, .aina-aside),
+  :root[data-aina-look="tool"] .aina-main > .aina-breakdown + .aina-section + .aina-aside {
+    margin-top: calc(var(--aina-part) * 0.8);
   }
   /* What is below the figures starts at one height on both sides. */
   :root[data-aina-look="tool"] .aina-main:has(> .aina-grid + .aina-filter) > .aina-aside {

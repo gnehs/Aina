@@ -44,6 +44,7 @@ export function Plot({
   centersOf,
   mark,
   bare,
+  quiet,
   picked,
   onPick,
   children,
@@ -60,6 +61,8 @@ export function Plot({
   mark: (i: number, area: Area) => ReactNode
   /** With no numbers up the side: the one to look at has its own over it, and the others are there to compare. */
   bare?: boolean
+  /** The number of the one picked is written large over the chart already. */
+  quiet?: boolean
   /** The key that is picked, and what a press on one does. With it each key is a button. */
   picked?: number
   onPick?: (key: string) => void
@@ -68,7 +71,7 @@ export function Plot({
   const buttons = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState<number | null>(null)
   const labels = ticks.map((t) => axisNumber(t, format))
-  const head = bare ? 24 : top
+  const head = bare && !quiet ? 24 : top
   const area: Area = {
     left: bare ? 0 : Math.ceil(Math.max(...labels.map(textWidth))) + 8,
     right: width - room - (bare ? 0 : 6),
@@ -170,7 +173,7 @@ export function Plot({
           </text>
         ))}
         {children(area)}
-        {bare && own && mainValue !== null ? (
+        {bare && !quiet && own && mainValue !== null ? (
           <text
             x={Math.max(textWidth(said) / 2, Math.min(width - textWidth(said) / 2, own.at))}
             y={area.at(Math.max(0, mainValue)) - 8}

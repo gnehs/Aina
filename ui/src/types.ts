@@ -274,12 +274,14 @@ export type CardProps = {
   /** 卡片上最大的字：時間、金額或數量，例如 '18:00'。 */
   value?: string
   meta?: ReactNode
-  /** 這個畫面最重要的一件事，用主色底，例如接下來的行程。和 Stat 的 main 加起來，一個畫面一個。放 Image 時圖在左邊。 */
+  /** 這個畫面最重要的一件事，用主色底，例如接下來的行程。和 Stat 的 main 加起來，一個畫面一個。放 Image 時主角是圖：大圖在左邊，沒有底色。 */
   main?: boolean
   icon?: ReactNode
   children?: ReactNode
   /** 整張卡片可以按。裡面就不要再放按鈕。 */
   onClick?: () => void
+  /** ticket 是一張票：時間和名稱在一邊，children（DetailList、按鈕）撕線隔開在另一邊。車票、入場、訂位、接下來的行程用。 */
+  shape?: 'ticket'
 }
 export type BadgeProps = { tone?: Tone; children: ReactNode }
 
@@ -362,6 +364,10 @@ export type ChartProps = {
   /** 數字的欄位名稱。給陣列就是好幾組，最多 6 組，單位要相同。 */
   y: string | readonly string[]
   format?: NumberFormat
+  /** 圖要說的那個數字，大字寫在標題下面，例如 '$7,000'。有它就不用再放一張 Stat。 */
+  value?: string
+  /** 數字下面的小字。 */
+  meta?: ReactNode
   /** 沒有資料時的字。 */
   empty?: ReactNode
 }
@@ -373,6 +379,18 @@ export type BarChartProps = ChartProps & {
    * x 是日期而且一條一條放不下時會按月加總，拿到的是 '2026-12'。
    */
   onPick?: (x: string) => void
+}
+export type BreakdownProps = {
+  /** value 是什麼，例如「今年剩下」。 */
+  title: string
+  /** 最重要的那個數字，大字，例如 '12.4 萬'。 */
+  value: string
+  meta?: ReactNode
+  /** 合起來是全部的幾份，照要排的順序給。value 是 0 以上的數字，color 沒給時用深淺分。 */
+  parts: readonly { label: string; value: number; color?: ColorName }[]
+  /** 要看的那一份的 label，用主色，例如「剩下」。 */
+  main?: string
+  format?: NumberFormat
 }
 
 export type NoticeProps = {
@@ -413,6 +431,8 @@ export type DetailProps = {
   title: ReactNode
   description?: ReactNode
   onClose: () => void
+  /** receipt 是一張收據：店名在上面置中，品項用 DetailList，合計那一列給 strong。發票、訂單、帳單用。 */
+  shape?: 'receipt'
   children: ReactNode
 }
 export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
@@ -581,6 +601,9 @@ export interface Ui {
   /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。
    * @example <BarChart title="各類花費" data={data} x="類別" y="金額" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
+  /** 錢或時間分到哪裡：一個大數字、一條分段的長條和每一份的數字。各份加起來是全部時用，要比大小用 BarChart。
+   * @example <Breakdown title="剩下" value="$400" parts={[{ label: '住宿', value: 600 }, { label: '剩下', value: 400 }]} main="剩下" format="money" /> */
+  Breakdown(props: BreakdownProps): ReactElement
   /** 折線圖，看變化。資料的用法和 BarChart 相同。
    * @example <LineChart title="每天花費" data={data} x="日期" y="金額" format="money" /> */
   LineChart(props: ChartProps): ReactElement

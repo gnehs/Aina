@@ -9,7 +9,7 @@
  * shouts louder than the next. Amber is the exception a yellow needs: dark words on it, and a deeper mark.
  */
 @layer aina {
-  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color] {
+  :is(:root, .aina-tile, .aina-chip-dot, .aina-part)[data-aina-color] {
     --aina-accent-ink: light-dark(#ffffff, oklch(0.2 0.02 180));
     --aina-warning: light-dark(oklch(0.545 0.128 60), oklch(0.82 0.12 78));
     --aina-field-ink: #ffffff;

@@ -279,7 +279,7 @@
   }
   :root:is([data-aina-look="tool"], [data-aina-look="story"])
     .aina-main
-    .aina-block[data-main]
+    .aina-block[data-main]:not(:has(> .aina-image))
     .aina-button:not(:disabled, [aria-disabled]) {
     border-color: transparent;
     background: var(--aina-field-button);
