@@ -484,3 +484,16 @@
     }
   }
 }
+/* On one line it is the small words after the name that end before “now”. */
+@layer aina {
+  @media (min-width: 720px) {
+    :root[data-aina-look="tool"][data-aina-density="compact"] .aina-event-body:has(> .aina-event-now):not(:has(> .aina-event-actions)) {
+      & .aina-event-title {
+        padding-inline-end: 0;
+      }
+      & > .aina-event-main {
+        padding-inline-end: 48px;
+      }
+    }
+  }
+}

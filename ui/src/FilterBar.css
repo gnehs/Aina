@@ -79,7 +79,8 @@
   }
   /* On a phone what does not fit goes on to the edge of the screen, and is not cut short of it. */
   @media (max-width: 719px) {
-    :root[data-aina-look="tool"] .aina-main > .aina-filter > .aina-strip {
+    :root[data-aina-look="tool"] .aina-main > .aina-filter > .aina-strip,
+    :root[data-aina-look="tool"] .aina-main > .aina-section > .aina-filter > .aina-strip {
       margin-inline: -16px;
       padding-inline: 16px;
       scroll-padding-inline: 16px;

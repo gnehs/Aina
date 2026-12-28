@@ -590,3 +590,11 @@
     margin-inline-end: 0.42em;
   }
 }
+/* On a phone the hour on a poster leaves room for what it is the hour of. */
+@layer aina {
+  @media (max-width: 719px) {
+    :root[data-aina-look="poster"] .aina-stat[data-main] > .aina-stat-value[data-said="figure"] {
+      font-size: calc(68px * var(--aina-scale));
+    }
+  }
+}
