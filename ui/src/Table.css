@@ -231,6 +231,10 @@
       .aina-table:not([data-columns="2"]) tr > td[data-number]::before {
         content: attr(data-label) " ";
       }
+      /* With its number missing, the label would stand there alone. */
+      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > td:empty {
+        display: none;
+      }
       .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > td:last-child {
         grid-column: -2 / -1;
         grid-row: 1 / span 2;

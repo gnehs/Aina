@@ -239,6 +239,21 @@ async function gallery(browser: Browser) {
           assert(!found.length, `${look}: ${found.join(', ')}`)
           await page.screenshot({ path: join(OUT, `${view}-look-${look}.png`), animations: 'disabled' })
           const row = frame.getByRole('button', { name: '機場特急' })
+          if (view.startsWith('phone')) {
+            const shown = await frame
+              .locator('td[data-label="誰付的"]')
+              .first()
+              .evaluate((el) => {
+                const said = el.textContent
+                el.dataset.number = ''
+                el.textContent = ''
+                const { display } = getComputedStyle(el)
+                el.textContent = said
+                delete el.dataset.number
+                return display
+              })
+            assert(shown === 'none', `${look}: a cell with nothing in it still says its label`)
+          }
           await row.click()
           const beside = look !== 'poster' && !view.startsWith('phone')
           const detail = beside
