@@ -27,7 +27,7 @@ const script = createScript({
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
 
 const source = (n: { trips: string; places: string; doc: string; sheet: string; hidden: string }) => `
-import { database, fileUrl, links, listFiles, me, readDoc, readSheet, sql, useRows, watch } from '@aina/sdk'
+import { database, fileUrl, links, listFiles, me, openDoc, readDoc, readSheet, sql, useRows, watch } from '@aina/sdk'
 import '@aina/sdk/style.css'
 import { Gallery, Image as Picture } from '@aina/ui'
 import { useState } from 'react'
@@ -107,6 +107,10 @@ function App() {
       <button onClick={() => { location.hash = '#/設定' }}>換到設定</button>
       <button onClick={() => { history.pushState(null, '', new URL('list/3?tab=2', document.baseURI)) }}>換到清單</button>
       <button onClick={() => location.reload()}>重新整理</button>
+      <button onClick={async () => {
+        const [card] = (await trips.query()).rows
+        openDoc(card!.docId ?? (await trips.addDoc(card!.rowId, '## 清水寺筆記')))
+      }}>打開筆記</button>
       <button onClick={() => navigator.clipboard.writeText('複製的字').then(() => setSaid('複製了'), (e) => setSaid(String(e)))}>複製</button>
       <button onClick={() => {
         const url = URL.createObjectURL(new Blob(['a,b'], { type: 'text/csv' }))
@@ -366,6 +370,15 @@ try {
       await other.goto(`${live}#/%E8%A8%AD%E5%AE%9A`)
       await whereIs(other, '#/設定')
       await other.close()
+    })
+    await script.step(tab, `${how}：卡片打開那一列的內文，上一頁回到 APP 原來的地方`, async () => {
+      const before = tab.url()
+      await (await inner(tab)).getByRole('button', { name: '打開筆記' }).click()
+      await tab.waitForURL((url) => url.href !== before && url.pathname.startsWith(`/p/${projectId}/n/`))
+      await tab.getByRole('region', { name: '欄位' }).waitFor()
+      await tab.locator('.bn-editor').getByText('清水寺筆記').waitFor()
+      await tab.goBack()
+      await whereIs(tab, 'list/3?tab=2')
     })
     await context.close()
   }

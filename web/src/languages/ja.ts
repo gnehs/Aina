@@ -1233,6 +1233,7 @@ export const text: WebWords = {
       delete: '行を削除',
       deleted: (name: string) => (name ? `「${name}」を削除しました` : '1行を削除しました'),
       undo: '元に戻す',
+      open: 'この行を開く',
       addBody: '本文を書く',
       openBody: '本文を開く',
       hasBody: '本文あり',

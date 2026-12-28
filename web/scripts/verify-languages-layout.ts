@@ -503,6 +503,23 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
   await settle(mine)
   await check(mine, l, width, 'discard')
   await shot(mine, `${l}-${width}-discard`)
+  // A row's window with the way to its document, and that document's page with the row's columns above it.
+  await mine.goto(base + (paths.database ?? '/'))
+  await settle(mine)
+  await mine.locator('.db-body [role="row"] .db-gutter').first().click()
+  await mine.getByRole('menuitem', { name: t.database.row.open, exact: true }).click()
+  const write = mine.getByRole('dialog').getByRole('button', {
+    name: new RegExp(`^(${t.database.row.addBody}|${t.database.row.openBody})$`),
+  })
+  await write.waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'row')
+  await shot(mine, `${l}-${width}-row`)
+  await write.click()
+  await mine.getByRole('region', { name: t.database.row.fields }).waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'row-document')
+  await shot(mine, `${l}-${width}-row-document`)
   await mine.goto(base + (paths.project ?? '/'))
   await settle(mine)
   await mine.getByRole('button', { name: t.share.open, exact: true }).first().click()

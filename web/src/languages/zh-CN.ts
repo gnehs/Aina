@@ -1194,6 +1194,7 @@ export const text: WebWords = {
       copy: '复制这一行',
       paste: '从这一行开始粘贴…',
       delete: '删除这一行',
+      open: '打开这一行',
       addBody: '写正文',
       openBody: '打开正文',
       hasBody: '有正文',

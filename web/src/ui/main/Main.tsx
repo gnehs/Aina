@@ -295,7 +295,8 @@ function Crumbs({
         </li>
       ) : null}
       {crumbs.map((c) => (
-        <li key={c.id} className="crumb-mid">
+        // The database of a row's document is its way back, so a narrow screen keeps it.
+        <li key={c.id} className={node?.row && c.id === node.parentId ? 'crumb-home' : 'crumb-mid'}>
           <a
             href={`/p/${project.id}/n/${c.id}`}
             onClick={(e) => {

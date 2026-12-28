@@ -7,13 +7,24 @@ import type { TableState } from './session'
 
 const t = text.database
 
-export function Status({ state, editable, onRetry }: { state: TableState; editable: boolean; onRetry: () => void }) {
+export function Status({
+  state,
+  editable,
+  onRetry,
+  quiet = false,
+}: {
+  state: TableState
+  editable: boolean
+  onRetry: () => void
+  /** Only what went wrong, where something else already says in the title bar whether all is saved. */
+  quiet?: boolean
+}) {
   const guest = useWorkspace((s) => s.guest)
   if (!editable) return guest ? null : <p className="db-status">{t.readOnly}</p>
   const { save } = state
   return (
     <>
-      <SaveStatus is={save.kind} />
+      {quiet ? null : <SaveStatus is={save.kind} />}
       <p className="db-status" role="status" data-state={save.kind}>
         {save.kind === 'failed' || save.kind === 'offline' ? (
           <>

@@ -87,7 +87,7 @@ function Fields({
   return (
     <section className="db-row-page" aria-label={t.row.fields}>
       <div className="db-row-page-status">
-        <Status state={state} editable={editable} onRetry={() => session.again()} />
+        <Status state={state} editable={editable} onRetry={() => session.again()} quiet />
       </div>
       {state.clashes.length || state.refused.length ? (
         <ul className="db-clashes" aria-live="polite">

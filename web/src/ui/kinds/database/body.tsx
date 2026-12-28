@@ -1,7 +1,7 @@
 /** Which rows of the database on screen have a document, and the ways to one. The tree says which. */
 import { createContext, type ReactNode, type RefObject, useContext, useMemo, useState } from 'react'
 import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
-import { navigate } from '../../../state/router'
+import { hrefOf, navigate } from '../../../state/router'
 import { useWorkspace, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { iconOfKind } from '../../icons'
@@ -41,10 +41,32 @@ export function RowDocs({
   return <RowDocsContext.Provider value={value}>{children}</RowDocsContext.Provider>
 }
 
-/** Beside a row's name, where it has a document. */
-export function BodyMark({ rowId }: { rowId: string }) {
-  if (!useContext(RowDocsContext)?.docs.has(rowId)) return null
+/** Beside a row's name, where it has a document. `opens`: it is also the way there, where a press on the name is not. */
+export function BodyMark({ rowId, opens = false }: { rowId: string; opens?: boolean }) {
+  const database = useContext(RowDocsContext)
+  const docId = database?.docs.get(rowId)
+  if (!database || !docId) return null
   const Icon = iconOfKind('doc')
+  if (opens) {
+    const route = { name: 'node', projectId: database.projectId, nodeId: docId } as const
+    return (
+      // A link, which the table leaves alone. The row's menu is the way by keyboard.
+      <a
+        className="db-open db-body-mark"
+        href={hrefOf(route)}
+        tabIndex={-1}
+        aria-label={t.openBody}
+        title={t.openBody}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return
+          e.preventDefault()
+          navigate(route)
+        }}
+      >
+        <Icon size={14} />
+      </a>
+    )
+  }
   return (
     <span className="db-body-mark" role="img" aria-label={t.hasBody} title={t.hasBody}>
       <Icon size={14} />

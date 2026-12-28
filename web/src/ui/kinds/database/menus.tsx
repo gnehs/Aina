@@ -158,7 +158,7 @@ export function ColumnMenu({
   )
 }
 
-export type RowAction = 'copy' | 'paste' | 'above' | 'below' | 'up' | 'down' | 'delete'
+export type RowAction = 'open' | 'copy' | 'paste' | 'above' | 'below' | 'up' | 'down' | 'delete'
 
 export function RowMenu({
   controller,
@@ -177,6 +177,10 @@ export function RowMenu({
       onAction={(value) => onAction(value as RowAction, String(controller.getPayload() ?? ''))}
     >
       <MenuContent className="aina-menu" align="start" sideOffset={2}>
+        <Item value="open" icon={<AinaIcon name="square-arrow-right-up" />}>
+          {t.row.open}
+        </Item>
+        <MenuSeparator className="aina-menu-separator" />
         <Item value="above" icon={<AinaIcon name="arrow-up-to-line" />}>
           {t.row.above}
         </Item>

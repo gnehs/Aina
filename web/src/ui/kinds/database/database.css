@@ -2365,7 +2365,12 @@ button.db-goto {
 }
 
 /* Beside a row's name, where it has a document. A lighter colour, not a see-through one. */
-.db-body-mark {
+.db-open.db-body-mark {
+  margin-inline: 4px 0;
+  align-self: center;
+}
+
+.db-body-mark:not(.db-open) {
   display: inline-block;
   flex: none;
   margin-inline-start: 6px;

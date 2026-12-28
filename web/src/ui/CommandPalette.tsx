@@ -288,7 +288,11 @@ export function CommandPalette() {
                   >
                     <NodeIcon kind={n.kind} icon={n.icon} />
                     <span className="command-text">{n.title}</span>
-                    <span className="command-hint">{projects.find((p) => p.id === n.projectId)?.name}</span>
+                    {/* The document of a row says which database it is in: many can have the same name. */}
+                    <span className="command-hint">
+                      {(n.row && n.parentId && nodeById(n.parentId)?.title) ||
+                        projects.find((p) => p.id === n.projectId)?.name}
+                    </span>
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -308,7 +312,7 @@ export function CommandPalette() {
                     >
                       {known ? <NodeIcon kind={known.kind} icon={known.icon} /> : <span className="command-blank" />}
                       <span className="command-text">{h.title}</span>
-                      <span className="command-hint">{h.projectName}</span>
+                      <span className="command-hint">{h.database?.title ?? h.projectName}</span>
                     </CommandItem>
                   )
                 })}
@@ -367,7 +371,12 @@ export function CommandPalette() {
                     <span className="command-text">
                       <span className="command-snippet">{h.snippet}</span>
                       <span className="command-hint">
-                        {[h.title, h.within?.name === h.title ? undefined : h.within?.name, h.projectName]
+                        {[
+                          h.title,
+                          h.within?.name === h.title ? undefined : h.within?.name,
+                          h.database?.title,
+                          h.projectName,
+                        ]
                           .filter(Boolean)
                           .join(' · ')}
                       </span>

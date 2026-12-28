@@ -1064,6 +1064,14 @@ textarea:where(:not([class*="aina-"])) {
     flex: 0 1 auto;
     min-width: 4em;
   }
+  /* The database of a row's document: it and the document's name give way together. */
+  .breadcrumb .crumb-home {
+    flex: 0 1 auto;
+    min-width: 4em;
+  }
+  .breadcrumb .crumb-home + li {
+    min-width: 6em;
+  }
   /* Never less than its icon. */
   .breadcrumb li:first-child:not(:last-child) {
     flex: 0 3 auto;

@@ -180,7 +180,7 @@ const Row = memo(function Row({
             aria-readonly={editable && !c.inverseOf ? undefined : true}
           >
             {open ? editor : <CellContent value={value} column={c} />}
-            {!open && i === 0 ? <BodyMark rowId={row.id} /> : null}
+            {!open && i === 0 ? <BodyMark rowId={row.id} opens /> : null}
             {!open && c.type === 'url' && typeof value === 'string' ? (
               <a className="db-open" href={value} target="_blank" rel="noopener noreferrer" tabIndex={-1}>
                 <span className="visually-hidden">{t.openUrl(value)}</span>

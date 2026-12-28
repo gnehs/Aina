@@ -423,7 +423,8 @@ function OpenTable({
     const i = rows.findIndex((r) => r.id === rowId)
     if (i === -1) return
     const before = (n: number) => rows[n]?.id ?? null
-    if (action === 'above') addRow(before(i - 1))
+    if (action === 'open') openRow(rowId)
+    else if (action === 'above') addRow(before(i - 1))
     else if (action === 'below') addRow(rowId)
     else if (action === 'up' && i > 0) look.move(rowId, before(i - 2))
     else if (action === 'down' && i < rows.length - 1) look.move(rowId, before(i + 1))

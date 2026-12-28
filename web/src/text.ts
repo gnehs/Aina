@@ -1194,6 +1194,7 @@ export const text = {
       copy: '複製這一列',
       paste: '從這一列開始貼上…',
       delete: '刪除這一列',
+      open: '打開這一列',
       addBody: '寫內文',
       openBody: '打開內文',
       hasBody: '有內文',

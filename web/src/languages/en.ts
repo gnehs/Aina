@@ -1241,6 +1241,7 @@ export const text: WebWords = {
       delete: 'Delete row',
       deleted: (name: string) => (name ? `Deleted “${name}”` : 'Deleted a row'),
       undo: 'Undo',
+      open: 'Open row',
       addBody: 'Write notes',
       openBody: 'Open notes',
       hasBody: 'Has notes',

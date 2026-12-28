@@ -596,7 +596,7 @@ async function filledIn(port: number) {
 
 /** What the table is made of: types, options, rows and columns moved about, and the way back. */
 async function rearranged(port: number) {
-  const { step, ann, at, query, sights, joinAgent } = await desk(port)
+  const { step, browser, ann, at, query, sights, joinAgent } = await desk(port)
   await step(ann.page, '同一張表再一份，供改類型、選項和順序的步驟用', async () => {
     await sights()
     await ann.page.locator('.db-foot [aria-label="「預算」的小計"]').click()
@@ -751,6 +751,46 @@ async function rearranged(port: number) {
     await until('moved up', async () => (await cellText(page, 2, '名稱')) === '清水寺')
     await saved(page)
     assert((await query()).rows[1]?.cells.名稱 === '清水寺', 'and on the server')
+  })
+
+  await step(ann.page, '從一列寫內文：整頁上方是它的欄位，改了就存，回到資料庫那一列有記號', async () => {
+    const { page } = ann
+    const row = page.locator('.db-body [role="row"]').filter({ hasText: '清水寺' })
+    await row.locator('.db-gutter').click()
+    await pick(page, '打開這一列')
+    const write = page.getByRole('dialog').getByRole('button', { name: '寫內文' })
+    await write.waitFor()
+    await shot(page, 'row-doc-dialog')
+    await write.click()
+    const fields = page.getByRole('region', { name: '欄位' })
+    await fields.waitFor()
+    await page.getByRole('heading', { name: '清水寺' }).waitFor()
+    await page.locator('.bn-editor').click()
+    await page.keyboard.type('早上八點前人比較少，從清水坂走上去。')
+    await saved(page)
+    await fields.locator('button[data-field]').filter({ hasText: '預算' }).click()
+    await fields.locator('[data-open] :is(input, textarea)').fill('400')
+    await page.keyboard.press('Enter')
+    await until('the field', async () => (await query()).rows.some((r) => r.cells.預算 === 400))
+    await shot(page, 'row-doc-page')
+    const phone = await open(browser, { mobile: true, state: await ann.context.storageState() })
+    try {
+      await phone.page.goto(page.url())
+      await phone.page.getByRole('region', { name: '欄位' }).waitFor()
+      await phone.page.locator('.bn-editor').getByText('清水坂').waitFor()
+      const outside = await phone.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      assert(outside <= 0, `the page of a row goes ${outside}px past a phone`)
+      await shot(phone.page, 'row-doc-mobile')
+    } finally {
+      await phone.close()
+    }
+    // The title bar says which database it is in, and goes back there.
+    await page.getByRole('navigation', { name: '所在位置' }).getByText('景點清單').click()
+    await grid(page).waitFor()
+    await row.getByRole('link', { name: '打開內文' }).waitFor()
+    await shot(page, 'row-doc-mark')
+    const { rows } = await query()
+    assert(rows.filter((r) => 'docId' in r).length === 1, 'one row has a document')
   })
 
   await step(ann.page, '修改紀錄說得出哪一列哪一格從什麼變成什麼，撤銷後回來', async () => {
