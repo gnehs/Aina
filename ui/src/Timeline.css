@@ -466,9 +466,18 @@
   /* A picture stands as far from every side, and names beside pictures begin at one height. */
   :root[data-aina-look="tool"] .aina-event-body:has(> .aina-event-mark .aina-image) {
     padding: calc(14px * var(--aina-loose));
+    align-content: center;
     & > .aina-event-main {
-      align-self: start;
+      align-self: center;
+    }
+  }
+  /* What is over has no block, so it needs no room inside one. */
+  :root[data-aina-look="tool"] .aina-moment[data-when="past"]:not([data-over]) {
+    & > .aina-event > .aina-event-time {
       padding-top: 4px;
+    }
+    & > .aina-event > .aina-event-body {
+      padding-block: 4px;
     }
   }
 }

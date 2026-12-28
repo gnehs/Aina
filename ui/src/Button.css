@@ -317,4 +317,13 @@
       background: var(--aina-press);
     }
   }
+  /* In the dark the grey of a trough is nearly the block it is on. */
+  @media (prefers-color-scheme: dark) {
+    :root[data-aina-look="tool"]:not([data-aina-scheme="light"]) .aina-block:not([data-main]) {
+      --aina-trough: color-mix(in oklab, #ffffff 13%, var(--aina-paper));
+    }
+  }
+  :root[data-aina-look="tool"][data-aina-scheme="dark"] .aina-block:not([data-main]) {
+    --aina-trough: color-mix(in oklab, #ffffff 13%, var(--aina-paper));
+  }
 }

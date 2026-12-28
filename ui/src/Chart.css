@@ -552,11 +552,25 @@
     /* The icon and not the square around it ends where the bars do. */
     .aina-chart > figcaption > .aina-icon-button {
       margin-inline-end: -5px;
+      @media (pointer: coarse) {
+        margin-inline-end: -13px;
+      }
     }
     /* A name read as large as a number: what is said over it is the hour it is on, or whose it is. */
     .aina-stat[data-main]:has(> [data-said="words"]) > .aina-stat-label {
       font-weight: 600;
       color: color-mix(in oklab, var(--aina-mark) 82%, var(--aina-ink));
     }
+  }
+  /* What is picked is ink here too, as in a filter or a week. The app's colour stays for what the page is about. */
+  :root[data-aina-look="tool"] .aina-chart {
+    --aina-pale: color-mix(in oklab, var(--aina-ink) 26%, var(--aina-on));
+    & :is([data-pale] ~ g > [data-series="0"], g:has(> [data-pale]) + g > [data-series="0"]),
+    & .aina-bars:has(> [data-pale]) > li:not([data-pale]) [data-series="0"] {
+      --aina-series: var(--aina-ink);
+    }
+  }
+  :root[data-aina-look] .aina-stat-value[data-said="figure"] > small[data-side="after"] {
+    margin-inline-start: 0.42em;
   }
 }

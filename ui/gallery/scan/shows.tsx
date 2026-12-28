@@ -90,7 +90,7 @@ export function Shows() {
               title={s.name}
               meta={s.where}
             >
-              <Badge tone="accent">{s.left}</Badge>
+              <Badge>{s.left}</Badge>
             </TimelineItem>
           ))}
         </Timeline>

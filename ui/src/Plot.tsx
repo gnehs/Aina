@@ -8,6 +8,7 @@ import type { NumberFormat } from './types'
 const tall = 208
 /** One without a scale up its side can be lower and be read as well. */
 const short = 184
+const shorter = 156
 const top = 10
 const bottom = 24
 /** About how wide 12px text comes out, which is all placing it needs. */
@@ -15,16 +16,16 @@ export const textWidth = (s: string) => [...s].reduce((w, c) => w + (c > '\u2e80
 
 type Label = { readonly said: string; readonly half: number; readonly x: number }
 /** Those with room after the one before. Every second or third where that works, so the steps are even. */
-export function spaced<L extends Label>(labels: readonly L[]): L[] {
+export function spaced<L extends Label>(labels: readonly L[], gap = 14): L[] {
   let free = Number.NEGATIVE_INFINITY
   const loose = labels.filter(({ x, half }) => {
     if (x - half < free) return false
-    free = x + half + 14
+    free = x + half + gap
     return true
   })
   for (let step = 1; labels.length / step > loose.length / 2; step++) {
     const even = labels.filter((_, i) => i % step === 0)
-    if (even.every((l, i) => i === 0 || l.x - l.half >= (even[i - 1]?.x ?? 0) + (even[i - 1]?.half ?? 0) + 14))
+    if (even.every((l, i) => i === 0 || l.x - l.half >= (even[i - 1]?.x ?? 0) + (even[i - 1]?.half ?? 0) + gap))
       return even
   }
   return loose
@@ -70,8 +71,8 @@ export function Plot({
   const buttons = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState<number | null>(null)
   const labels = ticks.map((t) => axisNumber(t, format))
-  const height = bare ? short : tall
-  const head = top
+  const height = bare ? (width < 420 ? shorter : short) : tall
+  const head = bare && picked !== undefined ? 22 : top
   const area: Area = {
     left: bare ? 0 : Math.ceil(Math.max(...labels.map(textWidth))) + 8,
     right: width - room - (bare ? 0 : 6),
@@ -117,10 +118,16 @@ export function Plot({
     return { said, half, at: c, x: Math.max(half, Math.min(width - half, c)) }
   })
   const own = picked === undefined ? undefined : all[picked]
-  const even = spaced(all)
+  const even = spaced(all, bare ? 6 : 14)
   // The one to look at always has its name, and the others keep as far from it as from each other.
   const step = (even[1]?.at ?? 0) - (even[0]?.at ?? 0)
   const dates = own ? [...even.filter((d) => Math.abs(d.at - own.at) > step - 1), own] : even
+
+  // With no numbers up the side the tallest says how much it is, and the others are read against it. The one looked at
+  // is said beside the chart, where it stands alone.
+  const values = points.series[0]?.values ?? []
+  const most = bare ? values.indexOf(high) : -1
+  const peak = most < 0 || most === picked ? null : { at: centers[most] ?? 0, said: axisNumber(high, format) }
 
   const tipAt = shown === null ? 0 : (centers[shown] ?? 0)
   return (
@@ -174,6 +181,15 @@ export function Plot({
           </text>
         ))}
         {children(area)}
+        {peak ? (
+          <text
+            x={Math.max(textWidth(peak.said) / 2, Math.min(width - textWidth(peak.said) / 2, peak.at))}
+            y={area.at(high) - 7}
+            textAnchor="middle"
+          >
+            {peak.said}
+          </text>
+        ) : null}
       </svg>
       {onPick ? (
         <div className="aina-picks" ref={buttons} style={{ left: area.left, width: area.right - area.left }}>

@@ -26,13 +26,15 @@ export function Trip() {
     <Page title="京都五天">
       <DateBar label="日期" dates={days} value={day} onChange={setDay} />
       <Card main>
-        <Stat main label="接下來" value="18:00 車站拉麵街" meta="晚餐，17:50 出門，走路 8 分鐘" />
-        <Divider />
-        <Grid phoneColumns={3}>
-          <Stat label="訂位" value="4 人" />
-          <Stat label="代號" value="K-27" />
-          <Stat label="最後點餐" value="20:30" />
+        <Grid size="large">
+          <Stat main label="接下來" value="18:00 車站拉麵街" meta="晚餐，17:50 出門，走路 8 分鐘" />
+          <Grid phoneColumns={3}>
+            <Stat label="訂位" value="4 人" />
+            <Stat label="代號" value="K-27" />
+            <Stat label="最後點餐" value="20:30" />
+          </Grid>
         </Grid>
+        <Divider />
         <ButtonLink variant="primary" href="#map">
           打開地圖
         </ButtonLink>

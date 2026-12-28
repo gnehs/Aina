@@ -2,7 +2,6 @@ import {
   BarChart,
   Breakdown,
   Card,
-  formatNumber,
   Grid,
   List,
   ListItem,
@@ -15,7 +14,7 @@ import {
 } from '@aina/ui'
 import { useState } from 'react'
 
-const wan = (n: number) => `${formatNumber(Math.round(n / 1000) / 10)} 萬`
+const wan = (n: number) => `${(n / 10_000).toFixed(1)} 萬`
 const months = [38, 52, 66, 45, 28, 85, 24, 98, 61, 69, 40].map((n, i) => ({
   月份: `2026-${String(i + 1).padStart(2, '0')}`,
   支出: n * 1000,
@@ -48,7 +47,7 @@ export function Money() {
   return (
     <Page
       width="wide"
-      title={`${year} 年`}
+      title={at}
       actions={
         <SegmentedControl
           label="年份"

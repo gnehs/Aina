@@ -1150,6 +1150,9 @@
   :root[data-aina-look] .aina-main .aina-grid[data-phone="3"] {
     @media (min-width: 481px) {
       grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+      &:has(> .aina-stat) {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
     }
   }
   /* What is below the figures starts at one height on both sides. */
@@ -1220,6 +1223,9 @@
         }
       }
     }
+  }
+  .aina-card .aina-grid > .aina-grid {
+    align-self: end;
   }
   :root[data-aina-look="tool"] .aina-card .aina-grid {
     gap: calc(16px * var(--aina-loose)) calc(12px + 16px * var(--aina-loose));

@@ -313,7 +313,7 @@ export type GridProps = {
    * split 是两样东西左窄右宽：左边 Stat 右边图表，左边 Image 右边 Stack。宽度不够会自己上下排，手机上是一列。
    */
   size?: 'small' | 'large' | 'split'
-  /** 手机上排几列，没给是一列。2 给短的小数字卡（Stat）、小卡片和左图右字的 split，3 只给海报、封面这种直的小图。图表和长内容不要用。 */
+  /** 手机上排几列，没给是一列。2 给短的小数字卡（Stat）、小卡片和左图右字的 split，3 给海报、封面这种直的小图，或三个很短的 Stat。图表和长内容不要用。 */
   phoneColumns?: 2 | 3
   children: ReactNode
 }
@@ -577,16 +577,16 @@ export interface Ui {
   /** 图片格：手机一排两张以上，点了看大图，可以左右换张。caption 是照片下面看得到的字。
    * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '傍晚的清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** 一块面，里面自己组合。小卡片只给 title 和 meta，好几张放进 Grid。
-   * @example <Card main><Stat main label="接下来" value="18:00 晚餐" /><Divider /><Button>地图</Button></Card> */
+  /** 一块面，里面自己组合。好几张放进 Grid。
+   * @example <Card main><Stat main label="接下来" value="18:00 晚餐" /><Divider /></Card> */
   Card(props: CardProps): ReactElement
-  /** 一条线，分开同一块里的两段。 */
+  /** 一条线，分开 Card 里的两段。 */
   Divider(): ReactElement
   /** 小标签，标状态或分类。
    * @example <Badge tone="warning">待确认</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 大数字，可以附上变化。好几个放进 Grid，也能放进 Card。
+  /** 大数字，可以附上变化。放进 Card 或 Grid。
    * @example <Stat label="总花费" value={48200} format="money" change={-3200} changeLabel="比预算" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 进度条，也能看预算用了多少。
@@ -595,7 +595,7 @@ export interface Ui {
   /** 长条图，比大小。x 是日期就排成直条，是分类就一行一条。直接吃 useRows 或 sql 的结果，相同的 x 会合计。
    * @example <BarChart title="各类花费" data={data} x="类别" y="金额" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
-  /** 钱或时间分到哪里：一条分段的长条，字对着各段。各份加起来是全部时用，要比大小用 BarChart。
+  /** 全部分成几份：一条分段的长条。
    * @example <Breakdown label="预算" parts={[{ label: '住宿', value: 600 }, { label: '剩下', value: 400 }]} main="剩下" format="money" /> */
   Breakdown(props: BreakdownProps): ReactElement
   /** 折线图，看变化。数据的用法和 BarChart 相同。

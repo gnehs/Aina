@@ -577,16 +577,16 @@ export interface Ui {
   /** 圖片格：手機一排兩張以上，點了看大圖，可以左右換張。caption 是照片下面看得到的字。
    * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '傍晚的清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** 一塊面，裡面自己組合。小卡片只給 title 和 meta，好幾張放進 Grid。
-   * @example <Card main><Stat main label="接下來" value="18:00 晚餐" /><Divider /><Button>地圖</Button></Card> */
+  /** 一塊面，裡面自己組合。好幾張放進 Grid。
+   * @example <Card main><Stat main label="接下來" value="18:00 晚餐" /><Divider /></Card> */
   Card(props: CardProps): ReactElement
-  /** 一條線，分開同一塊裡的兩段。 */
+  /** 一條線，分開 Card 裡的兩段。 */
   Divider(): ReactElement
   /** 小標籤，標狀態或分類。
    * @example <Badge tone="warning">待確認</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 大數字，可以附上變化。好幾個放進 Grid，也能放進 Card。
+  /** 大數字，可以附上變化。放進 Card 或 Grid。
    * @example <Stat label="總花費" value={48200} format="money" change={-3200} changeLabel="比預算" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 進度條，也能看預算用了多少。
@@ -595,7 +595,7 @@ export interface Ui {
   /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。
    * @example <BarChart title="各類花費" data={data} x="類別" y="金額" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
-  /** 錢或時間分到哪裡：一條分段的長條，字對著各段。各份加起來是全部時用，要比大小用 BarChart。
+  /** 全部分成幾份：一條分段的長條。
    * @example <Breakdown label="預算" parts={[{ label: '住宿', value: 600 }, { label: '剩下', value: 400 }]} main="剩下" format="money" /> */
   Breakdown(props: BreakdownProps): ReactElement
   /** 折線圖，看變化。資料的用法和 BarChart 相同。
