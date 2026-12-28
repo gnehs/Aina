@@ -286,8 +286,10 @@ await step(page, 'APP：行程中和行程後；沒有地圖可下載時地圖�
   await shot(during.page, 'app-live')
   await during.app.getByRole('button', { name: '地圖' }).click()
   // No map can be made here, and the map page says why where the map would be.
-  await during.app.locator('.map-note').first().waitFor()
-  const note = await during.app.locator('.map-note').first().boundingBox()
+  // The day's page has a map too, and both say they are getting ready before they say why not.
+  const why = during.app.locator('.map-page .map-note', { hasNotText: '準備中' })
+  await why.waitFor()
+  const note = await why.boundingBox()
   assert(note && note.y + note.height <= (during.page.viewportSize()?.height ?? 0), 'and it is on the screen')
   await shot(during.page, 'app-map-offline')
   await during.app.getByRole('button', { name: '車票' }).click()
