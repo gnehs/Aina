@@ -129,7 +129,6 @@ const words = {
     reason: '建立範例專案',
     start: '第一次使用時建立範例專案',
     add: '再加一份範例專案',
-    gallery: '圖庫',
     calendar: '月曆',
   },
   actions: {

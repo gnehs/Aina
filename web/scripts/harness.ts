@@ -99,7 +99,7 @@ export async function removeSamples(page: Page): Promise<void> {
   // Away from the app while they go, or the page still open on one of them asks for what is not there.
   await page.goto(new URL('/healthz', home).href)
   const { projects } = await call<{ projects: { id: string; name: string; role: string }[] }>(page, 'projects.list', {})
-  const samples = projects.filter((p) => p.role === 'owner' && ['歡迎使用 Aina', '旅行安排'].includes(p.name))
+  const samples = projects.filter((p) => p.role === 'owner' && ['歡迎使用 Aina', '北海道旅遊'].includes(p.name))
   assert(samples.length === 2, `a new account has both samples, not ${samples.map((p) => p.name).join()}`)
   for (const { id, name } of samples) {
     await call(page, 'projects.retire', { projectId: id })

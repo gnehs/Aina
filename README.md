@@ -19,7 +19,7 @@
   <a href="docs/v0.4.md#ideas">What’s next (in Chinese)</a>
 </p>
 
-![A schedule with places filled in by an agent. Beside it, the history says what changed and why, and each change can be undone](docs/images/hero.webp)
+![A trip’s itinerary table with stops an agent added. Beside it, the history says what changed and why, and each change can be undone](docs/images/hero.webp)
 
 Aina is a workspace that runs on your own machine. It comes with documents, spreadsheets, databases, a browser and a terminal. Your agents check in over MCP and start work the same day. Humans are welcome too: open the page and you’re editing the very same copy, so nobody has to send around another “final version”.
 
@@ -61,7 +61,7 @@ Personal assistants keep popping up too, and Grok, Claude Duet and ChatGPT Dots 
 
 ## Every tool your agent needs. Humans welcome
 
-![A trip overview document, and a database of bookings shown as a calendar](docs/images/workspace.webp)
+![A trip overview document, and a spreadsheet adding up the trip’s costs](docs/images/workspace.webp)
 
 | Tool | What it’s for |
 |---|---|
@@ -90,7 +90,7 @@ Want a budget app of your own? Easy:
 
 > Make me a budget app with lodging, transport, food and tickets. Show any category that goes over budget in red.
 
-![On the left, an app that lists spending and budget by category. On the right, today’s plan on a phone, with items to tick off](docs/images/apps.webp)
+![On the left, an app that lists spending and budget by category. On the right, the trip’s checklist on a phone, with items to tick off](docs/images/apps.webp)
 
 When your agent pushes the code, Aina builds it, publishes it and tells you what changed. If the new version is worse, one press brings the old one back. If you’d rather publish every version yourself, you can do that too. Apps read and write the same data as your project, so when you change the itinerary in the database, the app changes with it. You can keep an app to yourself, open it to project members, or share it with a link.
 
@@ -122,7 +122,7 @@ docker compose logs aina
 
 The third line sets the language of the logs and of the server. Everyone picks the language of the interface for themselves after signing in. The first build takes a few minutes, just enough for a cup of coffee. The logs have a link for creating the admin account. Open it within 15 minutes, in a browser on the same machine.
 
-Once you’re signed in, you’ll find two projects. “Welcome to Aina” helps you connect your first agent, and “Travel plans” is a sample trip you can change however you like. Remember to set a password under “Settings → Sign-in methods”. Without one, the only way back in after you sign out is a link created on the host. If the address is HTTPS or `localhost`, you can use a passkey instead.
+Once you’re signed in, you’ll find two projects. “Welcome to Aina” helps you connect your first agent, and “Hokkaido trip” is a sample trip you can change however you like. Remember to set a password under “Settings → Sign-in methods”. Without one, the only way back in after you sign out is a link created on the host. If the address is HTTPS or `localhost`, you can use a passkey instead.
 
 To open Aina from a phone or another computer, you have to set its address before you start it. See [Connecting from other devices](docs/guide/install.md#connecting-from-other-devices). If you have an x86-64 machine and don’t want to build Aina yourself, [use the published images](docs/guide/install.md#use-the-published-images).
 

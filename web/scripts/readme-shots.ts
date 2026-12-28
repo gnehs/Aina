@@ -15,6 +15,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContextOptions, chromium } from 'playwright'
 import { isLanguage, type Language, languages } from '../../server/src/core/languages'
+import { dayIn } from '../../server/src/core/starters/dates'
+import { leavesOn } from '../../server/src/core/starters/travel'
 import { starterWords } from '../../server/src/core/starters/words'
 import { ainaJson } from '../../server/src/testing/aina-json'
 import { text as en } from '../src/languages/en'
@@ -187,6 +189,7 @@ async function takeIn(l: Language) {
       assert(found, `the trip has ${title}`)
       return found.id
     }
+    const appTitle = travel.pages.app.replace('{month}', leavesOn(dayIn('Asia/Taipei', new Date())).slice(0, 7))
     const goTo = (title: string) => page.goto(`${BASE}/p/${projectId}/n/${node(title)}`)
 
     const { token, card } = await askToConnect()
@@ -194,69 +197,50 @@ async function takeIn(l: Language) {
 
     const mcp = await connect(`${BASE}/mcp`, token)
     const data = { projectId, nodeId: node(travel.pages.data) }
-    const { places, plan } = travel.columns
+    const { plan } = travel.columns
     const itinerary = () =>
       tool<Rows>(mcp, 'query_table', {
         ...data,
         table: travel.tables.plan,
         sort: [{ column: plan.date, direction: 'asc' }],
       }).then(must)
-    const days = [...new Set((await itinerary()).rows.map((r) => r.cells[plan.date]))]
-    const { night, shrine, garden } = say.edits
+    const days = [...new Set((await itinerary()).rows.map((r) => r.cells[plan.date] ?? ''))]
+    const { night, market, park } = say.edits
     const edits = [
-      { ...night, city: travel.cities.osaka, day: days[3], time: '21:00' },
-      { ...shrine, city: travel.cities.kyoto, day: days[2], time: '17:00' },
-      { ...garden, city: travel.cities.kyoto, day: days[1], time: '17:00' },
+      { ...night, day: days[1], time: '08:00' },
+      { ...market, day: days[2], time: '08:00' },
+      { ...park, day: days[4], time: '08:00' },
     ]
-    const schedule = { projectId, nodeId: node(travel.pages.schedule) }
-    for (const [range, value] of [
-      ['C10', garden.place],
-      ['D10', shrine.place],
-      ['E14', night.place],
-    ]) {
-      const { basis } = must(await tool<{ basis: number }>(mcp, 'read_sheet', schedule))
-      must(await tool(mcp, 'edit_sheet', { ...schedule, basis, range, values: [[value]], reason: say.fillIn }))
-    }
-    for (const [i, e] of edits.entries()) {
-      const rowId = `row_readmeshot${i}`
+    for (const e of edits.toReversed()) {
+      const cells = { [plan.name]: e.place, [plan.date]: e.day, [plan.time]: e.time, [plan.kind]: travel.kinds.sight }
       must(
         await tool(mcp, 'write_tables', {
           ...data,
           basis: (await itinerary()).basis,
           reason: e.reason,
-          writes: [
-            {
-              table: travel.tables.places,
-              rows: [{ rowId, create: true, cells: { [places.name]: e.place, [places.city]: e.city } }],
-            },
-            {
-              table: travel.tables.plan,
-              rows: [
-                { cells: { [plan.item]: e.place, [plan.date]: e.day, [plan.time]: e.time, [plan.place]: [rowId] } },
-              ],
-            },
-          ],
+          writes: [{ table: travel.tables.plan, rows: [{ cells }] }],
         }),
       )
     }
 
-    // A little taller, so that the row with the total is whole above the scroll bar.
-    await page.setViewportSize({ width: 1280, height: 820 })
-    await goTo(travel.pages.schedule)
-    await page.locator('canvas').first().waitFor()
-    await page.waitForTimeout(2000)
+    // What the agent added is at the end of the table.
+    await goTo(travel.pages.data)
+    await main.getByRole('grid').first().waitFor()
+    await main.getByRole('grid').first().hover()
+    await page.mouse.wheel(0, 5000)
+    await main.getByText(night.place).first().waitFor()
+    await page.waitForTimeout(700)
     await dismissToasts(page)
-    const sheet = await page.screenshot()
-    await page.setViewportSize(viewport)
+    const itineraryShot = await page.screenshot()
 
     await goTo(travel.pages.overview)
     await main.getByRole('heading', { level: 2 }).first().waitFor()
     await page.waitForTimeout(500)
     const doc = await page.screenshot()
-    await main.locator('.doc-editor a').first().click()
-    await main.locator('.db-event').first().waitFor()
-    await page.waitForTimeout(700)
-    const calendar = await page.screenshot()
+    await goTo(travel.pages.costs)
+    await page.locator('canvas').first().waitFor()
+    await page.waitForTimeout(2000)
+    const costs = await page.screenshot()
 
     await page.goto(`${BASE}/p/${projectId}`)
     await page
@@ -265,11 +249,11 @@ async function takeIn(l: Language) {
       .click()
     await page.getByRole('menuitem', { name: t.history.title }).click()
     const history = page.getByRole('dialog', { name: t.history.title })
-    await history.getByText(garden.reason).waitFor()
+    await history.getByText(night.reason).waitFor()
     await atRest(history)
     await page.waitForTimeout(350)
     const panel = await history.boundingBox()
-    const last = await history.getByText(night.reason).boundingBox()
+    const last = await history.getByText(park.reason).boundingBox()
     assert(panel && last, 'the three changes are on the screen')
     const changes = await page.screenshot({ clip: { ...panel, height: last.y + last.height + 20 - panel.y } })
 
@@ -281,11 +265,12 @@ async function takeIn(l: Language) {
       storageState: await context.storageState(),
     })
     const small = await phone.newPage()
-    await small.goto(await openedAt({ projectId, nodeId: node(travel.pages.app) }, 1))
+    await small.goto(await openedAt({ projectId, nodeId: node(appTitle) }, 1))
     const frame = small.frameLocator('iframe')
-    await frame.getByRole('checkbox').first().click()
-    await frame.getByText('1 / 4').waitFor()
-    await small.waitForTimeout(500)
+    await frame.getByRole('button', { name: travel.app.tabs.prep }).click()
+    await frame.getByRole('checkbox', { name: travel.prep.insurance }).click()
+    await frame.getByRole('checkbox', { name: travel.prep.insurance, checked: true }).waitFor()
+    await small.waitForTimeout(1000)
     const today = await small.screenshot()
     await phone.close()
 
@@ -409,7 +394,7 @@ if (root) createRoot(root).render(<Budget />)
       compose(browser, join(out, `${name}.webp`), 1280, height, layers)
     await Promise.all([
       put('hero', 760, [
-        { png: sheet, css: 'left:48px; top:32px; width:1060px' },
+        { png: itineraryShot, css: 'left:48px; top:32px; width:1060px' },
         { png: changes, css: 'right:40px; bottom:40px; width:350px' },
       ]),
       put('connect', 760, [
@@ -418,7 +403,7 @@ if (root) createRoot(root).render(<Budget />)
       ]),
       put('workspace', 760, [
         { png: doc, css: 'left:48px; top:48px; width:880px' },
-        { png: calendar, css: 'right:48px; bottom:40px; width:820px' },
+        { png: costs, css: 'right:48px; bottom:40px; width:820px' },
       ]),
       put('apps', 590, [
         { png: budget, css: 'left:48px; top:36px; width:890px' },

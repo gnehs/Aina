@@ -79,7 +79,7 @@ async function seed(browser: Browser, root: string, dataDir: string) {
   await page.waitForURL(/\/p\/[^/]+\/n\//, { timeout: 60_000 })
   type Named = { id: string; name: string }
   const { projects } = await call<{ projects: Named[] }>(page, 'projects.list', {})
-  const project = projects.find((p) => p.name === '旅行安排')
+  const project = projects.find((p) => p.name === '北海道旅遊')
   assert(project, 'the sample project is there')
   const projectId = project.id
   type Tree = { basis: number; tree: { id: string; title: string; kind: string }[] }

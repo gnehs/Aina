@@ -123,7 +123,6 @@ const words = {
     reason: '创建范例项目',
     start: '第一次使用时创建范例项目',
     add: '再加一份范例项目',
-    gallery: '图库',
     calendar: '日历',
   },
   actions: {

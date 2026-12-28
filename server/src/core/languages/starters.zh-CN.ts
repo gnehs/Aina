@@ -1,19 +1,5 @@
 import type { StarterWords } from '../starters/words'
 
-const travelName = '旅行安排'
-const pages = { overview: '行程总览', schedule: '每日行程', data: '旅行数据', app: '今天' }
-const tables = { places: '景点', bookings: '预订', plan: '行程' }
-const places = {
-  kiyomizu: '清水寺',
-  inari: '伏见稻荷大社',
-  arashiyama: '岚山渡月桥',
-  nishiki: '锦市场',
-  kinkakuji: '金阁寺',
-  nara: '奈良公园',
-  castle: '大阪城公园',
-  dotonbori: '道顿堀',
-}
-
 export const starters: StarterWords = {
   days: {
     weekdays: ['日', '一', '二', '三', '四', '五', '六'],
@@ -21,137 +7,373 @@ export const starters: StarterWords = {
     short: (month: number, day: number, weekday: string) => `${month}/${day}（${weekday}）`,
     long: (year: number, month: number, day: number, weekday: string) => `${year} 年 ${month}/${day}（${weekday}）`,
   },
+  /** The sample trip to Hokkaido (travel.ts). `{…}` is filled in with a date of the trip, or by the APP. */
   travel: {
-    name: travelName,
-    pages,
-    tables,
+    name: '北海道旅游',
+    pages: { overview: '行程总览', app: '{month} 北海道', data: '旅行数据', costs: '旅费', ideas: '空档提案' },
+    tables: { plan: '行程', days: '每天', stays: '住宿', passes: '周游券', prep: '准备', places: '地点' },
     columns: {
-      places: { name: '名称', city: '城市', kind: '类型', wish: '想去程度', note: '笔记' },
-      bookings: {
+      plan: {
         name: '名称',
-        kind: '类型',
         date: '日期',
         time: '时间',
+        order: '排序',
+        kind: '类别',
+        area: '目的地',
         status: '状态',
-        place: '地点',
-        cost: '费用（范例）',
+        train: '车次',
+        from: '起点',
+        to: '终点',
+        dep: '出发',
+        arr: '抵达',
+        seat: '座位',
+        seatKind: '座位类型',
+        note: '说明',
+        map: '地图',
+      },
+      days: { title: '标题', date: '日期', note: '备注' },
+      stays: {
+        name: '酒店',
+        city: '城市',
+        checkIn: '入住',
+        checkOut: '退房',
+        inTime: '入住时间',
+        outTime: '退房时间',
+        room: '房型',
+        site: '订房网站',
+        code: '订单编号',
+        price: '金额',
+        paid: '付款',
+        breakfast: '早餐',
+        cancel: '取消规定',
+        note: '备注',
+        map: '地图',
+      },
+      passes: {
+        name: '名称',
+        start: '开始',
+        end: '结束',
+        code: '预订编号',
+        count: '张数',
+        price: '金额',
+        collect: '领取',
+        bring: '要带',
+        covers: '可搭',
+        excludes: '不能搭',
         note: '备注',
       },
-      plan: { item: '条目', date: '日期', time: '时间', place: '景点', done: '完成', note: '备注' },
+      prep: { task: '事项', due: '期限', done: '完成', note: '说明' },
+      places: { name: '名称', aliases: '对应文字', lat: '纬度', lon: '经度', source: '位置来源' },
     },
-    cities: { kyoto: '京都', osaka: '大阪', nara: '奈良' },
-    placeKinds: { temple: '寺社', walk: '散步', market: '市场', night: '夜景' },
-    wishes: { must: '一定去', maybe: '有空再去' },
-    bookingKinds: { flight: '机票', stay: '住宿', food: '餐厅', transport: '交通' },
-    statuses: { confirmed: '已确认', pending: '待确认', open: '还没订' },
-    places,
-    placeNotes: {
-      kiyomizu: '早上人比较少',
-      inari: '千本鸟居，穿好走的鞋',
-      arashiyama: '顺路走竹林',
-      nishiki: '边走边吃',
-      kinkakuji: '离市区远一点',
-      nara: '喂鹿要小心包包',
-      dotonbori: '晚上去拍招牌',
+    kinds: { flight: '航班', rail: 'JR交通', sight: '行程', food: '餐饮' },
+    statuses: { booked: '已预订', plan: '计划', open: '待确认' },
+    seatKinds: { free: '自由席', luggage: '特大行李席', reserved: '一般指定席' },
+    places: {
+      chitose: '新千岁机场',
+      sapporo: '札幌',
+      odori: '大通公园',
+      susukino: '薄野',
+      tower: '札幌电视塔',
+      market: '二条市场',
+      otaru: '小樽',
+      canal: '小樽运河',
+      musicBox: '小樽音乐盒堂',
+      asahikawa: '旭川',
+      zoo: '旭山动物园',
+      biei: '美瑛',
+      bluePond: '青池',
+      shikisai: '四季彩之丘',
+      tomita: '富田农场',
+      furano: '富良野',
     },
-    bookings: {
-      outbound: '去程航班 台北→大阪',
-      inn: '京都车站附近的旅馆',
-      express: '关西机场到京都的特急',
-      tofu: '岚山汤豆腐午餐',
-      dinner: '道顿堀晚餐',
-      homebound: '回程航班 大阪→台北',
+    /** How an end of a flight is written. The APP tells Taiwan's time from `app.taiwan`, which has to fit this. */
+    taoyuan: '桃园 TPE',
+    areas: {
+      taoyuanAirport: '桃园国际机场',
+      newChitose: '新千岁',
+      susukinoArea: '札幌薄野',
+      nearAsahikawa: '旭川车站附近',
+      nakafurano: '中富良野',
+      taoyuan: '桃园',
     },
-    bookingNotes: {
-      outbound: '三人，范例价格',
-      inn: '虚构的旅馆，四晚',
-      tofu: '小安负责订',
-      homebound: '三人，范例价格',
+    trains: {
+      dm101: 'DM101',
+      dm102: 'DM102',
+      airport901: '快速 Airport 901',
+      airport906: '快速 Airport 906',
+      airportLine: '快速 Airport',
+      furanoLine: '富良野线',
+      lilac: '特急 Lilac 907',
+      kamui: '特急 Kamui 910',
     },
-    /** What is done on the way, beside going to a place. */
     stops: {
-      flyOut: '飞往大阪',
-      toKyoto: '乘车到京都',
-      luggage: '旅馆放行李',
-      lunch: '二年坂午餐',
-      bamboo: '岚山竹林',
-      tofu: '汤豆腐午餐',
-      souvenirs: '买伴手礼',
-      toAirport: '前往机场',
-      flyHome: '飞回台北',
+      early: '提早到机场',
+      flyOut: 'DM101 飞新千岁',
+      airportIn: '快速 Airport',
+      odori: '大通公园散步',
+      soupCurry: '晚餐 汤咖喱',
+      toOtaru: '札幌到小樽',
+      canal: '小樽运河',
+      musicBox: '小樽音乐盒堂',
+      sushi: '午餐 寿司',
+      fromOtaru: '小樽回札幌',
+      tower: '札幌电视塔夜景',
+      toAsahikawa: '札幌到旭川',
+      zoo: '旭山动物园',
+      ramen: '晚餐 旭川酱油拉面',
+      toBiei: '旭川到美瑛',
+      bluePond: '青池',
+      shikisai: '四季彩之丘',
+      tomita: '富田农场',
+      fromFurano: '富良野回旭川',
+      toSapporo: '旭川回札幌',
+      free: '札幌下午',
+      seafood: '早餐 二条市场海鲜丼',
+      airportOut: '札幌到新千岁',
+      flyHome: 'DM102 回桃园',
     },
     stopNotes: {
-      flyOut: '台北出发，大阪当地时间 12:30 左右抵达',
-      luggage: '入住时间以订房邮件为准',
-      flyHome: '大阪当地时间起飞',
+      early: '第 1 航厦',
+      flyOut: '示范航班，不是真的班次',
+      airportIn: '带行李直接到酒店',
+      odori: '放完行李再出门',
+      toOtaru: '坐右边看得到海',
+      musicBox: '沿着堺町通慢慢走过去',
+      sushi: '还没选店',
+      toAsahikawa: '带行李换酒店',
+      zoo: '先看企鹅馆和北极熊馆',
+      bluePond: '上午光线比较好',
+      shikisai: '在园区里吃午餐',
+      tomita: '看薰衣草，吃哈密瓜',
+      free: '北海道大学或白色恋人公园，二选一。',
+      flyHome: '示范航班，不是真的班次',
     },
-    sheet: {
-      /** How wide the hours and a day are, for what is written in them here. */
-      widths: { hours: 110, day: 132 } as { hours: number; day: number },
-      time: '时间',
-      day: (n: number, date: string) => `第 ${n} 天 ${date}`,
-      expenses: '花费（范例）',
+    dayTitles: { d0: '抵达札幌', d1: '小樽', d2: '旭川', d3: '美瑛・富良野', d4: '回札幌', d5: '回家' },
+    dayNotes: { d0: '今天只散步和吃饭，早点睡', d2: '换酒店，行李带着走', d3: '整天在外面，记得防晒' },
+    hotels: {
+      north: {
+        name: '北国微风酒店（示范）',
+        short: '北国微风酒店',
+        room: '双床房，禁烟',
+        breakfast: '含早餐',
+        cancel: '入住前 3 天免费取消',
+      },
+      hill: {
+        name: '丘之町旅店（示范）',
+        short: '丘之町旅店',
+        room: '双床房，禁烟',
+        breakfast: '不含早餐',
+        cancel: '不能取消',
+      },
+      lavender: {
+        name: '薰衣草旅馆（示范）',
+        short: '薰衣草旅馆',
+        room: '双人房，禁烟',
+        breakfast: '含早餐',
+        cancel: '入住前 1 天免费取消',
+      },
+    },
+    bookingSite: '示范订房网',
+    paid: { later: '现场付款', done: '已付款' },
+    hotelNote: '酒店是虚构的',
+    madeUp: '虚构',
+    pass: {
+      name: '北海道五日券（示范）',
+      collect: '新千岁机场车站的服务台',
+      bring: '护照',
+      covers: '这份示范行程里的 JR',
+      excludes: '地铁、巴士',
+      note: '票券、价格和规定都是虚构的',
+    },
+    prep: {
+      passport: '确认护照效期',
+      insurance: '买旅游保险',
+      sushi: '订 {sushi} 的寿司店',
+      sim: '买网卡',
+      afternoon: '{open} 下午选一个地方',
+    },
+    prepNotes: { passport: '要超过六个月', sushi: '小樽，中午一点，两位', afternoon: '北海道大学或白色恋人公园' },
+    costs: {
+      /** How wide the three columns are, for what is written in them here. */
+      widths: [220, 110, 110] as number[],
       item: '条目',
       yen: '日元',
-      booked: (kind: string) => `${kind}（预订）`,
-      meals: '其他餐费',
+      note: '备注',
+      meals: '餐费',
       tickets: '门票与零花',
+      estimate: '估计',
       total: '合计',
       each: '每人',
     },
-    /** The trip's own page: what is decided, and the way to everything else in the project. */
+    /** The trip's own page: what it is, and the way to everything else in the project. */
     overview: (at: {
       first: string
       last: string
-      leaving: string
-      days: number
-      calendar: string
-      data: string
-      schedule: string
+      title: string
       app: string
-    }) => `这是一份范例行程，人名、旅馆和价格都是虚构的。随便改，或叫你的 AI 伙伴改。
+      data: string
+      costs: string
+      ideas: string
+    }) => `这是一份范例行程：两个人去北海道看薰衣草。酒店、座位、周游券和价格都是虚构的，DM101、DM102 不是真的航班。随便改，或叫你的 AI 伙伴改。
 
-- 日期：${at.first}到 ${at.last}，共 ${at.days} 天
-- 同行：小安、阿哲、美玲
-- 住宿：京都车站附近的旅馆（虚构）
-- 时间都是日本当地时间
-
-## 出发前要做的事
-
-- [ ] 确认护照效期
-- [ ] 订岚山的午餐
-- [ ] 查清水寺当天的开放时间
+- 日期：${at.first}到 ${at.last}，六天五夜
+- 时间都是当地时间
 
 ## 这个项目里有什么
 
-- [预订日历](${at.calendar})：机票、住宿和餐厅订在哪天。打开就是出发那个月。
-- [${pages.data}](${at.data})：景点、预订和行程三张表，彼此连着。
-- [${pages.schedule}](${at.schedule})：一天一列的时间表，下面是花费。
-- [${pages.app}](${at.app})：列出当天行程的 APP，做完一项打一个勾。打开后按“上线”才能打勾。
+- [${at.title}](${at.app})：今天要去哪、地图、车票、住宿和要准备的事。打开后按“上线”才能勾选准备事项。
+- [旅行数据](${at.data})：行程、每天、住宿、周游券、准备、地点六张表。APP 读的就是这里，改了画面跟着变。
+- [旅费](${at.costs})：住宿、周游券和餐费合计的电子表格，不含机票。
+- [空档提案](${at.ideas})：还没决定的那个下午可以做什么。
 
-## 第一天怎么走
+## 地图
 
-1. ${at.leaving}早上从台北出发，下午到京都。
-2. 先放行李，再去锦市场吃晚餐。
+第一次打开地图要等一下：放 Aina 的那台电脑要连得到网络，下载这一带的地图。地图数据 © OpenStreetMap 贡献者（ODbL）。
 `,
-  },
-  app: {
-    /** Two comments in the code. */
-    whichToday: '“今天”以打开的设备所在地为准，到了日本就是日本的日期',
-    relation: '关联字段是“名称 (编号)”',
-    between: '、',
-    empty: '还没有行程',
-    emptyHint: '在“行程”数据表加上日期和条目。',
-    freeDay: '这天没有行程',
-    /** The number is worked out by the code, so these say it without a plural. */
-    leavesIn: (days: string) => `还有 ${days} 天出发`,
-    over: '这趟旅行结束了',
-    dayOfTrip: (n: string) => `旅行第 ${n} 天`,
-    notSaved: '没有存到，再试一次',
-    preview: '现在是预览，只能看。按“上线”之后就能打勾。',
-    viewer: '你只能看，不能打勾。',
-    days: '日期',
-    done: '完成',
+    /** The page of ideas for the open afternoon. The APP shows the part under the heading with that day. */
+    ideas: (day: string) => `这是示范用的提案，出发前请自己确认营业时间。
+
+## ${day} 札幌下午
+
+### 北海道大学
+
+- 校园很大，适合散步，也可以看综合博物馆
+- 从札幌站走路就到，不用另外安排交通
+
+### 白色恋人公园
+
+- 可以看饼干工厂，也适合买伴手礼
+- 要搭地铁过去，留半天比较不赶
+`,
+    /** The words on the APP's screen. `{n}` and the like are filled in by the APP. */
+    app: {
+      area: '北海道',
+      tabs: { day: '行程', map: '地图', tickets: '车票', stay: '住宿', prep: '准备' },
+      weekdays: ['日', '一', '二', '三', '四', '五', '六'],
+      shortDate: '{m}/{d}',
+      longDate: '{m} 月 {d} 日（{w}）',
+      onWeekday: '周{w}',
+      minutes: '{m} 分',
+      hours: '{h} 小时',
+      hoursMinutes: '{h} 小时 {m} 分',
+      comma: '，',
+      stop: '。',
+      list: '、',
+      seatSep: '・',
+      car: '{car} 号车 {seats}',
+      carName: '{car} 号车',
+      station: '{name}站',
+      airport: '机场',
+      /** A name that has one of these needs no `station` after it. */
+      stationWords: ['机场', '駅', '站'] as string[],
+      /** An end of a ride with one of these in its name keeps Taiwan's time. */
+      taiwan: ['TPE', '桃园', '台北', '台北'] as string[],
+      today: '今天',
+      thisDay: '这天',
+      dayLine: '{date}，第 {n} 天',
+      pinned: '模拟时间：{time}（日本）',
+      emptyTrip: '行程数据库还是空的',
+      demo: '示范行程，航班、车次、住宿和价格都是虚构的',
+      bigger: '放大地图',
+      everyDay: '每一天',
+      dates: '日期',
+      work: '要处理的事',
+      restUnplanned: '其他时间还没排',
+      unplanned: '这天还没排',
+      showPast: '展开过了的 {n} 件',
+      hidePast: '隐藏过了的 {n} 件',
+      timeline: '行程',
+      night: '住宿',
+      tripDone: '行程走完了',
+      backTo: '回{name}',
+      leavesIn: '还有 {n} 天出发',
+      riding: '在车上，还有 {time}',
+      upNext: '接下来，还有 {time}',
+      startsHere: '这天从这里开始',
+      arrivesAt: '{time} 到{place}',
+      nextRide: '下一班订好的车',
+      about: '约 {time}',
+      booked: '已预订',
+      taiwanTime: '台湾时间',
+      japanTime: '日本时间',
+      zones: '起飞是{from}，抵达是{to}',
+      placeCount: '{n} 个地点',
+      onlyRides: '只有交通',
+      noPlaces: '还没排地点',
+      departs: '{train}出发',
+      arrives: '{time} 抵达',
+      comesFrom: '从{from}过来',
+      sleepHere: '今晚住这里',
+      hotelMark: '住',
+      missing: '还没有位置：{names}。在“旅行数据”的“地点”表加上坐标就会出现。',
+      wholeTrip: '看整趟',
+      thisDayPlan: '看这天的行程',
+      thisDayPlaces: '这天的地点',
+      noneThisDay: '这天还没有排地点。',
+      google: 'Google 地图',
+      seeOnGoogle: '在 Google 地图看{name}',
+      openMap: '开地图',
+      findTrains: '查班次',
+      seat: '座位',
+      booking: '预订',
+      carLabel: '车厢',
+      copy: '复制{label}',
+      copied: '已复制{label}',
+      copyFailed: '没有复制成功，请长按号码选取',
+      seeIdeas: '看这天可以做什么',
+      seeEvents: '看这天的限定活动',
+      ideasTitle: '{date} {title}的提案',
+      ideasBy: 'AI 伙伴整理的候选，还没决定。',
+      checkOut: '退房',
+      until: '{time} 前',
+      from: '{time} 后',
+      checkInTonight: '今晚入住，{time} 后可以进房',
+      orderNo: '订单编号',
+      leftToDo: '还有 {n} 件事要处理',
+      doFirst: '先{task}',
+      doFirstBy: '先在 {date} 前{task}',
+      leaveBy: '{time} 前退房',
+      leaveToday: '今天退房',
+      lateCount: '{n} 件事过期了',
+      toDoCount: '{n} 件事要处理',
+      lateAmong: '，{n} 件过期',
+      besides: '另外有 {what}',
+      andStill: '还有 {what}',
+      doToday: '今天要做完',
+      doBeforeDay: '这天前要做',
+      expired: '{date} 过期',
+      around: '前后一天',
+      ridden: '搭过的',
+      noTickets: '还没有订好的车票',
+      sheetCount: '{n} 张',
+      range: '{a} 到 {b}',
+      passCode: '预订编号',
+      passMore: '怎么领、能搭什么',
+      noStays: '还没有订好的住宿',
+      tonight: '今晚入住',
+      leavingToday: '今天退房',
+      hereNow: '现在住这里',
+      nights: '{n} 晚',
+      checkInOn: '入住（{w}）',
+      checkOutOn: '退房（{w}）',
+      siteOrder: '{site}订单编号',
+      room: '房型',
+      amount: '金额',
+      breakfast: '早餐',
+      cancel: '取消',
+      remark: '备注',
+      luggage: '行李',
+      allDone: '都准备好了',
+      stillLeft: '还有 {n} 件',
+      notDone: '还没做',
+      finished: '做好了',
+      cannotRead: '读不到地图',
+      zoomIn: '放大',
+      zoomOut: '缩小',
+      mapLabel: '行程地图',
+      mapFailed: '有一块地图打不开',
+      mapPreparing: '地图准备中，好了会自己出现',
+    },
   },
   /** The sample of the food map (food.ts). Names of shops, addresses and dishes are data, and stay as they are. */
   food: {
@@ -525,11 +747,10 @@ export const starters: StarterWords = {
     waiting: '等邀你的人把你加进项目，它会出现在左边的“与我共享”。等的时候可以先做下面的事。',
     /** Sentences to hand an agent, each about something the sample trip really holds. */
     tasks: [
-      (trip: string) =>
-        `打开 Aina 的“${trip}”，在“${tables.places}”加上“平安神宫”，城市是京都，再把它排进第二天下午的“${tables.plan}”。`,
-      (trip: string) => `帮我把“${trip}”的“${pages.overview}”加一段行李清单，五天四夜用的。`,
-      (trip: string) =>
-        `看一下“${trip}”的“${tables.bookings}”，哪些还没确认？把要做的事整理在“${pages.overview}”最后面。`,
+      (trip: string, evening: string) =>
+        `打开 Aina 的“${trip}”，在“行程”数据表加上 ${evening}晚上吃成吉思汗烤肉，类别是“餐饮”。`,
+      (trip: string) => `帮我把“${trip}”的“行程总览”加一段行李清单，六天五夜用的。`,
+      (trip: string) => `看一下“${trip}”的“准备”和“行程”两张表，哪些还没做或待确认？整理在“行程总览”最后面。`,
     ],
     /** What is in square brackets becomes a link where there is something to open. */
     more: {
@@ -544,7 +765,7 @@ export const starters: StarterWords = {
       invite: '[邀请家人朋友]：创建邀请链接，再到项目的“成员与分享”加他们。',
       share: '邀请家人朋友：到项目的“成员与分享”加人。没有账号的人，请管理员邀请。',
     },
-    lookAt: (overview: string) => `打开[${pages.overview}](${overview})看它改了什么。`,
+    lookAt: (overview: string) => `打开[行程总览](${overview})看它改了什么。`,
     noTrip: (trip: string) => `还没有“${trip}”的话，按“新建项目”，选“旅行”范例。`,
     doc: (say: { prompt: string; tasks: string; next: string; trip: string; more: string }) =>
       `带你的 AI 伙伴上线，让它做第一件看得到的事。大约五分钟。

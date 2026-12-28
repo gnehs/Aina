@@ -1,0 +1,208 @@
+.route-map {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 100%;
+  min-height: 200px;
+  border-radius: var(--aina-radius-xl);
+  background: var(--aina-trough);
+}
+.map-box {
+  position: absolute;
+  inset: 0;
+  background: light-dark(#e4e7ea, #1a1f23);
+  font-family: var(--aina-font);
+}
+.route-map[data-still] .map-box {
+  touch-action: pan-y;
+}
+.tiles-light {
+  filter: saturate(0.55) brightness(1.05);
+}
+.map-note {
+  position: absolute;
+  z-index: 900;
+  bottom: 12px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-paper);
+  font-size: var(--aina-text-control);
+}
+.map-box .leaflet-bar {
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--aina-radius-m);
+  box-shadow: none;
+}
+.map-box .leaflet-bar a {
+  width: 40px;
+  height: 40px;
+  border-color: var(--aina-line);
+  background: var(--aina-paper);
+  color: var(--aina-ink);
+  line-height: 40px;
+}
+.map-box .leaflet-bar a.leaflet-disabled {
+  color: var(--aina-ink-subtle);
+}
+.map-box .leaflet-control-attribution {
+  padding: 1px 7px;
+  background: var(--aina-paper);
+  color: var(--aina-ink-muted);
+  font-size: 11px;
+}
+
+/* 一種顏色一個住的城市，只在整趟一起看時用。 */
+:root {
+  --tone-0: light-dark(#5b6864, #a5b0ac);
+  --tone-1: light-dark(#1769aa, #7cc0f2);
+  --tone-2: light-dark(#bf3a59, #ff9db3);
+  --tone-3: light-dark(#b0560b, #ffb675);
+}
+[data-tone="0"] {
+  --tone: var(--tone-0);
+}
+[data-tone="1"] {
+  --tone: var(--tone-1);
+}
+[data-tone="2"] {
+  --tone: var(--tone-2);
+}
+[data-tone="3"] {
+  --tone: var(--tone-3);
+}
+
+/* 連線是直線，不是真正的路線。 */
+.leg {
+  stroke: light-dark(#4c5754, #c3cdc9);
+  stroke-width: 2.5;
+  stroke-dasharray: 1 7;
+  stroke-linecap: round;
+}
+.leg.ride {
+  stroke-width: 4;
+  stroke-dasharray: none;
+}
+.leg.tone-0 {
+  stroke: var(--tone-0);
+}
+.leg.tone-1 {
+  stroke: var(--tone-1);
+}
+.leg.tone-2 {
+  stroke: var(--tone-2);
+}
+.leg.tone-3 {
+  stroke: var(--tone-3);
+}
+
+/* 清單上的號碼和地圖上的是同一個樣子。 */
+.pin,
+.mark b {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--aina-ink);
+  color: var(--aina-paper);
+  font: 600 15px / 1 var(--aina-font-data);
+}
+.pin[data-when="next"],
+.mark[data-when="next"] b {
+  background: var(--aina-accent);
+  color: var(--aina-accent-ink);
+}
+.pin[data-kind]:not([data-kind="spot"]) {
+  background: none;
+  color: var(--aina-icon-strong);
+}
+.pin svg {
+  width: 20px;
+  height: 20px;
+}
+.mark {
+  position: absolute;
+  translate: -50% -50%;
+  color: var(--aina-ink);
+}
+.mark b {
+  box-shadow: 0 0 0 2px var(--aina-paper);
+}
+.mark[data-when="next"] b {
+  width: 36px;
+  height: 36px;
+  font-size: 18px;
+}
+.mark[data-kind="hotel"] b {
+  border-radius: 8px;
+}
+.mark[data-kind="station"] b {
+  width: 14px;
+  height: 14px;
+  background: var(--aina-paper);
+  box-shadow:
+    inset 0 0 0 4px var(--aina-ink),
+    0 0 0 2px var(--aina-paper);
+}
+.mark[data-small] b {
+  width: 13px;
+  height: 13px;
+  background: var(--tone);
+  box-shadow: 0 0 0 2px var(--aina-paper);
+}
+.mark[data-small] span {
+  display: none;
+}
+.mark span {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 180px;
+  overflow: hidden;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--aina-paper);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mark[data-side="above"] span {
+  top: auto;
+  bottom: calc(100% + 3px);
+}
+.mark[data-side="right"] span {
+  top: 50%;
+  left: calc(100% + 5px);
+  translate: 0 -50%;
+}
+.mark[data-side="left"] span {
+  top: 50%;
+  right: calc(100% + 5px);
+  left: auto;
+  translate: 0 -50%;
+}
+.mark[data-mute] span {
+  visibility: hidden;
+}
+.mark-anchor[data-picked],
+.mark-anchor:hover {
+  z-index: 9000 !important;
+}
+.mark-anchor:is([data-picked], :hover) .mark span {
+  display: block;
+  visibility: visible;
+}
+.mark-anchor[data-picked] .mark b {
+  box-shadow:
+    0 0 0 3px var(--aina-paper),
+    0 0 0 6px var(--aina-accent);
+}

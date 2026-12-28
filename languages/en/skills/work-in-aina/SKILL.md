@@ -27,7 +27,7 @@ description: How to choose a kind of content, write reason, handle version confl
 - When a plan or report in a document needs what is in a database, embed a view with `aina://` (`change_view` says how). Don’t copy the data into a table. The copy won’t change when the data does.
 - For Excel, CSV and Word files someone gives you, check the result with `preview_import`, then use `import_file`. Don’t read them yourself and write them cell by cell.
 - Files in the terminal aren’t in restore points, and people don’t easily see them. Save results to Files with `copy_file`, and push app code with `git push`.
-- “Welcome to Aina” and “Travel plans” are samples that come with Aina. The trip and the people in them are made up. Don’t treat them as the user’s data unless the user mentions them.
+- “Welcome to Aina” and “Hokkaido trip” are samples that come with Aina. The trip and the people in them are made up. Don’t treat them as the user’s data unless the user mentions them.
 
 ## Writing
 

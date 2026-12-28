@@ -21,10 +21,13 @@ export type WelcomeFacts = {
     readonly name: string
     readonly project: string
     readonly overview: string
-    readonly schedule: string
+    /** The spreadsheet of what it costs. */
+    readonly costs: string
     readonly data: string
     readonly app: string
   }
+  /** The evening of the trip that nothing is booked for, as the first sentence to hand an agent names it. */
+  readonly evening: string
 }
 
 /** `[a]` and `[b]` as links to `paths`, one after the other; without a path, only the word. */
@@ -37,12 +40,15 @@ function linked(line: string, ...paths: readonly (string | undefined)[]): string
 }
 const code = (body: string) => `\`\`\`text\n${body}\n\`\`\``
 
-export function welcomeDoc({ prompt, isAdmin, browser, terminal, here, trip }: WelcomeFacts, words: StarterWords) {
+export function welcomeDoc(
+  { prompt, isAdmin, browser, terminal, here, trip, evening }: WelcomeFacts,
+  words: StarterWords,
+) {
   const w = words.welcome
   const name = trip?.name ?? words.travel.name
   const more = [
     linked(w.more.doc, trip?.overview),
-    linked(w.more.sheet, trip?.schedule),
+    linked(w.more.sheet, trip?.costs),
     linked(w.more.database, trip?.data),
     linked(w.more.files, here.files),
     linked(w.more.app, trip?.app),
@@ -53,7 +59,7 @@ export function welcomeDoc({ prompt, isAdmin, browser, terminal, here, trip }: W
   ]
   const doc = w.doc({
     prompt: code(prompt),
-    tasks: w.tasks.map((task) => code(task(name))).join('\n\n'),
+    tasks: w.tasks.map((task) => code(task(name, evening))).join('\n\n'),
     next: trip ? w.lookAt(trip.overview) : w.noTrip(name),
     trip: name,
     more: more.map((line) => `- ${line}`).join('\n'),

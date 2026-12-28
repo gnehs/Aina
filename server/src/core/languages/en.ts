@@ -140,7 +140,6 @@ const words = {
     reason: 'Creating the sample project',
     start: 'Creating the sample projects on first use',
     add: 'Adding another sample project',
-    gallery: 'Gallery',
     calendar: 'Calendar',
   },
   actions: {

@@ -374,7 +374,7 @@ try {
 
   await step(page, 'a press takes the tab that is there to the screen, without loading it again', async () => {
     const { projects } = await call<{ projects: { id: string; name: string }[] }>(page, 'projects.list', {})
-    project = projects.find((p) => p.name === '旅行安排')?.id ?? ''
+    project = projects.find((p) => p.name === '北海道旅遊')?.id ?? ''
     const saved = await call<{ id: string }>(page, 'automation.save', {
       projectId: project,
       name: '每天回報',

@@ -778,7 +778,7 @@ export const text: WebWords = {
     samples: 'またはサンプルから始める',
     sample: {
       welcome: { name: 'ようこそ', hint: 'AIエージェントのつなぎ方と、できること' },
-      travel: { name: '旅行', hint: '旅程のドキュメント、時間割、予約のデータベース、アプリ1つ' },
+      travel: { name: '旅行', hint: '架空の北海道旅行。APP、データベース、費用の表、ドキュメント' },
       food: { name: 'グルメマップ', hint: '架空の受賞店の地図。初回は地図を約250 MBダウンロードします' },
     },
     addingSample: '作成中…',

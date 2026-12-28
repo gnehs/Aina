@@ -7,11 +7,10 @@ const zhTW = {
   helper: '小幫手',
   /** What the agent adds to the trip, the newest first, as the changes list them. */
   edits: {
-    night: { place: '梅田夜景', reason: '你說想看夜景，第四天晚上加上梅田' },
-    shrine: { place: '北野天滿宮', reason: '第三天傍晚有空，補一個走路就到的點' },
-    garden: { place: '平安神宮', reason: '照你的話，把平安神宮排進第二天下午' },
+    night: { place: '手宮公園', reason: '照你的話，第二天早上先去手宮公園' },
+    market: { place: '旭川朝市', reason: '出發去動物園前有空，順路逛一下' },
+    park: { place: '中島公園', reason: '最後一個整天早上，飯店走路就到' },
   },
-  fillIn: '填進每日行程',
   home: '新家佈置',
   shop: {
     name: '木與光',
@@ -47,11 +46,10 @@ const en: ShotWords = {
   person: 'Ann',
   helper: 'Helper',
   edits: {
-    night: { place: 'Umeda at night', reason: 'You wanted a night view, so I added Umeda on the fourth evening' },
-    shrine: { place: 'Kitano Tenmangu', reason: 'The third evening was free. This one is a short walk away' },
-    garden: { place: 'Heian Shrine', reason: 'Put Heian Shrine on the second afternoon, as you asked' },
+    night: { place: 'Temiya Park', reason: 'Put Temiya Park on the second morning, as you asked' },
+    market: { place: 'Asahikawa market', reason: 'There’s time before the zoo, and it’s on the way' },
+    park: { place: 'Nakajima Park', reason: 'The last full morning was free. It’s a short walk from the hotel' },
   },
-  fillIn: 'Fill in the daily schedule',
   home: 'New home',
   shop: {
     name: 'Oak & Light',
@@ -85,11 +83,10 @@ const ja: ShotWords = {
   person: '遥',
   helper: 'アシスタント',
   edits: {
-    night: { place: '梅田の夜景', reason: '夜景が見たいとのことなので、4日目の夜に梅田を追加' },
-    shrine: { place: '北野天満宮', reason: '3日目の夕方が空いていたので、歩いて行ける場所を追加' },
-    garden: { place: '平安神宮', reason: 'ご希望どおり、平安神宮を2日目の午後に追加' },
+    night: { place: '手宮公園', reason: 'ご希望どおり、2日目の朝に手宮公園を追加' },
+    market: { place: '旭川の朝市', reason: '動物園の前に時間があるので、道すがら寄れます' },
+    park: { place: '中島公園', reason: '最後の朝が空いていたので、宿から歩ける公園を追加' },
   },
-  fillIn: '日ごとの予定に記入',
   home: '新居の準備',
   shop: {
     name: '木と灯り',

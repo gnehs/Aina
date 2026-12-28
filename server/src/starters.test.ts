@@ -7,8 +7,7 @@ import { newId, type ProjectId } from './core/ids'
 import { languages } from './core/languages'
 import { inLanguage } from './core/speaking'
 import { addDays, dayIn } from './core/starters/dates'
-import { travelPlan } from './core/starters/travel'
-import { travelAppFiles } from './core/starters/travel-app'
+import { leavesOn, travelPlan } from './core/starters/travel'
 import { starterWords } from './core/starters/words'
 import { connectPrompt, text } from './core/text'
 import { type Browser, browser, site } from './testing/browser'
@@ -19,7 +18,9 @@ import { createWorld, type World } from './testing/world'
 afterEach(cleanupTempDirs)
 
 type Project = { id: ProjectId; name: string; lifecycle: string; role: string }
-const NAMES = ['歡迎使用 Aina', '旅行安排']
+const NAMES = ['歡迎使用 Aina', '北海道旅遊']
+/** No test here goes to npm. What the sample APP then is depends on what is on this machine. */
+const offline = { npm: 'http://127.0.0.1:9' }
 const client = { userAgent: 'test', ip: null, devices: [] }
 
 const start = (w: World, session: Session) =>
@@ -44,7 +45,7 @@ const session = (w: World, secret: string | null) => {
 }
 
 test('the first admin and someone invited each get the two projects once, as their own', async () => {
-  const w = createWorld()
+  const w = createWorld(undefined, offline)
   const setup = issueLink(w.aina.aina, { purpose: 'setup' }, new Date())
   const profile = { username: 'root', displayName: '小安', timezone: 'Asia/Taipei' }
   const admin = session(w, completeSetup(w.aina.aina, setup, profile, client))
@@ -76,7 +77,7 @@ test('the first admin and someone invited each get the two projects once, as the
 
 test('SSO gives them on the first login; a person SCIM sent has nothing until they log in', async () => {
   const idp = await startIdp()
-  const w = createWorld(undefined, { origins: [site], sso: idp.config({ group: 'family' }) })
+  const w = createWorld(undefined, { ...offline, origins: [site], sso: idp.config({ group: 'family' }) })
   const root = w.user('管理員', { admin: true, username: 'root' })
   const family = idp.addGroup('family')
   const ann = idp.addPerson('ann', { groups: [family] })
@@ -109,7 +110,7 @@ test('SSO gives them on the first login; a person SCIM sent has nothing until th
 const annId = newId.user()
 
 async function fresh() {
-  const w = createWorld()
+  const w = createWorld(undefined, offline)
   const ann = w.user('小安', { id: annId })
   return { w, ann }
 }
@@ -151,14 +152,14 @@ test('renaming, archiving or deleting them brings nothing back, and another copy
   const [welcome, travel] = await list(w, ann.session)
   await w.ok(ann.session, 'projects.rename', { projectId: welcome?.id, name: '我的' })
   await w.ok(ann.session, 'projects.retire', { projectId: travel?.id })
-  await w.ok(ann.session, 'projects.delete', { projectId: travel?.id, name: '旅行安排' })
+  await w.ok(ann.session, 'projects.delete', { projectId: travel?.id, name: '北海道旅遊' })
   expect((await start(w, ann.session)).open).toBeNull()
   expect(await names(w, ann.session)).toEqual(['我的'])
 
   await w.ok(ann.session, 'projects.add_sample', { sample: 'travel' })
   await w.ok(ann.session, 'projects.add_sample', { sample: 'welcome' })
   await w.ok(ann.session, 'projects.add_sample', { sample: 'travel' })
-  expect(await names(w, ann.session)).toEqual(['我的', '旅行安排', '歡迎使用 Aina', '旅行安排 2'])
+  expect(await names(w, ann.session)).toEqual(['我的', '北海道旅遊', '歡迎使用 Aina', '北海道旅遊 2'])
 
   const agent = w.agent(ann, '絲揪')
   expect(await w.invoke(w.agentSession(agent), 'projects.add_sample', { sample: 'travel' })).toMatchObject({
@@ -170,15 +171,8 @@ test('renaming, archiving or deleting them brings nothing back, and another copy
 
 type Rows = { columns: { name: string }[]; rows: { cells: Record<string, unknown> }[]; total: number }
 
-/** Columns the APP's code reads, sorts by or writes to. */
-const columnsIn = (code: string) => [
-  ...new Set(
-    [...code.matchAll(/cells\['([^']+)'\]|column: '([^']+)'|\{ (\S+): done \}/g)].map((m) => m[1] ?? m[2] ?? m[3]),
-  ),
-]
-
 test.each(languages)(
-  'the trip holds together in %s: relations, sums, what the doc shows and the APP',
+  'the trip holds together in %s: its dates, its sums, what the doc links to and the APP',
   async (l) => {
     const { w, ann } = await fresh()
     const words = starterWords[l]
@@ -188,96 +182,72 @@ test.each(languages)(
     const [welcome, travel] = await list(w, ann.session)
     const projectId = travel?.id as ProjectId
     const t = await tree(w, ann.session, projectId)
+    const first = leavesOn(dayIn('UTC', new Date()))
+    const appTitle = pages.app.replace('{month}', first.slice(0, 7))
     expect(t.nodes.map((n) => [n.kind, n.title])).toEqual([
       ['doc', pages.overview],
-      ['sheet', pages.schedule],
+      ['app', appTitle],
       ['database', pages.data],
-      ['app', pages.app],
+      ['sheet', pages.costs],
+      ['doc', pages.ideas],
     ])
 
     const data = t.byTitle(pages.data)
     const query = (table: string) =>
       w.ok<Rows>(ann.session, 'database.query', { projectId, nodeId: data, table, limit: 500 })
-    const [places, bookings, plan] = [await query(named.places), await query(named.bookings), await query(named.plan)]
-    const placeNames = new Set(places.rows.map((r) => r.cells[columns.places.name]))
-    for (const r of [...bookings.rows, ...plan.rows]) {
-      for (const ref of (r.cells[columns.bookings.place] ?? r.cells[columns.plan.place] ?? []) as string[]) {
-        expect(placeNames).toContain(ref.replace(/ \(row_\w+\)$/, ''))
-      }
-    }
-    expect(plan.rows.filter((r) => r.cells[columns.plan.place]).length).toBeGreaterThan(5)
-
+    const plan = await query(named.plan)
     const days = [...new Set(plan.rows.map((r) => r.cells[columns.plan.date] as string))].sort()
-    const today = dayIn('UTC', new Date())
-    expect(days).toEqual(Array.from({ length: 5 }, (_, i) => addDays(today, 60 + i)))
+    expect(days).toEqual(Array.from({ length: 6 }, (_, i) => addDays(first, i)))
+    // What a ride leaves from and arrives at, and what a stop shows on the map, is a place with a position.
+    const places = await query(named.places)
+    const known = new Set(
+      places.rows.flatMap((r) => [r.cells[columns.places.name], r.cells[columns.places.aliases]] as string[]),
+    )
+    const shown = plan.rows.flatMap((r) => (r.cells[columns.plan.map] as string | undefined) ?? [])
+    expect(shown.filter((s) => !known.has(s) && s !== words.travel.taoyuan)).toEqual([])
 
-    const sheet = t.byTitle(pages.schedule)
-    const read = (range: string) =>
-      w.ok<{ values: unknown[][]; formulas?: (string | null)[][]; merges: string[] }>(ann.session, 'sheet.read', {
-        projectId,
-        nodeId: sheet,
-        range,
-      })
-    const whole = await read('A1:F30')
-    expect(whole.merges.length).toBeGreaterThan(8)
-    const label = whole.values.findIndex((r) => r[0] === words.travel.sheet.total)
-    const items = whole.values.slice(label - 6, label).map((r) => r[1] as number)
-    const sum = items.reduce((a, b) => a + b, 0)
-    expect(whole.values[label]?.[1]).toBe(sum)
-    expect(whole.formulas?.[label]?.[1]).toStartWith('=SUM(')
-    expect(whole.values[label + 1]?.[1]).toBe(Math.round(sum / 3))
-    const booked = bookings.rows.reduce((a, r) => a + (r.cells[columns.bookings.cost] as number), 0)
-    expect(booked).toBeLessThan(sum)
+    const sheet = t.byTitle(pages.costs)
+    const read = await w.ok<{ values: unknown[][]; formulas?: (string | null)[][] }>(ann.session, 'sheet.read', {
+      projectId,
+      nodeId: sheet,
+      range: 'A1:C20',
+    })
+    const label = read.values.findIndex((r) => r[0] === words.travel.costs.total)
+    const items = read.values.slice(1, label)
+    const sum = items.reduce((a, r) => a + (r[1] as number), 0)
+    expect(read.values[label]?.[1]).toBe(sum)
+    expect(read.formulas?.[label]?.[1]).toStartWith('=SUM(')
+    expect(read.values[label + 1]?.[1]).toBe(Math.round(sum / 2))
+    // Every hotel and the pass cost what the database says they do.
+    const priced = [
+      ...(await query(named.stays)).rows.map((r) => [r.cells[columns.stays.name], r.cells[columns.stays.price]]),
+      ...(await query(named.passes)).rows.map((r) => [r.cells[columns.passes.name], r.cells[columns.passes.price]]),
+    ]
+    expect(items.slice(0, priced.length).map((r) => r.slice(0, 2))).toEqual(priced)
 
-    const doc = await w.ok<{ markdown: string }>(ann.session, 'doc.read', {
-      projectId,
-      nodeId: t.byTitle(pages.overview),
-    })
-    const at = (title: string) => `/p/${projectId}/n/${t.byTitle(title)}`
-    const { tables } = await w.ok<{ tables: { id: string; name: string }[] }>(ann.session, 'database.table_names', {
-      projectId,
-      nodeId: data,
-    })
-    const bookingsTable = tables.find((x) => x.name === named.bookings)?.id
-    for (const link of [
-      `(${at(pages.data)}?table=${bookingsTable})`,
-      `(${at(pages.schedule)})`,
-      `(${at(pages.app)})`,
-    ]) {
-      expect(doc.markdown).toContain(link)
+    const read_ = async (title: string) =>
+      (await w.ok<{ markdown: string }>(ann.session, 'doc.read', { projectId, nodeId: t.byTitle(title) })).markdown
+    const doc = await read_(pages.overview)
+    for (const title of [appTitle, pages.data, pages.costs, pages.ideas]) {
+      expect(doc).toContain(`(/p/${projectId}/n/${t.byTitle(title)})`)
     }
-    // The link to the bookings opens their calendar: it is the first of the table's views.
-    const table = await w.ok<{ views: { type: string }[] }>(ann.session, 'database.rows', {
-      projectId,
-      nodeId: data,
-      tableId: bookingsTable,
-    })
-    expect(table.views[0]?.type).toBe('calendar')
+    // The APP shows the part of the ideas under the heading with the free day.
+    const free = addDays(first, 4)
+    expect(await read_(pages.ideas)).toContain(`## ${Number(free.slice(5, 7))}/${Number(free.slice(8))} `)
+
     const history = await w.ok<{ changes: { action: string; reason: string | null }[] }>(
       ann.session,
       'history.read_changes',
-      {
-        projectId,
-      },
+      { projectId },
     )
     expect(history.changes.filter((c) => c.action === 'apps.push').map((c) => c.reason)).toEqual([
       inLanguage(l, () => text.starters.reason),
     ])
-
     const agent = w.agent(ann, '絲揪')
-    const app = await w.ok<{ latest: { ok: boolean; issues: unknown[] }; live: unknown; access: { level: string } }>(
-      w.agentSession(agent),
-      'apps.get',
-      { projectId, nodeId: t.byTitle(pages.app) },
-    )
-    expect(app.latest).toMatchObject({ ok: true, issues: [] })
-    const code = travelAppFiles('today', data, words, l).at(-1)?.content ?? ''
-    const used = columnsIn(code)
-    expect(used).toHaveLength(6)
-    expect(plan.columns.map((c) => c.name)).toEqual(expect.arrayContaining(used))
-    expect(code).toContain(`table: "${named.plan}"`)
-    // Without a word about it, the page and its components are in Traditional Chinese.
-    expect(code.match(/documentElement\.lang = '(.+)'/)?.[1]).toBe(l === 'zh-TW' ? undefined : l)
+    const app = await w.ok<{ live: unknown; access: { level: string } }>(w.agentSession(agent), 'apps.get', {
+      projectId,
+      nodeId: t.byTitle(appTitle),
+    })
     // Going live stays the person's decision, and nobody else may open it.
     expect(app.live).toBeNull()
     expect(app.access.level).toBe('private')
@@ -297,9 +267,21 @@ test.each(languages)(
   60_000,
 )
 
-test('the days are counted from today, across the new year too', () => {
-  const plan = travelPlan('2026-11-01', starterWords['zh-TW'])
-  expect(plan.days).toEqual(['2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03', '2027-01-04'])
+test('the trip leaves on the next 12 July that is two weeks away or more, across the new year too', () => {
+  expect(leavesOn('2026-11-01')).toBe('2027-07-12')
+  expect(leavesOn('2027-01-01')).toBe('2027-07-12')
+  // Just far enough, and one day too close.
+  expect(leavesOn('2027-06-28')).toBe('2027-07-12')
+  expect(leavesOn('2027-06-29')).toBe('2028-07-12')
+  expect(leavesOn('2027-07-12')).toBe('2028-07-12')
+  const words = starterWords['zh-TW']
+  const plan = travelPlan('2027-06-29', words)
+  expect(plan.days).toEqual(['2028-07-12', '2028-07-13', '2028-07-14', '2028-07-15', '2028-07-16', '2028-07-17'])
+  // The weekday is that year's, and what has to be done before leaving is not yet due.
+  expect(plan.written[0]?.long).toBe('2028 年 7/12（三）')
+  const { task, due, done } = words.travel.columns.prep
+  expect(plan.rows.prep.filter((r) => !r[done] && String(r[due]) <= '2027-06-29')).toEqual([])
+  expect(plan.rows.prep.map((r) => r[task])).toContain('訂 7/13 的壽司店')
   // Late evening in Taipei is already the next day in Tokyo and still the same day in UTC.
   const at = new Date('2026-12-31T16:30:00Z')
   expect([dayIn('UTC', at), dayIn('Asia/Taipei', at)]).toEqual(['2026-12-31', '2027-01-01'])

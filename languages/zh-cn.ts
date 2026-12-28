@@ -90,6 +90,7 @@ const words: readonly Rule[] = [
 
   // Files, documents and data
   ['檔案', '文件'],
+  ['空檔', '空档'],
   ['副檔名', '扩展名'],
   ['檔', '文件'],
   ['純文字', '纯文本'],

@@ -13,7 +13,6 @@ import type { SampleKind } from '../core/starters'
 import { dayIn } from '../core/starters/dates'
 import * as food from '../core/starters/food'
 import * as trip from '../core/starters/travel'
-import { travelAppFiles } from '../core/starters/travel-app'
 import * as welcome from '../core/starters/welcome'
 import { type StarterWords, starterWords } from '../core/starters/words'
 import { connectPrompt, text } from '../core/text'
@@ -113,74 +112,39 @@ export function createStarters(deps: StarterDeps) {
   const fill = (session: Session, projectId: ProjectId, nodeId: string, markdown: string) =>
     write(session, projectId, 'doc.insert_blocks', { nodeId, afterBlockId: null, markdown })
 
-  async function schedule(session: Session, projectId: ProjectId, nodeId: string, grid: trip.ScheduleGrid) {
+  /** The expenses: the items and what they cost, and the sums as formulas. */
+  async function costs(session: Session, projectId: ProjectId, nodeId: string, grid: trip.CostGrid) {
     const tab = 'sheet1'
-    const style = (extra: object) => ({ vt: 2, tb: 3, ...extra })
-    const head = style({ bl: 1, bg: { rgb: '#eef0f2' }, cl: { rgb: '#1f2933' }, ht: 2 })
-    /** A thin line around a block, so two of one color do not read as one. */
-    const line = { s: 1, cl: { rgb: '#7b8794' } }
+    const rows = grid.values.length
     const styled: Record<number, Record<number, { s: object }>> = {}
     const look = (r: number, c: number, s: object) => {
-      styled[r] = { ...styled[r], [c]: { s } }
+      styled[r] = { ...styled[r], [c]: { s: { vt: 2, ...s } } }
     }
-    for (let c = 0; c < grid.header.length; c++) look(0, c, head)
-    for (const b of grid.blocks) {
-      for (let r = b.row; r < b.row + b.rows; r++) {
-        const bd = {
-          l: line,
-          r: line,
-          ...(r === b.row ? { t: line } : {}),
-          ...(r === b.row + b.rows - 1 ? { b: line } : {}),
-        }
-        look(r, b.col, style({ bg: { rgb: b.color }, cl: { rgb: '#1f2933' }, ht: 2, bd }))
-      }
+    for (let c = 0; c < 3; c++) look(0, c, { bl: 1, bg: { rgb: '#eef0f2' }, cl: { rgb: '#1f2933' } })
+    for (let r = 1; r < rows; r++) {
+      const total = r === rows - 2 ? { bl: 1 } : {}
+      look(r, 0, total)
+      look(r, 1, { ...total, n: { pattern: '#,##0' } })
     }
-    for (let r = 1; r <= grid.body.length; r++) look(r, 0, style({ n: { pattern: 'hh:mm' } }))
-    grid.expenses.forEach((_, i) => {
-      const total = i === grid.expenses.length - 2
-      const bold = i === 0 || total ? { bl: 1 } : {}
-      const r = grid.expensesAt + i
-      look(r, 0, i === 1 ? head : style(bold))
-      look(r, 1, i === 1 ? head : style({ ...bold, n: { pattern: '#,##0' } }))
-    })
-    const merges = grid.blocks
-      .filter((b) => b.rows > 1)
-      .map((b) => ({ startRow: b.row, endRow: b.row + b.rows - 1, startColumn: b.col, endColumn: b.col }))
     // The readback lists exactly the cells the params name, in their order: by row, then column.
     const cells = Object.entries(styled).flatMap(([r, row]) =>
       Object.entries(row).map(([c, cell]) => [tab, Number(r), Number(c), cell]),
     )
-    const widths = grid.widths.map((w, c) => [c, { w }] as const)
     await write(session, projectId, 'sheet.apply', {
       nodeId,
       mutations: [
         { id: 'sheet.mutation.set-range-values', params: { subUnitId: tab, cellValue: styled }, cells },
-        ...merges.map((range, i) => ({
-          id: 'sheet.mutation.add-worksheet-merge',
-          params: { subUnitId: tab, ranges: [range] },
-          merges: merges.slice(0, i + 1),
-        })),
         {
           id: 'sheet.mutation.set-worksheet-col-width',
           params: {
             subUnitId: tab,
-            ranges: [{ startRow: 0, endRow: 0, startColumn: 0, endColumn: widths.length - 1 }],
+            ranges: [{ startRow: 0, endRow: 0, startColumn: 0, endColumn: grid.widths.length - 1 }],
           },
-          cols: widths,
+          cols: grid.widths.map((w, c) => [c, { w }] as const),
         },
       ],
     })
-    const lastColumn = String.fromCharCode('A'.charCodeAt(0) + grid.header.length - 1)
-    await write(session, projectId, 'sheet.edit_range', {
-      nodeId,
-      range: `A1:${lastColumn}${grid.body.length + 1}`,
-      values: [grid.header, ...grid.body.map((row) => row.map((v) => v || null))],
-    })
-    await write(session, projectId, 'sheet.edit_range', {
-      nodeId,
-      range: `A${grid.expensesAt + 1}:B${grid.expensesAt + grid.expenses.length}`,
-      values: grid.expenses.map((row) => row.map((v) => (v === '' ? null : v))),
-    })
+    await write(session, projectId, 'sheet.edit_range', { nodeId, range: `A1:C${rows}`, values: grid.values })
   }
 
   /** These tables in a database just made, in place of the one it started with. */
@@ -200,7 +164,7 @@ export function createStarters(deps: StarterDeps) {
     })
   }
 
-  /** The database with its three tables and their views; answers the table of bookings, shown as a calendar. */
+  /** The database with the trip's six tables; the itinerary can also be seen as a calendar. */
   async function database(
     session: Session,
     projectId: ProjectId,
@@ -209,41 +173,25 @@ export function createStarters(deps: StarterDeps) {
     w: StarterWords['travel'],
   ) {
     const columns = trip.tablesOf(w)
+    const keys = ['plan', 'days', 'stays', 'passes', 'prep', 'places'] as const
     await newTables(
       session,
       projectId,
       nodeId,
-      (['places', 'bookings', 'plan'] as const).map((key) => ({ name: w.tables[key], columns: columns[key] })),
+      keys.map((key) => ({ name: w.tables[key], columns: columns[key] })),
     )
-    for (const key of ['places', 'bookings', 'plan'] as const) {
+    for (const key of keys) {
       await write(session, projectId, 'database.write_rows', {
         nodeId,
         table: w.tables[key],
         rows: plan.rows[key].map((cells) => ({ cells })),
       })
     }
-    const view = async (table: string, name: string, type: 'calendar' | 'gallery') =>
-      (
-        await write<{ viewId: string }>(session, projectId, 'database.change_view', {
-          nodeId,
-          table,
-          change: { op: 'add', name, type },
-        })
-      ).viewId
-    await view(w.tables.places, text.starters.gallery, 'gallery')
-    const calendar = await view(w.tables.bookings, text.starters.calendar, 'calendar')
-    // In front of the others, so a link to the table opens the calendar.
     await write(session, projectId, 'database.change_view', {
       nodeId,
-      table: w.tables.bookings,
-      change: { op: 'move', viewId: calendar, after: null },
+      table: w.tables.plan,
+      change: { op: 'add', name: text.starters.calendar, type: 'calendar' },
     })
-    await view(w.tables.plan, text.starters.calendar, 'calendar')
-    const { tables } = await call<{ tables: { id: string; name: string }[] }>(session, 'database.table_names', {
-      projectId,
-      nodeId,
-    })
-    return tables.find((t) => t.name === w.tables.bookings)?.id ?? fail.notFound()
   }
 
   async function travel(session: Session, userId: UserId) {
@@ -256,29 +204,31 @@ export function createStarters(deps: StarterDeps) {
     const id = await project(session, userId, name, trip.travelIcon)
     const names = w.pages
     const icons = trip.nodeIcons
+    const title = trip.appTitle(plan, w)
     const overview = await node(session, id, 'doc', names.overview, icons.overview)
-    const sheet = await node(session, id, 'sheet', names.schedule, icons.schedule)
+    const app = await node(session, id, 'app', title, icons.app)
     const data = await node(session, id, 'database', names.data, icons.data)
-    const app = await node(session, id, 'app', names.app, icons.app)
-    await schedule(session, id, sheet, trip.scheduleGrid(plan, w))
-    const bookings = await database(session, id, data, plan, w)
+    const sheet = await node(session, id, 'sheet', names.costs, icons.costs)
+    const ideas = await node(session, id, 'doc', names.ideas, icons.ideas)
+    await database(session, id, data, plan, w)
+    await costs(session, id, sheet, trip.costGrid(plan, w))
+    await fill(session, id, ideas, trip.ideasDoc(plan, w))
     try {
-      await deps.apps.start(session, id, app, (dir) => travelAppFiles(dir, data, words, language), reason())
+      const source = (dir: string) =>
+        sampleFiles('travel', dir, {
+          generated: trip.travelGenerated(data, ideas, w, language),
+          manifest: { read: [data, ideas], write: [data] },
+          words: {},
+        })
+      await deps.apps.start(session, id, app, source, reason())
     } catch (e) {
       // Without git here the APP keeps the template; the rest of the trip is whole all the same.
       deps.log('the sample APP was not written:', e)
     }
     const at = (n: string) => `/p/${id}/n/${n}`
-    const paths = { calendar: `${at(data)}?table=${bookings}`, data: at(data), schedule: at(sheet), app: at(app) }
-    await fill(session, id, overview, trip.overview(plan, w, paths))
-    const links: Trip = {
-      name,
-      project: `/p/${id}`,
-      overview: at(overview),
-      schedule: at(sheet),
-      data: at(data),
-      app: at(app),
-    }
+    const paths = { app: at(app), data: at(data), costs: at(sheet), ideas: at(ideas) }
+    await fill(session, id, overview, trip.overview(plan, w, { ...paths, title }))
+    const links: Trip = { name, project: `/p/${id}`, overview: at(overview), ...paths }
     return { opening: { projectId: id, nodeId: overview } satisfies Opening, links }
   }
 
@@ -339,6 +289,7 @@ export function createStarters(deps: StarterDeps) {
           ...deps.has,
           here: { files: `/p/${id}/files`, automation: `/p/${id}/automation` },
           trip: links,
+          evening: trip.travelPlan(dayIn(aina.user(userId)?.timezone ?? 'UTC', deps.now()), words).openEvening,
         },
         words,
       ),

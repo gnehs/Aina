@@ -754,7 +754,7 @@ export const text: WebWords = {
     samples: '或从范例开始',
     sample: {
       welcome: { name: '欢迎', hint: '怎么把 AI 伙伴接上来、可以做哪些事' },
-      travel: { name: '旅行', hint: '行程文档、时间表、预订数据库和一个 APP' },
+      travel: { name: '旅行', hint: '北海道行程的 APP、数据库、旅费电子表格和文档，内容是虚构的' },
       food: { name: '美食地图', hint: '得奖店家的地图，示范数据是虚构的。第一次打开要连网络准备地图，约 250 MB' },
     },
     addingSample: '创建中…',

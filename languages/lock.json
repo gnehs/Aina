@@ -1,9 +1,9 @@
 {
   "README.ja.md": {
-    "": "b25d20f7.233b550a"
+    "": "9eb068d4.b7cd6f03"
   },
   "README.zh-TW.md": {
-    "": "b25d20f7.4ffbaf7b"
+    "": "9eb068d4.ef0cdd1d"
   },
   "app-kit/bin/words/en.ts": {
     "": "ba6b4a84.1b0a6e58"
@@ -12,7 +12,7 @@
     "": "ba6b4a84.9a77ab25"
   },
   "docs/guide/ja/README.md": {
-    "": "ddc4bc7b.829e273e"
+    "": "30961c66.b708774f"
   },
   "docs/guide/ja/accounts.md": {
     "": "2a03f47f.b541750e"
@@ -33,7 +33,7 @@
     "": "a1a912a0.2a19a580"
   },
   "docs/guide/zh-TW/README.md": {
-    "": "ddc4bc7b.9e1cb9d5"
+    "": "30961c66.1e10896c"
   },
   "docs/guide/zh-TW/accounts.md": {
     "": "2a03f47f.e8432680"
@@ -102,7 +102,7 @@
     "": "bc2bcb57.4d5be6d0"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "1704b8c8.b8cd8560"
+    "": "97112f60.ba4cd112"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "a403839f.fcc22bff"
@@ -162,7 +162,7 @@
     "": "bc2bcb57.0e378367"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "1704b8c8.61e69224"
+    "": "97112f60.bda975c9"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "a403839f.94ae7232"
@@ -375,7 +375,7 @@
     "text.skills": "b30e0e1b.415f3753",
     "text.skills.actions": "800584d8.e5346a5c",
     "text.skills.issues": "ad36f73d.e18528f7",
-    "text.starters": "5d3ff938.e31741ec",
+    "text.starters": "d2148001.4d02c3e8",
     "text.terminal": "a4a53563.4bcd5a94",
     "text.terminal.actions": "ce5d4299.baf59f35",
     "text.terminal.blocked": "485f8b10.34726ab6",
@@ -585,7 +585,7 @@
     "text.skills": "b30e0e1b.ffbae52f",
     "text.skills.actions": "800584d8.180622a4",
     "text.skills.issues": "ad36f73d.5ac72c57",
-    "text.starters": "5d3ff938.61125eba",
+    "text.starters": "d2148001.4e966113",
     "text.terminal": "a4a53563.b9e447a5",
     "text.terminal.actions": "ce5d4299.1b7f9abf",
     "text.terminal.blocked": "485f8b10.44682abf",
@@ -635,7 +635,6 @@
     "terminalWords.refused": "92a8e545.f00f5b74"
   },
   "server/src/core/languages/starters.en.ts": {
-    "app": "f3d6ceb6.6e06c115",
     "days": "28baee67.1118592f",
     "days.weekdays": "f3615b24.01993ac8",
     "food": "04f44a97.38d0bc91",
@@ -652,30 +651,43 @@
     "food.prizes": "08d22145.ee7e0cae",
     "food.shops": "fb9214d3.135c317e",
     "food.tables": "534860c9.b0e0cfe0",
-    "travel": "ae6215b1.7d669d1b",
-    "travel.bookingKinds": "a7bcdbb3.2f1bfa87",
-    "travel.bookingNotes": "e69e00fb.8be625e7",
-    "travel.bookings": "48daba60.d609e325",
-    "travel.cities": "5d9e5a69.1a007321",
-    "travel.columns.bookings": "405e564f.1ce3d878",
-    "travel.columns.places": "3642687f.831366f0",
-    "travel.columns.plan": "5a169839.dd5e3254",
-    "travel.pages": "4b0e2ff4.75c7ffad",
-    "travel.placeKinds": "2218f4b7.c2683ab0",
-    "travel.placeNotes": "59316744.94591459",
-    "travel.places": "6fee3667.00c6297b",
-    "travel.sheet": "069d6563.0d95afbb",
-    "travel.statuses": "e7d0bc6e.a2028b2f",
-    "travel.stopNotes": "12bfa68e.c58cffad",
-    "travel.stops": "a620d184.6cba0372",
-    "travel.tables": "a706f2e7.bfe0ca92",
-    "travel.wishes": "11291d3e.497f57a3",
-    "welcome": "d8c53035.126d7827",
+    "travel": "640d4c4b.50c1d2c6",
+    "travel.app": "ab7728ec.aba2d606",
+    "travel.app.stationWords": "1ed41fa9.b6d06732",
+    "travel.app.tabs": "a5f78e1b.8d84ca6d",
+    "travel.app.taiwan": "785cf99c.bcc20cd3",
+    "travel.app.weekdays": "f3615b24.01993ac8",
+    "travel.areas": "cf8ecbe3.1129a74b",
+    "travel.columns.days": "0a3485ae.26240b7e",
+    "travel.columns.passes": "c80d67ae.29d0af06",
+    "travel.columns.places": "d14606ba.d4d9aba6",
+    "travel.columns.plan": "4067d984.878dbf9f",
+    "travel.columns.prep": "c4744483.e5c258e0",
+    "travel.columns.stays": "cfd3f889.fafab0bc",
+    "travel.costs": "400f7384.4cb7c6ca",
+    "travel.dayNotes": "44a850e3.3f5eca78",
+    "travel.dayTitles": "7d388465.ea18d0ee",
+    "travel.hotels.hill": "0b2771c4.71a29592",
+    "travel.hotels.lavender": "903fb247.60732384",
+    "travel.hotels.north": "780801ff.dd320743",
+    "travel.kinds": "8551869b.7abd26f1",
+    "travel.pages": "68c33615.48422d1e",
+    "travel.paid": "85e6e598.7c91de01",
+    "travel.pass": "1639a659.5c517b4d",
+    "travel.places": "8e492cb7.9a24cba9",
+    "travel.prep": "b4e19860.174d6f42",
+    "travel.prepNotes": "66f7b593.694883b0",
+    "travel.seatKinds": "5e0595ac.536f8b7d",
+    "travel.statuses": "5b369484.434e14b1",
+    "travel.stopNotes": "7a92983c.da0292c2",
+    "travel.stops": "5fd9aafa.e53ca1f2",
+    "travel.tables": "90686181.9f44c27d",
+    "travel.trains": "bd01ba0e.ac5d0196",
+    "welcome": "2785f189.0ddf6efe",
     "welcome.more": "86113609.3640ea1e",
-    "welcome.tasks": "bea28ddf.1f7af333"
+    "welcome.tasks": "d8a649e5.425d779b"
   },
   "server/src/core/languages/starters.ja.ts": {
-    "app": "f3d6ceb6.1d8fe5ba",
     "days": "28baee67.1c350ea2",
     "days.weekdays": "f3615b24.56060dc5",
     "food": "04f44a97.b96f2bf7",
@@ -692,27 +704,41 @@
     "food.prizes": "08d22145.02c4536d",
     "food.shops": "fb9214d3.ba25b3b5",
     "food.tables": "534860c9.dfbf10d2",
-    "travel": "ae6215b1.6ac4638a",
-    "travel.bookingKinds": "a7bcdbb3.d59bc047",
-    "travel.bookingNotes": "e69e00fb.b40b129a",
-    "travel.bookings": "48daba60.272eaf5e",
-    "travel.cities": "5d9e5a69.5d9e5a69",
-    "travel.columns.bookings": "405e564f.e9a59e40",
-    "travel.columns.places": "3642687f.907ec40e",
-    "travel.columns.plan": "5a169839.179257ce",
-    "travel.pages": "4b0e2ff4.9e6c7718",
-    "travel.placeKinds": "2218f4b7.e55323df",
-    "travel.placeNotes": "59316744.74af352b",
-    "travel.places": "6fee3667.11d25644",
-    "travel.sheet": "069d6563.61eac3f7",
-    "travel.statuses": "e7d0bc6e.1f7e3ec6",
-    "travel.stopNotes": "12bfa68e.72c1d7f9",
-    "travel.stops": "a620d184.6c0bd1fe",
-    "travel.tables": "a706f2e7.2a9b476f",
-    "travel.wishes": "11291d3e.53420703",
-    "welcome": "d8c53035.7dde0506",
+    "travel": "640d4c4b.986a2b93",
+    "travel.app": "ab7728ec.4d9132c2",
+    "travel.app.stationWords": "1ed41fa9.9571b3fd",
+    "travel.app.tabs": "a5f78e1b.4dab5311",
+    "travel.app.taiwan": "785cf99c.5dd46cba",
+    "travel.app.weekdays": "f3615b24.56060dc5",
+    "travel.areas": "cf8ecbe3.5e6dd131",
+    "travel.columns.days": "0a3485ae.7c1e5103",
+    "travel.columns.passes": "c80d67ae.833461d8",
+    "travel.columns.places": "d14606ba.e1c0b493",
+    "travel.columns.plan": "4067d984.c67beb2e",
+    "travel.columns.prep": "c4744483.d78dd5a9",
+    "travel.columns.stays": "cfd3f889.691977e1",
+    "travel.costs": "400f7384.e580249e",
+    "travel.dayNotes": "44a850e3.ba905a2a",
+    "travel.dayTitles": "7d388465.3fe22a84",
+    "travel.hotels.hill": "0b2771c4.06211c81",
+    "travel.hotels.lavender": "903fb247.a21eb0e1",
+    "travel.hotels.north": "780801ff.82bd4261",
+    "travel.kinds": "8551869b.f4d96877",
+    "travel.pages": "68c33615.b1b63216",
+    "travel.paid": "85e6e598.5cff04dd",
+    "travel.pass": "1639a659.0be73f27",
+    "travel.places": "8e492cb7.c6262755",
+    "travel.prep": "b4e19860.4a01a097",
+    "travel.prepNotes": "66f7b593.8931c34f",
+    "travel.seatKinds": "5e0595ac.2596b239",
+    "travel.statuses": "5b369484.22c6821d",
+    "travel.stopNotes": "7a92983c.9544d4fb",
+    "travel.stops": "5fd9aafa.06683e78",
+    "travel.tables": "90686181.d4bb0940",
+    "travel.trains": "bd01ba0e.006fce9a",
+    "welcome": "2785f189.ef8a7f70",
     "welcome.more": "86113609.edcd8675",
-    "welcome.tasks": "bea28ddf.e33d538f"
+    "welcome.tasks": "d8a649e5.9010799e"
   },
   "ui/src/languages/en.ts": {
     "": "999384ab.3a14b145",
@@ -938,7 +964,7 @@
     "main.save": "bd123876.0cce97a9",
     "newProject": "6a3ad9fa.ccf6d20c",
     "newProject.sample.food": "7dbf5039.f60a10bf",
-    "newProject.sample.travel": "dd385694.600e3791",
+    "newProject.sample.travel": "01ce2ce1.55ac9cab",
     "newProject.sample.welcome": "e3bf3444.efadbe3d",
     "nodeMenu": "6d55dbff.7c5beac6",
     "notReady.askAdmin": "91502cc5.fa24ec8d",
@@ -1202,7 +1228,7 @@
     "main.save": "bd123876.e0b3fcdb",
     "newProject": "6a3ad9fa.218f06be",
     "newProject.sample.food": "7dbf5039.6297cb52",
-    "newProject.sample.travel": "dd385694.3cadedba",
+    "newProject.sample.travel": "01ce2ce1.2fc57afb",
     "newProject.sample.welcome": "e3bf3444.9c6f2605",
     "nodeMenu": "6d55dbff.509dc4ba",
     "notReady.askAdmin": "91502cc5.a9e0a892",

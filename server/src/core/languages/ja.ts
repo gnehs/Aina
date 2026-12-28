@@ -136,7 +136,6 @@ const words = {
     reason: 'サンプルプロジェクトを作成',
     start: '初めて使うときにサンプルプロジェクトを作成',
     add: 'サンプルプロジェクトをもう1つ追加',
-    gallery: 'ギャラリー',
     calendar: 'カレンダー',
   },
   actions: {

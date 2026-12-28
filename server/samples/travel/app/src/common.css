@@ -1,0 +1,366 @@
+/* 兩個行程共用的小零件。顏色和間距都用 --aina- 變數。 */
+.icon-link svg {
+  width: 20px;
+  height: 20px;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin: 0;
+}
+.facts dt {
+  color: var(--aina-ink-muted);
+  font-size: var(--aina-text-control);
+}
+.facts dd {
+  margin: 0;
+  font: 600 20px / 1.4 var(--aina-font-data);
+  font-variant-numeric: tabular-nums;
+}
+.conflict {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--aina-warning);
+  font-size: var(--aina-text-control);
+  font-weight: 500;
+}
+.conflict svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+.code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 10px 8px 10px 14px;
+  border-radius: var(--aina-radius-m);
+  background: var(--aina-trough);
+}
+.code p {
+  margin: 0;
+  color: var(--aina-ink-muted);
+  font-size: var(--aina-text-small);
+}
+.code strong {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+  font: 600 22px / 1.35 var(--aina-font-data);
+  user-select: all;
+}
+.code button {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.missing,
+.pinned,
+.demo {
+  margin: 0;
+  color: var(--aina-ink-muted);
+  font-size: var(--aina-text-small);
+}
+.around {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: var(--aina-part);
+}
+.around button {
+  min-width: 0;
+}
+.late {
+  color: var(--aina-warning);
+}
+.ride-note {
+  margin: 0;
+  color: var(--aina-ink-muted);
+  font-size: var(--aina-text-control);
+}
+.ride[data-past],
+.hotel[data-past] {
+  --aina-ink: var(--aina-ink-subtle);
+}
+.ride > .aina-card,
+.hotel > .aina-card {
+  height: 100%;
+  align-content: start;
+}
+.rides {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+/* 這天是哪天，按了就過去。 */
+.to-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin: -8px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--aina-ink);
+  font: 600 var(--aina-text-item) / 1.4 var(--aina-font);
+  text-align: start;
+  cursor: pointer;
+}
+.to-day span {
+  overflow-wrap: anywhere;
+}
+.to-day svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: auto;
+}
+.nights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+/* 值常常是一句話，靠左從同一個地方開始。 */
+.rows .aina-details > div {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+}
+.rows .aina-details > div > dd {
+  max-width: none;
+  text-align: start;
+}
+.stop-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* 暫時繞過：TimelineItem 的 actions 換行後會往上疊到說明。 */
+.aina-timeline .aina-event-body:has(> .aina-event-actions) {
+  flex-wrap: nowrap;
+}
+.aina-timeline .aina-event-body:has(> .aina-event-actions) > .aina-event-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* 今天都過了，就沒有「現在」這一件。 */
+[data-done] .aina-event-now {
+  display: none;
+}
+[data-done] .aina-timeline .aina-moment .aina-event-body {
+  background: none;
+  color: var(--aina-ink-muted);
+}
+[data-done] .aina-timeline .aina-event-title {
+  color: inherit;
+}
+.aina-timeline .aina-event-body:has(.stop-more) > .aina-event-mark {
+  align-self: flex-start;
+}
+.aina-item .icon-link,
+.aina-event-actions .icon-link {
+  margin-inline-end: -12px;
+}
+.aina-card:has(.where) {
+  position: relative;
+}
+.aina-card .where {
+  position: absolute;
+  top: 12px;
+  right: var(--aina-inset);
+  min-height: 36px;
+  margin: 0;
+}
+.aina-card:has(.where) .aina-stat:first-child > :first-child {
+  padding-inline-end: 96px;
+}
+.aina-card[data-main] .conflict {
+  color: inherit;
+}
+.prep .aina-item {
+  align-items: flex-start;
+  padding-block: 12px;
+}
+.pass-more > summary {
+  min-height: 40px;
+  color: var(--aina-mark);
+  font-size: var(--aina-text-control);
+  font-weight: 600;
+  line-height: 40px;
+  cursor: pointer;
+}
+@media (min-width: 768px) {
+  .pass-more > summary {
+    display: none;
+  }
+}
+.prep .aina-item-value {
+  padding-top: 2px;
+}
+.due {
+  font-size: var(--aina-text);
+}
+.hotel-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
+}
+.hotel-head p {
+  margin: 0;
+  color: var(--tone);
+  font-size: var(--aina-text-control);
+  font-weight: 600;
+}
+.hotel-head h2 {
+  grid-column: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.hotel-head a {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: start;
+}
+.day-no {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  border-bottom: 3px solid var(--tone);
+  font: 600 22px / 1.4 var(--aina-font-data);
+}
+.md {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.md:focus {
+  outline: none;
+}
+.md h3 {
+  margin: 20px 0 6px;
+  font-size: 17px;
+}
+.md :is(p, ul) {
+  margin: 6px 0;
+}
+.md ul {
+  padding-left: 1.2em;
+}
+.md li + li {
+  margin-top: 6px;
+}
+.md a {
+  color: var(--aina-mark);
+}
+
+/* 地圖頁 */
+.map-page {
+  display: grid;
+  gap: 0 24px;
+}
+.map-frame {
+  position: sticky;
+  z-index: 2;
+  top: 8px;
+  height: min(46dvh, 460px);
+  border-radius: var(--aina-radius-xl);
+  /* 捲動時上下露出的那一小條遮起來。 */
+  box-shadow: 0 0 0 8px var(--aina-paper-side);
+}
+.map-page .aina-button.map-all {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 12px;
+}
+@media (min-width: 1000px) {
+  .map-page {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+  .map-page > .aina-section {
+    margin-top: 0;
+  }
+  .map-frame {
+    position: sticky;
+    top: 24px;
+    height: calc(100dvh - 112px);
+    min-height: 420px;
+    box-shadow: none;
+  }
+}
+
+/* 分頁：手機上固定在最下面，拇指按得到。 */
+@media (max-width: 767px) {
+  .aina-page:has(.aina-nav) > .aina-main {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  .aina-page .aina-nav {
+    position: fixed;
+    z-index: 20;
+    inset: auto 0 0;
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--aina-line-strong);
+    background: var(--aina-paper);
+  }
+  /* 提示往上移，不然會蓋住分頁按不到。 */
+  body .aina-toasts {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  .aina-page .aina-nav > ul {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    padding: 0;
+  }
+  .aina-page .aina-nav-item {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-height: 52px;
+    padding: 0;
+    background: none;
+    color: var(--aina-ink-muted);
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .aina-page .aina-nav-item[aria-current] {
+    background: none;
+    color: var(--aina-mark);
+    font-weight: 700;
+  }
+  .aina-page .aina-nav-item svg {
+    width: 22px;
+    height: 22px;
+  }
+}
+.count {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--aina-warning);
+  color: var(--aina-paper);
+  font: 600 12px / 1 var(--aina-font-data);
+}
+@media (max-width: 767px) {
+  .aina-nav .count {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 6px);
+    min-width: 18px;
+    height: 18px;
+  }
+}
+@media (min-width: 768px) {
+  .aina-nav .count {
+    margin-inline-start: auto;
+  }
+}

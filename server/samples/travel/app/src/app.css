@@ -1,0 +1,75 @@
+/* 北海道：左邊是每一天，中間是這天的站，右邊整面是地圖。手機上地圖在最上面。 */
+.day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.day-map {
+  position: relative;
+  height: clamp(200px, 27dvh, 260px);
+}
+.day-map .bigger {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  right: 10px;
+  background: var(--aina-paper);
+}
+.day-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+}
+.day-flow > .aina-section {
+  margin-top: 20px;
+}
+.day-flow > .around {
+  margin-top: 20px;
+}
+.demo {
+  margin-top: 28px;
+}
+
+@media (min-width: 1000px) {
+  .aina-page[data-nav] {
+    grid-template-columns: 248px minmax(0, 1fr);
+  }
+  .rail {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    height: 100dvh;
+    overflow-y: auto;
+  }
+  .rail .aina-nav {
+    position: static;
+    height: auto;
+  }
+  .rail > .aina-list {
+    padding: 0 14px 24px;
+  }
+  .rail .aina-item {
+    padding: 8px 10px;
+  }
+  .rail .aina-item[data-current]::before {
+    inset-inline: 0;
+    background: var(--aina-paper);
+  }
+  .rail .aina-item-icon {
+    min-width: 36px;
+  }
+  .day {
+    grid-template-columns: minmax(380px, 5fr) minmax(0, 7fr);
+    gap: 28px;
+  }
+  .day-flow {
+    grid-area: 1 / 1;
+  }
+  .day-map {
+    grid-area: 1 / 2;
+    position: sticky;
+    top: 24px;
+    height: calc(100dvh - 112px);
+  }
+}

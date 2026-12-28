@@ -167,7 +167,7 @@ try {
   const app = { projectId: '', nodeId: '', title: '', path: '' }
   await step(page, 'an app says how, with the address for people who log in and the one for the link', async () => {
     const { projects } = await call<Listed>(page, 'projects.list', {})
-    app.projectId = projects.find((p) => p.name === '旅行安排')?.id ?? ''
+    app.projectId = projects.find((p) => p.name === '北海道旅遊')?.id ?? ''
     const { tree } = await call<Tree>(page, 'projects.get', { projectId: app.projectId })
     const node = tree.find((n) => n.kind === 'app')
     assert(node, 'the trip project has no app')
