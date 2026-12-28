@@ -1,6 +1,6 @@
 /** Who waits, what is made once, what stays on the disk. The making itself is stood in for. */
 import { afterAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { newId, type ProjectId } from '../core/ids'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
@@ -14,22 +14,23 @@ const bytes = 100
 function cache(deps: Partial<PictureDeps> = {}) {
   const dir = deps.dir ?? tempDir('aina-pictures')
   const project = newId.project()
-  const jobs: { owner: string; from: string; end: (attempt?: Attempt['kind']) => void }[] = []
+  const jobs: { owner: string; from: string; side: number; end: (attempt?: Attempt['kind']) => void }[] = []
   const gone = new Set<ProjectId>()
   let now = Date.parse('2030-01-01T00:00:00Z')
   const pictures = createPictureCache({
     dir,
-    make: (owner, { from, to }) =>
+    make: (owner, { from, to, side }) =>
       new Promise((resolve) => {
         let over = false
         jobs.push({
           owner,
           from,
+          side,
           end(kind = 'made') {
             if (over) return
             over = true
             if (kind === 'made') writeFileSync(to, Buffer.alloc(bytes))
-            resolve({ kind })
+            resolve(kind === 'lost' ? { kind, why: 'crashed' } : { kind })
           },
         })
       }),
@@ -46,7 +47,7 @@ function cache(deps: Partial<PictureDeps> = {}) {
   const original = (name: string) => ({
     ...{ path: `/blobs/${name}`, sha256: name, size: 1_000_000, mime: 'image/jpeg', name: `${name}.jpg` },
   })
-  const get = (name: string, more: Partial<Wanted> = {}) =>
+  const ask = (name: string, more: Partial<Wanted> = {}) =>
     pictures.get({
       project,
       asker: 'ann',
@@ -55,6 +56,10 @@ function cache(deps: Partial<PictureDeps> = {}) {
       left: new AbortController().signal,
       ...more,
     })
+  const get = async (name: string, more: Partial<Wanted> = {}) => {
+    const got = await ask(name, more)
+    return got.kind === 'picture' ? got.picture : null
+  }
   /** Ends what is under way, and what comes after it, until nothing is left. */
   async function finish(kind: Attempt['kind'] = 'made') {
     for (let done = 0; done < jobs.length; done++) {
@@ -63,7 +68,7 @@ function cache(deps: Partial<PictureDeps> = {}) {
     }
   }
   return {
-    ...{ pictures, dir, project, jobs, gone, get, finish },
+    ...{ pictures, dir, project, jobs, gone, ask, get, finish },
     later: (ms: number) => {
       now += ms
     },
@@ -115,11 +120,49 @@ test('what nobody waits for any more is not made, unless somebody else still doe
   expect(c.jobs.map((j) => j.from.slice('/blobs/'.length))).toEqual(['a', 'b', 'd'])
 })
 
-test('who has waited long gets the original, and the picture is still made', async () => {
+test('who has waited long is told it is coming, and the picture is still made', async () => {
   const c = cache({ timing: { waitMs: 5 } })
-  expect(await c.get('a')).toBeNull()
+  expect(await c.ask('a')).toEqual({ kind: 'coming' })
   await c.finish()
   expect(await c.get('a')).not.toBeNull()
+})
+
+test('what cannot be made is not said to be coming', async () => {
+  const c = cache({ log: () => {} })
+  for (const kind of ['original', 'later', 'lost'] as const) {
+    const got = c.ask(kind)
+    await Bun.sleep(1)
+    c.jobs.at(-1)?.end(kind)
+    expect([kind, await got]).toEqual([kind, { kind: 'original' }])
+    c.later(1)
+  }
+})
+
+test('one whose child was lost is left alone for ten minutes, then made', async () => {
+  const logged: unknown[] = []
+  const c = cache({ log: (message, why) => logged.push([message, why]) })
+  const first = c.get('a')
+  c.jobs[0]?.end('lost')
+  expect(await first).toBeNull()
+  c.later(10 * 60_000 - 1)
+  expect(await c.ask('a')).toEqual({ kind: 'original' })
+  expect(c.jobs).toHaveLength(1)
+  c.later(1)
+  const again = c.get('a')
+  await Bun.sleep(1)
+  c.jobs[1]?.end()
+  expect(await again).not.toBeNull()
+  expect(logged).toEqual([['pictures: one could not be made, to be tried again later', 'crashed']])
+})
+
+test('a large one goes before the small ones the same person waits for, and nobody else loses their turn', async () => {
+  const c = cache()
+  const all = ['a1', 'a2', 'a3', 'a4'].map((name) => c.get(name))
+  all.push(c.get('b1', { asker: 'bo' }))
+  all.push(c.get('L1', { size: 'large' }), c.get('L2', { size: 'large' }))
+  await c.finish()
+  await Promise.all(all)
+  expect(c.jobs.map((j) => j.from.slice('/blobs/'.length))).toEqual(['a1', 'a2', 'L1', 'b1', 'L2', 'a3', 'a4'])
 })
 
 test('a file with none is not tried again; one that was only not made now is', async () => {
@@ -192,6 +235,19 @@ describe('room on the disk', () => {
     const c = cache({ freeBytes: () => 10, reserveBytes: 100 })
     expect(await c.get('a')).toBeNull()
     expect(c.jobs).toEqual([])
+  })
+
+  test('a folder deleted while running is made again', async () => {
+    const room = (dir: string) => statfsSync(dir).bavail
+    const c = cache({ freeBytes: room })
+    const made = async (name: string) => {
+      const got = c.get(name)
+      await c.finish()
+      return got
+    }
+    expect(await made('a')).not.toBeNull()
+    rmSync(c.dir, { recursive: true })
+    expect(await made('a')).not.toBeNull()
   })
 })
 

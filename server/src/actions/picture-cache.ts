@@ -21,6 +21,8 @@ export type Attempt =
   | { readonly kind: 'original' }
   /** Not now, and nothing is held against the file. */
   | { readonly kind: 'later' }
+  /** The child was lost on the way, which may be the machine's doing: left alone for a while, then tried again. */
+  | { readonly kind: 'lost'; readonly why: 'crashed' | 'timeout' }
 
 /** `owner`: whose turn it takes among everyone's jobs. A child only ever works for one. */
 export type MakeSmaller = (
@@ -29,17 +31,19 @@ export type MakeSmaller = (
 ) => Promise<Attempt>
 
 export type PictureTiming = {
-  /** How long a request waits before it gets the original. The picture is still made. */
+  /** How long a request waits for a picture. It is still made. */
   readonly waitMs: number
+  /** How long a file is left alone after its child was lost. */
+  readonly retryMs: number
   /** One used this recently is not removed to make room: an answer may be about to read it. */
   readonly keptMs: number
   /** A use is written down on the file no more often than this. */
   readonly touchMs: number
 }
-const defaults: PictureTiming = { waitMs: 20_000, keptMs: 60_000, touchMs: 60_000 }
+const defaults: PictureTiming = { waitMs: 20_000, retryMs: 10 * 60_000, keptMs: 60_000, touchMs: 60_000 }
 /** Made at once. The slots for children are shared, and an album must not keep a spreadsheet waiting. */
 export const pictureAtOnce = 2
-/** Files remembered as having none. The oldest is forgotten first, and then tried once more. */
+/** Files remembered as having none, or none for now. The oldest is forgotten first, and then tried once more. */
 const maxRemembered = 10_000
 
 export type PictureDeps = {
@@ -69,6 +73,13 @@ export type Wanted = {
 /** The smaller one, as a file to serve. Its `sha256` only names this answer in the ETag. */
 export type Picture = Pick<ServedFile, 'path' | 'sha256' | 'size' | 'mime' | 'name'>
 
+export type Answer =
+  | { readonly kind: 'picture'; readonly picture: Picture }
+  /** The wait is up and it is still to be made: ask again. */
+  | { readonly kind: 'coming' }
+  /** There is none, or none can be made now. */
+  | { readonly kind: 'original' }
+
 type Job = {
   readonly key: string
   readonly project: ProjectId
@@ -92,7 +103,12 @@ export function createPictureCache(deps: PictureDeps) {
   const turns = new Map<string, Job[]>()
   const running = new Set<Promise<void>>()
   const none = new Set<string>()
+  /** Until when, by key. */
+  const lost = new Map<string, number>()
   let closed = false
+  const atMost = (set: Set<string> | Map<string, number>) => {
+    if (set.size > maxRemembered) set.delete(set.keys().next().value as string)
+  }
 
   const nameOf = (sha256: string, size: PictureSize) => `${sha256}.${size}.${pictureRecipe}.webp`
 
@@ -150,17 +166,22 @@ export function createPictureCache(deps: PictureDeps) {
   }
 
   async function make(job: Job): Promise<void> {
+    // Somebody may have deleted the whole folder, and the room on a folder that is not there cannot be asked.
+    mkdirSync(dir, { recursive: true })
     // Looked at before the work, and again before anything is put there.
     if (!deps.exists(job.project) || deps.freeBytes(dir) < deps.reserveBytes) return
-    // Somebody may have deleted the whole folder.
-    mkdirSync(dir, { recursive: true })
     // Outside the project's folder, so a job under way never makes that again once it is deleted.
     const part = join(dir, `${randomUUID()}.part`)
     try {
       const attempt = await deps.make(job.project, { from: job.from, to: part, side: job.side })
       if (attempt.kind === 'original') {
         none.add(job.key)
-        if (none.size > maxRemembered) none.delete(none.values().next().value as string)
+        atMost(none)
+      }
+      if (attempt.kind === 'lost') {
+        deps.log('pictures: one could not be made, to be tried again later', attempt.why)
+        lost.set(job.key, deps.now().getTime() + timing.retryMs)
+        atMost(lost)
       }
       if (attempt.kind !== 'made' || closed) return
       const { size } = statSync(part)
@@ -216,7 +237,11 @@ export function createPictureCache(deps: PictureDeps) {
     const job = { key, project, asker, from: original.path, side: pictureSizes[size], over, end }
     const made: Job = { ...job, waiting: 0, started: false }
     jobs.set(key, made)
-    turns.set(asker, [...(turns.get(asker) ?? []), made])
+    const queue = turns.get(asker) ?? []
+    // A picture opened large is looked at now; the small ones of the same person are a page filling up.
+    const small = size === 'large' ? queue.findIndex((j) => j.side === pictureSizes.small) : -1
+    queue.splice(small < 0 ? queue.length : small, 0, made)
+    turns.set(asker, queue)
     return made
   }
 
@@ -240,32 +265,41 @@ export function createPictureCache(deps: PictureDeps) {
     }
   }
 
+  const original: Answer = { kind: 'original' }
+
   return {
-    /** The smaller picture of a file, made now if need be. null: give the original. */
-    async get(wanted: Wanted): Promise<Picture | null> {
-      const { project, original, size, left } = wanted
-      if (closed || !makesSmaller(original)) return null
-      const key = `${project}/${nameOf(original.sha256, size)}`
-      const answer = () => {
+    /** The smaller picture of a file, made now if need be. */
+    async get(wanted: Wanted): Promise<Answer> {
+      const { project, original: file, size, left } = wanted
+      if (closed || !makesSmaller(file)) return original
+      const key = `${project}/${nameOf(file.sha256, size)}`
+      const there = (): Answer | null => {
         const found = find(key)
-        const name = `${original.name.replace(/\.[^.]*$/, '')}.webp`
-        return found && { ...found, name, mime: 'image/webp', sha256: `${original.sha256}.${size}.${pictureRecipe}` }
+        if (!found) return null
+        const name = `${file.name.replace(/\.[^.]*$/, '')}.webp`
+        const sha256 = `${file.sha256}.${size}.${pictureRecipe}`
+        return { kind: 'picture', picture: { ...found, name, mime: 'image/webp', sha256 } }
       }
-      const hit = answer()
+      const hit = there()
       if (hit) return hit
-      if (none.has(key) || left.aborted) return null
+      if (none.has(key) || (lost.get(key) ?? 0) > deps.now().getTime() || left.aborted) return original
+      lost.delete(key)
       const job = queued(key, wanted)
       const waited = wait(job, left)
       pump()
       await waited
-      return closed ? null : answer()
+      if (closed) return original
+      // Still listed: neither over nor given up.
+      return there() ?? (jobs.get(key) === job ? { kind: 'coming' } : original)
     },
     settingsChanged: trim,
     /** The project was deleted: its pictures go, and what waits for it is not made. */
     forget(project: ProjectId): void {
       for (const job of [...jobs.values()]) if (job.project === project && !job.started) drop(job)
       for (const key of [...kept.keys()]) if (key.startsWith(`${project}/`)) unnote(key)
-      for (const key of [...none]) if (key.startsWith(`${project}/`)) none.delete(key)
+      for (const set of [none, lost]) {
+        for (const key of [...set.keys()]) if (key.startsWith(`${project}/`)) set.delete(key)
+      }
       rmSync(join(dir, project), { recursive: true, force: true })
     },
     /** Resolves once what the start found is counted. */

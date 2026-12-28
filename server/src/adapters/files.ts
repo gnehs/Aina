@@ -3,7 +3,7 @@ import type { Invoke } from '../actions/invoke'
 import type { PictureCache } from '../actions/picture-cache'
 import { principalOf, type Session } from '../core/actor'
 import type { FileId, ProjectId, UploadId } from '../core/ids'
-import { sizeAsked } from '../core/pictures'
+import { needsSmaller, sizeAsked } from '../core/pictures'
 import { FileIdSchema, ProjectIdSchema, UploadIdSchema, z } from '../core/schema'
 import { type Continuing, whileAllowed } from '../core/streams'
 import { text } from '../core/text'
@@ -66,6 +66,25 @@ export function parseRange(header: string | null, size: number): { start: number
   return start >= size ? 'outside' : { start, end }
 }
 
+/** What keeps every answer about a file's content from being more than that. */
+const guarded = () => ({
+  'content-security-policy': contentPolicy,
+  'x-content-type-options': 'nosniff',
+  'cross-origin-resource-policy': 'same-origin',
+  'referrer-policy': 'no-referrer',
+  vary: 'Cookie, Authorization',
+})
+
+/**
+ * The same address once more. An <img> follows and waits again, the permission is checked again, and a
+ * browser gives up after about twenty.
+ */
+function askAgain(request: Request): Response {
+  const { pathname, search } = new URL(request.url)
+  const headers = { ...guarded(), 'cache-control': 'private, no-store', location: `${pathname}${search}` }
+  return new Response(null, { status: 307, headers })
+}
+
 /**
  * `private, no-cache`: a browser may keep a copy but must ask before each use, and asking checks the
  * permission again. A signed link's answer is not kept at all.
@@ -78,12 +97,8 @@ export function fileResponse(
   const etag = `"${file.sha256}"`
   const shown = opts.inline && inlineTypes.has(file.mime)
   const headers = new Headers({
-    'content-security-policy': contentPolicy,
-    'x-content-type-options': 'nosniff',
-    'cross-origin-resource-policy': 'same-origin',
-    'referrer-policy': 'no-referrer',
+    ...guarded(),
     'cache-control': opts.link ? 'private, no-store' : 'private, no-cache',
-    vary: 'Cookie, Authorization',
     etag,
     'accept-ranges': 'bytes',
   })
@@ -138,12 +153,16 @@ export function fileAnswer(
   if (!size) return original(file)
   return async () => {
     const { pictures, project, asker } = from
-    const picture = await pictures.get({ project, asker, original: file, size, left: request.signal })
+    const got = await pictures.get({ project, asker, original: file, size, left: request.signal })
     // Asked again: the picture took its time, and access may have been taken back meanwhile.
     const now = find()
     if (!now) return fileNotFound()
+    // The original would stay broken on the page, so the page is left waiting instead.
+    if (got.kind === 'coming' && needsSmaller(now.mime)) return askAgain(request)
     return original(
-      picture && now.sha256 === file.sha256 ? { ...picture, ...(now.still && { still: now.still }) } : now,
+      got.kind === 'picture' && now.sha256 === file.sha256
+        ? { ...got.picture, ...(now.still && { still: now.still }) }
+        : now,
     )
   }
 }

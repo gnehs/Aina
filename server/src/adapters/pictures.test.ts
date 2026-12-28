@@ -3,6 +3,8 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SiteOptions } from '../app'
+import type { NodeId, ProjectId } from '../core/ids'
+import { createIsolates } from '../isolate/pool'
 import { smallerMaker } from '../kinds/files/smaller/make'
 import { checkout, createNode, openTo, overview, publish, serveWorld, visitor } from '../testing/apps'
 import { filesClient } from '../testing/files'
@@ -148,6 +150,33 @@ test('access taken back while a picture is being made is not answered with it', 
   w.close()
 })
 
+/** Opens a view link to a page, or with null to the whole library, and asks for small pictures as a guest. */
+async function guestOf(w: World, ann: TestUser, project: ProjectId, page: NodeId | null) {
+  const { links } = await w.ok<{ links: { url: string }[] }>(ann.session, 'links.open', {
+    ...{ projectId: project, nodeId: page, library: page === null },
+  })
+  const post = await w.aina.http().request(`${site}/api/shared/open`, {
+    method: 'POST',
+    headers: { origin: site, 'content-type': 'application/json' },
+    body: JSON.stringify({ secret: links[0]?.url.split('#')[1] }),
+  })
+  const { value } = (await post.json()) as { value: { linkId: string } }
+  const cookie = post.headers.get('set-cookie')?.split(';')[0] ?? ''
+  const path = (file: { id: string }) => `/api/shared/${value.linkId}/files/${file.id}/1?size=small`
+  return { path, get: (file: { id: string }) => w.aina.http().request(`${site}${path(file)}`, { headers: { cookie } }) }
+}
+
+test('a guest whose picture is still being made is asked to ask again', async () => {
+  const { w, ann, project, files } = await setup(held().options)
+  const shown = await files.upload('IMG_0001.HEIC', heic)
+  const guest = await guestOf(w, ann, project, null)
+  const res = await guest.get(shown)
+  // The routes of a link are never kept by anything, private or not.
+  expect(redirected(res)).toEqual({ status: 307, location: guest.path(shown), cache: 'no-store' })
+  expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+  w.close()
+})
+
 test('a guest gets a smaller one of the files their link shows, and of no others', async () => {
   const { w, ann, project, files } = await setup()
   const shown = await files.upload('清水寺.jpg', photo)
@@ -169,18 +198,7 @@ test('a guest gets a smaller one of the files their link shows, and of no others
     ...{ projectId: project, nodeId: page, basis, deletes: blocks.map((b) => b.id) },
     puts: [{ blockId: 'a1', after: null, content: JSON.stringify(picture) }],
   })
-  const { links } = await w.ok<{ links: { url: string }[] }>(ann.session, 'links.open', {
-    ...{ projectId: project, nodeId: page, library: false },
-  })
-  const post = await w.aina.http().request(`${site}/api/shared/open`, {
-    method: 'POST',
-    headers: { origin: site, 'content-type': 'application/json' },
-    body: JSON.stringify({ secret: links[0]?.url.split('#')[1] }),
-  })
-  const { value } = (await post.json()) as { value: { linkId: string } }
-  const cookie = post.headers.get('set-cookie')?.split(';')[0] ?? ''
-  const get = (file: { id: string }) =>
-    w.aina.http().request(`${site}/api/shared/${value.linkId}/files/${file.id}/1?size=small`, { headers: { cookie } })
+  const { get } = await guestOf(w, ann, project, page)
   expect((await get(shown)).headers.get('content-type')).toBe('image/webp')
   const nothing = await answer(await get({ id: `fil_${'0'.repeat(26)}` }))
   expect(nothing[0]).toBe(404)
@@ -193,7 +211,13 @@ test('a guest gets a smaller one of the files their link shows, and of no others
 
 describe('an app', () => {
   test('its page gets a smaller one of what it may read, and nothing of the rest', async () => {
-    const s = serveWorld()
+    // A HEIC is never finished here.
+    const s = serveWorld({
+      pictures: {
+        make: (owner, job) => (readFileSync(job.from).equals(heic) ? new Promise(() => {}) : make(owner, job)),
+        timing: { waitMs: 5_000 },
+      },
+    })
     const w = s.world
     const ann: TestUser = w.user('小安')
     const project = await w.createProject(ann, '旅行')
@@ -210,10 +234,13 @@ describe('an app', () => {
     await openTo(w, ann, project, id, 'members')
     const { live } = await overview(w, ann.session, project, id)
     const page = await visitor(s, w.login(ann.id)).open(live?.url ?? '')
-    const upload = await page.api('files.start_own_upload', { name: 'own.jpg', size: photo.length })
-    const { value } = (await upload.json()) as { value: { uploadId: string } }
-    const sent = await page.ask(`uploads/${value.uploadId}?offset=0`, { method: 'PUT', body: photo })
-    const own = ((await sent.json()) as { value: { id: string } }).value
+    const send = async (name: string, bytes: Buffer) => {
+      const upload = await page.api('files.start_own_upload', { name, size: bytes.length })
+      const { value } = (await upload.json()) as { value: { uploadId: string } }
+      const sent = await page.ask(`uploads/${value.uploadId}?offset=0`, { method: 'PUT', body: bytes })
+      return ((await sent.json()) as { value: { id: string } }).value
+    }
+    const own = await send('own.jpg', photo)
     const get = (file: string, size = '?size=small') => s.fetch(`${page.fileUrl(file, 0)}${size}`)
     const allowed = await get(own.id)
     expect([allowed.status, allowed.headers.get('content-type')]).toEqual([200, 'image/webp'])
@@ -223,8 +250,118 @@ describe('an app', () => {
     expect(await answer(await get(secret.id))).toEqual(nothing)
     // The signature is asked for first, whatever the size.
     expect((await s.fetch(`${page.fileUrl(own.id, 0).replace(/\/\d{13,15}\//, '/1/')}?size=small`)).status).toBe(404)
+    // A picture still being made: asked again, under the headers of the app's files and readable by its page.
+    const coming = await get((await send('own.heic', heic)).id)
+    const address = new URL(coming.url)
+    expect(redirected(coming)).toEqual({
+      status: 307,
+      location: `${address.pathname}${address.search}`,
+      cache: 'private, no-store',
+    })
+    for (const name of [...guards, 'access-control-allow-origin']) {
+      expect([name, coming.headers.get(name)]).toEqual([name, allowed.headers.get(name)])
+    }
     await s.close()
   })
+})
+
+/** The real child, which starts when the test lets it. */
+function held() {
+  const gate = Promise.withResolvers<void>()
+  const options: SiteOptions['pictures'] = {
+    make: async (owner, job) => {
+      await gate.promise
+      return make(owner, job)
+    },
+    timing: { waitMs: 20 },
+  }
+  return { options, go: gate.resolve }
+}
+
+const redirected = (res: Response) => ({
+  status: res.status,
+  location: res.headers.get('location'),
+  cache: res.headers.get('cache-control'),
+})
+const guards = ['content-security-policy', 'x-content-type-options', 'cross-origin-resource-policy', 'referrer-policy']
+
+test('a HEIC that is still being made asks to be asked again; a JPEG is given as it is', async () => {
+  const slow = held()
+  const { w, project, files } = await setup(slow.options)
+  const f = await files.upload('IMG_0001.HEIC', heic)
+  const res = await files.content(f, '?size=small')
+  const location = `/api/files/content/${project}/${f.id}/1?size=small`
+  expect(redirected(res)).toEqual({ status: 307, location, cache: 'private, no-store' })
+  const download = await files.content(f, '?download')
+  for (const name of guards) expect([name, res.headers.get(name)]).toEqual([name, download.headers.get(name)])
+  const jpeg = await files.upload('清水寺.jpg', photo)
+  const whole = await files.content(jpeg, '?size=small')
+  expect([whole.status, Buffer.from(await whole.arrayBuffer()).equals(photo)]).toEqual([200, true])
+  slow.go()
+  let last = res
+  for (let i = 0; i < 20 && last.status === 307; i++) {
+    await Bun.sleep(500)
+    last = await files.content(f, '?size=small')
+  }
+  expect(await kindOf(last)).toMatchObject({ status: 200, type: 'image/webp' })
+  w.close()
+})
+
+test('access taken back while the wait runs out is answered as not there, not asked again', async () => {
+  let take = () => {}
+  const { w, ann, project, files } = await setup({
+    make: () => {
+      take()
+      return new Promise(() => {})
+    },
+    timing: { waitMs: 20 },
+  })
+  const f = await files.upload('IMG_0001.HEIC', heic)
+  const bob = w.user('小博')
+  w.grant(bob, project, 'view', ann)
+  take = () => w.aina.aina.deleteGrant(bob.id, project)
+  expect((await filesClient(w, bob, project).content(f, '?size=small')).status).toBe(404)
+  w.close()
+})
+
+test('a HEIC that cannot be made now is given as it is, never asked again', async () => {
+  const { w, files } = await setup({ make: async () => ({ kind: 'lost', why: 'timeout' }) })
+  const f = await files.upload('IMG_0001.HEIC', heic)
+  for (let i = 0; i < 2; i++) {
+    const res = await files.content(f, '?size=small')
+    expect([res.status, Buffer.from(await res.arrayBuffer()).equals(heic)]).toEqual([200, true])
+  }
+  w.close()
+})
+
+test('a child killed once is not held against the file for good: left alone ten minutes, then made', async () => {
+  const pool = createIsolates()
+  await pool.check()
+  const real = smallerMaker(pool)
+  let tries = 0
+  let ahead = 0
+  const w = createWorld(undefined, {
+    now: () => new Date(Date.now() + ahead),
+    pictures: {
+      make: async (owner, job) => {
+        const going = real(owner, job)
+        if (++tries === 1) {
+          while (pool.processes().length === 0) await Bun.sleep(1)
+          for (const pid of pool.processes()) process.kill(pid, 'SIGKILL')
+        }
+        return going
+      },
+    },
+  })
+  const ann = w.user('小安')
+  const files = filesClient(w, ann, await w.createProject(ann, '旅行'))
+  const f = await files.upload('IMG_0001.HEIC', heic)
+  const type = async () => (await files.content(f, '?size=small')).headers.get('content-type')
+  expect([await type(), await type(), tries]).toEqual(['application/octet-stream', 'application/octet-stream', 1])
+  ahead = 10 * 60_000
+  expect([await type(), tries]).toEqual(['image/webp', 2])
+  pool.stop()
+  w.close()
 })
 
 test('a deleted project takes its pictures with it', async () => {

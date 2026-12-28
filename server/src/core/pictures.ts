@@ -28,6 +28,9 @@ const made: Readonly<Record<string, boolean>> = {
   'image/heic': false,
 }
 
+/** A kind a smaller one is made of that a browser cannot draw as it is. */
+export const needsSmaller = (mime: string) => Object.hasOwn(made, mime) && made[mime] === false
+
 /** Whether a smaller one is made of this file at all. Moving pictures are only known once opened. */
 export function makesSmaller(file: { readonly mime: string; readonly size: number }): boolean {
   const shown = Object.hasOwn(made, file.mime) ? made[file.mime] : undefined

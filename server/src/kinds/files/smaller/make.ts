@@ -34,10 +34,19 @@ export function smallerMaker(pool: Pick<typeof isolates, 'isolate'> = isolates):
   })
   return async (owner, { from, to, side }) => {
     const r = await child.run('smaller', owner, { from, side }, { read: [from], write: to })
-    if (!r.ok) {
-      // The machine's doing, not the picture's: it may well work another time.
-      return r.why === 'busy' || r.why === 'unconfined' ? { kind: 'later' } : { kind: 'original' }
+    if (r.ok) return r.value && (await isMade(to, side)) ? { kind: 'made' } : { kind: 'original' }
+    switch (r.why) {
+      // The picture was never looked at.
+      case 'busy':
+      case 'unconfined':
+        return { kind: 'later' }
+      // Too little memory, a slow start or a busy machine can do this as well as the picture can.
+      case 'crashed':
+      case 'timeout':
+        return { kind: 'lost', why: r.why }
+      case 'failed':
+      case 'too_large':
+        return { kind: 'original' }
     }
-    return r.value && (await isMade(to, side)) ? { kind: 'made' } : { kind: 'original' }
   }
 }
