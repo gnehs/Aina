@@ -1,9 +1,11 @@
 import { fileRefs } from '../../actions/file-refs'
 import { docContent } from '../../actions/kinds'
 import { idPrefix, type NodeId } from '../../core/ids'
+import { languages } from '../../core/languages'
 import { nodesTable } from '../../core/nodes'
 import { maxRowDocs, rowDocTables } from '../../core/row-docs'
 import { z } from '../../core/schema'
+import { inLanguage } from '../../core/speaking'
 import {
   defineTable,
   type Reach,
@@ -30,6 +32,7 @@ import {
   optionColors,
   searchText,
   summaryKinds,
+  titleLine,
   typeSpecs,
   type ViewConfig,
   viewTypes,
@@ -357,10 +360,11 @@ const inTable = ({ table_id }: InTable, to: Reach) => {
  */
 export function rowDocTitle(first: Column | undefined, cells: Cells): string {
   const said = first && first.type !== 'relation' && first.type !== 'file' ? cellText(cells[first.id], first) : ''
-  const line = said.replace(/[\s\p{Cc}]+/gu, ' ').trim()
-  const cut = line.length > 200 ? `${line.slice(0, 199).replace(/[\uD800-\uDBFF]$/, '')}…` : line
-  return cut || text.database.untitledDoc
+  return titleLine(said) || text.database.untitledDoc
 }
+
+/** The title of a blank row is in the language of whoever wrote it, and someone else's write leaves it so. */
+const isUntitled = (title: string) => languages.some((l) => inLanguage(l, () => text.database.untitledDoc) === title)
 
 /** Writes the title where it no longer says what the row does. */
 function retitle(io: SettleWriter, mappings: readonly RowDocRow[]) {
@@ -377,7 +381,8 @@ function retitle(io: SettleWriter, mappings: readonly RowDocRow[]) {
       firsts.set(key, first && toColumn(first))
     }
     const title = rowDocTitle(firsts.get(key), cellsOf(row))
-    if (node.title !== title) io.put(nodesTable, { ...node, title })
+    if (node.title === title || (title === text.database.untitledDoc && isUntitled(node.title))) continue
+    io.put(nodesTable, { ...node, title })
   }
 }
 
@@ -416,12 +421,13 @@ const keepsItsDoc: RowRule<DataRow> = ({ before, after, undoes }, read) => {
 
 const docsIn = oncePer((read: RuleReader, node_id) => read.list(rowDocsTable, { node_id }).length)
 
-/** A row has one document at a time, under its database, and another only once that one is in the trash. */
+/** A row has one document at a time, under its database, and another only once that one is not there. */
 const oneDoc: RowRule<RowDocRow> = ({ before, after, undoes }, read) => {
   if (!after || before?.doc_id === after.doc_id) return null
   if (read.get(nodesTable, { id: after.doc_id })?.parent_id !== after.node_id) return text.database.rules.badRowDoc
   const old = before && read.get(nodesTable, { id: before.doc_id })
-  if (undoes === null && old && old.deleted_at === null) return text.database.rules.rowHasDoc
+  if (undoes === null && old && old.deleted_at === null && old.parent_id === after.node_id)
+    return text.database.rules.rowHasDoc
   return !before && docsIn(read, after.node_id) > maxRowDocs ? text.database.rules.tooManyRowDocs(maxRowDocs) : null
 }
 

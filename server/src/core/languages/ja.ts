@@ -982,6 +982,8 @@ const words = {
       rowDocWritten: 'この本文は作成後に書き込まれているため、作成を取り消せません。代わりに削除してください',
       rowDocTitle: (column: string) =>
         `この文書のタイトルは「${column}」列の値です。テキスト列でもURL列でもないので、データベースで変更してください`,
+      rowDocLongTitle: (column: string) =>
+        `「${column}」列の文字はこのタイトルより長いか、改行が含まれています。データベースで変更してください`,
       lastView: '最後のビューのため、削除できません',
       badTable: 'テーブルの設定が正しくありません',
       noTable: '書き込み先のテーブルはもうありません',

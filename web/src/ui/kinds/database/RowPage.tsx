@@ -5,6 +5,7 @@ import { Button, Loading } from '@aina/ui'
  */
 import './database.css'
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { cellText, titleHolds } from '../../../../../server/src/kinds/database/model'
 import type { NodeId, ProjectId } from '../../../domain'
 import { text } from '../../../text'
 import { RowDocs } from './body'
@@ -21,16 +22,22 @@ import { InProject } from './values'
 
 const t = text.database
 
-type Props = { projectId: ProjectId; databaseId: NodeId; id: string; tableId: string }
+type Props = {
+  projectId: ProjectId
+  databaseId: NodeId
+  id: string
+  tableId: string
+  onTitleShut: (shut: boolean) => void
+}
 
-export default function RowPage({ projectId, databaseId, id, tableId }: Props) {
+export default function RowPage({ projectId, databaseId, id, tableId, onTitleShut }: Props) {
   const tables = useTables(projectId, databaseId)
   const table = tables.status === 'ready' ? tables.list.find((x) => x.id === tableId) : undefined
   if (!table) return null
   return (
     <InProject value={projectId}>
       <RowDocs projectId={projectId} nodeId={databaseId} at={null}>
-        <Fields key={table.id} {...{ projectId, databaseId, table, rowId: id }} />
+        <Fields key={table.id} {...{ projectId, databaseId, table, rowId: id, onTitleShut }} />
       </RowDocs>
     </InProject>
   )
@@ -41,11 +48,13 @@ function Fields({
   databaseId,
   table,
   rowId,
+  onTitleShut,
 }: {
   projectId: ProjectId
   databaseId: NodeId
   table: TableInfo
   rowId: string
+  onTitleShut: (shut: boolean) => void
 }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a table renamed is the same table
   const look = useMemo(() => pageLook(projectId, databaseId, table), [projectId, databaseId, table.id])
@@ -69,6 +78,12 @@ function Fields({
   const field = work.opened?.field ?? null
   const onField = (columnId: string | null) => work.openRow(rowId, columnId ?? undefined)
   const shut = useShutField(list, editor, onField)
+  // The page's name is the first column, where that is something a name can be typed into and says it all.
+  const [first] = columns
+  const nameable = first && (first.type === 'text' || first.type === 'url') ? first : undefined
+  const titleShut = !!row && !!first && !(nameable && titleHolds(cellText(row.cells[nameable.id], nameable)))
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new function at every draw of the page
+  useEffect(() => onTitleShut(titleShut), [titleShut])
 
   if (state.phase === 'loading') return <Loading of="text">{text.main.loading}</Loading>
   if (state.phase === 'failed')
@@ -81,9 +96,8 @@ function Fields({
       </p>
     )
   if (!row) return null
-  // The page's name is the first column, where that is something a name can be typed into.
-  const [first] = columns
-  const shown = first && (first.type === 'text' || first.type === 'url') ? columns.slice(1) : columns
+  // A name the page cannot be typed over has its field here, to be changed in.
+  const shown = nameable && !titleShut ? columns.slice(1) : columns
   return (
     <section className="db-row-page" aria-label={t.row.fields}>
       <div className="db-row-page-status">

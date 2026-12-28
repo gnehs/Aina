@@ -835,6 +835,7 @@ const words = {
       tooManyRowDocs: (n: number) => `一个数据库最多 ${n} 份正文`,
       rowDocWritten: '这份正文在创建之后又有人写了东西，不能当作没创建过。请改用删除',
       rowDocTitle: (column: string) => `这份文档的标题是“${column}”列的值，它不是文字或网址列，要在数据库里改`,
+      rowDocLongTitle: (column: string) => `“${column}”列的文字比这个标题长，或有换行，要在数据库里改`,
       lastView: '这是最后一个视图，不能删除',
       badTable: '数据表的设置不正确',
       noTable: '要写入的数据表已经不存在',

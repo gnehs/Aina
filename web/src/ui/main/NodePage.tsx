@@ -1,4 +1,5 @@
 import { Loading } from '@aina/ui'
+import { useState } from 'react'
 import { isNodeKind, isReadOnly, nodeKey, type Project, type TreeNode } from '../../domain'
 import { text } from '../../text'
 import { fillsMain, kindViews, rowPage } from '../kinds/registry'
@@ -9,6 +10,8 @@ import { writeIn } from './writing'
 export function NodePage({ node, project }: { node: TreeNode; project: Project }) {
   const readOnly = isReadOnly(project)
   const view = isNodeKind(node.kind) ? kindViews[node.kind] : null
+  /** The row whose first column says more than a title can, which the row's fields find out. */
+  const [namedInDatabase, setNamedInDatabase] = useState<string>()
 
   if (view && fillsMain(node.kind)) {
     return (
@@ -36,7 +39,7 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
       <PageTitle
         rowKey={nodeKey(node.id)}
         name={node.title}
-        canRename={!readOnly}
+        canRename={!readOnly && !(node.row && node.row.id === namedInDatabase)}
         onEnterNew={() => writeIn(node.id)}
       />
       {node.row && node.parentId ? (
@@ -44,7 +47,12 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
           key={node.row.id}
           of={rowPage}
           fallback={null}
-          props={{ projectId: node.projectId, databaseId: node.parentId, ...node.row }}
+          props={{
+            projectId: node.projectId,
+            databaseId: node.parentId,
+            ...node.row,
+            onTitleShut: (shut) => setNamedInDatabase(shut ? node.row?.id : undefined),
+          }}
         />
       ) : null}
       {view ? (

@@ -6,6 +6,9 @@ import type { Outcome } from '../../core/errors'
 import { type NodeId, newId, type ProjectId } from '../../core/ids'
 import { nodesTable } from '../../core/nodes'
 import { maxRowDocs } from '../../core/row-docs'
+import { inLanguage } from '../../core/speaking'
+import { dataPaths } from '../../store/paths'
+import { openDb } from '../../store/sqlite'
 import { cleanupTempDirs } from '../../testing/tmp'
 import { createWorld, everyChange, type TestUser, type World } from '../../testing/world'
 import { firstTableId } from './ids'
@@ -221,6 +224,67 @@ describe('when it is there', () => {
   })
 })
 
+describe('a body that came out from under its database', () => {
+  test('is an ordinary document, and the row can have another', async () => {
+    const t = await setup()
+    const rowId = await t.addRow()
+    const old = await t.addDoc(rowId)
+    const point = await t.w.ok<{ id: string }>(t.ann.session, 'timemachine.create_restore_point', {
+      projectId: t.projectId,
+    })
+    await t.ok('tree.delete_node', { nodeId: t.nodeId })
+    // Its database is in the trash, so it comes back at the top level.
+    await t.ok('timemachine.restore_node', { pointId: point.id, nodeId: old })
+    await t.ok('tree.restore_node', { nodeId: t.nodeId })
+    expect((await t.tree()).tree.find((n) => n.id === old)).toMatchObject({ parentId: null })
+    expect((await t.query()).rows[0]).not.toHaveProperty('docId')
+    const next = await t.addDoc(rowId, '重寫的')
+    expect((await t.query()).rows[0]?.docId).toBe(next)
+    expect(value<{ markdown: string }>(await t.read(old)).markdown).toContain('第一次讀')
+    expect(value<{ row?: object }>(await t.read(old)).row).toBeUndefined()
+    t.w.close()
+  })
+})
+
+describe('a project from before rows had documents', () => {
+  test('opens with what was under a database as it was, and its restore points read and restore', async () => {
+    const t = await setup()
+    const rowId = await t.addRow()
+    const under = await t.ok<{ id: string }>('tree.create_node', { parentId: t.nodeId, kind: 'doc', title: '舊筆記' })
+    await t.ok('doc.insert_blocks', { nodeId: under.id, afterBlockId: null, markdown: '原本的內容' })
+    // The project's file as the version before left it.
+    const file = dataPaths(t.w.dir).project(t.projectId).dataDb
+    const db = openDb(file)
+    db.exec(`DROP TABLE _aina_row_docs;
+      DELETE FROM _aina_migrations WHERE set_name = 'project.database' AND version = 2`)
+    db.close()
+    const point = await t.w.ok<{ id: string }>(t.ann.session, 'timemachine.create_restore_point', {
+      projectId: t.projectId,
+    })
+
+    t.w.reopen()
+    const session = t.w.humanSession(t.ann.id)
+    const node = (await t.tree(session)).tree.find((n) => n.id === under.id)
+    expect(node).toMatchObject({ parentId: t.nodeId, title: '舊筆記' })
+    expect(node?.row).toBeUndefined()
+    const read = async () => value<{ markdown: string }>(await t.read(under.id, session)).markdown
+    expect(await read()).toContain('原本的內容')
+    expect((await t.query(session)).rows.map((r) => r.rowId)).toEqual([rowId])
+
+    const at = { projectId: t.projectId, pointId: point.id }
+    const then = await t.w.ok<{ tree: { id: string }[] }>(session, 'timemachine.tree_at', at)
+    expect(then.tree.map((n) => n.id)).toContain(under.id)
+    await t.ok('database.add_doc', { nodeId: t.nodeId, rowId }, session)
+    await t.ok('database.write_rows', { nodeId: t.nodeId, deletes: [rowId] }, session)
+    await t.ok('tree.delete_node', { nodeId: under.id }, session)
+    await t.ok('timemachine.restore_node', { pointId: point.id, nodeId: t.nodeId }, session)
+    await t.ok('timemachine.restore_node', { pointId: point.id, nodeId: under.id }, session)
+    expect((await t.query(session)).rows.map((r) => r.rowId)).toEqual([rowId])
+    expect(await read()).toContain('原本的內容')
+    t.w.close()
+  })
+})
+
 describe('what is on screen hears of it', () => {
   test('a document going to the trash is news of its database, for the apps that read its rows', async () => {
     const t = await setup()
@@ -362,6 +426,36 @@ describe('the title is the first column', () => {
     expect(await t.titleOf(docId)).toBe('小安')
     await t.ok('database.change_schema', { nodeId: t.nodeId, ops: [{ op: 'delete', column: '作者' }], discard: true })
     expect(await t.titleOf(docId)).toBe('京都散步')
+    t.w.close()
+  })
+
+  test('a title that says less than the cell is not written over it', async () => {
+    const t = await setup()
+    for (const long of ['甲'.repeat(300), '第一行\n第二行']) {
+      const rowId = await t.addRow({ 名稱: long })
+      const docId = await t.addDoc(rowId)
+      const shown = (await t.titleOf(docId)) ?? ''
+      expect(said(await t.invoke('tree.rename_node', { nodeId: docId, title: `${shown.slice(0, 20)}改` }))).toContain(
+        '要在資料庫裡改',
+      )
+      expect((await t.query()).rows.find((r) => r.rowId === rowId)?.cells.名稱).toBe(long)
+    }
+    t.w.close()
+  })
+
+  test('the name of a blank row stays in the language it was given in, whoever writes next', async () => {
+    const t = await setup()
+    const rowId = await t.addRow({})
+    const docId = await t.addDoc(rowId)
+    expect(await t.titleOf(docId)).toBe('未命名')
+    const columns = { nodeId: t.nodeId, ops: [{ op: 'add', name: '備註', type: 'text' }] }
+    await inLanguage('en', () => t.ok('database.change_schema', columns))
+    await inLanguage('en', () =>
+      t.ok('database.write_rows', { nodeId: t.nodeId, rows: [{ rowId, cells: { 備註: 'a' } }] }),
+    )
+    expect(await t.titleOf(docId)).toBe('未命名')
+    await t.ok('database.write_rows', { nodeId: t.nodeId, rows: [{ rowId, cells: { 名稱: '嵐山' } }] })
+    expect(await t.titleOf(docId)).toBe('嵐山')
     t.w.close()
   })
 

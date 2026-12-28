@@ -1001,6 +1001,8 @@ const words = {
         'Something was written in this document after it was made, so its making can’t be undone. Delete it instead',
       rowDocTitle: (column: string) =>
         `The title of this document is the value of “${column}”, which is not a text or URL column. Change it in the database`,
+      rowDocLongTitle: (column: string) =>
+        `The text in “${column}” is longer than this title, or has line breaks. Change it in the database`,
       lastView: 'This is the last view, so it can’t be deleted',
       badTable: 'The settings of the table aren’t valid',
       noTable: 'The table to write to no longer exists',

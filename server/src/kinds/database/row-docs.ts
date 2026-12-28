@@ -7,6 +7,7 @@ import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema
 import { text } from '../../core/text'
 import { addNode } from '../../tree/actions'
 import { databaseNode, findTable, loadColumns, tableIn } from './load'
+import { cellText, titleHolds } from './model'
 import { writeRows } from './rows'
 import { cellsOf, dbRowsTable, rowDocsTable, rowDocTitle } from './tables'
 
@@ -22,13 +23,13 @@ function rowOf(view: ReadView, nodeId: NodeId, rowId: string) {
   return row && table ? { row, table } : fail.notFound()
 }
 
-/** The one it has, unless that is in the trash, where another can take its place. */
+/** The one it has, unless that is in the trash or no longer under the database, where another takes its place. */
 function refuseSecond(view: ReadView, nodeId: NodeId, rowId: string) {
   const had = view.get(rowDocsTable, { node_id: nodeId, row_id: rowId })
   if (!had) return
   // Its id is blank for a reader who may not see it, and then there is nothing to say of it.
   const node = had.doc_id ? view.storedNode(had.doc_id as NodeId) : null
-  if (node?.deleted_at) return
+  if (node && (node.deleted_at || node.parent_id !== nodeId)) return
   fail.notAllowed(node ? text.database.rules.rowDocIs(node.id) : text.database.rules.rowHasDoc)
 }
 
@@ -74,6 +75,9 @@ export function renameRowDoc(tx: WriteTx, { databaseId, tableId, rowId }: RowDoc
     first?.type === 'text' || first?.type === 'url'
       ? first
       : fail.notAllowed(text.database.rules.rowDocTitle(first?.name ?? ''))
+  const row = tx.get(dbRowsTable, { node_id: databaseId, row_id: rowId })
+  const said = row ? cellText(cellsOf(row)[column.id], column) : ''
+  if (!titleHolds(said)) fail.notAllowed(text.database.rules.rowDocLongTitle(column.name))
   const rows = [{ rowId, cells: { [column.id]: title } }]
   const { log } = writeRows(tx, table, { rows, deletes: [], addOptions: false })
   log.write(tx)

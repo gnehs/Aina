@@ -21,9 +21,14 @@ export const kindViews: Record<NodeKind, Chunk> = {
 }
 
 /** A row's columns, above its document. It comes with the database's chunk, so an ordinary doc pays nothing. */
-export const rowPage = chunk<{ projectId: ProjectId; databaseId: NodeId; id: string; tableId: string }>(
-  () => import('./database/RowPage'),
-)
+export const rowPage = chunk<{
+  projectId: ProjectId
+  databaseId: NodeId
+  id: string
+  tableId: string
+  /** Whether the page's title can be typed over, which the columns say. */
+  onTitleShut: (shut: boolean) => void
+}>(() => import('./database/RowPage'))
 
 /** What a kind adds to the details column. Most add nothing. */
 export const kindDetails: Partial<Record<NodeKind, Chunk>> = {

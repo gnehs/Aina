@@ -607,6 +607,15 @@ export function readCell(raw: unknown, column: Column): Read {
 export const cellText = (value: CellValue | undefined, column: Column): string =>
   value === undefined ? '' : typeSpecs[column.type].text(value, column)
 
+/** A cell's words as the title of the row's document: on one line, and no longer than 200. */
+export function titleLine(said: string): string {
+  const line = said.replace(/[\s\p{Cc}]+/gu, ' ').trim()
+  return line.length > 200 ? `${line.slice(0, 199).replace(/[\uD800-\uDBFF]$/, '')}…` : line
+}
+
+/** Whether the title says all the cell does, so that naming the document loses nothing of it. */
+export const titleHolds = (said: string): boolean => said.trim() === '' || titleLine(said) === said.trim()
+
 /** What a search finds a row by. Option ids are left out: what an option says is searched on its column. */
 export const searchText = (cells: Cells): string =>
   Object.values(cells)

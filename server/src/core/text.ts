@@ -841,6 +841,7 @@ const words = {
       tooManyRowDocs: (n: number) => `一個資料庫最多 ${n} 份內文`,
       rowDocWritten: '這份內文在建立之後又有人寫了東西，不能當作沒建立過。請改用刪除',
       rowDocTitle: (column: string) => `這份文件的標題是「${column}」欄的值，它不是文字或網址欄，要在資料庫裡改`,
+      rowDocLongTitle: (column: string) => `「${column}」欄的文字比這個標題長，或有換行，要在資料庫裡改`,
       lastView: '這是最後一個版面，不能刪除',
       badTable: '資料表的設定不正確',
       noTable: '要寫入的資料表已經不存在',
