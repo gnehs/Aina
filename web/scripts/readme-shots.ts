@@ -275,7 +275,7 @@ async function takeIn(l: Language) {
 
     const phone = await browser.newContext({
       ...base,
-      viewport: { width: 390, height: 760 },
+      viewport: { width: 390, height: 640 },
       isMobile: true,
       hasTouch: true,
       storageState: await context.storageState(),
@@ -355,11 +355,14 @@ const root = document.getElementById('root')
 if (root) createRoot(root).render(<Budget />)
 `,
     )
-    writeFileSync(join(clone, folder, 'aina.json'), ainaJson({ read: [expenses, budgets] }))
+    writeFileSync(
+      join(clone, folder, 'aina.json'),
+      ainaJson({ read: [expenses, budgets], look: { style: 'tool', color: 'green' } }),
+    )
     await git('-C', clone, 'commit', '-qam', say.budget.旅行預算)
     await git('-C', clone, 'push', 'origin', 'main')
     const wide = await context.newPage()
-    await wide.setViewportSize({ width: 1280, height: 900 })
+    await wide.setViewportSize({ width: 1280, height: 740 })
     await wide.goto(await openedAt(app, 2))
     await wide.frameLocator('iframe').getByText('$21,600').waitFor()
     await wide.waitForTimeout(700)
@@ -417,7 +420,7 @@ if (root) createRoot(root).render(<Budget />)
         { png: doc, css: 'left:48px; top:48px; width:880px' },
         { png: calendar, css: 'right:48px; bottom:40px; width:820px' },
       ]),
-      put('apps', 700, [
+      put('apps', 590, [
         { png: budget, css: 'left:48px; top:36px; width:890px' },
         { png: today, css: 'right:48px; bottom:36px; width:310px; border-radius:24px' },
       ]),
