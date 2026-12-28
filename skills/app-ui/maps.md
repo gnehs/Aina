@@ -28,6 +28,7 @@ pnpm add -D @types/leaflet@1.9.23
 - 用 `aina-dev` 看的時候，讀的是最後推上去那一版的 `maps`，新加的地圖要先推一次。
 - 推上去就開始下載。沒準備好以前 `useMap()` 是 `preparing`，一定要有這個畫面；`failed` 時把 `message` 顯示出來。
 - 左下角或右下角的 `© OpenStreetMap` 要一直看得到，這是地圖資料的授權條件。
+- 自己寫地圖時，`leafletLayer()` 之後一定要設 `layer.labelers.maxLabeledTiles = 1024`，再 `addTo`。預設的 16 在大一點的畫面不夠用，來回縮放會讓整個分頁卡死。`levelDiff: 0` 更容易遇到。
 - 標記用 `L.circleMarker`。`L.marker` 預設的圖示是另外的圖片檔，不會出現。
 - 地名的語言是 `lang`：`zh-Hant`、`zh-Hans`、`en`、`ja`。
 - 地圖是下載當時的樣子，超過一個月、有人在用時會在背後換新。找不到剛開的店是正常的。
@@ -37,4 +38,5 @@ pnpm add -D @types/leaflet@1.9.23
 
 - 「這台 Aina 沒有切地圖的工具」或「管理員關掉了內建地圖」：告訴使用者，請伺服器的管理員處理。
 - 「連不到地圖資料的網站」：伺服器連不出去，過一下重新整理。
+- 縮放時整個分頁沒有反應：少了 `maxLabeledTiles` 那一行。
 - 地圖是空白或跑到海上：`bbox` 或地點的經緯度寫反了。

@@ -70,6 +70,9 @@ function Area({ name }: { name: string }) {
           // この著作権表示は必ず見えるようにします。
           attribution: '© OpenStreetMap',
         })
+        // パッケージが地名を覚えておくのはデータ16枚分だけです。画面が大きいと足りず、拡大と縮小を繰り返すと
+        // 地名の配置が終わらなくなり、タブが固まります。この行は消さないでください。
+        layer.labelers.maxLabeledTiles = 1024
         layer.addTo(view)
         for (const place of places) {
           L.circleMarker(place.at, { radius: 7 }).bindTooltip(place.name, { permanent: true }).addTo(view)

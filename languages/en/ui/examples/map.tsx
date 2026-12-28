@@ -70,6 +70,9 @@ function Area({ name }: { name: string }) {
           // This credit has to be visible.
           attribution: '© OpenStreetMap',
         })
+        // The package keeps the place names of only 16 pieces of data. A larger view needs more: zooming in and out then
+        // lays them out again without end and freezes the tab. Keep this line.
+        layer.labelers.maxLabeledTiles = 1024
         layer.addTo(view)
         for (const place of places) {
           L.circleMarker(place.at, { radius: 7 }).bindTooltip(place.name, { permanent: true }).addTo(view)

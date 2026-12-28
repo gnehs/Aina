@@ -70,6 +70,8 @@ function Area({ name }: { name: string }) {
           // 這行版權標示一定要看得到。
           attribution: '© OpenStreetMap',
         })
+        // 套件只記得 16 塊資料的地名，畫面大一點就不夠：來回縮放時會一直重排，整個分頁卡死。這行不能省。
+        layer.labelers.maxLabeledTiles = 1024
         layer.addTo(view)
         for (const place of places) {
           L.circleMarker(place.at, { radius: 7 }).bindTooltip(place.name, { permanent: true }).addTo(view)

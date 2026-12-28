@@ -28,6 +28,7 @@ pnpm add -D @types/leaflet@1.9.23
 - Under `aina-dev` the page gets the `maps` of the version pushed last, so push once after adding a map.
 - The download starts when you push. Until it is done `useMap()` is `preparing`, so the page must have that state; on `failed`, show `message`.
 - `© OpenStreetMap` in the corner has to stay visible. It is a condition of the licence of the map data.
+- In a map of your own, always set `layer.labelers.maxLabeledTiles = 1024` after `leafletLayer()` and before `addTo`. The default of 16 is too few for a larger view, and zooming in and out then freezes the whole tab. `levelDiff: 0` makes it more likely.
 - Mark places with `L.circleMarker`. The default icon of `L.marker` is a separate picture file and does not show up.
 - `lang` is the language of the place names: `zh-Hant`, `zh-Hans`, `en`, `ja`.
 - The map is as it was when downloaded. After a month, a map in use is replaced in the background. A shop that has just opened may be missing.
@@ -37,4 +38,5 @@ pnpm add -D @types/leaflet@1.9.23
 
 - “This Aina has no tool to cut maps with” or “An admin switched the built-in maps off”: tell the user, who can ask the admin of the server.
 - “The site of the map data can’t be reached”: the server cannot connect out. Reload a little later.
+- The whole tab stops responding while zooming: the `maxLabeledTiles` line is missing.
 - The map is blank or out at sea: longitude and latitude are swapped, in `bbox` or in a place.
