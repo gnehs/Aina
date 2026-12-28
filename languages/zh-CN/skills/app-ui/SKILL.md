@@ -14,6 +14,20 @@ description: APP 的画面怎么做：有哪些组件、版面怎么排、每个
 | 合计、图表和预算的完整一页 | 附件 [dashboard.tsx](dashboard.tsx) |
 | 地图 | 附件 [maps.md](maps.md)，范例是 [map.tsx](map.tsx)。不用装东西，也不用写 `sites` |
 
+## 选风格
+
+写程序之前先选，写在 `aina.json` 的 `look`。看人打开它要做什么：
+
+| 这个 APP 是 | `style` |
+|---|---|
+| 会一直回来做事的：记账、库存、名单、预订 | `tool` |
+| 拿来读的：行程、食谱、笔记、作品集 | `story` |
+| 邀请和活动：派对、展览、报名 | `poster` |
+
+- 分不出来就用 `tool`。
+- 一个画面要对照很多条数据，加 `"density": "compact"`。内容少、慢慢看的用 `roomy`。其他不用写。
+- `story` 和 `poster` 有主图时放 `Page` 的 `cover`。没有合适的图就不要给，不要拿不相干的图充数。
+
 ## 选组件
 
 | 要做什么 | 用 |
@@ -30,6 +44,7 @@ description: APP 的画面怎么做：有哪些组件、版面怎么排、每个
 | 在列表上直接改数量 | `NumberStepper` 加 `onSave`，放在 `ListItem` 的 `actions` |
 | 一个人或一张单里有好几样东西 | 每条一张 `Card`，里面用 `DetailList`，一样一行，最后是合计。不要串成一行小字 |
 | 一条的明细、小计、送出前再看一次 | `DetailList`。很多条用 `Table` |
+| 按一条看明细，看完接着看下一条 | `ListItem` 或 `Table` 的行按了才放 `Detail`，包在 `Aside` 里。宽屏幕排在列表旁边 |
 | 做到第几步 | `Steps` |
 | 要填好几类东西：预约、报名、申请 | 分成几步，一步只问一类，最后一步用 `DetailList` 列出全部。上面放 `Steps` |
 | 不是每个人都要看的长文字 | `Collapsible` |

@@ -26,12 +26,13 @@ import {
 } from '../core/apps'
 import type { AppStanding } from '../core/automation'
 import type { PicturedActor } from '../core/avatar'
-import { colorOf, coverFile, coverPictures, type OwnCover } from '../core/covers'
+import { colorsOf, coverFile, coverPictures, type OwnCover } from '../core/covers'
 import { type DrawProblem, drawingLimits } from '../core/drawing'
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type AgentId, type BuildId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
 import { publishLink } from '../core/links'
+import type { Look } from '../core/looks'
 import { requestIn } from '../core/notices'
 import { Picture } from '../core/picture'
 import type { Tell } from '../core/push'
@@ -62,7 +63,7 @@ import { pkt } from './pktline'
 import { isNewer, othersBackFrom, upgradeOf, writesSince } from './published'
 import { inspect } from './receive'
 import { type AppRun, addLeftOut, addRun, isLeftOut, type LeftOut, listRuns, runLimits } from './runs'
-import { folderHash, type RepoFile, templateFor } from './template'
+import { isUntouched, type RepoFile, templateFor } from './template'
 
 const t = text.apps
 type AppRow = { readonly node_id: string; readonly dir: string; readonly live: string | null }
@@ -223,9 +224,15 @@ export function createApps(deps: AppDeps) {
     build: ReadyBuild | null,
   ): CoverOf => ({
     project: h.project.id,
-    ...{ title, icon, color: colorOf(id as NodeId, build?.manifest.cover), wish: build?.manifest.cover },
+    ...{ title, icon, color: colorsOf(id as NodeId, build?.manifest).cover, wish: build?.manifest.cover },
     own: build?.ownCover ? { ...build.ownCover, path: builds.coverPath(storeOf(h), build.id) } : null,
   })
+
+  /** null: an app without one, whose pages stay as they are. */
+  const pageLookOf = (node: NodeId, { manifest }: ReadyBuild): Look | null =>
+    manifest.look
+      ? { style: manifest.look.style, density: manifest.look.density ?? null, color: colorsOf(node, manifest).page }
+      : null
 
   const coverSays = (p: DrawProblem): string => ('what' in p ? t.build.cover[p.why](p.what) : t.build.cover[p.why])
   /**
@@ -721,7 +728,7 @@ export function createApps(deps: AppDeps) {
           issues: latest.issues.map((i) => ({ ...i, text: issueLine(i) })),
         },
         /** Nobody has written anything yet: the newest build is of what Aina put in. */
-        untouched: latest?.input.startsWith(`${folderHash(app.dir)}:`) ?? false,
+        untouched: latest ? isUntouched(latest.input.split(':')[0] ?? '', app.dir) : false,
         live: live && {
           ...describeBuild(live, who),
           url: `${deps.siteUrl()}${pathOf({ label, at: { kind: 'live' } })}`,
@@ -1012,7 +1019,7 @@ export function createApps(deps: AppDeps) {
       const [after, before] = await sourcesAt(h, nodeId, from === null ? [to] : [to, from])
       if (!after) continue
       // Another app's code, or a page that nobody has written yet.
-      if (before?.asked === after.asked || after.folder === folderHash(app.dir)) continue
+      if (before?.asked === after.asked || isUntouched(after.folder, app.dir)) continue
       const latest = builds.latest(storeOf(h), nodeId)
       // Its errors were said already. One that waits is built later, which puts nothing live.
       if (!latest || !isReady(latest)) {
@@ -1227,6 +1234,7 @@ export function createApps(deps: AppDeps) {
       title: node.title,
       icon: node.icon,
       cover: coverOf(h, node, found),
+      look: pageLookOf(nodeId, found),
       folder: folderOf(app),
       build: found,
       file: (path: string) => builds.file(store, found.id, path),

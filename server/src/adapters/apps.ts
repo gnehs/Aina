@@ -9,7 +9,7 @@ import type { MapCache } from '../actions/map-cache'
 import type { PictureCache } from '../actions/picture-cache'
 import type { DevServers, Unsaid } from '../actions/terminal-dev'
 import { devStart, forPage, isDevProtocol } from '../apps/dev'
-import { appPicture } from '../apps/picture'
+import { appDrawing, appPicture } from '../apps/picture'
 import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
 import type { Limits } from '../auth/limits'
@@ -361,6 +361,7 @@ export function createAppSite(deps: {
       nonce,
       meta: { ...opened.keys, base: ground.base, now: pages.now() },
       shared: sharedOf(app, place, ground.origin),
+      look: app.look && { ...app.look, icon: appDrawing(app.icon) },
     })
     const policy = appPolicy(ground, app.sites, deps.siteHosts(), nonce ?? undefined)
     return { body: html(page, 200), policy, build: app.build }

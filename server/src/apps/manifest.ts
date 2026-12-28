@@ -1,5 +1,6 @@
 import { type AppManifest, type BuildIssue, maxSites, outsideHost } from '../core/apps'
 import { type CoverWish, coverColorNames, coverLength, coverLimits, coverTemplates } from '../core/covers'
+import { lookDensities, lookStyles } from '../core/looks'
 import { type MapArea, mapLimits, readMapArea } from '../core/maps'
 import { explainIssues, NodeIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
@@ -21,6 +22,13 @@ export const ManifestSchema = z.strictObject({
   connect: ConnectSchema,
   /** Each entry is read by `readMapArea`, which says better what is wrong. */
   maps: z.record(z.string(), z.unknown()).default({}),
+  look: z
+    .strictObject({
+      style: z.enum(lookStyles),
+      density: z.enum(lookDensities).optional(),
+      color: z.enum(coverColorNames).optional(),
+    })
+    .optional(),
   cover: z
     .strictObject({
       template: z.enum(coverTemplates).optional(),
@@ -61,7 +69,7 @@ export function readManifest(file: string, source: string | null, view: ReadView
       issues: explainIssues(parsed.error.issues).map((i) => issue(t.manifestShape(i.path, i.message))),
     }
   }
-  const { read, write, files, sites } = parsed.data
+  const { read, write, files, sites, look } = parsed.data
   const lines = source.split('\n')
   const at = (id: string) => lines.findIndex((l) => l.includes(id)) + 1
   const connected = readConnect(parsed.data.connect)
@@ -105,6 +113,12 @@ export function readManifest(file: string, source: string | null, view: ReadView
   const manifest = { read: unique(read), write: unique(write), files, sites: unique(sites) }
   return {
     ok: true,
-    manifest: { ...manifest, ...(connect && { connect }), ...(declared.length && { maps }), ...(cover && { cover }) },
+    manifest: {
+      ...manifest,
+      ...(connect && { connect }),
+      ...(declared.length && { maps }),
+      ...(cover && { cover }),
+      ...(look && { look }),
+    },
   }
 }

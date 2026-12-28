@@ -29,6 +29,7 @@ Don’t rename the folder `apps/<name>/`. The platform uses that name to find th
   "sites": [],
   "connect": {},
   "maps": {},
+  "look": { "style": "tool" },
   "cover": {}
 }
 ```
@@ -39,6 +40,7 @@ Don’t rename the folder `apps/<name>/`. The platform uses that name to find th
 - `sites` are the external sites the screens connect to. See the next section. Leave it empty if there are none.
 - `maps` are the areas the screens show a map of, such as `{ "area": { "bbox": [135.72, 34.95, 135.79, 35.02] } }` (west, south, east, north: longitude first). Aina downloads them itself, with nothing to add to `sites`. `maps.md` of the `app-ui` skill shows how.
 - `connect` are the services the backend connects to. See “Backend”. Leave it empty if there’s no backend.
+- `look` is the style, spacing and color of the screens. See “Screens”.
 - `cover` is the cover and its color. It’s optional. See “Cover”.
 
 ## Connecting to external sites
@@ -333,6 +335,12 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 Use the components of `@aina/ui`. Don’t write your own buttons, forms, dialogs, tables or charts. They’re the same ones Aina itself uses, and they already work in dark mode, on phones, with a keyboard and with screen readers. The list of components and a complete example of a dashboard are attached to `app-ui` in `read_skill`. Every prop is described in `types/aina-ui.d.ts`.
 
 - Put everything in a `Page`. The styles load by themselves, so you don’t import any CSS for them.
+- How it looks is set by `look` in `aina.json`, such as `{ "style": "tool", "density": "compact", "color": "teal" }`. The skill `app-ui` says how to choose.
+  - `style` is required: `tool`, `story` or `poster`. `density` can be `compact` or `roomy`. Leave it out for normal spacing.
+  - `color` takes the same names as in “Cover”, and no color codes. Without it, the app uses `cover.color`. Without either, Aina picks one color and keeps it.
+  - Once you’ve chosen, don’t write your own colors, text sizes or spacing. That way, changing `look` changes the whole app.
+  - An older app without `look` stays as it is. Adding it changes the layout, so only add it when people want a different look.
+  - It changes when the version goes live. `aina-dev` uses the `look` of the newest version that was built, so push first when you change it.
 - Icons: for buttons and actions, use `import { Plus } from 'lucide-react'`. For an icon that stands for a thing (a category, a place, a row in a list), use `<AinaIcon name="map-point" />` from `@aina/ui`. The names are the same as those of project icons. Put icons straight into components, without giving a size. Don’t make icons or the lines in them lighter with `opacity`. Use `var(--aina-icon)`.
 - In your own CSS, use the `--aina-` variables: `--aina-ink`, `--aina-ink-muted`, `--aina-paper`, `--aina-line`, `--aina-accent`, `--aina-danger`, `--aina-space-1` to `5`, `--aina-radius-s`, `m`, `l`. They change by themselves in dark mode. Don’t start class names with `aina-`.
 - Light and dark mode follow Aina. Don’t build your own switch.
@@ -341,7 +349,7 @@ Use the components of `@aina/ui`. Don’t write your own buttons, forms, dialogs
 
 ## Cover
 
-Every app has a cover of 1200×630. It shows on the project’s page and in the preview of a shared link. You don’t have to write anything: Aina draws one from the name, the icon and a fixed color. The icon on a phone’s home screen has the same color.
+Every app has a cover of 1200×630. It shows on the project’s page and in the preview of a shared link. You don’t have to write anything: Aina draws one from the name, the icon and the color of `look`. The icon on a phone’s home screen has the same color.
 
 To change it, add `cover` to `aina.json`. Every part is optional:
 
@@ -350,7 +358,7 @@ To change it, add `cover` to `aina.json`. Every part is optional:
 ```
 
 - `template`: `bold` (dark, with a large icon; the default), `plain` (light) or `points` (lists the highlights on the right). If you write `points`, the third one is used.
-- `color` is one of: {{coverColors}}. Choose one that fits the subject. Color codes don’t work.
+- `color` is one of: {{coverColors}}. Choose one that fits the subject. Color codes don’t work. Only write it if the cover should have another color than the screens.
 - `line` is one sentence about the app, at most {{coverLine}} characters long. `points` are at most {{coverPoints}} short phrases of {{coverPoint}} characters each. A Latin letter, a digit or a space counts as half a character, so twice as many fit.
 - **The cover is public**: anyone with the shared link sees it, and so do chat apps. Say what the app does. Leave out anything from the data, names of people and amounts of money.
 - The cover belongs to a version and changes when that version goes live. After you push, call `get_app` with `"cover": "preview"` to see it.

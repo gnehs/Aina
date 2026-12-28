@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from 'bun:test'
 import { connect } from 'node:net'
 import type { NodeId, ProjectId } from '../core/ids'
+import type { LookWish } from '../core/looks'
 import { TerminalFailure } from '../terminal/protocol'
 import {
   type Checkout,
@@ -76,8 +77,8 @@ function unread(path: string) {
   return seen
 }
 /** Pushes a version that reads these. */
-async function declare(read: readonly NodeId[], sites: readonly string[] = []) {
-  repo.write({ [`apps/${own.split('/')[2]}/aina.json`]: JSON.stringify({ read, write: read, sites }) })
+async function declare(read: readonly NodeId[], sites: readonly string[] = [], look?: LookWish) {
+  repo.write({ [`apps/${own.split('/')[2]}/aina.json`]: JSON.stringify({ read, write: read, sites, look }) })
   const pushed = await repo.push('改宣告')
   if (pushed.code !== 0) throw new Error(pushed.out)
 }
@@ -148,6 +149,16 @@ test('a developer sees it in the same confinement as a build, reading only', asy
   // Opened by itself it is in Aina's own page around apps, like any other.
   const alone = await browser(bo).request(dev, { headers: says.opening })
   expect(await alone.text()).toContain(`<iframe`)
+})
+
+test('it has the look of the newest version that was built, which nobody has to have put live', async () => {
+  const marks = async (path: string) => (await browser(bo).open(path)).body.match(/<html[^>]*>/)?.[0]
+  expect(await marks(dev)).toBe('<html lang="zh-Hant-TW">')
+  await declare([list], [], { style: 'story', color: 'sky' })
+  const newest = '<html lang="zh-Hant-TW" data-aina-look="story" data-aina-color="sky">'
+  expect(await marks(dev)).toBe(newest)
+  expect(await marks(own)).toBe('<html lang="zh-Hant-TW">')
+  await declare([list])
 })
 
 test('its modules come under a key, each after what closes WebRTC, and lead to the others under it', async () => {

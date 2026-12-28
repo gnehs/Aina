@@ -5,5 +5,6 @@
   "sites": [],
   "connect": {},
   "maps": {},
-  "cover": { "color": "indigo", "line": "What to read next, and how far you got" }
+  "look": { "style": "tool", "color": "indigo" },
+  "cover": { "line": "What to read next, and how far you got" }
 }

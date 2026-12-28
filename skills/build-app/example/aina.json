@@ -5,5 +5,6 @@
   "sites": [],
   "connect": {},
   "maps": {},
-  "cover": { "color": "indigo", "line": "記下想讀、在讀和讀完的書" }
+  "look": { "style": "tool", "color": "indigo" },
+  "cover": { "line": "記下想讀、在讀和讀完的書" }
 }

@@ -158,7 +158,7 @@ describe('an app carries only what it uses', () => {
 })
 
 test('the page tells @ui-sdk/react to add its styles in a way the policy allows', () => {
-  expect(appPage({ title: '旅行', styles: [], scripts: [], nonce: null, shared: null, meta: {} })).toContain(
-    '<meta property="csp-nonce">',
-  )
+  expect(
+    appPage({ title: '旅行', styles: [], scripts: [], nonce: null, shared: null, look: null, meta: {} }),
+  ).toContain('<meta property="csp-nonce">')
 })

@@ -16,6 +16,20 @@ Use the components of `@aina/ui`. The rules are under “Screens” in the repo�
 
 `@aina/ui` has a few words of its own, and it formats dates and numbers. All of that is in Traditional Chinese until you set the language. When the app is in another language, write `document.documentElement.lang = 'en'` as the first line of `src/main.tsx` (`'ja'` for Japanese). The template of a new app is in Chinese too, so replace its text as well.
 
+## Choose a style
+
+Choose before you write code, and put it in `look` in `aina.json`. Go by what people open the app for:
+
+| The app is | `style` |
+|---|---|
+| Something people come back to and work in: expenses, stock, lists of people, bookings | `tool` |
+| Something to read: a travel plan, recipes, notes, a portfolio | `story` |
+| An invitation or an event: a party, an exhibition, a sign-up | `poster` |
+
+- If you can’t tell, use `tool`.
+- If people compare many items on one screen, add `"density": "compact"`. For a little content that people take their time over, use `roomy`. Otherwise, leave it out.
+- With `story` and `poster`, put a main picture in `cover` of `Page` if you have one. If no picture fits, leave it out instead of using an unrelated one.
+
 ## Choose a component
 
 | What it’s for | Use |
@@ -32,6 +46,7 @@ Use the components of `@aina/ui`. The rules are under “Screens” in the repo�
 | Change a quantity right in the list | `NumberStepper` with `onSave`, in `actions` of `ListItem` |
 | Several things that belong to one person or one order | A `Card` for each, with a `DetailList` inside: one row per thing, and the total last. Don’t join them into one line of small text |
 | The details of one item, a subtotal, a last look before sending | `DetailList`. For many items, use `Table` |
+| Open one item after another to see its details | A `Detail` inside `Aside`, added when a `ListItem` or a row of `Table` is pressed. On a wide screen it sits beside the list |
 | Which step someone is at | `Steps` |
 | Asking for several kinds of information: bookings, sign-ups, requests | Split it into steps that each ask for one kind. In the last step, list everything with `DetailList`. Put `Steps` at the top |
 | Long text that not everyone needs | `Collapsible` |

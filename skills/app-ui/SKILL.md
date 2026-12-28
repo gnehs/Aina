@@ -14,6 +14,20 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 | 合計、圖表和預算的完整一頁 | 附檔 [dashboard.tsx](dashboard.tsx) |
 | 地圖 | 附檔 [maps.md](maps.md)，範例是 [map.tsx](map.tsx)。不用裝東西，也不用寫 `sites` |
 
+## 選風格
+
+寫程式之前先選，寫在 `aina.json` 的 `look`。看人打開它要做什麼：
+
+| 這個 APP 是 | `style` |
+|---|---|
+| 會一直回來做事的：記帳、庫存、名單、訂位 | `tool` |
+| 拿來讀的：行程、食譜、筆記、作品集 | `story` |
+| 邀請和活動：派對、展覽、報名 | `poster` |
+
+- 分不出來就用 `tool`。
+- 一個畫面要對照很多筆資料，加 `"density": "compact"`。內容少、慢慢看的用 `roomy`。其他不用寫。
+- `story` 和 `poster` 有主圖時放 `Page` 的 `cover`。沒有合適的圖就不要給，不要拿不相干的圖充數。
+
 ## 選元件
 
 | 要做什麼 | 用 |
@@ -30,6 +44,7 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 | 在清單上直接改數量 | `NumberStepper` 加 `onSave`，放在 `ListItem` 的 `actions` |
 | 一個人或一張單裡有好幾樣東西 | 每筆一張 `Card`，裡面用 `DetailList`，一樣一列，最後是合計。不要串成一行小字 |
 | 一筆的明細、小計、送出前再看一次 | `DetailList`。很多筆用 `Table` |
+| 按一筆看明細，看完接著看下一筆 | `ListItem` 或 `Table` 的列按了才放 `Detail`，包在 `Aside` 裡。寬螢幕排在清單旁邊 |
 | 做到第幾步 | `Steps` |
 | 要填好幾類東西：預約、報名、申請 | 分成幾步，一步只問一類，最後一步用 `DetailList` 列出全部。上面放 `Steps` |
 | 不是每個人都要看的長文字 | `Collapsible` |

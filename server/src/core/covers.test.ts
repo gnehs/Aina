@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { colorOf, coverColorNames, coverColors, coverInks } from './covers'
+import { colorsOf, coverColorNames, coverColors, coverInks } from './covers'
 import { newId } from './ids'
 
 const light = (hex: string) => {
@@ -30,7 +30,16 @@ test('all words on a cover can be read, and its shapes made out, in every colour
 
 test('an app that names no colour has one that comes from its node, and all of them are used', () => {
   const nodes = Array.from({ length: 600 }, () => newId.node())
-  for (const node of nodes) expect(colorOf(node, undefined)).toBe(colorOf(node, { line: 'x' }))
-  expect(new Set(nodes.map((n) => colorOf(n, undefined))).size).toBe(coverColorNames.length)
-  expect(colorOf(nodes[0] ?? newId.node(), { color: 'pink' })).toBe('pink')
+  for (const node of nodes) expect(colorsOf(node, undefined)).toEqual(colorsOf(node, { cover: { line: 'x' } }))
+  expect(new Set(nodes.map((n) => colorsOf(n, undefined).cover)).size).toBe(coverColorNames.length)
+})
+
+test('its pages and its cover have the same colour, unless it names one for each', () => {
+  const node = newId.node()
+  const own = colorsOf(node, undefined).cover
+  const [cover, look] = [{ color: 'pink' }, { style: 'tool', color: 'blue' }] as const
+  expect(colorsOf(node, { look: { style: 'tool' } })).toEqual({ page: own, cover: own })
+  expect(colorsOf(node, { cover, look: { style: 'tool' } })).toEqual({ page: 'pink', cover: 'pink' })
+  expect(colorsOf(node, { cover: { line: 'x' }, look })).toEqual({ page: 'blue', cover: 'blue' })
+  expect(colorsOf(node, { cover, look })).toEqual({ page: 'blue', cover: 'pink' })
 })

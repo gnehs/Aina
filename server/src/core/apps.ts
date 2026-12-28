@@ -2,6 +2,7 @@ import type { ActorSnapshot, Session, Stop } from './actor'
 import type { Connections } from './connections'
 import type { CoverWish, OwnCover } from './covers'
 import type { BuildId, NodeId, ProjectId } from './ids'
+import type { LookWish } from './looks'
 import type { MapArea } from './maps'
 import { z } from './schema'
 import { defineTable, type RowOf, type RowRule } from './table'
@@ -22,6 +23,8 @@ export type AppManifest = {
   readonly maps?: Readonly<Record<string, MapArea>>
   /** What its cover says and which colour it has (docs/decisions/81). Left out: Aina decides. */
   readonly cover?: CoverWish
+  /** How its pages look (docs/decisions/83). Left out: as they did before there were looks. */
+  readonly look?: LookWish
 }
 
 /** Where an app may reach is decided by address: `http(s)://host[:port]`, for a site as for a service. */

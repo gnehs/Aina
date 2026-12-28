@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { maxSites } from '../core/apps'
 import { coverColorNames, coverLimits, coverPictures } from '../core/covers'
+import type { LookWish } from '../core/looks'
 import { currentLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import { connectLimits } from './connect'
@@ -105,8 +106,13 @@ const rootFiles = (): RepoFile[] => [
   { path: '.gitignore', content: 'node_modules/\ndist/\n' },
 ]
 
-const appFiles = (dir: string): RepoFile[] => [
-  { path: `apps/${dir}/aina.json`, content: json({ read: [], write: [], files: false, sites: [] }) },
+/** Most of what is asked for is something to come back to and work in. */
+const firstLook: LookWish = { style: 'tool' }
+const appFiles = (dir: string, look: LookWish | null): RepoFile[] => [
+  {
+    path: `apps/${dir}/aina.json`,
+    content: json({ read: [], write: [], files: false, sites: [], ...(look && { look }) }),
+  },
   { path: `apps/${dir}/package.json`, content: json({ name: dir, private: true, type: 'module' }) },
   // Apart from the component, so that a save while aina-dev shows the app does not start the page over.
   {
@@ -142,17 +148,23 @@ export function App() {
 
 export const templateFor = (dirs: readonly string[], empty: boolean): RepoFile[] => [
   ...(empty ? rootFiles() : []),
-  ...dirs.flatMap(appFiles),
+  ...dirs.flatMap((dir) => appFiles(dir, firstLook)),
 ]
 
 const hashed = (type: 'blob' | 'tree', body: Buffer) =>
   createHash('sha1').update(`${type} ${body.length}\0`).update(body).digest()
 
-/** Git's own name for the folder of an app as the template leaves it, to tell it from one somebody wrote in. */
-export function folderHash(dir: string): string {
+/**
+ * Whether the folder of an app is as the template left it, by git's own name for it, and not one somebody wrote in.
+ * Folders made before there were looks have none in their aina.json, and are nobody's work either.
+ */
+export const isUntouched = (folder: string, dir: string): boolean =>
+  [firstLook, null].some((look) => folder === folderHash(appFiles(dir, look), dir))
+
+function folderHash(files: readonly RepoFile[], dir: string): string {
   const treeOf = (folder: string): Buffer => {
     const rows = new Map<string, Buffer>()
-    for (const { path, content } of appFiles(dir)) {
+    for (const { path, content } of files) {
       if (!path.startsWith(folder)) continue
       const [name = '', ...deeper] = path.slice(folder.length).split('/')
       const entry = deeper.length ? `40000 ${name}\0` : `100644 ${name}\0`

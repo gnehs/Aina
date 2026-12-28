@@ -37,6 +37,7 @@ const PUBLISH = [
   'phone-dark-budget',
   'app-start',
   'app-budget',
+  'app-looks',
 ]
 
 function assert(cond: unknown, message: string): asserts cond {
@@ -793,6 +794,7 @@ async function platform(browser: Browser) {
     let node = ''
     let expenses = ''
     let budgets = ''
+    let clone = ''
     const basis = async () => (await call<{ basis: number }>('projects.get', { projectId })).basis
     const create = async (kind: string, title: string) =>
       (await call<{ id: string }>('tree.create_node', { projectId, basis: await basis(), parentId: null, kind, title }))
@@ -891,7 +893,7 @@ async function platform(browser: Browser) {
       assert(skill.ok, 'read_skill failed')
       const example = skill.value.content
 
-      const clone = join(work, 'clone')
+      clone = join(work, 'clone')
       await git(work, 'clone', '-q', repo.replace('://', `://agent:${token}@`), clone)
       assert(existsSync(join(clone, 'types/aina-ui.d.ts')), 'the repo has no types for the components')
       const main = `${example.replace('nd_花費', expenses).replace('nd_預算', budgets)}
@@ -917,6 +919,51 @@ if (root) createRoot(root).render(<Budget />)
       await visitor.context().close()
       const { runtimeErrors } = await overview()
       assert(!runtimeErrors.length, runtimeErrors.map((e) => e.message).join())
+    })
+    await step(page, '真的平台：同一個 APP 換三種風格，每一版照自己的 aina.json', async () => {
+      const { folder } = await overview()
+      const source = readFileSync(join(REPO, 'ui/gallery/looks.tsx'), 'utf8')
+      const main = `import { createRoot } from 'react-dom/client'\n${source}
+const root = document.getElementById('root')
+if (root) createRoot(root).render(<Looks />)
+`
+      writeFileSync(join(clone, folder, 'src/main.tsx'), main)
+      const looks = [
+        { style: 'tool', density: 'compact', color: 'teal' },
+        { style: 'story', color: 'orange' },
+        { style: 'poster', color: 'pink' },
+      ]
+      for (const look of looks) {
+        writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ look }))
+        await git(clone, 'commit', '-qam', `風格 ${look.style}`)
+        const said = await git(clone, 'push', 'origin', 'main')
+        assert(said.includes('建置成功'), said)
+      }
+      const url = await publish()
+      await Promise.all(
+        looks.flatMap(({ style }, i) =>
+          (['light', 'dark', 'phone-light', 'phone-dark'] as const).map((view) =>
+            visit(view, `${url}preview/${i + 3}/`, (app) => app.getByText('伏見稻荷大社'), `app-look-${style}-${view}`),
+          ),
+        ),
+      )
+      const { app, visitor } = await enter('light', url)
+      await app.getByText('伏見稻荷大社').waitFor()
+      const marks = await app.evaluate(() => ({ ...document.documentElement.dataset }))
+      assert(marks.ainaLook === 'poster' && marks.ainaColor === 'pink', JSON.stringify(marks))
+      await visitor.context().close()
+      // The three of them on one picture, for the decision.
+      const together = await open(browser, 'light')
+      const png = (name: string) => `data:image/png;base64,${readFileSync(join(OUT, `${name}.png`)).toString('base64')}`
+      await together.setViewportSize({ width: 1800, height: 100 })
+      await together.setContent(
+        `<body style="margin:0;padding:24px;display:flex;gap:24px;background:#d9dddb">${looks
+          .map(({ style }) => `<img src="${png(`app-look-${style}-light`)}" style="width:568px;align-self:start">`)
+          .join('')}`,
+      )
+      await together.waitForFunction(() => [...document.images].every((i) => i.complete))
+      await together.screenshot({ path: join(OUT, 'app-looks.png'), fullPage: true })
+      await together.context().close()
     })
     await page.context().close()
   } finally {

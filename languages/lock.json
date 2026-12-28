@@ -57,25 +57,25 @@
     "": "c8a3a2e4.4ad0a41b"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "973bdcb2.3bb48cc3"
+    "": "860a1952.83e5ea42"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "4876b7d5.486f934b"
   },
   "languages/en/skills/app-ui/SKILL.md": {
-    "": "0e0b7859.4c3a31fd"
+    "": "fb309d43.e0cac9b1"
   },
   "languages/en/skills/app-ui/maps.md": {
     "": "cd521231.fe2dd587"
   },
   "languages/en/skills/build-app/SKILL.md": {
-    "": "2a906201.3a00ac27"
+    "": "abbe0a6b.604df8f9"
   },
   "languages/en/skills/build-app/example/App.tsx": {
     "": "22be8c9d.f9864147"
   },
   "languages/en/skills/build-app/example/aina.json": {
-    "": "a92c18fd.6791daa6"
+    "": "305f9f8a.dec12f62"
   },
   "languages/en/skills/debug-app/SKILL.md": {
     "": "868a22de.ef0b6384"
@@ -108,25 +108,25 @@
     "": "c8a3a2e4.2c870728"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "973bdcb2.1fb794fc"
+    "": "860a1952.efaeacdb"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "4876b7d5.77577b04"
   },
   "languages/ja/skills/app-ui/SKILL.md": {
-    "": "0e0b7859.9d359b9d"
+    "": "fb309d43.434385a4"
   },
   "languages/ja/skills/app-ui/maps.md": {
     "": "cd521231.fabd72e4"
   },
   "languages/ja/skills/build-app/SKILL.md": {
-    "": "2a906201.d859c97b"
+    "": "abbe0a6b.825e6ab9"
   },
   "languages/ja/skills/build-app/example/App.tsx": {
     "": "22be8c9d.d54a5352"
   },
   "languages/ja/skills/build-app/example/aina.json": {
-    "": "a92c18fd.1fe11110"
+    "": "305f9f8a.110d4b50"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
     "": "868a22de.2ec907d6"

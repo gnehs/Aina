@@ -77,6 +77,15 @@ function shapesOf(name: string): Shape[] {
 }
 let read: ReadonlyMap<string, string> | null = null
 
+const named = (icon: string | null): string => (icon !== null && isIcon(icon) ? icon : usualIcon)
+
+/** An app's icon as a drawing its own page can cut a shape out of, in any colour and at any size. */
+export function appDrawing(icon: string | null): string {
+  read ??= drawingsIn(readFileSync(solarDrawings, 'utf8'))
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${grid} ${grid}">${read.get(named(icon)) ?? ''}</svg>`
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`
+}
+
 /** How much of each pixel a shape covers, 0 to 1. Sideways it is exact; downwards, four lines to a pixel. */
 function cover(shape: Shape, side: number, scale: number, offset: number): Float32Array {
   const lines = 4
@@ -142,7 +151,7 @@ const kept = 400
  * there was one, shows as none.
  */
 export function appPicture(icon: string | null, color: CoverColor, size: keyof typeof pictures): string {
-  const name = icon !== null && isIcon(icon) ? icon : usualIcon
+  const name = named(icon)
   const key = `${name} ${color} ${size}`
   const had = drawn.get(key)
   if (had) {

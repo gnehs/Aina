@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { frameAllow, frameMessage, frameSandbox, linkDelay, linkGate, outsideLink } from '../core/app-frame'
 import { installNote, installQuery, openDocFile, openFile } from '../core/app-places'
 import type { Issue } from '../core/errors'
+import type { Look } from '../core/looks'
 import { passwordRules } from '../core/schema'
 import { currentLanguage } from '../core/speaking'
 import { linkText, text } from '../core/text'
@@ -393,14 +394,19 @@ export function appPage(p: {
   nonce: string | null
   meta: unknown
   shared: Shared | null
+  /** What @aina/ui goes by (ui/src/look.ts). It is in the page itself, so it is there before anything draws. */
+  look: (Look & { readonly icon: string }) | null
 }): string {
+  const { look } = p
   return bare(
     p.title,
-    `${p.shared ? sharedTags(p.shared) : ''}<meta property="csp-nonce"${p.nonce ? ` nonce="${esc(p.nonce)}"` : ''}><meta name="aina-app" content="${esc(JSON.stringify(p.meta))}">
+    `${p.shared ? sharedTags(p.shared) : ''}<meta property="csp-nonce"${p.nonce ? ` nonce="${esc(p.nonce)}"` : ''}><meta name="aina-app" content="${esc(JSON.stringify(p.meta))}">${look ? `<meta name="aina-icon" content="${esc(look.icon)}">` : ''}
 ${p.styles.map((at) => `<link rel="stylesheet" crossorigin href="${esc(at)}">`).join('')}
 ${p.scripts.map((at) => `<script type="module" crossorigin src="${esc(at)}"></script>`).join('')}`,
     '<div id="root"></div>',
-    '',
+    look
+      ? ` data-aina-look="${look.style}" data-aina-color="${look.color}"${look.density ? ` data-aina-density="${look.density}"` : ''}`
+      : '',
     'zh-Hant-TW',
   )
 }

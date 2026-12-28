@@ -102,7 +102,7 @@ The example is attached. Change it to fit your app, keep the way it’s written,
 
 To connect to another service with a key (such as a photo library) or to sign in to another site, you also have to write `server/index.ts`. First read “Backend” in `AGENTS.md`. If the data is in that service, you don’t need a database. After you push, ask the people who will use the app to press “Connect” on the project’s page and paste their key. Then try it once with `call_app`, as described in `debug-app`. For signing in, see “Signing in to a site” in `AGENTS.md` instead: check with `list_secrets` which fields the item for that site has, list the ones you need in `fields` under `connect`, have the program put them into the body with `field()`, and after you push, suggest that item with `suggest_login` and tell the user to press it on the project’s page.
 
-`cover` in `aina.json` is the app’s cover. It shows on the project’s page and in the preview of a shared link. Change the color and the sentence to fit your app. Say what the app does, and leave out anything from the data. Without it, the app gets a default cover. The other options are in “Cover” in `AGENTS.md`.
+`look` in `aina.json` decides how the screens look. Choose it by “Choose a style” in `app-ui`, with a color that fits the subject. `cover` is the app’s cover. It shows on the project’s page and in the preview of a shared link. Change the sentence to fit your app. Say what the app does, and leave out anything from the data. Without it, the app gets a default cover. The other options are in “Cover” in `AGENTS.md`.
 
 The example only has one table and one list. Filter, load more rows and change numbers in place the way it does. For the rest, choose components that fit your data.
 

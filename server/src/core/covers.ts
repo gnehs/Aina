@@ -3,6 +3,7 @@
  * choose from, the templates, and what aina.json may say about them.
  */
 import type { NodeId } from './ids'
+import type { LookWish } from './looks'
 
 export const coverSize = { width: 1200, height: 630 } as const
 
@@ -48,11 +49,23 @@ export type CoverWish = {
 export type OwnCover = { readonly type: 'png' | 'jpeg'; readonly ground: string }
 
 /**
+ * The colour of an app's pages (docs/decisions/83) and of its cover and icon. Each may be named in its own place,
+ * and the one that is not takes the other's, so that they match unless an app says otherwise.
+ */
+export function colorsOf(
+  node: NodeId,
+  wish: { readonly cover?: CoverWish; readonly look?: LookWish } | undefined,
+): { readonly page: CoverColor; readonly cover: CoverColor } {
+  const [page, cover] = [wish?.look?.color, wish?.cover?.color]
+  const own = page ?? cover ?? ownColor(node)
+  return { page: own, cover: cover ?? own }
+}
+
+/**
  * An app that names no colour keeps this one for good: it comes from the node alone, so neither a new name nor
  * another icon changes it.
  */
-export function colorOf(node: NodeId, wish: CoverWish | undefined): CoverColor {
-  if (wish?.color) return wish.color
+function ownColor(node: NodeId): CoverColor {
   const [first] = coverColorNames
   let sum = 0
   for (const c of node) sum = (sum * 31 + c.charCodeAt(0)) >>> 0

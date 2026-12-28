@@ -29,6 +29,7 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
   "sites": [],
   "connect": {},
   "maps": {},
+  "look": { "style": "tool" },
   "cover": {}
 }
 ```
@@ -39,6 +40,7 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
 - `sites` 是画面要连的外部网站，见下一节。不用连外就留空。
 - `maps` 是画面要显示的地图范围，例如 `{ "area": { "bbox": [135.72, 34.95, 135.79, 35.02] } }`（西、南、东、北，经度在前）。Aina 自己下载，不用写 `sites`。写法在 skill `app-ui` 的附件 `maps.md`。
 - `connect` 是后端要连的服务，见“后端”。没有后端就留空。
+- `look` 是画面的风格、疏密和颜色，见“画面”。
 - `cover` 是封面和颜色，选填，见“封面”。
 
 ## 连外部网站
@@ -333,6 +335,12 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 用 `@aina/ui` 的组件，不要自己写按钮、表单、对话框、表格和图表。它和 Aina 的界面是同一套，深色、手机、键盘和读屏都处理好了。组件目录和一个仪表盘的完整范例是 `read_skill` 的 `app-ui` 的附件，每个 props 的说明在 `types/aina-ui.d.ts`。
 
 - 最外层用 `Page`。样式会自己加载，不用引用 CSS。
+- 样子写在 `aina.json` 的 `look`，例如 `{ "style": "tool", "density": "compact", "color": "teal" }`。怎么选在 skill `app-ui`。
+  - `style` 一定要写：`tool`、`story` 或 `poster`。`density` 可以写 `compact` 或 `roomy`，不写是一般。
+  - `color` 的名称和“封面”的一样，不能填色码。不写就用 `cover.color`，两个都没写由 Aina 挑一个固定的。
+  - 选好之后不要自己写颜色、字级和间距。换 `look`，整个 APP 会一起变。
+  - 没有 `look` 的旧 APP 维持原本的样子。加上去视图会变，用户要改样子时才加。
+  - 上线后才换。`aina-dev` 用的是最近一次构建成功的版本的 `look`，改了要先推送。
 - 图标：按钮和动作用 `import { Plus } from 'lucide-react'`；代表一个东西（分类、地点、列表的一行）用 `<AinaIcon name="map-point" />`，从 `@aina/ui` 引用，名称和项目图标相同。直接放进组件，不用给大小。图标和里面的线不要用 `opacity` 变淡，改用 `var(--aina-icon)`。
 - 自己的 CSS 用 `--aina-` 变量：`--aina-ink`、`--aina-ink-muted`、`--aina-paper`、`--aina-line`、`--aina-accent`、`--aina-danger`、`--aina-space-1` 到 `5`、`--aina-radius-s`、`m`、`l`。深色会自己换。class 不要用 `aina-` 开头。
 - 深浅色跟着 Aina，不要自己做切换。
@@ -341,7 +349,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 
 ## 封面
 
-每个 APP 都有一张 1200×630 的封面，出现在项目首页和分享链接的预览。不写也有：Aina 用名称、图标和一个固定的颜色画。加到手机主屏幕的图标也用同一个颜色。
+每个 APP 都有一张 1200×630 的封面，出现在项目首页和分享链接的预览。不写也有：Aina 用名称、图标和 `look` 的颜色画。加到手机主屏幕的图标也用同一个颜色。
 
 在 `aina.json` 加 `cover` 可以改，每一项都选填：
 
@@ -350,7 +358,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 ```
 
 - `template`：`bold`（深色底、大图标，默认）、`plain`（浅色底）、`points`（右边列出重点）。写了 `points` 就自动用第三种。
-- `color` 只能选：{{coverColors}}。挑和主题有关的，不能填色码。
+- `color` 只能选：{{coverColors}}。挑和主题有关的，不能填色码。封面要和画面不同色时才写。
 - `line` 是一句介绍，最多 {{coverLine}} 个中文字。`points` 最多 {{coverPoints}} 个短句，每个 {{coverPoint}} 个中文字。英文字母算半个。
 - **封面会公开**：拿到分享链接的人和通信软件都看得到。写 APP 能做什么，不要写数据里的内容、人名和金额。
 - 封面跟着版本走，上线后才换。推上去之后用 `get_app` 加上 `"cover": "preview"` 看成品。
