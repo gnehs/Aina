@@ -81,7 +81,7 @@ export const zhTW = {
     tooMany: (n: number) => `只畫前 ${n} 組，其他在表格裡`,
   },
   carousel: { previous: '往前', next: '往後' },
-  loadMore: (left: number) => `載入更多（還有 ${left} 筆）`,
+  loadMore: (left: number) => `載入更多（還有 ${left.toLocaleString('zh-TW')} 筆）`,
   stepper: { less: '減少', more: '增加' },
   rating: {
     stars: (n: number) => `${n} 顆星`,

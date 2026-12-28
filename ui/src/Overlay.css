@@ -346,7 +346,7 @@
     word-break: keep-all;
     overflow-wrap: anywhere;
   }
-  :is(.aina-detail, .aina-dialog-body) > :not(:first-child) {
+  :is(.aina-detail, .aina-dialog-body:not(.aina-inline)) > :not(:first-child) {
     margin-top: 16px;
   }
   :root[data-aina-look="story"] {

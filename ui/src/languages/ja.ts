@@ -77,7 +77,7 @@ export const text: UiWords = {
     tooMany: (n: number) => `最初の${n}組だけを描いています。ほかは表で確認できます`,
   },
   carousel: { previous: '前へ', next: '次へ' },
-  loadMore: (left: number) => `さらに読み込む（残り${left}件）`,
+  loadMore: (left: number) => `さらに読み込む（残り${left.toLocaleString('ja')}件）`,
   stepper: { less: '減らす', more: '増やす' },
   rating: {
     stars: (n: number) => `星${n}つ`,

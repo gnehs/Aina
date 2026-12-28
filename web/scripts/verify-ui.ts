@@ -377,6 +377,8 @@ async function gallery(browser: Browser) {
     assert((await focused(frame)) === '取消', `focus starts on ${await focused(frame)}`)
     await page.waitForTimeout(250)
     await page.screenshot({ path: join(OUT, 'light-confirm.png') })
+    const tops = await dialog.getByRole('button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top))
+    assert(tops.length === 2 && tops[0] === tops[1], `the two buttons are not in line: ${tops}`)
     await keys.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     assert(!(await frame.locator('[data-last]').textContent()), 'Escape did it anyway')

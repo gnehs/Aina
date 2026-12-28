@@ -77,7 +77,7 @@ export const text: UiWords = {
     tooMany: (n: number) => `只画前 ${n} 组，其他在表格里`,
   },
   carousel: { previous: '往前', next: '往后' },
-  loadMore: (left: number) => `加载更多（还有 ${left} 条）`,
+  loadMore: (left: number) => `加载更多（还有 ${left.toLocaleString('zh-CN')} 条）`,
   stepper: { less: '减少', more: '增加' },
   rating: {
     stars: (n: number) => `${n} 颗星`,
