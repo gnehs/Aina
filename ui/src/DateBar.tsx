@@ -38,11 +38,11 @@ export function DateBar({ label, dates, value, onChange }: DateBarProps) {
         {days.map((day, i) => {
           const { month, date, weekday } = parts(day)
           const week = text.date.weekdays[weekday] ?? ''
-          const newMonth = i > 0 && days[i - 1]?.slice(0, 7) !== day.slice(0, 7)
+          const newMonth = days[i - 1]?.slice(0, 7) !== day.slice(0, 7)
           return (
             <Fragment key={day}>
               {newMonth ? (
-                <span className="aina-week-month" aria-hidden="true">
+                <span className="aina-week-month" data-first={i === 0 || undefined} aria-hidden="true">
                   {text.date.axisMonth(month)}
                 </span>
               ) : null}

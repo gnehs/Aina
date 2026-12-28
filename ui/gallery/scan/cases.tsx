@@ -7,7 +7,6 @@ import {
   FilterBar,
   formatNumber,
   Grid,
-  Image,
   List,
   ListItem,
   LoadMore,
@@ -18,7 +17,6 @@ import {
   Tile,
 } from '@aina/ui'
 import { useState } from 'react'
-import { poster } from './poster'
 
 const long = '清水寺和三年坂、二年坂一路走到八坂神社，傍晚再到祇園找晚餐吃'
 const colors: readonly ColorName[] = [
@@ -67,9 +65,8 @@ export function Cases() {
           <Stat label="花了" value={48_200} format="money" />
           <Stat label="單位在前" value={1200} format={(n) => `NT$ ${formatNumber(n)}`} />
         </Grid>
-        <Card main label="接下來" value="18:00" title={long} meta={long} />
-        <Card main label="正在播" title="巷口咖啡店" meta="公共頻道">
-          <Image src={poster('咖啡店', '#4a2c12')} alt="" ratio="2/3" />
+        <Card main title={long} meta={long}>
+          <Stat main label="接下來" value="18:00" />
         </Card>
       </Section>
       <Section title="清單">

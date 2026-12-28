@@ -75,7 +75,9 @@ export function TimelineItem(props: TimelineItemProps) {
   const { when, apart, past, next } = useContext(Placed)
   const { time, until } = props
   const [from, to] = [minutesOf(time), minutesOf(until)]
-  const stay = from !== null && to !== null ? Math.min(longest, to - from) : undefined
+  // One that ends earlier in the day than it begins ends the day after.
+  const nextDay = from !== null && to !== null && to < from
+  const stay = from !== null && to !== null ? Math.min(longest, to - from + (nextDay ? 1440 : 0)) : undefined
   const over = when === 'over'
   return (
     <li
@@ -86,7 +88,7 @@ export function TimelineItem(props: TimelineItemProps) {
       style={{ '--aina-apart': apart, '--aina-stay': stay, '--aina-past': past } as CSSProperties}
     >
       <div className="aina-event">
-        <Stop {...props} />
+        <Stop {...props} now={when === 'now'} nextDay={nextDay} />
       </div>
       {/* The next one says so itself where it begins at once. */}
       {until && (to === null || to !== next) ? <span className="aina-moment-until">{clockOf(until)}</span> : null}
@@ -95,7 +97,10 @@ export function TimelineItem(props: TimelineItemProps) {
   )
 }
 
-function Stop({ time, title, meta, icon, actions, onClick, children }: TimelineItemProps) {
+type StopProps = TimelineItemProps & { now: boolean; nextDay: boolean }
+
+function Stop({ time, until, title, meta, icon, actions, onClick, children, now, nextDay }: StopProps) {
+  const ends = until ? clockOf(until) : null
   return (
     <>
       {time ? (
@@ -115,9 +120,19 @@ function Stop({ time, title, meta, icon, actions, onClick, children }: TimelineI
           ) : (
             <div className="aina-event-title">{title}</div>
           )}
-          {meta ? <div className="aina-event-meta">{meta}</div> : null}
+          {ends || meta ? (
+            <div className="aina-event-meta" data-bare={!meta || undefined}>
+              {ends ? (
+                <span className="aina-event-until">
+                  {nextDay ? text.timeline.untilNextDay(ends) : text.timeline.until(ends)}
+                </span>
+              ) : null}
+              {meta}
+            </div>
+          ) : null}
           {children}
         </div>
+        {now ? <span className="aina-event-now">{text.timeline.now}</span> : null}
         {actions ? <div className="aina-event-actions">{actions}</div> : null}
       </div>
     </>

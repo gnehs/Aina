@@ -64,7 +64,11 @@ export const zhTW = {
     done: '完成',
   },
   /** What stands at the hour it is. */
-  timeline: { now: '現在' },
+  timeline: {
+    now: '現在',
+    until: (time: string) => `到 ${time}`,
+    untilNextDay: (time: string) => `到隔天 ${time}`,
+  },
   chart: {
     empty: '還沒有資料',
     asTable: '看表格',

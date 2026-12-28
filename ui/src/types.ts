@@ -256,7 +256,7 @@ export type TimelineProps = {
 export type TimelineItemProps = {
   /** 09:30、2026-04-01 或 2026-04-01T09:30，直接給日期欄的值。只有日期時，日和星期用大字。其他字照原樣顯示。 */
   time?: ReactNode
-  /** 到幾點，例如 '10:30'。知道要待多久才給。look 是 story 和 poster 時，線會照長短畫。 */
+  /** 到幾點，例如 '10:30'，跨夜就寫隔天的時間。會寫成小字「到 10:30」，不要在 meta 重寫。look 是 story 和 poster 時，線會照長短畫。 */
   until?: string
   title: ReactNode
   meta?: ReactNode
@@ -268,20 +268,15 @@ export type TimelineItemProps = {
   children?: ReactNode
 }
 export type CardProps = {
-  /** 標題上面的小字，例如「接下來」。 */
-  label?: ReactNode
   title?: ReactNode
-  /** 卡片上最大的字：時間、金額或數量，例如 '18:00'。 */
-  value?: string
   meta?: ReactNode
-  /** 這個畫面最重要的一件事，用主色底，例如接下來的行程。和 Stat 的 main 加起來，一個畫面一個。放 Image 時主角是圖：大圖在左邊，沒有底色。 */
+  /** 主色塊，給這個畫面最重要的一件事，一個畫面最多一個。沒有唯一重點就不要給。裡面的字、線、按鈕和圖會自己換色。 */
   main?: boolean
   icon?: ReactNode
+  /** 什麼零件都能放，照順序往下排：Stat、Divider、DetailList、Grid、圖表、Button。不要再放 Card。 */
   children?: ReactNode
   /** 整張卡片可以按。裡面就不要再放按鈕。 */
   onClick?: () => void
-  /** ticket 是一張票：時間和名稱在一邊，children（DetailList、按鈕）撕線隔開在另一邊。車票、入場、訂位、接下來的行程用。 */
-  shape?: 'ticket'
 }
 export type BadgeProps = { tone?: Tone; children: ReactNode }
 
@@ -313,18 +308,24 @@ export type LoadingProps = {
 /** number 是 12,345，money 是 $12,345（一律是台幣），percent 是 45%（值就是 45）。其他單位給函式：(n) => `${n} 公里`。 */
 export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => string)
 export type GridProps = {
-  /** small（預設）放 Stat 和小卡片，large 放圖表。寬度不夠會自己換行，手機上是一欄。 */
-  size?: 'small' | 'large'
-  /** 手機上排幾欄，沒給是一欄。2 給短的小數字卡（Stat）和小卡片，3 只給海報、封面這種直的小圖。圖表和長內容不要用。 */
+  /**
+   * small（預設）放 Stat 和小卡片，large 放圖表，或讓兩個 Section 左右並排，標題和卡片會對齊。
+   * split 是兩樣東西左窄右寬：左邊 Stat 右邊圖表，左邊 Image 右邊 Stack。寬度不夠會自己上下排，手機上是一欄。
+   */
+  size?: 'small' | 'large' | 'split'
+  /** 手機上排幾欄，沒給是一欄。2 給短的小數字卡（Stat）、小卡片和左圖右字的 split，3 只給海報、封面這種直的小圖。圖表和長內容不要用。 */
   phoneColumns?: 2 | 3
   children: ReactNode
 }
 export type StatProps = {
   label: string
-  /** 這個畫面最重要的數字，用主色底，最大。和 Card 的 main 加起來，一個畫面一個。 */
+  /** 這個畫面最重要的數字，最大的那一級，一個畫面一個。只管大小，要主色底就放進 Card main。 */
   main?: boolean
-  /** null 或 undefined 顯示「—」，讀取中或沒有值時用。 */
-  value: number | null | undefined
+  /**
+   * 數字，或不能算的短字：時間 '18:00'、名字。'18:00 晚餐' 這樣連著寫，數字大、後面的字小一級，讀起來是一件事。
+   * null 或 undefined 顯示「—」，讀取中或沒有值時用。
+   */
+  value: number | string | null | undefined
   format?: NumberFormat
   /** 和之前比多了或少了多少，用同一種格式。 */
   change?: number
@@ -364,10 +365,6 @@ export type ChartProps = {
   /** 數字的欄位名稱。給陣列就是好幾組，最多 6 組，單位要相同。 */
   y: string | readonly string[]
   format?: NumberFormat
-  /** 圖要說的那個數字，大字寫在標題下面，例如 '$7,000'。有它就不用再放一張 Stat。 */
-  value?: string
-  /** 數字下面的小字。 */
-  meta?: ReactNode
   /** 沒有資料時的字。 */
   empty?: ReactNode
 }
@@ -381,14 +378,11 @@ export type BarChartProps = ChartProps & {
   onPick?: (x: string) => void
 }
 export type BreakdownProps = {
-  /** value 是什麼，例如「今年剩下」。 */
-  title: string
-  /** 最重要的那個數字，大字，例如 '12.4 萬'。 */
-  value: string
-  meta?: ReactNode
-  /** 合起來是全部的幾份，照要排的順序給。value 是 0 以上的數字，color 沒給時用深淺分。 */
+  /** 讀屏念的名稱，例如「今年的錢」。要看得到的大數字在前面放 Stat。 */
+  label: string
+  /** 合起來是全部的幾份，照要排的順序給。value 是 0 以上的數字，color 沒給時用深淺分，給了就和同一類的 Tile 同色。 */
   parts: readonly { label: string; value: number; color?: ColorName }[]
-  /** 要看的那一份的 label，用主色，例如「剩下」。 */
+  /** 要看的那一份的 label，用粗體，沒給 color 時用主色，例如「剩下」。 */
   main?: string
   format?: NumberFormat
 }
@@ -431,8 +425,6 @@ export type DetailProps = {
   title: ReactNode
   description?: ReactNode
   onClose: () => void
-  /** receipt 是一張收據：店名在上面置中，品項用 DetailList，合計那一列給 strong。發票、訂單、帳單用。 */
-  shape?: 'receipt'
   children: ReactNode
 }
 export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
@@ -585,14 +577,16 @@ export interface Ui {
   /** 圖片格：手機一排兩張以上，點了看大圖，可以左右換張。caption 是照片下面看得到的字。
    * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '傍晚的清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** 卡片。好幾張放進 Grid。最重要的一件事給 main。
-   * @example <Card title="京都" meta="4 天" onClick={() => {}} /> */
+  /** 一塊面，裡面自己組合。小卡片只給 title 和 meta，好幾張放進 Grid。
+   * @example <Card main><Stat main label="接下來" value="18:00 晚餐" /><Divider /><Button>地圖</Button></Card> */
   Card(props: CardProps): ReactElement
+  /** 一條線，分開同一塊裡的兩段。 */
+  Divider(): ReactElement
   /** 小標籤，標狀態或分類。
    * @example <Badge tone="warning">待確認</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 數字卡，可以附上變化。好幾張放進 Grid，最重要的給 main。
+  /** 大數字，可以附上變化。好幾個放進 Grid，也能放進 Card。
    * @example <Stat label="總花費" value={48200} format="money" change={-3200} changeLabel="比預算" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 進度條，也能看預算用了多少。
@@ -601,8 +595,8 @@ export interface Ui {
   /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。
    * @example <BarChart title="各類花費" data={data} x="類別" y="金額" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
-  /** 錢或時間分到哪裡：一個大數字、一條分段的長條和每一份的數字。各份加起來是全部時用，要比大小用 BarChart。
-   * @example <Breakdown title="剩下" value="$400" parts={[{ label: '住宿', value: 600 }, { label: '剩下', value: 400 }]} main="剩下" format="money" /> */
+  /** 錢或時間分到哪裡：一條分段的長條，字對著各段。各份加起來是全部時用，要比大小用 BarChart。
+   * @example <Breakdown label="預算" parts={[{ label: '住宿', value: 600 }, { label: '剩下', value: 400 }]} main="剩下" format="money" /> */
   Breakdown(props: BreakdownProps): ReactElement
   /** 折線圖，看變化。資料的用法和 BarChart 相同。
    * @example <LineChart title="每天花費" data={data} x="日期" y="金額" format="money" /> */

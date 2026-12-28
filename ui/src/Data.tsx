@@ -2,7 +2,6 @@ import './base.css'
 import './Chart.css'
 import './Data.css'
 import type { ReactNode } from 'react'
-import { Figure } from './Figure'
 import { CheckCircle, DangerCircle, DangerTriangle } from './glyphs'
 import type { BadgeProps, CardProps, EmptyStateProps, ListItemProps, ListProps, NoticeProps, TileProps } from './types'
 
@@ -53,29 +52,19 @@ export function Tile({ color, children }: TileProps) {
   )
 }
 
-/** What matters most is read first: on the main card its figure, on any other what the figure is of. */
-export function Card({ label, title, value, meta, icon, main, shape, children, onClick }: CardProps) {
-  const name = title ? <Title onClick={onClick}>{title}</Title> : null
-  const said = (
-    <>
-      {icon ? <span className="aina-card-icon">{icon}</span> : null}
-      {label ? <div className="aina-card-label">{label}</div> : null}
-      {main ? null : name}
-      {value ? (
-        <div className="aina-card-value">
-          <Figure>{value}</Figure>
-        </div>
-      ) : null}
-      {main ? name : null}
-      {meta ? <div className="aina-meta">{meta}</div> : null}
-    </>
-  )
+export function Card({ title, meta, icon, main, children, onClick }: CardProps) {
   return (
-    <div className="aina-card aina-block" data-main={main || undefined} data-shape={shape}>
-      {shape ? <div className="aina-ticket">{said}</div> : said}
-      {shape && children ? <div className="aina-ticket aina-stub">{children}</div> : children}
+    <div className="aina-card aina-block" data-main={main || undefined}>
+      {icon ? <span className="aina-card-icon">{icon}</span> : null}
+      {title ? <Title onClick={onClick}>{title}</Title> : null}
+      {meta ? <div className="aina-meta">{meta}</div> : null}
+      {children}
     </div>
   )
+}
+
+export function Divider() {
+  return <hr className="aina-divider" />
 }
 
 /** A state is said by a shape as well as a colour: a green app's "done" and a red app's "over" still read. */

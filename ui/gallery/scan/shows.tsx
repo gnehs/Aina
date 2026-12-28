@@ -8,6 +8,8 @@ import {
   Progress,
   Section,
   SegmentedControl,
+  Stack,
+  Stat,
   Timeline,
   TimelineItem,
 } from '@aina/ui'
@@ -15,25 +17,42 @@ import { useState } from 'react'
 import { poster } from './poster'
 
 const coming = [
-  { on: '2027-01-14', name: '海線末班車 第二季', short: '海線', color: '#7c2d12', where: '島嶼影音', left: '再 17 天' },
-  { on: '2027-01-24', name: '夜市偵探社', short: '夜市', color: '#365314', where: '公共頻道', left: '再 27 天' },
+  {
+    on: '2027-01-14',
+    name: '海線末班車 第二季',
+    short: '海線',
+    art: 'coast',
+    color: '#7c2d12',
+    where: '島嶼影音',
+    left: '再 17 天',
+  },
+  {
+    on: '2027-01-24',
+    name: '夜市偵探社',
+    short: '夜市',
+    art: 'lanterns',
+    color: '#365314',
+    where: '公共頻道',
+    left: '再 27 天',
+  },
   {
     on: '2027-01-27',
     name: '平行月台：最後一站',
     short: '月台',
+    art: 'platforms',
     color: '#1e3a5f',
     where: '島嶼影音',
     left: '再 30 天',
   },
-]
+] as const
 const unknown = [
-  { name: '基隆雨季 第四季', short: '雨季', color: '#1f2937', state: '已續訂' },
-  { name: '山裡的郵局', short: '郵局', color: '#a16207', state: '拍攝中' },
-  { name: '霓虹樂園', short: '霓虹', color: '#701a55', state: '2027 年' },
-  { name: '外婆的天文台', short: '天文台', color: '#312e81', state: '只有預告' },
-  { name: '鹽田', short: '鹽田', color: '#0f766e', state: '改編小說' },
-  { name: '第七月台的人', short: '第七月台', color: '#9f1239', state: '選角中' },
-]
+  { name: '基隆雨季 第四季', short: '雨季', art: 'rain', color: '#1f2937', state: '已續訂' },
+  { name: '山裡的郵局', short: '郵局', art: 'peaks', color: '#a16207', state: '拍攝中' },
+  { name: '霓虹樂園', short: '霓虹', art: 'neon', color: '#701a55', state: '2027 年' },
+  { name: '外婆的天文台', short: '天文台', art: 'stars', color: '#312e81', state: '只有預告' },
+  { name: '鹽田', short: '鹽田', art: 'salt', color: '#0f766e', state: '改編小說' },
+  { name: '第七月台的人', short: '第七月台', art: 'door', color: '#9f1239', state: '選角中' },
+] as const
 
 /** What is on, what comes and what has no date yet: ?look=tool&color=amber#shows */
 export function Shows() {
@@ -50,10 +69,15 @@ export function Shows() {
         ]}
       />
       <Section title="正在播">
-        <Card main label="今晚 21:00，第 3 集" title="巷口咖啡店" meta="公共頻道，播到 2 月 7 日">
-          <Image src={poster('咖啡店', '#4b2e12')} alt="" ratio="2/3" />
-          <Progress label="看到第 2 集" value={17} detail="共 12 集" />
-          <Button>第 3 集看完了</Button>
+        <Card>
+          <Grid size="split" phoneColumns={2}>
+            <Image src={poster('咖啡店', '#4b2e12', 'cup')} alt="" ratio="2/3" />
+            <Stack>
+              <Stat main label="今晚 21:00，第 3 集" value="巷口咖啡店" meta="公共頻道，播到 2 月 7 日" />
+              <Progress label="看到第 2 集" value={17} detail="共 12 集" />
+              <Button>第 3 集看完了</Button>
+            </Stack>
+          </Grid>
         </Card>
       </Section>
       <Section title="快上線了">
@@ -62,7 +86,7 @@ export function Shows() {
             <TimelineItem
               key={s.name}
               time={s.on}
-              icon={<Image src={poster(s.short, s.color)} alt="" ratio="2/3" />}
+              icon={<Image src={poster(s.short, s.color, s.art)} alt="" ratio="2/3" />}
               title={s.name}
               meta={s.where}
             >
@@ -75,7 +99,7 @@ export function Shows() {
         <Grid phoneColumns={3}>
           {unknown.map((s) => (
             <Card key={s.name} title={s.name} meta={s.state}>
-              <Image src={poster(s.short, s.color)} alt="" ratio="2/3" />
+              <Image src={poster(s.short, s.color, s.art)} alt="" ratio="2/3" />
             </Card>
           ))}
         </Grid>

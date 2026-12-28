@@ -75,12 +75,11 @@ function color(value: string, vars: Record<string, string>, scheme: 'light' | 'd
 }
 
 const css = read('./color.css')
-/** What may name a colour: the page, a tile and the dot of a filter. */
-const coloured = ':is(:root, .aina-tile, .aina-chip-dot)'
+const coloured = '&'
 const always = { ...declared(read('./tokens.css'), ':root'), ...declared(css, `${coloured}[data-aina-color]`) }
 
 test('color.css has the colours a cover may have, and no others', () => {
-  const named = [...css.matchAll(/^\s*:is\(.*\)\[data-aina-color="(\w+)"\] \{/gm)].map((m) => m[1] ?? '')
+  const named = [...css.matchAll(/^\s*&\[data-aina-color="(\w+)"\] \{/gm)].map((m) => m[1] ?? '')
   expect([...new Set(named)].sort()).toEqual([...coverColorNames].sort())
 })
 

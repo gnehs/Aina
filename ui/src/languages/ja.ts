@@ -60,7 +60,11 @@ export const text: UiWords = {
     done: '完了',
   },
   /** What stands at the hour it is. */
-  timeline: { now: '現在' },
+  timeline: {
+    now: '現在',
+    until: (time: string) => `${time} まで`,
+    untilNextDay: (time: string) => `翌日 ${time} まで`,
+  },
   chart: {
     empty: 'データはまだありません',
     asTable: '表で見る',

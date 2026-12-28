@@ -337,20 +337,20 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  :is(.aina-stat-value, .aina-card-value) small {
+  .aina-stat-value small {
     font-size: 0.62em;
     font-weight: 500;
   }
-  :is(.aina-stat-value, .aina-card-value) small > span {
+  .aina-stat-value small > span {
     font-size: 0;
   }
-  :is(.aina-stat-value, .aina-card-value) small[data-side="before"] {
+  .aina-stat-value small[data-side="before"] {
     margin-inline: -0.03em 0.08em;
   }
-  :is(.aina-stat-value, .aina-card-value) small:is([data-side="after"], [data-side="between"]) {
+  .aina-stat-value small:is([data-side="after"], [data-side="between"]) {
     margin-inline-start: 0.2em;
   }
-  :is(.aina-stat-value, .aina-card-value) small[data-side="between"] {
+  .aina-stat-value small[data-side="between"] {
     margin-inline-end: 0.3em;
   }
   .aina-aside > .aina-chart {
@@ -417,10 +417,10 @@
     .aina-stat-value:not(:has(> small[data-side="before"])) {
       margin-inline-start: -0.03em;
     }
-    :is(.aina-stat-value, .aina-card-value) small {
+    .aina-stat-value small {
       font-size: 0.36em;
     }
-    :is(.aina-stat-value, .aina-card-value) small[data-side="after"] {
+    .aina-stat-value small[data-side="after"] {
       margin-inline-start: 0.12em;
     }
   }
@@ -435,11 +435,6 @@
   :root[data-aina-look] .aina-stat[data-main] {
     --aina-text-figure: var(--aina-text-main);
   }
-  :root[data-aina-look="poster"] .aina-stat[data-main] {
-    & > .aina-stat-value {
-      color: var(--aina-mark);
-    }
-  }
   :root[data-aina-look="tool"] {
     .aina-stat-label,
     .aina-stat .aina-meta,
@@ -450,7 +445,7 @@
       gap: 4px;
       padding: var(--aina-inset);
     }
-    .aina-grid:has(> .aina-chart) > .aina-stat {
+    .aina-grid:not(.aina-card *):has(> .aina-chart) > .aina-stat {
       align-content: center;
     }
     .aina-detail .aina-stat {
@@ -502,22 +497,49 @@
       }
     }
   }
-  /* A chart that says its own number: small what it is, large how much. */
-  :root .aina-chart[data-headline] > figcaption {
-    align-items: flex-start;
+  :root[data-aina-look="poster"] .aina-stat[data-main] > .aina-stat-value {
+    color: var(--aina-mark);
+  }
+  :root[data-aina-look] .aina-stat[data-main] > .aina-stat-value {
+    line-height: 1.15;
+  }
+  /* Words may take two lines. A name in place of a number is not set as large as one. */
+  .aina-stat-value[data-said] {
+    white-space: normal;
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  .aina-stat-value[data-said="words"] {
+    font-family: var(--aina-font);
+  }
+  :root[data-aina-look] .aina-stat[data-main] > .aina-stat-value[data-said="words"] {
+    font-size: clamp(24px, 5.2vw, calc(40px * var(--aina-scale)));
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0;
+  }
+  /* A large figure stands alone, so it is set as a word and not as a column of a table. */
+  :root[data-aina-look] :is(.aina-stat-value, .aina-dated > strong) {
+    font-variant-numeric: proportional-nums;
+    letter-spacing: -0.022em;
+  }
+  :root[data-aina-look] .aina-stat-value > small {
+    letter-spacing: 0;
+  }
+  :root[data-aina-look] .aina-colon {
+    position: relative;
+    top: calc((1ex - 1cap) / 2);
+    font-variant-ligatures: no-contextual;
+  }
+  /* In a block with other parts, its name is one of the small words there. */
+  :root[data-aina-look] .aina-card .aina-chart > figcaption {
     font-size: var(--aina-text);
     font-weight: 400;
+    line-height: 1.5;
     color: var(--aina-ink-muted);
-    & .aina-stat-value {
-      font-size: var(--aina-text-main);
-      line-height: 1.15;
-      color: var(--aina-ink);
+    & > .aina-icon-button {
+      margin-block: -6px;
     }
-    & .aina-meta {
-      font-size: var(--aina-text);
-    }
-  }
-  :root .aina-main .aina-grid > .aina-chart[data-headline] > figcaption .aina-stat-value {
-    font-size: var(--aina-text-figure);
   }
 }

@@ -138,30 +138,38 @@
     }
   }
   /*
-   * The one thing a screen is about (Stat and Card with `main`) stands on the app's own colour. A poster has a whole
-   * sheet of it already, so there it is only the largest.
+   * The one thing a screen is about (Card with `main`) stands on the app's own colour, and what is in it takes its ink,
+   * lines and marks from there. A poster has a whole sheet of the colour already, so there it is only the largest.
    */
-  :root:is([data-aina-look="tool"], [data-aina-look="story"]) .aina-main [data-main]:is(.aina-stat, .aina-card) {
+  :root:is([data-aina-look="tool"], [data-aina-look="story"]) .aina-main .aina-card[data-main] {
+    --aina-ink: var(--aina-field-ink);
+    --aina-ink-muted: color-mix(in oklab, var(--aina-field-ink) 90%, var(--aina-main-ground));
+    --aina-line: color-mix(in oklab, var(--aina-field-ink) 26%, var(--aina-main-ground));
+    --aina-line-strong: color-mix(in oklab, var(--aina-field-ink) 40%, var(--aina-main-ground));
+    --aina-trough: color-mix(in oklab, var(--aina-field-ink) 24%, var(--aina-main-ground));
+    --aina-hover: color-mix(in oklab, var(--aina-field-ink) 12%, var(--aina-main-ground));
+    --aina-press: color-mix(in oklab, var(--aina-field-ink) 20%, var(--aina-main-ground));
+    --aina-tint: var(--aina-hover);
+    --aina-paper: var(--aina-main-ground);
+    --aina-on: var(--aina-main-ground);
+    --aina-mark: var(--aina-field-ink);
+    --aina-accent: var(--aina-field-ink);
+    --aina-accent-ink: var(--aina-main-ground);
+    --aina-icon-strong: var(--aina-field-ink);
+    --aina-success: var(--aina-field-ink);
+    --aina-danger: var(--aina-field-ink);
+    --aina-warning: var(--aina-field-ink);
     padding: var(--aina-inset, 24px);
     border: 0;
     border-radius: var(--aina-radius-xl);
     background: var(--aina-main-ground);
-    color: var(--aina-field-ink);
-    & :is(
-        .aina-stat-label,
-        .aina-stat-change,
-        .aina-stat-change > span,
-        .aina-meta,
-        .aina-card-label,
-        .aina-card-icon,
-        .aina-badge,
-        .aina-badge svg
-      ) {
-      color: inherit;
+    color: var(--aina-ink);
+    & [data-tone] {
+      --aina-tone: var(--aina-field-ink);
     }
-    & :focus-visible,
-    & :focus-visible::after {
-      outline-color: var(--aina-field-ink);
+    /* A tile of the card's own colour still has an edge. */
+    & .aina-tile {
+      box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--aina-field-ink) 55%, var(--aina-main-ground));
     }
   }
 }

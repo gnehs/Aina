@@ -117,4 +117,16 @@
       }
     }
   }
+  .aina-week-month[data-first] {
+    display: none;
+  }
+  /* The strip says the day itself: its month before the first, and the one picked in ink. */
+  :root[data-aina-look="tool"] {
+    .aina-week-month[data-first] {
+      display: block;
+    }
+    .aina-week-full {
+      display: none;
+    }
+  }
 }

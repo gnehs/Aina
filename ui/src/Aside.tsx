@@ -17,10 +17,10 @@ export function Detail(props: DetailProps) {
   // It stays what it was opened as: one drawn anew where a tablet is turned would lose what was typed in it.
   const [roomy] = useState(() => matchMedia('(min-width: 1000px)').matches)
   if (pageLook() !== 'poster' && roomy) return <Beside {...props} />
-  const { onClose, shape, children, ...rest } = props
+  const { onClose, children, ...rest } = props
   return (
     <Dialog open onOpenChange={(open) => open || onClose()} {...rest}>
-      {shape ? <div className="aina-receipt">{children}</div> : children}
+      {children}
     </Dialog>
   )
 }
@@ -28,7 +28,7 @@ export function Detail(props: DetailProps) {
 /** Escape in something that lies over the page is for that, not for what is beside it. */
 const overlay = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
 
-function Beside({ title, description, onClose, shape, children }: DetailProps) {
+function Beside({ title, description, onClose, children }: DetailProps) {
   const id = useId()
   const box = useRef<HTMLElement>(null)
   const close = useRef(onClose)
@@ -58,7 +58,7 @@ function Beside({ title, description, onClose, shape, children }: DetailProps) {
     }
   }, [])
   return (
-    <section className="aina-detail aina-block" data-shape={shape} ref={box} aria-labelledby={id}>
+    <section className="aina-detail aina-block" ref={box} aria-labelledby={id}>
       <header>
         <div>
           <h2 id={id}>{title}</h2>
@@ -68,7 +68,7 @@ function Beside({ title, description, onClose, shape, children }: DetailProps) {
           <Close />
         </IconButton>
       </header>
-      {shape ? <div className="aina-receipt">{children}</div> : children}
+      {children}
     </section>
   )
 }

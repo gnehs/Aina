@@ -141,18 +141,6 @@
       }
     }
   }
-  .aina-card-label {
-    font-size: var(--aina-text-control);
-    color: var(--aina-ink-muted);
-  }
-  .aina-card-value {
-    font-size: calc(26px * var(--aina-scale));
-    font-weight: 600;
-    line-height: 1.25;
-    font-family: var(--aina-font-data);
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
   /* What kind of thing a row is, told by its colour from across the list. */
   .aina-tile {
     display: grid;
@@ -397,223 +385,55 @@
       padding: var(--aina-inset);
       font-size: var(--aina-text);
     }
-    .aina-main .aina-card:has(> .aina-image):not([data-main], .aina-block *) {
+    .aina-main .aina-card:has(> .aina-image):not(.aina-block *) {
       gap: 0;
       padding: 0;
       border-radius: 0;
       background: none;
     }
-    .aina-card:has(> .aina-image):not([data-main]) > .aina-item-title {
+    .aina-card:has(> .aina-image) > .aina-item-title {
       font-size: var(--aina-text);
     }
-    .aina-card:has(> .aina-image):not([data-main]) > .aina-meta {
+    .aina-card:has(> .aina-image) > .aina-meta {
       font-size: var(--aina-text-small);
     }
-    .aina-card > :is(.aina-button, .aina-inline, .aina-details, .aina-progress) {
-      margin-top: 10px;
-    }
   }
-  :root[data-aina-look] .aina-main .aina-card[data-main] {
-    gap: 2px;
-    font-size: var(--aina-text);
-    & > .aina-card-label {
-      font-weight: 600;
-    }
-    & > .aina-card-value {
-      font-size: var(--aina-text-main);
-      line-height: 1.15;
-    }
-    & > .aina-item-title {
-      font-size: 24px;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-    & > .aina-meta {
-      font-size: var(--aina-text);
-    }
-    & > :is(.aina-button, .aina-inline) {
-      margin-top: 14px;
-      justify-self: start;
-    }
-    & > .aina-button[data-wide] {
-      justify-self: stretch;
-    }
+  :root[data-aina-look] .aina-main .aina-card[data-main] > .aina-item-title {
+    font-size: 24px;
+    line-height: 1.3;
   }
   :root[data-aina-look="poster"] .aina-main .aina-card[data-main] {
     padding: 0;
     border: 0;
     border-radius: 0;
     background: none;
-    & > .aina-card-value {
-      color: var(--aina-mark);
-    }
-  }
-  /* A picture is the main thing itself: it stands large on the ground of the page, and what it is beside it. */
-  :root[data-aina-look] .aina-main .aina-card[data-main]:has(> .aina-image) {
-    display: grid;
-    grid-template-columns: clamp(132px, 34%, 260px) minmax(0, 1fr);
-    grid-template-rows: 1fr repeat(8, auto) 1fr;
-    gap: 0 clamp(18px, 4%, 36px);
-    padding: 0;
-    border-radius: 0;
-    background: none;
-    color: var(--aina-ink);
-    & > * {
-      grid-column: 2;
-    }
-    & > .aina-image {
-      grid-column: 1;
-      grid-row: 1 / -1;
-      margin: 0;
-      border-radius: var(--aina-radius-l);
-    }
-    &::before {
-      content: "";
-      grid-column: 2;
-    }
-    & > .aina-card-label {
-      color: color-mix(in oklab, var(--aina-mark) 82%, var(--aina-ink));
-    }
-    & > .aina-item-title {
-      font-size: clamp(24px, 5.2vw, 40px);
-      font-weight: 700;
-      line-height: 1.2;
-      text-wrap: balance;
-    }
-    & > .aina-meta {
-      margin-top: 4px;
-      color: var(--aina-ink-muted);
-    }
-    & > .aina-progress {
-      margin-top: 18px;
-      padding: 0;
-      background: none;
-    }
-    & :focus-visible {
-      outline-color: var(--aina-mark);
-    }
-  }
-  /*
-   * A ticket is two pieces that meet at a perforation, and each has a bite out of the corners where they meet: side
-   * by side where there is room, else one over the other.
-   */
-  :root:root .aina-main .aina-card[data-shape="ticket"][data-shape] {
-    --aina-bite: 9px;
-    --aina-ticket: var(--aina-paper-side);
-    container-type: inline-size;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-  }
-  :root[data-aina-look="tool"] .aina-main .aina-card[data-shape="ticket"][data-shape] {
-    --aina-ticket: var(--aina-paper);
-  }
-  :root[data-aina-look] .aina-main .aina-card[data-shape="ticket"][data-shape][data-main] {
-    --aina-ticket: var(--aina-main-ground);
-    color: var(--aina-field-ink);
-    & .aina-details dt,
-    & .aina-card-value {
-      color: inherit;
-    }
-  }
-  .aina-ticket {
-    display: grid;
-    align-content: center;
-    flex: 1.7 1 300px;
-    gap: 2px;
-    min-width: 0;
-    box-sizing: border-box;
-    padding: var(--aina-inset, 20px);
-    border-radius: var(--aina-radius-xl);
-    background: var(--aina-ticket);
-    & > .aina-card-label {
-      font-weight: 600;
-    }
-    & > .aina-card-value {
-      font-size: var(--aina-text-main);
-      line-height: 1.15;
-    }
-    & > .aina-item-title {
-      font-size: 24px;
-      font-weight: 600;
-      line-height: 1.3;
-      text-wrap: balance;
-    }
-    & > .aina-meta {
-      font-size: var(--aina-text);
-    }
-    & > .aina-details {
-      font-size: var(--aina-text);
-      & > div {
-        padding: calc(5px * var(--aina-loose)) 0;
-        border: 0;
-      }
-      & dd {
-        font-weight: 600;
-      }
-    }
-    &:not(:last-child) {
-      -webkit-mask:
-        radial-gradient(circle var(--aina-bite) at 0 100%, #0000 98%, #000) left / 51% 100% no-repeat,
-        radial-gradient(circle var(--aina-bite) at 100% 100%, #0000 98%, #000) right / 51% 100% no-repeat;
-      mask:
-        radial-gradient(circle var(--aina-bite) at 0 100%, #0000 98%, #000) left / 51% 100% no-repeat,
-        radial-gradient(circle var(--aina-bite) at 100% 100%, #0000 98%, #000) right / 51% 100% no-repeat;
-      border-end-start-radius: 0;
-      border-end-end-radius: 0;
-    }
-  }
-  .aina-stub {
-    position: relative;
-    flex: 1 1 220px;
-    gap: 14px;
-    border-start-start-radius: 0;
-    border-start-end-radius: 0;
-    -webkit-mask:
-      radial-gradient(circle var(--aina-bite) at 0 0, #0000 98%, #000) left / 51% 100% no-repeat,
-      radial-gradient(circle var(--aina-bite) at 100% 0, #0000 98%, #000) right / 51% 100% no-repeat;
-    mask:
-      radial-gradient(circle var(--aina-bite) at 0 0, #0000 98%, #000) left / 51% 100% no-repeat,
-      radial-gradient(circle var(--aina-bite) at 100% 0, #0000 98%, #000) right / 51% 100% no-repeat;
-    &::before {
-      content: "";
-      position: absolute;
-      inset: -1px 18px auto;
-      border-top: 2px dashed color-mix(in oklab, currentcolor 34%, var(--aina-ticket));
-    }
-  }
-  @container (min-width: 560px) {
-    .aina-ticket:not(.aina-stub):not(:last-child) {
-      -webkit-mask:
-        radial-gradient(circle var(--aina-bite) at 100% 0, #0000 98%, #000) top / 100% 51% no-repeat,
-        radial-gradient(circle var(--aina-bite) at 100% 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
-      mask:
-        radial-gradient(circle var(--aina-bite) at 100% 0, #0000 98%, #000) top / 100% 51% no-repeat,
-        radial-gradient(circle var(--aina-bite) at 100% 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
-      border-radius: var(--aina-radius-xl) 0 0 var(--aina-radius-xl);
-    }
-    .aina-stub {
-      border-radius: 0 var(--aina-radius-xl) var(--aina-radius-xl) 0;
-      -webkit-mask:
-        radial-gradient(circle var(--aina-bite) at 0 0, #0000 98%, #000) top / 100% 51% no-repeat,
-        radial-gradient(circle var(--aina-bite) at 0 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
-      mask:
-        radial-gradient(circle var(--aina-bite) at 0 0, #0000 98%, #000) top / 100% 51% no-repeat,
-        radial-gradient(circle var(--aina-bite) at 0 100%, #0000 98%, #000) bottom / 100% 51% no-repeat;
-      &::before {
-        inset: 18px auto 18px -1px;
-        border-top: 0;
-        border-inline-start: 2px dashed color-mix(in oklab, currentcolor 34%, var(--aina-ticket));
-      }
-    }
   }
   /* A name goes on to a second line at a space, where it has one, not one character before its end. */
   :root[data-aina-look] .aina-card .aina-item-title {
     text-wrap: balance;
     word-break: keep-all;
     overflow-wrap: anywhere;
+  }
+  .aina-divider {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--aina-line-strong);
+  }
+  /* What stands in a card or a detail, one part after another. A name and its small words stay together. */
+  :root[data-aina-look] .aina-card > :nth-child(n + 2):not(.aina-item-title, .aina-meta, .aina-image) {
+    margin-top: calc(6px + 10px * var(--aina-loose));
+  }
+  :root[data-aina-look] .aina-card > .aina-image + * {
+    margin-top: 0;
+  }
+  :root[data-aina-look] .aina-card > :is(.aina-button, .aina-badge) {
+    justify-self: start;
+    &[data-wide] {
+      justify-self: stretch;
+    }
+  }
+  .aina-detail > :is(.aina-divider, .aina-divider + *) {
+    margin-top: 14px;
   }
 }

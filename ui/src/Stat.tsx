@@ -14,8 +14,15 @@ export function Stat({ label, value, format, change, changeLabel, better, meta, 
   return (
     <div className="aina-stat aina-block" data-main={main || undefined}>
       <div className="aina-stat-label">{label}</div>
-      <div className="aina-stat-value">
-        {value === null || value === undefined ? text.noValue : <Figure>{formatNumber(value, format)}</Figure>}
+      <div
+        className="aina-stat-value"
+        data-said={typeof value === 'string' ? (/\d/.test(value) ? 'figure' : 'words') : undefined}
+      >
+        {value === null || value === undefined ? (
+          text.noValue
+        ) : (
+          <Figure>{typeof value === 'string' ? value : formatNumber(value, format)}</Figure>
+        )}
       </div>
       {change === undefined ? null : (
         <div className="aina-stat-change" data-good={change && better ? up === (better === 'up') : undefined}>

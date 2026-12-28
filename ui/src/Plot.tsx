@@ -5,7 +5,9 @@ import { axisNumber, formatNumber } from './format'
 import { text } from './text'
 import type { NumberFormat } from './types'
 
-const height = 208
+const tall = 208
+/** One without a scale up its side can be lower and be read as well. */
+const short = 184
 const top = 10
 const bottom = 24
 /** About how wide 12px text comes out, which is all placing it needs. */
@@ -28,7 +30,7 @@ export function spaced<L extends Label>(labels: readonly L[]): L[] {
   return loose
 }
 
-export type Area = { left: number; right: number; at: (value: number) => number }
+export type Area = { left: number; right: number; bottom: number; at: (value: number) => number }
 
 /**
  * The axes, and one readout for all series that follows the pointer, a finger or the arrow keys.
@@ -44,7 +46,6 @@ export function Plot({
   centersOf,
   mark,
   bare,
-  quiet,
   picked,
   onPick,
   children,
@@ -61,8 +62,6 @@ export function Plot({
   mark: (i: number, area: Area) => ReactNode
   /** With no numbers up the side: the one to look at has its own over it, and the others are there to compare. */
   bare?: boolean
-  /** The number of the one picked is written large over the chart already. */
-  quiet?: boolean
   /** The key that is picked, and what a press on one does. With it each key is a button. */
   picked?: number
   onPick?: (key: string) => void
@@ -71,10 +70,12 @@ export function Plot({
   const buttons = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState<number | null>(null)
   const labels = ticks.map((t) => axisNumber(t, format))
-  const head = bare && !quiet ? 24 : top
+  const height = bare ? short : tall
+  const head = bare ? 24 : top
   const area: Area = {
     left: bare ? 0 : Math.ceil(Math.max(...labels.map(textWidth))) + 8,
     right: width - room - (bare ? 0 : 6),
+    bottom: height - bottom,
     at: (v) => head + ((high - v) / (high - low)) * (height - head - bottom),
   }
   const centers = centersOf(area)
@@ -173,7 +174,7 @@ export function Plot({
           </text>
         ))}
         {children(area)}
-        {bare && !quiet && own && mainValue !== null ? (
+        {bare && own && mainValue !== null ? (
           <text
             x={Math.max(textWidth(said) / 2, Math.min(width - textWidth(said) / 2, own.at))}
             y={area.at(Math.max(0, mainValue)) - 8}
@@ -218,4 +219,4 @@ export function Plot({
     </div>
   )
 }
-export const plotHeight = { top, bottom: height - bottom }
+export const plotHeight = { top, bottom: tall - bottom }

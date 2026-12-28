@@ -256,7 +256,7 @@ export type TimelineProps = {
 export type TimelineItemProps = {
   /** 09:30、2026-04-01 或 2026-04-01T09:30，直接给日期列的值。只有日期时，日和星期用大字。其他字照原样显示。 */
   time?: ReactNode
-  /** 到几点，例如 '10:30'。知道要待多久才给。look 是 story 和 poster 时，线会照长短画。 */
+  /** 到几点，例如 '10:30'，跨夜就写隔天的时间。会写成小字“到 10:30”，不要在 meta 重写。look 是 story 和 poster 时，线会照长短画。 */
   until?: string
   title: ReactNode
   meta?: ReactNode
@@ -268,15 +268,12 @@ export type TimelineItemProps = {
   children?: ReactNode
 }
 export type CardProps = {
-  /** 标题上面的小字，例如“接下来”。 */
-  label?: ReactNode
   title?: ReactNode
-  /** 卡片上最大的字：时间、金额或数量，例如 '18:00'。 */
-  value?: string
   meta?: ReactNode
-  /** 这个画面最重要的一件事，用主色底，例如接下来的行程。和 Stat 的 main 加起来，一个画面一个。放 Image 时图在左边。 */
+  /** 主色块，给这个画面最重要的一件事，一个画面最多一个。没有唯一重点就不要给。里面的字、线、按钮和图会自己换色。 */
   main?: boolean
   icon?: ReactNode
+  /** 什么零件都能放，照顺序往下排：Stat、Divider、DetailList、Grid、图表、Button。不要再放 Card。 */
   children?: ReactNode
   /** 整张卡片可以按。里面就不要再放按钮。 */
   onClick?: () => void
@@ -311,18 +308,24 @@ export type LoadingProps = {
 /** number 是 12,345，money 是 NT$12,345（一律是台币），percent 是 45%（值就是 45）。其他单位给函数：(n) => `${n} 公里`。 */
 export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => string)
 export type GridProps = {
-  /** small（默认）放 Stat 和小卡片，large 放图表。宽度不够会自己换行，手机上是一列。 */
-  size?: 'small' | 'large'
-  /** 手机上排几列，没给是一列。2 给短的小数字卡（Stat）和小卡片，3 只给海报、封面这种直的小图。图表和长内容不要用。 */
+  /**
+   * small（默认）放 Stat 和小卡片，large 放图表，或让两个 Section 左右并排，标题和卡片会对齐。
+   * split 是两样东西左窄右宽：左边 Stat 右边图表，左边 Image 右边 Stack。宽度不够会自己上下排，手机上是一列。
+   */
+  size?: 'small' | 'large' | 'split'
+  /** 手机上排几列，没给是一列。2 给短的小数字卡（Stat）、小卡片和左图右字的 split，3 只给海报、封面这种直的小图。图表和长内容不要用。 */
   phoneColumns?: 2 | 3
   children: ReactNode
 }
 export type StatProps = {
   label: string
-  /** 这个画面最重要的数字，用主色底，最大。和 Card 的 main 加起来，一个画面一个。 */
+  /** 这个画面最重要的数字，最大的那一级，一个画面一个。只管大小，要主色底就放进 Card main。 */
   main?: boolean
-  /** null 或 undefined 显示“—”，读取中或没有值时用。 */
-  value: number | null | undefined
+  /**
+   * 数字，或不能算的短字：时间 '18:00'、名字。'18:00 晚餐' 这样连着写，数字大、后面的字小一级，读起来是一件事。
+   * null 或 undefined 显示“—”，读取中或没有值时用。
+   */
+  value: number | string | null | undefined
   format?: NumberFormat
   /** 和之前比多了或少了多少，用同一种格式。 */
   change?: number
@@ -373,6 +376,15 @@ export type BarChartProps = ChartProps & {
    * x 是日期而且一条一条放不下时会按月合计，拿到的是 '2026-12'。
    */
   onPick?: (x: string) => void
+}
+export type BreakdownProps = {
+  /** 读屏念的名称，例如“今年的钱”。要看得到的大数字在前面放 Stat。 */
+  label: string
+  /** 合起来是全部的几份，照要排的顺序给。value 是 0 以上的数字，color 没给时用深浅分，给了就和同一类的 Tile 同色。 */
+  parts: readonly { label: string; value: number; color?: ColorName }[]
+  /** 要看的那一份的 label，用粗体，没给 color 时用主色，例如“剩下”。 */
+  main?: string
+  format?: NumberFormat
 }
 
 export type NoticeProps = {
@@ -565,14 +577,16 @@ export interface Ui {
   /** 图片格：手机一排两张以上，点了看大图，可以左右换张。caption 是照片下面看得到的字。
    * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '傍晚的清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** 卡片。好几张放进 Grid。最重要的一件事给 main。
-   * @example <Card title="京都" meta="4 天" onClick={() => {}} /> */
+  /** 一块面，里面自己组合。小卡片只给 title 和 meta，好几张放进 Grid。
+   * @example <Card main><Stat main label="接下来" value="18:00 晚餐" /><Divider /><Button>地图</Button></Card> */
   Card(props: CardProps): ReactElement
+  /** 一条线，分开同一块里的两段。 */
+  Divider(): ReactElement
   /** 小标签，标状态或分类。
    * @example <Badge tone="warning">待确认</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 数字卡，可以附上变化。好几张放进 Grid，最重要的给 main。
+  /** 大数字，可以附上变化。好几个放进 Grid，也能放进 Card。
    * @example <Stat label="总花费" value={48200} format="money" change={-3200} changeLabel="比预算" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 进度条，也能看预算用了多少。
@@ -581,6 +595,9 @@ export interface Ui {
   /** 长条图，比大小。x 是日期就排成直条，是分类就一行一条。直接吃 useRows 或 sql 的结果，相同的 x 会合计。
    * @example <BarChart title="各类花费" data={data} x="类别" y="金额" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
+  /** 钱或时间分到哪里：一条分段的长条，字对着各段。各份加起来是全部时用，要比大小用 BarChart。
+   * @example <Breakdown label="预算" parts={[{ label: '住宿', value: 600 }, { label: '剩下', value: 400 }]} main="剩下" format="money" /> */
+  Breakdown(props: BreakdownProps): ReactElement
   /** 折线图，看变化。数据的用法和 BarChart 相同。
    * @example <LineChart title="每天花费" data={data} x="日期" y="金额" format="money" /> */
   LineChart(props: ChartProps): ReactElement

@@ -17,4 +17,7 @@
       color: var(--aina-ink-muted);
     }
   }
+  :root[data-aina-look] .aina-lead-one {
+    margin-inline-start: -0.07em;
+  }
 }

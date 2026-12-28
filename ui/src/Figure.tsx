@@ -1,3 +1,21 @@
+/** A colon stands on the line, and between figures it belongs at the middle of them. */
+const clock = (said: string) =>
+  said.split(/(?<=\d)(:)(?=\d)/).map((part, i) =>
+    part === ':' ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text, always in this order
+      <span key={i} className="aina-colon">
+        :
+      </span>
+    ) : (
+      part
+    ),
+  )
+
+/** A 1 has as much white around it as an 8 has ink, so at the start of a line it is set a little to the left. */
+export function Lead({ children }: { children: string }) {
+  return <span className="aina-lead-one">{clock(children)}</span>
+}
+
 /**
  * A figure is set as in print: the number, with its unit and currency sign a size smaller. The space
  * between them stays in the text, for whoever copies it or hears it, and the margin is what shows.
@@ -6,7 +24,7 @@ export function Figure({ children }: { children: string }) {
   if (!/\d/.test(children)) return children
   const parts = children.split(/([\d.,:/+−-]*\d[\d.,:/+−-]*)/).filter((p) => p.trim())
   return parts.map((part, i) => {
-    if (/\d/.test(part)) return part
+    if (/\d/.test(part)) return i === 0 && part.startsWith('1') ? <Lead key="lead">{part}</Lead> : clock(part)
     const last = i === parts.length - 1
     return (
       // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text, always in this order

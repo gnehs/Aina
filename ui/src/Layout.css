@@ -316,7 +316,7 @@
         grid-column: 1;
         min-width: 0;
       }
-      .aina-main:has(> .aina-aside) > :is(.aina-head, .aina-head + :is(.aina-grid, .aina-breakdown)) {
+      .aina-main:has(> .aina-aside) > :is(.aina-head, .aina-head + .aina-grid) {
         grid-column: 1 / -1;
       }
       .aina-main > .aina-aside {
@@ -335,7 +335,7 @@
       .aina-aside > .aina-section:first-child > .aina-section-head {
         margin-top: 0;
       }
-      .aina-main > .aina-head + :is(.aina-grid, .aina-breakdown) ~ .aina-aside {
+      .aina-main > .aina-head + .aina-grid ~ .aina-aside {
         grid-row: 3 / -1;
       }
     }
@@ -1038,10 +1038,10 @@
     .aina-main > :where(:not(.aina-head)) + :not(.aina-section, .aina-grid, .aina-aside, dialog, [popover]) {
       margin-top: calc(6px + 16px * var(--aina-loose));
     }
-    .aina-main > :not(.aina-head) + :is(.aina-chart, .aina-breakdown):not(.aina-block *) {
+    .aina-main > :not(.aina-head) + :is(.aina-chart, .aina-breakdown, .aina-card):not(.aina-block *) {
       margin-top: calc(8px + 8px * var(--aina-loose));
     }
-    .aina-main > .aina-head + :is(.aina-chart, .aina-breakdown):not(.aina-block *) {
+    .aina-main > .aina-head + :is(.aina-chart, .aina-breakdown, .aina-card):not(.aina-block *) {
       margin-top: calc(20px * var(--aina-loose) + 6px);
     }
     /* Pictures with their words under them, and nothing around them. */
@@ -1068,10 +1068,6 @@
     .aina-main .aina-detail {
       padding: calc(var(--aina-inset) + 2px);
     }
-    .aina-week-full {
-      border-top: 0;
-      padding-top: 0;
-    }
     @media (min-width: 1000px) {
       .aina-main:has(> .aina-aside) {
         grid-template-columns: minmax(0, 1fr) 360px;
@@ -1086,7 +1082,7 @@
   }
   :root[data-aina-look] .aina-main {
     /* Beside the figure that matters most the others are narrower, and a chart is wider. */
-    .aina-grid:has(> [data-main]) {
+    .aina-grid:not([data-size="split"], .aina-card *):has(> [data-main]) {
       display: flex;
       flex-wrap: wrap;
       & > * {
@@ -1110,25 +1106,51 @@
       }
     }
   }
-  :root[data-aina-look="tool"] .aina-main:has(> .aina-head + .aina-chart) > .aina-aside {
-    @media (min-width: 1000px) {
-      margin-top: calc(20px * var(--aina-loose) + 6px);
-    }
-  }
   :root[data-aina-look="tool"] .aina-main > .aina-section ~ .aina-aside {
     @media (max-width: 999px) {
       margin-top: var(--aina-part);
     }
+  }
+  /* What a page is about goes across the whole of it, and what is beside the rest begins below. */
+  :root[data-aina-look="tool"] .aina-main:has(> .aina-aside) {
+    @media (min-width: 1000px) {
+      & > :is(.aina-week, .aina-card[data-main]) {
+        grid-column: 1 / -1;
+      }
+      & > .aina-card[data-main] ~ .aina-aside {
+        grid-row: 3 / -1;
+      }
+      & > .aina-week ~ .aina-card[data-main] ~ .aina-aside {
+        grid-row: 4 / -1;
+      }
+      & > .aina-card[data-main] + .aina-section,
+      & > .aina-card[data-main] ~ .aina-aside {
+        margin-top: var(--aina-part);
+      }
+    }
+  }
+  /* Sections side by side: their headings on one line, and their blocks from one height to another. */
+  .aina-main .aina-grid > .aina-section {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-content: stretch;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    & > .aina-list {
+      align-content: start;
+    }
+  }
+  :root[data-aina-look] .aina-main > .aina-grid:has(> .aina-section) {
+    gap: var(--aina-part) calc(16px + 12px * var(--aina-loose));
+    margin-top: var(--aina-part);
   }
   /* A wall of posters: many to a line, for the one that matters stands larger. */
   :root[data-aina-look] .aina-main .aina-grid[data-phone="3"] {
     @media (min-width: 481px) {
       grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
     }
-  }
-  :root[data-aina-look="tool"] .aina-main > .aina-breakdown + :is(.aina-section, .aina-aside),
-  :root[data-aina-look="tool"] .aina-main > .aina-breakdown + .aina-section + .aina-aside {
-    margin-top: calc(var(--aina-part) * 0.8);
   }
   /* What is below the figures starts at one height on both sides. */
   :root[data-aina-look="tool"] .aina-main:has(> .aina-grid + .aina-filter) > .aina-aside {
@@ -1164,6 +1186,53 @@
           grid-column: 1;
         }
       }
+    }
+  }
+  /* Two things, the narrow one first. Where there is no room beside each other they stand one over the other. */
+  .aina-grid[data-size="split"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(16px * var(--aina-loose)) calc(12px + 16px * var(--aina-loose));
+    & > * {
+      flex: 8 1 300px;
+      min-width: 0;
+    }
+    & > :first-child {
+      flex: 3 1 170px;
+      min-width: min-content;
+    }
+    & > .aina-image:first-child {
+      min-width: 0;
+      max-width: 280px;
+    }
+    &:has(> .aina-image:first-child) > :last-child {
+      align-self: center;
+    }
+    @media (max-width: 719px) {
+      &[data-phone="2"] {
+        flex-wrap: nowrap;
+        gap: 18px;
+        & > * {
+          flex: 3 1 0;
+        }
+        & > :first-child {
+          flex: 2 1 0;
+        }
+      }
+    }
+  }
+  :root[data-aina-look="tool"] .aina-card .aina-grid {
+    gap: calc(16px * var(--aina-loose)) calc(12px + 16px * var(--aina-loose));
+  }
+  .aina-card .aina-stack {
+    gap: calc(4px + 12px * var(--aina-loose));
+    & > .aina-button:not([data-wide]) {
+      justify-self: start;
+    }
+  }
+  :root[data-aina-look="tool"] .aina-main:has(> .aina-head + .aina-card:not([data-main])) > .aina-aside {
+    @media (min-width: 1000px) {
+      margin-top: calc(20px * var(--aina-loose) + 6px);
     }
   }
 }

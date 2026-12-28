@@ -1,8 +1,9 @@
 import {
-  Aside,
   BarChart,
   Breakdown,
+  Card,
   formatNumber,
+  Grid,
   List,
   ListItem,
   Nav,
@@ -10,7 +11,7 @@ import {
   Page,
   Section,
   SegmentedControl,
-  Tile,
+  Stat,
 } from '@aina/ui'
 import { useState } from 'react'
 
@@ -28,10 +29,10 @@ const parts = [
   { label: '剩下', value: 124_000 },
 ]
 const biggest = [
-  { name: '環島火車和住宿', of: '旅', color: 'sky', when: '8 月 14 日，旅遊', cost: '4.2 萬' },
-  { name: '筆記型電腦', of: '3', color: 'indigo', when: '6 月 3 日，3C', cost: '3.9 萬' },
-  { name: '壽險年繳', of: '保', color: 'olive', when: '3 月 20 日，保險', cost: '2.4 萬' },
-] as const
+  { name: '環島火車和住宿', when: '8 月 14 日，旅遊', cost: '4.2 萬' },
+  { name: '筆記型電腦', when: '6 月 3 日，3C', cost: '3.9 萬' },
+  { name: '壽險年繳', when: '3 月 20 日，保險', cost: '2.4 萬' },
+]
 const pages = ['總覽', '收支', '帳戶', '固定扣款', '明細']
 
 /** A year of money, from where it went: ?look=tool&color=green#money */
@@ -62,38 +63,17 @@ export function Money() {
         </Nav>
       }
     >
-      <Breakdown
-        title="今年剩下"
-        value={wan(124_000)}
-        meta="收入 73 萬，比去年同期多留 3.1 萬"
-        parts={parts}
-        main="剩下"
-        format={wan}
-      />
-      <BarChart
-        title={`${Number(month.slice(5))} 月花了`}
-        value={wan(spent)}
-        data={months}
-        x="月份"
-        y="支出"
-        format="money"
-        main={month}
-        onPick={setMonth}
-      />
-      <Section title="花最多的幾筆">
-        <List label="花最多的幾筆">
-          {biggest.map((b) => (
-            <ListItem
-              key={b.name}
-              icon={<Tile color={b.color}>{b.of}</Tile>}
-              title={b.name}
-              meta={b.when}
-              value={b.cost}
-            />
-          ))}
-        </List>
-      </Section>
-      <Aside>
+      <Card>
+        <Stat main label="今年剩下" value={124_000} format={wan} meta="收入 73 萬，比去年同期多留 3.1 萬" />
+        <Breakdown label="今年的錢" parts={parts} main="剩下" format={wan} />
+      </Card>
+      <Card>
+        <Grid size="split">
+          <Stat label={`${Number(month.slice(5))} 月花了`} value={spent} format={wan} meta="平均一個月 5.5 萬" />
+          <BarChart title="每個月" data={months} x="月份" y="支出" format={wan} main={month} onPick={setMonth} />
+        </Grid>
+      </Card>
+      <Grid size="large">
         <Section title="值得看一下">
           <List label="值得看一下">
             <ListItem title="雲端硬碟突然變貴" meta="平常大約 90 元" value="1,200 元" onClick={() => {}} />
@@ -101,7 +81,14 @@ export function Money() {
             <ListItem title="17 筆小額沒分類" meta="應該是搭公車" value="255 元" onClick={() => {}} />
           </List>
         </Section>
-      </Aside>
+        <Section title="花最多的幾筆">
+          <List label="花最多的幾筆">
+            {biggest.map((b) => (
+              <ListItem key={b.name} title={b.name} meta={b.when} value={b.cost} />
+            ))}
+          </List>
+        </Section>
+      </Grid>
     </Page>
   )
 }

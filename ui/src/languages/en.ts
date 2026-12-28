@@ -64,7 +64,11 @@ export const text: UiWords = {
     done: 'Done',
   },
   /** What stands at the hour it is. */
-  timeline: { now: 'Now' },
+  timeline: {
+    now: 'Now',
+    until: (time: string) => `until ${time}`,
+    untilNextDay: (time: string) => `until ${time} the next day`,
+  },
   chart: {
     empty: 'No data yet',
     asTable: 'View as table',
