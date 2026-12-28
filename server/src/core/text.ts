@@ -1539,7 +1539,8 @@ const words = {
       tooManyOut: (most: number) => `一次執行最多 ${most} 個往外的請求`,
     },
     actions: {
-      get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點',
+      get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點。cover: preview 會附上最新版本的封面圖，live 是上線版的',
+      cover: '網頁用：讀取一個 APP 的封面',
       goLive:
         '把 APP 最新的版本上線，或用 number 換回上線過的舊版。git push 建置成功後會自己上線，所以只有三種時候用它：剛上線的版本壞了要換回、push 說這一版沒有上線，或這一版晚一點才建置成功。上不了時 live 是 false，why 是原因，並會留話請擁有者上線，把 url 交給使用者',
       logs: 'APP 後端最近的執行，新的在前：時間、版本、請求、狀態、花多久和 console 的輸出。只留 7 天、最多 1,000 次。上線版別人的請求只看得到狀態和出錯的位置；預覽和開發中只看得到你自己的',
@@ -1558,6 +1559,8 @@ const words = {
     /** A restore point made before a version went live, to whoever sees the app. */
     pointName: (title: string, number: number) => `「${title}」第 ${number} 版上線前`,
     noPointBack: '已經換回去了，但這次沒有建成還原點。請擁有者看伺服器的儲存空間',
+    /** Under the name of an app in the preview of its link, when the app says nothing itself. Who sees it can open it. */
+    shared: '打開連結就能用，不用登入。',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
     held: {
       person: '人推的版本由人自己上線',
@@ -1625,6 +1628,7 @@ ${lines}`,
       notBuiltYet: '還沒有建置，所以沒有版本可以上線。先用 get_app，它會等建置完成再回傳',
       nothingToPublish: '最近一次建置沒有成功，先用 get_app 看錯誤，修好再 push',
       nothingToTry: '還沒有建置成功的版本可以打開。先用 get_app 看錯誤，修好再 push',
+      noCover: '封面現在畫不出來，過一會兒再試',
       nothingLive: '這個 APP 還沒有上線。要試還沒上線的版本，version 填 preview',
     },
     rules: {
@@ -1715,6 +1719,26 @@ ${lines}`,
         southNorth: '南（第二個數字）要小於北（第四個）',
         westEast: '西（第一個數字）要小於東（第三個）。跨過 180 度的區域要分成兩塊',
         maxzoom: (max: number) => `maxzoom 是 0 到 ${max} 的整數。不寫就是 ${max}，也是最多`,
+      },
+      cover: {
+        length: (max: number) => `寫 1 到 ${max} 個中文字，英文字母算半個`,
+        points: (max: number) => `aina.json 的 cover.points 寫 1 到 ${max} 個短句`,
+        pointsUnused: 'aina.json 的 cover.points 只有 template 是 "points" 時會畫出來。改成 "points"，或拿掉 points',
+        /** Of cover.html. The version is built all the same. */
+        instead: (why: string) => `自己畫的封面沒有用上，先用 Aina 的範本。${why}`,
+        html: (kb: number) => `cover.html 最多 ${kb} KB`,
+        pictures: (count: number, mb: number) => `封面最多用 ${count} 張圖，加起來 ${mb} MB`,
+        missing: (path: string) => `找不到圖片「${path}」。路徑從這個 APP 的資料夾算起`,
+        outside: (address: string) => `封面不能用外部的「${address}」。把圖放進這個 APP 的資料夾，字型用內建的`,
+        picture: (path: string) => `「${path}」不是看得懂的 PNG、JPEG、WebP 或 SVG`,
+        icon: (name: string) => `沒有「${name}」這個圖示。名稱和專案圖示相同，例如 icon:map-point`,
+        letters: (letters: string) => `沒有字型可以畫「${letters}」。拿掉這些字`,
+        pixels: '圖片的尺寸太大。先縮小，封面只有 1200×630',
+        blank: '畫出來只有一種顏色。最外層要有寬 1200px、高 630px 的內容',
+        large: '畫出來的圖檔太大。把照片換成簡單一點的',
+        unreadable: (why: string) => `畫不出來：${why}`,
+        busy: '同時在做的事太多，還沒輪到它。改一下 cover.html，再推一次',
+        lost: '畫太久或用太多記憶體，已經停止。把 cover.html 改簡單，圖片改小',
       },
       manifestMissing: '缺少 aina.json。至少要寫 { "read": [], "write": [] }',
       manifestJson: (message: string) => `aina.json 不是正確的 JSON：${message}`,

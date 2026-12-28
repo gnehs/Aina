@@ -34,6 +34,7 @@ import { createGitRoutes } from './adapters/git'
 import { createGuestBudget, type GuestBudget } from './adapters/guest-budget'
 import { type Authenticate, createHttpApp, localOrigins, type StaticHandler } from './adapters/http'
 import { builds } from './apps/builds'
+import { createDrawing } from './apps/drawing/draw'
 import { pointsToKeep } from './apps/published'
 import { createApps } from './apps/service'
 import { createAppPages } from './auth/apps'
@@ -320,7 +321,9 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     log: (message, error) => console.error(message, error),
     ...(site.push?.timing && { timing: site.push.timing }),
   })
+  const drawing = createDrawing()
   const apps = createApps({
+    drawing,
     aina,
     gate,
     paths,

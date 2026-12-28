@@ -33,6 +33,7 @@ export type Look =
       readonly picture: string | null
       readonly tabs: readonly { readonly title: string; readonly icon: string | null }[]
     }
+  | { readonly kind: 'cover'; readonly picture: string; readonly ground: string; readonly mark: string }
 
 type App = Output<'apps.get'>
 
@@ -159,10 +160,20 @@ async function readDatabase({ projectId, id: nodeId }: TreeNode): Promise<Look |
   }
 }
 
+/** An app is known by its cover (docs/decisions/81): the server draws it, and says so when it is still the same. */
+async function readCover(node: TreeNode): Promise<Look | null> {
+  const kept = lookKept(node)
+  const had = kept?.kind === 'cover' ? kept : null
+  const r = await api.call('apps.cover', { projectId: node.projectId, nodeId: node.id, ...(had && { have: had.mark }) })
+  if (r.unchanged) return had
+  return r.picture ? { kind: 'cover', picture: r.picture, ground: r.ground, mark: r.mark } : null
+}
+
 const readers: Record<string, (node: TreeNode) => Promise<Look | null>> = {
   doc: readDoc,
   sheet: readSheet,
   database: readDatabase,
+  app: readCover,
 }
 
 type Kept<T> = { readonly stamp: string; readonly value: T | null }
@@ -192,7 +203,7 @@ export async function readLook(node: TreeNode, stamp: string, wanted: () => bool
 }
 
 const apps = new Map<string, { readonly stamp: string; readonly app: Promise<App | null> }>()
-/** The thumbnail of an app and the question about it ask at the same moment, once between them. */
+/** The card of an app and the question about it ask at the same moment, once between them. */
 export function readApp({ projectId, id: nodeId }: TreeNode, stamp: string): Promise<App | null> {
   const kept = apps.get(nodeId)
   if (kept?.stamp === stamp) return kept.app

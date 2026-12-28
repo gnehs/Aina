@@ -229,14 +229,16 @@ function PageLink({ node, ...link }: { node: TreeNode } & ComponentProps<'a'>) {
 
 function Card({ node, kids, stamp }: { node: TreeNode; kids: number; stamp: string }) {
   const { kind, icon, title } = node
+  /** Whether an app is live, once that is known. */
+  const [standing, say] = useState<string | null>(null)
   const sort = isNodeKind(kind) ? text.kindName[kind] : text.unknownKind
   // A browser is called 瀏覽器 until somebody renames it.
-  const meta = [title !== sort && sort, kids > 0 && text.main.pages(kids)].filter(Boolean)
+  const meta = [title !== sort && sort, standing, kids > 0 && text.main.pages(kids)].filter(Boolean)
   return (
     <li>
       <PageLink node={node} className="thumb">
         <span className="thumb-frame" aria-hidden="true">
-          <OnDemand of={thumb} fallback={null} quiet props={{ node, stamp }} />
+          <OnDemand of={thumb} fallback={null} quiet props={{ node, stamp, say }} />
         </span>
         <Now node={node} />
         <NodeIcon kind={kind} icon={icon} size={18} />

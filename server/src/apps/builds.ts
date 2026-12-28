@@ -12,6 +12,7 @@ import {
   type ReadyBuild,
   type UsedPackage,
 } from '../core/apps'
+import type { OwnCover } from '../core/covers'
 import { type BuildId, idPrefix, type NodeId, newId } from '../core/ids'
 import { failpoint } from '../store/failpoint'
 import { buildsInPoints, liveBuildsIn } from '../store/point-builds'
@@ -38,12 +39,15 @@ type BuildRow = {
   requested_note: string | null
   requested_by: string | null
 }
-/** The `manifest` column: what aina.json declares, and the program the build made of `server/`, if any. */
-type Declared = AppManifest & { readonly server?: string }
+/**
+ * The `manifest` column: what aina.json declares, the program the build made of `server/`, and what it drew of
+ * `cover.html`, if there are any.
+ */
+type Declared = AppManifest & { readonly server?: string; readonly ownCover?: OwnCover }
 const declared = (column: string | null) => {
-  if (column === null) return { manifest: null, server: null }
-  const { server = null, ...manifest } = { sites: [], ...JSON.parse(column) } as Declared
-  return { manifest, server }
+  if (column === null) return { manifest: null, server: null, ownCover: null }
+  const { server = null, ownCover = null, ...manifest } = { sites: [], ...JSON.parse(column) } as Declared
+  return { manifest, server, ownCover }
 }
 
 const toBuild = (r: BuildRow): AppBuild => ({
@@ -82,9 +86,15 @@ const maxErrors = 50
 /** Beside `files/` and not in it: nothing here is ever served to a browser. The maps end up gzipped (packing.ts). */
 const [mapFile, serverMapFile] = mapFiles
 const serverFile = 'server.js'
+const coverPicture = 'cover'
 
 type Server = { readonly code: string; readonly source: string; readonly map: string }
-type Files = { readonly files: readonly OutputFile[]; readonly map: string; readonly server: Server | null }
+type Files = {
+  readonly files: readonly OutputFile[]
+  readonly map: string
+  readonly server: Server | null
+  readonly ownCover: { readonly cover: OwnCover; readonly bytes: Uint8Array } | null
+}
 function writeFiles(store: ProjectStore, id: BuildId, done: Files): void {
   const dir = join(store.paths.appBuilds, id)
   for (const f of done.files) {
@@ -93,6 +103,7 @@ function writeFiles(store: ProjectStore, id: BuildId, done: Files): void {
     writeFileSync(path, Buffer.from(f.base64, 'base64'))
   }
   writeFileSync(join(dir, mapFile), done.map)
+  if (done.ownCover) writeFileSync(join(dir, coverPicture), done.ownCover.bytes)
   if (!done.server) return
   writeFileSync(join(dir, serverFile), done.server.source)
   writeFileSync(join(dir, serverMapFile), done.server.map)
@@ -189,7 +200,13 @@ export const builds = {
           JSON.stringify(b.by),
           b.at,
           JSON.stringify(ok ? done.notices : done.issues),
-          ok ? JSON.stringify({ ...done.manifest, ...(done.server && { server: done.server.code }) }) : null,
+          ok
+            ? JSON.stringify({
+                ...done.manifest,
+                ...(done.server && { server: done.server.code }),
+                ...(done.ownCover && { ownCover: done.ownCover.cover }),
+              } satisfies Declared)
+            : null,
           ok ? JSON.stringify(done.files.map((f) => f.path)) : null,
           JSON.stringify(ok ? done.packages : []),
         ],
@@ -299,6 +316,9 @@ export const builds = {
   map(store: ProjectStore, id: BuildId): string | null {
     return readMap(store, id, mapFile)
   },
+
+  /** Where the picture of `ownCover` is. */
+  coverPath: (store: ProjectStore, id: BuildId): string => join(store.paths.appBuilds, id, coverPicture),
 
   /** The bundled program of a version that has one. */
   server(store: ProjectStore, id: BuildId): Uint8Array {

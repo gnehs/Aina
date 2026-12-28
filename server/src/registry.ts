@@ -104,6 +104,7 @@ import { listChanges, readChanges, recentChanges, undo } from './history/actions
 import { importFile, importRows, importSource, importTables, previewImport, previewRows } from './imports/actions'
 import { importsTable } from './imports/tables'
 import {
+  appCover,
   appLogs,
   appNotices,
   callApp,
@@ -443,6 +444,7 @@ export const actions: readonly ActionDef[] = [
   saveExport,
   getApp,
   goLive,
+  appCover,
   appLogs,
   callApp,
   ignoreRequest,
@@ -803,6 +805,7 @@ export const contracted = {
   'export.save': saveExport,
   'apps.get': getApp,
   'apps.go_live': goLive,
+  'apps.cover': appCover,
   'apps.logs': appLogs,
   'apps.call': callApp,
   'apps.ignore_request': ignoreRequest,

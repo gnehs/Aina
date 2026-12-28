@@ -211,7 +211,15 @@ describe.each(languages)('in %s', (l) => {
         /read_skill\b.*\{ "skill": "build-app" \}|\{ "skill": "build-app" \}.*read_skill\b/,
       )
       const headers = ['content-type', 'idempotency-key']
-      const others = [...headers, 'react-dom', 'lucide-react', 'onnxruntime-web', 'aina-dev', 'non-fast-forward']
+      const others = [
+        ...headers,
+        'react-dom',
+        'lucide-react',
+        'onnxruntime-web',
+        'aina-dev',
+        'non-fast-forward',
+        'writing-mode',
+      ]
       const names = spoken
         .map(([, word]) => word)
         .filter((word) => /^[a-z]+(-[a-z]+)+$/.test(word) && !others.includes(word))

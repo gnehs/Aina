@@ -15,8 +15,9 @@ import type { AppPages, Tab } from '../auth/apps'
 import type { Limits } from '../auth/limits'
 import type { Session } from '../core/actor'
 import { principalOf } from '../core/actor'
-import { type AppPlace, appsPath, installQuery, openFile, pathOf, placeAt } from '../core/app-places'
+import { type AppPlace, appsPath, coverAddress, installQuery, openFile, pathOf, placeAt } from '../core/app-places'
 import { isAppAddress } from '../core/app-tab'
+import { coverSize } from '../core/covers'
 import { devLimits } from '../core/dev-limits'
 import { notFound, type Outcome } from '../core/errors'
 import { createRoom } from '../core/flow'
@@ -53,6 +54,7 @@ import {
   appPage,
   appProblemPage,
   pageStyle,
+  type Shared,
 } from './pages'
 import { inPieces } from './pieces'
 import { renderOutcome, statusOf } from './render'
@@ -216,11 +218,19 @@ export function createAppSite(deps: {
     const problem = (title: string, body: string, status: number, home = false) =>
       notice(appProblemPage({ title, body, home }), status)
     const ground = { origin, base: pathOf(place) }
-    const around = ({ title, icon }: Standing, own: readonly string[], offer = false): Answer => {
+    // Whoever has the link may know what it opens. Of an app that asks for a login nothing is said before it.
+    const around = (app: Standing, own: readonly string[], offer = false): Answer => {
       const install = mayInstall(place)
-        ? { manifest: `${ground.base}${manifestFile}`, icon: appPicture(icon, 'touch') }
+        ? { manifest: `${ground.base}${manifestFile}`, icon: appPicture(app.icon, app.cover.color, 'touch') }
         : null
-      const page = appFramePage({ title, base: ground.base, own, install, offer })
+      const page = appFramePage({
+        title: app.title,
+        base: ground.base,
+        own,
+        install,
+        offer,
+        shared: sharedOf(app, place, origin),
+      })
       return { body: html(page, 200), policy: framePolicy(ground) }
     }
     if (place.at.kind === 'link') {
@@ -295,6 +305,35 @@ export function createAppSite(deps: {
     return said(new Response(found, { headers }))
   }
 
+  /** What a chat is told of a link to an app, which it asks for like anybody who has the link. */
+  function sharedOf(app: Standing, place: AppPlace, origin: string): Shared | null {
+    if (place.at.kind !== 'link') return null
+    const url = `${origin}${pathOf(place)}`
+    const { mark, mime } = apps.covers.look(app.cover)
+    // Chats keep a picture for long, by its address: another cover has another one.
+    const picture = { url: `${url}${coverAddress}?v=${mark}`, mime, ...coverSize }
+    return { title: app.title, line: app.cover.wish?.line ?? t.shared, url, picture }
+  }
+
+  /**
+   * That picture. It goes by the link each time it is asked for, and to everybody else it is as if there were no
+   * app. Visitors are charged for looking the link up and not for the drawing: a link has one cover at a time,
+   * which is drawn once for all who ask and then kept (apps/covers.ts).
+   */
+  async function cover({ place, who }: Ask): Promise<Answer> {
+    if (place.at.kind !== 'link' || who.trial) return nothing()
+    const spent = await deps.guestBudget.spend(who.address, () => web.atLink(place))
+    if (!spent.ok) return inert(slow(spent.retryAfterMs))
+    const app = spent.value
+    if (!app) return nothing()
+    const bytes = await apps.covers.get(app.cover)
+    // Asked again: the drawing took its time, and the link may have been closed meanwhile.
+    if (!web.atLink(place)) return nothing()
+    if (!bytes) return inert(failure('busy', t.issues.noCover, 503))
+    const headers = { 'content-type': apps.covers.look(app.cover).mime, 'cache-control': 'private, no-store' }
+    return inert(new Response(new Uint8Array(bytes), { headers }))
+  }
+
   /** The app's own page. */
   function itself(
     app: Standing,
@@ -312,6 +351,7 @@ export function createAppSite(deps: {
       scripts: (dev ? devStart : built('js')).map(at),
       nonce,
       meta: { ...opened.keys, base: ground.base, now: pages.now() },
+      shared: sharedOf(app, place, ground.origin),
     })
     const policy = appPolicy(ground, app.sites, deps.siteHosts(), nonce ?? undefined)
     return { body: html(page, 200), policy, build: app.build }
@@ -538,6 +578,7 @@ export function createAppSite(deps: {
     if (place.at.kind === 'dev' && who.trial) return missing(request, origin, url, who)
     if (!rest.startsWith(own)) return get ? document(ask) : nothing()
     if (get && rest === manifestFile) return manifest(ask)
+    if (get && rest === coverAddress) return cover(ask)
     if (get && rest === openFile) {
       const dest = request.headers.get('sec-fetch-dest')
       const page = (dest === null || dest === 'document') && mayInstall(place) && !who.trial

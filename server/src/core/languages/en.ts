@@ -1764,7 +1764,8 @@ When several agents share this connection (such as several bots on the same plat
       tooManyOut: (most: number) => `One run can make at most ${count(most, 'outgoing request')}`,
     },
     actions: {
-      get: 'Read an app node: which git repo and folder to push the code to, how to write it, the result and errors of the last build, errors while the app runs, and which version is live. Use it before writing code and after git push. To add an app, first create a node with kind app using create_node',
+      get: 'Read an app node: which git repo and folder to push the code to, how to write it, the result and errors of the last build, errors while the app runs, and which version is live. Use it before writing code and after git push. To add an app, first create a node with kind app using create_node. cover: preview adds a picture of the newest version’s cover, live that of the published one',
+      cover: 'For web pages: read the cover of an app',
       goLive:
         'Publish the newest version of an app, or use number to go back to an older version that was live. After git push, a version that builds successfully goes live by itself, so use this only in three cases: the version that just went live is broken and you need to go back, push said this version isn’t live, or this version was only built successfully later. If it can’t go live, live is false, why is the reason, and a request is left for the owner to publish it. Give url to the user',
       logs: 'The latest runs of an app’s backend, newest first: time, version, request, status, how long it took and console output. Only 7 days and at most 1,000 runs are kept. For other people’s requests to the live version, you can only see the status and where an error happened. For the preview and the app in development, you only see your own',
@@ -1786,6 +1787,8 @@ When several agents share this connection (such as several bots on the same plat
     pointName: (title: string, number: number) => `Before version ${number} of “${title}” went live`,
     noPointBack:
       'It went back, but no restore point could be made this time. Ask the owner to check the server’s disk space',
+    /** Under the name of an app in the preview of its link, when the app says nothing itself. Who sees it can open it. */
+    shared: 'Open the link to use it. No login needed.',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
     held: {
       person: 'People publish the versions they push themselves',
@@ -1859,6 +1862,7 @@ ${lines}`,
       nothingToPublish: 'The last build failed. Look at the errors with get_app, fix them and push again',
       nothingToTry:
         'There’s no successfully built version to open yet. Look at the errors with get_app, fix them and push again',
+      noCover: 'The cover can’t be drawn right now. Try again in a while',
       nothingLive: 'This app isn’t live yet. To try a version before it’s published, set version to preview',
     },
     rules: {
@@ -1959,6 +1963,29 @@ ${lines}`,
           'West (the first number) must be less than east (the third). An area across 180 degrees takes two maps',
         maxzoom: (max: number) =>
           `maxzoom is a whole number from 0 to ${max}. Left out it is ${max}, which is the most`,
+      },
+      cover: {
+        length: (max: number) => `write 1 to ${max * 2} letters. A Chinese or Japanese character counts as two`,
+        points: (max: number) => `cover.points in aina.json takes 1 to ${max} short phrases`,
+        pointsUnused:
+          'cover.points in aina.json is only drawn when template is "points". Change it to "points", or take points out',
+        /** Of cover.html. The version is built all the same. */
+        instead: (why: string) => `Your own cover isn’t used, and one of Aina’s templates stands in. ${why}`,
+        html: (kb: number) => `cover.html can be at most ${kb} KB`,
+        pictures: (count: number, mb: number) => `A cover uses at most ${count} pictures, ${mb} MB in all`,
+        missing: (path: string) => `The picture “${path}” wasn’t found. Paths start from this app’s own folder`,
+        outside: (address: string) =>
+          `A cover can’t use “${address}” from outside. Put pictures in this app’s folder, and use the built-in fonts`,
+        picture: (path: string) => `“${path}” isn’t a readable PNG, JPEG, WebP or SVG`,
+        icon: (name: string) =>
+          `There’s no icon “${name}”. The names are those of project icons, for example icon:map-point`,
+        letters: (letters: string) => `No font has “${letters}”. Take these characters out`,
+        pixels: 'The pictures are too large in pixels. Make them smaller first: a cover is only 1200×630',
+        blank: 'It came out as one plain color. The outermost element needs to be 1200px wide and 630px high',
+        large: 'The finished picture is too large a file. Use simpler photos',
+        unreadable: (why: string) => `It couldn’t be drawn: ${why}`,
+        busy: 'Too much else was going on, and its turn never came. Change something in cover.html and push again',
+        lost: 'It took too long or too much memory and was stopped. Make cover.html simpler and its pictures smaller',
       },
       manifestMissing: 'aina.json is missing. It needs at least { "read": [], "write": [] }',
       manifestJson: (message: string) => `aina.json isn’t valid JSON: ${message}`,

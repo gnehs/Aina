@@ -13,9 +13,18 @@ const NEAR = '160px'
 
 /**
  * The inside of a page's frame: its real content in small, read once the frame is on the screen, and its icon
- * until then and whenever there is nothing to read. Only for the eye: the link around it says what it is.
+ * until then and whenever there is nothing to read. Only for the eye: the link around it says what it is, and
+ * gets from here whether an app is live.
  */
-export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }) {
+export default function Thumb({
+  node,
+  stamp,
+  say,
+}: {
+  node: TreeNode
+  stamp: string
+  say: (standing: string) => void
+}) {
   const frame = useRef<HTMLDivElement>(null)
   const project = useWorkspace((s) => s.projects.find((p) => p.id === node.projectId))
   const guest = useWorkspace((s) => s.guest)
@@ -25,7 +34,6 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
   const [look, setLook] = useState<Look | null>(() => (moving ? (may ? movingKept(node) : null) : lookKept(node)))
   /** Counts the returns to this page from elsewhere. */
   const [back, setBack] = useState(0)
-  const [state, setState] = useState<string | null>(null)
   const [seen, setSeen] = useState(false)
 
   useEffect(() => {
@@ -51,13 +59,13 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
     if (!seen || !may || node.pending) return
     let live = true
     if (moving) void readMoving(node, () => live).then((next) => live && setLook(next))
-    else if (node.kind === 'app')
+    else void readLook(node, stamp, () => live).then((next) => live && setLook(next))
+    if (node.kind === 'app')
       void readApp(node, stamp).then((app) => {
         if (!live || !app) return
         const { notLive, takenDown } = text.app.standing
-        setState(app.live ? text.app.live : app.versions.some((v) => v.published) ? takenDown : notLive)
+        say(app.live ? text.app.live : app.versions.some((v) => v.published) ? takenDown : notLive)
       })
-    else void readLook(node, stamp, () => live).then((next) => live && setLook(next))
     return () => {
       live = false
     }
@@ -70,7 +78,6 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
       ) : (
         <div className="thumb-plain">
           <NodeIcon kind={node.kind} icon={node.icon} size={32} />
-          {state}
         </div>
       )}
     </div>
@@ -114,6 +121,10 @@ function Small({ look, projectId }: { look: Look; projectId: TreeNode['projectId
             )
           })}
         </div>
+      )
+    case 'cover':
+      return (
+        <img className="thumb-cover" src={look.picture} style={{ background: look.ground }} alt="" draggable={false} />
       )
     case 'terminal':
       return <pre className="thumb-terminal">{look.lines.join('\n')}</pre>

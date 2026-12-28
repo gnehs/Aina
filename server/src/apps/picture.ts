@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs'
+import { type CoverColor, coverColors } from '../core/covers'
 import { isIcon } from '../core/icons'
 import { writePng } from '../core/png'
 import { drawingsIn } from '../core/solar-drawings'
 import { solarDrawings } from './platform'
 
 /**
- * An app's icon for a home screen (docs/decisions/55): the one its node has in Aina, in white on the colour apps
- * have there. Phones take a PNG and no SVG, so it is drawn here. Nothing an app sends is in it.
+ * An app's icon for a home screen (docs/decisions/55): the one its node has in Aina, in white on the
+ * colour of its cover. Phones take a PNG and no SVG, so it is drawn here. Nothing an app sends is in it.
  */
 const pictures = {
   /** For an iPhone, which rounds the corners itself. */
@@ -18,9 +19,7 @@ const pictures = {
 } as const
 
 /** What the tree shows for an app without an icon of its own (web/src/ui/icons.tsx). */
-const usual = 'window-frame'
-const top = [38, 158, 169] as const
-const bottom = [14, 98, 107] as const
+export const usualIcon = 'window-frame'
 /** The icons' own grid, and how much of the picture it fills. */
 const grid = 24
 const share = 0.54
@@ -112,7 +111,8 @@ function cover(shape: Shape, side: number, scale: number, offset: number): Float
 }
 
 /** `round`: with corners of its own, for where nothing cuts them. */
-function draw(shapes: readonly Shape[], side: number, round: boolean): Buffer {
+function draw(shapes: readonly Shape[], color: CoverColor, side: number, round: boolean): Buffer {
+  const ground = [...Buffer.from(coverColors[color].main.slice(1), 'hex')]
   const scale = (side * share) / grid
   const covers = shapes.map((shape) => cover(shape, side, scale, (side * (1 - share)) / 2))
   const pixels = new Uint8ClampedArray(side * side * 4)
@@ -122,8 +122,8 @@ function draw(shapes: readonly Shape[], side: number, round: boolean): Buffer {
       const i = y * side + x
       const white = 1 - covers.reduce((left, c) => left * (1 - Math.min(1, c[i] ?? 0)), 1)
       for (const k of [0, 1, 2] as const) {
-        const ground = top[k] + ((bottom[k] - top[k]) * y) / side
-        pixels[i * 4 + k] = ground + (255 - ground) * white
+        const under = ground[k] ?? 0
+        pixels[i * 4 + k] = under + (255 - under) * white
       }
       const past = (v: number) => Math.max(0, radius - v - 0.5, v + 0.5 - (side - radius))
       const corner = round ? radius - Math.hypot(past(x), past(y)) + 0.5 : 1
@@ -141,9 +141,9 @@ const kept = 400
  * a manifest's icons without the login. `icon`: as the node has it. One that is not in the set, from before
  * there was one, shows as none.
  */
-export function appPicture(icon: string | null, size: keyof typeof pictures): string {
-  const name = icon !== null && isIcon(icon) ? icon : usual
-  const key = `${name} ${size}`
+export function appPicture(icon: string | null, color: CoverColor, size: keyof typeof pictures): string {
+  const name = icon !== null && isIcon(icon) ? icon : usualIcon
+  const key = `${name} ${color} ${size}`
   const had = drawn.get(key)
   if (had) {
     // The one longest unused goes first.
@@ -152,7 +152,7 @@ export function appPicture(icon: string | null, size: keyof typeof pictures): st
     return had
   }
   const { side, round } = pictures[size]
-  const picture = `data:image/png;base64,${draw(shapesOf(name), side, round).toString('base64')}`
+  const picture = `data:image/png;base64,${draw(shapesOf(name), color, side, round).toString('base64')}`
   if (drawn.size >= kept) drawn.delete(drawn.keys().next().value ?? '')
   drawn.set(key, picture)
   return picture

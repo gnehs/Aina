@@ -329,9 +329,31 @@ const bare = (
 <meta name="color-scheme" content="light dark"><title>${esc(title)}</title>${head}</head>
 <body>${body}</body></html>`
 
+/** What a chat shows of a link to an app. Only for a page that anybody with its address may open. */
+export type Shared = {
+  readonly title: string
+  readonly line: string
+  /** Whole addresses. */
+  readonly url: string
+  readonly picture: { readonly url: string; readonly mime: string; readonly width: number; readonly height: number }
+}
+const sharedTags = ({ title, line, url, picture }: Shared): string =>
+  `${[
+    ['og:type', 'website'],
+    ['og:url', url],
+    ['og:title', title],
+    ['og:description', line],
+    ['og:image', picture.url],
+    ['og:image:type', picture.mime],
+    ['og:image:width', String(picture.width)],
+    ['og:image:height', String(picture.height)],
+  ]
+    .map(([name = '', said = '']) => `<meta property="${name}" content="${esc(said)}">`)
+    .join('')}<meta name="twitter:card" content="summary_large_image">`
+
 /**
- * Only the title comes from the project. `install`: where its manifest is and its icon, when it can go on a home
- * screen. The login is sent along for the manifest, which browsers leave out unless they are told. `own`: the host
+ * Only what is `shared` and the title come from the project. `install`: where its manifest is and its icon, when
+ * it can go on a home screen. The login is sent along for the manifest, which browsers leave out unless they are told. `own`: the host
  * names of Aina's that no link of the app's opens, beside the one it is open at. `offer`: whether to ask about
  * installing it.
  */
@@ -341,6 +363,7 @@ export const appFramePage = (p: {
   own: readonly string[]
   install: { readonly manifest: string; readonly icon: string } | null
   offer: boolean
+  shared: Shared | null
 }): string =>
   bare(
     p.title,
@@ -348,7 +371,7 @@ export const appFramePage = (p: {
       p.install
         ? `<link rel="manifest" crossorigin="use-credentials" href="${esc(p.install.manifest)}"><link rel="apple-touch-icon" href="${esc(p.install.icon)}">`
         : ''
-    }`,
+    }${p.shared ? sharedTags(p.shared) : ''}`,
     `<iframe class="app-alone" title="${esc(p.title)}" sandbox="${frameSandbox}" allow="${frameAllow}"></iframe>${leaveDialog()}${p.offer ? installDialog(p.title) : ''}<script src="${inOwn(platformFiles.frame)}"></script>`,
     ` data-base="${esc(p.base)}" data-own="${esc(p.own.join(' '))}"`,
   )
@@ -366,10 +389,11 @@ export function appPage(p: {
   /** What a <style> must carry; null where the policy refuses them all. */
   nonce: string | null
   meta: unknown
+  shared: Shared | null
 }): string {
   return bare(
     p.title,
-    `<meta property="csp-nonce"${p.nonce ? ` nonce="${esc(p.nonce)}"` : ''}><meta name="aina-app" content="${esc(JSON.stringify(p.meta))}">
+    `${p.shared ? sharedTags(p.shared) : ''}<meta property="csp-nonce"${p.nonce ? ` nonce="${esc(p.nonce)}"` : ''}><meta name="aina-app" content="${esc(JSON.stringify(p.meta))}">
 ${p.styles.map((at) => `<link rel="stylesheet" crossorigin href="${esc(at)}">`).join('')}
 ${p.scripts.map((at) => `<script type="module" crossorigin src="${esc(at)}"></script>`).join('')}`,
     '<div id="root"></div>',

@@ -95,7 +95,15 @@ describe('what waits', () => {
     builds.add(
       w.aina.stores.get(project),
       { ...source, nodeId: app, input: 'c', at: new Date().toISOString() },
-      { files: [{ path: 'a.js', base64: '' }], map: '{}', server: null, manifest, packages: [], notices: [] },
+      {
+        files: [{ path: 'a.js', base64: '' }],
+        map: '{}',
+        server: null,
+        ownCover: null,
+        manifest,
+        packages: [],
+        notices: [],
+      },
     )
 
     expect((await current(w, ann.session)).waiting).toMatchObject([{ what: 'connection', connection: 'photos' }])

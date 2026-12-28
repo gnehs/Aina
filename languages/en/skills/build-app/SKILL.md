@@ -102,6 +102,8 @@ The example is attached. Change it to fit your app, keep the way it’s written,
 
 To connect to another service with a key (such as a photo library) or to sign in to another site, you also have to write `server/index.ts`. First read “Backend” in `AGENTS.md`. If the data is in that service, you don’t need a database. After you push, ask the people who will use the app to press “Connect” on the project’s page and paste their key. Then try it once with `call_app`, as described in `debug-app`. For signing in, see “Signing in to a site” in `AGENTS.md` instead: check with `list_secrets` which fields the item for that site has, list the ones you need in `fields` under `connect`, have the program put them into the body with `field()`, and after you push, suggest that item with `suggest_login` and tell the user to press it on the project’s page.
 
+`cover` in `aina.json` is the app’s cover. It shows on the project’s page and in the preview of a shared link. Change the color and the sentence to fit your app. Say what the app does, and leave out anything from the data. Without it, the app gets a default cover. The other options are in “Cover” in `AGENTS.md`.
+
 The example only has one table and one list. Filter, load more rows and change numbers in place the way it does. For the rest, choose components that fit your data.
 
 ## 5. Check and push
@@ -128,6 +130,12 @@ Neither the type check nor the build tells you about a misspelled table or colum
 ```
 
 The tree needs a browser node (its `kind` is `browser`). Create one only if there isn’t one yet. If `browser_open` isn’t in your list of tools, your user turned off the browser for you: skip this step, and tell the user at the end that you haven’t seen the screen. If you see a problem, read `debug-app`. If you broke an app that’s in use, first go back to the previous version with `publish_app` and `number`, then fix it.
+
+Look at the cover too. The answer comes with the picture. If the text is cut off or the color doesn’t fit, change `aina.json`:
+
+```json get_app
+{ "projectId": "prj_…", "nodeId": "nd_…", "cover": "preview" }
+```
 
 If the user wants to watch while you make changes, read “Let the user watch” in `debug-app`.
 

@@ -25,6 +25,8 @@ const withAll = [
     'src/account/avatar/',
     'src/kinds/files/smaller/',
     'src/apps/build.test.ts',
+    'src/apps/covers.test.ts',
+    'src/apps/drawing/',
   ],
   ...[
     'src/apps/packages/packages.test.ts',
@@ -46,6 +48,8 @@ const withEachChild = [
     'src/account/avatar/',
     'src/kinds/files/smaller/',
     'src/apps/build.test.ts',
+    'src/apps/covers.test.ts',
+    'src/apps/drawing/',
   ],
   ...['src/kinds/database/sql.test.ts', 'src/kinds/sheet/calc.test.ts', 'src/kinds/sheet/formulas.test.ts'],
   'src/kinds/doc/markdown-worker.test.ts',

@@ -4,5 +4,6 @@
   "files": false,
   "sites": [],
   "connect": {},
-  "maps": {}
+  "maps": {},
+  "cover": { "color": "indigo", "line": "読みたい本と読んだ本を記録する" }
 }

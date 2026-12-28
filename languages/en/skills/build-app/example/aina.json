@@ -4,5 +4,6 @@
   "files": false,
   "sites": [],
   "connect": {},
-  "maps": {}
+  "maps": {},
+  "cover": { "color": "indigo", "line": "What to read next, and how far you got" }
 }

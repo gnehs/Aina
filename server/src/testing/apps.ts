@@ -166,6 +166,7 @@ export function addVersion(store: ProjectStore, nodeId: NodeId, says: string, se
       map: '{}',
       server: server ? { code: says, source: program, map: '{}' } : null,
       manifest: { read: [], write: [], files: false, sites: [] },
+      ownCover: null,
       packages: [],
       notices: [],
     },

@@ -26,11 +26,14 @@ import {
 } from '../core/apps'
 import type { AppStanding } from '../core/automation'
 import type { PicturedActor } from '../core/avatar'
+import { colorOf, coverFile, coverPictures, type OwnCover } from '../core/covers'
+import { type DrawProblem, drawingLimits } from '../core/drawing'
 import { Abort, fail, RuleViolation } from '../core/errors'
 import { type AgentId, type BuildId, type NodeId, newId, type ProjectId, type UserId } from '../core/ids'
 import { appsRun } from '../core/lifecycle'
 import { publishLink } from '../core/links'
 import { requestIn } from '../core/notices'
+import { Picture } from '../core/picture'
 import type { Tell } from '../core/push'
 import { whileAllowed } from '../core/streams'
 import { text } from '../core/text'
@@ -44,7 +47,9 @@ import { type AppFacts, askedOf, createAttention } from './attention'
 import { build, planOf } from './build'
 import { builds } from './builds'
 import { isTextSource, type SourceFile } from './bundle'
+import { type CoverOf, createCovers, lookOf } from './covers'
 import { createDevPrograms, type DevSource } from './dev-program'
+import type { Drawing } from './drawing/draw'
 import { endGit, gitStream, type Repo, repoAt } from './git'
 import { askedIn, createGoingLive, type GoingLiveDeps, type Outcome, type Source } from './going-live'
 import { pushLimits } from './limits'
@@ -72,6 +77,7 @@ export type AppDeps = {
   maps: (project: ProjectId, maps: NonNullable<AppManifest['maps']>) => void
   /** Told of what a person may want to hear of while away (core/push.ts). */
   tell: Tell
+  readonly drawing: Drawing
   readonly aina: AinaDb
   readonly gate: Gate
   readonly paths: DataPaths
@@ -207,6 +213,70 @@ export function createApps(deps: AppDeps) {
     })
   }
 
+  // ---- covers (docs/decisions/81) ----
+
+  const drawnCovers = createCovers(deps.drawing)
+  const coverOf = (
+    h: Handle | LinkHandle,
+    { id, title, icon }: { readonly id: string; readonly title: string; readonly icon: string | null },
+    /** null: nobody is told that there is a version, and it is the cover of an app that says nothing. */
+    build: ReadyBuild | null,
+  ): CoverOf => ({
+    project: h.project.id,
+    ...{ title, icon, color: colorOf(id as NodeId, build?.manifest.cover), wish: build?.manifest.cover },
+    own: build?.ownCover ? { ...build.ownCover, path: builds.coverPath(storeOf(h), build.id) } : null,
+  })
+
+  const coverSays = (p: DrawProblem): string => ('what' in p ? t.build.cover[p.why](p.what) : t.build.cover[p.why])
+  /**
+   * The cover the app's folder brings, drawn for this version. One that cannot be drawn stops nothing: what is
+   * wrong with it is said, and the version has a cover of Aina's.
+   */
+  async function ownCoverIn(
+    owner: string,
+    folder: string,
+    files: readonly SourceFile[],
+  ): Promise<{
+    readonly ownCover: { readonly cover: OwnCover; readonly bytes: Uint8Array } | null
+    readonly issues: BuildIssue[]
+  }> {
+    const file = `${folder}/${coverFile}`
+    const source = files.find((f) => f.path === file)
+    if (!source) return { ownCover: null, issues: [] }
+    const html = Buffer.from(source.content, source.encoding).toString('utf8')
+    const failed = (...said: readonly string[]) => ({
+      ownCover: null,
+      issues: said.map((message) => ({ ...issue(t.build.cover.instead(message)), file })),
+    })
+    if (Buffer.byteLength(html) > drawingLimits.htmlBytes)
+      return failed(t.build.cover.html(drawingLimits.htmlBytes / 1024))
+    // Which of them it really shows is found out where it is read. This only leaves out what it never names.
+    const names = (path: string) =>
+      [path, encodeURI(path)].some((p) => new RegExp(`(?<![\\w%-]|[\\w%-][./])${RegExp.escape(p)}`).test(html))
+    const named = files.filter(
+      (f) =>
+        f.path.startsWith(`${folder}/`) &&
+        /\.(?:png|jpe?g|webp|svg|gif|avif|heic|bmp)$/i.test(f.path) &&
+        names(f.path.slice(folder.length + 1)),
+    )
+    const pictures = Object.fromEntries(
+      named.map((f) => [f.path.slice(folder.length + 1), Buffer.from(f.content, f.encoding).toString('base64')]),
+    )
+    const bytes = Object.values(pictures).reduce((sum, p) => sum + (p.length * 3) / 4, 0)
+    if (named.length > coverPictures.count || bytes > coverPictures.bytes) {
+      return failed(t.build.cover.pictures(coverPictures.count, coverPictures.bytes / 1024 / 1024))
+    }
+    const once = await drawnCovers.own(owner, html, pictures)
+    // Only how busy the machine is, so it gets another turn. The version does not wait longer for its cover.
+    const drawn = !once.ok && 'why' in once && once.why === 'busy' ? await drawnCovers.own(owner, html, pictures) : once
+    if (drawn.ok) {
+      const { type, ground, bytes } = drawn
+      return { ownCover: { cover: { type: type === 'png' ? type : 'jpeg', ground }, bytes }, issues: [] }
+    }
+    if ('problems' in drawn) return failed(...drawn.problems.map(coverSays))
+    return failed(drawn.why === 'busy' ? t.build.cover.busy : t.build.cover.lost)
+  }
+
   const issue = (message: string): BuildIssue => ({ file: null, line: null, column: null, message, source: null })
 
   const running = new Set<string>()
@@ -289,7 +359,10 @@ export function createApps(deps: AppDeps) {
           waits.set(node, deps.now().getTime() + waitMs)
           return builds.add(store, { ...facts, input: '' }, { issues: said })
         }
-        const added = builds.add(store, { ...facts, input }, { ...built, server, manifest: manifest.manifest })
+        const cover = await ownCoverIn(owner, folderOf(app), files)
+        const done = { ...built, server, manifest: manifest.manifest, ownCover: cover.ownCover }
+        const notices = [...built.notices, ...cover.issues]
+        const added = builds.add(store, { ...facts, input }, { ...done, notices })
         if (manifest.manifest.maps) deps.maps(h.project.id, manifest.manifest.maps)
         await builds.pack(store, node)
         return added
@@ -740,8 +813,35 @@ export function createApps(deps: AppDeps) {
         base: `${deps.siteUrl()}${pathOf(place)}`,
         build,
         title: h.view().node(nodeId).title,
+        cover: coverOf(h, h.view().node(nodeId), build),
         behind: latest !== null && latest.id !== build.id,
       }
+    },
+
+    /**
+     * The cover for whoever sees the app in the project: of the live version, and of one that says nothing where
+     * they are not told what is live. `have`: the mark of the one they have.
+     */
+    async cover(h: Handle, nodeId: NodeId, have: string | null) {
+      const app = appOf(h.view(), nodeId)
+      const live = memberOpens(aina.apps.access(nodeId), h.role) ? builds.find(storeOf(h), app.live ?? '') : null
+      const of = coverOf(h, h.view().node(nodeId), live && isReady(live) ? live : null)
+      const { mark, mime, ground } = lookOf(of)
+      if (mark === have) return { unchanged: true as const }
+      const bytes = await drawnCovers.get(of)
+      return {
+        unchanged: false as const,
+        mark,
+        ground,
+        picture: bytes && `data:${mime};base64,${bytes.toString('base64')}`,
+      }
+    },
+
+    /** The same for an agent, of a version it may try out: what it made, to look at. */
+    async coverToTry(h: Handle, nodeId: NodeId, version: 'preview' | 'live'): Promise<Picture> {
+      const { cover } = await project.toTry(h, nodeId, version)
+      const bytes = await drawnCovers.get(cover)
+      return bytes ? new Picture(lookOf(cover).mime, bytes) : fail.notAllowed(t.issues.noCover)
     },
 
     /** The live version, and what of the project it shows to whoever may open it. Abort when the node is no app. */
@@ -1126,6 +1226,7 @@ export function createApps(deps: AppDeps) {
       },
       title: node.title,
       icon: node.icon,
+      cover: coverOf(h, node, found),
       folder: folderOf(app),
       build: found,
       file: (path: string) => builds.file(store, found.id, path),
@@ -1316,7 +1417,18 @@ export function createApps(deps: AppDeps) {
     await locks.get(id)
   }
 
-  return { project, code, web, npmAs, inStep, follow, prune, tidy, forget }
+  return {
+    project,
+    code,
+    web,
+    covers: { get: drawnCovers.get, look: lookOf },
+    npmAs,
+    inStep,
+    follow,
+    prune,
+    tidy,
+    forget,
+  }
 }
 export type Apps = ReturnType<typeof createApps>
 export type AppOverview = Awaited<ReturnType<Apps['project']['overview']>>

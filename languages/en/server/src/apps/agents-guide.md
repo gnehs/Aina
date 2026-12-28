@@ -28,7 +28,8 @@ Don’t rename the folder `apps/<name>/`. The platform uses that name to find th
   "files": false,
   "sites": [],
   "connect": {},
-  "maps": {}
+  "maps": {},
+  "cover": {}
 }
 ```
 
@@ -38,6 +39,7 @@ Don’t rename the folder `apps/<name>/`. The platform uses that name to find th
 - `sites` are the external sites the screens connect to. See the next section. Leave it empty if there are none.
 - `maps` are the areas the screens show a map of, such as `{ "area": { "bbox": [135.72, 34.95, 135.79, 35.02] } }` (west, south, east, north: longitude first). Aina downloads them itself, with nothing to add to `sites`. `maps.md` of the `app-ui` skill shows how.
 - `connect` are the services the backend connects to. See “Backend”. Leave it empty if there’s no backend.
+- `cover` is the cover and its color. It’s optional. See “Cover”.
 
 ## Connecting to external sites
 
@@ -318,6 +320,39 @@ Use the components of `@aina/ui`. Don’t write your own buttons, forms, dialogs
 - Light and dark mode follow Aina. Don’t build your own switch.
 - Don’t use `alert()` and `confirm()`. Use `toast()` and `ConfirmDialog`.
 - Some inline styles are blocked. `style="…"` in an HTML string, `<style>` and `setAttribute('style', …)` do nothing. `style={{ }}` in React and `el.style` work. The same goes for HTML strings you pass to a library (map markers, tooltips): give them a class, or an element you created.
+
+## Cover
+
+Every app has a cover of 1200×630. It shows on the project’s page and in the preview of a shared link. You don’t have to write anything: Aina draws one from the name, the icon and a fixed color. The icon on a phone’s home screen has the same color.
+
+To change it, add `cover` to `aina.json`. Every part is optional:
+
+```json
+{ "read": [], "write": [], "cover": { "template": "points", "color": "teal", "line": "Plan each day and split the costs together", "points": ["Daily plans", "Shared costs", "Packing list"] } }
+```
+
+- `template`: `bold` (dark, with a large icon; the default), `plain` (light) or `points` (lists the highlights on the right). If you write `points`, the third one is used.
+- `color` is one of: {{coverColors}}. Choose one that fits the subject. Color codes don’t work.
+- `line` is one sentence about the app, at most {{coverLine}} characters long. `points` are at most {{coverPoints}} short phrases of {{coverPoint}} characters each. A Latin letter, a digit or a space counts as half a character, so twice as many fit.
+- **The cover is public**: anyone with the shared link sees it, and so do chat apps. Say what the app does. Leave out anything from the data, names of people and amounts of money.
+- The cover belongs to a version and changes when that version goes live. After you push, call `get_app` with `"cover": "preview"` to see it.
+
+If the templates aren’t enough, put a `cover.html` in the app’s folder and draw your own. The templates already look good, so only do this if you have something particular in mind.
+
+```html
+<div style="position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:16px;width:1200px;height:630px;box-sizing:border-box;padding:72px 84px;background:#0b5257;color:#ffffff">
+  <img src="icon:map-point#0f8088" style="position:absolute;right:-60px;top:-60px;width:460px;height:460px">
+  <div style="position:relative;font-size:112px;font-weight:800;line-height:1.15">Kyoto trip</div>
+  <div style="position:relative;font-size:38px;color:#e6f5f5">Plan each day and split the costs together</div>
+</div>
+```
+
+- The outermost element must be 1200px wide and 630px high. Lay it out with flex or grid, and put styles in `style` or in a `<style>`.
+- Pictures are PNG, JPEG, WebP or SVG files in this folder, by relative path: at most {{coverPictures}} of them, {{coverPicturesMB}} MB in all. For an icon, write `icon:name#color`, with the same names as project icons. External URLs and files from Files don’t work.
+- No scripts run. Vertical text (`writing-mode`) and `columns` do nothing. There is one built-in font, with Latin, Chinese, Japanese and emoji. It has no Korean.
+- Text on top of a picture needs `position:relative`, or the picture covers it.
+- If it can’t be drawn, the version still goes live with a template as its cover. The push output and `get_app` say why.
+- The name is part of the picture. If the app is renamed, change `cover.html` too.
 
 ## URLs
 

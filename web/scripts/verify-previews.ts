@@ -117,7 +117,15 @@ try {
   let browserNode = ''
   const clients: Client[] = []
   const shotCard = (p: Page = page) => card(p, '瀏覽器').locator('img.thumb-shot')
-  const liveApp = (p: Page) => card(p, '茶會名單').locator('.thumb-plain').getByText('上線中')
+  const liveApp = (p: Page) => card(p, '茶會名單').locator('.thumb-meta').getByText('上線中')
+  /** All of the cover is there: it has words on it. */
+  const cover = async (p: Page) => {
+    const img = card(p, '茶會名單').locator('img.thumb-cover')
+    await img.waitFor()
+    const [fit, wide] = await img.evaluate((i: HTMLImageElement) => [getComputedStyle(i).objectFit, i.naturalWidth])
+    assert(fit === 'contain' && wide === 1200, `the cover is ${wide} wide and drawn as ${fit}`)
+    return img.getAttribute('src')
+  }
   const drawn = (p: Page) =>
     p.waitForFunction(() =>
       [...document.querySelectorAll<HTMLImageElement>('img.thumb-shot')].every((i) => i.naturalWidth),
@@ -192,7 +200,7 @@ try {
     })
   }
 
-  await step(page, 'APP 的卡片是圖示和上線狀態', async () => {
+  await step(page, 'APP 的卡片是封面和上線狀態，上線後換成那一版的封面', async () => {
     const { token } = await rakazo()
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
     const made = await call<{ id: string }>(page, 'tree.create_node', {
@@ -212,15 +220,19 @@ try {
     const clone = join(work, 'clone')
     git(work, 'clone', '-q', app.repo.replace('://', `://agent:${token}@`), clone)
     writeFileSync(join(clone, app.folder, 'src/main.tsx'), "document.body.append('喬遷茶會')\n")
+    const says = { template: 'points', color: 'pink', line: '誰會來、帶什麼', points: ['出席名單', '點心分工', '座位'] }
+    writeFileSync(join(clone, app.folder, 'aina.json'), JSON.stringify({ read: [], write: [], cover: says }))
     git(clone, 'commit', '-qam', '名單')
     git(clone, 'push', '-q', 'origin', 'main')
     await home(page, homeUrl)
-    await card(page, '茶會名單').locator('.thumb-plain').getByText('尚未上線').waitFor()
+    await card(page, '茶會名單').locator('.thumb-meta').getByText('還沒有上線').waitFor()
+    const before = await cover(page)
     const buildId = (await get()).versions[0]?.buildId
     const now = await call<{ basis: number }>(page, 'projects.get', { projectId })
     await call(page, 'apps.publish', { projectId, nodeId: made.id, buildId, basis: now.basis })
     await home(page, homeUrl)
     await liveApp(page).waitFor()
+    assert((await cover(page)) !== before, 'still the cover from before it was live')
     await checkNoOverflow(page, '.home')
   })
 
@@ -285,6 +297,7 @@ try {
       await home(other.page, homeUrl)
       await shotCard(other.page).waitFor()
       await liveApp(other.page).waitFor()
+      await cover(other.page)
       await drawn(other.page)
       if (TERMINAL) await lines(other.page).waitFor()
       await checkNoOverflow(other.page, '.home')

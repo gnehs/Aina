@@ -28,7 +28,8 @@ Ainaのプロジェクトにあるアプリのコードです。`apps/<名前>/`
   "files": false,
   "sites": [],
   "connect": {},
-  "maps": {}
+  "maps": {},
+  "cover": {}
 }
 ```
 
@@ -38,6 +39,7 @@ Ainaのプロジェクトにあるアプリのコードです。`apps/<名前>/`
 - `sites`は、画面が接続する外部サイトです。次の章を見てください。外部に接続しないなら空にします。
 - `maps`は、画面に地図を表示する範囲です。例：`{ "area": { "bbox": [135.72, 34.95, 135.79, 35.02] } }`（西、南、東、北の順で、経度が先）。Ainaが自分でダウンロードするので、`sites`に書く必要はありません。書き方はskill `app-ui`の添付ファイル`maps.md`にあります。
 - `connect`は、バックエンドが接続するサービスです。「バックエンド」を見てください。バックエンドがなければ空にします。
+- `cover`はカバーと色です。省略できます。「カバー」を見てください。
 
 ## 外部サイトへの接続
 
@@ -318,6 +320,39 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 - ライトモードとダークモードはAinaに合わせて変わります。切り替えを自分で作らないでください。
 - `alert()`と`confirm()`は使わず、`toast()`と`ConfirmDialog`を使います。
 - インラインスタイルには、止められるものと使えるものがあります。HTML文字列の中の`style="…"`、`<style>`、`setAttribute('style', …)`は効きません。Reactの`style={{ }}`と`el.style`は使えます。ライブラリに渡すHTML文字列（地図のマーカー、ツールチップ）も同じなので、classか、自分で作った要素を渡してください。
+
+## カバー
+
+アプリには1200×630のカバー画像が1枚付きます。プロジェクトのトップページと、共有リンクのプレビューに表示されます。何も書かなくても、名前とアイコン、決まった色からAinaが描きます。スマートフォンのホーム画面に追加したアイコンも同じ色になります。
+
+変えるときは`aina.json`に`cover`を加えます。どの項目も省略できます：
+
+```json
+{ "read": [], "write": [], "cover": { "template": "points", "color": "teal", "line": "毎日の行き先と費用をみんなで決める", "points": ["毎日の予定", "割り勘", "持ち物リスト"] } }
+```
+
+- `template`：`bold`（濃い背景に大きなアイコン。既定）、`plain`（淡い背景）、`points`（右側に要点を並べる）。`points`を書くと、自動で3つ目になります。
+- `color`に書けるのは次の名前だけです：{{coverColors}}。テーマに合うものを選びます。カラーコードは使えません。
+- `line`は紹介の1文で、最大{{coverLine}}文字です。`points`は短い語句を最大{{coverPoints}}個、それぞれ{{coverPoint}}文字までです。半角の英数字は0.5文字と数えます。
+- **カバーは公開されます**：共有リンクを知っている人にも、チャットアプリにも見えます。アプリで何ができるかを書き、データの内容、人の名前、金額は書かないでください。
+- カバーはバージョンごとのもので、公開すると切り替わります。pushしたら、`get_app`に`"cover": "preview"`を付けて仕上がりを確認します。
+
+テンプレートで足りないときは、アプリのフォルダに`cover.html`を置いて自分で描きます。テンプレートだけで十分きれいなので、特に考えがなければ描かないでください。
+
+```html
+<div style="position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:16px;width:1200px;height:630px;box-sizing:border-box;padding:72px 84px;background:#0b5257;color:#ffffff">
+  <img src="icon:map-point#0f8088" style="position:absolute;right:-60px;top:-60px;width:460px;height:460px">
+  <div style="position:relative;font-size:112px;font-weight:800;line-height:1.15">京都旅行</div>
+  <div style="position:relative;font-size:38px;color:#e6f5f5">毎日の行き先と費用をみんなで決める</div>
+</div>
+```
+
+- いちばん外側の要素は、必ず幅1200px、高さ630pxにします。レイアウトにはflexかgridを使い、スタイルは`style`か`<style>`に書きます。
+- 画像は、このフォルダにあるPNG、JPEG、WebP、SVGを相対パスで指定します。最大{{coverPictures}}枚、合計{{coverPicturesMB}} MBです。アイコンは`icon:名前#色`と書きます。名前はプロジェクトのアイコンと同じです。外部のURLとファイルライブラリのファイルは使えません。
+- スクリプトは実行されません。縦書き（`writing-mode`）と段組み（`columns`）は効きません。フォントは内蔵の1種類だけで、日本語、中国語、英語、絵文字があります。韓国語はありません。
+- 画像に重ねる文字には`position:relative`を付けます。付けないと画像に隠れます。
+- 描けなかったときも、バージョンはそのまま公開され、カバーはテンプレートになります。理由はpushの出力と`get_app`に出ます。
+- 名前は画像の一部です。アプリの名前を変えたら、`cover.html`も直してください。
 
 ## URL
 

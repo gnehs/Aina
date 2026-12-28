@@ -1,5 +1,6 @@
 import type { ActorSnapshot, Session, Stop } from './actor'
 import type { Connections } from './connections'
+import type { CoverWish, OwnCover } from './covers'
 import type { BuildId, NodeId, ProjectId } from './ids'
 import type { MapArea } from './maps'
 import { z } from './schema'
@@ -19,6 +20,8 @@ export type AppManifest = {
   readonly connect?: Connections
   /** The pieces of the world its pages ask for by name (docs/decisions/79). Left out: none. */
   readonly maps?: Readonly<Record<string, MapArea>>
+  /** What its cover says and which colour it has (docs/decisions/81). Left out: Aina decides. */
+  readonly cover?: CoverWish
 }
 
 /** Where an app may reach is decided by address: `http(s)://host[:port]`, for a site as for a service. */
@@ -213,6 +216,8 @@ export type AppBuild = {
   readonly manifest: AppManifest | null
   /** The hash of the program `server/index.ts` was bundled into. null: this version has no server side. */
   readonly server: string | null
+  /** The cover it brought itself, if that could be drawn. */
+  readonly ownCover: OwnCover | null
   /** It has been live, or was about to be. Such versions are kept longer (docs/decisions/73). */
   readonly kept: boolean
   readonly requested: { readonly at: string; readonly note: string; readonly by: ActorSnapshot } | null

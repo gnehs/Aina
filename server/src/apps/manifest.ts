@@ -1,4 +1,5 @@
 import { type AppManifest, type BuildIssue, maxSites, outsideHost } from '../core/apps'
+import { type CoverWish, coverColorNames, coverLength, coverLimits, coverTemplates } from '../core/covers'
 import { type MapArea, mapLimits, readMapArea } from '../core/maps'
 import { explainIssues, NodeIdSchema, z } from '../core/schema'
 import { text } from '../core/text'
@@ -7,6 +8,11 @@ import { ConnectSchema, readConnect } from './connect'
 
 const t = text.apps.build
 const ids = z.array(NodeIdSchema).max(100).default([])
+const words = (length: number) =>
+  z
+    .string()
+    .trim()
+    .refine((s) => s !== '' && coverLength(s) <= length, { error: () => t.cover.length(length) })
 export const ManifestSchema = z.strictObject({
   read: ids,
   write: ids,
@@ -15,6 +21,14 @@ export const ManifestSchema = z.strictObject({
   connect: ConnectSchema,
   /** Each entry is read by `readMapArea`, which says better what is wrong. */
   maps: z.record(z.string(), z.unknown()).default({}),
+  cover: z
+    .strictObject({
+      template: z.enum(coverTemplates).optional(),
+      color: z.enum(coverColorNames).optional(),
+      line: words(coverLimits.line).optional(),
+      points: z.array(words(coverLimits.point)).optional(),
+    })
+    .optional(),
 })
 /** A name goes into an address, and the SDK is asked for it. */
 const mapName = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/
@@ -76,11 +90,21 @@ export function readManifest(file: string, source: string | null, view: ReadView
     if ('problem' in read) issues.push(issue(t.maps.entry(name, read.problem), line))
     else maps[name] = read.area
   }
+  const cover: CoverWish | undefined =
+    parsed.data.cover && Object.keys(parsed.data.cover).length ? parsed.data.cover : undefined
+  const { template, points } = cover ?? {}
+  const pointed = template === undefined || template === 'points'
+  if (template === 'points' || points) {
+    const count = points?.length ?? 0
+    const line = at(points ? '"points"' : '"cover"')
+    if (!pointed) issues.push(issue(t.cover.pointsUnused, line))
+    else if (count < 1 || count > coverLimits.points) issues.push(issue(t.cover.points(coverLimits.points), line))
+  }
   if (issues.length) return { ok: false, issues }
   const unique = <T>(list: readonly T[]) => [...new Set(list)]
   const manifest = { read: unique(read), write: unique(write), files, sites: unique(sites) }
   return {
     ok: true,
-    manifest: { ...manifest, ...(connect && { connect }), ...(declared.length && { maps }) },
+    manifest: { ...manifest, ...(connect && { connect }), ...(declared.length && { maps }), ...(cover && { cover }) },
   }
 }

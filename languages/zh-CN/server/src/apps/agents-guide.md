@@ -28,7 +28,8 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
   "files": false,
   "sites": [],
   "connect": {},
-  "maps": {}
+  "maps": {},
+  "cover": {}
 }
 ```
 
@@ -38,6 +39,7 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
 - `sites` 是画面要连的外部网站，见下一节。不用连外就留空。
 - `maps` 是画面要显示的地图范围，例如 `{ "area": { "bbox": [135.72, 34.95, 135.79, 35.02] } }`（西、南、东、北，经度在前）。Aina 自己下载，不用写 `sites`。写法在 skill `app-ui` 的附件 `maps.md`。
 - `connect` 是后端要连的服务，见“后端”。没有后端就留空。
+- `cover` 是封面和颜色，选填，见“封面”。
 
 ## 连外部网站
 
@@ -318,6 +320,39 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 - 深浅色跟着 Aina，不要自己做切换。
 - 不要用 `alert()` 和 `confirm()`，用 `toast()` 和 `ConfirmDialog`。
 - 行内样式有一半会被挡掉：HTML 字符串里的 `style="…"`、`<style>` 和 `setAttribute('style', …)` 没有作用，React 的 `style={{ }}` 和 `el.style` 可以。交给函数库的 HTML 字符串（地图标记、提示框）也一样，给它 class 或自己建的元素。
+
+## 封面
+
+每个 APP 都有一张 1200×630 的封面，出现在项目首页和分享链接的预览。不写也有：Aina 用名称、图标和一个固定的颜色画。加到手机主屏幕的图标也用同一个颜色。
+
+在 `aina.json` 加 `cover` 可以改，每一项都选填：
+
+```json
+{ "read": [], "write": [], "cover": { "template": "points", "color": "teal", "line": "每天去哪里、花多少，一起排好", "points": ["每日行程", "分账", "行李清单"] } }
+```
+
+- `template`：`bold`（深色底、大图标，默认）、`plain`（浅色底）、`points`（右边列出重点）。写了 `points` 就自动用第三种。
+- `color` 只能选：{{coverColors}}。挑和主题有关的，不能填色码。
+- `line` 是一句介绍，最多 {{coverLine}} 个中文字。`points` 最多 {{coverPoints}} 个短句，每个 {{coverPoint}} 个中文字。英文字母算半个。
+- **封面会公开**：拿到分享链接的人和通信软件都看得到。写 APP 能做什么，不要写数据里的内容、人名和金额。
+- 封面跟着版本走，上线后才换。推上去之后用 `get_app` 加上 `"cover": "preview"` 看成品。
+
+模板不够用时，在 APP 的文件夹放 `cover.html` 自己画。模板已经够好看，没有特别的想法就不要自己画。
+
+```html
+<div style="position:relative;display:flex;flex-direction:column;justify-content:flex-end;gap:16px;width:1200px;height:630px;box-sizing:border-box;padding:72px 84px;background:#0b5257;color:#ffffff">
+  <img src="icon:map-point#0f8088" style="position:absolute;right:-60px;top:-60px;width:460px;height:460px">
+  <div style="position:relative;font-size:112px;font-weight:800;line-height:1.15">京都旅行</div>
+  <div style="position:relative;font-size:38px;color:#e6f5f5">每天去哪里、花多少，一起排好</div>
+</div>
+```
+
+- 最外层一定要宽 1200px、高 630px。用 flex 或 grid 排版，样式写在 `style` 或 `<style>`。
+- 图片用这个文件夹里的 PNG、JPEG、WebP 或 SVG，写相对路径，最多 {{coverPictures}} 张、共 {{coverPicturesMB}} MB。图标写 `icon:名称#颜色`，名称和项目图标相同。不能用外部网址和文件库的文件。
+- 不执行程式。直排文字（`writing-mode`）和多列（`columns`）没有作用。字体只有内置的一种，有繁中、简中、日文、英文和表情符号，没有韩文。
+- 叠在图上面的文字要加 `position:relative`，不然会被盖住。
+- 画不出来时版本照常上线，封面改用模板，push 的输出和 `get_app` 会说原因。
+- 名称是画进图里的，APP 改名后要自己改 `cover.html`。
 
 ## 网址
 

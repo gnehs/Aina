@@ -1,9 +1,9 @@
 {
   "README.ja.md": {
-    "": "21ae9c05.230b6b5e"
+    "": "b25d20f7.233b550a"
   },
   "README.zh-TW.md": {
-    "": "21ae9c05.a3d0fdd2"
+    "": "b25d20f7.4ffbaf7b"
   },
   "app-kit/bin/words/en.ts": {
     "": "ba6b4a84.1b0a6e58"
@@ -57,7 +57,7 @@
     "": "ee66b47b.d9e4fd0c"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "c6f518dc.10943a5d"
+    "": "e4f523ad.8656bbe3"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.24910682"
@@ -69,13 +69,13 @@
     "": "cd521231.fe2dd587"
   },
   "languages/en/skills/build-app/SKILL.md": {
-    "": "bed9a524.30c4c02e"
+    "": "2a906201.3a00ac27"
   },
   "languages/en/skills/build-app/example/App.tsx": {
     "": "22be8c9d.f9864147"
   },
   "languages/en/skills/build-app/example/aina.json": {
-    "": "833bd8c8.833bd8c8"
+    "": "a92c18fd.6791daa6"
   },
   "languages/en/skills/debug-app/SKILL.md": {
     "": "868a22de.ef0b6384"
@@ -96,7 +96,7 @@
     "": "ee66b47b.f2d725dd"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "c6f518dc.763e6cee"
+    "": "e4f523ad.9526604b"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.ba1e1069"
@@ -108,13 +108,13 @@
     "": "cd521231.fabd72e4"
   },
   "languages/ja/skills/build-app/SKILL.md": {
-    "": "bed9a524.99e08792"
+    "": "2a906201.d859c97b"
   },
   "languages/ja/skills/build-app/example/App.tsx": {
     "": "22be8c9d.d54a5352"
   },
   "languages/ja/skills/build-app/example/aina.json": {
-    "": "833bd8c8.833bd8c8"
+    "": "a92c18fd.1fe11110"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
     "": "868a22de.2ec907d6"
@@ -158,12 +158,13 @@
     "text.appConnections.actions": "70262cbe.830a8a8d",
     "text.appConnections.failed": "9575a5bc.abc538d1",
     "text.appConnections.suggestion": "d460f5bd.e8445d4c",
-    "text.apps": "17363f50.8f0d1368",
+    "text.apps": "f74bd67d.0c1336a6",
     "text.apps.access": "51beaf15.54898122",
-    "text.apps.actions": "d0971e6b.ac0377fa",
+    "text.apps.actions": "832e04a3.037b1f93",
     "text.apps.backend": "f3f4532c.6bdd3889",
     "text.apps.build": "ded68290.f5159270",
     "text.apps.build.connect": "7515ffeb.bd886475",
+    "text.apps.build.cover": "b45cc05a.5cdd89bf",
     "text.apps.build.maps": "1dea1837.25451c25",
     "text.apps.build.styles": "b2e252cf.71600685",
     "text.apps.files": "c7e9234d.b9ecff09",
@@ -171,7 +172,7 @@
     "text.apps.held": "f84f07d8.187ca517",
     "text.apps.http": "3cb30f00.a34922e1",
     "text.apps.install": "692b5ee3.8e01bff9",
-    "text.apps.issues": "aef59baa.58fa961f",
+    "text.apps.issues": "61c041a6.27ec1066",
     "text.apps.maps": "4bdc8376.67c860d4",
     "text.apps.packages": "399eb537.b2796c4a",
     "text.apps.packages.spent": "7c60d48f.1be05f0f",
@@ -364,12 +365,13 @@
     "text.appConnections.actions": "70262cbe.2292191b",
     "text.appConnections.failed": "9575a5bc.1803508c",
     "text.appConnections.suggestion": "d460f5bd.ce7b3132",
-    "text.apps": "17363f50.b2ef73f6",
+    "text.apps": "f74bd67d.470e389a",
     "text.apps.access": "51beaf15.f5af0eda",
-    "text.apps.actions": "d0971e6b.23753c4e",
+    "text.apps.actions": "832e04a3.bc39d8de",
     "text.apps.backend": "f3f4532c.88361f90",
     "text.apps.build": "ded68290.e0ee1794",
     "text.apps.build.connect": "7515ffeb.8a476d88",
+    "text.apps.build.cover": "b45cc05a.02ac4104",
     "text.apps.build.maps": "1dea1837.bfd8fb63",
     "text.apps.build.styles": "b2e252cf.d998553c",
     "text.apps.files": "c7e9234d.19d65453",
@@ -377,7 +379,7 @@
     "text.apps.held": "f84f07d8.2410d113",
     "text.apps.http": "3cb30f00.5e5ec98f",
     "text.apps.install": "692b5ee3.d0c4cab3",
-    "text.apps.issues": "aef59baa.4c696c3a",
+    "text.apps.issues": "61c041a6.d9f6c9ed",
     "text.apps.maps": "4bdc8376.4801e350",
     "text.apps.packages": "399eb537.a21341e6",
     "text.apps.packages.spent": "7c60d48f.f1c790ae",

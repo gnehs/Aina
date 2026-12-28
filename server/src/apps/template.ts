@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { maxSites } from '../core/apps'
+import { coverColorNames, coverLimits, coverPictures } from '../core/covers'
 import { currentLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import { connectLimits } from './connect'
@@ -47,6 +48,12 @@ const numbers: Readonly<Record<string, string | number>> = {
   repoMB: pushLimits.treeBytes / MB,
   fileMB: pushLimits.fileBytes / MB,
   buildSeconds: buildLimits.timeoutMs / 1000,
+  coverColors: coverColorNames.map((name) => `\`${name}\``).join(' '),
+  coverLine: coverLimits.line,
+  coverPoints: coverLimits.points,
+  coverPoint: coverLimits.point,
+  coverPictures: coverPictures.count,
+  coverPicturesMB: coverPictures.bytes / MB,
 }
 
 /**

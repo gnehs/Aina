@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test'
+import { type CoverColor, coverColorNames, coverColors } from '../core/covers'
 import { icons } from '../core/icons'
 import { readPng } from '../core/png'
 import { appPicture } from './picture'
 
-const pixels = (icon: string | null, size: Parameters<typeof appPicture>[1]) => {
-  const { width, data } = readPng(Buffer.from(appPicture(icon, size).split(',')[1] ?? '', 'base64'))
+const pixels = (icon: string | null, size: Parameters<typeof appPicture>[2]) => {
+  const { width, data } = readPng(Buffer.from(appPicture(icon, 'teal', size).split(',')[1] ?? '', 'base64'))
   return { width, at: (x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)], data }
 }
 
@@ -32,5 +33,15 @@ test('a hole stays a hole, corners are cut where nothing else cuts them, and a n
     pixels('map-point', 'shaped').at(0, 0)[3],
     pixels('map-point', 'touch').at(0, 0)[3],
   ]).toEqual([0, 255, 255])
-  expect(appPicture('🗺️', 'small')).toBe(appPicture(null, 'small'))
+  expect(appPicture('🗺️', 'teal', 'small')).toBe(appPicture(null, 'teal', 'small'))
+})
+
+test('it is one flat colour, the one of the cover', () => {
+  const at = (color: CoverColor) => {
+    const { width, data } = readPng(Buffer.from(appPicture('leaf', color, 'shaped').split(',')[1] ?? '', 'base64'))
+    return [0, width - 1, width * (width - 1)].map(
+      (i) => `#${Buffer.from(data.subarray(i * 4, i * 4 + 3)).toString('hex')}`,
+    )
+  }
+  for (const color of coverColorNames) expect(at(color)).toEqual(Array(3).fill(coverColors[color].main))
 })

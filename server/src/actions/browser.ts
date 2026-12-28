@@ -35,6 +35,7 @@ import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/brow
 import type { FindStep, Found, SiteChange, Under } from '../core/browse-view'
 import { Abort, fail } from '../core/errors'
 import type { AgentId, FileId, ProjectId, SecretId, UserId } from '../core/ids'
+import { createKept } from '../core/kept'
 import type { HangUp } from '../core/live'
 import {
   judged,
@@ -63,7 +64,6 @@ import { type AppTabDeps, type AppTabInfo, type AppWish, createAppTabs } from '.
 import { devtoolsText } from './browser-devtools'
 import type { FaceBook } from './faces'
 import type { Files } from './files'
-import { createKept } from './kept'
 import { type FinishUpload, receiveFile } from './receiving'
 import type { Filling, Secrets, SiteQuestion } from './secrets'
 import { writeMetaFor } from './services'

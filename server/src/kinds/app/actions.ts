@@ -20,11 +20,31 @@ export const getApp = defineAction({
   mode: 'read',
   role: 'view',
   mutates: false,
-  input: z.object(target),
+  input: z.object({
+    ...target,
+    /** Its cover comes along as a picture: of the newest version, or of the live one. */
+    cover: z.enum(['preview', 'live']).optional(),
+  }),
   example: { projectId: exampleProject, nodeId: exampleNode },
-  async run({ handle, services }, input) {
-    return services.apps.overview(handle, input.nodeId, await services.terminal.ready())
+  async run({ handle, services }, { nodeId, cover }) {
+    const app = await services.apps.overview(handle, nodeId, await services.terminal.ready())
+    return cover ? { ...app, picture: await services.apps.coverToTry(handle, nodeId, cover) } : app
   },
+})
+
+/** For its card on the project's page, in the place of a picture of the app (docs/decisions/81). */
+export const appCover = defineAction({
+  name: 'apps.cover',
+  summary: t.actions.cover,
+  mcp: null,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'read',
+  role: 'view',
+  mutates: false,
+  input: z.object({ ...target, have: z.string().max(100).optional() }),
+  example: { projectId: exampleProject, nodeId: exampleNode },
+  run: ({ handle, services }, { nodeId, have }) => services.apps.cover(handle, nodeId, have ?? null),
 })
 
 export const goLive = defineAction({

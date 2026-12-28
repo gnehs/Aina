@@ -1752,7 +1752,8 @@ const words = {
       tooManyOut: (most: number) => `1回の実行で外部に送れるリクエストは${most}件までです`,
     },
     actions: {
-      get: 'アプリのノードを読み取ります：コードをpushするgitリポジトリとフォルダ、書き方、最近のビルドの結果とエラー、アプリの実行時のエラー、現在公開中のバージョン。コードを書く前と、git pushのあとの両方で使います。アプリを追加するには、先にcreate_nodeでkindがappのノードを作成してください',
+      get: 'アプリのノードを読み取ります：コードをpushするgitリポジトリとフォルダ、書き方、最近のビルドの結果とエラー、アプリの実行時のエラー、現在公開中のバージョン。コードを書く前と、git pushのあとの両方で使います。アプリを追加するには、先にcreate_nodeでkindがappのノードを作成してください。cover: previewを付けると最新バージョンのカバー画像、liveなら公開版のカバー画像も返します',
+      cover: 'ウェブページ用：アプリのカバーを読み取ります',
       goLive:
         'アプリの最新のバージョンを公開するか、numberで以前公開していたバージョンに戻します。git pushのあと、ビルドに成功すると自動で公開されるので、使うのは次の3つの場合だけです：公開したばかりのバージョンが壊れていて戻したいとき、pushの出力にこのバージョンは公開されていないと出たとき、あとからビルドに成功したとき。公開できないときは、liveがfalse、whyが理由になり、オーナーに公開を依頼するメッセージを残します。そのときはurlをユーザーに渡してください',
       logs: 'アプリのバックエンドの最近の実行を新しい順に返します：時刻、バージョン、リクエスト、ステータス、かかった時間、consoleの出力。残るのは7日間、最大1,000回分です。公開版へのほかの人のリクエストは、ステータスとエラーの場所だけが見えます。プレビューと開発中は、自分のものだけが見えます',
@@ -1774,6 +1775,8 @@ const words = {
     pointName: (title: string, number: number) => `「${title}」バージョン${number}の公開前`,
     noPointBack:
       '前のバージョンに戻しましたが、今回は復元ポイントを作れませんでした。オーナーにサーバーの空き容量を確認してもらってください',
+    /** Under the name of an app in the preview of its link, when the app says nothing itself. Who sees it can open it. */
+    shared: 'リンクを開くだけで使えます。ログインは不要です。',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
     held: {
       person: '人がpushしたバージョンは、その人が自分で公開します',
@@ -1848,6 +1851,7 @@ ${lines}`,
       nothingToPublish: '最近のビルドが成功していません。先にget_appでエラーを確認し、直してからpushしてください',
       nothingToTry:
         'ビルドに成功した、開けるバージョンがまだありません。先にget_appでエラーを確認し、直してからpushしてください',
+      noCover: '今はカバーを描けません。しばらくしてからもう一度試してください',
       nothingLive: 'このアプリはまだ公開されていません。公開前のバージョンを試すには、versionをpreviewにしてください',
     },
     rules: {
@@ -1945,6 +1949,29 @@ ${lines}`,
         southNorth: '南（2番目の数字）は北（4番目）より小さくしてください',
         westEast: '西（1番目の数字）は東（3番目）より小さくしてください。180度をまたぐ範囲は2つに分けます',
         maxzoom: (max: number) => `maxzoomは0から${max}の整数です。省略すると${max}で、これが最大です`,
+      },
+      cover: {
+        length: (max: number) => `1〜${max}文字で書いてください。半角の英数字は0.5文字と数えます`,
+        points: (max: number) => `aina.jsonのcover.pointsには、短い語句を1〜${max}個書いてください`,
+        pointsUnused:
+          'aina.jsonのcover.pointsは、templateが"points"のときだけ描かれます。"points"に変えるか、pointsを削除してください',
+        /** Of cover.html. The version is built all the same. */
+        instead: (why: string) => `自作のカバーは使われず、代わりにAinaのテンプレートを使っています。${why}`,
+        html: (kb: number) => `cover.htmlは最大${kb} KBです`,
+        pictures: (count: number, mb: number) => `カバーに使える画像は最大${count}枚、合計${mb} MBです`,
+        missing: (path: string) => `画像「${path}」が見つかりません。パスはこのアプリのフォルダからの相対パスです`,
+        outside: (address: string) =>
+          `カバーに外部の「${address}」は使えません。画像はこのアプリのフォルダに入れ、フォントは内蔵のものを使ってください`,
+        picture: (path: string) => `「${path}」はPNG、JPEG、WebP、SVGとして読めません`,
+        icon: (name: string) =>
+          `「${name}」というアイコンはありません。名前はプロジェクトのアイコンと同じです。例：icon:map-point`,
+        letters: (letters: string) => `「${letters}」を描けるフォントがありません。これらの文字を削除してください`,
+        pixels: '画像の寸法が大きすぎます。先に縮小してください。カバーは1200×630です',
+        blank: '1色だけの画像になりました。いちばん外側の要素を幅1200px、高さ630pxにしてください',
+        large: '出来上がった画像ファイルが大きすぎます。もっと単純な写真にしてください',
+        unreadable: (why: string) => `描けませんでした：${why}`,
+        busy: 'ほかの処理が多く、順番が回ってきませんでした。cover.htmlを少し変えて、もう一度pushしてください',
+        lost: '時間がかかりすぎたか、メモリを使いすぎたため停止しました。cover.htmlを単純にし、画像を小さくしてください',
       },
       manifestMissing: 'aina.jsonがありません。少なくとも{ "read": [], "write": [] }と書いてください',
       manifestJson: (message: string) => `aina.jsonが正しいJSONではありません：${message}`,
