@@ -18,7 +18,7 @@
 
 `SOURCE_DATE_EPOCH` 是寫死的常數，不跟著 commit 或套件日期走。跟著走的話，沒有變的套件也會因為時間不同變成新的層。
 
-**層從少變的排到常變的。** 基礎映像、中文字型（`browser` 和 `terminal` 共用同一層）、Chromium 或終端機工具、很少動的大套件（univer、lucide、exceljs、docx、esbuild-wasm；終端機的 kit 是 pnpm、lucide、TypeScript 和 rolldown 的執行檔）、其他依賴、程式、網頁裡沒有引用其他檔案的檔案、網頁的其他部分。`browser` 的程式永遠是最後一層。
+**層從少變的排到常變的。** 基礎映像、中文字型（`browser` 和 `terminal` 共用同一層）、Chromium 或終端機工具、很少動的大套件（univer、lucide、exceljs、docx、esbuild-wasm；終端機的 kit 是 pnpm、lucide、TypeScript 和 rolldown 的執行檔）、其他依賴、子程序打包好的套件（決定 33）、程式、網頁裡沒有引用其他檔案的檔案、網頁的其他部分。`browser` 的程式永遠是最後一層。
 
 **Debian 和 Alpine 套件每週更新，不用人動手。** `publish` 除了推送時，每週一也自己跑。`deploy/publish.sh` 把 `DEBIAN_SNAPSHOT` 和 `ALPINE_REFRESH` 設成最近的星期一（UTC），所以同一週的建置共用同樣的層，下一週的第一次建置拿到新的安全修補（Chromium 在內）。日期寫在 `aina` 和 `aina-single` 的 label `io.github.aina.packages-date`。自己建置時用 `Dockerfile` 裡寫死的兩個日期。Bun 的版本和基礎映像的 digest 仍然寫在 `Dockerfile` 裡，升 Bun 時手動改三個 `ARG`（`docker buildx imagetools inspect oven/bun:<版本>-alpine` 和 `-slim`）。
 

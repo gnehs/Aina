@@ -5,6 +5,7 @@
  */
 import { join } from 'node:path'
 import { isolates } from '../isolate/pool'
+import { usageOf } from '../isolate/usage'
 import { filesClient } from './files'
 import { cleanupTempDirs, tempDir } from './tmp'
 import { createWorld } from './world'
@@ -116,6 +117,10 @@ await bench(
 w.close()
 isolates.stop()
 
+/** The images have no `ps` that takes a process, and a Mac has no /proc. */
+const heldBy = (pid: number) =>
+  usageOf(pid)?.rssMb ?? Number(Bun.spawnSync(['ps', '-o', 'rss=', '-p', String(pid)]).stdout.toString()) / 1024
+
 const [starts, held]: [number[], number[]] = [[], []]
 for (let i = 0; i < RUNS; i++) {
   const port = 20_000 + Math.floor(Math.random() * 20_000)
@@ -135,7 +140,7 @@ for (let i = 0; i < RUNS; i++) {
   }
   starts.push(performance.now() - t)
   await Bun.sleep(300)
-  held.push(Number(Bun.spawnSync(['ps', '-o', 'rss=', '-p', String(server.pid)]).stdout.toString()) / 1024)
+  held.push(heldBy(server.pid))
   server.kill()
   await server.exited
 }
