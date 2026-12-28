@@ -1,7 +1,8 @@
 import '@aina/ui/Overlay.css'
 import { AinaIcon, IconButton } from '@aina/ui'
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
-import { type ReactNode, useRef, useState } from 'react'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
+import { DialogBackdrop, DialogClose, DialogTitle } from '@ui-sdk/react/dialog'
+import { type ReactNode, useState } from 'react'
 import { text } from '../text'
 import { useUnsaved } from './unsaved'
 
@@ -23,17 +24,9 @@ export function GuardedDialog({
   children: (onDirty: (dirty: boolean) => void) => ReactNode
 }) {
   const [dirty, setDirty] = useState(false)
-  const content = useRef<HTMLDivElement>(null)
-  const keep = () => {
-    // A refused swipe that was still moving can leave a sheet resting partly under the screen.
-    const sheet = content.current
-    if (sheet?.dataset.presentation !== 'sheet') return
-    const under = sheet.getBoundingClientRect().bottom - window.innerHeight
-    if (under > 1) sheet.parentElement?.scrollBy(0, under)
-  }
-  const [question, ask] = useUnsaved(open && dirty, { onDiscard: onClose, onStay: keep })
+  const [question, ask] = useUnsaved(open && dirty, { onDiscard: onClose })
   return (
-    <Dialog
+    <SheetDialog
       open={open}
       onOpenChange={(o, details) => {
         if (o) return
@@ -45,10 +38,9 @@ export function GuardedDialog({
         } else onClose()
       }}
       onOpenChangeComplete={(o) => !o && onClosed()}
-      presentation="auto"
     >
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent ref={content} className="aina-dialog">
+      <SheetContent className="aina-dialog">
         <DialogTitle className="aina-dialog-title">{title}</DialogTitle>
         <div className="aina-dialog-body">{children(setDirty)}</div>
         {/* In here, so that it lies over this dialog. */}
@@ -57,7 +49,7 @@ export function GuardedDialog({
         <DialogClose render={<IconButton label={text.discard.close} className="aina-dialog-close" />}>
           <AinaIcon name="close" />
         </DialogClose>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }

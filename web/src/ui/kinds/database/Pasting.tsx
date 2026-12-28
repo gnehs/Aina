@@ -1,14 +1,8 @@
 import { Button, Inline } from '@aina/ui'
 import { noAutofill } from '@aina/ui/no-autofill'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
 /** Copying cells out of the table and pasting into it, with what did not fit put before the person. */
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/react/dialog'
+import { DialogBackdrop, DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { type RefObject, useState } from 'react'
 import { type Column, idsOf, isLink, limits, type Ref } from '../../../../../server/src/kinds/database/model'
 import { api } from '../../../api/client'
@@ -222,9 +216,9 @@ function optionsIn(missed: readonly Miss[]): ReadonlyMap<string, ReadonlySet<str
 /** Where there is no paste command to give: on a phone, and from a menu, since a page may not read the clipboard by itself. */
 function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => void; onPaste: (clip: Clip) => void }) {
   return (
-    <Dialog presentation="auto" open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+    <SheetDialog open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog db-pasting" initialFocus="textarea">
+      <SheetContent className="aina-dialog db-pasting" initialFocus="textarea">
         <form
           className="aina-form"
           onSubmit={(e) => {
@@ -260,8 +254,8 @@ function PasteHere({ open, onClose, onPaste }: { open: boolean; onClose: () => v
             </Button>
           </Inline>
         </form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }
 
@@ -285,9 +279,9 @@ function Missed({
   const { placed = 0, missed = [], cut } = report ?? {}
   const options = [...optionsIn(missed).values()].reduce((n, names) => n + names.size, 0)
   return (
-    <Dialog presentation="auto" open={report !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
+    <SheetDialog open={report !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog db-pasting">
+      <SheetContent className="aina-dialog db-pasting">
         <DialogTitle className="aina-dialog-title">
           {t.missedTitle(missed.length + (cut?.words.length ?? 0))}
         </DialogTitle>
@@ -321,7 +315,7 @@ function Missed({
             {t.close}
           </DialogClose>
         </Inline>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }

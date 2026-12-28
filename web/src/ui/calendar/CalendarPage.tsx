@@ -5,7 +5,8 @@
 import '../kinds/database/database.css'
 import './calendar.css'
 import { AinaIcon, Button, IconButton, Loading, SegmentedControl } from '@aina/ui'
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
+import { DialogBackdrop, DialogClose, DialogTitle } from '@ui-sdk/react/dialog'
 import { createPopoverController } from '@ui-sdk/react/popover'
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { type DayRange, eventsOf } from '../../../../server/src/kinds/database/events'
@@ -557,9 +558,9 @@ function AddTo({
     </ul>
   )
   return (
-    <Dialog presentation="auto" open={day !== null} onOpenChange={(open) => !open && onClose()}>
+    <SheetDialog open={day !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog cal-add-to" initialFocus="auto">
+      <SheetContent className="aina-dialog cal-add-to" initialFocus="auto">
         <DialogTitle className="aina-dialog-title">{t.addTo}</DialogTitle>
         {names
           ? [...Map.groupBy(inOrder, (s) => s.projectId)].map(([projectId, theirs]) => (
@@ -572,7 +573,7 @@ function AddTo({
         <DialogClose className="aina-icon-button aina-dialog-close" aria-label={text.database.views.close}>
           <AinaIcon name="close" />
         </DialogClose>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }

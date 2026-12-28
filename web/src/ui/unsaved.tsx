@@ -15,7 +15,7 @@ export const PlaceContext = createContext<Place>('page')
  */
 export function useUnsaved(
   unsaved: boolean,
-  { onDiscard, onStay }: { onDiscard?: () => void; onStay?: () => void } = {},
+  { onDiscard }: { onDiscard?: () => void } = {},
 ): readonly [question: ReactNode, ask: () => void] {
   const place = useContext(PlaceContext)
   const [leave, setLeave] = useState<(() => void) | null>(null)
@@ -31,10 +31,7 @@ export function useUnsaved(
       body={t.body}
       confirm={t.confirm}
       danger
-      onClose={() => {
-        setLeave(null)
-        onStay?.()
-      }}
+      onClose={() => setLeave(null)}
       onConfirm={() => {
         setLeave(null)
         onDiscard?.()

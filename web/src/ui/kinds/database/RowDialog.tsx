@@ -1,7 +1,8 @@
 import { AinaIcon, Button } from '@aina/ui'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
 /** One row with all its columns, for the views that show only a part of it. */
 import { isComposing } from '@ui-sdk/core'
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { DialogBackdrop, DialogClose, DialogTitle } from '@ui-sdk/react/dialog'
 import { type RefObject, useRef } from 'react'
 import type { CellValue, Column, TableRow } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
@@ -64,8 +65,7 @@ export function RowDialog({
   const field = open?.field ?? null
   const shut = useShutField(list, editor, onField)
   return (
-    <Dialog
-      presentation="auto"
+    <SheetDialog
       open={open !== null && row !== null}
       onOpenChange={(o) => {
         if (o) return
@@ -74,7 +74,7 @@ export function RowDialog({
       }}
     >
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent
+      <SheetContent
         className="aina-dialog db-row-dialog"
         finalFocus={finalFocus}
         onKeyDownCapture={(e) => {
@@ -122,7 +122,7 @@ export function RowDialog({
             </DialogClose>
           </>
         ) : null}
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }

@@ -296,6 +296,62 @@ export async function atRest(target: Locator, { subtree = false, within = 10_000
   assert(moving.length === 0, `still moving after ${within} ms: ${moving.join('; ')}`)
 }
 
+/** A finger put down at `x` and the first of `ys`, drawn slowly through the others, held still and let go. */
+export async function drawFinger(page: Page, x: number, ys: readonly number[]): Promise<void> {
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y }] })
+  const [first = 0, ...rest] = ys
+  await touch('touchStart', first)
+  let from = first
+  for (const to of rest) {
+    for (let i = 1; i <= 16; i++) {
+      await touch('touchMove', from + ((to - from) * i) / 16)
+      await page.waitForTimeout(16)
+    }
+    from = to
+  }
+  // Still for long enough that the browser does not take it for a flick.
+  for (let i = 0; i < 8; i++) {
+    await touch('touchMove', from + (i % 2) / 2)
+    await page.waitForTimeout(16)
+  }
+  await touch('touchEnd')
+  await cdp.detach()
+}
+
+/** Waits until a sheet lies on the foot of the screen and stays there, open and whole. */
+export async function sheetRests(sheet: Locator): Promise<void> {
+  const rests = await sheet.evaluate(async (el) => {
+    const end = performance.now() + 5000
+    for (let still = 0; still < 8; ) {
+      if (performance.now() > end) return false
+      await new Promise(requestAnimationFrame)
+      const { bottom, height } = el.getBoundingClientRect()
+      still = height > 0 && Math.abs(bottom - innerHeight) < 1 ? still + 1 : 0
+    }
+    return true
+  })
+  assert(rests, 'the sheet is not at rest on the foot of the screen')
+}
+
+/** Pulls a sheet down by a part of its height, from a point `at` below its top, back to `back` of it, and lets go. */
+export async function pullSheet(
+  page: Page,
+  sheet: Locator,
+  by: number,
+  { at = 30, back }: { at?: number; back?: number } = {},
+): Promise<void> {
+  await sheetRests(sheet)
+  const box = await sheet.boundingBox()
+  assert(box, 'no sheet')
+  const y = box.y + at
+  // The browser keeps the first few pixels to tell a drag from a press.
+  const slack = 16
+  const to = (part: number) => y + slack + box.height * part
+  await drawFinger(page, box.x + 100, [y, to(by), ...(back === undefined ? [] : [to(back)])])
+}
+
 /** This long without a change is taken for the end of one. Several frames, and more than an answer from this machine. */
 const CALM_MS = 100
 

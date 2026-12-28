@@ -13,6 +13,7 @@
     "./no-autofill": "./src/no-autofill.ts",
     "./*.css": "./src/*.css",
     "./select-escape": "./src/select-escape.ts",
+    "./sheet": "./src/sheet.tsx",
     "./solar.svg": "./src/solar.svg"
   },
   "scripts": {

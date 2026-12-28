@@ -1,5 +1,6 @@
 import { AinaIcon, Button, IconButton, Inline } from '@aina/ui'
 import { noAutofill } from '@aina/ui/no-autofill'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -8,14 +9,7 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/react/dialog'
+import { DialogBackdrop, DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { type ReactNode, useId, useLayoutEffect, useState } from 'react'
 import { type Column, nextColor, type OptionColor, optionColors } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
@@ -40,12 +34,12 @@ export function RelateDialog({
   onRelate: (column: Column, table: string) => void
 }) {
   return (
-    <Dialog presentation="auto" open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
+    <SheetDialog open={column !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog">
+      <SheetContent className="aina-dialog">
         {column ? <RelateForm key={column.id} column={column} targets={targets} onRelate={onRelate} /> : null}
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }
 

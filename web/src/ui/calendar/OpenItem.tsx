@@ -2,7 +2,8 @@
 import '../kinds/database/database.css'
 import '../../styles/files.css'
 import { Button, Loading } from '@aina/ui'
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
+import { DialogBackdrop, DialogTitle } from '@ui-sdk/react/dialog'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { notify } from '../../state/feedback'
 import { navigate } from '../../state/router'
@@ -61,9 +62,9 @@ export function OpenItem(props: Props) {
 
   if (state.phase === 'ready' && look) return <Window {...props} look={look} editable={access === 'edit'} />
   return (
-    <Dialog presentation="auto" open onOpenChange={(open) => !open && onClose(null)}>
+    <SheetDialog open onOpenChange={(open) => !open && onClose(null)}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent
+      <SheetContent
         className="aina-dialog"
         initialFocus="content"
         finalFocus={() => backTo('rowId' in what ? what.rowId : null)}
@@ -87,8 +88,8 @@ export function OpenItem(props: Props) {
             {t.opening}
           </Loading>
         )}
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }
 

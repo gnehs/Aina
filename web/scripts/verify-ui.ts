@@ -19,7 +19,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, type BrowserContext, chromium, type Frame, type Locator, type Page } from 'playwright'
 import { build } from 'vite'
-import { calm, removeSamples } from './harness'
+import { calm, drawFinger, pullSheet, removeSamples, sheetRests } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -598,6 +598,62 @@ async function gallery(browser: Browser) {
     await dialog.waitFor({ state: 'hidden' })
     assert((await focused(frame)) === '對話框', `focus went to ${await focused(frame)}`)
   })
+
+  onItsOwn(
+    '手機上慢慢往下拖對話框：過了四分之一放開就關，不到或又推回去的留著',
+    async (page) => {
+      const frame = await show(page, 'buttons')
+      const open = frame.getByRole('button', { name: '對話框', exact: true })
+      const dialog = frame.getByRole('dialog', { name: '新增花費' })
+      await open.tap()
+      await pullSheet(page, dialog, 0.15)
+      await sheetRests(dialog)
+      await pullSheet(page, dialog, 0.6, { back: 0.35 })
+      await sheetRests(dialog)
+      await pullSheet(page, dialog, 0.3)
+      await dialog.waitFor({ state: 'hidden' })
+    },
+    'phone-light',
+  )
+
+  onItsOwn(
+    '手機上比畫面長的對話框：捲到一半往下滑是捲內容，從最上面才拖得下來，輸入欄裡的字不會不見',
+    async (page) => {
+      await page.setViewportSize({ width: 390, height: 300 })
+      const frame = await show(page, 'buttons')
+      await frame.getByRole('button', { name: '對話框', exact: true }).tap()
+      const dialog = frame.getByRole('dialog', { name: '新增花費' })
+      await dialog.getByLabel('名稱').fill('午餐')
+      const scrolled = () => dialog.evaluate((el) => el.scrollTop)
+      await dialog.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+      const from = await scrolled()
+      assert(from > 40, `it scrolls only ${from}px`)
+      await sheetRests(dialog)
+      await drawFinger(page, 100, [90, 230])
+      await sheetRests(dialog)
+      assert((await scrolled()) < from, 'the content did not scroll')
+      assert((await dialog.getByLabel('名稱').inputValue()) === '午餐', 'what was typed is gone')
+      await dialog.evaluate((el) => el.scrollTo(0, 0))
+      await pullSheet(page, dialog, 0.4)
+      await dialog.waitFor({ state: 'hidden' })
+    },
+    'phone-light',
+  )
+
+  onItsOwn(
+    '手機上減少動態效果時，對話框照樣拖得掉',
+    async (page) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      const frame = await show(page, 'buttons')
+      await frame.getByRole('button', { name: '對話框', exact: true }).tap()
+      const dialog = frame.getByRole('dialog', { name: '新增花費' })
+      await pullSheet(page, dialog, 0.15)
+      await sheetRests(dialog)
+      await pullSheet(page, dialog, 0.3)
+      await dialog.waitFor({ state: 'hidden' })
+    },
+    'phone-light',
+  )
 
   onItsOwn('必填沒填時，錯誤寫在欄位下面，焦點在那個欄位', async (page) => {
     const frame = await show(page, 'fields')

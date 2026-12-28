@@ -1,5 +1,6 @@
 import { AinaIcon } from '@aina/ui'
 import { noAutofill } from '@aina/ui/no-autofill'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -9,14 +10,7 @@ import {
   AlertDialogTitle,
 } from '@ui-sdk/react/alert-dialog'
 import { Command, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
-import {
-  Dialog,
-  DialogBackdrop,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/react/dialog'
+import { DialogBackdrop, DialogClose, DialogDescription, DialogTitle } from '@ui-sdk/react/dialog'
 import { useEffect, useRef, useState } from 'react'
 import { folderProblem } from '../../../../server/src/core/filename'
 import type { ProjectId } from '../../domain'
@@ -69,9 +63,9 @@ export function MoveDialog({
     created !== null && !problem && !folders.includes(created) && !paths.some((p) => inFolder(created, p))
 
   return (
-    <Dialog presentation="auto" open={open} onOpenChange={(o) => !o && onClose()}>
+    <SheetDialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog palette" initialFocus="auto">
+      <SheetContent className="aina-dialog palette" initialFocus="auto">
         <DialogTitle className="visually-hidden">{text.files.moveTitle(whatOf(moving))}</DialogTitle>
         <Command
           className="command"
@@ -108,8 +102,8 @@ export function MoveDialog({
             ) : null}
           </CommandList>
         </Command>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }
 
@@ -181,9 +175,9 @@ export function TagDialog({
     if (!open) setDraft('')
   }, [open])
   return (
-    <Dialog presentation="auto" open={open} onOpenChange={(o) => !o && onClose()}>
+    <SheetDialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog" initialFocus="content">
+      <SheetContent className="aina-dialog" initialFocus="content">
         <DialogTitle className="aina-dialog-title">{text.files.tagTitle(what)}</DialogTitle>
         <DialogDescription className="aina-dialog-description">{text.files.tagHint}</DialogDescription>
         <TagEditor
@@ -199,7 +193,7 @@ export function TagDialog({
             {text.files.done}
           </DialogClose>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }
