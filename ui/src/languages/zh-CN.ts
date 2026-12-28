@@ -35,6 +35,9 @@ export const text: UiWords = {
     week: (day: string) => `周${day}`,
     spoken: (m: number, d: number, weekday: string, today: boolean) =>
       `${m} 月 ${d} 日 星期${weekday}${today ? '，今天' : ''}`,
+    /** The day picked, in words under the days. */
+    monthDay: (m: number, d: number) => `${m}月${d}日`,
+    weekday: (day: string) => `星期${day}`,
     /** Where there is little room, such as beside a clock. */
     short: (m: number, d: number) => `${m}/${d}`,
     open: '打开日历',
@@ -56,6 +59,8 @@ export const text: UiWords = {
     clear: '清除',
     done: '完成',
   },
+  /** What stands at the hour it is. */
+  timeline: { now: '现在' },
   chart: {
     empty: '还没有数据',
     asTable: '看表格',

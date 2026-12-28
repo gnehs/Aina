@@ -74,4 +74,65 @@
       }
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    /* A number to change on the spot: one low block, not three. */
+    td .aina-stepper {
+      margin-inline-start: auto;
+    }
+    .aina-stepper {
+      gap: 0;
+      width: 116px;
+      flex-wrap: wrap;
+    }
+    .aina-item-actions > .aina-stepper {
+      width: 116px;
+    }
+    .aina-stepper > button {
+      width: 32px;
+      border: 0;
+      background: var(--aina-trough);
+    }
+    .aina-stepper > button:first-child {
+      border-radius: var(--aina-radius-m) 0 0 var(--aina-radius-m);
+    }
+    .aina-stepper > input + button {
+      border-radius: 0 var(--aina-radius-m) var(--aina-radius-m) 0;
+    }
+    .aina-stepper > button:disabled {
+      color: var(--aina-ink-subtle);
+      background: var(--aina-trough);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .aina-stepper > button:hover:not(:disabled) {
+        background: var(--aina-press);
+      }
+    }
+    .aina-stepper > button:active:not(:disabled) {
+      background: var(--aina-line-strong);
+    }
+    @media (pointer: coarse) {
+      :is(.aina-stepper, .aina-item-actions > .aina-stepper) {
+        width: 136px;
+      }
+      .aina-stepper > button {
+        width: 44px;
+      }
+    }
+    :is(td, .aina-item-actions) .aina-stepper > button {
+      color: var(--aina-ink-muted);
+      border-radius: var(--aina-radius-m);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      :is(td, .aina-item-actions) .aina-stepper > button:hover:not(:disabled) {
+        background: var(--aina-press);
+        color: var(--aina-ink);
+      }
+      /* Sixteen pairs of buttons say nothing until a row is the one in hand. */
+      tr:not(:hover, :focus-within, [data-current]) .aina-stepper > button {
+        color: transparent;
+      }
+    }
+  }
 }

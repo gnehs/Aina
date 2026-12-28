@@ -26,6 +26,8 @@
     --aina-picked-line: light-dark(#cdd4d1, transparent);
     --aina-accent: light-dark(#17734a, #79cf9b);
     --aina-accent-ink: light-dark(#ffffff, #06200f);
+    /* The accent where it is a thin line, an icon or a word. The same, but for an app's own colour (color.css). */
+    --aina-mark: var(--aina-accent);
     --aina-danger: light-dark(#b93a32, #f08a80);
     --aina-danger-ink: light-dark(#ffffff, #2b0906);
     --aina-warning: light-dark(#8f5a00, #e6b45c);

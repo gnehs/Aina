@@ -35,6 +35,9 @@ export const text: UiWords = {
     week: (day: string) => day,
     spoken: (m: number, d: number, weekday: string, today: boolean) =>
       `${m}月${d}日 ${weekday}曜日${today ? '、今日' : ''}`,
+    /** The day picked, in words under the days. */
+    monthDay: (m: number, d: number) => `${m}月${d}日`,
+    weekday: (day: string) => `${day}曜日`,
     /** Where there is little room, such as beside a clock. */
     short: (m: number, d: number) => `${m}/${d}`,
     open: 'カレンダーを開く',
@@ -56,6 +59,8 @@ export const text: UiWords = {
     clear: 'クリア',
     done: '完了',
   },
+  /** What stands at the hour it is. */
+  timeline: { now: '現在' },
   chart: {
     empty: 'データはまだありません',
     asTable: '表で見る',

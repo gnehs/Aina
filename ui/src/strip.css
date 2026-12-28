@@ -56,4 +56,53 @@
       outline-offset: 1px;
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    /* A filter is a line of words. The one picked is tinted: only the page's one button is a solid block. */
+    .aina-strip {
+      gap: 2px;
+      scrollbar-width: none;
+    }
+    .aina-pill:has(input:focus-visible) {
+      outline-color: var(--aina-mark);
+    }
+    .aina-week > .aina-strip {
+      gap: 0;
+    }
+  }
+  :root[data-aina-look="story"] {
+    @media (min-width: 900px) {
+      .aina-main:not(:has(> .aina-aside)) > .aina-section > .aina-section-head + .aina-pills {
+        grid-column: 1;
+        grid-row: 2;
+        align-self: start;
+        margin-top: 14px;
+      }
+      .aina-main:not(:has(> .aina-aside)) > .aina-section > .aina-section-head + .aina-pills > .aina-strip {
+        flex-direction: column;
+        align-items: start;
+        gap: 0;
+        margin-inline-start: -16px;
+        mask-image: none;
+      }
+      .aina-main:not(:has(> .aina-aside))
+        > .aina-section
+        > .aina-section-head
+        + .aina-pills
+        .aina-pill:has(input:checked) {
+        background: none;
+        font-weight: 600;
+      }
+      .aina-main:not(:has(> .aina-aside)) > .aina-section > .aina-section-head + .aina-pills + * {
+        grid-row: 1 / span 2;
+        margin-top: 0;
+      }
+    }
+  }
+  :root[data-aina-look] {
+    .aina-main .aina-section > .aina-section-head + p + .aina-pills {
+      margin-top: 12px;
+    }
+  }
 }

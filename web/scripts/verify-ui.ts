@@ -144,7 +144,7 @@ async function gallery(browser: Browser) {
       const { pathname, searchParams } = new URL(req.url)
       if (pathname === '/frame') {
         const scheme = searchParams.get('scheme')
-        const html = `<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1"><title>frame</title><style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0${scheme ? `;color-scheme:${scheme}` : ''}}:root{color-scheme:light dark}</style><iframe sandbox="allow-scripts allow-forms" src="/index.html#${searchParams.get('at')}"></iframe>`
+        const html = `<!doctype html><html lang="zh-Hant"><meta name="viewport" content="width=device-width,initial-scale=1"><title>frame</title><style>html,body{margin:0;height:100%}iframe{display:block;width:100%;height:100%;border:0${scheme ? `;color-scheme:${scheme}` : ''}}:root{color-scheme:light dark}</style><iframe sandbox="allow-scripts allow-forms" src="/index.html?${searchParams.get('look') ?? ''}#${searchParams.get('at')}"></iframe>`
         return new Response(html, { headers: { 'content-type': 'text/html' } })
       }
       const file = join(dist, pathname)
@@ -159,8 +159,9 @@ async function gallery(browser: Browser) {
       })
     },
   })
-  const show = async (page: Page, at: string, scheme?: string) => {
-    await page.goto(`${site.url}frame?at=${at}${scheme ? `&scheme=${scheme}` : ''}`)
+  const show = async (page: Page, at: string, scheme?: string, look?: string) => {
+    const asked = new URLSearchParams({ at, ...(scheme && { scheme }), ...(look && { look }) })
+    await page.goto(`${site.url}frame?${asked}`)
     const frame = page.frames()[1]
     assert(frame, 'no frame')
     await frame.locator('h1').waitFor()
@@ -191,6 +192,7 @@ async function gallery(browser: Browser) {
           'search',
           'charts',
           'budget',
+          'looks',
         ]) {
           const frame = await show(page, at)
           await calm(frame, 600)
@@ -215,6 +217,38 @@ async function gallery(browser: Browser) {
           await calm(frame, 250)
           await page.screenshot({ path: join(OUT, `${view}-${at}.png`), animations: 'disabled' })
           await page.setViewportSize(size)
+        }
+      },
+      view,
+    )
+  }
+
+  for (const view of Object.keys(views) as View[]) {
+    onItsOwn(
+      `風格 ${view}：三種風格都畫得出來，圖示不透明，沒有東西超出畫面，明細在旁邊或在對話框裡`,
+      async (page) => {
+        for (const [look, asked] of [
+          ['tool', 'look=tool&color=teal&density=compact'],
+          ['story', 'look=story&color=orange'],
+          ['poster', 'look=poster&color=pink&density=roomy'],
+        ] as const) {
+          const frame = await show(page, 'looks', undefined, asked)
+          await calm(frame, 600)
+          const found = await untidy(frame)
+          assert(!found.length, `${look}: ${found.join(', ')}`)
+          await page.screenshot({ path: join(OUT, `${view}-look-${look}.png`), animations: 'disabled' })
+          const row = frame.getByRole('button', { name: '機場特急' })
+          await row.click()
+          const beside = look !== 'poster' && !view.startsWith('phone')
+          const detail = beside
+            ? frame.getByRole('region', { name: '機場特急' })
+            : frame.getByRole('dialog', { name: '機場特急' })
+          await detail.getByText('阿哲').waitFor()
+          await page.keyboard.press('Escape')
+          await detail.waitFor({ state: 'hidden' })
+          await frame.getByRole('button', { name: '伏見稻荷大社' }).click()
+          await frame.getByRole('button', { name: '京都旅行' }).click()
+          await row.waitFor()
         }
       },
       view,

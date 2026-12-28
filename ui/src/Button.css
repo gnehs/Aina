@@ -194,4 +194,62 @@
       rotate: 1turn;
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    .aina-section > :is(button, .aina-button) {
+      justify-self: start;
+    }
+  }
+  .aina-detail header .aina-icon-button {
+    margin: -3px -7px 0 0;
+  }
+  :root[data-aina-look="poster"] {
+    .aina-head .aina-button {
+      min-height: 40px;
+      padding: 0 24px;
+      border-color: transparent;
+      background: var(--aina-field-button);
+      color: var(--aina-field-button-ink);
+      font-size: 15px;
+    }
+    .aina-head .aina-button svg {
+      color: inherit;
+    }
+    .aina-head .aina-button:not([data-variant="primary"]) {
+      background: transparent;
+      border: 1px solid currentColor;
+      color: var(--aina-field-ink);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .aina-head .aina-button[data-variant="primary"]:hover {
+        background: color-mix(in oklab, var(--aina-field-button) 90%, var(--aina-field));
+      }
+    }
+    .aina-head .aina-button[data-variant="primary"]:active {
+      background: color-mix(in oklab, var(--aina-field-button) 78%, var(--aina-field));
+    }
+    .aina-head .aina-button:is(:disabled, [aria-disabled]) {
+      border-color: currentColor;
+      background: transparent;
+      color: color-mix(in oklab, var(--aina-field-ink) 62%, var(--aina-field));
+    }
+    .aina-head .aina-icon-button:not(:disabled),
+    .aina-head .aina-icon-button:not(:disabled) svg {
+      color: var(--aina-field-ink);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .aina-head :is(.aina-icon-button, .aina-button:not([data-variant="primary"])):hover {
+        background: color-mix(in oklab, var(--aina-field-ink) 14%, var(--aina-field));
+      }
+    }
+    .aina-head :is(.aina-button, .aina-icon-button):focus-visible {
+      outline-color: var(--aina-field-ink);
+    }
+    @media (pointer: coarse) {
+      .aina-head .aina-button {
+        min-height: 44px;
+      }
+    }
+  }
 }

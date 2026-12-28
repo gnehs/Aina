@@ -52,4 +52,29 @@
       translate: 233% 0;
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    .aina-progress {
+      gap: 7px;
+    }
+    .aina-progress-track {
+      position: relative;
+      height: 6px;
+      border-radius: 2px;
+      background: var(--aina-trough);
+      overflow: visible;
+    }
+    .aina-progress-track > div {
+      border-radius: 2px;
+    }
+    tr[data-current] .aina-progress-track {
+      background: var(--aina-line-strong);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .aina-progress-track > div {
+        transition: none;
+      }
+    }
+  }
 }

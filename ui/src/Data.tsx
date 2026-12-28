@@ -1,6 +1,8 @@
 import './base.css'
 import './Data.css'
 import type { ReactNode } from 'react'
+import { CheckCircle, DangerCircle, DangerTriangle } from './glyphs'
+import { pageLook } from './look'
 import type { BadgeProps, CardProps, EmptyStateProps, ListItemProps, ListProps, NoticeProps } from './types'
 
 function Title({ onClick, children }: { onClick?: () => void; children: ReactNode }) {
@@ -46,9 +48,14 @@ export function Card({ title, meta, icon, children, onClick }: CardProps) {
   )
 }
 
+/** With a look, a state is said by a shape as well as a colour: a green app's "done" and a red app's "over" still read. */
+const signs = { neutral: null, accent: null, success: CheckCircle, warning: DangerTriangle, danger: DangerCircle }
+
 export function Badge({ tone = 'neutral', children }: BadgeProps) {
+  const Sign = pageLook() ? signs[tone] : null
   return (
     <span className="aina-badge" data-tone={tone}>
+      {Sign ? <Sign /> : null}
       {children}
     </span>
   )

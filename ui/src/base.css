@@ -1,6 +1,8 @@
 /* First, so it loads before @ui-sdk/react adds its own: styles outside every layer win over both. */
 @layer ui-sdk, aina;
 @import "./tokens.css";
+@import "./color.css";
+@import "./look.css";
 
 @layer aina {
   :root {

@@ -103,4 +103,183 @@
       }
     }
   }
+
+  /* A row that opens is pressed anywhere: its name is the button, and that reaches over the whole row. */
+  .aina-row-open {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .aina-row-open::after {
+    content: "";
+    position: absolute;
+    inset: 0 -10px;
+    border-radius: var(--aina-radius-m);
+  }
+  .aina-row-open:focus-visible {
+    outline: 0;
+  }
+  .aina-row-open:focus-visible::after {
+    outline: 2px solid var(--aina-mark);
+    outline-offset: -2px;
+  }
+  .aina-table tr[data-open] {
+    position: relative;
+    isolation: isolate;
+  }
+  .aina-table tr[data-open] > th::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 -10px;
+    border-radius: var(--aina-radius-m);
+    transition: background-color 120ms ease;
+  }
+  .aina-table tr[data-open] > td :is(button, input, select, textarea, label, a) {
+    position: relative;
+    z-index: 1;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .aina-table tr[data-open]:not([data-current]):hover > th::before {
+      background: var(--aina-hover);
+    }
+  }
+  .aina-table tr[data-open]:not([data-current]):active > th::before {
+    background: var(--aina-press);
+  }
+  .aina-table tr[data-current] > th::before {
+    background: var(--aina-tint, var(--aina-press));
+  }
+  .aina-row-group div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .aina-row-group span {
+    font-weight: 400;
+    color: var(--aina-ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .aina-table .aina-row-group th {
+    padding-top: 16px;
+    font-weight: 600;
+  }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    .aina-table {
+      font-size: 14px;
+    }
+    .aina-table :is(th, td) {
+      padding-block: calc(9px * var(--aina-loose));
+    }
+    .aina-table thead th {
+      padding-block: 0 6px;
+      border-bottom-color: var(--aina-line-strong);
+      font-weight: 500;
+    }
+    .aina-table tbody th {
+      font-size: var(--aina-text-item);
+      font-weight: 500;
+    }
+    .aina-table tbody tr {
+      height: var(--aina-row);
+    }
+    .aina-table .aina-row-group {
+      height: auto;
+    }
+    .aina-table .aina-row-group th {
+      padding: calc(20px * var(--aina-loose)) 0 6px;
+      border-bottom-color: var(--aina-line-strong);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .aina-table tbody:nth-of-type(1) .aina-row-group th {
+      padding-top: calc(12px * var(--aina-loose));
+    }
+    @container aina-table (max-width: 520px) {
+      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) {
+        display: grid;
+        grid-template-columns: repeat(var(--aina-middle), auto) minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0 10px;
+        min-height: var(--aina-row);
+        height: auto;
+        padding: calc(9px * var(--aina-loose)) 0;
+      }
+      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > th {
+        grid-column: 1 / -2;
+        grid-row: 1;
+        font-weight: 500;
+      }
+      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > td {
+        display: block;
+        grid-row: 2;
+        padding: 0;
+        color: var(--aina-ink-muted);
+        font-size: 13px;
+        line-height: 1.5;
+        text-align: start;
+      }
+      .aina-table:not([data-columns="2"]) tr > td::before {
+        content: none;
+      }
+      .aina-table:not([data-columns="2"]) tr > td[data-number]::before {
+        content: attr(data-label) " ";
+      }
+      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > td:last-child {
+        grid-column: -2 / -1;
+        grid-row: 1 / span 2;
+        color: var(--aina-ink);
+        font-size: var(--aina-text-item);
+        text-align: end;
+      }
+      .aina-table:not([data-columns="2"]) tr > td:last-child::before {
+        content: none;
+      }
+      .aina-table:not([data-columns="2"]) .aina-row-group {
+        padding: 0;
+        border: 0;
+      }
+      .aina-table[data-columns] tr:has(> th .aina-avatar):not(.aina-row-group) {
+        padding-inline-start: 46px;
+      }
+      .aina-table tbody th small {
+        display: block;
+        margin: 0;
+      }
+      .aina-table:not([data-columns="2"]) .aina-row-group th {
+        border-bottom: 1px solid var(--aina-line-strong);
+      }
+      .aina-table tbody tr:last-child:not(.aina-row-group) {
+        border-bottom: 0;
+      }
+    }
+    /* What is said about a name stands beside it, smaller. */
+    .aina-table th small {
+      margin-inline-start: 10px;
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--aina-ink-muted);
+    }
+    /* Who a row belongs to leads it. */
+    .aina-row-open:has(> .aina-avatar) {
+      display: inline-flex;
+      align-items: center;
+    }
+    @container aina-table (min-width: 520.1px) {
+      .aina-table:has(td:last-child > .aina-button) tbody tr:not(.aina-row-group) > :is(td, th) {
+        height: max(calc(var(--aina-row) + 4px), 40px);
+      }
+    }
+    @container aina-table (max-width: 520px) {
+      .aina-table tr > td:not(:last-child) {
+        white-space: nowrap;
+      }
+    }
+  }
 }

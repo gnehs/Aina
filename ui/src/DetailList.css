@@ -38,4 +38,63 @@
       border-top-color: var(--aina-line-strong);
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    .aina-details {
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+    }
+    .aina-details > div {
+      padding: calc(8px * var(--aina-loose)) 0;
+    }
+    .aina-details > [data-strong] {
+      font-size: 16px;
+    }
+    .aina-aside .aina-details > div {
+      gap: 2px 12px;
+    }
+    .aina-aside .aina-details > div > dd {
+      flex-basis: auto;
+      min-width: min-content;
+    }
+  }
+  .aina-detail > .aina-details + *,
+  :root[data-aina-look] .aina-dialog-body > .aina-details + * {
+    margin-top: 16px;
+  }
+  :root[data-aina-look="story"] {
+    @media (max-width: 899px) {
+      /* What a dish needs, two to a line: the first step is then on the same screen. */
+      .aina-aside .aina-details {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 24px;
+      }
+      .aina-aside .aina-details > div {
+        flex-wrap: nowrap;
+        border-top: 0;
+        border-bottom: 1px solid var(--aina-line);
+      }
+      .aina-aside .aina-details dt {
+        min-width: 0;
+      }
+      .aina-aside .aina-details dd {
+        flex: none;
+        min-width: 0;
+        width: auto;
+        margin-inline-start: auto;
+      }
+    }
+  }
+  :root:is([data-aina-look="story"], [data-aina-look="poster"]) {
+    @media (min-width: 720px) {
+      .aina-main > .aina-section > .aina-details > div:not([data-strong]) {
+        display: grid;
+        grid-template-columns: 8em minmax(0, 1fr);
+      }
+      .aina-main > .aina-section > .aina-details > div:not([data-strong]) > dd {
+        text-align: start;
+      }
+    }
+  }
 }

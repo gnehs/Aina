@@ -1,0 +1,105 @@
+/*
+ * Three looks and three densities, for an app that names a look in its aina.json (docs/decisions/83). The platform
+ * writes data-aina-look, data-aina-color and data-aina-density on <html>, and a page without them has none of this.
+ *   tool    a good form: ruled lines, figures in one strip, the next thing to do in a column beside the work
+ *   story   an edited page: headings hang in the left margin, and everything read stands on one axis
+ *   poster  an invitation: the poster fills one side of the screen, or the top of a phone
+ * A look sets sizes and structure and a density sets how loose they stand (--aina-loose, --aina-scale, --aina-row).
+ * What each component does with them is at the end of its own file.
+ */
+@layer aina {
+  :root[data-aina-look] {
+    --aina-loose: 1;
+    --aina-scale: 1;
+    --aina-row: 48px;
+    --aina-text-item: 15px;
+    --aina-text-page: calc(24px * var(--aina-scale));
+    --aina-text-section: 15px;
+    --aina-text-figure: calc(24px * var(--aina-scale));
+    /* Above a section, and under its heading. */
+    --aina-part: calc(36px * var(--aina-loose));
+    --aina-under: calc(12px * var(--aina-loose));
+    --aina-radius-s: 4px;
+    --aina-radius-m: 7px;
+    --aina-radius-l: 10px;
+    /* A photo made for paper is a lamp in the dark. */
+    --aina-dim: 1;
+    @media (prefers-color-scheme: dark) {
+      &:not([data-aina-scheme="light"]) {
+        --aina-dim: 0.86;
+      }
+    }
+    &[data-aina-scheme="dark"] {
+      --aina-dim: 0.86;
+    }
+
+    & body {
+      font-variant-numeric: proportional-nums;
+      text-autospace: no-autospace;
+    }
+    & :where([class*="aina-"]):focus-visible {
+      outline-color: var(--aina-mark);
+    }
+  }
+  :root[data-aina-density="compact"] {
+    --aina-loose: 0.6;
+    --aina-scale: 0.84;
+    --aina-row: 36px;
+    --aina-text-item: 14px;
+    @media (pointer: fine) {
+      --aina-control-height: 28px;
+    }
+    @media (pointer: coarse) {
+      --aina-row: 44px;
+    }
+  }
+  :root[data-aina-density="roomy"] {
+    --aina-loose: 1.4;
+    --aina-scale: 1.12;
+    --aina-row: 64px;
+    --aina-text-item: 16px;
+  }
+  :root[data-aina-look="story"] {
+    --aina-text-page: calc(64px * var(--aina-scale));
+    --aina-text-section: 18px;
+    --aina-text-figure: calc(34px * var(--aina-scale));
+    --aina-part: calc(64px * var(--aina-loose));
+    --aina-under: calc(18px * var(--aina-loose));
+    --aina-radius-m: 5px;
+    --aina-radius-l: 5px;
+    &[data-aina-density="compact"] {
+      --aina-text-page: 44px;
+      --aina-text-section: 15px;
+    }
+  }
+  :root[data-aina-look="poster"] {
+    --aina-text-section: calc(24px * var(--aina-scale));
+    --aina-text-figure: calc(64px * var(--aina-scale));
+    --aina-part: calc(56px * var(--aina-loose));
+    --aina-under: calc(16px * var(--aina-loose));
+    --aina-radius-m: 8px;
+    /* The colour of the sheet goes on beside it, in the rules. */
+    --aina-rule: light-dark(var(--aina-field), var(--aina-field-high));
+    &[data-aina-density="compact"] {
+      --aina-text-section: 19px;
+      --aina-text-figure: 40px;
+    }
+  }
+  @media (max-width: 719px) {
+    :root[data-aina-look="tool"] {
+      --aina-part: calc(30px * var(--aina-loose));
+    }
+    :root[data-aina-look="story"] {
+      --aina-text-page: calc(42px * var(--aina-scale));
+      --aina-text-section: 20px;
+      --aina-part: calc(48px * var(--aina-loose));
+      &[data-aina-density="compact"] {
+        --aina-text-page: 34px;
+        --aina-text-section: 17px;
+      }
+    }
+    :root[data-aina-look="poster"] {
+      --aina-part: calc(44px * var(--aina-loose));
+    }
+  }
+}

@@ -72,4 +72,21 @@
       }
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    .aina-collapsible {
+      border: 0;
+      border-block: 1px solid var(--aina-line);
+      border-radius: 0;
+    }
+    .aina-collapsible > summary {
+      padding-inline: 0;
+      border-radius: 0;
+      font-weight: 500;
+    }
+    .aina-collapsible > div {
+      padding-inline: 0;
+    }
+  }
 }

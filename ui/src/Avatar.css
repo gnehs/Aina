@@ -52,4 +52,68 @@
       background: #a03e5e;
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    @container aina-table (max-width: 520px) {
+      .aina-table th .aina-avatar {
+        position: absolute;
+        left: 0;
+        top: 50%;
+        width: 34px;
+        height: 34px;
+        margin: -17px 0 0;
+      }
+    }
+    .aina-table th .aina-avatar {
+      width: 32px;
+      height: 32px;
+      margin-inline-end: 12px;
+      font-size: 12px;
+      vertical-align: middle;
+    }
+    /* People are told apart by a quiet tint and a letter, so eight of them do not outshout the app's one colour. */
+    .aina-avatar {
+      --aina-hue: 155;
+      background: light-dark(oklch(0.915 0.04 var(--aina-hue)), oklch(0.36 0.045 var(--aina-hue)));
+      color: light-dark(oklch(0.36 0.07 var(--aina-hue)), oklch(0.9 0.045 var(--aina-hue)));
+      font-weight: 500;
+    }
+    .aina-avatar[data-small] {
+      width: 22px;
+      height: 22px;
+      font-size: 12px;
+    }
+    .aina-avatar[data-color="1"] {
+      --aina-hue: 225;
+    }
+    .aina-avatar[data-color="2"] {
+      --aina-hue: 320;
+    }
+    .aina-avatar[data-color="3"] {
+      --aina-hue: 45;
+    }
+    .aina-avatar[data-color="4"] {
+      --aina-hue: 265;
+    }
+    .aina-avatar[data-color="5"] {
+      --aina-hue: 90;
+    }
+    .aina-avatar[data-color="6"] {
+      --aina-hue: 185;
+    }
+    .aina-avatar[data-color="7"] {
+      --aina-hue: 5;
+    }
+    dd > .aina-avatar {
+      display: inline-grid;
+      margin-inline-end: 4px;
+      vertical-align: middle;
+    }
+  }
+  /* On a poster there is one colour, and people wear it too. */
+  :root[data-aina-look="poster"] .aina-main .aina-avatar[data-color] {
+    background: light-dark(var(--aina-field-high), color-mix(in oklab, var(--aina-field) 55%, var(--aina-paper)));
+    color: light-dark(color-mix(in oklab, var(--aina-field-low) 62%, #000000), #ffffff);
+  }
 }

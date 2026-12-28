@@ -1,4 +1,5 @@
 export { AinaIcon } from './AinaIcon'
+export { Aside, Detail } from './Aside'
 export { Avatar } from './Avatar'
 export { BarChart } from './BarChart'
 export { Button, ButtonLink, IconButton } from './Button'

@@ -203,6 +203,14 @@ export type TableProps<Item> = {
   rowKey: (item: Item) => string
   /** 行が1つもないときに表示する。普通はEmptyState。 */
   empty?: ReactNode
+  /** 行を押したときの処理。普通はDetailで詳細を開く。行全体が押せるので、最初の列にボタンは置かない。 */
+  onRowClick?: (item: Item) => void
+  /** 今見ている行のrowKey。 */
+  current?: string | null
+  /** グループの名前。例：日付。隣どうしで名前が同じ行が1つのグループになるので、先に並べ替えておく。 */
+  group?: (item: Item) => string
+  /** グループ名の右の文字。例：小計。 */
+  groupTotal?: (items: readonly Item[]) => ReactNode
 }
 export type ListProps = {
   /** 読み上げ用の名前。 */
@@ -224,12 +232,16 @@ export type ListItemProps = {
 export type TimelineProps = {
   /** 読み上げ用の名前。 */
   label: string
-  /** TimelineItem。渡した順番で並ぶ。 */
+  /** TimelineItemを直接入れる。渡した順番で並ぶ。 */
   children: ReactNode
+  /** 今の時刻。例：'10:20'。過ぎたものは薄く、今のものには印が付く。1日の予定だけに使い、今日でなければ渡さない。lookが必要。 */
+  now?: string
 }
 export type TimelineItemProps = {
   /** 09:30、2026-04-01、2026-04-01T09:30のどれか。日付の列の値をそのまま渡す。ほかの文字はそのまま表示する。 */
   time?: ReactNode
+  /** 何時まで。例：'10:30'。どのくらいかかるか分かるときだけ渡す。lookがあると、線が時間の長さになる。 */
+  until?: string
   title: ReactNode
   meta?: ReactNode
   /** 線の上のアイコン。既定は丸い点。 */
@@ -351,8 +363,23 @@ export type PageProps = {
   actions?: ReactNode
   /** Navを1つ。広い画面では左側、スマホでは一番上の横1列になる。 */
   nav?: ReactNode
+  /** 前のページ。2階層目の画面だけに渡す。 */
+  back?: { label: string; onClick: () => void }
+  /** メインの画像。Imageかsvgを1つ、飾りとして。lookがstoryかposterのときだけ表示する。posterで渡さなければAPPのアイコンになる。 */
+  cover?: ReactNode
   /** narrowは760px（既定。文章やフォーム向け）、wideは1120px（表、カード、ダッシュボード向け）、fullは画面の幅いっぱい。 */
   width?: 'narrow' | 'wide' | 'full'
+  children: ReactNode
+}
+export type AsideProps = {
+  /** SectionとDetail。lookがtoolかstoryの広い画面では横に並び、ほかは書いた位置に出る。 */
+  children: ReactNode
+}
+/** 1件を選んだときだけ置く。一覧の横に並び、入らないとき、lookがないとき、posterのときはダイアログになる。 */
+export type DetailProps = {
+  title: ReactNode
+  description?: ReactNode
+  onClose: () => void
   children: ReactNode
 }
 export type SectionProps = { title: ReactNode; actions?: ReactNode; children: ReactNode }
@@ -388,6 +415,12 @@ export interface Ui {
   /** 小見出し付きの区切り。
    * @example <Section title="今月">…</Section> */
   Section(props: SectionProps): ReactElement
+  /** メインの内容の横に置くもの。Pageに直接入れ、1ページに1つ。
+   * @example <Aside><Section title="買うもの">…</Section></Aside> */
+  Aside(props: AsideProps): ReactElement
+  /** 選んだ1件の詳細。Asideに入れる。
+   * @example <Detail title="昼食" onClose={() => {}}>…</Detail> */
+  Detail(props: DetailProps): ReactElement
   /** ページを切り替えるサイドバー。Pageのnavに渡す。中はNavItem。
    * @example <Nav label="旅程"><NavItem current onClick={() => {}}><CalendarDays />全部</NavItem></Nav> */
   Nav(props: NavProps): ReactElement
@@ -399,7 +432,7 @@ export interface Ui {
    * @example <Stack><Notice>…</Notice><Card title="合計">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
   /** 格子状。スマホでは1列。Stat、Card、グラフ用。短い数値カードはphoneColumnsを指定すると、スマホでも横に並ぶ。
-   * @example <Grid phoneColumns={2}><Stat label="支出合計" value={12800} format="money" /><Stat label="日数" value={4} /></Grid> */
+   * @example <Grid phoneColumns={2}><Stat label="日数" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
   /** 物を表す塗りつぶしアイコン：分類、場所、リストの行。ボタンや操作はlucide-react。
@@ -446,7 +479,7 @@ export interface Ui {
    * @example <FileDrop accept=".csv" onFiles={([file]) => console.log(file?.name)} /> */
   FileDrop(props: FileDropProps): ReactElement
 
-  /** 追加や編集など、集中する作業に。右上に閉じるボタンあり。最後のボタンの列は、スクロールしても下に残る。
+  /** 追加や編集など、集中する作業に。右上に閉じるボタンあり。
    * @example <Dialog trigger={<Button>追加</Button>} title="支出を追加">…<Inline end><DialogClose>キャンセル</DialogClose></Inline></Dialog> */
   Dialog(props: DialogProps): ReactElement
   DialogClose(props: ButtonProps): ReactElement
@@ -470,10 +503,10 @@ export interface Ui {
    * @example <Tabs label="表示" items={[{ value: 'list', label: '一覧', content: <p>…</p> }, { value: 'map', label: '地図', content: <p>…</p> }]} /> */
   Tabs<Value extends string>(props: TabsProps<Value>): ReactElement
   /** 絞り込み。1行のまま横スクロール。null（multipleは空の配列）は「すべて」。行は自分で絞る：rows.filter((r) => !kind || r.cells['カテゴリ'] === kind)。
-   * @example <FilterBar label="カテゴリ" data={data} column="カテゴリ" value={null} onChange={(kind) => console.log(kind)} /> */
+   * @example <FilterBar label="カテゴリ" data={data} column="カテゴリ" value={null} onChange={() => {}} /> */
   FilterBar<Value extends string = string>(props: FilterBarProps<Value>): ReactElement
   /** 連続した日から1日を選ぶ。上が曜日、下が日付。
-   * @example <DateBar label="日付" dates={data?.rows.map((r) => r.cells['日付']) ?? []} value="" onChange={(day) => console.log(day)} /> */
+   * @example <DateBar label="日付" dates={data?.rows.map((r) => r.cells['日付']) ?? []} value="" onChange={() => {}} /> */
   DateBar(props: DateBarProps): ReactElement
   /** スマホでは各行がカードになる表。
    * @example <Table label="支出" columns={[{ label: '名前', cell: (r) => r.cells['名前'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
@@ -486,7 +519,7 @@ export interface Ui {
    * @example <Timeline label="旅程"><TimelineItem time="09:00" title="清水寺" meta="拝観料500円" /></Timeline> */
   Timeline(props: TimelineProps): ReactElement
   TimelineItem(props: TimelineItemProps): ReactElement
-  /** 比率を固定した画像。読み込み中は背景色、失敗時は代わりの表示。
+  /** 比率を固定した画像。読めないときは代わりの表示。
    * @example <Image src={fileUrl(file)} alt="清水寺" /> */
   Image(props: ImageProps): ReactElement
   /** 画像の一覧。スマホでも横に2枚以上。押すと拡大し、左右に送れる。captionは写真の下に出る文字。
@@ -529,7 +562,7 @@ export interface Ui {
    * @example <Carousel label="名所">…</Carousel> */
   Carousel(props: CarouselProps): ReactElement
   /** 名前と値：1件の明細と小計。品目がいくつもある人や注文は、1品目1行、最後の行は合計。1行の文にまとめない。
-   * @example <Card title={<><Avatar small name="美咲" /> 美咲</>}><DetailList><DetailRow label="入場券 × 2">1,000円</DetailRow><DetailRow label="合計" strong>1,000円</DetailRow></DetailList></Card> */
+   * @example <Card title="美咲"><DetailList><DetailRow label="入場券 × 2">1,000円</DetailRow><DetailRow label="合計" strong>1,000円</DetailRow></DetailList></Card> */
   DetailList(props: DetailListProps): ReactElement
   DetailRow(props: DetailRowProps): ReactElement
   /** 50件を超えるリストは、50件だけ出して下にこれを置く。絞り込みがあれば先に絞ってからslice。totalは絞ったあとの件数。
@@ -542,7 +575,7 @@ export interface Ui {
    * @example <SegmentedControl label="表示" options={[{ value: 'a', label: '地図' }]} /> */
   SegmentedControl<Value extends string>(props: SegmentedControlProps<Value>): ReactElement
   /** 入力して選択肢を探す：10個を超えるか、いくつも選ぶとき（multiple）。全部をCheckboxで並べない。
-   * @example <SearchSelect multiple aria-label="タグ" options={['海', '登山']} value={[]} onChange={(tags) => console.log(tags)} /> */
+   * @example <SearchSelect multiple aria-label="タグ" options={['海', '登山']} value={[]} onChange={() => {}} /> */
   SearchSelect(props: SearchSelectProps): ReactElement
   /** 開始日から終了日まで。終了が開始より前にならない。DateInputを2つ置かない。欄の名前は変えられる。
    * @example <DateRangeInput startLabel="出発" endLabel="帰着" value={{ start: '', end: '' }} onChange={({ start, end }) => console.log(start, end)} /> */

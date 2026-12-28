@@ -29,4 +29,129 @@
       box-shadow: inset 0 0 0 2px var(--aina-accent-ink);
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    /* ---------- days, as a week in a calendar */
+    .aina-week {
+      margin-inline: -8px;
+    }
+  }
+  .aina-weekday {
+    position: relative;
+    flex: none;
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    width: 52px;
+    padding: 2px 0 4px;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .aina-weekday > span {
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--aina-ink-muted);
+  }
+  .aina-weekday > strong {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    font-size: 19px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease;
+  }
+  .aina-weekday[data-today] > :is(span, strong) {
+    color: var(--aina-mark);
+    font-weight: 600;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .aina-weekday:hover > strong {
+      background: var(--aina-hover);
+    }
+  }
+  .aina-weekday:has(input:active) > strong {
+    background: var(--aina-press);
+  }
+  .aina-weekday:has(input:checked) > strong {
+    background: var(--aina-ink);
+    color: var(--aina-paper);
+    font-weight: 600;
+  }
+  .aina-weekday[data-today]:has(input:checked) > strong {
+    background: var(--aina-accent);
+    color: var(--aina-accent-ink);
+  }
+  .aina-weekday:has(input:focus-visible) > strong {
+    outline: 2px solid var(--aina-mark);
+    outline-offset: 2px;
+  }
+  .aina-week-month {
+    flex: none;
+    align-self: end;
+    padding: 0 8px 15px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--aina-ink-muted);
+  }
+  .aina-week-full {
+    display: flex;
+    gap: 8px;
+    margin: calc(8px * var(--aina-loose)) 8px 0;
+    padding-top: calc(10px * var(--aina-loose));
+    border-top: 1px solid var(--aina-line);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .aina-week-full > span {
+    font-weight: 400;
+    color: var(--aina-ink-muted);
+  }
+  :root[data-aina-look] {
+    @media (max-width: 719px) {
+      .aina-strip[data-few] > .aina-weekday {
+        flex: 1 1 0;
+        width: auto;
+      }
+    }
+  }
+  @media (max-width: 719px) {
+    .aina-weekday {
+      width: calc((100vw - 16px) / 7.4);
+    }
+  }
+  :root[data-aina-density="compact"] {
+    @media (pointer: fine) {
+      .aina-weekday {
+        width: 44px;
+        padding: 0 0 2px;
+        gap: 0;
+      }
+      .aina-weekday > strong {
+        width: 32px;
+        height: 32px;
+        font-size: 17px;
+      }
+    }
+  }
+  :root[data-aina-look="story"] {
+    @media (min-width: 900px) {
+      .aina-main > :is(.aina-head, .aina-week) {
+        grid-column: 1 / -1;
+      }
+      .aina-main:has(> .aina-aside) > :is(.aina-head, .aina-week) {
+        grid-column: 1 / -1;
+      }
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .aina-weekday > strong {
+      transition: none;
+    }
+  }
 }

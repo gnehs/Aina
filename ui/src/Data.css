@@ -213,4 +213,129 @@
       margin-top: 8px;
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    /* State is a sign and a word. Only what is wrong is loud. */
+    .aina-badge {
+      gap: 4px;
+      padding: 0;
+      border-radius: 0;
+      background: none;
+      font-size: 13px;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
+      align-items: baseline;
+      white-space: nowrap;
+    }
+    .aina-badge[data-tone]:not([data-tone="neutral"]) {
+      background: none;
+      color: var(--aina-tone);
+      font-weight: 500;
+    }
+    .aina-badge svg {
+      width: 14px;
+      height: 14px;
+      align-self: center;
+    }
+    :is(th, .aina-item-title) > .aina-badge,
+    .aina-row-open > .aina-badge {
+      margin-inline-start: 6px;
+    }
+    .aina-item {
+      min-height: var(--aina-row);
+      padding: calc(10px * var(--aina-loose)) 0;
+    }
+    .aina-item-main {
+      gap: 0;
+    }
+    /* A name beside the work is short, and what is done with it stays on its line. */
+    .aina-aside .aina-item-main {
+      flex-basis: 90px;
+    }
+    .aina-item-title {
+      font-size: var(--aina-text-item);
+      line-height: 1.5;
+    }
+    /* Cards stand on what is in them. One with a picture is the picture and its words. */
+    .aina-card {
+      padding: calc(14px * var(--aina-loose)) calc(8px + 8px * var(--aina-loose));
+    }
+    .aina-card:has(> .aina-image) {
+      gap: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: none;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .aina-card:has(> .aina-image):hover {
+        background: none;
+      }
+      .aina-card:has(> .aina-image):hover > .aina-item-title {
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 4px;
+      }
+    }
+    .aina-card:has(> .aina-image) > button.aina-item-title::after {
+      inset: 0 0 auto;
+      bottom: 0;
+    }
+    .aina-notice {
+      border-radius: var(--aina-radius-m);
+      background: var(--aina-trough);
+      color: var(--aina-ink-muted);
+    }
+    .aina-notice:not([data-tone="neutral"]) {
+      background: color-mix(in oklab, var(--aina-tone) 9%, var(--aina-on));
+      color: var(--aina-ink);
+    }
+    .aina-notice:not([data-tone="neutral"]) strong {
+      color: var(--aina-tone);
+    }
+    /* Beside people, an icon keeps their column. */
+    .aina-list:has(> .aina-item > .aina-item-icon > .aina-avatar:not([data-small])) .aina-item-icon {
+      min-width: 36px;
+    }
+  }
+  :root[data-aina-look="story"] {
+    .aina-item-title {
+      font-size: calc(var(--aina-text-item) + 1px);
+    }
+    .aina-item:first-child {
+      padding-top: 0;
+      min-height: 0;
+    }
+    .aina-card > .aina-item-title {
+      font-size: 17px;
+      font-weight: 600;
+    }
+  }
+  :root[data-aina-look="poster"] {
+    .aina-item-icon .aina-icon,
+    .aina-item-icon svg {
+      color: var(--aina-mark);
+    }
+    .aina-item-title {
+      font-size: calc(var(--aina-text-item) + 1px);
+    }
+    .aina-badge[data-tone="success"]:not([data-tone="neutral"]) {
+      color: var(--aina-ink);
+    }
+    .aina-badge[data-tone="success"]:not([data-tone="neutral"]) svg {
+      color: var(--aina-mark);
+    }
+  }
+  :root[data-aina-look] {
+    /* A place nobody has taken is an empty seat, as large as a taken one. */
+    .aina-list:has(.aina-avatar) .aina-item-icon > svg {
+      box-sizing: border-box;
+      width: 36px;
+      height: 36px;
+      padding: 8px;
+      border: 1px dashed var(--aina-line-control);
+      border-radius: 50%;
+    }
+  }
 }

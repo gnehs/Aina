@@ -57,6 +57,7 @@ import {
   type LucideIcon,
   MapPin,
   MousePointerClick,
+  Palette,
   Pencil,
   Plane,
   Plus,
@@ -68,8 +69,10 @@ import {
 import { type ComponentType, Fragment, type ReactNode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Budget } from '../examples/budget'
+import { solar } from '../src/solar'
 import { FirstParts } from './first-parts'
 import './gallery.css'
+import { Looks } from './looks'
 import { Controls } from './second/controls'
 import { Layouts } from './second/layout'
 import { Search } from './second/search'
@@ -864,12 +867,14 @@ const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentTyp
   layouts: { name: '排列和步驟', icon: LayoutGrid, body: Layouts },
   controls: { name: '選擇和輸入', icon: SlidersHorizontal, body: Controls },
   search: { name: '打字找選項', icon: SearchIcon, body: Search },
+  looks: { name: '風格', icon: Palette, body: Looks },
 }
 
 function Gallery() {
   const [at, setAt] = useState(() => location.hash.slice(1) || 'buttons')
   const page = pages[at]
   if (at === 'budget') return <Budget />
+  if (at === 'looks') return <Looks />
   return (
     <Page
       title="@aina/ui"
@@ -896,6 +901,19 @@ function Gallery() {
       {page ? <page.body /> : null}
     </Page>
   )
+}
+
+// As the platform does it for an app with a look in its aina.json: ?look=story&color=orange&density=compact
+const asked = new URLSearchParams(location.search)
+if (asked.has('look')) {
+  for (const name of ['look', 'color', 'density'] as const) {
+    const value = asked.get(name)
+    if (value) document.documentElement.setAttribute(`data-aina-${name}`, value)
+  }
+  const icon = document.createElement('meta')
+  icon.name = 'aina-icon'
+  icon.content = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${solar['map-point']}</svg>`)}`
+  document.head.append(icon)
 }
 
 const root = document.getElementById('root')

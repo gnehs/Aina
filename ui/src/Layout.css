@@ -176,4 +176,850 @@
       }
     }
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    :is(.aina-lead, .aina-meta, .aina-event-meta, .aina-hint, .aina-notice, .aina-section > p) {
+      text-wrap: pretty;
+    }
+    .aina-title {
+      font-size: var(--aina-text-page);
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: 0;
+    }
+    .aina-section-head > .aina-heading {
+      font-size: var(--aina-text-section);
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--aina-ink);
+    }
+    /* A line ends where a reader would breathe. */
+    .aina-section > p {
+      margin: 0;
+      color: var(--aina-ink-muted);
+      max-width: 44em;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+    .aina-section > h3 {
+      margin: calc(var(--aina-under) * 1.2) 0 0;
+      font-size: calc(var(--aina-text-section) * 1.35);
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .aina-section > h3 + p {
+      margin-top: 6px;
+    }
+    .aina-section > * + :is(.aina-timeline, .aina-list, .aina-details, .aina-stack) {
+      margin-top: calc(var(--aina-under) * 1.2);
+    }
+    .aina-section > .aina-section-head + * {
+      margin-top: 0;
+    }
+    /* ---------- the page */
+    .aina-main {
+      max-width: 1200px;
+      padding: calc(24px + 8px * var(--aina-loose)) 40px max(72px, env(safe-area-inset-bottom));
+    }
+    [data-width="narrow"] > .aina-main {
+      max-width: 840px;
+    }
+    .aina-section {
+      margin-top: var(--aina-part);
+    }
+    .aina-section-head {
+      min-height: 0;
+      margin-bottom: var(--aina-under);
+    }
+    .aina-head {
+      margin-bottom: 0;
+    }
+    .aina-main > .aina-head + *,
+    .aina-main > .aina-head + .aina-aside + .aina-section {
+      margin-top: calc(20px * var(--aina-loose) + 6px);
+    }
+    .aina-main > .aina-grid + :is(.aina-section, .aina-aside),
+    .aina-main > .aina-grid + .aina-section + .aina-aside,
+    .aina-main > .aina-grid + .aina-aside + .aina-section {
+      margin-top: calc(var(--aina-part) * 0.8);
+    }
+    .aina-cover::before {
+      content: "";
+      display: block;
+      width: var(--aina-cover-mark);
+      height: var(--aina-cover-mark);
+      background: var(--aina-mark);
+      -webkit-mask: var(--aina-app-icon) center / 100% no-repeat;
+      mask: var(--aina-app-icon) center / 100% no-repeat;
+    }
+    .aina-cover {
+      --aina-cover-mark: 28px;
+      flex: none;
+    }
+    .aina-back {
+      padding: 0 10px 0 4px;
+      margin-inline-start: -6px;
+      gap: 2px;
+    }
+    @media (max-width: 719px) {
+      .aina-main {
+        padding: calc(12px + 8px * var(--aina-loose)) 16px max(56px, env(safe-area-inset-bottom));
+      }
+    }
+    /* Lines, not boxes. */
+    .aina-grid[data-size="large"] {
+      gap: calc(24px * var(--aina-loose) + 4px) 32px;
+    }
+    .aina-grid > :is(.aina-details, .aina-empty, .aina-list, .aina-stack) {
+      align-self: start;
+    }
+    .aina-empty > .aina-heading {
+      font-size: var(--aina-text-item);
+    }
+  }
+  /* ---------- beside the work */
+  .aina-aside {
+    min-width: 0;
+  }
+  .aina-aside > .aina-section:first-child {
+    margin-top: 0;
+  }
+  .aina-detail > header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .aina-detail h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .aina-detail header p {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--aina-ink-muted);
+  }
+  .aina-aside:has(> .aina-detail) > :not(.aina-detail) {
+    display: none;
+  }
+  :root[data-aina-look]:where(:not([data-aina-look="poster"])) {
+    @media (min-width: 1000px) {
+      .aina-main:has(> .aina-aside) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 320px;
+        grid-template-rows: repeat(40, auto) 1fr;
+        grid-auto-flow: row dense;
+        column-gap: 72px;
+      }
+      .aina-main:has(> .aina-aside) > * {
+        grid-column: 1;
+        min-width: 0;
+      }
+      .aina-main:has(> .aina-aside) > :is(.aina-head, .aina-head + .aina-grid) {
+        grid-column: 1 / -1;
+      }
+      .aina-main > .aina-aside {
+        grid-column: 2;
+        grid-row: 2 / -1;
+        align-self: start;
+        position: sticky;
+        top: 28px;
+        max-height: calc(100dvh - 56px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: none;
+        padding-inline: 8px;
+        margin-inline: -8px;
+      }
+      .aina-aside > .aina-section:first-child > .aina-section-head {
+        margin-top: 0;
+      }
+      .aina-main > .aina-head + .aina-grid ~ .aina-aside {
+        grid-row: 3 / -1;
+      }
+    }
+  }
+  :root[data-aina-look="tool"] {
+    /* ========== tool: a good form */
+    .aina-head {
+      align-items: center;
+      gap: 8px 10px;
+    }
+    .aina-head-words {
+      flex: 1;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 12px;
+      min-width: 0;
+    }
+    .aina-lead {
+      margin: 0;
+    }
+    .aina-cover {
+      margin-inline-start: -2px;
+    }
+    .aina-cover[data-own] > * {
+      display: none;
+    }
+    .aina-grid:has(> .aina-stat) {
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 0;
+      border-block: 1px solid var(--aina-line-strong);
+      overflow: hidden;
+    }
+    .aina-main > .aina-head:not(:has(+ .aina-grid > .aina-stat)) {
+      padding-bottom: calc(12px * var(--aina-loose) + 4px);
+      border-bottom: 1px solid var(--aina-line-strong);
+    }
+    .aina-section + .aina-section {
+      padding-top: calc(var(--aina-part) * 0.55);
+      margin-top: calc(var(--aina-part) * 0.7);
+      border-top: 1px solid var(--aina-line);
+    }
+    .aina-section-head {
+      margin-bottom: calc(8px * var(--aina-loose) + 2px);
+    }
+    .aina-heading {
+      font-size: var(--aina-text-section);
+    }
+    @media (max-width: 719px) {
+      .aina-head-words {
+        display: block;
+      }
+      .aina-title {
+        font-size: 22px;
+      }
+      .aina-lead {
+        font-size: 13px;
+      }
+      .aina-grid:not([data-phone="2"]):has(> .aina-stat) {
+        grid-template-columns: 1fr;
+        --aina-text-figure: 22px;
+      }
+    }
+  }
+  :root[data-aina-look="story"] {
+    /* ========== story: an edited page */
+    .aina-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: end;
+      gap: 0 16px;
+    }
+    .aina-head-words {
+      display: contents;
+    }
+    .aina-title {
+      grid-area: 2 / 1;
+      line-height: 1.14;
+      margin-inline-start: -0.04em;
+    }
+    .aina-head-actions {
+      grid-area: 2 / 2;
+      padding-bottom: calc(var(--aina-text-page) * 0.14);
+    }
+    .aina-lead {
+      grid-area: 3 / 1 / auto / -1;
+      margin-top: calc(8px * var(--aina-loose) + 2px);
+      font-size: 17px;
+      line-height: 1.7;
+    }
+    .aina-cover {
+      grid-area: 4 / 1 / auto / -1;
+      margin-top: calc(24px * var(--aina-loose));
+    }
+    .aina-cover:not([data-own]) {
+      display: none;
+    }
+  }
+  :root:is([data-aina-look="story"], [data-aina-look="poster"]) {
+    .aina-cover[data-own]::before {
+      content: none;
+    }
+  }
+  :root[data-aina-look="story"] {
+    .aina-cover[data-own] {
+      aspect-ratio: 5 / 2;
+      overflow: hidden;
+      border-radius: var(--aina-radius-l);
+    }
+    .aina-cover > * {
+      display: block;
+      width: 100%;
+      height: 100%;
+      aspect-ratio: auto !important;
+    }
+    .aina-back {
+      grid-area: 1 / 1;
+      justify-self: start;
+      margin-bottom: calc(10px * var(--aina-loose));
+    }
+    .aina-head[data-second] .aina-title {
+      font-size: calc(var(--aina-text-page) * 0.86);
+    }
+    .aina-grid:has(> .aina-stat) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px 48px;
+    }
+    /* The first paragraph is what the page has to say, so it is ink, not a caption. */
+    .aina-section > p {
+      font-size: 16px;
+      line-height: 1.75;
+      color: var(--aina-ink);
+    }
+    .aina-section > ol:not([class]) {
+      display: grid;
+      gap: calc(24px * var(--aina-loose));
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      counter-reset: step;
+    }
+    .aina-section > ol:not([class]) > li {
+      position: relative;
+      padding-inline-start: 52px;
+      font-size: 19px;
+      line-height: 1.75;
+      counter-increment: step;
+      text-wrap: pretty;
+    }
+    .aina-section > ol:not([class]) > li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: -0.1em;
+      font-size: 32px;
+      line-height: 1.2;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--aina-ink);
+    }
+    @media (max-width: 899px) {
+      .aina-section {
+        padding-top: calc(20px * var(--aina-loose));
+        border-top: 1px solid var(--aina-line-strong);
+      }
+      .aina-section-head {
+        margin-bottom: 8px;
+      }
+      .aina-section > .aina-section-head + p {
+        margin-bottom: 20px;
+      }
+      .aina-aside > .aina-section:first-child,
+      :is(.aina-detail, .aina-dialog-body) .aina-section {
+        padding-top: 0;
+        border: 0;
+      }
+      .aina-title {
+        padding-top: 4px;
+      }
+      .aina-main > .aina-week + .aina-section {
+        margin-top: 20px;
+        padding-top: 0;
+        border-top: 0;
+      }
+      .aina-section > ol:not([class]) > li {
+        font-size: 17px;
+        padding-inline-start: 40px;
+      }
+      .aina-head:has(> .aina-head-actions > :nth-child(2)) > .aina-title,
+      .aina-head:has(> .aina-head-actions > :nth-child(2)) .aina-title {
+        grid-column: 1 / -1;
+      }
+      .aina-head > .aina-head-actions:has(> :nth-child(2)) {
+        grid-area: 5 / 1 / auto / -1;
+        justify-content: start;
+        padding: 16px 0 0;
+      }
+    }
+    @media (min-width: 900px) {
+      .aina-page > .aina-main {
+        --aina-margin: 248px;
+        display: grid;
+        grid-template-columns: var(--aina-margin) minmax(0, 1fr);
+        grid-auto-rows: auto;
+        column-gap: 56px;
+        max-width: 1080px;
+        padding-top: calc(52px * var(--aina-loose));
+      }
+      .aina-main > * {
+        grid-column: 2;
+        min-width: 0;
+      }
+      .aina-cover[data-own] {
+        aspect-ratio: 7 / 2;
+      }
+      .aina-main > .aina-section {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: subgrid;
+        grid-template-rows: auto;
+        padding-top: calc(24px * var(--aina-loose));
+        border-top: 1px solid var(--aina-line-strong);
+      }
+      .aina-main > .aina-section > * {
+        grid-column: 2;
+        min-width: 0;
+      }
+      .aina-main > .aina-section > :is(.aina-section-head + *, .aina-section-head + p + *) {
+        margin-top: 0;
+      }
+      .aina-main
+        > .aina-section
+        > *
+        + :not(
+          .aina-section-head + *,
+          .aina-section-head + p + *,
+          .aina-section-head + :is(.aina-pills, .aina-filter) + *
+        ) {
+        margin-top: calc(var(--aina-under) * 1.2);
+      }
+      /* The heading, and the paragraph under it, stand in the margin: what a page says beside what it lists. */
+      .aina-main > .aina-section > .aina-section-head {
+        grid-column: 1;
+        grid-row: 1;
+        align-self: start;
+        display: grid;
+        justify-items: start;
+        gap: 12px;
+        margin: 0;
+      }
+      .aina-main > .aina-section:has(> .aina-section-head + p) {
+        grid-template-rows: auto auto 1fr;
+      }
+      .aina-main > .aina-section:has(> .aina-section-head + p) > :nth-child(3) {
+        grid-row: 1 / span 3;
+      }
+      .aina-main > .aina-section:has(> .aina-section-head + p) > .aina-section-head {
+        display: contents;
+      }
+      .aina-main > .aina-section:has(> .aina-section-head + p) > .aina-section-head > * {
+        grid-column: 1;
+        align-self: start;
+      }
+      .aina-main > .aina-section:has(> .aina-section-head + p) > .aina-section-head > .aina-inline {
+        grid-row: 3;
+        margin-top: 16px;
+      }
+      .aina-main > .aina-section:not(:has(> .aina-section-head + p)) > .aina-section-head {
+        grid-row: 1 / span 12;
+      }
+      /* What there is to choose from is a short list in the margin, as in a book's contents. */
+      .aina-main:not(:has(> .aina-aside)) > .aina-section:has(> .aina-section-head + .aina-pills + *) {
+        grid-template-rows: auto 1fr;
+      }
+      .aina-main:not(:has(> .aina-aside)) > .aina-section > .aina-section-head:has(+ .aina-pills) {
+        grid-row: 1;
+      }
+      /* Lines in a narrow margin break where a reader would breathe. */
+      .aina-main > .aina-section > .aina-section-head + p {
+        grid-column: 1;
+        grid-row: 2;
+        align-self: start;
+        margin-top: 10px;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+        text-wrap: wrap;
+      }
+      .aina-main > .aina-week + .aina-section {
+        margin-top: calc(24px * var(--aina-loose));
+        border-top: 0;
+        padding-top: 8px;
+      }
+      .aina-section:has(> .aina-section-head + p) > .aina-section-head > .aina-heading {
+        font-size: calc(var(--aina-text-section) * 1.4);
+      }
+      /* What goes with the steps, such as what to buy, stands in the margin, as in a cookbook. */
+      .aina-main:has(> .aina-aside) {
+        --aina-margin: 248px;
+        grid-template-columns: var(--aina-margin) minmax(0, 1fr);
+        column-gap: 56px;
+      }
+      .aina-main:has(> .aina-aside) > * {
+        grid-column: 2;
+      }
+      .aina-main:has(> .aina-aside) > .aina-section {
+        grid-column: 2;
+        display: block;
+        border-top: 0;
+        padding-top: 0;
+      }
+      .aina-main:has(> .aina-aside) > .aina-section + .aina-section {
+        padding-top: calc(20px * var(--aina-loose));
+        border-top: 1px solid var(--aina-line-strong);
+      }
+      .aina-main:has(> .aina-aside) > .aina-section > .aina-section-head {
+        display: flex;
+        margin-bottom: var(--aina-under);
+      }
+      .aina-main > .aina-aside {
+        grid-column: 1;
+      }
+      .aina-aside > .aina-section:first-child {
+        padding-top: 0;
+        border-top: 0;
+      }
+      .aina-main:has(> .aina-aside) > :is(.aina-image, .aina-aside) {
+        margin-top: 0;
+      }
+      .aina-main > .aina-head + .aina-aside + .aina-section {
+        margin-top: 0;
+      }
+      .aina-main:has(> .aina-aside) > .aina-head {
+        margin-bottom: calc(28px * var(--aina-loose));
+      }
+    }
+  }
+  :root[data-aina-look="poster"] {
+    .aina-page {
+      overflow-x: clip;
+    }
+    .aina-main {
+      container: aina-poster / inline-size;
+      max-width: none;
+      padding-top: 0;
+    }
+    .aina-head {
+      position: relative;
+      isolation: isolate;
+      display: grid;
+      grid-template: auto minmax(120px, 1fr) auto auto / minmax(0, 1fr);
+      gap: 0;
+      min-height: min(620px, 82svh);
+      margin-inline: -16px;
+      padding: max(26px, env(safe-area-inset-top)) 16px 20px;
+      background: light-dark(var(--aina-field), color-mix(in oklab, var(--aina-field) 90%, #000));
+      color: var(--aina-field-ink);
+      overflow: clip;
+    }
+    .aina-head-words {
+      display: contents;
+    }
+    .aina-title {
+      grid-row: 1;
+      font-size: 19cqi;
+      line-height: 1.08;
+      letter-spacing: 0;
+      margin-inline-start: -0.04em;
+    }
+    .aina-head[data-title="medium"] .aina-title {
+      font-size: 13cqi;
+    }
+    .aina-head[data-title="long"] .aina-title {
+      font-size: 10cqi;
+      line-height: 1.15;
+    }
+    .aina-lead {
+      grid-row: 3;
+      margin: 0;
+      font-size: 18px;
+      font-weight: 500;
+      line-height: 1.55;
+      color: inherit;
+      font-variant-numeric: tabular-nums;
+    }
+    .aina-head-actions {
+      grid-row: 4;
+      margin-top: 14px;
+    }
+    .aina-back {
+      grid-row: 1;
+      justify-self: start;
+    }
+    .aina-cover {
+      position: absolute;
+      z-index: -1;
+      inset: 0;
+    }
+    .aina-cover > * {
+      width: 100%;
+      height: 100%;
+    }
+    .aina-cover:not([data-own])::before {
+      position: absolute;
+      right: -14%;
+      bottom: 17%;
+      width: 78%;
+      height: auto;
+      aspect-ratio: 1;
+      background: var(--aina-field-low);
+    }
+    .aina-section-head > .aina-heading {
+      line-height: 1.3;
+    }
+    .aina-grid:has(> .aina-stat) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px calc(48px * var(--aina-loose));
+    }
+    .aina-main > .aina-head + * {
+      margin-top: 28px;
+    }
+    .aina-main > .aina-grid + .aina-section {
+      margin-top: 32px;
+    }
+    @media (min-width: 720px) {
+      .aina-page {
+        --aina-sheet: 45cqi;
+      }
+      .aina-page:has(> .aina-nav) {
+        --aina-sheet: 30cqi;
+      }
+      .aina-page > .aina-main {
+        container: none;
+        display: grid;
+        grid-template-columns: var(--aina-sheet) minmax(0, 1fr);
+        grid-template-rows: repeat(40, auto) 1fr;
+        column-gap: clamp(28px, 4.5vw, 64px);
+        max-width: none;
+        min-height: 100dvh;
+        padding: 0 clamp(28px, 4.5vw, 64px) 0 0;
+        align-content: start;
+      }
+      /* Dialogs stand here in the document too, and cover the whole screen. */
+      .aina-main > :not(.aina-backdrop, .aina-dialog, :has(> .aina-dialog)) {
+        grid-column: 2;
+        min-width: 0;
+        max-width: 760px;
+      }
+      .aina-page > .aina-main > .aina-head {
+        container: aina-poster / inline-size;
+        grid-column: 1;
+        grid-row: 1 / -1;
+        align-self: start;
+        position: sticky;
+        top: 0;
+        max-width: none;
+        height: 100dvh;
+        min-height: 520px;
+        margin: 0;
+        padding: clamp(28px, 3.4vw, 48px);
+      }
+      .aina-main > .aina-head + * {
+        margin-top: clamp(28px, 3.4vw, 48px);
+      }
+      .aina-main > .aina-section:last-of-type {
+        padding-bottom: 72px;
+      }
+      .aina-title {
+        font-size: 18cqi;
+      }
+      .aina-lead {
+        font-size: clamp(17px, 1.7vw, 24px);
+      }
+      .aina-head-actions {
+        margin-top: 20px;
+      }
+    }
+  }
+  :root[data-aina-look="poster"][data-aina-density="compact"] {
+    @media (min-width: 720px) {
+      .aina-main > :not(.aina-backdrop, .aina-dialog, :has(> .aina-dialog)) {
+        max-width: 900px;
+      }
+      .aina-lead {
+        font-size: 17px;
+      }
+      .aina-page > .aina-main > .aina-head {
+        max-width: none;
+        padding: 28px;
+      }
+    }
+  }
+  :root[data-aina-look] {
+    @media (pointer: coarse) {
+      :is(.aina-button, .aina-input, .aina-box, .aina-back):not(textarea, [type="checkbox"], [type="radio"]) {
+        min-height: 44px;
+      }
+    }
+  }
+  :root[data-aina-look="tool"] {
+    /* A line break written for a poster is not one for a form's heading. */
+    .aina-title br {
+      display: none;
+    }
+  }
+  :root[data-aina-look="story"] {
+    @media (max-width: 719px) {
+      /* Two in a row, and a figure that is too long for half takes the row. */
+      .aina-grid:has(> .aina-stat:nth-child(3)) {
+        gap: calc(14px * var(--aina-loose) + 2px) 16px;
+      }
+    }
+  }
+  :root[data-aina-look="poster"] {
+    .aina-grid:has(> .aina-stat:nth-child(4)) {
+      --aina-text-figure: clamp(28px, 3.2cqi, 44px);
+      display: grid;
+      grid-template-columns: repeat(2, max-content);
+      justify-content: start;
+      gap: calc(16px * var(--aina-loose) + 4px) 48px;
+    }
+  }
+  :root[data-aina-look="poster"][data-aina-density="compact"] {
+    @media (min-width: 1100px) {
+      .aina-grid:has(> .aina-stat:nth-child(4)) {
+        --aina-text-figure: 40px;
+        grid-template-columns: repeat(4, auto);
+        column-gap: clamp(20px, 3cqi, 48px);
+      }
+    }
+  }
+  :root[data-aina-look="poster"] {
+    @media (max-width: 719px) {
+      .aina-grid:has(> .aina-stat:nth-child(4)) {
+        --aina-text-figure: 36px;
+        gap: 16px 32px;
+      }
+    }
+  }
+  :root[data-aina-look="tool"] {
+    @media (max-width: 999px) {
+      .aina-main > .aina-head + .aina-aside + .aina-section {
+        margin-top: calc(var(--aina-part) * 0.9);
+      }
+    }
+  }
+  :root[data-aina-look] {
+    .aina-main > .aina-aside > .aina-section:first-child,
+    .aina-main > .aina-head + .aina-aside + .aina-section {
+      align-self: start;
+    }
+  }
+  :root[data-aina-look="tool"] {
+    @media (max-width: 599px) {
+      .aina-head:has(> .aina-head-actions > :nth-child(2)) {
+        flex-wrap: wrap;
+        row-gap: 12px;
+      }
+      .aina-head > .aina-head-actions:has(> :nth-child(2)) {
+        flex-basis: 100%;
+        justify-content: start;
+        margin: 0;
+      }
+    }
+    /* More than one line about a tool goes under its name. */
+    .aina-head:has(.aina-lead br) {
+      align-items: start;
+    }
+    .aina-head-words:has(> .aina-lead br) {
+      flex-direction: column;
+      align-items: start;
+      gap: 2px;
+    }
+  }
+  :root[data-aina-look="poster"] {
+    /* A photo on a poster has its own band: words never lie over a picture. */
+    .aina-cover:has(> .aina-image) {
+      inset: 36% 0 26%;
+    }
+    @media (min-width: 900px) {
+      .aina-cover:has(> .aina-image) {
+        inset: 30% 0 24%;
+      }
+    }
+  }
+  :root[data-aina-look="tool"] {
+    .aina-section-head:has(+ :is(.aina-pills, .aina-filter)) {
+      margin-bottom: calc(8px * var(--aina-loose) + 4px);
+    }
+  }
+  :root[data-aina-look] {
+    .aina-grid:has(> .aina-card > .aina-image) {
+      row-gap: calc(24px * var(--aina-loose) + 4px);
+    }
+  }
+  :root[data-aina-look="story"] {
+    @media (min-width: 900px) {
+      .aina-main > .aina-image + .aina-section {
+        margin-top: calc(var(--aina-part) * 0.5);
+      }
+    }
+  }
+  :root[data-aina-look] {
+    .aina-aside > .aina-image + .aina-section {
+      margin-top: 24px;
+      padding-top: 0;
+      border-top: 0;
+    }
+  }
+  :root[data-aina-look="poster"] {
+    .aina-section {
+      padding-top: calc(14px * var(--aina-loose) + 2px);
+      border-top: 2px solid var(--aina-rule);
+      border-top-width: 4px;
+    }
+  }
+  :root[data-aina-look="poster"][data-aina-density="compact"] {
+    @media (min-width: 720px) {
+      .aina-page {
+        --aina-sheet: clamp(300px, 36cqi, 520px);
+      }
+      .aina-page:has(> .aina-nav) {
+        --aina-sheet: 24cqi;
+      }
+    }
+  }
+  :root[data-aina-look] {
+    @media (max-width: 899px) {
+      .aina-grid:has(> .aina-timeline) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+      }
+    }
+  }
+  :root[data-aina-look="poster"] {
+    .aina-grid:has(> .aina-timeline) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  :root[data-aina-look]:not([data-aina-look="poster"]) {
+    @media (min-width: 900px) {
+      .aina-grid:has(> .aina-timeline) {
+        grid-template-columns: minmax(0, 1fr) 336px;
+        gap: 40px;
+      }
+    }
+  }
+  :root[data-aina-look="tool"] {
+    @media (max-width: 719px) {
+      /* What stands first beside the page comes first on a phone, and the rest of it last. */
+      .aina-main:has(> .aina-aside > .aina-section ~ .aina-section) {
+        display: flex;
+        flex-direction: column;
+      }
+      .aina-main > .aina-aside:has(> .aina-section ~ .aina-section) {
+        display: contents;
+      }
+      .aina-main > .aina-aside > .aina-section ~ .aina-section {
+        order: 1;
+      }
+    }
+  }
+  :root[data-aina-look] {
+    @media (max-width: 719px) {
+      .aina-main > .aina-aside > .aina-section:first-child,
+      .aina-main > .aina-head + .aina-aside + .aina-section {
+        align-self: stretch;
+      }
+    }
+  }
+  :root[data-aina-look="tool"] {
+    @media (max-width: 719px) {
+      .aina-main > .aina-aside:has(> .aina-section ~ .aina-section) > .aina-section:first-child {
+        margin-top: calc(16px * var(--aina-loose));
+      }
+    }
+    @media (min-width: 720px) and (max-width: 999px) {
+      .aina-grid:has(> .aina-stat:nth-child(4)) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+  }
 }

@@ -222,6 +222,14 @@ export type TableProps<Item> = {
   rowKey: (item: Item) => string
   /** Shown when there are no rows. Usually an EmptyState. */
   empty?: ReactNode
+  /** What happens when a row is pressed, usually opening a Detail. The whole row is pressed, so no button in the first column. */
+  onRowClick?: (item: Item) => void
+  /** The rowKey of the row being looked at. */
+  current?: string | null
+  /** The name of its group, such as a date. Neighbours with the same name form a group, so sort the rows first. */
+  group?: (item: Item) => string
+  /** Text to the right of the group’s name, such as a subtotal. */
+  groupTotal?: (items: readonly Item[]) => ReactNode
 }
 export type ListProps = {
   /** The name a screen reader says. */
@@ -246,8 +254,13 @@ export type ListItemProps = {
 export type TimelineProps = {
   /** The name a screen reader says. */
   label: string
-  /** TimelineItem. They’re shown in the order you give. */
+  /** TimelineItem, directly inside. They’re shown in the order you give. */
   children: ReactNode
+  /**
+   * What time it is, such as '10:20': what has passed turns pale and what is on now is marked. Only for stops of one
+   * day, and only when that day is today. Needs a look.
+   */
+  now?: string
 }
 export type TimelineItemProps = {
   /**
@@ -255,6 +268,8 @@ export type TimelineItemProps = {
    * unchanged.
    */
   time?: ReactNode
+  /** Until when, such as '10:30'. Only when you know how long it takes. With a look the line is drawn to scale. */
+  until?: string
   title: ReactNode
   meta?: ReactNode
   /** The icon on the line. The default is a dot. */
@@ -389,11 +404,29 @@ export type PageProps = {
   actions?: ReactNode
   /** One Nav. It’s on the left on wide screens and a row at the top on phones. */
   nav?: ReactNode
+  /** The page before. Only for second-level pages. */
+  back?: { label: string; onClick: () => void }
+  /**
+   * The main picture, one Image or svg, for decoration. Shown only when look is story or poster. A poster without one
+   * shows the app’s icon.
+   */
+  cover?: ReactNode
   /**
    * narrow is 760px (default, for text and forms), wide is 1120px (for tables, cards and dashboards), full is the
    * whole width.
    */
   width?: 'narrow' | 'wide' | 'full'
+  children: ReactNode
+}
+export type AsideProps = {
+  /** Section and Detail. Beside the rest on a wide screen with the look tool or story. Elsewhere it stays where you write it. */
+  children: ReactNode
+}
+/** Only while an item is picked. Beside the list, or a dialog when there is no room, no look, or the look is poster. */
+export type DetailProps = {
+  title: ReactNode
+  description?: ReactNode
+  onClose: () => void
   children: ReactNode
 }
 export type SectionProps = { title: ReactNode; actions?: ReactNode; children: ReactNode }
@@ -432,6 +465,12 @@ export interface Ui {
   /** A part of a page, with a small title.
    * @example <Section title="This month">…</Section> */
   Section(props: SectionProps): ReactElement
+  /** What goes beside the main content. Directly in Page, one a page.
+   * @example <Aside><Section title="To buy">…</Section></Aside> */
+  Aside(props: AsideProps): ReactElement
+  /** The details of the item picked, inside Aside.
+   * @example <Detail title="Lunch" onClose={() => {}}>…</Detail> */
+  Detail(props: DetailProps): ReactElement
   /** A sidebar for switching pages. Goes in nav of Page, with NavItem inside.
    * @example <Nav label="Plans"><NavItem current onClick={() => {}}><CalendarDays />All</NavItem></Nav> */
   Nav(props: NavProps): ReactElement
@@ -443,7 +482,7 @@ export interface Ui {
    * @example <Stack><Notice>…</Notice><Card title="Total">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
   /** A grid, one column on phones. Takes Stat, Card and charts. For cards with short numbers, set phoneColumns, or they won’t be side by side on phones.
-   * @example <Grid phoneColumns={2}><Stat label="Total spent" value={12800} format="money" /><Stat label="Days" value={4} /></Grid> */
+   * @example <Grid phoneColumns={2}><Stat label="Days" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
   /** A solid icon that stands for a thing: a category, a place, a row in a list. For buttons and actions, use lucide-react.
@@ -490,7 +529,7 @@ export interface Ui {
    * @example <FileDrop accept=".csv" onFiles={([file]) => console.log(file?.name)} /> */
   FileDrop(props: FileDropProps): ReactElement
 
-  /** A dialog, for things that need attention, such as adding or editing. It already has a close button at the top right. The buttons at the end stay in view while scrolling.
+  /** A dialog, for things that need attention, such as adding or editing. It already has a close button at the top right.
    * @example <Dialog trigger={<Button>Add</Button>} title="Add an expense">…<Inline end><DialogClose>Cancel</DialogClose></Inline></Dialog> */
   Dialog(props: DialogProps): ReactElement
   DialogClose(props: ButtonProps): ReactElement
@@ -514,10 +553,10 @@ export interface Ui {
    * @example <Tabs label="View" items={[{ value: 'list', label: 'List', content: <p>…</p> }, { value: 'map', label: 'Map', content: <p>…</p> }]} /> */
   Tabs<Value extends string>(props: TabsProps<Value>): ReactElement
   /** Filters in one row that scrolls sideways. null (an empty array with multiple) means “All”. Filter the rows yourself: rows.filter((r) => !kind || r.cells['Category'] === kind).
-   * @example <FilterBar label="Category" data={data} column="Category" value={null} onChange={(kind) => console.log(kind)} /> */
+   * @example <FilterBar label="Category" data={data} column="Category" value={null} onChange={() => {}} /> */
   FilterBar<Value extends string = string>(props: FilterBarProps<Value>): ReactElement
   /** A bar of consecutive days to choose one from. Shows the weekday above the date.
-   * @example <DateBar label="Date" dates={data?.rows.map((r) => r.cells['Date']) ?? []} value="" onChange={(day) => console.log(day)} /> */
+   * @example <DateBar label="Date" dates={data?.rows.map((r) => r.cells['Date']) ?? []} value="" onChange={() => {}} /> */
   DateBar(props: DateBarProps): ReactElement
   /** A table. On phones, each row becomes a card.
    * @example <Table label="Expenses" columns={[{ label: 'Name', cell: (r) => r.cells['Name'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
@@ -573,7 +612,7 @@ export interface Ui {
    * @example <Carousel label="Sights">…</Carousel> */
   Carousel(props: CarouselProps): ReactElement
   /** Names and values: the details and subtotals of one record. If a person or an order has several items, give each item its own row, with the total last. Don’t string them together in one line.
-   * @example <Card title={<><Avatar small name="Amy" /> Amy</>}><DetailList><DetailRow label="Tickets × 2">$1,000</DetailRow><DetailRow label="Total" strong>$1,000</DetailRow></DetailList></Card> */
+   * @example <Card title="Amy"><DetailList><DetailRow label="Tickets × 2">$1,000</DetailRow><DetailRow label="Total" strong>$1,000</DetailRow></DetailList></Card> */
   DetailList(props: DetailListProps): ReactElement
   DetailRow(props: DetailRowProps): ReactElement
   /** If a list has more than 50 items, show 50 and put this below. With filters, filter first and then slice, and set total to the filtered count.
@@ -586,7 +625,7 @@ export interface Ui {
    * @example <SegmentedControl label="View" options={[{ value: 'a', label: 'Map' }]} /> */
   SegmentedControl<Value extends string>(props: SegmentedControlProps<Value>): ReactElement
   /** Type to find an option among many: for more than ten, or to choose several (multiple). Don’t lay all the options out as Checkbox.
-   * @example <SearchSelect multiple aria-label="Tags" options={['Beach', 'Hiking']} value={[]} onChange={(tags) => console.log(tags)} /> */
+   * @example <SearchSelect multiple aria-label="Tags" options={['Beach', 'Hiking']} value={[]} onChange={() => {}} /> */
   SearchSelect(props: SearchSelectProps): ReactElement
   /** From one day to another. The end can’t be before the start. Don’t use two DateInput fields. You can rename the start and the end.
    * @example <DateRangeInput startLabel="Check-in" endLabel="Check-out" value={{ start: '', end: '' }} onChange={({ start, end }) => console.log(start, end)} /> */

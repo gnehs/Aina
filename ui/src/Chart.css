@@ -269,4 +269,141 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  /* ---- With a look (docs/decisions/83) ---- */
+  :root[data-aina-look] {
+    .aina-stat-value {
+      font-size: var(--aina-text-figure);
+      font-weight: 600;
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .aina-stat-value small {
+      font-size: 0.62em;
+      font-weight: 500;
+    }
+    .aina-stat-value small[data-side="before"] {
+      margin-inline: -0.03em 0.08em;
+    }
+    .aina-stat-value small[data-side="after"] {
+      margin-inline-start: 0.2em;
+    }
+    .aina-stat {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      gap: 2px;
+    }
+    .aina-stat-label {
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .aina-chart {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      gap: 12px;
+    }
+    .aina-chart > figcaption {
+      font-size: 14px;
+    }
+    .aina-bar-track {
+      height: 10px;
+      background: var(--aina-trough);
+      border-radius: 2px;
+    }
+    .aina-bar-track > div {
+      border-radius: 2px;
+    }
+    .aina-bar-track:has(> [data-series]:only-child):not([data-zero]) {
+      overflow: hidden;
+    }
+    .aina-bar-value {
+      color: var(--aina-ink);
+    }
+    .aina-aside > .aina-chart {
+      margin-top: calc(var(--aina-part) * 0.7);
+      padding-top: calc(var(--aina-part) * 0.55);
+      border-top: 1px solid var(--aina-line);
+    }
+    .aina-aside > .aina-chart > figcaption {
+      font-size: var(--aina-text-section);
+    }
+  }
+  :root[data-aina-look="tool"] {
+    .aina-grid > .aina-stat {
+      position: relative;
+      padding: calc(12px * var(--aina-loose) + 2px) 20px;
+    }
+    .aina-grid > .aina-stat:first-child {
+      padding-inline-start: 0;
+    }
+    .aina-grid > .aina-stat + .aina-stat {
+      box-shadow: -1px 0 0 var(--aina-line);
+    }
+    @media (max-width: 719px) {
+      .aina-grid:not([data-phone="2"]) > .aina-stat {
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        padding-inline: 0;
+      }
+      .aina-grid:not([data-phone="2"]) > .aina-stat + .aina-stat {
+        box-shadow: 0 -1px 0 var(--aina-line);
+      }
+      .aina-grid[data-phone="2"] > .aina-stat {
+        padding-inline: 16px 8px;
+      }
+      .aina-grid[data-phone="2"] > .aina-stat:nth-child(odd) {
+        padding-inline-start: 0;
+        box-shadow: none;
+      }
+      .aina-grid[data-phone="2"] > .aina-stat:nth-child(n + 3) {
+        border-top: 1px solid var(--aina-line);
+      }
+    }
+  }
+  :root[data-aina-look="poster"] {
+    .aina-stat-label {
+      order: 1;
+      font-size: 15px;
+      color: var(--aina-ink);
+    }
+    .aina-stat > :is(.aina-meta, .aina-stat-change, .aina-stat-meta) {
+      order: 2;
+    }
+    .aina-stat-value {
+      line-height: 1.05;
+    }
+    .aina-stat-value:not(:has(> small[data-side="before"])) {
+      margin-inline-start: -0.03em;
+    }
+    .aina-stat-value small {
+      font-size: 0.36em;
+    }
+    .aina-stat-value small[data-side="after"] {
+      margin-inline-start: 0.12em;
+    }
+  }
+  :root[data-aina-look="story"] {
+    @media (max-width: 719px) {
+      .aina-grid:has(> .aina-stat:nth-child(3)) > .aina-stat {
+        flex: 1 1 calc(50% - 8px);
+        min-width: max-content;
+      }
+    }
+  }
+  :root[data-aina-look="tool"] {
+    @media (min-width: 720px) and (max-width: 999px) {
+      .aina-grid:has(> .aina-stat:nth-child(4)) > .aina-stat:nth-child(odd) {
+        padding-inline-start: 0;
+        box-shadow: none;
+      }
+      .aina-grid:has(> .aina-stat:nth-child(4)) > .aina-stat:nth-child(n + 3) {
+        border-top: 1px solid var(--aina-line);
+      }
+    }
+  }
 }

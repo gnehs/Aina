@@ -39,6 +39,9 @@ export const text: UiWords = {
     week: (day: string) => day,
     spoken: (m: number, d: number, weekday: string, today: boolean) =>
       `${weekday}, ${monthName(m)} ${d}${today ? ', today' : ''}`,
+    /** The day picked, in words under the days. */
+    monthDay: (m: number, d: number) => `${monthName(m)} ${d}`,
+    weekday: (day: string) => day,
     /** Where there is little room, such as beside a clock. */
     short: (m: number, d: number) => `${monthName(m)} ${d}`,
     open: 'Open calendar',
@@ -60,6 +63,8 @@ export const text: UiWords = {
     clear: 'Clear',
     done: 'Done',
   },
+  /** What stands at the hour it is. */
+  timeline: { now: 'Now' },
   chart: {
     empty: 'No data yet',
     asTable: 'View as table',

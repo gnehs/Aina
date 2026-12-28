@@ -2,6 +2,7 @@ import './base.css'
 import './Avatar.css'
 import { useState } from 'react'
 import { initials } from './initials'
+import { pageLook } from './look'
 import { sized } from './sized'
 import type { AvatarProps } from './types'
 
@@ -15,6 +16,8 @@ const colorOf = (name: string) => {
 export function Avatar({ name: given, src, small }: AvatarProps) {
   // A cell with no value is left out of a row, and one missing name must not take the page down.
   const name = given ?? ''
+  // A small circle has room for one character at the size a look gives it.
+  const letters = pageLook() && small ? [...initials(name)].at(-1) : initials(name)
   // Kept as addresses, so a new src starts over without an effect.
   const [loaded, setLoaded] = useState<string>()
   const [failed, setFailed] = useState<string>()
@@ -27,7 +30,7 @@ export function Avatar({ name: given, src, small }: AvatarProps) {
       data-small={small || undefined}
       data-color={colorOf(name)}
     >
-      {src && loaded === src ? null : <span aria-hidden="true">{initials(name)}</span>}
+      {src && loaded === src ? null : <span aria-hidden="true">{letters}</span>}
       {src && failed !== src ? (
         <img src={sized(src, 'small')} alt="" onLoad={() => setLoaded(src)} onError={() => setFailed(src)} />
       ) : null}

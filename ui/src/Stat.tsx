@@ -5,8 +5,25 @@ import './Progress.css'
 import { useId } from 'react'
 import { formatNumber } from './format'
 import { ArrowDown, ArrowUp } from './glyphs'
+import { pageLook } from './look'
 import { text } from './text'
 import type { ProgressProps, StatProps } from './types'
+
+/** With a look, a figure is set as in print: the number, with its unit and currency sign a size smaller. */
+function Figure({ children }: { children: string }) {
+  if (!pageLook() || !/\d/.test(children)) return children
+  const parts = children.split(/([\d.,:/+−-]*\d[\d.,:/+−-]*)/).filter((p) => p.trim())
+  return parts.map((part, i) =>
+    /\d/.test(part) ? (
+      part
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text, always in this order
+      <small key={i} data-side={i ? 'after' : 'before'}>
+        {part.trim()}
+      </small>
+    ),
+  )
+}
 
 export function Stat({ label, value, format, change, changeLabel, better, meta }: StatProps) {
   const up = (change ?? 0) > 0
@@ -14,7 +31,7 @@ export function Stat({ label, value, format, change, changeLabel, better, meta }
     <div className="aina-stat">
       <div className="aina-stat-label">{label}</div>
       <div className="aina-stat-value">
-        {value === null || value === undefined ? text.noValue : formatNumber(value, format)}
+        {value === null || value === undefined ? text.noValue : <Figure>{formatNumber(value, format)}</Figure>}
       </div>
       {change === undefined ? null : (
         <div className="aina-stat-change" data-good={change && better ? up === (better === 'up') : undefined}>

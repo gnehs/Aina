@@ -203,6 +203,14 @@ export type TableProps<Item> = {
   rowKey: (item: Item) => string
   /** 沒有任何一列時顯示，通常放 EmptyState。 */
   empty?: ReactNode
+  /** 按一列要做的事，通常是用 Detail 打開明細。整列都能按，第一欄裡就不要再放按鈕。 */
+  onRowClick?: (item: Item) => void
+  /** 正在看的那一列的 rowKey。 */
+  current?: string | null
+  /** 組名，例如日期。相鄰而且組名相同的列排成一組，所以先排好順序。 */
+  group?: (item: Item) => string
+  /** 組名右邊的字，例如小計。 */
+  groupTotal?: (items: readonly Item[]) => ReactNode
 }
 export type ListProps = {
   /** 讀屏念的名稱。 */
@@ -224,12 +232,16 @@ export type ListItemProps = {
 export type TimelineProps = {
   /** 讀屏念的名稱。 */
   label: string
-  /** TimelineItem，照給的順序排。 */
+  /** TimelineItem，直接放，照給的順序排。 */
   children: ReactNode
+  /** 現在幾點，例如 '10:20'：過去的變淡，正在做的標出來。只給同一天的行程，不是今天就不要給。要有 look。 */
+  now?: string
 }
 export type TimelineItemProps = {
   /** 09:30、2026-04-01 或 2026-04-01T09:30，直接給日期欄的值。其他字照原樣顯示。 */
   time?: ReactNode
+  /** 到幾點，例如 '10:30'。知道要待多久才給，有 look 時線會照長短畫。 */
+  until?: string
   title: ReactNode
   meta?: ReactNode
   /** 放在線上的圖示，沒給時是圓點。 */
@@ -351,8 +363,23 @@ export type PageProps = {
   actions?: ReactNode
   /** 一個 Nav。寬的時候在左邊，手機上變成最上面一列。 */
   nav?: ReactNode
+  /** 上一頁。第二層的畫面才給。 */
+  back?: { label: string; onClick: () => void }
+  /** 主圖，一個 Image 或 svg，純裝飾。look 是 story 和 poster 時才顯示，poster 沒給就用 APP 的圖示。 */
+  cover?: ReactNode
   /** narrow 760px（預設，適合文字和表單）、wide 1120px（表格、卡片和儀表板）、full 整個寬度。 */
   width?: 'narrow' | 'wide' | 'full'
+  children: ReactNode
+}
+export type AsideProps = {
+  /** Section 和 Detail。look 是 tool 和 story 的寬螢幕上排在旁邊，其他接在它寫的位置。 */
+  children: ReactNode
+}
+/** 選中一筆才放。排在清單旁邊，放不下、沒有 look 或 look 是 poster 時是對話框。 */
+export type DetailProps = {
+  title: ReactNode
+  description?: ReactNode
+  onClose: () => void
   children: ReactNode
 }
 export type SectionProps = { title: ReactNode; actions?: ReactNode; children: ReactNode }
@@ -388,6 +415,12 @@ export interface Ui {
   /** 頁面裡的一段，有小標題。
    * @example <Section title="本月">…</Section> */
   Section(props: SectionProps): ReactElement
+  /** 主要內容旁邊的東西，直接放在 Page 裡，一頁一個。
+   * @example <Aside><Section title="要買的">…</Section></Aside> */
+  Aside(props: AsideProps): ReactElement
+  /** 選中那一筆的明細，放在 Aside 裡。
+   * @example <Detail title="午餐" onClose={() => {}}>…</Detail> */
+  Detail(props: DetailProps): ReactElement
   /** 切換頁面的側欄，放進 Page 的 nav，裡面是 NavItem。
    * @example <Nav label="行程"><NavItem current onClick={() => {}}><CalendarDays />全部</NavItem></Nav> */
   Nav(props: NavProps): ReactElement
@@ -399,7 +432,7 @@ export interface Ui {
    * @example <Stack><Notice>…</Notice><Card title="總計">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
   /** 排成格子，手機上變一欄。放 Stat、Card 和圖表。短的數字卡給 phoneColumns，手機上才會並排。
-   * @example <Grid phoneColumns={2}><Stat label="總花費" value={12800} format="money" /><Stat label="天數" value={4} /></Grid> */
+   * @example <Grid phoneColumns={2}><Stat label="天數" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
   /** 實心圖示，代表一個東西：分類、地點、清單的一列。按鈕和動作用 lucide-react。
@@ -446,7 +479,7 @@ export interface Ui {
    * @example <FileDrop accept=".csv" onFiles={([file]) => console.log(file?.name)} /> */
   FileDrop(props: FileDropProps): ReactElement
 
-  /** 對話框：新增、編輯這類要專心做的事。右上角已有關閉，最後一排按鈕捲動時留在下面。
+  /** 對話框：新增、編輯這類要專心做的事。右上角已有關閉。
    * @example <Dialog trigger={<Button>新增</Button>} title="新增花費">…<Inline end><DialogClose>取消</DialogClose></Inline></Dialog> */
   Dialog(props: DialogProps): ReactElement
   DialogClose(props: ButtonProps): ReactElement
@@ -470,10 +503,10 @@ export interface Ui {
    * @example <Tabs label="檢視" items={[{ value: 'list', label: '清單', content: <p>…</p> }, { value: 'map', label: '地圖', content: <p>…</p> }]} /> */
   Tabs<Value extends string>(props: TabsProps<Value>): ReactElement
   /** 篩選列，固定一行可左右滑。null（多選是空陣列）是「全部」，自己篩：rows.filter((r) => !kind || r.cells['類別'] === kind)。
-   * @example <FilterBar label="類別" data={data} column="類別" value={null} onChange={(kind) => console.log(kind)} /> */
+   * @example <FilterBar label="類別" data={data} column="類別" value={null} onChange={() => {}} /> */
   FilterBar<Value extends string = string>(props: FilterBarProps<Value>): ReactElement
   /** 日期列：連續幾天選一天，星期在上、日期在下。
-   * @example <DateBar label="日期" dates={data?.rows.map((r) => r.cells['日期']) ?? []} value="" onChange={(day) => console.log(day)} /> */
+   * @example <DateBar label="日期" dates={data?.rows.map((r) => r.cells['日期']) ?? []} value="" onChange={() => {}} /> */
   DateBar(props: DateBarProps): ReactElement
   /** 表格，手機上每列變成卡片。
    * @example <Table label="花費" columns={[{ label: '名稱', cell: (r) => r.cells['名稱'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
@@ -486,7 +519,7 @@ export interface Ui {
    * @example <Timeline label="行程"><TimelineItem time="09:00" title="清水寺" meta="門票 500 日圓" /></Timeline> */
   Timeline(props: TimelineProps): ReactElement
   TimelineItem(props: TimelineItemProps): ReactElement
-  /** 固定比例的圖片，載入中有底色，讀不到時有替代的樣子。
+  /** 固定比例的圖片，讀不到時有替代的樣子。
    * @example <Image src={fileUrl(file)} alt="清水寺" /> */
   Image(props: ImageProps): ReactElement
   /** 圖片格：手機一排兩張以上，點了看大圖，可以左右換張。caption 是照片下面看得到的字。
@@ -529,7 +562,7 @@ export interface Ui {
    * @example <Carousel label="景點">…</Carousel> */
   Carousel(props: CarouselProps): ReactElement
   /** 名稱和值：一筆的明細和小計。一個人或一張單裡有好幾樣東西時，一樣一列，最後一列是合計，不要串成一行字。
-   * @example <Card title={<><Avatar small name="小美" /> 小美</>}><DetailList><DetailRow label="門票 × 2">$1,000</DetailRow><DetailRow label="合計" strong>$1,000</DetailRow></DetailList></Card> */
+   * @example <Card title="小美"><DetailList><DetailRow label="門票 × 2">$1,000</DetailRow><DetailRow label="合計" strong>$1,000</DetailRow></DetailList></Card> */
   DetailList(props: DetailListProps): ReactElement
   DetailRow(props: DetailRowProps): ReactElement
   /** 超過 50 筆的清單先列 50 筆，下面放它。有篩選時先篩再 slice，total 給篩完的筆數。
@@ -542,7 +575,7 @@ export interface Ui {
    * @example <SegmentedControl label="檢視" options={[{ value: 'a', label: '地圖' }]} /> */
   SegmentedControl<Value extends string>(props: SegmentedControlProps<Value>): ReactElement
   /** 從很多選項裡找，可以打字搜尋：超過十項，或要選好幾個（multiple）。不要把選項全部攤開成一排 Checkbox。
-   * @example <SearchSelect multiple aria-label="標籤" options={['海邊', '爬山']} value={[]} onChange={(tags) => console.log(tags)} /> */
+   * @example <SearchSelect multiple aria-label="標籤" options={['海邊', '爬山']} value={[]} onChange={() => {}} /> */
   SearchSelect(props: SearchSelectProps): ReactElement
   /** 從哪天到哪天，結束不會早於開始。不要放兩個 DateInput，兩格的名稱可以改。
    * @example <DateRangeInput startLabel="出發" endLabel="回來" value={{ start: '', end: '' }} onChange={({ start, end }) => console.log(start, end)} /> */
