@@ -18,7 +18,11 @@
 
 .browser-tabs {
   --round: 10px;
-  --strip: color-mix(in oklab, var(--aina-ink) 7%, var(--aina-paper-side));
+  /* Darker than the tab in front, in the dark too, where a little ink would make it the same. */
+  --strip: light-dark(
+    color-mix(in oklab, var(--aina-ink) 7%, var(--aina-paper-side)),
+    color-mix(in oklab, #000 28%, var(--aina-paper-side))
+  );
   display: flex;
   flex: none;
   align-items: center;
@@ -126,24 +130,6 @@
 
   & .browser-spin {
     color: var(--aina-accent);
-  }
-}
-
-/* The agent stands over the lower corner of what the tab shows, which stays to be seen beside it. */
-.browser-tab-icon {
-  position: relative;
-  flex: none;
-  inline-size: 26px;
-  block-size: 25px;
-
-  & > :first-child {
-    position: absolute;
-    inset: 0 auto auto 0;
-  }
-
-  & > .avatar {
-    position: absolute;
-    inset: auto 0 0 auto;
   }
 }
 
@@ -291,7 +277,7 @@
   }
 }
 
-/* An agent's group: its name in front, one line under all of it. The color says it is an agent's, the picture whose. */
+/* An agent's group: its name in front. Its tabs look like any other. */
 
 .browser-group {
   flex: none;
@@ -345,12 +331,14 @@
   }
 }
 
-.browser-tab[data-group] {
-  box-shadow: inset 0 -2px 0 var(--aina-agent);
-
-  &[data-shown] {
-    box-shadow: inset 0 2px 0 var(--aina-agent);
-  }
+/* Where the agents' tabs end and the person's own begin, clear of the feet of a tab in front on either side. */
+.browser-groups-end {
+  flex: none;
+  inline-size: 1px;
+  block-size: 16px;
+  margin-inline: 12px;
+  margin-block-end: 4px;
+  background: color-mix(in oklab, var(--aina-ink) 24%, var(--strip));
 }
 
 /* The toolbar */
@@ -867,6 +855,8 @@
 
   & section + ul {
     margin-block-start: 16px;
+    padding-block-start: 16px;
+    border-block-start: 1px solid var(--aina-line-strong);
   }
 
   & ul {
@@ -884,10 +874,6 @@
     border: 1px solid var(--aina-line);
     border-radius: var(--aina-radius-l);
     background: var(--aina-paper);
-
-    &[data-group] {
-      border-inline-start: 4px solid var(--aina-agent);
-    }
 
     &[data-shown] {
       outline: 2px solid var(--aina-accent);

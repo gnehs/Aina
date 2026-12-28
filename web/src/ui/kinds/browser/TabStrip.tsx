@@ -120,7 +120,7 @@ export function TabStrip({
             aria-describedby="browser-tabs-hint"
             onClick={() => actions.pick(x.id)}
           >
-            <TabIcon tab={x} projectId={projectId} agent={agent} />
+            <TabIcon tab={x} projectId={projectId} />
             <span className="browser-tab-title">{title}</span>
             {agent ? <span className="visually-hidden">{agent.name}</span> : null}
           </TooltipTrigger>
@@ -179,6 +179,7 @@ export function TabStrip({
             ...tabs.filter((x) => open || x.id === shown).map((x) => tabOf(x, agent)),
           ]
         })}
+        {groups.length && own.length ? <li className="browser-groups-end" aria-hidden="true" /> : null}
         {own.map((x) => tabOf(x, null))}
         {row.length === 0 ? (
           <li className="browser-tab" data-shown="">

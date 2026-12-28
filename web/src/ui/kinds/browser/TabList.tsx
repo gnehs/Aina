@@ -67,7 +67,7 @@ export function TabList({
             aria-current={x.id === shown ? 'true' : undefined}
             onClick={done(() => actions.pick(x.id))}
           >
-            <TabIcon tab={x} projectId={projectId} agent={agent} />
+            <TabIcon tab={x} projectId={projectId} />
             <span>
               <strong>{titleOf(x)}</strong>
               {hostOf(x.url) ? <small>{hostOf(x.url)}</small> : null}
