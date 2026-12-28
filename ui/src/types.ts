@@ -362,7 +362,7 @@ export type ChartProps = {
   data: ChartData
   /** 分類或時間的欄位名稱。這一欄相同的列會加總。 */
   x: string
-  /** 數字的欄位名稱。給陣列就是好幾組，最多 6 組，單位要相同。 */
+  /** 數字的欄位名稱。給陣列就是好幾組，最多 6 組，單位要相同。BarChart 只有兩組時，第一組最顯眼，第二組是灰色，主要的放前面。 */
   y: string | readonly string[]
   format?: NumberFormat
   /** 沒有資料時的字。 */
@@ -429,7 +429,7 @@ export type DetailProps = {
 }
 export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
   | { title: ReactNode; date?: never }
-  /** 2026-12-27：左邊用大字寫日和星期，不是這個月時再加上月份。有日期的紀錄一天一個，裡面放那天的 List。 */
+  /** 2026-12-27：左邊（手機在上面）用大字寫日和星期，不是這個月時再加上月份。有日期的紀錄一天一個，裡面放那天的 List。 */
   | { date: string; title?: never }
 )
 export type NavProps = {

@@ -952,26 +952,32 @@
       }
     }
   }
-  /* The day of what is listed stands large to its left, on a phone too. */
+  /* The day of what is listed stands large to its left. On a phone that is width the names need, so it is a line above. */
   .aina-section[data-date] {
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr);
-    column-gap: 8px;
-    & > * {
-      grid-column: 2;
-      min-width: 0;
-    }
-    & > .aina-section-head {
+    @media (min-width: 720px) {
       display: grid;
-      grid-column: 1;
-      grid-row: 1 / span 20;
-      align-content: start;
-      justify-items: start;
-      margin: 0;
-      padding-top: 10px;
+      grid-template-columns: 64px minmax(0, 1fr);
+      column-gap: 8px;
+      & > * {
+        grid-column: 2;
+        min-width: 0;
+      }
+      & > .aina-section-head {
+        display: grid;
+        grid-column: 1;
+        grid-row: 1 / span 20;
+        align-content: start;
+        justify-items: start;
+        margin: 0;
+        padding-top: 10px;
+      }
     }
     @media (max-width: 719px) {
-      grid-template-columns: 44px minmax(0, 1fr);
+      & > .aina-section-head .aina-dated {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+      }
     }
   }
   .aina-grid[data-phone="3"] {
@@ -1140,6 +1146,14 @@
     border: 0;
     & > .aina-list {
       align-content: start;
+    }
+  }
+  /* A button beside one heading makes that line higher, so it is as high in the others. */
+  :root[data-aina-look] .aina-grid:has(> .aina-section > .aina-section-head > .aina-inline) {
+    @media (min-width: 720px) {
+      & > .aina-section > .aina-section-head {
+        min-height: var(--aina-control-height);
+      }
     }
   }
   :root[data-aina-look] .aina-main > .aina-grid:has(> .aina-section) {

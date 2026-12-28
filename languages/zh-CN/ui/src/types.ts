@@ -362,7 +362,7 @@ export type ChartProps = {
   data: ChartData
   /** 分类或时间的字段名称。这一列相同的行会合计。 */
   x: string
-  /** 数字的字段名称。给数组就是好几组，最多 6 组，单位要相同。 */
+  /** 数字的字段名称。给数组就是好几组，最多 6 组，单位要相同。BarChart 只有两组时，第一组最显眼，第二组是灰色，主要的放前面。 */
   y: string | readonly string[]
   format?: NumberFormat
   /** 没有数据时的字。 */
@@ -429,7 +429,7 @@ export type DetailProps = {
 }
 export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
   | { title: ReactNode; date?: never }
-  /** 2026-12-27：左边用大字写日和星期，不是这个月时再加上月份。有日期的记录一天一个，里面放那天的 List。 */
+  /** 2026-12-27：左边（手机在上面）用大字写日和星期，不是这个月时再加上月份。有日期的记录一天一个，里面放那天的 List。 */
   | { date: string; title?: never }
 )
 export type NavProps = {

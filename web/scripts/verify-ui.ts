@@ -116,6 +116,28 @@ const untidy = (frame: Frame) =>
     return [...new Set(found)]
   })
 
+/** How far apart two colours are, as WCAG counts it. The browser resolves them, so they may be written in any way. */
+const apart = (frame: Frame, one: string, other: string) =>
+  frame.evaluate(
+    (colors) => {
+      const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+      if (!pen) throw new Error('no canvas')
+      const [a = 0, b = 0] = colors
+        .map((color) => {
+          pen.fillStyle = color
+          pen.fillRect(0, 0, 1, 1)
+          const [r = 0, g = 0, bl = 0] = [...pen.getImageData(0, 0, 1, 1).data].map((v) =>
+            v <= 10 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
+          )
+          return 0.2126 * r + 0.7152 * g + 0.0722 * bl
+        })
+        .sort((x, y) => y - x)
+      return (a + 0.05) / (b + 0.05)
+    },
+    [one, other],
+  )
+const styled = (at: Locator, name: 'fill' | 'backgroundColor') => at.evaluate((el, n) => getComputedStyle(el)[n], name)
+
 const focused = (frame: Frame) =>
   frame.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '')
 
@@ -221,6 +243,7 @@ async function gallery(browser: Browser) {
           'money',
           'receipts',
           'parts',
+          'fit',
         ]) {
           const frame = await show(page, at)
           await calm(frame, 600)
@@ -340,7 +363,7 @@ async function gallery(browser: Browser) {
           'look=story&color=orange&density=roomy',
           'look=poster&color=purple',
         ])
-          for (const at of ['cases', 'shows', 'trip', 'money', 'receipts']) {
+          for (const at of ['cases', 'shows', 'trip', 'money', 'receipts', 'fit']) {
             const frame = await show(page, at, undefined, asked)
             await calm(frame, 600)
             const found = await untidy(frame)
@@ -458,6 +481,15 @@ async function gallery(browser: Browser) {
     assert(top === 0, `opened ${top}px down`)
     await keys.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      app = await show(page, 'fit', undefined, 'look=tool&color=teal')
+      await app.getByRole('button', { name: '在對話框裡' }).click()
+      const narrow = app.getByRole('dialog', { name: '不換行的名稱' })
+      await narrow.waitFor()
+      const over = await narrow.evaluate((el) => el.scrollWidth - el.clientWidth)
+      assert(over <= 0, `a name on one line makes the dialog ${over}px wider at ${width}px`)
+    }
     app = await show(page, 'buttons')
     await app.getByRole('button', { name: '對話框', exact: true }).click()
     await app.getByRole('dialog', { name: '新增花費' }).waitFor()
@@ -497,6 +529,54 @@ async function gallery(browser: Browser) {
       !(await still.getByRole('button', { name: /住宿|餐飲|門票/ }).count()),
       'a chart without onPick can be pressed',
     )
+    await page.setViewportSize({ width: 1280, height: 900 })
+    for (const scheme of ['light', 'dark'] as const)
+      for (const look of ['tool', 'story', 'poster']) {
+        await page.emulateMedia({ colorScheme: scheme })
+        const fit = await show(page, 'fit', undefined, `look=${look}&color=orange`)
+        const column = (chart: string, which: string) =>
+          styled(fit.getByRole('figure', { name: chart }).locator(`.aina-column${which}`).first(), 'fill')
+        const on = async (chart: string) =>
+          fit
+            .getByRole('figure', { name: chart })
+            .evaluate((el) => getComputedStyle(el).getPropertyValue('--aina-on'))
+            .then((value) =>
+              fit.evaluate((v) => {
+                const swatch = document.body.appendChild(document.createElement('i'))
+                swatch.style.color = v
+                const { color } = getComputedStyle(swatch)
+                swatch.remove()
+                return color
+              }, value),
+            )
+        for (const [chart, most, rest, least] of [
+          ['每月，選一個', ':not([data-pale])', '[data-pale]', 3],
+          ['每月，兩年', '[data-series="1"]', '[data-series="2"]', 3],
+          ['主色塊上選一個', ':not([data-pale])', '[data-pale]', look === 'poster' ? 3 : 1.9],
+          ['主色塊上兩組', '[data-series="1"]', '[data-series="2"]', look === 'poster' ? 3 : 1.9],
+        ] as const) {
+          const [strong, pale, ground] = [await column(chart, most), await column(chart, rest), await on(chart)]
+          const seen = await apart(fit, pale, ground)
+          const told = await apart(fit, strong, pale)
+          assert(seen >= least && told >= 1.9, `${look} ${scheme} ${chart}: ${seen} on its ground, ${told} apart`)
+        }
+        const grey = await fit
+          .getByRole('figure', { name: '每月，兩年' })
+          .locator('.aina-key')
+          .evaluateAll((all) =>
+            all.map((el) => {
+              const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+              if (!pen) return 255
+              pen.fillStyle = getComputedStyle(el).backgroundColor
+              pen.fillRect(0, 0, 1, 1)
+              const rgb = [...pen.getImageData(0, 0, 1, 1).data].slice(0, 3)
+              return Math.max(...rgb) - Math.min(...rgb)
+            }),
+          )
+        assert(grey.length === 2 && grey.every((n) => n < 16), `${look} ${scheme}: two sets are coloured, by ${grey}`)
+        const table = fit.getByRole('figure', { name: '每月，兩年' }).getByRole('button', { name: '看表格' })
+        assert((await table.getAttribute('title')) === '看表格', 'the way to the table does not say what it is')
+      }
   })
 
   onItsOwn('12 種顏色在分類方塊、篩選的色點和比例條都是同一個顏色', async (page) => {
@@ -508,6 +588,24 @@ async function gallery(browser: Browser) {
     assert(new Set(tiles).size === 12, `${new Set(tiles).size} colours of tiles`)
     assert(dots.join() === tiles.join(), `dots are ${dots}, tiles ${tiles}`)
     assert(shares.join() === tiles.join(), `parts are ${shares}, tiles ${tiles}`)
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      const fit = await show(page, 'fit', undefined, 'look=tool&color=teal')
+      const chips = fit.getByRole('group', { name: '灰色的分類' }).locator('.aina-chip')
+      for (const name of ['書店', '其他']) {
+        const chip = chips.filter({ hasText: name })
+        const [dot, ground] = [
+          await styled(chip.locator('.aina-chip-dot'), 'backgroundColor'),
+          await styled(chip, 'backgroundColor'),
+        ]
+        const seen = await apart(fit, dot, ground)
+        assert(seen >= 3, `${scheme}: the grey dot of ${name} is ${seen} on ${ground}`)
+      }
+      const tile = fit.locator('.aina-tile').first()
+      const words = await tile.evaluate((el) => getComputedStyle(el).color)
+      const read = await apart(fit, words, await styled(tile, 'backgroundColor'))
+      assert(read >= 4.5, `${scheme}: the word on a grey tile is ${read}`)
+    }
   })
 
   onItsOwn('時間和後面的字念得到，跨夜的寫隔天，標籤到名稱下面時按鈕不會變小', async (page) => {
@@ -557,6 +655,25 @@ async function gallery(browser: Browser) {
       .locator('small')
       .evaluateAll((all) => all.map((el) => getComputedStyle(el).fontSize))
     assert(sizes.length === 2 && sizes[0] === sizes[1], `第 and 章 are ${sizes}`)
+    for (const look of ['tool', 'story', 'poster'])
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 800 })
+        const fit = await show(page, 'fit', undefined, `look=${look}&color=teal`)
+        const rows = fit.locator('.aina-card .aina-details > div')
+        const odd = await rows.evaluateAll((all) =>
+          all.flatMap((row) => {
+            const [name, value] = [...row.children].map((el) => el.getBoundingClientRect())
+            if (!name || !value) return ['a row without a name or a value']
+            const beside = name.right <= value.left && value.top < name.bottom && name.top < value.bottom
+            const ends = Math.abs(value.right - row.getBoundingClientRect().right) < 1
+            return beside && ends ? [] : [row.textContent ?? '']
+          }),
+        )
+        assert(!odd.length, `${look} at ${width}px, a value not beside its name: ${odd.join(', ')}`)
+        const amount = rows.locator('dd').filter({ hasText: '$1,234,567' })
+        for (const one of await amount.all())
+          assert((await lines(one)) === 1, `${look} at ${width}px: an amount is broken in two`)
+      }
     const trip = await show(page, 'trip', undefined, 'look=tool&color=teal')
     const next = trip.locator('.aina-stat', { hasText: '接下來' })
     assert(/18:00\s*車站拉麵街/.test(await next.innerText()), await next.innerText())
@@ -570,6 +687,30 @@ async function gallery(browser: Browser) {
     const [day, list] = [await heading.boundingBox(), await row.boundingBox()]
     assert(day && list && day.x + day.width <= list.x && day.y < list.y + list.height, 'the day is not beside its list')
     assert((await app.locator('.aina-item [aria-current="true"]').count()) === 1, 'the row being read does not say so')
+    for (const look of ['tool', 'story', 'poster']) {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const fit = await show(page, 'fit', undefined, `look=${look}&color=teal`)
+      const [when, what] = [
+        await fit.getByRole('heading', { name: /2 ?月.*28/ }).boundingBox(),
+        await fit.getByRole('list', { name: '2 月 28 日' }).boundingBox(),
+      ]
+      assert(when && what && when.y + when.height <= what.y, `${look}: on a phone the day is not above its list`)
+      assert(when.height < 60 && what.width === 358, `${look}: ${when.height}px high, over a list of ${what.width}px`)
+      // As wide as it takes for two in each look: a poster has only half the page.
+      await page.setViewportSize({ width: 2000, height: 900 })
+      const tops = await fit
+        .locator('.aina-grid > .aina-section')
+        .evaluateAll((all) =>
+          all.map((el) => [...el.querySelectorAll('h2, ul')].map((part) => part.getBoundingClientRect().top)),
+        )
+      const off = (tops[0] ?? []).map((top, i) => Math.abs(top - (tops[1]?.[i] ?? 0)))
+      const columns = await fit
+        .locator('.aina-grid > .aina-section')
+        .evaluateAll((all) => new Set(all.map((el) => el.getBoundingClientRect().left)).size)
+      if (columns === 2)
+        assert(off.length === 2 && off.every((d) => d < 1), `${look}: headings and blocks are ${off}px off`)
+      else assert(look !== 'tool', 'the two sections are not side by side')
+    }
   })
 
   const says = (frame: Frame, text: string) => frame.locator('[data-last]', { hasText: text }).waitFor()
@@ -722,6 +863,20 @@ async function gallery(browser: Browser) {
     await frame.getByRole('button', { name: '再試一次' }).focus()
     await keys.press('Enter')
     await says(frame, '再試')
+    frame = await show(page, 'fit', undefined, 'look=tool&color=teal')
+    const opens = frame.getByRole('button', { name: '付款資訊' })
+    await opens.focus()
+    await keys.press('Enter')
+    const facts = frame.getByRole('dialog', { name: '付款資訊' })
+    await facts.waitFor()
+    const own = await facts.locator('.aina-details').evaluate((el) => {
+      const { backgroundColor, paddingLeft } = getComputedStyle(el)
+      return `${backgroundColor} ${paddingLeft}`
+    })
+    assert(own === 'rgba(0, 0, 0, 0) 0px', `a card inside the panel: ${own}`)
+    await keys.press('Tab')
+    const next = await frame.evaluate(() => document.activeElement?.closest('fieldset, [role="group"]')?.textContent)
+    assert(next?.includes('書店'), `Tab goes from the panel to ${next ?? (await focused(frame))}`)
     frame = await show(page, 'data')
     await frame.getByRole('tab', { name: '清單' }).focus()
     await keys.press('ArrowRight')

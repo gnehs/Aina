@@ -120,6 +120,15 @@
     }
   }
 
+  /* Graphite as a category: 3:1 on a dark page, and white words on it still 4.5:1. */
+  :is(.aina-tile, .aina-chip-dot, .aina-part)[data-aina-color="gray"] {
+    --aina-field: light-dark(oklch(0.31 0.016 180), oklch(0.55 0.016 180));
+  }
+  /* The filter picked is a dark block in the light. */
+  :root[data-aina-look="tool"] .aina-chip:has(input:checked) > .aina-chip-dot[data-aina-color="gray"] {
+    --aina-field: oklch(0.55 0.016 180);
+  }
+
   /* A yellow button is yellow: the deeper amber is for thin things. A press goes lighter, or it would swallow the dark letters. */
   :root[data-aina-color="amber"] {
     .aina-button[data-variant="primary"]:not([data-danger], :disabled, [aria-disabled]) {

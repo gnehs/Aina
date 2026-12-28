@@ -1,6 +1,8 @@
 @layer aina {
   .aina-list {
     display: grid;
+    /* Not auto, here and in a row: a name kept on one line would make the whole page as wide as it is. */
+    grid-template-columns: minmax(0, 1fr);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -52,6 +54,7 @@
   }
   .aina-item-main {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     flex: 1 1 140px;
     gap: 0;
     min-width: 0;
@@ -157,9 +160,6 @@
     line-height: 1;
     white-space: nowrap;
     forced-color-adjust: none;
-    &[data-aina-color="gray"] {
-      background: light-dark(var(--aina-field), oklch(0.43 0.016 180));
-    }
     .aina-item-icon > & svg {
       width: 24px;
       height: 24px;

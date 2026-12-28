@@ -412,7 +412,10 @@ export type ChartProps = {
   data: ChartData
   /** The name of the column with categories or times. Rows with the same value are added up. */
   x: string
-  /** The name of the number column. Give an array for several series: at most 6, all in the same unit. */
+  /**
+   * The name of the number column. Give an array for several series: at most 6, all in the same unit. With just two in
+   * a BarChart, the first stands out and the second is gray, so put the main one first.
+   */
   y: string | readonly string[]
   format?: NumberFormat
   /** The text when there is no data. */
@@ -490,7 +493,7 @@ export type DetailProps = {
 export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
   | { title: ReactNode; date?: never }
   /**
-   * 2026-12-27: the day and weekday in large text on the left, with the month if it isn’t this one. For records with
+   * 2026-12-27: the day and weekday in large text on the left (above on a phone), with the month if it isn’t this one. For records with
    * dates, use one Section per day with that day’s List inside.
    */
   | { date: string; title?: never }

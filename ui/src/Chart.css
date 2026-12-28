@@ -562,12 +562,20 @@
       color: color-mix(in oklab, var(--aina-mark) 82%, var(--aina-ink));
     }
   }
-  /* What is picked is ink here too, as in a filter or a week. The app's colour stays for what the page is about. */
-  :root[data-aina-look="tool"] .aina-chart {
-    --aina-pale: color-mix(in oklab, var(--aina-ink) 26%, var(--aina-on));
-    & :is([data-pale] ~ g > [data-series="0"], g:has(> [data-pale]) + g > [data-series="0"]),
+  /*
+   * What is picked is ink here too, as in a filter or a week. The app's colour stays for what the page is about, and is
+   * hardly darker than the other bars, which are 3:1 on a page. On the main block they are halfway to the one picked.
+   */
+  :root[data-aina-look] .aina-chart {
+    --aina-pale: color-mix(in oklab, var(--aina-ink) 43%, var(--aina-on));
+    & g:has(> [data-pale]) + g > [data-series="0"],
     & .aina-bars:has(> [data-pale]) > li:not([data-pale]) [data-series="0"] {
       --aina-series: var(--aina-ink);
+    }
+    /* Two sets of bars are one to look at and one to compare it with. Colours are for telling more than two apart. */
+    &:has(.aina-column, .aina-bars):not(:has([data-series="3"])) {
+      --aina-series-1: var(--aina-ink);
+      --aina-series-2: var(--aina-pale);
     }
   }
   :root[data-aina-look] .aina-stat-value[data-said="figure"] > small[data-side="after"] {

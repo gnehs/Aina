@@ -60,18 +60,26 @@
         column-gap: 24px;
       }
       .aina-aside .aina-details > div {
-        flex-wrap: nowrap;
         border-top: 0;
         border-bottom: 1px solid var(--aina-line);
       }
-      .aina-aside .aina-details dt {
-        min-width: 0;
-      }
-      .aina-aside .aina-details dd {
-        flex: none;
-        width: auto;
-        margin-inline-start: auto;
-      }
+    }
+  }
+  /* A name stays at the left and its value beside it, and either goes on to a second line in its own half. */
+  :root[data-aina-look] .aina-details > div {
+    flex-wrap: nowrap;
+    & > dt {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    & > dd {
+      flex: none;
+      min-width: 0;
+      max-width: 66%;
+    }
+    /* One large number, which is not broken. */
+    &[data-strong] > dd {
+      max-width: 80%;
     }
   }
   :root:is([data-aina-look="story"], [data-aina-look="poster"]) {
@@ -81,6 +89,7 @@
         grid-template-columns: 8em minmax(0, 1fr);
       }
       .aina-main > .aina-section > .aina-details > div:not([data-strong]) > dd {
+        max-width: none;
         text-align: start;
       }
     }
@@ -104,14 +113,11 @@
       & dd {
         font-weight: 500;
       }
-      & > [data-strong] {
-        flex-wrap: nowrap;
-        & > dd {
-          font-size: calc(28px * var(--aina-scale));
-          font-weight: 600;
-          line-height: 1.2;
-          font-variant-numeric: proportional-nums;
-        }
+      & > [data-strong] > dd {
+        font-size: calc(28px * var(--aina-scale));
+        font-weight: 600;
+        line-height: 1.2;
+        font-variant-numeric: proportional-nums;
       }
     }
     .aina-main .aina-details:not(.aina-block *) {
@@ -126,6 +132,7 @@
         display: grid;
         grid-template-columns: 9em minmax(0, 1fr);
         & > dd {
+          max-width: none;
           text-align: start;
         }
       }

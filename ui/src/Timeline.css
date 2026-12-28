@@ -254,6 +254,9 @@
         flex-wrap: wrap;
         align-items: baseline;
         gap: 0 12px;
+        & > * {
+          min-width: 0;
+        }
       }
     }
   }

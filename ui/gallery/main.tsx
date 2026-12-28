@@ -78,6 +78,7 @@ import { FirstParts } from './first-parts'
 import './gallery.css'
 import { Looks } from './looks'
 import { Cases } from './scan/cases'
+import { Fit } from './scan/fit'
 import { Money } from './scan/money'
 import { Parts } from './scan/parts'
 import { Receipts } from './scan/receipts'
@@ -879,6 +880,7 @@ const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentTyp
   search: { name: '打字找選項', icon: SearchIcon, body: Search },
   looks: { name: '風格', icon: Palette, body: Looks },
   cases: { name: '重點和分組', icon: Rows3, body: Cases },
+  fit: { name: '放不下和並排', icon: Rows3, body: Fit },
   parts: { name: '零件放在哪裡', icon: Layers, body: Parts },
   shows: { name: '範例：追劇', icon: Clapperboard, body: Shows },
   trip: { name: '範例：行程', icon: MapPin, body: Trip },

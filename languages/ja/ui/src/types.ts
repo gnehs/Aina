@@ -366,7 +366,7 @@ export type ChartProps = {
   data: ChartData
   /** 分類または時間の列の名前。この列の値が同じ行は合計する。 */
   x: string
-  /** 数値の列の名前。配列なら複数の系列になる。最大6つで、単位は同じにする。 */
+  /** 数値の列の名前。配列なら複数の系列になる。最大6つで、単位は同じにする。BarChartで2つだけのときは、1つ目が目立ち、2つ目は灰色になるので、主なものを先に置く。 */
   y: string | readonly string[]
   format?: NumberFormat
   /** データがないときの文字。 */
@@ -433,7 +433,7 @@ export type DetailProps = {
 }
 export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
   | { title: ReactNode; date?: never }
-  /** 2026-12-27：左に日と曜日を大きく出す。今月でなければ月も付く。日付のある記録は1日に1つ使い、中にその日のListを入れる。 */
+  /** 2026-12-27：左（スマホでは上）に日と曜日を大きく出す。今月でなければ月も付く。日付のある記録は1日に1つ使い、中にその日のListを入れる。 */
   | { date: string; title?: never }
 )
 export type NavProps = {
