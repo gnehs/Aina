@@ -590,6 +590,10 @@ const words = {
         label: 'Total file size per project',
         help: 'The actual size on disk, including old versions and deleted files. Identical contents count once',
       },
+      'pictures.cache_mb': {
+        label: 'Picture cache limit',
+        help: 'Smaller copies of pictures, one cache for all projects. Over the limit, what has gone unused longest is deleted and made again when needed',
+      },
       'maps.on': {
         label: 'Built-in maps',
         help: 'Aina downloads the piece of map an app asks for. Switched off, nothing more is downloaded and what is there still works',

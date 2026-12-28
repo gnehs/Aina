@@ -92,8 +92,11 @@ const places: Readonly<Record<PlaceName, Places>> = {
   },
   /** Every project's, as npm publishes them. Nothing there says who uses which (apps/packages/store.ts). */
   packages: { by: 'aina', of: () => [] },
-  /** Maps, one copy for every project that declares the same area (actions/map-cache.ts). */
-  cache: { by: 'aina', of: () => [] },
+  /**
+   * The project's smaller pictures (actions/picture-cache.ts). Maps are beside them, one copy for every
+   * project that declares the same area (actions/map-cache.ts).
+   */
+  cache: { by: 'aina', of: (paths, id) => [join(paths.cache, 'pictures', id)] },
   /** Only aina writes here, and what it starts itself: git, builds, imports and exports. */
   project: { by: 'aina', of: (paths, id) => [paths.project(id).dir] },
 }

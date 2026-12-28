@@ -302,6 +302,15 @@ export const serverSettings = {
     applies: 'now',
   }),
 
+  'pictures.cache_mb': row({
+    page: 'files',
+    type: fileMb(100 * 1024 ** 2),
+    default: '2048',
+    env: ['AINA_PICTURES_CACHE_MB'],
+    by: ['aina'],
+    applies: 'now',
+  }),
+
   'maps.on': row({
     page: 'files',
     type: onOff,

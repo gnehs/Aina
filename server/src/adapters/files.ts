@@ -1,7 +1,9 @@
 import type { AppendResult, Files, ServedFile } from '../actions/files'
 import type { Invoke } from '../actions/invoke'
-import type { Session } from '../core/actor'
+import type { PictureCache } from '../actions/picture-cache'
+import { principalOf, type Session } from '../core/actor'
 import type { FileId, ProjectId, UploadId } from '../core/ids'
+import { sizeAsked } from '../core/pictures'
 import { FileIdSchema, ProjectIdSchema, UploadIdSchema, z } from '../core/schema'
 import { type Continuing, whileAllowed } from '../core/streams'
 import { text } from '../core/text'
@@ -113,6 +115,41 @@ export function fileResponse(
   return new Response(asked === null ? Bun.file(file.path) : Bun.file(file.path).stream(), { headers })
 }
 
+type Found = Omit<ServedFile, 'fileId' | 'version'> & Partial<Continuing>
+/** An answer now, or one that first waits for a picture to be made. */
+export type FileAnswer = Response | (() => Promise<Response>)
+
+/**
+ * A file, or with `?size=` the smaller picture of it (docs/decisions/80). `find` is the permission check, and
+ * it comes first: whoever may not have the original learns nothing from asking for a size. Waiting is left to
+ * the caller, so that it is not counted as a guest's share of the server.
+ */
+export function fileAnswer(
+  request: Request,
+  find: () => Found | null,
+  from: { readonly pictures: PictureCache; readonly project: ProjectId; readonly asker: string },
+): FileAnswer {
+  const file = find()
+  if (!file) return fileNotFound()
+  const asked = new URL(request.url).searchParams
+  const inline = !asked.has('download')
+  const size = inline ? sizeAsked(asked.get('size')) : null
+  const original = (found: Found) => fileResponse(request, found, { inline, link: false })
+  if (!size) return original(file)
+  return async () => {
+    const { pictures, project, asker } = from
+    const picture = await pictures.get({ project, asker, original: file, size, left: request.signal })
+    // Asked again: the picture took its time, and access may have been taken back meanwhile.
+    const now = find()
+    if (!now) return fileNotFound()
+    return original(
+      picture && now.sha256 === file.sha256 ? { ...picture, ...(now.still && { still: now.still }) } : now,
+    )
+  }
+}
+export const answered = (answer: FileAnswer): Response | Promise<Response> =>
+  typeof answer === 'function' ? answer() : answer
+
 const json = (body: string, status: number) =>
   new Response(body, {
     status,
@@ -166,8 +203,13 @@ export function uploadFinisher(deps: { files: Files['web']; invoke: Invoke; regi
 }
 
 /** Both upload routes and both download routes, as Request → Response. adapters/http.ts names the paths. */
-export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; registry: Registry }) {
-  const { files } = deps
+export function createFileRoutes(deps: {
+  files: Files['web']
+  invoke: Invoke
+  registry: Registry
+  pictures: PictureCache
+}) {
+  const { files, pictures } = deps
   const finish = uploadFinisher(deps)
 
   async function answer(projectId: ProjectId, r: AppendResult, gone: () => Response): Promise<Response> {
@@ -189,24 +231,28 @@ export function createFileRoutes(deps: { files: Files['web']; invoke: Invoke; re
   }
 
   type Find = (projectId: ProjectId, fileId: FileId, version: number) => (ServedFile & Partial<Continuing>) | null
-  function content(request: Request, params: Record<string, string>, find: Find): Response {
+  function content(request: Request, params: Record<string, string>, asker: string, find: Find): FileAnswer {
     const p = fileTarget.safeParse(params)
-    const file = p.success ? find(p.data.projectId, p.data.fileId, p.data.version) : null
-    if (!file) return fileNotFound()
-    return fileResponse(request, file, { inline: !new URL(request.url).searchParams.has('download'), link: false })
+    if (!p.success) return fileNotFound()
+    const { projectId, fileId, version } = p.data
+    return fileAnswer(request, () => find(projectId, fileId, version), { pictures, project: projectId, asker })
   }
 
   return {
     /** A person's own browser loads many small files; an agent is asked again on the way. */
     content: (session: Session, request: Request, params: Record<string, string>) =>
-      content(request, params, (...of) => {
-        const file = files.serve(session, ...of)
-        if (!file || session.actor.kind === 'human') return file
-        return { ...file, still: () => files.serve(session, ...of) !== null }
-      }),
+      answered(
+        content(request, params, principalOf(session.actor), (...of) => {
+          const file = files.serve(session, ...of)
+          if (!file || session.actor.kind === 'human') return file
+          return { ...file, still: () => files.serve(session, ...of) !== null }
+        }),
+      ),
 
     contentFor: (visitor: Visitor, request: Request, params: Record<string, string>) =>
-      content(request, { ...params, projectId: visitor.project }, (_, ...of) => files.serveVisitor(visitor, ...of)),
+      content(request, { ...params, projectId: visitor.project }, `visitor:${visitor.project}`, (_, ...of) =>
+        files.serveVisitor(visitor, ...of),
+      ),
 
     link(request: Request, token: string): Response {
       const file = files.serveLink(token)

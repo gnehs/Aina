@@ -19,6 +19,7 @@ import { createMapCache, type MapTiming } from './actions/map-cache'
 import { type MapSource, protomapsSource } from './actions/map-source'
 import { allowedPrivately, createOutbound, type Outbound, type OutboundOptions } from './actions/outbound'
 import { createPersonas } from './actions/personas'
+import { createPictureCache, type MakeSmaller, type PictureTiming } from './actions/picture-cache'
 import { createPush, type PushTiming } from './actions/push'
 import { createSecrets } from './actions/secrets'
 import type { CredentialOps } from './actions/services'
@@ -69,6 +70,7 @@ import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
 import { createFilesShown, hasFolder, locateFile, placeUnder, refuseIfFull } from './kinds/files/library'
+import { smallerMaker } from './kinds/files/smaller/make'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
 import { everyOwnName, type Told } from './programs/config'
 import { ownSocketPath } from './programs/serve'
@@ -172,6 +174,11 @@ export type SiteOptions = {
     program?: string
     source?: MapSource
     timing?: Partial<MapTiming>
+  }
+  /** Smaller pictures (docs/decisions/80): what stands in for the child that makes them, and waits, for tests. */
+  pictures?: {
+    make?: MakeSmaller
+    timing?: Partial<PictureTiming>
   }
   /** The same for push notifications, and what stands in for the push services in tests. */
   push?: {
@@ -453,6 +460,17 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       if (!app.replace) refuseIfFull(tx)
     },
   })
+  const pictures = createPictureCache({
+    dir: join(paths.cache, 'pictures'),
+    make: site.pictures?.make ?? smallerMaker(),
+    maxBytes: () => settings.value('pictures.cache_mb') * MB,
+    freeBytes,
+    reserveBytes: fileLimits.reserveBytes,
+    exists: (id) => aina.project(id) !== null,
+    now,
+    log: (message, error) => console.error(message, error),
+    timing: site.pictures?.timing,
+  })
   const avatars = createAvatars({
     aina,
     files: files.web,
@@ -603,7 +621,10 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     keepers: {
       // First: whatever still works on the project then finds it gone.
       stores: stores.forget,
-      files: files.forget,
+      files: (id, at) => {
+        pictures.forget(id)
+        return files.forget(id, at)
+      },
       apps: apps.forget,
       backends: backends.stopProject,
       browser: browser.forget,
@@ -643,6 +664,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   settings.onChange(() => {
     maps.settingsChanged()
+    pictures.settingsChanged()
     void browser.settingsChanged()
     void terminal.settingsChanged()
     backendRunner.settingsChanged()
@@ -823,6 +845,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     guestBudget,
     registry,
     files: files.web,
+    pictures,
     backends,
     dev: terminal.dev,
     maps,
@@ -851,6 +874,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     appConnections,
     pointSchedule,
     maps,
+    pictures,
     /** One at a time: whoever asks meanwhile waits for the one that runs. */
     tidyApps() {
       tidying ??= tidyProjects().finally(() => {
@@ -899,6 +923,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         language: { of: languageOf, server: () => settings.value('language') },
         siteUrl,
         files: files.web,
+        pictures,
         avatars,
         exports: exported.web,
         apps: appSite,
@@ -927,6 +952,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       push.stop()
       automation.close()
       maps.stop().catch((e) => console.error('maps: stopping failed', e))
+      pictures.stop().catch((e) => console.error('pictures: stopping failed', e))
       backends.stop().catch((e) => console.error(text.cli.backendStopFailed, e))
       browser.close()
       terminal.close()

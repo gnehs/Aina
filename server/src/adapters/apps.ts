@@ -6,6 +6,7 @@ import { type ActionDef, mutates } from '../actions/define'
 import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
 import type { MapCache } from '../actions/map-cache'
+import type { PictureCache } from '../actions/picture-cache'
 import type { DevServers, Unsaid } from '../actions/terminal-dev'
 import { devStart, forPage, isDevProtocol } from '../apps/dev'
 import { appPicture } from '../apps/picture'
@@ -13,6 +14,7 @@ import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
 import type { Limits } from '../auth/limits'
 import type { Session } from '../core/actor'
+import { principalOf } from '../core/actor'
 import { type AppPlace, appsPath, installQuery, openFile, pathOf, placeAt } from '../core/app-places'
 import { isAppAddress } from '../core/app-tab'
 import { devLimits } from '../core/dev-limits'
@@ -38,7 +40,7 @@ import {
   platformFiles,
 } from './app-policy'
 import { withinBodyLimit } from './body'
-import { createFileRoutes, fileNotFound, fileResponse } from './files'
+import { answered, createFileRoutes, type FileAnswer, fileAnswer, fileNotFound, fileResponse } from './files'
 import type { GuestBudget } from './guest-budget'
 import { type LiveHandler, openDevLive } from './live'
 import {
@@ -171,6 +173,7 @@ export function createAppSite(deps: {
   guestBudget: GuestBudget
   registry: Registry
   files: Files['web']
+  pictures: PictureCache
   backends: Backends
   maps: Pick<MapCache, 'state' | 'file'>
   dev: Pick<DevServers, 'there' | 'get' | 'listen'>
@@ -367,7 +370,7 @@ export function createAppSite(deps: {
   }
 
   /** What a visitor's page asks for: counted by the time it takes, once all of it is here. */
-  async function visitorService(ask: Ask): Promise<Response> {
+  async function visitorService(ask: Ask): Promise<FileAnswer> {
     const taken = await withinBodyLimit(ask.request, bodyLimits.visitor)
     if (taken instanceof Response) return taken
     const body = taken.body && (await taken.arrayBuffer().catch(() => null))
@@ -383,8 +386,8 @@ export function createAppSite(deps: {
   }
 
   /** What the page asks for once it is open. */
-  async function service(ask: Ask): Promise<Response> {
-    const { request, url, place, path } = ask
+  async function service(ask: Ask): Promise<FileAnswer> {
+    const { request, place, path } = ask
     const { trial } = ask.who
     const refused = () => failure('unauthenticated', text.errors.unauthenticated, 401)
     const [, token = ''] = request.headers.get('authorization')?.match(/^Bearer ([\w-]+)$/) ?? []
@@ -413,14 +416,19 @@ export function createAppSite(deps: {
       }
       const wanted = { page, until: Number(until), mac, file: file.data, version: Number(version) }
       const visit = pages.file(wanted, place, web, trial)
-      const found =
-        visit?.by === 'visitor'
-          ? deps.files.serveVisitor(visit.visitor, file.data, wanted.version)
+      if (!visit) return fileNotFound()
+      const project = visit.by === 'visitor' ? visit.visitor.project : visit.app.projectId
+      const asker = visit.by === 'visitor' ? `visitor:${project}` : principalOf(visit.session.actor)
+      /** Everything is asked again: the signature, the login and who may see the file. */
+      const find = () => {
+        const now = pages.file(wanted, place, web, trial)
+        if (!now) return null
+        return now.by === 'visitor'
+          ? deps.files.serveVisitor(now.visitor, file.data, wanted.version)
           : // Version 0 is the current one: a cell of a database names a file and no version.
-            visit && deps.files.serve(visit.session, visit.app.projectId, file.data, wanted.version || null)
-      return found
-        ? fileResponse(request, found, { inline: !url.searchParams.has('download'), link: false })
-        : fileNotFound()
+            deps.files.serve(now.session, now.app.projectId, file.data, wanted.version || null)
+      }
+      return fileAnswer(request, find, { pictures: deps.pictures, project, asker })
     }
 
     if (get && what === 'map') {
@@ -550,7 +558,7 @@ export function createAppSite(deps: {
     if (site === 'same-origin' || site === 'same-site') return nothing()
     const from = request.headers.get('origin')
     if (from !== null && from !== 'null') return inert(failure('bad_origin', t.http.badOrigin, 403))
-    return inert(shared(await (place.at.kind === 'link' ? visitorService(ask) : service(ask))))
+    return inert(shared(await answered(await (place.at.kind === 'link' ? visitorService(ask) : service(ask)))))
   }
 
   /**

@@ -141,6 +141,8 @@ async function shutdown() {
   const sent = aina.automation.stop()
   aina.push.stop()
   const mapsGone = aina.maps.stop().catch((e) => console.error('maps: stopping failed', e))
+  // Whoever waits for a picture gets the original now, so the drain does not wait for it.
+  void aina.pictures.stop()
   const backendGone = aina.backends.stop().catch((e) => console.error(text.cli.backendStopFailed, e))
   const drained = await Promise.race([server.stop().then(() => true), Bun.sleep(drainMs).then(() => false)])
   if (!drained) await server.stop(true)

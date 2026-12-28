@@ -9,7 +9,8 @@ import type { ProjectId } from '../core/ids'
  *   workspaces/<id>/  the only thing the terminal program mounts: the home of a project's commands
  *
  *   packages/         npm packages apps were built with, as npm sent them. Only a cache: aina gets them again.
- *   cache/            maps/ holds the pieces of the world apps declare (docs/decisions/79). Only a cache.
+ *   cache/            maps/ holds the pieces of the world apps declare (docs/decisions/79), pictures/<project>/
+ *                     the smaller copies of pictures (docs/decisions/80). Only a cache.
  *
  *   users/<id>/browser/<project>/  the only thing the browser program mounts: one person's logins in one
  *                                  project. Never in a restore point, an export or a search.

@@ -7,6 +7,7 @@ import type { RequestFrom } from '../actions/define'
 import type { Exports } from '../actions/exports'
 import type { Files } from '../actions/files'
 import type { Invoke, VisitorInvoke } from '../actions/invoke'
+import type { PictureCache } from '../actions/picture-cache'
 import type { Terminal } from '../actions/terminal'
 import type { Collected, Connections } from '../auth/connect'
 import { devicePolicy } from '../auth/devices'
@@ -48,7 +49,7 @@ import type { Registry } from '../registry'
 import { type AppSite, isAppPath } from './apps'
 import { receiveAvatar } from './avatar-upload'
 import { bodyLimit, withinBodyLimit } from './body'
-import { contentPolicy, createFileRoutes, fileNotFound, fileResponse, linkGone } from './files'
+import { answered, contentPolicy, createFileRoutes, fileNotFound, fileResponse, linkGone } from './files'
 import { gitLoginRequired } from './git'
 import type { GuestBudget } from './guest-budget'
 import { type LiveHandler, openBrowserLive, openTerminalLive } from './live'
@@ -224,6 +225,7 @@ export function createHttpApp(deps: {
   /** The address SCIM resources name themselves by. */
   siteUrl: () => string
   files: Files['web']
+  pictures: PictureCache
   avatars: Pick<Avatars, 'serve' | 'receive'>
   exports: Exports['web']
   /** The apps agents write, under /app/ (adapters/apps.ts). */
@@ -549,12 +551,14 @@ export function createHttpApp(deps: {
       return carried(c, renderOutcome(outcome), statusOf(outcome))
     })
   })
-  app.get(`${sharedRoutes}/:link/files/:fileId/:version`, (c) =>
-    metered(c, () => {
+  app.get(`${sharedRoutes}/:link/files/:fileId/:version`, async (c) => {
+    const spent = await deps.guestBudget.spend(clientOf(c).ip, () => {
       const visitor = visitorOf(c)
       return visitor ? files.contentFor(visitor, c.req.raw, c.req.param()) : fileNotFound()
-    }),
-  )
+    })
+    // Waiting for a picture is not the server's time, so it is not counted.
+    return spent.ok ? answered(spent.value) : busy(spent.retryAfterMs)
+  })
 
   /**
    * What an agent reads to connect itself (docs/decisions/18). Its addresses are the ones it was read at. The
