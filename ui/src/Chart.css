@@ -283,6 +283,9 @@
       font-size: 0.62em;
       font-weight: 500;
     }
+    .aina-stat-value small > span {
+      font-size: 0;
+    }
     .aina-stat-value small[data-side="before"] {
       margin-inline: -0.03em 0.08em;
     }

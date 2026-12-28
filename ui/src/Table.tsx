@@ -28,11 +28,13 @@ export function Table<Item>({
   groupTotal,
 }: TableProps<Item>) {
   if (!rows.length && empty) return <>{empty}</>
+  const isCurrent = (row: Item) => (current != null && current === rowKey(row)) || undefined
   const line = (row: Item) => (
     <tr
       key={rowKey(row)}
       data-open={onRowClick ? '' : undefined}
-      data-current={(current != null && current === rowKey(row)) || undefined}
+      data-current={isCurrent(row)}
+      aria-current={onRowClick ? undefined : isCurrent(row)}
     >
       {columns.map((c, i) => {
         const Cell = i === 0 ? 'th' : 'td'
@@ -45,7 +47,12 @@ export function Table<Item>({
             data-number={c.number || undefined}
           >
             {i === 0 && onRowClick ? (
-              <button type="button" className="aina-row-open" onClick={() => onRowClick(row)}>
+              <button
+                type="button"
+                className="aina-row-open"
+                aria-current={isCurrent(row)}
+                onClick={() => onRowClick(row)}
+              >
                 {c.cell(row)}
               </button>
             ) : (

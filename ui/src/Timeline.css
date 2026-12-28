@@ -182,11 +182,25 @@
       line-height: 20px;
       color: var(--aina-mark);
     }
+    /* Until when stands clear of when the next begins, also where there is hardly a gap. */
+    .aina-moment:not(:last-child):has(> .aina-moment-until) {
+      min-height: max(
+        calc(50px * (0.55 + 0.45 * var(--aina-loose))),
+        calc(var(--aina-apart, 0) * var(--aina-minute)),
+        calc(max(22px, var(--aina-stay, 0) * var(--aina-minute)) + 16px)
+      );
+    }
+    .aina-moment[data-over]:not(:last-child) {
+      min-height: max(
+        calc(var(--aina-apart, 0) * var(--aina-minute)),
+        calc(max(22px, var(--aina-stay, 0) * var(--aina-minute)) + 38px)
+      );
+    }
     /* Being somewhere is a solid line. The rest of the day is not. */
     .aina-moment-until {
       position: absolute;
       left: 0;
-      top: max(22px, calc(var(--aina-stay) * var(--aina-minute)));
+      top: max(22px, calc(var(--aina-stay, 0) * var(--aina-minute)));
       font-size: 13px;
       line-height: 20px;
       color: var(--aina-ink-muted);
@@ -211,6 +225,13 @@
         max(21px, calc(var(--aina-stay) * var(--aina-minute) - 21px))
       );
       z-index: 1;
+    }
+    .aina-moment[data-over] .aina-moment-now {
+      top: clamp(
+        calc(max(22px, var(--aina-stay) * var(--aina-minute)) + 18px),
+        calc(var(--aina-past, 0) * var(--aina-minute)),
+        calc(100% - 20px)
+      );
     }
     .aina-moment[data-until]:has(> .aina-moment-now) .aina-event-mark::after {
       outline: 0;

@@ -34,7 +34,7 @@ const placed: readonly Rule[] = [
   [/一般(?=使用者|連結|文字|網站|網頁|分頁|的檔案)/, '普通'],
 
   // A saved way to look at a table. How a page is laid out stays 版面.
-  [/(?<!排|排好|## |寫的|就改|超過|只在)版面(?!要自己排|怎麼排|才用|是人)/, '视图'],
+  [/(?<!排|排好|## |寫的|就改|超過|只在|加上去)版面(?!要自己排|怎麼排|才用|是人)/, '视图'],
 
   // An account and who someone is at the SSO are tied together, anything else has a link.
   [

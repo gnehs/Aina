@@ -276,10 +276,5 @@
         height: max(calc(var(--aina-row) + 4px), 40px);
       }
     }
-    @container aina-table (max-width: 520px) {
-      .aina-table tr > td:not(:last-child) {
-        white-space: nowrap;
-      }
-    }
   }
 }

@@ -7,13 +7,18 @@ import { text } from './text'
 import type { TimelineItemProps, TimelineProps } from './types'
 
 /** Where a stop stands in its day. A stop that is not directly in the Timeline, or has no hour, knows nothing of it. */
-type Place = { when?: 'past' | 'now' | 'next'; apart?: number; past?: number }
+type Place = { when?: 'past' | 'now' | 'over' | 'next'; apart?: number; past?: number; next?: number | null }
 const Placed = createContext<Place>({})
 
+/** The hour of a date and time, as the time of a stop shows it. */
+const clockOf = (until: string) => /[T ](\d{2}:\d{2})/.exec(until)?.[1] ?? until
 const minutesOf = (time: unknown) => {
   const [, h, m] = (typeof time === 'string' && /(?:^|[T ])(\d{2}):(\d{2})/.exec(time)) || []
   return h ? Number(h) * 60 + Number(m) : null
 }
+
+/** Six hours. What takes longer is drawn as long as that. */
+const longest = 360
 
 /**
  * With a look a day reads by its times. Where a stop says until when, a minute is as long everywhere: a stay,
@@ -26,12 +31,17 @@ export function Timeline({ label, now, children }: TimelineProps) {
   const scaled = stops.some((stop) => propsOf(stop).until)
   const clock = minutesOf(now)
   const current = clock === null ? -1 : at.findLastIndex((t) => t !== null && t <= clock)
+  /** Done, and the next one has not begun: the clock is in the gap between them. */
+  const ended = (i: number) => {
+    const until = minutesOf(propsOf(stops[i]).until)
+    return until !== null && clock !== null && until > (at[i] ?? 0) && until <= clock
+  }
   const place = (i: number): Place => {
     const [from, next] = [at[i] ?? null, at[i + 1] ?? null]
     return {
-      when: clock === null ? undefined : i < current ? 'past' : i === current ? 'now' : 'next',
-      // A long way off is drawn as six hours.
-      apart: scaled && from !== null && next !== null ? Math.min(360, next - from) : undefined,
+      when: clock === null ? undefined : i < current ? 'past' : i === current ? (ended(i) ? 'over' : 'now') : 'next',
+      apart: scaled && from !== null && next !== null ? Math.min(longest, next - from) : undefined,
+      next,
       past: i === current && from !== null && clock !== null ? clock - from : undefined,
     }
   }
@@ -65,7 +75,7 @@ function When({ time }: { time: ReactNode }) {
 }
 
 export function TimelineItem(props: TimelineItemProps) {
-  const { when, apart, past } = useContext(Placed)
+  const { when, apart, past, next } = useContext(Placed)
   const { time, until } = props
   if (!pageLook())
     return (
@@ -74,19 +84,22 @@ export function TimelineItem(props: TimelineItemProps) {
       </li>
     )
   const [from, to] = [minutesOf(time), minutesOf(until)]
-  const stay = from !== null && to !== null ? to - from : undefined
+  const stay = from !== null && to !== null ? Math.min(longest, to - from) : undefined
+  const over = when === 'over'
   return (
     <li
       className="aina-moment"
       data-until={until ? '' : undefined}
-      data-when={when}
+      data-when={over ? 'past' : when}
+      data-over={(over && next !== null) || undefined}
       style={{ '--aina-apart': apart, '--aina-stay': stay, '--aina-past': past } as CSSProperties}
     >
       <div className="aina-event">
         <Stop {...props} />
       </div>
-      {until ? <span className="aina-moment-until">{until}</span> : null}
-      {when === 'now' ? <span className="aina-moment-now">{text.timeline.now}</span> : null}
+      {/* The next one says so itself where it begins at once. */}
+      {until && (to === null || to !== next) ? <span className="aina-moment-until">{clockOf(until)}</span> : null}
+      {when === 'now' || (over && next !== null) ? <span className="aina-moment-now">{text.timeline.now}</span> : null}
     </li>
   )
 }

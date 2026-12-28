@@ -6,10 +6,15 @@ import {
   Detail,
   DetailList,
   DetailRow,
+  Dialog,
+  DialogClose,
   EmptyState,
+  Field,
   FilterBar,
   formatNumber,
   Grid,
+  Inline,
+  Input,
   List,
   ListItem,
   Page,
@@ -63,10 +68,20 @@ export function Looks() {
       title="京都旅行"
       description="4 月 1 日到 5 日，四個人"
       actions={
-        <Button variant="primary">
-          <Plus />
-          記一筆
-        </Button>
+        <Dialog
+          trigger={
+            <Button variant="primary">
+              <Plus />
+              記一筆
+            </Button>
+          }
+          title="記一筆花費"
+        >
+          <Inline end>
+            <DialogClose>取消</DialogClose>
+            <Button variant="primary">加入</Button>
+          </Inline>
+        </Dialog>
       }
     >
       <Grid phoneColumns={2}>
@@ -102,6 +117,9 @@ export function Looks() {
                 {money(row.cost)}
               </DetailRow>
             </DetailList>
+            <Field label="備註">
+              <Input />
+            </Field>
           </Detail>
         ) : null}
         <Section title="要給小安">

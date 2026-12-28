@@ -245,8 +245,40 @@ async function gallery(browser: Browser) {
             ? frame.getByRole('region', { name: '機場特急' })
             : frame.getByRole('dialog', { name: '機場特急' })
           await detail.getByText('阿哲').waitFor()
-          await page.keyboard.press('Escape')
-          await detail.waitFor({ state: 'hidden' })
+          const note = detail.getByLabel('備註')
+          await note.fill('打到一半')
+          if (beside) {
+            // A tablet that is turned keeps what was typed, and the end of a word half typed closes nothing.
+            const size = page.viewportSize() ?? { width: 1280, height: 900 }
+            await page.setViewportSize({ width: 820, height: 1180 })
+            assert((await note.inputValue()) === '打到一半', `${look}: what was typed is gone`)
+            await page.setViewportSize(size)
+            await note.evaluate((el) =>
+              el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, isComposing: true })),
+            )
+            // Looked at one after another: the focus goes back to the last.
+            await frame.getByRole('button', { name: '烏龍麵' }).click()
+            const next = frame.getByRole('region', { name: '烏龍麵' })
+            await next.getByLabel('備註').focus()
+            await page.keyboard.press('Escape')
+            await next.waitFor({ state: 'hidden' })
+            assert((await focused(frame)) === '烏龍麵', `${look}: focus went to ${await focused(frame)}`)
+          } else {
+            await page.keyboard.press('Escape')
+            await detail.waitFor({ state: 'hidden' })
+          }
+          // Opened from the head, which on a poster has colours of its own.
+          await frame.getByRole('button', { name: '記一筆' }).click()
+          const form = frame.getByRole('dialog', { name: '記一筆花費' })
+          const cancel = form.getByRole('button', { name: '取消' })
+          await cancel.waitFor()
+          const [ink, ground] = await cancel.evaluate((el) => {
+            const box = el.closest('[role="dialog"]') ?? el
+            return [getComputedStyle(el).color, getComputedStyle(box).backgroundColor]
+          })
+          assert(ink !== ground, `${look}: 取消 is ${ink} on ${ground}`)
+          await cancel.click()
+          await form.waitFor({ state: 'hidden' })
           await frame.getByRole('button', { name: '伏見稻荷大社' }).click()
           await frame.getByRole('button', { name: '京都旅行' }).click()
           await row.waitFor()

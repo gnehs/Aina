@@ -1,6 +1,7 @@
 import './base.css'
 import './Overlay.css'
 import { Popover as Base, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
+import { Opened } from './Over'
 import type { PopoverProps } from './types'
 
 export function Popover({ trigger, open, onOpenChange, title, children }: PopoverProps) {
@@ -9,7 +10,7 @@ export function Popover({ trigger, open, onOpenChange, title, children }: Popove
       {trigger ? <PopoverTrigger render={trigger} /> : null}
       <PopoverContent className="aina-popover" align="start">
         {title ? <PopoverTitle className="aina-popover-title">{title}</PopoverTitle> : null}
-        {children}
+        <Opened>{children}</Opened>
       </PopoverContent>
     </Base>
   )

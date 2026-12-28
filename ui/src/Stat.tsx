@@ -9,7 +9,10 @@ import { pageLook } from './look'
 import { text } from './text'
 import type { ProgressProps, StatProps } from './types'
 
-/** With a look, a figure is set as in print: the number, with its unit and currency sign a size smaller. */
+/**
+ * With a look, a figure is set as in print: the number, with its unit and currency sign a size smaller. The space
+ * between them stays in the text, for whoever copies it or hears it, and the margin is what shows.
+ */
 function Figure({ children }: { children: string }) {
   if (!pageLook() || !/\d/.test(children)) return children
   const parts = children.split(/([\d.,:/+−-]*\d[\d.,:/+−-]*)/).filter((p) => p.trim())
@@ -19,7 +22,9 @@ function Figure({ children }: { children: string }) {
     ) : (
       // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text, always in this order
       <small key={i} data-side={i ? 'after' : 'before'}>
+        {i && part.startsWith(' ') ? <span> </span> : null}
         {part.trim()}
+        {!i && part.endsWith(' ') ? <span> </span> : null}
       </small>
     ),
   )

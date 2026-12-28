@@ -765,10 +765,10 @@
       margin-top: 32px;
     }
     @media (min-width: 720px) {
-      .aina-page {
+      body {
         --aina-sheet: 45cqi;
       }
-      .aina-page:has(> .aina-nav) {
+      body:has(.aina-page > .aina-nav) {
         --aina-sheet: 30cqi;
       }
       .aina-page > .aina-main {
@@ -782,8 +782,7 @@
         padding: 0 clamp(28px, 4.5vw, 64px) 0 0;
         align-content: start;
       }
-      /* Dialogs stand here in the document too, and cover the whole screen. */
-      .aina-main > :not(.aina-backdrop, .aina-dialog, :has(> .aina-dialog)) {
+      .aina-main > * {
         grid-column: 2;
         min-width: 0;
         max-width: 760px;
@@ -820,7 +819,7 @@
   }
   :root[data-aina-look="poster"][data-aina-density="compact"] {
     @media (min-width: 720px) {
-      .aina-main > :not(.aina-backdrop, .aina-dialog, :has(> .aina-dialog)) {
+      .aina-main > * {
         max-width: 900px;
       }
       .aina-lead {
@@ -958,10 +957,10 @@
   }
   :root[data-aina-look="poster"][data-aina-density="compact"] {
     @media (min-width: 720px) {
-      .aina-page {
+      body {
         --aina-sheet: clamp(300px, 36cqi, 520px);
       }
-      .aina-page:has(> .aina-nav) {
+      body:has(.aina-page > .aina-nav) {
         --aina-sheet: 24cqi;
       }
     }

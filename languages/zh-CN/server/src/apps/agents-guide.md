@@ -339,7 +339,7 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
   - `style` 一定要写：`tool`、`story` 或 `poster`。`density` 可以写 `compact` 或 `roomy`，不写是一般。
   - `color` 的名称和“封面”的一样，不能填色码。不写就用 `cover.color`，两个都没写由 Aina 挑一个固定的。
   - 选好之后不要自己写颜色、字级和间距。换 `look`，整个 APP 会一起变。
-  - 没有 `look` 的旧 APP 维持原本的样子。加上去视图会变，用户要改样子时才加。
+  - 没有 `look` 的旧 APP 维持原本的样子。加上去版面会变，用户要改样子时才加。
   - 上线后才换。`aina-dev` 用的是最近一次构建成功的版本的 `look`，改了要先推送。
 - 图标：按钮和动作用 `import { Plus } from 'lucide-react'`；代表一个东西（分类、地点、列表的一行）用 `<AinaIcon name="map-point" />`，从 `@aina/ui` 引用，名称和项目图标相同。直接放进组件，不用给大小。图标和里面的线不要用 `opacity` 变淡，改用 `var(--aina-icon)`。
 - 自己的 CSS 用 `--aina-` 变量：`--aina-ink`、`--aina-ink-muted`、`--aina-paper`、`--aina-line`、`--aina-accent`、`--aina-danger`、`--aina-space-1` 到 `5`、`--aina-radius-s`、`m`、`l`。深色会自己换。class 不要用 `aina-` 开头。

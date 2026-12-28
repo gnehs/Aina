@@ -8,6 +8,7 @@ import {
   MenuTrigger,
 } from '@ui-sdk/react/menu'
 import type { ReactNode } from 'react'
+import { Opened } from './Over'
 import type { MenuItemProps, MenuProps } from './types'
 
 export function Menu({ trigger, children }: MenuProps) {
@@ -15,7 +16,7 @@ export function Menu({ trigger, children }: MenuProps) {
     <Base>
       <MenuTrigger render={trigger} />
       <MenuContent className="aina-menu" align="end">
-        {children}
+        <Opened>{children}</Opened>
       </MenuContent>
     </Base>
   )

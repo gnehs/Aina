@@ -1,6 +1,6 @@
 import './base.css'
 import './Layout.css'
-import { useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton } from './Button'
 import { Dialog } from './Dialog'
 import { Close } from './glyphs'
@@ -12,16 +12,10 @@ export function Aside({ children }: AsideProps) {
   return <div className="aina-aside">{children}</div>
 }
 
-/** Where a page with an Aside puts it beside the rest (Layout.css). */
-const wide = () => matchMedia('(min-width: 1000px)')
-const watch = (on: () => void) => {
-  const media = wide()
-  media.addEventListener('change', on)
-  return () => media.removeEventListener('change', on)
-}
-
+/** Beside the rest where Layout.css has room for an Aside there. */
 export function Detail(props: DetailProps) {
-  const roomy = useSyncExternalStore(watch, () => wide().matches)
+  // It stays what it was opened as: one drawn anew where a tablet is turned would lose what was typed in it.
+  const [roomy] = useState(() => matchMedia('(min-width: 1000px)').matches)
   const look = pageLook()
   if (look && look !== 'poster' && roomy) return <Beside {...props} />
   const { onClose, ...rest } = props
@@ -38,17 +32,25 @@ function Beside({ title, description, onClose, children }: DetailProps) {
   close.current = onClose
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // The one that ends a word half typed with an input method is not for this either.
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
       if (e.target instanceof Element && e.target.closest(overlay)) return
       close.current()
     }
     addEventListener('keydown', key)
     return () => removeEventListener('keydown', key)
   }, [])
-  // Closed from inside, the focus goes back to what opened it. A layout effect still finds it in the page.
+  // Closed from inside, the focus goes back to where it last was outside: what opened it, or the row looked at
+  // after that. A layout effect still finds it in the page.
   useLayoutEffect(() => {
-    const [opener, here] = [document.activeElement, box.current]
+    const here = box.current
+    let opener = document.activeElement
+    const moved = (e: FocusEvent) => {
+      if (e.target instanceof Element && !here?.contains(e.target) && !e.target.closest(overlay)) opener = e.target
+    }
+    addEventListener('focusin', moved)
     return () => {
+      removeEventListener('focusin', moved)
       if (here?.contains(document.activeElement) && opener instanceof HTMLElement) opener.focus()
     }
   }, [])

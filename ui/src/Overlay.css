@@ -371,7 +371,7 @@
   :root[data-aina-look="poster"] {
     @media (min-width: 720px) {
       /* The sheet stays whole: what is asked stands on the other side. */
-      .aina-page > .aina-main .aina-dialog {
+      body > .aina-dialog {
         left: var(--aina-sheet);
       }
     }

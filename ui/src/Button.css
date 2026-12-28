@@ -197,8 +197,8 @@
 
   /* ---- With a look (docs/decisions/83) ---- */
   :root[data-aina-look] {
-    .aina-section > :is(button, .aina-button) {
-      justify-self: start;
+    :is(.aina-main, .aina-section) > :is(button, .aina-button) {
+      place-self: start;
     }
   }
   .aina-detail header .aina-icon-button {
