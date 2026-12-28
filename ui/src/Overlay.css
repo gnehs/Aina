@@ -86,20 +86,17 @@
   /* With a button to close it, the title and that button stay at the top while the rest scrolls under. */
   .aina-dialog:has(> .aina-dialog-close) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    /* One column, with the button at the end of the title's row, and not a rule for `> *`: see web/styles.ts. */
+    grid-template-columns: minmax(0, 1fr);
     padding-top: 0;
-    & > * {
-      grid-column: 1 / -1;
-    }
     & > .aina-dialog-title,
     & > .aina-dialog-close {
       position: sticky;
       z-index: 1;
       top: 0;
-      grid-row: 1;
+      grid-area: 1 / 1;
     }
     & > .aina-dialog-title {
-      grid-column: 1 / -1;
       margin-inline: calc(-1 * var(--aina-pad));
       padding: 20px 60px 8px var(--aina-pad);
       background: var(--aina-paper-raised);
@@ -108,8 +105,7 @@
       }
     }
     & > .aina-dialog-close {
-      grid-column: 2;
-      align-self: start;
+      place-self: start end;
       /* As far down once the title sticks as before. */
       top: 16px;
       margin: 16px -8px 0 0;

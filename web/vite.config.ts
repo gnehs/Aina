@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 import { icons } from './icons'
 import { words } from './languages'
+import { styles } from './styles'
 
 const backend = process.env.AINA_BACKEND ?? 'http://localhost:3000'
 
@@ -48,7 +49,8 @@ function precompress(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [words(), icons(join(import.meta.dirname, 'src')), react(), precompress()],
+  plugins: [words(), icons(join(import.meta.dirname, 'src')), react(), styles.plugin, precompress()],
+  css: { postcss: { plugins: [styles.postcss] } },
   build: { target: 'es2023' },
   server: {
     port: 5173,
