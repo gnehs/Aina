@@ -211,10 +211,14 @@ test('a guest gets a smaller one of the files their link shows, and of no others
 
 describe('an app', () => {
   test('its page gets a smaller one of what it may read, and nothing of the rest', async () => {
-    // A HEIC is never finished here.
+    // A HEIC is finished when the test says.
+    const slow = Promise.withResolvers<void>()
     const s = serveWorld({
       pictures: {
-        make: (owner, job) => (readFileSync(job.from).equals(heic) ? new Promise(() => {}) : make(owner, job)),
+        make: async (owner, job) => {
+          if (readFileSync(job.from).equals(heic)) await slow.promise
+          return make(owner, job)
+        },
         timing: { waitMs: 5_000 },
       },
     })
@@ -250,17 +254,11 @@ describe('an app', () => {
     expect(await answer(await get(secret.id))).toEqual(nothing)
     // The signature is asked for first, whatever the size.
     expect((await s.fetch(`${page.fileUrl(own.id, 0).replace(/\/\d{13,15}\//, '/1/')}?size=small`)).status).toBe(404)
-    // A picture still being made: asked again, under the headers of the app's files and readable by its page.
-    const coming = await get((await send('own.heic', heic)).id)
-    const address = new URL(coming.url)
-    expect(redirected(coming)).toEqual({
-      status: 307,
-      location: `${address.pathname}${address.search}`,
-      cache: 'private, no-store',
-    })
-    for (const name of [...guards, 'access-control-allow-origin']) {
-      expect([name, coming.headers.get(name)]).toEqual([name, allowed.headers.get(name)])
-    }
+    // No redirect works on an app's page, so its request stays open past the wait and gets the picture.
+    const late = (await send('own.heic', heic)).id
+    setTimeout(slow.resolve, 7_000)
+    const held = await get(late)
+    expect([held.status, held.headers.get('content-type')]).toEqual([200, 'image/webp'])
     await s.close()
   })
 })

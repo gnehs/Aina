@@ -428,7 +428,7 @@ export function createAppSite(deps: {
           : // Version 0 is the current one: a cell of a database names a file and no version.
             deps.files.serve(now.session, now.app.projectId, file.data, wanted.version || null)
       }
-      return fileAnswer(request, find, { pictures: deps.pictures, project, asker })
+      return fileAnswer(request, find, { pictures: deps.pictures, project, asker, holds: true })
     }
 
     if (get && what === 'map') {

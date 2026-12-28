@@ -142,7 +142,16 @@ export type FileAnswer = Response | (() => Promise<Response>)
 export function fileAnswer(
   request: Request,
   find: () => Found | null,
-  from: { readonly pictures: PictureCache; readonly project: ProjectId; readonly asker: string },
+  from: {
+    readonly pictures: PictureCache
+    readonly project: ProjectId
+    readonly asker: string
+    /**
+     * The page cannot follow a redirect: Chromium refuses every one under an app's Connection-Allowlist. Its
+     * one request waits twice instead, which still ends before a quiet request is dropped (main.ts).
+     */
+    readonly holds?: boolean
+  },
 ): FileAnswer {
   const file = find()
   if (!file) return fileNotFound()
@@ -152,13 +161,15 @@ export function fileAnswer(
   const original = (found: Found) => fileResponse(request, found, { inline, link: false })
   if (!size) return original(file)
   return async () => {
-    const { pictures, project, asker } = from
-    const got = await pictures.get({ project, asker, original: file, size, left: request.signal })
+    const { pictures, project, asker, holds } = from
+    const ask = () => pictures.get({ project, asker, original: file, size, left: request.signal })
+    let got = await ask()
+    if (holds && got.kind === 'coming' && needsSmaller(file.mime)) got = await ask()
     // Asked again: the picture took its time, and access may have been taken back meanwhile.
     const now = find()
     if (!now) return fileNotFound()
     // The original would stay broken on the page, so the page is left waiting instead.
-    if (got.kind === 'coming' && needsSmaller(now.mime)) return askAgain(request)
+    if (!holds && got.kind === 'coming' && needsSmaller(now.mime)) return askAgain(request)
     return original(
       got.kind === 'picture' && now.sha256 === file.sha256
         ? { ...got.picture, ...(now.still && { still: now.still }) }
