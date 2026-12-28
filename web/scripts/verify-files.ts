@@ -35,8 +35,10 @@ import {
   lookAgain,
   must,
   type Outcome,
+  pullSheet,
   readAgain,
   removeSamples,
+  sheetRests,
   signUp,
   startWorkspace,
   tool,
@@ -601,8 +603,12 @@ async function lookedAt(port: number) {
     await image.waitFor()
     await checkNoOverflow(m, '.preview')
     await shot(m, 'mobile-preview')
-    await m.goBack()
+    const preview = m.locator('.preview')
+    await pullSheet(m, preview, 0.15)
+    await sheetRests(preview)
+    await pullSheet(m, preview, 0.3, { at: 300 })
     await image.waitFor({ state: 'hidden' })
+    assert(!m.url().includes('file='), `the picture is still in the address: ${m.url()}`)
     await list.getByRole('button', { name: '「住宿確認.pdf」的動作' }).tap()
     await m.getByRole('menuitem', { name: '詳細資訊' }).tap()
     const drawer = m.getByRole('dialog', { name: '詳細資訊' })

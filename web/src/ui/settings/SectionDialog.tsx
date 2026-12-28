@@ -1,7 +1,8 @@
 import '../../styles/auth.css'
 import '../../styles/settings.css'
 import { AinaIcon } from '@aina/ui'
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
+import { DialogBackdrop, DialogClose, DialogTitle } from '@ui-sdk/react/dialog'
 import { Fragment, type ReactNode, useEffect, useRef } from 'react'
 import { backToSettingsList, closeSettings } from '../../state/router'
 import { text } from '../../text'
@@ -53,7 +54,7 @@ export function SectionDialog<Id extends string>({
   const listOnly = !wide && listed
 
   /** Whoever opened it with the keys goes on from the section it shows. Anyone else is not shown a ring for it. */
-  const byKeyboard = document.activeElement?.matches(':focus-visible') ?? false
+  const byKeyboard = document.activeElement?.matches(':focus-visible:not(.settings, .settings *)') ?? false
 
   const body = useRef<HTMLDivElement>(null)
   const nav = useRef<HTMLElement>(null)
@@ -75,9 +76,9 @@ export function SectionDialog<Id extends string>({
 
   if (!shown) return null
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? undefined : closeSettings())}>
+    <SheetDialog open={open} onOpenChange={(next) => (next ? undefined : closeSettings())}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent
+      <SheetContent
         className="aina-dialog settings"
         data-shows={listOnly ? 'list' : 'section'}
         initialFocus={byKeyboard ? (listOnly ? '.settings-link' : '[aria-current]') : 'content'}
@@ -136,7 +137,7 @@ export function SectionDialog<Id extends string>({
         <DialogClose className="aina-icon-button settings-close" type="button" aria-label={text.settings.close}>
           <AinaIcon name="close" />
         </DialogClose>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }

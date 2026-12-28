@@ -24,7 +24,9 @@ import {
   createScript,
   dismissToasts,
   must,
+  pullSheet,
   removeSamples,
+  sheetRests,
   signUp,
   startWorkspace,
   tool,
@@ -1024,6 +1026,26 @@ async function seenByOthers(port: number) {
 async function onPhone(port: number) {
   const { step, BASE, browser, page, context, nodes, projectId, at, stored } = await desk('手機', port)
   await filed(page, { 旅行: [name, '新家裝潢'], 工作: [], 戶外: ['週末露營', '東京出差'] })
+
+  await step(page, '手機：搜尋打字時不變高，往下拖就關', async () => {
+    const phone = await open(browser, { mobile: true, state: await context.storageState() })
+    const p = phone.page
+    await p.goto(at(nodes.doc ?? ''))
+    await p.getByRole('button', { name: '打開側邊欄' }).tap()
+    await p.getByRole('button', { name: /^搜尋/ }).first().tap()
+    const palette = p.getByRole('dialog', { name: '搜尋' })
+    await sheetRests(palette)
+    const tall = (await palette.boundingBox())?.height
+    await palette.getByRole('combobox').fill('沒有這種東西')
+    await palette.getByText('找不到「沒有這種東西」').waitFor()
+    assert((await palette.boundingBox())?.height === tall, 'it changes its height while someone types')
+    await shot(p, 'palette-phone')
+    await pullSheet(p, palette, 0.15)
+    await sheetRests(palette)
+    await pullSheet(p, palette, 0.3)
+    await palette.waitFor({ state: 'hidden' })
+    await phone.context.close()
+  })
 
   await step(page, '區段：手機長按拖到別的區段', async () => {
     const phone = await open(browser, { mobile: true, state: await context.storageState() })

@@ -1,4 +1,5 @@
-import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/react/dialog'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
+import { DialogBackdrop } from '@ui-sdk/react/dialog'
 import { useRef, useState } from 'react'
 import '../../styles/import.css'
 import { notify } from '../../state/feedback'
@@ -34,22 +35,24 @@ export default function ImportDialog() {
   if (!shown) return null
 
   return (
-    <Dialog
+    <SheetDialog
       open={request !== null}
-      dismissible={!writing}
       closeOnOutsidePress={false}
-      onOpenChange={(open) => {
-        if (!open && request) void giveUp(request)
+      onOpenChange={(open, details) => {
+        if (open || !request) return
+        // Not with `dismissible`, for the reason said in GuardedDialog.
+        if (writing && ['escape-key', 'swipe', 'back'].includes(details.reason)) details.cancel()
+        else void giveUp(request)
       }}
     >
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog import" initialFocus="content">
+      <SheetContent className="aina-dialog import" initialFocus="content">
         {shown.target.kind === 'new' ? (
           <NewImport key={shown.key} request={shown} into={shown.target} onWriting={setWriting} />
         ) : (
           <IntoDatabase key={shown.key} request={shown} target={shown.target} onWriting={setWriting} />
         )}
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }

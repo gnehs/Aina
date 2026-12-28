@@ -738,6 +738,21 @@
     opacity: 0;
     scale: 0.98;
   }
+
+  /* On a phone it comes from below and goes back there under a finger. ui-sdk moves it. */
+  &[data-presentation="sheet"] {
+    position: relative;
+    inset: auto;
+    margin: 0;
+    opacity: 1;
+    scale: none;
+    transition: none;
+
+    /* At its first line a finger goes on to the sheet. */
+    & pre {
+      overscroll-behavior: auto;
+    }
+  }
 }
 
 .preview-head {

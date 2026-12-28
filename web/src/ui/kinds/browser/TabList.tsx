@@ -1,6 +1,7 @@
 import { AinaIcon, IconButton } from '@aina/ui'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
 /** All tabs on a phone, where a row of them has no room. */
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
+import { DialogBackdrop, DialogClose, DialogTitle, DialogTrigger } from '@ui-sdk/react/dialog'
 import { useState } from 'react'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
@@ -81,12 +82,12 @@ export function TabList({
     </ul>
   )
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <SheetDialog open={open} onOpenChange={setOpen}>
       <DialogTrigger className="aina-icon-button browser-count" aria-label={t.tabCount(row.length)}>
         <span aria-hidden="true">{row.length}</span>
       </DialogTrigger>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="browser-list">
+      <SheetContent className="browser-list">
         <header>
           <DialogTitle className="browser-list-title">{t.tabCount(row.length)}</DialogTitle>
           {canAdd ? (
@@ -117,7 +118,7 @@ export function TabList({
           })}
           {own.length ? list(own, null) : null}
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }

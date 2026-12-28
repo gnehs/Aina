@@ -854,6 +854,16 @@
     opacity: 0;
   }
 
+  /* It comes from below and goes back there under a finger. ui-sdk moves it. */
+  &[data-presentation="sheet"] {
+    position: relative;
+    inset: auto;
+    inline-size: 100%;
+    block-size: 100dvh;
+    opacity: 1;
+    transition: none;
+  }
+
   & header {
     display: flex;
     align-items: center;

@@ -400,6 +400,18 @@
     max-height: 100dvh;
     border: 0;
     border-radius: 0;
+
+    /* The whole screen, of which a keyboard takes its part. It can be pulled down without a bar that says so. */
+    &[data-presentation="sheet"] {
+      height: var(--available-height, 100dvh);
+      &::before {
+        content: none;
+      }
+      /* It comes once the file is read. At its top a finger goes on to the sheet. */
+      & .import-body {
+        overscroll-behavior: auto;
+      }
+    }
   }
 
   .import-head,

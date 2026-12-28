@@ -1,7 +1,8 @@
 import { AinaIcon, Button } from '@aina/ui'
 import { noAutofill } from '@aina/ui/no-autofill'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
 import { Command, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { DialogBackdrop, DialogTitle } from '@ui-sdk/react/dialog'
 import { type ReactNode, useEffect, useState } from 'react'
 import { api } from '../api/client'
 import { failureOf } from '../api/failure'
@@ -240,9 +241,9 @@ export function CommandPalette() {
     !createItems.length
 
   return (
-    <Dialog open={open} onOpenChange={(o) => setPanel('palette', o)}>
+    <SheetDialog open={open} onOpenChange={(o) => setPanel('palette', o)}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="aina-dialog palette" initialFocus="auto">
+      <SheetContent className="aina-dialog palette" initialFocus="auto">
         <DialogTitle className="visually-hidden">{text.palette.title}</DialogTitle>
         <Command
           onAction={(v) => void run(v)}
@@ -401,7 +402,7 @@ export function CommandPalette() {
             ) : null}
           </CommandList>
         </Command>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }

@@ -1758,6 +1758,26 @@ textarea:where(:not([class*="aina-"])) {
   width: min(620px, calc(100vw - 24px));
   padding: 0;
   transition: none;
+
+  /* As tall for one result as for twenty, so that its field stays where it is while someone types. */
+  &[data-presentation="sheet"] {
+    width: 100%;
+    height: min(92dvh, var(--available-height, 92dvh));
+    padding-top: 18px;
+    overflow: hidden;
+
+    & > .command {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+    & .command-list {
+      flex: 1;
+      min-height: 0;
+      max-height: none;
+      padding-bottom: max(8px, env(safe-area-inset-bottom));
+    }
+  }
 }
 
 .command-search {

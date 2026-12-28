@@ -1,5 +1,6 @@
 import { AinaIcon, ButtonLink, IconButton, Loading } from '@aina/ui'
-import { Dialog, DialogBackdrop, DialogContent, DialogTitle } from '@ui-sdk/react/dialog'
+import { SheetContent, SheetDialog } from '@aina/ui/sheet'
+import { DialogBackdrop, DialogTitle } from '@ui-sdk/react/dialog'
 import { type KeyboardEvent, type ReactNode, useEffect, useState } from 'react'
 import { contentUrl } from '../../api/address'
 import type { ProjectId } from '../../domain'
@@ -55,9 +56,9 @@ export function Preview({
   }
 
   return (
-    <Dialog open={file !== null || missing} onOpenChange={(o) => !o && onClose()}>
+    <SheetDialog open={file !== null || missing} onOpenChange={(o) => !o && onClose()}>
       <DialogBackdrop className="aina-backdrop" />
-      <DialogContent className="preview" initialFocus="content" onKeyDown={onKeyDown}>
+      <SheetContent className="preview" initialFocus="content" onKeyDown={onKeyDown}>
         <header className="preview-head">
           <DialogTitle className="preview-title">
             {missing || !shown ? (
@@ -111,8 +112,8 @@ export function Preview({
             <Content key={url} file={shown} url={url} />
           ) : null}
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </SheetDialog>
   )
 }
 

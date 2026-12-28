@@ -16,7 +16,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, type CDPSession, chromium, type Locator, type Page } from 'playwright'
-import { atRest, pressableHeight, removeSamples } from './harness'
+import { atRest, dismissToasts, pressableHeight, pullSheet, removeSamples, sheetRests } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -492,7 +492,23 @@ try {
       false,
     )
     await shot(m, 'mobile-dark-database')
+    await dismissToasts(m)
+    await pullSheet(m, sheet, 0.15)
+    await sheetRests(sheet)
+    // While it is written nothing takes it away, and it comes back from under the screen.
+    let write = () => {}
+    const asked = new Promise<void>((resolve) => {
+      write = resolve
+    })
+    await m.route('**/api/actions/import.run', async (route) => {
+      await asked
+      await route.continue()
+    })
     await sheet.getByRole('button', { name: '匯入', exact: true }).tap()
+    await sheet.getByText('正在匯入').waitFor()
+    await pullSheet(m, sheet, 0.8)
+    await sheetRests(sheet)
+    write()
     await m.waitForURL(/\/n\//)
     await sheet.waitFor({ state: 'hidden' })
     await m.getByRole('button', { name: '詳細資訊' }).tap()

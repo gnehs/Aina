@@ -16,8 +16,10 @@ import {
   checkIconsOpaque,
   checkTabJoined,
   createScript,
+  pullSheet,
   removeSamples,
   setupLink,
+  sheetRests,
   startServer,
   stopServer,
 } from './harness'
@@ -371,7 +373,9 @@ try {
     }
     const phone = await pageFor({ width: 390, height: 760 })
     await phone.locator('.browser-count').click()
-    const rows = phone.locator('.browser-list li strong')
+    const tabs = phone.locator('.browser-list')
+    await sheetRests(tabs)
+    const rows = tabs.locator('li strong')
     await until(phone, 'three tabs', async () => (await rows.allInnerTexts()).join() === '市集,書店,燈具')
     const grips = phone.locator('.browser-list-grip')
     const from = await grips.nth(2).boundingBox()
@@ -387,6 +391,11 @@ try {
     await until(phone, 'moved down by keys', async () => (await rows.allInnerTexts()).join() === '市集,燈具,書店')
     assert(await grip.evaluate((el) => el === document.activeElement), 'the focus was lost on the way down')
     await both(phone, 'phone')
+    await pullSheet(phone, tabs, 0.15)
+    await sheetRests(tabs)
+    await pullSheet(phone, tabs, 0.3)
+    await tabs.waitFor({ state: 'hidden' })
+    await phone.locator('.browser-count').click()
     await phone.getByRole('button', { name: '關閉分頁清單' }).click()
     await phone.getByRole('button', { name: '更多' }).click()
     await phone.getByRole('menuitemradio', { name: '自動' }).waitFor()

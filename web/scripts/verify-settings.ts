@@ -16,7 +16,18 @@
 import { join } from 'node:path'
 import type { Page } from 'playwright'
 import { startIdp } from '../../server/src/testing/idp'
-import { assert, call, checkIconsOpaque, checkNoOverflow, createScript, dismissToasts, startWorkspace } from './harness'
+import {
+  assert,
+  call,
+  checkIconsOpaque,
+  checkNoOverflow,
+  createScript,
+  dismissToasts,
+  drawFinger,
+  pullSheet,
+  sheetRests,
+  startWorkspace,
+} from './harness'
 import { openSettings, settingsDialog } from './settings'
 
 const REPO = new URL('../..', import.meta.url).pathname
@@ -474,6 +485,45 @@ async function onPhone(port: number) {
     await projectRow(phone.page, '小安的帳本').click()
     await checkNoOverflow(phone.page, '.settings-body')
     await shot(phone.page, 'usage-mobile-dark')
+    await phone.context.close()
+  })
+
+  await step(page, '手機：整頁的設定往下拖就關，捲到一半是捲內容，有沒儲存的先問', async () => {
+    const phone = await open(browser, { mobile: true, state: await page.context().storageState() })
+    const p = phone.page
+    const dialog = settingsDialog(p)
+    await p.goto(BASE)
+    await p.getByRole('button', { name: '打開側邊欄' }).tap()
+    await p.getByRole('button', { name: /^帳號選單/ }).tap()
+    await p.getByRole('menuitem', { name: '設定' }).tap()
+    await dialog.waitFor()
+    await sheetRests(dialog)
+    const box = await dialog.boundingBox()
+    assert(box?.y === 0 && box.width === 390 && box.height === 844, `not the whole screen: ${JSON.stringify(box)}`)
+    const list = dialog.locator('.settings-side')
+    const from = await list.evaluate((el) => {
+      el.scrollTo(0, el.scrollHeight)
+      return el.scrollTop
+    })
+    assert(from > 40, `the list scrolls only ${from}px`)
+    await drawFinger(p, 150, [300, 700])
+    await sheetRests(dialog)
+    assert((await list.evaluate((el) => el.scrollTop)) < from, 'the list did not scroll')
+
+    await openSettings(p, '登入和 SSO')
+    const field = dialog.locator('.settings-body input:not([type=checkbox], [readonly]):visible').first()
+    const typed = `${await field.inputValue()}x`
+    await field.fill(typed)
+    await pullSheet(p, dialog, 0.8)
+    const question = p.getByRole('alertdialog')
+    await question.getByRole('button', { name: '取消' }).tap()
+    await question.waitFor({ state: 'hidden' })
+    await sheetRests(dialog)
+    assert((await field.inputValue()) === typed, 'what was typed is gone')
+    await pullSheet(p, dialog, 0.3)
+    await question.getByRole('button', { name: '捨棄' }).tap()
+    await dialog.waitFor({ state: 'hidden' })
+    assert(!p.url().includes('/admin'), `still at ${p.url()}`)
     await phone.context.close()
   })
 }
