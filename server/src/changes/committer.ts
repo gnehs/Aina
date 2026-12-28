@@ -456,7 +456,6 @@ export function commit<T>(
       if (!written || !table.searchOf) continue
       const words = after ? table.searchOf(after) : null
       const node = after ? table.nodeOf(after) : null
-      // Taking a row out of the index reads all of the index, so a write that leaves its text alone stays out of it.
       if (before && after && table.searchOf(before) === words && table.nodeOf(before) === node) continue
       indexed.push({ table: table.name, key, node, text: words })
     }
