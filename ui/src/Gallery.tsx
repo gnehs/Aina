@@ -3,6 +3,7 @@ import './Gallery.css'
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Close, Picture } from './glyphs'
 import { Image } from './Image'
+import { sized } from './sized'
 import { text } from './text'
 import type { GalleryImage, GalleryProps } from './types'
 
@@ -17,7 +18,7 @@ function Slide({ image }: { image: GalleryImage }) {
         {t.failed(image.alt ?? '')}
       </p>
     )
-  return <img src={image.src} alt={image.alt ?? ''} loading="lazy" onError={() => setFailed(true)} />
+  return <img src={sized(image.src, 'large')} alt={image.alt ?? ''} loading="lazy" onError={() => setFailed(true)} />
 }
 
 /** The big view: one picture to a screen, swiped sideways, in the browser's own modal dialog. */
@@ -128,7 +129,7 @@ export function Gallery({ label, images, empty }: GalleryProps) {
               aria-label={t.open(image.alt || t.position(i + 1, all.length))}
               onClick={() => setOpen(i)}
             >
-              <Image src={image.src} alt="" ratio="1/1" />
+              <Image src={sized(image.src, 'small')} alt="" ratio="1/1" />
             </button>
             {image.caption ? <div className="aina-gallery-caption">{image.caption}</div> : null}
           </li>

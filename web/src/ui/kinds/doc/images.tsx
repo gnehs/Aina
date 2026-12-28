@@ -246,7 +246,7 @@ export function PicturePicker({
                   onClose()
                 }}
               >
-                <img src={contentUrl(projectId, f.id, f.version)} alt="" loading="lazy" />
+                <img src={`${contentUrl(projectId, f.id, f.version)}?size=small`} alt="" loading="lazy" />
               </button>
             </li>
           ))}

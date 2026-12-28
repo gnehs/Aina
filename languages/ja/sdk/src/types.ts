@@ -304,8 +304,11 @@ export interface Sdk {
    * ファイルのURL。<img src>、<video src>、<a href>にそのまま使えます。FileInfoか、ファイル列をlinks()で分解した1件を渡します。
    * 画像、動画、音声、PDFはそのまま表示されます。それ以外（SVGとHTMLを含む）は必ずダウンロードになります。
    * URLには期限があります。使うたびに呼び、保存しないでください。
+   * 写真にはsizeを指定します。smallは長辺640まで（グリッドや一覧）、largeは2560まで（1枚を見るとき）。向きを直し、
+   * 撮影場所を含まないWebPになるので、iPhoneのHEICも表示できます。GIF、動く画像、もともと小さいものと作れないものは
+   * 元のファイルのままです。downloadはいつも元のファイルです。
    */
-  fileUrl(file: { id: string; version?: number }, options?: { download?: boolean }): string
+  fileUrl(file: { id: string; version?: number }, options?: { download?: boolean; size?: 'small' | 'large' }): string
   /**
    * このアプリのバックエンド（apps/<名前>/server/index.ts）を呼び出し、標準のResponseを返します。pathは/api/で始まるパスです。
    * 例：api('/api/albums?page=2')。Cookieはありません。バックエンドに届くヘッダーは、accept、accept-language、content-type、range、

@@ -227,6 +227,7 @@ await database(trip).writeTables([
 | 列出，并自动更新 | `useFiles({ folder: '照片' })` |
 | 改名、删除 | `files.rename(id, name)`、`files.remove(id)` |
 | 显示一张 | `<Image src={fileUrl(photo)} alt={photo.name} />`，从 `@aina/ui` 引用。很多张用 `Gallery` |
+| 自己写 `<img>` 放照片 | `fileUrl(photo, { size: 'small' })`，看大图用 `large`。`Image` 和 `Gallery` 自己会挑 |
 | 下载 | `<ButtonLink href={fileUrl(photo, { download: true })}>下载</ButtonLink>` |
 
 选照片、上传、写进一行，再列出来：

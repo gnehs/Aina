@@ -418,7 +418,7 @@ const words = {
     ) =>
       why === 'crashed'
         ? `检查子进程有没有关住时，子进程没有响应（${detail}）。下次用到时会再检查一次，在那之前不处理任何内容。`
-        : `已停用导入、导出、APP 构建、SQL、公式计算、文档的 Markdown 和换头像，其他功能照常。原因：${
+        : `已停用导入、导出、APP 构建、SQL、公式计算、文档的 Markdown、换头像、图片缩略图和 HEIC，其他功能照常。原因：${
             {
               no_seccomp: '主机的内核没有 seccomp。请换成编入了 CONFIG_SECCOMP_FILTER 的内核，或把 Aina 装在虚拟机里',
               seccomp_refused: `容器不准子进程加上自己的 seccomp 限制（错误码 ${detail}）。请拿掉 compose.yaml 里自定义的 seccomp 设置，用 Docker 内置的`,

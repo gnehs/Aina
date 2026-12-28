@@ -4,8 +4,9 @@ import { flushSync } from 'react-dom'
 import { type Column, isBlank, type TableRow } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
+import { FileIcon } from '../../files/fileIcon'
 import { type LaidProps, titleOf } from './laid'
-import { FileThumb, filesIn, isPicture, pictureUrl } from './linked'
+import { FileThumb, filesIn, isPicture, Pictured, pictureUrl } from './linked'
 import { CellContent } from './values'
 
 const GAP = 14
@@ -129,7 +130,7 @@ function Card({
       {cover ? (
         <span className="db-cover">
           {picture ? (
-            <img src={pictureUrl(projectId, picture)} alt="" loading="lazy" decoding="async" draggable={false} />
+            <Pictured src={pictureUrl(projectId, picture)} otherwise={<FileIcon family="image" size={20} />} />
           ) : files[0] ? (
             <FileThumb projectId={projectId} file={files[0]} size={40} />
           ) : null}

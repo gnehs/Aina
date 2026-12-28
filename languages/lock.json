@@ -27,7 +27,7 @@
     "": "1dc12dc2.34b56556"
   },
   "docs/guide/ja/install.md": {
-    "": "e806ec4e.966fbd59"
+    "": "3c6636ee.4adec258"
   },
   "docs/guide/ja/terminal.md": {
     "": "a1a912a0.2a19a580"
@@ -48,16 +48,16 @@
     "": "1dc12dc2.5e189c10"
   },
   "docs/guide/zh-TW/install.md": {
-    "": "e806ec4e.0c781b3f"
+    "": "3c6636ee.dc74d128"
   },
   "docs/guide/zh-TW/terminal.md": {
     "": "a1a912a0.e2a45050"
   },
   "languages/en/sdk/src/types.ts": {
-    "": "ca801432.fdedff71"
+    "": "ee66b47b.d9e4fd0c"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "d5d98811.71795c17"
+    "": "c6f518dc.10943a5d"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.24910682"
@@ -93,10 +93,10 @@
     "": "d516158c.ac72aad5"
   },
   "languages/ja/sdk/src/types.ts": {
-    "": "ca801432.d42e0bc5"
+    "": "ee66b47b.f2d725dd"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "d5d98811.abdc023a"
+    "": "c6f518dc.763e6cee"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "e2f9ab1a.ba1e1069"
@@ -234,7 +234,7 @@
     "text.imports.lost": "515166c5.7d52c6fd",
     "text.imports.rules": "1b2088fa.576777c5",
     "text.imports.unreadable": "12fc46a4.49667bdf",
-    "text.isolate": "08cace8b.298ae9fa",
+    "text.isolate": "a55d889a.e371d0e9",
     "text.issues": "7fb70088.4408a7a9",
     "text.joins": "4c1657ad.f06d2cca",
     "text.mcp": "d51ea776.3e21d381",
@@ -440,7 +440,7 @@
     "text.imports.lost": "515166c5.1db9a80b",
     "text.imports.rules": "1b2088fa.bb97bf9c",
     "text.imports.unreadable": "12fc46a4.7139bde0",
-    "text.isolate": "08cace8b.46efc864",
+    "text.isolate": "a55d889a.eb3dc333",
     "text.issues": "7fb70088.05d498dd",
     "text.joins": "4c1657ad.436c934c",
     "text.mcp": "d51ea776.4f818f9b",

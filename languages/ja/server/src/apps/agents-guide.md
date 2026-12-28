@@ -227,6 +227,7 @@ await database(trip).writeTables([
 | 一覧の表示と自動更新 | `useFiles({ folder: '写真' })` |
 | 名前の変更、削除 | `files.rename(id, name)`、`files.remove(id)` |
 | 1枚の表示 | `<Image src={fileUrl(photo)} alt={photo.name} />`。`@aina/ui`からimportする。たくさんあるときは`Gallery` |
+| 自分で書いた`<img>`の写真 | `fileUrl(photo, { size: 'small' })`。大きく見るときは`large`。`Image`と`Gallery`は自分で選ぶ |
 | ダウンロード | `<ButtonLink href={fileUrl(photo, { download: true })}>ダウンロード</ButtonLink>` |
 
 写真を選んでアップロードし、行に書き込んで一覧に表示する例：

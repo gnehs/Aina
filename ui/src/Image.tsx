@@ -3,6 +3,7 @@ import './Image.css'
 import { useState } from 'react'
 import { cx } from './cx'
 import { Picture } from './glyphs'
+import { sized } from './sized'
 import { text } from './text'
 import type { ImageProps } from './types'
 
@@ -22,7 +23,7 @@ function Loaded({ src, alt, ratio = '4/3', className, style, onLoad, onError, ..
           loading="lazy"
           decoding="async"
           {...rest}
-          src={src ?? undefined}
+          src={src ? sized(src, 'large') : undefined}
           alt={alt}
           onLoad={(e) => {
             setState('loaded')

@@ -128,6 +128,8 @@ function Message({ title, body, children }: { title: string; body?: string; chil
 
 function Content({ file, url }: { file: Previewed; url: string }) {
   const [failed, setFailed] = useState(false)
+  // No browser but Safari draws one; the server makes a WebP of it (docs/decisions/80).
+  const heic = file.mime === 'image/heic'
   const onError = () => setFailed(true)
   const download = (
     <ButtonLink variant="primary" href={`${url}?download`} download>
@@ -135,14 +137,16 @@ function Content({ file, url }: { file: Previewed; url: string }) {
       {text.files.download}
     </ButtonLink>
   )
-  if (failed) {
+  if (failed && !heic) {
     return (
       <Message title={text.files.previewFailed} body={text.files.previewFailedBody}>
         {download}
       </Message>
     )
   }
-  if (shows.image.test(file.mime)) return <img className="preview-image" src={url} alt={file.name} onError={onError} />
+  if (shows.image.test(file.mime) || (heic && !failed)) {
+    return <img className="preview-image" src={`${url}?size=large`} alt={file.name} onError={onError} />
+  }
   if (shows.video.test(file.mime)) {
     // biome-ignore lint/a11y/useMediaCaption: these are people's own files; captions are not something Aina has
     return <video className="preview-video" src={url} controls playsInline preload="metadata" onError={onError} />

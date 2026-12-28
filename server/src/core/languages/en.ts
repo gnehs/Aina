@@ -481,7 +481,7 @@ const words = {
     ) =>
       why === 'crashed'
         ? `The child process didn’t respond while checking that child processes are confined (${detail}). The check runs again the next time one is needed, and no content is processed until then.`
-        : `Importing, exporting, building apps, SQL, formulas, Markdown in documents and changing avatars are off. Everything else works as usual. Reason: ${
+        : `Importing, exporting, building apps, SQL, formulas, Markdown in documents, changing avatars, smaller pictures and HEIC are off. Everything else works as usual. Reason: ${
             {
               no_seccomp:
                 'the host’s kernel doesn’t have seccomp. Use a kernel built with CONFIG_SECCOMP_FILTER, or install Aina in a virtual machine',

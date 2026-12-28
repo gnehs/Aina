@@ -446,7 +446,7 @@ By default, an app can connect only to Aina. If it declares other sites, such as
 
 ### Isolation of child processes
 
-Importing, exporting, building apps, SQL queries, formulas, Markdown in documents and changing avatars all handle content from other people. Aina does this work in separate processes that lock themselves in before they receive any content. They can’t open files, use the network or start programs.
+Importing, exporting, building apps, SQL queries, formulas, Markdown in documents, changing avatars, and making smaller pictures (HEIC included) all handle content from other people. Aina does this work in separate processes that lock themselves in before they receive any content. They can’t open files, use the network or start programs.
 
 Aina really tries this at every start. If the lock doesn’t hold, **these features are turned off and everything else works as usual**. The log then has a line that says “Importing, exporting, … are off” and why. Look for it with `docker compose logs aina | grep -E 'Importing, exporting|child processes are confined'`. If that prints nothing, all is well.
 

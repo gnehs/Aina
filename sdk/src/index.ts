@@ -116,7 +116,8 @@ const sdk: Sdk = {
   writeSheet: page.writeSheet,
   files,
   listFiles: page.listFiles,
-  fileUrl: (file, options = {}) => `${fileAddress(file.id, file.version)}${options.download ? '?download' : ''}`,
+  fileUrl: (file, { download, size } = {}) =>
+    `${fileAddress(file.id, file.version)}${download ? '?download' : size ? `?size=${size}` : ''}`,
   api: askBackend,
   apiUrl: apiAddress,
   mapUrl: mapAddress,

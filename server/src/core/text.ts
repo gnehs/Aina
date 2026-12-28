@@ -424,7 +424,7 @@ const words = {
     ) =>
       why === 'crashed'
         ? `檢查子程序有沒有關住時，子程序沒有回應（${detail}）。下次用到時會再檢查一次，在那之前不處理任何內容。`
-        : `已停用匯入、匯出、APP 建置、SQL、公式計算、文件的 Markdown 和換頭貼，其他功能照常。原因：${
+        : `已停用匯入、匯出、APP 建置、SQL、公式計算、文件的 Markdown、換頭貼、圖片縮圖和 HEIC，其他功能照常。原因：${
             {
               no_seccomp: '主機的核心沒有 seccomp。請換成編入了 CONFIG_SECCOMP_FILTER 的核心，或把 Aina 裝在虛擬機器裡',
               seccomp_refused: `容器不准子程序加上自己的 seccomp 限制（錯誤碼 ${detail}）。請拿掉 compose.yaml 裡自訂的 seccomp 設定，用 Docker 內建的`,

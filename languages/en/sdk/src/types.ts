@@ -330,8 +330,11 @@ export interface Sdk {
    * A file’s URL. You can put it straight into <img src>, <video src> or <a href>. Pass a FileInfo, or an item that links()
    * took from a file column. Images, video, audio and PDFs are shown. Everything else, including SVG and HTML, is always
    * downloaded. The URL expires, so call this each time you need it and don’t store the result.
+   * For photos pass size: small is at most 640 on the long side (grids, lists), large at most 2560 (viewing one). You get
+   * an upright WebP without the place it was taken, so an iPhone’s HEIC shows too. GIFs, moving pictures, ones already
+   * small and ones that can’t be made come as they are. With download it is always the original.
    */
-  fileUrl(file: { id: string; version?: number }, options?: { download?: boolean }): string
+  fileUrl(file: { id: string; version?: number }, options?: { download?: boolean; size?: 'small' | 'large' }): string
   /**
    * Calls this app’s own backend (apps/<name>/server/index.ts) and returns a standard Response. path starts with /api/,
    * such as api('/api/albums?page=2'). There are no cookies. The only headers the backend gets are accept,

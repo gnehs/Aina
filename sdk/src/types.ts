@@ -288,8 +288,10 @@ export interface Sdk {
   /**
    * 檔案的網址，可以直接放在 <img src>、<video src> 或 <a href>。可以給 FileInfo，也可以給檔案欄 links() 拆開的一筆。
    * 圖片、影片、聲音和 PDF 會直接顯示，其他的（包括 SVG 和 HTML）一律下載。網址會過期，要用時再呼叫，不要存起來。
+   * 照片給 size：small 長邊最多 640（格子、清單），large 最多 2560（看大圖）。拿到的是轉正、不帶拍攝地點的 WebP，
+   * iPhone 的 HEIC 也看得到。GIF、會動的圖、本來就很小和做不出來的給原檔。download 一律是原檔。
    */
-  fileUrl(file: { id: string; version?: number }, options?: { download?: boolean }): string
+  fileUrl(file: { id: string; version?: number }, options?: { download?: boolean; size?: 'small' | 'large' }): string
   /**
    * 呼叫這個 APP 自己的後端（apps/<名稱>/server/index.ts），回傳標準的 Response。path 是 /api/ 開頭的路徑，
    * 例如 api('/api/albums?page=2')。沒有 cookie；送給後端的標頭只留 accept、accept-language、content-type、range 和 if- 開頭的幾個，

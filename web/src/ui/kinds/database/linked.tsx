@@ -3,7 +3,7 @@ import { noAutofill } from '@aina/ui/no-autofill'
 /** Cells that hold rows of a table or files of the library: showing them, and choosing them. */
 import { isComposing } from '@ui-sdk/core'
 import { Command, CommandInput, CommandItem, CommandList } from '@ui-sdk/react/command'
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type ComponentProps, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { familyOf } from '../../../../../server/src/core/filetype'
 import {
   type CellValue,
@@ -27,11 +27,21 @@ import { FileIcon } from '../../files/fileIcon'
 import { type EditorProps, useEditing } from './editing'
 
 const t = text.database.links
-/** What a browser draws in an `img`; the server sends anything else as a download. */
-const drawable = /^image\/(png|jpeg|gif|webp|avif|bmp|x-icon)$/
+/** What an `img` can show: what a browser draws, and HEIC, which the server makes a WebP of (decision 80). */
+const drawable = /^image\/(png|jpeg|gif|webp|avif|bmp|x-icon|heic)$/
 export const isPicture = (r: Ref | undefined) => r?.file !== undefined && !r.file.gone && drawable.test(r.file.mime)
 
-export const pictureUrl = (projectId: ProjectId, r: Ref) => contentUrl(projectId, r.id, r.file?.version ?? 1)
+export const pictureUrl = (projectId: ProjectId, r: Ref) =>
+  `${contentUrl(projectId, r.id, r.file?.version ?? 1)}?size=small`
+
+/** A file's small picture, or `otherwise` when it cannot be shown. */
+export function Pictured({ src, otherwise, ...rest }: ComponentProps<'img'> & { src: string; otherwise: ReactNode }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (failed === src) return otherwise
+  return (
+    <img {...rest} src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} />
+  )
+}
 
 export const refOfFile = (f: FileInfo): Ref => ({
   id: f.id,
@@ -75,19 +85,11 @@ export function RowChips({ value, column }: { value: CellValue | undefined; colu
 }
 
 export function FileThumb({ projectId, file, size = 24 }: { projectId: ProjectId; file: Ref; size?: number }) {
+  const icon = <FileIcon family={familyOf(file.file?.mime ?? '')} size={size > 30 ? 20 : 16} />
   return isPicture(file) ? (
-    <img
-      className="db-thumb"
-      src={pictureUrl(projectId, file)}
-      alt=""
-      width={size}
-      height={size}
-      loading="lazy"
-      decoding="async"
-      draggable={false}
-    />
+    <Pictured className="db-thumb" src={pictureUrl(projectId, file)} width={size} height={size} otherwise={icon} />
   ) : (
-    <FileIcon family={familyOf(file.file?.mime ?? '')} size={size > 30 ? 20 : 16} />
+    icon
   )
 }
 

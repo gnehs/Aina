@@ -227,6 +227,7 @@ Each app has a folder of its own in Files, created at the first upload. People c
 | List files, and update when they change | `useFiles({ folder: 'Photos' })` |
 | Rename, delete | `files.rename(id, name)`, `files.remove(id)` |
 | Show one | `<Image src={fileUrl(photo)} alt={photo.name} />`, imported from `@aina/ui`. For many, use `Gallery` |
+| Photos in your own `<img>` | `fileUrl(photo, { size: 'small' })`, or `large` to view one. `Image` and `Gallery` choose by themselves |
 | Download | `<ButtonLink href={fileUrl(photo, { download: true })}>Download</ButtonLink>` |
 
 Choose a photo, upload it, write it to a row, and list them all:
