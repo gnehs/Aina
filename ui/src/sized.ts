@@ -1,5 +1,5 @@
 /** An address `fileUrl()` made for a file in the library (sdk/src/host.ts). */
-const made = /_aina\/file\/[\w-]+\/\d+\/[\w-]+\/fil_\w+\/\d+(\?[^#]*)?$/
+const made = /_aina\/file\/[^?#]*(\?[^#]*)?$/
 
 /**
  * That address asking for a smaller picture (docs/decisions/80). Any other address, and one that already

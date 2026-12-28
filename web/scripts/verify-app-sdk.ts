@@ -29,6 +29,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwA
 const source = (n: { trips: string; places: string; doc: string; sheet: string; hidden: string }) => `
 import { database, fileUrl, links, listFiles, me, readDoc, readSheet, sql, useRows, watch } from '@aina/sdk'
 import '@aina/sdk/style.css'
+import { Gallery, Image as Picture } from '@aina/ui'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import red from './紅.png'
@@ -86,6 +87,7 @@ async function all() {
   await check('files', async () => (await listFiles()).files.map((f) => f.name).sort())
   const { files } = await listFiles({ query: 'red' })
   await check('file-picture', () => pixel(fileUrl(files[0]!)))
+  results.photo = fileUrl(files[0]!)
   await check('own-picture', () => pixel(red))
   await check('undeclared', () => database('${n.hidden}').query())
   await check('storage', () => { localStorage.setItem('a', '1'); return localStorage.getItem('a') })
@@ -113,6 +115,7 @@ function App() {
       <a id="save" href={String(results.download ?? '#')} download>下載檔案</a>
       <label>選檔 <input type="file" onChange={async (e) => setPicked(await e.target.files![0]!.text())} /></label>
       <p id="said">{said}</p><p id="picked">{picked}</p>
+      {results.photo ? <><Picture alt="一張" src={String(results.photo)} /><Gallery label="照片" images={[String(results.photo)]} /></> : null}
     </main>
   )
 }
@@ -293,6 +296,20 @@ try {
       for (const [name, value] of Object.entries(want)) {
         const same = (v: unknown) => JSON.stringify(Array.isArray(v) && name === 'write' ? [...v].sort() : v)
         assert(same(got[name]) === same(value), `${name}: ${JSON.stringify(got[name])}`)
+      }
+      // @aina/ui asks for the smaller copy of an address fileUrl() made, and the app's page is answered.
+      for (const [img, size] of [
+        [app.locator('img[alt="一張"]'), 'large'],
+        [app.getByRole('list', { name: '照片' }).locator('img'), 'small'],
+      ] as const) {
+        const src = await img.getAttribute('src')
+        assert(src?.endsWith(`?size=${size}`), `${src} does not ask for ${size}`)
+        // Both load only once they are near the screen.
+        await img.scrollIntoViewIfNeeded()
+        let width = 0
+        for (let i = 0; i < 100 && width === 0; i++, await tab.waitForTimeout(100))
+          width = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth)
+        assert(width > 0, `${src} did not load`)
       }
       assert(String(got.undeclared).startsWith('failed: not_found'), String(got.undeclared))
       // Aina's own tree says the same, so it was not only the page that thought so.
