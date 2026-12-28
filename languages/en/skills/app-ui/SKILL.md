@@ -48,7 +48,7 @@ The main thing comes from the content, so it’s different for every subject:
 
 | App | Main thing | Built from | Second |
 |---|---|---|---|
-| Expenses | Where the money went | One `Card` with `Stat main` and `Breakdown` | Each entry of the largest category |
+| Expenses | Where the money went | One `Card` with `Stat main` and `Breakdown` | Each entry, with a way to see one category |
 | Bookings | The person who’s here now | `Grid size="split"`: `Card main` on the left, today’s `Timeline` on the right | The next free time |
 | Plants | The ones to water today | A `Card` for each, with a photo and “Watered”. No large number | The ones for later |
 | Books | The cover of the one being read | A large `Image` and the chapter reached, with the other covers below | Books to read |
@@ -94,9 +94,9 @@ For one choice in a form: up to four, use `SegmentedControl`, or `RadioGroup` if
 
 ## Easy to scan
 
-1. **Only one thing is the largest, and that’s the main thing.** `Stat main` is the largest text and `Card main` is the block in the main color. You can put one inside the other. Use each at most once on a screen, or not at all. When “up next” isn’t today, say which day it is, and don’t put what’s already over first. Leave out figures the user didn’t ask for.
+1. **Only one thing is the largest, and that’s the main thing.** `Stat main` is the largest text and `Card main` is the block in the main color. You can put one inside the other, and together they’re one main thing. You can also use neither. “Up next” is only for what’s still to come. If it isn’t today, write the date. Leave out figures the user didn’t ask for.
 2. **Group first, then list.** For entries with a date, use a `<Section date="2026-04-01">` for each day, the latest first for the past and the soonest first for what’s still to come, and don’t repeat the date in the rows. Without dates, group by status or category. Space separates the groups. Don’t add lines or boxes.
-3. **A row has only four things:** `icon` on the left, the name people know it by in `title`, one line of small text in `meta`, and the number or time they look for in `value` on the right. For a person, `icon` is an `Avatar`. For anything else, it’s a `Tile`: one letter and a color. A category has the same color in the whole app, also as `color` in the options of `FilterBar`. Without categories, don’t give every row a `Tile` of the same color. Use a photo or an icon. Show the other fields in a `Detail` on a press.
+3. **A row has only four things:** `icon` on the left, the name people look it up by in `title`, one line of small text in `meta`, and the answer they need once they’ve found it in `value` on the right: an amount, a time, or which shelf it’s on. Besides these four, add at most one button or one `Badge`. With both, the row is too tight on a phone. For a person, `icon` is an `Avatar`. For anything else, it’s a `Tile`: one letter and a color. A category has the same color in the whole app, also as `color` in the options of `FilterBar`. Without categories, don’t give every row a `Tile` of the same color. Use a photo or an icon. Show the other fields in a `Detail` on a press.
 4. **`Table` is only for data where people compare two or more columns of numbers from top to bottom**, such as income and expenses by month. If you can’t say which two columns they compare, use `List`. For how much each category comes to, use `BarChart`.
 
 ## Layout
@@ -137,7 +137,7 @@ Most people open apps on a phone, so design for a width of 390px first.
 - No period after titles, labels, buttons and single short sentences. Use periods when there are two sentences or more.
 - Don’t explain on the screen how to use it. If people need instructions to understand it, change the layout.
 - Say it right for one: “1 book”, “2 books”, never “1 books” or “book(s)”.
-- Give numbers their unit, and format them with `formatNumber()`. Its `'money'` is always New Taiwan dollars. For any other currency, pass a function: `(n) => n.toLocaleString('en', { style: 'currency', currency: 'USD' })`.
+- Give numbers their unit, and format them with `formatNumber()`. Its `'money'` is always New Taiwan dollars. For any other currency, pass a function: `(n) => n.toLocaleString('en', { style: 'currency', currency: 'USD' })`. In a function of your own, round what you calculated with `toFixed`, or it shows 1.0999999.
 - Write dates as “Wednesday, April 1” in titles and sentences, and as “Wed, Apr 1” in buttons, small text and tables. Don’t write 4/1, which some people read as January 4, and don’t show 2026-04-01 as it’s stored. Use `new Date(d + 'T00:00').toLocaleDateString('en', { month: 'short', day: 'numeric', weekday: 'short' })`. Only add the year when it isn’t this year.
 - Don’t use emoji as icons.
 

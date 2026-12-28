@@ -36,10 +36,12 @@ export const Money = () => (
 /** 预约。主角是现在这一位，只有它是主色。旁边是今天整天的时间表，过去的会自己变淡。 */
 export const Bookings = () => (
   <Grid size="split">
-    <Card main title="小美" meta="剪发，设计师小波">
-      <Stat main label="现在" value="14:30" />
+    <Card main>
+      <Stat main label="现在" value="14:30 小美" meta="剪发，设计师小波" />
       <Divider />
-      <Button wide>完成</Button>
+      <Button variant="primary" wide>
+        完成
+      </Button>
     </Card>
     <Timeline label="今天" now="14:40">
       <TimelineItem time="13:00" title="阿明" meta="染发" />
@@ -75,10 +77,10 @@ export const Books = ({ cover, others }: { cover: string; others: { name: string
   <Stack>
     <Grid size="split" phoneColumns={2}>
       <Image src={cover} alt="正在读的书" ratio="2/3" />
-      <Stack>
+      <Card>
         <Stat main label="读到" value="第 7 章" />
         <Progress label="海边的书店" value={58} />
-      </Stack>
+      </Card>
     </Grid>
     <Section title="想读">
       <Grid phoneColumns={3}>

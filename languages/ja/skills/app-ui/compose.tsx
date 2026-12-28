@@ -36,10 +36,12 @@ export const Money = () => (
 /** 予約。主役はいま来ている人で、メインカラーはここだけ。隣は今日1日の予定で、終わったものは自動で薄くなる。 */
 export const Bookings = () => (
   <Grid size="split">
-    <Card main title="鈴木" meta="カット、担当は佐藤">
-      <Stat main label="いま" value="14:30" />
+    <Card main>
+      <Stat main label="いま" value="14:30 鈴木" meta="カット、担当は佐藤" />
       <Divider />
-      <Button wide>完了</Button>
+      <Button variant="primary" wide>
+        完了
+      </Button>
     </Card>
     <Timeline label="今日" now="14:40">
       <TimelineItem time="13:00" title="田中" meta="カラー" />
@@ -75,10 +77,10 @@ export const Books = ({ cover, others }: { cover: string; others: { name: string
   <Stack>
     <Grid size="split" phoneColumns={2}>
       <Image src={cover} alt="読んでいる本" ratio="2/3" />
-      <Stack>
+      <Card>
         <Stat main label="ここまで" value="第7章" />
         <Progress label="海辺の本屋" value={58} />
-      </Stack>
+      </Card>
     </Grid>
     <Section title="読みたい本">
       <Grid phoneColumns={3}>

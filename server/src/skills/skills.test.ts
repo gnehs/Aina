@@ -250,8 +250,13 @@ describe.each(languages)('in %s', (l) => {
           .map((f, i) => [`packages/shown/${s.name}-${i}.${f.lang}`, `${f.code}\nexport {}\n`] as const),
       )
       expect(pieces.length).toBeGreaterThanOrEqual(2)
+      const screens = ['compose.tsx', 'days.tsx'].map((f) => {
+        const code = skill('app-ui').files.get(f)
+        if (!code) throw new Error(`app-ui has no ${f}`)
+        return [`packages/shown/${f}`, code] as const
+      })
       const said = typecheck({
-        ...Object.fromEntries(pieces),
+        ...Object.fromEntries([...pieces, ...screens]),
         'types/from-npm.d.ts': fromNpm,
         'apps/books/src/App.tsx': example('App.tsx'),
       })

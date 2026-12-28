@@ -36,10 +36,12 @@ export const Money = () => (
 /** Bookings. The main thing is the person who’s here now, the only block in the main color. Beside it is the whole day, where what’s over fades by itself. */
 export const Bookings = () => (
   <Grid size="split">
-    <Card main title="Mia" meta="Haircut with Leo">
-      <Stat main label="Now" value="14:30" />
+    <Card main>
+      <Stat main label="Now" value="14:30 Mia" meta="Haircut with Leo" />
       <Divider />
-      <Button wide>Done</Button>
+      <Button variant="primary" wide>
+        Done
+      </Button>
     </Card>
     <Timeline label="Today" now="14:40">
       <TimelineItem time="13:00" title="Noah" meta="Color" />
@@ -75,10 +77,10 @@ export const Books = ({ cover, others }: { cover: string; others: { name: string
   <Stack>
     <Grid size="split" phoneColumns={2}>
       <Image src={cover} alt="The book you’re reading" ratio="2/3" />
-      <Stack>
+      <Card>
         <Stat main label="Reached" value="Chapter 7" />
         <Progress label="The Bookshop by the Sea" value={58} />
-      </Stack>
+      </Card>
     </Grid>
     <Section title="To read">
       <Grid phoneColumns={3}>
