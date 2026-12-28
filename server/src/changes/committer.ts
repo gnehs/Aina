@@ -325,6 +325,8 @@ export function commit<T>(
       const made = touched.get(`${nodesTable.name}\u0000${JSON.stringify([node])}`)
       return made !== undefined && made.before === null && app?.nodes.get(doc.databaseId) === 'write'
     }
+    /** Whether the app knows of the node at all: a row's document, by the database it declared. */
+    const appKnows = (node: NodeId) => app?.nodes.has(end.view.rowDoc(node)?.databaseId ?? node) === true
     const landsOn = (node: NodeId) =>
       end.view.findNode(node) !== null || (startView.view.findNode(node) !== null && end.reachable(node))
     for (const t of touched.values()) {
@@ -332,8 +334,7 @@ export function commit<T>(
       const node = row ? t.table.nodeOf(row) : null
       // An app writes only where it declared it would, and in the library only from its own folder to it.
       if (app !== null && t.written && node !== null && !appMayWrite(node)) {
-        const known = app.nodes.has(node) || startView.view.findNode(node) !== null
-        throw new Abort(known ? { code: 'not_allowed', message: text.apps.rules.notDeclared } : notFound)
+        throw new Abort(appKnows(node) ? { code: 'not_allowed', message: text.apps.rules.notDeclared } : notFound)
       }
       if (app !== null && t.written && node === null) {
         const own = (row: Row | null, view: ReadView) => {
