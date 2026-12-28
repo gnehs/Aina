@@ -1150,8 +1150,17 @@
   :root[data-aina-look] .aina-main .aina-grid[data-phone="3"] {
     @media (min-width: 481px) {
       grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-      &:has(> .aina-stat) {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    /* Three short figures share a line, and one too long for its third takes what it needs. */
+    &:has(> .aina-stat) {
+      display: flex;
+      flex-wrap: wrap;
+      & > .aina-stat {
+        flex: 1 1 26%;
+        min-width: min-content;
+      }
+      & .aina-stat-value {
+        white-space: nowrap;
       }
     }
   }

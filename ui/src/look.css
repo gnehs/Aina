@@ -144,7 +144,11 @@
    */
   :root:is([data-aina-look="tool"], [data-aina-look="story"]) .aina-main .aina-card[data-main] {
     --aina-ink: var(--aina-field-ink);
-    --aina-ink-muted: color-mix(in oklab, var(--aina-field-ink) 90%, var(--aina-main-ground));
+    /* White on orange has no room to be paler, so in the light small words are told apart by their size. */
+    --aina-ink-muted: light-dark(
+      var(--aina-field-ink),
+      color-mix(in oklab, var(--aina-field-ink) 90%, var(--aina-main-ground))
+    );
     --aina-line: color-mix(in oklab, var(--aina-field-ink) 26%, var(--aina-main-ground));
     --aina-line-strong: color-mix(in oklab, var(--aina-field-ink) 40%, var(--aina-main-ground));
     --aina-trough: color-mix(in oklab, var(--aina-field-ink) 24%, var(--aina-main-ground));

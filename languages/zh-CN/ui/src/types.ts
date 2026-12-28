@@ -480,7 +480,7 @@ export interface Ui {
   /** 直排，每项之间留空。
    * @example <Stack><Notice>…</Notice><Card title="总计">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
-  /** 排成格子，手机上变一列。放 Stat、Card 和图表。短的数字卡给 phoneColumns，手机上才会并排。
+  /** 排成格子，手机上变一列。放 Stat、Card 和图表。
    * @example <Grid phoneColumns={2}><Stat label="天数" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
@@ -577,7 +577,7 @@ export interface Ui {
   /** 图片格：手机一排两张以上，点了看大图，可以左右换张。caption 是照片下面看得到的字。
    * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '傍晚的清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** 一块面，里面自己组合。好几张放进 Grid。
+  /** 一块面，里面自己组合。
    * @example <Card main><Stat main label="接下来" value="18:00 晚餐" /><Divider /></Card> */
   Card(props: CardProps): ReactElement
   /** 一条线，分开 Card 里的两段。 */
@@ -586,7 +586,7 @@ export interface Ui {
    * @example <Badge tone="warning">待确认</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 大数字，可以附上变化。放进 Card 或 Grid。
+  /** 大数字，可以附上变化。
    * @example <Stat label="总花费" value={48200} format="money" change={-3200} changeLabel="比预算" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 进度条，也能看预算用了多少。
@@ -596,7 +596,7 @@ export interface Ui {
    * @example <BarChart title="各类花费" data={data} x="类别" y="金额" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
   /** 全部分成几份：一条分段的长条。
-   * @example <Breakdown label="预算" parts={[{ label: '住宿', value: 600 }, { label: '剩下', value: 400 }]} main="剩下" format="money" /> */
+   * @example <Breakdown label="预算" parts={[{ label: '住宿', value: 600 }]} /> */
   Breakdown(props: BreakdownProps): ReactElement
   /** 折线图，看变化。数据的用法和 BarChart 相同。
    * @example <LineChart title="每天花费" data={data} x="日期" y="金额" format="money" /> */

@@ -546,7 +546,7 @@ export interface Ui {
   /** Top to bottom, with space between items.
    * @example <Stack><Notice>…</Notice><Card title="Total">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
-  /** A grid, one column on phones. Takes Stat, Card and charts. For cards with short numbers, set phoneColumns, or they won’t be side by side on phones.
+  /** A grid, one column on phones. Takes Stat, Card and charts.
    * @example <Grid phoneColumns={2}><Stat label="Days" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
@@ -643,7 +643,7 @@ export interface Ui {
   /** A grid of images, at least two in a row on phones. Press one to see it large and move to the next. caption is the text people see below the photo.
    * @example <Gallery label="Photos" images={[{ src: fileUrl(file), alt: 'The British Museum at dusk', caption: 'British Museum' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** A block that holds whatever you put together. For several, put them in a Grid.
+  /** A block that holds whatever you put together.
    * @example <Card main><Stat main label="Up next" value="18:00 Dinner" /><Divider /></Card> */
   Card(props: CardProps): ReactElement
   /** A line between two parts of a Card. */
@@ -652,7 +652,7 @@ export interface Ui {
    * @example <Badge tone="warning">Not confirmed</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** A large number. It can also show the change from before. Goes in a Card or a Grid.
+  /** A large number. It can also show the change from before.
    * @example <Stat label="Total spent" value={48200} format="money" change={-3200} changeLabel="vs budget" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** A progress bar. Also shows how much of a budget is used.
@@ -662,7 +662,7 @@ export interface Ui {
    * @example <BarChart title="Expenses by category" data={data} x="Category" y="Amount" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
   /** What a whole is made of: one bar in parts.
-   * @example <Breakdown label="Budget" parts={[{ label: 'Hotel', value: 600 }, { label: 'Left', value: 400 }]} main="Left" format="money" /> */
+   * @example <Breakdown label="Budget" parts={[{ label: 'Hotel', value: 600 }]} /> */
   Breakdown(props: BreakdownProps): ReactElement
   /** A line chart, for changes over time. Takes data the same way as BarChart.
    * @example <LineChart title="Expenses by day" data={data} x="Date" y="Amount" format="money" /> */

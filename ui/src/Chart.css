@@ -581,3 +581,12 @@
     height: 20px;
   }
 }
+/* A word before a number stands as far from it, and as small, as the word after it. */
+@layer aina {
+  .aina-stat-value small[data-side="word"] {
+    margin-inline-end: 0.2em;
+  }
+  :root[data-aina-look] .aina-stat-value[data-said="figure"] > small[data-side="word"] {
+    margin-inline-end: 0.42em;
+  }
+}

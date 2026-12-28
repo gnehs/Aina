@@ -220,6 +220,7 @@ async function gallery(browser: Browser) {
           'trip',
           'money',
           'receipts',
+          'parts',
         ]) {
           const frame = await show(page, at)
           await calm(frame, 600)
@@ -496,6 +497,69 @@ async function gallery(browser: Browser) {
       !(await still.getByRole('button', { name: /住宿|餐飲|門票/ }).count()),
       'a chart without onPick can be pressed',
     )
+  })
+
+  onItsOwn('12 種顏色在分類方塊、篩選的色點和比例條都是同一個顏色', async (page) => {
+    const cases = await show(page, 'cases', undefined, 'look=tool&color=gray')
+    const painted = (at: Locator) => at.evaluateAll((all) => all.map((el) => getComputedStyle(el).backgroundColor))
+    const tiles = await painted(cases.getByRole('list', { name: '每種顏色' }).locator('.aina-tile'))
+    const dots = await painted(cases.getByRole('group', { name: '全部的顏色' }).locator('.aina-chip-dot'))
+    const shares = await painted(cases.getByRole('list', { name: '全部的顏色' }).locator('.aina-part'))
+    assert(new Set(tiles).size === 12, `${new Set(tiles).size} colours of tiles`)
+    assert(dots.join() === tiles.join(), `dots are ${dots}, tiles ${tiles}`)
+    assert(shares.join() === tiles.join(), `parts are ${shares}, tiles ${tiles}`)
+  })
+
+  onItsOwn('時間和後面的字念得到，跨夜的寫隔天，標籤到名稱下面時按鈕不會變小', async (page) => {
+    const cases = await show(page, 'cases', undefined, 'look=tool&color=teal')
+    await page.setViewportSize({ width: 320, height: 800 })
+    await calm(cases, 400)
+    const day = cases.getByRole('list', { name: '一天的時間' })
+    await day.getByText('到隔天 00:20').waitFor()
+    const row = cases.getByRole('list', { name: '預約' }).getByRole('listitem').nth(1)
+    const [press, badge, all] = [
+      await row.getByRole('button', { name: '取消' }).boundingBox(),
+      await row.locator('.aina-badge').boundingBox(),
+      await row.boundingBox(),
+    ]
+    assert(press && badge && all, 'the row misses its badge or its button')
+    assert(press.width >= 32 && press.x + press.width <= all.x + all.width, `the button is ${press.width}px wide`)
+    assert(badge.x + badge.width <= press.x, 'the badge is under the button')
+    const flat = cases.getByRole('list', { name: '預約' }).getByRole('listitem').filter({ hasText: '2 樓之 2' })
+    const lines = (at: Locator) =>
+      at.evaluate((el) => {
+        const words = document.createRange()
+        words.selectNodeContents(el)
+        return new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size
+      })
+    assert((await lines(flat.locator('.aina-item-title'))) === 1, 'a short name beside a button is broken in two')
+    const [value, claim] = [
+      await flat.locator('.aina-item-value').boundingBox(),
+      await flat.getByRole('button', { name: '領走了' }).boundingBox(),
+    ]
+    assert(value && claim && value.y + value.height <= claim.y, 'the button is not on the line below')
+    // A part with a long name is as high as its words, and lies over no other.
+    const boxes = await cases
+      .getByRole('list', { name: '有零和很長的名稱' })
+      .getByRole('listitem')
+      .evaluateAll((all) =>
+        all.map((li) => {
+          const inside = [...li.children].map((el) => el.getBoundingClientRect())
+          return { top: Math.min(...inside.map((r) => r.top)), bottom: Math.max(...inside.map((r) => r.bottom)) }
+        }),
+      )
+    assert(
+      boxes.every((b, i) => !i || b.top >= (boxes[i - 1]?.bottom ?? 0) - 1),
+      'the words of two parts overlap',
+    )
+    const sizes = await cases
+      .locator('.aina-stat', { hasText: '字在前面' })
+      .locator('small')
+      .evaluateAll((all) => all.map((el) => getComputedStyle(el).fontSize))
+    assert(sizes.length === 2 && sizes[0] === sizes[1], `第 and 章 are ${sizes}`)
+    const trip = await show(page, 'trip', undefined, 'look=tool&color=teal')
+    const next = trip.locator('.aina-stat', { hasText: '接下來' })
+    assert(/18:00\s*車站拉麵街/.test(await next.innerText()), await next.innerText())
   })
 
   onItsOwn('依日期分段、清單的數字和正在看的那一列，讀屏念得到', async (page) => {

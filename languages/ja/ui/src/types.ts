@@ -484,7 +484,7 @@ export interface Ui {
   /** 縦並び。項目の間が空く。
    * @example <Stack><Notice>…</Notice><Card title="合計">…</Card></Stack> */
   Stack(props: ComponentProps<'div'>): ReactElement
-  /** 格子状。スマホでは1列。Stat、Card、グラフ用。短い数値カードはphoneColumnsを指定すると、スマホでも横に並ぶ。
+  /** 格子状。スマホでは1列。Stat、Card、グラフ用。
    * @example <Grid phoneColumns={2}><Stat label="日数" value={4} /></Grid> */
   Grid(props: GridProps): ReactElement
 
@@ -581,7 +581,7 @@ export interface Ui {
   /** 画像の一覧。スマホでも横に2枚以上。押すと拡大し、左右に送れる。captionは写真の下に出る文字。
    * @example <Gallery label="写真" images={[{ src: fileUrl(file), alt: '夕方の清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** 中身を自由に組み合わせる面。複数ならGridに入れる。
+  /** 中身を自由に組み合わせる面。
    * @example <Card main><Stat main label="次の予定" value="18:00 夕食" /><Divider /></Card> */
   Card(props: CardProps): ReactElement
   /** Cardの中を2つに分ける線。 */
@@ -590,7 +590,7 @@ export interface Ui {
    * @example <Badge tone="warning">未確認</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 大きな数値。変化も出せる。CardかGridに入れる。
+  /** 大きな数値。変化も出せる。
    * @example <Stat label="支出合計" value={48200} format="money" change={-3200} changeLabel="予算比" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 進み具合のバー。予算の使用率にも。
@@ -600,7 +600,7 @@ export interface Ui {
    * @example <BarChart title="カテゴリ別の支出" data={data} x="カテゴリ" y="金額" format="money" /> */
   BarChart(props: BarChartProps): ReactElement
   /** 全体の内訳を、区切った1本の棒で見せる。
-   * @example <Breakdown label="予算" parts={[{ label: '宿泊', value: 600 }, { label: '残り', value: 400 }]} main="残り" format="money" /> */
+   * @example <Breakdown label="予算" parts={[{ label: '宿泊', value: 600 }]} /> */
   Breakdown(props: BreakdownProps): ReactElement
   /** 変化を見る折れ線グラフ。データはBarChartと同じ。
    * @example <LineChart title="毎日の支出" data={data} x="日付" y="金額" format="money" /> */

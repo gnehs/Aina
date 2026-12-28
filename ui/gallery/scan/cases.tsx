@@ -2,6 +2,7 @@ import {
   Avatar,
   Badge,
   BarChart,
+  Breakdown,
   Button,
   Card,
   type ColorName,
@@ -49,7 +50,7 @@ const kinds = [
   { 類別: '餐飲', 金額: 11_250 },
   { 類別: '門票', 金額: 2_300 },
 ]
-const records = Array.from({ length: 80 }, (_, i) => i + 1)
+const records = Array.from({ length: 500 }, (_, i) => i + 1)
 const places = [
   { name: '清水寺', kind: '景點', note: long, cost: 400 },
   { name: '伏見稻荷大社', kind: '景點', note: long, cost: 0 },
@@ -69,6 +70,7 @@ export function Cases() {
           <Stat main label="走了" value={77} format={minutes} meta="比昨天多" />
           <Stat label="睡了" value={452} format={minutes} change={-31} changeLabel="比上週" />
           <Stat label="花了" value={48_200} format="money" />
+          <Stat label="字在前面" value="第 7 章" />
           <Stat label="單位在前" value={1200} format={(n) => `NT$ ${formatNumber(n)}`} />
         </Grid>
         <Card main title={long} meta={long}>
@@ -116,6 +118,22 @@ export function Cases() {
               }
             />
           ))}
+          {['2 樓之 2', long].map((name) => (
+            <ListItem
+              key={`${name} 按鈕`}
+              icon={<Tile color="teal">郵</Tile>}
+              title={name}
+              meta="林小雨・郵局"
+              value="B 架 14"
+              actions={
+                <>
+                  <Badge tone="warning">超過一週</Badge>
+                  <Button small>領走了</Button>
+                </>
+              }
+            />
+          ))}
+          <ListItem icon={<Avatar name="小美" />} title="小美" value="$860" actions={<Button small>改</Button>} />
           <ListItem icon={<Avatar name="小博" />} title="小博" meta="只有按鈕" value="14:30" />
         </List>
       </Section>
@@ -161,6 +179,47 @@ export function Cases() {
           <BarChart title="只標出來，不能按" data={kinds} x="類別" y="金額" format="money" main="住宿" />
         </Grid>
       </Section>
+      <Section title="同一類到處同色">
+        <FilterBar
+          label="全部的顏色"
+          options={colors.map((color) => ({ value: color, color }))}
+          value={null}
+          onChange={() => {}}
+        />
+        <Breakdown label="全部的顏色" parts={colors.map((color) => ({ label: color, color, value: 1 }))} main="green" />
+      </Section>
+      <Section title="很多、很少和沒有">
+        <Grid size="large">
+          <Breakdown label="一份" parts={[{ label: '剩下', value: 1_234_567 }]} main="剩下" format="money" />
+          <Breakdown
+            label="有零和很長的名稱"
+            parts={[
+              { label: long, value: 1_234_567 },
+              { label: '沒花到', value: 0 },
+              { label: '零頭', value: 45 },
+              { label: '剩下', value: 900_000 },
+            ]}
+            main="剩下"
+            format="money"
+          />
+          <Breakdown label="全部是零" parts={kinds.map((k) => ({ label: k.類別, value: 0 }))} />
+          <BarChart title="還沒有資料" data={[]} x="類別" y="金額" main="住宿" />
+          <BarChart title="只有一條" data={kinds.slice(0, 1)} x="類別" y="金額" format="money" main="住宿" />
+        </Grid>
+        <Grid size="split">
+          <Stat label="很大的數字" value={1_234_567} format="money" change={-1_234_567} changeLabel="比上個月" />
+          <Stat label="還沒有數字" value={null} />
+        </Grid>
+        <Card main>
+          <Stat main label="很長的一段" value={`18:00 ${long}`} />
+          <Grid phoneColumns={3}>
+            <Stat label="合計" value={1_234_567} format="money" />
+            <Stat label="代號" value="K-27" />
+            <Stat label="最後點餐" value="20:30" />
+          </Grid>
+        </Card>
+        <List label="還沒有紀錄">{[]}</List>
+      </Section>
       <Section title="有一欄很長的表格">
         <Table
           label="長備註"
@@ -183,7 +242,7 @@ export function Cases() {
                 <ListItem key={r} title={`第 ${r} 筆`} value={`$${r * 10}`} />
               ))}
             </List>
-            <LoadMore shown={shown} total={80} onLoadMore={() => setShown((n) => n + 30)} />
+            <LoadMore shown={shown} total={records.length} onLoadMore={() => setShown((n) => n + 30)} />
           </Stack>
         </Dialog>
       </Section>

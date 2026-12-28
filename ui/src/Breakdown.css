@@ -7,7 +7,6 @@
       display: flex;
       flex-direction: column;
       gap: 3px;
-      height: calc(250px + 100px * var(--aina-loose));
       margin: 0;
       padding: 0;
       list-style: none;
@@ -18,11 +17,12 @@
       gap: 0 12px;
       align-items: center;
       flex: 1 1 0;
-      min-height: 30px;
+      min-height: auto;
       font-size: var(--aina-text);
       color: var(--aina-ink-muted);
       & > .aina-part {
         align-self: stretch;
+        min-height: 28px;
       }
       & > :is(strong, small) {
         font-family: var(--aina-font-data);
@@ -48,13 +48,15 @@
         border-radius: 3px 3px var(--aina-radius-l) var(--aina-radius-l);
       }
     }
+    & > ul > li:only-child > .aina-part {
+      border-radius: var(--aina-radius-l);
+    }
     & li[data-main] > span:not(.aina-part) {
       font-weight: 600;
       color: var(--aina-ink);
     }
     & > ul[data-across] {
       flex-direction: row;
-      height: auto;
       & > li {
         grid-template-columns: minmax(0, 1fr);
         align-content: start;

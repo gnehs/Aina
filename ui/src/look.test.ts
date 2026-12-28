@@ -97,6 +97,10 @@ test.each(coverColorNames.flatMap((name) => [[name, 'light'] as const, [name, 'd
       name === 'amber'
         ? `light-dark(color-mix(in oklab, var(--aina-field) 30%, #ffffff), color-mix(in oklab, var(--aina-field) 16%, ${paper}))`
         : `color-mix(in oklab, var(--aina-accent) 13%, ${paper})`
+    const main =
+      name === 'gray'
+        ? 'light-dark(var(--aina-field), oklch(0.43 0.016 180))'
+        : 'light-dark(var(--aina-field), color-mix(in oklab, var(--aina-field) 90%, #000))'
     const wanted: [what: string, words: string, on: string, least: number][] = [
       ['the words on a primary button', 'var(--aina-accent-ink)', 'var(--aina-accent)', 4.5],
       ['a button or a bar on the page', 'var(--aina-accent)', paper, 3],
@@ -107,6 +111,14 @@ test.each(coverColorNames.flatMap((name) => [[name, 'light'] as const, [name, 'd
       ['the words of a poster', 'var(--aina-field-ink)', 'var(--aina-field)', 4.5],
       ['the button of a poster', 'var(--aina-field-button-ink)', 'var(--aina-field-button)', 4.5],
       ['the words over a poster’s drawing', 'var(--aina-field-ink)', 'var(--aina-field-low)', 4.5],
+      ['small words on the ground of a page', 'var(--aina-ink-muted)', 'var(--aina-paper-side)', 4.5],
+      // As look.css has the block of the one thing a screen is about.
+      [
+        'small words on the main block',
+        `light-dark(var(--aina-field-ink), color-mix(in oklab, var(--aina-field-ink) 90%, ${main}))`,
+        main,
+        4.5,
+      ],
       ['a filter that is picked', 'color-mix(in oklab, var(--aina-mark) 82%, var(--aina-ink))', picked, 4.5],
     ]
     for (const [what, words, on, least] of wanted)

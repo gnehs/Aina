@@ -27,9 +27,11 @@ export function Figure({ children }: { children: string }) {
   return parts.map((part, i) => {
     if (/\d/.test(part)) return i === 0 && part.startsWith('1') ? <Lead key="lead">{part}</Lead> : clock(part)
     const last = i === parts.length - 1
+    // A sign such as NT$ belongs to the number. A word before it, as in 第 7 章, is set as the one after it is.
+    const before = /\p{Sc}\s*$|^[^\p{L}]*$/u.test(part) ? 'before' : 'word'
     return (
       // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text, always in this order
-      <small key={i} data-side={i ? (last ? 'after' : 'between') : 'before'}>
+      <small key={i} data-side={i ? (last ? 'after' : 'between') : before}>
         {i && part.startsWith(' ') ? <span> </span> : null}
         {part.trim()}
         {!last && part.endsWith(' ') ? <span> </span> : null}

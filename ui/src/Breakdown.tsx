@@ -22,8 +22,15 @@ export function Breakdown({ label, parts, main, format = 'number' }: BreakdownPr
   )
   return (
     <div className="aina-breakdown aina-block">
-      {/* biome-ignore lint/a11y/noRedundantRoles: Safari takes the role away from a list without bullets */}
-      <ul role="list" aria-label={label} ref={watch} data-across={across || undefined}>
+      <ul
+        // biome-ignore lint/a11y/noRedundantRoles: Safari takes the role away from a list without bullets
+        role="list"
+        aria-label={label}
+        ref={watch}
+        data-across={across || undefined}
+        // One over the other, the smallest still has room for its words, and the rest is shared out by size.
+        style={across ? undefined : { minHeight: (total ? 72 : 0) + 31 * parts.length }}
+      >
         {parts.map((p) => {
           const share = total ? Math.max(0, p.value) / total : 0
           const own = p.label === main
