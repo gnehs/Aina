@@ -251,3 +251,30 @@ test('what one reader is given cannot be changed for the next', async () => {
   expect(await titles()).toEqual(['行程'])
   w.close()
 })
+
+test('through a link, some columns or one page of the rows are those of the whole rows', async () => {
+  const { w, ann, projectId, read } = await setup()
+  const { id } = await w.ok<{ id: NodeId }>(ann.session, 'tree.create_node', {
+    ...{ projectId, basis: (await read()).basis, parentId: null, kind: 'database', title: '書單' },
+  })
+  const rows = Array.from({ length: 9 }, (_, i) => ({ cells: { 名稱: `第 ${i} 本書` } }))
+  await w.ok(ann.session, 'database.write_rows', { projectId, basis: (await read()).basis, nodeId: id, rows })
+  const h = w.aina.gate.open(ann.session, projectId, { mode: 'manage', role: 'owner' })
+  if (!h.ok) throw new Error(h.error.code)
+  const page = { by: 'pos', limit: 4, offset: 3 } as const
+  const ids = (from: { row_id: string; _rev: number }[]) => from.map((r) => [r.row_id, r._rev])
+  const shown = w.aina.gate.asLinked(h.value, { root: id, library: false })
+  const own = h.value.view()
+  expect(ids(shown.listOnly(dbRowsTable, id, ['row_id'], {}, page))).toEqual(
+    ids(own.listOnly(dbRowsTable, id, ['row_id'], {}, page)),
+  )
+  expect(ids(shown.listOnly(dbRowsTable, id, ['row_id']))).toEqual(ids(own.list(dbRowsTable, { node_id: id })))
+
+  const other = await w.ok<{ id: NodeId }>(ann.session, 'tree.create_node', {
+    ...{ projectId, basis: (await read()).basis, parentId: null, kind: 'doc', title: '隨手記' },
+  })
+  const elsewhere = w.aina.gate.asLinked(h.value, { root: other.id, library: false })
+  expect(() => elsewhere.listOnly(dbRowsTable, id, ['row_id'])).toThrow(Abort)
+  expect(() => elsewhere.extentOf(dbRowsTable, id, { last: 'pos', texts: ['cells'] })).toThrow(Abort)
+  w.close()
+})
