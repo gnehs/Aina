@@ -27,6 +27,7 @@ test.each(translations)('nothing in the sample projects is left in another langu
   }
   for (const [what, said] of Object.entries(made)) {
     expect([what, strange(l, JSON.stringify(said), undefined)]).toEqual([what, null])
-    expect(JSON.stringify(said)).not.toContain('undefined')
+    // A word that is missing. The app's own code may say `a ? b : undefined}`, which is not one.
+    expect(JSON.stringify(said).replaceAll(' : undefined}', '}')).not.toContain('undefined')
   }
 })
