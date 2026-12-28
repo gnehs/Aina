@@ -68,13 +68,20 @@ export function appendRecord(log: Db, r: ChangeRecord): void {
 /**
  * Moves committed records from data.db `_aina_outbox` to log.db. Every crash point converges:
  * before the log insert the rows are still in the outbox; after it, the next drain re-inserts
- * (skipped by appendRecord) and then deletes them.
+ * (skipped by appendRecord) and then deletes them. `committed` is the record whoever calls has just put
+ * there, which then need not be read back: one of a whole table is tens of megabytes.
  */
-export function drainOutbox(data: Db, log: Db): number {
-  const rows = data.all<{ change_id: string; body: string }>('SELECT change_id, body FROM _aina_outbox ORDER BY rev')
+export function drainOutbox(data: Db, log: Db, committed?: ChangeRecord): number {
+  const rows = data.all<{ change_id: string; body: string | null }>(
+    'SELECT change_id, iif(change_id = ?, NULL, body) AS body FROM _aina_outbox ORDER BY rev',
+    [committed?.id ?? null],
+  )
   if (rows.length === 0) return 0
   log.tx(() => {
-    for (const row of rows) appendRecord(log, JSON.parse(row.body) as ChangeRecord)
+    for (const { body } of rows) {
+      const record = body === null ? committed : (JSON.parse(body) as ChangeRecord)
+      if (record) appendRecord(log, record)
+    }
   })
   failpoint('drain.after_log_insert')
   data.tx(() => {

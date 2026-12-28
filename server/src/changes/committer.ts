@@ -34,6 +34,7 @@ import { storeOf, type WriteHandle } from '../gate/gate'
 import { byParent, treeStands } from '../gate/tree'
 import { createView, type ReadView, type ViewHandle, whereOf } from '../gate/view'
 import { failpoint } from '../store/failpoint'
+import { drainOutbox } from '../store/outbox'
 import type { Db } from '../store/sqlite'
 
 /** Who and why, carried by every write into its log record. Built by invoke from the session and wire meta. */
@@ -341,6 +342,7 @@ export function commit<T>(
   }
 
   let dry: Committed<T> | null = null
+  let committed: ChangeRecord | undefined
   const finish = (value: T): Committed<T> => {
     dropUnchanged()
     if (![...touched.values()].some((t) => t.written)) return { value, receipt: null }
@@ -503,6 +505,7 @@ export function commit<T>(
       dry = { value, receipt }
       throw dryRunRollback
     }
+    committed = record
     failpoint('commit.before_commit')
     return { value, receipt }
   }
@@ -519,7 +522,7 @@ export function commit<T>(
   }
   if (result.receipt) {
     failpoint('commit.after_commit')
-    store.drain()
+    drainOutbox(db, store.log, committed)
   }
   if (!treeMoved) treeStands(db, startTree.stored, result.receipt ? rev : clock)
   return result
