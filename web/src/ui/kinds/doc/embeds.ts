@@ -30,6 +30,7 @@ export type BlockMemory = {
 /** A row to open in a window of the page's. */
 export type RowAsked = {
   readonly projectId: ProjectId
+  readonly nodeId: NodeId
   readonly look: TableLook
   readonly rowId: string
   /** The column to start typing in, as for a row just made. */

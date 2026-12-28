@@ -32,6 +32,7 @@ import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
 import { InlineRename } from '../../InlineRename'
 import { ActorAvatar } from '../../parts'
+import { BodyMark } from './body'
 import type { Agent } from './fresh'
 import { type Layout, MAX_WIDTH, MIN_WIDTH, widthOf } from './layout'
 import { CellContent, showSummary } from './values'
@@ -179,6 +180,7 @@ const Row = memo(function Row({
             aria-readonly={editable && !c.inverseOf ? undefined : true}
           >
             {open ? editor : <CellContent value={value} column={c} />}
+            {!open && i === 0 ? <BodyMark rowId={row.id} /> : null}
             {!open && c.type === 'url' && typeof value === 'string' ? (
               <a className="db-open" href={value} target="_blank" rel="noopener noreferrer" tabIndex={-1}>
                 <span className="visually-hidden">{t.openUrl(value)}</span>

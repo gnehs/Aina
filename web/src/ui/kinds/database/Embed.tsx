@@ -21,6 +21,7 @@ import {
   rememberHeight,
   useNear,
 } from '../doc/embeds'
+import { RowDocs } from './body'
 import { today } from './dates'
 import { EmbedTable } from './EmbedTable'
 import type { OpenEditor } from './editing'
@@ -107,29 +108,31 @@ export function DatabaseEmbed({ blockId, nodeId, projectId, node, view }: EmbedP
 
   // The card has the one place whoever finds the view gone: the menu on it would close if it were drawn anew.
   return (
-    <div ref={box}>
-      {names?.status === 'gone' ? (
-        <Card node={node} says={text.doc.embed.missing} />
-      ) : viewGone ? (
-        <Card node={node} says={e.viewGone} onOpen={() => open()} switcher={switcher(e.another, null)} />
-      ) : null}
-      {names?.status === 'gone' ? null : look && tableId ? (
-        <Shown
-          {...{ look, projectId, nodeId, node, open, switcher, onGone }}
-          editable={access === 'edit'}
-          asked={viewId}
-          memory={embeds.memory(key)}
-          heightOf={view}
-          tableName={list.length > 1 ? (list.find((x) => x.id === tableId)?.name ?? null) : null}
-        />
-      ) : viewGone ? null : (
-        <Waiting
-          node={node}
-          height={rememberedHeight(nodeId, view) ?? ROOM.table}
-          failed={names?.status === 'failed' ? again : null}
-        />
-      )}
-    </div>
+    <RowDocs projectId={projectId} nodeId={nodeId} at={at}>
+      <div ref={box}>
+        {names?.status === 'gone' ? (
+          <Card node={node} says={text.doc.embed.missing} />
+        ) : viewGone ? (
+          <Card node={node} says={e.viewGone} onOpen={() => open()} switcher={switcher(e.another, null)} />
+        ) : null}
+        {names?.status === 'gone' ? null : look && tableId ? (
+          <Shown
+            {...{ look, projectId, nodeId, node, open, switcher, onGone }}
+            editable={access === 'edit'}
+            asked={viewId}
+            memory={embeds.memory(key)}
+            heightOf={view}
+            tableName={list.length > 1 ? (list.find((x) => x.id === tableId)?.name ?? null) : null}
+          />
+        ) : viewGone ? null : (
+          <Waiting
+            node={node}
+            height={rememberedHeight(nodeId, view) ?? ROOM.table}
+            failed={names?.status === 'failed' ? again : null}
+          />
+        )}
+      </div>
+    </RowDocs>
   )
 }
 
@@ -281,7 +284,7 @@ function Shown({
   const dateColumn = slotsOf[type].includes('date') ? slotColumn('date', config, columns) : undefined
   const endColumn = type === 'timeline' ? slotColumn('end', config, columns) : undefined
   const goes = () => open({ tableId, viewId: view.id })
-  const openRow = (rowId: string, columnId?: string) => embeds.openRow({ projectId, look, rowId, columnId })
+  const openRow = (rowId: string, columnId?: string) => embeds.openRow({ projectId, nodeId, look, rowId, columnId })
   const added = (rowId: string) => {
     memory.added.add(rowId)
     setAsked((n) => n + 1)
@@ -423,7 +426,7 @@ function Shown({
 }
 
 /** The window of a row pressed in a doc. The page draws it, outside the editor, and it stays when its block goes. */
-export function EmbeddedRow({ asked: { projectId, look, rowId, columnId } }: { asked: RowAsked }) {
+export function EmbeddedRow({ asked: { projectId, nodeId, look, rowId, columnId } }: { asked: RowAsked }) {
   const state = useSyncExternalStore(look.subscribe, look.snapshot)
   const { columns, config } = state
   const at = useContext(EmbedsContext)?.at ?? null
@@ -449,11 +452,13 @@ export function EmbeddedRow({ asked: { projectId, look, rowId, columnId } }: { a
   }, [access, setOpened])
   return (
     <InProject value={projectId}>
-      <RowWindows
-        {...{ projectId, look, columns, editor, work }}
-        editable={access === 'edit'}
-        notice={unsaved(state) ? e.unsaved : undefined}
-      />
+      <RowDocs projectId={projectId} nodeId={nodeId} at={at}>
+        <RowWindows
+          {...{ projectId, look, columns, editor, work }}
+          editable={access === 'edit'}
+          notice={unsaved(state) ? e.unsaved : undefined}
+        />
+      </RowDocs>
     </InProject>
   )
 }

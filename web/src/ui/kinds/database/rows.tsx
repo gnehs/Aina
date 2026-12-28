@@ -18,6 +18,7 @@ import { notify, takeBack } from '../../../state/feedback'
 import { addUploads, whenUploaded } from '../../../state/uploads'
 import { text } from '../../../text'
 import { Preview as FilePreview, type Previewed } from '../../files/Preview'
+import { useBodyButton } from './body'
 import type { CellActions } from './CellPanel'
 import type { OpenEditor } from './editing'
 import { refOfFile } from './linked'
@@ -184,6 +185,7 @@ export function RowWindows({
   finalFocus?: Parameters<typeof RowDialog>[0]['finalFocus']
 }) {
   const { opened } = work
+  const body = useBodyButton(opened?.rowId, { look, editable, editor, leave: work.closeRow })
   return (
     <>
       <RowDialog
@@ -195,6 +197,7 @@ export function RowWindows({
         editor={editor}
         notice={notice}
         source={source}
+        body={body}
         actionsFor={work.actionsFor}
         onField={(columnId) => opened && work.openRow(opened.rowId, columnId ?? undefined)}
         onEdit={(rowId, column, value, seen) => look.edit(rowId, column, value, seen)}
@@ -208,7 +211,7 @@ export function RowWindows({
   )
 }
 
-function CellFiles({
+export function CellFiles({
   projectId,
   open,
   onStep,

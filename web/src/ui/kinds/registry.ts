@@ -20,6 +20,11 @@ export const kindViews: Record<NodeKind, Chunk> = {
   terminal: chunk(() => import('./terminal')),
 }
 
+/** A row's columns, above its document. It comes with the database's chunk, so an ordinary doc pays nothing. */
+export const rowPage = chunk<{ projectId: ProjectId; databaseId: NodeId; id: string; tableId: string }>(
+  () => import('./database/RowPage'),
+)
+
 /** What a kind adds to the details column. Most add nothing. */
 export const kindDetails: Partial<Record<NodeKind, Chunk>> = {
   doc: chunk(() => import('./doc/details')),

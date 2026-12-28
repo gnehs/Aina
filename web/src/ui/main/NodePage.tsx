@@ -1,7 +1,7 @@
 import { Loading } from '@aina/ui'
 import { isNodeKind, isReadOnly, nodeKey, type Project, type TreeNode } from '../../domain'
 import { text } from '../../text'
-import { fillsMain, kindViews } from '../kinds/registry'
+import { fillsMain, kindViews, rowPage } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
 import { PageTitle } from './PageTitle'
 import { writeIn } from './writing'
@@ -39,6 +39,14 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
         canRename={!readOnly}
         onEnterNew={() => writeIn(node.id)}
       />
+      {node.row && node.parentId ? (
+        <OnDemand
+          key={node.row.id}
+          of={rowPage}
+          fallback={null}
+          props={{ projectId: node.projectId, databaseId: node.parentId, ...node.row }}
+        />
+      ) : null}
       {view ? (
         <OnDemand
           key={node.kind}

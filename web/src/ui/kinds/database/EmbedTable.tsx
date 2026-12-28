@@ -2,10 +2,12 @@
  * The table view as a doc shows it: to read, and to press a row of. The page's grid works by arrow keys, a
  * selection and the clipboard, which are the doc editor's here.
  */
+
 import { useLayoutEffect, useRef } from 'react'
 import type { Column, TableRow, ViewConfig } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import type { BlockMemory } from '../doc/embeds'
+import { BodyMark } from './body'
 import { titleOf } from './laid'
 import { layoutFor, widthOf } from './layout'
 import { CellContent, TypeIcon } from './values'
@@ -80,6 +82,7 @@ export function EmbedTable({
                       aria-label={titleOf(row, columns) === text.database.untitled ? text.database.untitled : undefined}
                     >
                       <CellContent value={row.cells[c.id]} column={c} />
+                      <BodyMark rowId={row.id} />
                     </button>
                   </th>
                 ) : (

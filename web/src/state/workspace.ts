@@ -362,7 +362,7 @@ async function mutate<T>(
 
 async function readTree(projectId: ProjectId): Promise<TreeState> {
   try {
-    const r = await api.call('projects.get', { projectId })
+    const r = await api.call('projects.get', { projectId, rowDocs: true })
     return treeOf(
       r.basis,
       r.tree.map((n) => nodeFromWire(projectId, n)),
@@ -688,6 +688,25 @@ export const workspace = {
       retry: () => void workspace.createNode(projectId, parentId, kind),
     })
     return created ? (created.id as NodeId) : undefined
+  },
+
+  /** Makes the document of a database row, and answers once the tree has it. */
+  addRowDoc(projectId: ProjectId, nodeId: NodeId, rowId: string): Promise<NodeId | undefined> {
+    return enqueue(projectId, async () => {
+      try {
+        // The row may have been written a moment ago, later than the tree on screen was read.
+        const before = await readTree(projectId)
+        if (before.status !== 'ready') return undefined
+        const input = { projectId, basis: before.basis, nodeId, rowId }
+        const { value } = await api.commit('database.add_doc', input)
+        showTree(projectId, await readTree(projectId))
+        set((s) => ({ revision: s.revision + 1 }))
+        return value.docId as NodeId
+      } catch (error) {
+        reportFailure(error)
+        return undefined
+      }
+    })
   },
 
   async rename(key: RowKey, name: string): Promise<void> {

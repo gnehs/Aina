@@ -2342,3 +2342,33 @@ button.db-goto {
     animation-timing-function: step-end;
   }
 }
+
+/* A row's columns above its document. */
+.db-row-page {
+  margin-block-end: 16px;
+  border-block-end: 1px solid var(--aina-line);
+}
+
+.db-row-page .db-row-fields {
+  margin-block-start: 0;
+}
+
+.db-row-page-status {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.db-row-page-status:not(:has([data-state="failed"], [data-state="offline"])) .db-status {
+  margin: 0;
+}
+
+/* Beside a row's name, where it has a document. A lighter colour, not a see-through one. */
+.db-body-mark {
+  display: inline-block;
+  flex: none;
+  margin-inline-start: 6px;
+  vertical-align: -2px;
+  color: var(--aina-ink-muted);
+}

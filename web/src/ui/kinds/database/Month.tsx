@@ -13,6 +13,7 @@ import {
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
 import { useToday } from '../../hooks'
+import { BodyMark } from './body'
 import { clampDay, type Dates, dayNumber, dayOf, dragDates, monthFrom, weeksOf } from './dates'
 import { startDrag } from './drag'
 import { RowList, useMoved } from './laid'
@@ -206,6 +207,7 @@ export function Month({
           <span className="db-event-time">{time}</span>
         ) : null}
         <span className="db-event-name">{item.title}</span>
+        <BodyMark rowId={item.id} />
         {bar?.after ? <AinaIcon name="alt-arrow-right" /> : null}
       </button>
     )

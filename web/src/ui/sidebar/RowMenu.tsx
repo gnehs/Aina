@@ -327,7 +327,8 @@ function naming(target: Target, onPage: boolean, iconHere = !onPage): ReactNode[
         {text.nodeMenu.changeIcon}
       </Item>
     ) : null,
-    isReadOnly(target.project) ? null : (
+    // Nothing goes under the document of a row.
+    isReadOnly(target.project) || node?.row ? null : (
       <MenuSub key="add">
         <MenuSubTrigger className="aina-menu-item" aria-label={text.sidebar.addChild(target.name)}>
           <MenuItemIcon className="aina-menu-icon">
@@ -416,7 +417,7 @@ function nodeGroups(target: Target, onPage: boolean, own: boolean, extra: ReactN
       ) : null,
     ],
     [
-      canLink(node.kind) && can(project, 'owner') ? (
+      canLink(node.kind) && !node.row && can(project, 'owner') ? (
         <Item key="link" value="link" icon={<AinaIcon name="link" />}>
           {text.links.menu}
         </Item>

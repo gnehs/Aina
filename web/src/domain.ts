@@ -53,6 +53,8 @@ export type TreeNode = {
   readonly icon: string | null
   readonly pos: string
   readonly pending?: boolean
+  /** For the document of a database row. It is reached from its row, so no list of nodes shows it. */
+  readonly row?: { readonly id: string; readonly tableId: string }
 }
 
 export function nodeFromWire(projectId: ProjectId, n: WireNode): TreeNode {
@@ -64,6 +66,7 @@ export function nodeFromWire(projectId: ProjectId, n: WireNode): TreeNode {
     title: n.title,
     icon: n.icon,
     pos: n.pos,
+    ...(n.row && { row: n.row }),
   }
 }
 
@@ -213,7 +216,7 @@ export function landingProject(projects: readonly Project[]): Project | undefine
 const byPos = (a: TreeNode, b: TreeNode) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.id < b.id ? -1 : 1)
 
 export function childrenOf(nodes: readonly TreeNode[], parentId: NodeId | null): TreeNode[] {
-  return nodes.filter((n) => n.parentId === parentId).sort(byPos)
+  return nodes.filter((n) => n.parentId === parentId && !n.row).sort(byPos)
 }
 
 export function descendantIds(nodes: readonly TreeNode[], id: NodeId): NodeId[] {

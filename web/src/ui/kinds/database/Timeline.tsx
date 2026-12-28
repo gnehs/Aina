@@ -14,6 +14,7 @@ import { flushSync } from 'react-dom'
 import type { Column, TableRow } from '../../../../../server/src/kinds/database/model'
 import { text } from '../../../text'
 import { dataAttrs } from '../../dom'
+import { BodyMark } from './body'
 import {
   clampDay,
   type Dates,
@@ -282,6 +283,7 @@ export function Timeline({
                 <div className="db-line-title">
                   <button type="button" className="db-line-name" onClick={() => onOpen(row.id)}>
                     {title}
+                    <BodyMark rowId={row.id} />
                   </button>
                   {out ? (
                     <IconButton label={t.goToDate(title, span)} onClick={() => setFocus({ day: a })}>

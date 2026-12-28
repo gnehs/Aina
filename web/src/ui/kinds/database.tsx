@@ -17,9 +17,9 @@ import { nodeById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { carriesFiles, readDrop } from '../files/drop'
 import { useMediaQuery } from '../hooks'
-import { SaveStatus } from '../main/SaveStatus'
 import { openHistory } from '../overlays'
 import { ActorAvatar } from '../parts'
+import { RowDocs } from './database/body'
 import { CellPanel } from './database/CellPanel'
 import { CellClashCard, RefusedCard, RowClashCard } from './database/clashes'
 import { type Dates, today } from './database/dates'
@@ -36,12 +36,12 @@ import { usePasting } from './database/Pasting'
 import { RowMonth } from './database/RowMonth'
 import { deletedNotice, RowWindows, useCalledOffDeletes, useRowWork } from './database/rows'
 import { writable } from './database/rules'
+import { Status } from './database/Status'
 import {
   type ColumnOp,
   clashKey,
   type Preview,
   type TableSession,
-  type TableState,
   type ViewChange,
   type ViewPatch,
 } from './database/session'
@@ -89,29 +89,6 @@ function usePolling(session: TableSession | null) {
       window.removeEventListener('focus', tick)
     }
   }, [session])
-}
-
-function Status({ state, editable, onRetry }: { state: TableState; editable: boolean; onRetry: () => void }) {
-  const guest = useWorkspace((s) => s.guest)
-  if (!editable) return guest ? null : <p className="db-status">{t.readOnly}</p>
-  const { save } = state
-  return (
-    <>
-      <SaveStatus is={save.kind} />
-      <p className="db-status" role="status" data-state={save.kind}>
-        {save.kind === 'failed' || save.kind === 'offline' ? (
-          <>
-            <span className="db-status-text">
-              {save.kind === 'failed' ? t.save.failed(save.message) : t.save.offline}
-            </span>
-            <Button small variant="ghost" onClick={onRetry}>
-              {t.save.retry}
-            </Button>
-          </>
-        ) : null}
-      </p>
-    </>
-  )
 }
 
 /** That an agent changed something here since this person was last here, and the way to what it was. */
@@ -541,257 +518,259 @@ function OpenTable({
   }
   return (
     <InProject value={projectId}>
-      <section ref={section} className="db" aria-label={t.label} {...fileDrop.props}>
-        {fileDrop.over ? (
-          <div className="files-drop db-drop" aria-hidden="true">
-            <p>
-              <AinaIcon name="upload" />
-              <strong>{text.imports.dropOnDatabase}</strong>
-              <span>{text.imports.dropOnDatabaseHint}</span>
-            </p>
-          </div>
-        ) : null}
-        <Toolbar
-          views={
-            <ViewMenu
-              views={state.views}
-              current={state.viewId}
-              columns={columns}
-              config={config}
-              editable={editable}
-              onSelect={(viewId) => look.select(viewId)}
-              onChange={changeView}
-              onView={setView}
-            />
-          }
-          fields={view === 'table' || view === 'gallery'}
-          columns={columns}
-          config={config}
-          editable={editable}
-          filterPopover={popovers.filter}
-          drafts={drafts}
-          setDrafts={setDrafts}
-          onView={setView}
-          onMoveColumn={moveColumn}
-          onAddColumn={(anchor) => void popovers.newColumn.open({ anchor: anchor ?? undefined })}
-          compact={compact}
-          onAddRow={editable && view !== 'table' ? () => addRow() : undefined}
-          canUndo={state.canUndo}
-          onUndo={() => void travel('undo')}
-          status={past ? null : <Status state={state} editable={editable} onRetry={() => session.again()} />}
-        />
-        {state.clashes.length || state.refused.length ? (
-          <ul className="db-clashes" aria-live="polite">
-            {state.refused.map((r) => (
-              <RefusedCard key={r.step.n} refusal={r} look={look} />
-            ))}
-            {state.clashes.map((c) =>
-              c.kind === 'cell' ? (
-                <CellClashCard key={clashKey(c)} clash={c} look={look} />
-              ) : (
-                <RowClashCard
-                  key={clashKey(c)}
-                  clash={c}
-                  onKeep={() => session.settle(c)}
-                  onDelete={() => removeRow(c.rowId)}
-                />
-              ),
-            )}
-          </ul>
-        ) : null}
-        <div className="db-stage" id={panelId} role="tabpanel" aria-label={t.label}>
-          {view === 'table' ? (
-            <Grid
-              handle={grid}
-              columns={shown}
-              rows={rows}
-              total={state.total}
-              config={config}
-              layout={layout}
-              editable={editable}
-              busy={busy}
-              renaming={renaming}
-              flashing={flashing}
-              fresh={fresh?.rows ?? null}
-              editing={cellThere ? (inCell?.at ?? null) : null}
-              marked={beside?.at ?? null}
-              editor={
-                inCell && cellThere ? (
-                  <CellInput
-                    key={`${inCell.at.row}:${inCell.at.col}`}
-                    column={inCell.column}
-                    value={inCell.value}
-                    open={editorRef}
-                    onCommit={(value, how) => {
-                      store(inCell, value)
-                      setInCell(null)
-                      leave(inCell.at, how)
-                    }}
-                    onCancel={() => {
-                      setInCell(null)
-                      grid.current?.focus(inCell.at)
-                    }}
-                    onRefused={refused}
-                  />
-                ) : null
-              }
-              empty={rows.length === 0 ? <div className="db-empty">{nothing}</div> : null}
-              onRename={onRename}
-              onStartRename={(columnId) => {
-                // The first of the two presses opened it.
-                popovers.column.close()
-                setRenaming(columnId)
-              }}
-              onOpen={onOpen}
-              onClear={(area) => (editable ? pasting.clear(area) : undefined)}
-              onClipboard={(what, e) => pasting.onClipboard(what, e, editable)}
-              onFile={(at, fileId) => {
-                const column = columns.find((c) => c.id === at.col)
-                const files = column && filesIn(session.row(at.row)?.cells[at.col], column)
-                const file = files?.find((f) => f.id === fileId)
-                if (files && file && !file.file?.gone) return setPreviewing({ files, at: fileId })
-                const element = grid.current?.element(at)
-                if (element) openCell(at, element)
-              }}
-              onAddRow={() => addRow()}
-              onResize={(columnId, width) => look.setView({ widths: { [columnId]: width } })}
-              onMenu={(at, element) => {
-                if (at.row === HEAD || at.row === FOOT) onOpen(at, element)
-                else if (editable) void popovers.row.open({ payload: at.row, anchor: element })
-              }}
-            />
-          ) : (view === 'calendar' || view === 'timeline') && !dateColumn ? (
-            <div className="db-needs">
-              <p>{t.views.needsDate}</p>
-              {editable ? <Button onClick={() => void addDateColumn()}>{t.views.addDate}</Button> : null}
+      <RowDocs projectId={projectId} nodeId={nodeId} at={past}>
+        <section ref={section} className="db" aria-label={t.label} {...fileDrop.props}>
+          {fileDrop.over ? (
+            <div className="files-drop db-drop" aria-hidden="true">
+              <p>
+                <AinaIcon name="upload" />
+                <strong>{text.imports.dropOnDatabase}</strong>
+                <span>{text.imports.dropOnDatabaseHint}</span>
+              </p>
             </div>
-          ) : view === 'calendar' && dateColumn ? (
-            <RowMonth
-              {...laid}
-              key={state.viewId}
-              column={dateColumn}
-              onDate={(rowId, from, to) => look.edit(rowId, dateColumn, to, from, session.step('dates'))}
-              onAdd={addDated}
-            />
-          ) : view === 'timeline' && dateColumn ? (
-            <Timeline
-              {...laid}
-              key={state.viewId}
-              start={dateColumn}
-              end={endColumn}
-              sorted={config.sorts.length > 0}
-              onDates={editDates}
-            />
-          ) : (
-            <Gallery
-              {...laid}
-              key={state.viewId}
-              projectId={projectId}
-              shown={shown}
-              cover={slotColumn('cover', config, columns)}
-            />
-          )}
-          {view !== 'table' && rows.length === 0 && (view === 'gallery' || filtered) ? (
-            <div className="db-needs">{nothing}</div>
           ) : null}
-        </div>
-        {view !== 'table' || fresh ? (
-          <div className="db-status-bar">
-            {view !== 'table' ? <span className="db-count">{t.count(rows.length, state.total)}</span> : null}
-            {fresh ? <News fresh={fresh} onOpen={() => openHistory({ projectId, nodeId })} /> : null}
-          </div>
-        ) : null}
-
-        <Popover
-          controller={popovers.editor}
-          presentation={compact ? 'sheet' : 'popover'}
-          onOpenChange={(open, details) => {
-            if (open) return
-            if (details.reason === 'escape-key') editorRef.current?.drop()
-            else editorRef.current?.close()
-          }}
-          onOpenChangeComplete={(open) => {
-            if (!open && !popovers.editor.isOpen()) setBeside(null)
-          }}
-        >
-          <PopoverContent
-            className="aina-popover db-editor"
-            align="start"
-            sideOffset={2}
-            initialFocus="input, textarea"
-            finalFocus={() => (beside && grid.current?.element(beside.at)) || grid.current?.active() || null}
-          >
-            {beside && besideColumn ? (
-              <>
-                <PopoverTitle className={compact ? 'aina-popover-title' : 'visually-hidden'}>
-                  {t.edit.title(besideColumn.name)}
-                </PopoverTitle>
-                <CellPanel
-                  key={`${beside.at.row}:${beside.at.col}`}
-                  projectId={projectId}
-                  editable={editable}
-                  column={besideColumn}
-                  value={beside.value}
-                  open={editorRef}
-                  onCommit={commitBeside}
-                  onCancel={cancelBeside}
-                  onRefused={refused}
-                  actions={actionsFor(beside.at.row, besideColumn)}
-                />
-              </>
+          <Toolbar
+            views={
+              <ViewMenu
+                views={state.views}
+                current={state.viewId}
+                columns={columns}
+                config={config}
+                editable={editable}
+                onSelect={(viewId) => look.select(viewId)}
+                onChange={changeView}
+                onView={setView}
+              />
+            }
+            fields={view === 'table' || view === 'gallery'}
+            columns={columns}
+            config={config}
+            editable={editable}
+            filterPopover={popovers.filter}
+            drafts={drafts}
+            setDrafts={setDrafts}
+            onView={setView}
+            onMoveColumn={moveColumn}
+            onAddColumn={(anchor) => void popovers.newColumn.open({ anchor: anchor ?? undefined })}
+            compact={compact}
+            onAddRow={editable && view !== 'table' ? () => addRow() : undefined}
+            canUndo={state.canUndo}
+            onUndo={() => void travel('undo')}
+            status={past ? null : <Status state={state} editable={editable} onRetry={() => session.again()} />}
+          />
+          {state.clashes.length || state.refused.length ? (
+            <ul className="db-clashes" aria-live="polite">
+              {state.refused.map((r) => (
+                <RefusedCard key={r.step.n} refusal={r} look={look} />
+              ))}
+              {state.clashes.map((c) =>
+                c.kind === 'cell' ? (
+                  <CellClashCard key={clashKey(c)} clash={c} look={look} />
+                ) : (
+                  <RowClashCard
+                    key={clashKey(c)}
+                    clash={c}
+                    onKeep={() => session.settle(c)}
+                    onDelete={() => removeRow(c.rowId)}
+                  />
+                ),
+              )}
+            </ul>
+          ) : null}
+          <div className="db-stage" id={panelId} role="tabpanel" aria-label={t.label}>
+            {view === 'table' ? (
+              <Grid
+                handle={grid}
+                columns={shown}
+                rows={rows}
+                total={state.total}
+                config={config}
+                layout={layout}
+                editable={editable}
+                busy={busy}
+                renaming={renaming}
+                flashing={flashing}
+                fresh={fresh?.rows ?? null}
+                editing={cellThere ? (inCell?.at ?? null) : null}
+                marked={beside?.at ?? null}
+                editor={
+                  inCell && cellThere ? (
+                    <CellInput
+                      key={`${inCell.at.row}:${inCell.at.col}`}
+                      column={inCell.column}
+                      value={inCell.value}
+                      open={editorRef}
+                      onCommit={(value, how) => {
+                        store(inCell, value)
+                        setInCell(null)
+                        leave(inCell.at, how)
+                      }}
+                      onCancel={() => {
+                        setInCell(null)
+                        grid.current?.focus(inCell.at)
+                      }}
+                      onRefused={refused}
+                    />
+                  ) : null
+                }
+                empty={rows.length === 0 ? <div className="db-empty">{nothing}</div> : null}
+                onRename={onRename}
+                onStartRename={(columnId) => {
+                  // The first of the two presses opened it.
+                  popovers.column.close()
+                  setRenaming(columnId)
+                }}
+                onOpen={onOpen}
+                onClear={(area) => (editable ? pasting.clear(area) : undefined)}
+                onClipboard={(what, e) => pasting.onClipboard(what, e, editable)}
+                onFile={(at, fileId) => {
+                  const column = columns.find((c) => c.id === at.col)
+                  const files = column && filesIn(session.row(at.row)?.cells[at.col], column)
+                  const file = files?.find((f) => f.id === fileId)
+                  if (files && file && !file.file?.gone) return setPreviewing({ files, at: fileId })
+                  const element = grid.current?.element(at)
+                  if (element) openCell(at, element)
+                }}
+                onAddRow={() => addRow()}
+                onResize={(columnId, width) => look.setView({ widths: { [columnId]: width } })}
+                onMenu={(at, element) => {
+                  if (at.row === HEAD || at.row === FOOT) onOpen(at, element)
+                  else if (editable) void popovers.row.open({ payload: at.row, anchor: element })
+                }}
+              />
+            ) : (view === 'calendar' || view === 'timeline') && !dateColumn ? (
+              <div className="db-needs">
+                <p>{t.views.needsDate}</p>
+                {editable ? <Button onClick={() => void addDateColumn()}>{t.views.addDate}</Button> : null}
+              </div>
+            ) : view === 'calendar' && dateColumn ? (
+              <RowMonth
+                {...laid}
+                key={state.viewId}
+                column={dateColumn}
+                onDate={(rowId, from, to) => look.edit(rowId, dateColumn, to, from, session.step('dates'))}
+                onAdd={addDated}
+              />
+            ) : view === 'timeline' && dateColumn ? (
+              <Timeline
+                {...laid}
+                key={state.viewId}
+                start={dateColumn}
+                end={endColumn}
+                sorted={config.sorts.length > 0}
+                onDates={editDates}
+              />
+            ) : (
+              <Gallery
+                {...laid}
+                key={state.viewId}
+                projectId={projectId}
+                shown={shown}
+                cover={slotColumn('cover', config, columns)}
+              />
+            )}
+            {view !== 'table' && rows.length === 0 && (view === 'gallery' || filtered) ? (
+              <div className="db-needs">{nothing}</div>
             ) : null}
-          </PopoverContent>
-        </Popover>
+          </div>
+          {view !== 'table' || fresh ? (
+            <div className="db-status-bar">
+              {view !== 'table' ? <span className="db-count">{t.count(rows.length, state.total)}</span> : null}
+              {fresh ? <News fresh={fresh} onOpen={() => openHistory({ projectId, nodeId })} /> : null}
+            </div>
+          ) : null}
 
-        <Popover controller={popovers.newColumn} presentation={compact ? 'sheet' : 'popover'}>
-          <PopoverContent className="aina-popover db-popover" align="end" sideOffset={4} initialFocus="input">
-            <PopoverTitle className="aina-popover-title">{t.newColumn.title}</PopoverTitle>
-            <NewColumnForm
-              targets={targets}
-              suggested={newColumnName(columns)}
-              taken={(name) => columns.some((c) => c.name === name)}
-              onSubmit={(column) => {
-                popovers.newColumn.close()
-                void session.change([{ op: 'add', ...column }]).then((done) => {
-                  const added = done && session.snapshot().columns.findLast((c) => !c.inverseOf)
-                  if (added) requestAnimationFrame(() => grid.current?.focus({ row: HEAD, col: added.id }))
-                })
-              }}
-            />
-          </PopoverContent>
-        </Popover>
+          <Popover
+            controller={popovers.editor}
+            presentation={compact ? 'sheet' : 'popover'}
+            onOpenChange={(open, details) => {
+              if (open) return
+              if (details.reason === 'escape-key') editorRef.current?.drop()
+              else editorRef.current?.close()
+            }}
+            onOpenChangeComplete={(open) => {
+              if (!open && !popovers.editor.isOpen()) setBeside(null)
+            }}
+          >
+            <PopoverContent
+              className="aina-popover db-editor"
+              align="start"
+              sideOffset={2}
+              initialFocus="input, textarea"
+              finalFocus={() => (beside && grid.current?.element(beside.at)) || grid.current?.active() || null}
+            >
+              {beside && besideColumn ? (
+                <>
+                  <PopoverTitle className={compact ? 'aina-popover-title' : 'visually-hidden'}>
+                    {t.edit.title(besideColumn.name)}
+                  </PopoverTitle>
+                  <CellPanel
+                    key={`${beside.at.row}:${beside.at.col}`}
+                    projectId={projectId}
+                    editable={editable}
+                    column={besideColumn}
+                    value={beside.value}
+                    open={editorRef}
+                    onCommit={commitBeside}
+                    onCancel={cancelBeside}
+                    onRefused={refused}
+                    actions={actionsFor(beside.at.row, besideColumn)}
+                  />
+                </>
+              ) : null}
+            </PopoverContent>
+          </Popover>
 
-        <ColumnMenu controller={popovers.column} columns={shown} editable={editable} onAction={onColumn} />
-        <RowMenu controller={popovers.row} sorted={config.sorts.length > 0} onAction={onRow} />
-        <SummaryMenu
-          controller={popovers.summary}
-          columns={shown}
-          chosen={config.summaries}
-          onChoose={(columnId, kind) => look.setView({ summaries: { [columnId]: kind } })}
-        />
-        <OptionsDialog
-          column={columns.find((c) => c.id === options) ?? null}
-          onClose={() => setOptions(null)}
-          onSave={(column, list) => {
-            if (!busy) void changeColumn(column, { op: 'set_options', column: column.id, options: list })
-          }}
-        >
-          <ConfirmChange pending={overOptions ? confirm : null} {...confirming} />
-        </OptionsDialog>
-        <ConfirmChange pending={overOptions ? null : confirm} {...confirming} />
-        <RelateDialog
-          column={columns.find((c) => c.id === relating) ?? null}
-          targets={targets}
-          onClose={() => setRelating(null)}
-          onRelate={(column, target) => {
-            setRelating(null)
-            if (target !== column.target)
-              void changeColumn(column, { op: 'retype', column: column.id, type: 'relation', table: target })
-          }}
-        />
-        <RowWindows {...{ projectId, look, columns, editable, work }} editor={editorRef} />
-        {pasting.dialogs}
-      </section>
+          <Popover controller={popovers.newColumn} presentation={compact ? 'sheet' : 'popover'}>
+            <PopoverContent className="aina-popover db-popover" align="end" sideOffset={4} initialFocus="input">
+              <PopoverTitle className="aina-popover-title">{t.newColumn.title}</PopoverTitle>
+              <NewColumnForm
+                targets={targets}
+                suggested={newColumnName(columns)}
+                taken={(name) => columns.some((c) => c.name === name)}
+                onSubmit={(column) => {
+                  popovers.newColumn.close()
+                  void session.change([{ op: 'add', ...column }]).then((done) => {
+                    const added = done && session.snapshot().columns.findLast((c) => !c.inverseOf)
+                    if (added) requestAnimationFrame(() => grid.current?.focus({ row: HEAD, col: added.id }))
+                  })
+                }}
+              />
+            </PopoverContent>
+          </Popover>
+
+          <ColumnMenu controller={popovers.column} columns={shown} editable={editable} onAction={onColumn} />
+          <RowMenu controller={popovers.row} sorted={config.sorts.length > 0} onAction={onRow} />
+          <SummaryMenu
+            controller={popovers.summary}
+            columns={shown}
+            chosen={config.summaries}
+            onChoose={(columnId, kind) => look.setView({ summaries: { [columnId]: kind } })}
+          />
+          <OptionsDialog
+            column={columns.find((c) => c.id === options) ?? null}
+            onClose={() => setOptions(null)}
+            onSave={(column, list) => {
+              if (!busy) void changeColumn(column, { op: 'set_options', column: column.id, options: list })
+            }}
+          >
+            <ConfirmChange pending={overOptions ? confirm : null} {...confirming} />
+          </OptionsDialog>
+          <ConfirmChange pending={overOptions ? null : confirm} {...confirming} />
+          <RelateDialog
+            column={columns.find((c) => c.id === relating) ?? null}
+            targets={targets}
+            onClose={() => setRelating(null)}
+            onRelate={(column, target) => {
+              setRelating(null)
+              if (target !== column.target)
+                void changeColumn(column, { op: 'retype', column: column.id, type: 'relation', table: target })
+            }}
+          />
+          <RowWindows {...{ projectId, look, columns, editable, work }} editor={editorRef} />
+          {pasting.dialogs}
+        </section>
+      </RowDocs>
     </InProject>
   )
 }

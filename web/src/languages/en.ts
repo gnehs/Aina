@@ -1241,6 +1241,10 @@ export const text: WebWords = {
       delete: 'Delete row',
       deleted: (name: string) => (name ? `Deleted “${name}”` : 'Deleted a row'),
       undo: 'Undo',
+      addBody: 'Write notes',
+      openBody: 'Open notes',
+      hasBody: 'Has notes',
+      fields: 'Properties',
       sorted: 'Rows can’t be moved by hand while sorted',
     },
     paste: {

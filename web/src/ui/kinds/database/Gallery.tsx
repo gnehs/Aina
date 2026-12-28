@@ -1,10 +1,12 @@
 /** The rows as cards, with a picture where a file column gives one. */
+
 import { type CSSProperties, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { type Column, isBlank, type TableRow } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
 import { text } from '../../../text'
 import { FileIcon } from '../../files/fileIcon'
+import { BodyMark } from './body'
 import { type LaidProps, titleOf } from './laid'
 import { FileThumb, filesIn, isPicture, Pictured, pictureUrl } from './linked'
 import { CellContent } from './values'
@@ -136,7 +138,10 @@ function Card({
           ) : null}
         </span>
       ) : null}
-      <span className="db-card-title">{title}</span>
+      <span className="db-card-title">
+        {title}
+        <BodyMark rowId={row.id} />
+      </span>
       {said.slice(0, FIELDS).map(({ column, value }) => (
         <span key={column.id} className="db-card-field">
           <span className="visually-hidden">{column.name}</span>

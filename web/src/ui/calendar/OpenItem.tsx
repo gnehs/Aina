@@ -8,6 +8,7 @@ import { notify } from '../../state/feedback'
 import { navigate } from '../../state/router'
 import { workspace } from '../../state/workspace'
 import { text } from '../../text'
+import { RowDocs } from '../kinds/database/body'
 import type { OpenEditor } from '../kinds/database/editing'
 import { titleOf } from '../kinds/database/laid'
 import type { TableLook } from '../kinds/database/look'
@@ -138,12 +139,14 @@ function Window({ source, what, editable, look, onClose, backTo }: Props & { loo
 
   return (
     <InProject value={projectId}>
-      <RowWindows
-        {...{ projectId, look, columns, editor, work, editable }}
-        notice={unsaved(state) ? t.unsaved(title) : undefined}
-        finalFocus={() => backTo(rowRef.current)}
-        source={{ label: t.open(title), open: () => navigate({ name: 'node', projectId, nodeId, tableId }) }}
-      />
+      <RowDocs projectId={projectId} nodeId={nodeId} at={null}>
+        <RowWindows
+          {...{ projectId, look, columns, editor, work, editable }}
+          notice={unsaved(state) ? t.unsaved(title) : undefined}
+          finalFocus={() => backTo(rowRef.current)}
+          source={{ label: t.open(title), open: () => navigate({ name: 'node', projectId, nodeId, tableId }) }}
+        />
+      </RowDocs>
     </InProject>
   )
 }

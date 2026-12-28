@@ -192,7 +192,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
 function DetailsActions({ node, project }: { node: TreeNode; project: Project }) {
   const { kind } = node
   const at = { projectId: project.id, nodeId: node.id }
-  const link = canLink(kind) && can(project, 'owner')
+  const link = canLink(kind) && !node.row && can(project, 'owner')
   const history = canSeeHistory(project)
   if (!link && !canExport(kind) && !history) return null
   return (
