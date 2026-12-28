@@ -16,12 +16,15 @@ function cache(deps: Partial<PictureDeps> = {}) {
   const project = newId.project()
   const jobs: { owner: string; from: string; side: number; end: (attempt?: Attempt['kind']) => void }[] = []
   const gone = new Set<ProjectId>()
+  let [under, most] = [0, 0]
   let now = Date.parse('2030-01-01T00:00:00Z')
   const pictures = createPictureCache({
     dir,
     make: (owner, { from, to, side }) =>
       new Promise((resolve) => {
         let over = false
+        under++
+        most = Math.max(most, under)
         jobs.push({
           owner,
           from,
@@ -29,6 +32,7 @@ function cache(deps: Partial<PictureDeps> = {}) {
           end(kind = 'made') {
             if (over) return
             over = true
+            under--
             if (kind === 'made') writeFileSync(to, Buffer.alloc(bytes))
             resolve(kind === 'lost' ? { kind, why: 'crashed' } : { kind })
           },
@@ -60,15 +64,24 @@ function cache(deps: Partial<PictureDeps> = {}) {
     const got = await ask(name, more)
     return got.kind === 'picture' ? got.picture : null
   }
-  /** Ends what is under way, and what comes after it, until nothing is left. */
-  async function finish(kind: Attempt['kind'] = 'made') {
-    for (let done = 0; done < jobs.length; done++) {
-      jobs[done]?.end(kind)
+  /** Ends what is under way, and what comes after it, until what is waited for is there. */
+  async function finish<T>(waited: Promise<T>): Promise<T> {
+    let over = false
+    const settled = () => {
+      over = true
+    }
+    waited.then(settled, settled)
+    // The next one begins once the disk is done with the one before, however long that takes.
+    for (let done = 0; !over || done < jobs.length; ) {
+      if (done < jobs.length) jobs[done++]?.end()
       await Bun.sleep(1)
     }
+    return waited
   }
   return {
     ...{ pictures, dir, project, jobs, gone, ask, get, finish },
+    /** How many were made at the same time, at most. */
+    most: () => most,
     later: (ms: number) => {
       now += ms
     },
@@ -80,14 +93,9 @@ test('two at a time, each picture once, and nobody is turned away', async () => 
   const c = cache()
   const asked = Array.from({ length: 60 }, (_, i) => c.get(`p${i % 40}`))
   expect(c.jobs).toHaveLength(2)
-  let most = 0
-  for (let done = 0; done < c.jobs.length; done++) {
-    most = Math.max(most, c.jobs.length - done)
-    c.jobs[done]?.end()
-    await Bun.sleep(1)
-  }
-  expect([most, c.jobs.length]).toEqual([2, 40])
-  expect((await Promise.all(asked)).filter((p) => p === null)).toEqual([])
+  const got = await c.finish(Promise.all(asked))
+  expect([c.most(), c.jobs.length]).toEqual([2, 40])
+  expect(got.filter((p) => p === null)).toEqual([])
   expect(await c.get('p0')).toMatchObject({ name: 'p0.webp', mime: 'image/webp', sha256: 'p0.small.1' })
   expect(c.jobs).toHaveLength(40)
 })
@@ -96,8 +104,7 @@ test('those who ask take turns, so one long album does not hold up the next pers
   const c = cache()
   const all = ['a1', 'a2', 'a3', 'a4', 'a5'].map((name) => c.get(name))
   all.push(c.get('b1', { asker: 'bo' }))
-  await c.finish()
-  await Promise.all(all)
+  await c.finish(Promise.all(all))
   expect(c.jobs.map((j) => j.from.slice('/blobs/'.length))).toEqual(['a1', 'a2', 'a3', 'b1', 'a4', 'a5'])
   // A child only ever meets the pictures of one project.
   expect(new Set(c.jobs.map((j) => j.owner))).toEqual(new Set([c.project]))
@@ -115,16 +122,15 @@ test('what nobody waits for any more is not made, unless somebody else still doe
   bo.abort()
   expect(await alone).toBeNull()
   expect(await first).toBeNull()
-  await c.finish()
-  expect(await second).not.toBeNull()
+  expect(await c.finish(second)).not.toBeNull()
   expect(c.jobs.map((j) => j.from.slice('/blobs/'.length))).toEqual(['a', 'b', 'd'])
 })
 
 test('who has waited long is told it is coming, and the picture is still made', async () => {
   const c = cache({ timing: { waitMs: 5 } })
   expect(await c.ask('a')).toEqual({ kind: 'coming' })
-  await c.finish()
-  expect(await c.get('a')).not.toBeNull()
+  expect(await c.finish(c.get('a'))).not.toBeNull()
+  expect(c.jobs).toHaveLength(1)
 })
 
 test('what cannot be made is not said to be coming', async () => {
@@ -160,8 +166,7 @@ test('a large one goes before the small ones the same person waits for, and nobo
   const all = ['a1', 'a2', 'a3', 'a4'].map((name) => c.get(name))
   all.push(c.get('b1', { asker: 'bo' }))
   all.push(c.get('L1', { size: 'large' }), c.get('L2', { size: 'large' }))
-  await c.finish()
-  await Promise.all(all)
+  await c.finish(Promise.all(all))
   expect(c.jobs.map((j) => j.from.slice('/blobs/'.length))).toEqual(['a1', 'a2', 'L1', 'b1', 'L2', 'a3', 'a4'])
 })
 
@@ -186,8 +191,7 @@ test('a file with none is not tried again; one that was only not made now is', a
 test('over the limit, what has gone unused longest goes, and nothing used this minute', async () => {
   const c = cache({ maxBytes: () => 2 * bytes })
   const made = async (name: string) => {
-    const got = c.get(name)
-    await c.finish()
+    const got = await c.finish(c.get(name))
     c.jobs.length = 0
     return got
   }
@@ -218,15 +222,12 @@ test('a start throws away what was half made and counts what is there, oldest fi
 
 test('the pictures of a deleted project go, and one being made then does not bring the folder back', async () => {
   const c = cache()
-  const done = c.get('a')
-  await c.finish()
-  await done
+  await c.finish(c.get('a'))
   const under = c.get('b')
   const waiting = [c.get('c'), c.get('e')]
   c.gone.add(c.project)
   c.pictures.forget(c.project)
-  await c.finish()
-  expect(await Promise.all([under, ...waiting])).toEqual([null, null, null])
+  expect(await c.finish(Promise.all([under, ...waiting]))).toEqual([null, null, null])
   expect(readdirSync(c.dir)).toEqual([])
 })
 
@@ -240,11 +241,7 @@ describe('room on the disk', () => {
   test('a folder deleted while running is made again', async () => {
     const room = (dir: string) => statfsSync(dir).bavail
     const c = cache({ freeBytes: room })
-    const made = async (name: string) => {
-      const got = c.get(name)
-      await c.finish()
-      return got
-    }
+    const made = (name: string) => c.finish(c.get(name))
     expect(await made('a')).not.toBeNull()
     rmSync(c.dir, { recursive: true })
     expect(await made('a')).not.toBeNull()
