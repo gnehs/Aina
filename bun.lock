@@ -92,6 +92,8 @@
         "react-dom": "19.3.1",
       },
       "devDependencies": {
+        "@fontsource/barlow-condensed": "6.0.1",
+        "@protomaps/basemaps": "5.7.2",
         "@types/bun": "1.5.0",
         "@types/leaflet": "1.9.23",
         "@types/react": "19.3.4",
@@ -235,6 +237,8 @@
     "@fontsource-variable/noto-sans-sc": ["@fontsource-variable/noto-sans-sc@6.0.0", "", {}, "sha512-7ukq47X81+lp2uwxGYx6dETci1sVB0NifOSPudREu93I00wl4BWDehfxy9s3PKLniLbu/xQefFqWTbbMC8mZrg=="],
 
     "@fontsource-variable/noto-sans-tc": ["@fontsource-variable/noto-sans-tc@6.0.0", "", {}, "sha512-Y0QVinX6hqwY0rfvG7i1P7STAGylEu654PUwlkNHoCTuUJNVGuIivsUHoeQxiw+/TD1FuJt4CN9QBPO1QctcRQ=="],
+
+    "@fontsource/barlow-condensed": ["@fontsource/barlow-condensed@6.0.1", "", {}, "sha512-2eKw+wCV5bSfDEVaI2PRiNUD9Lyw3JaJgaINs9/wZ6QsEBUMx8If1WvwVH8SbFKqjVYEuuGNRnJiTsNQDeLAoA=="],
 
     "@grpc/grpc-js": ["@grpc/grpc-js@1.14.7", "", { "dependencies": { "@grpc/proto-loader": "^0.8.0", "@js-sdsl/ordered-map": "^4.4.2" } }, "sha512-W4W/fcBMGRVtG6dW2c7cw2mnpS3hvbBd+oQXjh2iYFTZDk1JJmcNqkM5KSaPubQpamlUUurrlb7G1s9NJeERmQ=="],
 

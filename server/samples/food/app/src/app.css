@@ -1,0 +1,453 @@
+/* 地圖、得獎的牌子和面板的位置是自己畫的，其他都是 @aina/ui。紅、黃、藍和綠只給獎項用，和地圖上的標記同色。 */
+:root {
+  --tomato: #d42a1a;
+  --mango: #ffbe1a;
+  --on-mango: #1c1c1e;
+  --indigo: #2f6be0;
+  --sea: light-dark(#d3dde1, #12191d);
+  --digits: "Barlow Condensed", var(--aina-font-data);
+}
+
+body {
+  margin: 0;
+  background: var(--sea);
+}
+
+.app {
+  position: relative;
+  box-sizing: border-box;
+  padding-top: 42svh;
+  color: var(--aina-ink);
+  font: 400 var(--aina-text) / 1.6 var(--aina-font);
+  pointer-events: none;
+  & > * {
+    box-sizing: border-box;
+    pointer-events: auto;
+  }
+  & :is(h1, h2, h3, p, ol, ul) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+.sr {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+/* 地圖 */
+.stage {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100lvh;
+  isolation: isolate;
+  background: var(--sea);
+}
+.stage .map {
+  height: 100%;
+  background: var(--sea);
+  font: inherit;
+  &[data-near] {
+    background: light-dark(#f8f8f6, #24282a);
+  }
+}
+.map-word {
+  position: absolute;
+  z-index: 500;
+  top: 20svh;
+  right: 24px;
+  left: 24px;
+  font-weight: 600;
+  text-align: center;
+}
+.stage .map .leaflet-control-zoom {
+  overflow: hidden;
+  margin: 16px 16px 0 0;
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-m);
+}
+.stage .map .leaflet-control-zoom a {
+  width: 44px;
+  height: 44px;
+  border-color: var(--aina-line);
+  background: var(--aina-paper);
+  color: var(--aina-ink);
+  font: 500 22px/44px var(--aina-font);
+}
+.stage .map .leaflet-control-attribution {
+  margin: 8px 16px 0 0;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--aina-paper);
+  color: var(--aina-ink-muted);
+  font-size: 11px;
+}
+.stage .map path.picked-ring {
+  stroke: var(--aina-ink);
+}
+.stage .map .dish-name span {
+  --halo: var(--aina-paper);
+  position: absolute;
+  left: 0;
+  overflow: hidden;
+  max-width: 180px;
+  color: var(--aina-ink);
+  font: 600 13px/1.3 var(--aina-font);
+  text-overflow: ellipsis;
+  text-shadow:
+    0 0 2px var(--halo),
+    0 0 2px var(--halo),
+    0 0 4px var(--halo),
+    0 0 4px var(--halo);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.stage .map .dish-name.is-picked {
+  z-index: 1000 !important;
+}
+.stage .map .dish-name.is-picked span {
+  max-width: 260px;
+  padding: 3px 12px;
+  border-radius: 6px;
+  background: var(--aina-ink);
+  color: var(--aina-paper);
+  font-size: 14px;
+  text-shadow: none;
+}
+.stage .map .dish-tip {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--aina-ink);
+  box-shadow: none;
+  color: var(--aina-paper);
+  font: 600 14px/1.4 var(--aina-font);
+  &::before {
+    border-top-color: var(--aina-ink);
+  }
+}
+
+/* 面板。手機是蓋在地圖上的一張紙，跟著整頁往上捲；電腦固定在左邊。 */
+.panel {
+  position: relative;
+  min-height: 60svh;
+  padding: 18px 16px 40px;
+  border-radius: var(--aina-radius-xl) var(--aina-radius-xl) 0 0;
+  background: var(--aina-paper);
+  box-shadow: 0 0 0 1px var(--aina-line);
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+}
+.panel h1 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.filters {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  & > .aina-segments {
+    justify-self: stretch;
+    width: auto;
+  }
+  /* 四個獎項排進一行，預設的左右留白會讓字折行。 */
+  & .aina-segment > span {
+    padding-inline: 4px;
+    white-space: nowrap;
+  }
+  /* 六個年份加「全部」要排進一行，不用滑。 */
+  & > .aina-filter > .aina-strip {
+    justify-content: space-between;
+    gap: 0;
+  }
+  & .aina-chip.aina-chip {
+    min-width: 44px;
+    padding-inline: 7px;
+    font-family: var(--aina-font-data);
+  }
+}
+.filters:has(:is([value="sweet"], [value="bib"]):checked) > .aina-filter > .aina-strip {
+  justify-content: start;
+  gap: 6px;
+}
+.picks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: center;
+}
+.count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 14px;
+  color: var(--aina-ink-muted);
+  & > p {
+    margin-inline-end: auto;
+  }
+  & b {
+    color: var(--aina-ink);
+    font: 700 32px/1.2 var(--digits);
+    font-variant-numeric: tabular-nums;
+  }
+}
+.demo {
+  color: var(--aina-ink-muted);
+  font-size: var(--aina-text-small);
+}
+.order {
+  color: var(--aina-ink-muted);
+  font-size: var(--aina-text-small);
+}
+.count + .aina-notice {
+  margin-top: 12px;
+  & button {
+    margin-top: 10px;
+  }
+}
+.panel .aina-list {
+  margin-top: 4px;
+}
+.panel .aina-item {
+  border: 0;
+}
+.known {
+  display: flex;
+  gap: 10px;
+  white-space: nowrap;
+  & > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & > b {
+    color: var(--aina-ink);
+    font-weight: 600;
+  }
+}
+.others {
+  display: flex;
+  gap: 6px;
+}
+.panel .aina-item-title {
+  font-weight: 600;
+}
+
+/* 得獎的牌子 */
+.is-plate {
+  background: var(--tomato);
+  color: #fff;
+}
+.is-sweet {
+  background: var(--mango);
+  color: var(--on-mango);
+}
+/* 後來加的獎。 */
+.is-other {
+  background: #1f7a5c;
+  color: #fff;
+}
+/* 菱形和尖牌用裁的，和地圖上的標記一樣是尖角。 */
+.is-bib {
+  background: var(--indigo);
+  color: #fff;
+}
+.marker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  font: 700 24px/22px var(--digits);
+  & small {
+    font: 600 11px/12px var(--aina-font);
+  }
+  forced-color-adjust: none;
+  &.is-sweet {
+    border-radius: 50%;
+  }
+  &.is-bib {
+    width: 50px;
+    height: 50px;
+    margin: -3px;
+    border-radius: 0;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  }
+}
+.tag {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font: 600 12px/26px var(--aina-font);
+  forced-color-adjust: none;
+  & b {
+    font: 700 19px/26px var(--digits);
+  }
+  &.is-sweet {
+    padding: 0 10px;
+    border-radius: 13px;
+  }
+  &.is-bib {
+    padding: 0 12px;
+    border-radius: 0;
+    clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
+  }
+  &.is-big {
+    gap: 6px;
+    padding: 9px 16px 11px;
+    border-radius: 12px;
+    font-size: 18px;
+    line-height: 1;
+    & b {
+      font-size: 48px;
+      line-height: 1;
+    }
+    &.is-sweet {
+      padding-inline: 22px;
+      border-radius: 30px;
+    }
+    &.is-bib {
+      align-items: center;
+      min-height: 68px;
+      padding: 0 30px;
+      font-size: 22px;
+      clip-path: polygon(20px 0, calc(100% - 20px) 0, 100% 50%, calc(100% - 20px) 100%, 20px 100%, 0 50%);
+    }
+  }
+}
+.swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  &.is-sweet {
+    border-radius: 50%;
+  }
+  &.is-bib {
+    width: 16px;
+    height: 16px;
+    border-radius: 0;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  }
+}
+
+/* 明細 */
+.detail-bar {
+  display: flex;
+  align-items: center;
+  margin: -6px -10px 0 -16px;
+  & > :first-child {
+    margin-inline-end: auto;
+  }
+}
+.detail h2 {
+  margin-top: 8px;
+  outline: none;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  &[data-long] {
+    font-size: 22px;
+  }
+}
+.detail-kind {
+  color: var(--aina-ink-muted);
+}
+.detail .score {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+.detail .note {
+  margin-top: 8px;
+  font-weight: 500;
+  text-wrap: pretty;
+  & > span {
+    display: block;
+    color: var(--aina-ink-muted);
+    font-weight: 400;
+  }
+}
+.detail h3 {
+  margin-top: 28px;
+  font-size: var(--aina-text-section);
+  font-weight: 700;
+}
+.years > li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  margin-top: 18px;
+}
+.year {
+  font: 700 28px/28px var(--digits);
+}
+.win + .win {
+  margin-top: 16px;
+}
+.win-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  & b {
+    font-weight: 600;
+  }
+  & a {
+    margin-inline-start: auto;
+    color: var(--aina-ink-muted);
+    font-size: var(--aina-text-small);
+    text-underline-offset: 3px;
+  }
+}
+.win ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 6px;
+  font-weight: 500;
+}
+.win li {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 900px) {
+  .app {
+    padding-top: 0;
+  }
+  .stage {
+    height: 100vh;
+  }
+  .panel {
+    position: fixed;
+    inset: 16px auto 16px 16px;
+    overflow-y: auto;
+    width: 392px;
+    min-height: 0;
+    padding: 24px;
+    border-radius: var(--aina-radius-xl);
+    scrollbar-width: thin;
+    scrollbar-color: var(--aina-scrollbar) transparent;
+  }
+  .panel h1 {
+    font-size: 30px;
+  }
+}

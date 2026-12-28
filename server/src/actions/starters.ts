@@ -11,6 +11,7 @@ import type { NodeKind } from '../core/kinds'
 import { currentLanguage } from '../core/speaking'
 import type { SampleKind } from '../core/starters'
 import { dayIn } from '../core/starters/dates'
+import * as food from '../core/starters/food'
 import * as trip from '../core/starters/travel'
 import { travelAppFiles } from '../core/starters/travel-app'
 import * as welcome from '../core/starters/welcome'
@@ -19,6 +20,7 @@ import { connectPrompt, text } from '../core/text'
 import type { AinaDb } from '../store/aina-db'
 import { failpoint } from '../store/failpoint'
 import type { Deletion } from './deletion'
+import { sampleFiles } from './samples'
 import type { ProjectServices } from './services'
 import { writeMetaFor } from './services'
 
@@ -181,6 +183,23 @@ export function createStarters(deps: StarterDeps) {
     })
   }
 
+  /** These tables in a database just made, in place of the one it started with. */
+  async function newTables(
+    session: Session,
+    projectId: ProjectId,
+    nodeId: string,
+    added: readonly { readonly name: string; readonly columns: readonly object[] }[],
+  ) {
+    const before = await call<{ tables: { name: string }[] }>(session, 'database.table_names', { projectId, nodeId })
+    await write(session, projectId, 'database.change_tables', {
+      nodeId,
+      ops: [
+        ...added.map((table) => ({ op: 'add', ...table })),
+        ...before.tables.map((t) => ({ op: 'delete', table: t.name })),
+      ],
+    })
+  }
+
   /** The database with its three tables and their views; answers the table of bookings, shown as a calendar. */
   async function database(
     session: Session,
@@ -190,18 +209,12 @@ export function createStarters(deps: StarterDeps) {
     w: StarterWords['travel'],
   ) {
     const columns = trip.tablesOf(w)
-    const before = await call<{ tables: { name: string }[] }>(session, 'database.table_names', { projectId, nodeId })
-    await write(session, projectId, 'database.change_tables', {
+    await newTables(
+      session,
+      projectId,
       nodeId,
-      ops: [
-        ...(['places', 'bookings', 'plan'] as const).map((key) => ({
-          op: 'add',
-          name: w.tables[key],
-          columns: columns[key],
-        })),
-        ...before.tables.map((t) => ({ op: 'delete', table: t.name })),
-      ],
-    })
+      (['places', 'bookings', 'plan'] as const).map((key) => ({ name: w.tables[key], columns: columns[key] })),
+    )
     for (const key of ['places', 'bookings', 'plan'] as const) {
       await write(session, projectId, 'database.write_rows', {
         nodeId,
@@ -267,6 +280,44 @@ export function createStarters(deps: StarterDeps) {
       app: at(app),
     }
     return { opening: { projectId: id, nodeId: overview } satisfies Opening, links }
+  }
+
+  /** The map of award-winning places to eat: its data, the APP that draws it, and a page about both. */
+  async function foodMap(session: Session, userId: UserId) {
+    const w = starterWords[currentLanguage()].food
+    const rows = food.foodRows(w)
+    const name = await freeName(session, w.name)
+    const id = await project(session, userId, name, food.foodIcon)
+    const app = await node(session, id, 'app', w.pages.app, food.nodeIcons.app)
+    const data = await node(session, id, 'database', w.pages.data, food.nodeIcons.data)
+    const about = await node(session, id, 'doc', w.pages.about, food.nodeIcons.about)
+    await newTables(session, id, data, food.foodTables(w, rows))
+    for (const [table, all] of [
+      [w.tables.stores, rows.stores],
+      [w.tables.awards, rows.awards],
+    ] as const) {
+      await write(session, id, 'database.write_rows', { nodeId: data, table, rows: all })
+    }
+    try {
+      const source = (dir: string) =>
+        sampleFiles('food', dir, {
+          generated: food.foodGenerated(data, w),
+          manifest: { read: [data], write: [], cover: food.foodCover(w) },
+          words: {
+            title: w.cover.title,
+            subtitle: w.cover.subtitle,
+            plate: w.app.plateTab,
+            sweet: w.app.sweetTab,
+            bib: w.app.bibTab,
+          },
+        })
+      await deps.apps.start(session, id, app, source, reason())
+    } catch (e) {
+      deps.log('the sample APP was not written:', e)
+    }
+    const paths = { app: `/p/${id}/n/${app}`, data: `/p/${id}/n/${data}` }
+    await fill(session, id, about, food.foodDoc(w, { ...paths, project: name }))
+    return { projectId: id, nodeId: app } satisfies Opening
   }
 
   /** The welcome project is made first, so it stands first, and written last, so it can link to the trip. */
@@ -335,16 +386,12 @@ export function createStarters(deps: StarterDeps) {
     /** One more copy, whenever someone asks. */
     add(session: Session, kind: SampleKind): Promise<Opening> {
       const userId = userOf(session)
-      return inTurn(userId, () =>
-        whole(
-          userId,
-          async () =>
-            kind === 'travel'
-              ? (await travel(session, userId)).opening
-              : await welcomeProject(session, userId, async () => null),
-          false,
-        ),
-      )
+      const make: Readonly<Record<SampleKind, () => Promise<Opening>>> = {
+        welcome: () => welcomeProject(session, userId, async () => null),
+        travel: async () => (await travel(session, userId)).opening,
+        food: () => foodMap(session, userId),
+      }
+      return inTurn(userId, () => whole(userId, make[kind], false))
     },
   }
 }

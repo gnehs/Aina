@@ -12,7 +12,7 @@
     "": "ba6b4a84.9a77ab25"
   },
   "docs/guide/ja/README.md": {
-    "": "3891ec76.7db93f38"
+    "": "ddc4bc7b.829e273e"
   },
   "docs/guide/ja/accounts.md": {
     "": "2a03f47f.b541750e"
@@ -33,7 +33,7 @@
     "": "a1a912a0.2a19a580"
   },
   "docs/guide/zh-TW/README.md": {
-    "": "3891ec76.86d5982e"
+    "": "ddc4bc7b.9e1cb9d5"
   },
   "docs/guide/zh-TW/accounts.md": {
     "": "2a03f47f.e8432680"
@@ -638,6 +638,20 @@
     "app": "f3d6ceb6.6e06c115",
     "days": "28baee67.1118592f",
     "days.weekdays": "f3615b24.01993ac8",
+    "food": "04f44a97.38d0bc91",
+    "food.app": "2a1857c5.1645e819",
+    "food.cities": "99bbbaaf.a5422c5b",
+    "food.columns.awards": "f9ac54cc.a24647c9",
+    "food.columns.stores": "48150db3.ea2201e9",
+    "food.cover": "88ffb958.a5030191",
+    "food.cuisines": "ba6b4511.e0809e6c",
+    "food.dishes": "48d60c21.87162a10",
+    "food.districts": "b6d8a683.4e2be6f8",
+    "food.methods": "1d485dee.64f67597",
+    "food.pages": "7f1a8402.6da201b5",
+    "food.prizes": "08d22145.ee7e0cae",
+    "food.shops": "fb9214d3.135c317e",
+    "food.tables": "534860c9.b0e0cfe0",
     "travel": "ae6215b1.7d669d1b",
     "travel.bookingKinds": "a7bcdbb3.2f1bfa87",
     "travel.bookingNotes": "e69e00fb.8be625e7",
@@ -664,6 +678,20 @@
     "app": "f3d6ceb6.1d8fe5ba",
     "days": "28baee67.1c350ea2",
     "days.weekdays": "f3615b24.56060dc5",
+    "food": "04f44a97.b96f2bf7",
+    "food.app": "2a1857c5.b664fc6c",
+    "food.cities": "99bbbaaf.9b51779e",
+    "food.columns.awards": "f9ac54cc.b74771d0",
+    "food.columns.stores": "48150db3.65fa7d82",
+    "food.cover": "88ffb958.6f1aa372",
+    "food.cuisines": "ba6b4511.1e897ff5",
+    "food.dishes": "48d60c21.927fc7a7",
+    "food.districts": "b6d8a683.1729ae7f",
+    "food.methods": "1d485dee.b29fc3e1",
+    "food.pages": "7f1a8402.1dc3d052",
+    "food.prizes": "08d22145.02c4536d",
+    "food.shops": "fb9214d3.ba25b3b5",
+    "food.tables": "534860c9.dfbf10d2",
     "travel": "ae6215b1.6ac4638a",
     "travel.bookingKinds": "a7bcdbb3.d59bc047",
     "travel.bookingNotes": "e69e00fb.b40b129a",
@@ -909,6 +937,7 @@
     "main": "720699ae.18f028a4",
     "main.save": "bd123876.0cce97a9",
     "newProject": "6a3ad9fa.ccf6d20c",
+    "newProject.sample.food": "7dbf5039.f60a10bf",
     "newProject.sample.travel": "dd385694.600e3791",
     "newProject.sample.welcome": "e3bf3444.efadbe3d",
     "nodeMenu": "6d55dbff.7c5beac6",
@@ -1172,6 +1201,7 @@
     "main": "720699ae.e0407a91",
     "main.save": "bd123876.e0b3fcdb",
     "newProject": "6a3ad9fa.218f06be",
+    "newProject.sample.food": "7dbf5039.6297cb52",
     "newProject.sample.travel": "dd385694.3cadedba",
     "newProject.sample.welcome": "e3bf3444.9c6f2605",
     "nodeMenu": "6d55dbff.509dc4ba",

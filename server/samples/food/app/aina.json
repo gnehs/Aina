@@ -1,0 +1,23 @@
+{
+  "read": [],
+  "write": [],
+  "files": false,
+  "maps": {
+    "taiwan": {
+      "bbox": [119.3, 21.85, 122.1, 25.35],
+      "maxzoom": 14
+    },
+    "kinmen": {
+      "bbox": [118.2, 24.37, 118.51, 24.54],
+      "maxzoom": 14
+    },
+    "matsu": {
+      "bbox": [119.88, 25.92, 120.53, 26.4],
+      "maxzoom": 14
+    }
+  },
+  "look": {
+    "style": "tool",
+    "color": "gray"
+  }
+}

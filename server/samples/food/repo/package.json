@@ -1,0 +1,17 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "6.0.1",
+    "@protomaps/basemaps": "5.7.2",
+    "leaflet": "1.9.4",
+    "pmtiles": "3.2.1",
+    "protomaps-leaflet": "5.1.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "1.9.23"
+  }
+}

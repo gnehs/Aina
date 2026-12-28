@@ -84,6 +84,7 @@ skills/        給 AI 夥伴讀的做法說明，用 MCP 的 `read_skill` 拿（
 sdk/           @aina/sdk，打包進 Agent 寫的網頁。src/types.ts 是給 Agent 看的型別和說明
 ui/            @aina/ui，Agent 寫的 APP 和 Aina 自己共用的設計變數和元件（決定 27）。class 和變數都是 aina- 開頭。
                src/types.ts 的註解就是給 Agent 的元件目錄。`bun run --cwd ui gallery` 開展示頁，只在開發時有
+server/samples/ 範例專案裡由檔案組成的 APP（app/ 是原始碼，repo/ 是套件版本），見 docs/decisions/40-first-projects.md
 app-kit/       寫 APP 用得到的套件，放進終端機的映像，沒有網路也能用（決定 30）。版本要和平台建置用的相同
 languages/     翻譯的工具、用詞表、鎖，和翻好的 skills。文字的翻譯在各自的資料夾：server/src/core/languages/、web/src/languages/、ui/src/languages/、sdk/src/languages/
 docs/          規格、決定、架構。README.md 和 docs/guide/ 以英文為主，其他語言在 README.<語言>.md 和 docs/guide/<語言>/

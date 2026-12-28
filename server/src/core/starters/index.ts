@@ -1,3 +1,3 @@
-/** The sample projects a new account gets, and that 「新增專案」 offers. */
-export const sampleKinds = ['welcome', 'travel'] as const
+/** The sample projects 「新增專案」 offers. A new account gets the first two. */
+export const sampleKinds = ['welcome', 'travel', 'food'] as const
 export type SampleKind = (typeof sampleKinds)[number]

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { inLanguage } from '../server/src/core/speaking'
+import { foodCover, foodDoc, foodGenerated, foodRows, foodTables } from '../server/src/core/starters/food'
 import { overview, scheduleGrid, tablesOf, travelPlan } from '../server/src/core/starters/travel'
 import { travelAppFiles } from '../server/src/core/starters/travel-app'
 import { welcomeDoc } from '../server/src/core/starters/welcome'
@@ -22,6 +23,13 @@ test.each(translations)('nothing in the sample projects is left in another langu
     sheet: scheduleGrid(plan, words.travel),
     overview: overview(plan, words.travel, at),
     app: travelAppFiles('today', 'db', words, l),
+    food: [
+      foodTables(words.food, foodRows(words.food)),
+      foodRows(words.food),
+      foodDoc(words.food, { ...at, project: words.food.name }),
+      foodCover(words.food),
+      foodGenerated('db', words.food),
+    ],
     admin: welcomeDoc({ ...facts, isAdmin: true, trip }, words),
     invited: welcomeDoc({ ...facts, isAdmin: false, trip: null }, words),
   }

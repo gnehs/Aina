@@ -1,0 +1,20 @@
+{
+  "extends": "../../ui/tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "bun"],
+    "typeRoots": ["../../ui/node_modules/@types", "../../ui/node_modules"],
+    "paths": {
+      "@aina/sdk": ["../../sdk/src/index.ts"],
+      "@aina/ui": ["../../ui/src/index.ts"],
+      "react": ["../../ui/node_modules/@types/react"],
+      "react/jsx-runtime": ["../../ui/node_modules/@types/react/jsx-runtime"],
+      "react-dom/client": ["../../ui/node_modules/@types/react-dom/client"],
+      "lucide-react": ["../../ui/node_modules/lucide-react"],
+      "leaflet": ["../../ui/node_modules/@types/leaflet"],
+      "pmtiles": ["../../ui/node_modules/pmtiles"],
+      "protomaps-leaflet": ["../../ui/node_modules/protomaps-leaflet"],
+      "@protomaps/basemaps": ["../../ui/node_modules/@protomaps/basemaps"]
+    }
+  },
+  "include": ["*/app/src"]
+}

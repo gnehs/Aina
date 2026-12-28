@@ -4,7 +4,8 @@
  * talks to the real /api/connect endpoints asks to be connected. The person decides on the usual page,
  * the agent does one of the doc's sentences over MCP, and the person sees the change and takes it back.
  * Then every node of the sample trip, its APP before and after going live, the samples in 「新增專案」,
- * and a phone in the dark. Screenshots go to web/out/first-projects, the chosen ones to
+ * the food map made from there, and a phone in the dark. npm is out of reach throughout, as on an install
+ * without a network: the trip's APP needs none of it, and the food map is made all the same. Screenshots go to web/out/first-projects, the chosen ones to
  * docs/decisions/assets/first-projects-*.png.
  *
  *   bun run --cwd web verify     build, then check
@@ -14,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
 import { addDays } from '../../server/src/core/starters/dates'
+import { shops } from '../../server/src/core/starters/food-data'
 import { leavesAfterDays } from '../../server/src/core/starters/travel'
 import { starterWords } from '../../server/src/core/starters/words'
 import { connectPrompt } from '../../server/src/core/text'
@@ -57,7 +59,7 @@ type Project = { id: string; name: string }
 type Tree = { basis: number; tree: { id: string; title: string; kind: string }[] }
 
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-first-'))
-const server = startServer(join(work, 'data'), PORT, {})
+const server = startServer(join(work, 'data'), PORT, { AINA_NPM_REGISTRY: 'http://127.0.0.1:9' })
 const link = await setupLink(server)
 const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
 const ann = await open(browser)
@@ -300,6 +302,36 @@ await step(page, '「新增專案」可以再加一份範例', async () => {
 function drawnOverview() {
   return main.getByRole('heading', { name: '出發前要做的事' }).waitFor()
 }
+
+await step(page, '美食地圖：從「新增專案」建立，停在 APP；沒有網路時也建得起來，文件寫明是虛構的', async () => {
+  await page.goto(BASE)
+  await page.getByRole('button', { name: '新增專案' }).click()
+  const began = performance.now()
+  await page
+    .getByRole('dialog', { name: '新增專案' })
+    .getByRole('button', { name: /^美食地圖/ })
+    .click()
+  await main
+    .getByRole('heading', { name: '最新的程式建置失敗' })
+    .or(main.getByText('最新的程式建置失敗'))
+    .first()
+    .waitFor()
+  measured.push(`adding the food map: ${Math.round(performance.now() - began)} ms, with its APP's build turned away`)
+  const id = await projectId('台灣美食地圖')
+  const tree = (await treeOf(id)).tree
+  assert(tree.map((n) => n.title).join() === '美食地圖,得獎名單,使用說明', tree.map((n) => n.title).join())
+  const data = tree.find((n) => n.title === '得獎名單')?.id
+  const rows = await call<{ total: number }>(page, 'database.query', { projectId: id, nodeId: data, table: '店家' })
+  assert(rows.total === shops.length, `${rows.total} shops`)
+  await goTo(page, '台灣美食地圖', '使用說明')
+  await main.getByText('這裡的店家和獎項全部是虛構的').waitFor()
+  await main.locator('[data-content-type="codeBlock"]').first().getByRole('button', { name: '複製' }).waitFor()
+  await looks(page)
+  await shot(page, 'food-doc')
+  await goTo(page, '台灣美食地圖', '得獎名單')
+  await main.getByRole('grid').first().waitFor()
+  await shot(page, 'food-data')
+})
 
 await step(page, '手機、深色：歡迎文件、行程和 APP', async () => {
   const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })

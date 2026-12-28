@@ -17,7 +17,7 @@
   },
   "scripts": {
     "test": "bun server/src/testing/run-all.ts",
-    "typecheck": "tsc -p server && tsc -p sdk && tsc -p ui && tsc -p web && tsc -p languages",
+    "typecheck": "tsc -p server && tsc -p sdk && tsc -p ui && tsc -p web && tsc -p languages && tsc -p server/samples",
     "languages": "bun languages/run.ts",
     "lint": "biome check .",
     "build:web": "bun run --cwd web build"

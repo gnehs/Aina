@@ -785,6 +785,7 @@ export const text: WebWords = {
     sample: {
       welcome: { name: 'Welcome', hint: 'How to connect an AI agent, and what you can do' },
       travel: { name: 'Travel', hint: 'An itinerary, a schedule, a bookings database and an app' },
+      food: { name: 'Food map', hint: 'A map of made-up award winners. The first open downloads about 250 MB' },
     },
     addingSample: 'Creating…',
   },
