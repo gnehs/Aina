@@ -1,3 +1,9 @@
+/* Everything that shows what a database holds, wherever it is: digits of one width, so rows line up. */
+:is(.db, .db-embed-body, .db-row-fields, .db-editor) {
+  font-family: var(--data-font);
+  font-variant-numeric: tabular-nums;
+}
+
 .db {
   position: relative;
   display: grid;

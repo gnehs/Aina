@@ -10,6 +10,7 @@
  */
 // First: it must be in place before Univer's modules run.
 import './csp-styles'
+import './digits'
 import {
   CalculationMode,
   UniverMobileUIPlugin,
