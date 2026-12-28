@@ -485,7 +485,7 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 
-  & .badge {
+  & .aina-badge {
     margin-inline-start: 6px;
   }
 }

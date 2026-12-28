@@ -20,8 +20,8 @@
   text-wrap: pretty;
   gap: 18px;
   width: min(400px, 100%);
-  padding: 36px 32px 28px;
-  border-radius: var(--aina-radius-xl);
+  padding: 32px 32px 28px;
+  border-radius: var(--aina-radius-l);
   background: var(--aina-paper);
   box-shadow: 0 0 0 1px var(--aina-line);
 
@@ -39,7 +39,7 @@
 
 .entry-title {
   margin-top: -2px;
-  font-size: 22px;
+  font-size: var(--aina-text-page);
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -120,7 +120,7 @@
   gap: 14px;
 
   & > h2 {
-    font-size: 16px;
+    font-size: var(--aina-text-section);
     font-weight: 600;
   }
 
@@ -149,7 +149,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  padding: 12px 0;
+  min-height: var(--aina-row);
+  padding: 10px 0;
 
   & + & {
     border-top: 1px solid var(--aina-line);
@@ -187,33 +188,10 @@
 .item-icon {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--aina-radius-m);
-  background: var(--aina-paper-side);
+  width: 24px;
+  height: 24px;
   color: var(--aina-icon-strong);
   flex: none;
-}
-
-.badge {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--aina-accent-soft);
-  color: color-mix(in oklab, var(--aina-accent) 80%, var(--aina-ink));
-  font-size: 12px;
-  font-weight: 400;
-  white-space: nowrap;
-
-  &.muted {
-    background: var(--aina-paper-side);
-    color: var(--aina-ink-muted);
-  }
-
-  &.danger {
-    background: var(--aina-danger-soft);
-    color: var(--aina-danger);
-  }
 }
 
 .fact-list {
@@ -245,10 +223,9 @@
 .link-result {
   display: grid;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid color-mix(in oklab, var(--aina-accent) 35%, var(--aina-paper));
+  padding: 10px 14px;
   border-radius: var(--aina-radius-m);
-  background: var(--aina-accent-soft);
+  background: color-mix(in oklab, var(--aina-accent) 9%, var(--aina-paper));
 
   & p {
     font-size: 13px;

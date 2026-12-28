@@ -1,4 +1,4 @@
-import { AinaIcon, Button, ButtonLink } from '@aina/ui'
+import { AinaIcon, Badge, Button, ButtonLink } from '@aina/ui'
 /** What the main area and the details column share: the link to a new tab, and putting a version live. */
 import {
   AlertDialog,
@@ -56,7 +56,7 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
               <Icon size={16} />
               <span className="app-uses-name">{u.title ?? t.gone}</span>
               <span className="muted">{u.how}</span>
-              {than && u.fresh ? <span className="badge">{t.isNew}</span> : null}
+              {than && u.fresh ? <Badge tone="accent">{t.isNew}</Badge> : null}
             </li>
           )
         })}
@@ -65,7 +65,7 @@ function Uses({ version, than }: { version: Version; than: Version | undefined }
             <AinaIcon name="folder-with-files" />
             <span className="app-uses-name">{t.files}</span>
             <span className="muted">{t.reads}</span>
-            {than && !than.files ? <span className="badge">{t.isNew}</span> : null}
+            {than && !than.files ? <Badge tone="accent">{t.isNew}</Badge> : null}
           </li>
         ) : null}
         <li>

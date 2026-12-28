@@ -1,4 +1,4 @@
-import { AinaIcon, Button, Loading, SegmentedControl } from '@aina/ui'
+import { AinaIcon, Badge, Button, Loading, SegmentedControl } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/passwords.css'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
@@ -177,7 +177,7 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
                 <KindIcon kind={s.kind} />
                 <span className="item-title">
                   {s.name}
-                  <span className="badge muted">{t.kinds[s.kind]}</span>
+                  <Badge>{t.kinds[s.kind]}</Badge>
                 </span>
               </li>
             ))}
@@ -204,7 +204,7 @@ export function PasswordManager({ of }: { of: Project | 'me' }) {
                 <h3>
                   <ProjectIcon project={p} size={18} />
                   <span id={`${id}-${p.id}`}>{p.name}</span>
-                  {isReadOnly(p) ? <span className="badge muted">{text.sidebar.retired}</span> : null}
+                  {isReadOnly(p) ? <Badge>{text.sidebar.retired}</Badge> : null}
                 </h3>
                 {list(p.id, !isReadOnly(p), { 'aria-labelledby': `${id}-${p.id}` })}
               </section>
@@ -271,8 +271,8 @@ function About({ item: s }: { item: Item }) {
     <span className="item-main">
       <span className="item-title">
         {s.name}
-        <span className="badge muted">{t.kinds[s.kind]}</span>
-        {s.fields ? null : <span className="badge danger">{t.unreadable}</span>}
+        <Badge>{t.kinds[s.kind]}</Badge>
+        {s.fields ? null : <Badge tone="danger">{t.unreadable}</Badge>}
       </span>
       {username ? <span className="item-meta">{t.account(username)}</span> : null}
       <span className="item-meta">{s.sites ? t.goesTo(s.sites) : t.anywhere}</span>

@@ -1,3 +1,5 @@
+import { Badge } from '@aina/ui'
+
 import { packageChanges } from '../../../../../server/src/core/app-packages'
 import type { UsedPackage } from '../../../../../server/src/core/apps'
 import { text } from '../../../text'
@@ -23,7 +25,7 @@ function Rows({ rows, first }: { rows: readonly Row[]; first: boolean }) {
           <span className="app-packages-name">
             {r.name} <span className="muted">{r.from ? t.fromTo(r.from, r.version) : r.version}</span>
           </span>
-          {first ? null : <span className="badge">{r.how}</span>}
+          {first ? null : <Badge>{r.how}</Badge>}
           <span className="app-packages-size muted">{r.bytes === null ? null : fileSize(r.bytes)}</span>
         </li>
       ))}

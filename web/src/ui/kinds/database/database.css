@@ -41,22 +41,11 @@
   min-inline-size: 0;
 }
 
-/* The tools are accent words and icons with no box around them; the view's name stays in ink. */
+/* The tools are words and icons with no box around them; the view's name stays in ink. */
 .db-view,
 .db-tool,
 .db-undo {
   block-size: 28px;
-}
-
-.db-tool,
-.db-undo {
-  &:not(:disabled) {
-    color: var(--aina-accent);
-
-    & svg {
-      color: var(--aina-accent);
-    }
-  }
 }
 
 .db-view svg {
@@ -67,26 +56,22 @@
   background: var(--aina-trough);
 }
 
-/* In use: said by its ground and its number, both without a hover. */
+/* In use, as a filter of @aina/ui that is picked: said by its ground and its number, both without a hover. */
 .aina-button.db-tool[data-on] {
   background: var(--aina-accent-soft);
+  color: color-mix(in oklab, var(--aina-accent) 82%, var(--aina-ink));
+  font-weight: 600;
 
-  & .db-tool-count {
-    background: var(--aina-paper);
+  & svg {
+    color: inherit;
   }
 }
 
 .db-tool-count {
-  min-inline-size: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--aina-accent-soft);
-  color: var(--aina-accent);
   font-size: 12px;
+  font-weight: 500;
   font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
-  line-height: 18px;
-  text-align: center;
 }
 
 .db-toolbar > .db-add {
@@ -262,8 +247,8 @@
   inset-block-start: 0;
   z-index: 4;
   block-size: var(--head);
-  border-block-end: 1px solid var(--aina-line);
-  font-size: 13px;
+  border-block-end: 1px solid var(--aina-line-strong);
+  font-size: 12px;
   color: var(--aina-ink-muted);
 }
 
@@ -326,6 +311,7 @@
 
   &[data-type="number"] {
     justify-content: flex-end;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
 
@@ -371,6 +357,7 @@
   padding: 0 10px 0 0;
   border-inline-end: 0;
   font-size: 12px;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
   color: var(--aina-ink-subtle);
 }
@@ -438,7 +425,7 @@
   block-size: 26px;
   padding: 0 6px;
   border: 1px solid var(--aina-accent);
-  border-radius: 4px;
+  border-radius: var(--aina-radius-s);
   background: var(--aina-paper);
   color: var(--aina-ink);
   outline: none;
@@ -550,7 +537,7 @@
   inline-size: 17px;
   block-size: 17px;
   border: 1.5px solid var(--aina-icon);
-  border-radius: 4px;
+  border-radius: var(--aina-radius-s);
 
   &[data-on] {
     border-color: var(--aina-accent);
@@ -629,7 +616,7 @@
 
 .db-thumb {
   flex: none;
-  border-radius: 4px;
+  border-radius: var(--aina-radius-s);
   background: var(--aina-hover);
   object-fit: cover;
 }
@@ -707,7 +694,7 @@
   max-inline-size: 100%;
   overflow: hidden;
   padding: 0 7px;
-  border-radius: 5px;
+  border-radius: var(--aina-radius-s);
   background: color-mix(in oklab, var(--tint) 20%, var(--aina-paper));
   color: color-mix(in oklab, var(--tint) 45%, var(--aina-ink));
   font-size: 13px;
@@ -733,6 +720,7 @@
   inline-size: 100%;
   overflow: hidden;
   color: var(--aina-ink);
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 
@@ -943,7 +931,7 @@
   max-inline-size: 176px;
   padding: 2px 4px;
   border: 1px solid var(--aina-accent);
-  border-radius: 4px;
+  border-radius: var(--aina-radius-s);
   background: var(--aina-paper);
   color: var(--aina-ink);
   font: inherit;
@@ -1131,7 +1119,7 @@
   block-size: 24px;
   padding: 0 7px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: var(--aina-radius-s);
   background: light-dark(var(--aina-paper-side), var(--aina-paper-raised));
   color: var(--aina-ink);
   font-size: 13px;
@@ -1215,7 +1203,7 @@
   block-size: 24px;
   padding: 0 7px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--aina-radius-s);
   background: transparent;
   color: var(--aina-ink-muted);
   font-size: 13px;
@@ -1385,6 +1373,7 @@
   padding-inline-start: 6px;
   color: var(--aina-ink-muted);
   font-size: 12px;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 
   &[data-today] {
@@ -1525,7 +1514,7 @@
   block-size: 100%;
   padding: 0 0 6px;
   border: 1px solid var(--aina-line);
-  border-radius: 10px;
+  border-radius: var(--aina-radius-l);
   background: var(--aina-paper);
   color: var(--aina-ink);
   font: inherit;

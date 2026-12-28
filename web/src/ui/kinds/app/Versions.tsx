@@ -1,5 +1,5 @@
 /** The 「版本」 page of an APP's details: how the last build went, what waits to go live, and every version. */
-import { AinaIcon, Button } from '@aina/ui'
+import { AinaIcon, Badge, Button } from '@aina/ui'
 import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuTrigger } from '@ui-sdk/react/menu'
 import type { ReactNode } from 'react'
 import { text } from '../../../text'
@@ -88,8 +88,8 @@ export function VersionsPage({
     return (
       <section key={v.buildId} className="app-version" data-version={n} aria-labelledby={id}>
         <h3 id={id} className="app-version-name">
-          {t.version(n)} <span className="badge muted">{t.waiting}</span>
-          {previewed ? <span className="badge">{t.previewingNow}</span> : null}
+          {t.version(n)} <Badge>{t.waiting}</Badge>
+          {previewed ? <Badge tone="accent">{t.previewingNow}</Badge> : null}
         </h3>
         <p className="app-version-message">{v.message.split('\n')[0]}</p>
         <p className="app-version-meta app-version-by">
@@ -139,9 +139,9 @@ export function VersionsPage({
             <div className="app-version-said">
               <p>
                 <span className="app-version-number">{t.version(n)}</span>
-                {v.live ? <span className="badge">{t.live}</span> : null}
+                {v.live ? <Badge tone="success">{t.live}</Badge> : null}
                 <span className="app-version-meta">{` · ${t.meta(v.by, relativeTime(v.at))}`}</span>
-                {preview?.buildId === v.buildId ? <span className="badge">{t.previewingNow}</span> : null}
+                {preview?.buildId === v.buildId ? <Badge tone="accent">{t.previewingNow}</Badge> : null}
               </p>
               <p className="app-version-line" title={v.message}>
                 {v.message.split('\n')[0]}

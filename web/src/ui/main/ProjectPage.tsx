@@ -128,7 +128,7 @@ export function ProjectPage({
 
 /** Beside the name. Whoever may change it presses it; `data-icon-of` is where its menu opens the picker. */
 function HeadIcon({ project }: { project: Project }) {
-  const glyph = <ProjectIcon project={project} size={32} />
+  const glyph = <ProjectIcon project={project} size={24} />
   if (!canNameProject(project)) return <span className="home-icon">{glyph}</span>
   const key = projectKey(project.id)
   return (

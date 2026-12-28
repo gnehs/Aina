@@ -50,24 +50,23 @@
 .files-tool {
   padding-inline: 9px;
 
-  &[data-active] {
-    color: var(--aina-accent);
+  /* In use, as a filter of @aina/ui that is picked. */
+  &.aina-button[data-active] {
+    background: var(--aina-accent-soft);
+    color: color-mix(in oklab, var(--aina-accent) 82%, var(--aina-ink));
+    font-weight: 600;
 
     & svg {
-      color: var(--aina-accent);
+      color: inherit;
     }
   }
 }
 
 .files-tool-count {
-  min-inline-size: 18px;
-  padding-inline: 5px;
-  border-radius: 9px;
-  background: var(--aina-accent);
-  color: var(--aina-accent-ink);
   font-size: 12px;
-  line-height: 18px;
-  text-align: center;
+  font-weight: 500;
+  font-family: var(--aina-font-data);
+  font-variant-numeric: tabular-nums;
 }
 
 /* The column headers sort; where they are hidden, this menu does. */
@@ -139,7 +138,8 @@
 @container files (max-width: 460px) {
   .files-bar:not(.files-selection) {
     flex-wrap: wrap;
-    row-gap: 8px;
+    row-gap: 4px;
+    padding-block: 4px;
   }
   .files-search {
     flex-basis: 100%;
@@ -191,8 +191,9 @@
 .files-head {
   flex: none;
   min-block-size: 32px;
-  border-block-end: 1px solid var(--aina-line);
+  border-block-end: 1px solid var(--aina-line-strong);
   font-size: 12px;
+  font-weight: 500;
   color: var(--aina-ink-muted);
 }
 
@@ -203,7 +204,7 @@
   margin-inline-start: -6px;
   padding: 2px 6px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--aina-radius-s);
   background: transparent;
   cursor: pointer;
 
@@ -367,7 +368,7 @@
   gap: 2px;
   max-inline-size: 12em;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: var(--aina-radius-s);
   background: color-mix(in oklab, var(--aina-ink) 8%, var(--aina-paper));
   color: var(--aina-ink-muted);
   font-size: 12px;
@@ -391,7 +392,7 @@
   inline-size: min(420px, 100%);
   padding: 2px 6px;
   border: 1px solid var(--aina-accent);
-  border-radius: 4px;
+  border-radius: var(--aina-radius-s);
   background: var(--aina-paper);
   font-size: 14px;
   outline: none;
@@ -592,7 +593,7 @@
   block-size: 26px;
   padding: 0 8px;
   border: 1px dashed var(--aina-line-strong);
-  border-radius: 999px;
+  border-radius: var(--aina-radius-s);
   background: transparent;
   font-size: 13px;
 
@@ -991,7 +992,7 @@
   max-inline-size: 100%;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--aina-radius-s);
   background: transparent;
   text-align: start;
   cursor: pointer;

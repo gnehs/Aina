@@ -1,4 +1,4 @@
-import { AinaIcon } from '@aina/ui'
+import { AinaIcon, Badge } from '@aina/ui'
 import { useEffect } from 'react'
 import './app.css'
 import { canSeeHistory, type Project } from '../../../domain'
@@ -130,8 +130,8 @@ function First({
       {live ? (
         <section className="app-live" aria-labelledby="app-live">
           <h3 id="app-live" className="app-version-name">
-            {t.version(live.number ?? 0)} <span className="badge">{t.live}</span>
-            {developer && preview?.buildId === live.buildId ? <span className="badge">{t.previewingNow}</span> : null}
+            {t.version(live.number ?? 0)} <Badge tone="success">{t.live}</Badge>
+            {developer && preview?.buildId === live.buildId ? <Badge tone="accent">{t.previewingNow}</Badge> : null}
           </h3>
           <p className="app-version-meta app-version-by">
             {live.actor ? <ActorAvatar actor={live.actor} /> : null}

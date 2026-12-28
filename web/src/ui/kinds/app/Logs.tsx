@@ -1,5 +1,5 @@
 /** What each run of an app's server did, for those who may develop it (docs/decisions/28). */
-import { AinaIcon, Button, Dialog } from '@aina/ui'
+import { AinaIcon, Badge, Button, Dialog } from '@aina/ui'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
@@ -217,7 +217,7 @@ function Row({
           <span className="app-run-meta">
             <span>{t.took(run.ms)}</span>
             <span>{run.who}</span>
-            <span className={run.version === 'live' ? undefined : 'badge'}>{versionOf(run)}</span>
+            <Badge tone={run.version === 'live' ? 'neutral' : 'accent'}>{versionOf(run)}</Badge>
           </span>
         </summary>
         {open ? (

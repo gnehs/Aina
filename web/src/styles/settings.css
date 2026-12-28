@@ -48,13 +48,13 @@
   padding: 0 10px 6px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--aina-ink-subtle);
+  color: var(--aina-ink-muted);
 }
 
 .settings-link {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   min-height: 34px;
   padding: 0 10px;
@@ -68,9 +68,9 @@
 
   & svg {
     flex: none;
-    width: 18px;
-    height: 18px;
-    color: var(--aina-icon);
+    width: 16px;
+    height: 16px;
+    color: var(--aina-icon-strong);
   }
 
   & .settings-go {
@@ -79,12 +79,9 @@
 
   &[aria-current] {
     background: var(--aina-face);
-    font-weight: 500;
+    font-weight: 600;
     box-shadow: 0 0 0 var(--aina-hair) var(--aina-picked-line);
 
-    & svg {
-      color: var(--aina-icon-strong);
-    }
     @media (forced-colors: active) {
       outline: 2px solid Highlight;
       outline-offset: -2px;
@@ -160,8 +157,8 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px 24px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--aina-line);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--aina-line-strong);
 
   & h3 {
     font-size: 15px;

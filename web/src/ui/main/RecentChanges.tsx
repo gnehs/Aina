@@ -55,7 +55,7 @@ function GroupConfirm({
         {changes ? text.history.groupBody(changes.length, changes.length >= GROUP_LIMIT) : text.history.groupLoading}
       </AlertDialogDescription>
       {changes && wide && oldest && newest ? (
-        <p className="callout warning" role="note">
+        <p className="aina-notice history-wide" data-tone="warning" role="note">
           {text.history.groupWide(changes.length, nodes, absoluteTime(oldest.at), absoluteTime(newest.at))}
         </p>
       ) : null}

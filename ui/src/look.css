@@ -22,6 +22,8 @@
     --aina-under: calc(12px * var(--aina-loose));
     /* A photo made for paper is a lamp in the dark. */
     --aina-dim: 1;
+    /* The ground of a picked row. A page with a colour has its own (color.css). */
+    --aina-tint: color-mix(in oklab, var(--aina-accent) 13%, var(--aina-paper));
     @media (prefers-color-scheme: dark) {
       &:not([data-aina-scheme="light"]) {
         --aina-dim: 0.86;

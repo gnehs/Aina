@@ -381,9 +381,9 @@
   gap: 8px;
   min-height: 28px;
   max-width: 100%;
-  padding: 0 12px 0 5px;
+  padding: 0 12px 0 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--aina-radius-m);
   background: var(--aina-agent-soft);
   color: var(--aina-agent-ink);
   font: 500 13px / 1.4 var(--aina-font);

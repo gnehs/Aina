@@ -8,9 +8,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 24px;
-  margin-bottom: 28px;
-
+  gap: 10px 24px;
+  margin-bottom: 24px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--aina-line-strong);
 }
 
 .home-title {
@@ -28,13 +29,14 @@
   }
 }
 
-/* As tall as one line of the name, and no smaller than a finger. */
+/* As tall as one line of the name. */
 .home-icon {
+  position: relative;
   display: grid;
   flex: none;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: var(--aina-radius-s);
@@ -43,6 +45,14 @@
 
 button.home-icon {
   cursor: pointer;
+
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -6px;
+    }
+  }
 
   @media (hover: hover) {
     &:hover {
@@ -68,7 +78,7 @@ button.home-icon {
   align-items: center;
   gap: 8px;
   flex-basis: 100%;
-  margin-top: -8px;
+  margin-top: -4px;
   color: var(--aina-ink-muted);
 
   & > svg {
@@ -128,8 +138,7 @@ button.home-icon {
     }
   }
   &:active > .thumb-frame {
-    scale: 0.97;
-    transition: scale 120ms var(--aina-ease-out);
+    border-color: var(--aina-icon);
   }
 }
 
@@ -138,11 +147,9 @@ button.home-icon {
   height: var(--frame);
   margin-bottom: 8px;
   overflow: hidden;
-  border: var(--aina-hair) solid var(--aina-line);
+  border: 1px solid var(--aina-line);
   border-radius: var(--aina-radius-l);
-  transition:
-    translate 180ms ease-out,
-    scale 120ms var(--aina-ease-out);
+  transition: border-color 120ms ease;
 }
 
 .thumb-name {
@@ -177,7 +184,7 @@ button.home-icon {
 }
 
 .home-rows {
-  margin-top: 36px;
+  margin-top: 28px;
   border-top: 1px solid var(--aina-line);
 }
 
@@ -185,7 +192,7 @@ button.home-icon {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 52px;
+  min-height: var(--aina-row);
   padding: 0 4px;
   border-bottom: 1px solid var(--aina-line);
   color: inherit;
@@ -218,7 +225,7 @@ button.home-icon {
 }
 
 .home-row-name {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .home-row-count {
@@ -269,7 +276,6 @@ button.home-icon {
 
 @media (hover: hover) and (pointer: fine) {
   .thumb:hover > .thumb-frame {
-    translate: 0 -2px;
     border-color: var(--aina-line-strong);
   }
   .home-row:hover,
@@ -288,10 +294,3 @@ button.home-icon {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .thumb:hover > .thumb-frame,
-  .thumb:active > .thumb-frame {
-    translate: none;
-    scale: none;
-  }
-}

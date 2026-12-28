@@ -7,9 +7,8 @@
 
 .change-day > h3 {
   margin-bottom: 2px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--aina-ink-muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .change-list {
@@ -24,7 +23,7 @@
   grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: start;
   gap: 0 12px;
-  padding-block: 12px;
+  padding-block: 10px;
 
   & + & {
     border-top: 1px solid var(--aina-line);
@@ -169,7 +168,7 @@
     height: 12px;
     margin-inline-end: 6px;
     border: 1.5px solid var(--aina-line-control);
-    border-radius: 3px;
+    border-radius: var(--aina-radius-s);
     vertical-align: -1.5px;
   }
   &[data-mark="done"]::before {
@@ -234,6 +233,10 @@
 }
 
 /* Undoing */
+
+.history-wide {
+  margin: 0 0 12px;
+}
 
 .undo-preview {
   display: grid;

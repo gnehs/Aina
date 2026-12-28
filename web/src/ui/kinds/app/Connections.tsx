@@ -1,6 +1,6 @@
 /** A service an APP's server side calls: whose key or login it goes with, and what people give it. */
 
-import { Button } from '@aina/ui'
+import { Badge, Button } from '@aina/ui'
 import { noAutofill } from '@aina/ui/no-autofill'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { api } from '../../../api/client'
@@ -91,7 +91,7 @@ export function Service({ store, connection: c, shared, owner, busy, act }: Prop
       {shared ? (
         <p className="app-connection-title">
           {t.name(c.name)}
-          <span className="badge">{c.write ? t.writes : t.reads}</span>
+          <Badge>{c.write ? t.writes : t.reads}</Badge>
         </p>
       ) : null}
       {c.login ? <p className="app-version-meta">{t.login.by[c.login.of]}</p> : null}

@@ -9,7 +9,7 @@
   display: grid;
   gap: 2px;
   padding: 14px 16px;
-  border-radius: 11px;
+  border-radius: var(--aina-radius-m);
   background: var(--aina-paper-side);
 
   & output {

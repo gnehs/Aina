@@ -7,9 +7,8 @@
   }
   & .change-day > h2 {
     margin-bottom: 2px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--aina-ink-muted);
+    font-size: 13px;
+    font-weight: 600;
   }
   /* What went wrong has an icon where a change has its actor. */
   & .change > .aina-icon {
@@ -24,11 +23,11 @@
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--aina-text-section);
+  font-weight: 600;
 
   & > a {
-    color: var(--aina-ink-muted);
+    color: inherit;
     text-decoration: none;
   }
   & > a:hover {

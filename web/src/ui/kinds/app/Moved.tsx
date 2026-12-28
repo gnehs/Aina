@@ -31,7 +31,7 @@ export function Stale({
   return (
     <div id={id}>
       {was ? (
-        <div className="callout warning app-moved">
+        <div className="aina-notice app-moved" data-tone="warning">
           <p>{words.changed}</p>
           <dl>
             <dt>{words.was}</dt>
