@@ -157,7 +157,6 @@
       /* As wide as each other, and on another line before a label is cut off. */
       flex: 1 1 0;
       min-width: max-content;
-      min-height: 38px;
     }
   }
 }
