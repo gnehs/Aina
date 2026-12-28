@@ -307,13 +307,6 @@ export type Requests = {
   app_answer: { in: { profile: ProfileKey; ask: number; head: AppAnswer | null }; out: object }
   /** What aina says to a `site_request`: this once, or no. */
   site_answer: { in: { profile: ProfileKey; ask: number; may: boolean }; out: object }
-  /**
-   * A picture of an app's live page for a card, the body, in a browser that is nobody's (shooter.ts). `busy`:
-   * someone is using the browsers, so not now.
-   */
-  snapshot: { in: { app: AppTicket; url: string; dark: boolean }; out: object }
-  /** What aina says to a `shot_request`, with its content. */
-  shot_answer: { in: { ask: number; head: AppAnswer | null }; out: object }
   /** Puts a tab in front of another in the row, or at the end. */
   move_tab: { in: { profile: ProfileKey; tab: TabId; before: TabId | null }; out: object }
   /** `lane` null: whoever's it is. */
@@ -398,8 +391,6 @@ export type Events = {
   app_request: { profile: ProfileKey; ask: number; app: string; request: AppRequest }
   /** A page an agent made asks for something of a site outside. */
   site_request: { profile: ProfileKey; ask: number; app: string; wish: SiteWish }
-  /** The page a picture is being taken of asks its own address for something. */
-  shot_request: { ask: number; app: string; request: AppRequest }
   /** What the person's pointer is over. */
   under: { profile: ProfileKey; tab: TabId } & Under
   /** Where an agent is about to press, in the page's CSS pixels. */

@@ -37,7 +37,6 @@ const { step, open, shot, finish } = createScript({
   expected: /WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/,
   pictures: {
     home: 'previews-home',
-    app: 'previews-app',
     'home-dark': 'previews-home-dark',
     tabs: 'previews-tabs',
     mobile: 'previews-mobile',
@@ -84,17 +83,6 @@ const chromiums = () =>
     .filter((l) => l.includes(`--user-data-dir=${dataDir}`) || l.includes(`--user-data-dir=/private${dataDir}`)).length
 
 const card = (page: Page, name: string) => page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) })
-/** What Rakazo writes: a list, so that the picture shows who it was taken as. */
-const guests = `import { me } from '@aina/sdk'
-import '@aina/sdk/style.css'
-
-const rows = ['王小明 兩位', '林阿姨 一位', '陳家 四位']
-const root = document.getElementById('root')!
-root.innerHTML = '<main><h1>喬遷茶會</h1><p class="muted" id="who"></p><table><tbody>' +
-  rows.map((r) => '<tr><td>' + r + '</td></tr>').join('') + '</tbody></table></main>'
-void me().then((m) => (document.getElementById('who')!.textContent = m.name + ' 看到的名單'))
-`
-
 /** The agent's own git on the agent's own computer. */
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, {
@@ -129,36 +117,11 @@ try {
   let browserNode = ''
   const clients: Client[] = []
   const shotCard = (p: Page = page) => card(p, '瀏覽器').locator('img.thumb-shot')
-  const appShot = (p: Page) => card(p, '茶會名單').locator('img.thumb-shot')
+  const liveApp = (p: Page) => card(p, '茶會名單').locator('.thumb-plain').getByText('上線中')
   const drawn = (p: Page) =>
     p.waitForFunction(() =>
       [...document.querySelectorAll<HTMLImageElement>('img.thumb-shot')].every((i) => i.naturalWidth),
     )
-  /** Puts another version of the app live. */
-  let renew = async () => {}
-  /**
-   * Waits until each of them has a picture of the app. One that took too long to take is not tried again for ten
-   * minutes, which happens on a machine that is busy enough, but the next version is.
-   */
-  const appTaken = async (...whose: Page[]) => {
-    for (let turn = 0; ; turn++) {
-      const there = await Promise.all(
-        whose.map((p) =>
-          appShot(p)
-            .waitFor({ timeout: 20_000 })
-            .then(
-              () => true,
-              () => false,
-            ),
-        ),
-      )
-      if (there.every(Boolean)) break
-      assert(turn < 3, 'no picture was taken of the app')
-      await renew()
-      for (const p of whose) await home(p, homeUrl)
-    }
-    await Promise.all(whose.map(drawn))
-  }
   let agent: { id: string; token: string } | null = null
   const rakazo = async () => {
     if (agent) return agent
@@ -229,7 +192,7 @@ try {
     })
   }
 
-  await step(page, 'APP 的卡片是上線版的畫面', async () => {
+  await step(page, 'APP 的卡片是圖示和上線狀態', async () => {
     const { token } = await rakazo()
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
     const made = await call<{ id: string }>(page, 'tree.create_node', {
@@ -248,39 +211,24 @@ try {
     const app = await get()
     const clone = join(work, 'clone')
     git(work, 'clone', '-q', app.repo.replace('://', `://agent:${token}@`), clone)
-    let written = 0
-    const push = () => {
-      writeFileSync(join(clone, app.folder, 'src/main.tsx'), `${guests}// ${++written}\n`)
-      git(clone, 'commit', '-qam', '名單')
-      git(clone, 'push', '-q', 'origin', 'main')
-    }
-    const publish = async () => {
-      const buildId = (await get()).versions[0]?.buildId
-      const now = await call<{ basis: number }>(page, 'projects.get', { projectId })
-      await call(page, 'apps.publish', { projectId, nodeId: made.id, buildId, basis: now.basis })
-    }
-    renew = async () => {
-      push()
-      await publish()
-    }
-    push()
+    writeFileSync(join(clone, app.folder, 'src/main.tsx'), "document.body.append('喬遷茶會')\n")
+    git(clone, 'commit', '-qam', '名單')
+    git(clone, 'push', '-q', 'origin', 'main')
     await home(page, homeUrl)
-    assert((await appShot(page).count()) === 0, 'an app that is not live was run')
-    await publish()
+    await card(page, '茶會名單').locator('.thumb-plain').getByText('尚未上線').waitFor()
+    const buildId = (await get()).versions[0]?.buildId
+    const now = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    await call(page, 'apps.publish', { projectId, nodeId: made.id, buildId, basis: now.basis })
     await home(page, homeUrl)
-    await appTaken(page)
+    await liveApp(page).waitFor()
     await checkNoOverflow(page, '.home')
-    await shot(page, 'app')
   })
 
-  // Aina takes no picture of an app while someone uses a browser, nor for half a minute after: his is taken first.
-  await step(bob.page, '阿寶看到的 APP 是他自己的畫面，終端機也看得到', async () => {
+  await step(bob.page, '阿寶看到 APP 上線中，終端機也看得到', async () => {
     await joining
     await call(page, 'members.add', { projectId, username: 'bob', role: 'develop' })
     await home(bob.page, homeUrl)
-    await appTaken(page, bob.page)
-    const [mine, his] = [await appShot(page).getAttribute('src'), await appShot(bob.page).getAttribute('src')]
-    assert(mine !== his, 'was given the same picture of the app')
+    await liveApp(bob.page).waitFor()
     if (TERMINAL) await lines(bob.page).waitFor()
   })
 
@@ -308,7 +256,7 @@ try {
 
   await step(bob.page, '阿寶看到的是自己的瀏覽器：沒有小安的畫面', async () => {
     await home(bob.page, homeUrl)
-    await appShot(bob.page).waitFor()
+    await liveApp(bob.page).waitFor()
     const theirs = card(bob.page, '瀏覽器').locator('img.thumb-shot, .thumb-tabs')
     assert((await theirs.count()) === 0, 'sees another person’s browser')
   })
@@ -336,7 +284,7 @@ try {
       const other = await open(people, { ...screen, state })
       await home(other.page, homeUrl)
       await shotCard(other.page).waitFor()
-      await appShot(other.page).waitFor()
+      await liveApp(other.page).waitFor()
       await drawn(other.page)
       if (TERMINAL) await lines(other.page).waitFor()
       await checkNoOverflow(other.page, '.home')
@@ -366,7 +314,7 @@ try {
     await start({ AINA_BROWSER: 'off' })
     await home(page, homeUrl)
     await card(page, '瀏覽器').locator('.thumb-plain').waitFor()
-    await card(page, '茶會名單').locator('.thumb-plain').getByText('上線中').waitFor()
+    await liveApp(page).waitFor()
   })
 
   await Promise.all(clients.map((c) => c.close().catch(() => undefined)))

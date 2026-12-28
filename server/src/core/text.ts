@@ -1523,7 +1523,6 @@ const words = {
       updated: 'APP 有新版本了，請重新整理',
       heldOut: '這個分頁現在由人接手或暫停了，APP 的後端先不連別的服務。交還或繼續之後再試',
       notStopped: '後端程式停不下來，所以沒有倒回，專案的內容沒有變。請過一會兒再試',
-      notForPicture: '替專案頁的卡片截圖時，不執行 APP 的後端',
       tooLarge: '送給後端的內容超過 4 MB',
       badAnswer: '後端回了一個不能用的回應',
       packedAnswer: '後端的回應不能自己壓縮（content-encoding）。直接回原本的內容',
@@ -1540,7 +1539,6 @@ const words = {
       tooManyOut: (most: number) => `一次執行最多 ${most} 個往外的請求`,
     },
     actions: {
-      preview: '網頁用：專案首頁卡片上 APP 上線版的畫面，以本人的身分拍。',
       get: '讀取一個 APP 節點：程式要推到哪個 git repo 的哪個資料夾、怎麼寫、最近一次建置的結果和錯誤、APP 執行時的錯誤、目前上線的是哪一版。寫程式之前和 git push 之後都用它。要新增 APP，先用 create_node 建立 kind 是 app 的節點',
       goLive:
         '把 APP 最新的版本上線，或用 number 換回上線過的舊版。git push 建置成功後會自己上線，所以只有三種時候用它：剛上線的版本壞了要換回、push 說這一版沒有上線，或這一版晚一點才建置成功。上不了時 live 是 false，why 是原因，並會留話請擁有者上線，把 url 交給使用者',

@@ -61,8 +61,6 @@ export type AppTabDeps = {
       readonly place: AppPlace
       /** Aborted once the page that asks is gone. */
       readonly gone: AbortSignal
-      /** For a card (docs/decisions/52), which nobody asked for by opening the app: its server is left alone. */
-      readonly picture?: true
     },
     asked: AppRequest,
     body: Buffer,
@@ -77,7 +75,7 @@ export type AppTabDeps = {
 }
 
 /** null when it is longer than that. */
-export async function bytesOf(response: Response, max: number): Promise<Buffer | null> {
+async function bytesOf(response: Response, max: number): Promise<Buffer | null> {
   const pieces: Uint8Array[] = []
   let size = 0
   for await (const piece of response.body ?? []) {

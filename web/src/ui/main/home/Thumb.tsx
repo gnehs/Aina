@@ -6,17 +6,7 @@ import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { NodeIcon } from '../../icons'
 import { SiteIcon } from '../../kinds/browser/SiteIcon'
-import {
-  forgetMoving,
-  isMoving,
-  type Look,
-  lookKept,
-  movingKept,
-  readApp,
-  readAppPicture,
-  readLook,
-  readMoving,
-} from './read'
+import { forgetMoving, isMoving, type Look, lookKept, movingKept, readApp, readLook, readMoving } from './read'
 
 /** A little before it is scrolled to. */
 const NEAR = '160px'
@@ -30,12 +20,9 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
   const project = useWorkspace((s) => s.projects.find((p) => p.id === node.projectId))
   const guest = useWorkspace((s) => s.guest)
   const moving = isMoving(node.kind)
-  const isApp = node.kind === 'app'
   // What a terminal wrote is for developers. Someone with a view link has neither of the two.
   const may = !moving || (!guest && !!project && can(project, node.kind === 'terminal' ? 'develop' : 'view'))
-  const [look, setLook] = useState<Look | null>(() =>
-    moving || isApp ? (may && !guest ? movingKept(node) : null) : lookKept(node),
-  )
+  const [look, setLook] = useState<Look | null>(() => (moving ? (may ? movingKept(node) : null) : lookKept(node)))
   /** Counts the returns to this page from elsewhere. */
   const [back, setBack] = useState(0)
   const [state, setState] = useState<string | null>(null)
@@ -49,11 +36,11 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
   }, [])
 
   useEffect(() => {
-    if (!moving && !isApp) return
+    if (!moving) return
     const look = () => document.visibilityState === 'visible' && setBack((n) => n + 1)
     document.addEventListener('visibilitychange', look)
     return () => document.removeEventListener('visibilitychange', look)
-  }, [moving, isApp])
+  }, [moving])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the node is read again when the project moved on, not when its object did
   useEffect(() => {
@@ -64,15 +51,11 @@ export default function Thumb({ node, stamp }: { node: TreeNode; stamp: string }
     if (!seen || !may || node.pending) return
     let live = true
     if (moving) void readMoving(node, () => live).then((next) => live && setLook(next))
-    else if (isApp)
+    else if (node.kind === 'app')
       void readApp(node, stamp).then((app) => {
         if (!live || !app) return
         const { notLive, takenDown } = text.app.standing
         setState(app.live ? text.app.live : app.versions.some((v) => v.published) ? takenDown : notLive)
-        // Only what is live is ever run for a picture, and someone with a view link gets none.
-        if (app.live && !guest) return readAppPicture(node, () => live, setLook)
-        forgetMoving(node)
-        setLook(null)
       })
     else void readLook(node, stamp, () => live).then((next) => live && setLook(next))
     return () => {
@@ -132,8 +115,6 @@ function Small({ look, projectId }: { look: Look; projectId: TreeNode['projectId
           })}
         </div>
       )
-    case 'app':
-      return <img className="thumb-shot" src={look.picture} alt="" draggable={false} />
     case 'terminal':
       return <pre className="thumb-terminal">{look.lines.join('\n')}</pre>
     case 'browser':

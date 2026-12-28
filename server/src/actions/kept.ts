@@ -22,7 +22,6 @@ export function createKept<T>(limits: { readonly each: number; readonly all: num
     },
     get: (key: string): T | null => kept.get(key) ?? null,
     drop,
-    entries: (): [string, T][] => [...kept],
     clear() {
       kept.clear()
       held = 0

@@ -1516,7 +1516,6 @@ const words = {
       updated: 'APP 有新版本了，请刷新',
       heldOut: '这个标签页现在由人接手或暂停了，APP 的后端先不连别的服务。交还或继续之后再试',
       notStopped: '后端程序停不下来，所以没有倒回，项目的内容没有变。请过一会儿再试',
-      notForPicture: '替项目页的卡片截屏时，不运行 APP 的后端',
       tooLarge: '送给后端的内容超过 4 MB',
       badAnswer: '后端回了一个不能用的响应',
       packedAnswer: '后端的响应不能自己压缩（content-encoding）。直接回原本的内容',
@@ -1533,7 +1532,6 @@ const words = {
       tooManyOut: (most: number) => `一次运行最多 ${most} 个往外的请求`,
     },
     actions: {
-      preview: '网页用：项目首页卡片上 APP 上线版的画面，以本人的身份拍。',
       get: '读取一个 APP 节点：程序要推到哪个 git repo 的哪个文件夹、怎么写、最近一次构建的结果和错误、APP 运行时的错误、目前上线的是哪一版。写程序之前和 git push 之后都用它。要添加 APP，先用 create_node 创建 kind 是 app 的节点',
       goLive:
         '把 APP 最新的版本上线，或用 number 换回上线过的旧版。git push 构建成功后会自己上线，所以只有三种时候用它：刚上线的版本坏了要换回、push 说这一版没有上线，或这一版晚一点才构建成功。上不了时 live 是 false，why 是原因，并会留话请所有者上线，把 url 交给用户',

@@ -59,7 +59,6 @@ import type { Told } from '../programs/config'
 import { isGone } from '../programs/link'
 import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
-import { createAppPreviews } from './app-previews'
 import { type AppTabDeps, type AppTabInfo, type AppWish, createAppTabs } from './browser-apps'
 import { devtoolsText } from './browser-devtools'
 import type { FaceBook } from './faces'
@@ -306,8 +305,6 @@ const wantsLight = (v: Viewer) => (v.choice === 'auto' ? v.pace.light : v.choice
 export type BrowserDeps = {
   /** Told of what waits for a person (core/push.ts). */
   tell: Tell
-  /** Moves with every change of a project's content. */
-  readonly clockOf: (projectId: ProjectId) => number
   readonly aina: AinaDb
   readonly gate: Gate
   readonly faces: FaceBook
@@ -396,12 +393,6 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   const appTabs = createAppTabs({ ...deps, browsing })
-  const appPreviews = createAppPreviews({
-    ...deps,
-    /** Why there is no browser to take a picture with, asked each time. */
-    ready: async () => (await check()) === null,
-    link: () => link,
-  })
   /** The last picture each person was shown of their own browser, by profile. */
   const shots = createKept<{ readonly tab: TabId; readonly jpeg: Buffer; readonly n: number }>(
     { each: 2 * 1024 * 1024, all: 48 * 1024 * 1024 },
@@ -456,7 +447,6 @@ export function createBrowser(deps: BrowserDeps) {
       why = 'off'
       graphics = null
       shots.clear()
-      appPreviews.clear()
       link.rest()
       for (const desk of desks.values()) {
         desk.running = false
@@ -624,7 +614,6 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   function onEvent(e: BrowserEvent, body: Buffer) {
-    if (e.event === 'shot_request') return void appPreviews.asked(e.value, body)
     const desk = desks.get(e.value.profile)
     if (!desk) return
     switch (e.event) {
@@ -1340,7 +1329,6 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   const personSide = {
-    appPreview: appPreviews.preview,
     /** Starts no browser and takes no new picture: what was last seen, or else what its tabs are called. */
     async preview(h: Handle, have: string | null): Promise<BrowserPreview> {
       const { actor } = h.session
@@ -1831,7 +1819,6 @@ export function createBrowser(deps: BrowserDeps) {
 
   /** What agents and people may do changes elsewhere, in many ways; this asks again instead of being told. */
   function sweep() {
-    appPreviews.sweep()
     for (const desk of desks.values()) {
       const person = { kind: 'human', userId: desk.userId } as const
       if (!gate.holds(person, desk.projectId, 'view')) {
@@ -1891,7 +1878,6 @@ export function createBrowser(deps: BrowserDeps) {
       desk.viewers.clear()
       await Promise.all([...desk.lanes.keys()].map((agentId) => dropLane(desk, agentId)))
     }
-    appPreviews.forget(projectId)
     await tidy()
     for (const desk of gone) {
       shots.drop(desk.key)
@@ -1921,7 +1907,6 @@ export function createBrowser(deps: BrowserDeps) {
       if (timer) clearInterval(timer)
       for (const d of desks.values()) d.viewers.clear()
       shots.clear()
-      appPreviews.clear()
       desks.clear()
     },
     async stop() {
@@ -1932,7 +1917,6 @@ export function createBrowser(deps: BrowserDeps) {
         // The databases close next: nobody is told anything any more.
         d.viewers.clear()
       }
-      appPreviews.clear()
       await link?.stop()
     },
   }

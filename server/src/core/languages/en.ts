@@ -1745,7 +1745,6 @@ When several agents share this connection (such as several bots on the same plat
         'A person has taken over or paused this tab, so the app’s backend doesn’t connect to other services for now. Try again after it’s handed back or resumed',
       notStopped:
         'The backend process couldn’t be stopped, so nothing was rolled back and the project hasn’t changed. Try again in a moment',
-      notForPicture: 'App backends don’t run while taking the picture for a card on the project page',
       tooLarge: 'What was sent to the backend is over 4 MB',
       badAnswer: 'The backend gave a response that can’t be used',
       packedAnswer: 'The backend can’t compress its response itself (content-encoding). Return the original contents',
@@ -1765,8 +1764,6 @@ When several agents share this connection (such as several bots on the same plat
       tooManyOut: (most: number) => `One run can make at most ${count(most, 'outgoing request')}`,
     },
     actions: {
-      preview:
-        'For the web app: the screen of an app’s live version for its card on the project’s home page, taken as the person viewing.',
       get: 'Read an app node: which git repo and folder to push the code to, how to write it, the result and errors of the last build, errors while the app runs, and which version is live. Use it before writing code and after git push. To add an app, first create a node with kind app using create_node',
       goLive:
         'Publish the newest version of an app, or use number to go back to an older version that was live. After git push, a version that builds successfully goes live by itself, so use this only in three cases: the version that just went live is broken and you need to go back, push said this version isn’t live, or this version was only built successfully later. If it can’t go live, live is false, why is the reason, and a request is left for the owner to publish it. Give url to the user',
