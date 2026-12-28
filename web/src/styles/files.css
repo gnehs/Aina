@@ -258,16 +258,13 @@
     background: var(--aina-hover);
     color: var(--aina-ink);
   }
-  .files-row:not(:hover, [data-selected]) .files-cell-check .files-check:not(:checked) {
+  /* With more than one ticked every box shows, so others can be ticked without hunting for them. */
+  .files-grid:not([data-many]) .files-row:not(:hover, [data-selected]) .files-check:not(:checked) {
     visibility: hidden;
   }
   /* Clipped, not hidden: what its menu opened gives focus back to it, and to a column header if it cannot take it. */
   .files-row:not(:hover, [data-selected]) .files-cell-more .aina-icon-button:not([data-open], :focus) {
     clip-path: inset(50%);
-  }
-  /* Once something is ticked, every box shows, so more can be ticked without hunting for them. */
-  .files-grid:has(.files-row[data-selected] ~ .files-row[data-selected]) .files-row .files-check {
-    visibility: visible;
   }
 }
 

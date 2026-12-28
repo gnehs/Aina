@@ -212,7 +212,7 @@ export function FileList(props: ListProps) {
         ref={grid}
         role="grid"
         className="files-grid"
-        {...dataAttrs({ 'data-narrow': narrow, 'data-who': who })}
+        {...dataAttrs({ 'data-narrow': narrow, 'data-who': who, 'data-many': selection.keys.size > 1 })}
         tabIndex={0}
         aria-label={props.trash ? text.files.trash : text.files.list}
         aria-multiselectable="true"
