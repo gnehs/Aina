@@ -734,7 +734,7 @@ async function gallery(browser: Browser) {
     await page.screenshot({ path: join(OUT, 'light-dialog.png') })
     await keys.press('Enter')
     await says(frame, '記下 午餐')
-    await frame.getByText('已新增').waitFor()
+    await frame.getByText('已新增', { exact: true }).waitFor()
     await keys.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     assert((await focused(frame)) === '對話框', `focus went to ${await focused(frame)}`)
