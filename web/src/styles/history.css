@@ -63,6 +63,7 @@
 
 .change-meta {
   color: var(--aina-ink-muted);
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 
@@ -253,6 +254,7 @@
 
 /* The number is real text, not a list marker, so it keeps half-width digits whatever font the marker would pick. */
 .undo-index {
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
   font-variant-east-asian: proportional-width;
   font-feature-settings: "fwid" 0;
@@ -375,6 +377,7 @@
 .past-when {
   font-size: 14px;
   font-weight: 600;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 

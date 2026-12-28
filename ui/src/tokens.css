@@ -41,6 +41,11 @@
     --aina-font:
       "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
       sans-serif;
+    /*
+     * With every `font-variant-numeric: tabular-nums`. PingFang has no digits of one width to switch to, so the
+     * system's own letters and digits come first. The Japanese font has them already.
+     */
+    --aina-font-data: -apple-system, BlinkMacSystemFont, var(--aina-font);
     --aina-text: 15px;
     --aina-text-control: 14px;
     --aina-text-small: 13px;
@@ -107,6 +112,7 @@
       sans-serif;
   }
   :root:lang(ja) {
+    --aina-font-data: var(--aina-font);
     --aina-font:
       "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Yu Gothic", Meiryo, -apple-system, BlinkMacSystemFont,
       "Segoe UI", system-ui, sans-serif;

@@ -603,6 +603,7 @@
 
   & .browser-zoom-now {
     min-inline-size: 52px;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
 }
@@ -724,6 +725,7 @@
 .browser-found {
   padding-inline: 8px;
   font-size: 13px;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--aina-ink-muted);
@@ -834,6 +836,7 @@
   color: var(--aina-ink);
   font-size: 12px;
   font-weight: 600;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 

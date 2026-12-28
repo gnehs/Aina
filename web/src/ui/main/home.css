@@ -223,6 +223,7 @@ button.home-icon {
 
 .home-row-count {
   color: var(--aina-ink-muted);
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 

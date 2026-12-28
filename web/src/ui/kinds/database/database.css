@@ -1,6 +1,6 @@
 /* Everything that shows what a database holds, wherever it is: digits of one width, so rows line up. */
 :is(.db, .db-embed-body, .db-row-fields, .db-editor) {
-  font-family: var(--data-font);
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 
@@ -83,6 +83,7 @@
   background: var(--aina-accent-soft);
   color: var(--aina-accent);
   font-size: 12px;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
   line-height: 18px;
   text-align: center;
@@ -1099,6 +1100,7 @@
   block-size: 22px;
   border-radius: 11px;
   font-size: 13px;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 
   [data-today] > &,
@@ -1198,6 +1200,7 @@
 .db-event-time {
   flex: none;
   color: var(--aina-ink-muted);
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 

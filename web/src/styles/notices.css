@@ -2,6 +2,7 @@
 
 .notices {
   & .count {
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
   & .change-day > h2 {

@@ -65,6 +65,7 @@
   font-size: 12px;
   line-height: 18px;
   text-align: center;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 
@@ -392,6 +393,7 @@ p.devtools-prompt {
     inline-size: 100%;
     table-layout: fixed;
     border-collapse: collapse;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
 

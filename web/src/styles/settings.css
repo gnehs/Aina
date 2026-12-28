@@ -701,6 +701,7 @@
   & > .aina-input {
     width: 9ch;
     text-align: end;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
 
@@ -991,6 +992,7 @@
 
 .usage-size {
   flex: none;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
 }

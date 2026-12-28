@@ -332,6 +332,7 @@
 .fold-count {
   margin-inline-start: auto;
   font-weight: 400;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
   color: var(--aina-ink-muted);
 }

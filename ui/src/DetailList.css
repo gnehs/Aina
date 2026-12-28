@@ -25,6 +25,7 @@
       min-width: min(9em, 100%);
       margin: 0;
       text-align: end;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
     }
     & > [data-strong] {
@@ -43,6 +44,7 @@
   :root[data-aina-look] {
     .aina-details {
       font-size: 14px;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
     }
     .aina-details > div {

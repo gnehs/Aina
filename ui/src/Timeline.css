@@ -36,6 +36,7 @@
     grid-row: 1;
     overflow-wrap: anywhere;
     font-size: var(--aina-text-control);
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
     line-height: 24px;
     text-align: end;
@@ -204,6 +205,7 @@
       font-size: 13px;
       line-height: 20px;
       color: var(--aina-ink-muted);
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
     }
     .aina-moment[data-until] .aina-moment-now::after {

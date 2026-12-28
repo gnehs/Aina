@@ -14,11 +14,6 @@
 
   /* Code and commands. No monospaced font has Chinese or Japanese, so the page's own font follows. */
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang TC", "Noto Sans TC", monospace;
-  /*
-   * Tables of data, with `font-variant-numeric: tabular-nums`. PingFang has no digits of one width to switch to, so
-   * the system's own letters and digits come first. The Japanese page's font has them already.
-   */
-  --data-font: -apple-system, BlinkMacSystemFont, var(--aina-font);
 
   accent-color: var(--aina-accent);
   scrollbar-color: var(--aina-scrollbar) transparent;
@@ -27,7 +22,6 @@
 }
 
 :root:lang(ja) {
-  --data-font: var(--aina-font);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", monospace;
 }
 :root:lang(zh-CN) {
@@ -379,6 +373,7 @@ textarea:where(:not([class*="aina-"])) {
     gap: 7px;
     margin-inline-start: auto;
     font-size: 12px;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
 
     &::before {
@@ -575,6 +570,7 @@ textarea:where(:not([class*="aina-"])) {
   & .count {
     margin-inline-start: auto;
     font-size: 12px;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
 }

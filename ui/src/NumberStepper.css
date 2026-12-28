@@ -13,6 +13,7 @@
       width: auto;
       padding-inline: 4px;
       text-align: center;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
       appearance: textfield;
     }

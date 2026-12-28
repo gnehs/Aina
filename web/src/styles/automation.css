@@ -151,6 +151,7 @@
 .automation-next {
   font-size: 13px;
   color: var(--aina-ink-muted);
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 
@@ -240,6 +241,7 @@
       margin: 0;
       padding: 0;
       list-style: none;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
     }
   }
@@ -310,6 +312,7 @@
 .automation-from,
 .automation-why {
   color: var(--aina-ink-muted);
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 

@@ -153,6 +153,7 @@
     & text {
       fill: var(--aina-ink-muted);
       font-size: 12px;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
     }
   }
@@ -258,6 +259,7 @@
   .aina-bar-value {
     grid-column: 3;
     text-align: end;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
     color: var(--aina-ink-muted);
   }
@@ -276,6 +278,7 @@
       font-size: var(--aina-text-figure);
       font-weight: 600;
       line-height: 1.2;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }

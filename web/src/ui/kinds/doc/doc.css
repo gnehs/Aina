@@ -181,6 +181,7 @@
   min-width: 26px;
   padding-inline: 0 6px;
   color: var(--aina-ink-muted);
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 .doc-editor .bn-block-content[data-content-type="bulletListItem"]::before {
@@ -250,6 +251,7 @@
   & table {
     font-size: 15px;
     line-height: 1.6;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
   & :is(th, td) {

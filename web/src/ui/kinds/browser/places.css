@@ -153,6 +153,7 @@
 .browser-history-time {
   flex: none;
   font-size: 12px;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
   color: var(--aina-ink-subtle);
 }

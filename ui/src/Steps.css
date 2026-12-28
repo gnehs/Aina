@@ -48,6 +48,7 @@
       border: 1px solid var(--aina-line-control);
       border-radius: 50%;
       font-size: var(--aina-text-tiny);
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
       line-height: 1;
       & svg {

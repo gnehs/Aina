@@ -224,6 +224,7 @@
       background: none;
       font-size: 13px;
       font-weight: 400;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
       align-items: baseline;
       white-space: nowrap;

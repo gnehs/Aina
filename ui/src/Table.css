@@ -18,6 +18,7 @@
       }
       &[data-number] {
         text-align: end;
+        font-family: var(--aina-font-data);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
       }
@@ -162,6 +163,7 @@
   .aina-row-group span {
     font-weight: 400;
     color: var(--aina-ink-muted);
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
   .aina-table .aina-row-group th {

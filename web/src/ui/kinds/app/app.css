@@ -646,6 +646,7 @@
   flex: none;
   margin-inline-start: auto;
   font-size: 13px;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 
@@ -755,6 +756,7 @@
     border-radius: var(--aina-radius-m);
     list-style: none;
     cursor: pointer;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
 
     &::-webkit-details-marker {

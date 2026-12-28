@@ -157,6 +157,7 @@
     border-radius: var(--aina-radius-s);
     color: var(--aina-ink);
     font-size: var(--aina-text-control);
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
     cursor: pointer;
 
@@ -258,6 +259,7 @@
     background: transparent;
     color: var(--aina-ink);
     font: 400 var(--aina-text-control) / 1.5 var(--aina-font);
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
     outline: none;
     cursor: default;

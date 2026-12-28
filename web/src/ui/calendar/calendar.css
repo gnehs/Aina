@@ -169,6 +169,7 @@
   grid-area: time;
   color: var(--aina-ink-muted);
   font-size: 12px;
+  font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
 .cal-name {

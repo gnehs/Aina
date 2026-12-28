@@ -15,6 +15,7 @@
     & strong {
       font-size: var(--aina-text-heading);
       font-weight: 600;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
     }
     &:has(input:checked) span {
@@ -61,6 +62,7 @@
     border-radius: 50%;
     font-size: 19px;
     font-weight: 400;
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
     transition:
       background-color 140ms ease,

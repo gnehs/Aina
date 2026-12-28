@@ -14,6 +14,7 @@
   .aina-chip-count {
     color: var(--aina-ink-muted);
     font-size: var(--aina-text-tiny);
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
     .aina-chip:has(input:checked) & {
       color: var(--aina-accent-ink);

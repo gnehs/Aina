@@ -63,6 +63,7 @@
     padding-top: max(8px, env(safe-area-inset-top));
     padding-left: max(16px, env(safe-area-inset-left));
     font-size: var(--aina-text-control);
+    font-family: var(--aina-font-data);
     font-variant-numeric: tabular-nums;
   }
   .aina-lightbox-bottom {

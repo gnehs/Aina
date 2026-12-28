@@ -497,6 +497,7 @@
       font-size: 32px;
       line-height: 1.2;
       font-weight: 600;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
       color: var(--aina-ink);
     }
@@ -722,6 +723,7 @@
       font-weight: 500;
       line-height: 1.55;
       color: inherit;
+      font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
     }
     .aina-head-actions {
