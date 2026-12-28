@@ -2103,6 +2103,9 @@ export const text: WebWords = {
     built: (n: number) => `バージョン${n}のビルドが完了しました`,
     failed: (n: number) => `最新のコードのビルドに失敗しました（${n}件の問題）`,
     failedBody: '公開版に影響はありません。AIエージェントもget_appツールで同じメッセージを見られます。',
+    needsLook: (live: boolean) =>
+      `このAPPは古い見た目のままです。更新するには新しい見た目に移す必要があります。${live ? '公開中のものはそのまま使えます。' : ''}AIエージェントに「このAPPを新しい見た目にして」と伝えてください`,
+    forAgent: 'AIエージェント向けの一覧',
     place: (file: string, line: number | null) => (line === null ? file : `${file} ${line}行目`),
     asks: (who: string, n: number, app?: string) =>
       `${who}が${app ? `「${app}」の` : ''}バージョン${n}の公開を依頼しています`,

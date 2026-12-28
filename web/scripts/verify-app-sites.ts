@@ -8,12 +8,14 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-app-sites.ts    takes that port and the next
  */
+
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium, type Frame, type Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   access,
   assert,
@@ -193,7 +195,7 @@ try {
         mkdirSync(dirname(join(clone, folder, path)), { recursive: true })
         writeFileSync(join(clone, folder, path), body)
       }
-      put('aina.json', JSON.stringify({ read: [], write: [], sites }))
+      put('aina.json', ainaJson({ read: [], write: [], sites }))
       put('src/main.tsx', source(heading))
       await run(clone, 'git', ['add', '-A'])
       await run(clone, 'git', ['commit', '-qm', heading])

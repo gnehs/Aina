@@ -1833,6 +1833,8 @@ When several agents share this connection (such as several bots on the same plat
     /** Under the name of an app in the preview of its link, when the app says nothing itself. Who sees it can open it. */
     shared: 'Open the link to use it. No login needed.',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
+    needsLook: (live: boolean) =>
+      `This app still has the old look, and has to move to the new one before it can be updated. ${live ? 'What is live now still works. ' : ''}Ask your agent to “move this app to the new look”`,
     held: {
       person: 'People publish the versions they push themselves',
       not_owners: 'Only the project owner’s agents can put a version live by themselves',
@@ -1882,7 +1884,7 @@ When several agents share this connection (such as several bots on the same plat
     uiCatalog: (lines: string) =>
       `import { … } from '@aina/ui'. The styles load by themselves. Dark mode, phones and keyboards are all taken care of, so you don’t need to write CSS for them.
 Import icons from lucide-react and put them straight into components, without giving a size: import { Plus } from 'lucide-react'. When an icon has the same name as a component (List, Table, Menu), use the form ListIcon.
-To change the main color, write :root { --aina-accent: light-dark(#0f766e, #5eead4); --aina-accent-ink: light-dark(#ffffff, #042f2e) } in your own CSS. Your own styles always win over those of the components.
+Choose the main color with look.color in aina.json. Dark mode and contrast are already worked out, so don’t change --aina-accent yourself. Your own styles always win over those of the components.
 All props are described in types/aina-ui.d.ts.
 
 ${lines}`,
@@ -1969,6 +1971,22 @@ ${lines}`,
       noLockfile: (name: string) =>
         `Using “${name}” needs a pnpm-lock.yaml. Run pnpm add ${name} in the root of the repo, and commit package.json and the pnpm-lock.yaml in the root together. Only that file counts, not bun.lock or package-lock.json`,
       /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
+      noLook:
+        'aina.json has no look, so this version can’t go live. The live version stays as it is and isn’t affected. @aina/ui now has only the new look, so the app has to move over:\n1. Before you start, tell the user that the screens will change.\n2. With read_skill, read the part of app-ui about moving an old app to the new look.\n3. Add "look" to aina.json, such as "look": { "style": "tool" }. style is one of three: tool for something to come back to and work in, story for something to read, poster for an invitation or an event.\n4. Adding that line isn’t enough: write every screen again with the components @aina/ui has now. The controls and colors the app makes itself are listed below, as far as they can be found.\n5. Push. The live version is only replaced once the build works.\nIf you weren’t asked to change this app, leave it alone',
+      own: {
+        button: 'A <button> of its own: use Button, or IconButton for one with only an icon',
+        input:
+          'An <input> of its own: use Input inside a Field. For ticking use Checkbox or Switch, for one of a few RadioGroup, for amounts NumberStepper, for dates DateInput or DateRangeInput, for finding among many SearchSelect',
+        file: 'A file field of its own: use FileDrop',
+        select:
+          'A <select> of its own: use Select. For two to four options use SegmentedControl, for more than ten SearchSelect',
+        textarea: 'A <textarea> of its own: use Textarea inside a Field',
+        table: 'A <table> of its own: use Table',
+        dialog:
+          'A <dialog> of its own: use Dialog, ConfirmDialog to ask first, or Detail for what there is to one entry',
+        color:
+          'A color written out: use the --aina- variables of @aina/ui, such as var(--aina-ink) for words, var(--aina-ink-muted) for lesser ones, var(--aina-paper) for the ground, var(--aina-line) for lines and var(--aina-accent) for emphasis',
+      },
       styles: {
         html: 'An app’s security policy blocks style="…" in this HTML string once it’s on the page, so the style has no effect. Use a class and put the style in a CSS file. For a value worked out at run time, set el.style after creating the element, such as el.style.color = color',
         element:
@@ -2030,7 +2048,8 @@ ${lines}`,
         busy: 'Too much else was going on, and its turn never came. Change something in cover.html and push again',
         lost: 'It took too long or too much memory and was stopped. Make cover.html simpler and its pictures smaller',
       },
-      manifestMissing: 'aina.json is missing. It needs at least { "read": [], "write": [] }',
+      manifestMissing:
+        'aina.json is missing. It needs at least { "read": [], "write": [], "look": { "style": "tool" } }',
       manifestJson: (message: string) => `aina.json isn’t valid JSON: ${message}`,
       manifestShape: (path: string, message: string) => `${path} in aina.json: ${message}`,
       nodeMissing: (id: string) => `This project has no node ${id}, or you can’t see it`,

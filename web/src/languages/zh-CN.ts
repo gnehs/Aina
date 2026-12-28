@@ -2031,6 +2031,9 @@ export const text: WebWords = {
     built: (n: number) => `第 ${n} 版建好了`,
     failed: (n: number) => `最新的程序构建失败，有 ${n} 个问题`,
     failedBody: '上线版不受影响。你的 AI 伙伴用 get_app 工具会看到同样的消息。',
+    needsLook: (live: boolean) =>
+      `这个 APP 还是旧的样子，要先换成新的才能更新。${live ? '现在线上的照常可用。' : ''}请跟 AI 伙伴说“把这个 APP 换成新的样子”`,
+    forAgent: '给 AI 伙伴看的列表',
     place: (file: string, line: number | null) => (line === null ? file : `${file} 第 ${line} 行`),
     asks: (who: string, n: number, app?: string) => `${who} 请你把${app ? `“${app}”` : ''}第 ${n} 版上线`,
     asksOwner: (who: string) => `${who} 请所有者把这一版上线`,

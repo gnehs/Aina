@@ -6,11 +6,13 @@
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-app-sdk.ts    when the default port is taken
  */
+
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium, type Frame, type Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import { assert, call, createScript, removeSamples, setupLink, startServer, stopServer } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3983)
@@ -231,7 +233,7 @@ try {
       mkdirSync(dirname(join(clone, folder, path)), { recursive: true })
       writeFileSync(join(clone, folder, path), body)
     }
-    put('aina.json', JSON.stringify({ read: [places, doc, sheet], write: [trips], files: true }))
+    put('aina.json', ainaJson({ read: [places, doc, sheet], write: [trips], files: true }))
     put('src/main.tsx', source({ trips, places, doc, sheet, hidden }))
     put('src/紅.png', Buffer.from(PNG, 'base64'))
     await run(clone, ['add', '-A'])

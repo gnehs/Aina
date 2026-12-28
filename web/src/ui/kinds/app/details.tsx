@@ -15,6 +15,7 @@ import { DevPage, ErrorsPage } from './Dev'
 import { OpenLink, useChoosing } from './parts'
 import { ReachPage } from './ReachPage'
 import { reachOfApp } from './reach'
+import { needsLook } from './standing'
 import { reachNeed, versionsNeed } from './status'
 import { type AppStore, type Opened, type Page, pageAbove, useAppState, useOpened } from './store'
 import { BuildProblems, VersionsPage } from './Versions'
@@ -59,7 +60,9 @@ function Body({ store, project, developer, owner }: Opened) {
       {developer ? (
         <div role="status" className={page === 'versions' && latest && !latest.ok ? undefined : 'visually-hidden'}>
           {building || !latest ? null : !latest.ok ? (
-            <p className="app-failed-title">{t.failed(latest.issues.length)}</p>
+            <p className="app-failed-title">
+              {needsLook(app) ? t.needsLook(app.live !== null) : t.failed(latest.issues.length)}
+            </p>
           ) : latest.number ? (
             t.built(latest.number)
           ) : null}

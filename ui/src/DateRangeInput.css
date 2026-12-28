@@ -5,8 +5,8 @@
     gap: var(--aina-space-2);
     min-width: 0;
 
-    &[aria-invalid="true"] .aina-input,
-    & .aina-input:user-invalid {
+    &[aria-invalid="true"] .aina-input:not(:focus-visible),
+    & .aina-input:user-invalid:not(:focus-visible) {
       border-color: var(--aina-danger);
     }
   }

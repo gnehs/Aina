@@ -4,6 +4,7 @@ import { frameSandbox } from '../core/app-frame'
 import { outsideHost } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
 import { storeOf } from '../gate/gate'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -71,7 +72,7 @@ beforeAll(async () => {
   page = await createNode(w, ann.session, project, 'app', '行程地圖')
   repo = await checkout(s, project, w.agentToken(agent))
   app = await overview(w, ann.session, project, page)
-  const manifest = JSON.stringify({ read: [notes], write: [trips] })
+  const manifest = ainaJson({ read: [notes], write: [trips] })
   await write(
     { [`${app.folder}/aina.json`]: manifest, [`${app.folder}/src/main.tsx`]: "document.title = '一'" },
     '第一版',
@@ -695,7 +696,7 @@ describe('what an app may do', () => {
     const reader = await createNode(w, ann.session, p, 'app', 'reader')
     const clone = await checkout(s, p, w.agentToken(w.agent(ann, '寫的')))
     const { folder } = await overview(w, ann.session, p, reader)
-    clone.write({ [`${folder}/aina.json`]: JSON.stringify({ write: [diary] }) })
+    clone.write({ [`${folder}/aina.json`]: ainaJson({ write: [diary] }) })
     expect((await clone.push()).out).toContain('建置成功')
     const { versions } = await overview(w, ann.session, p, reader)
     await publish(w, ann, p, reader, versions[0]?.buildId ?? null)
@@ -988,7 +989,7 @@ test('a document, a sheet and a file it declared are read through its own addres
   const { folder } = await overview(w, ann.session, p, showing)
   await clone.catchUp()
   const declare = async (manifest: object) => {
-    clone.write({ [`${folder}/aina.json`]: JSON.stringify(manifest) })
+    clone.write({ [`${folder}/aina.json`]: ainaJson(manifest) })
     const pushed = await clone.push('宣告')
     expect(pushed.code).toBe(0)
     const { versions } = await overview(w, ann.session, p, showing)
@@ -1059,7 +1060,7 @@ describe('the tables of a database', () => {
     const showing = await createNode(w, ann.session, p, 'app', '點餐')
     const clone = await checkout(s, p, w.agentToken(w.agent(ann, '寫的')))
     const { folder } = await overview(w, ann.session, p, showing)
-    clone.write({ [`${folder}/aina.json`]: JSON.stringify({ write: [shop] }) })
+    clone.write({ [`${folder}/aina.json`]: ainaJson({ write: [shop] }) })
     expect((await clone.push('宣告')).code).toBe(0)
     const { versions } = await overview(w, ann.session, p, showing)
     await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
@@ -1200,7 +1201,7 @@ describe('a relation out of the app', () => {
     const clone = await checkout(s, p, w.agentToken(develop))
     const { folder } = await overview(w, ann.session, p, showing)
     const declare = async (manifest: object) => {
-      clone.write({ [`${folder}/aina.json`]: JSON.stringify(manifest) })
+      clone.write({ [`${folder}/aina.json`]: ainaJson(manifest) })
       expect((await clone.push('宣告')).code).toBe(0)
       const { versions } = await overview(w, ann.session, p, showing)
       await publish(w, ann, p, showing, versions[0]?.buildId ?? null)

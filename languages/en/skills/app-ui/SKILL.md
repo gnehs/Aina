@@ -1,6 +1,6 @@
 ---
 name: app-ui
-description: How to make the screens of an app, including which components there are, how to lay them out, which states every screen needs, and how to write the text.
+description: How to make the screens of an app, including which components there are, how to lay them out, which states every screen needs, how to write the text, and how to move an older app to a new style.
 ---
 
 # Screens of an app
@@ -29,6 +29,14 @@ Choose before you write code, and put it in `look` in `aina.json`. Go by what pe
 - If you can’t tell, use `tool`.
 - If people compare many items on one screen, add `"density": "compact"`. For a little content that people take their time over, use `roomy`. Otherwise, leave it out.
 - With `story` and `poster`, put a main picture in `cover` of `Page` if you have one. If no picture fits, leave it out instead of using an unrelated one.
+
+## Move an older app to a new style
+
+Do this when the build says that `aina.json` has no `look`, or when the user asks you for the new look. Adding a line with `look` isn’t enough: every screen has to be rewritten with the current components. First tell the user that the screens will change, then follow the attached [restyle.md](restyle.md):
+
+```json read_skill
+{ "skill": "app-ui", "file": "restyle.md" }
+```
 
 ## Choose a component
 

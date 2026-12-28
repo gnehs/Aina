@@ -258,7 +258,7 @@ export type TimelineProps = {
   children: ReactNode
   /**
    * What time it is, such as '10:20': what has passed turns pale and what is on now is marked. Only for stops of one
-   * day, and only when that day is today. Needs a look.
+   * day, and only when that day is today.
    */
   now?: string
 }
@@ -268,7 +268,7 @@ export type TimelineItemProps = {
    * unchanged.
    */
   time?: ReactNode
-  /** Until when, such as '10:30'. Only when you know how long it takes. With a look the line is drawn to scale. */
+  /** Until when, such as '10:30'. Only when you know how long it takes. The line is drawn to scale. */
   until?: string
   title: ReactNode
   meta?: ReactNode
@@ -422,7 +422,7 @@ export type AsideProps = {
   /** Section and Detail. Beside the rest on a wide screen with the look tool or story. Elsewhere it stays where you write it. */
   children: ReactNode
 }
-/** Only while an item is picked. Beside the list, or a dialog when there is no room, no look, or the look is poster. */
+/** Only while an item is picked. Beside the list, or a dialog when there is no room or the look is poster. */
 export type DetailProps = {
   title: ReactNode
   description?: ReactNode

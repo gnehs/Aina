@@ -7,7 +7,7 @@ import { relativeTime } from '../../format'
 import { useDetails } from '../../main/Details'
 import { ActorAvatar, Fold } from '../../parts'
 import type { useChoosing } from './parts'
-import { requestIn, waitingIn } from './standing'
+import { needsLook, requestIn, waitingIn } from './standing'
 import { type AppStore, useAppState, type Version } from './store'
 
 const t = text.app
@@ -19,7 +19,7 @@ export function BuildProblems({ store }: { store: AppStore }) {
   const { app } = useAppState(store)
   const latest = app?.latest
   if (!app || app.building || !latest || latest.ok) return null
-  return (
+  const problems = (
     <div className="app-failed">
       <ul>
         {latest.issues.map((i) => (
@@ -31,6 +31,14 @@ export function BuildProblems({ store }: { store: AppStore }) {
       </ul>
       <p className="app-version-meta">{t.failedBody}</p>
     </div>
+  )
+  // Said in plain words above (details.tsx). The list is what the agent works from.
+  return needsLook(app) ? (
+    <Fold title={t.forAgent} count={latest.issues.length}>
+      {problems}
+    </Fold>
+  ) : (
+    problems
   )
 }
 

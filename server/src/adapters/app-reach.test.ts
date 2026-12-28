@@ -1,7 +1,9 @@
 /** Which outside sites an app's page may reach, by what its headers say (docs/decisions/46 and 54). */
+
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { AccessLevel } from '../core/apps'
 import type { NodeId, ProjectId } from '../core/ids'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -43,7 +45,7 @@ const newest = async () => {
 /** Pushes a version that declares these sites, unless the repo already says so. What the build said. */
 async function push(sites: readonly string[]) {
   await repo.catchUp()
-  repo.write({ [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], sites }) })
+  repo.write({ [`${folder}/aina.json`]: ainaJson({ read: [], write: [], sites }) })
   if ((await repo.git('status', '--porcelain')).out === '') return ''
   const pushed = await repo.push('宣告')
   if (pushed.code !== 0) throw new Error(pushed.out)

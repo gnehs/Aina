@@ -62,19 +62,22 @@ export function readManifest(file: string, source: string | null, view: ReadView
   } catch (e) {
     return { ok: false, issues: [issue(t.manifestJson(e instanceof Error ? e.message : String(e)))] }
   }
+  // Said first, and along with whatever else is wrong. A look of the wrong shape is the schema's to explain.
+  const noLook: BuildIssue[] =
+    typeof json === 'object' && json !== null && !Array.isArray(json) && !('look' in json)
+      ? [{ ...issue(t.noLook), code: 'no_look' }]
+      : []
+  const refused = (issues: readonly BuildIssue[]): Parsed => ({ ok: false, issues: [...noLook, ...issues] })
   const parsed = ManifestSchema.safeParse(json)
   if (!parsed.success) {
-    return {
-      ok: false,
-      issues: explainIssues(parsed.error.issues).map((i) => issue(t.manifestShape(i.path, i.message))),
-    }
+    return refused(explainIssues(parsed.error.issues).map((i) => issue(t.manifestShape(i.path, i.message))))
   }
   const { read, write, files, sites, look } = parsed.data
   const lines = source.split('\n')
   const at = (id: string) => lines.findIndex((l) => l.includes(id)) + 1
   const connected = readConnect(parsed.data.connect)
   if ('problems' in connected) {
-    return { ok: false, issues: connected.problems.map((p) => issue(p.message, at(`"${p.name}"`) || null)) }
+    return refused(connected.problems.map((p) => issue(p.message, at(`"${p.name}"`) || null)))
   }
   const connect = Object.keys(connected.connect).length ? connected.connect : undefined
   const issues = [...new Set([...read, ...write])].flatMap((id) => {
@@ -108,7 +111,7 @@ export function readManifest(file: string, source: string | null, view: ReadView
     if (!pointed) issues.push(issue(t.cover.pointsUnused, line))
     else if (count < 1 || count > coverLimits.points) issues.push(issue(t.cover.points(coverLimits.points), line))
   }
-  if (issues.length) return { ok: false, issues }
+  if (noLook.length || issues.length) return refused(issues)
   const unique = <T>(list: readonly T[]) => [...new Set(list)]
   const manifest = { read: unique(read), write: unique(write), files, sites: unique(sites) }
   return {

@@ -115,7 +115,9 @@
   }
   .aina-calendar-jump > .aina-input {
     width: 8em;
-    min-height: 30px;
+    @media (pointer: fine) {
+      min-height: 30px;
+    }
   }
   .aina-calendar-jump > .aina-calendar-month {
     width: 6em;
@@ -170,7 +172,7 @@
       font-weight: 600;
     }
     &:focus-visible {
-      outline: 2px solid var(--aina-accent);
+      outline: 2px solid var(--aina-mark);
       outline-offset: -2px;
     }
     &[data-selected] {

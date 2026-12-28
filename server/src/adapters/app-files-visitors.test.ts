@@ -1,6 +1,8 @@
 /** What someone with an app's link gets of the files the app keeps (docs/decisions/25, 26): nothing, until its owner says so. */
+
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
 import type { NodeId, ProjectId } from '../core/ids'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -58,7 +60,7 @@ async function setup() {
 }
 async function release(repo: Checkout, project: ProjectId, app: NodeId, manifest: object) {
   const { folder } = await overview(s.world, ann.session, project, app)
-  repo.write({ [`${folder}/aina.json`]: JSON.stringify(manifest) })
+  repo.write({ [`${folder}/aina.json`]: ainaJson(manifest) })
   expect((await repo.push()).code).toBe(0)
   const [build] = (await overview(s.world, ann.session, project, app)).versions
   await publish(s.world, ann, project, app, build?.buildId ?? null)

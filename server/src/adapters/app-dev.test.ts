@@ -2,8 +2,8 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from 'bun:test'
 import { connect } from 'node:net'
 import type { NodeId, ProjectId } from '../core/ids'
-import type { LookWish } from '../core/looks'
 import { TerminalFailure } from '../terminal/protocol'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -77,8 +77,8 @@ function unread(path: string) {
   return seen
 }
 /** Pushes a version that reads these. */
-async function declare(read: readonly NodeId[], sites: readonly string[] = [], look?: LookWish) {
-  repo.write({ [`apps/${own.split('/')[2]}/aina.json`]: JSON.stringify({ read, write: read, sites, look }) })
+async function declare(read: readonly NodeId[], sites: readonly string[] = []) {
+  repo.write({ [`apps/${own.split('/')[2]}/aina.json`]: ainaJson({ read, write: read, sites }) })
   const pushed = await repo.push('改宣告')
   if (pushed.code !== 0) throw new Error(pushed.out)
 }
@@ -151,14 +151,33 @@ test('a developer sees it in the same confinement as a build, reading only', asy
   expect(await alone.text()).toContain(`<iframe`)
 })
 
-test('it has the look of the newest version that was built, which nobody has to have put live', async () => {
-  const marks = async (path: string) => (await browser(bo).open(path)).body.match(/<html[^>]*>/)?.[0]
-  expect(await marks(dev)).toBe('<html lang="zh-Hant-TW">')
-  await declare([list], [], { style: 'story', color: 'sky' })
-  const newest = '<html lang="zh-Hant-TW" data-aina-look="story" data-aina-color="sky">'
-  expect(await marks(dev)).toBe(newest)
-  expect(await marks(own)).toBe('<html lang="zh-Hant-TW">')
-  await declare([list])
+test('it has the look aina.json asks for in the working folder, whatever was built', async () => {
+  const mark = async () => (await browser(bo).open(dev)).body.match(/<html[^>]*>/)?.[0] ?? ''
+  const working = (aina: string) => {
+    files['@aina/look'] = { type: 'application/json', body: aina }
+  }
+  const tool = /data-aina-look="tool" data-aina-color="[a-z]+">$/
+  // An `aina-dev` from before it was asked for has nothing there.
+  expect(await mark()).toMatch(tool)
+  working(JSON.stringify({ look: { style: 'story', density: 'compact' }, cover: { color: 'sky' } }))
+  expect(await mark()).toEndWith('data-aina-look="story" data-aina-color="sky" data-aina-density="compact">')
+  working(JSON.stringify({ look: { style: 'poster', color: 'pink' }, cover: { color: 'sky' } }))
+  expect(await mark()).toEndWith('data-aina-look="poster" data-aina-color="pink">')
+  // Half written, not one of the names, or far too large.
+  for (const wrong of ['{', '{}', '{"look":{"style":"fancy"}}', '{"look":{"style":"story","color":"#000"}}']) {
+    working(wrong)
+    expect(await mark()).toMatch(tool)
+  }
+  working(JSON.stringify({ look: { style: 'story' }, more: 'x'.repeat(70_000) }))
+  expect(await mark()).toMatch(tool)
+  // The look is all that is taken from there: what it says it reads is not read.
+  working(JSON.stringify({ look: { style: 'story' }, read: [], files: true, sites: ['example.com'] }))
+  const app = await opened(bo)
+  expect(app.meta).toMatchObject({ base: dev })
+  expect(app.headers.get('content-security-policy')).not.toContain('example.com')
+  // The live version keeps its own.
+  expect((await browser(bo).open(own)).body).not.toContain('data-aina-look="story"')
+  delete files['@aina/look']
 })
 
 test('its modules come under a key, each after what closes WebRTC, and lead to the others under it', async () => {

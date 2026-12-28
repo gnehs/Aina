@@ -1590,6 +1590,9 @@ const words = {
     /** Under the name of an app in the preview of its link, when the app says nothing itself. Who sees it can open it. */
     shared: '打开链接就能用，不用登录。',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
+    /** What a person is told in place of the errors an agent reads. `live`: a version is still being used. */
+    needsLook: (live: boolean) =>
+      `这个 APP 还是旧的样子，要先换成新的才能更新。${live ? '现在线上的照常可用。' : ''}请跟 AI 伙伴说“把这个 APP 换成新的样子”`,
     held: {
       person: '人推的版本由人自己上线',
       not_owners: '只有项目所有者的 AI 伙伴能自己上线',
@@ -1636,7 +1639,7 @@ const words = {
     uiCatalog: (lines: string) =>
       `import { … } from '@aina/ui'。样式会自己加载，深色、手机和键盘都处理好了，不用另外写 CSS。
 图标从 lucide-react 引用，直接放进组件，大小不用给：import { Plus } from 'lucide-react'。名称和组件相同时（List、Table、Menu）用 ListIcon 这种写法。
-要换主色，在自己的 CSS 写 :root { --aina-accent: light-dark(#0f766e, #5eead4); --aina-accent-ink: light-dark(#ffffff, #042f2e) }。自己的样式永远盖得过组件的。
+主色在 aina.json 的 look.color 选，深色和对比都配好了，不要自己改 --aina-accent。自己的样式永远盖得过组件的。
 每个 props 的说明在 types/aina-ui.d.ts。
 
 ${lines}`,
@@ -1716,6 +1719,22 @@ ${lines}`,
       noLockfile: (name: string) =>
         `要用“${name}”得先有 pnpm-lock.yaml。在 repo 根目录运行 pnpm add ${name}，把 package.json 和根目录的 pnpm-lock.yaml 一起提交。只看这一份，bun.lock 和 package-lock.json 不算`,
       /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
+      /** Why a version of an app without a look does not build. Written for the agent to follow to the end. */
+      noLook:
+        'aina.json 没有 look，这一版不能上线。在线的版本还是原来那一版，不受影响。@aina/ui 现在只有新的样子，所以要换过去：\n1. 动手前先告诉用户画面会变。\n2. 用 read_skill 读 app-ui 的“把旧 APP 换成新风格”。\n3. 在 aina.json 加 "look"，例如 "look": { "style": "tool" }。style 三个选一个：tool 给会一直回来做事的，story 给拿来读的，poster 给邀请和活动。\n4. 不能只加这一行：每一个画面都要用 @aina/ui 现在的组件重写。自己写的组件和颜色，找得到的列在下面。\n5. 推送。构建成功后才会换掉在线的版本。\n这次没有要改这个 APP 的话，不用动它',
+      /** Each says where an app draws or colours something itself, and what to use (apps/own-parts.ts). */
+      own: {
+        button: '自己写的 <button>：改用 Button，只有图标的用 IconButton',
+        input:
+          '自己写的 <input>：改用 Input，外面包 Field。核取用 Checkbox 或 Switch，单选用 RadioGroup，数量用 NumberStepper，日期用 DateInput 或 DateRangeInput，很多选项里找用 SearchSelect',
+        file: '自己写的文件字段：改用 FileDrop',
+        select: '自己写的 <select>：改用 Select。二到四个选项用 SegmentedControl，超过十项用 SearchSelect',
+        textarea: '自己写的 <textarea>：改用 Textarea，外面包 Field',
+        table: '自己写的 <table>：改用 Table',
+        dialog: '自己写的 <dialog>：改用 Dialog，先问一次的用 ConfirmDialog，看一条的明细用 Detail',
+        color:
+          '直接写的颜色：改用 @aina/ui 的 --aina- 变量，例如字用 var(--aina-ink)、次要的字 var(--aina-ink-muted)、底 var(--aina-paper)、线 var(--aina-line)、强调 var(--aina-accent)',
+      },
       styles: {
         html: '这段 HTML 字符串里的 style="…" 放进画面会被 APP 的安全政策挡掉，样式不会生效。改用 class 并写在 CSS 文件；值要实时算的，创建元素后设 el.style（例如 el.style.color = color）',
         element:
@@ -1769,7 +1788,7 @@ ${lines}`,
         busy: '同时在做的事太多，还没轮到它。改一下 cover.html，再推一次',
         lost: '画太久或用太多内存，已经停止。把 cover.html 改简单，图片改小',
       },
-      manifestMissing: '缺少 aina.json。至少要写 { "read": [], "write": [] }',
+      manifestMissing: '缺少 aina.json。至少要写 { "read": [], "write": [], "look": { "style": "tool" } }',
       manifestJson: (message: string) => `aina.json 不是正确的 JSON：${message}`,
       manifestShape: (path: string, message: string) => `aina.json 的 ${path}：${message}`,
       nodeMissing: (id: string) => `这个项目没有节点 ${id}，或你看不到它`,

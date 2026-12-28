@@ -63,7 +63,7 @@
     }
     [data-state="current"] > .aina-step-mark {
       border: 2px solid var(--aina-accent);
-      color: var(--aina-accent);
+      color: var(--aina-ink);
     }
     .aina-step-name {
       min-width: 0;
@@ -95,13 +95,6 @@
         max-width: 100%;
         padding-top: 0;
       }
-    }
-  }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    [data-state="current"] > .aina-step-mark {
-      color: var(--aina-ink);
     }
   }
 }

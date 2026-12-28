@@ -23,7 +23,7 @@ export type AppManifest = {
   readonly maps?: Readonly<Record<string, MapArea>>
   /** What its cover says and which colour it has (docs/decisions/81). Left out: Aina decides. */
   readonly cover?: CoverWish
-  /** How its pages look (docs/decisions/83). Left out: as they did before there were looks. */
+  /** How its pages look (docs/decisions/83). Left out only by versions built before it had to be said. */
   readonly look?: LookWish
 }
 
@@ -202,6 +202,8 @@ export type BuildIssue = {
   readonly message: string
   /** The line of source it points at. */
   readonly source: string | null
+  /** Set where people are told something in their own words instead. `no_look`: aina.json has no `look`. */
+  readonly code?: 'no_look'
 }
 
 /** An npm package that is part of a build, and how much of the built files came from it. */

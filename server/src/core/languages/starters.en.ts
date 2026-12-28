@@ -128,11 +128,10 @@ export const starters: StarterWords = {
   app: {
     whichToday: 'Today is the date where the device is, so in Japan it is the date in Japan',
     relation: 'A relation reads as “name (id)”',
-    dayLabel:
-      "new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(date)",
     between: ', ',
     empty: 'No plans yet',
     emptyHint: 'Add dates and activities to the “Itinerary” table.',
+    freeDay: 'Nothing planned for this day',
     leavesIn: (days) => `Days until you leave: ${days}`,
     over: 'This trip is over',
     dayOfTrip: (n) => `Day ${n} of the trip`,

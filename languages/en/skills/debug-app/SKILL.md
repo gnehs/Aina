@@ -20,6 +20,7 @@ First call `get_app`, and look at these in order:
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| The build fails and says that `aina.json` has no `look` | This is an older app. Its screens have to use the current components before a new version can go live. The list after it says where the app has components and colors of its own | Follow “Move an older app to a new style” in `app-ui`. Don’t just add `look` and push: it builds, but the live screens would be a mix of old and new |
 | A column is always empty | Its name isn’t the same as in the table. Reading gives no error | Compare the names with `list_tables` |
 | A relation column is empty | It links to another database that isn’t declared | Add that database to `read` in `aina.json` |
 | A file column is empty | The file isn’t in this app’s own folder | Save files with `files.upload()`. Set `files` in `aina.json` to `true` only if you need to read the rest of Files |
@@ -63,7 +64,7 @@ Use this when the user wants to see the screen while you make changes together:
 The server is running when the output shows an address that ends in `/dev/`. Then give the user `devUrl` from `get_app`. If the address isn’t there yet, keep looking with `check_command`. From then on, their screen updates every time you save a file.
 
 - Only people with the Developer role or higher can open it. Your own browser can’t. To look at the screen yourself, push and open `preview`. You can try the backend with `call_app`.
-- It can only read data, and only what `aina.json` of the last successful build declares. If you change that file, push first.
+- It can only read data, and only what `aina.json` of the last successful build declares. If you change that file, push first. Only `look` counts as soon as you save.
 - A project can only have one app in development at a time, for at most 60 minutes. After that, start it again. Use `check_command` to see the output and to stop it.
 - If the output says there’s no such directory, or to run it in the folder of an app, `~/app` doesn’t have this app yet. Run `git pull` with `run_command` first.
 - You still have to push when you’re done. What goes live is the code you pushed, not this screen.

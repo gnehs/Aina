@@ -1820,6 +1820,8 @@ const words = {
     /** Under the name of an app in the preview of its link, when the app says nothing itself. Who sees it can open it. */
     shared: 'リンクを開くだけで使えます。ログインは不要です。',
     /** Why an agent's version is not live by itself (docs/decisions/54). */
+    needsLook: (live: boolean) =>
+      `このAPPは古い見た目のままです。更新するには新しい見た目に移す必要があります。${live ? '公開中のものはそのまま使えます。' : ''}AIエージェントに「このAPPを新しい見た目にして」と伝えてください`,
     held: {
       person: '人がpushしたバージョンは、その人が自分で公開します',
       not_owners: '自分で公開できるのは、プロジェクトのオーナーのAIエージェントだけです',
@@ -1870,7 +1872,7 @@ const words = {
     uiCatalog: (lines: string) =>
       `import { … } from '@aina/ui'。スタイルは自動で読み込まれ、ダークモード、スマホ、キーボードに対応済みで、CSSは不要です。
 アイコンはlucide-reactからimportし、大きさを指定せずに入れます：import { Plus } from 'lucide-react'。コンポーネントと同じ名前（List、Table、Menu）はListIconのように書きます。
-メインカラーはCSSの:root { --aina-accent: light-dark(#0f766e, #5eead4); --aina-accent-ink: light-dark(#ffffff, #042f2e) }で変えます。自分のスタイルが常に優先されます。
+メインカラーはaina.jsonのlook.colorで選び、--aina-accentは変えません。自分のスタイルが常に優先されます。
 propsの説明はtypes/aina-ui.d.tsにあります。
 
 ${lines}`,
@@ -1957,6 +1959,21 @@ ${lines}`,
       noLockfile: (name: string) =>
         `「${name}」を使うには、先にpnpm-lock.yamlが必要です。リポジトリのルートでpnpm add ${name} を実行し、package.jsonとルートのpnpm-lock.yamlを一緒にコミットしてください。見るのはこのファイルだけで、bun.lockやpackage-lock.jsonは使いません`,
       /** Built all the same. Each says what will not work on an app's page, and what to write instead. */
+      noLook:
+        'aina.jsonにlookがないため、このバージョンは公開できません。公開中のバージョンはそのままで、影響はありません。@aina/uiには新しい見た目しかないので、移行してください。\n1. 始める前に、画面が変わることをユーザーに伝えてください。\n2. read_skillでapp-uiを開き、古いAPPを新しい見た目に移す節を読んでください。\n3. aina.jsonに"look"を追加してください。例："look": { "style": "tool" }。styleは3つから1つ選びます。toolは繰り返し開いて作業するもの、storyは読むもの、posterは招待やイベント向けです。\n4. この1行を足すだけでは足りません。すべての画面を、今の@aina/uiのコンポーネントで書き直してください。独自に作っている部品と色は、見つかったものを下に挙げます。\n5. プッシュしてください。ビルドに成功して初めて公開中のバージョンが置き換わります。\nこのAPPの変更を頼まれていない場合は、そのままにしてください',
+      own: {
+        button: '独自の<button>：Buttonを使ってください。アイコンだけのものはIconButtonです',
+        input:
+          '独自の<input>：Fieldの中にInputを使ってください。チェックはCheckboxかSwitch、少数から1つ選ぶならRadioGroup、数量はNumberStepper、日付はDateInputかDateRangeInput、多くの中から探すならSearchSelectです',
+        file: '独自のファイル欄：FileDropを使ってください',
+        select:
+          '独自の<select>：Selectを使ってください。2〜4個の選択肢はSegmentedControl、10個を超えるならSearchSelectです',
+        textarea: '独自の<textarea>：Fieldの中にTextareaを使ってください',
+        table: '独自の<table>：Tableを使ってください',
+        dialog: '独自の<dialog>：Dialog、先に確認するならConfirmDialog、1件の詳細ならDetailを使ってください',
+        color:
+          '直接書いた色：@aina/uiの--aina-変数を使ってください。文字はvar(--aina-ink)、補足の文字はvar(--aina-ink-muted)、背景はvar(--aina-paper)、線はvar(--aina-line)、強調はvar(--aina-accent)です',
+      },
       styles: {
         html: 'このHTML文字列のstyle="…"は、画面に入れるとアプリのセキュリティポリシーに止められ、スタイルが効きません。classを使い、スタイルはCSSファイルに書いてください。実行時に計算する値は、要素を作ったあとでel.styleに設定します（例：el.style.color = color）',
         element:
@@ -2015,7 +2032,8 @@ ${lines}`,
         busy: 'ほかの処理が多く、順番が回ってきませんでした。cover.htmlを少し変えて、もう一度pushしてください',
         lost: '時間がかかりすぎたか、メモリを使いすぎたため停止しました。cover.htmlを単純にし、画像を小さくしてください',
       },
-      manifestMissing: 'aina.jsonがありません。少なくとも{ "read": [], "write": [] }と書いてください',
+      manifestMissing:
+        'aina.jsonがありません。少なくとも{ "read": [], "write": [], "look": { "style": "tool" } }と書いてください',
       manifestJson: (message: string) => `aina.jsonが正しいJSONではありません：${message}`,
       manifestShape: (path: string, message: string) => `aina.jsonの${path}：${message}`,
       nodeMissing: (id: string) => `このプロジェクトに${id}というノードがないか、あなたには見えません`,

@@ -7,12 +7,14 @@
  *
  *   VERIFY_PORT=9600 bun scripts/verify-previews.ts
  */
+
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   assert,
   call,
@@ -221,7 +223,7 @@ try {
     git(work, 'clone', '-q', app.repo.replace('://', `://agent:${token}@`), clone)
     writeFileSync(join(clone, app.folder, 'src/main.tsx'), "document.body.append('喬遷茶會')\n")
     const says = { template: 'points', color: 'pink', line: '誰會來、帶什麼', points: ['出席名單', '點心分工', '座位'] }
-    writeFileSync(join(clone, app.folder, 'aina.json'), JSON.stringify({ read: [], write: [], cover: says }))
+    writeFileSync(join(clone, app.folder, 'aina.json'), ainaJson({ read: [], write: [], cover: says }))
     git(clone, 'commit', '-qam', '名單')
     git(clone, 'push', '-q', 'origin', 'main')
     await home(page, homeUrl)

@@ -1,8 +1,10 @@
 /** A project whose app has a server side that schedules and webhooks run, in this process (backend-runner.ts). */
+
 import type { AppConnections, ConnectCaller } from '../actions/app-connections'
 import type { AppOverview } from '../apps/service'
 import type { EnvCall } from '../backend/contract'
 import type { ProjectId } from '../core/ids'
+import { ainaJson } from './aina-json'
 import { checkout, createNode, overview, publish, serveWorld } from './apps'
 import { createInProcessRunner } from './backend-runner'
 import type { WorldOptions } from './world'
@@ -73,7 +75,7 @@ export async function setupAppRuns(site: WorldOptions = {}) {
   }
   const weather = { url: 'https://weather.example', write: true }
   const manifest = (more: object = {}) => ({
-    [`${folder}/aina.json`]: JSON.stringify({ write: [trips], connect: { weather }, ...more }),
+    [`${folder}/aina.json`]: ainaJson({ write: [trips], connect: { weather }, ...more }),
   })
   const first = await push({ ...manifest(), [`${folder}/server/index.ts`]: program(trips) })
   const newest = first.versions[0]

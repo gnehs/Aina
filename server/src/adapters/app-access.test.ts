@@ -9,6 +9,7 @@ import type { NodeId, ProjectId } from '../core/ids'
 import { z } from '../core/schema'
 import { type AppVisitor, mintVisitor } from '../core/visitor'
 import { visitorReads } from '../registry'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -69,7 +70,7 @@ const open = (level: 'private' | 'members' | 'link') => openTo(s.world, ann, pro
 const linkTo = async () => new URL((await open('link')).link ?? '').pathname
 /** Pushes a version that declares this, and puts it live. */
 async function release(manifest: object): Promise<AppOverview> {
-  repo.write({ [`${folder}/aina.json`]: JSON.stringify(manifest) })
+  repo.write({ [`${folder}/aina.json`]: ainaJson(manifest) })
   const pushed = await repo.push('宣告')
   if (pushed.code !== 0) throw new Error(pushed.out)
   await publish(s.world, ann, project, page, (await app()).versions[0]?.buildId ?? null)
@@ -564,7 +565,7 @@ describe('what visitors ask for is counted by the time it takes', () => {
       const clone = await checkout(t, p, w.agentToken(w.agent(owner, '夥伴')))
       const { folder: dir } = await overview(w, owner.session, p, node)
       await clone.git('pull', '-q', '--rebase')
-      clone.write({ [`${dir}/aina.json`]: JSON.stringify({ read: [table] }) })
+      clone.write({ [`${dir}/aina.json`]: ainaJson({ read: [table] }) })
       expect((await clone.push()).code).toBe(0)
       const { versions } = await overview(w, owner.session, p, node)
       await publish(w, owner, p, node, versions[0]?.buildId ?? null)

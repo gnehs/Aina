@@ -1,4 +1,5 @@
 /** The page of notifications (docs/decisions/76): what each person is told of, and what they are not. */
+
 import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { builds } from '../apps/builds'
 import { addRun } from '../apps/runs'
@@ -6,6 +7,7 @@ import type { ActorSnapshot, Session } from '../core/actor'
 import type { AppManifest } from '../core/apps'
 import type { BuildId, NodeId, ProjectId } from '../core/ids'
 import type { ErrorNotice, WaitingNotice } from '../core/notices'
+import { text } from '../core/text'
 import { addVersion, createNode, publish } from '../testing/apps'
 import { hour, setup, stopServices, webhook } from '../testing/automation'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -194,6 +196,23 @@ describe('what went wrong', () => {
     expect(await errors(w, user)).toEqual([])
     addVersion(w.aina.stores.get(project), app, '一')
     expect(await errors(w, dev)).toEqual([])
+  })
+
+  test('one that only lacks a look is said in words for a person, and whether a version is still in use', async () => {
+    const { w, dev, project, app } = await team()
+    builds.add(
+      w.aina.stores.get(project),
+      {
+        nodeId: app,
+        input: 'a',
+        commit: 'c',
+        message: 'm',
+        by: { kind: 'automation', source: 'test', authorizedBy: 'platform' },
+        at: new Date().toISOString(),
+      },
+      { issues: [{ file: 'a', line: null, column: null, message: 'x', source: null, code: 'no_look' }] },
+    )
+    expect(await errors(w, dev)).toMatchObject([{ what: 'build_failed', said: text.apps.needsLook(false) }])
   })
 
   test('what the live version did wrong in pages and on its server, until another is live', async () => {

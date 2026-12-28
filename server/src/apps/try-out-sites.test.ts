@@ -3,6 +3,7 @@
  * (docs/decisions/61). A real Chromium, the real browser program and its proxy, a real Aina. The sites are
  * made up: their names lead to a server in this test, which has a certificate Chromium is told to take.
  */
+
 import { afterAll, describe, expect } from 'bun:test'
 import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,6 +14,7 @@ import type { NodeId } from '../core/ids'
 import { imageSizeOf } from '../core/image-size'
 import type { Picture } from '../core/picture'
 import { connectTo } from '../programs/dial'
+import { ainaJson } from '../testing/aina-json'
 import { checkout, createNode, metaOf, overview, publish, serveWorld } from '../testing/apps'
 import { startOutsideSites } from '../testing/outside-sites'
 import { sideBySide } from '../testing/side-by-side'
@@ -194,7 +196,7 @@ async function setUp() {
   const { folder } = await overview(w, session, project, map)
   await repo.catchUp()
   repo.write({
-    [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], sites: [tiles, weather, closed, inside] }),
+    [`${folder}/aina.json`]: ainaJson({ read: [], write: [], sites: [tiles, weather, closed, inside] }),
     [`${folder}/src/main.tsx`]: program,
   })
   const pushed = await repo.push('第一版')

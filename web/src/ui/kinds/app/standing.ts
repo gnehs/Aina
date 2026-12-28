@@ -3,6 +3,10 @@ import type { App } from './store'
 
 export { requestIn }
 
+/** The newest build failed because the app has to be moved to the new look first, which a person is told simply. */
+export const needsLook = (app: Pick<App, 'latest'>): boolean =>
+  app.latest?.issues.some((i) => i.code === 'no_look') ?? false
+
 /** Why there is no app on screen. A build that failed or runs beside a live version is not here: that one shows. */
 export type Standing = 'closed' | 'notLive' | 'takenDown' | 'building' | 'failed' | 'empty' | 'template' | 'ready'
 

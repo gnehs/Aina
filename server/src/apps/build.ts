@@ -66,7 +66,8 @@ export async function build(
     if (!value.ok) return { ...value, ...(value.damaged && { again: true }) }
     const program = value.server ? Buffer.byteLength(value.server.source) : 0
     const bytes = value.files.reduce((sum, f) => sum + (f.base64.length * 3) / 4, program)
-    return bytes > buildLimits.outputBytes ? { ok: false, issues: [about(text.apps.build.tooLarge)] } : value
+    const tooLarge = { ok: false as const, issues: [about(text.apps.build.tooLarge)], own: value.own }
+    return bytes > buildLimits.outputBytes ? tooLarge : value
   }
   const result = await once()
   const bad = result.ok ? undefined : plan?.packages.find((p) => p.id === result.damaged)

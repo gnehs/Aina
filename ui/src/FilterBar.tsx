@@ -45,13 +45,13 @@ export function FilterBar<Value extends string = string>(props: FilterBarProps<V
     <fieldset className="aina-pills aina-filter">
       <legend className="aina-sr">{props.label}</legend>
       <div className="aina-strip">
-        <label className="aina-pill aina-chip">
+        <label className="aina-chip">
           <input type={type} name={name} checked={!picked.length} onChange={all} />
           {text.filter.all}
           {given.total === undefined ? null : <span className="aina-chip-count">{given.total}</span>}
         </label>
         {choices.map((c) => (
-          <label key={c.value} className="aina-pill aina-chip">
+          <label key={c.value} className="aina-chip">
             <input type={type} name={name} checked={picked.includes(c.value)} onChange={() => pick(c.value)} />
             {c.label}
             {c.count === undefined ? null : <span className="aina-chip-count">{c.count}</span>}

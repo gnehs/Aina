@@ -1,9 +1,10 @@
 @layer aina {
   .aina-collapsible {
     min-width: 0;
-    border: 1px solid var(--aina-line);
-    border-radius: var(--aina-radius-l);
+    border: 0;
+    border-radius: 0;
     overflow-wrap: anywhere;
+    border-block: 1px solid var(--aina-line);
     & > summary {
       display: flex;
       align-items: center;
@@ -11,10 +12,11 @@
       min-height: 44px;
       padding: 8px 14px;
       /* Said here: a summary does not inherit from its details. */
-      border-radius: var(--aina-radius-l);
-      font-weight: 600;
+      border-radius: 0;
+      font-weight: 500;
       list-style: none;
       cursor: pointer;
+      padding-inline: 0;
       &::-webkit-details-marker {
         display: none;
       }
@@ -27,7 +29,7 @@
         background: var(--aina-press);
       }
       &:focus-visible {
-        outline: 2px solid var(--aina-accent);
+        outline: 2px solid var(--aina-mark);
         outline-offset: -2px;
       }
       & > svg {
@@ -48,6 +50,7 @@
       grid-template-columns: minmax(0, 1fr);
       gap: var(--aina-space-3);
       padding: 4px 14px 14px;
+      padding-inline: 0;
       & > * {
         margin: 0;
       }
@@ -70,23 +73,6 @@
         block-size: auto;
         transition: block-size 200ms var(--aina-ease-out);
       }
-    }
-  }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    .aina-collapsible {
-      border: 0;
-      border-block: 1px solid var(--aina-line);
-      border-radius: 0;
-    }
-    .aina-collapsible > summary {
-      padding-inline: 0;
-      border-radius: 0;
-      font-weight: 500;
-    }
-    .aina-collapsible > div {
-      padding-inline: 0;
     }
   }
 }

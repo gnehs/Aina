@@ -417,7 +417,7 @@ async function gallery(browser: Browser) {
     assert((await said('data-day')) === '2026-03-30', `ArrowRight gave ${await said('data-day')}`)
     for (const strip of await frame.locator('.aina-strip').all()) {
       const tops = await strip
-        .locator('.aina-pill')
+        .locator('.aina-chip')
         .evaluateAll((all) => new Set(all.map((e) => (e as HTMLElement).offsetTop)).size)
       assert(tops <= 1, 'a strip wrapped')
     }
@@ -693,7 +693,7 @@ async function gallery(browser: Browser) {
     const phone = await open(browser, 'phone-light')
     const cases = [
       [page, 32],
-      [phone, 36],
+      [phone, 44],
     ] as const
     for (const [on, height] of cases) {
       for (const at of ['fields', 'dates', 'controls', 'search']) {
@@ -716,13 +716,15 @@ async function gallery(browser: Browser) {
     await phone.context().close()
   })
 
-  onItsOwn('手機上的表格變成卡片，還是表格', async () => {
+  onItsOwn('手機上的表格一列變成兩行，還是表格', async () => {
     const phone = await open(browser, 'phone-light')
     const frame = await show(phone, 'data')
     const table = frame.getByRole('table', { name: '行程' })
-    const cell = table.locator('td', { hasText: '$12,800' })
-    assert((await cell.evaluate((el) => getComputedStyle(el, '::before').content)) === '"花費"', 'no name beside it')
-    for (const tap of await frame.getByRole('button').all()) {
+    const row = table.getByRole('row').filter({ hasText: '$12,800' })
+    const [name, cost] = [await row.getByRole('rowheader').boundingBox(), await row.getByText('$12,800').boundingBox()]
+    assert(name && cost && cost.x > name.x + name.width - 1 && cost.y < name.y + name.height, 'not beside its name')
+    // The name that opens a row reaches over all of it.
+    for (const tap of await frame.locator('button:not(.aina-row-open, .aina-item-title, .aina-event-title)').all()) {
       const box = await tap.boundingBox()
       if (box) assert(box.height >= 24, `${await tap.textContent()} is ${box.height}px high`)
     }
@@ -948,7 +950,7 @@ const root = document.getElementById('root')
 if (root) createRoot(root).render(<Budget />)
 `
       writeFileSync(join(clone, folder, 'src/main.tsx'), `import { createRoot } from 'react-dom/client'\n${main}`)
-      writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ read: [expenses, budgets] }))
+      writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ look: { style: 'tool' }, read: [expenses, budgets] }))
       await git(clone, 'commit', '-qam', '旅行預算')
       const said = await git(clone, 'push', 'origin', 'main')
       assert(said.includes('建置成功，是第 2 版'), said)

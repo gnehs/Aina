@@ -10,11 +10,13 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-app-maps.ts    when the default port is taken
  */
+
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium, type Frame, type Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import { fakeNpm } from '../../server/src/testing/npm'
 import {
   assert,
@@ -145,7 +147,7 @@ try {
     const manifest = { read: [], write: [], maps: { area: { bbox: [135.72, 34.95, 135.79, 35.02] } } }
     const files = {
       ...npm.repo(packages),
-      [`${folder}/aina.json`]: JSON.stringify(manifest),
+      [`${folder}/aina.json`]: ainaJson(manifest),
       [`${folder}/src/App.tsx`]: example.content,
     }
     for (const [path, content] of Object.entries(files)) {

@@ -15,6 +15,7 @@
  * The hostile page also runs in WebKit, where it is installed (bunx playwright install webkit).
  * VERIFY_ENGINES=webkit makes a missing one a failure.
  */
+
 import { spawn } from 'node:child_process'
 import { createSocket } from 'node:dgram'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -23,6 +24,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { type Browser, type Frame, type Locator, type Page, webkit } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   access,
   assert,
@@ -521,7 +523,7 @@ async function arrive(nth: number, what: string, env: Record<string, string> = {
       its.node = await create('app', '行程地圖')
       const { folder } = await clone()
       const files = {
-        [`${folder}/aina.json`]: JSON.stringify({ write: [trips] }),
+        [`${folder}/aina.json`]: ainaJson({ write: [trips] }),
         [`${folder}/src/main.tsx`]: tripsApp(trips, '行程地圖'),
       }
       await push(copy, files, '列出行程，可以新增')
@@ -589,7 +591,7 @@ async function making() {
     const said = await push(
       copy,
       {
-        [`${folder}/aina.json`]: JSON.stringify({ write: [trips] }),
+        [`${folder}/aina.json`]: ainaJson({ write: [trips] }),
         [`${folder}/src/main.tsx`]: tripsApp(trips, '行程地圖'),
       },
       '列出行程，可以新增',
@@ -956,7 +958,7 @@ async function guests() {
 
     // A version that reads more shows guests no more until the owner has looked at that too.
     const { folder } = await refresh()
-    const more = JSON.stringify({ read: [secret], write: [trips] })
+    const more = ainaJson({ read: [secret], write: [trips] })
     await push(copy, { [`${folder}/aina.json`]: more }, '也讀薪資')
     const { latest, versions } = await refresh()
     const publish = async (buildId: string | undefined) =>
@@ -1036,7 +1038,7 @@ async function guests() {
     await push(
       copy,
       {
-        [`${folder}/aina.json`]: JSON.stringify({ read: [towns], write: [trips] }),
+        [`${folder}/aina.json`]: ainaJson({ read: [towns], write: [trips] }),
         [`${folder}/src/main.tsx`]: main.replace('import { database', 'import { links, database'),
       },
       '加上城市',
@@ -1168,7 +1170,7 @@ async function hostile() {
     for (const t of tries) {
       t.nodeId = await create('app', t.title)
       const { folder } = await refresh(t.nodeId)
-      files[`${folder}/aina.json`] = JSON.stringify({ read: [trips] })
+      files[`${folder}/aina.json`] = ainaJson({ read: [trips] })
       files[`${folder}/src/main.tsx`] = hostileApp({
         ...{ project: projectId, file, upload, icons },
         ...{ out: t.away.url, stun: t.away.stun, aina: base },

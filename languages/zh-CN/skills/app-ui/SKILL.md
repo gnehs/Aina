@@ -1,6 +1,6 @@
 ---
 name: app-ui
-description: APP 的画面怎么做：有哪些组件、版面怎么排、每个画面要有的状态，以及文字怎么写。
+description: APP 的画面怎么做：有哪些组件、版面怎么排、每个画面要有的状态、文字怎么写，以及怎么把旧 APP 换成新风格。
 ---
 
 # APP 的画面
@@ -27,6 +27,14 @@ description: APP 的画面怎么做：有哪些组件、版面怎么排、每个
 - 分不出来就用 `tool`。
 - 一个画面要对照很多条数据，加 `"density": "compact"`。内容少、慢慢看的用 `roomy`。其他不用写。
 - `story` 和 `poster` 有主图时放 `Page` 的 `cover`。没有合适的图就不要给，不要拿不相干的图充数。
+
+## 把旧 APP 换成新风格
+
+构建说 `aina.json` 没有 `look`，或用户要你换成新的样子时做。只加一行 `look` 不够，每个画面都要用现在的组件重写。先告诉用户画面会变，再照附件 [restyle.md](restyle.md) 做：
+
+```json read_skill
+{ "skill": "app-ui", "file": "restyle.md" }
+```
 
 ## 选组件
 

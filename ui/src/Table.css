@@ -5,10 +5,10 @@
   .aina-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: var(--aina-text-control);
+    font-size: 14px;
 
     & :is(th, td) {
-      padding: 8px 12px 8px 0;
+      padding: calc(9px * var(--aina-loose)) 12px calc(9px * var(--aina-loose)) 0;
       border-bottom: 1px solid var(--aina-line);
       text-align: start;
       vertical-align: middle;
@@ -25,19 +25,23 @@
     }
     & thead th {
       font-size: var(--aina-text-tiny);
-      font-weight: 600;
+      font-weight: 500;
       color: var(--aina-ink-muted);
       white-space: nowrap;
+      padding-block: 0 6px;
+      border-bottom-color: var(--aina-line-strong);
     }
     & tbody th {
       font-weight: 500;
+      font-size: var(--aina-text-item);
     }
+  }
 
-    /* A card for each row, each value next to the name of its column. */
-    @container aina-table (max-width: 520px) {
+  /* On a phone a row is two lines: its name and its last value, and what is between under them. Two columns fit as they are. */
+  @container aina-table (max-width: 520px) {
+    .aina-table:not([data-columns="2"]) {
       &,
-      & tbody,
-      & tr {
+      & tbody {
         display: block;
       }
       & thead {
@@ -47,60 +51,73 @@
         overflow: hidden;
         clip-path: inset(50%);
       }
-      & tr {
-        padding: 10px 0;
+      & tbody tr {
+        display: grid;
+        grid-template-columns: repeat(var(--aina-middle), auto) minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0 10px;
+        height: auto;
+        min-height: var(--aina-row);
+        padding: calc(9px * var(--aina-loose)) 0;
         border-bottom: 1px solid var(--aina-line);
-      }
-      & tbody :is(th, td) {
-        display: flex;
-        gap: 16px;
-        justify-content: space-between;
-        padding: 2px 0;
-        border: 0;
-        text-align: end;
-        &::before {
-          content: attr(data-label);
-          flex: none;
+        &:last-child {
+          border-bottom: 0;
+        }
+        /* Who a row belongs to stands before both lines. */
+        &:has(> th .aina-avatar) {
+          padding-inline-start: 46px;
+        }
+        & > :is(th, td) {
+          padding: 0;
+          border: 0;
+        }
+        & > th {
+          grid-column: 1 / -2;
+          grid-row: 1;
+          padding-block: calc(9px * var(--aina-loose));
+        }
+        & > td {
+          grid-row: 2;
           color: var(--aina-ink-muted);
+          font-size: 13px;
+          line-height: 1.5;
+          text-align: start;
+          &[data-number]::before {
+            content: attr(data-label) " ";
+          }
+          /* With its number missing, the label would stand there alone. */
+          &:empty {
+            display: none;
+          }
+          &:last-child {
+            grid-column: -2 / -1;
+            grid-row: 1 / span 2;
+            color: var(--aina-ink);
+            font-size: var(--aina-text-item);
+            text-align: end;
+            &::before {
+              content: none;
+            }
+          }
         }
       }
-      & tbody th {
+      & tbody .aina-row-group {
         display: block;
-        font-weight: 600;
-        text-align: start;
-        &::before {
-          content: none;
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        & > th {
+          display: block;
+          padding: calc(20px * var(--aina-loose)) 0 6px;
+          border-bottom: 1px solid var(--aina-line-strong);
         }
       }
-    }
-  }
-  /* Two columns stay readable at any width. */
-  .aina-table[data-columns="2"] {
-    @container aina-table (max-width: 520px) {
-      & {
-        display: table;
+      & tbody:nth-of-type(1) .aina-row-group > th {
+        padding-top: calc(12px * var(--aina-loose));
       }
-      & thead {
-        display: table-header-group;
-        position: static;
-      }
-      & tbody {
-        display: table-row-group;
-      }
-      & tr {
-        display: table-row;
-      }
-      & tbody :is(th, td) {
-        display: table-cell;
-        padding: 8px 12px 8px 0;
-        border-bottom: 1px solid var(--aina-line);
-        text-align: start;
-        &[data-number] {
-          text-align: end;
-        }
-        &::before {
-          content: none;
-        }
+      & tbody th small {
+        display: block;
+        margin: 0;
       }
     }
   }
@@ -167,120 +184,35 @@
     font-variant-numeric: tabular-nums;
   }
   .aina-table .aina-row-group th {
-    padding-top: 16px;
+    padding: calc(20px * var(--aina-loose)) 0 6px;
     font-weight: 600;
+    border-bottom-color: var(--aina-line-strong);
+    font-size: 13px;
   }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    .aina-table {
-      font-size: 14px;
-    }
-    .aina-table :is(th, td) {
-      padding-block: calc(9px * var(--aina-loose));
-    }
-    .aina-table thead th {
-      padding-block: 0 6px;
-      border-bottom-color: var(--aina-line-strong);
-      font-weight: 500;
-    }
-    .aina-table tbody th {
-      font-size: var(--aina-text-item);
-      font-weight: 500;
-    }
-    .aina-table tbody tr {
-      height: var(--aina-row);
-    }
-    .aina-table .aina-row-group {
-      height: auto;
-    }
-    .aina-table .aina-row-group th {
-      padding: calc(20px * var(--aina-loose)) 0 6px;
-      border-bottom-color: var(--aina-line-strong);
-      font-size: 13px;
-      font-weight: 600;
-    }
-    .aina-table tbody:nth-of-type(1) .aina-row-group th {
-      padding-top: calc(12px * var(--aina-loose));
-    }
-    @container aina-table (max-width: 520px) {
-      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) {
-        display: grid;
-        grid-template-columns: repeat(var(--aina-middle), auto) minmax(0, 1fr) auto;
-        align-items: center;
-        gap: 0 10px;
-        min-height: var(--aina-row);
-        height: auto;
-        padding: calc(9px * var(--aina-loose)) 0;
-      }
-      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > th {
-        grid-column: 1 / -2;
-        grid-row: 1;
-        font-weight: 500;
-      }
-      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > td {
-        display: block;
-        grid-row: 2;
-        padding: 0;
-        color: var(--aina-ink-muted);
-        font-size: 13px;
-        line-height: 1.5;
-        text-align: start;
-      }
-      .aina-table:not([data-columns="2"]) tr > td::before {
-        content: none;
-      }
-      .aina-table:not([data-columns="2"]) tr > td[data-number]::before {
-        content: attr(data-label) " ";
-      }
-      /* With its number missing, the label would stand there alone. */
-      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > td:empty {
-        display: none;
-      }
-      .aina-table:not([data-columns="2"]) tr:not(.aina-row-group) > td:last-child {
-        grid-column: -2 / -1;
-        grid-row: 1 / span 2;
-        color: var(--aina-ink);
-        font-size: var(--aina-text-item);
-        text-align: end;
-      }
-      .aina-table:not([data-columns="2"]) tr > td:last-child::before {
-        content: none;
-      }
-      .aina-table:not([data-columns="2"]) .aina-row-group {
-        padding: 0;
-        border: 0;
-      }
-      .aina-table[data-columns] tr:has(> th .aina-avatar):not(.aina-row-group) {
-        padding-inline-start: 46px;
-      }
-      .aina-table tbody th small {
-        display: block;
-        margin: 0;
-      }
-      .aina-table:not([data-columns="2"]) .aina-row-group th {
-        border-bottom: 1px solid var(--aina-line-strong);
-      }
-      .aina-table tbody tr:last-child:not(.aina-row-group) {
-        border-bottom: 0;
-      }
-    }
-    /* What is said about a name stands beside it, smaller. */
-    .aina-table th small {
-      margin-inline-start: 10px;
-      font-size: 13px;
-      font-weight: 400;
-      color: var(--aina-ink-muted);
-    }
-    /* Who a row belongs to leads it. */
-    .aina-row-open:has(> .aina-avatar) {
-      display: inline-flex;
-      align-items: center;
-    }
-    @container aina-table (min-width: 520.1px) {
-      .aina-table:has(td:last-child > .aina-button) tbody tr:not(.aina-row-group) > :is(td, th) {
-        height: max(calc(var(--aina-row) + 4px), 40px);
-      }
+  .aina-table tbody tr {
+    height: var(--aina-row);
+  }
+  .aina-table .aina-row-group {
+    height: auto;
+  }
+  .aina-table tbody:nth-of-type(1) .aina-row-group th {
+    padding-top: calc(12px * var(--aina-loose));
+  }
+  /* What is said about a name stands beside it, smaller. */
+  .aina-table th small {
+    margin-inline-start: 10px;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--aina-ink-muted);
+  }
+  /* Who a row belongs to leads it. */
+  .aina-row-open:has(> .aina-avatar) {
+    display: inline-flex;
+    align-items: center;
+  }
+  @container aina-table (min-width: 520.1px) {
+    .aina-table:has(td:last-child > .aina-button) tbody tr:not(.aina-row-group) > :is(td, th) {
+      height: max(calc(var(--aina-row) + 4px), 40px);
     }
   }
 }

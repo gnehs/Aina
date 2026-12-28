@@ -15,6 +15,7 @@ import type { ProjectId, UserId } from '../core/ids'
 import { writable } from '../core/lifecycle'
 import { type ErrorNotice, noticeRules, type WaitingNotice } from '../core/notices'
 import type { TableResolver } from '../core/table'
+import { text } from '../core/text'
 import type { Gate, Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
 import type { createAppConnections } from './app-connections'
@@ -66,7 +67,11 @@ export function createNotices(from: NoticeSources) {
           waiting.push({ what: 'connection', ...node, connection: need.connection.name })
         }
       }
-      if (app.buildFailed) errors.push({ what: 'build_failed', item: `build:${nodeId}`, ...node, ...app.buildFailed })
+      if (app.buildFailed) {
+        const { needsLook, ...went } = app.buildFailed
+        const said = needsLook ? text.apps.needsLook(needsLook.live) : went.said
+        errors.push({ what: 'build_failed', item: `build:${nodeId}`, ...node, ...went, said })
+      }
       for (const { hash, ...went } of app.errors) {
         errors.push({ what: 'app_error', item: `error:${nodeId}:${hash}`, ...node, ...went })
       }

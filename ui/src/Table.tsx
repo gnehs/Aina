@@ -1,7 +1,6 @@
 import './base.css'
 import './Table.css'
 import type { CSSProperties } from 'react'
-import { pageLook } from './look'
 import type { TableProps } from './types'
 
 /** Rows next to each other with the same name are one group, in the order given. */
@@ -71,7 +70,7 @@ export function Table<Item>({
         data-columns={columns.length}
         // biome-ignore lint/a11y/noRedundantRoles: as cards it is display: block, which takes the role away
         role="table"
-        style={pageLook() ? ({ '--aina-middle': Math.max(1, columns.length - 2) } as CSSProperties) : undefined}
+        style={{ '--aina-middle': Math.max(1, columns.length - 2) } as CSSProperties}
       >
         <thead>
           <tr>

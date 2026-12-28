@@ -150,11 +150,10 @@ export const zhTW = {
     /** Two comments in the code. */
     whichToday: '「今天」以打開的裝置所在地為準，到了日本就是日本的日期',
     relation: '關聯欄位是「名稱 (編號)」',
-    /** An expression in the code: how a tab says the day of `date`. */
-    dayLabel: `\`\${date.getUTCMonth() + 1}/\${date.getUTCDate()}（\${'日一二三四五六'[date.getUTCDay()]}）\``,
     between: '、',
     empty: '還沒有行程',
     emptyHint: '在「行程」資料表加上日期和項目。',
+    freeDay: '這天沒有行程',
     /** The number is worked out by the code, so these say it without a plural. */
     leavesIn: (days: string) => `還有 ${days} 天出發`,
     over: '這趟旅行結束了',

@@ -8,6 +8,7 @@ import { currentLanguage } from '../core/speaking'
 import { text } from '../core/text'
 import { readGiven, resolveGiven } from '../isolate/files'
 import { drawings, iconsIn, type WrongIcon } from './icons'
+import { ownParts } from './own-parts'
 import type { Plan } from './packages/lockfile'
 import { type Asked, Damaged, type Found, type Modules, openModules } from './packages/modules'
 import { given, packageOf } from './packages/names'
@@ -49,10 +50,13 @@ export type BundleResult =
       readonly packages: readonly UsedPackage[]
       /** What will not work when it runs, though it could be built. */
       readonly notices: readonly BuildIssue[]
+      /** What the app draws or colours by itself (own-parts.ts). */
+      readonly own: readonly BuildIssue[]
     }
   | {
       readonly ok: false
       readonly issues: readonly BuildIssue[]
+      readonly own?: readonly BuildIssue[]
       /** A tarball that is not what the lockfile says: worth getting again. */
       readonly damaged?: string
     }
@@ -584,13 +588,21 @@ async function serverOnly(input: BundleInput): Promise<BundleResult> {
   const server = await attempt('server', input, iconsIn(input.files))
   if (!server.ok) return server
   const packages = fromPackages([server.built.metafile], input.packages?.plan, server.stopped)
-  return { ok: true, files: [], map: '', server: programOf(server.built), ...packages }
+  return { ok: true, files: [], map: '', server: programOf(server.built), ...packages, own: [] }
 }
 
 export async function bundle(input: BundleInput): Promise<BundleResult> {
   const entry = `${input.root}/src/main.tsx`
   if (input.only === 'server') return serverOnly(input)
-  if (!input.files.some((f) => f.path === entry)) return { ok: false, issues: [at(entry, t.noEntry)] }
+  const own = ownParts(
+    input.files.filter(
+      (f) =>
+        f.encoding === 'utf8' &&
+        (f.path.startsWith('packages/') || f.path.startsWith(`${input.root}/`)) &&
+        !f.path.startsWith(`${input.root}/server/`),
+    ),
+  )
+  if (!input.files.some((f) => f.path === entry)) return { ok: false, issues: [at(entry, t.noEntry)], own }
   const icons = iconsIn(input.files)
   const page = await attempt('browser', input, icons)
   const has = input.files.some((f) => f.path === serverEntry(input.root))
@@ -601,7 +613,7 @@ export async function bundle(input: BundleInput): Promise<BundleResult> {
     const issues = failed.flatMap((a) => a.issues)
     // The same line of a shared file is wrong for both.
     const once = [...new Map(issues.map((i) => [JSON.stringify(i), i])).values()].slice(0, maxIssues)
-    return { ok: false, issues: once, ...(damaged && { damaged }) }
+    return { ok: false, issues: once, own, ...(damaged && { damaged }) }
   }
   const files = outputsOf(page.built)
   const scripts = input.files.filter((f) => page.loaded.has(f.path) && /\.[cm]?[jt]sx?$/i.test(f.path))
@@ -618,5 +630,6 @@ export async function bundle(input: BundleInput): Promise<BundleResult> {
     packages,
     // The app's own first: those it can mend where they stand.
     notices: [...styles, ...notices],
+    own,
   }
 }

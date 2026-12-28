@@ -1,6 +1,8 @@
 /** The maps an app declares, as its pages reach them (docs/decisions/79). */
+
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
 import type { NodeId, ProjectId } from '../core/ids'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -41,7 +43,7 @@ const taipei = { bbox: [121.45, 24.95, 121.67, 25.21], maxzoom: 14 }
 
 async function push(maps: object) {
   const { folder } = await overview(s.world, ann.session, project, app)
-  repo.write({ [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], maps }) })
+  repo.write({ [`${folder}/aina.json`]: ainaJson({ read: [], write: [], maps }) })
   return repo.push()
 }
 async function live(maps: object) {

@@ -7,11 +7,13 @@
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-app-backend.ts    when the default port is taken
  */
+
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium, type Frame, type Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   assert,
   call,
@@ -208,7 +210,7 @@ try {
     folder = app.folder
     await git(work, ['clone', '-q', app.repo.replace('://', `://agent:${token}@`), clone])
     await push({
-      'aina.json': JSON.stringify({ write: [orders] }),
+      'aina.json': ainaJson({ write: [orders] }),
       'src/main.tsx': main,
       'server/index.ts': server(orders, ''),
     })

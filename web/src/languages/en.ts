@@ -2121,6 +2121,9 @@ export const text: WebWords = {
     built: (n: number) => `Version ${n} is built`,
     failed: (n: number) => `The latest code failed to build, with ${count(n, 'problem')}`,
     failedBody: 'The live version isn’t affected. Your agent sees the same messages with the get_app tool.',
+    needsLook: (live: boolean) =>
+      `This app still has the old look, and has to move to the new one before it can be updated. ${live ? 'What is live now still works. ' : ''}Ask your agent to “move this app to the new look”`,
+    forAgent: 'The list for your agent',
     place: (file: string, line: number | null) => (line === null ? file : `${file}, line ${line}`),
     asks: (who: string, n: number, app?: string) =>
       `${who} asks you to publish version ${n}${app ? ` of “${app}”` : ''}`,

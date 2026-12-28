@@ -1,10 +1,12 @@
 /** The covers of apps on their way out: to members, to agents, and to whoever has a link (docs/decisions/81). */
+
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { coverAddress } from '../core/app-places'
 import { type CoverColor, coverColorNames, coverColors } from '../core/covers'
 import type { NodeId, ProjectId } from '../core/ids'
 import { imageSizeOf } from '../core/image-size'
 import { readPng } from '../core/png'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -52,7 +54,7 @@ async function push(files: Record<string, string>) {
   return { said: pushed.out, app: now, build: now.versions[0]?.buildId ?? null }
 }
 const golive = (build: string | null) => publish(s.world, ann, project, page, build)
-const manifest = (cover?: object) => JSON.stringify({ read: [], write: [], ...(cover && { cover }) })
+const manifest = (cover?: object) => ainaJson({ read: [], write: [], ...(cover && { cover }) })
 const own = (inside: string, ground = '#0b5257') =>
   `<div style="display:flex;width:1200px;height:630px;background:${ground};color:#fff;font-size:90px">${inside}</div>`
 

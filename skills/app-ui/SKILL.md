@@ -1,6 +1,6 @@
 ---
 name: app-ui
-description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個畫面要有的狀態，以及文字怎麼寫。
+description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個畫面要有的狀態、文字怎麼寫，以及怎麼把舊 APP 換成新風格。
 ---
 
 # APP 的畫面
@@ -27,6 +27,14 @@ description: APP 的畫面怎麼做：有哪些元件、版面怎麼排、每個
 - 分不出來就用 `tool`。
 - 一個畫面要對照很多筆資料，加 `"density": "compact"`。內容少、慢慢看的用 `roomy`。其他不用寫。
 - `story` 和 `poster` 有主圖時放 `Page` 的 `cover`。沒有合適的圖就不要給，不要拿不相干的圖充數。
+
+## 把舊 APP 換成新風格
+
+建置說 `aina.json` 沒有 `look`，或使用者要你換成新的樣子時做。只加一行 `look` 不夠，每個畫面都要用現在的元件重寫。先告訴使用者畫面會變，再照附檔 [restyle.md](restyle.md) 做：
+
+```json read_skill
+{ "skill": "app-ui", "file": "restyle.md" }
+```
 
 ## 選元件
 

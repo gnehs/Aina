@@ -15,6 +15,7 @@ import { BrowserFailure } from '../browser/protocol'
 import { installQuery } from '../core/app-places'
 import type { NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -231,7 +232,7 @@ beforeAll(async () => {
   const other = await overview(w, ann.session, project, plain)
   await write({ [`${other.folder}/src/main.tsx`]: "document.title = '無'" }, plain)
   app = await write({
-    [`${app.folder}/aina.json`]: JSON.stringify({ write: [trips, budget] }),
+    [`${app.folder}/aina.json`]: ainaJson({ write: [trips, budget] }),
     [`${app.folder}/src/main.tsx`]: "document.title = '一'",
     [`${app.folder}/server/index.ts`]: program(),
   })
@@ -649,7 +650,7 @@ describe('when something changes', () => {
 
   test('a version that only declares less gives what is under way as long, and has a process of its own', async () => {
     const [first, declares] = [app.versions[0], `${app.folder}/aina.json`]
-    const less = await write({ [declares]: JSON.stringify({ read: [trips] }) })
+    const less = await write({ [declares]: ainaJson({ read: [trips] }) })
     const go = Promise.withResolvers<void>()
     meanwhile = () => go.promise
     const answer = api(await open(ann), 'api/mid')
@@ -663,7 +664,7 @@ describe('when something changes', () => {
     go.resolve()
     expect(await json(answer)).toEqual({ before: 'done', after: 'done' })
     expect(mine().map((u) => String(u.build))).toEqual([String(less.versions[0]?.buildId)])
-    await write({ [declares]: JSON.stringify({ write: [trips, budget] }) })
+    await write({ [declares]: ainaJson({ write: [trips, budget] }) })
     await goLive(first?.buildId)
   })
 

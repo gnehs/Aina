@@ -1,4 +1,5 @@
 /** `?size=` through the addresses people, agents, guests and apps use (docs/decisions/80). */
+
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -6,6 +7,7 @@ import type { SiteOptions } from '../app'
 import type { NodeId, ProjectId } from '../core/ids'
 import { createIsolates } from '../isolate/pool'
 import { smallerMaker } from '../kinds/files/smaller/make'
+import { ainaJson } from '../testing/aina-json'
 import { checkout, createNode, openTo, overview, publish, serveWorld, visitor } from '../testing/apps'
 import { filesClient } from '../testing/files'
 import { fromCamera, jpegOf, speckled, told, webpWith } from '../testing/pictures'
@@ -231,7 +233,7 @@ describe('an app', () => {
     const { folder } = await overview(w, ann.session, project, id)
     const agent = w.agent(ann, '夥伴')
     const repo = await checkout(s, project, w.agentToken(agent))
-    repo.write({ [`${folder}/aina.json`]: '{}' })
+    repo.write({ [`${folder}/aina.json`]: ainaJson() })
     expect((await repo.push()).code).toBe(0)
     const [build] = (await overview(w, ann.session, project, id)).versions
     await publish(w, ann, project, id, build?.buildId ?? null)

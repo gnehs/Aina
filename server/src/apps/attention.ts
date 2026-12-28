@@ -26,8 +26,11 @@ export type AppFacts = {
   readonly requested: boolean
   /** Its live or its newest version declares a service it calls. */
   readonly connects: boolean
-  /** The newest version could not be built, and nothing tries it again by itself. */
-  readonly buildFailed: Went | null
+  /**
+   * The newest version could not be built, and nothing tries it again by itself. `needsLook`: for want of a
+   * look, which its reader is told in their own words. `live` then: a version of it is still being used.
+   */
+  readonly buildFailed: (Went & { readonly needsLook?: { readonly live: boolean } }) | null
   /** Of the live version: what went wrong in browsers, and on its server since `runLimits.days` ago. */
   readonly errors: readonly (Went & { readonly hash: string })[]
   readonly failures: readonly (Went & { readonly failure: string })[]
@@ -35,7 +38,7 @@ export type AppFacts = {
 
 const lineOf = (i: BuildIssue | undefined) => (i ? `${i.file ? `${i.file}: ` : ''}${i.message}` : '')
 
-function buildFailed(store: ProjectStore, node: NodeId): Went | null {
+function buildFailed(store: ProjectStore, node: NodeId, live: boolean): AppFacts['buildFailed'] {
   const latest = builds.latest(store, node)
   // An input left out is Aina's own trouble, which is tried again (service.ts).
   if (!latest || isReady(latest) || latest.input === '') return null
@@ -44,7 +47,8 @@ function buildFailed(store: ProjectStore, node: NodeId): Went | null {
        coalesce((SELECT max(at) FROM app_builds WHERE node_id = ? AND number IS NOT NULL), '')`,
     [node, node],
   ) ?? { count: 1 }
-  return { said: lineOf(latest.issues[0]), count, lastAt: latest.at }
+  const needsLook = latest.issues.some((i) => i.code === 'no_look') && { needsLook: { live } }
+  return { said: lineOf(latest.issues[0]), count, lastAt: latest.at, ...needsLook }
 }
 
 function factsOf(store: ProjectStore, view: ReadView, now: Date): AppFacts[] {
@@ -74,7 +78,7 @@ function factsOf(store: ProjectStore, view: ReadView, now: Date): AppFacts[] {
         icon: node.icon,
         requested: !!requestIn(askedOf(store, nodeId)),
         connects: Boolean((live && isReady(live) && live.manifest.connect) || ready[0]?.manifest.connect),
-        buildFailed: buildFailed(store, nodeId),
+        buildFailed: buildFailed(store, nodeId, app.live !== null),
         errors,
         failures,
       },

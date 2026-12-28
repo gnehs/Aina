@@ -12,6 +12,7 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-database-tables.ts    after `bun run build:web`
  */
+
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -19,6 +20,7 @@ import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import ExcelJS from 'exceljs'
 import { chromium, type FrameLocator, type Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   assert,
   call,
@@ -608,7 +610,7 @@ try {
       const { repo, folder } = await overview()
       const clone = join(work, 'clone')
       await git(work, 'clone', '-q', repo.replace('://', `://agent:${token}@`), clone)
-      writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ write: [shop] }))
+      writeFileSync(join(clone, folder, 'aina.json'), ainaJson({ write: [shop] }))
       writeFileSync(join(clone, folder, 'src/main.tsx'), orderApp(shop))
       await git(clone, 'add', '-A')
       await git(clone, 'commit', '-qm', '點餐')

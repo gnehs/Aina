@@ -95,7 +95,7 @@ Aina 還沒有的只有 `Switch` 和儀表板那幾個，用現成的變數畫�
 
 - class 一律 `aina-` 開頭，變數一律 `--aina-` 開頭。BlockNote 是 `bn-`，Univer 是 `univer-`，Mantine 是 `mantine-` 和 `m_`。
 - 樣式放在 `@layer aina`。APP 自己寫的 CSS 不放進 layer，永遠蓋得過去，不用比 selector 長短，也不管載入順序。
-- 換主色只要兩個變數，其他顏色跟著算：
+- 換主色只要兩個變數，其他顏色跟著算。APP 不自己寫，從 `look.color` 的 12 色選（決定 83）：
 
   ```css
   :root {
@@ -104,7 +104,7 @@ Aina 還沒有的只有 `Switch` 和儀表板那幾個，用現成的變數畫�
   }
   ```
 
-- `@aina/sdk/style.css` 照舊能用，外觀不變。它對 `button`、`table` 這些標籤下的規則不在 layer 裡，會蓋過 `@aina/ui`，所以那些規則加上 `:where(:not([class*="aina-"]))`，跳過 `@aina/ui` 的元件，用了 `Page` 的頁面也不套它的 `body`。強度沒有變，原本的 APP 重建後一樣。之後以 `@aina/ui` 為主，新的範本不再用它。
+- `@aina/sdk/style.css` 照舊能用，外觀不變。它對 `button`、`table` 這些標籤下的規則不在 layer 裡，會蓋過 `@aina/ui`，所以那些規則加上 `:where(:not([class*="aina-"]))`，跳過 `@aina/ui` 的元件，用了 `Page` 的頁面也不套它的 `body`。強度沒有變。新的範本不用它，舊 APP 換成新風格時一起拿掉（決定 83）。
 
 ## 大小
 
@@ -160,6 +160,8 @@ APP 不自己決定，跟著 Aina。
 - 每個範例都有測試：真的建置，也真的過型別檢查。
 
 ## Aina 自己的介面
+
+`@aina/ui` 只有一套樣子，Aina 用的是其中的 `tool` 風格，主色是自己的綠色（決定 83）。
 
 所有畫面都直接用 `--aina-` 的變數，按鈕、欄位、對話框、選單、浮出面板、通知和說明條都用 `@aina/ui` 的樣式（2026-12-23）。`index.css` 裡指向舊名字的那一段和重複的 `.button`、`.input`、`.dialog*`、`.menu*`、`.popover*`、`.toast*` 都刪了，沒有留別名。
 

@@ -31,7 +31,7 @@
   .aina-skeleton-block {
     height: 38px;
     border-radius: var(--aina-radius-m);
-    background: var(--aina-paper-side);
+    background: light-dark(var(--aina-paper-side), oklch(0.27 0.006 190));
     [data-of="text"] > & {
       height: 16px;
       border-radius: 5px;
@@ -51,13 +51,6 @@
   @keyframes aina-appear {
     from {
       opacity: 0;
-    }
-  }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    .aina-skeleton-block {
-      background: light-dark(var(--aina-paper-side), oklch(0.27 0.006 190));
     }
   }
 }

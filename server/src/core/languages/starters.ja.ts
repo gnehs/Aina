@@ -127,10 +127,10 @@ export const starters: StarterWords = {
   app: {
     whichToday: '「今日」は開いた端末のある場所の日付。日本に着けば日本の日付になる',
     relation: 'リレーションの値は「名前 (ID)」',
-    dayLabel: `\`\${date.getUTCMonth() + 1}/\${date.getUTCDate()}（\${'日月火水木金土'[date.getUTCDay()]}）\``,
     between: '、',
     empty: '予定はまだありません',
     emptyHint: '「旅程」テーブルに日付と予定を追加してください。',
+    freeDay: 'この日の予定はありません',
     leavesIn: (days) => `出発まであと${days}日`,
     over: 'この旅行は終わりました',
     dayOfTrip: (n) => `旅行${n}日目`,

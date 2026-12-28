@@ -16,8 +16,7 @@ export function Aside({ children }: AsideProps) {
 export function Detail(props: DetailProps) {
   // It stays what it was opened as: one drawn anew where a tablet is turned would lose what was typed in it.
   const [roomy] = useState(() => matchMedia('(min-width: 1000px)').matches)
-  const look = pageLook()
-  if (look && look !== 'poster' && roomy) return <Beside {...props} />
+  if (pageLook() !== 'poster' && roomy) return <Beside {...props} />
   const { onClose, ...rest } = props
   return <Dialog open onOpenChange={(open) => open || onClose()} {...rest} />
 }

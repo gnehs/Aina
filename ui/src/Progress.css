@@ -1,7 +1,7 @@
 @layer aina {
   .aina-progress {
     display: grid;
-    gap: 6px;
+    gap: 7px;
     font-size: var(--aina-text-control);
   }
   .aina-progress-text {
@@ -23,13 +23,14 @@
   }
   .aina-progress-track {
     height: 6px;
-    overflow: hidden;
-    border-radius: 3px;
-    background: var(--aina-line);
+    overflow: visible;
+    border-radius: 2px;
+    background: var(--aina-trough);
     forced-color-adjust: none;
+    position: relative;
     & > div {
       height: 100%;
-      border-radius: inherit;
+      border-radius: 2px;
       background: var(--aina-accent);
       transition: width 200ms linear;
     }
@@ -53,29 +54,12 @@
       translate: 233% 0;
     }
   }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    .aina-progress {
-      gap: 7px;
-    }
-    .aina-progress-track {
-      position: relative;
-      height: 6px;
-      border-radius: 2px;
-      background: var(--aina-trough);
-      overflow: visible;
-    }
+  tr[data-current] .aina-progress-track {
+    background: var(--aina-line-strong);
+  }
+  @media (prefers-reduced-motion: reduce) {
     .aina-progress-track > div {
-      border-radius: 2px;
-    }
-    tr[data-current] .aina-progress-track {
-      background: var(--aina-line-strong);
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .aina-progress-track > div {
-        transition: none;
-      }
+      transition: none;
     }
   }
 }

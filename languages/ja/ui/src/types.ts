@@ -234,13 +234,13 @@ export type TimelineProps = {
   label: string
   /** TimelineItemを直接入れる。渡した順番で並ぶ。 */
   children: ReactNode
-  /** 今の時刻。例：'10:20'。過ぎたものは薄く、今のものには印が付く。1日の予定だけに使い、今日でなければ渡さない。lookが必要。 */
+  /** 今の時刻。例：'10:20'。過ぎたものは薄く、今のものには印が付く。1日の予定だけに使い、今日でなければ渡さない。 */
   now?: string
 }
 export type TimelineItemProps = {
   /** 09:30、2026-04-01、2026-04-01T09:30のどれか。日付の列の値をそのまま渡す。ほかの文字はそのまま表示する。 */
   time?: ReactNode
-  /** 何時まで。例：'10:30'。どのくらいかかるか分かるときだけ渡す。lookがあると、線が時間の長さになる。 */
+  /** 何時まで。例：'10:30'。どのくらいかかるか分かるときだけ渡す。線が時間の長さになる。 */
   until?: string
   title: ReactNode
   meta?: ReactNode
@@ -375,7 +375,7 @@ export type AsideProps = {
   /** SectionとDetail。lookがtoolかstoryの広い画面では横に並び、ほかは書いた位置に出る。 */
   children: ReactNode
 }
-/** 1件を選んだときだけ置く。一覧の横に並び、入らないとき、lookがないとき、posterのときはダイアログになる。 */
+/** 1件を選んだときだけ置く。一覧の横に並び、入らないとき、lookがposterのときはダイアログになる。 */
 export type DetailProps = {
   title: ReactNode
   description?: ReactNode

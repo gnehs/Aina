@@ -11,11 +11,13 @@
  *
  * AINA_TEST_IMAGES: what the images it builds are called. Exits non-zero on any failed step.
  */
+
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { chromium, type Frame, type Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import { startStack } from '../../server/src/testing/stack'
 import { assert, call, connect, createScript, must, removeSamples, tool, type Viewer } from './harness'
 
@@ -356,7 +358,7 @@ try {
       immich: { url: `http://${service.host}:${service.port}`, key: 'each', header: 'x-api-key', write: true },
     }
     const broken = await push({
-      'aina.json': JSON.stringify({ write: [notes], connect: connected }),
+      'aina.json': ainaJson({ write: [notes], connect: connected }),
       'src/main.tsx': page('相簿'),
       'server/index.ts': `const later: string = '晚點'\n\nthrow new Error('還沒寫完' + later)\nexport default { fetch() {} }\n`,
     })

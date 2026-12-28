@@ -349,7 +349,10 @@ export function createApps(deps: AppDeps) {
           deps.siteHosts(),
         )
         const built = planned.ok ? await build(owner, source, planned.plan, packagesFor(h.project.id)) : planned
-        const issues = [...(manifest.ok ? [] : manifest.issues), ...(built.ok ? [] : built.issues)]
+        const own = ('own' in built && built.own) || []
+        // Without a look it has every screen to write again, so it is told where those are.
+        const rewrite = !manifest.ok && manifest.issues.some((i) => i.code === 'no_look') ? own : []
+        const issues = [...(manifest.ok ? [] : manifest.issues), ...(built.ok ? [] : built.issues), ...rewrite]
         // Without its input on record, a later look at the page builds it again.
         if ('again' in built && manifest.ok) {
           waits.set(node, deps.now().getTime() + waitMs)
@@ -368,7 +371,7 @@ export function createApps(deps: AppDeps) {
         }
         const cover = await ownCoverIn(owner, folderOf(app), files)
         const done = { ...built, server, manifest: manifest.manifest, ownCover: cover.ownCover }
-        const notices = [...built.notices, ...cover.issues]
+        const notices = [...built.notices, ...own, ...cover.issues]
         const added = builds.add(store, { ...facts, input }, { ...done, notices })
         if (manifest.manifest.maps) deps.maps(h.project.id, manifest.manifest.maps)
         await builds.pack(store, node)

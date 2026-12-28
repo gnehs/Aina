@@ -1,6 +1,17 @@
-import { type ParserPlugin, parse } from '@babel/parser'
 import type { BuildIssue } from '../core/apps'
 import { text } from '../core/text'
+import {
+  childrenOf,
+  type Node,
+  nameOf,
+  noticesFor,
+  type Place,
+  placeOf,
+  type Source,
+  spelled,
+  textOf,
+  treeOf,
+} from './syntax'
 
 /**
  * Styles the app's own code writes in a way its page stops: `style-src` there names no inline style
@@ -8,51 +19,12 @@ import { text } from '../core/text'
  * or a sentence says about `style=` is not taken for one. Measured in Chromium: `el.style.x`, `el.style =`,
  * `cssText` and `adoptedStyleSheets` work, and are not looked for.
  */
-export type StyleSource = { readonly path: string; readonly content: string }
-
 type Kind = keyof typeof text.apps.build.styles
-type Found = { readonly path: string; readonly line: number; readonly column: number }
 
 /** A tag, in text that is HTML: its attributes are stepped over whole, so a quoted value cannot pose as one. */
 const styledTag =
   /<[a-z][\w:-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*?\s+style\s*=\s*["'\w#-][^<]*>/i
 const styleElement = /<style\b[^<>]*>[\s\S]*?<\/style/i
-
-type Node = { readonly type: string; readonly [key: string]: unknown }
-const isNode = (v: unknown): v is Node => typeof v === 'object' && v !== null && 'type' in v
-const childrenOf = (node: Node): Node[] =>
-  Object.entries(node).flatMap(([key, value]) =>
-    key.endsWith('Comments') ? [] : (Array.isArray(value) ? value : [value]).filter(isNode),
-  )
-
-/** What a string, a template or strings added together spell, with `0` where a value goes. null: none of these. */
-function spelled(node: Node): { text: string; parts: Node[] } | null {
-  if (node.type === 'StringLiteral') return { text: node.value as string, parts: [] }
-  if (node.type === 'TemplateLiteral') {
-    const quasis = node.quasis as { value: { cooked: string | null; raw: string } }[]
-    return { text: quasis.map((q) => q.value.cooked ?? q.value.raw).join('0'), parts: node.expressions as Node[] }
-  }
-  if (node.type !== 'BinaryExpression' || node.operator !== '+') return null
-  let out = ''
-  let written = false
-  const parts: Node[] = []
-  const rest = [node]
-  for (let next = rest.pop(); next; next = rest.pop()) {
-    if (next.type === 'BinaryExpression' && next.operator === '+') {
-      rest.push(next.right as Node, next.left as Node)
-      continue
-    }
-    const piece = spelled(next)
-    written ||= piece !== null
-    out += piece?.text ?? '0'
-    parts.push(...(piece ? piece.parts : [next]))
-  }
-  return written ? { text: out, parts } : null
-}
-
-const textOf = (node: unknown) => (isNode(node) ? (spelled(node)?.text ?? null) : null)
-const nameOf = (node: unknown): string | null =>
-  !isNode(node) ? null : node.type === 'Identifier' || node.type === 'JSXIdentifier' ? (node.name as string) : null
 
 /** `setAttribute('style', …)` and `createElement('style')`. */
 function calls(node: Node): Kind | null {
@@ -70,21 +42,12 @@ const shownAsText = (node: Node, parent: Node | null) =>
   (node.type === 'JSXExpressionContainer' && (parent?.type === 'JSXElement' || parent?.type === 'JSXFragment')) ||
   (node.type === 'JSXAttribute' && nameOf(node.name) !== 'srcDoc')
 
-function pluginsFor(path: string): ParserPlugin[] {
-  if (/\.tsx$/i.test(path)) return ['typescript', 'jsx', 'decorators']
-  if (/\.ts$/i.test(path)) return ['typescript', 'decorators']
-  return ['jsx', 'decorators']
-}
-
-function inFile({ path, content }: StyleSource, say: (kind: Kind, at: Found) => void): void {
-  const tree = parse(content, { sourceType: 'module', errorRecovery: true, plugins: pluginsFor(path) })
-  const found = (kind: Kind, node: Node) => {
-    const { line, column } = (node.loc as { start: { line: number; column: number } }).start
-    say(kind, { path, line, column: column + 1 })
-  }
+function inFile(source: Source, say: (kind: Kind, at: Place) => void): void {
+  if (!/style/i.test(source.content)) return
+  const found = (kind: Kind, node: Node) => say(kind, placeOf(source.path, node))
   // Kept in a list and not the call stack: a long chain of `+` is deeper than that.
   const rest: { node: Node; parent: Node | null; asText: boolean }[] = [
-    { node: tree.program as unknown as Node, parent: null, asText: false },
+    { node: treeOf(source), parent: null, asText: false },
   ]
   for (let next = rest.pop(); next; next = rest.pop()) {
     const { node, parent } = next
@@ -107,40 +70,5 @@ function inFile({ path, content }: StyleSource, say: (kind: Kind, at: Found) => 
   }
 }
 
-/** Places named after the first one of a kind. */
-const named = 5
-
-/** One notice for each way of writing, at the first place it is written, naming a few of the others. */
-export function inlineStyles(sources: readonly StyleSource[]): BuildIssue[] {
-  const found = new Map<Kind, Found[]>()
-  const say = (kind: Kind, at: Found) => {
-    const list = found.get(kind)
-    if (list) list.push(at)
-    else found.set(kind, [at])
-  }
-  for (const source of sources.toSorted((a, b) => (a.path < b.path ? -1 : 1))) {
-    if (!/style/i.test(source.content)) continue
-    try {
-      inFile(source, say)
-    } catch {
-      // It was built, so it is not broken: what this cannot read only goes unmentioned.
-    }
-  }
-  return [...found].flatMap(([kind, places]) => {
-    const [first, ...others] = places
-    if (!first) return []
-    const t = text.apps.build
-    const elsewhere = others.slice(0, named).map((p) => `${p.path}:${p.line}`)
-    const also = others.length ? t.alsoAt(others.length, elsewhere) : ''
-    const source = sources.find((s) => s.path === first.path)?.content.split('\n')[first.line - 1]
-    return [
-      {
-        file: first.path,
-        line: first.line,
-        column: first.column,
-        message: `${t.styles[kind]}${also}`,
-        source: source?.trim().slice(0, 200) ?? null,
-      },
-    ]
-  })
-}
+export const inlineStyles = (sources: readonly Source[]): BuildIssue[] =>
+  noticesFor(sources, inFile, (kind) => text.apps.build.styles[kind])

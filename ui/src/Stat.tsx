@@ -5,16 +5,15 @@ import './Progress.css'
 import { useId } from 'react'
 import { formatNumber } from './format'
 import { ArrowDown, ArrowUp } from './glyphs'
-import { pageLook } from './look'
 import { text } from './text'
 import type { ProgressProps, StatProps } from './types'
 
 /**
- * With a look, a figure is set as in print: the number, with its unit and currency sign a size smaller. The space
+ * A figure is set as in print: the number, with its unit and currency sign a size smaller. The space
  * between them stays in the text, for whoever copies it or hears it, and the margin is what shows.
  */
 function Figure({ children }: { children: string }) {
-  if (!pageLook() || !/\d/.test(children)) return children
+  if (!/\d/.test(children)) return children
   const parts = children.split(/([\d.,:/+−-]*\d[\d.,:/+−-]*)/).filter((p) => p.trim())
   return parts.map((part, i) =>
     /\d/.test(part) ? (

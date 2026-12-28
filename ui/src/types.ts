@@ -234,13 +234,13 @@ export type TimelineProps = {
   label: string
   /** TimelineItem，直接放，照給的順序排。 */
   children: ReactNode
-  /** 現在幾點，例如 '10:20'：過去的變淡，正在做的標出來。只給同一天的行程，不是今天就不要給。要有 look。 */
+  /** 現在幾點，例如 '10:20'：過去的變淡，正在做的標出來。只給同一天的行程，不是今天就不要給。 */
   now?: string
 }
 export type TimelineItemProps = {
   /** 09:30、2026-04-01 或 2026-04-01T09:30，直接給日期欄的值。其他字照原樣顯示。 */
   time?: ReactNode
-  /** 到幾點，例如 '10:30'。知道要待多久才給，有 look 時線會照長短畫。 */
+  /** 到幾點，例如 '10:30'。知道要待多久才給，線會照長短畫。 */
   until?: string
   title: ReactNode
   meta?: ReactNode
@@ -375,7 +375,7 @@ export type AsideProps = {
   /** Section 和 Detail。look 是 tool 和 story 的寬螢幕上排在旁邊，其他接在它寫的位置。 */
   children: ReactNode
 }
-/** 選中一筆才放。排在清單旁邊，放不下、沒有 look 或 look 是 poster 時是對話框。 */
+/** 選中一筆才放。排在清單旁邊，放不下或 look 是 poster 時是對話框。 */
 export type DetailProps = {
   title: ReactNode
   description?: ReactNode

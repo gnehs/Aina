@@ -17,11 +17,13 @@
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-next-steps.ts    when the default port is taken
  */
+
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   assert,
   call,
@@ -99,8 +101,8 @@ async function push(
 ) {
   await git(clone, 'pull', '-q', '--rebase')
   writeFileSync(join(clone, folder, 'src/main.tsx'), code)
-  if (sites) writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ read: [], write: [], sites }))
-  if (writes) writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ read: [], write: writes }))
+  if (sites) writeFileSync(join(clone, folder, 'aina.json'), ainaJson({ read: [], write: [], sites }))
+  if (writes) writeFileSync(join(clone, folder, 'aina.json'), ainaJson({ read: [], write: writes }))
   await git(clone, 'add', '-A')
   await git(clone, 'commit', '-qm', message)
   await git(clone, 'push', '-q', 'origin', 'main')

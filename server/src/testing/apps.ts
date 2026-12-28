@@ -173,6 +173,19 @@ export function addVersion(store: ProjectStore, nodeId: NodeId, says: string, se
   )
   return { id: build.id, number: build.number ?? 0 }
 }
+/**
+ * Leaves the version `ready` as one built before aina.json had to have a look: of the source that `failed`
+ * tried, which has none, and with none in what it declares. That is how a server finds it after an update.
+ */
+export function builtBeforeLooks(store: ProjectStore, ready: string, failed: string): void {
+  store.log.run(
+    `UPDATE app_builds SET manifest = json_remove(manifest, '$.look'),
+       (input, commit_sha) = (SELECT input, commit_sha FROM app_builds WHERE id = ?) WHERE id = ?`,
+    [failed, ready],
+  )
+  store.log.run('DELETE FROM app_builds WHERE id = ?', [failed])
+}
+
 export const overview = (w: World, session: Session, projectId: ProjectId, nodeId: NodeId) =>
   w.ok<AppOverview>(session, 'apps.get', { projectId, nodeId })
 

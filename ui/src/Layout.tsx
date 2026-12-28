@@ -4,7 +4,7 @@ import { type ComponentProps, type CSSProperties, isValidElement, type ReactNode
 import { Button } from './Button'
 import { cx } from './cx'
 import { ArrowLeft } from './glyphs'
-import { appIcon, pageLook } from './look'
+import { appIcon } from './look'
 import type { GridProps, InlineProps, NavItemProps, NavProps, PageProps, SectionProps } from './types'
 
 /** The words of a title, where a <br /> ends a line. */
@@ -30,7 +30,7 @@ function Back({ label, onClick }: NonNullable<PageProps['back']>) {
   )
 }
 
-/** With a look the head has a place for the cover, or for the app's icon in its colour (Layout.css). */
+/** The head has a place for the cover, or for the app's icon in its colour (Layout.css). */
 function Head({ title, description, actions, back, cover }: Omit<PageProps, 'children'>) {
   const icon = appIcon()
   return (
@@ -61,20 +61,7 @@ export function Page({ title, description, actions, nav, back, cover, width = 'n
     <div className="aina-page" data-width={width} data-nav={nav ? '' : undefined}>
       {nav}
       <main className="aina-main">
-        {pageLook() ? (
-          <Head title={title} description={description} actions={actions} back={back} cover={cover} />
-        ) : (
-          <>
-            {back ? <Back {...back} /> : null}
-            <header className="aina-head">
-              <div>
-                <h1 className="aina-title">{title}</h1>
-                {description ? <p className="aina-lead">{description}</p> : null}
-              </div>
-              {actions ? <div className="aina-inline">{actions}</div> : null}
-            </header>
-          </>
-        )}
+        <Head title={title} description={description} actions={actions} back={back} cover={cover} />
         {children}
       </main>
     </div>

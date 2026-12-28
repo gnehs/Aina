@@ -2,11 +2,13 @@
  * `env.readFile` (docs/decisions/66): which files an app's server may read, and what becomes of one that is
  * being read. What goes between the program and aina is tested with the real runner (backend/host.test.ts).
  */
+
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { fstatSync } from 'node:fs'
 import type { AppConnections } from '../actions/app-connections'
 import { automationCaller, type Duty } from '../auth/automation'
 import type { BuildId, NodeId, ProjectId, TriggerId } from '../core/ids'
+import { ainaJson } from '../testing/aina-json'
 import {
   checkout,
   createNode,
@@ -105,7 +107,7 @@ async function makeApp(title: string, manifest: object): Promise<App> {
   const { folder } = await overview(w, ann.session, project, id)
   const repo = await checkout(s, project, w.agentToken(w.agent(ann, `寫${title}`)))
   repo.write({
-    [`${folder}/aina.json`]: JSON.stringify({ connect: { weather: { url: 'https://weather.example' } }, ...manifest }),
+    [`${folder}/aina.json`]: ainaJson({ connect: { weather: { url: 'https://weather.example' } }, ...manifest }),
     [`${folder}/src/main.tsx`]: "document.title = '檔'",
     [`${folder}/server/index.ts`]: program,
   })

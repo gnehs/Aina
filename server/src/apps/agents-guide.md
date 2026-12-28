@@ -40,7 +40,7 @@ Aina 專案裡的 APP。每個 `apps/<名稱>/` 是一個 APP，對應樹上一�
 - `sites` 是畫面要連的外部網站，見下一節。不用連外就留空。
 - `maps` 是畫面要顯示的地圖範圍，例如 `{ "area": { "bbox": [135.72, 34.95, 135.79, 35.02] } }`（西、南、東、北，經度在前）。Aina 自己下載，不用寫 `sites`。寫法在 skill `app-ui` 的附檔 `maps.md`。
 - `connect` 是後端要連的服務，見「後端」。沒有後端就留空。
-- `look` 是畫面的風格、疏密和顏色，見「畫面」。
+- `look` 是畫面的風格、疏密和顏色，一定要寫，見「畫面」。
 - `cover` 是封面和顏色，選填，見「封面」。
 
 ## 連外部網站
@@ -335,12 +335,13 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 用 `@aina/ui` 的元件，不要自己寫按鈕、表單、對話框、表格和圖表。它和 Aina 的介面是同一套，深色、手機、鍵盤和讀屏都處理好了。元件目錄和一個儀表板的完整範例是 `read_skill` 的 `app-ui` 的附檔，每個 props 的說明在 `types/aina-ui.d.ts`。
 
 - 最外層用 `Page`。樣式會自己載入，不用引用 CSS。
-- 樣子寫在 `aina.json` 的 `look`，例如 `{ "style": "tool", "density": "compact", "color": "teal" }`。怎麼選在 skill `app-ui`。
+- 樣子寫在 `aina.json` 的 `look`，例如 `{ "style": "tool", "density": "compact", "color": "teal" }`。沒有就建置失敗，不能上線。怎麼選在 skill `app-ui`。
   - `style` 一定要寫：`tool`、`story` 或 `poster`。`density` 可以寫 `compact` 或 `roomy`，不寫是一般。
   - `color` 的名稱和「封面」的一樣，不能填色碼。不寫就用 `cover.color`，兩個都沒寫由 Aina 挑一個固定的。
   - 選好之後不要自己寫顏色、字級和間距。換 `look`，整個 APP 會一起變。
-  - 沒有 `look` 的舊 APP 維持原本的樣子。加上去版面會變，使用者要改樣子時才加。
-  - 上線後才換。`aina-dev` 用的是最近一次建置成功的版本的 `look`，改了要先推送。
+  - 舊 APP 沒有 `look`。先照 `app-ui` 的「把舊 APP 換成新風格」重寫每個畫面，才能上線新版。線上的版本照常可用。
+  - 自己寫的按鈕、欄位、表格、對話框和顏色，推送後會列出來提醒，不擋上線。換成元件和變數。這個 APP 的主角沒有合適的元件時可以自己畫，不用理那幾則。
+  - `aina-dev` 看的是工作資料夾裡的 `look`，不用先推送。讀不到或寫錯時先用 `tool`。
 - 圖示：按鈕和動作用 `import { Plus } from 'lucide-react'`；代表一個東西（分類、地點、清單的一列）用 `<AinaIcon name="map-point" />`，從 `@aina/ui` 引用，名稱和專案圖示相同。直接放進元件，不用給大小。圖示和裡面的線不要用 `opacity` 變淡，改用 `var(--aina-icon)`。
 - 自己的 CSS 用 `--aina-` 變數：`--aina-ink`、`--aina-ink-muted`、`--aina-paper`、`--aina-line`、`--aina-accent`、`--aina-danger`、`--aina-space-1` 到 `5`、`--aina-radius-s`、`m`、`l`。深色會自己換。class 不要用 `aina-` 開頭。
 - 深淺色跟著 Aina，不要自己做切換。
@@ -412,7 +413,7 @@ npm 套件最多 {{packages}} 個（含它們用到的）、壓縮後共 {{packa
 
 1. 有 `run_command` 可以用時，直接在 Aina 裡改：這個 repo 就在 `~/app`，`git pull`、`git push` 和 `pnpm add` 都不用登入。沒有時，從 `get_app` 的 `repo` clone 到自己的電腦。以 `get_app` 的 `howTo` 為準。
 2. 改程式，`bun run typecheck`，`git commit`，`git push`。推上去就會上線，寫到一半的不要推。push 的輸出會寫建置結果和上線了沒，錯誤附檔案和行號。建置失敗時舊版照常。上線前會自動建還原點；建不起來就不上線，舊版照常，請主人看儲存空間。
-   要讓人邊看邊改時，在 `~/app/apps/<名稱>` 跑 `aina-dev`，再請他打開 `get_app` 的 `devUrl`。存檔後他的畫面馬上更新，資料只能讀。改了 `aina.json` 要先 push 才算數。設定都是平台的，不要另外寫 `vite.config`。
+   要讓人邊看邊改時，在 `~/app/apps/<名稱>` 跑 `aina-dev`，再請他打開 `get_app` 的 `devUrl`。存檔後他的畫面馬上更新，資料只能讀。改了 `aina.json` 要先 push 才算數，只有 `look` 不用。設定都是平台的，不要另外寫 `vite.config`。
 3. 用 MCP 的 `get_app` 看版本、建置錯誤，和 APP 執行時的錯誤。
 4. 馬上自己試一次。主人允許你用瀏覽器時，`browser_open` 的 `app` 填 `{ "nodeId": "這個 APP 的編號", "version": "preview" }`，用 `browser_read` 看畫面，用 `browser_devtools` 看主控台和請求。錯誤的位置是 repo 裡的檔案和行號。
 5. 上線的版本壞了，先用 `publish_app` 加上 `number` 換回上一版，再回到第 2 步。

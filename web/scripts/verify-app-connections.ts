@@ -14,12 +14,14 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-app-connections.ts    when the default port is taken
  */
+
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { Locator, Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   assert,
   call,
@@ -272,7 +274,7 @@ async function begin(nth: number, name: string, uses: object = connections) {
     mcp = agentMcp
     await git(work, 'clone', '-q', repo.replace('://', `://agent:${issued.token}@`), clone)
     const said = await push(
-      { [`${folder}/aina.json`]: JSON.stringify({ connect: uses }), [`${folder}/src/main.tsx`]: main },
+      { [`${folder}/aina.json`]: ainaJson({ connect: uses }), [`${folder}/src/main.tsx`]: main },
       '連到相簿',
     )
     assert(said.includes('建置成功'), said)
@@ -454,7 +456,7 @@ async function changing() {
   })
 
   await step(page, 'AI 夥伴把網址換掉：原本的金鑰不能用，金鑰欄位旁邊寫出原本和現在的網址', async () => {
-    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: moved }) }, '換網址')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson({ connect: moved }) }, '換網址')
     assert(said.includes('建置成功'), said)
     await toApp(page)
     await page.getByText('這個 APP 的連接改過了，要重貼金鑰').waitFor()
@@ -502,7 +504,7 @@ async function keeping() {
   await step(page, '三把金鑰都貼好了，其中一個連接換到別的網址', async () => {
     bob = await keysAndBob()
     await call(bob.page, 'apps.set_connection_key', { ...(await detailOf('immich')), value: BOB_KEY, write: false })
-    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: moved }) }, '換網址')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson({ connect: moved }) }, '換網址')
     assert(said.includes('建置成功'), said)
     await goLive()
   })
@@ -510,7 +512,7 @@ async function keeping() {
   await step(page, '還沒上線的新版：上線版還在用的金鑰有註明，沒有要重貼的成員不會被叫去貼', async () => {
     const same = { url: 'https://library.example.com', header: 'authorization', prefix: 'Bearer ', write: true }
     const each = { ...connections, library: { ...same, key: 'each' } }
-    const first = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: each }) }, '各用各的')
+    const first = await push({ [`${folder}/aina.json`]: ainaJson({ connect: each }) }, '各用各的')
     assert(first.includes('建置成功'), first)
     await toApp(page)
     await openConnections(page)
@@ -522,7 +524,7 @@ async function keeping() {
 
     // immich is back where his key is for, and the key of library is not his to paste.
     const elsewhere = { ...connections, library: { ...connections.library, url: 'https://books.example.com' } }
-    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: elsewhere }) }, '書庫換網址')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson({ connect: elsewhere }) }, '書庫換網址')
     assert(said.includes('建置成功'), said)
     await goLive()
     await toApp(bob.page)
@@ -533,7 +535,7 @@ async function keeping() {
   })
 
   await step(page, '新版不再連任何地方，APP 也不開放了：各自還看得到留著的金鑰，移除得了', async () => {
-    const said = await push({ [`${folder}/aina.json`]: '{}' }, '不連了')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson() }, '不連了')
     assert(said.includes('建置成功'), said)
     await goLive()
     const app = await call<{ live: { buildId: string } }>(page, 'apps.get', { projectId, nodeId: album })
@@ -580,7 +582,7 @@ async function publishing() {
       await call(page, 'apps.set_reach', { projectId, nodeId: album, address: 'https://library.example.com', open })
     }
     await openToMembers()
-    const said = await push({ [`${folder}/aina.json`]: '{}' }, '不連了')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson() }, '不連了')
     assert(said.includes('建置成功'), said)
     await goLive()
     const app = await call<{ live: { buildId: string } }>(page, 'apps.get', { projectId, nodeId: album })
@@ -599,7 +601,7 @@ async function publishing() {
     const asks = async (url: string) => {
       const before = (await seen()).versions[0]?.buildId
       const connect = { immich: { ...connections.immich, url } }
-      const files = { [`${folder}/aina.json`]: JSON.stringify({ connect, sites: ['tiles.example.com'] }) }
+      const files = { [`${folder}/aina.json`]: ainaJson({ connect, sites: ['tiles.example.com'] }) }
       const said = await push(files, '連相簿和地圖')
       assert(said.includes('建置成功'), said)
       assert((await seen()).versions[0]?.buildId !== before, 'a new version')
@@ -782,7 +784,7 @@ async function signingIn() {
       },
       shop: { url: 'https://shop.example.com', login: 'each', write: true },
     }
-    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: wants }) }, '多要一欄')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson({ connect: wants }) }, '多要一欄')
     assert(said.includes('建置成功'), said)
     await goLive()
     await toApp(page)
@@ -852,7 +854,7 @@ async function signingIn() {
 
   await step(page, '網址換掉後要重新選；不再連的，留著的項目移除得了', async () => {
     const moved = { einvoice: { url: 'https://invoice.example.com', login: 'project', write: true } }
-    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: moved }) }, '換網址')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson({ connect: moved }) }, '換網址')
     assert(said.includes('建置成功'), said)
     await goLive()
     await toApp(page)
@@ -895,7 +897,7 @@ async function onTheHome() {
     await call(page, 'apps.set_connection_login', { ...(await detailOf('einvoice')), secretId: old })
     const signIn = (host: string) => ({ url: `https://${host}.example.com`, login: 'project', write: true })
     const wants = { bank: signIn('bank'), einvoice: signIn('invoice'), tax: signIn('tax') }
-    const said = await push({ [`${folder}/aina.json`]: JSON.stringify({ connect: wants }) }, '首頁')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson({ connect: wants }) }, '首頁')
     assert(said.includes('建置成功'), said)
     await goLive()
     const bank = await keep('網路銀行', 'bank')

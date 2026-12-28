@@ -2,7 +2,6 @@ import './base.css'
 import './Timeline.css'
 import { Children, type CSSProperties, createContext, isValidElement, type ReactNode, useContext } from 'react'
 import { parts } from './date/day'
-import { pageLook } from './look'
 import { text } from './text'
 import type { TimelineItemProps, TimelineProps } from './types'
 
@@ -21,7 +20,7 @@ const minutesOf = (time: unknown) => {
 const longest = 360
 
 /**
- * With a look a day reads by its times. Where a stop says until when, a minute is as long everywhere: a stay,
+ * A day reads by its times. Where a stop says until when, a minute is as long everywhere: a stay,
  * the gap after it, and where in it the clock is now. Where none does, the stops stand evenly.
  */
 export function Timeline({ label, now, children }: TimelineProps) {
@@ -47,14 +46,12 @@ export function Timeline({ label, now, children }: TimelineProps) {
   }
   return (
     // biome-ignore lint/a11y/noRedundantRoles: Safari takes the role away from a list without bullets
-    <ol className="aina-timeline" role="list" aria-label={label} data-scaled={(pageLook() && scaled) || undefined}>
-      {pageLook()
-        ? stops.map((stop, i) => (
-            <Placed key={isValidElement(stop) ? stop.key : i} value={place(i)}>
-              {stop}
-            </Placed>
-          ))
-        : children}
+    <ol className="aina-timeline" role="list" aria-label={label} data-scaled={scaled || undefined}>
+      {stops.map((stop, i) => (
+        <Placed key={isValidElement(stop) ? stop.key : i} value={place(i)}>
+          {stop}
+        </Placed>
+      ))}
     </ol>
   )
 }
@@ -77,12 +74,6 @@ function When({ time }: { time: ReactNode }) {
 export function TimelineItem(props: TimelineItemProps) {
   const { when, apart, past, next } = useContext(Placed)
   const { time, until } = props
-  if (!pageLook())
-    return (
-      <li className="aina-event">
-        <Stop {...props} />
-      </li>
-    )
   const [from, to] = [minutesOf(time), minutesOf(until)]
   const stay = from !== null && to !== null ? Math.min(longest, to - from) : undefined
   const over = when === 'over'
@@ -104,13 +95,12 @@ export function TimelineItem(props: TimelineItemProps) {
   )
 }
 
-function Stop({ time, until, title, meta, icon, actions, onClick, children }: TimelineItemProps) {
+function Stop({ time, title, meta, icon, actions, onClick, children }: TimelineItemProps) {
   return (
     <>
       {time ? (
         <div className="aina-event-time">
           <When time={time} />
-          {until && !pageLook() ? <small>{until}</small> : null}
         </div>
       ) : null}
       <span className="aina-event-mark" data-icon={icon ? true : undefined} aria-hidden="true">

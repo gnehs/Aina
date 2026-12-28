@@ -1,66 +1,52 @@
 @layer aina {
+  /* A filter is a line of words. The one picked is tinted: only the page's one button is a solid block. */
   .aina-chip {
+    position: relative;
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 6px;
-    min-height: 32px;
-    padding: 0 13px;
-    border-radius: 999px;
-    font-size: var(--aina-text-control);
-    @media (pointer: coarse) {
-      min-height: 40px;
-    }
-  }
-  .aina-chip-count {
+    min-height: calc(26px + 4px * var(--aina-loose));
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 6px;
     color: var(--aina-ink-muted);
-    font-size: var(--aina-text-tiny);
-    font-family: var(--aina-font-data);
-    font-variant-numeric: tabular-nums;
-    .aina-chip:has(input:checked) & {
-      color: var(--aina-accent-ink);
-    }
-  }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    .aina-chip {
-      min-height: calc(26px + 4px * var(--aina-loose));
-      padding: 0 12px;
-      border-color: transparent;
-      border-radius: 6px;
-      background: none;
-      color: var(--aina-ink-muted);
-      transition:
-        background-color 120ms ease,
-        color 120ms ease;
-    }
-    .aina-chip:has(input:checked) {
-      border-color: transparent;
-      background: color-mix(in oklab, var(--aina-accent) 13%, var(--aina-paper));
-      color: color-mix(in oklab, var(--aina-mark) 82%, var(--aina-ink));
-      font-weight: 600;
-    }
-    .aina-chip-count {
-      font-size: 12px;
-    }
-    .aina-chip:has(input:checked) .aina-chip-count {
-      color: inherit;
-      font-weight: 500;
-    }
+    font-family: var(--aina-font);
+    font-size: var(--aina-text-control);
+    white-space: nowrap;
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
     @media (hover: hover) and (pointer: fine) {
-      .aina-chip:hover:not(:has(input:checked)) {
+      &:hover {
         background: var(--aina-hover);
         color: var(--aina-ink);
       }
     }
+    &:has(input:checked) {
+      background: color-mix(in oklab, var(--aina-accent) 13%, var(--aina-paper));
+      color: color-mix(in oklab, var(--aina-mark) 82%, var(--aina-ink));
+      font-weight: 600;
+    }
+    &:has(input:focus-visible) {
+      outline: 2px solid var(--aina-mark);
+      outline-offset: 1px;
+    }
     @media (pointer: coarse) {
-      .aina-chip {
-        min-width: 48px;
-        justify-content: center;
-        min-height: 44px;
-        padding: 0 12px;
-        border-radius: 8px;
-      }
+      justify-content: center;
+      min-width: 48px;
+      min-height: 44px;
+      border-radius: 8px;
+    }
+  }
+  .aina-chip-count {
+    color: var(--aina-ink-muted);
+    font-size: 12px;
+    font-family: var(--aina-font-data);
+    font-variant-numeric: tabular-nums;
+    .aina-chip:has(input:checked) & {
+      color: inherit;
+      font-weight: 500;
     }
   }
 }

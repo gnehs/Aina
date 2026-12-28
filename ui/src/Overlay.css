@@ -127,7 +127,7 @@
   }
   .aina-dialog-title {
     margin: 0;
-    font-size: var(--aina-text-dialog);
+    font-size: 20px;
     font-weight: 600;
     line-height: 1.4;
     overflow-wrap: anywhere;
@@ -341,17 +341,13 @@
     font-size: var(--aina-text-small);
     color: var(--aina-ink-muted);
   }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    :is(.aina-title, .aina-heading, h2, h3, .aina-dialog-title) {
-      text-wrap: balance;
-      word-break: keep-all;
-      overflow-wrap: anywhere;
-    }
-    .aina-dialog-title {
-      font-size: 20px;
-    }
+  :is(.aina-title, .aina-heading, .aina-dialog-title, .aina-page :is(h2, h3)) {
+    text-wrap: balance;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  :is(.aina-detail, .aina-dialog-body) > :not(:first-child) {
+    margin-top: 16px;
   }
   :root[data-aina-look="story"] {
     .aina-dialog-title {
@@ -362,13 +358,6 @@
     .aina-dialog-title {
       font-size: 26px;
     }
-  }
-  :root[data-aina-look] {
-    :is(.aina-detail, .aina-dialog-body) > * + * {
-      margin-top: 16px;
-    }
-  }
-  :root[data-aina-look="poster"] {
     @media (min-width: 720px) {
       /* The sheet stays whole: what is asked stands on the other side. */
       body > .aina-dialog {

@@ -9,12 +9,14 @@
  *
  * Writes docs/images/ for the README in English and docs/images/<language>/ for the others.
  */
+
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContextOptions, chromium } from 'playwright'
 import { isLanguage, type Language, languages } from '../../server/src/core/languages'
 import { starterWords } from '../../server/src/core/starters/words'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import { text as en } from '../src/languages/en'
 import { text as ja } from '../src/languages/ja'
 import { text as zhCN } from '../src/languages/zh-CN'
@@ -353,7 +355,7 @@ const root = document.getElementById('root')
 if (root) createRoot(root).render(<Budget />)
 `,
     )
-    writeFileSync(join(clone, folder, 'aina.json'), JSON.stringify({ read: [expenses, budgets] }))
+    writeFileSync(join(clone, folder, 'aina.json'), ainaJson({ read: [expenses, budgets] }))
     await git('-C', clone, 'commit', '-qam', say.budget.旅行預算)
     await git('-C', clone, 'push', 'origin', 'main')
     const wide = await context.newPage()

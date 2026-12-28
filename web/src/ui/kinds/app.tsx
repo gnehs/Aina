@@ -19,7 +19,7 @@ import { OpenLink, useChoosing } from './app/parts'
 import { Request } from './app/Request'
 import { RewindDialog } from './app/Rewind'
 import { reachedBy } from './app/reach'
-import { type Linked, linkedRequest, requestIn, type Standing, standingOf } from './app/standing'
+import { type Linked, linkedRequest, needsLook, requestIn, type Standing, standingOf } from './app/standing'
 import { type Opened, type Page, pageAbove, useAppState, useOpened, type Version } from './app/store'
 
 export { ahead } from './app/store'
@@ -196,7 +196,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           </IconButton>
         </Bar>
       ) : src && broken ? (
-        <Bar words={t.standing.failed}>
+        <Bar words={needsLook(app) ? t.needsLook(app.live !== null) : t.standing.failed}>
           <Button small onClick={() => showDetails('versions')}>
             {t.seeProblems}
           </Button>
@@ -222,6 +222,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           // The card at the foot has the two buttons then.
           asked={asked !== undefined}
           broken={broken}
+          oldLook={needsLook(app)}
           owner={owner}
           busy={choosing.busy}
           onPublish={choosing.publish}
@@ -356,6 +357,8 @@ function Nothing(p: {
   newest: Version | undefined
   asked: boolean
   broken: boolean
+  /** What broke the build is that it still has the old look. */
+  oldLook: boolean
   owner: boolean
   busy: boolean
   onPublish: (v: Version) => void
@@ -373,8 +376,9 @@ function Nothing(p: {
   }
   // A version from before the build that failed is no news: only what was live once is offered again.
   const publish = p.owner && !p.asked && newest && standing !== 'failed' ? newest : null
+  const why = p.oldLook ? t.needsLook(false) : standing === 'failed' ? t.failedAsk : t.standing.failed
   return (
-    <Alone title={title} body={!broken ? null : standing === 'failed' ? t.failedAsk : t.standing.failed}>
+    <Alone title={title} body={broken ? why : null}>
       {publish ? (
         <Button variant="primary" disabled={p.busy} onClick={() => p.onPublish(publish)}>
           {t.publishOf(publish.number ?? 0)}

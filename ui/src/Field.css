@@ -66,12 +66,6 @@
     &::placeholder {
       color: var(--aina-ink-subtle);
     }
-    &:focus-visible {
-      outline: 2px solid transparent;
-      outline-offset: 0;
-      border-color: var(--aina-accent);
-      box-shadow: 0 0 0 3px var(--aina-accent-soft);
-    }
     &[aria-invalid="true"] {
       border-color: var(--aina-danger);
     }
@@ -79,6 +73,12 @@
       border-color: var(--aina-line);
       background-color: var(--aina-paper-side);
       color: var(--aina-ink-subtle);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--aina-mark);
+      outline-offset: 0;
+      border-color: var(--aina-mark);
+      box-shadow: 0 0 0 3px var(--aina-accent-soft);
     }
     @media (pointer: fine) {
       font-size: var(--aina-text-control);
@@ -100,7 +100,8 @@
   }
   .aina-textarea {
     padding-block: 8px;
-    resize: vertical;
+    /* Grows with what is written, so there is no corner to drag. */
+    resize: none;
     field-sizing: content;
     min-height: calc(var(--aina-rows, 3) * 1.6em + 18px);
     max-height: 60dvh;
@@ -236,41 +237,9 @@
       padding-block: 10px;
     }
   }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    .aina-input:focus-visible {
-      border-color: var(--aina-mark);
-    }
-    .aina-stepper > .aina-input {
-      border: 0;
-      border-radius: 0;
-      background: var(--aina-trough);
-      padding-inline: 0;
-      font-weight: 500;
-    }
-    .aina-stepper > .aina-input:focus-visible {
-      outline: 2px solid var(--aina-mark);
-      outline-offset: -2px;
-      box-shadow: none;
-    }
-    /* In a row of its own the number is the thing and its two buttons wait: twenty grey blocks would outweigh the names. */
-    :is(td, .aina-item-actions) .aina-stepper :is(button, .aina-input) {
-      background: none;
-    }
-    :is(td, .aina-item-actions) .aina-stepper > .aina-input {
-      font-size: var(--aina-text-item);
-      border-radius: var(--aina-radius-s);
-    }
-    @media (pointer: coarse) {
-      :is(.aina-check, label:has(> .aina-box)) {
-        min-height: 44px;
-      }
-    }
-    /* Grows with what is written, so there is no corner to drag. */
-    textarea.aina-input {
-      resize: none;
-      field-sizing: content;
+  @media (pointer: coarse) {
+    :is(.aina-check, label:has(> .aina-box)) {
+      min-height: 44px;
     }
   }
 }

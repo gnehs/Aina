@@ -17,22 +17,22 @@
   }
   .aina-main {
     width: 100%;
-    max-width: 760px;
+    max-width: 1200px;
     margin-inline: auto;
-    padding: 40px 32px max(64px, env(safe-area-inset-bottom));
+    padding: calc(24px + 8px * var(--aina-loose)) 40px max(72px, env(safe-area-inset-bottom));
 
     /* Space between what stands in it without a Stack, as in a Section. A Section brings its own. */
-    & > :not(.aina-head) + :not(.aina-section, dialog, [popover]) {
+    & > :where(:not(.aina-head)) + :not(.aina-section, dialog, [popover]) {
       margin-top: var(--aina-space-3);
     }
-    [data-width="wide"] > & {
-      max-width: 1120px;
+    [data-width="narrow"] > & {
+      max-width: 840px;
     }
     [data-width="full"] > & {
       max-width: none;
     }
-    @media (max-width: 767px) {
-      padding: 24px 16px max(48px, env(safe-area-inset-bottom));
+    @media (max-width: 719px) {
+      padding: calc(12px + 8px * var(--aina-loose)) 16px max(56px, env(safe-area-inset-bottom));
     }
   }
   .aina-head {
@@ -41,13 +41,13 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px 16px;
-    margin-bottom: 24px;
+    margin-bottom: 0;
   }
   .aina-title {
     margin: 0;
-    font-size: var(--aina-text-title);
+    font-size: var(--aina-text-page);
     font-weight: 600;
-    line-height: 1.25;
+    line-height: 1.2;
     overflow-wrap: anywhere;
   }
   .aina-lead {
@@ -56,9 +56,9 @@
     color: var(--aina-ink-muted);
   }
   .aina-section {
-    margin-top: 32px;
+    margin-top: var(--aina-part);
     /* Space between what stands in it, as in a Stack. Not what opens over the page. */
-    & > :not(.aina-section-head) + :not(dialog, [popover]) {
+    & > :where(:not(.aina-section-head)) + :not(dialog, [popover]) {
       margin-top: var(--aina-space-3);
     }
   }
@@ -68,12 +68,13 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px 12px;
-    margin-bottom: 10px;
+    margin-bottom: var(--aina-under);
     & > .aina-heading {
       margin: 0;
-      font-size: var(--aina-text-small);
+      font-size: var(--aina-text-section);
       font-weight: 600;
-      color: var(--aina-ink-muted);
+      color: var(--aina-ink);
+      line-height: 1.4;
     }
   }
 
@@ -162,8 +163,10 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
     gap: var(--aina-space-3);
+    /* Lines, not boxes. */
     &[data-size="large"] {
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+      gap: calc(24px * var(--aina-loose) + 4px) 32px;
     }
     @media (max-width: 480px) {
       grid-template-columns: minmax(0, 1fr);
@@ -176,109 +179,63 @@
       }
     }
   }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    :is(.aina-lead, .aina-meta, .aina-event-meta, .aina-hint, .aina-notice, .aina-section > p) {
-      text-wrap: pretty;
-    }
-    .aina-title {
-      font-size: var(--aina-text-page);
-      font-weight: 600;
-      line-height: 1.2;
-      letter-spacing: 0;
-    }
-    .aina-section-head > .aina-heading {
-      font-size: var(--aina-text-section);
-      font-weight: 600;
-      line-height: 1.4;
-      color: var(--aina-ink);
-    }
-    /* A line ends where a reader would breathe. */
-    .aina-section > p {
-      margin: 0;
-      color: var(--aina-ink-muted);
-      max-width: 44em;
-      word-break: keep-all;
-      overflow-wrap: anywhere;
-    }
-    .aina-section > h3 {
-      margin: calc(var(--aina-under) * 1.2) 0 0;
-      font-size: calc(var(--aina-text-section) * 1.35);
-      font-weight: 600;
-      line-height: 1.35;
-    }
-    .aina-section > h3 + p {
-      margin-top: 6px;
-    }
-    .aina-section > * + :is(.aina-timeline, .aina-list, .aina-details, .aina-stack) {
-      margin-top: calc(var(--aina-under) * 1.2);
-    }
-    .aina-section > .aina-section-head + * {
-      margin-top: 0;
-    }
-    /* ---------- the page */
-    .aina-main {
-      max-width: 1200px;
-      padding: calc(24px + 8px * var(--aina-loose)) 40px max(72px, env(safe-area-inset-bottom));
-    }
-    [data-width="narrow"] > .aina-main {
-      max-width: 840px;
-    }
-    .aina-section {
-      margin-top: var(--aina-part);
-    }
-    .aina-section-head {
-      min-height: 0;
-      margin-bottom: var(--aina-under);
-    }
-    .aina-head {
-      margin-bottom: 0;
-    }
-    .aina-main > .aina-head + *,
-    .aina-main > .aina-head + .aina-aside + .aina-section {
-      margin-top: calc(20px * var(--aina-loose) + 6px);
-    }
-    .aina-main > .aina-grid + :is(.aina-section, .aina-aside),
-    .aina-main > .aina-grid + .aina-section + .aina-aside,
-    .aina-main > .aina-grid + .aina-aside + .aina-section {
-      margin-top: calc(var(--aina-part) * 0.8);
-    }
-    .aina-cover::before {
-      content: "";
-      display: block;
-      width: var(--aina-cover-mark);
-      height: var(--aina-cover-mark);
-      background: var(--aina-mark);
-      -webkit-mask: var(--aina-app-icon) center / 100% no-repeat;
-      mask: var(--aina-app-icon) center / 100% no-repeat;
-    }
-    .aina-cover {
-      --aina-cover-mark: 28px;
-      flex: none;
-    }
-    .aina-back {
-      padding: 0 10px 0 4px;
-      margin-inline-start: -6px;
-      gap: 2px;
-    }
-    @media (max-width: 719px) {
-      .aina-main {
-        padding: calc(12px + 8px * var(--aina-loose)) 16px max(56px, env(safe-area-inset-bottom));
-      }
-    }
-    /* Lines, not boxes. */
-    .aina-grid[data-size="large"] {
-      gap: calc(24px * var(--aina-loose) + 4px) 32px;
-    }
-    .aina-grid > :is(.aina-details, .aina-empty, .aina-list, .aina-stack) {
-      align-self: start;
-    }
-    .aina-empty > .aina-heading {
-      font-size: var(--aina-text-item);
-    }
+  :is(.aina-lead, .aina-meta, .aina-event-meta, .aina-hint, .aina-notice, .aina-section > p) {
+    text-wrap: pretty;
   }
-  /* ---------- beside the work */
+  /* A line ends where a reader would breathe. */
+  :root .aina-section > p {
+    margin: 0;
+    color: var(--aina-ink-muted);
+    max-width: 44em;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  :root .aina-section > h3 {
+    margin: calc(var(--aina-under) * 1.2) 0 0;
+    font-size: calc(var(--aina-text-section) * 1.35);
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  :root .aina-section > h3 + p {
+    margin-top: 6px;
+  }
+  .aina-section > * + :is(.aina-timeline, .aina-list, .aina-details, .aina-stack) {
+    margin-top: calc(var(--aina-under) * 1.2);
+  }
+  .aina-section > .aina-section-head + * {
+    margin-top: 0;
+  }
+  .aina-main > .aina-head + *,
+  .aina-main > .aina-head + .aina-aside + .aina-section {
+    margin-top: calc(20px * var(--aina-loose) + 6px);
+  }
+  .aina-main > .aina-grid + :is(.aina-section, .aina-aside),
+  .aina-main > .aina-grid + .aina-section + .aina-aside,
+  .aina-main > .aina-grid + .aina-aside + .aina-section {
+    margin-top: calc(var(--aina-part) * 0.8);
+  }
+  .aina-cover::before {
+    content: "";
+    display: block;
+    width: var(--aina-cover-mark);
+    height: var(--aina-cover-mark);
+    background: var(--aina-mark);
+    -webkit-mask: var(--aina-app-icon) center / 100% no-repeat;
+    mask: var(--aina-app-icon) center / 100% no-repeat;
+  }
+  .aina-cover {
+    --aina-cover-mark: 28px;
+    flex: none;
+  }
+  .aina-button.aina-back {
+    padding: 0 10px 0 4px;
+    margin-inline-start: -6px;
+    gap: 2px;
+  }
+  .aina-grid > :is(.aina-details, .aina-empty, .aina-list, .aina-stack) {
+    align-self: start;
+  }
+  /* Beside the work. */
   .aina-aside {
     min-width: 0;
   }
@@ -306,7 +263,31 @@
   .aina-aside:has(> .aina-detail) > :not(.aina-detail) {
     display: none;
   }
-  :root[data-aina-look]:where(:not([data-aina-look="poster"])) {
+  .aina-main > .aina-aside > .aina-section:first-child,
+  .aina-main > .aina-head + .aina-aside + .aina-section {
+    align-self: start;
+  }
+  .aina-grid:has(> .aina-card > .aina-image) {
+    row-gap: calc(24px * var(--aina-loose) + 4px);
+  }
+  :root .aina-aside > .aina-image + .aina-section {
+    margin-top: 24px;
+    padding-top: 0;
+    border-top: 0;
+  }
+  @media (max-width: 899px) {
+    .aina-grid:has(> .aina-timeline) {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+  }
+  @media (max-width: 719px) {
+    .aina-main > .aina-aside > .aina-section:first-child,
+    .aina-main > .aina-head + .aina-aside + .aina-section {
+      align-self: stretch;
+    }
+  }
+  :root:not([data-aina-look="poster"]) {
     @media (min-width: 1000px) {
       .aina-main:has(> .aina-aside) {
         display: grid;
@@ -342,9 +323,15 @@
         grid-row: 3 / -1;
       }
     }
+    @media (min-width: 900px) {
+      .aina-grid:has(> .aina-timeline) {
+        grid-template-columns: minmax(0, 1fr) 336px;
+        gap: 40px;
+      }
+    }
   }
-  :root[data-aina-look="tool"] {
-    /* ========== tool: a good form */
+  :root:not([data-aina-look="story"], [data-aina-look="poster"]) {
+    /* A good form. */
     .aina-head {
       align-items: center;
       gap: 8px 10px;
@@ -359,6 +346,9 @@
     }
     .aina-lead {
       margin: 0;
+    }
+    .aina-nav > .aina-heading {
+      font-size: var(--aina-text-section);
     }
     .aina-cover {
       margin-inline-start: -2px;
@@ -384,9 +374,6 @@
     .aina-section-head {
       margin-bottom: calc(8px * var(--aina-loose) + 2px);
     }
-    .aina-heading {
-      font-size: var(--aina-text-section);
-    }
     @media (max-width: 719px) {
       .aina-head-words {
         display: block;
@@ -402,9 +389,64 @@
         --aina-text-figure: 22px;
       }
     }
+    /* A line break written for a poster is not one for a form's heading. */
+    .aina-title br {
+      display: none;
+    }
+    @media (max-width: 999px) {
+      .aina-main > .aina-head + .aina-aside + .aina-section {
+        margin-top: calc(var(--aina-part) * 0.9);
+      }
+    }
+    @media (max-width: 599px) {
+      .aina-head:has(> .aina-head-actions > :nth-child(2)) {
+        flex-wrap: wrap;
+        row-gap: 12px;
+      }
+      .aina-head > .aina-head-actions:has(> :nth-child(2)) {
+        flex-basis: 100%;
+        justify-content: start;
+        margin: 0;
+      }
+    }
+    /* More than one line about a tool goes under its name. */
+    .aina-head:has(.aina-lead br) {
+      align-items: start;
+    }
+    .aina-head-words:has(> .aina-lead br) {
+      flex-direction: column;
+      align-items: start;
+      gap: 2px;
+    }
+    .aina-section-head:has(+ :is(.aina-pills, .aina-filter)) {
+      margin-bottom: calc(8px * var(--aina-loose) + 4px);
+    }
+    @media (max-width: 719px) {
+      /* What stands first beside the page comes first on a phone, and the rest of it last. */
+      .aina-main:has(> .aina-aside > .aina-section ~ .aina-section) {
+        display: flex;
+        flex-direction: column;
+      }
+      .aina-main > .aina-aside:has(> .aina-section ~ .aina-section) {
+        display: contents;
+      }
+      .aina-main > .aina-aside > .aina-section ~ .aina-section {
+        order: 1;
+      }
+    }
+    @media (max-width: 719px) {
+      .aina-main > .aina-aside:has(> .aina-section ~ .aina-section) > .aina-section:first-child {
+        margin-top: calc(16px * var(--aina-loose));
+      }
+    }
+    @media (min-width: 720px) and (max-width: 999px) {
+      .aina-grid:has(> .aina-stat:nth-child(4)) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
   }
   :root[data-aina-look="story"] {
-    /* ========== story: an edited page */
+    /* An edited page. */
     .aina-head {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -436,13 +478,6 @@
     .aina-cover:not([data-own]) {
       display: none;
     }
-  }
-  :root:is([data-aina-look="story"], [data-aina-look="poster"]) {
-    .aina-cover[data-own]::before {
-      content: none;
-    }
-  }
-  :root[data-aina-look="story"] {
     .aina-cover[data-own] {
       aspect-ratio: 5 / 2;
       overflow: hidden;
@@ -568,7 +603,7 @@
         grid-column: 2;
         min-width: 0;
       }
-      .aina-main > .aina-section > :is(.aina-section-head + *, .aina-section-head + p + *) {
+      .aina-main > .aina-section > :is(.aina-section-head + *, .aina-section-head + p + :not(:where(.aina-pills))) {
         margin-top: 0;
       }
       .aina-main
@@ -666,7 +701,7 @@
         padding-top: 0;
         border-top: 0;
       }
-      .aina-main:has(> .aina-aside) > :is(.aina-image, .aina-aside) {
+      .aina-main:where(:has(> .aina-aside)) > :where(.aina-image, .aina-aside) {
         margin-top: 0;
       }
       .aina-main > .aina-head + .aina-aside + .aina-section {
@@ -676,6 +711,22 @@
         margin-bottom: calc(28px * var(--aina-loose));
       }
     }
+    @media (max-width: 719px) {
+      /* Two in a row, and a figure that is too long for half takes the row. */
+      .aina-grid:has(> .aina-stat:nth-child(3)) {
+        gap: calc(14px * var(--aina-loose) + 2px) 16px;
+      }
+    }
+    @media (min-width: 900px) {
+      .aina-main > .aina-image + .aina-section {
+        margin-top: calc(var(--aina-part) * 0.5);
+      }
+    }
+  }
+  :root:is([data-aina-look="story"], [data-aina-look="poster"]) {
+    .aina-cover[data-own]::before {
+      content: none;
+    }
   }
   :root[data-aina-look="poster"] {
     .aina-page {
@@ -683,8 +734,10 @@
     }
     .aina-main {
       container: aina-poster / inline-size;
-      max-width: none;
       padding-top: 0;
+    }
+    :not([data-width="narrow"]) > .aina-main {
+      max-width: none;
     }
     .aina-head {
       position: relative;
@@ -818,6 +871,36 @@
         margin-top: 20px;
       }
     }
+    .aina-grid:has(> .aina-stat:nth-child(4)) {
+      --aina-text-figure: clamp(28px, 3.2cqi, 44px);
+      display: grid;
+      grid-template-columns: repeat(2, max-content);
+      justify-content: start;
+      gap: calc(16px * var(--aina-loose) + 4px) 48px;
+    }
+    @media (max-width: 719px) {
+      .aina-grid:has(> .aina-stat:nth-child(4)) {
+        --aina-text-figure: 36px;
+        gap: 16px 32px;
+      }
+    }
+    /* A photo on a poster has its own band: words never lie over a picture. */
+    .aina-cover:has(> .aina-image) {
+      inset: 36% 0 26%;
+    }
+    @media (min-width: 900px) {
+      .aina-cover:has(> .aina-image) {
+        inset: 30% 0 24%;
+      }
+    }
+    .aina-section {
+      padding-top: calc(14px * var(--aina-loose) + 2px);
+      border-top: 2px solid var(--aina-rule);
+      border-top-width: 4px;
+    }
+    .aina-grid:has(> .aina-timeline) {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   :root[data-aina-look="poster"][data-aina-density="compact"] {
     @media (min-width: 720px) {
@@ -832,38 +915,6 @@
         padding: 28px;
       }
     }
-  }
-  :root[data-aina-look] {
-    @media (pointer: coarse) {
-      :is(.aina-button, .aina-input, .aina-box, .aina-back):not(textarea, [type="checkbox"], [type="radio"]) {
-        min-height: 44px;
-      }
-    }
-  }
-  :root[data-aina-look="tool"] {
-    /* A line break written for a poster is not one for a form's heading. */
-    .aina-title br {
-      display: none;
-    }
-  }
-  :root[data-aina-look="story"] {
-    @media (max-width: 719px) {
-      /* Two in a row, and a figure that is too long for half takes the row. */
-      .aina-grid:has(> .aina-stat:nth-child(3)) {
-        gap: calc(14px * var(--aina-loose) + 2px) 16px;
-      }
-    }
-  }
-  :root[data-aina-look="poster"] {
-    .aina-grid:has(> .aina-stat:nth-child(4)) {
-      --aina-text-figure: clamp(28px, 3.2cqi, 44px);
-      display: grid;
-      grid-template-columns: repeat(2, max-content);
-      justify-content: start;
-      gap: calc(16px * var(--aina-loose) + 4px) 48px;
-    }
-  }
-  :root[data-aina-look="poster"][data-aina-density="compact"] {
     @media (min-width: 1100px) {
       .aina-grid:has(> .aina-stat:nth-child(4)) {
         --aina-text-figure: 40px;
@@ -871,155 +922,12 @@
         column-gap: clamp(20px, 3cqi, 48px);
       }
     }
-  }
-  :root[data-aina-look="poster"] {
-    @media (max-width: 719px) {
-      .aina-grid:has(> .aina-stat:nth-child(4)) {
-        --aina-text-figure: 36px;
-        gap: 16px 32px;
-      }
-    }
-  }
-  :root[data-aina-look="tool"] {
-    @media (max-width: 999px) {
-      .aina-main > .aina-head + .aina-aside + .aina-section {
-        margin-top: calc(var(--aina-part) * 0.9);
-      }
-    }
-  }
-  :root[data-aina-look] {
-    .aina-main > .aina-aside > .aina-section:first-child,
-    .aina-main > .aina-head + .aina-aside + .aina-section {
-      align-self: start;
-    }
-  }
-  :root[data-aina-look="tool"] {
-    @media (max-width: 599px) {
-      .aina-head:has(> .aina-head-actions > :nth-child(2)) {
-        flex-wrap: wrap;
-        row-gap: 12px;
-      }
-      .aina-head > .aina-head-actions:has(> :nth-child(2)) {
-        flex-basis: 100%;
-        justify-content: start;
-        margin: 0;
-      }
-    }
-    /* More than one line about a tool goes under its name. */
-    .aina-head:has(.aina-lead br) {
-      align-items: start;
-    }
-    .aina-head-words:has(> .aina-lead br) {
-      flex-direction: column;
-      align-items: start;
-      gap: 2px;
-    }
-  }
-  :root[data-aina-look="poster"] {
-    /* A photo on a poster has its own band: words never lie over a picture. */
-    .aina-cover:has(> .aina-image) {
-      inset: 36% 0 26%;
-    }
-    @media (min-width: 900px) {
-      .aina-cover:has(> .aina-image) {
-        inset: 30% 0 24%;
-      }
-    }
-  }
-  :root[data-aina-look="tool"] {
-    .aina-section-head:has(+ :is(.aina-pills, .aina-filter)) {
-      margin-bottom: calc(8px * var(--aina-loose) + 4px);
-    }
-  }
-  :root[data-aina-look] {
-    .aina-grid:has(> .aina-card > .aina-image) {
-      row-gap: calc(24px * var(--aina-loose) + 4px);
-    }
-  }
-  :root[data-aina-look="story"] {
-    @media (min-width: 900px) {
-      .aina-main > .aina-image + .aina-section {
-        margin-top: calc(var(--aina-part) * 0.5);
-      }
-    }
-  }
-  :root[data-aina-look] {
-    .aina-aside > .aina-image + .aina-section {
-      margin-top: 24px;
-      padding-top: 0;
-      border-top: 0;
-    }
-  }
-  :root[data-aina-look="poster"] {
-    .aina-section {
-      padding-top: calc(14px * var(--aina-loose) + 2px);
-      border-top: 2px solid var(--aina-rule);
-      border-top-width: 4px;
-    }
-  }
-  :root[data-aina-look="poster"][data-aina-density="compact"] {
     @media (min-width: 720px) {
       body {
         --aina-sheet: clamp(300px, 36cqi, 520px);
       }
       body:has(.aina-page > .aina-nav) {
         --aina-sheet: 24cqi;
-      }
-    }
-  }
-  :root[data-aina-look] {
-    @media (max-width: 899px) {
-      .aina-grid:has(> .aina-timeline) {
-        grid-template-columns: minmax(0, 1fr);
-        gap: 20px;
-      }
-    }
-  }
-  :root[data-aina-look="poster"] {
-    .aina-grid:has(> .aina-timeline) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  :root[data-aina-look]:not([data-aina-look="poster"]) {
-    @media (min-width: 900px) {
-      .aina-grid:has(> .aina-timeline) {
-        grid-template-columns: minmax(0, 1fr) 336px;
-        gap: 40px;
-      }
-    }
-  }
-  :root[data-aina-look="tool"] {
-    @media (max-width: 719px) {
-      /* What stands first beside the page comes first on a phone, and the rest of it last. */
-      .aina-main:has(> .aina-aside > .aina-section ~ .aina-section) {
-        display: flex;
-        flex-direction: column;
-      }
-      .aina-main > .aina-aside:has(> .aina-section ~ .aina-section) {
-        display: contents;
-      }
-      .aina-main > .aina-aside > .aina-section ~ .aina-section {
-        order: 1;
-      }
-    }
-  }
-  :root[data-aina-look] {
-    @media (max-width: 719px) {
-      .aina-main > .aina-aside > .aina-section:first-child,
-      .aina-main > .aina-head + .aina-aside + .aina-section {
-        align-self: stretch;
-      }
-    }
-  }
-  :root[data-aina-look="tool"] {
-    @media (max-width: 719px) {
-      .aina-main > .aina-aside:has(> .aina-section ~ .aina-section) > .aina-section:first-child {
-        margin-top: calc(16px * var(--aina-loose));
-      }
-    }
-    @media (min-width: 720px) and (max-width: 999px) {
-      .aina-grid:has(> .aina-stat:nth-child(4)) {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
   }

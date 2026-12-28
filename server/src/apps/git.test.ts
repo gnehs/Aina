@@ -3,6 +3,7 @@ import { existsSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 
 import { join } from 'node:path'
 import type { AgentAccess } from '../core/access'
 import type { NodeId, ProjectId } from '../core/ids'
+import { ainaJson } from '../testing/aina-json'
 import { type Checkout, checkout, createNode, overview, runGit, type ServedWorld, serveWorld } from '../testing/apps'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import type { TestAgent, TestUser } from '../testing/world'
@@ -92,7 +93,7 @@ describe('from an empty project to a build', () => {
 
   test('a push that changes nothing an app is made of builds nothing', async () => {
     const dir = await folder()
-    repo.write({ [`${dir}/src/main.tsx`]: "document.title = '第三版'\n", [`${dir}/aina.json`]: '{}' })
+    repo.write({ [`${dir}/src/main.tsx`]: "document.title = '第三版'\n", [`${dir}/aina.json`]: ainaJson() })
     expect((await repo.push()).out).toContain('第 3 版')
     repo.write({ 'NOTES.md': '筆記' })
     expect((await repo.push()).out).toContain('沒有 APP 需要重建')
@@ -339,7 +340,7 @@ test('what an agent cannot see is in neither the push nor get_app', async () => 
   w.hide(ann, p, secret)
   const repo = await checkout(s, p, w.agentToken(helper))
   const dir = (await overview(w, w.agentSession(helper), p, page)).folder
-  repo.write({ [`${dir}/aina.json`]: JSON.stringify({ read: [secret] }) })
+  repo.write({ [`${dir}/aina.json`]: ainaJson({ read: [secret] }) })
   const known = await repo.push()
   expect(known.out).toContain(`這個專案沒有節點 ${secret}`)
   expect(known.out).not.toContain('薪資')

@@ -8,7 +8,7 @@ import type { Invoke, VisitorInvoke } from '../actions/invoke'
 import type { MapCache } from '../actions/map-cache'
 import type { PictureCache } from '../actions/picture-cache'
 import type { DevServers, Unsaid } from '../actions/terminal-dev'
-import { devStart, forPage, isDevProtocol } from '../apps/dev'
+import { devManifest, devStart, forPage, isDevProtocol, workingLook } from '../apps/dev'
 import { appDrawing, appPicture } from '../apps/picture'
 import type { Apps } from '../apps/service'
 import type { AppPages, Tab } from '../auth/apps'
@@ -276,14 +276,18 @@ export function createAppSite(deps: {
       const offer = place.at.kind === 'live' && !who.trial && site === 'same-origin' && url.search === installQuery
       return around(app, deps.siteHosts(), offer)
     }
-    if (place.at.kind === 'dev' && !(await runs(app, ground.base, request.signal))) {
+    const dev = place.at.kind === 'dev'
+    const [there, look] = dev
+      ? await Promise.all([runs(app, ground.base, request.signal), lookNow(app, ground.base, request.signal)])
+      : [true, app.look]
+    if (!there) {
       const [title, body] = (await deps.dev.there())
         ? [t.page.devTitle, t.page.devBody(app.folder)]
         : [t.page.devOffTitle, t.page.devOffBody]
       return notice(appProblemPage({ title, body, home: false, again: true }), 503)
     }
     const page = pages.open(person, place, app, who.trial)
-    return page ? itself(app, place, ground, page) : closed()
+    return page ? itself(app, place, ground, page, look) : closed()
   }
 
   /**
@@ -349,6 +353,7 @@ export function createAppSite(deps: {
     place: AppPlace,
     ground: Ground,
     opened: NonNullable<ReturnType<AppPages['open']>>,
+    look: Standing['look'] = app.look,
   ): Answer {
     const at = (file: string) => `${ground.base}${own}p/${opened.program}/${file}`
     const built = (kind: string) => app.files().filter((f) => new RegExp(`^app-[A-Z0-9]+\\.${kind}$`).test(f))
@@ -361,7 +366,7 @@ export function createAppSite(deps: {
       nonce,
       meta: { ...opened.keys, base: ground.base, now: pages.now() },
       shared: sharedOf(app, place, ground.origin),
-      look: app.look && { ...app.look, icon: appDrawing(app.icon) },
+      look: look && { ...look, icon: appDrawing(app.icon) },
     })
     const policy = appPolicy(ground, app.sites, deps.siteHosts(), nonce ?? undefined)
     return { body: html(page, 200), policy, build: app.build }
@@ -371,6 +376,10 @@ export function createAppSite(deps: {
   async function runs(app: Standing, base: string, quit: AbortSignal): Promise<boolean> {
     const said = await deps.dev.get(app.projectId, `${base}${devStart[1]}`, '*/*', quit)
     return typeof said === 'object' && said?.status === 200
+  }
+  async function lookNow(app: Standing, base: string, quit: AbortSignal) {
+    const said = await deps.dev.get(app.projectId, `${base}${devManifest}`, 'application/json', quit)
+    return workingLook(app.nodeId, typeof said === 'object' && said?.status === 200 ? said.body : null)
   }
   /** For what servers in development said and browsers have not read yet. */
   const devRoom = createRoom(devLimits.room)

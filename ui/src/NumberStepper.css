@@ -1,25 +1,37 @@
 @layer aina {
+  /* A number to change on the spot: one low block, not three. */
   .aina-stepper {
     display: flex;
     flex-wrap: wrap;
     justify-self: start;
-    gap: 4px;
-    width: 11em;
+    gap: 0;
+    width: 116px;
     max-width: 100%;
     min-width: 0;
 
     & > .aina-input {
       flex: 1 1 0;
       width: auto;
-      padding-inline: 4px;
+      padding-inline: 0;
+      border: 0;
+      border-radius: 0;
+      background: var(--aina-trough);
+      font-weight: 500;
       text-align: center;
       font-family: var(--aina-font-data);
       font-variant-numeric: tabular-nums;
       appearance: textfield;
+      &:focus-visible {
+        outline: 2px solid var(--aina-mark);
+        outline-offset: -2px;
+        box-shadow: none;
+      }
     }
-    /* Beside a name, and maybe a badge, on a phone. */
-    .aina-item-actions > & {
-      width: 10em;
+    td & {
+      margin-inline-start: auto;
+    }
+    @media (pointer: coarse) {
+      width: 136px;
     }
     & > .aina-error {
       flex: 1 0 100%;
@@ -34,12 +46,11 @@
       place-items: center;
       flex: none;
       position: relative;
-      width: 38px;
+      width: 32px;
       min-height: var(--aina-control-height);
       padding: 0;
-      border: var(--aina-hair) solid var(--aina-edge);
-      border-radius: var(--aina-radius-m);
-      background: var(--aina-face);
+      border: 0;
+      background: var(--aina-trough);
       color: var(--aina-icon-strong);
       cursor: pointer;
       user-select: none;
@@ -50,18 +61,23 @@
         width: 16px;
         height: 16px;
       }
+      &:first-child {
+        border-radius: var(--aina-radius-m) 0 0 var(--aina-radius-m);
+      }
+      input + & {
+        border-radius: 0 var(--aina-radius-m) var(--aina-radius-m) 0;
+      }
       @media (hover: hover) and (pointer: fine) {
         &:hover:not(:disabled) {
-          background: var(--aina-face-hover);
+          background: var(--aina-press);
         }
       }
       &:active:not(:disabled) {
-        background: var(--aina-press);
+        background: var(--aina-line-strong);
       }
       &:disabled {
-        border-color: var(--aina-line);
-        background: var(--aina-paper-side);
-        color: var(--aina-line-control);
+        background: var(--aina-trough);
+        color: var(--aina-ink-subtle);
         cursor: default;
       }
       @media (pointer: coarse) {
@@ -70,70 +86,32 @@
         &::after {
           content: "";
           position: absolute;
-          inset: -4px -1px;
+          inset: 0 -1px;
         }
       }
     }
   }
 
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    /* A number to change on the spot: one low block, not three. */
-    td .aina-stepper {
-      margin-inline-start: auto;
+  /* In a row of its own the number is the thing and its two buttons wait: twenty grey blocks would outweigh the names. */
+  :is(td, .aina-item-actions) .aina-stepper :is(button, .aina-input) {
+    background: none;
+  }
+  :is(td, .aina-item-actions) .aina-stepper > .aina-input {
+    border-radius: var(--aina-radius-s);
+    font-size: var(--aina-text-item);
+  }
+  :is(td, .aina-item-actions) .aina-stepper > button {
+    color: var(--aina-ink-muted);
+    border-radius: var(--aina-radius-m);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :is(td, .aina-item-actions) .aina-stepper > button:hover:not(:disabled) {
+      background: var(--aina-press);
+      color: var(--aina-ink);
     }
-    .aina-stepper {
-      gap: 0;
-      width: 116px;
-      flex-wrap: wrap;
-    }
-    .aina-item-actions > .aina-stepper {
-      width: 116px;
-    }
-    .aina-stepper > button {
-      width: 32px;
-      border: 0;
-      background: var(--aina-trough);
-    }
-    .aina-stepper > button:first-child {
-      border-radius: var(--aina-radius-m) 0 0 var(--aina-radius-m);
-    }
-    .aina-stepper > input + button {
-      border-radius: 0 var(--aina-radius-m) var(--aina-radius-m) 0;
-    }
-    .aina-stepper > button:disabled {
-      color: var(--aina-ink-subtle);
-      background: var(--aina-trough);
-    }
-    @media (hover: hover) and (pointer: fine) {
-      .aina-stepper > button:hover:not(:disabled) {
-        background: var(--aina-press);
-      }
-    }
-    .aina-stepper > button:active:not(:disabled) {
-      background: var(--aina-line-strong);
-    }
-    @media (pointer: coarse) {
-      :is(.aina-stepper, .aina-item-actions > .aina-stepper) {
-        width: 136px;
-      }
-      .aina-stepper > button {
-        width: 44px;
-      }
-    }
-    :is(td, .aina-item-actions) .aina-stepper > button {
-      color: var(--aina-ink-muted);
-      border-radius: var(--aina-radius-m);
-    }
-    @media (hover: hover) and (pointer: fine) {
-      :is(td, .aina-item-actions) .aina-stepper > button:hover:not(:disabled) {
-        background: var(--aina-press);
-        color: var(--aina-ink);
-      }
-      /* Sixteen pairs of buttons say nothing until a row is the one in hand. */
-      tr:not(:hover, :focus-within, [data-current]) .aina-stepper > button {
-        color: transparent;
-      }
+    /* Sixteen pairs of buttons say nothing until a row is the one in hand. */
+    tr:not(:hover, :focus-within, [data-current]) .aina-stepper > button {
+      color: transparent;
     }
   }
 }

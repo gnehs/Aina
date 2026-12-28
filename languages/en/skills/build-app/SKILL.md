@@ -9,6 +9,8 @@ The steps below build a reading list. Follow them for your own topic and keep th
 
 When the user left something open, build the most likely version, and tell them at the end. Before you start, decide three things: what they’ll do most often, which number or list they want to see most, and the unit of the numbers (a currency, kilograms).
 
+If you’re changing an existing app and its `aina.json` has no `look`, first read “Move an older app to a new style” in `app-ui`. Until that’s done, no change can go live.
+
 ## 1. See what the project has
 
 Look at the tree with `get_project`, and at the existing tables with `list_tables`. If people already keep this data here, use it. Don’t create a second copy.
@@ -102,7 +104,7 @@ The example is attached. Change it to fit your app, keep the way it’s written,
 
 To connect to another service with a key (such as a photo library) or to sign in to another site, you also have to write `server/index.ts`. First read “Backend” in `AGENTS.md`. If the data is in that service, you don’t need a database. After you push, ask the people who will use the app to press “Connect” on the project’s page and paste their key. Then try it once with `call_app`, as described in `debug-app`. For signing in, see “Signing in to a site” in `AGENTS.md` instead: check with `list_secrets` which fields the item for that site has, list the ones you need in `fields` under `connect`, have the program put them into the body with `field()`, and after you push, suggest that item with `suggest_login` and tell the user to press it on the project’s page.
 
-`look` in `aina.json` decides how the screens look. Choose it by “Choose a style” in `app-ui`, with a color that fits the subject. `cover` is the app’s cover. It shows on the project’s page and in the preview of a shared link. Change the sentence to fit your app. Say what the app does, and leave out anything from the data. Without it, the app gets a default cover. The other options are in “Cover” in `AGENTS.md`.
+`look` in `aina.json` decides how the screens look, and it’s required. Choose it by “Choose a style” in `app-ui`, with a color that fits the subject. `cover` is the app’s cover. It shows on the project’s page and in the preview of a shared link. Change the sentence to fit your app. Say what the app does, and leave out anything from the data. Without it, the app gets a default cover. The other options are in “Cover” in `AGENTS.md`.
 
 The example only has one table and one list. Filter, load more rows and change numbers in place the way it does. For the rest, choose components that fit your data.
 
@@ -119,7 +121,7 @@ Read the output:
 - “version N is live” comes with the URL. Version 1 is the empty template.
 - “isn’t live” is followed by the reason. Ask the owner to publish it, as described in step 7.
 - A failed build lists the file, the line and how to fix it. Fix it and push again.
-- “There are N things to watch out for” means that it builds but something breaks in use, such as styles that are blocked. Even if the version is live, fix those lines and push again.
+- “There are N things to watch out for” means that it builds but something breaks in use, such as styles that are blocked. Even if the version is live, fix those lines and push again. Components and colors you wrote yourself are listed here too. “Screens” in `AGENTS.md` says what to do with them.
 
 Neither the type check nor the build tells you about a misspelled table or column name, so compare them with `list_tables` once more before you push.
 

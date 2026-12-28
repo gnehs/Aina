@@ -2,8 +2,10 @@
  * What an AI collaborator writes a server with (docs/decisions/28): asking it something without a browser,
  * reading what its runs did, and the server of an app in development.
  */
+
 import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { NodeId, ProjectId } from '../core/ids'
+import { ainaJson } from '../testing/aina-json'
 import {
   checkout,
   createNode,
@@ -92,7 +94,7 @@ beforeAll(async () => {
   folder = app.folder
   dev = new URL(app.devUrl ?? '').pathname
   repo.write({
-    [`${folder}/aina.json`]: JSON.stringify({ write: [trips] }),
+    [`${folder}/aina.json`]: ainaJson({ write: [trips] }),
     [`${folder}/src/main.tsx`]: "document.title = '一'",
     [`${folder}/server/index.ts`]: program('上線'),
   })

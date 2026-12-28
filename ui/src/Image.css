@@ -25,22 +25,28 @@
       height: auto;
     }
   }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    .aina-carousel .aina-image {
-      height: auto;
-    }
-    .aina-carousel .aina-image > img {
-      height: 100%;
-    }
-    .aina-item-icon .aina-image {
-      width: calc(48px * var(--aina-scale));
-    }
-    .aina-card > .aina-image {
-      order: -1;
-      margin-bottom: calc(10px * var(--aina-loose));
-      transition: filter 160ms ease;
+  .aina-carousel .aina-image {
+    height: auto;
+  }
+  .aina-carousel .aina-image > img {
+    height: 100%;
+  }
+  .aina-item-icon .aina-image {
+    width: calc(48px * var(--aina-scale));
+  }
+  .aina-card > .aina-image {
+    order: -1;
+    margin-bottom: calc(10px * var(--aina-loose));
+    transition: filter 160ms ease;
+  }
+  /* A drawing or a photo made for paper is a lamp in the dark. */
+  .aina-image > img {
+    filter: brightness(var(--aina-dim));
+    object-position: inherit;
+  }
+  @media (max-width: 899px) {
+    .aina-grid:has(> .aina-timeline) > .aina-image {
+      aspect-ratio: 2 / 1 !important;
     }
   }
   :root[data-aina-look="poster"] {
@@ -48,25 +54,11 @@
       border-radius: 0;
       aspect-ratio: auto !important;
     }
-  }
-  :root[data-aina-look] {
-    /* A drawing or a photo made for paper is a lamp in the dark. */
-    .aina-image > img {
-      filter: brightness(var(--aina-dim));
-      object-position: inherit;
-    }
-    @media (max-width: 899px) {
-      .aina-grid:has(> .aina-timeline) > .aina-image {
-        aspect-ratio: 2 / 1 !important;
-      }
-    }
-  }
-  :root[data-aina-look="poster"] {
     .aina-grid:has(> .aina-timeline) > .aina-image {
       aspect-ratio: 2 / 1 !important;
     }
   }
-  :root[data-aina-look]:not([data-aina-look="poster"]) {
+  :root:not([data-aina-look="poster"]) {
     @media (min-width: 900px) {
       .aina-grid:has(> .aina-timeline) > .aina-image {
         order: 1;

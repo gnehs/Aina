@@ -1,4 +1,5 @@
 /** An app's own folder in the file library (docs/decisions/25), through its own address as a browser uses it. */
+
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { filePolicy } from '../actions/files'
 import type { NodeId, ProjectId } from '../core/ids'
@@ -6,6 +7,7 @@ import { eraseTable } from '../core/table'
 import { limits } from '../kinds/database/model'
 import { appFileLimits } from '../kinds/files/library'
 import { appFoldersTable } from '../kinds/files/tables'
+import { ainaJson } from '../testing/aina-json'
 import { checkout, createNode, openTo, overview, publish, type ServedWorld, serveWorld, visitor } from '../testing/apps'
 import { bytesOf, filesClient } from '../testing/files'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -47,7 +49,7 @@ async function setup(titles: readonly string[], manifest: object = {}, hide = fa
     const { folder } = await overview(w, ann.session, project, id)
     const repo = await checkout(s, project, w.agentToken(agent))
     repo.write({
-      [`${folder}/aina.json`]: JSON.stringify(manifest),
+      [`${folder}/aina.json`]: ainaJson(manifest),
       [`${folder}/src/main.tsx`]: `document.title='${n}'`,
     })
     expect((await repo.push()).code).toBe(0)
@@ -753,7 +755,7 @@ describe('beside the rows it keeps', () => {
     await files.write('database.change_schema', { nodeId: trips, ops: [{ op: 'add', name: '照片', type: 'file' }] })
     const { folder } = await overview(w, ann.session, project, app.id)
     const repo = await checkout(s, project, w.agentToken(agent))
-    repo.write({ [`${folder}/aina.json`]: JSON.stringify({ write: [trips] }) })
+    repo.write({ [`${folder}/aina.json`]: ainaJson({ write: [trips] }) })
     await repo.push()
     const { versions } = await overview(w, ann.session, project, app.id)
     await publish(w, ann, project, app.id, versions[0]?.buildId ?? null)
@@ -820,7 +822,7 @@ describe('sheets', () => {
     const shown = await createNode(w, ann.session, project, 'sheet', '去年')
     const { folder } = await overview(w, ann.session, project, app.id)
     const repo = await checkout(s, project, w.agentToken(agent))
-    repo.write({ [`${folder}/aina.json`]: JSON.stringify({ write: [budget], read: [shown] }) })
+    repo.write({ [`${folder}/aina.json`]: ainaJson({ write: [budget], read: [shown] }) })
     expect((await repo.push()).out).toContain('建置成功')
     const { versions } = await overview(w, ann.session, project, app.id)
     await publish(w, ann, project, app.id, versions[0]?.buildId ?? null)

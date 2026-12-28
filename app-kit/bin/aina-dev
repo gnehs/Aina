@@ -141,8 +141,11 @@ const server = await createServer({
       configureServer({ middlewares }) {
         middlewares.use((req, res, next) => {
           const url = new URL(req.url, 'http://app.invalid')
-          if (url.pathname !== `/app/${name}/dev/@aina/server`) return next()
+          const asked = url.pathname.replace(`/app/${name}/dev/@aina/`, '')
+          if (asked !== 'server' && asked !== 'look') return next()
           res.setHeader('content-type', 'application/json')
+          // The page takes its look from aina.json as it is now, not as it was last built.
+          if (asked === 'look') return res.end(readFileSync(join(root, 'aina.json')))
           res.end(JSON.stringify(serverSource(url.searchParams.get('have'))))
         })
       },
@@ -195,6 +198,10 @@ try {
 // Written last by an install: what was loaded before may be of another version now.
 watchFile(join(repo, 'node_modules/.pnpm/lock.yaml'), { interval: 500 }, (now) => {
   if (now.mtimeMs > 0) void server.restart()
+})
+// The look is in the page itself, so another one takes a whole load.
+watchFile(join(root, 'aina.json'), { interval: 500 }, (now, before) => {
+  if (now.mtimeMs !== before.mtimeMs) server.ws.send({ type: 'full-reload' })
 })
 await server.listen().catch((e) => {
   console.error(

@@ -1,4 +1,5 @@
 /** What an app signs in with (docs/decisions/65): who may choose it, where it goes and what comes back. */
+
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { randomBytes } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -9,6 +10,7 @@ import type { AppManifest } from '../core/apps'
 import type { NodeId, ProjectId, SecretId } from '../core/ids'
 import { mayBeOpened } from '../programs/address'
 import { createVault, loadMasterKey } from '../store/vault'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -138,7 +140,7 @@ const sendFields = (
 const sentFields = () => JSON.parse(last().body) as string[]
 
 async function declare(connect: object) {
-  repo.write({ [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], connect }) })
+  repo.write({ [`${folder}/aina.json`]: ainaJson({ read: [], write: [], connect }) })
   const said = await repo.push('連接')
   if (said.code !== 0) throw new Error(said.out)
   const built = await overview(s.world, ann.session, project, app)

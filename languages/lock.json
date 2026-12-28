@@ -57,19 +57,22 @@
     "": "c8a3a2e4.4ad0a41b"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "860a1952.83e5ea42"
+    "": "e54f9537.5f7d12cf"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "4876b7d5.486f934b"
   },
   "languages/en/skills/app-ui/SKILL.md": {
-    "": "fb309d43.e0cac9b1"
+    "": "12b59864.f6492e3a"
   },
   "languages/en/skills/app-ui/maps.md": {
     "": "cd521231.fe2dd587"
   },
+  "languages/en/skills/app-ui/restyle.md": {
+    "": "4a55edbf.1fdd2e89"
+  },
   "languages/en/skills/build-app/SKILL.md": {
-    "": "abbe0a6b.604df8f9"
+    "": "a16f87c0.deb4121d"
   },
   "languages/en/skills/build-app/example/App.tsx": {
     "": "22be8c9d.f9864147"
@@ -78,7 +81,7 @@
     "": "305f9f8a.dec12f62"
   },
   "languages/en/skills/debug-app/SKILL.md": {
-    "": "868a22de.ef0b6384"
+    "": "41198495.c938567d"
   },
   "languages/en/skills/draw-picture/SKILL.md": {
     "": "f1b56082.aa88e3f9"
@@ -102,25 +105,28 @@
     "": "ba1c4e04.061b0823"
   },
   "languages/en/ui/src/types.ts": {
-    "": "24316751.f2b8562d"
+    "": "535b7ec7.7b5749e3"
   },
   "languages/ja/sdk/src/types.ts": {
     "": "c8a3a2e4.2c870728"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "860a1952.efaeacdb"
+    "": "e54f9537.4a841a73"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "4876b7d5.77577b04"
   },
   "languages/ja/skills/app-ui/SKILL.md": {
-    "": "fb309d43.434385a4"
+    "": "12b59864.16fe2a54"
   },
   "languages/ja/skills/app-ui/maps.md": {
     "": "cd521231.fabd72e4"
   },
+  "languages/ja/skills/app-ui/restyle.md": {
+    "": "4a55edbf.7245d483"
+  },
   "languages/ja/skills/build-app/SKILL.md": {
-    "": "abbe0a6b.825e6ab9"
+    "": "a16f87c0.2c151fb0"
   },
   "languages/ja/skills/build-app/example/App.tsx": {
     "": "22be8c9d.d54a5352"
@@ -129,7 +135,7 @@
     "": "305f9f8a.110d4b50"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
-    "": "868a22de.2ec907d6"
+    "": "41198495.e5276954"
   },
   "languages/ja/skills/draw-picture/SKILL.md": {
     "": "f1b56082.ff56ff8e"
@@ -153,7 +159,7 @@
     "": "ba1c4e04.59061b9a"
   },
   "languages/ja/ui/src/types.ts": {
-    "": "24316751.a462b0af"
+    "": "535b7ec7.58b68c15"
   },
   "sdk/src/languages/en.ts": {
     "": "5b151d1a.b9fd99ca"
@@ -182,14 +188,15 @@
     "text.appConnections.actions": "70262cbe.830a8a8d",
     "text.appConnections.failed": "9575a5bc.abc538d1",
     "text.appConnections.suggestion": "d460f5bd.e8445d4c",
-    "text.apps": "f74bd67d.0c1336a6",
+    "text.apps": "668ae19b.cbe2123e",
     "text.apps.access": "51beaf15.54898122",
     "text.apps.actions": "832e04a3.037b1f93",
     "text.apps.backend": "f3f4532c.6bdd3889",
-    "text.apps.build": "ded68290.f5159270",
+    "text.apps.build": "1fc50b6d.5e4b88ff",
     "text.apps.build.connect": "7515ffeb.bd886475",
     "text.apps.build.cover": "b45cc05a.5cdd89bf",
     "text.apps.build.maps": "1dea1837.25451c25",
+    "text.apps.build.own": "b7991bd7.655935de",
     "text.apps.build.styles": "b2e252cf.71600685",
     "text.apps.files": "c7e9234d.b9ecff09",
     "text.apps.git": "94e15f20.4d83e831",
@@ -391,14 +398,15 @@
     "text.appConnections.actions": "70262cbe.2292191b",
     "text.appConnections.failed": "9575a5bc.1803508c",
     "text.appConnections.suggestion": "d460f5bd.ce7b3132",
-    "text.apps": "f74bd67d.470e389a",
+    "text.apps": "668ae19b.a575d91d",
     "text.apps.access": "51beaf15.f5af0eda",
     "text.apps.actions": "832e04a3.bc39d8de",
     "text.apps.backend": "f3f4532c.88361f90",
-    "text.apps.build": "ded68290.e0ee1794",
+    "text.apps.build": "1fc50b6d.1d9eed57",
     "text.apps.build.connect": "7515ffeb.8a476d88",
     "text.apps.build.cover": "b45cc05a.02ac4104",
     "text.apps.build.maps": "1dea1837.bfd8fb63",
+    "text.apps.build.own": "b7991bd7.a3574e15",
     "text.apps.build.styles": "b2e252cf.d998553c",
     "text.apps.files": "c7e9234d.19d65453",
     "text.apps.git": "94e15f20.82d3aa02",
@@ -615,7 +623,7 @@
     "terminalWords.refused": "92a8e545.f00f5b74"
   },
   "server/src/core/languages/starters.en.ts": {
-    "app": "35ee096d.aa8536f9",
+    "app": "f3d6ceb6.6e06c115",
     "days": "28baee67.1118592f",
     "days.weekdays": "f3615b24.01993ac8",
     "travel": "ae6215b1.7d669d1b",
@@ -641,7 +649,7 @@
     "welcome.tasks": "bea28ddf.1f7af333"
   },
   "server/src/core/languages/starters.ja.ts": {
-    "app": "35ee096d.a75afd02",
+    "app": "f3d6ceb6.1d8fe5ba",
     "days": "28baee67.1c350ea2",
     "days.weekdays": "f3615b24.56060dc5",
     "travel": "ae6215b1.6ac4638a",
@@ -713,7 +721,7 @@
     "agentReach.limit": "f63e6935.7e5e8bb2",
     "agents": "44ee50cf.600a6316",
     "agents.personas": "1556134a.2ef6de05",
-    "app": "00f7bef8.939bada8",
+    "app": "de41d94e.a752de7a",
     "app.access": "95015a06.31321ad3",
     "app.access.closesTo": "d899459c.95959757",
     "app.access.kinds": "03c056b4.4ef217a0",
@@ -976,7 +984,7 @@
     "agentReach.limit": "f63e6935.e43dc6a0",
     "agents": "44ee50cf.c44c4457",
     "agents.personas": "1556134a.4ae09b2f",
-    "app": "00f7bef8.bfc2ccc8",
+    "app": "de41d94e.dd2d1940",
     "app.access": "95015a06.f6e8b0f1",
     "app.access.closesTo": "d899459c.6fdee5f3",
     "app.access.kinds": "03c056b4.29ef1a80",

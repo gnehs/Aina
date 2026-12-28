@@ -7,6 +7,7 @@ import type { AppManifest } from '../core/apps'
 import type { ChangeDetail } from '../core/change'
 import type { NodeId, ProjectId } from '../core/ids'
 import { mayBeOpened } from '../programs/address'
+import { ainaJson } from '../testing/aina-json'
 import {
   type Checkout,
   checkout,
@@ -67,7 +68,7 @@ async function declare(connect: object) {
 }
 /** The same, not put live: what its build is called. */
 async function pushed(connect: object): Promise<string> {
-  repo.write({ [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], connect }) })
+  repo.write({ [`${folder}/aina.json`]: ainaJson({ read: [], write: [], connect }) })
   const said = await repo.push('連接')
   if (said.code !== 0) throw new Error(said.out)
   const built = await overview(s.world, ann.session, project, app)

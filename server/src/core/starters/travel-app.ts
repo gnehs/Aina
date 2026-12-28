@@ -9,7 +9,7 @@ export function travelAppFiles(dir: string, database: string, words: StarterWord
   return [
     {
       path: `apps/${dir}/aina.json`,
-      content: `${JSON.stringify({ read: [database], write: [database], files: false }, null, 2)}\n`,
+      content: `${JSON.stringify({ read: [database], write: [database], files: false, look: { style: 'tool' } }, null, 2)}\n`,
     },
     { path: `apps/${dir}/src/main.tsx`, content: main(database, words, language) },
   ]
@@ -23,16 +23,16 @@ function main(database: string, words: StarterWords, language: Language): string
   const speaks = language === 'zh-TW' ? '' : `document.documentElement.lang = '${language}'\n\n`
   return `import { database, me, type Me, useRows } from '@aina/sdk'
 import {
-  Badge,
-  Card,
   Checkbox,
+  DateBar,
   EmptyState,
   Loading,
   Notice,
   Page,
   Progress,
-  Stack,
-  Tabs,
+  Section,
+  Timeline,
+  TimelineItem,
   toast,
 } from '@aina/ui'
 import { CalendarDays } from 'lucide-react'
@@ -43,10 +43,7 @@ ${speaks}const from = { database: ${JSON.stringify(database)}, table: ${JSON.str
 
 // ${w.whichToday}
 const today = () => new Intl.DateTimeFormat('en-CA').format(new Date())
-const dayLabel = (day: string) => {
-  const date = new Date(day + 'T00:00:00Z')
-  return ${w.dayLabel}
-}
+const clock = () => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date())
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000)
 const textOf = (value: unknown) => (Array.isArray(value) ? value.join('${w.between}') : String(value ?? ''))
 // ${w.relation}
@@ -54,7 +51,7 @@ const placeOf = (value: unknown) => textOf(value).replace(/ \\([^()]*\\)$/, '')
 
 function App() {
   const [person, setPerson] = useState<Me | null>(null)
-  const [chosen, setChosen] = useState<string | null>(null)
+  const [day, setDay] = useState('')
   const { data, error } = useRows(from, { sort: [{ column: '${column.time}', direction: 'asc' }], limit: 500 })
   useEffect(() => {
     void me().then(setPerson)
@@ -63,8 +60,10 @@ function App() {
   if (error) return <Page title="${title}"><Notice tone="danger">{error.message}</Notice></Page>
   if (!data) return <Page title="${title}"><Loading /></Page>
 
-  const days = [...new Set(data.rows.map((r) => textOf(r.cells['${column.date}'])).filter(Boolean))].sort()
-  if (!days.length) {
+  const days = data.rows.map((r) => textOf(r.cells['${column.date}'])).filter(Boolean).sort()
+  const first = days[0]
+  const last = days.at(-1)
+  if (!first || !last) {
     return (
       <Page title="${title}">
         <EmptyState icon={<CalendarDays />} title="${w.empty}">${w.emptyHint}</EmptyState>
@@ -72,11 +71,10 @@ function App() {
     )
   }
   const now = today()
-  const first = days[0]!
-  const last = days[days.length - 1]!
-  const active = chosen && days.includes(chosen) ? chosen : (days.find((d) => d >= now) ?? last)
   const countdown =
     now < first ? \`${w.leavesIn(`\${daysBetween(now, first)}`)}\` : now > last ? '${w.over}' : \`${w.dayOfTrip(`\${daysBetween(first, now) + 1}`)}\`
+  const items = data.rows.filter((r) => textOf(r.cells['${column.date}']) === day)
+  const done = items.filter((r) => r.cells['${column.done}'] === true).length
 
   const tick = async (rowId: string, done: boolean) => {
     try {
@@ -88,45 +86,40 @@ function App() {
 
   return (
     <Page title="${title}" description={countdown}>
-      <Stack>
-        {person && !person.canWrite ? (
-          <Notice>{person.preview ? '${w.preview}' : '${w.viewer}'}</Notice>
-        ) : null}
-        <Tabs
-          label="${w.days}"
-          value={active}
-          onChange={setChosen}
-          items={days.map((day) => {
-            const items = data.rows.filter((r) => textOf(r.cells['${column.date}']) === day)
-            const done = items.filter((r) => r.cells['${column.done}'] === true).length
-            return {
-              value: day,
-              label: dayLabel(day),
-              content: (
-                <Stack>
-                  <Progress label="${w.done}" value={(done / items.length) * 100} detail={\`\${done} / \${items.length}\`} />
-                  {items.map((r) => {
-                    const place = placeOf(r.cells['${column.place}'])
-                    const note = textOf(r.cells['${column.note}'])
-                    return (
-                      <Card key={r.rowId}>
-                        <Checkbox
-                          checked={r.cells['${column.done}'] === true}
-                          disabled={!person?.canWrite}
-                          onChange={(e) => void tick(r.rowId, e.currentTarget.checked)}
-                          hint={[textOf(r.cells['${column.time}']), note].filter(Boolean).join(' · ')}
-                        >
-                          {textOf(r.cells['${column.item}'])} {place && place !== textOf(r.cells['${column.item}']) ? <Badge>{place}</Badge> : null}
-                        </Checkbox>
-                      </Card>
-                    )
-                  })}
-                </Stack>
-              ),
-            }
+      {person && !person.canWrite ? <Notice>{person.preview ? '${w.preview}' : '${w.viewer}'}</Notice> : null}
+      <DateBar label="${w.days}" dates={days} value={day} onChange={setDay} />
+      <Section title="${table}">
+        {items.length ? (
+          <Progress label="${w.done}" value={(done / items.length) * 100} detail={\`\${done} / \${items.length}\`} />
+        ) : (
+          <EmptyState title="${w.freeDay}" />
+        )}
+        <Timeline label="${table}" now={day === now ? clock() : undefined}>
+          {items.map((r) => {
+            const item = textOf(r.cells['${column.item}'])
+            const place = placeOf(r.cells['${column.place}'])
+            const note = textOf(r.cells['${column.note}'])
+            return (
+              <TimelineItem
+                key={r.rowId}
+                time={textOf(r.cells['${column.time}'])}
+                title={item}
+                meta={[place === item ? '' : place, note].filter(Boolean).join(' · ')}
+                actions={
+                  <Checkbox
+                    aria-label={\`${w.done} \${item}\`}
+                    checked={r.cells['${column.done}'] === true}
+                    disabled={!person?.canWrite}
+                    onChange={(e) => void tick(r.rowId, e.currentTarget.checked)}
+                  >
+                    ${w.done}
+                  </Checkbox>
+                }
+              />
+            )
           })}
-        />
-      </Stack>
+        </Timeline>
+      </Section>
     </Page>
   )
 }

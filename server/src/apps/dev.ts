@@ -1,7 +1,12 @@
 /** What a server in development says, made fit for an app's page (docs/decisions/38-app-dev-server.md). */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { colorsOf } from '../core/covers'
 import { devLimits } from '../core/dev-limits'
+import type { NodeId } from '../core/ids'
+import type { Look, LookWish } from '../core/looks'
+import { z } from '../core/schema'
+import { ManifestSchema } from './manifest'
 
 /**
  * Before every script, whoever wrote it: in a build the platform puts this first in the one bundle there
@@ -51,6 +56,34 @@ function readdressed(body: Buffer, from: string, to: string, first: Buffer): Buf
   }
   body.copy(out, at, done)
   return out
+}
+
+/** aina.json in the working folder, as `aina-dev` serves it. */
+export const devManifest = '@aina/look'
+const manifestBytes = 64 * 1024
+const lookSaid = z.object({ look: z.unknown(), cover: z.unknown() })
+
+/**
+ * The look of a page in development goes by aina.json as it is in the working folder now, so that an app can be
+ * moved to another one with its page in view. Only the look: what the page may read is what a build declares.
+ * The project's server says it, so it is read as anything else from there. null, or anything that cannot be
+ * made out: `tool`.
+ */
+export function workingLook(node: NodeId, said: Buffer | null): Look {
+  let json: unknown = null
+  try {
+    if (said && said.length <= manifestBytes) json = JSON.parse(said.toString('utf8'))
+  } catch {
+    // Half saved, or an `aina-dev` that serves something else here.
+  }
+  const { look, cover } = lookSaid.safeParse(json).data ?? {}
+  const wish: LookWish = ManifestSchema.shape.look.safeParse(look).data ?? { style: 'tool' }
+  const color = z.object({ color: ManifestSchema.shape.cover.unwrap().shape.color }).safeParse(cover).data?.color
+  return {
+    style: wish.style,
+    density: wish.density ?? null,
+    color: colorsOf(node, { look: wish, ...(color && { cover: { color } }) }).page,
+  }
 }
 
 /** The modules a page starts with, as `aina-dev` serves them (app-kit/bin/aina-dev). */

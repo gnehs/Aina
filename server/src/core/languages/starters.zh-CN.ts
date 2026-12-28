@@ -139,11 +139,10 @@ export const starters: StarterWords = {
     /** Two comments in the code. */
     whichToday: '“今天”以打开的设备所在地为准，到了日本就是日本的日期',
     relation: '关联字段是“名称 (编号)”',
-    /** An expression in the code: how a tab says the day of `date`. */
-    dayLabel: `\`\${date.getUTCMonth() + 1}/\${date.getUTCDate()}（\${'日一二三四五六'[date.getUTCDay()]}）\``,
     between: '、',
     empty: '还没有行程',
     emptyHint: '在“行程”数据表加上日期和条目。',
+    freeDay: '这天没有行程',
     /** The number is worked out by the code, so these say it without a plural. */
     leavesIn: (days: string) => `还有 ${days} 天出发`,
     over: '这趟旅行结束了',

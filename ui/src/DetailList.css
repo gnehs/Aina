@@ -3,14 +3,16 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     margin: 0;
-    font-size: var(--aina-text-control);
+    font-size: 14px;
     overflow-wrap: anywhere;
+    font-family: var(--aina-font-data);
+    font-variant-numeric: tabular-nums;
     & > div {
       display: flex;
       flex-wrap: wrap;
       align-items: baseline;
       gap: 2px var(--aina-space-4);
-      padding: 8px 0;
+      padding: calc(8px * var(--aina-loose)) 0;
     }
     & > div + div {
       border-top: 1px solid var(--aina-line);
@@ -29,7 +31,7 @@
       font-variant-numeric: tabular-nums;
     }
     & > [data-strong] {
-      font-size: var(--aina-text-heading);
+      font-size: 16px;
       font-weight: 600;
       & dt {
         color: var(--aina-ink);
@@ -39,30 +41,15 @@
       border-top-color: var(--aina-line-strong);
     }
   }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    .aina-details {
-      font-size: 14px;
-      font-family: var(--aina-font-data);
-      font-variant-numeric: tabular-nums;
-    }
-    .aina-details > div {
-      padding: calc(8px * var(--aina-loose)) 0;
-    }
-    .aina-details > [data-strong] {
-      font-size: 16px;
-    }
-    .aina-aside .aina-details > div {
-      gap: 2px 12px;
-    }
-    .aina-aside .aina-details > div > dd {
-      flex-basis: auto;
-      min-width: min-content;
-    }
+  .aina-aside .aina-details > div {
+    gap: 2px 12px;
+  }
+  .aina-aside .aina-details > div > dd {
+    flex-basis: auto;
+    min-width: min-content;
   }
   .aina-detail > .aina-details + *,
-  :root[data-aina-look] .aina-dialog-body > .aina-details + * {
+  .aina-dialog-body > .aina-details + * {
     margin-top: 16px;
   }
   :root[data-aina-look="story"] {
@@ -82,7 +69,6 @@
       }
       .aina-aside .aina-details dd {
         flex: none;
-        min-width: 0;
         width: auto;
         margin-inline-start: auto;
       }

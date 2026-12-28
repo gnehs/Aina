@@ -66,9 +66,9 @@
     /* A hairline: one device pixel where the screen is dense enough. */
     --aina-hair: 1px;
 
-    --aina-radius-s: 5px;
-    --aina-radius-m: 8px;
-    --aina-radius-l: 12px;
+    --aina-radius-s: 4px;
+    --aina-radius-m: 7px;
+    --aina-radius-l: 10px;
     --aina-radius-xl: 16px;
     /* Only what floats has a shadow. */
     --aina-shadow-pop:
@@ -81,7 +81,7 @@
   }
   @media (pointer: coarse) {
     :root {
-      --aina-control-height: 36px;
+      --aina-control-height: 44px;
     }
   }
   @media (min-resolution: 2dppx) {

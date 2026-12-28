@@ -1,4 +1,5 @@
 /** Which versions agents push go live by themselves (docs/decisions/54), with real git and a real server. */
+
 import { afterAll, describe, expect, spyOn } from 'bun:test'
 import { writeMetaFor } from '../actions/services'
 import { sessionFromLogin, startLogin } from '../auth/logins'
@@ -10,6 +11,7 @@ import { fail } from '../core/errors'
 import type { NodeId, ProjectId } from '../core/ids'
 import { text } from '../core/text'
 import { storeOf } from '../gate/gate'
+import { ainaJson } from '../testing/aina-json'
 import { addVersion, checkout, createNode, openTo, overview, publish, serveWorld } from '../testing/apps'
 import { createInProcessRunner } from '../testing/backend-runner'
 import { putFiles } from '../testing/files'
@@ -93,7 +95,7 @@ async function begin(site: Site) {
   const reach = (address: string, open: boolean) => act('apps.set_reach', { nodeId: page, address, open })
   /** One version of the page, told apart by what it says. */
   const source = (says: string, manifest: object = {}, more: Record<string, string> = {}) => ({
-    [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [], ...manifest }),
+    [`${folder}/aina.json`]: ainaJson({ read: [], write: [], ...manifest }),
     [`${folder}/src/main.tsx`]: `document.body.textContent = ${JSON.stringify(says)}`,
     ...more,
   })

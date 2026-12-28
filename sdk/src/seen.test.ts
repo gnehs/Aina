@@ -1,5 +1,7 @@
 /** What a page has seen and so may overwrite: the SDK as an app gets it, against a real server. */
+
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   checkout,
   createNode,
@@ -34,7 +36,7 @@ beforeAll(async () => {
   const { folder } = await overview(w, ann.session, project, app)
   const repo = await checkout(s, project, w.agentToken(agent))
   repo.write({
-    [`${folder}/aina.json`]: JSON.stringify({ write: [trips, budget] }),
+    [`${folder}/aina.json`]: ainaJson({ write: [trips, budget] }),
     [`${folder}/src/main.tsx`]: 'document.title = "甲"',
   })
   expect((await repo.push()).out).toContain('建置成功')

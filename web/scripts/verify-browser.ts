@@ -17,6 +17,7 @@
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-browser.ts    when the default port is taken
  */
+
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,6 +25,7 @@ import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { Locator, Page } from 'playwright'
 import { openDb } from '../../server/src/store/sqlite'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   assert,
   call,
@@ -1192,7 +1194,7 @@ async function itsWork() {
       })
     const push = async (column: string, message: string) => {
       const files = {
-        'aina.json': JSON.stringify({ read: [lamps], write: [], files: false }),
+        'aina.json': ainaJson({ read: [lamps], write: [], files: false }),
         'src/main.tsx': budgetPage(lamps, column),
       }
       for (const [name, body] of Object.entries(files)) {

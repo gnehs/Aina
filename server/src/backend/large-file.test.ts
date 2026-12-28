@@ -2,8 +2,10 @@
  * A large file of the library in an app's server, at the limits a new installation has: read with
  * `env.readFile`, copied into a `WebAssembly.Memory` and summed there (docs/decisions/66).
  */
+
 import { afterAll, expect, test } from 'bun:test'
 import type { NodeId } from '../core/ids'
+import { ainaJson } from '../testing/aina-json'
 import { checkout, createNode, openTo, overview, publish, says, serveWorld, visitor } from '../testing/apps'
 import { able, startedBackend } from '../testing/backend'
 import { filesClient } from '../testing/files'
@@ -89,7 +91,7 @@ test.skipIf(!able)(
     const { folder } = await overview(w, ann.session, project, id)
     const repo = await checkout(s, project, w.agentToken(w.agent(ann, '寫加總')))
     repo.write({
-      [`${folder}/aina.json`]: JSON.stringify({ files: true }),
+      [`${folder}/aina.json`]: ainaJson({ files: true }),
       [`${folder}/src/main.tsx`]: "document.title = '加'",
       [`${folder}/server/index.ts`]: program,
       [`${folder}/server/sum.wasm`]: summing,

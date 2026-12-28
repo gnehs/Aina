@@ -1,9 +1,11 @@
 /** An agent tries out a page it wrote, in a real Chromium and against a real Aina (docs/decisions/17). */
+
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { findChromium } from '../browser/launch'
 import type { Session } from '../core/actor'
 import type { AgentId } from '../core/ids'
 import { text } from '../core/text'
+import { ainaJson } from '../testing/aina-json'
 import { checkout, createNode, metaOf, openTo, overview, publish, says, serveWorld, visitor } from '../testing/apps'
 import { type AgentTab as At, createBrowserProgram as program } from '../testing/browser-program'
 import { sideBySide } from '../testing/side-by-side'
@@ -138,7 +140,7 @@ async function made(site: Parameters<typeof serveWorld>[0]) {
   const { folder } = await overview(w, session, project, trip)
   await repo.catchUp()
   repo.write({
-    [`${folder}/aina.json`]: JSON.stringify({ read: [], write: [trips] }),
+    [`${folder}/aina.json`]: ainaJson({ read: [], write: [trips] }),
     [`${folder}/src/main.tsx`]: page,
   })
   const pushed = await repo.push('第一版')

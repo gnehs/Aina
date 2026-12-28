@@ -23,7 +23,7 @@
     transition: border-color 120ms ease;
 
     &:has(.aina-search-input:focus) {
-      border-color: var(--aina-accent);
+      border-color: var(--aina-mark);
       box-shadow: 0 0 0 3px var(--aina-accent-soft);
     }
     &:has([aria-invalid="true"]) {
@@ -92,7 +92,7 @@
       overflow-wrap: anywhere;
     }
     &:focus-visible {
-      outline: 2px solid var(--aina-accent);
+      outline: 2px solid var(--aina-mark);
     }
   }
   .aina-search-button,
@@ -114,7 +114,7 @@
       height: 14px;
     }
     &:focus-visible {
-      outline: 2px solid var(--aina-accent);
+      outline: 2px solid var(--aina-mark);
       outline-offset: -2px;
     }
     &:disabled {
@@ -201,7 +201,7 @@
         background: var(--aina-paper);
         font-size: 16px;
         &:focus {
-          border-color: var(--aina-accent);
+          border-color: var(--aina-mark);
         }
       }
     }
@@ -258,15 +258,6 @@
       display: grid;
       padding-top: 8px;
       & > * {
-        min-height: 44px;
-      }
-    }
-  }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    @media (max-width: 719px) {
-      .aina-search :is(.aina-search-input, .aina-search-button) {
         min-height: 44px;
       }
     }

@@ -10,6 +10,7 @@
  *
  *   VERIFY_PORT=4000 bun scripts/verify-app-files.ts    when the default port is taken
  */
+
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -17,6 +18,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { chromium, type Frame, type Page } from 'playwright'
+import { ainaJson } from '../../server/src/testing/aina-json'
 import {
   access,
   assert,
@@ -158,10 +160,7 @@ try {
   /** Pushes, puts the build live as 小安, and opens it. */
   const release = async (nodeId: string, manifest: object, main: string, file = 'main.tsx') => {
     const { folder } = await appOf(nodeId)
-    const said = await push(
-      { [`${folder}/aina.json`]: JSON.stringify(manifest), [`${folder}/src/${file}`]: main },
-      '新版',
-    )
+    const said = await push({ [`${folder}/aina.json`]: ainaJson(manifest), [`${folder}/src/${file}`]: main }, '新版')
     assert(said.includes('建置成功'), said)
     await act('apps.publish', { nodeId, buildId: (await appOf(nodeId)).versions[0]?.buildId })
     const at = (await appOf(nodeId)).live?.url
@@ -529,7 +528,7 @@ try {
 
   await step(page, '什麼都沒宣告的 APP，上線前也說它會在自己的資料夾存檔', async () => {
     const { folder } = await appOf(bench)
-    const said = await push({ [`${folder}/aina.json`]: '{}' }, '不用資料了')
+    const said = await push({ [`${folder}/aina.json`]: ainaJson() }, '不用資料了')
     assert(said.includes('建置成功'), said)
     await page.goto(`${BASE}/p/${projectId}/n/${bench}`)
     await toPage(await openDetails(page), 'versions')

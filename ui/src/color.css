@@ -1,5 +1,5 @@
 /*
- * The twelve colours an app may have, each set by hand for light and for dark. The names are the covers' own
+ * The twelve colours an app may have, each set by hand for light and for dark. A page that names none has Aina's green. The names are the covers' own
  * (server/src/core/covers.ts), and look.test.ts holds the words on each apart from what they stand on.
  *   accent, accent-ink   what is pressed, picked or charted, and the words on it
  *   mark                 the same colour where it is a thin line, an icon or a word on paper
@@ -117,7 +117,7 @@
   }
 
   /* A yellow button is yellow: the deeper amber is for thin things. A press goes lighter, or it would swallow the dark letters. */
-  :root[data-aina-look][data-aina-color="amber"] {
+  :root[data-aina-color="amber"] {
     .aina-button[data-variant="primary"]:not([data-danger], :disabled, [aria-disabled]) {
       background: var(--aina-field);
       &:active {

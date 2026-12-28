@@ -59,7 +59,7 @@
     }
     &:has(:focus-visible) {
       border-radius: var(--aina-radius-s);
-      outline: 2px solid var(--aina-accent);
+      outline: 2px solid var(--aina-mark);
       outline-offset: -2px;
     }
     &:has(:disabled) {
@@ -122,7 +122,7 @@
       display: none;
     }
     &:has(:focus-visible) {
-      outline: 2px solid var(--aina-accent);
+      outline: 2px solid var(--aina-mark);
       outline-offset: -2px;
     }
     &:has(:disabled) {
@@ -143,15 +143,6 @@
     .aina-star:has(~ .aina-star :checked) svg {
       fill: Highlight !important;
       stroke: Highlight !important;
-    }
-  }
-
-  /* ---- With a look (docs/decisions/83) ---- */
-  :root[data-aina-look] {
-    @media (max-width: 719px) {
-      .aina-rating label {
-        min-width: 44px;
-      }
     }
   }
 }

@@ -1,6 +1,8 @@
 /** A database row's document through the doors that are not Aina's own screens (decision 81). */
+
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import type { NodeId } from '../core/ids'
+import { ainaJson } from '../testing/aina-json'
 import { checkout, createNode, openTo, overview, publish, serveWorld, visitor } from '../testing/apps'
 import { cleanupTempDirs } from '../testing/tmp'
 
@@ -43,7 +45,7 @@ const repo = await checkout(s, project, w.agentToken(w.agent(ann, 'Rakazo')))
 const made = await overview(w, ann.session, project, app)
 await repo.catchUp()
 repo.write({
-  [`${made.folder}/aina.json`]: JSON.stringify({ read: [books], write: [places] }),
+  [`${made.folder}/aina.json`]: ainaJson({ read: [books], write: [places] }),
   [`${made.folder}/src/main.tsx`]: "document.title = '看板'",
 })
 const pushed = await repo.push('看板')
