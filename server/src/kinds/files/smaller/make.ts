@@ -30,7 +30,7 @@ export function smallerMaker(pool: Pick<typeof isolates, 'isolate'> = isolates):
   const child = pool.isolate<SmallerJobs>({
     entry: join(import.meta.dir, 'child.ts'),
     timeoutMs: 20_000,
-    maxMemoryMb: 1024,
+    maxMemoryMb: 1536,
   })
   return async (owner, { from, to, side }) => {
     const r = await child.run('smaller', owner, { from, side }, { read: [from], write: to })

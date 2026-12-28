@@ -1,7 +1,8 @@
 /**
  * What the child makes of each kind of picture. The two HEIC files were made from a 96×64 drawing, blue with
  * a red square at the top left: turned.heic from a JPEG that says it lies on its side (`sips -s format heic`),
- * wide.heic with a Display P3 profile written for these tests (`sips -s format heic -m`).
+ * wide.heic with a Display P3 profile written for these tests (`sips -s format heic -m`). largest.heic is one
+ * flat colour, 8000×8000: the most pixels a picture may have.
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -74,6 +75,11 @@ describe('HEIC', () => {
     const { webp } = await smaller(source, 48)
     expect(webp && chunkOf(webp, 'ICCP')).toEqual(profile)
     expect(webp && (await look(webp))).toEqual({ size: '48×32', red: ['top left'] })
+  })
+
+  // Both, because the second meets a process the first has been in.
+  test('the largest that is allowed fits in the memory a child may take, time after time', async () => {
+    for (const side of [2560, 640]) expect((await smaller(fixture('largest.heic'), side)).attempt).toBe('made')
   })
 
   test('one that is cut short or claims to be enormous is left as it is', async () => {
