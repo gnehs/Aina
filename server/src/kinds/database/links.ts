@@ -43,7 +43,7 @@ import { cellsOf, dbColumnsTable, toColumn } from './tables'
 /** How far a name is followed when a table's first column is itself a relation. Two tables can point at each other. */
 const DEEP = 2
 /** Above this many ids, reading the whole table is quicker than one row at a time. */
-const FEW = 300
+export const FEW = 300
 
 /** The table a relation points at, if the reader can see it. */
 const targetOf = (view: ReadView, column: Column): DbTable | null =>
@@ -178,10 +178,13 @@ function withSeenFiles(view: ReadView, columns: readonly Column[], rows: LoadedR
   })
 }
 
-/** A table as this reader sees it: its own columns, then the ones other tables' relations add. */
-export function loadTable(view: ReadView, table: DbTable) {
+/**
+ * A table as this reader sees it: its own columns, then the ones other tables' relations add. With `ids`
+ * only those rows, and what the columns know of names is only what these rows link to.
+ */
+export function loadTable(view: ReadView, table: DbTable, ids?: Iterable<string>) {
   const own = loadColumns(view, table)
-  const stored = withSeenFiles(view, own, loadRows(view, table))
+  const stored = withSeenFiles(view, own, loadRows(view, table, ids))
   const links = linksOf(view, table, own, stored)
   const rows = links.inverse.length
     ? stored.map((r): LoadedRow => ({ ...r, cells: { ...r.cells, ...links.inverseCells[r.id] } }))

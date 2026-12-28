@@ -785,6 +785,26 @@ describe('order', () => {
     w.close()
   })
 
+  test('new rows go last also between edits, moves and rows put elsewhere in the same write', async () => {
+    const { w, add, write, names } = await setup()
+    const [a, b, c] = await add([{ 名稱: '甲' }, { 名稱: '乙' }, { 名稱: '丙' }])
+    const last = (name: string) => ({ cells: { 名稱: name } })
+    // Two rows in one place would go by their ids, which are the other way round here.
+    const named = (rowId: string, name: string) => ({ rowId, create: true, ...last(name) })
+    const rows = [
+      named('row_z', '一'),
+      { rowId: a, ...last('甲改') },
+      named('row_a', '二'),
+      { rowId: c, after: null },
+      last('三'),
+    ]
+    value(await write({ rows: [...rows, { after: b, ...last('中') }, last('四')] }))
+    expect(await names()).toEqual(['丙', '甲改', '乙', '中', '一', '二', '三', '四'])
+    value(await write({ rows: [last('五')], deletes: [a] }))
+    expect(await names()).toEqual(['丙', '乙', '中', '一', '二', '三', '四', '五'])
+    w.close()
+  })
+
   test('undoing a deletion whose place was taken meanwhile still lets rows go right after it', async () => {
     const { w, ann, projectId, add, write, changes, names } = await setup()
     const [, b] = await add([{ 名稱: '甲' }, { 名稱: '乙' }])

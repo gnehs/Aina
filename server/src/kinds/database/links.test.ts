@@ -523,3 +523,39 @@ describe('SQL', () => {
     ])
   })
 })
+
+test('one page, or the rows asked for, say the same as when the whole table is read', async () => {
+  const { w, ann, agent, places, costs, spots, add, write, query } = await setup()
+  const names = Array.from({ length: 30 }, (_, i) => ({ 名稱: `第 ${i} 筆`, 地點: [spots[i % 2] ?? ''] }))
+  const made = await add(costs, ...names)
+  // Out of the order of their ids, and one of them gone.
+  expect((await write(costs, { rows: [{ rowId: made[20], after: null }], deletes: [made[3]] })).ok).toBe(true)
+  // Asking for a summary, or giving a condition, is what makes it read everything.
+  const whole = async (node: NodeId, input: object, who: Session) => {
+    const { summaries: _, ...rest } = (await query(
+      node,
+      { ...input, summaries: [{ column: '名稱', kind: 'count' }] },
+      who,
+    )) as Query & { summaries?: unknown }
+    return rest
+  }
+  for (const who of [ann.session, agent]) {
+    for (const node of [places, costs]) {
+      for (const page of [
+        {},
+        { limit: 7 },
+        { limit: 7, offset: 21 },
+        { offset: 500 },
+        { limit: 5, columns: ['名稱'] },
+      ]) {
+        expect(await query(node, page, who)).toEqual((await whole(node, page, who)) as Query)
+      }
+    }
+    const rowIds = [made[9], made[20], made[3], spots[0], made[9]]
+    const all = [{ column: '名稱', op: 'not_empty' }]
+    const few = await query(costs, { rowIds }, who)
+    expect(few.rows.map((r) => r.rowId)).toEqual([made[20] ?? '', made[9] ?? ''])
+    expect(few).toEqual(await query(costs, { rowIds, filter: all }, who))
+  }
+  w.close()
+})

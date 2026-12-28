@@ -15,6 +15,7 @@ import {
   loadColumns,
   putColumn,
   putRow,
+  rowsExtent,
   type StoredColumn,
 } from './load'
 import {
@@ -128,10 +129,11 @@ class Place {
 
 /**
  * Where rows go among the others: the rows as a linked list, so putting a thousand of them each
- * somewhere else walks the table once. Reading every row's place is only needed when something is
- * added or moved, so a cell edit does not pay for it.
+ * somewhere else walks the table once. Reading every row's place is only needed when something is put
+ * next to another row, so neither a cell edit nor a new row at the end pays for it. `last`: the last
+ * place taken.
  */
-function placer(tx: WriteTx, table: DbTable) {
+function placer(tx: WriteTx, table: DbTable, last: () => string | null) {
   const places = new Map<string, Place>()
   let edge: Place | null = null
   const link = (id: string, pos: string, before: Place) => {
@@ -153,6 +155,8 @@ function placer(tx: WriteTx, table: DbTable) {
   return {
     /** Positions for `ids` in a row after `anchor` (null: first; undefined: last). */
     place(ids: readonly string[], anchor: string | null | undefined, path: string): readonly string[] {
+      // Only rows that are new come without an anchor, so none of them has a place to leave.
+      if (anchor === undefined && !edge) return keysBetween(last(), null, ids.length)
       const start = load()
       const find = () => (anchor === undefined ? start.before : anchor === null ? start : places.get(anchor))
       const [only] = ids.length === 1 ? ids : []
@@ -267,6 +271,7 @@ export function writeRows(
     id: string
     before: TableRow | null
     cells: Cells
+    bytes: number
     places: boolean
     after: RowWrite['after']
   }
@@ -292,8 +297,16 @@ export function writeRows(
     const before = stored ? { id, pos: stored.pos, cells: cellsOf(stored) } : null
     const cells = withCells(before?.cells ?? {}, patchOf(r.cells, before?.cells ?? {}, path))
     touch(before?.cells ?? {}, cells, path)
-    growth += JSON.stringify(cells).length - (stored?.cells.length ?? 0)
-    return { id, before, cells, places: !before || r.after !== undefined, after: r.after }
+    const json = JSON.stringify(cells)
+    growth += json.length - (stored?.cells.length ?? 0)
+    return {
+      id,
+      before,
+      cells,
+      bytes: Buffer.byteLength(json),
+      places: !before || r.after !== undefined,
+      after: r.after,
+    }
   })
   const added = items.filter((x) => !x.before).length
   if (added > 0 && countRows(tx, table) + added - input.deletes.length > limits.rows) {
@@ -302,7 +315,9 @@ export function writeRows(
   // Options first, so each row is checked against columns that already have what it uses.
   for (const c of columns) if (widened.has(c.id)) putColumn(tx, table, c)
 
-  const { place } = placer(tx, table)
+  // From here on what is written is added to it, and what that replaces stays in, so it is never too little.
+  const extent = growth > 0 || added > 0 ? rowsExtent(tx, table) : null
+  const { place } = placer(tx, table, () => extent?.last ?? null)
   for (let i = 0; i < items.length; ) {
     const head = items[i]
     if (!head) break
@@ -321,6 +336,10 @@ export function writeRows(
       const pos = keys[k] ?? ''
       growth += pos.length - (item.before?.pos.length ?? 0)
       putRow(tx, table, { id: item.id, pos, cells: item.cells })
+      if (extent) {
+        if (extent.last === null || pos > extent.last) extent.last = pos
+        extent.bytes += item.bytes + pos.length
+      }
       if (item.before) log.changed(item.before.cells, item.cells, columns)
       else log.added(item.cells, columns)
     }
@@ -334,7 +353,8 @@ export function writeRows(
     log.removed(cellsOf(row), columns)
     tx.del(dbRowsTable, { node_id: nodeId, row_id: id })
   }
-  if (growth > 0) {
+  // Moving rows can make their places longer, and nothing else.
+  if (growth > 0 && (extent ?? rowsExtent(tx, table)).bytes > limits.size) {
     const rows = listRows(tx, table)
     // Counting is for the few tables that come near: with their column ids, that many cells are longer than this.
     if (rows.reduce((sum, r) => sum + r.cells.length + r.pos.length, 0) > limits.size) {

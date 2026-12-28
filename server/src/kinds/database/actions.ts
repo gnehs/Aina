@@ -12,8 +12,9 @@ import { BasisSchema, NodeIdSchema, ProjectIdSchema, z } from '../../core/schema
 import { text } from '../../core/text'
 import { changeLog, writeAll } from './describe'
 import { newViewId } from './ids'
-import { linksOf, linksState, loadTable, rowRefs } from './links'
+import { FEW, linksOf, linksState, loadTable, rowRefs } from './links'
 import {
+  countRows,
   type DbTable,
   databaseNode,
   loadColumns,
@@ -22,6 +23,8 @@ import {
   loadTables,
   loadView,
   loadViews,
+  pageOfRows,
+  rowVersions,
   tableIn,
 } from './load'
 import {
@@ -159,7 +162,15 @@ export const queryTable = defineAction({
   run(view, input) {
     const node = databaseNode(view, input.nodeId)
     const table = tableIn(view, input.nodeId, input.table)
-    const { columns, rows } = loadTable(view, table)
+    // Without a condition the rows named are all there is to know, and with nothing else asked one page is.
+    const given = (list?: readonly unknown[]) => list !== undefined && list.length > 0
+    const paged = !input.rowIds && !given(input.filter) && !given(input.sort) && !given(input.summaries)
+    const ids = paged
+      ? pageOfRows(view, table, input.limit, input.offset)
+      : input.rowIds && !given(input.filter)
+        ? new Set(input.rowIds)
+        : undefined
+    const { columns, rows } = loadTable(view, table, ids)
     const filters = (input.filter ?? []).map((f, i) => readFilter(view, input.nodeId, f, columns, `filter.${i}`))
     const sorts = (input.sort ?? []).map((s, i) => ({
       column: columnOrFail(view, input.nodeId, columns, s.column, `sort.${i}.column`).id,
@@ -180,8 +191,13 @@ export const queryTable = defineAction({
       }
       return { column: column.name, kind: s.kind, value: summarize(found, column, s.kind) }
     })
-    const page = found.slice(input.offset, input.offset + input.limit)
-    const docs = loadRowDocs(view, input.nodeId)
+    const page = paged ? found : found.slice(input.offset, input.offset + input.limit)
+    const total = paged ? countRows(view, table) : found.length
+    const docs = loadRowDocs(
+      view,
+      input.nodeId,
+      page.map((r) => r.id),
+    )
     const next = input.offset + page.length
     return {
       nodeId: node.id,
@@ -190,12 +206,12 @@ export const queryTable = defineAction({
       tableId: table.id,
       basis: view.basis(),
       columns: columns.map(columnFacts),
-      total: found.length,
+      total,
       rows: page.map((r) => {
         const docId = docs.get(r.id)
         return { rowId: r.id, ...(docId && { docId }), ...namedCells(r.cells, shown) }
       }),
-      nextOffset: next < found.length ? next : null,
+      nextOffset: next < total ? next : null,
       ...(summaries.length ? { summaries } : {}),
     }
   },
@@ -625,10 +641,14 @@ export const tableRows = defineAction({
     ) {
       return { basis, unchanged: true as const }
     }
-    const rows = loadRows(view, table)
+    const since = have.since ?? -1
+    // What links stand for is worked out from every row. Without any, the ones that changed are enough.
+    const held = have.since === undefined || state.any ? null : rowVersions(view, table)
+    const news = held?.flatMap(([id, rev]) => (rev > since ? [id] : []))
+    const rows = loadRows(view, table, news && news.length <= FEW ? news : undefined)
+    const versions = held ?? rows.map((r) => [r.id, r.rev] as const)
     const links = linksOf(view, table, columns, rows)
     const now = state.any ? Bun.hash(JSON.stringify(links)).toString(36) : '0'
-    const since = have.since ?? -1
     const all = linkColumns(columns, links)
     return {
       basis,
@@ -641,8 +661,8 @@ export const tableRows = defineAction({
         (v): View => ({ id: v.view_id, name: v.name, type: v.type, config: fitConfig(viewConfigOf(v), all) }),
       ),
       rows: rows.filter((r) => r.rev > since),
-      total: rows.length,
-      digest: digestOf(rows.map((r) => [r.id, r.rev])),
+      total: versions.length,
+      digest: digestOf(versions),
     }
   },
 })

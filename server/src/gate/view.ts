@@ -82,6 +82,27 @@ export interface ReadView {
   throughApp(): boolean
   /** How many rows of `table` a visible node has, of those matching `where`. The table must keep its node in `node_id`. */
   countOf<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, where?: Partial<R>): number
+  /**
+   * Of those rows: the greatest `last`, null when there are none, and how many bytes `texts` take up, which
+   * are never fewer than their characters. For limits and for adding at the end, without reading the rows.
+   */
+  extentOf<R extends Row & { node_id: string }>(
+    table: TableDef<R>,
+    node: NodeId,
+    of: { readonly last: keyof R & string; readonly texts: readonly (keyof R & string)[] },
+    where?: Partial<R>,
+  ): { readonly last: Cell; readonly bytes: number }
+  /**
+   * Only these columns of a visible node's rows, for when the rest would be thrown away: in key order, or
+   * those of one page of them in the order of `page.by`.
+   */
+  listOnly<R extends Row & { node_id: string }, K extends keyof R & string>(
+    table: TableDef<R>,
+    node: NodeId,
+    columns: readonly K[],
+    where?: Partial<R>,
+    page?: { readonly by: keyof R & string; readonly limit: number; readonly offset: number },
+  ): Stamped<Pick<R, K>>[]
   /** The rows of a visible node written after version `rev`: what someone who read at `rev` has not seen. */
   listSince<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, rev: number): Stamped<R>[]
 }
@@ -384,6 +405,47 @@ export function createView(
       const w = whereOf(table, { ...where, node_id: node })
       return db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table.name}${w.sql}`, w.params)?.n ?? 0
     },
+    extentOf<R extends Row & { node_id: string }>(
+      table: TableDef<R>,
+      node: NodeId,
+      { last, texts }: { readonly last: keyof R & string; readonly texts: readonly (keyof R & string)[] },
+      where: Partial<R> = {},
+    ) {
+      view.node(node)
+      const w = whereOf(table, { ...where, node_id: node })
+      // Not octet_length(): the SQLite that comes with macOS may be too old for it.
+      const bytes = texts.map((c) => `length(CAST(${declaredColumn(table, c)} AS BLOB))`).join(' + ')
+      const r = db.get<{ last: Cell; bytes: number }>(
+        `SELECT max(${declaredColumn(table, last)}) AS last, coalesce(sum(${bytes}), 0) AS bytes FROM ${table.name}${w.sql}`,
+        w.params,
+      )
+      return r ?? { last: null, bytes: 0 }
+    },
+    listOnly<R extends Row & { node_id: string }, K extends keyof R & string>(
+      table: TableDef<R>,
+      node: NodeId,
+      columns: readonly K[],
+      where: Partial<R> = {},
+      page?: { readonly by: keyof R & string; readonly limit: number; readonly offset: number },
+    ) {
+      view.node(node)
+      const filter = { ...where, node_id: node }
+      if (link !== null) {
+        // What a link shows of a row is worked out from all of it.
+        const rows = view.list(table, filter)
+        if (!page) return rows
+        const { by, limit, offset } = page
+        const at = (r: R) => String(r[by])
+        return rows.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)).slice(offset, offset + limit)
+      }
+      const w = whereOf(table, filter)
+      const order = [...(page ? [declaredColumn(table, page.by)] : []), ...table.key].join(', ')
+      return db.all<Stamped<Pick<R, K>>>(
+        `SELECT ${[...columns.map((c) => declaredColumn(table, c)), '_rev'].join(', ')} FROM ${table.name}${w.sql}
+         ORDER BY ${order}${page ? ' LIMIT ? OFFSET ?' : ''}`,
+        page ? [...w.params, page.limit, page.offset] : w.params,
+      )
+    },
     listSince<R extends Row & { node_id: string }>(table: TableDef<R>, node: NodeId, rev: number) {
       view.node(node)
       const rows = db.all<Stamped<R>>(`SELECT * FROM ${table.name} WHERE node_id = ? AND _rev > ?`, [node, rev])
@@ -415,13 +477,18 @@ export function createView(
   }
 }
 
+function declaredColumn<R extends Row>(table: TableDef<R>, column: string): string {
+  if (!(table.columns as readonly string[]).includes(column)) throw new Error(`${table.name}: no column "${column}"`)
+  return column
+}
+
 /** `WHERE col = ? AND …` for a filter on declared columns; undefined values are skipped. */
 export function whereOf<R extends Row>(table: TableDef<R>, filter: Partial<R>): { sql: string; params: Param[] } {
   const clauses: string[] = []
   const params: Param[] = []
   for (const [col, value] of Object.entries(filter) as [string, Cell | undefined][]) {
     if (value === undefined) continue
-    if (!(table.columns as readonly string[]).includes(col)) throw new Error(`${table.name}: no column "${col}"`)
+    declaredColumn(table, col)
     if (value === null) clauses.push(`${col} IS NULL`)
     else {
       clauses.push(`${col} = ?`)

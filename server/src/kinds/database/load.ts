@@ -153,10 +153,28 @@ export function findRow(view: ReadView, table: DbTable, rowId: string) {
   return row?.table_id === table.id ? row : null
 }
 
-export const loadRows = (view: ReadView, table: DbTable): LoadedRow[] =>
-  listRows(view, table)
+/** Rows in order, all of them or those of these ids that are there. */
+export const loadRows = (view: ReadView, table: DbTable, ids?: Iterable<string>): LoadedRow[] =>
+  (ids ? [...ids].flatMap((id) => findRow(view, table, id) ?? []) : listRows(view, table))
     .map((r) => ({ id: r.row_id, pos: r.pos, cells: cellsOf(r), rev: r._rev }))
     .sort(byPos)
+
+/** The ids of one page of the rows, in their own order. */
+export const pageOfRows = (view: ReadView, table: DbTable, limit: number, offset: number): string[] =>
+  view
+    .listOnly(dbRowsTable, table.nodeId, ['row_id'], { table_id: table.id }, { by: 'pos', limit, offset })
+    .map((r) => r.row_id)
+
+/** Which version of each row there is. */
+export const rowVersions = (view: ReadView, table: DbTable) =>
+  view.listOnly(dbRowsTable, table.nodeId, ['row_id'], { table_id: table.id }).map((r) => [r.row_id, r._rev] as const)
+
+/** The last place taken, and how much the rows take up: at least as much as counting characters would say. */
+export function rowsExtent(view: ReadView, table: DbTable): { last: string | null; bytes: number } {
+  const of = { last: 'pos', texts: ['cells', 'pos'] } as const
+  const { last, bytes } = view.extentOf(dbRowsTable, table.nodeId, of, { table_id: table.id })
+  return { last: last === null ? null : String(last), bytes }
+}
 
 /** The ones every new table starts with, unless it is given its own. */
 export const defaultColumns = (id: (name: string) => string): Column[] => {
@@ -263,9 +281,11 @@ export const putColumn = (tx: WriteTx, table: DbTable, c: StoredColumn): void =>
     pos: c.pos,
   })
 
-/** The documents the rows of a database have, as far as this caller may read them. */
-export function loadRowDocs(view: ReadView, nodeId: NodeId): ReadonlyMap<string, NodeId> {
-  const mapped = view.list(rowDocsTable, { node_id: nodeId })
+/** The documents the rows of a database have, or those of these rows, as far as this caller may read them. */
+export function loadRowDocs(view: ReadView, nodeId: NodeId, rowIds?: readonly string[]): ReadonlyMap<string, NodeId> {
+  const mapped = rowIds
+    ? rowIds.flatMap((row_id) => view.get(rowDocsTable, { node_id: nodeId, row_id }) ?? [])
+    : view.list(rowDocsTable, { node_id: nodeId })
   return new Map(
     mapped.flatMap(({ row_id, doc_id }) =>
       view.rowDoc(doc_id as NodeId)?.databaseId === nodeId ? [[row_id, doc_id as NodeId] as const] : [],
