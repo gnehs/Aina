@@ -1,7 +1,8 @@
 /** A page for someone who sees only part of the project: what it says of pages elsewhere is taken out. */
 import type { NodeId } from '../../core/ids'
-import { type DocBlock, EMBED_URL, type Inline, isListItem, type ListChild, parseBlock, parseEmbedUrl } from './blocks'
+import { type DocBlock, EMBED_URL, type Inline, isListItem, type ListChild, parseEmbedUrl } from './blocks'
 import { blockMarkdown } from './serialize'
+import { storedBlock } from './stored'
 
 const EMBED_URLS = new RegExp(EMBED_URL.source.slice(1, -1), 'g')
 /** No node has this id, so what names it is shown as naming nothing. */
@@ -62,16 +63,16 @@ export function withoutUnseen<R extends { readonly content: string; readonly md:
     s.replace(EMBED_URLS, (url, kind: string, target: string) => (seen(target) ? url : `aina://${kind}/${NOBODY}`))
 
   if (!/"embed"|"href"|aina:/.test(row.content)) return row
-  const parsed = parseBlock(row.content)
-  if (!parsed.ok) throw new Error('a stored block does not hold up')
-  const block = shown(parsed.block)
+  const stored = storedBlock(row.content)
+  if (!stored) throw new Error('a stored block does not hold up')
+  const block = shown(stored.block)
   return { ...row, content: urls(JSON.stringify(block)), md: urls(blockMarkdown(block)) }
 }
 
 /** The node a stored block embeds, when `withoutUnseen` would leave that embed empty; else null. */
 export function unseenEmbed(content: string, seen: (target: string) => boolean): NodeId | null {
-  const parsed = parseBlock(content)
-  if (!parsed.ok || parsed.block.type !== 'embed') return null
-  const { target } = parsed.block.props
+  const block = storedBlock(content)?.block
+  if (block?.type !== 'embed') return null
+  const { target } = block.props
   return seen(target) ? null : (target as NodeId)
 }

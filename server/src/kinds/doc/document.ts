@@ -9,9 +9,10 @@ import type { NodeId } from '../../core/ids'
 import type { NodeRow } from '../../core/nodes'
 import type { Stamped } from '../../core/table'
 import { text } from '../../core/text'
-import { type DocBlock, parseBlock } from './blocks'
+import type { DocBlock } from './blocks'
 import { keysBetween } from './positions'
-import { blockMarkdown, type Rendered } from './serialize'
+import type { Rendered } from './serialize'
+import { storedBlock } from './stored'
 import { type BlockRow, docBlocksTable } from './tables'
 
 export type { Rendered }
@@ -36,9 +37,9 @@ export function loadDoc(view: ReadView, nodeId: NodeId): Stored<Stamped<BlockRow
   return view
     .list(docBlocksTable, { node_id: nodeId })
     .map((row) => {
-      const parsed = parseBlock(row.content)
-      if (!parsed.ok) throw new Error(`doc ${nodeId}: block ${row.block_id} does not parse`)
-      return { row: { ...row, md: blockMarkdown(parsed.block) }, block: parsed.block }
+      const stored = storedBlock(row.content)
+      if (!stored) throw new Error(`doc ${nodeId}: block ${row.block_id} does not parse`)
+      return { row: { ...row, md: stored.md }, block: stored.block }
     })
     .sort(byPosition)
 }

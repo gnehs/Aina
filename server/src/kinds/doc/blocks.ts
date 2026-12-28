@@ -9,9 +9,9 @@ export * from './syntax'
 export const isListItem = (b: { type: string }): b is ListItem => LIST_TYPES.has(b.type)
 
 /** Every id in the block and its children, which must not repeat. */
-function ids(block: DocBlock | ListChild, out: string[] = []): string[] {
+export function idsOf(block: DocBlock | ListChild, out: string[] = []): string[] {
   out.push(block.id)
-  if ('children' in block) for (const c of block.children) ids(c as DocBlock | ListChild, out)
+  if ('children' in block) for (const c of block.children) idsOf(c as DocBlock | ListChild, out)
   return out
 }
 
@@ -40,7 +40,7 @@ export function checkBlock(
 ): { ok: true; block: DocBlock; json: string } | { ok: false; issues: BlockIssue[] } {
   const r = DocBlockSchema.safeParse(raw)
   if (!r.success) return { ok: false, issues: blockIssues(r.error.issues) }
-  const all = ids(r.data)
+  const all = idsOf(r.data)
   if (new Set(all).size !== all.length)
     return { ok: false, issues: [{ path: 'id', message: text.doc.issues.duplicateId }] }
   const json = JSON.stringify(r.data)

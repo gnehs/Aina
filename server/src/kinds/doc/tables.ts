@@ -2,7 +2,8 @@ import type { NodeId } from '../../core/ids'
 import { z } from '../../core/schema'
 import { defineTable, type RowRule, type RuleReader, type TableDef } from '../../core/table'
 import { text } from '../../core/text'
-import { parseBlock, parseFileUrl, plainTextOf } from './blocks'
+import { parseFileUrl, plainTextOf } from './blocks'
+import { storedBlock } from './stored'
 import { withoutUnseen } from './unseen'
 
 export type BlockRow = { node_id: string; block_id: string; pos: string; content: string; md: string }
@@ -13,23 +14,15 @@ export type BlockRow = { node_id: string; block_id: string; pos: string; content
  */
 const validBlock: RowRule<BlockRow> = ({ after }) => {
   if (!after) return null
-  const r = parseBlock(after.content)
-  if (!r.ok) return text.doc.rules.invalidBlock
-  return r.block.id === after.block_id ? null : text.doc.rules.invalidBlock
+  const stored = storedBlock(after.content)
+  if (!stored) return text.doc.rules.invalidBlock
+  return stored.block.id === after.block_id ? null : text.doc.rules.invalidBlock
 }
 
 /** Every id in each doc a write touched, with the rows it is in. One write's reader is one object. */
 const idsOfWrite = new WeakMap<RuleReader, Map<string, Map<string, string[]>>>()
 
-const idsIn = (content: string): string[] => {
-  const ids: string[] = []
-  const walk = (b: { id: string; children?: { id: string }[] }) => {
-    ids.push(b.id)
-    for (const c of b.children ?? []) walk(c)
-  }
-  walk(JSON.parse(content))
-  return ids
-}
+const idsIn = (content: string): readonly string[] => storedBlock(content)?.ids ?? []
 
 function idsInDoc(read: RuleReader, nodeId: string): Map<string, string[]> {
   const docs = idsOfWrite.get(read) ?? new Map<string, Map<string, string[]>>()
@@ -67,14 +60,14 @@ export const docBlocksTable: TableDef<BlockRow> = defineTable({
   node: (r) => r.node_id as NodeId,
   shown: (r, to) => withoutUnseen(r, (id) => to.findNode(id as NodeId) !== null),
   search: (r) => {
-    const parsed = parseBlock(r.content)
-    return parsed.ok ? plainTextOf(parsed.block) : null
+    const stored = storedBlock(r.content)
+    return stored && plainTextOf(stored.block)
   },
   files: {
     in: 'content',
     of: (r) => {
-      const parsed = parseBlock(r.content)
-      const file = parsed.ok && parsed.block.type === 'image' ? parseFileUrl(parsed.block.props.url) : null
+      const block = storedBlock(r.content)?.block
+      const file = block?.type === 'image' ? parseFileUrl(block.props.url) : null
       return file ? [{ id: file.fileId, version: file.version }] : []
     },
   },
