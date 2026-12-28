@@ -12,7 +12,7 @@
  *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-database-2.ts    when the default port is taken
  */
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { Browser, BrowserContext, Locator, Page } from 'playwright'
@@ -570,7 +570,7 @@ async function linked(port: number) {
 /** One table as a calendar, a timeline and cards, and its cells copied, pasted and undone. */
 async function viewed(port: number) {
   const d = await desk(port)
-  const { step, BASE, browser, ann, act, query, url } = d
+  const { step, BASE, browser, ann, at, act, query, url, upload } = d
   let plan = null as Awaited<ReturnType<typeof planTrip>> | null
   await step(ann.page, '一張行程表，檔案庫裡有照片', async () => {
     plan = await planTrip(d)
@@ -675,6 +675,34 @@ async function viewed(port: number) {
     await dialog.getByRole('button', { name: '關閉' }).click()
     await saved(page)
     assert((await stop(1)).類別 === '住宿', JSON.stringify(await stop(1)))
+  })
+
+  await step(ann.page, 'iPhone 的 HEIC：圖庫的封面載入小張的，檔案庫裡看得到', async () => {
+    const { page } = ann
+    const heic = new URL('../../server/src/kinds/files/smaller/fixtures/turned.heic', import.meta.url)
+    await upload('竹林.heic', [...readFileSync(heic)])
+    const { files } = await call<{ files: { id: string }[] }>(page, 'files.list', {
+      projectId: at.projectId,
+      query: '竹林',
+    })
+    await act('database.write_rows', {
+      nodeId: trip,
+      rows: [{ rowId: stops[2], cells: { 照片: [files[0]?.id] } }],
+    })
+    const shown = (img: Locator) => img.evaluate((el) => (el as HTMLImageElement).naturalWidth > 0)
+    const cover = page.locator('.db-card', { hasText: '嵐山竹林' }).locator('.db-cover img')
+    await until('the cover', () => shown(cover))
+    for (const img of await page.locator('.db-cover img').all())
+      assert((await img.getAttribute('src'))?.endsWith('?size=small'), 'a cover asks for a small picture')
+    await shot(page, 'gallery-heic')
+    await page.goto(`${BASE}/p/${at.projectId}/files`)
+    await page.getByRole('grid', { name: '檔案清單' }).getByRole('row').filter({ hasText: '竹林.heic' }).dblclick()
+    const preview = page.locator('.preview-image')
+    await until('the picture', () => shown(preview))
+    assert((await preview.getAttribute('src'))?.endsWith('?size=large'), 'the preview asks for a large one')
+    await shot(page, 'preview-heic')
+    await page.goto(url(trip))
+    await goToView(page, '圖庫版面')
   })
 
   await step(ann.page, '兩個人：各看各的版面，篩選各自獨立；正在看的被刪掉就回第一個，復原後又在', async () => {
