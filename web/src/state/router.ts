@@ -345,6 +345,20 @@ export function navigate(route: Route, { replace = false } = {}) {
   })
 }
 
+/**
+ * Where an app's frame was when the person left from inside it, kept with that step of the history, so that
+ * going back goes there.
+ */
+export function keepAppPage(path: string) {
+  if (history.state === null) history.replaceState({ appPage: path }, '')
+}
+export function keptAppPage(): string | null {
+  const state: unknown = history.state
+  return typeof state === 'object' && state !== null && 'appPage' in state && typeof state.appPage === 'string'
+    ? state.appPage
+    : null
+}
+
 /** What a handed-out address asked for has been answered here, so the page stops speaking of it. */
 export function linkAnswered() {
   if (current.name === 'node' && (current.ask || current.show)) {

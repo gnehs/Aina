@@ -1,8 +1,8 @@
 import { AinaIcon, Button, IconButton } from '@aina/ui'
 import './app/app.css'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { linkAnswered, useRoute } from '../../state/router'
-import { useWorkspace } from '../../state/workspace'
+import { keepAppPage, keptAppPage, linkAnswered, navigate, useRoute } from '../../state/router'
+import { getWorkspace, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { useDetails } from '../main/Details'
@@ -109,6 +109,25 @@ function Stage({ store, project, developer, owner }: Opened) {
   const wentBack = app.rewind && app.live?.number !== app.rewind.number ? app.rewind : null
 
   const need = needOf(connections, owner)
+
+  /** The app asked for the document of a row. Only one in a database the version on screen declares is opened. */
+  const openDoc = async (id: string, from: string) => {
+    const version = preview ?? app.versions.find((v) => v.live)
+    const declared = new Set<string>([...(version?.read ?? []), ...(version?.write ?? [])].map((n) => n.nodeId))
+    const { projectId } = store
+    const found = () => {
+      const tree = getWorkspace().trees[projectId]
+      return tree?.status === 'ready'
+        ? tree.nodes.find((n) => n.id === id && n.row && n.parentId !== null && declared.has(n.parentId))
+        : undefined
+    }
+    // The app may have made it a moment ago.
+    if (!found()) await workspace.refreshTree(projectId)
+    const doc = found()
+    if (!doc) return
+    keepAppPage(from)
+    navigate({ name: 'node', projectId, nodeId: doc.id })
+  }
   return (
     <div className="app-stage">
       {linked && ask !== undefined ? (
@@ -192,6 +211,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           alone={preview ? src : startOf(src)}
           title={title}
           own={app.ownHosts ?? []}
+          onDoc={(id, from) => void openDoc(id, from)}
         />
       ) : standing === 'template' ? (
         <Template project={project.name} title={title} auto={app.autoPublish} />
@@ -251,14 +271,25 @@ function Bar({ words, children }: { words: string; children?: ReactNode }) {
 }
 
 /** `alone`: where the same version opens by itself. */
-function Frame(p: { src: string; alone: string; title: string; own: readonly string[] }) {
+function Frame(p: {
+  src: string
+  alone: string
+  title: string
+  own: readonly string[]
+  onDoc: (id: string, from: string) => void
+}) {
   const { src, title, own } = p
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
   /** Where in the app its page is. The frame itself says so, and goes there again when it is put in anew. */
-  const [path, setPath] = useState(src)
+  const [path, setPath] = useState(() => {
+    const kept = keptAppPage()
+    return kept?.startsWith(src) ? kept : src
+  })
   const frame = useRef<HTMLIFrameElement>(null)
-  const at = useRef(src)
+  const at = useRef(path)
+  const onDoc = useRef(p.onDoc)
+  onDoc.current = p.onDoc
   const { ask, dialog } = useLeave(own, frame)
   const again = useCallback(() => {
     setPath(at.current)
@@ -273,6 +304,12 @@ function Frame(p: { src: string; alone: string; title: string; own: readonly str
       if (said.aina === 'open') return ask(said.url)
       // Aina notices by itself, and asks them to log in where they are.
       if (said.aina === 'login') return
+      if (said.aina === 'doc') {
+        // Only while the person is pressing in the app: it may not take them anywhere by itself.
+        const pressed = navigator.userActivation?.isActive && document.activeElement === frame.current
+        if (pressed) onDoc.current(said.id, at.current)
+        return
+      }
       at.current = said.path
       if (said.aina === 'load') again()
     }

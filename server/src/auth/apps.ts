@@ -181,6 +181,16 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
     return { by: 'member', session, app }
   }
 
+  /** The app as this person opens it, for one thing asked of Aina about it, with no page of the app's. */
+  function once<A extends Resolved>(
+    person: Session,
+    place: AppPlace,
+    at: (who: Session, place: AppPlace) => A | null,
+  ): Session | null {
+    const app = at(person, place)
+    return app && mintSession(person.actor, { kind: 'app', appId: app.nodeId }, app.scope)
+  }
+
   function caller(page: Page, place: AppPlace, tab: Tab | null): ServerCaller | null {
     const { holder, build, base } = page
     // A page in development was made of no version: actions/backends.ts says which program there is now.
@@ -251,6 +261,7 @@ export function createAppPages(aina: AinaDb, now: () => Date) {
 
   return {
     now: time,
+    once,
 
     /** A page of the app is about to be sent to them. null: only a person's own login opens apps, or an agent's tab. */
     open(

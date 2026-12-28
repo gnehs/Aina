@@ -19,10 +19,12 @@ export const frameAllow = 'clipboard-write'
  * What an app's frame tells the page around it. `at`: the app moved to this path. `load`: put the frame
  * in again at this path, because a page that has no origin cannot bring the person's login along itself.
  * `login`: as `load`, but nobody was logged in, as far as a page can tell that has no origin.
- * `open`: the person followed a link out of Aina.
+ * `open`: the person followed a link out of Aina. `doc`: open the document of a row, for whoever reads the app.
  */
 export type FrameMessage =
-  { readonly aina: 'at' | 'load' | 'login'; readonly path: string } | { readonly aina: 'open'; readonly url: unknown }
+  | { readonly aina: 'at' | 'load' | 'login'; readonly path: string }
+  | { readonly aina: 'open'; readonly url: unknown }
+  | { readonly aina: 'doc'; readonly id: string }
 
 /**
  * The message, if it is one; a path of it stays under `base`. Say who sent it by comparing event.source first.
@@ -32,6 +34,10 @@ export function frameMessage(data: unknown, base: string, here: string): FrameMe
   if (typeof data !== 'object' || data === null || !('aina' in data)) return null
   const { aina } = data
   if (aina === 'open') return 'url' in data ? { aina, url: data.url } : null
+  if (aina === 'doc') {
+    const id = 'id' in data ? data.id : null
+    return typeof id === 'string' && id.length <= 100 && /^[\w-]+$/.test(id) ? { aina, id } : null
+  }
   const path = 'path' in data ? data.path : null
   if ((aina !== 'at' && aina !== 'load' && aina !== 'login') || typeof path !== 'string' || path.length > 4000)
     return null

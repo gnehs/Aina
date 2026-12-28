@@ -88,6 +88,25 @@ describe('through an app', () => {
     expect((await read(place.docId)).value?.title).toBe('APP 改的')
   })
 
+  test('in its own tab, the page around it leaves only for a document this version declares', async () => {
+    await openTo(w, ann, project, app, 'members')
+    const { live } = await overview(w, ann.session, project, app)
+    const leave = (id: string, who = visitor(s, w.login(ann.id))) =>
+      who.request(`${live?.url}_aina/doc?id=${id}`, {
+        headers: { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-origin' },
+      })
+    for (const id of [book.docId, place.docId]) {
+      const res = await leave(id)
+      expect([res.status, res.headers.get('location')]).toEqual([303, `/p/${project}/n/${id}`])
+    }
+    const plain = await createNode(w, ann.session, project, 'doc', '一般文件')
+    for (const id of [hidden.docId, plain, books, 'nd_nothing']) {
+      const res = await leave(id)
+      expect([id, res.status, res.headers.get('location')]).toEqual([id, 204, null])
+    }
+    expect((await leave(book.docId, visitor(s, null))).status).toBe(204)
+  })
+
   test('someone with its public link is told nothing of them', async () => {
     await openTo(w, ann, project, app, 'link')
     const { access } = await overview(w, ann.session, project, app)

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from 'bun:test'
-import { linkDelay, linkGate, outsideLink } from './app-frame'
+import { frameMessage, linkDelay, linkGate, outsideLink } from './app-frame'
 
 const own = ['aina.example.com', 'nas.local', '[fd00::5]']
 
@@ -107,4 +107,10 @@ describe('「開啟」', () => {
     expect(shown.at(-1)).toBe(true)
     expect(delay.press()).toBe(true)
   })
+})
+
+test('a frame asks for a document by an id and nothing else', () => {
+  const read = (data: unknown) => frameMessage(data, '/app/x/', 'https://aina.test/p/1')
+  expect(read({ aina: 'doc', id: 'nd_1' })).toEqual({ aina: 'doc', id: 'nd_1' })
+  for (const id of [undefined, 1, '', '../p', 'a?b', 'x'.repeat(101)]) expect(read({ aina: 'doc', id })).toBeNull()
 })

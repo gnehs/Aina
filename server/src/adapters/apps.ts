@@ -15,7 +15,16 @@ import type { AppPages, Tab } from '../auth/apps'
 import type { Limits } from '../auth/limits'
 import type { Session } from '../core/actor'
 import { principalOf } from '../core/actor'
-import { type AppPlace, appsPath, coverAddress, installQuery, openFile, pathOf, placeAt } from '../core/app-places'
+import {
+  type AppPlace,
+  appsPath,
+  coverAddress,
+  installQuery,
+  openDocFile,
+  openFile,
+  pathOf,
+  placeAt,
+} from '../core/app-places'
 import { isAppAddress } from '../core/app-tab'
 import { coverSize } from '../core/covers'
 import { devLimits } from '../core/dev-limits'
@@ -535,6 +544,26 @@ export function createAppSite(deps: {
     return json(renderOutcome(outcome), statusOf(outcome))
   }
 
+  /**
+   * The page around an app leaves for the document of a row. It is read as the app would read it, so it has to
+   * be in a database this version declares and be the person's to see. Anything else answers with nothing,
+   * which leaves the browser on the page it is on.
+   */
+  async function rowDoc({ url, place, who }: Ask): Promise<Answer> {
+    const nodeId = url.searchParams.get('id') ?? ''
+    const person = who.login()
+    const app = person && web.at(person, place)
+    const session = person && pages.once(person, place, web.at)
+    const def = deps.registry.byName('doc.read')
+    if (!app || !session || !def)
+      return inert(new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } }))
+    const found = await deps.invoke(def, session, { projectId: app.projectId, nodeId })
+    if (!found.ok || !(found.value && typeof found.value === 'object' && 'row' in found.value))
+      return inert(new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } }))
+    const location = `/p/${app.projectId}/n/${encodeURIComponent(nodeId)}`
+    return inert(new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store' } }))
+  }
+
   async function act(
     def: ActionDef | null,
     session: Session,
@@ -579,6 +608,7 @@ export function createAppSite(deps: {
     if (!rest.startsWith(own)) return get ? document(ask) : nothing()
     if (get && rest === manifestFile) return manifest(ask)
     if (get && rest === coverAddress) return cover(ask)
+    if (get && rest === openDocFile && place.at.kind !== 'link' && !who.trial) return rowDoc(ask)
     if (get && rest === openFile) {
       const dest = request.headers.get('sec-fetch-dest')
       const page = (dest === null || dest === 'document') && mayInstall(place) && !who.trial

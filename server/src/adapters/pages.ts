@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { frameAllow, frameMessage, frameSandbox, linkDelay, linkGate, outsideLink } from '../core/app-frame'
-import { installNote, installQuery, openFile } from '../core/app-places'
+import { installNote, installQuery, openDocFile, openFile } from '../core/app-places'
 import type { Issue } from '../core/errors'
 import { passwordRules } from '../core/schema'
 import { currentLanguage } from '../core/speaking'
@@ -244,6 +244,9 @@ addEventListener('message',function(e){
   if(e.source!==frame.contentWindow)return;
   var m=read(e.data,base,location.href);if(!m)return;
   if(m.aina==='open')return ask(m.url);
+  // Only while the person is pressing in the app: it may not take them anywhere by itself. Aina answers with
+  // nothing for a document that is not theirs to see, and then this page stays.
+  if(m.aina==='doc'){if(pressed())location.assign(base+${JSON.stringify(openDocFile)}+'?id='+encodeURIComponent(m.id));return}
   // Put in by this page the login comes along, so when it is missing there too it is over: this page loads again,
   // which leads to where people log in. An app on a home screen has no button for that.
   if(m.aina==='login'&&m.path===tried)return location.reload();

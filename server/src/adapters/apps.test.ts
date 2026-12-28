@@ -735,6 +735,7 @@ describe('what an app may do', () => {
     const open = s.world.aina.registry.actions.filter((a) => a.app).map((a) => a.name)
     expect(open.sort()).toEqual([
       'apps.versions',
+      'database.add_doc',
       'database.query',
       'database.sql',
       'database.tables',

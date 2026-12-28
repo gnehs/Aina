@@ -22,6 +22,11 @@ export const openFile = '_aina/open'
 /** Under the address of a link: the picture that a chat shows beside it (docs/decisions/81). */
 export const coverAddress = '_aina/cover'
 /**
+ * Under an app's own path, with `?id=`: the page around the app asks to leave for the document of a row. It goes
+ * there when this version of the app declares the row's database, and stays where it is otherwise.
+ */
+export const openDocFile = '_aina/doc'
+/**
  * On the address of what is live: Aina asks the page around the app to offer to install it (docs/decisions/55).
  * That page takes it off the address at once.
  */
