@@ -480,7 +480,7 @@ Open the [Food map](${at.app}).
 
 ## The first time takes a while
 
-The first time you open it, the packages the screen needs and the map of all Taiwan (about 250 MB) are downloaded, so the computer Aina runs on has to be online. After that it’s quick.
+The first time you open it, the packages the screen needs and the map of all Taiwan (about 130 MB) are downloaded, so the computer Aina runs on has to be online. After that it’s quick.
 
 ## To share it
 

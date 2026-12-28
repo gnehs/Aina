@@ -755,7 +755,7 @@ export const text = {
     sample: {
       welcome: { name: '歡迎', hint: '怎麼把 AI 夥伴接上來、可以做哪些事' },
       travel: { name: '旅行', hint: '北海道行程的 APP、資料庫、旅費試算表和文件，內容是虛構的' },
-      food: { name: '美食地圖', hint: '得獎店家的地圖，示範資料是虛構的。第一次打開要連網路準備地圖，約 250 MB' },
+      food: { name: '美食地圖', hint: '得獎店家的地圖，示範資料是虛構的。第一次打開要連網路準備地圖，約 130 MB' },
     },
     addingSample: '建立中…',
   },
