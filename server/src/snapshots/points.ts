@@ -70,11 +70,9 @@ export function ingest(points: Db, id: string, file: string, pageSize: number, p
       }
       const z = Bun.zstdCompressSync(page, { level: 3 })
       const [codec, data] = z.length < page.length ? [ZSTD, z] : [RAW, page]
-      const row = points.get<{ id: number }>('INSERT INTO chunk (hash, codec, data) VALUES (?, ?, ?) RETURNING id', [
-        hash,
-        codec,
-        data,
-      ])
+      points.run('INSERT INTO chunk (hash, codec, data) VALUES (?, ?, ?)', [hash, codec, data])
+      // Not RETURNING: SQLite then keeps a copy of every 64 KiB page the insert touches, to be able to take it back.
+      const row = points.get<{ id: number }>('SELECT last_insert_rowid() AS id')
       if (!row) throw new Error('chunk insert returned nothing')
       manifest[p++] = row.id
     }
