@@ -1203,7 +1203,7 @@
     }
     & > .aina-image:first-child {
       min-width: 0;
-      max-width: 280px;
+      max-width: 208px;
     }
     &:has(> .aina-image:first-child) > :last-child {
       align-self: center;

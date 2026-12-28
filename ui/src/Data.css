@@ -433,9 +433,6 @@
       justify-self: stretch;
     }
   }
-  .aina-detail > :is(.aina-divider, .aina-divider + *) {
-    margin-top: 14px;
-  }
   .aina-item-value[data-hour] {
     font-variant-numeric: proportional-nums;
   }

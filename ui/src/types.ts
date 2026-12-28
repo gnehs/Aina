@@ -313,7 +313,7 @@ export type GridProps = {
    * split 是兩樣東西左窄右寬：左邊 Stat 右邊圖表，左邊 Image 右邊 Stack。寬度不夠會自己上下排，手機上是一欄。
    */
   size?: 'small' | 'large' | 'split'
-  /** 手機上排幾欄，沒給是一欄。2 給短的小數字卡（Stat）、小卡片和左圖右字的 split，3 只給海報、封面這種直的小圖。圖表和長內容不要用。 */
+  /** 手機上排幾欄，沒給是一欄。2 給短的小數字卡（Stat）、小卡片和左圖右字的 split，3 給海報、封面這種直的小圖，或三個很短的 Stat。圖表和長內容不要用。 */
   phoneColumns?: 2 | 3
   children: ReactNode
 }

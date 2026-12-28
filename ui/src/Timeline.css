@@ -463,4 +463,12 @@
   :root[data-aina-look="tool"] .aina-event-actions {
     margin-block: -10px;
   }
+  /* A picture stands as far from every side, and names beside pictures begin at one height. */
+  :root[data-aina-look="tool"] .aina-event-body:has(> .aina-event-mark .aina-image) {
+    padding: calc(14px * var(--aina-loose));
+    & > .aina-event-main {
+      align-self: start;
+      padding-top: 4px;
+    }
+  }
 }

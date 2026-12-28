@@ -5,8 +5,6 @@ import {
   ButtonLink,
   Card,
   DateBar,
-  DetailList,
-  DetailRow,
   Divider,
   Grid,
   List,
@@ -25,18 +23,16 @@ const days = ['2026-04-01', '2026-04-02', '2026-04-03', '2026-04-04', '2026-04-0
 export function Trip() {
   const [day, setDay] = useState('2026-04-03')
   return (
-    <Page title="京都車站">
+    <Page title="京都五天">
       <DateBar label="日期" dates={days} value={day} onChange={setDay} />
       <Card main>
-        <Grid size="large">
-          <Stat main label="接下來" value="18:00 車站拉麵街" meta="晚餐，17:50 出門，走路 8 分鐘" />
-          <DetailList>
-            <DetailRow label="訂位">4 人</DetailRow>
-            <DetailRow label="代號">K-27</DetailRow>
-            <DetailRow label="最後點餐">20:30</DetailRow>
-          </DetailList>
-        </Grid>
+        <Stat main label="接下來" value="18:00 車站拉麵街" meta="晚餐，17:50 出門，走路 8 分鐘" />
         <Divider />
+        <Grid phoneColumns={3}>
+          <Stat label="訂位" value="4 人" />
+          <Stat label="代號" value="K-27" />
+          <Stat label="最後點餐" value="20:30" />
+        </Grid>
         <ButtonLink variant="primary" href="#map">
           打開地圖
         </ButtonLink>
@@ -45,7 +41,7 @@ export function Trip() {
         <Timeline label="今天" now="12:40">
           <TimelineItem time="09:00" until="09:40" title="搭巴士去水族館" />
           <TimelineItem time="12:00" until="15:00" title="京都水族館" meta="先看企鵝，再看海豚表演" />
-          <TimelineItem time="18:00" title="晚餐" actions={<Badge tone="accent">接下來</Badge>} />
+          <TimelineItem time="18:00" title="晚餐，車站拉麵街" actions={<Badge tone="accent">接下來</Badge>} />
           <TimelineItem time="20:30" title="車站大樓看夜景" meta="天台開到 23:00" />
         </Timeline>
       </Section>

@@ -58,13 +58,13 @@ const unknown = [
 export function Shows() {
   const [list, setList] = useState<'want' | 'seen'>('want')
   return (
-    <Page title="追劇清單" actions={<Button variant="primary">幫我挑一部</Button>}>
+    <Page title="追劇清單" actions={<Button>幫我挑一部</Button>}>
       <SegmentedControl
         label="清單"
         value={list}
         onChange={setList}
         options={[
-          { value: 'want', label: '想看 7' },
+          { value: 'want', label: '想看 10' },
           { value: 'seen', label: '看過 15' },
         ]}
       />
@@ -74,8 +74,8 @@ export function Shows() {
             <Image src={poster('咖啡店', '#4b2e12', 'cup')} alt="" ratio="2/3" />
             <Stack>
               <Stat main label="今晚 21:00，第 3 集" value="巷口咖啡店" meta="公共頻道，播到 2 月 7 日" />
-              <Progress label="看到第 2 集" value={17} detail="共 12 集" />
-              <Button>第 3 集看完了</Button>
+              <Progress label="看到第 1 集" value={8} detail="共 12 集" />
+              <Button variant="primary">第 2 集看完了</Button>
             </Stack>
           </Grid>
         </Card>

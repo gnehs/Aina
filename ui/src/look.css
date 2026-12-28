@@ -127,7 +127,8 @@
     & .aina-main .aina-block:not(.aina-block *) {
       border: 0;
       border-radius: var(--aina-radius-xl);
-      background: var(--aina-paper);
+      /* In the dark a block is told from the ground by being lighter, and by nothing else. */
+      background: light-dark(var(--aina-paper), color-mix(in oklab, #ffffff 4%, var(--aina-paper)));
     }
   }
   :root[data-aina-look] {

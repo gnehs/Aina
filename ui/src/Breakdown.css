@@ -92,19 +92,19 @@
       background: color-mix(in oklab, var(--aina-ink) var(--aina-shade), var(--aina-paper));
     }
     &[data-shade="1"] {
-      --aina-shade: 74%;
+      --aina-shade: 60%;
     }
     &[data-shade="2"] {
-      --aina-shade: 54%;
+      --aina-shade: 46%;
     }
     &[data-shade="3"] {
-      --aina-shade: 38%;
+      --aina-shade: 34%;
     }
     &[data-shade="4"] {
-      --aina-shade: 26%;
+      --aina-shade: 25%;
     }
     &[data-shade="5"] {
-      --aina-shade: 16%;
+      --aina-shade: 18%;
     }
   }
   :root[data-aina-look="tool"] .aina-main .aina-breakdown:not(.aina-block *) {

@@ -70,4 +70,18 @@
       min-height: 44px;
     }
   }
+  /* As tall as the field or the button beside it. */
+  @media (pointer: coarse) {
+    :root[data-aina-look="tool"] .aina-head .aina-segments {
+      --aina-grow: 0px;
+      margin-block: 0;
+      padding: 2px;
+      min-height: 44px;
+      border-radius: 10px;
+      background-clip: border-box;
+      & > * {
+        margin-inline: 0;
+      }
+    }
+  }
 }

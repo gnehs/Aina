@@ -1,4 +1,5 @@
 import {
+  AinaIcon,
   Aside,
   BarChart,
   Button,
@@ -22,7 +23,12 @@ import {
 } from '@aina/ui'
 import { useState } from 'react'
 
-const kinds: Record<string, ColorName> = { 超商: 'teal', 吃飯: 'orange', 玩樂: 'pink', 電信: 'red' }
+const kinds: Record<string, { color: ColorName; icon: string }> = {
+  超商: { color: 'teal', icon: 'shop' },
+  吃飯: { color: 'orange', icon: 'chef-hat' },
+  玩樂: { color: 'pink', icon: 'ticket' },
+  電信: { color: 'blue', icon: 'smartphone' },
+}
 const receipts = [
   { id: 'a', on: '2026-12-27', shop: '巷口超商', what: '米漿', kind: '超商', cost: 45 },
   { id: 'b', on: '2026-12-27', shop: '小山食堂', what: '兩人晚餐', kind: '吃飯', cost: 1280 },
@@ -49,7 +55,9 @@ export function Receipts() {
   )
   const shown = receipts.filter((r) => !kind || r.kind === kind)
   const row = receipts.find((r) => r.id === at)
-  const sum = months.find((m) => m.月份 === month)?.金額 ?? 0
+  const nth = months.findIndex((m) => m.月份 === month)
+  const sum = months[nth]?.金額 ?? 0
+  const before = months[nth - 1]?.金額
   return (
     <Page
       width="wide"
@@ -76,14 +84,14 @@ export function Receipts() {
             label={`${Number(month.slice(5))} 月花了`}
             value={sum}
             format="money"
-            meta={`一天 ${money(Math.round(sum / 30))}`}
+            meta={before ? `比上個月${sum > before ? '多' : '少'} ${money(Math.abs(sum - before))}` : undefined}
           />
           <BarChart title="每個月" data={months} x="月份" y="金額" format="money" main={month} onPick={setMonth} />
         </Grid>
       </Card>
       <FilterBar
         label="分類"
-        options={Object.entries(kinds).map(([value, color]) => ({ value, color }))}
+        options={Object.entries(kinds).map(([value, { color }]) => ({ value, color }))}
         value={kind}
         onChange={setKind}
       />
@@ -95,7 +103,11 @@ export function Receipts() {
               .map((r) => (
                 <ListItem
                   key={r.id}
-                  icon={<Tile color={kinds[r.kind] ?? 'gray'}>{r.shop[0]}</Tile>}
+                  icon={
+                    <Tile color={kinds[r.kind]?.color ?? 'gray'}>
+                      <AinaIcon name={kinds[r.kind]?.icon ?? 'bill'} />
+                    </Tile>
+                  }
                   title={r.shop}
                   meta={r.what}
                   value={money(r.cost)}
@@ -110,7 +122,7 @@ export function Receipts() {
         {row ? (
           <Detail title={row.shop} description="12 月 27 日 19:44" onClose={() => setAt(null)}>
             <DetailList>
-              <DetailRow label={row.what}>{money(row.cost + 25)}</DetailRow>
+              <DetailRow label={`${row.what} × 2`}>{money(row.cost + 25)}</DetailRow>
               <DetailRow label="第 2 件折扣">{money(-25)}</DetailRow>
               <DetailRow label="合計" strong>
                 {money(row.cost)}

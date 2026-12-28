@@ -452,8 +452,14 @@
       --aina-text-figure: calc(44px * var(--aina-scale));
     }
     .aina-stat-value small {
-      font-size: 0.5em;
+      font-size: 0.6em;
       font-weight: 600;
+    }
+    .aina-stat[data-main] small {
+      font-size: 0.5em;
+    }
+    .aina-stat[data-main] small[data-side="before"] {
+      font-size: 1em;
     }
     .aina-stat-value small[data-side="before"] {
       font-size: 1em;
@@ -540,6 +546,17 @@
     color: var(--aina-ink-muted);
     & > .aina-icon-button {
       margin-block: -6px;
+    }
+  }
+  :root[data-aina-look] {
+    /* The icon and not the square around it ends where the bars do. */
+    .aina-chart > figcaption > .aina-icon-button {
+      margin-inline-end: -5px;
+    }
+    /* A name read as large as a number: what is said over it is the hour it is on, or whose it is. */
+    .aina-stat[data-main]:has(> [data-said="words"]) > .aina-stat-label {
+      font-weight: 600;
+      color: color-mix(in oklab, var(--aina-mark) 82%, var(--aina-ink));
     }
   }
 }

@@ -117,8 +117,10 @@ export function Plot({
     return { said, half, at: c, x: Math.max(half, Math.min(width - half, c)) }
   })
   const own = picked === undefined ? undefined : all[picked]
-  // The one to look at always has its name, and those with no room beside it go without.
-  const dates = own ? [...spaced(all).filter((d) => Math.abs(d.x - own.x) >= d.half + own.half + 6), own] : spaced(all)
+  const even = spaced(all)
+  // The one to look at always has its name, and the others keep as far from it as from each other.
+  const step = (even[1]?.at ?? 0) - (even[0]?.at ?? 0)
+  const dates = own ? [...even.filter((d) => Math.abs(d.at - own.at) > step - 1), own] : even
 
   const tipAt = shown === null ? 0 : (centers[shown] ?? 0)
   return (

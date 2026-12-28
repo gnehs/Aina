@@ -310,4 +310,11 @@
       background: var(--aina-line-strong);
     }
   }
+  :root[data-aina-look="tool"] .aina-dialog-body .aina-button:not([data-variant="primary"], [data-variant="ghost"], :disabled, [aria-disabled]) {
+    border-color: transparent;
+    background: var(--aina-trough);
+    &:active {
+      background: var(--aina-press);
+    }
+  }
 }

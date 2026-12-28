@@ -131,4 +131,7 @@
       }
     }
   }
+  :root[data-aina-look="tool"] .aina-details > [data-strong]:last-child {
+    padding-bottom: 0;
+  }
 }

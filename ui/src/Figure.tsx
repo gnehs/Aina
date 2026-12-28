@@ -21,7 +21,8 @@ export function Lead({ children }: { children: string }) {
  * between them stays in the text, for whoever copies it or hears it, and the margin is what shows.
  */
 export function Figure({ children }: { children: string }) {
-  if (!/\d/.test(children)) return children
+  // A code such as K-27 is one word, and has no unit.
+  if (!/\d/.test(children) || /^[A-Za-z][\w-]*$/.test(children)) return children
   const parts = children.split(/([\d.,:/+−-]*\d[\d.,:/+−-]*)/).filter((p) => p.trim())
   return parts.map((part, i) => {
     if (/\d/.test(part)) return i === 0 && part.startsWith('1') ? <Lead key="lead">{part}</Lead> : clock(part)
