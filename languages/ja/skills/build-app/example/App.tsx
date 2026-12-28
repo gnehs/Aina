@@ -20,6 +20,9 @@ import {
   Page,
   Select,
   Stack,
+  Stat,
+  Tile,
+  type TileProps,
   toast,
 } from '@aina/ui'
 import { Plus, Trash2 } from 'lucide-react'
@@ -28,6 +31,8 @@ import { useEffect, useState } from 'react'
 const library = 'nd_…'
 const books = database(library).table('本')
 const states = ['読みたい', '読書中', '読了']
+// 左の色でステータスがわかるので、目で追うだけで見分けられます。
+const colors: Record<string, TileProps['color']> = { 読みたい: 'gray', 読書中: 'orange', 読了: 'teal' }
 const newestFirst: QueryOptions = { sort: [{ column: '読了日', direction: 'desc' }], limit: 500 }
 
 const today = () => new Date().toLocaleDateString('sv')
@@ -94,6 +99,7 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
   const move = (to: string) => save(books.update(row.rowId, { ステータス: to, 読了日: to === '読了' ? today() : null }))
   return (
     <ListItem
+      icon={<Tile color={colors[String(ステータス)] ?? 'gray'}>{name.slice(0, 1)}</Tile>}
       title={name}
       meta={[著者, ステータス === '読書中' && `第${chapter}章まで`, 読了日 && `${読了日}に読了`]
         .filter(Boolean)
@@ -160,6 +166,14 @@ export function App() {
         )}
         {data && data.total > 0 && (
           <>
+            <Stat
+              main
+              label="今年読んだ本"
+              value={
+                data.rows.filter((row) => String(row.cells['読了日'] ?? '').startsWith(today().slice(0, 4))).length
+              }
+              format={(n) => `${n}冊`}
+            />
             <FilterBar label="ステータス" data={data} column="ステータス" value={state} onChange={setState} />
             {found.length === 0 && <EmptyState title={`「${state}」の本はありません`} />}
             <List label="読書リスト">

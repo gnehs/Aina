@@ -57,31 +57,31 @@
     "": "c8a3a2e4.4ad0a41b"
   },
   "languages/en/server/src/apps/agents-guide.md": {
-    "": "e54f9537.5f7d12cf"
+    "": "a9c1a304.2f690e45"
   },
   "languages/en/skills/app-data/SKILL.md": {
     "": "4876b7d5.486f934b"
   },
   "languages/en/skills/app-ui/SKILL.md": {
-    "": "12b59864.f6492e3a"
+    "": "0028d1aa.6c9e4034"
   },
   "languages/en/skills/app-ui/maps.md": {
     "": "0b644024.ea1e8b92"
   },
   "languages/en/skills/app-ui/restyle.md": {
-    "": "9870a79f.a5995dcf"
+    "": "7d900b88.854e51ba"
   },
   "languages/en/skills/build-app/SKILL.md": {
-    "": "a16f87c0.deb4121d"
+    "": "73a8f997.e1687195"
   },
   "languages/en/skills/build-app/example/App.tsx": {
-    "": "22be8c9d.f9864147"
+    "": "3c48166f.6444882c"
   },
   "languages/en/skills/build-app/example/aina.json": {
     "": "305f9f8a.dec12f62"
   },
   "languages/en/skills/debug-app/SKILL.md": {
-    "": "41198495.c938567d"
+    "": "f09fe5d9.6ce15115"
   },
   "languages/en/skills/draw-picture/SKILL.md": {
     "": "f1b56082.aa88e3f9"
@@ -99,7 +99,7 @@
     "": "1704b8c8.b8cd8560"
   },
   "languages/en/ui/examples/budget.tsx": {
-    "": "670d8fb8.bfacf351"
+    "": "a403839f.fcc22bff"
   },
   "languages/en/ui/examples/map.tsx": {
     "": "f74015fd.934595e0"
@@ -111,31 +111,31 @@
     "": "c8a3a2e4.2c870728"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
-    "": "e54f9537.4a841a73"
+    "": "a9c1a304.606c3590"
   },
   "languages/ja/skills/app-data/SKILL.md": {
     "": "4876b7d5.77577b04"
   },
   "languages/ja/skills/app-ui/SKILL.md": {
-    "": "12b59864.16fe2a54"
+    "": "0028d1aa.5aaa30e3"
   },
   "languages/ja/skills/app-ui/maps.md": {
     "": "0b644024.56a6df46"
   },
   "languages/ja/skills/app-ui/restyle.md": {
-    "": "9870a79f.711f950c"
+    "": "7d900b88.7f764276"
   },
   "languages/ja/skills/build-app/SKILL.md": {
-    "": "a16f87c0.2c151fb0"
+    "": "73a8f997.2efe4fa9"
   },
   "languages/ja/skills/build-app/example/App.tsx": {
-    "": "22be8c9d.d54a5352"
+    "": "3c48166f.54f8e3e9"
   },
   "languages/ja/skills/build-app/example/aina.json": {
     "": "305f9f8a.110d4b50"
   },
   "languages/ja/skills/debug-app/SKILL.md": {
-    "": "41198495.e5276954"
+    "": "f09fe5d9.ae470e45"
   },
   "languages/ja/skills/draw-picture/SKILL.md": {
     "": "f1b56082.ff56ff8e"
@@ -153,7 +153,7 @@
     "": "1704b8c8.61e69224"
   },
   "languages/ja/ui/examples/budget.tsx": {
-    "": "670d8fb8.b18d26ba"
+    "": "a403839f.94ae7232"
   },
   "languages/ja/ui/examples/map.tsx": {
     "": "f74015fd.0d654d97"

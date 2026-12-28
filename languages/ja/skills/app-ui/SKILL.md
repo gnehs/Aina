@@ -27,12 +27,12 @@ description: アプリの画面の作り方。使えるコンポーネント、�
 | 招待やイベント：パーティー、展覧会、参加申し込み | `poster` |
 
 - 迷ったら`tool`にします。
-- 1つの画面で多くのデータを見比べるなら、`"density": "compact"`を加えます。内容が少なく、ゆっくり見るものは`roomy`です。それ以外は書きません。
+- `density`は、ふだんは書きません。メインの画面が、列ごとに数字を見比べる`Table`のときだけ、`"density": "compact"`を加えます。データが多いことは理由になりません。内容が少なく、ゆっくり見るものは`roomy`です。
 - `story`と`poster`でメインの画像があれば、`Page`の`cover`に入れます。合う画像がなければ入れません。関係のない画像で埋めないでください。
 
 ## 以前のアプリを新しいスタイルにする
 
-ビルドで`aina.json`に`look`がないと言われたとき、またはユーザーに新しい見た目にするよう頼まれたときに行います。`look`を1行加えるだけでは足りません。すべての画面を今のコンポーネントで書き直します。画面が変わることを先にユーザーに伝え、付属の[restyle.md](restyle.md)のとおりに進めてください：
+ビルドで`aina.json`に`look`がないと言われたとき、またはユーザーに新しい見た目にするよう頼まれたときに行います。`look`を1行加えるだけでは足りません。付属の[restyle.md](restyle.md)のとおりに進めてください：
 
 ```json read_skill
 { "skill": "app-ui", "file": "restyle.md" }
@@ -45,19 +45,17 @@ description: アプリの画面の作り方。使えるコンポーネント、�
 | ある種類、状態、場所のものだけを見る | `FilterBar`。選択肢がいくら多くても1行に収まる |
 | 続いた日付から、1日ずつ見る | `DateBar`。最初は自動で今日が選ばれる |
 | 同じデータの見せ方を切り替える | 2〜4種類なら`SegmentedControl`。中身がまるごと違うなら`Tabs` |
-| 時間の順に並べる予定や記録 | `Timeline`。時刻は`time`に渡す |
+| 日付のある記録：支出、レシート、予約 | 1日ごとに`Section date`を1つ置き、中に`List`を入れる。「見つけやすくする」を参照 |
+| 1日の中で時刻の順に並べる予定 | `Timeline`。時刻は`time`に渡す |
 | たくさんの写真 | `Gallery`。拡大と前後の移動は対応済み |
 | 横に並べて見せる写真やおすすめのカード | `Carousel`。全部を見せたいなら`Grid` |
-| 1枚の画像 | `Image` |
-| 人の一覧：メンバー、支払った人、予約した人 | どの名前の前にも`Avatar`を置く。`ListItem`の`icon`か、表の最初の列に入れる |
-| 50件を超える一覧 | 最初は50件だけ表示し、下に`LoadMore`を置く。書き方は下にある |
+| 人の一覧：メンバー、支払った人、予約した人 | どの名前の前にも`Avatar`を置く |
+| 50件を超える一覧 | 最初は50件だけ表示し、下に`LoadMore`を置く |
 | 一覧の中で数を直接変える | `NumberStepper`に`onSave`を付け、`ListItem`の`actions`に入れる |
-| 1人分、1件の注文の中に、いくつもの品目がある | 1件を1枚の`Card`にし、中は`DetailList`で1品目1行、最後に合計。小さな文字で1行につなげない |
-| 1件の明細、小計、送信前の確認 | `DetailList`。件数が多ければ`Table` |
-| 1件ずつ続けて明細を見る | `ListItem`や`Table`の行を押したときに`Detail`を置き、`Aside`で包む。広い画面では一覧の横に並ぶ |
-| 今どのステップか | `Steps` |
+| 1人分、1件の注文の中に、いくつもの品目がある | 10件までは1件を1枚の`Card`にし、中は`DetailList`で1品目1行、最後に合計。それより多ければ`List`に名前と合計だけを並べ、押したら明細を見せる |
+| 1件の明細、小計、送信前の確認 | `DetailList`。入れるのは1件だけ。件数が多ければ`List` |
+| 1件ずつ続けて明細を見る | `ListItem`や`Table`の行を押したときに`Detail`を置き、`Aside`で包む。その行には`current`を付ける。広い画面では一覧の横に並ぶ |
 | 何種類もの項目を入力する：予約、参加申し込み、申請 | ステップに分け、1つのステップでは1種類だけを聞く。最後のステップで、`DetailList`に全部を表示する。上に`Steps`を置く |
-| 全員が読むわけではない長い文章 | `Collapsible` |
 | 小さなラベル、小見出し | `Badge`、`Section`。自作しない |
 
 フォームの中では：
@@ -69,51 +67,48 @@ description: アプリの画面の作り方。使えるコンポーネント、�
 | 1日 | `DateInput` |
 | いつからいつまで | `DateRangeInput`を1つ。`DateInput`を2つ並べない。2つの欄の名前は`startLabel`と`endLabel`で変えられる |
 | 数量、人数 | `NumberStepper`。金額は`Input`に`inputMode="decimal"`を付ける |
-| 評価の点数 | `Rating`。フォームの外では`onSave`を使い、押したらすぐ保存する |
 
-**絞り込みに`Button`を並べないでください。** スマートフォンでは何行にも折り返し、操作なのか絞り込みなのかも区別できません。
+**絞り込みに`Button`を並べないでください。** スマートフォンでは何行にも折り返し、操作なのか絞り込みなのかも区別できません。`DateBar`と一緒に使うときは、`FilterBar`に`options`を渡します。`data`を渡すと、すべての日を合わせた件数が表示されます。絞り込める一覧では、一度に500件を読み取り、絞り込んでから切り出します。逆にすると、まだ表示していないものが漏れます。書き方は`build-app`のサンプルにあります。
 
-日付と絞り込みを一緒に使うときは、`FilterBar`に`options`を渡します。`data`を渡すと、選んだ日ではなく、すべての日を合わせた件数が表示されてしまいます：
+## 見つけやすくする
 
-```tsx
-import type { Row } from '@aina/sdk'
-import { DateBar, FilterBar, Stack } from '@aina/ui'
-import { useState } from 'react'
+画面を書く前に、何を探しに開く画面か、何でグループに分けるか、各行を何で見分けるかを決めます。
 
-export function Bookings({ rows }: { rows: Row[] }) {
-  const [day, setDay] = useState('')
-  const [kind, setKind] = useState<string | null>(null)
-  const shown = rows.filter((r) => r.cells['日付'] === day && (!kind || r.cells['メニュー'] === kind))
-  return (
-    <Stack>
-      <DateBar label="日付" dates={rows.map((r) => r.cells['日付'])} value={day} onChange={setDay} />
-      <FilterBar label="メニュー" options={['カット', 'カラー']} value={kind} onChange={setKind} />
-      {shown.length}件
-    </Stack>
-  )
-}
-```
-
-一覧を絞り込めるようにするときは、一度に500件を読み取り、画面で絞り込んでから切り出します。こうすると、まだ表示していないものも絞り込みから漏れません：
+1. **いちばん大きいものは1つだけ。** 数字を探すなら`<Stat main>`、次の用事（次の電車、放送中の番組）を探すなら`<Card main label="次の予定" value="18:00" title="夕食">`を使います。どちらか1つを、1つの画面に1回だけです。ほかの数字は普通の`Stat`で、3つまでにします。
+2. **先にグループに分けてから並べる。** 日付のあるものは、1日ごとに`<Section date="2026-04-01">`を置きます。新しい日が先で、これからの予定なら近い日が先です。行の中に日付は書きません。日付がなければ、ステータスやカテゴリで分けます。グループの間は余白で区切り、線や枠を足さないでください。
+3. **1行に入れるのは4つだけ。** 左に`icon`、人が見てわかる名前を`title`、小さな文字1行を`meta`、知りたい数字か時刻を右の`value`に入れます。`icon`は、人なら`Avatar`、ほかは`Tile`で、1文字と色です。同じカテゴリはいつも同じ色にし、`FilterBar`の選択肢にも同じ`color`を渡します。ほかの項目は、押したときに`Detail`で見せます。
+4. **`Table`は、2つ以上の列の数字を縦に見比べるデータだけに使う。** たとえば、月ごとの収入と支出です。どの2列を比べるのか言えなければ、`List`にします。
 
 ```tsx
 import type { Row } from '@aina/sdk'
-import { FilterBar, List, ListItem, LoadMore, Stack } from '@aina/ui'
-import { useState } from 'react'
+import { formatNumber, List, ListItem, Section, Stack, Stat, Tile, type TileProps } from '@aina/ui'
 
-export function Books({ rows }: { rows: Row[] }) {
-  const [state, setState] = useState<string | null>(null)
-  const [count, setCount] = useState(50)
-  const found = rows.filter((r) => !state || r.cells['ステータス'] === state)
+const colors: Record<string, TileProps['color']> = { 食費: 'orange', 交通費: 'teal', 宿泊費: 'indigo' }
+
+/** rowsは日付の新しい順に並べ、50件に切り出したもの。monthはsql()で合計したもの。 */
+export function Expenses({ rows, month }: { rows: Row[]; month: number | null }) {
+  const dayOf = (r: Row) => String(r.cells['日付'] ?? '')
   return (
     <Stack>
-      <FilterBar label="ステータス" data={{ columns: ['ステータス'], rows }} column="ステータス" value={state} onChange={setState} />
-      <List label="本">
-        {found.slice(0, count).map((r) => (
-          <ListItem key={r.rowId} title={String(r.cells['タイトル'] ?? '')} />
-        ))}
-      </List>
-      <LoadMore shown={Math.min(count, found.length)} total={found.length} onLoadMore={() => setCount(count + 50)} />
+      <Stat main label="今月の支出" value={month} format="money" />
+      {[...new Set(rows.map(dayOf))].map((day) => (
+        <Section key={day} {...(day ? { date: day } : { title: '日付なし' })}>
+          <List label={day || '日付なし'}>
+            {rows.filter((r) => dayOf(r) === day).map((r) => {
+              const kind = String(r.cells['カテゴリ'] ?? 'その他')
+              return (
+                <ListItem
+                  key={r.rowId}
+                  icon={<Tile color={colors[kind] ?? 'gray'}>{kind.slice(0, 1)}</Tile>}
+                  title={String(r.cells['名前'] ?? '')}
+                  meta={kind}
+                  value={formatNumber(Number(r.cells['金額'] ?? 0), 'money')}
+                />
+              )
+            })}
+          </List>
+        </Section>
+      ))}
     </Stack>
   )
 }
@@ -123,16 +118,13 @@ export function Books({ rows }: { rows: Row[] }) {
 
 ほとんどの人はスマートフォンで開きます。まず幅390pxで考えてください。
 
-- 開いてすぐ目に入るところに、いちばん知りたい数字または一覧と、いちばんよく行う操作を置きます。家計簿なら、支出の合計と「支出を追加」です。
 - いちばんよく行う操作は、`Page`の`actions`に`variant="primary"`で置きます。1つの画面に1つだけです。
 - フォームは`Dialog`に入れ、押したときだけ開きます。閉じると入力は消えるので、自分でリセットする必要はありません。予想できるものは先に入れておきます：今日の日付、前回使ったカテゴリ、選択肢が1人しかいないときのその人。
 - 人に読んでもらう説明、ルール、注意は、画面に表示します。`readDoc()`でドキュメントから読み込んでください。「ドキュメントをご覧ください」とは書きません。アプリを開いた人に、そのドキュメントが見えるとは限らないからです。
 - 選んだ条件に合うものを探す画面（おすすめ、マッチング、手元の材料で作れるもの）では、1つでも条件に合えば表示し、合う数が多い順に並べ、それぞれに何が足りないかを書きます。「足りないのは1つか2つまで」のような線引きはしないでください。選んだ条件が少ないと、何も表示されなくなります。
 - ステップに分けたときは、送信したあとに完了画面を表示したままにします。何を保存したかを書き、「続けて入力」のボタンを置いてください。`toast()`だけだと、見逃した人がもう一度送信します。
 - めったに変えないもの（メンバー、為替レート、設定）は別のページに置き、`Nav`で切り替えます。
-- `Table`を使うのは、いくつもの列の数字を見比べるときだけです。ほかの一覧には`List`を使います。1行が1人を表すとき（メンバー、注文、分担）は、`icon`に`<Avatar name={…} />`を渡します。行が多いときは、日付やカテゴリごとに`Section`に分け、それぞれに小計を付けてください。
-- 数字には`Stat`を使い、いくつもあるときは`<Grid phoneColumns={2}>`に入れます。大きさを比べるなら`BarChart`、変化を見るなら`LineChart`です。グラフには、`useRows()`と`sql()`の結果をそのまま渡せます。
-- いちばん知りたい金額と時刻は、`title`、`time`、`Stat`のどれかに入れます。灰色の小さな文字になる`meta`には入れないでください。
+- `Stat`がいくつもあるときは、`<Grid phoneColumns={2}>`に入れます。大きさを比べるなら`BarChart`、変化を見るなら`LineChart`です。棒を押してその月を見られるようにするなら`onPick`を使い、選んだ棒を`main`に渡します。
 - 自分で組んだレイアウトでは、長い文字に`min-width: 0`と`overflow-wrap: anywhere`を付けます。
 
 ## どの画面にも必要な状態
@@ -147,11 +139,9 @@ export function Books({ rows }: { rows: Row[] }) {
 | 読み取りのみ | `canWrite`が`false`なら、書き込みのボタンを表示しない |
 | 削除 | `ConfirmDialog`で、どれを削除するのかを書く |
 
-## エラーも出ずにブロックされるもの
+## エラーは出ないが、動かないもの
 
-- `<style>`タグとCSS-in-JSは効きません。スタイルはCSSファイルに書いてimportします。Reactの`style={{ }}`は使えます。
-- 位置情報、カメラ、マイクは使えません。ユーザーに頼まれたら、先に「できない」と伝えてください。動かないものを作らないでください。
-- 外部の画像と外部のAPIは、先に宣言が必要です。方法は、リポジトリの`AGENTS.md`の「外部サイトへの接続」にあります。地図は外部サイトが不要です。付属の[maps.md](maps.md)を見てください。
+- 位置情報、カメラ、マイクは使えません。ユーザーに頼まれたら、先に「できない」と伝えてください。
 - 状態を更新する関数の中で`e.currentTarget`を読まないでください。そのときにはもう`null`になっていて、画面全体が真っ白になります。先に`const { value } = e.currentTarget`と取り出し、`value`を使います。
 
 ## 文章
@@ -168,7 +158,11 @@ export function Books({ rows }: { rows: Row[] }) {
 
 ## pushの前に、コードを見て確認する
 
+- どの画面も、いちばん大きいものが何かを言えて、それが1つだけである。
+- 日付のある一覧は`Section date`で分けてある。どの`ListItem`にも`icon`があり、知りたい数字は`meta`ではなく`value`に入っている。
+- どの`Table`も、どの2列を比べるのかを言える。
 - 画面に出る人の名前の前には、すべて`Avatar`がある。
-- 50件を超えることがある`List`は、すべて切り出してあり、下に`LoadMore`がある。一度に500件を表示すると、スマートフォンでは動きが重くなる。
-- 絞り込みは`FilterBar`、期間は`DateRangeInput`、数量と人数は`NumberStepper`を使っている。ほかの部品を組み合わせて代用していない。
-- 短い数字のカードは`<Grid phoneColumns={2}>`に入れてある。
+- 50件を超えることがある`List`は、すべて切り出してあり、下に`LoadMore`がある。
+- 絞り込みは`FilterBar`、期間は`DateRangeInput`、数量と人数は`NumberStepper`を使っている。
+
+pushしたら、スマートフォンとパソコンの大きさのスクリーンショットを見ます。最初に目に入るものが、人の探しているものでなければ、「見つけやすくする」に戻って直してください。

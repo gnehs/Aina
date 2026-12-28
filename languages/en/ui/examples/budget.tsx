@@ -35,9 +35,9 @@ export function Budget() {
     <Page title="Trip budget" width="wide">
       <Stack>
         {problem ? <Notice tone="danger">{problem.message}</Notice> : null}
-        <Grid>
+        <Stat main label="Left to spend" value={plan.data && spent && allowed - total} format="money" />
+        <Grid phoneColumns={2}>
           <Stat label="Total spent" value={spent && total} format="money" />
-          <Stat label="Left to spend" value={plan.data && spent && allowed - total} format="money" />
           <Stat label="Expenses" value={spent && kinds.reduce((sum, [, , count]) => sum + amount(count), 0)} />
         </Grid>
         <Grid size="large">

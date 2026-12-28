@@ -335,10 +335,10 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 用 `@aina/ui` 的组件，不要自己写按钮、表单、对话框、表格和图表。它和 Aina 的界面是同一套，深色、手机、键盘和读屏都处理好了。组件目录和一个仪表盘的完整范例是 `read_skill` 的 `app-ui` 的附件，每个 props 的说明在 `types/aina-ui.d.ts`。
 
 - 最外层用 `Page`。样式会自己加载，不用引用 CSS。
-- 样子写在 `aina.json` 的 `look`，例如 `{ "style": "tool", "density": "compact", "color": "teal" }`。没有就构建失败，不能上线。怎么选在 skill `app-ui`。
-  - `style` 一定要写：`tool`、`story` 或 `poster`。`density` 可以写 `compact` 或 `roomy`，不写是一般。
+- 样子写在 `aina.json` 的 `look`，例如 `{ "style": "tool", "color": "teal" }`。没有就构建失败，不能上线。怎么选在 skill `app-ui`。
+  - `style` 一定要写：`tool`、`story` 或 `poster`。`density` 可以写 `compact` 或 `roomy`，平常不写。
   - `color` 的名称和“封面”的一样，不能填色码。不写就用 `cover.color`，两个都没写由 Aina 挑一个固定的。
-  - 选好之后不要自己写颜色、字级和间距。换 `look`，整个 APP 会一起变。
+  - 组件做得到的，不要自己写颜色、字级和间距。换 `look`，整个 APP 会一起变。
   - 旧 APP 没有 `look`。先照 `app-ui` 的“把旧 APP 换成新风格”重写每个画面，才能上线新版。在线的版本照常可用。
   - 自己写的按钮、字段、表格、对话框和颜色，推送后会列出来提醒，不挡上线。换成组件和变量。这个 APP 的主角没有合适的组件时可以自己画，不用理那几条。
   - `aina-dev` 看的是工作文件夹里的 `look`，不用先推送。读不到或写错时先用 `tool`。
@@ -412,7 +412,7 @@ npm 软件包最多 {{packages}} 个（含它们用到的）、压缩后共 {{pa
 ## 流程
 
 1. 有 `run_command` 可以用时，直接在 Aina 里改：这个 repo 就在 `~/app`，`git pull`、`git push` 和 `pnpm add` 都不用登录。没有时，从 `get_app` 的 `repo` clone 到自己的电脑。以 `get_app` 的 `howTo` 为准。
-2. 改程序，`bun run typecheck`，`git commit`，`git push`。推上去就会上线，写到一半的不要推。push 的输出会写构建结果和上线了没，错误附文件和行号。构建失败时旧版照常。上线前会自动建还原点；建不起来就不上线，旧版照常，请主人看存储空间。
+2. 改程序，`bun run typecheck`，`git commit`，`git push`。推上去就会上线，写到一半的不要推。要先看过再换掉正在用的画面，做法在 skill `debug-app` 的“上线前先看”。push 的输出会写构建结果和上线了没，错误附文件和行号。构建失败时旧版照常。上线前会自动建还原点；建不起来就不上线，旧版照常，请主人看存储空间。
    要让人边看边改时，在 `~/app/apps/<名称>` 跑 `aina-dev`，再请他打开 `get_app` 的 `devUrl`。保存后他的画面马上更新，数据只能读。改了 `aina.json` 要先 push 才算数，只有 `look` 不用。设置都是平台的，不要另外写 `vite.config`。
 3. 用 MCP 的 `get_app` 看版本、构建错误，和 APP 运行时的错误。
 4. 马上自己试一次。主人允许你用浏览器时，`browser_open` 的 `app` 填 `{ "nodeId": "这个 APP 的编号", "version": "preview" }`，用 `browser_read` 看画面，用 `browser_devtools` 看控制台和请求。错误的位置是 repo 里的文件和行号。

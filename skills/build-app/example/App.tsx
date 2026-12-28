@@ -20,6 +20,9 @@ import {
   Page,
   Select,
   Stack,
+  Stat,
+  Tile,
+  type TileProps,
   toast,
 } from '@aina/ui'
 import { Plus, Trash2 } from 'lucide-react'
@@ -28,6 +31,8 @@ import { useEffect, useState } from 'react'
 const library = 'nd_…'
 const books = database(library).table('書')
 const states = ['想讀', '在讀', '讀完']
+// 左邊的色塊用顏色分狀態，掃過去就分得出來。
+const colors: Record<string, TileProps['color']> = { 想讀: 'gray', 在讀: 'orange', 讀完: 'teal' }
 const newestFirst: QueryOptions = { sort: [{ column: '讀完日', direction: 'desc' }], limit: 500 }
 
 const today = () => new Date().toLocaleDateString('sv')
@@ -94,6 +99,7 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
   const move = (to: string) => save(books.update(row.rowId, { 狀態: to, 讀完日: to === '讀完' ? today() : null }))
   return (
     <ListItem
+      icon={<Tile color={colors[String(狀態)] ?? 'gray'}>{name.slice(0, 1)}</Tile>}
       title={name}
       meta={[作者, 狀態 === '在讀' && `讀到第 ${chapter} 章`, 讀完日 && `${讀完日} 讀完`].filter(Boolean).join('・')}
       actions={
@@ -156,6 +162,14 @@ export function App() {
         {data?.total === 0 && <EmptyState title="還沒有書">{canWrite && '加入第一本想讀的書。'}</EmptyState>}
         {data && data.total > 0 && (
           <>
+            <Stat
+              main
+              label="今年讀完"
+              value={
+                data.rows.filter((row) => String(row.cells['讀完日'] ?? '').startsWith(today().slice(0, 4))).length
+              }
+              format={(n) => `${n} 本`}
+            />
             <FilterBar label="狀態" data={data} column="狀態" value={state} onChange={setState} />
             {found.length === 0 && <EmptyState title={`沒有${state}的書`} />}
             <List label="書單">

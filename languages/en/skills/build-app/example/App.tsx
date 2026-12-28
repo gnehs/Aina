@@ -20,6 +20,9 @@ import {
   Page,
   Select,
   Stack,
+  Stat,
+  Tile,
+  type TileProps,
   toast,
 } from '@aina/ui'
 import { Plus, Trash2 } from 'lucide-react'
@@ -28,6 +31,8 @@ import { useEffect, useState } from 'react'
 const library = 'nd_…'
 const books = database(library).table('Books')
 const states = ['Want to read', 'Reading', 'Finished']
+// The color of the tile says the status, so people see it as they scan.
+const colors: Record<string, TileProps['color']> = { 'Want to read': 'gray', Reading: 'orange', Finished: 'teal' }
 const newestFirst: QueryOptions = { sort: [{ column: 'Date finished', direction: 'desc' }], limit: 500 }
 
 const today = () => new Date().toLocaleDateString('sv')
@@ -95,6 +100,7 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
     save(books.update(row.rowId, { Status: to, 'Date finished': to === 'Finished' ? today() : null }))
   return (
     <ListItem
+      icon={<Tile color={colors[String(Status)] ?? 'gray'}>{name.slice(0, 1)}</Tile>}
       title={name}
       meta={[Author, Status === 'Reading' && `Chapter ${chapter}`, finished && `Finished ${finished}`]
         .filter(Boolean)
@@ -161,6 +167,14 @@ export function App() {
         )}
         {data && data.total > 0 && (
           <>
+            <Stat
+              main
+              label="Finished this year"
+              value={
+                data.rows.filter((row) => String(row.cells['Date finished'] ?? '').startsWith(today().slice(0, 4)))
+                  .length
+              }
+            />
             <FilterBar label="Status" data={data} column="Status" value={state} onChange={setState} />
             {found.length === 0 && <EmptyState title={`No books marked “${state}”`} />}
             <List label="Reading list">

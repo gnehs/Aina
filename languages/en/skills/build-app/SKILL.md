@@ -106,11 +106,11 @@ To connect to another service with a key (such as a photo library) or to sign in
 
 `look` in `aina.json` decides how the screens look, and it’s required. Choose it by “Choose a style” in `app-ui`, with a color that fits the subject. `cover` is the app’s cover. It shows on the project’s page and in the preview of a shared link. Change the sentence to fit your app. Say what the app does, and leave out anything from the data. Without it, the app gets a default cover. The other options are in “Cover” in `AGENTS.md`.
 
-The example only has one table and one list. Filter, load more rows and change numbers in place the way it does. For the rest, choose components that fit your data.
+The example only has one table and one list. Filter, load more rows and change numbers in place the way it does. For the rest, choose components that fit your data. “Easy to scan” in `app-ui` says how to decide what’s the largest on each screen and how to group things.
 
 ## 5. Check and push
 
-Once you push and the build succeeds, the app is live, and people who are using it get the new version. Push only when what you have works, never when it’s half done.
+Once you push and the build succeeds, the app is live, and people who are using it get the new version. Push only when what you have works, never when it’s half done. Before you change a lot on the screens of an app people use, show the user first, as described in “Look before it goes live” in `debug-app`.
 
 ```json run_command
 { "projectId": "prj_…", "command": "cd ~/app && bun run typecheck && git add -A && git commit -m 'First version of the reading list' && git push", "reason": "Check and push" }

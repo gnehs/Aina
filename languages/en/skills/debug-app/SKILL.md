@@ -1,6 +1,6 @@
 ---
 name: debug-app
-description: What to check when an app doesn’t build, opens blank, has backend errors or can’t read or write data, how to look at the screen yourself, and how to let the user watch while you make changes.
+description: What to check when an app doesn’t build, opens blank, has backend errors or can’t read or write data, how to look at the screen yourself, how to look before it goes live, and how to let the user watch while you make changes.
 ---
 
 # When something is wrong with an app
@@ -48,10 +48,21 @@ After a push that builds, open `preview` with `browser_open`. Your user can turn
 1. Read text and buttons with `browser_read`. Use `browser_screenshot` only for the layout. After the desktop size, use `resize` of `browser_act` with `size` set to `phone`. Read once more and take another screenshot. Check that no text is squeezed, nothing goes past the edge of the screen and every button can be pressed. Then set it back to `desktop`.
 2. With `browser_devtools`, set `show` to `console` to see errors, and to `network` to see requests.
 3. `preview` can only read, so buttons and forms that write don’t appear. To test what you write, use the MCP tool `write_rows` with `dry_run`. It checks the values and saves nothing. Tell the user that you haven’t tried the form. You can see maps, images and data of external sites, but only those in `reach.open` from `get_app`. A site you just added to `sites` can be reached once that version is live.
-4. To see the screen with data, create a database of your own with made-up data, point the code and `aina.json` to it for now, and push a version to look at. Upload photos to Files first, and set `files` to `true` for now. Afterwards, always change everything back, push again, and delete the made-up data.
+4. To see the screen with data, create a database of your own with made-up data, and point a trial app to it (see “Look before it goes live”). Upload photos to Files first, and set `files` to `true`. Delete the made-up data afterwards.
 5. With `version` set to `live`, you really write to the user’s data. Unless they agreed, only look and don’t press anything. Don’t write test rows to their database either.
 
 Put calculations such as money, splitting costs and dates in a file that doesn’t import the SDK, and test it with `bun test`. Keep the test files outside `~/app`.
+
+## Look before it goes live
+
+What you push to main goes live, and your browser can’t open a screen in development. Before you change a lot on the screens of an app people use, make a trial app next to it. Pushing that one doesn’t touch the original:
+
+1. Create a node whose `kind` is `app` with `create_node`, with “(trial)” after the name. Get its `folder` with `get_app`, then run `git pull`.
+2. Copy the files from the folder of the original, but keep the `name` in `package.json` of the trial. If the app uses other packages, run `pnpm install` again. In `aina.json` of the trial, move every node from `write` to `read`, so it can’t change real data. If the app has files of its own, set `files` to `true`.
+3. Change the trial and push. Open `preview` of both and compare. Then give the user the address from the output of the push, and say that nothing can be saved in this one. Only the owner and developers can open it.
+4. Once the user agrees, delete the node of the trial with `delete_node`, move the files of the screens back to the original folder, delete the folder of the trial, and push. Keep `write` and `files` in `aina.json` as they were in the original.
+
+Don’t change `packages/` during the trial: that changes the original too. If the app has `connect`, someone has to connect the trial again, and what it writes to that service is real. Take those calls out first.
 
 ## Let the user watch
 

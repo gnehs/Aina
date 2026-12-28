@@ -335,10 +335,10 @@ await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
 Use the components of `@aina/ui`. Don’t write your own buttons, forms, dialogs, tables or charts. They’re the same ones Aina itself uses, and they already work in dark mode, on phones, with a keyboard and with screen readers. The list of components and a complete example of a dashboard are attached to `app-ui` in `read_skill`. Every prop is described in `types/aina-ui.d.ts`.
 
 - Put everything in a `Page`. The styles load by themselves, so you don’t import any CSS for them.
-- How it looks is set by `look` in `aina.json`, such as `{ "style": "tool", "density": "compact", "color": "teal" }`. Without it, the build fails and the version can’t go live. The skill `app-ui` says how to choose.
-  - `style` is required: `tool`, `story` or `poster`. `density` can be `compact` or `roomy`. Leave it out for normal spacing.
+- How it looks is set by `look` in `aina.json`, such as `{ "style": "tool", "color": "teal" }`. Without it, the build fails and the version can’t go live. The skill `app-ui` says how to choose.
+  - `style` is required: `tool`, `story` or `poster`. `density` can be `compact` or `roomy`. Usually, leave it out.
   - `color` takes the same names as in “Cover”, and no color codes. Without it, the app uses `cover.color`. Without either, Aina picks one color and keeps it.
-  - Once you’ve chosen, don’t write your own colors, text sizes or spacing. That way, changing `look` changes the whole app.
+  - Where a component can do it, don’t write your own colors, text sizes or spacing. That way, changing `look` changes the whole app.
   - An older app has no `look`. Before a new version can go live, rewrite every screen as described in “Move an older app to a new style” in `app-ui`. The live version keeps working.
   - After a push, you get a list of the buttons, fields, tables, dialogs and colors you wrote yourself. It’s a reminder and doesn’t stop the version from going live. Replace them with components and variables. If no component fits the main thing in this app, you can draw it yourself and ignore the reminders about it.
   - `aina-dev` uses the `look` in the working folder, so you don’t have to push first. If it can’t be read or has a mistake, you see `tool` until it’s fixed.
@@ -412,7 +412,7 @@ At most {{packages}} npm packages (including the ones they use), {{packagesMB}} 
 ## Workflow
 
 1. If you have `run_command`, make changes right in Aina: this repo is in `~/app`, and `git pull`, `git push` and `pnpm add` need no sign-in. If you don’t, clone `repo` from `get_app` to your own computer. What `howTo` from `get_app` says is what counts.
-2. Change the code, then run `bun run typecheck`, `git commit` and `git push`. A push goes live, so don’t push work that’s half done. The output of the push says how the build went and whether the version is live. Errors come with the file and the line. When a build fails, the old version keeps working. A restore point is made before a version goes live. If none can be made, the version doesn’t go live and the old one keeps working. Ask your owner to check the storage.
+2. Change the code, then run `bun run typecheck`, `git commit` and `git push`. A push goes live, so don’t push work that’s half done. To look at screens before they replace the ones in use, see “Look before it goes live” in the skill `debug-app`. The output of the push says how the build went and whether the version is live. Errors come with the file and the line. When a build fails, the old version keeps working. A restore point is made before a version goes live. If none can be made, the version doesn’t go live and the old one keeps working. Ask your owner to check the storage.
    To let someone watch while you make changes, run `aina-dev` in `~/app/apps/<name>` and ask them to open `devUrl` from `get_app`. Their screen updates as soon as you save. It can only read data. Changes to `aina.json` only count after a push, except for `look`. The platform sets everything up, so don’t write a `vite.config`.
 3. Use the MCP tool `get_app` to see the versions, build errors, and errors while the app runs.
 4. Try it yourself right away. If your user lets you use the browser, set `app` of `browser_open` to `{ "nodeId": "the id of this app", "version": "preview" }`. See the screen with `browser_read`, and the console and requests with `browser_devtools`. Errors point to the file and line in the repo.
