@@ -4,7 +4,8 @@
  *
  *   VERIFY_PORT=12800 bun web/scripts/measure.ts --rounds 5 before=../main-checkout after=.
  *   ... --profiles desktop,phone,far   desktop: as is. phone: 390 px, CPU 4x slower. far: 80 ms to the server
- *   ... --only open,switch,type,scroll,drag,panels
+ *   ... --only open,switch,type,scroll,lists,drag,panels
+ *                                     lists: every long list scrolled, flicked, dragged by its bar and scrolled back
  *   ... --data <folder>               keeps what is made to measure with there, for the next time
  *
  * Every checkout must have its web/dist built. Each round starts a new browser profile, so the first opening
@@ -23,7 +24,7 @@ const { values: flags, positionals } = parseArgs({
   options: {
     rounds: { type: 'string', default: '5' },
     profiles: { type: 'string', default: 'desktop,phone' },
-    only: { type: 'string', default: 'open,switch,type,scroll,drag,panels' },
+    only: { type: 'string', default: 'open,switch,type,scroll,lists,drag,panels' },
     name: { type: 'string', default: 'last' },
     data: { type: 'string' },
   },
@@ -52,6 +53,9 @@ const TITLE = {
   sheetA: '試算表甲',
   sheetB: '試算表乙',
   folder: '很多頁',
+  gallery: '大圖庫',
+  timeline: '大時間軸',
+  leaves: '五百頁',
 }
 const place = (kind: Kind, title: string, mark: string): Place => ({ kind, title, mark })
 const PLACES = {
@@ -151,10 +155,26 @@ async function seed(browser: Browser, root: string, dataDir: string) {
         }),
       })
     }
+    return nodeId
   }
   await database(TITLE.dbA, '甲', 60)
   await database(TITLE.dbB, '乙', 60)
   await database(TITLE.big, '大', 10_000)
+  for (const [title, type] of [
+    [TITLE.gallery, 'gallery'],
+    [TITLE.timeline, 'timeline'],
+  ] as const) {
+    const at = { projectId, nodeId: await database(title, '大', 10_000) }
+    const change = { op: 'add', name: title, type }
+    const { viewId } = await call<{ viewId: string }>(page, 'database.change_view', {
+      ...at,
+      basis: await basis(),
+      change,
+    })
+    // The first view is the one a database opens on.
+    const first = { op: 'move', viewId, after: null }
+    await call(page, 'database.change_view', { ...at, basis: await basis(), change: first })
+  }
 
   for (const title of [TITLE.sheetA, TITLE.sheetB]) {
     const nodeId = await make('sheet', title)
@@ -168,18 +188,24 @@ async function seed(browser: Browser, root: string, dataDir: string) {
   const folder = await make('doc', TITLE.folder)
   for (let i = 1; i <= 40; i++) await make('doc', `頁 ${i}`, folder)
 
+  const leaves = await make('doc', TITLE.leaves)
+  for (let i = 1; i <= 500; i++) await make('doc', `葉 ${i}`, leaves)
+
   await page.goto(`http://localhost:${PORT}/p/${projectId}/files`)
-  await page
-    .locator('input[type=file]')
-    .first()
-    .setInputFiles(
-      Array.from({ length: 60 }, (_, i) => ({
-        name: `收據 ${String(i + 1).padStart(2, '0')}.txt`,
-        mimeType: 'text/plain',
-        buffer: Buffer.from(`收據 ${i + 1}`),
-      })),
-    )
-  await page.getByText('收據 60.txt').first().waitFor({ timeout: 60_000 })
+  const receipts = 2000
+  for (let from = 0; from < receipts; from += 500)
+    await page
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles(
+        Array.from({ length: 500 }, (_, i) => ({
+          name: `收據 ${String(from + i + 1).padStart(4, '0')}.txt`,
+          mimeType: 'text/plain',
+          buffer: Buffer.from(`收據 ${from + i + 1}`),
+        })),
+      )
+  const listed = () => call<{ files: unknown[] }>(page, 'files.list', { projectId, limit: 20_000 })
+  while ((await listed()).files.length < receipts) await Bun.sleep(1000)
   await page.waitForTimeout(1500)
   const at = Object.fromEntries((await read()).tree.map((n) => [n.title, n.id]))
   const app = (await read()).tree.find((n) => n.kind === 'app')
@@ -387,6 +413,73 @@ function instrument() {
   }
 }
 
+type Scrolled = { dropped: number; longest: number; work: number; over: number; bare: number }
+
+/**
+ * Watches one list while it scrolls. `edge` is how much of its top and bottom something else lies over, and
+ * `budget` the milliseconds in one frame. A place without rows was seen when it was there as the list moved and the
+ * rows were not drawn in time for that frame, or not even then.
+ */
+function watchList(of: { box: string; line: string | null; edge: number; budget: number }) {
+  const { line, edge, budget } = of
+  const el = document.querySelector(of.box)
+  if (!el) throw new Error(`no ${of.box}`)
+  const bare = () => {
+    if (!line) return false
+    const box = el.getBoundingClientRect()
+    const rows = [...el.querySelectorAll(line)].map((r) => r.getBoundingClientRect())
+    const there = rows.filter((r) => r.bottom > box.top && r.top < box.bottom)
+    const low = Math.min(...there.map((r) => r.top))
+    const high = Math.max(...there.map((r) => r.bottom))
+    const ends = el.scrollTop + el.clientHeight > el.scrollHeight - 100
+    return low - box.top - edge > 4 || (!ends && box.bottom - edge - high > 4)
+  }
+  const gaps: number[] = []
+  const work: number[] = []
+  let seen = 0
+  let on = true
+  let last = 0
+  let from = 0
+  let was = false
+  const moved = () => {
+    was = bare()
+    from = performance.now()
+  }
+  addEventListener('scroll', moved, { capture: true })
+  const frame = (now: number) => {
+    if (last) gaps.push(now - last)
+    last = now
+    if (from) {
+      const began = from
+      from = 0
+      const c = new MessageChannel()
+      c.port1.onmessage = () => {
+        const ms = performance.now() - began
+        work.push(ms)
+        if (bare() || (was && ms > budget)) seen++
+      }
+      c.port2.postMessage(0)
+    }
+    if (on) requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+  const scrolled = (): Scrolled => {
+    on = false
+    removeEventListener('scroll', moved, { capture: true })
+    work.sort((a, b) => a - b)
+    const time = gaps.reduce((a, b) => a + b, 0)
+    const part = (n: number) => (100 * n) / Math.max(1, work.length)
+    return {
+      dropped: Math.max(0, 100 - (100 * gaps.length * (1000 / 60)) / time),
+      longest: Math.max(...gaps),
+      work: work[Math.floor(work.length * 0.95)] ?? 0,
+      over: part(work.filter((ms) => ms > budget).length),
+      bare: part(seen),
+    }
+  }
+  Object.assign(window, { scrolled })
+}
+
 /* ---------- one round ---------- */
 
 type Profile = { name: string; mobile: boolean; cpu: number; delay: number }
@@ -433,7 +526,7 @@ async function round(
   }
   const { projectId, project, at } = data.seeded
   const app = place('app', data.app, '')
-  const files = place('files', project, '收據 01.txt')
+  const files = place('files', project, '收據 0001.txt')
   const home = place('home', project, TITLE.overview)
   const url = (title: string) => `${base}/p/${projectId}/n/${at[title]}`
 
@@ -696,6 +789,68 @@ async function round(
         await page.keyboard.press('Escape')
         await page.waitForTimeout(300)
       }
+    }
+  }
+
+  if (parts.has('lists')) {
+    const lists = [
+      { name: '表格', to: `n/${at[TITLE.big]}`, box: '.db-scroll', row: '.db-body .db-row', edge: 40 },
+      { name: '圖庫', to: `n/${at[TITLE.gallery]}`, box: '.db-gallery', row: '.db-cards > li', edge: 18 },
+      { name: '時間軸', to: `n/${at[TITLE.timeline]}`, box: '.db-lines-scroll', row: '.db-line', edge: 54 },
+      { name: '檔案庫', to: 'files', box: '.files-scroll', row: '.files-row', edge: 0 },
+      { name: '五百頁的樹', to: `n/${at[TITLE.docA]}`, box: '.sidebar-scroll', row: null, edge: 0 },
+      { name: '長文件', to: `n/${at[TITLE.long]}`, box: '.main-scroll', row: null, edge: 0 },
+    ]
+    for (const { name, to, box, row: line, edge } of lists) {
+      await page.goto(`${base}/p/${projectId}/${to}`)
+      if (name === '五百頁的樹') {
+        await drawer()
+        await row(TITLE.leaves).locator('.tree-chevron').click()
+      }
+      if (line) await page.locator(`${box} ${line}`).first().waitFor()
+      // What is fetched ahead of its use comes a moment after opening.
+      await page.waitForTimeout(p.cpu > 1 ? 6000 : 3500)
+      const area = await page.locator(box).boundingBox()
+      assert(area, `${name} has a place`)
+      const [x, y] = [area.x + area.width / 2, area.y + area.height / 2]
+      const go = (distance: number, speed: number, flick = false) =>
+        cdp.send('Input.synthesizeScrollGesture', {
+          x,
+          y,
+          yDistance: -distance,
+          speed,
+          preventFling: !flick,
+          gestureSourceType: p.mobile ? 'touch' : 'mouse',
+        })
+      const measure = async (how: string, act: () => Promise<unknown>) => {
+        await page.evaluate(watchList, { box, line, edge, budget: p.mobile ? 1000 / 60 : 1000 / 120 })
+        await act()
+        await page.waitForTimeout(150)
+        const r = await page.evaluate(() => (window as unknown as { scrolled: () => Scrolled }).scrolled())
+        const metric = `${how} ${name}`
+        say(`${metric} 掉幀 %`, r.dropped)
+        say(`${metric} 最長一幀 ms`, r.longest)
+        say(`${metric} 每次捲動做的事 95% ms`, r.work)
+        say(`${metric} 做超過一幀 %`, r.over)
+        if (line) say(`${metric} 看得到空白 %`, r.bare)
+      }
+      await measure('捲動', () => go(8000, 2500))
+      await measure('往回捲', () => go(-5000, 4000))
+      await measure('甩動', () => go(24_000, 12_000, true))
+      await measure('拖捲軸', () =>
+        page.locator(box).evaluate(async (el) => {
+          const end = el.scrollHeight - el.clientHeight
+          for (const [from, till] of [
+            [el.scrollTop, end / 2],
+            [end / 2, end],
+          ] as const)
+            for (let i = 1; i <= 20; i++) {
+              // Between two frames, as the browser does it: the page hears of it at the start of the next one.
+              await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 3)))
+              el.scrollTop = from + ((till - from) * i) / 20
+            }
+        }),
+      )
     }
   }
 
