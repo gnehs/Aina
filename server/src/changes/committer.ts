@@ -126,7 +126,13 @@ const asStored = (row: Row): Row =>
     ? row
     : Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? v.toWellFormed() : v]))
 
-type Statements = { readonly select: string; readonly put: string; readonly del: string; readonly restamp: string }
+type Statements = {
+  readonly select: string
+  readonly put: string
+  readonly del: string
+  /** Of a row that is there: these columns, then `_rev`, then the key. The indexes over the others are left alone. */
+  readonly update: (columns: readonly string[]) => string
+}
 const statements = new WeakMap<AnyTable, Statements>()
 
 /** The same few for every row of a table, so they are put together once. */
@@ -136,12 +142,20 @@ function sqlOf(t: AnyTable): Statements {
   const where = t.key.map((k) => `${k} = ?`).join(' AND ')
   const columns = t.derived ? t.columns : [...t.columns, '_rev']
   const updates = columns.filter((c) => !t.key.includes(c)).map((c) => `${c} = excluded.${c}`)
-  const made = {
+  const updating = new Map<string, string>()
+  const made: Statements = {
     select: `SELECT * FROM ${t.name} WHERE ${where}`,
     put: `INSERT INTO ${t.name} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})
       ON CONFLICT (${t.key.join(', ')}) DO ${updates.length ? `UPDATE SET ${updates.join(', ')}` : 'NOTHING'}`,
     del: `DELETE FROM ${t.name} WHERE ${where}`,
-    restamp: `UPDATE ${t.name} SET _rev = ? WHERE ${where}`,
+    update(changed) {
+      const key = changed.join()
+      const sql =
+        updating.get(key) ??
+        `UPDATE ${t.name} SET ${[...changed, '_rev'].map((c) => `${c} = ?`).join(', ')} WHERE ${where}`
+      updating.set(key, sql)
+      return sql
+    },
   }
   statements.set(t, made)
   return made
@@ -243,9 +257,14 @@ export function commit<T>(
         table.key.map((k) => parsed[k] ?? null),
       )
       t.undoes = undoes ?? null
-      if (sameContent(table, t.after, parsed)) return
-      db.run(sqlOf(table).put, [...table.columns.map((c) => parsed[c] ?? null), rev])
       const was = t.after
+      const cells = (columns: readonly string[]) => columns.map((c) => parsed[c] ?? null)
+      if (was === null) db.run(sqlOf(table).put, [...cells(table.columns), rev])
+      else {
+        const changed = table.columns.filter((c) => (was[c] ?? null) !== (parsed[c] ?? null))
+        if (changed.length === 0) return
+        db.run(sqlOf(table).update(changed), [...cells(changed), rev, ...t.keyCells])
+      }
       t.written = true
       t.after = parsed
       wrote(t, was, parsed)
@@ -308,7 +327,7 @@ export function commit<T>(
   const dropUnchanged = () => {
     for (const t of touched.values()) {
       if (!t.written || !sameContent(t.table, t.before, t.after)) continue
-      if (t.after && t.beforeRev !== null) db.run(sqlOf(t.table).restamp, [t.beforeRev, ...t.keyCells])
+      if (t.after && t.beforeRev !== null) db.run(sqlOf(t.table).update([]), [t.beforeRev, ...t.keyCells])
       t.written = false
     }
   }
