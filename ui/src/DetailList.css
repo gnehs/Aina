@@ -85,4 +85,44 @@
       }
     }
   }
+  :root[data-aina-look] .aina-details {
+    & > div + div {
+      border-top: 0;
+    }
+    & > div + [data-strong] {
+      margin-top: 6px;
+      padding-top: calc(12px * var(--aina-loose));
+      border-top: 1px solid var(--aina-line-strong);
+    }
+  }
+  :root[data-aina-look="tool"] {
+    .aina-details {
+      font-size: var(--aina-text);
+      & > div {
+        padding: calc(6px * var(--aina-loose)) 0;
+      }
+      & dd {
+        font-weight: 500;
+      }
+      & > [data-strong] {
+        font-size: 19px;
+      }
+    }
+    .aina-main .aina-details:not(.aina-block *) {
+      padding: calc(var(--aina-inset) - 6px) var(--aina-inset);
+    }
+    .aina-details:empty {
+      display: none;
+    }
+    @media (min-width: 720px) {
+      /* Across a whole page a value at the far end is too far from its name. */
+      .aina-main > .aina-section > .aina-details > div:not([data-strong]) {
+        display: grid;
+        grid-template-columns: 9em minmax(0, 1fr);
+        & > dd {
+          text-align: start;
+        }
+      }
+    }
+  }
 }

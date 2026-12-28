@@ -63,7 +63,7 @@ export function Table<Item>({
     </tr>
   )
   return (
-    <div className="aina-table-box">
+    <div className="aina-table-box aina-block">
       <table
         className="aina-table"
         aria-label={label}

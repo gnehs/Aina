@@ -54,7 +54,7 @@ function Beside({ title, description, onClose, children }: DetailProps) {
     }
   }, [])
   return (
-    <section className="aina-detail" ref={box} aria-labelledby={id}>
+    <section className="aina-detail aina-block" ref={box} aria-labelledby={id}>
       <header>
         <div>
           <h2 id={id}>{title}</h2>

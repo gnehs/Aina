@@ -130,6 +130,7 @@
    */
   :root,
   [data-aina-on],
+  :root[data-aina-look="tool"] .aina-main .aina-block:not(.aina-block *),
   .aina-dialog,
   .aina-menu,
   .aina-popover,
@@ -146,10 +147,12 @@
     --aina-danger-soft: color-mix(in oklab, var(--aina-danger) 11%, var(--aina-on));
   }
   :root,
-  [data-aina-on="paper"] {
+  [data-aina-on="paper"],
+  :root[data-aina-look="tool"] .aina-main .aina-block:not(.aina-block *) {
     --aina-on: var(--aina-paper);
   }
   [data-aina-on="side"],
+  :root[data-aina-look="tool"],
   .aina-nav {
     --aina-on: var(--aina-paper-side);
   }

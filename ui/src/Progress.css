@@ -62,4 +62,22 @@
       transition: none;
     }
   }
+  :root[data-aina-look="tool"] {
+    .aina-progress {
+      font-size: var(--aina-text);
+    }
+    .aina-progress-text > :first-child {
+      font-weight: 600;
+    }
+    .aina-progress-track,
+    .aina-progress-track > div {
+      border-radius: 5px;
+    }
+    .aina-progress-track {
+      height: 10px;
+    }
+    .aina-main .aina-progress:not(.aina-block *, .aina-stack > *) {
+      padding: calc(var(--aina-inset) - 6px) var(--aina-inset);
+    }
+  }
 }

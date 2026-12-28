@@ -99,4 +99,18 @@
       }
     }
   }
+  :root[data-aina-look="tool"] {
+    .aina-trough-item {
+      font-size: var(--aina-text);
+    }
+    @media (pointer: fine) {
+      .aina-trough {
+        padding: 3px;
+        border-radius: var(--aina-radius-m);
+      }
+      .aina-trough-item {
+        min-height: calc(var(--aina-control-height) - 6px);
+      }
+    }
+  }
 }

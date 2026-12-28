@@ -9,13 +9,16 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@ui-sdk/react/dialog'
+import { useRef } from 'react'
 import { Button, IconButton } from './Button'
+import { firstFocus } from './first-focus'
 import { Close } from './glyphs'
 import { Opened, Over } from './Over'
 import { text } from './text'
 import type { ButtonProps, DialogProps } from './types'
 
 export function Dialog({ trigger, open, onOpenChange, onClosed, title, description, wide, children }: DialogProps) {
+  const box = useRef<HTMLDivElement>(null)
   return (
     <Base
       open={open}
@@ -26,7 +29,12 @@ export function Dialog({ trigger, open, onOpenChange, onClosed, title, descripti
       {trigger ? <DialogTrigger render={trigger} /> : null}
       <Over>
         <DialogBackdrop className="aina-backdrop" />
-        <DialogContent className="aina-dialog" data-wide={wide || undefined}>
+        <DialogContent
+          ref={box}
+          className="aina-dialog"
+          initialFocus={() => firstFocus(box.current)}
+          data-wide={wide || undefined}
+        >
           <DialogTitle className="aina-dialog-title">{title}</DialogTitle>
           {description ? (
             <DialogDescription className="aina-dialog-description">{description}</DialogDescription>

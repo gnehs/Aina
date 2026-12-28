@@ -1,12 +1,14 @@
 import './base.css'
+import './Chart.css'
 import './Data.css'
 import type { ReactNode } from 'react'
+import { Figure } from './Figure'
 import { CheckCircle, DangerCircle, DangerTriangle } from './glyphs'
-import type { BadgeProps, CardProps, EmptyStateProps, ListItemProps, ListProps, NoticeProps } from './types'
+import type { BadgeProps, CardProps, EmptyStateProps, ListItemProps, ListProps, NoticeProps, TileProps } from './types'
 
-function Title({ onClick, children }: { onClick?: () => void; children: ReactNode }) {
+function Title({ onClick, current, children }: { onClick?: () => void; current?: boolean; children: ReactNode }) {
   return onClick ? (
-    <button type="button" className="aina-item-title" onClick={onClick}>
+    <button type="button" className="aina-item-title" aria-current={current || undefined} onClick={onClick}>
       {children}
     </button>
   ) : (
@@ -17,30 +19,54 @@ function Title({ onClick, children }: { onClick?: () => void; children: ReactNod
 export function List({ label, children }: ListProps) {
   return (
     // biome-ignore lint/a11y/noRedundantRoles: Safari takes the role away from a list without bullets
-    <ul className="aina-list" role="list" aria-label={label}>
+    <ul className="aina-list aina-block" role="list" aria-label={label}>
       {children}
     </ul>
   )
 }
 
-export function ListItem({ title, meta, icon, actions, onClick }: ListItemProps) {
+export function ListItem({ title, meta, icon, value, actions, onClick, current }: ListItemProps) {
   return (
-    <li className="aina-item">
+    <li
+      className="aina-item"
+      data-current={current || undefined}
+      aria-current={onClick ? undefined : current || undefined}
+    >
       {icon ? <span className="aina-item-icon">{icon}</span> : null}
       <div className="aina-item-main">
-        <Title onClick={onClick}>{title}</Title>
+        <Title onClick={onClick} current={current}>
+          {title}
+        </Title>
         {meta ? <div className="aina-meta">{meta}</div> : null}
       </div>
+      {value === undefined || value === null ? null : <div className="aina-item-value">{value}</div>}
       {actions ? <div className="aina-item-actions">{actions}</div> : null}
     </li>
   )
 }
 
-export function Card({ title, meta, icon, children, onClick }: CardProps) {
+export function Tile({ color, children }: TileProps) {
   return (
-    <div className="aina-card">
+    <span className="aina-tile" data-aina-color={color} aria-hidden="true">
+      {children}
+    </span>
+  )
+}
+
+/** What matters most is read first: on the main card its figure, on any other what the figure is of. */
+export function Card({ label, title, value, meta, icon, main, children, onClick }: CardProps) {
+  const name = title ? <Title onClick={onClick}>{title}</Title> : null
+  return (
+    <div className="aina-card aina-block" data-main={main || undefined}>
       {icon ? <span className="aina-card-icon">{icon}</span> : null}
-      {title ? <Title onClick={onClick}>{title}</Title> : null}
+      {label ? <div className="aina-card-label">{label}</div> : null}
+      {main ? null : name}
+      {value ? (
+        <div className="aina-card-value">
+          <Figure>{value}</Figure>
+        </div>
+      ) : null}
+      {main ? name : null}
       {meta ? <div className="aina-meta">{meta}</div> : null}
       {children}
     </div>

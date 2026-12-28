@@ -113,6 +113,38 @@
       border-radius: 2px;
     }
   }
+  .aina-chart {
+    /* Every bar but the one to look at. */
+    --aina-pale: color-mix(in oklab, var(--aina-accent) 32%, var(--aina-on));
+  }
+  .aina-plot text[data-main] {
+    fill: var(--aina-ink);
+    font-weight: 700;
+    /* Its number may lie over the bar beside it. */
+    paint-order: stroke;
+    stroke: var(--aina-on);
+    stroke-width: 4px;
+    stroke-linejoin: round;
+  }
+  .aina-picks {
+    position: absolute;
+    inset-block: 0;
+    display: flex;
+    & > button {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      border-radius: var(--aina-radius-s);
+      background: none;
+      cursor: pointer;
+      touch-action: manipulation;
+      &:focus-visible {
+        outline: 2px solid var(--aina-mark);
+        outline-offset: -2px;
+      }
+    }
+  }
   [data-series="0"] {
     --aina-series: var(--aina-accent);
   }
@@ -160,6 +192,9 @@
   }
   .aina-column {
     fill: var(--aina-series);
+    &[data-pale] {
+      fill: var(--aina-pale);
+    }
   }
   .aina-line {
     fill: none;
@@ -250,6 +285,43 @@
       border-inline-start: 1px solid var(--aina-line-strong);
     }
   }
+  .aina-bars > li[data-pale] .aina-bar-track > div {
+    background: var(--aina-pale);
+  }
+  .aina-bars[data-picks] > li {
+    position: relative;
+    @media (pointer: coarse) {
+      min-height: 44px;
+    }
+  }
+  .aina-bar-name > button {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    &::after {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      inset: -4px -8px;
+      border-radius: var(--aina-radius-s);
+    }
+    &:focus-visible {
+      outline: 0;
+      &::after {
+        outline: 2px solid var(--aina-mark);
+      }
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+    }
+  }
   .aina-bar-value {
     grid-column: 3;
     text-align: end;
@@ -265,18 +337,21 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .aina-stat-value small {
+  :is(.aina-stat-value, .aina-card-value) small {
     font-size: 0.62em;
     font-weight: 500;
   }
-  .aina-stat-value small > span {
+  :is(.aina-stat-value, .aina-card-value) small > span {
     font-size: 0;
   }
-  .aina-stat-value small[data-side="before"] {
+  :is(.aina-stat-value, .aina-card-value) small[data-side="before"] {
     margin-inline: -0.03em 0.08em;
   }
-  .aina-stat-value small[data-side="after"] {
+  :is(.aina-stat-value, .aina-card-value) small:is([data-side="after"], [data-side="between"]) {
     margin-inline-start: 0.2em;
+  }
+  :is(.aina-stat-value, .aina-card-value) small[data-side="between"] {
+    margin-inline-end: 0.3em;
   }
   .aina-aside > .aina-chart {
     margin-top: calc(var(--aina-part) * 0.7);
@@ -286,7 +361,7 @@
   .aina-aside > .aina-chart > figcaption {
     font-size: var(--aina-text-section);
   }
-  :root:not([data-aina-look="story"], [data-aina-look="poster"]) {
+  :root:not([data-aina-look]) {
     .aina-grid > .aina-stat {
       position: relative;
       padding: calc(12px * var(--aina-loose) + 2px) 20px;
@@ -342,10 +417,10 @@
     .aina-stat-value:not(:has(> small[data-side="before"])) {
       margin-inline-start: -0.03em;
     }
-    .aina-stat-value small {
+    :is(.aina-stat-value, .aina-card-value) small {
       font-size: 0.36em;
     }
-    .aina-stat-value small[data-side="after"] {
+    :is(.aina-stat-value, .aina-card-value) small[data-side="after"] {
       margin-inline-start: 0.12em;
     }
   }
@@ -354,6 +429,76 @@
       .aina-grid:has(> .aina-stat:nth-child(3)) > .aina-stat {
         flex: 1 1 calc(50% - 8px);
         min-width: max-content;
+      }
+    }
+  }
+  :root[data-aina-look] .aina-stat[data-main] {
+    --aina-text-figure: var(--aina-text-main);
+  }
+  :root[data-aina-look="poster"] .aina-stat[data-main] {
+    & > .aina-stat-value {
+      color: var(--aina-mark);
+    }
+  }
+  :root[data-aina-look="tool"] {
+    .aina-stat-label,
+    .aina-stat .aina-meta,
+    .aina-stat-change {
+      font-size: var(--aina-text);
+    }
+    .aina-main .aina-stat:not(.aina-block *) {
+      gap: 4px;
+      padding: var(--aina-inset);
+    }
+    .aina-grid:has(> .aina-chart) > .aina-stat {
+      align-content: center;
+    }
+    .aina-detail .aina-stat {
+      --aina-text-figure: calc(44px * var(--aina-scale));
+    }
+    .aina-stat-value small {
+      font-size: 0.5em;
+      font-weight: 600;
+    }
+    .aina-stat-value small[data-side="before"] {
+      font-size: 1em;
+      margin-inline: 0;
+    }
+    .aina-main .aina-chart:not(.aina-block *) {
+      gap: 16px;
+      margin-top: 0;
+      padding: var(--aina-inset);
+    }
+    .aina-main .aina-aside > .aina-chart:not(:first-child) {
+      margin-top: 16px;
+    }
+    .aina-chart > figcaption {
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.4;
+    }
+    /* A name and its number on one line, and the bar under both: a long name takes nothing from the bar. */
+    .aina-bars:not([data-many]) {
+      grid-template-columns: minmax(0, 1fr) max-content;
+      gap: calc(16px * var(--aina-loose)) 12px;
+      font-size: var(--aina-text);
+      & > li {
+        row-gap: 6px;
+      }
+      & .aina-bar-track {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        background: none;
+        border-radius: 5px;
+      }
+      & .aina-bar-track > div {
+        border-radius: 5px;
+      }
+      & .aina-bar-value {
+        grid-column: 2;
+        grid-row: 1;
+        font-size: 17px;
+        font-weight: 600;
       }
     }
   }

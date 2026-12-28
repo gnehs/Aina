@@ -3,36 +3,16 @@ import './Chart.css'
 import './Data.css'
 import './Progress.css'
 import { useId } from 'react'
+import { Figure } from './Figure'
 import { formatNumber } from './format'
 import { ArrowDown, ArrowUp } from './glyphs'
 import { text } from './text'
 import type { ProgressProps, StatProps } from './types'
 
-/**
- * A figure is set as in print: the number, with its unit and currency sign a size smaller. The space
- * between them stays in the text, for whoever copies it or hears it, and the margin is what shows.
- */
-function Figure({ children }: { children: string }) {
-  if (!/\d/.test(children)) return children
-  const parts = children.split(/([\d.,:/+−-]*\d[\d.,:/+−-]*)/).filter((p) => p.trim())
-  return parts.map((part, i) =>
-    /\d/.test(part) ? (
-      part
-    ) : (
-      // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text, always in this order
-      <small key={i} data-side={i ? 'after' : 'before'}>
-        {i && part.startsWith(' ') ? <span> </span> : null}
-        {part.trim()}
-        {!i && part.endsWith(' ') ? <span> </span> : null}
-      </small>
-    ),
-  )
-}
-
-export function Stat({ label, value, format, change, changeLabel, better, meta }: StatProps) {
+export function Stat({ label, value, format, change, changeLabel, better, meta, main }: StatProps) {
   const up = (change ?? 0) > 0
   return (
-    <div className="aina-stat">
+    <div className="aina-stat aina-block" data-main={main || undefined}>
       <div className="aina-stat-label">{label}</div>
       <div className="aina-stat-value">
         {value === null || value === undefined ? text.noValue : <Figure>{formatNumber(value, format)}</Figure>}
@@ -55,7 +35,7 @@ export function Progress({ label, value, detail }: ProgressProps) {
   const id = useId()
   const over = value !== null && value > 100
   return (
-    <div className="aina-progress" data-over={over || undefined}>
+    <div className="aina-progress aina-block" data-over={over || undefined}>
       <div className="aina-progress-text">
         <span id={id}>{label}</span>
         {over ? <strong>{text.over(formatNumber(Math.max(1, Math.round(value - 100)), 'percent'))}</strong> : null}

@@ -63,4 +63,7 @@
       }
     }
   }
+  :root[data-aina-look="tool"] .aina-filter > .aina-strip {
+    gap: 8px;
+  }
 }

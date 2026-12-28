@@ -75,4 +75,10 @@
       }
     }
   }
+  :root[data-aina-look="tool"] .aina-main .aina-collapsible:not(.aina-block *) {
+    padding: 6px calc(var(--aina-inset) - 4px);
+    & > summary {
+      border-radius: var(--aina-radius-m);
+    }
+  }
 }

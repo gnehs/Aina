@@ -75,17 +75,19 @@ function color(value: string, vars: Record<string, string>, scheme: 'light' | 'd
 }
 
 const css = read('./color.css')
-const always = { ...declared(read('./tokens.css'), ':root'), ...declared(css, ':root[data-aina-color]') }
+/** What may name a colour: the page, a tile and the dot of a filter. */
+const coloured = ':is(:root, .aina-tile, .aina-chip-dot)'
+const always = { ...declared(read('./tokens.css'), ':root'), ...declared(css, `${coloured}[data-aina-color]`) }
 
 test('color.css has the colours a cover may have, and no others', () => {
-  const named = [...css.matchAll(/^\s*:root\[data-aina-color="(\w+)"\] \{/gm)].map((m) => m[1] ?? '')
+  const named = [...css.matchAll(/^\s*:is\(.*\)\[data-aina-color="(\w+)"\] \{/gm)].map((m) => m[1] ?? '')
   expect([...new Set(named)].sort()).toEqual([...coverColorNames].sort())
 })
 
 test.each(coverColorNames.flatMap((name) => [[name, 'light'] as const, [name, 'dark'] as const]))(
   'words can be read in %s, %s',
   (name, scheme) => {
-    const vars = { ...always, ...declared(css, `:root[data-aina-color="${name}"]`) }
+    const vars = { ...always, ...declared(css, `${coloured}[data-aina-color="${name}"]`) }
     const apart = (a: string, b: string) => {
       const [x = 0, y = 0] = [a, b].map((v) => luminance(color(v, vars, scheme))).sort((m, n) => n - m)
       return (x + 0.05) / (y + 0.05)

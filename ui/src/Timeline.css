@@ -29,7 +29,7 @@
     line-height: 24px;
     text-align: start;
     color: var(--aina-ink);
-    & :is(span, small) {
+    & :is(time > span:not(.aina-dated), small) {
       display: block;
     }
     & small {
@@ -269,6 +269,128 @@
     }
     .aina-timeline:has(.aina-event-time) {
       --aina-time: 56px;
+    }
+  }
+  .aina-event-body {
+    display: contents;
+  }
+  .aina-event-time .aina-dated > strong {
+    font-size: 24px;
+  }
+  .aina-timeline:has(.aina-event-time .aina-dated) {
+    --aina-time: 52px;
+  }
+  .aina-event-mark:has(.aina-image) {
+    height: auto;
+    & .aina-image {
+      width: 56px;
+    }
+  }
+  .aina-event:has(.aina-event-mark .aina-image) {
+    grid-template-columns: var(--aina-time) 56px minmax(0, 1fr) auto;
+  }
+  /* What was done, what is on and what comes: each stop a block of its own, and its hour beside it. */
+  :root[data-aina-look="tool"] {
+    .aina-timeline {
+      --aina-time: 0px;
+      &:has(.aina-event-time) {
+        --aina-time: 58px;
+      }
+    }
+    .aina-moment,
+    .aina-moment[data-over]:not(:last-child),
+    .aina-moment:not(:last-child):has(> .aina-moment-until),
+    .aina-moment[data-until]:last-child {
+      display: grid;
+      grid-template-columns: var(--aina-time) minmax(0, 1fr);
+      grid-template-rows: auto auto auto 1fr auto;
+      column-gap: 12px;
+      min-height: 0;
+      padding-bottom: calc(12px * var(--aina-loose));
+    }
+    .aina-moment:last-child {
+      padding-bottom: 0;
+    }
+    .aina-timeline:not(:has(.aina-event-time)) .aina-moment {
+      column-gap: 0;
+    }
+    .aina-moment::before,
+    .aina-moment::after,
+    .aina-moment .aina-moment-now::after {
+      content: none;
+    }
+    .aina-event {
+      display: contents;
+    }
+    .aina-event-time {
+      padding-top: calc(14px * var(--aina-loose));
+      font-size: 18px;
+      font-weight: 600;
+      line-height: 25px;
+    }
+    .aina-event-time small {
+      font-size: var(--aina-text-small);
+      font-weight: 400;
+    }
+    .aina-event-time:has(.aina-dated) {
+      padding-top: calc(12px * var(--aina-loose));
+    }
+    .aina-event-time .aina-dated > strong {
+      font-size: 28px;
+    }
+    .aina-moment-until,
+    .aina-moment .aina-moment-now {
+      position: static;
+      grid-column: 1;
+      font-size: var(--aina-text-small);
+    }
+    .aina-moment[data-over] .aina-moment-now {
+      grid-row: 5;
+      padding-top: calc(12px * var(--aina-loose));
+    }
+    .aina-event-body {
+      grid-column: 2;
+      grid-row: 1 / span 4;
+      position: relative;
+      isolation: isolate;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+      min-width: 0;
+      padding: calc(14px * var(--aina-loose)) calc(var(--aina-inset) - 2px);
+    }
+    .aina-event-mark:not([data-icon]) {
+      display: none;
+    }
+    .aina-event-mark:not(:has(.aina-image)) svg {
+      width: 24px;
+      height: 24px;
+    }
+    .aina-event-main {
+      flex: 1 1 140px;
+    }
+    .aina-event-title {
+      font-weight: 600;
+      line-height: 1.45;
+    }
+    .aina-event-meta {
+      font-size: var(--aina-text-control);
+    }
+    .aina-main .aina-moment[data-when="past"] .aina-event-body:not(.aina-block *) {
+      padding-inline: 0;
+      background: none;
+    }
+    .aina-main .aina-moment[data-when="now"] .aina-event-body:not(.aina-block *) {
+      background: color-mix(in oklab, var(--aina-accent) 17%, var(--aina-paper));
+    }
+    .aina-moment-until::before {
+      content: "– ";
+    }
+    button.aina-event-title::after,
+    .aina-moment:last-child button.aina-event-title::after {
+      inset: 0;
+      border-radius: inherit;
     }
   }
 }

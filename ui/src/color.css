@@ -4,11 +4,12 @@
  *   accent, accent-ink   what is pressed, picked or charted, and the words on it
  *   mark                 the same colour where it is a thin line, an icon or a word on paper
  *   field …              the ground of a poster, the two tones drawn on it, its words, and its button
+ * A tile and the dot of a filter name a colour of their own, and have its field.
  * The light accents share one lightness as seen (about 0.55) and the dark ones another (0.80), so no colour
  * shouts louder than the next. Amber is the exception a yellow needs: dark words on it, and a deeper mark.
  */
 @layer aina {
-  :root[data-aina-color] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color] {
     --aina-accent-ink: light-dark(#ffffff, oklch(0.2 0.02 180));
     --aina-warning: light-dark(oklch(0.545 0.128 60), oklch(0.82 0.12 78));
     --aina-field-ink: #ffffff;
@@ -20,7 +21,7 @@
       color-mix(in oklab, var(--aina-accent) 7%, color-mix(in oklab, #ffffff 5%, var(--aina-paper)))
     );
   }
-  :root[data-aina-color="red"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="red"] {
     --aina-accent: light-dark(oklch(0.56 0.2 15), oklch(0.76 0.135 12));
     --aina-mark: light-dark(oklch(0.56 0.2 15), oklch(0.76 0.135 12));
     --aina-field: oklch(0.54 0.2 18);
@@ -30,14 +31,14 @@
     --aina-danger: light-dark(oklch(0.45 0.145 38), oklch(0.8 0.13 52));
     --aina-warning: light-dark(oklch(0.52 0.1 80), oklch(0.84 0.13 88));
   }
-  :root[data-aina-color="orange"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="orange"] {
     --aina-accent: light-dark(oklch(0.585 0.175 42), oklch(0.78 0.13 52));
     --aina-mark: light-dark(oklch(0.585 0.175 42), oklch(0.78 0.13 52));
     --aina-field: oklch(0.585 0.18 41);
     --aina-field-low: oklch(0.43 0.13 38);
     --aina-field-high: oklch(0.86 0.09 62);
   }
-  :root[data-aina-color="amber"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="amber"] {
     --aina-accent: light-dark(oklch(0.675 0.15 66), oklch(0.83 0.145 82));
     --aina-accent-ink: light-dark(oklch(0.2 0.04 65), oklch(0.22 0.04 70));
     --aina-mark: light-dark(oklch(0.56 0.125 58), oklch(0.83 0.145 82));
@@ -48,14 +49,14 @@
     --aina-field-button: oklch(0.26 0.05 62);
     --aina-field-button-ink: oklch(0.96 0.05 92);
   }
-  :root[data-aina-color="olive"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="olive"] {
     --aina-accent: light-dark(oklch(0.52 0.115 126), oklch(0.8 0.115 124));
     --aina-mark: light-dark(oklch(0.52 0.115 126), oklch(0.8 0.115 124));
     --aina-field: oklch(0.47 0.1 128);
     --aina-field-low: oklch(0.34 0.07 132);
     --aina-field-high: oklch(0.86 0.09 116);
   }
-  :root[data-aina-color="green"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="green"] {
     --aina-accent: light-dark(oklch(0.53 0.125 156), oklch(0.8 0.12 156));
     --aina-mark: light-dark(oklch(0.53 0.125 156), oklch(0.8 0.12 156));
     --aina-field: oklch(0.49 0.115 157);
@@ -64,49 +65,49 @@
     /* Its own colour is the green of "done", so "done" moves to blue and keeps its tick. */
     --aina-success: light-dark(oklch(0.5 0.1 230), oklch(0.8 0.09 225));
   }
-  :root[data-aina-color="teal"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="teal"] {
     --aina-accent: light-dark(oklch(0.53 0.092 200), oklch(0.8 0.092 198));
     --aina-mark: light-dark(oklch(0.53 0.092 200), oklch(0.8 0.092 198));
     --aina-field: oklch(0.48 0.083 202);
     --aina-field-low: oklch(0.35 0.06 206);
     --aina-field-high: oklch(0.87 0.065 192);
   }
-  :root[data-aina-color="sky"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="sky"] {
     --aina-accent: light-dark(oklch(0.55 0.13 241), oklch(0.79 0.105 235));
     --aina-mark: light-dark(oklch(0.55 0.13 241), oklch(0.79 0.105 235));
     --aina-field: oklch(0.54 0.128 241);
     --aina-field-low: oklch(0.39 0.095 245);
     --aina-field-high: oklch(0.88 0.06 228);
   }
-  :root[data-aina-color="blue"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="blue"] {
     --aina-accent: light-dark(oklch(0.54 0.18 259), oklch(0.77 0.115 258));
     --aina-mark: light-dark(oklch(0.54 0.18 259), oklch(0.77 0.115 258));
     --aina-field: oklch(0.5 0.18 260);
     --aina-field-low: oklch(0.36 0.135 262);
     --aina-field-high: oklch(0.85 0.075 254);
   }
-  :root[data-aina-color="indigo"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="indigo"] {
     --aina-accent: light-dark(oklch(0.52 0.18 279), oklch(0.77 0.115 283));
     --aina-mark: light-dark(oklch(0.52 0.18 279), oklch(0.77 0.115 283));
     --aina-field: oklch(0.45 0.165 278);
     --aina-field-low: oklch(0.32 0.12 279);
     --aina-field-high: oklch(0.83 0.08 284);
   }
-  :root[data-aina-color="purple"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="purple"] {
     --aina-accent: light-dark(oklch(0.52 0.175 312), oklch(0.78 0.12 314));
     --aina-mark: light-dark(oklch(0.52 0.175 312), oklch(0.78 0.12 314));
     --aina-field: oklch(0.46 0.155 313);
     --aina-field-low: oklch(0.33 0.115 312);
     --aina-field-high: oklch(0.85 0.08 316);
   }
-  :root[data-aina-color="pink"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="pink"] {
     --aina-accent: light-dark(oklch(0.565 0.195 356), oklch(0.79 0.12 354));
     --aina-mark: light-dark(oklch(0.565 0.195 356), oklch(0.79 0.12 354));
     --aina-field: oklch(0.56 0.195 357);
     --aina-field-low: oklch(0.4 0.145 358);
     --aina-field-high: oklch(0.88 0.065 356);
   }
-  :root[data-aina-color="gray"] {
+  :is(:root, .aina-tile, .aina-chip-dot)[data-aina-color="gray"] {
     /* Graphite, near the ink: a middle grey would read as switched off. */
     --aina-accent: light-dark(oklch(0.33 0.018 180), oklch(0.9 0.012 170));
     --aina-mark: light-dark(oklch(0.33 0.018 180), oklch(0.9 0.012 170));

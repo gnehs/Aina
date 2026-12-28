@@ -3,8 +3,11 @@ import './Layout.css'
 import { type ComponentProps, type CSSProperties, isValidElement, type ReactNode, useId } from 'react'
 import { Button } from './Button'
 import { cx } from './cx'
+import { Day } from './Day'
+import { localDay, parts } from './date/day'
 import { ArrowLeft } from './glyphs'
 import { appIcon } from './look'
+import { text } from './text'
 import type { GridProps, InlineProps, NavItemProps, NavProps, PageProps, SectionProps } from './types'
 
 /** The words of a title, where a <br /> ends a line. */
@@ -68,13 +71,30 @@ export function Page({ title, description, actions, nav, back, cover, width = 'n
   )
 }
 
-export function Section({ title, actions, children }: SectionProps) {
+/** The day a section is of. Read out in full, since what is seen leaves out what the page around it says. */
+function DayHeading({ date }: { date: string }) {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(date)?.[0]
+  if (!day) return date
+  const { month, date: number, weekday } = parts(day)
+  return (
+    <time dateTime={day}>
+      <span aria-hidden="true">
+        <Day day={day} />
+      </span>
+      <span className="aina-sr">
+        {text.date.spoken(month, number, text.date.weekdays[weekday] ?? '', day === localDay())}
+      </span>
+    </time>
+  )
+}
+
+export function Section({ title, date, actions, children }: SectionProps) {
   const id = useId()
   return (
-    <section className="aina-section" aria-labelledby={id}>
+    <section className="aina-section" data-date={date === undefined ? undefined : ''} aria-labelledby={id}>
       <div className="aina-section-head">
         <h2 className="aina-heading" id={id}>
-          {title}
+          {date === undefined ? title : <DayHeading date={date} />}
         </h2>
         {actions ? <div className="aina-inline">{actions}</div> : null}
       </div>

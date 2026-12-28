@@ -66,4 +66,7 @@
       }
     }
   }
+  :root[data-aina-look="tool"] .aina-image {
+    background: var(--aina-trough);
+  }
 }

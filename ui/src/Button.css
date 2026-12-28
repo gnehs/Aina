@@ -245,4 +245,55 @@
       }
     }
   }
+  :root[data-aina-look="tool"] .aina-main {
+    .aina-button:not([data-variant="primary"], [data-variant="ghost"], :disabled, [aria-disabled]) {
+      border-color: transparent;
+    }
+    /* White on grey, and grey on white. */
+    .aina-block:not([data-main]) .aina-button:not([data-variant="primary"], [data-variant="ghost"], :disabled, [aria-disabled]) {
+      background: var(--aina-trough);
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          background: var(--aina-press);
+        }
+      }
+    }
+    .aina-button[data-small] {
+      @media (pointer: fine) {
+        min-height: 32px;
+      }
+    }
+    /* A page has one block in its colour. Where that is what matters most, its button is ink. */
+    &:has([data-main]) > .aina-head .aina-button[data-variant="primary"]:not(:disabled, [data-danger]) {
+      background: var(--aina-ink);
+      color: var(--aina-paper);
+      & svg {
+        color: var(--aina-paper);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          background: color-mix(in oklab, var(--aina-ink) 86%, var(--aina-paper));
+        }
+      }
+    }
+  }
+  :root:is([data-aina-look="tool"], [data-aina-look="story"])
+    .aina-main
+    .aina-block[data-main]
+    .aina-button:not(:disabled, [aria-disabled]) {
+    border-color: transparent;
+    background: var(--aina-field-button);
+    color: var(--aina-field-button-ink);
+    & svg {
+      color: inherit;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: color-mix(in oklab, var(--aina-field-button) 90%, var(--aina-field));
+      }
+    }
+    &:active {
+      background: color-mix(in oklab, var(--aina-field-button) 78%, var(--aina-field));
+    }
+  }
 }

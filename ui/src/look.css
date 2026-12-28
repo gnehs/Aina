@@ -1,8 +1,8 @@
 /*
  * Three looks and three densities (docs/decisions/83). What an app's aina.json names, the platform writes on <html> as
- * data-aina-look, data-aina-color and data-aina-density. A page without them is a tool, neither compact nor roomy, in
- * Aina's own green, and Aina's own pages are such pages.
- *   tool    a good form: ruled lines, figures in one strip, the next thing to do in a column beside the work
+ * data-aina-look, data-aina-color and data-aina-density. Aina's own pages have none of them: they are a ruled form in
+ * Aina's own green, neither compact nor roomy.
+ *   tool    white blocks on grey ground, one of them in the app's colour: what matters most, and nothing else as large
  *   story   an edited page: headings hang in the left margin, and everything read stands on one axis
  *   poster  an invitation: the poster fills one side of the screen, or the top of a phone
  * A look sets sizes and structure and a density sets how loose they stand (--aina-loose, --aina-scale, --aina-row).
@@ -17,6 +17,8 @@
     --aina-text-page: calc(24px * var(--aina-scale));
     --aina-text-section: 15px;
     --aina-text-figure: calc(24px * var(--aina-scale));
+    /* The one figure a screen is about. */
+    --aina-text-main: calc(48px * var(--aina-scale));
     /* Above a section, and under its heading. */
     --aina-part: calc(36px * var(--aina-loose));
     --aina-under: calc(12px * var(--aina-loose));
@@ -24,6 +26,8 @@
     --aina-dim: 1;
     /* The ground of a picked row. A page with a colour has its own (color.css). */
     --aina-tint: color-mix(in oklab, var(--aina-accent) 13%, var(--aina-paper));
+    /* Inside a block, from its edge. */
+    --aina-inset: calc(12px + 12px * var(--aina-loose));
     @media (prefers-color-scheme: dark) {
       &:not([data-aina-scheme="light"]) {
         --aina-dim: 0.86;
@@ -51,6 +55,21 @@
     --aina-row: 64px;
     --aina-text-item: 16px;
   }
+  :root[data-aina-look="tool"] {
+    --aina-text-item: calc(17px * (0.5 + 0.5 * var(--aina-scale)));
+    --aina-text-page: calc(28px * var(--aina-scale));
+    --aina-text-section: calc(19px * (0.5 + 0.5 * var(--aina-scale)));
+    --aina-text-figure: calc(34px * var(--aina-scale));
+    --aina-text-main: calc(52px * var(--aina-scale));
+    --aina-part: calc(38px * var(--aina-loose));
+    --aina-radius-m: 10px;
+    @media (pointer: fine) {
+      --aina-control-height: 38px;
+      &[data-aina-density="compact"] {
+        --aina-control-height: 30px;
+      }
+    }
+  }
   :root[data-aina-look="story"] {
     --aina-text-page: calc(64px * var(--aina-scale));
     --aina-text-section: 18px;
@@ -67,6 +86,7 @@
   :root[data-aina-look="poster"] {
     --aina-text-section: calc(24px * var(--aina-scale));
     --aina-text-figure: calc(64px * var(--aina-scale));
+    --aina-text-main: calc(88px * var(--aina-scale));
     --aina-part: calc(56px * var(--aina-loose));
     --aina-under: calc(16px * var(--aina-loose));
     --aina-radius-m: 8px;
@@ -81,6 +101,11 @@
     :root:not([data-aina-look="story"], [data-aina-look="poster"]) {
       --aina-part: calc(30px * var(--aina-loose));
     }
+    :root[data-aina-look="tool"] {
+      --aina-text-figure: calc(26px * var(--aina-scale));
+      --aina-text-main: calc(44px * var(--aina-scale));
+      --aina-inset: calc(8px + 10px * var(--aina-loose));
+    }
     :root[data-aina-look="story"] {
       --aina-text-page: calc(42px * var(--aina-scale));
       --aina-text-section: 20px;
@@ -92,6 +117,48 @@
     }
     :root[data-aina-look="poster"] {
       --aina-part: calc(44px * var(--aina-loose));
+    }
+  }
+  /* What belongs together is one white block. A block in another is part of it, and has no ground of its own. */
+  :root[data-aina-look="tool"] {
+    & body {
+      background: var(--aina-paper-side);
+    }
+    & .aina-main .aina-block:not(.aina-block *) {
+      border: 0;
+      border-radius: var(--aina-radius-xl);
+      background: var(--aina-paper);
+    }
+  }
+  /*
+   * The one thing a screen is about (Stat and Card with `main`) stands on the app's own colour. A poster has a whole
+   * sheet of it already, so there it is only the largest.
+   */
+  :root:is([data-aina-look="tool"], [data-aina-look="story"]) .aina-main [data-main]:is(.aina-stat, .aina-card) {
+    padding: var(--aina-inset, 24px);
+    border: 0;
+    border-radius: var(--aina-radius-xl);
+    background: light-dark(var(--aina-field), color-mix(in oklab, var(--aina-field) 90%, #000));
+    color: var(--aina-field-ink);
+    /* Graphite would sink into a dark page. */
+    [data-aina-color="gray"] & {
+      background: light-dark(var(--aina-field), oklch(0.43 0.016 180));
+    }
+    & :is(
+        .aina-stat-label,
+        .aina-stat-change,
+        .aina-stat-change > span,
+        .aina-meta,
+        .aina-card-label,
+        .aina-card-icon,
+        .aina-badge,
+        .aina-badge svg
+      ) {
+      color: inherit;
+    }
+    & :focus-visible,
+    & :focus-visible::after {
+      outline-color: var(--aina-field-ink);
     }
   }
 }

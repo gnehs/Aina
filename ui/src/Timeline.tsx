@@ -1,6 +1,7 @@
 import './base.css'
 import './Timeline.css'
 import { Children, type CSSProperties, createContext, isValidElement, type ReactNode, useContext } from 'react'
+import { Day } from './Day'
 import { parts } from './date/day'
 import { text } from './text'
 import type { TimelineItemProps, TimelineProps } from './types'
@@ -56,17 +57,16 @@ export function Timeline({ label, now, children }: TimelineProps) {
   )
 }
 
-/** A clock shows as it is, with its date under it. A date alone shows with its weekday. Anything else is left. */
+/** A clock shows as it is, with its date under it. A date alone is a large day. Anything else is left. */
 function When({ time }: { time: ReactNode }) {
   const found = typeof time === 'string' ? /^(\d{4}-\d{2}-\d{2})?[T ]?(\d{2}:\d{2})?/.exec(time) : null
   const [, day, clock] = found ?? []
   if (!day && !clock) return <span>{time}</span>
   const at = day ? parts(day) : null
-  const short = at ? text.date.short(at.month, at.date) : ''
   return (
     <time dateTime={String(time)}>
-      <span>{clock ?? short}</span>
-      {at ? <small>{clock ? short : text.date.week(text.date.weekdays[at.weekday] ?? '')}</small> : null}
+      {day && !clock ? <Day day={day} /> : <span>{clock}</span>}
+      {at && clock ? <small>{text.date.short(at.month, at.date)}</small> : null}
     </time>
   )
 }
@@ -103,21 +103,23 @@ function Stop({ time, title, meta, icon, actions, onClick, children }: TimelineI
           <When time={time} />
         </div>
       ) : null}
-      <span className="aina-event-mark" data-icon={icon ? true : undefined} aria-hidden="true">
-        {icon}
-      </span>
-      <div className="aina-event-main">
-        {onClick ? (
-          <button type="button" className="aina-event-title" onClick={onClick}>
-            {title}
-          </button>
-        ) : (
-          <div className="aina-event-title">{title}</div>
-        )}
-        {meta ? <div className="aina-event-meta">{meta}</div> : null}
-        {children}
+      <div className="aina-event-body aina-block">
+        <span className="aina-event-mark" data-icon={icon ? true : undefined} aria-hidden="true">
+          {icon}
+        </span>
+        <div className="aina-event-main">
+          {onClick ? (
+            <button type="button" className="aina-event-title" onClick={onClick}>
+              {title}
+            </button>
+          ) : (
+            <div className="aina-event-title">{title}</div>
+          )}
+          {meta ? <div className="aina-event-meta">{meta}</div> : null}
+          {children}
+        </div>
+        {actions ? <div className="aina-event-actions">{actions}</div> : null}
       </div>
-      {actions ? <div className="aina-event-actions">{actions}</div> : null}
     </>
   )
 }

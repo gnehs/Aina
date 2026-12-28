@@ -53,4 +53,8 @@
       opacity: 0;
     }
   }
+  /* On grey ground the paler grey would not be seen. */
+  :root[data-aina-look="tool"] .aina-skeleton-block {
+    background: var(--aina-trough);
+  }
 }

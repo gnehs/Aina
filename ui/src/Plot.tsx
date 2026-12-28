@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useState } from 'react'
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from 'react'
 import { seriesColor } from './ChartFrame'
 import { axisLabel, fullLabel, type Points, type scale } from './chart-data'
 import { axisNumber, formatNumber } from './format'
@@ -13,7 +13,7 @@ export const textWidth = (s: string) => [...s].reduce((w, c) => w + (c > '\u2e80
 
 type Label = { readonly said: string; readonly half: number; readonly x: number }
 /** Those with room after the one before. Every second or third where that works, so the steps are even. */
-export function spaced(labels: readonly Label[]): Label[] {
+export function spaced<L extends Label>(labels: readonly L[]): L[] {
   let free = Number.NEGATIVE_INFINITY
   const loose = labels.filter(({ x, half }) => {
     if (x - half < free) return false
@@ -43,6 +43,9 @@ export function Plot({
   format,
   centersOf,
   mark,
+  bare,
+  picked,
+  onPick,
   children,
 }: {
   title: string
@@ -55,14 +58,21 @@ export function Plot({
   centersOf: (area: Area) => readonly number[]
   /** Shows which key is read, under everything else. */
   mark: (i: number, area: Area) => ReactNode
+  /** With no numbers up the side: the one to look at has its own over it, and the others are there to compare. */
+  bare?: boolean
+  /** The key that is picked, and what a press on one does. With it each key is a button. */
+  picked?: number
+  onPick?: (key: string) => void
   children: (area: Area) => ReactNode
 }) {
+  const buttons = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState<number | null>(null)
   const labels = ticks.map((t) => axisNumber(t, format))
+  const head = bare ? 24 : top
   const area: Area = {
-    left: Math.ceil(Math.max(...labels.map(textWidth))) + 8,
-    right: width - room - 6,
-    at: (v) => top + ((high - v) / (high - low)) * (height - top - bottom),
+    left: bare ? 0 : Math.ceil(Math.max(...labels.map(textWidth))) + 8,
+    right: width - room - (bare ? 0 : 6),
+    at: (v) => head + ((high - v) / (high - low)) * (height - head - bottom),
   }
   const centers = centersOf(area)
   const last = points.keys.length - 1
@@ -92,59 +102,101 @@ export function Plot({
     if (e.key === 'Escape') setActive(null)
     if (to === undefined) return
     e.preventDefault()
-    setActive(Math.max(0, Math.min(last, to)))
+    const next = Math.max(0, Math.min(last, to))
+    setActive(next)
+    buttons.current?.querySelectorAll('button')[next]?.focus()
   }
 
-  const dates = spaced(
-    centers.map((c, i) => {
-      const said = axisLabel(points, points.keys[i] ?? '')
-      const half = textWidth(said) / 2
-      return { said, half, x: Math.max(half, Math.min(width - half, c)) }
-    }),
-  )
+  const all = centers.map((c, i) => {
+    const said = axisLabel(points, points.keys[i] ?? '')
+    const half = textWidth(said) / 2
+    return { said, half, at: c, x: Math.max(half, Math.min(width - half, c)) }
+  })
+  const own = picked === undefined ? undefined : all[picked]
+  // The one to look at always has its name, and those with no room beside it go without.
+  const dates = own ? [...spaced(all).filter((d) => Math.abs(d.x - own.x) >= d.half + own.half + 6), own] : spaced(all)
+  const mainValue = picked === undefined ? null : (points.series[0]?.values[picked] ?? null)
+  const said = mainValue === null ? '' : axisNumber(mainValue, format)
 
   const tipAt = shown === null ? 0 : (centers[shown] ?? 0)
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: it has a role either way, which the linter does not follow
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the same
     <div
       className="aina-plot"
-      role="slider"
-      aria-roledescription={text.chart.name}
-      tabIndex={0}
+      role={onPick ? 'group' : 'slider'}
       aria-label={title}
-      aria-valuemin={0}
-      aria-valuemax={last}
-      aria-valuenow={shown ?? last}
-      aria-valuetext={say(shown ?? last)}
+      // With a button for each key, the buttons say what each is.
+      {...(onPick
+        ? {}
+        : {
+            'aria-roledescription': text.chart.name,
+            tabIndex: 0,
+            'aria-valuemin': 0,
+            'aria-valuemax': last,
+            'aria-valuenow': shown ?? last,
+            'aria-valuetext': say(shown ?? last),
+          })}
       onPointerMove={point}
       onPointerDown={point}
       onPointerLeave={(e) => e.pointerType === 'mouse' && setActive(null)}
       onKeyDown={move}
-      onBlur={() => setActive(null)}
+      onBlur={(e) => e.currentTarget.contains(e.relatedTarget) || setActive(null)}
     >
       <svg height={height} aria-hidden="true">
         {shown === null ? null : mark(shown, area)}
-        {ticks.map((t, i) => (
-          <g key={t}>
-            <line
-              className="aina-gridline"
-              data-zero={t === 0 || undefined}
-              x1={area.left}
-              x2={area.right}
-              y1={area.at(t)}
-              y2={area.at(t)}
-            />
-            <text x={area.left - 8} y={area.at(t) + 4} textAnchor="end">
-              {labels[i]}
-            </text>
-          </g>
-        ))}
+        {ticks.map((t, i) =>
+          bare && t !== 0 ? null : (
+            <g key={t}>
+              <line
+                className="aina-gridline"
+                data-zero={t === 0 || undefined}
+                x1={area.left}
+                x2={area.right}
+                y1={area.at(t)}
+                y2={area.at(t)}
+              />
+              {bare ? null : (
+                <text x={area.left - 8} y={area.at(t) + 4} textAnchor="end">
+                  {labels[i]}
+                </text>
+              )}
+            </g>
+          ),
+        )}
         {dates.map((d) => (
-          <text key={d.x} x={d.x} y={height - 6} textAnchor="middle">
+          <text key={d.x} x={d.x} y={height - 6} textAnchor="middle" data-main={d === own || undefined}>
             {d.said}
           </text>
         ))}
         {children(area)}
+        {bare && own && mainValue !== null ? (
+          <text
+            x={Math.max(textWidth(said) / 2, Math.min(width - textWidth(said) / 2, own.at))}
+            y={area.at(Math.max(0, mainValue)) - 8}
+            textAnchor="middle"
+            data-main
+          >
+            {said}
+          </text>
+        ) : null}
       </svg>
+      {onPick ? (
+        <div className="aina-picks" ref={buttons} style={{ left: area.left, width: area.right - area.left }}>
+          {points.keys.map((key, i) => (
+            <button
+              key={key}
+              type="button"
+              aria-label={say(i)}
+              aria-pressed={i === picked}
+              // One stop for the Tab key, and the arrow keys go on from there.
+              tabIndex={i === (shown ?? picked ?? last) ? 0 : -1}
+              onFocus={() => setActive(i)}
+              onClick={() => onPick(key)}
+            />
+          ))}
+        </div>
+      ) : null}
       {shown === null ? null : (
         <div className="aina-chart-tip" style={{ left: tipAt, transform: `translateX(-${(tipAt / width) * 100}%)` }}>
           {fullLabel(points, points.keys[shown] ?? '')}

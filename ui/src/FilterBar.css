@@ -49,4 +49,32 @@
       font-weight: 500;
     }
   }
+  .aina-chip-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--aina-field);
+    forced-color-adjust: none;
+  }
+  /* On grey ground a choice is a white block, and the one picked is ink: the app's colour is for what matters most. */
+  :root[data-aina-look="tool"] .aina-main .aina-chip:not(.aina-block *) {
+    min-height: var(--aina-control-height);
+    padding: 0 16px;
+    border: 0;
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-paper);
+    color: var(--aina-ink);
+    font-weight: 500;
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: var(--aina-face-hover);
+      }
+    }
+    &:has(input:checked) {
+      background: var(--aina-ink);
+      color: var(--aina-paper);
+      font-weight: 600;
+    }
+  }
 }

@@ -9,7 +9,7 @@ export function Collapsible({ title, defaultOpen, children }: CollapsibleProps) 
   const [open] = useState(defaultOpen)
   return (
     <details
-      className="aina-collapsible"
+      className="aina-collapsible aina-block"
       open={open}
       // A required field in a closed one: open it, or sending does nothing that can be seen.
       onInvalidCapture={(e) => {

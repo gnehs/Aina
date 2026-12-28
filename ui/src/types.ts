@@ -8,6 +8,10 @@
  */
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 
+/** 分類用的顏色，和 aina.json 的 look.color 是同一份名單。 */
+export type ColorName =
+  'red' | 'orange' | 'amber' | 'olive' | 'green' | 'teal' | 'sky' | 'blue' | 'indigo' | 'purple' | 'pink' | 'gray'
+
 /** 語氣。預設是中性。 */
 export type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
 
@@ -165,8 +169,9 @@ export type TabsProps<Value extends string> = {
   defaultValue?: Value
   onChange?: (value: Value) => void
 }
-/** 一個篩選的選項。只給字串時，值和顯示的字相同。 */
-export type FilterOption<Value extends string> = Value | { value: Value; label?: ReactNode; count?: number }
+/** 一個篩選的選項。只給字串時，值和顯示的字相同。color 在字前面加一個色點，和清單上同一類的 Tile 同色。 */
+export type FilterOption<Value extends string> =
+  Value | { value: Value; label?: ReactNode; count?: number; color?: ColorName }
 export type FilterBarProps<Value extends string> = {
   /** 讀屏念的名稱，例如「類別」。 */
   label: string
@@ -223,12 +228,22 @@ export type ListItemProps = {
   title: ReactNode
   /** 標題下面的小字，一兩項短的。好幾樣東西（一張單的品項）不要串在這裡，見 DetailList。 */
   meta?: ReactNode
-  /** AinaIcon，一列是一個人時放 Avatar。 */
+  /** 每一列都給，才好往下掃：Tile（分類）、Avatar（人）、Image（作品、商品）或 AinaIcon。 */
   icon?: ReactNode
+  /** 右邊粗而大的數字或短字，例如金額 formatNumber(45, 'money')。要比大小或找數字的清單都給，不要寫進 meta。 */
+  value?: ReactNode
   /** 右邊的按鈕、Badge、Menu，或改了就存的 NumberStepper。 */
   actions?: ReactNode
-  /** 按整列要做的事。 */
+  /** 按整列要做的事，通常是用 Detail 打開明細。 */
   onClick?: () => void
+  /** 正在看的那一列。 */
+  current?: boolean
+}
+export type TileProps = {
+  /** 同一類一直用同一個顏色。 */
+  color: ColorName
+  /** 一個字，或一個 AinaIcon。 */
+  children: ReactNode
 }
 export type TimelineProps = {
   /** 讀屏念的名稱。 */
@@ -239,13 +254,13 @@ export type TimelineProps = {
   now?: string
 }
 export type TimelineItemProps = {
-  /** 09:30、2026-04-01 或 2026-04-01T09:30，直接給日期欄的值。其他字照原樣顯示。 */
+  /** 09:30、2026-04-01 或 2026-04-01T09:30，直接給日期欄的值。只有日期時，日和星期用大字。其他字照原樣顯示。 */
   time?: ReactNode
-  /** 到幾點，例如 '10:30'。知道要待多久才給，線會照長短畫。 */
+  /** 到幾點，例如 '10:30'。知道要待多久才給。look 是 story 和 poster 時，線會照長短畫。 */
   until?: string
   title: ReactNode
   meta?: ReactNode
-  /** 放在線上的圖示，沒給時是圓點。 */
+  /** AinaIcon，或作品的 Image。 */
   icon?: ReactNode
   actions?: ReactNode
   /** 按標題要做的事。 */
@@ -253,8 +268,14 @@ export type TimelineItemProps = {
   children?: ReactNode
 }
 export type CardProps = {
+  /** 標題上面的小字，例如「接下來」。 */
+  label?: ReactNode
   title?: ReactNode
+  /** 卡片上最大的字：時間、金額或數量，例如 '18:00'。 */
+  value?: string
   meta?: ReactNode
+  /** 這個畫面最重要的一件事，用主色底，例如接下來的行程。和 Stat 的 main 加起來，一個畫面一個。放 Image 時圖在左邊。 */
+  main?: boolean
   icon?: ReactNode
   children?: ReactNode
   /** 整張卡片可以按。裡面就不要再放按鈕。 */
@@ -292,12 +313,14 @@ export type NumberFormat = 'number' | 'money' | 'percent' | ((value: number) => 
 export type GridProps = {
   /** small（預設）放 Stat 和小卡片，large 放圖表。寬度不夠會自己換行，手機上是一欄。 */
   size?: 'small' | 'large'
-  /** 手機上排幾欄，沒給是一欄。2 給短的小數字卡（Stat）和小卡片，圖表和長內容不要用。 */
-  phoneColumns?: 2
+  /** 手機上排幾欄，沒給是一欄。2 給短的小數字卡（Stat）和小卡片，3 只給海報、封面這種直的小圖。圖表和長內容不要用。 */
+  phoneColumns?: 2 | 3
   children: ReactNode
 }
 export type StatProps = {
   label: string
+  /** 這個畫面最重要的數字，用主色底，最大。和 Card 的 main 加起來，一個畫面一個。 */
+  main?: boolean
   /** null 或 undefined 顯示「—」，讀取中或沒有值時用。 */
   value: number | null | undefined
   format?: NumberFormat
@@ -342,6 +365,15 @@ export type ChartProps = {
   /** 沒有資料時的字。 */
   empty?: ReactNode
 }
+export type BarChartProps = ChartProps & {
+  /** 要看的那一條的 x，例如 '2026-12' 或 '餐飲'。其他條變淡。只有一組數字時用。 */
+  main?: string
+  /**
+   * 按一條要做的事，拿到它的 x，通常存起來再給 main。沒給就不能按。
+   * x 是日期而且一條一條放不下時會按月加總，拿到的是 '2026-12'。
+   */
+  onPick?: (x: string) => void
+}
 
 export type NoticeProps = {
   tone?: Tone
@@ -383,7 +415,11 @@ export type DetailProps = {
   onClose: () => void
   children: ReactNode
 }
-export type SectionProps = { title: ReactNode; actions?: ReactNode; children: ReactNode }
+export type SectionProps = { actions?: ReactNode; children: ReactNode } & (
+  | { title: ReactNode; date?: never }
+  /** 2026-12-27：左邊用大字寫日和星期，不是這個月時再加上月份。有日期的紀錄一天一個，裡面放那天的 List。 */
+  | { date: string; title?: never }
+)
 export type NavProps = {
   /** 讀屏念的名稱，也顯示在側欄上方。 */
   label: string
@@ -413,8 +449,8 @@ export interface Ui {
   /** 頁面的外框：標題、右邊的按鈕、側欄和內容。每個 APP 的最外層都用它。
    * @example <Page title="花費" actions={<Button variant="primary">新增</Button>}>…</Page> */
   Page(props: PageProps): ReactElement
-  /** 頁面裡的一段，有小標題。
-   * @example <Section title="本月">…</Section> */
+  /** 頁面裡的一段，有小標題。紀錄照日期分組時給 date，不用 title。
+   * @example <Section date="2026-12-27"><List label="花費">…</List></Section> */
   Section(props: SectionProps): ReactElement
   /** 主要內容旁邊的東西，直接放在 Page 裡，一頁一個。
    * @example <Aside><Section title="要買的">…</Section></Aside> */
@@ -509,13 +545,16 @@ export interface Ui {
   /** 日期列：連續幾天選一天，星期在上、日期在下。
    * @example <DateBar label="日期" dates={data?.rows.map((r) => r.cells['日期']) ?? []} value="" onChange={() => {}} /> */
   DateBar(props: DateBarProps): ReactElement
-  /** 表格，手機上每列變成卡片。
+  /** 表格，只給真的要一欄一欄比對的資料，手機上每列變成兩行。一筆一筆看的（花費、待辦、片單）用 List。
    * @example <Table label="花費" columns={[{ label: '名稱', cell: (r) => r.cells['名稱'] }]} rows={data?.rows ?? []} rowKey={(r) => r.rowId} /> */
   Table<Item>(props: TableProps<Item>): ReactElement
-  /** 清單，裡面是 ListItem：標題、小字、圖示和右邊的動作。一列是一個人時 icon 放 Avatar。一列裡有好幾樣東西時改用 Card 加 DetailList。
-   * @example <List label="旅伴"><ListItem icon={<Avatar name="小美" />} title="小美" meta="4 月 1 日加入" actions={<Badge tone="success">已付</Badge>} /></List> */
+  /** 清單，裡面是 ListItem：左邊的圖、名稱、一行小字、右邊的數字和動作。一列裡有好幾樣東西時改用 Card 加 DetailList。
+   * @example <List label="花費"><ListItem icon={<Tile color="orange">麵</Tile>} title="烏龍麵" meta="兩人晚餐" value="$860" actions={<Badge tone="success">已付</Badge>} /></List> */
   List(props: ListProps): ReactElement
   ListItem(props: ListItemProps): ReactElement
+  /** 分類的色塊，給 ListItem 的 icon。是人就用 Avatar。
+   * @example <Tile color="teal">超</Tile> */
+  Tile(props: TileProps): ReactElement
   /** 時間軸：行程和紀錄，裡面是 TimelineItem。
    * @example <Timeline label="行程"><TimelineItem time="09:00" title="清水寺" meta="門票 500 日圓" /></Timeline> */
   Timeline(props: TimelineProps): ReactElement
@@ -526,22 +565,22 @@ export interface Ui {
   /** 圖片格：手機一排兩張以上，點了看大圖，可以左右換張。caption 是照片下面看得到的字。
    * @example <Gallery label="照片" images={[{ src: fileUrl(file), alt: '傍晚的清水寺', caption: '清水寺' }]} /> */
   Gallery(props: GalleryProps): ReactElement
-  /** 卡片。好幾張放進 Grid。
+  /** 卡片。好幾張放進 Grid。畫面最重要的一件事給 main，單獨放。
    * @example <Card title="京都" meta="4 天" onClick={() => {}} /> */
   Card(props: CardProps): ReactElement
   /** 小標籤，標狀態或分類。
    * @example <Badge tone="warning">待確認</Badge> */
   Badge(props: BadgeProps): ReactElement
 
-  /** 數字卡：一個重要的數字，可以附上變化。好幾張放進 Grid。
+  /** 數字卡：一個重要的數字，可以附上變化。好幾張放進 Grid，最重要的那張給 main。
    * @example <Stat label="總花費" value={48200} format="money" change={-3200} changeLabel="比預算" better="down" /> */
   Stat(props: StatProps): ReactElement
   /** 進度條，也能看預算用了多少。
    * @example <Progress label="住宿" value={82} detail="$8,200 / $10,000" /> */
   Progress(props: ProgressProps): ReactElement
-  /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。
+  /** 長條圖，比大小。x 是日期就排成直條，是分類就一列一條。直接吃 useRows 或 sql 的結果，相同的 x 會加總。要按月份看時給 main 和 onPick。
    * @example <BarChart title="各類花費" data={data} x="類別" y="金額" format="money" /> */
-  BarChart(props: ChartProps): ReactElement
+  BarChart(props: BarChartProps): ReactElement
   /** 折線圖，看變化。資料的用法和 BarChart 相同。
    * @example <LineChart title="每天花費" data={data} x="日期" y="金額" format="money" /> */
   LineChart(props: ChartProps): ReactElement

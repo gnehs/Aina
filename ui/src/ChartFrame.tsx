@@ -63,7 +63,7 @@ export function ChartFrame({
   const drawn = points?.series.some((s) => s.values.some((v) => v !== null)) ? points : null
   const partial = found?.missing === null ? found.partial : null
   return (
-    <figure className="aina-chart" aria-labelledby={id}>
+    <figure className="aina-chart aina-block" aria-labelledby={id}>
       <figcaption>
         <span id={id}>{title}</span>
         {drawn ? (

@@ -4,9 +4,9 @@ import './FilterBar.css'
 import { useId } from 'react'
 import { plain, table } from './chart-data'
 import { text } from './text'
-import type { ChartData, FilterBarProps } from './types'
+import type { ChartData, ColorName, FilterBarProps } from './types'
 
-type Choice<Value> = { value: Value; label: React.ReactNode; count?: number }
+type Choice<Value> = { value: Value; label: React.ReactNode; count?: number; color?: ColorName }
 
 /** What stands in one column, in the order it first appears, with how many rows have each. */
 function fromColumn(data: ChartData, column: string) {
@@ -32,7 +32,10 @@ export function FilterBar<Value extends string = string>(props: FilterBarProps<V
   const picked: readonly Value[] = props.multiple ? props.value : props.value === null ? [] : [props.value]
   // What is picked stays in view and can be let go of, even when no row has it any more.
   const gone = picked.filter((v) => !given.choices.some((c) => c.value === v))
-  const choices = [...given.choices, ...gone.map((value) => ({ value, label: plain(value), count: 0 }))]
+  const choices = [
+    ...given.choices,
+    ...gone.map((value) => ({ value, label: plain(value), count: 0, color: undefined })),
+  ]
   const type = props.multiple ? 'checkbox' : 'radio'
 
   const pick = (value: Value) => {
@@ -53,6 +56,7 @@ export function FilterBar<Value extends string = string>(props: FilterBarProps<V
         {choices.map((c) => (
           <label key={c.value} className="aina-chip">
             <input type={type} name={name} checked={picked.includes(c.value)} onChange={() => pick(c.value)} />
+            {c.color ? <span className="aina-chip-dot" data-aina-color={c.color} /> : null}
             {c.label}
             {c.count === undefined ? null : <span className="aina-chip-count">{c.count}</span>}
           </label>

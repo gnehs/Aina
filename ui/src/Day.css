@@ -1,0 +1,20 @@
+@layer aina {
+  .aina-dated {
+    display: grid;
+    justify-items: start;
+    font-family: var(--aina-font-data);
+    font-variant-numeric: tabular-nums;
+    & > strong {
+      font-size: 28px;
+      font-weight: 600;
+      line-height: 1.15;
+      color: var(--aina-ink);
+    }
+    & > small {
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 1.45;
+      color: var(--aina-ink-muted);
+    }
+  }
+}

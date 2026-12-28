@@ -49,6 +49,7 @@ import { DateCalendar, TimeField } from '@aina/ui/date'
 import {
   CalendarDays,
   ChartColumn,
+  Clapperboard,
   Ellipsis,
   Layers,
   LayoutDashboard,
@@ -61,10 +62,12 @@ import {
   Pencil,
   Plane,
   Plus,
+  Receipt,
   Search as SearchIcon,
   SlidersHorizontal,
   SquarePen,
   Trash2,
+  Wallet,
 } from 'lucide-react'
 import { type ComponentType, Fragment, type ReactNode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -73,6 +76,10 @@ import { solar } from '../src/solar'
 import { FirstParts } from './first-parts'
 import './gallery.css'
 import { Looks } from './looks'
+import { Money } from './scan/money'
+import { Receipts } from './scan/receipts'
+import { Shows } from './scan/shows'
+import { Trip } from './scan/trip'
 import { Controls } from './second/controls'
 import { Layouts } from './second/layout'
 import { Search } from './second/search'
@@ -868,13 +875,19 @@ const pages: Record<string, { name: string; icon: LucideIcon; body: ComponentTyp
   controls: { name: '選擇和輸入', icon: SlidersHorizontal, body: Controls },
   search: { name: '打字找選項', icon: SearchIcon, body: Search },
   looks: { name: '風格', icon: Palette, body: Looks },
+  shows: { name: '範例：追劇', icon: Clapperboard, body: Shows },
+  trip: { name: '範例：行程', icon: MapPin, body: Trip },
+  money: { name: '範例：記帳', icon: Wallet, body: Money },
+  receipts: { name: '範例：發票', icon: Receipt, body: Receipts },
 }
+
+const wholePages = ['budget', 'looks', 'shows', 'trip', 'money', 'receipts']
 
 function Gallery() {
   const [at, setAt] = useState(() => location.hash.slice(1) || 'buttons')
   const page = pages[at]
-  if (at === 'budget') return <Budget />
-  if (at === 'looks') return <Looks />
+  // Whole pages, with a head and a menu of their own.
+  if (page && wholePages.includes(at)) return <page.body />
   return (
     <Page
       title="@aina/ui"
