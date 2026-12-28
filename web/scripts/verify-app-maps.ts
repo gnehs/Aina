@@ -176,6 +176,34 @@ try {
     await shot(page, 'map')
   })
 
+  await step(page, '滾輪是連續縮放，不是一次跳一級，圓點不會跟著變大', async () => {
+    const app = await appFrame(page)
+    await app.locator('.leaflet-container').hover()
+    const seen = app.evaluate(
+      () =>
+        new Promise<{ scales: number; widths: number[] }>((resolve) => {
+          const scales = new Set<string>()
+          const widths = new Set<number>()
+          // A map that jumps never gets there: stop looking, and let the count say so.
+          const until = performance.now() + 5000
+          const look = () => {
+            for (const level of document.querySelectorAll<HTMLElement>('.leaflet-tile-container')) {
+              scales.add(level.style.transform.replace(/.*scale/, ''))
+            }
+            const dot = document.querySelector('path.leaflet-interactive')
+            if (dot) widths.add(Math.round(dot.getBoundingClientRect().width))
+            if (scales.size < 20 && performance.now() < until) requestAnimationFrame(look)
+            else resolve({ scales: scales.size, widths: [...widths] })
+          }
+          look()
+        }),
+    )
+    for (let i = 0; i < 20; i++) await page.mouse.wheel(0, -10)
+    const { scales, widths } = await seen
+    assert(scales >= 20, `the map stood at only ${scales} sizes`)
+    assert(widths.length === 1, `the dot changed size: ${widths.join(', ')}`)
+  })
+
   await step(page, '手機和深色也是同一張地圖，放得下', async () => {
     const phone = await open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
     watch(phone.context)

@@ -45,6 +45,80 @@ const sourceOf = (name: string): Source => ({
   },
 })
 
+/**
+ * 滾輪和觸控板連續縮放，停在哪裡都可以，游標指的地點不會跑掉。Leaflet 內建的是一次跳一級。
+ */
+function smoothZoom(view: L.Map) {
+  // Leaflet 每一格都要呼叫的方法沒有公開，型別裡沒有。setZoom 會把圖磚全部清掉重畫，畫面會閃。
+  const map = view as L.Map & {
+    _moveStart(zoomChanged: boolean): void
+    _move(center: L.LatLng, zoom: number): void
+    _moveEnd(zoomChanged: boolean): void
+  }
+  let glide: { goal: number; center: L.LatLng; under: L.LatLng; at: L.Point; time: number; frame: number } | null = null
+  let animating = false
+  const stop = () => {
+    if (glide) cancelAnimationFrame(glide.frame)
+    glide = null
+  }
+  const settle = () => {
+    if (!glide) return
+    stop()
+    map._moveEnd(true)
+  }
+  const step = (now: number) => {
+    if (!glide) return
+    const left = glide.goal - view.getZoom()
+    const done = Math.abs(left) < 0.002
+    // 每一格追上剩下的一部分，和螢幕一秒幾格無關。
+    const zoom = done ? glide.goal : view.getZoom() + left * (1 - Math.exp((glide.time - now) / 60))
+    glide.time = now
+    glide.center = view.unproject(view.project(glide.under, zoom).subtract(glide.at), zoom)
+    map._move(glide.center, zoom)
+    if (done) settle()
+    else glide.frame = requestAnimationFrame(step)
+  }
+  const wheel = (event: WheelEvent) => {
+    event.preventDefault()
+    if (animating) return
+    // 觸控板用兩指開合時，瀏覽器送的是 ctrlKey 的滾輪，數字小很多。
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? 400 : 1)
+    const change = Math.max(-1, Math.min(1, -pixels / (event.ctrlKey ? 50 : 200)))
+    const zoom = view.getZoom()
+    const goal = Math.max(view.getMinZoom(), Math.min(view.getMaxZoom(), (glide?.goal ?? zoom) + change))
+    if (!glide && goal === zoom) return
+    // 記住游標底下是哪裡，縮放時讓它留在原位。
+    const at = view.mouseEventToContainerPoint(event).subtract(view.getSize().divideBy(2))
+    const center = glide?.center ?? view.getCenter()
+    const under = view.unproject(view.project(center, zoom).add(at), zoom)
+    if (glide) {
+      Object.assign(glide, { goal, under, at })
+      return
+    }
+    view.stop()
+    map._moveStart(true)
+    glide = { goal, center, under, at, time: performance.now(), frame: requestAnimationFrame(step) }
+  }
+  view.scrollWheelZoom.disable()
+  const box = view.getContainer()
+  box.addEventListener('wheel', wheel, { passive: false })
+  box.addEventListener('pointerdown', settle, { capture: true })
+  view.on('zoomanim', () => {
+    stop()
+    animating = true
+  })
+  view.on('zoomend', () => {
+    animating = false
+  })
+  view.on('viewprereset unload', stop)
+  // 縮放途中圓點和線維持原本的粗細。不寫的話會先跟著放大，停下來才縮回去。
+  view.on('zoom', () => {
+    view.eachLayer((layer) => {
+      if (layer instanceof L.Renderer) (layer as L.Renderer & { _reset(): void })._reset()
+    })
+  })
+}
+
 function Area({ name }: { name: string }) {
   const box = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -57,7 +131,8 @@ function Area({ name }: { name: string }) {
     tiles.getHeader().then(
       (header) => {
         if (gone) return
-        view = L.map(element, { minZoom: Math.max(0, header.maxZoom - 7), maxZoom: header.maxZoom + 3 })
+        view = L.map(element, { minZoom: Math.max(0, header.maxZoom - 7), maxZoom: header.maxZoom + 3, zoomSnap: 0 })
+        smoothZoom(view)
         view.fitBounds([
           [header.minLat, header.minLon],
           [header.maxLat, header.maxLon],

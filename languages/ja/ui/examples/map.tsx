@@ -45,6 +45,80 @@ const sourceOf = (name: string): Source => ({
   },
 })
 
+/**
+ * ホイールやトラックパッドでなめらかに拡大・縮小します。どの大きさでも止まり、ポインターの下の地点は動きません。Leaflet標準の動きは1段ずつです。
+ */
+function smoothZoom(view: L.Map) {
+  // 1コマごとに呼ぶLeafletのメソッドは非公開で、型にありません。setZoomはタイルをすべて消して描き直すので、画面がちらつきます。
+  const map = view as L.Map & {
+    _moveStart(zoomChanged: boolean): void
+    _move(center: L.LatLng, zoom: number): void
+    _moveEnd(zoomChanged: boolean): void
+  }
+  let glide: { goal: number; center: L.LatLng; under: L.LatLng; at: L.Point; time: number; frame: number } | null = null
+  let animating = false
+  const stop = () => {
+    if (glide) cancelAnimationFrame(glide.frame)
+    glide = null
+  }
+  const settle = () => {
+    if (!glide) return
+    stop()
+    map._moveEnd(true)
+  }
+  const step = (now: number) => {
+    if (!glide) return
+    const left = glide.goal - view.getZoom()
+    const done = Math.abs(left) < 0.002
+    // 1コマごとに残りの一部を進めます。画面のフレームレートには左右されません。
+    const zoom = done ? glide.goal : view.getZoom() + left * (1 - Math.exp((glide.time - now) / 60))
+    glide.time = now
+    glide.center = view.unproject(view.project(glide.under, zoom).subtract(glide.at), zoom)
+    map._move(glide.center, zoom)
+    if (done) settle()
+    else glide.frame = requestAnimationFrame(step)
+  }
+  const wheel = (event: WheelEvent) => {
+    event.preventDefault()
+    if (animating) return
+    // トラックパッドのピンチは、ctrlKey付きのホイールとして届きます。数値はずっと小さくなります。
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 20 : event.deltaMode === 2 ? 400 : 1)
+    const change = Math.max(-1, Math.min(1, -pixels / (event.ctrlKey ? 50 : 200)))
+    const zoom = view.getZoom()
+    const goal = Math.max(view.getMinZoom(), Math.min(view.getMaxZoom(), (glide?.goal ?? zoom) + change))
+    if (!glide && goal === zoom) return
+    // ポインターの下の地点を覚え、拡大・縮小しても同じ位置に保ちます。
+    const at = view.mouseEventToContainerPoint(event).subtract(view.getSize().divideBy(2))
+    const center = glide?.center ?? view.getCenter()
+    const under = view.unproject(view.project(center, zoom).add(at), zoom)
+    if (glide) {
+      Object.assign(glide, { goal, under, at })
+      return
+    }
+    view.stop()
+    map._moveStart(true)
+    glide = { goal, center, under, at, time: performance.now(), frame: requestAnimationFrame(step) }
+  }
+  view.scrollWheelZoom.disable()
+  const box = view.getContainer()
+  box.addEventListener('wheel', wheel, { passive: false })
+  box.addEventListener('pointerdown', settle, { capture: true })
+  view.on('zoomanim', () => {
+    stop()
+    animating = true
+  })
+  view.on('zoomend', () => {
+    animating = false
+  })
+  view.on('viewprereset unload', stop)
+  // 拡大・縮小の途中も、点と線の太さを保ちます。これがないと地図と一緒に大きくなり、止まったときに元へ戻ります。
+  view.on('zoom', () => {
+    view.eachLayer((layer) => {
+      if (layer instanceof L.Renderer) (layer as L.Renderer & { _reset(): void })._reset()
+    })
+  })
+}
+
 function Area({ name }: { name: string }) {
   const box = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -57,7 +131,8 @@ function Area({ name }: { name: string }) {
     tiles.getHeader().then(
       (header) => {
         if (gone) return
-        view = L.map(element, { minZoom: Math.max(0, header.maxZoom - 7), maxZoom: header.maxZoom + 3 })
+        view = L.map(element, { minZoom: Math.max(0, header.maxZoom - 7), maxZoom: header.maxZoom + 3, zoomSnap: 0 })
+        smoothZoom(view)
         view.fitBounds([
           [header.minLat, header.minLon],
           [header.maxLat, header.maxLon],
