@@ -219,6 +219,24 @@ await database(trip).writeTables([
 - 預覽還沒上線的版本時只能讀。用 `me()` 的 `canWrite` 決定要不要顯示寫入和上傳的按鈕。
 - 擁有者可以把 APP 開放給有連結的人，不用登入。他們只能讀擁有者同意過的資料，其他的回 `not_found`，也不能上傳；`me()` 的 `id` 和 `name` 是 null。給人看的說明不要假設一定有名字。
 
+## 資料列的內文
+
+資料庫的一列可以有自己的一份文件，例如一本書的心得。看板就是這樣做：列是卡片，按下去打開它的文件。
+
+```ts
+import { database, openDoc, readDoc } from '@aina/sdk'
+
+const trip = 'nd_…'
+const places = database(trip)
+const { rows } = await places.query()
+// 沒有內文的列沒有 docId。一列只能開一份，APP 要在 aina.json 的 write 寫了這個資料庫才能開
+const docId = rows[0].docId ?? (await places.addDoc(rows[0].rowId, '## 筆記'))
+const { markdown } = await readDoc(docId) // 在卡片上顯示開頭
+openDoc(docId) // 打開給人讀和寫，上一頁回到 APP
+```
+
+APP 不能改內文，要改就 `openDoc`。文件的標題是那一列第一欄的值。用公開連結打開的訪客沒有 `docId`。
+
 ## 檔案
 
 每個 APP 在檔案庫裡有一個自己的資料夾，第一次上傳時自動建立。人在檔案庫裡看得到，也會改名、搬移和刪除裡面的檔案。

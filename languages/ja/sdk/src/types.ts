@@ -21,6 +21,8 @@ export type Cells = { [column: string]: CellValue | null }
 /** 値のない列はcellsに含まれません。 */
 export type Row = {
   rowId: string
+  /** この行の本文（文書）です。本文がない行にはこの項目がありません。readDocで読み、openDocで開きます。 */
+  docId?: NodeId
   cells: { [column: string]: CellValue | undefined }
   /**
    * 別のテーブルからつながっている列だけに入ります。1つのセルに返る名前は最大20件です。それより多いとき、これがそのセルの総数です。
@@ -90,6 +92,11 @@ export type WriteOptions = {
 /** データベースの中の1つのテーブル。 */
 export type Table = {
   query(options?: QueryOptions): Promise<QueryResult>
+  /**
+   * 行に本文の文書を作り、docIdを返します。markdownは最初の内容です。1行につき1つで、すでにある場合はnot_allowedになります。
+   * 先に行のdocIdを確認してください。aina.jsonのwriteにそのデータベースが必要です。作った後、アプリは読むことだけできます。
+   */
+  addDoc(rowId: string, markdown?: string): Promise<NodeId>
   /** 行を1つ追加し、そのrowIdを返します。 */
   insert(cells: Cells): Promise<string>
   /**
@@ -281,6 +288,11 @@ export interface Sdk {
    */
   sql(query: string): Promise<{ columns: string[]; rows: (string | number | null)[][]; total: number; more: boolean }>
   readDoc(id: NodeId): Promise<{ title: string; markdown: string }>
+  /**
+   * Ainaで本文を開き、人が読み書きできるようにします。戻るとアプリに戻ります。開けるのは宣言したデータベースの本文だけで、
+   * ほかのidでは何も起きません。人がボタンを押したときに呼んでください。公開リンクの訪問者には本文がありません。
+   */
+  openDoc(id: NodeId): void
   /** ひとまとまりのセルの値。rangeは'A1:D20'のように書きます。数式のセルでは、計算結果が返ります。 */
   readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
   /** どのシートがあり、それぞれどこまで使っているか。 */

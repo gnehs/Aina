@@ -18,6 +18,7 @@ description: APP 讀寫資料時容易做錯的地方：該用哪一種讀法、
 | 檔案庫裡原本就有的檔案 | `listFiles()`，只能讀，`aina.json` 要有 `files`。後端讀內容用 `env.readFile` |
 | 人已經排好版面的試算表 | `readSheet()`、`writeSheet()` |
 | 文件的內容 | `readDoc()`，只能讀 |
+| 資料列的內文（看板的卡片打開一份文件） | 列的 `docId`、`addDoc()`、`readDoc()`、`openDoc()`。寫法見 `AGENTS.md` 的「資料列的內文」 |
 
 要給人記錄和修改的資料放資料庫，不要放試算表。照片和檔案另外上傳，再把 `id` 寫進那一列的檔案欄。
 

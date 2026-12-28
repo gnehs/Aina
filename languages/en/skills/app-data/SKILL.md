@@ -18,6 +18,7 @@ First read “Reading and writing databases” in the repo’s `AGENTS.md`. This
 | Files that were already in Files | `listFiles()`. Read-only, and `aina.json` needs `files`. A backend reads the contents with `env.readFile` |
 | A spreadsheet a person has already laid out | `readSheet()`, `writeSheet()` |
 | The contents of a document | `readDoc()`. Read-only |
+| The document of a row (a board whose cards open one) | The row’s `docId`, `addDoc()`, `readDoc()`, `openDoc()`. See “The document of a row” in `AGENTS.md` |
 
 Put data that people record and edit in a database, not in a spreadsheet. Upload photos and files separately, then write their `id` to the file column of the row.
 

@@ -10,6 +10,7 @@ description: 用 Aina 的工具时怎么选内容种类、写 reason、处理版
 | 内容 | 放 | 工具 |
 |---|---|---|
 | 一篇给人读的文字 | 文档 | `read_doc`、`edit_doc`、`insert_doc` |
+| 数据库某一条的心得、笔记 | 那一行的正文 | `add_row_doc`，之后和文档一样读写 |
 | 每一条都有同样字段的数据，会筛选、统计、给 APP 用 | 数据库 | `list_tables`、`query_sql`、`write_rows`、`write_tables`、`change_view` |
 | 格子之间有公式，版面是人排好的 | 电子表格 | `read_sheet`、`edit_sheet` |
 | 图片、PDF、任何成品文件 | 文件库 | `create_upload_url`、`get_download_url` |

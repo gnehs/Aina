@@ -20,6 +20,8 @@ export type Cells = { [column: string]: CellValue | null }
 /** 没有值的字段不会出现在 cells 里。 */
 export type Row = {
   rowId: string
+  /** 这一行的正文（一份文档）。还没有正文的行没有这一项。用 readDoc 读、openDoc 打开。 */
+  docId?: NodeId
   cells: { [column: string]: CellValue | undefined }
   /** 别的表连过来的字段，一格最多给 20 个名称。超过时这里是那一格的总数，全部的行，到那张表查。 */
   totals?: { [column: string]: number }
@@ -86,6 +88,11 @@ export type WriteOptions = {
 /** 数据库里的一张数据表。 */
 export type Table = {
   query(options?: QueryOptions): Promise<QueryResult>
+  /**
+   * 替一行开一份正文，返回它的 docId。markdown 是开头的内容。一行只有一份，已经有的会丢出 not_allowed：
+   * 先看那一行的 docId，没有才开。要在 aina.json 把这个数据库写在 write。开了之后 APP 只能读，不能改。
+   */
+  addDoc(rowId: string, markdown?: string): Promise<NodeId>
   /** 添加一行，返回它的 rowId。 */
   insert(cells: Cells): Promise<string>
   /**
@@ -268,6 +275,11 @@ export interface Sdk {
    */
   sql(query: string): Promise<{ columns: string[]; rows: (string | number | null)[][]; total: number; more: boolean }>
   readDoc(id: NodeId): Promise<{ title: string; markdown: string }>
+  /**
+   * 在 Aina 打开一份正文让人读和写，按上一页回到 APP。只能开声明过的数据库里的正文，其他的 id 不会有任何反应。
+   * 要在人按下按钮时调用。用公开链接打开的访客没有正文。
+   */
+  openDoc(id: NodeId): void
   /** 一块格子的值，range 例如 'A1:D20'。公式读到的是算好的结果。 */
   readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
   /** 有哪些工作表，各用到哪里。 */

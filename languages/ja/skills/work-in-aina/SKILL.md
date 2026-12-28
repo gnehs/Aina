@@ -10,6 +10,7 @@ description: Ainaのツールを使うときの、置き場所の選び方、rea
 | 内容 | 置き場所 | ツール |
 |---|---|---|
 | 人が読む文章 | ドキュメント | `read_doc`、`edit_doc`、`insert_doc` |
+| データベースの1件の感想やメモ | その行の本文 | `add_row_doc`。その後は文書と同じように読み書きします |
 | どの行も同じ項目を持ち、絞り込みや集計をしたり、アプリで使ったりするデータ | データベース | `list_tables`、`query_sql`、`write_rows`、`write_tables`、`change_view` |
 | セルどうしを数式で計算し、人がレイアウトを整えたもの | スプレッドシート | `read_sheet`、`edit_sheet` |
 | 画像、PDF、そのほかの完成したファイル | ファイルライブラリ | `create_upload_url`、`get_download_url` |

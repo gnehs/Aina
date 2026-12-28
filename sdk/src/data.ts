@@ -61,6 +61,10 @@ export function createData(call: Call) {
     return {
       query,
       write,
+      async addDoc(rowId, markdown) {
+        const { value } = await writeAtBasis((basis) => call('database.add_doc', { nodeId, basis, rowId, markdown }))
+        return value.docId
+      },
       async insert(cells) {
         const { rowIds } = await write({ rows: [{ cells }] })
         return rowIds[0] ?? ''

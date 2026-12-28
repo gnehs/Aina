@@ -219,6 +219,24 @@ await database(trip).writeTables([
 - A preview of a version that isn’t live yet can only read. Use `canWrite` from `me()` to decide whether to show buttons for writing and uploading.
 - The owner can open the app to anyone with the link, without signing in. These visitors can only read the data the owner allowed. Everything else gives `not_found`, and they can’t upload. `id` and `name` from `me()` are then null, so don’t write text that assumes there’s a name.
 
+## The document of a row
+
+A row of a database can have a document of its own, such as your notes on a book. That is how a board is made: rows are cards, and pressing one opens its document.
+
+```ts
+import { database, openDoc, readDoc } from '@aina/sdk'
+
+const trip = 'nd_…'
+const places = database(trip)
+const { rows } = await places.query()
+// A row without a document has no docId. A row can have only one, and the app needs this database under write in aina.json
+const docId = rows[0].docId ?? (await places.addDoc(rows[0].rowId, '## Notes'))
+const { markdown } = await readDoc(docId) // to show how it starts on the card
+openDoc(docId) // opens it for the person to read and write; going back returns to the app
+```
+
+An app cannot change a document: call `openDoc` for that. The title of the document is the value of the row’s first column. Visitors with a public link get no `docId`.
+
 ## Files
 
 Each app has a folder of its own in Files, created at the first upload. People can see it there, and may rename, move or delete the files in it.

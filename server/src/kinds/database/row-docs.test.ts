@@ -221,6 +221,35 @@ describe('when it is there', () => {
   })
 })
 
+describe('what is on screen hears of it', () => {
+  test('a document going to the trash and back is news of its database, whose rows say which have one', async () => {
+    const t = await setup()
+    const rowId = await t.addRow()
+    const docId = await t.addDoc(rowId)
+    type Rows = { basis: number; unchanged: boolean; docs?: { mark: string; now?: Record<string, string> } }
+    const rows = (have: object = {}) =>
+      t.w.ok<Rows>(t.ann.session, 'database.rows', {
+        ...{ projectId: t.projectId, nodeId: t.nodeId, tableId: firstTableId(t.nodeId) },
+        ...have,
+      })
+    const changedAt = async () =>
+      (
+        await t.w.ok<{ changedAt: Record<string, number> }>(t.ann.session, 'apps.versions', {
+          ...{ projectId: t.projectId, nodeIds: [t.nodeId], ifThere: [] },
+        })
+      ).changedAt[t.nodeId] ?? 0
+    const first = await rows()
+    expect(first.docs?.now).toEqual({ [rowId]: docId })
+    const have = () => ({ since: first.basis, docs: first.docs?.mark })
+    expect((await rows(have())).unchanged).toBe(true)
+    const before = await changedAt()
+    await t.ok('tree.delete_node', { nodeId: docId })
+    expect(await changedAt()).toBeGreaterThan(before)
+    expect((await rows(have())).docs?.now).toEqual({})
+    t.w.close()
+  })
+})
+
 describe('undo, rewind and restore lose nothing', () => {
   test('undoing the creation of a row someone has since written a document for is refused', async () => {
     const t = await setup()

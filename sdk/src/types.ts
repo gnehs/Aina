@@ -20,6 +20,8 @@ export type Cells = { [column: string]: CellValue | null }
 /** 沒有值的欄位不會出現在 cells 裡。 */
 export type Row = {
   rowId: string
+  /** 這一列的內文（一份文件）。還沒有內文的列沒有這一項。用 readDoc 讀、openDoc 打開。 */
+  docId?: NodeId
   cells: { [column: string]: CellValue | undefined }
   /** 別的表連過來的欄位，一格最多給 20 個名稱。超過時這裡是那一格的總數，全部的列，到那張表查。 */
   totals?: { [column: string]: number }
@@ -86,6 +88,11 @@ export type WriteOptions = {
 /** 資料庫裡的一張資料表。 */
 export type Table = {
   query(options?: QueryOptions): Promise<QueryResult>
+  /**
+   * 替一列開一份內文，回傳它的 docId。markdown 是開頭的內容。一列只有一份，已經有的會丟出 not_allowed：
+   * 先看那一列的 docId，沒有才開。要在 aina.json 把這個資料庫寫在 write。開了之後 APP 只能讀，不能改。
+   */
+  addDoc(rowId: string, markdown?: string): Promise<NodeId>
   /** 新增一列，回傳它的 rowId。 */
   insert(cells: Cells): Promise<string>
   /**
@@ -268,6 +275,11 @@ export interface Sdk {
    */
   sql(query: string): Promise<{ columns: string[]; rows: (string | number | null)[][]; total: number; more: boolean }>
   readDoc(id: NodeId): Promise<{ title: string; markdown: string }>
+  /**
+   * 在 Aina 打開一份內文讓人讀和寫，按上一頁回到 APP。只能開宣告過的資料庫裡的內文，其他的 id 不會有任何反應。
+   * 要在人按下按鈕時呼叫。用公開連結打開的訪客沒有內文。
+   */
+  openDoc(id: NodeId): void
   /** 一塊格子的值，range 例如 'A1:D20'。公式讀到的是算好的結果。 */
   readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
   /** 有哪些工作表，各用到哪裡。 */

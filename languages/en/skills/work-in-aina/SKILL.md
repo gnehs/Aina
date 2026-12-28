@@ -10,6 +10,7 @@ description: How to choose a kind of content, write reason, handle version confl
 | Content | Put it in | Tools |
 |---|---|---|
 | Text for people to read | A document | `read_doc`, `edit_doc`, `insert_doc` |
+| Notes on one entry of a database | The document of that row | `add_row_doc`, then read and write it like a document |
 | Records that all have the same fields, to filter, total or use in an app | A database | `list_tables`, `query_sql`, `write_rows`, `write_tables`, `change_view` |
 | Cells with formulas, in a layout a person arranged | A spreadsheet | `read_sheet`, `edit_sheet` |
 | Images, PDFs and any finished file | Files | `create_upload_url`, `get_download_url` |

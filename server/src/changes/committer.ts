@@ -407,7 +407,14 @@ export function commit<T>(
     if (first) throw new RuleViolation(first, broken)
 
     db.run('UPDATE _aina_meta SET clock = ? WHERE id = 1', [rev])
-    for (const node of new Set(rows.flatMap((r) => (r.node === null ? [] : [r.node])))) {
+    const changed = new Set(rows.flatMap((r) => (r.node === null ? [] : [r.node])))
+    // A row's document going to the trash or back changes what its database answers, and writes nothing there.
+    for (const t of touched.values()) {
+      if (!t.written || t.table.name !== nodesTable.name || t.before?.deleted_at === t.after?.deleted_at) continue
+      const of = db.get<{ node_id: string }>(`SELECT node_id FROM ${rowDocTables.docs} WHERE doc_id = ?`, t.keyCells)
+      if (of) changed.add(of.node_id as NodeId)
+    }
+    for (const node of changed) {
       db.run(
         'INSERT INTO _aina_node_revs (node_id, rev) VALUES (?, ?) ON CONFLICT (node_id) DO UPDATE SET rev = excluded.rev',
         [node, rev],

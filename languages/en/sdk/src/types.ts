@@ -22,6 +22,8 @@ export type Cells = { [column: string]: CellValue | null }
 /** A column without a value isn’t in cells. */
 export type Row = {
   rowId: string
+  /** The document of this row. A row without one does not have this. Read it with readDoc, show it with openDoc. */
+  docId?: NodeId
   cells: { [column: string]: CellValue | undefined }
   /**
    * Only for columns that show links from another table. A cell has at most 20 names. When there are more, this is the
@@ -97,6 +99,12 @@ export type WriteOptions = {
 /** One table in a database. */
 export type Table = {
   query(options?: QueryOptions): Promise<QueryResult>
+  /**
+   * Gives a row a document of its own and returns its docId. markdown is what it starts with. A row has only one,
+   * and asking again throws not_allowed: look at the row's docId first. The database has to be under write in
+   * aina.json. After that the app can only read it, not change it.
+   */
+  addDoc(rowId: string, markdown?: string): Promise<NodeId>
   /** Adds a row and returns its rowId. */
   insert(cells: Cells): Promise<string>
   /**
@@ -303,6 +311,12 @@ export interface Sdk {
    */
   sql(query: string): Promise<{ columns: string[]; rows: (string | number | null)[][]; total: number; more: boolean }>
   readDoc(id: NodeId): Promise<{ title: string; markdown: string }>
+  /**
+   * Opens a row's document in Aina for the person to read and write; going back returns to the app. Only documents
+   * of databases the app declared open, and any other id does nothing. Call it when the person presses something.
+   * Visitors with a public link have no documents.
+   */
+  openDoc(id: NodeId): void
   /** The values of a block of cells. range is like 'A1:D20'. For formulas, you get the calculated results. */
   readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
   /** Which tabs there are, and how far each one is used. */

@@ -7,6 +7,7 @@ import { files, useFiles } from './files'
 import { apiAddress, askBackend, fileAddress, mapAddress } from './host'
 import { useMap, whenMap } from './maps'
 import { page } from './page-data'
+import { text } from './text'
 import type { AinaError, Database, Me, NodeId, QueryOptions, QueryResult, RowsState, Sdk, Table } from './types'
 
 export type * from './types'
@@ -104,6 +105,15 @@ function useRows(from: NodeId | { database: NodeId; table: string }, options: Qu
   return { data, error, refresh: useCallback(() => setRound((n) => n + 1), []) }
 }
 
+/**
+ * Shows a row's document in Aina, over this app; going back returns to it. The page around the app checks
+ * the id against what the app declared, and does nothing for any other (decision 81).
+ */
+function showRowDoc(id: string): void {
+  if (window.parent === window) console.warn(text.linkAlone)
+  else window.parent.postMessage({ aina: 'doc', id }, location.origin)
+}
+
 const sdk: Sdk = {
   me: () => get<Me>('me'),
   database,
@@ -111,6 +121,7 @@ const sdk: Sdk = {
   newRowId,
   sql: page.sql,
   readDoc: page.readDoc,
+  openDoc: showRowDoc,
   readSheet: page.readSheet,
   sheetTabs: page.sheetTabs,
   writeSheet: page.writeSheet,
@@ -134,5 +145,5 @@ const sdk: Sdk = {
 }
 
 export const { me, sql, readDoc, readSheet, sheetTabs, writeSheet, listFiles, fileUrl, api, apiUrl, watch } = sdk
-export const { mapUrl } = sdk
+export const { mapUrl, openDoc } = sdk
 export { database, files, links, newRowId, useFiles, useMap, useRows, whenMap }
