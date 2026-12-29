@@ -62,6 +62,21 @@ function wereTools(w: World, projectId: ProjectId, nodes: readonly [NodeId, Buil
   }
 }
 
+/** What someone with a view link to the whole project is handed when they open it. */
+async function throughLink(w: World, owner: TestUser, projectId: ProjectId) {
+  const { links } = await w.ok<{ links: { url: string }[] }>(owner.session, 'links.open', {
+    ...{ projectId, nodeId: null, library: false },
+  })
+  const site = w.aina.siteUrl()
+  const opened = await w.aina.http().request(`${site}/api/shared/open`, {
+    method: 'POST',
+    headers: { origin: site, 'content-type': 'application/json' },
+    body: JSON.stringify({ secret: links[0]?.url.split('#')[1] }),
+  })
+  expect(opened.status).toBe(200)
+  return opened.text()
+}
+
 /** The project's data as a version from before left it: the next opening upgrades it. */
 function notUpgraded(w: World, projectId: ProjectId) {
   w.aina.stores
@@ -262,6 +277,11 @@ describe('a project from when they were nodes', () => {
         .sort(),
     )
     expect((await w.invoke(session, 'projects.former_tools', { projectId: id })).ok).toBe(false)
+
+    // A view link showed nothing that was kept from agents or in the trash, and shows none of it now.
+    const guest = await throughLink(w, ann, id)
+    expect(guest).toContain('筆記乙之一')
+    for (const title of ['機密', '日記', '舊草稿', '私事']) expect(guest).not.toContain(title)
 
     // What was in the trash with its node is in the trash by itself, and can be taken out.
     await w.ok(ann.session, 'tree.restore_node', {
