@@ -48,6 +48,14 @@ plan() {
 	echo "[$list]"
 }
 
+# Names what the layers worth keeping are made from: the packages. Writing the cache takes nearly half
+# of a build, so it is written once for each of these, and a build that finds it there only reads it. What
+# comes after, Aina's own code, is different in every build anyway.
+packages_key() {
+	{ echo "$packages" && git ls-files -s -- Dockerfile bun.lock patches deploy app-kit '*package.json'; } |
+		git hash-object --stdin | cut -c1-12
+}
+
 build() {
 	arch="$1"
 	one="${2:-}"
@@ -58,6 +66,7 @@ build() {
 	# The time files get in the images is written in the Dockerfile, so every build has the same one. It
 	# has to be passed as well: that is what tells the exporter.
 	epoch="$(sed -n 's/^ARG SOURCE_DATE_EPOCH=//p' Dockerfile)"
+	key="$(packages_key)"
 	echo "$images" | while read -r name stage only; do
 		has "$only" "$arch" || continue
 		has "$one" "$name" || continue
@@ -81,7 +90,13 @@ build() {
 			set -- "$@" --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY"
 		fi
 		if [ "${AINA_CACHE:-}" != off ]; then
-			set -- "$@" --cache-from "type=registry,ref=$cache" --cache-to "type=registry,ref=$cache,mode=max"
+			if docker buildx imagetools inspect "$cache-$key" >/dev/null 2>&1 </dev/null; then
+				set -- "$@" --cache-from "type=registry,ref=$cache-$key"
+			else
+				# The one without a key is the newest there is: what other packages left as it was comes from it.
+				set -- "$@" --cache-from "type=registry,ref=$cache" \
+					--cache-to "type=registry,ref=$cache-$key,mode=max" --cache-to "type=registry,ref=$cache,mode=max"
+			fi
 		fi
 		[ -z "${AINA_BUILDER:-}" ] || set -- "$@" --builder "$AINA_BUILDER"
 		echo "== $name ($arch, packages of $packages)"

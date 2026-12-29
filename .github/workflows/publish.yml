@@ -68,6 +68,8 @@ jobs:
       # layer would be downloaded again.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
+          # The machine is thrown away afterwards, and removing the builder first took up to 20 seconds.
+          cleanup: false
           driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -107,9 +109,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: aina, run: 'test:confined', target: aina }
-          - { name: single, run: 'test:confined', target: single }
-          - { name: terminal, run: 'test:terminal' }
+          - { name: aina 1/2, run: 'test:confined --shard=1/2', target: aina }
+          - { name: aina 2/2, run: 'test:confined --shard=2/2', target: aina }
+          - { name: single 1/2, run: 'test:confined --shard=1/2', target: single }
+          - { name: single 2/2, run: 'test:confined --shard=2/2', target: single }
+          # Together these three are all that `test:terminal` runs by itself.
+          - { name: terminal, run: 'test:terminal src/terminal/ src/programs/ src/projects/delete-terminal.test.ts' }
+          - { name: backend 1/2, run: 'test:terminal src/backend/ --shard=1/2' }
+          - { name: backend 2/2, run: 'test:terminal src/backend/ --shard=2/2' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

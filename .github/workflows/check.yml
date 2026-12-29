@@ -22,12 +22,12 @@ jobs:
       - run: bun run lint
 
   test:
-    name: test ${{ matrix.shard }}/3
+    name: test ${{ matrix.shard }}/6
     strategy:
       # What fails in the others is worth knowing too.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -38,7 +38,7 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bun run test --shard=${{ matrix.shard }}/3
+      - run: bun run test --shard=${{ matrix.shard }}/6
         env:
           # The runner has a Chrome that Ubuntu's AppArmor does not let make its sandbox. A name that
           # finds nothing leaves the browser tests out; they need a machine set up for them.

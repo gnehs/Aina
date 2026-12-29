@@ -26,9 +26,9 @@
 
 **compose 要的檔案放在 `aina-deploy` 映像裡。** NAS 上不用放原始碼。它是獨立的映像，改 `compose.yaml` 不會動到其他映像。
 
-**CI。** `check`（typecheck、lint、分成三台跑的測試）、建置和 `containers` 同時開始，`check` 和 `start` 都過了才移動標籤。所以 `check` 沒過的 commit 也會在 ghcr.io 留下 `sha-<commit>-amd64` 映像，但 `main` 和版本號的標籤不會指到它。每個映像在自己的機器上建置，因為多半的時間花在改寫每一層的檔案時間，沒變的層也要。映像的清單只寫在 `deploy/publish.sh`，workflow 用 `publish.sh plan` 拿。只有建置和標籤兩個 job 有 `packages: write`，PR（包括 fork 的）只跑 `check`，沒有寫入權限。第三方 action 鎖完整的 commit SHA。
+**CI。** `check`（typecheck、lint、分成六台跑的測試）、建置和 `containers` 同時開始，`check` 和 `start` 都過了才移動標籤。所以 `check` 沒過的 commit 也會在 ghcr.io 留下 `sha-<commit>-amd64` 映像，但 `main` 和版本號的標籤不會指到它。每個映像在自己的機器上建置，因為多半的時間花在改寫每一層的檔案時間，沒變的層也要。寫建置快取占建置將近一半的時間，所以套件、`Dockerfile` 和 `deploy/` 都沒變時只讀不寫（2026-12-29，`publish.sh` 的 `packages_key`）。映像的清單只寫在 `deploy/publish.sh`，workflow 用 `publish.sh plan` 拿。只有建置和標籤兩個 job 有 `packages: write`，PR（包括 fork 的）只跑 `check`，沒有寫入權限。第三方 action 鎖完整的 commit SHA。
 
-**標籤移動之前，先在 amd64 的 runner 上真的啟動。** `start` job 用剛推的映像照安裝步驟跑 `deploy/smoke.sh`：`aina` healthy，瀏覽器和終端機都說 ready，否則標籤不動。失敗時紀錄裡有各容器的輸出、核心的 user namespace 和 AppArmor 設定，以及 AppArmor、seccomp 擋下了什麼。`containers` 用三台機器分別跑 `aina` 和 `single` 的 `test:confined`，以及 `test:terminal`，失敗看得到但先不擋發佈，在 GitHub 上跑過之後再決定。runner 的 AppArmor 和 user namespace 設定 GitHub 的文件沒有寫；同樣的容器在 `kernel.apparmor_restrict_unprivileged_userns=1` 的 Ubuntu 24.04（arm64）上跑得起來。
+**標籤移動之前，先在 amd64 的 runner 上真的啟動。** `start` job 用剛推的映像照安裝步驟跑 `deploy/smoke.sh`：`aina` healthy，瀏覽器和終端機都說 ready，否則標籤不動。失敗時紀錄裡有各容器的輸出、核心的 user namespace 和 AppArmor 設定，以及 AppArmor、seccomp 擋下了什麼。`containers` 用七台機器跑 `aina` 和 `single` 的 `test:confined`（各兩台），以及 `test:terminal`（終端機一台，APP 後端兩台），失敗看得到但先不擋發佈，在 GitHub 上跑過之後再決定。runner 的 AppArmor 和 user namespace 設定 GitHub 的文件沒有寫；同樣的容器在 `kernel.apparmor_restrict_unprivileged_userns=1` 的 Ubuntu 24.04（arm64）上跑得起來。
 
 **推 `v*` 標籤就發佈那一版的映像和 GitHub Release（2026-12-24 加上 release）。** 更新日誌由 AI 在打標籤前寫好，英文放在 `docs/releases/<版本>.md`，繁體中文放在 `docs/releases/zh-TW/`（2026-12-24 改成兩種語言），發佈時 `deploy/release-notes.sh` 把它填進 release，後面接上怎麼升級。`compose.yaml` 或它要的檔案和上一版不同時，會提醒重新取出。寫法和步驟在 `CLAUDE.md` 的「發佈新版本」。
 
