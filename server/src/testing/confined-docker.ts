@@ -10,6 +10,7 @@
 import { join } from 'node:path'
 import { allTests } from './before-release'
 import { guideFolder, repoRoot } from './compose'
+import { asPublished } from './docker'
 
 /** One of them with AINA_TEST_TARGET: for a machine without room for both, or to have each on its own. */
 const targets = process.env.AINA_TEST_TARGET ? [process.env.AINA_TEST_TARGET] : ['aina', 'single']
@@ -90,7 +91,7 @@ for (const target of targets) {
   const product = ['Dockerfile', '.dockerignore', 'docker-entrypoint.sh', 'package.json', 'bun.lock', 'patches']
   await build(
     image,
-    ['--target', target],
+    ['--target', target, ...asPublished],
     await context([...product, 'deploy', 'server', 'sdk', 'ui', 'web', 'app-kit', 'skills', 'languages']),
   )
   const Dockerfile = `FROM ${image}\nCOPY . /app\nWORKDIR /app/server\n`

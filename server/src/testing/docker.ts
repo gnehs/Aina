@@ -69,6 +69,9 @@ function sources(under: readonly string[]): string[] {
     .filter((name) => name && existsSync(join(repoRoot, name)))
 }
 
+/** More for `docker build`: CI has it take the packages the published images have, from their cache (`publish.sh like`). */
+export const asPublished = (process.env.AINA_TEST_BUILD ?? '').split(' ').filter(Boolean)
+
 /**
  * The context goes in on stdin, by `tar`: Bun.Archive forgets which files can be executed. Docker
  * takes a tar that starts with a pax header, as a Mac's do, for a Dockerfile.
@@ -102,6 +105,7 @@ export async function buildImage(o: {
         ...['build', '-t', o.tag],
         ...(o.target ? ['--target', o.target] : []),
         ...(o.platform ? ['--platform', o.platform] : []),
+        ...asPublished,
         '-',
       ],
       { stdin: await new Response(tar.stdout).blob(), loud: true },

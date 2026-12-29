@@ -109,14 +109,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: aina 1/2, run: 'test:confined --shard=1/2', target: aina }
-          - { name: aina 2/2, run: 'test:confined --shard=2/2', target: aina }
-          - { name: single 1/2, run: 'test:confined --shard=1/2', target: single }
-          - { name: single 2/2, run: 'test:confined --shard=2/2', target: single }
+          - { name: aina 1/2, run: 'test:confined --shard=1/2', target: aina, image: aina }
+          - { name: aina 2/2, run: 'test:confined --shard=2/2', target: aina, image: aina }
+          - { name: single 1/2, run: 'test:confined --shard=1/2', target: single, image: aina-single }
+          - { name: single 2/2, run: 'test:confined --shard=2/2', target: single, image: aina-single }
           # Together these three are all that `test:terminal` runs by itself.
-          - { name: terminal, run: 'test:terminal src/terminal/ src/programs/ src/projects/delete-terminal.test.ts' }
-          - { name: backend 1/2, run: 'test:terminal src/backend/ --shard=1/2' }
-          - { name: backend 2/2, run: 'test:terminal src/backend/ --shard=2/2' }
+          - { name: terminal, run: 'test:terminal src/terminal/ src/programs/ src/projects/delete-terminal.test.ts', image: aina-terminal }
+          - { name: backend 1/2, run: 'test:terminal src/backend/ --shard=1/2', image: aina-terminal }
+          - { name: backend 2/2, run: 'test:terminal src/backend/ --shard=2/2', image: aina-terminal }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -126,7 +126,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - run: bun run --cwd server ${{ matrix.run }}
+      # The packages come from the cache of the published images, which anyone may read.
+      - run: |
+          AINA_TEST_BUILD=$(AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" deploy/publish.sh like amd64 ${{ matrix.image }})
+          export AINA_TEST_BUILD
+          bun run --cwd server ${{ matrix.run }}
         env:
           AINA_TEST_TARGET: ${{ matrix.target }}
       # For when it fails: the machine may be out of room, or refuse what the tests need.
