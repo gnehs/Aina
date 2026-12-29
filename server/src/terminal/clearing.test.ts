@@ -2,7 +2,7 @@
  * When packages are cleared, who is let in meanwhile, and how they come back, with real commands and a real
  * pnpm (see host.test.ts for where these run). What is cleared at all is in clear.test.ts.
  */
-import { afterEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { test as bunTest, describe, expect } from 'bun:test'
 import {
   chmodSync,
   existsSync,
@@ -21,17 +21,12 @@ import { createMirror } from '../apps/packages/mirror'
 import { askingFor, npmAt } from '../apps/packages/npm'
 import { terminalWords } from '../core/text-programs'
 import { fakeNpm } from '../testing/npm'
-import { idOf, limited, none, someone, toolsFor } from '../testing/terminal'
-import { hostConfig } from './config'
+import { idOf, none, someone, toolsFor } from '../testing/terminal'
+import { numbersOfItsOwn, type ProgramOptions, programsBeside, startProgram } from '../testing/terminals'
 import { npmUrl } from './door'
-import { type HostConfig, startHost } from './host'
+import type { HostConfig } from './host'
 import { createLink } from './link'
-import { createLinux } from './linux'
-import { createMacos } from './macos'
 import type { Events } from './protocol'
-import type { Sandbox } from './sandbox'
-
-setDefaultTimeout(60_000)
 
 const mac = process.platform === 'darwin'
 const able = mac || (process.platform === 'linux' && process.getuid?.() === 0 && !!process.env.AINA_TERMINAL_TEST)
@@ -40,17 +35,14 @@ const mb = 1024 * 1024
 const day = 24 * 60 * 60_000
 const words = terminalWords.packages
 
-const stops: (() => Promise<unknown>)[] = []
-afterEach(async () => {
-  for (const stop of stops.splice(0).reverse()) await stop()
-})
-
 type Times = NonNullable<HostConfig['clearing']>
+type How = { readonly times?: Times; readonly sandbox?: ProgramOptions['sandbox'] }
 /** Packages are cleared by themselves only where `times` says so. */
-async function started(times: Times = { unusedMs: day, sweepMs: day }, over = (sandbox: Sandbox) => sandbox) {
+async function started({ times = { unusedMs: day, sweepMs: day }, sandbox }: How = {}) {
   const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'aina-clearing-')))
   if (!mac) chmodSync(dir, 0o711)
   const workspaces = join(dir, 'workspaces')
+  numbersOfItsOwn(workspaces)
   const npm = fakeNpm()
   npm.add(
     { name: 'large', version: '1.0.0', scripts: { postinstall: 'touch "$HOME/ran-script"' } },
@@ -63,16 +55,11 @@ async function started(times: Times = { unusedMs: day, sweepMs: day }, over = (s
   /** The program and aina's end of it, started on the same folders as before. */
   async function begin(given: Times) {
     const socket = join(dir, `s${++runs}.sock`)
-    const self = [process.execPath, join(import.meta.dir, 'main.ts')]
     const env = { AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT, AINA_ORIGIN: 'http://aina.test' }
-    const config = {
-      ...limited(hostConfig(env, { workspaces, socket, self })),
-      ...{ runtime: join(dir, 'run'), clearing: given },
-    }
+    const places = { workspaces, socket, runtime: join(dir, 'run') }
     const logged: string[] = []
     const log = (m: string) => void logged.push(m)
-    const sandbox = mac ? createMacos({ ...config, log }) : createLinux({ ...config, log })
-    const host = await startHost(config, over(sandbox), log)
+    const program = await startProgram({ env, places, sandbox, changed: { clearing: given } }, log)
     async function servePackage(e: Events['npm']) {
       const at = { project: e.project, exchange: e.exchange }
       const res = await mirror(e.project, e.path, e.accept)
@@ -91,19 +78,23 @@ async function started(times: Times = { unusedMs: day, sweepMs: day }, over = (s
     await link.ask('hello', {})
     const stop = async () => {
       await link.stop()
-      await host.stop()
+      await program.stop()
     }
-    return { link, logged, stop, ...toolsFor(link) }
+    return { link, logged, program, stop, ...toolsFor(link) }
   }
   let now = await begin(times)
-  stops.push(async () => {
-    await now.stop()
-    await npm.stop()
-    rmSync(dir, { recursive: true, force: true })
-  })
 
   const home = (project: string) => join(workspaces, project)
-  const t = {
+  return {
+    async stop() {
+      await now.stop()
+      await npm.stop()
+      rmSync(dir, { recursive: true, force: true })
+    },
+    async fresh() {
+      Object.assign(npm.state, { down: false, hold: null })
+      await now.link.ask('keep', { projects: [] })
+    },
     npm,
     home,
     workspaces,
@@ -130,8 +121,21 @@ async function started(times: Times = { unusedMs: day, sweepMs: day }, over = (s
       expect(existsSync(join(home(project), 'ran-script'))).toBe(false)
     },
   }
-  return t
 }
+type Started = Awaited<ReturnType<typeof started>>
+
+const { test, testOfItsOwn } = programsBeside(() => started(), 60_000)
+const linuxTest: typeof test = mac ? (name) => bunTest.skip(name, () => undefined) : test
+/** With times or a pnpm of its own, or started again halfway. */
+const alone = (how: How, work: (t: Started) => Promise<unknown>) => async () => {
+  const t = await started(how)
+  try {
+    await work(t)
+  } finally {
+    await t.stop()
+  }
+}
+
 const use = `cd ~/app && ${mac ? 'bun' : 'node'} -e "console.log(require('large'))"`
 const waitFor = async (what: () => boolean | Promise<boolean>) => {
   for (let i = 0; i < 400; i++) {
@@ -142,8 +146,7 @@ const waitFor = async (what: () => boolean | Promise<boolean>) => {
 }
 
 describe.skipIf(!able)('packages of a project', () => {
-  test('are cleared when asked, and the next command finds them again', async () => {
-    const t = await started()
+  test('are cleared when asked, and the next command finds them again', async (t) => {
     await t.app(A)
     const size = async () => (await t.on.link.ask('folder_size', { project: A })).value.bytes
     const [before, clearable] = [await size(), await t.clearable(A)]
@@ -163,8 +166,7 @@ describe.skipIf(!able)('packages of a project', () => {
     expect(await t.sh(A, use)).toMatchObject({ code: 0, out: 'found' })
   })
 
-  test('stay while anything runs or is on its way, and it is said', async () => {
-    const t = await started()
+  test('stay while anything runs or is on its way, and it is said', async (t) => {
     await t.app(A)
     const busy = async () => expect(await t.clear(A)).toEqual({ bytes: 0, busy: true })
     const long = await t.on.begin(A, 'echo up; sleep 60')
@@ -187,8 +189,7 @@ describe.skipIf(!able)('packages of a project', () => {
     expect(t.there(A)).toBe(false)
   })
 
-  test('are all there for whoever comes in the middle of it', async () => {
-    const t = await started()
+  test('are all there for whoever comes in the middle of it', async (t) => {
     await t.app(A)
     for (const wait of [0, 40, 80, 120, 160, 200, 300, 400]) {
       const cleared = t.clear(A)
@@ -204,50 +205,38 @@ describe.skipIf(!able)('packages of a project', () => {
     }
   })
 
-  test('stay when it was not noted that they go, as after a look in which pnpm did not start', async () => {
-    let looks = 0
-    const t = await started(undefined, (sandbox) => ({
-      ...sandbox,
-      within: (project, argv) =>
-        sandbox.within(project, (home) => {
-          const all = argv(home)
-          return all.at(-1) === 'look' && !looks++ ? ['/usr/bin/env', 'PATH=/nowhere', ...all] : all
-        }),
-    }))
-    await t.app(A)
-    // So that there is something to clear beside them.
-    await t.sh(A, `mkdir ~/.tmp/aina-cleared && head -c ${3 * mb} /dev/zero > ~/.tmp/aina-cleared/left`)
-    expect((await t.clear(A)).bytes).toBeGreaterThan(2 * mb)
-    expect(looks).toBe(1)
-    expect(await t.sh(A, use)).toMatchObject({ code: 0, out: 'found' })
-  })
+  testOfItsOwn(
+    'stay when it was not noted that they go, as after a look in which pnpm did not start',
+    alone({ sandbox: { firstLookFails: true } }, async (t) => {
+      await t.app(A)
+      // So that there is something to clear beside them.
+      await t.sh(A, `mkdir ~/.tmp/aina-cleared && head -c ${3 * mb} /dev/zero > ~/.tmp/aina-cleared/left`)
+      expect((await t.clear(A)).bytes).toBeGreaterThan(2 * mb)
+      expect(t.on.program.seen.looks).toBe(1)
+      expect(await t.sh(A, use)).toMatchObject({ code: 0, out: 'found' })
+    }),
+  )
 
-  test('are looked through once for each time the project was used, however often someone asks', async () => {
-    let looks = 0
-    const t = await started(undefined, (sandbox) => ({
-      ...sandbox,
-      within: (project, argv) => {
-        looks++
-        return sandbox.within(project, argv)
-      },
-    }))
-    await t.app(A)
-    await t.close(A)
-    const first = await t.clearable(A)
-    expect(first).toBeGreaterThan(3 * mb)
-    expect([await t.clearable(A), looks]).toEqual([first, 1])
-    await t.sh(A, 'rm -rf ~/app/node_modules ~/.local/share/pnpm/store')
-    await t.close(A)
-    expect([await t.clearable(A), looks]).toEqual([0, 2])
-    await t.app(A)
-    await t.close(A)
-    expect(await t.clearable(A)).toBeGreaterThan(3 * mb)
-    await t.clear(A)
-    expect(await t.clearable(A)).toBe(0)
-  })
+  testOfItsOwn(
+    'are looked through once for each time the project was used, however often someone asks',
+    alone({}, async (t) => {
+      await t.app(A)
+      await t.close(A)
+      const first = await t.clearable(A)
+      expect(first).toBeGreaterThan(3 * mb)
+      expect([await t.clearable(A), t.on.program.seen.looks]).toEqual([first, 1])
+      await t.sh(A, 'rm -rf ~/app/node_modules ~/.local/share/pnpm/store')
+      await t.close(A)
+      expect([await t.clearable(A), t.on.program.seen.looks]).toEqual([0, 2])
+      await t.app(A)
+      await t.close(A)
+      expect(await t.clearable(A)).toBeGreaterThan(3 * mb)
+      await t.clear(A)
+      expect(await t.clearable(A)).toBe(0)
+    }),
+  )
 
-  test('do not keep a command from running where ~/app leads nowhere', async () => {
-    const t = await started()
+  test('do not keep a command from running where ~/app leads nowhere', async (t) => {
     await t.app(A)
     await t.clear(A)
     await t.sh(A, 'cd ~ && mv app app2 && ln -s app app')
@@ -258,8 +247,7 @@ describe.skipIf(!able)('packages of a project', () => {
     expect((await t.sh(A, use)).out).toBe('found')
   })
 
-  test('are cleared also while someone asks how much there is', async () => {
-    const t = await started()
+  test('are cleared also while someone asks how much there is', async (t) => {
     await t.app(A)
     const asked = t.clearable(A)
     await Bun.sleep(50)
@@ -268,36 +256,39 @@ describe.skipIf(!able)('packages of a project', () => {
     expect(cleared.bytes).toBeGreaterThan(3 * mb)
   })
 
-  test('are said to be going still when that takes longer than an answer may, and to be gone when they are', async () => {
-    const t = await started({ unusedMs: day, sweepMs: day, answerMs: 1 })
-    await t.app(A)
-    expect(await t.clear(A)).toEqual({ bytes: null, busy: false })
-    // They are moved aside at once and deleted after that. Stopped in between, the next time has the rest to clear.
-    await waitFor(() => !t.there(A) && !existsSync(join(t.home(A), '.tmp/aina-cleared')))
-    await t.restart({ unusedMs: day, sweepMs: day })
-    expect(await t.clear(A)).toEqual({ bytes: 0, busy: false })
-  })
+  testOfItsOwn(
+    'are said to be going still when that takes longer than an answer may, and to be gone when they are',
+    alone({ times: { unusedMs: day, sweepMs: day, answerMs: 1 } }, async (t) => {
+      await t.app(A)
+      expect(await t.clear(A)).toEqual({ bytes: null, busy: false })
+      // They are moved aside at once and deleted after that. Stopped in between, the next time has the rest to clear.
+      await waitFor(() => !t.there(A) && !existsSync(join(t.home(A), '.tmp/aina-cleared')))
+      await t.restart({ unusedMs: day, sweepMs: day })
+      expect(await t.clear(A)).toEqual({ bytes: 0, busy: false })
+    }),
+  )
 
-  test('come back after a crash in the middle of it', async () => {
-    const t = await started()
-    await t.app(A)
-    await t.close(A)
-    // As it is left: noted, the first folder moved aside, and half of that deleted.
-    writeFileSync(t.note(A), JSON.stringify({ usedAt: Date.now(), cleared: true }))
-    const aside = join(t.home(A), '.tmp/aina-cleared')
-    Bun.spawnSync(['mkdir', aside])
-    Bun.spawnSync(['mv', join(t.home(A), 'app/node_modules'), join(aside, '0')])
-    rmSync(join(aside, '0/.pnpm'), { recursive: true })
-    const { uid } = statSync(t.home(A))
-    if (!mac) Bun.spawnSync(['chown', '-R', `${uid}:${uid}`, aside])
-    await t.restart({ unusedMs: day, sweepMs: day })
-    expect((await t.sh(A, use)).out).toEndWith('found')
-    await t.clear(A)
-    expect(existsSync(aside)).toBe(false)
-  })
+  testOfItsOwn(
+    'come back after a crash in the middle of it',
+    alone({}, async (t) => {
+      await t.app(A)
+      await t.close(A)
+      // As it is left: noted, the first folder moved aside, and half of that deleted.
+      writeFileSync(t.note(A), JSON.stringify({ usedAt: Date.now(), cleared: true }))
+      const aside = join(t.home(A), '.tmp/aina-cleared')
+      Bun.spawnSync(['mkdir', aside])
+      Bun.spawnSync(['mv', join(t.home(A), 'app/node_modules'), join(aside, '0')])
+      rmSync(join(aside, '0/.pnpm'), { recursive: true })
+      const { uid } = statSync(t.home(A))
+      if (!mac) Bun.spawnSync(['chown', '-R', `${uid}:${uid}`, aside])
+      await t.restart({ unusedMs: day, sweepMs: day })
+      expect((await t.sh(A, use)).out).toEndWith('found')
+      await t.clear(A)
+      expect(existsSync(aside)).toBe(false)
+    }),
+  )
 
-  test('are installed with no script of theirs, no hook of the repo and no npm but this one', async () => {
-    const t = await started()
+  test('are installed with no script of theirs, no hook of the repo and no npm but this one', async (t) => {
     await t.app(A)
     await t.clear(A)
     const repo = join(t.home(A), 'app')
@@ -318,29 +309,30 @@ describe.skipIf(!able)('packages of a project', () => {
     expect(readdirSync(repo)).toContain('.pnpmfile.cjs')
   })
 
-  test('that cannot be installed do not keep a command from running, and it says what to do', async () => {
-    const t = await started()
-    await t.app(A)
-    await t.clear(A)
-    t.npm.state.down = true
-    const failed = await t.sh(A, 'echo ran')
-    expect(failed.code).toBe(0)
-    expect(failed.out).toStartWith(`[Aina] ${words.installing}\n`)
-    expect(failed.out).toEndWith(`[Aina] ${words.notInstalled}\nran`)
-    // With the reason between the two.
-    expect(failed.out).toContain('ERR_PNPM')
-    // Not tried with every command.
-    const asked = t.npm.asked.length
-    const again = (await t.sh(A, 'echo ran')).out
-    expect(again).toBe(failed.out.slice(failed.out.indexOf('\n') + 1))
-    expect(t.npm.asked.length).toBe(asked)
-    t.npm.state.down = false
-    expect((await t.sh(A, `cd ~/app && pnpm install >/dev/null && ${use}`)).code).toBe(0)
-    expect((await t.sh(A, use)).out).toBe('found')
-  })
+  testOfItsOwn(
+    'that cannot be installed do not keep a command from running, and it says what to do',
+    alone({ sandbox: { impatient: true } }, async (t) => {
+      await t.app(A)
+      await t.clear(A)
+      t.npm.state.down = true
+      const failed = await t.sh(A, 'echo ran')
+      expect(failed.code).toBe(0)
+      expect(failed.out).toStartWith(`[Aina] ${words.installing}\n`)
+      expect(failed.out).toEndWith(`[Aina] ${words.notInstalled}\nran`)
+      // With the reason between the two.
+      expect(failed.out).toContain('ERR_PNPM')
+      // Not tried with every command.
+      const asked = t.npm.asked.length
+      const again = (await t.sh(A, 'echo ran')).out
+      expect(again).toBe(failed.out.slice(failed.out.indexOf('\n') + 1))
+      expect(t.npm.asked.length).toBe(asked)
+      t.npm.state.down = false
+      expect((await t.sh(A, `cd ~/app && pnpm install >/dev/null && ${use}`)).code).toBe(0)
+      expect((await t.sh(A, use)).out).toBe('found')
+    }),
+  )
 
-  test('are tried again after the command that installed them was stopped', async () => {
-    const t = await started()
+  test('are tried again after the command that installed them was stopped', async (t) => {
     await t.app(A)
     await t.clear(A)
     const answer = Promise.withResolvers<void>()
@@ -352,21 +344,23 @@ describe.skipIf(!able)('packages of a project', () => {
     expect((await t.sh(A, use)).out).toBe(`[Aina] ${words.installing}\nfound`)
   })
 
-  test('may take longer to come back than the command was given', async () => {
-    const t = await started()
+  test('may take longer to come back than the command was given', async (t) => {
     await t.app(A)
     await t.clear(A)
-    t.npm.state.hold = Bun.sleep(4_000)
-    const id = await t.on.begin(A, use, none, 0.03)
+    const answer = Promise.withResolvers<void>()
+    t.npm.state.hold = answer.promise
+    const givenMs = 600
+    const id = await t.on.begin(A, use, none, givenMs / 60_000)
     // Meanwhile it is a command like any other.
     expect((await t.on.link.ask('list', { project: A })).value.commands.at(-1)).toMatchObject({ id, end: null })
     await t.on.until(A, id, words.installing)
+    await Bun.sleep(2 * givenMs)
+    answer.resolve()
     expect((await t.on.ended(A, id)).end).toMatchObject({ code: 0, why: 'exited' })
     expect(await t.on.outputOf(A, id)).toEndWith('found\n')
   })
 
-  test('are installed before a shell asks for its first command', async () => {
-    const t = await started()
+  test('are installed before a shell asks for its first command', async (t) => {
     await t.app(A)
     await t.clear(A)
     const at = { project: A, ...someone, cols: 80, rows: 24, rules: none, rulesAt: 0 }
@@ -377,52 +371,58 @@ describe.skipIf(!able)('packages of a project', () => {
     await t.on.until(A, id, 'found')
   })
 
-  test('go by themselves once nobody has used the project for long enough, and not before', async () => {
-    const t = await started({ unusedMs: 1_500, sweepMs: 50 })
-    await t.app(A)
-    const [id] = [await t.on.begin(A, 'sleep 3')]
-    await Bun.sleep(2_500)
-    expect(t.there(A)).toBe(true)
-    await t.on.ended(A, id)
-    // Open, as it stays for a while after a command.
-    await Bun.sleep(2_000)
-    expect(t.there(A)).toBe(true)
-    await t.close(A)
-    await waitFor(() => !t.there(A))
-    await waitFor(() => t.on.logged.some((m) => m.includes(A) && m.includes('cleared')))
-    expect((await t.sh(A, use)).out).toEndWith('found')
-  })
+  testOfItsOwn(
+    'go by themselves once nobody has used the project for long enough, and not before',
+    alone({ times: { unusedMs: 300, sweepMs: 50 } }, async (t) => {
+      await t.app(A)
+      const id = await t.on.begin(A, 'until [ -e go ]; do sleep 0.05; done')
+      await Bun.sleep(800)
+      expect(t.there(A)).toBe(true)
+      await t.on.link.ask('write_file', { project: A, path: 'go' }, Buffer.from(''))
+      await t.on.ended(A, id)
+      // Open, as it stays for a while after a command.
+      await Bun.sleep(800)
+      expect(t.there(A)).toBe(true)
+      // Nor was it begun, which may take longer than that to be seen.
+      expect(t.on.program.seen.looks).toBe(0)
+      await t.close(A)
+      await waitFor(() => !t.there(A))
+      await waitFor(() => t.on.logged.some((m) => m.includes(A) && m.includes('cleared')))
+      expect((await t.sh(A, use)).out).toEndWith('found')
+    }),
+  )
 
-  test('go by when the project was last used, also before the program was started, and the project has no say', async () => {
-    const t = await started()
-    await t.app(A)
-    await t.app(B)
-    const mine = `../.${A}.json`
-    const tried = await t.sh(A, `cat ${mine} || echo no; echo '{}' > ${mine} || echo no; rm -f ${mine} || echo no`)
-    expect(tried.out.split('\n').filter((l) => l === 'no').length).toBe(3)
-    await Promise.all([t.close(A), t.close(B)])
-    expect(JSON.parse(readFileSync(t.note(A), 'utf8')).usedAt).toBeGreaterThan(Date.now() - 60_000)
-    expect(statSync(t.note(A)).mode & 0o777).toBe(0o600)
+  testOfItsOwn(
+    'go by when the project was last used, also before the program was started, and the project has no say',
+    alone({}, async (t) => {
+      await t.app(A)
+      await t.app(B)
+      const mine = `../.${A}.json`
+      const tried = await t.sh(A, `cat ${mine} || echo no; echo '{}' > ${mine} || echo no; rm -f ${mine} || echo no`)
+      expect(tried.out.split('\n').filter((l) => l === 'no').length).toBe(3)
+      await Promise.all([t.close(A), t.close(B)])
+      expect(JSON.parse(readFileSync(t.note(A), 'utf8')).usedAt).toBeGreaterThan(Date.now() - 60_000)
+      expect(statSync(t.note(A)).mode & 0o777).toBe(0o600)
 
-    const ago = (project: string, ms: number) =>
-      writeFileSync(t.note(project), JSON.stringify({ usedAt: Date.now() - ms, cleared: false }))
-    ago(A, day - 60_000)
-    // A clock that was ahead keeps nothing for ever, and clears nothing at once.
-    ago(B, -365 * day)
-    await t.restart({ unusedMs: day, sweepMs: 50 })
-    await Bun.sleep(1_000)
-    expect([t.there(A), t.there(B)]).toEqual([true, true])
-    ago(A, day + 1)
-    await waitFor(() => !t.there(A))
-    expect(t.there(B)).toBe(true)
-    // One nobody wrote anything down about counts from now.
-    rmSync(t.note(B))
-    await waitFor(() => existsSync(t.note(B)))
-    expect(t.there(B)).toBe(true)
-  })
+      const ago = (project: string, ms: number) =>
+        writeFileSync(t.note(project), JSON.stringify({ usedAt: Date.now() - ms, cleared: false }))
+      ago(A, day - 60_000)
+      // A clock that was ahead keeps nothing for ever, and clears nothing at once.
+      ago(B, -365 * day)
+      await t.restart({ unusedMs: day, sweepMs: 50 })
+      await Bun.sleep(500)
+      expect([t.there(A), t.there(B), t.on.program.seen.looks]).toEqual([true, true, 0])
+      ago(A, day + 1)
+      await waitFor(() => !t.there(A))
+      expect(t.there(B)).toBe(true)
+      // One nobody wrote anything down about counts from now.
+      rmSync(t.note(B))
+      await waitFor(() => existsSync(t.note(B)))
+      expect(t.there(B)).toBe(true)
+    }),
+  )
 
-  test('of another project are not in reach through a link', async () => {
-    const t = await started()
+  test('of another project are not in reach through a link', async (t) => {
     await t.app(A)
     await t.app(B)
     const { out } = await t.sh(
@@ -437,8 +437,7 @@ describe.skipIf(!able)('packages of a project', () => {
     expect(existsSync(join(t.home(B), '.local/share/pnpm/store'))).toBe(true)
   })
 
-  test.skipIf(mac)('are cleared as the project’s own user: what is somebody else’s stops it', async () => {
-    const t = await started()
+  linuxTest('are cleared as the project’s own user: what is somebody else’s stops it', async (t) => {
     await t.app(A)
     const other = join(t.home(A), 'app/node_modules/.pnpm/other')
     mkdirSync(other, { mode: 0o700 })
@@ -450,8 +449,7 @@ describe.skipIf(!able)('packages of a project', () => {
     expect((await t.clear(A)).bytes).toBeGreaterThan(3 * mb)
   })
 
-  test('and what is noted about them go with the project', async () => {
-    const t = await started()
+  test('and what is noted about them go with the project', async (t) => {
     for (const project of [A, B]) await t.sh(project, 'true')
     await t.on.link.ask('keep', { projects: [B] })
     expect(
@@ -461,8 +459,7 @@ describe.skipIf(!able)('packages of a project', () => {
     ).toEqual([`.${B}.json`])
   })
 
-  test('of a project nobody ever opened are no reason to make anything', async () => {
-    const t = await started()
+  test('of a project nobody ever opened are no reason to make anything', async (t) => {
     expect(await t.clearable(A)).toBe(0)
     expect(await t.clear(A)).toEqual({ bytes: 0, busy: false })
     mkdirSync(t.home(B), { recursive: true })

@@ -3,7 +3,7 @@
  * offers. A Mac uses `sandbox-exec`. Linux needs root and the capabilities in compose.yaml, so there these
  * tests are skipped unless `bun run --cwd server test:terminal` runs them, in a container with those rights.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, test as bunTest, describe, expect } from 'bun:test'
 import {
   chmodSync,
   chownSync,
@@ -23,11 +23,10 @@ import { join } from 'node:path'
 import type { OpenedAddress } from '../core/reach'
 import { inLanguage } from '../core/speaking'
 import { findTools, type Tools } from '../programs/linux-steps'
-import { beforeRelease } from '../testing/before-release'
-import { alive, failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
-import { hostConfig } from './config'
-import { type HostConfig, startHost } from './host'
-import { createLink, type Link } from './link'
+import { alive, failure, idOf, none, someone, toolsFor } from '../testing/terminal'
+import { numbersOfItsOwn, type ProgramOptions, programsBeside, startProgram } from '../testing/terminals'
+import type { HostConfig } from './host'
+import { createLink } from './link'
 import { createLinux } from './linux'
 import { createMacos } from './macos'
 import type { Limits, Requests, Rules, TerminalEvent } from './protocol'
@@ -40,85 +39,118 @@ if (process.env.AINA_TERMINAL_TEST && !able) throw new Error('AINA_TERMINAL_TEST
 const [A, B, C, D] = [idOf(1), idOf(2), idOf(3), idOf(4)]
 const strip = (s: string) => Bun.stripANSI(s).replaceAll('\r', '')
 
+type Changes = Pick<ProgramOptions, 'limits' | 'everyNameIsHere'> & NonNullable<ProgramOptions['changed']>
+/** `before`: puts folders there that it finds as it starts, and leaves it to give out the first numbers. */
 async function started(
-  { limits, ...over }: Partial<HostConfig> & { limits?: Partial<Limits> } = {},
-  before: (workspaces: string) => void = () => undefined,
+  { limits = {}, everyNameIsHere = false, ...changed }: Changes = {},
+  before: (workspaces: string) => void = numbersOfItsOwn,
 ) {
-  const configOf = (...a: Parameters<typeof hostConfig>) => limited(hostConfig(...a), limits)
   const dir = realpathSync(mkdtempSync(join(process.env.AINA_TERMINAL_TEST ?? tmpdir(), 'aina-terminal-test-')))
   // Passed through by the projects' users, as /data is.
   if (!mac) chmodSync(dir, 0o711)
-  const config: HostConfig = {
-    ...configOf(
-      { AINA_ORIGIN: 'http://aina.test:3000', AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT },
-      {
-        workspaces: join(dir, 'workspaces'),
-        socket: join(dir, 's.sock'),
-        self: [process.execPath, join(import.meta.dir, 'main.ts')],
-      },
-    ),
-    runtime: join(dir, 'run'),
-    ...over,
-  }
+  const config = { workspaces: join(dir, 'workspaces'), socket: join(dir, 's.sock'), runtime: join(dir, 'run') }
   before(config.workspaces)
-  const places = { ...config, log: console.error }
-  const host = await startHost(config, mac ? createMacos(places) : createLinux(places))
+  const env = { AINA_ORIGIN: 'http://aina.test:3000', AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT }
+  const program = await startProgram({ env, places: config, limits, everyNameIsHere, changed })
   const events: TerminalEvent[] = []
   const link = createLink(
     { socket: config.socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} },
     (e) => events.push(e),
   )
   return {
-    host,
+    pid: program.pid,
     link,
     events,
     config,
     dir,
     async stop() {
       await link.stop()
-      await host.stop()
+      await program.stop()
       rmSync(dir, { recursive: true, force: true })
     },
   }
 }
 
-describe.skipIf(!able)('the terminal program', () => {
-  let t: Awaited<ReturnType<typeof started>>
-  let ask: Link['ask']
-  let sh: ReturnType<typeof toolsFor>['sh']
-  let begin: ReturnType<typeof toolsFor>['begin']
-  let until: ReturnType<typeof toolsFor>['until']
-  let ended: ReturnType<typeof toolsFor>['ended']
-  const site = Bun.serve({
-    port: 0,
-    hostname: '127.0.0.1',
-    fetch: (r) => new Response(`site ${new URL(r.url).pathname}`),
-  })
-  const other = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('REACHED') })
+const site = Bun.serve({
+  port: 0,
+  hostname: '127.0.0.1',
+  fetch: (r) => new Response(`site ${new URL(r.url).pathname}`),
+})
+const other = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('REACHED') })
+afterAll(() => {
+  site.stop(true)
+  other.stop(true)
+})
 
-  const write = (path: string, body: string) => ask('write_file', { project: A, path }, Buffer.from(body))
+/** One with nothing changed that a test can see, and what is asked of it. */
+async function usual() {
+  const t = await started({ everyNameIsHere: true })
+  const { ask } = t.link
+  return {
+    ...toolsFor(t.link),
+    ...{ t, ask },
+    write: (path: string, body: string) => ask('write_file', { project: A, path }, Buffer.from(body)),
+    async fresh() {
+      await ask('keep', { projects: [] })
+      await ask('configure', { set: {}, origins: '' })
+      t.events.length = 0
+    },
+    stop: t.stop,
+  }
+}
+type Usual = Awaited<ReturnType<typeof usual>>
+const { test, testOfItsOwn, beforeReleaseOfItsOwn } = programsBeside(usual)
+const skipped = (name: string) => bunTest.skip(name, () => undefined)
+const macTest: typeof test = mac ? test : skipped
+const linuxTest: typeof test = mac ? skipped : test
+/** With nothing beside it: it says how soon the program answers. */
+const timed = (name: string, work: (p: Usual) => Promise<unknown>) =>
+  bunTest(
+    name,
+    async () => {
+      const p = await usual()
+      await work(p).finally(p.stop)
+    },
+    30_000,
+  )
+
+/** The server an app is developed with, in a project. */
+function inDevelopment({ ask, begin, until }: Usual) {
+  const get = (project: string, path = '/') => ask('dev_get', { project, id: Bun.randomUUIDv7(), path, accept: '*/*' })
+  /** Listens where apps are developed, or at another port, until everything of the project is stopped. */
+  async function serve(project: string, body: string, port = 'process.env.AINA_DEV_PORT') {
+    const file = `serve-${Bun.randomUUIDv7()}.ts`
+    await ask(
+      'write_file',
+      { project, path: file },
+      Buffer.from(`
+        Bun.serve({ hostname: '127.0.0.1', port: Number(${port}), idleTimeout: 60, ${body} })
+        console.log('serving')`),
+    )
+    const id = await begin(project, `bun ${file}`)
+    await until(project, id, 'serving')
+    return id
+  }
+  const stop = (project: string) => ask('stop_project', { project })
+  return { get, serve, stop }
+}
+
+describe.skipIf(!able)('the terminal program', () => {
   const gateway = () => {
     const hex = readFileSync('/proc/net/route', 'utf8').match(/^\w+\t00000000\t(\w{8})/m)?.[1] ?? ''
     return [...Buffer.from(hex, 'hex')].reverse().join('.')
   }
 
-  beforeAll(async () => {
-    t = await started({ resolve: async (h) => (h.endsWith('.nowhere') ? [] : ['127.0.0.1']), mayOpen: () => true })
-    ask = t.link.ask
-    ;({ sh, begin, until, ended } = toolsFor(t.link))
-  })
-  afterAll(async () => {
-    await t?.stop()
-    site.stop(true)
-    other.stop(true)
-  })
-
-  test('passes its own check here', async () => {
+  test('passes its own check here', async ({ ask }) => {
     const { value } = await ask('hello', {})
     expect(value).toMatchObject({ kind: mac ? 'macos' : 'linux', problem: null })
   })
 
-  test('runs a command in the project’s folder and keeps its files, its output and how it ended', async () => {
+  test('runs a command in the project’s folder and keeps its files, its output and how it ended', async ({
+    t,
+    ask,
+    sh,
+  }) => {
     const r = await sh(A, 'pwd; echo 你好 > a.txt; echo err >&2; exit 3')
     expect(r).toMatchObject({ code: 3, why: 'exited' })
     expect(r.out).toBe(`${join(t.config.workspaces, A)}\nerr`)
@@ -127,7 +159,7 @@ describe.skipIf(!able)('the terminal program', () => {
     expect(value.commands.map((c) => c.text)).toEqual([expect.stringContaining('pwd'), expect.stringContaining('cat')])
   })
 
-  test('the tools agents need are there', async () => {
+  test('the tools agents need are there', async ({ sh }) => {
     const r = await sh(
       A,
       'cd "$(mktemp -d)" && git init -q r && cd r && echo 1 > f && git add f && git -c user.name=a -c user.email=a@b commit -qm x && git log --format=%s && bun -e "console.log(6*7)" && python3 -c "print(2)"',
@@ -136,28 +168,8 @@ describe.skipIf(!able)('the terminal program', () => {
   })
 
   describe('the server an app is developed with', () => {
-    const get = (project: string, path = '/') =>
-      ask('dev_get', { project, id: Bun.randomUUIDv7(), path, accept: '*/*' })
-    /** Listens where apps are developed, or at another port, until everything of the project is stopped. */
-    async function serve(project: string, body: string, port = 'process.env.AINA_DEV_PORT') {
-      const file = `serve-${Bun.randomUUIDv7()}.ts`
-      await ask(
-        'write_file',
-        { project, path: file },
-        Buffer.from(`
-        Bun.serve({ hostname: '127.0.0.1', port: Number(${port}), idleTimeout: 60, ${body} })
-        console.log('serving')`),
-      )
-      const id = await begin(project, `bun ${file}`)
-      await until(project, id, 'serving')
-      return id
-    }
-    const stop = (project: string) => ask('stop_project', { project })
-    afterAll(async () => {
-      for (const p of [A, B]) await stop(p)
-    })
-
-    test('is asked for a path and says what is there; of its headers only the kind of content comes back', async () => {
+    test('is asked for a path and says what is there; of its headers only the kind of content comes back', async (p) => {
+      const { get, serve, stop } = inDevelopment(p)
       expect(await failure(get(A))).toBe('no_server')
       await serve(
         A,
@@ -176,7 +188,8 @@ describe.skipIf(!able)('the terminal program', () => {
       expect(await failure(get(A))).toBe('no_server')
     })
 
-    test('does not lead anywhere else, and is not listened to without end', async () => {
+    test('does not lead anywhere else, and is not listened to without end', async (p) => {
+      const { get, serve, stop } = inDevelopment(p)
       await serve(
         A,
         `fetch: (r) => new URL(r.url).pathname === '/away' ? Response.redirect('http://127.0.0.1:${other.port}/')
@@ -189,7 +202,9 @@ describe.skipIf(!able)('the terminal program', () => {
       await stop(A)
     })
 
-    test('another project at the same port of this machine is not taken for it', async () => {
+    test('another project at the same port of this machine is not taken for it', async (p) => {
+      const { sh } = p
+      const { get, serve, stop } = inDevelopment(p)
       const port = (await sh(A, 'echo $AINA_DEV_PORT')).out
       expect(Number(port)).toBeGreaterThan(1000)
       await serve(B, `fetch: () => new Response('of another')`, port)
@@ -197,7 +212,9 @@ describe.skipIf(!able)('the terminal program', () => {
       await stop(B)
     })
 
-    test('tells of updates both ways, to so many at once, until everything is stopped', async () => {
+    test('tells of updates both ways, to so many at once, until everything is stopped', async (p) => {
+      const { t, ask } = p
+      const { serve, stop } = inDevelopment(p)
       await serve(
         A,
         `fetch: (r, s) => s.upgrade(r) ? undefined : new Response('no'),
@@ -221,28 +238,9 @@ describe.skipIf(!able)('the terminal program', () => {
       expect(of('dev_gone')).toHaveLength(20)
     })
 
-    test('one that says too much is hung up on, and nobody else waits for it', async () => {
-      await sh(B, 'true')
-      await serve(
-        A,
-        `fetch: (r, s) => s.upgrade(r) ? undefined : new Response('no'), websocket: { backpressureLimit: 1 << 30,
-        open(ws) { setInterval(() => { while (ws.readyState === 1 && ws.getBufferedAmount() < 4e6) ws.send('x'.repeat(2e5)) }, 1) } }`,
-      )
-      const flood = ['f1', 'f2', 'f3', 'f4', 'f5']
-      for (const socket of flood) await ask('dev_open', { project: A, socket, path: '/', protocol: 'vite-hmr' })
-      const began = performance.now()
-      await ask('list', { project: B })
-      expect(performance.now() - began).toBeLessThan(1000)
-      const said = (socket: string) =>
-        t.events.flatMap((e) => (e.event === 'dev_said' && e.value.socket === socket ? [e.value.data.length] : []))
-      const gone = () => flood.filter((f) => t.events.some((e) => e.event === 'dev_gone' && e.value.socket === f))
-      for (let i = 0; i < 200 && gone().length < 5; i++) await Bun.sleep(25)
-      expect(gone()).toEqual(flood)
-      for (const f of flood) expect(said(f).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1 << 20)
-      await stop(A)
-    })
-
-    test('one message that never ends is not kept until it does', async () => {
+    test('one message that never ends is not kept until it does', async (p) => {
+      const { t, ask, begin, until, write } = p
+      const { stop } = inDevelopment(p)
       await write(
         'endless.ts',
         `import { createHash } from 'node:crypto'
@@ -267,7 +265,9 @@ describe.skipIf(!able)('the terminal program', () => {
       await stop(A)
     })
 
-    test('aina-dev serves the app it is run in, under the path Aina shows it at', async () => {
+    test('aina-dev serves the app it is run in, under the path Aina shows it at', async (p) => {
+      const { t, ask, sh, begin, until } = p
+      const { get, stop } = inDevelopment(p)
       const at = 'app/apps/demo'
       for (const [name, body] of Object.entries({
         'aina.json': '{}',
@@ -312,7 +312,7 @@ describe.skipIf(!able)('the terminal program', () => {
 
   describe('apart', () => {
     /** Every one is refused, and not only because the tool for it is not there. */
-    async function refused(tries: readonly string[]) {
+    async function refused({ sh }: Usual, tries: readonly string[]) {
       for (const what of tries) {
         const tool = what.replace(/^echo .*/, 'echo').split(' ')[0]
         expect([tool, (await sh(A, `command -v ${tool}`)).code]).toEqual([tool, 0])
@@ -320,7 +320,8 @@ describe.skipIf(!able)('the terminal program', () => {
       }
     }
 
-    test('one project can neither read, list, write nor signal another', async () => {
+    test('one project can neither read, list, write nor signal another', async (p) => {
+      const { t, ask, sh, begin, until, write } = p
       await sh(B, 'echo secret > s.txt')
       const running = await begin(B, 'TOKEN=hidden sleep 30 & echo pid=$!; wait')
       const pid = (await until(B, running, 'pid=')).match(/pid=(\d+)/)?.[1]
@@ -350,33 +351,34 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
         )
         expect(existsSync(join(t.config.runtime, String(uid), 'exit.sock'))).toBe(true)
       }
-      await refused(tries)
+      await refused(p, tries)
       expect(alive(Number(pid))).toBe(true)
       await ask('stop', { project: B, id: running })
     })
 
-    test('nothing of the machine: no home, no data of Aina, no system files, no more rights', async () => {
+    test('nothing of the machine: no home, no data of Aina, no system files, no more rights', async (p) => {
+      const { t } = p
       const secret = join(t.dir, 'aina.db')
       writeFileSync(secret, 'secret', { mode: mac ? 0o644 : 0o600 })
       const tries = [`cat ${secret}`, `cat ${t.config.socket}`, 'echo x > /etc/aina-test', 'touch /tmp/aina-test']
       if (mac) tries.push(`ls ${homedir()}`, `ls ${homedir()}/.ssh`)
       else {
         // Beside PID 1, which in the container is only its init: the terminal program itself.
-        for (const pid of [1, process.pid]) {
+        for (const pid of [1, t.pid]) {
           tries.push(`cat /proc/${pid}/environ`, `ls /proc/${pid}/cwd/`, `nsenter --net=/proc/${pid}/ns/net true`)
         }
         tries.push(
           ...['mount -t tmpfs x /mnt', 'unshare -Urm mount -t tmpfs x /mnt', 'setpriv --reuid 0 id', 'su -c true'],
-          ...['touch /run/aina-test', `kill -0 ${process.pid}`],
+          ...['touch /run/aina-test', `kill -0 ${t.pid}`],
           `curl -s --noproxy '*' --max-time 2 http://${gateway()}/`,
         )
       }
-      await refused(tries)
+      await refused(p, tries)
     })
 
-    test.if(mac)(
+    macTest(
       'no way to other programs of this Mac: AppleScript, the clipboard, open, launchctl',
-      async () => {
+      async ({ sh }) => {
         const tries = [
           `osascript -e 'tell application "Finder" to get name of startup disk'`,
           `osascript -e 'tell application "Finder" to count windows'`,
@@ -396,7 +398,7 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       60_000,
     )
 
-    test('a program a project names like one of the system’s is run by nobody else', async () => {
+    test('a program a project names like one of the system’s is run by nobody else', async ({ t, ask, sh, until }) => {
       const names = ['choom', 'prlimit', 'setpriv', 'nsenter', 'unshare', 'sh', 'ip', 'env', 'mkdir', 'du', 'chown']
       const used = join(t.config.workspaces, D, 'used')
       const ranBy = () => (existsSync(used) ? readFileSync(used, 'utf8') : 'nobody')
@@ -427,18 +429,19 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       expect(ranBy()).toBe('nobody')
     })
 
-    test.if(!mac)('what belongs to nobody in particular is no way over: /dev/shm, and it is cleaned', async () => {
+    linuxTest('what belongs to nobody in particular is no way over: /dev/shm, and it is cleaned', async (p) => {
+      const { ask, sh } = p
       await sh(B, 'echo secret > /dev/shm/theirs; mkdir /dev/shm/d; echo x > /dev/shm/d/x')
-      await refused(['cat /dev/shm/theirs', 'rm /dev/shm/theirs', 'ls /dev/shm/d'])
+      await refused(p, ['cat /dev/shm/theirs', 'rm /dev/shm/theirs', 'ls /dev/shm/d'])
       await ask('stop_project', { project: B })
       expect(readdirSync('/dev/shm')).toEqual([])
     })
 
-    test.if(!mac)('commands go before the program does when memory runs out', async () => {
+    linuxTest('commands go before the program does when memory runs out', async ({ sh }) => {
       expect((await sh(A, 'cat /proc/self/oom_score_adj; ulimit -u')).out).toBe('500\n200')
     })
 
-    test('a project that closed its folder to itself is not locked out', async () => {
+    test('a project that closed its folder to itself is not locked out', async ({ ask, sh }) => {
       await sh(A, 'chmod 000 ~')
       expect((await sh(A, 'touch still && echo in')).out).toBe('in')
       await sh(A, 'chmod 000 ~')
@@ -446,7 +449,7 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       expect((await sh(A, 'touch still && echo in')).out).toBe('in')
     })
 
-    test('a project cannot put a link to elsewhere in place of its folder', async () => {
+    test('a project cannot put a link to elsewhere in place of its folder', async ({ t, ask, sh }) => {
       const linked = idOf(77)
       const elsewhere = join(t.dir, 'elsewhere')
       mkdirSync(elsewhere)
@@ -460,7 +463,7 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       await ask('keep', { projects: [A, B, C, D] })
     })
 
-    test('the texts of commands do not show in the list of processes', async () => {
+    test('the texts of commands do not show in the list of processes', async ({ ask, begin, until }) => {
       const word = crypto.randomUUID()
       const id = await begin(B, `echo begun; sleep 20 # ${word}`)
       await until(B, id, 'begun')
@@ -478,13 +481,14 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
 
   describe('the way out', () => {
     const get = (url: string) => `curl -s --max-time 5 '${url}'`
-    const seen = () => t.events.flatMap((e) => (e.event === 'refused' ? [e.value] : []))
+    const seen = ({ t }: Usual) => t.events.flatMap((e) => (e.event === 'refused' ? [e.value] : []))
 
-    test('nothing by default, not even a name is looked up, and the refusal says whom to ask', async () => {
+    test('nothing by default, not even a name is looked up, and the refusal says whom to ask', async (p) => {
+      const { sh } = p
       const r = await sh(A, get('http://example.test/'))
       expect(r.out).toContain('example.test')
       expect(r.out).toContain('專案擁有者')
-      expect(seen()).toContainEqual({ project: A, host: 'example.test', port: 80, why: 'not_listed' })
+      expect(seen(p)).toContainEqual({ project: A, host: 'example.test', port: 80, why: 'not_listed' })
       // Past the proxy there is nothing: no address, no DNS, no service of this machine.
       for (const what of [
         `curl -s --noproxy '*' --max-time 3 http://127.0.0.1:${other.port}/`,
@@ -497,7 +501,9 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       }
     })
 
-    test('an opened address, only for the project that has it, only on its port, until it is closed', async () => {
+    test('an opened address, only for the project that has it, only on its port, until it is closed', async ({
+      sh,
+    }) => {
       const nas: OpenedAddress = { host: 'nas.test', ports: [site.port ?? 0] }
       const open: Rules = { sites: [], opened: [nas] }
       expect((await sh(A, get(`http://nas.test:${site.port}/x`), open)).out).toBe('site /x')
@@ -511,7 +517,10 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       )
     })
 
-    test('told a new address of Aina’s, it closes that one too, opened and listed or not, and the old one stays closed', async () => {
+    test('told a new address of Aina’s, it closes that one too, opened and listed or not, and the old one stays closed', async ({
+      ask,
+      sh,
+    }) => {
       const there = `http://moved.test:${site.port}/x`
       const all: Rules = {
         sites: [`moved.test:${site.port}`],
@@ -528,7 +537,7 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       expect((await sh(A, get(there), all)).out).toContain('Aina')
     })
 
-    test('taking an address back cuts what is connected', async () => {
+    test('taking an address back cuts what is connected', async ({ ask, begin, until, ended }) => {
       const slow = Bun.serve({
         port: 0,
         hostname: '127.0.0.1',
@@ -545,17 +554,24 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       await slow.stop(true)
     })
 
-    test.if(!mac)('a server one command starts is there for the next, and for no other project', async () => {
-      const id = await begin(A, 'echo from-a > index.html; exec python3 -m http.server 8123 --bind 127.0.0.1')
-      await Bun.sleep(700)
-      expect((await sh(A, 'curl -s http://127.0.0.1:8123/index.html')).out).toBe('from-a')
-      expect((await sh(B, 'curl -s --max-time 3 http://127.0.0.1:8123/index.html')).out).toBe('')
-      await ask('stop', { project: A, id })
-    })
+    linuxTest(
+      'a server one command starts is there for the next, and for no other project',
+      async ({ ask, sh, begin }) => {
+        const id = await begin(A, 'echo from-a > index.html; exec python3 -m http.server 8123 --bind 127.0.0.1')
+        await Bun.sleep(700)
+        expect((await sh(A, 'curl -s http://127.0.0.1:8123/index.html')).out).toBe('from-a')
+        expect((await sh(B, 'curl -s --max-time 3 http://127.0.0.1:8123/index.html')).out).toBe('')
+        await ask('stop', { project: A, id })
+      },
+    )
   })
 
   describe('ending', () => {
-    test('stopping takes what the command started with it, also what ignores the first signal', async () => {
+    test('stopping takes what the command started with it, also what ignores the first signal', async ({
+      ask,
+      begin,
+      until,
+    }) => {
       const id = await begin(
         A,
         `(trap '' TERM; sleep 60 & echo one=$!; bash -c 'trap "" TERM; echo two=$$; sleep 60; sleep 60') & sleep 60`,
@@ -568,12 +584,12 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
       expect(pids.filter(alive)).toEqual([])
     })
 
-    test('what a command leaves running ends with it', async () => {
+    test('what a command leaves running ends with it', async ({ sh }) => {
       const r = await sh(A, 'sleep 60 & echo $!')
       expect(alive(Number(r.out))).toBe(false)
     })
 
-    test('stopping the project also ends what left its command', async () => {
+    test('stopping the project also ends what left its command', async ({ ask, sh, begin, until }) => {
       const id = await begin(
         A,
         `python3 -c 'import os,time
@@ -597,9 +613,14 @@ time.sleep(4)'`,
   })
 
   describe('files', () => {
-    const read = (path: string, offset = 0, max = 10_000) => ask('read_file', { project: A, path, offset, max })
+    const reading =
+      ({ ask }: Usual) =>
+      (path: string, offset = 0, max = 10_000) =>
+        ask('read_file', { project: A, path, offset, max })
 
-    test('write and read, with the folders it needs, by any way to say the path', async () => {
+    test('write and read, with the folders it needs, by any way to say the path', async (p) => {
+      const { t, sh, write } = p
+      const read = reading(p)
       expect((await write('src/深/a.txt', '一二三')).value).toEqual({ path: '~/src/深/a.txt', size: 9 })
       expect((await sh(A, 'cat ~/src/深/a.txt')).out).toBe('一二三')
       for (const p of [
@@ -617,7 +638,9 @@ time.sleep(4)'`,
       expect((await sh(A, './run.sh')).out).toBe('ran again')
     })
 
-    test('nothing outside the folder, not by dots, by links or by links to links', async () => {
+    test('nothing outside the folder, not by dots, by links or by links to links', async (p) => {
+      const { t, ask, sh, write } = p
+      const read = reading(p)
       await sh(B, 'echo secret > s.txt')
       const theirs = join(t.config.workspaces, B)
       await sh(
@@ -644,7 +667,9 @@ time.sleep(4)'`,
       expect(await failure(read('l3'))).toBe('outside')
     })
 
-    test('no pipes, devices or folders, and no waiting for them', async () => {
+    test('no pipes, devices or folders, and no waiting for them', async (p) => {
+      const { sh, write } = p
+      const read = reading(p)
       await sh(A, 'rm -f p; mkfifo p; mkdir -p d; ln -sf /dev/zero z')
       expect(await failure(read('p'))).toBe('not_a_file')
       expect(await failure(read('d'))).toBe('not_a_file')
@@ -655,7 +680,7 @@ time.sleep(4)'`,
       expect(await failure(read('missing'))).toBe('no_file')
     })
 
-    test('a large file goes in and out in pieces, whole or not at all', async () => {
+    test('a large file goes in and out in pieces, whole or not at all', async ({ ask, sh }) => {
       const bytes = Buffer.alloc(5 * 1024 * 1024 + 17, 'aina')
       const { value } = await ask('put_start', { project: A, path: 'files/big.bin', size: bytes.length })
       for (let at = 0; at < bytes.length; at += 1024 * 1024)
@@ -682,7 +707,7 @@ time.sleep(4)'`,
     })
   })
 
-  test('a shell a person types in: size, Chinese, Ctrl+C, and its end', async () => {
+  test('a shell a person types in: size, Chinese, Ctrl+C, and its end', async ({ ask, until, ended }) => {
     const { value: shell } = await ask('shell', {
       project: A,
       ...someone,
@@ -719,7 +744,12 @@ time.sleep(4)'`,
     expect(stopped.value.end).toMatchObject({ why: 'stopped' })
   })
 
-  test('says when there is more to read, and keeps the beginning and the end of a flood', async () => {
+  test('says when there is more to read, and keeps the beginning and the end of a flood', async ({
+    t,
+    ask,
+    begin,
+    ended,
+  }) => {
     const id = await begin(A, 'echo first; yes aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | head -c 9000000; echo; echo last')
     const { written } = await ended(A, id)
     expect(written).toBe(9_000_000 + 'first\n\nlast\n'.length)
@@ -732,7 +762,8 @@ time.sleep(4)'`,
     expect(t.events.some((e) => e.event === 'output' && e.value.id === id)).toBe(true)
   })
 
-  test('deletes the folders of projects that are gone, and nothing else', async () => {
+  test('deletes the folders of projects that are gone, and nothing else', async ({ t, ask, sh }) => {
+    for (const project of [A, B, D]) await sh(project, 'true')
     await sh(C, 'echo x > x; sleep 0')
     const { value } = await ask('keep', { projects: [A, B, D] })
     expect(value.deleted).toBe(1)
@@ -747,42 +778,29 @@ time.sleep(4)'`,
 // Linux counts a user's processes on the whole machine, so those of another container count too.
 const given = { processes: () => 100, timeZone: null }
 
-describe.skipIf(!able)('answers of a server an app is developed with', () => {
-  const stuck = `Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.AINA_DEV_PORT), idleTimeout: 60,
-    fetch: async (r) => { if (r.url.endsWith('/stuck')) await Bun.sleep(60_000); return new Response('here') } })
-    console.log('serving')`
-  async function serving(dev: NonNullable<HostConfig['dev']>) {
-    const t = await started({ dev })
-    const { begin, until } = toolsFor(t.link)
-    await t.link.ask('write_file', { project: A, path: 's.ts' }, Buffer.from(stuck))
-    await until(A, await begin(A, 'bun s.ts'), 'serving')
-    let n = 0
-    const get = (path: string, id = String(++n)) => t.link.ask('dev_get', { project: A, id, path, accept: '*/*' })
-    return {
-      t,
-      get,
-      async took(answer: Promise<unknown>) {
-        const began = performance.now()
-        await answer
-        return performance.now() - began
-      },
-    }
+const stuck = `Bun.serve({ hostname: '127.0.0.1', port: Number(process.env.AINA_DEV_PORT), idleTimeout: 60,
+  fetch: async (r) => { if (r.url.endsWith('/stuck')) await Bun.sleep(60_000); return new Response('here') } })
+  console.log('serving')`
+async function serving(dev: NonNullable<HostConfig['dev']>) {
+  const t = await started({ dev })
+  const { begin, until } = toolsFor(t.link)
+  await t.link.ask('write_file', { project: A, path: 's.ts' }, Buffer.from(stuck))
+  await until(A, await begin(A, 'bun s.ts'), 'serving')
+  let n = 0
+  const get = (path: string, id = String(++n)) => t.link.ask('dev_get', { project: A, id, path, accept: '*/*' })
+  return {
+    t,
+    get,
+    async took(answer: Promise<unknown>) {
+      const began = performance.now()
+      await answer
+      return performance.now() - began
+    },
   }
+}
 
-  test('so many are asked for at once, and one that is stuck does not keep the rest waiting', async () => {
-    const { t, get, took } = await serving({ atOnce: 2, asideMs: 300, inAll: 5, answerMs: 1200 })
-    const began = performance.now()
-    const held = [failure(get('/stuck')), failure(get('/stuck'))]
-    const third = await took(get('/quick'))
-    expect([third > 200, third < 1100]).toEqual([true, true])
-    const more = Array.from({ length: 4 }, () => failure(get('/stuck')))
-    expect((await Promise.all(more)).filter((r) => r === 'busy')).toEqual(['busy'])
-    expect(await Promise.all(held)).toEqual(['no_server', 'no_server'])
-    expect(performance.now() - began).toBeGreaterThan(1100)
-    await t.stop()
-  })
-
-  test('one nobody waits for any more gives its place up at once', async () => {
+describe.skipIf(!able)('answers of a server an app is developed with', () => {
+  testOfItsOwn('one nobody waits for any more gives its place up at once', async () => {
     const { t, get, took } = await serving({ atOnce: 1, asideMs: 20_000 })
     const [first, second] = [failure(get('/stuck', 'one')), failure(get('/stuck', 'two'))]
     const third = took(get('/quick'))
@@ -794,12 +812,13 @@ describe.skipIf(!able)('answers of a server an app is developed with', () => {
   })
 })
 
+// Looked at more often than usual, so that nothing here has to last for seconds.
+const quickly = { kept: 3, lookMs: 200 }
+
 describe.skipIf(!able)('limits', () => {
-  // Looked at more often than usual, so that nothing here has to last for seconds.
-  const quickly = { kept: 3, lookMs: 200 }
   const startLimited = (limits: Partial<Limits>) => started({ limits, ...quickly })
 
-  test('time, commands at once, and how many ended ones are kept', async () => {
+  testOfItsOwn('time, commands at once, and how many ended ones are kept', async () => {
     const t = await startLimited({ commands: 2 })
     const { sh, begin, ended } = toolsFor(t.link)
     const slow = await begin(A, 'sleep 60', none, 0.01)
@@ -814,36 +833,44 @@ describe.skipIf(!able)('limits', () => {
     await t.stop()
   })
 
-  test('memory: the command that uses most is stopped, the other goes on', async () => {
-    const t = await startLimited({ memoryMb: 300 })
-    const { begin, ended } = toolsFor(t.link)
-    const calm = await begin(A, 'sleep 60')
-    const greedy = await begin(
-      A,
-      `python3 -c 'import time; b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(60)'`,
-    )
-    expect((await ended(A, greedy)).end?.why).toBe('memory')
-    expect((await t.link.ask('wait', { project: A, id: calm, ms: 0 })).value.end).toBeNull()
-    await t.stop()
-  }, 60_000)
+  testOfItsOwn(
+    'memory: the command that uses most is stopped, the other goes on',
+    async () => {
+      const t = await startLimited({ memoryMb: 300 })
+      const { begin, ended } = toolsFor(t.link)
+      const calm = await begin(A, 'sleep 60')
+      const greedy = await begin(
+        A,
+        `python3 -c 'import time; b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(60)'`,
+      )
+      expect((await ended(A, greedy)).end?.why).toBe('memory')
+      expect((await t.link.ask('wait', { project: A, id: calm, ms: 0 })).value.end).toBeNull()
+      await t.stop()
+    },
+    60_000,
+  )
 
-  test('told of a lower limit, what runs keeps the one it started with; a higher one holds at once', async () => {
-    const t = await started(quickly)
-    const { begin, ended } = toolsFor(t.link)
-    const tell = (set: Record<string, string>) => t.link.ask('configure', { set, origins: '' })
-    await tell({ 'terminal.commands': '2', 'terminal.memory_mb': '1024' })
-    const greedy = await begin(
-      A,
-      `python3 -c 'import time; b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(1.2)'`,
-    )
-    await tell({ 'terminal.commands': '1', 'terminal.memory_mb': '128' })
-    expect(await failure(begin(A, 'true'))).toBe('busy')
-    expect((await ended(A, greedy)).end).toMatchObject({ why: 'exited', code: 0 })
-    await tell({ 'terminal.commands': '3' })
-    const both = [await begin(A, 'sleep 60'), await begin(A, 'sleep 60')]
-    expect(both.length).toBe(2)
-    await t.stop()
-  }, 60_000)
+  testOfItsOwn(
+    'told of a lower limit, what runs keeps the one it started with; a higher one holds at once',
+    async () => {
+      const t = await started(quickly)
+      const { begin, ended } = toolsFor(t.link)
+      const tell = (set: Record<string, string>) => t.link.ask('configure', { set, origins: '' })
+      await tell({ 'terminal.commands': '2', 'terminal.memory_mb': '1024' })
+      const greedy = await begin(
+        A,
+        `python3 -c 'import time; b=bytearray(500_000_000); b[::4096]=b"x"*len(b[::4096]); time.sleep(1.2)'`,
+      )
+      await tell({ 'terminal.commands': '1', 'terminal.memory_mb': '128' })
+      expect(await failure(begin(A, 'true'))).toBe('busy')
+      expect((await ended(A, greedy)).end).toMatchObject({ why: 'exited', code: 0 })
+      await tell({ 'terminal.commands': '3' })
+      const both = [await begin(A, 'sleep 60'), await begin(A, 'sleep 60')]
+      expect(both.length).toBe(2)
+      await t.stop()
+    },
+    60_000,
+  )
 
   /** Leaves its command and its session, and does `work` on its own once there is a file `go`. */
   const stray = (work: string) => `python3 -c 'import os,time
@@ -870,7 +897,7 @@ time.sleep(1.2)'`
   }
 
   // host-counts.test.ts ends a command that fills the disk, and `memory` above one that takes too much of it.
-  beforeRelease(
+  beforeReleaseOfItsOwn(
     'disk and memory: what left its command is ended too',
     async () => {
       const t = await startLimited({ diskMb: 50, memoryMb: 300 })
@@ -885,56 +912,34 @@ time.sleep(1.2)'`
     60_000,
   )
 
-  test('a project nobody uses is closed; a running command or someone watching keeps it', async () => {
-    const t = await startLimited({ idleMinutes: 0.01 })
-    const { begin, ended, sh } = toolsFor(t.link)
-    const { value: shell } = await t.link.ask('shell', {
-      project: A,
-      ...someone,
-      cols: 80,
-      rows: 24,
-      rules: none,
-      rulesAt: 0,
-    })
-    await t.link.ask('watched', { projects: [A] })
-    const id = await begin(B, 'sleep 1.2; echo whole')
-    // Longer than the time allowed and a look or two.
-    await Bun.sleep(1_000)
-    expect((await t.link.ask('wait', { project: A, id: shell.id, ms: 0 })).value.end).toBeNull()
-    await t.link.ask('watched', { projects: [] })
-    expect((await ended(A, shell.id)).end?.why).toBe('idle')
-    expect((await ended(B, id)).end?.why).toBe('exited')
-    expect((await sh(A, 'echo back')).out).toBe('back')
-    await t.stop()
-  }, 60_000)
-
-  test.if(!mac)(
-    'a fork bomb stays inside its own limit and goes at once',
+  testOfItsOwn(
+    'a project nobody uses is closed; a running command or someone watching keeps it',
     async () => {
-      const t = await startLimited({ processes: 100 })
-      const { begin, sh } = toolsFor(t.link)
-      const id = await begin(A, ':(){ :|:& };:; sleep 30')
-      await Bun.sleep(1_500)
-      const count = () =>
-        readdirSync('/proc').filter(
-          (p) =>
-            /^\d+$/.test(p) &&
-            existsSync(`/proc/${p}/status`) &&
-            /^Uid:\s+20000\s/m.test(readFileSync(`/proc/${p}/status`, 'utf8')),
-        ).length
-      expect(count()).toBeLessThanOrEqual(101)
-      expect((await sh(B, 'echo fine')).out).toBe('fine')
-      const from = performance.now()
-      await t.link.ask('stop_project', { project: A })
-      expect(count()).toBe(0)
-      expect(performance.now() - from).toBeLessThan(3_000)
-      expect((await t.link.ask('wait', { project: A, id, ms: 0 })).value.end).not.toBeNull()
+      const t = await startLimited({ idleMinutes: 0.01 })
+      const { begin, ended, sh } = toolsFor(t.link)
+      const { value: shell } = await t.link.ask('shell', {
+        project: A,
+        ...someone,
+        cols: 80,
+        rows: 24,
+        rules: none,
+        rulesAt: 0,
+      })
+      await t.link.ask('watched', { projects: [A] })
+      const id = await begin(B, 'sleep 1.2; echo whole')
+      // Longer than the time allowed and a look or two.
+      await Bun.sleep(1_000)
+      expect((await t.link.ask('wait', { project: A, id: shell.id, ms: 0 })).value.end).toBeNull()
+      await t.link.ask('watched', { projects: [] })
+      expect((await ended(A, shell.id)).end?.why).toBe('idle')
+      expect((await ended(B, id)).end?.why).toBe('exited')
+      expect((await sh(A, 'echo back')).out).toBe('back')
       await t.stop()
     },
     60_000,
   )
 
-  test('when aina goes, everything it had started goes, and what was written can still be read', async () => {
+  testOfItsOwn('when aina goes, everything it had started goes, and what was written can still be read', async () => {
     const t = await startLimited({})
     const { begin, until } = toolsFor(t.link)
     const id = await begin(A, 'sleep 60 & echo pid=$!; wait')
@@ -954,7 +959,7 @@ time.sleep(1.2)'`
   })
 })
 
-test('refuses names that are not a project', async () => {
+testOfItsOwn('refuses names that are not a project', async () => {
   if (!able) return
   const t = await started()
   const run = (project: string): Promise<{ value: Requests['run']['out'] }> =>
@@ -963,7 +968,7 @@ test('refuses names that are not a project', async () => {
   await t.stop()
 })
 
-test('says what a working folder takes without opening the project or making anything', async () => {
+testOfItsOwn('says what a working folder takes without opening the project or making anything', async () => {
   if (!able) return
   const t = await started()
   const size = async (project: string) => (await t.link.ask('folder_size', { project })).value.bytes
@@ -985,11 +990,76 @@ test('says what a working folder takes without opening the project or making any
   await t.stop()
 })
 
+// From here on one at a time: how soon something is answered, and what is the whole machine's.
+
+describe.skipIf(!able)('with nothing beside it', () => {
+  timed('one that says too much is hung up on, and nobody else waits for it', async (p) => {
+    const { t, ask, sh } = p
+    const { serve, stop } = inDevelopment(p)
+    await sh(B, 'true')
+    await serve(
+      A,
+      `fetch: (r, s) => s.upgrade(r) ? undefined : new Response('no'), websocket: { backpressureLimit: 1 << 30,
+      open(ws) { setInterval(() => { while (ws.readyState === 1 && ws.getBufferedAmount() < 4e6) ws.send('x'.repeat(2e5)) }, 1) } }`,
+    )
+    const flood = ['f1', 'f2', 'f3', 'f4', 'f5']
+    for (const socket of flood) await ask('dev_open', { project: A, socket, path: '/', protocol: 'vite-hmr' })
+    const began = performance.now()
+    await ask('list', { project: B })
+    expect(performance.now() - began).toBeLessThan(1000)
+    const said = (socket: string) =>
+      t.events.flatMap((e) => (e.event === 'dev_said' && e.value.socket === socket ? [e.value.data.length] : []))
+    const gone = () => flood.filter((f) => t.events.some((e) => e.event === 'dev_gone' && e.value.socket === f))
+    for (let i = 0; i < 200 && gone().length < 5; i++) await Bun.sleep(25)
+    expect(gone()).toEqual(flood)
+    for (const f of flood) expect(said(f).reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1 << 20)
+    await stop(A)
+  })
+
+  bunTest('so many are asked for at once, and one that is stuck does not keep the rest waiting', async () => {
+    const { t, get, took } = await serving({ atOnce: 2, asideMs: 300, inAll: 5, answerMs: 1200 })
+    const began = performance.now()
+    const held = [failure(get('/stuck')), failure(get('/stuck'))]
+    const third = await took(get('/quick'))
+    expect([third > 200, third < 1100]).toEqual([true, true])
+    const more = Array.from({ length: 4 }, () => failure(get('/stuck')))
+    expect((await Promise.all(more)).filter((r) => r === 'busy')).toEqual(['busy'])
+    expect(await Promise.all(held)).toEqual(['no_server', 'no_server'])
+    expect(performance.now() - began).toBeGreaterThan(1100)
+    await t.stop()
+  })
+})
+
 describe.skipIf(!able || mac)('Linux', () => {
   const uidOf = (t: Awaited<ReturnType<typeof started>>, project: string) =>
     statSync(join(t.config.workspaces, project)).uid
 
-  test('the number of a deleted project is not given again', async () => {
+  bunTest(
+    'a fork bomb stays inside its own limit and goes at once',
+    async () => {
+      const t = await started({ limits: { processes: 100 }, ...quickly })
+      const { begin, sh } = toolsFor(t.link)
+      const id = await begin(A, ':(){ :|:& };:; sleep 30')
+      await Bun.sleep(1_500)
+      const mine = new RegExp(`^Uid:\\s+${uidOf(t, A)}\\s`, 'm')
+      const count = () =>
+        readdirSync('/proc').filter(
+          (p) =>
+            /^\d+$/.test(p) && existsSync(`/proc/${p}/status`) && mine.test(readFileSync(`/proc/${p}/status`, 'utf8')),
+        ).length
+      expect(count()).toBeLessThanOrEqual(101)
+      expect((await sh(B, 'echo fine')).out).toBe('fine')
+      const from = performance.now()
+      await t.link.ask('stop_project', { project: A })
+      expect(count()).toBe(0)
+      expect(performance.now() - from).toBeLessThan(3_000)
+      expect((await t.link.ask('wait', { project: A, id, ms: 0 })).value.end).not.toBeNull()
+      await t.stop()
+    },
+    60_000,
+  )
+
+  bunTest('the number of a deleted project is not given again', async () => {
     const t = await started()
     const { sh } = toolsFor(t.link)
     await sh(A, 'true')
@@ -1003,7 +1073,7 @@ describe.skipIf(!able || mac)('Linux', () => {
   })
 
   // The number aina has, then those of the folders of A and B as they are found. null: not there yet.
-  test.each([
+  bunTest.each([
     ['after PUID was one of theirs, and everything was given to it', 99, 20_000, 20_000],
     ['with aina itself started as one of theirs (--user)', 20_000, 20_000, 20_001],
     ['with aina as the very first of theirs, and no project yet', 20_000, null, null],
@@ -1043,7 +1113,7 @@ describe.skipIf(!able || mac)('Linux', () => {
     await t.stop()
   })
 
-  test('a project keeps its number when nothing is wrong with it', async () => {
+  bunTest('a project keeps its number when nothing is wrong with it', async () => {
     const t = await started({}, (workspaces) => {
       mkdirSync(join(workspaces, A), { recursive: true })
       chownSync(join(workspaces, A), 20_005, 20_005)
@@ -1072,7 +1142,7 @@ describe.skipIf(!able || mac)('Linux', () => {
     return { dir, found, logged, make, stand }
   }
 
-  test('the check finds out when one of the locks does not lock', async () => {
+  bunTest('the check finds out when one of the locks does not lock', async () => {
     const { dir, found, make, stand } = await parts()
     expect(await make({}).check()).toBeNull()
     const without = (tool: string, word: string) =>
@@ -1093,7 +1163,7 @@ describe.skipIf(!able || mac)('Linux', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  test('a project whose network could not be started again gets one the next time', async () => {
+  bunTest('a project whose network could not be started again gets one the next time', async () => {
     const { dir, make, stand } = await parts()
     const broken = join(dir, 'broken')
     const bridge = stand('bridge', `if [ -e ${broken} ]; then echo no >&2; exit 1; fi; echo up; exec sleep 60`)
@@ -1128,7 +1198,7 @@ describe.skipIf(!able || mac)('Linux', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  test('a folder stays while something of the project still runs, and that is written down', async () => {
+  bunTest('a folder stays while something of the project still runs, and that is written down', async () => {
     const { dir, found, logged, make } = await parts()
     const folder = join(dir, 'w', A)
     mkdirSync(folder, { recursive: true })
@@ -1150,7 +1220,7 @@ describe.skipIf(!mac)('a Mac', () => {
   const open = `(allow mach-lookup ${services.map((n) => `(global-name-prefix "${n}")`).join(' ')})(allow mach-lookup)`
   const without = (tool: string) => `(deny process-exec (literal "/usr/bin/${tool}"))`
 
-  test.each([
+  bunTest.each([
     ['closed', '', null],
     ['only reading works', open + without('pbcopy'), 'clipboard, read'],
     ['only writing works', open + without('pbpaste'), 'clipboard, write'],
@@ -1162,7 +1232,7 @@ describe.skipIf(!mac)('a Mac', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  test('the check says which files can be read that should not', async () => {
+  bunTest('the check says which files can be read that should not', async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'aina-mac-')))
     const places = { workspaces: join(dir, 'w'), runtime: join(dir, 'r'), kit: null, log: () => undefined }
     const reading = (path: string) =>

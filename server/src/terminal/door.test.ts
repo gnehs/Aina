@@ -3,31 +3,25 @@
  * is played by a bare repo and git's own programs; who may do what is tested with the real aina elsewhere
  * (kinds/terminal/terminal.test.ts, work-in-place.test.ts).
  */
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { describe, expect } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMirror } from '../apps/packages/mirror'
 import { askingFor, npmAt } from '../apps/packages/npm'
 import { templateFor } from '../apps/template'
-import { beforeRelease } from '../testing/before-release'
 import { fakeNpm } from '../testing/npm'
-import { failure, idOf, limited, none, someone, toolsFor } from '../testing/terminal'
-import { hostConfig } from './config'
+import { failure, idOf, none, someone, toolsFor } from '../testing/terminal'
+import { numbersOfItsOwn, programsBeside, startProgram } from '../testing/terminals'
 import { npmUrl, repoUrl } from './door'
-import { startHost } from './host'
 import { createLink } from './link'
-import { createLinux } from './linux'
-import { createMacos } from './macos'
 import type { Events } from './protocol'
-
-// Each command is several processes, and the machine may be busy.
-setDefaultTimeout(60_000)
 
 const mac = process.platform === 'darwin'
 const able = mac || (process.platform === 'linux' && process.getuid?.() === 0 && !!process.env.AINA_TERMINAL_TEST)
 const [A, B, C] = [idOf(1), idOf(2), idOf(3)]
 type Ask = Events['git']
+const curlSoon = "curl -s -m 5 -o /dev/null -w '%{http_code}'"
 
 const git = (cwd: string, ...args: string[]) => {
   const env = {
@@ -56,21 +50,15 @@ async function started() {
     },
   })
   const aina = { port: site.port ?? 0, visits }
-  const self = [process.execPath, join(import.meta.dir, 'main.ts')]
-  const config = {
-    ...limited(
-      hostConfig(
-        {
-          AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT,
-          AINA_ORIGIN: `http://localhost:${aina.port},http://aina.test`,
-        },
-        { workspaces: join(dir, 'workspaces'), socket, self },
-      ),
-    ),
-    runtime: join(dir, 'run'),
-  }
-  const places = { ...config, log: console.error }
-  const host = await startHost(config, mac ? createMacos(places) : createLinux(places))
+  const places = { workspaces: join(dir, 'workspaces'), socket, runtime: join(dir, 'run') }
+  numbersOfItsOwn(places.workspaces)
+  const program = await startProgram({
+    env: {
+      AINA_TERMINAL_KIT: process.env.AINA_TERMINAL_KIT,
+      AINA_ORIGIN: `http://localhost:${aina.port},http://aina.test`,
+    },
+    places,
+  })
 
   const bare = join(dir, 'app.git')
   const outside = join(dir, 'outside')
@@ -92,7 +80,7 @@ async function started() {
     return pushed
   }
   const template = Object.fromEntries(templateFor(['trip'], true).map((f) => [f.path, f.content]))
-  await commit({ ...template, 'a.txt': 'one\n', 'b.txt': 'one\n' }, 'first')
+  const first = await commit({ ...template, 'a.txt': 'one\n', 'b.txt': 'one\n' }, 'first')
 
   const asks: Ask[] = []
   /** Set to leave git without an answer. */
@@ -100,17 +88,31 @@ async function started() {
   const link = createLink(
     { socket, ownSocket: '', workspaces: '', told: () => ({ set: {}, origins: '' }), env: {} },
     (e) => {
-      if (e.event === 'git') void serve(e.value)
-      if (e.event === 'npm') void servePackage(e.value)
+      // Whoever asked may be gone by the time there is an answer, with its project.
+      if (e.event === 'git') void serve(e.value).catch(() => undefined)
+      if (e.event === 'npm') void servePackage(e.value).catch(() => undefined)
     },
   )
-  const npm = fakeNpm()
-  const mirror = createMirror({ npm: askingFor({ ask: npmAt(npm.url), now: Date.now }), base: npmUrl })
+  function publishSome() {
+    const npm = fakeNpm()
+    npm.add({ name: 'left', version: '1.0.0' }, { 'index.js': 'module.exports = "LEFT"' })
+    npm.add({ name: '@a/b', version: '1.2.3', dependencies: { left: '1.0.0' } }, { 'index.js': '' })
+    npm.add(
+      {
+        name: 'eager',
+        version: '1.0.0',
+        scripts: { postinstall: `(id -u; ${curlSoon} https://registry.npmjs.org/) > ~/ran || true` },
+      },
+      { 'index.js': '' },
+    )
+    return { npm, mirror: createMirror({ npm: askingFor({ ask: npmAt(npm.url), now: Date.now }), base: npmUrl }) }
+  }
+  let published = publishSome()
   const packages: Events['npm'][] = []
   async function servePackage(e: Events['npm']) {
     packages.push(e)
     const at = { project: e.project, exchange: e.exchange }
-    const res = await mirror(e.project, e.path, e.accept)
+    const res = await published.mirror(e.project, e.path, e.accept)
     const body = Buffer.from(await res.arrayBuffer())
     const type = res.headers.get('content-type') ?? ''
     await link.ask('door_answer', { ...at, status: res.status, type, note: res.ok ? null : body.toString() })
@@ -151,31 +153,49 @@ async function started() {
   const checkout = async (project: string, head: string | null) => (await look(project, head)).state
   return {
     ...toolsFor(link),
-    ...{ link, asks, aina, hold, commit, look, checkout, dir, npm, packages },
+    ...{ link, asks, aina, hold, commit, look, checkout, dir, packages },
+    get npm() {
+      return published.npm
+    },
+    /** With the repo at ~/app, as most of them have it. */
+    async ready(...projects: string[]) {
+      for (const project of projects) expect(await checkout(project, git(bare, 'rev-parse', 'main'))).toBe('ready')
+    },
+    put: (project: string, path: string, body: string) => link.ask('write_file', { project, path }, Buffer.from(body)),
     head: () => git(bare, 'rev-parse', 'main'),
     log: (format: string) => git(bare, 'log', `--format=${format}`, 'main'),
+    async fresh() {
+      hold.answers = false
+      await link.ask('keep', { projects: [] })
+      if (git(bare, 'rev-parse', 'main') !== first) {
+        git(outside, 'reset', '-q', '--hard', first)
+        git(outside, 'push', '-qf', bare, 'main')
+        pushed = first
+      }
+      await published.npm.stop()
+      published = publishSome()
+      for (const noted of [asks, packages, visits]) noted.length = 0
+    },
     async stop() {
       await link.stop()
-      await host.stop()
+      await program.stop()
       await site.stop(true)
-      await npm.stop()
+      await published.npm.stop()
       rmSync(dir, { recursive: true, force: true })
     },
   }
 }
 
-describe.skipIf(!able)('git from inside', () => {
-  let t: Awaited<ReturnType<typeof started>>
-  beforeAll(async () => {
-    t = await started()
-  })
-  afterAll(() => t?.stop())
+// Each command is several processes, and the machine may be busy.
+const { test, beforeRelease } = programsBeside(started, 60_000)
+type Started = Awaited<ReturnType<typeof started>>
 
+describe.skipIf(!able)('git from inside', () => {
   const curl = "curl -s -o /dev/null -w '%{http_code}'"
   const ownKey = 'KEY="$(git config --system --get-regexp extraheader | cut -d" " -f2-)"'
   const refs = `${repoUrl}/info/refs?service=git-upload-pack`
 
-  test('the repo is at ~/app, and pull and push work without a login', async () => {
+  test('the repo is at ~/app, and pull and push work without a login', async (t) => {
     expect(await t.checkout(A, t.head())).toBe('ready')
     const made = await t.sh(A, 'cd app && git remote -v && echo two > a.txt && git commit -qam 改了 && git push')
     expect([made.out, made.code]).toEqual([expect.stringContaining(`origin\t${repoUrl}`), 0])
@@ -186,7 +206,9 @@ describe.skipIf(!able)('git from inside', () => {
     expect(t.log('%s').split('\n').slice(0, 3)).toEqual(['我的', '外面推的', '改了'])
   })
 
-  test('what others pushed comes in by itself, and never over what is not committed or not pushed', async () => {
+  test('what others pushed comes in by itself, and never over what is not committed or not pushed', async (t) => {
+    await t.commit({ 'b.txt': 'mine\n' }, '我的')
+    await t.ready(A)
     const shown = 'cat a.txt b.txt; git status --porcelain'
     const read = async () => (await t.sh(A, `cd app && ${shown}`)).out
     const hook = 'touch ~/hooked\n'
@@ -222,7 +244,8 @@ describe.skipIf(!able)('git from inside', () => {
     expect((await t.sh(A, 'cd app && cat keys.txt ../keys.txt')).out).toBe('theirs\nsecret')
   })
 
-  test('read, changed by others, written and pushed: both changes are there', async () => {
+  test('read, changed by others, written and pushed: both changes are there', async (t) => {
+    await t.ready(A)
     const lines = (first: string, last: string) => `${first}\n2\n3\n4\n5\n6\n7\n${last}\n`
     const before = await t.look(A, await t.commit({ 'both.txt': lines('1', '8') }, 'x'))
     expect([before.state, before.movedAt > 0]).toEqual(['ready', true])
@@ -242,14 +265,15 @@ describe.skipIf(!able)('git from inside', () => {
     expect([two, await t.look(A, null), await t.look(A, next)]).toEqual([one, one, one])
   })
 
-  test('someone who writes while it goes forward does not keep it from the next one who wants it', async () => {
+  test('someone who writes while it goes forward does not keep it from the next one who wants it', async (t) => {
+    await t.ready(A)
     const head = await t.commit({ 'a.txt': 'after a write\n' }, 'x')
     const [there, latest] = await Promise.all([t.look(A, null), t.look(A, head)])
     expect([there.state, latest.state]).toEqual(['ready', 'ready'])
     expect((await t.sh(A, 'cat app/a.txt')).out).toBe('after a write')
   })
 
-  test('"stop everything" also stops the making of ~/app, and what waits for it', async () => {
+  test('"stop everything" also stops the making of ~/app, and what waits for it', async (t) => {
     t.hold.answers = true
     const asked = t.asks.length
     const waiting = [t.checkout(C, t.head()), t.checkout(C, t.head()), t.checkout(C, null)].map(failure)
@@ -261,7 +285,8 @@ describe.skipIf(!able)('git from inside', () => {
     expect(await t.checkout(C, t.head())).toBe('ready')
   })
 
-  test('stopped halfway through going forward, git leaves no lock behind', async () => {
+  test('stopped halfway through going forward, git leaves no lock behind', async (t) => {
+    await t.ready(C, A)
     const slow = "git config filter.slow.smudge 'touch ~/halfway; sleep 30; cat'"
     await t.sh(C, `cd app && ${slow} && echo 'a.txt filter=slow' > .git/info/attributes`)
     const waiting = failure(t.checkout(C, await t.commit({ 'a.txt': 'slow\n' }, 'x')))
@@ -275,7 +300,7 @@ describe.skipIf(!able)('git from inside', () => {
     for (const project of [C, A]) expect(await t.checkout(project, t.head())).toBe('ready')
   })
 
-  test('something else at ~/app is left alone; without one it is put back', async () => {
+  test('something else at ~/app is left alone; without one it is put back', async (t) => {
     await t.sh(B, 'mkdir app && echo mine > app/a.txt')
     expect(await t.checkout(B, t.head())).toBe('other')
     expect((await t.sh(B, 'cat app/a.txt && rm -r app && ln -s /nowhere app')).out).toBe('mine')
@@ -287,7 +312,8 @@ describe.skipIf(!able)('git from inside', () => {
     expect(await t.checkout(B, t.head())).toBe('ready')
   })
 
-  test('a key opens the repo only while its own command runs, and only from its own project', async () => {
+  test('a key opens the repo only while its own command runs, and only from its own project', async (t) => {
+    await t.ready(A)
     const id = await t.begin(A, `${ownKey}; echo "$KEY"; ${curl} -H "$KEY" '${refs}'; echo; sleep 30`)
     const [key = '', status] = (await t.until(A, id, '\n200')).trim().split('\n')
     expect([key, status]).toEqual([expect.stringMatching(/^x-aina-command: [0-9a-f-]{36}$/), '200'])
@@ -306,7 +332,8 @@ describe.skipIf(!able)('git from inside', () => {
     expect(said.out).toContain('這個指令已經結束')
   })
 
-  test('what leaves its command loses the repo with it', async () => {
+  test('what leaves its command loses the repo with it', async (t) => {
+    await t.ready(A)
     const left = `import os, time, subprocess
 if os.fork() == 0:
     os.setsid()
@@ -325,7 +352,8 @@ time.sleep(0.2)`
     expect(t.asks.length).toBe(asked)
   })
 
-  test('what left its command and is still being answered is cut off when the command ends', async () => {
+  test('what left its command and is still being answered is cut off when the command ends', async (t) => {
+    await t.ready(A)
     const left = `import os, subprocess
 if os.fork() == 0:
     os.setsid()
@@ -344,7 +372,8 @@ if os.fork() == 0:
     expect([t.asks.length, said.out]).toEqual([asked + 1, '128'])
   })
 
-  test('the key stands in no argument, no variable, no settings of the repo and no output', async () => {
+  test('the key stands in no argument, no variable, no settings of the repo and no output', async (t) => {
+    await t.ready(A)
     const r = await t.sh(
       A,
       `${ownKey}; cd app; echo "\${KEY#*: }" > ~/key; grep -q "$(cat ~/key)" "$pnpm_config_npmrc_auth_file" || echo other; (env | grep -v ^KEY=; git config --list --local; git remote -v; ps -A -o args= 2>/dev/null) | grep -cFf ~/key`,
@@ -352,7 +381,7 @@ if os.fork() == 0:
     expect(r.out).toBe('0')
   })
 
-  test('nothing else is behind that name, and nothing else is told to aina', async () => {
+  test('nothing else is behind that name, and nothing else is told to aina', async (t) => {
     const asked = t.asks.length
     const urls = [
       ...['/', '/api/actions/apps.publish', '/mcp', '/healthz', '/auth/login/x', '/app.git', '/app.git/HEAD'],
@@ -373,7 +402,8 @@ if os.fork() == 0:
     expect(t.asks.length).toBe(asked)
   })
 
-  test('git goes through from the very command that cannot reach Aina itself', async () => {
+  test('git goes through from the very command that cannot reach Aina itself', async (t) => {
+    await t.ready(A)
     const at = `http://127.0.0.1:${t.aina.port}/healthz`
     expect(await (await fetch(at)).text()).toBe('aina')
     const visits = t.aina.visits.length
@@ -389,7 +419,8 @@ if os.fork() == 0:
     expect(t.aina.visits.length).toBe(visits)
   })
 
-  test('each command asks in the name of whoever started it', async () => {
+  test('each command asks in the name of whoever started it', async (t) => {
+    await t.ready(A)
     const as = (name: string) => ({ tag: `tag of ${name}`, author: { name, email: `${name}@localhost` } })
     const run = async (name: string, text: string) => {
       const input = { project: A, text, ...as(name), minutes: null, rules: none, rulesAt: 0 }
@@ -416,7 +447,8 @@ if os.fork() == 0:
     await t.link.ask('stop', { project: A, id: shell.id })
   })
 
-  test('a push and a clone of many megabytes come through whole', async () => {
+  test('a push and a clone of many megabytes come through whole', async (t) => {
+    await t.ready(A)
     const r = await t.sh(
       A,
       'cd app && head -c 9000000 /dev/urandom > big.bin && git add . && git commit -qm big && git push && cd ~ && git clone -q http://aina.internal/app.git again && cmp app/big.bin again/big.bin && rm -rf again && echo same',
@@ -424,7 +456,8 @@ if os.fork() == 0:
     expect(r.out).toEndWith('same')
   })
 
-  test('stopped while it waits for an answer, git and what aina was asked end together', async () => {
+  test('stopped while it waits for an answer, git and what aina was asked end together', async (t) => {
+    await t.ready(A)
     t.hold.answers = true
     const asked = t.asks.length
     const id = await t.begin(A, 'cd app && git fetch')
@@ -438,12 +471,12 @@ if os.fork() == 0:
     expect((await t.sh(A, 'cd app && git fetch')).code).toBe(0)
   })
 
-  test('what apps are written with is there without a network, once for all projects, and nobody can change it', async () => {
+  test('what apps are written with is there without a network, once for all projects, and nobody can change it', async (t) => {
     await t.sh(B, 'rm -rf app')
     expect(await t.checkout(B, t.head())).toBe('ready')
     const main = 'app/apps/trip/src/App.tsx'
     const source = (await t.sh(B, `cat ${main}`)).out
-    const put = (path: string, body: string) => t.link.ask('write_file', { project: B, path }, Buffer.from(body))
+    const put = (path: string, body: string) => t.put(B, path, body)
     const check = () => t.sh(B, 'cd app && bun run typecheck')
     expect(await check()).toMatchObject({ code: 0 })
     await put(main, source.replace('person.name', 'person.nmae'))
@@ -487,29 +520,13 @@ if os.fork() == 0:
 })
 
 describe.skipIf(!able)('pnpm from inside', () => {
-  const curl = "curl -s -m 5 -o /dev/null -w '%{http_code}'"
-  let t: Awaited<ReturnType<typeof started>>
-  const put = (project: string, path: string, body: string) =>
-    t.link.ask('write_file', { project, path }, Buffer.from(body))
-  beforeAll(async () => {
-    t = await started()
-    t.npm.add({ name: 'left', version: '1.0.0' }, { 'index.js': 'module.exports = "LEFT"' })
-    t.npm.add({ name: '@a/b', version: '1.2.3', dependencies: { left: '1.0.0' } }, { 'index.js': '' })
-    t.npm.add(
-      {
-        name: 'eager',
-        version: '1.0.0',
-        scripts: { postinstall: `(id -u; ${curl} https://registry.npmjs.org/) > ~/ran || true` },
-      },
-      { 'index.js': '' },
-    )
-    for (const p of [A, B])
-      await put(p, 'app/package.json', '{"name":"apps","private":true,"packageManager":"pnpm@10.1.0"}')
-  })
-  afterAll(() => t?.stop())
+  /** With a folder for packages at ~/app, whose repo would rather have another pnpm. */
+  const withFolder = ({ put }: Started, project: string) =>
+    put(project, 'app/package.json', '{"name":"apps","private":true,"packageManager":"pnpm@10.1.0"}')
   const way = 'WAY="$(cut -d= -f2- "$pnpm_config_npmrc_auth_file")"'
 
-  test('packages are added though no site is open, and the lockfile is the one npm would give', async () => {
+  test('packages are added though no site is open, and the lockfile is the one npm would give', async (t) => {
+    await withFolder(t, A)
     const started = performance.now()
     const r = await t.sh(A, 'cd app && pnpm --version && pnpm add @a/b left && node -p "require(\'left\')"')
     const took = performance.now() - started
@@ -529,7 +546,8 @@ describe.skipIf(!able)('pnpm from inside', () => {
     expect([again.code, t.npm.asked.length]).toEqual([0, asked])
   })
 
-  test('what a package wants to run while it is installed does not run, and that is said', async () => {
+  test('what a package wants to run while it is installed does not run, and that is said', async (t) => {
+    await withFolder(t, A)
     const r = await t.sh(A, 'cd app && pnpm add eager; echo "code $?"; ls ~/ran')
     expect(r.out).toContain('code 0')
     expect(r.out).toMatch(/awaiting approval[\s\S]*eager/)
@@ -540,10 +558,11 @@ describe.skipIf(!able)('pnpm from inside', () => {
     expect([ran[0], ran[1]]).toEqual([me, expect.stringMatching(/^(000|403)$/)])
   })
 
-  test('a wrong name and what is no download are explained in the output, once', async () => {
+  test('a wrong name and what is no download are explained in the output, once', async (t) => {
+    await withFolder(t, A)
     const wrong = (await t.sh(A, 'cd app && pnpm add lefft')).out
     expect(wrong.split('npm 上沒有「lefft」').length).toBe(2)
-    await put(A, 'mine/package.json', '{"name":"mine","version":"1.0.0"}')
+    await t.put(A, 'mine/package.json', '{"name":"mine","version":"1.0.0"}')
     const asked = [t.npm.asked.length, t.packages.length]
     const publish = await t.sh(A, 'cd mine && pnpm publish --no-git-checks')
     expect(publish.code).not.toBe(0)
@@ -558,7 +577,9 @@ describe.skipIf(!able)('pnpm from inside', () => {
   })
 
   /** `first`: what is said before pnpm is started. */
-  async function withoutNpm(first = '') {
+  async function withoutNpm(t: Started, first = '') {
+    await withFolder(t, A)
+    expect(await t.sh(A, 'cd app && pnpm add @a/b left')).toMatchObject({ code: 0 })
     t.npm.state.down = true
     const r = await t.sh(A, `cd app && ${first} pnpm add nothing-yet`)
     const again = await t.sh(A, 'cd app && rm -rf node_modules && pnpm install --frozen-lockfile && ls node_modules')
@@ -567,17 +588,17 @@ describe.skipIf(!able)('pnpm from inside', () => {
     expect([r.code, r.out.split('現在連不到 npm').length]).toEqual([1, 2])
   }
 
-  test('without npm it says why, and what is there still installs', () =>
-    withoutNpm('pnpm_config_fetch_retry_mintimeout=10 pnpm_config_fetch_retry_maxtimeout=10'))
+  test('without npm it says why, and what is there still installs', (t) =>
+    withoutNpm(t, 'pnpm_config_fetch_retry_mintimeout=10 pnpm_config_fetch_retry_maxtimeout=10'))
 
   // As long as pnpm waits between its tries, which the test above cuts short.
-  beforeRelease('without npm it gives up soon', async () => {
+  beforeRelease('without npm it gives up soon', async (t) => {
     const started = performance.now()
-    await withoutNpm()
+    await withoutNpm(t)
     expect(performance.now() - started).toBeLessThan(20_000)
   })
 
-  test('that way leads to packages and nowhere else', async () => {
+  test('that way leads to packages and nowhere else', async (t) => {
     const asked = t.packages.length
     for (const what of [
       ...[
@@ -588,13 +609,13 @@ describe.skipIf(!able)('pnpm from inside', () => {
       ...['http://aina.internal/npm/', 'http://aina.internal/npm', 'http://aina.internal/x/npm/left'],
       ...['--path-as-is http://aina.internal/npm/../api/actions/apps.publish', 'http://aina.internal/api/health'],
     ]) {
-      expect([what, (await t.sh(A, `${way}; ${curl} -x "$WAY" ${what}`)).out]).toEqual([
+      expect([what, (await t.sh(A, `${way}; ${curlSoon} -x "$WAY" ${what}`)).out]).toEqual([
         what,
         expect.stringMatching(/(^|\n)404/),
       ])
     }
     // pnpm asks so by itself, and nobody has to read about it.
-    const quiet = (await t.sh(A, `${way}; ${curl} -I -x "$WAY" http://aina.internal/npm/left`)).out
+    const quiet = (await t.sh(A, `${way}; ${curlSoon} -I -x "$WAY" http://aina.internal/npm/left`)).out
     expect(quiet).toMatch(/(^|\n)404/)
     expect(quiet).not.toContain('[Aina]')
     expect(t.packages.length).toBe(asked)
@@ -604,29 +625,29 @@ describe.skipIf(!able)('pnpm from inside', () => {
       'https://registry.npmjs.org/left',
       `http://127.0.0.1:${t.aina.port}/`,
     ])
-      expect([site, (await t.sh(A, `${way}; ${curl} -x "$WAY" ${site}`)).out]).toEqual([
+      expect([site, (await t.sh(A, `${way}; ${curlSoon} -x "$WAY" ${site}`)).out]).toEqual([
         site,
         expect.stringMatching(/^(000|403)$/),
       ])
     expect(t.aina.visits).toEqual([])
   })
 
-  test('the key is good while its own command runs, and only in its own project', async () => {
+  test('the key is good while its own command runs, and only in its own project', async (t) => {
     const left = 'http://aina.internal/npm/left'
-    const id = await t.begin(A, `${way}; echo "$WAY"; ${curl} -x "$WAY" ${left}; echo; sleep 30`)
+    const id = await t.begin(A, `${way}; echo "$WAY"; ${curlSoon} -x "$WAY" ${left}; echo; sleep 30`)
     const [address = ''] = (await t.until(A, id, '\n200')).trim().split('\n')
     const key = address.match(/command:([0-9a-f-]{36})@/)?.[1] ?? ''
     const use = async (project: string, as: string) =>
-      (await t.sh(project, `${curl} -x "$http_proxy" --proxy-user '${as}' ${left}`)).out
+      (await t.sh(project, `${curlSoon} -x "$http_proxy" --proxy-user '${as}' ${left}`)).out
     expect(await use(A, `command:${key}`)).toBe('200')
     expect(await use(B, `command:${key}`)).toBe('403')
-    expect((await t.sh(A, `${curl} ${left}`)).out).toBe('403')
+    expect((await t.sh(A, `${curlSoon} ${left}`)).out).toBe('403')
     await t.link.ask('stop', { project: A, id })
     expect(await use(A, `command:${key}`)).toBe('403')
   })
 
-  test('many at once wait for their turn, and git still gets through', async () => {
-    const many = `${curl} -x "$WAY" http://aina.internal/npm/left & `.repeat(40)
+  test('many at once wait for their turn, and git still gets through', async (t) => {
+    const many = `${curlSoon} -x "$WAY" http://aina.internal/npm/left & `.repeat(40)
     await t.checkout(C, t.head())
     const [flood, git] = await Promise.all([
       t.sh(C, `${way}; ${many} wait`),
@@ -636,7 +657,7 @@ describe.skipIf(!able)('pnpm from inside', () => {
     expect(git.out).toEndWith('fine')
   })
 
-  test('a package that uses React is checked with the types that are there, though React came with it', async () => {
+  test('a package that uses React is checked with the types that are there, though React came with it', async (t) => {
     t.npm.add({ name: 'react', version: '19.3.1' }, { 'index.js': '' })
     t.npm.add(
       { name: 'charts', version: '1.0.0', types: 'index.d.ts', peerDependencies: { react: '*' } },
@@ -656,14 +677,15 @@ const legend: ReactNode = <b>cups</b>
 export const App = () => <Page title="x"><Chart of={${of}}>{legend}</Chart></Page>
 `
     const check = async (of: string) => {
-      await put(C, 'app/apps/trip/src/App.tsx', page(of))
+      await t.put(C, 'app/apps/trip/src/App.tsx', page(of))
       return t.sh(C, 'cd app && bun run typecheck')
     }
     expect(await check('[1]')).toMatchObject({ code: 0 })
     expect((await check("'one'")).out).toMatch(/App\.tsx\(5,\d+\): error TS\d+/)
   })
 
-  test('aina-dev serves what the lockfile says, and the platform’s own React whatever is installed', async () => {
+  test('aina-dev serves what the lockfile says, and the platform’s own React whatever is installed', async (t) => {
+    await withFolder(t, B)
     const theirs = ['react', 'react-dom', 'lucide-react', '@aina/ui', '@aina/sdk']
     for (const name of theirs) t.npm.add({ name, version: '18.0.0' }, { 'index.js': 'exports.version = "NOT OURS"' })
     t.npm.add(
@@ -673,7 +695,7 @@ export const App = () => <Page title="x"><Chart of={${of}}>{legend}</Chart></Pag
           'exports.hooked = "HOOKED " + require("react").version; exports.pin = require("lucide-react/icons/map-pin")',
       },
     )
-    await put(B, 'app/apps/demo/aina.json', '{}')
+    await t.put(B, 'app/apps/demo/aina.json', '{}')
     const main = [
       "import { me } from '@aina/sdk'",
       "import { Page } from '@aina/ui'",
@@ -682,7 +704,7 @@ export const App = () => <Page title="x"><Chart of={${of}}>{legend}</Chart></Pag
       "import { version } from 'react'",
       'console.log(me, Page, hooked, pin, Plus, version)',
     ]
-    await put(B, 'app/apps/demo/src/main.tsx', main.join('\n'))
+    await t.put(B, 'app/apps/demo/src/main.tsx', main.join('\n'))
     const all = ['hooked', ...theirs.map((name) => `${name}@18.0.0`)].join(' ')
     expect(await t.sh(B, `cd app && pnpm add ${all}`)).toMatchObject({ code: 0 })
     // As after a pull: the lockfile is there and what it names is not.
@@ -716,7 +738,11 @@ export const App = () => <Page title="x"><Chart of={${of}}>{legend}</Chart></Pag
     expect(code).toMatch(/19\.3\.1/)
     await t.link.ask('stop', { project: B, id })
     // Out of step, a build would refuse it too.
-    await put(B, 'app/package.json', '{"name":"apps","private":true,"dependencies":{"hooked":"1.0.0","left":"1.0.0"}}')
+    await t.put(
+      B,
+      'app/package.json',
+      '{"name":"apps","private":true,"dependencies":{"hooked":"1.0.0","left":"1.0.0"}}',
+    )
     const stale = await t.sh(B, 'cd ~/app/apps/demo && aina-dev')
     expect([stale.code, stale.out]).toEqual([1, expect.stringContaining('執行 pnpm install')])
   })

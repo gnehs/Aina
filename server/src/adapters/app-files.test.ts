@@ -1,6 +1,6 @@
 /** An app's own folder in the file library (docs/decisions/25), through its own address as a browser uses it. */
 
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, test as bunTest, describe, expect } from 'bun:test'
 import { filePolicy } from '../actions/files'
 import type { NodeId, ProjectId } from '../core/ids'
 import { eraseTable } from '../core/table'
@@ -8,145 +8,161 @@ import { limits } from '../kinds/database/model'
 import { appFileLimits } from '../kinds/files/library'
 import { appFoldersTable } from '../kinds/files/tables'
 import { ainaJson } from '../testing/aina-json'
-import { checkout, createNode, openTo, overview, publish, type ServedWorld, serveWorld, visitor } from '../testing/apps'
+import { addVersion, checkout, createNode, openTo, overview, publish, serveWorld, visitor } from '../testing/apps'
 import { bytesOf, filesClient } from '../testing/files'
+import { sideBySide } from '../testing/side-by-side'
 import { cleanupTempDirs } from '../testing/tmp'
 import type { TestUser } from '../testing/world'
-
-// Each starts git and a build, which takes seconds when the machine is busy.
-setDefaultTimeout(30_000)
-
-let s: ServedWorld
-let ann: TestUser
-let bo: TestUser
-let vi: TestUser
-let n = 0
-
-beforeAll(() => {
-  s = serveWorld()
-  ann = s.world.user('小安')
-  bo = s.world.user('小博')
-  vi = s.world.user('小薇')
-})
-afterAll(async () => {
-  await s.close()
-  cleanupTempDirs()
-})
 
 type Own = { id: string; name: string; folder: string; version: number }
 type Answer = { status: number; body: { ok: boolean; value?: Own; received?: number; error?: { message: string } } }
 
-/** A project of its own with some apps in it, each live with the manifest it was given. */
-async function setup(titles: readonly string[], manifest: object = {}, hide = false) {
-  const w = s.world
-  const project = await w.createProject(ann, `專案${++n}`)
-  w.grant(bo, project, 'use', ann)
-  w.grant(vi, project, 'view', ann)
-  const agent = w.agent(ann, `寫的${n}`)
-  const apps: { id: NodeId; url: string; previewUrl: string }[] = []
-  for (const title of titles) {
-    const id = await createNode(w, ann.session, project, 'app', title)
-    const { folder } = await overview(w, ann.session, project, id)
-    const repo = await checkout(s, project, w.agentToken(agent))
-    repo.write({
-      [`${folder}/aina.json`]: ainaJson(manifest),
-      [`${folder}/src/main.tsx`]: `document.title='${n}'`,
-    })
-    expect((await repo.push()).code).toBe(0)
-    const [build] = (await overview(w, ann.session, project, id)).versions
-    await publish(w, ann, project, id, build?.buildId ?? null)
-    await openTo(w, ann, project, id, 'members')
-    const { live } = await overview(w, ann.session, project, id)
-    if (hide) w.hide(ann, project, id)
-    apps.push({ id, url: live?.url ?? '', previewUrl: build?.previewUrl ?? '' })
-  }
-  const [app] = apps
-  if (!app) throw new Error('setup: no app')
-  return { project, agent, apps, app, files: filesClient(w, ann, project, s.site), clock: clockOf(project) }
-}
-const clockOf = (projectId: ProjectId) => async () =>
-  (await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis
+/** A server with three people. Each test makes projects of its own there. */
+function setUp() {
+  const s = serveWorld()
+  const [ann, bo, vi] = [s.world.user('小安'), s.world.user('小博'), s.world.user('小薇')]
+  let n = 0
 
-/** The app at `url` in someone's browser. */
-async function using(who: TestUser, url: string) {
-  const opened = await visitor(s, s.world.login(who.id)).open(url)
-  expect(opened.status).toBe(200)
-  const api = async (action: string, input: object): Promise<Answer> => {
-    const r = await opened.api(action, input)
-    return { status: r.status, body: (await r.json()) as Answer['body'] }
+  /**
+   * A project of its own with some apps in it, each live. With a `manifest` they are pushed and built from it,
+   * which takes most of a second. Without one they declare nothing, and are there as if they had been.
+   */
+  async function setup(titles: readonly string[], manifest: object | null = null, hide = false) {
+    const w = s.world
+    const project = await w.createProject(ann, `專案${++n}`)
+    w.grant(bo, project, 'use', ann)
+    w.grant(vi, project, 'view', ann)
+    const agent = w.agent(ann, `寫的${n}`)
+    const ids: NodeId[] = []
+    for (const title of titles) ids.push(await createNode(w, ann.session, project, 'app', title))
+    if (manifest) await push(project, w.agentToken(agent), ids, manifest)
+    const apps: { id: NodeId; url: string; previewUrl: string }[] = []
+    for (const id of ids) {
+      if (manifest) {
+        const [build] = (await overview(w, ann.session, project, id)).versions
+        await publish(w, ann, project, id, build?.buildId ?? null)
+        await openTo(w, ann, project, id, 'members')
+      } else {
+        const buildId = addVersion(w.aina.stores.get(project), id, `${n}`).id
+        await publish(w, ann, project, id, buildId)
+        const access = { nodeId: id, level: 'members', buildId, shown: [] }
+        await w.ok(ann.session, 'apps.set_access', { projectId: project, ...access })
+      }
+      // Asked by someone who only uses it: for its owner Aina would begin to build what is in the repo.
+      const { live, versions } = await overview(w, bo.session, project, id)
+      if (hide) w.hide(ann, project, id)
+      apps.push({ id, url: live?.url ?? '', previewUrl: versions[0]?.previewUrl ?? '' })
+    }
+    const [app] = apps
+    if (!app) throw new Error('setup: no app')
+    return { project, agent, apps, app, files: filesClient(w, ann, project, s.site), clock: clockOf(project) }
   }
-  const page = {
-    api,
-    ask: opened.ask,
-    meta: opened.meta,
-    /** By the address the SDK makes, which is all a picture on the page has. Without a version: the current one. */
-    read: (id: string, version = 0) => s.fetch(opened.fileUrl(id, version)),
-    start: (name: string, size: number, more: object = {}) =>
-      api('files.start_own_upload', { name, size, ...more }) as Promise<
-        Answer & { body: { value?: { uploadId: string; chunkBytes: number } } }
-      >,
-    async send(
-      uploadId: string,
-      offset: number,
-      piece: string | Uint8Array,
-      headers: Record<string, string> = {},
-    ): Promise<Answer> {
-      const r = await opened.ask(`uploads/${uploadId}?offset=${offset}`, {
-        method: 'PUT',
-        headers,
-        body: bytesOf(piece),
+  async function push(project: ProjectId, token: string, ids: readonly NodeId[], manifest: object) {
+    const repo = await checkout(s, project, token)
+    for (const id of ids) {
+      const { folder } = await overview(s.world, ann.session, project, id)
+      repo.write({
+        [`${folder}/aina.json`]: ainaJson(manifest),
+        [`${folder}/src/main.tsx`]: `document.title='${n}'`,
       })
-      return { status: r.status, body: (await r.json()) as Answer['body'] }
-    },
-    async upload(name: string, content: string | Uint8Array, more: object = {}): Promise<Own> {
-      const started = await page.start(name, bytesOf(content).length, more)
-      const r = await page.send(started.body.value?.uploadId ?? '', 0, content)
-      if (!r.body.value) throw new Error(JSON.stringify([started, r]))
-      return r.body.value
-    },
-    async list(input: object = {}) {
-      const r = await api('files.list_own', input)
-      return (r.body.value as unknown as { files: Own[] }).files.map((f) =>
-        f.folder ? `${f.folder}/${f.name}` : f.name,
-      )
-    },
+    }
+    expect((await repo.push()).code).toBe(0)
   }
-  return page
+  const clockOf = (projectId: ProjectId) => async () =>
+    (await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId })).basis
+
+  /** The app at `url` in someone's browser. */
+  async function using(who: TestUser, url: string) {
+    const opened = await visitor(s, s.world.login(who.id)).open(url)
+    expect(opened.status).toBe(200)
+    const api = async (action: string, input: object): Promise<Answer> => {
+      const r = await opened.api(action, input)
+      return { status: r.status, body: (await r.json()) as Answer['body'] }
+    }
+    const page = {
+      api,
+      ask: opened.ask,
+      meta: opened.meta,
+      /** By the address the SDK makes, which is all a picture on the page has. Without a version: the current one. */
+      read: (id: string, version = 0) => s.fetch(opened.fileUrl(id, version)),
+      start: (name: string, size: number, more: object = {}) =>
+        api('files.start_own_upload', { name, size, ...more }) as Promise<
+          Answer & { body: { value?: { uploadId: string; chunkBytes: number } } }
+        >,
+      async send(
+        uploadId: string,
+        offset: number,
+        piece: string | Uint8Array,
+        headers: Record<string, string> = {},
+      ): Promise<Answer> {
+        const r = await opened.ask(`uploads/${uploadId}?offset=${offset}`, {
+          method: 'PUT',
+          headers,
+          body: bytesOf(piece),
+        })
+        return { status: r.status, body: (await r.json()) as Answer['body'] }
+      },
+      async upload(name: string, content: string | Uint8Array, more: object = {}): Promise<Own> {
+        const started = await page.start(name, bytesOf(content).length, more)
+        const r = await page.send(started.body.value?.uploadId ?? '', 0, content)
+        if (!r.body.value) throw new Error(JSON.stringify([started, r]))
+        return r.body.value
+      },
+      async list(input: object = {}) {
+        const r = await api('files.list_own', input)
+        return (r.body.value as unknown as { files: Own[] }).files.map((f) =>
+          f.folder ? `${f.folder}/${f.name}` : f.name,
+        )
+      },
+    }
+    return page
+  }
+  /** Asks with a view link, as someone without an account. */
+  async function throughLink(
+    project: ProjectId,
+    link: { nodeId: NodeId | null; library: boolean },
+    action: string,
+    input: object = {},
+  ) {
+    const w = s.world
+    const { links } = await w.ok<{ links: { nodeId: string | null; url: string }[] }>(ann.session, 'links.open', {
+      projectId: project,
+      ...link,
+    })
+    const secret = links.find((l) => l.nodeId === link.nodeId)?.url.split('#')[1]
+    const post = (path: string, body: object, cookie = '') =>
+      s.fetch(`${s.site}/api/shared/${path}`, {
+        method: 'POST',
+        headers: { origin: s.site, 'content-type': 'application/json', cookie },
+        body: JSON.stringify(body),
+      })
+    const opened = await post('open', { secret })
+    const { value } = (await opened.json()) as { value: { linkId: string } }
+    const cookie = opened.headers.get('set-cookie')?.split(';')[0]
+    const r = await post(`${value.linkId}/actions/${action}`, { projectId: project, ...input }, cookie)
+    return (await r.json()) as { value: { files: Own[]; appFolders: unknown[] } }
+  }
+
+  return { s, ann, bo, vi, setup, using, throughLink, tidy: async () => undefined, end: s.close }
 }
-type Using = Awaited<ReturnType<typeof using>>
+type Using = Awaited<ReturnType<ReturnType<typeof setUp>['using']>>
 const openUpload = async (p: Using, name: string, size: number, more: object = {}) =>
   (await p.start(name, size, more)).body.value?.uploadId ?? ''
 const paths = async (files: ReturnType<typeof filesClient>, input: object = {}) =>
   (await files.list(input)).files.map((f) => `${f.folder}/${f.name}`).sort()
 
-/** Asks with a view link, as someone without an account. */
-async function throughLink(
-  project: ProjectId,
-  link: { nodeId: NodeId | null; library: boolean },
-  action: string,
-  input: object = {},
-) {
-  const w = s.world
-  const { links } = await w.ok<{ links: { nodeId: string | null; url: string }[] }>(ann.session, 'links.open', {
-    projectId: project,
-    ...link,
-  })
-  const secret = links.find((l) => l.nodeId === link.nodeId)?.url.split('#')[1]
-  const post = (path: string, body: object, cookie = '') =>
-    s.fetch(`${s.site}/api/shared/${path}`, {
-      method: 'POST',
-      headers: { origin: s.site, 'content-type': 'application/json', cookie },
-      body: JSON.stringify(body),
-    })
-  const opened = await post('open', { secret })
-  const { value } = (await opened.json()) as { value: { linkId: string } }
-  const cookie = opened.headers.get('set-cookie')?.split(';')[0]
-  const r = await post(`${value.linkId}/actions/${action}`, { projectId: project, ...input }, cookie)
-  return (await r.json()) as { value: { files: Own[]; appFolders: unknown[] } }
-}
+const { test } = sideBySide(setUp)
+afterAll(cleanupTempDirs)
 
 describe('its own folder', () => {
-  test('a view link shows its files only with the whole library, and not that they are of an app', async () => {
+  test('a view link shows its files only with the whole library, and not that they are of an app', async ({
+    s,
+    ann,
+    bo,
+    setup,
+    using,
+    throughLink,
+  }) => {
     const { app, project } = await setup(['相片牆'])
     await (await using(bo, app.url)).upload('清水寺.txt', '很多樓梯')
     const doc = await createNode(s.world, ann.session, project, 'doc', '行程')
@@ -157,7 +173,13 @@ describe('its own folder', () => {
     expect(all.value.appFolders).toEqual([])
   })
 
-  test('without declaring anything it keeps, lists, reads, renames and deletes files there', async () => {
+  test('without declaring anything it keeps, lists, reads, renames and deletes files there', async ({
+    s,
+    ann,
+    bo,
+    setup,
+    using,
+  }) => {
     const { app, files, project } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     expect(await p.list()).toEqual([])
@@ -190,7 +212,7 @@ describe('its own folder', () => {
     }
   })
 
-  test('files of one name stay beside each other, unless a new version is asked for', async () => {
+  test('files of one name stay beside each other, unless a new version is asked for', async ({ bo, setup, using }) => {
     const { app } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     await p.upload('image.jpg', '一')
@@ -199,7 +221,11 @@ describe('its own folder', () => {
     expect((await p.list()).sort()).toEqual(['image (2).jpg', 'image.jpg'])
   })
 
-  test('a large file arrives in pieces, goes on where it stopped, and can be called off', async () => {
+  test('a large file arrives in pieces, goes on where it stopped, and can be called off', async ({
+    bo,
+    setup,
+    using,
+  }) => {
     const { app, files } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     const id = await openUpload(p, '長.txt', 6)
@@ -213,7 +239,7 @@ describe('its own folder', () => {
     expect(await paths(files)).toEqual(['相片牆/長.txt'])
   })
 
-  test('finishing the same upload twice makes one file', async () => {
+  test('finishing the same upload twice makes one file', async ({ bo, setup, using }) => {
     const { app, clock } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     const uploadId = await openUpload(p, '一次.txt', 0)
@@ -226,7 +252,12 @@ describe('its own folder', () => {
 })
 
 describe('a sender that never heard the answer', () => {
-  test('is told the file is there, whether it was new or a new version, and nothing is made twice', async () => {
+  test('is told the file is there, whether it was new or a new version, and nothing is made twice', async ({
+    s,
+    bo,
+    setup,
+    using,
+  }) => {
     const { app, files } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     const first = await openUpload(p, '照片.txt', 3)
@@ -249,7 +280,7 @@ describe('a sender that never heard the answer', () => {
     expect(await (await later.read(heard.value?.id ?? '')).text()).toBe('二')
   })
 
-  test('hears it when it asks while the first request is still being answered', async () => {
+  test('hears it when it asks while the first request is still being answered', async ({ bo, setup, using }) => {
     const { app, files } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     const id = await openUpload(p, '照片.txt', 3)
@@ -269,7 +300,13 @@ describe('a sender that never heard the answer', () => {
     expect(await paths(files)).toEqual(['相片牆/照片.txt'])
   })
 
-  test('only the same person through the same app hears it, while they may still write, and not for ever', async () => {
+  test('only the same person through the same app hears it, while they may still write, and not for ever', async ({
+    s,
+    ann,
+    bo,
+    setup,
+    using,
+  }) => {
     const { apps, project } = await setup(['甲', '乙'])
     const [a, b] = [apps[0]?.url ?? '', apps[1]?.url ?? '']
     const mine = await using(ann, a)
@@ -291,7 +328,13 @@ describe('a sender that never heard the answer', () => {
 })
 
 describe('the folder follows the app', () => {
-  test('renaming the app keeps the folder; renaming, moving or nesting the folder keeps the app in it', async () => {
+  test('renaming the app keeps the folder; renaming, moving or nesting the folder keeps the app in it', async ({
+    s,
+    ann,
+    bo,
+    setup,
+    using,
+  }) => {
     const { app, files, project, clock } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     await p.upload('一.txt', '一')
@@ -313,7 +356,7 @@ describe('the folder follows the app', () => {
     expect(await paths(files)).toEqual(['出門/照片/一.txt', '出門/照片/三.txt', '出門/照片/二.txt'].sort())
   })
 
-  test('a folder moved while a file is on its way still gets the file', async () => {
+  test('a folder moved while a file is on its way still gets the file', async ({ bo, setup, using }) => {
     const { app, files } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     await p.upload('一.txt', '一')
@@ -326,7 +369,7 @@ describe('the folder follows the app', () => {
     expect((await p.list()).sort()).toEqual(['一.txt', '裡面/慢.txt'])
   })
 
-  test('it is not merged with a folder that holds files of others', async () => {
+  test('it is not merged with a folder that holds files of others', async ({ bo, setup, using }) => {
     const { app, files } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     await p.upload('一.txt', '一')
@@ -339,7 +382,7 @@ describe('the folder follows the app', () => {
     expect(await paths(files)).toEqual(['/一.txt', '法務/合約.txt', '相片牆/二.txt'].sort())
   })
 
-  test('nor given the name of a folder Aina saves into herself', async () => {
+  test('nor given the name of a folder Aina saves into herself', async ({ bo, setup, using }) => {
     const { app, files } = await setup(['匯出'])
     const p = await using(bo, app.url)
     await p.upload('一.txt', '一')
@@ -353,7 +396,13 @@ describe('the folder follows the app', () => {
     expect(await p.list()).toEqual(['一.txt'])
   })
 
-  test('its files moved to the top and a new folder begun, undoing the move says why it cannot be the old one', async () => {
+  test('its files moved to the top and a new folder begun, undoing the move says why it cannot be the old one', async ({
+    s,
+    ann,
+    bo,
+    setup,
+    using,
+  }) => {
     const { app, files, project } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     await p.upload('一.txt', '一')
@@ -376,7 +425,13 @@ describe('the folder follows the app', () => {
     expect(await p.list()).toEqual(['二.txt'])
   })
 
-  test('everything in it deleted, the next file goes to the same place; undoing the first file keeps the folder', async () => {
+  test('everything in it deleted, the next file goes to the same place; undoing the first file keeps the folder', async ({
+    s,
+    ann,
+    bo,
+    setup,
+    using,
+  }) => {
     const { app, files, project } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     const first = await p.upload('一.txt', '一')
@@ -395,7 +450,7 @@ describe('the folder follows the app', () => {
     expect(await paths(files)).toEqual(['牆/三.txt'])
   })
 
-  test('two apps of one name, and a folder someone already had, each stay apart', async () => {
+  test('two apps of one name, and a folder someone already had, each stay apart', async ({ bo, setup, using }) => {
     const { apps, files } = await setup(['相片牆', '相片牆'])
     await files.upload('舊的.txt', '人的', '相片牆')
     const [a, b] = await Promise.all(apps.map((x) => using(bo, x.url)))
@@ -406,7 +461,7 @@ describe('the folder follows the app', () => {
     expect(await paths(files)).toEqual(['相片牆 (2)/甲.txt', '相片牆 (3)/乙.txt', '相片牆/舊的.txt'].sort())
   })
 
-  test('the app deleted leaves the files; restored, it has them again', async () => {
+  test('the app deleted leaves the files; restored, it has them again', async ({ s, ann, bo, setup, using }) => {
     const { app, files, project, clock } = await setup(['相片牆'])
     const p = await using(bo, app.url)
     await p.upload('一.txt', '一')
@@ -423,8 +478,13 @@ describe('the folder follows the app', () => {
     expect(await (await using(bo, app.url)).list()).toEqual(['一.txt'])
   })
 
-  test('an app kept from agents does not have its title in the library, nor is an agent told whose folder it is', async () => {
-    const { app, files, project, agent } = await setup(['裁員名單'], {}, true)
+  test('an app kept from agents does not have its title in the library, nor is an agent told whose folder it is', async ({
+    s,
+    bo,
+    setup,
+    using,
+  }) => {
+    const { app, files, project, agent } = await setup(['裁員名單'], null, true)
     const p = await using(bo, app.url)
     await p.upload('一.txt', '一')
     expect(await paths(files)).toEqual(['APP 檔案/一.txt'])
@@ -450,7 +510,11 @@ describe('the folder follows the app', () => {
 })
 
 describe('nothing outside its folder', () => {
-  test('files of people and of other apps are not there to read, list, rename, delete or replace', async () => {
+  test('files of people and of other apps are not there to read, list, rename, delete or replace', async ({
+    ann,
+    setup,
+    using,
+  }) => {
     const { apps, files, clock } = await setup(['甲', '乙'])
     const [a, b] = await Promise.all(apps.map((x) => using(ann, x.url)))
     if (!a || !b) throw new Error('setup')
@@ -477,7 +541,7 @@ describe('nothing outside its folder', () => {
     expect(await paths(files)).toEqual(before)
   })
 
-  test('declaring the library lets it read there and still not write', async () => {
+  test('declaring the library lets it read there and still not write', async ({ ann, setup, using }) => {
     const { app, files, clock } = await setup(['甲'], { files: true })
     const p = await using(ann, app.url)
     const contract = await files.upload('合約.txt', '機密', '法務')
@@ -493,7 +557,7 @@ describe('nothing outside its folder', () => {
     expect(await paths(files)).toEqual(['法務/合約.txt'])
   })
 
-  test('no name of a folder or a file leads out', async () => {
+  test('no name of a folder or a file leads out', async ({ ann, setup, using }) => {
     const { app, files } = await setup(['甲'])
     const p = await using(ann, app.url)
     await files.upload('合約.txt', '機密', '法務')
@@ -512,7 +576,11 @@ describe('nothing outside its folder', () => {
     )
   })
 
-  test('a write refused because of someone else says nothing of what is above its folder', async () => {
+  test('a write refused because of someone else says nothing of what is above its folder', async ({
+    bo,
+    setup,
+    using,
+  }) => {
     for (const manifest of [{}, { files: true }]) {
       const { app, files, clock } = await setup(['相片牆'], manifest)
       const p = await using(bo, app.url)
@@ -540,7 +608,7 @@ describe('nothing outside its folder', () => {
     })
   })
 
-  test("another app's folder inside its own is not its own", async () => {
+  test("another app's folder inside its own is not its own", async ({ ann, setup, using }) => {
     const { apps, files, clock } = await setup(['甲', '乙'])
     const [a, b] = await Promise.all(apps.map((x) => using(ann, x.url)))
     if (!a || !b) throw new Error('setup')
@@ -560,7 +628,7 @@ describe('nothing outside its folder', () => {
     expect(await (await b.read(theirs.id)).text()).toBe('乙')
   })
 
-  test("a file moved out of the folder is no longer the app's", async () => {
+  test("a file moved out of the folder is no longer the app's", async ({ ann, setup, using }) => {
     const { app, files, clock } = await setup(['甲'])
     const p = await using(ann, app.url)
     const f = await p.upload('一.txt', '一')
@@ -574,7 +642,7 @@ describe('nothing outside its folder', () => {
 })
 
 describe('an upload under way', () => {
-  test('belongs to one person in one app', async () => {
+  test('belongs to one person in one app', async ({ ann, bo, setup, using }) => {
     const { apps, files } = await setup(['甲', '乙'])
     const [a, b] = await Promise.all(apps.map((x) => using(ann, x.url)))
     const other = await using(bo, apps[0]?.url ?? '')
@@ -596,7 +664,12 @@ describe('an upload under way', () => {
     expect((await files.send(inAina.uploadId, 0, '一')).body.value).toMatchObject({ folder: '' })
   })
 
-  test('stops when the person may no longer write, at the next piece and at the end', async () => {
+  test('stops when the person may no longer write, at the next piece and at the end', async ({
+    s,
+    ann,
+    setup,
+    using,
+  }) => {
     const { app, project, files } = await setup(['甲'])
     const w = s.world
     const di = w.user('小迪')
@@ -614,7 +687,7 @@ describe('an upload under way', () => {
     expect((await p.send(id, 3, '二')).status).toBe(401)
   })
 
-  test('a preview writes nothing, not even with an upload the live version began', async () => {
+  test('a preview writes nothing, not even with an upload the live version began', async ({ ann, setup, using }) => {
     const { app, files, clock } = await setup(['甲'])
     const live = await using(ann, app.url)
     const kept = await live.upload('一.txt', '一')
@@ -641,7 +714,7 @@ describe('an upload under way', () => {
     expect(await paths(files)).toEqual(['甲/一.txt'])
   })
 
-  test('must come from its own page', async () => {
+  test('must come from its own page', async ({ s, ann, setup, using }) => {
     const { apps } = await setup(['甲', '乙'])
     const [a, b] = await Promise.all(apps.map((x) => using(ann, x.url)))
     if (!a || !b) throw new Error('setup')
@@ -660,7 +733,7 @@ describe('an upload under way', () => {
     expect((await a.send(id, 0, '一')).body.value).toMatchObject({ name: '一.txt' })
   })
 
-  test('a viewer reads and cannot keep anything', async () => {
+  test('a viewer reads and cannot keep anything', async ({ ann, vi, setup, using }) => {
     const { app } = await setup(['甲'])
     await (await using(ann, app.url)).upload('一.txt', '一')
     const p = await using(vi, app.url)
@@ -669,7 +742,7 @@ describe('an upload under way', () => {
     expect(await (await p.ask('me')).json()).toMatchObject({ value: { canWrite: false } })
   })
 
-  test('has limits: how long a piece is, and how many are open at once', async () => {
+  test('has limits: how long a piece is, and how many are open at once', async ({ ann, setup, using }) => {
     const { app } = await setup(['甲'])
     const p = await using(ann, app.url)
     const big = new Uint8Array(filePolicy.appChunkBytes + 1)
@@ -682,7 +755,12 @@ describe('an upload under way', () => {
     expect(tooBig.body.error?.message).toContain('檔案太大了')
   })
 
-  test('an upload left behind gives its place back after an hour; one that goes on, or is done, holds none', async () => {
+  test('an upload left behind gives its place back after an hour; one that goes on, or is done, holds none', async ({
+    s,
+    ann,
+    setup,
+    using,
+  }) => {
     const { app } = await setup(['甲'])
     let p = await using(ann, app.url)
     const going = await openUpload(p, '慢.txt', 3)
@@ -698,29 +776,11 @@ describe('an upload under way', () => {
   })
 })
 
-test('a full folder takes nothing more, and still takes a new version of what is in it', async () => {
-  const { app, files } = await setup(['甲'])
-  const p = await using(ann, app.url)
-  await files.upload('別人的.txt', '不算在內')
-  const most = appFileLimits.files
-  appFileLimits.files = 2
-  try {
-    await p.upload('一.txt', '1')
-    const [last, late] = [await openUpload(p, '二.txt', 1), await openUpload(p, '三.txt', 1)]
-    expect((await p.send(last, 0, '2')).status).toBe(200)
-    const refused = await p.send(late, 0, '3')
-    expect([refused.status, refused.body.error?.message]).toEqual([409, expect.stringContaining('2')])
-    expect((await p.start('四.txt', 1)).status).toBe(409)
-    expect((await p.upload('一.txt', '新的', { replace: true })).version).toBe(2)
-    const sneaked = await openUpload(p, '五.txt', 1, { replace: true })
-    expect((await p.send(sneaked, 0, '5')).status).toBe(409)
-    expect(await p.list()).toEqual(['一.txt', '二.txt'])
-  } finally {
-    appFileLimits.files = most
-  }
-})
-
-test('what someone uploaded never runs as the app: only pictures, sound and video are shown', async () => {
+test('what someone uploaded never runs as the app: only pictures, sound and video are shown', async ({
+  ann,
+  setup,
+  using,
+}) => {
   const { app } = await setup(['甲'])
   const p = await using(ann, app.url)
   const png = Buffer.from(
@@ -748,9 +808,15 @@ test('what someone uploaded never runs as the app: only pictures, sound and vide
 })
 
 describe('beside the rows it keeps', () => {
-  test('an uploaded file goes into a cell, and files it cannot see are left there without a word', async () => {
+  test('an uploaded file goes into a cell, and files it cannot see are left there without a word', async ({
+    s,
+    ann,
+    bo,
+    setup,
+    using,
+  }) => {
     const w = s.world
-    const { app, files, project, agent, clock } = await setup(['甲'])
+    const { app, files, project, agent, clock } = await setup(['甲'], {})
     const trips = await createNode(w, ann.session, project, 'database', '行程')
     await files.write('database.change_schema', { nodeId: trips, ops: [{ op: 'add', name: '照片', type: 'file' }] })
     const { folder } = await overview(w, ann.session, project, app.id)
@@ -815,9 +881,16 @@ describe('beside the rows it keeps', () => {
 })
 
 describe('sheets', () => {
-  test('it writes a range of a sheet it declared, and an old position is refused', async () => {
+  test('it writes a range of a sheet it declared, and an old position is refused', async ({
+    s,
+    ann,
+    bo,
+    vi,
+    setup,
+    using,
+  }) => {
     const w = s.world
-    const { app, files, project, agent, clock } = await setup(['甲'])
+    const { app, files, project, agent, clock } = await setup(['甲'], {})
     const budget = await createNode(w, ann.session, project, 'sheet', '預算')
     const shown = await createNode(w, ann.session, project, 'sheet', '去年')
     const { folder } = await overview(w, ann.session, project, app.id)
@@ -862,3 +935,32 @@ describe('sheets', () => {
     expect((await viewer.api('sheet.edit_range', byViewer)).status).toBe(403)
   })
 })
+
+// By itself: how much fits is changed for every server there is.
+bunTest(
+  'a full folder takes nothing more, and still takes a new version of what is in it',
+  async () => {
+    const { ann, setup, using, end } = setUp()
+    const { app, files } = await setup(['甲'])
+    const p = await using(ann, app.url)
+    await files.upload('別人的.txt', '不算在內')
+    const most = appFileLimits.files
+    appFileLimits.files = 2
+    try {
+      await p.upload('一.txt', '1')
+      const [last, late] = [await openUpload(p, '二.txt', 1), await openUpload(p, '三.txt', 1)]
+      expect((await p.send(last, 0, '2')).status).toBe(200)
+      const refused = await p.send(late, 0, '3')
+      expect([refused.status, refused.body.error?.message]).toEqual([409, expect.stringContaining('2')])
+      expect((await p.start('四.txt', 1)).status).toBe(409)
+      expect((await p.upload('一.txt', '新的', { replace: true })).version).toBe(2)
+      const sneaked = await openUpload(p, '五.txt', 1, { replace: true })
+      expect((await p.send(sneaked, 0, '5')).status).toBe(409)
+      expect(await p.list()).toEqual(['一.txt', '二.txt'])
+    } finally {
+      appFileLimits.files = most
+      await end()
+    }
+  },
+  30_000,
+)
