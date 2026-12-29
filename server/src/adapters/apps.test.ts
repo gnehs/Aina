@@ -454,7 +454,7 @@ describe('what keeps a page in', () => {
       { host: 'evil.example' },
       { connection: 'Upgrade', upgrade: 'websocket' },
     ]
-    const outer = [base, `${base}preview/1/`, link].map(
+    const outer = [base, `${base}preview/1/`, `${base}dev/`, link].map(
       (at) => framePolicy({ origin: s.site, base: at })['content-security-policy'] ?? '',
     )
     const http = w.aina.http({ port: s.port })
