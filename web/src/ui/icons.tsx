@@ -1,7 +1,8 @@
+import { AinaIcon } from '@aina/ui'
 import solar from '@aina/ui/solar.svg'
 import { FileQuestion } from 'lucide-react'
 import type { ComponentType } from 'react'
-import { isNodeKind, type Project } from '../domain'
+import { isNodeKind, type Project, type Tool } from '../domain'
 
 type GlyphProps = { size?: number; strokeWidth?: number; className?: string }
 type Glyph = ComponentType<GlyphProps>
@@ -32,7 +33,7 @@ export const MenuLines = () => (
   </svg>
 )
 
-/* Solar Icons (bold): document-text, sheet, database, window-frame, compass, programming, kanban-square. */
+/* Solar Icons (bold): document-text, sheet, database, window-frame, kanban-square. */
 const DocGlyph = (p: GlyphProps) => (
   <Drawn
     {...p}
@@ -57,18 +58,6 @@ const AppGlyph = (p: GlyphProps) => (
     d="M21.25 10.25C21.25 10.79 21.25 11.37 21.25 12C21.25 14.38 21.25 16.09 21.07 17.39C20.9 18.66 20.57 19.44 20 20C19.44 20.57 18.66 20.9 17.39 21.07C16.09 21.25 14.38 21.25 12 21.25C11.17 21.25 10.43 21.25 9.75 21.24V10.25H21.25ZM8.25 10.25V21.21C7.64 21.18 7.1 21.14 6.61 21.07C5.34 20.9 4.56 20.57 4 20C3.43 19.44 3.1 18.66 2.93 17.39C2.75 16.09 2.75 14.38 2.75 12C2.75 11.37 2.75 10.79 2.75 10.25H8.25ZM12 2.75C14.38 2.75 16.09 2.75 17.39 2.93C18.66 3.1 19.44 3.43 20 4C20.57 4.56 20.9 5.34 21.07 6.61C21.16 7.23 21.2 7.93 21.22 8.75H2.78C2.8 7.93 2.84 7.23 2.93 6.61C3.1 5.34 3.43 4.56 4 4C4.56 3.43 5.34 3.1 6.61 2.93C7.91 2.75 9.62 2.75 12 2.75ZM6 5C5.45 5 5 5.45 5 6C5 6.55 5.45 7 6 7C6.55 7 7 6.55 7 6C7 5.45 6.55 5 6 5ZM9 5C8.45 5 8 5.45 8 6C8 6.55 8.45 7 9 7C9.55 7 10 6.55 10 6C10 5.45 9.55 5 9 5ZM12 5C11.45 5 11 5.45 11 6C11 6.55 11.45 7 12 7C12.55 7 13 6.55 13 6C13 5.45 12.55 5 12 5Z"
   />
 )
-const BrowserGlyph = (p: GlyphProps) => (
-  <Drawn
-    {...p}
-    d="M12 22C17.52 22 22 17.52 22 12C22 6.48 17.52 2 12 2C6.48 2 2 6.48 2 12C2 17.52 6.48 22 12 22ZM13.96 14.09C13.76 14.26 13.52 14.36 13.02 14.56C10.71 15.48 9.56 15.95 8.9 15.5C8.74 15.39 8.61 15.26 8.5 15.1C8.05 14.44 8.52 13.29 9.44 10.98C9.64 10.48 9.74 10.24 9.9 10.04C9.95 9.99 9.99 9.95 10.04 9.9C10.24 9.74 10.48 9.64 10.98 9.44C13.29 8.52 14.44 8.05 15.1 8.5C15.26 8.61 15.39 8.74 15.5 8.9C15.95 9.56 15.48 10.71 14.56 13.02C14.36 13.52 14.26 13.76 14.1 13.96C14.05 14.01 14.01 14.05 13.96 14.09Z"
-  />
-)
-const TerminalGlyph = (p: GlyphProps) => (
-  <Drawn
-    {...p}
-    d="M3.46 3.46C2 4.93 2 7.29 2 12C2 16.71 2 19.07 3.46 20.54C4.93 22 7.29 22 12 22C16.71 22 19.07 22 20.54 20.54C22 19.07 22 16.71 22 12C22 7.29 22 4.93 20.54 3.46C19.07 2 16.71 2 12 2C7.29 2 4.93 2 3.46 3.46ZM6.42 9.52C6.69 9.2 7.16 9.16 7.48 9.42L7.76 9.65C8.36 10.16 8.88 10.59 9.23 10.98C9.61 11.4 9.91 11.88 9.91 12.5C9.91 13.12 9.61 13.6 9.23 14.02C8.88 14.41 8.36 14.84 7.76 15.35L7.48 15.58C7.16 15.84 6.69 15.8 6.42 15.48C6.16 15.16 6.2 14.69 6.52 14.42L6.75 14.23C7.41 13.68 7.84 13.32 8.12 13.01C8.38 12.72 8.41 12.59 8.41 12.5C8.41 12.41 8.38 12.28 8.12 11.99C7.84 11.68 7.41 11.32 6.75 10.77L6.52 10.58C6.2 10.31 6.16 9.84 6.42 9.52ZM17.75 15C17.75 15.41 17.41 15.75 17 15.75H12C11.59 15.75 11.25 15.41 11.25 15C11.25 14.59 11.59 14.25 12 14.25H17C17.41 14.25 17.75 14.59 17.75 15Z"
-  />
-)
 const ProjectGlyph = (p: GlyphProps) => (
   <Drawn
     {...p}
@@ -81,11 +70,12 @@ const kindIcon: Record<string, Glyph> = {
   sheet: SheetGlyph,
   database: DatabaseGlyph,
   app: AppGlyph,
-  browser: BrowserGlyph,
-  terminal: TerminalGlyph,
 }
 
 export const iconOfKind = (kind: string): Glyph => (isNodeKind(kind) ? (kindIcon[kind] ?? FileQuestion) : FileQuestion)
+
+/** A component, so that the build finds the two names and brings their drawings. */
+export const ToolIcon = ({ tool }: { tool: Tool }) => <AinaIcon name={tool === 'browser' ? 'compass' : 'programming'} />
 
 /** One icon of the set by its name. The file with all of them is fetched the first time one is on screen. */
 export function SolarIcon({ name, size = 16 }: { name: string; size?: number }) {

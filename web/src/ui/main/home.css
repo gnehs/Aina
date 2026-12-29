@@ -168,21 +168,6 @@ button.home-icon {
   color: var(--aina-ink-muted);
 }
 
-.thumb-now {
-  position: absolute;
-  top: calc(var(--frame) - 38px);
-  right: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 9px 3px 5px;
-  border-radius: var(--aina-radius-m);
-  background: light-dark(var(--aina-ink), var(--aina-paper-raised));
-  color: light-dark(var(--aina-paper), var(--aina-ink));
-  font-size: 13px;
-  font-weight: 500;
-}
-
 .home-rows {
   margin-top: 28px;
   border-top: 1px solid var(--aina-line);
@@ -229,9 +214,17 @@ button.home-icon {
 }
 
 .home-row-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--aina-ink-muted);
   font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
+
+  &[data-needs] {
+    color: var(--aina-warning);
+    font-weight: 600;
+  }
 }
 
 .home-more[open] > summary {

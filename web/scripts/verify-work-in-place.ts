@@ -119,7 +119,6 @@ try {
   const { page } = ann
   let projectId = ''
   let node = ''
-  let terminal = ''
   let main = ''
   let mcp: Client | null = null
   const use = async <T = Ran>(name: string, args: Record<string, unknown> = {}) => {
@@ -162,8 +161,7 @@ try {
     mcp = await connect(`http://localhost:${PORT}/mcp`, token)
   })
 
-  await step(page, '建立 APP 和終端機，get_app 叫它直接在 ~/app 做，repo 已經在那裡', async () => {
-    terminal = await add('terminal', '終端機')
+  await step(page, '建立 APP，get_app 叫它直接在 ~/app 做，repo 已經在那裡', async () => {
     node = await add('app', '喝水')
     const { howTo, folder } = await app()
     assert(howTo.includes('~/app') && howTo.includes('edit_file'), howTo)
@@ -199,7 +197,7 @@ try {
     assert(built.output.includes('建置成功'), built.output)
     const { latest, live } = await app()
     assert(latest?.ok && live === null, JSON.stringify({ latest, live }))
-    await page.goto(`http://localhost:${PORT}/p/${projectId}/n/${terminal}`)
+    await page.goto(`http://localhost:${PORT}/p/${projectId}/terminal`)
     await page.locator('.xterm-rows', { hasText: '建置成功' }).waitFor()
     await shot(page, 'terminal')
   })

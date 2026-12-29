@@ -108,11 +108,7 @@ try {
   await p.getByRole('navigation', { name: '側邊欄' }).waitFor()
   const projectId = (await call<{ id: string }>(p, 'projects.create', { name: '客廳重新布置' })).id
   await p.goto(`${BASE}/p/${projectId}`)
-  await p
-    .getByRole('main')
-    .getByRole('button', { name: /^在「.*」裡面新增$/ })
-    .click()
-  await p.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
+  await p.getByRole('main').getByRole('link', { name: '打開「客廳重新布置」的瀏覽器' }).click()
   await p.locator('.browser-new input').waitFor()
   const pane = p.url()
   const names = ['燈具', '郵局', '書店', '市集']

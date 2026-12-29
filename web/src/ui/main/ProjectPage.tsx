@@ -17,18 +17,17 @@ import {
 } from '../../domain'
 import { useBrowserActivity } from '../../state/browsers'
 import { hrefOf, navigate, type Route, useRoute } from '../../state/router'
-import { terminalActivity } from '../../state/terminals'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { NodeIcon, ProjectIcon } from '../icons'
 import { approach, fetchAhead, passBy } from '../kinds/ahead'
 import { chunk, OnDemand, preload } from '../OnDemand'
 import { iconPicker, rowMenu } from '../overlays'
-import { AgentAvatar, faceOf, PersonAvatar } from '../parts'
+import { faceOf, PersonAvatar } from '../parts'
 import { ShareButton } from '../share/ShareButton'
 import { changeLifecycle } from '../sidebar/RowMenu'
 import type AsksOf from './home/Asks'
-import { AutomationRow, CalendarRow, FilesRow, PasswordsRow } from './home/Rows'
+import { AutomationRow, CalendarRow, FilesRow, PasswordsRow, ToolRows } from './home/Rows'
 import type ThumbOf from './home/Thumb'
 import { PageTitle } from './PageTitle'
 
@@ -56,7 +55,8 @@ export function ProjectPage({
   const pictured = top.length > PICTURED ? top.slice(0, FIRST) : top
   const kids = new Map<NodeId | null, number>()
   for (const n of nodes) kids.set(n.parentId, (kids.get(n.parentId) ?? 0) + 1)
-  const mayAsk = project.lifecycle === 'draft' || nodes.some((n) => n.kind === 'app' || n.kind === 'browser')
+  const waiting = useBrowserActivity(project.id)?.needs.length
+  const mayAsk = project.lifecycle === 'draft' || !!waiting || nodes.some((n) => n.kind === 'app')
 
   return (
     <article className="page home" aria-labelledby="page-title">
@@ -119,6 +119,7 @@ export function ProjectPage({
         ) : null}
         <CalendarRow project={project} />
         <FilesRow project={project} />
+        <ToolRows project={project} />
         <AutomationRow project={project} />
         <PasswordsRow project={project} />
       </div>
@@ -232,7 +233,7 @@ function Card({ node, kids, stamp }: { node: TreeNode; kids: number; stamp: stri
   /** Whether an app is live, once that is known. */
   const [standing, say] = useState<string | null>(null)
   const sort = isNodeKind(kind) ? text.kindName[kind] : text.unknownKind
-  // A browser is called 瀏覽器 until somebody renames it.
+  // A page that goes by the name of its kind says so only once.
   const meta = [title !== sort && sort, standing, kids > 0 && text.main.pages(kids)].filter(Boolean)
   return (
     <li>
@@ -240,25 +241,10 @@ function Card({ node, kids, stamp }: { node: TreeNode; kids: number; stamp: stri
         <span className="thumb-frame" aria-hidden="true">
           <OnDemand of={thumb} fallback={null} quiet props={{ node, stamp, say }} />
         </span>
-        <Now node={node} />
         <NodeIcon kind={kind} icon={icon} size={18} />
         <span className="thumb-name">{title}</span>
         <span className="thumb-meta">{meta.join(' · ')}</span>
       </PageLink>
     </li>
-  )
-}
-
-/** An agent at work in the project's browser or terminal, on the corner of its picture. */
-function Now({ node }: { node: TreeNode }) {
-  const browser = useBrowserActivity(node.projectId)
-  const terminal = terminalActivity.use(node.projectId)
-  const who = node.kind === 'browser' ? browser?.acting[0] : node.kind === 'terminal' ? terminal?.running[0] : undefined
-  if (!who) return null
-  return (
-    <span className="thumb-now">
-      <AgentAvatar agent={who} size={20} beside />
-      {text.sidebar.doing(who.name, node.kind === 'browser' ? text.browser.badge.acting : text.terminal.badge)}
-    </span>
   )
 }

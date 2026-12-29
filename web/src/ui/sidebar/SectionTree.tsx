@@ -25,12 +25,12 @@ import {
   type RowKey,
   type TreeNode,
 } from '../../domain'
-import { useBrowserActivity } from '../../state/browsers'
 import { useNewDrafts } from '../../state/drafts'
 import { notify } from '../../state/feedback'
 import { receiveFiles } from '../../state/imports'
-import { filesRoute, navigate } from '../../state/router'
-import { terminalActivity } from '../../state/terminals'
+import { useTools } from '../../state/offered'
+import { filesRoute, navigate, toolRoute } from '../../state/router'
+import { useToolsNow } from '../../state/tools'
 import { getWorkspace, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { dataAttrs } from '../dom'
@@ -38,7 +38,7 @@ import { carriesFiles, readDrop } from '../files/drop'
 import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { approach, approachFiles, fetchAhead, passBy } from '../kinds/ahead'
+import { approach, approachFiles, approachTool, fetchAhead, passBy } from '../kinds/ahead'
 import { writeIn } from '../main/writing'
 import { leaveSwitcher, rowMenu, setPanel } from '../overlays'
 import { AgentAvatar, faceOf } from '../parts'
@@ -438,29 +438,6 @@ const sectionName = (section: string) =>
       ? text.sidebar.shared
       : (getWorkspace().sections.find((s) => s.id === section)?.name ?? '')
 
-/** What agents are doing, on the row it happens in, or on the project's while that row is folded away. */
-function useMark(projectId: string, kind: string | null, expanded: boolean) {
-  const browser = useBrowserActivity(projectId)
-  const running = terminalActivity.use(projectId)
-  const here = (k: string) => (kind === null ? !expanded : kind === k)
-  if (browser && here('browser')) {
-    const is = browser.needs.length ? 'needs' : browser.acting.length ? 'acting' : 'others'
-    if (is !== 'others' || !running) {
-      const who = is === 'needs' ? browser.needs[0]?.agent : browser.acting[0]
-      return { is, who, badge: text.browser.badge[is], label: text.browser.badgeLabel[is] } as const
-    }
-  }
-  if (running && here('terminal')) {
-    return {
-      is: 'acting',
-      who: running.running[0],
-      badge: text.terminal.badge,
-      label: text.terminal.badgeLabel,
-    } as const
-  }
-  return null
-}
-
 /** A name cut short can be read whole by resting on it. Everywhere else it already is: on its page, and to a screen reader. */
 function tellFullName(row: HTMLElement) {
   const label = row.querySelector<HTMLElement>('.tree-label')
@@ -487,7 +464,8 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
   const fresh = !node && !!project && ctx.fresh.has(project.id)
   const called = locked ? text.sidebar.privateBadge(name) : name
   const said = fresh ? text.sidebar.newDraft(called) : called
-  const now = useMark(meta.projectId, node?.kind ?? null, meta.expanded)
+  // What agents do in a project's terminal and browser is marked on its row, open or folded: they have no row.
+  const [now] = useToolsNow(meta.projectId, useTools(node ? undefined : project))
   const dropLine = useProjectDrag((d) => (d?.over?.line?.key === rowKey ? d.over.line.edge : null))
 
   return usePart(
@@ -572,16 +550,6 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
               {name}
             </span>
           )}
-          {now ? (
-            <span
-              className="tree-badge"
-              data-now={now.is}
-              title={now.who && text.sidebar.doing(now.who.name, now.badge)}
-            >
-              {now.is === 'acting' && now.who ? null : now.badge}
-              {now.who ? <AgentAvatar agent={now.who} size={20} beside /> : null}
-            </span>
-          ) : null}
           {locked ? <AinaIcon name="lock" className="tree-lock" /> : null}
           {project?.ownerName && !node ? (
             <span className="tree-owner" title={text.sidebar.ownedBy(project.ownerName)}>
@@ -598,6 +566,31 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
                 beside
               />
             </span>
+          ) : null}
+          {now && project && !node ? (
+            // Pressed, it goes there. The keyboard and a screen reader have the same in the project's menu.
+            <button
+              type="button"
+              className="tree-badge"
+              data-now={now.is}
+              title={now.who ? text.sidebar.doing(now.who.name, now.badge) : now.badge}
+              tabIndex={-1}
+              aria-hidden="true"
+              data-no-press=""
+              data-no-drag=""
+              // It is hidden from screen readers, so the pointer must not leave the focus on it either.
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerEnter={() => approachTool(now.tool)}
+              onPointerLeave={passBy}
+              onClick={(e) => {
+                e.stopPropagation()
+                navigate(toolRoute(project.id, now.tool))
+                setPanel('drawer', false)
+              }}
+            >
+              {now.is === 'acting' && now.who ? null : <span className="tree-badge-words">{now.badge}</span>}
+              {now.who ? <AgentAvatar agent={now.who} size={20} beside /> : null}
+            </button>
           ) : null}
           {!isRenaming ? (
             // Buttons inside a treeitem are hidden from screen readers (nested interactive roles). The same

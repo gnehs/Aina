@@ -6,6 +6,8 @@ import {
   listedCeiling,
   type Project,
   type Section,
+  type Tool,
+  toolsFor,
   underCeiling,
   usableBy,
   widerThan,
@@ -87,4 +89,14 @@ test('projects in the order of the sidebar: drafts, their own sections, the rest
     project('new', { lifecycle: 'draft', ...filed }),
   ]
   expect(inSidebarOrder(all, [work]).map((p) => String(p.id))).toEqual(['new', 'filed', 'mine', 'theirs', 'old'])
+})
+
+test('the terminal takes develop and the browser use, and only what the server offers is there', () => {
+  const both = ['terminal', 'browser'] as const
+  const of = (role: Project['role'], offered: readonly Tool[] = both) => toolsFor(project('p', { role }), offered)
+  expect(of('owner')).toEqual(['terminal', 'browser'])
+  expect(of('develop')).toEqual(['terminal', 'browser'])
+  expect(of('use')).toEqual(['browser'])
+  expect(of('view')).toEqual([])
+  expect(of('owner', ['browser'])).toEqual(['browser'])
 })

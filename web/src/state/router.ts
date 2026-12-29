@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { NodeId, ProjectId, RestorePointId } from '../domain'
+import { type NodeId, type ProjectId, type RestorePointId, TOOLS, type Tool } from '../domain'
 import { formIn, type Place } from './leaving'
 import { type ProjectSettingsAt, projectSettingsOfPath, projectSettingsPath } from './projectSettings'
 
@@ -8,6 +8,7 @@ export type Route =
   /** `draft`: came by the address an agent hands out to have its draft turned on. */
   | { name: 'project'; projectId: ProjectId; draft?: true }
   | NodeRoute
+  | ToolRoute
   | FilesRoute
   | { name: 'calendar'; projectId: ProjectId }
   /** The calendar of all projects, which is in none of them. */
@@ -21,6 +22,9 @@ export type NoticesTab = (typeof noticesTabs)[number]
 
 /** `show`: came by a notification about that one, to have it open. */
 export type AutomationRoute = { name: 'automation'; projectId: ProjectId; show?: string }
+
+/** A project's terminal or browser. `show`: as of a node; only the browser has something to show. */
+export type ToolRoute = { name: 'tool'; tool: Tool; projectId: ProjectId; show?: string }
 
 /**
  * `tableId`: the table of a database to show. Left out: the one last looked at.
@@ -56,6 +60,12 @@ export const filesRoute = (projectId: ProjectId, folder = '', more: Partial<File
   ...more,
 })
 
+export const toolRoute = (projectId: ProjectId, tool: Tool, show?: string): ToolRoute => ({
+  name: 'tool',
+  tool,
+  projectId,
+  ...(show ? { show } : {}),
+})
 export const calendarRoute = (projectId: ProjectId): Route => ({ name: 'calendar', projectId })
 export const allCalendarRoute: Route = { name: 'all-calendar' }
 export const noticesRoute = (tab?: NoticesTab): Route => ({ name: 'notices', ...(tab ? { tab } : {}) })
@@ -118,6 +128,8 @@ export function parseRoute(path: string, search = ''): Route {
         fileId: query.get('file'),
       })
     }
+    const tool = TOOLS.find((t) => t === parts[2])
+    if (tool) return toolRoute(projectId, tool, query.get('show') ?? undefined)
     if (parts[2] === 'calendar') return calendarRoute(projectId)
     if (parts[2] === 'automation') {
       const show = query.get('show')
@@ -209,6 +221,8 @@ function pathOf(route: Route): string {
       }).toString()
       return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${query && `?${query}`}`
     }
+    case 'tool':
+      return `/p/${encodeURIComponent(route.projectId)}/${route.tool}${route.show ? `?show=${encodeURIComponent(route.show)}` : ''}`
     case 'calendar':
       return `/p/${encodeURIComponent(route.projectId)}/calendar`
     case 'automation':
@@ -364,6 +378,8 @@ export function linkAnswered() {
   if (current.name === 'node' && (current.ask || current.show)) {
     const { ask: _, show: __, ...page } = current
     navigate(page, { replace: true })
+  } else if (current.name === 'tool' && current.show) {
+    navigate(toolRoute(current.projectId, current.tool), { replace: true })
   } else if (current.name === 'automation' && current.show) {
     navigate(automationRoute(current.projectId), { replace: true })
   } else if (current.name === 'project' && current.draft) {

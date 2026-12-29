@@ -6,10 +6,10 @@ import { Loading, Tabs } from '@aina/ui'
 import '../main/home.css'
 import '../../styles/notices.css'
 import { type ReactNode, useEffect, useId, useState } from 'react'
-import type { NodeId, Project, ProjectId } from '../../domain'
+import type { Project, ProjectId } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { refreshNotices, useNotices, type WaitingNotice } from '../../state/notices'
-import { hrefOf, type NoticesTab, navigate, noticesRoute, useRoute } from '../../state/router'
+import { hrefOf, type NoticesTab, navigate, noticesRoute, toolRoute, useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import type { Act } from '../automation/AutomationPage'
@@ -137,17 +137,7 @@ function ProjectAsks({ project, items }: { project: Project; items: readonly Wai
           <DraftAsk key="draft" project={project} draft={project.draft} />
         ) : null
       case 'browser':
-        return (
-          <BrowserAsk
-            key={n.id}
-            need={n}
-            onSee={() =>
-              navigate(
-                n.nodeId ? { name: 'node', projectId, nodeId: n.nodeId as NodeId } : { name: 'project', projectId },
-              )
-            }
-          />
-        )
+        return <BrowserAsk key={n.id} need={n} onSee={() => navigate(toolRoute(projectId, 'browser'))} />
       case 'publish_asked':
         return <AppAsk key={`publish ${n.nodeId}`} node={{ projectId, id: n.nodeId, title: n.title }} />
       case 'connection': {

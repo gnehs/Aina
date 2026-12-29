@@ -64,6 +64,8 @@ export type HistoryTarget = {
   readonly projectId: ProjectId
   readonly nodeId: NodeId | null
   readonly file?: { readonly id: string; readonly name: string }
+  /** What was done in the project's terminal, instead of changes to its content. */
+  readonly about?: 'terminal'
 }
 let historyTarget: HistoryTarget | null = null
 

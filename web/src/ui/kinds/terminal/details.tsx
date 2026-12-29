@@ -3,7 +3,7 @@ import { noAutofill } from '@aina/ui/no-autofill'
 import './terminal.css'
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react'
 import { api } from '../../../api/client'
-import { canSeeHistory, type NodeId, type Project } from '../../../domain'
+import { canSeeHistory, type Project } from '../../../domain'
 import { reportFailure } from '../../../state/feedback'
 import { useRoute } from '../../../state/router'
 import { useWorkspace } from '../../../state/workspace'
@@ -24,13 +24,13 @@ const t = text.terminal
 export default function Details() {
   const route = useRoute()
   const project = useWorkspace((s) =>
-    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
+    route.name === 'tool' ? s.projects.find((p) => p.id === route.projectId) : undefined,
   )
-  return route.name === 'node' && project ? <OfNode project={project} nodeId={route.nodeId} /> : null
+  return project ? <OfProject project={project} /> : null
 }
-function OfNode({ project, nodeId }: { project: Project; nodeId: NodeId }) {
+function OfProject({ project }: { project: Project }) {
   const view = useTerminal(project.id)
-  return view ? <Body view={view} project={project} nodeId={nodeId} /> : null
+  return view ? <Body view={view} project={project} /> : null
 }
 
 type Change = (work: () => Promise<unknown>) => Promise<boolean>
@@ -39,7 +39,7 @@ type Change = (work: () => Promise<unknown>) => Promise<boolean>
 const waitsForThem = (inside: Inside, b: RefusedOne) =>
   inside.mayAllow && b.why === 'not_listed' && !isAllowed(inside.sites, b)
 
-function Body({ view, project, nodeId }: { view: TerminalView; project: Project; nodeId: NodeId }) {
+function Body({ view, project }: { view: TerminalView; project: Project }) {
   const { link, desk, picked, blocked, page } = useTerminalState(view)
   const [busy, setBusy] = useState(false)
   const { root, go } = useDrillDown<Page>(page, (to) => view.show(to))
@@ -86,7 +86,7 @@ function Body({ view, project, nodeId }: { view: TerminalView; project: Project;
           go={go}
           onHistory={
             canSeeHistory(project)
-              ? () => leaveDetails(() => openHistory({ projectId: project.id, nodeId }))
+              ? () => leaveDetails(() => openHistory({ projectId: project.id, nodeId: null, about: 'terminal' }))
               : undefined
           }
         />

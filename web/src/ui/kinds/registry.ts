@@ -1,4 +1,4 @@
-import { isNodeKind, type NodeId, type NodeKind, type ProjectId } from '../../domain'
+import { isNodeKind, type NodeId, type NodeKind, type ProjectId, type Tool } from '../../domain'
 import { type Chunk, chunk } from '../OnDemand'
 import { docWords } from './doc/words'
 import { sheetWords } from './sheet/words'
@@ -16,8 +16,6 @@ export const kindViews: Record<NodeKind, Chunk> = {
   sheet: chunk(() => withWords(import('./sheet'), sheetWords)),
   database: chunk(() => import('./database')),
   app: chunk(() => import('./app')),
-  browser: chunk(() => import('./browser')),
-  terminal: chunk(() => import('./terminal')),
 }
 
 /** A row's columns, above its document. It comes with the database's chunk, so an ordinary doc pays nothing. */
@@ -34,21 +32,23 @@ export const rowPage = chunk<{
 export const kindDetails: Partial<Record<NodeKind, Chunk>> = {
   doc: chunk(() => import('./doc/details')),
   app: chunk(() => import('./app/details')),
-  browser: chunk(() => import('./browser/details')),
+}
+
+/** A project's terminal and browser are no nodes: each has a page of its own, with its own details. */
+export const toolViews: Record<Tool, Chunk> = {
+  terminal: chunk(() => import('./terminal')),
+  browser: chunk(() => import('./browser')),
+}
+export const toolDetails: Record<Tool, Chunk> = {
   terminal: chunk(() => import('./terminal/details')),
+  browser: chunk(() => import('./browser/details')),
 }
 
 /**
  * The details of these are their own from top to bottom: no kind, no icon (the node's menu has that one) and no
- * list of actions under them, which they draw themselves. With the words of the button that opens them.
+ * list of actions under them, which they draw themselves.
  */
-export const ownDetails: ReadonlyMap<string, 'ownHint' | 'terminalHint'> = new Map<
-  NodeKind,
-  'ownHint' | 'terminalHint'
->([
-  ['app', 'ownHint'],
-  ['terminal', 'terminalHint'],
-])
+export const ownDetails: ReadonlySet<string> = new Set<NodeKind>(['app'])
 
 /** What a kind shows in the title bar, for what must be seen without opening the details. */
 export const kindMarks: Partial<Record<NodeKind, Chunk>> = {
@@ -73,8 +73,6 @@ export const kindLayouts: Record<NodeKind, 'page' | 'fill'> = {
   sheet: 'fill',
   database: 'fill',
   app: 'fill',
-  browser: 'fill',
-  terminal: 'fill',
 }
 
 export const fillsMain = (kind: string) => isNodeKind(kind) && kindLayouts[kind] === 'fill'

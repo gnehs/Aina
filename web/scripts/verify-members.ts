@@ -415,6 +415,51 @@ try {
     await setRole('use')
   })
 
+  await step('AI 夥伴能不能用終端機和瀏覽器，只有擁有者看得到、能切，切了就存下來', async () => {
+    const switches = (page: Page) => shareDialog(page).getByRole('switch', { name: /^AI 夥伴可以使用/ })
+    const allowed = async () =>
+      JSON.stringify(JSON.parse((await call(ann.page, 'members.list', { projectId })).body).value.agentTools)
+    await ming.page.goto(projectUrl)
+    await openShare(ming.page)
+    assert((await switches(ming.page).count()) === 0, 'a member sees the owner’s switches')
+    await shareDialog(ming.page).getByRole('button', { name: '關閉' }).click()
+
+    await ann.page.goto(projectUrl)
+    await openShare(ann.page)
+    await switches(ann.page).first().waitFor()
+    assert((await switches(ann.page).count()) === 2, 'not two switches')
+    assert((await allowed()) === '{"terminal":true,"browser":true}', `a new project has ${await allowed()}`)
+    for (const tool of ['終端機', '瀏覽器']) {
+      const one = shareDialog(ann.page).getByRole('switch', { name: new RegExp(`^AI 夥伴可以使用${tool}`) })
+      await one.click()
+      await ann.page.getByText(`AI 夥伴現在不能使用${tool}`).first().waitFor()
+    }
+    assert((await allowed()) === '{"terminal":false,"browser":false}', `after turning off: ${await allowed()}`)
+    await dismissToasts(ann.page)
+    await switches(ann.page).last().scrollIntoViewIfNeeded()
+    await shot(ann.page, 'agent-tools')
+    await ann.page.emulateMedia({ colorScheme: 'dark' })
+    await shot(ann.page, 'agent-tools-dark')
+    await ann.page.emulateMedia({ colorScheme: 'light' })
+    const phone = await open(browser, { mobile: true })
+    await phone.page.context().addCookies(await ann.page.context().cookies())
+    await phone.page.goto(projectUrl)
+    await openShare(phone.page)
+    await switches(phone.page).last().scrollIntoViewIfNeeded()
+    await checkNoOverflow(phone.page, '.share')
+    await shot(phone.page, 'agent-tools-mobile')
+    await phone.close()
+    for (const tool of ['終端機', '瀏覽器']) {
+      await shareDialog(ann.page)
+        .getByRole('switch', { name: new RegExp(`^AI 夥伴可以使用${tool}`) })
+        .click()
+      await ann.page.getByText(`AI 夥伴現在可以使用${tool}`).first().waitFor()
+    }
+    assert((await allowed()) === '{"terminal":true,"browser":true}', `after turning on again: ${await allowed()}`)
+    await dismissToasts(ann.page)
+    await shareDialog(ann.page).getByRole('button', { name: '關閉' }).click()
+  })
+
   await step('小安改成「私人」，小明的 AI 夥伴馬上看不到；小明看得到原因，側邊欄有鎖頭', async () => {
     await setAccess('私人', 'AI 夥伴現在看不到這個專案')
     await shareDialog(ann.page)

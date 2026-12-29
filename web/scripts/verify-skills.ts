@@ -177,9 +177,6 @@ async function follow(l: Language, nth: number) {
     mcp = await connect(mcpUrl, token)
     assert(mcp.getInstructions()?.includes('read_skill'), 'a new connection is not told of the skills')
 
-    const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
-    const place = { projectId, basis, parentId: null, kind: 'browser', title: '瀏覽器', reason: '看畫面' }
-    await use('create_node', place)
     const done: string[] = []
     for (const fence of fencesOf(await read('build-app'))) {
       const out = await asShown(fence)

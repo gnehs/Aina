@@ -10,16 +10,18 @@ import {
   can,
   canSeeHistory,
   isReadOnly,
+  NODE_KINDS,
   type NodeId,
   type NodeKind,
   nodeKey,
   type Project,
   type ProjectId,
   type SearchHit,
+  type Tool,
   type TreeNode,
 } from '../domain'
 import { recallPages } from '../state/lastView'
-import { useOfferedKinds } from '../state/offered'
+import { useTools } from '../state/offered'
 import {
   allCalendarRoute,
   automationRoute,
@@ -33,6 +35,7 @@ import {
   projectOfRoute,
   type SettingsSection,
   settingsPaths,
+  toolRoute,
   useRoute,
 } from '../state/router'
 import { nodeById, useWorkspace, workspace } from '../state/workspace'
@@ -41,7 +44,7 @@ import { FileIcon } from './files/fileIcon'
 import { reveal } from './files/reveal'
 import { fileKey } from './files/rows'
 import { useTryAgain } from './hooks'
-import { iconOfKind, NodeIcon, ProjectIcon } from './icons'
+import { iconOfKind, NodeIcon, ProjectIcon, ToolIcon } from './icons'
 import { openHistory, setPanel, usePanel } from './overlays'
 import { SearchIcon } from './parts'
 
@@ -66,9 +69,15 @@ const whyNot = (error: unknown) => {
 type Place = { readonly value: string; readonly label: string; readonly hint?: string; readonly icon: ReactNode }
 
 /** Where a project has more than pages. */
-const placesIn = (project: Project): readonly Place[] => [
+const placesIn = (project: Project, tools: readonly Tool[]): readonly Place[] => [
   { value: 'calendar|', label: text.calendar.title, hint: project.name, icon: <AinaIcon name="calendar" /> },
   { value: 'files|', label: text.files.title, hint: project.name, icon: <AinaIcon name="folder" /> },
+  ...tools.map((tool) => ({
+    value: `tool|${tool}`,
+    label: text[tool].label,
+    hint: project.name,
+    icon: <ToolIcon tool={tool} />,
+  })),
   ...(can(project, 'develop')
     ? [{ value: 'automation|', label: text.automation.title, hint: project.name, icon: <AinaIcon name="bolt" /> }]
     : []),
@@ -123,7 +132,7 @@ export function CommandPalette() {
   const trees = useWorkspace((s) => s.trees)
   const project = projects.find((p) => p.id === projectOfRoute(route))
   const me = useWorkspace((s) => s.me)
-  const kinds = useOfferedKinds()
+  const tools = useTools(project)
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState<SearchState>({ query: '', hits: [] })
   const [tries, setTries] = useState(0)
@@ -185,6 +194,7 @@ export function CommandPalette() {
     } else if (kind === 'settings') openSettings(a as SettingsSection)
     else if (!project) return
     else if (kind === 'files') navigate(filesRoute(project.id))
+    else if (kind === 'tool') navigate(toolRoute(project.id, a as Tool))
     else if (kind === 'calendar') navigate(calendarRoute(project.id))
     else if (kind === 'automation') navigate(automationRoute(project.id))
     else if (kind === 'history') openHistory({ projectId: project.id, nodeId: null })
@@ -203,7 +213,7 @@ export function CommandPalette() {
       : []
     : (me ? recallPages(me.id) : []).flatMap(([, id]) => (id === at ? [] : (nodeById(id) ?? []))).slice(0, RECENT)
   const places = [
-    ...(project ? placesIn(project) : []),
+    ...(project ? placesIn(project, tools) : []),
     notices,
     allCalendar,
     ...sections.filter((s) => (q || s === 'profile') && (!isServerSection(s) || me?.isAdmin)).map(settingsPlace),
@@ -212,7 +222,7 @@ export function CommandPalette() {
   const createItems = [
     { value: 'new-project|', label: text.palette.newProject, kind: null },
     ...(project && !isReadOnly(project)
-      ? kinds.map((kind) => ({
+      ? NODE_KINDS.map((kind) => ({
           value: `new-node|${kind}`,
           label: text.palette.newNode(text.kindName[kind], project.name),
           kind,

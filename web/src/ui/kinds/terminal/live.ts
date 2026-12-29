@@ -1,6 +1,6 @@
 /**
  * One project's terminal as this page sees it: what is there, which of it is picked, and the bytes of the
- * one on screen. The node's own view and the details column share it, so there is one socket for both.
+ * one on screen. The terminal's page and the details column share it, so there is one socket for both.
  */
 import { useSyncExternalStore } from 'react'
 import type { FrameHead, TerminalCommand, TerminalDesk } from '../../../../../server/src/actions/terminal'

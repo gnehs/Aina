@@ -18,11 +18,15 @@ export default function HistoryPanel() {
   const target = useHistoryTarget()
   const project = useWorkspace((s) => s.projects.find((p) => p.id === target?.projectId))
   return target && project && canSeeHistory(project) ? (
-    <Panel key={`${target.projectId} ${target.file?.id ?? target.nodeId}`} target={target} project={project} />
+    <Panel
+      key={`${target.projectId} ${target.file?.id ?? target.about ?? target.nodeId}`}
+      target={target}
+      project={project}
+    />
   ) : null
 }
 
-function Panel({ target: { nodeId, file }, project }: { target: HistoryTarget; project: Project }) {
+function Panel({ target: { nodeId, file, about }, project }: { target: HistoryTarget; project: Project }) {
   const open = usePanel('history')
   const side = useIsWide() ? 'right' : 'bottom'
   const [points, setPoints] = useState(false)
@@ -48,7 +52,7 @@ function Panel({ target: { nodeId, file }, project }: { target: HistoryTarget; p
             <span className="panel-subtitle">
               {points && !(node && isRestorable(node.kind))
                 ? project.name
-                : (file?.name ?? node?.title ?? project.name)}
+                : (file?.name ?? node?.title ?? (about ? text[about].label : project.name))}
             </span>
           </DrawerTitle>
           <DrawerClose className="aina-icon-button" aria-label={text.history.close}>
@@ -68,7 +72,7 @@ function Panel({ target: { nodeId, file }, project }: { target: HistoryTarget; p
                 <AinaIcon name="history" />
                 {text.history.toPoints}
               </Button>
-              <RecentChanges project={project} nodeId={nodeId ?? undefined} row={row} />
+              <RecentChanges project={project} nodeId={nodeId ?? undefined} row={row} about={about} />
             </>
           )}
         </div>

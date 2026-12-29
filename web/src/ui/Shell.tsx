@@ -108,18 +108,19 @@ export default function Shell() {
   }, [kinds])
 
   // The screens a notification leads to say when someone is at them.
-  const holdsWork = useWorkspace((s) => {
+  const onApp = useWorkspace((s) => {
     if (route.name !== 'node' || route.at) return false
     const tree = s.trees[route.projectId]
-    const kind = tree?.status === 'ready' ? tree.nodes.find((n) => n.id === route.nodeId)?.kind : null
-    return kind === 'browser' || kind === 'app'
+    return tree?.status === 'ready' && tree.nodes.find((n) => n.id === route.nodeId)?.kind === 'app'
   })
   useSeen(
     route.name === 'automation'
       ? { automation: route.projectId }
-      : route.name === 'node' && holdsWork
-        ? { node: route.nodeId }
-        : null,
+      : route.name === 'tool' && route.tool === 'browser'
+        ? { browser: route.projectId }
+        : route.name === 'node' && onApp
+          ? { node: route.nodeId }
+          : null,
   )
 
   useEffect(() => void arrivesHere().catch(() => {}), [])

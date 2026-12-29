@@ -13,7 +13,7 @@ import type { ActionError, Input } from '../../api/contract'
 import { type Change, isReadOnly, type NodeId, type Project } from '../../domain'
 import '../../styles/history.css'
 import { failureOf, notify, reportFailure } from '../../state/feedback'
-import { nodeById, useWorkspace, workspace } from '../../state/workspace'
+import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, dayOf, relativeTime } from '../format'
 import { ChangeItem } from './ChangeItem'
@@ -95,8 +95,8 @@ export function RecentChanges({
   project: Project
   nodeId?: NodeId | undefined
   row?: NonNullable<Input<'history.read_changes'>['row']> | undefined
-  /** What was done with the project's automations and secrets instead of its content. */
-  about?: 'automation'
+  /** What was done with the project's automations and secrets, or in its terminal, instead of its content. */
+  about?: 'automation' | 'terminal' | undefined
 }) {
   const revision = useWorkspace((s) => s.revision)
   const [changes, setChanges] = useState<Change[] | null | 'failed'>(null)
@@ -107,7 +107,7 @@ export function RecentChanges({
 
   const rowKey = row && JSON.stringify(row)
   // Commands are listed at the terminal, not among the edits: there can be hundreds in between.
-  const kind = about || (nodeId && nodeById(nodeId)?.kind === 'terminal') ? 'event' : 'content'
+  const kind = about ? 'event' : 'content'
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rowKey stands for row, which is a new object each time
   useEffect(() => {
@@ -132,9 +132,9 @@ export function RecentChanges({
     const list = Array.isArray(changes) ? changes : []
     const undone = new Set(list.flatMap((c) => c.undoes))
     const shown = list.filter((c) =>
-      about
+      about === 'automation'
         ? describeAutomation(c.detail) !== null
-        : kind === 'event'
+        : about === 'terminal'
           ? describeTerminal(c.detail) !== null
           : !nodeId || reachOf(c.detail) === nodeId || c.rows.some((r) => r.node === nodeId),
     )
@@ -150,7 +150,7 @@ export function RecentChanges({
       grouped: groupsOf(list, shown),
       reading: { page: nodeId, byId: new Map(list.map((c) => [c.id, c])) },
     }
-  }, [changes, nodeId, kind, about])
+  }, [changes, nodeId, about])
 
   const run = async (target: Target, resolutions?: Input<'history.undo'>['resolutions']) => {
     setBusy(true)

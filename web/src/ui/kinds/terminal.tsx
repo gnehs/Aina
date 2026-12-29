@@ -25,9 +25,9 @@ const tabId = (c: Command) => `terminal-tab-${c.id}`
 export default function View() {
   const route = useRoute()
   const project = useWorkspace((s) =>
-    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
+    route.name === 'tool' ? s.projects.find((p) => p.id === route.projectId) : undefined,
   )
-  if (route.name !== 'node' || !project) return null
+  if (route.name !== 'tool' || !project) return null
   return <TerminalPane key={project.id} projectId={route.projectId} retired={project.lifecycle === 'retired'} />
 }
 

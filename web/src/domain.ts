@@ -1,5 +1,6 @@
 import type { AgentAccess, Role } from '../../server/src/core/access'
 import type { ActorSnapshot } from '../../server/src/core/actor'
+import type { BuiltInTool } from '../../server/src/core/built-in-tools'
 import type { NodeId, ProjectId, RestorePointId } from '../../server/src/core/ids'
 import type { RestorableKind, NodeKind as ServerNodeKind } from '../../server/src/core/kinds'
 import type { Output } from './api/contract'
@@ -7,11 +8,17 @@ import type { Output } from './api/contract'
 export type { ActorSnapshot, AgentAccess, NodeId, ProjectId, RestorePointId, Role }
 
 /** The kinds the web can show. The type check below fails if the server gains or loses one. */
-export const NODE_KINDS = ['doc', 'sheet', 'database', 'app', 'browser', 'terminal'] as const
+export const NODE_KINDS = ['doc', 'sheet', 'database', 'app'] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const kindsMatchServer: Same<NodeKind, ServerNodeKind> = true
 void kindsMatchServer
+
+/** What every project has without anybody adding it (docs/decisions/84). Checked the same way. */
+export const TOOLS = ['terminal', 'browser'] as const
+export type Tool = (typeof TOOLS)[number]
+const toolsMatchServer: Same<Tool, BuiltInTool> = true
+void toolsMatchServer
 
 /** The kinds of which one node can be looked at in a restore point and put back. Checked the same way. */
 const RESTORABLE_KINDS = ['doc', 'sheet', 'database'] as const
@@ -76,6 +83,12 @@ const asRole = (r: string): Role => (r in roleRank ? (r as Role) : 'view')
 export function can(project: Project, need: Role): boolean {
   return roleRank[asRole(project.role)] >= roleRank[need]
 }
+
+/** The role it takes to open each. */
+const toolRole: Record<Tool, Role> = { terminal: 'develop', browser: 'use' }
+/** Of what this Aina offers, what this person can open in the project. */
+export const toolsFor = (project: Project, offered: readonly Tool[]): readonly Tool[] =>
+  offered.filter((tool) => can(project, toolRole[tool]))
 
 /** What a person can set for their agents in a project, the widest first (docs/decisions/41). */
 export const agentAccesses: readonly AgentAccess[] = ['write', 'read', 'private']

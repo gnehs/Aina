@@ -2,13 +2,12 @@
 import { createElement } from 'react'
 import { api } from '../api/client'
 import type { Output } from '../api/contract'
-import type { NodeId } from '../domain'
 import { text } from '../text'
 import { AgentAvatar } from '../ui/parts'
 import { createActivity } from './activity'
 import { notify, takeBack } from './feedback'
 import { offer } from './offered'
-import { getRoute, navigate } from './router'
+import { getRoute, navigate, toolRoute } from './router'
 
 export type BrowserActivity = Output<'browser.overview'>['projects'][number]
 
@@ -23,28 +22,23 @@ function tellNeeds(projects: readonly BrowserActivity[]) {
     for (const n of p.needs) {
       waiting.add(n.id)
       const route = getRoute()
-      const watching = route.name === 'node' && route.projectId === p.projectId && route.nodeId === p.nodeId
+      const watching = route.name === 'tool' && route.tool === 'browser' && route.projectId === p.projectId
       if (told.has(n.id)) {
         if (watching) takeBack(noticeOf(n.id))
         continue
       }
       told.add(n.id)
       if (watching) continue
-      const { nodeId } = p
       notify(text.browser.needs[n.kind](n.agent.name), {
         id: noticeOf(n.id),
         type: 'warning',
         data: createElement(AgentAvatar, { agent: n.agent, beside: true }),
         description: text.browser.needsBody(p.projectName, n.message),
         duration: Number.POSITIVE_INFINITY,
-        ...(nodeId
-          ? {
-              action: {
-                label: text.browser.goSee,
-                onAction: () => navigate({ name: 'node', projectId: p.projectId, nodeId: nodeId as NodeId }),
-              },
-            }
-          : {}),
+        action: {
+          label: text.browser.goSee,
+          onAction: () => navigate(toolRoute(p.projectId, 'browser')),
+        },
       })
     }
   }

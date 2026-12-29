@@ -2,7 +2,7 @@ import { AinaIcon, Badge, ConfirmDialog, MenuItem } from '@aina/ui'
 import { type ReactNode, useCallback, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
-import { type AgentAccess, listedCeiling, type Project, underCeiling } from '../../domain'
+import { type AgentAccess, listedCeiling, type Project, TOOLS, type Tool, underCeiling } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { leaveProject } from '../../state/router'
 import { workspace } from '../../state/workspace'
@@ -84,6 +84,11 @@ export default function Members({ project }: { project: Project }) {
     run(async () => {
       await api.call('members.set_member_agents', { projectId: project.id, allowed })
       return allowed ? t.memberAgentsOn : t.memberAgentsOff
+    })
+  const setAgentTool = (tool: Tool, allowed: boolean) =>
+    run(async () => {
+      await api.call('members.set_agent_tool', { projectId: project.id, tool, allowed })
+      return t.agentTool[tool][allowed ? 'on' : 'off']
     })
   const setAutoPublish = (on: boolean) =>
     run(async () => {
@@ -208,6 +213,16 @@ export default function Members({ project }: { project: Project }) {
               disabled={busy}
               onChange={setMemberAgents}
             />
+            {TOOLS.map((tool) => (
+              <SwitchRow
+                key={tool}
+                title={t.agentTool[tool].label}
+                hint={t.agentTool[tool].hint}
+                checked={listing.agentTools[tool]}
+                disabled={busy}
+                onChange={(allowed) => void setAgentTool(tool, allowed)}
+              />
+            ))}
             <SwitchRow
               title={t.autoPublishLabel}
               hint={t.autoPublishHint}

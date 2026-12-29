@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import type { AgentFace } from '../../../../../server/src/core/avatar'
 import { can, isReadOnly, type NodeId, type Project, type TreeNode } from '../../../domain'
 import { useBrowserActivity } from '../../../state/browsers'
-import { navigate } from '../../../state/router'
+import { navigate, toolRoute } from '../../../state/router'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { needsOf } from '../../kinds/app/connections-need'
@@ -34,9 +34,8 @@ export default function Asks({
 }) {
   const apps = useAskingApps(project, nodes, stamp)
   const needs = useBrowserActivity(project.id)?.needs ?? []
-  const page = nodes.find((n) => n.kind === 'browser')
   const draft = project.lifecycle === 'draft' && project.draft
-  if (!draft && !apps.publish.length && !apps.connect.length && !(needs.length && page)) return null
+  if (!draft && !apps.publish.length && !apps.connect.length && !needs.length) return null
   return (
     <div className="asks">
       {draft ? <DraftAsk project={project} draft={draft} /> : null}
@@ -46,15 +45,9 @@ export default function Asks({
       {apps.connect.map((n) => (
         <Needs key={n.id} node={n} project={project} />
       ))}
-      {page
-        ? needs.map((n) => (
-            <BrowserAsk
-              key={n.id}
-              need={n}
-              onSee={() => navigate({ name: 'node', projectId: project.id, nodeId: page.id })}
-            />
-          ))
-        : null}
+      {needs.map((n) => (
+        <BrowserAsk key={n.id} need={n} onSee={() => navigate(toolRoute(project.id, 'browser'))} />
+      ))}
     </div>
   )
 }

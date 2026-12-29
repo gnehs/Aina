@@ -2,12 +2,12 @@
  * Fetching before it is asked for: a node's content while the pointer rests on the way to it, and the code
  * of what is likely to be opened next while nobody is waiting for anything.
  */
-import { isNodeKind, type ProjectId, type TreeNode } from '../../domain'
+import { isNodeKind, type ProjectId, type Tool, type TreeNode } from '../../domain'
 import { refreshLibrary } from '../../state/files'
 import { nodeById } from '../../state/workspace'
 import { filesPage } from '../files/page'
 import { type Chunk, preload } from '../OnDemand'
-import { kindAhead, kindDetails, kindMarks, kindViews } from './registry'
+import { kindAhead, kindDetails, kindMarks, kindViews, toolViews } from './registry'
 
 type To = Pick<TreeNode, 'id' | 'projectId' | 'kind' | 'pending'>
 
@@ -37,6 +37,12 @@ export function approach(node: To, by: { readonly pointerType: string }) {
   resting = setTimeout(() => void fetchAhead(node), REST_MS)
 }
 export const passBy = () => clearTimeout(resting)
+
+/** The same for the way to a project's terminal or browser. */
+export function approachTool(tool: Tool) {
+  clearTimeout(resting)
+  resting = setTimeout(() => void preload(toolViews[tool]), REST_MS)
+}
 
 /** The same for the way to a project's files. */
 export function approachFiles(projectId: ProjectId) {

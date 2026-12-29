@@ -1155,9 +1155,8 @@ async function hostile() {
   await step(page, '惡意 APP 有得偷：別的專案、去過的網站、檔案庫裡的檔案', async () => {
     const other = (await call<{ id: string }>(page, 'projects.create', { name: '別的專案' })).id
     const otherNode = await create('database', '別的', other)
-    const pane = await create('browser', '瀏覽器')
     await call(page, 'browser.visit', { projectId, tab: null, url: `http://${VISITED}/` })
-    await page.goto(`${base}/p/${projectId}/n/${pane}`)
+    await page.goto(`${base}/p/${projectId}/browser`)
     const shown = page.locator('img[src^="/api/browser/icon/"]').first()
     await shown.waitFor()
     const icon = (await shown.getAttribute('src')) ?? ''

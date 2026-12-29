@@ -166,7 +166,6 @@ try {
     const issue = { agentId, name: null, expiresAt: null }
     const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
     mcp = await connect(`http://localhost:${PORT}/mcp`, token)
-    await add('terminal', '終端機')
     node = await add('app', '喝水')
     folder = (await use<{ folder: string }>('get_app', { nodeId: node })).folder
   })

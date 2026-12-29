@@ -456,7 +456,7 @@ try {
   if (terminal.problem) measured.push(`terminal: skipped, ${terminal.problem}`)
   else
     await step(page, '終端機：看得到輸出，能在自己的 shell 打字，手機上能複製輸出', async () => {
-      const url = await create('terminal', '終端機')
+      const url = `${BASE}/p/${projectId}/terminal`
       await page.goto(url)
       await page.getByRole('button', { name: '開一個 shell' }).click()
       const screen = page.locator('.xterm-rows')
@@ -516,7 +516,7 @@ try {
   if (remote.problem) measured.push(`browser: skipped, ${remote.problem}`)
   else
     await step(page, '瀏覽器：看得到畫面、能操作和複製連結，選單的貼上說明要按鍵盤，按鍵盤就貼得上', async () => {
-      await page.goto(await create('browser', '瀏覽器'))
+      await page.goto(`${BASE}/p/${projectId}/browser`)
       await page.getByRole('combobox', { name: '網址', exact: true }).fill(SITE)
       await page.keyboard.press('Enter')
       await page.getByRole('img', { name: '瀏覽器畫面：便條' }).waitFor()

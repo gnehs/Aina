@@ -159,7 +159,7 @@ async function naming() {
 
   await step(ann.page, '右鍵和 ⋯ 的項目和順序', async () => {
     await rowMenu(ann.page)
-    const all = '打開|改名新增移到區段|檔案行事曆自動化修改紀錄|專案設定…'
+    const all = '打開|改名新增移到區段|檔案行事曆瀏覽器自動化修改紀錄|專案設定…'
     assert((await items(ann.page)).join('') === all, `owner: ${(await items(ann.page)).join('')}`)
     await shot(ann.page, 'menu')
     await closeMenu(ann.page)
@@ -505,7 +505,7 @@ async function sections() {
 
   await step(dev.page, '能開發的成員和只能檢視的成員：選單和對話框照他們的權限', async () => {
     for (const [who, expected, sections] of [
-      [dev, '打開|新增移到區段|檔案行事曆自動化修改紀錄|專案設定…', '一般,成員與 AI 夥伴,密碼管理器'],
+      [dev, '打開|新增移到區段|檔案行事曆瀏覽器自動化修改紀錄|專案設定…', '一般,成員與 AI 夥伴,密碼管理器'],
       [ming, '打開|移到區段|檔案行事曆|專案設定…', '一般,成員與 AI 夥伴'],
     ] as const) {
       await who.page.goto(url)
@@ -639,7 +639,7 @@ async function leaving() {
     // The row moved into 已封存, which is open while the page on screen is in it.
     await rowMenu(ann.page)
     assert(
-      (await items(ann.page)).join('') === '打開|檔案行事曆自動化修改紀錄|專案設定…取消封存',
+      (await items(ann.page)).join('') === '打開|檔案行事曆瀏覽器自動化修改紀錄|專案設定…取消封存',
       (await items(ann.page)).join(''),
     )
     await closeMenu(ann.page)

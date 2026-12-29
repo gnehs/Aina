@@ -4,6 +4,9 @@
  * what fills it (sheet, timeline, terminal, the browser's picture) follows, Ctrl+\ goes where the focus is,
  * and nothing done inside the panel closes it early.
  *
+ * The terminal and the browser every project has (docs/decisions/84): no rows of the tree, reached from the rows
+ * of the project's page and from the mark on its row here, and by the addresses they had as nodes.
+ *
  * The person's own sections (docs/decisions/69): made, named, filled by the menu and by dragging, and gone
  * again, with the pointer, a finger and the keyboard.
  *
@@ -14,7 +17,9 @@
  *
  *   VERIFY_PORT=9750 bun scripts/verify-sidebar.ts    after a build
  */
+import { join } from 'node:path'
 import type { Page } from 'playwright'
+import { openDb } from '../../server/src/store/sqlite'
 import {
   assert,
   call,
@@ -76,6 +81,7 @@ async function desk(part: string, port: number, env: Record<string, string> = {}
     base: BASE,
     setup,
     browser,
+    dataDir,
   } = await startWorkspace(port, { env: { AINA_BROWSER: 'off', AINA_TERMINAL: 'off', ...env } })
   const { page, context } = await open(browser)
   // Whether the sidebar was ever on the screen, from the first thing the page draws.
@@ -140,8 +146,6 @@ async function desk(part: string, port: number, env: Record<string, string> = {}
     nodes.sheet = await create('sheet', '預算')
     nodes.database = await create('database', '訂位')
     nodes.child = await create('doc', '第一天', nodes.doc)
-    nodes.browser = await create('browser', '瀏覽器')
-    if (macos) nodes.terminal = await create('terminal', '終端機')
     await page.goto(at(nodes.doc))
     await page.getByRole('heading', { level: 1, name: '行程' }).waitFor()
   })
@@ -219,6 +223,7 @@ async function desk(part: string, port: number, env: Record<string, string> = {}
     browser,
     page,
     context,
+    dataDir,
     nodes,
     projectId,
     at,
@@ -635,15 +640,18 @@ async function inThePanel(port: number) {
 
 /** What fills the content is drawn by another program. */
 async function programs(port: number) {
-  const { step, page, nodes, at, until, isAway, focusIs, widthOf } = await desk('程式', port, {
+  const the = await desk('程式', port, {
     AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port}`,
     AINA_BROWSER: '',
     AINA_TERMINAL: macos ? 'macos' : '',
   })
+  const { step, BASE, browser, page, context, dataDir, projectId, side, at, until, isAway, focusIs, widthOf } = the
+  const toolAt = (which: string) => `${BASE}/p/${projectId}/${which}`
+  const projectLine = side.locator('[role="treeitem"][aria-level="1"]').filter({ hasText: name })
 
   if (macos) {
     await step(page, '終端機：尺寸正確；Ctrl+\\ 送進終端機，⌘\\ 收起側邊欄', async () => {
-      await page.goto(at(nodes.terminal ?? ''))
+      await page.goto(toolAt('terminal'))
       await page.locator('.terminal-pane, .terminal-screen, .main-scroll h2').first().waitFor()
       await page.getByRole('button', { name: /shell/i }).first().click()
       const rows = page.locator('.xterm-rows')
@@ -688,7 +696,7 @@ async function programs(port: number) {
   }
 
   await step(page, '瀏覽器畫面：尺寸正確；Ctrl+\\ 交給網頁，⌘\\ 收起側邊欄', async () => {
-    await page.goto(at(nodes.browser ?? ''))
+    await page.goto(toolAt('browser'))
     await page.locator('.browser-new input').fill(`localhost:${site.port}`)
     await page.keyboard.press('Enter')
     const screen = page.locator('.browser-screen canvas')
@@ -710,6 +718,109 @@ async function programs(port: number) {
     assert(got.join() === 'ctrl-Backslash', `⌘ reached the page too: ${got}`)
     await page.keyboard.press('Meta+Backslash')
     await until('⌘\\ brings it back', async () => !(await isAway()))
+  })
+
+  await step(page, '終端機和瀏覽器不在樹上：從專案頁的列進去，舊網址也到得了', async () => {
+    await page.goto(`${BASE}/p/${projectId}`)
+    const main = page.getByRole('main')
+    const rows = [main.getByRole('link', { name: `打開「${name}」的瀏覽器` })]
+    if (macos) rows.push(main.getByRole('link', { name: `打開「${name}」的終端機` }))
+    for (const link of rows) {
+      await link.waitFor()
+      // Its own icon and the arrow: an icon whose drawing the build did not bring is not there at all.
+      assert((await link.locator('svg.aina-icon').count()) === 2, 'a row without its icon')
+    }
+    const inTree = await side.getByRole('treeitem', { name: /^(終端機|瀏覽器)/ }).count()
+    assert(inTree === 0, `${inTree} rows of the tree are a terminal or a browser`)
+    await rows[0]?.click()
+    await page.waitForURL(toolAt('browser'))
+    await until('the row of the project is the current one', async () => {
+      const current = await side.locator('[role="treeitem"][data-current] .tree-label').allInnerTexts()
+      return current.join() === name
+    })
+
+    // As a project from before holds it, once its terminal and its browser stopped being nodes.
+    const old = 'nd_01JFORMERBROWSER000000000'
+    const db = openDb(join(dataDir, 'projects', projectId, 'data.db'))
+    db.run("INSERT INTO _aina_former_tools (id, kind, agents_saw, live) VALUES (?, 'browser', 1, 1)", [old])
+    db.close()
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page.goto(`${at(old)}?show=tab_gone`)
+    await page.waitForURL(`${toolAt('browser')}?show=tab_gone`)
+    await page.goBack()
+    await page.waitForURL(`${BASE}/p/${projectId}`)
+  })
+
+  await step(page, 'AI 夥伴在用時，專案頁的列寫是誰；側邊欄的專案列收合展開都有標記，按下去就到', async () => {
+    const agentId = (await call<{ id: string }>(page, 'agents.create', { name: 'Momo' })).id
+    const issue = { agentId, name: null, expiresAt: null }
+    const { token } = await call<{ token: string }>(page, 'agents.issue_token', issue)
+    const mcp = await connect(`${BASE}/mcp`, token)
+    must(await tool(mcp, 'browser_open', { projectId, url: `http://localhost:${site.port}/` }))
+    const doc = at(the.nodes.doc ?? '')
+    await page.goto(doc)
+    const badge = projectLine.locator('.tree-badge')
+    await badge.waitFor()
+    await shot(page, 'tool-mark')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await projectLine.hover()
+    await shot(page, 'tool-mark-hover-dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    for (const folded of [false, true]) {
+      await page.goto(doc)
+      await badge.waitFor()
+      if (folded) {
+        await projectLine.focus()
+        await page.keyboard.press('ArrowLeft')
+        await until('the project is folded', async () => (await projectLine.getAttribute('data-open')) === null)
+        await badge.waitFor()
+      }
+      await badge.click()
+      await page.waitForURL(toolAt('browser'))
+    }
+    await page.locator('.browser-screen canvas').waitFor({ timeout: 30_000 })
+    await shot(page, 'tool-browser')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await shot(page, 'tool-browser-dark')
+    await page.goto(`${BASE}/p/${projectId}`)
+    const line = page.getByRole('main').getByRole('link', { name: `打開「${name}」的瀏覽器` })
+    await line.getByText('Momo').waitFor()
+    await shot(page, 'tool-rows-dark')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await shot(page, 'tool-rows')
+    if (macos) {
+      await page.goto(toolAt('terminal'))
+      await page.locator('.xterm-rows').waitFor()
+      await shot(page, 'tool-terminal')
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await shot(page, 'tool-terminal-dark')
+      await page.emulateMedia({ colorScheme: 'light' })
+    }
+
+    const phone = await open(browser, { mobile: true, state: await context.storageState() })
+    await phone.page.goto(`${BASE}/p/${projectId}`)
+    const small = phone.page.getByRole('main').getByRole('link', { name: `打開「${name}」的瀏覽器` })
+    await small.getByText('Momo').waitFor()
+    await checkNoOverflow(phone.page, '.home')
+    await small.scrollIntoViewIfNeeded()
+    await shot(phone.page, 'tool-rows-phone')
+    await phone.page.getByRole('button', { name: '打開側邊欄' }).click()
+    const drawer = phone.page.getByRole('dialog')
+    await drawer.locator('.tree-badge').waitFor()
+    await sheetRests(drawer)
+    await shot(phone.page, 'tool-mark-phone')
+    await drawer.locator('.tree-badge').tap()
+    await phone.page.waitForURL(toolAt('browser'))
+    await drawer.waitFor({ state: 'detached' })
+    await phone.page.locator('.browser-screen canvas').waitFor({ timeout: 30_000 })
+    await shot(phone.page, 'tool-browser-phone')
+    if (macos) {
+      await phone.page.goto(toolAt('terminal'))
+      await phone.page.locator('.xterm-rows').waitFor()
+      await shot(phone.page, 'tool-terminal-phone')
+    }
+    await phone.context.close()
+    await mcp.close()
   })
 }
 

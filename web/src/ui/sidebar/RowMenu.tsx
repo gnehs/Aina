@@ -20,6 +20,7 @@ import {
   canNameProject,
   canSeeHistory,
   isReadOnly,
+  NODE_KINDS,
   type NodeKind,
   nodeKey,
   type Project,
@@ -27,10 +28,12 @@ import {
   projectKey,
   type RowKey,
   type SectionId,
+  type Tool,
+  toolsFor,
 } from '../../domain'
 import { notify } from '../../state/feedback'
 import { pickAndImport } from '../../state/imports'
-import { useOfferedKinds } from '../../state/offered'
+import { useOfferedTools } from '../../state/offered'
 import {
   automationRoute,
   calendarRoute,
@@ -38,10 +41,11 @@ import {
   linkAnswered,
   navigate,
   openProjectSettings,
+  toolRoute,
 } from '../../state/router'
 import { nodeById, projectById, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
-import { iconOfKind } from '../icons'
+import { iconOfKind, ToolIcon } from '../icons'
 import {
   canExport,
   canLink,
@@ -87,7 +91,7 @@ function AddItems() {
 }
 
 function KindItems() {
-  return useOfferedKinds().map((kind) => {
+  return NODE_KINDS.map((kind) => {
     const Icon = iconOfKind(kind)
     return (
       <Item key={kind} value={`add:${kind}`} icon={<Icon size={16} />}>
@@ -202,6 +206,7 @@ function SectionMenu({ project, fromRow }: { project: Project; fromRow: boolean 
 
 export function RowMenu() {
   useWorkspace((s) => s.trees)
+  const offered = useOfferedTools()
 
   const onAction = (value: string) => {
     const payload = rowMenu.getPayload()
@@ -224,6 +229,9 @@ export function RowMenu() {
       setPanel('drawer', false)
     } else if (value === 'calendar') {
       navigate(calendarRoute(project.id))
+      setPanel('drawer', false)
+    } else if (value.startsWith('tool:')) {
+      navigate(toolRoute(project.id, value.slice('tool:'.length) as Tool))
       setPanel('drawer', false)
     } else if (value === 'automation') {
       navigate(automationRoute(project.id))
@@ -294,7 +302,11 @@ export function RowMenu() {
             </Item>
           ))
           const own = state.payload?.icon === true
-          const groups = (target.node ? nodeGroups(target, onPage, own, extra) : projectGroups(target, onPage))
+          const groups = (
+            target.node
+              ? nodeGroups(target, onPage, own, extra)
+              : projectGroups(target, onPage, toolsFor(target.project, offered))
+          )
             .map((items) => items.filter(Boolean))
             .filter((items) => items.length)
           return groups.map((items, i) => (
@@ -359,7 +371,7 @@ const history = (project: Project) =>
     </Item>
   ) : null
 
-function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
+function projectGroups(target: Target, onPage: boolean, tools: readonly Tool[]): ReactNode[][] {
   const { project } = target
   return [
     [open(onPage)],
@@ -374,6 +386,11 @@ function projectGroups(target: Target, onPage: boolean): ReactNode[][] {
       <Item key="calendar" value="calendar" icon={<AinaIcon name="calendar" />}>
         {text.calendar.title}
       </Item>,
+      ...tools.map((tool) => (
+        <Item key={tool} value={`tool:${tool}`} icon={<ToolIcon tool={tool} />}>
+          {text[tool].label}
+        </Item>
+      )),
       can(project, 'develop') ? (
         <Item key="automation" value="automation" icon={<AinaIcon name="bolt" />}>
           {text.automation.title}

@@ -123,15 +123,14 @@ async function arrive(nth: number, what: string) {
   let projectId = ''
   let paneUrl = ''
   let mcp: Client | null = null
-  await step(page, `${what}：小安加入終端機節點`, async () => {
+  await step(page, `${what}：小安從專案頁打開終端機`, async () => {
     await signUp(page, at.setup)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: PROJECT })).id
     await page.goto(`${base}/p/${projectId}`)
     await page
       .getByRole('main')
-      .getByRole('button', { name: /^在「.*」裡面新增$/ })
+      .getByRole('link', { name: `打開「${PROJECT}」的終端機` })
       .click()
-    await page.getByRole('menuitem', { name: '終端機', exact: true }).click()
     await page.getByRole('heading', { name: '還沒有跑過指令' }).waitFor()
     await page.keyboard.press('Enter')
     paneUrl = page.url()
@@ -551,12 +550,9 @@ async function asides() {
     assert(sleepers() === 0, `${sleepers()} still running`)
   })
 
-  await step(page, '紀錄裡有跑過的指令和允許的網站，換圖示在「⋯」裡', async () => {
+  await step(page, '紀錄裡有跑過的指令和允許的網站', async () => {
     await back()
     assert(!(await column.getByText('類型').count()), 'the first page says the kind')
-    await column.getByRole('button', { name: '「新終端機」的動作' }).click()
-    await page.getByRole('menuitem', { name: '換圖示' }).waitFor()
-    await page.keyboard.press('Escape')
     await column.getByRole('button', { name: '修改紀錄' }).click()
     const history = page.getByRole('dialog', { name: /修改紀錄/ })
     await history.getByText(/執行 python3 areas\.py（完成/).waitFor()

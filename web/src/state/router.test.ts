@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { type ProjectId, TOOLS } from '../domain'
 
 const history = {
   state: null as unknown,
@@ -32,4 +33,15 @@ test('going back to an app goes to where it was left last, not where it was left
   router.keepAppPage('/app/books/#/first')
   router.keepAppPage('/app/books/#/second')
   expect(router.keptAppPage()).toBe('/app/books/#/second')
+})
+
+test('the terminal and the browser of a project have an address, with what they are opened to show', () => {
+  const projectId = 'prj_a' as ProjectId
+  for (const tool of TOOLS) {
+    const route = router.toolRoute(projectId, tool, 'tab 1')
+    expect(router.parseRoute(`/p/prj_a/${tool}`, '?show=tab%201')).toEqual(route)
+    expect(router.hrefOf(route)).toBe(`/p/prj_a/${tool}?show=tab%201`)
+    expect(router.parseRoute(`/p/prj_a/${tool}`)).toEqual(router.toolRoute(projectId, tool))
+    expect(router.hrefOf(router.toolRoute(projectId, tool))).toBe(`/p/prj_a/${tool}`)
+  }
 })

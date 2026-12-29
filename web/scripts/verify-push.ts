@@ -392,22 +392,11 @@ try {
   })
 
   await step(page, 'to the tab of the browser it is about', async () => {
-    const { tree, basis } = await call<{ tree: { id: string; kind: string }[]; basis: number }>(page, 'projects.get', {
-      projectId: project,
-    })
-    let node = tree.find((n) => n.kind === 'browser')?.id
-    if (!node) {
-      await call(page, 'tree.create_node', {
-        ...{ projectId: project, basis, parentId: null, kind: 'browser', title: '訂位' },
-      })
-      const after = await call<{ tree: { id: string; kind: string }[] }>(page, 'projects.get', { projectId: project })
-      node = after.tree.find((n) => n.kind === 'browser')?.id
-    }
     const first = await call<{ tab: string }>(page, 'browser.visit', { projectId: project, tab: null, url: null })
     await call(page, 'browser.visit', { projectId: project, tab: null, url: null })
     await page.goto(`${origin}/p/${project}`)
-    await arriveAndPress(page, `/p/${project}/n/${node}?show=${first.tab}`)
-    await page.waitForURL(`${origin}/p/${project}/n/${node}`)
+    await arriveAndPress(page, `/p/${project}/browser?show=${first.tab}`)
+    await page.waitForURL(`${origin}/p/${project}/browser`)
     await page.locator('.browser-tab').nth(1).waitFor()
     await page.locator('.browser-tab').first().and(page.locator('[data-shown]')).waitFor()
   })

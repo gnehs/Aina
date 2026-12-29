@@ -2,8 +2,9 @@ import { AinaIcon } from '@aina/ui'
 import { type ComponentProps, type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
-import { can, isReadOnly, type Project, type ProjectId } from '../../../domain'
+import { can, isReadOnly, type Project, type ProjectId, type Tool } from '../../../domain'
 import { notify } from '../../../state/feedback'
+import { useTools } from '../../../state/offered'
 import { projectSettingsPath } from '../../../state/projectSettings'
 import {
   automationRoute,
@@ -13,15 +14,19 @@ import {
   navigate,
   openProjectSettings,
   type Route,
+  toolRoute,
 } from '../../../state/router'
+import { type ToolNow, useToolsNow } from '../../../state/tools'
 import { addUploads } from '../../../state/uploads'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { isShown } from '../../calendar/choices'
 import { hidden, useHidden } from '../../calendar/useHidden'
 import { carriesFiles, readDrop } from '../../files/drop'
-import { approachFiles, passBy } from '../../kinds/ahead'
+import { ToolIcon } from '../../icons'
+import { approachFiles, approachTool, passBy } from '../../kinds/ahead'
 import { dayNumber, dayOf, today } from '../../kinds/database/dates'
+import { AgentAvatar } from '../../parts'
 import { useAfterPasswords } from '../../passwords/useAfterPasswords'
 import { sectionsFor } from '../../project-settings/sections'
 
@@ -36,8 +41,20 @@ function RowLink({
   icon,
   name,
   count,
+  who,
+  needs,
   ...link
-}: { href: string; open: () => void; icon: ReactNode; name: string; count: string } & ComponentProps<'a'>) {
+}: {
+  href: string
+  open: () => void
+  icon: ReactNode
+  name: string
+  count: string
+  /** Beside the count: whose agent it speaks of. */
+  who?: ReactNode
+  /** The count says what waits for the person. */
+  needs?: boolean
+} & ComponentProps<'a'>) {
   return (
     <a
       {...link}
@@ -50,9 +67,39 @@ function RowLink({
     >
       {icon}
       <span className="home-row-name">{name}</span>
-      <span className="home-row-count">{count}</span>
+      <span className="home-row-count" data-needs={needs || undefined}>
+        {who}
+        {count}
+      </span>
       <AinaIcon name="alt-arrow-right" />
     </a>
+  )
+}
+
+/** The terminal and the browser, for whoever can open them, with who is at work in each. */
+export function ToolRows({ project }: { project: Project }) {
+  const tools = useTools(project)
+  const now = useToolsNow(project.id, tools)
+  return tools.map((tool) => (
+    <ToolRow key={tool} project={project} tool={tool} now={now.find((n) => n.tool === tool)} />
+  ))
+}
+
+function ToolRow({ project, tool, now }: { project: Project; tool: Tool; now: ToolNow | undefined }) {
+  const said = !now ? '' : now.who ? text.sidebar.doing(now.who.name, now.badge) : now.badge
+  return (
+    <Row
+      to={toolRoute(project.id, tool)}
+      icon={<ToolIcon tool={tool} />}
+      name={text[tool].label}
+      count={said}
+      who={now?.who ? <AgentAvatar agent={now.who} size={20} beside /> : null}
+      needs={now?.is === 'needs'}
+      aria-label={text[tool].openFor(project.name)}
+      aria-description={said}
+      onPointerEnter={(e) => e.pointerType !== 'touch' && approachTool(tool)}
+      onPointerLeave={passBy}
+    />
   )
 }
 

@@ -46,9 +46,9 @@ const PHONE_STAGE = 600
 export default function View() {
   const route = useRoute()
   const project = useWorkspace((s) =>
-    route.name === 'node' ? s.projects.find((p) => p.id === route.projectId) : undefined,
+    route.name === 'tool' ? s.projects.find((p) => p.id === route.projectId) : undefined,
   )
-  if (route.name !== 'node' || !project) return null
+  if (route.name !== 'tool' || !project) return null
   return (
     <BrowserPane
       key={route.projectId}

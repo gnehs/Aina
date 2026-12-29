@@ -1,6 +1,7 @@
 import './alone.css'
 import { Button } from '@aina/ui'
 import type { ReactNode } from 'react'
+import type { Tool } from '../../domain'
 import { openSettings } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -42,7 +43,7 @@ export function NotReady({
   why,
   problem,
 }: {
-  of: 'browser' | 'terminal'
+  of: Tool
   /** The server's name for what is wrong, and its words for it. */
   why: string | null
   problem: string | null

@@ -7,8 +7,6 @@ const kindName: Record<NodeKind, string> = {
   sheet: 'スプレッドシート',
   database: 'データベース',
   app: 'アプリ',
-  browser: 'ブラウザ',
-  terminal: 'ターミナル',
 }
 
 const count = (n: number) => n.toLocaleString('ja')
@@ -475,6 +473,7 @@ export const text: WebWords = {
     hint: '種類、アイコン、その他の操作',
     ownHint: 'バージョン、公開範囲、その他の操作',
     terminalHint: 'サイト、作業フォルダ、その他の操作',
+    browserHint: '使えるAIエージェント、操作の記録、消去',
     back: '詳細に戻る',
     filesHint: '選択したファイル、バージョン、タグ',
     close: '詳細を閉じる',
@@ -596,6 +595,8 @@ export const text: WebWords = {
       },
       appsAutoPublish: (on: boolean) =>
         `「AIエージェントの新しいバージョンを自動で公開」を${on ? 'オン' : 'オフ'}に変更`,
+      agentTool: (tool: 'terminal' | 'browser', on: boolean) =>
+        `「AIエージェントの${tool === 'terminal' ? 'ターミナル' : 'ブラウザ'}使用を許可」を${on ? 'オン' : 'オフ'}に変更`,
       appSites: (d: {
         title: string
         agreed: readonly string[]
@@ -2691,7 +2692,7 @@ export const text: WebWords = {
     saved: (agent: string, project: string) => `「${project}」での「${agent}」の権限を更新しました`,
   },
   agentAccessHints: {
-    write: '内容の変更、アプリの作成、ターミナルとブラウザの使用ができます。',
+    write: '内容の変更とアプリの作成ができます。プロジェクトで許可されていれば、ターミナルとブラウザも使えます。',
     read: '見ることはできますが、変更はできません。ターミナルとブラウザも使えません。',
     private: 'まったく見えず、プロジェクトがあることもわかりません。',
   } as Record<AgentAccess, string>,
@@ -2776,6 +2777,20 @@ export const text: WebWords = {
     autoPublishOff: '今後の新しいバージョンは、あなたが公開するまで待ちます',
     memberAgentsOn: 'メンバーのAIエージェントを許可しました',
     memberAgentsOff: 'メンバーのAIエージェントは使えなくなりました',
+    agentTool: {
+      terminal: {
+        label: 'AIエージェントのターミナル使用を許可',
+        hint: 'AIエージェントだけの設定で、メンバーは自分の権限で使います。オフにすると、実行中のコマンドはすぐに停止します。',
+        on: 'AIエージェントのターミナル使用を許可しました',
+        off: 'AIエージェントはターミナルを使えなくなりました',
+      },
+      browser: {
+        label: 'AIエージェントのブラウザ使用を許可',
+        hint: 'AIエージェントだけの設定で、メンバーは自分の権限で使います。オフにすると、開いているタブと対応待ちの依頼はすぐに無効になります。',
+        on: 'AIエージェントのブラウザ使用を許可しました',
+        off: 'AIエージェントはブラウザを使えなくなりました',
+      },
+    },
     memberAgentsClosed: (owner: string) =>
       `あなたのAIエージェントはまだ使えません。必要なら、${owner}さんにここで「メンバーのAIエージェントを許可」をオンにしてもらってください。`,
     addedNotice: (by: string, project: string) => `${by}さんがあなたを「${project}」に追加しました`,
@@ -2793,8 +2808,7 @@ export const text: WebWords = {
     pageShows:
       'リンクを知っている人は、アカウントなしでこのページとその下のページを見られます。今後追加、移動、復元したページも含みます。ほかのページにリンクした内容は表示されません。',
     projectTitle: 'プロジェクト全体を共有',
-    projectShows:
-      'すべてのページが見えます。今後追加、復元したページも含みます。アプリ、ブラウザ、ターミナルは名前だけが表示されます。',
+    projectShows: 'すべてのページが見えます。今後追加、復元したページも含みます。アプリは名前だけが表示されます。',
     also: '非表示の内容も読めます。データベースの非表示の列と絞り込みで隠れた行、スプレッドシートの非表示のシート、列、行が含まれます。ページで使っているファイルはダウンロードできます。',
     library: 'プロジェクトの「ファイル」も表示',
     libraryHint: 'すべてのファイルを見てダウンロードできます',
@@ -2826,8 +2840,6 @@ export const text: WebWords = {
     under: (title: string) => `「${title}」の下のページ`,
     notShown: {
       app: 'アプリには別のリンクが必要です。このリンクをくれた人に聞いてください。',
-      browser: 'ブラウザはここでは見られません',
-      terminal: 'ターミナルはここでは見られません',
     } as Partial<Record<NodeKind, string>>,
   },
 
@@ -3012,6 +3024,7 @@ export const text: WebWords = {
 
   browser: {
     label: 'ブラウザ',
+    openFor: (project: string) => `「${project}」のブラウザを開く`,
     loading: '読み込み中…',
     starting: 'ブラウザを開いています…',
     lost: '接続が切れました。再接続しています…',
@@ -3144,7 +3157,7 @@ export const text: WebWords = {
     retry: '再読み込み',
 
     noAgent:
-      'ここでブラウザを使えるAIエージェントがいません。プロジェクトが「書き込み可」で、エージェントの設定もオンになっている必要があります。',
+      'ここでブラウザを使えるAIエージェントがいません。エージェントがこのプロジェクトに書き込めて、エージェントのブラウザ設定がオンで、プロジェクト設定の「AIエージェントのブラウザ使用を許可」もオンになっている必要があります。',
     openSettings: '設定を開く',
     ownOnly: 'ブラウザは1人ずつ別々で、内容は本人にしか見えません。',
 
@@ -3694,6 +3707,7 @@ export const text: WebWords = {
 
   terminal: {
     label: 'ターミナル',
+    openFor: (project: string) => `「${project}」のターミナルを開く`,
     loading: '読み込み中…',
     lost: '接続が切れました。再接続しています…',
     ended: 'このターミナルはもう見られません。',

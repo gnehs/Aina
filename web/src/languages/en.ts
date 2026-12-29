@@ -7,8 +7,6 @@ const kindName: Record<NodeKind, string> = {
   sheet: 'Spreadsheet',
   database: 'Database',
   app: 'App',
-  browser: 'Browser',
-  terminal: 'Terminal',
 }
 
 /** 1 file, 2 files, 1,200 files. */
@@ -482,6 +480,7 @@ export const text: WebWords = {
     hint: 'Type, icon and more actions',
     ownHint: 'Versions, access and more actions',
     terminalHint: 'Sites, workspace folder and more actions',
+    browserHint: 'Agents that can use it, activity and clearing',
     back: 'Back to details',
     filesHint: 'The selected file, its versions and tags',
     close: 'Close details',
@@ -602,6 +601,8 @@ export const text: WebWords = {
         return `Stopped “${d.title}” from connecting to ${list(d.closed)}`
       },
       appsAutoPublish: (on: boolean) => `Turned ${on ? 'on' : 'off'} “Publish agents’ new versions automatically”`,
+      agentTool: (tool: 'terminal' | 'browser', on: boolean) =>
+        `Turned ${on ? 'on' : 'off'} “Agents can use the ${tool}”`,
       appSites: (d: {
         title: string
         agreed: readonly string[]
@@ -2699,7 +2700,7 @@ export const text: WebWords = {
     saved: (agent: string, project: string) => `Updated access of “${agent}” to “${project}”`,
   },
   agentAccessHints: {
-    write: 'Can change contents, write apps, and use the terminal and browser.',
+    write: 'Can change contents and write apps, and use the terminal and browser where the project allows it.',
     read: 'Can see it, but not change it or use the terminal and browser.',
     private: 'Can’t see it at all, or even know that it exists.',
   } as Record<AgentAccess, string>,
@@ -2784,6 +2785,20 @@ export const text: WebWords = {
     autoPublishOff: 'New versions now wait for you to publish them',
     memberAgentsOn: 'Members can bring their own agents now',
     memberAgentsOff: 'Members’ agents can’t get in now',
+    agentTool: {
+      terminal: {
+        label: 'Agents can use the terminal',
+        hint: 'Only for agents; members go by their own role. Turning this off stops their running commands right away.',
+        on: 'Agents can use the terminal now',
+        off: 'Agents can’t use the terminal now',
+      },
+      browser: {
+        label: 'Agents can use the browser',
+        hint: 'Only for agents; members go by their own role. Turning this off cancels their open tabs and anything waiting on you.',
+        on: 'Agents can use the browser now',
+        off: 'Agents can’t use the browser now',
+      },
+    },
     memberAgentsClosed: (owner: string) =>
       `Your agents can’t get in yet. If you need them here, ask ${owner} to turn on “Members can bring their own agents”.`,
     addedNotice: (by: string, project: string) => `${by} added you to “${project}”`,
@@ -2801,8 +2816,7 @@ export const text: WebWords = {
     pageShows:
       'People with the link can view this page and the pages under it without an account, including pages added, moved in or restored later. Contents that link to other pages aren’t shown.',
     projectTitle: 'Share the whole project',
-    projectShows:
-      'They can see all pages, including ones added or restored later. For apps, browsers and terminals, only the name is shown.',
+    projectShows: 'They can see all pages, including ones added or restored later. For apps, only the name is shown.',
     also: 'Hidden contents can be read too: hidden columns and filtered-out rows in databases, and hidden tabs, columns and rows in spreadsheets. Files used on the pages can be downloaded.',
     library: 'Also show the project’s Files',
     libraryHint: 'Every file in there can be viewed and downloaded',
@@ -2837,8 +2851,6 @@ export const text: WebWords = {
     under: (title: string) => `Pages under “${title}”`,
     notShown: {
       app: 'Apps need their own link. Ask the person who gave you this one.',
-      browser: 'The browser isn’t shown here',
-      terminal: 'The terminal isn’t shown here',
     } as Partial<Record<NodeKind, string>>,
   },
 
@@ -3021,6 +3033,7 @@ export const text: WebWords = {
 
   browser: {
     label: 'Browser',
+    openFor: (project: string) => `Open the browser of “${project}”`,
     loading: 'Loading…',
     starting: 'Opening the browser…',
     lost: 'Connection lost. Reconnecting…',
@@ -3144,7 +3157,7 @@ export const text: WebWords = {
     retry: 'Reload',
 
     noAgent:
-      'No agent can use the browser here. The project has to be set to “Can edit”, and the browser turned on in the agent’s settings.',
+      'No agent can use the browser here. The agent has to be able to edit this project and have the browser turned on in its settings, and “Agents can use the browser” has to be on in the project’s settings.',
     openSettings: 'Go to settings',
     ownOnly: 'Everyone has their own browser, and only they can see what’s in it.',
 
@@ -3694,6 +3707,7 @@ export const text: WebWords = {
 
   terminal: {
     label: 'Terminal',
+    openFor: (project: string) => `Open the terminal of “${project}”`,
     loading: 'Loading…',
     lost: 'Connection lost. Reconnecting…',
     ended: 'You can’t view this terminal anymore.',

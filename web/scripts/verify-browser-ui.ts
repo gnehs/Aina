@@ -168,15 +168,11 @@ async function arrive(nth: number, what: string) {
   let projectId = ''
   let paneUrl = ''
   let mcp: Client | null = null
-  await step(p, `${what}：小安建立瀏覽器節點，接上一個 AI 夥伴`, async () => {
+  await step(p, `${what}：小安從專案頁打開瀏覽器，接上一個 AI 夥伴`, async () => {
     await signUp(p, at.setup)
     projectId = (await call<{ id: string }>(p, 'projects.create', { name: '客廳重新布置' })).id
     await p.goto(`${base}/p/${projectId}`)
-    await p
-      .getByRole('main')
-      .getByRole('button', { name: /^在「.*」裡面新增$/ })
-      .click()
-    await p.getByRole('menuitem', { name: '瀏覽器', exact: true }).click()
+    await p.getByRole('main').getByRole('link', { name: '打開「客廳重新布置」的瀏覽器' }).click()
     await p.locator('.browser-new input').waitFor()
     await p.keyboard.press('Enter')
     paneUrl = p.url()

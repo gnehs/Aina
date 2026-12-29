@@ -330,7 +330,6 @@ try {
     await desk.goto(BASE)
     projectId = (await call<{ id: string }>(desk, 'projects.create', { name: PROJECT })).id
     node = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'app', title: '相簿' })).id
-    await act('tree.create_node', { parentId: null, kind: 'browser', title: '瀏覽器' })
     notes = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'database', title: '筆記' })).id
     await join_(bob, 'bob', '小布')
     await join_(carol, 'carol', '小卡')
@@ -531,7 +530,6 @@ try {
     async () => {
       type Ran = { id: string; running?: boolean; exitCode?: number; output: string }
       type Asked = { status: number; error?: string; body?: string }
-      await act('tree.create_node', { parentId: null, kind: 'terminal', title: '終端機' })
       const reason = '在開發中改後端'
       const sh = async (command: string) => {
         const ran = must(await tool<Ran>(mcp, 'run_command', { projectId, reason, command }))

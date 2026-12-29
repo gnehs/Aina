@@ -7,8 +7,6 @@ const kindName: Record<NodeKind, string> = {
   sheet: '电子表格',
   database: '数据库',
   app: 'APP',
-  browser: '浏览器',
-  terminal: '终端',
 }
 
 /** A Latin name takes a space after the Chinese before it: 添加 APP. */
@@ -469,6 +467,7 @@ export const text: WebWords = {
     hint: '类型、图标和更多动作',
     ownHint: '版本、开放和更多动作',
     terminalHint: '网站、工作文件夹和更多动作',
+    browserHint: '能用的 AI 伙伴、动作记录和清除',
     back: '回到详细信息',
     filesHint: '选取的文件、版本、标签',
     close: '关闭详细信息',
@@ -582,6 +581,8 @@ export const text: WebWords = {
         return `不让“${d.title}”连到 ${d.closed.join('、')}`
       },
       appsAutoPublish: (on: boolean) => `${on ? '打开' : '关掉'}“AI 伙伴的新版自动上线”`,
+      agentTool: (tool: 'terminal' | 'browser', on: boolean) =>
+        `${on ? '打开' : '关掉'}“AI 伙伴可以使用${tool === 'terminal' ? '终端' : '浏览器'}”`,
       appSites: (d: {
         title: string
         agreed: readonly string[]
@@ -2557,7 +2558,7 @@ export const text: WebWords = {
     saved: (agent: string, project: string) => `已更新“${agent}”在“${project}”的权限`,
   },
   agentAccessHints: {
-    write: '能改内容、写 APP，也能用终端和浏览器。',
+    write: '能改内容、写 APP。项目有开放的话，也能用终端和浏览器。',
     read: '看得到，不能改，也不能用终端和浏览器。',
     private: '完全看不到，也不知道有这个项目。',
   } as Record<AgentAccess, string>,
@@ -2637,6 +2638,20 @@ export const text: WebWords = {
     autoPublishOff: '之后的新版要你按才会上线',
     memberAgentsOn: '成员现在可以带自己的 AI 伙伴进来',
     memberAgentsOff: '成员的 AI 伙伴现在进不来了',
+    agentTool: {
+      terminal: {
+        label: 'AI 伙伴可以使用终端',
+        hint: '只管 AI 伙伴，成员照自己的权限使用。关掉后，它们正在跑的命令马上停掉。',
+        on: 'AI 伙伴现在可以使用终端',
+        off: 'AI 伙伴现在不能使用终端',
+      },
+      browser: {
+        label: 'AI 伙伴可以使用浏览器',
+        hint: '只管 AI 伙伴，成员照自己的权限使用。关掉后，它们开着的标签页和等你处理的事马上作废。',
+        on: 'AI 伙伴现在可以使用浏览器',
+        off: 'AI 伙伴现在不能使用浏览器',
+      },
+    },
     memberAgentsClosed: (owner: string) =>
       `你的 AI 伙伴还进不来。需要的话，请${owner}在这里打开“成员可以带自己的 AI 伙伴进来”。`,
     addedNotice: (by: string, project: string) => `${by}把你加进了“${project}”`,
@@ -2653,7 +2668,7 @@ export const text: WebWords = {
     pageShows:
       '有链接的人不用账号就能看这一页和它下面的页面，包括以后加的、移进来的和救回来的。连到其他页面的内容不会显示。',
     projectTitle: '分享整个项目',
-    projectShows: '看得到所有页面，包括以后加的和救回来的。APP、浏览器和终端只显示名称。',
+    projectShows: '看得到所有页面，包括以后加的和救回来的。APP 只显示名称。',
     also: '隐藏的内容也读得到：数据库里隐藏的字段和筛掉的行，电子表格里隐藏的工作表、列和行。页面用到的文件可以下载。',
     library: '也显示项目的“文件”',
     libraryHint: '里面每个文件都能看和下载',
@@ -2686,8 +2701,6 @@ export const text: WebWords = {
     under: (title: string) => `“${title}”下面的页面`,
     notShown: {
       app: 'APP 要另外的链接，请向给你链接的人要。',
-      browser: '这里看不到浏览器',
-      terminal: '这里看不到终端',
     } as Partial<Record<NodeKind, string>>,
   },
 
@@ -2864,6 +2877,7 @@ export const text: WebWords = {
 
   browser: {
     label: '浏览器',
+    openFor: (project: string) => `打开“${project}”的浏览器`,
     loading: '读取中…',
     starting: '正在打开浏览器…',
     lost: '连接中断，正在重新连接…',
@@ -2979,7 +2993,8 @@ export const text: WebWords = {
     },
     retry: '重新加载',
 
-    noAgent: '没有 AI 伙伴能在这里用浏览器。项目要是“可以写入”，它的设置也要开着。',
+    noAgent:
+      '没有 AI 伙伴能在这里用浏览器。AI 伙伴要能写入这个项目、它自己的浏览器设置要开着，项目设置里也要打开“AI 伙伴可以使用浏览器”。',
     openSettings: '去设置',
     ownOnly: '每个人有自己的浏览器，内容只有自己看得到。',
 
@@ -3511,6 +3526,7 @@ export const text: WebWords = {
 
   terminal: {
     label: '终端',
+    openFor: (project: string) => `打开“${project}”的终端`,
     loading: '读取中…',
     lost: '连接中断，正在重新连接…',
     ended: '你不能再看这个终端了。',

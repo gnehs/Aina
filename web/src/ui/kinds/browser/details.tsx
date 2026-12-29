@@ -16,7 +16,7 @@ const t = text.browser
 /** What the browser adds to the details column: which agents use it, what was done, and clearing it. */
 export default function Details() {
   const route = useRoute()
-  return route.name === 'node' ? <OfProject projectId={route.projectId} /> : null
+  return route.name === 'tool' ? <OfProject projectId={route.projectId} /> : null
 }
 function OfProject({ projectId }: { projectId: ProjectId }) {
   const live = useLive(projectId)

@@ -1,6 +1,7 @@
 import { AinaIcon, Button, IconButton, Loading } from '@aina/ui'
 import { MenuTrigger } from '@ui-sdk/react/menu'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../../api/client'
 import {
   ancestorsOf,
   isNodeKind,
@@ -10,22 +11,25 @@ import {
   nodeKey,
   type Project,
   projectKey,
+  TOOLS,
+  type Tool,
   type TreeNode,
+  toolsFor,
 } from '../../domain'
 import { useNewDrafts } from '../../state/drafts'
 import { useNoticeMark } from '../../state/notices'
-import { navigate, projectOfRoute, type Route } from '../../state/router'
+import { type NodeRoute, navigate, projectOfRoute, type Route, toolRoute } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { filesPage } from '../files/page'
 import { InlineRename } from '../InlineRename'
 import { MenuLines, NodeIcon, ProjectIcon } from '../icons'
-import { fillsMain, kindMarks, ownDetails } from '../kinds/registry'
+import { fillsMain, kindMarks, ownDetails, toolViews } from '../kinds/registry'
 import { chunk, OnDemand } from '../OnDemand'
 import { iconPicker, rowMenu, setPanel, setSidebarAway, useSidebarAway } from '../overlays'
 import { HIDE_KEYS, HIDE_SHORTCUT } from '../sidebar/Sidebar'
 import { Switcher } from '../sidebar/Switcher'
-import { Details, DetailsButton } from './Details'
+import { Details, DetailsButton, ToolDetails } from './Details'
 import { EmptyHero } from './EmptyHero'
 import { FileCrumbs } from './FileCrumbs'
 import { MarkdownSlot } from './MarkdownButton'
@@ -86,6 +90,9 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
   const node = at ? undefined : place
   const crumbs = place ? ancestorsOf(nodes, place.id) : []
   const onProject = project && route.name === 'project'
+  // The terminal or the browser on screen, for a role that opens it. One that is switched off has no way here,
+  // and still has its details for whoever came by its address.
+  const tool = route.name === 'tool' && project && toolsFor(project, TOOLS).includes(route.tool) ? route.tool : null
   useLeaveVanishedNode(route, nodes, tree?.status === 'ready')
   const kindMark = node && isNodeKind(node.kind) ? kindMarks[node.kind] : undefined
 
@@ -97,6 +104,7 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
         route.name === 'files' ||
         route.name === 'calendar' ||
         route.name === 'all-calendar' ||
+        route.name === 'tool' ||
         (place && fillsMain(place.kind))
           ? ''
           : undefined
@@ -171,10 +179,11 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
         {project && node ? (
           <>
             <MarkdownSlot />
-            <DetailsButton hint={text.details[ownDetails.get(node.kind) ?? 'hint']} />
+            <DetailsButton hint={text.details[ownDetails.has(node.kind) ? 'ownHint' : 'hint']} />
           </>
         ) : null}
         {project && route.name === 'files' ? <DetailsButton hint={text.details.filesHint} /> : null}
+        {tool ? <DetailsButton hint={text.details[`${tool}Hint`]} /> : null}
       </header>
 
       <div className="main-body">
@@ -226,18 +235,66 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
                 ) : node ? (
                   <NodePage key={node.id} node={node} project={project} />
                 ) : (
-                  <NotFound project={project} />
+                  <NoNode key={route.nodeId} route={route} project={project} />
                 )
+              ) : route.name === 'tool' ? (
+                <ToolPage key={`${project.id} ${route.tool}`} tool={route.tool} />
               ) : (
                 <ProjectPage key={project.id} project={project} nodes={nodes} basis={tree.basis} />
               )}
             </div>
             {project && node ? <Details node={node} project={project} /> : null}
+            {project && tool ? <ToolDetails key={`${project.id} ${tool}`} tool={tool} /> : null}
           </>
         )}
       </div>
     </main>
   )
+}
+
+/** A project's terminal or browser. Each takes everything under the title bar, which carries its name. */
+function ToolPage({ tool }: { tool: Tool }) {
+  return (
+    <article className="page-fill" aria-labelledby="page-title">
+      <h1 id="page-title" className="visually-hidden">
+        {text[tool].label}
+      </h1>
+      <OnDemand
+        of={toolViews[tool]}
+        fallback={
+          <div className="page-fill-waiting">
+            <Loading of="list" count={8}>
+              {text.main.loading}
+            </Loading>
+          </div>
+        }
+      />
+    </article>
+  )
+}
+
+/**
+ * The address of a node that is not in the tree. It may be that of a node the terminal or the browser was,
+ * before every project had them (docs/decisions/84): an old address leads on to where it is now.
+ */
+function NoNode({ route, project }: { route: NodeRoute; project: Project }) {
+  const [gone, setGone] = useState(false)
+  useEffect(() => {
+    let live = true
+    api.call('projects.former_tools', { projectId: project.id }).then(
+      ({ nodes }) => {
+        if (!live) return
+        const was = nodes.find((n) => n.id === route.nodeId)
+        if (was) navigate(toolRoute(project.id, was.tool, route.show), { replace: true })
+        else setGone(true)
+      },
+      () => live && setGone(true),
+    )
+    return () => {
+      live = false
+    }
+  }, [project.id, route.nodeId, route.show])
+  return gone ? <NotFound project={project} /> : null
 }
 
 /** No such page, or none for this person: it never says which. `project` is where the page would have been. */
@@ -284,6 +341,11 @@ function Crumbs({
         )}
       </li>
       {route.name === 'files' ? <FileCrumbs route={route} /> : null}
+      {route.name === 'tool' ? (
+        <li>
+          <span aria-current="page">{text[route.tool].label}</span>
+        </li>
+      ) : null}
       {route.name === 'calendar' ? (
         <li>
           <span aria-current="page">{text.calendar.title}</span>

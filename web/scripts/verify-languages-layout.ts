@@ -642,11 +642,7 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
   }
   await mine.routeWebSocket(/\/api\/terminal\/live\//, (socket) => socket.send(JSON.stringify({ state: desk })))
   const [, , ofTrip] = (paths.project ?? '').split('/')
-  const terminal = await call<{ id: string }>(mine, 'tree.create_node', {
-    ...{ projectId: ofTrip, parentId: null, kind: 'terminal', title: `Terminal ${width}` },
-    basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId: ofTrip })).basis,
-  })
-  await mine.goto(`${base}/p/${ofTrip}/n/${terminal.id}`)
+  await mine.goto(`${base}/p/${ofTrip}/terminal`)
   await settle(mine)
   if (!(await column.isVisible()))
     await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
@@ -667,11 +663,7 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
   const offered = { items: [{ url: long, title: site.title, icon: null }] }
   for (const [action, value] of Object.entries({ sites: kept, history: past, suggest: offered }))
     await mine.route(`**/api/actions/browser.${action}`, (route) => route.fulfill({ json: { ok: true, value } }))
-  const browsing = await call<{ id: string }>(mine, 'tree.create_node', {
-    ...{ projectId: ofTrip, parentId: null, kind: 'browser', title: `Browser ${width}` },
-    basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId: ofTrip })).basis,
-  })
-  await mine.goto(`${base}/p/${ofTrip}/n/${browsing.id}`)
+  await mine.goto(`${base}/p/${ofTrip}/browser`)
   await settle(mine)
   await mine.locator('.browser-tile-more').first().click()
   await mine.getByRole('menu').waitFor()

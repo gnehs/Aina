@@ -7,8 +7,6 @@ const kindName: Record<NodeKind, string> = {
   sheet: '試算表',
   database: '資料庫',
   app: 'APP',
-  browser: '瀏覽器',
-  terminal: '終端機',
 }
 
 /** A Latin name takes a space after the Chinese before it: 新增 APP. */
@@ -469,6 +467,7 @@ export const text = {
     hint: '類型、圖示和更多動作',
     ownHint: '版本、開放和更多動作',
     terminalHint: '網站、工作資料夾和更多動作',
+    browserHint: '能用的 AI 夥伴、動作紀錄和清除',
     back: '回到詳細資訊',
     filesHint: '選取的檔案、版本、標籤',
     close: '關閉詳細資訊',
@@ -582,6 +581,8 @@ export const text = {
         return `不讓「${d.title}」連到 ${d.closed.join('、')}`
       },
       appsAutoPublish: (on: boolean) => `${on ? '打開' : '關掉'}「AI 夥伴的新版自動上線」`,
+      agentTool: (tool: 'terminal' | 'browser', on: boolean) =>
+        `${on ? '打開' : '關掉'}「AI 夥伴可以使用${tool === 'terminal' ? '終端機' : '瀏覽器'}」`,
       appSites: (d: {
         title: string
         agreed: readonly string[]
@@ -2557,7 +2558,7 @@ export const text = {
     saved: (agent: string, project: string) => `已更新「${agent}」在「${project}」的權限`,
   },
   agentAccessHints: {
-    write: '能改內容、寫 APP，也能用終端機和瀏覽器。',
+    write: '能改內容、寫 APP。專案有開放的話，也能用終端機和瀏覽器。',
     read: '看得到，不能改，也不能用終端機和瀏覽器。',
     private: '完全看不到，也不知道有這個專案。',
   } as Record<AgentAccess, string>,
@@ -2637,6 +2638,20 @@ export const text = {
     autoPublishOff: '之後的新版要你按才會上線',
     memberAgentsOn: '成員現在可以帶自己的 AI 夥伴進來',
     memberAgentsOff: '成員的 AI 夥伴現在進不來了',
+    agentTool: {
+      terminal: {
+        label: 'AI 夥伴可以使用終端機',
+        hint: '只管 AI 夥伴，成員照自己的權限使用。關掉後，它們正在跑的指令馬上停掉。',
+        on: 'AI 夥伴現在可以使用終端機',
+        off: 'AI 夥伴現在不能使用終端機',
+      },
+      browser: {
+        label: 'AI 夥伴可以使用瀏覽器',
+        hint: '只管 AI 夥伴，成員照自己的權限使用。關掉後，它們開著的分頁和等你處理的事馬上作廢。',
+        on: 'AI 夥伴現在可以使用瀏覽器',
+        off: 'AI 夥伴現在不能使用瀏覽器',
+      },
+    },
     memberAgentsClosed: (owner: string) =>
       `你的 AI 夥伴還進不來。需要的話，請${owner}在這裡打開「成員可以帶自己的 AI 夥伴進來」。`,
     addedNotice: (by: string, project: string) => `${by}把你加進了「${project}」`,
@@ -2653,7 +2668,7 @@ export const text = {
     pageShows:
       '有連結的人不用帳號就能看這一頁和它底下的頁面，包括以後加的、移進來的和救回來的。連到其他頁面的內容不會顯示。',
     projectTitle: '分享整個專案',
-    projectShows: '看得到所有頁面，包括以後加的和救回來的。APP、瀏覽器和終端機只顯示名稱。',
+    projectShows: '看得到所有頁面，包括以後加的和救回來的。APP 只顯示名稱。',
     also: '隱藏的內容也讀得到：資料庫裡隱藏的欄位和篩掉的列，試算表裡隱藏的工作表、欄和列。頁面用到的檔案可以下載。',
     library: '也顯示專案的「檔案」',
     libraryHint: '裡面每個檔案都能看和下載',
@@ -2686,8 +2701,6 @@ export const text = {
     under: (title: string) => `「${title}」底下的頁面`,
     notShown: {
       app: 'APP 要另外的連結，請向給你連結的人要。',
-      browser: '這裡看不到瀏覽器',
-      terminal: '這裡看不到終端機',
     } as Partial<Record<NodeKind, string>>,
   },
 
@@ -2864,6 +2877,7 @@ export const text = {
 
   browser: {
     label: '瀏覽器',
+    openFor: (project: string) => `打開「${project}」的瀏覽器`,
     loading: '讀取中…',
     starting: '正在打開瀏覽器…',
     lost: '連線中斷，正在重新連線…',
@@ -2979,7 +2993,8 @@ export const text = {
     },
     retry: '重新載入',
 
-    noAgent: '沒有 AI 夥伴能在這裡用瀏覽器。專案要是「可以寫入」，它的設定也要開著。',
+    noAgent:
+      '沒有 AI 夥伴能在這裡用瀏覽器。AI 夥伴要能寫入這個專案、它自己的瀏覽器設定要開著，專案設定裡也要打開「AI 夥伴可以使用瀏覽器」。',
     openSettings: '去設定',
     ownOnly: '每個人有自己的瀏覽器，內容只有自己看得到。',
 
@@ -3511,6 +3526,7 @@ export const text = {
 
   terminal: {
     label: '終端機',
+    openFor: (project: string) => `打開「${project}」的終端機`,
     loading: '讀取中…',
     lost: '連線中斷，正在重新連線…',
     ended: '你不能再看這個終端機了。',

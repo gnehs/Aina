@@ -787,16 +787,24 @@ textarea:where(:not([class*="aina-"])) {
   color: var(--aina-ink-muted);
 }
 
+/* A button, as tall as its row: pressed, it goes to where the agent is at work. */
 .tree-badge {
   flex: none;
+  align-self: stretch;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  padding-inline-end: 4px;
+  min-width: 28px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
   font-size: 12px;
   font-weight: 400;
   color: var(--aina-ink-muted);
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .tree-badge[data-now="needs"] {
@@ -871,7 +879,22 @@ textarea:where(:not([class*="aina-"])) {
     position: absolute;
     clip-path: inset(50%);
   }
-  .tree-row:hover :is(.tree-badge, .tree-owner) {
+  .tree-row:hover .tree-owner {
+    display: none;
+  }
+  /*
+   * After the row's buttons, at its very end, so that it does not move from under the pointer when they come.
+   * Beside a face the words give the buttons their room.
+   */
+  .tree-badge {
+    order: 1;
+    border-radius: var(--aina-radius-s);
+
+    &:hover {
+      background: var(--aina-press);
+    }
+  }
+  .tree-row:hover .tree-badge:has(.avatar) .tree-badge-words {
     display: none;
   }
 }
@@ -1997,12 +2020,6 @@ textarea:where(:not([class*="aina-"])) {
   }
   &[data-kind="app"] {
     --kind-color: light-dark(#14808a, #5fc4cd);
-  }
-  &[data-kind="browser"] {
-    --kind-color: light-dark(#b0447a, #ee93bd);
-  }
-  &[data-kind="terminal"] {
-    --kind-color: light-dark(#56616e, #a9b6c5);
   }
   &[data-kind="project"] {
     --kind-color: light-dark(#6b55c0, #ab9cf0);

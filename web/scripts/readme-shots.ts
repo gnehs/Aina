@@ -355,13 +355,8 @@ if (root) createRoot(root).render(<Budget />)
     await wide.close()
 
     const { id: homeId } = await call<{ id: string }>(page, 'projects.create', { name: say.home })
-    const { basis } = await call<Tree>(page, 'projects.get', { projectId: homeId })
-    const { id: windowId } = await call<{ id: string }>(page, 'tree.create_node', {
-      ...{ projectId: homeId, basis, parentId: null },
-      ...{ kind: 'browser', title: t.kindName.browser },
-    })
     await page.setViewportSize({ width: 1280, height: 860 })
-    await page.goto(`${BASE}/p/${homeId}/n/${windowId}`)
+    await page.goto(`${BASE}/p/${homeId}/browser`)
     await page.getByRole('button', { name: t.details.title, exact: true }).click()
     const cart = must(
       await tool<{ tab: string; page: string }>(mcp, 'browser_open', {

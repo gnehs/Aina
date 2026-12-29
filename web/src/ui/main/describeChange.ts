@@ -71,6 +71,8 @@ export function describeTerminal(detail: Change['detail']): string | null {
       return d.paused(detail.name, detail.paused)
     case 'terminal_reach':
       return d.reach(detail.what, detail.allowed)
+    case 'agent_tool':
+      return detail.tool === 'terminal' ? text.history.describe.agentTool('terminal', detail.allowed) : null
     default:
       return null
   }
@@ -120,6 +122,7 @@ export function describe(c: Change, { page, byId, mark }: Reading = {}): string 
   if (c.detail?.change === 'renamed') return d.projectRenamed(c.detail.from, c.detail.to)
   if (c.detail?.change === 'icon') return d.projectIcon
   if (c.detail?.change === 'apps_auto_publish') return d.appsAutoPublish(c.detail.on)
+  if (c.detail?.change === 'agent_tool') return d.agentTool(c.detail.tool, c.detail.allowed)
   const reach = describeReach(c.detail, titled)
   if (reach !== null) return reach
   if (c.detail?.change === 'imported') return d.imported(c.detail.name, c.detail.amount, c.detail.kind)

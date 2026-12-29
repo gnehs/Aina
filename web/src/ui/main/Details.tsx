@@ -3,12 +3,21 @@ import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/reac
 import { MenuTrigger } from '@ui-sdk/react/menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { can, canSeeHistory, isNodeKind, isReadOnly, nodeKey, type Project, type TreeNode } from '../../domain'
+import {
+  can,
+  canSeeHistory,
+  isNodeKind,
+  isReadOnly,
+  nodeKey,
+  type Project,
+  type Tool,
+  type TreeNode,
+} from '../../domain'
 import { text } from '../../text'
 import { useIsWide, useMediaQuery } from '../hooks'
 import { iconOfKind, NodeIcon } from '../icons'
 import { ImportSource } from '../import/ImportSource'
-import { kindDetails, ownDetails } from '../kinds/registry'
+import { kindDetails, ownDetails, toolDetails } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
 import {
   canExport,
@@ -184,6 +193,15 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
       {own ? null : <DetailsBody node={node} project={project} />}
       {more ? <OnDemand of={more} fallback={null} quiet /> : null}
       {own ? null : <DetailsActions node={node} project={project} />}
+    </DetailsPanel>
+  )
+}
+
+/** The same for a project's terminal or browser, which is no node: all of it is its own. */
+export function ToolDetails({ tool }: { tool: Tool }) {
+  return (
+    <DetailsPanel>
+      <OnDemand of={toolDetails[tool]} fallback={null} quiet />
     </DetailsPanel>
   )
 }
