@@ -467,6 +467,8 @@ describe('proxy', () => {
       opened = [{ host: 'b.test', ports: [at] }]
       await p.recheck()
       expect(await a).toStartWith('HTTP/1.1 200')
+      // The site hears of it a moment after the one who asked.
+      for (let i = 0; i < 100 && !held.some((h) => h.closed); i++) await Bun.sleep(10)
       expect(held.filter((h) => h.closed).length).toBe(1)
       for (const h of held) h.end()
       await b
