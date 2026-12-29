@@ -4,7 +4,7 @@ English · [繁體中文](zh-TW/terminal.md) · [日本語](ja/terminal.md) · [
 
 # Terminal
 
-Agents run commands and read and write files over MCP. On the terminal page in a project, you see the output, stop commands and open a shell of your own. Both watching and using it need the Developer role. The image has Bun, Python, Git, ffmpeg, qpdf, poppler-utils and Chinese fonts, plus what apps need: React, types, `tsc` and Vite.
+Agents run commands and read and write files over MCP. On the terminal page in a project, you see the output, stop commands and open a shell of your own. Both watching and using it need the Developer role. Every project has a terminal; you don’t add it to the tree. Open it from the project’s page, its menu or search. Under “Project settings → Members and agents”, the project owner decides whether AI agents can use it. New projects have this on. After an upgrade from a version where the terminal was a page in the tree, it is on only for projects whose terminal page agents could see; pages that were under it move up to where it was. The image has Bun, Python, Git, ffmpeg, qpdf, poppler-utils and Chinese fonts, plus what apps need: React, types, `tsc` and Vite.
 
 If an app needs other npm packages, run `pnpm add <package>` in `~/app`. Aina downloads the packages, so you don’t have to allow any site. It only downloads and can’t publish. For `pip install` and `bun add`, the project owner first has to allow the sites the packages come from, under “Details”. There are “Add npm” and “Add Python” buttons for that. See [What it can connect to](#what-it-can-connect-to).
 
@@ -110,7 +110,7 @@ Do these in order on the host. Each step says what you should see.
 1. `docker compose --profile terminal ps`: `aina` is healthy and `terminal` is running.
 2. `docker compose logs terminal`: there’s a line `terminal program ready`. `not offered` means the isolation doesn’t hold, followed by which part. `backend program ready` is the same for app backends.
 3. `docker compose exec terminal ls /data /var/run/docker.sock`: neither should be found.
-4. Add a terminal page to a project in Aina, open a shell and type `id`. The `uid` is 20000 or higher, not 0.
+4. Open a project’s terminal in Aina, open a shell and type `id`. The `uid` is 20000 or higher, not 0.
 5. In the shell, run `ls /workspaces`, `echo x > /etc/x` and `curl --noproxy '*' -m 3 https://1.1.1.1`. All three have to fail.
 6. `curl -sS https://example.com`: this returns 403, and `example.com` appears in “Blocked connections” under “Details”. Press Allow and run it again, and it works.
 7. `curl -x $http_proxy --noproxy '' http://169.254.169.254/`: this says it can’t connect, even if you add it to the allowed sites.

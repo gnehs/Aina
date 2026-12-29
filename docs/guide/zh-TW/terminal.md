@@ -2,7 +2,7 @@
 
 # 終端機
 
-AI 夥伴用 MCP 跑指令、讀寫檔案，你在「終端機」節點上看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型，以及寫 APP 要用的 React、型別、`tsc` 和 Vite。
+AI 夥伴用 MCP 跑指令、讀寫檔案，你在專案的終端機頁面看輸出、停止指令、開自己的 shell。看和用都要「開發」權限。每個專案都有終端機，不用在樹上新增，從專案頁、專案選單或搜尋打開。AI 夥伴能不能用，由專案擁有者在「專案設定 → 成員與 AI 夥伴」決定，新專案預設是開的。從終端機還是樹上一個節點的舊版升級時，只有 AI 夥伴原本看得到終端機節點的專案是開的；原本放在節點底下的頁面會移到節點原本的位置。映像裡有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字型，以及寫 APP 要用的 React、型別、`tsc` 和 Vite。
 
 APP 要用其他 npm 套件時，在 `~/app` 執行 `pnpm add <套件名稱>`。套件由 Aina 代為下載，不用開放任何網站，而且只能下載，不能發佈。`pip install` 和 `bun add` 要先由專案擁有者在「詳細資訊」允許套件的網站，那裡有「加入 npm」和「加入 Python」，見[可以連到哪裡](#可以連到哪裡)。
 
@@ -28,7 +28,7 @@ docker compose up -d --build                  # 從原始碼建置
 - 和瀏覽器一起用時寫 `COMPOSE_PROFILES=browser,terminal`。
 - `/data` 掛的是主機路徑（例如 Unraid）時，在 [`compose.override.yaml`](install.md#自己的修改放在-composeoverrideyaml) 把 `terminal` 的 `/workspaces` 指到它的 `workspaces` 資料夾。
 - 不知道 Aina 的網址，或有一個讀不懂時，不提供終端機，和[瀏覽器](browser.md#用-compose-啟動)一樣。
-- 容器用 root 啟動，因為它要替每個專案換成不同的系統使用者。`cap_add` 那七項和 seccomp 清單就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔離有一項不成立時，它不會提供終端機，節點上會寫原因。
+- 容器用 root 啟動，因為它要替每個專案換成不同的系統使用者。`cap_add` 那七項和 seccomp 清單就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔離有一項不成立時，它不會提供終端機，終端機頁面會寫原因。
 - 只有一個容器的跑法（`--target single` 或 `aina`）沒有終端機。
 - 映像裡工具的安全更新：發佈好的映像每週一更新一次，跑[升級](install.md#升級)的指令就拿得到。自己建置時見同一節的 `--build-arg`。
 
@@ -36,7 +36,7 @@ docker compose up -d --build                  # 從原始碼建置
 
 預設哪裡都連不到。
 
-- **網站**由專案擁有者在終端機節點的「詳細資訊」允許。指令被擋下時，那裡會列出網域，按一下就能允許。
+- **網站**由專案擁有者在終端機頁面的「詳細資訊」允許。指令被擋下時，那裡會列出網域，按一下就能允許。
 - **內網位址**先由管理員在「設定」的「內網和 DNS」開放，專案擁有者再勾選。`localhost`、`169.254.x.x`、終端機自己那個容器的網路和 Aina 的網址永遠不能開。這台伺服器的區網 IP 和其他 Docker 網路認不出來，所以請開放單一位址和埠，例如 `192.168.1.20:8123`。開放整個網段時，指令也連得到伺服器上的其他服務。
 - **Aina 的其他公開網址認不出來。** 有另一個網域或公開 IP 也通到 Aina 時，擁有者允許了那個網址，指令就連得到 Aina 的登入頁。沒有登入讀不到資料。把那個網址也列進「設定 → 網址和代理」就會擋。
 - 所有連線都經過一個 HTTP 代理，它只檢查網域和埠，不看加密連線的內容。所以允許一個放在 CDN 上的網站時，同一個 CDN 上的其他網站也可能連得到。
@@ -96,7 +96,7 @@ AI 夥伴寫的 APP 可以有自己的後端（`server/index.ts`），例如用�
 1. `docker compose --profile terminal ps`：`aina` 是 healthy，`terminal` 是 running。
 2. `docker compose logs terminal`：有 `terminal program ready`。是 `not offered` 就代表隔離不成立，後面會寫是哪一項。`backend program ready` 是 APP 後端的同一件事。
 3. `docker compose exec terminal ls /data /var/run/docker.sock`：兩個都應該說找不到。
-4. 在 Aina 建立「終端機」節點，開一個 shell，輸入 `id`：`uid` 是 20000 以上，不是 0。
+4. 在 Aina 打開一個專案的終端機，開一個 shell，輸入 `id`：`uid` 是 20000 以上，不是 0。
 5. 在 shell 裡執行 `ls /workspaces`、`echo x > /etc/x`、`curl --noproxy '*' -m 3 https://1.1.1.1`：三個都要失敗。
 6. `curl -sS https://example.com`：回 403，「詳細資訊」的「被擋下的連線」出現 `example.com`。按允許後再跑一次就會成功。
 7. `curl -x $http_proxy --noproxy '' http://169.254.169.254/`：說不能連到，就算把它加進允許的網站也一樣。

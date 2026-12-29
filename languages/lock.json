@@ -21,7 +21,7 @@
     "": "71ec87c0.9a2c5de1"
   },
   "docs/guide/ja/browser.md": {
-    "": "1b711f4a.784286b5"
+    "": "ce487aa1.7538858e"
   },
   "docs/guide/ja/data.md": {
     "": "1dc12dc2.34b56556"
@@ -30,7 +30,7 @@
     "": "9498b694.6158835b"
   },
   "docs/guide/ja/terminal.md": {
-    "": "a1a912a0.2a19a580"
+    "": "505cd797.689501cd"
   },
   "docs/guide/zh-TW/README.md": {
     "": "9666a8e1.ab16b922"
@@ -42,7 +42,7 @@
     "": "71ec87c0.cf2a05f5"
   },
   "docs/guide/zh-TW/browser.md": {
-    "": "1b711f4a.96e07830"
+    "": "ce487aa1.7e0e2b22"
   },
   "docs/guide/zh-TW/data.md": {
     "": "1dc12dc2.5e189c10"
@@ -51,7 +51,7 @@
     "": "9498b694.41fa34c1"
   },
   "docs/guide/zh-TW/terminal.md": {
-    "": "a1a912a0.e2a45050"
+    "": "505cd797.0c4f1890"
   },
   "languages/en/sdk/src/types.ts": {
     "": "c8a3a2e4.4ad0a41b"
@@ -78,7 +78,7 @@
     "": "37f2eab6.f8a7e45b"
   },
   "languages/en/skills/build-app/SKILL.md": {
-    "": "73a8f997.e1687195"
+    "": "ca37b706.58a23bc1"
   },
   "languages/en/skills/build-app/example/App.tsx": {
     "": "3c48166f.6444882c"
@@ -102,7 +102,7 @@
     "": "bc2bcb57.4d5be6d0"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "97112f60.ba4cd112"
+    "": "53cb22d3.cb5bc689"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "a403839f.fcc22bff"
@@ -138,7 +138,7 @@
     "": "37f2eab6.dab1443f"
   },
   "languages/ja/skills/build-app/SKILL.md": {
-    "": "73a8f997.2efe4fa9"
+    "": "ca37b706.dee5ffa4"
   },
   "languages/ja/skills/build-app/example/App.tsx": {
     "": "3c48166f.54f8e3e9"
@@ -162,7 +162,7 @@
     "": "bc2bcb57.0e378367"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "97112f60.bda975c9"
+    "": "53cb22d3.6f6f43e4"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "a403839f.94ae7232"
@@ -233,7 +233,7 @@
     "text.avatars.actions": "62caeed1.1778c804",
     "text.avatars.unreadable": "40ec1f71.9ad72062",
     "text.browser": "fc1a6e6d.9bcc4c9b",
-    "text.browser.actions": "8f8086f1.686ad86c",
+    "text.browser.actions": "1a39473d.ab786f58",
     "text.browser.devtools": "fed53c6a.a405dc61",
     "text.browser.devtools.from": "f9a3ac7e.1ad75ea7",
     "text.browser.failures": "d43017b4.62958bf6",
@@ -377,7 +377,7 @@
     "text.skills.issues": "ad36f73d.e18528f7",
     "text.starters": "d2148001.4d02c3e8",
     "text.terminal": "a4a53563.4bcd5a94",
-    "text.terminal.actions": "705a95cc.3e91444a",
+    "text.terminal.actions": "c79f22ae.7c5f2c1b",
     "text.terminal.blocked": "542b485b.1a39b925",
     "text.terminal.ended": "5490d9fe.c3f159c3",
     "text.terminal.failures": "7f5e64e3.c4d17766",
@@ -443,7 +443,7 @@
     "text.avatars.actions": "62caeed1.652e27d9",
     "text.avatars.unreadable": "40ec1f71.e87980fe",
     "text.browser": "fc1a6e6d.34faaaa0",
-    "text.browser.actions": "8f8086f1.b55c1f18",
+    "text.browser.actions": "1a39473d.d71c163c",
     "text.browser.devtools": "fed53c6a.c5bafc4d",
     "text.browser.devtools.from": "f9a3ac7e.99ef0eef",
     "text.browser.failures": "d43017b4.5a7da560",
@@ -587,7 +587,7 @@
     "text.skills.issues": "ad36f73d.5ac72c57",
     "text.starters": "d2148001.4e966113",
     "text.terminal": "a4a53563.b9e447a5",
-    "text.terminal.actions": "705a95cc.e6ae96a2",
+    "text.terminal.actions": "c79f22ae.00999243",
     "text.terminal.blocked": "542b485b.e15314d4",
     "text.terminal.ended": "5490d9fe.450cc6a5",
     "text.terminal.failures": "7f5e64e3.b80459d7",

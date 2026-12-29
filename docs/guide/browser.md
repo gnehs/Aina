@@ -4,7 +4,7 @@ English · [繁體中文](zh-TW/browser.md) · [日本語](ja/browser.md) · [�
 
 # Browser
 
-Agents control a real Chromium over MCP. You watch it live on the browser page in a project, where you can pause it, take over and approve. Everyone has their own browser and their own signed-in sites in each project. Nobody else can see the picture, not even admins. An agent can use the browser in every project it can edit, including the sites you’ve signed in to. If you don’t want that, turn off “Can use the browser” for it under “Settings → Agents”. It can also fill in forms from your [password manager](agents.md#password-manager).
+Agents control a real Chromium over MCP. You watch it live on the browser page in a project, where you can pause it, take over and approve. Everyone has their own browser and their own signed-in sites in each project. Nobody else can see the picture, not even admins. An agent can use the browser in every project it can edit, including the sites you’ve signed in to. If you don’t want that, turn off “Can use the browser” for it under “Settings → Agents”. A project owner can also turn off the browser for all AI agents in one project, under “Project settings → Members and agents”. Every project has the browser; open it from the project’s page. After an upgrade from a version where it was a page in the tree, agents can use it only in projects whose browser page they could see. It can also fill in forms from your [password manager](agents.md#password-manager).
 
 > The container has been run for real on Ubuntu 24.04 (Docker 29) on arm64, and passed steps 1–6 and 10 under “Checks” below. **Graphics cards (7–9) have been tried with only two models**: an RTX 5060 Ti works, and a UHD 730 can’t get into the sandbox, so Aina uses the CPU instead. Encoding the picture on the graphics card (8) works on the 5060 Ti, but the first version couldn’t be played in Chrome on a Mac. It has been fixed, but not yet tried again on this card. Go through “Checks” once after the first start.
 
@@ -130,7 +130,7 @@ Do these in order on the host. Each step says what you should see.
 1. `docker compose --profile browser ps`: `aina` is healthy and `browser` is running.
 2. `docker compose logs browser`: there’s a line `browser program ready: /usr/lib/chromium/chromium`.
 3. `docker compose exec browser ls /data`: this should fail, because there’s no `/data` in this container.
-4. Add a browser page to a project in Aina and open `https://example.com` yourself. You should see the page. If no site opens at all, first check whether the container has DNS: `docker compose exec browser getent hosts example.com`. If you see a message about the sandbox, go back and check seccomp and user namespaces.
+4. Open a project’s browser in Aina and open `https://example.com` yourself. You should see the page. If no site opens at all, first check whether the container has DNS: `docker compose exec browser getent hosts example.com`. If you see a message about the sandbox, go back and check seccomp and user namespaces.
 5. Open `http://<the IP of your NAS>` and `http://169.254.169.254`. Both have to be refused.
 6. The sandbox: with a web page open, run these two lines on the host. The first has to print `0`. In the second, `gpu-process` and `renderer` both have to be `2` (one layer from Docker, one from Chromium itself). `1` means that process isn’t in the sandbox.
 

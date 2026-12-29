@@ -65,11 +65,7 @@ A new database has one empty table, “Table 1”. Add your own tables and delet
 { "projectId": "prj_…", "nodeId": "nd_…" }
 ```
 
-Remember `folder`. Below it’s written as `apps/…`. If `howTo` tells you to `git clone`, this Aina has no terminal, so follow the last section instead. Otherwise the project’s tree needs a terminal node. Create one only if there isn’t one yet:
-
-```json create_node
-{ "projectId": "prj_…", "basis": 0, "parentId": null, "kind": "terminal", "title": "Terminal", "reason": "For writing the app" }
-```
+Remember `folder`. Below it’s written as `apps/…`. If `howTo` tells you to `git clone`, you can’t use a terminal here (this Aina has none, or the project owner doesn’t let AI agents use it), so follow the last section instead.
 
 The repo is put in `~/app` automatically. Always read this file before you write any file. It has the rules of this repo, and reading it also updates `~/app`, so that your new app is there:
 
@@ -131,7 +127,7 @@ Neither the type check nor the build tells you about a misspelled table or colum
 { "projectId": "prj_…", "app": { "nodeId": "nd_…", "version": "preview" }, "read": true }
 ```
 
-The tree needs a browser node (its `kind` is `browser`). Create one only if there isn’t one yet. If `browser_open` isn’t in your list of tools, your user turned off the browser for you: skip this step, and tell the user at the end that you haven’t seen the screen. If you see a problem, read `debug-app`. If you broke an app that’s in use, first go back to the previous version with `publish_app` and `number`, then fix it.
+If `browser_open` isn’t in your list of tools, your user turned off the browser for you. If the reply says the project owner turned off “AI agents can use the browser”, this project doesn’t let agents use it. Either way, skip this step, and tell the user at the end that you haven’t seen the screen. If you see a problem, read `debug-app`. If you broke an app that’s in use, first go back to the previous version with `publish_app` and `number`, then fix it.
 
 Look at the cover too. The answer comes with the picture. If the text is cut off or the color doesn’t fit, change `aina.json`:
 

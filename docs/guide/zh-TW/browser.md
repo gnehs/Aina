@@ -2,7 +2,7 @@
 
 # 瀏覽器
 
-AI 夥伴透過 MCP 操作真的 Chromium，你在「瀏覽器」節點上即時看、暫停、接手和核准。每個人在每個專案有自己的瀏覽器和登入狀態，別人看不到畫面，管理員也一樣。AI 夥伴在它能寫入的專案裡就能用，也用得到你登入過的網站。不想給的話，在「設定 → AI 夥伴」關掉它的「用瀏覽器」。它也能用你[密碼管理器](agents.md#密碼管理器)裡的項目填表單。
+AI 夥伴透過 MCP 操作真的 Chromium，你在專案的瀏覽器頁面即時看、暫停、接手和核准。每個人在每個專案有自己的瀏覽器和登入狀態，別人看不到畫面，管理員也一樣。AI 夥伴在它能寫入的專案裡就能用，也用得到你登入過的網站。不想給的話，在「設定 → AI 夥伴」關掉它的「用瀏覽器」。專案擁有者也可以在「專案設定 → 成員與 AI 夥伴」讓所有 AI 夥伴都不能用這個專案的瀏覽器。每個專案都有瀏覽器，從專案頁打開。從瀏覽器還是樹上一頁的舊版升級時，AI 夥伴只能在原本看得到瀏覽器節點的專案用。它也能用你[密碼管理器](agents.md#密碼管理器)裡的項目填表單。
 
 > 容器已在 arm64 的 Ubuntu 24.04（Docker 29）上實際跑過，下面「檢查」的 1–6 和 10 都通過。**顯示卡（7–9）只試過兩張**：RTX 5060 Ti 能用，UHD 730 進不了沙箱，會改用 CPU。用顯示卡編碼畫面（8）在 5060 Ti 上編得出來，但第一版在 Mac 的 Chrome 上播不出來，修正後還沒有在這張卡上重試。第一次啟動請照「檢查」做一遍。
 
@@ -50,7 +50,7 @@ docker compose up -d --build                  # 從原始碼建置
 
 不需要瀏覽器的話，可以繼續用 `docker run` 跑 `aina` 映像，見[從原始碼建置](install.md#從原始碼建置)。
 
-在開發機直接執行時，Aina 會找系統上的 Chromium 或 Playwright 裝的那一份。這種跑法隔離比較弱：瀏覽器程式和 Aina 是同一個系統使用者，只靠 Chromium 的沙箱隔開。找不到 Chromium 時 Aina 照常運作，瀏覽器節點和管理員設定會說明原因。
+在開發機直接執行時，Aina 會找系統上的 Chromium 或 Playwright 裝的那一份。這種跑法隔離比較弱：瀏覽器程式和 Aina 是同一個系統使用者，只靠 Chromium 的沙箱隔開。找不到 Chromium 時 Aina 照常運作，瀏覽器頁面和管理員設定會說明原因。
 
 ## 設定
 
@@ -118,7 +118,7 @@ RENDER_GID=109
 1. `docker compose --profile browser ps`：`aina` 是 healthy，`browser` 是 running。
 2. `docker compose logs browser`：有 `browser program ready: /usr/lib/chromium/chromium`。
 3. `docker compose exec browser ls /data`：應該失敗，因為這個容器裡沒有 `/data`。
-4. 在 Aina 建立「瀏覽器」節點，自己開 `https://example.com`，看得到畫面。每個網站都說打不開時，先看容器有沒有 DNS：`docker compose exec browser getent hosts example.com`。看到沙箱的訊息就回頭檢查 seccomp 和 user namespace。
+4. 在 Aina 打開一個專案的瀏覽器，自己開 `https://example.com`，看得到畫面。每個網站都說打不開時，先看容器有沒有 DNS：`docker compose exec browser getent hosts example.com`。看到沙箱的訊息就回頭檢查 seccomp 和 user namespace。
 5. 開 `http://<NAS 的 IP>` 和 `http://169.254.169.254`：兩個都要被拒絕。
 6. 沙箱：開著一個網頁時，在主機上執行下面兩行。第一行要是 `0`。第二行的 `gpu-process` 和 `renderer` 都要是 `2`（Docker 一層，Chromium 自己一層），是 `1` 就代表那個程序沒有進沙箱。
 

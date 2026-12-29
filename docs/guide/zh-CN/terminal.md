@@ -2,7 +2,7 @@
 
 # 终端
 
-AI 伙伴用 MCP 跑命令、读写文件，你在“终端”节点上看输出、停止命令、开自己的 shell。看和用都要“开发”权限。镜像里有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字体，以及写 APP 要用的 React、类型、`tsc` 和 Vite。
+AI 伙伴用 MCP 跑命令、读写文件，你在项目的终端页面看输出、停止命令、开自己的 shell。看和用都要“开发”权限。每个项目都有终端，不用在树上添加，从项目页、项目菜单或搜索打开。AI 伙伴能不能用，由项目所有者在“项目设置 → 成员与 AI 伙伴”决定，新项目默认是开的。从终端还是树上一个节点的旧版升级时，只有 AI 伙伴原本看得到终端节点的项目是开的；原本放在节点下面的页面会移到节点原本的位置。镜像里有 Bun、Python、git、ffmpeg、qpdf、poppler-utils 和中文字体，以及写 APP 要用的 React、类型、`tsc` 和 Vite。
 
 APP 要用其他 npm 软件包时，在 `~/app` 运行 `pnpm add <软件包名称>`。软件包由 Aina 代为下载，不用开放任何网站，而且只能下载，不能发布。`pip install` 和 `bun add` 要先由项目所有者在“详细信息”允许软件包的网站，那里有“加入 npm”和“加入 Python”，见[可以连到哪里](#可以连到哪里)。
 
@@ -28,7 +28,7 @@ docker compose up -d --build                  # 从源代码构建
 - 和浏览器一起用时写 `COMPOSE_PROFILES=browser,terminal`。
 - `/data` 挂的是主机路径（例如 Unraid）时，在 [`compose.override.yaml`](install.md#自己的修改放在-composeoverrideyaml) 把 `terminal` 的 `/workspaces` 指到它的 `workspaces` 文件夹。
 - 不知道 Aina 的网址，或有一个读不懂时，不提供终端，和[浏览器](browser.md#用-compose-启动)一样。
-- 容器用 root 启动，因为它要替每个项目换成不同的系统用户。`cap_add` 那七项和 seccomp 列表就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔离有一项不成立时，它不会提供终端，节点上会写原因。
+- 容器用 root 启动，因为它要替每个项目换成不同的系统用户。`cap_add` 那七项和 seccomp 列表就是它需要的全部，不要改成 `privileged`，也不要加 `SYS_ADMIN`。隔离有一项不成立时，它不会提供终端，终端页面会写原因。
 - 只有一个容器的跑法（`--target single` 或 `aina`）没有终端。
 - 镜像里工具的安全更新：发布好的镜像每周一更新一次，跑[升级](install.md#升级)的命令就拿得到。自己构建时见同一节的 `--build-arg`。
 
@@ -36,7 +36,7 @@ docker compose up -d --build                  # 从源代码构建
 
 默认哪里都连不到。
 
-- **网站**由项目所有者在终端节点的“详细信息”允许。命令被挡下时，那里会列出域名，按一下就能允许。
+- **网站**由项目所有者在终端页面的“详细信息”允许。命令被挡下时，那里会列出域名，按一下就能允许。
 - **内网地址**先由管理员在“设置”的“内网和 DNS”开放，项目所有者再勾选。`localhost`、`169.254.x.x`、终端自己那个容器的网络和 Aina 的网址永远不能开。这台服务器的局域网 IP 和其他 Docker 网络认不出来，所以请开放单一地址和端口，例如 `192.168.1.20:8123`。开放整个网段时，命令也连得到服务器上的其他服务。
 - **Aina 的其他公开网址认不出来。** 有另一个域名或公开 IP 也通到 Aina 时，所有者允许了那个网址，命令就连得到 Aina 的登录页。没有登录读不到数据。把那个网址也列进“设置 → 网址和代理”就会挡。
 - 所有连接都经过一个 HTTP 代理，它只检查域名和端口，不看加密连接的内容。所以允许一个放在 CDN 上的网站时，同一个 CDN 上的其他网站也可能连得到。
@@ -96,7 +96,7 @@ AI 伙伴写的 APP 可以有自己的后端（`server/index.ts`），例如用�
 1. `docker compose --profile terminal ps`：`aina` 是 healthy，`terminal` 是 running。
 2. `docker compose logs terminal`：有 `terminal program ready`。是 `not offered` 就代表隔离不成立，后面会写是哪一项。`backend program ready` 是 APP 后端的同一件事。
 3. `docker compose exec terminal ls /data /var/run/docker.sock`：两个都应该说找不到。
-4. 在 Aina 创建“终端”节点，开一个 shell，输入 `id`：`uid` 是 20000 以上，不是 0。
+4. 在 Aina 打开一个项目的终端，开一个 shell，输入 `id`：`uid` 是 20000 以上，不是 0。
 5. 在 shell 里运行 `ls /workspaces`、`echo x > /etc/x`、`curl --noproxy '*' -m 3 https://1.1.1.1`：三个都要失败。
 6. `curl -sS https://example.com`：回 403，“详细信息”的“被挡下的连接”出现 `example.com`。按允许后再跑一次就会成功。
 7. `curl -x $http_proxy --noproxy '' http://169.254.169.254/`：说不能连到，就算把它加进允许的网站也一样。

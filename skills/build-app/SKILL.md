@@ -65,11 +65,7 @@ description: 從零做出一個 APP 到上線的完整步驟，附能直接改�
 { "projectId": "prj_…", "nodeId": "nd_…" }
 ```
 
-記下 `folder`，下面寫成 `apps/…`。`howTo` 叫你 `git clone` 時，這台 Aina 沒有終端機，改照最後一節做。否則專案的樹上要有一個終端機節點，沒有才建：
-
-```json create_node
-{ "projectId": "prj_…", "basis": 0, "parentId": null, "kind": "terminal", "title": "終端機", "reason": "寫 APP 用" }
-```
+記下 `folder`，下面寫成 `apps/…`。`howTo` 叫你 `git clone` 時，你在這裡用不了終端機（這台 Aina 沒有，或專案的主人不讓 AI 夥伴用），改照最後一節做。
 
 repo 會自動放進 `~/app`。寫檔之前一定先讀這個檔案，它是這個 repo 的規則，讀它也會讓 `~/app` 更新到有你的新 APP：
 
@@ -124,7 +120,7 @@ repo 會自動放進 `~/app`。寫檔之前一定先讀這個檔案，它是這�
 { "projectId": "prj_…", "app": { "nodeId": "nd_…", "version": "preview" }, "read": true }
 ```
 
-樹上要有瀏覽器節點（`kind` 是 `browser`），沒有才建。工具表裡沒有 `browser_open`，就是主人關掉了你的瀏覽器：跳過，最後告訴使用者畫面你沒看過。看到問題時讀 `debug-app`。改壞了正在用的 APP，先用 `publish_app` 加上 `number` 換回上一版，再修。
+工具表裡沒有 `browser_open`，就是主人關掉了你的瀏覽器。回應說專案的主人關掉了「AI 夥伴可以使用瀏覽器」，就是這個專案不讓 AI 夥伴用。兩種都跳過這一步，最後告訴使用者畫面你沒看過。看到問題時讀 `debug-app`。改壞了正在用的 APP，先用 `publish_app` 加上 `number` 換回上一版，再修。
 
 封面也看一眼，回應會附上圖。字太長被截掉或顏色不合就改 `aina.json`：
 

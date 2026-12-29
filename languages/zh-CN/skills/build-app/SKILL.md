@@ -65,11 +65,7 @@ description: 从零做出一个 APP 到上线的完整步骤，附能直接改�
 { "projectId": "prj_…", "nodeId": "nd_…" }
 ```
 
-记下 `folder`，下面写成 `apps/…`。`howTo` 叫你 `git clone` 时，这台 Aina 没有终端，改照最后一节做。否则项目的树上要有一个终端节点，没有才建：
-
-```json create_node
-{ "projectId": "prj_…", "basis": 0, "parentId": null, "kind": "terminal", "title": "终端", "reason": "写 APP 用" }
-```
+记下 `folder`，下面写成 `apps/…`。`howTo` 叫你 `git clone` 时，你在这里用不了终端（这台 Aina 没有，或项目的主人不让 AI 伙伴用），改照最后一节做。
 
 repo 会自动放进 `~/app`。写文件之前一定先读这个文件，它是这个 repo 的规则，读它也会让 `~/app` 更新到有你的新 APP：
 
@@ -124,7 +120,7 @@ repo 会自动放进 `~/app`。写文件之前一定先读这个文件，它是�
 { "projectId": "prj_…", "app": { "nodeId": "nd_…", "version": "preview" }, "read": true }
 ```
 
-树上要有浏览器节点（`kind` 是 `browser`），没有才建。工具表里没有 `browser_open`，就是主人关掉了你的浏览器：跳过，最后告诉用户画面你没看过。看到问题时读 `debug-app`。改坏了正在用的 APP，先用 `publish_app` 加上 `number` 换回上一版，再修。
+工具表里没有 `browser_open`，就是主人关掉了你的浏览器。响应说项目的主人关掉了“AI 伙伴可以使用浏览器”，就是这个项目不让 AI 伙伴用。两种都跳过这一步，最后告诉用户画面你没看过。看到问题时读 `debug-app`。改坏了正在用的 APP，先用 `publish_app` 加上 `number` 换回上一版，再修。
 
 封面也看一眼，响应会附上图。字太长被截掉或颜色不合就改 `aina.json`：
 

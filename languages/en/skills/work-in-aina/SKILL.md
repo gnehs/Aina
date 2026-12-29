@@ -26,6 +26,7 @@ description: How to choose a kind of content, write reason, handle version confl
 - Before answering about plans or choosing a time, use `list_events` rather than querying one database after another.
 - When a plan or report in a document needs what is in a database, embed a view with `aina://` (`change_view` says how). Don’t copy the data into a table. The copy won’t change when the data does.
 - For Excel, CSV and Word files someone gives you, check the result with `preview_import`, then use `import_file`. Don’t read them yourself and write them cell by cell.
+- Every project has a terminal and a browser. They aren’t in the tree, and you don’t create them. The project owner can stop AI agents from using them; the tool then says so, and you either do it another way or ask the user to turn it on.
 - Files in the terminal aren’t in restore points, and people don’t easily see them. Save results to Files with `copy_file`, and push app code with `git push`.
 - “Welcome to Aina” and “Hokkaido trip” are samples that come with Aina. The trip and the people in them are made up. Don’t treat them as the user’s data unless the user mentions them.
 
