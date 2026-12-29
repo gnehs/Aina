@@ -382,12 +382,13 @@ export function createBrowser(deps: BrowserDeps) {
   const desks = new Map<ProfileKey, Desk>()
   /**
    * Who works the agent's tabs here, or null when it may not use the browser: its person turned that off,
-   * or the agent may not change this project any more. Asked before every step of its work, so either ends
-   * what it is doing; the sweep then closes its tabs.
+   * the project's owner did for every AI agent, or the agent may not change this project any more. Asked
+   * before every step of its work, so any of these ends what it is doing; the sweep then closes its tabs,
+   * and what it was waiting to be told goes with them.
    */
   const browsing = (agentId: AgentId, projectId: ProjectId): BrowserState | null => {
     const agent = aina.agent(agentId)
-    return agent?.canBrowse && gate.holds(anyToken(agent), projectId, 'use')
+    return agent?.canBrowse && gate.holds(anyToken(agent), projectId, 'use') && gate.agentsMayUse(projectId, 'browser')
       ? aina.browserState(agentId, projectId)
       : null
   }
@@ -895,8 +896,15 @@ export function createBrowser(deps: BrowserDeps) {
     return { desk, lane, h }
   }
 
+  /** Told apart from `not_found`: the call came through the gate, so this agent does work in the project. */
+  function refuseSwitchedOff({ desk }: Call): void {
+    if (!gate.agentsMayUse(desk.projectId, 'browser')) fail.notAllowed(text.browser.rules.off)
+  }
+
   /** Refuses unless the agent may act this very moment. */
-  function mayAct({ desk, lane }: Call): void {
+  function mayAct(call: Call): void {
+    const { desk, lane } = call
+    refuseSwitchedOff(call)
     const now = browsing(lane.agentId, desk.projectId)
     if (now === null) fail.notFound()
     if (now === 'paused') fail.notAllowed(text.browser.rules.paused)
@@ -913,11 +921,10 @@ export function createBrowser(deps: BrowserDeps) {
       step: <N extends RequestName>(name: N, input: Requests[N]['in'], body?: Uint8Array) => Promise<Answer<N>>,
     ) => Promise<T>,
   ): Promise<T> {
-    const { desk, lane, h } = call
+    const { desk, lane } = call
     const problem = await check()
     if (problem) fail.notAllowed(text.browser.notReady[problem])
     mayAct(call)
-    if (!browserNode(h)) fail.notAllowed(text.browser.rules.noNode)
     const { turn } = lane
     const still = () => {
       mayAct(call)
@@ -1139,6 +1146,7 @@ export function createBrowser(deps: BrowserDeps) {
     async requestHelp(h: Handle, input: { why: Help['why']; message: string; waitSeconds: number }) {
       const call = callOf(h)
       const { desk, lane } = call
+      refuseSwitchedOff(call)
       const now = browsing(lane.agentId, desk.projectId)
       if (now === null) return fail.notFound()
       if (now === 'paused') return fail.notAllowed(text.browser.rules.paused)
@@ -1153,6 +1161,7 @@ export function createBrowser(deps: BrowserDeps) {
       }
       // Given back, or waved off: either way the agent goes on.
       const answered = await until(desk, input.waitSeconds, () => {
+        refuseSwitchedOff(call)
         const s = browsing(lane.agentId, desk.projectId) ?? fail.notFound()
         return s !== 'human' && lane.help === null ? s : null
       })
@@ -1179,6 +1188,8 @@ export function createBrowser(deps: BrowserDeps) {
     ) {
       const call = callOf(h)
       const { desk, lane } = call
+      // Asking after an earlier request goes through none of the steps that check this.
+      refuseSwitchedOff(call)
       let approval: Approval
       if (input.approvalId !== null)
         approval = lane.approvals.get(input.approvalId) ?? fail.notAllowed(text.browser.rules.badApproval)
@@ -1262,12 +1273,8 @@ export function createBrowser(deps: BrowserDeps) {
       return approval
     })
   }
-  /** Whose it is, and the page of the project's browser. */
-  const forPerson = ({ desk, h }: Call) => ({
-    userId: desk.userId,
-    projectId: desk.projectId,
-    nodeId: browserNode(h)?.id ?? null,
-  })
+  /** Whose it is, and which project's browser. */
+  const forPerson = ({ desk }: Call) => ({ userId: desk.userId, projectId: desk.projectId })
 
   async function decided(desk: Desk, a: Approval, waitSeconds: number) {
     await until(desk, waitSeconds, () => (a.state === 'waiting' && !expired(a) ? null : true))
@@ -1603,7 +1610,6 @@ export function createBrowser(deps: BrowserDeps) {
                 {
                   projectId: h.project.id,
                   projectName: h.project.name,
-                  nodeId: browserNode(h)?.id ?? null,
                   acting,
                   needs,
                   others,
@@ -1921,12 +1927,5 @@ export function createBrowser(deps: BrowserDeps) {
     },
   }
 }
-
-/** Where a project's browser is watched. */
-const browserNode = (h: Handle) =>
-  h
-    .view()
-    .nodes()
-    .find((n) => n.kind === 'browser')
 
 export type Browser = ReturnType<typeof createBrowser>

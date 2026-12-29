@@ -175,14 +175,6 @@ async function desk(options: Parameters<typeof createWorld>[1] = {}) {
   worlds.push(w)
   const ann = w.user('小安')
   const project = await w.createProject(ann)
-  const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
-  await w.ok(ann.session, 'tree.create_node', {
-    projectId: project,
-    basis,
-    parentId: null,
-    kind: 'browser',
-    title: '訂位',
-  })
   const agent = w.agent(ann, 'Rakazo')
   const allow = (canBrowse: boolean, who: TestUser = ann) =>
     w.invoke(who.session, 'agents.update', { agentId: agent.id, name: 'Rakazo', canCreateProjects: true, canBrowse })
@@ -423,14 +415,6 @@ describe('what an agent is given', () => {
       ok: true,
       value: { console: expect.stringContaining('2 個新錯誤') },
     })
-    w.close()
-  })
-
-  test('needs a browser in the tree, where the person can watch', async () => {
-    const { w, ann, session } = await desk()
-    const bare = await w.createProject(ann, '沒有瀏覽器')
-    const r = await w.invoke(session, 'browser.open', { projectId: bare, url: 'https://a.test' })
-    expect(messageOf(r)).toContain('create_node')
     w.close()
   })
 })
@@ -708,6 +692,12 @@ describe('pause and take over', () => {
       d.w.ok(d.ann.session, 'members.set_agent_access', { projectId: d.project, access: to })
     const ways: [string, (d: Desk) => Promise<unknown>, string][] = [
       ['its browser', (d) => d.allow(false), 'not_found'],
+      [
+        'the browser, the owner for every AI agent',
+        (d) =>
+          d.w.ok(d.ann.session, 'members.set_agent_tool', { projectId: d.project, tool: 'browser', allowed: false }),
+        'not_allowed',
+      ],
       ['changing the project', access('read'), 'forbidden'],
       ['the project', access('private'), 'not_found'],
       [
@@ -744,6 +734,35 @@ describe('approval', () => {
   const press = { tab: 't1', action: 'click', ref: 'e1', reason: '買燈' }
   const asked = { tab: 't1', ref: 'e1', kind: 'pay', what: '訂購一盞立燈', amount: 'NT$1,290', waitSeconds: 0 }
   const idOf = (r: Outcome<unknown>) => (r.ok ? (r.value as { approvalId: string }).approvalId : messageOf(r))
+
+  test('turned off by the owner: what waits for a yes and a cry for help are dropped, and the agent is told why', async () => {
+    const { w, act, ann, project, state, program, agent } = await desk()
+    const turn = (allowed: boolean) =>
+      w.ok(ann.session, 'members.set_agent_tool', { projectId: project, tool: 'browser', allowed })
+    const waits = async () => (await w.ok<{ waiting: unknown[] }>(ann.session, 'notices.current', {})).waiting
+    await act('browser.open', { url: 'https://shop.test' })
+    const approvalId = idOf(await act('browser.request_approval', asked))
+    await act('browser.request_help', { why: 'login', message: '請登入訂位網站', waitSeconds: 0 })
+    expect(await waits()).toHaveLength(2)
+    await turn(false)
+    for (const [action, input] of [
+      ['browser.open', { url: 'https://shop.test' }],
+      ['browser.read', { tab: 't1' }],
+      ['browser.act', { ...press, approvalId }],
+      ['browser.request_approval', { approvalId, waitSeconds: 0 }],
+      ['browser.request_approval', asked],
+      ['browser.request_help', { why: 'other', message: '再一次', waitSeconds: 0 }],
+    ] as const) {
+      expect([action, messageOf(await act(action, input))]).toEqual([action, text.browser.rules.off])
+    }
+    await someSweeps()
+    expect(await waits()).toEqual([])
+    expect((await state()).agents).toEqual([])
+    expect(program.calls.filter((c) => c.name === 'close_lane').map((c) => c.input.lane)).toEqual([agent.id])
+    await turn(true)
+    expect(messageOf(await act('browser.act', { ...press, approvalId }))).toContain('approvalId 不能用')
+    w.close()
+  })
 
   test('a held button goes through once, after the person says yes', async () => {
     const { w, act, ann, project, state, program } = await desk()
@@ -913,6 +932,13 @@ describe('reading what a website answers', () => {
     for (const end of [
       () => x.w.ok(x.ann.session, 'browser.wipe', { projectId: x.project }),
       async () => x.program.leave(),
+      async () => {
+        const turn = (allowed: boolean) =>
+          x.w.ok(x.ann.session, 'members.set_agent_tool', { projectId: x.project, tool: 'browser', allowed })
+        await turn(false)
+        await someSweeps()
+        await turn(true)
+      },
       async () => {
         await x.allow(false)
         await someSweeps()
@@ -1739,20 +1765,16 @@ describe('a person who is away is told (docs/decisions/72)', () => {
     x.w.grant(bob, x.project, 'develop', x.ann)
     const mine = await push.subscribe(x.w, x.ann.session)
     const theirs = await push.subscribe(x.w, bob.session)
-    const { tree } = await x.w.ok<{ tree: { id: string; kind: string }[] }>(x.ann.session, 'projects.get', {
-      projectId: x.project,
-    })
-    const node = tree.find((n) => n.kind === 'browser')?.id ?? ''
     const got = async () => {
       await x.w.aina.push.idle()
       return push.messages(mine.endpoint)
     }
     return {
-      ...{ ...x, push, mine, theirs, node, got },
+      ...{ ...x, push, mine, theirs, got },
       later: (ms: number) => {
         t += ms
       },
-      page: (show: string) => `/p/${x.project}/n/${node}?show=${show}`,
+      page: (show: string) => `/p/${x.project}/browser?show=${show}`,
     }
   }
 
@@ -1762,8 +1784,8 @@ describe('a person who is away is told (docs/decisions/72)', () => {
     await x.act('browser.request_help', help)
     const got = await x.got()
     expect(got.toSorted((a, b) => a.tag.localeCompare(b.tag))).toEqual([
-      { title: 'Aina', body: text.push.approval, url: x.page('t1'), tag: `approval:node:${x.node}` },
-      { title: 'Aina', body: text.push.help, url: x.page(x.agent.id), tag: `help:node:${x.node}` },
+      { title: 'Aina', body: text.push.approval, url: x.page('t1'), tag: `approval:browser:${x.project}` },
+      { title: 'Aina', body: text.push.help, url: x.page(x.agent.id), tag: `help:browser:${x.project}` },
     ])
     expect(x.push.messages(x.theirs.endpoint)).toEqual([])
     for (const secret of ['某某', 'Rakazo', '旅行安排']) expect(JSON.stringify(x.push.messages())).not.toContain(secret)
@@ -1784,7 +1806,7 @@ describe('a person who is away is told (docs/decisions/72)', () => {
   test('only once they have left the browser’s page, of what still waits then', async () => {
     const x = await away()
     const see = (screen: object | null) => x.w.ok(x.ann.session, 'account.push_seen', { screen })
-    await see({ node: x.node })
+    await see({ browser: x.project })
     const ask = async () => {
       const r = await x.act('browser.request_approval', asked)
       return r.ok ? (r.value as { approvalId: string }).approvalId : ''
@@ -1794,7 +1816,7 @@ describe('a person who is away is told (docs/decisions/72)', () => {
     await x.w.ok(x.ann.session, 'browser.decide', { projectId: x.project, approvalId: first, decision: 'approve' })
     await see(null)
     expect(await x.got()).toEqual([])
-    await see({ node: x.node })
+    await see({ browser: x.project })
     await ask()
     await see(null)
     expect(await x.got()).toHaveLength(1)
@@ -1821,7 +1843,7 @@ describe('a person who is away is told (docs/decisions/72)', () => {
       action: { kind: 'call', method: 'POST', url: 'https://new.example.com/in', body: '{}' },
     })
     expect((await x.got()).map((m) => m.url.split('?')[0])).toEqual([
-      `/p/${x.project}/n/${x.node}`,
+      `/p/${x.project}/browser`,
       `/p/${x.project}/automation`,
     ])
   })

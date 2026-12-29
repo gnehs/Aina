@@ -54,9 +54,9 @@ const terminal = {
   /** What a refused connection reads, so the agent knows whom to ask for what. */
   refused: {
     not_listed: (host: string) =>
-      `這個專案的指令不能連到 ${host}。需要的話，請專案擁有者在終端機節點的「允許的網站」加上 ${host}\n`,
+      `這個專案的指令不能連到 ${host}。需要的話，請專案擁有者在終端機的「允許的網站」加上 ${host}\n`,
     not_opened: (host: string) =>
-      `不能連到 ${host}：這是內網的位址。要先由管理員在「設定」開放給終端機，專案擁有者再在終端機節點允許\n`,
+      `不能連到 ${host}：這是內網的位址。要先由管理員在「設定」開放給終端機，專案擁有者再在終端機允許\n`,
     aina: () => '不能從終端機連到 Aina。請用 Aina 的工具讀寫資料\n',
     never: (host: string) => `不能連到 ${host}：這是伺服器自己、它的容器網路或不開放的位址\n`,
     stand_in: (host: string) =>

@@ -1,5 +1,6 @@
 import type { AgentAccess, AgentScope, GrantRole, ProjectFacts } from '../core/access'
 import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/browse'
+import type { BuiltInTool } from '../core/built-in-tools'
 import type { ChangeRecord } from '../core/change'
 import { fail } from '../core/errors'
 import {
@@ -1176,7 +1177,8 @@ export function createAinaDb(db: Db) {
     createProject(p: ProjectFacts & { createdReason: string | null }, event: ChangeRecord): void {
       db.tx(() => {
         db.run(
-          'INSERT INTO projects (id, name, owner_id, lifecycle, icon, created_by_agent, member_agents, apps_live_from, created_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          // AI agents may use the terminal and the browser of a new project (docs/decisions/84).
+          'INSERT INTO projects (id, name, owner_id, lifecycle, icon, created_by_agent, member_agents, apps_live_from, created_reason, created_at, agent_terminal, agent_browser) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1)',
           [
             p.id,
             p.name,
@@ -1288,6 +1290,21 @@ export function createAinaDb(db: Db) {
 
     setMemberAgents(id: ProjectId, allowed: boolean): void {
       db.run('UPDATE projects SET member_agents = ? WHERE id = ?', [allowed ? 1 : 0, id])
+    },
+
+    /** Whether the owner lets AI agents use it here. null: not decided yet (store/built-in-tools.ts). */
+    agentTool(id: ProjectId, tool: BuiltInTool): boolean | null {
+      const r = db.get<{ on_: number | null }>(`SELECT agent_${tool} AS on_ FROM projects WHERE id = ?`, [id])
+      return r?.on_ === undefined || r.on_ === null ? null : r.on_ === 1
+    },
+
+    setAgentTool(id: ProjectId, tool: BuiltInTool, on: boolean): void {
+      db.run(`UPDATE projects SET agent_${tool} = ? WHERE id = ?`, [on ? 1 : 0, id])
+    },
+
+    /** The first answer for a project from before. What somebody has set since stays. */
+    settleAgentTool(id: ProjectId, tool: BuiltInTool, on: boolean): void {
+      db.run(`UPDATE projects SET agent_${tool} = coalesce(agent_${tool}, ?) WHERE id = ?`, [on ? 1 : 0, id])
     },
 
     setAppsLiveFrom(id: ProjectId, from: string | null): void {

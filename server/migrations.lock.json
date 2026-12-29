@@ -24,9 +24,11 @@
   "migrations/aina/0017_push.sql": "572acf81234bb5986ce7ac829afd449d7fb9e1c827bdd30d92c93b611be76e12",
   "migrations/aina/0018_notices.sql": "e8f720b57d792ab18937f972eb3c760d4ee94ccd7f5f1e73f479d2e4b6e289f3",
   "migrations/aina/0019_maps.sql": "2c165a8d395013bf75ac3dd6344981c84e82334eaaa4f2ece9a22291ba6887b6",
+  "migrations/aina/0020_built_in_tools.sql": "d8663c29811245b43d3bf6f9e80112699722381d1675cbd0aa81b68c57ce9df0",
   "migrations/log/0001_init.sql": "b9ebd5ebf50bb773cb9231c668ed8ef8283a265c0cb73c85c1af7115ea6b53fb",
   "migrations/log/0002_app_runs.sql": "9d46e4f6f334d66a1c8156128ee872d6f20074d6ba0941685bfe4fbbae90f3c6",
   "migrations/log/0003_point_builds.sql": "4fdf4cdb4950656b964621c90e01f8f364c65f4def48155efdd53a03275d0a63",
   "migrations/project/0001_init.sql": "2003ede3f20766bb16d594c33e3226347c146fba3aff8e3415e1f17fd83e342c",
-  "migrations/project/0002_search_keys.sql": "d919e31ac08412c5fd8e6758939ef57b5095e04b15296541f42c4c72bd80a136"
+  "migrations/project/0002_search_keys.sql": "d919e31ac08412c5fd8e6758939ef57b5095e04b15296541f42c4c72bd80a136",
+  "migrations/project/0003_built_in_tools.sql": "93075f0d0d160b0568f069d76994e36562702ac2ce6c06334df1fd5b9815b3fd"
 }

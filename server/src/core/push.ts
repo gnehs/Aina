@@ -19,13 +19,12 @@ export type PushFact = {
   arrived?(): void
 } & (
   | {
-      /** A request in the person's browser. `nodeId` null: the project shows none in its tree. */
+      /** A request in the person's browser. */
       readonly what: 'browser_ask'
-      readonly nodeId: string | null
       readonly tab: string
       readonly expiresAt: number
     }
-  | { readonly what: 'help'; readonly nodeId: string | null; readonly agentId: string }
+  | { readonly what: 'help'; readonly agentId: string }
   | { readonly what: 'publish_asked'; readonly nodeId: NodeId; readonly number: number }
   | {
       readonly what: 'app_live'

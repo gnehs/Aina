@@ -73,8 +73,8 @@ function planOf(f: PushFact, now: number): Plan {
       const show = encodeURIComponent(asked ? f.tab : f.agentId)
       return plan({
         ...{ kind: asked ? 'approval' : 'help', role: 'view' },
-        screen: f.nodeId ? `node:${f.nodeId}` : `project:${f.projectId}`,
-        url: f.nodeId ? `${node(f.nodeId)}?show=${show}` : project,
+        screen: `browser:${f.projectId}`,
+        url: `${project}/browser?show=${show}`,
         words: () => (asked ? text.push.approval : text.push.help),
         until: asked ? f.expiresAt : now + helpLasts,
       })
@@ -449,10 +449,19 @@ export function createPush(deps: {
       return { problem: record(device, await post(device, message, minute, subjectNow())) }
     },
     /** `screen` is in front of them now, or nothing they could be told of is. */
-    seen(session: Session, screen: { readonly node: string } | { readonly automation: ProjectId } | null) {
+    seen(
+      session: Session,
+      screen: { readonly node: string } | { readonly automation: ProjectId } | { readonly browser: ProjectId } | null,
+    ) {
       const { userId, loginId } = person(session)
       for (const [key, l] of looking) if (l.until <= at()) looking.delete(key)
-      const name = screen && ('node' in screen ? `node:${screen.node}` : `automation:${screen.automation}`)
+      const name =
+        screen &&
+        ('node' in screen
+          ? `node:${screen.node}`
+          : 'browser' in screen
+            ? `browser:${screen.browser}`
+            : `automation:${screen.automation}`)
       const left = looking.get(loginId)?.screen !== name
       if (name === null) looking.delete(loginId)
       else looking.set(loginId, { userId, screen: name, until: at() + timing.viewingMs })

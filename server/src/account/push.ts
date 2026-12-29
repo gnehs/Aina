@@ -85,7 +85,13 @@ export const pushSeen = defineAction({
   // Kept in memory only, and said every few seconds.
   mutates: false,
   input: z.object({
-    screen: z.union([z.object({ node: NodeIdSchema }), z.object({ automation: ProjectIdSchema })]).nullable(),
+    screen: z
+      .union([
+        z.object({ node: NodeIdSchema }),
+        z.object({ automation: ProjectIdSchema }),
+        z.object({ browser: ProjectIdSchema }),
+      ])
+      .nullable(),
   }),
   example: { screen: null },
   run: (ctx, input) => ctx.services.push.seen(ctx.session, input.screen),

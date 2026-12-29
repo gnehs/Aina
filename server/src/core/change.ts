@@ -1,6 +1,7 @@
 import type { AgentAccess, GrantRole } from './access'
 import type { ActorSnapshot, Via } from './actor'
 import type { AccessLevel } from './apps'
+import type { BuiltInTool } from './built-in-tools'
 import type { ChangeId, NodeId } from './ids'
 import type { ProjectLifecycle } from './lifecycle'
 import type { Line } from './saying'
@@ -111,6 +112,8 @@ export type ChangeDetail =
   /** What the person lets agents do here: their own agents, or, for the owner, every agent. */
   | { readonly change: 'agent_access'; readonly access: AgentAccess; readonly everyone: boolean }
   | { readonly change: 'member_agents'; readonly allowed: boolean }
+  /** Whether AI agents may use the project's terminal or browser. */
+  | { readonly change: 'agent_tool'; readonly tool: BuiltInTool; readonly allowed: boolean }
   /** Whether what the owner's agents push goes live by itself. */
   | { readonly change: 'apps_auto_publish'; readonly on: boolean }
   /** A view link, by what it shows: a page (its title then), or the whole project with or without its files. */
@@ -257,6 +260,7 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   owner_transferred: 'people',
   agent_access: 'people',
   member_agents: 'people',
+  agent_tool: 'people',
   apps_auto_publish: 'people',
   link_opened: 'people',
   link_closed: 'people',

@@ -224,7 +224,6 @@ beforeAll(async () => {
   trips = await createNode(w, ann.session, project, 'database', '行程')
   secret = await createNode(w, ann.session, project, 'database', '薪資')
   budget = await createNode(w, ann.session, project, 'sheet', '預算')
-  await createNode(w, ann.session, project, 'browser', '測試')
   page = await createNode(w, ann.session, project, 'app', '行程地圖')
   plain = await createNode(w, ann.session, project, 'app', '沒後端')
   repo = await checkout(s, project, w.agentToken(agent))

@@ -80,6 +80,7 @@ import { createSnapshots, recoverPoints } from './snapshots/engine'
 import { createPointSchedule } from './snapshots/schedule'
 import type { AddressUse } from './store/addresses'
 import { type AinaDb, createAinaDb } from './store/aina-db'
+import { settleAgentTools } from './store/built-in-tools'
 import { dataPaths, folderMode, pathsOfExisting } from './store/paths'
 import { liveBuildsIn } from './store/point-builds'
 import { createProjectStores } from './store/project-store'
@@ -273,6 +274,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       const lost = recoverPoints(store, now)
       if (lost) console.warn(text.cli.lostRestorePoints(store.id, lost))
       apps.follow(store)
+      settleAgentTools(aina, store)
     },
   })
   const gate = createGate({ aina, stores, filesShown: createFilesShown(trackedTables) })

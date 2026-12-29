@@ -31,7 +31,6 @@ let vi: TestUser
 let project: ProjectId
 let other: ProjectId
 let page: NodeId
-let terminal: NodeId
 /** A database the app may read, as long as it declares it. */
 let list: NodeId
 let repo: Checkout
@@ -40,10 +39,6 @@ let dev: string
 let own: string
 
 const browser = (u: TestUser) => visitor(s, s.world.login(u.id))
-const act = async <T = unknown>(action: string, input: object = {}) => {
-  const { basis } = await s.world.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
-  return s.world.ok<T>(ann.session, action, { projectId: project, basis, ...input })
-}
 const files: Record<string, { type: string; body: string; status?: number; lasting?: boolean }> = {
   '@aina/start': { type: 'text/javascript', body: 'import "<dev>src/a.ts"\nstart()' },
   '@vite/client': { type: 'text/javascript', body: 'const base = "<dev>"' },
@@ -107,7 +102,6 @@ beforeAll(async () => {
   w.grant(bo, project, 'develop', ann)
   w.grant(vi, project, 'use', ann)
   page = await createNode(w, ann.session, project, 'app', '旅行')
-  terminal = await createNode(w, ann.session, project, 'terminal', '終端機')
   await overview(w, w.agentSession(w.agent(ann, 'R')), project, page)
   list = await createNode(w, ann.session, project, 'database', '景點')
   repo = await checkout(s, project, w.agentToken(w.agent(ann, 'S')))
@@ -294,11 +288,6 @@ const ends: Record<
     back: () => s.world.ok(ann.session, 'projects.activate', { projectId: project }),
     // Whoever could open it is told why, as for the other addresses of the app.
     status: 403,
-  },
-  'the terminal is taken out of the project': {
-    stop: () => act('tree.delete_node', { nodeId: terminal }),
-    back: () => act('tree.restore_node', { nodeId: terminal }),
-    status: 404,
   },
 }
 for (const [when, { stop, back, status }] of Object.entries(ends)) {

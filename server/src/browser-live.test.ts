@@ -91,13 +91,6 @@ describe.skipIf(!findChromium(process.env.AINA_CHROMIUM ?? null))('browser, end 
     const bob = w.user('阿寶')
     const project = await w.createProject(ann)
     w.grant(bob, project, 'develop', ann)
-    await w.ok(ann.session, 'tree.create_node', {
-      projectId: project,
-      basis: 0,
-      parentId: null,
-      kind: 'browser',
-      title: '訂位',
-    })
     const agent = w.agent(ann, 'Rakazo')
     ids = { project, agent: agent.id, token: w.agentToken(agent), cookie: w.login(ann.id), bob: w.login(bob.id) }
     w.close()

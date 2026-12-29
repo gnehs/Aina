@@ -132,7 +132,6 @@ async function made(site: Parameters<typeof serveWorld>[0]) {
   const project = await w.createProject(ann)
   const agent = w.agent(ann, 'Rakazo')
   const session = w.agentSession(agent)
-  await createNode(w, ann.session, project, 'browser', '測試')
   const trips = await createNode(w, ann.session, project, 'database', '行程')
   const secret = await createNode(w, ann.session, project, 'database', '薪資')
   const trip = await createNode(w, ann.session, project, 'app', '行程地圖')

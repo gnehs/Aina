@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isBuiltInTool } from './built-in-tools'
 import type { NodeId } from './ids'
 import { defineTable, type RowOf, type RuleReader, type Stamped } from './table'
 import { text } from './text'
@@ -15,6 +16,11 @@ const columns = {
 }
 type NodeContent = RowOf<typeof columns>
 type NodeChange = { readonly before: NodeContent | null; readonly after: NodeContent | null }
+
+/** Every project has these without a node, and no write makes one again, an undo of an old change included. */
+function notBuiltIn({ after }: NodeChange): string | null {
+  return after && isBuiltInTool(after.kind) ? text.rules.builtInTool : null
+}
 
 /** A node's parent must exist. Checked when the parent changes, so renaming never pays for it. */
 function parentExists({ before, after }: NodeChange, read: RuleReader): string | null {
@@ -52,7 +58,7 @@ export const nodesTable = defineTable({
   node: (row) => row.id as NodeId,
   shown: 'asStored',
   search: (row) => row.title,
-  rules: [parentExists, noCycle, noOrphans],
+  rules: [notBuiltIn, parentExists, noCycle, noOrphans],
 })
 
 export type NodeRow = Stamped<ReturnType<typeof nodesTable.parse>>

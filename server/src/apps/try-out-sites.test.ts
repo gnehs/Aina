@@ -190,7 +190,6 @@ async function setUp() {
   const project = await w.createProject(ann)
   const agent = w.agent(ann, 'Rakazo')
   const session = w.agentSession(agent)
-  await createNode(w, ann.session, project, 'browser', '測試')
   const map = await createNode(w, ann.session, project, 'app', '地圖')
   const repo = await checkout(s, project, w.agentToken(agent))
   const { folder } = await overview(w, session, project, map)

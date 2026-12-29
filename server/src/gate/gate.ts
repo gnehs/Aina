@@ -14,9 +14,9 @@ import {
 } from '../core/access'
 import { assertSession, type Party, principalOf, type Session } from '../core/actor'
 import type { Agreed, VisitorScope } from '../core/apps'
+import type { BuiltInTool } from '../core/built-in-tools'
 import { type ActionError, notFound, type Outcome } from '../core/errors'
 import type { NodeId, ProjectId } from '../core/ids'
-import type { NodeKind } from '../core/kinds'
 import { writable } from '../core/lifecycle'
 import { nodesTable } from '../core/nodes'
 import { text } from '../core/text'
@@ -253,10 +253,14 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
       return people.flatMap((person) => aina.agentsOf(person)).filter((agent) => holds(anyToken(agent), id, need))
     },
 
-    /** Whether the project's tree has a node of this kind, for anyone. Bookkeeping too: it says no more. */
-    hasNode(id: ProjectId, kind: NodeKind): boolean {
-      const { view } = createView(stores.get(id).db, seesAll)
-      return view.nodes().some((n) => n.kind === kind)
+    /**
+     * Whether the owner lets AI agents use the project's terminal or browser (docs/decisions/84). It only ever
+     * takes away from what a role gives, so whoever asks has settled that first.
+     */
+    agentsMayUse(id: ProjectId, tool: BuiltInTool): boolean {
+      // Opening a project from before decides it (store/built-in-tools.ts).
+      if (aina.agentTool(id, tool) === null && aina.project(id)) stores.get(id)
+      return aina.agentTool(id, tool) === true
     },
 
     /**

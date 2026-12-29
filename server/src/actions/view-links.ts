@@ -18,7 +18,7 @@ import { eventRecord } from './services'
 export const maxLinks = 50
 
 /** What a guest is not shown, so a link to one alone would show a title and nothing else. */
-export const closedKinds: ReadonlySet<string> = new Set<NodeKind>(['app', 'browser', 'terminal'])
+export const closedKinds: ReadonlySet<string> = new Set<NodeKind>(['app'])
 
 type Deps = {
   readonly aina: AinaDb

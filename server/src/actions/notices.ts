@@ -102,8 +102,8 @@ export function createNotices(from: NoticeSources) {
       const open = projectsOf(session).filter(from.opens)
       const found = open.map((h) => ofProject(h, user))
       const shown = new Set(open.map((h) => h.project.id))
-      const asked: WaitingNotice[] = browsers.projects.flatMap(({ projectId, nodeId, needs }) =>
-        shown.has(projectId) ? needs.map((need) => ({ what: 'browser' as const, projectId, nodeId, ...need })) : [],
+      const asked: WaitingNotice[] = browsers.projects.flatMap(({ projectId, needs }) =>
+        shown.has(projectId) ? needs.map((need) => ({ what: 'browser' as const, projectId, ...need })) : [],
       )
       const dismissed = new Map(aina.notices.dismissed(user).map((d) => [`${d.projectId} ${d.item}`, d.at]))
       return {

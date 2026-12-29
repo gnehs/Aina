@@ -9,6 +9,7 @@ import {
   stricter,
 } from '../core/access'
 import { assertSession, principalOf, type Session } from '../core/actor'
+import { type BuiltInTool, builtInTools } from '../core/built-in-tools'
 import type { ChangeDetail } from '../core/change'
 import type { ConnectAnswer, ConnectDesk, Connection } from '../core/connect'
 import { fail } from '../core/errors'
@@ -124,6 +125,9 @@ export function createSharing(deps: SharingDeps) {
           disabled: user.disabled,
         })),
         memberAgents: project.memberAgents,
+        agentTools: Object.fromEntries(
+          builtInTools.map((tool) => [tool, gate.agentsMayUse(project.id, tool)]),
+        ) as Record<BuiltInTool, boolean>,
         appsAutoPublish: project.appsLiveFrom !== null,
         you: { userId: viewer.userId, role: h.role },
       }
@@ -220,6 +224,20 @@ export function createSharing(deps: SharingDeps) {
       if (h.project.memberAgents !== allowed) {
         logged(h.project.id, meta, { change: 'member_agents', allowed }, () =>
           aina.setMemberAgents(h.project.id, allowed),
+        )
+      }
+      return members.list(h)
+    },
+
+    /**
+     * Whether AI agents may use the project's terminal or browser. Turned off, what theirs run there, the tabs
+     * they have open and what they wait to be told are refused at once and ended at the next look
+     * (actions/terminal.ts, actions/browser.ts). What people do there goes on.
+     */
+    setAgentTool(h: Handle<'manage', 'owner'>, meta: WriteMeta, tool: BuiltInTool, allowed: boolean) {
+      if (gate.agentsMayUse(h.project.id, tool) !== allowed) {
+        logged(h.project.id, meta, { change: 'agent_tool', tool, allowed }, () =>
+          aina.setAgentTool(h.project.id, tool, allowed),
         )
       }
       return members.list(h)

@@ -309,8 +309,8 @@ const losses: Record<string, (d: Inside) => unknown> = {
   'the owner made the project private': ({ w, project, ann }) => w.letAgents(ann, project, 'private'),
   'out of the project': ({ w, bob, project }) => w.ok(bob.session, 'members.leave', { projectId: project }),
   'no token': ({ w, bob, agent }) => w.ok(bob.session, 'agents.revoke', { agentId: agent.id }),
+  'the owner turned the terminal off for AI agents': ({ agentsMay }) => agentsMay(false),
   paused: ({ as, bob, agent }) => as(bob, 'terminal.pause', { agentId: agent.id, paused: true }),
-  'no terminal': ({ node }) => node('delete'),
 }
 
 describe('git from inside is refused at once, and says nothing of why', () => {
@@ -348,7 +348,6 @@ test('an archived project takes no push, as from outside', async () => {
 test('a command of one project asks nothing of another’s repo, whatever the program says', async () => {
   const { w, git, from, ann, program, project } = await inside()
   const other = await w.createProject(ann, '別的')
-  await createNode(w, ann.session, other, 'terminal', '終端機')
   await createNode(w, ann.session, other, 'app', '機密')
   from.project = other
   const refused = await git('ls-remote')

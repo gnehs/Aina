@@ -87,7 +87,6 @@ beforeAll(async () => {
   w.grant(vi, project, 'view', ann)
   agent = w.agent(ann, '小幫手')
   trips = await createNode(w, ann.session, project, 'database', '行程')
-  await createNode(w, ann.session, project, 'terminal', '終端機')
   page = await createNode(w, ann.session, project, 'app', '相簿')
   const repo = await checkout(s, project, w.agentToken(agent))
   const app = await overview(w, ann.session, project, page)

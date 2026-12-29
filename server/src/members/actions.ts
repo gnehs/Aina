@@ -2,8 +2,10 @@
  * Who works in a project (spec §11). People only: none of these is an MCP tool, so an agent can never
  * add people, change roles, or let itself in. Changing members needs the owner; seeing them, any member.
  */
+
 import { defineAction } from '../actions/define'
 import { agentAccesses } from '../core/access'
+import { builtInTools } from '../core/built-in-tools'
 import { idPrefix } from '../core/ids'
 import { ProjectIdSchema, UserIdSchema, UsernameSchema, z } from '../core/schema'
 import { text } from '../core/text'
@@ -135,6 +137,21 @@ export const setMemberAgents = defineAction({
   input: z.object({ projectId: ProjectIdSchema, allowed: z.boolean() }),
   example: { projectId: exampleProject, allowed: true },
   run: (ctx, input) => ctx.services.members.setMemberAgents(ctx.handle, ctx.meta, input.allowed),
+})
+
+export const setAgentTool = defineAction({
+  name: 'members.set_agent_tool',
+  summary: text.actions.setAgentTool,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'platform',
+  mode: 'manage',
+  role: 'owner',
+  mutates: true,
+  input: z.object({ projectId: ProjectIdSchema, tool: z.enum(builtInTools), allowed: z.boolean() }),
+  example: { projectId: exampleProject, tool: 'terminal', allowed: false },
+  run: (ctx, input) => ctx.services.members.setAgentTool(ctx.handle, ctx.meta, input.tool, input.allowed),
 })
 
 export const memberNotices = defineAction({

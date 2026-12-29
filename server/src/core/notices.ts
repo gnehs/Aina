@@ -39,13 +39,12 @@ type AppNode = { readonly nodeId: NodeId; readonly title: string; readonly icon:
 /** Something that waits for this person. It is gone once it is handled. */
 export type WaitingNotice = { readonly projectId: ProjectId } & (
   | {
-      /** A request in the person's browser. `nodeId` null: the project shows none in its tree. */
+      /** A request in the person's browser. */
       readonly what: 'browser'
       readonly id: string
       readonly kind: 'approval' | 'help'
       readonly agent: AgentFace
       readonly message: string
-      readonly nodeId: string | null
     }
   | ({ readonly what: 'publish_asked' } & AppNode)
   | ({ readonly what: 'connection'; readonly connection: string } & AppNode)

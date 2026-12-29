@@ -199,7 +199,7 @@ export function fakeProgram() {
 
 export type FakeProgram = ReturnType<typeof fakeProgram>
 
-export async function desk(over: { node?: boolean; in?: (program: FakeProgram) => World } = {}) {
+export async function desk(over: { in?: (program: FakeProgram) => World } = {}) {
   const program = fakeProgram()
   const w = over.in?.(program) ?? createWorld(undefined, { terminalLink: program.connect })
   const ann = w.user('小安', { admin: true })
@@ -208,20 +208,12 @@ export async function desk(over: { node?: boolean; in?: (program: FakeProgram) =
   const project = await w.createProject(ann)
   w.grant(bob, project, 'develop', ann)
   w.grant(cat, project, 'use', ann)
-  let nodeId = ''
-  if (over.node !== false) {
-    const { basis } = await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: project })
-    const made = { projectId: project, basis, parentId: null, kind: 'terminal', title: '終端機' }
-    nodeId = (await w.ok<{ id: string }>(ann.session, 'tree.create_node', made)).id
-  }
   await w.ok(ann.session, 'members.set_member_agents', { projectId: project, allowed: true })
   const agent = w.agent(bob, 'Rakazo')
   const session = w.agentSession(agent)
-  /** The terminal's place in the tree, taken away or put back. */
-  const node = async (what: 'delete' | 'restore') => {
-    const { basis } = await w.ok<Tree>(bob.session, 'projects.get', { projectId: project })
-    return w.ok(bob.session, `tree.${what}_node`, { projectId: project, basis, nodeId })
-  }
+  /** The owner's switch for whether AI agents may use the terminal. */
+  const agentsMay = (allowed: boolean) =>
+    w.ok(ann.session, 'members.set_agent_tool', { projectId: project, tool: 'terminal', allowed })
   const act = <T = Report>(action: string, input: Record<string, unknown> = {}) =>
     w.invoke(session, action, { projectId: project, ...input }) as Promise<Outcome<T>>
   const run = (command: string, input: Record<string, unknown> = {}) =>
@@ -231,9 +223,8 @@ export async function desk(over: { node?: boolean; in?: (program: FakeProgram) =
   const state = (who: TestUser) => w.ok<State>(who.session, 'terminal.state', { projectId: project })
   const history = (who: { session: TestUser['session'] }) =>
     everyChange(w, who.session, project) as Promise<{ changes: Change[] }>
-  return { w, program, ann, bob, cat, project, agent, session, act, run, as, state, history, node }
+  return { w, program, ann, bob, cat, project, agent, session, act, run, as, state, history, agentsMay }
 }
-export type Tree = { basis: number }
 export type Report = {
   id: string
   output: string

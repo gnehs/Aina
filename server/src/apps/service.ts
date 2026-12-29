@@ -117,7 +117,6 @@ export type Say = (line: string) => void
 export type PushResult = { readonly ok: true } | { readonly ok: false; readonly why: string }
 
 const folderOf = (app: AppRow) => `apps/${app.dir}`
-const hasTerminal = (view: ReadView) => view.nodes().some((n) => n.kind === 'terminal')
 const headOf = (view: Pick<ReadView, 'get'>) => view.get(appRepoTable, { branch: mainBranch })?.head ?? null
 
 /** `檔案:行:欄 說明`, the way compilers write it, so an agent goes straight to the place. */
@@ -676,6 +675,8 @@ export function createApps(deps: AppDeps) {
       const app = appOf(view, nodeId)
       settle(h, app)
       const store = storeOf(h)
+      /** Whether the caller can run commands in the project's terminal. */
+      const commands = here && (session.actor.kind !== 'agent' || gate.agentsMayUse(h.project.id, 'terminal'))
       const ready = builds.ready(store, nodeId)
       /** To someone it is not open to, an app looks as if nothing of it were live. */
       const opens = memberOpens(aina.apps.access(nodeId), h.role)
@@ -714,12 +715,10 @@ export function createApps(deps: AppDeps) {
         repo: `${deps.siteUrl()}/git/${h.project.id}.git`,
         branch: mainBranch,
         folder: folderOf(app),
-        howTo: t.howTo(folderOf(app), here),
+        howTo: t.howTo(folderOf(app), commands),
         /** Where the app shows as it is being written, once `aina-dev` runs in its folder. */
         devUrl:
-          here && atLeast(h.role, 'develop') && hasTerminal(view)
-            ? `${deps.siteUrl()}${pathOf({ label, at: { kind: 'dev' } })}`
-            : null,
+          commands && atLeast(h.role, 'develop') ? `${deps.siteUrl()}${pathOf({ label, at: { kind: 'dev' } })}` : null,
         /** Where its files are in the library now. People move and rename it, so the code never names it. */
         filesFolder: view.folderOfApp(nodeId),
         head: headOf(view),
@@ -1274,7 +1273,6 @@ export function createApps(deps: AppDeps) {
     if (!h.ok || (live && !memberOpens(aina.apps.access(host.nodeId), h.value.role))) return null
     // Once for all of it: it goes through every node, and a page in development asks for hundreds of files.
     const view = h.value.view()
-    if (at.kind === 'dev' && !hasTerminal(view)) return null
     const newest = at.kind === 'dev' ? builds.ready(storeOf(h.value), host.nodeId)[0] : null
     if (newest === undefined) return null
     const number = at.kind === 'preview' ? at.number : (newest?.number ?? null)

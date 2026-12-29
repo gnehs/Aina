@@ -63,8 +63,6 @@ describe.skipIf(process.platform !== 'darwin')('terminal, end to end', () => {
     const b = w.user('阿寶')
     const project = await w.createProject(a)
     w.grant(b, project, 'develop', a)
-    const node = { projectId: project, basis: 0, parentId: null, kind: 'terminal', title: '終端機' }
-    await w.ok(a.session, 'tree.create_node', node)
     const token = w.agentToken(w.agent(a, 'Rakazo'))
     ids = { project, token, ann: w.login(a.id), bob: w.login(b.id), bobId: b.id }
     w.close()

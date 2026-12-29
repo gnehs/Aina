@@ -1,4 +1,5 @@
 import { defineAction } from '../actions/define'
+import { formerToolsTable } from '../core/built-in-tools'
 import type { NodeId } from '../core/ids'
 import { IconSchema, ProjectIdSchema, SectionIdSchema, TitleSchema, z } from '../core/schema'
 import { sampleKinds } from '../core/starters'
@@ -154,6 +155,23 @@ export const getProject = defineAction({
       }
     }),
   }),
+})
+
+/**
+ * The nodes the tree had of the terminal and the browser before every project had them (docs/decisions/84), so
+ * that their old addresses still lead somewhere.
+ */
+export const formerTools = defineAction({
+  name: 'projects.former_tools',
+  summary: text.actions.formerTools,
+  mcp: null,
+  humanOnly: true,
+  scope: 'project',
+  effect: 'read',
+  role: 'view',
+  input: z.object({ projectId: ProjectIdSchema }),
+  example: { projectId: 'prj_01JEXAMPLE0000000000000000' },
+  run: (view) => ({ nodes: view.list(formerToolsTable, {}).map(({ id, kind }) => ({ id, tool: kind })) }),
 })
 
 export const retireProject = defineAction({

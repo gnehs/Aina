@@ -52,9 +52,9 @@ const terminal = {
   /** What a refused connection reads, so the agent knows whom to ask for what. */
   refused: {
     not_listed: (host: string) =>
-      `Commands in this project can’t connect to ${host}. If you need it, ask the project owner to add ${host} to “Allowed sites” in the terminal node\n`,
+      `Commands in this project can’t connect to ${host}. If you need it, ask the project owner to add ${host} to “Allowed sites” in the terminal\n`,
     not_opened: (host: string) =>
-      `Can’t connect to ${host}: it’s an internal address. An admin first has to allow it for the terminal in Settings, and then the project owner has to allow it in the terminal node\n`,
+      `Can’t connect to ${host}: it’s an internal address. An admin first has to allow it for the terminal in Settings, and then the project owner has to allow it in the terminal\n`,
     aina: () => 'Aina can’t be reached from the terminal. Use Aina’s tools to read and write data\n',
     never: (host: string) =>
       `Can’t connect to ${host}: it’s the server itself, its container network, or an address that is never allowed\n`,

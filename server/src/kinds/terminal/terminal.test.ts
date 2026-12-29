@@ -42,10 +42,28 @@ describe('who may use the terminal', () => {
     w.close()
   })
 
-  test('without a node in the tree an agent is told to make one', async () => {
-    const { w, run, program } = await desk({ node: false })
-    expect(messageOf(await run('ls'))).toContain('create_node')
-    expect(program.calls.some((c) => c.name === 'run')).toBe(false)
+  test('turned off by the owner for AI agents: they are told so, and people go on using it', async () => {
+    const { w, run, act, as, state, bob, program, agentsMay } = await desk()
+    const { id } = valueIn(await run('sleep 60'))
+    const shell = valueIn(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })) as { id: string }
+    await agentsMay(false)
+    for (const r of [
+      await run('ls'),
+      await act('terminal.check', { id }),
+      await act('terminal.read_file', { path: 'a' }),
+      await act('terminal.write_file', { path: 'a', content: '', reason: '測試' }),
+      await act('terminal.edit_file', { path: 'a', oldText: 'a', newText: 'b', reason: '測試' }),
+      await act('terminal.copy_file', { to: 'library', path: 'a', reason: '測試' }),
+    ]) {
+      expect(messageOf(r)).toContain('AI 夥伴可以使用終端機')
+    }
+    expect(program.calls.filter((c) => c.name === 'run')).toHaveLength(1)
+    await until(() => program.stopped().includes(id))
+    await someSweeps()
+    expect(program.stopped()).not.toContain(shell.id)
+    expect(program.calls.some((c) => c.name === 'stop_project')).toBe(false)
+    expect((await state(bob)).inside).not.toBeNull()
+    expect(codeOf(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 }))).toBe('ok')
     w.close()
   })
 
@@ -124,7 +142,6 @@ describe('pausing', () => {
 
 describe('what a project runs ends with', () => {
   const ends: Record<string, (d: Awaited<ReturnType<typeof desk>>) => unknown> = {
-    'its place in the tree': ({ node }) => node('delete'),
     'the project itself': ({ w, ann, project }) => w.ok(ann.session, 'projects.retire', { projectId: project }),
   }
   for (const [what, end] of Object.entries(ends)) {
@@ -160,19 +177,15 @@ describe('what a project runs ends with', () => {
     w.close()
   })
 
-  test('and once its place is back, everything works as before', async () => {
-    const { w, run, as, bob, program, node } = await desk()
-    await run('sleep 60')
-    await node('delete')
-    expect(messageOf(await run('ls'))).toContain('create_node')
-    expect(codeOf(await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 }))).toBe('not_allowed')
-    await until(() => program.calls.some((c) => c.name === 'stop_project'))
-    await node('restore')
+  test('and turned on again for AI agents, everything works as before', async () => {
+    const { w, run, as, bob, program, agentsMay } = await desk()
+    const first = valueIn(await run('sleep 60'))
+    await agentsMay(false)
+    await until(() => program.stopped().includes(first.id))
+    await agentsMay(true)
     const { id } = valueIn(await run('sleep 60'))
     await as(bob, 'terminal.open_shell', { cols: 80, rows: 24 })
-    const stops = program.calls.filter((c) => c.name === 'stop_project').length
     await someSweeps()
-    expect(program.calls.filter((c) => c.name === 'stop_project').length).toBe(stops)
     expect(program.stopped()).not.toContain(id)
     w.close()
   })
@@ -188,7 +201,7 @@ describe('losing the right to it while the program is busy', () => {
     'its person made the project private': ({ w, project, bob }) => w.letAgents(bob, project, 'private'),
     'the owner made the project private': ({ w, project, ann }) => w.letAgents(ann, project, 'private'),
     'no token': ({ w, bob, agent }) => w.ok(bob.session, 'agents.revoke', { agentId: agent.id }),
-    'no node': ({ node }) => node('delete'),
+    'the owner turned it off for AI agents': ({ agentsMay }) => agentsMay(false),
   }
   const calls: Record<string, { at: RequestName; make: (d: Desk, id: string) => Promise<Outcome<unknown>> }> = {
     run_command: { at: 'wait', make: ({ run }) => run('cat secret') },

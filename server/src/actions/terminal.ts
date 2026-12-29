@@ -533,8 +533,7 @@ export function createTerminal(deps: TerminalDeps) {
       new Response(said, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } })
     if (tag.seal !== sealOf(projectId, tag) || !tag.grantee) return refused(text.apps.git.notFound, 404)
     if (tag.agent && aina.terminal.paused(tag.agent, projectId)) return refused(`${text.terminal.rules.paused}\n`, 403)
-    const may = gate.holds(partyOf(tag), projectId, 'develop') && gate.hasNode(projectId, 'terminal')
-    return may ? tag.grantee : refused(text.apps.git.notFound, 404)
+    return mayRun(tag, projectId) ? tag.grantee : refused(text.apps.git.notFound, 404)
   }
 
   /**
@@ -783,6 +782,13 @@ export function createTerminal(deps: TerminalDeps) {
   const partyOf = (tag: Tag): Party =>
     tag.agent ? anyToken({ id: tag.agent, owner: tag.user }) : { kind: 'human', userId: tag.user }
 
+  /**
+   * Whether what was started for `tag` may run here now: whoever asked for it still develops the project,
+   * and for an AI agent the owner still lets agents use the terminal.
+   */
+  const mayRun = (tag: Tag, projectId: ProjectId): boolean =>
+    gate.holds(partyOf(tag), projectId, 'develop') && (!tag.agent || gate.agentsMayUse(projectId, 'terminal'))
+
   type AgentHandle = Handle<'write', 'develop'>
   /** What an agent's call works with. Everything it waits for goes through `step` or `settled`. */
   type Call = {
@@ -805,7 +811,7 @@ export function createTerminal(deps: TerminalDeps) {
     const still = () => {
       const now = openedAgain(h)
       if (aina.terminal.paused(agentId, h.project.id)) fail.notAllowed(text.terminal.rules.paused)
-      if (!terminalNode(now)) fail.notAllowed(text.terminal.rules.noNode)
+      if (!gate.agentsMayUse(h.project.id, 'terminal')) fail.notAllowed(text.terminal.rules.off)
       return now
     }
     const settled: Call['settled'] = async (waiting) => {
@@ -1131,8 +1137,7 @@ export function createTerminal(deps: TerminalDeps) {
       const problem = await check()
       if (problem) fail.notAllowed(text.terminal.notReady[problem])
       await load(desk)
-      // Without its place in the tree nobody would see it, and it would be stopped at once.
-      if (!terminalNode(openedAgain(h))) fail.notAllowed(text.terminal.rules.noNodeForPeople)
+      openedAgain(h)
       const who = { project: desk.projectId, tag: tagFor(h, meta, userId, null), author: authorOf(userId, null) }
       const head = await deps.repo(h)
       if (head !== undefined) {
@@ -1217,7 +1222,7 @@ export function createTerminal(deps: TerminalDeps) {
         offered: link !== null && !isOff(),
         projects: gate.readable(session).flatMap((h) => {
           const { running } = outline(desks.get(h.project.id), seen)
-          return running.length ? [{ projectId: h.project.id, nodeId: terminalNode(h)?.id ?? null, running }] : []
+          return running.length ? [{ projectId: h.project.id, running }] : []
         }),
       }
     },
@@ -1365,14 +1370,14 @@ export function createTerminal(deps: TerminalDeps) {
     if (running.length || desk.usage.memoryMb > 0) {
       const project = aina.project(projectId)
       // What nobody can see, nobody can stop.
-      if (!project || project.lifecycle === 'retired' || !gate.hasNode(projectId, 'terminal')) {
+      if (!project || project.lifecycle === 'retired') {
         void quietly(link?.ask('stop_project', { project: projectId }))
         return
       }
     }
     for (const { info, tag } of running) {
       const login = tag.grantee === null || deps.resume(tag.grantee) !== null
-      if (login && gate.holds(partyOf(tag), projectId, 'develop')) continue
+      if (login && mayRun(tag, projectId)) continue
       void quietly(link?.ask('stop', { project: projectId, id: info.id }))
     }
     if ((desk.viewers.size || running.length) && !desk.loaded) {
@@ -1477,12 +1482,6 @@ export function createTerminal(deps: TerminalDeps) {
     },
   }
 }
-
-const terminalNode = (h: Handle) =>
-  h
-    .view()
-    .nodes()
-    .find((n) => n.kind === 'terminal')
 
 /** Reading another encoding as UTF-8 loses what it held, and writing that back would lose it for good. */
 function textIn(path: string, bytes: Buffer): string {

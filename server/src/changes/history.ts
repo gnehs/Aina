@@ -1,5 +1,6 @@
 import { atLeast } from '../core/access'
 import type { ActorSnapshot, Via } from '../core/actor'
+import { isBuiltInTool } from '../core/built-in-tools'
 import { type Audience, type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
 import type { ChangeId, NodeId } from '../core/ids'
@@ -284,8 +285,15 @@ export function undo(
       ? log.all<{ id: ChangeId }>("SELECT id FROM changes WHERE id = ? AND kind = 'content'", [target.changeId])
       : log.all<{ id: ChangeId }>("SELECT id FROM changes WHERE group_id = ? AND kind = 'content'", [target.groupId])
   ).map((r) => r.id)
-  const rows = historyView(h).rows(ids)
-  if (rows.length === 0) fail.notFound()
+  const seen = historyView(h).rows(ids)
+  if (seen.length === 0) fail.notFound()
+  // What was done to the node of a terminal or a browser, from before they were built in, is left as it is.
+  const rows = seen.filter((r) => {
+    if (r.tbl !== nodesTable.name) return true
+    const row = parse<{ kind: string }>(r.after) ?? parse<{ kind: string }>(r.before)
+    return !isBuiltInTool(row?.kind ?? '')
+  })
+  if (rows.length === 0) fail.notAllowed(text.rules.builtInTool)
   const undone = ids.filter((id) => rows.some((r) => r.change_id === id))
   const shown = rowsFor(h, tables)
   // The title of a row's document is a cell of the row, written again from there (decision 81).
