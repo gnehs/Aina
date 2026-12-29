@@ -150,7 +150,8 @@ export function passedIn(run: { report: string; printed: string; code: number | 
   let at = ''
   const lines = Bun.stripANSI(run.printed).split('\n')
   for (const line of lines) {
-    at = line.match(/^(\S+\.test\.tsx?):$/)?.[1] ?? at
+    // On GitHub each file is a group of its own.
+    at = line.match(/^(?:::group::)?(\S+\.test\.tsx?):$/)?.[1] ?? at
     if (line === '# Unhandled error between tests') threw.push(at)
   }
   const said = (what: RegExp) => Number(lines.findLast((l) => what.test(l))?.match(/\d+/)?.[0] ?? 0)
