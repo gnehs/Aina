@@ -35,7 +35,6 @@ import type { BrowserLogEntry, BrowserLogKind, BrowserState } from '../core/brow
 import type { FindStep, Found, SiteChange, Under } from '../core/browse-view'
 import { Abort, fail } from '../core/errors'
 import type { AgentId, FileId, ProjectId, SecretId, UserId } from '../core/ids'
-import { createKept } from '../core/kept'
 import type { HangUp } from '../core/live'
 import {
   judged,
@@ -330,19 +329,6 @@ export type BrowserDeps = {
 }
 export type NotReady = keyof typeof text.browser.notReady
 
-/** What a card on the project's page shows of the caller's own browser. */
-export type BrowserPreview =
-  | { readonly unchanged: true; readonly mark: string }
-  | {
-      readonly unchanged: false
-      readonly mark: string
-      /** A data address. null: they were never shown one, or its tab is closed. */
-      readonly picture: string | null
-      readonly tabs: readonly { readonly title: string; readonly icon: string | null }[]
-    }
-const noPreview: BrowserPreview = { unchanged: false, mark: '', picture: null, tabs: [] }
-const previewTabs = 4
-
 const hostOf = (url: string): string | null => (URL.canParse(url) ? new URL(url).host || null : null)
 
 /** Parts of an address that let anyone who has them in: kept from the agent and from the record. */
@@ -394,12 +380,6 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   const appTabs = createAppTabs({ ...deps, browsing })
-  /** The last picture each person was shown of their own browser, by profile. */
-  const shots = createKept<{ readonly tab: TabId; readonly jpeg: Buffer; readonly n: number }>(
-    { each: 2 * 1024 * 1024, all: 48 * 1024 * 1024 },
-    (s) => s.jpeg.length,
-  )
-  let shown = 0
   const reached = deps.connect(
     (e, body) => onEvent(e, body),
     () => {
@@ -447,7 +427,6 @@ export function createBrowser(deps: BrowserDeps) {
       if (isOff()) return
       why = 'off'
       graphics = null
-      shots.clear()
       link.rest()
       for (const desk of desks.values()) {
         desk.running = false
@@ -629,8 +608,6 @@ export function createBrowser(deps: BrowserDeps) {
         // A browser program from before there were two sizes does not say.
         const dots = e.value.dots === 2 ? 2 : 1
         // Only tabs someone watches send pictures.
-        // Copied: what came from the program may be a view of a much larger piece.
-        if (desk.viewers.size) shots.put(desk.key, { tab: e.value.tab, jpeg: Buffer.from(body), n: ++shown })
         const { tab, width, height } = e.value
         const counts = dots === 1 || !lightFor(desk, tab)
         for (const v of desk.viewers) {
@@ -673,9 +650,6 @@ export function createBrowser(deps: BrowserDeps) {
     desk.current = true
     const open = new Set(now.tabs.map((t) => t.id))
     for (const lane of desk.lanes.values()) stopReading(lane, open)
-    // A picture of a tab that is closed is not shown again.
-    const shot = shots.get(desk.key)
-    if (shot && !now.tabs.some((t) => t.id === shot.tab)) shots.drop(desk.key)
     appTabs.listed(desk.key, new Set(now.tabs.flatMap((t) => t.app ?? [])), now.running)
     changed(desk)
     const left = agentsWithTabs(desk)
@@ -1336,30 +1310,6 @@ export function createBrowser(deps: BrowserDeps) {
   }
 
   const personSide = {
-    /** Starts no browser and takes no new picture: what was last seen, or else what its tabs are called. */
-    async preview(h: Handle, have: string | null): Promise<BrowserPreview> {
-      const { actor } = h.session
-      const grantee = granteeOf(h.session)
-      if (actor.kind !== 'human' || !grantee) return fail.notFound()
-      if (await check()) return noPreview
-      const desk = deskOf(actor.userId, h.project.id)
-      if (!desk.tabs.length) await loadTabs(desk)
-      // Asking took time: whether they still may is asked again.
-      const session = deps.resume(grantee)
-      if (!session || !gate.open(session, h.project.id, { mode: 'read', role: 'view' }).ok) return fail.notFound()
-      const shot = shots.get(desk.key)
-      const tabs = desk.tabs
-        .flatMap((t) => {
-          const title = t.title || hostOf(t.url)
-          return title ? [{ title, icon: t.icon }] : []
-        })
-        .slice(0, previewTabs)
-      const mark = String(Bun.hash(JSON.stringify([shot?.n ?? null, tabs])))
-      if (mark === have) return { unchanged: true, mark }
-      const picture = shot && `data:image/jpeg;base64,${shot.jpeg.toString('base64')}`
-      return { unchanged: false, mark, picture, tabs }
-    },
-
     async state(h: Handle) {
       const desk = mine(h)
       const problem = await check()
@@ -1502,10 +1452,8 @@ export function createBrowser(deps: BrowserDeps) {
         for (const a of lane.approvals.values()) if (isWaiting(a)) a.state = 'expired'
         stopReading(lane)
       }
-      shots.drop(desk.key)
       await ask('wipe', { profile: desk.key })
       // One may have arrived while it closed.
-      shots.drop(desk.key)
       note(desk, null, 'wiped')
       return {}
     },
@@ -1828,7 +1776,6 @@ export function createBrowser(deps: BrowserDeps) {
     for (const desk of desks.values()) {
       const person = { kind: 'human', userId: desk.userId } as const
       if (!gate.holds(person, desk.projectId, 'view')) {
-        shots.drop(desk.key)
         for (const id of [...desk.lanes.keys()]) void dropLane(desk, id)
         for (const v of [...desk.viewers]) v.sink.end('not_allowed')
         if (desk.running) void quietly(link?.ask('sleep', { profile: desk.key }))
@@ -1870,7 +1817,6 @@ export function createBrowser(deps: BrowserDeps) {
         const ended = await link.ask('wipe', { profile: `${userId}/${projectId}` }).then(() => true, isGone)
         if (!ended) continue
         rmSync(join(root, projectId), { recursive: true, force: true })
-        shots.drop(`${userId}/${projectId}`)
         desks.delete(`${userId}/${projectId}`)
       }
     }
@@ -1886,7 +1832,6 @@ export function createBrowser(deps: BrowserDeps) {
     }
     await tidy()
     for (const desk of gone) {
-      shots.drop(desk.key)
       desks.delete(desk.key)
     }
   }
@@ -1912,7 +1857,6 @@ export function createBrowser(deps: BrowserDeps) {
       clearInterval(judging)
       if (timer) clearInterval(timer)
       for (const d of desks.values()) d.viewers.clear()
-      shots.clear()
       desks.clear()
     },
     async stop() {

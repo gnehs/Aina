@@ -2367,7 +2367,6 @@ ${lines}`,
         'Change a text file in the working folder: replace oldText with newText. oldText has to match the file exactly (including spaces and line breaks) and appear only once.',
       copyFile:
         'Copy a file between Files and the working folder. With to: terminal, the file fileId in Files is put into the working folder, in files/ if you don’t give path. With to: library, path in the working folder is saved to Files. folder and name can set its place and name, and a file with the same name gets a new version.',
-      preview: 'For the web app: the last lines of the terminal for its card on the project’s home page.',
       state:
         'For the web app: the current state of this project’s terminal: commands, allowed sites, blocked connections and usage.',
       openShell: 'For the web app: open a shell of your own.',
@@ -2515,8 +2514,6 @@ ${lines}`,
         'Ask your user to take over, for example to sign in, enter a verification code or do a human verification, or when you’re stuck. message says in one sentence what they should do. It waits until your user hands back or time runs out (waitSeconds, at most 50 seconds). If it returns waiting, call it again with the same contents to keep waiting. While your user has taken over, you can’t see the screen or do anything in it.',
       requestApproval:
         'Ask your user to approve a button that sends something, such as paying, submitting, publishing or deleting. Also asks whether hidden fields of the password manager may be filled in on a new site: give tab, ref (the field to fill in) and secretId. Once approved, use fill without approvalId. Also asks to read a website’s responses: give tab and request (an id from network). The yes covers only this tab and that website, until the tab is closed. For a button, give tab and ref, what (one sentence that says what will happen), target (who or what it concerns) and amount (the amount of money). Your user sees what you wrote next to the button’s actual text and website. An approval works once, for 10 minutes, and stops working if the page or what was filled in changes. It waits until your user decides or time runs out. If it returns waiting, call it again with approvalId to keep waiting. After it returns approved, do the same action on the same ref with browser_act, and include approvalId.',
-      preview:
-        'For the web app: the last screen and the tabs of the person’s own browser, for its card on the project’s home page.',
       state:
         'For the web app: the current state of this project’s browser: tabs, the state of each agent, what is waiting for someone, and the activity.',
       control: 'For the web app: pause, resume, take over, hand back, or close an agent’s tabs.',
