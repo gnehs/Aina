@@ -9,7 +9,7 @@
 | 指令 | 做什麼 |
 |---|---|
 | `bun install` | 安裝依賴。版本全部鎖定，不要改成範圍 |
-| `bun run test --release` | 後端所有測試（`server/`，用真的 SQLite 檔，不啟動 HTTP），再跑不需要瀏覽器的測試（`web/`、`ui/`、`sdk/`）。發佈前才跑整套，沒加 `--release` 會直接拒絕並說該跑什麼。平常在 `server/`、`web/` 等資料夾裡用 `bun test <檔案>` 跑相關的 |
+| `bun run test --release` | 後端所有測試（`server/`，用真的 SQLite 檔，不啟動 HTTP），再跑不需要瀏覽器的測試（`web/`、`ui/`、`sdk/`）。發佈前才跑整套，沒加 `--release` 會直接拒絕並說該跑什麼。當天通過、之後看得到的檔案都沒變的測試檔不會重跑，加 `--fresh` 全部重跑。平常在 `server/`、`web/` 等資料夾裡用 `bun test <檔案>` 跑相關的 |
 | `bun run typecheck` | `server/`、`sdk/`、`ui/` 和 `web/` 的型別檢查（TypeScript strict） |
 | `bun run lint` | Biome：格式和 lint。`bunx biome check --write .` 自動修 |
 | `bun run build:web` | 建置前端到 `web/dist`，`server/src/main.ts` 會直接提供這些檔案 |
@@ -153,7 +153,7 @@ AI 夥伴讀的是 `skills/`、`server/src/apps/agents-guide.md`（repo 的 `AGE
 1. 讀完上一個正式版之後的每個 commit，包括內文：`git log --format='--- %h %s%n%b' <上一版>..HEAD`。
 2. 寫兩份，檔名都是版本，不加 `v`，例如 `0.2.0.md`：英文放 `docs/releases/`，台灣繁體中文放 `docs/releases/zh-TW/`。兩份寫一樣的事，缺一份就不發佈。Release 上先看到英文，繁體中文可以展開。英文從 `## Highlights` 開始，中文從 `## 更新重點` 開始，只寫使用者會注意到的：新功能、修正、變快和拿掉的東西。升級後要動手處理的，或會失去資料的，另外放在最前面的 `## Before you upgrade` 和 `## 升級前請注意`。CI、文件、測試和重構不寫。怎麼升級和完整改動的連結會自動接在後面，不用寫。
 3. 把根目錄 `package.json` 的 `version` 改成這一版（不加 `v`）並 commit。Aina 的「關於」頁顯示的就是它，`release-notes.sh` 看到它和標籤不一樣會擋下來，而且它看的是 commit 裡的檔案。
-4. 跑整套檢查，全部要過：`bun run typecheck`、`bun run lint`、`bun run test --release`、`bun run --cwd web verify`、`bun run --cwd server test:terminal` 和 `bun run --cwd server test:confined`。平常沒有人跑整套，所以要留時間修。
+4. 跑整套檢查，全部要過：`bun run typecheck`、`bun run lint`、`bun run test --release`、`bun run --cwd web verify`、`bun run --cwd server test:terminal` 和 `bun run --cwd server test:confined`。平常沒有人跑整套，所以要留時間修。修好後重跑同一個指令，`bun run test --release` 只跑受影響的測試檔。
 5. 用 `deploy/release-notes.sh v<版本> HEAD` 預覽，給使用者看過，同意後才 commit，標籤打在那個 commit 上。
 6. 使用者要求時才推，而且一次只推一個標籤：`git push origin v<版本>`。不要用 `git push --tags`：本機有很多不是版本的標籤，而且一次推超過三個標籤，GitHub 不會啟動任何 workflow。
 
