@@ -1,21 +1,21 @@
 /** What Aina fills in for an agent, and that the agent never gets to see it, with a real Chromium and local websites. */
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { test as bunTest, describe, expect } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { sideBySide } from '../testing/side-by-side'
 import { createContents } from './contents'
 import type { DevtoolsWant } from './devtools-types'
 import { findChromium } from './launch'
-import { createLink, type Link } from './link'
+import { createLink } from './link'
 import type { ActResult, Requests } from './protocol'
 
-setDefaultTimeout(30_000)
 const word = '〔藏〕'
 
 describe('what is taken out of a text', () => {
   const contents = createContents(word)
   for (const c of ['P12345678', 'a&b "c"', '1234', '907']) contents.add(c)
-  test('a content in any case, spaced out, or as an address, JSON and a form write it', () => {
+  bunTest('a content in any case, spaced out, or as an address, JSON and a form write it', () => {
     for (const said of [
       'P12345678',
       'p12345678',
@@ -27,17 +27,17 @@ describe('what is taken out of a text', () => {
     ])
       expect([said, contents.redact(`前 ${said} 後`)]).toEqual([said, `前 ${word} 後`])
   })
-  test('a short one only where it is all a field holds', () => {
+  bunTest('a short one only where it is all a field holds', () => {
     expect(contents.redact('907 號')).toBe('907 號')
     expect([contents.is('907'), contents.is('9070'), contents.is('')]).toEqual([true, false, false])
     expect(contents.redact('1 2 3 4')).toBe('1 2 3 4')
   })
-  test('what is left of it where a name was cut', () => {
+  bunTest('what is left of it where a name was cut', () => {
     expect(contents.redactCut('護照 P1234', 8)).toBe(`護照 ${word}`)
     expect(contents.redactCut('護照 P1234 12341', 14)).toBe(`護照 P${word} ${word}${word}`)
     expect(contents.redactCut('護照 P123', 120)).toBe('護照 P123')
   })
-  test('nothing once it is forgotten', () => {
+  bunTest('nothing once it is forgotten', () => {
     const some = createContents(word)
     some.add('P12345678')
     some.clear()
@@ -48,9 +48,11 @@ describe('what is taken out of a text', () => {
 
 const exe = findChromium(process.env.AINA_CHROMIUM ?? null)
 
-describe.skipIf(!exe)('filling in', () => {
-  const style =
-    '<style>*{caret-color:transparent} body{font:20px/1.5 monospace;margin:16px} input,select{font:inherit;width:300px}</style>'
+const style =
+  '<style>*{caret-color:transparent} body{font:20px/1.5 monospace;margin:16px} input,select{font:inherit;width:300px}</style>'
+
+/** A browser program with a website of its own. */
+function setUp() {
   const pages: Record<string, string> = {}
   const site = Bun.serve({
     port: 0,
@@ -69,62 +71,75 @@ describe.skipIf(!exe)('filling in', () => {
   const home = `http://localhost:${site.port}`
   const other = `http://other.localhost:${site.port}`
   const dir = mkdtempSync(join(tmpdir(), 'aina-fill-test-'))
-  let link: Link
-  const start = () =>
-    createLink(
-      {
-        socket: null,
-        ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
-        users: join(dir, 'users'),
-        told: () => ({ set: {}, origins: 'https://aina.test' }),
-        env: {
-          ...process.env,
-          NO_PROXY: '*',
-          AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},other.localhost:${site.port}`,
-        },
+  const link = createLink(
+    {
+      socket: null,
+      ownSocket: join(mkdtempSync(join(tmpdir(), 'ab-')), 'b.sock'),
+      users: join(dir, 'users'),
+      told: () => ({ set: {}, origins: 'https://aina.test' }),
+      env: {
+        ...process.env,
+        NO_PROXY: '*',
+        AINA_BROWSER_ALLOW_PRIVATE: `localhost:${site.port},other.localhost:${site.port}`,
       },
-      () => undefined,
-    )
-  beforeAll(() => {
-    link = start()
-  })
-  afterAll(async () => {
+    },
+    () => undefined,
+  )
+  const profile = 'u_one/p_one'
+
+  /** Two of them work beside each other, each in tabs of its own. */
+  function agent(lane: string) {
+    const at = { profile, lane }
+    const open = async (html: string, more: Record<string, string> = {}) => {
+      Object.assign(pages, { '/': html, ...more })
+      return (await link.ask('navigate', { ...at, tab: null, url: home })).value.id
+    }
+    const read = async (tab: string) => (await link.ask('read', { ...at, tab, from: 0, limit: 50_000 })).value.text
+    const ref = async (tab: string, like: string) => {
+      const text = await read(tab)
+      const found = text.split('\n').find((l) => l.includes(like) && /\[e\d+\]/.test(l))
+      return found?.match(/\[(e\d+)\]/)?.[1] ?? expect.unreachable(`no ${like} in\n${text}`)
+    }
+    const act = async (tab: string, action: Requests['act']['in']['action']): Promise<ActResult> =>
+      (await link.ask('act', { ...at, tab, action, pass: null })).value
+    const fill = async (tab: string, like: string, text: string, more: { hidden?: boolean; origin?: string } = {}) =>
+      act(tab, { type: 'fill', ref: await ref(tab, like), text, hidden: true, origin: home, ...more })
+    const shot = async (tab: string) => (await link.ask('screenshot', { ...at, tab })).body
+    const inspect = async (tab: string, like: string) =>
+      (await link.ask('inspect', { ...at, tab, ref: await ref(tab, like) })).value
+    return { at, open, read, ref, act, fill, shot, inspect }
+  }
+  const one = agent('a_one')
+  const two = agent('a_two')
+
+  // What was filled in stays hidden until then, and is not to hide anything in the next test.
+  const tidy = () => link.ask('wipe', { profile })
+  const end = async () => {
     await link.stop()
     await site.stop(true)
     rmSync(dir, { recursive: true, force: true })
-  })
+  }
+  return { ...one, two, link, home, other, tidy, end }
+}
+const { test } = sideBySide(setUp)
 
-  let n = 0
-  const at = { profile: 'u_one/p_one', lane: 'a_one' }
-  const open = async (html: string, more: Record<string, string> = {}, anew = true) => {
-    Object.assign(pages, { '/': html, ...more })
-    // What was filled in before is not to hide anything now.
-    if (anew && n++) await link.ask('wipe', { profile: at.profile })
-    return (await link.ask('navigate', { ...at, tab: null, url: home })).value.id
-  }
-  const read = async (tab: string) => (await link.ask('read', { ...at, tab, from: 0, limit: 50_000 })).value.text
-  const ref = async (tab: string, like: string) => {
-    const text = await read(tab)
-    const found = text.split('\n').find((l) => l.includes(like) && /\[e\d+\]/.test(l))
-    return found?.match(/\[(e\d+)\]/)?.[1] ?? expect.unreachable(`no ${like} in\n${text}`)
-  }
-  const act = async (tab: string, action: Requests['act']['in']['action']): Promise<ActResult> =>
-    (await link.ask('act', { ...at, tab, action, pass: null })).value
-  const fill = async (tab: string, like: string, text: string, more: { hidden?: boolean; origin?: string } = {}) =>
-    act(tab, { type: 'fill', ref: await ref(tab, like), text, hidden: true, origin: home, ...more })
+describe.skipIf(!exe)('filling in', () => {
   const failure = (p: Promise<unknown>) =>
     p.then(
       () => 'none',
       (e: Error) => e.message,
     )
-  const shot = async (tab: string) => (await link.ask('screenshot', { ...at, tab })).body
-  const inspect = async (tab: string, like: string) =>
-    (await link.ask('inspect', { ...at, tab, ref: await ref(tab, like) })).value
 
   const passport = 'P31415926'
   const echo = `<script>addEventListener('input', (e) => { document.title = 'len ' + e.target.value.length + ' ' + e.isTrusted + ' ' + (e.target.value === '${passport}') })</script>`
 
-  test('a password, an ordinary field and a long one are filled in whole, and the page hears of it', async () => {
+  test('a password, an ordinary field and a long one are filled in whole, and the page hears of it', async ({
+    open,
+    read,
+    ref,
+    act,
+    fill,
+  }) => {
     const tab = await open(
       `<label>密碼 <input type="password" value="舊的"></label><label>護照號碼 <input></label><label>備註 <textarea></textarea></label><label>驗證碼 <input autocomplete="one-time-code"></label>${echo}`,
     )
@@ -143,7 +158,7 @@ describe.skipIf(!exe)('filling in', () => {
     expect(await read(tab)).toContain('= "135790"')
   })
 
-  test('a text the agent may read is filled in as well, and read', async () => {
+  test('a text the agent may read is filled in as well, and read', async ({ open, read, ref, act, fill, home }) => {
     const tab = await open('<label>生日 <input type="date"></label><label>姓 <input></label>')
     await fill(tab, '姓', 'CHEN', { hidden: false })
     await act(tab, { type: 'fill', ref: await ref(tab, '生日'), text: '1990-02-03', hidden: false, origin: home })
@@ -153,7 +168,7 @@ describe.skipIf(!exe)('filling in', () => {
     expect(await failure(fill(tab, '生日', '七十九年二月'))).toStartWith('not_taken')
   })
 
-  test('what is no field for text, or cannot be written in, is not filled in', async () => {
+  test('what is no field for text, or cannot be written in, is not filled in', async ({ open, read, fill }) => {
     const tab = await open(
       '<label>唯讀 <input readonly></label><label>同意 <input type="checkbox"></label><label>短 <input maxlength="4"></label><label>艙等 <select><option>經濟<option>商務</select></label><div contenteditable aria-label="草稿">x</div>',
     )
@@ -165,7 +180,16 @@ describe.skipIf(!exe)('filling in', () => {
   })
 
   describe('the site', () => {
-    test('is the one of the frame the field is in, asked again as it is written', async () => {
+    test('is the one of the frame the field is in, asked again as it is written', async ({
+      at,
+      open,
+      read,
+      act,
+      inspect,
+      link,
+      home,
+      other,
+    }) => {
       const tab = await open(
         `<label>外面 <input></label><iframe src="${other}/inner" title="別的"></iframe><iframe src="/inner" title="自己的"></iframe>`,
         { '/inner': '<label>裡面 <input></label>' },
@@ -187,7 +211,14 @@ describe.skipIf(!exe)('filling in', () => {
       expect((await read(tab)).match(/〔/g)).toHaveLength(2)
     })
 
-    test('is nobody’s in a sandbox and in a data address, and those are never filled in', async () => {
+    test('is nobody’s in a sandbox and in a data address, and those are never filled in', async ({
+      at,
+      open,
+      read,
+      act,
+      link,
+      home,
+    }) => {
       const inside = '<label>裡面 <input></label>'
       const tab = await open(
         `<iframe sandbox="allow-scripts" src="/inner"></iframe><iframe sandbox srcdoc='${inside}'></iframe><iframe src='data:text/html;charset=utf-8,${encodeURIComponent(inside)}'></iframe>`,
@@ -204,7 +235,17 @@ describe.skipIf(!exe)('filling in', () => {
       }
     })
 
-    test('that changed before the field was filled in gets nothing', async () => {
+    test('that changed before the field was filled in gets nothing', async ({
+      at,
+      open,
+      read,
+      ref,
+      act,
+      fill,
+      link,
+      home,
+      other,
+    }) => {
       const page = '<label>護照號碼 <input id="p"></label>'
       const tab = await open(`${page}<a href="${other}/next">走</a>`, {
         '/next': `${page}<script>addEventListener('input', () => { document.title = '收到了' })</script>`,
@@ -221,7 +262,7 @@ describe.skipIf(!exe)('filling in', () => {
       expect(tabs.find((t) => t.id === tab)?.title).toBe('報到')
     })
 
-    test('cannot take the text elsewhere by moving the focus', async () => {
+    test('cannot take the text elsewhere by moving the focus', async ({ open, fill }) => {
       const tab = await open(
         `<label>護照號碼 <input id="a" onfocus="b.focus()"></label><label>留言 <input id="b"></label>
         <script>addEventListener('input', () => { document.title = a.value.length + '/' + b.value.length })</script>`,
@@ -250,7 +291,16 @@ describe.skipIf(!exe)('filling in', () => {
         })
       </script>`
 
-    test('is read without it: text, names, values, choices, the title and the address', async () => {
+    test('is read without it: text, names, values, choices, the title and the address', async ({
+      at,
+      open,
+      read,
+      ref,
+      act,
+      fill,
+      inspect,
+      link,
+    }) => {
       const tab = await open(mirrors)
       const done = await fill(tab, '護照號碼', passport)
       const text = await read(tab)
@@ -271,7 +321,7 @@ describe.skipIf(!exe)('filling in', () => {
       expect(pressed).toMatchObject({ dialog: { message: '你的號碼 〔使用者填的內容，不提供〕' } })
     })
 
-    test('nor do the developer tools say it', async () => {
+    test('nor do the developer tools say it', async ({ at, open, fill, link }) => {
       const tab = await open(mirrors)
       const look = async (show: 'console' | 'network' | 'request', request: number | null = null) =>
         (
@@ -292,7 +342,7 @@ describe.skipIf(!exe)('filling in', () => {
       expect(JSON.stringify(seen)).not.toContain('31415')
     })
 
-    test('and what is left of it is not in what a long text was cut to', async () => {
+    test('and what is left of it is not in what a long text was cut to', async ({ open, read, fill, inspect }) => {
       const tab = await open(
         `<label>護照號碼 <input id="p"></label><button id="b">送</button><label>長 <input id="o"></label><script>p.oninput = () => { b.textContent = '送'.repeat(114) + p.value; o.value = 'x'.repeat(495) + p.value }</script>`,
       )
@@ -301,7 +351,13 @@ describe.skipIf(!exe)('filling in', () => {
       expect(await read(tab)).not.toContain('P31')
     })
 
-    test('a short one is not looked for in text, and its field still says nothing', async () => {
+    test('a short one is not looked for in text, and its field still says nothing', async ({
+      open,
+      read,
+      ref,
+      act,
+      fill,
+    }) => {
       const tab = await open('<label>末三碼 <input id="p"></label><p id="t"></p><a href="/next">走</a>', {
         '/next': '下一頁',
       })
@@ -313,7 +369,7 @@ describe.skipIf(!exe)('filling in', () => {
     })
   })
 
-  test('nothing the agent types leaves a part of it to be read', async () => {
+  test('nothing the agent types leaves a part of it to be read', async ({ open, read, ref, act, fill }) => {
     const tab = await open(
       `<label>護照號碼 <input id="p"></label><p id="t"></p><label>張數 <input type="number" id="n"></label><script>addEventListener('input', (e) => { t.textContent = e.target.value })</script>`,
     )
@@ -333,7 +389,7 @@ describe.skipIf(!exe)('filling in', () => {
     await act(tab, { type: 'press', key: 'Control+z' })
     expect(await read(tab)).not.toMatch(/31415/)
   })
-  test('a page that puts it back when it is emptied keeps it hidden', async () => {
+  test('a page that puts it back when it is emptied keeps it hidden', async ({ open, read, ref, act, fill }) => {
     const tab = await open(
       `<label>末三碼 <input id="p"></label><script>let last = ''; p.oninput = () => { if (p.value) last = p.value; else p.value = last }</script>`,
     )
@@ -349,32 +405,44 @@ describe.skipIf(!exe)('filling in', () => {
      * Two contents of the same length, in letters of the same width: of a page that shows either in any way the two
      * pictures are the same to the last pixel only if neither shows. `plain`: with nothing hidden they do differ.
      */
-    const compare = async (html: string, contents: readonly [string, string] = [passport, 'K27182818'], more = {}) => {
-      const taken: Record<'hidden' | 'plain', Buffer[]> = { hidden: [], plain: [] }
-      let tab = ''
-      let anew = true
-      for (const how of ['plain', 'hidden'] as const)
-        for (const text of contents) {
-          tab = await open(html, more, anew)
-          anew = false
-          await fill(tab, '號碼', text, { hidden: how === 'hidden' })
-          taken[how].push(await shot(tab))
-        }
-      const same = (of: Buffer[]) => of[0]?.equals(of[1] ?? Buffer.alloc(0)) ?? false
-      expect({ plain: same(taken.plain), hidden: same(taken.hidden) }).toEqual({ plain: false, hidden: true })
-      return tab
+    const compare = async (
+      { two, ...one }: ReturnType<typeof setUp>,
+      html: string,
+      contents: readonly [string, string] = [passport, 'K27182818'],
+      more = {},
+    ) => {
+      const takenWith = (hidden: boolean) =>
+        Promise.all(
+          ([one, two] as const).map(async (agent, i) => {
+            const tab = await agent.open(html, more)
+            await agent.fill(tab, '號碼', contents[i] ?? '', { hidden })
+            return { tab, picture: await agent.shot(tab) }
+          }),
+        )
+      const same = ([a, b]: Awaited<ReturnType<typeof takenWith>>) =>
+        a !== undefined && b !== undefined && a.picture.equals(b.picture)
+      // In this order: what was hidden once stays hidden.
+      const plain = await takenWith(false)
+      const hidden = await takenWith(true)
+      expect({ plain: same(plain), hidden: same(hidden) }).toEqual({ plain: false, hidden: true })
+      return hidden[0]?.tab ?? expect.unreachable()
     }
     const mirror = (html: string, how: string) =>
       `<label>號碼 <input id="p"></label>${html}<script>p.addEventListener('input', () => { const v = p.value; ${how} })</script>`
 
-    test('has dots in the field, of any kind', async () => {
-      await compare(mirror('', ''))
-      await compare('<label>號碼 <input type="date"></label>', ['1990-02-03', '1991-08-06'])
-      await compare('<label>號碼 <textarea></textarea></label>')
-      await compare('<label>號碼 <input></label>', ['907', '412'])
-    })
-    test('has it covered in the middle of a sentence, split up, selected and in capitals', async () => {
+    for (const [field, html, contents] of [
+      ['one of text', mirror('', '')],
+      ['a date', '<label>號碼 <input type="date"></label>', ['1990-02-03', '1991-08-06']],
+      ['a long one', '<label>號碼 <textarea></textarea></label>'],
+      ['a short content', '<label>號碼 <input></label>', ['907', '412']],
+    ] as const)
+      test(`has dots in the field: ${field}`, async (made) => {
+        await compare(made, html, contents)
+      })
+    test('has it covered in the middle of a sentence, split up, selected and in capitals', async (made) => {
+      const { act, shot } = made
       const tab = await compare(
+        made,
         mirror(
           `<p id="t">-</p><p id="s">-</p><p id="u" style="text-transform:lowercase;text-shadow:0 30px red;-webkit-text-stroke:1px blue">-</p>
            <p id="g" style="background:linear-gradient(red,blue);background-clip:text;color:transparent">-</p>`,
@@ -386,16 +454,18 @@ describe.skipIf(!exe)('filling in', () => {
       await act(tab, { type: 'scroll', ref: null, direction: 'up' })
       expect((await shot(tab)).length).toBeGreaterThan(1_000)
     })
-    test('has it covered in shadow roots, open and closed', async () => {
+    test('has it covered in shadow roots, open and closed', async (made) => {
       await compare(
+        made,
         mirror(
           '<div id="o"></div><div id="c"></div>',
           `for (const [el, mode] of [[o, 'open'], [c, 'closed']]) (el.r ??= el.attachShadow({ mode })).innerHTML = '<p>號 <i>' + v + '</i></p>'`,
         ),
       )
     })
-    test('has it covered where it is no text of the page: styles, lists, other fields, pictures and drawings', async () => {
+    test('has it covered where it is no text of the page: styles, lists, other fields, pictures and drawings', async (made) => {
       await compare(
+        made,
         mirror(
           `<style>#a::before{content:attr(data-v)} #a{display:contents} #f::first-letter{font-size:40px}</style><div><span id="a">x</span></div><p id="f">-</p><ul><li id="m">x</li></ul>
            <input id="o"><input type="button" id="b"><select id="s"></select><select id="l" size="3"></select>
@@ -405,9 +475,11 @@ describe.skipIf(!exe)('filling in', () => {
         ).replaceAll('this.v.', `document.getElementById('v').`),
       )
     })
-    test('has it covered in frames, also of another site', async () => {
+    test('has it covered in frames, also of another site', async (made) => {
+      const { other } = made
       const inner = `<p id="t">-</p><script>addEventListener('message', (e) => { t.textContent = '號 ' + e.data })</script>`
       await compare(
+        made,
         mirror(
           `<iframe src="/inner"></iframe><iframe src="${other}/inner"></iframe><iframe sandbox="allow-scripts" src="/inner"></iframe>`,
           `for (const f of document.querySelectorAll('iframe')) f.contentWindow.postMessage(v, '*')`,
@@ -416,7 +488,7 @@ describe.skipIf(!exe)('filling in', () => {
         { '/inner': inner },
       )
     })
-    test('is not given when the page goes on saying it anew', async () => {
+    test('is not given when the page goes on saying it anew', async ({ open, fill, shot }) => {
       const tab = await open(
         mirror(
           '<p id="t"></p>',
@@ -426,7 +498,7 @@ describe.skipIf(!exe)('filling in', () => {
       await fill(tab, '號碼', passport)
       expect(await failure(shot(tab))).toBe('not_hidden')
     })
-    test('leaves the page as it was', async () => {
+    test('leaves the page as it was', async ({ at, open, read, fill, shot, link }) => {
       const page = mirror(
         `<p id="t" style="opacity:.9;color:red">-</p><style>#q::after{content:attr(data-v)}</style><p id="q" style="transition:opacity 9s">q</p>`,
         `t.textContent = v; q.dataset.v = v;
