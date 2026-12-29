@@ -3,8 +3,11 @@
  * them, and what happens to a project from when they were nodes of its tree.
  */
 import { afterEach, describe, expect, test } from 'bun:test'
+import { automationSession } from '../auth/automation'
+import { mintSession } from '../core/actor'
+import { scopeOf } from '../core/apps'
 import type { BuiltInTool } from '../core/built-in-tools'
-import type { NodeId, ProjectId } from '../core/ids'
+import type { NodeId, ProjectId, TriggerId } from '../core/ids'
 import { text } from '../core/text'
 import { openDb } from '../store/sqlite'
 import { cleanupTempDirs } from '../testing/tmp'
@@ -104,7 +107,20 @@ describe('the owner’s switches', () => {
 
     const bob = w.user('阿寶')
     w.grant(bob, id, 'develop', ann)
-    for (const who of [bob.session, session, w.agentSession(w.agent(bob, '阿寶的'))]) {
+    // Nor the owner's own name on an app or an automation: neither is the person deciding.
+    const appId = await x.add(id, '看板')
+    const app = mintSession(
+      ann.session.actor,
+      { kind: 'app', appId },
+      scopeOf(id, { id: appId, title: '看板' }, { read: [], write: [], files: true, sites: [] }, false),
+    )
+    const cron = automationSession({
+      triggerId: 'trg_tools' as TriggerId,
+      projectId: id,
+      source: 'cron',
+      person: ann.id,
+    })
+    for (const who of [bob.session, session, w.agentSession(w.agent(bob, '阿寶的')), app, cron]) {
       expect((await turn(id, 'terminal', false, who)).ok).toBe(false)
     }
     expect(await tools(id)).toEqual({ terminal: true, browser: true })
