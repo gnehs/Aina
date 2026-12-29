@@ -42,6 +42,15 @@ describe('who may use the terminal', () => {
     w.close()
   })
 
+  test('a switch nobody has decided counts as off', async () => {
+    const { w, run, program } = await desk()
+    valueIn(await run('ls'))
+    w.aina.aina.db.run('UPDATE projects SET agent_terminal = NULL')
+    expect(messageOf(await run('ls'))).toContain('AI 夥伴可以使用終端機')
+    expect(program.calls.filter((c) => c.name === 'run')).toHaveLength(1)
+    w.close()
+  })
+
   test('turned off by the owner for AI agents: they are told so, and people go on using it', async () => {
     const { w, run, act, as, state, bob, program, agentsMay } = await desk()
     const { id } = valueIn(await run('sleep 60'))
