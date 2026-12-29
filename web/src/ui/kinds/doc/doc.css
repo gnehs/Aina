@@ -148,9 +148,15 @@ body > .bn-root > div,
  */
 @supports (content-visibility: auto) and (overflow-clip-margin: 40px) {
   @media screen {
+    /*
+     * Also where the cursor is, for its height to be remembered. Once the cursor leaves, the block is left out for
+     * a frame even on the screen: at a guessed height, a link below moved away while it was being clicked.
+     */
+    .doc-editor .bn-editor > .bn-block-group > .bn-block-outer {
+      contain-intrinsic-block-size: auto 3lh;
+    }
     .doc-editor .bn-editor > .bn-block-group > .bn-block-outer:not([data-writing]) {
       content-visibility: auto;
-      contain-intrinsic-block-size: auto 3lh;
       overflow-clip-margin: 40px;
     }
   }
