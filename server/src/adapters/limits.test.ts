@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
 import { clientAddress, parseTrustedProxies } from '../core/client-address'
 import type { UserId } from '../core/ids'
 import { createAuthenticator } from '../testing/authenticator'
@@ -6,7 +6,12 @@ import { type Browser, browser } from '../testing/browser'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, type World } from '../testing/world'
 
-afterEach(cleanupTempDirs)
+// The clock stands still: attempts come back with time, and a slow machine takes long enough for one to.
+beforeEach(() => void setSystemTime(new Date()))
+afterEach(() => {
+  setSystemTime()
+  cleanupTempDirs()
+})
 
 const password = '一二三四五六七八九十'
 const wrong = '錯的密碼錯的密碼錯的'
