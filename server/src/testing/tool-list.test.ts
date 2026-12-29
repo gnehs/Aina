@@ -149,7 +149,7 @@ describe('the listed schema', () => {
       if (!def) throw new Error(`no ${tool}`)
       return JSON.stringify(listedSchema(z.toJSONSchema(wireSchema(def), { io: 'input' })))
     }
-    expect(listed('create_node')).toContain('"enum":["doc","sheet","database","app","browser","terminal"]')
+    expect(listed('create_node')).toContain('"enum":["doc","sheet","database","app"]')
     expect(listed('check_command')).toContain('"maximum":50')
   })
 
