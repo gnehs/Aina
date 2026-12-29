@@ -9,6 +9,7 @@
  */
 import { join } from 'node:path'
 import { allTests } from './before-release'
+import { sharedOutBy } from './ci-times'
 import { guideFolder, repoRoot } from './compose'
 import { asPublished } from './docker'
 
@@ -100,7 +101,14 @@ for (const target of targets) {
   const run = Bun.spawn(
     [
       ...['docker', 'run', '--rm', ...platform, ...rights, '--entrypoint', 'bun', `${image}-tests`],
-      ...['test', '--timeout', '60000', ...(named ? [] : target === 'single' ? withEachChild : withAll), ...asked],
+      ...[
+        'test',
+        '--timeout',
+        '60000',
+        sharedOutBy('confined'),
+        ...(named ? [] : target === 'single' ? withEachChild : withAll),
+        ...asked,
+      ],
     ],
     { stdin: 'ignore', stdout: 'inherit', stderr: 'pipe' },
   )

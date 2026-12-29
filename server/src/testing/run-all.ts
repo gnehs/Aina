@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { allTests } from './before-release'
+import { sharedOutAndTimed } from './ci-times'
 
 const root = join(import.meta.dir, '../../..')
 const cache = join(root, 'node_modules/.cache/aina')
@@ -40,9 +41,10 @@ const test = [process.execPath, 'test', '--timeout', '30000', ...shard]
 /** Also the tests that `bun test <file>` leaves out, see before-release.ts. */
 const env = { ...process.env, [allTests]: '1' }
 
-// Bun would also share the files out by these times. Machines that kept other times, or a second shard here
-// after the first has changed them, would then leave some files out and run others twice.
-const hint = shard.length ? [] : [`--timings=${times}`, '--update-timings']
+// Shards are shared out by the times in the repo, which are the same on every machine: with times of its own,
+// each would leave some files out and run others twice.
+const timed = shard.length ? { server: sharedOutAndTimed('server', cache), web: sharedOutAndTimed('web', cache) } : null
+const hint = timed?.server.args ?? [`--timings=${times}`, '--update-timings']
 const server = Bun.spawn([...test, `--parallel=${atOnce}`, ...hint], {
   cwd: join(root, 'server'),
   env,
@@ -52,7 +54,11 @@ const server = Bun.spawn([...test, `--parallel=${atOnce}`, ...hint], {
 // until the server's is over, or the two would be mixed.
 const beside = Math.min(3, Math.ceil(atOnce / 4))
 const others = ['web', 'ui', 'sdk', 'languages'].map((name) => {
-  const run = Bun.spawn([...test, `--parallel=${beside}`], { cwd: join(root, name), stdio: ['ignore', 'pipe', 'pipe'] })
+  const by = name === 'web' ? (timed?.web.args ?? []) : []
+  const run = Bun.spawn([...test, `--parallel=${beside}`, ...by], {
+    cwd: join(root, name),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   const said = Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text()])
   return { name, run, said }
 })
@@ -62,5 +68,6 @@ for (const { name, run, said } of others) {
   console.log(`\n${name}/\n${(await said).join('').trim()}`)
   if ((await run.exited) !== 0) failed.push(name)
 }
+if (timed) console.log(`\n${timed.server.said()}\n${timed.web.said()}`)
 if (failed.length) console.error(`\nfailed: ${failed.join(', ')}`)
 process.exit(failed.length ? 1 : 0)

@@ -5,6 +5,7 @@
  * e.g. `-t 'apart'`.
  */
 import { allTests } from './before-release'
+import { sharedOutBy } from './ci-times'
 import { repoRoot } from './compose'
 import { asIfNoLandlock, buildPlace, inPlace } from './places'
 
@@ -22,7 +23,7 @@ const rounds = [
 let bad = false
 for (const { which, env } of rounds) {
   console.log(env.length ? '\nas if the kernel had no Landlock' : '')
-  const command = ['bun', 'test', '--timeout', '30000', ...which, ...asked]
+  const command = ['bun', 'test', '--timeout', '30000', sharedOutBy('terminal'), ...which, ...asked]
   const run = Bun.spawn(['docker', ...inPlace(images, 'terminal', command, [...env, `${allTests}=1`])], {
     // The seccomp list is named relative to compose.yaml.
     cwd: repoRoot,

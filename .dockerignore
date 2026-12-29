@@ -12,6 +12,7 @@ docs
 server/packs
 server/sample-packages
 server/src/testing
+server/ci-times
 web/scripts
 web/out
 ui/gallery

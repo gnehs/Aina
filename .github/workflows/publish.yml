@@ -43,10 +43,11 @@ jobs:
         run: |
           packages=$(deploy/publish.sh date)
           # shellcheck disable=SC2086
-          jobs=$(deploy/publish.sh plan $ARCHES)
+          jobs=$(deploy/publish.sh plan $ARCHES | jq -c 'map(select(.name != "aina-deploy"))')
           printf 'packages=%s\njobs=%s\n' "$packages" "$jobs" >> "$GITHUB_OUTPUT"
 
-  # A machine for each image: most of the time goes into giving every layer its times again, also those that
+  # GitHub runs 20 jobs at a time, and with these, `containers` and `check` there are that many.
+  # A machine for each image but aina-deploy, a few files that aina's makes as well: most of the time goes into giving every layer its times again, also those that
   # did not change.
   build:
     name: build (${{ matrix.name }}, ${{ matrix.arch }})
@@ -78,7 +79,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - env:
           AINA_PACKAGES_DATE: ${{ needs.plan.outputs.packages }}
-        run: AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/" AINA_COMMIT="$GITHUB_SHA" deploy/publish.sh build ${{ matrix.arch }} ${{ matrix.name }}
+          AINA_COMMIT: ${{ github.sha }}
+        run: |
+          export AINA_IMAGES="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/"
+          deploy/publish.sh build ${{ matrix.arch }} ${{ matrix.name }}
+          if [ ${{ matrix.arch }}-${{ matrix.name }} = amd64-aina ]; then deploy/publish.sh build amd64 aina-deploy; fi
 
   # The images just built, installed and started on a real amd64 machine. No tag moves unless this and
   # check pass.
@@ -113,10 +118,12 @@ jobs:
           - { name: aina 2/2, run: 'test:confined --shard=2/2', target: aina, image: aina }
           - { name: single 1/2, run: 'test:confined --shard=1/2', target: single, image: aina-single }
           - { name: single 2/2, run: 'test:confined --shard=2/2', target: single, image: aina-single }
-          # Together these three are all that `test:terminal` runs by itself.
-          - { name: terminal, run: 'test:terminal src/terminal/ src/programs/ src/projects/delete-terminal.test.ts', image: aina-terminal }
-          - { name: backend 1/2, run: 'test:terminal src/backend/ --shard=1/2', image: aina-terminal }
-          - { name: backend 2/2, run: 'test:terminal src/backend/ --shard=2/2', image: aina-terminal }
+          # Together these five are all that `test:terminal` runs by itself. Those of backends run twice there.
+          - { name: terminal 1/2, run: 'test:terminal src/terminal/ src/programs/ src/projects/delete-terminal.test.ts --shard=1/2', image: aina-terminal }
+          - { name: terminal 2/2, run: 'test:terminal src/terminal/ src/programs/ src/projects/delete-terminal.test.ts --shard=2/2', image: aina-terminal }
+          - { name: backend 1/3, run: 'test:terminal src/backend/ --shard=1/3', image: aina-terminal }
+          - { name: backend 2/3, run: 'test:terminal src/backend/ --shard=2/3', image: aina-terminal }
+          - { name: backend 3/3, run: 'test:terminal src/backend/ --shard=3/3', image: aina-terminal }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
