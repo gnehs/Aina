@@ -32,7 +32,6 @@ stamp="$(echo "$packages" | tr -d -)"
 images='aina aina
 aina-browser browser
 aina-terminal terminal
-aina-single single
 aina-browser-gpu browser-gpu amd64
 aina-deploy deploy amd64'
 
@@ -93,9 +92,9 @@ build() {
 		set -- --target "$stage" --platform "$platform" --build-arg "SOURCE_DATE_EPOCH=$epoch" $(dated) \
 			--output "type=image,name=${AINA_IMAGES}$name:$commit-$arch,push=true,rewrite-timestamp=true"
 		# What says which commit a build is of makes it another image even when no file changed, and compose
-		# then makes the container anew. Only Aina's own carry it: the browser and the terminal stay running.
+		# then makes the container anew. Only Aina's own carries it: the browser and the terminal stay running.
 		case "$name" in
-		aina | aina-single)
+		aina)
 			set -- "$@" --build-arg "AINA_COMMIT=$AINA_COMMIT" --provenance=mode=min --label "org.opencontainers.image.revision=$AINA_COMMIT" \
 				--label "io.github.aina.packages-date=$stamp"
 			;;

@@ -140,11 +140,7 @@ test.each(languages)('the guide in %s gives those who start aina without compose
   const runs = guideRuns(l)
   // What goes into Unraid's own field.
   const fields = guideLines(l).filter((line) => line.startsWith('--'))
-  expect([runs.length, fields.length]).toEqual([2, 2])
+  expect([runs.length, fields.length]).toEqual([1, 1])
   const words = rightsOf(aina).join(' ')
   for (const line of [...runs, ...fields]) expect(line).toContain(words)
-  // With Chromium in it, it needs what the browser's container has for it as well.
-  const seccomp = /--init --shm-size 1g --security-opt seccomp=(\S+)\/browser-seccomp\.json/
-  expect(runs.find((line) => line.endsWith(' aina-single'))).toMatch(seccomp)
-  expect(fields.find((line) => line.includes('seccomp='))?.match(seccomp)?.[1]).toStartWith('/')
 })

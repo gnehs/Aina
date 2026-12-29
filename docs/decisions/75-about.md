@@ -21,5 +21,5 @@
 ## 版本和 commit 從哪裡來
 
 - 版本是根目錄 `package.json` 的 `version`，伺服器啟動時讀。發佈前改它，`deploy/release-notes.sh` 看到 commit 裡的版本和標籤不一樣就停下來。0.3.0 和更早的版本打標籤時還沒有這一欄，沒有它照樣過。
-- commit 是建置映像時的 `--build-arg AINA_COMMIT`，寫在 `/app/commit`。只有 `aina` 和 `aina-single` 有，`browser` 和 `terminal` 不因為每個 commit 重開（[決定 39](39-images.md)）。用檔案而不是環境變數：它不是設定。
+- commit 是建置映像時的 `--build-arg AINA_COMMIT`，寫在 `/app/commit`。只有 `aina` 有，`browser` 和 `terminal` 不因為每個 commit 重開（[決定 39](39-images.md)）。用檔案而不是環境變數：它不是設定。
 - 不從 git 標籤推版本。同一個 commit 會被 `main` 和標籤各建置一次，兩次推的是同一個 `sha-<commit>-<arch>`，誰後推誰算數。版本寫在原始碼裡，兩次建出來的才一樣。

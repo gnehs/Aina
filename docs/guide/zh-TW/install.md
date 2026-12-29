@@ -292,7 +292,7 @@ Compose 另外用到三個：`COMPOSE_PROFILES` 選要啟動哪些服務，`REND
 
 ### 檔案的擁有者
 
-`PUID` 和 `PGID` 只要設一次。用 Compose 時寫在 `.env`，Aina、瀏覽器、終端機和它們之間的 socket 都照這個值；用 `docker run` 時加 `-e PUID=… -e PGID=…`，只有一個容器的 `aina-single` 也一樣。
+`PUID` 和 `PGID` 只要設一次。用 Compose 時寫在 `.env`，Aina、瀏覽器、終端機和它們之間的 socket 都照這個值；用 `docker run` 時加 `-e PUID=… -e PGID=…`。
 
 **查自己的編號：** 在主機上執行 `id 使用者名稱`，`uid=` 後面是 `PUID`，`gid=` 後面是 `PGID`。
 
@@ -404,12 +404,6 @@ APP 預設只連得到 Aina。它宣告要連的網站（例如地圖圖磚）�
 
   ```
   --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777
-  ```
-
-  用含 Chromium 的 `aina-single` 時改貼這行。先把 repo 的 `deploy/browser-seccomp.json` 放到 `/mnt/user/appdata/aina-deploy/`，`seccomp=` 後面一定要是完整路徑：
-
-  ```
-  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 --init --shm-size 1g --security-opt seccomp=/mnt/user/appdata/aina-deploy/browser-seccomp.json
   ```
 
   連接埠和 `/data` 的路徑填在同一頁的其他欄位。`AINA_ORIGIN`、`AINA_LANGUAGE`、`PUID`、`PGID` 和 `UMASK` 用「Add another Path, Port, Variable, Label or Device」各加一個 Variable。

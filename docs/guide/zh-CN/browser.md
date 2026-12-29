@@ -30,28 +30,27 @@ docker compose up -d --build                  # 从源代码构建
 - 主机关掉了 user namespace 也会有同样的消息。Debian 系看 `sysctl kernel.unprivileged_userns_clone`，Ubuntu 看 `sysctl kernel.apparmor_restrict_unprivileged_userns`。
 - Chromium 的安全更新：发布好的镜像每周一更新一次，跑[升级](install.md#升级)的命令就拿得到。自己构建时见同一节的 `--build-arg`。
 
-## 一个容器
+## 从 aina-single 换过来
 
-不用 compose 时，用含 Chromium 的镜像：
+`aina-single` 是把 Aina 和 Chromium 装在一起的镜像，已经不再发布。旧的版本还在，但不会再更新，包括 Chromium 的安全修补。请改用 compose。数据会留着，还会多出 `aina-single` 没有的终端和 APP 后端：
 
-用发布好的镜像时不用构建：下面的 `docker build` 省略，最后的 `aina-single` 换成 `ghcr.io/gnehs/aina-single:main`，`seccomp=` 用从 [`aina-deploy`](install.md#用发布好的镜像) 取出的 `deploy/browser-seccomp.json`。
+1. 用 `docker stop aina && docker rm aina` 停掉并移除旧的容器。数据在挂到 `/data` 的 volume 或文件夹里，不在容器里。
+2. 照[用发布好的镜像](install.md#用发布好的镜像)准备文件夹和 `.env`，先不要启动。`AINA_ORIGIN`、`PUID` 和 `PGID` 照旧，再加上 `COMPOSE_PROFILES=browser,terminal`。
+3. 在同一个文件夹的 `compose.override.yaml` 告诉 compose 数据在哪里。原本用 `-v aina-data:/data` 的话：
 
-```sh
-docker build --target single -t aina-single .
-docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
-  -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -e AINA_LANGUAGE=zh-CN \
-  -e PUID=1000 -e PGID=1000 -v aina-data:/data \
-  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID \
-  --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 \
-  --init --shm-size 1g --security-opt seccomp=./deploy/browser-seccomp.json \
-  aina-single
-```
+   ```yaml
+   volumes:
+     aina-data:
+       external: true
+       name: aina-data
+   ```
 
-`seccomp=` 后面是这个文件在主机上的路径，在 repo 以外的地方运行时请写完整路径。
+   原本挂的是主机上的文件夹时，照[自己的修改放在 compose.override.yaml](install.md#自己的修改放在-composeoverrideyaml) 写路径。
+4. 运行 `docker compose pull && docker compose up -d`。
 
-这种跑法隔离比较弱：浏览器程序和 Aina 是同一个系统用户，只靠 Chromium 的沙箱隔开。开发机直接运行也一样，它会找系统上的 Chromium 或 Playwright 装的那一份。
+不需要浏览器的话，可以继续用 `docker run` 跑 `aina` 镜像，见[从源代码构建](install.md#从源代码构建)。
 
-找不到 Chromium 时 Aina 照常运作，浏览器节点和管理员设置会说明原因。
+在开发机直接运行时，Aina 会找系统上的 Chromium 或 Playwright 装的那一份。这种跑法隔离比较弱：浏览器程序和 Aina 是同一个系统用户，只靠 Chromium 的沙箱隔开。找不到 Chromium 时 Aina 照常运作，浏览器节点和管理员设置会说明原因。
 
 ## 设置
 

@@ -1,7 +1,7 @@
 /**
  * Starts the real images with the rights compose.yaml gives them and looks at what came of it.
  * `bun run --cwd server test:isolation` builds the images and runs this; without it these tests are skipped.
- * AINA_TEST_CONTAINERS is what their names start with: `<name>:aina`, `:browser`, `:terminal`, `:single`.
+ * AINA_TEST_CONTAINERS is what their names start with: `<name>:aina`, `:browser`, `:terminal`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { nothingTold, type Told } from '../programs/config'
@@ -572,8 +572,8 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
   })
 
   describe('one container', () => {
-    test('started as the guide says, serves with no rights left, and Chromium still has its own sandbox', async () => {
-      const line = guideRuns('en').find((l) => l.endsWith(' aina-single')) ?? ''
+    test('started as the guide says, serves with no rights left', async () => {
+      const line = guideRuns('en').find((l) => l.endsWith(' aina')) ?? ''
       const given = line
         .replace(/^.*docker run/, '')
         .trim()
@@ -583,11 +583,11 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
           !['-d', '-p', '--name', '-v', '-e', '--restart'].includes(f) &&
           !['-p', '--name', '-v', '-e', '--restart'].includes(given[i - 1] ?? ''),
       )
-      expect(flags.pop()).toBe('aina-single')
-      const own = await oldFolder('single')
+      expect(flags.pop()).toBe('aina')
+      const own = await oldFolder('alone')
       const name = await start(
-        'single',
-        'single',
+        'alone',
+        'aina',
         ...flags,
         '-v',
         `${own}:/data`,
@@ -598,20 +598,7 @@ describe.skipIf(!images)('containers with the rights of compose.yaml', () => {
       const server = (await processes(name)).filter((p) => !p.command.includes('docker-init'))
       expect(server.length).toBeGreaterThan(0)
       for (const p of server) expect(p).toMatchObject(noRights)
-      expect(await writable(name, ['/data', '/tmp', '/app', '/etc', '/usr/lib/chromium'])).toEqual(['/data', '/tmp'])
-
-      const code = `
-        const { createLink } = await import('/app/server/src/browser/link.ts')
-        const link = createLink({ socket: null, ownSocket: '/tmp/try/b.sock', users: '/tmp/users', told: () => ({ set: {}, origins: '${origin}' }), env: process.env }, () => undefined)
-        const said = await link.ask('navigate', { profile: 'u_one/p_one', lane: 'a', tab: null, person: false, url: 'http://169.254.169.254/' }).catch((e) => e.code)
-        await Bun.sleep(5000)
-        await link.stop()
-        console.log('said ' + said)
-        process.exit(0)`
-      const asked = docker(['exec', '--user', `${owner.PUID}:${owner.PGID}`, name, 'bun', '-e', code])
-      const [{ out }, page] = await Promise.all([asked, sandboxed(name)])
-      expect(out.match(/^said (.*)$/m)?.[1]).toBe('refused_address')
-      expect(page).toEqual({ ownProcesses: true, filter: '2', unsandboxed: false })
+      expect(await writable(name, ['/data', '/tmp', '/app', '/etc'])).toEqual(['/data', '/tmp'])
     }, 300_000)
   })
 })

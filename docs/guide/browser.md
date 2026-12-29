@@ -36,28 +36,27 @@ docker compose up -d --build                  # build from source
 
 <a id="一個容器"></a>
 
-## A single container
+## Moving from aina-single
 
-Without Compose, use the image that includes Chromium.
+`aina-single`, one image with both Aina and Chromium, is no longer published. The versions already out there stay, but they get no more updates, and that includes security updates for Chromium. Move to Compose. You keep your data, and you also get the terminal and app backends, which `aina-single` never had:
 
-If you use the published image, there’s nothing to build: skip the `docker build` below, replace the final `aina-single` with `ghcr.io/gnehs/aina-single:main`, and for `seccomp=` use the `deploy/browser-seccomp.json` you took out of [`aina-deploy`](install.md#use-the-published-images).
+1. Stop the old container and remove it with `docker stop aina && docker rm aina`. Your data is in the volume or folder you mounted at `/data`, not in the container.
+2. Set up the folder and `.env` as in [Use the published images](install.md#use-the-published-images), but don’t start it yet. Use the same `AINA_ORIGIN`, `PUID` and `PGID` as before, and `COMPOSE_PROFILES=browser,terminal`.
+3. Tell Compose where your data is, in `compose.override.yaml` in the same folder. If you used `-v aina-data:/data`:
 
-```sh
-docker build --target single -t aina-single .
-docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
-  -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -e AINA_LANGUAGE=en \
-  -e PUID=1000 -e PGID=1000 -v aina-data:/data \
-  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID \
-  --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 \
-  --init --shm-size 1g --security-opt seccomp=./deploy/browser-seccomp.json \
-  aina-single
-```
+   ```yaml
+   volumes:
+     aina-data:
+       external: true
+       name: aina-data
+   ```
 
-`seccomp=` takes the path of this file on the host. Outside the repo, write the full path.
+   If you mounted a folder of the host, write its path as in [Keep your changes in compose.override.yaml](install.md#keep-your-changes-in-composeoverrideyaml).
+4. Run `docker compose pull && docker compose up -d`.
 
-Isolation is weaker this way: the browser program and Aina are the same system user, and only Chromium’s sandbox separates them. The same is true when you run Aina directly on a development machine, where it looks for the system’s Chromium or the one Playwright installed.
+If you don’t need the browser, you can keep using `docker run` with the `aina` image, as in [Build from source](install.md#build-from-source).
 
-If Chromium isn’t found, Aina works as usual, and the browser page and the admin settings say why.
+When you run Aina directly on a development machine, it looks for the system’s Chromium or the one Playwright installed. Isolation is weaker this way: the browser program and Aina are the same system user, and only Chromium’s sandbox separates them. If Chromium isn’t found, Aina works as usual, and the browser page and the admin settings say why.
 
 <a id="設定"></a>
 

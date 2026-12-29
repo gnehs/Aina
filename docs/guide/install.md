@@ -312,7 +312,7 @@ To change the published port, change `AINA_PORT` in `.env` with Compose, or the 
 
 ### Who owns the files
 
-You set `PUID` and `PGID` only once. With Compose, put them in `.env`, and Aina, the browser, the terminal and the sockets between them all follow. With `docker run`, add `-e PUID=… -e PGID=…`. The single-container `aina-single` works the same way.
+You set `PUID` and `PGID` only once. With Compose, put them in `.env`, and Aina, the browser, the terminal and the sockets between them all follow. With `docker run`, add `-e PUID=… -e PGID=…`.
 
 **To find your own numbers**, run `id <username>` on the host. `PUID` is the number after `uid=`, and `PGID` is the one after `gid=`.
 
@@ -432,12 +432,6 @@ By default, an app can connect only to Aina. If it declares other sites, such as
 
   ```
   --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777
-  ```
-
-  For `aina-single`, which includes Chromium, paste this line instead. First put `deploy/browser-seccomp.json` from the repo into `/mnt/user/appdata/aina-deploy/`. What follows `seccomp=` has to be the full path:
-
-  ```
-  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 --init --shm-size 1g --security-opt seccomp=/mnt/user/appdata/aina-deploy/browser-seccomp.json
   ```
 
   Enter the port and the path for `/data` in the other fields on the same page. For `AINA_ORIGIN`, `AINA_LANGUAGE`, `PUID`, `PGID` and `UMASK`, add one Variable each with “Add another Path, Port, Variable, Label or Device”.

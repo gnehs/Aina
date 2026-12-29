@@ -46,7 +46,7 @@ jobs:
           jobs=$(deploy/publish.sh plan $ARCHES | jq -c 'map(select(.name != "aina-deploy"))')
           printf 'packages=%s\njobs=%s\n' "$packages" "$jobs" >> "$GITHUB_OUTPUT"
 
-  # GitHub runs 20 jobs at a time, and with these, `containers` and `check` there are that many.
+  # GitHub runs 20 jobs at a time, and with these, `containers` and `check` there are 17.
   # A machine for each image but aina-deploy, a few files that aina's makes as well: most of the time goes into giving every layer its times again, also those that
   # did not change.
   build:
@@ -114,10 +114,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # `test:confined` also has `single`, with glibc, which is run before a release and not for each push.
           - { name: aina 1/2, run: 'test:confined --shard=1/2', target: aina, image: aina }
           - { name: aina 2/2, run: 'test:confined --shard=2/2', target: aina, image: aina }
-          - { name: single 1/2, run: 'test:confined --shard=1/2', target: single, image: aina-single }
-          - { name: single 2/2, run: 'test:confined --shard=2/2', target: single, image: aina-single }
           # Together these five are all that `test:terminal` runs by itself. Those of backends run twice there.
           - { name: terminal 1/2, run: 'test:terminal src/terminal/ src/programs/ src/projects/delete-terminal.test.ts --shard=1/2', image: aina-terminal }
           - { name: terminal 2/2, run: 'test:terminal src/terminal/ src/programs/ src/projects/delete-terminal.test.ts --shard=2/2', image: aina-terminal }

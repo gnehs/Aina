@@ -209,7 +209,8 @@ COPY --from=build /app/backend.js /app/no-proc.js /usr/lib/aina/
 ENV NODE_ENV=production
 CMD ["sh", "-c", "(while :; do bun /usr/lib/aina/backend.js; sleep 1; done) & exec bun /opt/aina/terminal.js"]
 
-# Aina and Chromium in one container, for people without compose. Less separated: see docs/guide/browser.md.
+# Aina and Chromium in one container. Not published (docs/decisions/39-images.md): the tests of the browser run in
+# it, and those of the server's child processes, for which it is the one with glibc.
 FROM browser-base AS single
 ARG SOURCE_DATE_EPOCH
 USER 0:0

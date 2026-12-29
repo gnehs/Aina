@@ -125,7 +125,7 @@ const needs: Readonly<Record<Where, readonly (typeof real)[number][]>> = {
   aina: ['aina'],
   terminal: [],
   browser: ['single'],
-  containers: real,
+  containers: ['aina', 'browser', 'terminal'],
   web: [],
 }
 const order = (['aina', 'terminal', 'browser', 'containers', 'web'] as const).filter(

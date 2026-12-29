@@ -30,28 +30,27 @@ docker compose up -d --build                  # ソースからビルド
 - サンドボックスの表示は、ホストでuser namespaceが無効になっているときにも出ます。Debian系は`sysctl kernel.unprivileged_userns_clone`、Ubuntuは`sysctl kernel.apparmor_restrict_unprivileged_userns`で確認してください。
 - Chromiumのセキュリティ更新：配布イメージは毎週月曜日に更新され、[アップグレード](install.md#アップグレード)のコマンドで最新になります。自分でビルドしているときは、同じ章の`--build-arg`を見てください。
 
-## コンテナ1つで動かす
+## aina-singleから移る
 
-Composeを使わないときは、Chromium入りのイメージを使います。
+`aina-single`は、AinaとChromiumを1つにまとめたイメージです。配布は終了しました。これまでのバージョンは残りますが、Chromiumのセキュリティ更新も含めて、もう更新されません。Composeに移ってください。データはそのまま使え、`aina-single`にはなかったターミナルとアプリのバックエンドも使えるようになります。
 
-配布イメージを使うなら、ビルドは不要です。下の`docker build`は飛ばし、最後の`aina-single`を`ghcr.io/gnehs/aina-single:main`に変え、`seccomp=`には[`aina-deploy`](install.md#配布イメージを使う)から取り出した`deploy/browser-seccomp.json`を指定してください。
+1. `docker stop aina && docker rm aina`で、古いコンテナを止めて削除します。データは`/data`にマウントしたボリュームかフォルダにあり、コンテナの中にはありません。
+2. [配布イメージを使う](install.md#配布イメージを使う)のとおりにフォルダと`.env`を用意します。まだ起動しないでください。`AINA_ORIGIN`、`PUID`、`PGID`はこれまでと同じにし、`COMPOSE_PROFILES=browser,terminal`を加えます。
+3. 同じフォルダの`compose.override.yaml`で、データの場所をComposeに伝えます。`-v aina-data:/data`を使っていた場合：
 
-```sh
-docker build --target single -t aina-single .
-docker run -d --name aina --restart unless-stopped --stop-timeout 20 \
-  -p 3000:3000 -e AINA_ORIGIN=http://192.168.1.10:3000 -e AINA_LANGUAGE=ja \
-  -e PUID=1000 -e PGID=1000 -v aina-data:/data \
-  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID \
-  --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 \
-  --init --shm-size 1g --security-opt seccomp=./deploy/browser-seccomp.json \
-  aina-single
-```
+   ```yaml
+   volumes:
+     aina-data:
+       external: true
+       name: aina-data
+   ```
 
-`seccomp=`に書くのは、このファイルのホスト上のパスです。リポジトリの外で実行するときは、フルパスにしてください。
+   ホストのフォルダをマウントしていた場合は、[変更はcompose.override.yamlに書く](install.md#変更はcomposeoverrideyamlに書く)のとおりにパスを書きます。
+4. `docker compose pull && docker compose up -d`を実行します。
 
-この方法では分離が弱くなります。ブラウザのプログラムとAinaが同じシステムユーザーになり、間にあるのはChromiumのサンドボックスだけです。開発用のマシンでAinaを直接動かすときも同じで、この場合は、システムのChromiumか、Playwrightが入れたものを探して使います。
+ブラウザが要らなければ、これからも`docker run`で`aina`イメージを動かせます。[ソースからビルド](install.md#ソースからビルド)を見てください。
 
-Chromiumが見つからなくても、Ainaはいつもどおり動きます。理由はブラウザのページと管理者の設定に出ます。
+開発用のマシンでAinaを直接動かすときは、システムのChromiumか、Playwrightが入れたものを探して使います。この方法では分離が弱くなります。ブラウザのプログラムとAinaが同じシステムユーザーになり、間にあるのはChromiumのサンドボックスだけです。Chromiumが見つからなくても、Ainaはいつもどおり動きます。理由はブラウザのページと管理者の設定に出ます。
 
 ## 設定
 

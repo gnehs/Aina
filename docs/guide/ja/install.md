@@ -292,7 +292,7 @@ Composeが使うものは、ほかに3つあります。`COMPOSE_PROFILES`は起
 
 ### ファイルの所有者
 
-`PUID`と`PGID`を設定するのは1か所だけです。Composeなら`.env`に書けば、Aina、ブラウザ、ターミナル、そのあいだのsocketがすべて従います。`docker run`なら`-e PUID=… -e PGID=…`を付けます。コンテナ1つの`aina-single`も同じです。
+`PUID`と`PGID`を設定するのは1か所だけです。Composeなら`.env`に書けば、Aina、ブラウザ、ターミナル、そのあいだのsocketがすべて従います。`docker run`なら`-e PUID=… -e PGID=…`を付けます。
 
 **自分の番号を調べるには**、ホストで`id <ユーザー名>`を実行します。`uid=`のあとが`PUID`、`gid=`のあとが`PGID`です。
 
@@ -404,12 +404,6 @@ AIエージェントが作ったアプリは、AinaのURLの`/app/<名前>/`に�
 
   ```
   --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777
-  ```
-
-  Chromium入りの`aina-single`では、代わりに次の行を貼り付けます。先に、リポジトリの`deploy/browser-seccomp.json`を`/mnt/user/appdata/aina-deploy/`に置いてください。`seccomp=`のあとは、フルパスで書きます。
-
-  ```
-  --read-only --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges:true --tmpfs /tmp:mode=1777 --init --shm-size 1g --security-opt seccomp=/mnt/user/appdata/aina-deploy/browser-seccomp.json
   ```
 
   ポートと`/data`のパスは、同じページのほかの欄に入れます。`AINA_ORIGIN`、`AINA_LANGUAGE`、`PUID`、`PGID`、`UMASK`は、「Add another Path, Port, Variable, Label or Device」でVariableを1つずつ追加します。
