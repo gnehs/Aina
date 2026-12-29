@@ -739,6 +739,22 @@ async function programs(port: number) {
       return current.join() === name
     })
 
+    // The project's menu, and the search.
+    await page.goto(`${BASE}/p/${projectId}`)
+    await page.getByRole('button', { name: `「${name}」的動作` }).click()
+    await page.getByRole('menuitem', { name: '瀏覽器' }).click()
+    await page.waitForURL(toolAt('browser'))
+    await page.goto(`${BASE}/p/${projectId}`)
+    await rows[0]?.waitFor()
+    await page.keyboard.press('Meta+k')
+    const palette = page.getByRole('dialog', { name: '搜尋' })
+    await palette.getByRole('combobox').fill('瀏覽器')
+    await palette
+      .getByRole('option', { name: /^瀏覽器/ })
+      .first()
+      .click()
+    await page.waitForURL(toolAt('browser'))
+
     // As a project from before holds it, once its terminal and its browser stopped being nodes.
     const old = 'nd_01JFORMERBROWSER000000000'
     const db = openDb(join(dataDir, 'projects', projectId, 'data.db'))
