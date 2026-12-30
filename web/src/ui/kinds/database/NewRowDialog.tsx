@@ -4,6 +4,7 @@
  */
 import { AinaIcon, Button, Checkbox, Field, Inline, Input, Textarea } from '@aina/ui'
 import { DateInput } from '@aina/ui/date'
+import { noAutofill } from '@aina/ui/no-autofill'
 import { isComposing } from '@ui-sdk/core'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@ui-sdk/react/popover'
 import { type KeyboardEvent, type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from 'react'
@@ -348,12 +349,13 @@ type TypedProps = QuestionProps & { readonly typed: string; readonly onType: (ra
 function TypedQuestion({ column, error, title, typed, onType }: TypedProps & { title: boolean }) {
   // A phone's Enter has no Shift to go with it, so there it breaks the line; a row's name has only one.
   const breaks = useMediaQuery('(pointer: coarse)') && !title
-  const common = { autoComplete: 'off', autoCapitalize: 'off', spellCheck: false, defaultValue: typed } as const
+  const common = { autoCapitalize: 'off', spellCheck: false, defaultValue: typed } as const
   return (
     <Field label={<Asked column={column} />} error={error}>
       {column.type === 'text' ? (
         <Textarea
           {...common}
+          autoComplete="off"
           rows={1}
           enterKeyHint={breaks ? 'enter' : 'next'}
           data-breaks={breaks ? '' : undefined}
@@ -362,6 +364,7 @@ function TypedQuestion({ column, error, title, typed, onType }: TypedProps & { t
       ) : (
         <Input
           {...common}
+          autoComplete="off"
           inputMode={column.type === 'number' ? 'decimal' : 'url'}
           enterKeyHint="next"
           onChange={(e) => onType(e.currentTarget.value)}
@@ -431,6 +434,7 @@ function PickedQuestion({ coming, ...props }: PanelProps & { coming: number }) {
           {column.options.map((o) => (
             <label key={o.id} className="db-form-option">
               <input
+                {...noAutofill}
                 type={column.type === 'select' ? 'radio' : 'checkbox'}
                 className="aina-box"
                 name={id}
