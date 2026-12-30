@@ -66,11 +66,12 @@ async function readDoc({ projectId, id: nodeId }: TreeNode): Promise<Look | null
   return lines.length ? { kind: 'doc', lines } : null
 }
 
-async function readDatabase({ projectId, id: nodeId }: TreeNode): Promise<Look | null> {
+async function readDatabase({ projectId, id: nodeId }: TreeNode, wanted: () => boolean): Promise<Look | null> {
   const at = { projectId, nodeId }
   const { tables } = await api.call('database.table_names', at)
   const table = tables[0]
-  if (!table) return null
+  // The page may have been deleted since the first question, and with it the card.
+  if (!table || !wanted()) return null
   const { columns, rows } = await api.call('database.query', { ...at, table: table.id, limit: 7 })
   const [first] = columns
   if (!first || !rows.length) return null
@@ -95,7 +96,7 @@ async function readCover(node: TreeNode): Promise<Look | null> {
   return r.picture ? { kind: 'cover', picture: r.picture, ground: r.ground, mark: r.mark } : null
 }
 
-const readers: Record<string, (node: TreeNode) => Promise<Look | null>> = {
+const readers: Record<string, (node: TreeNode, wanted: () => boolean) => Promise<Look | null>> = {
   doc: readDoc,
   database: readDatabase,
   app: readCover,
@@ -115,7 +116,9 @@ export async function readLook(node: TreeNode, stamp: string, wanted: () => bool
   if (!read) return null
   if (kept?.stamp === stamp) return kept.value
   return inTurn(wanted, async () => {
-    const value = await read(node).catch(() => null)
+    const value = await read(node, wanted).catch(() => null)
+    // Broken off, which says nothing about what is there.
+    if (!value && !wanted()) return null
     looks.delete(node.id)
     looks.set(node.id, { stamp, value })
     for (const id of looks.keys()) {
