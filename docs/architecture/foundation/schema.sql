@@ -1,6 +1,6 @@
 -- Aina 底座的資料表。由 `bun run --cwd server schema:doc` 從 server/src/migrations/ 產生，不要手改。
 -- 每個 .db 檔另有 _aina_migrations（migrate.ts 建立），記錄每套 migration 套到哪裡和檔案雜湊。
--- 文件、試算表、資料庫、檔案庫的表見 kinds-contract.md。
+-- 文件、資料庫、檔案庫的表見 kinds-contract.md。
 
 -- ===================================================================
 -- aina.db：帳號、Agent、token、專案清單、授權。只有 aina 程序打開。

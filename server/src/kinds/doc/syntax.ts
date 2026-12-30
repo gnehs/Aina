@@ -3,6 +3,7 @@
  * the browser's Markdown editor (decision 47) read and write them with the same code.
  */
 
+/** `sheet`: written before 0.6 (docs/decisions/86). The line stays as it was and shows that there is nothing. */
 export const EMBED_KINDS = ['sheet', 'database', 'dashboard', 'app'] as const
 export type EmbedKind = (typeof EMBED_KINDS)[number]
 

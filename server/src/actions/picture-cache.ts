@@ -41,7 +41,7 @@ export type PictureTiming = {
   readonly touchMs: number
 }
 const defaults: PictureTiming = { waitMs: 20_000, retryMs: 10 * 60_000, keptMs: 60_000, touchMs: 60_000 }
-/** Made at once. The slots for children are shared, and an album must not keep a spreadsheet waiting. */
+/** Made at once. The slots for children are shared, and an album must not keep a document waiting. */
 export const pictureAtOnce = 2
 /** Files remembered as having none, or none for now. The oldest is forgotten first, and then tried once more. */
 const maxRemembered = 10_000

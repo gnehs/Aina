@@ -64,6 +64,7 @@ const words = {
     nodeHasChildren: 'This node still has other nodes under it and can’t be removed entirely',
     treeCorrupt: 'The tree is damaged (parent nodes form a loop). Roll back to an earlier restore point',
     builtInTool: 'Every project now has its terminal and browser, outside the tree, so this change can’t be undone',
+    noSpreadsheets: 'Aina no longer has spreadsheets, so changes to them can’t be undone',
     nodeNotDeleted: 'This node isn’t deleted, so there’s nothing to restore',
     parentDeleted: 'The place to put it in has been deleted',
     afterNotSibling: 'afterId has to be a node under the new parent, or null to put it first',
@@ -193,7 +194,7 @@ const words = {
     nodeAt: 'See what something was called at a restore point, and whether it still exists.',
     readAt: 'Read what something held at a restore point, using its usual read action.',
     restoreFromPoint:
-      'Put a document, spreadsheet or database back to what it held at a restore point. This is a regular change that can be undone. If it was deleted, it goes back to its original place.',
+      'Put a document or database back to what it held at a restore point. This is a regular change that can be undone. If it was deleted, it goes back to its original place.',
     rewind:
       'Roll the whole project back to a restore point. A restore point is created first, so you can roll back to that one if you change your mind.',
     deleteRestorePoint: 'Delete a restore point.',
@@ -867,66 +868,6 @@ const words = {
     },
   },
   sheet: {
-    unnamedTab: 'Sheet',
-    firstTab: 'Sheet1',
-    strandedContent:
-      'Contents were written in these rows or columns afterwards. Taking them out would leave those contents with no place',
-    notSheet: 'This node isn’t a spreadsheet',
-    noTab: (name: string, tabs: readonly string[]) =>
-      `There’s no tab “${name}”. The tabs of this spreadsheet are: ${tabs.map((t) => `“${t}”`).join(', ')}`,
-    badRange: (range: string) => `The range “${range}” can’t be understood. Use A1 notation, such as B3 or B3:D10`,
-    outOfRange: (range: string, rows: number, cols: string) =>
-      `The range “${range}” goes beyond the tab (now ${count(rows, 'row')}, with columns up to ${cols}). Insert rows or columns first, or read it again`,
-    own: 'Versions you wrote yourself after basis (change.rev in the responses). Cells last changed by one of these versions don’t count as conflicts.',
-    valuesShape: (rows: number, cols: number) =>
-      `values has to be a two-dimensional array of ${count(rows, 'row')} with ${count(cols, 'value')} each, the same size as the range`,
-    unknownMutation: (id: string) =>
-      `This spreadsheet operation isn’t supported (${id}). The screen goes back to what’s on the server`,
-    badReadback: (id: string) =>
-      `The cell contents that came with the operation (${id}) don’t match its range. Reload the spreadsheet`,
-    badPosition: (axis: string, pos: number) =>
-      `${axis === 'row' ? 'Row' : 'Column'} ${pos + 1} isn’t in this tab. Reload the spreadsheet`,
-    badTabId: 'The tab’s id isn’t valid',
-    tabExists: 'This tab already exists',
-    lastTab: 'At least one tab has to stay visible',
-    tabNameTaken: (name: string) => `There’s already a tab named “${name}”. Choose another name`,
-    tooLarge:
-      'This is over the limits of a spreadsheet: at most 100,000 rows and 2,000 columns per tab, and at most 200,000 cells with contents and 100 tabs per spreadsheet',
-    tooMuchAtOnce: 'At most 120,000 cells can be changed at once. Split it into several changes',
-    badScope:
-      'The range of this operation is outside the table, or is over the 120,000 cells that can be changed at once',
-    readTooMuch: (cells: number) =>
-      `The range has ${count(cells, 'cell')}. At most 50,000 can be read at once, so read it in parts`,
-    formulaSince: (tab: string) =>
-      `Someone has since written a formula that refers to “${tab}”. Undoing this would make it point to other cells`,
-    formulaOutdated:
-      'The rows, columns or tab name this formula refers to have changed since. Undoing this would make it point to other cells',
-    brokenLayout: 'The order of the rows or columns isn’t right. Reload the spreadsheet',
-    brokenMerges: 'Merged ranges overlap, or one has only a single cell',
-    badCell: 'The contents of a cell aren’t in a format a spreadsheet can store',
-    cellTooLarge: 'The contents of one cell are too large',
-    structureCount:
-      'At most 1,000 rows (or columns) can be inserted or deleted at once, and at least one row (or column) has to be left in the tab',
-    badLine: (at: string) =>
-      `“${at}” can’t be understood. For rows, give the row number (such as 5). For columns, give the column’s letter (such as C)`,
-    calc: {
-      failed:
-        'The formulas of this spreadsheet took too long or used too much memory, so calculating was stopped. The values of formulas are old ones from the last calculation, and the cells listed in unknown have never been calculated. Simplify the formulas and try again',
-      busy: 'The server is busy calculating other formulas. The values of formulas may be old. Read it again later',
-      busyEdit: 'The server is busy calculating other formulas, so nothing was written. Try again later',
-      editFailed:
-        'The server couldn’t finish this change in time, so nothing was written. Use a smaller range, or try again later',
-    },
-    actions: {
-      load: 'The web editor loads the whole spreadsheet (as a Univer workbook).',
-      version:
-        'The version at which the spreadsheet last changed, which the web editor uses to notice other people’s changes.',
-      apply: 'The web editor sends a batch of Univer changes.',
-      read: 'Read a spreadsheet. Without range, it lists each tab’s size, used range and frozen rows and columns. With range (A1 notation, such as B2:F20), it returns values, formulas, merges, notes, fill colors, data validation, and the matching row and column headings. When there is a calculation, the values of formulas are old or couldn’t be calculated. The basis it returns is the version to include in later writes.',
-      edit: 'Write values or formulas to an A1 range. values is a two-dimensional array of the same size as the range. A string that starts with = is a formula, and null clears the contents. Formats, merges and notes stay as they are. After writing, the server recalculates the formulas and returns the results. If a formula can’t be calculated in time, the write still counts, and calculation says why. If someone inserted or deleted rows or columns, or changed the same cell, after you read it, the write is refused. Read it again before writing.',
-      structure:
-        'Insert or delete rows or columns. at is a row number (such as 5) or a column letter (such as C). insert puts new ones before it, and delete removes count of them starting from it. References in formulas are adjusted.',
-    },
     describe: {
       insertRows: (tab: string, at: number, n: number) => `Inserted ${count(n, 'row')} at row ${at + 1} in “${tab}”`,
       insertCols: (tab: string, at: string, n: number) => `Inserted ${count(n, 'column')} at column ${at} in “${tab}”`,
@@ -1230,7 +1171,7 @@ const words = {
         `At most ${count(max, 'paragraph and list item', 'paragraphs and list items')} can be written at once. Split it into several writes`,
       markdownTooDeep: (max: number) => `Quotes and lists can be nested at most ${count(max, 'level')} deep`,
       markdownTableTooLong: (max: number) =>
-        `A table can have at most ${count(max, 'row')}. For a lot of data, use a spreadsheet or database`,
+        `A table can have at most ${count(max, 'row')}. For a lot of data, use a database`,
       markdownTooComplex:
         'These contents are too complex to process in time, so nothing was written. Split them into smaller parts, or use less nesting and formatting, and try again',
       busy: 'The server is busy with a lot of other work, so nothing was written. Try again later',
@@ -1510,9 +1451,6 @@ const words = {
       set_avatar: 'Change avatar',
       whoami: 'See who I am',
       introduce: 'Register name',
-      read_sheet: 'Read spreadsheet',
-      edit_sheet: 'Write to spreadsheet',
-      edit_sheet_structure: 'Insert or delete rows and columns',
       read_doc: 'Read document',
       edit_doc: 'Edit document',
       insert_doc: 'Insert blocks',
@@ -1702,8 +1640,6 @@ When several agents share this connection (such as several bots on the same plat
     reports: 'Reports/2026',
     report: 'July.pdf',
     photo: 'Photo.jpg',
-    /** The first sheet of a new spreadsheet, as `sheet.firstTab` names it. */
-    tab: 'Sheet1',
     lodging: 'Lodging',
     trip: 'Trip plans',
     renamedTrip: 'Cherry blossoms in Tokyo',

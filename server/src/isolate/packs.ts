@@ -8,12 +8,7 @@ const src = join(import.meta.dir, '..')
 export const packsFolder = join(src, '..', 'packs')
 
 /** The children that load enough for it to matter. The others start as fast without. */
-export const packed = [
-  'kinds/doc/markdown-child.ts',
-  'kinds/sheet/engine-child.ts',
-  'imports/child.ts',
-  'exports/child.ts',
-] as const
+export const packed = ['kinds/doc/markdown-child.ts', 'imports/child.ts', 'exports/child.ts'] as const
 
 export const packName = (entry: string) => entry.replaceAll('/', '-').replace(/\.ts$/, '.js')
 

@@ -17,7 +17,7 @@ const cached = (value: string) => (_path: string, c: Context) => c.header('cache
 
 /**
  * Files under /assets/ carry a hash of their content in the name, so a browser may keep one for good and
- * never ask again; the spreadsheet alone is 6.6 MB of script. A name that is gone is a 404, not the
+ * never ask again. A name that is gone is a 404, not the
  * page: a tab from before an update must not take HTML for a script. The build puts a `.br` and a `.gz`
  * next to each (web/vite.config.ts); browsers accept `br` only over HTTPS or on localhost.
  *

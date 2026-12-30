@@ -6,8 +6,7 @@ import { expect, test } from 'bun:test'
 import { join } from 'node:path'
 
 const src = join(import.meta.dir, '..')
-const ofChildren =
-  /\/node_modules\/(jsdom|@blocknote\/core|@univerjs\/[\w-]+|exceljs|mammoth|jszip|docx|@takumi-rs\/wasm|libheif-js)\//
+const ofChildren = /\/node_modules\/(jsdom|@blocknote\/core|exceljs|mammoth|jszip|docx|@takumi-rs\/wasm|libheif-js)\//
 
 const loadedBy = (...files: readonly string[]) => {
   const script = `for (const f of ${JSON.stringify(files.map((f) => join(src, f)))}) await import(f)

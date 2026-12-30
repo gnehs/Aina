@@ -83,7 +83,7 @@ export type Taken = (past: ReadView, nodeId: NodeId) => NodeInit
 /** One tracked table a kind keeps its content in, each row under its node. */
 export type NodeTable = { readonly name: string; readonly take: Taken }
 
-/** Only rows that differ are written, so a sheet of which one row was changed costs one row. */
+/** Only rows that differ are written, so a database of which one row was changed costs one row. */
 export function nodeTable<R extends Row & { readonly node_id: string }>(table: TableDef<R>): NodeTable {
   return {
     name: table.name,
@@ -108,8 +108,6 @@ export type KindHistory = {
   readonly tables: readonly NodeTable[]
   /** What its screen reads with. Each answers from a point as it does from now. */
   readonly reads: readonly ReadAction[]
-  /** For a derived table that must not go back in time: takes from the point what the node may lack. */
-  readonly carry?: Taken
 }
 export type KindHistories = { readonly [K in NodeKind]: K extends RestorableKind ? KindHistory : null }
 

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { isBuiltInTool } from './built-in-tools'
 import type { NodeId } from './ids'
+import { formerSheet } from './kinds'
 import { defineTable, type RowOf, type RuleReader, type Stamped } from './table'
 import { text } from './text'
 
@@ -17,9 +18,15 @@ const columns = {
 type NodeContent = RowOf<typeof columns>
 type NodeChange = { readonly before: NodeContent | null; readonly after: NodeContent | null }
 
-/** Every project has these without a node, and no write makes one again, an undo of an old change included. */
-function notBuiltIn({ after }: NodeChange): string | null {
-  return after && isBuiltInTool(after.kind) ? text.rules.builtInTool : null
+/** Why there are no more nodes of this kind, or null: there may be. */
+export function whyNoMore(kind: string): string | null {
+  if (isBuiltInTool(kind)) return text.rules.builtInTool
+  return kind === formerSheet.kind ? text.rules.noSpreadsheets : null
+}
+
+/** No write makes one again, an undo of an old change included. */
+function notFormer({ after }: NodeChange): string | null {
+  return after && whyNoMore(after.kind)
 }
 
 /** A node's parent must exist. Checked when the parent changes, so renaming never pays for it. */
@@ -58,7 +65,7 @@ export const nodesTable = defineTable({
   node: (row) => row.id as NodeId,
   shown: 'asStored',
   search: (row) => row.title,
-  rules: [notBuiltIn, parentExists, noCycle, noOrphans],
+  rules: [notFormer, parentExists, noCycle, noOrphans],
 })
 
 export type NodeRow = Stamped<ReturnType<typeof nodesTable.parse>>

@@ -19,8 +19,12 @@ export type TakenNode = {
 export function takeNode(past: ReadView, nodeId: NodeId, { id, at, name }: Point): TakenNode {
   const node = past.node(nodeId)
   const history = historyOf(node.kind) ?? fail.notAllowed(text.rules.notRestorable)
-  const takes = [...history.tables.map((t) => t.take), ...(history.carry ? [history.carry] : [])]
-  return { point: { id, at, name }, node, above: past.ancestors(nodeId), put: takes.map((take) => take(past, nodeId)) }
+  return {
+    point: { id, at, name },
+    node,
+    above: past.ancestors(nodeId),
+    put: history.tables.map((t) => t.take(past, nodeId)),
+  }
 }
 
 export type Placed =

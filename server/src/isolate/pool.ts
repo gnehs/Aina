@@ -1,6 +1,5 @@
 /**
- * Runs work on other people's content (a sheet's formulas, a long Markdown parse, a file someone brought
- * in) in child processes, so it can never block or take down the server: past its time it is killed, a
+ * Runs work on other people's content (a long Markdown parse, a file someone brought in, an app being built) in child processes, so it can never block or take down the server: past its time it is killed, a
  * crash or running out of memory ends only that child, and how many run at once is bounded and shared
  * fairly between people.
  *

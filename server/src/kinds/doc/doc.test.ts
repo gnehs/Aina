@@ -577,14 +577,14 @@ describe('people save blocks', () => {
 
   test('a doc write to a node that is not a doc is refused', async () => {
     const { w, ann, projectId, basis } = await setup()
-    const sheet = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
+    const database = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
       projectId,
       basis: await basis(),
       parentId: null,
-      kind: 'sheet',
+      kind: 'database',
       title: '預算',
     })
-    const r = await w.invoke(ann.session, 'doc.read', { projectId, nodeId: sheet.id })
+    const r = await w.invoke(ann.session, 'doc.read', { projectId, nodeId: database.id })
     expect(r).toMatchObject({ ok: false, error: { code: 'invalid' } })
     w.close()
   })
@@ -715,32 +715,6 @@ describe('search reads doc content', () => {
       ['京都行程', '第二天去嵐山。'],
     ])
     expect(hits[1]?.match?.key).toEqual([nodeId, (await ids())[2] ?? ''])
-    w.close()
-  })
-
-  test('a sheet in the same project is found by its title only, and does not break the search', async () => {
-    const { w, ann, projectId, basis } = await setup()
-    const { id: sheetId } = await w.ok<{ id: string }>(ann.session, 'tree.create_node', {
-      projectId,
-      basis: await basis(),
-      parentId: null,
-      kind: 'sheet',
-      title: '嵐山的花費',
-    })
-    await w.ok(ann.session, 'sheet.edit_range', {
-      projectId,
-      nodeId: sheetId,
-      basis: await basis(),
-      range: 'A1:A2',
-      values: [['伏見稻荷'], ['=LEN(A1)']],
-    })
-    const { hits } = await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '嵐山' })
-    expect(hits.map((h) => [h.title, h.match?.snippet ?? null])).toEqual([
-      ['嵐山的花費', null],
-      ['京都行程', '第二天去嵐山。'],
-    ])
-    const inCells = await w.ok<{ hits: Hit[] }>(ann.session, 'search.query', { query: '伏見稻荷' })
-    expect(inCells.hits.map((h) => h.title)).toEqual(['京都行程'])
     w.close()
   })
 

@@ -2,7 +2,7 @@
 
 Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一个“APP”节点。`git push` 到 main 之后，平台自动建成静态文件，构建成功就上线，正在用的人会换到新版。有几种版本要项目所有者自己按上线，push 的输出会写原因。
 
-画面是静态文件。要用密钥连别的服务、登录别的网站等情况才写服务器端程序，见“后端”。数据放在 Aina 的数据库和电子表格，文件放在这个 APP 自己的文件夹，用 `@aina/sdk` 读写。文档只能读。
+画面是静态文件。要用密钥连别的服务、登录别的网站等情况才写服务器端程序，见“后端”。数据放在 Aina 的数据库，文件放在这个 APP 自己的文件夹，用 `@aina/sdk` 读写。文档只能读。
 
 **动手前先用 MCP 的 `read_skill` 读 `build-app`。** 步骤、范例和调试在那里，跟着 Aina 的版本更新。这个文件和 `types/` 停在创建 repo 那天，Aina 更新后以 `read_skill` 的附件为准。
 
@@ -24,7 +24,7 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
 ```json
 {
   "read": ["nd_只读的节点"],
-  "write": ["nd_要写入的数据库或电子表格"],
+  "write": ["nd_要写入的数据库"],
   "files": false,
   "sites": [],
   "connect": {},
@@ -34,7 +34,7 @@ Aina 项目里的 APP。每个 `apps/<名称>/` 是一个 APP，对应树上一�
 }
 ```
 
-- 没写的节点，APP 读不到，也写不进去。`write` 只能放数据库和电子表格，写了就能读。
+- 没写的节点，APP 读不到，也写不进去。`write` 只能放数据库，写了就能读。
 - 节点编号用 MCP 的 `get_project` 查，数据库有哪些表和字段用 `list_tables` 查。声明一个数据库，里面的表就都能用。
 - 这个 APP 自己上传的文件不用声明。要读文件库其他地方才把 `files` 设成 true，那些只能读。
 - `sites` 是画面要连的外部网站，见下一节。不用连外就留空。
@@ -314,21 +314,6 @@ export function App() {
 - 文件夹的名称和位置会被人改，程序里只用子文件夹，不要写死外层的名称。
 - SVG 和 HTML 只能下载，不能显示。
 - 用公开链接打开的访客，要所有者同意过才读得到这个 APP 的文件。APP 存了第一个文件之后才列得出来给他同意，所以他要回 APP 的“开放”再看一次。在那之前 `useFiles` 的 `error.code` 是 `not_found`，文件列是空的。画面写“文件还没有开放”，不要当成坏掉。
-
-## 电子表格
-
-```tsx
-import { readSheet, sheetTabs, writeSheet } from '@aina/sdk'
-
-const budget = 'nd_…'
-const [tab] = await sheetTabs(budget)
-const { values } = await readSheet(budget, tab.name, 'A1:B10')
-await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
-```
-
-- `values` 的行数和列数要和范围一样。`=` 开头的是公式，`null` 是清空。
-- 写入前先读。读取之后有人改过那些格子或插入了行，会丢出 `code` 是 `conflict` 的错误，什么都没写。重新读取，再决定写到哪里。
-- 要一行一行添加的数据放数据库，不要放电子表格。
 
 ## 画面
 

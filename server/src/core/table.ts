@@ -49,11 +49,6 @@ export type TableDef<R extends Row = Row> = {
   readonly throughLink?: (row: R, library: LinkedLibrary) => R | null
   /** Rules every write to this table must keep, checked by the committer. See RowRule. */
   readonly rules: readonly RowRule<R>[]
-  /**
-   * A derived table holds values computed from tracked rows (a sheet's formula results). Its rows have
-   * no `_rev`, are not logged, not conflict-checked and not undone; they rewind with data.db.
-   */
-  readonly derived: boolean
   /** What else has to be written so that it keeps saying what these rows say. See Settle. */
   readonly settle?: Settle<R>
 }
@@ -101,7 +96,7 @@ export type Reach = {
 
 /**
  * Reads for rules: the whole project as the write left it, before visibility filtering. A rule may
- * read other tables of its own kind (a sheet's cells checking the layout, for example).
+ * read other tables of its own kind (a row checking the columns of its table, for example).
  */
 export type RuleReader = {
   get<R extends Row>(table: TableDef<R>, key: KeyOf<R>): R | null
@@ -151,7 +146,6 @@ type TableSpec<S extends Shape> = Belonging<RowOf<S>> & {
   readonly files?: { readonly in: keyof S & string; readonly of: (row: RowOf<S>) => readonly FileUse[] }
   readonly throughLink?: (row: RowOf<S>, library: LinkedLibrary) => RowOf<S> | null
   readonly rules?: readonly RowRule<RowOf<S>>[]
-  readonly derived?: true
   readonly settle?: Settle<RowOf<S>>
 }
 
@@ -178,11 +172,7 @@ export function defineTable<S extends Shape>(def: TableSpec<S>): TableDef<RowOf<
     ...(def.files ? { files: def.files } : {}),
     ...(def.throughLink ? { throughLink: def.throughLink } : {}),
     rules: def.rules ?? [],
-    derived: def.derived === true,
     ...(def.settle ? { settle: def.settle } : {}),
-  }
-  if (table.derived && (table.rules.length > 0 || table.search || table.settle)) {
-    throw new Error(`defineTable(${def.name}): a derived table has no rules, search text or follow-up writes`)
   }
   return Object.freeze(table)
 }
@@ -236,7 +226,6 @@ export type AnyTable = {
   /** `TableDef.within`; null where a node has no parts. */
   readonly partOf: ((row: Row, to: Reach) => Part | null) | null
   readonly files: { readonly in: string; readonly of: (row: Row) => readonly FileUse[] } | null
-  readonly derived: boolean
   /** The first broken rule's message for this change, or null. */
   readonly brokenRule: (change: RuleChange<Row>, read: RuleReader) => string | null
   /** `TableDef.settle`. */
@@ -277,7 +266,6 @@ function erase<R extends Row>(t: TableDef<R>): AnyTable {
     asStored: shown === 'asStored',
     partOf: within ? (row, to) => within(asTyped(row), to) : null,
     files: files ? { in: files.in, of: (row) => files.of(asTyped(row)) } : null,
-    derived: t.derived,
     brokenRule({ before, after, undoes }, read) {
       const change = { before: orNull(before), after: orNull(after), undoes }
       for (const rule of t.rules) {

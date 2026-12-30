@@ -8,7 +8,6 @@ import type { NodeId, ProjectId } from '../core/ids'
 import type { Visitor } from '../core/visitor'
 import { actions, visitorReads } from '../registry'
 import { filesClient, putFiles } from '../testing/files'
-import { sheetWorld } from '../testing/sheet'
 import { cleanupTempDirs } from '../testing/tmp'
 import { createWorld, everyChange, type World } from '../testing/world'
 import { createGuestBudget, type GuestPolicy, guestAnswers, guestPolicy } from './guest-budget'
@@ -89,10 +88,10 @@ async function trip(options: SiteOptions = {}) {
   const folder = await node('秘密上層', 'doc')
   const doc = await node('行程', 'doc', folder)
   const costs = await node('花費', 'database', doc)
-  const sheet = await node('預算', 'sheet', doc)
+  const budget = await node('預算', 'database', doc)
   const app = await node('分帳', 'app', doc)
   const people = await node('秘密名單', 'database')
-  const plan = await node('秘密試算', 'sheet')
+  const plan = await node('秘密試算', 'database')
 
   const photo = await files.upload('照片.png', gif('第一版的照片'), '秘密資料夾')
   await files.write('files.tag', { fileIds: [photo.id], add: ['秘密標籤'] })
@@ -103,7 +102,7 @@ async function trip(options: SiteOptions = {}) {
 
   const blocks = [
     picture('a1', photo.id),
-    { id: 'a2', type: 'embed', props: { kind: 'sheet', target: plan, view: '' }, children: [] },
+    { id: 'a2', type: 'embed', props: { kind: 'database', target: plan, view: '' }, children: [] },
   ]
   const before = await w.ok<{ basis: number; blocks: { id: string }[] }>(ann.session, 'doc.blocks', {
     ...{ projectId: p, nodeId: doc },
@@ -135,7 +134,7 @@ async function trip(options: SiteOptions = {}) {
   const close = (id: string) => w.ok(ann.session, 'links.close', { projectId: p, linkId: id })
   return {
     ...{ w, ann, ming, p, files, write, node, links, share, close },
-    ...{ folder, doc, costs, sheet, app, people, plan, photo, receipt, other, trashed },
+    ...{ folder, doc, costs, budget, app, people, plan, photo, receipt, other, trashed },
   }
 }
 type Trip = Awaited<ReturnType<typeof trip>>
@@ -144,7 +143,7 @@ const { link: forGuests } = visitorReads
 
 /** Every answer a guest can get: each action on each node there is, and the files by each version. */
 async function everything(t: Trip, g: Guest): Promise<string> {
-  const nodes = [t.folder, t.doc, t.costs, t.sheet, t.app, t.people, t.plan, t.w.unknownNodeId()]
+  const nodes = [t.folder, t.doc, t.costs, t.budget, t.app, t.people, t.plan, t.w.unknownNodeId()]
   const said = [JSON.stringify(g.shared)]
   for (const [name, read] of forGuests) {
     for (const nodeId of nodes) {
@@ -169,8 +168,6 @@ describe('who a guest is', () => {
       'doc.blocks',
       'files.list',
       'shared.get',
-      'sheet.load',
-      'sheet.version',
     ])
   })
 
@@ -274,17 +271,17 @@ describe('what a link to one page shows', () => {
         (b: { content: string }) => JSON.parse(b.content),
       )
     const words = { type: 'text', text: '看這裡', styles: {} }
-    const link = (id: string) => ({ type: 'link', href: `aina://sheet/${id}?view=t1`, content: [words] })
+    const link = (id: string) => ({ type: 'link', href: `aina://database/${id}?view=t1`, content: [words] })
     const plain = { textColor: 'default', backgroundColor: 'default', textAlignment: 'left' }
-    const block = { id: 'b1', type: 'paragraph', props: plain, content: [link(t.plan), link(t.sheet)], children: [] }
+    const block = { id: 'b1', type: 'paragraph', props: plain, content: [link(t.plan), link(t.budget)], children: [] }
     await t.write('doc.put_blocks', {
       nodeId: t.doc,
       puts: [{ blockId: 'b1', after: 'a2', content: JSON.stringify(block) }],
       deletes: [],
     })
     const page = await said(await opened(t.w, (await t.share(t.doc)).url))
-    expect(page[1].props).toEqual({ kind: 'sheet', target: 'unseen', view: '' })
-    expect(page[2].content).toEqual([words, link(t.sheet)])
+    expect(page[1].props).toEqual({ kind: 'database', target: 'unseen', view: '' })
+    expect(page[2].content).toEqual([words, link(t.budget)])
     const whole = await said(await opened(t.w, (await t.share(null)).url))
     expect(whole[1].props.target).toBe(t.plan)
     expect(whole[2]).toEqual(block)
@@ -314,7 +311,7 @@ describe('what a link to one page shows', () => {
         deletes: [],
       })
     await put(t.doc, [
-      embed('e1', 'sheet', t.sheet),
+      embed('e1', 'database', t.budget),
       embed('e2', 'database', t.costs),
       embed('e3', 'app', t.app),
       embed('e4', 'database', t.people),
@@ -322,7 +319,7 @@ describe('what a link to one page shows', () => {
       embed('e6', 'database', abroad),
     ])
     // Ids that sort the other way round from where the blocks are.
-    await put(under, [embed('z1', 'sheet', t.plan), embed('a9', 'database', t.people)])
+    await put(under, [embed('z1', 'database', t.plan), embed('a9', 'database', t.people)])
     await put(beside, [embed('o1', 'database', t.folder)])
 
     const told = async () =>
@@ -361,7 +358,7 @@ describe('what a link to one page shows', () => {
     const cell = { type: 'tableCell', content: [link(at(t.plan), '格')], props: { colspan: 1, rowspan: 1, ...plain } }
     const table = { type: 'tableContent', columnWidths: [null], rows: [{ cells: [cell] }] }
     const links = [
-      link(at(t.sheet), '裡面'),
+      link(at(t.budget), '裡面'),
       link(`${site}${at(t.plan)}?table=t1`, '外面'),
       link('https://example.com/p/a/n', '網站'),
     ]
@@ -384,33 +381,17 @@ describe('what a link to one page shows', () => {
     t.w.close()
   })
 
-  test('what is hidden in a sheet is only hidden: the tab, the row and the column are there to read', async () => {
-    const s = await sheetWorld()
-    const { outcome } = await s.step((book) => {
-      const [tab] = book.getSheets()
-      tab?.getRange('B2').setValue('藏起來的格子')
-      tab?.hideRows(1, 1)
-      tab?.hideColumns(1, 1)
-      const hidden = book.insertSheet('藏起來的工作表')
-      hidden.getRange('A1').setValue('裡面的內容')
-      hidden.hideSheet()
+  test('what a view of a database hides is only hidden: the column is there to read', async () => {
+    const t = await trip()
+    await t.write('database.write_rows', {
+      nodeId: t.budget,
+      rows: [{ cells: { 名稱: '機票', 類別: '藏起來的類別' } }],
+      addOptions: true,
     })
-    expect(outcome).toMatchObject({ ok: true })
-    const { links } = await s.w.ok<{ links: Link[] }>(s.ann.session, 'links.open', {
-      ...{ projectId: s.project, nodeId: s.nodeId, library: false },
-    })
-    const g = await opened(s.w, links[0]?.url ?? '')
-    const { body } = await g.call('sheet.load', { projectId: s.project, nodeId: s.nodeId })
-    const { sheets } = JSON.parse(body).value.workbook as {
-      sheets: Record<string, { name: string; hidden?: number; rowData: object; columnData: object }>
-    }
-    expect(Object.values(sheets).map((x) => [x.name, x.hidden ?? 0])).toEqual([
-      ['工作表1', 0],
-      ['藏起來的工作表', 1],
-    ])
-    expect(sheets.sheet1).toMatchObject({ rowData: { 1: { hd: 1 } }, columnData: { 1: { hd: 1 } } })
-    for (const word of ['藏起來的格子', '裡面的內容']) expect(body).toContain(word)
-    s.w.close()
+    await t.write('database.change_view', { nodeId: t.budget, change: { op: 'set' }, config: { hidden: ['類別'] } })
+    const g = await opened(t.w, (await t.share(t.budget)).url)
+    expect((await g.call('database.rows', { projectId: t.p, nodeId: t.budget })).body).toContain('藏起來的類別')
+    t.w.close()
   })
 
   test('the ids of rows and tables outside are left out too', async () => {
@@ -436,7 +417,7 @@ describe('what a link to one page shows', () => {
     const rows = [{ cells: { 車次: '早班車', 檔案: [`${ticket.name} (${ticket.id})`] } }]
     await t.write('database.write_rows', { nodeId: t.costs, table: '交通', rows })
     const tables = async () => {
-      const { value } = JSON.parse((await g.call('database.table_names', { projectId: t.p })).body)
+      const { value } = JSON.parse((await g.call('database.table_names', { projectId: t.p, nodeId: t.costs })).body)
       return value.tables as { nodeId: string; id: string; name: string }[]
     }
     const [first, second] = await tables()
@@ -467,11 +448,11 @@ describe('what a link to one page shows', () => {
     const { url } = await t.share(t.doc)
     const g = await opened(t.w, url)
     await t.node('後來加的', 'doc', t.costs)
-    await t.write('tree.move_node', { nodeId: t.sheet, parentId: null, afterId: null })
+    await t.write('tree.move_node', { nodeId: t.budget, parentId: null, afterId: null })
     const { body } = await g.call('shared.get', { projectId: t.p })
     expect(body).toContain('後來加的')
     expect(body).not.toContain('預算')
-    expect((await g.call('sheet.load', { projectId: t.p, nodeId: t.sheet })).status).toBe(404)
+    expect((await g.call('database.rows', { projectId: t.p, nodeId: t.budget })).status).toBe(404)
     t.w.close()
   })
 
@@ -535,11 +516,11 @@ describe('what a link to the whole project shows', () => {
     await t.write('tree.restore_node', { nodeId: t.costs })
     expect(await titles()).toContain('花費')
     expect((await g.file(t.receipt, 1)).status).toBe(200)
-    expect((await g.call('sheet.load', { projectId: t.p, nodeId: t.plan })).status).toBe(404)
+    expect((await g.call('database.rows', { projectId: t.p, nodeId: t.plan })).status).toBe(404)
     await t.write('tree.move_node', { nodeId: t.plan, parentId: t.doc, afterId: null })
     await t.node('新的一頁', 'doc', t.doc)
     expect(await titles()).toEqual(expect.arrayContaining(['秘密試算', '新的一頁']))
-    expect((await g.call('sheet.load', { projectId: t.p, nodeId: t.plan })).status).toBe(200)
+    expect((await g.call('database.rows', { projectId: t.p, nodeId: t.plan })).status).toBe(200)
     await t.write('tree.move_node', { nodeId: t.costs, parentId: null, afterId: null })
     expect((await g.file(t.receipt, 1)).status).toBe(404)
     t.w.close()
@@ -576,7 +557,7 @@ describe('when a link stops', () => {
       expect(await open(secret)).toEqual(madeUp)
       const { body, status } = await g.call('shared.get', { projectId: t.p })
       expect({ body, status }).toEqual({ body: madeUp.body, status: 404 })
-      expect((await g.call('sheet.version', { projectId: t.p, nodeId: t.sheet })).body).toBe(madeUp.body)
+      expect((await g.call('database.table_names', { projectId: t.p, nodeId: t.budget })).body).toBe(madeUp.body)
       expect((await g.file(t.receipt, 1)).status).toBe(404)
     }
     const works = async () => expect((await g.call('shared.get', { projectId: t.p })).status).toBe(200)
@@ -854,7 +835,7 @@ describe('over HTTP', () => {
     console.log = console.warn = console.error = (...parts: unknown[]) => void said.push(parts)
     try {
       const g = await opened(t.w, link.url)
-      await g.call('sheet.load', { projectId: t.p, nodeId: 'x' })
+      await g.call('database.rows', { projectId: t.p, nodeId: 'x' })
       await t.close(link.id)
       await visit(t.w, link.url)
     } finally {
@@ -903,12 +884,12 @@ describe('how much of the server guests may take', () => {
 
   test('people who are logged in are answered between two of them, however many come at once', async () => {
     const t = await trip()
-    const values = Array.from({ length: 1_000 }, (_, r) => Array.from({ length: 20 }, (_, c) => r * c))
-    await t.write('sheet.edit_range', { nodeId: t.sheet, tab: '工作表1', range: 'A1:T1000', values })
-    const g = await opened(t.w, (await t.share(t.sheet)).url)
+    const rows = Array.from({ length: 1_000 }, (_, i) => ({ cells: { 名稱: `第 ${i} 筆 ${'長'.repeat(100)}` } }))
+    await t.write('database.write_rows', { nodeId: t.budget, rows })
+    const g = await opened(t.w, (await t.share(t.budget)).url)
     let answered = 0
     const guests = Array.from({ length: 20 }, async () => {
-      const { status } = await g.call('sheet.load', { projectId: t.p, nodeId: t.sheet })
+      const { status } = await g.call('database.rows', { projectId: t.p, nodeId: t.budget })
       answered++
       return status
     })
@@ -965,12 +946,12 @@ describe('how much of the server guests may take', () => {
   test('answers they do not read are held for so many bytes and no more, and given back when they go', async () => {
     const room = { all: 2_000_000, each: 2_000_000 }
     const t = await trip({ guestBudget: createGuestBudget(guestPolicy, () => 0, { ...guestAnswers, room }) })
-    const values = Array.from({ length: 1_000 }, (_, r) => Array.from({ length: 20 }, (_, c) => r * c))
-    await t.write('sheet.edit_range', { nodeId: t.sheet, tab: '工作表1', range: 'A1:T1000', values })
-    const g = await opened(t.w, (await t.share(t.sheet)).url)
-    const whole = { projectId: t.p, nodeId: t.sheet }
+    const rows = Array.from({ length: 1_000 }, (_, i) => ({ cells: { 名稱: `第 ${i} 筆 ${'長'.repeat(100)}` } }))
+    await t.write('database.write_rows', { nodeId: t.budget, rows })
+    const g = await opened(t.w, (await t.share(t.budget)).url)
+    const whole = { projectId: t.p, nodeId: t.budget }
     const cookie = g.cookie.split(';')[0] ?? ''
-    const load = () => post(t.w, `/api/shared/${g.linkId}/actions/sheet.load`, whole, { cookie })
+    const load = () => post(t.w, `/api/shared/${g.linkId}/actions/database.rows`, whole, { cookie })
     const kept: Response[] = []
     let refused: Response | null = null
     while (!refused && kept.length < 100) {
@@ -980,7 +961,7 @@ describe('how much of the server guests may take', () => {
     }
     expect([refused?.status, refused?.headers.get('retry-after'), kept.length > 1]).toEqual([429, '3', true])
     const mine = { cookie: `aina_login=${t.w.login(t.ann.id)}` }
-    expect((await post(t.w, '/api/actions/sheet.load', whole, mine)).status).toBe(200)
+    expect((await post(t.w, '/api/actions/database.rows', whole, mine)).status).toBe(200)
     const [first, second] = kept
     await first?.text()
     kept.push(await load())

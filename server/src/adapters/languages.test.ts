@@ -154,7 +154,6 @@ test('the example that comes with a refusal is in the language of whoever is tol
     expect(words.map((word) => inLanguage(l, () => inExamples(word)))).toEqual(
       inLanguage(l, () => leaves(text.examples)),
     )
-    expect(inLanguage(l, () => text.examples.tab === text.sheet.firstTab)).toBe(true)
   }
 })
 

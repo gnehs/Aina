@@ -55,6 +55,7 @@ const words = {
     nodeHasChildren: '这个节点下面还有其他节点，不能整个移除',
     treeCorrupt: '树的结构已损坏（父节点形成循环），请倒回到较早的还原点',
     builtInTool: '终端和浏览器现在每个项目都有，不再放在树上，所以这个修改不能撤销',
+    noSpreadsheets: 'Aina 现在没有电子表格，所以电子表格的修改不能撤销',
     nodeNotDeleted: '这个节点没有被删除，不需要恢复',
     parentDeleted: '要放进去的位置已经被删除',
     afterNotSibling: 'afterId 必须是新父节点下面的节点，或填 null 排第一个',
@@ -145,7 +146,7 @@ const words = {
     activateProject: '启用草稿项目，或取消封存。',
     deleteProject: '网页用：所有者永久删除一个已封存的项目，连同还原点。name 要和项目名称相同。救不回来。',
     createNode:
-      '在项目的树里创建一个节点。kind：每一条字段都相同的数据用 database（看起来像表格的先考虑它），要公式或自己排版面用 sheet，给人读的文字用 doc，要自己的画面用 app。',
+      '在项目的树里创建一个节点。kind：每一条字段都相同的数据用 database（看起来像表格的先考虑它），给人读的文字用 doc，要自己的计算、视图或画面用 app。',
     renameNode: '改一个节点的标题。',
     setNodeIcon:
       '换一个节点的图标。icon 是 Solar 图标组的英文名称，例如 home、map-point、suitcase；没有那个名称时会列出相近的。不能用 emoji。null 表示用种类的默认图标。',
@@ -163,7 +164,7 @@ const words = {
     nodeAt: '看一份内容在某个还原点当时叫什么、现在还在不在。',
     readAt: '用平常的读取动作，读某个还原点当时的内容。',
     restoreFromPoint:
-      '把一份文档、电子表格或数据库换回某个还原点当时的内容。是一条普通的修改，可以撤销。删掉的会放回原本的位置。',
+      '把一份文档或数据库换回某个还原点当时的内容。是一条普通的修改，可以撤销。删掉的会放回原本的位置。',
     rewind: '把整个项目倒回某个还原点。倒回前自动创建还原点，反悔就倒回那一点。',
     deleteRestorePoint: '删除一个还原点。',
     search:
@@ -722,55 +723,8 @@ const words = {
       startup: '只能在启动前决定',
     },
   },
+  /** What was written about spreadsheets while there were any: only for reading old history (docs/decisions/86). */
   sheet: {
-    firstTab: '工作表1',
-    unnamedTab: '工作表',
-    strandedContent: '这些行或列在那之后被写进了内容，拿掉它们会让那些内容找不到位置',
-    notSheet: '这个节点不是电子表格',
-    noTab: (name: string, tabs: readonly string[]) =>
-      `找不到工作表“${name}”。这张电子表格的工作表有：${tabs.map((t) => `“${t}”`).join('、')}`,
-    badRange: (range: string) => `范围“${range}”看不懂。请用 A1 写法，例如 B3 或 B3:D10`,
-    outOfRange: (range: string, rows: number, cols: string) =>
-      `范围“${range}”超出工作表（目前 ${rows} 行，列到 ${cols}）。请先插入行或列，或重新读取`,
-    own: '自己在 basis 之后写过的版本（响应里的 change.rev）。最后由这些版本改过的格子不算冲突。',
-    valuesShape: (rows: number, cols: number) =>
-      `values 要是 ${rows} 行、每行 ${cols} 个值的二维数组，和范围的大小相同`,
-    unknownMutation: (id: string) => `不支持的电子表格操作（${id}）。画面会回到服务器上的内容`,
-    badReadback: (id: string) => `操作（${id}）附带的格子内容和它的范围对不上，请重新加载电子表格`,
-    badPosition: (axis: string, pos: number) =>
-      `第 ${pos + 1} ${axis === 'row' ? '行' : '列'}不在这张工作表里，请重新加载`,
-    badTabId: '工作表的编号不正确',
-    tabExists: '这个工作表已经存在',
-    lastTab: '至少要留一个看得到的工作表',
-    tabNameTaken: (name: string) => `已经有叫“${name}”的工作表了，请换一个名称`,
-    tooLarge: '超出电子表格的上限：一个工作表最多 10 万行、2000 列，一张电子表格最多 20 万个有内容的格子、100 个工作表',
-    tooMuchAtOnce: '一次最多改 12 万格，请分成几次',
-    badScope: '这个操作的范围不在表格里，或超过一次能改的 12 万格',
-    readTooMuch: (cells: number) => `范围有 ${cells} 格，一次最多读 5 万格，请分段读`,
-    formulaSince: (tab: string) => `之后有人写了引用“${tab}”的公式，撤销会让公式指到别的格子`,
-    formulaOutdated: '这个公式引用的行、列或工作表名称之后改过，撤销会让它指到别的格子',
-    brokenLayout: '行或列的顺序不正确，请重新加载电子表格',
-    brokenMerges: '合并的范围重叠了，或只有一格',
-    badCell: '格子的内容不是电子表格能存的格式',
-    cellTooLarge: '一格的内容太大了',
-    structureCount: '一次最多插入或删除 1000 行（列），而且不能把工作表删到一行（列）都不剩',
-    badLine: (at: string) => `“${at}”看不懂。插入或删除行时写行号（例如 5），列时写列名（例如 C）`,
-    calc: {
-      failed:
-        '这张电子表格的公式太久算不完或用了太多内存，已经停止计算。公式的值是上一次算出的旧值，unknown 列出的格子从来没有算出来过。请简化公式再试',
-      busy: '服务器正忙着计算别的公式。公式的值可能是旧的，请稍后再读一次',
-      busyEdit: '服务器正忙着计算别的公式，这次什么都没有写入。请稍后再试',
-      editFailed: '服务器没能在时间内完成这次修改，什么都没有写入。请缩小范围，或稍后再试',
-    },
-    actions: {
-      load: '网页编辑器加载整张电子表格（Univer 的工作簿格式）。',
-      version: '电子表格最后一次被改的版本，网页编辑器用它发现别人的修改。',
-      apply: '网页编辑器送出一批 Univer 的修改。',
-      read: '读电子表格。不给 range 时列出每个工作表的大小、用到的范围和冻结；给 range（A1 写法，例如 B2:F20）时返回值、公式、合并、备注、底色、数据验证，以及对应的行标题和列标题。有 calculation 时，公式的值是旧的或算不出来。返回的 basis 是之后写入要带的版本。',
-      edit: '写入一个 A1 范围的值或公式。values 是和范围同样大小的二维数组，字符串以 = 开头就是公式，null 清掉内容。格式、合并和备注保留不动。写入后服务器重算公式，返回算出的值；公式算不完时写入仍然成立，calculation 说明原因。别人在你读取后插入或删除了行列，或改了同一格，会被退回，请重新读取再写。',
-      structure:
-        '插入或删除行、列。at 写行号（例如 5）或列名（例如 C），insert 插在它前面，delete 从它开始删 count 个。公式的引用会跟着调整。',
-    },
     describe: {
       insertRows: (tab: string, at: number, n: number) => `在“${tab}”第 ${at + 1} 行插入 ${n} 行`,
       insertCols: (tab: string, at: string, n: number) => `在“${tab}”${at} 列插入 ${n} 列`,
@@ -1027,7 +981,7 @@ const words = {
       markdownTooManyLines: (max: number) => `Markdown 最多 ${max} 行，请分成几次写入`,
       markdownTooManyBlocks: (max: number) => `一次最多写入 ${max} 个段落和列表项，请分成几次写入`,
       markdownTooDeep: (max: number) => `引用和列表最多叠 ${max} 层`,
-      markdownTableTooLong: (max: number) => `一个表格最多 ${max} 行。数据多的时候请用电子表格或数据库`,
+      markdownTableTooLong: (max: number) => `一个表格最多 ${max} 行。数据多的时候请用数据库`,
       markdownTooComplex: '这段内容太复杂，在时限内处理不完，没有写入。请拆成比较小的几段，或减少嵌套和格式后再试',
       busy: '服务器正在处理很多其他工作，这次没有写入。请稍后再试一次',
       saveTooBig: (max: number) => `一次最多保存 ${max} 个字符，请分成几次`,
@@ -1042,10 +996,10 @@ const words = {
   imports: {
     actions: {
       preview:
-        '看文件库里的一个文件导入后会是什么样子，不会改动任何东西。fileId 用 list_files 查，或先用 create_upload_url 上传。能导入：Excel（.xlsx、.xlsm）成电子表格或数据库，CSV 和 TSV 成数据库或电子表格，Word（.docx）、Markdown、HTML、纯文本成文档。into 不填就用建议的那种。导入成数据库时，一张工作表变成一张数据表，一次预览一张：返回 tabs 是文件里全部的工作表（usual 是没指定时会导入的），以及这一张找到的标题行、每一列的名称和类型、前 20 行。要看别张或改读法就给 table：tab 是工作表名称，headerRow 是标题在第几行（从 1 算，null 表示没有标题行），columns 是要导入的列（source 是文件里的第几列，从 1 算）。中文变乱码时用 encoding 指定编码。lost 是不会带过来的东西，导入前先告诉用户。',
+        '看文件库里的一个文件导入后会是什么样子，不会改动任何东西。fileId 用 list_files 查，或先用 create_upload_url 上传。能导入：Excel（.xlsx、.xlsm）、CSV 和 TSV 导入成数据库，Word（.docx）、Markdown、HTML、纯文本导入成文档。公式导入的是文件里存的计算结果。导入成数据库时，一张工作表变成一张数据表，一次预览一张：返回 tabs 是文件里全部的工作表（usual 是没指定时会导入的），以及这一张找到的标题行、每一列的名称和类型、前 20 行。要看别张或改读法就给 table：tab 是工作表名称，headerRow 是标题在第几行（从 1 算，null 表示没有标题行），columns 是要导入的列（source 是文件里的第几列，从 1 算）。中文变乱码时用 encoding 指定编码。lost 是不会带过来的东西，导入前先告诉用户。',
       run: '把文件库里的一个文件导入成新的节点，放在 parentId 下面（null 是最上层）。建议先用 preview_import 预览。导入成数据库时，tables 是要导入的工作表，每一项的 tab、headerRow、columns 和预览的 table 一样，另外可以用 name 取数据表的名称；不写 tables 就导入每一张看得到而且有内容的工作表，全部放进同一个数据库。原本的文件留在文件库，返回的 lost 是没有带过来的东西，请转告用户。',
       tables:
-        '把文件库里的 Excel 或 CSV 导入现有的数据库，每一张工作表变成一张新的数据表。tables 的写法和 import_file 一样，建议先用 preview_import（into: database）预览。名称和现有的表重复时会自动加上编号，自己用 name 指定的则会退回。要把行加进已经有的表，请用 import_rows。',
+        '把文件库里的 Excel 或 CSV 导入现有的数据库，每一张工作表变成一张新的数据表。tables 的写法和 import_file 一样，建议先用 preview_import 预览。名称和现有的表重复时会自动加上编号，自己用 name 指定的则会退回。要把行加进已经有的表，请用 import_rows。',
       previewRows:
         '看一个文件导入现有的数据表会怎样，不会改动任何东西。nodeId 是数据库，intoTable 是表名或编号，数据库只有一张表时可以不写；table 是要读文件里的哪一张工作表和标题行。字段按名称对应，要自己指定就用 mapping（source 是文件里的第几列，从 1 算；column 是数据表的字段名称）。match 填一个字段名称，就用那一列比对：值相同的行更新，没有的添加。返回会添加、更新和不变的行数；mapping 是空的表示没有任何一列对得上，请看 preview.columns 自己指定。',
       rows: '把文件里的行导入现有的数据表，参数和 preview_import_rows 一样。不填 match 就全部加在最后面；填了就用那一列比对，更新已有的行、添加没有的行，动手前会自动创建还原点。文件里空白的格子不会清掉原本的值。',
@@ -1055,10 +1009,9 @@ const words = {
     pictureFolder: (title: string) => `${title}的图片`,
     column: '列',
     columnAt: (letters: string) => `列 ${letters}`,
-    originalFormula: (formula: string) => `原本的公式：${formula}`,
     issues: {
       cannot: (kind: string) => `这种文件不能导入成${kind}`,
-      kinds: { sheet: '电子表格', database: '数据库', doc: '文档' },
+      kinds: { database: '数据库', doc: '文档' },
       optionsOnlyInTables: (field: string) => `${field} 只有导入成数据库时才用得到`,
       encodingOnlyInText: '只有文本文件（CSV、Markdown、HTML、纯文本）能指定编码',
       noMapping: '文件里没有任何一列对得上这张数据表的字段。请用 mapping 指定哪一列放进哪个字段',
@@ -1085,9 +1038,6 @@ const words = {
       columnTwice: '两列不能放进同一个字段',
       sameName: (name: string) => `有两列都叫“${name}”，请改成不同的名称`,
       tab: (names: readonly string[]) => `没有这个工作表。这个文件有：${names.slice(0, 50).join('、')}`,
-      tooManyTabs: (max: number) => `工作表太多了，最多 ${max} 个`,
-      tooManyCells: (max: number) =>
-        `内容太多了，一份电子表格最多 ${max.toLocaleString('en-US')} 格。数据多的时候请导入成数据库`,
       tooManyColumns: (found: number, max: number) => `有 ${found} 列，一张数据表最多 ${max} 列。请只选需要的字段`,
       tooManyRows: (found: number, max: number) =>
         `有 ${found.toLocaleString('en-US')} 行，一张数据表最多 ${max.toLocaleString('en-US')} 行。请拆成几个文件`,
@@ -1097,7 +1047,6 @@ const words = {
         `有 ${found} 张工作表，一个数据库最多 ${max} 张数据表。请只选需要的`,
       sheetTooBig: (name: string, rows: number, columns: number) =>
         `“${name}”太大了，一个工作表最多 ${rows.toLocaleString('en-US')} 行、${columns.toLocaleString('en-US')} 列`,
-      sheetTooFull: (name: string) => `“${name}”的合并单元格或备注太多了`,
       tooMuchText: '内容太多了，一次最多导入 500 万字。请拆成几个文件，或只选需要的字段',
     },
     lost: {
@@ -1112,15 +1061,6 @@ const words = {
       noTarget: (column: string) => `“${column}”连到的数据表看不到`,
       formulaError: '计算结果是错误的公式',
       uncomputed: '文件里没有存计算结果的公式',
-      formulaOutside: '用到其他文件的公式，只留下计算结果',
-      formulaUnknown: 'Aina 算不出来的公式，保留原本的值，公式写在备注里',
-      formulaDiffers: '重新计算后和文件里不同的值',
-      notCalculated: '公式还没有重新计算，先显示文件里的值',
-      fill: '渐变或花纹的底色',
-      validation: '数据验证的规则',
-      conditional: '条件格式',
-      filter: '筛选的设置',
-      protection: '工作表的保护',
       pictures: '图片',
       charts: '图表',
       pivots: '数据透视表（留下数字）',
@@ -1128,7 +1068,6 @@ const words = {
       threads: '注解的对话',
       notes: '备注',
       merged: '合并单元格，只有左上角那格有值',
-      link: '不能开的链接，留下文字',
       linkAddress: '链接的网址，留下文字',
       headers: '页眉',
       footers: '页脚',
@@ -1242,37 +1181,25 @@ const words = {
   },
   exports: {
     folder: '导出',
-    listTab: '下拉菜单列表',
+    unnamedTab: '工作表',
     hiddenEmbed: '嵌入的内容',
     actions: {
-      run: '把电子表格、数据库或文档导出成一般人能开的文件，返回 15 分钟内有效的下载网址。电子表格和数据库可选 xlsx 或 csv，文档可选 docx 或 md（有图片时是 zip）。csv 一次一张：电子表格用 tab 指定工作表，数据库用 table 指定数据表（表名或编号）。数据库导出 xlsx 时每张数据表一个工作表，给 table 就只导出那一张。加 currentView 就照那张表视图的筛选、排序和隐藏列（第一个视图，或 viewId 指定的那个）。lost 列出文件里带不过去的东西',
+      run: '把数据库或文档导出成一般人能开的文件，返回 15 分钟内有效的下载网址。数据库可选 xlsx 或 csv，文档可选 docx 或 md（有图片时是 zip）。csv 一次一张数据表，用 table 指定（表名或编号）。数据库导出 xlsx 时每张数据表一个工作表，给 table 就只导出那一张。加 currentView 就照那张表视图的筛选、排序和隐藏列（第一个视图，或 viewId 指定的那个）。lost 列出文件里带不过去的东西',
       save: '导出成文件并直接存进文件库的“导出”文件夹，每次都是新文件。参数和 export_node 一样',
     },
     issues: {
-      kind: '只有电子表格、数据库和文档可以导出',
+      kind: '只有数据库和文档可以导出',
       format: (possible: string) => `这种节点只能导出成 ${possible}`,
-      tabOnlyInCsv: 'tab 只用在电子表格导出 csv',
       viewOnlyInTables: 'currentView 和 viewId 只用在数据库',
       tableOnlyInDatabase: 'table 只用在数据库',
       tooBigTogether: '这个数据库太大了，不能一次全部导出。请用 table 一次导出一张数据表',
-      noTab: (names: string) => `没有这张工作表。这个电子表格有：${names}`,
       busy: '现在有太多导出在进行，请稍后再试',
       tooLarge: '内容太大或太复杂，没办法做成这个格式',
     },
     lost: {
-      notCalculated: '公式没有重新计算，文件里是上次算出的值',
-      csvLooks: 'csv 只保留值，不含样式、合并和备注',
-      csvFormulas: '公式只留下算出的值',
-      otherTabs: '没有放进这个文件的其他工作表',
       otherTables: '没有放进这个文件的其他数据表',
       tabRenamed: '为了让 Excel 打得开而改名的工作表',
       controlChars: '拿掉了文件格式放不下的控制字符',
-      longText: '超过一格 32,767 字上限而被截断的文字',
-      partLink: '只套在部分文字上的链接，改成整格一个链接或只留文字',
-      rotation: '旋转的文字角度超过 90 度时改成 90 度',
-      merge: '重叠而无法合并的单元格',
-      validation: 'Excel 没有的数据验证规则',
-      checkboxValues: '自定义勾选值的核取方块，变成下拉列表',
       optionColors: '单选、多选的选项颜色',
       oldDate: '1900 年 3 月以前的日期，写成文字',
       separatorInOption: '名称里有分隔符号的多个条目，再导入会被拆开',
@@ -1312,9 +1239,6 @@ const words = {
       set_avatar: '换头像',
       whoami: '看我是谁',
       introduce: '登记名字',
-      read_sheet: '读取电子表格',
-      edit_sheet: '写入电子表格',
-      edit_sheet_structure: '插入或删除行列',
       read_doc: '读取文档',
       edit_doc: '修改文档',
       insert_doc: '插入段落',
@@ -1396,12 +1320,11 @@ const words = {
 动手前先选对放哪里：
 
 - 数据库：每一条字段都相同的数据，例如名单、预订、开销、待办、库存。可以筛选、用 SQL 统计、让几张表互相关联，也能用日历、时间轴和图库看。APP 的数据也放这里。
-- 电子表格：格子之间要用公式互相计算，或版面要自己排，例如预算试算、报价单。
-- 文档：给人读的文字。里面可以嵌入电子表格和数据库。
+- 文档：给人读的文字。里面可以嵌入数据库。
 - 文件库：图片、PDF 和其他成品文件。海报、数据卡和流程图可以用 draw_picture 画，先读 draw-picture。
-- APP：你写的网页，需要自己的画面或操作时才做。
+- APP：你写的网页，需要自己的计算、视图或操作时才做。
 
-看起来像表格的内容先考虑数据库。会一条一条增加，或之后要筛选、统计，就用数据库。用户只说“做个表格”时也这样选，并告诉他你选了哪一种。他指名要电子表格就用电子表格。
+看起来像表格的内容先考虑数据库。会一条一条增加，或之后要筛选、统计，就用数据库。用户只说“做个表格”时也这样选，并告诉他你选了哪一种。他指名要电子表格或 Excel 时也用数据库，要文件就用 export_node 把数据库导出成 xlsx。
 
 也可以跑终端命令、操作浏览器、设置定时或收到通知时调用外部网址、运行 APP 的自动化。工具列表里有的才能用。
 
@@ -1498,8 +1421,6 @@ const words = {
     reports: '报告/2026',
     report: '七月.pdf',
     photo: '照片.jpg',
-    /** The first sheet of a new spreadsheet, as `sheet.firstTab` names it. */
-    tab: '工作表1',
     lodging: '住宿',
     trip: '旅行安排',
     renamedTrip: '东京赏樱',
@@ -1798,7 +1719,7 @@ ${lines}`,
       manifestJson: (message: string) => `aina.json 不是正确的 JSON：${message}`,
       manifestShape: (path: string, message: string) => `aina.json 的 ${path}：${message}`,
       nodeMissing: (id: string) => `这个项目没有节点 ${id}，或你看不到它`,
-      notWritable: (id: string) => `只能写入数据库和电子表格，${id} 两种都不是。只要读取就放在 read`,
+      notWritable: (id: string) => `只能写入数据库，${id} 不是。只要读取就放在 read`,
       connect: {
         tooMany: (max: number) => `connect 最多 ${max} 个`,
         name: (name: string) =>

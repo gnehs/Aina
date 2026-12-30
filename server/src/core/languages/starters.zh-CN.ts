@@ -10,8 +10,16 @@ export const starters: StarterWords = {
   /** The sample trip to Hokkaido (travel.ts). `{…}` is filled in with a date of the trip, or by the APP. */
   travel: {
     name: '北海道旅游',
-    pages: { overview: '行程总览', app: '{month} 北海道', data: '旅行数据', costs: '旅费', ideas: '空档提案' },
-    tables: { plan: '行程', days: '每天', stays: '住宿', passes: '周游券', prep: '准备', places: '地点' },
+    pages: { overview: '行程总览', app: '{month} 北海道', data: '旅行数据', ideas: '空档提案' },
+    tables: {
+      plan: '行程',
+      days: '每天',
+      stays: '住宿',
+      passes: '周游券',
+      prep: '准备',
+      places: '地点',
+      costs: '旅费',
+    },
     columns: {
       plan: {
         name: '名称',
@@ -64,6 +72,7 @@ export const starters: StarterWords = {
       },
       prep: { task: '事项', due: '期限', done: '完成', note: '说明' },
       places: { name: '名称', aliases: '对应文字', lat: '纬度', lon: '经度', source: '位置来源' },
+      costs: { item: '条目', yen: '日元', note: '备注' },
     },
     kinds: { flight: '航班', rail: 'JR交通', sight: '行程', food: '餐饮' },
     statuses: { booked: '已预订', plan: '计划', open: '待确认' },
@@ -194,16 +203,9 @@ export const starters: StarterWords = {
     },
     prepNotes: { passport: '要超过六个月', sushi: '小樽，中午一点，两位', afternoon: '北海道大学或白色恋人公园' },
     costs: {
-      /** How wide the three columns are, for what is written in them here. */
-      widths: [220, 110, 110] as number[],
-      item: '条目',
-      yen: '日元',
-      note: '备注',
       meals: '餐费',
       tickets: '门票与零花',
       estimate: '估计',
-      total: '合计',
-      each: '每人',
     },
     /** The trip's own page: what it is, and the way to everything else in the project. */
     overview: (at: {
@@ -212,7 +214,6 @@ export const starters: StarterWords = {
       title: string
       app: string
       data: string
-      costs: string
       ideas: string
     }) => `这是一份范例行程：两个人去北海道看薰衣草。酒店、座位、周游券和价格都是虚构的，DM101、DM102 不是真的航班。随便改，或叫你的 AI 伙伴改。
 
@@ -222,8 +223,7 @@ export const starters: StarterWords = {
 ## 这个项目里有什么
 
 - [${at.title}](${at.app})：今天要去哪、地图、车票、住宿和要准备的事。打开后按“上线”才能勾选准备事项。
-- [旅行数据](${at.data})：行程、每天、住宿、周游券、准备、地点六张表。APP 读的就是这里，改了画面跟着变。
-- [旅费](${at.costs})：住宿、周游券和餐费合计的电子表格，不含机票。
+- [旅行数据](${at.data})：行程、每天、住宿、周游券、准备、地点、旅费七张表。前六张是 APP 读的，改了画面跟着变；“旅费”一条一个花费，住宿、周游券、餐费和门票的总和在表格下方，不含机票。
 - [空档提案](${at.ideas})：还没决定的那个下午可以做什么。
 
 ## 地图
@@ -754,10 +754,9 @@ export const starters: StarterWords = {
     ],
     /** What is in square brackets becomes a link where there is something to open. */
     more: {
-      doc: '[文档]：写计划和笔记，AI 伙伴可以在里面嵌入数据库和电子表格。',
-      sheet: '[电子表格]：排时间表、算花费，支持公式。',
+      doc: '[文档]：写计划和笔记，AI 伙伴可以在里面嵌入数据库。',
       database: '[数据库]：一条一条的数据，可以用表格、日历、时间轴和图库看。',
-      files: '[文件库]：放照片和文档；Excel、CSV、Word 可以导入成电子表格、数据库或文档。',
+      files: '[文件库]：放照片和文档；Excel、CSV 可以导入成数据库，Word 导入成文档。',
       app: '[APP]：叫 AI 伙伴帮你写小工具，你按“上线”后就能用。',
       browser: '浏览器：在项目里添加“浏览器”，看着 AI 伙伴上网，重要的动作由你批准。',
       terminal: '终端：在项目里添加“终端”，让你和 AI 伙伴在隔开的环境跑命令。',

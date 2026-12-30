@@ -149,7 +149,7 @@ describe('the listed schema', () => {
       if (!def) throw new Error(`no ${tool}`)
       return JSON.stringify(listedSchema(z.toJSONSchema(wireSchema(def), { io: 'input' })))
     }
-    expect(listed('create_node')).toContain('"enum":["doc","sheet","database","app"]')
+    expect(listed('create_node')).toContain('"enum":["doc","database","app"]')
     expect(listed('check_command')).toContain('"maximum":50')
   })
 
@@ -167,7 +167,7 @@ describe('the listed schema', () => {
 /** Named here, so that a tool starts to claim it is harmless only by a change to this list too. */
 const readOnly =
   `list_projects get_project search whoami read_skill list_changes list_restore_points tree_at_restore_point
-  read_sheet read_doc query_table list_tables query_sql list_events list_files get_file get_download_url preview_import
+  read_doc query_table list_tables query_sql list_events list_files get_file get_download_url preview_import
   preview_import_rows export_node get_app browser_read browser_screenshot browser_devtools read_file list_triggers
   list_runs get_run list_secrets get_app_logs call_app`.split(/\s+/)
 const onlyAdds = `create_project create_node restore_node create_restore_point introduce insert_doc restore_files

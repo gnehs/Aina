@@ -61,6 +61,7 @@ const words = {
     nodeHasChildren: '這個節點底下還有其他節點，不能整個移除',
     treeCorrupt: '樹的結構已損壞（父節點形成循環），請倒回到較早的還原點',
     builtInTool: '終端機和瀏覽器現在每個專案都有，不再放在樹上，所以這個修改不能撤銷',
+    noSpreadsheets: 'Aina 現在沒有試算表，所以試算表的修改不能撤銷',
     nodeNotDeleted: '這個節點沒有被刪除，不需要復原',
     parentDeleted: '要放進去的位置已經被刪除',
     afterNotSibling: 'afterId 必須是新父節點底下的節點，或填 null 排第一個',
@@ -169,7 +170,7 @@ const words = {
     nodeAt: '看一份內容在某個還原點當時叫什麼、現在還在不在。',
     readAt: '用平常的讀取動作，讀某個還原點當時的內容。',
     restoreFromPoint:
-      '把一份文件、試算表或資料庫換回某個還原點當時的內容。是一筆普通的修改，可以撤銷。刪掉的會放回原本的位置。',
+      '把一份文件或資料庫換回某個還原點當時的內容。是一筆普通的修改，可以撤銷。刪掉的會放回原本的位置。',
     rewind: '把整個專案倒回某個還原點。倒回前自動建立還原點，反悔就倒回那一點。',
     deleteRestorePoint: '刪除一個還原點。',
     search:
@@ -728,55 +729,8 @@ const words = {
       startup: '只能在啟動前決定',
     },
   },
+  /** What was written about spreadsheets while there were any: only for reading old history (docs/decisions/86). */
   sheet: {
-    firstTab: '工作表1',
-    unnamedTab: '工作表',
-    strandedContent: '這些列或欄在那之後被寫進了內容，拿掉它們會讓那些內容找不到位置',
-    notSheet: '這個節點不是試算表',
-    noTab: (name: string, tabs: readonly string[]) =>
-      `找不到工作表「${name}」。這張試算表的工作表有：${tabs.map((t) => `「${t}」`).join('、')}`,
-    badRange: (range: string) => `範圍「${range}」看不懂。請用 A1 寫法，例如 B3 或 B3:D10`,
-    outOfRange: (range: string, rows: number, cols: string) =>
-      `範圍「${range}」超出工作表（目前 ${rows} 列，欄到 ${cols}）。請先插入列或欄，或重新讀取`,
-    own: '自己在 basis 之後寫過的版本（回應裡的 change.rev）。最後由這些版本改過的格子不算衝突。',
-    valuesShape: (rows: number, cols: number) =>
-      `values 要是 ${rows} 列、每列 ${cols} 個值的二維陣列，和範圍的大小相同`,
-    unknownMutation: (id: string) => `不支援的試算表操作（${id}）。畫面會回到伺服器上的內容`,
-    badReadback: (id: string) => `操作（${id}）附帶的格子內容和它的範圍對不上，請重新載入試算表`,
-    badPosition: (axis: string, pos: number) =>
-      `第 ${pos + 1} ${axis === 'row' ? '列' : '欄'}不在這張工作表裡，請重新載入`,
-    badTabId: '工作表的編號不正確',
-    tabExists: '這個工作表已經存在',
-    lastTab: '至少要留一個看得到的工作表',
-    tabNameTaken: (name: string) => `已經有叫「${name}」的工作表了，請換一個名稱`,
-    tooLarge: '超出試算表的上限：一個工作表最多 10 萬列、2000 欄，一張試算表最多 20 萬個有內容的格子、100 個工作表',
-    tooMuchAtOnce: '一次最多改 12 萬格，請分成幾次',
-    badScope: '這個操作的範圍不在表格裡，或超過一次能改的 12 萬格',
-    readTooMuch: (cells: number) => `範圍有 ${cells} 格，一次最多讀 5 萬格，請分段讀`,
-    formulaSince: (tab: string) => `之後有人寫了引用「${tab}」的公式，復原會讓公式指到別的格子`,
-    formulaOutdated: '這個公式引用的列、欄或工作表名稱之後改過，復原會讓它指到別的格子',
-    brokenLayout: '列或欄的順序不正確，請重新載入試算表',
-    brokenMerges: '合併的範圍重疊了，或只有一格',
-    badCell: '格子的內容不是試算表能存的格式',
-    cellTooLarge: '一格的內容太大了',
-    structureCount: '一次最多插入或刪除 1000 列（欄），而且不能把工作表刪到一列（欄）都不剩',
-    badLine: (at: string) => `「${at}」看不懂。插入或刪除列時寫列號（例如 5），欄時寫欄名（例如 C）`,
-    calc: {
-      failed:
-        '這張試算表的公式太久算不完或用了太多記憶體，已經停止計算。公式的值是上一次算出的舊值，unknown 列出的格子從來沒有算出來過。請簡化公式再試',
-      busy: '伺服器正忙著計算別的公式。公式的值可能是舊的，請稍後再讀一次',
-      busyEdit: '伺服器正忙著計算別的公式，這次什麼都沒有寫入。請稍後再試',
-      editFailed: '伺服器沒能在時間內完成這次修改，什麼都沒有寫入。請縮小範圍，或稍後再試',
-    },
-    actions: {
-      load: '網頁編輯器載入整張試算表（Univer 的活頁簿格式）。',
-      version: '試算表最後一次被改的版本，網頁編輯器用它發現別人的修改。',
-      apply: '網頁編輯器送出一批 Univer 的修改。',
-      read: '讀試算表。不給 range 時列出每個工作表的大小、用到的範圍和凍結；給 range（A1 寫法，例如 B2:F20）時回傳值、公式、合併、備註、底色、資料驗證，以及對應的列標題和欄標題。有 calculation 時，公式的值是舊的或算不出來。回傳的 basis 是之後寫入要帶的版本。',
-      edit: '寫入一個 A1 範圍的值或公式。values 是和範圍同樣大小的二維陣列，字串以 = 開頭就是公式，null 清掉內容。格式、合併和備註保留不動。寫入後伺服器重算公式，回傳算出的值；公式算不完時寫入仍然成立，calculation 說明原因。別人在你讀取後插入或刪除了列欄，或改了同一格，會被退回，請重新讀取再寫。',
-      structure:
-        '插入或刪除列、欄。at 寫列號（例如 5）或欄名（例如 C），insert 插在它前面，delete 從它開始刪 count 個。公式的參照會跟著調整。',
-    },
     describe: {
       insertRows: (tab: string, at: number, n: number) => `在「${tab}」第 ${at + 1} 列插入 ${n} 列`,
       insertCols: (tab: string, at: string, n: number) => `在「${tab}」${at} 欄插入 ${n} 欄`,
@@ -1034,7 +988,7 @@ const words = {
       markdownTooManyLines: (max: number) => `Markdown 最多 ${max} 行，請分成幾次寫入`,
       markdownTooManyBlocks: (max: number) => `一次最多寫入 ${max} 個段落和清單項目，請分成幾次寫入`,
       markdownTooDeep: (max: number) => `引言和清單最多疊 ${max} 層`,
-      markdownTableTooLong: (max: number) => `一個表格最多 ${max} 列。資料多的時候請用試算表或資料庫`,
+      markdownTableTooLong: (max: number) => `一個表格最多 ${max} 列。資料多的時候請用資料庫`,
       markdownTooComplex: '這段內容太複雜，在時限內處理不完，沒有寫入。請拆成比較小的幾段，或減少巢狀和格式後再試',
       busy: '伺服器正在處理很多其他工作，這次沒有寫入。請稍後再試一次',
       saveTooBig: (max: number) => `一次最多儲存 ${max} 個字元，請分成幾次`,
@@ -1292,9 +1246,6 @@ const words = {
       set_avatar: '換頭貼',
       whoami: '看我是誰',
       introduce: '登記名字',
-      read_sheet: '讀取試算表',
-      edit_sheet: '寫入試算表',
-      edit_sheet_structure: '插入或刪除列欄',
       read_doc: '讀取文件',
       edit_doc: '修改文件',
       insert_doc: '插入段落',
@@ -1477,8 +1428,6 @@ const words = {
     reports: '報告/2026',
     report: '七月.pdf',
     photo: '照片.jpg',
-    /** The first sheet of a new spreadsheet, as `sheet.firstTab` names it. */
-    tab: '工作表1',
     lodging: '住宿',
     trip: '旅行安排',
     renamedTrip: '東京賞櫻',

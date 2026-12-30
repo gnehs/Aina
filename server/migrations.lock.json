@@ -5,6 +5,7 @@
   "kinds/doc/migrations/0001_doc.sql": "7e729cf3e15b53e3fae7c516ceda79c0136792548d36114480db520930cac457",
   "kinds/files/migrations/0001_files.sql": "9705114c54d516710f47c1e95bb492821a9d9c2b10f02683c72cef3d59e172c8",
   "kinds/sheet/migrations/0001_sheet.sql": "4b474c43aea52feb1edd8a0677bc0eac157f3175dadc1fd9d2f84a21245e3887",
+  "kinds/sheet/migrations/0002_no_sheets.sql": "b8013f2bb76b609fe021355f0bd3fb625061fd1334c763e08d4db526e154e18e",
   "migrations/aina/0001_init.sql": "a921a3163e90953f50519d8051929e7b984d746cce2c26fbb9276c347d958d38",
   "migrations/aina/0002_agent_access.sql": "215bf99690392361a9a4fd56a0cdbf515d56b313b702c0964eedb6b301a58a35",
   "migrations/aina/0003_avatars.sql": "6aac4f4b131679dd859c57d65537c05af25fdf279c4bb4883e9c98ab5462b02b",

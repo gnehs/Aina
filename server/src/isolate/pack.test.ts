@@ -1,9 +1,7 @@
 /** Children with their packages in one file (pack.ts), as they run in the images: the same work, as well locked in. */
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { join } from 'node:path'
-import { newId } from '../core/ids'
 import type { MarkdownJobs } from '../kinds/doc/markdown-child'
-import type { jobs as SheetJobs } from '../kinds/sheet/engine-child'
 import { cleanupTempDirs, tempDir } from '../testing/tmp'
 import type { attempts } from './attempts'
 import { pack } from './pack'
@@ -70,30 +68,4 @@ test('Markdown and HTML are read the same', async () => {
   expect(plain).toContain('嵐山')
   expect(plain).toContain('鴨川')
   expect(withPack).toBe(plain ?? '')
-})
-
-test('formulas are calculated the same', async () => {
-  const cellData = {
-    0: { 0: { v: 2 }, 1: { v: 40 }, 2: { f: '=SUM(A1:B1)' }, 3: { f: '=TEXT(DATE(2026,4,1),"yyyy-mm-dd")' } },
-  }
-  const sheets = { s: { id: 's', name: '預算', rowCount: 10, columnCount: 10, cellData } }
-  const workbook = {
-    id: newId.node(),
-    name: '',
-    appVersion: '',
-    locale: 'zhTW',
-    styles: {},
-    sheetOrder: ['s'],
-    sheets,
-    resources: [],
-  }
-  const [plain, withPack] = await Promise.all(
-    both().map((p) =>
-      p
-        .isolate<typeof SheetJobs>({ entry: join(src, 'kinds/sheet/engine-child.ts'), timeoutMs: 20_000 })
-        .run('recalc', 'ann', workbook),
-    ),
-  )
-  expect(JSON.stringify(plain)).toContain('42')
-  expect(withPack).toEqual(plain as NonNullable<typeof plain>)
 })

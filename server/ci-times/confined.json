@@ -1,7 +1,6 @@
 {
   "version": 1,
   "files": {
-    "src/kinds/sheet/calc.test.ts": 15058,
     "src/imports/imports.test.ts": 12469,
     "src/isolate/confine.test.ts": 8981,
     "src/apps/icons.test.ts": 8956,
@@ -11,7 +10,6 @@
     "src/kinds/doc/agent-edit.test.ts": 7722,
     "src/apps/packages/packages.test.ts": 6313,
     "src/kinds/files/smaller/smaller.test.ts": 5738,
-    "src/kinds/sheet/forged.test.ts": 4370,
     "src/apps/app-packages.test.ts": 4134,
     "src/apps/build.test.ts": 3761,
     "src/isolate/later.test.ts": 3179,
@@ -19,21 +17,17 @@
     "src/apps/covers.test.ts": 3032,
     "src/kinds/doc/pictures.test.ts": 2297,
     "src/exports/exports.test.ts": 2290,
-    "src/kinds/sheet/formulas.test.ts": 2259,
-    "src/kinds/sheet/sheet.test.ts": 2124,
     "src/kinds/files/draw.test.ts": 2119,
     "src/apps/drawing/drawing.test.ts": 1604,
     "src/kinds/doc/doc.test.ts": 1552,
     "src/account/avatar/remake.test.ts": 1478,
     "src/isolate/loaded.test.ts": 1255,
-    "src/kinds/sheet/oracle.test.ts": 1211,
     "src/kinds/doc/embeds.test.ts": 1023,
     "src/isolate/seccomp.test.ts": 868,
     "src/kinds/doc/stored.test.ts": 400,
     "src/kinds/doc/markdown.test.ts": 279,
     "src/apps/packages/mirror.test.ts": 106,
     "src/kinds/doc/long-html.test.ts": 69,
-    "src/kinds/sheet/refs.test.ts": 1,
     "src/sql/statement.test.ts": 1
   }
 }

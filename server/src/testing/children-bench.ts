@@ -79,18 +79,6 @@ await bench(
   wrote(1),
 )
 
-const sheet = await node('sheet', '預算')
-await bench(
-  'sheet: write 40 rows, 40 of them formulas',
-  (i) =>
-    write<{ recomputed: number }>('sheet.edit_range', {
-      nodeId: sheet,
-      range: 'A1:C40',
-      values: Array.from({ length: 40 }, (_, r) => [r + i, r * 3, `=SUM(A${r + 1}:B${r + 1})*2`]),
-    }),
-  (r) => r.recomputed === 40,
-)
-
 const database = await node('database', '開銷')
 await write('database.change_schema', { nodeId: database, ops: [{ op: 'add', name: '金額', type: 'number' }] })
 await write('database.write_rows', {

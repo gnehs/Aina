@@ -37,7 +37,7 @@ const withAll = [
     'src/apps/app-packages.test.ts',
     'src/apps/icons.test.ts',
   ],
-  ...['src/kinds/database/sql.test.ts', 'src/kinds/sheet/', 'src/kinds/doc/', 'src/sql/'],
+  ...['src/kinds/database/sql.test.ts', 'src/kinds/doc/', 'src/sql/'],
 ]
 /**
  * `aina` has musl and `single` glibc, whose system calls differ. So every kind of child does its work in
@@ -55,7 +55,7 @@ const withEachChild = [
     'src/apps/drawing/',
     'src/kinds/files/draw.test.ts',
   ],
-  ...['src/kinds/database/sql.test.ts', 'src/kinds/sheet/calc.test.ts', 'src/kinds/sheet/formulas.test.ts'],
+  'src/kinds/database/sql.test.ts',
   'src/kinds/doc/markdown-worker.test.ts',
 ]
 const platform = process.env.AINA_TEST_PLATFORM ? ['--platform', process.env.AINA_TEST_PLATFORM] : []

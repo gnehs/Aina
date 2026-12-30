@@ -198,16 +198,6 @@ export type FilesState = {
   refresh: () => void
 }
 
-/** 电子表格的格子。写入时 '=' 开头的字符串是公式，null 是清空。 */
-export type SheetValue = string | number | boolean | null
-export type SheetTab = {
-  name: string
-  rows: number
-  columns: number
-  /** 有内容的范围，例如 'A1:D20'。整张空白时是 null。要加在最后面就写到它的下一行，不能超过 rows。 */
-  used: string | null
-}
-
 export type Me = {
   /** 用公开链接打开的访客没有账号，id 和 name 都是 null。 */
   id: string | null
@@ -284,16 +274,6 @@ export interface Sdk {
    * 要在人按下按钮时调用。用公开链接打开的访客没有正文。
    */
   openDoc(id: NodeId): void
-  /** 一块格子的值，range 例如 'A1:D20'。公式读到的是算好的结果。 */
-  readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
-  /** 有哪些工作表，各用到哪里。 */
-  sheetTabs(id: NodeId): Promise<SheetTab[]>
-  /**
-   * 写入一块格子。values 的行数和列数要和 range 一样。电子表格要写在 aina.json 的 write。
-   * 读取之后别人改过这些格子，或插入、删除过行和列，会丢出 code 是 conflict 的 AinaError，什么都没写。这时重新读取，再决定写到哪里。
-   * 别人改的是不相干的格子，或这些格子是这个页面自己写的，就能一直写下去。同时写同一张电子表格会自动排队。
-   */
-  writeSheet(id: NodeId, tab: string, range: string, values: SheetValue[][]): Promise<void>
   /**
    * 这个 APP 自己的文件：列出、上传、改名、删除。
    * 用公开链接打开的访客只能列出，而且要所有者同意过，不然是 not_found。
@@ -393,9 +373,6 @@ export type BackendData = {
   database(id: NodeId): BackendDatabase
   sql: Sdk['sql']
   readDoc: Sdk['readDoc']
-  readSheet: Sdk['readSheet']
-  sheetTabs: Sdk['sheetTabs']
-  writeSheet: Sdk['writeSheet']
   /** aina.json 要有 "files": true。 */
   listFiles: Sdk['listFiles']
   /**

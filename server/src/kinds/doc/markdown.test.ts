@@ -476,7 +476,7 @@ describe('embeds (decision 15-1 section 3)', () => {
     expect(toMarkdown(b ? [b] : []).markdown).toBe('![](aina://sheet/nd_unseen)\n')
   })
   test('a title in the block itself is refused, not stored', () => {
-    const props = { kind: 'sheet', target: 'nd_1', view: '', title: '薪資' }
+    const props = { kind: 'database', target: 'nd_1', view: '', title: '薪資' }
     expect(checkBlock({ id: 'e', type: 'embed', props, children: [] }).ok).toBe(false)
   })
   test('an aina: image of an unknown kind is refused rather than stored as an image', () => {

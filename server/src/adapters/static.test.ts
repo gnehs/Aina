@@ -13,8 +13,8 @@ function site() {
   const root = tempDir('aina-dist')
   mkdirSync(join(root, 'assets'))
   writeFileSync(join(root, 'index.html'), '<!doctype html><title>Aina</title>')
-  writeFileSync(join(root, 'assets', 'sheet-abc.js'), 'export {}')
-  writeFileSync(join(root, 'assets', 'sheet-abc.js.gz'), gzipSync('export {}'))
+  writeFileSync(join(root, 'assets', 'editor-abc.js'), 'export {}')
+  writeFileSync(join(root, 'assets', 'editor-abc.js.gz'), gzipSync('export {}'))
   const app = new Hono()
   for (const h of webApp(serveStatic, root)) app.get('/*', h)
   return (path: string, encodings = '') => app.request(path, { headers: { 'accept-encoding': encodings } })
@@ -22,12 +22,12 @@ function site() {
 
 test('a built file is kept by the browser for good, compressed when the browser can read it', async () => {
   const get = site()
-  const plain = await get('/assets/sheet-abc.js')
+  const plain = await get('/assets/editor-abc.js')
   expect(plain.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
   expect(plain.headers.get('content-encoding')).toBeNull()
   expect(await plain.text()).toBe('export {}')
 
-  const small = await get('/assets/sheet-abc.js', 'gzip, deflate')
+  const small = await get('/assets/editor-abc.js', 'gzip, deflate')
   expect(small.headers.get('content-encoding')).toBe('gzip')
   expect(small.headers.get('content-type')).toContain('text/javascript')
   expect(small.headers.get('vary')).toContain('Accept-Encoding')
@@ -44,7 +44,7 @@ test('the page is checked again on every visit, at any address of the app', asyn
 })
 
 test('a file of an earlier build is a 404 and never the page', async () => {
-  const r = await site()('/assets/sheet-old.js')
+  const r = await site()('/assets/editor-old.js')
   expect(r.status).toBe(404)
   expect(r.headers.get('cache-control')).toBeNull()
 })

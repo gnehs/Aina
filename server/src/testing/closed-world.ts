@@ -16,13 +16,13 @@ const said = (action: string, input: object) => saidOf(action, { projectId, ...i
 const saidOf = async (action: string, input: object) => {
   const r = await w.invoke(ann.session, action, input)
   if (!r.ok) return r.error.code === 'invalid' ? r.error.issues[0]?.message : r.error.message
-  return (r.value as { calculation?: { message: string } }).calculation?.message ?? 'ok'
+  return 'ok'
 }
 const node = async (kind: string) => {
   const input = { projectId, ...(await basis()), parentId: null, kind, title: kind }
   return (await w.ok<{ id: string }>(ann.session, 'tree.create_node', input)).id
 }
-const [sheet, database, doc] = [await node('sheet'), await node('database'), await node('doc')]
+const [database, doc] = [await node('database'), await node('doc')]
 const onePixel = writePng(1, new Uint8Array([200, 80, 40, 255])).toString('base64')
 const file = await files.upload('a.csv', 'a,b\n1,2\n')
 
@@ -45,12 +45,6 @@ const pushed = await repo.push()
 const answers = {
   import: await said('import.run', { ...(await basis()), fileId: file.id, parentId: null }),
   export: await said('export.run', { nodeId: database, format: 'csv' }),
-  sheet: await said('sheet.edit_range', {
-    ...(await basis()),
-    nodeId: sheet,
-    range: 'A1',
-    values: [['=1+1']],
-  }),
   sql: await said('database.sql', { sql: 'SELECT 1' }),
   doc: await said('doc.insert_blocks', { ...(await basis()), nodeId: doc, afterBlockId: null, markdown: '**a**' }),
   build: pushed.out,

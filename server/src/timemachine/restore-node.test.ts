@@ -16,9 +16,6 @@ afterEach(cleanupTempDirs)
 type Node = { id: string; parentId: string | null; kind: string; title: string }
 type Tree = { basis: number; tree: Node[] }
 type Change = { id: string; action: string; actor: { name?: string }; detail: unknown; rows: unknown[] }
-type Loaded = {
-  workbook: { sheets: Record<string, { cellData: Record<string, Record<string, { v?: unknown; f?: string }>> }> }
-}
 type Table = {
   basis: number
   columns: { name: string }[]
@@ -51,12 +48,6 @@ async function setup() {
     must('doc.insert_blocks', { nodeId, afterBlockId: null, markdown })
   const doc = async (nodeId: string) =>
     (await w.ok<{ markdown: string }>(ann.session, 'doc.read', { projectId, nodeId })).markdown.trim()
-  const type = (nodeId: string, range: string, value: unknown) =>
-    must('sheet.edit_range', { nodeId, tab: '工作表1', range, values: [[value]] })
-  const cells = async (nodeId: string) => {
-    const { workbook } = await w.ok<Loaded>(ann.session, 'sheet.load', { projectId, nodeId })
-    return workbook.sheets.sheet1?.cellData ?? {}
-  }
   const table = (nodeId: string, input = {}) =>
     w.ok<Table>(ann.session, 'database.rows', { projectId, nodeId, ...input })
   const add = async (nodeId: string, values: Record<string, unknown>) =>
@@ -78,7 +69,7 @@ async function setup() {
     return logInvariantProblems(h.value, trackedTables)
   }
   return {
-    ...{ w, ann, bob, projectId, tree, basis, act, must, create, point, write, doc, type, cells, table, add },
+    ...{ w, ann, bob, projectId, tree, basis, act, must, create, point, write, doc, table, add },
     ...{ restore, lookAt, readAt, newest, undo, invariant },
   }
 }
@@ -111,37 +102,6 @@ describe('each kind goes back as a whole, as one change that can be undone', () 
 
     expect(await h.undo()).toMatchObject({ ok: true })
     expect(await h.doc(plan)).toBe(now)
-    expect(h.invariant()).toEqual([])
-    h.w.close()
-  })
-
-  test('a sheet, whose formulas are worked out again', async () => {
-    const h = await setup()
-    const plan = await h.create('sheet', '預算')
-    await h.type(plan, 'A1', 100)
-    await h.type(plan, 'A2', '=A1*2')
-    const p = await h.point()
-    await h.type(plan, 'A1', 500)
-    await h.must('sheet.edit_structure', {
-      nodeId: plan,
-      tab: '工作表1',
-      op: 'insert',
-      at: '1',
-      count: 2,
-    })
-    await h.type(plan, 'A1', '標題')
-    const moved = await h.cells(plan)
-
-    expect(await h.restore(p, plan)).toMatchObject({ ok: true })
-    expect(await h.cells(plan)).toMatchObject({ 0: { 0: { v: 100 } }, 1: { 0: { f: '=A1*2' } } })
-    const read = await h.w.ok<{ rows: unknown }>(h.ann.session, 'sheet.read', {
-      ...{ projectId: h.projectId, nodeId: plan, tab: '工作表1', range: 'A2' },
-    })
-    expect(JSON.stringify(read)).toContain('200')
-    expect(h.invariant()).toEqual([])
-
-    expect(await h.undo()).toMatchObject({ ok: true })
-    expect(await h.cells(plan)).toEqual(moved)
     expect(h.invariant()).toEqual([])
     h.w.close()
   })
@@ -352,8 +312,8 @@ describe('where it ends up', () => {
   test('when what it was under is gone too, it goes to the end of the top level', async () => {
     const h = await setup()
     const trip = await h.create('doc', '旅行')
-    const plan = await h.create('sheet', '預算', trip)
-    await h.type(plan, 'A1', 100)
+    const plan = await h.create('database', '預算', trip)
+    const row = await h.add(plan, { 名稱: '機票' })
     await h.create('doc', '最後一個')
     const p = await h.point()
     await h.must('tree.delete_node', { nodeId: trip })
@@ -362,7 +322,7 @@ describe('where it ends up', () => {
       ['最後一個', null],
       ['預算', null],
     ])
-    expect(await h.cells(plan)).toMatchObject({ 0: { 0: { v: 100 } } })
+    expect((await h.table(plan)).rows).toMatchObject([{ id: row, cells: { col_name: '機票' } }])
     h.w.close()
   })
 
@@ -423,32 +383,6 @@ test('links to rows that are gone are kept and unseen, and are there again once 
   expect(JSON.stringify(await linked())).not.toContain('清水寺')
   expect(await h.restore(p, places)).toMatchObject({ ok: true, value: { placed: 'back' } })
   expect(await linked()).toEqual([there ?? []])
-  h.w.close()
-})
-
-test('an id a sheet used in the restore point is not given out again', async () => {
-  const h = await setup()
-  const early = await h.point('一開始')
-  const plan = await h.create('sheet', '預算')
-  await h.must('sheet.edit_structure', {
-    nodeId: plan,
-    tab: '工作表1',
-    op: 'insert',
-    at: '1',
-    count: 3,
-  })
-  await h.type(plan, 'A1', '第一列')
-  const p = await h.point('有預算')
-  await h.w.ok(h.ann.session, 'timemachine.rewind', { projectId: h.projectId, pointId: early })
-  await h.restore(p, plan)
-  await h.must('sheet.edit_structure', {
-    nodeId: plan,
-    tab: '工作表1',
-    op: 'insert',
-    at: '1',
-    count: 1,
-  })
-  expect(await h.cells(plan)).toEqual({ 1: { 0: expect.objectContaining({ v: '第一列' }) } })
   h.w.close()
 })
 

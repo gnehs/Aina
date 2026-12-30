@@ -100,8 +100,8 @@ export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = un
   readonly effect: 'write'
   readonly role: Role
   /**
-   * Optional asynchronous work before the transaction, on a read view of the current state (a sheet
-   * runs its formula engine here, in an isolate). Other writes may land while it runs; whatever `run` then writes or
+   * Optional asynchronous work before the transaction, on a read view of the current state (a
+   * document parses its Markdown here, in an isolate). Other writes may land while it runs; whatever `run` then writes or
    * depends on, and what the view here was told it depends on, is still checked against `basis`, so a stale
    * preparation ends in a conflict.
    */

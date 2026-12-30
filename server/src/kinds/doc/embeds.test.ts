@@ -47,29 +47,37 @@ async function setup() {
 
 test('an embed shows the title its node has now, and nothing for one the reader cannot see', async () => {
   const { w, ann, agent, projectId, basis, node, markdown, insert } = await setup()
-  const open = await node('sheet', '預算表')
-  const secret = await node('sheet', SECRET)
-  await insert(`![隨便寫的](aina://sheet/${open})\n\n![${SECRET}](aina://sheet/${secret})\n`)
+  const open = await node('database', '預算表')
+  const secret = await node('database', SECRET)
+  await insert(`![隨便寫的](aina://database/${open})\n\n![${SECRET}](aina://database/${secret})\n`)
   w.hide(ann, projectId, secret)
 
-  expect(await markdown(ann.session)).toBe(`![預算表](aina://sheet/${open})\n\n![${SECRET}](aina://sheet/${secret})\n`)
-  expect(await markdown(agent)).toBe(`![預算表](aina://sheet/${open})\n\n![](aina://sheet/${secret})\n`)
+  expect(await markdown(ann.session)).toBe(
+    `![預算表](aina://database/${open})\n\n![${SECRET}](aina://database/${secret})\n`,
+  )
+  expect(await markdown(agent)).toBe(`![預算表](aina://database/${open})\n\n![](aina://database/${secret})\n`)
 
   await w.ok(ann.session, 'tree.rename_node', { projectId, basis: await basis(), nodeId: open, title: '新預算' })
-  expect(await markdown(agent)).toStartWith(`![新預算](aina://sheet/${open})`)
+  expect(await markdown(agent)).toStartWith(`![新預算](aina://database/${open})`)
   w.close()
 })
 
 test('an embed of a hidden node and of one that never existed read and write exactly alike', async () => {
   const { w, ann, agent, projectId, node, call } = await setup()
-  const secret = await node('sheet', SECRET)
+  const secret = await node('database', SECRET)
   w.hide(ann, projectId, secret)
   const seen: string[] = []
   for (const id of [secret, w.unknownNodeId()]) {
-    const wrote = await call(agent, 'doc.insert_blocks', { afterBlockId: null, markdown: `![t](aina://sheet/${id})` })
+    const wrote = await call(agent, 'doc.insert_blocks', {
+      afterBlockId: null,
+      markdown: `![t](aina://database/${id})`,
+    })
     const [block] = wrote.ok ? (wrote.value as { written: { id: string }[] }).written : []
     const read = await call(agent, 'doc.read')
-    const again = await call(agent, 'doc.replace_block', { blockId: block?.id, markdown: `![猜](aina://sheet/${id})` })
+    const again = await call(agent, 'doc.replace_block', {
+      blockId: block?.id,
+      markdown: `![猜](aina://database/${id})`,
+    })
     const gone = await call(agent, 'doc.replace_block', { blockId: block?.id, markdown: '' })
     seen.push(
       JSON.stringify([wrote, read, again, gone])
@@ -80,16 +88,16 @@ test('an embed of a hidden node and of one that never existed read and write exa
     )
   }
   expect(seen[0]).toBe(seen[1])
-  expect(seen[0]).toContain('![](aina://sheet/<node>)')
+  expect(seen[0]).toContain('![](aina://database/<node>)')
   w.close()
 })
 
 test('no response gives an agent the title of a hidden node embedded in a doc', async () => {
   const { w, ann, agent, projectId, nodeId, basis, node, call, insert } = await setup()
-  const secret = await node('sheet', SECRET)
-  const [first] = await insert(`![${SECRET}](aina://sheet/${secret})\n\n旁邊的段落\n`)
+  const secret = await node('database', SECRET)
+  const [first] = await insert(`![${SECRET}](aina://database/${secret})\n\n旁邊的段落\n`)
   const old = await basis()
-  await call(ann.session, 'doc.replace_block', { blockId: first, markdown: `![${SECRET}](aina://database/${secret})` })
+  await call(ann.session, 'doc.replace_block', { blockId: first, markdown: `![${SECRET}](aina://dashboard/${secret})` })
   w.hide(ann, projectId, secret)
   await call(agent, 'doc.replace_block', { blockId: first, markdown: `![改](aina://app/${secret})` })
   const { changes } = await w.ok<{ changes: { id: string; action: string }[] }>(agent, 'history.list_changes', {
@@ -135,9 +143,9 @@ test('no response gives an agent the title of a hidden node embedded in a doc', 
 
 test('reading a doc with embeds and writing it back leaves no record, whoever does it', async () => {
   const { w, ann, agent, projectId, node, call, markdown, insert } = await setup()
-  const open = await node('sheet', '預算 [草稿] `x`')
-  const secret = await node('sheet', SECRET)
-  await insert(`前\n\n![](aina://sheet/${open})\n\n![](aina://sheet/${secret}?view=a)\n\n後\n`)
+  const open = await node('database', '預算 [草稿] `x`')
+  const secret = await node('database', SECRET)
+  await insert(`前\n\n![](aina://database/${open})\n\n![](aina://database/${secret}?view=a)\n\n後\n`)
   w.hide(ann, projectId, secret)
   for (const who of [ann.session, agent]) {
     const md = await markdown(who)

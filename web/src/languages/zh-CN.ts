@@ -4,7 +4,6 @@ import type { WebWords } from '../text'
 
 const kindName: Record<NodeKind, string> = {
   doc: '文档',
-  sheet: '电子表格',
   database: '数据库',
   app: 'APP',
 }
@@ -214,15 +213,12 @@ export const text: WebWords = {
   exporting: {
     title: (name: string) => `导出“${name}”`,
     format: '格式',
-    typedHint: '日期、数字和勾选照原本的类型',
     formats: {
-      xlsx: { name: 'Excel（.xlsx）', hint: '保留格式和公式' },
+      xlsx: { name: 'Excel（.xlsx）', hint: '日期、数字和勾选照原本的类型' },
       csv: { name: 'CSV（.csv）', hint: '只有值，一次一张表' },
       docx: { name: 'Word（.docx）', hint: '图片放在文件里' },
       md: { name: 'Markdown（.md）', hint: '有图片时打包成 .zip' },
     },
-    tab: '工作表',
-    firstTab: '第一张看得到的工作表',
     table: '数据表',
     allTables: (n: number) => `全部 ${n} 张，一张一个工作表`,
     rows: '内容',
@@ -381,7 +377,6 @@ export const text: WebWords = {
     rowsTitle: (name: string) => (name ? `导入数据到“${name}”` : '导入数据'),
     fileName: (name: string) => `文件：${name}`,
     pageTitle: '标题',
-    as: '导入成',
     reading: '正在读取文件…大的文件可能要十几秒。',
     updating: '正在更新预览…',
     importing: '正在导入，请稍等。',
@@ -417,11 +412,6 @@ export const text: WebWords = {
     headerRow: '标题行',
     headerNone: '没有标题行',
     headerAt: (row: number) => `第 ${row} 行`,
-    tabs: '工作表',
-    tabSize: (rows: number, columns: number) =>
-      `${rows.toLocaleString('zh-CN')} 行 × ${columns.toLocaleString('zh-CN')} 列`,
-    emptyTab: '这个工作表是空的。',
-    sheetPreview: (name: string) => `“${name}”前几格`,
     tablePreview: '数据预览',
     rowCount: (total: number, shown: number) =>
       total > shown
@@ -521,7 +511,7 @@ export const text: WebWords = {
       /** Several of the lines below, for one change. */
       several: (said: readonly string[]) => said.join('；'),
       create: (title: string) => `创建“${title}”`,
-      imported: (name: string, amount: number, kind: NodeKind) =>
+      imported: (name: string, amount: number, kind: NodeKind | 'sheet') =>
         `从“${name}”导入（${amount.toLocaleString('zh-CN')} ${kind === 'sheet' ? '格' : kind === 'database' ? '行' : '段'}）`,
       rename: (from: string, to: string) => `把“${from}”改名为“${to}”`,
       addDoc: (title: string) => `替“${title}”这一行添加正文`,
@@ -685,7 +675,7 @@ export const text: WebWords = {
     rewind: '倒回到这里',
     view: '看看当时',
     viewTitle: (point: string) => `${point}有的页面`,
-    viewReadOnly: '不能编辑。点文档、电子表格或数据库，看当时的内容。',
+    viewReadOnly: '不能编辑。点文档或数据库，看当时的内容。',
     viewEmpty: '当时这个项目是空的。',
     back: '回到还原点列表',
     empty: '还没有还原点',
@@ -755,50 +745,10 @@ export const text: WebWords = {
     samples: '或从范例开始',
     sample: {
       welcome: { name: '欢迎', hint: '怎么把 AI 伙伴接上来、可以做哪些事' },
-      travel: { name: '旅行', hint: '北海道行程的 APP、数据库、旅费电子表格和文档，内容是虚构的' },
+      travel: { name: '旅行', hint: '北海道行程的 APP、数据库和文档，内容是虚构的' },
       food: { name: '美食地图', hint: '得奖店家的地图，示范数据是虚构的。第一次打开要连网络准备地图，约 130 MB' },
     },
     addingSample: '创建中…',
-  },
-
-  sheet: {
-    label: '电子表格',
-    loading: '读取中…',
-    loadFailed: '电子表格打不开。',
-    retry: '再试一次',
-    waiting: '还没存到，正在重试',
-    waitingBody: '服务器没有响应。可以继续改格子，连上后会自动存。',
-    unsupported: { title: '这里没有这个功能', body: 'Aina 的电子表格不能设置保护范围、表格主题和名称范围。' },
-    notWhileOffline: {
-      title: '还没连上，先不要搬动行、列或工作表',
-      body: '之前的修改还没存到。这时候搬动，之后改的格子可能对不上别人的内容。连上后再做一次。',
-    },
-    lost: {
-      title: '有修改没有存到',
-      elsewhere: '你离开电子表格之后，有些修改被退回。回到那张电子表格可以看到内容。',
-      why: {
-        conflict: '别人先改了同一个地方，或公式引用的行、列刚被搬动。画面已经换成最新的内容。',
-        moved: '前面插入、删除或搬动行列的操作没有成功，之后改的位置对不上，所以没有存。',
-        refused: (message: string) => `服务器没有接受：${message}`,
-      },
-      retype: '还需要的话，请照下面的内容再改一次。',
-      more: (n: number) => `还有 ${n} 项，复制可以拿到全部`,
-      copy: '复制内容',
-      copied: '已复制',
-      copyFailed: '不能自动复制，请选取文字',
-      dismiss: '知道了',
-      cleared: '（清空）',
-      note: (value: string) => `备注：${value}`,
-      kinds: {
-        structure: '插入、删除或搬动行列',
-        merges: '合并或取消合并单元格',
-        dims: '行高、列宽或隐藏',
-        settings: '工作表名称、冻结或外观',
-        tabs: '添加、删除或排列工作表',
-        note: '删除或搬动备注',
-        validation: '下拉菜单或复选框',
-      },
-    },
   },
 
   files: {
@@ -1226,7 +1176,7 @@ export const text: WebWords = {
     },
     paste: {
       title: '粘贴',
-      hint: '在下面的框里粘贴从电子表格或其他数据库复制的内容。',
+      hint: '在下面的框里粘贴从 Excel、Google Sheets 或其他数据库复制的内容。',
       box: '贴在这里',
       cancel: '取消',
       submit: '粘贴',
@@ -2285,7 +2235,7 @@ export const text: WebWords = {
       exposesNothing: '这个 APP 不读这个项目的任何数据。',
       notLive: '这个 APP 还没有上线。上线后，它要读的数据会先列给你看，你同意之后访客才看得到。',
       added: '添加',
-      kinds: { database: '数据库', doc: '文档', sheet: '电子表格', file: '文件', own: '文件' },
+      kinds: { database: '数据库', doc: '文档', file: '文件', own: '文件' },
       /** The list has none of the app's own files yet. */
       ownLater: '这个 APP 还没有存过自己的文件。之后存的文件访客看不到，要你回来看过、同意才行。',
       ownHidden: '访客看不到这个 APP 自己存的文件。',
@@ -2688,7 +2638,7 @@ export const text: WebWords = {
       '有链接的人不用账号就能看这一页和它下面的页面，包括以后加的、移进来的和救回来的。连到其他页面的内容不会显示。',
     projectTitle: '分享整个项目',
     projectShows: '看得到所有页面，包括以后加的和救回来的。APP 只显示名称。',
-    also: '隐藏的内容也读得到：数据库里隐藏的字段和筛掉的行，电子表格里隐藏的工作表、列和行。页面用到的文件可以下载。',
+    also: '隐藏的内容也读得到：数据库里隐藏的字段和筛掉的行。页面用到的文件可以下载。',
     library: '也显示项目的“文件”',
     libraryHint: '里面每个文件都能看和下载',
     /** The first few by name, and how many there are when that is more. */
@@ -3416,7 +3366,7 @@ export const text: WebWords = {
     unknown: '现在量不到',
     partial: '有一部分现在量不到，没有算进总量',
     parts: {
-      content: '内容（文档、电子表格、数据库）',
+      content: '内容（文档、数据库）',
       files: '文件库（含旧版本和垃圾桶）',
       history: '修改记录',
       points: '还原点',

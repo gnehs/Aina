@@ -2,9 +2,7 @@
   "version": 1,
   "files": {
     "src/ui/kinds/database/session.test.ts": 34243,
-    "src/ui/kinds/sheet/editor.test.ts": 27588,
     "src/ui/kinds/doc/session.test.ts": 25498,
-    "src/ui/kinds/sheet/sync.test.ts": 15436,
     "src/ui/kinds/doc/random.test.ts": 7281,
     "src/state/files.test.ts": 3058,
     "src/ui/kinds/doc/blocks.test.ts": 2854,

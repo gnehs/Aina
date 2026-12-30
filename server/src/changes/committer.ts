@@ -67,14 +67,8 @@ export interface WriteTx extends ReadView {
    */
   changed(): boolean
   /**
-   * Versions the caller wrote itself after its basis, on top of what it had read. A row last changed by
-   * one of them is not news to the caller. It is trusted as far as `basis` is: both only say what the
-   * caller has seen, and claiming too much overwrites only what it could have overwritten anyway.
-   */
-  ownRevs(revs: readonly Rev[]): void
-  /**
-   * What the change log shows for this write besides its rows, as JSON (a sheet records the A1
-   * addresses it wrote, which the rows' stable ids cannot tell a reader). The last call wins.
+   * What the change log shows for this write besides its rows, as JSON (a database records the
+   * names of the rows and columns it wrote, which their ids cannot tell a reader). The last call wins.
    */
   detail(value: ChangeDetail): void
 }
@@ -140,7 +134,7 @@ function sqlOf(t: AnyTable): Statements {
   const known = statements.get(t)
   if (known) return known
   const where = t.key.map((k) => `${k} = ?`).join(' AND ')
-  const columns = t.derived ? t.columns : [...t.columns, '_rev']
+  const columns = [...t.columns, '_rev']
   const updates = columns.filter((c) => !t.key.includes(c)).map((c) => `${c} = excluded.${c}`)
   const updating = new Map<string, string>()
   const made: Statements = {
@@ -192,7 +186,6 @@ export function commit<T>(
   let treeMoved = false
   const live = createView(db, handle.visibility, { known: () => (treeMoved ? null : startTree) })
   const touched = new Map<string, Touched>()
-  const own = new Set<number>()
   const { app } = handle.visibility
   let detail: ChangeDetail | null = null
   let settling = false
@@ -231,12 +224,6 @@ export function commit<T>(
     return t
   }
 
-  /** Derived rows skip versions, the log and undo, but still only land on nodes this handle may reach. */
-  const reachDerived = (table: AnyTable, row: Row) => {
-    const node = table.nodeOf(row)
-    if (node !== null && !live.reachable(node)) throw new Abort(notFound)
-  }
-
   const raw: RawWriter = {
     current: (table, keyCells) => {
       const row = select(db, table, keyCells)
@@ -244,14 +231,6 @@ export function commit<T>(
     },
     put(table, input, undoes) {
       const parsed = table.typed(asStored(content(table, input)))
-      if (table.derived) {
-        reachDerived(table, parsed)
-        db.run(
-          sqlOf(table).put,
-          table.columns.map((c) => parsed[c] ?? null),
-        )
-        return
-      }
       const t = touch(
         table,
         table.key.map((k) => parsed[k] ?? null),
@@ -270,13 +249,6 @@ export function commit<T>(
       wrote(t, was, parsed)
     },
     del(table, keyCells, undoes) {
-      if (table.derived) {
-        const row = select(db, table, keyCells)
-        if (!row) return
-        reachDerived(table, row)
-        db.run(sqlOf(table).del, keyCells)
-        return
-      }
       const t = touch(table, [...keyCells])
       t.undoes = undoes ?? null
       if (!t.after) return
@@ -294,12 +266,7 @@ export function commit<T>(
     put: (table, row) => raw.put(eraseTable(table), row),
     del: (table, key) => raw.del(eraseTable(table), keyValues(table, key)),
     depend: (table, key) => {
-      const erased = eraseTable(table)
-      if (erased.derived) throw new Error(`depend: ${table.name} is derived and has no versions`)
-      touch(erased, keyValues(table, key))
-    },
-    ownRevs: (revs) => {
-      for (const r of revs) own.add(r)
+      touch(eraseTable(table), keyValues(table, key))
     },
     changed: () => [...touched.values()].some((t) => t.written && !sameContent(t.table, t.before, t.after)),
     detail: (value) => {
@@ -407,7 +374,7 @@ export function commit<T>(
       const stale: ConflictRow[] = []
       for (const t of touched.values()) {
         const effective = Math.max(t.version, floor)
-        if (effective <= basis || own.has(effective)) continue
+        if (effective <= basis) continue
         stale.push({
           table: t.table.name,
           key: t.keyCells,

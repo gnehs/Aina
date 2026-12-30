@@ -1,6 +1,6 @@
 /**
  * How much of the server's time people without an account may take. Nobody knows who they are, and one
- * spreadsheet can cost as much as a thousand small requests, so what is counted is time and not requests.
+ * database can cost as much as a thousand small requests, so what is counted is time and not requests.
  * Each address has some, and all of them together have some; both fill up again at a steady rate, and one
  * request may take more than is left, which is then owed. Kept in memory, like the login limits.
  *
@@ -23,7 +23,7 @@ export const guestPolicy: GuestPolicy = {
 }
 
 const mb = 1024 * 1024
-/** A class reads the same large sheet from a single address; those there is no room for ask again. */
+/** A class reads the same large database from a single address; those there is no room for ask again. */
 export const guestAnswers = {
   room: { all: 192 * mb, each: 64 * mb },
   /** One nobody read any of for this long is dropped. */

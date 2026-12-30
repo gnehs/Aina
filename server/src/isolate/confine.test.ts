@@ -98,7 +98,6 @@ describe('out of reach for a child', () => {
       'isolate/trial-child.ts',
       'kinds/doc/markdown-child.ts',
       'kinds/files/smaller/child.ts',
-      'kinds/sheet/engine-child.ts',
       'sql/child.ts',
     ])
   })
@@ -366,7 +365,7 @@ describe('where children cannot be locked in', () => {
     const { tree, ...needing } = answers
     expect(tree).toBe('ok')
     for (const [what, said] of Object.entries(needing)) expect(`${what}: ${said}`).toContain('關不住處理檔案')
-    expect(Object.keys(needing)).toHaveLength(7)
+    expect(Object.keys(needing)).toHaveLength(6)
     expect(left).toBe(0)
     // The app that was built uses a package from npm: nothing was asked for it, and nothing of it is here.
     expect({ asked, kept }).toEqual({ asked: [], kept: [] })

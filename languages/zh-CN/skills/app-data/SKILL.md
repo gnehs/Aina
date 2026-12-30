@@ -16,11 +16,10 @@ description: APP 读写数据时容易做错的地方：该用哪一种读法、
 | 按了按钮才查一次 | `query()` |
 | 用户上传的照片和文件 | `useFiles()`、`files.upload()`，存在这个 APP 自己的文件夹，不用声明 |
 | 文件库里原本就有的文件 | `listFiles()`，只能读，`aina.json` 要有 `files`。后端读内容用 `env.readFile` |
-| 人已经排好版面的电子表格 | `readSheet()`、`writeSheet()` |
 | 文档的内容 | `readDoc()`，只能读 |
 | 数据行的正文（看板的卡片打开一份文档） | 行的 `docId`、`addDoc()`、`readDoc()`、`openDoc()`。写法见 `AGENTS.md` 的“数据行的正文” |
 
-要给人记录和修改的数据放数据库，不要放电子表格。照片和文件另外上传，再把 `id` 写进那一行的文件列。
+要给人记录和修改的数据放数据库。照片和文件另外上传，再把 `id` 写进那一行的文件列。
 
 ## 合计用 SQL
 

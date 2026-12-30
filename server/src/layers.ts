@@ -72,7 +72,7 @@ export const layers: readonly Layer[] = [
   // Runs SQL agents write. It may open a database, but only one in memory (restrictedSymbols).
   { name: 'sql', paths: ['sql/'], mayImport: ['core', 'store', 'isolate'] },
   { name: 'features', paths: actionFolders, mayImport: ['core', 'actions', 'isolate', 'sql'] },
-  // One file becomes a sheet, a database or a doc, so this is the one place that writes several kinds.
+  // One file becomes a database or a doc, so this is the one place that writes several kinds.
   { name: 'imports', paths: ['imports/'], mayImport: ['core', 'actions', 'isolate', 'features'] },
   // The way back out: reads several kinds. It takes from imports only the shape of what did not fit.
   { name: 'exports', paths: ['exports/'], mayImport: ['core', 'actions', 'isolate', 'features', 'imports'] },
@@ -92,7 +92,7 @@ export const packageHomes: Readonly<Record<string, readonly string[]>> = {
   '@blocknote/core': ['kinds/doc/markdown.ts'],
   jsdom: ['kinds/doc/markdown.ts'],
   // They open files other people made, which happens only in the importer's child process.
-  exceljs: ['imports/xlsx.ts', 'imports/book.ts', 'exports/sheet.ts', 'exports/table.ts'],
+  exceljs: ['imports/xlsx.ts', 'imports/book.ts', 'exports/table.ts'],
   mammoth: ['imports/document.ts'],
   jszip: ['imports/zip.ts', 'imports/xlsx.ts', 'exports/doc.ts'],
   // Opens HEIC files people brought, which happens only in a child process.
@@ -117,5 +117,4 @@ export const restrictedSymbols: readonly {
   { from: 'core/actor.ts', name: 'mintSession', allowed: ['auth/'] },
   { from: 'core/visitor.ts', name: 'mintVisitor', allowed: ['auth/'] },
   // Formulas are other people's programs: the server reaches the engine only through the isolate.
-  { from: 'kinds/sheet/engine.ts', name: 'openEngine', allowed: ['kinds/sheet/engine-child.ts', 'testing/'] },
 ]

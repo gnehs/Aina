@@ -211,9 +211,6 @@ import {
 import { drawPicture } from './kinds/files/draw'
 import { mimeOfVersion, refsOfFiles } from './kinds/files/library'
 import { appFoldersTable, filesTable, versionsTable } from './kinds/files/tables'
-import { applyMutations, editSheet, editStructure, loadWorkbook, readSheet, sheetVersion } from './kinds/sheet/actions'
-import { carryIds, initSheet } from './kinds/sheet/snapshot'
-import { derivedSheetTables, sheetNodeTables, sheetTables } from './kinds/sheet/tables'
 import {
   backendStatus,
   terminalCheck,
@@ -402,12 +399,6 @@ export const actions: readonly ActionDef[] = [
   openConnection,
   approveConnection,
   refuseConnection,
-  loadWorkbook,
-  sheetVersion,
-  applyMutations,
-  readSheet,
-  editSheet,
-  editStructure,
   readDoc,
   replaceSpan,
   insertBlocks,
@@ -547,7 +538,6 @@ export const actions: readonly ActionDef[] = [
   deleteProjectSecret,
 ]
 
-registerNodeInit('sheet', initSheet)
 registerNodeInit('database', initDatabase)
 registerPartName('database', (view, nodeId, id) => {
   // An embed names a table or one of its views.
@@ -562,7 +552,6 @@ registerFileRefs(refsOfFiles, mimeOfVersion)
 const madeFrom = nodeTable(importsTable)
 registerKindHistories({
   doc: { tables: [nodeTable(docBlocksTable), madeFrom], reads: [docBlocks] },
-  sheet: { tables: [...sheetNodeTables, madeFrom], reads: [loadWorkbook], carry: carryIds },
   database: {
     tables: [
       nodeTable(dbTablesTable),
@@ -596,8 +585,6 @@ const linkReads = {
   'doc.blocks': docBlocks,
   'database.rows': tableRows,
   'database.table_names': tableNames,
-  'sheet.load': loadWorkbook,
-  'sheet.version': sheetVersion,
   'files.list': filesThroughLink,
 } satisfies Record<string, VisitorRead>
 
@@ -612,7 +599,6 @@ const appReads = new Map<string, VisitorRead>([
   ['database.query', queryTable],
   ['database.sql', querySql],
   ['doc.read', readDoc],
-  ['sheet.read', readSheet],
   ['files.list', filesForVisitors],
   ['files.list_own', ownFilesForVisitors],
 ])
@@ -625,7 +611,6 @@ export const visitorReads = {
 /** Every tracked table, for undo and the schema test. Kinds add theirs here. */
 export const trackedTables: readonly AnyTable[] = [
   eraseTable(nodesTable),
-  ...sheetTables,
   eraseTable(docBlocksTable),
   eraseTable(dbColumnsTable),
   eraseTable(dbTablesTable),
@@ -639,8 +624,6 @@ export const trackedTables: readonly AnyTable[] = [
   eraseTable(appsTable),
   eraseTable(appRepoTable),
 ]
-/** Tables of computed values: no _rev, no log, no undo. The schema test checks them too. */
-export const derivedTables: readonly AnyTable[] = derivedSheetTables
 const tableByName = new Map(trackedTables.map((t) => [t.name, t]))
 export const resolveTable: TableResolver = (name) => tableByName.get(name) ?? null
 
@@ -766,12 +749,6 @@ export const contracted = {
   'agents.open_connection': openConnection,
   'agents.approve_connection': approveConnection,
   'agents.refuse_connection': refuseConnection,
-  'sheet.load': loadWorkbook,
-  'sheet.version': sheetVersion,
-  'sheet.apply': applyMutations,
-  'sheet.read': readSheet,
-  'sheet.edit_range': editSheet,
-  'sheet.edit_structure': editStructure,
   'doc.read': readDoc,
   'doc.replace_span': replaceSpan,
   'doc.insert_blocks': insertBlocks,

@@ -53,7 +53,7 @@ RUN cd ui/node_modules/lucide-react/dist && rm -rf cjs umd && find . -name '*.ma
 # The big packages that move seldom, apart from the rest: another dependency does not fetch them again.
 FROM prod-deps AS prod-layers
 RUN mkdir -p /big/.bun && cd node_modules/.bun \
-	&& mv @univerjs+* lucide-react@* exceljs@* docx@* esbuild-wasm@* \
+	&& mv lucide-react@* exceljs@* docx@* esbuild-wasm@* \
 		@fontsource-variable+* @takumi-rs+* twemoji-colr-font@* /big/.bun/
 
 # The packages of the children that open files and documents, each child's in one file and compiled, so that it
