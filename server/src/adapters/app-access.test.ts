@@ -225,6 +225,13 @@ describe('someone who has the link', () => {
       for (const u of [ann, bo, vi, di]) expect(body).not.toContain(u.id)
       expect(body).not.toMatch(/安安|博博|薇薇|迪迪|夥伴甲|ann-secret-name|updatedBy|createdBy|usr_|agt_/)
     }
+    // The same with the token in the body, and with somebody else's nothing.
+    const [told, asked] = [v.tell('api/database.query', { nodeId: trips }), v.api('database.query', { nodeId: trips })]
+    expect(await text(told)).toEqual([...(await text(asked))])
+    expect(await text(v.tell('me'))).toEqual([...(await text(v.ask('me')))])
+    expect((await v.tell('renew')).status).toBe(200)
+    expect((await v.tell('api/database.query', { nodeId: trips }, { by: 'nobody' })).status).toBe(401)
+    expect((await v.tell('api/database.query', { nodeId: trips, x: 'x'.repeat(65_536) })).status).toBe(413)
     expect(await text(s.fetch(v.fileUrl(file.id, file.version)))).toEqual([200, '往左'])
     // A login makes no difference: it is not looked at.
     const same = await loginOf(ann).open(link ?? '')
@@ -578,7 +585,12 @@ describe('what visitors ask for is counted by the time it takes', () => {
       cost = 0
       const slow = await v.api('database.query', { nodeId: table })
       expect([slow.status, Number(slow.headers.get('retry-after')) > 100]).toEqual([429, true])
-      for (const r of [v.ask('me'), v.file(v.script()), visitor(t, null).open(new URL(link ?? '').pathname)]) {
+      for (const r of [
+        v.ask('me'),
+        v.tell('me'),
+        v.file(v.script()),
+        visitor(t, null).open(new URL(link ?? '').pathname),
+      ]) {
         expect((await r).status).toBe(429)
       }
       const url = (await overview(w, owner.session, p, node)).live?.url ?? ''

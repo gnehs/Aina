@@ -228,6 +228,20 @@ describe('who answers a page an agent tries out', () => {
     expect(me.value).toEqual({ id: m.agent.id, name: 'Rakazo', preview: true, canWrite: false })
   })
 
+  test('its page may have the token in the body, which is good in its own tab only', async () => {
+    const at = await open(m.session)
+    const told = async (tab: At, path: string, body = '') => {
+      const headers = [
+        ['content-type', 'text/plain;charset=UTF-8'],
+        ['origin', 'null'],
+      ] as const
+      return p.ask(tab, { method: 'POST', path: `/_aina/${path}`, headers }, `${at.token}\n${body}`)
+    }
+    expect((await told(at, 'me'))?.text).toBe((await p.ask(at, {}))?.text ?? '')
+    expect((await told(at, 'api/database.query', JSON.stringify({ nodeId: m.trips })))?.status).toBe(200)
+    expect((await told(await open(m.session), 'me'))?.status).toBe(401)
+  })
+
   test('every way of taking its access back stops the next request, and they all look the same', async () => {
     const w = m.s.world
     const gone = 'ok":false,"error":{"code":"unauthenticated"'

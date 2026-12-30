@@ -70,8 +70,8 @@ import { renderOutcome, statusOf } from './render'
 
 const t = text.apps
 const KB = 1024
-/** `visitor`: someone without an account only asks. */
-const bodyLimits = { api: 4 * KB * KB, error: 16 * KB, visitor: 64 * KB } as const
+/** `visitor`: someone without an account only asks. `unknown`: whoever it is has the token in the body itself. */
+const bodyLimits = { api: 4 * KB * KB, error: 16 * KB, visitor: 64 * KB, unknown: 64 * KB } as const
 
 /** What an app keeps for itself under its own address; everything else there is the app's. */
 const own = '_aina/'
@@ -143,6 +143,25 @@ const json = (body: string | ReadableStream<Uint8Array>, status = 200) =>
   })
 const failure = (code: string, message: string, status: number) =>
   json(JSON.stringify({ ok: false, error: { code, message } }), status)
+/** The token a page's request goes by. `said`: the rest of the body where the token came in it, or null. */
+type Asking = { readonly token: string; readonly said: string | null }
+/**
+ * A page has no origin, so its browser remembers no answer to whether it may send a header, and asks before every
+ * request that has one. A POST of plain text it sends without asking: that one has the token in its first line.
+ * A site that sends such a request from elsewhere has no token, and no cookie counts here.
+ */
+async function askingOf(request: Request): Promise<Asking | Response> {
+  const header = request.headers.get('authorization')
+  const type = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()
+  if (header !== null || request.method !== 'POST' || type !== 'text/plain') {
+    return { token: header?.match(/^Bearer ([\w-]+)$/)?.[1] ?? '', said: null }
+  }
+  const taken = await withinBodyLimit(request, bodyLimits.unknown)
+  if (taken instanceof Response) return taken
+  const body = await taken.text().catch(() => '')
+  const [token = ''] = body.match(/^[\w-]+(?=\n|$)/) ?? []
+  return { token, said: body.slice(token.length + 1) }
+}
 const html = (body: string, status: number) =>
   new Response(body, {
     status,
@@ -447,7 +466,6 @@ export function createAppSite(deps: {
     const { request, place, path } = ask
     const { trial } = ask.who
     const refused = () => failure('unauthenticated', text.errors.unauthenticated, 401)
-    const [, token = ''] = request.headers.get('authorization')?.match(/^Bearer ([\w-]+)$/) ?? []
     const get = request.method === 'GET' || request.method === 'HEAD'
     const [what = '', ...more] = path.slice(own.length).split('/')
 
@@ -501,6 +519,11 @@ export function createAppSite(deps: {
       return res
     }
 
+    const asking = await askingOf(request)
+    if (asking instanceof Response) return asking
+    const { token, said } = asking
+    /** A question that has its token in the body can only be a POST. */
+    const asks = get || said !== null
     if (request.method === 'POST' && what === 'renew') {
       const keys = pages.renew(token, place, web, trial)
       return keys ? json(JSON.stringify({ ok: true, value: keys })) : refused()
@@ -508,12 +531,12 @@ export function createAppSite(deps: {
     const visit = pages.read(token, place, web, trial)
     if (!visit) return refused()
     const { app } = visit
-    if (get && what === 'me') {
+    if (asks && what === 'me') {
       const nobody = { id: null, name: null, preview: false, canWrite: false }
       const value = visit.by === 'member' ? web.me(visit.session, app, place.at.kind !== 'live') : nobody
       return json(JSON.stringify({ ok: true, value }))
     }
-    if (get && what === 'map-state') {
+    if (asks && what === 'map-state') {
       const area = declaredMap(app, more.join('/'))
       if (!area) return failure('not_found', text.apps.maps.undeclared, 404)
       return json(JSON.stringify({ ok: true, value: deps.maps.state(app.projectId, area) }))
@@ -526,11 +549,11 @@ export function createAppSite(deps: {
     if (request.method !== 'POST' || (what !== 'api' && what !== 'error')) {
       return failure('not_found', t.http.notFound, 404)
     }
-    const taken = await withinBodyLimit(request, what === 'error' ? bodyLimits.error : bodyLimits.api)
+    const taken = said ?? (await withinBodyLimit(request, what === 'error' ? bodyLimits.error : bodyLimits.api))
     if (taken instanceof Response) return taken
     let body: unknown = null
     try {
-      body = await taken.json()
+      body = typeof taken === 'string' ? JSON.parse(taken) : await taken.json()
     } catch {
       // Not JSON: the action says what it wants instead.
     }

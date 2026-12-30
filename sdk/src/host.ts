@@ -23,7 +23,7 @@ let changing: Promise<void> | null = null
 export const again = () => location.reload()
 
 async function change(): Promise<void> {
-  const res = await fetch(`${base}_aina/renew`, { method: 'POST', headers: { authorization: `Bearer ${keys.token}` } })
+  const res = await send('renew')
   if (res.status === 401) return again()
   const body = (await res.json()) as { ok: true; value: Keys } | { ok: false }
   if (!body.ok) throw new Error('renew')
@@ -58,8 +58,21 @@ const upload = (url: string, init: RequestInit & { headers: Record<string, strin
     xhr.send(init.body as XMLHttpRequestBodyInit)
   })
 
-const send = (path: string, init: RequestInit, onSent?: OnSent): Promise<Response> => {
+/** What Aina reads before it knows whose page asks (server/src/adapters/apps.ts), with room for the token. */
+const smallBytes = 48 * 1024
+const isSmall = (body: string) => body.length <= smallBytes && new TextEncoder().encode(body).length <= smallBytes
+
+/**
+ * A page has no origin, so its browser asks Aina before every request that has a header of its own, and never
+ * remembers the answer. One of plain text goes at once, so a small one has the token in its first line.
+ */
+const send = (path: string, init: RequestInit = {}, onSent?: OnSent): Promise<Response> => {
   const url = `${base}_aina/${path}`
+  const { body = '' } = init
+  if (typeof body === 'string' && isSmall(body)) {
+    const headers = { 'content-type': 'text/plain;charset=UTF-8' }
+    return fetch(url, { ...init, method: 'POST', headers, body: `${keys.token}\n${body}` })
+  }
   const headers = { ...(init.headers as Record<string, string>), authorization: `Bearer ${keys.token}` }
   return onSent ? upload(url, { ...init, headers }, onSent) : fetch(url, { ...init, headers })
 }

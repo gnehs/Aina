@@ -644,6 +644,87 @@ describe('what a page is given to ask with', () => {
   })
 })
 
+describe('a page’s small request has the token in its first line', () => {
+  test('and is answered like one with the header, whatever is asked', async () => {
+    const a = await loginOf(bo).open(live)
+    const added = await a.tell('api/database.write_rows', insert(trips, await basis()))
+    expect(added.status).toBe(200)
+    expect(added.headers.get('access-control-allow-origin')).toBe('*')
+    for (const [path, input, ask] of [
+      ['api/database.query', rowsOf(trips), () => a.api('database.query', rowsOf(trips))],
+      ['api/database.query', rowsOf(secret), () => a.api('database.query', rowsOf(secret))],
+      ['me', undefined, () => a.ask('me')],
+      ['map-state/nothing', undefined, () => a.ask('map-state/nothing')],
+      ['nothing', {}, () => a.ask('nothing', { method: 'POST' })],
+    ] as const) {
+      const [told, asked] = [await a.tell(path, input), await ask()]
+      expect([path, told.status, await told.text()]).toEqual([path, asked.status, await asked.text()])
+    }
+    const broken = await a.tell('api/database.query', undefined, { body: `${a.meta?.token}\n{` })
+    expect(broken.status).toBe(422)
+    const error = { message: 'Error: 說了', stack: '', path: '/' }
+    expect((await a.tell('error', error)).status).toBe(200)
+  })
+
+  test('which has to be one that is good here and now, or nothing is done', async () => {
+    const a = await loginOf(bo).open(live)
+    const row = insert(trips, await basis())
+    const refused = await (await a.ask('me', { headers: { authorization: 'Bearer nobody' } })).text()
+    const cookie = { cookie: `aina_login=${s.world.login(bo.id)}` }
+    const plain = { ...says.asking, 'content-type': 'text/plain' }
+    const before = await basis()
+    for (const init of [
+      { by: 'nobody' },
+      { by: '' },
+      { by: `Bearer ${a.meta?.token}` },
+      { by: ` ${a.meta?.token}` },
+      { body: JSON.stringify(row) },
+      { body: '' },
+      { by: '', headers: { ...plain, ...cookie } },
+      // Any other kind of body has its token in the header.
+      { headers: { ...plain, 'content-type': 'application/json' } },
+      { headers: { ...plain, authorization: 'Bearer nobody' } },
+    ] satisfies Parameters<OpenedApp['tell']>[2][]) {
+      const r = await a.tell('api/database.write_rows', row, init)
+      expect([init, r.status, await r.text()]).toEqual([init, 401, refused])
+    }
+    const gone = await a.tell('me', undefined, { method: 'PUT' })
+    expect(gone.status).toBe(401)
+    for (const from of [s.site, 'https://evil.example']) {
+      expect((await a.tell('me', undefined, { headers: { ...plain, origin: from } })).status).toBe(403)
+    }
+    s.advance(16 * 60_000)
+    expect((await a.tell('api/database.write_rows', row)).status).toBe(401)
+    expect(await basis()).toBe(before)
+  })
+
+  test('is changed for a new one the same way', async () => {
+    const a = await loginOf(bo).open(live)
+    s.advance(16 * 60_000)
+    const renewed = (await (await a.tell('renew')).json()) as { value: { token: string } }
+    const by = renewed.value.token
+    expect(by).not.toBe(a.meta?.token)
+    expect((await a.tell('me', undefined, { by })).status).toBe(200)
+    s.advance(60_000)
+    expect((await a.tell('renew')).status).toBe(401)
+    expect((await a.tell('me', undefined, { by })).status).toBe(401)
+  })
+
+  test('and is read no further than that before anybody is known; the larger ones have it in the header', async () => {
+    const a = await loginOf(bo).open(live)
+    const long = { nodeId: trips, basis: await basis(), rows: [{ cells: { 名稱: 'x'.repeat(19_000) } }] }
+    const large = { ...long, rows: Array.from({ length: 4 }, () => long.rows[0]) }
+    const before = await basis()
+    for (const by of [undefined, 'nobody']) {
+      const r = await a.tell('api/database.write_rows', large, by === undefined ? {} : { by })
+      expect([r.status, await r.json()]).toMatchObject([413, { error: { code: 'too_large' } }])
+    }
+    expect(await basis()).toBe(before)
+    expect((await a.api('database.write_rows', large)).status).toBe(200)
+    expect((await a.tell('api/database.write_rows', { ...long, basis: await basis() })).status).toBe(200)
+  })
+})
+
 describe('what an app may do', () => {
   test('it reads and writes what it declared, as its visitor, and the history says through what', async () => {
     const a = await loginOf(bo).open(live)

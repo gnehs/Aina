@@ -284,6 +284,14 @@ export function visitor(s: ServedWorld, loginSecret: string | null) {
             headers: { 'content-type': 'application/json', ...headers },
             body: JSON.stringify(input),
           }),
+        /** As the SDK sends what is small: plain text with the token in its first line, and no header of its own. */
+        tell: (path: string, input?: unknown, { by = token, ...init }: RequestInit & { by?: string } = {}) =>
+          s.fetch(new URL(`${base}_aina/${path}`, s.site).href, {
+            method: 'POST',
+            body: `${by}\n${input === undefined ? '' : JSON.stringify(input)}`,
+            headers: { ...says.asking, 'content-type': 'text/plain;charset=UTF-8' },
+            ...init,
+          }),
         async renew(): Promise<number> {
           const r = await ask('renew', { method: 'POST' })
           if (r.ok) token = ((await r.json()) as { value: PageKeys }).value.token
