@@ -134,8 +134,9 @@ export const finished = (printed: string) => /^Ran \d+ tests? across/m.test(Bun.
 
 /**
  * The test files that passed, of a `bun test` run with a JUnit report. The report leaves out an error outside any
- * test, also in a file whose tests all passed, and Bun only prints those. When the two do not add up to why it
- * failed, no file is said to have passed.
+ * test, also in a file whose tests all passed. Bun only prints those, and with files side by side at times under the
+ * name of another file, so after one no file is said to have passed. Nor is any when the failures in the report are
+ * not all that Bun counted.
  */
 export function passedIn(run: { report: string; printed: string; code: number | null }): string[] {
   if (!/<\/testsuites>\s*$/.test(run.report)) return []
@@ -146,17 +147,9 @@ export function passedIn(run: { report: string; printed: string; code: number | 
   const clean = suites.filter((s) => s.failures === 0).map((s) => s.file)
   if (run.code === 0) return clean
 
-  const threw: string[] = []
-  let at = ''
   const lines = Bun.stripANSI(run.printed).split('\n')
-  for (const line of lines) {
-    // On GitHub each file is a group of its own.
-    at = line.match(/^(?:::group::)?(\S+\.test\.tsx?):$/)?.[1] ?? at
-    if (line === '# Unhandled error between tests') threw.push(at)
-  }
   const said = (what: RegExp) => Number(lines.findLast((l) => what.test(l))?.match(/\d+/)?.[0] ?? 0)
   const failures = suites.reduce((n, s) => n + s.failures, 0)
-  const explained = failures + threw.length > 0
-  if (!explained || said(/^ *\d+ errors?$/) !== threw.length || said(/^ *\d+ fail$/) !== failures) return []
-  return clean.filter((file) => !threw.includes(file))
+  const threw = lines.includes('# Unhandled error between tests') || said(/^ *\d+ errors?$/) > 0
+  return failures > 0 && !threw && said(/^ *\d+ fail$/) === failures ? clean : []
 }

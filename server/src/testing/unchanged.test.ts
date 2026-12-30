@@ -240,8 +240,12 @@ describe('a file has passed only if Bun found nothing wrong with it', () => {
     const alone = run({ bad: code })
     expect(alone).toEqual({ ok: false, passed: [] })
   })
-  test('one that throws outside its tests, beside one that fails', () => {
-    const r = run({ bad: bad['throws in a group'] ?? '', worse: bad.fails ?? '', ...good })
-    expect(r.passed.sort()).toEqual(['good.test.ts', 'skips.test.ts'])
+  test('one that fails, and those beside it have', () => {
+    expect(run({ bad: bad.fails ?? '', ...good }).passed.sort()).toEqual(['good.test.ts', 'skips.test.ts'])
+  })
+  // Bun may print the error under the name of any of them.
+  test('one that throws outside its tests, and then none beside it has', () => {
+    expect(run({ bad: bad['throws in a group'] ?? '', ...good }).passed).toEqual([])
+    expect(run({ bad: bad['throws in a group'] ?? '', worse: bad.fails ?? '', ...good }).passed).toEqual([])
   })
 })
