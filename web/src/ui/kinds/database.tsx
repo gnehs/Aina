@@ -37,14 +37,7 @@ import { RowMonth } from './database/RowMonth'
 import { deletedNotice, RowWindows, useCalledOffDeletes, useRowWork } from './database/rows'
 import { writable } from './database/rules'
 import { Status } from './database/Status'
-import {
-  type ColumnOp,
-  clashKey,
-  type Preview,
-  type TableSession,
-  type ViewChange,
-  type ViewPatch,
-} from './database/session'
+import { type ColumnOp, clashKey, type Preview, type ViewChange, type ViewPatch } from './database/session'
 import { pageLook, pastLook, sessionFor } from './database/sessions'
 import type { Step } from './database/steps'
 import { TableTabs } from './database/TableTabs'
@@ -61,35 +54,10 @@ import {
 } from './database/tables'
 import { ViewMenu } from './database/ViewMenu'
 import { InProject } from './database/values'
+import { useUpToDate } from './upToDate'
 
 const t = text.database
-const POLL_MS = 3000
 const FLASH_MS = 2400
-
-/** Reads others' changes every few seconds while the page is visible, and right after any write here. */
-function usePolling(session: TableSession | null) {
-  const revision = useWorkspace((s) => s.revision)
-  useEffect(() => {
-    void revision
-    void session?.sync()
-  }, [session, revision])
-  useEffect(() => {
-    if (!session) return
-    const tick = () => {
-      if (document.visibilityState === 'visible') void session.sync()
-    }
-    const timer = setInterval(tick, POLL_MS)
-    document.addEventListener('visibilitychange', tick)
-    window.addEventListener('focus', tick)
-    // Back after signing in again: what waited for that goes out now.
-    session.retry()
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
-      window.removeEventListener('focus', tick)
-    }
-  }, [session])
-}
 
 /** That an agent changed something here since this person was last here, and the way to what it was. */
 function News({ fresh, onOpen }: { fresh: Fresh; onOpen: () => void }) {
@@ -142,7 +110,10 @@ function OpenTable({
     void session.open()
     return () => session.flush()
   }, [session, editable])
-  usePolling(past ? null : session)
+  // Back after signing in again: what waited for that goes out now.
+  useEffect(() => session.retry(), [session])
+  const clock = useWorkspace((s) => s.clocks[projectId] ?? 0)
+  useUpToDate(past ? null : session, clock)
   const state = useSyncExternalStore(look.subscribe, look.snapshot)
   const { columns, config, rows } = state
   const compact = useMediaQuery('(max-width: 640px), (pointer: coarse)')

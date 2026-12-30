@@ -255,6 +255,8 @@ function withColumns(patch: ViewPatch, known: ReadonlySet<string>, columns: read
  */
 export class TableSession {
   private basis = -1
+  /** How far the project had come when this last asked. Not what a change is sent with: that stays `basis`. */
+  private readAt = -1
   private server = new Map<string, ServerRow>()
   /** The columns as they are shown: the stored ones with what their links stand for, then other tables' relations. */
   private columns: readonly Column[] = []
@@ -554,6 +556,7 @@ export class TableSession {
 
   private take(r: Loaded, rows: Map<string, ServerRow>) {
     this.basis = r.basis
+    this.readAt = r.basis
     this.server = rows
     if (JSON.stringify(r.views) !== JSON.stringify(this.views)) this.views = r.views
     for (const id of this.viewPatches.keys()) if (!r.views.some((v) => v.id === id)) this.viewPatches.delete(id)
@@ -593,6 +596,11 @@ export class TableSession {
     this.render()
   }
 
+  /** Whether the project moved on since this last asked. What was written may be in another page of it. */
+  behind(clock: number): boolean {
+    return this.ready && clock > this.readAt
+  }
+
   /**
    * Reads what changed since `basis` and folds it in under the person's own changes. False when the reading
    * did not get an answer, and so is worth asking again.
@@ -614,6 +622,7 @@ export class TableSession {
     if (this.state.phase !== 'ready' || !this.link.inTree()) return false
     const r = await this.link.rows(this.basis, this.mark)
     if (r.unchanged) {
+      this.readAt = r.basis
       this.rebase(this.server)
       return true
     }

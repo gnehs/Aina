@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import type { Opening } from '../../../server/src/actions/starters'
 import type { Rev } from '../../../server/src/core/ids'
 import type { SampleKind } from '../../../server/src/core/starters'
@@ -146,6 +146,15 @@ export function useWorkspace<T>(select: (s: WorkspaceState) => T): T {
   )
 }
 export const getWorkspace = () => state
+
+/**
+ * How far what is written in the open page has come: its own clock, and that of its project until the page has been
+ * asked about. `past`: as a restore point has it, where nothing moves any more.
+ */
+export function usePageClock(projectId: ProjectId, nodeId: NodeId, past: boolean): number {
+  useEffect(() => (past ? undefined : workspace.watchNode(projectId, nodeId)), [projectId, nodeId, past])
+  return useWorkspace((s) => (past ? 0 : (s.clocks[nodeId] ?? s.clocks[projectId] ?? 0)))
+}
 
 onSignedOut(() => {
   if (state.status === 'ready') set({ status: 'signed-out', expired: true, renaming: null })

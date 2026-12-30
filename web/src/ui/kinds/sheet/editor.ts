@@ -4,9 +4,9 @@
  * - Edits show at once (Univer applies them locally). Each mutation is read back in its scope by the
  *   same capture() the server uses and handed to SheetSync, which owns everything about sending,
  *   retrying, conflicts and reloading (sync.ts, sync-state.ts). This class only knows Univer.
- * - Others' edits arrive by polling sheet.version every two seconds while the page is visible: one
- *   small read, no connection to keep alive. Simple and reliable for the few people and agents a
- *   project has; a push channel can replace the timer later without changing the rest.
+ * - Others' edits arrive with the clock of the sheet, which the page asks about every two seconds with
+ *   everything else on it (state/workspace.ts). No connection to keep alive: simple and reliable for the
+ *   few people and agents a project has. sheet.version is asked only where that clock is not known.
  */
 // First: it must be in place before Univer's modules run.
 import './csp-styles'
@@ -43,7 +43,7 @@ import type { NodeId, ProjectId, RestorePointId } from '../../../domain'
 import { language } from '../../../language'
 import { notify, reportFailure, whyOf } from '../../../state/feedback'
 import { readScreen } from '../../../state/past'
-import { workspace } from '../../../state/workspace'
+import { getWorkspace, workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { newId } from '../../new-id'
 import { takeAhead } from './ahead'
@@ -55,7 +55,7 @@ import { sheetWords } from './words'
 
 const univerLanguage = ({ 'zh-TW': 'ZH_TW', en: 'EN_US', ja: 'JA_JP', 'zh-CN': 'ZH_CN' } as const)[language]
 
-/** How often an open sheet asks whether someone else changed it. */
+/** How often an open sheet looks whether someone else changed it, and tries again to read it. */
 const POLL_MS = 2000
 /** No answer after this long counts as none: the batch is sent again, and the server writes it once. */
 const ANSWER_MS = 30_000
@@ -271,7 +271,15 @@ export class SheetEditor {
         const r = early ?? (await answered(readScreen(this.opts.at, 'sheet.load', target)))
         return { basis: r.basis, version: r.version, content: r.workbook }
       },
-      version: async () => (await answered(api.call('sheet.version', target))).version,
+      version: async () => {
+        const { clocks } = getWorkspace()
+        const own = clocks[this.opts.nodeId]
+        if (own !== undefined) return own
+        // Through a view link only the clock of the project is known: nothing in it was written since the sheet was read.
+        const all = clocks[this.opts.projectId]
+        if (all !== undefined && all <= (this.sync.state?.basis ?? -1)) return all
+        return (await answered(api.call('sheet.version', target))).version
+      },
       failureOf: failureKind,
       show: (workbook) => {
         const first = this.sync.state === null
@@ -462,7 +470,8 @@ export class SheetEditor {
     }
   }
 
-  private async poll() {
+  /** Looks whether someone else wrote, and loads the sheet again if so. */
+  async poll() {
     if (this.disposed || document.visibilityState !== 'visible') return
     await this.sync.poll()
   }

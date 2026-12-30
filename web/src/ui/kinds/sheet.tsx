@@ -2,7 +2,7 @@ import { Button } from '@aina/ui'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { NodeId } from '../../domain'
 import { type Shown, useShown } from '../../state/past'
-import { useWorkspace } from '../../state/workspace'
+import { usePageClock, useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { copyText } from '../clipboard'
 import { useIsWide } from '../hooks'
@@ -24,6 +24,7 @@ export default function View() {
 function SheetPane({ shown, mobile }: { shown: Shown; mobile: boolean }) {
   const { projectId, nodeId, editable, at } = shown
   const host = useRef<HTMLDivElement>(null)
+  const editing = useRef<SheetEditor | null>(null)
   const [status, setStatus] = useState<EditorStatus>('loading')
   const [saving, setSaving] = useState<Saving>('idle')
   const [attempt, setAttempt] = useState(0)
@@ -45,9 +46,17 @@ function SheetPane({ shown, mobile }: { shown: Shown; mobile: boolean }) {
       onStatus: setStatus,
       onSaving: setSaving,
     })
+    editing.current = editor
     void editor.start()
-    return () => editor.dispose()
+    return () => {
+      editing.current = null
+      editor.dispose()
+    }
   }, [projectId, nodeId, at, editable, mobile, attempt, started])
+
+  const clock = usePageClock(projectId, nodeId, at !== null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a clock that moved means something was written
+  useEffect(() => void editing.current?.poll(), [clock])
 
   return (
     <section className="sheet-pane" aria-label={text.sheet.label} aria-busy={status === 'loading'}>

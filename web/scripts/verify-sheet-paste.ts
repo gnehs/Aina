@@ -466,12 +466,12 @@ try {
     }
 
     // Bob's page does not hear of the row in time.
-    await bob.page.route('**/api/actions/sheet.version', (route) => route.abort())
+    await bob.page.route('**/api/actions/projects.versions', (route) => route.abort())
     await page.evaluate(() => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().insertRowBefore(0))
     await settled(page)
     await paste(bob.page, googleCell, 'A7')
     await bob.page.locator('.sheet-lost').waitFor()
-    await bob.page.unroute('**/api/actions/sheet.version')
+    await bob.page.unroute('**/api/actions/projects.versions')
     await settled(bob.page)
     for (const p of [page, bob.page])
       await expectCells(p, { A7: { v: '合計' }, A8: { v: '原本就在' } }, 'after the refusal')

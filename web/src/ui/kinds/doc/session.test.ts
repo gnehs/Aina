@@ -454,6 +454,39 @@ describe('whatever happens in whatever order', () => {
   }, 60_000)
 })
 
+test('what others wrote while someone composes is not taken for read, so it is asked for again', async () => {
+  const server = memoryServer(start())
+  const later = new Later()
+  const link = linkOver(
+    server,
+    later,
+    () => 9,
+    () => 'fine',
+  )
+  const session = new DocSession(link)
+  const who = new Person('小美', session, () => 'blank')
+  const settle = async () => {
+    await tick()
+    while (later.events.length) await later.happen(0)
+  }
+  void session.open()
+  expect(session.behind(1)).toBe(false)
+  await settle()
+  who.enter()
+  expect(session.behind(1)).toBe(false)
+  const theirs = JSON.stringify(block('a', '別人改的'))
+  const clock = (await server.write(1, { puts: [{ blockId: 'a', content: theirs }], deletes: [] })) ?? 0
+  who.composingIn = 'b'
+  void session.sync()
+  await settle()
+  expect(session.behind(clock)).toBe(true)
+  who.composingIn = null
+  void session.sync()
+  await settle()
+  expect(session.behind(clock)).toBe(false)
+  expect(who.doc.map(wordsOf)).toContain('別人改的')
+})
+
 describe('when there is no right to save any more', () => {
   async function typing() {
     const server = memoryServer(start())

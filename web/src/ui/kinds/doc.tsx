@@ -5,7 +5,7 @@ import { contentUrl } from '../../api/address'
 import type { NodeId, ProjectId } from '../../domain'
 import type { FileInfo } from '../../state/files'
 import { type Shown, useShown } from '../../state/past'
-import { useWorkspace, workspace } from '../../state/workspace'
+import { usePageClock, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { MarkdownButton } from '../main/MarkdownButton'
 import { SaveStatus } from '../main/SaveStatus'
@@ -21,8 +21,8 @@ import { type Insertable, takeRequests } from './doc/requests'
 import type { DocEditor as Editor } from './doc/schema'
 import { type DocSession, newId, type OpenClash } from './doc/session'
 import { pastSession, sessionFor, troubleOf } from './doc/sessions'
+import { useUpToDate } from './upToDate'
 
-const POLL_MS = 3000
 const AS_MARKDOWN = 'aina.doc.markdown'
 
 /** Which of the two editors this browser last chose. */
@@ -45,37 +45,17 @@ function useAsMarkdown() {
   return [on, toggle] as const
 }
 
-function useSession({ projectId, nodeId, at }: Shown): DocSession {
+function useSession({ projectId, nodeId, at, editable }: Shown): DocSession {
   const session = useMemo(
     () => (at ? pastSession(projectId, nodeId, at) : sessionFor(projectId, nodeId)),
     [projectId, nodeId, at],
   )
-  useEffect(() => void session.open(), [session])
-  return session
-}
-
-/** Reads others' saves every few seconds while the page is visible, and right after any write here. */
-function usePolling(session: DocSession | null) {
-  const revision = useWorkspace((s) => s.revision)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what was not saved waits for the right to save it, or loses it
   useEffect(() => {
-    void revision
-    void session?.sync()
-  }, [session, revision])
-  useEffect(() => {
-    if (!session) return
-    const tick = () => {
-      if (document.visibilityState === 'visible') void session.sync()
-    }
-    const timer = setInterval(tick, POLL_MS)
+    void session.open()
     session.online()
-    document.addEventListener('visibilitychange', tick)
-    window.addEventListener('focus', tick)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', tick)
-      window.removeEventListener('focus', tick)
-    }
-  }, [session])
+  }, [session, editable])
+  return session
 }
 
 function ClashCard({ clash, session, onJump }: { clash: OpenClash; session: DocSession; onJump: () => void }) {
@@ -120,7 +100,7 @@ function ClashCard({ clash, session, onJump }: { clash: OpenClash; session: DocS
 function Doc({ shown }: { shown: Shown }) {
   const { projectId, nodeId, editable, at } = shown
   const session = useSession(shown)
-  usePolling(at ? null : session)
+  useUpToDate(at ? null : session, usePageClock(projectId, nodeId, at !== null))
   const state = useSyncExternalStore(session.subscribe, session.snapshot)
   const jump = useWorkspace((s) => s.jump)
   const guest = useWorkspace((s) => s.guest)

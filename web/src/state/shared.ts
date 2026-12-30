@@ -93,7 +93,8 @@ export function watchLink(projectId: Shared['projectId']): () => void {
         asking = false
       })
   }
-  const timer = setInterval(ask, 4000)
+  // What the page shows is read again when this says that something was written.
+  const timer = setInterval(ask, 2000)
   document.addEventListener('visibilitychange', ask)
   // Another link put in this tab's address changes only what follows the "#", which loads nothing by itself.
   const secret = secretInAddress()

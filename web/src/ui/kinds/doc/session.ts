@@ -419,6 +419,11 @@ export class DocSession {
     if (this.state.save.kind === 'offline') this.retry()
   }
 
+  /** Whether something was written in the doc that this has not read, or could not show yet. */
+  behind(clock: number): boolean {
+    return this.ready && clock > this.synced.basis
+  }
+
   /** Reads what others saved and folds it in. */
   sync(): Promise<void> {
     return this.run(async () => {

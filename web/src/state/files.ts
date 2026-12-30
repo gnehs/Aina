@@ -28,7 +28,8 @@ export type Library =
 
 /** The most the server lists at once. Past it the page says that the list is cut. */
 const LIST_LIMIT = 20_000
-const POLL_MS = 5000
+/** The whole list is read again each time, so not for every write while an agent is at work. */
+const APART_MS = 4000
 /** A request without an answer by then counts as a lost connection. Without an end it would hold up every later one. */
 const ANSWER_MS = 30_000
 
@@ -38,6 +39,8 @@ type Local = { readonly files?: Change<FileInfo>; folders?: Change<string>; rev:
 
 type List = {
   answer: Listed | null
+  /** When it was last asked for. */
+  askedAt: number
   /** Why there is no answer. */
   status: 'loading' | 'missing' | 'failed'
   shown: Library | null
@@ -63,6 +66,7 @@ function heldOf(projectId: ProjectId): Held {
   if (known) return known
   const listOf = (trash: boolean): List => ({
     answer: null,
+    askedAt: 0,
     status: 'loading',
     shown: null,
     read: latest(() => read(projectId, trash)),
@@ -118,6 +122,7 @@ export const heldFolders = (projectId: ProjectId): readonly string[] => {
 async function read(projectId: ProjectId, trash: boolean): Promise<void> {
   const held = heldOf(projectId)
   const list = trash ? held.trash : held.live
+  list.askedAt = Date.now()
   const since = list.answer ? { since: list.answer.basis } : {}
   try {
     const signal = AbortSignal.timeout(ANSWER_MS)
@@ -142,21 +147,30 @@ export function refreshLibrary(projectId: ProjectId, trash = false): Promise<voi
   return (trash ? held.trash : held.live).read()
 }
 
-/** The list while a page shows it: read on opening, after every write, and every few seconds for what others do. */
+/** The list while a page shows it: read on opening, after every write, and when the clock of the project says that others wrote. */
 export function useLibrary(projectId: ProjectId, trash = false): Library {
   const revision = useWorkspace((s) => s.revision)
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new revision means something was written
   useEffect(() => void refreshLibrary(projectId, trash), [projectId, trash, revision])
+  const clock = useWorkspace((s) => s.clocks[projectId] ?? 0)
   useEffect(() => {
-    const poll = () => {
+    const look = () => {
+      const { live, trash: gone } = heldOf(projectId)
+      const { answer, askedAt } = trash ? gone : live
+      const current = answer !== null && answer.basis >= clock
+      if (current || document.visibilityState !== 'visible' || Date.now() - askedAt < APART_MS) return
+      void refreshLibrary(projectId, trash)
+    }
+    look()
+    const timer = setInterval(look, 1000)
+    return () => clearInterval(timer)
+  }, [projectId, trash, clock])
+  useEffect(() => {
+    const seen = () => {
       if (document.visibilityState === 'visible') void refreshLibrary(projectId, trash)
     }
-    const timer = setInterval(poll, POLL_MS)
-    document.addEventListener('visibilitychange', poll)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', poll)
-    }
+    document.addEventListener('visibilitychange', seen)
+    return () => document.removeEventListener('visibilitychange', seen)
   }, [projectId, trash])
   return useSyncExternalStore(subscribe, () => heldLibrary(projectId, trash))
 }

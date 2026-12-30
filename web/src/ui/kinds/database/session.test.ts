@@ -156,6 +156,11 @@ async function setup(seed = 1) {
   const at = async () => ({ projectId, nodeId, basis: (await server()).basis })
   /** What someone else does, whatever the network of the sessions here is like. */
   const elsewhere = async (action: string, input: object) => w.ok(ann.session, action, { ...(await at()), ...input })
+  /** Someone writes in the project, and not in this table. */
+  const addPage = async () => {
+    const page = { projectId, basis: (await server()).basis, parentId: null, kind: 'doc', title: '行程' }
+    await w.ok(ann.session, 'tree.create_node', page)
+  }
   /** One more view, that everyone who opens the table after this has. */
   const addView = async (config: Pick<ViewConfig, 'filters' | 'sorts'>) => {
     const change = { op: 'add', name: '另一個', type: 'table' }
@@ -163,7 +168,21 @@ async function setup(seed = 1) {
     await w.ok(ann.session, 'database.change_view', { ...(await at()), change: { op: 'set', viewId }, config })
     return viewId
   }
-  return { nodeId, link, open, server, elsewhere, addView, net, chance, int, happen, through, close: () => w.close() }
+  return {
+    nodeId,
+    link,
+    open,
+    server,
+    elsewhere,
+    addPage,
+    addView,
+    net,
+    chance,
+    int,
+    happen,
+    through,
+    close: () => w.close(),
+  }
 }
 
 const columnOf = (s: TableSession, id: string): Column => {
@@ -218,6 +237,24 @@ describe('one table, step by step', () => {
     await through(b.save())
     expect((await server()).rows[0]?.cells.col_name).toBe('清水寺（晚上）')
     expect(b.unsaved()).toBe(false)
+    close()
+  })
+
+  test('a write in another page is asked about once, and one in the same cell after that is still not written over', async () => {
+    const { open, through, server, elsewhere, addPage, id, close } = await named('清水寺')
+    const b = await open()
+    expect(b.behind((await server()).basis)).toBe(false)
+    await addPage()
+    const { basis } = await server()
+    expect(b.behind(basis)).toBe(true)
+    await through(b.sync())
+    expect(b.behind(basis)).toBe(false)
+
+    await elsewhere('database.write_rows', { rows: [{ rowId: id, cells: { 名稱: '清水寺（早上）' } }] })
+    expect(b.behind((await server()).basis)).toBe(true)
+    on(b).edit(id, columnOf(b, 'col_name'), '清水寺（晚上）', '清水寺')
+    await through(b.save())
+    expect(cellClashes(b)).toMatchObject([{ mine: '清水寺（晚上）', theirs: { value: '清水寺（早上）' } }])
     close()
   })
 
