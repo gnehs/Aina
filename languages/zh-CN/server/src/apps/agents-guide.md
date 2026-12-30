@@ -209,7 +209,8 @@ await database(trip).writeTables([
 ])
 ```
 
-- 字段用名称，不是编号。`useRows` 会在数据改变后自动更新。
+- 字段用名称，不是编号。`useRows` 会在数据改变后自动更新。好几个组件问同样的问题只查一次，不用把数据一层层传下去。
+- 这个页面自己的写入马上出现在 `useRows` 和 `watch` 里，不用等响应，也不用调用 `refresh()`。被拒绝时退回原本的值并丢出错误，所以错误还是要显示。关联和文件字段要等写完才会变。
 - 关联和文件字段读到的是“名称 (编号)”的数组。显示时用 `links(r.cells['地点']).map((l) => l.name)`，写入时给编号最准。
 - `database(id).tables()` 列出有哪些表和字段。APP 不能添加、修改或删除数据表和字段，要改就用 MCP 的 `change_tables` 和 `change_schema`。
 - 有人在这个 APP 读取之后改过同一行，写入会丢出 `code: 'conflict'`，什么都不写。`useRows` 和 `query` 重新读到之后就能再试；提醒用户内容变了，不要默默盖掉。
@@ -263,7 +264,7 @@ import { useEffect, useState } from 'react'
 const trips = 'nd_…'
 
 export function App() {
-  const { data, error, refresh } = useRows(trips)
+  const { data, error } = useRows(trips)
   const [person, setPerson] = useState<Me | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const [problem, setProblem] = useState('')
@@ -281,7 +282,6 @@ export function App() {
         onProgress: (sent, total) => setProgress(total ? (sent / total) * 100 : 100),
       })
       await database(trips).insert({ 名称: photo.name, 照片: [saved.id] })
-      refresh()
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e))
     }

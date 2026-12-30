@@ -209,7 +209,8 @@ await database(trip).writeTables([
 ])
 ```
 
-- 列はIDではなく名前で指定します。`useRows`は、データが変わると自動で更新します。
+- 列はIDではなく名前で指定します。`useRows`は、データが変わると自動で更新します。同じ内容の問い合わせは、いくつのコンポーネントで使っても1回だけなので、データを順に渡していく必要はありません。
+- このページからの書き込みは、応答を待たずに`useRows`と`watch`へすぐ反映されます。`refresh()`は必要ありません。拒否されると元の値に戻り、エラーを投げるので、エラーは必ず表示してください。リレーション列とファイル列は、書き込みが終わってから変わります。
 - リレーション列とファイル列は、「名前 (ID)」の配列で返ります。表示するときは`links(r.cells['場所']).map((l) => l.name)`を使い、書き込むときはIDで指定するのがいちばん確実です。
 - `database(id).tables()`は、テーブルと列の一覧を返します。アプリからは、テーブルと列の追加、変更、削除はできません。変えるときは、MCPの`change_tables`と`change_schema`を使います。
 - このアプリが読み取ったあとに、ほかの人が同じ行を変更していると、書き込みは`code: 'conflict'`を投げ、何も書き込みません。`useRows`や`query`で読み取り直せば、もう一度書き込めます。内容が変わったことをユーザーに伝え、黙って上書きしないでください。
@@ -263,7 +264,7 @@ import { useEffect, useState } from 'react'
 const trips = 'nd_…'
 
 export function App() {
-  const { data, error, refresh } = useRows(trips)
+  const { data, error } = useRows(trips)
   const [person, setPerson] = useState<Me | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const [problem, setProblem] = useState('')
@@ -281,7 +282,6 @@ export function App() {
         onProgress: (sent, total) => setProgress(total ? (sent / total) * 100 : 100),
       })
       await database(trips).insert({ 名前: photo.name, 写真: [saved.id] })
-      refresh()
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e))
     }

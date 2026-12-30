@@ -209,7 +209,8 @@ await database(trip).writeTables([
 ])
 ```
 
-- Use the names of columns, not ids. `useRows` updates by itself when the data changes.
+- Use the names of columns, not ids. `useRows` updates by itself when the data changes. Components that ask the same question share one request, so you don’t have to pass the data down.
+- What this page writes shows at once in `useRows` and `watch`, without waiting for the answer or calling `refresh()`. When a write is refused, the old value comes back and the write throws, so still show the error. Relation and file columns change only once the write is done.
 - Relation and file columns are read as an array of “name (id)”. To show them, use `links(r.cells['Place']).map((l) => l.name)`. To write them, it’s safest to give ids.
 - `database(id).tables()` lists the tables and their columns. An app can’t add, change or delete tables and columns. Do that with the MCP tools `change_tables` and `change_schema`.
 - If someone changed the same row after this app read it, a write throws `code: 'conflict'` and writes nothing. You can try again once `useRows` or `query` has read the row again. Tell the person that it changed, and don’t silently overwrite it.
@@ -263,7 +264,7 @@ import { useEffect, useState } from 'react'
 const trips = 'nd_…'
 
 export function App() {
-  const { data, error, refresh } = useRows(trips)
+  const { data, error } = useRows(trips)
   const [person, setPerson] = useState<Me | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const [problem, setProblem] = useState('')
@@ -281,7 +282,6 @@ export function App() {
         onProgress: (sent, total) => setProgress(total ? (sent / total) * 100 : 100),
       })
       await database(trips).insert({ Name: photo.name, Photo: [saved.id] })
-      refresh()
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e))
     }

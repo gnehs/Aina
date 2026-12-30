@@ -44,7 +44,7 @@ const tryTo = (write: Promise<unknown>): Promise<string | null> =>
     (e) => (e instanceof Error ? e.message : String(e)),
   )
 
-function AddBook({ onAdded }: { onAdded: () => void }) {
+function AddBook() {
   const [open, setOpen] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // 失敗時對話框不關，輸入的內容都留著。
@@ -55,7 +55,6 @@ function AddBook({ onAdded }: { onAdded: () => void }) {
     setProblem(failed)
     if (failed) return
     setOpen(false)
-    onAdded()
   }
   const button = (
     <Button variant="primary">
@@ -84,7 +83,7 @@ function AddBook({ onAdded }: { onAdded: () => void }) {
   )
 }
 
-function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onChanged: () => void }) {
+function Book({ row, canWrite }: { row: Row; canWrite: boolean }) {
   const { 名稱, 作者, 狀態, 讀到第幾章, 讀完日 } = row.cells
   const name = String(名稱 ?? '沒有書名')
   const chapter = Number(讀到第幾章 ?? 0)
@@ -94,7 +93,6 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
     const failed = await tryTo(write)
     setBusy(false)
     if (failed) toast(failed, { type: 'error' })
-    onChanged()
   }
   const move = (to: string) => save(books.update(row.rowId, { 狀態: to, 讀完日: to === '讀完' ? today() : null }))
   return (
@@ -145,7 +143,7 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
 }
 
 export function App() {
-  const { data, error, refresh } = useRows({ database: library, table: '書' }, newestFirst)
+  const { data, error } = useRows({ database: library, table: '書' }, newestFirst)
   const [canWrite, setCanWrite] = useState(false)
   const [state, setState] = useState<string | null>(null)
   const [count, setCount] = useState(50)
@@ -155,7 +153,7 @@ export function App() {
   // 先篩再切，篩選才不會漏掉還沒列出來的。
   const found = data?.rows.filter((row) => !state || row.cells['狀態'] === state) ?? []
   return (
-    <Page title="我的書單" actions={canWrite && <AddBook onAdded={refresh} />}>
+    <Page title="我的書單" actions={canWrite && <AddBook />}>
       <Stack>
         {error && <Notice tone="danger">{error.message}</Notice>}
         {!data && !error && <Loading />}
@@ -174,7 +172,7 @@ export function App() {
             {found.length === 0 && <EmptyState title={`沒有${state}的書`} />}
             <List label="書單">
               {found.slice(0, count).map((row) => (
-                <Book key={row.rowId} row={row} canWrite={canWrite} onChanged={refresh} />
+                <Book key={row.rowId} row={row} canWrite={canWrite} />
               ))}
             </List>
             <LoadMore

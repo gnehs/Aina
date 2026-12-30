@@ -192,6 +192,7 @@ export type FilesState = {
   /** 第一次讀到之前是 null。 */
   data: { files: FileInfo[]; total: number } | null
   error: AinaError | null
+  /** 馬上重讀。自己寫入後不用呼叫。 */
   refresh: () => void
 }
 
@@ -250,6 +251,7 @@ export type RowsState = {
   /** 第一次讀到之前是 null。 */
   data: QueryResult | null
   error: AinaError | null
+  /** 馬上重讀。自己寫入後不用呼叫。 */
   refresh: () => void
 }
 
@@ -332,9 +334,12 @@ export interface Sdk {
   whenMap(name: string, options?: WhenMapOptions): Promise<void>
   /** 任何一個節點有變、被刪除或還原，就呼叫一次。 */
   watch(ids: NodeId[], onChange: () => void): () => void
-  /** React hook：查一張表，資料有變時自動更新。只給編號就是資料庫的第一張表。 */
+  /**
+   * React hook：查一張表，資料有變時自動更新。只給編號就是資料庫的第一張表。
+   * 這個頁面自己的寫入馬上顯示，被拒絕就退回去。同樣的查詢用在好幾個元件裡，只會問一次。
+   */
   useRows(from: NodeId | { database: NodeId; table: string }, options?: QueryOptions): RowsState
-  /** React hook：這個 APP 自己的檔案，有變時自動更新。 */
+  /** React hook：這個 APP 自己的檔案，有變時自動更新。改名和刪除馬上顯示。 */
   useFiles(options?: ListOptions): FilesState
   /** React hook：maps 裡的一塊準備好了沒。第一次問到之前是 preparing。失敗後不再問，重新整理頁面會再試。 */
   useMap(name: string): MapState

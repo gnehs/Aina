@@ -209,7 +209,8 @@ await database(trip).writeTables([
 ])
 ```
 
-- 欄位用名稱，不是編號。`useRows` 會在資料改變後自動更新。
+- 欄位用名稱，不是編號。`useRows` 會在資料改變後自動更新。好幾個元件問同樣的問題只查一次，不用把資料一層層傳下去。
+- 這個頁面自己的寫入馬上出現在 `useRows` 和 `watch` 裡，不用等回應，也不用呼叫 `refresh()`。被拒絕時退回原本的值並丟出錯誤，所以錯誤還是要顯示。關聯和檔案欄位要等寫完才會變。
 - 關聯和檔案欄位讀到的是「名稱 (編號)」的陣列。顯示時用 `links(r.cells['地點']).map((l) => l.name)`，寫入時給編號最準。
 - `database(id).tables()` 列出有哪些表和欄位。APP 不能新增、修改或刪除資料表和欄位，要改就用 MCP 的 `change_tables` 和 `change_schema`。
 - 有人在這個 APP 讀取之後改過同一列，寫入會丟出 `code: 'conflict'`，什麼都不寫。`useRows` 和 `query` 重新讀到之後就能再試；提醒使用者內容變了，不要默默蓋掉。
@@ -263,7 +264,7 @@ import { useEffect, useState } from 'react'
 const trips = 'nd_…'
 
 export function App() {
-  const { data, error, refresh } = useRows(trips)
+  const { data, error } = useRows(trips)
   const [person, setPerson] = useState<Me | null>(null)
   const [progress, setProgress] = useState<number | null>(null)
   const [problem, setProblem] = useState('')
@@ -281,7 +282,6 @@ export function App() {
         onProgress: (sent, total) => setProgress(total ? (sent / total) * 100 : 100),
       })
       await database(trips).insert({ 名稱: photo.name, 照片: [saved.id] })
-      refresh()
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e))
     }

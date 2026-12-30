@@ -77,7 +77,7 @@ A screen that lists rows also has to handle the ones it didn’t get. When `tota
 - When the new value depends on the old one (add one, toggle, remove an item from a list), use `change()`. Don’t read first and then call `update()`.
 - When several rows have to succeed together, use one `write()`, and for several tables use `writeTables()`. Don’t call `insert()` in a loop. Writes to different databases can’t succeed or fail together, so keep all tables of an app in one database.
 - When you get an error whose `code` is `conflict`, show its `message`, and let the person look at the new contents before they press again. Don’t resend the same contents automatically.
-- After your own write, call `refresh()`. Then you don’t have to wait for the next automatic update.
+- Show the data of `useRows()` as it is, and don’t keep what you just wrote in a state of your own. That copy would hide other people’s changes, and wouldn’t go back when a write is refused.
 - People can undo every write in Aina, so you don’t need to build an undo or a history. Still ask for confirmation before you delete something.
 
 ## Only declare the data you need

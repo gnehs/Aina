@@ -44,7 +44,7 @@ const tryTo = (write: Promise<unknown>): Promise<string | null> =>
     (e) => (e instanceof Error ? e.message : String(e)),
   )
 
-function AddBook({ onAdded }: { onAdded: () => void }) {
+function AddBook() {
   const [open, setOpen] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // 失敗してもダイアログは閉じず、入力した内容を残します。
@@ -55,7 +55,6 @@ function AddBook({ onAdded }: { onAdded: () => void }) {
     setProblem(failed)
     if (failed) return
     setOpen(false)
-    onAdded()
   }
   const button = (
     <Button variant="primary">
@@ -84,7 +83,7 @@ function AddBook({ onAdded }: { onAdded: () => void }) {
   )
 }
 
-function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onChanged: () => void }) {
+function Book({ row, canWrite }: { row: Row; canWrite: boolean }) {
   const { タイトル, 著者, ステータス, 読んだ章, 読了日 } = row.cells
   const name = String(タイトル ?? 'タイトルなし')
   const chapter = Number(読んだ章 ?? 0)
@@ -94,7 +93,6 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
     const failed = await tryTo(write)
     setBusy(false)
     if (failed) toast(failed, { type: 'error' })
-    onChanged()
   }
   const move = (to: string) => save(books.update(row.rowId, { ステータス: to, 読了日: to === '読了' ? today() : null }))
   return (
@@ -147,7 +145,7 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
 }
 
 export function App() {
-  const { data, error, refresh } = useRows({ database: library, table: '本' }, newestFirst)
+  const { data, error } = useRows({ database: library, table: '本' }, newestFirst)
   const [canWrite, setCanWrite] = useState(false)
   const [state, setState] = useState<string | null>(null)
   const [count, setCount] = useState(50)
@@ -157,7 +155,7 @@ export function App() {
   // 先に絞り込んでから切り出します。逆にすると、まだ表示していない本が絞り込みから漏れます。
   const found = data?.rows.filter((row) => !state || row.cells['ステータス'] === state) ?? []
   return (
-    <Page title="読書リスト" actions={canWrite && <AddBook onAdded={refresh} />}>
+    <Page title="読書リスト" actions={canWrite && <AddBook />}>
       <Stack>
         {error && <Notice tone="danger">{error.message}</Notice>}
         {!data && !error && <Loading />}
@@ -178,7 +176,7 @@ export function App() {
             {found.length === 0 && <EmptyState title={`「${state}」の本はありません`} />}
             <List label="読書リスト">
               {found.slice(0, count).map((row) => (
-                <Book key={row.rowId} row={row} canWrite={canWrite} onChanged={refresh} />
+                <Book key={row.rowId} row={row} canWrite={canWrite} />
               ))}
             </List>
             <LoadMore

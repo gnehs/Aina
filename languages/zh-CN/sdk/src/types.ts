@@ -192,6 +192,7 @@ export type FilesState = {
   /** 第一次读到之前是 null。 */
   data: { files: FileInfo[]; total: number } | null
   error: AinaError | null
+  /** 马上重读。自己写入后不用调用。 */
   refresh: () => void
 }
 
@@ -250,6 +251,7 @@ export type RowsState = {
   /** 第一次读到之前是 null。 */
   data: QueryResult | null
   error: AinaError | null
+  /** 马上重读。自己写入后不用调用。 */
   refresh: () => void
 }
 
@@ -332,9 +334,12 @@ export interface Sdk {
   whenMap(name: string, options?: WhenMapOptions): Promise<void>
   /** 任何一个节点有变、被删除或还原，就调用一次。 */
   watch(ids: NodeId[], onChange: () => void): () => void
-  /** React hook：查一张表，数据有变时自动更新。只给编号就是数据库的第一张表。 */
+  /**
+   * React hook：查一张表，数据有变时自动更新。只给编号就是数据库的第一张表。
+   * 这个页面自己的写入马上显示，被拒绝就退回去。同样的查询用在好几个组件里，只会问一次。
+   */
   useRows(from: NodeId | { database: NodeId; table: string }, options?: QueryOptions): RowsState
-  /** React hook：这个 APP 自己的文件，有变时自动更新。 */
+  /** React hook：这个 APP 自己的文件，有变时自动更新。改名和删除马上显示。 */
   useFiles(options?: ListOptions): FilesState
   /** React hook：maps 里的一块准备好了没。第一次问到之前是 preparing。失败后不再问，刷新页面会再试。 */
   useMap(name: string): MapState

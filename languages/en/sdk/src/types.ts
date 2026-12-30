@@ -218,6 +218,7 @@ export type FilesState = {
   /** null until the first read is done. */
   data: { files: FileInfo[]; total: number } | null
   error: AinaError | null
+  /** Reads again now. Not needed after your own writes. */
   refresh: () => void
 }
 
@@ -285,6 +286,7 @@ export type RowsState = {
   /** null until the first read is done. */
   data: QueryResult | null
   error: AinaError | null
+  /** Reads again now. Not needed after your own writes. */
   refresh: () => void
 }
 
@@ -383,9 +385,12 @@ export interface Sdk {
   whenMap(name: string, options?: WhenMapOptions): Promise<void>
   /** Calls onChange each time any of these nodes is changed, deleted or restored. */
   watch(ids: NodeId[], onChange: () => void): () => void
-  /** React hook: queries a table and updates when the data changes. With only an id, it uses the database’s first table. */
+  /**
+   * React hook: queries a table and updates when the data changes. With only an id, it uses the database’s first table.
+   * What this page writes shows at once and is taken back if it is refused. Components with the same query share one request.
+   */
   useRows(from: NodeId | { database: NodeId; table: string }, options?: QueryOptions): RowsState
-  /** React hook: this app’s own files. Updates when they change. */
+  /** React hook: this app’s own files. Updates when they change. Renaming and removing show at once. */
   useFiles(options?: ListOptions): FilesState
   /**
    * React hook: whether a map of maps is ready. It is preparing until the first answer. After a failure it stops

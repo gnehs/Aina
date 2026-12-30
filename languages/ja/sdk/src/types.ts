@@ -201,6 +201,7 @@ export type FilesState = {
   /** 最初の読み取りが終わるまではnullです。 */
   data: { files: FileInfo[]; total: number } | null
   error: AinaError | null
+  /** すぐに読み取り直します。自分が書き込んだあとは不要です。 */
   refresh: () => void
 }
 
@@ -262,6 +263,7 @@ export type RowsState = {
   /** 最初の読み取りが終わるまではnullです。 */
   data: QueryResult | null
   error: AinaError | null
+  /** すぐに読み取り直します。自分が書き込んだあとは不要です。 */
   refresh: () => void
 }
 
@@ -352,9 +354,12 @@ export interface Sdk {
   whenMap(name: string, options?: WhenMapOptions): Promise<void>
   /** どれか1つのノードが変更、削除、復元されるたびに、onChangeを1回呼びます。 */
   watch(ids: NodeId[], onChange: () => void): () => void
-  /** React hook：テーブルを検索し、データが変わると自動で更新します。IDだけを渡すと、データベースの最初のテーブルを使います。 */
+  /**
+   * React hook：テーブルを検索し、データが変わると自動で更新します。IDだけを渡すと、データベースの最初のテーブルを使います。
+   * このページからの書き込みはすぐ反映され、拒否されると元に戻ります。同じ問い合わせは、いくつのコンポーネントで使っても1回だけです。
+   */
   useRows(from: NodeId | { database: NodeId; table: string }, options?: QueryOptions): RowsState
-  /** React hook：このアプリ専用のファイル。変わると自動で更新します。 */
+  /** React hook：このアプリ専用のファイル。変わると自動で更新します。名前の変更と削除はすぐ反映されます。 */
   useFiles(options?: ListOptions): FilesState
   /**
    * React hook：maps の地図の準備ができたかどうか。最初の返事が来るまでは preparing です。失敗するとそれ以上確認しません。

@@ -44,7 +44,7 @@ const tryTo = (write: Promise<unknown>): Promise<string | null> =>
     (e) => (e instanceof Error ? e.message : String(e)),
   )
 
-function AddBook({ onAdded }: { onAdded: () => void }) {
+function AddBook() {
   const [open, setOpen] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // When it fails, the dialog stays open and keeps what was typed.
@@ -55,7 +55,6 @@ function AddBook({ onAdded }: { onAdded: () => void }) {
     setProblem(failed)
     if (failed) return
     setOpen(false)
-    onAdded()
   }
   const button = (
     <Button variant="primary">
@@ -84,7 +83,7 @@ function AddBook({ onAdded }: { onAdded: () => void }) {
   )
 }
 
-function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onChanged: () => void }) {
+function Book({ row, canWrite }: { row: Row; canWrite: boolean }) {
   const { Title, Author, Status, 'Current chapter': reached, 'Date finished': finished } = row.cells
   const name = String(Title ?? 'Untitled')
   const chapter = Number(reached ?? 0)
@@ -94,7 +93,6 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
     const failed = await tryTo(write)
     setBusy(false)
     if (failed) toast(failed, { type: 'error' })
-    onChanged()
   }
   const move = (to: string) =>
     save(books.update(row.rowId, { Status: to, 'Date finished': to === 'Finished' ? today() : null }))
@@ -148,7 +146,7 @@ function Book({ row, canWrite, onChanged }: { row: Row; canWrite: boolean; onCha
 }
 
 export function App() {
-  const { data, error, refresh } = useRows({ database: library, table: 'Books' }, newestFirst)
+  const { data, error } = useRows({ database: library, table: 'Books' }, newestFirst)
   const [canWrite, setCanWrite] = useState(false)
   const [state, setState] = useState<string | null>(null)
   const [count, setCount] = useState(50)
@@ -158,7 +156,7 @@ export function App() {
   // Filter first, then slice. Otherwise the filter misses books that aren't listed yet.
   const found = data?.rows.filter((row) => !state || row.cells.Status === state) ?? []
   return (
-    <Page title="My reading list" actions={canWrite && <AddBook onAdded={refresh} />}>
+    <Page title="My reading list" actions={canWrite && <AddBook />}>
       <Stack>
         {error && <Notice tone="danger">{error.message}</Notice>}
         {!data && !error && <Loading />}
@@ -179,7 +177,7 @@ export function App() {
             {found.length === 0 && <EmptyState title={`No books marked “${state}”`} />}
             <List label="Reading list">
               {found.slice(0, count).map((row) => (
-                <Book key={row.rowId} row={row} canWrite={canWrite} onChanged={refresh} />
+                <Book key={row.rowId} row={row} canWrite={canWrite} />
               ))}
             </List>
             <LoadMore
