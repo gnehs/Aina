@@ -4,8 +4,8 @@
  * back with it. Files go into a cell from the disk, the library and by dropping them there, and open in
  * the preview; a deleted one says so. The same rows on a calendar, a timeline and a wall of cards, each
  * with its own filter; dragging, or the keyboard, changes the dates; two people have one view each open.
- * Cells are selected, copied and pasted, here and to and from a sheet, and what was done is undone. New rows
- * are filled in in a form, from every view: by keyboard, with answers that do not fit, one after another.
+ * Cells are selected, copied and pasted, here and to and from other programs, and what was done is undone. New
+ * rows are filled in in a form, from every view: by keyboard, with answers that do not fit, one after another.
  *
  * Screenshots go to web/out/database-2/, the chosen ones to docs/decisions/assets/database-2-*.png. Exits
  * non-zero on any failed step or console error (CSP violations included).
@@ -508,7 +508,7 @@ async function linked(port: number) {
     }
   })
 
-  await step(ann.page, '和試算表互貼：複製過去成為格子，複製回來關聯和檔案用名稱對上，同名的列出來', async () => {
+  await step(ann.page, '和其他程式互貼：複製出去是表格，貼回來關聯和檔案用名稱對上，同名的列出來', async () => {
     const { page } = ann
     await page.goto(url(costs))
     await ann.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE })
@@ -516,43 +516,15 @@ async function linked(port: number) {
     await (await cell(page, 1, '名稱')).focus()
     await page.keyboard.press('ControlOrMeta+a')
     await page.keyboard.press('ControlOrMeta+c')
-    const sheet = (await createNode('sheet', '對帳')).id
-    await page.goto(url(sheet))
-    await page.waitForFunction(
-      () =>
-        window.ainaSheet?.settled === true &&
-        !document.querySelector('.sheet-overlay') &&
-        document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
-        [...document.querySelectorAll('.sheet-host canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200),
-    )
-    const at = await page.evaluate(() => {
-      const cell = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange('A1').getCellRect()
-      const canvas = [...document.querySelectorAll('.sheet-host canvas')].sort(
-        (a, b) => b.clientWidth - a.clientWidth,
-      )[0]
-      const c = canvas?.getBoundingClientRect()
-      if (!cell || !c) throw new Error('no sheet on the page')
-      return { x: c.left + cell.left + cell.width / 2, y: c.top + cell.top + cell.height / 2 }
+    const [html, words] = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read()
+      const of = async (type: string) => (item?.types.includes(type) ? (await item.getType(type)).text() : '')
+      return [await of('text/html'), await of('text/plain')]
     })
-    await page.mouse.click(at.x, at.y)
-    await page.keyboard.press('ControlOrMeta+v')
-    const read = () =>
-      call<{ values: unknown[][] }>(page, 'sheet.read', { projectId, nodeId: sheet, tab: '工作表1', range: 'A1:D3' })
-    await until('the cells in the sheet', async () => (await read()).values[0]?.[0] === '門票')
-    await shot(page, 'in-sheet')
-    await page.keyboard.press('ControlOrMeta+c')
-    // The sheet writes the clipboard a moment later; until then it holds what the table put there.
-    await until('the copy of the sheet', () =>
-      page
-        .evaluate(async () => {
-          const [item] = await navigator.clipboard.read()
-          const html = item?.types.includes('text/html') ? await (await item.getType('text/html')).text() : ''
-          return html.includes('門票') && !html.includes('mso-number-format')
-        })
-        .catch(() => false),
-    )
-    await page.goto(url(costs))
-    await grid(page).waitFor()
+    assert(/<table>.*<td[^>]*>門票<\/td>/s.test(html ?? ''), `copied as a table: ${html}`)
+    assert(words?.startsWith('門票\t') && words.includes('鳥居.png'), `copied as words: ${words}`)
+    // Another program gives back the words only, without the ids of what they name.
+    await page.evaluate((text) => navigator.clipboard.writeText(text), words ?? '')
     await page.locator('.db-foot [aria-colindex="2"]').focus()
     await page.keyboard.press('ControlOrMeta+v')
     const missed = page.getByRole('dialog', { name: '2 格沒有貼上' })

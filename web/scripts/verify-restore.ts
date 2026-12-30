@@ -1,10 +1,10 @@
 /**
- * Putting one document, sheet or database back from a restore point, in headless Chromium against a real
+ * Putting one document or database back from a restore point, in headless Chromium against a real
  * server. 小安 goes from a document's details to the restore points, looks at what it said then, goes back
  * to now, looks again and puts it back; the change list says so and undo takes it back. 阿寶 has the
  * document open all along and sees both. Someone changes it while she looks: she is told, and nothing is
- * overwritten until she asks again. The sheet and the database show what they held then in their own
- * views, read-only. A deleted sheet is found through the project's restore points and goes back where it
+ * overwritten until she asks again. The database shows what it held then in its own
+ * view, read-only. A deleted database is found through the project's restore points and goes back where it
  * was. Then a phone in the dark theme. Only looking, then or now, sends no change. Renamed or deleted while
  * she looks, the page says so and leads back to somewhere that is there.
  *
@@ -37,7 +37,6 @@ const { track, open, shot, finish } = createScript({
   pictures: {
     points: 'restore-points',
     doc: 'restore-doc',
-    sheet: 'restore-sheet',
     database: 'restore-database',
     deleted: 'restore-deleted',
     'mobile-dark': 'restore-mobile-dark',
@@ -89,7 +88,7 @@ async function desk(part: string, port: number) {
   }
   const restore = (who: Page) => bar(who).getByRole('button', { name: '還原成這樣' })
 
-  await step(page, `${part}：小安登入，寫好一份文件、一張試算表和一個資料庫，建還原點`, async () => {
+  await step(page, `${part}：小安登入，寫好一份文件和兩個資料庫，建還原點`, async () => {
     await signUp(page, setup)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     const create = async (kind: string, title: string, parentId: string | null) =>
@@ -98,17 +97,10 @@ async function desk(part: string, port: number) {
     assert(early.id, 'an early point')
     ids.trip = await create('doc', '旅行', null)
     ids.plan = await create('doc', '行程', ids.trip)
-    ids.budget = await create('sheet', '預算', ids.trip)
+    ids.budget = await create('database', '預算', ids.trip)
     ids.places = await create('database', '景點', null)
     await write(ids.plan, '## 第一天\n\n早上去清水寺，下午走到祇園。\n\n## 第二天\n\n搭小火車去嵐山。')
-    await act('sheet.edit_range', {
-      ...{ nodeId: ids.budget, tab: '工作表1', range: 'A1:B3' },
-      values: [
-        ['項目', '金額'],
-        ['住宿', 12000],
-        ['合計', '=SUM(B2:B2)'],
-      ],
-    })
+    await act('database.write_rows', { nodeId: ids.budget, rows: [{ cells: { 名稱: '住宿費' } }] })
     await act('database.write_rows', {
       nodeId: ids.places,
       rows: [{ cells: { 名稱: '清水寺' } }, { cells: { 名稱: '嵐山' } }],
@@ -122,7 +114,6 @@ async function desk(part: string, port: number) {
     const { blocks } = await call<{ blocks: { id: string }[] }>(page, 'doc.read', { projectId, nodeId: ids.plan })
     await act('doc.delete_blocks', { nodeId: ids.plan, blockIds: blocks.map((b) => b.id) })
     await write(ids.plan, '全部改成去大阪。')
-    await act('sheet.edit_range', { nodeId: ids.budget, tab: '工作表1', range: 'B2', values: [[99999]] })
     await act('database.change_schema', {
       nodeId: ids.places,
       ...{ table: '資料表 1', ops: [{ op: 'rename', column: '名稱', name: '改掉的欄位' }] },
@@ -230,45 +221,10 @@ async function documentOf(port: number) {
   })
 }
 
-async function sheetOf(port: number) {
-  const { step, base, page, projectId, ids, act, goTo, openPoints, lookAt, restore } = await desk('試算表', port)
+async function deletedOne(port: number) {
+  const { step, base, page, projectId, ids, act, openPoints, restore } = await desk('刪掉的', port)
 
-  await step(page, '試算表用自己的畫面顯示當時的格子和算好的公式，不能改，還原後回來', async () => {
-    const cells = () =>
-      page.evaluate(() => {
-        const sheet = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet()
-        return JSON.stringify(sheet?.getRange('A1:C5').getValues())
-      })
-    await goTo(page, ids.budget)
-    await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 30000 })
-    await lookAt(page, '出發前')
-    await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 30000 })
-    await page.waitForFunction(() => {
-      const sheet = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet()
-      return sheet?.getRange('B2').getValue() === 12000 && sheet?.getRange('B3').getValue() === 12000
-    })
-    const box = await page.locator('.sheet-host').boundingBox()
-    const top = await bar(page).boundingBox()
-    assert(box && top && Math.abs(box.y - (top.y + top.height)) <= 1, 'the sheet starts below the bar')
-    assert(box.y + box.height <= 861, 'and ends with the window')
-    const before = await cells()
-    await page.mouse.dblclick(box.x + 120, box.y + 160)
-    await page.keyboard.type('777')
-    await page.keyboard.press('Enter')
-    await page.mouse.click(box.x + 210, box.y + 160)
-    await page.keyboard.press('Delete')
-    await page.waitForTimeout(300)
-    assert((await cells()) === before, `typing changes nothing: ${before} ${await cells()}`)
-    await shot(page, 'sheet')
-    await restore(page).click()
-    await toast(page, /^已把「預算」還原成/).waitFor()
-    await page.waitForFunction(
-      () => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange('B2').getValue() === 12000,
-    )
-    await dismissToasts(page)
-  })
-
-  await step(page, '刪掉的試算表：從專案的還原點找到，看過再還原，回到原本的位置', async () => {
+  await step(page, '刪掉的資料庫：從專案的還原點找到，看過再還原，回到原本的位置', async () => {
     await act('tree.delete_node', { nodeId: ids.budget })
     await page.goto(`${base}/p/${projectId}`)
     await page.locator('#main').waitFor()
@@ -281,7 +237,7 @@ async function sheetOf(port: number) {
     await shot(page, 'past-tree')
     await panel.getByRole('link', { name: '預算' }).click()
     await bar(page).getByText('「預算」現在已經刪除').waitFor()
-    await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 30000 })
+    await page.getByText('住宿費').first().waitFor()
     await shot(page, 'deleted')
     await restore(page).click()
     await toast(page, '已放回原本的位置。').waitFor()
@@ -347,11 +303,10 @@ async function onPhone(port: number) {
     await restore(phone.page).click()
     await toast(phone.page, /^已把「行程」還原成/).waitFor()
     await phone.page.locator('.doc-editor').getByText(old).waitFor()
-    await goTo(phone.page, ids.budget)
-    await phone.page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 30000 })
+    await goTo(phone.page, ids.places)
     await lookAt(phone.page, '出發前')
-    await phone.page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 30000 })
-    await shot(phone.page, 'mobile-dark-sheet')
+    await phone.page.getByText('清水寺').first().waitFor()
+    await shot(phone.page, 'mobile-dark-database')
     await phone.context.close()
   })
 }
@@ -447,6 +402,6 @@ async function changedMeanwhile(port: number) {
   })
 }
 
-const parts = [documentOf, sheetOf, databaseOf, onPhone, onlyLooking, changedMeanwhile]
+const parts = [documentOf, deletedOne, databaseOf, onPhone, onlyLooking, changedMeanwhile]
 await Promise.all(parts.map((part, i) => part(PORT + i)))
 finish()

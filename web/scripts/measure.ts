@@ -38,7 +38,7 @@ const sides = (positionals.length ? positionals : ['now=.']).map((s, i) => {
 const parts = new Set(flags.only.split(','))
 
 /** `home` is the project's own page, which is there once it lists its pages. */
-type Kind = 'doc' | 'database' | 'sheet' | 'app' | 'files' | 'home'
+type Kind = 'doc' | 'database' | 'app' | 'files' | 'home'
 type Place = { readonly kind: Kind; readonly title: string; readonly mark: string }
 type Seeded = { readonly projectId: string; readonly project: string; readonly at: Record<string, string> }
 
@@ -50,8 +50,6 @@ const TITLE = {
   dbA: '資料庫甲',
   dbB: '資料庫乙',
   big: '一萬列',
-  sheetA: '試算表甲',
-  sheetB: '試算表乙',
   folder: '很多頁',
   gallery: '大圖庫',
   timeline: '大時間軸',
@@ -65,8 +63,6 @@ const PLACES = {
   dbA: place('database', TITLE.dbA, '甲列 1'),
   dbB: place('database', TITLE.dbB, '乙列 1'),
   big: place('database', TITLE.big, '大列 1'),
-  sheetA: place('sheet', TITLE.sheetA, ''),
-  sheetB: place('sheet', TITLE.sheetB, ''),
 }
 
 /* ---------- the data ---------- */
@@ -176,15 +172,6 @@ async function seed(browser: Browser, root: string, dataDir: string) {
     await call(page, 'database.change_view', { ...at, basis: await basis(), change: first })
   }
 
-  for (const title of [TITLE.sheetA, TITLE.sheetB]) {
-    const nodeId = await make('sheet', title)
-    const values = Array.from({ length: 200 }, (_, r) =>
-      Array.from({ length: 10 }, (_, c) =>
-        c === 9 ? `=SUM(B${r + 1}:I${r + 1})` : c === 0 ? `第 ${r + 1} 列` : r * c,
-      ),
-    )
-    await call(page, 'sheet.edit_range', { projectId, nodeId, basis: await basis(), range: 'A1:J200', values })
-  }
   const folder = await make('doc', TITLE.folder)
   for (let i = 1; i <= 40; i++) await make('doc', `頁 ${i}`, folder)
 
@@ -293,16 +280,6 @@ function instrument() {
   const inked = document.createElement('canvas')
   inked.width = 24
   inked.height = 24
-  const drawn = (c: HTMLCanvasElement) => {
-    const g = inked.getContext('2d', { willReadFrequently: true })
-    if (!g) return false
-    g.clearRect(0, 0, 24, 24)
-    g.drawImage(c, 0, 0, Math.min(400, c.width), Math.min(300, c.height), 0, 0, 24, 24)
-    const px = g.getImageData(0, 0, 24, 24).data
-    const colours = new Set<string>()
-    for (let i = 0; i < px.length; i += 4) if ((px[i + 3] ?? 0) > 0) colours.add(`${px[i]},${px[i + 1]},${px[i + 2]}`)
-    return colours.size > 3
-  }
   const seen = (el: Element | null): el is HTMLElement =>
     !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
   const titled = (want: Place) => document.querySelector('#page-title')?.textContent?.trim() === want.title
@@ -316,11 +293,7 @@ function instrument() {
       return seen(el ?? null) && !!el?.textContent?.includes(want.mark)
     }
     if (want.kind === 'database') return !!main?.querySelector('.db-body')?.textContent?.includes(want.mark)
-    if (want.kind === 'app')
-      return inFrame !== null && !main?.querySelector('.app-cover') && !!main?.querySelector('iframe')
-    const host = main?.querySelector('.sheet-host[data-status=ready]')
-    if (!host || !seen(host)) return false
-    return [...host.querySelectorAll('canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200 && drawn(c))
+    return inFrame !== null && !main?.querySelector('.app-cover') && !!main?.querySelector('iframe')
   }
   const spinner = () =>
     [...document.querySelectorAll('.main .muted, .main .aina-skeleton, .main .late, .main .app-note, .boot')].some(
@@ -626,7 +599,6 @@ async function round(
   const ready = (to: Place) =>
     page.evaluate((w) => {
       const main = document.querySelector('.main-body')
-      if (w.kind === 'sheet') return !!main?.querySelector('.sheet-host[data-status=ready]')
       if (w.kind === 'app') return !!main?.querySelector('iframe') && !main.querySelector('.app-cover')
       return !!main?.textContent?.includes(w.mark)
     }, to)
@@ -645,8 +617,6 @@ async function round(
     await land('重新整理文件', PLACES.docA, () => page.reload({ waitUntil: 'commit' }))
     await land('重新整理專案首頁', home, () => page.goto(`${base}/p/${projectId}`, { waitUntil: 'commit' }))
     await land('重新整理資料庫', PLACES.dbA, () => page.goto(url(TITLE.dbA), { waitUntil: 'commit' }))
-    await land('重新整理試算表（沒開過）', PLACES.sheetA, () => page.goto(url(TITLE.sheetA), { waitUntil: 'commit' }))
-    await land('重新整理試算表', PLACES.sheetA, () => page.reload({ waitUntil: 'commit' }))
   }
 
   if (parts.has('switch')) {
@@ -663,14 +633,12 @@ async function round(
     const tour: [string, Place][] = [
       ['文件', PLACES.docA],
       ['資料庫', PLACES.dbA],
-      ['試算表', PLACES.sheetA],
       ['APP', app],
       // A phone has no button for it on the project's row.
       ...(p.mobile ? [] : [['檔案庫', files] as [string, Place]]),
       ['專案首頁', home],
       ['另一份文件', PLACES.docB],
       ['另一個資料庫', PLACES.dbB],
-      ['另一份試算表', PLACES.sheetB],
       ['長文件', PLACES.long],
       ['一萬列', PLACES.big],
     ]
@@ -776,16 +744,6 @@ async function round(
         await page.waitForTimeout(400)
         await keys(`打字 ${name}`, words.slice(0, 24))
         await page.keyboard.press('Escape')
-        await page.keyboard.press('Escape')
-        await page.waitForTimeout(300)
-      }
-      if (!p.mobile) {
-        await go(null, PLACES.sheetA)
-        const canvas = await page.locator('.sheet-host canvas').last().boundingBox()
-        assert(canvas, 'a sheet to type in')
-        await page.mouse.click(canvas.x + 300, canvas.y + 200)
-        await page.waitForTimeout(300)
-        await keys('打字 試算表', words.slice(0, 24))
         await page.keyboard.press('Escape')
         await page.waitForTimeout(300)
       }

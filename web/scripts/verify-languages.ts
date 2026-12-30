@@ -1,6 +1,6 @@
 /**
  * The built web app in each of its languages (docs/decisions/59), in Chromium and WebKit against a real server:
- * the login page, a doc, a database, a sheet and the settings all say something in that language, its own
+ * the login page, a doc, a database and the settings all say something in that language, its own
  * numbers and font are used, and no other language is fetched. Then a person chooses another language while a
  * page they just made is still on its way: it arrives, and only then the page loads again.
  * Screenshots go to web/out/languages/.
@@ -28,13 +28,8 @@ const dates = {
   ja: /20\d\d\/\d+\/\d+\([月火水木金土日]\)/,
   'zh-CN': /20\d\d\/\d+\/\d+ 周./,
 }
-/** What Univer and BlockNote say themselves in each. */
-const packages = {
-  'zh-TW': { sheet: '資料', doc: '粗體' },
-  en: { sheet: 'Data', doc: 'Bold' },
-  ja: { sheet: 'データ', doc: '太字' },
-  'zh-CN': { sheet: '数据', doc: '加粗' },
-}
+/** What BlockNote says itself in each. */
+const packages = { 'zh-TW': '粗體', en: 'Bold', ja: '太字', 'zh-CN': '加粗' }
 
 const { step, open, openTab, shot, measured, finish } = createScript({
   name: 'languages',
@@ -78,9 +73,9 @@ async function visit(
 const browser = await chromium.launch()
 const ann = await open(browser)
 type Tree = { basis: number; tree: { id: string; title: string; kind: string }[] }
-const at = { projectId: '', doc: '', database: '', sheet: '' }
+const at = { projectId: '', doc: '', database: '' }
 
-await step(ann.page, 'an account with a doc, a database and a sheet', async () => {
+await step(ann.page, 'an account with a doc and a database', async () => {
   const { page } = ann
   await page.goto(link)
   await page.locator('input[name="username"]').fill('ann')
@@ -91,12 +86,12 @@ await step(ann.page, 'an account with a doc, a database and a sheet', async () =
   const { projects } = await call<{ projects: { id: string }[] }>(page, 'projects.list', {})
   for (const { id } of projects) {
     const { tree } = await call<Tree>(page, 'projects.get', { projectId: id })
-    const sheet = tree.find((n) => n.kind === 'sheet')
-    if (!sheet) continue
+    // The sample trip is the one with more than one doc.
+    if (tree.filter((n) => n.kind === 'doc').length < 2) continue
     const of = (kind: string) => tree.find((n) => n.kind === kind)?.id ?? ''
-    Object.assign(at, { projectId: id, doc: of('doc'), database: of('database'), sheet: sheet.id })
+    Object.assign(at, { projectId: id, doc: of('doc'), database: of('database') })
   }
-  assert(at.doc && at.database && at.sheet, 'the sample trip has one of each')
+  assert(at.doc && at.database, 'the sample trip has one of each')
 })
 const state = await ann.context.storageState()
 
@@ -123,26 +118,23 @@ for (const engine of engines) {
     const { page, context } = await visit(engine.browser, l, state)
     const scripts = watchScripts(page)
     const go = (path: string) => page.goto(`${BASE}${path}`)
-    await step(page, `${engine.name} ${l}: a doc, a database, a sheet and the settings`, async () => {
+    await step(page, `${engine.name} ${l}: a doc, a database and the settings`, async () => {
       await go(`/p/${at.projectId}/n/${at.doc}`)
       const line = page.locator('.doc-editor .bn-block-content').first()
       await line.waitFor()
       await line.dblclick()
-      await page.getByRole('button', { name: packages[l].doc, exact: true }).first().waitFor()
+      await page.getByRole('button', { name: packages[l], exact: true }).first().waitFor()
       if (engine.browser === browser) await shot(page, `doc-${l}`)
 
       await go(`/p/${at.projectId}/n/${at.database}`)
-      await page.getByText('訂位', { exact: true }).first().click()
+      // The trip's first table also has a calendar, named in the language the sample was made in.
+      await page.locator('button.db-view').click()
+      await page.locator('.db-view-list').getByRole('button', { name: '月曆', exact: true }).click()
       const day = page.locator('.db-day-add').first()
       await day.waitFor({ state: 'attached' })
       const label = await day.getAttribute('aria-label')
       assert(label && dates[l].test(label), `a day is ${label}`)
       if (engine.browser === browser) await shot(page, `database-${l}`)
-
-      await go(`/p/${at.projectId}/n/${at.sheet}`)
-      await page.waitForFunction(() => document.querySelector('.sheet-host[data-status="ready"] canvas'))
-      await page.locator('.sheet-host').getByText(packages[l].sheet, { exact: true }).first().waitFor()
-      if (engine.browser === browser) await shot(page, `sheet-${l}`)
 
       await go('/settings')
       const choice = page.getByRole('combobox', { name: t.settings.language, exact: true })
@@ -151,7 +143,7 @@ for (const engine of engines) {
       assert(offered.join() === [t.settings.languageOfBrowser, ...Object.values(languageNames)].join(), offered.join())
       if (engine.browser === browser) await shot(page, `settings-${l}`)
       assert([...scripts.languages()].join() === l, `fetched ${[...scripts.languages()].join()}`)
-      assert(scripts.count(l) === 3, `${scripts.count(l)} scripts of words, not Aina's, BlockNote's and Univer's`)
+      assert(scripts.count(l) === 2, `${scripts.count(l)} scripts of words, not Aina's and BlockNote's`)
     })
     await context.close()
   }

@@ -122,7 +122,7 @@ async function open(state?: State) {
   })
   const waiting = new Set<Request>()
   viewer.page.on('request', (r) => {
-    if (/\/(assets|p)\/|\/actions\/(doc|sheet|database|apps|files|projects\.get)\b/.test(r.url())) waiting.add(r)
+    if (/\/(assets|p)\/|\/actions\/(doc|database|apps|files|projects\.get)\b/.test(r.url())) waiting.add(r)
   })
   viewer.page.on('requestfinished', (r) => waiting.delete(r))
   viewer.page.on('requestfailed', (r) => waiting.delete(r))
@@ -349,10 +349,10 @@ async function renameInTree(page: Page, name: string, to: string) {
 const enter = (page: Page, { username, link }: Invite, displayName: string) =>
   takeInvite(page, link, { username, displayName, password: PASSWORD })
 
-/** What the parts after the first are about: a project with a document, a database in it, and a sheet after it. */
+/** What the parts after the first are about: a project with a document, a database in it, and a second database after it. */
 const prepare = (p: Part, invite: Invite, what: string) => {
-  const n = { doc: `清單${tag}`, sheet: `預算${tag}`, database: `傢俱${tag}` }
-  const ready = p.step(`${what}：小安有一個專案，裡面有文件、試算表，和文件底下的資料庫`, async () => {
+  const n = { doc: `清單${tag}`, budget: `預算${tag}`, database: `傢俱${tag}` }
+  const ready = p.step(`${what}：小安有一個專案，裡面有文件、資料庫，和文件底下的另一個資料庫`, async () => {
     const { page } = p
     await enter(page, invite, '小安')
     const { id: projectId } = await call<{ id: string }>(page, 'projects.create', { name: projectName })
@@ -361,7 +361,7 @@ const prepare = (p: Part, invite: Invite, what: string) => {
       return (await call<{ id: string }>(page, 'tree.create_node', { projectId, basis, parentId, kind, title })).id
     }
     const doc = await create('doc', n.doc, null)
-    await create('sheet', n.sheet, null)
+    await create('database', n.budget, null)
     await create('database', n.database, doc)
     await page.evaluate(
       (ids) => localStorage.setItem('aina-expanded', JSON.stringify(ids)),
@@ -409,7 +409,7 @@ async function entersFirst(p: Part, signedIn: (state: State) => void) {
 
 async function firstProject(p: Part) {
   const { page, context, step } = p
-  const n = { doc: `清單${tag}`, sheet: `預算${tag}`, database: `家具${tag}` }
+  const n = { doc: `清單${tag}`, budget: `預算${tag}`, database: `家具${tag}` }
 
   await step('新增專案', async () => {
     await openSidebar(page)
@@ -434,10 +434,10 @@ async function firstProject(p: Part) {
     await closeSidebar(page)
   })
 
-  await step('建立文件、試算表，和文件底下的資料庫', async () => {
+  await step('建立文件、資料庫，和文件底下的另一個資料庫', async () => {
     for (const [kind, name] of [
       ['文件', n.doc],
-      ['試算表', n.sheet],
+      ['資料庫', n.budget],
     ] as const) {
       await page
         .getByRole('main')
@@ -470,18 +470,18 @@ async function firstProject(p: Part) {
     await shot(page, '06-created')
   })
 
-  await step('拖拉排序：試算表拖到文件上面', async () => {
+  await step('拖拉排序：下面的資料庫拖到文件上面', async () => {
     await openSidebar(page)
-    const sheet = await row(page, n.sheet)
+    const budget = await row(page, n.budget)
     const doc = await row(page, n.doc)
-    await sheet.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await budget.evaluate((e) => e.scrollIntoView({ block: 'center' }))
     await page.waitForTimeout(100)
     const to = await doc.boundingBox()
     assert(to, 'rows have boxes')
-    await drag(page, context, sheet, to.y + to.height / 2 - 8, '07-dragging')
+    await drag(page, context, budget, to.y + to.height / 2 - 8, '07-dragging')
     await settle(page)
     const after = await labels(page, tree)
-    assert(index(after, n.sheet) < index(after, n.doc), `sheet moved above the doc: ${after.join(', ')}`)
+    assert(index(after, n.budget) < index(after, n.doc), `budget moved above the doc: ${after.join(', ')}`)
   })
 
   if (run.mobile) {
@@ -508,9 +508,9 @@ async function firstProject(p: Part) {
 
   await step('鍵盤排序：空白鍵拿起、下鍵、空白鍵放下', async () => {
     await openSidebar(page)
-    const sheet = await row(page, n.sheet)
+    const budget = await row(page, n.budget)
     const lifted = page.locator('[role="treeitem"][data-moving]').first()
-    await sheet.focus()
+    await budget.focus()
     await page.keyboard.press('Space')
     await lifted.waitFor()
     await page.keyboard.press('ArrowDown')
@@ -520,13 +520,13 @@ async function firstProject(p: Part) {
         const focused = document.activeElement?.getAttribute('aria-label')
         return focused === moved && names.indexOf(moved) > names.indexOf(other)
       },
-      [n.sheet, n.doc] as const,
+      [n.budget, n.doc] as const,
     )
     await page.keyboard.press('Space')
     await lifted.waitFor({ state: 'detached' })
     await settle(page)
     const after = await labels(page, tree)
-    assert(index(after, n.sheet) > index(after, n.doc), `keyboard moved the sheet below the doc: ${after.join(', ')}`)
+    assert(index(after, n.budget) > index(after, n.doc), `keyboard moved the budget below the doc: ${after.join(', ')}`)
     await shot(page, '08-keyboard-moved')
   })
 
@@ -535,7 +535,7 @@ async function firstProject(p: Part) {
     await openSidebar(page)
     await row(page, n.database)
     const after = await labels(page, tree)
-    assert(index(after, n.sheet) > index(after, n.doc), `order survived a reload: ${after.join(', ')}`)
+    assert(index(after, n.budget) > index(after, n.doc), `order survived a reload: ${after.join(', ')}`)
     assert(
       after.some((l) => l === `3:${n.database}`),
       `database still under the doc: ${after.join(', ')}`,
@@ -545,8 +545,8 @@ async function firstProject(p: Part) {
   if (!run.mobile) {
     await step('不能放到最上層，樹不變', async () => {
       const before = await labels(page, tree)
-      const sheet = await row(page, n.sheet)
-      await sheet.focus()
+      const budget = await row(page, n.budget)
+      await budget.focus()
       await page.keyboard.press('Space')
       await page.keyboard.press('Home')
       await page.keyboard.press('Space')
@@ -559,7 +559,7 @@ async function firstProject(p: Part) {
 
   await step('鍵盤：聚焦但沒打開的節點，用 Shift+F10 打開它自己的選單', async () => {
     await openSidebar(page)
-    const target = await row(page, n.sheet)
+    const target = await row(page, n.budget)
     const here = page.url()
     await target.focus()
     await page.keyboard.press('Shift+F10')
@@ -571,7 +571,7 @@ async function firstProject(p: Part) {
     const input = page.getByRole('tree', { name: tree }).getByRole('textbox', { name: '名稱' })
     await input.waitFor()
     assert(
-      (await input.inputValue()) === n.sheet,
+      (await input.inputValue()) === n.budget,
       `rename opened on the focused row, not the open page: ${await input.inputValue()}`,
     )
     assert(page.url() === here, 'the page did not change')
@@ -652,7 +652,7 @@ async function projectsSorted(p: Part, invite: Invite, held: 'the other' | 'the 
     /** The two projects and what is in the first, in the order they show. */
     const these = async () => {
       const all = await labels(page, tree)
-      const names = [projectName, n.doc, n.database, n.sheet, other]
+      const names = [projectName, n.doc, n.database, n.budget, other]
       return all.filter((l) => names.some((name) => l.endsWith(`:${name}`))).map((l) => l.slice(2))
     }
     await open()
@@ -867,28 +867,28 @@ async function deletedAndBack(p: Part, invite: Invite) {
 
   await step('刪除後從通知復原，或在樹上按復原鍵', async () => {
     await openSidebar(page)
-    const sheet = await row(page, n.sheet)
+    const budget = await row(page, n.budget)
     await hasRead(page)
-    await sheet.focus()
+    await budget.focus()
     await page.keyboard.press('Delete')
-    await page.locator('.aina-toast').getByText(`已刪除「${n.sheet}」`).first().waitFor()
+    await page.locator('.aina-toast').getByText(`已刪除「${n.budget}」`).first().waitFor()
     assert(
-      (await page.getByRole('treeitem', { name: n.sheet, exact: true }).count()) === 0,
+      (await page.getByRole('treeitem', { name: n.budget, exact: true }).count()) === 0,
       'deleted row left the tree',
     )
     await page.getByRole('button', { name: '復原', exact: true }).last().click()
-    await page.locator('.aina-toast').getByText(`已復原「${n.sheet}」`).first().waitFor()
-    await row(page, n.sheet)
+    await page.locator('.aina-toast').getByText(`已復原「${n.budget}」`).first().waitFor()
+    await row(page, n.budget)
     await shot(page, '11-restored')
     if (run.mobile) return
     await hasRead(page)
-    await sheet.focus()
+    await budget.focus()
     await page.keyboard.press('Delete')
-    await sheet.waitFor({ state: 'detached' })
+    await budget.waitFor({ state: 'detached' })
     const at = await page.evaluate(() => document.activeElement?.getAttribute('role'))
     assert(at === 'treeitem', `the row beside it has the focus: ${at}`)
     await page.keyboard.press('ControlOrMeta+Z')
-    await row(page, n.sheet)
+    await row(page, n.budget)
   })
 
   await step('刪除正在看的節點：回到父節點，復原後回到它', async () => {
@@ -991,8 +991,8 @@ async function timeMachine(p: Part, invite: Invite) {
 
   await step('改過幾次名字，這一組就有很多筆', async () => {
     await openSidebar(page)
-    let name = n.sheet
-    for (const to of [`${n.sheet}二`, `${n.sheet}三`, n.sheet]) {
+    let name = n.budget
+    for (const to of [`${n.budget}二`, `${n.budget}三`, n.budget]) {
       await renameInTree(page, name, to)
       await settle(page)
       name = to
@@ -1017,11 +1017,11 @@ async function timeMachine(p: Part, invite: Invite) {
     await openSidebar(page)
     await renameInTree(page, n.doc, `待辦${tag}`)
     await settle(page)
-    const sheet = await row(page, n.sheet)
+    const budget = await row(page, n.budget)
     await hasRead(page)
-    await sheet.focus()
+    await budget.focus()
     await page.keyboard.press('Delete')
-    await page.locator('.aina-toast').getByText(`已刪除「${n.sheet}」`).first().waitFor()
+    await page.locator('.aina-toast').getByText(`已刪除「${n.budget}」`).first().waitFor()
     await settle(page)
   })
 
@@ -1033,7 +1033,7 @@ async function timeMachine(p: Part, invite: Invite) {
     await point.getByRole('button', { name: /^看看當時/ }).click()
     const past = panel.getByRole('list', { name: /改之前/ })
     await past.waitFor()
-    assert(await past.getByText(n.sheet, { exact: true }).isVisible(), 'past tree shows the sheet')
+    assert(await past.getByText(n.budget, { exact: true }).isVisible(), 'past tree shows the budget')
     assert(await past.getByText(n.doc, { exact: true }).isVisible(), 'past tree shows the old doc name')
     await panel.getByRole('button', { name: '回到還原點列表' }).click()
     await point.getByRole('button', { name: /^倒回到這裡/ }).click()
@@ -1051,7 +1051,7 @@ async function timeMachine(p: Part, invite: Invite) {
     await panel.getByText('倒回前自動建立').first().waitFor()
     await page.keyboard.press('Escape')
     await openSidebar(page)
-    await row(page, n.sheet)
+    await row(page, n.budget)
     await row(page, n.doc)
     await shot(page, '15-rewound')
   })
@@ -1062,8 +1062,8 @@ async function timeMachine(p: Part, invite: Invite) {
     await openSidebar(page)
     await row(page, `待辦${tag}`)
     assert(
-      (await page.getByRole('treeitem', { name: n.sheet, exact: true }).count()) === 0,
-      'undoing the rewind removed the sheet again',
+      (await page.getByRole('treeitem', { name: n.budget, exact: true }).count()) === 0,
+      'undoing the rewind removed the budget again',
     )
     n.doc = `待辦${tag}`
   })
@@ -1129,13 +1129,13 @@ async function timeMachine(p: Part, invite: Invite) {
     await dialog.getByRole('button', { name: '取消' }).click()
     await dialog.waitFor({ state: 'hidden' })
     const latest = changes.locator('.change').first()
-    assert((await latest.textContent())?.includes(`刪除「${n.sheet}」`), `latest change is the delete`)
+    assert((await latest.textContent())?.includes(`刪除「${n.budget}」`), `latest change is the delete`)
     await latest.getByRole('button', { name: /^撤銷：/ }).click()
     await page.getByText('已撤銷', { exact: true }).first().waitFor()
     await page.keyboard.press('Escape')
     await page.getByRole('dialog', { name: /修改紀錄/ }).waitFor({ state: 'hidden' })
     await openSidebar(page)
-    await row(page, n.sheet)
+    await row(page, n.budget)
   })
 }
 
@@ -1168,7 +1168,8 @@ async function searches(p: Part, invite: Invite) {
     await page.getByRole('heading', { name: n.database, level: 1 }).waitFor()
     await openSidebar(page)
     const after = await labels(page, tree)
-    for (const name of [n.doc, n.sheet, n.database]) assert(index(after, name) >= 0, `${name} in the tree after reload`)
+    for (const name of [n.doc, n.budget, n.database])
+      assert(index(after, name) >= 0, `${name} in the tree after reload`)
     await closeSidebar(page)
     await shot(page, '18-node')
   })

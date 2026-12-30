@@ -1,7 +1,7 @@
 /**
  * Aina at a plain HTTP address that is not localhost, as people open it on a home network. Browsers keep
  * the clipboard, crypto.randomUUID, passkeys and more away from such a page. 小安 logs in there, presses
- * every copy button and pastes what it took elsewhere, types in a doc, a sheet and a database, uploads a
+ * every copy button and pastes what it took elsewhere, types in a doc and a database, uploads a
  * file, opens an app, and uses the terminal and the browser where this machine can run them. 小明 joins by
  * a link and logs in with a password and with a one-time link, since passkeys do not work.
  *
@@ -45,11 +45,9 @@ const MING = { username: 'ming', displayName: '小明', password: 'verify-only-p
 
 const { step, open, shot, measured, finish } = createScript({
   name: 'http',
-  // Not logged in yet, writes this script has refused, and the server going away at the end. Without the
-  // clipboard Univer writes out what it copies through elements with style attributes: refused where they
-  // stand, they are still in what is copied.
+  // Not logged in yet, writes this script has refused, and the server going away at the end.
   expected:
-    /status of (401|422)|Applying inline style violates|style-src-attr blocked inline at \S+\/assets\/sheet-|WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/,
+    /status of (401|422)|WebSocket connection to .* failed|Failed to load resource: net::ERR_CONNECTION_REFUSED/,
   pictures: {},
 })
 
@@ -64,7 +62,7 @@ const site = Bun.serve({
     return new Response(
       `<!doctype html><meta charset="utf-8"><title>便條</title><style>body{margin:0}a,textarea{position:absolute;left:40px}</style>
       <a href="/linked" style="top:40px;font-size:24px">連結</a>
-      <textarea style="top:120px;width:400px;height:120px" oninput="fetch('/got',{method:'POST',body:this.value})" onpaste="this.dataset.html=event.clipboardData.getData('text/html')"></textarea>`,
+      <textarea style="top:120px;width:400px;height:120px" oninput="fetch('/got',{method:'POST',body:this.value})"></textarea>`,
       { headers: { 'content-type': 'text/html; charset=utf-8' } },
     )
   },
@@ -286,80 +284,6 @@ try {
     await page.reload()
     await page.locator('.doc-editor').getByText('廚房的碗盤').nth(1).waitFor()
     await shot(page, 'doc')
-  })
-
-  await step(page, '試算表：打字、算公式、複製貼上，退回的內容可以複製', async () => {
-    const url = await create('sheet', '搬家費用')
-    const settled = () =>
-      page.waitForFunction(
-        () =>
-          window.ainaSheet?.settled === true &&
-          !document.querySelector('.sheet-overlay') &&
-          document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
-          [...document.querySelectorAll('.sheet-host canvas')].some((c) => c.clientWidth > 200 && c.clientHeight > 200),
-        null,
-        { timeout: 15000 },
-      )
-    const press = async (a1: string, options: Parameters<Page['mouse']['click']>[2] = {}) => {
-      const at = await page.evaluate((ref) => {
-        const range = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange(ref)
-        const canvas = [...document.querySelectorAll('.sheet-host canvas')].sort(
-          (a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight,
-        )[0]
-        if (!range || !canvas) throw new Error('no sheet on the page')
-        const c = canvas.getBoundingClientRect()
-        const r = range.getCellRect()
-        return { x: c.left + r.left + r.width / 2, y: c.top + r.top + r.height / 2 }
-      }, a1)
-      await page.mouse.click(at.x, at.y, options)
-      await page.waitForTimeout(80)
-    }
-    const type = async (a1: string, value: string) => {
-      await press(a1)
-      await page.keyboard.type(value, { delay: 15 })
-      await page.keyboard.press('Enter')
-    }
-    const value = (a1: string) =>
-      page.evaluate((ref) => window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange(ref).getValue(), a1)
-    await page.goto(url)
-    await settled()
-    await type('A1', '貨車')
-    await type('B1', '4500')
-    await type('B2', '=B1*2')
-    await until('the formula', async () => (await value('B2')) === 9000)
-    await press('A1')
-    await page.keyboard.press('ControlOrMeta+b')
-    await page.keyboard.press('ControlOrMeta+c')
-    await page.waitForTimeout(300)
-    const plain = (await pasted()).trim()
-    assert(plain === '貨車', `copied ${JSON.stringify(plain)}`)
-    const markup = (await paper.locator('textarea').getAttribute('data-html')) ?? ''
-    assert(/font-weight:\s*bold/.test(markup), `copied without its looks: ${markup.slice(-300)}`)
-    await press('A3')
-    await page.keyboard.press('ControlOrMeta+v')
-    await until('the pasted cell', async () => (await value('A3')) === '貨車')
-    await settled()
-    await press('B1', { button: 'right' })
-    await page.waitForTimeout(300)
-    await shot(page, 'sheet-menu')
-    await page.keyboard.press('Escape')
-    await page.reload()
-    await settled()
-    assert((await value('A3')) === '貨車' && (await value('B2')) === 9000, 'not kept')
-    await page.route('**/api/actions/sheet.apply', (route) =>
-      route.fulfill({ status: 422, json: { ok: false, error: { code: 'not_allowed', message: '測試：不收' } } }),
-    )
-    await type('C1', '沒收下的字')
-    const lost = page.locator('.sheet-lost')
-    await copies(
-      '試算表退回的內容',
-      () => lost.getByRole('button').first().click(),
-      () => lost.getByRole('button', { name: '已複製' }).waitFor({ timeout: 1500 }),
-      (s) => s.includes('沒收下的字'),
-    )
-    await shot(page, 'sheet-lost')
-    await page.unroute('**/api/actions/sheet.apply')
-    await lost.getByRole('button', { name: '知道了' }).click()
   })
 
   await step(page, '資料庫：新增一列、複製一列，退回的內容可以複製', async () => {

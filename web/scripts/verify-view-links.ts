@@ -1,7 +1,7 @@
 /**
  * View links in headless Chromium against a real server: 小安 makes a link of one page from its menu and
  * one of the whole project from its sharing, and browsers that have never logged in open them. They read
- * the document with its picture, the database, the sheet and the files with the screens people use, find
+ * the document with its picture, the databases and the files with the screens people use, find
  * nothing to change anything with, and are shown out within seconds of the link being closed. Then a page that
  * embeds what a link to it does not show: its owner is told which by name, before the link and after. Those who
  * look do so at the same time, on a server for each of the three parts.
@@ -26,7 +26,6 @@ const { track, open, shot, finish } = createScript({
     'share-dialog': 'view-links-share',
     'page-dialog-mobile-dark': 'view-links-page-mobile-dark',
     'guest-doc': 'view-links-doc',
-    'guest-sheet-dark': 'view-links-sheet-dark',
     'guest-doc-mobile-dark': 'view-links-doc-mobile-dark',
     closed: 'view-links-closed',
     'unseen-linked': 'doc-database-share',
@@ -49,7 +48,7 @@ const text = (page: Page) => page.locator('body').innerText()
 const controls = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>('button, input, textarea, [contenteditable="true"], [role=menuitem]')]
-      .filter((e) => e.checkVisibility() && !e.closest('[class*="univer"]'))
+      .filter((e) => e.checkVisibility())
       .map((e) => e.getAttribute('aria-label') ?? (e.textContent.trim() || e.className)),
   )
 async function readsOnly(page: Page, allowed: RegExp) {
@@ -70,7 +69,7 @@ async function begin(nth: number, purpose: string) {
   const node = async (kind: string, title: string, parentId: string | null = null) =>
     (await write<{ id: string }>('tree.create_node', { parentId, kind, title })).id
 
-  await step(page, `小安的專案裡有文件、資料庫、試算表、APP 和檔案（${purpose}）`, async () => {
+  await step(page, `小安的專案裡有文件、資料庫、APP 和檔案（${purpose}）`, async () => {
     await signUp(page, setup)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name: '京都旅行' })).id
     const picture = await context.newPage()
@@ -124,18 +123,9 @@ async function begin(nth: number, purpose: string) {
       ops: [{ op: 'add', name: '交通', columns: [{ name: '車次', type: 'text' }] }],
     })
     await write('database.write_rows', { nodeId: costs, table: '交通', rows: [{ cells: { 車次: '早班車' } }] })
-    const sheet = await node('sheet', '預算', doc)
-    await write('sheet.edit_range', {
-      nodeId: sheet,
-      tab: '工作表1',
-      range: 'A1:B4',
-      values: [
-        ['項目', '金額'],
-        ['交通', 1200],
-        ['住宿', 8800],
-        ['合計', '=SUM(B2:B3)'],
-      ],
-    })
+    const budget = await node('database', '預算', doc)
+    await write('database.change_schema', { nodeId: budget, ops: [{ op: 'add', name: '金額', type: 'number' }] })
+    await write('database.write_rows', { nodeId: budget, rows: [{ cells: { 名稱: '住宿費', 金額: 8800 } }] })
     await node('app', '分帳', doc)
     const { ids } = await call<{ ids: string[] }>(page, 'doc.blocks', { projectId, nodeId: doc })
     const at = (id: string) => `/p/${projectId}/n/${id}`
@@ -161,7 +151,7 @@ async function sharing() {
     await page.getByRole('menuitem', { name: '檢視連結…' }).click()
     const dialog = page.getByRole('dialog', { name: '「行程」的檢視連結' })
     await dialog.getByText('包括以後加的、移進來的和救回來的').waitFor()
-    const hidden = /資料庫裡隱藏的欄位和篩掉的列，試算表裡隱藏的工作表、欄和列/
+    const hidden = /資料庫裡隱藏的欄位和篩掉的列/
     await dialog.getByText(hidden).waitFor()
     await shot(page, 'page-dialog-before')
     await dialog.getByRole('button', { name: '建立連結' }).click()
@@ -313,42 +303,28 @@ async function sharing() {
 
   const inTheDark = async () => {
     const look = track()
-    await look(dark.page, '整個專案的連結：試算表用現有的畫面，打字改不了', async () => {
+    await look(dark.page, '整個專案的連結：資料庫用現有的畫面，打字改不了', async () => {
       await dark.page.goto(projectUrl)
       await dark.page.getByText('伏見稻荷').waitFor()
       await dark.page.getByRole('link', { name: '預算' }).click()
-      await dark.page.locator('.sheet-host[data-status="ready"]').waitFor()
-      await dark.page.waitForTimeout(800)
-      await shot(dark.page, 'guest-sheet-dark')
-      await readsOnly(dark.page, /底下的頁面$/)
-      const visible = (part: string) => dark.page.locator(`[data-u-comp="${part}"]`).filter({ visible: true }).count()
-      assert((await visible('headerbar')) === 0, 'the sheet has a toolbar')
-      assert((await visible('formula-bar-actions')) === 0, 'the formula bar has buttons')
-      // The one left is the list of tabs; the other adds one.
-      assert((await visible('sheet-bar-append-button')) === 1, 'the sheet offers to add a tab')
-      // B4, the sum: its formula is read in the bar above.
-      await dark.page.mouse.click(440, 181)
-      await dark.page.waitForTimeout(300)
-      await shot(dark.page, 'guest-sheet-picked')
-      await dark.page.mouse.click(440, 181, { button: 'right' })
-      await dark.page.waitForTimeout(300)
-      assert((await dark.page.locator('[role="menu"]:visible').count()) === 0, 'the sheet has a menu')
-      await dark.page.getByText('工作表1').last().dblclick()
-      await dark.page.mouse.dblclick(440, 181)
-      await dark.page.keyboard.type('改掉')
-      await dark.page.keyboard.press('Enter')
-      await dark.page.mouse.click(440, 133)
-      await dark.page.keyboard.press('Delete')
+      await dark.page.getByText('住宿費').waitFor()
+      const cells = () => dark.page.getByRole('grid').innerText()
+      const before = await cells()
+      const amount = dark.page.getByRole('grid').getByText('8,800').first()
+      await amount.dblclick()
       await dark.page.keyboard.type('5')
       await dark.page.keyboard.press('Enter')
+      await amount.click()
+      await dark.page.keyboard.press('Delete')
+      await amount.click({ button: 'right' })
       await dark.page.waitForTimeout(1500)
-      await shot(dark.page, 'guest-sheet-typed')
-      const values = await dark.page.evaluate(() =>
-        window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange('B2:B4').getValues().flat().join(),
-      )
-      assert(values === '1200,8800,10000', `the cells changed on the screen: ${values}`)
-      assert((await dark.page.getByRole('dialog').count()) === 0, 'pressing a key put up a dialog')
-      assert(!dark.asked.some((r) => r.path.includes('sheet.apply')), 'the sheet tried to save')
+      await shot(dark.page, 'guest-database-dark')
+      assert((await cells()) === before, `the cells changed on the screen: ${await cells()}`)
+      const menus = await dark.page.getByRole('menuitem').allInnerTexts()
+      assert(!menus.some((m) => /刪除|新增|貼上|剪下/.test(m)), `the database offers ${menus.join()}`)
+      await dark.page.keyboard.press('Escape')
+      assert((await dark.page.locator('[role=grid] input, [role=grid] textarea').count()) === 0, 'a cell is open')
+      assert(!dark.asked.some((r) => /database\.(save|write|change)/.test(r.path)), 'the database tried to save')
       const icons = await checkIconsOpaque(dark.page)
       assert(icons.length === 0, icons.join(', '))
     })
@@ -406,17 +382,15 @@ async function sharing() {
 
   const onLightPhone = async () => {
     const look = track()
-    await look(light.page, '手機淺色：試算表和檔案庫', async () => {
+    await look(light.page, '手機淺色：資料庫和檔案庫', async () => {
       await light.page.goto(projectUrl)
       await light.page.getByText('伏見稻荷').waitFor()
       await shot(light.page, 'guest-doc-mobile')
       await light.page.getByRole('button', { name: '打開頁面清單' }).tap()
       await light.page.getByRole('link', { name: '預算' }).tap()
-      await light.page.locator('.sheet-host[data-status="ready"]').waitFor()
-      await light.page.waitForTimeout(800)
-      await shot(light.page, 'guest-sheet-mobile')
-      const tools = await light.page.locator('.sheet-host button').filter({ visible: true }).count()
-      assert(tools === 0, 'the sheet has tools to edit with')
+      await light.page.getByText('住宿費').first().waitFor()
+      await shot(light.page, 'guest-database-mobile')
+      assert((await light.page.getByRole('button', { name: /^新增/ }).count()) === 0, 'something can be added')
       await light.page.getByRole('button', { name: '打開頁面清單' }).tap()
       await light.page.getByRole('link', { name: '檔案', exact: true }).tap()
       await light.page.getByText('訂房確認').waitFor()
@@ -549,7 +523,7 @@ async function embedding() {
   const stay = await node('database', '住宿訂房', trip)
   const splitter = await node('app', '分帳小工具', trip)
   const food = await node('database', '餐廳口袋名單')
-  const fares = await node('sheet', '交通費試算')
+  const fares = await node('database', '交通費試算')
   const home = (await call<{ id: string }>(page, 'projects.create', { name: '家裡' })).id
   const { basis: homeBasis } = await call<{ basis: number }>(page, 'projects.get', { projectId: home })
   const shopping = await call<{ id: string }>(page, 'tree.create_node', {
@@ -558,7 +532,7 @@ async function embedding() {
   const embedded = [
     ['database', stay],
     ['database', food],
-    ['sheet', fares],
+    ['database', fares],
     ['app', splitter],
     ['database', shopping.id],
     ['database', food],

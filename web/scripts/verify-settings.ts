@@ -398,7 +398,7 @@ async function singleSignOn(port: number) {
     await others.locator('.usage-list summary', { hasText: '小布的讀書會' }).getByText('bob', { exact: true }).waitFor()
     await projectRow(page, '小安的帳本').click()
     const parts = mine.locator('details[open] dl')
-    await parts.getByText('內容（文件、試算表、資料庫）').waitFor()
+    await parts.getByText(/^內容（文件、.*資料庫）$/).waitFor()
     assert((await parts.getByText('終端機的工作資料夾').count()) === 0, 'what takes nothing is left out')
     const sizes = await mine.locator('.usage-size').allTextContents()
     assert(sizes.length >= 2 && sizes.every((s) => / (B|KB|MB)$/.test(s)), sizes.join())

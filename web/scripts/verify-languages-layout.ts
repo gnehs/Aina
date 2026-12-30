@@ -71,9 +71,8 @@ function look(width: number): { found: Finding[]; seenAny: boolean } {
   let texts = 0
   const seen = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
   /** What others draw, and what people wrote. */
-  const theirs = '.sheet-host, .doc-editor, .bn-editor, iframe, canvas, svg, .sr-only, .visually-hidden, pre, code'
-  // One with no words of ours is not what to look at: the place for toasts is always open and mostly empty, and
-  // a sheet has layers its maker draws.
+  const theirs = '.doc-editor, .bn-editor, iframe, canvas, svg, .sr-only, .visually-hidden, pre, code'
+  // One with no words of ours is not what to look at: the place for toasts is always open and mostly empty.
   const speaks = (el: Element) => {
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
     for (let n = walk.nextNode(); n; n = walk.nextNode())
@@ -154,7 +153,7 @@ function look(width: number): { found: Finding[]; seenAny: boolean } {
   // A strip of tabs or a table may move sideways. A page or a dialog that does is wider than it was made to be.
   const slides = (el: Element) => /auto|scroll/.test(getComputedStyle(el).overflowX)
   const ofTables = new Set<Element>()
-  for (const table of root.querySelectorAll('table, [role="grid"], .sheet-host'))
+  for (const table of root.querySelectorAll('table, [role="grid"]'))
     for (let at: Element | null = table; at; at = at.parentElement)
       if (slides(at)) {
         ofTables.add(at)
@@ -335,7 +334,7 @@ const layer = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="list
 /**
  * Presses each button of a screen, one after another, and looks at what that opens or unfolds. Their order is
  * the same in every language, and the data is thrown away. The sidebar is on every screen and pressed on one, and so
- * is the list of sections beside the settings. The toolbar inside a spreadsheet is its maker's.
+ * is the list of sections beside the settings.
  */
 async function pressEach(page: Page, l: Language, width: number, screen: string, go: () => Promise<void>) {
   const outside = [
@@ -343,7 +342,6 @@ async function pressEach(page: Page, l: Language, width: number, screen: string,
     ...(screen === 'settings-profile' || screen === 'project-general' ? [] : ['.settings-nav *']),
     // It archives the project at once, and every screen after it would be read-only.
     '.project-lifecycle > :first-child *',
-    '.sheet-host *',
   ]
   // The page behind the settings cannot be pressed.
   const within = (await page.locator('.settings[role="dialog"]').isVisible()) ? '.settings[role="dialog"] ' : ''
@@ -542,9 +540,7 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
   const page = await call<{ id: string }>(mine, 'tree.create_node', {
     ...{ projectId, basis, parentId: null, kind: 'doc', title: `Share ${width}` },
   })
-  const embeds = (['database', 'sheet', 'app'] as const).map(
-    (kind) => `![](aina://${kind}/${paths[kind]?.split('/').at(-1)})`,
-  )
+  const embeds = (['database', 'app'] as const).map((kind) => `![](aina://${kind}/${paths[kind]?.split('/').at(-1)})`)
   await call(mine, 'doc.insert_blocks', {
     ...{ projectId, nodeId: page.id, afterBlockId: null, markdown: embeds.join('\n\n') },
     basis: (await call<{ basis: number }>(mine, 'projects.get', { projectId })).basis,
@@ -556,7 +552,7 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
   if (!(await menu.isVisible())) await mine.getByRole('button', { name: t.details.title, exact: true }).first().click()
   await menu.click()
   await mine.getByRole('menuitem', { name: t.links.menu }).click()
-  // The three titles are the sample's, in quotes of the language: the first is enough to wait for.
+  // The titles are the sample's, in quotes of the language: the first is enough to wait for.
   await mine
     .getByRole('dialog')
     .getByRole('status')
@@ -699,7 +695,7 @@ const ofServer = new Set(
 )
 const ofAccount = (screen: string) => screen.startsWith('settings-') && !ofServer.has(screen)
 /** In this order: pressing the buttons of the database makes the tables that a calendar then offers to add. */
-const contents = /^(welcome-.*|doc|sheet|database|app|files|project|calendar|calendar-all)$/
+const contents = /^(welcome-.*|doc|database|app|files|project|calendar|calendar-all)$/
 /** The rows need nothing of each other. The longest is first. A screen that no other row takes is in the second. */
 const rows: readonly { readonly name: string; readonly run: (desk: Desk) => Promise<void> }[] = [
   { name: 'the contents of a project and the calendars', run: walk((screen) => contents.test(screen)) },
@@ -742,8 +738,10 @@ async function lookAt({ l, width, row, step }: Job, port: number) {
     for (const { id } of projects) {
       type Tree = { tree: { id: string; kind: string }[] }
       const { tree } = await call<Tree>(page, 'projects.get', { projectId: id })
-      const whole = tree.some((n) => n.kind === 'sheet')
-      for (const n of tree) paths[whole ? n.kind : `welcome-${n.kind}`] = `/p/${id}/n/${n.id}`
+      // The sample trip is the one with more than one doc.
+      const whole = tree.filter((n) => n.kind === 'doc').length > 1
+      for (const n of tree.filter((n) => n.kind !== 'sheet'))
+        paths[whole ? n.kind : `welcome-${n.kind}`] = `/p/${id}/n/${n.id}`
       if (whole) {
         const page = `/p/${id}`
         const more = {
@@ -758,7 +756,7 @@ async function lookAt({ l, width, row, step }: Job, port: number) {
         Object.assign(paths, { project: page, ...more })
       }
     }
-    assert(paths.doc && paths.database && paths.sheet && paths.app, 'the sample trip has one of each')
+    assert(paths.doc && paths.database && paths.app, 'the sample trip has one of each')
     // Its app is built from now on, and what is said of it differs until that is done.
     const [, , projectId, , nodeId] = paths.app.split('/')
     type Built = { building: boolean; versions: unknown[] }

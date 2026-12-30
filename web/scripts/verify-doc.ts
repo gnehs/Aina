@@ -15,7 +15,7 @@
  * Screenshots go to web/out/doc/, the chosen ones to docs/decisions/assets/doc-*.png. Exits non-zero
  * on any failed step or console error (CSP violations included).
  *
- *   bun run --cwd web verify     build, then check (runs after scripts/verify-sheet.ts)
+ *   bun run --cwd web verify     build, then check
  *   VERIFY_PORT=4000 bun scripts/verify-doc.ts    when the default port is taken
  */
 import { appendFileSync } from 'node:fs'
@@ -625,8 +625,8 @@ async function comeBackTo(port: number) {
   await step(ann.page, '離線時打的字不會默默不見，連沒開過的頁面都打不開也一樣，連線恢復後自動存好', async () => {
     const page = ann.page
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
-    const sheet = { projectId, basis, parentId: null, kind: 'sheet', title: '沒開過' }
-    const { id: unopened } = await call<{ id: string }>(page, 'tree.create_node', sheet)
+    const other = { projectId, basis, parentId: null, kind: 'database', title: '沒開過' }
+    const { id: unopened } = await call<{ id: string }>(page, 'tree.create_node', other)
     await page.reload()
     await caretAtEnd(page, '京都五天')
     await ann.context.setOffline(true)
@@ -642,7 +642,7 @@ async function comeBackTo(port: number) {
     const back = page.waitForResponse('**/api/actions/doc.put_blocks', { timeout: 2500 })
     await ann.context.setOffline(false)
     await back
-    await page.locator('.sheet-host[data-status="ready"]').waitFor({ timeout: 15000 })
+    await page.getByRole('grid', { name: '資料表格' }).waitFor({ timeout: 15000 })
     await call(page, 'tree.delete_node', {
       projectId,
       basis: (await call<{ basis: number }>(page, 'projects.get', { projectId })).basis,
@@ -749,10 +749,10 @@ async function twoBrowsers(port: number) {
   })
 }
 
-/** Someone else at the same doc or the same tab, a sheet in turns with it, a phone, and a long one. */
+/** Someone else at the same doc or the same tab, a phone, and a long one. */
 async function besides(port: number) {
   const { step, BASE, browser, ann, at, read, written } = await desk(port)
-  await step(ann.page, '同一份文件再一份，供換人、試算表、手機和量測的步驟用', written)
+  await step(ann.page, '同一份文件再一份，供換人、手機和量測的步驟用', written)
   const { projectId, docUrl } = at
   const { saves } = ann
 
@@ -876,119 +876,6 @@ async function besides(port: number) {
       } finally {
         await ming.close()
       }
-    },
-  )
-
-  await step(
-    ann.page,
-    '同一個分頁裡開過試算表再開文件、反過來也一樣：兩個都能編輯，文件的樣式不變，沒有 CSP 違規',
-    async () => {
-      const page = ann.page
-      const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
-      const sheet = await call<{ id: string }>(page, 'tree.create_node', {
-        projectId,
-        basis,
-        parentId: null,
-        kind: 'sheet',
-        title: '旅費',
-      })
-      const sheetUrl = `${BASE}/p/${projectId}/n/${sheet.id}`
-      const sidebar = page.getByRole('navigation', { name: '側邊欄' })
-      const docLook = () =>
-        page.evaluate(() => {
-          const props = ['font-family', 'font-size', 'font-weight', 'line-height', 'color', 'background-color']
-          const more = ['padding-top', 'padding-left', 'margin-top', 'border-top-width', 'border-top-style', 'display']
-          const selectors = [
-            '.doc-editor .bn-editor',
-            '.doc-editor h1',
-            '.doc-editor .bn-inline-content',
-            '.doc-editor [data-content-type="checkListItem"] input',
-            '.doc-editor table td',
-            '.doc-editor pre',
-            '.save-status',
-          ]
-          return selectors.map((sel) => {
-            const el = document.querySelector(sel)
-            if (!el) return `${sel}: missing`
-            const cs = getComputedStyle(el)
-            return `${sel}: ${[...props, ...more].map((p) => cs.getPropertyValue(p)).join(' | ')}`
-          })
-        })
-      const docReady = async () => {
-        await page.locator('.doc-editor .bn-editor').waitFor()
-        await page.locator('.doc-editor h1').waitFor()
-      }
-      const sheetReady = () =>
-        page.waitForFunction(
-          () =>
-            window.ainaSheet?.settled === true &&
-            !document.querySelector('.sheet-overlay') &&
-            document.getElementById('__editor___INTERNAL_EDITOR__DOCS_NORMAL') !== null &&
-            [...document.querySelectorAll('.sheet-host canvas')].some(
-              (c) => c.clientWidth > 200 && c.clientHeight > 200,
-            ),
-          null,
-          { timeout: 15000 },
-        )
-      const typeInDoc = async (words: string) => {
-        const n = saves.length
-        await caretAtEnd(page, '第二天去嵐山')
-        await page.keyboard.type(words)
-        await waitForSave(ann, n)
-        assert((await read()).markdown.includes(words), `the doc saved ${words}`)
-      }
-      const typeInSheet = async (a1: string, value: string) => {
-        await page.locator('.sheet-pane').scrollIntoViewIfNeeded()
-        const p = await page.evaluate((ref) => {
-          const range = window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange(ref)
-          const canvas = [...document.querySelectorAll('.sheet-host canvas')].sort(
-            (a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight,
-          )[0]
-          if (!range || !canvas) return null
-          const c = canvas.getBoundingClientRect()
-          const r = range.getCellRect()
-          return { x: c.left + r.left + r.width / 2, y: c.top + r.top + r.height / 2 }
-        }, a1)
-        assert(p, 'the sheet is on the page')
-        await page.mouse.click(p.x, p.y)
-        await page.waitForTimeout(80)
-        await page.keyboard.type(value, { delay: 15 })
-        await page.keyboard.press('Enter')
-        await sheetReady()
-        const r = await call<{ values: unknown[][] }>(page, 'sheet.read', { projectId, nodeId: sheet.id, range: a1 })
-        assert(r.values[0]?.[0] === value, `the sheet saved ${value} in ${a1}, got ${JSON.stringify(r.values)}`)
-      }
-      const csp: string[] = []
-      page.on('console', (m) => {
-        if (m.text().includes('CSP')) csp.push(m.text())
-      })
-
-      await page.goto(docUrl)
-      await docReady()
-      const alone = await docLook()
-      await sidebar.getByText('旅費', { exact: true }).click()
-      await sheetReady()
-      await typeInSheet('A1', '文件之後')
-      await sidebar.getByText('行程', { exact: true }).click()
-      await docReady()
-      const afterSheet = await docLook()
-      assert(JSON.stringify(afterSheet) === JSON.stringify(alone), `doc looks the same:\n${alone}\n${afterSheet}`)
-      await typeInDoc('（先文件後試算表）')
-
-      await page.goto(sheetUrl)
-      await sheetReady()
-      await typeInSheet('A2', '試算表先')
-      await sidebar.getByText('行程', { exact: true }).click()
-      await docReady()
-      const sheetFirst = await docLook()
-      assert(JSON.stringify(sheetFirst) === JSON.stringify(alone), `doc looks the same:\n${alone}\n${sheetFirst}`)
-      await typeInDoc('（先試算表後文件）')
-      await sidebar.getByText('旅費', { exact: true }).click()
-      await sheetReady()
-      await typeInSheet('A3', '再回來')
-      assert(csp.length === 0, `no CSP violations:\n${csp.join('\n')}`)
-      await page.goto(docUrl)
-      await docReady()
     },
   )
 

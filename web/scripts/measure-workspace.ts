@@ -38,7 +38,6 @@ const PROJECT = '京都旅行'
 /** The last one is never written in, so its picture on the project home stays as it was. */
 const DOCS = ['行程', '行李', '備忘']
 const BASES = ['花費', '店家']
-const SHEET = '預算'
 
 const browser = await chromium.launch({ args: ['--proxy-server=direct://'] })
 const cleanups: (() => unknown)[] = [() => browser.close()]
@@ -72,8 +71,6 @@ async function prepare({ name, root, port }: (typeof sides)[number]) {
     const rows = Array.from({ length: 40 }, (_, i) => ({ cells: { 名稱: `${title}的第 ${i + 1} 列` } }))
     await act(page, 'database.write_rows', { ...(await create('database', title)), rows })
   }
-  const values = Array.from({ length: 20 }, (_, r) => [`第 ${r + 1} 列`, r])
-  await act(page, 'sheet.edit_range', { ...(await create('sheet', SHEET)), range: 'A1:B20', values })
   await page.goto(`http://localhost:${port}/p/${projectId}/files`)
   await page
     .locator('input[type=file]')
@@ -98,10 +95,7 @@ const shows = (page: Page, press: string | null, wanted: Shown) =>
         const from = performance.now()
         const look = () => {
           const titled = title === null || document.querySelector('#page-title')?.textContent?.trim() === title
-          const text =
-            at === 'sheet'
-              ? String(window.ainaSheet?.api.getActiveWorkbook()?.getActiveSheet().getRange('A1').getValue() ?? '')
-              : (document.querySelector(at)?.textContent ?? '')
+          const text = document.querySelector(at)?.textContent ?? ''
           if (titled && text.includes(has)) return done(performance.now() - from)
           if (performance.now() - from > 15_000) return fail(new Error(`never: ${title} ${at} ${has}`))
           requestAnimationFrame(look)
@@ -158,11 +152,6 @@ async function round({ base, state, act, ids, fileId }: Awaited<ReturnType<typeo
       ...{ name: '資料庫', path: node(baseA), shown: database(baseA) },
       write: (page: Page, said: string) =>
         act(page, 'database.write_rows', { nodeId: ids[baseA], rows: [{ cells: { 名稱: said }, after: null }] }),
-    },
-    {
-      ...{ name: '試算表', path: node(SHEET), shown: { title: SHEET, at: 'sheet', has: '' } },
-      write: (page: Page, said: string) =>
-        act(page, 'sheet.edit_range', { nodeId: ids[SHEET], range: 'A1:A1', values: [[said]] }),
     },
     {
       ...{ name: '檔案庫', path: '/files', shown: { title: null, at: '.files', has: '收據' } },

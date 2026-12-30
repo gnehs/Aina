@@ -1,7 +1,7 @@
 /**
  * The sidebar of a wide screen can be put away, and the project's name in the title bar opens its list under
  * itself (docs/decisions/15-10). What only a browser can say: the content takes its full width in one step,
- * what fills it (sheet, timeline, terminal, the browser's picture) follows, Ctrl+\ goes where the focus is,
+ * what fills it (table, timeline, terminal, the browser's picture) follows, Ctrl+\ goes where the focus is,
  * and nothing done inside the panel closes it early.
  *
  * The terminal and the browser every project has (docs/decisions/84): no rows of the tree, reached from the rows
@@ -74,7 +74,7 @@ const { track, open, shot, measured, finish } = createScript({
 
 const name = '京都旅行'
 
-/** 小安 with a project that has a page of every kind that fills the content, in a server and a browser of its own. */
+/** 小安 with a project that has the pages that fill the content, in a server and a browser of its own. */
 async function desk(part: string, port: number, env: Record<string, string> = {}) {
   const step = track()
   const {
@@ -138,12 +138,12 @@ async function desk(part: string, port: number, env: Record<string, string> = {}
     return (await call<{ id: string }>(page, 'tree.create_node', { projectId, basis, parentId, kind, title })).id
   }
 
-  await step(page, `${part}：一個專案，五種頁面`, async () => {
+  await step(page, `${part}：一個專案，文件和資料庫`, async () => {
     await signUp(page, setup)
     projectId = (await call<{ id: string }>(page, 'projects.create', { name })).id
     await call(page, 'projects.create', { name: '新家裝潢' })
     nodes.doc = await create('doc', '行程')
-    nodes.sheet = await create('sheet', '預算')
+    nodes.budget = await create('database', '預算')
     nodes.database = await create('database', '訂位')
     nodes.child = await create('doc', '第一天', nodes.doc)
     await page.goto(at(nodes.doc))
@@ -388,8 +388,8 @@ async function putAway(port: number) {
     await until(`${what} goes back`, async () => Math.abs((await widthOf(selector)) - beside) <= 2)
   }
 
-  await step(page, '試算表和資料庫時間軸跟著寬度', async () => {
-    await resizes('試算表', '.main-scroll canvas', 'sheet')
+  await step(page, '資料庫的表格和時間軸跟著寬度', async () => {
+    await resizes('資料庫表格', '.db-scroll', 'budget')
     await page.goto(at(nodes.database ?? ''))
     const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
     await call(page, 'database.change_schema', {
@@ -536,7 +536,7 @@ async function inThePanel(port: number) {
     await until('the menus are gone', async () => (await page.getByRole('menu').count()) === 0)
     await panelStays('the row menu closed')
 
-    await nodeRow(nodes.sheet ?? '').focus()
+    await nodeRow(nodes.budget ?? '').focus()
     await page.keyboard.press('F2')
     const field = panel.getByRole('textbox')
     await field.waitFor()
@@ -548,25 +548,25 @@ async function inThePanel(port: number) {
     await cdp.send('Input.insertText', { text: '家' })
     await field.fill('旅費')
     await page.keyboard.press('Enter')
-    await nodeRow(nodes.sheet ?? '')
+    await nodeRow(nodes.budget ?? '')
       .getByText('旅費')
       .waitFor()
     await panelStays('renamed')
-    await nodeRow(nodes.sheet ?? '').focus()
+    await nodeRow(nodes.budget ?? '').focus()
     await page.keyboard.press('F2')
     await field.fill('不要這個')
     await page.keyboard.press('Escape')
     await field.waitFor({ state: 'detached' })
     await panelStays('Escape out of a name')
 
-    await nodeRow(nodes.sheet ?? '').click({ button: 'right' })
+    await nodeRow(nodes.budget ?? '').click({ button: 'right' })
     await page.getByRole('menuitem', { name: '換圖示' }).click()
     const picker = page.getByRole('dialog', { name: '選擇圖示' })
     await picker.getByRole('searchbox').fill('行李')
     // The search is applied a moment later; until then the icon stands in two of the groups.
     await picker.getByRole('group', { name: '搜尋結果' }).getByRole('option', { name: 'suitcase', exact: true }).click()
     await picker.waitFor({ state: 'hidden' })
-    await nodeRow(nodes.sheet ?? '')
+    await nodeRow(nodes.budget ?? '')
       .locator('svg[data-icon="suitcase"]')
       .waitFor()
     await panelStays('picked an icon')
@@ -593,7 +593,7 @@ async function inThePanel(port: number) {
         .evaluateAll((all) => all.map((e) => e.getAttribute('data-row-key')))
     const before = await order()
     const from = await nodeRow(nodes.database ?? '').boundingBox()
-    const to = await nodeRow(nodes.sheet ?? '').boundingBox()
+    const to = await nodeRow(nodes.budget ?? '').boundingBox()
     assert(from && to, 'rows to drag')
     await page.mouse.move(from.x + 60, from.y + from.height / 2)
     await page.mouse.down()
@@ -637,9 +637,9 @@ async function inThePanel(port: number) {
     await call(page, 'projects.retire', { projectId: other.id })
     await openPanel()
     await panel.getByText('已封存').waitFor()
-    await nodeRow(nodes.sheet ?? '').click()
+    await nodeRow(nodes.budget ?? '').click()
     await closed()
-    await page.waitForURL(at(nodes.sheet ?? ''))
+    await page.waitForURL(at(nodes.budget ?? ''))
   })
 }
 
