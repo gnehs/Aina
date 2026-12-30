@@ -35,6 +35,13 @@ export function newRowId(): string {
   return `row_${time}${random}`
 }
 
+/** One table. Without a name: the one its database started with. */
+export type Place = { readonly nodeId: NodeId; readonly table?: string }
+/** What an app is given of an answer. */
+export const resultOf = ({ title, table, columns, rows, total }: QueryResult): QueryResult => {
+  return { title, table, columns, rows, total }
+}
+
 export function createData(call: Call) {
   const basis = createBasis(call)
   const { seen, writeAtBasis, sawSheet, writeSheetAt } = basis
@@ -43,23 +50,19 @@ export function createData(call: Call) {
     rowIds: rows.map((r) => r.rowId),
   })
 
-  /** `name` left out: the table the database started with. */
+  async function read(at: Place, options: QueryOptions) {
+    const { value } = await call('database.query', { ...options, ...at })
+    seen(value.basis)
+    return value
+  }
+
   function table(nodeId: NodeId, name?: string): BackendTable {
-    const at = { nodeId, ...(name === undefined ? {} : { table: name }) }
-    const read = async (options: QueryOptions) => {
-      const { value } = await call('database.query', { ...options, ...at })
-      seen(value.basis)
-      return value
-    }
-    const query = async (options: QueryOptions = {}): Promise<QueryResult> => {
-      const { title, table, columns, rows, total } = await read(options)
-      return { title, table, columns, rows, total }
-    }
+    const at: Place = { nodeId, ...(name === undefined ? {} : { table: name }) }
     const send = ({ rows, deletes, addOptions }: TableWrite & WriteOptions, from?: number) =>
       writeAtBasis((basis) => call('database.write_rows', { ...at, basis, rows, deletes, addOptions }), from)
     const write = async (change: TableWrite & WriteOptions) => idsOf((await send(change)).value)
     return {
-      query,
+      query: async (options = {}) => resultOf(await read(at, options)),
       write,
       async addDoc(rowId, markdown) {
         const { value } = await writeAtBasis((basis) => call('database.add_doc', { nodeId, basis, rowId, markdown }))
@@ -79,7 +82,7 @@ export function createData(call: Call) {
         let unchanged: string | null = null
         for (let left = 3; left > 0; left--) {
           // Another read of the page can have come back before this one and be newer than the row it is about.
-          const { rows, basis } = await read({ rowIds: [rowId] })
+          const { rows, basis } = await read(at, { rowIds: [rowId] })
           const row = rows[0]
           if (!row) throw new ApiError({ code: 'not_found', message: text.rowDeleted })
           const now = JSON.stringify(row.cells)
@@ -154,5 +157,5 @@ export function createData(call: Call) {
       return value.unchanged ? { files: [], total: 0 } : { files: value.files, total: value.total }
     },
   }
-  return { ...data, table, database, basis }
+  return { ...data, table, database, read, basis }
 }

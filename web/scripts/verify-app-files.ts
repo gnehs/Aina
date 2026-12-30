@@ -477,13 +477,18 @@ try {
       await sdk.database(id).query()
       return rowId
     }, trips)
-    await act('database.write_rows', { nodeId: trips, rows: [{ rowId, cells: { 名稱: '嵐山' } }] })
     await app
       .getByLabel('檔案數')
       .filter({ hasText: /^[1-9]/ })
       .waitFor()
-    // The first may have been on its way already.
-    for (let i = 0; i < 2; i++) await tab.waitForResponse((r) => r.url().endsWith('/files.list_own'))
+    const before = await basis()
+    // The page looks at its files again once anything in the project changed.
+    const looked = tab.waitForResponse(
+      async (r) =>
+        r.url().endsWith('/files.list_own') && ((await r.json()) as { value: { basis: number } }).value.basis > before,
+    )
+    await act('database.write_rows', { nodeId: trips, rows: [{ rowId, cells: { 名稱: '嵐山' } }] })
+    await looked
     const said = await app.evaluate(
       ([id, rowId]) =>
         sdk

@@ -1,72 +1,28 @@
 /** What a page has seen and so may overwrite: the SDK as an app gets it, against a real server. */
 
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
-import { ainaJson } from '../../server/src/testing/aina-json'
-import {
-  checkout,
-  createNode,
-  overview,
-  publish,
-  type ServedWorld,
-  serveWorld,
-  visitor,
-} from '../../server/src/testing/apps'
-import { filesClient } from '../../server/src/testing/files'
-import { cleanupTempDirs } from '../../server/src/testing/tmp'
+import { type OpenPage, openPage } from './testing'
 
 setDefaultTimeout(30_000)
 
-let s: ServedWorld
-let sdk: typeof import('./index')
+let page: OpenPage
+let sdk: OpenPage['sdk']
 let ids: { trips: string; budget: string }
 /** 小安, in Aina herself. */
-let person: ReturnType<typeof filesClient>
-let upload: (name: string) => Promise<string>
-const real = globalThis.fetch
+let person: OpenPage['person']
+let upload: OpenPage['upload']
 
 beforeAll(async () => {
-  s = serveWorld()
-  const w = s.world
-  const ann = w.user('小安')
-  const project = await w.createProject(ann, '京都')
-  const agent = w.agent(ann, '寫的')
-  const make = (kind: string, title: string) => createNode(w, ann.session, project, kind, title)
-  const [trips, budget, app] = [await make('database', '行程'), await make('sheet', '預算'), await make('app', '甲')]
-  ids = { trips, budget }
-  const { folder } = await overview(w, ann.session, project, app)
-  const repo = await checkout(s, project, w.agentToken(agent))
-  repo.write({
-    [`${folder}/aina.json`]: ainaJson({ write: [trips, budget] }),
-    [`${folder}/src/main.tsx`]: 'document.title = "甲"',
-  })
-  expect((await repo.push()).out).toContain('建置成功')
-  const { versions } = await overview(w, ann.session, project, app)
-  await publish(w, ann, project, app, versions[0]?.buildId ?? null)
-  const { live } = await overview(w, ann.session, project, app)
-  const page = await visitor(s, w.login(ann.id)).open(live?.url ?? '')
-  person = filesClient(w, ann, project, s.site)
-  upload = async (name) => {
-    const started = await page.api('files.start_own_upload', { name, size: 1 })
-    const { value } = (await started.json()) as { value: { uploadId: string } }
-    const sent = await page.ask(`uploads/${value.uploadId}?offset=0`, { method: 'PUT', body: '1' })
-    return ((await sent.json()) as { value: { id: string } }).value.id
-  }
-  // All host.ts takes from the page it is in.
-  Object.assign(globalThis, {
-    document: { querySelector: () => ({ content: JSON.stringify(page.meta) }), visibilityState: 'visible' },
-    fetch: (path: string, init: RequestInit = {}) => {
-      const headers = new Headers(init.headers)
-      if (!headers.has('origin')) headers.set('origin', 'null')
-      return real(new URL(path, s.site), { ...init, headers })
-    },
-  })
-  sdk = await import('./index')
+  page = await openPage(async (make) => ({
+    trips: await make('database', '行程'),
+    budget: await make('sheet', '預算'),
+  }))
+  sdk = page.sdk
+  person = page.person
+  upload = page.upload
+  ids = { trips: page.ids.trips ?? '', budget: page.ids.budget ?? '' }
 })
-afterAll(async () => {
-  Object.assign(globalThis, { document: undefined, fetch: real })
-  await s.close()
-  cleanupTempDirs()
-})
+afterAll(() => page.close())
 
 const outcome = (work: Promise<unknown>) =>
   work.then(

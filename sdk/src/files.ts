@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
 import type { ChangeReceipt } from '../../server/src/registry'
-import { ApiError, call, sendPiece, toAinaError } from './client'
-import { page } from './page-data'
+import { ApiError, call, sendPiece } from './client'
+import { createShelf, type Question } from './live'
+import { page, poll } from './page-data'
 import { text } from './text'
-import type { AinaError, AppFiles, FileInfo, FilesState, ListOptions, UploadOptions } from './types'
+import type { AppFiles, FileInfo, FilesState, ListOptions, UploadOptions } from './types'
+import { useAnswer } from './use-answer'
 
 /** How many files are on their way at once. The rest of a large selection waits its turn here. */
 const parallel = 4
 /** After trouble, how long before each new try. A try that gets further starts the count again. */
 const waits = [1000, 2000, 4000, 8000, 15_000, 15_000, 15_000]
-const pollMs = 2000
 
 let running = 0
 const queue: (() => void)[] = []
@@ -44,11 +44,10 @@ async function write<T>(ids: readonly string[], sent: Promise<{ value: T; change
   return value
 }
 
-/** Those who show the list, told when this page changed it. */
-const watching = new Set<() => void>()
-const changed = () => {
-  for (const tell of watching) tell()
-}
+type Files = { readonly files: FileInfo[]; readonly total: number }
+const shelf = createShelf<Files>(poll)
+/** This page changed them. */
+const changed = shelf.refreshAll
 
 export const pause = (ms: number, signal: AbortSignal | undefined) =>
   new Promise<void>((resolve, reject) => {
@@ -158,50 +157,25 @@ export const files: AppFiles = {
   },
 }
 
-export function useFiles(options: ListOptions = {}): FilesState {
-  const [data, setData] = useState<{ files: FileInfo[]; total: number } | null>(null)
-  const [error, setError] = useState<AinaError | null>(null)
-  // A new object every render is the same question as long as it says the same.
-  const wanted = JSON.stringify(options)
-  useEffect(() => {
-    let stopped = false
-    let busy = false
-    let missed = false
-    let since: number | undefined
-    const load = async () => {
-      missed = busy
-      if (busy || stopped) return
-      busy = true
-      try {
-        const asked: ListOptions = JSON.parse(wanted)
-        const { value } = await call('files.list_own', { ...asked, ...(since !== undefined && { since }) })
-        if (stopped) return
-        since = value.basis
-        if (!value.unchanged) {
-          sawAll(value.files, value.basis)
-          setData({ files: value.files, total: value.total })
-        }
-        setError(null)
-      } catch (e) {
-        if (!stopped) setError(toAinaError(e))
-      } finally {
-        busy = false
-        if (missed) void load()
-      }
-    }
-    const poll = () => {
-      if (document.visibilityState === 'visible') void load()
-    }
-    const timer = setInterval(poll, pollMs)
-    document.addEventListener('visibilitychange', poll)
-    watching.add(load)
-    void load()
-    return () => {
-      stopped = true
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', poll)
-      watching.delete(load)
-    }
-  }, [wanted])
-  return { data, error, refresh: useCallback(changed, []) }
+const filesOf = (options: ListOptions): Question<Files> => {
+  const key = JSON.stringify(options)
+  return {
+    key,
+    // Files belong to no node, and the server says for itself whether there is anything new.
+    ofAll: true,
+    nodes: () => [],
+    async ask(since) {
+      const asked = JSON.parse(key) as ListOptions
+      const { value } = await call('files.list_own', { ...asked, ...(since !== null && { since }) })
+      if (value.unchanged) return { basis: value.basis, value: null }
+      sawAll(value.files, value.basis)
+      return { basis: value.basis, value: { files: value.files, total: value.total } }
+    },
+    shown: (said) => said,
+  }
 }
+
+export const useFiles = (options: ListOptions = {}): FilesState => ({
+  ...useAnswer<Files, Files>(shelf, filesOf(options)),
+  refresh: changed,
+})
