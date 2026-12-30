@@ -3,6 +3,7 @@
  * What the page may overwrite is not decided by what it shows: a write goes by what was read when it was asked for,
  * and someone else's newer change is refused as ever.
  */
+import { toAinaError } from './api-error'
 import type { Basis } from './basis'
 import type { Around, RowsWrite } from './data'
 import { newRowId } from './data'
@@ -115,6 +116,8 @@ export function createWrites({ now, writeAtBasis }: Basis, poll: Poll, shelf: Sh
         return done
       } catch (e) {
         settle(null)
+        // Whoever reads a row to change it does that again by itself.
+        if (from === undefined && toAinaError(e).code === 'conflict') shelf.again(nodeId)
         throw e
       }
     },

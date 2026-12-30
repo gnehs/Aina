@@ -303,6 +303,11 @@ export function createShelf<T, A>(poll: Poll) {
         if (e.idle) entries.delete(e.question.key)
         else e.read(clock)
       }),
+    /** What is shown of a node turned out to be behind. */
+    again: (nodeId: NodeId): void =>
+      each((e) => {
+        if (e.isOf(nodeId) && !e.idle) e.read()
+      }),
     /** Those that somebody shows. */
     shown: (): Entry<T, A>[] => [...entries.values()].filter((e) => !e.idle && e.said !== null),
     /** Shows a write before it is done. The function it returns says how that went. */

@@ -321,8 +321,10 @@ describe('what the page writes', () => {
     await until(() => cellsIn(part, rowId)?.名稱 === '蓋掉')
     expect(await done).toBe('conflict')
     expect(cellsIn(part, rowId)?.名稱).toBe('清水寺')
-    page.show(true)
+    // Read again right away and not at the next look, so that whoever pressed sees why before pressing once more.
+    const way = hold('api/apps.versions')
     await until(() => cellsIn(part, rowId)?.名稱 === '嵐山')
+    way.release()
     expect((await rowOf(rowId))?.名稱).toBe('嵐山')
   })
 
