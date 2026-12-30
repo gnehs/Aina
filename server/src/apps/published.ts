@@ -109,15 +109,15 @@ export const rowsCounted = 10_000
 
 /**
  * What is counted as data: one row of the history for each thing somebody would call one. The rest of what a
- * change writes comes along with these or arranges them (a file's version, a table's columns and views, the
- * order and the sizes of a sheet), and would make one file two and one new table five. Pages are left out for
- * the same reason: each is a change of its own already.
+ * change writes comes along with these or arranges them (a file's version, a table's columns and views), and
+ * would make one file two and one new table five. Pages are left out for the same reason: each is a change of
+ * its own already.
  */
 const dataTables = {
   /** A row of a database, which people count in rows. */
   rows: '_aina_db_rows',
-  /** A cell, a block of a doc and a file. Ten cells may well be one row to whoever filled them in. */
-  places: ['_aina_sheet_cells', '_aina_doc_blocks', libraryTables.files],
+  /** A block of a doc and a file. */
+  places: ['_aina_doc_blocks', libraryTables.files],
 } as const
 
 export type Amount = {
@@ -167,7 +167,7 @@ export function writesSince(store: ProjectStore, nodeId: NodeId, rev: number) {
     const { rows, all } = store.log.get<{ rows: number; all: number }>(
       `SELECT count(*) AS "all", count(iif(tbl = ?, 1, NULL)) AS rows FROM (
          SELECT r.tbl FROM json_each(?) AS c CROSS JOIN change_rows AS r ON r.change_id = c.value
-         WHERE r.tbl IN (?, ?, ?, ?) LIMIT ?
+         WHERE r.tbl IN (?, ?, ?) LIMIT ?
        )`,
       [dataTables.rows, ids, dataTables.rows, ...dataTables.places, rowsCounted + 1],
     ) ?? { rows: 0, all: 0 }

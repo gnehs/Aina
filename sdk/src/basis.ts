@@ -13,9 +13,6 @@ export type Watched = { readonly nodeIds?: readonly NodeId[]; readonly ifThere?:
 
 export type Written<T> = { value: T; change?: ChangeReceipt }
 
-/** As many as sheet.edit_range takes. */
-const ownKept = 1000
-
 /**
  * What one reader has seen and so may overwrite. A page has one for as long as it is open; the program of
  * a server has one for each request.
@@ -54,30 +51,6 @@ export function createBasis(call: Call) {
     return turn
   }
 
-  /**
-   * Of each sheet, the version its cells were last read at, and the versions this page wrote itself, which
-   * do not stand in its way. A cell is named by where it is, so reading something else since must not pass
-   * for having seen the rows that moved here.
-   */
-  const sheets = new Map<NodeId, { readonly at?: number; readonly own: readonly number[] }>()
-  const sawSheet = (id: NodeId, at: number) => void sheets.set(id, { at, own: sheets.get(id)?.own ?? [] })
-
-  const writeSheetAt = <T>(id: NodeId, write: (basis: number, own: number[]) => Promise<Written<T>>) =>
-    inLine(id, async (): Promise<T> => {
-      const now = await versions({ nodeIds: [id] })
-      const { at, own = [] } = sheets.get(id) ?? {}
-      const from = at === undefined || (now.changedAt[id] ?? 0) <= at ? now.basis : at
-      const { value, change } = await write(
-        from,
-        own.filter((rev) => rev > from),
-      )
-      const read = sheets.get(id)?.at
-      // Nobody wrote in between, so this page has now seen everything up to its own write.
-      const seen = change?.rev === from + 1 ? change.rev : from
-      sheets.set(id, { at: read === at ? seen : read, own: change ? [...own, change.rev].slice(-ownKept) : own })
-      return value
-    })
-
-  return { versions, seen, now: () => basis, writeAtBasis, inLine, sawSheet, writeSheetAt }
+  return { versions, seen, now: () => basis, writeAtBasis, inLine }
 }
 export type Basis = ReturnType<typeof createBasis>

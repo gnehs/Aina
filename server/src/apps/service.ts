@@ -499,7 +499,7 @@ export function createApps(deps: AppDeps) {
     const list: Exposed[] = []
     for (const id of new Set([...m.read, ...m.write])) {
       const n = view.findNode(id)
-      const kind = (['database', 'doc', 'sheet'] as const).find((k) => k === n?.kind)
+      const kind = (['database', 'doc'] as const).find((k) => k === n?.kind)
       if (n && kind) list.push({ kind, id, name: n.title })
     }
     if (m.files || deps.hasFolder(view, app)) list.push({ kind: 'own', id: 'own', name: t.access.ownFiles })

@@ -11,7 +11,7 @@ import { text } from './text'
 /** What one app may touch. Declared in its aina.json, so it is part of a build and changes only with one. */
 export type AppManifest = {
   readonly read: readonly NodeId[]
-  /** Databases and sheets it may change the rows and cells of. Reading them is included. */
+  /** Databases it may change the rows of. Reading them is included. */
   readonly write: readonly NodeId[]
   /** Whether it may list and open all of the project's file library, and not only its own folder. */
   readonly files: boolean
@@ -136,7 +136,7 @@ export type ClosedLevel = Exclude<AccessLevel, 'link'>
 
 /** Something of the project a version reads, as its owner is shown it before letting visitors in. */
 export type Exposed =
-  | { readonly kind: 'database' | 'doc' | 'sheet'; readonly id: NodeId; readonly name: string }
+  | { readonly kind: 'database' | 'doc'; readonly id: NodeId; readonly name: string }
   | { readonly kind: 'file'; readonly id: 'all'; readonly name: string }
   /** The files the app keeps in its own folder of the library. */
   | { readonly kind: 'own'; readonly id: 'own'; readonly name: string }

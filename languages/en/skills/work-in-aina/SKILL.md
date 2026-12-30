@@ -12,14 +12,13 @@ description: How to choose a kind of content, write reason, handle version confl
 | Text for people to read | A document | `read_doc`, `edit_doc`, `insert_doc` |
 | Notes on one entry of a database | The document of that row | `add_row_doc`, then read and write it like a document |
 | Records that all have the same fields, to filter, total or use in an app | A database | `list_tables`, `query_sql`, `write_rows`, `write_tables`, `change_view` |
-| Cells with formulas, in a layout a person arranged | A spreadsheet | `read_sheet`, `edit_sheet` |
 | Images, PDFs and any finished file | Files | `create_upload_url`, `get_download_url` |
 | One picture, such as a poster, a data card or a flowchart | Files | Read `draw-picture` first, then `draw_picture` |
-| Something that needs its own screen or controls | An app | Read `build-app` first |
+| Something that needs its own calculations, layout or controls | An app | Read `build-app` first |
 | Running programs, converting files, computing over a lot of data | The terminal | `run_command`, `read_file`, `write_file` |
 | Calling an external URL or running an app, on a schedule or when a notification arrives | An automation | `save_trigger`, `list_runs` |
 
-- For anything that looks like a table, consider a database first. If entries will be added one by one, or will need filtering or totals later, use a database. If the user asks for a spreadsheet by name, use a spreadsheet.
+- For anything that looks like a table, consider a database first. If entries will be added one by one, or will need filtering or totals later, use a database. If the user asks for a spreadsheet or Excel by name, still use a database; if they need a file, export the database as xlsx with `export_node`.
 - Before you start, look at the tree with `get_project`, then use `search` to see if the content already exists. If it does, change the original. Don’t make a new copy.
 - Put related data in different tables of one database, not in one database per table.
 - For data with dates (a schedule, deadlines), make it a calendar view with `change_view`. Views are shared by everyone: to show a different filter, add a view instead of changing one people use.
@@ -94,7 +93,7 @@ Only use `rename_project` and `set_project_icon` on the user’s own projects (w
 
 Only people can do these, and there are no tools for them: keep a draft project, open an app to others, add and change items in the password manager, paste a key or choose an item for an app, create a view link, roll back to a restore point, change members and roles, and allow sites and internal addresses. When you need one of these, tell the user exactly where to go and what to press.
 
-You can’t see which pages have a view link that lets people without an account read them. Those visitors can also read the pages under that page, and hidden columns, rows and tabs. Don’t rely on hiding for anything that shouldn’t get out. Ask the user where to put it.
+You can’t see which pages have a view link that lets people without an account read them. Those visitors can also read the pages under that page, and hidden columns and rows. Don’t rely on hiding for anything that shouldn’t get out. Ask the user where to put it.
 
 ## When something isn’t found or can’t be done
 

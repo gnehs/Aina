@@ -207,19 +207,6 @@ export type FilesState = {
   refresh: () => void
 }
 
-/** スプレッドシートのセル。書き込むとき、'='で始まる文字列は数式になり、nullはセルを空にします。 */
-export type SheetValue = string | number | boolean | null
-export type SheetTab = {
-  name: string
-  rows: number
-  columns: number
-  /**
-   * 内容のある範囲。例：'A1:D20'。シート全体が空ならnullです。最後に追加するには、この範囲のすぐ下の行に書き込みます。
-   * rowsを超えることはできません。
-   */
-  used: string | null
-}
-
 export type Me = {
   /** 共有リンクで開いたゲストにはアカウントがなく、idもnameもnullです。 */
   id: string | null
@@ -297,18 +284,6 @@ export interface Sdk {
    * ほかのidでは何も起きません。人がボタンを押したときに呼んでください。公開リンクの訪問者には本文がありません。
    */
   openDoc(id: NodeId): void
-  /** ひとまとまりのセルの値。rangeは'A1:D20'のように書きます。数式のセルでは、計算結果が返ります。 */
-  readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
-  /** どのシートがあり、それぞれどこまで使っているか。 */
-  sheetTabs(id: NodeId): Promise<SheetTab[]>
-  /**
-   * ひとまとまりのセルに書き込みます。valuesの行数と列数は、rangeと同じにしてください。スプレッドシートはaina.jsonのwriteに書く必要があります。
-   * 読み取ったあとに、ほかの人がこれらのセルを変更したか、行や列を挿入または削除していると、codeがconflictのAinaErrorを投げ、
-   * 何も書き込みません。読み取り直してから、どこに書くかを決めてください。
-   * ほかの人が変更したのが関係のないセルのときや、これらのセルをこのページ自身が書いたときは、そのまま書き込みを続けられます。
-   * 同じスプレッドシートへの同時の書き込みは、自動で順番に処理されます。
-   */
-  writeSheet(id: NodeId, tab: string, range: string, values: SheetValue[][]): Promise<void>
   /**
    * このアプリ専用のファイル。一覧、アップロード、名前の変更、削除ができます。
    * 共有リンクで開いたゲストは一覧しかできません。それにもオーナーの同意が必要で、同意がなければnot_foundになります。
@@ -422,9 +397,6 @@ export type BackendData = {
   database(id: NodeId): BackendDatabase
   sql: Sdk['sql']
   readDoc: Sdk['readDoc']
-  readSheet: Sdk['readSheet']
-  sheetTabs: Sdk['sheetTabs']
-  writeSheet: Sdk['writeSheet']
   /** aina.jsonに"files": trueが必要です。 */
   listFiles: Sdk['listFiles']
   /**

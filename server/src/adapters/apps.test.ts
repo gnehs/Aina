@@ -832,8 +832,6 @@ describe('what an app may do', () => {
       'files.rename',
       'files.start_own_upload',
       'files.upload',
-      'sheet.edit_range',
-      'sheet.read',
     ])
     for (const def of s.world.aina.registry.actions) {
       if (def.app === true) continue
@@ -1042,11 +1040,11 @@ describe('versions', () => {
   })
 })
 
-test('a document, a sheet and a file it declared are read through its own address', async () => {
+test('a document, a database and a file it declared are read through its own address', async () => {
   const w = s.world
   const p = await w.createProject(ann, '素材')
   const doc = await createNode(w, ann.session, p, 'doc', '說明')
-  const sheet = await createNode(w, ann.session, p, 'sheet', '預算')
+  const budget = await createNode(w, ann.session, p, 'database', '預算')
   const showing = await createNode(w, ann.session, p, 'app', '展示')
   const clock = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })).basis
   await w.ok(ann.session, 'doc.insert_blocks', {
@@ -1056,13 +1054,11 @@ test('a document, a sheet and a file it declared are read through its own addres
     afterBlockId: null,
     markdown: '第一天去清水寺',
   })
-  await w.ok(ann.session, 'sheet.edit_range', {
+  await w.ok(ann.session, 'database.write_rows', {
     projectId: p,
     basis: await clock(),
-    nodeId: sheet,
-    tab: '工作表1',
-    range: 'A1:B1',
-    values: [['機票', 12000]],
+    nodeId: budget,
+    rows: [{ cells: { 名稱: '機票' } }],
   })
   const files = filesClient(w, ann, p, s.site)
   const page = await files.upload('note.html', '<script>top.stolen = 1</script>')
@@ -1078,14 +1074,12 @@ test('a document, a sheet and a file it declared are read through its own addres
     return (await overview(w, ann.session, p, showing)).live?.url ?? ''
   }
 
-  const at = await declare({ read: [doc, sheet], files: true })
+  const at = await declare({ read: [doc, budget], files: true })
   const a = await loginOf(ann).open(at)
   const value = async (action: string, input: object) =>
     ((await (await a.api(action, input)).json()) as { value: Record<string, unknown> }).value
   expect((await value('doc.read', { nodeId: doc })).markdown).toContain('第一天去清水寺')
-  expect((await value('sheet.read', { nodeId: sheet, tab: '工作表1', range: 'A1:B1' })).values).toEqual([
-    ['機票', 12000],
-  ])
+  expect((await value('database.query', { nodeId: budget })).rows).toMatchObject([{ cells: { 名稱: '機票' } }])
   expect(await value('files.list', {})).toMatchObject({ total: 1, files: [{ id: page.id, name: 'note.html' }] })
   const url = a.fileUrl(page.id, page.version)
   const file = await s.fetch(url, { headers: says.asking })
@@ -1124,8 +1118,38 @@ test('a document, a sheet and a file it declared are read through its own addres
   expect((await s.fetch(url)).status).toBe(404)
   const less = await loginOf(ann).open(at)
   expect((await s.fetch(less.fileUrl(page.id, page.version))).status).toBe(404)
-  expect((await less.api('sheet.read', { nodeId: sheet })).status).toBe(404)
+  expect((await less.api('database.query', { nodeId: budget })).status).toBe(404)
   expect((await less.api('doc.read', { nodeId: doc })).status).toBe(200)
+})
+
+test('an app whose live version declares a node that is not there any more goes on with the rest', async () => {
+  const w = s.world
+  const p = await w.createProject(ann, '舊宣告')
+  const kept = await createNode(w, ann.session, p, 'database', '行程')
+  const gone = await createNode(w, ann.session, p, 'database', '預算')
+  const showing = await createNode(w, ann.session, p, 'app', '展示')
+  const clock = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })).basis
+  const clone = await checkout(s, p, w.agentToken(w.agent(ann, '舊宣告')))
+  const { folder } = await overview(w, ann.session, p, showing)
+  await clone.catchUp()
+  clone.write({ [`${folder}/aina.json`]: ainaJson({ write: [kept, gone] }) })
+  expect((await clone.push('宣告')).code).toBe(0)
+  const { versions } = await overview(w, ann.session, p, showing)
+  await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
+  await w.ok(ann.session, 'tree.delete_node', { projectId: p, basis: await clock(), nodeId: gone })
+
+  const seen = await overview(w, ann.session, p, showing)
+  expect(seen.access.exposes.map((x) => x.id)).not.toContain(gone)
+  const a = await loginOf(ann).open(seen.live?.url ?? '')
+  expect(a.status).toBe(200)
+  const written = await a.api('database.write_rows', {
+    nodeId: kept,
+    basis: await clock(),
+    rows: [{ cells: { 名稱: '清水寺' } }],
+  })
+  expect(written.status).toBe(200)
+  expect(await (await a.api('database.query', { nodeId: kept })).json()).toMatchObject({ value: { total: 1 } })
+  expect((await a.api('database.query', { nodeId: gone })).status).toBe(404)
 })
 
 describe('the tables of a database', () => {

@@ -19,18 +19,7 @@ const connection = z.strictObject({
 export const ConnectSchema = z.record(z.string(), connection).default({})
 
 /** `env` has these already, so no connection can be called one of them. */
-const taken = new Set([
-  'database',
-  'sql',
-  'readDoc',
-  'readSheet',
-  'sheetTabs',
-  'writeSheet',
-  'listFiles',
-  'readFile',
-  'me',
-  'then',
-])
+const taken = new Set(['database', 'sql', 'readDoc', 'listFiles', 'readFile', 'me', 'then'])
 const isName = (name: string) => /^[a-z][A-Za-z0-9_]{0,39}$/.test(name) && !taken.has(name) && !(name in {})
 
 const areFields = (names: readonly string[]) =>

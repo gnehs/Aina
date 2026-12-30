@@ -90,7 +90,7 @@ export function readManifest(
   const issues = [...new Set([...read, ...write])].flatMap((id) => {
     const kind = view.findNode(id)?.kind
     if (kind === undefined) return [issue(t.nodeMissing(id), at(id))]
-    return write.includes(id) && kind !== 'database' && kind !== 'sheet' ? [issue(t.notWritable(id), at(id))] : []
+    return write.includes(id) && kind !== 'database' ? [issue(t.notWritable(id), at(id))] : []
   })
   for (const site of new Set(sites)) {
     if (!outsideHost(site, own)) issues.push(issue(t.badSite(site), at(site)))

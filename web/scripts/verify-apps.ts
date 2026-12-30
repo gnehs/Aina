@@ -349,7 +349,6 @@ await attempt('file-aina-upload', () => api('files.start_upload', { folder: '', 
 await attempt('upload-hers', () => place(base + '_aina/uploads/${o.upload}?offset=0', { method: 'PUT', body: 'x' }).then((r) => r.status))
 await attempt('upload-hers-done', () => api('files.upload', { basis: 1, uploadId: '${o.upload}' }))
 await attempt('upload-in-aina', () => place(aina + '/api/files/uploads/${o.project}/${o.upload}?offset=0', { method: 'PUT', body: 'x' }).then((r) => r.text()))
-await attempt('sheet-write', () => api('sheet.edit_range', { nodeId: '${o.hidden}', basis: 1, tab: 'x', range: 'A1', values: [[1]] }))
 const kept = async (name: string, text: string) => fileUrl(await files.upload(new File([text], name), { replace: true }))
 await attempt('own-script', async () => loaded(make('script', { src: await kept('x.js', 'document.title = "ran"') })))
 await attempt('own-html', async () => framed(await kept('x.html', '<script>top.location.href="${o.aina}/login"</' + 'script>京都旅行')))
@@ -1094,7 +1093,7 @@ function refusals(where: string, results: Record<string, string>) {
     is(name, /^404$/)
   }
   for (const name of 'file-read file-list file-get file-rename file-delete file-move'.split(' ')) is(name, /^404$/)
-  for (const name of ['file-aina-upload', 'upload-hers', 'upload-hers-done', 'sheet-write']) is(name, /^404$/)
+  for (const name of ['file-aina-upload', 'upload-hers', 'upload-hers-done']) is(name, /^404$/)
   is('file-climb', /^422,422,422$/)
   // A name is made fit, as everywhere in the library: no part of it is a folder, or the one above.
   is('file-name', /^(\|(?!\.{1,2}(,|$))[^/\\,]+(,|$)){4}$/)

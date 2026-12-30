@@ -7,7 +7,7 @@ setDefaultTimeout(30_000)
 
 let page: OpenPage
 let sdk: OpenPage['sdk']
-let ids: { trips: string; budget: string }
+let ids: { trips: string }
 /** 小安, in Aina herself. */
 let person: OpenPage['person']
 let upload: OpenPage['upload']
@@ -15,12 +15,11 @@ let upload: OpenPage['upload']
 beforeAll(async () => {
   page = await openPage(async (make) => ({
     trips: await make('database', '行程'),
-    budget: await make('sheet', '預算'),
   }))
   sdk = page.sdk
   person = page.person
   upload = page.upload
-  ids = { trips: page.ids.trips ?? '', budget: page.ids.budget ?? '' }
+  ids = { trips: page.ids.trips ?? '' }
 })
 afterAll(() => page.close())
 
@@ -65,24 +64,32 @@ test('a file someone changed since it was listed is refused, whatever else was r
   expect((await sdk.files.list()).total).toBe(0)
 })
 
-test('cells of one sheet written at once, and again, do not stand in each other’s way', async () => {
-  const { budget } = ids
-  const tab = '工作表1'
-  await sdk.readSheet(budget, tab, 'A1:B2')
-  await Promise.all([sdk.writeSheet(budget, tab, 'A1', [[1]]), sdk.writeSheet(budget, tab, 'B1', [[2]])])
-  await sdk.writeSheet(budget, tab, 'A1', [[3]])
-  await sdk.writeSheet(budget, tab, 'B1', [[4]])
-  expect((await sdk.readSheet(budget, tab, 'A1:B1')).values).toEqual([[3, 4]])
+test('rows written at once, and again, do not stand in each other’s way', async () => {
+  const table = sdk.database(ids.trips)
+  const [a, b, c] = [
+    await table.insert({ 名稱: '甲' }),
+    await table.insert({ 名稱: '乙' }),
+    await table.insert({ 名稱: '丙' }),
+  ]
+  await table.query()
+  await Promise.all([table.update(a, { 名稱: '1' }), table.update(b, { 名稱: '2' })])
+  await table.update(a, { 名稱: '3' })
+  await table.update(b, { 名稱: '4' })
 
-  const theirs = (range: string, value: number) =>
-    person.write('sheet.edit_range', { nodeId: budget, tab, range, values: [[value]] })
-  // Someone changes a cell that has nothing to do with it: the page may go on without reading again.
-  await theirs('D9', 9)
-  for (const n of [5, 6, 7]) await sdk.writeSheet(budget, tab, 'A1', [[n]])
+  const theirs = (rowId: string, name: string) =>
+    person.write('database.write_rows', { nodeId: ids.trips, rows: [{ rowId, cells: { 名稱: name } }] })
+  // Someone changes a row that has nothing to do with it: the page may go on without reading again.
+  await theirs(c, '人改的')
+  await table.update(a, { 名稱: '5' })
   // And one of those it wrote itself: now it may not.
-  await theirs('A1', 100)
-  expect(await outcome(sdk.writeSheet(budget, tab, 'A1', [[8]]))).toBe('conflict')
-  await sdk.writeSheet(budget, tab, 'B1', [[8]])
-  expect((await sdk.readSheet(budget, tab, 'A1:B1')).values).toEqual([[100, 8]])
-  await sdk.writeSheet(budget, tab, 'A1', [[9]])
+  await theirs(a, '人蓋的')
+  expect(await outcome(table.update(a, { 名稱: '6' }))).toBe('conflict')
+  await table.update(b, { 名稱: '6' })
+  const { rows } = await table.query({ rowIds: [a, b, c] })
+  expect(Object.fromEntries(rows.map((r) => [r.rowId, r.cells.名稱]))).toEqual({
+    [a]: '人蓋的',
+    [b]: '6',
+    [c]: '人改的',
+  })
+  await table.update(a, { 名稱: '7' })
 })

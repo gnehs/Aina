@@ -28,14 +28,11 @@ function envOf(channel: Channel): Env {
     if (answer.kind !== 'value') throw failureOf(answer)
     return answer.value
   }
-  const { database, sql, readDoc, readSheet, sheetTabs, writeSheet, listFiles } = createData(ask as Call)
+  const { database, sql, readDoc, listFiles } = createData(ask as Call)
   const own: Record<string, unknown> = {
     database,
     sql,
     readDoc,
-    readSheet,
-    sheetTabs,
-    writeSheet,
     listFiles,
     readFile: async (file: { id: string; version?: number }): Promise<Response> => {
       // 0 names no version, as in `fileUrl`.

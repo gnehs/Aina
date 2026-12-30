@@ -94,9 +94,6 @@ const sdk: Sdk = {
   sql: page.sql,
   readDoc: page.readDoc,
   openDoc: showRowDoc,
-  readSheet: page.readSheet,
-  sheetTabs: page.sheetTabs,
-  writeSheet: page.writeSheet,
   files,
   listFiles: page.listFiles,
   fileUrl: (file, { download, size } = {}) =>
@@ -111,6 +108,6 @@ const sdk: Sdk = {
   useFiles,
 }
 
-export const { me, sql, readDoc, readSheet, sheetTabs, writeSheet, listFiles, fileUrl, api, apiUrl } = sdk
+export const { me, sql, readDoc, listFiles, fileUrl, api, apiUrl } = sdk
 export const { mapUrl, openDoc } = sdk
 export { database, files, links, newRowId, useFiles, useMap, useRows, watch, whenMap }

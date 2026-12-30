@@ -151,7 +151,7 @@ const words = {
     activateProject: '啟用草稿專案，或取消封存。',
     deleteProject: '網頁用：擁有者永久刪除一個已封存的專案，連同還原點。name 要和專案名稱相同。救不回來。',
     createNode:
-      '在專案的樹裡建立一個節點。kind：每一筆欄位都相同的資料用 database（看起來像表格的先考慮它），要公式或自己排版面用 sheet，給人讀的文字用 doc，要自己的畫面用 app。',
+      '在專案的樹裡建立一個節點。kind：每一筆欄位都相同的資料用 database（看起來像表格的先考慮它），給人讀的文字用 doc，要自己的計算、版面或畫面用 app。',
     renameNode: '改一個節點的標題。',
     setNodeIcon:
       '換一個節點的圖示。icon 是 Solar 圖示組的英文名稱，例如 home、map-point、suitcase；沒有那個名稱時會列出相近的。不能用 emoji。null 表示用種類的預設圖示。',
@@ -1376,12 +1376,11 @@ const words = {
 動手前先選對放哪裡：
 
 - 資料庫：每一筆欄位都相同的資料，例如名單、訂位、開銷、待辦、庫存。可以篩選、用 SQL 統計、讓幾張表互相關聯，也能用月曆、時間軸和圖庫看。APP 的資料也放這裡。
-- 試算表：格子之間要用公式互相計算，或版面要自己排，例如預算試算、報價單。
-- 文件：給人讀的文字。裡面可以嵌入試算表和資料庫。
+- 文件：給人讀的文字。裡面可以嵌入資料庫。
 - 檔案庫：圖片、PDF 和其他成品檔。海報、資料卡和流程圖可以用 draw_picture 畫，先讀 draw-picture。
-- APP：你寫的網頁，需要自己的畫面或操作時才做。
+- APP：你寫的網頁，需要自己的計算、版面或操作時才做。
 
-看起來像表格的內容先考慮資料庫。會一筆一筆增加，或之後要篩選、統計，就用資料庫。使用者只說「做個表格」時也這樣選，並告訴他你選了哪一種。他指名要試算表就用試算表。
+看起來像表格的內容先考慮資料庫。會一筆一筆增加，或之後要篩選、統計，就用資料庫。使用者只說「做個表格」時也這樣選，並告訴他你選了哪一種。他指名要試算表或 Excel 時也用資料庫，要檔案就用 export_node 把資料庫匯出成 xlsx。
 
 也可以跑終端機指令、操作瀏覽器、設定定時或收到通知時呼叫外部網址、執行 APP 的自動化。工具清單裡有的才能用。
 
@@ -1777,7 +1776,7 @@ ${lines}`,
       manifestJson: (message: string) => `aina.json 不是正確的 JSON：${message}`,
       manifestShape: (path: string, message: string) => `aina.json 的 ${path}：${message}`,
       nodeMissing: (id: string) => `這個專案沒有節點 ${id}，或你看不到它`,
-      notWritable: (id: string) => `只能寫入資料庫和試算表，${id} 兩種都不是。只要讀取就放在 read`,
+      notWritable: (id: string) => `只能寫入資料庫，${id} 不是。只要讀取就放在 read`,
       connect: {
         tooMany: (max: number) => `connect 最多 ${max} 個`,
         name: (name: string) =>

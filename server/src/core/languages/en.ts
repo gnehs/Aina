@@ -173,7 +173,7 @@ const words = {
     deleteProject:
       'For the web app: the owner permanently deletes an archived project, including its restore points. name has to match the project name. It can’t be recovered.',
     createNode:
-      'Create a node in a project’s tree. kind: use database for records that all have the same fields (consider it first for anything that looks like a table), sheet when you need formulas or your own layout, doc for text that people read, and app for something with its own screen.',
+      'Create a node in a project’s tree. kind: use database for records that all have the same fields (consider it first for anything that looks like a table), doc for text that people read, and app for something with its own calculations, layout or screen.',
     renameNode: 'Change a node’s title.',
     setNodeIcon:
       'Change a node’s icon. icon is the English name of an icon in the Solar set, such as home, map-point or suitcase. If the name doesn’t exist, similar ones are listed. Emoji aren’t allowed. null uses the default icon of its kind.',
@@ -1594,12 +1594,11 @@ const words = {
 Before you start, choose the right place:
 
 - Database: records that all have the same fields, such as lists of people, bookings, expenses, to-dos or inventory. You can filter them, get totals with SQL, link several tables to each other, and view them as a calendar, timeline or gallery. Data of apps goes here too.
-- Spreadsheet: when cells need formulas that use each other, or you need your own layout, such as a budget estimate or a quote.
-- Document: text for people to read. You can embed spreadsheets and databases in it.
+- Document: text for people to read. You can embed databases in it.
 - Files: images, PDFs and other finished files. Draw posters, data cards and flowcharts with draw_picture; read draw-picture first.
-- App: a web page you write. Only make one when it needs its own screen or controls.
+- App: a web page you write. Only make one when it needs its own calculations, layout or controls.
 
-For anything that looks like a table, consider a database first. If entries will be added one by one, or will need filtering or totals later, use a database. Choose this way too when the user only says “make a table”, and tell them which one you chose. If they ask for a spreadsheet by name, use a spreadsheet.
+For anything that looks like a table, consider a database first. If entries will be added one by one, or will need filtering or totals later, use a database. Choose this way too when the user only says “make a table”, and tell them which one you chose. If they ask for a spreadsheet or Excel by name, still use a database; if they need a file, export the database as xlsx with export_node.
 
 You can also run terminal commands, use a browser, call external URLs on a schedule or when a notification arrives, and run automations of apps. Only what’s in your list of tools is available.
 
@@ -2034,7 +2033,7 @@ ${lines}`,
       manifestShape: (path: string, message: string) => `${path} in aina.json: ${message}`,
       nodeMissing: (id: string) => `This project has no node ${id}, or you can’t see it`,
       notWritable: (id: string) =>
-        `Only databases and spreadsheets can be written to, and ${id} is neither. If you only read it, put it in read`,
+        `Only databases can be written to, and ${id} isn’t one. If you only read it, put it in read`,
       connect: {
         tooMany: (max: number) => `connect can have at most ${max}`,
         name: (name: string) =>

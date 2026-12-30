@@ -224,19 +224,6 @@ export type FilesState = {
   refresh: () => void
 }
 
-/** A cell in a spreadsheet. When you write, a string that starts with '=' is a formula, and null clears the cell. */
-export type SheetValue = string | number | boolean | null
-export type SheetTab = {
-  name: string
-  rows: number
-  columns: number
-  /**
-   * The range that has contents, such as 'A1:D20'. null if the whole tab is empty. To add at the end, write to the row
-   * right after it, but not past rows.
-   */
-  used: string | null
-}
-
 export type Me = {
   /** Visitors who open the app with its link have no account. Their id and name are both null. */
   id: string | null
@@ -321,18 +308,6 @@ export interface Sdk {
    * Visitors with a public link have no documents.
    */
   openDoc(id: NodeId): void
-  /** The values of a block of cells. range is like 'A1:D20'. For formulas, you get the calculated results. */
-  readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
-  /** Which tabs there are, and how far each one is used. */
-  sheetTabs(id: NodeId): Promise<SheetTab[]>
-  /**
-   * Writes a block of cells. values has to have as many rows and columns as range. The spreadsheet has to be in write in
-   * aina.json. If someone changed these cells after you read them, or inserted or deleted rows or columns, this throws an
-   * AinaError whose code is conflict and writes nothing. Read again, then decide where to write.
-   * You can keep writing if others only changed other cells, or if this page itself wrote these cells. Writes to the same
-   * spreadsheet at the same time are queued automatically.
-   */
-  writeSheet(id: NodeId, tab: string, range: string, values: SheetValue[][]): Promise<void>
   /**
    * This app’s own files: list, upload, rename and delete.
    * Visitors who open the app with its link can only list them, and only if the owner allowed it. Otherwise they get
@@ -458,9 +433,6 @@ export type BackendData = {
   database(id: NodeId): BackendDatabase
   sql: Sdk['sql']
   readDoc: Sdk['readDoc']
-  readSheet: Sdk['readSheet']
-  sheetTabs: Sdk['sheetTabs']
-  writeSheet: Sdk['writeSheet']
   /** aina.json needs "files": true. */
   listFiles: Sdk['listFiles']
   /**

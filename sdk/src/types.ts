@@ -198,16 +198,6 @@ export type FilesState = {
   refresh: () => void
 }
 
-/** 試算表的格子。寫入時 '=' 開頭的字串是公式，null 是清空。 */
-export type SheetValue = string | number | boolean | null
-export type SheetTab = {
-  name: string
-  rows: number
-  columns: number
-  /** 有內容的範圍，例如 'A1:D20'。整張空白時是 null。要加在最後面就寫到它的下一列，不能超過 rows。 */
-  used: string | null
-}
-
 export type Me = {
   /** 用公開連結打開的訪客沒有帳號，id 和 name 都是 null。 */
   id: string | null
@@ -284,16 +274,6 @@ export interface Sdk {
    * 要在人按下按鈕時呼叫。用公開連結打開的訪客沒有內文。
    */
   openDoc(id: NodeId): void
-  /** 一塊格子的值，range 例如 'A1:D20'。公式讀到的是算好的結果。 */
-  readSheet(id: NodeId, tab: string, range: string): Promise<{ values: SheetValue[][] }>
-  /** 有哪些工作表，各用到哪裡。 */
-  sheetTabs(id: NodeId): Promise<SheetTab[]>
-  /**
-   * 寫入一塊格子。values 的列數和欄數要和 range 一樣。試算表要寫在 aina.json 的 write。
-   * 讀取之後別人改過這些格子，或插入、刪除過列和欄，會丟出 code 是 conflict 的 AinaError，什麼都沒寫。這時重新讀取，再決定寫到哪裡。
-   * 別人改的是不相干的格子，或這些格子是這個頁面自己寫的，就能一直寫下去。同時寫同一張試算表會自動排隊。
-   */
-  writeSheet(id: NodeId, tab: string, range: string, values: SheetValue[][]): Promise<void>
   /**
    * 這個 APP 自己的檔案：列出、上傳、改名、刪除。
    * 用公開連結打開的訪客只能列出，而且要擁有者同意過，不然是 not_found。
@@ -393,9 +373,6 @@ export type BackendData = {
   database(id: NodeId): BackendDatabase
   sql: Sdk['sql']
   readDoc: Sdk['readDoc']
-  readSheet: Sdk['readSheet']
-  sheetTabs: Sdk['sheetTabs']
-  writeSheet: Sdk['writeSheet']
   /** aina.json 要有 "files": true。 */
   listFiles: Sdk['listFiles']
   /**

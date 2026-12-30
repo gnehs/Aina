@@ -880,8 +880,8 @@ describe('beside the rows it keeps', () => {
   })
 })
 
-describe('sheets', () => {
-  test('it writes a range of a sheet it declared, and an old position is refused', async ({
+describe('rows', () => {
+  test('it writes rows of a database it declared, and an old position is refused', async ({
     s,
     ann,
     bo,
@@ -891,8 +891,8 @@ describe('sheets', () => {
   }) => {
     const w = s.world
     const { app, files, project, agent, clock } = await setup(['甲'], {})
-    const budget = await createNode(w, ann.session, project, 'sheet', '預算')
-    const shown = await createNode(w, ann.session, project, 'sheet', '去年')
+    const budget = await createNode(w, ann.session, project, 'database', '預算')
+    const shown = await createNode(w, ann.session, project, 'database', '去年')
     const { folder } = await overview(w, ann.session, project, app.id)
     const repo = await checkout(s, project, w.agentToken(agent))
     repo.write({ [`${folder}/aina.json`]: ainaJson({ write: [budget], read: [shown] }) })
@@ -901,38 +901,33 @@ describe('sheets', () => {
     await publish(w, ann, project, app.id, versions[0]?.buildId ?? null)
 
     const p = await using(bo, app.url)
-    const tab = '工作表1'
-    const edit = (nodeId: string, basis: number, range: string, values: unknown[][]) =>
-      p.api('sheet.edit_range', { nodeId, basis, tab, range, values })
-    const read = async (range: string) =>
-      ((await p.api('sheet.read', { nodeId: budget, tab, range })).body.value as unknown as { values: unknown }).values
-    expect(
+    const edit = (nodeId: string, basis: number, row: { rowId?: string; cells: object }) =>
+      p.api('database.write_rows', { nodeId, basis, rows: [row] })
+    const read = async () =>
       (
-        await edit(budget, await clock(), 'A1:B2', [
-          ['機票', 100],
-          ['合計', '=B1*2'],
-        ])
-      ).status,
-    ).toBe(200)
-    expect(await read('A1:B2')).toEqual([
-      ['機票', 100],
-      ['合計', 200],
-    ])
+        (await p.api('database.query', { nodeId: budget })).body.value as unknown as {
+          rows: { rowId: string; cells: { 名稱: string } }[]
+        }
+      ).rows
+    expect((await edit(budget, await clock(), { cells: { 名稱: '機票' } })).status).toBe(200)
+    const rowId = (await read())[0]?.rowId ?? ''
 
     const seen = await clock()
-    await files.write('sheet.edit_structure', { nodeId: budget, tab, op: 'insert', at: '1', count: 1 })
-    expect((await edit(budget, seen, 'B1', [[999]])).status).toBe(409)
-    expect(await read('A2:B2')).toEqual([['機票', 100]])
+    await files.write('database.write_rows', { nodeId: budget, rows: [{ rowId, cells: { 名稱: '船票' } }] })
+    expect((await edit(budget, seen, { rowId, cells: { 名稱: '蓋掉' } })).status).toBe(409)
+    expect((await read()).map((r) => r.cells.名稱)).toEqual(['船票'])
 
-    const refused = await edit(shown, await clock(), 'A1', [[1]])
+    const refused = await edit(shown, await clock(), { cells: { 名稱: '甲' } })
     expect([refused.status, refused.body.error?.message]).toEqual([409, expect.stringContaining('沒有宣告要寫入')])
-    const other = await createNode(w, ann.session, project, 'sheet', '別的')
-    expect((await edit(other, await clock(), 'A1', [[1]])).status).toBe(404)
-    const structure = { nodeId: budget, basis: await clock(), tab, op: 'delete', at: '1' }
-    expect((await p.api('sheet.edit_structure', structure)).status).toBe(404)
+    const other = await createNode(w, ann.session, project, 'database', '別的')
+    expect((await edit(other, await clock(), { cells: { 名稱: '甲' } })).status).toBe(404)
+    expect((await p.api('database.query', { nodeId: other })).status).toBe(404)
+    const structure = { nodeId: budget, basis: await clock(), ops: [] }
+    expect((await p.api('database.change_schema', structure)).status).toBe(404)
     const viewer = await using(vi, app.url)
-    const byViewer = { nodeId: budget, basis: await clock(), tab, range: 'A1', values: [[1]] }
-    expect((await viewer.api('sheet.edit_range', byViewer)).status).toBe(403)
+    expect((await viewer.api('database.write_rows', { nodeId: budget, basis: await clock(), rows: [] })).status).toBe(
+      403,
+    )
   })
 })
 

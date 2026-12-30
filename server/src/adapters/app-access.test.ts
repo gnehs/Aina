@@ -38,7 +38,6 @@ let agent: TestAgent
 let project: ProjectId
 let trips: NodeId
 let doc: NodeId
-let sheet: NodeId
 let salaries: NodeId
 let page: NodeId
 let repo: Checkout
@@ -97,16 +96,14 @@ beforeAll(async () => {
   agent = w.agent(ann, '夥伴甲')
   trips = await createNode(w, ann.session, project, 'database', '行程')
   doc = await createNode(w, ann.session, project, 'doc', '說明')
-  sheet = await createNode(w, ann.session, project, 'sheet', '預算')
   salaries = await createNode(w, ann.session, project, 'database', '薪資')
   page = await createNode(w, ann.session, project, 'app', '行程地圖')
   await act('database.write_rows', { nodeId: trips, rows: [{ cells: { 名稱: '清水寺' } }] })
   await act('doc.insert_blocks', { nodeId: doc, afterBlockId: null, markdown: '第一天' })
-  await act('sheet.edit_range', { nodeId: sheet, tab: '工作表1', range: 'A1:B1', values: [[1, '=A1+1']] })
   repo = await checkout(s, project, w.agentToken(agent))
   folder = (await app()).folder
   await repo.git('pull', '-q', '--rebase')
-  live = (await release({ read: [doc, sheet], write: [trips], files: true, sites: [] })).live?.url ?? ''
+  live = (await release({ read: [doc], write: [trips], files: true, sites: [] })).live?.url ?? ''
 })
 afterAll(async () => {
   await s.close()
@@ -173,7 +170,6 @@ describe('someone who has the link', () => {
     const { live: now, access } = await app()
     expect(access.exposes).toEqual([
       { kind: 'doc', id: doc, name: '說明', added: false },
-      { kind: 'sheet', id: sheet, name: '預算', added: false },
       { kind: 'database', id: trips, name: '行程', added: false },
       { kind: 'own', id: 'own', name: '這個 APP 自己的檔案，包含之後加入的', added: false },
       { kind: 'file', id: 'all', name: '檔案庫的所有檔案，包含這個 APP 自己的資料夾和之後加入的', added: false },
@@ -211,7 +207,6 @@ describe('someone who has the link', () => {
       ['database.sql', { sql: 'SELECT * FROM "行程"' }, '清水寺'],
       ['database.tables', {}, '行程'],
       ['doc.read', { nodeId: doc }, '第一天'],
-      ['sheet.read', { nodeId: sheet, tab: '工作表1', range: 'A1:B1' }, '2'],
       ['files.list', {}, '地圖.txt'],
       ['files.list_own', {}, '"files":[]'],
       ['apps.versions', { nodeIds: [trips] }, trips],
@@ -318,7 +313,7 @@ describe('someone who has the link', () => {
 
   test('a version that declares more shows them no more until the owner has seen it', async () => {
     const link = await linkTo()
-    const more = await release({ read: [doc, sheet, salaries], write: [trips], files: true, sites: [] })
+    const more = await release({ read: [doc, salaries], write: [trips], files: true, sites: [] })
     expect(more.access).toMatchObject({ level: 'link', asksForMore: true })
     expect(more.access.exposes.filter((x) => x.added).map((x) => x.name)).toEqual(['薪資'])
     const v = await anyone().open(link)
@@ -331,7 +326,7 @@ describe('someone who has the link', () => {
     // Kept from AI partners is kept from them.
     s.world.hide(ann, project, salaries)
     expect((await v.api('database.query', { nodeId: salaries })).status).toBe(404)
-    await release({ read: [doc, sheet], write: [trips], files: true, sites: [] })
+    await release({ read: [doc], write: [trips], files: true, sites: [] })
     expect((await app()).access.asksForMore).toBe(false)
   })
 
@@ -345,7 +340,7 @@ describe('someone who has the link', () => {
       expect(access.exposes.filter((x) => x.added).map((x) => x.id)).toEqual([pay])
     }
     const pay = await createNode(s.world, ann.session, project, 'database', '獎金')
-    await release({ read: [doc, sheet, pay], write: [trips], files: true, sites: [] })
+    await release({ read: [doc, pay], write: [trips], files: true, sites: [] })
     await open('private')
     const { id: pointId } = await run<{ id: string }>('timemachine.create_restore_point')
     await act('tree.delete_node', { nodeId: pay })
@@ -365,7 +360,7 @@ describe('someone who has the link', () => {
     await act('tree.delete_node', { nodeId: pay })
     await run('timemachine.rewind', { pointId })
     await shut('rewind')
-    await release({ read: [doc, sheet], write: [trips], files: true, sites: [] })
+    await release({ read: [doc], write: [trips], files: true, sites: [] })
   })
 
   test('gets a file as it is now, and no version from before', async () => {
@@ -389,11 +384,11 @@ describe('someone who has the link', () => {
     const file = await filesClient(s.world, ann, project, s.site).upload('祕密.txt', '不給看')
     const before = await anyone().open(link)
     expect((await s.fetch(before.fileUrl(file.id, file.version))).status).toBe(200)
-    await release({ read: [doc, sheet], write: [trips], files: false, sites: [] })
+    await release({ read: [doc], write: [trips], files: false, sites: [] })
     const v = await anyone().open(link)
     expect((await v.api('files.list', {})).status).toBe(404)
     for (const page of [before, v]) expect((await s.fetch(page.fileUrl(file.id, file.version))).status).toBe(404)
-    await release({ read: [doc, sheet], write: [trips], files: true, sites: [] })
+    await release({ read: [doc], write: [trips], files: true, sites: [] })
   })
 
   test('opens it with everybody else at the same address, and all of them keep looking at it', async () => {
@@ -532,7 +527,7 @@ test('what visitors may reach is named one by one, and each thing only when the 
     { kind: 'doc', id: doc, name: '說明' },
     { kind: 'file', id: 'all', name: '檔案庫' },
   ])
-  const scope = visitorScope(project, page, { read: [doc, sheet], write: [trips], files: true, sites: [] }, agreed)
+  const scope = visitorScope(project, page, { read: [doc, salaries], write: [trips], files: true, sites: [] }, agreed)
   // Whoever gives an app more to reach finds out here whether visitors get it. They do not by themselves.
   expect(scope).toStrictEqual({
     project,

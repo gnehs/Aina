@@ -28,8 +28,8 @@ const script = createScript({
 /** 1×1, red. */
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
 
-const source = (n: { trips: string; places: string; doc: string; sheet: string; hidden: string }) => `
-import { database, fileUrl, links, listFiles, me, openDoc, readDoc, readSheet, sql, useRows, watch } from '@aina/sdk'
+const source = (n: { trips: string; places: string; doc: string; hidden: string }) => `
+import { database, fileUrl, links, listFiles, me, openDoc, readDoc, sql, useRows, watch } from '@aina/sdk'
 import '@aina/sdk/style.css'
 import { Gallery, Image as Picture } from '@aina/ui'
 import { useState } from 'react'
@@ -85,7 +85,6 @@ async function all() {
   })
   stop(); stopWatch()
   await check('doc', async () => (await readDoc('${n.doc}')).markdown.trim())
-  await check('sheet', async () => (await readSheet('${n.sheet}', '工作表1', 'A1:B1')).values)
   await check('files', async () => (await listFiles()).files.map((f) => f.name).sort())
   const { files } = await listFiles({ query: 'red' })
   await check('file-picture', () => pixel(fileUrl(files[0]!)))
@@ -196,7 +195,7 @@ try {
     assert(status === 200, `upload: ${status}`)
   }
 
-  await script.step(page, '準備：兩個有關聯的資料庫、文件、試算表、檔案，和一個用到全部的 APP', async () => {
+  await script.step(page, '準備：兩個有關聯的資料庫、文件、檔案，和一個用到全部的 APP', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
@@ -210,7 +209,6 @@ try {
     const places = await create('database', '地點')
     const hidden = await create('database', '薪資')
     const doc = await create('doc', '說明')
-    const sheet = await create('sheet', '預算表')
     await act('database.write_rows', { nodeId: places, rows: [{ cells: { 名稱: '京都' } }] })
     const ops = [
       { op: 'add', name: '預算', type: 'number' },
@@ -219,7 +217,6 @@ try {
     await act('database.change_schema', { nodeId: trips, ops })
     await act('database.write_rows', { nodeId: trips, rows: [{ cells: { 名稱: '清水寺' } }] })
     await act('doc.insert_blocks', { nodeId: doc, afterBlockId: null, markdown: '第一天' })
-    await act('sheet.edit_range', { nodeId: sheet, tab: '工作表1', range: 'A1:B1', values: [['機票', 12000]] })
     await upload('red.png', PNG)
     await upload('note.txt', Buffer.from('檔案庫的字').toString('base64'))
 
@@ -239,8 +236,8 @@ try {
       mkdirSync(dirname(join(clone, folder, path)), { recursive: true })
       writeFileSync(join(clone, folder, path), body)
     }
-    put('aina.json', ainaJson({ read: [places, doc, sheet], write: [trips], files: true }))
-    put('src/main.tsx', source({ trips, places, doc, sheet, hidden }))
+    put('aina.json', ainaJson({ read: [places, doc], write: [trips], files: true }))
+    put('src/main.tsx', source({ trips, places, doc, hidden }))
     put('src/紅.png', Buffer.from(PNG, 'base64'))
     await run(clone, ['add', '-A'])
     await run(clone, ['commit', '-qm', '用到全部'])
@@ -298,7 +295,6 @@ try {
         write: ['乙', '清水寺', '甲'],
         remove: ['清水寺'],
         doc: '第一天',
-        sheet: [['機票', 12000]],
         files: ['note.txt', 'red.png'],
         'file-picture': '255,0,0',
         'own-picture': '255,0,0',

@@ -1205,19 +1205,11 @@ describe('the restore point before an app goes live', () => {
     const two = { count: 201, more: false, unit: 'rows' } as const
     expect(await amounts()).toEqual([3, two, two])
 
-    // Cells and paragraphs are not what people call rows of data.
-    await write('sheet', '預算', 'sheet.edit_range', {
-      range: 'A1:B3',
-      values: [
-        [1, 2],
-        [3, 4],
-        [5, 6],
-      ],
-    })
+    // Paragraphs and files are not what people call rows of data.
     await write('doc', '筆記', 'doc.insert_blocks', { afterBlockId: null, markdown: '一\n\n二\n\n三' })
     putFiles(s.world, ann, project, (i) => ({ name: `${i}.txt` }), 5)
-    const all = { count: 201 + 6 + 3 + 5, more: false, unit: 'places' } as const
-    expect(await amounts()).toEqual([8, all, all])
+    const all = { count: 201 + 3 + 5, more: false, unit: 'places' } as const
+    expect(await amounts()).toEqual([6, all, all])
   })
 
   test('counts no more than ten thousand of what one change wrote', async ({ push, note, offer, store }) => {

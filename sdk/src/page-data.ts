@@ -12,7 +12,7 @@ import { createWrites } from './writes'
 const telling: Call = async (action, input) => {
   const done = await call(action, input)
   const { change } = done
-  if (change && (action === 'sheet.edit_range' || action === 'database.add_doc') && 'nodeId' in input) {
+  if (change && action === 'database.add_doc' && 'nodeId' in input) {
     poll.wrote(String(input.nodeId), change.rev)
   }
   return done

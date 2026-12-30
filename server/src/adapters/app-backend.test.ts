@@ -66,7 +66,7 @@ let agent: TestAgent
 let project: ProjectId
 let trips: NodeId
 let secret: NodeId
-let budget: NodeId
+let notes: NodeId
 let page: NodeId
 let plain: NodeId
 let repo: Checkout
@@ -108,10 +108,7 @@ export default {
         await code(env.weather.fetch('/after'))
         return new Response('做完了')
       }
-      case '/api/sheet': {
-        const sheets = await env.sheetTabs('${budget}')
-        return Response.json({ did: await code(env.writeSheet('${budget}', sheets[0].name, 'A1', [[q.get('value')]])) })
-      }
+      case '/api/page': return Response.json({ did: await code(env.database('${notes}').addDoc(q.get('row'), q.get('value'))) })
       case '/api/wait': {
         const got = await new Promise((r) => waiting.push(r))
         if (q.get('throw')) throw new Error(got)
@@ -169,10 +166,24 @@ const rowsNamed = async (name: string) => {
   })
   return rows.filter((r) => r.cells.名稱 === name).length
 }
-const cellA1 = async () => {
-  const at = { projectId: project, nodeId: budget, range: 'A1' }
-  return (await s.world.ok<{ values: unknown[][] }>(ann.session, 'sheet.read', at)).values[0]?.[0]
+/** A row with no document yet, to be given one: that is parsed in a process of its own before it is written. */
+const newRow = async () => {
+  const input = { projectId: project, basis: await clock(), nodeId: notes, rows: [{ cells: {} }] }
+  return (
+    (await s.world.ok<{ rows: { rowId: string }[] }>(ann.session, 'database.write_rows', input)).rows[0]?.rowId ?? ''
+  )
 }
+/** What the document of that row says; null: it has none. */
+const pageOf = async (rowId: string) => {
+  const at = { projectId: project, nodeId: notes, rowIds: [rowId] }
+  const { rows } = await s.world.ok<{ rows: { docId?: string | null }[] }>(ann.session, 'database.query', at)
+  const docId = rows[0]?.docId
+  if (!docId) return null
+  const read = { projectId: project, nodeId: docId }
+  return (await s.world.ok<{ markdown: string }>(ann.session, 'doc.read', read)).markdown.trim()
+}
+const addPage = (of: OpenedApp, row: string, value: string) =>
+  api(of, `api/page?${new URLSearchParams({ row, value })}`, { method: 'POST' })
 const until = async (holds: () => boolean) => {
   for (let n = 0; !holds(); n++) {
     if (n > 500) throw new Error('it never happened')
@@ -223,7 +234,7 @@ beforeAll(async () => {
   agent = w.agent(ann, '小幫手')
   trips = await createNode(w, ann.session, project, 'database', '行程')
   secret = await createNode(w, ann.session, project, 'database', '薪資')
-  budget = await createNode(w, ann.session, project, 'sheet', '預算')
+  notes = await createNode(w, ann.session, project, 'database', '筆記')
   page = await createNode(w, ann.session, project, 'app', '行程地圖')
   plain = await createNode(w, ann.session, project, 'app', '沒後端')
   repo = await checkout(s, project, w.agentToken(agent))
@@ -231,7 +242,7 @@ beforeAll(async () => {
   const other = await overview(w, ann.session, project, plain)
   await write({ [`${other.folder}/src/main.tsx`]: "document.title = '無'" }, plain)
   app = await write({
-    [`${app.folder}/aina.json`]: ainaJson({ write: [trips, budget] }),
+    [`${app.folder}/aina.json`]: ainaJson({ write: [trips, notes] }),
     [`${app.folder}/src/main.tsx`]: "document.title = '一'",
     [`${app.folder}/server/index.ts`]: program(),
   })
@@ -663,7 +674,7 @@ describe('when something changes', () => {
     go.resolve()
     expect(await json(answer)).toEqual({ before: 'done', after: 'done' })
     expect(mine().map((u) => String(u.build))).toEqual([String(less.versions[0]?.buildId)])
-    await write({ [declares]: ainaJson({ write: [trips, budget] }) })
+    await write({ [declares]: ainaJson({ write: [trips, notes] }) })
     await goLive(first?.buildId)
   })
 
@@ -798,7 +809,8 @@ describe('an agent that tries the live version out, in the middle of a request',
     const tab = await openTab(agent)
     expect((await fromTab(tab, 'api/work', 'POST'))?.text).toBe('做完了')
     expect(await rowsNamed('之後')).toBe(1)
-    expect((await fromTab(tab, 'api/sheet?value=1', 'POST'))?.text).toBe('{"did":"done"}')
+    const row = await newRow()
+    expect((await fromTab(tab, `api/page?row=${row}&value=1`, 'POST'))?.text).toBe('{"did":"done"}')
   })
 
   const logs = async () => {
@@ -1101,30 +1113,32 @@ describe('an agent that tries the live version out, in the middle of a request',
       expect(await rowsNamed('之後')).toBe(before)
     })
 
-    test(`${what} while a sheet is worked out: it is not written`, async () => {
+    test(`${what} while a page is parsed: it is not written`, async () => {
       const by = s.world.agent(ann, what)
       const tab = await openTab(by)
-      await fromTab(tab, 'api/sheet?value=before', 'POST')
+      const [first, second] = [await newRow(), await newRow()]
+      await fromTab(tab, `api/page?row=${first}&value=before`, 'POST')
       backend.asked.length = 0
-      backend.onAsk = (asked) => asked === 'sheet.edit_range' && take(by)
-      await fromTab(tab, `api/sheet?value=${encodeURIComponent(what)}`, 'POST')
-      await until(() => askedFor('sheet.edit_range').length > 0)
-      expect(askedFor('sheet.edit_range')).toEqual([{ what: 'sheet.edit_range', code }])
-      expect(await cellA1()).toBe('before')
+      backend.onAsk = (asked) => asked === 'database.add_doc' && take(by)
+      await fromTab(tab, `api/page?row=${second}&value=after`, 'POST')
+      await until(() => askedFor('database.add_doc').length > 0)
+      expect(askedFor('database.add_doc')).toEqual([{ what: 'database.add_doc', code }])
+      expect([await pageOf(first), await pageOf(second)]).toEqual(['before', null])
     })
 
-    test(`${what} while a sheet is worked out for the page itself: it is not written`, async () => {
+    test(`${what} while a page is parsed for the app’s page itself: it is not written`, async () => {
       const by = s.world.agent(ann, what)
       const tab = await openTab(by)
-      const write = async (value: string) => {
-        const input = { basis: await clock(), nodeId: budget, range: 'A1', values: [[value]] }
-        const at = { path: '/_aina/api/sheet.edit_range', method: 'POST' }
+      const write = async (rowId: string) => {
+        const input = { basis: await clock(), nodeId: notes, rowId, markdown: '頁面寫的' }
+        const at = { path: '/_aina/api/database.add_doc', method: 'POST' }
         return JSON.parse((await browser.ask(tab, at, JSON.stringify(input)))?.text ?? '')
       }
-      expect(await write('頁面寫的')).toMatchObject({ ok: true })
+      const [first, second] = [await newRow(), await newRow()]
+      expect(await write(first)).toMatchObject({ ok: true })
       inNextWrite(s.world.aina.gate, () => take(by))
-      expect(await write(what)).toMatchObject({ ok: false, error: { code } })
-      expect(await cellA1()).toBe('頁面寫的')
+      expect(await write(second)).toMatchObject({ ok: false, error: { code } })
+      expect([await pageOf(first), await pageOf(second)]).toEqual(['頁面寫的', null])
     })
   }
 })
@@ -1132,16 +1146,17 @@ describe('an agent that tries the live version out, in the middle of a request',
 test('what a person’s page began to write is written, though they log out or an agent’s tab is taken over', async () => {
   const secret = s.world.login(ann.id)
   const of = await visitor(s, secret).open(live)
+  const row = await newRow()
   inNextWrite(s.world.aina.gate, () => {
     s.world.aina.aina.setBrowserState(agent.id, project, 'human')
     const { actor } = sessionFromLogin(s.world.aina.aina, secret, { kind: 'web' }) ?? {}
     if (actor?.kind === 'human') s.world.aina.aina.deleteLogin(actor.loginId)
   })
-  const input = { basis: await clock(), nodeId: budget, range: 'A1', values: [['小安寫的']] }
-  const res = await api(of, '_aina/api/sheet.edit_range', { method: 'POST', body: JSON.stringify(input) })
+  const input = { basis: await clock(), nodeId: notes, rowId: row, markdown: '小安寫的' }
+  const res = await api(of, '_aina/api/database.add_doc', { method: 'POST', body: JSON.stringify(input) })
   s.world.aina.aina.setBrowserState(agent.id, project, 'on')
   expect([res.status, await json(res)]).toMatchObject([200, { ok: true }])
-  expect(await cellA1()).toBe('小安寫的')
+  expect(await pageOf(row)).toBe('小安寫的')
   expect((await api(of, '_aina/me')).status).toBe(401)
 })
 
@@ -1192,19 +1207,19 @@ describe('a rewind', () => {
   })
 
   test('what they had already begun to write is not written after it', async () => {
+    const row = await newRow()
     const id = await point()
-    const before = await cellA1()
     let rewinding: Promise<unknown> | null = null
-    // While the formulas are worked out, which takes a process of its own.
+    // While what it says is parsed, which takes a process of its own.
     backend.onAsk = (asked) => {
-      if (asked !== 'sheet.edit_range') return
+      if (asked !== 'database.add_doc') return
       rewinding ??= s.world.ok(ann.session, 'timemachine.rewind', { projectId: project, pointId: id })
     }
-    await (await api(await open(ann), 'api/sheet?value=late', { method: 'POST' })).text()
-    await until(() => askedFor('sheet.edit_range').length > 0)
+    await (await addPage(await open(ann), row, 'late')).text()
+    await until(() => askedFor('database.add_doc').length > 0)
     await rewinding
-    expect(askedFor('sheet.edit_range')).toEqual([{ what: 'sheet.edit_range', code: 'not_found' }])
-    expect(await cellA1()).toBe(before)
+    expect(askedFor('database.add_doc')).toEqual([{ what: 'database.add_doc', code: 'not_found' }])
+    expect(await pageOf(row)).toBeNull()
   })
 
   test('does nothing when it is not certain that they have', async () => {

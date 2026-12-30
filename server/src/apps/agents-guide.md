@@ -2,7 +2,7 @@
 
 Aina 專案裡的 APP。每個 `apps/<名稱>/` 是一個 APP，對應樹上一個「APP」節點。`git push` 到 main 之後，平台自動建成靜態檔，建置成功就上線，正在用的人會換到新版。有幾種版本要專案擁有者自己按上線，push 的輸出會寫原因。
 
-畫面是靜態檔。要用金鑰連別的服務、登入別的網站等情況才寫伺服器端程式，見「後端」。資料放在 Aina 的資料庫和試算表，檔案放在這個 APP 自己的資料夾，用 `@aina/sdk` 讀寫。文件只能讀。
+畫面是靜態檔。要用金鑰連別的服務、登入別的網站等情況才寫伺服器端程式，見「後端」。資料放在 Aina 的資料庫，檔案放在這個 APP 自己的資料夾，用 `@aina/sdk` 讀寫。文件只能讀。
 
 **動手前先用 MCP 的 `read_skill` 讀 `build-app`。** 步驟、範例和除錯在那裡，跟著 Aina 的版本更新。這個檔案和 `types/` 停在建立 repo 那天，Aina 更新後以 `read_skill` 的附檔為準。
 
@@ -24,7 +24,7 @@ Aina 專案裡的 APP。每個 `apps/<名稱>/` 是一個 APP，對應樹上一�
 ```json
 {
   "read": ["nd_只讀的節點"],
-  "write": ["nd_要寫入的資料庫或試算表"],
+  "write": ["nd_要寫入的資料庫"],
   "files": false,
   "sites": [],
   "connect": {},
@@ -34,7 +34,7 @@ Aina 專案裡的 APP。每個 `apps/<名稱>/` 是一個 APP，對應樹上一�
 }
 ```
 
-- 沒寫的節點，APP 讀不到，也寫不進去。`write` 只能放資料庫和試算表，寫了就能讀。
+- 沒寫的節點，APP 讀不到，也寫不進去。`write` 只能放資料庫，寫了就能讀。
 - 節點編號用 MCP 的 `get_project` 查，資料庫有哪些表和欄位用 `list_tables` 查。宣告一個資料庫，裡面的表就都能用。
 - 這個 APP 自己上傳的檔案不用宣告。要讀檔案庫其他地方才把 `files` 設成 true，那些只能讀。
 - `sites` 是畫面要連的外部網站，見下一節。不用連外就留空。
@@ -314,21 +314,6 @@ export function App() {
 - 資料夾的名稱和位置會被人改，程式裡只用子資料夾，不要寫死外層的名稱。
 - SVG 和 HTML 只能下載，不能顯示。
 - 用公開連結打開的訪客，要擁有者同意過才讀得到這個 APP 的檔案。APP 存了第一個檔案之後才列得出來給他同意，所以他要回 APP 的「開放」再看一次。在那之前 `useFiles` 的 `error.code` 是 `not_found`，檔案欄是空的。畫面寫「檔案還沒有開放」，不要當成壞掉。
-
-## 試算表
-
-```tsx
-import { readSheet, sheetTabs, writeSheet } from '@aina/sdk'
-
-const budget = 'nd_…'
-const [tab] = await sheetTabs(budget)
-const { values } = await readSheet(budget, tab.name, 'A1:B10')
-await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
-```
-
-- `values` 的列數和欄數要和範圍一樣。`=` 開頭的是公式，`null` 是清空。
-- 寫入前先讀。讀取之後有人改過那些格子或插入了列，會丟出 `code` 是 `conflict` 的錯誤，什麼都沒寫。重新讀取，再決定寫到哪裡。
-- 要一列一列新增的資料放資料庫，不要放試算表。
 
 ## 畫面
 

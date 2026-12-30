@@ -67,7 +67,7 @@ const plainly = ({ writeAtBasis }: Basis): Around => ({
 })
 
 export function createData(call: Call, basis = createBasis(call), around = plainly(basis)) {
-  const { seen, writeAtBasis, sawSheet, writeSheetAt } = basis
+  const { seen, writeAtBasis } = basis
 
   const idsOf = ({ rows }: { readonly rows: readonly { readonly rowId: string }[] }) => ({
     rowIds: rows.map((r) => r.rowId),
@@ -185,20 +185,6 @@ export function createData(call: Call, basis = createBasis(call), around = plain
     async readDoc(nodeId) {
       const { value } = await call('doc.read', { nodeId })
       return { title: value.title, markdown: value.markdown }
-    },
-    async readSheet(nodeId, tab, range) {
-      const { value } = await call('sheet.read', { nodeId, tab, range })
-      sawSheet(nodeId, value.basis)
-      return { values: 'values' in value ? value.values : [] }
-    },
-    async sheetTabs(nodeId) {
-      const { value } = await call('sheet.read', { nodeId })
-      if (!('tabs' in value) || !value.tabs) return []
-      sawSheet(nodeId, value.basis)
-      return value.tabs.map(({ name, rows, columns, used }) => ({ name, rows, columns, used }))
-    },
-    async writeSheet(nodeId, tab, range, values) {
-      await writeSheetAt(nodeId, (basis, own) => call('sheet.edit_range', { nodeId, basis, own, tab, range, values }))
     },
     async listFiles(options = {}) {
       const { value } = await call('files.list', options)

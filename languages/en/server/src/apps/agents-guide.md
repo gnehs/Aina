@@ -2,7 +2,7 @@
 
 The apps of an Aina project. Each `apps/<name>/` is one app, and belongs to one app node in the tree. After a `git push` to main, the platform builds static files. If the build succeeds, the app goes live, and people who are using it get the new version. For some versions the project owner has to press “Publish”, and the output of the push says why.
 
-The screens are static files. Only write code that runs on the server when you need it, such as to connect to another service with a key or to sign in to another site (see “Backend”). Data goes in Aina’s databases and spreadsheets, and files go in this app’s own folder. Read and write both with `@aina/sdk`. Documents are read-only.
+The screens are static files. Only write code that runs on the server when you need it, such as to connect to another service with a key or to sign in to another site (see “Backend”). Data goes in Aina’s databases, and files go in this app’s own folder. Read and write both with `@aina/sdk`. Documents are read-only.
 
 **Before you start, read `build-app` with the MCP tool `read_skill`.** It has the steps, an example and help with debugging, and it’s updated together with Aina. This file and `types/` stay as they were on the day the repo was created. After Aina is updated, the files attached in `read_skill` are the ones that count.
 
@@ -24,7 +24,7 @@ Don’t rename the folder `apps/<name>/`. The platform uses that name to find th
 ```json
 {
   "read": ["nd_only_read"],
-  "write": ["nd_database_or_spreadsheet_to_write"],
+  "write": ["nd_database_to_write"],
   "files": false,
   "sites": [],
   "connect": {},
@@ -34,7 +34,7 @@ Don’t rename the folder `apps/<name>/`. The platform uses that name to find th
 }
 ```
 
-- An app can’t read or write a node that isn’t listed. `write` only takes databases and spreadsheets, and what’s in it can be read too.
+- An app can’t read or write a node that isn’t listed. `write` only takes databases, and what’s in it can be read too.
 - Find the ids of nodes with the MCP tool `get_project`, and the tables and columns of a database with `list_tables`. When you declare a database, you can use all its tables.
 - Files this app uploaded don’t have to be declared. Only set `files` to true if you need to read the rest of Files. Those files are read-only.
 - `sites` are the external sites the screens connect to. See the next section. Leave it empty if there are none.
@@ -314,21 +314,6 @@ export function App() {
 - People can rename and move the app’s folder. In code, only use subfolders, and never the name of the app’s folder itself.
 - SVG and HTML files can only be downloaded, not shown.
 - Visitors who open the app with its public link can only read its files after the owner allows it. The owner can only allow it once the app has saved its first file, so they have to go back to “Access” in the app then. Until that’s done, `error.code` from `useFiles` is `not_found`, and file columns are empty. Write “These files aren’t shared yet” on the screen, and don’t treat it as a failure.
-
-## Spreadsheets
-
-```tsx
-import { readSheet, sheetTabs, writeSheet } from '@aina/sdk'
-
-const budget = 'nd_…'
-const [tab] = await sheetTabs(budget)
-const { values } = await readSheet(budget, tab.name, 'A1:B10')
-await writeSheet(budget, tab.name, 'B2:B3', [[12000], ['=B2*2']])
-```
-
-- `values` has to have as many rows and columns as the range. A value that starts with `=` is a formula, and `null` clears the cell.
-- Read before you write. If someone changed those cells or inserted rows after you read them, you get an error whose `code` is `conflict`, and nothing is written. Read again, then decide where to write.
-- Data that’s added row by row belongs in a database, not in a spreadsheet.
 
 ## Screens
 

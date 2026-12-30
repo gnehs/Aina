@@ -3,7 +3,7 @@
  * example for photos out of the AGENTS.md it cloned, as it stands, checks its types and pushes it: 小安 picks a
  * photo, it goes into a row and shows. She finds the folder in the library with the app's name on it, moves it,
  * and the app goes on. A second app tries the rest of the SDK: a large file through a lost connection and called
- * off halfway, thirty at once, a hostile HTML and SVG that must never run, and a sheet someone else changes.
+ * off halfway, thirty at once, a hostile HTML and SVG that must never run, and a row someone else changes.
  *
  * Screenshots go to web/out/app-files/, the chosen ones to docs/decisions/assets/app-files-*.png. Exits non-zero
  * on any failed step or console error (CSP violations included).
@@ -132,7 +132,6 @@ try {
   const { page } = ann
   let projectId = ''
   let trips = ''
-  let budget = ''
   let wall = ''
   let bench = ''
   let mcp: Client | null = null
@@ -176,7 +175,7 @@ try {
   const library = async (folder = '') =>
     (await call<Listed>(page, 'files.list', { projectId, limit: 20_000, ...(folder && { folder }) })).files
 
-  await step(page, '小安準備好資料庫、試算表和兩個 APP，Agent 把 repo 拿下來', async () => {
+  await step(page, '小安準備好資料庫和兩個 APP，Agent 把 repo 拿下來', async () => {
     await page.goto(setup)
     await page.locator('input[name="username"]').fill('ann')
     await page.locator('input[name="displayName"]').fill('小安')
@@ -188,7 +187,6 @@ try {
     await call(page, 'apps.set_auto_publish', { projectId, on: false })
     trips = await create('database', '行程')
     await act('database.change_schema', { nodeId: trips, ops: [{ op: 'add', name: '照片', type: 'file' }] })
-    budget = await create('sheet', '預算')
     wall = await create('app', '相片牆')
     bench = await create('app', '工具')
     const agent = await call<{ id: string }>(page, 'agents.create', { name: AGENT })
@@ -320,7 +318,7 @@ try {
     page,
     '大檔案：斷線後接著傳，內容一個位元組都不差；取消後什麼都沒留下；一次三十個；沒收到回應也只有一份',
     async () => {
-      await visit(await release(bench, { write: [budget, trips] }, benchApp))
+      await visit(await release(bench, { write: [trips] }, benchApp))
       await app.getByRole('heading', { name: '工具' }).waitFor()
       const big = randomBytes(20 * 1024 * 1024)
       const path = join(work, '影片.bin')
@@ -501,33 +499,6 @@ try {
       [trips, rowId] as const,
     )
     assert(said === 'conflict', said)
-  })
-
-  await step(page, '寫入試算表；別人插入一列之後，舊的位置被退回，重新讀取就能寫', async () => {
-    const wrote = await app.evaluate(async (id) => {
-      const [tab] = await sdk.sheetTabs(id)
-      if (!tab) throw new Error('no tab')
-      await sdk.writeSheet(id, tab.name, 'A1:B2', [
-        ['機票', 12000],
-        ['兩人', '=B1*2'],
-      ])
-      await sdk.writeSheet(id, tab.name, 'B1', [[13000]])
-      return (await sdk.readSheet(id, tab.name, 'A1:B2')).values
-    }, budget)
-    assert(JSON.stringify(wrote) === '[["機票",13000],["兩人",26000]]', JSON.stringify(wrote))
-    await act('sheet.edit_structure', { nodeId: budget, tab: '工作表1', op: 'insert', at: '1', count: 1 })
-    const said = await app.evaluate(async (id) => {
-      // Reading something else in between is not having seen the rows that moved.
-      await sdk.files.list()
-      const refused = await sdk.writeSheet(id, '工作表1', 'B1', [[1]]).then(
-        () => 'written',
-        (e) => (e as { code: string }).code,
-      )
-      const { values } = await sdk.readSheet(id, '工作表1', 'A1:B3')
-      await sdk.writeSheet(id, '工作表1', 'B2', [[14000]])
-      return [refused, values[0]?.[1] ?? 'empty', (await sdk.readSheet(id, '工作表1', 'B2')).values[0]?.[0]]
-    }, budget)
-    assert(said.join() === 'conflict,empty,14000', said.join())
     await tab.close()
   })
 
