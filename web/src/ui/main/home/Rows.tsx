@@ -1,5 +1,5 @@
 import { AinaIcon } from '@aina/ui'
-import { type ComponentProps, type DragEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { type ComponentProps, type DragEvent, type ReactNode, useCallback, useEffect, useState } from 'react'
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
 import { can, isReadOnly, type Project, type ProjectId, type Tool } from '../../../domain'
@@ -29,6 +29,22 @@ import { dayNumber, dayOf, today } from '../../kinds/database/dates'
 import { AgentAvatar } from '../../parts'
 import { useAfterPasswords } from '../../passwords/useAfterPasswords'
 import { sectionsFor } from '../../project-settings/sections'
+
+const lastSaid = new Map<string, string>()
+
+/** How much a row says there is. Coming back it says what it did last, while that is asked again. */
+function useCount(row: string, projectId: ProjectId) {
+  const key = `${row} ${projectId}`
+  const [count, setCount] = useState(() => lastSaid.get(key) ?? '')
+  const say = useCallback(
+    (said: string) => {
+      lastSaid.set(key, said)
+      setCount(said)
+    },
+    [key],
+  )
+  return [count, say] as const
+}
 
 /** The way to what a project has besides its pages, with how much there is once that is known. */
 function Row({ to, ...row }: { to: Route } & Omit<ComponentProps<typeof RowLink>, 'href' | 'open'>) {
@@ -120,20 +136,22 @@ export function CalendarRow({ project }: { project: Project }) {
         if (!hidden.heard(project.id, r.hidden, mark)) setAgain((n) => n + 1)
         setRead(r.projects[0] ?? null)
       },
-      () => live && setRead(null),
+      () => live && say(''),
     )
     return () => {
       live = false
     }
   }, [project.id, clock, again])
-  const count = useMemo(() => {
-    if (!read || !('events' in read)) return ''
+  const [count, say] = useCount('calendar', project.id)
+  useEffect(() => {
+    if (!read) return
+    if (!('events' in read)) return say('')
     const shown = new Set(
       read.sources.filter((s) => isShown({ projectId: read.projectId, nodeId: s.nodeId }, off)).map((s) => s.tableId),
     )
     const n = read.events.filter((e) => shown.has(e.tableId)).length
-    return n ? text.calendar.soon(n) : ''
-  }, [read, off])
+    say(n ? text.calendar.soon(n) : '')
+  }, [read, off, say])
   return (
     <Row
       to={calendarRoute(project.id)}
@@ -149,7 +167,7 @@ export function CalendarRow({ project }: { project: Project }) {
 /** Also takes files dropped on it. */
 export function FilesRow({ project }: { project: Project }) {
   const revision = useWorkspace((s) => s.revision)
-  const [count, setCount] = useState('')
+  const [count, setCount] = useCount('files', project.id)
   const [over, setOver] = useState(false)
   const readOnly = isReadOnly(project)
 
@@ -209,7 +227,7 @@ export function AutomationRow({ project }: { project: Project }) {
 
 function Automations({ projectId }: { projectId: ProjectId }) {
   const revision = useWorkspace((s) => s.revision)
-  const [count, setCount] = useState('')
+  const [count, setCount] = useCount('automation', projectId)
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new revision means something was written
   useEffect(() => {
@@ -240,7 +258,7 @@ export function PasswordsRow({ project }: { project: Project }) {
 }
 
 function Passwords({ projectId }: { projectId: ProjectId }) {
-  const [count, setCount] = useState('')
+  const [count, setCount] = useCount('passwords', projectId)
   const [again, setAgain] = useState(0)
   useAfterPasswords(useCallback(() => setAgain((n) => n + 1), []))
 
