@@ -20,8 +20,8 @@ const BASE = `http://localhost:${PORT}`
 const work = mkdtempSync(join(tmpdir(), 'aina-verify-app-sdk-'))
 const script = createScript({
   name: 'app-sdk',
-  // The app asks for a database it did not declare.
-  expected: /Failed to load resource: the server responded with a status of 404/,
+  // The app asks for a database it did not declare, and for a column that is not there.
+  expected: /Failed to load resource: the server responded with a status of (400|404|422)/,
   pictures: {},
 })
 
@@ -97,6 +97,11 @@ async function all() {
   results.download = fileUrl((await listFiles({ query: 'note' })).files[0]!, { download: true })
 }
 
+function Sorted() {
+  const [by, setBy] = useState('名稱')
+  const { data, error } = useRows('${n.trips}', { sort: [{ column: by }] })
+  return <p id="sorted"><button onClick={() => setBy(by === '名稱' ? '沒有' : '名稱')}>換排序</button><b>{error ? '不能排' : data?.total}</b></p>
+}
 function App() {
   const { data } = useRows('${n.trips}')
   const [said, setSaid] = useState('')
@@ -105,6 +110,7 @@ function App() {
     <main>
       <h1>測試</h1>
       <p id="count">{data?.total}</p>
+      <Sorted />
       <p id="where">{location.pathname.split('/').slice(3).join('/') + location.search + location.hash}</p>
       <button onClick={() => { location.hash = '#/設定' }}>換到設定</button>
       <button onClick={() => { history.pushState(null, '', new URL('list/3?tab=2', document.baseURI)) }}>換到清單</button>
@@ -330,6 +336,13 @@ try {
       const { rows } = await call<{ rows: { rowId: string }[] }>(page, 'database.query', { projectId, nodeId: trips })
       await act('database.write_rows', { nodeId: trips, rows: [], deletes: [rows.at(-1)?.rowId] })
       await app.locator('#count').getByText('1', { exact: true }).waitFor()
+      // A question that is refused says so only for as long as it is the one asked.
+      const sorted = app.locator('#sorted')
+      await sorted.locator('b').getByText('1', { exact: true }).waitFor()
+      await sorted.getByRole('button').click()
+      await sorted.locator('b').getByText('不能排').waitFor()
+      await sorted.getByRole('button').click()
+      await sorted.locator('b').getByText('1', { exact: true }).waitFor({ timeout: 5000 })
     })
 
     await script.step(tab, `${how}：下載、匯出、選檔和複製，都要人按`, async () => {

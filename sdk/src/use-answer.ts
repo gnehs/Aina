@@ -23,7 +23,11 @@ export function useAnswer<T, A, Shown>(shelf: Shelf<T, A>, question: Question<T,
         setData(JSON.parse(json) as Shown)
         setError(null)
       },
-      onError: setError,
+      onError(e) {
+        // The next answer is told even when it says what is still there: the error has to go.
+        now.current.has = null
+        setError(e)
+      },
     })
   }, [shelf, key])
   const refresh = useCallback(() => shelf.refresh(now.current.question.key), [shelf])
