@@ -207,6 +207,13 @@ async function desk(engine: Engine, port: number, account: Account) {
     await page.mouse.up()
   }
   const rowWindow = page.locator('.db-row-dialog')
+  /** The form a new row is filled in in. Its first question is the row's name. */
+  const newRow = page.locator('.db-form-dialog')
+  const addNamed = async (name: string) => {
+    await newRow.locator('textarea').first().fill(name)
+    await newRow.getByRole('button', { name: '新增', exact: true }).click()
+    await newRow.waitFor({ state: 'hidden' })
+  }
   const closeWindow = async () => {
     await page.keyboard.press('Escape')
     await rowWindow.waitFor({ state: 'hidden' })
@@ -278,7 +285,21 @@ async function desk(engine: Engine, port: number, account: Account) {
   }
   return {
     ...{ step, say, shot, base, browser, page, context, project, toKyoto, month, dayCell, event, drag, rowWindow },
-    ...{ closeWindow, openCalendarAt, plain, leaveWindow, setDay, showAs, toast, focused, elsewhere, hold, keeps },
+    ...{
+      newRow,
+      addNamed,
+      closeWindow,
+      openCalendarAt,
+      plain,
+      leaveWindow,
+      setDay,
+      showAs,
+      toast,
+      focused,
+      elsewhere,
+      hold,
+      keeps,
+    },
   }
 }
 
@@ -298,6 +319,7 @@ async function oneCalendar(engine: Engine, port: number, account: Account) {
     event,
     drag,
     rowWindow,
+    addNamed,
     closeWindow,
   } = await desk(engine, port, account)
 
@@ -477,9 +499,7 @@ async function oneCalendar(engine: Engine, port: number, account: Account) {
     await openCalendar()
     await page.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
     await page.locator('.cal-pick').getByRole('button', { name: '住宿' }).click()
-    await rowWindow.locator('input, textarea').first().fill('新的住宿')
-    await page.keyboard.press('Enter')
-    await closeWindow()
+    await addNamed('新的住宿')
     await dayCell(today).locator('.db-event', { hasText: '新的住宿' }).waitFor()
     await until('saved', async () => (await stays.read()).rows.some((r) => Object.values(r.cells).includes('新的住宿')))
     assert((await stays.cell('新的住宿', '日期')) === today, 'today')
@@ -707,16 +727,13 @@ async function others(engine: Engine, port: number, account: Account) {
     await late.locator('.db-event', { hasText: '昨天的' }).waitFor()
     await late.clock.setSystemTime(`${next}T00:05:00+08:00`)
     await late.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
-    await late.locator('.db-row-dialog input, .db-row-dialog textarea').first().fill('過了午夜的')
-    await late.keyboard.press('Enter')
+    await late.locator('.db-form-dialog textarea').first().fill('過了午夜的')
+    await late.keyboard.press('ControlOrMeta+Enter')
     await until('saved', async () =>
       (await it.db.read()).rows.some((r) => Object.values(r.cells).includes('過了午夜的')),
     )
     assert((await it.db.cell('過了午夜的', '日期')) === next, 'on the day it was pressed')
-    await until('the window closes', async () => {
-      await late.keyboard.press('Escape')
-      return (await late.locator('.db-row-dialog').count()) === 0
-    })
+    await late.locator('.db-form-dialog').waitFor({ state: 'hidden' })
     await lookAgain(late)
     // A month that ends today may have no cell for tomorrow.
     if (next.slice(0, 7) !== today.slice(0, 7)) await late.getByRole('button', { name: '今天', exact: true }).click()
@@ -736,22 +753,8 @@ async function others(engine: Engine, port: number, account: Account) {
 
 /** Projects with one database, or none: what a new row gets, and what is put on the calendar. */
 async function small(engine: Engine, port: number, account: Account) {
-  const {
-    step,
-    say,
-    shot,
-    base,
-    page,
-    project,
-    month,
-    dayCell,
-    event,
-    drag,
-    rowWindow,
-    closeWindow,
-    openCalendarAt,
-    plain,
-  } = await desk(engine, port, account)
+  const { step, say, shot, base, page, project, month, dayCell, event, drag, newRow, addNamed, openCalendarAt, plain } =
+    await desk(engine, port, account)
 
   await step(page, say('只有一個資料庫：不列顏色，新增直接開'), async () => {
     const work = await project('工作')
@@ -762,12 +765,17 @@ async function small(engine: Engine, port: number, account: Account) {
     assert((await page.locator('.cal-legend').count()) === 0, 'no legend')
     await page.getByText('這個月沒有東西。').waitFor()
     const add = page.locator('.cal-tools').getByRole('button', { name: '新增' })
-    await typeAsRead(page, () => add.click(), rowWindow.locator('textarea'), '第一件事')
+    // Someone else's row has the table read again under the form.
+    const others = (name: string) => () =>
+      work.write('database.write_rows', { nodeId: todo.nodeId, table: todo.tableId, rows: [{ cells: { 名稱: name } }] })
+    await add.click()
+    await newRow.waitFor()
+    await typeAsRead(page, others('別人的'), newRow.locator('textarea').first(), '第一件事')
     assert((await page.locator('.cal-pick').count()) === 0, 'nothing to pick')
-    // On to the date: the name is saved, and the table read again for it while the date is typed.
-    await typeAsRead(page, () => page.keyboard.press('Tab'), rowWindow.locator('.db-date input').first(), mid(15))
-    await page.keyboard.press('Enter')
-    await closeWindow()
+    await typeAsRead(page, others('又一列'), newRow.locator('.aina-date input').first(), mid(15))
+    assert((await newRow.locator('textarea').first().inputValue()) === '第一件事', 'and the name is still there')
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await newRow.waitFor({ state: 'hidden' })
     await dayCell(mid(15)).locator('.db-event', { hasText: '第一件事' }).waitFor()
   })
 
@@ -788,9 +796,7 @@ async function small(engine: Engine, port: number, account: Account) {
     await page.goto(club.url)
     await event('迎新').waitFor()
     await page.locator('.cal-tools').getByRole('button', { name: '新增' }).click()
-    await rowWindow.locator('input, textarea').first().fill('社課')
-    await page.keyboard.press('Enter')
-    await closeWindow()
+    await addNamed('社課')
     await event('社課').waitFor()
     await until('saved', async () => (await list.read()).rows.length === 2)
     await openCalendarAt(club.url, '社課')

@@ -340,13 +340,12 @@ async function inTheDoc(engine: Engine, port: number, account: Account) {
     },
   )
 
-  await step(page, say('按「新增」開出新的一列，打完名字就在這一塊裡'), async () => {
+  await step(page, say('按「新增」填一列，送出就在這一塊裡'), async () => {
     await tableBox.getByRole('button', { name: '新增' }).click()
-    await rowWindow.locator('input, textarea').first().fill('新的花費')
-    await page.keyboard.press('Enter')
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
-    await rowWindow.waitFor({ state: 'hidden' })
+    const newRow = page.locator('.db-form-dialog')
+    await newRow.locator('textarea').first().fill('新的花費')
+    await newRow.getByRole('button', { name: '新增', exact: true }).click()
+    await newRow.waitFor({ state: 'hidden' })
     await tableBox.getByText('新的花費').waitFor()
     await until('saved', async () => (await names()).includes('新的花費'))
   })

@@ -1226,6 +1226,20 @@ export const text: WebWords = {
       /** `number` is what the row is called without it. */
       rowOf: (number: string, who: string) => `${number}、${who}が変更したばかりです`,
     },
+    form: {
+      open: '行を追加',
+      title: '行を追加',
+      choose: '選択…',
+      uploading: (n: number) => `ファイル${n}個をアップロード中です。先に追加しても、終わりしだい自動で入ります`,
+      submit: '追加',
+      submitKeys: 'Ctrl または ⌘ + Enter',
+      again: '追加して続ける',
+      againKeys: 'Ctrl または ⌘ + Shift + Enter',
+      added: (name: string, n: number) =>
+        `${name ? `「${name}」を追加しました` : '1行を追加しました'}${n > 1 ? `（今回は計${n}行）` : ''}`,
+      nothing: '少なくとも1つ入力してください',
+      see: '開く',
+    },
     row: {
       above: '上に行を追加',
       below: '下に行を追加',

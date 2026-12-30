@@ -239,7 +239,6 @@ function Shown({
   const { session } = look
   const compact = useMediaQuery('(max-width: 640px), (pointer: coarse)')
   const [, setAsked] = useState(0)
-  const work = useRowWork({ projectId, look, columns, config })
   useCalledOffDeletes(state.clashes)
 
   /** It says so while it tries again by itself, which would take the button away under the person's hands. */
@@ -284,14 +283,13 @@ function Shown({
   const dateColumn = slotsOf[type].includes('date') ? slotColumn('date', config, columns) : undefined
   const endColumn = type === 'timeline' ? slotColumn('end', config, columns) : undefined
   const goes = () => open({ tableId, viewId: view.id })
-  const openRow = (rowId: string, columnId?: string) => embeds.openRow({ projectId, nodeId, look, rowId, columnId })
-  const added = (rowId: string) => {
+  const openRow = (rowId: string) => embeds.openRow({ projectId, nodeId, look, what: { rowId } })
+  const onAdded = (rowId: string) => {
     memory.added.add(rowId)
     setAsked((n) => n + 1)
-    openRow(rowId, columns[0]?.id)
   }
-  const addOn = (day: string) => added(work.createDated(dateColumn, day, session.step('add')))
-  const add = () => (dateColumn ? addOn(today()) : added(work.create(undefined, session.step('add'))))
+  const add = (day: string) =>
+    embeds.openRow({ projectId, nodeId, look, what: { date: { column: dateColumn, day }, onAdded } })
 
   /** The first of them, and those made here wherever they are. */
   const paged = (all: readonly TableRow[], [first, more]: readonly [number, number]) => {
@@ -308,7 +306,7 @@ function Shown({
           : null,
     }
   }
-  const laid = { columns, editable, compact, onOpen: (rowId: string) => openRow(rowId), still: true }
+  const laid = { columns, editable, compact, onOpen: openRow, still: true }
   const nothing = (
     <p className="db-embed-says">{config.filters.length ? t.noMatches : editable ? t.noRows : t.noRowsReadOnly}</p>
   )
@@ -326,7 +324,7 @@ function Shown({
           label={e.label(node.title)}
           {...{ columns, shown, config, compact, memory }}
           rows={page.visible}
-          onOpen={(rowId) => openRow(rowId)}
+          onOpen={openRow}
         />
         {rows.length ? null : nothing}
       </>
@@ -343,7 +341,7 @@ function Shown({
           column={dateColumn}
           memory={memory}
           onDate={(rowId, from, to) => look.edit(rowId, dateColumn, to, from, session.step('dates'))}
-          onAdd={addOn}
+          onAdd={add}
         />
         {rows.length === 0 && config.filters.length ? nothing : null}
       </>
@@ -393,7 +391,7 @@ function Shown({
       <div ref={box}>
         <Head node={node} view={switcher(tableName ? `${tableName}・${view.name}` : view.name, view.id)}>
           {editable ? (
-            <Button small onClick={add}>
+            <Button small onClick={() => add(today())}>
               <AinaIcon name="add" />
               {e.add}
             </Button>
@@ -425,8 +423,11 @@ function Shown({
   )
 }
 
-/** The window of a row pressed in a doc. The page draws it, outside the editor, and it stays when its block goes. */
-export function EmbeddedRow({ asked: { projectId, nodeId, look, rowId, columnId } }: { asked: RowAsked }) {
+/**
+ * The window of a row pressed in a doc, or the form for a new one. The page draws it, outside the editor, and it
+ * stays when its block goes.
+ */
+export function EmbeddedRow({ asked: { projectId, nodeId, look, what } }: { asked: RowAsked }) {
   const state = useSyncExternalStore(look.subscribe, look.snapshot)
   const { columns, config } = state
   const at = useContext(EmbedsContext)?.at ?? null
@@ -438,18 +439,25 @@ export function EmbeddedRow({ asked: { projectId, nodeId, look, rowId, columnId 
       look.takeOpen = () => true
     }
   }, [look])
-  const column = columns.find((c) => c.id === columnId)
   const work = useRowWork({
     ...{ projectId, look, columns, config },
-    initial: { rowId, field: column ? { column, value: look.session.row(rowId)?.cells[column.id] ?? null } : null },
+    initial: 'rowId' in what ? { rowId: what.rowId, field: null } : null,
+    fill: 'date' in what ? what.date : null,
+    onAdded: 'date' in what ? what.onAdded : undefined,
   })
   useCalledOffDeletes(state.clashes)
-  useFollow(look.session, projectId, { wanted: work.opened !== null, access, past: at !== null })
+  useFollow(look.session, projectId, {
+    wanted: work.opened !== null || work.filling !== null,
+    access,
+    past: at !== null,
+  })
   // As the database's own page goes with the project. What was being typed has been put with the other changes by now.
-  const { setOpened } = work
+  const { setOpened, setFilling } = work
   useEffect(() => {
-    if (access === 'gone') setOpened(null)
-  }, [access, setOpened])
+    if (access !== 'gone') return
+    setOpened(null)
+    setFilling(null)
+  }, [access, setOpened, setFilling])
   return (
     <InProject value={projectId}>
       <RowDocs projectId={projectId} nodeId={nodeId} at={at}>

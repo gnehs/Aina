@@ -303,7 +303,7 @@ async function databaseOf(port: number) {
     await lookAt(page, '出發前')
     await page.getByRole('columnheader', { name: /名稱/ }).waitFor()
     await page.getByText('清水寺').first().waitFor()
-    assert((await page.getByRole('button', { name: /新增一列|新增列/ }).count()) === 0, 'no way to add a row')
+    assert((await page.getByRole('button', { name: /^新增(一列|列|資料)$/ }).count()) === 0, 'no way to add a row')
     await page.getByRole('tab', { name: '餐廳' }).click()
     await page.getByText('湯豆腐').first().waitFor()
     assert(await bar(page).isVisible(), 'still the restore point after going to another table')

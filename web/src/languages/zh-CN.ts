@@ -1189,6 +1189,22 @@ export const text: WebWords = {
       /** `number` is what the row is called without it. */
       rowOf: (number: string, who: string) => `${number}，${latinEnd(who)}刚改过`,
     },
+    /** Filling in a new row, one column under another. */
+    form: {
+      open: '添加数据',
+      title: '添加数据',
+      choose: '选择…',
+      uploading: (n: number) => `正在上传 ${n} 个文件，可以先添加，传好会自己放进去`,
+      submit: '添加',
+      submitKeys: 'Ctrl 或 ⌘ + Enter',
+      again: '添加并再填一条',
+      againKeys: 'Ctrl 或 ⌘ + Shift + Enter',
+      /** `n`: how many since the form was opened. */
+      added: (name: string, n: number) =>
+        `${name ? `已添加“${name}”` : '已添加一行'}${n > 1 ? `，这次共 ${n} 行` : ''}`,
+      nothing: '至少填一题再添加',
+      see: '打开',
+    },
     row: {
       above: '在上面添加一行',
       below: '在下面添加一行',

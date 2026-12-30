@@ -1,5 +1,5 @@
 /* Everything that shows what a database holds, wherever it is: digits of one width, so rows line up. */
-:is(.db, .db-embed-body, .db-row-fields, .db-editor) {
+:is(.db, .db-embed-body, .db-row-fields, .db-form, .db-editor) {
   font-family: var(--aina-font-data);
   font-variant-numeric: tabular-nums;
 }
@@ -1709,6 +1709,113 @@ button.db-row-field:not(:disabled) {
   }
   .db-tables > .aina-icon-button {
     min-inline-size: 44px;
+  }
+}
+
+/* A new row, asked for one column under another */
+
+.db-form-dialog {
+  --aina-pad: 24px;
+}
+
+.db-form {
+  gap: 20px;
+
+  & .aina-textarea {
+    /* One line until there is more. */
+    min-block-size: var(--aina-control-height);
+    padding-block: calc((var(--aina-control-height) - 1.6em) / 2);
+  }
+  & .aina-check {
+    font-weight: 500;
+  }
+}
+
+/* Always there, since what comes into it is read out; it takes no room while it has nothing to say. */
+.db-form-said {
+  &:empty {
+    position: absolute;
+  }
+  & p {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 9px 12px;
+    border-radius: var(--aina-radius-m);
+    background: var(--aina-paper-side);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  & svg {
+    flex: none;
+    color: var(--aina-success);
+  }
+}
+
+.db-form-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+
+  & > .aina-date {
+    flex: 1 1 200px;
+  }
+}
+
+.db-form-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+
+  /* Its words line up with the options when it comes first on a line. */
+  & > .aina-button {
+    margin-inline-start: -12px;
+  }
+}
+
+.db-form-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  min-block-size: 32px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+
+  & .db-chip {
+    white-space: normal;
+  }
+}
+
+.db-form-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 5px;
+  text-align: start;
+  cursor: pointer;
+
+  & > :first-child {
+    min-inline-size: 0;
+  }
+  & > :last-child {
+    margin-inline-start: auto;
+  }
+  & .db-chips {
+    flex-wrap: wrap;
+  }
+  & > svg {
+    flex: none;
+    color: var(--aina-icon);
+  }
+}
+
+@media (pointer: coarse) {
+  .db-form-option {
+    min-block-size: 44px;
   }
 }
 

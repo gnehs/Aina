@@ -1,4 +1,4 @@
-/** The window of one row, opened from the calendar: its table is read first. */
+/** The window of one row, or the form for a new one, opened from the calendar: its table is read first. */
 import '../kinds/database/database.css'
 import '../../styles/files.css'
 import { Button, Loading } from '@aina/ui'
@@ -109,20 +109,13 @@ function Window({ source, what, editable, look, onClose, backTo }: Props & { loo
   const work = useRowWork({
     ...{ projectId, look, columns, config },
     initial: 'rowId' in what ? { rowId: what.rowId, field: null } : null,
+    fill: 'day' in what ? { column: columns.find((c) => c.id === source.views[0]?.dateColumn), day: what.day } : null,
+    onAdded: (rowId) => {
+      rowRef.current = rowId
+    },
     onClose: () => onClose(rowRef.current),
   })
   useCalledOffDeletes(state.clashes)
-
-  // Made once, when the table is first there to make it in.
-  const made = useRef(false)
-  useEffect(() => {
-    if (!('day' in what) || made.current) return
-    made.current = true
-    const date = columns.find((c) => c.id === source.views[0]?.dateColumn)
-    const rowId = work.createDated(date, what.day, session.step('add'))
-    rowRef.current = rowId
-    work.openRow(rowId, columns[0]?.id)
-  })
 
   const openedRow = work.opened?.rowId
   const row = openedRow === undefined ? null : session.row(openedRow)

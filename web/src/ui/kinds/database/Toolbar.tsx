@@ -387,10 +387,10 @@ export function Toolbar({
           small
           variant={compact ? 'subtle' : 'primary'}
           onClick={onAddRow}
-          aria-label={t.addRow}
+          aria-label={t.form.open}
         >
           <AinaIcon name="add" />
-          <span className="db-tool-label">{t.addRow}</span>
+          <span className="db-tool-label">{t.form.open}</span>
         </Button>
       ) : null}
     </div>

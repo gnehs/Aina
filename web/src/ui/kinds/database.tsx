@@ -5,7 +5,14 @@ import '../../styles/files.css'
 import { createMenuController } from '@ui-sdk/react/menu'
 import { createPopoverController, Popover, PopoverContent, PopoverTitle } from '@ui-sdk/react/popover'
 import { type DragEvent, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { type CellValue, type Column, isBlank, slotColumn, slotsOf } from '../../../../server/src/kinds/database/model'
+import {
+  type CellValue,
+  type Column,
+  cellText,
+  isBlank,
+  slotColumn,
+  slotsOf,
+} from '../../../../server/src/kinds/database/model'
 import { api } from '../../api/client'
 import type { NodeId, ProjectId, RestorePointId } from '../../domain'
 import { notify, reportFailure, takeBack } from '../../state/feedback'
@@ -37,7 +44,14 @@ import { RowMonth } from './database/RowMonth'
 import { deletedNotice, RowWindows, useCalledOffDeletes, useRowWork } from './database/rows'
 import { writable } from './database/rules'
 import { Status } from './database/Status'
-import { type ColumnOp, clashKey, type Preview, type ViewChange, type ViewPatch } from './database/session'
+import {
+  type ColumnOp,
+  clashKey,
+  type Preview,
+  type SaveStatus,
+  type ViewChange,
+  type ViewPatch,
+} from './database/session'
 import { pageLook, pastLook, sessionFor } from './database/sessions'
 import type { Step } from './database/steps'
 import { TableTabs } from './database/TableTabs'
@@ -73,6 +87,10 @@ function News({ fresh, onOpen }: { fresh: Fresh; onOpen: () => void }) {
     </p>
   )
 }
+
+/** What the form for a new row says of the ones before it, as it lies over where the table says so. */
+const notSaved = (save: SaveStatus) =>
+  save.kind === 'failed' ? t.save.failed(save.message) : save.kind === 'offline' ? t.save.offline : undefined
 
 /** The notice that something was undone, with the way to do it again. */
 const UNDONE = 'database undone'
@@ -225,8 +243,19 @@ function OpenTable({
   const store = (e: Editing, value: CellValue | null) => look.edit(e.at.row, e.column, value, e.value)
 
   const work = useRowWork({ projectId, look, columns, config })
-  const { openRow, setOpened, create, createDated, removeRow, actionsFor, refused, uploadTo, setPreviewing } = work
-  const addDated = (day: string) => openRow(createDated(dateColumn, day, session.step('add')), columns[0]?.id)
+  const { openRow, setOpened, create, removeRow, actionsFor, refused, uploadTo, setPreviewing } = work
+  const fillIn = (day = today()) => work.fillIn({ column: dateColumn, day })
+  /** Leads to a row the form just added: in the table to its place, elsewhere to its window. */
+  const showFilled = (rowId: string | null) => {
+    const [first] = columns
+    const row = rowId && session.row(rowId)
+    if (!row || !first) return
+    if (view === 'table') return grid.current?.focus({ row: row.id, col: first.id })
+    notify(t.form.added(cellText(row.cells[first.id], first).slice(0, 40), 1), {
+      type: 'success',
+      action: { label: t.form.see, onAction: () => openRow(row.id) },
+    })
+  }
   /** Only the date that changed is written, over what it was when the person took hold of it. */
   const editDates = (rowId: string, from: Dates, to: Dates) => {
     const start = dateColumn ? [{ column: dateColumn, value: to.start, seen: from.start }] : []
@@ -234,11 +263,8 @@ function OpenTable({
     look.editDates(rowId, [...start, ...end], session.step('dates'))
   }
 
+  /** A row in the table itself, to type in where it stands. */
   const addRow = (after?: string | null) => {
-    if (view !== 'table') {
-      if (dateColumn) return addDated(today())
-      return openRow(create(undefined, session.step('add')), columns[0]?.id)
-    }
     const id = create(after, session.step('add'))
     const [first] = shown
     if (first) requestAnimationFrame(() => openAfterMove({ row: id, col: first.id }, true))
@@ -525,7 +551,7 @@ function OpenTable({
             onMoveColumn={moveColumn}
             onAddColumn={(anchor) => void popovers.newColumn.open({ anchor: anchor ?? undefined })}
             compact={compact}
-            onAddRow={editable && view !== 'table' ? () => addRow() : undefined}
+            onAddRow={editable ? () => fillIn() : undefined}
             canUndo={state.canUndo}
             onUndo={() => void travel('undo')}
             status={past ? null : <Status state={state} editable={editable} onRetry={() => session.again()} />}
@@ -621,7 +647,7 @@ function OpenTable({
                 key={state.viewId}
                 column={dateColumn}
                 onDate={(rowId, from, to) => look.edit(rowId, dateColumn, to, from, session.step('dates'))}
-                onAdd={addDated}
+                onAdd={fillIn}
               />
             ) : view === 'timeline' && dateColumn ? (
               <Timeline
@@ -739,7 +765,12 @@ function OpenTable({
                 void changeColumn(column, { op: 'retype', column: column.id, type: 'relation', table: target })
             }}
           />
-          <RowWindows {...{ projectId, look, columns, editable, work }} editor={editorRef} />
+          <RowWindows
+            {...{ projectId, look, columns, editable, work }}
+            editor={editorRef}
+            notice={work.filling ? notSaved(state.save) : undefined}
+            onFilled={showFilled}
+          />
           {pasting.dialogs}
         </section>
       </RowDocs>

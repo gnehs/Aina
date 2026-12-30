@@ -1234,6 +1234,21 @@ export const text: WebWords = {
       /** `number` is what the row is called without it. */
       rowOf: (number: string, who: string) => `${number}, just changed by ${who}`,
     },
+    form: {
+      open: 'Add a row',
+      title: 'Add a row',
+      choose: 'Choose…',
+      uploading: (n: number) =>
+        `Uploading ${count(n, 'file')}. You can add the row now; they’ll go in when they’re ready.`,
+      submit: 'Add',
+      submitKeys: 'Ctrl or ⌘ + Enter',
+      again: 'Add and fill in another',
+      againKeys: 'Ctrl or ⌘ + Shift + Enter',
+      added: (name: string, n: number) =>
+        `${name ? `Added “${name}”` : 'Added a row'}${n > 1 ? `, ${n} rows so far` : ''}`,
+      nothing: 'Fill in at least one field first',
+      see: 'Open',
+    },
     row: {
       above: 'Add row above',
       below: 'Add row below',

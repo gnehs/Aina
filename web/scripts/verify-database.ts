@@ -1089,7 +1089,7 @@ async function seenByOthers(port: number) {
         await page.keyboard.press('Enter')
         await panel(page).getByText(full).waitFor()
         assert((await page.locator('.db textarea, .db-editor textarea').count()) === 0, 'nothing to type in')
-        assert((await page.getByRole('button', { name: '新增一列' }).count()) === 0, 'no way to add a row')
+        assert((await page.getByRole('button', { name: /^新增(一列|列|資料)$/ }).count()) === 0, 'no way to add a row')
         assert(
           (await page.getByRole('button', { name: '新增版面' }).count()) === 0,
           'no way to add a view or a database',

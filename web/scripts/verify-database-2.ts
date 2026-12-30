@@ -4,7 +4,8 @@
  * back with it. Files go into a cell from the disk, the library and by dropping them there, and open in
  * the preview; a deleted one says so. The same rows on a calendar, a timeline and a wall of cards, each
  * with its own filter; dragging, or the keyboard, changes the dates; two people have one view each open.
- * Cells are selected, copied and pasted, here and to and from a sheet, and what was done is undone.
+ * Cells are selected, copied and pasted, here and to and from a sheet, and what was done is undone. New rows
+ * are filled in in a form, from every view: by keyboard, with answers that do not fit, one after another.
  *
  * Screenshots go to web/out/database-2/, the chosen ones to docs/decisions/assets/database-2-*.png. Exits
  * non-zero on any failed step or console error (CSP violations included).
@@ -570,7 +571,7 @@ async function linked(port: number) {
 /** One table as a calendar, a timeline and cards, and its cells copied, pasted and undone. */
 async function viewed(port: number) {
   const d = await desk(port)
-  const { step, BASE, browser, ann, at, act, query, url, upload } = d
+  const { step, BASE, browser, ann, at, act, write, query, url, upload } = d
   let plan = null as Awaited<ReturnType<typeof planTrip>> | null
   await step(ann.page, '一張行程表，檔案庫裡有照片', async () => {
     plan = await planTrip(d)
@@ -611,31 +612,9 @@ async function viewed(port: number) {
     await shot(page, 'calendar')
   })
 
-  await step(ann.page, '在月曆的某一天新增一列：帶著那天的日期，一欄一欄往下填', async () => {
-    const { page } = ann
-    const day = page.locator(`[data-day="${on(22)}"]`)
-    await day.hover()
-    await day.getByRole('button', { name: /新增一列/ }).click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByRole('textbox').fill('回程')
-    await page.keyboard.press('Tab')
-    await until('on to the next column', async () => (await dialog.getByRole('textbox').inputValue()) === on(22))
-    await shot(page, 'row-date')
-    await page.keyboard.press('Escape')
-    await dialog.getByRole('button', { name: '關閉' }).waitFor()
-    await page.keyboard.press('Escape')
-    await dialog.waitFor({ state: 'detached' })
-    await day.getByText('回程').waitFor()
-    await saved(page)
-    const { rows } = await query(trip)
-    assert(
-      rows.some((r) => r.cells.名稱 === '回程' && r.cells.日期 === on(22)),
-      JSON.stringify(rows),
-    )
-  })
-
   await step(ann.page, '時間軸：拖整條改兩個日期，拖尾端只改結束', async () => {
     const { page } = ann
+    await write(trip, { 名稱: '回程', 日期: on(22) })
     await addView(page, '時間軸')
     await page.getByText('日', { exact: true }).click()
     const bar = page.locator('.db-bar', { hasText: '清水寺' })
@@ -1147,5 +1126,352 @@ async function atTheLimits(port: number) {
   })
 }
 
-await Promise.all([linked(PORT), viewed(PORT + 1), onAPhone(PORT + 2), atTheLimits(PORT + 3)])
+/** Filling in new rows in the form, from every view. */
+async function filledIn(port: number) {
+  const { step, browser, ann, at, act, createNode, write, query, url, begin, upload } = await desk(port)
+  let trip = ''
+  const today = new Date().toLocaleDateString('sv', { timeZone: 'Asia/Taipei' })
+  const form = (page: Page) => page.getByRole('dialog', { name: '新增資料' })
+  const question = (page: Page, name: string) =>
+    form(page)
+      .locator('[data-question]')
+      .filter({ has: page.getByText(name, { exact: true }) })
+  const field = (page: Page, name: string) => question(page, name).locator('textarea, input').first()
+  const openForm = async (page: Page) => {
+    await page.locator('.db-toolbar').getByRole('button', { name: '新增資料' }).click()
+    await form(page).waitFor()
+    await until('ready to type in', () => field(page, '名稱').evaluate((el) => el === document.activeElement))
+  }
+  const press = (page: Page, name: string) => form(page).getByRole('button', { name, exact: true }).click()
+  const row = async (name: string) => (await query(trip)).rows.find((r) => r.cells.名稱 === name)?.cells
+  const added = async (name: string) => {
+    await until(`${name} in the table`, async () => (await row(name)) !== undefined)
+    return (await row(name)) ?? {}
+  }
+  const closed = (page: Page) => form(page).waitFor({ state: 'detached' })
+  const count = async () => (await query(trip)).total
+
+  await step(ann.page, '一張行程表，每種欄位都有一欄', async () => {
+    await begin()
+    await upload('鳥居.png', await torii(ann.page))
+    const spots = (await createNode('database', '景點')).id
+    await write(spots, { 名稱: '清水寺' }, { 名稱: '嵐山' })
+    trip = (await createNode('database', '行程')).id
+    await act('database.change_schema', {
+      nodeId: trip,
+      ops: [
+        { op: 'add', name: '費用', type: 'number' },
+        { op: 'add', name: '已預約', type: 'bool' },
+        { op: 'add', name: '同行', type: 'multi', options: ['小安', '小布'] },
+        { op: 'add', name: '區域', type: 'select', options: [...'東山祇園嵐伏見宇治'].map((c) => `${c}區`) },
+        { op: 'add', name: '網站', type: 'url' },
+        { op: 'add', name: '去哪裡', type: 'relation', database: spots },
+        { op: 'add', name: '照片', type: 'file' },
+        { op: 'add', name: '備註', type: 'text' },
+      ],
+    })
+    await write(trip, { 名稱: '搭新幹線', 日期: on(7), 類別: '交通' }, { 名稱: '錦市場', 日期: on(8), 類別: '美食' })
+    await ann.page.goto(url(trip))
+    await grid(ann.page).waitFor()
+  })
+
+  await step(ann.page, '表格上按「新增資料」：全用鍵盤填完每一種欄位，送出多一列，焦點到那一列', async () => {
+    const { page } = ann
+    const { keyboard } = page
+    await openForm(page)
+    const asked = await form(page)
+      .locator('[data-question]')
+      .evaluateAll((all) =>
+        all.map((q) => (q.querySelector('.aina-label, .aina-check') as HTMLElement).textContent.trim()),
+      )
+    const all = ['名稱', '日期', '類別', '費用', '已預約', '同行', '區域', '網站', '去哪裡', '照片', '備註']
+    assert(asked.join() === all.join(), `every column is asked for: ${asked}`)
+    await shot(page, 'form')
+    const on = (name: string) =>
+      until(`the focus in ${name}`, () => question(page, name).evaluate((q) => q.contains(document.activeElement)))
+    await keyboard.type('清水寺')
+    await keyboard.press('Enter')
+    await on('日期')
+    await field(page, '日期').fill('2026-04-01')
+    await keyboard.press('Enter')
+    await on('類別')
+    await keyboard.press('ArrowRight')
+    await keyboard.press('Enter')
+    await on('費用')
+    await keyboard.type('1,200')
+    await keyboard.press('Enter')
+    await on('已預約')
+    await keyboard.press('Space')
+    await keyboard.press('Enter')
+    await on('同行')
+    await keyboard.press('Space')
+    await keyboard.press('Tab')
+    await keyboard.press('Space')
+    await keyboard.press('Enter')
+    await on('區域')
+    await keyboard.press('Enter')
+    await panel(page).getByRole('combobox').waitFor()
+    await keyboard.type('東')
+    await keyboard.press('Enter')
+    await panel(page).waitFor({ state: 'detached' })
+    await question(page, '區域').getByText('東區').waitFor()
+    await on('區域')
+    await keyboard.press('Tab')
+    await on('網站')
+    await keyboard.type('example.com')
+    await keyboard.press('Enter')
+    await on('去哪裡')
+    await keyboard.press('Enter')
+    await panel(page).getByRole('option', { name: '嵐山' }).waitFor()
+    await keyboard.type('嵐')
+    await until('found', async () => (await panel(page).getByRole('option').count()) === 1)
+    await keyboard.press('Enter')
+    await panel(page).locator('.db-held').getByText('嵐山').waitFor()
+    await keyboard.press('Tab')
+    await panel(page).waitFor({ state: 'detached' })
+    await question(page, '去哪裡').getByText('嵐山').waitFor()
+    await on('照片')
+    await keyboard.press('Tab')
+    await on('備註')
+    await keyboard.type('早點到')
+    await keyboard.press('Shift+Enter')
+    await keyboard.type('帶水')
+    await shot(page, 'form-filled')
+    assert((await count()) === 2, 'nothing is in the table before it is handed in')
+    await keyboard.press('ControlOrMeta+Enter')
+    await closed(page)
+    const cells = await added('清水寺')
+    const wanted = {
+      ...{ 日期: '2026-04-01', 類別: '美食', 費用: 1200, 已預約: true, 區域: '東區', 網站: 'https://example.com' },
+      備註: '早點到\n帶水',
+    }
+    for (const [name, value] of Object.entries(wanted))
+      assert(cells[name] === value, `${name}: ${JSON.stringify(cells[name])}`)
+    assert(JSON.stringify(cells.同行) === '["小安","小布"]', JSON.stringify(cells.同行))
+    assert(JSON.stringify(cells.去哪裡).includes('嵐山'), JSON.stringify(cells.去哪裡))
+    await until('on the new row', async () => (await focusedAt(page)) === '3|名稱')
+    await saved(page)
+    await page.keyboard.press('ControlOrMeta+z')
+    await until('one step takes all of it back', async () => (await count()) === 2)
+    await dismissToasts(page)
+  })
+
+  await step(ann.page, '填錯的寫在那一題下面，焦點到第一個錯的，改好才送得出去；全空的不送', async () => {
+    const { page } = ann
+    await openForm(page)
+    await press(page, '新增')
+    await form(page).getByRole('alert').getByText('至少填一題再新增').waitFor()
+    await field(page, '名稱').fill('嵐山')
+    // The month alone: the field has no date yet, and says so only to who asks.
+    await field(page, '日期').focus()
+    await page.keyboard.type('04')
+    await field(page, '費用').fill('很多')
+    await field(page, '網站').fill('不是網址')
+    await press(page, '新增')
+    for (const [name, says] of [
+      ['日期', '請輸入日期'],
+      ['費用', '請只輸入數字'],
+      ['網站', '請輸入網址'],
+    ] as const) {
+      await question(page, name).getByText(says).waitFor()
+      assert((await field(page, name).getAttribute('aria-invalid')) === 'true', `${name} is marked`)
+    }
+    assert(await field(page, '日期').evaluate((el) => el === document.activeElement), 'the first that is wrong')
+    await shot(page, 'form-wrong')
+    assert((await count()) === 2, 'nothing was added')
+    await field(page, '日期').fill(on(9))
+    await question(page, '日期').getByText('請輸入日期').waitFor({ state: 'detached' })
+    await field(page, '費用').fill('300')
+    await field(page, '網站').fill('')
+    await press(page, '新增')
+    await closed(page)
+    const cells = await added('嵐山')
+    assert(cells.費用 === 300 && cells.日期 === on(9) && !cells.網站, JSON.stringify(cells))
+  })
+
+  await step(ann.page, '連續填三筆：每次都清空、回到第一題、說出剛才加了什麼', async () => {
+    const { page } = ann
+    await openForm(page)
+    for (const [i, name] of ['早餐', '午餐', '晚餐'].entries()) {
+      await page.keyboard.type(name)
+      await question(page, '類別').getByText('美食').click()
+      if (i === 2) break
+      if (i) await page.keyboard.press('ControlOrMeta+Shift+Enter')
+      else await press(page, '新增並再填一筆')
+      await form(page).getByRole('status').getByText(`已新增「${name}」`).waitFor()
+      await until('empty again', async () => (await field(page, '名稱').inputValue()) === '')
+      assert(await field(page, '名稱').evaluate((el) => el === document.activeElement), 'back at the first')
+      assert((await question(page, '類別').getByRole('radio', { checked: true }).count()) === 0, 'nothing chosen')
+    }
+    await form(page).getByText('這次共 2 列').waitFor()
+    await shot(page, 'form-again')
+    await press(page, '新增')
+    await closed(page)
+    for (const name of ['早餐', '午餐', '晚餐']) assert((await added(name)).類別 === '美食', name)
+    assert((await count()) === 6, 'three more, and no empty one')
+  })
+
+  await step(ann.page, '填到一半：Esc、按外面和叉叉都先問，留下來內容還在，放棄才不見；沒填就直接關', async () => {
+    const { page } = ann
+    await openForm(page)
+    await page.keyboard.press('Escape')
+    await closed(page)
+    await openForm(page)
+    await page.keyboard.type('寫到一半')
+    await question(page, '區域').locator('.db-form-pick').click()
+    await panel(page).getByRole('combobox').fill('沒有這一區')
+    await page.keyboard.press('Escape')
+    await panel(page).waitFor({ state: 'detached' })
+    assert((await page.getByRole('alertdialog').count()) === 0, 'Escape in a list closes the list alone')
+    const ways = [
+      () => page.keyboard.press('Escape'),
+      () => page.mouse.click(10, 400),
+      () => form(page).getByRole('button', { name: '關閉' }).click(),
+    ]
+    for (const leave of ways) {
+      await leave()
+      await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
+      await page.getByRole('alertdialog').waitFor({ state: 'detached' })
+      assert((await field(page, '名稱').inputValue()) === '寫到一半', 'still there')
+    }
+    await page.keyboard.press('Escape')
+    await page.getByRole('alertdialog').getByRole('button', { name: '捨棄' }).click()
+    await closed(page)
+    assert((await count()) === 6, 'nothing was added')
+  })
+
+  await step(ann.page, '檔案和新選項：上傳中也能送出，傳好會自己進去；選項當場加', async () => {
+    const { page } = ann
+    await openForm(page)
+    await page.keyboard.type('拍照')
+    await question(page, '類別')
+      .getByRole('button', { name: /新增選項/ })
+      .click()
+    await panel(page).getByRole('combobox').fill('攝影')
+    await panel(page)
+      .getByRole('option', { name: /新增「攝影」/ })
+      .click()
+    await question(page, '類別').getByRole('radio', { name: '攝影', checked: true }).waitFor()
+    await question(page, '照片').locator('.db-form-pick').click()
+    await panel(page).getByRole('option', { name: /鳥居/ }).click()
+    await page.keyboard.press('Tab')
+    await question(page, '照片').locator('.db-file').waitFor()
+    let release = () => {}
+    const held = new Promise<void>((r) => {
+      release = r
+    })
+    await page.route('**/api/files/uploads/**', async (route) => {
+      await held
+      await route.continue()
+    })
+    await question(page, '照片').locator('.db-form-pick').click()
+    const bytes = Buffer.from(RECEIPT)
+    await panel(page)
+      .locator('input[type="file"]')
+      .setInputFiles({ name: '收據.txt', mimeType: 'text/plain', buffer: bytes })
+    await question(page, '照片').getByText('正在上傳 1 個檔案').waitFor()
+    await press(page, '新增')
+    await closed(page)
+    await added('拍照')
+    release()
+    await until('both files', async () => JSON.stringify((await row('拍照'))?.照片).includes('收據.txt'))
+    const cells = (await row('拍照')) ?? {}
+    assert(JSON.stringify(cells.照片).includes('鳥居.png') && cells.類別 === '攝影', JSON.stringify(cells))
+    await page.unroute('**/api/files/uploads/**')
+  })
+
+  await step(ann.page, '月曆帶著按的那一天，時間軸帶著今天，圖庫帶著篩選的選項；加好說得出來、打得開', async () => {
+    const { page } = ann
+    await addView(page, '月曆')
+    const day = page.locator(`[data-day="${on(22)}"]`)
+    await day.hover()
+    await day.getByRole('button', { name: /新增一列/ }).click()
+    await until('that day', async () => (await field(page, '日期').inputValue()) === on(22))
+    await shot(page, 'form-calendar')
+    await field(page, '名稱').fill('回程')
+    await question(page, '日期').getByRole('checkbox', { name: '包含時間' }).check()
+    await until('a time', async () => (await field(page, '日期').inputValue()) === `${on(22)}T09:00`)
+    await press(page, '新增')
+    await closed(page)
+    await day.getByText('回程').waitFor()
+    assert((await added('回程')).日期 === `${on(22)}T09:00`, 'the day and a time')
+    await page.locator('.aina-toast', { hasText: '已新增「回程」' }).getByRole('button', { name: '打開' }).click()
+    await page.locator('.db-row-dialog').waitFor()
+    await page.keyboard.press('Escape')
+    await page.locator('.db-row-dialog').waitFor({ state: 'detached' })
+
+    await addView(page, '時間軸')
+    await openForm(page)
+    assert((await field(page, '日期').inputValue()) === today, 'today')
+    await page.keyboard.press('Escape')
+    await closed(page)
+
+    await addView(page, '圖庫')
+    const { views } = await call<{ views: { id: string; name: string }[] }>(page, 'database.rows', {
+      ...{ projectId: at.projectId, nodeId: trip },
+    })
+    const viewId = views.find((v) => v.name === '圖庫版面')?.id
+    const config = { filters: [{ column: '類別', op: 'eq', value: '美食' }] }
+    await act('database.change_view', { nodeId: trip, change: { op: 'set', viewId }, config })
+    // Rows touched here stay in sight when someone else filters; read again, only those that match are left.
+    await page.reload()
+    await until('filtered', async () => (await page.locator('.db-card').count()) === 4)
+    await openForm(page)
+    await question(page, '類別').getByRole('radio', { name: '美食', checked: true }).waitFor()
+    await page.keyboard.type('宵夜')
+    await press(page, '新增')
+    await closed(page)
+    await page.locator('.db-card', { hasText: '宵夜' }).waitFor()
+    assert((await added('宵夜')).類別 === '美食', 'what the view shows only')
+    await goToView(page, '表格')
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    await step(
+      ann.page,
+      `手機、${scheme === 'light' ? '淺' : '深'}色：從底下打開，按得到、不超出去，清單也從底下開`,
+      async () => {
+        const phone = await open(browser, { mobile: true, scheme, state: await ann.context.storageState() })
+        const { page } = phone
+        try {
+          await page.goto(url(trip))
+          await page.locator('.aina-toast').first().waitFor()
+          await dismissToasts(page)
+          await page.locator('.db-toolbar').getByRole('button', { name: '新增資料' }).tap()
+          await form(page).waitFor()
+          await shot(page, `mobile-form-${scheme}`)
+          const small = await form(page)
+            .locator('.db-form-option, .aina-check, .db-form .aina-input, .db-check-line, .aina-inline button')
+            .evaluateAll((all) => all.filter((el) => el.getBoundingClientRect().height < 40).map((el) => el.outerHTML))
+          assert(small.length === 0, `too small for a finger: ${small.join('\n')}`)
+          assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out')
+          await field(page, '名稱').fill(`手機 ${scheme}`)
+          await question(page, '區域').locator('.db-form-pick').tap()
+          await panel(page).getByRole('option', { name: '東區' }).waitFor()
+          await shot(page, `mobile-form-list-${scheme}`)
+          await panel(page).getByRole('option', { name: '東區' }).tap()
+          await panel(page).waitFor({ state: 'detached' })
+          await question(page, '區域').getByText('東區').waitFor()
+          await field(page, '費用').fill('很多')
+          await press(page, '新增並再填一筆')
+          await question(page, '費用').getByText('請只輸入數字').waitFor()
+          await shot(page, `mobile-form-wrong-${scheme}`)
+          await field(page, '費用').fill('80')
+          await press(page, '新增並再填一筆')
+          await form(page).getByText(`已新增「手機 ${scheme}」`).waitFor()
+          await shot(page, `mobile-form-again-${scheme}`)
+          const bad = await checkIconsOpaque(page)
+          assert(bad.length === 0, bad.join('; '))
+          await form(page).getByRole('button', { name: '關閉' }).tap()
+          await closed(page)
+          assert((await added(`手機 ${scheme}`)).費用 === 80, 'saved')
+        } finally {
+          await phone.close()
+        }
+      },
+    )
+  }
+}
+
+await Promise.all([linked(PORT), viewed(PORT + 1), onAPhone(PORT + 2), atTheLimits(PORT + 3), filledIn(PORT + 4)])
 finish()

@@ -503,6 +503,14 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
   await settle(mine)
   await check(mine, l, width, 'discard')
   await shot(mine, `${l}-${width}-discard`)
+  // The form a new row is filled in in.
+  await mine.goto(base + (paths.database ?? '/'))
+  await settle(mine)
+  await mine.locator('.db-toolbar').getByRole('button', { name: t.database.form.open, exact: true }).click()
+  await mine.locator('.db-form').waitFor()
+  await settle(mine)
+  await check(mine, l, width, 'row-form')
+  await shot(mine, `${l}-${width}-row-form`)
   // A row's window with the way to its document, and that document's page with the row's columns above it.
   await mine.goto(base + (paths.database ?? '/'))
   await settle(mine)

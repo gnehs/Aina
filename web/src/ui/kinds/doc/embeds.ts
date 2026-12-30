@@ -9,6 +9,7 @@ import { failureOf } from '../../../state/feedback'
 import { useTryAgain } from '../../hooks'
 import { chunk } from '../../OnDemand'
 import type { TableLook } from '../database/look'
+import type { StartDate } from '../database/rows'
 import type { TableSession } from '../database/session'
 
 /** How one block is being looked at. */
@@ -27,14 +28,12 @@ export type BlockMemory = {
   day?: number
 }
 
-/** A row to open in a window of the page's. */
+/** A row to open in a window of the page's, or a new one to fill in there. */
 export type RowAsked = {
   readonly projectId: ProjectId
   readonly nodeId: NodeId
   readonly look: TableLook
-  readonly rowId: string
-  /** The column to start typing in, as for a row just made. */
-  readonly columnId?: string | undefined
+  readonly what: { readonly rowId: string } | { readonly date: StartDate; readonly onAdded: (rowId: string) => void }
 }
 
 /** What a database is called and looks like, now or in the restore point the doc is seen in. */

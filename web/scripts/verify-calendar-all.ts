@@ -354,7 +354,6 @@ async function onIt(engine: Engine, port: number, made: Made) {
     closePanel,
     colors,
     rowWindow,
-    closeWindow,
     drag,
     all,
     leave,
@@ -423,9 +422,10 @@ async function onIt(engine: Engine, port: number, made: Made) {
     const groups = await pick.locator('section h3').allTextContents()
     assert(groups.join() === '京都旅行,工作', `grouped by project: ${groups.join()}`)
     await pick.locator('section', { hasText: '工作' }).getByRole('button', { name: '待辦' }).click()
-    await rowWindow.locator('input, textarea').first().fill('新的待辦')
-    await page.keyboard.press('Enter')
-    await closeWindow()
+    const newRow = page.locator('.db-form-dialog')
+    await newRow.locator('textarea').first().fill('新的待辦')
+    await newRow.getByRole('button', { name: '新增', exact: true }).click()
+    await newRow.waitFor({ state: 'hidden' })
     await event('新的待辦').waitFor()
     await until('saved', async () => (await todo.cell('新的待辦', '日期')) === today)
     await dayCell(mid(8)).hover()

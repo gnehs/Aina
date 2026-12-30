@@ -49,6 +49,13 @@ export const refOfFile = (f: FileInfo): Ref => ({
   file: { folder: f.folder, version: f.version, mime: f.mime, size: f.size, gone: f.deletedAt !== null },
 })
 
+/** Whether a cell that has so many files takes these too. Where it does not, it says so. */
+export function hasRoom(has: number, more: number): boolean {
+  if (has + more <= limits.links) return true
+  notify(t.full, { type: 'warning', description: t.fullUpload(has, more) })
+  return false
+}
+
 /** The rows a cell links to that are there. The ids of the others are kept, and not shown. */
 const presentRefs = (value: CellValue | null | undefined, column: Column): Ref[] =>
   idsOf(value ?? []).flatMap((id) => refOf(column, id) ?? [])

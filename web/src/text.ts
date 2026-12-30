@@ -1189,6 +1189,22 @@ export const text = {
       /** `number` is what the row is called without it. */
       rowOf: (number: string, who: string) => `${number}，${latinEnd(who)}剛改過`,
     },
+    /** Filling in a new row, one column under another. */
+    form: {
+      open: '新增資料',
+      title: '新增資料',
+      choose: '選擇…',
+      uploading: (n: number) => `正在上傳 ${n} 個檔案，可以先新增，傳好會自己放進去`,
+      submit: '新增',
+      submitKeys: 'Ctrl 或 ⌘ + Enter',
+      again: '新增並再填一筆',
+      againKeys: 'Ctrl 或 ⌘ + Shift + Enter',
+      /** `n`: how many since the form was opened. */
+      added: (name: string, n: number) =>
+        `${name ? `已新增「${name}」` : '已新增一列'}${n > 1 ? `，這次共 ${n} 列` : ''}`,
+      nothing: '至少填一題再新增',
+      see: '打開',
+    },
     row: {
       above: '在上面新增一列',
       below: '在下面新增一列',

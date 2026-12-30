@@ -15,16 +15,19 @@ import {
 } from '../../../../../server/src/kinds/database/model'
 import type { ProjectId } from '../../../domain'
 import { notify, takeBack } from '../../../state/feedback'
+import type { FileInfo } from '../../../state/files'
 import { addUploads, whenUploaded } from '../../../state/uploads'
 import { text } from '../../../text'
 import { Preview as FilePreview, type Previewed } from '../../files/Preview'
+import { answersOf } from './answers'
 import { useBodyButton } from './body'
 import type { CellActions } from './CellPanel'
 import type { OpenEditor } from './editing'
-import { refOfFile } from './linked'
+import { hasRoom, refOfFile } from './linked'
 import type { TableLook } from './look'
+import { type NewRow, NewRowDialog } from './NewRowDialog'
 import { type OpenRow, RowDialog } from './RowDialog'
-import type { TableState } from './session'
+import type { CellFill, TableState } from './session'
 import type { Step } from './steps'
 
 const t = text.database
@@ -38,21 +41,30 @@ export function useCalledOffDeletes(clashes: TableState['clashes']) {
   }, [clashes])
 }
 
+/** Where a view goes by dates, a new row starts with one, or it would not show. No column: it goes by none. */
+export type StartDate = { readonly column: Column | undefined; readonly day: string }
+
 export function useRowWork({
   projectId,
   look,
   columns,
   config,
   initial = null,
+  fill = null,
   onClose,
+  onAdded,
 }: {
   projectId: ProjectId
   look: TableLook
   columns: readonly Column[]
   config: ViewConfig
   initial?: OpenRow | null
-  /** The row's window has been closed, or its row deleted. */
+  /** Begins with the form for a new row. */
+  fill?: StartDate | null
+  /** The row's window or the form has been closed, or its row deleted. */
   onClose?: () => void
+  /** A row has been filled in and added. The form may still be open for another. */
+  onAdded?: (rowId: string) => void
 }) {
   const { session } = look
   const [opened, setOpened] = useState<OpenRow | null>(initial)
@@ -70,21 +82,37 @@ export function useRowWork({
    * A new row starts with the options every row on screen has, or the filter would leave it out as soon as it is
    * drawn again. Only what a filter names exactly is filled in; a comparison leaves too much to guess.
    */
-  const create = (after: string | null | undefined, step: Step) => {
+  const filtered = (): Omit<CellFill, 'rowId'>[] =>
+    config.match === 'any' && config.filters.length > 1
+      ? []
+      : config.filters.flatMap((f) => {
+          const column = columns.find((c) => c.id === f.column)
+          return f.op === 'eq' && column?.type === 'select' && typeof f.value === 'string'
+            ? [{ column, value: f.value }]
+            : []
+        })
+  const make = (after: string | null | undefined, cells: readonly Omit<CellFill, 'rowId'>[], step: Step) => {
     const id = look.create(after, step)
-    if (config.match === 'any' && config.filters.length > 1) return id
-    for (const f of config.filters) {
-      const column = columns.find((c) => c.id === f.column)
-      if (f.op !== 'eq' || column?.type !== 'select' || typeof f.value !== 'string') continue
-      look.edit(id, column, f.value, null, step)
-    }
+    for (const { column, value } of cells) look.edit(id, column, value, null, step)
     return id
   }
-  /** Where a view goes by dates, a new row gets one, or it would not show. */
-  const createDated = (dateColumn: Column | undefined, day: string, step: Step) => {
-    const id = create(undefined, step)
-    if (dateColumn) look.edit(id, dateColumn, day, null, step)
+  const create = (after: string | null | undefined, step: Step) => make(after, filtered(), step)
+
+  const startOf = ({ column, day }: StartDate): NewRow => ({
+    start: answersOf([...filtered(), ...(column ? [{ column, value: day }] : [])]),
+  })
+  const [filling, setFilling] = useState<NewRow | null>(() => fill && startOf(fill))
+  /** Asks for a new row one column at a time. */
+  const fillIn = (date: StartDate) => setFilling(startOf(date))
+  const addFilled: Parameters<typeof NewRowDialog>[0]['onAdd'] = (cells, picked) => {
+    for (const [columnId, refs] of picked) session.pick(columnId, refs)
+    const id = make(undefined, cells, session.step('add'))
+    onAdded?.(id)
     return id
+  }
+  const stopFilling = () => {
+    setFilling(null)
+    onClose?.()
   }
 
   const removeRow = (rowId: string) => {
@@ -113,6 +141,17 @@ export function useRowWork({
   const refused = (typed: string, why: string) =>
     notify(t.edit.notKept(typed.length > 40 ? `${typed.slice(0, 40)}…` : typed), { type: 'warning', description: why })
 
+  /** Puts a file that is in the library now in a cell. */
+  const putFile = (rowId: string, column: Column, file: FileInfo) => {
+    const row = session.row(rowId)
+    const live = session.snapshot().columns.find((c) => c.id === column.id)
+    if (!row || live?.type !== 'file') return notify(t.links.uploadedLate(file.name), { type: 'warning' })
+    const now = row.cells[column.id] ?? null
+    if (idsOf(now ?? []).length >= limits.links) return notify(t.links.uploadedFull(file.name), { type: 'warning' })
+    session.pick(column.id, [refOfFile(file)])
+    const named = session.snapshot().columns.find((c) => c.id === column.id) ?? live
+    look.edit(rowId, named, [...new Set([...idsOf(now ?? []), file.id])], now)
+  }
   /** By cell: files on their way there. */
   const uploading = useRef(new Map<string, number>())
   /** Puts files in a cell once they are uploaded; each goes in as soon as it is there. */
@@ -120,10 +159,7 @@ export function useRowWork({
     const cell = `${rowId} ${column.id}`
     const coming = uploading.current.get(cell) ?? 0
     const has = idsOf(session.row(rowId)?.cells[column.id] ?? []).length + coming
-    if (has + files.length > limits.links) {
-      const description = t.links.fullUpload(has, files.length)
-      return notify(t.links.full, { type: 'warning', description })
-    }
+    if (!hasRoom(has, files.length)) return
     uploading.current.set(cell, coming + files.length)
     for (const id of addUploads(
       projectId,
@@ -131,15 +167,7 @@ export function useRowWork({
     )) {
       void whenUploaded(id).then((file) => {
         uploading.current.set(cell, (uploading.current.get(cell) ?? 1) - 1)
-        if (!file) return
-        const row = session.row(rowId)
-        const live = session.snapshot().columns.find((c) => c.id === column.id)
-        if (!row || live?.type !== 'file') return notify(t.links.uploadedLate(file.name), { type: 'warning' })
-        const now = row.cells[column.id] ?? null
-        if (idsOf(now ?? []).length >= limits.links) return notify(t.links.uploadedFull(file.name), { type: 'warning' })
-        session.pick(column.id, [refOfFile(file)])
-        const named = session.snapshot().columns.find((c) => c.id === column.id) ?? live
-        look.edit(rowId, named, [...new Set([...idsOf(now ?? []), file.id])], now)
+        if (file) putFile(rowId, column, file)
       })
     }
   }
@@ -154,7 +182,8 @@ export function useRowWork({
   })
 
   return {
-    ...{ opened, setOpened, openRow, closeRow, create, createDated, removeRow },
+    ...{ opened, setOpened, openRow, closeRow, create, removeRow },
+    ...{ filling, setFilling, fillIn, addFilled, stopFilling, putFile },
     ...{ actionsFor, createOption, refused, uploadTo, previewing, setPreviewing },
   }
 }
@@ -172,6 +201,7 @@ export function RowWindows({
   notice,
   source,
   finalFocus,
+  onFilled,
 }: {
   projectId: ProjectId
   look: TableLook
@@ -179,10 +209,12 @@ export function RowWindows({
   editable: boolean
   editor: RefObject<OpenEditor | null>
   work: ReturnType<typeof useRowWork>
-  /** Said in the row's window, where what is behind it cannot be read. */
+  /** Said in the row's window and in the form, where what is behind it cannot be read. */
   notice?: string | undefined
   source?: Parameters<typeof RowDialog>[0]['source']
   finalFocus?: Parameters<typeof RowDialog>[0]['finalFocus']
+  /** The form for new rows has gone from the screen. `rowId`: the last one it added. */
+  onFilled?: ((rowId: string | null) => void) | undefined
 }) {
   const { opened } = work
   const body = useBodyButton(opened?.rowId, { look, editable, editor, leave: work.closeRow })
@@ -204,6 +236,21 @@ export function RowWindows({
         onRefused={work.refused}
         onDelete={work.removeRow}
         onClose={work.closeRow}
+        finalFocus={finalFocus}
+      />
+      <NewRowDialog
+        projectId={projectId}
+        open={work.filling}
+        columns={columns}
+        editable={editable}
+        notice={notice}
+        onAdd={work.addFilled}
+        onFile={work.putFile}
+        onCreateOption={work.createOption}
+        onPreview={(files, at) => work.setPreviewing({ files, at })}
+        onRefused={work.refused}
+        onClose={work.stopFilling}
+        onClosed={onFilled}
         finalFocus={finalFocus}
       />
       <CellFiles projectId={projectId} open={work.previewing} onStep={work.setPreviewing} />
